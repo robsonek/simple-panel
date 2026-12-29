@@ -480,6 +480,11 @@ func (r response) text() string {
 	return strings.TrimSpace(spaces.ReplaceAllString(b.String(), " "))
 }
 
+// hasText reports whether a page has a text of a report. A point in time is an element of its own there, so spaces do not count.
+func (r response) hasText(text string) bool {
+	return strings.Contains(spaces.ReplaceAllString(r.text(), ""), spaces.ReplaceAllString(text, ""))
+}
+
 func (r response) nodes() func(yield func(*html.Node) bool) {
 	doc, err := html.Parse(strings.NewReader(r.body))
 	if err != nil {
@@ -676,4 +681,12 @@ func (p *panel) startOldest() (store.Job, error) {
 		}
 	}
 	return store.Job{}, store.ErrNotFound
+}
+
+// wordsOf writes texts as the report does.
+func wordsOf(all []texts.Text) (words []string) {
+	for _, text := range all {
+		words = append(words, texts.InEnglish(text))
+	}
+	return words
 }

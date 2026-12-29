@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // serverPanel is a panel whose agent says that all is well, until a test changes that.
@@ -32,7 +34,7 @@ type serverPanel struct {
 	notify   api.NotifyStatus
 	broken   map[string]string           // states of sites by domain; "gone" is not on the server
 	silent   map[string]bool             // operations that get no answer
-	networks map[string]*api.NetworkSpec // of the sites by domain; not known without one
+	networks map[string]*api.NetworkSpec // of the sites by domain; not known without one, and all are closed without any
 	usage    func(*api.DiskUsage)
 }
 
@@ -49,13 +51,13 @@ func newServerPanel(t *testing.T) *serverPanel {
 	for _, name := range []string{api.ServiceNginx, api.ServiceMariaDB, api.ServiceFail2ban, api.ServiceCron} {
 		p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: name}, State: api.ServiceRuns, Since: hour(-100)})
 	}
-	p.firewall = api.FirewallStatus{Installed: true, Active: true, Incoming: "deny"}
+	p.firewall = api.FirewallStatus{Installed: true, Active: true, Incoming: "deny", IPv6: true, Fixed: []api.FixedPort{{Port: "22", Proto: "tcp", Purpose: "SSH", Open: true}}}
 	p.updates = api.UpdatesList{Refreshed: hour(-2), Tried: hour(-2), Security: true}
 	for name, host := range map[string]string{api.SourceSury: "packages.sury.org", api.SourceNginx: "nginx.org", api.SourceMariaDB: "dlm.mariadb.com", api.SourcePanel: "panel.example"} {
 		p.updates.Sources = append(p.updates.Sources, api.UpdateSource{Name: name, Host: host, Auto: true, Really: true, Pattern: "x"})
 	}
 	p.backups = api.BackupList{Ready: true, Hours: 24, Next: hour(10), Places: []api.BackupPlace{
-		{Name: api.BackupLocal, LastRun: hour(-8), LastSuccess: hour(-8)}, {Name: api.BackupRemote, LastRun: hour(-8), LastSuccess: hour(-8)}}}
+		{Name: api.BackupLocal, Address: "/somewhere", LastRun: hour(-8), LastSuccess: hour(-8), Checked: hour(-50)}, {Name: api.BackupRemote, Address: "/elsewhere", LastRun: hour(-8), LastSuccess: hour(-8), Checked: hour(-50)}}}
 	p.certs = api.TLSList{Certificates: []api.UsedCertificate{{NotAfter: hour(24 * 60)}}}
 	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
 		p.mu.Lock()
@@ -94,11 +96,17 @@ func newServerPanel(t *testing.T) *serverPanel {
 		case api.OpFileList:
 			return p.files, nil
 		case api.OpSiteCheck:
+			reach := func(domain ident.Domain) *api.NetworkSpec {
+				if p.networks == nil {
+					return &api.NetworkSpec{Closed: true}
+				}
+				return p.networks[domain.String()]
+			}
 			check := api.SiteCheck{Sites: []api.CheckedSite{}}
 			sites, err := p.Store.Sites(context.Background())
 			for _, site := range sites {
 				if state := p.broken[site.Spec.Domain.String()]; state != "gone" {
-					check.Sites = append(check.Sites, api.CheckedSite{Domain: site.Spec.Domain, State: state, Network: p.networks[site.Spec.Domain.String()], Text: map[bool]string{true: "MariaDB may not be running."}[state == api.SiteRestoring]})
+					check.Sites = append(check.Sites, api.CheckedSite{Domain: site.Spec.Domain, State: state, Network: reach(site.Spec.Domain), Text: map[bool]string{true: "MariaDB may not be running."}[state == api.SiteRestoring]})
 				}
 			}
 			return check, err
@@ -139,8 +147,8 @@ func TestTheDashboardIsTheFirstPage(t *testing.T) {
 	p.activeSite("a.example")
 	page := p.get("/")
 	p.wantSameReport(page)
-	wantText(t, "dashboard", page, "Dashboard", "Everything that the panel checks is in order", "1 site", "3.9 GB", "41%")
-	if strings.Contains(page.body, "alert-warning") || strings.Contains(page.body, "Needs attention") {
+	wantText(t, "dashboard", page, "Dashboard", "Everything that the panel checks is in order", "3.9 GB", "41%", "Sites 1 active", "Updates Up to date", "Last backup 23 Dec 2026, 02:01 UTC", "Load 0.42 on 2 processors")
+	if len(shownOn(page)) > 0 || strings.Contains(page.body, "status-red") || strings.Contains(page.body, "status-orange") || strings.Contains(page.body, "Needs attention") {
 		t.Errorf("a warning although all is well: %s", page.text())
 	}
 	if menu := p.get("/sites"); !strings.Contains(menu.body, `<a href="/">Dashboard</a>`) || !strings.Contains(menu.body, `<a href="/server">Server</a>`) {
@@ -148,14 +156,17 @@ func TestTheDashboardIsTheFirstPage(t *testing.T) {
 	}
 }
 
-func TestTheDashboardWarns(t *testing.T) {
-	const link = `href="%s"`
-	for _, tt := range []struct {
-		name   string
-		change func(p *serverPanel, site store.Site)
-		path   string // %d is the site
-		want   []string
-	}{
+// serverTrouble is something that the dashboard warns about.
+type serverTrouble struct {
+	name   string
+	change func(p *serverPanel, site store.Site)
+	path   string // where its button leads; %d is the site
+	want   []string
+}
+
+// serverTroubles has one for each thing that can be wrong with a server and a site on it.
+func serverTroubles() []serverTrouble {
+	return []serverTrouble{
 		{"SSH", func(p *serverPanel, _ store.Site) { p.status.SSH.Passwords, p.status.SSH.Root = true, true }, "", []string{"still accepts passwords and logins of root", "sudo simple-panel ssh confirm", "may only print a hint"}},
 		{"a guard in the kernel", func(p *serverPanel, _ store.Site) {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedKernel, What: "sites can open sockets of unusual kinds: no such program"}, {About: api.UnguardedPorts, What: "sites can open ports"}}
@@ -201,7 +212,7 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"never a backup", func(p *serverPanel, _ store.Site) {
 			p.backups.Places[0].LastSuccess, p.backups.Places[0].LastRun = time.Time{}, time.Time{}
 		}, "/backups", []string{"no backup of everything has ended here"}},
-		{"failed backup", func(p *serverPanel, _ store.Site) { p.backups.Places[1].Error = "the bucket is gone" }, "/backups", []string{"Remote", "the bucket is gone"}},
+		{"failed backup", func(p *serverPanel, _ store.Site) { p.backups.Places[1].Error = "the bucket is gone" }, "/backups", []string{"Remote: the last backup did not succeed.", "The bucket is gone."}},
 		{"damaged backup", func(p *serverPanel, _ store.Site) { p.backups.Places[1].CheckError = "pack 12 is damaged" }, "/backups", []string{"pack 12 is damaged"}},
 		{"nothing expires", func(p *serverPanel, _ store.Site) { p.backups.Places[1].ExpiryError = "the clock is wrong" }, "/backups", []string{"Remote", "no old one is deleted", "the clock is wrong."}},
 		{"no remote", func(p *serverPanel, _ store.Site) { p.backups.Places = p.backups.Places[:1] }, "/backups", []string{"only on this server"}},
@@ -326,7 +337,12 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"the address has not got there", func(p *serverPanel, _ store.Site) { p.status.Email, p.status.EmailPending = "new@example.com", true }, "/server", []string{"Let's Encrypt may still have the earlier e-mail address"}},
 		{"nobody looks", func(p *serverPanel, _ store.Site) { p.notify.Stopped = true }, "/server", []string{"Nobody looks for problems to send a mail about", "sudo systemctl enable simple-panel-notify.timer"}},
 		{"an installation that was cut off", func(p *serverPanel, _ store.Site) { p.updates.Last = &api.UpdatesRun{Began: p.time} }, "/server", []string{"was cut off"}},
-	} {
+	}
+}
+
+func TestTheDashboardWarns(t *testing.T) {
+	const link = `href="%s"`
+	for _, tt := range serverTroubles() {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel() // each case looks at a server of its own in many states
 			p := newServerPanel(t)
@@ -350,6 +366,8 @@ func TestTheDashboardWarns(t *testing.T) {
 			for n := range page.nodes() {
 				href, _, _ := strings.Cut(attr(n, "href"), "#")
 				found = found || href == path && strings.Contains(attr(n, "class"), "btn")
+				// Or it can be solved right here.
+				found = found || path == "/server" && slices.Contains([]string{"/server/services/restart", "/server/updates/install"}, attr(n, "action"))
 			}
 			if !found {
 				t.Errorf("no button to "+link, path)
@@ -396,6 +414,23 @@ func buttonOf(home response, title string) string {
 	return ""
 }
 
+// inHTML writes a text as a page does.
+func inHTML(t *testing.T, text texts.Text) string {
+	t.Helper()
+	written, err := texts.English().HTML(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(written)
+}
+
+// firstWords are those of a text before a point in time, which is an element of its own.
+func firstWords(text texts.Text) string {
+	return strings.TrimSpace(timeInText.Split(texts.InEnglish(text), 2)[0])
+}
+
+var timeInText = regexp.MustCompile(`\d+ [A-Z][a-z]{2} \d{4}`)
+
 // wantOnTheServerPage makes sure that the page has everything for which the dashboard leads there: what is dangerous on
 // top, and the rest in the section to which the link goes, never within something folded whose line does not say it.
 func (p *serverPanel) wantOnTheServerPage() {
@@ -413,23 +448,24 @@ func (p *serverPanel) wantOnTheServerPage() {
 		if w.Path != "/server" && w.Path != diskPath {
 			continue
 		}
-		bar := strings.Contains(page.body, "<strong>"+html.EscapeString(w.Title)+".</strong>")
-		row := strings.Contains(page.body, "</span></span> "+html.EscapeString(w.Title)+"</summary>")
+		title := inHTML(p.t, w.Title)
+		bar := strings.Contains(page.body, "<strong>"+title+".</strong>")
+		row := strings.Contains(page.body, "</span></span> "+title+"</summary>")
 		switch {
 		case w.Kind == "danger" && (!bar || row):
-			p.t.Errorf("%s: not on top, or below as well: %s", w.Title, text)
+			p.t.Errorf("%s: not on top, or below as well: %s", texts.InEnglish(w.Title), text)
 		case w.Kind != "danger" && bar:
-			p.t.Errorf("%s: it is on top, and can wait", w.Title)
+			p.t.Errorf("%s: it is on top, and can wait", texts.InEnglish(w.Title))
 		case w.Listed && (row || !strings.Contains(strings.ToLower(text), strings.ToLower(inTheLists[w.Key]))):
-			p.t.Errorf("%s: no list says it, or it is there twice: %s", w.Title, text)
+			p.t.Errorf("%s: no list says it, or it is there twice: %s", texts.InEnglish(w.Title), text)
 		case w.Kind != "danger" && !w.Listed && w.Section != adviceSection && !row:
-			p.t.Errorf("%s: not in its section: %s", w.Title, text)
+			p.t.Errorf("%s: not in its section: %s", texts.InEnglish(w.Title), text)
 		}
-		if w.Section != "" && !leadsTo(page, w.Section, w.Title) && !w.Listed && w.Section != adviceSection {
-			p.t.Errorf("%s: the link of the dashboard leads past it, to %s", w.Title, w.Section)
+		if w.Section != "" && !leadsTo(page, w.Section, firstWords(w.Title)) && !w.Listed && w.Section != adviceSection {
+			p.t.Errorf("%s: the link of the dashboard leads past it, to %s", texts.InEnglish(w.Title), w.Section)
 		}
 		if w.Command != "" && !strings.Contains(page.body, html.EscapeString(w.Command)) {
-			p.t.Errorf("%s: the command is missing: %s", w.Title, w.Command)
+			p.t.Errorf("%s: the command is missing: %s", texts.InEnglish(w.Title), w.Command)
 		}
 	}
 }
@@ -482,7 +518,7 @@ func fresh(p *serverPanel) {
 	p.certs.Certificates[0].NotAfter = p.time.AddDate(1, 0, 0)
 	p.backups.Next = p.time.Add(time.Hour)
 	for i := range p.backups.Places {
-		p.backups.Places[i].LastRun, p.backups.Places[i].LastSuccess = p.time, p.time
+		p.backups.Places[i].LastRun, p.backups.Places[i].LastSuccess, p.backups.Places[i].Checked = p.time, p.time, p.time
 	}
 	p.signIn()
 }
@@ -570,7 +606,7 @@ func TestTheDashboardSaysWhatItCannotCheck(t *testing.T) {
 	p.updates.Unmet = true
 	*p.source("nginx") = api.UpdateSource{Name: "nginx", Host: "nginx.org"}
 	page = p.get("/")
-	if wantText(t, "updates", page, "Updates Not known", "How many are waiting is not known"); strings.Contains(page.text(), "None pending") || strings.Contains(page.text(), "No update is waiting") {
+	if wantText(t, "updates", page, "Updates Error: Not known", "How many are waiting is not known"); strings.Contains(page.text(), "None pending") || strings.Contains(page.text(), "No update is waiting") {
 		t.Errorf("%s", page.text())
 	}
 	p.silent[api.OpServerStatus], p.status.Disks = false, nil
@@ -608,7 +644,7 @@ func TestTheDashboardDoesNotMixReasons(t *testing.T) {
 	p.status.EmailUnknown = true
 	p.files.Looking = true
 	page := p.get("/")
-	wantText(t, "/", page, "could not be checked", "the disks, the e-mail address for Let's Encrypt: The reason is in the log of the agent.", "the files of the panel: The agent has started")
+	wantText(t, "/", page, "could not be checked", "the disks and the e-mail address for Let's Encrypt: The reason is in the log of the agent.", "the files of the panel: The agent has started")
 	if n := strings.Count(page.text(), "could not be checked"); n != 1 {
 		t.Errorf("said %d times", n)
 	}
@@ -645,11 +681,11 @@ func TestAMistakeForNginxIsOnTheServerPage(t *testing.T) {
 func TestANewServerLooksForUpdatesSoon(t *testing.T) {
 	p := newServerPanel(t)
 	p.updates.Refreshed, p.updates.Tried, p.updates.Soon = time.Time{}, time.Time{}, true
-	const soon = "The server looks for updates in a few minutes"
-	if page := p.get("/"); !strings.Contains(page.text(), soon) || strings.Contains(page.text(), "never looked for") {
+	page := p.get("/")
+	if wantText(t, "dashboard", page, "Updates Not known yet", "Nothing needs you right now."); len(shownOn(page)) > 0 || strings.Contains(page.text(), "is in order") {
 		t.Errorf("dashboard: %s", page.text())
 	}
-	wantText(t, "server", p.get("/server"), soon)
+	wantText(t, "server", p.get("/server"), "The server looks for updates in a few minutes")
 	p.updates.Soon = false
 	wantText(t, "later", p.get("/"), "Updates were never looked for")
 }

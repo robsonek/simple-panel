@@ -29,10 +29,10 @@ type diskView struct {
 // diskBar is a warning of the dashboard about a disk.
 type diskBar struct {
 	Kind  string // danger or warning
-	Title string
+	Title texts.Text
 	Text  texts.Text // how much the list below explains, and the way to what makes room, or nil if another bar says it
 	disk  string     // the path
-	More  string     // the whole text of the warning, folded
+	More  texts.Text // the whole text of the warning, folded
 
 	// Who fills the disk, as far as that is known. This is never folded: it need not be one of the largest.
 	Grown       []grownOnDisk
@@ -308,15 +308,15 @@ func (s *server) diskPage(w http.ResponseWriter, r *http.Request) error {
 	all.Wait()
 	switch {
 	case statusErr != nil:
-		h.cannotCheck("how full the disks are right now", agentProblem(statusErr))
+		h.cannotCheck(texts.Of("unchecked.how_full"), aboutAgent(statusErr))
 	case len(h.Server.Disks)+len(h.Server.UnknownDisks) == 0:
-		h.cannotCheck("how full the disks are right now", inAgentLog)
+		h.cannotCheck(texts.Of("unchecked.how_full"), inAgentLog)
 		h.Server = nil // what was known at the last look is better than nothing
 	default:
 		h.aboutFullDisks(s.now())
 	}
 	if usageErr != nil {
-		h.cannotCheck("what is on the disks", agentProblem(usageErr))
+		h.cannotCheck(texts.Of("unchecked.on_disks"), aboutAgent(usageErr))
 	} else {
 		h.aboutGrowth(s.now())
 	}

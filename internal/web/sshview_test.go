@@ -349,14 +349,14 @@ func TestTheTabSSHInAnotherLanguage(t *testing.T) {
 			{"", "public_key", numberedKey(t, 0).Key.String(), "key_name", "robot"}, {"/apply"}, {"/unlisted/delete", "key", "SHA256:1"}} {
 			for _, version := range []string{fmt.Sprint(p.keys(site).Version()), "99"} {
 				res := p.post(path+form[0], append(slices.Clone(form[1:]), "ssh_version", version)...)
-				if !res.isQuestion() && (res.StatusCode == 409 || res.StatusCode == 422) { // the pages of questions and errors have not moved yet
+				if !res.isQuestion() && (res.StatusCode == 409 || res.StatusCode == 422) { // the pages of questions and errors have tests of their own
 					refused++
 					pages = append(pages, res)
 				}
 			}
 		}
 		for _, page := range pages {
-			if found := englishOn(siteContent(page), "Set:", "a.example", "robot", "Robot", "ED25519", "UTC", site.Spec.User.String(), "Laravel", keyOfOla, numberedKey(t, 0).Key.String()); len(found) > 0 {
+			if found := englishOn(page, "Set:", "a.example", "robot", "Robot", "ED25519", "UTC", site.Spec.User.String(), "Laravel", keyOfOla, numberedKey(t, 0).Key.String()); len(found) > 0 {
 				t.Errorf("%s, in English: %q", name, found)
 			}
 		}

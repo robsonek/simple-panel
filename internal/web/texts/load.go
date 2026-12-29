@@ -30,6 +30,7 @@ var own = map[string][]string{
 	"language.months":    nil, // twelve words, as they stand in a date
 	"language.day":       {"day", "month", "year"},
 	"language.time":      {"clock", "day", "month", "year"},
+	"language.lately":    {"clock", "day", "month"},
 	"language.and":       {"last", "list"},
 	"language.thousands": nil, // the sign between them
 }
@@ -87,7 +88,7 @@ func (l *Language) writeOwn() error {
 	samples := []any{[]string{"a", "b"}, []string{"a", "b", "c"}}
 	for month := time.January; month <= time.December; month++ {
 		at := time.Date(2026, month, 1, 15, 4, 0, 0, time.UTC)
-		samples = append(samples, at, Day(at))
+		samples = append(samples, at, Day(at), Lately(at))
 	}
 	for _, html := range []bool{false, true} {
 		w := &writer{language: l, html: html}

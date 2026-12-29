@@ -114,11 +114,11 @@ id="{{or .id .name}}" name="{{.name}}"
 {{range . -}}
 <div class="alert alert-{{.Kind}} notice" role="{{if eq .Kind "danger"}}alert{{else}}status{{end}}">
   <div class="notice-text">
-    <strong>{{.Title}}</strong>
-    <p class="mb-0 multiline">{{.Text}}</p>
+    <strong>{{say .Title}}</strong>
+    <p class="mb-0 multiline">{{say .Text}}</p>
     {{with .Command}}<p class="mb-0"><code>{{.}}</code></p>{{end}}
   </div>
-  {{if .Path}}<a class="btn" href="{{.Path}}{{with .Section}}#{{.}}{{end}}">{{.Link}}<span class="visually-hidden">: {{.Title}}</span></a>{{end}}
+  {{if .Path}}<a class="btn" href="{{.Path}}{{with .Section}}#{{.}}{{end}}">{{say .Link}}<span class="visually-hidden">: {{say .Title}}</span></a>{{end}}
 </div>
 {{end -}}
 {{- end}}
@@ -149,7 +149,7 @@ id="{{or .id .name}}" name="{{.name}}"
 
 {{/* What nobody could look at, in one line. Argument: a list of unchecked. */}}
 {{define "unknown" -}}
-{{if eq (len .) 1 -}}
+{{if inOneLine . -}}
 <p role="status">{{template "warning-dot"}} {{with index . 0}}{{text "common.unchecked_why" "names" .What "why" .Reason}}{{end}}</p>
 {{- else if . -}}
 <div class="mb-3" role="status">
@@ -161,17 +161,77 @@ id="{{or .id .name}}" name="{{.name}}"
 {{- end}}
 {{- end}}
 
-{{/* What nobody could look at. Argument: a health. */}}
-{{define "unchecked" -}}
-{{if .Unchecked -}}
-<div class="alert alert-warning" role="status">
-  <p{{if eq (len .Unchecked) 1}} class="mb-0"{{end}}>This could not be checked, so it may need you{{if eq (len .Unchecked) 1}}: {{with index .Unchecked 0}}{{join .What}}. {{.Reason}}{{end}}{{else}}:{{end}}</p>
-  {{if gt (len .Unchecked) 1}}<ul class="mb-0">{{range .Unchecked}}<li>{{join .What}}: {{.Reason}}</li>{{end}}</ul>{{end}}
+{{/* What needs somebody, on top of a page. bars: a list of bar. pending: an updatesView. orange: true if they are no danger. */}}
+{{define "bars" -}}
+{{range .bars -}}
+<div class="alert {{if $.orange}}alert-warning{{else}}alert-danger{{end}} notice" role="{{if $.orange}}status{{else}}alert{{end}}">
+  <div class="notice-text">
+    <p class="mb-0 multiline"><strong>{{say .Title}}.</strong>{{if .Many}} {{template "names-of-many" .Many}}{{else}} {{say .Text}}{{end}}</p>
+    {{with .Many -}}
+    <details class="fold mt-2">
+      <summary>{{text "dashboard.show_each"}}</summary>
+      {{template "each-of-many" .}}
+    </details>
+    {{- end}}
+    {{if .Finish}}{{template "repair" $.pending}}{{end}}
+    {{if .More -}}
+    <details class="fold mt-2">
+      <summary>{{text "server.what_to_do"}}</summary>
+      <p class="multiline{{if not .Command}} mb-0{{end}}">{{say .More}}</p>
+      {{with .Command}}<p class="mb-0"><code>{{.}}</code></p>{{end}}
+    </details>
+    {{- else}}{{with .Command}}<p class="mb-0"><code>{{.}}</code></p>{{end}}{{end}}
+  </div>
+  {{if .Service}}{{template "restart" (args "service" .Service "bar" true)}}{{end}}
+  {{if .Finish -}}
+  <form method="post" action="/server/updates/install">
+    <input type="hidden" name="finish" value="yes">
+    <input type="hidden" name="list" value="{{$.pending.RepairList}}">
+    <button class="btn btn-primary">{{text "server.finish"}}</button>
+  </form>
+  {{- end}}
+  {{if .Path}}<a class="btn" href="{{.Path}}">{{say .Link}}<span class="visually-hidden">: {{say .Title}}</span></a>{{end}}
 </div>
-{{- end}}
+{{end -}}
 {{- end}}
 
-{{/* Facts about the server. Argument: an api.ServerStatus, for "disk" an api.Disk. */}}
-{{define "load"}}{{if lt (index .Load 0) 0.0}}Not known{{else}}{{printf "%.2f" (index .Load 0)}} now, {{printf "%.2f" (index .Load 1)}} within 5 minutes, {{printf "%.2f" (index .Load 2)}} within 15 minutes, on {{.CPUs}} {{if eq .CPUs 1}}processor{{else}}processors{{end}}{{end}}{{end}}
-{{define "memory"}}{{if .MemoryMB}}{{megabytes (minus .MemoryMB .FreeMB)}} of {{megabytes .MemoryMB}} used{{else}}Not known{{end}}{{end}}
-{{define "disk"}}{{.Percent}}% used, {{bytes .Used}} of {{bytes .Total}}{{end}}
+{{/* The sites with the same trouble, each with the way there, and below it each for itself. Argument: a sameTrouble. */}}
+{{define "names-of-many"}}{{range $i, $one := .Names}}{{if $i}}, {{end}}{{if .Path}}<a href="{{.Path}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{end}}{{with .Others}}, {{text "warnings.others" "n" .}}{{end}}{{end}}
+{{define "each-of-many" -}}
+<ul class="rows">
+  {{range .Each -}}
+  <li>
+    <p class="mb-0 multiline"><strong>{{say .Title}}.</strong> {{say .Text}}</p>
+    {{with .Command}}<p class="mb-0"><code>{{.}}</code></p>{{end}}
+    {{if .Path}}<p class="mb-0"><a href="{{.Path}}{{with .Section}}#{{.}}{{end}}">{{say .Link}}<span class="visually-hidden">: {{say .Title}}</span></a></p>{{end}}
+  </li>
+  {{end -}}
+</ul>
+{{- end}}
+
+{{/* The button that restarts or starts a service. service: a serviceRow. bar: true if it is on top. */}}
+{{define "restart" -}}
+<form method="post" action="/server/services/restart">
+  <input type="hidden" name="service" value="{{.service.Name}}">
+  {{if .service.SiteID}}<input type="hidden" name="site" value="{{.service.SiteID}}">{{end}}
+  {{if .bar -}}
+  <button class="btn btn-primary">{{if .service.Down}}{{text "server.start_it" "service" .service.Title}}{{else}}{{text "server.restart_it" "service" .service.Title}}{{end}}</button>
+  {{- else -}}
+  <button class="btn btn-sm{{if .service.Down}} btn-primary{{end}}">{{if .service.Down}}{{text "server.start"}}{{else}}{{text "server.restart"}}{{end}}<span class="visually-hidden">: {{say .service.Title}}</span></button>
+  {{- end}}
+</form>
+{{- end}}
+
+{{/* What finishing a cut off installation installs. Argument: an updatesView. */}}
+{{define "repair" -}}
+{{if .Repair -}}
+<details class="fold mt-2">
+  <summary>{{text "server.repair_installs" "n" (len .Repair)}}</summary>
+  <ul class="drift mt-0">{{range .Repair}}<li>{{say (updateLine .)}}</li>{{end}}</ul>
+</details>
+{{- else if .RepairProblem -}}
+<p class="mb-0">{{text "server.repair_unknown" "reason" .RepairProblem}}</p>
+{{- else -}}
+<p class="mb-0">{{text "server.repair_only"}}</p>
+{{- end}}
+{{- end}}

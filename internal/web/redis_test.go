@@ -1050,7 +1050,7 @@ func TestTheTabRedisInAnotherLanguage(t *testing.T) {
 			p.pages = loadPages(p.static, anotherLanguage(t))
 			page := p.get(path)
 			pages := []response{page}
-			// Whatever a form says if it is refused. Otherwise it leads to a question, whose page has not moved yet, or to a job.
+			// Whatever a form says if it is refused. Otherwise it leads to a question, whose page has tests of its own, or to a job.
 			now := page.inputs().Get("redis_version")
 			for _, version := range []string{"99", now} {
 				for _, form := range [][]string{{"", "name", "main", "memory", "x"}, {"", "name", "second", "memory", "9999999", "full", "remove"}, {"", "name", "second", "memory", "1", "take_over", "yes"},
@@ -1065,7 +1065,7 @@ func TestTheTabRedisInAnotherLanguage(t *testing.T) {
 				}
 			}
 			for _, page := range pages {
-				// The header of a site has not moved yet, but for what it says about a form.
+				// The header of a site has tests of its own, but for what it says about a form.
 				_, content, ok := strings.Cut(page.body, "</nav>")
 				_, content, ok2 := strings.Cut(content, "</nav>")
 				if found := englishOn(response{body: content}, "a.example", "main", "second", "Remove Redis main of a.example", "Add Redis to a.example", ".env", "wp-config.php", "config/database.php"); !ok || !ok2 || len(found) > 0 {
@@ -1105,7 +1105,7 @@ func TestTheDashboardAsksAboutTheRedisOfAllSites(t *testing.T) {
 	}
 	p.onServer(running(mainRedis, 100, true, 90))
 	clear(asked)
-	if got := strings.Count(p.get("/").body, ": Redis main is 90% full</strong>"); got != sites-1 || len(asked) != sites-1 || asked[`{"Domain":"s0.example"}`] != 0 {
+	if got := strings.Count(strings.Join(shownOn(p.get("/")), "|"), ": Redis main is 90% full"); got != sites-1 || len(asked) != sites-1 || asked[`{"Domain":"s0.example"}`] != 0 {
 		t.Errorf("%d warnings, asked %v", got, asked)
 	}
 	p.answers(false)
@@ -1587,9 +1587,13 @@ func TestRedisOfASiteWhoseJobRuns(t *testing.T) {
 	if row := p.overviewRow(site, "Redis"); row != "Not on the server : main" {
 		t.Errorf("the overview says %q", row)
 	}
-	for what, page := range map[string]response{"the tab": p.get(path), "the dashboard": p.get("/")} {
-		for _, text := range []string{"is not on the server", "Only on the server", "95% full", "status-red"} {
-			if strings.Contains(page.text(), text) || strings.Contains(page.body, text) {
+	home := p.get("/")
+	if about := strings.Join(shownOn(home), "|"); strings.Contains(about, "Redis") {
+		t.Errorf("the dashboard warns: %s", about)
+	}
+	for what, page := range map[string]response{"the tab": p.get(path), "the dashboard": home} {
+		for _, text := range []string{"is not on the server", "Only on the server", "95% full"} {
+			if strings.Contains(page.text(), text) || what == "the tab" && strings.Contains(page.body, "status-red") {
 				t.Errorf("%s says %q", what, text)
 			}
 		}

@@ -17,6 +17,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // lastJob returns the newest job and its request.
@@ -255,6 +256,36 @@ func TestTheButtonsOnTop(t *testing.T) {
 	p.updates.Unfinished = []string{"x"}
 	if text, _, bar := top(); !strings.HasSuffix(text, "Finish the installation") || bar.form("/server/updates/install").Get("finish") != "yes" {
 		t.Errorf("half installed: %q", text)
+	}
+}
+
+// The sites only go on with a mistake in a file for nginx as long as it runs. Of a state that the panel does not know nobody says
+// that it does not.
+func TestAMistakeForNginxThatDoesNotRun(t *testing.T) {
+	p := newServerPanel(t)
+	p.nginx.Problem = "unexpected end of file"
+	const goesOn, staysDown = "The nginx that runs goes on with what it has read before.", "nginx does not run, and cannot start before that is corrected, so nobody reaches any site or this panel."
+	for state, runs := range map[string]bool{api.ServiceRuns: true, "something new": true, api.ServiceFailed: false, api.ServiceStopped: false, api.ServiceOff: false} {
+		p.services.Services[0].State = state
+		if text := p.serverReport().Problems; strings.Contains(text[0].Text+text[len(text)-1].Text, goesOn) != runs || strings.Contains(text[0].Text+text[len(text)-1].Text, staysDown) == runs {
+			t.Errorf("%s: %+v", state, text)
+		}
+		for _, path := range []string{"/", "/server"} {
+			page := p.get(path).text()
+			if strings.Contains(page, goesOn) != runs || strings.Contains(page, staysDown) == runs || strings.Contains(page, "The sites go on until nginx next starts.") != runs {
+				t.Errorf("%s, %s: %s", state, path, page)
+			}
+		}
+	}
+	// What is wrong with the file comes first, with its command in sight, and then the button that helps only afterwards.
+	p.services.Services[0].State = api.ServiceFailed
+	const wrong = "nginx cannot start again with its present files. nginx says: unexpected end of file. nginx does not run, and"
+	const start = "nginx does not run. Nobody can reach any site until it runs again. Correct the mistake in its files first: before that, it cannot start. Start nginx"
+	for _, path := range []string{"/", "/server"} {
+		page := p.get(path)
+		if text := page.outsideFolds(); !strings.Contains(text, wrong) || !strings.Contains(text, "sudo simple-panel nginx reload") || strings.Index(text, start) < strings.Index(text, wrong) {
+			t.Errorf("%s: %s", path, text)
+		}
 	}
 }
 
@@ -869,9 +900,9 @@ func TestTheServerPageNamesOnlyWhatIsUnknownAboutIt(t *testing.T) {
 		t.Errorf("%s", page)
 	}
 	h := new(health)
-	h.cannotCheckAt("a.example", "how its programs run", "x")
-	h.cannotCheck("something new", "x")
-	if here := fmt.Sprint(h.unknownHere()); strings.Contains(here, "programs") || !strings.Contains(here, "something new") {
+	h.cannotCheckAt("a.example", texts.Verbatim("how its programs run"), texts.Verbatim("x"))
+	h.cannotCheck(texts.Verbatim("something new"), texts.Verbatim("x"))
+	if here := strings.Join(wordsOf(allUnchecked(h.unknownHere())), ", "); strings.Contains(here, "programs") || !strings.Contains(here, "something new") {
 		t.Errorf("%s", here)
 	}
 	for op, want := range map[string]string{
@@ -926,29 +957,14 @@ func TestTheQuestionAboutAFileSaysWhatRestarts(t *testing.T) {
 	}
 }
 
-// The page in a language that has only files, in all the states that it has words for. The warnings are those of the
-// dashboard, which have not moved.
+// The page in a language that has only files, in all the states that it has words for.
 func TestTheServerPageInAnotherLanguage(t *testing.T) {
 	p := newServerPanel(t)
 	p.pages = loadPages(p.static, anotherLanguage(t))
 	look := func(state string, wants ...string) {
 		t.Helper()
-		h, err := p.pageHealth(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
 		values := []string{"nginx", "MariaDB", "fail2ban", "cron", "PHP", "Redis", "Debian", "Let's Encrypt", "Europe/Warsaw", "UTC", "DB", "a.example", "b.example", "c.example", "d.example",
 			"packages.sury.org", "nginx.org", "dlm.mariadb.com", "panel.example", "ola@example.com", "panel@example.com", "smtp.example.com:587", "cronie", "Look for updates"}
-		for _, w := range h.Warnings {
-			values = append(values, w.Title, w.Link)
-			values = append(values, strings.Split(w.Text, "\n")...)
-		}
-		for _, unknown := range h.unknownHere() {
-			values = append(append(values, unknown.Reason), unknown.What...)
-		}
-		for _, s := range h.Services.Services {
-			values = append(values, oldProgram(s))
-		}
 		page := p.get("/server")
 		if found := englishOn(page, slices.DeleteFunc(values, func(s string) bool { return len(s) < 2 })...); len(found) > 0 || page.StatusCode != 200 {
 			t.Errorf("%s: %d, in English: %q", state, page.StatusCode, found)

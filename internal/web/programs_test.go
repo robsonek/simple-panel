@@ -486,9 +486,9 @@ func TestQuestionsAboutAPausedProgram(t *testing.T) {
 
 	p.tell(func() { p.state[1].State = api.ProgramPaused })
 	home := p.get("/")
-	wantText(t, "the dashboard", home, "a.example: 2 programs are paused", "These are queue and chat. They do nothing until the site starts each of them again with \"simple-panel program start\", or somebody restarts them on their pages.")
-	if kind := noticesOf(home)["a.example: 2 programs are paused"]; kind != "alert-warning" {
-		t.Errorf("a pause is a warning, and not %q", kind)
+	wantText(t, "the dashboard", home, "a.example: 2 programs are paused", "These are queue and chat. They do nothing until the site starts each of them again with \" simple-panel program start \", or somebody restarts them on their pages.")
+	if !slices.Contains(shownOn(home), "warning a.example: 2 programs are paused") {
+		t.Errorf("a pause is a warning: %q", shownOn(home))
 	}
 	p.disable(site)
 	p.tell(func() { p.state[0].State, p.state[1].State = api.ProgramOff, api.ProgramOff })
@@ -950,7 +950,7 @@ func TestStatesOfPrograms(t *testing.T) {
 		}, []string{"Paused , since 22 Dec 2026,", "It was paused with the command simple-panel program stop , for example by a deployment. It does nothing until the site starts it again with simple-panel program start queue , or somebody restarts it on its page."},
 			"It has done nothing since 22 Dec 2026, 08:", true, true},
 		"is paused, nobody knows since when": {func(one *api.ProgramStatus, _ time.Time) { one.State, one.Since = api.ProgramPaused, time.Time{} }, []string{"Paused , 50.0 MB"},
-			"It does nothing until the site starts it again with \"simple-panel program start queue\", or somebody restarts it on its page.", true, true},
+			"It does nothing until the site starts it again with \" simple-panel program start queue \", or somebody restarts it on its page.", true, true},
 		"is about to pause": {func(one *api.ProgramStatus, now time.Time) {
 			one.State, one.Since = api.ProgramPausing, now.Add(-time.Minute)
 		}, []string{"Finishing its work , since 23 Dec 2026,", "It is being paused, with the command simple-panel program stop . It may first finish what it is doing, for which there is no limit. It does nothing until the site starts it again"}, "", true, true},
@@ -1729,7 +1729,7 @@ func TestThePagesOfProgramsInAnotherLanguage(t *testing.T) {
 			if i == 2 && page.StatusCode == 404 || i == 3 && page.StatusCode == 204 { // it is gone, and without an answer
 				continue
 			}
-			// The header of a site and the log have not moved yet, but for what the header says about a form.
+			// The header of a site and the log have tests of their own, but for what the header says about a form.
 			content := page.body
 			if i != 3 {
 				_, content, _ = strings.Cut(content, "</nav>")
@@ -2519,23 +2519,6 @@ func TestQuestionsNameAProgramThatStillGoes(t *testing.T) {
 	}
 }
 
-// noticesOf returns the colour of each warning on the dashboard, by its title.
-func noticesOf(home response) map[string]string {
-	kinds := map[string]string{}
-	for n := range home.nodes() {
-		if class := attr(n, "class"); strings.Contains(class, " notice") {
-			var b strings.Builder
-			for child := range n.Descendants() {
-				if child.Data == "strong" && child.FirstChild != nil {
-					b.WriteString(child.FirstChild.Data)
-				}
-			}
-			kinds[b.String()] = strings.Fields(class)[1]
-		}
-	}
-	return kinds
-}
-
 // A site can have ten programs, and other warnings come after them.
 func TestTheDashboardHasOneWarningForAllProgramsOfASite(t *testing.T) {
 	p := newProgramsPanel(t)
@@ -2554,19 +2537,9 @@ func TestTheDashboardHasOneWarningForAllProgramsOfASite(t *testing.T) {
 	wantText(t, "the dashboard", home, "a.example: 2 programs are broken", "These are a and b. They end with an error right after each start",
 		"a.example: The program c does not run", "a.example: 2 programs are not on the server", "These are d and e.",
 		"a.example: The program off is not on the server", "The panel lists it, but it is switched off.")
-	kinds, about := noticesOf(home), 0
-	for title := range kinds {
-		if strings.HasPrefix(title, "a.example: ") {
-			about++
-		}
-	}
-	for title, want := range map[string]string{"a.example: 2 programs are broken": "alert-danger", "a.example: 2 programs are not on the server": "alert-danger", "a.example: The program off is not on the server": "alert-warning"} {
-		if kinds[title] != want {
-			t.Errorf("%s: %q, want %s", title, kinds[title], want)
-		}
-	}
-	if about != 4 {
-		t.Errorf("%d warnings about one site", about)
+	about := slices.DeleteFunc(shownOn(home), func(title string) bool { return !strings.Contains(title, " a.example: ") })
+	if want := []string{"danger a.example: 2 programs are broken", "danger a.example: The program c does not run", "danger a.example: 2 programs are not on the server", "warning a.example: The program off is not on the server"}; !slices.Equal(about, want) {
+		t.Errorf("about one site: %q", about)
 	}
 	if !strings.Contains(home.body, `href="`+path+`"`) || !strings.Contains(home.body, `href="`+pageOf(site, "c")+`"`) {
 		t.Error("the warnings do not lead to the programs")

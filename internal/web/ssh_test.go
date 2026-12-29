@@ -142,7 +142,9 @@ func TestNobodyKnowsWhetherSitesCanBeReached(t *testing.T) {
 			}
 		}
 		p.status.SSH.ShutOutUnknown = true
-		for _, path := range []string{"/", "/jobs", "/sites"} {
+		// The dashboard has the warnings about SSH among its own, and what is not known in one line.
+		wantText(t, name+", /", p.get("/"), "whether the sites can be reached over SSH", "The reason is in the log of the agent.")
+		for _, path := range []string{"/jobs", "/sites"} {
 			page := p.get(path)
 			wantText(t, name+", "+path, page, append(c.also, unknown)...)
 			if strings.Count(page.text(), unknown) != 1 || strings.Contains(page.text(), "is in order") {

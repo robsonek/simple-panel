@@ -113,7 +113,7 @@
 
 {{/* Where a change by hand stays. Argument: the domain of the site. */}}
 {{define "own-directives" -}}
-<p class="mb-0 mt-2">{{text "site_blocks.own_directives" "files" (printf "%s/%s/*.conf" ownNginxDir .) "more" (docs "own-settings.md#directives-for-nginx")}}</p>
+<p class="mb-0 mt-2">{{text "site_blocks.own_directives" "files" (ownNginxFiles .) "more" (docs "own-settings.md#directives-for-nginx")}}</p>
 {{- end}}
 
 {{/* The top of every page of a site. Argument: a siteView. */}}

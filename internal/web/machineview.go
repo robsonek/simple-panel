@@ -14,24 +14,39 @@ import (
 
 // bar is something dangerous, on top of the page.
 type bar struct {
-	Title, Text any    // one line together
-	More        string // what is folded below it, or ""
-	Command     string // for the server, or "". It is folded with More.
-	Path        string // where it is solved, or ""
-	Link        any    // what the way there is called
+	Title, Text texts.Text // one line together
+	More        texts.Text // what is folded below it, or nil
+	Command     string     // for the server, or "". It is folded with More.
+	Path        string     // where it is solved, or ""
+	Link        texts.Text // what the way there is called
 
 	Service *serviceRow // that can be started right here, or nil
 	Finish  bool        // the installation that was cut off
+
+	Many     *sameTrouble // in place of all but the title, if it is about several sites
+	OnServer bool         // the page Server is about it
 }
 
-// inShort is what a bar says in place of a text that is too long for one line.
-var inShort = map[string]texts.Text{
-	"nginx-config": texts.Of("server.nginx_goes_on"),
-	"disk-full":    texts.Of("server.disk_is_full"),
-	"disk-growing": texts.Of("server.disk_is_full"),
+// inShort is what a bar says in place of a text that is too long for one line, or nil.
+func (h *health) inShort(w warning) texts.Text {
+	switch w.Key {
+	case "nginx-config":
+		if !h.nginxIsDown() {
+			return texts.Of("server.nginx_goes_on")
+		}
+	case "disk-full", "disk-growing":
+		return h.whenFull(w.Names[0])
+	}
+	return nil
 }
 
-// bars returns them. rows are those of h.serviceRows.
+// nginxIsDown reports whether nginx certainly does not run. A state that this panel does not know says nothing.
+func (h *health) nginxIsDown() bool {
+	down := []string{api.ServiceStopped, api.ServiceFailed, api.ServiceOff, api.ServiceMissing, api.ServiceStarting}
+	return h.Services != nil && slices.ContainsFunc(h.Services.Services, func(s api.ServiceState) bool { return s.Name == api.ServiceNginx && slices.Contains(down, s.State) })
+}
+
+// bars returns those of the page Server. rows are those of h.serviceRows.
 func (h *health) bars(rows []serviceRow, now time.Time) []bar {
 	var bars []bar
 	sites := 0 // whose PHP does not run
@@ -44,50 +59,87 @@ func (h *health) bars(rows []serviceRow, now time.Time) []bar {
 		if w.Kind != "danger" || w.Path != "/server" && w.Path != diskPath && w.Key != "service-missing" {
 			continue
 		}
-		one := bar{Title: w.Title, Text: w.Text, Command: w.Command}
-		if w.Path != "/server" {
-			one.Path, one.Link = w.Path, w.Link
+		if w.Key == "service-down" && w.Site != "" && sites > 1 {
+			continue // all of them are one bar, see below
 		}
-		if short := inShort[w.Key]; short != nil {
-			one.Text, one.More = short, w.Text
+		if one, ok := h.barOf(w, rows, now); ok {
+			bars = append(bars, one)
 		}
-		switch w.Key {
-		case "service-down":
-			if w.Site != "" && sites > 1 {
-				continue // all of them are one bar, see below
-			}
-			for i := range rows {
-				if rows[i].Name == w.Names[0] && siteOf(rows[i].ServiceRef) == w.Site {
-					if rows[i].Without != nil {
-						one.Text = rows[i].Without
-					}
-					if rows[i].Can {
-						one.Service = &rows[i]
-					} else { // only the server has this site
-						one.More, one.Path, one.Link = "", "/sites", texts.Of("server.go_to_sites")
-						one.Text = texts.Of("server.down_and_not_listed")
-					}
-				}
-			}
-		case "packages-broken":
-			one.Finish, one.Text = true, texts.Of("server.versions_differ")
-			if len(h.Updates.Unfinished) > 0 {
-				one.Text = texts.Of("server.half_installed", "names", h.Updates.Unfinished)
-			}
-		case "updates-failed":
-			if len(h.Updates.Unfinished) > 0 || h.Updates.Unmet {
-				continue // the bar about that is about the same installation, and finishes it
-			}
-			if one.Path, one.Link = "#"+updatesSection, texts.Of("server.show_updates"); len(doubtsAboutUpdates(h.Updates, now)) == 1 { // which is this one
-				one.Path, one.Text = "", texts.Of("server.cut_off_and_over", "time", h.Updates.Last.Began)
-			}
-		}
-		bars = append(bars, one)
 	}
 	if sites > 1 {
 		bars = append(bars, bar{Title: texts.Of("server.php_is_down", "n", sites), Text: texts.Of("server.php_shows_errors"), Path: "#" + servicesSection, Link: texts.Of("server.show_them")})
 	}
 	return bars
+}
+
+// barOf returns the bar of a warning, also for the dashboard. ok is false if another one says as much.
+func (h *health) barOf(w warning, rows []serviceRow, now time.Time) (one bar, ok bool) {
+	one = bar{Title: w.Title, Text: w.Text, Command: w.Command, OnServer: w.Path == "/server"}
+	if !one.OnServer {
+		one.Path, one.Link = w.Path, w.Link
+	}
+	if short := h.inShort(w); short != nil {
+		one.Text, one.More = short, w.Text
+	}
+	switch w.Key {
+	case "service-down":
+		for i := range rows {
+			if rows[i].Name == w.Names[0] && siteOf(rows[i].ServiceRef) == w.Site {
+				if rows[i].Without != nil {
+					one.Text = rows[i].Without
+				}
+				if w.Names[0] == api.ServiceNginx && h.Nginx != nil && h.Nginx.Problem != "" { // see aboutNginx
+					one.Text = texts.Sentences(one.Text, texts.Of("server.correct_first"))
+				}
+				if rows[i].Can {
+					one.Service = &rows[i]
+				} else { // only the server has this site
+					one.More, one.Path, one.Link = nil, "/sites", texts.Of("server.go_to_sites")
+					one.Text = texts.Of("server.down_and_not_listed")
+				}
+			}
+		}
+	case "packages-broken":
+		one.Finish, one.Text = true, texts.Of("server.versions_differ")
+		if len(h.Updates.Unfinished) > 0 {
+			one.Text = texts.Of("server.half_installed", "names", h.Updates.Unfinished)
+		}
+	case "updates-failed":
+		if len(h.Updates.Unfinished) > 0 || h.Updates.Unmet {
+			return one, false // the bar about that is about the same installation, and finishes it
+		}
+		if one.Path, one.Link = "#"+updatesSection, texts.Of("server.show_updates"); len(doubtsAboutUpdates(h.Updates, now)) == 1 { // which is this one
+			one.Path, one.Text = "", texts.Of("server.cut_off_and_over", "time", h.Updates.Last.Began)
+		}
+	case "backup-old", "backup-failed", "backup-damaged":
+		if says := h.sayPlace(w, now); says != nil {
+			one.Title, one.Text = says.Bar, texts.Sentences(says.Says...)
+		} else { // it is about sites
+			one.Text, one.More = texts.Sentences(texts.Of("backups.saved_nowhere"), texts.Of("warnings.about_sites", "names", andOthers(w.Names, namedSites))), w.Text
+		}
+	}
+	if one.Text == nil { // the page Backups has a title and no reason
+		one.Text = w.Text
+	}
+	return one, true
+}
+
+// sayPlace returns what the page Backups says on top about the place that a warning is about, or nil.
+func (h *health) sayPlace(w warning, now time.Time) *placeState {
+	if h.Backups == nil || len(w.Names) == 0 {
+		return nil
+	}
+	for _, p := range h.Backups.Places {
+		if p.Name != w.Names[0] {
+			continue
+		}
+		for _, state := range h.placeStates(p, now) {
+			if state.Bar != nil && state.Damage == (w.Key == "backup-damaged") {
+				return &state
+			}
+		}
+	}
+	return nil
 }
 
 // waiting returns the warnings of the page that are no bars, by the section that shows them.
@@ -115,13 +167,13 @@ func (h *health) doubtsAboutAdvice() []unchecked {
 	doubts := new(health) // only for its list
 	for _, answer := range []struct {
 		missing bool
-		what    string // as in dashboardQuestions, or where health notes it
+		what    texts.Text // as in dashboardQuestions, or where health notes it
 	}{
-		{h.Settings == nil, "the settings of the server"},
-		{h.Notify == nil, "the notifications by mail"},
-		{h.Check == nil, "the sites"},
-		{h.Server == nil, "the disks"},
-		{h.Server != nil && h.Server.NetworkUnknown, "the rules for what sites reach in the network"},
+		{h.Settings == nil, texts.Of("unchecked.settings")},
+		{h.Notify == nil, texts.Of("unchecked.notify")},
+		{h.Check == nil, texts.Of("unchecked.sites")},
+		{h.Server == nil, texts.Of("unchecked.disks")},
+		{h.Server != nil && h.Server.NetworkUnknown, texts.Of("unchecked.network")},
 	} {
 		if answer.missing {
 			doubts.cannotCheck(answer.what, h.whyNot(answer.what))
@@ -137,16 +189,17 @@ func (h *health) doubtsAboutAdvice() []unchecked {
 			}
 		}
 		if len(sites) > 0 {
-			doubts.cannotCheck("what "+some(sites)+" can reach in the network", "The server does not say that while a site is changed, or after a change that was cut off.")
+			doubts.cannotCheck(texts.Of("unchecked.network_of", "names", some(sites)), texts.Of("unchecked.network_of_not_said"))
 		}
 	}
 	return doubts.Unchecked
 }
 
 // whyNot returns the reason why something could not be checked.
-func (h *health) whyNot(what string) string {
+func (h *health) whyNot(what texts.Text) texts.Text {
+	name := texts.InEnglish(what)
 	for _, unknown := range h.Unchecked {
-		if slices.Contains(unknown.What, what) {
+		if slices.ContainsFunc(unknown.What, func(one texts.Text) bool { return texts.InEnglish(one) == name }) {
 			return unknown.Reason
 		}
 	}
@@ -160,9 +213,9 @@ var ofOtherPages = slices.Concat(aboutBackups, aboutCertificates, aboutRedis, ab
 // unknownHere returns what could not be checked of what this page is about, that about the recommendations included.
 func (h *health) unknownHere() []unchecked {
 	here, said := new(health), map[string]bool{} // only for its list
-	add := func(what, reason string) {
-		if !said[what] {
-			said[what] = true
+	add := func(what, reason texts.Text) {
+		if name := texts.InEnglish(what); !said[name] {
+			said[name] = true
 			here.cannotCheck(what, reason)
 		}
 	}
@@ -176,8 +229,8 @@ func (h *health) unknownHere() []unchecked {
 		}
 	}
 	if h.Server == nil { // the same answer has all of this
-		for _, what := range []string{"the load, the memory and whether the server has to be restarted", "the e-mail address for Let's Encrypt"} {
-			add(what, h.whyNot("the disks"))
+		for _, what := range []texts.Text{texts.Of("unchecked.state"), texts.Of("unchecked.email")} {
+			add(what, h.whyNot(texts.Of("unchecked.disks")))
 		}
 	}
 	for _, unknown := range h.doubtsAboutAdvice() {
@@ -416,10 +469,19 @@ func usedOf(used, total uint64) texts.Text {
 	return texts.Of("server.used_of", "used", some, "total", all)
 }
 
-// allUnchecked names everything in a list, without the reasons.
-func allUnchecked(list []unchecked) (what []string) {
+// namedUnknown is how many things the line about what could not be checked names. All of them are below it, folded.
+const namedUnknown = 8
+
+// allUnchecked names the first things in a list, without the reasons, and says how many more there are.
+func allUnchecked(list []unchecked) (what []texts.Text) {
 	for _, unknown := range list {
 		what = append(what, unknown.What...)
 	}
+	if more := len(what) - namedUnknown; more > 0 {
+		return append(what[:namedUnknown:namedUnknown], texts.Of("warnings.others", "n", more))
+	}
 	return what
 }
+
+// inOneLine reports whether everything that could not be checked has the same reason, and is not too much for one line.
+func inOneLine(list []unchecked) bool { return len(list) == 1 && len(list[0].What) <= namedUnknown }

@@ -1,41 +1,114 @@
 {{define "content" -}}
-<h1>{{.Title}}</h1>
+<h1>{{say .Title}}</h1>
 {{with .Data -}}
-{{template "warnings" .Warnings}}
-{{template "unchecked" .}}
-{{if .Calm -}}
-<div class="alert alert-success" role="status">{{if or .Advised .Hidden}}Nothing needs you right now.{{else}}Everything that the panel checks is in order.{{end}}</div>
+{{template "bars" (args "bars" .Bars "pending" .Pending)}}
+{{if .MoreBars -}}
+<div class="alert alert-danger" role="alert">
+  <details class="fold">
+    <summary>{{text "dashboard.more_bars" "n" (len .MoreBars) "titles" .MoreNames}}</summary>
+    {{template "bars" (args "bars" .MoreBars "pending" .Pending)}}
+  </details>
+</div>
 {{- end}}
+{{template "bars" (args "bars" .Look "orange" true)}}
+{{if .Silent -}}
+<div class="mb-3" role="status">
+  <details class="fold">
+    <summary>{{template "warning-dot"}} {{text "dashboard.nothing_known"}}</summary>
+    <ul class="mb-0">{{range .Unknown}}<li>{{text "common.unchecked_item" "names" .What "why" .Reason}}</li>{{end}}</ul>
+  </details>
+</div>
+{{- else}}{{template "unknown" .Unknown}}{{end}}
+{{with .Calm}}<div class="alert alert-success" role="status">{{say .}}</div>{{end}}
+{{if .Waiting -}}
+<section class="card form-card mb-3" aria-labelledby="waiting-title">
+  <div class="card-body">
+    <h2 id="waiting-title">{{text "dashboard.can_wait"}}</h2>
+    <ul class="rows">
+      {{range .Waiting -}}
+      <li>
+        <div class="fold-line">
+          <details class="fold fold-title"{{if not (or .Path .Many)}} open{{end}}>
+            <summary>{{template "warning-dot"}} {{say .Title}}</summary>
+            {{if .Many}}{{template "each-of-many" .Many}}{{else -}}
+            <p class="mb-0 multiline">{{say .Text}}</p>
+            {{with .Command}}<p class="mb-0"><code>{{.}}</code></p>{{end}}
+            {{- end}}
+          </details>
+          {{if .Path}}<a class="btn btn-sm" href="{{.Path}}">{{say .Link}}<span class="visually-hidden">: {{say .Title}}</span></a>{{end}}
+          {{with .Many}}{{if .Names}}<span>{{template "names-of-many" .}}</span>{{end}}{{end}}
+        </div>
+      </li>
+      {{end -}}
+    </ul>
+  </div>
+</section>
+{{- end}}
+{{with .Advice -}}
+<section class="card form-card mb-3" aria-labelledby="advice-title">
+  <div class="card-body">
+    <h2 id="advice-title">{{text "server.recommendations"}}</h2>
+    <div class="spread">
+      <span>{{text "dashboard.advice" "n" .N "first" .First}}</span>
+      <a class="btn btn-sm" href="/server#{{.To}}">{{text "server.show"}}<span class="visually-hidden">: {{text "server.recommendations"}}</span></a>
+    </div>
+  </div>
+</section>
+{{- end}}
+<section class="card form-card mb-3" aria-labelledby="sites-title">
+  <div class="card-body">
+    <h2 id="sites-title">{{text "sites_list.title"}}</h2>
+    {{with .Sites -}}
+    <div class="spread">
+      {{if .N -}}
+      <div class="counts">{{range .Are}}{{template "status-label" .}} {{end}}</div>
+      <a class="btn btn-sm" href="/sites">{{text "dashboard.all_sites" "n" .N}}</a>
+      {{- else -}}
+      <span>{{text "sites_list.none"}} {{text "sites_list.what_it_gets"}}</span>
+      <a class="btn btn-primary" href="/sites/new">{{text "sites_list.add_first"}}</a>
+      {{- end}}
+    </div>
+    {{- end}}
+  </div>
+</section>
 <section class="card form-card mb-3" aria-labelledby="state-title">
   <div class="card-body">
-    <h2 id="state-title">This server</h2>
-    <dl class="facts">
-      <div><dt>Sites</dt><dd><a href="/sites">{{len .Sites}} {{if eq (len .Sites) 1}}site{{else}}sites{{end}}</a>{{with .OpenSites}}<br>{{say .Title}}: <a href="/server#advice-of-{{.Key}}">Show what to do</a>{{end}}</dd></div>
-      {{with .Server -}}
-      <div><dt>Load</dt><dd>{{template "load" .}}</dd></div>
-      <div><dt>Memory</dt><dd>{{template "memory" .}}</dd></div>
-      {{range .Disks}}<div><dt>Disk {{.Path}}</dt><dd>{{template "disk" .}} (<a href="/server/disk">what is on it<span class="visually-hidden">, the disk {{.Path}}</span></a>)</dd></div>
-      {{end}}
-      {{range .UnknownDisks}}<div><dt>Disk with {{.}}</dt><dd>Not known: it does not answer as it should</dd></div>
-      {{end}}
+    <h2 id="state-title">{{text "dashboard.this_server"}}</h2>
+    {{$facts := .Server -}}
+    <dl class="facts facts-wide">
+      {{with .Server.ServerStatus -}}
+      <div><dt>{{text "server.load"}}</dt><dd>{{if lt (index .Load 0) 0.0}}{{text "server.not_known"}}{{else}}{{text "server.load_on" "load" (printf "%.2f" (index .Load 0)) "n" .CPUs}} <span class="quiet">{{text "dashboard.load_before" "load" (printf "%.2f" (index .Load 2))}}</span>{{end}}</dd></div>
+      <div><dt>{{text "server.memory"}}</dt><dd>{{if .MemoryMB}}{{say (memoryOf (minus .MemoryMB .FreeMB) .MemoryMB)}}{{else}}{{text "server.not_known"}}{{end}}</dd></div>
+      {{- range $facts.Disks}}
+      <div><dt>{{text "server.disk" "path" .Path}}</dt><dd>{{template "odd-dot" .Odd}}{{text "dashboard.disk_used" "percent" .Percent "total" (bytes .Total)}} (<a href="/server/disk">{{text "server.what_is_on_it"}}<span class="visually-hidden">, {{text "server.disk" "path" .Path}}</span></a>)</dd></div>
       {{- end}}
-      {{if .Backups}}<div><dt>Last backup</dt><dd>{{if .Backup.IsZero}}None yet{{else}}{{template "time" .Backup}}{{end}}</dd></div>{{end}}
-      {{with .Updates}}<div><dt>Updates</dt><dd>{{if .Soon}}The server looks for updates in a few minutes{{else if or .Unknown .Unmet .Tried.IsZero}}Not known{{else if .Pending}}<a href="/server#updates-title">{{len .Pending}} pending</a>{{else}}None pending{{end}}</dd></div>{{end}}
-      {{with .Advised}}<div><dt>Settings</dt><dd><a href="/server#advice-title">{{.}}</a></dd></div>{{end}}
+      {{- range .UnknownDisks}}
+      <div><dt>{{text "server.disk_with" "path" .}}</dt><dd>{{text "server.not_known"}}</dd></div>
+      {{- end}}
+      {{- else -}}
+      <div><dt>{{text "dashboard.load_and_disks"}}</dt><dd>{{text "server.not_known"}}</dd></div>
+      {{- end}}
+      <div><dt>{{text "server.updates"}}</dt><dd>{{template "odd-dot" .Server.UpdatesOdd}}{{if .Server.Pending}}<a href="/server#updates-title">{{text "dashboard.pending" "n" .Server.Pending}}</a>{{else}}{{say .Server.Updates}}{{end}}</dd></div>
+      <div><dt>{{text "dashboard.firewall"}}</dt><dd>{{with .Server.Firewall}}{{template "odd-dot" .Odd}}{{if .Look}}{{text "dashboard.firewall_look" "state" .State "firewall" "/firewall"}}{{else}}{{say .State}}{{end}}{{end}}</dd></div>
+      <div><dt>{{text "dashboard.last_backup"}}</dt><dd>{{template "odd-dot" .Server.BackupOdd}}{{with .Server.NoBackup}}{{say .}}{{else}}{{template "time" .Server.Backup}}{{end}}</dd></div>
     </dl>
   </div>
 </section>
 {{if .Jobs -}}
 <section class="card form-card" aria-labelledby="jobs-title">
   <div class="card-body">
-    <h2 id="jobs-title">Last jobs</h2>
-    <ul class="entries">
-      {{range .Jobs}}<li><a class="entry-title" href="/jobs/{{.ID}}">{{.Title}}</a> {{template "job-status" .Status}}<p class="mb-0">{{template "time" .CreatedAt}}, {{or .Actor "panel"}}</p></li>
+    <h2 id="jobs-title">{{text "dashboard.last_jobs"}}</h2>
+    <ul class="rows">
+      {{range .Jobs -}}
+      <li><div class="row-line"><a href="/jobs/{{.ID}}">{{.Title}}</a> <span class="fact">{{template "job-status" .Status}} <span class="quiet">{{template "time" .CreatedAt}}, {{with .Actor}}{{.}}{{else}}{{text "jobs.panel"}}{{end}}</span></span></div></li>
       {{end -}}
     </ul>
-    <p class="mb-0"><a href="/jobs">All jobs</a></p>
+    <p class="mb-0 mt-3"><a href="/jobs">{{text "dashboard.all_jobs"}}</a></p>
   </div>
 </section>
 {{- end}}
 {{- end}}
 {{- end}}
+
+{{/* Before a fact that a warning is about. Argument: the kind of the warning, or "". */}}
+{{define "odd-dot"}}{{if eq . "danger"}}{{template "danger-dot"}} {{else if .}}{{template "warning-dot"}} {{end}}{{end}}

@@ -431,10 +431,10 @@ func TestSitesWarnAboutAnUnsupportedPHP(t *testing.T) {
 	// The last day of support is one with fixes.
 	p.time = time.Date(2026, 12, 31, 23, 0, 0, 0, time.UTC)
 	p.now = func() time.Time { return p.time }
-	if unsupported(version("8.2"), p.time) != "" {
+	if unsupported(version("8.2"), p.time) {
 		t.Error("warns on the last day")
 	}
-	if unsupported(version("8.2"), p.time.Add(2*time.Hour)) == "" {
+	if !unsupported(version("8.2"), p.time.Add(2*time.Hour)) {
 		t.Error("does not warn after the last day")
 	}
 }
@@ -884,9 +884,9 @@ func TestThePHPTabInAnotherLanguage(t *testing.T) {
 		for i, page := range []response{p.get(tab), p.post(tab, append(slices.Clone(limits), "5")...), p.post(tab, append(slices.Clone(limits), "1")...), p.post(tab, append(slices.Clone(limits), "many")...),
 			p.post(tab, "version", "99", "input_vars", "1")} {
 			if page.isQuestion() || page.StatusCode == 303 {
-				continue // that page has not moved yet
+				continue // that page has tests of its own
 			}
-			if found := englishOn(siteContent(page), "Change the PHP limits of a.example", "a.example", "PHP", "many", "no"); len(found) > 0 {
+			if found := englishOn(page, "Change the PHP limits of a.example", "a.example", "PHP", "many", "no"); len(found) > 0 {
 				t.Errorf("%s, %d: %d, in English: %q", name, i, page.StatusCode, found)
 			}
 		}

@@ -648,9 +648,6 @@ func TestTheFormsOfASiteInAnotherLanguage(t *testing.T) {
 			}
 		}
 		for what, page := range pages {
-			if strings.Contains(page.body, `class="back"`) {
-				page = siteContent(page)
-			}
 			values := []string{"shop.example", "www.shop.example", "a.example", "www.a.example", "example.com", "shop.example.com", "http", "other.example", "x.example", "/etc/x", "no", "SSH", "The kernel has no nf_tables", "index.php", "DNS", "www.new.example", "new.example", networkCommand}
 			found := slices.DeleteFunc(englishOn(page, values...), func(text string) bool { // what package ident says is English in every language
 				return strings.HasPrefix(text, "Invalid ") || strings.Contains(text, "is required") || strings.Contains(text, "is not allowed") || strings.Contains(text, "not a version")

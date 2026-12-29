@@ -89,7 +89,7 @@ var doubtsAboutBackups = map[reflect.Type]map[string][]doubt{
 			inRemote(func(at *api.BackupPlace) { at.LastRun = timeOfTests.Add(time.Hour) }, "A time there is in the future"),
 		},
 		"LastSuccess": {inRemote(func(at *api.BackupPlace) { at.Own, at.LastSuccess = nil, time.Time{} }, "Remote: no complete backup. No backup of everything has succeeded here yet.")},
-		"Error":       {inRemote(func(at *api.BackupPlace) { at.Own, at.Error = nil, "no answer" }, "Remote: the last backup did not succeed. no answer.")},
+		"Error":       {inRemote(func(at *api.BackupPlace) { at.Own, at.Error = nil, "no answer" }, "Remote: the last backup did not succeed. No answer.")},
 		"Since":       noDoubt("see TestAPlaceThatIsNew"),
 		"LastBegan": {inRemote(func(at *api.BackupPlace) {
 			at.LastBegan = at.LastRun.Add(-10 * time.Minute)
@@ -121,7 +121,7 @@ var doubtsAboutBackups = map[reflect.Type]map[string][]doubt{
 			inRemote(func(at *api.BackupPlace) { at.Own.LastSuccess = time.Time{} }, "Remote: no complete backup."),
 			inRemote(func(at *api.BackupPlace) { at.Own.LastSuccess = timeOfTests.Add(time.Hour) }, "Remote Time not certain"),
 		},
-		"Error": {inRemote(func(at *api.BackupPlace) { at.Own.Error = "the panel: x\nthe disk: y" }, "Remote: the last backup did not succeed. the panel: x. the disk: y.")},
+		"Error": {inRemote(func(at *api.BackupPlace) { at.Own.Error = "the panel: x\nthe disk: y" }, "Remote: the last backup did not succeed. The panel: x. the disk: y.")},
 		"Whole": {inRemote(func(at *api.BackupPlace) {
 			at.Own.Whole, at.Own.Error, at.Sites[0].Error = true, "no answer", "no answer"
 			at.Failing = at.Sites
@@ -432,7 +432,7 @@ func TestEveryTroubleIsOnThePage(t *testing.T) {
 			if one.word != "" && !strings.Contains(row, one.word) {
 				t.Errorf("%s, and %s: no word %q: %s", a.name, b.name, one.word, row)
 			}
-			if !strings.Contains(text, one.place) {
+			if !strings.Contains(strings.ToLower(text), strings.ToLower(one.place)) {
 				t.Errorf("%s, and %s: not %q: %s", a.name, b.name, one.place, text)
 			}
 			if one.site != "" && one.about != "cut off" && !(strings.Contains(sites, "a.example") && strings.Contains(sites, one.site)) {
@@ -476,7 +476,7 @@ func TestNoStateHidesAnother(t *testing.T) {
 		text := page.text()
 		wrong := func(what string) { t.Errorf("%s: %s: %s", state, what, text) }
 		for _, reason := range state.reasons {
-			if !strings.Contains(text, reason) {
+			if !strings.Contains(strings.ToLower(text), reason) {
 				wrong("it does not say " + reason)
 			}
 		}
@@ -507,7 +507,9 @@ func TestNoStateHidesAnother(t *testing.T) {
 			h.Server = &p.status
 		}
 		h.aboutBackups(p.server)
-		danger := slices.ContainsFunc(h.Warnings, func(w warning) bool { return w.Kind == "danger" && strings.HasSuffix(w.Title, ": Remote") })
+		danger := slices.ContainsFunc(h.Warnings, func(w warning) bool {
+			return w.Kind == "danger" && strings.HasSuffix(texts.InEnglish(w.Title), ": Remote")
+		})
 		if onTop := strings.Contains(text, "What to do : Remote:"); onTop != danger {
 			wrong(fmt.Sprintf("dangerous for the dashboard: %t", danger))
 		}
@@ -644,7 +646,7 @@ func TestAPlaceThatIsClosed(t *testing.T) {
 	at := &p.backups.Places[1]
 	at.Own.Whole, at.Own.Error, at.Sites[0].Note, at.LastBegan = true, "no route", "2 files", p.time.Add(-time.Hour)
 	page := p.get("/backups")
-	wantText(t, "closed", page, "Remote: the last backup did not succeed. no route.", "Remote Failed Not complete the last one that succeeded: 23 Dec 2026, 02:01 UTC", "a.example Lacks files Remote: 2 files.")
+	wantText(t, "closed", page, "Remote: the last backup did not succeed. No route.", "Remote Failed Not complete the last one that succeeded: 23 Dec 2026, 02:01 UTC", "a.example Lacks files Remote: 2 files.")
 	if strings.Contains(page.text(), "site has failed") || strings.Contains(page.text(), "Left out") || strings.Contains(page.text(), "left it out") {
 		t.Errorf("no site has, and none was left out: %s", page.text())
 	}
@@ -708,7 +710,7 @@ func TestAFailureFromBeforeTheServerWasOff(t *testing.T) {
 	at.LastRun, at.Own.LastSuccess, at.Own.Error = p.time.Add(-300*time.Hour), p.time.Add(-324*time.Hour), "access denied"
 	p.status.Started, p.backups.Running = p.time.Add(-5*time.Minute), true
 	page := p.get("/backups")
-	wantText(t, "failed", page, "Remote: the last backup did not succeed. access denied.", "Remote Failed")
+	wantText(t, "failed", page, "Remote: the last backup did not succeed. Access denied.", "Remote Failed")
 	if strings.Contains(page.text(), "no recent backup") {
 		t.Errorf("%s", page.text())
 	}
@@ -723,7 +725,7 @@ func TestAFailureFromBeforeTheServerWasOff(t *testing.T) {
 func TestTheBackupsPageInAnotherLanguage(t *testing.T) {
 	look := func(state string, page response) {
 		t.Helper()
-		values := []string{"a.example", "b.example", "c.example", "gone.example", "unlisted.example", "UTC", "agent says",
+		values := []string{"a.example", "b.example", "c.example", "gone.example", "unlisted.example", "UTC", "agent says", "Agent says",
 			"SSH state unknown: the server agent does not answer, so the panel cannot tell whether SSH still accepts passwords or logins of root."}
 		if found := englishOn(page, values...); len(found) > 0 || page.StatusCode != 200 && page.StatusCode != 422 {
 			t.Errorf("%s: %d, in English: %q", state, page.StatusCode, found)
@@ -858,7 +860,7 @@ func TestTheTabHidesNoStateEither(t *testing.T) {
 		text := page.text()
 		wrong := func(what string) { t.Errorf("%s: %s: %s", state, what, text) }
 		for _, reason := range state.reasons {
-			if !strings.Contains(text, reason) {
+			if !strings.Contains(strings.ToLower(text), reason) {
 				wrong("it does not say " + reason)
 			}
 		}
@@ -915,7 +917,7 @@ func TestEveryTroubleIsOnTheTab(t *testing.T) {
 
 // The tab of a site and the page of one that is not on the server, in a language that has only files.
 func TestTheBackupsOfASiteInAnotherLanguage(t *testing.T) {
-	only := func(page response) response { // without the head of every page of a site, which has not moved
+	only := func(page response) response { // without the head of every page of a site, which has tests of its own
 		if _, tabs, ok := strings.Cut(page.body, `<nav class="tabs"`); ok {
 			_, tab, _ := strings.Cut(tabs, "</nav>")
 			page.body, _, _ = strings.Cut(tab, "</main>")

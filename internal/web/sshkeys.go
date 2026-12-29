@@ -55,7 +55,7 @@ func (s *server) sshTargetOf(r *http.Request, site store.Site) sshTarget {
 		target.Host = host
 	}
 	status, unknown := s.sshStatus(r.Context())
-	if target.PortUnknown = unknown != "" || status.Port <= 0 || status.OtherPort; status.Port > 0 {
+	if target.PortUnknown = unknown != nil || status.Port <= 0 || status.OtherPort; status.Port > 0 {
 		target.Port = status.Port
 	}
 	return target
