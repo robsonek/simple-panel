@@ -4,6 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 simple-panel is a hosting control panel for Debian 13 only: isolated PHP sites behind nginx, MariaDB, Let's Encrypt, cron jobs, SSH/SFTP, a firewall and backups. One Go binary, no npm, no frontend build. Everything in the program (UI, messages, comments, commits) is in English. The texts of the pages are in files, so that a translation only adds files, and the rule for its plurals if that is not there. A page is in the language that its account has chosen or the browser asks for, if the panel has it, and else in English. There are English, Brazilian Portuguese, French, German, Italian, Polish and Spanish; the documentation for users is in English and Polish.
 
+The product is called SimplePanel wherever a person reads its name, in every language and without an ending. What a computer knows it by stays `simple-panel`: the command, the package, units, users, paths, addresses, comments in files whose hash the agent knows. `TestTheProductHasItsNameWhereverAPersonReadsIt` finds the one in place of the other.
+
 ## Commands
 
 ```sh
