@@ -27,7 +27,7 @@
   "state": "Estado",
   "load": "Carga",
   "load_on": {"one": "{load} en {n} procesador", "many": "{load} en {n} de procesadores", "other": "{load} en {n} procesadores"},
-  "running_for": "En marcha desde hace",
+  "running_for": "Lleva en marcha",
   "under_an_hour": "menos de una hora",
   "hours": {"one": "{n} hora", "many": "{n} de horas", "other": "{n} horas"},
   "days": {"one": "{n} día", "many": "{n} de días", "other": "{n} días"},

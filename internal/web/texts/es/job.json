@@ -30,7 +30,7 @@
   "enough_long_ones": {"one": "Como máximo {n} operación que puede tardar mucho se ejecuta a la vez.", "many": "Como máximo {n} de operaciones que pueden tardar mucho se ejecutan a la vez.", "other": "Como máximo {n} operaciones que pueden tardar mucho se ejecutan a la vez."},
   "go_to_page": "Ir a la página {page}",
   "go_to_site": "Ir a {domain}",
-  "go_to_tab": "Ir a la pestaña {tab} de {domain}",
+  "go_to_tab": "Ir a {tab} de {domain}",
   "go_to_backups": "Ir a las copias de {domain}",
   "go_to_program": "Ir al programa {name}",
   "show_output": "Ver la salida"
