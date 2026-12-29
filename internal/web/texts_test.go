@@ -514,7 +514,7 @@ func makeUpLanguage(direction string) (*texts.Language, error) {
 				page[name] = wide(text.(string))
 			}
 		}
-		if filepath.Base(path) == "language.json" {
+		if filepath.Base(path) == "language.json" { // whatever is written past the files looks as in English
 			page["direction"], page["finished"] = direction, "no" // which are no words
 			for name, text := range map[string]string{"thousands": "\u00a0", "thousands_from": "10000", "decimal": ",", "size": "{number}\u00a0{unit}", "percent": "{number}\u00a0%", "quoted": "„{words}”"} {
 				page[name] = text

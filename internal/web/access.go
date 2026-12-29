@@ -409,8 +409,7 @@ func (s *server) refuseAccessForm(w http.ResponseWriter, r *http.Request, site s
 }
 
 // storeAccess stores new access settings and starts the job that applies them.
-func (s *server) storeAccess(w http.ResponseWriter, r *http.Request, site store.Site, title string, tab accessTab, password bool, change func(*api.SiteSpec)) error {
-	title += site.Spec.Domain.String()
+func (s *server) storeAccess(w http.ResponseWriter, r *http.Request, site store.Site, title texts.Text, tab accessTab, password bool, change func(*api.SiteSpec)) error {
 	changed, err := s.updateSite(r, site, change, title)
 	if errors.Is(err, store.ErrSiteChanged) {
 		if site, err = s.siteOf(r); err != nil {
@@ -478,7 +477,7 @@ func (s *server) changeAccess(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	return s.storeAccess(w, r, site, "Change the access settings of ", tab, false, func(spec *api.SiteSpec) { tab.Form.fill(spec) })
+	return s.storeAccess(w, r, site, texts.Of("titles.access_change", "site", site.Spec.Domain), tab, false, func(spec *api.SiteSpec) { tab.Form.fill(spec) })
 }
 
 // newSitePassword reads the form for the user name and password. ok is false if it has
@@ -592,7 +591,7 @@ func (s *server) setSitePassword(w http.ResponseWriter, r *http.Request) error {
 		tab.say(r, opens, description)
 		return s.renderAccess(w, r, http.StatusBadGateway, site, texts.Of("sites_access.not_hashed"), tab)
 	}
-	return s.storeAccess(w, r, site, "Set the password of ", tab, true, func(spec *api.SiteSpec) { spec.Access.BasicAuth = &auth })
+	return s.storeAccess(w, r, site, texts.Of("titles.access_password", "site", site.Spec.Domain), tab, true, func(spec *api.SiteSpec) { spec.Access.BasicAuth = &auth })
 }
 
 func (s *server) hashSitePassword(ctx context.Context, password string) (string, error) {
@@ -646,5 +645,5 @@ func (s *server) removeSitePassword(w http.ResponseWriter, r *http.Request) erro
 	if !ok {
 		return err
 	}
-	return s.storeAccess(w, r, site, "Remove the password of ", tab, false, func(spec *api.SiteSpec) { spec.Access.BasicAuth = nil })
+	return s.storeAccess(w, r, site, texts.Of("titles.access_password_remove", "site", site.Spec.Domain), tab, false, func(spec *api.SiteSpec) { spec.Access.BasicAuth = nil })
 }

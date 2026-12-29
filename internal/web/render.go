@@ -93,6 +93,8 @@ func loadPages(static *staticFiles, language *texts.Language) pages {
 		"plain":          language.Plain, // the same where no tag can be
 		"language":       func() string { return language.Tag },
 		"direction":      func() string { return language.Direction },
+		"jobTitle":       jobTitle,
+		"comma":          language.Comma,    // between names of which each is a link of its own
 		"english":        texts.OnlyEnglish, // for {{say}}: what no language changes, such as a message of the agent
 		"static":         static.url,
 		"docs":           documentation().Address,

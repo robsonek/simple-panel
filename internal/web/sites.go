@@ -183,7 +183,7 @@ func (s *server) siteNamed(ctx context.Context, domain ident.Domain) (*store.Sit
 // siteJob finishes a request that was to change a site with this job, with what
 // the store returned: it starts the job, records it and leads to its progress, or
 // answers the error.
-func (s *server) siteJob(w http.ResponseWriter, r *http.Request, op, title string, site store.Site, err error) error {
+func (s *server) siteJob(w http.ResponseWriter, r *http.Request, op string, title texts.Text, site store.Site, err error) error {
 	switch {
 	case errors.Is(err, store.ErrSiteBusy):
 		return siteBusy()
@@ -194,7 +194,7 @@ func (s *server) siteJob(w http.ResponseWriter, r *http.Request, op, title strin
 		}
 		return s.renderOverview(w, r, http.StatusConflict, now, texts.Of("sites_show.site_changed"))
 	case err != nil:
-		s.audit(r, visitOf(r).session.Login, op, title, "not queued")
+		s.audit(r, visitOf(r).session.Login, op, texts.InEnglish(title), "not queued")
 		return err
 	}
 	s.Queue.Wake()
@@ -552,12 +552,12 @@ func (s *server) createSite(w http.ResponseWriter, r *http.Request) error {
 	if spec.Network.Closed = true; visitOf(r).network != nil {
 		spec.Network = *visitOf(r).network
 	}
-	title := "Create " + spec.Domain.String()
+	title := texts.Of("titles.site_create", "site", spec.Domain)
 	create := s.Store.CreateSite
 	if visitOf(r).takesOver {
 		create = s.Store.TakeOverSite
 	}
-	site, err := create(r.Context(), spec, title, visitOf(r).session.UserID, time.Now())
+	site, err := create(r.Context(), spec, titled(title), visitOf(r).session.UserID, time.Now())
 	if form.taken(err, spec) {
 		return s.renderNewSite(w, r, http.StatusUnprocessableEntity, form)
 	}
@@ -1047,7 +1047,7 @@ func (s *server) changeSite(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	title := "Change " + spec.Domain.String()
+	title := texts.Of("titles.site_change", "site", spec.Domain)
 	changed, err := s.updateSite(r, site, func(spec *api.SiteSpec) { form.fill(spec) }, title)
 	if errors.Is(err, store.ErrSiteChanged) {
 		return s.renderChangedSettings(w, r, &form)
@@ -1075,7 +1075,7 @@ func (s *server) applySite(w http.ResponseWriter, r *http.Request) error {
 	if versionOf(r) == site.Version() && s.lockReason(r.Context(), site) != nil {
 		return s.renderSettings(w, r, http.StatusConflict, site, nil, s.settingsOf(r, site))
 	}
-	title := "Apply the settings of " + site.Spec.Domain.String()
+	title := texts.Of("titles.site_apply", "site", site.Spec.Domain)
 	site, err = s.updateSite(r, site, nil, title)
 	return s.siteJob(w, r, api.OpSiteApply, title, site, err)
 }
@@ -1087,7 +1087,7 @@ func (s *server) prepareRecreation(w http.ResponseWriter, r *http.Request) (desc
 		return nil, false, err
 	}
 	if versionOf(r) != site.Version() {
-		return nil, false, s.siteJob(w, r, api.OpSiteApply, "", site, store.ErrSiteChanged)
+		return nil, false, s.siteJob(w, r, api.OpSiteApply, nil, site, store.ErrSiteChanged)
 	}
 	if site.Status() == store.SiteWorking {
 		return nil, false, siteBusy()
@@ -1126,8 +1126,8 @@ func (s *server) recreateSite(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	title := "Create " + site.Spec.Domain.String() + " anew"
-	site, err = s.Store.RecreateSite(r.Context(), site.ID, versionOf(r), title, visitOf(r).session.UserID, time.Now())
+	title := texts.Of("titles.site_recreate", "site", site.Spec.Domain)
+	site, err = s.Store.RecreateSite(r.Context(), site.ID, versionOf(r), titled(title), visitOf(r).session.UserID, time.Now())
 	return s.siteJob(w, r, api.OpSiteApply, title, site, err)
 }
 
@@ -1240,8 +1240,8 @@ func (s *server) deleteSite(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	title := "Delete " + site.Spec.Domain.String()
-	site, err = s.Store.DeleteSite(r.Context(), site.ID, versionOf(r), title, visitOf(r).session.UserID, time.Now())
+	title := texts.Of("titles.site_delete", "site", site.Spec.Domain)
+	site, err = s.Store.DeleteSite(r.Context(), site.ID, versionOf(r), titled(title), visitOf(r).session.UserID, time.Now())
 	if errors.Is(err, store.ErrSiteChanged) {
 		return s.renderChangedSettings(w, r, nil)
 	}

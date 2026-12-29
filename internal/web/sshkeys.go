@@ -249,8 +249,8 @@ func auditedKey(site store.Site, did string, key api.SSHKey) string {
 	return fmt.Sprintf("%s SSH key %s: %s (%s)", site.Spec.Domain, did, key.Name, key.Key.Fingerprint())
 }
 
-func sshTitle(site store.Site) string {
-	return "Change the SSH keys of " + site.Spec.Domain.String()
+func sshTitle(site store.Site) texts.Text {
+	return texts.Of("titles.ssh_change", "site", site.Spec.Domain)
 }
 
 // newSSHKey reads the form for a new key. ok is false if it has answered.
@@ -300,7 +300,7 @@ func (s *server) addSSHKey(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	id, err := s.Store.AddSSHKey(r.Context(), site.ID, list.Version(), key, sshTitle(site), visitOf(r).session.UserID, time.Now())
+	id, err := s.Store.AddSSHKey(r.Context(), site.ID, list.Version(), key, titled(sshTitle(site)), visitOf(r).session.UserID, time.Now())
 	return s.sshQueued(w, r, auditedKey(site, "added", key), id, err)
 }
 
@@ -328,9 +328,9 @@ func (s *server) applySSHKeys(w http.ResponseWriter, r *http.Request) error {
 	if refused, err := s.refuseSSHForm(w, r, site, list); refused || err != nil {
 		return err
 	}
-	title := "Apply the SSH keys of " + site.Spec.Domain.String()
-	id, err := s.Store.ApplySSHKeys(r.Context(), site.ID, list.Version(), title, visitOf(r).session.UserID, time.Now())
-	return s.sshQueued(w, r, title, id, err)
+	title := texts.Of("titles.ssh_apply", "site", site.Spec.Domain)
+	id, err := s.Store.ApplySSHKeys(r.Context(), site.ID, list.Version(), titled(title), visitOf(r).session.UserID, time.Now())
+	return s.sshQueued(w, r, texts.InEnglish(title), id, err)
 }
 
 // sshKeyAction reads what a form about one key needs. ok is false if it has
@@ -366,7 +366,7 @@ func (s *server) deleteSSHKey(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	id, err := s.Store.DeleteSSHKey(r.Context(), site.ID, list.Version(), key.ID, sshTitle(site), visitOf(r).session.UserID, time.Now())
+	id, err := s.Store.DeleteSSHKey(r.Context(), site.ID, list.Version(), key.ID, titled(sshTitle(site)), visitOf(r).session.UserID, time.Now())
 	return s.sshQueued(w, r, auditedKey(site, "deleted", key.SSHKey), id, err)
 }
 
@@ -408,6 +408,6 @@ func (s *server) deleteUnlistedKey(w http.ResponseWriter, r *http.Request) error
 	if !ok {
 		return err
 	}
-	id, err := s.Store.ApplySSHKeys(r.Context(), site.ID, list.Version(), sshTitle(site), visitOf(r).session.UserID, time.Now(), r.PostForm.Get("key"))
+	id, err := s.Store.ApplySSHKeys(r.Context(), site.ID, list.Version(), titled(sshTitle(site)), visitOf(r).session.UserID, time.Now(), r.PostForm.Get("key"))
 	return s.sshQueued(w, r, fmt.Sprintf("%s SSH key deleted that only the server had: %s (%s)", site.Spec.Domain, texts.InEnglish(key.Name), key.ID), id, err)
 }

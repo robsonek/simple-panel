@@ -1339,6 +1339,19 @@ var updateSources = []struct{ name, title string }{
 	{api.SourceOther, "other repositories"},
 }
 
+// sourceInTitle is originName in the title of a job.
+func sourceInTitle(name string) texts.Text {
+	switch name {
+	case api.SourceSecurity:
+		return texts.Of("titles.debian_security")
+	case api.SourcePanel:
+		return texts.Of("server.panel_in_text")
+	case api.SourceOther:
+		return texts.Of("server.other_in_text")
+	}
+	return texts.Verbatim(originName(name))
+}
+
 func originName(name string) string {
 	for _, source := range updateSources {
 		if source.name == name {

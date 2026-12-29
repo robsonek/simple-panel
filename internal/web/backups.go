@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"path"
 	"slices"
@@ -164,7 +163,7 @@ func (s *server) backupsLeft(ctx context.Context, domain ident.Domain) texts.Tex
 }
 
 func (s *server) runBackups(w http.ResponseWriter, r *http.Request) error {
-	return s.startJob(w, r, api.OpBackupRun, api.BackupRun{}, "Back up everything")
+	return s.startJob(w, r, api.OpBackupRun, api.BackupRun{}, texts.Of("titles.backup_all"))
 }
 
 // chosenSchedule reads the form for the schedule. ok is false if it has answered.
@@ -200,7 +199,7 @@ func (s *server) scheduleBackups(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	return s.startJob(w, r, api.OpBackupSchedule, schedule, "Back up "+texts.InEnglish(intervalName(schedule.Hours)))
+	return s.startJob(w, r, api.OpBackupSchedule, schedule, scheduleTitle(schedule.Hours))
 }
 
 // waitForBackups loads a page again once the backup that it shows has ended.
@@ -447,7 +446,7 @@ func (s *server) runSiteBackup(w http.ResponseWriter, r *http.Request) error {
 	if refused, err := s.refuseBackupForm(w, r, site); refused || err != nil {
 		return err
 	}
-	return s.startJob(w, r, api.OpBackupRun, api.BackupRun{Site: &site.Spec.Domain}, "Back up "+site.Spec.Domain.String())
+	return s.startJob(w, r, api.OpBackupRun, api.BackupRun{Site: &site.Spec.Domain}, texts.Of("titles.backup_site", "site", site.Spec.Domain))
 }
 
 // restoreRequest reads the form that restores a backup. Unless the backup exists, the
@@ -542,13 +541,13 @@ func (s *server) restoreBackup(w http.ResponseWriter, r *http.Request) error {
 	if problem != nil {
 		return s.renderSiteBackups(w, r, http.StatusUnprocessableEntity, site, nil, problem)
 	}
-	what := "the files and databases"
+	title := texts.Of("titles.restore_both", "site", site.Spec.Domain, "backup", backup.Short(), "time", backup.Time)
 	if !req.Databases {
-		what = "the files"
+		title = texts.Of("titles.restore_files", "site", site.Spec.Domain, "backup", backup.Short(), "time", backup.Time)
 	} else if !req.Files {
-		what = "the databases"
+		title = texts.Of("titles.restore_databases", "site", site.Spec.Domain, "backup", backup.Short(), "time", backup.Time)
 	}
-	return s.startJob(w, r, api.OpBackupRestore, req, fmt.Sprintf("Restore %s of %s from the backup %s of %s", what, site.Spec.Domain, backup.Short(), backupTime(backup.Time)))
+	return s.startJob(w, r, api.OpBackupRestore, req, title)
 }
 
 // afterDeletion says what remains of a site once it is deleted.
@@ -654,19 +653,19 @@ func (s *server) takeOverSites(r *http.Request) error {
 	for _, record := range list.Sites {
 		domain := record.Spec.Domain.String()
 		if site, ok := listed[record.Spec.Domain]; ok {
-			title := "Take over the settings of " + domain + " from its backup"
+			title := texts.Of("titles.take_over_restored", "site", domain)
 			if !site.Restored() {
 				if record.Spec.Fingerprint() == site.Spec.Fingerprint() {
 					errs = append(errs, s.Store.SiteIsCreated(ctx, site.ID, site.Version()))
 					continue
 				}
-				title = "Take over the settings of " + domain + ", which was on the server already"
+				title = texts.Of("titles.take_over_settings", "site", domain)
 			}
-			_, err = s.Store.ReplaceSite(ctx, site.ID, site.Version(), record, title, time.Now())
+			_, err = s.Store.ReplaceSite(ctx, site.ID, site.Version(), record, titled(title), time.Now())
 		} else if len(pending) > 0 {
 			continue
 		} else {
-			_, err = s.Store.ImportSite(ctx, record, seen, "Take over "+domain+", which is on the server already", time.Now())
+			_, err = s.Store.ImportSite(ctx, record, seen, titled(texts.Of("titles.take_over", "site", domain)), time.Now())
 		}
 		if err != nil {
 			visitOf(r).notTakenOver[record.Spec.Domain] = err

@@ -305,11 +305,11 @@ func (s *server) restoreSite(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	title := fmt.Sprintf("Restore %s from the backup %s of %s", want.Site, want.backup.Short(), backupTime(want.backup.Time))
+	title := texts.Of("titles.restore_site", "site", want.Site, "backup", want.backup.Short(), "time", want.backup.Time)
 	if want.site == nil {
 		return s.restoreUnlisted(w, r, want, title)
 	}
-	site, err := s.Store.RestoreSite(r.Context(), want.site.ID, versionOf(r), want.SiteRestore, title, visitOf(r).session.UserID, time.Now())
+	site, err := s.Store.RestoreSite(r.Context(), want.site.ID, versionOf(r), want.SiteRestore, titled(title), visitOf(r).session.UserID, time.Now())
 	if errors.Is(err, store.ErrSiteChanged) { // a moment ago
 		return &statusError{http.StatusConflict, texts.Of("error.site_changed_not_restored")}
 	}
@@ -318,9 +318,9 @@ func (s *server) restoreSite(w http.ResponseWriter, r *http.Request) error {
 
 // restoreUnlisted queues the restore of a site that the panel does not list, unless somebody has
 // created one with this name, or restored it, a moment ago.
-func (s *server) restoreUnlisted(w http.ResponseWriter, r *http.Request, want siteRestore, title string) error {
+func (s *server) restoreUnlisted(w http.ResponseWriter, r *http.Request, want siteRestore, title texts.Text) error {
 	session := visitOf(r).session
-	id, err := s.Store.RestoreUnlisted(r.Context(), want.SiteRestore, title, session.UserID, time.Now())
+	id, err := s.Store.RestoreUnlisted(r.Context(), want.SiteRestore, titled(title), session.UserID, time.Now())
 	var taken *store.ErrDomainTaken
 	switch {
 	case errors.As(err, &taken) && taken.Restoring:
@@ -328,7 +328,7 @@ func (s *server) restoreUnlisted(w http.ResponseWriter, r *http.Request, want si
 	case errors.As(err, &taken):
 		return s.renderRestorePage(w, r, http.StatusConflict, want.Site, nil, nameTaken(taken))
 	case err != nil:
-		s.audit(r, session.Login, api.OpSiteRestore, title, "not queued")
+		s.audit(r, session.Login, api.OpSiteRestore, texts.InEnglish(title), "not queued")
 		return err
 	}
 	s.Queue.Wake()

@@ -15,7 +15,7 @@
     {{if $tab.State.Foreign}}{{range $tab.State.Warnings}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}{{end}}
     {{with $tab.State.Certificate -}}
     <dl class="facts mb-2">
-      <div><dt>{{text "sites_tls.names"}}</dt><dd>{{range $i, $name := .Names}}{{if $i}}, {{end}}{{$name}}{{end}}</dd></div>
+      <div><dt>{{text "sites_tls.names"}}</dt><dd>{{range $i, $name := .Names}}{{if $i}}{{comma}}{{end}}{{$name}}{{end}}</dd></div>
     </dl>
     <details class="fold mb-3">
       <summary>{{if eq .Source "selfsigned"}}{{text "sites_tls.issued_here"}}{{else}}{{text "sites_tls.issued_by" "issuer" .Issuer}}{{end}}</summary>

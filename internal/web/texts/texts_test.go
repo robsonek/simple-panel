@@ -275,6 +275,14 @@ func TestSeveralTexts(t *testing.T) {
 			t.Errorf("%#v is there", none)
 		}
 	}
+	for want, text := range map[string]Text{"Two.": Else(Of("p.gone"), b), "One 1.": Else(Of("p.a", "x", 1), b)} {
+		if got, err := l.Plain(text); got != want || err != nil {
+			t.Errorf("%q, %v, want %q", got, err, want)
+		}
+	}
+	if got, err := l.HTML(Else(Of("p.a", "x", Of("p.gone")), Verbatim("<i>"))); got != "&lt;i&gt;" || err != nil {
+		t.Errorf("%q, %v", got, err)
+	}
 	// One that cannot be written is no reason to say nothing.
 	broken := Lines(a, Sentences(b, Of("p.c")), b)
 	if _, err := l.Plain(broken); err == nil {
@@ -705,6 +713,39 @@ func unfinished(l *Language) string {
 	return strings.Join(wrong, ", ")
 }
 
+// notes.json says to whoever translates where a text stands and what its values are, where nobody can see that from the text.
+func TestTheNotesForTranslators(t *testing.T) {
+	content, err := os.ReadFile("notes.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes, err := readFile(content)
+	if err != nil || len(notes) < 100 {
+		t.Fatalf("%d notes, %v", len(notes), err)
+	}
+	texts := English().entries
+	named := regexp.MustCompile(`\b[a-z_]+\.[a-z][a-z0-9_]*`)
+	for key, note := range notes {
+		words := note[""]
+		if texts[key] == nil {
+			t.Errorf("there is a note about %s, and no such text", key)
+		}
+		if len(note) != 1 || !strings.HasSuffix(words, ".") {
+			t.Errorf("%s: %q is no sentence", key, words)
+		}
+		for _, other := range named.FindAllString(words, -1) {
+			if file, name, _ := strings.Cut(other, "."); texts[other] == nil && name != "json" && file != "nginx" {
+				t.Errorf("%s: the note names the text %s, which is not there", key, other)
+			}
+		}
+		for _, value := range regexp.MustCompile(`^\{(\w+)\}`).FindAllStringSubmatch(words, -1) {
+			if e := texts[key]; e != nil && !slices.Contains(e.names, value[1]) {
+				t.Errorf("%s: the note begins with a value that the text does not have: %s", key, value[1])
+			}
+		}
+	}
+}
+
 // Some languages have no space between sentences, no word before the last of a list, and the year first.
 func TestALanguageThatIsWrittenInAnotherWay(t *testing.T) {
 	files := with(map[string]string{"en": `{"a": "Of {what}.", "b": "Run ` + "`ls {what}`" + `."}`})
@@ -739,6 +780,10 @@ func TestALanguageThatIsWrittenInAnotherWay(t *testing.T) {
 			t.Errorf("%s: %s, %v, want %s", tt.tag, got, err, tt.want)
 		}
 	}
+	asked, err := languages["he"].Question(Lines(of("/var/www"), Point(of([]string{"a.example", "b"})), Verbatim("x\u2069 y")))
+	if want := "של \u2068/var/www\u2069.\n- של \u2068a.example\u2069 i \u2068b\u2069.\n\u2068x\ufffd y\u2069"; asked.String() != want || err != nil {
+		t.Errorf("a question: %q, %v, want %q", asked.String(), err, want)
+	}
 	if got, err := languages["he"].HTML("/var/www"); got != "<bdi>/var/www</bdi>" || err != nil {
 		t.Errorf("a string: %s, %v", got, err)
 	}
@@ -747,35 +792,46 @@ func TestALanguageThatIsWrittenInAnotherWay(t *testing.T) {
 	}
 }
 
-// notes.json says to whoever translates where a text stands and what its values are, where nobody can see that from the text.
-func TestTheNotesForTranslators(t *testing.T) {
-	content, err := os.ReadFile("notes.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	notes, err := readFile(content)
-	if err != nil || len(notes) < 100 {
-		t.Fatalf("%d notes, %v", len(notes), err)
-	}
-	texts := English().entries
-	named := regexp.MustCompile(`\b[a-z_]+\.[a-z][a-z0-9_]*`)
-	for key, note := range notes {
-		words := note[""]
-		if texts[key] == nil {
-			t.Errorf("there is a note about %s, and no such text", key)
+// What is stored can be written in any language later, and is the same text.
+func TestStoredTexts(t *testing.T) {
+	const page = `{"a": "{x} at {at}", "b": {"one": "{n} of {x}", "other": "{n} of {x}"}}`
+	languages := load(t, map[string]string{"en": page, "pl": `{"a": "{at}: {x}", "b": {"one": "{n} z {x}", "few": "{n} z {x}", "many": "{n} z {x}", "other": "{n} z {x}"}}`})
+	at := time.Date(2026, 12, 3, 1, 5, 0, 0, time.FixedZone("", 7200))
+	for name, text := range map[string]Text{
+		"strings and times": Of("p.a", "x", `<b> "x"`, "at", at),
+		"numbers":           Of("p.b", "n", uint16(12345), "x", -7),
+		"what has a String": Of("p.a", "x", netip.MustParseAddr("::1"), "at", siteKind("proxy")),
+		"lists":             Of("p.a", "x", []string{"a", "b", "c"}, "at", []Text{Of("p.b", "n", 1, "x", "y"), Verbatim("z")}),
+		"texts":             Of("p.a", "x", Of("p.a", "x", 1, "at", 2), "at", Verbatim("")),
+	} {
+		stored, err := Marshal(text)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
 		}
-		if len(note) != 1 || !strings.HasSuffix(words, ".") {
-			t.Errorf("%s: %q is no sentence", key, words)
+		back, err := Unmarshal(stored)
+		if err != nil {
+			t.Errorf("%s: %s: %v", name, stored, err)
+			continue
 		}
-		for _, other := range named.FindAllString(words, -1) {
-			if file, name, _ := strings.Cut(other, "."); texts[other] == nil && name != "json" && file != "nginx" {
-				t.Errorf("%s: the note names the text %s, which is not there", key, other)
+		for tag, l := range languages {
+			want, err := l.HTML(text)
+			if got, wrong := l.HTML(back); got != want || err != nil || wrong != nil {
+				t.Errorf("%s, %s: %q %v, want %q %v", name, tag, got, wrong, want, err)
 			}
 		}
-		for _, value := range regexp.MustCompile(`^\{(\w+)\}`).FindAllStringSubmatch(words, -1) {
-			if e := texts[key]; e != nil && !slices.Contains(e.names, value[1]) {
-				t.Errorf("%s: the note begins with a value that the text does not have: %s", key, value[1])
-			}
+	}
+	for name, text := range map[string]Text{
+		"nothing": nil, "words": Verbatim("x"), "several": Sentences(Of("p.a"), Of("p.a")), "a size": Of("p.a", "x", Size(1), "at", 1), "an error": Of("p.a", "x", failure("secret"), "at", 1),
+		"a duration": Of("p.a", "x", time.Hour, "at", 1), "a fraction": Of("p.a", "x", 1.5, "at", 1), "a day": Of("p.a", "x", Day(at), "at", 1), "nil in a list": Of("p.a", "x", []any{nil}, "at", 1),
+	} {
+		if stored, err := Marshal(text); err == nil || strings.Contains(err.Error(), "secret") {
+			t.Errorf("%s is stored as %s, %v", name, stored, err)
+		}
+	}
+	for _, stored := range []string{"", "x", `"x"`, "1", "[]", "{}", `{"key":"p"}`, `{"key":"p.a","values":{"x":1.5}}`, `{"key":"p.a","values":{"x":null}}`, `{"key":"p.a","values":{"at":true}}`, `{"time":"2026-12-03T01:05:00Z"}`} {
+		if text, err := Unmarshal(stored); err == nil {
+			t.Errorf("%s is the text %#v", stored, text)
 		}
 	}
 }

@@ -507,7 +507,7 @@ func (s *server) siteNetworkPage(w http.ResponseWriter, r *http.Request) error {
 
 // networkChange is what a form of the tab does.
 type networkChange struct {
-	Title string // of the job
+	Title texts.Text // of the job
 	After api.NetworkSpec
 	Lines []texts.Text // what the question says about this change
 	// Before are the exceptions that nobody was asked about yet although the job brings them, see networkOpens. An opening
@@ -703,7 +703,7 @@ func (s *server) closeNetwork(ctx context.Context, site store.Site, _ *networkTa
 		texts.Point(texts.Of("sites_network.ask_close_ends")),
 		texts.Point(texts.Of("sites_network.ask_close_try")),
 		texts.Point(texts.Of("sites_network.ask_close_if")))
-	return networkChange{Title: "Close the network of " + name, Lines: lines, After: kept, Before: &kept}, nil
+	return networkChange{Title: texts.Of("titles.network_close", "site", name), Lines: lines, After: kept, Before: &kept}, nil
 }
 
 // openNetwork is a networkPlan.
@@ -723,7 +723,7 @@ func (s *server) openNetwork(_ context.Context, site store.Site, _ *networkTab, 
 	if allowed := exceptionNames(site.Spec.Network); len(allowed) > 0 {
 		lines = append(lines, texts.Point(texts.Of("sites_network.ask_open_forgotten", "exceptions", allowed)))
 	}
-	return networkChange{Title: "Open the network of " + name, Lines: lines}, nil
+	return networkChange{Title: texts.Of("titles.network_open", "site", name), Lines: lines}, nil
 }
 
 // allowPort is a networkPlan.
@@ -762,7 +762,7 @@ func (s *server) allowPort(ctx context.Context, site store.Site, tab *networkTab
 	}
 	after := before
 	after.Ports = append(slices.Clone(before.Ports), port)
-	return networkChange{Title: fmt.Sprintf("Allow port %s of this server for %s", port, name), Lines: lines, After: after, Before: &before}, nil
+	return networkChange{Title: texts.Of("titles.network_allow_port", "port", port, "site", name), Lines: lines, After: after, Before: &before}, nil
 }
 
 // refusedPort asks the agent whether a port is one that nobody can rely on, and returns why it cannot be allowed then. Such a
@@ -822,7 +822,7 @@ func (s *server) allowNetwork(ctx context.Context, site store.Site, tab *network
 	}
 	after := before
 	after.Networks = append(slices.Clone(before.Networks), access)
-	return networkChange{Title: "Allow " + access.Text() + " for " + name, Lines: lines, After: after, Before: &before}, nil
+	return networkChange{Title: texts.Of("titles.network_allow", "network", accessName(access), "site", name), Lines: lines, After: after, Before: &before}, nil
 }
 
 // networkMistake says what is wrong with what somebody has entered as a network, which he may have from a log, or returns nil.
@@ -938,5 +938,5 @@ func (s *server) removeException(_ context.Context, site store.Site, _ *networkT
 	} else {
 		lines = append(lines, texts.Point(texts.Of("sites_network.ask_remove_none_left")))
 	}
-	return networkChange{Title: "No longer allow " + exceptions[i] + " for " + name, Lines: lines, After: after, Before: &after}, nil
+	return networkChange{Title: texts.Of("titles.network_remove", "exception", exception, "site", name), Lines: lines, After: after, Before: &after}, nil
 }

@@ -105,7 +105,7 @@ func sitesWithPrograms(ctx context.Context, tx *sql.Tx) (sites []int64, err erro
 // also be ErrNotFound, ErrNeedsPHP, ErrTooManyPrograms, and ErrSiteBusy while the site is being deleted.
 //
 // Like the methods below it does not start the job: see jobs.Queue.Wake.
-func (s *Store) AddProgram(ctx context.Context, siteID, version int64, program api.Program, takeOver bool, title string, actorID int64, now time.Time) (int64, error) {
+func (s *Store) AddProgram(ctx context.Context, siteID, version int64, program api.Program, takeOver bool, title Title, actorID int64, now time.Time) (int64, error) {
 	return s.changePrograms(ctx, siteID, version, programChange{program: &program, isNew: !takeOver}, title, actorID, now, func(tx *sql.Tx) error {
 		if site, err := siteBy(ctx, tx, "sites.id", siteID); err != nil {
 			return err
@@ -126,7 +126,7 @@ func (s *Store) AddProgram(ctx context.Context, siteID, version int64, program a
 }
 
 // ChangeProgram replaces the program with the name of this one. See AddProgram.
-func (s *Store) ChangeProgram(ctx context.Context, siteID, version int64, program api.Program, title string, actorID int64, now time.Time) (int64, error) {
+func (s *Store) ChangeProgram(ctx context.Context, siteID, version int64, program api.Program, title Title, actorID int64, now time.Time) (int64, error) {
 	return s.changePrograms(ctx, siteID, version, programChange{program: &program}, title, actorID, now, func(tx *sql.Tx) error {
 		return changedOne(tx.ExecContext(ctx, "UPDATE programs SET command = ?, stop_minutes = ?, enabled = ?, apart = ? WHERE site_id = ? AND name = ?",
 			program.Command, program.StopMinutes, program.Enabled, program.Apart, siteID, program.Name.String()))
@@ -134,7 +134,7 @@ func (s *Store) ChangeProgram(ctx context.Context, siteID, version int64, progra
 }
 
 // DeleteProgram removes a program, also one that only the server has. See AddProgram.
-func (s *Store) DeleteProgram(ctx context.Context, siteID, version int64, name ident.ProgramName, title string, actorID int64, now time.Time) (int64, error) {
+func (s *Store) DeleteProgram(ctx context.Context, siteID, version int64, name ident.ProgramName, title Title, actorID int64, now time.Time) (int64, error) {
 	return s.changePrograms(ctx, siteID, version, programChange{remove: &name}, title, actorID, now, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, "DELETE FROM programs WHERE site_id = ? AND name = ?", siteID, name.String())
 		return err
@@ -142,7 +142,7 @@ func (s *Store) DeleteProgram(ctx context.Context, siteID, version int64, name i
 }
 
 // ApplyPrograms adds a job that applies all programs as they are. See AddProgram.
-func (s *Store) ApplyPrograms(ctx context.Context, siteID, version int64, title string, actorID int64, now time.Time) (int64, error) {
+func (s *Store) ApplyPrograms(ctx context.Context, siteID, version int64, title Title, actorID int64, now time.Time) (int64, error) {
 	return s.changePrograms(ctx, siteID, version, programChange{all: true}, title, actorID, now, func(*sql.Tx) error { return nil })
 }
 
@@ -158,8 +158,8 @@ type programChange struct {
 // confirmed, and for nothing about another program: that can be different there, for example after root has
 // restored an older backup, and nobody has said which of the two is right. A deletion that has not succeeded
 // so far is in every request.
-func (s *Store) changePrograms(ctx context.Context, siteID, version int64, asked programChange, title string, actorID int64, now time.Time, change func(*sql.Tx) error) (int64, error) {
-	job := NewJob{Op: api.OpProgramsApply, Title: title, ActorID: actorID}
+func (s *Store) changePrograms(ctx context.Context, siteID, version int64, asked programChange, title Title, actorID int64, now time.Time, change func(*sql.Tx) error) (int64, error) {
+	job := newJob(api.OpProgramsApply, title, nil, actorID)
 	applying, err := s.changeList(ctx, programJobColumn, siteID, version, job, now, change, func(tx *sql.Tx, site Site) (any, error) {
 		list, err := readPrograms(ctx, tx, siteID)
 		if err != nil {

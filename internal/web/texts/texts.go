@@ -132,10 +132,10 @@ type onlyEnglish string
 // somebody else has chosen.
 func Of(key string, pairs ...any) Text { return &keyed{key, pairs} }
 
-// Verbatim is for what no file has, as it is the same in every language: a name, a size, an address.
+// Verbatim is for what no file has, as it is the same in every language: a name, a version, an address.
 func Verbatim(words string) Text { return verbatim(words) }
 
-// OnlyEnglish is Verbatim for words that are English in every language: what the agent says, the title of a job. A page in
+// OnlyEnglish is Verbatim for words that are English in every language, such as what the agent says. A page in
 // another language tells that to screen readers and to whatever translates pages.
 func OnlyEnglish(words string) Text {
 	if words == "" {
@@ -163,6 +163,23 @@ func (point) text()          {}
 func (p point) write(w *writer) error {
 	w.words("- ")
 	return w.text(p.of)
+}
+
+// Else is a text, or another one if the first cannot be written, such as the title of a job that another version has stored.
+func Else(text, other Text) Text { return either{text, other} }
+
+type either struct{ first, second Text }
+
+func (either) String() string { return unwritten("one of two texts") }
+func (either) text()          {}
+
+func (e either) write(w *writer) error {
+	try := &writer{language: w.language, html: w.html, question: w.question}
+	if try.text(e.first) != nil {
+		return w.text(e.second)
+	}
+	w.WriteString(try.String())
+	return nil
 }
 
 // List has names, as "a, b and c".
@@ -298,6 +315,9 @@ func (l *Language) Text(key string, pairs ...any) (template.HTML, error) {
 
 // Plain is HTML without marks and without escaping, for the title of a page and for a mail.
 func (l *Language) Plain(shown any) (string, error) { return l.write(shown, false) }
+
+// Comma is what stands between the things of a list, for a template that makes a link of each.
+func (l *Language) Comma() string { return l.between[comma] }
 
 // Time writes a time as the pages do.
 func (l *Language) Time(t time.Time) (string, error) { return l.date("language.time", t) }

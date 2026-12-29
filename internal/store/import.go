@@ -24,6 +24,9 @@ func newestJob(ctx context.Context, db queryer) (id int64, err error) {
 	return id, err
 }
 
+// SetUpCron begins the title of the job that this package adds itself, before the name of the site.
+const SetUpCron = "Set up the cron jobs of "
+
 // ImportSite stores a site that is on the server but not in this database, for example
 // because root has restored it from a backup, together with its cron jobs, SSH keys,
 // instances of Redis and programs.
@@ -35,7 +38,7 @@ func newestJob(ctx context.Context, db queryer) (id int64, err error) {
 //
 // Cron jobs keep their numbers, unless another site has one of them. Then all of them
 // get new ones, and a job is added that tells the server.
-func (s *Store) ImportSite(ctx context.Context, record api.SiteRecord, seen int64, title string, now time.Time) (Site, error) {
+func (s *Store) ImportSite(ctx context.Context, record api.SiteRecord, seen int64, title Title, now time.Time) (Site, error) {
 	var site Site
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		if newest, err := newestJob(ctx, tx); err != nil {
@@ -79,7 +82,7 @@ func (s *Store) ImportSite(ctx context.Context, record api.SiteRecord, seen int6
 // version is the Site.Version for which the server was asked. The error is ErrSiteChanged if the
 // site has another one by now or is none of these, and ErrSiteBusy if its job has not ended. It is
 // *ErrDomainTaken if another site has one of the names.
-func (s *Store) ReplaceSite(ctx context.Context, id, version int64, record api.SiteRecord, title string, now time.Time) (Site, error) {
+func (s *Store) ReplaceSite(ctx context.Context, id, version int64, record api.SiteRecord, title Title, now time.Time) (Site, error) {
 	var site Site
 	err := s.write(ctx, func(tx *sql.Tx) (err error) {
 		if site, err = idleSite(ctx, tx, id, version); err != nil {
@@ -147,13 +150,13 @@ func (s *Store) SiteIsCreated(ctx context.Context, id, version int64) error {
 // insertDone adds a job that counts as done, because the server has this spec already. It
 // returns the spec as it is stored, and the ID of the job. That a site which was turned off does not reach its application is
 // for the agent alone: here, nobody could end it, and so it is a difference that enabling the site ends, with a question.
-func insertDone(ctx context.Context, tx *sql.Tx, spec api.SiteSpec, title string, now time.Time) (stored string, job int64, err error) {
+func insertDone(ctx context.Context, tx *sql.Tx, spec api.SiteSpec, title Title, now time.Time) (stored string, job int64, err error) {
 	spec.Network.NoTarget = false
 	data, err := json.Marshal(spec)
 	if err != nil {
 		return "", 0, err
 	}
-	if job, err = insertJob(ctx, tx, NewJob{Op: api.OpSiteApply, Title: title, Payload: data}, now); err != nil {
+	if job, err = insertJob(ctx, tx, newJob(api.OpSiteApply, title, data, 0), now); err != nil {
 		return "", 0, err
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE jobs SET status = 'succeeded', started_at = ?, finished_at = ? WHERE id = ?", millis(now), millis(now), job)
@@ -215,7 +218,7 @@ func importCronJobs(ctx context.Context, tx *sql.Tx, siteID int64, record api.Si
 	if err != nil {
 		return err
 	}
-	applying, err := insertJob(ctx, tx, NewJob{Op: api.OpCronApply, Title: "Set up the cron jobs of " + record.Spec.Domain.String(), Payload: payload}, now)
+	applying, err := insertJob(ctx, tx, NewJob{Op: api.OpCronApply, Title: SetUpCron + record.Spec.Domain.String(), Payload: payload}, now)
 	if err != nil {
 		return err
 	}

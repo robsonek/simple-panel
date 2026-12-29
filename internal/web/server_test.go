@@ -611,7 +611,7 @@ func TestConfirmationLeadsBack(t *testing.T) {
 func TestStartingAJobIsAudited(t *testing.T) {
 	p := signedIn(t)
 	p.handle("POST /start", func(w http.ResponseWriter, r *http.Request) error {
-		return p.startJob(w, r, "site.apply", map[string]string{"domain": "a.example"}, "Create a.example")
+		return p.startJob(w, r, "site.apply", map[string]string{"domain": "a.example"}, texts.Of("titles.site_create", "site", "a.example"))
 	})
 	res := p.post("/start")
 	jobs, err := p.Store.RecentJobs(t.Context(), 1)

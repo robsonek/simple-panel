@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -266,6 +267,7 @@ func TestWhatIsEnglishIsMarked(t *testing.T) {
 	p.handle("GET /test/error", func(http.ResponseWriter, *http.Request) error {
 		return &statusError{http.StatusConflict, texts.OnlyEnglish("Words of the program.")}
 	})
+	old := fmt.Sprintf("/jobs/%d", p.createJob("Paint the site"))
 	restoring := newBackupPanel(t)
 	restoring.speaks(texts.English(), other)
 	restoring.lose()
@@ -276,11 +278,12 @@ func TestWhatIsEnglishIsMarked(t *testing.T) {
 		method, path string
 		other        []string // on the page in another language
 	}{
-		"a job":            {p, "GET", "/jobs/1", []string{`<p class="message">` + mark + `nginx says &lt;no&gt;.</span></p>`, "<h1>" + mark}},
-		"the list of jobs": {p, "GET", "/jobs", []string{`<a href="/jobs/1">` + mark}},
-		"an error":         {p, "GET", "/test/error", []string{mark + "Words of the program.</span>"}},
-		"a failed restore": {restoring.panel, "GET", missingPath, []string{`<p class="message mb-0">` + mark + `the agent says no</span></p>`}},
-		"the audit log":    {p, "GET", "/server/audit", []string{`<td lang="en"><code>login</code></td>`, `<td lang="en">ok</td>`}},
+		"a job":             {p, "GET", "/jobs/1", []string{`<p class="message">` + mark + `nginx says &lt;no&gt;.</span></p>`}},
+		"a job from before": {p, "GET", old, []string{"<h1>" + mark + "Paint the site</span>"}},
+		"the list of jobs":  {p, "GET", "/jobs", []string{`<a href="` + old + `">` + mark, `<a href="/jobs/1">Ｃｒｅａｔｅ a.example</a>`}},
+		"an error":          {p, "GET", "/test/error", []string{mark + "Words of the program.</span>"}},
+		"a failed restore":  {restoring.panel, "GET", missingPath, []string{`<p class="message mb-0">` + mark + `the agent says no</span></p>`}},
+		"the audit log":     {p, "GET", "/server/audit", []string{`<td lang="en"><code>login</code></td>`, `<td lang="en">ok</td>`}},
 		"the documentation": {p, "GET", "/docs", []string{"Ｔｈｅ ｄｏｃｕｍｅｎｔａｔｉｏｎ ｉｓ ｉｎ Ｅｎｇｌｉｓｈ.", `<article class="card" lang="en" dir="ltr">`,
 			`<h2 lang="en">`, `<ul lang="en">`}},
 		"the link to it": {p, "GET", "/account", []string{`hreflang="en" title="Ｔｈｅ ｄｏｃｕｍｅｎｔａｔｉｏｎ ｉｓ ｉｎ Ｅｎｇｌｉｓｈ"`}},
