@@ -1,0 +1,83 @@
+{
+  "unknown": "{reason} Por isso, não se sabe quem pode entrar neste site.",
+  "job_failed": "**{title}: esta operação falhou.**",
+  "job_cut_off": "**{title}: esta operação foi interrompida.**",
+  "maybe_earlier": "Pode ser que o servidor ainda deixe entrar chaves anteriores.",
+  "missing": "O servidor não tem todas as chaves SSH que o painel lista.",
+  "apply": "Aplicar as chaves SSH novamente",
+  "applying": "As chaves SSH estão sendo alteradas no servidor. Até isso terminar, uma chave que você excluiu ainda pode deixar alguém entrar.",
+  "disabled": "O site está desativado, mas as chaves SSH dele ainda valem: elas deixam pessoas entrarem, e as sessões e os túneis abertos para o MariaDB continuam. Para acabar com isso, exclua as chaves.",
+
+  "connect": "Conectar",
+  "needs_key": "Isso exige uma chave. [Adicione uma abaixo](form).",
+  "log_in": "Entrar",
+  "copy_files": "Copiar arquivos",
+  "database": "MariaDB no seu computador",
+  "database_at": "Enquanto isto estiver em execução, ele está em `127.0.0.1`, porta `3307`.",
+  "port_unknown": "Não se sabe em que porta o SSH pode ser acessado agora. Se não for a {port}, acrescente a certa: `-p PORT` para `ssh` e `-P PORT` para `sftp`.",
+  "session": "O que uma sessão pode fazer",
+  "deploy": "Como fazer o deploy de uma nova versão",
+  "guide": "{name} passo a passo",
+  "new_tab": "em uma nova aba",
+
+  "keys": "Chaves SSH",
+  "nobody": "Este site não tem nenhuma chave SSH, por isso ninguém pode entrar com o usuário `{user}` dele.",
+  "no_key": "O painel não tem nenhuma chave SSH deste site.",
+  "who": "Quem tem uma destas chaves pode entrar como `{user}`, alterar todos os arquivos do site e executar programas.",
+  "who_gets_in": "Quem entra com uma destas chaves é o usuário `{user}` e pode alterar todos os arquivos do site e executar programas.",
+  "not_compared": "Uma operação deste site ainda não terminou, por isso as chaves que o servidor tem ainda podem mudar.",
+  "unlisted": {
+    "one": "**O painel não conhece {n} destas chaves.** Alguém a adicionou no servidor, uma exclusão não terminou, ou o painel foi instalado novamente. Exclua-a se ninguém precisa dela.",
+    "many": "**O painel não conhece {n} destas chaves.** Alguém as adicionou no servidor, uma exclusão não terminou, ou o painel foi instalado novamente. Exclua as de que ninguém precisa.",
+    "other": "**O painel não conhece {n} destas chaves.** Alguém as adicionou no servidor, uma exclusão não terminou, ou o painel foi instalado novamente. Exclua as de que ninguém precisa."
+  },
+  "only_server": "Só no servidor",
+  "not_on_server": "Não está no servidor",
+  "no_name": "Sem nome",
+  "added": "adicionada em {time}",
+  "delete": "Excluir",
+
+  "full": {
+    "one": "Este site tem {n} chave, o máximo que pode ter. Exclua uma para adicionar outra.",
+    "many": "Este site tem {n} de chaves, o máximo que pode ter. Exclua uma para adicionar outra.",
+    "other": "Este site tem {n} chaves, o máximo que pode ter. Exclua uma para adicionar outra."
+  },
+  "add": "Adicionar uma chave",
+  "public_key": "Chave pública",
+  "public_key_hint": "A linha de um arquivo como `~/.ssh/id_ed25519.pub` no computador de quem deve ter acesso. [Como criar uma](how)",
+  "name": "Nome",
+  "name_hint": "De quem é a chave ou de qual computador. Se ficar vazio, é usado o comentário no fim da chave.",
+
+  "changed_meanwhile": "As chaves SSH deste site foram alteradas nesse meio-tempo, por isso nada foi feito. O que você digitou ainda está no formulário.",
+  "no_more": {
+    "one": "Este site tem {n} chave, o máximo que pode ter, por isso nada foi adicionado.",
+    "many": "Este site tem {n} de chaves, o máximo que pode ter, por isso nada foi adicionado.",
+    "other": "Este site tem {n} chaves, o máximo que pode ter, por isso nada foi adicionado."
+  },
+  "private_key": "Esta era uma chave privada. Ela nunca deve sair do seu computador: qualquer pessoa que a tenha pode entrar no seu lugar. Cole a chave pública, do arquivo que termina em .pub.",
+  "key_missing": "Cole uma chave pública.",
+  "key_twice": "O site já tem esta chave, com o nome {name}.",
+  "name_missing": "Digite um nome. Esta chave não tem um comentário que pudesse servir de nome.",
+
+  "ask_add": "Isso deixa a chave SSH {fingerprint} ({kind}) entrar no site {site} com o usuário {user}. O nome dela é {name}.",
+  "ask_add_can": "Quem a tiver pode alterar todos os arquivos do site, ler as senhas que estão neles e executar programas, até a chave ser excluída aqui.",
+  "ask_add_until": "Mudar a senha do painel não acaba com isso.",
+  "ask_add_disabled": "O site está desativado. Isso não impede a chave de entrar.",
+  "ask_delete": "Isso exclui a chave SSH {fingerprint} do site {site}, e ninguém mais pode entrar com ela. O nome dela é {name}.",
+  "ask_delete_unlisted": "Isso exclui a chave SSH {fingerprint} do site {site}, que só o servidor tem, e ninguém mais pode entrar com ela. O nome dela lá é {name}.",
+  "ask_delete_ends": "Todas as sessões SSH abertas do site são encerradas, não importa quem as abriu.",
+  "ask_apply": "Isso leva mais uma vez ao servidor as chaves SSH do site {site} que estão no painel e repara o que foi alterado lá para o SSH.",
+  "ask_missing": "**Também pode entrar:** {fingerprint}, que o painel tem e que falta no servidor no momento. O nome dela é {name}.",
+  "ask_not_known": "**Não se sabe:** quais chaves o servidor deixa entrar no momento. Depois disso, ele deixa entrar todas as que o painel tem.",
+  "ask_lets_in": "**Pode entrar então:** {fingerprint}. O nome dela é {name}.",
+  "ask_unfinished": "**Também excluída:** {fingerprint}, porque a exclusão dela ainda não foi concluída. O nome dela é {name}. Todas as sessões SSH abertas do site são encerradas.",
+  "ask_unfinished_gone": "**Também terminada:** a exclusão da chave {fingerprint}, que ainda não foi concluída. Todas as sessões SSH abertas do site são encerradas.",
+  "ask_stays": {
+    "one": "**Continua deixando alguém entrar:** {n} chave que só o servidor tem.",
+    "many": "**Continuam deixando alguém entrar:** {n} de chaves que só o servidor tem.",
+    "other": "**Continuam deixando alguém entrar:** {n} chaves que só o servidor tem."
+  },
+  "ask_ends": "**São encerradas:** todas as sessões SSH abertas do site, porque ele não tem nenhuma chave.",
+  "ask_ends_maybe": "**São encerradas:** todas as sessões SSH abertas do site, se o servidor não tiver para ele nenhuma chave que o painel não conhece.",
+  "ask_goes_on": "**Sessões SSH abertas:** elas continuam, a não ser que ainda restassem algumas de uma chave removida ou que não haja certeza de que o servidor mantém os sites separados."
+}

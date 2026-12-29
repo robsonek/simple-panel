@@ -12,7 +12,7 @@
   "gets": "O que ele recebe",
   "what_it_gets": "O site recebe um certificado autoassinado, sobre o qual os navegadores mostram um aviso, e um do Let's Encrypt automaticamente assim que os registros DNS dele apontarem para este servidor.",
   "closed": "A rede dele é fechada: ele acessa a internet, os bancos de dados dele e os sites neste servidor, e o que mais precisar aqui você permite na aba Rede dele. [Mais sobre isso](more)",
-  "closed_proxy": "A aplicação por trás de um proxy reverso não faz parte do site, por isso isso não a restringe.",
+  "closed_proxy": "A aplicação por trás de um proxy reverso não faz parte do site e não é restringida por isso.",
   "cannot_close": "{why} Por isso, um novo site fica aberto: ele acessa tudo neste servidor e nas redes privadas dele, e quem invadir o site também. Isso exige um código. Para tê-lo fechado desde o início, peça antes o reparo disso. O painel tenta de novo automaticamente a cada poucos minutos, então espere um pouco depois de um reparo e recarregue esta página.",
   "create": "Criar o site",
   "cancel": "Cancelar",

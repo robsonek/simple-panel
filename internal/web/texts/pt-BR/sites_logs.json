@@ -1,0 +1,28 @@
+{
+  "title": "Logs",
+  "log": "Log",
+  "requests": "Requisições",
+  "nginx": "Erros do nginx",
+  "php": "PHP",
+  "cron": "Tarefas cron, última execução",
+  "contains": "Só linhas com este texto",
+  "contains_hint": "Maiúsculas e minúsculas fazem diferença.",
+  "too_long": {"one": "Digite no máximo {n} caractere.", "many": "Digite no máximo {n} de caracteres.", "other": "Digite no máximo {n} caracteres."},
+  "how_many": "Linhas",
+  "refresh": "Atualizar",
+  "older": "A linha mais nova é a última. Dos arquivos mais antigos, só o mais novo é pesquisado aqui. Todos estão em `{dir}`, para o usuário deste site, por [SFTP](ssh).",
+
+  "refreshes": "Atualizar a cada 5 segundos",
+  "text_of_log": "Texto do log",
+  "job": "Tarefa {number}",
+  "not_read": "{reason} Não foi possível ler o log.",
+  "not_all": "Nem todo o log foi pesquisado, porque isso demoraria demais.",
+  "older_left_out": "Linhas mais antigas foram deixadas de fora, porque só o fim de um log longo é mostrado.",
+  "unreadable": "Não se sabe se todo o log pôde ser lido, por isso pode ser que isto não seja tudo.",
+  "signs": "Sinais como ␛ representam caracteres de controle, que não podem ser pesquisados.",
+  "lines": {"one": "{n} linha", "many": "{n} de linhas", "other": "{n} linhas"},
+  "no_match": "Nenhuma linha contém este texto.",
+  "no_match_there": "Nenhuma linha da parte pesquisada contém este texto.",
+  "empty": "O log está vazio.",
+  "nothing_there": "Não há nada nessa parte."
+}
