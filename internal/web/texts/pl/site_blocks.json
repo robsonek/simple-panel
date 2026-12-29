@@ -1,6 +1,7 @@
 {
   "all_sites": "Wszystkie witryny",
   "tabs": "Strony tej witryny",
+  "tab_place": {"one": "{place} z {n} zakładki", "few": "{place} z {n} zakładek", "many": "{place} z {n} zakładek", "other": "{place} z {n} zakładki"},
   "title": "{page} · {site}",
   "tab_overview": "Przegląd",
   "tab_settings": "Ustawienia",

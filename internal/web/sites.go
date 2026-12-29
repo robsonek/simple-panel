@@ -67,6 +67,25 @@ var siteTabs = []struct {
 	{"/logs", texts.Of("site_blocks.tab_logs"), "sites_logs", false},
 }
 
+// tabPlace is the present tab among those that a site has.
+type tabPlace struct {
+	Label    texts.Text
+	Place, N int
+}
+
+// Place returns the tab of the page, counted from 1. For a page that belongs to none it has only their number.
+func (v siteView) Place() (at tabPlace) {
+	for _, tab := range siteTabs {
+		if tab.OnlyPHP && v.Spec.PHP == nil {
+			continue
+		}
+		if at.N++; tab.Page == v.Page {
+			at.Label, at.Place = tab.Label, at.N
+		}
+	}
+	return at
+}
+
 // siteView is the data of a site's page.
 type siteView struct {
 	store.Site

@@ -11,15 +11,24 @@ import (
 // noted, or of an English text that has another key now, counts as well: whoever changes an English text need not wait for the
 // documentation of any language. The last kind has its old key here.
 func (l *Language) Words() map[string][]string {
-	entries := maps.Clone(l.entries)
-	maps.Copy(entries, l.aside)
-	all := make(map[string][]string, len(entries))
-	for key, e := range entries {
-		for _, form := range slices.Sorted(maps.Keys(e.forms)) {
-			var b strings.Builder
-			read(&b, e.forms[form])
-			all[key] = append(all[key], b.String())
-		}
+	all := map[string][]string{}
+	for _, key := range l.keys() {
+		all[key] = l.entry(key).words()
+	}
+	for key, e := range l.aside {
+		all[key] = e.words()
+	}
+	if l.packed != nil {
+		maps.Copy(all, l.packed.aside)
+	}
+	return all
+}
+
+func (e *entry) words() (all []string) {
+	for _, form := range slices.Sorted(maps.Keys(e.forms)) {
+		var b strings.Builder
+		read(&b, e.forms[form])
+		all = append(all, b.String())
 	}
 	return all
 }

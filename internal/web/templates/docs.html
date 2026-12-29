@@ -16,7 +16,7 @@
     <p class="lead-text">{{text "docs.not_translated"}}</p>
   {{- end}}
     <article class="card"{{if ne .Page.Language language}} lang="{{.Page.Language}}" dir="{{.Page.Direction}}"{{end}}><div class="card-body docs-text">
-{{.Page.HTML}}    </div></article>
+{{.Page.Text}}    </div></article>
   </div>
   {{$current := .Page -}}
   <nav class="card docs-pages" id="docs-pages" aria-label="{{text "docs.documentation"}}"><div class="card-body">
