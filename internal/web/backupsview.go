@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"net/http"
@@ -18,8 +19,12 @@ import (
 // What the page Backups shows of the answer of the agent, and where. What is dangerous is on top. What can wait stands
 // at its place or its site, with a line that is always visible.
 
-// firstDeleted is how many sites that are not on the server have a row at once. The others unfold.
-const firstDeleted = 10
+// firstDeleted is how many sites that are not on the server have a row at once, and firstTroubled how many with a problem.
+// The others unfold.
+const (
+	firstDeleted  = 10
+	firstTroubled = 20
+)
 
 // backupsView is the data of the page about all backups.
 type backupsView struct {
@@ -30,7 +35,8 @@ type backupsView struct {
 	NoRemote   bool
 	NoNext     statusLabel // see timetable
 	Next       texts.Text
-	Troubled   []troubledSite
+	Troubled   []troubledSite // what is worst first
+	MoreSites  []troubledSite // the ones after the first
 	Unsaved    []unsavedPlace // places that have failed for every site
 	Deleted    []deletedSite
 	More       []deletedSite // the ones after the first
@@ -52,10 +58,10 @@ type backupBar struct {
 // backupPlace is a repository as the page shows it.
 type backupPlace struct {
 	api.BackupPlace
-	Title texts.Text
-	statusLabel
-	Last    texts.Text   // when the last backup was, or nil. The single sites are said below the places
-	Says    []texts.Text // sentences below that
+	Title   texts.Text
+	Labels  []statusLabel // all that are true, the worst first
+	Last    texts.Text    // when the last backup was, or nil. The single sites are said below the places
+	Says    []texts.Text  // sentences below that
 	Notes   []placeNote
 	NotYet  int          // how many sites were never saved there
 	Unsaved []texts.Text // their names
@@ -132,6 +138,8 @@ func (h *health) describeBackups(view *backupsView, now time.Time) {
 	}
 	view.Troubled, view.Unsaved = h.troubledSites(now)
 	view.Bars = h.backupBars(view.Troubled, now)
+	first := min(len(view.Troubled), firstTroubled)
+	view.Troubled, view.MoreSites = view.Troubled[:first], view.Troubled[first:]
 	for _, p := range list.Places {
 		view.Places = append(view.Places, h.describePlace(p, now))
 	}
@@ -142,7 +150,7 @@ func (h *health) describeBackups(view *backupsView, now time.Time) {
 		site.Over = !site.Until.IsZero() && site.Until.Before(now)
 		view.Deleted = append(view.Deleted, site)
 	}
-	first := min(len(view.Deleted), firstDeleted)
+	first = min(len(view.Deleted), firstDeleted)
 	view.Deleted, view.More = view.Deleted[:first], view.Deleted[first:]
 	view.Kept, view.KeepNumber = keptWhere(list.Places)
 }
@@ -173,12 +181,16 @@ func (h *health) backupBars(troubled []troubledSite, now time.Time) []backupBar 
 }
 
 func (h *health) describePlace(p api.BackupPlace, now time.Time) backupPlace {
-	place := backupPlace{BackupPlace: p, Title: placeTitle(p.Name), statusLabel: statusLabel{texts.Of("backups.in_order"), "status-green"}}
+	place := backupPlace{BackupPlace: p, Title: placeTitle(p.Name)}
 	states, unsaved, own := h.placeStates(p, now), h.neverSaved(p), itself(p)
-	if len(states) > 0 {
-		place.statusLabel = states[0].statusLabel
+	if len(states) == 0 {
+		place.Labels = []statusLabel{{texts.Of("backups.in_order"), "status-green"}}
 	}
 	for _, state := range states {
+		word := texts.InEnglish(state.Label)
+		if !slices.ContainsFunc(place.Labels, func(l statusLabel) bool { return texts.InEnglish(l.Label) == word }) { // or it is there with another sentence
+			place.Labels = append(place.Labels, state.statusLabel)
+		}
 		if state.Bar == nil { // or it is on top
 			place.Says = append(place.Says, state.Says...)
 		}
@@ -253,7 +265,7 @@ func (h *health) troubledSites(now time.Time) (rows []troubledSite, unsaved []un
 		if a.Danger != b.Danger {
 			return map[bool]int{true: -1, false: 1}[a.Danger]
 		}
-		return strings.Compare(a.Name, b.Name)
+		return cmp.Or(cmp.Compare(a.rank, b.rank), strings.Compare(a.Name, b.Name))
 	})
 	return rows, unsaved
 }
@@ -262,9 +274,7 @@ func (h *health) troubledSites(now time.Time) (rows []troubledSite, unsaved []un
 func sayHowSaved(place texts.Text, states []siteState, one api.BackupSite, newest *api.BackupSnapshot) howSaved {
 	saved := howSaved{Place: place}
 	for _, state := range states {
-		if state.Says != nil {
-			saved.Says = append(saved.Says, state.Says)
-		}
+		saved.Says = append(saved.Says, state.Says)
 	}
 	saved.Says = append(saved.Says, lastOfSite(one, newest))
 	return saved

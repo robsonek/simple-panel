@@ -2,110 +2,147 @@
 {{with .Data -}}
 {{template "site-header" .}}
 {{$site := . -}}
-{{$disabled := or (eq .Status "working") .Tab.Locked -}}
-{{with .Tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
-{{with .Tab.Secret -}}
+{{$tab := .Tab -}}
+{{$disabled := or (eq .Status "working") $tab.Locked -}}
+{{with $tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
+{{if $tab.Silent -}}
+<div class="alert alert-warning notice" role="status">
+  <p class="notice-text mb-0">{{text "sites_databases.silent"}}</p>
+  <a class="btn" href="/server#services-title">{{text "sites_databases.go_to_server"}}</a>
+</div>
+{{- end}}
+{{with $tab.Secret -}}
 <section class="card form-card mb-3" aria-labelledby="secret-title">
   <div class="card-body">
-    <h2 id="secret-title">{{.Title}}</h2>
-    <p><strong>Copy the password now.</strong> The panel does not store it and shows it only on this page. If you lose it, or if this page is gone before you have it, use New password: programs then need the new one.</p>
+    <h2 id="secret-title">{{say .Title}}</h2>
+    <p>{{text "sites_databases.copy_now"}}</p>
     <dl class="facts">
-      <div><dt>Host</dt><dd><code class="copyable">localhost</code></dd></div>
-      <div><dt>Port</dt><dd><code class="copyable">3306</code></dd></div>
-      <div><dt>Socket</dt><dd><code class="copyable">/run/mysqld/mysqld.sock</code></dd></div>
-      <div><dt>Database</dt><dd><code class="copyable">{{.Name}}</code></dd></div>
-      {{with .User}}<div><dt>User</dt><dd><code class="copyable">{{.}}</code></dd></div>{{end}}
-      <div><dt>Password</dt><dd><code class="copyable">{{.Password}}</code></dd></div>
+      <div><dt>{{text "sites_databases.password"}}</dt><dd class="socket"><code class="copyable" id="made-password">{{.Password}}</code> <button type="button" class="btn btn-sm" data-copy="made-password" data-js hidden>{{text "sites_databases.copy_password"}}</button></dd></div>
+      <div><dt>{{text "sites_databases.database"}}</dt><dd><code class="copyable">{{.Name}}</code></dd></div>
+      <div><dt>{{text "sites_databases.user"}}</dt><dd><code class="copyable">{{.User}}</code></dd></div>
+      {{template "database-server"}}
     </dl>
   </div>
 </section>
 {{- end}}
 <section class="card form-card mb-3" aria-labelledby="list-title">
   <div class="card-body">
-    <h2 id="list-title">Databases</h2>
-    {{with .Tab.Unlisted -}}
-    {{template "alert" (args "kind" "warning" "text" .)}}
-    {{- else}}{{if not .Tab.Databases -}}
-    <p class="mb-0">This site has no database.</p>
-    {{- else}}
-    {{- if .Tab.Silent}}{{template "alert" (args "kind" "warning" "text" "MariaDB does not answer, so it is not known whether these databases are complete. Programs that need them do not work now. To look at it, run as root: systemctl status mariadb")}}{{end}}
-    <p{{if not .Tab.Connections}} class="mb-0"{{end}}>A new password takes effect at once: programs with the old one are cut off until they get the new one.</p>
-    {{with .Tab.Connections}}<p class="mb-0">Each user can have {{.}} connections at once. The databases of a site share what one site can have, so with many databases it is less for each. PHP usually needs one for each request at the same time.</p>{{end}}
-    {{- end}}{{end}}
-  </div>
-  {{if .Tab.Databases -}}
-  <table class="table table-vcenter card-table list-table">
-    <thead><tr><th>Database</th><th>User</th><th>Size</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
-    <tbody>
-      {{range .Tab.Databases -}}
-      <tr>
-        <td class="list-title"><strong>{{.Name}}</strong>{{if .Unfinished}} {{template "status-label" (args "Label" "Not complete" "Class" "status-orange")}}{{else if .Missing}} {{template "status-label" (args "Label" "Missing" "Class" "status-red")}} MariaDB does not have it any more. A new password creates it again, empty. With its data, it comes back from a backup, on the tab <a href="/sites/{{$site.ID}}/backups">Backups</a>.{{end}}</td>
-        <td><span class="phone-only">User </span>{{.User}}</td>
-        <td>{{size .Size}}</td>
-        <td class="list-action">
+    <h2 id="list-title">{{text "sites_databases.title"}}</h2>
+    {{if $tab.Unlisted -}}
+    {{template "alert" (args "kind" "warning" "text" $tab.Unlisted)}}
+    {{- else if $tab.Rows -}}
+    <ul class="rows">
+      {{range $tab.Rows -}}
+      <li>
+        <div class="row-line">
+          <span class="copyable">{{.Name}}</span>
+          <div class="fact">
+            <span>{{text "sites_databases.user"}} <code class="copyable">{{.User}}</code></span>{{template "dot"}}<span>{{if lt .Size 0}}{{text "sites_databases.size_unknown"}}{{else}}{{size .Size}}{{end}}</span>
+            {{if .Unfinished}}<div>{{template "status-label" (args "Label" (text "sites_databases.not_complete") "Class" "status-orange")}}{{if not .Deletion}} {{text "sites_databases.why_not_complete"}}{{end}}</div>
+            {{- else if .Missing}}<div>{{template "status-label" (args "Label" (text "sites_databases.missing") "Class" "status-red")}}{{if not .Deletion}} {{text "sites_databases.why_missing" "backups" (printf "/sites/%d/backups" $site.ID)}}{{end}}</div>{{end}}
+            {{if .NotFinished}}<div>{{template "status-label" (args "Label" (text "sites_databases.not_deleted") "Class" "status-orange")}} {{text "sites_databases.why_not_deleted" "job" (printf "/jobs/%d" .NotFinished)}}</div>{{end}}
+            {{if .Deletion}}<div>{{template "status-label" (args "Label" (text "sites_databases.being_deleted") "Class" "status-blue")}} <a href="/jobs/{{.Deletion}}">{{text "sites_databases.show_progress"}}<span class="visually-hidden">: {{.Name}}</span></a></div>{{end}}
+          </div>
+          {{if not .Deletion -}}
           <form method="post" action="/sites/{{$site.ID}}/databases/password">
             <fieldset{{if $disabled}} disabled{{end}}>
               {{template "site-version" $site}}
               <input type="hidden" name="name" value="{{.Name}}">
               <input type="hidden" name="id" value="{{.ID}}">
               <input type="hidden" name="passwords" value="{{.Passwords}}">
-              <button class="btn btn-sm">New password<span class="visually-hidden"> for {{.Name}}</span></button>
+              <button class="btn btn-sm">{{text "sites_databases.new_password"}}<span class="visually-hidden">: {{.Name}}</span></button>
             </fieldset>
           </form>
-        </td>
-      </tr>
+          {{- end}}
+        </div>
+      </li>
       {{end -}}
-    </tbody>
-  </table>
-  {{- end}}
-</section>
-<form class="card form-card" method="post" action="/sites/{{.ID}}/databases">
-<fieldset{{if $disabled}} disabled{{end}}>
-  {{template "site-version" .}}
-  <section class="card-body">
-    <h2>Add a database</h2>
-    {{template "field" (args "name" "new_name" "label" "Database name" "value" .Tab.Name "maxlength" maxDBName "autocomplete" "off" "error" .Tab.Errors.new_name)}}
-    {{template "field" (args "name" "new_user" "label" "User name" "value" .Tab.User "maxlength" maxDBName "autocomplete" "off" "error" .Tab.Errors.new_user
-      "hint" "The user can do everything in this database and nothing outside of it.")}}
-    <p>The server makes up the password. It is shown once, on the next page. If that page does not arrive, use New password.</p>
-    {{if and .Tab.Databases (lt .Tab.NextConnections .Tab.Connections)}}<p>With one more database, every database user of this site can only have {{.Tab.NextConnections}} connections at once, instead of {{.Tab.Connections}}.</p>{{end}}
-    <div><button class="btn btn-primary">Create</button></div>
-  </section>
-</fieldset>
-</form>
-<section class="card form-card mt-3" aria-labelledby="help-title">
-  <div class="card-body">
-    <h2 id="help-title">From your computer</h2>
-    <p>MariaDB only accepts connections from this server, so from elsewhere you go through SSH, as the user of this site.{{if .Tab.NoKey}} <strong>This site has no SSH key yet.</strong> Add yours on the tab <a href="/sites/{{.ID}}/ssh">SSH</a> first.{{else}} The keys that may do that are on the tab <a href="/sites/{{.ID}}/ssh">SSH</a>.{{end}}</p>
-    <p>To use a database program, open a tunnel and leave it running. Then connect to <code>127.0.0.1</code>, port <code>3307</code>, with the database user and its password.</p>
-    <pre class="commands">{{.Tab.SSH.Tunnel}}</pre>
-    <p>To export or import a dump, log in with <code>{{.Tab.SSH.SSH}}</code> and run one of these on the server. They ask for the password. Copy the files with scp or SFTP.</p>
-    <pre class="commands">mariadb-dump --single-transaction --routines --events -u USER -p DATABASE &gt; dump.sql
-mariadb -u USER -p DATABASE &lt; dump.sql</pre>
+    </ul>
+    <div class="below">
+      {{if not $tab.Secret -}}
+      <p>{{text "sites_databases.application_needs"}}</p>
+      <dl class="facts facts-wide mb-2">{{template "database-server"}}</dl>
+      {{- end}}
+      {{with $tab.Connections}}<p class="quiet mb-0">{{text "sites_databases.connections" "n" .}}</p>{{end}}
+    </div>
+    {{- else -}}
+    <p class="mb-0">{{text "sites_databases.none"}}</p>
+    {{- end}}
+    <div class="below">
+    {{if $tab.Full -}}
+    <p class="mb-0">{{if eq (len $tab.Rows) $tab.Limit}}{{text "sites_databases.full" "n" $tab.Limit}}{{else}}{{text "sites_databases.too_many" "has" (len $tab.Rows) "most" $tab.Limit}}{{end}}</p>
+    {{- else -}}
+    <details class="fold" id="add"{{if or $tab.Errors (not (or $tab.Rows $tab.Unlisted))}} open{{end}}>
+      <summary>{{text "sites_databases.add"}}</summary>
+      <form method="post" action="/sites/{{.ID}}/databases">
+        <fieldset{{if $disabled}} disabled{{end}}>
+          {{template "site-version" .}}
+          <div class="two mb-3">
+            {{template "field" (args "name" "new_name" "label" (text "sites_databases.database_name") "value" $tab.Name "maxlength" maxDBName "autocomplete" "off" "error" $tab.Errors.new_name)}}
+            {{template "field" (args "name" "new_user" "label" (text "sites_databases.user_name") "value" $tab.User "maxlength" maxDBName "autocomplete" "off" "error" $tab.Errors.new_user)}}
+          </div>
+          <p>{{text "sites_databases.password_next"}}{{if and $tab.Rows (lt $tab.NextConnections $tab.Connections)}} {{text "sites_databases.next_connections" "n" $tab.NextConnections "now" $tab.Connections}}{{end}}</p>
+          <button class="btn btn-primary">{{text "sites_databases.create"}}</button>
+        </fieldset>
+      </form>
+    </details>
+    {{- end}}
+    </div>
+    {{if $tab.Deletable -}}
+    <div class="below">
+    <details class="fold" id="delete"{{if $tab.DeleteError}} open{{end}}>
+      <summary>{{text "sites_databases.delete"}}</summary>
+      <form method="post" action="/sites/{{.ID}}/databases/delete">
+        <fieldset{{if $disabled}} disabled{{end}}>
+          {{template "site-version" .}}
+          <div class="two mb-3">
+            <div class="mb-3">
+              <label class="form-label" for="database">{{text "sites_databases.database"}}</label>
+              <select class="form-select" id="database" name="database" required>
+                {{range $i, $db := $tab.Deletable}}<option value="{{databaseChoice .}}"{{if or (eq .Name.String $tab.DeleteName) (and (eq $i 0) (not $tab.DeleteName))}} selected{{end}}>{{.Name}}</option>
+                {{end -}}
+              </select>
+            </div>
+            {{template "field" (args "name" "confirm_name" "label" (text "sites_databases.confirm_name") "autocomplete" "off" "error" $tab.DeleteError)}}
+          </div>
+          <button class="btn">{{text "sites_databases.continue"}}<span class="visually-hidden">: {{text "sites_databases.delete"}}</span></button>
+        </fieldset>
+      </form>
+    </details>
+    </div>
+    {{- else if $tab.DeleteError}}<div class="mt-3">{{template "alert" (args "kind" "danger" "text" $tab.DeleteError)}}</div>{{end}}
   </div>
 </section>
-{{if .Tab.Databases -}}
-<form class="card form-card mt-3" id="delete" method="post" action="/sites/{{.ID}}/databases/delete">
-<fieldset{{if $disabled}} disabled{{end}}>
-  {{template "site-version" .}}
-  <section class="card-body">
-    <h2>Delete a database</h2>
-    <p>This deletes the database with all its data, and its user. {{.Tab.Remains}}</p>
-    <div class="mb-3">
-      <label class="form-label" for="database">Database</label>
-      <select class="form-select" id="database" name="database" required>
-        {{range $i, $db := .Tab.Databases}}<option value="{{databaseChoice .}}"{{if or (eq .Name.String $site.Tab.DeleteName) (and (eq $i 0) (not $site.Tab.DeleteName))}} selected{{end}}>{{.Name}}</option>
-        {{end -}}
-      </select>
-    </div>
-    {{template "field" (args "name" "confirm_name" "label" "Enter its name to confirm" "autocomplete" "off" "error" .Tab.DeleteError)}}
-    {{template "field" (args "name" codeField "label" "Authentication code" "code" true "autocomplete" "one-time-code"
-      "hint" codeHint)}}
-    <div><button class="btn btn-danger">Delete database</button></div>
-    {{template "confirm-passkey" $}}
-  </section>
-</fieldset>
-</form>
-{{- else if .Tab.DeleteError}}{{template "alert" (args "kind" "danger" "text" .Tab.DeleteError)}}{{end}}
+<section class="card form-card" aria-labelledby="help-title">
+  <div class="card-body">
+    <h2 id="help-title">{{text "sites_databases.from_computer"}}</h2>
+    <p>{{if $tab.NoKey}}{{text "sites_databases.no_key" "ssh" (printf "/sites/%d/ssh" .ID)}}{{else}}{{text "sites_databases.through_ssh"}}{{end}}</p>
+    <ul class="rows">
+      <li>
+        <details class="fold-row">
+          <summary><span class="row-line"><span>{{text "sites_databases.program"}}</span> <span class="fact">{{text "sites_databases.program_how"}}</span> <span class="btn btn-sm">{{text "sites_databases.show"}}</span></span></summary>
+          <p>{{text "sites_databases.tunnel"}}</p>
+          <code class="cron-command" id="tunnel">{{$tab.SSH.Tunnel}}</code>
+          {{template "copy" (args "id" "tunnel")}}
+        </details>
+      </li>
+      <li>
+        <details class="fold-row">
+          <summary><span class="row-line"><span>{{text "sites_databases.dump"}}</span> <span class="fact">{{text "sites_databases.dump_how"}}</span> <span class="btn btn-sm">{{text "sites_databases.show"}}</span></span></summary>
+          <p>{{text "sites_databases.dump_login" "command" $tab.SSH.SSH}}</p>
+          <pre class="commands mb-0">mariadb-dump --single-transaction --routines --events -u USER -p DATABASE &gt; dump.sql
+mariadb -u USER -p DATABASE &lt; dump.sql</pre>
+        </details>
+      </li>
+    </ul>
+  </div>
+</section>
 {{- end}}
+{{- end}}
+
+{{/* Where a program of the site finds MariaDB, for a list of facts. */}}
+{{define "database-server" -}}
+<div><dt>{{text "sites_databases.host"}}</dt><dd><code class="copyable">localhost</code></dd></div>
+<div><dt>{{text "sites_databases.port"}}</dt><dd><code class="copyable">3306</code></dd></div>
+<div><dt>{{text "sites_databases.socket"}}</dt><dd><code class="copyable">/run/mysqld/mysqld.sock</code></dd></div>
 {{- end}}
