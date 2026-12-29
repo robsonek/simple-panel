@@ -24,7 +24,7 @@ The choice under **When it is full** decides what a Redis is good for:
 
 One Redis cannot do both. If a site has its cache and its queue in the same one, either jobs and sessions disappear when the memory is full, or a large cache keeps new jobs out. So a site that wants both has two, which are called main and second. WordPress needs only one, for its cache.
 
-You can change the memory and this choice at any time: unfold the settings of the Redis, and choose **Save**. The data stays. With less memory, one for a cache removes what does not fit any more. One that refuses new data does not take less than it has in use, and before it becomes one that removes data, the panel asks whether you mean it, because it can have jobs and sessions. If it has more in use than fits then, the rest goes at once, and the question says so.
+You can change the memory and this choice at any time: unfold the settings of the Redis, and choose **Save**. The data stays. With less memory, one for a cache removes what does not fit any more. One that refuses new data does not take less than it has in use, and before it becomes one that removes data, the panel asks whether you mean it, because it can have jobs and sessions. With less memory, what does not fit any more goes at once, and the question says so. The tab says how much it has in use.
 
 ## How much memory
 
