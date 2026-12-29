@@ -1,7 +1,7 @@
 {
   "name": "Español",
   "direction": "ltr",
-  "finished": "no",
+  "finished": "yes",
   "months": "ene feb mar abr may jun jul ago sept oct nov dic",
   "day": "{day} {month} {year}",
   "time": "{day} {month} {year}, {clock} UTC",

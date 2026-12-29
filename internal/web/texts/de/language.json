@@ -1,7 +1,7 @@
 {
   "name": "Deutsch",
   "direction": "ltr",
-  "finished": "no",
+  "finished": "yes",
   "months": "Jan. Feb. März Apr. Mai Juni Juli Aug. Sept. Okt. Nov. Dez.",
   "day": "{day}.\u00a0{month} {year}",
   "time": "{day}.\u00a0{month} {year}, {clock} UTC",

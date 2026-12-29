@@ -1,7 +1,7 @@
 {
   "name": "Português (Brasil)",
   "direction": "ltr",
-  "finished": "no",
+  "finished": "yes",
   "months": "jan fev mar abr mai jun jul ago set out nov dez",
   "day": "{day} {month} {year}",
   "time": "{day} {month} {year}, {clock} UTC",

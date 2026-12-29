@@ -83,7 +83,7 @@ Strona **Konto**, którą otworzysz, wybierając swoją nazwę na górze, mówi,
 
 Aby zmienić hasło, wybierz obok niego **Zmień**. Twoje inne sesje się wtedy kończą, a klucze dostępu zostają.
 
-Panel i jego dokumentacja są po angielsku i po polsku, w tym języku, o który prosi Twoja przeglądarka, a jeśli nie prosi o żaden z nich, po angielsku. Aby na swoim koncie mieć zawsze ten sam, wybierz **Zmień** obok pozycji **Język**. O języku strony logowania zawsze decyduje przeglądarka, a komunikaty serwera, logi operacji i maile są zawsze po angielsku.
+Panel jest po angielsku, francusku, hiszpańsku, niemiecku, polsku, włosku i portugalsku (w odmianie brazylijskiej): w tym języku, o który prosi Twoja przeglądarka, a jeśli nie prosi o żaden z nich, po angielsku. Jego dokumentacja jest po angielsku i po polsku, a w pozostałych językach dostajesz angielskie strony. Aby na swoim koncie mieć zawsze ten sam, wybierz **Zmień** obok pozycji **Język**. O języku strony logowania zawsze decyduje przeglądarka, a komunikaty serwera, logi operacji i maile są zawsze po angielsku.
 
 Nowe hasło kończy też kopię sesji, w której jesteś. Przeglądarka zamknięta bez wylogowania liczy się jako inna sesja jeszcze najwyżej przez godzinę. Jeśli nie wiesz, skąd wzięła się któraś sesja, być może ktoś zalogował się jako Ty: miał wtedy Twoje hasło i kod albo jeden z Twoich kluczy dostępu. Nowe hasło kończy jego sesję, ale nie usuwa żadnego klucza dostępu, więc zrób to, co opisuje [Klucz dostępu, którego nie znasz](#a-passkey-that-you-do-not-know).
 

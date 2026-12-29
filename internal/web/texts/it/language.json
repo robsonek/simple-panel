@@ -1,7 +1,7 @@
 {
   "name": "Italiano",
   "direction": "ltr",
-  "finished": "no",
+  "finished": "yes",
   "months": "gen feb mar apr mag giu lug ago set ott nov dic",
   "day": "{day} {month} {year}",
   "time": "{day} {month} {year}, {clock} UTC",

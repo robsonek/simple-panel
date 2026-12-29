@@ -1,7 +1,7 @@
 {
   "name": "Français",
   "direction": "ltr",
-  "finished": "no",
+  "finished": "yes",
   "months": "janv. févr. mars avr. mai juin juil. août sept. oct. nov. déc.",
   "day": "{day} {month} {year}",
   "time": "{day} {month} {year} à {clock} UTC",
