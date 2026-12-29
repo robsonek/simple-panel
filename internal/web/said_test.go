@@ -1,16 +1,20 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -56,7 +60,7 @@ func TestWhatWasDoneIsSaidOnce(t *testing.T) {
 	p.cookie = mine
 	says("another number", p.get(address+"x"), false)
 	says("no number", p.get(path+"?"+saidField+"="), false)
-	if note := p.said.find(strings.TrimPrefix(query, saidField+"="), p.session().ID(), "/sites/1/tls", p.now(), true); note != nil {
+	if note := p.said.reserve(strings.TrimPrefix(query, saidField+"="), p.session().ID(), "/sites/1/tls", p.now(), httptest.NewRequest("GET", "/", nil)); note != nil {
 		t.Error("another page says it")
 	}
 	// A link on another site: the browser asks for the page without the session first.
@@ -234,7 +238,9 @@ func TestASessionOnlyPushesOutItsOwnNotes(t *testing.T) {
 	note := texts.Of("account.changed")
 	heard := func(address, session string) bool {
 		_, number, _ := strings.Cut(address, "=")
-		return said.find(number, session, "/account", now, false) != nil
+		r := httptest.NewRequest("GET", "/account", nil)
+		defer said.settle(r, false)
+		return said.reserve(number, session, "/account", now, r) != nil
 	}
 	other := said.add("other", "/account", note, now)
 	var mine []string
@@ -247,6 +253,119 @@ func TestASessionOnlyPushesOutItsOwnNotes(t *testing.T) {
 	for i, address := range mine {
 		if want := i >= len(mine)-saidPerOwner; heard(address, "mine") != want {
 			t.Fatalf("note %d of %d is there: %v", i, len(mine), !want)
+		}
+	}
+}
+
+// torn is a browser whose connection breaks while it gets a page.
+type torn struct{ *httptest.ResponseRecorder }
+
+func (torn) FlushError() error { return errors.New("broken pipe") }
+
+// Two tabs can ask for the same address before either has its page, and a page can fail, or never arrive.
+func TestANoteIsOnlyOnOnePage(t *testing.T) {
+	const changed = "Password changed."
+	p := signedIn(t)
+	note := func() string {
+		return p.said.add(p.session().ID(), "/account", texts.Of("account.changed"), p.now())
+	}
+	request := func(ctx context.Context, address string) *http.Request {
+		r := httptest.NewRequestWithContext(ctx, "GET", address, nil)
+		r.AddCookie(p.cookie)
+		return r
+	}
+	said := func(address string) bool { return strings.Contains(p.get(address).text(), changed) }
+
+	address := note()
+	var tabs sync.WaitGroup
+	var heard atomic.Int32
+	for range 10 {
+		tabs.Go(func() {
+			w := httptest.NewRecorder()
+			p.ServeHTTP(w, request(t.Context(), address))
+			if strings.Contains(w.Body.String(), changed) {
+				heard.Add(1)
+			}
+		})
+	}
+	tabs.Wait()
+	if heard.Load() != 1 {
+		t.Errorf("%d of ten pages say it", heard.Load())
+	}
+
+	// One request has the note while its page is being made.
+	during := func() {}
+	p.handle("GET /test/note", func(w http.ResponseWriter, r *http.Request) error {
+		note, giveBack := p.wasDone(r)
+		defer giveBack()
+		during()
+		if note != nil {
+			_, _ = w.Write([]byte(changed))
+			p.wasSaid(w, r)
+		}
+		return nil
+	})
+	test := func() string {
+		return p.said.add(p.session().ID(), "/test/note", texts.Of("account.changed"), p.now())
+	}
+	address = test()
+	during = func() {
+		during = func() {}
+		if said(address) {
+			t.Error("a second page says it before the first one is ready")
+		}
+	}
+	if !said(address) || said(address) {
+		t.Error("the first page does not say it, or it is said again")
+	}
+
+	// Somebody loads the page again before it was there. The first request can still be at work then, and must not take it away.
+	address = test()
+	ctx, leave := context.WithCancel(t.Context())
+	during = func() {
+		during = func() {}
+		leave()
+		if !said(address) {
+			t.Error("whoever loads the page again hears nothing")
+		}
+	}
+	p.ServeHTTP(httptest.NewRecorder(), request(ctx, address))
+	if said(address) {
+		t.Error("it is said again")
+	}
+	address = test()
+	ctx, leave = context.WithCancel(t.Context())
+	during = func() { during = func() {}; leave() }
+	p.ServeHTTP(httptest.NewRecorder(), request(ctx, address))
+	if !said(address) {
+		t.Error("the browser has left, and the note as well")
+	}
+
+	address = test()
+	during = func() { during = func() {}; panic("a mistake") }
+	if res := p.get(address); res.StatusCode != http.StatusInternalServerError || !said(address) {
+		t.Errorf("%d, and the note is gone", res.StatusCode)
+	}
+	address = note()
+	p.ServeHTTP(torn{httptest.NewRecorder()}, request(t.Context(), address))
+	if !said(address) || said(address) {
+		t.Error("the page was cut off, and the note is gone, or it is said twice")
+	}
+}
+
+// A program that only looks whether an address is there shows nobody a note.
+func TestTheHeadOfAPageTakesNoNote(t *testing.T) {
+	p := newTLSPanel(t)
+	tab := sitePath(p.staticSite("a.example")) + "/tls"
+	own := p.certificate(api.TLSCustom, 80*24*time.Hour, "a.example")
+	p.state = api.TLSState{Mode: api.TLSCustom, Certificate: own, Uploaded: own}
+	for path, note := range map[string]texts.Text{"/account": texts.Of("account.changed"), tab: texts.Of("sites_tls.new_in_use")} {
+		address := p.said.add(p.session().ID(), path, note, p.now())
+		if res := p.do("HEAD", address, nil); res.StatusCode != http.StatusOK {
+			t.Errorf("%s: %d", path, res.StatusCode)
+		}
+		if page := p.get(address); !strings.Contains(page.text(), texts.InEnglish(note)) {
+			t.Errorf("%s says nothing after that: %s", path, page.text())
 		}
 	}
 }

@@ -11,7 +11,7 @@ import (
 )
 
 // After a form, the browser is led to a page that says what was done. The address of that page has a number for it, which nobody
-// can guess, and only the session that has sent the form hears the note, until a page has shown it. So an address alone, which
+// can guess, and only the session that has sent the form hears the note, until a page has shown it, and one page alone. So an address alone, which
 // anybody can put into a mail, never makes the panel say that something was done, and a GET changes nothing for whoever does not
 // know the number. The notes are only in memory: after a restart of the panel the page says nothing, and shows how it is all the
 // same.
@@ -29,6 +29,7 @@ type saidNote struct {
 	path    string // of the page
 	note    texts.Text
 	until   time.Time
+	by      *http.Request // which is making the page that says it, or nil
 }
 
 // saidOnce has the notes that no page has shown yet, the oldest first.
@@ -58,25 +59,38 @@ func (o *saidOnce) add(session, path string, note texts.Text, now time.Time) str
 		return path
 	}
 	number := rand.Text()
-	o.notes = append(o.notes, saidNote{number, session, path, note, now.Add(saidLife)})
+	o.notes = append(o.notes, saidNote{number, session, path, note, now.Add(saidLife), nil})
 	return path + "?" + saidField + "=" + number
 }
 
-// find returns the note with a number, or nil if it is not for this session and page. forget says that a page has shown it.
-func (o *saidOnce) find(number, session, path string, now time.Time, forget bool) texts.Text {
+// reserve returns the note with a number for the request that makes the page, or nil if it is not for this session and page, or
+// if another request is making that page with it.
+func (o *saidOnce) reserve(number, session, path string, now time.Time, by *http.Request) texts.Text {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	i := slices.IndexFunc(o.notes, func(n saidNote) bool {
 		return n.number == number && n.session == session && n.path == path && now.Before(n.until)
 	})
-	if i < 0 {
+	// The context of a request ends with it, also if its browser has left or its page was never finished.
+	if i < 0 || o.notes[i].by != nil && o.notes[i].by.Context().Err() == nil {
 		return nil
 	}
-	note := o.notes[i].note
-	if forget {
+	o.notes[i].by = by
+	return o.notes[i].note
+}
+
+// settle ends the reservation of a request. The note is forgotten if the page has said it.
+func (o *saidOnce) settle(by *http.Request, said bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	i := slices.IndexFunc(o.notes, func(n saidNote) bool { return n.by == by })
+	switch {
+	case i < 0: // it is settled, or another request has it by now
+	case said:
 		o.notes = slices.Delete(o.notes, i, i+1)
+	default:
+		o.notes[i].by = nil
 	}
-	return note
 }
 
 // sayOnce leads to a page that says what was done. session is the ID of the one that hears it.
@@ -84,12 +98,22 @@ func (s *server) sayOnce(w http.ResponseWriter, r *http.Request, session, path s
 	http.Redirect(w, r, s.said.add(session, path, note, s.now()), http.StatusSeeOther)
 }
 
-// wasDone returns what sayOnce has left for this page, or nil. A page that has shown it calls wasSaid. An error, or a state in
-// which the page cannot say it, leaves it for the next time that the address is loaded.
-func (s *server) wasDone(r *http.Request) texts.Text { return s.findSaid(r, false) }
+// wasDone returns what sayOnce has left for this page, or nil, and keeps it from every other request until giveBack, which is
+// called when the handler returns. A page that has shown the note calls wasSaid before that. After an error, or in a state in which
+// the page cannot say it, it is there for the next time that the address is loaded. Whoever only asks for the head of a page sees
+// no note.
+func (s *server) wasDone(r *http.Request) (note texts.Text, giveBack func()) {
+	giveBack = func() { s.said.settle(r, false) }
+	if r.Method != http.MethodGet {
+		return nil, giveBack
+	}
+	return s.said.reserve(r.Form.Get(saidField), visitOf(r).session.ID(), r.URL.Path, s.now(), r), giveBack
+}
 
-func (s *server) wasSaid(r *http.Request) { s.findSaid(r, true) }
-
-func (s *server) findSaid(r *http.Request, forget bool) texts.Text {
-	return s.said.find(r.Form.Get(saidField), visitOf(r).session.ID(), r.URL.Path, s.now(), forget)
+// wasSaid forgets the note of a page that was sent. If the page was cut off on its way, the note stays. What nginx has taken and
+// the browser has not, nobody can know here.
+func (s *server) wasSaid(w http.ResponseWriter, r *http.Request) {
+	if err := http.NewResponseController(w).Flush(); err == nil && r.Context().Err() == nil {
+		s.said.settle(r, true)
+	}
 }

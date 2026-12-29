@@ -65,12 +65,14 @@ func (s *server) renderAccount(w http.ResponseWriter, r *http.Request, status in
 }
 
 func (s *server) accountPage(w http.ResponseWriter, r *http.Request) error {
-	form := accountForm{Note: s.wasDone(r)}
+	note, giveBack := s.wasDone(r)
+	defer giveBack()
+	form := accountForm{Note: note}
 	if err := s.renderAccount(w, r, http.StatusOK, form); err != nil {
 		return err
 	}
 	if form.Note != nil {
-		s.wasSaid(r)
+		s.wasSaid(w, r)
 	}
 	return nil
 }
