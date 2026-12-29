@@ -69,7 +69,7 @@ func (s *Setup) checkAccess(ctx context.Context, networks []netip.Prefix) error 
 	want := http.StatusForbidden
 	local := netip.AddrFrom4([4]byte{127, 0, 0, 1})
 	if len(networks) == 0 || slices.ContainsFunc(networks, func(n netip.Prefix) bool { return n.Contains(local) }) {
-		if want = http.StatusUnauthorized; s.record.NoGate {
+		if want = http.StatusUnauthorized; !s.gateAsksHere() {
 			want = http.StatusOK
 		}
 	}

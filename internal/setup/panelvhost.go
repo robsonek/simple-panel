@@ -340,6 +340,12 @@ func (s *Setup) requestSocket(ctx context.Context) (int, error) {
 	return res.StatusCode, nil
 }
 
+// gateAsksHere reports whether nginx asks a request from this server, such as those of the setup, for
+// the password in front of the panel. Somebody can have left 127.0.0.1 out as well.
+func (s *Setup) gateAsksHere() bool {
+	return !s.record.NoGate && !slices.ContainsFunc(s.record.Ungated, func(n netip.Prefix) bool { return n.Contains(netip.AddrFrom4([4]byte{127, 0, 0, 1})) })
+}
+
 // checkPanel makes sure that the panel answers. If there is a gate, it has to be closed without the
 // password, which may be empty if nobody knows it.
 func (s *Setup) checkPanel(ctx context.Context, password string) error {
@@ -352,12 +358,12 @@ func (s *Setup) checkPanel(ctx context.Context, password string) error {
 		want     int
 	}
 	tries := []try{{"", http.StatusUnauthorized}, {password, http.StatusOK}}
-	if s.record.NoGate {
+	if !s.gateAsksHere() {
 		tries = []try{{"", http.StatusOK}}
 	}
 	return poll(ctx, func() error {
 		for _, try := range tries {
-			if try.want == http.StatusOK && password == "" && !s.record.NoGate {
+			if try.want == http.StatusOK && password == "" && s.gateAsksHere() {
 				continue
 			}
 			status, err := s.request(ctx, try.password)
