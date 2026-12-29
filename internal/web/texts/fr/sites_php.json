@@ -30,7 +30,7 @@
   "off": "Désactivé",
   "now_off": "Le site est désactivé, son PHP ne fonctionne donc pas.",
   "not_certain": "Incertain",
-  "now_failed": "La dernière opération de ce site a échoué.",
+  "now_failed": "La dernière opération de ce site a échoué ou a été interrompue.",
   "now_changed_above": "Quelque chose de ce site n’est pas tel que le panneau l’a laissé, ou demande votre attention, voir ci-dessus.",
   "now_changed": "Quelque chose de ce site n’est pas tel que le panneau l’a laissé, ou demande votre attention. La [vue d’ensemble](overview) dit quoi.",
   "setting": "{name} : {value}",

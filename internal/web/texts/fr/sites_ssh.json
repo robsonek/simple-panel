@@ -58,10 +58,10 @@
   "ask_missing": "**Reçoit aussi un accès :** {fingerprint}, que le panneau a et qui manque au serveur en ce moment. Son nom est {name}.",
   "ask_not_known": "**Inconnu :** quelles clés le serveur laisse entrer en ce moment. Ensuite, il laisse entrer toutes celles que le panneau a.",
   "ask_lets_in": "**A ensuite accès :** {fingerprint}. Son nom est {name}.",
-  "ask_unfinished": "**Supprimée aussi :** {fingerprint}, car sa suppression n’a pas encore réussi. Son nom est {name}. Toutes les sessions SSH ouvertes du site se ferment.",
-  "ask_unfinished_gone": "**Terminée aussi :** la suppression de la clé {fingerprint}, qui n’a pas encore réussi. Toutes les sessions SSH ouvertes du site se ferment.",
+  "ask_unfinished": "**Supprimée aussi :** {fingerprint}, car sa suppression n’est pas encore terminée. Son nom est {name}. Toutes les sessions SSH ouvertes du site se ferment.",
+  "ask_unfinished_gone": "**Terminée aussi :** la suppression de la clé {fingerprint}, qui n’est pas encore terminée. Toutes les sessions SSH ouvertes du site se ferment.",
   "ask_stays": {"one": "**Laisse toujours entrer quelqu’un :** {n} clé que seul le serveur a.", "many": "**Laissent toujours entrer quelqu’un :** {n} de clés que seul le serveur a.", "other": "**Laissent toujours entrer quelqu’un :** {n} clés que seul le serveur a."},
   "ask_ends": "**Se ferment :** toutes les sessions SSH ouvertes du site, car il n’a pas de clé.",
   "ask_ends_maybe": "**Se ferment :** toutes les sessions SSH ouvertes du site, si le serveur n’a pour lui aucune clé que le panneau ne connaît pas.",
-  "ask_goes_on": "**Sessions SSH ouvertes :** elles continuent, sauf s’il en restait d’une clé supprimée, ou s’il n’est pas certain que le serveur isole les sites les uns des autres."
+  "ask_goes_on": "**Sessions SSH ouvertes :** elles continuent, sauf si des sessions d’une clé supprimée sont encore ouvertes, ou s’il n’est pas certain que le serveur isole les sites les uns des autres."
 }

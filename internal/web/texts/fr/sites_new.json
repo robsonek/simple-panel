@@ -13,7 +13,7 @@
   "what_it_gets": "Le site reçoit un certificat autosigné, pour lequel les navigateurs affichent un avertissement, puis automatiquement un certificat de Let’s Encrypt dès que ses enregistrements DNS pointent vers ce serveur.",
   "closed": "Son réseau est fermé : il peut joindre internet, ses bases de données et les sites web de ce serveur. Ce dont il a besoin d’autre ici, vous l’autorisez dans son onglet Réseau. [En savoir plus](more)",
   "closed_proxy": "L’application derrière un proxy inverse ne fait pas partie du site, ceci ne la restreint donc pas.",
-  "cannot_close": "{why} Un nouveau site est donc ouvert : il a accès à tout sur ce serveur et dans ses réseaux privés, et quiconque le pirate également. Il faut pour cela un code. Pour qu’il soit fermé dès le début, faites d’abord réparer cela. Le panneau réessaie de lui-même toutes les quelques minutes : après une réparation, attendez donc un instant et rechargez cette page.",
+  "cannot_close": "{why} Le réseau d’un nouveau site est donc ouvert : le site a accès à tout sur ce serveur et dans ses réseaux privés, et quiconque le pirate également. Il faut pour cela un code. Pour que le réseau soit fermé dès le début, faites d’abord réparer cela. Le panneau réessaie de lui-même toutes les quelques minutes : après une réparation, attendez donc un instant et rechargez cette page.",
   "create": "Créer le site",
   "cancel": "Annuler",
 

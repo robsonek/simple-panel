@@ -16,7 +16,7 @@
   "has_ended": "Opération terminée : {status}.",
 
   "log": "Journal",
-  "time_zone": "Fuseau horaire",
+  "time_zone": "Fuseau horaire :",
   "utc": "UTC",
   "nothing_yet": "Rien pour l’instant.",
   "nothing_logged": "Rien n’a été consigné.",

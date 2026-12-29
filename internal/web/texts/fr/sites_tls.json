@@ -40,7 +40,7 @@
   "until": "Valide jusqu’au",
   "fingerprint": "SHA-256",
   "to_https": "Les visiteurs qui utilisent http sont redirigés vers https.",
-  "http_too": "Pour les visiteurs, http fonctionne tout comme https. Ils ne sont redirigés de l’un vers l’autre que quand un certificat reconnu couvre tous les noms.",
+  "http_too": "Les visiteurs peuvent utiliser http comme https. Ils ne sont redirigés de http vers https que quand un certificat reconnu couvre tous les noms.",
   "disabled": "Le site est désactivé, il répond donc à chaque requête par le statut 503.",
 
   "lets_encrypt": "Let’s Encrypt",

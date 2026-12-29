@@ -30,7 +30,7 @@
   "running_send_again": "Une restauration de ce site est en cours, donc rien n’a été fait. Renvoyez le formulaire quand elle sera terminée.",
   "running_load_again": "Une restauration de ce site est en cours, donc rien n’a été fait. Rechargez cette page quand elle sera terminée.",
   "name_taken": "{name} appartient déjà au site {site}. Rien n’a été restauré.",
-  "name_given_up": "{name} appartient encore au site {site}, jusqu’à ce qu’une modification de ce site sans ce nom ait réussi. Rien n’a été restauré.",
+  "name_given_up": "{name} appartient encore au site {site}, jusqu’à ce qu’une modification qui lui retire ce nom ait réussi. Rien n’a été restauré.",
   "name_being_restored": "{name} est en cours de restauration depuis une sauvegarde, donc aucun autre site ne peut avoir ce nom tant que ce n’est pas terminé. Rien n’a été restauré.",
 
   "ask": "Cela remet {site} en place depuis la sauvegarde du {backup}.",

@@ -2,7 +2,7 @@
   "title": "Redis",
   "waits": "La dernière modification du Redis de ce site est en cours d’application.",
   "being_added": "Le Redis {name} est en cours d’ajout. Le Redis de ce site pourra être modifié quand ce sera terminé.",
-  "not_added": "Le Redis {name} devait être ajouté, mais cela a échoué, et on ne sait pas ce qu’il y en a sur le serveur. Tant qu’on ne le sait pas, le Redis de ce site ne peut pas être modifié.",
+  "not_added": "Le Redis {name} devait être ajouté, mais cela a échoué ou a été interrompu, et on ne sait pas ce qu’il y en a sur le serveur. Tant qu’on ne le sait pas, le Redis de ce site ne peut pas être modifié.",
   "unknown": "{reason} On ne sait donc pas dans quel état est le Redis de ce site.",
   "unknown_lines": "{reason} On ne sait donc pas dans quel état est le Redis de ce site. Les lignes pour les paramètres du site réapparaîtront ici dès qu’on le saura.",
   "job_cut_off": "**{title} : cette opération a été interrompue.** Le serveur a peut-être encore d’autres paramètres que ceux ci-dessous.",
@@ -121,7 +121,7 @@
   "note_which": "Chaque Redis a son propre socket. Ces lignes sont pour le Redis {name}.",
 
   "asks_loses": "Le Redis {name} de {site} garde tout ce qu’il a maintenant. Ensuite, une fois plein, il supprime ce qui n’a pas servi depuis le plus longtemps : les tâches qui y attendent et les sessions peuvent être perdues.",
-  "asks_loses_now": "Le Redis {name} de {site} a désormais moins de place : {memory} Mo. Tout ce qu’il utilise au-delà disparaît tout de suite, en commençant par ce qui n’a pas servi depuis le plus longtemps : les tâches qui y attendent et les sessions sont perdues avec. L’onglet Redis dit combien il utilise. Ensuite, une fois plein, il continue de supprimer ainsi.",
+  "asks_loses_now": "Le Redis {name} de {site} a désormais moins de place : {memory} Mo. Tout ce qu’il utilise au-delà disparaît tout de suite, en commençant par ce qui n’a pas servi depuis le plus longtemps : les tâches qui y attendent et les sessions peuvent être perdues. L’onglet Redis dit combien il utilise. Ensuite, une fois plein, il continue de supprimer ainsi.",
   "asks_loses_unknown": "Le serveur ne dit pas en ce moment ce que contient le Redis {name} de {site}. Ce qui ne tient pas dans {memory} Mo disparaît tout de suite. Ensuite, une fois plein, il supprime ce qui n’a pas servi depuis le plus longtemps : les tâches qui y attendent et les sessions peuvent être perdues.",
   "asks_apply": "Cela met sur le serveur le Redis de {site} tel que le panneau l’indique.",
   "asks_new": "Le Redis {name} est mis en place, sans aucune donnée.",
