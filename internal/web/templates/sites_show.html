@@ -22,11 +22,11 @@
   <section class="card-body">
     <h2>{{text "sites_show.addresses"}}</h2>
     <div>
-      <ul class="addresses">{{template "addresses-of" .Spec.Domain}}{{if le (len .Spec.Aliases) 4}}{{range .Spec.Aliases}}{{template "addresses-of" .}}{{end}}{{end}}</ul>
+      <ul class="addresses">{{template "address-of" .Spec.Domain}}{{if le (len .Spec.Aliases) 4}}{{range .Spec.Aliases}}{{template "address-of" .}}{{end}}{{end}}</ul>
       {{if gt (len .Spec.Aliases) 4 -}}
       <details class="fold mt-2">
         <summary>{{text "sites_show.more_names" "n" (len .Spec.Aliases)}}</summary>
-        <ul class="addresses">{{range .Spec.Aliases}}{{template "addresses-of" .}}{{end}}</ul>
+        <ul class="addresses">{{range .Spec.Aliases}}{{template "address-of" .}}{{end}}</ul>
       </details>
       {{- end}}
     </div>
@@ -114,8 +114,6 @@
   {{- with .List}}<ul class="drift mt-0">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>
 {{- end}}
 
-{{/* The site answers for every one of its names with and without encryption.
-     Argument: the name. */}}
-{{define "addresses-of" -}}
-<li><a href="https://{{.}}">{{printf "https://%s" .}}</a>{{template "dot"}}<a class="quiet" href="http://{{.}}">{{text "sites_show.without_encryption"}}<span class="visually-hidden">: {{printf "http://%s" .}}</span></a></li>
-{{- end}}
+{{/* Only the address with https: once a trusted certificate covers every name, the other one leads there, and until then the row
+     Certificate says what is missing. Argument: the name. */}}
+{{define "address-of"}}<li><a href="https://{{.}}">{{printf "https://%s" .}}</a></li>{{end}}

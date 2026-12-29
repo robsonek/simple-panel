@@ -177,7 +177,7 @@ func noteRowOf(note api.NetworkNote, site api.SiteSpec) noteRow {
 		row.Listed = slices.Contains(site.Network.Ports, *note.Port)
 	} else if note.Port != nil {
 		access := api.NetworkAccess{Network: netip.PrefixFrom(*note.Address, note.Address.BitLen()), Port: note.Port}
-		row.Listed = slices.ContainsFunc(site.Network.Networks, func(other api.NetworkAccess) bool { return covers(other, access) })
+		row.Listed = slices.ContainsFunc(site.Network.Networks, func(other api.NetworkAccess) bool { return other.Covers(access) })
 	}
 	use := api.NetworkUse{ListenersUnknown: true}
 	if note.Use != nil {
@@ -545,7 +545,7 @@ func afterwards(notes api.NetworkNotes, now, sent api.SiteSpec) api.NetworkNotes
 			exception = slices.Contains(now.Network.Ports, *note.Port)
 		} else {
 			access := api.NetworkAccess{Network: netip.PrefixFrom(*note.Address, note.Address.BitLen()), Port: note.Port}
-			allowed := func(other api.NetworkAccess) bool { return covers(other, access) }
+			allowed := func(other api.NetworkAccess) bool { return other.Covers(access) }
 			if slices.ContainsFunc(sent.Network.Networks, allowed) || own == *note.Port && slices.Contains(addresses, *note.Address) && slices.Equal(note.Protocols, []string{"tcp"}) {
 				return true
 			}

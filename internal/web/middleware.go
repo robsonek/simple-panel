@@ -49,10 +49,13 @@ type visit struct {
 	// network is what a new site gets, as prepareCreation has decided: open only if the question says so.
 	network *api.NetworkSpec
 
-	asked    bool   // what the settings open on the server, see opensOnServer
-	question string // what somebody has confirmed, or "" if he was asked nothing, see confirms
+	asked bool // what the settings open on the server, see opensOnServer
+	// bringsNetwork: the question says what the job opens in the network, also of a site that is off, see networkOpens.
+	bringsNetwork bool
+	question      string // what somebody has confirmed, or "" if he was asked nothing, see confirms
 
-	needsCode bool // although the route only asks, see networkChange.Opens
+	needsCode bool            // although the route only asks, see networkChange.Opens and askedAbout
+	firewall  *firewallAnswer // what a job about the firewall does, see askedAbout
 }
 
 type visitKey struct{}

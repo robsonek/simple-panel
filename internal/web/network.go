@@ -261,7 +261,7 @@ func opensTarget(before, after api.SiteSpec) texts.Text {
 	for _, address := range addresses {
 		here, public := address.IsLoopback(), !within(address, notInternet)
 		access := api.NetworkAccess{Network: netip.PrefixFrom(address, address.BitLen()), Port: &port}
-		covered := slices.ContainsFunc(before.Network.Networks, func(other api.NetworkAccess) bool { return covers(other, access) })
+		covered := slices.ContainsFunc(before.Network.Networks, func(other api.NetworkAccess) bool { return other.Covers(access) })
 		switch {
 		case number == "53" || (here || public) && (number == "80" || number == "443") || address == localhost && number == "3306":
 		case presentPort == port && slices.Contains(present, address):
@@ -380,7 +380,7 @@ func (s *server) opensInNetwork(ctx context.Context, site store.Site, after api.
 		}
 	}
 	for _, access := range after.Network.Networks {
-		if !slices.ContainsFunc(now.Networks, func(other api.NetworkAccess) bool { return covers(other, access) }) {
+		if !slices.ContainsFunc(now.Networks, func(other api.NetworkAccess) bool { return other.Covers(access) }) {
 			more = append(more, accessName(access))
 		}
 	}
@@ -608,6 +608,7 @@ func (s *server) networkToChange(w http.ResponseWriter, r *http.Request, plan ne
 	if site, err = s.siteOf(r); err != nil {
 		return
 	}
+	visitOf(r).bringsNetwork = true
 	tab := readNetworkTab(r.PostForm)
 	refuse := func(status int, notice texts.Text) (store.Site, networkChange, bool, error) {
 		return site, change, false, s.renderNetwork(w, r, status, site, notice, tab)
@@ -833,7 +834,7 @@ func (s *server) allowNetwork(ctx context.Context, site store.Site, tab *network
 	if stays, added := withoutAccess(site.Spec, access); stays != nil {
 		lines = append(lines, point(texts.Of("sites_network.ask_not_needed", "what", stays)), point(texts.Of("sites_network.ask_new", "what", added)))
 	}
-	if i := slices.IndexFunc(before.Networks, func(other api.NetworkAccess) bool { return covers(other, access) }); i >= 0 {
+	if i := slices.IndexFunc(before.Networks, func(other api.NetworkAccess) bool { return other.Covers(access) }); i >= 0 {
 		lines = append(lines, point(texts.Of("sites_network.ask_network_covered", "exception", accessName(before.Networks[i]))))
 	}
 	after := before
@@ -901,14 +902,6 @@ func noExceptionFor(network api.NetworkSpec) texts.Text {
 	return nil
 }
 
-// covers reports whether whole opens all that part opens.
-func covers(whole, part api.NetworkAccess) bool {
-	if whole.Port != nil && (part.Port == nil || *whole.Port != *part.Port) {
-		return false
-	}
-	return whole.Network.Bits() <= part.Network.Bits() && whole.Network.Contains(part.Network.Addr())
-}
-
 func lastAddress(network netip.Prefix) netip.Addr {
 	address := network.Addr().AsSlice()
 	for bit := network.Bits(); bit < 8*len(address); bit++ {
@@ -940,7 +933,7 @@ func (s *server) removeException(_ context.Context, site store.Site, _ *networkT
 	exception := exceptionNames(before)[i]
 	var by *api.NetworkAccess // another exception for all of it
 	if part != nil {
-		if j := slices.IndexFunc(after.Networks, func(other api.NetworkAccess) bool { return covers(other, *part) }); j >= 0 {
+		if j := slices.IndexFunc(after.Networks, func(other api.NetworkAccess) bool { return other.Covers(*part) }); j >= 0 {
 			by = &after.Networks[j]
 		}
 	}

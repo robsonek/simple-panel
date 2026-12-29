@@ -876,8 +876,8 @@ func (s *server) changedSite(w http.ResponseWriter, r *http.Request) (site store
 
 // onlyTurnsOff reports whether a form does nothing but turn a site off. That is the emergency switch: it is done at once, without
 // a question and whatever the agent answers, or if it does not. What stops then stands beside the box. The job brings all
-// settings of the panel, also those with which the server is stricter; what opens by that is said, with a code, once the site is
-// enabled (opensWhenEnabled). If the server does not have the site any more, the agent refuses the job.
+// settings of the panel, also those with which the server is stricter, except for a wider network, which an SSH session could use
+// (updateSite). What opens by that is said, with a code, once the site is enabled (opensWhenEnabled). If the server does not have the site any more, the agent refuses the job.
 func onlyTurnsOff(before, after api.SiteSpec) bool {
 	was := after
 	was.Enabled = true

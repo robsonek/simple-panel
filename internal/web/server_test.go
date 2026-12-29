@@ -744,12 +744,12 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /php/extensions/add":                always, // every site of the version gets it, and is restarted
 		"POST /php/extensions/remove":             always,
 		"POST /firewall":                          always,
-		"POST /firewall/apply":                    asked, // only what somebody has confirmed before
-		"POST /firewall/unlisted/delete":          asked, // the same for one that is not in the list
-		"POST /firewall/{rule}/delete":            asked, // closes a port, and never one of the server
-		"POST /account/password":                  never, // asks for the password and a code itself
-		"POST /account/passkeys":                  never, // asks for the password and a code itself, and never takes a passkey
-		"POST /account/passkeys/new":              never, // only takes the answer to what the one above has sent after the code
+		"POST /firewall/apply":                    sometimes, // if it opens something, or nobody knows whether it does
+		"POST /firewall/unlisted/delete":          sometimes, // the same
+		"POST /firewall/{rule}/delete":            sometimes, // the same, because the job brings the whole list
+		"POST /account/password":                  never,     // asks for the password and a code itself
+		"POST /account/passkeys":                  never,     // asks for the password and a code itself, and never takes a passkey
+		"POST /account/passkeys/new":              never,     // only takes the answer to what the one above has sent after the code
 		"POST /account/passkeys/{id}/remove":      always,
 		"POST /logout":                            never,
 	}

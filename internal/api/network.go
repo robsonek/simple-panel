@@ -79,6 +79,41 @@ func (s NetworkSpec) Texts() (texts []string) {
 	return texts
 }
 
+// Covers reports whether an exception opens all that another one opens.
+func (n NetworkAccess) Covers(part NetworkAccess) bool {
+	if n.Port != nil && (part.Port == nil || *n.Port != *part.Port) {
+		return false
+	}
+	return n.Network.Bits() <= part.Network.Bits() && n.Network.Contains(part.Network.Addr())
+}
+
+// Within returns what of these settings opens no more than others do, and names for people what it has left out.
+func (s NetworkSpec) Within(limit NetworkSpec) (within NetworkSpec, wider []string) {
+	switch {
+	case !limit.Closed:
+		return s, nil
+	case !s.Closed:
+		return limit, []string{"everything"}
+	}
+	within.Closed = true
+	leftOut := NetworkSpec{Closed: true}
+	for _, port := range s.Ports {
+		if slices.Contains(limit.Ports, port) {
+			within.Ports = append(within.Ports, port)
+		} else {
+			leftOut.Ports = append(leftOut.Ports, port)
+		}
+	}
+	for _, access := range s.Networks {
+		if slices.ContainsFunc(limit.Networks, func(other NetworkAccess) bool { return other.Covers(access) }) {
+			within.Networks = append(within.Networks, access)
+		} else {
+			leftOut.Networks = append(leftOut.Networks, access)
+		}
+	}
+	return within, leftOut.Texts()
+}
+
 // openable are the networks that a closed site does not reach and that an exception can open. The others are this server
 // itself, link-local ones, at which clouds hand out secrets, and what no program connects to.
 var openable = []netip.Prefix{

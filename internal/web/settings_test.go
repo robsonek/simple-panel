@@ -270,9 +270,62 @@ func TestTheNetworkIsNoReasonForACodeToTurnASiteOff(t *testing.T) {
 		if on := p.change(p.panel.get(settings), settings, "aliases", ""); !on.inputs().Has(codeField) {
 			t.Errorf("%s: it opens the network without a code: %s", name, on.text())
 		}
-		if res := p.panel.agree(p.change(p.panel.get(settings), settings, "aliases", "", "enabled", "-")); res.StatusCode != 303 || p.site().Spec.Enabled {
+		if res := p.panel.agree(p.change(p.panel.get(settings), settings, "aliases", "", "enabled", "-")); res.StatusCode != 303 || p.site().Spec.Enabled || !p.noWider() {
 			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
 		}
+	}
+}
+
+// Nobody was asked about the network when a site is turned off, so what the server refuses it stays refused until somebody
+// enables the site, or says that he means the network.
+func TestNothingOpensTheNetworkOfASiteThatIsOffWithoutAWord(t *testing.T) {
+	p := newNetworkPanel(t, "kind", "php") // open in the panel
+	p.agentHas(func() { p.applied.Network = api.NetworkSpec{Closed: true} })
+	path := sitePath(p.site())
+	off := func(when string, res response) {
+		t.Helper()
+		if res.StatusCode != 303 || p.site().Spec.Enabled || !p.noWider() {
+			t.Fatalf("%s: %d, no wider network: %t, %s", when, res.StatusCode, p.noWider(), res.text())
+		}
+	}
+	off("the switch", p.panel.change(p.panel.get(path+"/settings"), path+"/settings", "enabled", "-"))
+	p.finish(store.JobFailed, "no")
+	off("tried again", p.post(path+"/apply", "version", p.version()))
+	p.done()
+	off("other settings of PHP", p.panel.change(p.panel.get(path+"/php"), path+"/php", "memory_mb", "300"))
+	p.done()
+	off("the access", p.panel.change(p.panel.get(path+"/access"), path+"/access", "http3", "on"))
+	p.done()
+	if !p.applied.Network.Closed {
+		t.Fatal("the server has opened it")
+	}
+	wantText(t, "the tab", p.get(p.path), "On the server: closed, without exceptions.", "In the panel: open.")
+
+	// All settings, on purpose. This says what it opens.
+	const says = "On the server, the network of the site is closed, without exceptions. This opens it"
+	if res := p.confirm(p.post(path+"/apply", "version", p.version())); res.StatusCode != 303 || p.noWider() {
+		t.Errorf("applied again: %d, no wider network: %t", res.StatusCode, p.noWider())
+	}
+	p.done()
+	if p.applied.Network.Closed {
+		t.Error("it is still closed")
+	}
+	// The tab is about nothing else.
+	p.set(api.NetworkSpec{Closed: true})
+	if res := p.confirm(p.change(p.panel.get(p.path), p.path+"/allow-port", "port", "3000")); res.StatusCode != 303 || p.noWider() {
+		t.Errorf("a port: %d, no wider network: %t", res.StatusCode, p.noWider())
+	}
+	p.done()
+	if res := p.confirm(p.post(p.path+"/open", "version", p.version())); res.StatusCode != 303 || p.noWider() {
+		t.Errorf("everything: %d, no wider network: %t", res.StatusCode, p.noWider())
+	}
+	p.done()
+
+	p.agentHas(func() { p.applied.Network = api.NetworkSpec{Closed: true} })
+	question := p.panel.change(p.panel.get(path+"/settings"), path+"/settings", "enabled", "on")
+	wantText(t, "enabled", question, says)
+	if res := p.confirm(question); res.StatusCode != 303 || p.noWider() {
+		t.Errorf("enabled: %d, no wider network: %t", res.StatusCode, p.noWider())
 	}
 }
 
