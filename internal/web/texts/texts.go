@@ -334,7 +334,9 @@ type Now func() *Language
 func (now Now) HTML(shown any) (template.HTML, error) { return now().HTML(shown) }
 
 // Text is that of the language.
-func (now Now) Text(key string, pairs ...any) (template.HTML, error) { return now().Text(key, pairs...) }
+func (now Now) Text(key string, pairs ...any) (template.HTML, error) {
+	return now().Text(key, pairs...)
+}
 
 // Plain is HTML without marks and without escaping, for the title of a page and for a mail.
 func (l *Language) Plain(shown any) (string, error) { return l.write(shown, false) }
