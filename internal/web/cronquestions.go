@@ -119,6 +119,7 @@ type cronBrings struct {
 	Known bool // the agent has answered
 	State api.CronStatus
 	Lines []string
+	Goes  bool // jobs that are not in the list are deleted, or may be
 }
 
 func (b cronBrings) job(id int64) *api.CronJobStatus {
@@ -142,10 +143,18 @@ func (s *server) cronBrings(ctx context.Context, site store.Site, list store.Cro
 	var err error
 	if b.State, err = callAgent[api.CronStatus](ctx, s, api.OpCronStatus, api.SiteRef{Domain: site.Spec.Domain}); err != nil {
 		add(texts.Of("sites_cron.ask_server_unknown", "why", aboutAgent(err)))
+		if b.Goes = slices.ContainsFunc(list.Going, func(id int64) bool { return id != about }); b.Goes {
+			add(texts.Of("sites_cron.ask_goes_unknown"))
+		}
 		return b
 	}
 	b.Known = true
-	var lacks, differs, stops []string
+	var lacks, differs, stops, goes []string
+	for _, id := range list.Going {
+		if there := b.job(id); there != nil && id != about {
+			goes, b.Goes = append(goes, startOf(shownCommand(there.Command))), true
+		}
+	}
 	for _, job := range list.Jobs {
 		if job.ID == about {
 			continue
@@ -160,6 +169,9 @@ func (s *server) cronBrings(ctx context.Context, site store.Site, list store.Cro
 				stops = append(stops, command)
 			}
 		}
+	}
+	if len(goes) > 0 {
+		add(texts.Of("sites_cron.ask_goes", "commands", goes))
 	}
 	if len(lacks) > 0 {
 		add(texts.Of("sites_cron.ask_lacks", "commands", lacks))
@@ -201,14 +213,20 @@ func (s *server) cronQuestion(ctx context.Context, site store.Site, list store.C
 			lines = append(lines, inQuestion(texts.Of("sites_cron.ask_stops_runs")))
 		}
 	}
-	there := brings.State.SiteEnabled
+	lines = append(lines, brings.ofSite(site)...)
+	return strings.Join(append(lines, brings.Lines...), "\n")
+}
+
+// ofSite says what it means for the jobs that the site is disabled in the panel or on the server, or returns nothing.
+func (b cronBrings) ofSite(site store.Site) []string {
+	there := b.State.SiteEnabled
 	switch {
 	case there != nil && *there && !site.Spec.Enabled:
-		lines = append(lines, inQuestion(texts.Of("sites_cron.ask_site_still_enabled")))
+		return []string{inQuestion(texts.Of("sites_cron.ask_site_still_enabled"))}
 	case there != nil && !*there && site.Spec.Enabled:
-		lines = append(lines, inQuestion(texts.Of("sites_cron.ask_site_still_disabled")))
+		return []string{inQuestion(texts.Of("sites_cron.ask_site_still_disabled"))}
 	case !site.Spec.Enabled:
-		lines = append(lines, inQuestion(texts.Of("sites_cron.ask_site_disabled")))
+		return []string{inQuestion(texts.Of("sites_cron.ask_site_disabled"))}
 	}
-	return strings.Join(append(lines, brings.Lines...), "\n")
+	return nil
 }

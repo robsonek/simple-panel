@@ -17,6 +17,9 @@ var ErrTooManyCronJobs = errors.New("the site has as many cron jobs as it can ha
 // CronList is what the panel wants the cron jobs of a site to be.
 type CronList struct {
 	Jobs []api.CronJob // the oldest first
+	// Going has the IDs of jobs that were to be deleted by a change that has not succeeded yet. The server may still have
+	// them, and the next change deletes them, whatever it is about. Only CronJobs sets it.
+	Going []int64
 	Applied
 }
 
@@ -25,6 +28,9 @@ func (s *Store) CronJobs(ctx context.Context, siteID int64) (CronList, error) {
 	var list CronList
 	err := s.read(ctx, func(tx *sql.Tx) (err error) {
 		if list.Applied, err = appliedBy(ctx, tx, cronJobColumn, siteID); err != nil {
+			return err
+		}
+		if list.Going, err = pendingRemovals[int64](ctx, tx, cronJobColumn, siteID); err != nil {
 			return err
 		}
 		list.Jobs, err = cronJobs(ctx, tx, siteID)

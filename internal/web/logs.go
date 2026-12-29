@@ -192,7 +192,7 @@ func (s *server) siteLogText(w http.ResponseWriter, r *http.Request) error {
 	}
 	form := readLogForm(r.Form, site)
 	if len(form.Errors) > 0 {
-		return &statusError{http.StatusUnprocessableEntity, texts.InEnglish(form.Errors["contains"])}
+		return &statusError{http.StatusUnprocessableEntity, form.Errors["contains"]}
 	}
 	view, err := s.logOf(r, site, form)
 	if err != nil {

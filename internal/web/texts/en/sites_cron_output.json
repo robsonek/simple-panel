@@ -5,6 +5,7 @@
   "output_of_last": "This is the output of the run that was started last.",
   "truncated": "The job wrote more. Only the last 64 KB are kept.",
   "nothing": "No output is recorded.",
+  "perhaps_not_last": "It is not known whether this is the output of the last run.",
   "unreadable": "It is not known whether the job has written something: the server could not read its output.",
   "nothing_yet": "No output is recorded yet.",
   "refreshed": "This is refreshed while the job runs.",

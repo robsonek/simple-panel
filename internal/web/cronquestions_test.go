@@ -88,9 +88,7 @@ func TestTheQuestionsAboutCronJobsSayWhatElseTheyChange(t *testing.T) {
 		wantText(t, name, questions["change"], runs)
 		wantText(t, name, questions["enable"], runs)
 		again := p.post(path+"/apply", cronVersionField, version)
-		if about := strings.Contains(name, "site"); !about {
-			wantText(t, name+", apply", again, append(tt.wants, "This brings the server to the cron jobs of this list again.")...)
-		}
+		wantText(t, name+", apply", again, append(tt.wants, "This brings the server to the cron jobs of this list again. Jobs that only the server has stay.")...)
 		if strings.Contains(again.text(), "the server has all of them already") != (len(tt.wants) == 0 || strings.Contains(name, "site")) {
 			t.Errorf("%s, apply: %s", name, again.text())
 		}
@@ -188,5 +186,54 @@ func TestACommandIsOneLineInAQuestion(t *testing.T) {
 	wantText(t, "the question", question, "Command: <b>x</b>\u240a- Stays: **all** Schedule: @daily (Every day at 00:00).")
 	if strings.Contains(question.body, "<b>x") || strings.Contains(question.body, "<li>") {
 		t.Errorf("%s", question.body)
+	}
+}
+
+// A deletion that has failed comes along with every change, so no question may say that all other jobs stay.
+func TestTheQuestionsNameTheCronJobsThatWereToBeDeleted(t *testing.T) {
+	p, path := calmCron(t)
+	p.add(path, "@daily", "leaving")
+	jobs := p.cron(p.site()).Jobs
+	p.cronState.Jobs = p.asWanted(api.CronStatus{Jobs: []api.CronJobStatus{{ID: jobs[0].ID}, {ID: jobs[1].ID}, {ID: 7, Schedule: "@daily", Command: "found", Enabled: true}}}).Jobs
+	leaving := fmt.Sprintf("%s/%d/delete", path, jobs[1].ID)
+	p.confirm(p.submit(leaving, p.get(path).form(leaving)))
+	const goes, stay = "They are deleted now, and their runs are stopped: leaving.", "Jobs that only the server has stay."
+	job := fmt.Sprintf("%s/%d", path, jobs[0].ID)
+	ask := func() map[string]response {
+		version := fmt.Sprint(p.cron(p.site()).Version())
+		return map[string]response{
+			"apply":          p.post(path+"/apply", cronVersionField, version),
+			"add":            p.post(path, cronVersionField, version, "schedule", "@daily", "command", "new"),
+			"change":         p.change(p.get(job), job, "command", "changed"),
+			"enable":         p.post(job+"/enable", cronVersionField, version, "enable", "on"),
+			"delete another": p.post(path+"/7/delete", cronVersionField, version),
+		}
+	}
+	for _, state := range []string{"waits", "has failed"} {
+		if state == "has failed" {
+			p.finish(store.JobFailed, "no")
+		}
+		for what, question := range ask() {
+			if wantText(t, state+", "+what, question, goes); strings.Contains(question.text(), " list again. "+stay) || strings.Contains(question.text(), "found") != (what == "delete another") {
+				t.Errorf("%s, %s: %s", state, what, question.text())
+			}
+		}
+		wantText(t, state, ask()["apply"], "Other jobs that only the server has stay, except for those that were to be deleted before.")
+	}
+	// The same one again: it is what the question is about.
+	if again := p.post(leaving, cronVersionField, fmt.Sprint(p.cron(p.site()).Version())); !again.isQuestion() || strings.Contains(again.text(), "were to be deleted before") {
+		t.Errorf("%d %s", again.StatusCode, again.text())
+	}
+	// The server has done it after all, so nothing else goes.
+	there := p.cronState.Jobs
+	p.cronState.Jobs = []api.CronJobStatus{there[0], there[2]}
+	if again := ask()["apply"]; !strings.Contains(again.text(), stay) || strings.Contains(again.text(), "to be deleted before") {
+		t.Error(again.text())
+	}
+	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, errors.New("no") })
+	for what, question := range ask() {
+		if what != "delete another" { // which needs an answer
+			wantText(t, "no answer, "+what, question, "Jobs that were to be deleted before are deleted now if the server still has them, and their runs are stopped.")
+		}
 	}
 }

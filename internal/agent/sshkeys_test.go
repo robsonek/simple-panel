@@ -1600,6 +1600,17 @@ func TestNobodyCanLogInToASiteWithoutAKey(t *testing.T) {
 			s.write("/proc/4242/status", "Name:\tbash\nState:\tS (sleeping)\nUid:\t20000\t20000\t20000\t20000\n")
 			s.write("/proc/4242/cgroup", "0::/user.slice/user-20000.slice/session-1.scope\n")
 		}, "Somebody is still in over SSH", true},
+		"somebody is in without PAM": {func(s *sshServer, spec api.SiteSpec) {
+			s.process("4242", "20000", "sshd-session: "+spec.User.String(), sshd.SessionProgram, sshdGroup, 100)
+			s.setExpiryOf(spec.User.String(), "1") // which ends nothing
+		}, "Somebody is still in over SSH", true},
+		"a program of his is left there": {func(s *sshServer, _ api.SiteSpec) {
+			s.process("4242", "20000", "sleep", "/usr/bin/sleep", "/system.slice/system-ssh.slice/ssh@1-2.service", 100)
+		}, "Somebody is still in over SSH", true},
+		"a stranger who only names him": {func(s *sshServer, spec api.SiteSpec) {
+			s.connection("4242", spec.User.String(), 100)
+			s.write("/proc/4242/status", "Name:\tsshd-session\nState:\tS (sleeping)\nUid:\t0\t20000\t0\t20000\n") // while sshd reads the keys
+		}, "", false},
 		"only PHP runs": {func(s *sshServer, _ api.SiteSpec) {
 			s.write("/proc/4242/status", "Name:\tphp\nState:\tS (sleeping)\nUid:\t20000\t20000\t20000\t20000\n")
 			s.write("/proc/4242/cgroup", "0::/simple-panel.slice/x.service\n")
@@ -1619,11 +1630,31 @@ func TestNobodyCanLogInToASiteWithoutAKey(t *testing.T) {
 		if status := s.keysStatus(spec); status.Closed != (tt.problem == "") || !strings.Contains(status.Problem, tt.problem) || status.Closed && status.Problem != "" || status.Repairable != tt.mends {
 			t.Errorf("%s: %+v", name, status)
 		}
-		if tt.mends && name == "sessions left" {
+		if tt.mends && name != "sessions left and no rules" {
+			s.before = func(line string) {
+				if ids := killed(line); len(ids) > 0 || strings.HasSuffix(line, " stop user-20000.slice") {
+					os.RemoveAll(s.at("/proc/4242"))
+				}
+			}
 			s.mustApplyKeys(spec)
 			if status := s.keysStatus(spec); !status.Closed {
 				t.Errorf("%s, after applying the keys: %+v", name, status)
 			}
+		}
+	}
+	// What cannot be read about a process is not taken for a process that has ended.
+	for _, file := range []string{"status", "cgroup"} {
+		s := newSSHServer(t)
+		spec := staticSite(t, "a.test")
+		s.apply(spec)
+		s.process("4242", "20000", "sshd-session: x", sshd.SessionProgram, sshdGroup, 100)
+		s.mustRemove("/proc/4242/" + file)
+		s.write("/proc/4242/"+file+"/x", "")
+		if status, err := s.sshKeysStatus(t.Context(), api.SiteRef{Domain: spec.Domain}, nil); err == nil || status.Closed {
+			t.Errorf("%s: %+v, %v", file, status, err)
+		}
+		if err := s.endSSHSessions(t.Context(), spec.User.String(), 20000); err == nil {
+			t.Errorf("%s: the sessions count as ended", file)
 		}
 	}
 	s := newSSHServer(t)
@@ -2266,6 +2297,8 @@ func TestSessionsWithoutTheSandboxEnd(t *testing.T) {
 		"sshd itself":                 {sshd.SessionProgram, "sshd-session: sp_a_test@pts/0", "mnt:[1]", "/user.slice/user-20000.slice/session-1.scope", 100, false},
 		"the sandbox itself":          {"/usr/bin/bwrap", "/usr/bin/bwrap", "mnt:[1]", "/user.slice/user-20000.slice/session-1.scope", 100, false},
 		"one that is just being made": {"/usr/bin/dash", "sh", "mnt:[1]", "/user.slice/user-20000.slice/session-1.scope", 9990, false},
+		"a shell without PAM":         {"/usr/bin/dash", "sh", "mnt:[1]", "/system.slice/ssh.service", 100, true},
+		"without PAM in the sandbox":  {"/usr/bin/bash", "-bash", "mnt:[9]", "/system.slice/ssh.service", 100, false},
 		"a cron job":                  {"/usr/bin/bash", "bash", "mnt:[1]", "/sp.slice/x.service", 100, false},
 	} {
 		s := newSSHServer(t)
@@ -2280,6 +2313,11 @@ func TestSessionsWithoutTheSandboxEnd(t *testing.T) {
 		for link, target := range map[string]string{"/proc/1/ns/mnt": "mnt:[1]", "/proc/700/ns/mnt": tt.namespace, "/proc/700/exe": tt.program} {
 			if err := errors.Join(os.MkdirAll(filepath.Dir(s.at(link)), 0o755), os.Symlink(target, s.at(link))); err != nil {
 				t.Fatal(err)
+			}
+		}
+		s.before = func(line string) {
+			for _, pid := range killed(line) {
+				os.RemoveAll(s.at("/proc/" + pid))
 			}
 		}
 		s.reset()

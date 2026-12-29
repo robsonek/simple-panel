@@ -753,6 +753,34 @@ func TestACronJobThatWasDueAndHasNotRun(t *testing.T) {
 	}
 }
 
+// On the night in which the clocks go forward, there is no 02:30. When cron starts such a job then is not known, so no time is said.
+func TestTheNextStartOnADayOnWhichTheClocksChange(t *testing.T) {
+	s := cronServer(t)
+	s.mustRemove("/etc/localtime")
+	if err := os.Symlink("/usr/share/zoneinfo/Europe/Warsaw", s.at("/etc/localtime")); err != nil {
+		t.Fatal(err)
+	}
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	s.mustApplyCron(spec, cronJob(t, 1, "30 2 * * *", "true", true), cronJob(t, 2, "0 20 28 * *", "true", true), cronJob(t, 3, "0 0 30 2 *", "true", true))
+	for now, want := range map[time.Time][]time.Time{
+		time.Date(2026, 3, 27, 12, 0, 0, 0, time.UTC): {time.Date(2026, 3, 28, 1, 30, 0, 0, time.UTC), time.Date(2026, 3, 28, 19, 0, 0, 0, time.UTC), {}},
+		time.Date(2026, 3, 28, 12, 0, 0, 0, time.UTC): {{}, time.Date(2026, 3, 28, 19, 0, 0, 0, time.UTC), {}},
+		time.Date(2026, 3, 29, 12, 0, 0, 0, time.UTC): {time.Date(2026, 3, 30, 0, 30, 0, 0, time.UTC), time.Date(2026, 4, 28, 18, 0, 0, 0, time.UTC), {}},
+	} {
+		s.now = func() time.Time { return now }
+		status, err := s.cronStatus(t.Context(), api.SiteRef{Domain: spec.Domain}, nil)
+		if err != nil || len(status.Jobs) != len(want) {
+			t.Fatalf("%v: %+v, %v", now, status, err)
+		}
+		for i, job := range status.Jobs {
+			if !job.Next.Equal(want[i]) {
+				t.Errorf("%v, job %d: next %v, want %v", now, job.ID, job.Next, want[i])
+			}
+		}
+	}
+}
+
 // Upgrades of packages restart what runs replaced files. A job is not one of
 // these: it ends by itself and starts again with the new files.
 func TestRefreshLeavesCronJobsAlone(t *testing.T) {

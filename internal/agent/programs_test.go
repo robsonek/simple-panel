@@ -995,11 +995,12 @@ func TestProgramStatusAndOutput(t *testing.T) {
 		change  func()
 		allRead bool
 	}{
-		"as it was":    {func() {}, true},
-		"no older one": {func() { s.mustDo(os.Remove(s.at(log + ".1"))) }, true},
-		"nothing yet":  {func() { s.mustDo(os.Remove(s.at(log + ".1"))); s.write(log, "") }, true},
-		"none at all":  {func() { s.mustDo(errors.Join(os.Remove(s.at(log+".1")), os.Remove(s.at(log)))) }, true},
-		"the newest":   {func() { s.mustDo(errors.Join(os.Remove(s.at(log)), os.Mkdir(s.at(log), 0o755))) }, false},
+		"as it was":                       {func() {}, true},
+		"no older one":                    {func() { s.mustDo(os.Remove(s.at(log + ".1"))) }, true},
+		"nothing yet":                     {func() { s.mustDo(os.Remove(s.at(log + ".1"))); s.write(log, "") }, true},
+		"none at all":                     {func() { s.mustDo(errors.Join(os.Remove(s.at(log+".1")), os.Remove(s.at(log)))) }, true},
+		"the newest":                      {func() { s.mustDo(errors.Join(os.Remove(s.at(log)), os.Mkdir(s.at(log), 0o755))) }, false},
+		"an older one that is unreadable": {func() { s.mustDo(errors.Join(os.Remove(s.at(log+".1")), os.Mkdir(s.at(log+".1"), 0o755))) }, false},
 		"only an older": {func() {
 			s.write(log, "")
 			s.mustDo(errors.Join(os.Remove(s.at(log+".1")), os.Mkdir(s.at(log+".1"), 0o755)))
