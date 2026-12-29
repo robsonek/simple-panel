@@ -89,8 +89,9 @@ func inOne(words map[string][]string) string {
 	return b.String()
 }
 
-// differences returns what is wrong with the bold names of a translation.
-func (n *panelNames) differences(english, page *Page) (wrong []string) {
+// differences returns what is wrong with the bold names of a translation. Hints are names that the panel does not have, as long as the
+// English page has as many: such a page is English as soon as it is behind, see misleads.
+func (n *panelNames) differences(english, page *Page) (wrong, hints []string) {
 	has, wants := boldTexts(page), boldNames(english)
 	others := 0 // bold in English, and nothing of the panel
 	for _, name := range slices.Compact(slices.Sorted(slices.Values(wants))) {
@@ -107,12 +108,13 @@ func (n *panelNames) differences(english, page *Page) (wrong []string) {
 			wrong = append(wrong, "the English page names **"+name+"** of the panel, which is **"+strings.Join(slices.Compact(translated), "** or **")+"** there, and that is not in bold here")
 		}
 	}
-	if unknown := n.unknown(english, page); len(unknown) > others {
-		for _, name := range unknown {
-			wrong = append(wrong, "the panel has nothing with the name **"+name+"** in this language; bold text that is no name ends with a punctuation mark")
-		}
+	for _, name := range n.unknown(english, page) {
+		hints = append(hints, "the panel has nothing with the name **"+name+"** in this language; bold text that is no name ends with a punctuation mark")
 	}
-	return wrong
+	if len(hints) > others {
+		return append(wrong, hints...), nil
+	}
+	return wrong, hints
 }
 
 // unknown returns the bold names of a translation that the panel does not have in its language, and that are not the same in English.
