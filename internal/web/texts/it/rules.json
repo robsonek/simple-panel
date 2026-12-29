@@ -68,6 +68,7 @@
   "many_blocked": {"one": "Un sito può bloccare al massimo {n} indirizzo o rete.", "many": "Un sito può bloccare al massimo {n} indirizzi e reti.", "other": "Un sito può bloccare al massimo {n} indirizzi e reti."},
   "many_left_out": {"one": "Al massimo {n} indirizzo o rete può essere escluso.", "many": "Al massimo {n} indirizzi e reti possono essere esclusi.", "other": "Al massimo {n} indirizzi e reti possono essere esclusi."},
   "gate_for_nobody": "Chiunque abbia un indirizzo {kind} sarebbe escluso dalla richiesta. Rimuovi invece la password.",
+  "gate_for_itself": "{network} contiene indirizzi di questo stesso server, `127.0.0.1` o `::1`. Nessuno apre il pannello da lì.",
   "given_twice": "Questa voce è indicata due volte: {what}.",
   "covers_all": "Insieme, queste voci comprendono tutti gli indirizzi {kind}, quindi nessuno che ne abbia uno potrebbe aprire il sito.",
   "old_begins": "Il vecchio percorso deve iniziare con /.",

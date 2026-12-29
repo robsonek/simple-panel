@@ -96,6 +96,8 @@ func (g PanelGate) Check() error {
 	return CheckGateExcept(g.Except)
 }
 
+var loopback4, loopback6 = netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128")
+
 // CheckGateExcept checks the addresses that are not asked for the password in front of the panel.
 func CheckGateExcept(networks []netip.Prefix) error {
 	if len(networks) > MaxBlockedIPs {
@@ -108,6 +110,11 @@ func CheckGateExcept(networks []netip.Prefix) error {
 	}
 	if family := ident.CoveredFamily(networks); family != "" {
 		return ident.Rule("everybody with an %s address would be left out. Remove the password instead", family)
+	}
+	for _, network := range networks {
+		if network.Overlaps(loopback4) || network.Overlaps(loopback6) { // from there, only sites could come
+			return ident.Rule("%s has addresses of this server itself in it, 127.0.0.1 or ::1. Nobody opens the panel from there", network)
+		}
 	}
 	return nil
 }

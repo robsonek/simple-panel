@@ -23,6 +23,8 @@ type gateForm struct {
 	Errors    map[string]texts.Text // by field
 	CodeError texts.Text
 	Open      bool // it has come back
+	Typed     bool // with a new password, which is not sent back, so that an empty field does not keep the present one
+	Changed   bool // the list is another one than now
 
 	Opens []texts.Text // what it says before somebody confirms it, see unread
 	Read  string
@@ -68,17 +70,27 @@ func (s *server) newGate(w http.ResponseWriter, r *http.Request) (form gateForm,
 	if err := api.CheckSiteUser(form.User); err != nil {
 		form.Errors["user"] = ruleText(err)
 	}
-	except, _, err := parseNetworks(form.Except)
+	except, wrong, err := parseNetworks(form.Except)
 	if errors.Is(err, ident.ErrEverybody) { // the check names its kind
-		except, err = []netip.Prefix{netip.PrefixFrom(netip.IPv4Unspecified(), 0)}, nil
+		everybody := netip.IPv4Unspecified()
+		if strings.Contains(wrong, ":") {
+			everybody = netip.IPv6Unspecified()
+		}
+		except, err = []netip.Prefix{netip.PrefixFrom(everybody, 0)}, nil
 	}
 	if err == nil {
 		err = api.CheckGateExcept(except)
 	}
 	if err != nil {
 		form.Errors["except"] = ruleText(err)
+	} else {
+		form.ask(r, now, except)
 	}
-	switch password := r.PostForm.Get("password"); {
+	password := r.PostForm.Get("password")
+	form.Typed = password != "" || r.PostForm.Get("password_typed") != ""
+	switch {
+	case password == "" && form.Typed:
+		form.Errors["password"] = passwordAgain
 	case password == "" && now.Gate: // it stays
 	case password == "":
 		form.Errors["password"] = texts.Of("sites_access.password_missing")
@@ -90,10 +102,8 @@ func (s *server) newGate(w http.ResponseWriter, r *http.Request) (form gateForm,
 		}
 	}
 	if len(form.Errors) > 0 {
-		form.ask(r, now, except)
 		return form, gate, false, s.renderGate(w, r, http.StatusUnprocessableEntity, nil, form)
 	}
-	form.ask(r, now, except)
 	return form, api.PanelGate{Auth: &api.BasicAuth{User: form.User}, Except: except}, true, nil
 }
 
@@ -111,6 +121,7 @@ func (s *server) gateNow(r *http.Request) (api.PanelAccess, error) {
 
 // ask has the form say which addresses are not asked any more. If there is no password yet, nobody is asked now, and nothing opens.
 func (f *gateForm) ask(r *http.Request, now api.PanelAccess, except []netip.Prefix) {
+	f.Changed = !slices.Equal(except, now.Except)
 	if !now.Gate {
 		return
 	}
@@ -175,13 +186,17 @@ func (s *server) setGate(w http.ResponseWriter, r *http.Request) error {
 		title = texts.Of("titles.gate", "user", form.User)
 		if gate.Auth.Hash, err = s.hashSitePassword(r.Context(), password); err != nil {
 			s.Log.Warn("the password in front of the panel was not hashed", "error", err)
+			form.Errors["password"] = passwordAgain
 			return s.renderGate(w, r, http.StatusBadGateway, texts.Of("sites_access.not_hashed"), form)
 		}
 	}
-	if len(gate.Except) > 0 {
-		s.audit(r, visitOf(r).session.Login, "panel.gate.except", strings.Join(blockedNames(gate.Except), " "), resultOK)
+	if err := s.startJob(w, r, api.OpPanelGate, gate, title); err != nil {
+		return err
 	}
-	return s.startJob(w, r, api.OpPanelGate, gate, title)
+	if form.Changed { // the title of the job does not have them
+		s.audit(r, visitOf(r).session.Login, "panel.gate.except", cmp.Or(strings.Join(blockedNames(gate.Except), " "), "none"), "requested")
+	}
+	return nil
 }
 
 func (s *server) prepareGateRemoval(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {

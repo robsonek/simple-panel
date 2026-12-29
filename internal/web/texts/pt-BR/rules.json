@@ -84,6 +84,7 @@
   },
   "many_left_out": {"one": "No máximo {n} endereço ou rede pode ficar de fora.", "many": "No máximo {n} endereços e redes podem ficar de fora.", "other": "No máximo {n} endereços e redes podem ficar de fora."},
   "gate_for_nobody": "Todos os que têm um endereço {kind} ficariam de fora. Remova a senha em vez disso.",
+  "gate_for_itself": "{network} contém endereços deste próprio servidor, `127.0.0.1` ou `::1`. Ninguém abre o painel de lá.",
   "given_twice": "{what} aparece duas vezes.",
   "covers_all": "Juntos, estes cobrem todos os endereços {kind}, por isso ninguém com um deles poderia abrir o site.",
   "old_begins": "O caminho antigo deve começar com /.",

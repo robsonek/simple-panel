@@ -218,8 +218,12 @@ type machineView struct {
 	Address    string // of the user, and for IPv6 his network, because the rest of the address changes
 }
 
-// usualNetwork returns what belongs to one visitor: his address, or the /64 of IPv6 in which it changes.
+// usualNetwork returns what belongs to one visitor: his address, or the /64 of IPv6 in which it changes. It is "" for one who
+// comes through this server itself, for example with a tunnel of SSH.
 func usualNetwork(addr netip.Addr) string {
+	if addr.Unmap().IsLoopback() {
+		return ""
+	}
 	if addr = addr.Unmap(); addr.Is6() {
 		if network, err := addr.Prefix(64); err == nil {
 			return network.String()
