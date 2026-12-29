@@ -37,8 +37,11 @@ type diskBar struct {
 	// Who fills the disk, as far as that is known. This is never folded: it need not be one of the largest.
 	Grown       []grownOnDisk
 	MoreGrown   int
-	Disable     bool // one of them is a site
-	Open        bool // it is not known yet of all
+	Disable     bool       // one of them is a site
+	NotGrown    texts.Text // what has certainly not, or nil
+	elsewhere   bool       // it is in nothing that was counted
+	claims      bool       // Text says that the list shows what takes the most
+	Open        bool       // it is not known yet of all
 	Unsure      []texts.Text
 	MoreUnsure  int
 	BackupsHere bool // on a disk with too little room, those can make some at once
@@ -148,6 +151,12 @@ func (d *oneDisk) foldRest(sites []siteSpace) {
 	}
 }
 
+// hasOldNumbers reports whether something can take less by now than the list says.
+func (d usedDisk) hasOldNumbers() bool {
+	return slices.ContainsFunc(d.Sites, func(s siteSpace) bool { return s.Last != nil && (s.Old || s.Overdue || s.Failed != "") }) ||
+		slices.ContainsFunc(d.Others, func(o otherSpace) bool { return o.Old })
+}
+
 // inUse is an amount of what the disk runs out of first.
 func (d usedDisk) inUse(n int64) texts.Text {
 	if d.ByFiles {
@@ -169,10 +178,10 @@ var seeRoom = texts.Of("server_disk.see_room", "room", "#room-title")
 
 // explained says whether the list of a disk names what takes the most, or how much of what is used it leaves open. Whoever
 // has a full disk must not look at the wrong things because the largest one is in no number.
-func (d oneDisk) explained() texts.Text {
+func (d oneDisk) explained() (says texts.Text, all bool) {
 	const room = "#room-title"
 	if !d.Mapped {
-		return seeRoom
+		return seeRoom, false
 	}
 	used, rest := int64(min(d.Used, 1<<62)), d.Rest
 	if d.ByFiles {
@@ -188,15 +197,37 @@ func (d oneDisk) explained() texts.Text {
 	}
 	switch {
 	case !d.RestAtMost && rest <= used/2:
-		return texts.Of("server_disk.takes_the_most", "room", room)
+		return texts.Of("server_disk.takes_the_most", "room", room), true
 	case rest == 0:
-		return texts.Of("server_disk.numbers_in_doubt", "room", room)
+		return texts.Of("server_disk.numbers_in_doubt", "room", room), false
+	case d.hasOldNumbers(): // the site can have become smaller since
+		return texts.Of("server_disk.perhaps_more", "rest", d.inUse(rest), "used", d.inUse(used), "find", findRest(), "room", room), false
 	}
-	return texts.Of("server_disk.not_explained", "rest", d.inUse(rest), "used", d.inUse(used), "find", findRest(), "room", room)
+	return texts.Of("server_disk.not_explained", "rest", d.inUse(rest), "used", d.inUse(used), "find", findRest(), "room", room), false
+}
+
+// notGrown says what growthText says if nobody is known to have grown.
+func notGrown(disk api.DiskUse) (says texts.Text, elsewhere bool) {
+	g := disk.Growing
+	switch {
+	case len(g.By) > 0:
+	case len(disk.Holds) == 0:
+		return texts.Of("server_disk.nothing_counted", "find", findRest()), true
+	case g.Open > 0:
+	case g.Steady > 0 && len(g.Unsure) > 0:
+		return texts.Of("server_disk.none_of_the_counted"), false
+	case g.Steady > 0 && len(g.OpenOthers) > 0:
+		return texts.Of("server_disk.no_site_grown"), false
+	case len(g.Unsure)+len(g.OpenOthers) == 0:
+		return texts.Of("server_disk.nothing_grown", "find", findRest()), true
+	}
+	return nil, false
 }
 
 // whoFills adds to a bar what the agent knows about who fills the disk.
-func (h *health) whoFills(bar *diskBar, g *api.Growing) {
+func (h *health) whoFills(bar *diskBar, disk api.DiskUse) {
+	g := disk.Growing
+	bar.NotGrown, bar.elsewhere = notGrown(disk)
 	name := func(name string) texts.Text {
 		if part := partNames[name]; part != nil {
 			return part
@@ -207,6 +238,9 @@ func (h *health) whoFills(bar *diskBar, g *api.Growing) {
 		grown := grownOnDisk{Name: name(one.Name), By: texts.Verbatim(humanSize(one.More))}
 		if g.Files {
 			grown.By = texts.Of("server_disk.number_of_files", "n", one.More)
+		}
+		if !one.From.IsZero() && !one.To.IsZero() {
+			grown.By = texts.Of("server_disk.grown_by", "size", grown.By, "from", one.From, "to", one.To)
 		}
 		if partNames[one.Name] == nil {
 			bar.Disable = true
@@ -228,24 +262,35 @@ func (h *health) barsAbout(disks []oneDisk) (bars []diskBar) {
 		bar := diskBar{Kind: w.Kind, Title: w.Title, More: w.Text, Text: seeRoom, disk: strings.Join(w.Names, " ")}
 		at := slices.IndexFunc(disks, func(d oneDisk) bool { return slices.Contains(w.Names, d.Path) })
 		if at >= 0 {
-			bar.Text = disks[at].explained()
+			bar.Text, bar.claims = disks[at].explained()
 			bar.BackupsHere = slices.ContainsFunc(disks[at].Others, func(o otherSpace) bool { return o.Name == api.UseBackups && o.Bytes > 0 })
 		}
 		if at >= 0 && h.Usage != nil && w.Key == "disk-growing" {
 			if i := slices.IndexFunc(h.Usage.Disks, func(d api.DiskUse) bool { return slices.Contains(w.Names, d.Path) }); i >= 0 && h.Usage.Disks[i].Growing != nil {
-				g := h.Usage.Disks[i].Growing
-				if h.whoFills(&bar, g); g.Files != disks[at].ByFiles { // the list has the other ones first
-					bar.Text = seeRoom
+				growing := h.Usage.Disks[i]
+				if h.whoFills(&bar, growing); growing.Growing.Files != disks[at].ByFiles { // the list has the other ones first
+					bar.Text, bar.claims = seeRoom, false
 				}
 			}
 		}
 		bars = append(bars, bar)
 	}
 	slices.SortStableFunc(bars, func(x, y diskBar) int { return cmp.Compare(x.Kind, y.Kind) }) // danger, then warning
+	first := map[string]int{}
 	for i, bar := range bars {
-		if slices.ContainsFunc(bars[:i], func(before diskBar) bool { return before.disk == bar.disk }) { // one is full, and fills
-			bars[i].Text, bars[i].BackupsHere = nil, false
+		if bar.elsewhere && bar.claims { // but the largest site is not the reason
+			bars[i].Text = seeRoom
 		}
+		at, again := first[bar.disk]
+		if !again {
+			first[bar.disk] = i
+			continue
+		}
+		// It is full, and fills. What is the same is said once, and that about the backups after who it is.
+		if (bar.elsewhere || bars[at].elsewhere) && bars[at].claims {
+			bars[at].Text = seeRoom
+		}
+		bars[i].Text, bars[at].BackupsHere = nil, false
 	}
 	return bars
 }
