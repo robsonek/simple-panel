@@ -60,7 +60,7 @@
     "anchors": "php changing-the-version-of-a-site limits-of-a-site extensions mails if-php-cannot-be-updated"
   },
   "programs.md": {
-    "english": "389da5eaa7d455ddecdf2e405caf231c70c8c6c7",
+    "english": "b1022f91c670e2009bae66d98255412eb85c1fe2",
     "anchors": "programs-that-run-all-the-time adding-a-program new-code a-program-that-deployments-leave-alone pausing-a-program-from-the-site finishing-the-work which-commands-can-do-that what-the-states-mean the-output changing-and-deleting if-the-panel-and-the-server-differ backups on-the-server if-something-does-not-work"
   },
   "recovery.md": {
@@ -84,7 +84,7 @@
     "anchors": "sites adding-a-site the-kinds-of-sites the-public-directory a-reverse-proxy the-overview-of-a-site changing-a-site turning-a-site-off deleting-a-site who-can-open-a-site redirects a-password-for-the-site blocked-addresses cloudflare http3 what-a-site-reaches an-application-that-needs-more closing-the-network if-something-is-refused what-the-tab-says if-a-site-does-not-work"
   },
   "ssh.md": {
-    "english": "46d176196c7862b5f7d74e121ad922013bef1a59",
+    "english": "7fded93d3f6d3cf7f5055f14b57a18c30aa5188d",
     "anchors": "ssh-and-sftp letting-somebody-in connecting what-a-session-can-do taking-access-away two-kinds-of-logins if-you-cannot-connect nobody-gets-into-any-site"
   },
   "status.md": {

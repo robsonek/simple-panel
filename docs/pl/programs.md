@@ -86,6 +86,8 @@ Program musi się prawidłowo zakończyć, gdy dostanie sygnał `SIGTERM`. `queu
 
 Nie ma znaczenia, jak polecenie uruchamia program. Po `cd current &&`, gdy za nim są dalsze polecenia, w pętli, w potoku albo z `flock`, sygnał i tak trafia do programu, a nie do powłoki wokół niego. To, co w poleceniu jest dalej, już się wtedy nie wykona. Tylko polecenie z własnym `trap` dla `TERM` musi samo przekazać sygnał programowi. Inaczej program pracuje dalej, aż skończy się jego czas, i zostaje przerwany.
 
+Jeśli Twój program to skrypt `bash` z takim `trap`, usuń ten `trap` i uruchom właściwy program w ostatnim wierszu skryptu przez `exec` albo uruchamiaj skrypt przez `sh` zamiast `bash`, o ile nie potrzebuje niczego, co ma tylko `bash`. Sam `bash` może zgubić sygnał, który przyjdzie tuż przed `$(...)`, a wtedy skrypt pracuje dalej, aż skończy się jego czas.
+
 ## Co oznaczają stany
 
 Jeśli pasuje kilka naraz, najgorszy jest pierwszy, a obok niego jest to, jak program działa, na przykład „Inne ustawienia, Działa”.

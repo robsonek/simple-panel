@@ -13,6 +13,8 @@ Przez SSH wykonujesz polecenia w witrynie, a przez SFTP kopiujesz jej pliki. Jed
 2. Otwórz witrynę i przejdź do zakładki **SSH**. Rozwiń **Dodaj klucz**, jeśli jest zwinięte, i wklej zawartość pliku `~/.ssh/id_ed25519.pub`, czyli jeden wiersz. Plik bez `.pub` to klucz prywatny i nigdy nie opuszcza komputera.
 3. Wpisz nazwę, aby później wiedzieć, czyj to klucz. Wybierz **Dalej** i potwierdź kodem.
 
+W pytaniu przed podaniem kodu apostrof i niektóre inne znaki nazwy są pokazane jako kropka, na przykład „Anna·s laptop”, żeby żadna nazwa nie mogła wyglądać jak słowa panelu. Sama nazwa zostaje taka, jaką wpisujesz.
+
 Kto ma ten klucz, może zmieniać wszystkie pliki tej witryny, czytać zapisane w nich hasła i uruchamiać programy.
 
 ## Łączenie się
