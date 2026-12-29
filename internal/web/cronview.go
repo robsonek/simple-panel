@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
@@ -47,6 +48,7 @@ type cronRun struct {
 	When    texts.Text  // the last run was, or nil if that is not known or part of Outcome
 	Notes   []cronNote  // about the outcome
 	Now     []cronNote  // about other runs, and the unit
+	Result  string      // of the last run, for the status report
 	Running bool        // the last run
 	Several bool        // others go on, whether the last one does or not
 }
@@ -54,7 +56,7 @@ type cronRun struct {
 // describeRun describes the last run of a job that has this command now.
 func describeRun(s api.CronJobStatus, command string, zone *time.Location) *cronRun {
 	run := &cronRun{Running: s.Running, Several: s.Runs > 1 || s.Runs == 1 && !s.Running}
-	last := s.Last
+	last, missed := s.Last, !s.Missed.IsZero()
 	switch {
 	case s.Runs > 1:
 		run.Now = append(run.Now, cronNote{Text: texts.Of("sites_cron.n_runs", "n", s.Runs)})
@@ -67,7 +69,7 @@ func describeRun(s api.CronJobStatus, command string, zone *time.Location) *cron
 	if s.Problem != "" {
 		run.Now = append(run.Now, cronNote{texts.Verbatim(sentenceEnd(capital(oneLine(s.Problem)))), true})
 	}
-	label := func(text texts.Text, class string) { run.Words, run.Outcome = text, statusLabel{text, class} }
+	label := func(text texts.Text, class string) { run.Words, run.Outcome, run.Result = text, statusLabel{text, class}, cronResults[class] }
 	note := func(text texts.Text) { run.Notes = append(run.Notes, cronNote{Text: text}) }
 	if last != nil && !s.Running {
 		run.When = whenRan(*last, zone)
@@ -81,6 +83,10 @@ func describeRun(s api.CronJobStatus, command string, zone *time.Location) *cron
 			s.Running = false
 			note(texts.Of("sites_cron.run_before", "outcome", describeRun(s, command, zone).Words))
 		}
+	case last == nil && missed:
+		missed = false
+		label(texts.Of("sites_cron.missed", "time", serverTime(s.Missed, zone)), "status-orange")
+		run.Result = status.CronNever
 	case last == nil: // also if the record cannot be read, or the site has deleted it
 		label(texts.Of("sites_cron.no_run"), "status-secondary")
 	case last.Error == api.CronNoSense:
@@ -105,8 +111,20 @@ func describeRun(s api.CronJobStatus, command string, zone *time.Location) *cron
 	case s.Problem != "":
 		label(texts.Of("sites_cron.not_certain"), "status-orange")
 		note(texts.Of("sites_cron.why_not_certain"))
-	default:
+	case missed:
+		missed = false
+		label(texts.Of("sites_cron.missed", "time", serverTime(s.Missed, zone)), "status-orange")
+		note(texts.Of("sites_cron.last_recorded", "when", run.When))
+		run.Result, run.When = status.CronSucceeded, nil
+	case s.Looked:
 		label(texts.Of("sites_cron.succeeded"), "status-green")
+	default:
+		label(texts.Of("sites_cron.succeeded"), "status-secondary")
+		note(texts.Of("sites_cron.not_looked"))
+		run.Result = status.CronSucceeded
+	}
+	if missed && !s.Running {
+		run.Now = append(run.Now, cronNote{texts.Of("sites_cron.missed_since", "time", serverTime(s.Missed, zone)), true})
 	}
 	if last != nil && last.Of != "" && last.Of != api.CronCommandID(command) {
 		note(texts.Of("sites_cron.command_before"))

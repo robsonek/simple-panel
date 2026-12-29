@@ -1165,10 +1165,11 @@ func (a *Agent) jobStates(ctx context.Context, spec api.SiteSpec, uid int, jobs 
 		units = append(units, jobUnit{job.ID, job.Overlap}.runs(user))
 	}
 	asked := a.now()
-	shown, err := a.showUnits(ctx, "Id,ActiveState,SubState,Result,Job", units)
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: append([]string{"show", "--timestamp=unix", "--property=Id,ActiveState,SubState,Result,Job,ActiveEnterTimestamp", "--"}, units...)})
 	if err != nil {
-		return "", nil, rpc.Failed("cannot ask systemd about the jobs", err)
+		return "", nil, rpc.Failed("cannot ask systemd about the jobs", withStderr(err))
 	}
+	shown := parseUnits(res.Stdout)
 	installed, err := a.exists(crontabDir)
 	if err != nil {
 		return "", nil, err
@@ -1212,9 +1213,74 @@ func (a *Agent) jobStates(ctx context.Context, spec api.SiteSpec, uid int, jobs 
 			state.Skipped = a.readSkipped(user, job.ID)
 		}
 		state.Last, state.slot, state.Running = a.lastCronRun(ctx, home, unit, active, asked)
+		switch {
+		case !spec.Enabled || !job.Enabled || state.Runs > 0:
+			state.Looked = true // nothing is due, or it runs
+		case problem == "" && location != nil:
+			since := unixTime(shown[cronService]["ActiveEnterTimestamp"])
+			if state.Missed, state.Looked, err = a.missedStart(user, job, state.CronJobStatus, since, location); err != nil {
+				return "", nil, err
+			}
+		}
 		states = append(states, state)
 	}
 	return problem, states, nil
+}
+
+// missedStart returns when a job should have started and has not, see api.CronJobStatus.Missed. What counts begins when cron
+// began to run, when the jobs of the site were written last, or with the last run, whichever was latest. looked is false if one
+// of these is not known. The site can write its records, so it can hide this and have itself accused, and nothing else.
+func (a *Agent) missedStart(user string, job api.CronJob, state api.CronJobStatus, since time.Time, zone *time.Location) (missed time.Time, looked bool, err error) {
+	record, err := os.Lstat(a.at(filepath.Join(cronRecords(user), api.CronJobFile(job.ID))))
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	if since.IsZero() {
+		return time.Time{}, false, nil
+	}
+	from := latest(since, record.ModTime(), state.Skipped)
+	if last := state.Last; last != nil {
+		until := last.End // while it runs, cron starts no other one
+		if job.Overlap {
+			until = last.Start
+		}
+		if until.IsZero() {
+			return time.Time{}, false, nil // it was cut off, and nobody knows when
+		}
+		from = latest(from, until)
+	}
+	now := a.now()
+	first, ok := dueAfter(job.Schedule, from.In(zone), now)
+	if !ok {
+		return time.Time{}, true, nil
+	}
+	// One alone can be about to begin, or have fallen into the moment in which something changed.
+	second, ok := dueAfter(job.Schedule, first, now)
+	if !ok || now.Sub(second) < cronPatience {
+		return time.Time{}, true, nil
+	}
+	return first, true, nil
+}
+
+// cronPatience is how long after its time a start has been recorded at the latest.
+const cronPatience = 2 * time.Minute
+
+func latest(times ...time.Time) time.Time { return slices.MaxFunc(times, time.Time.Compare) }
+
+// dueAfter returns the first minute after t at which cron starts a job, if that is not after now. Days on which the clocks
+// change are left out: see ident.CronExpr.Next.
+func dueAfter(schedule ident.CronExpr, t, now time.Time) (time.Time, bool) {
+	if _, ever := schedule.Next(t.UTC()); !ever { // there, no clock changes
+		return time.Time{}, false
+	}
+	for !t.After(now) {
+		if next, ok := schedule.Next(t); ok {
+			return next, !next.After(now)
+		}
+		day := t.Add(time.Second) // t can be the end of the day before
+		t = time.Date(day.Year(), day.Month(), day.Day()+1, 0, 0, 0, 0, t.Location()).Add(-time.Second)
+	}
+	return time.Time{}, false
 }
 
 // readSkipped returns when cronStarter found no free slot last, or zero.

@@ -625,6 +625,100 @@ func TestCronStatusSaysWhichFilesAreOthers(t *testing.T) {
 	}
 }
 
+// A job that was due twice and has left no trace is said to, but only if everything about that is known.
+func TestACronJobThatWasDueAndHasNotRun(t *testing.T) {
+	at := func(text string) time.Time {
+		t.Helper()
+		when, err := time.Parse(time.RFC3339, text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return when
+	}
+	const none = "0001-01-01T00:00:00Z"
+	for name, tt := range map[string]struct {
+		schedule           string
+		overlap            bool
+		cron, written, now string // since when cron runs, when the jobs were written, and the time
+		run                string // the record of the last one
+		missed             string
+		unknown            bool
+		change             func(s *server)
+	}{
+		"in time":           {schedule: "@daily", run: `{"Start":"2026-12-23T00:00:01Z","End":"2026-12-23T00:00:09Z"}`, missed: none},
+		"one start":         {schedule: "@daily", run: `{"Start":"2026-12-22T00:00:01Z","End":"2026-12-22T00:00:09Z"}`, missed: none},
+		"two starts":        {schedule: "@daily", run: `{"Start":"2026-12-21T00:00:01Z","End":"2026-12-21T00:00:09Z"}`, missed: "2026-12-22T00:00:00Z"},
+		"a moment ago":      {schedule: "@daily", now: "2026-12-23T00:01:30Z", run: `{"Start":"2026-12-21T00:00:01Z","End":"2026-12-21T00:00:09Z"}`, missed: none},
+		"no record":         {schedule: "0 * * * *", missed: "2026-12-01T01:00:00Z"},
+		"cron is new":       {schedule: "0 * * * *", cron: "2026-12-23T08:30:00Z", missed: none},
+		"cron is newer":     {schedule: "0 * * * *", cron: "2026-12-23T07:30:00Z", missed: "2026-12-23T08:00:00Z"},
+		"the job is new":    {schedule: "0 * * * *", written: "2026-12-23T08:30:00Z", missed: none},
+		"cron, not known":   {schedule: "@daily", cron: "-", missed: none, unknown: true},
+		"cut off":           {schedule: "@daily", run: `{"Start":"2026-12-02T00:00:01Z"}`, missed: none, unknown: true},
+		"a long run":        {schedule: "0 * * * *", run: `{"Start":"2026-12-23T01:00:01Z","End":"2026-12-23T08:10:00Z"}`, missed: none},
+		"long, may overlap": {schedule: "0 * * * *", overlap: true, run: `{"Start":"2026-12-23T01:00:01Z","End":"2026-12-23T08:10:00Z"}`, missed: "2026-12-23T02:00:00Z"},
+		"cron, stopped":     {schedule: "@daily", missed: none, unknown: true, change: func(s *server) { delete(s.running, "cron.service") }},
+		"no zone":           {schedule: "@daily", missed: none, unknown: true, change: func(s *server) { s.mustRemove("/etc/localtime") }},
+		"never due":         {schedule: "0 0 30 2 *", missed: none},
+	} {
+		s := cronServer(t)
+		now, cron, written := at("2026-12-23T09:59:00Z"), "@"+strconv.FormatInt(at("2026-12-01T00:10:00Z").Unix(), 10), at("2026-12-01T00:10:00Z")
+		if tt.now != "" {
+			now = at(tt.now)
+		}
+		if tt.cron == "-" {
+			cron = ""
+		} else if tt.cron != "" {
+			cron = "@" + strconv.FormatInt(at(tt.cron).Unix(), 10)
+		}
+		if tt.written != "" {
+			written = at(tt.written)
+		}
+		s.now = func() time.Time { return now }
+		spec := phpSite(t, "a.test")
+		s.apply(spec)
+		job, slot := cronJob(t, 1, tt.schedule, "true", true), 0
+		if job.Overlap = tt.overlap; tt.overlap {
+			slot = 1
+		}
+		s.mustApplyCron(spec, job)
+		if err := os.Chtimes(s.at(filepath.Join(cronRecords(spec.User.String()), "1.json")), written, written); err != nil {
+			t.Fatal(err)
+		}
+		s.shown["cron.service"] = "ActiveEnterTimestamp=" + cron + "\n"
+		if tt.run != "" {
+			s.write("/var/www/a.test/"+api.CronRunFile(1, slot), tt.run)
+		}
+		if tt.change != nil {
+			tt.change(s)
+		}
+		status, err := s.cronStatus(t.Context(), api.SiteRef{Domain: spec.Domain}, nil)
+		if err != nil || len(status.Jobs) != 1 {
+			t.Fatalf("%s: %+v, %v", name, status, err)
+		}
+		if got := status.Jobs[0]; !got.Missed.Equal(at(tt.missed)) || got.Looked == tt.unknown {
+			t.Errorf("%s: missed %v, looked %v", name, got.Missed, got.Looked)
+		}
+	}
+
+	// On the day on which the clocks change nobody can say when cron starts a job, and all others count.
+	warsaw, err := time.LoadLocation("Europe/Warsaw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	daily := cronJob(t, 1, "30 2 * * *", "true", true).Schedule
+	from := time.Date(2026, 3, 28, 12, 0, 0, 0, warsaw)
+	if due, ok := dueAfter(daily, from, from.AddDate(0, 0, 1)); ok {
+		t.Errorf("the 29th: %v", due)
+	}
+	if due, ok := dueAfter(daily, from, from.AddDate(0, 0, 5)); !ok || !due.Equal(time.Date(2026, 3, 30, 2, 30, 0, 0, warsaw)) {
+		t.Errorf("after the 29th: %v, %v", due, ok)
+	}
+	if due, ok := dueAfter(cronJob(t, 1, "@daily", "true", true).Schedule, from, from.AddDate(0, 0, 5)); !ok || due.Day() != 30 {
+		t.Errorf("at midnight after the 29th: %v, %v", due, ok)
+	}
+}
+
 // Upgrades of packages restart what runs replaced files. A job is not one of
 // these: it ends by itself and starts again with the new files.
 func TestRefreshLeavesCronJobsAlone(t *testing.T) {

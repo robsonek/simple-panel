@@ -182,7 +182,7 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `site-attention` | Something else about a site needs somebody |
 | `php-old` | A site runs a version of PHP that gets no security updates any more |
 | `cron-failed` | The last run of a cron job has failed |
-| `cron-stopped` | No cron job of a site starts at its time, or systemd reports a problem with one |
+| `cron-stopped` | No cron job of a site starts at its time, systemd reports a problem with one, or one was due and no run is recorded |
 | `redis-down` | An instance of Redis does not run |
 | `redis-full` | An instance of Redis takes no new data |
 | `redis-almost` | An instance of Redis that must not lose anything is almost full |

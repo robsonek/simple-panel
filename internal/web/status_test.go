@@ -258,7 +258,7 @@ func newFullSitePanel(t *testing.T) *fullSitePanel {
 		}
 		p.finish(store.JobSucceeded, "")
 	}
-	p.cron = api.CronStatus{Zone: "UTC", Jobs: []api.CronJobStatus{{ID: job.ID, Last: &api.CronRun{Start: hour(-1), End: hour(-1).Add(3 * time.Second)}, Next: hour(1), Enabled: true, Command: job.Command}}}
+	p.cron = api.CronStatus{Zone: "UTC", Jobs: []api.CronJobStatus{{ID: job.ID, Last: &api.CronRun{Start: hour(-1), End: hour(-1).Add(3 * time.Second)}, Next: hour(1), Enabled: true, Command: job.Command, Looked: true}}}
 	p.place = api.BackupSite{Domain: d, LastSuccess: hour(-8)}
 	for _, site := range []*store.Site{&p.site, &p.other} {
 		p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: api.ServiceRuns})
@@ -383,6 +383,7 @@ func TestTroublesOfASite(t *testing.T) {
 		"a failed cron job":    {func(p *fullSitePanel) { p.cron.Jobs[0].Last.ExitCode = 3 }, "cron-failed danger", true},
 		"a killed cron job":    {func(p *fullSitePanel) { p.cron.Jobs[0].Last.Signal = 9 }, "cron-failed danger", true},
 		"no cron job starts":   {func(p *fullSitePanel) { p.cron.Problem = "cron does not run" }, "cron-stopped danger", true},
+		"a job that was due":   {func(p *fullSitePanel) { p.cron.Jobs[0].Missed = p.time.Add(-time.Hour) }, "cron-stopped warning", true},
 		"a problem with a job": {func(p *fullSitePanel) { p.cron.Jobs[0].Problem = "bad unit" }, "cron-stopped danger", true},
 		"a failed backup":      {func(p *fullSitePanel) { p.place.Error = "no room" }, "backup-failed warning", true}, // see TestSitesWithoutABackup
 		"a difference":         {func(p *fullSitePanel) { p.state.Drift = []string{"php.log is missing"} }, "site-differs warning", true},
