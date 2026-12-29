@@ -7,7 +7,7 @@
   "other_problem": "The last backup of everything had another problem there: {reason}",
   "none_yet": "No backup yet",
   "how_long": "How long they are kept",
-  "with_all": "With all other sites, see [Backups](backups)",
+  "with_all": "All sites are backed up together, see [Backups](backups).",
   "run_now": "Back up now",
 
   "restore": "Restore",

@@ -302,9 +302,12 @@ func (h *health) siteInPlace(p api.BackupPlace, now time.Time) sitePlace {
 	default:
 		row.statusLabel, row.Says = statusLabel{texts.Of("sites_backups.none_yet"), "status-secondary"}, nil
 	}
-	// With the panel itself, or with others. If nothing could be saved, the states have it.
-	if own := itself(p); own.Error != "" && (p.Own == nil || !own.Whole) && (one.Error == "" || !strings.Contains(own.Error, one.Error)) {
+	// What is wrong with the place, or with others there, if the states do not say it.
+	if own := itself(p); p.Own != nil && own.Error != "" && !own.Whole && (one.Error == "" || !strings.Contains(own.Error, one.Error)) {
 		row.Says = append(row.Says, texts.Of("sites_backups.other_problem", "reason", oneReason(own.Error)))
+	}
+	if last := lastSaved(one); !p.CutOff.IsZero() && (last.IsZero() || !last.Before(p.CutOff)) {
+		row.Says = append(row.Says, texts.Of("backups.was_cut_off", "time", p.CutOff))
 	}
 	return row
 }
