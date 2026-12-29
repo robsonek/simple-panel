@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base32"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -224,9 +225,31 @@ func (p *panel) confirmed(page response, path string, fields ...string) response
 }
 
 // code returns a code that has not been used yet.
+//
+// Once in a million times, the next step has the same one. The panel then takes it for the code of that step, and would
+// refuse it there: with thousands of logins, a run of the tests would fail now and then.
 func (p *panel) code() string {
-	p.time = p.time.Add(30 * time.Second)
+	const step = 30 * time.Second
+	for p.time = p.time.Add(step); p.totp.Code(p.time) == p.totp.Code(p.time.Add(step)); {
+		p.time = p.time.Add(step)
+	}
 	return p.totp.Code(p.time)
+}
+
+func TestACodeThatTwoStepsShare(t *testing.T) {
+	p := newPanel(t)
+	p.totp = auth.TOTP{Secret: binary.BigEndian.AppendUint64(make([]byte, 12), 526005)} // found by trying
+	if first := p.time.Add(30 * time.Second); p.totp.Code(first) != p.totp.Code(first.Add(30*time.Second)) {
+		t.Fatal("this secret has no such steps at the time of a new panel")
+	}
+	step := int64(0)
+	for range 3 {
+		code := p.code()
+		var ok bool
+		if step, ok = p.totp.Verify(code, p.time, step); !ok {
+			t.Fatalf("the code of %s is refused", p.time)
+		}
+	}
 }
 
 // setupLink returns the path of a setup link, for a new account if login is "".
