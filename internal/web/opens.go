@@ -46,6 +46,9 @@ func (s *server) opensForVisitors(ctx context.Context, site store.Site, after ap
 	if site.New() { // the agent refuses it if the server has the site with other settings, see api.SiteApply
 		return nil
 	}
+	if !after.Enabled { // visitors get an error then, whatever else counts, and whoever turns a site off is in a hurry
+		return nil
+	}
 	add := func(text texts.Text) { lines = append(lines, inQuestion(text)) }
 	record, err := s.recordOf(ctx, site)
 	switch {
@@ -57,6 +60,9 @@ func (s *server) opensForVisitors(ctx context.Context, site store.Site, after ap
 			reason = aboutAgent(err)
 		}
 		add(texts.Of("sites_access.opens_not_known", "reason", reason))
+		if !site.Spec.Enabled {
+			lines = append(lines, opensWhenEnabled(after.Access)...)
+		}
 		return lines
 	}
 	known(record)
@@ -68,12 +74,40 @@ func (s *server) opensForVisitors(ctx context.Context, site store.Site, after ap
 	if len(lines) > 0 {
 		lines = append([]string{inQuestion(texts.Of("sites_access.opens_there"))}, lines...)
 	}
+	if !record.Enabled {
+		lines = append(lines, opensWhenEnabled(after.Access)...)
+	}
 	state, err := callAgentWithin[api.SiteState](ctx, s, 4*s.agentTimeout, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
 	switch {
 	case err != nil:
 		add(texts.Of("sites_access.opens_by_hand_not_known"))
 	case len(state.ByHand) > 0:
 		add(texts.Of("sites_access.opens_by_hand", "files", plain(state.ByHand)))
+	}
+	return lines
+}
+
+// opensWhenEnabled says who can open a site once it is enabled. Nobody was asked about that while it was turned off, and what
+// the server had before is forgotten: so this says all of it, and not only what has changed.
+func opensWhenEnabled(access api.AccessSpec) (lines []string) {
+	add := func(text texts.Text) { lines = append(lines, inQuestion(text)) }
+	switch auth := access.BasicAuth; {
+	case auth == nil && access.CloudflareOnly:
+		add(texts.Of("sites_access.then_cloudflare"))
+	case auth == nil:
+		add(texts.Of("sites_access.then_everybody"))
+	case access.CloudflareOnly:
+		add(texts.Of("sites_access.then_password_cloudflare", "user", auth.User))
+	default:
+		add(texts.Of("sites_access.then_password", "user", auth.User))
+	}
+	if names := blockedNames(access.BlockedIPs); len(names) > 0 {
+		add(texts.Of("sites_access.then_blocked", "addresses", plain(names)))
+	} else {
+		add(texts.Of("sites_access.then_none_blocked"))
+	}
+	if names := redirectNames(access); len(names) > 0 {
+		add(texts.Of("sites_access.then_redirects", "redirects", plain(names)))
 	}
 	return lines
 }
