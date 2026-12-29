@@ -10,9 +10,11 @@ package docs
 
 import (
 	"bytes"
+	"compress/flate"
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"io/fs"
 	"iter"
 	"path"
@@ -83,7 +85,7 @@ type Page struct {
 	Link     string
 	Title    string
 	Sections []Section // the headings below the title
-	HTML     template.HTML
+	HTML     template.HTML // or "" after Pack: see Text
 
 	Language  string // in which it is: English also among those of another language that does not have it
 	Direction string // ltr or rtl
@@ -94,6 +96,7 @@ type Page struct {
 	// them where it says so, so that no link to them leads to nothing.
 	Added []string
 
+	packed  []byte // HTML, compressed
 	file    string
 	english *Page // from which it was translated, or nil
 	source  []byte
@@ -120,6 +123,49 @@ var Files fs.FS = source.Files
 // shown, which are then English as well.
 func In(files fs.FS, language *texts.Language, link func(name string) string) (*Docs, error) {
 	return load(files, contents, language, link)
+}
+
+// ShareWith takes the pages that are the same in other ones from there, so that the program has them once. It is for the pages of another
+// language that are English.
+func (d *Docs) ShareWith(other *Docs) {
+	for _, c := range d.Chapters {
+		for i, page := range c.Pages {
+			if same := other.files[page.file]; same != nil && page.Language == same.Language && page.Link == same.Link && page.HTML == same.HTML && len(page.Added) == 0 {
+				c.Pages[i], d.files[page.file] = same, same
+			}
+		}
+	}
+}
+
+// Pack compresses the pages that are not English. A program with thirty languages keeps all of them, and seldom shows one.
+func (d *Docs) Pack() error {
+	for _, page := range d.files {
+		if page.Language == texts.English().Tag || page.packed != nil {
+			continue
+		}
+		var b bytes.Buffer
+		w, err := flate.NewWriter(&b, flate.DefaultCompression)
+		if err != nil {
+			return err
+		}
+		if _, err := io.WriteString(w, string(page.HTML)); err != nil {
+			return err
+		}
+		if err := w.Close(); err != nil {
+			return err
+		}
+		page.packed, page.HTML = bytes.Clone(b.Bytes()), ""
+	}
+	return nil
+}
+
+// Text returns the HTML of a page, also after Pack.
+func (p *Page) Text() (template.HTML, error) {
+	if p.packed == nil {
+		return p.HTML, nil
+	}
+	html, err := io.ReadAll(flate.NewReader(bytes.NewReader(p.packed)))
+	return template.HTML(html), err // which finish has made
 }
 
 func load(files fs.FS, contents []chapter, language *texts.Language, link func(string) string) (*Docs, error) {
