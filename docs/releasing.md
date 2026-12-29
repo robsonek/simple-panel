@@ -70,7 +70,16 @@ On a new Mac, restore with `gpg --import /Volumes/USB/simple-panel-signing-key.a
 
 ## Security checks before signing
 
-Run this before you tag a release:
+Before you tag a release, have GitHub run all tests on virtual machines. That takes about half an hour, and nothing of your computer:
+
+```sh
+gh workflow run vm.yml --ref main
+gh run list --workflow vm.yml --limit 1
+```
+
+The page of the run lists each test with its result. If one has failed, `gh run download ID` gets its output and the journal of its virtual machine. Only who may write to the repository can start it. Everybody can see the results; there is nothing private in these machines.
+
+Run the tests that the release script runs here as well:
 
 ```sh
 make vm-release-security JOBS=2
@@ -80,8 +89,8 @@ The release script runs it again on the tagged source after `make check`, and si
 
 - **What it needs:** Lima, Docker, GnuPG and network access, for packages and once for a test S3 server that then runs locally. The release script looks for the programs and the two base machines before it builds anything. If a base machine is out of date, it says which command replaces it.
 - **How long it takes:** 23 minutes on a Mac with Apple silicon that did nothing else, for 26 tests, two at a time. If the base machines have to be made first, it takes longer. gpg asks for the passphrase only after them, so stay near. If nobody answers, run the script again.
-- **What it does not cover:** the virtual machines have the processor of your computer. On a Mac that is arm64, so the package for amd64 is built, compared with that of GitHub and signed, but not started. Look at it on an amd64 [test server](#checking-on-a-test-server).
-- **There are more tests.** `make vm-security`, `make vm-panel-security` and `make vm-data-security`, each with `JOBS=2`, look at the same subjects in more depth. Nothing runs them for you. They are worth it after changes of the sandbox, the setup, the network rules or the backups.
+- **What it does not cover:** the virtual machines have the processor of your computer. On a Mac that is arm64. The machines at GitHub are amd64, so both together have started a package for each.
+- **There are more tests.** `make vm-security`, `make vm-panel-security` and `make vm-data-security`, each with `JOBS=2`, look at the same subjects in more depth. The run at GitHub has all of them.
 
 Each case gets its own Lima clone. One of them has the newest release in `dist/repo/`, built from its tag, and is upgraded while visitors ask for pages: afterwards the sites must still be closed and separate, a backup of the release must come back, and the panel and cron must go on. Without a repository, the highest tag before this commit counts, and for the first release of all this one test is left out, with a warning. The clean machines also check the defaults of new sites, SSH confirmation, account recovery, firewall rules after a reboot, installation from a repository signed with temporary keys and recovery onto another clean machine. One upgrade stops after unpacking a test package and reboots before completing the configuration. That test and the one of the repository use packages built from the same commit with different test version numbers.
 
@@ -377,4 +386,6 @@ Tried in the automated tests with a stand-in for GitHub: everything that `releas
 
 Tried in the automated tests with local directories: `upload-docs.sh`, with its dry run, next to a repository, before and after an upload of that.
 
-**Not tried:** uploading the documentation to a real web host; the interactive passphrase questions of gpg; uploading to a real web host, or with `upload.sh` over SSH; installing over HTTPS from a real domain; installing on an amd64 server; the workflow at GitHub and `release.sh` with its build; the staging procedure and `git revert` as written; uploading `dist/repo.previous/` to stop a bad release; publishing from staging to production; the manual downgrade and `apt-mark hold`.
+Tried with releases of this project: the workflow at GitHub, and `release.sh` with its build; the repository and the documentation on GitHub Pages, but copied there with git and not with the scripts for an upload; installing and updating over HTTPS from there.
+
+**Not tried:** `upload.sh` and `upload-docs.sh` with a real web host or over SSH; the interactive passphrase questions of gpg; the staging procedure and `git revert` as written; uploading `dist/repo.previous/` to stop a bad release; publishing from staging to production; the manual downgrade and `apt-mark hold`.
