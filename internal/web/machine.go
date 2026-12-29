@@ -27,7 +27,7 @@ import (
 const maxLooks = 8
 
 // serverOps are the operations that this page starts.
-var serverOps = []string{api.OpServiceRestart, api.OpUpdatesLook, api.OpUpdatesInstall, api.OpUpdatesMode, api.OpServerReboot, api.OpFilesRepair, api.OpTLSEmail}
+var serverOps = []string{api.OpServiceRestart, api.OpUpdatesLook, api.OpUpdatesInstall, api.OpUpdatesMode, api.OpServerReboot, api.OpFilesRepair, api.OpTLSEmail, api.OpPanelGate}
 
 // serviceTitle is what the pages call a service.
 func serviceTitle(ref api.ServiceRef) string {
@@ -214,6 +214,7 @@ type machineView struct {
 
 	Email      string // of the form
 	EmailError texts.Text
+	Gate       gateForm
 }
 
 func (s *server) serverPage(w http.ResponseWriter, r *http.Request) error {

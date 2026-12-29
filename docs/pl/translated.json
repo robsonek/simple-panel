@@ -5,9 +5,9 @@
     "links": "access.md#lost-access backups.md backups.md#the-disk-is-full deployment.md installation.md installation.md#two-steps-that-make-the-server-safe laravel.md notifications.md programs.md recovery.md redis.md sites.md#adding-a-site sites.md#if-a-site-does-not-work ssh.md#two-kinds-of-logins wordpress.md"
   },
   "access.md": {
-    "english": "ca3b46e1768b847ab54ccf05ffa88a6f962f4092",
-    "anchors": "signing-in-and-access signing-in authentication-codes new-recovery-codes passkeys a-lost-device a-passkey-that-you-do-not-know your-account lost-access the-keys-of-the-administrator another-emergency-password a-lost-key letting-only-some-addresses-in another-domain-or-e-mail-address commands-on-the-server what-php-reports",
-    "links": "#a-lost-device #a-lost-key #a-passkey-that-you-do-not-know #another-domain-or-e-mail-address #letting-only-some-addresses-in #passkeys #what-php-reports backups.md deployment.md#why-the-reload-comes-last notifications.md own-settings.md programs.md recovery.md#after-a-recovery server.md#recommendations status.md"
+    "english": "122d042eafefdea490f0a429a9022e3b800251b2",
+    "anchors": "signing-in-and-access signing-in authentication-codes new-recovery-codes passkeys a-lost-device a-passkey-that-you-do-not-know your-account lost-access the-keys-of-the-administrator another-emergency-password a-lost-key a-password-in-front-of-the-panel letting-only-some-addresses-in another-domain-or-e-mail-address commands-on-the-server what-php-reports",
+    "links": "#a-lost-device #a-lost-key #a-passkey-that-you-do-not-know #a-password-in-front-of-the-panel #another-domain-or-e-mail-address #letting-only-some-addresses-in #passkeys #what-php-reports backups.md deployment.md#why-the-reload-comes-last notifications.md own-settings.md programs.md recovery.md#after-a-recovery server.md#recommendations status.md"
   },
   "backups.md": {
     "english": "34c99a77c515fce28ac980d1f79b661966365f22",
@@ -40,9 +40,9 @@
     "links": "#a-code-when-something-opens access.md#lost-access databases.md#using-a-database-program-on-your-computer sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
   "installation.md": {
-    "english": "7c14b95a3499f39f7e196b76685852cc23dd778f",
+    "english": "aa826e79ba1f9e77f4f3d412244e8380a06cba97",
     "anchors": "installation what-you-need installing what-to-save-at-the-end creating-your-account two-steps-that-make-the-server-safe installing-from-a-script checking-what-you-install where-a-package-comes-from running-the-setup-again",
-    "links": "access.md access.md#the-keys-of-the-administrator backups.md#a-remote-place-on-s3 backups.md#a-remote-place-over-sftp notifications.md"
+    "links": "access.md access.md#a-password-in-front-of-the-panel access.md#letting-only-some-addresses-in access.md#the-keys-of-the-administrator backups.md#a-remote-place-on-s3 backups.md#a-remote-place-over-sftp notifications.md"
   },
   "laravel.md": {
     "english": "713a89b8ba5b8719d0149d4d02c1475ca53bf158",
@@ -80,9 +80,9 @@
     "links": "#if-the-panel-and-the-server-differ #pausing-a-program-from-the-site backups.md backups.md#restoring-a-site cron.md deployment.md#a-deployment-that-has-to-stop-the-queue deployment.md#why-the-reload-comes-last laravel.md#if-a-cron-job-does-the-queue-so-far laravel.md#jobs-that-take-long redis.md ssh.md"
   },
   "recovery.md": {
-    "english": "ae591a784f3f644540256331502971f34a453066",
+    "english": "f7b9e1835e1b4a6a24cce6fffa3b8f6db1c75129",
     "anchors": "recovery only-the-remote-storage only-the-old-disk one-site-is-broken after-a-recovery good-to-know reading-a-backup-without-the-panel what-has-been-tried",
-    "links": "#after-a-recovery #one-site-is-broken #only-the-old-disk #only-the-remote-storage #reading-a-backup-without-the-panel backups.md#a-site-that-was-deleted backups.md#where-backups-are-and-for-how-long notifications.md#setting-them-up redis.md#backups-and-restores"
+    "links": "#after-a-recovery #one-site-is-broken #only-the-old-disk #only-the-remote-storage #reading-a-backup-without-the-panel access.md#a-password-in-front-of-the-panel backups.md#a-site-that-was-deleted backups.md#where-backups-are-and-for-how-long notifications.md#setting-them-up redis.md#backups-and-restores"
   },
   "redis.md": {
     "english": "a3c844854860834cd2c0cd81a1c3a6d45070541b",
@@ -90,9 +90,9 @@
     "links": "#how-much-memory #if-something-does-not-work laravel.md#a-cache-a-queue-and-sessions-in-redis laravel.md#without-redis-again php.md#limits-of-a-site programs.md server.md#memory-for-redis server.md#updates ssh.md wordpress.md#a-faster-site-with-redis"
   },
   "security.md": {
-    "english": "e831211ff34cd85ab961c7a01b2a7f5d6b2469fb",
+    "english": "40a6d10f11282a58ccf5b3595e8a1f80d8bf083e",
     "anchors": "security what-is-up-to-you what-protects-the-server what-a-site-cannot-do its-programs its-redis what-remains if-somebody-has-broken-into-a-site reporting-a-security-problem",
-    "links": "access.md#letting-only-some-addresses-in access.md#passkeys access.md#what-php-reports backups.md#a-remote-place-on-s3 backups.md#if-somebody-takes-the-server-over backups.md#removing-backups-by-hand databases.md#a-lost-password databases.md#other-databases installation.md#two-steps-that-make-the-server-safe installation.md#where-a-package-comes-from notifications.md programs.md recovery.md#one-site-is-broken redis.md server.md#a-disk-that-fills sites.md#closing-the-network sites.md#turning-a-site-off sites.md#what-a-site-reaches"
+    "links": "access.md#a-password-in-front-of-the-panel access.md#letting-only-some-addresses-in access.md#passkeys access.md#what-php-reports backups.md#a-remote-place-on-s3 backups.md#if-somebody-takes-the-server-over backups.md#removing-backups-by-hand databases.md#a-lost-password databases.md#other-databases installation.md#two-steps-that-make-the-server-safe installation.md#where-a-package-comes-from notifications.md programs.md recovery.md#one-site-is-broken redis.md server.md#a-disk-that-fills sites.md#closing-the-network sites.md#turning-a-site-off sites.md#what-a-site-reaches"
   },
   "server.md": {
     "english": "56fa9acd26cb8580d4d8a807f0efcd9eeda6ba21",

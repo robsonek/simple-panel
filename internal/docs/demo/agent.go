@@ -201,7 +201,7 @@ func settings(sites []store.Site) api.ServerSettings {
 	}
 	status := serverStatus()
 	disk := status.Disks[0]
-	return api.ServerSettings{MemoryMB: status.MemoryMB, SwapMB: 2048, FreeMB: int((disk.Total - disk.Used) >> 20), ClockSynced: true, ClockKnown: true, Zone: zone, Database: &memory, Redis: true, Overcommit: 1}
+	return api.ServerSettings{MemoryMB: status.MemoryMB, SwapMB: 2048, FreeMB: int((disk.Total - disk.Used) >> 20), ClockSynced: true, ClockKnown: true, Zone: zone, Access: &api.PanelAccess{}, Database: &memory, Redis: true, Overcommit: 1}
 }
 
 // network says what a site has reached. The shop has tried to send a mail through a mail server on this server.

@@ -13,8 +13,8 @@ Panel jest zrobiony tak, aby można było łączyć się z nim z internetu, bez 
 
 ## Co chroni serwer
 
-- **Trzy zabezpieczenia:** losowe hasło, o które pyta nginx, potem Twoje hasło, a potem kod z aplikacji uwierzytelniającej. Wszystko, co daje trwały dostęp albo coś niszczy, za każdym razem wymaga nowego kodu.
-- **Klucze dostępu:** [klucz dostępu](access.md#passkeys) może zastąpić Twoje hasło i kod, ale nie hasło w nginx. Potwierdza dokładnie to, co pokazuje strona, i tylko raz: jego podpis nie nadaje się do innej witryny, innego formularza ani innej sesji. Powstaje dla domeny panelu i za każdym razem musi sprawdzić, kim jesteś. Panel nie przechowuje przy tym niczego, czym ktoś mógłby się zalogować.
+- **Dwa zabezpieczenia, a jeśli chcesz, trzecie:** Twoje hasło, a potem kod z aplikacji uwierzytelniającej. nginx może przed nimi pytać o [jeszcze jedno hasło](access.md#a-password-in-front-of-the-panel). Wszystko, co daje trwały dostęp albo coś niszczy, za każdym razem wymaga nowego kodu.
+- **Klucze dostępu:** [klucz dostępu](access.md#passkeys) może zastąpić Twoje hasło i kod, ale nie hasło, o które może pytać nginx. Potwierdza dokładnie to, co pokazuje strona, i tylko raz: jego podpis nie nadaje się do innej witryny, innego formularza ani innej sesji. Powstaje dla domeny panelu i za każdym razem musi sprawdzić, kim jesteś. Panel nie przechowuje przy tym niczego, czym ktoś mógłby się zalogować.
 - **Dwa procesy:** ten, który odpowiada przeglądarce, nie ma na serwerze żadnych uprawnień. Może tylko poprosić drugi, który działa jako root, o operację ze stałej listy. Nie ma na niej operacji takiej jak „wykonaj to polecenie” albo „zapisz ten plik”.
 - **Maile bez uprawnień:** jeśli masz [powiadomienia](notifications.md), wysyła je program, który ma własnego użytkownika. Ma hasło do serwera poczty, a nie widzi ani witryn, ani kopii zapasowych, ani bazy danych panelu. Panel z kolei nie ma tego hasła.
 - **Odizolowane witryny:** każda witryna ma własnego użytkownika, własny proces PHP i własny sandbox dla PHP, zadań crona, programów i SSH. Jedyne, co witryna może zlecić rootowi, to przeładowanie własnego PHP i ponowne uruchomienie własnych programów, a na to, jak to się odbywa, nie ma żadnego wpływu. Może też zapytać o własny stan, co niczego nie zmienia i nic nie mówi o serwerze ani o innych witrynach.
@@ -23,6 +23,7 @@ Panel jest zrobiony tak, aby można było łączyć się z nim z internetu, bez 
 - **Pakiety, które możesz sprawdzić:** pakiety panelu są podpisane kluczem, którego nie ma na GitHubie, a [każdy może sprawdzić](installation.md#where-a-package-comes-from), że zbudowano je z publicznego kodu.
 - **Żadnych zgłoszeń bez Twojej zgody:** PHP przy każdym uruchomieniu zgłaszałoby swoją wersję autorowi swoich pakietów, a panel zatrzymuje to na serwerze, dopóki na to nie zezwolisz, zobacz [Co zgłasza PHP](access.md#what-php-reports).
 - **Zablokowane adresy:** kto w ciągu dziesięciu minut poda pięć błędnych haseł do SSH albo panelu, nie wejdzie przez godzinę.
+- **Logowanie, które może widzieć każdy:** bez konta można otworzyć tylko logowanie, link do nowego konta, którego nikt nie zgadnie, i pliki tych stron. Wszystko to ma ograniczenia dla każdego adresu, a to, co ktoś tam wysyła, jest małe i kończy się po dziesięciu sekundach. Kto jest zalogowany, pracuje dalej, gdy inni zgadują.
 - **Zgadywanie przez innych nie odcina Ciebie:** przeglądarka, z której udało się zalogować, jest znana przez 90 dni i ma własne pięć prób. Dowodzi tego plikiem cookie, który niczego nie otwiera: kto go ukradnie, może sprawdzić pięć haseł i dalej potrzebuje Twojego hasła i kodu. Nowe hasło go unieważnia.
 
 ## Czego witryna nie może

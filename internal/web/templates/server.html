@@ -148,6 +148,25 @@
         </details>
       </li>
       {{- end}}
+      {{with .Access -}}
+      {{$form := $view.Gate -}}
+      <li id="gate-title">
+        <details class="fold-row"{{if $form.Open}} open{{end}}>
+          <summary><span class="row-line"><span>{{text "server.gate"}}</span> <span class="fact">{{if .Gate}}{{text "server.gate_on" "users" .Users}}{{else}}{{text "server.gate_off"}}{{end}}{{if .Unclear}} <span class="quiet">{{text "server.gate_unclear"}}</span>{{end}}</span> <span class="btn btn-sm">{{text "server.change"}}</span></span></summary>
+          {{if .Gate -}}
+          <form class="mb-3" method="post" action="/server/gate/remove"><button class="btn">{{text "sites_access.remove_password"}}</button></form>
+          {{- end}}
+          <form method="post" action="/server/gate" autocomplete="off">
+            <p>{{text "server.gate_then"}}</p>
+            {{template "field" (args "name" "user" "label" (text "sites_access.user") "value" $view.GateUser "maxlength" 64 "autocomplete" "off" "error" $form.Errors.user)}}
+            {{template "field" (args "name" "password" "label" (text "sites_access.password") "password" true "maxlength" 128 "autocomplete" "new-password" "error" $form.Errors.password "hint" (text "server.gate_hint"))}}
+            {{template "field" (args "name" codeField "label" (text "common.authentication_code") "code" true "autocomplete" "one-time-code" "error" $form.CodeError "hint" codeHint)}}
+            <button class="btn btn-primary">{{if .Gate}}{{text "sites_access.change"}}{{else}}{{text "sites_access.ask_for_password"}}{{end}}</button>
+            {{template "confirm-passkey" $}}
+          </form>
+        </details>
+      </li>
+      {{- end}}
       {{with .Notify}}{{if .On -}}
       <li id="notify-title">
         {{with index $view.About "notify-title"}}<ul class="rows mb-2">{{template "folded-warnings" .}}</ul>{{end}}
