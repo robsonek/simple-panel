@@ -161,7 +161,7 @@
             {{if $form.Typed}}<input type="hidden" name="password_typed" value="1">{{end}}
             {{template "field" (args "name" "user" "label" (text "sites_access.user") "value" $view.GateUser "maxlength" 64 "autocomplete" "off" "error" $form.Errors.user)}}
             {{if .Gate -}}
-            {{template "field" (args "name" "password" "label" (text "sites_access.new_password") "password" true "maxlength" 128 "autocomplete" "new-password" "optional" true "error" $form.Errors.password "hint" (text "server.gate_keep_hint"))}}
+            {{template "field" (args "name" "password" "label" (text "sites_access.new_password") "password" true "maxlength" 128 "autocomplete" "new-password" "optional" (not $form.Typed) "error" $form.Errors.password "hint" (or (and $form.Typed (text "server.gate_hint")) (text "server.gate_keep_hint")))}}
             {{- else -}}
             {{template "field" (args "name" "password" "label" (text "sites_access.password") "password" true "maxlength" 128 "autocomplete" "new-password" "error" $form.Errors.password "hint" (text "server.gate_hint"))}}
             {{- end}}

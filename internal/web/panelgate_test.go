@@ -219,6 +219,9 @@ func TestANewPasswordIsNotLostOnTheWay(t *testing.T) {
 		if back.StatusCode < 400 || !strings.Contains(back.text(), "Enter the password again.") || strings.Contains(back.body, gatePassword) {
 			t.Errorf("%s: %d %s", name, back.StatusCode, back.text())
 		}
+		if strings.Contains(back.text(), "Leave it empty to keep the present one") {
+			t.Errorf("%s: the form says that an empty field keeps the present password, which it does not now", name)
+		}
 		p.hashesPasswords(false)
 		form := back.form("/server/gate")
 		form.Set("user", "team")
