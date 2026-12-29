@@ -13,15 +13,15 @@ Zapora wpuszcza tylko to, czego potrzebuje serwer. Dla witryn nie musisz niczego
 | 443/udp | witryny przez HTTP/3 |
 | 8443/tcp | panel |
 
-Są pod **Porty serwera** i panel nie może ich zamknąć. Jeśli któryś z nich nie jest **Otwarty**, wiersz pod nim mówi dlaczego i co z tym zrobić.
+Są w części **Porty serwera** i panel nie może ich zamknąć. Jeśli któryś z nich nie jest **Otwarty**, wiersz pod nim mówi dlaczego i co z tym zrobić.
 
 ## Otwieranie portu
 
 Potrzebujesz tego tylko dla własnego programu, z którym inni mają łączyć się bezpośrednio. Program za [odwrotnym proxy](sites.md#a-reverse-proxy) nie potrzebuje portu, podobnie jak baza danych, z którą [łączysz się przez SSH](databases.md#using-a-database-program-on-your-computer).
 
 1. Wybierz **Otwórz port** na stronie **Zapora** i wpisz port oraz protokół. Większość programów używa TCP.
-2. Jeśli nie każdy ma móc się łączyć, wpisz adres albo zakres adresów pod **Tylko dla (opcjonalnie)**, na przykład `192.0.2.7`. Jeśli to pole jest puste, połączyć może się każdy w internecie.
-3. Pod **Notatka (opcjonalnie)** wpisz, do czego jest ten port.
+2. Jeśli nie każdy ma móc się łączyć, wpisz w polu **Tylko dla (opcjonalnie)** adres albo zakres adresów, na przykład `192.0.2.7`. Jeśli to pole jest puste, połączyć może się każdy w internecie.
+3. W polu **Notatka (opcjonalnie)** wpisz, do czego jest ten port.
 4. Wybierz **Dalej** i potwierdź to kodem.
 
 Lista mówi potem przy każdym porcie, kto ma dostęp i co tam nasłuchuje. Zielone **Otwarty** oznacza, że jest tak, jak ma być. Pomarańczowy kolor oznacza, że coś jest inaczej, na przykład inna reguła `ufw` zamyka port albo wpuszcza też innych. Czerwony oznacza, że dostęp ma więcej osób, niż wynika z Twojej reguły, bo zapora wpuszcza wszystko, czego nie dotyczy żadna reguła.
@@ -32,7 +32,7 @@ Otwarte porty są wykrywane w ciągu kilku minut. Jeśli połączyć może się 
 
 Jeśli masz dostęp do serwera tylko przez port otwarty przez Ciebie, na przykład port VPN, nie zamykaj go: odetnie Ci to dostęp.
 
-## Jeśli z portem nie można się połączyć
+## Gdy z portem nie można się połączyć
 
 - **Nic na nim nie nasłuchuje.** Strona **Zapora** mówi to przy tym porcie. Najpierw uruchom program. Musi nasłuchiwać na adresie serwera, a nie tylko na `127.0.0.1`.
 - **Twój dostawca też ma zaporę.** Otwórz port także w niej.
@@ -53,11 +53,11 @@ Jeśli ktoś zamknie port przez `ufw`, gdy jakaś zmiana jeszcze czeka, port zos
 
 ## Porty, których nie ma na Twojej liście
 
-Porty pod **Spoza Twojej listy** otworzył panel, ale już ich nie zna, na przykład dlatego, że zainstalowano go od nowa. Pozostają otwarte, dopóki nie zdecydujesz: otwórz ten sam port ponownie, aby mieć go na swojej liście, albo wybierz **Usuń**, jeśli nikt go nie potrzebuje.
+Porty w części **Spoza Twojej listy** otworzył panel, ale już ich nie zna, na przykład dlatego, że zainstalowano go od nowa. Pozostają otwarte, dopóki nie zdecydujesz: otwórz ten sam port ponownie, aby mieć go na swojej liście, albo wybierz **Usuń**, jeśli nikt go nie potrzebuje.
 
 ## Reguły spoza panelu
 
-Jeśli na serwerze było używane `ufw`, te reguły są pod **Inne reguły**. Panel ich nie rusza. Każda, która kogoś wpuszcza, jest tam razem z tym, kto ma dostęp. Nie używaj obok `ufw` drugiej zapory, takiej jak firewalld albo plik nftables: takie zapory usuwają sobie nawzajem reguły.
+Jeśli na serwerze było używane `ufw`, te reguły są w części **Inne reguły**. Panel ich nie rusza. Każda, która kogoś wpuszcza, jest tam razem z tym, kto ma dostęp. Nie używaj obok `ufw` drugiej zapory, takiej jak firewalld albo plik nftables: takie zapory usuwają sobie nawzajem reguły.
 
 Panel sprawdza reguły `ufw` dla połączeń z tym serwerem. Nie widzi:
 

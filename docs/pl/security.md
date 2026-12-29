@@ -21,7 +21,7 @@ Panel jest zrobiony tak, aby można było łączyć się z nim z internetu, bez 
 - **Ostrożne zmiany:** konfiguracja jest testowana, zanim zacznie działać, a jeśli coś się nie uda, wraca poprzednia.
 - **Aktualizacje:** są instalowane codziennie i nie czekają na nową wersję panelu.
 - **Pakiety, które możesz sprawdzić:** pakiety panelu są podpisane kluczem, którego nie ma na GitHubie, a [każdy może sprawdzić](installation.md#where-a-package-comes-from), że zbudowano je z publicznego kodu.
-- **Żadnych zgłoszeń bez Twojej zgody:** PHP przy każdym uruchomieniu zgłaszałoby swoją wersję autorowi swoich pakietów, a panel zatrzymuje to na serwerze, dopóki na to nie zezwolisz, patrz [Co zgłasza PHP](access.md#what-php-reports).
+- **Żadnych zgłoszeń bez Twojej zgody:** PHP przy każdym uruchomieniu zgłaszałoby swoją wersję autorowi swoich pakietów, a panel zatrzymuje to na serwerze, dopóki na to nie zezwolisz, zobacz [Co zgłasza PHP](access.md#what-php-reports).
 - **Zablokowane adresy:** kto w ciągu dziesięciu minut poda pięć błędnych haseł do SSH albo panelu, nie wejdzie przez godzinę.
 
 ## Czego witryna nie może
@@ -40,7 +40,7 @@ Obowiązuje to, zanim uruchomi się pierwszy program witryny. Po aktualizacji, k
 
 ### Jej Redis
 
-Do [Redisa](redis.md) witryny ma dostęp tylko ona sama i każdy, kto uruchamia w niej programy: Redis nie ma hasła i nie nasłuchuje na żadnym porcie, a żadna inna witryna nie może otworzyć jego gniazda ani plików. Ktoś, kto przejął witrynę, może wszystko w nim czytać, zmieniać i usuwać, także sesje odwiedzających. Może go też stale obciążać i znieść limit jego pamięci: wtedy obowiązuje już tylko limit całej witryny, czyli 75 % pamięci serwera łącznie dla jej PHP, zadań crona, programów i Redisa. Redis działa jako użytkownik witryny, w sandboxie ostrzejszym niż ten dla PHP i bez sieci, więc nikt nie dostanie się przez niego dalej niż przez samą witrynę.
+Do [Redisa](redis.md) witryny ma dostęp tylko ona sama i każdy, kto uruchamia w niej programy: Redis nie ma hasła i nie nasłuchuje na żadnym porcie, a żadna inna witryna nie może otworzyć jego gniazda ani plików. Ktoś, kto przejął witrynę, może wszystko w nim czytać, zmieniać i usuwać, także sesje odwiedzających. Może go też stale obciążać i znieść limit jego pamięci: wtedy obowiązuje już tylko limit całej witryny, czyli 75% pamięci serwera łącznie dla jej PHP, zadań crona, programów i Redisa. Redis działa jako użytkownik witryny, w sandboxie ostrzejszym niż ten dla PHP i bez sieci, więc nikt nie dostanie się przez niego dalej niż przez samą witrynę.
 
 ## Co pozostaje
 
@@ -52,7 +52,7 @@ Witryna, której [sieć jest zamknięta](sites.md#what-a-site-reaches), nadal mo
 - **Cały internet.** Jeśli publiczny adres tego serwera nie jest na samym serwerze, tylko u Twojego dostawcy, jak w AWS, Google Cloud i Oracle Cloud, należy on do internetu: witryna ma tam wtedy dostęp do tego, do czego mają wszyscy, na przykład do SSH i panelu, o ile pozwalają na to zapory.
 - **Serwer nazw Azure pod adresem 168.63.129.16.** Na każdym innym porcie tego adresu, gdzie Azure mówi swoim serwerom, co mają robić, witryna spotyka się z odmową. Adresy, pod którymi chmury wydają tajne dane serwera, są zamknięte na wszystkich portach, także wtedy, gdy zezwolisz na sieć, w której leżą.
 - **Sieć prywatna za prefiksem NAT64 Twojego dostawcy.** Panel zna tylko zwykłe prefiksy, `64:ff9b::/96` i `64:ff9b:1::/48`.
-- **To, z czym łączy się MariaDB,** jeśli włączony jest w niej silnik taki jak FEDERATED, patrz [Inne bazy danych](databases.md#other-databases).
+- **To, z czym łączy się MariaDB,** jeśli włączony jest w niej silnik taki jak FEDERATED, zobacz [Inne bazy danych](databases.md#other-databases).
 
 Jądro systemu ma jedną listę połączeń wszystkich programów razem. Witryna może ją zapełnić, a wtedy nowe połączenia nie udają się nikomu, dopóki znów nie będzie na niej miejsca. `sudo journalctl -k` pokazuje wtedy „nf_conntrack: table full, dropping packet”.
 
@@ -62,7 +62,7 @@ Nie dawaj witrynie nazwy, która jest subdomeną domeny panelu, takiej jak `shop
 
 Witryny korzystają ze wspólnego miejsca na dysku. Panel nie ogranicza ani miejsca, ani liczby plików, które może zająć witryna. Ostrzega, gdy dysk jest prawie pełny, a [jeśli się zapełnia, to jeszcze wcześniej](server.md#a-disk-that-fills), i pokazuje, ile zajmuje każda witryna. Dotyczy to zarówno miejsca, jak i liczby plików. Mimo to przejęta witryna może zapełnić dysk w ciągu kilku minut.
 
-Ktoś, kto przejmie proces panelu odpowiadający przeglądarce, nie może stać się rootem, ale może zmieniać i usuwać witryny. Może też odzyskać usuniętą witrynę, dopóki jest jej kopia zapasowa, a potem czytać jej pliki i bazy danych. Jeśli nikt nie ma już mieć do nich dostępu, [usuń jej kopie zapasowe](backups.md#removing-backups-by-hand) na serwerze i w zdalnym miejscu. Kopii zapasowej usunąć nie może, ale kopie usuniętej witryny wygasają po dwóch tygodniach, chyba że ustawiono inny czas. Przed kimś, kto jest rootem, chroni tylko zdalne miejsce, które odmawia usuwania, patrz [Jeśli ktoś przejmie serwer](backups.md#if-somebody-takes-the-server-over).
+Ktoś, kto przejmie proces panelu odpowiadający przeglądarce, nie może stać się rootem, ale może zmieniać i usuwać witryny. Może też odzyskać usuniętą witrynę, dopóki jest jej kopia zapasowa, a potem czytać jej pliki i bazy danych. Jeśli nikt nie ma już mieć do nich dostępu, [usuń jej kopie zapasowe](backups.md#removing-backups-by-hand) na serwerze i w zdalnym miejscu. Kopii zapasowej usunąć nie może, ale kopie usuniętej witryny znikają po dwóch tygodniach, chyba że ustawiono inny czas. Przed kimś, kto jest rootem, chroni tylko zdalne miejsce, które odmawia usuwania, zobacz [Jeśli ktoś przejmie serwer](backups.md#if-somebody-takes-the-server-over).
 
 Projekt jest młody. Wiele razy był przeglądany i testowany na prawdziwych maszynach z Debianem, ale nie było jeszcze niezależnego audytu bezpieczeństwa.
 
@@ -70,7 +70,7 @@ Projekt jest młody. Wiele razy był przeglądany i testowany na prawdziwych mas
 
 1. [Wyłącz witrynę](sites.md#turning-a-site-off) i usuń jej klucze SSH. To zatrzymuje jej PHP, zadania crona i programy oraz kończy jej sesje SSH.
 2. Przejrzyj zakładki **Cron** i **Programy** i usuń to, czego nie znasz.
-3. Przywróć pliki i bazy danych z kopii zapasowej sprzed włamania, patrz [Jedna witryna jest zepsuta](recovery.md#one-site-is-broken).
+3. Przywróć pliki i bazy danych z kopii zapasowej sprzed włamania, zobacz [Jedna witryna jest zepsuta](recovery.md#one-site-is-broken).
 4. Ustaw każdej bazie danych [nowe hasło](databases.md#a-lost-password) i zmień wszystkie inne hasła, które były w plikach witryny.
 5. Zaktualizuj aplikację i jej wtyczki, zanim znów włączysz witrynę. Inaczej włamanie się powtórzy.
 

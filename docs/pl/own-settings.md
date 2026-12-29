@@ -53,7 +53,7 @@ Na przykład, aby na dobę blokować każdego, kto zgaduje hasła SSH:
 bantime = 1d
 ```
 
-Potem uruchom ponownie fail2ban na stronie **Serwer** pod **Usługi**.
+Potem uruchom ponownie fail2ban na stronie **Serwer** w części **Usługi**.
 
 ## Reguły nftables
 

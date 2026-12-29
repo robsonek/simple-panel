@@ -4,8 +4,8 @@ Zakładka **Logi** witryny pokazuje, co się w niej wydarzyło. Zajrzyj tam najp
 
 ## Szukanie przyczyny błędu
 
-1. Otwórz witrynę i przejdź na zakładkę **Logi**.
-2. Wybierz **PHP** pod **Log**. Jeśli strona jest pusta albo pokazuje 500, przyczyna jest zwykle tam.
+1. Otwórz witrynę i przejdź do zakładki **Logi**.
+2. Wybierz **PHP** w polu **Log**. Jeśli strona jest pusta albo pokazuje 500, przyczyna jest zwykle tam.
 3. Otwórz stronę, która nie działa, jeszcze raz w innym oknie. Log ładuje się na nowo co 5 sekund, a najnowszy wiersz jest na końcu.
 
 Jeśli nic tam nie ma, zajrzyj do logu **Błędy nginx** i do logu samej aplikacji. Laravel ma go w `storage/logs` projektu.

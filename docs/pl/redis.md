@@ -28,16 +28,16 @@ Ilość pamięci i ten wybór możesz zmienić w każdej chwili: rozwiń ustawie
 
 ## Ile pamięci
 
-Proponowane 256 MB to dobry początek dla pamięci podręcznej. Redis zajmuje tylko tyle, ile potrzebują jego dane. Każdemu możesz dać najwyżej połowę pamięci serwera. Redis, PHP, zadania crona i programy jednej witryny mogą razem zająć 75% pamięci, patrz [Limity witryny](php.md#limits-of-a-site).
+Proponowane 256 MB to dobry początek dla pamięci podręcznej. Redis zajmuje tylko tyle, ile potrzebują jego dane. Każdemu możesz dać najwyżej połowę pamięci serwera. Redis, PHP, zadania crona i programy jednej witryny mogą razem zająć 75% pamięci, zobacz [Limity witryny](php.md#limits-of-a-site).
 
-Pełna pamięć podręczna to nic złego: zakładka mówi wtedy, ile wpisów zostało usuniętych. Jeśli ta liczba szybko rośnie, więcej pamięci przyspieszy witrynę. Gdy Redis odrzuca nowe dane, panel ostrzega od 85%: na zakładce słowami „Prawie pełny”, w przeglądzie witryny i na pulpicie. Daj mu wtedy więcej pamięci albo sprawdź, dlaczego czeka tak dużo zadań.
+Pełna pamięć podręczna to nic złego: zakładka mówi wtedy, ile wpisów zostało usuniętych. Jeśli ta liczba szybko rośnie, więcej pamięci przyspieszy witrynę. Gdy Redis odrzuca nowe dane, panel ostrzega od 85%: na zakładce słowami „Prawie pełny”, na zakładce Przegląd i na pulpicie. Daj mu wtedy więcej pamięci albo sprawdź, dlaczego czeka tak dużo zadań.
 
 ## Co oznaczają stany
 
 - **„Działa”:** wszystko jest w porządku, także wtedy, gdy pamięć podręczna jest pełna i usuwa stare wpisy.
-- **„Prawie pełny”:** patrz [Ile pamięci](#how-much-memory).
+- **„Prawie pełny”:** zobacz [Ile pamięci](#how-much-memory).
 - **„Nie przyjmuje nowych danych”:** jest pełny albo nie może zapisywać na dysku. Dopóki to się nie zmieni, strony, które dodają zadanie do kolejki albo używają sesji, pokazują błąd. Na górze zakładki jest napisane, co zrobić.
-- **„Coś jest nie tak”:** działa, ale ostatni zapis kopii jego danych na dysk się nie udał, patrz [Gdy coś nie działa](#if-something-does-not-work).
+- **„Coś jest nie tak”:** działa, ale ostatni zapis kopii jego danych na dysk się nie udał, zobacz [Gdy coś nie działa](#if-something-does-not-work).
 - **„Inne ustawienia”:** działa, ale nie z tymi ustawieniami, które są w panelu, albo witryna sama je zmieniła. Wiersz mówi, jak jest na serwerze.
 - **„Zmiana w toku”, „Usuwanie” albo „Nie wiadomo”:** operacja jeszcze trwa albo witryna została przywrócona i jej ustawień jeszcze nie ma. Strona pokaże, kiedy to się zakończy.
 - **„Uruchamia się”:** wczytuje swoje dane, co trwa dłużej, gdy jest ich dużo.
@@ -49,7 +49,7 @@ Redis w części **Tylko na serwerze** działa dalej, ale panel go nie zna, na p
 
 ## Aktualizacje
 
-Redis pochodzi z [packages.redis.io](https://packages.redis.io) i aktualizuje się sam, tak jak wszystko inne, patrz [Aktualizacje](server.md#updates). Każdy Redis jest przy tym uruchamiany ponownie, jeden po drugim. Witryna nie ma wtedy do niego dostępu przez około sekundę, a dłużej, jeśli ma on dużo danych do wczytania. Potem znowu ma je wszystkie.
+Redis pochodzi z [packages.redis.io](https://packages.redis.io) i aktualizuje się sam, tak jak wszystko inne, zobacz [Aktualizacje](server.md#updates). Każdy Redis jest przy tym uruchamiany ponownie, jeden po drugim. Witryna nie ma wtedy do niego dostępu przez około sekundę, a dłużej, jeśli ma on dużo danych do wczytania. Potem znowu ma je wszystkie.
 
 ## Kopie zapasowe i przywracanie
 

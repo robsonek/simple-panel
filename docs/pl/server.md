@@ -18,7 +18,7 @@ Zaglądaj tam na przykład raz w tygodniu, a serwer niech [wysyła Ci maila](not
 
 ## Strona Serwer
 
-Strona **Serwer** jest krótka, dopóki wszystko jest w porządku. To, co nie działa, jest u góry na czerwono, z przyciskiem, który to rozwiązuje, albo z opisem, co zrobić. To, co może poczekać, ma pomarańczową kropkę w sekcji, której dotyczy. Wiersz ze strzałką się rozwija i sam mówi, jeśli coś w środku jest inaczej niż zwykle: „Automatyczne aktualizacje: włączone, wyjątki: MariaDB”. To, czego panel nie mógł teraz ustalić, jest wymienione u góry, więc brak informacji nigdy nie wygląda jak porządek. „Wszystko aktualne” i „włączone dla wszystkiego z tej listy” pojawiają się tylko wtedy, gdy to wszystko jest wiadome.
+Strona **Serwer** jest krótka, dopóki wszystko jest w porządku. To, co nie działa, jest u góry na czerwono, z przyciskiem, który to rozwiązuje, albo z opisem, co zrobić. To, co może poczekać, ma pomarańczową kropkę w części, której dotyczy. Wiersz ze strzałką się rozwija i sam mówi, jeśli coś w środku jest inaczej niż zwykle: „Automatyczne aktualizacje: włączone, wyjątki: MariaDB”. To, czego panel nie mógł teraz ustalić, jest wymienione u góry, więc brak informacji nigdy nie wygląda jak porządek. „Wszystko aktualne” i „włączone dla wszystkiego z tej listy” pojawiają się tylko wtedy, gdy to wszystko jest wiadome.
 
 ## Dysk, który się zapełnia
 
@@ -85,7 +85,7 @@ W panelu nikt nie może zatrzymać operacji, nawet takiej, która czeka. Bez Jav
 
 ## Ponowne uruchamianie usług
 
-Strona **Serwer** pokazuje w sekcji **Usługi** serwer WWW, bazę danych, PHP każdej witryny i inne usługi. PHP wszystkich witryn, w których działa jak zwykle, jest w jednym wierszu, który się rozwija.
+Strona **Serwer** pokazuje w części **Usługi** serwer WWW, bazę danych, PHP każdej witryny i inne usługi. PHP wszystkich witryn, w których działa jak zwykle, jest w jednym wierszu, który się rozwija.
 
 **Uruchom ponownie** najpierw mówi, co zostanie przerwane, i zaczyna dopiero po Twoim potwierdzeniu. Potem sprawdza, czy usługa może wystartować z obecnymi plikami, a jeśli nie, zostawia ją działającą. Tylko dla crona nie ma takiego sprawdzenia. Przy usłudze, która nie działa, przycisk nazywa się **Uruchom**. Niczego to nie przerywa, więc zaczyna się od razu. Jeśli usługa sama wróci, zanim operacja się zacznie, zostanie uruchomiona ponownie.
 
@@ -103,7 +103,7 @@ Panel może to zrobić dopiero wtedy, gdy serwer działa od 15 minut, żeby zaws
 
 ## Zalecenia
 
-Niektóre ustawienia serwera nie należą do panelu, ale witryny od nich zależą. Jeśli któreś jest złe, strona **Serwer** mówi o tym w sekcji **Zalecenia**. Każdy wiersz się rozwija i pokazuje, do czego to prowadzi, oraz jedno polecenie, które to poprawia. Panel nie zmienia tych ustawień sam. Tylko [zalecenie o otwartych witrynach](#sites-that-reach-everything) realizuje się w panelu i nie ma ono polecenia.
+Niektóre ustawienia serwera nie należą do panelu, ale witryny od nich zależą. Jeśli któreś jest złe, strona **Serwer** mówi o tym w części **Zalecenia**. Każdy wiersz się rozwija i pokazuje, do czego to prowadzi, oraz jedno polecenie, które to poprawia. Panel nie zmienia tych ustawień sam. Tylko [zalecenie o otwartych witrynach](#sites-that-reach-everything) realizuje się w panelu i nie ma ono polecenia.
 
 1. Wybierz **Kopiuj polecenie**.
 2. Zaloguj się na serwer przez SSH jako jego administrator, wklej polecenie i naciśnij Enter. Mówi ono, co robi, a na końcu, co się zmieniło.
@@ -191,11 +191,11 @@ sudo simple-panel notify setup
 
 Pyta o skrzynkę u dowolnego dostawcy poczty i o Twój adres, po czym wysyła testowy mail. Od tej chwili dostajesz maila, gdy coś wymaga Twojej uwagi, zobacz [Powiadomienia mailem](notifications.md).
 
-To, co ma do powiedzenia Let's Encrypt, przychodzi na inny adres, wspólny dla całego serwera, a nie dla jednej witryny: strona **Serwer** pokazuje go w sekcji **Więcej** jako **E-mail dla Let's Encrypt**.
+To, co ma do powiedzenia Let's Encrypt, przychodzi na inny adres, wspólny dla całego serwera, a nie dla jednej witryny: strona **Serwer** pokazuje go w części **Więcej** jako **E-mail dla Let's Encrypt**.
 
 ## Strefa czasowa
 
-Harmonogramy [zadań crona](cron.md) są w strefie czasowej serwera. Strona **Serwer** pokazuje ją w sekcji **Stan**. Aby ją zmienić, wykonaj to na serwerze, z nazwą taką jak `Europe/Warsaw` zamiast `Area/City`:
+Harmonogramy [zadań crona](cron.md) są w strefie czasowej serwera. Strona **Serwer** pokazuje ją w części **Stan**. Aby ją zmienić, wykonaj to na serwerze, z nazwą taką jak `Europe/Warsaw` zamiast `Area/City`:
 
 ```sh
 sudo timedatectl set-timezone Area/City && sudo systemctl restart cron
@@ -211,7 +211,7 @@ Aktualizacje instalują się same, codziennie, także aktualizacje panelu. Nie m
 
 Podczas aktualizacji panelu jego strony są przez kilka sekund niedostępne. Witryny działają dalej. Jeśli nowa wersja zmienia ustawienia PHP, jak zrobiła to 0.5, PHP wczytuje je ponownie: żądania, na które właśnie odpowiada, mają do 10 sekund na dokończenie, a nowe przez ten czas czekają.
 
-Serwer sprawdza co 6 godzin i przed każdą instalacją, czy są aktualizacje. Strona **Serwer** pokazuje w sekcji **Aktualizacje**, co czeka, a **Zainstaluj** instaluje to od razu. Twoje własne zmiany w plikach konfiguracyjnych zostają i nic nigdy nie jest usuwane. Usługi, które używają podmienionego pliku, krótko potem same uruchamiają się ponownie: nginx jest przez chwilę niedostępny, co zrywa pobierania, a PHP daje żądaniom, na które właśnie odpowiada, do 10 sekund na dokończenie. Jeśli usługi nie da się uruchomić ponownie, jej wiersz w sekcji **Usługi** podaje powód, a serwer próbuje jeszcze raz. Jak przebiegła instalacja, mówi strona **Operacje**.
+Serwer sprawdza co 6 godzin i przed każdą instalacją, czy są aktualizacje. Strona **Serwer** pokazuje w części **Aktualizacje**, co czeka, a **Zainstaluj** instaluje to od razu. Twoje własne zmiany w plikach konfiguracyjnych zostają i nic nigdy nie jest usuwane. Usługi, które używają podmienionego pliku, krótko potem same uruchamiają się ponownie: nginx jest przez chwilę niedostępny, co zrywa pobierania, a PHP daje żądaniom, na które właśnie odpowiada, do 10 sekund na dokończenie. Jeśli usługi nie da się uruchomić ponownie, jej wiersz w części **Usługi** podaje powód, a serwer próbuje jeszcze raz. Jak przebiegła instalacja, mówi strona **Operacje**.
 
 Wstrzymany pakiet nie jest instalowany: ktoś zablokował go przez `apt-mark hold` albo trzeba by dla niego usunąć inne. Strona go wymienia.
 
@@ -255,7 +255,7 @@ Aktualizacja bezpieczeństwa nie czeka więc na nową wersję panelu.
 
 ## Pliki panelu
 
-Po aktualizacji panel zapisuje swoje pliki na serwerze od nowa, ale nigdy takiego, który ktoś zmienił ręcznie. Te pliki są wymienione w sekcji **Pliki panelu** na stronie **Serwer**. **Zapisz ponownie** zastępuje taki plik wersją panelu, a zmiana przepada. Pliki witryny są na jej zakładce **Przegląd**.
+Po aktualizacji panel zapisuje swoje pliki na serwerze od nowa, ale nigdy takiego, który ktoś zmienił ręcznie. Te pliki są wymienione w części **Pliki panelu** na stronie **Serwer**. **Zapisz ponownie** zastępuje taki plik wersją panelu, a zmiana przepada. Pliki witryny są na jej zakładce **Przegląd**.
 
 O zmianach, które zostają, mówi strona [Własne ustawienia](own-settings.md).
 

@@ -12,11 +12,11 @@ Te strony mówią, jak to robić. **Dokumentacja** w menu panelu pokazuje te sam
 4. Zajrzyj do [kopii zapasowych](backups.md), żeby wiedzieć, co masz, gdy będą potrzebne.
 5. Ustaw, żeby serwer [wysyłał Ci maila](notifications.md), gdy coś wymaga Twojej uwagi.
 
-## Jeśli coś teraz nie działa
+## Gdy coś teraz nie działa
 
 - **Serwera już nie ma albo witryna jest uszkodzona:** przejdź do strony [Odzyskiwanie](recovery.md).
 - **Nie możesz się zalogować:** zobacz [Utracony dostęp](access.md#lost-access).
-- **Witryna pokazuje błąd:** zobacz [Jeśli witryna nie działa](sites.md#if-a-site-does-not-work).
+- **Witryna pokazuje błąd:** zobacz [Gdy witryna nie działa](sites.md#if-a-site-does-not-work).
 - **Dysk jest pełny:** zobacz [Pełny dysk](backups.md#the-disk-is-full).
 
 ## Czego panel nie robi

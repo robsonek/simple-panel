@@ -4,8 +4,8 @@ Obok siebie może być zainstalowanych kilka wersji PHP, a każda witryna używa
 
 ## Zmiana wersji witryny
 
-1. Otwórz stronę **PHP**. Jeśli wersja jest pod **Dostępne**, wybierz **Zainstaluj** obok niej. Na początku nie ma ona rozszerzeń dodanych do innej wersji, więc dodaj je teraz, zobacz [Rozszerzenia](#extensions).
-2. Otwórz witrynę i przejdź na zakładkę **Ustawienia**. Wybierz wersję pod **Wersja PHP**, a potem **Zapisz i zastosuj**. Następna strona mówi, że PHP witryny uruchomi się ponownie, i nie wymaga kodu.
+1. Otwórz stronę **PHP**. Jeśli wersja jest w części **Dostępne**, wybierz **Zainstaluj** obok niej. Na początku nie ma ona rozszerzeń dodanych do innej wersji, więc dodaj je teraz, zobacz [Rozszerzenia](#extensions).
+2. Otwórz witrynę i przejdź do zakładki **Ustawienia**. Wybierz wersję w polu **Wersja PHP**, a potem **Zapisz i zastosuj**. Następna strona mówi, że PHP witryny uruchomi się ponownie, i nie wymaga kodu.
 3. Obejrzyj witrynę. Jeśli nie działa, wybierz z powrotem poprzednią wersję.
 
 Strona **PHP** i zakładka **PHP** witryny mówią, do kiedy wersja dostaje poprawki bezpieczeństwa. Wybierz najnowszą, którą obsługuje Twoja aplikacja. Panel ostrzega przed witryną, której wersja już ich nie dostaje.
@@ -33,7 +33,7 @@ Zakładka **PHP** witryny ma te limity:
 
 **Na serwerze**, na górze zakładki, mówi, czy to właśnie obowiązuje. Jeśli naraz prawdziwych jest kilka z tych stanów, najgorszy jest na początku:
 
-- **Zastosowane:** PHP witryny działa z tym, co jest zapisane.
+- **Obowiązują:** PHP witryny działa z tym, co jest zapisane.
 - **Jeszcze nie:** operacja, która wprowadza zmianę na serwer, jeszcze się nie zakończyła. Jeśli do tego czasu serwer ma inne wartości, zakładka je wymienia.
 - **Obowiązują inne:** serwer ma inną wersję albo inne limity, a zakładka je wymienia. Dzieje się tak na przykład po przywróceniu na serwerze. Ustawienia z panelu można ponownie zastosować na zakładce Przegląd tej witryny.
 - **Nie działa:** witryna pokazuje tylko błędy. Jej PHP można uruchomić na stronie **Serwer**.
@@ -47,7 +47,7 @@ Każda wersja ma to, czego potrzebują WordPress i Laravel. Na stronie **PHP** w
 
 Zastanów się dwa razy nad imagick, jeśli witryna przyjmuje pliki od odwiedzających: czyta setki formatów, a luki w jego zabezpieczeniach są znajdowane raz po raz. Gorzej jest, jeśli na serwerze jest Ghostscript, bo ImageMagick uruchamia go dla plików PDF. Wiersz ma pomarańczową kropkę, jeśli wersja ma imagick, a na serwerze jest Ghostscript albo nie wiadomo, czy jest.
 
-Jeśli strona mówi, że nie wszystkie witryny używają już rozszerzeń swojej wersji, uruchom ponownie PHP tych, które wymienia, na stronie **Serwer** pod **Usługi**.
+Jeśli strona mówi, że nie wszystkie witryny używają już rozszerzeń swojej wersji, uruchom ponownie PHP tych, które wymienia, na stronie **Serwer** w części **Usługi**.
 
 Inne rozszerzenia można zainstalować tylko na serwerze. To polecenie pokazuje wszystkie, które są dla PHP 8.5:
 
@@ -61,7 +61,7 @@ A to instaluje dla niego YAML:
 sudo apt install php8.5-yaml
 ```
 
-Potem uruchom ponownie PHP witryn, które go potrzebują, na stronie **Serwer** pod **Usługi**. Takie rozszerzenie aktualizuje się razem z PHP.
+Potem uruchom ponownie PHP witryn, które go potrzebują, na stronie **Serwer** w części **Usługi**. Takie rozszerzenie aktualizuje się razem z PHP.
 
 ## Maile
 
@@ -69,7 +69,7 @@ Panel nie ma serwera poczty. Niech każda witryna wysyła maile przez SMTP, prze
 
 Funkcja `mail()` w PHP, której wiele aplikacji używa, jeśli nie ustawiono nic innego, potrzebuje programu na serwerze. W witrynie od razu kończy się błędem, jeśli takiego programu nie ma albo jeśli jest zainstalowany Postfix lub inny serwer poczty, który przyjmuje maile tylko od programów z większymi uprawnieniami, niż może mieć witryna. W [logu PHP](logs.md) jest wtedy „mail() has sent nothing” z powodem, także jeśli wywołało ją zadanie crona, [program](programs.md) albo sesja SSH. Działa program, który sam wysyła przez SMTP, taki jak `msmtp-mta`.
 
-- **`mail()` blokowało procesy PHP przed aktualizacją do wersji 0.5:** uruchom raz ponownie PHP tej witryny, na stronie **Serwer** pod **Usługi**. To kończy wszystko, co tam jeszcze czeka. Program witryny, który już działa, też trzeba uruchomić ponownie. Dla zadania crona, które jeszcze trwa, wybierz **Zatrzymaj**: czekałoby bez końca, a jego następne uruchomienia są w tym czasie pomijane. Sesja SSH czeka, dopóki ktoś jej nie zamknie.
+- **`mail()` blokowało procesy PHP przed aktualizacją do wersji 0.5:** uruchom raz ponownie PHP tej witryny, na stronie **Serwer** w części **Usługi**. To kończy wszystko, co tam jeszcze czeka. Program witryny, który już działa, też trzeba uruchomić ponownie. Dla zadania crona, które jeszcze trwa, wybierz **Zatrzymaj**: czekałoby bez końca, a jego następne uruchomienia są w tym czasie pomijane. Sesja SSH czeka, dopóki ktoś jej nie zamknie.
 - **Aplikacja sama uruchamia `/usr/sbin/sendmail`,** na przykład Laravel z `MAIL_MAILER=sendmail`: może czekać na Postfiksa bez końca. Tu też użyj SMTP.
 - **`mail()` nadal czeka na Postfiksa, chociaż `sendmail_path` nie jest nigdzie ustawione:** poniżej wiersza z ukośnikiem odwrotnym, znakiem `$` albo tekstem, który ciągnie się w następnym wierszu, panel uznaje każdą wzmiankę o `sendmail_path` w tym samym pliku za Twój wybór, nawet komentarz `;sendmail_path =`, z którym `php.ini` jest dostarczany, i zostawia `mail()` bez zmian. Przenieś taki swój wiersz z `php.ini` do osobnego pliku w katalogu `conf.d` obok, na przykład `98-own.ini`, zarówno w `/etc/php/VERSION/fpm`, jak i w `/etc/php/VERSION/cli`, z numerem wersji zamiast `VERSION`.
 - **Witryna statyczna i odwrotne proxy nie mają własnego PHP.** Jeśli mimo to jedno z ich zadań crona albo sesja SSH uruchamia `php`, `mail()` może tam czekać na Postfiksa bez końca.
@@ -82,11 +82,11 @@ echo 'sendmail_path = "/usr/bin/msmtp -t"' | sudo tee /etc/php/8.4/fpm/conf.d/99
 
 Panel nie rusza tych plików i uwzględnia je w ciągu sześciu godzin. Do tego czasu strona witryny może mówić, że niektóre jej pliki pochodzą jeszcze z wcześniejszej wersji. Dla witryny, która potrzebuje tego już teraz, wybierz tam **Zastosuj ponownie ustawienia**.
 
-- **W wierszu poleceń jedna wersja decyduje o wszystkich,** bo witryna może tam uruchamiać też inne wersje PHP niż własna. Gdy tylko jedna z nich ma inny program w `/etc/php/VERSION/cli` albo w katalogu `cgi` lub `phpdbg` obok, jeśli jest zainstalowany, panel przestaje pilnować `mail()` w wierszu poleceń dla wszystkich wersji. Tam, gdzie nic nie jest ustawione, `mail()` czeka wtedy na Postfiksa bez końca. Zapisz więc drugi z tych plików dla każdej wersji.
+- **W wierszu poleceń jedna wersja decyduje o wszystkich,** bo witryna może tam uruchamiać też inne wersje PHP niż własna. Gdy tylko jedna z nich ma inny program w `/etc/php/VERSION/cli` albo w katalogu `cgi` lub `phpdbg` obok, jeśli jest zainstalowany, panel nie rusza `mail()` w wierszu poleceń w żadnej wersji. Tam, gdzie nic nie jest ustawione, `mail()` czeka wtedy na Postfiksa bez końca. Zapisz więc drugi z tych plików dla każdej wersji.
 - **Inne opcje niż `-t` i `-i` po `/usr/sbin/sendmail` też liczą się jako inny program,** a przy Postfiksie `mail()` czeka wtedy bez końca.
 - **Plik, który podajesz PHP przez `-c` albo `PHPRC`, o niczym nie decyduje:** `sendmail_path` w nim się nie liczy. Zamiast tego napisz `php -d sendmail_path="..."`.
 - **PHP, które nie pochodzi z pakietów,** na przykład w `/usr/local`, wymaga tego samego `-d`, bo panel nie zna jego ustawień.
 
-## Jeśli nie można zaktualizować PHP
+## Gdy nie można zaktualizować PHP
 
 PHP pochodzi z [packages.sury.org](https://packages.sury.org/php/). Jeśli nie można się tam połączyć, mówi o tym strona **Serwer**, a to, co jest zainstalowane, działa dalej. Najpierw poczekaj kilka dni. Jeśli to źródło kiedyś przestanie działać na dobre, zobacz [PHP bez Sury](php-without-sury.md).

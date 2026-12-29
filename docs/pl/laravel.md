@@ -1,10 +1,10 @@
 # Laravel
 
-Panel przygotowuje witrynę dla Laravela, ale go nie instaluje. Tu są kroki od pustej witryny do działającej. W miejsce `example.com` wpisz swoją domenę.
+Panel przygotowuje witrynę dla Laravela, ale go nie instaluje. Oto kroki od pustej witryny do działającej. Zamiast `example.com` wpisz swoją domenę.
 
 To jest krótka droga, na której zmieniasz projekt bezpośrednio na serwerze. Do projektu, nad którym pracujesz, użyj [wdrożeń](deployment.md): jedno polecenie na Twoim komputerze przenosi wtedy nową wersję na serwer, bez przerwy dla odwiedzających, a drugie cofa zmianę. Jeśli chcesz tak od początku, zrób tutaj kroki 1 i 2, utwórz bazę danych z kroku 6, przejdź na tamtą stronę i wróć tu do kroków 7 i 8.
 
-Najpierw skieruj DNS domeny na serwer. Witryna sama dostanie wtedy certyfikat z Let's Encrypt. Do tego czasu przeglądarki ostrzegają przed certyfikatem, który utworzył serwer.
+Najpierw skieruj DNS domeny na serwer. Witryna sama dostanie wtedy certyfikat z Let's Encrypt. Do tego czasu przeglądarki ostrzegają przed certyfikatem, który wystawił serwer.
 
 ## Od pustej witryny do Laravela
 
@@ -35,9 +35,9 @@ Najpierw skieruj DNS domeny na serwer. Witryna sama dostanie wtedy certyfikat z 
    cd ..
    ```
 
-   **Zaraz potem zrób krok 5.** Do tego czasu projekt działa z ustawieniami dla programistów, a każdy błąd pokazuje odwiedzającym fragmenty jego kodu i ustawień. Jeśli nie możesz od razu przejść dalej, ustaw najpierw hasło na zakładce **Dostęp**.
+   **Zaraz potem wykonaj krok 5.** Do tego czasu projekt działa z ustawieniami dla programistów, a każdy błąd pokazuje odwiedzającym fragmenty jego kodu i ustawień. Jeśli nie możesz od razu przejść dalej, ustaw najpierw hasło na zakładce **Dostęp**.
 
-   Sam z siebie serwer nie ma Node.js. Zbuduj pliki dla przeglądarki na swoim komputerze i skopiuj `public/build` na serwer.
+   Domyślnie serwer nie ma Node.js. Zbuduj pliki dla przeglądarki na swoim komputerze i skopiuj `public/build` na serwer.
 
 5. **Ustawienia.** Zmień te wiersze w `current/.env`. Bez tego odwiedzający widzą szczegóły każdego błędu:
 
@@ -230,12 +230,12 @@ Jeśli migracje zmieniają coś, czego potrzebuje jeszcze trwające zadanie, zat
 
 - **500 albo pusta strona.** Zajrzyj do `storage/logs/laravel.log` w projekcie i na zakładkę **Logi**.
 - **404 albo 403 od nginx.** Katalog publiczny witryny jest pusty albo projekt jest w innym. Który to jest, mówi zakładka **Przegląd**.
-- **„Connection refused” albo „Could not connect to server” z adresem tego serwera albo sieci prywatnej.** Nowa witryna nie ma tam dostępu do innych usług. Zakładka **Sieć** wymienia takie połączenie w części **Ostatnio odrzucone** i tam możesz na nie zezwolić, patrz [Jeśli coś jest odrzucane](sites.md#if-something-is-refused). O serwerze poczty na tym serwerze mówi część [Maile](#mails). Dla PostgreSQL na tym serwerze zezwól na port 5432 na zakładce **Sieć**. MariaDB, Redis z zakładki **Redis** i wszystko w internecie nie wymagają niczego.
-- **Nikt nie dostaje maili, a błędu nie ma.** Patrz [Maile](#mails).
+- **„Connection refused” albo „Could not connect to server” z adresem tego serwera albo sieci prywatnej.** Nowa witryna nie ma tam dostępu do innych usług. Zakładka **Sieć** wymienia takie połączenie w części **Ostatnio odrzucone** i tam możesz na nie zezwolić, zobacz [Gdy coś jest odrzucane](sites.md#if-something-is-refused). O serwerze poczty na tym serwerze mówi część [Maile](#mails). Dla PostgreSQL na tym serwerze zezwól na port 5432 na zakładce **Sieć**. MariaDB, Redis z zakładki **Redis** i wszystko w internecie nie wymagają niczego.
+- **Nikt nie dostaje maili, a błędu nie ma.** Zobacz [Maile](#mails).
 - **Przesyłany plik jest za duży.** Limit to **Największy przesyłany plik (MB)** na zakładce **PHP**.
-- **Polecenie mówi, że brakuje rozszerzenia PHP.** Patrz [Rozszerzenia](php.md#extensions).
+- **Polecenie mówi, że brakuje rozszerzenia PHP.** Zobacz [Rozszerzenia](php.md#extensions).
 - **Ustawienie w `.env` nie działa.** Wykonaj `php current/artisan config:clear`.
 - **Zadania czekają w kolejce i nikt ich nie wykonuje.** Zajrzyj na zakładkę **Programy**: worker kolejki albo Horizon musi tam mieć stan „Działa”. „Wstrzymany” oznacza, że wdrożenie go zatrzymało i nie uruchomiło znowu. Robi to `simple-panel program start` z jego nazwą. Jeśli kolejka jest w Redisie, worker innego połączenia nie widzi jej zadań, więc po każdej zmianie w `.env` wykonaj `simple-panel site reload`.
-- **`/horizon` pokazuje 403.** Patrz [Horizon](#horizon): nikt nie dostał jeszcze pozwolenia, żeby tę stronę otworzyć.
+- **`/horizon` pokazuje 403.** Zobacz [Horizon](#horizon): nikt nie dostał jeszcze pozwolenia, żeby tę stronę otworzyć.
 - **`/horizon` mówi, że Horizon jest nieaktywny.** Jego program nie działa albo jest wstrzymany, albo używa innego Redisa niż witryna. Wykonaj `php current/artisan config:cache` i `simple-panel site reload`.
-- **Błąd, który wspomina o Redisie.** Patrz [Gdy coś nie działa](redis.md#if-something-does-not-work).
+- **Błąd, który wspomina o Redisie.** Zobacz [Gdy coś nie działa](redis.md#if-something-does-not-work).

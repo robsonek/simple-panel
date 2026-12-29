@@ -1,6 +1,6 @@
 # Wdrożenia
 
-Wdrożenie przenosi nową wersję Twojego projektu na serwer. Ta strona pokazuje, jak to robić jednym poleceniem i bez przerwy dla odwiedzających. Używa do tego [Deployera](https://deployer.org), darmowego programu, który działa na Twoim komputerze i nadaje się do każdego projektu PHP. [Pełny przykład dla Laravela](#a-complete-example-for-laravel) jest na końcu. W miejsce `example.com` wpisz swoją domenę.
+Wdrożenie przenosi nową wersję Twojego projektu na serwer. Ta strona pokazuje, jak to robić jednym poleceniem i bez przerwy dla odwiedzających. Używa do tego [Deployera](https://deployer.org), darmowego programu, który działa na Twoim komputerze i nadaje się do każdego projektu PHP. [Pełny przykład dla Laravela](#a-complete-example-for-laravel) jest na końcu. Zamiast `example.com` wpisz swoją domenę.
 
 Deployer umieszcza każdą wersję, zwaną wydaniem, w osobnym katalogu. `current` to link do tego, które widzą odwiedzający:
 
@@ -35,7 +35,7 @@ To, co ma przetrwać wdrożenie, na przykład ustawienia i przesłane pliki, jes
    git ls-remote git@github.com:you/shop.git
    ```
 
-   „Connection refused” przy serwerze git na tym serwerze albo w sieci prywatnej oznacza, że witryna nie ma do niego jeszcze dostępu. Przez HTTPS jest to „Could not connect to server”. Na zakładce **Sieć** zezwól na port 22 tego serwera albo na adres serwera git z portem 22, a dla HTTPS na port 443, patrz [Z czym łączy się witryna](sites.md#what-a-site-reaches).
+   „Connection refused” przy serwerze git na tym serwerze albo w sieci prywatnej oznacza, że witryna nie ma do niego jeszcze dostępu. Przez HTTPS jest to „Could not connect to server”. Na zakładce **Sieć** zezwól na port 22 tego serwera albo na adres serwera git z portem 22, a dla HTTPS na port 443, zobacz [Z czym łączy się witryna](sites.md#what-a-site-reaches).
 
 4. **Ustawienia projektu.** Umieść je w `shared` przed pierwszym wdrożeniem. O projekcie innym niż Laravel mówi część [niżej](#for-another-project). Dla Laravela jest to plik `.env`. Bez niego Deployer bierze `.env.example`, w którym włączony jest tryb debugowania, a każdy błąd pokazuje odwiedzającym fragmenty Twojego kodu i ustawień:
 
@@ -85,7 +85,7 @@ Jeśli któryś z nich się nie uda, następne się nie wykonają i dla odwiedza
 
 2. Umieść plik `deploy.php` obok `composer.json`. Weź [przykład](#a-complete-example-for-laravel) i zmień w nim cztery rzeczy: adres repozytorium, serwer, użytkownika i ścieżkę. Serwer i użytkownik są w poleceniu na zakładce **SSH**: użytkownik przed `@`, a serwer za nim.
 
-3. Sam z siebie serwer nie ma Node.js, więc przykład buduje pliki dla przeglądarki na Twoim komputerze i wysyła je na serwer. Potrzebne są do tego na Twoim komputerze `npm` i `rsync`, a w projekcie plik `package-lock.json`, który tworzy `npm install`. Jeśli projekt nie ma takich plików dla przeglądarki, usuń zadanie `build` i wiersz z `after` pod nim.
+3. Domyślnie serwer nie ma Node.js, więc przykład buduje pliki dla przeglądarki na Twoim komputerze i wysyła je na serwer. Potrzebne są do tego na Twoim komputerze `npm` i `rsync`, a w projekcie plik `package-lock.json`, który tworzy `npm install`. Jeśli projekt nie ma takich plików dla przeglądarki, usuń zadanie `build` i wiersz z `after` pod nim.
 
 4. Zatwierdź to wszystko w git i wypchnij do repozytorium.
 
@@ -117,7 +117,7 @@ Cofnięcie wydania nie cofa tego, co wdrożenie zmieniło w bazie danych. Jeśli
 
 ## Dlaczego przeładowanie jest na końcu
 
-`simple-panel site reload` to polecenie, które może wykonać użytkownik każdej witryny z PHP. PHP tej witryny zaczyna wtedy od nowa, a polecenie wypisuje `PHP of this site has been reloaded.` Jeśli witryna ma [programy](programs.md), uruchamia je też ponownie i wymienia w drugim wierszu: `Programs that start again with the new files, each once it has finished what it is doing: queue.` Przykład wykonuje je po każdym wdrożeniu i każdym cofnięciu. Możesz je też wykonać w sesji SSH albo w zadaniu crona.
+`simple-panel site reload` to polecenie, które może wykonać użytkownik każdej witryny z PHP. Przeładowuje ono PHP tej witryny i wypisuje `PHP of this site has been reloaded.` Jeśli witryna ma [programy](programs.md), uruchamia je też ponownie i wymienia w drugim wierszu: `Programs that start again with the new files, each once it has finished what it is doing: queue.` Przykład wykonuje je po każdym wdrożeniu i każdym cofnięciu. Możesz je też wykonać w sesji SSH albo w zadaniu crona.
 
 PHP trzyma kod każdego pliku w pamięci. Każde wydanie ma nowe pliki, a te z wcześniejszych zostają w niej, dopóki PHP nie zostanie przeładowane. Po wielu wdrożeniach pamięć jest pełna i witryna zwalnia bez żadnego komunikatu. Odwiedzający widzą nowe wydanie także bez `simple-panel site reload`, ale wtedy każde wdrożenie przybliża ten moment.
 
@@ -186,7 +186,7 @@ after('deploy:failed', 'deploy:mark_failed');
 after('deploy:failed', 'deploy:unlock');
 ```
 
-Po pierwszym wdrożeniu dodaj zadanie crona dla schedulera i program dla kolejki, patrz [dwa ostatnie kroki dla Laravela](laravel.md#from-an-empty-site-to-laravel), albo [Horizon](laravel.md#horizon).
+Po pierwszym wdrożeniu dodaj zadanie crona dla schedulera i program dla kolejki, zobacz [dwa ostatnie kroki dla Laravela](laravel.md#from-an-empty-site-to-laravel), albo [Horizon](laravel.md#horizon).
 
 Jeśli masz `deploy.php` z wcześniejszej wersji tej strony, zmień jego ostatni krok: polecenie `site-reload` nazywa się teraz `simple-panel site reload`, a dawnego już nie ma. Mogą w nim też być dwa wiersze z `artisan:queue:restart`. Są potrzebne tylko dopóty, dopóki [kolejkę obsługuje zadanie crona](laravel.md#if-a-cron-job-does-the-queue-so-far), a poza tym nie szkodzą.
 
@@ -274,7 +274,7 @@ Są w `shared` pod tymi samymi nazwami. Umieść tam pliki przed pierwszym wdro�
 Wdrożenie, które zatrzymało się przed końcem, nic nie zmieniło dla odwiedzających, może z wyjątkiem bazy danych. `vendor/bin/dep deploy -v` pokazuje każde polecenie i to, co ono wypisuje.
 
 - **„Deploy locked by”:** trwa inne wdrożenie albo jakieś zostało przerwane, na przykład dlatego, że Twój komputer stracił połączenie. Jeśli masz pewność, że żadne nie trwa, `vendor/bin/dep deploy:unlock` usuwa blokadę.
-- **„There is a directory (not symlink) at”:** patrz [Jeśli witryna jest już używana](#if-the-site-is-in-use-already).
+- **„There is a directory (not symlink) at”:** zobacz [Jeśli witryna jest już używana](#if-the-site-is-in-use-already).
 - **„Can't detect http user name”:** w `deploy.php` brakuje wiersza z `writable_mode`.
 - **„Permission denied (publickey)”:** jeśli mówi to `git`, repozytorium nie zna klucza witryny. Wypróbuj polecenie z `git ls-remote` powyżej. W przeciwnym razie na zakładce **SSH** nie ma Twojego własnego klucza.
 - **Ostrzeżenie o `unzip`:** nie szkodzi.
@@ -282,7 +282,7 @@ Wdrożenie, które zatrzymało się przed końcem, nic nie zmieniło dla odwiedz
 - **Zmiana w `shared/.env` nie działa:** wdrożenie trzyma w wydaniu kopię ustawień. Wykonaj `php current/artisan config:cache`.
 - **Błąd, który wspomina o Redisie, odkąd go masz:** wiersze z zakładki **Redis** należą do `shared/.env`, a ten do `config/database.php` do projektu, który potem wdrażasz.
 - **Kolejka nadal robi to, co stary kod:** jej worker ma długie zadanie albo wdrożenie nie doszło do `site:reload`. Które z dwojga, mówi zakładka **Programy**.
-- **Odwiedzający widzą „Service Unavailable” albo kolejka ma stan „Wstrzymany”:** nie udało się wdrożenie ze wstrzymaniem. Patrz [Wdrożenie, które musi zatrzymać kolejkę](#a-deployment-that-has-to-stop-the-queue).
+- **Odwiedzający widzą „Service Unavailable” albo kolejka ma stan „Wstrzymany”:** nie udało się wdrożenie ze wstrzymaniem. Zobacz [Wdrożenie, które musi zatrzymać kolejkę](#a-deployment-that-has-to-stop-the-queue).
 - **`simple-panel program stop` mówi, że program został uruchomiony przed aktualizacją panelu:** wykonaj raz `simple-panel site reload` w sesji SSH i wdróż jeszcze raz.
 - **`site-reload: command not found`:** polecenie nazywa się teraz `simple-panel site reload`. Zmień je w `deploy.php`. Nowe wydanie już jest, więc wykonaj nowe polecenie raz w sesji SSH.
 - **Odwiedzający widzą błąd od czasu wdrożenia:** wróć przez `vendor/bin/dep rollback` i zajrzyj na zakładkę **Logi**.

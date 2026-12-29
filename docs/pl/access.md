@@ -41,7 +41,7 @@ Dzięki kluczowi dostępu logujesz się odciskiem palca, twarzą albo kodem PIN 
 
 Od tej chwili strona logowania ma przycisk **Zaloguj się kluczem dostępu**. Przeglądarka nadal pyta najpierw o hasło przed panelem.
 
-Wszędzie, gdzie panel prosi o kod, jest też przycisk **Potwierdź kluczem dostępu**. Potwierdza dokładnie to, co mówi strona, z tym, co jest na niej wpisane, i nic więcej. Masz na to pięć minut. Jeśli strona nie mówi jeszcze, co się stanie, najpierw to pokaże, a wtedy wybierz przycisk jeszcze raz. Nowe hasło do konta wymaga także obecnego. Tylko dodania nowego klucza dostępu nie można potwierdzić innym kluczem dostępu, patrz niżej.
+Wszędzie, gdzie panel prosi o kod, jest też przycisk **Potwierdź kluczem dostępu**. Potwierdza dokładnie to, co mówi strona, z tym, co jest na niej wpisane, i nic więcej. Masz na to pięć minut. Jeśli strona nie mówi jeszcze, co się stanie, najpierw to pokaże, a wtedy wybierz przycisk jeszcze raz. Nowe hasło do konta wymaga także obecnego. Tylko dodania nowego klucza dostępu nie można potwierdzić innym kluczem dostępu, zobacz niżej.
 
 Twoje hasło, kody i kody odzyskiwania działają dalej, więc ich nie wyrzucaj: to one Cię wpuszczą, jeśli stracisz klucz dostępu.
 
@@ -127,7 +127,7 @@ Wykonaj te polecenia na serwerze, w sesji SSH jego administratora.
   sudo fail2ban-client unban ADDRESS
   ```
 
-- **SSH Cię nie wpuszcza, bo nie masz już klucza.** Patrz [Utracony klucz](#a-lost-key).
+- **SSH Cię nie wpuszcza, bo nie masz już klucza.** Zobacz [Utracony klucz](#a-lost-key).
 
 ## Klucze administratora
 
@@ -195,7 +195,7 @@ Większość rzeczy robisz w przeglądarce. Tylko root ma w ręku nowe konta, ha
 | Polecenie | Co robi |
 |---|---|
 | `sudo simple-panel setup` | przechodzi instalację jeszcze raz i naprawia serwer |
-| `sudo simple-panel status` | mówi, co wymaga uwagi, patrz [Stan w wierszu poleceń](status.md) |
+| `sudo simple-panel status` | mówi, co wymaga uwagi, zobacz [Stan w wierszu poleceń](status.md) |
 | `sudo simple-panel ssh confirm` | wyłącza logowanie przez SSH hasłem i jako root |
 | `sudo simple-panel domain NAME` | nadaje panelowi inną domenę |
 | `sudo simple-panel email ADDRESS` | zmienia adres dla Let's Encrypt |
@@ -203,17 +203,17 @@ Większość rzeczy robisz w przeglądarce. Tylko root ma w ręku nowe konta, ha
 | `sudo simple-panel access allow ADDRESS` | dopuszcza do panelu tylko te adresy; `--any` to kończy |
 | `sudo simple-panel user add LOGIN` | wypisuje link do nowego konta; także `reset`, `delete` i `list` |
 | `sudo simple-panel site delete DOMAIN` | usuwa witrynę po ostatniej kopii zapasowej, gdy wpiszesz jej nazwę; `--yes` dla skryptów |
-| `sudo simple-panel site reload DOMAIN` | sprawia, że PHP i programy witryny używają jej nowych plików, patrz [Wdrożenia](deployment.md#why-the-reload-comes-last) |
+| `sudo simple-panel site reload DOMAIN` | sprawia, że PHP i programy witryny używają jej nowych plików, zobacz [Wdrożenia](deployment.md#why-the-reload-comes-last) |
 | `sudo simple-panel program list DOMAIN` | pokazuje [programy](programs.md) witryny; także `stop`, `start` i `restart` z domeną i nazwą programu |
 | `sudo simple-panel nginx reload` | testuje konfigurację nginx, także [Twoje własne dyrektywy](own-settings.md), i sprawia, że nginx jej używa |
-| `sudo simple-panel telemetry` | mówi, czy PHP może zgłaszać swoją wersję; `allow` i `block` to zmieniają, patrz [niżej](#what-php-reports) |
-| `sudo simple-panel server clock` | sprawia, że zegar ustawia program, patrz [Zalecenia](server.md#recommendations) |
+| `sudo simple-panel telemetry` | mówi, czy PHP może zgłaszać swoją wersję; `allow` i `block` to zmieniają, zobacz [niżej](#what-php-reports) |
+| `sudo simple-panel server clock` | sprawia, że zegar ustawia program, zobacz [Zalecenia](server.md#recommendations) |
 | `sudo simple-panel server swap` | tworzy plik wymiany (swap) |
 | `sudo simple-panel server mariadb-memory SIZE` | daje MariaDB tyle pamięci na dane, na przykład `1152M`, i uruchamia ją ponownie |
 | `sudo simple-panel server overcommit` | pozwala Redisowi zawsze zapisać dane na dysku |
 | `sudo simple-panel server user-numbers` | sprawia, że nowe konta nie dostają numerów przeznaczonych dla witryn |
-| `sudo simple-panel notify ...` | `setup`, `show`, `test` i `off`, patrz [Powiadomienia mailem](notifications.md) |
-| `sudo simple-panel backup ...` | `setup`, `forget-remote`, `run`, `list`, `restore`, `retention`, `limit` i `unlock`, patrz [Kopie zapasowe](backups.md) |
+| `sudo simple-panel notify ...` | `setup`, `show`, `test` i `off`, zobacz [Powiadomienia mailem](notifications.md) |
+| `sudo simple-panel backup ...` | `setup`, `forget-remote`, `run`, `list`, `restore`, `retention`, `limit` i `unlock`, zobacz [Kopie zapasowe](backups.md) |
 | `sudo simple-panel version` | pokazuje wersję panelu |
 
 ## Co zgłasza PHP

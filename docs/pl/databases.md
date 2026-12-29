@@ -4,7 +4,7 @@ Bazy danych to MariaDB. Każda należy do witryny i ma własnego użytkownika. K
 
 ## Tworzenie bazy danych
 
-1. Otwórz witrynę i przejdź na zakładkę **Bazy danych**.
+1. Otwórz witrynę i przejdź do zakładki **Bazy danych**.
 2. Rozwiń **Dodaj bazę danych**, jeśli jest zwinięte, wpisz nazwę i użytkownika i wybierz **Utwórz**. Dozwolone są małe litery, cyfry i `_`, a na początku musi być litera.
 3. Od razu skopiuj hasło. Panel go nie przechowuje i pokazuje je tylko na tej stronie.
 
@@ -46,7 +46,7 @@ Oba pytają o hasło bazy danych. Plik skopiuj przez SFTP, a potem go usuń. Nig
 MariaDB przyjmuje połączenia tylko z samego serwera. Program na Twoim komputerze łączy się z nią przez SSH:
 
 1. Dodaj swój klucz na zakładce **SSH** tej witryny, jeśli jeszcze go tam nie ma.
-2. Na zakładce **Bazy danych** rozwiń **Program do baz danych** pod **Z Twojego komputera** i skopiuj polecenie. Wykonaj je na swoim komputerze i nie przerywaj go.
+2. Na zakładce **Bazy danych** rozwiń **Program do baz danych** w części **Z Twojego komputera** i skopiuj polecenie. Wykonaj je na swoim komputerze i nie przerywaj go.
 3. Połącz program z `127.0.0.1`, port `3307`, używając użytkownika i hasła bazy danych.
 
 ## Inne bazy danych
@@ -65,7 +65,7 @@ Jeśli włączysz silnik MariaDB, który łączy się z innymi serwerami, taki j
 
 Rozwiń **Usuń bazę danych** pod listą, wybierz bazę, wpisz jej nazwę i wybierz **Dalej**. Następna strona mówi, co przepadnie, i prosi o kod. To usuwa bazę danych ze wszystkimi danymi i jej użytkownika. Wszystko, co nadal jej używa, pokazuje od tej pory błędy, więc najpierw usuń ją z konfiguracji aplikacji. To, co było w niej przy ostatniej kopii zapasowej witryny, można [przywrócić](backups.md#restoring-a-site), dopóki ta kopia jest przechowywana.
 
-## Jeśli baza danych nie działa
+## Gdy baza danych nie działa
 
 - **„Access denied”:** użytkownik, hasło albo nazwa w konfiguracji aplikacji są błędne.
 - **„Too many connections”:** zakładka mówi, ile połączeń może mieć naraz każdy użytkownik. Bazy danych witryny dzielą się tym, co może mieć jedna witryna, więc przy wielu bazach jest to mniej. PHP potrzebuje zwykle po jednym połączeniu na każde jednoczesne żądanie.

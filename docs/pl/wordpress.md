@@ -10,7 +10,7 @@ Jeśli witryna ma inny katalog publiczny niż `public`, użyj go w poleceniach.
 
 1. **Witryna.** Otwórz **Witryny**, wybierz **Dodaj witrynę**, wpisz domenę i wybierz **WordPress**.
 
-2. **Twój klucz.** Na zakładce **SSH** tej witryny dodaj swój publiczny klucz SSH. Strona pokaże wtedy polecenie, którym się logujesz.
+2. **Twój klucz.** Na zakładce **SSH** tej witryny dodaj swój publiczny klucz SSH. Strona pokaże potem polecenie, którym się logujesz.
 
 3. **Baza danych.** Utwórz ją na zakładce **Bazy danych**. Zanotuj jej nazwę, użytkownika i hasło, które jest pokazywane tylko raz.
 
@@ -32,7 +32,7 @@ Jeśli witryna ma inny katalog publiczny niż `public`, użyj go w poleceniach.
    define('DISABLE_WP_CRON', true);
    ```
 
-   Potem przejdź na zakładkę **Cron**, wybierz **Wypełnij formularz dla crona WordPressa** i potwierdź zadanie kodem. Co 5 minut wykonuje ono to polecenie:
+   Potem przejdź do zakładki **Cron**, wybierz **Wypełnij formularz dla crona WordPressa** i potwierdź zadanie kodem. Co 5 minut wykonuje ono to polecenie:
 
    ```sh
    php public/wp-cron.php
@@ -70,7 +70,7 @@ Jeśli wtyczka mówi „Could not connect to SMTP host. Failed to connect to ser
 WordPress na każdej stronie pyta bazę danych o to samo. Z [Redisem](redis.md) trzyma odpowiedzi w pamięci. Najbardziej pomaga to tam, gdzie stron nie można przechowywać w całości, na przykład w sklepie albo dla zalogowanych odwiedzających.
 
 1. Na zakładce **Redis** tej witryny wybierz **Dodaj**. Proponowane ustawienia pasują do WordPressa, a potrzebuje on tylko jednego Redisa.
-2. Pod **Użycie w witrynie** rozwiń **WordPress** i skopiuj pokazane wiersze do `public/wp-config.php`, nad komentarz, który mówi, żeby dalej już nic nie zmieniać („stop editing”).
+2. W części **Użycie w witrynie** rozwiń **WordPress** i skopiuj pokazane wiersze do `public/wp-config.php`, nad komentarz, który mówi, żeby dalej już nic nie zmieniać („stop editing”).
 3. Zainstaluj w WordPressie wtyczkę **Redis Object Cache** i wybierz „Enable Object Cache” w jej ustawieniach.
 
 Wtyczka mówi wtedy, że jest połączona. „Flush Cache” opróżnia w niej pamięć podręczną tej witryny i żadnej innej. Zanim usuniesz Redisa z witryny, wyłącz pamięć podręczną we wtyczce i usuń te wiersze.
@@ -85,12 +85,12 @@ Redis trzyma odpowiedzi bazy danych. Pamięć podręczna stron trzyma całe, got
 
 WordPress zaleca rozszerzenie imagick, które nie jest zainstalowane, ale działa bez niego. Aby je dodać, otwórz stronę **PHP**, rozwiń wiersz z liczbą rozszerzeń pod swoją wersją PHP i wybierz **Dodaj** obok imagick. Dostaną je wszystkie witryny z tą wersją. Pytanie przed dodaniem mówi, co to oznacza dla witryny, która przyjmuje pliki od odwiedzających. Rozszerzenie jest bez Ghostscripta: nie powstają wtedy podglądy plików PDF, a na obrazy to nie wpływa.
 
-## Jeśli coś nie działa
+## Gdy coś nie działa
 
 - **WordPress pyta o dane FTP.** Pliki należą do innego użytkownika niż użytkownik witryny. Kopiuj je loginem z zakładki **SSH**, a nie jako administrator serwera.
 - **Przesyłany plik jest za duży.** Limit to **Największy przesyłany plik (MB)** na zakładce **PHP**.
 - **404 albo 403 od nginx.** Katalog publiczny witryny jest pusty albo pliki są w innym, na przykład w `public/wordpress`.
 - **Maile nie dochodzą.** Zobacz [Maile](#mails).
-- **„cURL error 7: Failed to connect to ... port ...: Could not connect to server”.** Wtyczka potrzebuje innej usługi na tym serwerze albo w sieci prywatnej, a nowa witryna nie może się z nią połączyć. Zakładka **Sieć** pokazuje ją pod **Ostatnio odrzucone** i tam na nią zezwalasz, zobacz [Jeśli coś jest odrzucane](sites.md#if-something-is-refused). Sam WordPress niczego tam nie potrzebuje: aktualizacje, wtyczki i testy w Site Health działają bez zmian.
+- **„cURL error 7: Failed to connect to ... port ...: Could not connect to server”.** Wtyczka potrzebuje innej usługi na tym serwerze albo w sieci prywatnej, a nowa witryna nie może się z nią połączyć. Zakładka **Sieć** pokazuje ją w części **Ostatnio odrzucone** i tam możesz na nią zezwolić, zobacz [Gdy coś jest odrzucane](sites.md#if-something-is-refused). Sam WordPress niczego tam nie potrzebuje: aktualizacje, wtyczki i testy w Site Health działają bez zmian.
 - **Wtyczka chce zmienić `.htaccess`.** Taki plik nie ma tu żadnego działania. Jeśli wtyczka proponuje dyrektywy dla nginx, zobacz [Dyrektywy dla nginx](own-settings.md#directives-for-nginx).
 - Wszystko inne jest w logu, zobacz [Logi](logs.md).

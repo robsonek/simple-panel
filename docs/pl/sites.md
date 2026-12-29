@@ -7,7 +7,7 @@ Witryna to domena z własnym katalogiem na serwerze. Każda witryna ma własnego
 1. Skieruj DNS domeny na serwer. Możesz to zrobić także później, ale do tego czasu przeglądarki ostrzegają przed certyfikatem witryny.
 2. Otwórz **Witryny** i wybierz **Dodaj witrynę**.
 3. Wpisz domenę. Dla domeny takiej jak `example.com` panel proponuje, że witryna będzie odpowiadać też pod `www.example.com`. Kolejne nazwy wpisz w polu **Inne nazwy (opcjonalnie)**, które się rozwija.
-4. Wybierz, czym jest witryna (patrz niżej), a potem **Utwórz witrynę**. Wiersz pod rodzajami mówi, którą wersję PHP dostanie witryna i który katalog zobaczą odwiedzający. Rozwiń go, aby to zmienić.
+4. Wybierz, czym jest witryna (zobacz niżej), a potem **Utwórz witrynę**. Wiersz pod rodzajami mówi, którą wersję PHP dostanie witryna i który katalog zobaczą odwiedzający. Rozwiń go, aby to zmienić.
 5. Zakładka **Przegląd** witryny mówi, co zrobić dalej: dodać swój klucz SSH, skopiować pliki i utworzyć bazę danych, jeśli witryna jej potrzebuje.
 
 Nowa witryna ma dostęp do internetu, swoich baz danych i witryn na tym serwerze, a tutaj do niczego więcej. Jeśli jej aplikacja korzysta z czegoś jeszcze na tym serwerze albo w sieci prywatnej, na przykład z serwera poczty lub PostgreSQL, [zezwól na to](#an-application-that-needs-more), zanim ją wypróbujesz.
@@ -17,8 +17,8 @@ Domeny witryny nie można zmienić, bo od niej pochodzą nazwy jej użytkownika 
 ### Rodzaje witryn
 
 - **Aplikacja PHP:** pasuje do większości kodu w PHP.
-- **WordPress:** ustawienia dopasowane do WordPressa. Pliki PHP wśród wgranych plików nigdy się nie uruchamiają. Samego WordPressa panel nie instaluje, patrz [WordPress](wordpress.md).
-- **Laravel:** PHP, które uruchamia się tylko przez `index.php`, patrz [Laravel](laravel.md).
+- **WordPress:** ustawienia dopasowane do WordPressa. Pliki PHP wśród przesłanych plików nigdy się nie uruchamiają. Samego WordPressa panel nie instaluje, zobacz [WordPress](wordpress.md).
+- **Laravel:** PHP, które uruchamia się tylko przez `index.php`, zobacz [Laravel](laravel.md).
 - **Pliki statyczne:** HTML, obrazy i inne pliki. Nic nie jest wykonywane.
 - **Odwrotne proxy:** przekazuje żądania do programu albo do innego serwera.
 
@@ -30,7 +30,7 @@ Serwer WWW nigdy nie wydaje ukrytych plików, takich jak `.env`, ani kodu źród
 
 ### Odwrotne proxy
 
-W polu **Przekazuj żądania do** wpisz, dokąd mają trafiać żądania: protokół, host i port, na przykład `http://127.0.0.1:3000`. WebSockety też działają, a wgrywany plik może mieć do 100 MB.
+W polu **Przekazuj żądania do** wpisz, dokąd mają trafiać żądania: protokół, host i port, na przykład `http://127.0.0.1:3000`. WebSockety też działają, a przesyłany plik może mieć do 100 MB.
 
 Aplikacja na tym serwerze musi działać jako osobna usługa, którą konfigurujesz jako root. PHP, zadania crona, programy i sesje SSH witryny nie mogą wybrać portu, na którym chcą nasłuchiwać: `npm start` albo `npm run dev` kończy się tam błędem `listen EPERM`. Niech aplikacja nasłuchuje pod adresem `127.0.0.1`, na porcie poniżej 32768, bo wyższe system zwykle przydziela dowolnym programom, które o jakiś poproszą. Witryna na tym serwerze, której [sieć jest otwarta](#what-a-site-reaches), może połączyć się z aplikacją bezpośrednio, z pominięciem hasła jej witryny.
 
@@ -61,9 +61,9 @@ Jeśli coś nie działa albo nie ma pewności, określenie dotyczy najgorszego z
 
 W witrynach z PHP panel sprawdza też gniazdo, przez które nginx przekazuje żądania do PHP. Jeśli gniazda brakuje albo zmieniły się jego uprawnienia, ponowne zastosowanie ustawień uruchamia ponownie PHP tej witryny i tworzy gniazdo od nowa. Jeśli w jego miejscu jest inny plik albo katalog ma nieoczekiwane uprawnienia, panel przerywa i prosi o sprawdzenie tego na serwerze.
 
-**Miejsce na dysku** mówi, ile zajmuje witryna, patrz [Co zajmuje miejsce na dysku](server.md#what-takes-space-on-the-disk). Niżej są adresy, katalog publiczny oraz katalogi i użytkownik witryny. Dopóki operacja witryny się nie zakończy, strona czeka na nią, zanim zapyta serwer.
+**Miejsce na dysku** mówi, ile zajmuje witryna, zobacz [Co zajmuje miejsce na dysku](server.md#what-takes-space-on-the-disk). Niżej są adresy, katalog publiczny oraz katalogi i użytkownik witryny. Dopóki operacja witryny się nie zakończy, strona czeka na nią, zanim zapyta serwer.
 
-W sesji SSH witryny polecenie `simple-panel status` pokazuje jej stan bez panelu, patrz [Twoja własna witryna](status.md#your-own-site).
+W sesji SSH witryny polecenie `simple-panel status` pokazuje jej stan bez panelu, zobacz [Twoja własna witryna](status.md#your-own-site).
 
 Jeśli ktoś ręcznie zmienił pliki konfiguracji witryny, panel to pokazuje i nie rusza tych plików. Ale cokolwiek zapiszesz w ustawieniach witryny, zapisuje je od nowa i wtedy te zmiany przepadają. Zmiany, które mają zostać, wpisz jako [własne dyrektywy](own-settings.md#directives-for-nginx).
 
@@ -121,7 +121,7 @@ Hasło nie zatrzymuje:
 
 - Przekierowań, także tych z innych nazw na domenę witryny.
 - Tego, co otwierają [Twoje własne dyrektywy](own-settings.md) nginx, na przykład przez `auth_basic off`.
-- W przypadku odwrotnego proxy: każdego, kto łączy się z aplikacją za nim bezpośrednio. Może to być inna witryna na tym serwerze, której sieć jest otwarta, patrz [Z czym łączy się witryna](#what-a-site-reaches).
+- W przypadku odwrotnego proxy: każdego, kto łączy się z aplikacją za nim bezpośrednio. Może to być inna witryna na tym serwerze, której sieć jest otwarta, zobacz [Z czym łączy się witryna](#what-a-site-reaches).
 
 Dopóki witryna nie ma zaufanego certyfikatu dla wszystkich nazw, odpowiada też przez http i ktoś po drodze może odczytać hasło. Zakładka o tym mówi.
 
@@ -168,7 +168,7 @@ Aplikacja, którą tu przenosisz, może korzystać z usługi uruchomionej przez 
 
 | Z czego korzysta | Na co zezwolić |
 |---|---|
-| Serwer poczty na tym serwerze, jako `localhost` albo `127.0.0.1` | Port 25 tego serwera albo 587, jeśli taki jest w ustawieniach aplikacji. Aplikacja musi sama wysyłać przez SMTP. `mail()` w PHP uruchamia program `sendmail`, a ten z serwera poczty takiego jak Postfix nie działa w witrynie. Patrz [Maile](php.md#mails), [WordPress](wordpress.md#mails) i [Laravel](laravel.md#mails) |
+| Serwer poczty na tym serwerze, jako `localhost` albo `127.0.0.1` | Port 25 tego serwera albo 587, jeśli taki jest w ustawieniach aplikacji. Aplikacja musi sama wysyłać przez SMTP. `mail()` w PHP uruchamia program `sendmail`, a ten z serwera poczty takiego jak Postfix nie działa w witrynie. Zobacz [Maile](php.md#mails), [WordPress](wordpress.md#mails) i [Laravel](laravel.md#mails) |
 | PostgreSQL na tym serwerze | Port 5432 |
 | Redis uruchomiony przez Ciebie | Port 6379. [Redis z panelu](redis.md) niczego nie potrzebuje |
 | Kontener na tym serwerze | Port, który publikuje |
@@ -176,19 +176,19 @@ Aplikacja, którą tu przenosisz, może korzystać z usługi uruchomionej przez 
 | Inna witryna na tym serwerze | Nic, jeśli aplikacja łączy się z nią przez jej domenę |
 | Dostawca poczty, API albo inny serwer w internecie | Nic |
 
-Te adresy są w ustawieniach aplikacji, często w `.env`, `wp-config.php` albo `config.php`. Najczęściej jako pierwszego brakuje maila o zapomnianym haśle, więc wypróbuj właśnie jego. Zakładka pokazuje, co zostało odrzucone, patrz [Jeśli coś jest odrzucane](#if-something-is-refused).
+Te adresy są w ustawieniach aplikacji, często w `.env`, `wp-config.php` albo `config.php`. Najczęściej jako pierwszego brakuje maila o zapomnianym haśle, więc wypróbuj właśnie jego. Zakładka pokazuje, co zostało odrzucone, zobacz [Gdy coś jest odrzucane](#if-something-is-refused).
 
 ### Zamykanie sieci
 
 Zakładka **Sieć** otwartej witryny ma część **Zamknij sieć**. Wymienia ona to, co wtedy przestanie działać: z czym witryna łączyła się w ciągu ostatnich 30 dni albo od uruchomienia serwera, a co zamknięta sieć odrzuca. Wybierz przycisk i przeczytaj pytanie, które mówi też, od kiedy panel ma notatki. Witryna ma potem dostęp tylko do tego co każda zamknięta. Połączenia, które ma w tym momencie z tym, do czego traci dostęp, zostają przerwane. Odwiedzający niczego nie zauważą, chyba że sama witryna potrzebuje czegoś z listy.
 
-Jeśli witryna potrzebuje czegoś z listy, zezwól na to na tej samej zakładce, gdy tylko sieć będzie zamknięta, patrz [Jeśli coś jest odrzucane](#if-something-is-refused). Lista tam zostaje: rozwiń **Używane, gdy sieć była otwarta**. Pole **Zachowaj** może mieć tylko serwer poczty Debiana na tym serwerze, jeśli panel ma pewność, że na jego porcie nie może być nikogo innego. Jeśli je zaznaczysz, maile będą wychodzić bez przerwy. Jeśli do chwili zamknięcia sieci mógł się tam pojawić ktoś inny, zakładka o tym mówi i zachowuje Twoje zaznaczenie.
+Jeśli witryna potrzebuje czegoś z listy, zezwól na to na tej samej zakładce, gdy tylko sieć będzie zamknięta, zobacz [Gdy coś jest odrzucane](#if-something-is-refused). Lista tam zostaje: rozwiń **Używane, gdy sieć była otwarta**. Pole **Zachowaj** może mieć tylko serwer poczty Debiana na tym serwerze, jeśli panel ma pewność, że na jego porcie nie może być nikogo innego. Jeśli je zaznaczysz, maile będą wychodzić bez przerwy. Jeśli do chwili zamknięcia sieci mógł się tam pojawić ktoś inny, zakładka o tym mówi i zachowuje Twoje zaznaczenie.
 
 Na tę listę trafia wszystko, co działa w witrynie, także to, co robi ktoś, kto się do niej włamał. Pozycja na liście nie znaczy więc, że witryna tego potrzebuje. Może na niej brakować zadania, które działa raz w miesiącu, zwłaszcza niedługo po ponownym uruchomieniu serwera. Jeśli lista była kiedyś pełna albo jest za długa, żeby ją pokazać, zakładka o tym mówi: wtedy być może ktoś rozgląda się w witrynie.
 
 Jeśli nie masz pewności, z czego witryna korzysta, zamknij jej sieć wtedy, gdy możesz potem wszystko wypróbować: niech wyśle maila, na przykład o zapomnianym haśle, i otwórz podstrony, które potrzebują innej usługi.
 
-### Jeśli coś jest odrzucane
+### Gdy coś jest odrzucane
 
 Zakładka pokazuje to przez siedem dni albo do ponownego uruchomienia serwera, w części **Ostatnio odrzucone**. Każdy wiersz mówi, z czym witryna próbowała się połączyć, kto jest tam dziś, na ile panel to wie, i kiedy odrzucono to pierwszy raz. Dopóki wszystko w witrynie działa, nic nie musisz robić. W przeciwnym razie:
 
@@ -233,14 +233,14 @@ Witryna może mieć 20 wyjątków. Zanim panel na coś zezwoli, prosi o kod, bo 
 
 Serwer może mieć inne ustawienia niż panel co do sieci, aplikacji za odwrotnym proxy albo tego, czy witryna jest włączona, na przykład dlatego, że zmiana czeka na swoją kolej albo się nie udała. Zakładka mówi o tym wtedy na górze i pokazuje jedne i drugie. Obowiązuje to, co ma serwer. Przy wyjątku, który jest tylko w jednym z tych miejsc, jest to napisane, a formularze pokazują to, co ma panel. Każda zmiana na tej zakładce wprowadza na serwer wszystkie ustawienia witryny, więc pytanie przed nią wymienia też, co jeszcze się przez to zmieni. Jeśli ustawienia panelu otworzyłyby coś, co serwer teraz odrzuca, panel przed ich zastosowaniem prosi o kod, także gdy zmieniasz coś innego, na przykład limity PHP. Tak samo robi, gdy nie może w tej chwili ustalić, co ma serwer.
 
-## Jeśli witryna nie działa
+## Gdy witryna nie działa
 
 - **404 Not Found albo 403 Forbidden.** Katalog publiczny jest pusty albo pliki są w innym. Zakładka **Przegląd** mówi, który to katalog.
-- **500 albo pusta strona.** Błędy PHP są na zakładce **Logi**, patrz [Logi](logs.md).
+- **500 albo pusta strona.** Błędy PHP są na zakładce **Logi**, zobacz [Logi](logs.md).
 - **502 Bad Gateway.** PHP albo program za odwrotnym proxy nie odpowiada. Strona **Serwer** pokazuje, czy PHP witryny działa.
 - **503.** Witryna jest wyłączona albo dostaje zbyt wiele żądań naraz.
-- **W jej logu jest „Connection refused” albo „Could not connect to server”.** Jeśli jej sieć jest zamknięta, patrz [Jeśli coś jest odrzucane](#if-something-is-refused). W przeciwnym razie nie działa usługa, której witryna potrzebuje.
-- **Przeglądarka ostrzega przed certyfikatem.** Patrz [Jeśli certyfikat się nie pojawia](certificates.md#if-no-certificate-comes).
-- **Wgrywany plik jest za duży.** Limit jest na zakładce **PHP**.
-- **Po wielu wdrożeniach witryna działa wolniej.** Każde wdrożenie musi kończyć się poleceniem `simple-panel site reload`, patrz [Wdrożenia](deployment.md#why-the-reload-comes-last).
-- **Wcześniej działała.** Wróć do kopii zapasowej, patrz [Jedna witryna jest zepsuta](recovery.md#one-site-is-broken).
+- **W jej logu jest „Connection refused” albo „Could not connect to server”.** Jeśli jej sieć jest zamknięta, zobacz [Gdy coś jest odrzucane](#if-something-is-refused). W przeciwnym razie nie działa usługa, której witryna potrzebuje.
+- **Przeglądarka ostrzega przed certyfikatem.** Zobacz [Gdy certyfikat się nie pojawia](certificates.md#if-no-certificate-comes).
+- **Przesyłany plik jest za duży.** Limit jest na zakładce **PHP**.
+- **Po wielu wdrożeniach witryna działa wolniej.** Każde wdrożenie musi kończyć się poleceniem `simple-panel site reload`, zobacz [Wdrożenia](deployment.md#why-the-reload-comes-last).
+- **Wcześniej działała.** Wróć do kopii zapasowej, zobacz [Jedna witryna jest zepsuta](recovery.md#one-site-is-broken).

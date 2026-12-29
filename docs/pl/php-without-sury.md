@@ -2,7 +2,7 @@
 
 PHP wszystkich witryn pochodzi z [packages.sury.org](https://packages.sury.org/php/), bo tam jest kilka wersji obok siebie. Sam Debian 13 ma tylko PHP 8.4, które dostaje aktualizacje bezpieczeństwa od Debiana. Ta strona opisuje, jak na nie przejść, jeśli Sury przestanie działać na dobre.
 
-**Tą drogą może pójść tylko witryna, która działa z PHP 8.4.** Nowy serwer i nowa witryna zaczynają od PHP 8.5, którego Debian 13 nie ma, więc taka witryna musi najpierw wrócić do 8.4, a jej kod musi z nim działać. Jeśli to wyjście awaryjne jest dla którejś witryny ważne, wybierz dla niej 8.4 już teraz, gdy wszystko działa: zainstaluj 8.4 na stronie **PHP**, jeśli go tam nie ma, i wybierz je przy dodawaniu witryny albo pod **Ustawienia**. PHP 8.4 dostaje poprawki do końca 2028 roku.
+**Tą drogą może pójść tylko witryna, która działa z PHP 8.4.** Nowy serwer i nowa witryna zaczynają od PHP 8.5, którego Debian 13 nie ma, więc taka witryna musi najpierw wrócić do 8.4, a jej kod musi z nim działać. Jeśli to wyjście awaryjne jest dla którejś witryny ważne, wybierz dla niej 8.4 już teraz, gdy wszystko działa: zainstaluj 8.4 na stronie **PHP**, jeśli go tam nie ma, i wybierz je przy dodawaniu witryny albo na zakładce **Ustawienia**. PHP 8.4 dostaje poprawki do końca 2028 roku.
 
 **Przede wszystkim: nic się nie psuje, jeśli z Sury nie można się połączyć.** Zainstalowane PHP działa dalej. Nie dostaje tylko aktualizacji i nie można zainstalować innej wersji. Mówi o tym strona **Serwer**. Zanim zrobisz cokolwiek z tego, co jest niżej, poczekaj kilka dni.
 
@@ -18,7 +18,7 @@ PHP wszystkich witryn pochodzi z [packages.sury.org](https://packages.sury.org/p
 
 1. Zrób kopię zapasową: `sudo simple-panel backup run`
 
-2. W panelu wybierz PHP 8.4 dla każdej witryny pod **Ustawienia** i obejrzyj każdą z nich. Strona **PHP** pokazuje, które witryny używają których wersji. Jeśli nie ma na niej 8.4, zainstaluj je teraz, dopóki Sury jeszcze działa; jeśli już nie działa, zobacz [niżej](#if-php-84-is-not-installed). Potem usuń na stronie **PHP** wszystkie inne wersje.
+2. W panelu wybierz PHP 8.4 dla każdej witryny na zakładce **Ustawienia** i obejrzyj każdą z nich. Strona **PHP** pokazuje, które witryny używają których wersji. Jeśli nie ma na niej 8.4, zainstaluj je teraz, dopóki Sury jeszcze działa; jeśli już nie działa, zobacz [niżej](#if-php-84-is-not-installed). Potem usuń na stronie **PHP** wszystkie inne wersje.
 
 3. Wyłącz źródło Sury i upewnij się, że pozostałe działają:
 

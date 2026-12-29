@@ -21,7 +21,7 @@ Witryna może mieć 10 programów. Dzielą one jej pamięć z PHP, zadaniami cro
 
 Program czyta swój kod raz, przy uruchomieniu. Po zmianie kodu musi uruchomić się ponownie:
 
-- **Po wdrożeniu:** na końcu wykonuje się `simple-panel site reload`, które uruchamia ponownie także programy witryny, patrz [Wdrożenia](deployment.md#why-the-reload-comes-last).
+- **Po wdrożeniu:** na końcu wykonuje się `simple-panel site reload`, które uruchamia ponownie także programy witryny, zobacz [Wdrożenia](deployment.md#why-the-reload-comes-last).
 - **Ręcznie:** wykonaj `simple-panel site reload` w sesji SSH albo `simple-panel program restart` z nazwą, jeśli chodzi o jeden program, albo wybierz **Uruchom ponownie** na stronie programu. Jeśli program właśnie pracuje, panel najpierw pyta i mówi, ile czasu ma on na dokończenie.
 
 Aktualizacja PHP i zmiana wersji PHP witryny też uruchamiają programy ponownie.
@@ -56,7 +56,7 @@ Co warto o tym wiedzieć:
 
 - **Praca nie ma limitu czasu.** `stop` i `restart` czekają tak długo, jak trzeba, i mówią o tym. Jeśli przerwiesz je przez Ctrl-C, program i tak dokończy pracę. Po `stop` będzie potem stać, a po `restart` uruchomi się ponownie. Tylko jeśli przerwiesz `restart` w ciągu pierwszych dwóch sekund, może się jeszcze nie zacząć i wtedy nic się nie stanie.
 - **Wstrzymanie trwa, dopóki ktoś go nie zakończy,** także mimo `simple-panel site reload`, zmiany polecenia, ponownego uruchomienia serwera i aktualizacji panelu. Skrypt, który je zaczyna, musi więc je też zakończyć, również wtedy, gdy coś po drodze się nie uda.
-- **Panel to pokazuje:** program ma stan „Wstrzymany”, a na pulpicie i w przeglądzie witryny jest ostrzeżenie. **Uruchom ponownie** na jego stronie kończy wstrzymanie i uruchamia program. To wymaga kodu, bo wdrożenie może jeszcze trwać.
+- **Panel to pokazuje:** program ma stan „Wstrzymany”, a na pulpicie i na zakładce Przegląd witryny jest ostrzeżenie. **Uruchom ponownie** na jego stronie kończy wstrzymanie i uruchamia program. To wymaga kodu, bo wdrożenie może jeszcze trwać.
 - **To, co włączasz w panelu, nie jest wstrzymane,** nawet jeśli było wstrzymane przed wyłączeniem.
 
 Jeśli któreś z tych poleceń mówi, że program został uruchomiony przed aktualizacją panelu, wykonaj raz `simple-panel site reload`. Dotyczy to programów, które działają nieprzerwanie od wersji panelu starszej niż 0.4.
@@ -91,19 +91,19 @@ Nie ma znaczenia, jak polecenie uruchamia program. Po `cd current &&`, gdy za ni
 Jeśli pasuje kilka naraz, najgorszy jest pierwszy, a obok niego jest to, jak program działa, na przykład „Inne ustawienia, Działa”.
 
 - **„Działa”:** wszystko jest w porządku. Wiersz poniżej mówi, czy program zakończył się sam albo z błędem, licząc od uruchomienia serwera albo od chwili, gdy ktoś uruchomił go w panelu ponownie lub zmienił.
-- **„Uruchomiony ponownie”:** przed chwilą sam się zakończył i znowu działa. Patrz „Za chwilę uruchomi się ponownie”.
+- **„Uruchomiony ponownie”:** przed chwilą sam się zakończył i znowu działa. Zobacz „Za chwilę uruchomi się ponownie”.
 - **„Działa znowu po błędzie” albo „Kończył się błędem”:** w ciągu ostatniej godziny zakończył się błędem raz albo ma na koncie kilka błędów, które mogą być równie świeże: serwer wie tylko, kiedy program zakończył się ostatnio, także jeśli było to bez błędu. Jeśli ta liczba rośnie, sprawdź, co program wypisał: prowadzi do tego **Pokaż**.
-- **„Kończy pracę”:** patrz wyżej.
+- **„Kończy pracę”:** zobacz wyżej.
 - **„Za chwilę uruchomi się ponownie”:** zakończył się. Program, który co jakiś czas sam się kończy, na przykład `queue:work --max-time=3600`, ma ten stan przez sekundę. Jeśli kończy się zaraz po każdym uruchomieniu, przerwy wydłużają się do minuty: nie ma wtedy nic do zrobienia albo nie jest programem, który działa cały czas.
-- **„Nie daje się uruchomić”:** co najmniej trzy razy z rzędu zakończył się błędem zaraz po uruchomieniu albo serwer w ogóle nie może go uruchomić. Mówią o tym też przegląd witryny i pulpit. Serwer próbuje dalej raz na minutę, więc program wróci sam, gdy zniknie przyczyna.
-- **„Wstrzymany”:** witryna zatrzymała go poleceniem `simple-panel program stop`, patrz [Wstrzymywanie programu z witryny](#pausing-a-program-from-the-site). Jeśli nie trwa żadne wdrożenie, ktoś zapomniał uruchomić go znowu i nikt nie robi tego, co do niego należy. **Uruchom ponownie** to kończy.
+- **„Nie daje się uruchomić”:** co najmniej trzy razy z rzędu zakończył się błędem zaraz po uruchomieniu albo serwer w ogóle nie może go uruchomić. Mówią o tym też zakładka Przegląd i pulpit. Serwer próbuje dalej raz na minutę, więc program wróci sam, gdy zniknie przyczyna.
+- **„Wstrzymany”:** witryna zatrzymała go poleceniem `simple-panel program stop`, zobacz [Wstrzymywanie programu z witryny](#pausing-a-program-from-the-site). Jeśli nie trwa żadne wdrożenie, ktoś zapomniał uruchomić go znowu i nikt nie robi tego, co do niego należy. **Uruchom ponownie** to kończy.
 - **„Teraz nie wiadomo”:** program jest, ale panel nie może stwierdzić, czy pracuje, czy jest wstrzymany, bo nie da się odczytać tego, co witryna o tym zapisała. Zwykle mija to po chwili. Jeśli nie minie, wybierz **Uruchom ponownie**.
 - **„Wyłączony”:** program jest wyłączony w panelu albo wyłączona jest cała witryna.
 - **„Nie działa”:** ktoś zatrzymał go na serwerze. **Uruchom ponownie** przywraca go do działania.
 - **„Zatrzymany na czas przywracania”:** witryna jest właśnie [przywracana](backups.md#restoring-a-site) albo jej przywracanie zostało przerwane. Program uruchomi się znowu sam, gdy to się zakończy albo zostanie cofnięte.
 - **„Nieusunięty”:** miał zostać usunięty, ale to się nie udało i może nadal działać. Usuń go ponownie.
 - **„Zmiana w toku”, „Usuwanie” albo „Nie wiadomo”:** operacja jeszcze trwa albo witryna została przywrócona i jej ustawień jeszcze nie ma.
-- **„Inne ustawienia”, „Zmiana niedokończona” albo „Nie ma na serwerze”:** patrz [Gdy panel i serwer się różnią](#if-the-panel-and-the-server-differ).
+- **„Inne ustawienia”, „Zmiana niedokończona” albo „Nie ma na serwerze”:** zobacz [Gdy panel i serwer się różnią](#if-the-panel-and-the-server-differ).
 
 ## Co wypisał program
 
@@ -117,7 +117,7 @@ Jeśli pasuje kilka naraz, najgorszy jest pierwszy, a obok niego jest to, jak pr
 - **Gdy odznaczysz Włączony,** program dokończy pracę i pozostanie wyłączony.
 - **Usuń** zatrzymuje program i usuwa go razem z logiem. To też wymaga kodu.
 
-Jest jeden wyjątek. To, co stosuje ustawienia całej witryny, na przykład **Zastosuj ponownie ustawienia** w jej przeglądzie albo zmiana na zakładce **PHP**, nie pyta o kod z powodu programów. Uruchamia jednak także program, który ktoś zatrzymał na serwerze, i dokańcza przerwaną zmianę programu. Zawsze jest to polecenie, które zostało już wcześniej potwierdzone.
+Jest jeden wyjątek. To, co stosuje ustawienia całej witryny, na przykład **Zastosuj ponownie ustawienia** na zakładce Przegląd albo zmiana na zakładce **PHP**, nie pyta o kod z powodu programów. Uruchamia jednak także program, który ktoś zatrzymał na serwerze, i dokańcza przerwaną zmianę programu. Zawsze jest to polecenie, które zostało już wcześniej potwierdzone.
 
 Nazwy nie można zmienić. Dodaj program pod inną nazwą i usuń poprzedni.
 
@@ -155,5 +155,5 @@ sudo systemctl restart --no-block --job-mode=ignore-dependencies sp-program-USER
 - **„sygnałem SIGKILL”:** zajął za dużo pamięci. Dzielą ją wszystkie programy, PHP, zadania crona i Redis witryny.
 - **Nadal robi to, co stary kod:** jeszcze nie uruchomił się ponownie. Jego strona mówi, od kiedy działa. Wykonaj `simple-panel site reload`. Jeśli to polecenie go nie wymienia, na jego stronie nie jest zaznaczone **Uruchamiaj ponownie, gdy pojawi się nowy kod**.
 - **Nic nie robi, a panel nie pokazuje błędu:** być może witryna go wstrzymała. Mówi o tym jego strona, a także `simple-panel program list` w sesji SSH.
-- **Zadanie z kolejki wykonuje się dwa razy albo zostaje przerwane po minucie:** to ustawienie projektu, patrz [Zadania, które trwają długo](laravel.md#jobs-that-take-long).
+- **Zadanie z kolejki wykonuje się dwa razy albo zostaje przerwane po minucie:** to ustawienie projektu, zobacz [Zadania, które trwają długo](laravel.md#jobs-that-take-long).
 - **Program i zadanie crona robią to samo:** zakładka mówi o tym, jeśli oba obsługują kolejkę Laravela. Gdy program już działa, [wyłącz zadanie crona i usuń je, gdy skończy](laravel.md#if-a-cron-job-does-the-queue-so-far).

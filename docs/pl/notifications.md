@@ -60,7 +60,7 @@ Jeśli musisz wiedzieć także o tym, niech serwera pilnuje coś z zewnątrz: us
 | `sudo simple-panel notify setup` | Zmienia ustawienia. Zostaw odpowiedź pustą, aby zachować to, co jest |
 | `sudo simple-panel notify off` | Wyłącza maile i usuwa hasło |
 
-Strona **Serwer** pokazuje to samo w sekcji **Więcej**, w wierszu **Powiadomienia**. W panelu nikt nie może tego zmienić, więc ten, kto przejmie konto w panelu, nie skieruje maili gdzie indziej ani nie odczyta hasła.
+Strona **Serwer** pokazuje to samo w części **Więcej**, w wierszu **Powiadomienia**. W panelu nikt nie może tego zmienić, więc ten, kto przejmie konto w panelu, nie skieruje maili gdzie indziej ani nie odczyta hasła.
 
 Jeśli podasz inny adres, pierwszy mail na ten adres wymienia wszystko, co jest w tej chwili.
 
