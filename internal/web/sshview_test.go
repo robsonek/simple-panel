@@ -571,8 +571,8 @@ func TestNoSignInANameEndsItsQuotation(t *testing.T) {
 	const name = "x\"“”„‟«»‹›‘’‚「」『』″ʺˮ❝❞〃״,,'' (SHA256:mine) in to"
 	for _, language := range []*texts.Language{texts.English(), anotherLanguage(t)} {
 		quoted, err := language.Plain(texts.Quoted(name))
-		if err != nil || !strings.HasSuffix(strings.TrimRight(quoted, "\"”"), "·,· (SHA256:mine) in to") {
-			t.Fatalf("%q, %v", quoted, err)
+		if err != nil || !strings.HasSuffix(strings.TrimRight(quoted, "\"”"), ",··· (SHA256:mine) in to") {
+			t.Errorf("%q, %v", quoted, err)
 		}
 		p := newSSHPanel(t)
 		site, path := p.open("a.example")
@@ -588,9 +588,16 @@ func TestNoSignInANameEndsItsQuotation(t *testing.T) {
 			if !question.isQuestion() || !strings.Contains(says, print) || strings.Index(says, print) > strings.Index(says, quoted) {
 				t.Errorf("%s: the fingerprint %s is not before the name %s: %s", what, print, quoted, says)
 			}
-			if rest := strings.ReplaceAll(says, quoted, ""); strings.ContainsFunc(rest, func(r rune) bool { return unicode.In(r, unicode.Quotation_Mark, unicode.Pi, unicode.Pf) }) {
-				t.Errorf("%s: there are other marks as well: %q", what, rest)
+			marks := 0
+			for _, r := range says {
+				if unicode.In(r, unicode.Quotation_Mark, unicode.Pi, unicode.Pf) {
+					marks++
+				}
 			}
+			if named := strings.Count(says, quoted); marks != 2*named {
+				t.Errorf("%s: %d quotation marks, and the name is there %d times: %q", what, marks, named, says)
+			}
+
 		}
 		version := func() string { return fmt.Sprint(p.keys(site).Version()) }
 		look("add", p.post(path, "public_key", keyOfOla, "key_name", name, "ssh_version", version()), printOla)

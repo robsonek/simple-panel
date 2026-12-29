@@ -32,7 +32,9 @@ func polish(t *testing.T) *texts.Language {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files["pl/translated.json"] = &fstest.MapFile{Data: notes}
+	// One English text has got another key since, which nobody has done here.
+	files["pl/translated.json"] = &fstest.MapFile{Data: []byte(strings.Replace(string(notes), "common.continue", "common.go_on", 1))}
+	files["pl/common.json"].Data = []byte(strings.Replace(string(files["pl/common.json"].Data), "continue", "go_on", 1))
 	l, err := texts.Open(files, "pl")
 	if err != nil {
 		t.Fatal(err)
@@ -240,6 +242,7 @@ func TestATranslationIsComparedWithTheEnglishPage(t *testing.T) {
 	for change, want := range map[string]string{
 		"":                                      "the link to b.md is there 2 times, and in English 1 times",
 		", **[b i więcej](b.md)**=>":            "",
+		"**Anuluj**=>**Anuluj** i **Dalej**":    "",
 		"**Anuluj**=>Anuluj":                    "names **Cancel** of the panel, which is **Anuluj** there",
 		"**Anuluj**=>**Cancel**":                "nothing with the name **Cancel**",
 		"**małe**=>**Duże**":                    "nothing with the name **Duże**",
@@ -266,8 +269,8 @@ func TestATranslationIsComparedWithTheEnglishPage(t *testing.T) {
 			t.Fatal(err)
 		}
 		switch {
-		case want == "" && len(p.Wrong) > 0:
-			t.Errorf("%q: %v", change, p.Wrong)
+		case want == "" && (len(p.Wrong) > 0 || !strings.Contains(inOneLine(p.Hints), "nothing with the name **Zebrze**")):
+			t.Errorf("%q: %v, and as a hint %v", change, p.Wrong, p.Hints)
 		case want != "" && !slices.ContainsFunc(p.Wrong, func(m *Mistake) bool { return m.File == "a.md" && strings.Contains(m.Error(), want) }):
 			t.Errorf("%q: %v, want %q", change, p.Wrong, want)
 		}

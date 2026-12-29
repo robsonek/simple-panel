@@ -151,8 +151,8 @@ func Sentences(all ...Text) Text { return join(sentences, all) }
 // Lines is Sentences with each text on a line of its own.
 func Lines(all ...Text) Text { return join(lines, all) }
 
-// Point is Sentences for one point of a list within Lines, such as the question before a code: "- Stays: its settings." What
-// is before its first colon is its title.
+// Point is Sentences for one point of a list within Lines, such as the question before a code: "- Stays: its settings." Its
+// title is the bold one with which its text in the file begins, and no colon in a value makes one, see title.
 func Point(all ...Text) Text { return point{Sentences(all...)} }
 
 type point struct{ of Text }
@@ -287,7 +287,7 @@ type Language struct {
 	lacks                   []string
 	notes                   map[string]string // of notesFile
 	gone, outdated, unnoted []string
-	aside                   map[string]*entry // the translations of outdated and unnoted, which no page shows
+	aside                   map[string]*entry // translations that no page shows, see Words
 	between                 map[separator]string
 }
 
