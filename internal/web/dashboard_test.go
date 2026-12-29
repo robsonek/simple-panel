@@ -195,10 +195,10 @@ func TestTheDashboardWarns(t *testing.T) {
 			p.backups.Hours = 6
 			p.status.Started = p.time.Add(-13 * time.Hour)
 			p.backups.Places[0].LastSuccess, p.backups.Places[0].LastRun = time.Time{}, time.Time{}
-		}, "/backups", []string{"more than 12 hours", "no backup was ever made"}},
+		}, "/backups", []string{"more than 12 hours", "no backup of everything has ended here"}},
 		{"never a backup", func(p *serverPanel, _ store.Site) {
 			p.backups.Places[0].LastSuccess, p.backups.Places[0].LastRun = time.Time{}, time.Time{}
-		}, "/backups", []string{"no backup was ever made"}},
+		}, "/backups", []string{"no backup of everything has ended here"}},
 		{"failed backup", func(p *serverPanel, _ store.Site) { p.backups.Places[1].Error = "the bucket is gone" }, "/backups", []string{"Remote", "the bucket is gone"}},
 		{"damaged backup", func(p *serverPanel, _ store.Site) { p.backups.Places[1].CheckError = "pack 12 is damaged" }, "/backups", []string{"pack 12 is damaged"}},
 		{"nothing expires", func(p *serverPanel, _ store.Site) { p.backups.Places[1].ExpiryError = "the clock is wrong" }, "/backups", []string{"Remote", "no old one is deleted", "the clock is wrong."}},
@@ -495,13 +495,14 @@ func (p *serverPanel) submitApply(site store.Site) {
 
 func TestTheDashboardLooksAtTheWaysIn(t *testing.T) {
 	for want, change := range map[string]func(*serverPanel){
-		"This server has no firewall":                    func(p *serverPanel) { p.firewall = api.FirewallStatus{} },
-		"The firewall is off":                            func(p *serverPanel) { p.firewall.Active = false },
-		"The firewall lets in whatever no rule is about": func(p *serverPanel) { p.firewall.Incoming = "allow" },
-		"No SSH server runs":                             func(p *serverPanel) { p.status.SSH.Down = true },
-		"it has not read them since What it accepts":     func(p *serverPanel) { p.status.SSH.Stale = true },
-		"Do not have it read them yet":                   func(p *serverPanel) { p.status.SSH.Stale, p.status.SSH.OtherPort = true, true },
-		"Nobody can log in to a.example over SSH":        func(p *serverPanel) { p.status.SSH.ShutOut = []ident.Domain{domain("a.example")} },
+		"This server has no firewall":                                   func(p *serverPanel) { p.firewall = api.FirewallStatus{} },
+		"The firewall is off":                                           func(p *serverPanel) { p.firewall.Active = false },
+		"The firewall lets in whatever no rule is about":                func(p *serverPanel) { p.firewall.Incoming = "allow" },
+		"what the firewall does with connections that no rule is about": func(p *serverPanel) { p.firewall.Incoming = "" },
+		"No SSH server runs":                                            func(p *serverPanel) { p.status.SSH.Down = true },
+		"it has not read them since What it accepts":                    func(p *serverPanel) { p.status.SSH.Stale = true },
+		"Do not have it read them yet":                                  func(p *serverPanel) { p.status.SSH.Stale, p.status.SSH.OtherPort = true, true },
+		"Nobody can log in to a.example over SSH":                       func(p *serverPanel) { p.status.SSH.ShutOut = []ident.Domain{domain("a.example")} },
 	} {
 		p := newServerPanel(t)
 		if page := p.get("/"); strings.Contains(page.text(), want) || !strings.Contains(page.text(), "is in order") {

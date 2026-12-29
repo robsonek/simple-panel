@@ -518,6 +518,20 @@ func TestRemovingAnSSHKeyEndsSessions(t *testing.T) {
 	if status := s.keysStatus(spec); len(status.Keys) != 0 || status.Problem != "" {
 		t.Errorf("status %+v", status)
 	}
+	// Somebody has deleted the line of a key by hand. That ended nothing, and whoever deletes the key in the panel wants it to.
+	s.mustApplyKeys(spec, ola)
+	s.reset()
+	req := api.SSHKeysApply{Site: spec.Domain, User: spec.User, Keys: []api.SSHKey{ola}, Remove: []string{jan.Key.Fingerprint()}}
+	if _, err := s.applySSHKeys(t.Context(), req, func(string) {}); err != nil || !slices.Contains(s.lines(), stop) || len(s.keysStatus(spec).Keys) != 1 {
+		t.Errorf("a key that is gone already: %v, %q", err, s.lines())
+	}
+	s.reset()
+	req.Remove = []string{}
+	if _, err := s.applySSHKeys(t.Context(), req, func(string) {}); err != nil || slices.Contains(s.lines(), stop) {
+		t.Errorf("no key goes: %v, %q", err, s.lines())
+	}
+	s.mustApplyKeys(spec)
+
 	// Repeated after an interruption, it still makes sure of all of it.
 	s.reset()
 	s.mustApplyKeys(spec)
@@ -758,6 +772,44 @@ func TestSSHKeysStatusTellsWhatIsMissing(t *testing.T) {
 	}
 	if status, err := s.sshKeysStatus(t.Context(), api.SiteRef{Domain: domain(t, "none.test")}, nil); err != nil || len(status.Keys) > 0 {
 		t.Errorf("status of no site: %+v, %v", status, err)
+	}
+}
+
+// Whoever has just thrown somebody out has to know if he may still be in, also if others keep their keys, and whatever else is wrong.
+func TestSessionsThatDidNotEndAreSaid(t *testing.T) {
+	const says = "SSH sessions of a removed key may still be open. Apply the keys again to end them."
+	s := newSSHServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	ola := siteKey(t, "Ola", keyOfOla)
+	s.mustApplyKeys(spec, ola, siteKey(t, "Jan", keyOfJan))
+	s.fail[systemctl+" stop user-20000.slice"] = "no"
+	if _, err := s.applyKeys(spec, ola); err == nil {
+		t.Fatal("this test needs sessions that do not end")
+	}
+	if status := s.keysStatus(spec); status.Problem != says || !status.Repairable || status.Closed || len(status.Keys) != 1 {
+		t.Errorf("%+v", status)
+	}
+	s.write(siteDropIn, "# edited\n")
+	if status := s.keysStatus(spec); !strings.HasPrefix(status.Problem, says+" "+siteDropIn+" was changed") || !status.Repairable {
+		t.Errorf("and another problem: %+v", status)
+	}
+	clear(s.fail)
+	s.mustApplyKeys(spec, ola)
+	if status := s.keysStatus(spec); status.Problem != "" {
+		t.Errorf("applied again: %+v", status)
+	}
+	// With a key, a session is what it is for.
+	s.write("/proc/4242/status", "Name:\tbash\nState:\tS (sleeping)\nUid:\t20000\t20000\t20000\t20000\n")
+	s.write("/proc/4242/cgroup", "0::/user.slice/user-20000.slice/session-1.scope\n")
+	if status := s.keysStatus(spec); status.Problem != "" {
+		t.Errorf("somebody works: %+v", status)
+	}
+	// A key of an authority is more than one key.
+	path := "/etc/ssh/authorized_keys.d/" + spec.User.String()
+	s.write(path, s.read(path)+"cert-authority "+keyOfJan+" ca\n")
+	if keys := s.keysStatus(spec).Keys; len(keys) != 2 || keys[1].Name != "ca (an authority, which lets in every key that it has signed) (written by hand)" {
+		t.Errorf("%+v", keys)
 	}
 }
 
@@ -1510,6 +1562,79 @@ func TestKeysNeedAnSSHServerThatKnowsTheSites(t *testing.T) {
 	}
 	if status := s.keysStatus(spec); !strings.Contains(status.Problem, "no SSH server is running") || status.Repairable {
 		t.Errorf("status %+v", status)
+	}
+}
+
+// Without a key, "nobody can log in" has to be certain: a site can write keys of its own, which an sshd without its rules takes.
+func TestNobodyCanLogInToASiteWithoutAKey(t *testing.T) {
+	unread := func(s *sshServer) { // sshd has started without the drop-in, which came back
+		content := s.read(sshDropIn)
+		s.mustRemove(sshDropIn)
+		s.readSSH()
+		time.Sleep(20 * time.Millisecond)
+		s.write(sshDropIn, content)
+		s.back = time.Now()
+	}
+	for name, tt := range map[string]struct {
+		change  func(s *sshServer, spec api.SiteSpec)
+		problem string // or it is Closed
+		mends   bool
+	}{
+		"all is well":     {func(*sshServer, api.SiteSpec) {}, "", false},
+		"no rules":        {func(s *sshServer, _ api.SiteSpec) { s.mustRemove(sshDropIn); s.readSSH() }, "So it is not certain that nobody can log in", false},
+		"rules not read":  {func(s *sshServer, _ api.SiteSpec) { unread(s) }, "may not have read its configuration for sites", false},
+		"so it is closed": {func(s *sshServer, spec api.SiteSpec) { unread(s); s.setExpiryOf(spec.User.String(), closedDay) }, "", false},
+		"sessions left": {func(s *sshServer, spec api.SiteSpec) {
+			if err := s.mark(sshSessionsMarker(spec.User.String()), markApply); err != nil {
+				t.Fatal(err)
+			}
+		}, "SSH sessions of a removed key may still be open", true},
+		"sessions left and no rules": {func(s *sshServer, spec api.SiteSpec) {
+			s.mustRemove(sshDropIn)
+			s.readSSH()
+			if err := s.mark(sshSessionsMarker(spec.User.String()), markApply); err != nil {
+				t.Fatal(err)
+			}
+		}, "Apply the keys again to end them. " + sshDropIn, true},
+		"somebody is in": {func(s *sshServer, _ api.SiteSpec) {
+			s.write("/proc/4242/status", "Name:\tbash\nState:\tS (sleeping)\nUid:\t20000\t20000\t20000\t20000\n")
+			s.write("/proc/4242/cgroup", "0::/user.slice/user-20000.slice/session-1.scope\n")
+		}, "Somebody is still in over SSH", true},
+		"only PHP runs": {func(s *sshServer, _ api.SiteSpec) {
+			s.write("/proc/4242/status", "Name:\tphp\nState:\tS (sleeping)\nUid:\t20000\t20000\t20000\t20000\n")
+			s.write("/proc/4242/cgroup", "0::/simple-panel.slice/x.service\n")
+		}, "", false},
+		"closed from a day on that has not come": {func(s *sshServer, spec api.SiteSpec) { unread(s); s.setExpiryOf(spec.User.String(), "40000") },
+			"may not have read its configuration for sites", false},
+	} {
+		s := newSSHServer(t)
+		spec := staticSite(t, "a.test")
+		s.apply(spec)
+		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+		if status := s.keysStatus(spec); status.Closed {
+			t.Errorf("%s: closed with a key: %+v", name, status)
+		}
+		s.mustApplyKeys(spec)
+		tt.change(s, spec)
+		if status := s.keysStatus(spec); status.Closed != (tt.problem == "") || !strings.Contains(status.Problem, tt.problem) || status.Closed && status.Problem != "" || status.Repairable != tt.mends {
+			t.Errorf("%s: %+v", name, status)
+		}
+		if tt.mends && name == "sessions left" {
+			s.mustApplyKeys(spec)
+			if status := s.keysStatus(spec); !status.Closed {
+				t.Errorf("%s, after applying the keys: %+v", name, status)
+			}
+		}
+	}
+	s := newSSHServer(t)
+	if status, err := s.sshKeysStatus(t.Context(), api.SiteRef{Domain: domain(t, "none.test")}, nil); err != nil || status.Closed {
+		t.Errorf("no site: %+v, %v", status, err)
+	}
+	spec := staticSite(t, "a.test")
+	s.apply(spec)
+	s.mustRemove("/etc/shadow")
+	if status, err := s.sshKeysStatus(t.Context(), api.SiteRef{Domain: spec.Domain}, nil); err == nil || status.Closed {
+		t.Errorf("what cannot be read is no proof: %+v, %v", status, err)
 	}
 }
 

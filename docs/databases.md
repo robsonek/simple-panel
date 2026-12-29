@@ -5,7 +5,7 @@ The databases are MariaDB. Each one belongs to a site and has a user of its own.
 ## Creating a database
 
 1. Open the site and go to **Databases**.
-2. Enter a name and a user under **Add a database**, and choose **Create**. Small letters, digits and `_` are possible, with a letter at the beginning.
+2. Unfold **Add a database** if it is folded, enter a name and a user, and choose **Create**. Small letters, digits and `_` are possible, with a letter at the beginning.
 3. Copy the password now. The panel does not store it, and shows it only on this page.
 
 Your application needs these:
@@ -16,6 +16,8 @@ Your application needs these:
 | Port | `3306` |
 | Socket, only if it asks for one | `/run/mysqld/mysqld.sock` |
 | Database, user and password | as the page has shown them |
+
+The tab **Databases** has the host, the port and the socket below the list. The name and the user are in the row of the database.
 
 The user can do everything in this database and nothing outside of it. A site can have 20 databases.
 
@@ -44,7 +46,7 @@ Both ask for the password of the database. Copy the file over SFTP, and delete i
 MariaDB accepts connections only from the server itself. A program on your computer reaches it through SSH:
 
 1. Add your key on the tab **SSH** of the site, if it is not there yet.
-2. On the tab **Databases**, copy the command for the tunnel under **From your computer**. Run it on your computer, and leave it running.
+2. On the tab **Databases**, unfold **A database program** under **From your computer**, and copy the command. Run it on your computer, and leave it running.
 3. Connect the program to `127.0.0.1`, port `3307`, with the user and the password of the database.
 
 ## Other databases
@@ -61,11 +63,13 @@ If you have turned on an engine of MariaDB that connects to other servers, such 
 
 ## Deleting a database
 
-Choose it at the end of the tab, enter its name and a code, and choose **Delete database**. This deletes the database with all its data, and its user. What was in it at the last backup of the site can be [restored](backups.md#restoring-a-site) as long as that backup is kept.
+Unfold **Delete a database** below the list, choose it, enter its name, and choose **Continue**. The next page says what is lost, and asks for a code. This deletes the database with all its data, and its user. Whatever still uses it shows errors from then on, so take it out of the configuration of the application first. What was in it at the last backup of the site can be [restored](backups.md#restoring-a-site) as long as that backup is kept.
 
 ## If a database does not work
 
 - **"Access denied":** the user, the password or the name in the configuration of the application is wrong.
 - **"Too many connections":** the tab says how many connections each user can have at once. The databases of a site share what one site can have, so it is less with many databases. PHP usually needs one for each request at the same time.
-- **MariaDB does not answer:** the page **Server** says whether it runs, and can start it.
+- **MariaDB does not answer:** the page **Server** says whether it runs, and can start it. If it runs, it may only be busy: load the tab again after a minute.
+- **The database has the mark "Not complete":** its creation was cut off, or the panel could not note that it was done. **New password** finishes it.
+- **The database has the mark "Not deleted":** its last deletion has not succeeded. Its user can be gone already, and then programs get "Access denied". Delete it again, or keep it: **New password** brings the user back.
 - **The database has the mark "Missing":** MariaDB does not have it any more, for example because the site has deleted it. Its data comes back from a backup. **New password** creates it again, but empty.

@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/html"
+
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
@@ -187,7 +189,7 @@ func TestDatabasesTab(t *testing.T) {
 		p.has("a.example", "shop", "a_example")
 		p.has("b.example", "secret_of_b")
 		page = p.get(path)
-		wantText(t, "list", page, "shop User shop_u 48.0 KB", "a_example User a_example_u")
+		wantText(t, "list", page, "shop User shop_u , 48.0 KB New password : shop", "a_example User a_example_u , 48.0 KB", "and: Host localhost Port 3306 Socket /run/mysqld/mysqld.sock")
 		if strings.Contains(page.body, "secret_of_b") {
 			t.Error("another site's database is listed")
 		}
@@ -213,6 +215,9 @@ func TestCreateADatabase(t *testing.T) {
 	}
 	wantText(t, "password", res, "Host localhost", "Port 3306", "Socket /run/mysqld/mysqld.sock",
 		"Database shop", "User clerk", "Password "+dbPassword, "does not store", "New password")
+	if n := strings.Count(res.text(), "/run/mysqld/mysqld.sock"); n != 1 {
+		t.Errorf("the socket is there %d times", n)
+	}
 	if strings.Contains(res.body, "hx-get") {
 		t.Error("the page would load again by itself")
 	}
@@ -360,16 +365,16 @@ func TestAnUnfinishedDatabaseSaysSo(t *testing.T) {
 	p.mu.Lock()
 	p.list["a.example"][0].Unfinished, p.list["a.example"][0].Size = true, -1
 	p.mu.Unlock()
-	wantText(t, "list", p.get(path), "Not complete", "Unknown")
+	wantText(t, "list", p.get(path), "shop_u , size not known Not complete Its creation did not come to its end. New password finishes it.")
 	// Its user has dropped it, or MariaDB does not answer.
 	p.mu.Lock()
 	p.list["a.example"][0].Unfinished, p.list["a.example"][0].Missing = false, true
 	p.mu.Unlock()
-	wantText(t, "missing", p.get(path), "Missing", "A new password creates it again, empty", "it comes back from a backup", "takes effect at once")
+	wantText(t, "missing", p.get(path), "Missing MariaDB does not have it any more. New password creates it again, empty. With its data, it comes back from a backup .")
 	p.mu.Lock()
 	p.silent = true
 	p.mu.Unlock()
-	wantText(t, "silent", p.get(path), "MariaDB does not answer", "systemctl status mariadb")
+	wantText(t, "silent", p.get(path), "MariaDB does not answer, so it is not known whether these databases are complete.", "Go to Server")
 }
 
 // A database can be created after somebody has read what the deletion of the site deletes.
@@ -425,7 +430,7 @@ func TestDeleteADatabase(t *testing.T) {
 	site, path, _ := p.open("a.example", "kind", "static")
 	p.has("a.example", "shop", "blog")
 	page := p.get(path)
-	if form := page.form(path + "/delete"); form.Get("database") != "shop id-shop" || !form.Has("confirm_name") || !form.Has(codeField) {
+	if form := page.form(path + "/delete"); form.Get("database") != "shop id-shop" || !form.Has("confirm_name") || form.Has(codeField) {
 		t.Fatalf("form %v", form)
 	}
 	jobs := p.jobs()
@@ -441,7 +446,7 @@ func TestDeleteADatabase(t *testing.T) {
 		{"shop", "", unused, 422, "Enter shop to delete"},
 		{"shop", "blog", unused, 422, "Enter shop to delete"},
 		{"other", "other", unused, 422, "has no such database"},
-		{"shop", "shop", "", 200, "This deletes the database shop of a.example with all its data, and its user shop_u."},
+		{"shop", "shop", "", 200, "This deletes the database shop of a.example with all its data, and its user shop_u. Whatever still uses it shows errors from then on. "},
 		{"shop", "shop", "000000", 422, "Wrong code"},
 	} {
 		if res := send(tt.name, tt.typed, tt.code); res.StatusCode != tt.status || !strings.Contains(res.text(), tt.want) {
@@ -583,5 +588,541 @@ func TestTheTabTellsTheConnections(t *testing.T) {
 		t.Errorf("one more changes nothing: %s", page.text())
 	}
 	p.next = 66
-	wantText(t, "before the third", p.get(path), "With one more database, every database user of this site can only have 66 connections at once, instead of 75.")
+	wantText(t, "before the third", p.get(path), "With one more database, each user of a database here can only have 66 connections at once, instead of 75.")
+}
+
+// change is for what the agent says about the only database of a.example.
+func (p *dbPanel) change(change func(db *api.Database)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	change(&p.list["a.example"][0])
+}
+
+func (p *dbPanel) agentHas(change func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	change()
+}
+
+// A database without a remark is one with which nothing is wrong. So each field of the answer that can be bad has one.
+func TestWhatIsWrongWithADatabaseIsSaid(t *testing.T) {
+	type bad struct {
+		change func(p *dbPanel)
+		says   string // nothing if the field only tells which database it is
+	}
+	db := func(change func(db *api.Database), says string) bad {
+		return bad{func(p *dbPanel) { p.change(change) }, says}
+	}
+	for of, fields := range map[reflect.Type]map[string]bad{
+		reflect.TypeFor[api.DBList](): {
+			"Databases":       {func(p *dbPanel) { p.list["a.example"] = nil }, "This site has no database."},
+			"Silent":          {func(p *dbPanel) { p.silent = true }, "MariaDB does not answer, so it is not known"},
+			"Connections":     {func(p *dbPanel) { p.connections = 1 }, "Each user can have 1 connection at once."},
+			"NextConnections": {func(p *dbPanel) { p.connections, p.next = 2, 1 }, "can only have 1 connection at once, instead of 2."},
+		},
+		reflect.TypeFor[api.Database](): {
+			"Name": {}, "User": {}, "ID": {}, "Passwords": {},
+			"Size":       db(func(db *api.Database) { db.Size = -1 }, "size not known"),
+			"Missing":    db(func(db *api.Database) { db.Missing = true }, "Missing MariaDB does not have it any more."),
+			"Unfinished": db(func(db *api.Database) { db.Unfinished = true }, "Not complete Its creation did not come to its end."),
+		},
+	} {
+		for i := range of.NumField() {
+			field, ok := fields[of.Field(i).Name]
+			if !ok {
+				t.Errorf("what does the page say if %s of %s is bad?", of.Field(i).Name, of)
+			}
+			if field.change == nil {
+				continue
+			}
+			p := newDBPanel(t)
+			_, path, _ := p.open("a.example", "kind", "static")
+			p.has("a.example", "shop")
+			if text := p.get(path).text(); strings.Contains(text, field.says) {
+				t.Errorf("%s: said without a reason: %s", of.Field(i).Name, text)
+			}
+			field.change(p)
+			wantText(t, of.Field(i).Name, p.get(path), field.says)
+		}
+	}
+}
+
+// Only the server knows that there is none.
+func TestNoDatabaseNeedsAnAnswer(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, _ := p.open("a.example", "kind", "static")
+	p.Agent = rpc.NewClient("/nonexistent")
+	page := p.get(path)
+	wantText(t, "without an answer", page, "The panel cannot reach its agent, the service that manages this server. The databases of the site could not be listed.")
+	if strings.Contains(page.text(), "no database") {
+		t.Errorf("%s", page.text())
+	}
+}
+
+func TestADeletionThatWaitsIsShown(t *testing.T) {
+	p := newDBPanel(t)
+	other := p.activeSite("b.example", "kind", "static")
+	p.has("b.example", "shop")
+	site, path, _ := p.open("a.example", "kind", "static")
+	p.has("a.example", "shop", "blog")
+	p.confirm(p.post(path+"/delete", "version", fmt.Sprint(site.Version()), "database", "shop id-shop", "confirm_name", "shop"))
+	jobs, err := p.Store.RecentJobs(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := jobs[0]
+	page := p.get(path)
+	wantText(t, "waiting", page, "shop User shop_u , 48.0 KB Being deleted Show progress : shop blog")
+	if !strings.Contains(page.body, fmt.Sprintf(`href="/jobs/%d"`, job.ID)) {
+		t.Error("no way to the job")
+	}
+	if form := page.form(path + "/password"); form.Get("name") != "blog" || strings.Count(page.body, path+"/password") != 1 {
+		t.Errorf("a new password for %v", form)
+	}
+	if form := page.form(path + "/delete"); form.Get("database") != "blog id-blog" || strings.Contains(page.body, "shop id-shop") {
+		t.Errorf("deleted again: %v", form)
+	}
+	if text := p.get(sitePath(other) + "/databases").text(); strings.Contains(text, "Being deleted") {
+		t.Error("the deletion belongs to another site")
+	}
+	if _, err := p.startOldest(); err != nil {
+		t.Fatal(err)
+	}
+	wantText(t, "running", p.get(path), "Being deleted")
+	if err := p.Store.FinishJob(t.Context(), job.ID, store.JobFailed, "MariaDB says no", p.time); err != nil {
+		t.Fatal(err)
+	}
+	page = p.get(path)
+	const failed = "Not deleted The last deletion has not succeeded. Its user may be gone, and programs are refused then. Delete it again, or choose New password to keep it."
+	wantText(t, "failed", page, "shop User shop_u , 48.0 KB "+failed+" New password : shop blog User blog_u , 48.0 KB New password : blog")
+	if strings.Contains(page.text(), "Being deleted") || !belowHeader(t, page).hasLink(fmt.Sprintf("/jobs/%d", job.ID)) {
+		t.Errorf("failed: %s", page.text())
+	}
+
+	p.change(func(db *api.Database) { db.Missing = true })
+	wantText(t, "failed and missing", p.get(path), "Missing MariaDB does not have it any more.", failed)
+	p.change(func(db *api.Database) { db.Missing = false })
+
+	// The last one counts.
+	p.confirm(p.post(path+"/delete", "version", fmt.Sprint(site.Version()), "database", "shop id-shop", "confirm_name", "shop"))
+	if text := p.get(path).text(); !strings.Contains(text, "Being deleted Show progress : shop") || strings.Contains(text, failed) {
+		t.Errorf("once more: %s", text)
+	}
+	p.finish(store.JobFailed, "")
+
+	// A later deletion of another one, which is refused, hides nothing.
+	p.confirm(p.post(path+"/delete", "version", fmt.Sprint(site.Version()), "database", "blog id-blog", "confirm_name", "blog"))
+	wantText(t, "both", p.get(path), failed, "Being deleted Show progress : blog")
+	p.finish(store.JobInterrupted, "")
+	if n := strings.Count(p.get(path).text(), failed); n != 2 {
+		t.Errorf("%d of 2 have not been deleted: %s", n, p.get(path).text())
+	}
+
+	// A new password brings the user back.
+	reset := func(name string) {
+		form := url.Values{"version": {fmt.Sprint(site.Version())}, "name": {name}, "id": {"id-" + name}, "passwords": {"3"}}
+		p.confirm(p.submit(path+"/password", form))
+	}
+	p.agentHas(func() { p.answer = answered(rpc.Failed("no", nil)) })
+	reset("shop")
+	p.agentHas(func() { p.answer = nil })
+	reset("blog")
+	wantText(t, "a new password that failed", p.get(path), "shop User shop_u , 48.0 KB "+failed)
+	reset("shop")
+	wantText(t, "repaired", p.get(path), "shop User shop_u , 48.0 KB New password : shop blog User blog_u , 48.0 KB New password : blog")
+}
+
+// Somebody can have opened the tab before the deletion was asked for.
+func TestNothingElseHappensToADatabaseThatIsBeingDeleted(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, _ := p.open("a.example", "kind", "static")
+	p.has("a.example", "shop")
+	page := p.get(path)
+	question := p.submit(path+"/password", page.form(path+"/password"))
+	form := page.form(path + "/delete")
+	form.Set("confirm_name", "shop")
+	p.confirm(p.submit(path+"/delete", form))
+	jobs := p.jobs()
+	unused := p.code()
+	confirmed := question.form(path + "/password")
+	confirmed.Set(codeField, unused)
+	const waits = "The deletion of the database shop was asked for already and has not ended yet, so nothing was done now. Show progress"
+	for name, res := range map[string]response{
+		"a new password": p.submit(path+"/password", page.form(path+"/password")), "a confirmed one": p.submit(path+"/password", confirmed), "a second deletion": p.submit(path+"/delete", form),
+	} {
+		if res.StatusCode != 409 || res.isQuestion() {
+			t.Errorf("%s: %d", name, res.StatusCode)
+		}
+		wantText(t, name, res, waits)
+	}
+	if p.jobs() != jobs || len(p.asked()) > 0 {
+		t.Errorf("%d jobs, asked %q", p.jobs(), p.asked())
+	}
+	if err := p.Auth.Reauth(t.Context(), p.session(), unused); err != nil {
+		t.Errorf("the code is used up: %v", err)
+	}
+}
+
+// One that was created again has the same name and can have as many passwords. The agent gets the ID that was confirmed.
+func TestANewPasswordIsForTheDatabaseOfTheForm(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, _ := p.open("a.example", "kind", "static")
+	p.has("a.example", "shop")
+	form := p.get(path).form(path + "/password")
+	question := p.submit(path+"/password", form)
+	p.change(func(db *api.Database) { db.ID = "another" })
+	for name, res := range map[string]response{"the form": p.submit(path+"/password", form), "the question": p.confirm(question)} {
+		if res.StatusCode != 409 || !strings.Contains(res.text(), "it was deleted and created again. So nothing was changed now.") || strings.Contains(res.body, dbPassword) {
+			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
+		}
+	}
+	if got := p.asked(); len(got) > 0 {
+		t.Errorf("asked %q", got)
+	}
+}
+
+func TestTheColorsOfDatabases(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, _ := p.open("a.example", "kind", "static")
+	p.has("a.example", "shop")
+	for class, change := range map[string]func(db *api.Database){
+		"status-red":    func(db *api.Database) { db.Missing, db.Unfinished = true, false },
+		"status-orange": func(db *api.Database) { db.Missing, db.Unfinished = false, true },
+	} {
+		p.change(change)
+		var classes []string
+		for n := range belowHeader(t, p.get(path)).nodes() {
+			if c, ok := strings.CutPrefix(attr(n, "class"), "status "); ok {
+				classes = append(classes, c)
+			}
+		}
+		if !slices.Equal(classes, []string{class}) {
+			t.Errorf("%q, want %q", classes, class)
+		}
+	}
+	p.change(func(db *api.Database) { db.Missing, db.Unfinished = false, false })
+	p.confirm(p.post(path+"/delete", "version", p.version(), "database", "shop id-shop", "confirm_name", "shop"))
+	p.finish(store.JobFailed, "")
+	if page := p.get(path); !strings.Contains(page.body, `<span class="status status-orange"><span class="status-dot" aria-hidden="true"></span>Not deleted</span>`) {
+		t.Errorf("not deleted: %s", page.text())
+	}
+}
+
+// What is seldom needed is folded, but not if it is the only thing to do or has a mistake in it.
+func TestWhatIsUnfoldedOnTheDatabasesTab(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, page := p.open("a.example", "kind", "static")
+	want := func(name string, page response, wants ...string) {
+		t.Helper()
+		var open []string
+		for n := range page.nodes() {
+			if n.Data == "details" && has(n, "open") {
+				open = append(open, attr(n, "id"))
+			}
+		}
+		if !slices.Equal(open, wants) {
+			t.Errorf("%s: %q is open, want %q", name, open, wants)
+		}
+	}
+	want("without a database", page, "add")
+	p.has("a.example", "shop")
+	want("with one", p.get(path))
+	want("a bad name", p.post(path, "version", p.version(), "new_name", "!", "new_user", "x"), "add")
+	want("not deleted", p.post(path+"/delete", "version", p.version(), "database", "shop id-shop", "confirm_name", "x"), "delete")
+
+	p.agentHas(func() { p.list["a.example"] = nil })
+	res := p.post(path+"/delete", "version", p.version(), "database", "shop id-shop", "confirm_name", "shop")
+	wantText(t, "nothing to delete", res, "The site has no such database.")
+	want("nothing to delete", res, "add")
+	p.has("a.example", "blog", "shop", "wiki")
+	res = p.post(path+"/delete", "version", p.version(), "database", "shop id-shop", "confirm_name", "blog")
+	if form := res.form(path + "/delete"); form.Get("database") != "shop id-shop" {
+		t.Errorf("another one is chosen after a mistake: %v", form)
+	}
+	p.Agent = rpc.NewClient("/nonexistent")
+	want("not known", p.get(path))
+}
+
+func TestAsManyDatabasesAsASiteCanHave(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, _ := p.open("a.example", "kind", "static")
+	for i := range api.MaxSiteDatabases - 1 {
+		p.has("a.example", fmt.Sprintf("db_%d", i))
+	}
+	const full = "A site can have 20 databases at most. Delete one to add another."
+	if page := p.get(path); !page.form(path).Has("new_name") || strings.Contains(page.text(), full) {
+		t.Error("another one does not fit")
+	}
+	p.has("a.example", "last")
+	page := p.get(path)
+	wantText(t, "full", page, full)
+	defer func() {
+		// A restore can bring more.
+		p.has("a.example", "more", "even_more")
+		page := p.get(path)
+		wantText(t, "more than that", page, "This site has 22 databases. Another one can be added once it has fewer than 20.")
+		if strings.Contains(page.text(), "at most") || strings.Contains(page.body, `name="new_name"`) {
+			t.Errorf("more than that: %s", page.text())
+		}
+	}()
+	if strings.Contains(page.body, `name="new_name"`) {
+		t.Error("the form is still there")
+	}
+}
+
+func TestTheQuestionBeforeANewDatabasePassword(t *testing.T) {
+	const usual = "This gives the user shop_u of the database shop of a.example a new password, which the next page shows once. Whoever has it can read and change everything in the database. Programs with the present password are cut off until they get the new one."
+	const silent = " MariaDB does not answer right now, so it is not known whether it still has this database. If not, this creates it again, empty."
+	const empty = "This creates the database shop of a.example, empty, because MariaDB does not have it completely. Its user shop_u gets a new password, which the next page shows once."
+	for name, tt := range map[string]struct {
+		change func(p *dbPanel)
+		want   string
+	}{
+		"usual":      {func(*dbPanel) {}, usual + " To confirm this"},
+		"silent":     {func(p *dbPanel) { p.silent = true }, usual + silent},
+		"missing":    {func(p *dbPanel) { p.change(func(db *api.Database) { db.Missing = true }) }, empty},
+		"unfinished": {func(p *dbPanel) { p.change(func(db *api.Database) { db.Unfinished = true }) }, empty},
+	} {
+		p := newDBPanel(t)
+		_, path, _ := p.open("a.example", "kind", "static")
+		p.has("a.example", "shop")
+		tt.change(p)
+		wantText(t, name, p.submit(path+"/password", p.get(path).form(path+"/password")), tt.want)
+	}
+}
+
+// The tab in a language that has only files, in each state and after each form.
+func TestTheDatabasesTabInAnotherLanguage(t *testing.T) {
+	refused := 0
+	for name, change := range map[string]func(p *dbPanel){
+		"none":       func(p *dbPanel) { p.list["a.example"] = nil },
+		"some":       func(p *dbPanel) { p.has("a.example", "blog"); p.connections, p.next = 75, 66 },
+		"unfinished": func(p *dbPanel) { p.change(func(db *api.Database) { db.Unfinished, db.Size = true, -1 }) },
+		"missing":    func(p *dbPanel) { p.change(func(db *api.Database) { db.Missing, db.Size = true, -1 }) },
+		"silent":     func(p *dbPanel) { p.silent = true },
+		"no agent":   func(p *dbPanel) { p.Agent = rpc.NewClient("/nonexistent") },
+		"full": func(p *dbPanel) {
+			for i := range api.MaxSiteDatabases {
+				p.has("a.example", fmt.Sprintf("db_%d", i))
+			}
+		},
+		"with a key": func(p *dbPanel) {
+			if _, err := p.Store.AddSSHKey(t.Context(), p.site().ID, 0, numberedKey(t, 1), "Add", 0, p.time); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a deletion waits": func(p *dbPanel) {
+			path := sitePath(p.site()) + "/databases"
+			p.confirm(p.post(path+"/delete", "version", p.version(), "database", "shop id-shop", "confirm_name", "shop"))
+		},
+		"busy":        func(p *dbPanel) { p.answer = answered(&rpc.Error{Code: rpc.CodeNotStarted}) },
+		"taken":       func(p *dbPanel) { p.answer = answered(rpc.Conflict("the database a_example already exists")) },
+		"no password": func(p *dbPanel) { p.answer = answered(fmt.Errorf("gone")) },
+	} {
+		p := newDBPanel(t)
+		_, path, _ := p.open("a.example", "kind", "static")
+		p.has("a.example", "shop")
+		change(p)
+		p.pages = loadPages(p.static, anotherLanguage(t))
+		version := p.version()
+		pages := []response{p.get(path)}
+		for _, form := range [][]string{
+			{""}, {"", "new_name", "!", "new_user", "!"}, {"", "new_name", "a_example", "new_user", "a_example"}, {"", "version", "99"},
+			{"/password"}, {"/password", "name", "shop"}, {"/password", "name", "shop", "id", "id-shop", "passwords", "3"}, {"/password", "name", "shop", "id", "x", "passwords", "3"},
+			{"/password", "name", "gone", "id", "x", "passwords", "3"}, {"/delete"}, {"/delete", "database", "shop id-shop"}, {"/delete", "database", "shop x"}, {"/delete", "database", "gone x"},
+			{"/delete", "version", "99"},
+		} {
+			page := p.post(path+form[0], append(slices.Clone(form[1:]), "version", version)...) // the first version counts
+			if page.isQuestion() {
+				if form[0] != "/password" {
+					continue
+				}
+				if page = p.confirm(page); page.isQuestion() {
+					t.Fatalf("%s: %s", name, page.text())
+				}
+			}
+			refused++
+			pages = append(pages, page)
+		}
+		for _, page := range pages {
+			// The header of a site has not moved yet, but for what it says about a form.
+			_, content, ok := strings.Cut(page.body, `aria-label="Pages of this site"`)
+			_, content, _ = strings.Cut(content, "</nav>")
+			// What the agent and package ident say is English in every language.
+			values := []string{"gone", "shop_u", "shop", "blog_u", "blog", "a_example_2", "a_example", "localhost", "MariaDB", "PHP", "SSH", "SFTP", "KB", "db_", "a.example", dbPassword,
+				"The database a_example already exists.", noName("!"), noName("")}
+			if found := englishOn(response{body: content}, values...); !ok || len(found) > 0 {
+				t.Errorf("%s: %d, in English: %q", name, page.StatusCode, found)
+			}
+		}
+	}
+	if refused < 100 {
+		t.Errorf("only %d forms were answered", refused)
+	}
+}
+
+// noName is what is wrong with a name.
+func noName(name string) string {
+	_, err := ident.ParseDBName(name)
+	return sentence(err)
+}
+
+func answered(err error) func(rpc.Progress) (any, error) {
+	return func(rpc.Progress) (any, error) { return nil, err }
+}
+
+// Two things can be true at once, and neither hides the other: what is wrong with a database, a deletion that waits, MariaDB
+// that does not answer, and a list that nobody has.
+func TestStatesOfDatabasesTogether(t *testing.T) {
+	const silent, deleted = "MariaDB does not answer, so it is not known", "Being deleted Show progress : shop"
+	for name, bad := range map[string]struct {
+		change       func(db *api.Database)
+		label, about string // about is what to do, which nobody needs for one that goes
+	}{
+		"in order":     {func(*api.Database) {}, "", ""},
+		"missing":      {func(db *api.Database) { db.Missing, db.Size = true, -1 }, "Missing", "MariaDB does not have it any more."},
+		"not complete": {func(db *api.Database) { db.Unfinished, db.Size = true, -1 }, "Not complete", "Its creation did not come to its end."},
+	} {
+		for _, waits := range []bool{false, true} {
+			for _, quiet := range []bool{false, true} {
+				p := newDBPanel(t)
+				_, path, _ := p.open("a.example", "kind", "static")
+				p.has("a.example", "shop")
+				if waits {
+					p.confirm(p.post(path+"/delete", "version", p.version(), "database", "shop id-shop", "confirm_name", "shop"))
+				}
+				p.change(bad.change)
+				p.agentHas(func() { p.silent = quiet })
+				page := p.get(path)
+				text := page.text()
+				for want, there := range map[string]bool{
+					bad.about: !waits || bad.about == "", silent: quiet, deleted: waits, "New password : shop": !waits, "Delete a database": !waits,
+					"Missing": bad.label == "Missing", "Not complete": bad.label == "Not complete", "This site has no database": false,
+				} {
+					if strings.Contains(text, want) != there {
+						t.Errorf("%s, a deletion waits: %v, silent: %v: %q is there: %v\n%s", name, waits, quiet, want, !there, text)
+					}
+				}
+				p.Agent = rpc.NewClient("/nonexistent")
+				if text := p.get(path).text(); !strings.Contains(text, "could not be listed") || strings.Contains(text, "no database") || strings.Contains(text, "shop_u") {
+					t.Errorf("%s: without a list: %s", name, text)
+				}
+			}
+		}
+	}
+}
+
+// belowHeader is a page of a site from its first card on, and what stands above that about a form. The header itself has not
+// moved into the files yet.
+func belowHeader(t *testing.T, page response) response {
+	t.Helper()
+	_, content, ok := strings.Cut(page.body, `<section class="card`)
+	if !ok {
+		t.Errorf("no page of a site: %d %s", page.StatusCode, page.text())
+	}
+	for n := range page.nodes() {
+		if has(n, "data-notice") || attr(n, "class") == "alert alert-success" {
+			content += "<p>" + n.FirstChild.Data + "</p>"
+		}
+	}
+	return response{body: `<section class="card` + content}
+}
+
+// copied returns what each button of a page copies.
+func copied(t *testing.T, page response) (texts []string) {
+	t.Helper()
+	byID := map[string]string{}
+	for n := range page.nodes() {
+		if id := attr(n, "id"); id != "" && n.FirstChild != nil && n.FirstChild.Type == html.TextNode {
+			byID[id] = n.FirstChild.Data
+		}
+	}
+	for n := range page.nodes() {
+		if id := attr(n, "data-copy"); id != "" {
+			texts = append(texts, byID[id])
+		}
+	}
+	return texts
+}
+
+func (r response) hasLink(to string) bool {
+	for n := range r.nodes() {
+		if n.Data == "a" && attr(n, "href") == to {
+			return true
+		}
+	}
+	return false
+}
+
+// What somebody copies from the tab, and where it leads.
+func TestWhatTheDatabasesTabLeadsTo(t *testing.T) {
+	p := newDBPanel(t)
+	site, path, page := p.open("a.example", "kind", "static")
+	login := site.Spec.User.String() + "@example.com"
+	tunnel := "ssh -N -L 3307:127.0.0.1:3306 " + login
+	if got := copied(t, page); !slices.Equal(got, []string{tunnel}) {
+		t.Errorf("copied: %q", got)
+	}
+	wantText(t, "a dump", page, "Log in with ssh "+login+" and run one of these there.", "-u USER -p DATABASE > dump.sql mariadb -u USER -p DATABASE < dump.sql")
+	if !belowHeader(t, page).hasLink(sitePath(site) + "/ssh") {
+		t.Error("no way to the tab SSH")
+	}
+	made := p.submit(path, page.form(path))
+	if got := copied(t, made); !slices.Equal(got, []string{dbPassword, tunnel}) {
+		t.Errorf("after a creation: %q", got)
+	}
+	p.has("a.example", "shop")
+	p.change(func(db *api.Database) { db.Missing = true })
+	p.agentHas(func() { p.silent = true })
+	if page = p.get(path); !belowHeader(t, page).hasLink(sitePath(site)+"/backups") || !page.hasLink("/server#services-title") {
+		t.Error("no way to the backups or to the services")
+	}
+
+	// The server has lost the site.
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		switch op {
+		case api.OpSiteCheck:
+			return api.SiteCheck{Sites: []api.CheckedSite{}}, nil
+		case api.OpDBList:
+			return api.DBList{Databases: []api.Database{{Name: dbName("shop"), User: dbName("shop"), ID: "1"}}}, nil
+		}
+		return nil, nil
+	})
+	page = p.get(path)
+	wantText(t, "locked", page, "The server does not have this site any more, so nothing about it can be changed.")
+	for _, action := range []string{path, path + "/password", path + "/delete"} {
+		if fields := page.form(action); len(fields) != 0 {
+			t.Errorf("%s can be used: %v", action, fields)
+		}
+	}
+}
+
+// A new password of another database, whose name only begins in the same way, repairs nothing.
+func TestAFailedDeletionIsOfOneDatabase(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, _ := p.open("a.example", "kind", "static")
+	p.has("a.example", "shop", "shop_2")
+	p.confirm(p.post(path+"/delete", "version", p.version(), "database", "shop id-shop", "confirm_name", "shop"))
+	p.finish(store.JobFailed, "")
+	p.confirm(p.post(path+"/password", "version", p.version(), "name", "shop_2", "id", "id-shop_2", "passwords", "3"))
+	if text := p.get(path).text(); strings.Count(text, "Not deleted") != 1 {
+		t.Error(text)
+	}
+}
+
+// Only a new password after the deletion brings the user back.
+func TestANewPasswordBeforeADeletionRepairsNothing(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, _ := p.open("a.example", "kind", "static")
+	p.has("a.example", "shop")
+	p.confirm(p.submit(path+"/password", p.get(path).form(path+"/password")))
+	p.confirm(p.post(path+"/delete", "version", p.version(), "database", "shop id-shop", "confirm_name", "shop"))
+	job, err := p.startOldest()
+	if err == nil { // the audit log goes by the clock of this computer, and not by that of the panel here
+		err = p.Store.FinishJob(t.Context(), job.ID, store.JobFailed, "", time.Now().Add(time.Hour))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantText(t, "after it", p.get(path), "Not deleted The last deletion has not succeeded.")
 }

@@ -8,7 +8,7 @@ Several versions of PHP can be installed next to each other, and each site uses 
 2. Open the site and go to **Settings**. Choose the version under **PHP version**, and then **Save and apply**.
 3. Look at the site. If it does not work, choose the previous version again.
 
-The page **PHP** says until when each version gets security fixes. Take the newest one that your application supports. The panel warns about a site whose version gets none any more.
+The page **PHP** and the tab **PHP** of a site say until when a version gets security fixes. Take the newest one that your application supports. The panel warns about a site whose version gets none any more.
 
 Cron jobs, programs and SSH sessions use the version of the site, too.
 
@@ -28,6 +28,14 @@ The tab **PHP** of a site has these limits:
 
 - **"Allowed memory size exhausted" in the log:** raise **Memory limit (MB)**.
 - **The site is slow when many people are there:** raise **Processes**. PHP, the cron jobs, the [programs](programs.md) and the [Redis](redis.md) of a site together can have 75% of the memory of the server, and the panel warns if the processes of PHP alone can be more than that.
+
+**On the server**, at the top of the tab, says whether this is what counts. If several things are so at once, the worst comes first:
+
+- **In force:** PHP of the site runs with what is saved.
+- **Not yet:** the job that brings a change to the server has not ended. If the server still has other values until then, the tab names them.
+- **Others are in force:** the server has another version or other limits, and the tab names them. This happens after a restore on the server, for example. The overview of the site applies the settings of the panel again.
+- **Does not run:** the site shows only errors. The page **Server** can start its PHP.
+- **Not certain:** the last job has failed, somebody has changed something of the site on the server, or the site needs you. The overview says what.
 
 After a change of the limits, requests that PHP is answering have up to 10 seconds to end, and new ones wait for that long. What takes longer is cut off, so change limits at a quiet time.
 

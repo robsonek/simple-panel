@@ -22,6 +22,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 const (
@@ -149,6 +150,7 @@ func TestEveryRecommendationCanBeFollowed(t *testing.T) {
 	}
 	output(t, "/usr/sbin/useradd", "--create-home", "--shell", "/bin/bash", "--groups", "sudo", owner)
 	write(t, "/etc/sudoers.d/owner", owner+" ALL=(ALL) NOPASSWD: ALL\n")
+	idleDailyApt(t) // MariaDB is not restarted while packages are being installed
 	b := signedInPanel(t)
 	b.hideAdviceAboutMails(t)
 	waitForClock(t)
@@ -298,7 +300,7 @@ func checkSwapFailures(t *testing.T, command string, free func() uint64) {
 	if err := os.Rename(program, program+".real"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(program, fmt.Appendf(nil, "#!/bin/sh\nfallocate --length %d /root/more\nexec %s.real \"$@\"\n", free()-1<<30, program), 0o755); err != nil {
+	if err := sysruntest.WriteProgram(program, fmt.Appendf(nil, "#!/bin/sh\nfallocate --length %d /root/more\nexec %s.real \"$@\"\n", free()-1<<30, program), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	fails("the disk is full suddenly", "No space left on device")
@@ -363,7 +365,8 @@ func checkPoolAdvice(t *testing.T, b *browser) {
 			t.Errorf("%s: %v %s", size, err, out)
 		}
 	}
-	failsAsOwner(t, "too much", "sudo simple-panel server mariadb-memory 2G", "At most 1383M")
+	most := memoryMB(t) * 70 / 100 // the rest is for the sites
+	failsAsOwner(t, "too much", fmt.Sprintf("sudo simple-panel server mariadb-memory %dM", most+1), fmt.Sprintf("At most %dM are possible", most))
 
 	// Much more than the server should give away.
 	write(t, poolFile, "[mariadbd]\ninnodb_buffer_pool_size = 1300M\n")
@@ -381,6 +384,17 @@ func checkPoolAdvice(t *testing.T, b *browser) {
 	if after := adviceFiles(t); after != before || poolMB(t) != "384" {
 		t.Errorf("after an update: %s MB, %s", poolMB(t), after)
 	}
+}
+
+// memoryMB is all the memory of this machine, as the agent counts it.
+func memoryMB(t *testing.T) int {
+	t.Helper()
+	data, err := os.ReadFile("/proc/meminfo")
+	kB := 0
+	if _, scanned := fmt.Sscanf(string(data), "MemTotal: %d kB", &kB); err != nil || scanned != nil || kB <= 0 {
+		t.Fatalf("cannot read how much memory there is: %v, %v", err, scanned)
+	}
+	return kB / 1024
 }
 
 // checkPoolFailures has the command fail half way. MariaDB has to go on as before, with or without a
@@ -423,7 +437,7 @@ func checkPoolFailures(t *testing.T, command string) {
 			t.Fatal(err)
 		}
 		const script = "/usr/local/bin/sp-test-refuse"
-		if err := os.WriteFile(script, []byte("#!/bin/sh\n! grep -q 384M "+poolFile+"\n"), 0o755); err != nil {
+		if err := sysruntest.WriteProgram(script, []byte("#!/bin/sh\n! grep -q 384M "+poolFile+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		write(t, refuse, "[Service]\nExecStartPre="+script+"\n")
@@ -520,9 +534,25 @@ func checkUnknownSettings(t *testing.T, b *browser) {
 // checkFollowedAdvice runs after a restart of the server.
 func checkFollowedAdvice(t *testing.T, b *browser) {
 	t.Helper()
+	defer holdDailyApt(t)()
 	waitForClock(t)
 	b.wantAdvised(t, "after the restart")
-	wantPage(t, "after the restart", b.get(t, "/server"), "None right now.",
+	// Right after a start not everything is known yet, on a slow machine for longer. The log says what that was.
+	var page answer
+	said := ""
+	known := becomes(3*time.Minute, func() bool {
+		page = b.get(t, "/server")
+		unknown := strings.Join(regexp.MustCompile(`This could not be checked: [^<]*`).FindAllString(page.body, -1), "; ")
+		if unknown != said {
+			t.Logf("after the restart: %s", unknown)
+			said = unknown
+		}
+		return strings.Contains(page.body, "None right now.")
+	})
+	if !known {
+		t.Errorf("after the restart, the page does not know enough: status %d, %s", page.status, said)
+	}
+	wantPage(t, "after the restart", page,
 		"<dt>Time zone</dt><dd>"+strings.TrimSpace(output(t, "/usr/bin/timedatectl", "show", "--property=Timezone", "--value"))+" (")
 	if swaps := output(t, "/usr/sbin/swapon", "--show=NAME", "--noheadings"); strings.TrimSpace(swaps) != "/swapfile" {
 		t.Errorf("swap %q", swaps)
