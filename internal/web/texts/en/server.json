@@ -5,6 +5,7 @@
 
   "what_to_do": "What to do",
   "nginx_goes_on": "The sites go on until nginx next starts. Then nobody could reach them or this panel.",
+  "nginx_stays_down": "It does not run, and cannot be started before that is corrected.",
   "disk_is_full": "Once it is full, databases stop and uploads fail.",
   "half_installed": "Whatever needs them may not work: {names}.",
   "versions_differ": "Until an installation that was cut off is finished, nothing else can be installed, not even security updates.",

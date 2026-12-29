@@ -259,6 +259,22 @@ func TestTheButtonsOnTop(t *testing.T) {
 	}
 }
 
+// The sites only go on with a mistake in a file for nginx as long as it runs.
+func TestAMistakeForNginxThatDoesNotRun(t *testing.T) {
+	p := newServerPanel(t)
+	p.nginx.Problem = "unexpected end of file"
+	const goesOn, staysDown = "The sites go on until nginx next starts.", "It does not run, and cannot be started before that is corrected."
+	for state, want := range map[string]string{api.ServiceRuns: goesOn, api.ServiceFailed: staysDown, api.ServiceStopped: staysDown, api.ServiceStarting: staysDown} {
+		p.services.Services[0].State = state
+		for _, path := range []string{"/", "/server"} {
+			page := p.get(path)
+			if wantText(t, state+", "+path, page, want); strings.Contains(page.text(), goesOn) != (want == goesOn) {
+				t.Errorf("%s, %s: %s", state, path, page.text())
+			}
+		}
+	}
+}
+
 // What a file of the owner limits is so in each row, also if the line above says it.
 func TestTheRowsOfAutomaticUpdates(t *testing.T) {
 	p := newServerPanel(t)

@@ -70,6 +70,10 @@ func (h *health) barOf(w warning, rows []serviceRow, now time.Time) (one bar, ok
 		one.Text, one.More = short, w.Text
 	}
 	switch w.Key {
+	case "nginx-config":
+		if slices.ContainsFunc(rows, func(row serviceRow) bool { return row.Name == api.ServiceNginx && row.State != api.ServiceRuns }) {
+			one.Text = texts.Of("server.nginx_stays_down") // the sites do not go on
+		}
 	case "service-down":
 		for i := range rows {
 			if rows[i].Name == w.Names[0] && siteOf(rows[i].ServiceRef) == w.Site {
