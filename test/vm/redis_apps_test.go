@@ -200,7 +200,7 @@ func TestRedisWithARealLaravel(t *testing.T) {
 		return out
 	}
 	site(docBlock(t, "laravel.md", "sh", "getcomposer.org"))
-	site(docBlock(t, "laravel.md", "sh", "create-project"))
+	ola.composer(docBlock(t, "laravel.md", "sh", "create-project"), "rm -rf current")
 	const project = "/var/www/shop.test/current/"
 	put(t, spec, "current/routes/web.php", string(readOptional(project+"routes/web.php"))+laravelRoutes)
 	clean := string(readOptional(project + ".env"))
