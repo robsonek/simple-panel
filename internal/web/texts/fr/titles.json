@@ -65,6 +65,6 @@
   "tls_self_signed": "Utiliser un certificat autosigné pour {site}",
   "tls_check": "Vérifier le certificat de {site}",
   "backup_every_day": "Sauvegarder tous les jours",
-  "backup_every_hours": {"one": "Sauvegarder à {n} heure d’intervalle", "many": "Sauvegarder à {n} d’heures d’intervalle", "other": "Sauvegarder à {n} heures d’intervalle"},
+  "backup_every_hours": {"one": "Sauvegarder {n} fois par heure", "many": "Sauvegarder toutes les {n} d’heures", "other": "Sauvegarder toutes les {n} heures"},
   "cron_set_up": "Configurer les tâches cron de {site}"
 }
