@@ -716,7 +716,7 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites/{id}/program/{name}/restart": sometimes, // if it does not run, otherwise the site can do that itself
 		"POST /sites/{id}/program/{name}/delete":  always,
 		"POST /sites/{id}/ssh":                    always,
-		"POST /sites/{id}/ssh/apply":              asked, // only what somebody has confirmed before
+		"POST /sites/{id}/ssh/apply":              asked, // but a code if it lets in a key that the server lacks
 		"POST /sites/{id}/ssh/{key}/delete":       always,
 		"POST /sites/{id}/ssh/unlisted/delete":    always,
 		"POST /sites/{id}/network/close":          sometimes, // only takes something away, unless what the server refuses now comes along

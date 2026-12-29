@@ -15,7 +15,7 @@
     {{if $tab.Unknown}}<p class="mb-0">{{text "sites_ssh.maybe_earlier"}}</p>{{end}}
     {{- end}}
     {{with $tab.Problem}}<p class="mb-0">{{.}}</p>{{end}}
-    {{if and $tab.Missing (not $tab.Failed) (not $tab.Problem)}}<p class="mb-0">{{text "sites_ssh.missing"}}</p>{{end}}
+    {{if $tab.Missing}}<p class="mb-0">{{text "sites_ssh.missing"}}</p>{{end}}
   </div>
   {{if $tab.Reapply -}}
   <form method="post" action="/sites/{{.ID}}/ssh/apply">
@@ -75,8 +75,8 @@
     <h2 id="keys-title">{{text "sites_ssh.keys"}}</h2>
     <div>
       <p{{if not (or $tab.Keys $tab.Unlisted $tab.NotCompared)}} class="mb-0"{{end}}>{{say $tab.Who}}</p>
-      {{if $tab.NotCompared}}<p{{if not $tab.Keys}} class="mb-0"{{end}}>{{text "sites_ssh.not_compared"}}</p>{{end}}
-      {{with $tab.Unlisted}}<p>{{text "sites_ssh.unlisted" "n" (len .)}}</p>{{end}}
+      {{if $tab.NotCompared}}<p{{if not (or $tab.Keys $tab.Unlisted)}} class="mb-0"{{end}}>{{text "sites_ssh.not_compared"}}</p>{{end}}
+      {{if $tab.Compared}}{{with $tab.Unlisted}}<p>{{text "sites_ssh.unlisted" "n" (len .)}}</p>{{end}}{{end}}
       {{if or $tab.Keys $tab.Unlisted -}}
       <ul class="rows">
         {{range $tab.Unlisted -}}

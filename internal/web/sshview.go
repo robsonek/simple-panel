@@ -38,10 +38,11 @@ func (a sshAnswer) missing(list store.SSHKeyList) (keys []store.SSHKey) {
 	return keys
 }
 
-// unlisted returns the keys that only the server has.
+// unlisted returns the keys that only the server has. While something is being applied, that can be a matter of time, but
+// they let somebody in.
 func (a sshAnswer) unlisted(list store.SSHKeyList) (keys []unlistedKey) {
 	for _, key := range a.Keys {
-		if a.Compared && !slices.ContainsFunc(list.Keys, func(known store.SSHKey) bool { return known.Key.Fingerprint() == key.ID }) {
+		if !slices.ContainsFunc(list.Keys, func(known store.SSHKey) bool { return known.Key.Fingerprint() == key.ID }) {
 			keys = append(keys, unlistedKeyOf(key))
 		}
 	}
@@ -70,16 +71,16 @@ func (tab *sshTab) fill(site store.Site, list store.SSHKeyList, answer sshAnswer
 	for _, key := range list.Keys {
 		tab.Keys = append(tab.Keys, sshKeyRow{key, slices.ContainsFunc(missing, func(k store.SSHKey) bool { return k.ID == key.ID })})
 	}
-	tab.Unlisted, tab.Missing = answer.unlisted(list), len(missing) > 0
+	tab.Unlisted, tab.Missing, tab.Compared = answer.unlisted(list), len(missing) > 0, answer.Compared
 	if answer.Err != nil {
 		tab.Unknown = aboutAgent(answer.Err)
-	} else if problem := oneLine(answer.Problem); problem != "" && (answer.Compared || len(answer.Keys) > 0) {
+	} else if problem := oneLine(answer.Problem); problem != "" {
 		tab.Problem = sentenceEnd(capital(problem))
 	}
 	tab.Reapply = tab.Failed != nil || tab.Missing || answer.Compared && answer.Repairable
 	tab.NotCompared = answer.Err == nil && !answer.Compared && !answer.Applying
 	listed := len(tab.Keys)+len(tab.Unlisted) > 0
-	tab.Disabled = !site.Spec.Enabled && (listed || tab.Unknown != nil)
+	tab.Disabled = !site.Spec.Enabled && (listed || tab.Unknown != nil || tab.Problem != "")
 	tab.NeedsKey = !listed
 	switch {
 	case answer.nobody(list):
@@ -96,58 +97,62 @@ func (tab *sshTab) fill(site store.Site, list store.SSHKeyList, answer sshAnswer
 // nobody reports whether nobody can log in to a site, for certain: the panel has no key, no change is under way, and the server
 // has looked and says so.
 func (a sshAnswer) nobody(list store.SSHKeyList) bool {
-	return a.Compared && a.Closed && len(a.Keys) == 0 && a.Problem == "" && !a.Repairable && len(list.Keys) == 0
+	return a.Compared && a.Closed && len(a.Keys)+len(list.Keys) == 0
 }
 
 // alongside says for a question what else the job of a change does. It brings all keys of the panel, also one that somebody has
 // removed on the server, and finishes the removals of a job that has failed. about is the key that the question is about already.
-func (a sshAnswer) alongside(list store.SSHKeyList, about string) (lines []string) {
-	name := func(key api.SSHKey) texts.Text {
-		return texts.Of("sites_ssh.key", "name", key.Name, "fingerprint", key.Key.Fingerprint())
-	}
-	var others []texts.Text
+// letsIn says that it brings a key back, or that nobody knows whether it does.
+func (a sshAnswer) alongside(list store.SSHKeyList, about string) (lines []string, letsIn bool) {
+	add := func(text texts.Text) { lines = append(lines, point(text)) }
 	keys, unknown := a.missing(list), !a.Compared && !a.Applying // what is being applied was confirmed a moment ago
 	if unknown {
 		keys = list.Keys
 	}
+	// Each of them, however many: this is what somebody confirms.
 	for _, key := range keys {
-		if key.Key.Fingerprint() != about {
-			others = append(others, name(key.SSHKey))
+		name, print := inQuotes(key.Name), key.Key.Fingerprint()
+		switch {
+		case print == about:
+			continue
+		case !unknown:
+			add(texts.Of("sites_ssh.ask_missing", "name", name, "fingerprint", print))
+		default:
+			if !letsIn {
+				add(texts.Of("sites_ssh.ask_not_known"))
+			}
+			add(texts.Of("sites_ssh.ask_lets_in", "name", name, "fingerprint", print))
 		}
+		letsIn = true
 	}
-	switch {
-	case len(others) == 0:
-	case unknown:
-		lines = append(lines, point(texts.Of("sites_ssh.ask_not_known", "keys", others)))
-	default:
-		lines = append(lines, point(texts.Of("sites_ssh.ask_missing", "keys", others)))
-	}
-	var unfinished []texts.Text
 	for _, id := range unfinishedRemovals(list) {
 		if id == about {
 			continue
 		}
 		if i := slices.IndexFunc(a.Keys, func(key api.PresentKey) bool { return key.ID == id }); i >= 0 {
-			unfinished = append(unfinished, texts.Of("sites_ssh.key", "name", unlistedKeyOf(a.Keys[i]).Name, "fingerprint", visible([]byte(id))))
+			add(texts.Of("sites_ssh.ask_unfinished", "name", unlistedKeyOf(a.Keys[i]).quoted(), "fingerprint", visible([]byte(id))))
 		} else {
-			unfinished = append(unfinished, texts.Verbatim(id))
+			add(texts.Of("sites_ssh.ask_unfinished_gone", "fingerprint", visible([]byte(id))))
 		}
 	}
-	if len(unfinished) > 0 {
-		lines = append(lines, point(texts.Of("sites_ssh.ask_unfinished", "keys", unfinished)))
-	}
-	return lines
+	return lines, letsIn
 }
 
-// unfinishedRemovals returns the api.PresentKey.ID of what the last job was to remove, if it did not succeed. The next one does
+// inQuotes is a name for a question, which has it in quotation marks. Whoever has made the key can have chosen the name, and
+// must not end it there and go on with a fingerprint of his own.
+func inQuotes(name string) string { return strings.ReplaceAll(name, `"`, "'") }
+
+func (k unlistedKey) quoted() string { return inQuotes(texts.InEnglish(k.Name)) }
+
+// unfinishedRemovals returns the api.PresentKey.ID of what the last job was to remove, if it has not succeeded. The next one does
 // that, see Store.ApplySSHKeys, but for keys that are in the list again.
 func unfinishedRemovals(list store.SSHKeyList) []string {
-	_, failed := splitApply(list.Applied)
-	if failed == nil {
+	last := list.Apply
+	if last == nil || last.Status == store.JobSucceeded {
 		return nil
 	}
 	var request api.SSHKeysApply
-	if err := json.Unmarshal(failed.Payload, &request); err != nil {
+	if err := json.Unmarshal(last.Payload, &request); err != nil {
 		return nil // then the store makes no job either
 	}
 	return slices.DeleteFunc(request.Remove, func(id string) bool {
@@ -156,7 +161,7 @@ func unfinishedRemovals(list store.SSHKeyList) []string {
 }
 
 // applyQuestion says what it does to apply the keys again.
-func (a sshAnswer) applyQuestion(site store.Site, list store.SSHKeyList) string {
+func (a sshAnswer) applyQuestion(site store.Site, list store.SSHKeyList) (question string, letsIn bool) {
 	lines := []string{inQuestion(texts.Of("sites_ssh.ask_apply", "site", site.Spec.Domain))}
 	stay := len(a.unlisted(list))
 	for _, id := range unfinishedRemovals(list) {
@@ -167,7 +172,8 @@ func (a sshAnswer) applyQuestion(site store.Site, list store.SSHKeyList) string 
 	if stay > 0 {
 		lines = append(lines, point(texts.Of("sites_ssh.ask_stays", "n", stay)))
 	}
-	lines = append(lines, a.alongside(list, "")...)
+	along, letsIn := a.alongside(list, "")
+	lines = append(lines, along...)
 	switch {
 	case len(unfinishedRemovals(list)) > 0:
 	case len(list.Keys) == 0 && !a.Compared:
@@ -177,5 +183,5 @@ func (a sshAnswer) applyQuestion(site store.Site, list store.SSHKeyList) string 
 	default:
 		lines = append(lines, point(texts.Of("sites_ssh.ask_goes_on")))
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "\n"), letsIn
 }

@@ -7,8 +7,8 @@ import "github.com/robsonek/simple-panel/internal/ident"
 // site without a key has no access.
 const (
 	// OpSSHKeysApply takes an SSHKeysApply with all keys of a site that the panel knows,
-	// and removes those that it names. If one is removed, open sessions of the site end: nobody knows
-	// which of them it had opened.
+	// and removes those that it names. If it names one, open sessions of the site end, also if the server does not have
+	// that key any more: nobody knows which of them it had opened.
 	OpSSHKeysApply = "sshkeys.apply"
 
 	// OpSSHKeysStatus takes a SiteRef and returns an SSHKeysStatus.
@@ -44,11 +44,12 @@ type PresentKey struct {
 // SSHKeysStatus describes the SSH access of a site as it is on the server.
 type SSHKeysStatus struct {
 	Keys []PresentKey // that the server accepts
-	// Closed means that nobody can log in, for certain: there is no key, no session of a removed one is left to end, and
-	// no key that the site has written itself lets anybody in.
+	// Closed means that nobody can log in and nobody is in, for certain: the server has no key, no session is open or was
+	// to be ended, and no key that the site has written itself lets anybody in.
 	Closed bool
 	// Problem says why nobody can log in although there are keys, or from where
-	// only, and what to do about it. Without a key, it says why the site is not Closed. Otherwise it is empty.
+	// only, and what to do about it, and that sessions of a removed key may be open. Without a key, it says why the site is
+	// not Closed. Otherwise it is empty.
 	Problem string
 	// Repairable means that OpSSHKeysApply with the same keys mends Problem.
 	Repairable bool

@@ -76,7 +76,7 @@ func TestTheTabSSHIsNotCalmWithoutProof(t *testing.T) {
 	fields["no answer"] = []doubt{{func(p *sshPanel, _ store.Site) { p.onServer(func() { p.keysErr = rpc.Failed("no", nil) }) },
 		"So it is not known who can log in", "So it is not known who can log in"}}
 	fields["the site is being changed"] = []doubt{{func(p *sshPanel, _ store.Site) { p.requestNetwork(api.NetworkSpec{Closed: true}) },
-		"it is not said here which keys the server has", "it is not said here which keys the server has"}}
+		"which keys the server has can still change", "which keys the server has can still change"}}
 	fields["the keys are being changed"] = []doubt{{func(p *sshPanel, site store.Site) {
 		if _, err := p.Store.ApplySSHKeys(t.Context(), site.ID, p.keys(site).Version(), "Apply", 0, p.time); err != nil {
 			t.Fatal(err)
@@ -110,7 +110,7 @@ func TestADeletionThatWaitsLetsPeopleIn(t *testing.T) {
 		t.Fatal(res.StatusCode, res.text())
 	}
 	waiting := p.get(path)
-	wantText(t, "waiting", waiting, "a key that you have deleted can still let somebody in", "The panel has no SSH key of this site.")
+	wantText(t, "waiting", waiting, "a key that you have deleted can still let somebody in", "Whoever gets in with one of these keys", "Ola Only on the server "+printOla)
 	p.finish(store.JobFailed, "no")
 	failed := p.get(path)
 	wantText(t, "failed", failed, "this job has failed", "Only on the server", printOla)
@@ -118,11 +118,11 @@ func TestADeletionThatWaitsLetsPeopleIn(t *testing.T) {
 		t.Errorf("calm: %s / %s", waiting.text(), failed.text())
 	}
 	wantText(t, "to apply it again", p.submit(path+"/apply", failed.form(path+"/apply")),
-		"Finished as well: the last deletion, which has not succeeded: Ola ("+printOla+"). All open SSH sessions of the site end")
+		"Deleted as well: \"Ola\" ("+printOla+"), because its deletion has not succeeded yet. All open SSH sessions of the site end.")
 	// Another key brings that along as well.
-	wantText(t, "another key", p.change(failed, path, "public_key", keyOfJan, "key_name", "Jan"), "lets the SSH key Jan", "Finished as well:", printOla)
+	wantText(t, "another key", p.change(failed, path, "public_key", keyOfJan, "key_name", "Jan"), "lets the SSH key \"Jan\"", "Deleted as well: \"Ola\" ("+printOla+")")
 	// This one lets it in again, so the job takes it out of what goes.
-	if again := p.change(failed, path, "public_key", keyOfOla, "key_name", "Ola"); strings.Contains(again.text(), "Finished as well") {
+	if again := p.change(failed, path, "public_key", keyOfOla, "key_name", "Ola"); strings.Contains(again.text(), "Deleted as well") || strings.Contains(again.text(), "sessions of the site end") {
 		t.Errorf("the same key: %s", again.text())
 	}
 }
@@ -149,7 +149,7 @@ func TestQuestionsAboutKeysNameWhatComesAlong(t *testing.T) {
 			return p.post(path+"/unlisted/delete", "ssh_version", fmt.Sprint(p.keys(site).Version()), "key", other)
 		},
 	}
-	const brings = "Let in as well: what the panel has and the server lacks at present, Ola (" + printOla + ")."
+	const brings = "Let in as well: \"Ola\" (" + printOla + "), which the panel has and the server lacks at present."
 	ask := func(when string, wants map[string]string) {
 		t.Helper()
 		for name, question := range questions {
@@ -172,14 +172,14 @@ func TestQuestionsAboutKeysNameWhatComesAlong(t *testing.T) {
 	ask("one was removed there", map[string]string{"": brings})
 	delete(questions, "only on server") // which needs the answer of the server
 	p.onServer(func() { p.keysErr = errors.New("hang up") })
-	ask("not known", map[string]string{"": "Not known: what the server lets in at present. Afterwards it lets in all keys that the panel has: Ola (" + printOla + ")"})
+	ask("not known", map[string]string{"": "Not known: which keys the server lets in at present. Afterwards it lets in all that the panel has. Let in then: \"Ola\" (" + printOla + ")."})
 	p.onServer(func() { p.keysErr = nil })
 
 	// What was read is what counts.
 	question := questions["apply"]()
 	p.onServer(func() { p.keysState.Keys = all })
 	jobs := p.jobs()
-	if res := p.agree(question); res.StatusCode != 409 || p.jobs() != jobs {
+	if res := p.confirm(question); res.StatusCode != 409 || p.jobs() != jobs {
 		t.Errorf("another question: %d", res.StatusCode)
 	}
 	if res := p.agree(questions["apply"]()); res.StatusCode != 303 || p.jobs() != jobs+1 {
@@ -191,7 +191,7 @@ func TestApplyingNoKeyEndsSessions(t *testing.T) {
 	p := newSSHPanel(t)
 	site, path := p.open("a.example")
 	p.onServer(func() {
-		p.keysState = api.SSHKeysStatus{Problem: "SSH sessions from before may still be open. Apply the keys again.", Repairable: true}
+		p.keysState = api.SSHKeysStatus{Problem: "SSH sessions of a removed key may still be open. Apply the keys again to end them.", Repairable: true}
 	})
 	apply := func() response { return p.submit(path+"/apply", p.get(path).form(path+"/apply")) }
 	wantText(t, "no key", apply(), "Ends: all open SSH sessions of the site, because it has no key.")
@@ -280,7 +280,7 @@ func TestNamesOfKeysAreWords(t *testing.T) {
 	form := page.form(path + "/unlisted/delete")
 	form.Set("key", "SHA256:1")
 	question := p.submit(path+"/unlisted/delete", form)
-	wantText(t, "the question", question, "deletes the SSH key <b>x</b> **y** [z](how)⟨U+202E⟩ (SHA256:1) of a.example")
+	wantText(t, "the question", question, `deletes the SSH key "<b>x</b> **y** [z](how)⟨U+202E⟩" (SHA256:1) of a.example`)
 }
 
 // The tab in a language that has only files, in every state that has words of its own, and what it says about each form.
@@ -468,4 +468,100 @@ func TestTheRowsOfTheTabSSH(t *testing.T) {
 		t.Errorf("locked: %s", locked.body)
 	}
 	wantText(t, "locked", locked, "The site is being deleted, so its SSH keys cannot be changed any more.")
+}
+
+// What applying the keys again does depends on what is left from before, and on what the server has besides.
+func TestWhatItDoesToApplyTheKeysAgain(t *testing.T) {
+	const goesOn, ends, stays, goes = "Open SSH sessions: they go on", "because it has no key", "Goes on letting somebody in: a key that only the server has.", "Deleted as well: "
+	robot := api.PresentKey{ID: "SHA256:9", Name: "robot"} // which applyRobot was to delete
+	other := api.PresentKey{ID: "SHA256:1", Name: "other"}
+	for name, tt := range map[string]struct {
+		key, failed bool
+		there       []api.PresentKey
+		wants       []string
+		code        bool
+	}{
+		"a key":                      {key: true, wants: []string{goesOn}},
+		"no key":                     {wants: []string{ends}},
+		"only one there":             {there: []api.PresentKey{other}, wants: []string{stays, goesOn}},
+		"one goes":                   {key: true, failed: true, there: []api.PresentKey{robot}, wants: []string{goes + `"robot" (SHA256:9), because its deletion has not succeeded yet. All open SSH sessions of the site end.`}},
+		"one goes, another stays":    {failed: true, there: []api.PresentKey{robot, other}, wants: []string{stays, goes}},
+		"the last one goes":          {failed: true, there: []api.PresentKey{robot}, wants: []string{goes}},
+		"its line is gone":           {key: true, failed: true, wants: []string{"Finished as well: the deletion of the key SHA256:9, which has not succeeded yet. All open SSH sessions of the site end."}},
+		"one that was removed there": {key: true, there: []api.PresentKey{}, wants: []string{"Let in as well: \"Ola\"", goesOn}, code: true},
+	} {
+		p := newSSHPanel(t)
+		site, path := p.open("a.example")
+		if tt.key {
+			p.add(path, "Ola", keyOfOla)
+		}
+		if tt.failed {
+			p.applyRobot(site)
+			p.finish(store.JobFailed, "no")
+		}
+		p.onServer(func() {
+			if p.keysState.Closed = false; tt.there != nil && len(tt.there) == 0 {
+				p.keysState.Keys = nil
+			}
+			p.keysState.Keys = append(p.keysState.Keys, tt.there...)
+		})
+		question := p.post(path+"/apply", "ssh_version", fmt.Sprint(p.keys(site).Version()))
+		wantText(t, name, question, tt.wants...)
+		for _, word := range []string{goesOn, ends, stays, goes, "sessions of the site end"} {
+			if there := strings.Contains(question.text(), word); there && !slices.ContainsFunc(tt.wants, func(want string) bool { return strings.Contains(want, word) }) && !(word == "sessions of the site end" && tt.failed) {
+				t.Errorf("%s: %q is there as well: %s", name, word, question.text())
+			}
+		}
+		if question.inputs().Has(codeField) != tt.code {
+			t.Errorf("%s: a code: %t", name, !tt.code)
+		}
+	}
+}
+
+// While a job runs, the server has answered, and the worst of it is not held back: a key that lets somebody in, and a doubt.
+func TestTheTabSSHWhileAJobRuns(t *testing.T) {
+	disabling := func(p *sshPanel, site store.Site) {
+		if _, err := p.Store.UpdateSite(t.Context(), site.ID, site.Version(), func(spec *api.SiteSpec) { spec.Enabled = false }, "Disable", 0, p.time); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const disabled, changes = "The site is disabled, but its SSH keys still count", "which keys the server has can still change"
+	without, _ := sshPages(t, func(p *sshPanel, site store.Site) {
+		p.onServer(func() { p.keysState = api.SSHKeysStatus{Keys: []api.PresentKey{{ID: "SHA256:1", Name: "robot"}}} })
+		disabling(p, site)
+	})
+	wantText(t, "a key of the server", without, disabled, changes, "robot Only on the server SHA256:1", "Whoever gets in with one of these keys")
+	without, _ = sshPages(t, func(p *sshPanel, site store.Site) {
+		p.onServer(func() { p.keysState = api.SSHKeysStatus{Problem: "robot"} })
+		disabling(p, site)
+	})
+	wantText(t, "a doubt", without, "Robot.", disabled, changes)
+
+	// The keys themselves are applied, and were confirmed a moment ago.
+	p := newSSHPanel(t)
+	site, path := p.open("a.example")
+	if res := p.confirmed(p.get(path), path, "key_name", "Ola", "public_key", keyOfOla); res.StatusCode != 303 {
+		t.Fatal(res.StatusCode)
+	}
+	page := p.get(path)
+	if job := fmt.Sprintf(`href="/jobs/%d"`, p.keys(site).Apply.ID); !strings.Contains(page.body, job) || strings.Contains(page.text(), "Not on the server") || strings.Contains(page.text(), changes) {
+		t.Errorf("the key is on its way: %s", page.text())
+	}
+	question := p.change(page, path, "key_name", "Jan", "public_key", keyOfJan)
+	if !question.isQuestion() || strings.Contains(question.text(), "Not known") || strings.Contains(question.text(), "Let in") {
+		t.Errorf("another key: %s", question.text())
+	}
+}
+
+// Whoever has made a key can have chosen its comment, which is its name then.
+func TestANameInAQuestionEndsWhereItEnds(t *testing.T) {
+	p := newSSHPanel(t)
+	site, path := p.open("a.example")
+	res := p.change(p.get(path), path, "key_name", "", "public_key", keyOfOla+` x" (ED25519, SHA256:mine) in to`)
+	wantText(t, "a comment", res, `lets the SSH key "x' (ED25519, SHA256:mine) in to" (ED25519, `+printOla+") in to a.example as the user "+site.Spec.User.String())
+	// A name without a key is something that was typed.
+	p.add(path, "Ola", keyOfOla)
+	if res := p.change(p.get(path), path, "key_name", "Jan", "ssh_version", "99"); !strings.Contains(res.body, `id="add-key" open`) || res.form(path).Get("key_name") != "Jan" {
+		t.Error("the name is folded away")
+	}
 }

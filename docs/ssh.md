@@ -47,7 +47,7 @@ A site that is disabled still lets its keys in. Delete them if that is not what 
 
 Keys with the label **Only on the server** let somebody in as well, but the panel does not know them. This happens if the panel was installed again, if a deletion did not finish, or if somebody has added a key on the server. The panel leaves them alone until you delete them here. Delete those that nobody needs.
 
-A key with the label **Not on the server** lets nobody in at present, for example because somebody has removed it there. The next change of the keys brings it back, and the question before it says so. If nobody is to get in with it, delete it here as well.
+A key with the label **Not on the server** lets nobody in at present, for example because somebody has removed it there. Sessions that were opened with it go on, and the next change of the keys brings it back: the question before it says so. If nobody is to get in with it, delete it here as well, which ends the sessions.
 
 ## Two kinds of logins
 
@@ -60,7 +60,7 @@ Copy files into a site with the login of the site. If the administrator has copi
 
 - **"Permission denied (publickey)":** the key is not on the tab, or your program uses another one. `ssh -i ~/.ssh/id_ed25519` followed by the address names it. Look at the user name as well.
 - **"Connection refused", or no answer:** after five failed logins within ten minutes, SSH lets nobody in from your address for an hour, and the panel does not answer it either. [Lost access](access.md#lost-access) says how to end that at once.
-- **The tab shows a warning:** it says what is wrong. **Apply the SSH keys again** repairs what was changed on the server, and says first whom that lets in.
+- **The tab shows a warning:** it says what is wrong. **Apply the SSH keys again** repairs what was changed on the server, and says first what that does. It takes a code if it lets in a key that the server does not have now.
 - **Nobody gets into any site since an update of the panel:** see below.
 
 ### Nobody gets into any site
