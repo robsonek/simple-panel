@@ -1155,7 +1155,7 @@ func (a *Agent) setUpdatesMode(ctx context.Context, req api.UpdatesMode, p rpc.P
 	case pattern != "":
 		p(fmt.Sprintf("The setting is stored, but another file in /etc/apt/apt.conf.d still has these updates installed by themselves, with the pattern %q", pattern))
 	default:
-		p("Automatic updates from " + repos[i].Host() + " are turned off. Security updates wait as well, until somebody installs them on the page Server")
+		p("Automatic updates from " + repos[i].Host() + " are turned off. Security updates from this source wait as well, until somebody installs them on the page Server")
 	}
 	return none, nil
 }
