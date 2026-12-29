@@ -38,6 +38,7 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 		if description, ok, err = rt.prepare(w, r); !ok || err != nil {
 			return false, err
 		}
+		visitOf(r).question = description // below, no other one is ever confirmed
 	}
 	code, signed := r.PostForm.Get(codeField), r.PostForm.Get(confirmPasskeyField)
 	back := localPath(r.PostForm.Get(backField))
