@@ -170,7 +170,7 @@ id="{{or .id .name}}" name="{{.name}}"
 {{range .bars -}}
 <div class="alert {{if $.orange}}alert-warning{{else}}alert-danger{{end}} notice" role="{{if $.orange}}status{{else}}alert{{end}}">
   <div class="notice-text">
-    <p class="mb-0 multiline"><strong>{{say .Title}}.</strong>{{if .Many}} {{template "names-of-many" .Many}}{{else}} {{say .Text}}{{end}}</p>
+    <p class="mb-0 multiline"><strong>{{text "common.title" "what" .Title}}</strong>{{if .Many}} {{template "names-of-many" .Many}}{{else}} {{say .Text}}{{end}}</p>
     {{with .Many -}}
     <details class="fold mt-2">
       <summary>{{text "dashboard.show_each"}}</summary>
@@ -200,12 +200,12 @@ id="{{or .id .name}}" name="{{.name}}"
 {{- end}}
 
 {{/* The sites with the same trouble, each with the way there, and below it each for itself. Argument: a sameTrouble. */}}
-{{define "names-of-many"}}{{range $i, $one := .Names}}{{if $i}}{{comma}}{{end}}{{if .Path}}<a href="{{.Path}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{end}}{{with .Others}}, {{text "warnings.others" "n" .}}{{end}}{{end}}
+{{define "names-of-many"}}{{range $i, $one := .Names}}{{if $i}}{{comma}}{{end}}{{if .Path}}<a href="{{.Path}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{end}}{{with .Others}}{{comma}}{{text "warnings.others" "n" .}}{{end}}{{end}}
 {{define "each-of-many" -}}
 <ul class="rows">
   {{range .Each -}}
   <li>
-    <p class="mb-0 multiline"><strong>{{say .Title}}.</strong> {{say .Text}}</p>
+    <p class="mb-0 multiline"><strong>{{text "common.title" "what" .Title}}</strong> {{say .Text}}</p>
     {{with .Command}}<p class="mb-0"><code>{{.}}</code></p>{{end}}
     {{if .Path}}<p class="mb-0"><a href="{{.Path}}{{with .Section}}#{{.}}{{end}}">{{say .Link}}<span class="visually-hidden">: {{say .Title}}</span></a></p>{{end}}
   </li>
@@ -238,4 +238,18 @@ id="{{or .id .name}}" name="{{.name}}"
 {{- else -}}
 <p class="mb-0">{{text "server.repair_only"}}</p>
 {{- end}}
+{{- end}}
+
+{{/* The lines and points of a question, with exactly the words that are signed. Argument: a texts.Question. */}}
+{{define "asked" -}}
+{{range question . -}}
+{{if .Points -}}
+<ul class="question">
+  {{range .Points}}<li>{{.Shown}}</li>
+  {{end -}}
+</ul>
+{{- else -}}
+<p class="question">{{.Line.Shown}}</p>
+{{- end}}
+{{end -}}
 {{- end}}

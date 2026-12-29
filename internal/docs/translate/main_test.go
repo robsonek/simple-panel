@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -74,6 +75,18 @@ func TestTranslatingTheDocumentation(t *testing.T) {
 		t.Errorf("%v: %s", err, content)
 	}
 	run("pl", "all", "", "and 1 of them fit")
+
+	// Notes that lack something that follows from the English page get it.
+	full, err := os.ReadFile(notes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("docs/pl/translated.json", regexp.MustCompile(`,\s*"links": "[^"]*"`).ReplaceAllString(string(full), ""))
+	run("pl", "", "something is wrong", "which DONE=all repairs")
+	run("pl", "all", "", "and 1 of them fit")
+	if again, err := os.ReadFile(notes); err != nil || string(again) != string(full) || !strings.Contains(string(full), `"links": "`) {
+		t.Errorf("%v: %s", err, again)
+	}
 
 	// What is wrong stays as it was noted.
 	write("docs/logs.md", string(english)+"\n## More\n")

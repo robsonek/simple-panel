@@ -584,7 +584,7 @@ func TestTheTabTellsTheConnections(t *testing.T) {
 		t.Errorf("one more changes nothing: %s", page.text())
 	}
 	p.next = 66
-	wantText(t, "before the third", p.get(path), "With one more database, each user of a database here can only have 66 connections at once. Now it is 75.")
+	wantText(t, "before the third", p.get(path), "With one more database, each user of a database of this site can only have 66 connections at once. Now it is 75.")
 }
 
 // change is for what the agent says about the only database of a.example.
@@ -689,7 +689,7 @@ func TestADeletionThatWaitsIsShown(t *testing.T) {
 		t.Fatal(err)
 	}
 	page = p.get(path)
-	const failed = "Not deleted The last deletion has not succeeded. Its user may be gone, and programs are refused then. Delete it again, or choose New password to keep it."
+	const failed = "Not deleted The last deletion failed or was interrupted. Its user may be gone, and programs are refused then. Delete it again, or choose New password to keep it."
 	wantText(t, "failed", page, "shop User shop_u , 48.0 KB "+failed+" New password : shop blog User blog_u , 48.0 KB New password : blog")
 	if strings.Contains(page.text(), "Being deleted") || !belowHeader(t, page).hasLink(fmt.Sprintf("/jobs/%d", job.ID)) {
 		t.Errorf("failed: %s", page.text())
@@ -1110,7 +1110,7 @@ func TestANewPasswordBeforeADeletionRepairsNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantText(t, "after it", p.get(path), "Not deleted The last deletion has not succeeded.")
+	wantText(t, "after it", p.get(path), "Not deleted The last deletion failed or was interrupted.")
 }
 
 // All databases from before there were IDs have the same one.

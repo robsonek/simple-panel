@@ -13,6 +13,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 const (
@@ -391,7 +392,20 @@ func TestANameThatKeepsTheSettingsAway(t *testing.T) {
 	p.createSite("domain", "b.example", "kind", "static", "aliases", "old.example")
 	p.finish(store.JobSucceeded, "")
 	p.comeBack(t)
-	wantText(t, "tab", p.get(sitePath(site)+"/settings"), "The reason: old.example already belongs to the site b.example.")
+	wantText(t, "tab", p.get(sitePath(site)+"/settings"), "The reason: old.example already belongs to the site b.example. Take this name away from the site b.example, or delete the site b.example. Then load this page again.")
+}
+
+// Whoever deletes the wrong site loses what he has just brought back. So what helps names the other one, or says to wait.
+func TestWhatHelpsNamesTheOtherSite(t *testing.T) {
+	for want, taken := range map[string]*store.ErrDomainTaken{
+		"Take this name away from the site b.example, or delete the site b.example. Then load this page again.":      {Owner: "b.example"},
+		"If no job of b.example is running, apply its settings again. Load this page again once that has succeeded.": {Owner: "b.example", Given: true},
+		"Load this page again once that has ended.":                                                                  {Restoring: true},
+	} {
+		if got := texts.InEnglish(whatHelps(taken)); got != want {
+			t.Errorf("%+v: %q, want %q", taken, got, want)
+		}
+	}
 }
 
 // A restore that has not succeeded leaves nothing, and every way on is still there.

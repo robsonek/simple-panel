@@ -639,7 +639,7 @@ const (
 	phpInForce    = "Settings in force PHP of this site runs with what is saved here."
 	phpMissing    = "Missing The server does not have this site."
 	phpDown       = "Does not run PHP of this site does not run, so the site shows only errors. The page Server can start it."
-	phpFailed     = "Not certain The last job of this site did not succeed."
+	phpFailed     = "Not certain The last job of this site failed or was interrupted."
 	phpChanged    = "Not certain Something of this site is not as the panel left it, or needs you. The overview says what."
 	phpNotKnown   = "Not known The server agent could not check this. The reason is in the log of the panel. So it is not known whether PHP of this site runs with what is saved here."
 	phpNotRunning = "Not certain The server does not say that PHP of this site runs."

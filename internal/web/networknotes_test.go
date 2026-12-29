@@ -150,14 +150,14 @@ func TestWhatTheListsSay(t *testing.T) {
 		"left out":         {func(p *networkPanel) { p.answer.Reached.More = 3 }, "3 entries between the newest and the oldest are not shown. Somebody may be looking around in the site.", "This list was full"},
 		"helpers": {func(p *networkPanel) {
 			p.answer.Reached.Helpers, p.answer.Reached.HelpersFull = []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{}), noteAt(p.time, "", "40001", listening(api.NetworkListener{Site: &p.applied.Domain}))}, true
-		}, "Also used at ports that programs get by chance: 40000 and 40001. There can be more of them. A closed site reaches its own helpers there, and nobody else.", nothing},
+		}, "Also used at ports that programs get by chance: 40000 and 40001. There can be more of them. A site with a closed network reaches its own helpers there, and nobody else.", nothing},
 		"only helpers of somebody else": {func(p *networkPanel) {
 			p.answer.Reached.Helpers = []api.NetworkNote{noteAt(p.time, "", "40000", listening(api.NetworkListener{Container: true})), noteAt(p.time, "", "40001", api.NetworkUse{OtherSite: true})}
 		}, "Port 40000 of this server A container Cannot be allowed: the system gives this port to any program.", "get by chance"},
 		"refused helpers": {func(p *networkPanel) {
 			p.applied.Network.Closed = true
 			p.answer.Refused.Helpers = []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{})}
-		}, "Refused lately Also refused at ports that programs get by chance: 40000. A closed site reaches its own helpers there, and nobody else.", "noted no refusal"},
+		}, "Refused lately Also refused at ports that programs get by chance: 40000. A site with a closed network reaches its own helpers there, and nobody else.", "noted no refusal"},
 		"helpers of a list that cannot be read": {func(p *networkPanel) {
 			p.answer.Rules, p.answer.Since = api.NetworkRulesUnknown, time.Time{}
 			p.answer.Reached.Helpers = []api.NetworkNote{noteAt(p.time, "", "40000", api.NetworkUse{})}
@@ -272,7 +272,7 @@ func TestPortsThatMayLeadElsewhere(t *testing.T) {
 		}
 	}
 	question := p.change(page, p.path+"/allow-port", "port", "8080")
-	wantText(t, "the question", question, "At port 8080: The panel sees nobody listening there today. Not certain: This server has containers, or rules that forward connections. So behind a port there can be something else than what listens there, also a part of another site.")
+	wantText(t, "the question", question, "At port 8080: The panel sees nobody listening there today. Not certain: this server has containers, or rules that forward connections. So behind a port there can be something else than what listens there, also a part of another site.")
 	if res := p.confirm(question); res.StatusCode != 303 || p.network() != "closed, except for port 8080 of this server and port 8081 of this server" && p.network() != "closed, except for port 8081 of this server and port 8080 of this server" {
 		t.Errorf("%d %s: %s", res.StatusCode, p.network(), res.text())
 	}
@@ -317,9 +317,9 @@ func TestWhoIsThereToday(t *testing.T) {
 func TestWhoIsInANetworkToday(t *testing.T) {
 	site, other := domain("a.example"), domain("b.example")
 	for want, use := range map[string]api.NetworkUse{
-		"The panel does not know who is at all of these addresses.":                                                                                              {},
-		"Some of these addresses are behind a bridge of this server, so most likely there are containers, which can also":                                        {Bridge: true},
-		"The application of b.example as far as the panel can tell, which is reached here past the password of that site. Applications of more sites. The panel": {TargetOf: []ident.Domain{other}, OtherSite: true, More: true},
+		"The panel does not know who is at all of these addresses.":                                                                                                 {},
+		"Some of these addresses are behind a bridge of this server, so most likely there are containers, which can also":                                           {Bridge: true},
+		"The application of b.example as far as the panel can tell, which is reached here past the password of that site. Applications of further sites. The panel": {TargetOf: []ident.Domain{other}, OtherSite: true, More: true},
 	} {
 		if got := inQuestion(placeToday(use, site, true)...); !strings.HasPrefix(got, want) {
 			t.Errorf("%+v: %q, want %q", use, got, want)
@@ -377,7 +377,7 @@ func TestWhoIsThereInShort(t *testing.T) {
 			t.Errorf("an address with %+v: %q, want %q", tt.use, got, tt.place)
 		}
 	}
-	if got := inEnglish(placeInShort(api.NetworkUse{Bridge: true, More: true}, site, true)); got != "Applications of more sites|Most likely also containers, maybe of another site" {
+	if got := inEnglish(placeInShort(api.NetworkUse{Bridge: true, More: true}, site, true)); got != "Applications of further sites|Most likely also containers, maybe of another site" {
 		t.Error(got)
 	}
 }
@@ -866,9 +866,9 @@ func TestTheQuestionBeforeARestoreNamesTheNetwork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantText(t, "a proxy", ask(api.BackupNetwork{Network: api.NetworkSpec{Closed: true}, Target: &target}, nil), "name servers and the application behind it, at http://127.0.0.1:3000. It was closed then.",
-		"Not restricted: the application behind it, at http://127.0.0.1:3000. It is no part of the site, and nothing here restricts it.")
-	wantText(t, "a proxy that was open", ask(api.BackupNetwork{Target: &target}, nil), "It was open then. Not restricted: the application behind it, at http://127.0.0.1:3000. It is no part of the site, and nothing here restricts it.")
+	wantText(t, "a proxy", ask(api.BackupNetwork{Network: api.NetworkSpec{Closed: true}, Target: &target}, nil), "name servers and the application behind the site, at http://127.0.0.1:3000. It was closed then.",
+		"Not restricted: the application behind the site, at http://127.0.0.1:3000. It is no part of the site, and nothing here restricts it.")
+	wantText(t, "a proxy that was open", ask(api.BackupNetwork{Target: &target}, nil), "It was open then. Not restricted: the application behind the site, at http://127.0.0.1:3000. It is no part of the site, and nothing here restricts it.")
 	wantText(t, "an address", ask(api.BackupNetwork{
 		Network: closedExcept(nil, "10.0.0.5/32 5432", "224.0.0.0/4"), Networks: []api.NetworkPlace{{Network: closedExcept(nil, "10.0.0.5/32 5432").Networks[0], Use: api.NetworkUse{Bridge: true}}},
 	}, nil), "At 10.0.0.5 port 5432: It is behind a bridge of this server", "At 224.0.0.0/4: it could not be found out.")

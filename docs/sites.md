@@ -57,7 +57,7 @@ If something is wrong or not certain, the word is about the worst of all that th
 - **"Missing":** the server does not have the site. The page says how to have it back.
 - **"Restored" and "Not taken over":** the panel does not have the settings of the site yet, and says why.
 - **"Changed":** somebody has changed files of the site on the server, or it has other settings there than in the panel. The page says which, and **Apply the settings again** puts it right.
-- **"As before the job":** the last job did not succeed. What that means for the site stands beside it.
+- **"As before the job":** the last job failed or was interrupted. What that means for the site stands beside it.
 
 For PHP sites, the panel also looks at the socket through which nginx sends requests to PHP. If the socket is missing or its permissions have changed, applying the settings again restarts PHP for that site and creates the socket again. If another file is in its place or the directory has unexpected permissions, the panel stops and asks you to check it on the server.
 
@@ -158,7 +158,7 @@ A closed site reaches only this:
 
 Everything else on this server is refused, such as a mail server, SSH, the panel, containers, a Redis that you have set up yourself and the applications behind other sites. So is everything in private networks: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, which Tailscale uses, and their like for IPv6. That holds for PHP, cron jobs, programs and SSH sessions of the site, and also while the site is disabled. A socket that is a file is no matter of the network, such as that of PostgreSQL below `/run/postgresql`: who may open it, its permissions say.
 
-**The application behind a reverse proxy is not closed.** It is no part of the site, and nothing here restricts it: on this server it is a service of its own, which reaches what it reached before. For such a site, only its SSH sessions and cron jobs are closed. If somebody breaks into the application, this does not hold him up: restrict its service yourself if you need that.
+**The application behind a reverse proxy is not restricted.** It is no part of the site, and nothing here closes its network: on this server it is a service of its own, which reaches what it reached before. For such a site, the closed network only counts for its SSH sessions and cron jobs. If somebody breaks into the application, this does not hold him up: restrict its service yourself if you need that.
 
 On a server that [knows no such rules](server.md#the-rules-for-the-network), no site can be closed. A new one is open there, the page says so before you begin, and it takes a code.
 

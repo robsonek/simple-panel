@@ -16,7 +16,7 @@
 {{range .Bars -}}
 <div class="alert alert-danger notice" role="alert">
   <div class="notice-text">
-    <p class="mb-0"><strong>{{say .Title}}.</strong>{{range .Says}} {{say .}}{{end}}</p>
+    <p class="mb-0"><strong>{{text "common.title" "what" .Title}}</strong>{{range .Says}} {{say .}}{{end}}</p>
     {{if .Timer}}<code class="cron-command mt-2" id="command-timer">sudo systemctl enable --now simple-panel-backup.timer</code>
     {{template "copy" (args "id" "command-timer")}}{{end}}
   </div>
@@ -194,7 +194,7 @@
     <span>{{.Name}}</span>
     <div class="fact">
       {{template "status-label" .}}
-      {{range .Places}}<p class="mb-0 mt-1">{{say .Place}}:{{range .Says}} {{say .}}{{end}}</p>{{end}}
+      {{range .Places}}<p class="mb-0 mt-1">{{text "common.label" "what" .Place}}{{range .Says}} {{say .}}{{end}}</p>{{end}}
     </div>
     {{with .Path}}<a class="btn btn-sm" href="{{.}}">{{text "backups.open"}}<span class="visually-hidden">: {{$.Name}}</span></a>{{end}}
   </div>
