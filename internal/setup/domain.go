@@ -106,23 +106,25 @@ func (s *Setup) changeDomain(ctx context.Context, name ident.Domain) error {
 	}
 	next := *s.record
 	next.Domain = name
-	return s.changePanel(ctx, next, func(*sysrun.Txn) error { return nil })
+	_, err = s.changePanel(ctx, next, func(*sysrun.Txn) error { return nil })
+	return err
 }
 
 // changePanel changes the record together with what nginx has of it, and with other files that
-// belong to that. If nginx does not accept it, all of them come back.
-func (s *Setup) changePanel(ctx context.Context, next record, others func(*sysrun.Txn) error) error {
+// belong to that. If nginx does not accept it, all of them come back. used is false if it is not
+// known yet whether nginx has taken it. Then the agent has it read the files once more.
+func (s *Setup) changePanel(ctx context.Context, next record, others func(*sysrun.Txn) error) (used bool, err error) {
 	previous := s.record
 	byHand, err := agent.ChangedByHand(s.root, panelConf)
 	if err != nil {
-		return err
+		return false, err
 	}
 	// As mark does, but the record comes back together with the other files.
 	if !slices.Contains(next.Unfinished, panelPart) {
 		next.Unfinished = append(slices.Clone(next.Unfinished), panelPart)
 	}
 	s.record = &next // for what is written below
-	err = agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
+	used, err = s.changeNginx(ctx, s.run, func(txn *sysrun.Txn) error {
 		if err := others(txn); err != nil {
 			return err
 		}
@@ -150,10 +152,13 @@ func (s *Setup) changePanel(ctx context.Context, next record, others func(*sysru
 	})
 	if err != nil {
 		s.record = previous
-		return err
+		return false, err
 	}
 	s.tellReplaced(byHand)
-	return s.done(panelPart)
+	if !used {
+		err = agent.ReadNginxLater(s.root, s.owner)
+	}
+	return used, errors.Join(err, s.done(panelPart))
 }
 
 // tellReplaced says that the lines of somebody in the virtual host of the panel are gone.

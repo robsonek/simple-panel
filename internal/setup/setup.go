@@ -121,6 +121,9 @@ type Setup struct {
 	// exclusively calls change while the agent changes no site. Whatever has nginx read
 	// its files belongs in there.
 	exclusively func(ctx context.Context, r sysrun.Runner, change func() error) error
+
+	// changeNginx is agent.ApplyNginx.
+	changeNginx func(ctx context.Context, r sysrun.Runner, change func(*sysrun.Txn) error) (used bool, err error)
 	nameOwner   func(r sysrun.Runner, name ident.Domain) (site string, err error)
 	certify     func(context.Context, sysrun.Runner, rpc.Progress) (complete bool, message string, err error)
 	setEmail    func(context.Context, sysrun.Runner, ident.Email, rpc.Progress) error
@@ -151,6 +154,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		nginxBase:    agent.EnsureNginxBase,
 		network:      agent.EnsureNetwork,
 		exclusively:  agent.Exclusively,
+		changeNginx:  agent.ApplyNginx,
 		forPackages:  agent.RunnerForPackages,
 		spareMariaDB: agent.WhileNobodyNeedsMariaDB,
 		nameOwner:    agent.NameOwner,
@@ -269,13 +273,16 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 	if err := s.checkAdmin(ctx, answers.AdminUser, answers.AdminKey); err != nil {
 		return err
 	}
-	// A new server asks for no password in front of the panel. One with a password has lost its record, or never came
-	// to the end of its setup, and nobody has said that everybody may see the sign-in now.
+	// A new server asks for no password in front of the panel. If one has a password, or a record that does not say
+	// that there is none, nobody has said that everybody may see the sign-in now.
 	hasPassword, err := s.exists(gatePasswords)
 	if err != nil {
 		return err
 	}
 	next := record{Answers: answers, NoGate: !hasPassword}
+	if old != nil {
+		next.NoGate = old.NoGate
+	}
 	if old != nil {
 		next.ShownKey = old.ShownKey
 	}

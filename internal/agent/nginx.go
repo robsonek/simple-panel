@@ -416,12 +416,18 @@ func (a *Agent) outsideSites(path string) (real string, ok bool) {
 // reloadNginx makes nginx use a tested configuration, and starts it if it does
 // not run.
 func (a *Agent) reloadNginx(ctx context.Context) error {
-	used, err := a.watchReload(ctx)
+	_, err := a.rereadNginx(ctx)
+	return err
+}
+
+// rereadNginx is reloadNginx, and says whether nginx certainly uses the configuration now.
+func (a *Agent) rereadNginx(ctx context.Context) (used bool, err error) {
+	used, err = a.watchReload(ctx)
 	if err == nil && !used {
 		slog.Warn("it is not known whether nginx uses its new configuration", "log", nginxErrors)
 		tell(ctx, "nginx was told to read its configuration again. It is not known yet whether it uses that. If not, the reason is in its log, usually "+nginxErrors)
 	}
-	return err
+	return used, err
 }
 
 // refusedError is one after which nginx goes on with what it has read before.
@@ -610,43 +616,50 @@ func (w *nginxRefusal) line(line string) {
 // ApplyNginx changes files that nginx uses besides those of the sites. change
 // writes them through the transaction. If nginx rejects the result or does not
 // reload, the previous files come back. It must be called within Exclusively, because
-// nginx reads the files of the sites as well.
-func ApplyNginx(ctx context.Context, r sysrun.Runner, change func(*sysrun.Txn) error) error {
+// nginx reads the files of the sites as well. used is false if it is not known yet whether nginx
+// has taken them.
+func ApplyNginx(ctx context.Context, r sysrun.Runner, change func(*sysrun.Txn) error) (used bool, err error) {
 	return New(r).applyNginx(ctx, change)
 }
 
-func (a *Agent) applyNginx(ctx context.Context, change func(*sysrun.Txn) error) error {
+func (a *Agent) applyNginx(ctx context.Context, change func(*sysrun.Txn) error) (used bool, err error) {
 	var txn sysrun.Txn
 	before, _ := a.nginxWorkers() // see afterUndo: without them, those of later count as new
-	err := change(&txn)
+	err = change(&txn)
 	if err == nil {
 		err = a.testNginx(ctx)
 	}
 	if err == nil {
-		err = a.loadNginx(ctx)
+		used, err = a.useNginx(ctx)
 	}
 	if err == nil {
-		return nil
+		return used, nil
 	}
 	// The end of ctx may be the reason for the failure.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
 	// nginx may have read the new files in spite of the failure.
-	return errors.Join(err, txn.Rollback(), a.afterUndo(before, err, a.forgetNginx(ctx)))
+	return false, errors.Join(err, txn.Rollback(), a.afterUndo(before, err, a.forgetNginx(ctx)))
 }
 
 // loadNginx makes nginx use a tested configuration for a site that somebody wants to be
 // reached: it reloads an nginx that runs, and starts one that does not.
 func (a *Agent) loadNginx(ctx context.Context) error {
+	_, err := a.useNginx(ctx)
+	return err
+}
+
+// useNginx is loadNginx, and says whether nginx certainly uses the configuration now.
+func (a *Agent) useNginx(ctx context.Context) (used bool, err error) {
 	unit, err := a.unitState(ctx, nginxService)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !unit.stopped() {
-		if err := a.reloadNginx(ctx); err != nil {
-			return rpc.Failed("nginx does not reload: "+plain(err), err)
+		if used, err = a.rereadNginx(ctx); err != nil {
+			return false, rpc.Failed("nginx does not reload: "+plain(err), err)
 		}
-		return nil
+		return used, nil
 	}
 	// systemd refuses to start a service that was started a few times within seconds.
 	if err := a.systemctl(ctx, "reset-failed", nginxService); err != nil {
@@ -654,9 +667,9 @@ func (a *Agent) loadNginx(ctx context.Context) error {
 	}
 	began := time.Now()
 	if err := a.systemctl(ctx, "start", nginxService); err != nil {
-		return rpc.Failed("nginx does not start: "+a.journal(ctx, nginxService, began), err)
+		return false, rpc.Failed("nginx does not start: "+a.journal(ctx, nginxService, began), err)
 	}
-	return nil
+	return true, nil
 }
 
 // ReloadNginx is for root, who has changed directives of his own: nginx uses the present files if
