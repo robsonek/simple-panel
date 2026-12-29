@@ -31,14 +31,15 @@ const (
 )
 
 // neededJobs selects the jobs that stay because something refers to them: how the last change of
-// a site and of its lists went, and that of the firewall. Every column that refers to jobs has
-// to be in here, except that of their logs.
+// a site and of its lists went, that of the firewall, and the deletion of a database that has failed
+// as long as it matters. Every column that refers to jobs has to be in here, except that of their logs.
 const neededJobs = `SELECT last_job_id FROM sites
 	UNION SELECT cron_job_id FROM sites WHERE cron_job_id IS NOT NULL
 	UNION SELECT ssh_job_id FROM sites WHERE ssh_job_id IS NOT NULL
 	UNION SELECT redis_job_id FROM sites WHERE redis_job_id IS NOT NULL
 	UNION SELECT program_job_id FROM sites WHERE program_job_id IS NOT NULL
-	UNION SELECT max(id) FROM jobs WHERE op = '` + api.OpFirewallApply + `' HAVING max(id) IS NOT NULL`
+	UNION SELECT max(id) FROM jobs WHERE op = '` + api.OpFirewallApply + `' HAVING max(id) IS NOT NULL
+	UNION ` + failedDeletions
 
 // KeepTidy deletes old jobs and entries of the audit log now and then, until ctx ends, and
 // keeps the reserve for a full disk.
