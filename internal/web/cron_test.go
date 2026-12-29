@@ -634,6 +634,14 @@ func TestCronOutputPage(t *testing.T) {
 		t.Error("still polling")
 	}
 	wantText(t, "done", done, "Failed with exit code 2", "No output is recorded.")
+	const perhaps = "It is not known whether this is the output of the last run."
+	for _, all := range []bool{true, false} {
+		p.onServer(func() { p.output.Output, p.output.AllRead = []byte("something"), all })
+		if text := p.get(output).text(); strings.Contains(text, perhaps) == all || !strings.Contains(text, "something") {
+			t.Errorf("with all records %v: %s", all, text)
+		}
+	}
+	p.onServer(func() { p.output.Output = nil })
 	// The site can make the file unreadable, and an earlier agent does not say whether it could be read.
 	for _, running := range []bool{false, true} {
 		p.onServer(func() { p.output.AllRead, p.output.Running = false, running })

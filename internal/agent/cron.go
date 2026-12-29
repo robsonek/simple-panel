@@ -1135,7 +1135,8 @@ func (a *Agent) zone() (string, *time.Location) {
 // jobState is what is known about a job. slot is the one of the run that was started last.
 type jobState struct {
 	api.CronJobStatus
-	slot int
+	slot    int
+	certain bool // that this is the slot, see lastCronRun
 }
 
 // slotsOf returns the properties of the runs of a job by their slot, which is 0 for a job that does
@@ -1215,7 +1216,7 @@ func (a *Agent) jobStates(ctx context.Context, spec api.SiteSpec, uid int, jobs 
 		if job.Overlap {
 			state.Skipped = a.readSkipped(user, job.ID)
 		}
-		state.Last, state.slot, state.Running = a.lastCronRun(ctx, home, unit, active, asked)
+		state.Last, state.slot, state.Running, state.certain = a.lastCronRun(ctx, home, unit, active, asked)
 		switch {
 		case !spec.Enabled || !job.Enabled:
 			state.Looked = true // nothing is due
@@ -1289,37 +1290,40 @@ func (a *Agent) readSkipped(user string, id int64) time.Time {
 }
 
 // lastCronRun returns the run of a job that was started last, or nil, its slot, and whether it goes
-// on. active are the slots that had a run when systemd was asked.
-func (a *Agent) lastCronRun(ctx context.Context, home sysrun.SiteFS, job jobUnit, active map[int]bool, asked time.Time) (last *api.CronRun, slot int, running bool) {
+// on. active are the slots that had a run when systemd was asked. It is only certain that this is the last one if the record
+// of every slot is missing or makes sense: the site can damage that of a later run, or make it unreadable.
+func (a *Agent) lastCronRun(ctx context.Context, home sysrun.SiteFS, job jobUnit, active map[int]bool, asked time.Time) (last *api.CronRun, slot int, running, certain bool) {
 	if !job.overlaps {
 		data, err := home.ReadTail(ctx, api.CronRunFile(job.id, 0), api.CronRunLimit)
 		if err != nil {
-			return nil, 0, active[0] // usually there is none
+			return nil, 0, active[0], true // usually there is none
 		}
-		return a.parseCronRun(data), 0, active[0]
+		return a.parseCronRun(data), 0, active[0], true
 	}
 	var names []string
 	for slot := 1; slot <= api.MaxCronOverlap; slot++ {
 		names = append(names, path.Base(api.CronRunFile(job.id, slot)))
 	}
-	records, err := home.ReadTails(ctx, api.CronResultDir, names, api.CronRunLimit)
+	records, unread, err := home.ReadTails(ctx, api.CronResultDir, names, api.CronRunLimit)
 	if err != nil {
 		slog.Debug("the results of a cron job cannot be read", "job", job.id, "error", err)
-		records = make([][]byte, len(names))
+		records, unread = make([][]byte, len(names)), make([]bool, len(names))
 	}
-	slot = 1
+	slot, certain = 1, err == nil
 	for i, data := range records {
 		run := a.parseCronRun(data)
+		makesSense := !unread[i] && (data == nil || run != nil && !run.Start.IsZero())
 		if active[i+1] && (run == nil || !run.End.IsZero() && run.End.Before(asked.Add(-justEnded))) {
 			// The record is that of an earlier run in this slot. The present one has not recorded its
 			// start yet, so it is newer than all others.
-			return run, i + 1, true
+			return run, i + 1, true, err == nil && makesSense
 		}
 		if run != nil && (last == nil || run.Start.After(last.Start)) {
 			last, slot = run, i+1
 		}
+		certain = certain && makesSense
 	}
-	return last, slot, last != nil && last.End.IsZero() && active[slot]
+	return last, slot, last != nil && last.End.IsZero() && active[slot], certain
 }
 
 const (
@@ -1433,16 +1437,6 @@ func (a *Agent) cronOutput(ctx context.Context, ref api.CronRef, _ rpc.Progress)
 	}
 	// Without the file there is no output.
 	out.Output, err = home.ReadTail(ctx, api.CronLogFile(ref.ID, states[0].slot), api.CronOutputLimit)
-	out.AllRead = err == nil || errors.Is(err, fs.ErrNotExist)
-	if jobs[i].Overlap && states[0].Last == nil {
-		out.AllRead = out.AllRead && hasNoRecord(ctx, home, ref.ID, states[0].slot)
-	}
+	out.AllRead = states[0].certain && (err == nil || errors.Is(err, fs.ErrNotExist))
 	return out, nil
-}
-
-// hasNoRecord tells a job that may overlap and has not run yet from one whose records the site has made unreadable, so that
-// nobody knows which output is the last.
-func hasNoRecord(ctx context.Context, home sysrun.SiteFS, id int64, slot int) bool {
-	_, err := home.ReadTail(ctx, api.CronRunFile(id, slot), 0)
-	return errors.Is(err, fs.ErrNotExist)
 }
