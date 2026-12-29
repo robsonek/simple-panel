@@ -109,7 +109,7 @@ func (s *Store) SitesWithRedis(ctx context.Context) (map[int64]RedisList, error)
 // can also be ErrNotFound, ErrNeedsPHP, and ErrSiteBusy while the site is being deleted.
 //
 // Like the methods below it does not start the job: see jobs.Queue.Wake.
-func (s *Store) AddRedis(ctx context.Context, siteID, version int64, instance api.RedisInstance, takeOver bool, title string, actorID int64, now time.Time) (int64, error) {
+func (s *Store) AddRedis(ctx context.Context, siteID, version int64, instance api.RedisInstance, takeOver bool, title Title, actorID int64, now time.Time) (int64, error) {
 	asked := redisChange{instances: []api.RedisInstance{instance}}
 	if !takeOver {
 		asked.isNew = []ident.RedisName{instance.Name}
@@ -133,7 +133,7 @@ func (s *Store) AddRedis(ctx context.Context, siteID, version int64, instance ap
 }
 
 // ChangeRedis gives the instance with the name of this one its settings. See AddRedis.
-func (s *Store) ChangeRedis(ctx context.Context, siteID, version int64, instance api.RedisInstance, title string, actorID int64, now time.Time) (int64, error) {
+func (s *Store) ChangeRedis(ctx context.Context, siteID, version int64, instance api.RedisInstance, title Title, actorID int64, now time.Time) (int64, error) {
 	return s.changeRedis(ctx, siteID, version, redisChange{instances: []api.RedisInstance{instance}}, title, actorID, now, func(tx *sql.Tx) error {
 		return changedOne(tx.ExecContext(ctx, "UPDATE redis_instances SET memory_mb = ?, refuse = ? WHERE site_id = ? AND name = ?",
 			instance.MemoryMB, instance.Refuse, siteID, instance.Name.String()))
@@ -141,7 +141,7 @@ func (s *Store) ChangeRedis(ctx context.Context, siteID, version int64, instance
 }
 
 // RemoveRedis removes an instance with all of its data, also one that only the server has. See AddRedis.
-func (s *Store) RemoveRedis(ctx context.Context, siteID, version int64, name ident.RedisName, title string, actorID int64, now time.Time) (int64, error) {
+func (s *Store) RemoveRedis(ctx context.Context, siteID, version int64, name ident.RedisName, title Title, actorID int64, now time.Time) (int64, error) {
 	return s.changeRedis(ctx, siteID, version, redisChange{remove: []ident.RedisName{name}}, title, actorID, now, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, "DELETE FROM redis_instances WHERE site_id = ? AND name = ?", siteID, name.String())
 		return err
@@ -149,7 +149,7 @@ func (s *Store) RemoveRedis(ctx context.Context, siteID, version int64, name ide
 }
 
 // ApplyRedis adds a job that brings all instances to what is listed here. See AddRedis.
-func (s *Store) ApplyRedis(ctx context.Context, siteID, version int64, title string, actorID int64, now time.Time) (int64, error) {
+func (s *Store) ApplyRedis(ctx context.Context, siteID, version int64, title Title, actorID int64, now time.Time) (int64, error) {
 	return s.changeRedis(ctx, siteID, version, redisChange{all: true}, title, actorID, now, func(*sql.Tx) error { return nil })
 }
 
@@ -167,8 +167,8 @@ type redisChange struct {
 //
 // A removal that has not succeeded so far is in every request. Somebody has confirmed it, the agent finishes
 // one that it has begun at the next change anyway, and the panel knows of it only by its last job.
-func (s *Store) changeRedis(ctx context.Context, siteID, version int64, asked redisChange, title string, actorID int64, now time.Time, change func(*sql.Tx) error) (int64, error) {
-	job := NewJob{Op: api.OpRedisApply, Title: title, ActorID: actorID}
+func (s *Store) changeRedis(ctx context.Context, siteID, version int64, asked redisChange, title Title, actorID int64, now time.Time, change func(*sql.Tx) error) (int64, error) {
+	job := newJob(api.OpRedisApply, title, nil, actorID)
 	applying, err := s.changeList(ctx, redisJobColumn, siteID, version, job, now, change, func(tx *sql.Tx, site Site) (any, error) {
 		request := api.RedisApply{Site: site.Spec.Domain, User: site.Spec.User, Instances: asked.instances, New: asked.isNew}
 		var err error

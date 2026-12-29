@@ -89,7 +89,7 @@ func TestAccessSettings(t *testing.T) {
 	wantText(t, "the tab", page, "Redirects", "HTTP/3", "Cloudflare", "Blocked addresses", "Password", "www.a.example")
 	res := p.save(page, "redirects", "/old /new\n\n  /shop   https://shop.example.com/  302\n", "main_domain_only", "on", "http3", "on",
 		"blocked", "192.0.2.7, 198.51.100.9/24\n2001:DB8::/32 192.0.2.7")
-	wantText(t, "the question", res, "Whoever opens /old is sent to /new (301).", "Whoever opens /shop is sent to https://shop.example.com/ (302), which is not under a.example.",
+	wantText(t, "the question", res, "Whoever opens /old is sent to /new (301).", "Whoever opens /shop is sent to https://shop.example.com/ (302), which is another name than a.example.",
 		"The form also changes: All other names redirect to the domain: on. HTTP/3: on. Blocked as well: 192.0.2.7, 198.51.100.0/24 and 2001:db8::/32.")
 	res = p.confirm(res)
 	if res.StatusCode != 303 {
@@ -151,7 +151,7 @@ func TestAliasesThatMakeARedirectLeadToItself(t *testing.T) {
 	before, jobs := p.site(), p.jobs()
 	settings := sitePath(before) + "/settings"
 	res := p.change(p.get(settings), settings, "aliases", "shop.example")
-	if res.StatusCode != 422 || !strings.Contains(res.errorAt("aliases"), "the redirect from /shop to https://shop.example/shop cannot stay: it leads to itself. Change it on the tab Access first.") {
+	if res.StatusCode != 422 || !strings.Contains(res.errorAt("aliases"), "the redirect from /shop to https://shop.example/shop cannot stay. It leads to itself. Change it on the tab Access first.") {
 		t.Errorf("%d %q", res.StatusCode, res.errorAt("aliases"))
 	}
 	if res.form(settings).Get("aliases") != "shop.example" {
@@ -164,7 +164,7 @@ func TestAliasesThatMakeARedirectLeadToItself(t *testing.T) {
 		t.Fatal(res.StatusCode)
 	}
 	p.finish(store.JobSucceeded, "")
-	if res := p.change(p.get(settings), settings, "aliases", "shop.example"); res.StatusCode != 422 || !strings.Contains(res.errorAt("aliases"), "the redirect from /new to /old cannot stay: it closes a circle: /new, /old, /new.") {
+	if res := p.change(p.get(settings), settings, "aliases", "shop.example"); res.StatusCode != 422 || !strings.Contains(res.errorAt("aliases"), "the redirect from /new to /old cannot stay. It closes a circle: /new, /old, /new.") {
 		t.Errorf("a circle: %d %q", res.StatusCode, res.errorAt("aliases"))
 	}
 	if res := p.save(p.get(p.path), "redirects", "/old https://shop.example/new"); res.StatusCode != 303 {
@@ -521,7 +521,7 @@ func TestThePasswordOfASiteNeedsACode(t *testing.T) {
 		t.Errorf("a larger network: %d %s", res.StatusCode, res.text())
 	}
 	p.finish(store.JobSucceeded, "")
-	wantText(t, "a smaller one", p.save(p.get(p.path), "blocked", "198.51.100.0/24"), "no longer blocked: 198.51.100.0/23")
+	wantText(t, "a smaller one", p.save(p.get(p.path), "blocked", "198.51.100.0/24"), "only blocked in part from then on: 198.51.100.0/23")
 	removal := path + "/delete"
 	res := p.change(p.get(p.path), removal)
 	if !res.isQuestion() || p.access().BasicAuth == nil {
@@ -544,7 +544,7 @@ func TestNoWayAroundTheQuestionAboutRedirects(t *testing.T) {
 	if !res.isQuestion() || len(p.access().Redirects) > 0 {
 		t.Fatalf("a redirect to an alias: %d %s", res.StatusCode, res.text())
 	}
-	wantText(t, "an alias", res, "Whoever opens /app.js is sent to https://evil.example/x.js (301), which is not under a.example.")
+	wantText(t, "an alias", res, "Whoever opens /app.js is sent to https://evil.example/x.js (301), which is another name than a.example.")
 
 	// What a visitor has uploaded is in the site itself.
 	if res := p.save(p.get(p.path), "redirects", "/ /uploads/1.html"); !res.isQuestion() {

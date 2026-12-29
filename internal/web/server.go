@@ -321,7 +321,7 @@ func asks(what string) routeOption { return func(rt *route) { rt.asks = what } }
 // A question and the request that confirms it are two requests. If the text is another
 // one by then, the user is asked again. So it has to name everything that counts and can
 // change in between, or the form has to have the version that it was made from.
-type prepare func(http.ResponseWriter, *http.Request) (description string, ok bool, err error)
+type prepare func(http.ResponseWriter, *http.Request) (description texts.Text, ok bool, err error)
 
 // prepared adds a prepare to such a route. It runs for every request, so
 // the handler can rely on what it has checked.

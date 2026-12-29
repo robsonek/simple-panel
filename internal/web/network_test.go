@@ -301,7 +301,7 @@ func TestTheNetworkOfASite(t *testing.T) {
 			t.Errorf("the %s has another colour for an open network: %s", name, res.body)
 		}
 	}
-	wantText(t, "open", page, "Open This site reaches everything on this server and in its private network. So does whoever breaks into it.", "The site keeps the internet, its databases and the websites on this server. The panel has noted nothing else that it has used since", "What else can stop working?", "a mail server on this server")
+	wantText(t, "open", page, "Open This site reaches everything on this server and in its private networks. So does whoever breaks into it.", "The site keeps the internet, its databases and the websites on this server. The panel has noted nothing else that it has used since", "What else can stop working?", "a mail server on this server")
 	if strings.Contains(page.text(), "Allow something else") {
 		t.Error("an open site is offered exceptions")
 	}
@@ -708,7 +708,7 @@ func TestAnOpeningThatHasFailedIsNotOpenYet(t *testing.T) {
 
 // What a question says about an exception is what changes, and not what was asked for.
 func TestWhatASiteReachesWithoutAnException(t *testing.T) {
-	const nothing, ends = "That changes nothing now: the site goes on reaching ", "Ends: each other connection there"
+	const nothing, ends = "That changes nothing now: the site goes on reaching ", "Ends: each connection there"
 	for _, tt := range []struct{ proxy, exception, remove, allow string }{
 		{"", "3306", "except for what needs no exception. Goes on without an exception: its own databases, over TCP at 127.0.0.1. Ends:", "Not needed for: its own databases, over TCP at 127.0.0.1. The site reaches that without an exception. What is new: the other addresses of this server at this port, and UDP."},
 		{"", "53", nothing + "name servers.", ""},
@@ -999,16 +999,16 @@ func TestAFormThatWasNotAskedAboutDoesNothing(t *testing.T) {
 	r = r.WithContext(context.WithValue(r.Context(), visitKey{}, &visit{session: p.session(), spoken: p.languages[0].ready()}))
 	r.SetPathValue("id", fmt.Sprint(p.site().ID))
 	r.PostForm = url.Values{"version": {p.version()}}
-	if description, ok, err := p.prepareSettings(httptest.NewRecorder(), r); description != "" || !ok || err != nil {
+	if description, ok, err := p.prepareSettings(httptest.NewRecorder(), r); description != nil || !ok || err != nil {
 		t.Fatal(description, ok, err)
 	}
 	p.done() // now it could be used
 	jobs := p.jobs()
-	if _, err := p.updateSite(r, p.site(), nil, "Apply"); !errors.Is(err, store.ErrSiteBusy) {
+	if _, err := p.updateSite(r, p.site(), nil, texts.Of("titles.site_apply", "site", "a.example")); !errors.Is(err, store.ErrSiteBusy) {
 		t.Error(err)
 	}
 	r.PostForm.Set("version", "1")
-	if _, err := p.updateSite(r, p.site(), nil, "Apply"); !errors.Is(err, store.ErrSiteChanged) {
+	if _, err := p.updateSite(r, p.site(), nil, texts.Of("titles.site_apply", "site", "a.example")); !errors.Is(err, store.ErrSiteChanged) {
 		t.Error(err)
 	}
 	if p.jobs() != jobs {
@@ -1487,8 +1487,8 @@ func TestAQuestionThatCannotBeWrittenIsNotAsked(t *testing.T) {
 	p := newNetworkPanel(t)
 	done := false
 	p.handle("POST /test/question", func(http.ResponseWriter, *http.Request) error { done = true; return nil }, destructive("Do it"),
-		prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) {
-			return point(texts.Of("sites_network.ask_open_here")) + "\n" + point(texts.Of("sites_network.ask_port")), true, nil // without its values
+		prepared(func(http.ResponseWriter, *http.Request) (texts.Text, bool, error) {
+			return texts.Lines(texts.Point(texts.Of("sites_network.ask_open_here")), texts.Point(texts.Of("sites_network.ask_port"))), true, nil // without its values
 		}))
 	// InEnglish ends a request like this only in tests. In the program it says in place of the line that a text is missing.
 	for _, file := range []string{"network.go", "networknotes.go"} {

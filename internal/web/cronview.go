@@ -64,7 +64,7 @@ func describeRun(s api.CronJobStatus, command string, zone *time.Location) *cron
 		run.Now = append(run.Now, cronNote{Text: texts.Of("sites_cron.earlier_run")})
 	}
 	if !s.Skipped.IsZero() && (last == nil || s.Skipped.After(last.Start)) {
-		run.Now = append(run.Now, cronNote{texts.Of("sites_cron.left_out", "time", serverTime(s.Skipped, zone), "most", api.MaxCronOverlap), true})
+		run.Now = append(run.Now, cronNote{texts.Of("sites_cron.left_out", "time", serverTime(s.Skipped, zone), "n", api.MaxCronOverlap), true})
 	}
 	if s.Problem != "" {
 		run.Now = append(run.Now, cronNote{texts.OnlyEnglish(sentenceEnd(capital(oneLine(s.Problem)))), true})

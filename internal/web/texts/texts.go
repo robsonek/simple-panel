@@ -119,7 +119,7 @@ type onlyEnglish string
 //
 //   - strings and whole numbers, also with a type of their own, and what has a String, such as a domain,
 //   - a time.Time, which is written with the minute, a Day, and Lately,
-//   - another Text,
+//   - another Text, such as a Size or a Percent,
 //   - a list of all of these, which becomes "a, b and c".
 //
 // Everything else is an error, because it would come out as Go writes it: a time.Duration, a fraction,
@@ -132,10 +132,10 @@ type onlyEnglish string
 // somebody else has chosen.
 func Of(key string, pairs ...any) Text { return &keyed{key, pairs} }
 
-// Verbatim is for what no file has, as it is the same in every language: a name, a size, an address.
+// Verbatim is for what no file has, as it is the same in every language: a name, a version, an address.
 func Verbatim(words string) Text { return verbatim(words) }
 
-// OnlyEnglish is Verbatim for words that are English in every language: what the agent says, the title of a job. A page in
+// OnlyEnglish is Verbatim for words that are English in every language, such as what the agent says. A page in
 // another language tells that to screen readers and to whatever translates pages.
 func OnlyEnglish(words string) Text {
 	if words == "" {
@@ -151,15 +151,54 @@ func Sentences(all ...Text) Text { return join(sentences, all) }
 // Lines is Sentences with each text on a line of its own.
 func Lines(all ...Text) Text { return join(lines, all) }
 
+// Point is Sentences for one point of a list within Lines, such as the question before a code: "- Stays: its settings." What
+// is before its first colon is its title.
+func Point(all ...Text) Text { return point{Sentences(all...)} }
+
+type point struct{ of Text }
+
+func (point) String() string { return unwritten("a point of a list") }
+func (point) text()          {}
+
+func (p point) write(w *writer) error {
+	w.words("- ")
+	return w.text(p.of)
+}
+
+// Else is a text, or another one if the first cannot be written, such as the title of a job that another version has stored.
+func Else(text, other Text) Text { return either{text, other} }
+
+type either struct{ first, second Text }
+
+func (either) String() string { return unwritten("one of two texts") }
+func (either) text()          {}
+
+func (e either) write(w *writer) error {
+	try := &writer{language: w.language, html: w.html, question: w.question}
+	if try.text(e.first) != nil {
+		return w.text(e.second)
+	}
+	w.WriteString(try.String())
+	return nil
+}
+
 // List has names, as "a, b and c".
 func List(names []string) Text { return item{names} }
 
 // Commas has texts as "a, b, c", for a sentence that goes on with how many others there are. Semicolons is for those that
 // have commas.
-func Commas(all []Text) Text { return join(comma, all) }
+func Commas(all []Text) Text { return orNothing(join(comma, all)) }
 
 // Semicolons has texts as "a; b".
-func Semicolons(all []Text) Text { return join(semicolon, all) }
+func Semicolons(all []Text) Text { return orNothing(join(semicolon, all)) }
+
+// orNothing is for a list that is a value: one that is empty, because it can come from outside, leaves its place empty.
+func orNothing(list Text) Text {
+	if list == nil {
+		return verbatim("")
+	}
+	return list
+}
 
 // separator is what stands between several texts. What it looks like is in language.json.
 type separator int
@@ -244,12 +283,12 @@ func inEnglish(english *Language, shown any, test bool) string {
 // Language writes texts.
 type Language struct {
 	About
-	entries           map[string]*entry
-	lacks             []string
-	notes             map[string]string // of notesFile
-	outdated, unnoted []string
-	aside             map[string]*entry // the translations of both, which no page shows
-	between           map[separator]string
+	entries                 map[string]*entry
+	lacks                   []string
+	notes                   map[string]string // of notesFile
+	gone, outdated, unnoted []string
+	aside                   map[string]*entry // the translations of outdated and unnoted, which no page shows
+	between                 map[separator]string
 }
 
 // Lacks returns the keys of the texts that are English because the language does not have them.
@@ -277,6 +316,9 @@ func (l *Language) Text(key string, pairs ...any) (template.HTML, error) {
 
 // Plain is HTML without marks and without escaping, for the title of a page and for a mail.
 func (l *Language) Plain(shown any) (string, error) { return l.write(shown, false) }
+
+// Comma is what stands between the things of a list, for a template that makes a link of each.
+func (l *Language) Comma() string { return l.between[comma] }
 
 // Time writes a time as the pages do.
 func (l *Language) Time(t time.Time) (string, error) { return l.date("language.time", t) }
@@ -324,9 +366,13 @@ type writer struct {
 	strings.Builder
 	language *Language
 	html     bool
+	question bool // no value can begin a line, see Question
 }
 
 func (w *writer) words(words string) {
+	if w.question {
+		words = inOneLine(words)
+	}
 	if w.html {
 		words = template.HTMLEscapeString(words)
 	}
@@ -365,6 +411,8 @@ func (w *writer) text(t Text) error {
 		return nil
 	case item:
 		return w.apart("", t.value)
+	case maker:
+		return t.write(w)
 	case *keyed:
 		if t != nil {
 			return w.keyed(t)
@@ -374,22 +422,9 @@ func (w *writer) text(t Text) error {
 }
 
 func (w *writer) keyed(k *keyed) error {
-	e := w.language.entries[k.key]
-	if e == nil {
-		return fmt.Errorf("texts: there is no text %q", k.key)
-	}
-	values, err := e.values(k.pairs)
+	e, parts, values, err := w.find(k)
 	if err != nil {
-		return fmt.Errorf("texts: %s: %w", k.key, err)
-	}
-	form := ""
-	if e.plural != nil {
-		_, size, _ := integer(values["n"]) // values has looked at it
-		form = e.plural.of(size)
-	}
-	parts, ok := e.forms[form]
-	if !ok {
-		return fmt.Errorf("texts: %s has no form %s", k.key, form)
+		return err
 	}
 	// What a translation lacks is English, with all that is in it.
 	defer func(l *Language) { w.language = l }(w.language)
@@ -401,6 +436,26 @@ func (w *writer) keyed(k *keyed) error {
 	}
 	w.WriteString(end)
 	return nil
+}
+
+// find returns the text with a key, in the form for its number.
+func (w *writer) find(k *keyed) (e *entry, parts []part, values map[string]any, err error) {
+	if e = w.language.entries[k.key]; e == nil {
+		return nil, nil, nil, fmt.Errorf("texts: there is no text %q", k.key)
+	}
+	if values, err = e.values(k.pairs); err != nil {
+		return nil, nil, nil, fmt.Errorf("texts: %s: %w", k.key, err)
+	}
+	form := ""
+	if e.plural != nil {
+		_, size, _ := integer(values["n"]) // values has looked at it
+		form = e.plural.of(size)
+	}
+	parts, ok := e.forms[form]
+	if !ok {
+		return nil, nil, nil, fmt.Errorf("texts: %s has no form %s", k.key, form)
+	}
+	return e, parts, values, nil
 }
 
 // values returns the values by their names. There have to be exactly those that the text takes.
@@ -486,12 +541,17 @@ func (w *writer) apart(name string, value any) error {
 	case Text, time.Time, Day, Lately: // which are of the language themselves
 		return w.value(name, value)
 	}
-	if !w.html || w.language.Direction != "rtl" || reflect.ValueOf(value).Kind() == reflect.Slice {
-		return w.value(name, value)
+	begin, end := "", ""
+	switch {
+	case w.language.Direction != "rtl" || reflect.ValueOf(value).Kind() == reflect.Slice:
+	case w.html:
+		begin, end = "<bdi>", "</bdi>"
+	case w.question: // which is words and no HTML, so these signs do the same: they are signed with it, and no value has one
+		begin, end = "\u2068", "\u2069"
 	}
-	w.WriteString("<bdi>")
+	w.WriteString(begin)
 	err := w.value(name, value)
-	w.WriteString("</bdi>")
+	w.WriteString(end)
 	return err
 }
 
@@ -535,16 +595,10 @@ func (w *writer) value(name string, value any) error {
 		return w.list(list)
 	}
 	if negative, size, ok := integer(value); ok {
-		digits := strconv.FormatUint(size, 10)
 		if name == "n" { // others can be ports, years or the numbers of jobs
-			sign, err := w.language.Plain(Of("language.thousands"))
-			if err != nil {
-				return err
-			}
-			for at := len(digits) - 3; at > 0; at -= 3 {
-				digits = digits[:at] + sign + digits[at:]
-			}
+			return w.count(negative, size)
 		}
+		digits := strconv.FormatUint(size, 10)
 		if negative {
 			digits = "-" + digits
 		}

@@ -25,7 +25,7 @@ func withPHP(t *testing.T, spec api.SiteSpec) api.SiteSpec {
 
 func createPHPSite(t *testing.T, s *Store, names ...string) Site {
 	t.Helper()
-	site, err := s.CreateSite(t.Context(), withPHP(t, staticSite(t, names...)), "Create "+names[0], 0, testTime)
+	site, err := s.CreateSite(t.Context(), withPHP(t, staticSite(t, names...)), Title("Create "+names[0]), 0, testTime)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,6 +20,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // sendsNothing are the routes about one site that do not bring its settings to the server, and why.
@@ -138,11 +139,11 @@ func TestSettingsThatNobodyHasAskedAboutAreNotStored(t *testing.T) {
 	r := httptest.NewRequestWithContext(context.WithValue(t.Context(), visitKey{}, &visit{session: p.session(), spoken: p.languages[0].ready()}), "POST", "/", nil)
 	r.PostForm = url.Values{"version": {p.version()}}
 	jobs := p.jobs()
-	if _, err := p.updateSite(r, p.site(), nil, "x"); !errors.Is(err, store.ErrSiteBusy) || p.jobs() != jobs {
+	if _, err := p.updateSite(r, p.site(), nil, texts.Of("titles.site_apply", "site", "a.example")); !errors.Is(err, store.ErrSiteBusy) || p.jobs() != jobs {
 		t.Errorf("not asked: %v", err)
 	}
 	p.opensOnServer(r.Context(), p.site(), p.site().Spec, nil)
-	if _, err := p.updateSite(r, p.site(), nil, "x"); err != nil || p.jobs() != jobs+1 {
+	if _, err := p.updateSite(r, p.site(), nil, texts.Of("titles.site_apply", "site", "a.example")); err != nil || p.jobs() != jobs+1 {
 		t.Errorf("asked: %v", err)
 	}
 }
@@ -164,6 +165,9 @@ func TestWhoSendsTheSettingsOfASite(t *testing.T) {
 	for _, f := range functions {
 		ast.Inspect(f, func(n ast.Node) bool {
 			if lit, ok := n.(*ast.CompositeLit); ok && nameOf(lit.Type) == "NewJob" && mentions(lit, "OpSiteApply", "OpSiteRestore") {
+				jobs[f.Name.Name] = true
+			}
+			if call, ok := n.(*ast.CallExpr); ok && nameOf(call.Fun) == "newJob" && mentions(call, "OpSiteApply", "OpSiteRestore") {
 				jobs[f.Name.Name] = true
 			}
 			return true

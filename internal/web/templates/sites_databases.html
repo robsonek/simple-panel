@@ -70,7 +70,7 @@
     {{- end}}
     <div class="below">
     {{if $tab.Full -}}
-    <p class="mb-0">{{if eq (len $tab.Rows) $tab.Limit}}{{text "sites_databases.full" "n" $tab.Limit}}{{else}}{{text "sites_databases.too_many" "has" (len $tab.Rows) "most" $tab.Limit}}{{end}}</p>
+    <p class="mb-0">{{if eq (len $tab.Rows) $tab.Limit}}{{text "sites_databases.full" "n" $tab.Limit}}{{else}}{{text "sites_databases.too_many" "n" (len $tab.Rows)}} {{text "sites_databases.once_fewer" "n" $tab.Limit}}{{end}}</p>
     {{- else -}}
     <details class="fold" id="add"{{if or $tab.Errors (not (or $tab.Rows $tab.Unlisted))}} open{{end}}>
       <summary>{{text "sites_databases.add"}}</summary>
@@ -81,7 +81,7 @@
             {{template "field" (args "name" "new_name" "label" (text "sites_databases.database_name") "value" $tab.Name "maxlength" maxDBName "autocomplete" "off" "error" $tab.Errors.new_name)}}
             {{template "field" (args "name" "new_user" "label" (text "sites_databases.user_name") "value" $tab.User "maxlength" maxDBName "autocomplete" "off" "error" $tab.Errors.new_user)}}
           </div>
-          <p>{{text "sites_databases.password_next"}}{{if and $tab.Rows (lt $tab.NextConnections $tab.Connections)}} {{text "sites_databases.next_connections" "n" $tab.NextConnections "now" $tab.Connections}}{{end}}</p>
+          <p>{{text "sites_databases.password_next"}}{{if and $tab.Rows (lt $tab.NextConnections $tab.Connections)}} {{text "sites_databases.next_connections" "n" $tab.NextConnections}} {{text "sites_databases.present_connections" "n" $tab.Connections}}{{end}}</p>
           <button class="btn btn-primary">{{text "sites_databases.create"}}</button>
         </fieldset>
       </form>

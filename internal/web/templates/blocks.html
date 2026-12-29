@@ -109,7 +109,7 @@ id="{{or .id .name}}" name="{{.name}}"
 {{/* The two fields for a new password. Argument: the errors by field. */}}
 {{define "new-password" -}}
 {{template "field" (args "name" "password" "label" (text "common.new_password") "password" true "minlength" minPassword "maxlength" 1024 "autocomplete" "new-password"
-  "error" .password "hint" (text "common.password_least" "least" minPassword))}}
+  "error" .password "hint" (text "common.password_least" "n" minPassword))}}
 {{template "field" (args "name" "password2" "label" (text "common.repeat_password") "password" true "autocomplete" "new-password" "error" .password2)}}
 {{- end}}
 
@@ -200,7 +200,7 @@ id="{{or .id .name}}" name="{{.name}}"
 {{- end}}
 
 {{/* The sites with the same trouble, each with the way there, and below it each for itself. Argument: a sameTrouble. */}}
-{{define "names-of-many"}}{{range $i, $one := .Names}}{{if $i}}, {{end}}{{if .Path}}<a href="{{.Path}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{end}}{{with .Others}}, {{text "warnings.others" "n" .}}{{end}}{{end}}
+{{define "names-of-many"}}{{range $i, $one := .Names}}{{if $i}}{{comma}}{{end}}{{if .Path}}<a href="{{.Path}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{end}}{{with .Others}}, {{text "warnings.others" "n" .}}{{end}}{{end}}
 {{define "each-of-many" -}}
 <ul class="rows">
   {{range .Each -}}

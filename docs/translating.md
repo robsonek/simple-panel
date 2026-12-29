@@ -8,7 +8,7 @@ This page is for people who want to have the panel in another language. You need
 2. Run `make language TAG=de` with the tag of your language. That makes the directory `internal/web/texts/de` with the file `language.json`. If the command says that there is no rule for the language, see [Plurals](#plurals).
 3. Fill in `language.json`, see [Names, dates and lists](#names-dates-and-lists).
 4. Translate the files in `internal/web/texts/en` one by one, into files of the same name in the directory of your language. `common.json`, `layout.json` and `login.json` are a good beginning, because their words are on many pages. The names on the left stay as they are, and so does the order.
-5. When a file is done, run `make language TAG=de DONE=login`, or `DONE="login account"` for several, or `DONE=all` for everything that has no note yet. That notes in `translated.json` which English texts yours were made from. Never write into that file yourself. A text without a note is shown in English.
+5. When a file is done, run `make language TAG=de DONE=login`, or `DONE="login account"` for several, or `DONE=all`. That notes in `translated.json`, for each text of the file that has no note yet, that it was made from the English files as they are in your copy at that moment. So do it **before you take over a newer version of the panel** with `git pull` or `git merge`: an English text that has changed on the way would otherwise count as the one that you have translated. Never write into that file yourself. A text without a note is shown in English.
 6. Run `make language TAG=de` as often as you like. It names what is missing, what is wrong and what is not noted, and says how much is done.
 7. Look at the pages, see [Looking at the result](#looking-at-the-result).
 8. Send what you have as a pull request. That is the only way in: every translation is read before it becomes part of the program. A part of a language is welcome as well, because nobody sees it as long as `finished` is `no`.
@@ -23,6 +23,10 @@ The tag is that of [BCP 47](https://www.w3.org/International/questions/qa-choosi
 | `**never**` | Bold text. |
 | `` `sudo reboot` `` | A command, a path or a setting. It is never translated. |
 | `[the page Jobs](jobs)` | A link. Translate the words between `[` and `]`, and keep what is between `(` and `)`. |
+
+A text that begins with a title, bold and with a colon at its end (`**Stays:** its settings.`), needs such a title in your language as well, with a space behind it and no other colon in it: a question shows its points by these titles.
+
+`internal/web/texts/notes.json` says for many texts where they stand and what their values are, where nobody can see that from the text: whether "Failed" is the state of a backup or of a service, and what a word within a sentence belongs to. If your language has another word for two places that share a text, say so in an issue, and it gets a second one.
 
 A translation has the same values, links and commands as the English text, or `make language` says what differs. There is no HTML, no text begins or ends with a space, and none has two spaces in a row. Signs that nobody sees are refused, but for the two that join or part letters, as Persian needs them. Bold text can be left out or added.
 
@@ -61,12 +65,19 @@ The rules are in `internal/web/texts/plurals.go`. If yours is not there, add it,
 | `comma`, `semicolon` | What stands between the other things of a list. |
 | `sentences` | What stands between two sentences, which is a space in most languages. |
 | `thousands` | The sign in 1,240: a comma, a point, an apostrophe or a space at which no line ends (`\u00a0`, or the narrow `\u202f`). |
+| `thousands_from` | The least number that gets this sign: `1000`, `10000` if your language writes 1240 without one, or `never`. |
+| `decimal` | The sign in 1.5: a point or a comma. |
+| `size` | A size such as 1.2 GB, of its `{number}` and its `{unit}`. If your language has a space there, take one at which no line ends. |
+| `size_units` | Five units, separated by spaces: a byte and the four larger ones, such as `o Ko Mo Go To`. |
+| `size_unknown` | What stands in place of a size that is not known. |
+| `percent` | A share: `{number}%`, or with a space at which no line ends. |
+| `quoted` | A name in quotation marks, such as `„{words}”`: one mark on each side, and at most a space at which no line ends. The other texts have no marks around these names. |
 
 Digits are 0 to 9 in every language.
 
 ## What stays English
 
-These are not in the files, and a page in another language marks them for screen readers: messages of the server, the names and logs of jobs, commands, the audit log, mails and `simple-panel status`. The pages of the documentation are English until somebody translates them, see [The documentation](#the-documentation). The names of programs such as nginx or MariaDB stay as well.
+These are not in the files, and a page in another language marks them for screen readers: messages of the server, logs of jobs, commands, the audit log, mails and `simple-panel status`. The pages of the documentation are English until somebody translates them, see [The documentation](#the-documentation). The names of programs such as nginx or MariaDB stay as well.
 
 ## Looking at the result
 
@@ -83,7 +94,9 @@ The language is then in the list on the page **Account**, as "not finished", and
 
 ## When the panel changes
 
-A new text of the panel is missing in every translation at first, and one that has changed may say something else than its translation. The panel then shows it in English, because nobody may confirm something that is not what happens. `make language TAG=de` names both. Translate them, or see that your text still fits, and then note it: `make language TAG=de DONE=backups.next`, with the name of the file and of the text, or `DONE=backups` for a whole file. `DONE=all` does not note such a text, because somebody has to have looked at it.
+A new text of the panel is missing in every translation at first, and one that has changed may say something else than its translation. The panel then shows it in English, because nobody may confirm something that is not what happens. `make language TAG=de` names both. Translate them, or see that your text still fits, and then note it: `make language TAG=de DONE=backups.next`, with the name of the file and of the text. The command then shows the English words that this counts for. `DONE=backups` and `DONE=all` leave such a text alone, because somebody has to have looked at it.
+
+A text whose name is gone from the English file is shown nowhere any more. `make language` names it: delete it, or give it the new name.
 
 A test fails for each finished language as long as one of its texts is missing or behind. So whoever changes a text changes it there as well, or asks for help in the pull request.
 

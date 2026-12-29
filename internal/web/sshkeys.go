@@ -118,14 +118,14 @@ func (f *sshForm) parse() (key api.SSHKey, ok bool) {
 	case f.Key == "":
 		f.Errors["public_key"] = texts.Of("sites_ssh.key_missing")
 	case err != nil:
-		f.Errors["public_key"] = texts.OnlyEnglish(sentence(err))
+		f.Errors["public_key"] = ruleText(err)
 	}
 	name := f.Name
 	if name == "" && err == nil {
 		name = parsed.Comment()
 	}
 	if err := ident.CheckSSHKeyName(name); name != "" && err != nil {
-		f.Errors["key_name"] = texts.OnlyEnglish(sentence(err))
+		f.Errors["key_name"] = ruleText(err)
 	} else if name == "" && len(f.Errors) == 0 {
 		f.Errors["key_name"] = texts.Of("sites_ssh.name_missing")
 	}
@@ -234,7 +234,7 @@ func (s *server) sshQueued(w http.ResponseWriter, r *http.Request, what string, 
 	notice := sshChanged
 	switch {
 	case errors.Is(err, store.ErrTooManySSHKeys):
-		notice = texts.Of("sites_ssh.no_more", "most", api.MaxSSHKeys)
+		notice = texts.Of("sites_ssh.no_more", "n", api.MaxSSHKeys)
 	case !errors.Is(err, store.ErrSiteChanged):
 		return s.listQueued(w, r, api.OpSSHKeysApply, what, id, err)
 	}
@@ -249,8 +249,8 @@ func auditedKey(site store.Site, did string, key api.SSHKey) string {
 	return fmt.Sprintf("%s SSH key %s: %s (%s)", site.Spec.Domain, did, key.Name, key.Key.Fingerprint())
 }
 
-func sshTitle(site store.Site) string {
-	return "Change the SSH keys of " + site.Spec.Domain.String()
+func sshTitle(site store.Site) texts.Text {
+	return texts.Of("titles.ssh_change", "site", site.Spec.Domain)
 }
 
 // newSSHKey reads the form for a new key. ok is false if it has answered.
@@ -277,21 +277,21 @@ func (s *server) newSSHKey(w http.ResponseWriter, r *http.Request) (site store.S
 }
 
 // prepareNewKey checks everything about a new key except the code.
-func (s *server) prepareNewKey(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareNewKey(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, list, key, ok, err := s.newSSHKey(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	print := key.Key.Fingerprint()
-	lines := []string{
-		inQuestion(texts.Of("sites_ssh.ask_add", "name", inQuotes(key.Name), "kind", keyKind(key.Key), "fingerprint", print, "site", site.Spec.Domain, "user", site.Spec.User)),
-		inQuestion(texts.Of("sites_ssh.ask_add_can"), texts.Of("sites_ssh.ask_add_until")),
+	lines := []texts.Text{
+		texts.Of("sites_ssh.ask_add", "name", texts.Quoted(key.Name), "kind", keyKind(key.Key), "fingerprint", print, "site", site.Spec.Domain, "user", site.Spec.User),
+		texts.Sentences(texts.Of("sites_ssh.ask_add_can"), texts.Of("sites_ssh.ask_add_until")),
 	}
 	if !site.Spec.Enabled {
-		lines = append(lines, inQuestion(texts.Of("sites_ssh.ask_add_disabled")))
+		lines = append(lines, texts.Of("sites_ssh.ask_add_disabled"))
 	}
 	along, _ := s.askSSH(r.Context(), site, list).alongside(list, print)
-	return strings.Join(append(lines, along...), "\n"), true, nil
+	return texts.Lines(append(lines, along...)...), true, nil
 }
 
 // addSSHKey runs after prepareNewKey and with a valid code.
@@ -300,19 +300,19 @@ func (s *server) addSSHKey(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	id, err := s.Store.AddSSHKey(r.Context(), site.ID, list.Version(), key, sshTitle(site), visitOf(r).session.UserID, time.Now())
+	id, err := s.Store.AddSSHKey(r.Context(), site.ID, list.Version(), key, titled(sshTitle(site)), visitOf(r).session.UserID, time.Now())
 	return s.sshQueued(w, r, auditedKey(site, "added", key), id, err)
 }
 
 // prepareSSHKeys says what it does to apply the keys again, which can let somebody in and end sessions. It takes a code if a key
 // gets in that the server does not have now, or if nobody can say.
-func (s *server) prepareSSHKeys(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareSSHKeys(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, list, err := s.sshSiteOf(r)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	if refused, err := s.refuseSSHForm(w, r, site, list); refused || err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	question, letsIn := s.askSSH(r.Context(), site, list).applyQuestion(site, list)
 	visitOf(r).needsCode = letsIn
@@ -328,9 +328,9 @@ func (s *server) applySSHKeys(w http.ResponseWriter, r *http.Request) error {
 	if refused, err := s.refuseSSHForm(w, r, site, list); refused || err != nil {
 		return err
 	}
-	title := "Apply the SSH keys of " + site.Spec.Domain.String()
-	id, err := s.Store.ApplySSHKeys(r.Context(), site.ID, list.Version(), title, visitOf(r).session.UserID, time.Now())
-	return s.sshQueued(w, r, title, id, err)
+	title := texts.Of("titles.ssh_apply", "site", site.Spec.Domain)
+	id, err := s.Store.ApplySSHKeys(r.Context(), site.ID, list.Version(), titled(title), visitOf(r).session.UserID, time.Now())
+	return s.sshQueued(w, r, texts.InEnglish(title), id, err)
 }
 
 // sshKeyAction reads what a form about one key needs. ok is false if it has
@@ -342,22 +342,22 @@ func (s *server) sshKeyAction(w http.ResponseWriter, r *http.Request) (site stor
 	id, parseErr := strconv.ParseInt(r.PathValue("key"), 10, 64)
 	i := slices.IndexFunc(list.Keys, func(k store.SSHKey) bool { return k.ID == id })
 	if parseErr != nil || i < 0 {
-		return site, list, key, false, &statusError{http.StatusNotFound, "This SSH key does not exist. It may have been deleted."}
+		return site, list, key, false, &statusError{http.StatusNotFound, texts.Of("error.no_ssh_key")}
 	}
 	refused, err := s.refuseSSHForm(w, r, site, list)
 	return site, list, list.Keys[i], !refused && err == nil, err
 }
 
 // prepareKeyDeletion checks everything about a deletion except the code.
-func (s *server) prepareKeyDeletion(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareKeyDeletion(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, list, key, ok, err := s.sshKeyAction(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	print := key.Key.Fingerprint()
-	line := inQuestion(texts.Of("sites_ssh.ask_delete", "name", inQuotes(key.Name), "fingerprint", print, "site", site.Spec.Domain), texts.Of("sites_ssh.ask_delete_ends"))
+	line := texts.Sentences(texts.Of("sites_ssh.ask_delete", "name", texts.Quoted(key.Name), "fingerprint", print, "site", site.Spec.Domain), texts.Of("sites_ssh.ask_delete_ends"))
 	along, _ := s.askSSH(r.Context(), site, list).alongside(list, print)
-	return strings.Join(append([]string{line}, along...), "\n"), true, nil
+	return texts.Lines(append([]texts.Text{line}, along...)...), true, nil
 }
 
 // deleteSSHKey runs after prepareKeyDeletion and with a valid code.
@@ -366,7 +366,7 @@ func (s *server) deleteSSHKey(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	id, err := s.Store.DeleteSSHKey(r.Context(), site.ID, list.Version(), key.ID, sshTitle(site), visitOf(r).session.UserID, time.Now())
+	id, err := s.Store.DeleteSSHKey(r.Context(), site.ID, list.Version(), key.ID, titled(sshTitle(site)), visitOf(r).session.UserID, time.Now())
 	return s.sshQueued(w, r, auditedKey(site, "deleted", key.SSHKey), id, err)
 }
 
@@ -380,7 +380,7 @@ func (s *server) unlistedKeyOn(w http.ResponseWriter, r *http.Request) (site sto
 		return site, list, key, answer, false, err
 	}
 	if answer = s.askSSH(r.Context(), site, list); answer.Err != nil {
-		return site, list, key, answer, false, &statusError{http.StatusServiceUnavailable, "The server could not be asked about its SSH keys, so nothing was deleted. Try again in a moment."}
+		return site, list, key, answer, false, &statusError{http.StatusServiceUnavailable, texts.Of("error.keys_unknown")}
 	}
 	for _, present := range answer.Keys {
 		known := slices.ContainsFunc(list.Keys, func(k store.SSHKey) bool { return k.Key.Fingerprint() == present.ID })
@@ -388,18 +388,18 @@ func (s *server) unlistedKeyOn(w http.ResponseWriter, r *http.Request) (site sto
 			return site, list, unlistedKeyOf(present), answer, true, nil
 		}
 	}
-	return site, list, key, answer, false, &statusError{http.StatusNotFound, "The server does not have this SSH key any more, or the panel knows it by now. Nothing was deleted. Load the page with the keys again."}
+	return site, list, key, answer, false, &statusError{http.StatusNotFound, texts.Of("error.key_gone")}
 }
 
 // prepareUnlistedKeyDeletion checks everything about a deletion except the code.
-func (s *server) prepareUnlistedKeyDeletion(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareUnlistedKeyDeletion(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, list, key, answer, ok, err := s.unlistedKeyOn(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
-	line := inQuestion(texts.Of("sites_ssh.ask_delete_unlisted", "name", key.quoted(), "fingerprint", key.ID, "site", site.Spec.Domain), texts.Of("sites_ssh.ask_delete_ends"))
+	line := texts.Sentences(texts.Of("sites_ssh.ask_delete_unlisted", "name", key.quoted(), "fingerprint", key.ID, "site", site.Spec.Domain), texts.Of("sites_ssh.ask_delete_ends"))
 	along, _ := answer.alongside(list, r.PostForm.Get("key"))
-	return strings.Join(append([]string{line}, along...), "\n"), true, nil
+	return texts.Lines(append([]texts.Text{line}, along...)...), true, nil
 }
 
 // deleteUnlistedKey runs after prepareUnlistedKeyDeletion and with a valid code.
@@ -408,6 +408,6 @@ func (s *server) deleteUnlistedKey(w http.ResponseWriter, r *http.Request) error
 	if !ok {
 		return err
 	}
-	id, err := s.Store.ApplySSHKeys(r.Context(), site.ID, list.Version(), sshTitle(site), visitOf(r).session.UserID, time.Now(), r.PostForm.Get("key"))
+	id, err := s.Store.ApplySSHKeys(r.Context(), site.ID, list.Version(), titled(sshTitle(site)), visitOf(r).session.UserID, time.Now(), r.PostForm.Get("key"))
 	return s.sshQueued(w, r, fmt.Sprintf("%s SSH key deleted that only the server had: %s (%s)", site.Spec.Domain, texts.InEnglish(key.Name), key.ID), id, err)
 }

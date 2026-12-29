@@ -323,7 +323,7 @@ func TestAddACronJob(t *testing.T) {
 		{"bad schedule", "", "61 * * * *", "true", "schedule", "not a valid"},
 		{"no command", "@daily", "", "  ", "command", "Enter a command"},
 		{"two lines", "@daily", "", "true\nrm -rf /", "command", "one line"},
-		{"too long", "@daily", "", long, "command", "4096"},
+		{"too long", "@daily", "", long, "command", "4,096"},
 	} {
 		res := p.change(page, path, "preset", tt.preset, "schedule", tt.schedule, "command", tt.command)
 		if res.StatusCode != 422 || !strings.Contains(res.errorAt(tt.field), tt.want) {
@@ -687,11 +687,11 @@ func TestDescribeSchedule(t *testing.T) {
 		"@hourly": "Every hour", "@daily": "Every day at 00:00", "30 2 * * *": "Every day at 02:30",
 		"@weekly": "Every Sunday at 00:00", "0 4 * * 1": "Every Monday at 04:00", "0 4 * * 7": "Every Sunday at 04:00",
 		"@monthly": "Every month on day 1 at 00:00", "0 0 15 * *": "Every month on day 15 at 00:00",
-		"0 */2 * * *": "Every 2 hours at minute 0",
+		"0 */2 * * *": "Every 2 hours, on the hour",
 		"1,2 * * * *": "", "0 0 1 1 *": "", "0 0 1 * 1": "",
 		// A step that does not divide the hour or the day is not even.
 		"*/7 * * * *": "", "*/40 * * * *": "", "*/30 * * * *": "Every 30 minutes",
-		"0 */5 * * *": "", "0 */12 * * *": "Every 12 hours at minute 0",
+		"0 */5 * * *": "", "0 */12 * * *": "Every 12 hours, on the hour",
 	} {
 		c, err := ident.ParseCronExpr(expr)
 		if err != nil {

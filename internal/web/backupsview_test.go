@@ -542,7 +542,7 @@ func TestSitesWithAProblemAreListedByWhatIsWorst(t *testing.T) {
 		at.Sites[2].Error, at.Sites[2].LastSuccess = "a table", hours(90)
 	}
 	page := p.get("/backups")
-	wantText(t, "three sites", page, "c.example has no recent backup. What changes there is saved nowhere. Show", "On this server Not complete",
+	wantText(t, "three sites", page, "c.example has no recent backup. New changes are saved nowhere. Show", "On this server Not complete",
 		"c.example No recent backup On this server: a table.", "a.example Failed On this server: 2 files.", "Remote: too slow.")
 	if text := page.text(); strings.Index(text, "c.example No recent") > strings.Index(text, "a.example Failed") || strings.Contains(text, "Open : b.example") {
 		t.Errorf("the order: %s", text)

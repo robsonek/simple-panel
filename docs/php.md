@@ -33,9 +33,9 @@ The tab **PHP** of a site has these limits:
 
 **On the server**, at the top of the tab, says whether this is what counts. If several things are so at once, the worst comes first:
 
-- **In force:** PHP of the site runs with what is saved.
-- **Not yet:** the job that brings a change to the server has not ended. If the server still has other values until then, the tab names them.
-- **Others are in force:** the server has another version or other limits, and the tab names them. This happens after a restore on the server, for example. The overview of the site applies the settings of the panel again.
+- **Settings in force:** PHP of the site runs with what is saved.
+- **Settings not in force yet:** the job that brings a change to the server has not ended. If the server still has other values until then, the tab names them.
+- **Other settings in force:** the server has another version or other limits, and the tab names them. This happens after a restore on the server, for example. The overview of the site applies the settings of the panel again.
 - **Does not run:** the site shows only errors. The page **Server** can start its PHP.
 - **Not certain:** the last job has failed, somebody has changed something of the site on the server, or the site needs you. The overview says what.
 

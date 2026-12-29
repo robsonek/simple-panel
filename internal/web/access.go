@@ -100,7 +100,7 @@ func (f *accessForm) fill(spec *api.SiteSpec) bool {
 		if f.Errors[api.FieldRedirects] == nil {
 			reason := texts.Of("sites_access.redirect_parts")
 			if err != nil {
-				reason = texts.OnlyEnglish(sentence(err))
+				reason = ruleText(err)
 			}
 			f.Errors[api.FieldRedirects] = texts.Of("sites_access.line", "line", line, "reason", reason)
 		}
@@ -127,7 +127,7 @@ func (f *accessForm) fill(spec *api.SiteSpec) bool {
 	for word := range strings.FieldsFuncSeq(f.Blocked, func(r rune) bool { return unicode.IsSpace(r) || r == ',' || r == ';' }) {
 		network, err := ident.ParseNetwork(word)
 		if err != nil {
-			f.Errors[api.FieldBlocked] = texts.OnlyEnglish(sentence(err))
+			f.Errors[api.FieldBlocked] = ruleText(err)
 			if errors.Is(err, ident.ErrEverybody) {
 				f.Errors[api.FieldBlocked] = texts.Of("sites_access.blocks_all", "network", word)
 			}
@@ -143,7 +143,7 @@ func (f *accessForm) fill(spec *api.SiteSpec) bool {
 		refuseLine(lines[err.Index], err.Reason)
 	}
 	if err := (api.AccessSpec{BlockedIPs: access.BlockedIPs}).Check(names); err != nil && f.Errors[api.FieldBlocked] == nil {
-		f.Errors[api.FieldBlocked] = texts.OnlyEnglish(sentence(err.Reason))
+		f.Errors[api.FieldBlocked] = ruleText(err.Reason)
 	}
 	spec.Access = access
 	return len(f.Errors) == 0
@@ -199,14 +199,23 @@ func shortList(entries []string) string {
 const noDifference = "no difference"
 
 // missingIn returns those of from that are not in others.
-func missingIn(from, others []string) []string {
-	return slices.DeleteFunc(slices.Clone(from), func(s string) bool { return slices.Contains(others, s) })
+func missingIn[T comparable](from, others []T) []T {
+	return slices.DeleteFunc(slices.Clone(from), func(s T) bool { return slices.Contains(others, s) })
 }
 
+// redirectNames is for the audit log, and redirectTexts for a page.
 func redirectNames(access api.AccessSpec) []string {
 	var list []string
 	for _, r := range access.Redirects {
 		list = append(list, fmt.Sprintf("%s to %s (%d)", r.From, r.To, r.Code))
+	}
+	return list
+}
+
+func redirectTexts(redirects []api.Redirect) []texts.Text {
+	list := make([]texts.Text, len(redirects))
+	for i, r := range redirects {
+		list[i] = texts.Of("sites_access.redirect", "from", r.From, "to", r.To, "code", r.Code)
 	}
 	return list
 }
@@ -258,7 +267,7 @@ type accessTab struct {
 	PasswordError map[string]texts.Text // by field of that form
 	CodeError     texts.Text            // of the code in that form
 	PasswordTyped bool                  // that form comes back
-	PasswordOpens []string              // what its job also opens
+	PasswordOpens []texts.Text          // what its job also opens
 	PasswordRead  string                // says that this was read, see questionID
 
 	Address string     // of the user
@@ -400,8 +409,7 @@ func (s *server) refuseAccessForm(w http.ResponseWriter, r *http.Request, site s
 }
 
 // storeAccess stores new access settings and starts the job that applies them.
-func (s *server) storeAccess(w http.ResponseWriter, r *http.Request, site store.Site, title string, tab accessTab, password bool, change func(*api.SiteSpec)) error {
-	title += site.Spec.Domain.String()
+func (s *server) storeAccess(w http.ResponseWriter, r *http.Request, site store.Site, title texts.Text, tab accessTab, password bool, change func(*api.SiteSpec)) error {
 	changed, err := s.updateSite(r, site, change, title)
 	if errors.Is(err, store.ErrSiteChanged) {
 		if site, err = s.siteOf(r); err != nil {
@@ -435,10 +443,10 @@ func (s *server) newAccess(w http.ResponseWriter, r *http.Request) (site store.S
 
 // prepareAccess checks everything about new settings except the code, which is only needed for
 // some of them.
-func (s *server) prepareAccess(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareAccess(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, tab, after, ok, err := s.newAccess(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	// Asked once: the form that asks has the kinds of what it asks about.
 	tab.Warnings = s.accessWarnings(r, site, after)
@@ -448,19 +456,19 @@ func (s *server) prepareAccess(w http.ResponseWriter, r *http.Request) (descript
 		asks = asks || !slices.Contains(accepted, warning.Kind)
 	}
 	if asks {
-		return "", false, s.renderAccess(w, r, http.StatusOK, site, texts.Of("sites_access.read_first"), tab)
+		return nil, false, s.renderAccess(w, r, http.StatusOK, site, texts.Of("sites_access.read_first"), tab)
 	}
 	before := site.Spec.Access
 	opens := accessOpens(site.Spec.Domain, before, after)
 	opens = append(opens, s.opensOnServer(r.Context(), site, withAccess(site.Spec, after), opens)...)
 	if len(opens) == 0 {
-		return "", true, nil
+		return nil, true, nil
 	}
-	lines := append([]string{inQuestion(texts.Of("sites_access.ask_change", "site", site.Spec.Domain))}, opens...)
+	lines := append([]texts.Text{texts.Of("sites_access.ask_change", "site", site.Spec.Domain)}, opens...)
 	if rest := accessRest(before, after); len(rest) > 0 {
-		lines = append(append(lines, inQuestion(texts.Of("sites_access.ask_also"))), rest...)
+		lines = append(append(lines, texts.Of("sites_access.ask_also")), rest...)
 	}
-	return strings.Join(lines, "\n"), true, nil
+	return texts.Lines(lines...), true, nil
 }
 
 // changeAccess runs after prepareAccess.
@@ -469,7 +477,7 @@ func (s *server) changeAccess(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	return s.storeAccess(w, r, site, "Change the access settings of ", tab, false, func(spec *api.SiteSpec) { tab.Form.fill(spec) })
+	return s.storeAccess(w, r, site, texts.Of("titles.access_change", "site", site.Spec.Domain), tab, false, func(spec *api.SiteSpec) { tab.Form.fill(spec) })
 }
 
 // newSitePassword reads the form for the user name and password. ok is false if it has
@@ -486,7 +494,7 @@ func (s *server) newSitePassword(w http.ResponseWriter, r *http.Request) (site s
 	}
 	tab.PasswordError = map[string]texts.Text{}
 	if err := api.CheckSiteUser(tab.User); err != nil {
-		tab.PasswordError["user"] = texts.OnlyEnglish(sentence(err))
+		tab.PasswordError["user"] = ruleText(err)
 	}
 	switch {
 	case password == "" && site.Spec.Access.BasicAuth != nil:
@@ -494,7 +502,7 @@ func (s *server) newSitePassword(w http.ResponseWriter, r *http.Request) (site s
 		tab.PasswordError["password"] = texts.Of("sites_access.password_missing")
 	default:
 		if err := api.CheckSitePassword(password); err != nil {
-			tab.PasswordError["password"] = texts.OnlyEnglish(sentence(err))
+			tab.PasswordError["password"] = ruleText(err)
 		} else if len(tab.PasswordError) > 0 {
 			tab.PasswordError["password"] = passwordAgain
 		}
@@ -516,25 +524,25 @@ func withAccess(spec api.SiteSpec, access api.AccessSpec) api.SiteSpec {
 
 // say has the form for the password show what else it opens, and send that this was read. It needs that each time that it comes
 // back, or whoever has read it already would have to do so again.
-func (tab *accessTab) say(r *http.Request, opens []string, description string) {
+func (tab *accessTab) say(r *http.Request, opens []texts.Text, description texts.Text) {
 	if len(opens) > 0 {
-		tab.PasswordOpens, tab.PasswordRead = opens, questionID(languageOf(r), description)
+		tab.PasswordOpens, tab.PasswordRead = opens, readID(r, description)
 	}
 }
 
 // passwordOpens says what else the job of a new password opens, and with what the form says that this was read.
-func (s *server) passwordOpens(ctx context.Context, site store.Site) (opens []string, description string) {
+func (s *server) passwordOpens(ctx context.Context, site store.Site) (opens []texts.Text, description texts.Text) {
 	opens = s.opensBesidesPassword(ctx, site, site.Spec)
-	return opens, strings.Join(append([]string{inQuestion(texts.Of("sites_access.ask_password", "site", site.Spec.Domain))}, opens...), "\n")
+	return opens, texts.Lines(append([]texts.Text{texts.Of("sites_access.ask_password", "site", site.Spec.Domain)}, opens...)...)
 }
 
 // prepareSitePassword checks everything about a new password except the code. The form itself
 // says what happens. If the job opens something else, the form comes back with that, and never leads elsewhere: whoever wants a
 // password must not open the site first.
-func (s *server) prepareSitePassword(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareSitePassword(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, tab, _, ok, err := s.newSitePassword(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	opens, description := s.passwordOpens(r.Context(), site)
 	switch {
@@ -542,11 +550,11 @@ func (s *server) prepareSitePassword(w http.ResponseWriter, r *http.Request) (de
 		return description, true, nil
 	case r.PostForm.Get(confirmPasskeyField) == beginPasskey: // the script sends the form then
 		askBrowser(w, []byte(`{"ask":true}`))
-		return "", false, nil
+		return nil, false, nil
 	}
 	tab.say(r, opens, description)
 	tab.PasswordError["password"] = passwordAgain
-	return "", false, s.renderAccess(w, r, http.StatusConflict, site, texts.Of("common.also_opens"), tab)
+	return nil, false, s.renderAccess(w, r, http.StatusConflict, site, texts.Of("common.also_opens"), tab)
 }
 
 // askSitePasswordAgain shows the form again if the code is missing or wrong.
@@ -583,7 +591,7 @@ func (s *server) setSitePassword(w http.ResponseWriter, r *http.Request) error {
 		tab.say(r, opens, description)
 		return s.renderAccess(w, r, http.StatusBadGateway, site, texts.Of("sites_access.not_hashed"), tab)
 	}
-	return s.storeAccess(w, r, site, "Set the password of ", tab, true, func(spec *api.SiteSpec) { spec.Access.BasicAuth = &auth })
+	return s.storeAccess(w, r, site, texts.Of("titles.access_password", "site", site.Spec.Domain), tab, true, func(spec *api.SiteSpec) { spec.Access.BasicAuth = &auth })
 }
 
 func (s *server) hashSitePassword(ctx context.Context, password string) (string, error) {
@@ -616,10 +624,10 @@ func (s *server) protectedSite(w http.ResponseWriter, r *http.Request) (site sto
 }
 
 // preparePasswordRemoval checks everything about a removal except the code.
-func (s *server) preparePasswordRemoval(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) preparePasswordRemoval(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, _, ok, err := s.protectedSite(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	auth, after := site.Spec.Access.BasicAuth, site.Spec
 	after.Access.BasicAuth = nil
@@ -627,8 +635,8 @@ func (s *server) preparePasswordRemoval(w http.ResponseWriter, r *http.Request) 
 	if record, err := s.recordOf(r.Context(), site); err == nil && record != nil && record.Access.BasicAuth != nil && *record.Access.BasicAuth == *auth && record.Enabled {
 		first = texts.Of("sites_access.ask_remove_now", "site", site.Spec.Domain, "user", auth.User)
 	}
-	lines := append([]string{inQuestion(first, texts.Of("sites_access.ask_remove_opens"))}, s.opensBesidesPassword(r.Context(), site, after)...)
-	return strings.Join(lines, "\n"), true, nil
+	lines := append([]texts.Text{texts.Sentences(first, texts.Of("sites_access.ask_remove_opens"))}, s.opensBesidesPassword(r.Context(), site, after)...)
+	return texts.Lines(lines...), true, nil
 }
 
 // removeSitePassword runs after preparePasswordRemoval and with a valid code.
@@ -637,5 +645,5 @@ func (s *server) removeSitePassword(w http.ResponseWriter, r *http.Request) erro
 	if !ok {
 		return err
 	}
-	return s.storeAccess(w, r, site, "Remove the password of ", tab, false, func(spec *api.SiteSpec) { spec.Access.BasicAuth = nil })
+	return s.storeAccess(w, r, site, texts.Of("titles.access_password_remove", "site", site.Spec.Domain), tab, false, func(spec *api.SiteSpec) { spec.Access.BasicAuth = nil })
 }

@@ -54,7 +54,7 @@ func (f *firewallForm) parse() (rule api.FirewallRule, ok bool) {
 	if rule.Port, err = ident.ParsePort(f.Port); f.Port == "" {
 		f.Errors["port"] = texts.Of("firewall.port_missing")
 	} else if err != nil {
-		f.Errors["port"] = texts.OnlyEnglish(sentence(err))
+		f.Errors["port"] = ruleText(err)
 	}
 	if f.Proto != "tcp" && f.Proto != "udp" {
 		f.Errors["proto"] = texts.Of("firewall.proto_missing")
@@ -65,13 +65,13 @@ func (f *firewallForm) parse() (rule api.FirewallRule, ok bool) {
 		case errors.Is(err, ident.ErrEverybody):
 			f.Errors["source"] = texts.Of("firewall.source_all")
 		case err != nil:
-			f.Errors["source"] = texts.OnlyEnglish(sentence(err))
+			f.Errors["source"] = ruleText(err)
 		default:
 			rule.From = &network
 		}
 	}
 	if err := ident.CheckLine("note", f.Note, api.MaxFirewallNote); err != nil {
-		f.Errors["note"] = texts.OnlyEnglish(sentence(err))
+		f.Errors["note"] = ruleText(err)
 	}
 	return rule, len(f.Errors) == 0
 }
@@ -84,6 +84,20 @@ func sourceName(rule api.FirewallRule) string {
 		return "everybody"
 	}
 	return networkName(*rule.From)
+}
+
+func openTitle(rule api.FirewallRule) texts.Text {
+	if rule.From == nil {
+		return texts.Of("titles.port_open", "port", portName(rule))
+	}
+	return texts.Of("titles.port_open_to", "port", portName(rule), "from", networkName(*rule.From))
+}
+
+func closeTitle(rule api.FirewallRule) texts.Text {
+	if rule.From == nil {
+		return texts.Of("titles.port_close", "port", portName(rule))
+	}
+	return texts.Of("titles.port_close_to", "port", portName(rule), "from", networkName(*rule.From))
 }
 
 // serviceOn says in a question what listens on the port of a rule.
@@ -141,14 +155,14 @@ func (s *server) firewallToChange(w http.ResponseWriter, r *http.Request) (list 
 
 // prepareOpening checks everything about a new rule except the code. The agent
 // checks it again.
-func (s *server) prepareOpening(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareOpening(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	list, ok, err := s.firewallToChange(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	form := readFirewallForm(r.PostForm)
 	if len(list.Rules) >= api.MaxFirewallRules {
-		return "", false, s.renderFirewall(w, r, http.StatusConflict, list, texts.Of("firewall.no_more"), form)
+		return nil, false, s.renderFirewall(w, r, http.StatusConflict, list, texts.Of("firewall.no_more"), form)
 	}
 	rule, ok := form.parse()
 	state, stateErr := s.firewallState(r)
@@ -162,7 +176,7 @@ func (s *server) prepareOpening(w http.ResponseWriter, r *http.Request) (descrip
 		}
 	}
 	if !ok {
-		return "", false, s.renderFirewall(w, r, http.StatusUnprocessableEntity, list, nil, form)
+		return nil, false, s.renderFirewall(w, r, http.StatusUnprocessableEntity, list, nil, form)
 	}
 	return askedAbout(r, planFirewall(state, stateErr, list, &rule, nil), openingQuestion(state, stateErr, list, rule)), true, nil
 }
@@ -177,7 +191,7 @@ func portProblem(state api.FirewallStatus, list store.FirewallRules, rule api.Fi
 		api.FixedPort{Port: "80", Proto: "tcp", Purpose: "Websites"}, api.FixedPort{Port: "443", Proto: "tcp", Purpose: "Websites"},
 		api.FixedPort{Port: "443", Proto: "udp", Purpose: "Websites"}, api.FixedPort{Port: "8443", Proto: "tcp", Purpose: "The panel"})
 	if fixed, ok := fixedPortOf(state, rule); ok {
-		return texts.Of("firewall.port_of_server", "port", portName(rule), "purpose", purposeOf(fixed))
+		return texts.Of("firewall.port_of_server", "port", portName(rule), "purpose", purposeInText(fixed))
 	}
 	taken := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return !e.Own && !e.Left && e.Is(rule) })
 	if by, certain := api.ClosedBy(state.Rules, rule); taken < 0 && certain {
@@ -204,15 +218,15 @@ func (s *server) openPort(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	title := fmt.Sprintf("Open port %s to %s", portName(rule), sourceName(rule))
-	id, err := s.Store.AddFirewallRule(r.Context(), list.Version(), rule, kept, title, visitOf(r).session.UserID, time.Now())
+	title := openTitle(rule)
+	id, err := s.Store.AddFirewallRule(r.Context(), list.Version(), rule, kept, titled(title), visitOf(r).session.UserID, time.Now())
 	return s.firewallQueued(w, r, title, id, err)
 }
 
 // askedAbout notes what the answer to a question about the firewall does, from what the server has when the answer comes. Somebody
 // may have closed a port on the server on purpose since the list got it, or limited it. So whatever is added there or loses its limit
 // needs a code, whoever has confirmed it before, and the job does nothing of that which the question has not named.
-func askedAbout(r *http.Request, plan firewallPlan, question string) string {
+func askedAbout(r *http.Request, plan firewallPlan, question texts.Text) texts.Text {
 	v := visitOf(r)
 	v.needsCode, v.firewall = plan.opens(), &firewallAnswer{question, plan.kept()}
 	return question
@@ -220,7 +234,7 @@ func askedAbout(r *http.Request, plan firewallPlan, question string) string {
 
 // firewallAnswer is what somebody has to confirm before a job about the firewall.
 type firewallAnswer struct {
-	question string
+	question texts.Text
 	kept     []api.FirewallRule // which the job must not add or rid of a limit, because the question does not name them
 }
 
@@ -237,7 +251,7 @@ func (s *server) confirmedFirewall(w http.ResponseWriter, r *http.Request, list 
 // ruleToClose returns the rule of the list that a request is about, if its form was made from the present list. Otherwise
 // it has answered, or returns an error.
 func (s *server) ruleToClose(w http.ResponseWriter, r *http.Request) (list store.FirewallRules, rule store.FirewallRule, ok bool, err error) {
-	missing := &statusError{http.StatusNotFound, "This rule does not exist. It may have been deleted."}
+	missing := &statusError{http.StatusNotFound, texts.Of("error.no_firewall_rule")}
 	id, err := strconv.ParseInt(r.PathValue("rule"), 10, 64)
 	if err != nil {
 		return list, rule, false, missing
@@ -254,10 +268,10 @@ func (s *server) ruleToClose(w http.ResponseWriter, r *http.Request) (list store
 
 // prepareClosing only needs a code if the job also opens something, see askedAbout: it takes nothing that cannot be had again, and
 // never a port of the server itself. But somebody may need the port, or have no other way to the server.
-func (s *server) prepareClosing(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareClosing(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	list, rule, ok, err := s.ruleToClose(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	state, err := s.firewallState(r)
 	return askedAbout(r, planFirewall(state, err, list, nil, &rule.FirewallRule), closingQuestion(state, err, list, rule.FirewallRule)), true, nil
@@ -272,16 +286,16 @@ func (s *server) closePort(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	title := fmt.Sprintf("Close port %s to %s", portName(rule.FirewallRule), sourceName(rule.FirewallRule))
-	job, err := s.Store.DeleteFirewallRule(r.Context(), list.Version(), rule.ID, kept, title, visitOf(r).session.UserID, time.Now())
+	title := closeTitle(rule.FirewallRule)
+	job, err := s.Store.DeleteFirewallRule(r.Context(), list.Version(), rule.ID, kept, titled(title), visitOf(r).session.UserID, time.Now())
 	return s.firewallQueued(w, r, title, job, err)
 }
 
 // prepareFirewall says what a repetition changes. It needs a code if that opens something, see askedAbout.
-func (s *server) prepareFirewall(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareFirewall(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	list, ok, err := s.firewallToChange(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	state, err := s.firewallState(r)
 	return askedAbout(r, planFirewall(state, err, list, nil, nil), applyQuestion(state, err, list)), true, nil
@@ -296,8 +310,8 @@ func (s *server) applyFirewall(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	const title = "Apply the firewall rules"
-	id, err := s.Store.ApplyFirewall(r.Context(), list.Version(), nil, kept, title, visitOf(r).session.UserID, time.Now())
+	title := texts.Of("titles.firewall_apply")
+	id, err := s.Store.ApplyFirewall(r.Context(), list.Version(), nil, kept, titled(title), visitOf(r).session.UserID, time.Now())
 	return s.firewallQueued(w, r, title, id, err)
 }
 
@@ -309,7 +323,7 @@ func (s *server) unlistedToClose(w http.ResponseWriter, r *http.Request) (list s
 	}
 	form := readFirewallForm(r.PostForm)
 	if rule, ok = form.parse(); !ok {
-		return list, state, rule, false, &statusError{http.StatusBadRequest, "This is no rule of the firewall."}
+		return list, state, rule, false, &statusError{http.StatusBadRequest, texts.Of("error.no_rule")}
 	}
 	if state, err = s.firewallState(r); err != nil {
 		return list, state, rule, false, s.renderFirewall(w, r, http.StatusServiceUnavailable, list, texts.Of("firewall.nothing_deleted", "problem", aboutAgent(err)), firewallForm{})
@@ -321,10 +335,10 @@ func (s *server) unlistedToClose(w http.ResponseWriter, r *http.Request) (list s
 	return list, state, rule, true, nil
 }
 
-func (s *server) prepareUnlisted(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareUnlisted(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	list, state, rule, ok, err := s.unlistedToClose(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	return askedAbout(r, planFirewall(state, nil, list, nil, &rule), closingQuestion(state, nil, list, rule)), true, nil
 }
@@ -340,14 +354,14 @@ func (s *server) closeUnlisted(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	title := fmt.Sprintf("Close port %s to %s", portName(rule), sourceName(rule))
-	id, err := s.Store.ApplyFirewall(r.Context(), list.Version(), []api.FirewallRule{rule}, kept, title, visitOf(r).session.UserID, time.Now())
+	title := closeTitle(rule)
+	id, err := s.Store.ApplyFirewall(r.Context(), list.Version(), []api.FirewallRule{rule}, kept, titled(title), visitOf(r).session.UserID, time.Now())
 	return s.firewallQueued(w, r, title, id, err)
 }
 
 // firewallQueued finishes a request that was to change the rules, with what the
 // store returned.
-func (s *server) firewallQueued(w http.ResponseWriter, r *http.Request, title string, id int64, err error) error {
+func (s *server) firewallQueued(w http.ResponseWriter, r *http.Request, title texts.Text, id int64, err error) error {
 	if errors.Is(err, store.ErrFirewallChanged) || errors.Is(err, store.ErrFirewallRuleExists) || errors.Is(err, store.ErrTooManyFirewallRules) {
 		list, err := s.Store.Firewall(r.Context())
 		if err != nil {
@@ -355,5 +369,5 @@ func (s *server) firewallQueued(w http.ResponseWriter, r *http.Request, title st
 		}
 		return s.renderFirewall(w, r, http.StatusConflict, list, firewallChanged, readFirewallForm(r.PostForm))
 	}
-	return s.listQueued(w, r, api.OpFirewallApply, title, id, err)
+	return s.listQueued(w, r, api.OpFirewallApply, texts.InEnglish(title), id, err)
 }

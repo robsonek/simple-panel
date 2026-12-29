@@ -39,10 +39,7 @@
   },
   "doubt_no_fixed": "It is not known which ports the server itself needs.",
   "doubt_left": "An [old port of SSH](fixed) is still open.",
-  "doubt_others": {
-    "one": "{n} [rule that the panel has not made](others) lets somebody in.",
-    "other": "{n} [rules that the panel has not made](others) let somebody in."
-  },
+  "doubt_others": {"one": "{n} [rule that the panel has not made](others) lets somebody in.", "other": "{n} [rules that the panel has not made](others) let somebody in."},
   "doubt_containers": "A program called docker-proxy listens at {ports}. Ports of Docker usually go past this firewall, whatever the rules say.",
   "open": "Open",
   "open_to_all": "Open to everybody",
@@ -75,6 +72,9 @@
   "websites": "Websites",
   "websites_http3": "Websites with HTTP/3",
   "the_panel": "The panel",
+  "websites_in_text": "websites",
+  "websites_http3_in_text": "websites with HTTP/3",
+  "the_panel_in_text": "the panel",
   "left": "Left over from SSH",
   "used_by_server": "This server itself uses the port now ({purpose}), so it needs no rule here. Delete it: the port stays as it is.",
   "closed_without_ipv6": "The firewall has no rules for IPv6, so nobody gets in from this address.",

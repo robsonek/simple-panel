@@ -32,7 +32,7 @@
   "passkey_name_taken": "You have a passkey with this name already.",
   "passkeys_busy": "Too many passkeys are being used at the moment. Try again in five minutes, or use a code.",
   "passkeys_full": "An account can have at most 20 passkeys.",
-  "password_least": "At least {least} characters.",
+  "password_least": {"one": "At least {n} character.", "other": "At least {n} characters."},
   "password_length": "The password must have 12 to 1024 characters.",
   "passwords_differ": "The passwords do not match.",
   "repeat_password": "Repeat the new password",

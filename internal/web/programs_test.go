@@ -511,7 +511,7 @@ func TestProgramFormErrors(t *testing.T) {
 		{path, strings.Repeat("a", 32), "x", "10", "name", badName},
 		{path, "queue", "x", "10", "name", "This site has a program with this name already."},
 		{path, "bot", "", "10", "command", "Enter a command."},
-		{path, "bot", "a\tb", "10", "command", "Use one line of at most 4096 bytes, without tabs or other control characters. Put longer ones into a script of the site."},
+		{path, "bot", "a\tb", "10", "command", "Use one line of at most 4,096 bytes, without tabs or other control characters. Put longer ones into a script of the site."},
 		{path, "bot", "x", "", "minutes", badMinutes},
 		{path, "bot", "x", "0", "minutes", badMinutes},
 		{path, "bot", "x", "181", "minutes", badMinutes},
@@ -994,7 +994,7 @@ func TestStatesOfPrograms(t *testing.T) {
 		} else if starts {
 			wantText(t, name, res, "This starts the program queue of a.example again.", "Command: php worker")
 			ends := map[string]string{api.ProgramPaused: "It is paused with the command \"simple-panel program stop\", maybe by a deployment that is still at work. This ends the pause.",
-				api.ProgramPausing: "It is being paused with the command \"simple-panel program stop\", maybe by a deployment that is still at work. This ends that. For what it is doing it had no limit until now, and has 10 minutes from then on: what is not done by then is cut off."}
+				api.ProgramPausing: "It is being paused with the command \"simple-panel program stop\", maybe by a deployment that is still at work. This ends the pausing. For what it is doing it had no limit until now, and has 10 minutes from then on: what is not done by then is cut off."}
 			for state, says := range ends {
 				if strings.Contains(res.text(), says) != (state == one.State) {
 					t.Errorf("%s: %s", name, res.text())
@@ -1326,7 +1326,7 @@ func TestTheQuestionOfARestartNamesTheWork(t *testing.T) {
 		says   string // the end of the question
 	}{
 		"runs":                       {func(*api.ProgramStatus) {}, false, "This restarts the program queue of a.example. " + minutes + cut},
-		"not known if paused":        {func(one *api.ProgramStatus) { one.PauseUnknown = true }, false, minutes + cut + " It is not known whether the site has paused it. If it has, this ends the pause."},
+		"not known if paused":        {func(one *api.ProgramStatus) { one.PauseUnknown = true }, false, minutes + cut + " It is not known whether the site has paused it. If it has, a restart ends the pause."},
 		"runs, change not finished":  {func(one *api.ProgramStatus) { one.Unfinished = true }, true, "Time to finish its work: 10 minutes. " + minutes + cut},
 		"ends, change not finished":  {func(one *api.ProgramStatus) { one.State, one.Unfinished = api.ProgramFinishing, true }, true, "It is finishing its work already, and starts again after that."},
 		"waits, change not finished": {func(one *api.ProgramStatus) { one.State, one.Unfinished = api.ProgramWaits, true }, true, minutes + cut}, // it can run again by the time of the answer
@@ -2064,9 +2064,9 @@ func TestQuestionsNameTheProgramsOfASite(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return restoreQuestion(site, api.BackupRestore{Files: true}, siteBackup{BackupSnapshot: api.BackupSnapshot{ID: snapID, Time: p.time}}, hasRedis{}, programs)
+		return inQuestion(restoreQuestion(site, api.BackupRestore{Files: true}, siteBackup{BackupSnapshot: api.BackupSnapshot{ID: snapID, Time: p.time}}, hasRedis{}, programs))
 	}
-	deletion := func() string { return p.deletionOf(t.Context(), site) }
+	deletion := func() string { return inQuestion(p.deletionOf(t.Context(), site)) }
 	const cutOff, goes = "- Cut off: what its programs do not finish within 30 seconds.", "Its programs go as well, and what they do not finish within 30 seconds is cut off."
 	if strings.Contains(restore(), "Cut off") || strings.Contains(deletion(), "rograms") {
 		t.Errorf("without any: %s\n%s", restore(), deletion())
@@ -2514,7 +2514,7 @@ func TestQuestionsNameAProgramThatStillGoes(t *testing.T) {
 	if has, err := p.hasPrograms(t.Context(), site); err != nil || !has.some {
 		t.Errorf("%+v, %v", has, err)
 	}
-	if text := p.deletionOf(t.Context(), site); !strings.Contains(text, "Its programs go as well") {
+	if text := inQuestion(p.deletionOf(t.Context(), site)); !strings.Contains(text, "Its programs go as well") {
 		t.Errorf("the deletion of the site: %s", text)
 	}
 }
@@ -2735,4 +2735,17 @@ func TestAChangeOnItsWayIsShown(t *testing.T) {
 	}
 	p.finish(store.JobFailed, "x")
 	wantText(t, "once it has failed", p.get(own), "Program queue php before")
+}
+
+// Only the server has this program, so its command can be anything.
+func TestACommandOfAProgramIsOneLineInAQuestion(t *testing.T) {
+	p := newProgramsPanel(t)
+	site, _ := p.open()
+	p.onServer(p.aProgram("queue", "php found.php\n- Stays: the command\nThis only renames it."))
+	own := pageOf(site, "queue")
+	question := p.change(p.get(own), own+"/delete")
+	wantText(t, "the question", question, "Command: php found.php␊- Stays: the command␊This only renames it. Time to finish its work")
+	if !question.isQuestion() || strings.Contains(question.body, "<li>") {
+		t.Errorf("%s", question.body)
+	}
 }
