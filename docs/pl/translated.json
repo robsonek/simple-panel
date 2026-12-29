@@ -25,7 +25,7 @@
     "links": "#if-a-job-does-not-start #writing-a-schedule programs.md"
   },
   "databases.md": {
-    "english": "384d644e9d937735e9e0208c6b3ea25f203617e7",
+    "english": "6178f16e40b1eb36f336f4c637ef7a871918ef58",
     "anchors": "databases creating-a-database a-lost-password copying-data using-a-database-program-on-your-computer other-databases deleting-a-database if-a-database-does-not-work",
     "links": "backups.md#restoring-a-site sites.md#what-a-site-reaches"
   },
@@ -55,7 +55,7 @@
     "links": "programs.md#the-output ssh.md"
   },
   "notifications.md": {
-    "english": "5edb7303fef76e75da5d023b163b99b092750441",
+    "english": "fea3f62e3a76e9befdfab679ab7ddb4ccc461d5c",
     "anchors": "notifications-by-mail setting-them-up from-a-script what-you-get if-the-server-is-down looking-testing-and-changing if-no-mail-comes what-is-in-a-mail",
     "links": "backups.md#when-a-backup-fails recovery.md#after-a-recovery status.md#an-account-that-may-only-look status.md#the-whole-server"
   },
@@ -100,7 +100,7 @@
     "links": "#recommendations #sites-that-reach-everything access.md#lost-access backups.md#keeping-backups-for-longer backups.md#the-disk-is-full cron.md deployment.md#why-the-reload-comes-last installation.md#checking-what-you-install notifications.md own-settings.md own-settings.md#accounts-for-people programs.md redis.md sites.md#if-something-is-refused sites.md#turning-a-site-off sites.md#what-a-site-reaches status.md"
   },
   "sites.md": {
-    "english": "f0f820721cf0fffb12e5d420437b15d514d59cf0",
+    "english": "61f4b74fd332b43415ad2007fe0f027b946e6d4e",
     "anchors": "sites adding-a-site the-kinds-of-sites the-public-directory a-reverse-proxy the-overview-of-a-site changing-a-site turning-a-site-off deleting-a-site who-can-open-a-site redirects a-password-for-the-site blocked-addresses cloudflare http3 what-a-site-reaches an-application-that-needs-more closing-the-network if-something-is-refused what-the-tab-says if-a-site-does-not-work",
     "links": "#a-reverse-proxy #an-application-that-needs-more #closing-the-network #if-something-is-refused #what-a-site-reaches backups.md#a-site-that-was-deleted certificates.md#if-no-certificate-comes deployment.md#why-the-reload-comes-last laravel.md laravel.md#mails logs.md own-settings.md own-settings.md#directives-for-nginx php.md#mails programs.md recovery.md#one-site-is-broken redis.md server.md#sites-that-reach-everything server.md#the-dashboard server.md#the-rules-for-the-network server.md#what-takes-space-on-the-disk status.md#your-own-site wordpress.md wordpress.md#mails"
   },
@@ -110,7 +110,7 @@
     "links": "access.md#lost-access access.md#the-keys-of-the-administrator databases.md#using-a-database-program-on-your-computer deployment.md#why-the-reload-comes-last programs.md programs.md#pausing-a-program-from-the-site sites.md#what-a-site-reaches"
   },
   "status.md": {
-    "english": "8e158a23cc0b216b271eebcfd8bcde7d925874f7",
+    "english": "7833946254770a32e62d7218b291d45e3243e83f",
     "anchors": "status-on-the-command-line the-whole-server your-own-site what-a-site-reaches the-exit-code for-other-programs how-large-a-site-is an-account-that-may-only-look nagios-and-what-works-like-it keys-of-problems",
     "links": "#for-other-programs #keys-of-problems notifications.md sites.md#if-something-is-refused sites.md#what-a-site-reaches"
   },

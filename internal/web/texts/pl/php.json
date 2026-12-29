@@ -66,7 +66,7 @@
   "all_get_it": "Dostaną je wszystkie witryny z tą wersją, także w swoich zadaniach crona, programach i sesjach SSH: {sites}.",
   "none_gets_it": "Żadna witryna nie używa teraz PHP {version}. Te, które zaczną go używać później, będą miały to rozszerzenie od początku.",
   "all_lose_it": "Stracą je wszystkie witryny z tą wersją, a strony, zadania crona i programy, które go potrzebują, będą od tej chwili pokazywać błędy: {sites}.",
-  "none_loses_it": "Żadna witryna nie używa teraz PHP {version}. Jego ustawienia zostają.",
+  "none_loses_it": "Żadna witryna nie używa teraz PHP {version}. Ustawienia rozszerzenia zostają.",
   "restarts": "PHP tych witryn uruchomi się ponownie, po kolei, każde tylko wtedy, gdy jest w stanie wystartować na nowo. Żądania, na które witryna właśnie odpowiada, mają do 10 sekund na dokończenie. Programy tych witryn mogą najpierw dokończyć to, co robią.",
   "imagick_risk": "ImageMagick czyta setki formatów, a luki w jego zabezpieczeniach są znajdowane raz po raz. Witryna, która przyjmuje pliki od odwiedzających, przekazuje je właśnie jemu, więc dodaj to rozszerzenie tylko wtedy, gdy któraś witryna go potrzebuje.",
   "holes": "Luki w jego zabezpieczeniach są znajdowane raz po raz, więc uważaj, jeśli witryna przyjmuje pliki od odwiedzających.",

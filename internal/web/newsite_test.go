@@ -180,10 +180,10 @@ func TestATakeoverKeepsTheNetwork(t *testing.T) {
 func TestQuestionsAboutSitesNameTheNetwork(t *testing.T) {
 	p := newSites(t)
 	proxy := p.createSite("domain", "b.example", "kind", "proxy", "proxy", "http://127.0.0.1:3000")
-	wantText(t, "a proxy", proxy, "The network of the site is closed. That is about the SSH sessions and cron jobs of the site. The application behind it, at http://127.0.0.1:3000, is no part of the site")
+	wantText(t, "a proxy", proxy, "The network of the site is closed. That is about the SSH sessions and cron jobs of the site. The application behind the site, at http://127.0.0.1:3000, is no part of the site")
 
 	// The same for each way of taking one over, and for a new beginning.
-	const note = "The application behind it, at http://127.0.0.1:3000, is no part of the site"
+	const note = "The application behind the site, at http://127.0.0.1:3000, is no part of the site"
 	taken := func() string {
 		return p.createSite("domain", "c.example", "kind", "proxy", "proxy", "http://127.0.0.1:3000").text()
 	}
@@ -198,7 +198,7 @@ func TestQuestionsAboutSitesNameTheNetwork(t *testing.T) {
 		t.Errorf("it stays: %s", got)
 	}
 	p.now(func() { p.record.Kind, p.record.Proxy = api.KindProxy, target(t, "http://127.0.0.1:4000") })
-	if got := taken(); !strings.Contains(got, "Replaced: the application behind it at http://127.0.0.1:4000") || strings.Count(got, "are passed on to http://127.0.0.1:3000") != 1 {
+	if got := taken(); !strings.Contains(got, "Replaced: the application behind the site at http://127.0.0.1:4000") || strings.Count(got, "are passed on to http://127.0.0.1:3000") != 1 {
 		t.Errorf("another application: %s", got)
 	}
 	p.now(func() { p.record, p.server.NetworkProblem = nil, "no nft" })
@@ -268,7 +268,7 @@ func TestAProxySiteThatIsCreatedAnew(t *testing.T) {
 	p.confirm(p.createSite("domain", "b.example", "kind", "proxy", "proxy", "http://127.0.0.1:3000"))
 	p.finish(store.JobSucceeded, "")
 	p.hasNoSites()
-	wantText(t, "anew", p.post(sitePath(p.site())+"/recreate", "version", p.version()), "its network is closed, without exceptions. That is about the SSH sessions and cron jobs of the site. The application behind it")
+	wantText(t, "anew", p.post(sitePath(p.site())+"/recreate", "version", p.version()), "its network is closed, without exceptions. That is about the SSH sessions and cron jobs of the site. The application behind the site")
 }
 
 // On a server that can close nothing, nobody is sent to a form that cannot be used.

@@ -19,8 +19,8 @@
   "not_restarted": "This program does not run now, so it was not restarted.",
 
   "same_queue": {
-    "one": "This site also has a cron job that works on the queue. Both take jobs from it at the same time. Once a program does all of them, disable the cron job on the [tab Cron](cron), and delete it when its last run has ended: a deletion before that cuts off what it is doing.",
-    "other": "This site also has cron jobs that work on the queue. They and the program take jobs from it at the same time. Once a program does all of them, disable the cron jobs on the [tab Cron](cron), and delete them when their last runs have ended: a deletion before that cuts off what they are doing."
+    "one": "This site also has a cron job that works on the queue. The cron job and the program take jobs from it at the same time. Once a program does all of them, disable the cron job on the [tab Cron](cron), and delete it when its last run has ended: a deletion before that cuts off what it is doing.",
+    "other": "This site also has cron jobs that work on the queue. The cron jobs and the program take jobs from it at the same time. Once a program does all of them, disable the cron jobs on the [tab Cron](cron), and delete them when their last runs have ended: a deletion before that cuts off what they are doing."
   },
   "is_broken": "The program {name} is broken",
   "is_broken_text": "What it does is not done until it runs again. The server goes on trying.",

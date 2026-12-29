@@ -71,5 +71,5 @@ Rozwiń **Usuń bazę danych** pod listą, wybierz bazę, wpisz jej nazwę i wyb
 - **„Too many connections”:** zakładka mówi, ile połączeń może mieć naraz każdy użytkownik. Bazy danych witryny dzielą się tym, co może mieć jedna witryna, więc przy wielu bazach jest to mniej. PHP potrzebuje zwykle po jednym połączeniu na każde jednoczesne żądanie.
 - **MariaDB nie odpowiada:** strona **Serwer** mówi, czy MariaDB działa, i pozwala ją uruchomić. Jeśli działa, może być tylko zajęta: załaduj zakładkę ponownie po minucie.
 - **Baza danych jest oznaczona „Niekompletna”:** jej tworzenie zostało przerwane albo panel nie mógł zapisać, że się skończyło. **Nowe hasło** je dokończy.
-- **Baza danych jest oznaczona „Nieusunięta”:** jej ostatnie usuwanie się nie udało. Jej użytkownika może już nie być, a wtedy programy dostają „Access denied”. Usuń ją ponownie albo ją zachowaj: **Nowe hasło** przywraca użytkownika.
+- **Baza danych jest oznaczona „Nieusunięta”:** jej ostatnie usuwanie się nie udało albo zostało przerwane. Jej użytkownika może już nie być, a wtedy programy dostają „Access denied”. Usuń ją ponownie albo ją zachowaj: **Nowe hasło** przywraca użytkownika.
 - **Baza danych jest oznaczona „Brak”:** MariaDB już jej nie ma, na przykład dlatego, że usunęła ją witryna. Jej dane wracają z kopii zapasowej. **Nowe hasło** utworzy ją od nowa, ale pustą.

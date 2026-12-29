@@ -23,7 +23,7 @@
   "missing": "Brak",
   "why_missing": "MariaDB już jej nie ma. **Nowe hasło** utworzy ją od nowa, pustą. Razem z danymi wróci z [kopii zapasowej](backups).",
   "not_deleted": "Nieusunięta",
-  "why_not_deleted": "[Ostatnie usuwanie](job) się nie udało. Jej użytkownika może już nie być, a wtedy programy nie dostają dostępu. Usuń ją ponownie albo wybierz **Nowe hasło**, aby ją zachować.",
+  "why_not_deleted": "[Ostatnie usuwanie](job) się nie udało albo zostało przerwane. Jej użytkownika może już nie być, a wtedy programy nie dostają dostępu. Usuń ją ponownie albo wybierz **Nowe hasło**, aby ją zachować.",
   "new_password": "Nowe hasło",
   "application_needs": "Aplikacja tej witryny potrzebuje nazwy bazy, użytkownika i jego hasła, a także:",
   "connections": {"one": "Każdy użytkownik może mieć naraz {n} połączenie.", "few": "Każdy użytkownik może mieć naraz {n} połączenia.", "many": "Każdy użytkownik może mieć naraz {n} połączeń.", "other": "Każdy użytkownik może mieć naraz {n} połączenia."},

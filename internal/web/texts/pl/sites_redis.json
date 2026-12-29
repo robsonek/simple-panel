@@ -2,7 +2,7 @@
   "title": "Redis",
   "waits": "Ostatnia zmiana Redisa tej witryny jest właśnie wprowadzana.",
   "being_added": "Redis {name} jest właśnie dodawany. Redisa tej witryny można będzie zmienić, gdy to się zakończy.",
-  "not_added": "Redis {name} miał zostać dodany, ale to się nie udało i nie wiadomo, co z niego jest na serwerze. Dopóki to się nie wyjaśni, nie można zmienić Redisa tej witryny.",
+  "not_added": "Redis {name} miał zostać dodany, ale to się nie udało albo zostało przerwane i nie wiadomo, co z niego jest na serwerze. Dopóki to się nie wyjaśni, nie można zmienić Redisa tej witryny.",
   "unknown": "{reason} Nie wiadomo więc, w jakim stanie jest Redis tej witryny.",
   "unknown_lines": "{reason} Nie wiadomo więc, w jakim stanie jest Redis tej witryny. Gdy będzie to znowu wiadomo, wrócą tu wiersze do ustawień witryny.",
   "job_cut_off": "**{title}: ta operacja została przerwana.** Na serwerze mogą być nadal inne ustawienia niż te poniżej.",
@@ -126,7 +126,7 @@
   "note_which": "Każdy Redis ma swoje gniazdo. Te wiersze są dla Redisa {name}.",
 
   "asks_loses": "Redis {name} witryny {site} zachowuje wszystko, co teraz ma. Od tej zmiany, gdy się zapełni, będzie usuwać dane najdawniej używane: mogą przepaść zadania, które czekają w jego kolejce, i sesje.",
-  "asks_loses_now": "Redis {name} witryny {site} będzie miał od tej zmiany mniej miejsca: {memory} MB. Wszystko, co jego dane zajmują ponad to, zniknie od razu, najpierw dane najdawniej używane: razem z nimi przepadną zadania, które czekają w jego kolejce, i sesje. Ile jest zajęte, mówi zakładka Redis. Potem, gdy się zapełni, będzie dalej usuwać dane w ten sam sposób.",
+  "asks_loses_now": "Redis {name} witryny {site} będzie miał od tej zmiany mniej miejsca: {memory} MB. Wszystko, co jego dane zajmują ponad to, zniknie od razu, najpierw dane najdawniej używane: mogą przepaść też zadania, które czekają w jego kolejce, i sesje. Ile jest zajęte, mówi zakładka Redis. Potem, gdy się zapełni, będzie dalej usuwać dane w ten sam sposób.",
   "asks_loses_unknown": "Serwer nie mówi teraz, co ma Redis {name} witryny {site}. To, co nie mieści się w {memory} MB, zniknie od razu. Od tej zmiany, gdy się zapełni, będzie usuwać dane najdawniej używane: mogą przepaść zadania, które czekają w jego kolejce, i sesje.",
   "asks_apply": "To ustawia na serwerze Redisa witryny {site} tak, jak jest w panelu.",
   "asks_new": "Redis {name} zostanie utworzony, bez żadnych danych.",

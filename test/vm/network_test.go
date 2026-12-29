@@ -583,7 +583,7 @@ func checkRulesThatDoNotLoad(t *testing.T, open, closed api.SiteSpec, visitor vi
 		x, err := request("http://closed.test/index.php", nil)
 		return err == nil && x.status == 200 && property(t, program, "ActiveState") == "active"
 	})
-	if out, _ := exec.Command("/usr/bin/simple-panel", "status").CombinedOutput(); strings.Contains(string(out), "a closed site does not start") {
+	if out, _ := exec.Command("/usr/bin/simple-panel", "status").CombinedOutput(); strings.Contains(string(out), "a site with a closed network does not start") {
 		t.Errorf("the site has started with the server, and was only stopped later: %s", out)
 	}
 	if string(readOptional(networkRules)) != string(rules) || networkProblem(t) != "" {
@@ -652,7 +652,7 @@ func TestPackageAStartWithoutTheRules(t *testing.T) {
 	within(t, time.Minute, "the closed site is back", func() bool { return answers() == 200 })
 	says := func() bool {
 		out, _ := exec.Command("/usr/bin/simple-panel", "status").CombinedOutput()
-		return strings.Contains(string(out), "a closed site does not start: closed.test.")
+		return strings.Contains(string(out), "a site with a closed network does not start: closed.test.")
 	}
 	within(t, 30*time.Second, "it is said that it has waited", says)
 	output(t, "/usr/bin/systemctl", "restart", agentUnit)

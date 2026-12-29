@@ -61,13 +61,13 @@
   "ask_missing": "**Let in as well:** {fingerprint}, which the panel has and the server lacks at present. Its name is {name}.",
   "ask_not_known": "**Not known:** which keys the server lets in at present. Afterwards it lets in all that the panel has.",
   "ask_lets_in": "**Let in then:** {fingerprint}. Its name is {name}.",
-  "ask_unfinished": "**Deleted as well:** {fingerprint}, because its deletion has not succeeded yet. Its name is {name}. All open SSH sessions of the site end.",
-  "ask_unfinished_gone": "**Finished as well:** the deletion of the key {fingerprint}, which has not succeeded yet. All open SSH sessions of the site end.",
+  "ask_unfinished": "**Deleted as well:** {fingerprint}, because its deletion is not finished yet. Its name is {name}. All open SSH sessions of the site end.",
+  "ask_unfinished_gone": "**Finished as well:** the deletion of the key {fingerprint}, which is not finished yet. All open SSH sessions of the site end.",
   "ask_stays": {
     "one": "**Goes on letting somebody in:** a key that only the server has.",
     "other": "**Go on letting somebody in:** {n} keys that only the server has."
   },
   "ask_ends": "**Ends:** all open SSH sessions of the site, because it has no key.",
   "ask_ends_maybe": "**Ends:** all open SSH sessions of the site, if the server has no key for it that the panel does not know.",
-  "ask_goes_on": "**Open SSH sessions:** they go on, unless some of a removed key were left, or it is not certain that the server keeps the sites apart."
+  "ask_goes_on": "**Open SSH sessions:** they go on, unless sessions of a removed key are still open, or it is not certain that the server keeps the sites apart."
 }

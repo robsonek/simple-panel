@@ -43,7 +43,7 @@ To, czego nie udało się sprawdzić, nie liczy się ani jako problem, ani jako 
 
 W mailach jest też nieudana kopia zapasowa pojedynczej witryny. Jeśli witryna nie ma aktualnej kopii w żadnym miejscu, jest to pilne, zobacz [Gdy kopia się nie uda](backups.md#when-a-backup-fails).
 
-Niektóre rzeczy są tylko na pulpicie i w żadnym mailu, na przykład nieudana zmiana zapory, zobacz [Cały serwer](status.md#the-whole-server). Nieudanego zadania crona nie ma na pulpicie, więc nie ma go też w mailu. Pokazują je strony witryny, a także [`simple-panel status`](status.md#the-whole-server) z jej domeną.
+Niektóre rzeczy są tylko na pulpicie i w żadnym mailu, na przykład nieudana lub przerwana zmiana zapory, zobacz [Cały serwer](status.md#the-whole-server). Nieudanego zadania crona nie ma na pulpicie, więc nie ma go też w mailu. Pokazują je strony witryny, a także [`simple-panel status`](status.md#the-whole-server) z jej domeną.
 
 ## Gdy serwer nie działa
 

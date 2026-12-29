@@ -437,6 +437,22 @@ func TestNoTemplateHasEnglish(t *testing.T) {
 	}
 }
 
+// French has a space before a colon, and Chinese has signs of its own: common.label and common.title write them, and lists are values
+// or have {{comma}} between their links. What only a screen reader gets may have a colon, because nobody hears it.
+func TestNoTemplateWritesSignsBehindAText(t *testing.T) {
+	hidden := regexp.MustCompile(`(?s)<span class="visually-hidden">.*?</span>`)
+	signs := regexp.MustCompile(`\}\}(?:</[a-z]+>)?[:;.,!?](?:[ <{]|$)`)
+	all := templateFiles(t)
+	maps.Copy(all, siteTemplates(t))
+	for name, content := range all {
+		for line := range strings.Lines(hidden.ReplaceAllString(content, "")) {
+			if signs.MatchString(strings.TrimSpace(line)) {
+				t.Errorf("%s.html writes a sign behind a text: %s", name, strings.TrimSpace(line))
+			}
+		}
+	}
+}
+
 func TestEnglishInATemplateIsFound(t *testing.T) {
 	for content, want := range map[string]string{
 		`<p class="a{{if .X}} b{{end}}">{{text "p.a"}} · <code>sudo reboot</code> {{.Name}}:</p>`:        "",

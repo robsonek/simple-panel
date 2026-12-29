@@ -89,7 +89,7 @@ func TestNoFormOpensWhatTheServerKeepsClosed(t *testing.T) {
 		"a password":      {func(p *networkPanel) { p.applied.Access = withPassword("eve") }, "with the user name eve"},
 		"only Cloudflare": {func(p *networkPanel) { p.applied.Access.CloudflareOnly = true }, "Everybody can reach the site directly, past Cloudflare"},
 		"disabled":        {func(p *networkPanel) { p.applied.Enabled = false }, "It is enabled: visitors reach it again"},
-		"by hand":         {func(p *networkPanel) { p.byHand = []string{"/etc/x.conf"} }, "and this writes them again: /etc/x.conf. If he has closed something there, this opens it."},
+		"by hand":         {func(p *networkPanel) { p.byHand = []string{"/etc/x.conf"} }, "and this writes them again: /etc/x.conf. If something was closed there by hand, this opens it."},
 		"not known":       {func(p *networkPanel) { p.fails[api.OpSiteList] = errors.New("hang up") }, "So it is not known who can open the site now."},
 		"files not known": {func(p *networkPanel) { p.fails[api.OpSiteStatus] = errors.New("hang up") }, "It is not known whether somebody has changed files of this site"},
 	}
@@ -352,7 +352,7 @@ func TestTakingASiteOverSaysWhatThatOpens(t *testing.T) {
 		return nil, nil
 	})
 	res := p.post("/sites", "domain", "old.example", "kind", "static")
-	wantText(t, "the question", res, "The server has a site old.example already", "Nobody is asked for a password any more. Now visitors have to enter one, with the user name eve.", "enter a new code")
+	wantText(t, "the question", res, "The server has a site old.example already", "Nobody is asked for a password any more. Until now, visitors have to enter one, with the user name eve.", "enter a new code")
 }
 
 // What the server had is forgotten once the site is off. So whoever enables it reads all that it opens, however it came to that.

@@ -30,7 +30,7 @@
   "off": "Wyłączone",
   "now_off": "Witryna jest wyłączona, więc jej PHP nie działa.",
   "not_certain": "Nie ma pewności",
-  "now_failed": "Ostatnia operacja tej witryny się nie udała.",
+  "now_failed": "Ostatnia operacja tej witryny się nie udała albo została przerwana.",
   "now_changed_above": "Coś w tej witrynie nie jest już takie, jak zostawił to panel, albo wymaga Twojej uwagi, patrz wyżej.",
   "now_changed": "Coś w tej witrynie nie jest już takie, jak zostawił to panel, albo wymaga Twojej uwagi. Co to jest, mówi [Przegląd](overview).",
   "setting": "{name}: {value}",

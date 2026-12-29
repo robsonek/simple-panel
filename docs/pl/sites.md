@@ -57,7 +57,7 @@ Jeśli coś nie działa albo nie ma pewności, określenie dotyczy najgorszego z
 - **„Brak”:** serwer nie ma tej witryny. Strona mówi, jak ją odzyskać.
 - **„Przywrócona” i „Nieprzejęta”:** panel nie ma jeszcze ustawień witryny i mówi dlaczego.
 - **„Zmieniona”:** ktoś zmienił pliki witryny na serwerze albo ma ona tam inne ustawienia niż w panelu. Strona mówi, co się różni, a **Zastosuj ponownie ustawienia** to naprawia.
-- **„Jak przed operacją”:** ostatnia operacja się nie udała. Obok jest napisane, co to znaczy dla witryny.
+- **„Jak przed operacją”:** ostatnia operacja się nie udała albo została przerwana. Obok jest napisane, co to znaczy dla witryny.
 
 W witrynach z PHP panel sprawdza też gniazdo, przez które nginx przekazuje żądania do PHP. Jeśli gniazda brakuje albo zmieniły się jego uprawnienia, ponowne zastosowanie ustawień uruchamia ponownie PHP tej witryny i tworzy gniazdo od nowa. Jeśli w jego miejscu jest inny plik albo katalog ma nieoczekiwane uprawnienia, panel przerywa i prosi o sprawdzenie tego na serwerze.
 
@@ -158,7 +158,7 @@ Zamknięta witryna ma dostęp tylko do:
 
 Wszystko inne na tym serwerze jest odrzucane, na przykład serwer poczty, SSH, panel, kontenery, Redis uruchomiony przez Ciebie i aplikacje za innymi witrynami. Tak samo wszystko w sieciach prywatnych: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, z którego korzysta Tailscale, i ich odpowiedniki dla IPv6. Dotyczy to PHP, zadań crona, programów i sesji SSH witryny, także gdy witryna jest wyłączona. Gniazdo, które jest plikiem, takie jak gniazdo PostgreSQL w `/run/postgresql`, nie należy do sieci: o tym, kto może je otworzyć, decydują jego uprawnienia.
 
-**Aplikacja za odwrotnym proxy nie jest zamknięta.** Nie jest częścią witryny i nic tutaj jej nie ogranicza: na tym serwerze jest osobną usługą, która ma dostęp do tego samego co przedtem. W takiej witrynie zamknięte są tylko sesje SSH i zadania crona. Jeśli ktoś włamie się do aplikacji, zamknięta sieć witryny go nie powstrzyma. Jeśli tego potrzebujesz, ogranicz usługę aplikacji samodzielnie.
+**Aplikacja za odwrotnym proxy nie ma ograniczeń.** Nie jest częścią witryny i nic tutaj nie zamyka jej sieci: na tym serwerze jest osobną usługą, która ma dostęp do tego samego co przedtem. W takiej witrynie zamknięta sieć dotyczy tylko sesji SSH i zadań crona. Jeśli ktoś włamie się do aplikacji, zamknięta sieć witryny go nie powstrzyma. Jeśli tego potrzebujesz, ogranicz usługę aplikacji samodzielnie.
 
 Na serwerze, który [nie zna takich reguł](server.md#the-rules-for-the-network), nie można zamknąć żadnej witryny. Nowa jest tam otwarta, strona mówi o tym, zanim zaczniesz, i wymaga to kodu.
 
