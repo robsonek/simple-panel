@@ -305,8 +305,19 @@ func (o setupOutput) find(t *testing.T, pattern string) string {
 	return m[1]
 }
 
+// gate returns what nginx asks for in front of the panel, or "" if it asks for nothing: a server that an earlier version has
+// set up has a password there.
 func (o setupOutput) gate(t *testing.T) string {
+	if !strings.Contains(string(o), "\n  User name: ") {
+		return ""
+	}
 	return "panel:" + o.find(t, `^  Password: +([A-Za-z0-9]{28})\r?$`)
+}
+
+// withGate has nginx ask for a password in front of the panel, and returns what it wants.
+func withGate(t *testing.T) string {
+	t.Helper()
+	return mustRun(t, "access", "reset").gate(t)
 }
 func (o setupOutput) link(t *testing.T) string {
 	return o.find(t, `^  First account: https://[^/]+(/setup/\S+)\r?$`)
@@ -438,6 +449,56 @@ func checkGate(t *testing.T, from string) {
 	}
 }
 
+// checkOpen makes sure that the panel itself answers, and that it shows nothing but the sign-in to somebody without an account.
+func checkOpen(t *testing.T, from string) {
+	t.Helper()
+	b := newBrowser(from)
+	for path, want := range map[string]int{"/": 303, "/login": 200, "/setup/x": 404, "/no/such/page": 303, "/docs": 303, "/server": 303} {
+		time.Sleep(60 * time.Millisecond)
+		a, err := b.try("GET", path, nil)
+		if err != nil || a.status != want || a.header.Get("WWW-Authenticate") != "" || want == 303 && a.header.Get("Location") != "/login" {
+			t.Errorf("%s without an account: %d %q %v, want %d", path, a.status, a.header.Get("Location"), err, want)
+		}
+	}
+	if b.proto != "HTTP/2.0" {
+		t.Errorf("the panel speaks %s", b.proto)
+	}
+}
+
+// checkGateSwitch turns the password in front of the panel on and off in the panel. b has signed in.
+func checkGateSwitch(t *testing.T, b *browser) {
+	t.Helper()
+	const password = "in front of the panel 7"
+	a := b.post(t, "/server/gate", url.Values{"user": {"team"}, "password": {password}, "confirm_code": {b.freshCode(t)}})
+	if a.status != 303 {
+		t.Fatalf("turn the password on: %d %s", a.status, a.body)
+	}
+	visitor := newBrowser(clientIP(9))
+	eventually(t, "nginx asks for the password", func() bool { return visitor.get(t, "/login").status == 401 })
+	checkGate(t, clientIP(9))
+	b.gate = "team:" + password
+	b.jobSucceeds(t, "the password in front of the panel", a)
+	wantPage(t, "server page", b.get(t, "/server"), "On, user name: team")
+	checkOwner(t, "/etc/simple-panel/gate.htpasswd", 0, uint32(gidOf(t, "www-data")), 0o640)
+	if out, err := exec.Command("/usr/bin/grep", "-rlF", password, "/var/log", "/etc/simple-panel", "/var/lib/simple-panel", "/run/log").Output(); len(out) > 0 {
+		t.Errorf("the password is in %s, %v", out, err)
+	}
+	mustRun(t, "setup", "--non-interactive")
+	if a := visitor.get(t, "/login"); a.status != 401 {
+		t.Errorf("after another setup: %d", a.status)
+	}
+	a = b.confirm(t, "/server/gate/remove", b.post(t, "/server/gate/remove", url.Values{}), "removes the password in front of the panel")
+	eventually(t, "nginx asks for no password", func() bool { return visitor.get(t, "/login").status == 200 })
+	b.gate = ""
+	b.jobSucceeds(t, "no password in front of the panel", a)
+	if exists("/etc/simple-panel/gate.htpasswd")() {
+		t.Error("the password is still there")
+	}
+	checkOpen(t, clientIP(9))
+	mustRun(t, "setup", "--non-interactive") // the agent and the setup write the same record in another order
+	checkOpen(t, clientIP(9))
+}
+
 // setupState is what the test needs again after the reboot.
 type setupState struct {
 	Gate, Login string
@@ -474,19 +535,19 @@ func TestSetupFromScratch(t *testing.T) {
 	key, public := newKey(t, "admin")
 	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
 	t.Logf("simple-panel setup:\n%s", out)
-	gate, link, token := out.gate(t), out.link(t), strings.TrimPrefix(out.link(t), "/setup/")
+	link, token := out.link(t), strings.TrimPrefix(out.link(t), "/setup/")
 	refreshed(t) // PHP brings a newer library that nginx uses, so nginx starts once more
 
-	checkGate(t, clientIP(2))
+	checkOpen(t, clientIP(2))
+	if strings.Contains(string(out), "User name:") || exists("/etc/simple-panel/gate.htpasswd")() {
+		t.Errorf("a new server has a password in front of the panel")
+	}
 	b := newBrowser(clientIP(2))
 	b.get(t, "/")
 	if want := out.find(t, `^ +((?:[0-9A-F]{2}:){31}[0-9A-F]{2})$`); b.peer != want {
 		t.Errorf("the certificate has the fingerprint %s, the setup shows %s", b.peer, want)
 	}
-	// The same without the panel: none of these requests is for it.
 	output(t, "/usr/bin/systemctl", "stop", serveSock, serveUnit)
-	checkGate(t, clientIP(3))
-	b.gate = gate
 	if a := b.get(t, "/login"); a.status != 502 {
 		t.Errorf("without the panel: %d", a.status)
 	}
@@ -495,7 +556,7 @@ func TestSetupFromScratch(t *testing.T) {
 
 	checkTLSVersions(t)
 	checkOpenPorts(t)
-	checkPanelNames(t, gate, "")
+	checkPanelNames(t, "", "")
 	if rules := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(rules, logged) {
 		t.Errorf("the setup has replaced a rule of the owner:\n%s", rules)
 	}
@@ -505,6 +566,7 @@ func TestSetupFromScratch(t *testing.T) {
 	checkRequests(t, b)
 	checkInstalledServices(t)
 	checkOwnedByPanel(t)
+	checkGateSwitch(t, b)
 
 	before, active := etc(t), activations(t)
 	again := mustRun(t, "setup", "--non-interactive")
@@ -519,6 +581,13 @@ func TestSetupFromScratch(t *testing.T) {
 		t.Errorf("the second setup shows secrets:\n%s", again)
 	}
 
+	gate := withGate(t)
+	checkGate(t, clientIP(2))
+	// The same without the panel: none of these requests is for it.
+	output(t, "/usr/bin/systemctl", "stop", serveSock, serveUnit)
+	checkGate(t, clientIP(3))
+	output(t, "/usr/bin/systemctl", "start", serveSock, serveUnit)
+	waitActive(t, serveUnit)
 	gate = checkAccessCommands(t, gate)
 	checkUserReset(t, gate)
 	checkLoginOverSSH(t, key)
@@ -983,8 +1052,6 @@ func checkInstalledServices(t *testing.T) {
 			t.Errorf("apt has no %s", want)
 		}
 	}
-	www := uint32(gidOf(t, "www-data"))
-	checkOwner(t, "/etc/simple-panel/gate.htpasswd", 0, www, 0o640)
 	checkOwner(t, "/etc/simple-panel/setup.json", 0, 0, 0o600)
 	checkOwner(t, "/etc/simple-panel/tls/panel/certificate.pem", 0, 0, 0o600)
 	checkOwner(t, "/etc/sudoers.d/simple-panel", 0, 0, 0o440)
@@ -1023,7 +1090,7 @@ func checkAccessCommands(t *testing.T, gate string) (newGate string) {
 		t.Fatal(err)
 	}
 	before := etc(t)
-	for _, args := range [][]string{{"access", "allow", "--any"}, {"access", "allow", "192.0.2.1"}, {"access", "reset"}} {
+	for _, args := range [][]string{{"access", "allow", "--any"}, {"access", "allow", "192.0.2.1"}, {"access", "reset"}, {"access", "off"}} {
 		if out, err := simplePanel(args...); err == nil || !strings.Contains(out, "nonsense") {
 			t.Errorf("%v with a broken configuration: %v\n%s", args, err, out)
 		}
@@ -1057,7 +1124,7 @@ func checkAccessCommands(t *testing.T, gate string) (newGate string) {
 	eventually(t, "the lock is taken", func() bool {
 		return exec.Command("/usr/bin/flock", "--nonblock", "/run/simple-panel-setup.lock", "/usr/bin/true").Run() != nil
 	})
-	for _, args := range [][]string{{"setup", "--non-interactive"}, {"ssh", "confirm"}, {"access", "reset"}, {"access", "allow", "192.0.2.1"}} {
+	for _, args := range [][]string{{"setup", "--non-interactive"}, {"ssh", "confirm"}, {"access", "reset"}, {"access", "off"}, {"access", "allow", "192.0.2.1"}} {
 		if out, err := simplePanel(args...); err == nil || !strings.Contains(out, "another simple-panel command") {
 			t.Errorf("%v while another command runs: %v\n%s", args, err, out)
 		}
@@ -1065,8 +1132,9 @@ func checkAccessCommands(t *testing.T, gate string) (newGate string) {
 	syscall.Kill(-hold.Process.Pid, syscall.SIGKILL)
 	hold.Wait()
 
-	out := mustRun(t, "access", "reset")
-	newGate = "panel:" + out.find(t, `^  Password: +([A-Za-z0-9]{28})$`)
+	mustRun(t, "access", "off")
+	status(clientIP(6), "", 200)
+	newGate = withGate(t)
 	status(clientIP(6), gate, 401)
 	status(clientIP(6), newGate, 200)
 	return newGate

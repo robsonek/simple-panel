@@ -54,7 +54,7 @@ func TestServerSettings(t *testing.T) {
 		t.Errorf("database %+v", got.Database)
 	}
 	got.Database = nil
-	if want := (api.ServerSettings{MemoryMB: 3934, SwapMB: 2047, FreeMB: 7168, ClockSynced: true, ClockKnown: true, Zone: "Europe/Warsaw"}); !reflect.DeepEqual(got, want) {
+	if want := (api.ServerSettings{MemoryMB: 3934, SwapMB: 2047, FreeMB: 7168, ClockSynced: true, ClockKnown: true, Zone: "Europe/Warsaw", Access: &api.PanelAccess{Gate: true, Unclear: true}}); !reflect.DeepEqual(got, want) {
 		t.Errorf("settings %+v, want %+v", got, want)
 	}
 	s.synchronized = "no"

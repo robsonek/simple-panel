@@ -1468,6 +1468,7 @@ func TestSetupSiteSSH(t *testing.T) {
 	checkForgedSSHLines(t, ola)
 	rotate(t)
 	b = newBrowser(clientIP(13))
+	withGate(t)
 	b.gate = "panel:wrong"
 	for range 5 {
 		b.get(t, "/")

@@ -62,6 +62,9 @@ type record struct {
 	Replaced []replacedKey `json:",omitempty"`
 	// SSHConfirmed: ConfirmSSH has turned off passwords and logins of root.
 	SSHConfirmed bool
+	// NoGate: nginx asks for no password in front of the panel. The agent changes this as well, with
+	// SetupLock. Records of earlier versions do not have it, and their servers keep the password.
+	NoGate bool
 	// Finished: every step was done and the secrets were shown.
 	Finished bool
 	// Unfinished are parts whose files a later run has changed, but whose services may
@@ -116,6 +119,9 @@ type Setup struct {
 	// exclusively calls change while the agent changes no site. Whatever has nginx read
 	// its files belongs in there.
 	exclusively func(ctx context.Context, r sysrun.Runner, change func() error) error
+
+	// changeNginx is agent.ApplyNginx.
+	changeNginx func(ctx context.Context, r sysrun.Runner, change func(*sysrun.Txn) error) (used bool, err error)
 	nameOwner   func(r sysrun.Runner, name ident.Domain) (site string, err error)
 	certify     func(context.Context, sysrun.Runner, rpc.Progress) (complete bool, message string, err error)
 	setEmail    func(context.Context, sysrun.Runner, ident.Email, rpc.Progress) error
@@ -146,6 +152,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		nginxBase:    agent.EnsureNginxBase,
 		network:      agent.EnsureNetwork,
 		exclusively:  agent.Exclusively,
+		changeNginx:  agent.ApplyNginx,
 		forPackages:  agent.RunnerForPackages,
 		spareMariaDB: agent.WhileNobodyNeedsMariaDB,
 		nameOwner:    agent.NameOwner,
@@ -176,7 +183,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		{"Installing PHP", s.php}, // on a later run it may be another version than ident.DefaultPHP
 		{"Installing MariaDB, for programs on this server only", s.mariadb},
 		{"Turning on daily backups", s.backups},
-		{"Putting the panel behind a password on port 8443", s.panel},
+		{"Making the panel answer on port 8443", s.panel},
 		{"Blocking addresses that guess passwords", s.fail2ban},
 		{"Checking that the panel answers", s.finish},
 	}
@@ -264,7 +271,16 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 	if err := s.checkAdmin(ctx, answers.AdminUser, answers.AdminKey); err != nil {
 		return err
 	}
-	next := record{Answers: answers}
+	// A new server asks for no password in front of the panel. If one has a password, or a record that does not say
+	// that there is none, nobody has said that everybody may see the sign-in now.
+	hasPassword, err := s.exists(gatePasswords)
+	if err != nil {
+		return err
+	}
+	next := record{Answers: answers, NoGate: !hasPassword}
+	if old != nil {
+		next.NoGate = old.NoGate
+	}
 	if old != nil {
 		next.ShownKey = old.ShownKey
 	}

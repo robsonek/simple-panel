@@ -28,6 +28,8 @@
   "updates_off": "Automatische Updates für {source} ausschalten",
   "updates_on": "Automatische Updates für {source} einschalten",
   "email": "E-Mail-Adresse für Let's Encrypt in {email} ändern",
+  "gate": "Passwort vor dem Panel festlegen, mit dem Benutzernamen {user}",
+  "gate_off": "Passwort vor dem Panel entfernen",
   "file_write": "{path} neu schreiben",
   "reboot": "Server neu starten",
   "debian_security": "Debian (Sicherheit)",

@@ -409,7 +409,7 @@ func (s *Setup) resultPanel(ctx context.Context) ([]string, error) {
 	} else if problem := s.fileProblem(panelCertificate, 0o600, 0); problem != "" {
 		problems = append(problems, problem)
 	}
-	if s.gateHasPassword() { // if not, the last step makes one
+	if !s.record.NoGate && s.gateHasPassword() { // if not, the last step makes one
 		if problem := s.fileProblem(gatePasswords, 0o640, gid); problem != "" {
 			problems = append(problems, problem)
 		}

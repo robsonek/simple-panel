@@ -82,7 +82,7 @@ var mayReplace = map[string]string{
 	"agent.sayUpdates: writes":        "a log",
 	"agent.writeDefinitions: writes":  "a copy during a restore",
 	"setup.ensure: writes":            "calls wrote",
-	"setup.changeDomain: writes":      "calls wrote for the virtual host of the panel; the others are data",
+	"setup.changePanel: writes":       "calls wrote for the virtual host of the panel; the others are data",
 	"setup.panel: writes":             "calls wrote",
 	"setup.AllowAccess: writes":       "the addresses that root has just given",
 	"setup.newGatePassword: writes":   "a password",

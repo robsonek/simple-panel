@@ -40,7 +40,7 @@ If the setup refuses the server, the message has every reason, and says what to 
 
 The end of the setup shows these once. Copy all of them into your password manager before you close the window:
 
-- the address of the panel, such as `https://panel.example.com:8443/`, with the user name and the password that the browser asks for first;
+- the address of the panel, such as `https://panel.example.com:8443/`;
 - the link for your account in the panel, which works once, for 30 minutes. If that was too short, `sudo simple-panel setup` shows a new one;
 - the command with which you log in over SSH as the administrator of the server, and an emergency password for the console of your provider. There is none if you have chosen a user who had a password already: that one stays;
 - the recovery key of the backups. Nobody can read a backup without it, not even you. Keep it somewhere else than on the server, because you need it when the server is gone.
@@ -48,9 +48,10 @@ The end of the setup shows these once. Copy all of them into your password manag
 ## Creating your account
 
 1. Open the link. If the browser warns about the certificate, look at the certificate in the warning, and compare its SHA-256 fingerprint with the one that the setup has shown. Go on only if they are the same.
-2. The browser asks for a user name and a password. Enter those that the setup has shown.
-3. Scan the QR code with an authenticator app, choose a login and a password of at least 12 characters, and enter the code that the app shows.
-4. Save the ten recovery codes, which are only shown now. They let you in if you lose the app.
+2. Scan the QR code with an authenticator app, choose a login and a password of at least 12 characters, and enter the code that the app shows.
+3. Save the ten recovery codes, which are only shown now. They let you in if you lose the app.
+
+Everybody on the internet can see the sign-in of the panel. If you always come from the same addresses, [let only those in](access.md#letting-only-some-addresses-in). You can also put [another password in front of it](access.md#a-password-in-front-of-the-panel).
 
 [Signing in and access](access.md) says how to sign in from then on.
 

@@ -64,10 +64,6 @@ server {
     # name.
     include /etc/simple-panel/nginx/panel-access.con[f];
 
-    # For everything. A location must not turn it off.
-    auth_basic "simple-panel";
-    auth_basic_user_file /etc/simple-panel/gate.htpasswd;
-
     location / {
         proxy_pass http://unix:/run/simple-panel-web/web.sock;
         proxy_http_version 1.1;

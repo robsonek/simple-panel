@@ -27,7 +27,7 @@
   "dark_theme": "Tema escuro",
   "copied": "Copiado",
   "not_copied": "Não foi possível copiar; selecione o texto",
-  "gate_changed": "Esta página não se atualiza mais, porque a senha que o servidor pede antes do painel não foi aceita. Pode ser que ela tenha sido alterada. Recarregue a página e digite a senha atual.",
+  "gate_changed": "Esta página não se atualiza mais, porque a senha que o servidor pede antes do painel não foi aceita. Ela é nova ou foi alterada. Recarregue a página e digite a senha atual.",
   "signed_out": "Esta página não se atualiza mais, porque sua sessão foi encerrada. Isso acontece uma hora depois que a última página foi aberta. Recarregue a página para entrar novamente.",
   "log_idle": "Parado, porque ninguém usou esta página por meia hora.",
   "log_paused": "Em pausa enquanto você lê. Continua no fim do texto.",

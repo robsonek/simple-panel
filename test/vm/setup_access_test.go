@@ -428,7 +428,7 @@ func checkDomain(t *testing.T) {
 		t.Errorf("unknown challenge: %d", a.status)
 	}
 	for _, name := range []string{"panel.test", serverIP} {
-		if a := b.get(t, "https://"+name+":8443/"); a.status != 401 {
+		if a := b.get(t, "https://"+name+":8443/"); a.status != 303 {
 			t.Errorf("https://%s:8443/: %d", name, a.status)
 		}
 	}
@@ -498,7 +498,10 @@ func TestFail2ban(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := mustRun(t, "setup", "--non-interactive")
-	gate := out.gate(t)
+	if out.gate(t) != "" {
+		t.Error("a new server has a password in front of the panel")
+	}
+	gate := withGate(t)
 	admin := credential(t, "admin")
 	checkOwner(t, "/home/admin", admin.Uid, admin.Gid, fs.ModeDir|0o700)
 	checkOwner(t, "/home/admin/.bashrc", admin.Uid, admin.Gid, 0o600)

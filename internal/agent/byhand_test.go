@@ -41,7 +41,7 @@ func TestANewCertificateDoesNotAdoptAnEdit(t *testing.T) {
 				s := newTLS(t)
 				s.running[nginxService] = true
 				s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
-				s.write(PanelVhost, string(PanelVhostConf(ident.Domain{})))
+				s.write(PanelVhost, string(PanelVhostConf(PanelHost{})))
 				s.write("/etc/apt/apt.conf.d/README", "")
 				spec := leSite(t, "a.test")
 				s.apply(spec)

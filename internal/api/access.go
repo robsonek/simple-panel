@@ -289,6 +289,17 @@ func CheckSiteUser(user string) error {
 
 const minSitePassword, maxSitePassword = 8, 128
 
+// CheckGatePassword is CheckSitePassword for the password in front of the panel, which needs to be
+// longer: nothing but the speed of nginx keeps somebody from guessing it.
+func CheckGatePassword(password string) error {
+	if len(password) < minGatePassword {
+		return ident.Rule("the password must have %d to %d characters", minGatePassword, maxSitePassword)
+	}
+	return CheckSitePassword(password)
+}
+
+const minGatePassword = 12
+
 // CheckSitePassword checks a password for visitors of a site. The error does not
 // repeat it. Browsers do not agree on how to send other characters.
 func CheckSitePassword(password string) error {

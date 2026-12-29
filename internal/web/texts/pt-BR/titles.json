@@ -28,6 +28,8 @@
   "updates_off": "Desativar as atualizações automáticas de: {source}",
   "updates_on": "Ativar as atualizações automáticas de: {source}",
   "email": "Definir {email} como endereço de e-mail para o Let's Encrypt",
+  "gate": "Definir a senha antes do painel, com o nome de usuário {user}",
+  "gate_off": "Remover a senha antes do painel",
   "file_write": "Gravar {path} novamente",
   "reboot": "Reiniciar o servidor",
   "debian_security": "Debian (segurança)",
