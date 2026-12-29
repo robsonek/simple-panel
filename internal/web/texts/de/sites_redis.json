@@ -7,8 +7,8 @@
   "unknown_lines": "{reason} Deshalb ist nicht bekannt, wie es um das Redis dieser Website steht. Sobald es bekannt ist, stehen die Zeilen für die Einstellungen der Website wieder hier.",
   "job_cut_off": "**{title}: Dieser Vorgang wurde abgebrochen.** Auf dem Server gelten möglicherweise noch andere Einstellungen als die unten.",
   "job_failed": "**{title}: Dieser Vorgang ist fehlgeschlagen.** Auf dem Server gelten möglicherweise noch andere Einstellungen als die unten.",
-  "job_cut_off_all": "**{title}: Dieser Vorgang wurde abgebrochen.** Auf dem Server ist alles, was hier steht. Es erneut einzurichten schließt nur ab, was abgebrochen wurde.",
-  "job_failed_all": "**{title}: Dieser Vorgang ist fehlgeschlagen.** Auf dem Server ist alles, was hier steht. Es erneut einzurichten schließt nur ab, was abgebrochen wurde.",
+  "job_cut_off_all": "**{title}: Dieser Vorgang wurde abgebrochen.** Auf dem Server ist alles, was hier steht. Wenn Sie es erneut einrichten, wird nur abgeschlossen, was abgebrochen wurde.",
+  "job_failed_all": "**{title}: Dieser Vorgang ist fehlgeschlagen.** Auf dem Server ist alles, was hier steht. Wenn Sie es erneut einrichten, wird nur abgeschlossen, was abgebrochen wurde.",
   "not_as_listed": "Das Redis auf dem Server ist nicht so, wie das Panel es aufführt.",
   "apply": "Erneut einrichten",
   "changed": "Das Redis dieser Website wurde inzwischen geändert, deshalb ist nichts geschehen.",
@@ -65,7 +65,7 @@
   "remove_least": "Entfernen, was am längsten nicht benutzt wurde",
   "remove_least_hint": "Für einen Cache. Was in den letzten Minuten hinzukam, kann bei einem Absturz des Servers verloren gehen.",
   "refuse": "Neue Daten ablehnen",
-  "refuse_hint": "Für eine Warteschlange und für Sitzungen. Es verliert nichts, was es hat, auch nicht bei einem Absturz des Servers, bis auf die letzte Sekunde.",
+  "refuse_hint": "Für eine Warteschlange und für Sitzungen. Es verliert nichts, was es hat, bei einem Absturz des Servers höchstens das aus der letzten Sekunde.",
   "save": "Speichern",
   "remove": "Entfernen",
   "take_it_over": "Dieses Redis übernehmen",
@@ -113,7 +113,7 @@
   "note_host": "Falls ein Programm nach einem Host und einem Port fragt, geben Sie den Socket als Host und 0 als Port ein. Es gibt kein Passwort.",
   "note_which": "Jedes Redis hat einen eigenen Socket. Diese Zeilen sind für Redis {name}.",
   "asks_loses": "Redis {name} von {site} behält alles, was es jetzt hat. Danach entfernt es, sobald es voll ist, was am längsten nicht benutzt wurde: Jobs, die darin warten, und Sitzungen können verloren gehen.",
-  "asks_loses_now": "Redis {name} von {site} hat danach weniger Platz: {memory} MB. Was es darüber hinaus belegt, wird sofort entfernt, zuerst das, was am längsten nicht benutzt wurde: Jobs, die darin warten, und Sitzungen gehen damit verloren. Wie viel es belegt, steht auf dem Tab Redis. Danach entfernt es weiter auf diese Weise, sobald es voll ist.",
+  "asks_loses_now": "Redis {name} von {site} hat danach weniger Platz: {memory} MB. Was es darüber hinaus belegt, wird sofort entfernt, zuerst das, was am längsten nicht benutzt wurde. Jobs, die darin warten, und Sitzungen gehen verloren, soweit sie dazugehören. Wie viel es belegt, steht auf dem Tab Redis. Danach entfernt es weiter auf diese Weise, sobald es voll ist.",
   "asks_loses_unknown": "Der Server sagt im Moment nicht, was in Redis {name} von {site} liegt. Was nicht in {memory} MB passt, wird sofort entfernt. Danach entfernt es, sobald es voll ist, was am längsten nicht benutzt wurde: Jobs, die darin warten, und Sitzungen können verloren gehen.",
   "asks_apply": "Das bringt das Redis von {site} so auf den Server, wie das Panel es aufführt.",
   "asks_new": "Redis {name} wird eingerichtet, ohne Daten.",
@@ -126,5 +126,5 @@
   "asks_remove_cache": "Bei einem Cache bedeutet das, dass die Website ihn neu füllt.",
   "asks_remove_jobs": "Jobs, die noch darin warten, werden nie ausgeführt, und wer eine Sitzung darin hat, muss sich neu anmelden.",
   "asks_remove_unknown": "Der Server sagt im Moment nicht, wofür es ist. Falls noch Jobs darin warten, werden sie nie ausgeführt, und falls Sitzungen darin sind, muss sich neu anmelden, wer eine hat.",
-  "asks_remove_lines": "Was in der Website es noch verwendet, zeigt danach Fehler. Entfernen Sie also zuerst seine Zeilen aus den Einstellungen der Website."
+  "asks_remove_lines": "Alles in der Website, was es noch verwendet, zeigt danach Fehler. Entfernen Sie also zuerst seine Zeilen aus den Einstellungen der Website."
 }

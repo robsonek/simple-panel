@@ -77,7 +77,7 @@
   "redirect_code": "Der Code muss 301 oder 302 sein.",
   "new_letters": "Die neue Adresse muss ein Pfad sein oder mit http:// oder https:// beginnen, ohne Leerzeichen, Anführungszeichen und {signs}. Schreiben Sie andere Zeichen kodiert, zum Beispiel %20, und internationale Domains als xn--.",
   "new_long": {"one": "Die neue Adresse ist länger als {n} Zeichen.", "other": "Die neue Adresse ist länger als {n} Zeichen."},
-  "new_encoding": "Auf ein % in der neuen Adresse müssen zwei Ziffern folgen, wie in %20.",
+  "new_encoding": "Auf ein % in der neuen Adresse müssen zwei Hexadezimalziffern folgen, wie in %20.",
   "to_itself": "Sie führt zu sich selbst.",
   "new_invalid": "Die neue Adresse ist nicht gültig.",
   "new_other_site": "Die neue Adresse muss mit http:// oder https:// beginnen, wenn sie zu einer anderen Website führt.",

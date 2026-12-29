@@ -1,7 +1,7 @@
 {
   "on_the_server": "Auf dem Server",
   "after_the_job": "Wird erneut geprüft, sobald der Vorgang beendet ist.",
-  "loading": "Der Server wird gefragt.",
+  "loading": "Der Server wird abgefragt.",
   "not_loaded": "Was auf dem Server gilt, konnte nicht geladen werden. Laden Sie diese Seite neu.",
   "without_script": "Noch nicht abgefragt: [Jetzt anzeigen, wie es um diese Website steht](now).",
   "in_order": "In Ordnung",
@@ -14,7 +14,7 @@
   "off": "Deaktiviert",
   "not_all_told": "Nicht alles rechtzeitig beantwortet",
   "broken_tabs": "Etwas stimmt nicht bei: {tabs}.",
-  "look_at": "Sehen Sie nach bei: {tabs}.",
+  "look_at": "Sehen Sie hier nach: {tabs}.",
   "not_known_tabs": "Nicht bekannt: {tabs}.",
   "late_tabs": "Nicht rechtzeitig beantwortet: {tabs}. Laden Sie diese Seite gleich noch einmal.",
   "checked_late": "Nicht rechtzeitig beantwortet: ob die Website vollständig auf dem Server ist. Laden Sie diese Seite gleich noch einmal.",

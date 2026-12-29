@@ -35,7 +35,7 @@
   "extensions_unknown": "Die Erweiterungen dieser Version sind nicht bekannt.",
   "not_all_use": "**Noch nicht alle Websites mit PHP {version} verwenden dessen Erweiterungen:** {sites}. Starten Sie deren PHP auf der Seite [Server](server) neu.",
   "is_there": "Installiert",
-  "can_be_added": "Hinzufügbar",
+  "can_be_added": "Verfügbar",
   "come_with_it": "**Immer da**, bei jeder Version, und hier nicht zu entfernen: {names}.",
   "by_others": "**Ebenfalls installiert** und nur auf dem Server zu ändern: {names}.",
   "more": "Alle anderen lassen sich nur auf dem Server installieren. [So geht das](help)",
@@ -45,7 +45,7 @@
   "ldap": "Fragt ein Benutzerverzeichnis ab, zum Beispiel Active Directory oder OpenLDAP.",
   "mongodb": "Verbindet sich mit einem MongoDB-Server, den das Panel nicht installiert.",
   "pgsql": "Verbindet sich mit einem PostgreSQL-Server, auch über PDO. Das Panel installiert keinen.",
-  "soap": "Spricht mit Webdiensten, die SOAP verwenden, wie einige von Shops, Paketdiensten und Behörden.",
+  "soap": "Spricht mit Webdiensten, die SOAP verwenden, wie es sie bei manchen Shops, Paketdiensten und Behörden gibt.",
   "available": "Verfügbar",
   "begins_without": "Eine neue Version beginnt ohne die Erweiterungen, die Sie zu einer anderen hinzugefügt haben.",
   "old_versions": {"one": "{n} Version ohne Sicherheitsupdates", "other": "{n} Versionen ohne Sicherheitsupdates"},
@@ -61,12 +61,12 @@
   "all_get_it": "Alle Websites mit dieser Version bekommen sie, auch in ihren Cronjobs, Programmen und SSH-Sitzungen: {sites}.",
   "none_gets_it": "Im Moment verwendet keine Website PHP {version}. Websites, die es später verwenden, haben die Erweiterung von Anfang an.",
   "all_lose_it": "Alle Websites mit dieser Version verlieren sie, und Seiten, Cronjobs und Programme, die sie brauchen, zeigen danach Fehler: {sites}.",
-  "none_loses_it": "Im Moment verwendet keine Website PHP {version}. Die Einstellungen bleiben.",
+  "none_loses_it": "Im Moment verwendet keine Website PHP {version}. Die Einstellungen der Erweiterung bleiben.",
   "restarts": "Das PHP dieser Websites wird nacheinander neu gestartet, jedes nur, wenn es danach wieder starten würde. Was eine Website in diesem Moment beantwortet, hat bis zu 10 Sekunden Zeit, fertig zu werden. Programme dieser Websites dürfen vorher abschließen, was sie gerade tun.",
   "imagick_risk": "ImageMagick liest Hunderte von Formaten, und immer wieder werden darin Sicherheitslücken gefunden. Eine Website, die Uploads annimmt, gibt sie an ImageMagick weiter. Fügen Sie es also nur hinzu, wenn eine Website es braucht.",
   "holes": "Darin werden immer wieder Sicherheitslücken gefunden. Seien Sie also vorsichtig, wenn eine Website Uploads annimmt.",
   "pdf_unknown": "Es ist nicht bekannt, ob Ghostscript auf diesem Server ist. Falls ja, startet ImageMagick es für die PDF-Dateien, die Besucher hochladen, und das ist noch ein Programm, in dem schon oft Sicherheitslücken gefunden wurden.",
   "reads_pdf": "Ghostscript ist auf diesem Server installiert, und ImageMagick startet es für die PDF-Dateien, die Besucher hochladen. Das ist noch ein Programm, in dem schon oft Sicherheitslücken gefunden wurden. Wenn nichts anderes es braucht, entfernen Sie es auf dem Server: `sudo apt remove ghostscript`",
   "no_pdf": "PDF-Dateien kann es hier nicht lesen, denn dafür wäre Ghostscript nötig, noch ein Programm, in dem schon oft Sicherheitslücken gefunden wurden.",
-  "maybe_update": "Falls ein Update dieser Version aussteht, wird es möglicherweise mit installiert."
+  "maybe_update": "Falls ein Update dieser Version aussteht, wird es möglicherweise gleich mitinstalliert."
 }

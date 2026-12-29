@@ -12,7 +12,7 @@
   "restore_databases": "Datenbanken von {site} aus dem Backup {backup} vom {time} wiederherstellen",
   "cron_apply": "Cronjobs von {site} erneut einrichten",
   "cron_run": "Einen Cronjob von {site} jetzt ausführen",
-  "cron_stop": "Einen Cronjob von {site} anhalten",
+  "cron_stop": "Einen Cronjob von {site} stoppen",
   "cron_change": "Cronjobs von {site} ändern",
   "database_delete": "Datenbank {name} von {site} löschen",
   "firewall_apply": "Firewall-Regeln anwenden",

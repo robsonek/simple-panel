@@ -22,7 +22,7 @@
   "same_site": "Beide betreffen {domain}.",
   "same_version": "Beide betreffen PHP {version}.",
   "runs_alone": "Einer von beiden muss allein laufen, wie etwa ein Neustart des Servers.",
-  "stops_databases": "Einer von beiden braucht MariaDB, und der andere kann sie anhalten.",
+  "stops_databases": "Einer von beiden braucht MariaDB, und der andere kann sie stoppen.",
   "one_package_job": "Pakete kann immer nur ein Vorgang ändern, und währenddessen wird kein Dienst neu gestartet.",
   "php_is_updated": "Die PHP-Pakete werden gerade aktualisiert.",
   "same_email": "Beide ändern die E-Mail-Adresse für Let's Encrypt.",

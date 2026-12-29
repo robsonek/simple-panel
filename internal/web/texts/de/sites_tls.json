@@ -39,7 +39,7 @@
   "until": "Gültig bis",
   "fingerprint": "SHA-256",
   "to_https": "Besucher, die http benutzen, werden zu https geleitet.",
-  "http_too": "Für Besucher funktioniert http genauso wie https. Vom einen zum anderen werden sie erst geleitet, wenn ein vertrauenswürdiges Zertifikat alle Namen abdeckt.",
+  "http_too": "Besucher können http ebenso benutzen wie https. Von http zu https werden sie erst geleitet, wenn ein vertrauenswürdiges Zertifikat alle Namen abdeckt.",
   "disabled": "Die Website ist deaktiviert, deshalb beantwortet sie jede Anfrage mit Status 503.",
   "lets_encrypt": "Let's Encrypt",
   "order_failed": "**Die letzte Anforderung ist fehlgeschlagen.** {reason}",

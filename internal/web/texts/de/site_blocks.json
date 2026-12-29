@@ -44,7 +44,7 @@
   "name_being_restored": "{name} wird gerade aus einem Backup wiederhergestellt, und bis das beendet ist, kann keine andere Website diesen Namen haben",
   "by_hand": "Jemand hat auf dem Server Dateien dieser Website von Hand geändert.",
   "by_hand_lost": "Was Sie hier speichern, schreibt sie neu, und diese Änderungen gehen verloren:",
-  "by_hand_not_known": "{reason} Deshalb ist nicht bekannt, ob jemand auf dem Server Dateien dieser Website von Hand geändert hat. Falls ja, schreibt alles, was Sie hier speichern, sie neu.",
+  "by_hand_not_known": "{reason} Deshalb ist nicht bekannt, ob jemand auf dem Server Dateien dieser Website von Hand geändert hat. Falls ja, werden sie neu geschrieben, sobald Sie hier etwas speichern.",
   "own_directives": "Eigene nginx-Direktiven für diese Website gehören in `{files}` auf dem Server. Das Panel bindet diese Dateien ein und ändert sie nie. [So schreiben Sie sie](more)",
   "what_is_it": "Was ist das für eine Website?",
   "php_hint": "Passt für die meisten PHP-Anwendungen.",

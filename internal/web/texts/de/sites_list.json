@@ -10,7 +10,7 @@
   "state": "Status",
   "requested": "{setting} (angefordert)",
   "no_fixes": "keine Sicherheitsupdates",
-  "size_on_phone": "Speicher:",
+  "size_on_phone": "Platz:",
   "size_unknown": "nicht bekannt",
   "size_uncounted": "noch nicht erfasst",
   "size_at_least": "mindestens {size}",

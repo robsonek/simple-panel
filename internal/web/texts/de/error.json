@@ -20,7 +20,7 @@
   "no_ssh_key": "Diesen SSH-Schlüssel gibt es nicht. Möglicherweise wurde er gelöscht.",
   "no_program": "Diese Website hat kein solches Programm. Möglicherweise wurde es gelöscht.",
   "no_redis": "Diese Website hat kein solches Redis. Möglicherweise wurde es entfernt.",
-  "no_php": "Auf dieser Website läuft kein PHP.",
+  "no_php": "Diese Website verwendet kein PHP.",
   "no_recommendation": "Eine solche Empfehlung gibt es im Panel nicht.",
   "no_rule": "Das ist keine Regel der Firewall.",
   "no_service": "Das kann das Panel nicht neu starten.",
