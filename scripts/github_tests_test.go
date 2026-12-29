@@ -215,6 +215,10 @@ func TestReleaseTakesOneRunThatIsWhole(t *testing.T) {
 			t.Errorf("it does not say %q:\n%s", want, out)
 		}
 	}
+	// It knows the tests from the source, so that has to be the one of the commit.
+	if out, err := c.run("github-tests.sh", strings.Repeat("ab", 20), "1.1.0"); err == nil || !strings.Contains(out, "this is not abab") {
+		t.Errorf("another source: %v\n%s", err, out)
+	}
 	if strings.Contains(c.log(), "sleep") {
 		t.Error("it waits, although one run has everything")
 	}

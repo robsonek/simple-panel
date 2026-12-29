@@ -68,7 +68,7 @@ ci_lacks() {
 vm_lacks() {
 	local jobs dir=$work/$1 file said
 	jobs=$(jobs_of "$1") || return
-	if [ -z "$jobs" ] || grep -qv '^success hosted ' <<<"$jobs"; then
+	if grep -qv '^success hosted ' <<<"$jobs"; then # also if there is none, because that is an empty line here
 		echo "a job was not green on a computer of GitHub"
 		return
 	fi
