@@ -382,7 +382,7 @@ func TestTheTabAccessInAnotherLanguage(t *testing.T) {
 				_, after, _ = strings.Cut(after, "</div>")
 				content = before + after
 			}
-			if found := englishOn(response{body: content}, "Change the access settings of a.example", "Set", "www.a.example", "a.example", "robot", "Robot", "http", "HTTP", "Cloudflare"); content == "" || len(found) > 0 {
+			if found := englishOn(response{body: content}, "Change the access settings of a.example", "Set", "old", "new", "www.a.example", "a.example", "robot", "Robot", "http", "HTTP", "Cloudflare"); content == "" || len(found) > 0 {
 				t.Errorf("%s, in English: %q", name, found)
 			}
 		}
