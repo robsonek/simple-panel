@@ -522,7 +522,7 @@ func TestASecondSignalInTheMiddleOfTheFirst(t *testing.T) {
 		// Otherwise the copy of the script gets the signal, and drops it.
 		"the copy is still there": {`	[ "$its" = "$mine" ] || return 0`, `	{ [ "$its" = "$mine" ] && ` + again + `; } || return 0`, true},
 		// Any process of the site can end the one that looks, before it ignores that.
-		"the look is cut off": {"\ttrap '' TERM USR1\n", "\tif mkdir \"$HOME/once\"; then kill -KILL \"$(exec sh -c 'echo $PPID')\"; fi\n\ttrap '' TERM USR1\n\t" + again + "\n", false},
+		"the look is cut off": {"\ttrap '' TERM USR1\n", "\tif mkdir \"$HOME/once\"; then kill -KILL \"$(exec perl -e 'print getppid')\"; fi\n\ttrap '' TERM USR1\n\t" + again + "\n", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newPausing(t)
