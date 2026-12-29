@@ -8,13 +8,8 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
-	"unicode"
-
-	"github.com/yuin/goldmark/ast"
-	extast "github.com/yuin/goldmark/extension/ast"
 
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
@@ -73,6 +68,9 @@ func readTranslations(files fs.FS, language *texts.Language) (*translations, err
 	if err == nil {
 		err = json.Unmarshal(content, &t.notes)
 	}
+	if err == nil && t.notes == nil {
+		err = errors.New("it has null in place of the notes")
+	}
 	if err != nil {
 		t.notes = map[string]note{}
 		return t, &Mistake{NotesFile, language.Tag, err}
@@ -127,7 +125,9 @@ type Progress struct {
 	Missing []string   // files that the language does not have
 	Unnoted []string   // files of which nobody has noted from which English page they were made
 	Behind  []Behind   // those whose English page has changed since
+	Gone    []string   // files that were noted and whose English page is not there any more
 	Wrong   []*Mistake // what has to be repaired
+	Hints   []*Mistake // what may be right, but is worth a look
 	Notes   []byte     // what NotesFile has to have, with the pages that are done
 }
 
@@ -135,13 +135,15 @@ type Progress struct {
 type Behind struct {
 	File    string
 	English string // the ID that git has for the English page that it was made from
+	// InEnglish says that readers get the English page, because the commands in it are others now.
+	InEnglish bool
 }
 
 // Look compares the pages of a language with the English ones. files is the directory docs/, and done are files of the language that
 // fit the present English ones, as far as whoever has read them knows.
 //
 // A page that is behind is only looked at by itself, because it cannot be told from here what it was made from: an English page can
-// change without waiting for the translators.
+// change, get another name or go without waiting for the translators.
 func Look(files fs.FS, language *texts.Language, done []string) (*Progress, error) {
 	return look(files, contents, language, done)
 }
@@ -154,7 +156,7 @@ func look(files fs.FS, contents []chapter, language *texts.Language, done []stri
 	}
 	names := newPanelNames(language)
 	known := []string{NotesFile}
-	notes := map[string]note{} // without those of pages that are gone
+	notes := map[string]note{}
 	for _, c := range contents {
 		for _, file := range c.files {
 			known = append(known, file)
@@ -163,6 +165,9 @@ func look(files fs.FS, contents []chapter, language *texts.Language, done []stri
 				return nil, err
 			}
 			if slices.Contains(done, file) {
+				if made, noted := t.notes[file]; noted && otherOrder(made, english) {
+					p.Hints = append(p.Hints, &Mistake{file, language.Tag, errors.New("the headings of the English page are in another order now")})
+				}
 				t.notes[file] = noteOf(english)
 			}
 			if made, noted := t.notes[file]; noted {
@@ -181,7 +186,12 @@ func look(files fs.FS, contents []chapter, language *texts.Language, done []stri
 		return nil, err
 	}
 	for _, entry := range entries {
-		if !slices.Contains(known, entry.Name()) {
+		if slices.Contains(known, entry.Name()) {
+			continue
+		}
+		if made, noted := t.notes[entry.Name()]; noted {
+			p.Gone, notes[entry.Name()] = append(p.Gone, entry.Name()), made // whoever deletes an English page need not look for this
+		} else {
 			p.Wrong = append(p.Wrong, &Mistake{entry.Name(), language.Tag, errors.New("the documentation has no English page with this name")})
 		}
 	}
@@ -206,13 +216,17 @@ func (p *Progress) compare(t *translations, names *panelNames, english *Page) {
 	case !noted:
 		p.Unnoted = append(p.Unnoted, english.file)
 	case page.Behind:
-		p.Behind = append(p.Behind, Behind{english.file, made.English})
+		p.Behind = append(p.Behind, Behind{english.file, made.English, commandsDiffer(english, page)})
 		return
 	case made != noteOf(english):
 		p.Wrong = append(p.Wrong, &Mistake{english.file, page.Language, errors.New("the anchors in " + NotesFile + " are not those of the English page")})
 	}
-	for _, wrong := range slices.Concat(differences(english, page), names.differences(english, page)) {
-		p.Wrong = append(p.Wrong, &Mistake{english.file, page.Language, errors.New(wrong)})
+	wrong, hints := differences(english, page)
+	for _, one := range slices.Concat(wrong, names.differences(english, page)) {
+		p.Wrong = append(p.Wrong, &Mistake{english.file, page.Language, errors.New(one)})
+	}
+	for _, one := range hints {
+		p.Hints = append(p.Hints, &Mistake{english.file, page.Language, errors.New(one)})
 	}
 }
 
@@ -231,150 +245,4 @@ func (p *Progress) add(err error) error {
 		}
 	}
 	return nil
-}
-
-// block is a part of a page that every translation has at the same place.
-type block struct {
-	what  string
-	lines []string // of code
-}
-
-// blocks are the headings, code blocks, tables and numbered lists of a page in their order.
-func blocks(page *Page) (all []block) {
-	_ = ast.Walk(page.tree, func(n ast.Node, entering bool) (ast.WalkStatus, error) { // it returns no error
-		if !entering {
-			return ast.WalkContinue, nil
-		}
-		switch n := n.(type) {
-		case *ast.Heading:
-			all = append(all, block{what: fmt.Sprintf("a heading with %d #", n.Level)})
-		case *ast.FencedCodeBlock:
-			all = append(all, block{what: "a block of code " + string(n.Language(page.source)), lines: codeLines(n, page.source)})
-		case *ast.CodeBlock:
-			all = append(all, block{what: "a block of code", lines: codeLines(n, page.source)})
-		case *ast.List:
-			if n.IsOrdered() {
-				all = append(all, block{what: fmt.Sprintf("a list with the numbers %d to %d", n.Start, n.Start+n.ChildCount()-1)})
-			}
-		case *extast.Table:
-			all = append(all, block{what: fmt.Sprintf("a table with %d rows and %d columns", n.ChildCount(), n.FirstChild().ChildCount())})
-		}
-		return ast.WalkContinue, nil
-	})
-	return all
-}
-
-// comment is one in a line of code: after // or # and a space, which may stand after a command, and after ; at the beginning.
-var comment = regexp.MustCompile(`((?:^|\s)(?:#|//)|^\s*;)\s.*$`)
-
-// codeLines returns the lines of a block without the words of their comments.
-func codeLines(n ast.Node, content []byte) (lines []string) {
-	for i := range n.Lines().Len() {
-		at := n.Lines().At(i)
-		lines = append(lines, comment.ReplaceAllString(strings.TrimRight(string(at.Value(content)), "\n"), "$1 …"))
-	}
-	return lines
-}
-
-// differences returns what a translation has otherwise than the English page, but for its words.
-func differences(english, page *Page) (all []string) {
-	if wrong := differentBlock(english, page); wrong != "" {
-		all = append(all, wrong) // only the first, because the others may follow from it
-	}
-	wants, has := linksOf(english), linksOf(page)
-	for _, link := range slices.Compact(slices.Sorted(slices.Values(slices.Concat(wants, has)))) {
-		if want, is := count(wants, link), count(has, link); want != is {
-			all = append(all, fmt.Sprintf("the link to %s is there %d times, and in English %d times", link, is, want))
-		}
-	}
-	// A sentence can say code once more, or not, and show as code what is none in English, such as a word that stands for a name.
-	wants, has = codeOf(english), codeOf(page)
-	for _, code := range wants {
-		if !slices.Contains(has, code) {
-			all = append(all, fmt.Sprintf("the code `%s` is missing", code))
-		}
-	}
-	for _, code := range has {
-		if strings.ContainsFunc(code, unicode.IsLetter) && !strings.Contains(string(english.source), code) {
-			all = append(all, fmt.Sprintf("the code `%s` is nowhere in the English page", code))
-		}
-	}
-	return all
-}
-
-func count(all []string, one string) (n int) {
-	for _, s := range all {
-		if s == one {
-			n++
-		}
-	}
-	return n
-}
-
-func differentBlock(english, page *Page) string {
-	want, has := blocks(english), blocks(page)
-	where := "at the beginning"
-	titles := titlesOf(page)
-	for i := range max(len(want), len(has)) {
-		switch {
-		case i >= len(has):
-			return fmt.Sprintf("%s: %s of the English page is missing", where, want[i].what)
-		case i >= len(want):
-			return fmt.Sprintf("%s: there is %s, which the English page does not have", where, has[i].what)
-		case has[i].what != want[i].what:
-			return fmt.Sprintf("%s: there is %s, and in English it is %s", where, has[i].what, want[i].what)
-		}
-		for line := range max(len(want[i].lines), len(has[i].lines)) {
-			if a, b := lineOf(want[i].lines, line), lineOf(has[i].lines, line); a != b {
-				return fmt.Sprintf("%s: line %d of a block of code is %s, and in English %s", where, line+1, b, a)
-			}
-		}
-		if strings.HasPrefix(has[i].what, "a heading") {
-			where, titles = fmt.Sprintf("below %q", titles[0]), titles[1:]
-		}
-	}
-	return ""
-}
-
-func lineOf(lines []string, i int) string {
-	if i < len(lines) {
-		return fmt.Sprintf("%q", lines[i])
-	}
-	return "not there"
-}
-
-func titlesOf(page *Page) (titles []string) {
-	for n := range headings(page.tree) {
-		titles = append(titles, textOf(n, page.source))
-	}
-	return titles
-}
-
-func linksOf(page *Page) (all []string) {
-	_ = ast.Walk(page.tree, func(n ast.Node, entering bool) (ast.WalkStatus, error) { // it returns no error
-		switch n := n.(type) {
-		case *ast.Link:
-			if entering {
-				all = append(all, string(n.Destination))
-			}
-		case *ast.AutoLink:
-			if entering {
-				all = append(all, string(n.URL(page.source)))
-			}
-		}
-		return ast.WalkContinue, nil
-	})
-	return all
-}
-
-// codeOf returns what a page has as code within its sentences, each only once.
-func codeOf(page *Page) (all []string) {
-	_ = ast.Walk(page.tree, func(n ast.Node, entering bool) (ast.WalkStatus, error) { // it returns no error
-		if code, ok := n.(*ast.CodeSpan); ok && entering {
-			all = append(all, textOf(code, page.source))
-		}
-		return ast.WalkContinue, nil
-	})
-	slices.Sort(all)
-	return slices.Compact(all)
 }

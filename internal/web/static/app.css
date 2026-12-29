@@ -1149,6 +1149,25 @@ p.question,
 	overflow-x: auto;
 }
 
+/* It stays in view, and a link to a heading leads to the place below it. */
+.docs-behind {
+	position: sticky;
+	z-index: 1;
+	top: 0;
+	padding-block: 0.5rem;
+	background: color-mix(in srgb, var(--tblr-warning) 12%, var(--tblr-bg-surface));
+
+	~ article [id] {
+		scroll-margin-top: 3.5rem;
+	}
+}
+
+@media (max-width: 575.98px) {
+	.docs-behind ~ article [id] {
+		scroll-margin-top: 6rem;
+	}
+}
+
 .docs-pages {
 	margin-top: 1rem;
 

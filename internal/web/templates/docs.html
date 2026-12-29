@@ -4,13 +4,12 @@
   <p class="docs-jump"><a href="#docs-pages">{{text "docs.all_pages"}}</a></p>
   <div class="docs-page">
   {{- if .Page.Behind}}
-    <div class="alert alert-warning" role="note">
-      {{- /* Links to what the translation does not have yet lead here. */ -}}
-      {{range .Page.Added}}<span id="{{.}}"></span>{{end -}}
-      <p class="mb-0">{{text "docs.behind" "english" .English}}</p>
-    </div>
-  {{- else if .Translated}}
-    <p class="lead-text">{{text "docs.translated" "page" .Translated}}</p>
+    {{- /* Links to what the translation does not have yet lead to its beginning. The warning stays in view while somebody scrolls,
+           because most links lead into the middle of a page. */ -}}
+    {{range .Page.Added}}<span id="{{.}}"></span>{{end}}
+    <div class="alert alert-warning docs-behind" role="note"><p class="mb-0">{{text "docs.behind" "english" .English}}</p></div>
+  {{- else if .Back}}
+    <p class="lead-text">{{text "docs.english_pages" "page" .Back}}</p>
   {{- else if .English}}
     <p class="lead-text">{{text "docs.in_english" "english" .English}}</p>
   {{- else if ne .Page.Language language}}
@@ -22,7 +21,7 @@
   {{$current := .Page -}}
   <nav class="card docs-pages" id="docs-pages" aria-label="{{text "docs.documentation"}}"><div class="card-body">
     {{range .Chapters -}}
-    <h2{{if $.Data.Translated}} lang="en" dir="ltr"{{end}}>{{.Title}}</h2>
+    <h2{{if $.Data.Back}} lang="en" dir="ltr"{{end}}>{{.Title}}</h2>
     <ul>
       {{range .Pages -}}
       <li{{if ne .Language language}} lang="{{.Language}}" dir="{{.Direction}}"{{end}}><a href="{{.Link}}"{{if eq .Name $current.Name}} aria-current="page"{{end}}>{{.Title}}</a>
