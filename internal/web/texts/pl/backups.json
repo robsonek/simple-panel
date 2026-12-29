@@ -11,9 +11,9 @@
   "bar_failed": "{place}: ostatnia kopia się nie udała",
   "bar_damaged": "{place}: kopie mogą być uszkodzone",
   "bar_sites": {"one": "Witryna {site} nie ma aktualnej kopii", "few": "{n} witryny nie mają aktualnej kopii, na przykład {site}", "many": "{n} witryn nie ma aktualnej kopii, na przykład {site}", "other": "{n} witryny nie ma aktualnej kopii, na przykład {site}"},
-  "older_than": "Ostatnia pełna kopia jest sprzed ponad {hours} godzin.",
+  "older_than": {"one": "Ostatnia pełna kopia jest sprzed ponad {n} godziny.", "few": "Ostatnia pełna kopia jest sprzed ponad {n} godzin.", "many": "Ostatnia pełna kopia jest sprzed ponad {n} godzin.", "other": "Ostatnia pełna kopia jest sprzed ponad {n} godziny."},
   "never_complete": "Żadna kopia całości jeszcze się tu nie udała.",
-  "never_made": "Serwer działa od ponad {hours} godzin, ale żadna kopia całości jeszcze się tu nie zakończyła.",
+  "never_made": {"one": "Serwer działa od ponad {n} godziny, ale żadna kopia całości jeszcze się tu nie zakończyła.", "few": "Serwer działa od ponad {n} godzin, ale żadna kopia całości jeszcze się tu nie zakończyła.", "many": "Serwer działa od ponad {n} godzin, ale żadna kopia całości jeszcze się tu nie zakończyła.", "other": "Serwer działa od ponad {n} godziny, ale żadna kopia całości jeszcze się tu nie zakończyła."},
   "last_attempt_failed": "Ostatnia próba się nie udała: {reason}",
   "check_failed": "Ostatnie sprawdzenie wykryło problem: {reason}",
   "saved_nowhere": "Nowe zmiany nie są nigdzie zapisywane.",
@@ -26,6 +26,7 @@
   "remote": "Zdalna",
   "in_order": "W porządku",
   "failed": "Nie udało się",
+  "last_check_failed": "Nie udało się",
   "damaged": "Może uszkodzone",
   "overdue": "Spóźniona",
   "cut_off": "Przerwano",
@@ -67,6 +68,7 @@
   "how_remote": "Aby każda kopia trafiała też na S3 lub SFTP, wykonaj na serwerze:",
   "next": "Następna kopia",
   "next_not_known": "Nie wiadomo",
+  "state_not_known": "Nie wiadomo",
   "next_in_log": "Serwer tego nie podaje. Powód jest w logu agenta.",
   "next_at": "{time}, {every}",
   "next_later": "Będzie wiadomo, gdy obecna się zakończy.",
@@ -136,5 +138,5 @@
 
   "ask_fewer": "Kopia całości będzie powstawać {every} zamiast {now}.",
   "ask_unknown": "Kopia całości będzie odtąd powstawać {every}. {why} Nie wiadomo więc, jak często powstaje teraz.",
-  "ask_loss": "Po awarii nie da się przywrócić zmian wprowadzonych po ostatniej kopii, a ta może być nawet sprzed {hours} godz."
+  "ask_loss": {"one": "Po awarii nie da się przywrócić zmian wprowadzonych po ostatniej kopii. Mogą to być zmiany nawet z {n} godziny.", "few": "Po awarii nie da się przywrócić zmian wprowadzonych po ostatniej kopii. Mogą to być zmiany nawet z {n} godzin.", "many": "Po awarii nie da się przywrócić zmian wprowadzonych po ostatniej kopii. Mogą to być zmiany nawet z {n} godzin.", "other": "Po awarii nie da się przywrócić zmian wprowadzonych po ostatniej kopii. Mogą to być zmiany nawet z {n} godziny."}
 }

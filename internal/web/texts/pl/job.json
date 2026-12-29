@@ -29,7 +29,7 @@
   "php_is_updated": "Trwa aktualizacja pakietów PHP.",
   "same_email": "Obie zmieniają adres e-mail dla Let's Encrypt.",
   "one_change": "Serwer wprowadza jedną zmianę naraz.",
-  "enough_long_ones": "Limit długich operacji, które trwają jednocześnie, to {most}.",
+  "enough_long_ones": {"one": "Jednocześnie może trwać najwyżej {n} długa operacja.", "few": "Jednocześnie mogą trwać najwyżej {n} długie operacje.", "many": "Jednocześnie może trwać najwyżej {n} długich operacji.", "other": "Jednocześnie może trwać najwyżej {n} długiej operacji."},
 
   "go_to_page": "Przejdź do strony {page}",
   "go_to_site": "Przejdź do witryny {domain}",

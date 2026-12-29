@@ -45,12 +45,7 @@
   },
   "doubt_no_fixed": "Nie wiadomo, których portów potrzebuje sam serwer.",
   "doubt_left": "[Dawny port SSH](fixed) jest nadal otwarty.",
-  "doubt_others": {
-    "one": "{n} [reguła spoza panelu](others) kogoś wpuszcza.",
-    "few": "{n} [reguły spoza panelu](others) kogoś wpuszczają.",
-    "many": "{n} [reguł spoza panelu](others) kogoś wpuszcza.",
-    "other": "{n} [reguły spoza panelu](others) kogoś wpuszcza."
-  },
+  "doubt_others": {"one": "{n} [reguła spoza panelu](others) kogoś wpuszcza.", "few": "{n} [reguły spoza panelu](others) kogoś wpuszczają.", "many": "{n} [reguł spoza panelu](others) kogoś wpuszcza.", "other": "{n} [reguły spoza panelu](others) kogoś wpuszcza."},
   "doubt_containers": "Program o nazwie docker-proxy nasłuchuje na portach: {ports}. Porty Dockera zwykle omijają tę zaporę, niezależnie od reguł.",
   "open": "Otwarty",
   "open_to_all": "Otwarty dla wszystkich",
@@ -83,6 +78,9 @@
   "websites": "Witryny",
   "websites_http3": "Witryny przez HTTP/3",
   "the_panel": "Panel",
+  "websites_in_text": "witryny",
+  "websites_http3_in_text": "witryny przez HTTP/3",
+  "the_panel_in_text": "panel",
   "left": "Pozostałość po SSH",
   "used_by_server": "Tego portu używa teraz sam serwer ({purpose}), więc reguła nie jest tu potrzebna. Usuń ją: stan portu się nie zmieni.",
   "closed_without_ipv6": "Zapora nie ma reguł dla IPv6, więc z tego adresu nikt się nie połączy.",

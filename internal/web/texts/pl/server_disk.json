@@ -24,7 +24,7 @@
   "not_known": "Nie wiadomo",
   "used": "Zajęte **{used}**, wolne {free}",
   "used_then": "Zajęte **{used}**, wolne {free}, stan z {time}. Nie wiadomo, jak pełny jest teraz.",
-  "files": "**Pliki: {files} z {most}** możliwych. Do limitu plików jest bliżej niż do limitu miejsca.",
+  "files": {"one": "**Pliki: {files} z {n}** możliwego. Do limitu plików jest bliżej niż do limitu miejsca.", "few": "**Pliki: {files} z {n}** możliwych. Do limitu plików jest bliżej niż do limitu miejsca.", "many": "**Pliki: {files} z {n}** możliwych. Do limitu plików jest bliżej niż do limitu miejsca.", "other": "**Pliki: {files} z {n}** możliwego. Do limitu plików jest bliżej niż do limitu miejsca."},
   "not_looked": "Nie wiadomo jeszcze, co na nim jest. Panel sprawdza to co dziesięć minut.",
   "nobody_knows": "Nie wiadomo, co na nim jest.",
 
@@ -56,6 +56,7 @@
 
   "backups": "Kopie zapasowe na tym serwerze",
   "mariadb": "MariaDB (sama)",
+  "mariadb_in_text": "MariaDB (sama)",
   "without_databases": "bez baz danych witryn",
   "too_much": "Jest tego za dużo, żeby policzyć wszystko.",
   "not_counted_why": "Nie udało się tego policzyć. Powód jest w logu agenta.",

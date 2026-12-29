@@ -7,6 +7,6 @@
   "added": "Dodana",
   "panel": "panel",
   "no_agent": "Panel nie może połączyć się ze swoim agentem, czyli usługą, która wprowadza zmiany na tym serwerze, więc żadna operacja się nie zaczyna. Jeśli trwa to dłużej niż minutę, sprawdź tę usługę na serwerze:",
-  "only_the_last": "Lista pokazuje tylko ostatnie operacje, najwyżej {most}.",
+  "only_the_last": {"one": "Lista pokazuje tylko {n} ostatnią operację.", "few": "Lista pokazuje tylko {n} ostatnie operacje.", "many": "Lista pokazuje tylko {n} ostatnich operacji.", "other": "Lista pokazuje tylko {n} ostatniej operacji."},
   "none": "**Nie ma jeszcze żadnych operacji.** Każda zmiana na tym serwerze odbywa się jako operacja i pojawia się na tej liście."
 }

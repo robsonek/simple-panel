@@ -56,7 +56,7 @@
   "this_server": "Ten serwer",
   "load_and_disks": "Obciążenie, dyski",
   "load_before": "{load} w ciągu 15 minut",
-  "disk_used": "zajęte {percent}% z {total}",
+  "disk_used": "zajęte {percent} z {total}",
   "firewall": "Zapora",
   "firewall_look": "{state}, ale [nie wszystko jest jak zwykle](firewall)",
   "pending": {"one": "{n} oczekująca", "few": "{n} oczekujące", "many": "{n} oczekujących", "other": "{n} oczekującej"},

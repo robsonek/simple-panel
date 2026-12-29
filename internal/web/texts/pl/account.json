@@ -3,7 +3,7 @@
   "changed": "Hasło zmienione. Twoje inne sesje zostały zakończone.",
   "passkey_added": "Klucz dostępu został dodany. Wypróbuj go: wyloguj się i zaloguj nim.",
   "passkey_removed": "Klucz dostępu został usunięty. Kto był nim zalogowany gdzie indziej, został wylogowany. Usuń go także z menedżera haseł, bo inaczej nadal będzie go podpowiadać. Jeśli urządzenie zginęło, [zmień też hasło](password): to kończy sesje otwarte kodem.",
-  "copied": "**Może istnieć kopia Twojego klucza dostępu „{name}”.** Przy podpisie z {time} jego licznik nie wzrósł. Usuń go i dodaj inny, z nowym kluczem.",
+  "copied": "**Może istnieć kopia Twojego klucza dostępu {name}.** Przy podpisie z {time} jego licznik nie wzrósł. Usuń go i dodaj inny, z nowym kluczem.",
   "no_codes": "**Nie masz już kodów odzyskiwania.** Jeśli stracisz też aplikację uwierzytelniającą, tylko root może Cię znów wpuścić, chyba że masz klucz dostępu. Aby dostać nowe kody, wykonaj to polecenie na serwerze i otwórz link: `sudo simple-panel user reset {login}`. Zastępuje ono także Twoje hasło i wpis w aplikacji, usuwa Twoje klucze dostępu i wszędzie Cię wylogowuje.",
 
   "you": "Twoje konto",
@@ -18,8 +18,8 @@
     "other": "Otwarte jest jeszcze **{n}**. [Zmień hasło](password), aby je zakończyć."
   },
   "recovery_codes": "Kody odzyskiwania",
-  "codes_left": "Pozostało: {number}",
-  "codes_few": "Pozostało tylko: {number}",
+  "codes_left": {"one": "Pozostał {n}", "few": "Pozostały {n}", "many": "Pozostało {n}", "other": "Pozostało {n}"},
+  "codes_few": {"one": "Pozostał tylko {n}", "few": "Pozostały tylko {n}", "many": "Pozostało tylko {n}", "other": "Pozostało tylko {n}"},
   "codes_none": "Nie ma już żadnego",
   "codes_hint": "każdy działa raz, zamiast kodu z aplikacji",
   "new_codes": "Jak dostać nowe",
@@ -30,6 +30,14 @@
   "change_password": "Zmień hasło",
   "wrong": "Błędne obecne hasło albo kod. Każdy kod działa raz, więc jeśli ten był przed chwilą użyty, poczekaj na nowy.",
   "wrong_with_passkey": "Obecne hasło jest błędne albo panel nie przyjmuje tutaj tego klucza dostępu.",
+
+  "language": "Język",
+  "language_changed": "Język zmieniony.",
+  "as_the_browser": "Jak w przeglądarce",
+  "unfinished_language": "{name} (nieukończony)",
+  "language_hint": "Komunikaty serwera, nazwy operacji, maile i dokumentacja pozostają po angielsku.",
+  "save_language": "Zapisz",
+  "no_such_language": "Panel nie ma tego języka. Wybierz inny.",
 
   "passkeys": "Twoje klucze dostępu",
   "no_passkey": "Jeszcze brak. Dzięki takiemu kluczowi logujesz się odciskiem palca, twarzą albo kodem PIN urządzenia, zamiast loginem, hasłem i kodem. [Więcej o kluczach dostępu](more)",
@@ -54,7 +62,7 @@
   "too_many_at_once": "W tej chwili w użyciu jest zbyt wiele kluczy dostępu, więc nic nie zrobiono, a Twój kod jest nadal ważny. Spróbuj ponownie za pięć minut.",
   "wrong_for_passkey": "Błędne hasło albo kod. Każdy kod działa raz, więc jeśli ten był przed chwilą użyty, poczekaj na nowy.",
   "not_added": "Nie dodano klucza dostępu. {reason} Mógł jednak zostać na Twoim urządzeniu. Zastąpi go następny dodany klucz albo możesz go tam usunąć.",
-  "ask_remove": "To usuwa z Twojego konta klucz dostępu „{name}”, dodany {time}. Nikt się już nim nie zaloguje, a wszystkie inne sesje, które nim otwarto, zostaną zakończone. Nadal możesz logować się hasłem i kodem.",
+  "ask_remove": "To usuwa z Twojego konta klucz dostępu {name}, dodany {time}. Nikt się już nim nie zaloguje, a wszystkie inne sesje, które nim otwarto, zostaną zakończone. Nadal możesz logować się hasłem i kodem.",
 
   "all_accounts": "Wszystkie konta tego panelu",
   "everybody": "Każdy z tej listy może zrobić w panelu wszystko.",

@@ -1,8 +1,21 @@
 {
+  "name": "Polski",
+  "direction": "ltr",
+  "finished": "no",
   "months": "sty lut mar kwi maj cze lip sie wrz paź lis gru",
   "day": "{day} {month} {year}",
   "time": "{day} {month} {year}, {clock} UTC",
   "lately": "{day} {month}, {clock}",
   "and": "{list} i {last}",
-  "thousands": " "
+  "comma": "{list}, {next}",
+  "semicolon": "{list}; {next}",
+  "sentences": "{sentence} {next}",
+  "thousands": " ",
+  "thousands_from": "10000",
+  "decimal": ",",
+  "size": "{number} {unit}",
+  "size_units": "B KB MB GB TB",
+  "size_unknown": "Nie wiadomo",
+  "percent": "{number}%",
+  "quoted": "„{words}”"
 }

@@ -96,5 +96,6 @@
   "maybe_in_use": "Agent serwera nie odpowiedział na czas, więc nie wiadomo jeszcze, czy witryna używa wgranego certyfikatu. Załaduj tę stronę ponownie za minutę: pokazuje ten, który jest w użyciu.",
   "accepted_not_stored": "Certyfikat został przyjęty, ale panel nie mógł zapisać, że witryna ma go używać. Powód jest w jego logu na serwerze. Poniżej widać, czego serwer używa teraz.",
   "accepted_changed": "Certyfikat został przyjęty, ale witryna została w międzyczasie zmieniona, więc panel nie zapisał, że ma go ona używać. Poniżej widać, czego serwer używa teraz.",
-  "accepted_busy": "Certyfikat został przyjęty, ale inna zmiana witryny jeszcze się nie zakończyła, więc panel nie zapisał, że witryna ma go używać. Tamta zmiana może przywrócić poprzedni certyfikat. Poniżej widać, czego serwer używa teraz."
+  "accepted_busy": "Certyfikat został przyjęty, ale inna zmiana witryny jeszcze się nie zakończyła, więc panel nie zapisał, że witryna ma go używać. Tamta zmiana może przywrócić poprzedni certyfikat. Poniżej widać, czego serwer używa teraz.",
+  "ask_upload": "To wgrywa certyfikat dla witryny {site}."
 }

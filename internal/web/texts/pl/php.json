@@ -13,9 +13,11 @@
   "version": "PHP {version}",
 
   "installed": "Zainstalowane",
+  "installed_extensions": "Zainstalowane",
   "none_installed": "Na tym serwerze nie jest zainstalowana żadna wersja PHP.",
   "not_complete": "Niekompletne",
   "not_installed": "Niezainstalowane",
+  "missing_extensions": "Niezainstalowane",
   "job_waits": "Operacja czeka",
   "installing": "Instalowanie",
   "removing": "Usuwanie",
@@ -60,7 +62,7 @@
   "removes": "To usuwa PHP {version} z serwera. Jego konfiguracja w `/etc/php/{version}` zostaje i żadna witryna się nie zmienia. Razem z nim znikną pakiety, które potrzebują tej wersji, na przykład rozszerzenia albo programy, które ktoś zainstalował poza panelem.",
   "adds": "To dodaje rozszerzenie {name} do PHP {version}.",
   "takes": "To usuwa rozszerzenie {name} z PHP {version}.",
-  "extension_is": "{name}: {for}",
+  "extension_is": "**{name}:** {for}",
   "all_get_it": "Dostaną je wszystkie witryny z tą wersją, także w swoich zadaniach crona, programach i sesjach SSH: {sites}.",
   "none_gets_it": "Żadna witryna nie używa teraz PHP {version}. Te, które zaczną go używać później, będą miały to rozszerzenie od początku.",
   "all_lose_it": "Stracą je wszystkie witryny z tą wersją, a strony, zadania crona i programy, które go potrzebują, będą od tej chwili pokazywać błędy: {sites}.",
@@ -69,7 +71,7 @@
   "imagick_risk": "ImageMagick czyta setki formatów, a luki w jego zabezpieczeniach są znajdowane raz po raz. Witryna, która przyjmuje pliki od odwiedzających, przekazuje je właśnie jemu, więc dodaj to rozszerzenie tylko wtedy, gdy któraś witryna go potrzebuje.",
   "holes": "Luki w jego zabezpieczeniach są znajdowane raz po raz, więc uważaj, jeśli witryna przyjmuje pliki od odwiedzających.",
   "pdf_unknown": "Nie wiadomo, czy na tym serwerze jest Ghostscript. Jeśli jest, ImageMagick uruchamia go dla plików PDF, które przesyłają odwiedzający, a to kolejny program, w którym nieraz znajdowano luki.",
-  "reads_pdf": "Na tym serwerze jest zainstalowany Ghostscript, a ImageMagick uruchamia go dla plików PDF, które przesyłają odwiedzający. To kolejny program, w którym nieraz znajdowano luki. Jeśli nic innego go nie potrzebuje, usuń go na serwerze: sudo apt remove ghostscript",
+  "reads_pdf": "Na tym serwerze jest zainstalowany Ghostscript, a ImageMagick uruchamia go dla plików PDF, które przesyłają odwiedzający. To kolejny program, w którym nieraz znajdowano luki. Jeśli nic innego go nie potrzebuje, usuń go na serwerze: `sudo apt remove ghostscript`",
   "no_pdf": "Plików PDF tutaj nie odczyta, bo do tego byłby potrzebny Ghostscript, kolejny program, w którym nieraz znajdowano luki.",
   "maybe_update": "Jeśli czeka aktualizacja tej wersji, może zostać zainstalowana przy okazji."
 }
