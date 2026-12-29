@@ -708,26 +708,35 @@ func (s *server) backupsRow(r *http.Request, site store.Site, row *overviewRow) 
 			row.label(isOdd, statusLabel{texts.Of("backups.nobody_said"), "status-orange"}, texts.Of("backups.nothing_deleted_there"))
 		}
 	}
-	if last := tab.Restored; last != nil && howBadIs(last.Class, isCalm) != isCalm && !betterSince(*last, list, site) {
+	if last := tab.Restored; last != nil && howBadIs(last.Class, isCalm) != isCalm {
+		over, err := s.betterSince(r.Context(), *last, list, site)
+		if err != nil {
+			return err
+		}
 		says := []texts.Text{texts.Of("sites_show.last_restore", "time", last.Began)}
 		if last.Error != "" {
 			says = append(says, oneReason(last.Error))
 		}
-		row.label(howBadIs(last.Class, isOdd), last.statusLabel, says...)
+		if !over {
+			row.label(howBadIs(last.Class, isOdd), last.statusLabel, says...)
+		}
 	}
 	row.add(runsFor(list, false), isComing, texts.Of("sites_backups.running"))
 	return nil
 }
 
 // betterSince reports whether the site was saved, or a job of it has succeeded, after a restore that did not succeed. The one
-// that a restore makes first of all does not count.
-func betterSince(last lastRestore, list api.BackupList, site store.Site) bool {
+// that a restore makes first of all does not count. A job that fails afterwards does not bring the old failure back.
+func (s *server) betterSince(ctx context.Context, last lastRestore, list api.BackupList, site store.Site) (bool, error) {
 	at := last.Ended
 	if at.IsZero() {
 		at = last.Began
 	}
-	return site.Job.Status == store.JobSucceeded && site.Job.FinishedAt.After(at) ||
-		slices.ContainsFunc(list.Snapshots, func(snap api.BackupSnapshot) bool { return snap.Reason == "" && snap.Time.After(at) })
+	if site.Job.Status == store.JobSucceeded && site.Job.FinishedAt.After(at) ||
+		slices.ContainsFunc(list.Snapshots, func(snap api.BackupSnapshot) bool { return snap.Reason == "" && snap.Time.After(at) }) {
+		return true, nil
+	}
+	return s.Store.SiteAppliedAfter(ctx, site.Spec.Domain, at)
 }
 
 // diskRow says how much the site takes. The page Disk space has the parts, and why a number is only "at least".

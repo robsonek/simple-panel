@@ -1226,6 +1226,15 @@ type unheard struct{ late, failed atomic.Bool }
 
 type unheardKey struct{}
 
+// note is called by several goroutines at once, so it never takes back what another one has found.
+func (u *unheard) note(err error) {
+	if isLateAnswer(err) {
+		u.late.Store(true)
+	} else {
+		u.failed.Store(true)
+	}
+}
+
 // onlyLate reports whether all that is missing was only not told in time: nothing has failed.
 func (u *unheard) onlyLate() bool { return u.late.Load() && !u.failed.Load() }
 
@@ -1252,8 +1261,7 @@ func askOnce[Resp any](ctx context.Context, s *server, op string, req any) (resp
 	known.mu.Unlock()
 	answer, err := ask()
 	if part, ok := ctx.Value(unheardKey{}).(*unheard); ok && err != nil {
-		part.late.Store(part.late.Load() || isLateAnswer(err))
-		part.failed.Store(part.failed.Load() || !isLateAnswer(err))
+		part.note(err)
 	}
 	if err != nil {
 		return resp, err

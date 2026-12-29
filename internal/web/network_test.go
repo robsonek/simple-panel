@@ -413,7 +413,7 @@ func TestTheTabSaysClosedOnlyIfItIsSo(t *testing.T) {
 			if tt.differ != "" { // the button is on the overview
 				wantText(t, name, page, "The next change under Settings, PHP, Certificate, Access or Network brings the server to the settings of the panel. To do only that, choose \"Apply the settings again\" on the overview .")
 			}
-			if row := p.overviewRow(p.site(), "Network"); strings.Contains(row, "exception") != strings.HasPrefix(tt.want, "Closed") {
+			if row := p.overviewRow(p.site(), "Network"); row == "" || strings.Contains(row, "exception") != strings.HasPrefix(tt.want, "Closed") {
 				t.Errorf("the overview counts exceptions: %s", row)
 			}
 		})
