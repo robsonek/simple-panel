@@ -23,7 +23,7 @@
   "name_in_the_way": "Quelque chose fait obstacle pour un nom : il ne reçoit donc pas de nouveau certificat de Let’s Encrypt en ce moment.",
   "warned": "Avertissement des navigateurs",
   "not_for": "Le certificat ne vaut pas pour {names}, donc les navigateurs y affichent un avertissement.",
-  "own_until": "Il est valide jusqu’au {time}, et vous seul pouvez le renouveler.",
+  "own_until": "Il est valide jusqu’au {time}, et personne ne le renouvelle à votre place.",
   "order_until": "Il est valide jusqu’au {time}.",
   "not_renewed": "Le certificat expire le {time} et n’a pas encore été renouvelé, alors qu’il aurait dû l’être.",
   "overdue": "Pas encore renouvelé",
