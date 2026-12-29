@@ -236,6 +236,7 @@
   "program_broken_text": "The server cannot start it, usually because the site has used up its processes. It goes on trying.",
   "program_killed": "It ends with an error right after each start, or cannot be started. The last end was with SIGKILL, which happens when it takes too much memory. Its page shows what it has written.",
   "program_signal": "It ends with an error right after each start, or cannot be started. The last end was with {signal}. Its page shows what it has written.",
+  "program_signal_number": "It ends with an error right after each start, or cannot be started. The last end was with signal {number}. Its page shows what it has written.",
   "program_ends": "It ends with an error right after each start, or cannot be started. The last end was {how}. Its page shows what it has written.",
   "programs_broken": {"one": "{n} program is broken", "other": "{n} programs are broken"},
   "programs_broken_text": "These are {names}. They end with an error right after each start, or cannot be started. Their pages show what they have written.",
