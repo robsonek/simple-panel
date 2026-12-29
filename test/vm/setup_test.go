@@ -839,10 +839,10 @@ func checkPanelNames(t *testing.T, domain string) {
 	b := newBrowser(clientIP(6))
 	names := map[string]bool{
 		serverIP: true, "[" + serverIPv6 + "]": true, "192.0.2.77": true, // behind NAT it does not know its own
-		"shop.example.com": false, "localhost": false, "1.2.3.4.example.com": false, "panel-test": false,
+		"shop.example.com": false, "SHOP.example.com": false, "shop.example.com.": false, "localhost": false, "1.2.3.4.example.com": false, "panel-test": false,
 	}
 	if domain != "" {
-		names[domain], names[strings.ToUpper(domain)] = true, true
+		names[domain], names[strings.ToUpper(domain)], names[domain+"."] = true, true, true
 		names["x"+domain], names[domain+".example.com"], names[strings.Replace(domain, ".", "-", 1)] = false, false, false
 	}
 	for name, answers := range names {
