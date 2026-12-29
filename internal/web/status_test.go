@@ -435,8 +435,12 @@ func TestTheResultsOfCronJobsInTheReport(t *testing.T) {
 	} {
 		p := newFullSitePanel(t)
 		tt.change(&p.cron.Jobs[0], p.time)
-		if r := p.siteReport(p.site.Spec.Domain, false); len(r.Sites) != 1 || len(r.Sites[0].CronJobs) != 1 || r.Sites[0].CronJobs[0].Result != tt.want {
+		r := p.siteReport(p.site.Spec.Domain, false)
+		if len(r.Sites) != 1 || len(r.Sites[0].CronJobs) != 1 || r.Sites[0].CronJobs[0].Result != tt.want {
 			t.Errorf("%s: %+v, want %s", name, r.Sites, tt.want)
+		}
+		if says := slices.ContainsFunc(r.Skipped, func(one status.Missing) bool { return slices.Equal(one.Keys, []string{"cron-stopped"}) }); says != (name == "nobody could look") {
+			t.Errorf("%s: whether nobody could look: %v in %+v", name, says, r.Skipped)
 		}
 	}
 }
