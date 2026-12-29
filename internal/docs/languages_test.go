@@ -2,6 +2,8 @@ package docs
 
 import (
 	"encoding/json"
+	"errors"
+	"html/template"
 	"io/fs"
 	"os"
 	"slices"
@@ -520,5 +522,90 @@ func TestTheTranslationsAreRight(t *testing.T) {
 		if notes := map[string]note{}; json.Unmarshal(p.Notes, &notes) != nil || len(notes) != p.Pages-len(p.Missing)+len(p.Gone) {
 			t.Errorf("%s: %s does not fit the pages that are there", tag, NotesFile)
 		}
+	}
+}
+
+// The panel keeps what is English once for all languages, and the rest compressed.
+func TestPagesTakeLittleRoom(t *testing.T) {
+	link := func(name string) string { return "/docs/" + name }
+	english, err := New(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	languages, err := Languages(Files)
+	if err != nil || len(languages) == 0 {
+		t.Fatal(languages, err)
+	}
+	choices, err := texts.Choices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, choice := range choices[1:] {
+		language, err := choice.Ready()
+		if err != nil {
+			t.Fatal(err)
+		}
+		whole, err := In(Files, language, link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		packed, err := In(Files, language, link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		packed.ShareWith(english)
+		if err := errors.Join(packed.Pack(), packed.Pack()); err != nil {
+			t.Fatal(err)
+		}
+		for i, chapter := range packed.Chapters {
+			for j, page := range chapter.Pages {
+				want := whole.Chapters[i].Pages[j]
+				if html, err := page.Text(); html != want.HTML || err != nil || packed.Page(page.Name) != page || page.Title != want.Title || page.Link != want.Link || page.Language != want.Language {
+					t.Errorf("%s in %s is another page: %v", page.Link, choice.Tag, err)
+				}
+				if isEnglish := page.Language == "en"; isEnglish != (page == english.Page(page.Name)) || isEnglish == (page.HTML == "") {
+					t.Errorf("%s in %s: shared %v, and %d bytes of HTML", page.Link, choice.Tag, page == english.Page(page.Name), len(page.HTML))
+				}
+			}
+		}
+	}
+}
+
+// Only what is the very same page in both is had once.
+func TestPagesThatAreNotShared(t *testing.T) {
+	docsOf := func(page Page) (*Docs, *Page) {
+		page.Name, page.file, page.Link = "a", "a.md", "/docs/a"
+		return &Docs{Chapters: []Chapter{{Pages: []*Page{&page}}}, files: map[string]*Page{"a.md": &page}}, &page
+	}
+	english, shared := docsOf(Page{HTML: "x", Language: "en"})
+	for name, tt := range map[string]struct {
+		page Page
+		want bool
+	}{
+		"the same":            {Page{HTML: "x", Language: "en"}, true},
+		"a translation":       {Page{HTML: "x", Language: "pl"}, false},
+		"other links":         {Page{HTML: "y", Language: "en"}, false},
+		"anchors for a while": {Page{HTML: "x", Language: "en", Added: []string{"new"}}, false},
+	} {
+		d, own := docsOf(tt.page)
+		d.ShareWith(english)
+		want := own
+		if tt.want {
+			want = shared
+		}
+		if d.Page("a") != d.Chapters[0].Pages[0] || d.Chapters[0].Pages[0] != want {
+			t.Errorf("%s: shared %v", name, d.Chapters[0].Pages[0] == shared)
+		}
+	}
+}
+
+func TestADamagedPageIsAnError(t *testing.T) {
+	page := &Page{HTML: "<p>" + template.HTML(strings.Repeat("x y z ", 100)) + "</p>", Language: "pl"}
+	if err := (&Docs{files: map[string]*Page{"a.md": page}}).Pack(); err != nil {
+		t.Fatal(err)
+	}
+	page.packed = page.packed[:len(page.packed)-3]
+	if html, err := page.Text(); err == nil {
+		t.Errorf("half a page: %s", html)
 	}
 }

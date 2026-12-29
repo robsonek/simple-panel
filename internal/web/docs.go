@@ -53,6 +53,10 @@ func translatedDocs(files fs.FS, language *texts.Language, log *slog.Logger) *do
 	if all == nil {
 		return documentation()
 	}
+	all.ShareWith(documentation())
+	if err := all.Pack(); err != nil { // it stays as it is then
+		log.Error("the pages of the documentation could not be compressed", "language", language.Tag, "error", err)
+	}
 	return all
 }
 
