@@ -122,7 +122,7 @@ Tylko w przypadku witryny usuniętej w panelu albo poleceniem `simple-panel site
 
 Jeśli użyjesz nazwy usuniętej witryny ponownie, zanim to nastąpi, na przykład dla innego klienta, kopie poprzedniej witryny liczą się jako kopie nowej i zostają razem z nimi. Przy samych dniach znikają po mniej więcej tylu dniach z nową kopią. Przy tygodniach i miesiącach niektóre zostają dłużej: przy 12 miesiącach do chwili, gdy kopię ma 12 późniejszych miesięcy, czyli około roku. Jeśli nie mogą zostać, [usuń je ręcznie](#removing-backups-by-hand), zanim utworzysz nową witrynę.
 
-Nic nie jest usuwane ze względu na wiek, dopóki zegar serwera nie jest zsynchronizowany albo są kopie z przyszłości: przy złym zegarze dobra kopia wygląda na starą. Strona **Kopie zapasowe** o tym informuje. Mimo to z serwera jest usuwane to, o co prosisz samodzielnie poleceniem `sudo simple-panel backup retention`, bo może to być potrzebne przy pełnym dysku, a polecenie o tym mówi.
+Nic nie jest usuwane ze względu na wiek, dopóki zegar serwera nie jest zsynchronizowany albo są kopie z przyszłości: przy złym zegarze dobra kopia wygląda na starą. Strona **Kopie zapasowe** o tym informuje. Tylko Twoje własne polecenie `sudo simple-panel backup retention` mimo to usuwa kopie z serwera, bo może to być potrzebne przy pełnym dysku. Informuje wtedy o tym.
 
 Kopie na serwerze zostawiają 5% jego dysku wolne (co najmniej 1 GB i najwyżej 10 GB). Gdy kopia potrzebowałaby więcej, zatrzymuje się z błędem, usuwa to, co zdążyła zapisać, i nie rusza wcześniejszych kopii. Zdalne kopie powstają dalej, dopóki nie zostanie jedna piąta tej rezerwy, bo miejsca na serwerze potrzebują tylko zrzuty baz danych, i to tylko na chwilę.
 
@@ -226,7 +226,7 @@ Jeśli drugi serwer też ma mieć zdalne kopie, uruchom na nim `sudo simple-pane
 
 W panelu otwórz witrynę, a potem **Kopie zapasowe**. Wybierz kopię i to, czy chcesz przywrócić pliki, bazy danych, czy jedno i drugie, następnie wybierz **Dalej** i potwierdź kodem. Panel najpierw robi kopię obecnego stanu, więc możesz do niego wrócić. Witryna działa, gdy kopia jest pobierana, i jest wyłączona tylko przez chwilę na końcu. Jeśli coś się nie uda, witryna zostaje taka, jaka była.
 
-**To, co zmieni się w witrynie po rozpoczęciu tej kopii, a przed zatrzymaniem witryny na końcu, przepada**, o ile należy do tego, co przywracasz: nowych zamówień, rejestracji i przesłanych plików nie będzie ani w kopii obecnego stanu, ani w przywróconej witrynie. Przy dużej witrynie lub wolnym łączu może to być godzina. Jeśli to ważne, przed przywracaniem wyłącz witrynę na zakładce **Ustawienia**, a potem włącz ją z powrotem. Odwiedzający widzą wtedy błąd, a PHP, zadania crona i programy witryny się zatrzymują, więc nic się już nie zmienia. Zmienić coś może jeszcze tylko otwarta sesja SSH, klucz SSH albo program uruchomiony przez Ciebie poza panelem.
+**To, co zmieni się w witrynie po rozpoczęciu tej kopii, a przed zatrzymaniem witryny na końcu, przepada**, o ile należy do tego, co przywracasz: nowych zamówień, rejestracji i przesłanych plików nie będzie ani w kopii obecnego stanu, ani w przywróconej witrynie. Przy dużej witrynie lub wolnym łączu może to być godzina. Jeśli nie możesz sobie na to pozwolić, przed przywracaniem wyłącz witrynę na zakładce **Ustawienia**, a potem włącz ją z powrotem. Odwiedzający widzą wtedy błąd, a PHP, zadania crona i programy witryny się zatrzymują, więc nic się już nie zmienia. Zmienić coś może jeszcze tylko otwarta sesja SSH, klucz SSH albo program uruchomiony przez Ciebie poza panelem.
 
 Gdy pliki są przywracane ze zdalnego miejsca, najpierw cała kopia witryny jest kopiowana na serwer, a zaraz po rozpakowaniu usuwana. Na ten czas potrzebuje tam drugi raz miejsca, najwyżej tyle, ile zajmują pliki i zrzuty. Jeśli miejsca jest za mało, przywracanie czyta wprost ze zdalnego miejsca i o tym informuje: to też działa, ale przy wielu małych plikach trwa znacznie dłużej.
 
@@ -250,7 +250,7 @@ sudo simple-panel backup restore --site shop.example.com --snapshot 0123abcd --f
 
 Po przywróceniu „najnowsza” to nadal ostatnia zwykła kopia, a nie kopia stanu, który przywracanie zastąpiło. Polecenie o tym informuje. Aby wrócić do tamtego stanu, podaj ID jego kopii.
 
-Po przywróceniu witryny w tle sama zaczyna się kopia jej nowego stanu. Kolejne przywracanie albo usunięcie witryny czeka na jej koniec. Jeśli wybrano złą kopię, a nie chcesz czekać, operacja podaje, jak przerwać tworzenie tej nowej. Gdy ta kopia jest gotowa, „najnowsza” oznacza ten stan, także dla `backup restore --all` na nowym serwerze. Jeśli się nie uda, na przykład przez pełny dysk, samo przywracanie i tak się udało, a powód pokazuje strona **Kopie zapasowe**. `backup restore --all` zostawia to następnej kopii wszystkich witryn.
+Po przywróceniu witryny w tle sama zaczyna się kopia jej nowego stanu. Kolejne przywracanie albo usunięcie witryny czeka na jej koniec. Jeśli przywrócona kopia nie jest tą, o którą chodziło, a nie chcesz czekać, operacja podaje, jak przerwać tworzenie nowej. Gdy ta kopia jest gotowa, „najnowsza” oznacza ten stan, także dla `backup restore --all` na nowym serwerze. Jeśli się nie uda, na przykład przez pełny dysk, samo przywracanie i tak się udało, a powód pokazuje strona **Kopie zapasowe**. `backup restore --all` zostawia to następnej kopii wszystkich witryn.
 
 ### Usunięta witryna
 
@@ -258,7 +258,7 @@ Przed usunięciem witryny panel robi jej ostatnią kopię, a jeśli ta się nie 
 
 W panelu otwórz **Kopie zapasowe**. Na liście **Nie ma na tym serwerze** są wszystkie takie witryny, także z wcześniejszego serwera. Wybierz **Przywróć** obok witryny, potem kopię, i potwierdź kodem. Jeśli panel ma jeszcze tę witrynę na liście, ten sam formularz jest na jej zakładce **Kopie zapasowe**. Jeśli witryna była w chwili usunięcia pusta albo zepsuta, wybierz wcześniejszą kopię.
 
-Witryna wraca w całości, taka jak w tej kopii: pliki, bazy danych z hasłami, ustawienia, certyfikaty, zadania crona, programy i klucze SSH. Zanim potwierdzisz, zastanów się, co to oznacza:
+Witryna wraca w całości, taka jak w tej kopii: pliki, bazy danych z hasłami, ustawienia, certyfikaty, zadania crona, programy i klucze SSH. Zanim potwierdzisz, sprawdź, co to oznacza:
 
 - Jej Redis, jeśli go miała, wraca pusty.
 - Jej programy i włączone zadania crona znów działają, na przykład wysyłają pocztę, także program, który był wstrzymany.
@@ -306,11 +306,11 @@ Potrzebne są do tego dane logowania, które pozwalają tam usuwać. Jeśli Twó
 
 ## Gdy coś pójdzie nie tak
 
-Komunikaty serwera są po angielsku, dlatego stoją tu tak, jak je zobaczysz.
+Komunikaty serwera są po angielsku, więc podajemy je tu tak, jak je zobaczysz.
 
 - **„The disk with ... has only ... free”**: na dysku zostało mało miejsca. Żadna wcześniejsza kopia nie została usunięta, a zdalne kopie przez jakiś czas powstają dalej. Zobacz [Pełny dysk](#the-disk-is-full).
 - **„No answer within 1m”**: ze zdalnym miejscem nie da się połączyć albo odrzuca ono klucze. Reszta komunikatu mówi, co jest przyczyną. Aby zmienić klucze, uruchom ponownie `sudo simple-panel backup setup`.
-- **„... is locked by others”**: program, który używa tego miejsca, zostawił tam blokadę, najpewniej dlatego, że został zabity. Panel sam usuwa własne blokady, ale nie cudze, bo ich właściciele mogą jeszcze pracować. Komunikat podaje nazwę drugiego serwera i to, kiedy ostatnio tam był. Jeśli tego serwera już nie ma, wykonaj `sudo simple-panel backup unlock`. To samo polecenie usuwa uszkodzoną blokadę. Jeśli tamten serwer nadal działa, nie może używać tego miejsca: najpierw wyłącz na nim kopie. Przy ręcznym użyciu restica to samo robi `restic unlock`.
+- **„... is locked by others”**: program, który używa tego miejsca, zostawił tam blokadę, najpewniej dlatego, że został nagle przerwany. Panel sam usuwa własne blokady, ale nie cudze, bo ich właściciele mogą jeszcze pracować. Komunikat podaje nazwę drugiego serwera i to, kiedy ostatnio tam był. Jeśli tego serwera już nie ma, wykonaj `sudo simple-panel backup unlock`. To samo polecenie usuwa uszkodzoną blokadę. Jeśli tamten serwer nadal działa, nie może używać tego miejsca: najpierw wyłącz na nim kopie. Przy ręcznym użyciu restica to samo robi `restic unlock`.
 - **„The backup got no further for 30 minutes” lub „was not done after 6 hours”**: tworzenie kopii tej witryny zostało przerwane, żeby przyszła kolej na inne, a następnym razem będzie ona ostatnia. Być może coś w plikach witryny każe resticowi czekać, na przykład potok nazwany podstawiony w miejsce pliku, albo są tam pliki z dziurami, mające wiele terabajtów; znajdują je `sudo find /var/www/DOMAIN -type p` i `sudo find /var/www/DOMAIN -size +100G`. Usuń je przez SFTP lub SSH jako użytkownik witryny i nie wklejaj ich nazw do powłoki roota: wybrała je witryna. Jeśli witryna jest naprawdę tak duża albo Twoje łącze tak wolne, daj więcej czasu poleceniem `sudo simple-panel backup limit --hours 24`. Ceną jest to, że dopóki trwa ta kopia, nie zaczyna się żadna inna, także na serwerze. Po dużym pierwszym wysyłaniu przywróć więc limit: `sudo simple-panel backup limit --hours 6`.
 - **„The clock of this server is not synchronized”** lub **„have a time in the future”**: zegar serwera nie jest synchronizowany (w panelu: „Zegar tego serwera nie jest synchronizowany”) albo jakieś kopie mają czas z przyszłości. Nowe kopie powstają, ale żadna nie jest usuwana ze względu na wiek, więc dysk powoli się zapełnia. `sudo simple-panel server clock` ustawia zegar. Jeśli zegar chodzi dobrze i tylko niektóre kopie mają zły czas, komunikat zawiera polecenie, które mówi o tym panelowi.
 - **„A backup, a restore or another setup is running on this server”**: `sudo simple-panel backup setup` zmienia zdalne miejsce tylko wtedy, gdy nic go nie używa, a teraz trwa tworzenie kopii, przywracanie albo inna konfiguracja. Uruchom to polecenie ponownie, gdy się zakończy; pokazuje to strona **Kopie zapasowe**.

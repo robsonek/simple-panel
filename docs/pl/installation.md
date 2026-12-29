@@ -1,6 +1,6 @@
 # Instalacja
 
-Instalacja trwa kilka minut. Na jej końcu dostajesz adres panelu i link, przez który tworzysz swoje konto. Instalator mówi po angielsku, ale wszystko, na co trzeba mu odpowiedzieć, i wszystko, co trzeba zapisać, jest opisane na tej stronie.
+Instalacja trwa kilka minut. Na jej końcu dostajesz adres panelu i link, pod którym utworzysz swoje konto. Instalator mówi po angielsku, ale wszystko, na co trzeba mu odpowiedzieć, i wszystko, co trzeba zapisać, jest opisane na tej stronie.
 
 ## Czego potrzebujesz
 
@@ -28,7 +28,7 @@ sudo apt update && sudo apt install -y curl
 curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
 ```
 
-Pierwszy wiersz instaluje `curl`, którego mały Debian nie ma. Jeśli serwer odpowiada, że nie znalazł `sudo` („sudo: command not found”), przełącz się na roota poleceniem `su -` i użyj poleceń dla roota.
+Pierwszy wiersz instaluje `curl`, którego nie ma w minimalnej instalacji Debiana. Jeśli serwer odpowiada, że nie znalazł `sudo` („sudo: command not found”), przełącz się na roota poleceniem `su -` i użyj poleceń dla roota.
 
 Instalator zadaje trzy pytania. Odpowiedź wpisujesz po znaku `>` i zatwierdzasz klawiszem Enter. Jeśli odpowiedź jest niepoprawna, instalator podaje powód i czeka na następną.
 
@@ -36,11 +36,11 @@ Instalator zadaje trzy pytania. Odpowiedź wpisujesz po znaku `>` i zatwierdzasz
 - **„E-mail address, for messages of Let's Encrypt about certificates.”:** wpisz swój adres e-mail. Jest dla Let's Encrypt, na maile o certyfikatach.
 - **„Your public SSH key, the line in a file such as ~/.ssh/id_ed25519.pub on your computer.”:** wklej swój publiczny klucz SSH, cały wiersz z pliku na swoim komputerze. Musi to być plik z końcówką `.pub`: swojego prywatnego klucza SSH nie wklejaj nigdzie.
 
-Potem instaluje serwer WWW, PHP, bazę danych, zaporę i całą resztę.
+Potem instalator sam instaluje serwer WWW, PHP, bazę danych, zaporę i całą resztę.
 
-**Jeśli instalacja się przerwie, wykonaj ostatnie polecenie jeszcze raz.** Będzie kontynuować i naprawi to, czego brakuje.
+**Jeśli instalacja się przerwie, wykonaj ostatnie polecenie jeszcze raz.** Instalator dokończy pracę i uzupełni to, czego brakuje.
 
-Jeśli instalator odmawia na tym serwerze, komunikat podaje wszystkie powody i mówi, co z nimi zrobić. Na serwerze jest wtedy tylko pakiet panelu.
+Jeśli ten serwer się nie nadaje, instalator odmawia, podaje wszystkie powody i mówi, co z nimi zrobić. Na serwerze jest wtedy tylko pakiet panelu.
 
 ## Co zapisać na końcu
 
@@ -70,7 +70,7 @@ Jak logować się od tej pory, mówi strona [Logowanie i dostęp](access.md).
 
    Od tej pory SSH przyjmuje tylko klucze, a root nie może się logować. Żeby nie odciąć Ci dostępu, polecenie odmawia, jeśli ta sesja nie została otwarta Twoim kluczem. Dopóki SSH przyjmuje hasła albo roota, ostrzega o tym każda strona panelu.
 
-   Twój klucz jest wtedy jedyną drogą przez SSH. [Dodaj drugi](access.md#the-keys-of-the-administrator) już teraz, na przykład z innego komputera.
+   Przez SSH wejdziesz wtedy tylko swoim kluczem. [Dodaj drugi](access.md#the-keys-of-the-administrator) już teraz, na przykład z innego komputera.
 
 2. Dodaj miejsce na kopie zapasowe poza serwerem. Kopie na samym serwerze przepadają razem z nim. Potrzebujesz bucketa u dostawcy S3 albo konta na innym serwerze:
 
@@ -122,7 +122,7 @@ gh attestation verify "$package" --repo "$repo" --limit 1000 --signer-workflow "
 
 Lepszy niż plik ze strony jest ten, który dostaje Twój serwer: `apt-get download simple-panel=0.3.0` zapisuje go w bieżącym katalogu, a apt sprawdza jego podpis. Skopiuj go na swój komputer i pomiń wiersz z `curl`.
 
-- To dowodzi, że ten plik zbudował komputer GitHuba, według pliku `.github/workflows/release.yml` z pokazanego commita i z kodu tego commita. Jedno i drugie każdy może tam przeczytać.
+- To dowodzi, że ten plik zbudował komputer GitHuba, według pliku `.github/workflows/release.yml` z pokazanego commita i z jego kodu. Jedno i drugie każdy może tam przeczytać.
 - Nie dowodzi, że kod jest dobry ani że tag ustawił opiekun projektu, a nie ktoś, kto włamał się na jego konto. Od tego jest podpis, który sprawdza apt. Nie mówi to też nic o `install.sh`, a GitHubowi trzeba zaufać.
 
 Nie pomijaj żadnej z opcji: bez nich liczy się też wszystko, co dał poświadczyć ktokolwiek z dostępem do repozytorium.

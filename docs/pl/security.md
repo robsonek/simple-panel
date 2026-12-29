@@ -14,7 +14,7 @@ Panel jest zrobiony tak, aby można było łączyć się z nim z internetu, bez 
 ## Co chroni serwer
 
 - **Trzy zabezpieczenia:** losowe hasło, o które pyta nginx, potem Twoje hasło, a potem kod z aplikacji uwierzytelniającej. Wszystko, co daje trwały dostęp albo coś niszczy, za każdym razem wymaga nowego kodu.
-- **Klucze dostępu:** [klucz dostępu](access.md#passkeys) może zastąpić Twoje hasło i kod, ale nie hasło w nginx. Potwierdza dokładnie to, co pokazuje strona, i tylko raz: jego podpis jest bezwartościowy dla innej witryny, innego formularza i innej sesji. Powstaje dla domeny panelu i za każdym razem musi sprawdzić, kim jesteś. Panel nie przechowuje przy tym niczego, czym ktoś mógłby się zalogować.
+- **Klucze dostępu:** [klucz dostępu](access.md#passkeys) może zastąpić Twoje hasło i kod, ale nie hasło w nginx. Potwierdza dokładnie to, co pokazuje strona, i tylko raz: jego podpis nie nadaje się do innej witryny, innego formularza ani innej sesji. Powstaje dla domeny panelu i za każdym razem musi sprawdzić, kim jesteś. Panel nie przechowuje przy tym niczego, czym ktoś mógłby się zalogować.
 - **Dwa procesy:** ten, który odpowiada przeglądarce, nie ma na serwerze żadnych uprawnień. Może tylko poprosić drugi, który działa jako root, o operację ze stałej listy. Nie ma na niej operacji takiej jak „wykonaj to polecenie” albo „zapisz ten plik”.
 - **Maile bez uprawnień:** jeśli masz [powiadomienia](notifications.md), wysyła je program, który ma własnego użytkownika. Ma hasło do serwera poczty, a nie widzi ani witryn, ani kopii zapasowych, ani bazy danych panelu. Panel z kolei nie ma tego hasła.
 - **Odizolowane witryny:** każda witryna ma własnego użytkownika, własny proces PHP i własny sandbox dla PHP, zadań crona, programów i SSH. Jedyne, co witryna może zlecić rootowi, to przeładowanie własnego PHP i ponowne uruchomienie własnych programów, a na to, jak to się odbywa, nie ma żadnego wpływu. Może też zapytać o własny stan, co niczego nie zmienia i nic nie mówi o serwerze ani o innych witrynach.
@@ -32,11 +32,11 @@ W sieci witryna może używać TCP, UDP i pinga, a niczego więcej strony intern
 
 Programy witryny mogą rozmawiać ze sobą przez gniazdo, które jest plikiem w jej katalogu. Witryna nie może połączyć się z gniazdem o nazwie abstrakcyjnej, którą zapisuje się jako `@name` i która nie jest plikiem, nawet z własnym. Nadal może na takim gnieździe nasłuchiwać, a inni użytkownicy serwera mogą się z nim tam połączyć, więc niech program nasłuchuje na pliku.
 
-Obowiązuje to, zanim uruchomi się pierwszy program witryny. Po aktualizacji, która to wprowadza, gniazdo otwarte już wcześniej zostaje, dopóki jego program się nie zakończy.
+Ta blokada działa, zanim uruchomi się pierwszy program witryny. Po aktualizacji, która to wprowadza, gniazdo otwarte już wcześniej zostaje, dopóki jego program się nie zakończy.
 
 ### Jej programy
 
-[Program, który działa cały czas](programs.md), może tyle co zadanie crona tej witryny i nic więcej: działa jako ten sam użytkownik w tym samym sandboxie. Kto przejął witrynę, nie może dodać programu, bo do tego potrzebny jest panel i kod. Może jednak zmienić pliki, które program uruchamia, a wtedy jego kod działa cały czas. Może też wstrzymać programy tej witryny poleceniem `simple-panel program`, co panel pokazuje, ale nie programy innej witryny. Wyłączenie witryny kończy to w ciągu 30 sekund.
+[Program, który działa cały czas](programs.md), może tyle co zadanie crona tej witryny i nic więcej: działa jako ten sam użytkownik w tym samym sandboxie. Kto przejął witrynę, nie może dodać programu, bo do tego potrzebny jest panel i kod. Może jednak zmienić pliki, które program uruchamia, a wtedy jego kod działa cały czas. Może też wstrzymać programy tej witryny poleceniem `simple-panel program`, co panel pokazuje, ale nie programy innej witryny. Wyłączenie witryny zatrzymuje program w ciągu 30 sekund.
 
 ### Jej Redis
 
@@ -58,9 +58,9 @@ Jądro systemu ma jedną listę połączeń wszystkich programów razem. Witryna
 
 Witryna może się dowiedzieć, jakie inne witryny są na serwerze, a często też, co w nich działa: lista użytkowników i lista wszystkich otwartych gniazd są dostępne dla każdego programu na serwerze, a nazwy witryn są na obu. To, w jaki sposób nie udaje się połączenie, mówi jej to samo o porcie: czy ktoś na nim nasłuchuje. Nie może czytać plików, baz danych ani żądań innych witryn.
 
-Nie dawaj witrynie nazwy, która jest subdomeną domeny panelu, takiej jak `shop.panel.example.com`. Przeglądarki pozwalają takiej witrynie prosić o klucze dostępu do panelu. Nie zaloguje się ona tym, co dostanie, bo przeglądarka podpisuje także adres strony. Ale jeśli zgodzisz się na jej prośbę, może zastąpić Twój klucz dostępu takim, którego panel nie zna. Wtedy zaloguj się hasłem i kodem i dodaj nowy.
+Nie dawaj witrynie nazwy, która jest subdomeną domeny panelu, takiej jak `shop.panel.example.com`. Przeglądarki pozwalają takiej witrynie prosić o klucze dostępu do panelu. Tym, co dostanie, nie zaloguje się do panelu, bo przeglądarka podpisuje także adres strony. Jeśli jednak zgodzisz się na jej prośbę, może zastąpić Twój klucz dostępu takim, którego panel nie zna. Zaloguj się wtedy hasłem i kodem i dodaj nowy.
 
-Witryny korzystają ze wspólnego miejsca na dysku. Panel nie ogranicza ani miejsca, ani liczby plików, które może zająć witryna. Ostrzega, gdy dysk jest prawie pełny, a [jeśli się zapełnia, to jeszcze wcześniej](server.md#a-disk-that-fills), i pokazuje, ile zajmuje każda witryna. Dotyczy to zarówno miejsca, jak i liczby plików. Mimo to przejęta witryna może zapełnić dysk w ciągu kilku minut.
+Witryny korzystają ze wspólnego miejsca na dysku. Panel nie ogranicza ani miejsca, ani liczby plików, które może zająć witryna. Ostrzega, gdy dysk jest prawie pełny, a [gdy szybko się zapełnia, jeszcze wcześniej](server.md#a-disk-that-fills), i pokazuje, ile zajmuje każda witryna. Dotyczy to zarówno miejsca, jak i liczby plików. Mimo to przejęta witryna może zapełnić dysk w ciągu kilku minut.
 
 Ktoś, kto przejmie proces panelu odpowiadający przeglądarce, nie może stać się rootem, ale może zmieniać i usuwać witryny. Może też odzyskać usuniętą witrynę, dopóki jest jej kopia zapasowa, a potem czytać jej pliki i bazy danych. Jeśli nikt nie ma już mieć do nich dostępu, [usuń jej kopie zapasowe](backups.md#removing-backups-by-hand) na serwerze i w zdalnym miejscu. Kopii zapasowej usunąć nie może, ale kopie usuniętej witryny znikają po dwóch tygodniach, chyba że ustawiono inny czas. Przed kimś, kto jest rootem, chroni tylko zdalne miejsce, które odmawia usuwania, zobacz [Jeśli ktoś przejmie serwer](backups.md#if-somebody-takes-the-server-over).
 
@@ -76,7 +76,7 @@ Projekt jest młody. Wiele razy był przeglądany i testowany na prawdziwych mas
 
 Jeśli witryna ma Redisa, przywróć nie tylko pliki, ale też bazy danych: tylko przywrócenie baz danych opróżnia Redisa. Kończą się wtedy sesje sprzed włamania.
 
-Z tej witryny nie można czytać innych. Ale jeśli któraś z nich ma tę samą lukę albo te same hasła, sprawdź ją także.
+Z tej witryny nie można czytać innych. Jeśli jednak któraś z nich ma tę samą lukę albo te same hasła, sprawdź ją także.
 
 ## Zgłaszanie problemu z bezpieczeństwem
 

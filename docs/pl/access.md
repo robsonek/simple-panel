@@ -1,6 +1,6 @@
 # Logowanie i dostęp
 
-Panel ma trzy zabezpieczenia, jedno za drugim: hasło, o które pyta przeglądarka, Twoje własne hasło i kod z Twojej aplikacji uwierzytelniającej. Dwa ostatnie może zastąpić [klucz dostępu](#passkeys).
+Panel ma trzy zabezpieczenia, jedno za drugim: hasło przed panelem, o które pyta przeglądarka, Twoje własne hasło i kod z Twojej aplikacji uwierzytelniającej. Dwa ostatnie może zastąpić [klucz dostępu](#passkeys).
 
 ## Logowanie
 
@@ -20,9 +20,9 @@ Zamiast kodu z aplikacji możesz wpisać jeden ze swoich dziesięciu kodów odzy
 
 ### Nowe kody odzyskiwania
 
-Strona **Konto** mówi, ile kodów odzyskiwania Ci zostało, i ostrzega, gdy są trzy lub mniej. Dziesięć nowych może Ci dać tylko root, razem ze wszystkim innym, co Cię wpuszcza. Miej więc pod ręką aplikację uwierzytelniającą i zrób to, zanim zużyjesz ostatni:
+Strona **Konto** mówi, ile kodów odzyskiwania Ci zostało, i ostrzega, gdy są trzy lub mniej. Dziesięć nowych może Ci dać tylko root, razem ze wszystkim innym, co Cię wpuszcza. Zrób to więc, zanim zużyjesz ostatni, i miej pod ręką aplikację uwierzytelniającą:
 
-1. Wykonaj to na serwerze, ze swoim loginem:
+1. Wykonaj na serwerze to polecenie, ze swoim loginem:
 
    ```sh
    sudo simple-panel user reset LOGIN
@@ -61,7 +61,7 @@ Jeśli panel mówi, że licznik klucza dostępu nie wzrósł, ktoś może mieć 
 
 ### Utracone urządzenie
 
-Jeśli urządzenie z jednym z Twoich kluczy dostępu zginęło albo zostało skradzione, zrób od razu to, z innego urządzenia:
+Jeśli urządzenie z jednym z Twoich kluczy dostępu zginęło albo zostało skradzione, od razu zrób to na innym:
 
 1. Zaloguj się hasłem i kodem, a jeśli nie masz też aplikacji, kodem odzyskiwania.
 2. Na stronie **Konto** usuń klucz dostępu tego urządzenia. Jeśli jest w menedżerze haseł, najpierw zablokuj w nim to urządzenie: ten klucz dostępu jest też na Twoich pozostałych urządzeniach.
@@ -71,7 +71,7 @@ Jeśli urządzenie z jednym z Twoich kluczy dostępu zginęło albo zostało skr
 
 Ktoś był zalogowany jako Ty i miał Twoje hasło oraz kod.
 
-1. Wykonaj na serwerze jako root `sudo simple-panel user reset LOGIN`, od razu otwórz link i przejdź wszystko do końca. Dopiero wtedy znikają wszystkie klucze dostępu konta i wszystkie jego sesje, a Ty dostajesz nowe hasło, nowy wpis w aplikacji i nowe kody odzyskiwania. Sama zmiana hasła zostawia klucze dostępu.
+1. Wykonaj na serwerze `sudo simple-panel user reset LOGIN`, od razu otwórz link i przejdź przez wszystkie kroki do końca. Dopiero wtedy znikają wszystkie klucze dostępu konta i wszystkie jego sesje, a Ty dostajesz nowe hasło, nowy wpis w aplikacji i nowe kody odzyskiwania. Sama zmiana hasła zostawia klucze dostępu.
 2. W dzienniku zdarzeń na stronie **Serwer** poszukaj `passkey.add` oraz `with the passkey` z nazwą klucza: zobaczysz, co nim zrobiono i z jakiego adresu.
 3. Zmień hasło przed panelem poleceniem `sudo simple-panel access reset`.
 
@@ -81,9 +81,9 @@ Jeśli przywrócisz kopię zapasową samego panelu, wrócą klucze dostępu, kt�
 
 Strona **Konto**, którą otworzysz, wybierając swoją nazwę na górze, mówi, ile kodów odzyskiwania Ci zostało i ile innych Twoich sesji jest otwartych, na przykład na innym komputerze. Zmienisz na niej hasło, znajdziesz swoje klucze dostępu i listę wszystkich kont. Każdy z tej listy może zrobić w panelu wszystko.
 
-Aby zmienić hasło, wybierz obok niego **Zmień**. Twoje inne sesje zostają wtedy zakończone, a klucze dostępu zostają.
+Aby zmienić hasło, wybierz obok niego **Zmień**. Twoje inne sesje się wtedy kończą, a klucze dostępu zostają.
 
-Nowe hasło kończy też kopię sesji, w której jesteś. Przeglądarka zamknięta bez wylogowania liczy się jako inna sesja jeszcze najwyżej przez godzinę. Jeśli jest sesja, której nie potrafisz wyjaśnić, być może ktoś jest zalogowany jako Ty i miał Twoje hasło oraz kod albo jeden z Twoich kluczy dostępu. Nowe hasło kończy jego sesję, ale nie usuwa żadnego klucza dostępu, więc zrób to, co opisuje [Klucz dostępu, którego nie znasz](#a-passkey-that-you-do-not-know).
+Nowe hasło kończy też kopię sesji, w której jesteś. Przeglądarka zamknięta bez wylogowania liczy się jako inna sesja jeszcze najwyżej przez godzinę. Jeśli nie wiesz, skąd wzięła się któraś sesja, być może ktoś zalogował się jako Ty: miał wtedy Twoje hasło i kod albo jeden z Twoich kluczy dostępu. Nowe hasło kończy jego sesję, ale nie usuwa żadnego klucza dostępu, więc zrób to, co opisuje [Klucz dostępu, którego nie znasz](#a-passkey-that-you-do-not-know).
 
 Konto może dodać, zresetować albo usunąć tylko root, na serwerze. Inaczej ktoś, kto przejął sesję, mógłby utworzyć sobie konto, które zostanie.
 
@@ -101,20 +101,20 @@ Gdy usuniesz konto, jego właściciel nadal zna hasło przed panelem oraz hasła
 
 Wykonaj te polecenia na serwerze, w sesji SSH jego administratora.
 
-- **Nie masz hasła, o które pyta przeglądarka.** To tworzy nowe, którego od tej chwili potrzebują wszyscy:
+- **Nie znasz hasła, o które pyta przeglądarka.** To polecenie tworzy nowe, którego od tej chwili potrzebują wszyscy:
 
   ```sh
   sudo simple-panel access reset
   ```
 
-- **Nie masz własnego hasła albo aplikacji razem z kodami odzyskiwania.** To wypisuje link, pod którym wybierzesz nowe hasło i ponownie skonfigurujesz aplikację. Gdy go użyjesz, znikną też klucze dostępu tego konta:
+- **Nie znasz własnego hasła albo nie masz ani aplikacji, ani kodów odzyskiwania.** To polecenie wypisuje link, pod którym wybierzesz nowe hasło i ponownie skonfigurujesz aplikację. Gdy go użyjesz, znikną też klucze dostępu tego konta:
 
   ```sh
   sudo simple-panel user reset LOGIN
   ```
 
-- **Nie masz tylko telefonu.** Zaloguj się kodem odzyskiwania. Jeśli w telefonie był klucz dostępu, [usuń go](#a-lost-device). Aby podłączyć inny telefon, wykonaj polecenie powyżej, które daje Ci też nowe kody odzyskiwania.
-- **Przeglądarka pokazuje „403 Forbidden” i nie pyta o hasło.** Z panelem mogą połączyć się tylko niektóre adresy, a Twój się zmienił. To znów dopuszcza wszystkich do pytania o hasło, a Ty możesz potem [zezwolić na nowy adres](#letting-only-some-addresses-in):
+- **Brakuje Ci tylko telefonu.** Zaloguj się kodem odzyskiwania. Jeśli w telefonie był klucz dostępu, [usuń go](#a-lost-device). Aby podłączyć inny telefon, wykonaj polecenie powyżej, które daje Ci też nowe kody odzyskiwania.
+- **Przeglądarka pokazuje „403 Forbidden” i nie pyta o hasło.** Z panelem mogą połączyć się tylko niektóre adresy, a Twój się zmienił. To polecenie znów dopuszcza wszystkich do pytania o hasło, a Ty możesz potem [zezwolić na nowy adres](#letting-only-some-addresses-in):
 
   ```sh
   sudo simple-panel access allow --any
@@ -133,7 +133,7 @@ Wykonaj te polecenia na serwerze, w sesji SSH jego administratora.
 
 Panel nie zarządza kluczami, którymi logujesz się jako administrator serwera. Są w pliku `~/.ssh/authorized_keys` tego użytkownika, po jednym w wierszu.
 
-**Dodaj drugi klucz już teraz,** z innego komputera albo taki, który trzymasz w menedżerze haseł. Zaloguj się jako administrator i wykonaj to, z kluczem publicznym zamiast tego przykładowego:
+**Dodaj drugi klucz już teraz,** z innego komputera albo taki, który trzymasz w menedżerze haseł. Zaloguj się jako administrator i wykonaj to polecenie, ze swoim kluczem publicznym zamiast tego przykładowego:
 
 ```sh
 echo 'ssh-ed25519 AAAA... me@laptop' >> ~/.ssh/authorized_keys
@@ -141,7 +141,7 @@ echo 'ssh-ed25519 AAAA... me@laptop' >> ~/.ssh/authorized_keys
 
 Użyj `>>`, a nie `>`, które usunęłoby pierwszy klucz. Wypróbuj nowy klucz w drugim terminalu, zanim zamkniesz ten.
 
-Aby zabrać klucz, usuń jego wiersz poleceniem `nano ~/.ssh/authorized_keys`.
+Aby odebrać dostęp któremuś kluczowi, otwórz plik poleceniem `nano ~/.ssh/authorized_keys` i usuń jego wiersz.
 
 ### Inne hasło awaryjne
 
@@ -173,7 +173,7 @@ Jeśli zawsze łączysz się z tych samych adresów, nikt inny nie musi mieć do
 sudo simple-panel access allow 192.0.2.7 2001:db8::/32
 ```
 
-Wszyscy inni dostają błąd, zanim padnie pytanie o hasło. To znów wpuszcza wszystkich:
+Wszyscy inni dostają błąd, zanim padnie pytanie o hasło. To polecenie znów wpuszcza wszystkich:
 
 ```sh
 sudo simple-panel access allow --any
@@ -190,24 +190,24 @@ Pierwsze polecenie nadaje panelowi inną domenę. Jeśli prowadzi ona na ten ser
 
 ## Polecenia na serwerze
 
-Większość rzeczy robisz w przeglądarce. Tylko root ma w ręku nowe konta, hasło przed panelem, SSH samego serwera, maile o problemach oraz to, gdzie są kopie zapasowe i jak długo zostają:
+Większość rzeczy robisz w przeglądarce. Tylko root na serwerze decyduje o nowych kontach, haśle przed panelem, SSH samego serwera, mailach o problemach oraz o tym, gdzie są kopie zapasowe i jak długo zostają:
 
 | Polecenie | Co robi |
 |---|---|
-| `sudo simple-panel setup` | przechodzi instalację jeszcze raz i naprawia serwer |
+| `sudo simple-panel setup` | uruchamia instalator jeszcze raz i naprawia serwer |
 | `sudo simple-panel status` | mówi, co wymaga uwagi, zobacz [Stan w wierszu poleceń](status.md) |
 | `sudo simple-panel ssh confirm` | wyłącza logowanie przez SSH hasłem i jako root |
 | `sudo simple-panel domain NAME` | nadaje panelowi inną domenę |
 | `sudo simple-panel email ADDRESS` | zmienia adres dla Let's Encrypt |
 | `sudo simple-panel access reset` | tworzy nowe hasło przed panelem |
-| `sudo simple-panel access allow ADDRESS` | dopuszcza do panelu tylko te adresy; `--any` to kończy |
+| `sudo simple-panel access allow ADDRESS` | dopuszcza do panelu tylko te adresy; `--any` znów dopuszcza wszystkie |
 | `sudo simple-panel user add LOGIN` | wypisuje link do nowego konta; także `reset`, `delete` i `list` |
 | `sudo simple-panel site delete DOMAIN` | usuwa witrynę po ostatniej kopii zapasowej, gdy wpiszesz jej nazwę; `--yes` dla skryptów |
 | `sudo simple-panel site reload DOMAIN` | sprawia, że PHP i programy witryny używają jej nowych plików, zobacz [Wdrożenia](deployment.md#why-the-reload-comes-last) |
 | `sudo simple-panel program list DOMAIN` | pokazuje [programy](programs.md) witryny; także `stop`, `start` i `restart` z domeną i nazwą programu |
 | `sudo simple-panel nginx reload` | testuje konfigurację nginx, także [Twoje własne dyrektywy](own-settings.md), i sprawia, że nginx jej używa |
 | `sudo simple-panel telemetry` | mówi, czy PHP może zgłaszać swoją wersję; `allow` i `block` to zmieniają, zobacz [niżej](#what-php-reports) |
-| `sudo simple-panel server clock` | sprawia, że zegar ustawia program, zobacz [Zalecenia](server.md#recommendations) |
+| `sudo simple-panel server clock` | włącza program, który ustawia zegar, zobacz [Zalecenia](server.md#recommendations) |
 | `sudo simple-panel server swap` | tworzy plik wymiany (swap) |
 | `sudo simple-panel server mariadb-memory SIZE` | daje MariaDB tyle pamięci na dane, na przykład `1152M`, i uruchamia ją ponownie |
 | `sudo simple-panel server overcommit` | pozwala Redisowi zawsze zapisać dane na dysku |
@@ -218,7 +218,7 @@ Większość rzeczy robisz w przeglądarce. Tylko root ma w ręku nowe konta, ha
 
 ## Co zgłasza PHP
 
-PHP z [packages.sury.org](https://packages.sury.org/php/) przy każdym uruchomieniu zgłasza swoją wersję autorowi tych pakietów, w każdej witrynie osobno. Zgłoszenie to małe, zaszyfrowane zapytanie DNS z nazwą i wersją pakietu oraz czasem. W odpowiedzi może przyjść ostrzeżenie o luce bezpieczeństwa, które PHP zapisuje w logu systemowym. To może się przydać i pomaga autorowi, na którego pracy opierają się wszystkie tutejsze witryny. PHP jednak o to nie pyta i nie ma takiego ustawienia, więc panel zostawia tę decyzję Tobie.
+PHP z [packages.sury.org](https://packages.sury.org/php/) przy każdym uruchomieniu zgłasza swoją wersję autorowi tych pakietów, w każdej witrynie osobno. Zgłoszenie to małe, zaszyfrowane zapytanie DNS z nazwą i wersją pakietu oraz czasem. W odpowiedzi może przyjść ostrzeżenie o luce bezpieczeństwa, które PHP zapisuje w logu systemowym. To może się przydać i pomaga autorowi, na którego pracy opierają się wszystkie witryny na tym serwerze. PHP nie pyta jednak o zgodę i nie ma takiego ustawienia, więc panel zostawia tę decyzję Tobie.
 
 Dopóki na to nie zezwolisz, te zgłoszenia zatrzymuje na serwerze jeden wiersz w `/etc/hosts`. Jest tam, zanim zostanie zainstalowane pierwsze PHP. Bez odpowiedzi PHP działa tak samo, a jego aktualizacje od tego nie zależą.
 
@@ -228,11 +228,11 @@ sudo simple-panel telemetry allow
 sudo simple-panel telemetry block
 ```
 
-Pierwsze polecenie mówi, jak jest teraz, drugie zezwala na zgłoszenia, a trzecie to kończy. PHP uwzględnia zmianę przy następnym uruchomieniu albo przeładowaniu. Aby stało się to od razu, wykonaj `simple-panel site reload` w sesji SSH każdej witryny albo uruchom ponownie jej PHP na stronie **Serwer** w części **Usługi**.
+Pierwsze polecenie mówi, jak jest teraz, drugie zezwala na zgłoszenia, a trzecie znów je zatrzymuje. PHP uwzględnia zmianę przy następnym uruchomieniu albo przeładowaniu. Aby stało się to od razu, wykonaj `simple-panel site reload` w sesji SSH każdej witryny albo uruchom ponownie jej PHP na stronie **Serwer** w części **Usługi**.
 
 - **Niektórzy dostawcy zapisują `/etc/hosts` od nowa przy każdym uruchomieniu serwera.** Panel przywraca ten wiersz, gdy się uruchamia, kilka minut później, a potem co sześć godzin. PHP, które uruchomi się wcześniej, może wysłać zgłoszenie.
 - **Jeśli masz własny wiersz dla `telemetry.sury.org`,** zostaje on bez zmian i to on decyduje, a panel nie dodaje swojego.
 - **Jeśli na tym serwerze działa Twój własny serwer DNS** i odpowiada pod `127.0.0.1`, to on dostaje te zgłoszenia i może przekazać je dalej. Ustaw go tak, aby odrzucał nazwę `telemetry.sury.org` i wszystko poniżej niej.
 - **Jeśli `/etc/hosts` jest dowiązaniem albo punktem montowania, albo nie można go zmienić,** panel go nie rusza i o tym mówi. Możesz dodać ten wiersz samodzielnie.
-- **Nowy serwer zaczyna z tym wierszem,** także po [odzyskaniu](recovery.md#after-a-recovery). Jeśli zgłoszenia były dozwolone, zezwól na nie tam ponownie.
+- **Na nowym serwerze ten wiersz jest od początku,** także po [odzyskaniu](recovery.md#after-a-recovery). Jeśli zgłoszenia były dozwolone, zezwól na nie tam ponownie.
 - **Bez panelu:** wiersz zostaje, gdy usuniesz pakiet `simple-panel`. Jeśli usuniesz pakiet razem z konfiguracją (purge), znika też ten wiersz. Jeśli zgłoszenia były dozwolone, w obu przypadkach zostaje to zapamiętane w `/etc/simple-panel`.
