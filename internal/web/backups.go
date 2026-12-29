@@ -399,9 +399,9 @@ func describeBackup(snap api.BackupSnapshot) siteBackup {
 func (s *server) refuseBackupForm(w http.ResponseWriter, r *http.Request, site store.Site) (refused bool, err error) {
 	switch {
 	case versionOf(r) != site.Version():
-		return true, s.renderSiteBackups(w, r, http.StatusConflict, site, texts.Of("sites_backups.changed_meanwhile"), nil)
+		return true, s.renderSiteBackups(w, r, http.StatusConflict, site, texts.Of("common.site_changed_meanwhile"), nil)
 	case site.Status() == store.SiteWorking:
-		return true, s.renderSiteBackups(w, r, http.StatusConflict, site, texts.Of("sites_backups.job_not_ended"), nil)
+		return true, s.renderSiteBackups(w, r, http.StatusConflict, site, texts.Of("common.site_busy_nothing_done"), nil)
 	case s.lockReason(r.Context(), site) != "":
 		return true, s.renderSiteBackups(w, r, http.StatusConflict, site, nil, nil)
 	}

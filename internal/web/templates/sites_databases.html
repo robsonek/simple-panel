@@ -41,7 +41,7 @@
             {{if .Unfinished}}<div>{{template "status-label" (args "Label" (text "sites_databases.not_complete") "Class" "status-orange")}}{{if not .Deletion}} {{text "sites_databases.why_not_complete"}}{{end}}</div>
             {{- else if .Missing}}<div>{{template "status-label" (args "Label" (text "sites_databases.missing") "Class" "status-red")}}{{if not .Deletion}} {{text "sites_databases.why_missing" "backups" (printf "/sites/%d/backups" $site.ID)}}{{end}}</div>{{end}}
             {{if .NotFinished}}<div>{{template "status-label" (args "Label" (text "sites_databases.not_deleted") "Class" "status-orange")}} {{text "sites_databases.why_not_deleted" "job" (printf "/jobs/%d" .NotFinished)}}</div>{{end}}
-            {{if .Deletion}}<div>{{template "status-label" (args "Label" (text "sites_databases.being_deleted") "Class" "status-blue")}} <a href="/jobs/{{.Deletion}}">{{text "sites_databases.show_progress"}}<span class="visually-hidden">: {{.Name}}</span></a></div>{{end}}
+            {{if .Deletion}}<div>{{template "status-label" (args "Label" (text "sites_databases.being_deleted") "Class" "status-blue")}} <a href="/jobs/{{.Deletion}}">{{text "common.show_progress"}}<span class="visually-hidden">: {{.Name}}</span></a></div>{{end}}
           </div>
           {{if not .Deletion -}}
           <form method="post" action="/sites/{{$site.ID}}/databases/password">
@@ -105,7 +105,7 @@
             </div>
             {{template "field" (args "name" "confirm_name" "label" (text "sites_databases.confirm_name") "autocomplete" "off" "error" $tab.DeleteError)}}
           </div>
-          <button class="btn">{{text "sites_databases.continue"}}<span class="visually-hidden">: {{text "sites_databases.delete"}}</span></button>
+          <button class="btn">{{text "common.continue"}}<span class="visually-hidden">: {{text "sites_databases.delete"}}</span></button>
         </fieldset>
       </form>
     </details>

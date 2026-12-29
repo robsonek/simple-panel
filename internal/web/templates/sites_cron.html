@@ -42,7 +42,7 @@
 {{with $tab.Pending -}}
 <div class="alert alert-info notice" role="status">
   <p class="notice-text mb-0">{{text "sites_cron.waits"}}</p>
-  <a class="btn" href="/jobs/{{.ID}}">{{text "sites_cron.show_progress"}}</a>
+  <a class="btn" href="/jobs/{{.ID}}">{{text "common.show_progress"}}</a>
 </div>
 {{- end}}
 <section class="card form-card mb-3" aria-labelledby="list-title">
@@ -99,7 +99,7 @@
             {{with $tab.Form.Filled}}<p role="status">{{say .Filled}}</p>
             <p>{{say .About}}</p>{{end}}
             {{template "cron-fields" $tab.Form}}
-            <button class="btn btn-primary">{{text "sites_cron.continue"}}</button>
+            <button class="btn btn-primary">{{text "common.continue"}}</button>
           </fieldset>
         </form>
       </details>

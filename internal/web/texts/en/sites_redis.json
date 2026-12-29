@@ -1,7 +1,6 @@
 {
   "title": "Redis",
   "waits": "The last change of the Redis of this site is being applied.",
-  "show_progress": "Show progress",
   "being_added": "Redis {name} is being added. The Redis of this site can be changed once that has ended.",
   "not_added": "Redis {name} was to be added, but that did not succeed, and it is not known what the server has of it. Until then, the Redis of this site cannot be changed.",
   "unknown": "{reason} So it is not known how the Redis of this site is.",

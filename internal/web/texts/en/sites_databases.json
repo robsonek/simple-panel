@@ -18,7 +18,6 @@
 
   "size_unknown": "size not known",
   "being_deleted": "Being deleted",
-  "show_progress": "Show progress",
   "not_complete": "Not complete",
   "why_not_complete": "Its creation did not come to its end. **New password** finishes it.",
   "missing": "Missing",
@@ -41,7 +40,6 @@
 
   "delete": "Delete a database",
   "confirm_name": "Enter its name to confirm",
-  "continue": "Continue",
 
   "from_computer": "From your computer",
   "through_ssh": "MariaDB only accepts connections from this server, so from elsewhere you go through SSH, as the user of this site.",
@@ -54,15 +52,12 @@
   "dump_how": "As a file, on the server",
   "dump_login": "Log in with `{command}` and run one of these there. They ask for the password. Copy the files over SFTP.",
 
-  "site_changed": "This site was changed meanwhile, so nothing was done. This is its current state.",
-  "site_busy": "A job of this site has not ended yet, so nothing was done. Send the form again once it has.",
   "incomplete_form": "This form is incomplete, so nothing was changed. Use the button in the list.",
   "no_answer_nothing_changed": "{reason} So nothing was changed. Try again in a moment.",
   "gone": "The site has no such database any more, so nothing was changed.",
   "other_password": "A new password for the database {name} was asked for since you have opened this page, or it was deleted and created again. So nothing was changed now. This is the present list.",
   "deletion_waits": "The deletion of the database {name} was asked for already and has not ended yet, so nothing was done now. [Show progress](job)",
   "server_busy": "The server is busy with another change, such as the installation of a PHP version, so this was not started. Try again once that has ended; Jobs shows what runs.",
-  "not_sent": "The panel cannot reach its agent, so nothing was changed. Try again in a moment.",
   "maybe_created": "The server agent did not answer, so it is not known whether the database was created. If it is in the list below, give it a new password. If not, create it again.",
   "maybe_changed": "The server agent did not answer, so it is not known whether the password was changed. Ask for a new password once more: programs need the new one then.",
   "no_such_database": "The site has no such database.",
