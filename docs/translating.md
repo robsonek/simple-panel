@@ -8,7 +8,7 @@ This page is for people who want to have the panel in another language. You need
 2. Run `make language TAG=de` with the tag of your language. That makes the directory `internal/web/texts/de` with the file `language.json`. If the command says that there is no rule for the language, see [Plurals](#plurals).
 3. Fill in `language.json`, see [Names, dates and lists](#names-dates-and-lists).
 4. Translate the files in `internal/web/texts/en` one by one, into files of the same name in the directory of your language. `common.json`, `layout.json` and `login.json` are a good beginning, because their words are on many pages. The names on the left stay as they are, and so does the order.
-5. When a file is done, run `make language TAG=de DONE=login`, or `DONE="login account"` for several, or `DONE=all` for everything that has no note yet. That notes in `translated.json` which English texts yours were made from. Never write into that file yourself. A text without a note is shown in English.
+5. When a file is done, run `make language TAG=de DONE=login`, or `DONE="login account"` for several, or `DONE=all` for everything that has no note yet. That notes in `translated.json` that your texts were made from the English files as they are in your copy at that moment. So do it **before you take over a newer version of the panel** with `git pull` or `git merge`: an English text that has changed on the way would otherwise count as the one that you have translated. Never write into that file yourself. A text without a note is shown in English.
 6. Run `make language TAG=de` as often as you like. It names what is missing, what is wrong and what is not noted, and says how much is done.
 7. Look at the pages, see [Looking at the result](#looking-at-the-result).
 8. Send what you have as a pull request. That is the only way in: every translation is read before it becomes part of the program. A part of a language is welcome as well, because nobody sees it as long as `finished` is `no`.
@@ -83,6 +83,8 @@ The language is then in the list on the page **Account**, as "not finished", and
 
 ## When the panel changes
 
-A new text of the panel is missing in every translation at first, and one that has changed may say something else than its translation. The panel then shows it in English, because nobody may confirm something that is not what happens. `make language TAG=de` names both. Translate them, or see that your text still fits, and then note it: `make language TAG=de DONE=backups.next`, with the name of the file and of the text, or `DONE=backups` for a whole file. `DONE=all` does not note such a text, because somebody has to have looked at it.
+A new text of the panel is missing in every translation at first, and one that has changed may say something else than its translation. The panel then shows it in English, because nobody may confirm something that is not what happens. `make language TAG=de` names both. Translate them, or see that your text still fits, and then note it: `make language TAG=de DONE=backups.next`, with the name of the file and of the text. The command then shows the English words that this counts for. `DONE=backups` and `DONE=all` leave such a text alone, because somebody has to have looked at it.
+
+A text whose name is gone from the English file is shown nowhere any more. `make language` names it: delete it, or give it the new name.
 
 A test fails for each finished language as long as one of its texts is missing or behind. So whoever changes a text changes it there as well, or asks for help in the pull request.
