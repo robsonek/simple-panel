@@ -123,6 +123,11 @@ func TestProgramsInThePanel(t *testing.T) {
 		t.Helper()
 		job(t, b, b.confirm(t, action, question, want), "Succeeded")
 	}
+	restart := func(name string) {
+		t.Helper()
+		action := own(name) + "/restart"
+		job(t, b, b.agree(t, action, send(own(name), action), "This restarts the program "+name+" of app.test. It may first finish what it is doing, for which it has "), "Succeeded")
+	}
 	done := func() string {
 		data, _ := os.ReadFile("/var/www/app.test/done.txt") // there is none before the first job
 		return string(data)
@@ -160,7 +165,7 @@ func TestProgramsInThePanel(t *testing.T) {
 	}
 	confirmed(question, path, "Command: php current/artisan queue:work --max-time=3600")
 	confirmed(send(path, path, "name", "bot", "command", "php bot.php '<b>one & two</b>'", "minutes", "1"), path, "This adds the program bot to app.test. It runs all the time as the user "+spec.User.String())
-	says("the list", path, ">queue</a>", ">bot</a>", ">Running</span>", "Memory in use")
+	says("the list", path, ">queue</a>", ">bot</a>", ">Running</span>", "MB of memory")
 	says("the page of the worker", own("queue"), ">Running</span>", "worker of one with --max-time=3600 begins")
 	says("the page of the bot", own("bot"), "bot begins: <b>one & two</b>")
 	if page := b.get(t, own("bot")); strings.Contains(page.body, "<b>one") {
@@ -176,7 +181,7 @@ func TestProgramsInThePanel(t *testing.T) {
 	within(t, 10*time.Second, "the job begins", exists("/var/www/app.test/jobs/long.job.taken"))
 	put(t, spec, "release", "two")
 	bot := started("bot")
-	job(t, b, send(own("queue"), own("queue")+"/restart"), "Succeeded")
+	restart("queue")
 	says("while it finishes", own("queue"), ">Finishing its work</span>", "at the latest", "After that, it starts again.")
 	if done() != "" {
 		t.Errorf("the job is done already: %q", done())
@@ -201,7 +206,7 @@ func TestProgramsInThePanel(t *testing.T) {
 	// The bot has nothing to do with the project any more, for which nobody has to confirm anything.
 	bot = started("bot")
 	job(t, b, send(own("bot"), own("bot"), "newcode", "-"), "Succeeded")
-	says("the bot is apart", own("bot"), "It is not restarted for that", ">Running</span>")
+	says("the bot is apart", own("bot"), "It is not restarted for new code.", ">Running</span>")
 	asSite(t, spec, reloadCommand)
 	time.Sleep(3 * time.Second)
 	if started("bot") != bot {
@@ -216,7 +221,7 @@ func TestProgramsInThePanel(t *testing.T) {
 	if out := asSite(t, spec, programCommand+"stop queue"); !strings.Contains(out, "queue is paused.") {
 		t.Errorf("%q", out)
 	}
-	says("a pause", own("queue"), ">Paused</span>", `until the site starts it again with "simple-panel program start queue", or somebody restarts it here.`)
+	says("a pause", own("queue"), ">Paused</span>", `until the site starts it again with <code>simple-panel program start queue</code>, or somebody restarts it on its page.`)
 	says("a pause", path, ">Paused</span>")
 	everywhere("a pause", "The program queue is paused", true)
 	put(t, spec, "jobs/waits.job", "0")
@@ -263,7 +268,7 @@ func TestProgramsInThePanel(t *testing.T) {
 		return at
 	}
 	process := property(t, programUnit(spec, "late"), "MainPID")
-	job(t, b, send(own("late"), own("late")+"/restart"), "Succeeded")
+	restart("late")
 	first := until("asked to end")
 	if left := time.Until(first); left < 40*time.Second || left > 62*time.Second {
 		t.Errorf("a program with a minute has %s", left)
@@ -272,12 +277,12 @@ func TestProgramsInThePanel(t *testing.T) {
 	if at := until("with other minutes"); !at.Equal(first) {
 		t.Errorf("other minutes have moved the end from %s to %s", first, at)
 	}
-	wantPage(t, "with other minutes", b.get(t, own("late")), "the new one counts from the next time on that it has to end")
+	wantPage(t, "with other minutes", b.get(t, own("late")), "another time only counts from the next time on that it has to end")
 	wantPage(t, "the question", send(own("late"), own("late")+"/delete"), "for which it has time until "+first.Format("2 Jan 2006, 15:04 UTC"), "switch it off first")
 	within(t, 90*time.Second, "it was cut off", func() bool { return property(t, programUnit(spec, "late"), "MainPID") != process })
 	endsAsSaid(t, "with other minutes", first, time.Now())
 	says("after that", own("late"), ">Running</span>")
-	job(t, b, send(own("late"), own("late")+"/restart"), "Succeeded")
+	restart("late")
 	next := until("asked again")
 	if left := time.Until(next); left < 179*time.Minute || left > 181*time.Minute {
 		t.Errorf("the new minutes do not count the next time: %s", left)
@@ -290,7 +295,7 @@ func TestProgramsInThePanel(t *testing.T) {
 
 	// The server gets other programs past the panel, as with an older backup that root restores.
 	mustSetPrograms(t, spec, []string{"bot 30 php bot.php past", "found 1 php bot.php found"})
-	says("another one", path, "php bot.php past", "The panel has other settings for this program than the server:\nCommand: php bot.php again\nTime to finish its work: 1 minute.", "Only on the server", ">found</a>")
+	says("another one", path, "php bot.php past", ">Other settings</span>", "The panel has other settings for this program than the server:", ">Command: php bot.php again</li>", ">Time to finish its work: 1 minute.</li>", "Only on the server", ">found</a>")
 	everywhere("another one", "The program bot has other settings on the server than in the panel", true)
 	bot = started("bot")
 	job(t, b, send(own("queue"), own("queue"), "minutes", "3"), "Succeeded")

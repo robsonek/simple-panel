@@ -7,6 +7,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // What sites with some software need besides PHP: cron jobs, and programs that run all the time. Each is only
@@ -55,24 +56,25 @@ func cronJobPresetsOf(site store.Site) (presets []cronJobPreset) {
 
 // programPreset is a program that runs all the time.
 type programPreset struct {
-	Key, Name string
-	Button    string        // what fills the form with it; the documentation names it
-	About     template.HTML // what somebody should know who uses it
-	of        string        // api.PHPSpec.Preset
-	program   string        // what it is called
-	several   bool          // a site can use more than one of them
-	command   func(publicDir string) string
+	Key     string
+	Button  texts.Text // what fills the form with it; the documentation names it
+	Filled  texts.Text // that the form is filled with it
+	About   texts.Text // what somebody should know who uses it
+	of      string     // api.PHPSpec.Preset
+	program string     // what it is called
+	several bool       // a site can use more than one of them
+	command func(publicDir string) string
 }
 
 var programPresets = []programPreset{
 	{
-		Key: "horizon", Name: "Horizon", Button: "Fill the form for Horizon", of: api.PresetLaravel, program: "horizon",
-		About:   "Horizon does the jobs of the queue with as many workers as the project says, and has a page that shows them. It needs the package <code>laravel/horizon</code> in the project and the queue in Redis.",
+		Key: "horizon", of: api.PresetLaravel, program: "horizon", Button: texts.Of("sites_programs.fill_horizon"),
+		Filled: texts.Of("sites_programs.filled_horizon"), About: texts.Of("sites_programs.about_horizon"),
 		command: func(dir string) string { return "php " + artisan(dir) + " horizon" },
 	},
 	{
-		Key: "queue", Name: "a queue worker", Button: "Fill the form for a queue worker", of: api.PresetLaravel, program: "queue", several: true,
-		About:   "The queue worker does the jobs of the queue one after the other, wherever the queue is kept. To have two done at the same time, add a second one. With Horizon you need none.",
+		Key: "queue", of: api.PresetLaravel, program: "queue", several: true, Button: texts.Of("sites_programs.fill_queue"),
+		Filled: texts.Of("sites_programs.filled_queue"), About: texts.Of("sites_programs.about_queue"),
 		command: func(dir string) string { return "php " + artisan(dir) + " queue:work --max-time=3600" },
 	},
 }
@@ -91,7 +93,7 @@ func (p programPreset) form(site store.Site, taken func(name string) bool) (form
 		name = fmt.Sprintf("%s-%d", p.program, n)
 	}
 	form = newProgramForm()
-	form.Filled, form.Name, form.Command = p.Name, name, p.command(site.Spec.PublicDir.String())
+	form.Filled, form.Name, form.Command = p.Filled, name, p.command(site.Spec.PublicDir.String())
 	return form, true
 }
 

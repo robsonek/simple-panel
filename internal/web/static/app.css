@@ -1027,6 +1027,10 @@ fieldset + fieldset:not([hidden]) {
 .notice + :not(.notice) {
 	margin-top: 1rem;
 }
+/* Those that a page gets again have a place of their own. */
+#program-bars > :last-child {
+	margin-bottom: 1rem;
+}
 
 .notice > :is(.btn, form) {
 	max-width: 100%;
