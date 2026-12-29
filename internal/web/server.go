@@ -54,13 +54,17 @@ type Deps struct {
 // records what the audit log still lacks.
 func New(d Deps) (handler http.Handler, finish func()) {
 	s := newServer(d)
-	return s, s.refusals.finish
+	return s, func() {
+		s.refusals.finish()
+		s.wrongLinks.finish()
+	}
 }
 
 type server struct {
 	Deps
 	failedLogins    *log.Logger
 	refusals        *refusals
+	wrongLinks      *refusals // setup links that nobody has, for the log and not for the audit log
 	languageChanges languageChanges
 	said            saidOnce      // what the next page of a session says, see sayOnce
 	authTimeout     time.Duration // for a request that checks or sets a password
@@ -104,6 +108,9 @@ func newServer(d Deps) *server {
 		s.now = d.Now
 	}
 	s.refusals = &refusals{period: refusalPeriod, write: s.writeAudit}
+	s.wrongLinks = &refusals{period: refusalPeriod, write: func(e store.AuditEntry) {
+		s.Log.Info(e.Action, "address", e.Addr, "result", e.Result)
+	}}
 	choices, err := texts.Choices()
 	if err != nil { // which must not keep the panel from starting
 		d.Log.Error("a language of the panel is left out", "error", err)
@@ -346,6 +353,9 @@ func (s *server) handle(pattern string, h handler, options ...routeOption) {
 	for _, option := range options {
 		option(&rt)
 	}
+	if rt.public {
+		rt.maxBody = min(rt.maxBody, maxPublicBody)
+	}
 	if rt.destructive != "" && (rt.public || !strings.HasPrefix(pattern, "POST ")) {
 		panic(fmt.Sprintf("web: %s: only a private POST route can be destructive", pattern))
 	}
@@ -374,6 +384,14 @@ func (s *server) serve(rt route, h handler, w http.ResponseWriter, r *http.Reque
 	}
 	if !rt.wordless {
 		s.speak(r)
+	}
+	if rt.maxBody > maxBody {
+		// Whoever has a session may have a slow connection. Everybody else has as long as the server gives, see newServer in
+		// cmd/simple-panel.
+		answer := http.NewResponseController(w)
+		if err := errors.Join(answer.SetReadDeadline(time.Now().Add(largeFormTime)), answer.SetWriteDeadline(time.Now().Add(2*largeFormTime))); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			return err
+		}
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, rt.maxBody)
 	if err := parseForm(r); err != nil {

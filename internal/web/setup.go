@@ -15,6 +15,7 @@ import (
 	"rsc.io/qr"
 
 	"github.com/robsonek/simple-panel/internal/auth"
+	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
@@ -43,8 +44,9 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) error {
 	pending, err := s.Auth.PendingSetup(r.Context(), r.PathValue("token"))
 	if err != nil {
 		if errors.Is(err, auth.ErrSetupToken) {
-			// Not in the audit log, which anybody could fill this way.
-			s.Log.Info("invalid setup link", "address", visitOf(r).addr)
+			// Not in the audit log, which anybody could fill this way. The other log could lose the lines about failed
+			// sign-ins if there were too many of these.
+			s.wrongLinks.add(store.AuditEntry{At: time.Now(), Action: "invalid setup link", Addr: visitOf(r).addr.String(), Result: "refused"})
 		}
 		return setupError(err)
 	}

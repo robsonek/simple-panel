@@ -11,6 +11,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth"
@@ -24,6 +25,12 @@ const (
 	contentSecurityPolicy = "default-src 'self'; img-src 'self' data:; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
 	maxBody = 64 << 10 // bytes in a request, unless its route has largeForm
+
+	// maxPublicBody is the same for a request that needs no session. The longest one has what a passkey has signed.
+	maxPublicBody = 16 << 10
+
+	// largeFormTime is how long the browser has to send a form of a route with largeForm.
+	largeFormTime = time.Minute
 )
 
 // visit is what is known about a request besides the request itself.
@@ -73,6 +80,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	header := w.Header()
 	header.Set("Content-Security-Policy", contentSecurityPolicy)
 	header.Set("X-Content-Type-Options", "nosniff")
+	header.Set("X-Robots-Tag", "noindex, nofollow") // a search engine can get to the sign-in
 	// Confirmation pages use the previous path. A setup link contains a token,
 	// so omit its path even on requests for the panel's own styles and scripts.
 	if strings.HasPrefix(r.URL.Path, "/setup/") {
