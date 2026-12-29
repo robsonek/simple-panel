@@ -1030,8 +1030,8 @@ func (s *server) createProgram(w http.ResponseWriter, r *http.Request) error {
 	if !visitOf(r).confirms(additionQuestion(all.site, program)) { // since a moment ago
 		return s.renderPrograms(w, r, http.StatusConflict, all, texts.Of("sites_programs.changed_typed"), readProgramForm(r.PostForm))
 	}
-	title := fmt.Sprintf("Add the program %s to %s", program.Name, all.site.Spec.Domain)
-	id, err := s.Store.AddProgram(r.Context(), all.site.ID, all.list.Version(), program, false, title, visitOf(r).session.UserID, time.Now())
+	title := texts.Of("titles.program_add", "name", program.Name, "site", all.site.Spec.Domain)
+	id, err := s.Store.AddProgram(r.Context(), all.site.ID, all.list.Version(), program, false, titled(title), visitOf(r).session.UserID, time.Now())
 	return s.programsQueued(w, r, auditedProgram(all.site, program, "added"), id, err)
 }
 
@@ -1121,9 +1121,9 @@ func (s *server) applyPrograms(w http.ResponseWriter, r *http.Request) error {
 	if v := visitOf(r); !v.confirms(all.applicationQuestion()) || s.starting(all) && !v.needsCode { // since a moment ago
 		return s.renderPrograms(w, r, http.StatusConflict, all, programsChanged, newProgramForm())
 	}
-	title := "Apply the programs of " + all.site.Spec.Domain.String()
-	id, err := s.Store.ApplyPrograms(r.Context(), all.site.ID, all.list.Version(), title, visitOf(r).session.UserID, time.Now())
-	return s.programsQueued(w, r, title, id, err)
+	title := texts.Of("titles.programs_apply", "site", all.site.Spec.Domain)
+	id, err := s.Store.ApplyPrograms(r.Context(), all.site.ID, all.list.Version(), titled(title), visitOf(r).session.UserID, time.Now())
+	return s.programsQueued(w, r, texts.InEnglish(title), id, err)
 }
 
 // programAction reads what a form about one program needs. ok is false if it has answered.
@@ -1221,15 +1221,15 @@ func (s *server) changeProgram(w http.ResponseWriter, r *http.Request) error {
 	}
 	user := visitOf(r).session.UserID
 	if row.Unlisted {
-		title := fmt.Sprintf("Take over the program %s of %s", program.Name, all.site.Spec.Domain)
-		id, err := s.Store.AddProgram(r.Context(), all.site.ID, all.list.Version(), program, true, title, user, time.Now())
+		title := texts.Of("titles.program_take_over", "name", program.Name, "site", all.site.Spec.Domain)
+		id, err := s.Store.AddProgram(r.Context(), all.site.ID, all.list.Version(), program, true, titled(title), user, time.Now())
 		return s.programsQueued(w, r, auditedProgram(all.site, program, "taken over"), id, err)
 	}
-	title, did := fmt.Sprintf("Change the program %s of %s", program.Name, all.site.Spec.Domain), "changed"
+	title, did := texts.Of("titles.program_change", "name", program.Name, "site", all.site.Spec.Domain), "changed"
 	if program.Enabled != row.Enabled {
 		did = map[bool]string{true: "changed and switched on", false: "changed and switched off"}[program.Enabled]
 	}
-	id, err := s.Store.ChangeProgram(r.Context(), all.site.ID, all.list.Version(), program, title, user, time.Now())
+	id, err := s.Store.ChangeProgram(r.Context(), all.site.ID, all.list.Version(), program, titled(title), user, time.Now())
 	return s.programsQueued(w, r, auditedProgram(all.site, program, did), id, err)
 }
 
@@ -1289,8 +1289,8 @@ func (s *server) restartProgram(w http.ResponseWriter, r *http.Request) error {
 	if v := visitOf(r); !v.confirms(row.restartQuestion(all.site)) || row.begins(all.site) && !v.needsCode { // since a moment ago
 		return s.renderProgram(w, r, http.StatusConflict, all, row, programsChanged, programFormOf(row.Program))
 	}
-	title := fmt.Sprintf("Restart the program %s of %s", row.Name, all.site.Spec.Domain)
-	id, err := s.Queue.Enqueue(r.Context(), api.OpProgramRestart, api.ProgramRef{Site: all.site.Spec.Domain, Name: row.Name}, title, visitOf(r).session.UserID)
+	title := texts.Of("titles.program_restart", "name", row.Name, "site", all.site.Spec.Domain)
+	id, err := s.Queue.Enqueue(r.Context(), api.OpProgramRestart, api.ProgramRef{Site: all.site.Spec.Domain, Name: row.Name}, titled(title), visitOf(r).session.UserID)
 	return s.listQueued(w, r, api.OpProgramRestart, row.audited(all.site, "restarted"), id, err)
 }
 
@@ -1346,8 +1346,8 @@ func (s *server) deleteProgram(w http.ResponseWriter, r *http.Request) error {
 	if !visitOf(r).confirms(row.deletionQuestion(all)) { // since a moment ago
 		return s.renderProgram(w, r, http.StatusConflict, all, row, programsChanged, programFormOf(row.Program))
 	}
-	title := fmt.Sprintf("Delete the program %s of %s", row.Name, all.site.Spec.Domain)
-	id, err := s.Store.DeleteProgram(r.Context(), all.site.ID, all.list.Version(), row.Name, title, visitOf(r).session.UserID, time.Now())
+	title := texts.Of("titles.program_delete", "name", row.Name, "site", all.site.Spec.Domain)
+	id, err := s.Store.DeleteProgram(r.Context(), all.site.ID, all.list.Version(), row.Name, titled(title), visitOf(r).session.UserID, time.Now())
 	return s.programsQueued(w, r, row.audited(all.site, "deleted"), id, err)
 }
 

@@ -329,11 +329,11 @@ func (s *server) prepareServiceRestart(w http.ResponseWriter, r *http.Request) (
 	return question, true, nil
 }
 
-func restartTitle(ref api.ServiceRef) string {
+func restartTitle(ref api.ServiceRef) texts.Text {
 	if ref.Site != nil {
-		return "Restart the PHP of " + ref.Site.String()
+		return texts.Of("titles.restart_php", "site", ref.Site.String())
 	}
-	return "Restart " + serviceTitle(ref)
+	return texts.Of("titles.restart_service", "service", serviceTitle(ref))
 }
 
 // restartService runs after prepareServiceRestart.
@@ -354,24 +354,24 @@ func (s *server) lookForUpdates(w http.ResponseWriter, r *http.Request) error {
 	if len(pending) > 0 {
 		return s.renderServer(w, r, http.StatusConflict, texts.Of("server.looking_already"))
 	}
-	return s.startJob(w, r, api.OpUpdatesLook, struct{}{}, "Look for updates")
+	return s.startJob(w, r, api.OpUpdatesLook, struct{}{}, texts.Of("titles.updates_look"))
 }
 
 func (s *server) installUpdates(w http.ResponseWriter, r *http.Request) error {
 	req := api.UpdatesInstall{ID: rand.Text(), Sources: r.PostForm["source"]}
-	title := "Finish the installation of packages"
+	title := texts.Of("titles.updates_finish")
 	if len(req.Sources) > 0 || r.PostForm.Get("finish") == "" {
 		req.Listed = []api.Update{{}} // follows below
 		if req.Check() != nil {
 			return &statusError{http.StatusBadRequest, texts.Of("error.no_updates")}
 		}
-		var names []string
+		var names []texts.Text
 		for _, source := range updateSources {
 			if slices.Contains(req.Sources, source.name) {
-				names = append(names, source.title)
+				names = append(names, sourceInTitle(source.name))
 			}
 		}
-		title = "Install the updates of " + texts.InEnglish(texts.List(names))
+		title = texts.Of("titles.updates_install", "sources", names)
 	}
 	pending, err := s.Store.PendingJobs(r.Context(), api.OpUpdatesInstall)
 	if err != nil {
@@ -431,11 +431,11 @@ func (s *server) changeUpdatesMode(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	title := "Turn off automatic updates of %s"
+	title := texts.Of("titles.updates_off", "source", sourceInTitle(mode.Source))
 	if mode.Auto {
-		title = "Turn on automatic updates of %s"
+		title = texts.Of("titles.updates_on", "source", sourceInTitle(mode.Source))
 	}
-	return s.startJob(w, r, api.OpUpdatesMode, mode, fmt.Sprintf(title, originName(mode.Source)))
+	return s.startJob(w, r, api.OpUpdatesMode, mode, title)
 }
 
 // changeEmail needs no code: nobody gets access by the address. A wrong one can keep new
@@ -453,7 +453,7 @@ func (s *server) changeEmail(w http.ResponseWriter, r *http.Request) error {
 	if len(pending) > 0 {
 		return s.renderServer(w, r, http.StatusConflict, texts.Of("server.changing_email_already"))
 	}
-	return s.startJob(w, r, api.OpTLSEmail, api.TLSEmail{Email: email}, "Change the e-mail address for Let's Encrypt to "+email.String())
+	return s.startJob(w, r, api.OpTLSEmail, api.TLSEmail{Email: email}, texts.Of("titles.email", "email", email))
 }
 
 // writtenAgain says from when on a file counts that is written again, by a part of its path.
@@ -511,7 +511,7 @@ func changedFile(r *http.Request) api.ChangedFile {
 // repairFile runs after prepareRepair and with a valid code.
 func (s *server) repairFile(w http.ResponseWriter, r *http.Request) error {
 	asked := changedFile(r)
-	return s.startJob(w, r, api.OpFilesRepair, api.FilesRepair{Files: []api.ChangedFile{asked}}, "Write "+asked.Path+" again")
+	return s.startJob(w, r, api.OpFilesRepair, api.FilesRepair{Files: []api.ChangedFile{asked}}, texts.Of("titles.file_write", "path", asked.Path))
 }
 
 // prepareReboot checks everything about a restart of the server except the code.
@@ -552,7 +552,7 @@ func (s *server) prepareReboot(w http.ResponseWriter, r *http.Request) (descript
 
 // rebootServer runs after prepareReboot and with a valid code.
 func (s *server) rebootServer(w http.ResponseWriter, r *http.Request) error {
-	return s.startJob(w, r, api.OpServerReboot, api.ServerReboot{Boot: r.PostForm.Get("boot")}, "Restart the server")
+	return s.startJob(w, r, api.OpServerReboot, api.ServerReboot{Boot: r.PostForm.Get("boot")}, texts.Of("titles.reboot"))
 }
 
 // uptime says how long something has been like that.

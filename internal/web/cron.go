@@ -263,8 +263,8 @@ func startOf(command string) string {
 	return command
 }
 
-func cronTitle(site store.Site) string {
-	return "Change the cron jobs of " + site.Spec.Domain.String()
+func cronTitle(site store.Site) texts.Text {
+	return texts.Of("titles.cron_change", "site", site.Spec.Domain)
 }
 
 // newCronJob reads the form for a new job. ok is false if it has answered.
@@ -300,7 +300,7 @@ func (s *server) createCronJob(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	job, id, err := s.Store.AddCronJob(r.Context(), site.ID, list.Version(), job, cronTitle(site), visitOf(r).session.UserID, time.Now())
+	job, id, err := s.Store.AddCronJob(r.Context(), site.ID, list.Version(), job, titled(cronTitle(site)), visitOf(r).session.UserID, time.Now())
 	return s.cronQueued(w, r, api.OpCronApply, auditedJob(site, job, " added"), id, err)
 }
 
@@ -333,9 +333,9 @@ func (s *server) applyCronJobs(w http.ResponseWriter, r *http.Request) error {
 	if refused, err := s.refuseCronForm(w, r, site, list); refused || err != nil {
 		return err
 	}
-	title := "Apply the cron jobs of " + site.Spec.Domain.String()
-	id, err := s.Store.ApplyCron(r.Context(), site.ID, list.Version(), title, visitOf(r).session.UserID, time.Now())
-	return s.cronQueued(w, r, api.OpCronApply, title, id, err)
+	title := texts.Of("titles.cron_apply", "site", site.Spec.Domain)
+	id, err := s.Store.ApplyCron(r.Context(), site.ID, list.Version(), titled(title), visitOf(r).session.UserID, time.Now())
+	return s.cronQueued(w, r, api.OpCronApply, texts.InEnglish(title), id, err)
 }
 
 func (s *server) renderCronJob(w http.ResponseWriter, r *http.Request, status int, site store.Site, list store.CronList, job api.CronJob, notice texts.Text, form cronForm) error {
@@ -401,7 +401,7 @@ func (s *server) changeCronJob(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	id, err := s.Store.UpdateCronJob(r.Context(), site.ID, list.Version(), job, cronTitle(site), visitOf(r).session.UserID, time.Now())
+	id, err := s.Store.UpdateCronJob(r.Context(), site.ID, list.Version(), job, titled(cronTitle(site)), visitOf(r).session.UserID, time.Now())
 	return s.cronQueued(w, r, api.OpCronApply, auditedJob(site, job, " changed"), id, err)
 }
 
@@ -427,7 +427,7 @@ func (s *server) enableCronJob(w http.ResponseWriter, r *http.Request) error {
 	if job.Enabled {
 		did = " enabled"
 	}
-	id, err := s.Store.UpdateCronJob(r.Context(), site.ID, list.Version(), job, cronTitle(site), visitOf(r).session.UserID, time.Now())
+	id, err := s.Store.UpdateCronJob(r.Context(), site.ID, list.Version(), job, titled(cronTitle(site)), visitOf(r).session.UserID, time.Now())
 	return s.cronQueued(w, r, api.OpCronApply, auditedJob(site, job, did), id, err)
 }
 
@@ -449,8 +449,8 @@ func (s *server) runCronJob(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	title := fmt.Sprintf("Run a cron job of %s now", site.Spec.Domain)
-	id, err := s.Queue.Enqueue(r.Context(), api.OpCronRun, api.CronStart{Site: site.Spec.Domain, ID: job.ID, Command: job.Command}, title, visitOf(r).session.UserID)
+	title := texts.Of("titles.cron_run", "site", site.Spec.Domain)
+	id, err := s.Queue.Enqueue(r.Context(), api.OpCronRun, api.CronStart{Site: site.Spec.Domain, ID: job.ID, Command: job.Command}, titled(title), visitOf(r).session.UserID)
 	return s.cronQueued(w, r, api.OpCronRun, auditedJob(site, job, ""), id, err)
 }
 
@@ -460,8 +460,8 @@ func (s *server) stopCronJob(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	title := fmt.Sprintf("Stop a cron job of %s", site.Spec.Domain)
-	id, err := s.Queue.Enqueue(r.Context(), api.OpCronStop, api.CronRef{Site: site.Spec.Domain, ID: job.ID}, title, visitOf(r).session.UserID)
+	title := texts.Of("titles.cron_stop", "site", site.Spec.Domain)
+	id, err := s.Queue.Enqueue(r.Context(), api.OpCronStop, api.CronRef{Site: site.Spec.Domain, ID: job.ID}, titled(title), visitOf(r).session.UserID)
 	return s.cronQueued(w, r, api.OpCronStop, auditedJob(site, job, ""), id, err)
 }
 
@@ -521,9 +521,9 @@ func (s *server) deleteCronJob(w http.ResponseWriter, r *http.Request) error {
 	}
 	var id int64
 	if unlisted {
-		id, err = s.Store.ApplyCron(r.Context(), site.ID, list.Version(), cronTitle(site), visitOf(r).session.UserID, time.Now(), job.ID)
+		id, err = s.Store.ApplyCron(r.Context(), site.ID, list.Version(), titled(cronTitle(site)), visitOf(r).session.UserID, time.Now(), job.ID)
 	} else {
-		id, err = s.Store.DeleteCronJob(r.Context(), site.ID, list.Version(), job.ID, cronTitle(site), visitOf(r).session.UserID, time.Now())
+		id, err = s.Store.DeleteCronJob(r.Context(), site.ID, list.Version(), job.ID, titled(cronTitle(site)), visitOf(r).session.UserID, time.Now())
 	}
 	return s.cronQueued(w, r, api.OpCronApply, auditedJob(site, job, " deleted"), id, err)
 }

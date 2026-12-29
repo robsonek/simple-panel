@@ -849,21 +849,22 @@ const takeOverField = "take_over"
 // one that only the server has, with its data, if the page has shown that.
 func (s *server) addRedis(w http.ResponseWriter, r *http.Request) error {
 	takeOver := r.PostForm.Has(takeOverField)
-	return s.setRedis(w, r, redisSetting{title: "Add Redis to ", did: " added: ",
-		store: func(ctx context.Context, siteID, version int64, instance api.RedisInstance, title string, actorID int64, now time.Time) (int64, error) {
+	return s.setRedis(w, r, redisSetting{title: func(site ident.Domain) texts.Text { return texts.Of("titles.redis_add", "site", site) }, did: " added: ",
+		store: func(ctx context.Context, siteID, version int64, instance api.RedisInstance, title store.Title, actorID int64, now time.Time) (int64, error) {
 			return s.Store.AddRedis(ctx, siteID, version, instance, takeOver, title, actorID, now)
 		}})
 }
 
 // changeRedis needs no code: nothing that must stay is lost without a question, and the site can do the same by itself.
 func (s *server) changeRedis(w http.ResponseWriter, r *http.Request) error {
-	return s.setRedis(w, r, redisSetting{title: "Change the Redis of ", did: " changed: ", store: s.Store.ChangeRedis})
+	return s.setRedis(w, r, redisSetting{title: func(site ident.Domain) texts.Text { return texts.Of("titles.redis_change", "site", site) }, did: " changed: ", store: s.Store.ChangeRedis})
 }
 
 // redisSetting is what the two forms with settings do differently.
 type redisSetting struct {
-	title, did string // for the job, before the site, and for the audit log
-	store      func(ctx context.Context, siteID, version int64, instance api.RedisInstance, title string, actorID int64, now time.Time) (int64, error)
+	title func(site ident.Domain) texts.Text // of the job
+	did   string                             // for the audit log
+	store func(ctx context.Context, siteID, version int64, instance api.RedisInstance, title store.Title, actorID int64, now time.Time) (int64, error)
 }
 
 // redisChange is what one of these forms asks for.
@@ -928,7 +929,7 @@ func (s *server) setRedis(w http.ResponseWriter, r *http.Request, what redisSett
 		return s.renderRedis(w, r, http.StatusConflict, change.site, change.list, redisChanged, &change.form)
 	}
 	site, instance := change.site, change.wanted
-	id, err := what.store(r.Context(), site.ID, change.list.Version(), instance, what.title+site.Spec.Domain.String(), visitOf(r).session.UserID, time.Now())
+	id, err := what.store(r.Context(), site.ID, change.list.Version(), instance, titled(what.title(site.Spec.Domain)), visitOf(r).session.UserID, time.Now())
 	if errors.Is(err, store.ErrNeedsPHP) { // since a moment ago
 		return noPHP()
 	}
@@ -970,9 +971,9 @@ func (s *server) applyRedis(w http.ResponseWriter, r *http.Request) error {
 	if !visitOf(r).confirms(asks) { // since a moment ago
 		return s.renderRedis(w, r, http.StatusConflict, site, list, redisChanged, nil)
 	}
-	title := "Apply the Redis of " + site.Spec.Domain.String()
-	id, err := s.Store.ApplyRedis(r.Context(), site.ID, list.Version(), title, visitOf(r).session.UserID, time.Now())
-	return s.redisQueued(w, r, title, id, err, nil)
+	title := texts.Of("titles.redis_apply", "site", site.Spec.Domain)
+	id, err := s.Store.ApplyRedis(r.Context(), site.ID, list.Version(), titled(title), visitOf(r).session.UserID, time.Now())
+	return s.redisQueued(w, r, texts.InEnglish(title), id, err, nil)
 }
 
 // redisToRemove returns the instance that a form is to remove, as the server has it, which can be one that
@@ -1033,8 +1034,8 @@ func (s *server) removeRedis(w http.ResponseWriter, r *http.Request) error {
 	if !visitOf(r).confirms(redisRemoval(site, instance, unknown)) { // since a moment ago
 		return s.renderRedis(w, r, http.StatusConflict, site, list, redisChanged, nil)
 	}
-	title := fmt.Sprintf("Remove Redis %s of %s", instance.Name, site.Spec.Domain)
-	id, err := s.Store.RemoveRedis(r.Context(), site.ID, list.Version(), instance.Name, title, visitOf(r).session.UserID, time.Now())
+	title := texts.Of("titles.redis_remove", "name", instance.Name, "site", site.Spec.Domain)
+	id, err := s.Store.RemoveRedis(r.Context(), site.ID, list.Version(), instance.Name, titled(title), visitOf(r).session.UserID, time.Now())
 	return s.redisQueued(w, r, fmt.Sprintf("%s Redis %s removed", site.Spec.Domain, instance.Name), id, err, nil)
 }
 

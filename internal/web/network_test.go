@@ -1004,11 +1004,11 @@ func TestAFormThatWasNotAskedAboutDoesNothing(t *testing.T) {
 	}
 	p.done() // now it could be used
 	jobs := p.jobs()
-	if _, err := p.updateSite(r, p.site(), nil, "Apply"); !errors.Is(err, store.ErrSiteBusy) {
+	if _, err := p.updateSite(r, p.site(), nil, texts.Of("titles.site_apply", "site", "a.example")); !errors.Is(err, store.ErrSiteBusy) {
 		t.Error(err)
 	}
 	r.PostForm.Set("version", "1")
-	if _, err := p.updateSite(r, p.site(), nil, "Apply"); !errors.Is(err, store.ErrSiteChanged) {
+	if _, err := p.updateSite(r, p.site(), nil, texts.Of("titles.site_apply", "site", "a.example")); !errors.Is(err, store.ErrSiteChanged) {
 		t.Error(err)
 	}
 	if p.jobs() != jobs {

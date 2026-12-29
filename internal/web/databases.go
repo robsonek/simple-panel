@@ -468,5 +468,5 @@ func (s *server) deleteDatabase(w http.ResponseWriter, r *http.Request) error {
 	}
 	// Between now and its turn, the database can be deleted and created again.
 	return s.startJob(w, r, api.OpDBDrop, api.DBDrop{Site: site.Spec.Domain, Name: name, ID: id},
-		fmt.Sprintf("Delete the database %s of %s", name, site.Spec.Domain))
+		texts.Of("titles.database_delete", "name", name, "site", site.Spec.Domain))
 }

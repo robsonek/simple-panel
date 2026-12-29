@@ -638,7 +638,7 @@ func (p *panel) wantAudit(want string) {
 // createJob adds a job. Nothing runs it.
 func (p *panel) createJob(title string) int64 {
 	p.t.Helper()
-	id, err := p.Queue.Enqueue(p.t.Context(), "test.op", nil, title, 0)
+	id, err := p.Queue.Enqueue(p.t.Context(), "test.op", nil, store.Title(title), 0)
 	if err != nil {
 		p.t.Fatal(err)
 	}

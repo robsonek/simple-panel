@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
@@ -36,13 +37,13 @@ const (
 type tlsMode struct {
 	Value       string
 	Label, Hint texts.Text
-	title       string
+	title       func(site ident.Domain) texts.Text // of the job
 }
 
 var tlsModes = []tlsMode{
-	{api.TLSLetsEncrypt, texts.Of("sites_tls.lets_encrypt"), texts.Of("sites_tls.lets_encrypt_hint"), "Use Let's Encrypt for "},
-	{api.TLSCustom, texts.Of("sites_tls.own"), texts.Of("sites_tls.own_hint"), "Use the uploaded certificate for "},
-	{api.TLSSelfSigned, texts.Of("sites_tls.self_signed"), texts.Of("sites_tls.self_signed_hint"), "Use a self-signed certificate for "},
+	{api.TLSLetsEncrypt, texts.Of("sites_tls.lets_encrypt"), texts.Of("sites_tls.lets_encrypt_hint"), func(site ident.Domain) texts.Text { return texts.Of("titles.tls_lets_encrypt", "site", site) }},
+	{api.TLSCustom, texts.Of("sites_tls.own"), texts.Of("sites_tls.own_hint"), func(site ident.Domain) texts.Text { return texts.Of("titles.tls_uploaded", "site", site) }},
+	{api.TLSSelfSigned, texts.Of("sites_tls.self_signed"), texts.Of("sites_tls.self_signed_hint"), func(site ident.Domain) texts.Text { return texts.Of("titles.tls_self_signed", "site", site) }},
 }
 
 // modeName is what a mode is called.
@@ -330,7 +331,7 @@ func (s *server) orderCertificate(w http.ResponseWriter, r *http.Request) error 
 	if site.Status() == store.SiteWorking {
 		return siteBusy()
 	}
-	return s.startJob(w, r, api.OpTLSIssue, api.SiteRef{Domain: site.Spec.Domain}, "Check the certificate of "+site.Spec.Domain.String())
+	return s.startJob(w, r, api.OpTLSIssue, api.SiteRef{Domain: site.Spec.Domain}, texts.Of("titles.tls_check", "site", site.Spec.Domain))
 }
 
 // refuseTLSForm answers a form of the tab that cannot be used now. It returns
@@ -386,8 +387,8 @@ func (s *server) changeTLSMode(w http.ResponseWriter, r *http.Request) error {
 	return s.siteJob(w, r, api.OpSiteApply, title, changed, err)
 }
 
-func (s *server) storeTLSMode(r *http.Request, site store.Site, mode tlsMode) (title string, changed store.Site, err error) {
-	title = mode.title + site.Spec.Domain.String()
+func (s *server) storeTLSMode(r *http.Request, site store.Site, mode tlsMode) (title texts.Text, changed store.Site, err error) {
+	title = mode.title(site.Spec.Domain)
 	changed, err = s.updateSite(r, site, func(spec *api.SiteSpec) { spec.TLS.Mode = mode.Value }, title)
 	return title, changed, err
 }

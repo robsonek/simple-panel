@@ -127,9 +127,9 @@ func (row *overviewRow) lastJob(failed *store.Job) {
 
 func whatBecameOf(job store.Job) texts.Text {
 	if job.Status == store.JobInterrupted {
-		return texts.Of("site_blocks.job_cut_off", "title", job.Title)
+		return texts.Of("site_blocks.job_cut_off", "title", jobTitle(job.NewJob))
 	}
-	return texts.Of("site_blocks.job_failed", "title", job.Title)
+	return texts.Of("site_blocks.job_failed", "title", jobTitle(job.NewJob))
 }
 
 // worst is how bad the worst line is.

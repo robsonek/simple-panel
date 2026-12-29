@@ -655,3 +655,47 @@ func TestALanguageThatIsWrittenInAnotherWay(t *testing.T) {
 		t.Errorf("without tags: %s, %v", got, err)
 	}
 }
+
+// What is stored can be written in any language later, and is the same text.
+func TestStoredTexts(t *testing.T) {
+	const page = `{"a": "{x} at {at}", "b": {"one": "{n} of {x}", "other": "{n} of {x}"}}`
+	languages := load(t, map[string]string{"en": page, "pl": `{"a": "{at}: {x}", "b": {"one": "{n} z {x}", "few": "{n} z {x}", "many": "{n} z {x}", "other": "{n} z {x}"}}`})
+	at := time.Date(2026, 12, 3, 1, 5, 0, 0, time.FixedZone("", 7200))
+	for name, text := range map[string]Text{
+		"strings and times": Of("p.a", "x", `<b> "x"`, "at", at),
+		"numbers":           Of("p.b", "n", uint16(12345), "x", -7),
+		"what has a String": Of("p.a", "x", netip.MustParseAddr("::1"), "at", siteKind("proxy")),
+		"lists":             Of("p.a", "x", []string{"a", "b", "c"}, "at", []Text{Of("p.b", "n", 1, "x", "y"), Verbatim("z")}),
+		"texts":             Of("p.a", "x", Of("p.a", "x", 1, "at", 2), "at", Verbatim("")),
+	} {
+		stored, err := Marshal(text)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		back, err := Unmarshal(stored)
+		if err != nil {
+			t.Errorf("%s: %s: %v", name, stored, err)
+			continue
+		}
+		for tag, l := range languages {
+			want, err := l.HTML(text)
+			if got, wrong := l.HTML(back); got != want || err != nil || wrong != nil {
+				t.Errorf("%s, %s: %q %v, want %q %v", name, tag, got, wrong, want, err)
+			}
+		}
+	}
+	for name, text := range map[string]Text{
+		"nothing": nil, "words": Verbatim("x"), "several": Sentences(Of("p.a"), Of("p.a")), "a size": Of("p.a", "x", Size(1), "at", 1), "an error": Of("p.a", "x", failure("secret"), "at", 1),
+		"a duration": Of("p.a", "x", time.Hour, "at", 1), "a fraction": Of("p.a", "x", 1.5, "at", 1), "a day": Of("p.a", "x", Day(at), "at", 1), "nil in a list": Of("p.a", "x", []any{nil}, "at", 1),
+	} {
+		if stored, err := Marshal(text); err == nil || strings.Contains(err.Error(), "secret") {
+			t.Errorf("%s is stored as %s, %v", name, stored, err)
+		}
+	}
+	for _, stored := range []string{"", "x", `"x"`, "1", "[]", "{}", `{"key":"p"}`, `{"key":"p.a","values":{"x":1.5}}`, `{"key":"p.a","values":{"x":null}}`, `{"key":"p.a","values":{"at":true}}`, `{"time":"2026-12-03T01:05:00Z"}`} {
+		if text, err := Unmarshal(stored); err == nil {
+			t.Errorf("%s is the text %#v", stored, text)
+		}
+	}
+}

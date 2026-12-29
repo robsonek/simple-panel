@@ -14,8 +14,8 @@
 {{end -}}
 {{range .Jobs -}}
 <div class="alert alert-info notice" role="status">
-  <p class="notice-text mb-0"><strong>{{say (english .Title)}}:</strong> {{text "common.job_goes_on"}}</p>
-  <a class="btn" href="/jobs/{{.ID}}">{{text "common.show_progress"}}<span class="visually-hidden">: {{say (english .Title)}}</span></a>
+  <p class="notice-text mb-0"><strong>{{say (jobTitle .NewJob)}}:</strong> {{text "common.job_goes_on"}}</p>
+  <a class="btn" href="/jobs/{{.ID}}">{{text "common.show_progress"}}<span class="visually-hidden">: {{say (jobTitle .NewJob)}}</span></a>
 </div>
 {{end -}}
 {{if .Unknown -}}

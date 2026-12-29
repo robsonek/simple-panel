@@ -136,7 +136,7 @@ func opensWhenEnabled(after api.SiteSpec, already []texts.Text) (lines []texts.T
 // updateSite is store.UpdateSite for the version of a site that the form of this request was made from. If nobody has asked what
 // the settings open, because the form could not be used when it was looked at, or because it forgets to, nothing is changed. A
 // site that is off then gets no wider network on the server, unless the question has said that.
-func (s *server) updateSite(r *http.Request, site store.Site, change func(*api.SiteSpec), title string) (store.Site, error) {
+func (s *server) updateSite(r *http.Request, site store.Site, change func(*api.SiteSpec), title texts.Text) (store.Site, error) {
 	if !visitOf(r).asked {
 		if versionOf(r) != site.Version() {
 			return store.Site{}, store.ErrSiteChanged
@@ -147,7 +147,7 @@ func (s *server) updateSite(r *http.Request, site store.Site, change func(*api.S
 	if visitOf(r).bringsNetwork {
 		update = s.Store.UpdateSite
 	}
-	return update(r.Context(), site.ID, versionOf(r), change, title, visitOf(r).session.UserID, time.Now())
+	return update(r.Context(), site.ID, versionOf(r), change, titled(title), visitOf(r).session.UserID, time.Now())
 }
 
 // prepareApply is prepareSettings for the button that brings all settings to the server: also the network of a site that is off,

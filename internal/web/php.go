@@ -56,11 +56,11 @@ func (s *server) installPHP(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	title := "Install PHP "
+	title := texts.Of("titles.php_install", "version", version)
 	if r.PostForm.Get("repair") != "" {
-		title = "Repair PHP "
+		title = texts.Of("titles.php_repair", "version", version)
 	}
-	return s.startJob(w, r, api.OpPHPInstall, api.PHPRef{Version: version}, title+version.String())
+	return s.startJob(w, r, api.OpPHPInstall, api.PHPRef{Version: version}, title)
 }
 
 // prepareRemoval checks everything about a removal except the code. The agent
@@ -86,7 +86,7 @@ func (s *server) removePHP(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.startJob(w, r, api.OpPHPRemove, api.PHPRef{Version: version}, "Remove PHP "+version.String())
+	return s.startJob(w, r, api.OpPHPRemove, api.PHPRef{Version: version}, texts.Of("titles.php_remove", "version", version))
 }
 
 // aboutExtension says what each of ident.PHPExtensions is for, as a sentence without "It".
@@ -166,7 +166,7 @@ func (s *server) addExtension(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.startJob(w, r, api.OpPHPExtensionAdd, ref, fmt.Sprintf("Add the extension %s to PHP %s", ref.Extension, ref.Version))
+	return s.startJob(w, r, api.OpPHPExtensionAdd, ref, texts.Of("titles.extension_add", "name", ref.Extension, "version", ref.Version))
 }
 
 func (s *server) prepareExtensionRemoval(_ http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
@@ -189,7 +189,7 @@ func (s *server) removeExtension(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.startJob(w, r, api.OpPHPExtensionRemove, ref, fmt.Sprintf("Remove the extension %s from PHP %s", ref.Extension, ref.Version))
+	return s.startJob(w, r, api.OpPHPExtensionRemove, ref, texts.Of("titles.extension_remove", "name", ref.Extension, "version", ref.Version))
 }
 
 // phpLimit is a setting of PHP that the tab of a site changes.
@@ -501,7 +501,7 @@ func (s *server) changePHP(w http.ResponseWriter, r *http.Request) error {
 		settings.Accept = asked
 		return s.renderPHPTab(w, r, http.StatusOK, site, texts.Of("sites_php.asks_first"), settings)
 	}
-	title := "Change the PHP limits of " + site.Spec.Domain.String()
+	title := texts.Of("titles.php_limits", "site", site.Spec.Domain)
 	changed, err := s.updateSite(r, site, func(spec *api.SiteSpec) {
 		for _, l := range phpLimits {
 			*l.value(spec.PHP) = *l.value(&limits)

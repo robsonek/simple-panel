@@ -142,7 +142,7 @@ func (s *server) cronBrings(ctx context.Context, site store.Site, list store.Cro
 		add(texts.Of("sites_cron.ask_waits"))
 	}
 	if site.Status() == store.SiteWorking {
-		add(texts.Of("sites_cron.ask_site_waits", "title", site.Job.Title))
+		add(texts.Of("sites_cron.ask_site_waits", "title", jobTitle(site.Job.NewJob)))
 	}
 	var err error
 	if b.State, err = callAgent[api.CronStatus](ctx, s, api.OpCronStatus, api.SiteRef{Domain: site.Spec.Domain}); err != nil {

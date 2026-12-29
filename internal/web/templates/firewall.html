@@ -28,7 +28,7 @@
 <div class="alert alert-danger notice" role="alert">
   <div class="notice-text">
     {{with .Failed -}}
-    <p class="mb-0">{{if eq .Status "interrupted"}}{{text "firewall.job_cut_off" "title" (english .Title)}}{{else}}{{text "firewall.job_failed" "title" (english .Title)}}{{end}}</p>
+    <p class="mb-0">{{if eq .Status "interrupted"}}{{text "firewall.job_cut_off" "title" (jobTitle .NewJob)}}{{else}}{{text "firewall.job_failed" "title" (jobTitle .NewJob)}}{{end}}</p>
     {{with .Message}}<p class="mb-0 multiline">{{say (english .)}}</p>{{end}}
     {{with $view.Closing}}<p class="mb-0">{{text "firewall.next_also_closes" "ports" .}}</p>{{end}}
     {{- else -}}
