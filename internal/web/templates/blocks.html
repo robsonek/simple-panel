@@ -256,3 +256,18 @@ id="{{or .id .name}}" name="{{.name}}"
 {{- end}}
 {{end -}}
 {{- end}}
+
+{{/* The end of every page. Before the sign-in it says nothing about this server, such as the version. Argument: a page. */}}
+{{define "footer" -}}
+<footer class="site-footer">
+  <div class="container-xl">
+    <span>© 2026 simple-panel</span>
+    {{if .Session -}}
+    <a href="/docs">{{text "layout.menu_documentation"}}</a>
+    <a href="https://github.com/robsonek/simple-panel/issues" target="_blank" rel="noopener noreferrer">{{text "layout.report_problem"}}<span class="visually-hidden"> {{text "layout.new_tab"}}</span></a>
+    {{end -}}
+    <a href="https://robsonek.github.io/simple-panel/" target="_blank" rel="noopener noreferrer">{{text "layout.project_page"}}<span class="visually-hidden"> {{text "layout.new_tab"}}</span></a>
+    {{with .Version}}<span>{{text "layout.version" "version" .}}</span>{{end}}
+  </div>
+</footer>
+{{- end}}

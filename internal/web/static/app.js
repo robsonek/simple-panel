@@ -92,6 +92,29 @@
 		}
 	});
 
+	// The end of the page stays in view, and a browser takes what stands behind it for visible: it does not scroll there. Only the
+	// key Tab leads somewhere that nobody has seen. A click has seen it, and whoever comes back to the window is where he was.
+	let tabbed = false;
+	document.addEventListener("keydown", ({ key, ctrlKey, metaKey }) => {
+		tabbed = key === "Tab" && !ctrlKey && !metaKey;
+	});
+	const forget = () => {
+		tabbed = false;
+	};
+	document.addEventListener("keyup", forget);
+	document.addEventListener("pointerdown", forget);
+	window.addEventListener("blur", forget);
+	document.addEventListener("focusin", ({ target }) => {
+		const end = document.querySelector(".site-footer");
+		if (tabbed && end && !end.contains(target)) {
+			const at = target.getBoundingClientRect();
+			if (at.bottom > end.getBoundingClientRect().top || at.top < 0) { // on the way back, Safari cuts off the top of a field
+				target.scrollIntoView({ block: "nearest" }); // above the end, see scroll-padding-bottom
+			}
+		}
+		tabbed = false;
+	});
+
 	// The menu of a narrow window, and that of the user. Both close when somebody turns to
 	// something else.
 	const closeMenus = (except) => {

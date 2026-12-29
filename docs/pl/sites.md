@@ -42,6 +42,8 @@ Jeśli cel ma `https`, jego certyfikat musi być ważny. Włącz **Akceptuj każ
 
 Zakładka **Przegląd** od razu mówi, czy z witryną wszystko dobrze. **Na serwerze** ma jedno określenie dla całej witryny, a pod nim wiersz dla każdej zakładki z tym, co ona mówi. Wiersz prowadzi do swojej zakładki, gdzie są szczegóły i przyciski.
 
+Na telefonie zakładki witryny są zwinięte do jednego wiersza z nazwą bieżącej. Dotknij go, aby zobaczyć pozostałe.
+
 Jeśli coś nie działa albo nie ma pewności, określenie dotyczy najgorszego z tego, co mówią witryna i jej zakładki, a zdania obok wymieniają te zakładki.
 
 - **„W porządku”:** serwer ma te same ustawienia co panel, a na żadnej zakładce nic na Ciebie nie czeka.
