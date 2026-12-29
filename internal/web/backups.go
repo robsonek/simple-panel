@@ -306,7 +306,7 @@ func (h *health) siteInPlace(p api.BackupPlace, now time.Time) sitePlace {
 	if own := itself(p); p.Own != nil && own.Error != "" && !own.Whole && (one.Error == "" || !strings.Contains(own.Error, one.Error)) {
 		row.Says = append(row.Says, texts.Of("sites_backups.other_problem", "reason", oneReason(own.Error)))
 	}
-	if last := lastSaved(one); !p.CutOff.IsZero() && (last.IsZero() || !last.Before(p.CutOff) || p.CutOff.After(now)) {
+	if last := lastSaved(one); !p.CutOff.IsZero() && !p.CutOff.After(now) && (last.IsZero() || !last.Before(p.CutOff)) {
 		row.Says = append(row.Says, texts.Of("backups.was_cut_off", "time", p.CutOff))
 	}
 	return row

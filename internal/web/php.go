@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // soonMonths is how long before the end of security support a version is warned
@@ -337,44 +339,172 @@ func (s *server) removeExtension(w http.ResponseWriter, r *http.Request) error {
 
 // phpLimit is a setting of PHP that the tab of a site changes.
 type phpLimit struct {
-	name, label, what string
-	allowed           api.Range
-	value             func(*api.PHPSpec) *int
+	name    string
+	label   texts.Text
+	hint    func(least, most int) texts.Text
+	allowed api.Range
+	value   func(*api.PHPSpec) *int
 }
 
 var phpLimits = []phpLimit{
-	{"memory_mb", "Memory limit (MB)", "The most memory that one request may use.",
-		api.MemoryMBRange, func(p *api.PHPSpec) *int { return &p.MemoryMB }},
-	{"upload_mb", "Largest upload (MB)", "The largest file that a visitor can upload.",
-		api.UploadMBRange, func(p *api.PHPSpec) *int { return &p.UploadMB }},
-	{"max_exec", "Execution time (seconds)", "How long a script may run before PHP stops it.",
-		api.MaxExecSecRange, func(p *api.PHPSpec) *int { return &p.MaxExecSec }},
-	{"input_vars", "Input variables", "The most form fields that PHP reads from one request.",
-		api.MaxInputVarsRange, func(p *api.PHPSpec) *int { return &p.MaxInputVars }},
-	{"max_children", "Processes", "How many requests PHP handles at the same time, while others wait.",
-		api.MaxChildrenRange, func(p *api.PHPSpec) *int { return &p.MaxChildren }},
+	{"memory_mb", texts.Of("sites_php.memory_mb"), func(least, most int) texts.Text {
+		return texts.Of("sites_php.memory_mb_hint", "min", least, "max", most)
+	}, api.MemoryMBRange, func(p *api.PHPSpec) *int { return &p.MemoryMB }},
+	{"upload_mb", texts.Of("sites_php.upload_mb"), func(least, most int) texts.Text {
+		return texts.Of("sites_php.upload_mb_hint", "min", least, "max", most)
+	}, api.UploadMBRange, func(p *api.PHPSpec) *int { return &p.UploadMB }},
+	{"max_exec", texts.Of("sites_php.max_exec"), func(least, most int) texts.Text {
+		return texts.Of("sites_php.max_exec_hint", "min", least, "max", most)
+	}, api.MaxExecSecRange, func(p *api.PHPSpec) *int { return &p.MaxExecSec }},
+	{"input_vars", texts.Of("sites_php.input_vars"), func(least, most int) texts.Text {
+		return texts.Of("sites_php.input_vars_hint", "min", least, "max", most)
+	}, api.MaxInputVarsRange, func(p *api.PHPSpec) *int { return &p.MaxInputVars }},
+	{"max_children", texts.Of("sites_php.max_children"), func(least, most int) texts.Text {
+		return texts.Of("sites_php.max_children_hint", "min", least, "max", most)
+	}, api.MaxChildrenRange, func(p *api.PHPSpec) *int { return &p.MaxChildren }},
 }
 
-type limitField struct{ Name, Label, Hint, Value, Error string }
+type limitField struct {
+	Name, Value        string
+	Label, Hint, Error texts.Text
+}
 
 // phpSettings is the data of the PHP tab of a site.
 type phpSettings struct {
-	Version string
+	Version ident.PHPVersion
+	Support tabState
+	Now     []tabState // what is known about it on the server, the worst first
 	Fields  []limitField
-	Memory  string // a warning about the memory of the server
-	Accept  string // asks to confirm these limits in spite of Memory
-	Resend  bool   // the form can be sent again although a job runs
-	Locked  string // why the form cannot be used, see lockReason
+	Memory  texts.Text // a warning about the memory of the server, or nil
+	Accept  string     // asks to confirm these limits in spite of Memory
+	Resend  bool       // the form can be sent again although a job runs
+	Locked  string     // why the form cannot be used, see lockReason
+}
+
+// tabState is something that is known about a thing on a tab: a word with its color, or none, and what it means.
+type tabState struct {
+	statusLabel
+	Text texts.Text
+}
+
+// phpSupport says until when a version gets security fixes. It has a label if that is over or ends soon.
+func phpSupport(v ident.PHPVersion, now time.Time) tabState {
+	eol := v.EOL()
+	switch {
+	case !now.Before(eol.Add(day)): // EOL is the last day with fixes
+		return tabState{statusLabel{texts.Of("sites_php.ended"), "status-red"}, texts.Of("sites_php.ended_why", "day", texts.Day(eol))}
+	case !now.AddDate(0, soonMonths, 0).Before(eol):
+		return tabState{statusLabel{texts.Of("sites_php.ends_soon"), "status-orange"}, texts.Of("sites_php.ends_soon_why", "day", texts.Day(eol))}
+	}
+	return tabState{Text: texts.Of("sites_php.fixes_until", "day", texts.Day(eol))}
+}
+
+// phpFacts is what the panel and the server know about PHP of a site.
+type phpFacts struct {
+	Site    store.Site
+	Record  *api.SiteSpec // what the server has applied last, nil if it does not say
+	Absent  bool          // the server does not have the site
+	Locked  bool          // nothing can be applied now
+	State   *api.SiteState
+	Service string // the state of its PHP, one of those of api.ServiceState, or "" if it is in no list
+	Errors  []error
+}
+
+func (s *server) phpFactsOf(ctx context.Context, site store.Site, locked bool) phpFacts {
+	domain, facts := site.Spec.Domain, phpFacts{Site: site, Locked: locked}
+	note := func(err error) bool {
+		if err != nil {
+			facts.Errors = append(facts.Errors, err)
+		}
+		return err == nil
+	}
+	record, err := s.recordOf(ctx, site)
+	if facts.Record = record; note(err) && record == nil {
+		facts.Absent = s.absent(ctx, domain)
+	}
+	services, err := callAgent[api.ServiceList](ctx, s, api.OpServiceList, struct{}{})
+	note(err)
+	for _, service := range services.Services {
+		if service.Name == api.ServicePHP && service.Site != nil && *service.Site == domain {
+			facts.Service = service.State
+		}
+	}
+	if state, err := callAgent[api.SiteState](ctx, s, api.OpSiteStatus, api.SiteRef{Domain: domain}); note(err) {
+		facts.State = &state
+	}
+	return facts
+}
+
+// phpStates returns why it is not certain that PHP of a site runs with the version and the limits that the panel shows: all
+// that is known, what is worst first, so that nothing that is also true hides it. "In force" is what is left without any.
+func phpStates(facts phpFacts) (states []tabState) {
+	const bad, doubt, waits, quiet = "status-red", "status-orange", "status-blue", "status-secondary"
+	add := func(is bool, label texts.Text, class string, text texts.Text) {
+		if is {
+			states = append(states, tabState{statusLabel{label, class}, text})
+		}
+	}
+	site, record, overview := facts.Site, facts.Record, fmt.Sprintf("/sites/%d", facts.Site.ID)
+	working, applies := site.Status() == store.SiteWorking, site.Job.Op == api.OpSiteApply
+	running := working && site.Job.Status == store.JobRunning // PHP stops and starts then, and nothing stays as it is
+	enabled := record == nil && site.Spec.Enabled || record != nil && record.Enabled && record.PHP != nil
+	uncertain := texts.Of("sites_php.not_certain")
+
+	created := facts.Absent && working && site.Creating() // the server cannot have it yet
+	add(facts.Absent && !created, texts.Of("sites_php.not_there"), bad, texts.Of("sites_php.now_not_there"))
+	down := facts.Service != "" && facts.Service != api.ServiceRuns && facts.Service != api.ServiceStarting
+	add(down && enabled && !running, texts.Of("sites_php.down"), bad, texts.Of("sites_php.now_down", "server", "/server#services-title"))
+	if record != nil && record.PHP == nil {
+		text := texts.Of("sites_php.now_without", "overview", overview)
+		if working || facts.Locked {
+			text = texts.Of("sites_php.now_without_yet")
+		}
+		add(true, texts.Of("sites_php.without"), doubt, text)
+	} else if record != nil {
+		others := otherPHP(*record.PHP, *site.Spec.PHP)
+		text := texts.Of("sites_php.now_other", "settings", others, "overview", overview)
+		if working || facts.Locked {
+			text = texts.Of("sites_php.now_other_locked", "settings", others)
+		}
+		add(len(others) > 0, texts.Of("sites_php.other"), doubt, text)
+	}
+	add(site.Status() == store.SiteAttention, uncertain, doubt, texts.Of("sites_php.now_failed"))
+	state := facts.State
+	odd := state != nil && (!state.Exists || state.Busy || state.Deleting || state.Attention != "" || len(state.Drift) > 0 || len(state.ByHand) > 0)
+	unlisted := record == nil && len(facts.Errors) == 0 // the agent leaves out what it is working on, and what it cannot read
+	add(!facts.Absent && !running && (odd || unlisted), uncertain, doubt, texts.Of("sites_php.now_changed", "overview", overview))
+	if len(facts.Errors) > 0 {
+		add(true, texts.Of("sites_php.not_known"), quiet, texts.Of("sites_php.now_no_answer", "reason", aboutAgent(facts.Errors[0])))
+	}
+	started := facts.Service == api.ServiceRuns || down
+	add(len(facts.Errors) == 0 && record != nil && enabled && !started && !running, uncertain, doubt, texts.Of("sites_php.now_not_running"))
+	add(working && !applies, uncertain, doubt, texts.Of("sites_php.now_job"))
+	add(record != nil && !record.Enabled, texts.Of("sites_php.off"), quiet, texts.Of("sites_php.now_off"))
+	add(working && applies, texts.Of("sites_php.waits"), waits, texts.Of("sites_php.now_waits"))
+	if len(states) == 0 {
+		add(true, texts.Of("sites_php.in_force"), "status-green", texts.Of("sites_php.now_in_force"))
+	}
+	return states
+}
+
+// otherPHP names what the server has of the version and the limits, where the panel has something else.
+func otherPHP(there, here api.PHPSpec) (others []texts.Text) {
+	if there.Version != here.Version {
+		others = append(others, texts.Of("sites_php.version", "version", there.Version))
+	}
+	for _, l := range phpLimits {
+		if value := *l.value(&there); value != *l.value(&here) {
+			others = append(others, texts.Of("sites_php.setting", "name", l.label, "value", value))
+		}
+	}
+	return others
 }
 
 // phpFields are the fields with the values of the site.
 func phpFields(spec api.PHPSpec) []limitField {
 	fields := make([]limitField, len(phpLimits))
 	for i, l := range phpLimits {
-		fields[i] = limitField{
-			Name: l.name, Label: l.label, Value: strconv.Itoa(*l.value(&spec)),
-			Hint: fmt.Sprintf("%s From %d to %d.", l.what, l.allowed.Min, l.allowed.Max),
-		}
+		fields[i] = limitField{Name: l.name, Label: l.label, Value: strconv.Itoa(*l.value(&spec)), Hint: l.hint(l.allowed.Min, l.allowed.Max)}
 	}
 	return fields
 }
@@ -387,7 +517,7 @@ func readPHPFields(fields []limitField, form url.Values) (limits api.PHPSpec, ok
 		fields[i].Value = form.Get(l.name)
 		n, err := strconv.Atoi(strings.TrimSpace(fields[i].Value))
 		if err != nil || !l.allowed.Contains(n) {
-			fields[i].Error = fmt.Sprintf("Enter a whole number from %d to %d.", l.allowed.Min, l.allowed.Max)
+			fields[i].Error = texts.Of("sites_php.wrong_number", "min", l.allowed.Min, "max", l.allowed.Max)
 			ok = false
 		}
 		*l.value(&limits) = n
@@ -402,20 +532,16 @@ const siteMemory = 75
 // memoryWarning warns if all the processes of a site together may use more
 // memory than a site can have, or says that this cannot be checked. It is no
 // error: they rarely all need that much.
-func (s *server) memoryWarning(r *http.Request, php api.PHPSpec) (warning string, exceeds bool) {
+func (s *server) memoryWarning(r *http.Request, php api.PHPSpec) (warning texts.Text, exceeds bool) {
 	server, err := callAgent[api.ServerStatus](r.Context(), s, api.OpServerStatus, struct{}{})
 	if err != nil || server.MemoryMB == 0 {
-		return "The memory of this server could not be checked, so it is not known whether these limits fit.", false
+		return texts.Of("sites_php.memory_unknown"), false
 	}
 	need, most := php.MemoryMB*php.MaxChildren, server.MemoryMB*siteMemory/100
 	if need <= most {
-		return "", false
+		return nil, false
 	}
-	if php.MaxChildren == 1 {
-		return fmt.Sprintf("One process of %d MB can use more than the %d MB that a site can have (%d%% of the memory of this server). If it does, requests fail.", php.MemoryMB, most, siteMemory), true
-	}
-	return fmt.Sprintf("%d processes of %d MB each can use %d MB, more than the %d MB that a site can have (%d%% of the memory of this server). If they do, requests fail.",
-		php.MaxChildren, php.MemoryMB, need, most, siteMemory), true
+	return texts.Of("sites_php.too_large", "n", php.MaxChildren, "size", php.MemoryMB, "need", need, "most", most, "percent", siteMemory), true
 }
 
 // phpSite returns the site that the path names, if it runs PHP.
@@ -431,7 +557,7 @@ func noPHP() error { return &statusError{http.StatusNotFound, "This site does no
 
 // phpSettingsOf are the settings of the tab with the values of the site.
 func phpSettingsOf(site store.Site) phpSettings {
-	return phpSettings{Version: site.Spec.PHP.Version.String(), Fields: phpFields(*site.Spec.PHP)}
+	return phpSettings{Version: site.Spec.PHP.Version, Fields: phpFields(*site.Spec.PHP)}
 }
 
 // typedPHP are the settings of the tab with what the user typed.
@@ -443,8 +569,9 @@ func typedPHP(site store.Site, form url.Values) phpSettings {
 	return settings
 }
 
-func (s *server) renderPHPTab(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice string, settings phpSettings) error {
+func (s *server) renderPHPTab(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice texts.Text, settings phpSettings) error {
 	settings.Locked = s.lockReason(r.Context(), site)
+	settings.Support, settings.Now = phpSupport(settings.Version, s.now()), phpStates(s.phpFactsOf(r.Context(), site, settings.Locked != ""))
 	return s.renderSite(w, r, status, "sites_php", site, notice, settings)
 }
 
@@ -455,7 +582,7 @@ func (s *server) sitePHPPage(w http.ResponseWriter, r *http.Request) error {
 	}
 	settings := phpSettingsOf(site)
 	settings.Memory, _ = s.memoryWarning(r, *site.Spec.PHP)
-	return s.renderPHPTab(w, r, http.StatusOK, site, "", settings)
+	return s.renderPHPTab(w, r, http.StatusOK, site, nil, settings)
 }
 
 // renderChangedPHP answers a form that was made from an earlier version of the
@@ -469,11 +596,12 @@ func (s *server) renderChangedPHP(w http.ResponseWriter, r *http.Request) error 
 	settings.Memory, _ = s.memoryWarning(r, *site.Spec.PHP)
 	for i, f := range settings.Fields {
 		if had := strings.TrimSpace(r.PostForm.Get(f.Name)); had != f.Value {
-			settings.Fields[i].Error = "Your form had: " + had
+			if settings.Fields[i].Error = texts.Of("sites_php.you_had", "value", had); had == "" {
+				settings.Fields[i].Error = texts.Of("sites_php.you_had_none")
+			}
 		}
 	}
-	return s.renderPHPTab(w, r, http.StatusConflict, site,
-		"This site was changed meanwhile, so nothing was saved. These are its current limits, with a note where your form had something else.", settings)
+	return s.renderPHPTab(w, r, http.StatusConflict, site, texts.Of("sites_php.site_changed"), settings)
 }
 
 func (s *server) changePHP(w http.ResponseWriter, r *http.Request) error {
@@ -487,9 +615,9 @@ func (s *server) changePHP(w http.ResponseWriter, r *http.Request) error {
 	case site.Status() == store.SiteWorking:
 		settings := typedPHP(site, r.PostForm)
 		settings.Resend = true
-		return s.renderPHPTab(w, r, http.StatusConflict, site, busyNotice, settings)
+		return s.renderPHPTab(w, r, http.StatusConflict, site, texts.Of("sites_php.site_busy"), settings)
 	case s.lockReason(r.Context(), site) != "":
-		return s.renderPHPTab(w, r, http.StatusConflict, site, "", typedPHP(site, r.PostForm))
+		return s.renderPHPTab(w, r, http.StatusConflict, site, nil, typedPHP(site, r.PostForm))
 	}
 	settings := phpSettingsOf(site)
 	limits, ok := readPHPFields(settings.Fields, r.PostForm)
@@ -499,12 +627,12 @@ func (s *server) changePHP(w http.ResponseWriter, r *http.Request) error {
 		settings.Memory, exceeds = s.memoryWarning(r, limits)
 	}
 	if !ok {
-		return s.renderPHPTab(w, r, http.StatusUnprocessableEntity, site, "", settings)
+		return s.renderPHPTab(w, r, http.StatusUnprocessableEntity, site, nil, settings)
 	}
 	// Asked once: the form that asks has the values that it asks about.
 	if asked := fmt.Sprintf("%dx%d", limits.MemoryMB, limits.MaxChildren); exceeds && r.PostForm.Get("accept_memory") != asked {
 		settings.Accept = asked
-		return s.renderPHPTab(w, r, http.StatusOK, site, "Nothing was saved yet. Read the warning below, then change the limits or save them as they are.", settings)
+		return s.renderPHPTab(w, r, http.StatusOK, site, texts.Of("sites_php.asks_first"), settings)
 	}
 	title := "Change the PHP limits of " + site.Spec.Domain.String()
 	changed, err := s.updateSettings(r, site, func(spec *api.SiteSpec) {
