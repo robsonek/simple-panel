@@ -1122,3 +1122,55 @@ func TestANewPasswordBeforeADeletionRepairsNothing(t *testing.T) {
 	}
 	wantText(t, "after it", p.get(path), "Not deleted The last deletion has not succeeded.")
 }
+
+// All databases from before there were IDs have the same one.
+func TestDatabasesFromBeforeThereWereIDs(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, _ := p.open("a.example", "kind", "static")
+	p.has("a.example", "blog", "shop", "wiki")
+	p.agentHas(func() {
+		for i := range p.list["a.example"] {
+			p.list["a.example"][i].ID = "first"
+		}
+	})
+	remove := func(name string) {
+		p.confirm(p.post(path+"/delete", "version", p.version(), "database", name+" first", "confirm_name", name))
+	}
+	remove("shop")
+	const blog, wiki = "blog User blog_u , 48.0 KB New password : blog", "wiki User wiki_u , 48.0 KB New password : wiki"
+	wantText(t, "one waits", p.get(path), blog+" shop User shop_u , 48.0 KB Being deleted Show progress : shop "+wiki)
+	password := p.confirm(p.post(path+"/password", "version", p.version(), "name", "blog", "id", "first", "passwords", "3"))
+	wantText(t, "a new password for another one", password, "The password was changed", "Password "+dbPassword)
+	p.finish(store.JobFailed, "")
+	wantText(t, "one has failed", p.get(path), blog+" shop User shop_u , 48.0 KB Not deleted", wiki)
+	remove("wiki")
+	wantText(t, "another one waits", p.get(path), blog+" shop User shop_u , 48.0 KB Not deleted", "New password : shop wiki User wiki_u , 48.0 KB Being deleted")
+}
+
+// The panel knows its jobs, also if the agent does not answer.
+func TestADeletionIsNotQueuedTwiceWithoutTheAgent(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, _ := p.open("a.example", "kind", "static")
+	p.has("a.example", "shop", "blog")
+	question := p.post(path+"/delete", "version", p.version(), "database", "shop id-shop", "confirm_name", "shop")
+	p.confirm(p.post(path+"/delete", "version", p.version(), "database", "shop id-shop", "confirm_name", "shop"))
+	jobs := p.jobs()
+	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, rpc.Failed("no", nil) })
+	const waits = "The deletion of the database shop was asked for already and has not ended yet, so nothing was done now."
+	for name, res := range map[string]response{
+		"the form":       p.post(path+"/delete", "version", p.version(), "database", "shop id-shop", "confirm_name", "shop"),
+		"the question":   p.confirm(question),
+		"a new password": p.post(path+"/password", "version", p.version(), "name", "shop", "id", "id-shop", "passwords", "3"),
+	} {
+		if res.StatusCode != 409 || !strings.Contains(res.text(), waits) {
+			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
+		}
+	}
+	if p.jobs() != jobs {
+		t.Error("it was queued twice")
+	}
+	// Another one can still be deleted: the agent decides once it answers.
+	if res := p.confirm(p.post(path+"/delete", "version", p.version(), "database", "blog id-blog", "confirm_name", "blog")); res.StatusCode != 303 || p.jobs() != jobs+1 {
+		t.Errorf("another one: %d", res.StatusCode)
+	}
+}

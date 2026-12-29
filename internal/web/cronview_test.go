@@ -63,7 +63,7 @@ func cronDoubts() (next, run map[reflect.Type]map[string]map[string]func(*cronPa
 			"Command":  {another + "Every day at 02:30. Command: rm <x>": job(func(s *api.CronJobStatus) { s.Command = "rm <x>" })},
 			"Enabled":  {another + "Every day at 02:30, disabled. Command: work": job(func(s *api.CronJobStatus) { s.Enabled = false })},
 			"Overlap":  {another + "Every day at 02:30, also while the previous run is still going. Command: work": job(func(s *api.CronJobStatus) { s.Overlap = true })},
-			"Runs":     nil, "Last": nil, "Skipped": nil, "Problem": nil, // see below
+			"Runs":     nil, "Last": nil, "Skipped": nil, "Problem": nil, "Missed": nil, "Before": nil, "Looked": nil, // see below
 		},
 		reflect.TypeFor[api.CronRun](): {"Start": nil, "End": nil, "ExitCode": nil, "Signal": nil, "Truncated": nil, "Error": nil, "Of": nil},
 	}
@@ -72,8 +72,13 @@ func cronDoubts() (next, run map[reflect.Type]map[string]map[string]func(*cronPa
 		reflect.TypeFor[api.CronJobStatus](): {
 			"Running": {"Running since 23 Dec 2026, 10:00 CET Stop": job(func(s *api.CronJobStatus) { s.Running, s.Runs, s.Last.End = true, 1, time.Time{} }),
 				"Starting The run before: Succeeded. Stop": job(func(s *api.CronJobStatus) { s.Running, s.Runs = true, 1 })},
-			"Runs":    {"An earlier run is still going. Stop all": job(func(s *api.CronJobStatus) { s.Runs = 1 })},
-			"Last":    {"No run recorded Run now": job(func(s *api.CronJobStatus) { s.Last = nil })},
+			"Runs": {"An earlier run is still going. Stop all": job(func(s *api.CronJobStatus) { s.Runs = 1 })},
+			"Last": {"No run recorded Run now": job(func(s *api.CronJobStatus) { s.Last = nil })},
+			"Missed": {"Due at 23 Dec 2026, 11:00 CET, no run recorded The last run that is recorded has succeeded: 23 Dec 2026, 10:00 CET, took 5 s. Run now": job(func(s *api.CronJobStatus) { s.Missed = s.Last.Start.Add(time.Hour) }),
+				"Due at 23 Dec 2026, 11:00 CET, no run recorded Run now":                                                                                job(func(s *api.CronJobStatus) { s.Missed, s.Last = s.Last.Start.Add(time.Hour), nil }),
+				"Failed with exit code 3 23 Dec 2026, 10:00 CET, took 5 s Warning: It was due again at 23 Dec 2026, 11:00 CET, and no run is recorded.": job(func(s *api.CronJobStatus) { s.Missed, s.Last.ExitCode = s.Last.Start.Add(time.Hour), 3 })},
+			"Before":  {"Succeeded 23 Dec 2026, 10:00 CET, took 5 s It was due again at 23 Dec 2026, 11:00 CET, and no run is recorded. Cron was started or": job(func(s *api.CronJobStatus) { s.Before = s.Last.Start.Add(time.Hour) })},
+			"Looked":  {"took 5 s It could not be found out whether it should have run again since then. Run now": job(func(s *api.CronJobStatus) { s.Looked = false })},
 			"Skipped": {"Warning: The start at 23 Dec 2026, 11:00 CET was left out": job(func(s *api.CronJobStatus) { s.Skipped = s.Last.Start.Add(time.Hour) })},
 			"Problem": {"Not certain 23 Dec 2026, 10:00 CET, took 5 s The last run that is recorded has succeeded, but a later one may not have run. Warning: The service of the job failed. Run now": job(func(s *api.CronJobStatus) { s.Problem = "the service of the job failed" })},
 			"ID":      nil, "Next": nil, "Schedule": nil, "Command": nil, "Enabled": nil, "Overlap": nil,
@@ -210,13 +215,20 @@ func TestTheWorstAboutACronJobIsNotHidden(t *testing.T) {
 		for _, running := range yes {
 			for _, problem := range []string{"", "The service failed."} {
 				for _, daemon := range []string{"", "cron does not run."} {
-					for _, timeless := range yes { // the zone is not known, or the clocks change on that day
+					for n := range 8 {
+						// timeless: the zone is not known, or the clocks change on that day.
+						timeless, due := n%2 == 1, []string{"", "missed", "not known", "before"}[n/2]
 						for _, differs := range yes {
 							for _, settled := range yes {
 								for _, site := range []string{"on", "off", "still on", "still off", "on, not told", "off, not told", "off, failed, not told"} {
 									for _, another := range yes {
-										what := fmt.Sprint(name, timeless, running, problem, daemon, differs, settled, site, another)
-										there := api.CronJobStatus{ID: 1, Schedule: "30 2 * * *", Command: "work", Enabled: true, Last: last, Problem: problem, Running: running}
+										what := fmt.Sprint(name, due, timeless, running, problem, daemon, differs, settled, site, another)
+										there := api.CronJobStatus{ID: 1, Schedule: "30 2 * * *", Command: "work", Enabled: true, Last: last, Problem: problem, Running: running, Looked: due != "not known"}
+										if due == "missed" {
+											there.Missed = at.Add(time.Hour)
+										} else if due == "before" {
+											there.Before = at.Add(time.Hour)
+										}
 										if running {
 											there.Runs = 1
 										}
@@ -238,7 +250,7 @@ func TestTheWorstAboutACronJobIsNotHidden(t *testing.T) {
 										tab.learn(state)
 										row := tab.Jobs[0]
 										outcome, next, notes := texts.InEnglish(row.Run.Outcome.Label), texts.InEnglish(row.Next), english(row.Run.Notes, row.Run.Now, row.Notes)
-										if green := name == "Succeeded" && !running && problem == ""; (row.Run.Outcome.Class == "status-green") != green {
+										if green := name == "Succeeded" && !running && problem == "" && due == ""; (row.Run.Outcome.Class == "status-green") != green {
 											t.Errorf("%s: %s", what, outcome)
 										}
 										going := running && last != nil && last.End.IsZero()
@@ -261,6 +273,10 @@ func TestTheWorstAboutACronJobIsNotHidden(t *testing.T) {
 											t.Errorf("%s: %v, %s", what, tab.Reapply(), notes)
 										}
 										seen[next]++
+										told := strings.Contains(outcome+notes, "no run recorded") || strings.Contains(notes, "no run is recorded")
+										if quiet := due == "before" || name == "Ended without a result"; !quiet && told != (due == "missed") {
+											t.Errorf("%s: %s, %s", what, outcome, notes)
+										}
 									}
 								}
 							}
