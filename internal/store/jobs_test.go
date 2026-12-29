@@ -4,6 +4,8 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -311,5 +313,46 @@ func TestTheTitleOfAJobHasAText(t *testing.T) {
 	site, err := s.CreateSite(t.Context(), staticSite(t, "a.example"), NewTitle("Create a.example", text), 0, time.UnixMilli(1000))
 	if err != nil || site.Job.Title != "Create a.example" || site.Job.TitleText != text {
 		t.Errorf("%+v, %v", site.Job, err)
+	}
+}
+
+// Of several at the same moment only one adds the job, and once it has ended there can be another one.
+func TestAJobThatIsAddedOnce(t *testing.T) {
+	s := openTemp(t)
+	add := func(payload string) (int64, bool) {
+		id, created, err := s.CreateTitledJobOnce(t.Context(), "x", Title("x"), []byte(payload), 0, testTime)
+		if err != nil {
+			t.Error(err)
+		}
+		return id, created
+	}
+	var added atomic.Int32
+	var all sync.WaitGroup
+	for range 16 {
+		all.Go(func() {
+			if _, created := add(`{"a":1}`); created {
+				added.Add(1)
+			}
+		})
+	}
+	all.Wait()
+	if n := added.Load(); n != 1 {
+		t.Errorf("%d were added", n)
+	}
+	first, created := add(`{"a":1}`)
+	if other, ok := add(`{"a":2}`); created || !ok || other == first {
+		t.Errorf("%d and %d, %t", first, other, ok)
+	}
+	if _, err := s.StartJob(t.Context(), first, testTime); err != nil {
+		t.Fatal(err)
+	}
+	if id, created := add(`{"a":1}`); created || id != first {
+		t.Errorf("while it runs: %d, %t", id, created)
+	}
+	if err := s.FinishJob(t.Context(), first, JobSucceeded, "", testTime); err != nil {
+		t.Fatal(err)
+	}
+	if id, created := add(`{"a":1}`); !created || id == first {
+		t.Errorf("after its end: %d, %t", id, created)
 	}
 }

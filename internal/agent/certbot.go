@@ -124,9 +124,15 @@ func (r *certificateRecord) succeeded() {
 	r.Tried, r.For, r.Failures, r.Error, r.Until = time.Time{}, nil, 0, "", time.Time{}
 }
 
-// isFor reports whether the last failure is about these names, in any order.
+// isFor reports whether the last failure is about these names. A save that changes them orders anyway. This is for the
+// loop, if that order had to wait for the DNS or for certbot.
 func (r *certificateRecord) isFor(names []string) bool {
-	return len(r.For) == 0 || slices.Equal(slices.Sorted(slices.Values(r.For)), slices.Sorted(slices.Values(names)))
+	return len(r.For) == 0 || sameNames(r.For, names)
+}
+
+// sameNames reports whether these are the same names, in any order.
+func sameNames(x, y []string) bool {
+	return slices.Equal(slices.Sorted(slices.Values(x)), slices.Sorted(slices.Values(y)))
 }
 
 // recordedDomains returns the domains that there are records of.

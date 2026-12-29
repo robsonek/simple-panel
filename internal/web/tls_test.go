@@ -185,6 +185,34 @@ func TestCheckAndOrderNow(t *testing.T) {
 	}
 }
 
+// Two clicks that overlap are one order: each that fails counts at Let's Encrypt.
+func TestOrdersAtTheSameMoment(t *testing.T) {
+	p := newTLSPanel(t)
+	site := p.staticSite("a.example")
+	action, before := sitePath(site)+"/tls/issue", p.jobs()
+	begin, answers := make(chan struct{}), make(chan response, 12)
+	for range cap(answers) {
+		go func() {
+			<-begin
+			answers <- p.post(action)
+		}()
+	}
+	close(begin)
+	job := ""
+	for range cap(answers) {
+		res := <-answers
+		if job == "" {
+			job = res.Header.Get("Location")
+		}
+		if res.StatusCode != 303 || job == "" || res.Header.Get("Location") != job {
+			t.Errorf("%d %q, and another one leads to %q", res.StatusCode, res.Header.Get("Location"), job)
+		}
+	}
+	if n := p.jobs() - before; n != 1 {
+		t.Errorf("%d orders", n)
+	}
+}
+
 func TestChooseTheMode(t *testing.T) {
 	p := newTLSPanel(t)
 	site := p.staticSite("a.example")

@@ -778,6 +778,17 @@ func TestARecordOfOrdersFromBefore(t *testing.T) {
 	s.time = s.time.Add(8 * time.Hour)
 	s.tendCertificates(t.Context())
 	s.wantOrders("it is over", "a.test")
+
+	// It does not say for which names it was. Whoever saves others has asked for a certificate all the same.
+	s.write(recordPath(spec.Domain), `{"Checked": "`+s.time.UTC().Format(time.RFC3339)+`", "Names": null, "Failures": 6, "Error": "no"}`)
+	s.reset()
+	spec.Access.HTTP3 = !spec.Access.HTTP3
+	s.apply(spec)
+	s.wantOrders("something else")
+	s.records["b.test"] = ownAddress
+	spec.Aliases = append(spec.Aliases, domain(t, "b.test"))
+	s.apply(spec)
+	s.wantOrders("other names", "a.test b.test")
 }
 
 // What the agent remembers about a site goes with it.

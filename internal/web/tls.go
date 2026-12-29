@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -334,18 +333,7 @@ func (s *server) orderCertificate(w http.ResponseWriter, r *http.Request) error 
 	if site.Status() == store.SiteWorking {
 		return siteBusy()
 	}
-	pending, err := s.Store.PendingJobs(r.Context(), api.OpTLSIssue)
-	if err != nil {
-		return err
-	}
-	for _, job := range pending {
-		var ref api.SiteRef
-		if json.Unmarshal(job.Payload, &ref) == nil && ref.Domain == site.Spec.Domain {
-			http.Redirect(w, r, fmt.Sprintf("/jobs/%d", job.ID), http.StatusSeeOther)
-			return nil
-		}
-	}
-	return s.startJob(w, r, api.OpTLSIssue, api.SiteRef{Domain: site.Spec.Domain}, texts.Of("titles.tls_check", "site", site.Spec.Domain))
+	return s.startJobOnce(w, r, api.OpTLSIssue, api.SiteRef{Domain: site.Spec.Domain}, texts.Of("titles.tls_check", "site", site.Spec.Domain))
 }
 
 // refuseTLSForm answers a form of the tab that cannot be used now. It returns
