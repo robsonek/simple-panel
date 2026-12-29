@@ -274,7 +274,7 @@ func installedPHP() api.PHPList {
 			"8.4": slices.Sorted(slices.Values(append([]string{"imagick"}, usual...))),
 			"8.5": usual,
 		},
-		Broken: []ident.PHPVersion{}, Outdated: map[string][]string{},
+		Broken: []ident.PHPVersion{}, Outdated: map[string][]string{}, GhostscriptKnown: true,
 	}
 }
 

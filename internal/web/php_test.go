@@ -34,7 +34,7 @@ func phpPanel(t *testing.T) *panel {
 				list.Versions = append(list.Versions, version(v))
 			}
 			list.Extensions = map[string][]string{"8.5": {"mysql", "sqlite3"}, "8.4": {"imagick", "mysql"}}
-			list.Outdated = map[string][]string{}
+			list.Outdated, list.GhostscriptKnown = map[string][]string{}, true
 			return list, nil
 		case api.OpServerStatus:
 			return api.ServerStatus{MemoryMB: 1967}, nil
@@ -67,7 +67,7 @@ func (r response) element(id string) response {
 func TestThePHPPageNamesTheExtensions(t *testing.T) {
 	page := phpPanel(t).get("/php")
 	wantText(t, "PHP 8.5", page.element("php-8.5"), "2 extensions", "apcu Keeps data", "Also there: mysql and sqlite3.", "All others can only be installed on the server. How to do that")
-	wantText(t, "PHP 8.4", page.element("php-8.4"), "2 extensions", "imagick Added Edits images", "Also there: mysql.")
+	wantText(t, "PHP 8.4", page.element("php-8.4"), "2 extensions", "imagick Installed Edits images with ImageMagick. WordPress recommends it, but does the same with GD, which is always there. Security holes are found in it again and again, so take care if a site accepts uploads.", "Also there: mysql.")
 	if !strings.Contains(page.body, `href="/docs/php#extensions"`) {
 		t.Error("no way to those that the panel cannot add")
 	}
@@ -150,10 +150,11 @@ func TestInstallAndRemovePHP(t *testing.T) {
 	if _, err := p.startOldest(); err != nil {
 		t.Fatal(err)
 	}
-	if row := p.get("/php").row("8.3"); !strings.Contains(row, "PHP 8.3 Installing Security") {
+	page = p.get("/php")
+	if row := page.row("8.3"); !strings.Contains(row, "PHP 8.3 Installing Security") {
 		t.Errorf("row %q", row)
 	}
-	wait := fmt.Sprintf("/php/wait?job=%d", job.ID)
+	wait := fmt.Sprintf("/php/wait?job=%d-running", job.ID)
 	if !strings.Contains(page.body, `hx-get="`+wait+`"`) {
 		t.Errorf("the page does not wait: %s", page.body)
 	}
@@ -554,7 +555,7 @@ func phpServer(t *testing.T, list *api.PHPList) *panel {
 }
 
 func TestWhatPeopleHaveToKnowAboutGhostscript(t *testing.T) {
-	list := &api.PHPList{Versions: []ident.PHPVersion{version("8.6")}, Extensions: map[string][]string{"8.6": {"mysql"}}}
+	list := &api.PHPList{Versions: []ident.PHPVersion{version("8.6")}, Extensions: map[string][]string{"8.6": {"mysql"}}, GhostscriptKnown: true}
 	p := phpServer(t, list)
 	const without, with = "It cannot read PDF files here", "Ghostscript is installed on this server"
 	add := func() response { return p.post("/php/extensions/add", "php", "8.6", "extension", "imagick") }
@@ -576,6 +577,18 @@ func TestWhatPeopleHaveToKnowAboutGhostscript(t *testing.T) {
 	list.Extensions["8.6"] = []string{"imagick"}
 	p.mu.Unlock()
 	wantText(t, "a version that has it", p.get("/php").element("php-8.6"), "Warning: 1 extension : PHP 8.6")
+	p.mu.Lock()
+	list.Ghostscript, list.GhostscriptKnown = false, false
+	p.mu.Unlock()
+	const unknown = "It is not known whether Ghostscript is on this server. If it is, ImageMagick runs it"
+	row := p.get("/php").row("8.6")
+	if question := add().text(); !strings.Contains(question, unknown) || strings.Contains(question, without) || !strings.Contains(row, "Warning: 1 extension") || !strings.Contains(row, unknown) {
+		t.Errorf("not known: %s, %s", question, row)
+	}
+	// It is about no other extension.
+	if strings.Count(row, "Ghostscript") != 1 || strings.Count(row, "Security holes") != 1 {
+		t.Errorf("%s", row)
+	}
 	p = phpServer(t, nil)
 	if res := add(); res.StatusCode != 503 {
 		t.Errorf("not known: %d %s", res.StatusCode, res.text())
