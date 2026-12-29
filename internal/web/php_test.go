@@ -467,6 +467,9 @@ func TestPHPExtensions(t *testing.T) {
 	jobs := p.jobs()
 	question := p.post("/php/extensions/add", "php", "8.4", "extension", "soap")
 	wantText(t, "question", question, "Add the extension", "adds the extension soap to PHP 8.4. soap: Talks to web services", "SSH sessions: a.example and b.example.", "restarted one after the other", "cron jobs, programs and SSH sessions")
+	if !strings.Contains(question.body, "<li><strong>soap:</strong> Talks to web services") {
+		t.Error("what the extension is does not stand out as a point")
+	}
 	if strings.Contains(question.text(), "other.example") || strings.Contains(question.text(), "accept uploads") || p.jobs() != jobs {
 		t.Errorf("%d jobs: %s", p.jobs(), question.text())
 	}
