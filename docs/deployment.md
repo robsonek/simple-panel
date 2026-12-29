@@ -113,7 +113,7 @@ vendor/bin/dep rollback
 vendor/bin/dep rollback -o rollback_candidate=3
 ```
 
-Going back does not undo what a deployment has changed in the database. If the old code cannot work with that, [restore the databases](backups.md#restoring-a-site) from the backup as well. What visitors have done since then is lost with that.
+Going back does not undo what a deployment has changed in the database. If the old code cannot work with that, [restore the databases](backups.md#restoring-a-site) from the backup as well. What visitors have done since that backup was made is lost with that.
 
 ## Why the reload comes last
 
@@ -124,7 +124,7 @@ PHP keeps the code of each file in its memory. Every release has new files, and 
 - **Requests that PHP is answering have up to 10 seconds to end.** New ones wait for that long. What takes longer is cut off.
 - **These requests still use the release from before.** So keep at least two releases. The example keeps five.
 - **A busy site can answer some requests with an error.** 128 requests can wait. With more than about 13 per second for PHP, that is not enough if one request needs the whole 10 seconds just then.
-- **If somebody has changed the PHP configuration of the site by hand,** running requests may be cut off at once. The tab **Overview** says whether that is so, and **Apply the settings again** ends it.
+- **If somebody has changed the PHP configuration of the site by hand,** running requests may be cut off at once. The tab **Overview** says whether that is so, and **Apply the settings again** ends it. What was changed there by hand is lost then, and no copy of it is kept.
 - **Programs finish their job first.** The deployment does not wait for that. A worker that is at a job of ten minutes does it with the release from before, and starts again after it with the newest one, also if you have deployed three times meanwhile. If your jobs take that long, keep enough releases, so that the one that it still uses is not deleted.
 - **Some programs may go on.** One without the tick at **Restart it for new code** [has nothing to do with the project](programs.md#a-program-that-deployments-leave-alone), and `simple-panel site reload` leaves it alone. One that is [paused](#a-deployment-that-has-to-stop-the-queue) stays so, and `simple-panel site reload` names it in a line of its own.
 - **It is only about PHP and programs.** It does not clear a cache of the project, and does not end cron jobs.

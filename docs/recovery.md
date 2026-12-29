@@ -1,6 +1,6 @@
 # Recovery
 
-Stay calm: a restore deletes no backup, and you can repeat every command here. Which of these do you have?
+Stay calm: a restore deletes no backup, and you can repeat every command here, unless its step says otherwise. Which of these do you have?
 
 - **[Only the remote storage and the recovery key](#only-the-remote-storage)** — the server is gone.
 - **[Only the old disk, or a copy of `/var/backups/simple-panel`](#only-the-old-disk)** — the server is gone, and there was no remote place.
@@ -22,7 +22,7 @@ You need the recovery key of the lost server, and the data of your storage: for 
 
    - It asks for the recovery key: enter that of the **lost** server. Capitals, spaces and dashes do not matter.
    - It asks whether to create a new repository: **stop with Ctrl-C.** The place is mistyped, because there are no backups. Run the command again with the right one.
-   - It says that a server has left a lock there: the old one was lost during a backup. Look whether that is the name of the old server, and enter `yes`.
+   - It says that a server has left a lock there, and names it. If that is the old server, it was lost during a backup: enter `yes`. If it is another one, stop with Ctrl-C: either the place is mistyped, or that server uses it as well. Two servers must never share a place, so turn the backups of the other one off first, and then run the command again. If the lock is damaged and names nobody, enter `yes` only if no other server uses this place.
    - For SFTP, it shows a new public key. Add it on the other side.
 
    At the end, it lists the sites that it has found, with the time of their last backups.
