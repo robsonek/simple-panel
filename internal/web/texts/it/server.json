@@ -147,7 +147,7 @@
   "mail_server": "Server di posta",
   "last_mail": "Ultima e-mail",
   "last_attempt": "Ultimo tentativo",
-  "none_yet": "Ancora nessuno",
+  "none_yet": "Ancora nessuna",
   "only_root": "Solo root può cambiarle. Sul server, `sudo simple-panel notify setup` le modifica, `notify test` invia un’e-mail di prova, e `notify off` interrompe le e-mail.",
   "audit_log": "Registro di controllo",
   "who_did_what": "Chi ha fatto che cosa",
