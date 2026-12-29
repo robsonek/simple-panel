@@ -1506,10 +1506,10 @@ func TestAQuestionThatNeedsACodeByNow(t *testing.T) {
 	// It is paused after the question was looked at once more.
 	p.tell(func() { p.state[0].State = api.ProgramRuns })
 	restart = p.change(p.get(own), own+"/restart")
-	inner, asked := p.agent, 0
+	inner, asked := p.agent, new(atomic.Int32) // two requests can be answered at the same time
 	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
 		if op == api.OpProgramsStatus {
-			if asked++; asked == 2 {
+			if asked.Add(1) == 2 {
 				p.tell(func() { p.state[0].State = api.ProgramPaused })
 			}
 		}
@@ -1521,10 +1521,10 @@ func TestAQuestionThatNeedsACodeByNow(t *testing.T) {
 	// The same for all of them.
 	p.tell(func() { p.state[0].State, p.state[0].StopMinutes = api.ProgramRuns, 99 })
 	all := p.change(p.get(path), path+"/apply")
-	asked = 0
+	asked.Store(0)
 	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
 		if op == api.OpProgramsStatus {
-			if asked++; asked == 2 {
+			if asked.Add(1) == 2 {
 				p.tell(func() { p.state[0].State = api.ProgramOff })
 			}
 		}
@@ -2425,10 +2425,10 @@ func TestAnotherTabChangesTheProgramsInBetween(t *testing.T) {
 	p = newProgramsPanel(t)
 	site, path := p.open()
 	question := p.change(p.get(path), path, "name", "queue", "command", "x")
-	inner, asked := p.agent, 0
+	inner, asked := p.agent, new(atomic.Int32) // two requests can be answered at the same time
 	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
 		if op == api.OpProgramsStatus {
-			if asked++; asked == 2 { // once for the question, and once for the change
+			if asked.Add(1) == 2 { // once for the question, and once for the change
 				if _, err := p.Store.UpdateSite(t.Context(), site.ID, site.Version(), func(spec *api.SiteSpec) { spec.Kind, spec.PHP = api.KindStatic, nil }, "x", 0, p.time); err != nil {
 					t.Error(err)
 				}

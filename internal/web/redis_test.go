@@ -755,8 +755,7 @@ func TestAnotherRedisThanTheOneThatWasShown(t *testing.T) {
 	// Between the question, which there was no reason for, and the job.
 	p.onServer(running(mainRedis, 256, false, 1))
 	page = p.get(path)
-	inner := p.agent
-	var asked atomic.Int32
+	inner, asked := p.agent, new(atomic.Int32) // two requests can be answered at the same time
 	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
 		answer, err := inner(op, req, progress)
 		if op == api.OpRedisStatus {
