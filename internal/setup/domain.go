@@ -52,7 +52,9 @@ func (s *Setup) SetDomain(ctx context.Context, name ident.Domain) error {
 	for _, url := range s.panelURLs() {
 		fmt.Fprintf(&b, "  %s/\n", url)
 	}
-	fmt.Fprintf(&b, "%s\n", s.proxyAdvice(ctx))
+	if advice := s.proxyAdvice(ctx); advice != "" {
+		fmt.Fprintln(&b, advice)
+	}
 	if pair.Leaf.Issuer.String() == pair.Leaf.Subject.String() {
 		fmt.Fprintf(&b, "Its certificate is self-signed, so the browser warns. Compare the SHA-256 fingerprint before you continue:\n  %s\n", agent.Fingerprint(pair.Leaf))
 	}

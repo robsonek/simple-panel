@@ -97,7 +97,7 @@ var inserted = []struct{ data, fields, why string }{
 	{"nginx.service", "Conf", constant},
 	{"panel.conf", "Domain", "an ident.Domain"},
 	{"panel.conf", "Ungated", "networks that netip has parsed"},
-	{"panel.conf", "Certificate AccessLog GateLog AllowListPattern Passwords Socket ACMEDir", constant},
+	{"panel.conf", "Certificate AccessLog GateLog CloudflareTrust AllowListPattern Passwords Socket ACMEDir", constant},
 	{"fail2ban-jails.conf", "AllPorts", "numbers"},
 	{"fail2ban-jails.conf", "GateLog PanelPort", constant},
 }

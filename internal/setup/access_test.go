@@ -208,7 +208,7 @@ func TestCommandsOfRootKnowTheAddressesThatAreNotAsked(t *testing.T) {
 	if err := h.ResetGate(t.Context()); err != nil || !strings.Contains(h.out.String(), "These are not asked for it:\n  192.0.2.7/32\n  2001:db8:1:2::/64\n") || !strings.Contains(h.loaded["nginx.service"], "192.0.2.7/32 off;") {
 		t.Errorf("%v\n%s", err, h.out)
 	}
-	if err := h.RemoveGate(t.Context()); err != nil || strings.Contains(h.read(agentSetupPath), "192.0.2.7") || strings.Contains(h.read(panelConf), "$panel_asks") {
+	if err := h.RemoveGate(t.Context()); err != nil || !strings.Contains(h.out.String(), "The list of addresses that were not asked for it is gone") || strings.Contains(h.read(agentSetupPath), "192.0.2.7") || strings.Contains(h.read(panelConf), "$panel_asks") {
 		t.Errorf("%v\n%s", err, h.read(panelConf))
 	}
 }

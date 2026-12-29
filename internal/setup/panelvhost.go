@@ -241,21 +241,20 @@ func serverAddress() (netip.Addr, error) {
 	return netip.Addr{}, errors.New("the server has no default route, so its address is not known")
 }
 
-// proxyAdvice says that the name of the panel must not lead to the proxy of Cloudflare,
-// which can also pass on port 8443, or returns "" if it has no name.
+// proxyAdvice says what it means that the name of the panel leads to the proxy of Cloudflare, or returns "".
+// nginx believes Cloudflare who the visitor is, see panel.conf.tmpl.
 func (s *Setup) proxyAdvice(ctx context.Context) string {
 	domain := s.record.Domain.String()
 	if domain == "" {
 		return ""
 	}
-	const why = "everybody would come from the addresses of Cloudflare, so the wrong passwords of strangers would block you as well, and \"simple-panel access allow\" with your address would keep you out"
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	addresses, _ := s.addresses(ctx, domain) // it need not have a DNS record yet
 	if slices.ContainsFunc(addresses, cloudflare.BuiltIn().Contains) {
-		return fmt.Sprintf("Warning: %s leads to the proxy of Cloudflare. Turn that off for this name (\"DNS only\"): %s.", domain, why)
+		return fmt.Sprintf("%s leads to the proxy of Cloudflare, which can read all that you send to the panel, also your password. If you do not want that, turn it off for this name (\"DNS only\").", domain)
 	}
-	return fmt.Sprintf("If the DNS of %s is at Cloudflare, leave its proxy off for this name (\"DNS only\"): %s.", domain, why)
+	return ""
 }
 
 // unknownAddress stands for the address of a server that has no default route now.
