@@ -54,7 +54,7 @@ unpack() {
 }
 
 run() {
-	local plan base names status=0 args=()
+	local plan base names ended status=0 args=()
 	mkdir -p "$1"
 	[ "${TESTS:-all}" = all ] || read -r -a args <<<"$TESTS"
 	plan=$(go run ./test/vm/shares -of "$SHARES" -number "$SHARE" ${args[@]+"${args[@]}"})
@@ -62,14 +62,17 @@ run() {
 	export SP_VM_OUT=$1 SP_VM_RESULTS=$1/results-$SHARE.txt
 	while read -r base names; do
 		[ -n "$names" ] || continue
-		RUN=$names BASE=$base JOBS=2 test/vm/run.sh test </dev/null || status=1
+		ended=0
+		RUN=$names BASE=$base JOBS=2 test/vm/run.sh test </dev/null || ended=$?
+		[ "$ended" -eq 0 ] || status=1
+		# A VM is left that takes memory and processors. The tests that do not run now have no result, which the last job
+		# of the workflow finds.
+		[ "$ended" -ne 3 ] || {
+			echo "A VM could not be deleted, so this share ends here."
+			break
+		}
 	done <<<"$plan"
-	# Of a test that has failed, its output, its logs and the journal of its VM. Nothing else is worth keeping.
-	local journal
-	find "$1" -name '*.log' -print | while read -r journal; do
-		journal=${journal%.log}
-		[ -e "$journal.journal" ] || rm -f "$journal".*
-	done
+	# run.sh has kept what belongs to the tests that have failed. The programs and packages are large, and can be built.
 	find "$1" -type f ! -name '*.txt' ! -name '*.log' ! -name '*.out' ! -name '*.journal' ! -name '*.serial' ! -name '*.qemu' ! -name '*.note' -delete
 	return "$status"
 }

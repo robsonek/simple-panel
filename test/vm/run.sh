@@ -17,7 +17,8 @@
 # SP_VM_NEWEST  the release that TestUpgradeFromTheNewestRelease begins with, for example 0.5.0: that of
 #               "run.sh newest" by default. With "none" that test is left out, for a first release
 # SP_VM_RESULTS  a file that gets a line for each test: its name, ok or FAIL, and its seconds. With it, all
-#                tests run, also after a failure: the VM leaves its journal next to the log and is deleted
+#                tests run, also after a failure: the VM leaves its journal next to the log and is deleted. What
+#                belongs to a test that has passed is deleted as well
 #
 # The clone gets cmd/simple-panel as /usr/bin/simple-panel; tests run as root.
 # For tests of the package and of the setup, see needs_packages, it also gets two
@@ -33,6 +34,8 @@
 # $handover_file.
 # A clone is deleted when its test passes and kept when it fails. This script
 # never deletes any instance other than the sp-test-* clones it created.
+#
+# The exit status is 3 if a clone could not be deleted, so that nobody starts more of them, and 1 for any other failure.
 #
 # The VMs have the architecture of this machine: arm64 on a Mac, arm64 or amd64 on Linux.
 #
@@ -537,7 +540,10 @@ timed_in_clone() {
 	local result=ok status=0 began=$SECONDS name=${3#^}
 	run_in_clone "$@" || result=FAIL status=$?
 	[ ! -e "$4/$2.note" ] || cat "$4/$2.note"
-	[ -z "${SP_VM_RESULTS:-}" ] || echo "${name%\$} $result $((SECONDS - began))" >>"$SP_VM_RESULTS"
+	if [ -n "${SP_VM_RESULTS:-}" ]; then
+		echo "${name%\$} $result $((SECONDS - began))" >>"$SP_VM_RESULTS"
+		[ "$result" != ok ] || rm -f "$4/$2.log" "$4/$2.out" "$4/$2.note" "$4/$2.handover"
+	fi
 	return "$status"
 }
 
@@ -676,6 +682,7 @@ run_tests() {
 
 	if [ "$failed" -ne 0 ]; then
 		[ $# -eq 0 ] || echo "Not run after the failure: $*"
+		[ -z "$left" ] || exit 3
 		exit 1
 	fi
 	rm -rf "$build"

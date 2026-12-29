@@ -5,6 +5,7 @@ package vm
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -28,6 +29,7 @@ case "$*" in
 "list "*.Status*) echo Stopped ;;
 "list "*.Arch*) echo aarch64 ;;
 "list "*) echo sp-base ;;
+"clone "*) [ ! -e "$FAKE_DIR/unclonable" ] || { echo "no space left"; exit 1; } ;;
 "delete "*) [ ! -e "$FAKE_DIR/undeletable" ] ;;
 "start "*) [ ! -s "$FAKE_DIR/unstartable" ] || { cat "$FAKE_DIR/unstartable" >&2; rm "$FAKE_DIR/unstartable"; exit 1; } ;;
 *journalctl*) echo "what has happened" ;;
@@ -203,14 +205,83 @@ func TestRunScriptGoesOnForAListOfResults(t *testing.T) {
 	if err != nil || len(journals) != 2 {
 		t.Fatalf("%q, %v", journals, err)
 	}
+	if status == 3 {
+		t.Error("the status says that a VM is left")
+	}
+	// Only those that have failed leave something.
+	if logs, err := filepath.Glob(dir + "/*/*.log"); err != nil || len(logs) != 2 {
+		t.Errorf("%q, %v", logs, err)
+	}
+	if outs, err := filepath.Glob(dir + "/*/*.out"); err != nil || len(outs) != 2 {
+		t.Errorf("%q, %v", outs, err)
+	}
 	if data, err := os.ReadFile(journals[0]); err != nil || string(data) != "what has happened\n" {
 		t.Errorf("%q, %v", data, err)
 	}
 
 	// Two tests that do not end their VMs are as many as there may be.
-	out, _, calls = runScript(t, "2", "TestA TestB TestC TestD", true, "SP_VM_RESULTS="+results, "SP_VM_OUT="+dir)
-	if clones := strings.Count(calls, "clone "); clones != 2 {
-		t.Errorf("%d VMs were started, although none could be deleted:\n%s", clones, out)
+	dir = t.TempDir()
+	out, status, calls = runScript(t, "2", "TestA TestB TestC TestD", true, "SP_VM_RESULTS="+results, "SP_VM_OUT="+dir)
+	if clones := strings.Count(calls, "clone "); clones != 2 || status != 3 {
+		t.Errorf("status %d, and %d VMs were started, although none could be deleted:\n%s", status, clones, out)
+	}
+	if logs, err := filepath.Glob(dir + "/*/*.log"); err != nil || len(logs) != 2 {
+		t.Errorf("the logs of the VMs that are left: %q, %v", logs, err)
+	}
+
+	// One that could not even be cloned has no journal, and its log says why.
+	fakes, dir := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(fakes, "unclonable"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, status, _ = runScriptIn(t, fakes, "1", "TestA", false, "SP_VM_RESULTS="+results, "SP_VM_OUT="+dir)
+	logs, err := filepath.Glob(dir + "/*/*.log")
+	if err != nil || len(logs) != 1 || status != 1 {
+		t.Fatalf("status %d, %q, %v\n%s", status, logs, err, out)
+	}
+	if data, err := os.ReadFile(logs[0]); err != nil || !strings.Contains(string(data), "no space left") {
+		t.Errorf("%q, %v", data, err)
+	}
+}
+
+// A share of github.sh has tests for both bases. If a VM is left, the second ones must not come on top of it.
+func TestAShareEndsIfAVMIsLeft(t *testing.T) {
+	for status, want := range map[string]string{"0": "clean web ", "1": "clean web ", "3": "clean "} {
+		dir := t.TempDir()
+		write := func(name, content string) {
+			t.Helper()
+			path := filepath.Join(dir, name)
+			if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), sysruntest.WriteProgram(path, []byte(content), 0o755)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		script, err := os.ReadFile("github.sh")
+		if err != nil {
+			t.Fatal(err)
+		}
+		write("repo/test/vm/github.sh", string(script))
+		write("repo/test/vm/run.sh", `#!/bin/sh
+printf '%s ' "$BASE" >>"$FAKE_DIR/bases"
+mkdir -p "$SP_VM_OUT/1" && echo why >"$SP_VM_OUT/1/$BASE.log" && echo large >"$SP_VM_OUT/1/vm.test"
+exit "$STATUS"
+`)
+		write("bin/go", "#!/bin/sh\nprintf 'clean ^TestA$\\nweb ^TestB$\\n'\n")
+		out := filepath.Join(dir, "out")
+		cmd := exec.Command(filepath.Join(dir, "repo/test/vm/github.sh"), "run", out)
+		cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"), "FAKE_DIR="+dir, "STATUS="+status, "SHARES=1", "SHARE=1", "TESTS=all")
+		said, err := cmd.CombinedOutput()
+		if (err == nil) != (status == "0") {
+			t.Errorf("run.sh ends with %s: %v\n%s", status, err, said)
+		}
+		if bases, err := os.ReadFile(filepath.Join(dir, "bases")); err != nil || string(bases) != want {
+			t.Errorf("run.sh ends with %s: it ran for %q, %v, want %q", status, bases, err, want)
+		}
+		if _, err := os.Stat(filepath.Join(out, "1/clean.log")); err != nil {
+			t.Error(err)
+		}
+		if _, err := os.Stat(filepath.Join(out, "1/vm.test")); err == nil {
+			t.Error("the program stays")
+		}
 	}
 }
 
