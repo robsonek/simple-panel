@@ -114,15 +114,21 @@ func startsAlone(unit map[string]string) bool {
 	return unit["LoadState"] != "masked" && unit["UnitFileState"] == "enabled"
 }
 
+// unixTime reads a time as showUnits asks for it. It returns zero if there is none.
+func unixTime(value string) time.Time {
+	if seconds, err := strconv.ParseInt(strings.TrimPrefix(value, "@"), 10, 64); err == nil && seconds > 0 {
+		return time.Unix(seconds, 0).UTC()
+	}
+	return time.Time{}
+}
+
 func serviceState(unit map[string]string) (state string, since time.Time) {
 	u := unitState{active: unit["ActiveState"], sub: unit["SubState"]}
 	changed := "StateChangeTimestamp"
 	if u.running() {
 		changed = "ActiveEnterTimestamp" // the other one is also that of a reload
 	}
-	if seconds, err := strconv.ParseInt(strings.TrimPrefix(unit[changed], "@"), 10, 64); err == nil && seconds > 0 {
-		since = time.Unix(seconds, 0).UTC()
-	}
+	since = unixTime(unit[changed])
 	switch off := unit["UnitFileState"] == "disabled" || unit["LoadState"] == "masked"; {
 	case unit == nil || unit["LoadState"] == "not-found":
 		return api.ServiceMissing, time.Time{}
