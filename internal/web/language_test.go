@@ -1,12 +1,15 @@
 package web
 
 import (
+	"context"
+	"crypto/rand"
 	"errors"
 	"html/template"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
@@ -504,6 +508,57 @@ func TestTheLanguageDoesNotChangeAllTheTime(t *testing.T) {
 	}
 	if status := choose(other.Tag); status != http.StatusTooManyRequests {
 		t.Errorf("and one more at once: %d", status)
+	}
+}
+
+// Only what was stored counts, and several requests at the same time store no more than the limit.
+func TestAChangeOfTheLanguageThatFails(t *testing.T) {
+	p, other := inTwoLanguages(t)
+	p.now = func() time.Time { return p.time }
+	send := func(ctx context.Context, tag string) int {
+		r := httptest.NewRequestWithContext(ctx, "POST", "/account/language", strings.NewReader(url.Values{"language": {tag}}.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.AddCookie(p.cookie)
+		w := httptest.NewRecorder()
+		p.ServeHTTP(w, r)
+		return w.Code
+	}
+	session := p.session()
+	broken, err := store.Open(filepath.Join(t.TempDir(), "panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken.Close()
+	usual := p.Auth
+	for range 2 * maxLanguageChanges {
+		// The session is known, and then nothing can be stored.
+		r := httptest.NewRequestWithContext(t.Context(), "POST", "/account/language", nil)
+		r.PostForm = url.Values{"language": {other.Tag}}
+		r = r.WithContext(context.WithValue(r.Context(), visitKey{}, &visit{session: session, spoken: p.languages[0].ready()}))
+		p.Auth = auth.NewWeak(broken, p.now, rand.Reader)
+		if err := p.changeLanguage(httptest.NewRecorder(), r); err == nil {
+			t.Fatal("it was stored in a database that is closed")
+		}
+	}
+	p.Auth = usual
+	if left := len(p.languageChanges.times[session.UserID]); left != 0 {
+		t.Errorf("%d changes count that were not stored", left)
+	}
+
+	codes := make([]int, 4*maxLanguageChanges)
+	var all sync.WaitGroup
+	for i := range codes {
+		all.Go(func() { codes[i] = send(t.Context(), other.Tag) })
+	}
+	all.Wait()
+	stored := 0
+	for _, entry := range p.audited() {
+		if strings.Contains(entry, "account.language") {
+			stored++
+		}
+	}
+	if stored < 1 || stored > maxLanguageChanges || len(p.languageChanges.times[session.UserID]) != stored {
+		t.Errorf("%d were stored at the same time, and %d count: %v", stored, len(p.languageChanges.times[session.UserID]), codes)
 	}
 }
 
