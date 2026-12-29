@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
@@ -198,31 +199,43 @@ func (h *health) notes(firewall firewallFact, now time.Time) []warning {
 	}
 	toFirewall := texts.Of("warnings.go_to_firewall")
 	note(firewall.Differs, warning{Key: noKey, Kind: "danger", Title: texts.Of("dashboard.firewall_differs"), Text: texts.Of("dashboard.firewall_differs_text"), Path: "/firewall", Link: toFirewall})
-	note(len(firewall.Closed) > 0, warning{Key: noKey, Kind: kindLook, Title: texts.Of("dashboard.ports_closed", "n", len(firewall.Closed)), Text: texts.Lines(firewall.Closed...), Path: "/firewall", Link: toFirewall})
+	title := texts.Of("dashboard.ports_closed", "n", len(firewall.Closed))
+	if firewall.Partly {
+		title = texts.Of("dashboard.ports_partly", "n", len(firewall.Closed))
+	}
+	note(len(firewall.Closed) > 0, warning{Key: noKey, Kind: kindLook, Title: title, Text: texts.Lines(firewall.Closed...), Path: "/firewall", Link: toFirewall})
 	if h.Backups == nil || !h.Backups.Ready {
 		return notes
 	}
 	if unsaved := h.unsavedSites(now); len(unsaved) > 0 {
-		note(true, warning{Key: noKey, Kind: "danger", Names: unsaved, Title: texts.Of("backups.bar_sites", "n", len(unsaved), "site", unsaved[0]), Text: texts.Of("backups.saved_nowhere"), Path: "/backups", Link: goToBackups})
+		text := texts.Of("backups.saved_nowhere")
+		if len(unsaved) > 1 { // the title has one of them
+			text = texts.Sentences(text, texts.Of("warnings.about_sites", "names", andOthers(unsaved, namedSites)))
+		}
+		note(true, warning{Key: noKey, Kind: "danger", Names: unsaved, Title: texts.Of("backups.bar_sites", "n", len(unsaved), "site", unsaved[0]), Text: text, Path: "/backups", Link: goToBackups})
 	}
 	odd, sites := h.oddBackups(now)
 	note(len(odd) > 0, warning{Key: noKey, Kind: "warning", Names: sites, Title: texts.Of("dashboard.backups_odd"), Text: texts.Lines(odd...), Path: "/backups", Link: goToBackups})
 	return notes
 }
 
-// reported reports whether a problem of the report says that a site is not saved: that it has failed, that nothing of it is
-// left to save, or that a whole place has failed.
-func (h *health) reported(site string) bool {
-	return h.worstAbout(func(w warning) bool {
-		return w.Key != noKey && (w.Site == site || strings.HasPrefix(w.Key, "backup-") && slices.Contains(w.Names, site))
+// saidToFail reports whether a warning says that a site is not saved: that it has failed, that a whole place has, or that nothing
+// of it is left to save.
+func (h *health) saidToFail(domain ident.Domain) bool {
+	return h.hasNothingToSave(domain) || h.worstAbout(func(w warning) bool {
+		return w.Key != noKey && strings.HasPrefix(w.Key, "backup-") && slices.Contains(w.Names, domain.String())
 	}) != ""
 }
 
-// unsavedSites are those of which no place has a recent backup, although no attempt has failed.
+// unsavedSites are those of which no place has a recent backup, but for those of which a warning says just that. That something
+// else is wrong with the site, or that a whole place has failed, is another thing.
 func (h *health) unsavedSites(now time.Time) (names []string) {
 	rows, _ := h.troubledSites(now)
 	for _, row := range rows {
-		if row.Danger && !h.reported(row.Name) {
+		said := h.worstAbout(func(w warning) bool {
+			return w.Key == "backup-failed" && !h.aboutPlace(w) && slices.Contains(w.Names, row.Name)
+		}) == "danger"
+		if domain, err := ident.ParseDomain(row.Name); row.Danger && !said && !(err == nil && h.hasNothingToSave(domain)) {
 			names = append(names, row.Name)
 		}
 	}
@@ -248,7 +261,7 @@ func (h *health) oddBackups(now time.Time) (lines []texts.Text, sites []string) 
 			name := one.Domain.String()
 			words = nil
 			for _, state := range h.ownStates(p, one, now) {
-				if !(state.Failed && h.reported(name)) && !state.CutOff { // the word of the place says that for all of them
+				if !(state.Failed && h.saidToFail(one.Domain)) && !state.CutOff { // the word of the place says that for all of them
 					words = append(words, state.Label.(texts.Text))
 				}
 			}
@@ -453,7 +466,8 @@ type firewallFact struct {
 	Odd     string       // the same
 	Look    bool         // it is on, but something there is not as usual
 	Differs bool         // it does not have the rules of the panel
-	Closed  []texts.Text // the ports of the server that nobody reaches, with the reason
+	Closed  []texts.Text // the ports of the server that nobody reaches, or only one kind of address, with the reason
+	Partly  bool         // one of these is open for one kind of address
 }
 
 func (h *health) firewallFact(rules store.FirewallRules) firewallFact {
@@ -462,18 +476,21 @@ func (h *health) firewallFact(rules store.FirewallRules) firewallFact {
 	}
 	view := newFirewallView(*h.Firewall, nil, rules)
 	var closed []texts.Text
+	partly := false
 	if view.On() {
 		for _, port := range h.Firewall.Fixed {
-			if port.Open || port.Limited != "" { // that only some reach one can be on purpose
+			// That only some addresses reach a port can be on purpose, and nobody needs HTTP/3: without it, browsers take HTTP/2.
+			if port.Open || port.Limited != "" || port.Purpose == "Websites with HTTP/3" {
 				continue
 			}
+			partly = partly || port.Only != ""
 			row := fixedRow(*h.Firewall, port)
 			line := texts.Of("dashboard.port_closed", "port", row.Name, "purpose", purposeOf(port), "state", row.State.Label.(texts.Text))
 			closed = append(closed, texts.Sentences(slices.Concat([]texts.Text{line}, row.Says)...))
 		}
 	}
 	underWay := view.Pending != nil && len(view.Doubts) == 1 // which is all that is not as usual
-	fact := firewallFact{State: view.Now.Label.(texts.Text), Look: view.On() && !view.Calm && !underWay, Differs: view.On() && (view.Failed != nil || view.Lacking), Closed: closed}
+	fact := firewallFact{State: view.Now.Label.(texts.Text), Look: view.On() && !view.Calm && !underWay, Differs: view.On() && (view.Failed != nil || view.Lacking), Closed: closed, Partly: partly}
 	switch {
 	case view.Now.Class == "status-red" || fact.Differs:
 		fact.Odd = "danger"
