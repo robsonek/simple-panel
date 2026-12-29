@@ -241,7 +241,7 @@ func (s *server) wantedRestore(w http.ResponseWriter, r *http.Request) (want sit
 	}
 	check, err := s.checkSites(ctx)
 	if err != nil || check.Sites == nil {
-		return want, false, &statusError{http.StatusServiceUnavailable, "It is not known right now whether the server has this site, so nothing was done. Try again in a moment."}
+		return want, false, &statusError{http.StatusServiceUnavailable, texts.Of("sites_settings.maybe_there")}
 	}
 	if !s.absent(ctx, domain) {
 		return refuse(http.StatusConflict, texts.Of("backups_restore.is_here"), nil)
@@ -273,30 +273,30 @@ func (s *server) wantedRestore(w http.ResponseWriter, r *http.Request) (want sit
 
 // prepareSiteRestore checks everything about the restore of a site that is not on the server,
 // except the code.
-func (s *server) prepareSiteRestore(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareSiteRestore(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	want, ok, err := s.wantedRestore(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	patient(w, s.backupTimeout+15*time.Second)
-	return want.question(s.restoredNetwork(r.Context(), want, r.PostForm, whyNotClosed(s.serverNow(r.Context())))), true, nil
+	return want.question(s.restoredNetwork(r.Context(), want, r.PostForm, notClosable(s.serverNow(r.Context())))), true, nil
 }
 
 // question says what comes back. Of what is in the backup, only the network is known here, which has lines of its own, so it
 // says what can be.
-func (want siteRestore) question(network []string) string {
-	lines := []string{
-		inQuestion(texts.Of("backups_restore.ask", "site", want.Site, "backup", want.backup.label())),
-		point(texts.Of("backups_restore.ask_comes_back")),
-		point(texts.Of("backups_restore.ask_redis")),
-		point(texts.Of("backups_restore.ask_runs")),
-		point(texts.Of("backups_restore.ask_gets_in")),
+func (want siteRestore) question(network []texts.Text) texts.Text {
+	lines := []texts.Text{
+		texts.Of("backups_restore.ask", "site", want.Site, "backup", want.backup.label()),
+		texts.Point(texts.Of("backups_restore.ask_comes_back")),
+		texts.Point(texts.Of("backups_restore.ask_redis")),
+		texts.Point(texts.Of("backups_restore.ask_runs")),
+		texts.Point(texts.Of("backups_restore.ask_gets_in")),
 	}
 	lines = append(lines, network...)
 	if want.site != nil {
-		lines = append(lines, point(texts.Of("backups_restore.ask_replaced")))
+		lines = append(lines, texts.Point(texts.Of("backups_restore.ask_replaced")))
 	}
-	return strings.Join(append(lines, inQuestion(texts.Of("backups_restore.ask_end"))), "\n")
+	return texts.Lines(append(lines, texts.Of("backups_restore.ask_end"))...)
 }
 
 // restoreSite runs after prepareSiteRestore and with a valid code.
@@ -305,22 +305,22 @@ func (s *server) restoreSite(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	title := fmt.Sprintf("Restore %s from the backup %s of %s", want.Site, want.backup.Short(), backupTime(want.backup.Time))
+	title := texts.Of("titles.restore_site", "site", want.Site, "backup", want.backup.Short(), "time", want.backup.Time)
 	if want.site == nil {
 		return s.restoreUnlisted(w, r, want, title)
 	}
-	site, err := s.Store.RestoreSite(r.Context(), want.site.ID, versionOf(r), want.SiteRestore, title, visitOf(r).session.UserID, time.Now())
+	site, err := s.Store.RestoreSite(r.Context(), want.site.ID, versionOf(r), want.SiteRestore, titled(title), visitOf(r).session.UserID, time.Now())
 	if errors.Is(err, store.ErrSiteChanged) { // a moment ago
-		return &statusError{http.StatusConflict, sentence(store.ErrSiteChanged) + " Nothing was restored. Open the site again."}
+		return &statusError{http.StatusConflict, texts.Of("error.site_changed_not_restored")}
 	}
 	return s.siteJob(w, r, api.OpSiteRestore, title, site, err)
 }
 
 // restoreUnlisted queues the restore of a site that the panel does not list, unless somebody has
 // created one with this name, or restored it, a moment ago.
-func (s *server) restoreUnlisted(w http.ResponseWriter, r *http.Request, want siteRestore, title string) error {
+func (s *server) restoreUnlisted(w http.ResponseWriter, r *http.Request, want siteRestore, title texts.Text) error {
 	session := visitOf(r).session
-	id, err := s.Store.RestoreUnlisted(r.Context(), want.SiteRestore, title, session.UserID, time.Now())
+	id, err := s.Store.RestoreUnlisted(r.Context(), want.SiteRestore, titled(title), session.UserID, time.Now())
 	var taken *store.ErrDomainTaken
 	switch {
 	case errors.As(err, &taken) && taken.Restoring:
@@ -328,7 +328,7 @@ func (s *server) restoreUnlisted(w http.ResponseWriter, r *http.Request, want si
 	case errors.As(err, &taken):
 		return s.renderRestorePage(w, r, http.StatusConflict, want.Site, nil, nameTaken(taken))
 	case err != nil:
-		s.audit(r, session.Login, api.OpSiteRestore, title, "not queued")
+		s.audit(r, session.Login, api.OpSiteRestore, texts.InEnglish(title), "not queued")
 		return err
 	}
 	s.Queue.Wake()
@@ -370,8 +370,8 @@ func awaitsSettings(site store.Site) bool {
 // withoutSettings says why nothing about a site can be changed that has come back from a backup, but
 // whose settings here are still those from before.
 func withoutSettings(ctx context.Context, domain ident.Domain) texts.Text {
-	if name := nameInTheWay(ctx, domain); name != nil {
-		return texts.Of("site_blocks.no_settings_name", "name", name)
+	if taken := nameInTheWay(ctx, domain); taken != nil {
+		return texts.Sentences(texts.Of("site_blocks.no_settings_name", "name", ownerOf(taken)), whatHelps(taken))
 	}
 	return texts.Of("site_blocks.no_settings")
 }
@@ -379,21 +379,33 @@ func withoutSettings(ctx context.Context, domain ident.Domain) texts.Text {
 // notTaken says why the panel shows settings for a site that was to be created which are not those
 // of the server, or returns nil. Nothing can be applied then: the agent refuses it.
 func notTaken(ctx context.Context, site store.Site) texts.Text {
-	name := nameInTheWay(ctx, site.Spec.Domain)
-	if !notCreated(site) || name == nil {
+	taken := nameInTheWay(ctx, site.Spec.Domain)
+	if !notCreated(site) || taken == nil {
 		return nil
 	}
-	return texts.Of("site_blocks.not_taken", "name", name)
+	return texts.Sentences(texts.Of("site_blocks.not_taken", "name", ownerOf(taken)), whatHelps(taken))
 }
 
 // nameInTheWay says which name has kept importSites from taking over the settings of a site, and to whom it belongs, or
 // returns nil.
-func nameInTheWay(ctx context.Context, domain ident.Domain) texts.Text {
+func nameInTheWay(ctx context.Context, domain ident.Domain) *store.ErrDomainTaken {
 	var taken *store.ErrDomainTaken
 	if v, ok := ctx.Value(visitKey{}).(*visit); !ok || !errors.As(v.notTakenOver[domain], &taken) {
 		return nil
 	}
-	return ownerOf(taken)
+	return taken
+}
+
+// whatHelps says what frees the name that another site has. It names that site: whoever deletes the one that he looks at loses
+// what he has just brought back.
+func whatHelps(taken *store.ErrDomainTaken) texts.Text {
+	switch {
+	case taken.Restoring:
+		return texts.Of("site_blocks.name_wait")
+	case taken.Given:
+		return texts.Of("site_blocks.name_let_go", "site", taken.Owner)
+	}
+	return texts.Of("site_blocks.name_take_away", "site", taken.Owner)
 }
 
 // ownerOf says why a site cannot have a name: who has it.

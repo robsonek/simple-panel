@@ -1,0 +1,23 @@
+{
+  "all": "Tous les programmes de ce site",
+  "title": "Programme {name}",
+  "title_unlisted": "Programme {name}, seulement sur le serveur",
+  "not_deleted": "Il devait être supprimé, mais cela n’a pas fonctionné : il continue donc peut-être de tourner. Supprimez-le de nouveau.",
+  "unlisted": "Ce programme n’est pas dans la liste du panneau, par exemple parce que le panneau a été réinstallé. Reprenez-le ci-dessous pour le modifier ici, ou supprimez-le.",
+  "differs_form": "Les paramètres ci-dessous sont ceux du serveur, et enregistrer les garde. **Réappliquer tous les programmes** rétablit ceux du panneau.",
+  "restart": "Redémarrer",
+  "output": "Sortie",
+  "output_file": "La ligne la plus récente est la dernière. Le serveur garde les 10 à 20 derniers Mo dans `{file}`. L’utilisateur de ce site peut le lire par [SFTP](ssh).",
+  "output_unknown": "Elle n’a pas pu être lue.",
+  "output_none": "Il n’y en a pas, car le serveur n’a pas ce programme.",
+  "change": "Modifier",
+  "change_title": "Modifier",
+  "settings": "Paramètres",
+  "settings_on": {"one": "Activé, avec {n} minute pour finir son travail", "many": "Activé, avec {n} de minutes pour finir son travail", "other": "Activé, avec {n} minutes pour finir son travail"},
+  "settings_off": {"one": "Désactivé, avec {n} minute pour finir son travail", "many": "Désactivé, avec {n} de minutes pour finir son travail", "other": "Désactivé, avec {n} minutes pour finir son travail"},
+  "take_over": "Reprendre",
+  "save": "Enregistrer",
+  "save_hint": "Si cela démarre une commande qui ne tourne pas en ce moment, vous confirmez l’étape suivante avec un code.",
+  "delete": "Supprimer",
+  "delete_what": "Avec son journal"
+}

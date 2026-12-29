@@ -1,0 +1,13 @@
+{
+  "title": "Anmelden",
+  "with_passkey": "Mit Passkey anmelden",
+  "login": "Benutzername",
+  "password": "Passwort",
+  "code_hint": "Aus Ihrer Authenticator-App oder einer Ihrer Wiederherstellungscodes.",
+  "sign_in": "Anmelden",
+  "passkeys_elsewhere": "Passkeys funktionieren nur unter der Domain des Panels, unter der sie erstellt wurden, und nicht hier.",
+  "wrong": "Benutzername, Passwort oder Code ist falsch.",
+  "passkey_refused": "Das Panel nimmt diesen Passkey nicht an. Falls er aus Ihrem Konto entfernt wurde, löschen Sie ihn auch in Ihrem Passwortmanager.",
+  "refused": "{reason} Nach fünf Fehlversuchen innerhalb von zehn Minuten kann der Server das Panel für Ihre Adresse eine Stunde lang sperren. SSH bleibt offen.",
+  "too_many": "Das wurde nicht geprüft, weil zuvor zu viele Versuche fehlgeschlagen sind. Versuchen Sie es in 15 Minuten noch einmal. Falls das Panel Ihnen nicht mehr antwortet, antwortet es Ihrer Adresse innerhalb einer Stunde wieder."
+}

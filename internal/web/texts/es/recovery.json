@@ -1,0 +1,8 @@
+{
+  "title": "Guarda tus códigos de recuperación",
+  "what_for": "Tu cuenta está lista. Si pierdes tu aplicación de autenticación, estos códigos te permiten entrar: cada uno funciona una sola vez, en lugar de un código de la aplicación.",
+  "only_now": "**Solo se muestran ahora.** Guárdalos en un gestor de contraseñas o imprímelos antes de salir de esta página.",
+  "copy": "Copiar todos los códigos",
+  "next_code": "**Antes de iniciar sesión:** el código que acabas de escribir no se puede volver a usar. Espera hasta que la aplicación muestre el siguiente, hasta 30 segundos.",
+  "done": "Ya guardé los códigos, ir a iniciar sesión"
+}

@@ -1,0 +1,12 @@
+{
+  "title": "Vorgänge",
+  "caption": "Letzte Vorgänge, die neuesten zuerst",
+  "job": "Vorgang",
+  "status": "Status",
+  "started_by": "Gestartet von",
+  "added": "Hinzugefügt",
+  "panel": "Panel",
+  "no_agent": "Das Panel erreicht seinen Agenten nicht, den Dienst, der die Änderungen auf diesem Server ausführt. Deshalb beginnt kein Vorgang. Falls das länger als eine Minute dauert, prüfen Sie den Dienst auf dem Server:",
+  "only_the_last": {"one": "Nur der letzte Vorgang ist aufgeführt.", "other": "Nur die letzten {n} Vorgänge sind aufgeführt."},
+  "none": "**Noch keine Vorgänge.** Jede Änderung an diesem Server läuft als Vorgang und wird hier aufgeführt."
+}

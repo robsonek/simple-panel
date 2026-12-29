@@ -1,7 +1,6 @@
 package api
 
 import (
-	"errors"
 	"fmt"
 	"net/netip"
 	"net/url"
@@ -115,9 +114,9 @@ func (s AccessSpec) Check(names []ident.Domain) *AccessError {
 		target, err := r.check(names)
 		switch {
 		case i >= MaxRedirects:
-			err = fmt.Errorf("a site can have at most %d redirects", MaxRedirects)
+			err = ident.Rule("a site can have at most %d redirects", MaxRedirects)
 		case err == nil && from[r.From]:
-			err = fmt.Errorf("%s is redirected twice", r.From)
+			err = ident.Rule("%s is redirected twice", r.From)
 		}
 		if err == nil && target != "" {
 			// Browsers remember a circle even after it is gone. The paths before this one
@@ -125,7 +124,7 @@ func (s AccessSpec) Check(names []ident.Domain) *AccessError {
 			circle := []string{r.From}
 			for at, ok := target, true; ok && err == nil; at, ok = next[at] {
 				if circle = append(circle, at); at == r.From {
-					err = fmt.Errorf("it closes a circle: %s", strings.Join(circle, ", "))
+					err = ident.Rule("it closes a circle: %s", strings.Join(circle, ", "))
 				}
 			}
 			next[r.From] = target
@@ -140,9 +139,9 @@ func (s AccessSpec) Check(names []ident.Domain) *AccessError {
 		err := ident.CheckNetwork(network)
 		switch {
 		case i >= MaxBlockedIPs:
-			err = fmt.Errorf("a site can block at most %d addresses and networks", MaxBlockedIPs)
+			err = ident.Rule("a site can block at most %d addresses and networks", MaxBlockedIPs)
 		case err == nil && blocked[network]:
-			err = fmt.Errorf("%s is given twice", network)
+			err = ident.Rule("%s is given twice", network)
 		}
 		if err != nil {
 			return &AccessError{FieldBlocked, i, err}
@@ -150,7 +149,7 @@ func (s AccessSpec) Check(names []ident.Domain) *AccessError {
 		blocked[network] = true
 	}
 	if family := ident.CoveredFamily(s.BlockedIPs); family != "" {
-		return &AccessError{FieldBlocked, len(s.BlockedIPs) - 1, fmt.Errorf("together these cover every %s address, so nobody with one could open the site", family)}
+		return &AccessError{FieldBlocked, len(s.BlockedIPs) - 1, ident.Rule("together these cover every %s address, so nobody with one could open the site", family)}
 	}
 	if s.BasicAuth != nil {
 		if err := s.BasicAuth.check(); err != nil {
@@ -179,25 +178,25 @@ var (
 func (r Redirect) check(names []ident.Domain) (target string, err error) {
 	switch {
 	case !strings.HasPrefix(r.From, "/"):
-		return "", errors.New("the old path must begin with /")
+		return "", ident.Rule("the old path must begin with /")
 	case strings.ContainsAny(r.From, "?#"):
-		return "", errors.New("the old path must not have a ? or #; the query of a request does not matter")
+		return "", ident.Rule("the old path must not have a ? or #; the query of a request does not matter")
 	case !redirectFrom.MatchString(r.From):
-		return "", errors.New("the old path can only have the letters a to z, digits and / . _ ~ ! * + , = : @ & ( ) -")
+		return "", ident.Rule("the old path can only have the letters a to z, digits and / . _ ~ ! * + , = : @ & ( ) -")
 	case len(r.From) > maxRedirectFrom:
-		return "", fmt.Errorf("the old path is longer than %d characters", maxRedirectFrom)
+		return "", ident.Rule("the old path is longer than %d characters", maxRedirectFrom)
 	case r.From != tidyPath(r.From):
-		return "", errors.New("the old path must not have //, /./ or /../")
+		return "", ident.Rule("the old path must not have //, /./ or /../")
 	case r.From == challengePath || strings.HasPrefix(r.From, challengePath+"/"):
-		return "", errors.New("this path belongs to the certificates of Let's Encrypt")
+		return "", ident.Rule("this path belongs to the certificates of Let's Encrypt")
 	case r.Code != 301 && r.Code != 302:
-		return "", errors.New("the code must be 301 or 302")
+		return "", ident.Rule("the code must be 301 or 302")
 	case !redirectTo.MatchString(r.To):
-		return "", errors.New("the new address must be a path or begin with http:// or https://, without spaces, quotes and $ ; { }. Write other characters encoded, such as %20, and international domains as xn--")
+		return "", ident.Rule("the new address must be a path or begin with http:// or https://, without spaces, quotes and $ ; { }. Write other characters encoded, such as %20, and international domains as xn--")
 	case len(r.To) > maxRedirectTo:
-		return "", fmt.Errorf("the new address is longer than %d characters", maxRedirectTo)
+		return "", ident.Rule("the new address is longer than %d characters", maxRedirectTo)
 	case badEncoding.MatchString(r.To):
-		return "", errors.New("a % in the new address must have two digits after it, as in %20")
+		return "", ident.Rule("a % in the new address must have two hexadecimal digits after it (0 to 9, A to F), as in %20")
 	}
 	host, target, err := splitTarget(r.To)
 	if err != nil {
@@ -207,7 +206,7 @@ func (r Redirect) check(names []ident.Domain) (target string, err error) {
 		return "", nil
 	}
 	if target == r.From {
-		return "", errors.New("it leads to itself")
+		return "", ident.Rule("it leads to itself")
 	}
 	return target, nil
 }
@@ -225,19 +224,19 @@ func splitTarget(to string) (host, target string, err error) {
 	u, err := url.Parse(to)
 	switch {
 	case err != nil:
-		return "", "", errors.New("the new address is not valid")
+		return "", "", ident.Rule("the new address is not valid")
 	case strings.HasPrefix(to, "//"):
-		return "", "", errors.New("the new address must begin with http:// or https:// if it leads to another site")
+		return "", "", ident.Rule("the new address must begin with http:// or https:// if it leads to another site")
 	case strings.HasPrefix(to, "/"):
 		return "", tidyPath(u.Path), nil
 	case u.Scheme != "http" && u.Scheme != "https" || u.Host == "":
-		return "", "", errors.New("the new address must begin with /, http:// or https://")
+		return "", "", ident.Rule("the new address must begin with /, http:// or https://")
 	case u.User != nil:
-		return "", "", errors.New("the new address must not have a user name or password")
+		return "", "", ident.Rule("the new address must not have a user name or password")
 	}
 	port := u.Port()
 	if _, err := ident.ParsePort(port); err != nil && port != "" || strings.HasSuffix(u.Host, ":") {
-		return "", "", errors.New("the port in the new address must be a number from 1 to 65535")
+		return "", "", ident.Rule("the port in the new address must be a number from 1 to 65535")
 	}
 	host = u.Hostname()
 	if _, err := netip.ParseAddr(host); err != nil {
@@ -275,7 +274,7 @@ func (b BasicAuth) check() error {
 		return err
 	}
 	if !passwordHash.MatchString(b.Hash) {
-		return errors.New("the password is not hashed as expected")
+		return ident.Rule("the password is not hashed as expected")
 	}
 	return nil
 }
@@ -283,7 +282,7 @@ func (b BasicAuth) check() error {
 // CheckSiteUser checks the user name that goes with the password of a site.
 func CheckSiteUser(user string) error {
 	if !basicUser.MatchString(user) {
-		return errors.New("the user name must have 1 to 64 letters from a to z, digits, . _ @ or -")
+		return ident.Rule("the user name must have 1 to 64 letters from a to z, digits, . _ @ or -")
 	}
 	return nil
 }
@@ -295,9 +294,9 @@ const minSitePassword, maxSitePassword = 8, 128
 func CheckSitePassword(password string) error {
 	switch {
 	case len(password) < minSitePassword || len(password) > maxSitePassword:
-		return fmt.Errorf("the password must have %d to %d characters", minSitePassword, maxSitePassword)
+		return ident.Rule("the password must have %d to %d characters", minSitePassword, maxSitePassword)
 	case strings.ContainsFunc(password, func(r rune) bool { return r < ' ' || r > '~' }):
-		return errors.New("the password can only have the letters a to z, digits, spaces and the usual symbols")
+		return ident.Rule("the password can only have the letters a to z, digits, spaces and the usual symbols")
 	}
 	return nil
 }

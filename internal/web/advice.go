@@ -196,9 +196,9 @@ func accountsIn(names []string) (list texts.Text, state string) {
 	const most = 10
 	state = fmt.Sprintf("%.16x", sha256.Sum256([]byte(strings.Join(names, ", "))))
 	if more := len(names) - most; more > 0 {
-		return texts.Of("advice.and_more", "names", strings.Join(names[:most], ", "), "n", more), state
+		return texts.Of("advice.and_more", "names", texts.Commas(asTheyAre(names[:most])), "n", more), state
 	}
-	return texts.Verbatim(strings.Join(names, ", ")), state
+	return texts.Commas(asTheyAre(names)), state
 }
 
 // adviceAboutPeople has no command: whose files belong to an account, only its owner knows. doubt says why it is
@@ -236,7 +236,7 @@ func adviceAboutSwap(freeMB int, file bool) advice {
 	case freeMB < 0:
 		a.State, a.Why = "unknown-room", texts.Of("advice.swap_unknown_room")
 	default:
-		a.State, a.Why = "no-room", texts.Of("advice.swap_no_room", "free", humanSize(int64(freeMB)<<20))
+		a.State, a.Why = "no-room", texts.Of("advice.swap_no_room", "free", texts.Size(int64(freeMB)<<20))
 	}
 	return a
 }
@@ -266,7 +266,7 @@ func adviceAboutPool(memoryMB int, db api.DatabaseMemory) (a advice, ok bool) {
 	roomy, most := (db.DataMB*5+3)/4, memoryMB/4
 	step := poolSteps(roomy)
 	size := max(poolStep, min((roomy+step-1)/step*step, most/poolSteps(most)*poolSteps(most)))
-	megabytes := func(n int) string { return humanSize(int64(n) << 20) }
+	megabytes := func(n int) texts.Text { return texts.Size(int64(n) << 20) }
 	a.Key = poolAdvice
 	switch {
 	case db.DataMB*2 > db.PoolMB*3 && size*4 >= db.PoolMB*5:
@@ -358,7 +358,7 @@ func (s *server) forgetSolved(ctx context.Context, h *health, hidden map[string]
 func (s *server) hideAdvice(w http.ResponseWriter, r *http.Request) error {
 	key, state := r.PostForm.Get("key"), r.PostForm.Get("state")
 	if adviceTopics[key] == "" || state == "" || len(state) > maxAdviceState {
-		return &statusError{http.StatusBadRequest, "The panel has no such recommendation."}
+		return &statusError{http.StatusBadRequest, texts.Of("error.no_recommendation")}
 	}
 	if err := s.Store.HideAdvice(r.Context(), key, state); err != nil {
 		return err
@@ -369,7 +369,7 @@ func (s *server) hideAdvice(w http.ResponseWriter, r *http.Request) error {
 func (s *server) showAdvice(w http.ResponseWriter, r *http.Request) error {
 	key := r.PostForm.Get("key")
 	if adviceTopics[key] == "" {
-		return &statusError{http.StatusBadRequest, "The panel has no such recommendation."}
+		return &statusError{http.StatusBadRequest, texts.Of("error.no_recommendation")}
 	}
 	if err := s.Store.ShowAdvice(r.Context(), key); err != nil {
 		return err

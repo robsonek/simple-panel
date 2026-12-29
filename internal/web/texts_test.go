@@ -204,11 +204,22 @@ func wrongUses(names map[string][]string, uses []textUse) (wrong []string) {
 
 func templateFiles(t *testing.T) map[string]string {
 	t.Helper()
-	all := map[string]string{}
 	paths, err := filepath.Glob("templates/*.html")
 	if err != nil || len(paths) < 30 {
 		t.Fatal(paths, err)
 	}
+	return readTemplates(t, paths...)
+}
+
+// siteTemplates are those of the site of the documentation and of the demo there, which has the same texts. Its home page is only in English.
+func siteTemplates(t *testing.T) map[string]string {
+	t.Helper()
+	return readTemplates(t, "../docs/site/page.html", "../docs/site/header.html", "../docs/demo/frame.html")
+}
+
+func readTemplates(t *testing.T, paths ...string) map[string]string {
+	t.Helper()
+	all := map[string]string{}
 	for _, path := range paths {
 		content, err := os.ReadFile(path)
 		if err != nil {
@@ -222,6 +233,9 @@ func templateFiles(t *testing.T) map[string]string {
 func TestEveryTextIsThereAndShown(t *testing.T) {
 	var uses []textUse
 	for name, content := range templateFiles(t) {
+		uses = append(uses, usesInTemplate(t, name, content)...)
+	}
+	for name, content := range siteTemplates(t) {
 		uses = append(uses, usesInTemplate(t, name, content)...)
 	}
 	inGo := 0
@@ -414,9 +428,27 @@ func seen(content string) (found []string) {
 }
 
 func TestNoTemplateHasEnglish(t *testing.T) {
-	for name, content := range templateFiles(t) {
+	all := templateFiles(t)
+	maps.Copy(all, siteTemplates(t))
+	for name, content := range all {
 		if found := englishIn(t, name, content); len(found) > 0 {
 			t.Errorf("%s.html has texts of its own, which belong into texts/en/%s.json: %q", name, name, found)
+		}
+	}
+}
+
+// French has a space before a colon, and Chinese has signs of its own: common.label and common.title write them, and lists are values
+// or have {{comma}} between their links. What only a screen reader gets may have a colon, because nobody hears it.
+func TestNoTemplateWritesSignsBehindAText(t *testing.T) {
+	hidden := regexp.MustCompile(`(?s)<span class="visually-hidden">.*?</span>`)
+	signs := regexp.MustCompile(`\}\}(?:</[a-z]+>)?[:;.,!?](?:[ <{]|$)`)
+	all := templateFiles(t)
+	maps.Copy(all, siteTemplates(t))
+	for name, content := range all {
+		for line := range strings.Lines(hidden.ReplaceAllString(content, "")) {
+			if signs.MatchString(strings.TrimSpace(line)) {
+				t.Errorf("%s.html writes a sign behind a text: %s", name, strings.TrimSpace(line))
+			}
 		}
 	}
 }
@@ -481,7 +513,9 @@ var madeUpLanguage = sync.OnceValues(func() (*texts.Language, error) { return ma
 
 func makeUpLanguage(direction string) (*texts.Language, error) {
 	outside := regexp.MustCompile("\\{[^}]*\\}|`[^`]*`|\\]\\([^)]*\\)|[A-Za-z]+")
+	title := regexp.MustCompile(`:\*\*`)
 	wide := func(text string) string {
+		text = title.ReplaceAllString(text, "\u00a0:**") // as French writes it
 		return outside.ReplaceAllStringFunc(text, func(found string) string {
 			if strings.ContainsAny(found[:1], "{`]") || found == "UTC" { // in place of which a browser writes its own time zone
 				return found
@@ -512,8 +546,11 @@ func makeUpLanguage(direction string) (*texts.Language, error) {
 				page[name] = wide(text.(string))
 			}
 		}
-		if filepath.Base(path) == "language.json" {
+		if filepath.Base(path) == "language.json" { // whatever is written past the files looks as in English
 			page["direction"], page["finished"] = direction, "no" // which are no words
+			for name, text := range map[string]string{"thousands": "\u00a0", "thousands_from": "10000", "decimal": ",", "size": "{number}\u00a0{unit}", "percent": "{number}\u00a0%", "quoted": "„{words}”"} {
+				page[name] = text
+			}
 		}
 		made, err := json.Marshal(page)
 		if err != nil {
@@ -534,7 +571,7 @@ func makeUpLanguage(direction string) (*texts.Language, error) {
 }
 
 // properNames are the same in every language.
-var properNames = []string{"simple-panel", "UTC", "WordPress", "Laravel", "GB", "MB"}
+var properNames = []string{"simple-panel", "UTC", "WordPress", "Laravel"}
 
 // englishOn returns the words of a page in anotherLanguage that are not from the files. values are what else may be
 // there, such as the name of a site. The frame of the page is not looked at, and code never.
@@ -604,7 +641,7 @@ func TestAPageInAnotherLanguage(t *testing.T) {
 		}
 		return nil, nil
 	})
-	look("/sites", "5.0 GB", "5.0 GB ｏｎ 10 Ｄｅｃ 2026", "ａｔ ｌｅａｓｔ 5.0 GB", "ａｔ ｌｅａｓｔ 5.0 GB ｏｎ 10 Ｄｅｃ 2026", "ｎｏｔ ｋｎｏｗｎ", "ｎｏｔ ｃｏｕｎｔｅｄ ｙｅｔ",
+	look("/sites", "5,0 ＧＢ", "5,0 ＧＢ ｏｎ 10 Ｄｅｃ 2026", "ａｔ ｌｅａｓｔ 5,0 ＧＢ", "ａｔ ｌｅａｓｔ 5,0 ＧＢ ｏｎ 10 Ｄｅｃ 2026", "ｎｏｔ ｋｎｏｗｎ", "ｎｏｔ ｃｏｕｎｔｅｄ ｙｅｔ",
 		"Ｎｏｔ ｏｎ ｔｈｅ ｓｅｒｖｅｒ", "8.5 (ｒｅｑｕｅｓｔｅｄ)", "Ｎｅｅｄｓ ａｔｔｅｎｔｉｏｎ")
 	for state = range map[string]bool{api.SiteNoFiles: true, api.SiteNoUser: true, api.SiteIncomplete: true, api.SiteCutOff: true, api.SiteDeletion: true, api.SiteRestoring: true, api.SiteUnknown: true} {
 		look("/sites")

@@ -59,7 +59,7 @@ func (s *Store) SSHKeys(ctx context.Context, siteID int64) (SSHKeyList, error) {
 // ErrSSHKeyExists.
 //
 // Like the methods below it does not start the job: see jobs.Queue.Wake.
-func (s *Store) AddSSHKey(ctx context.Context, siteID, version int64, key api.SSHKey, title string, actorID int64, now time.Time) (int64, error) {
+func (s *Store) AddSSHKey(ctx context.Context, siteID, version int64, key api.SSHKey, title Title, actorID int64, now time.Time) (int64, error) {
 	return s.changeSSHKeys(ctx, siteID, version, nil, title, actorID, now, func(tx *sql.Tx) error {
 		keys, err := sshKeys(ctx, tx, siteID)
 		if err != nil {
@@ -80,7 +80,7 @@ func (s *Store) AddSSHKey(ctx context.Context, siteID, version int64, key api.SS
 }
 
 // DeleteSSHKey removes a key of a site. See AddSSHKey.
-func (s *Store) DeleteSSHKey(ctx context.Context, siteID, version, id int64, title string, actorID int64, now time.Time) (int64, error) {
+func (s *Store) DeleteSSHKey(ctx context.Context, siteID, version, id int64, title Title, actorID int64, now time.Time) (int64, error) {
 	var remove []string
 	return s.changeSSHKeys(ctx, siteID, version, &remove, title, actorID, now, func(tx *sql.Tx) error {
 		keys, err := sshKeys(ctx, tx, siteID)
@@ -98,13 +98,13 @@ func (s *Store) DeleteSSHKey(ctx context.Context, siteID, version, id int64, tit
 
 // ApplySSHKeys adds a job that applies the keys as they are. remove are the api.PresentKey.ID
 // of keys that only the server has and that go. See AddSSHKey.
-func (s *Store) ApplySSHKeys(ctx context.Context, siteID, version int64, title string, actorID int64, now time.Time, remove ...string) (int64, error) {
+func (s *Store) ApplySSHKeys(ctx context.Context, siteID, version int64, title Title, actorID int64, now time.Time, remove ...string) (int64, error) {
 	return s.changeSSHKeys(ctx, siteID, version, &remove, title, actorID, now, func(*sql.Tx) error { return nil })
 }
 
 // changeSSHKeys changes the keys and adds the job for that. remove is read after change.
-func (s *Store) changeSSHKeys(ctx context.Context, siteID, version int64, remove *[]string, title string, actorID int64, now time.Time, change func(*sql.Tx) error) (int64, error) {
-	job := NewJob{Op: api.OpSSHKeysApply, Title: title, ActorID: actorID}
+func (s *Store) changeSSHKeys(ctx context.Context, siteID, version int64, remove *[]string, title Title, actorID int64, now time.Time, change func(*sql.Tx) error) (int64, error) {
+	job := newJob(api.OpSSHKeysApply, title, nil, actorID)
 	applying, err := s.changeList(ctx, sshJobColumn, siteID, version, job, now, change, func(tx *sql.Tx, site Site) (any, error) {
 		req := api.SSHKeysApply{Site: site.Spec.Domain, User: site.Spec.User}
 		pending, err := pendingRemovals[string](ctx, tx, sshJobColumn, siteID)

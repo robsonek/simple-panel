@@ -32,18 +32,25 @@ type entry struct {
 
 // own are the texts that this package needs itself, and their values.
 var own = map[string][]string{
-	"language.months":    nil, // twelve words, as they stand in a date, or the numbers 1 to 12
-	"language.day":       {"day", "month", "year"},
-	"language.time":      {"clock", "day", "month", "year"},
-	"language.lately":    {"clock", "day", "month"},
-	"language.and":       {"last", "list"},
-	"language.comma":     {"list", "next"}, // between the others of a list
-	"language.semicolon": {"list", "next"},
-	"language.sentences": {"next", "sentence"}, // between two sentences
-	"language.thousands": nil,                  // the sign between them
-	"language.name":      nil,                  // as it calls itself
-	"language.direction": nil,                  // "ltr", or "rtl" if it is written from right to left
-	"language.finished":  nil,                  // "yes" if the panel offers it to everybody, or "no"
+	"language.months":         nil, // twelve words, as they stand in a date, or the numbers 1 to 12
+	"language.day":            {"day", "month", "year"},
+	"language.time":           {"clock", "day", "month", "year"},
+	"language.lately":         {"clock", "day", "month"},
+	"language.and":            {"last", "list"},
+	"language.thousands":      nil, // the sign between them
+	"language.thousands_from": nil, // the least number that has it, see thousandsFrom
+	"language.decimal":        nil, // the sign before a fraction
+	"language.size":           {"number", "unit"},
+	"language.size_units":     nil, // for a byte and the four larger ones
+	"language.size_unknown":   nil, // in place of a size
+	"language.percent":        {"number"},
+	"language.quoted":         {"words"},        // a name in quotation marks
+	"language.name":           nil,              // as it calls itself
+	"language.direction":      nil,              // "ltr", or "rtl" if it is written from right to left
+	"language.finished":       nil,              // "yes" if the panel offers it to everybody, or "no"
+	"language.comma":          {"list", "next"}, // between the others of a list
+	"language.semicolon":      {"list", "next"},
+	"language.sentences":      {"next", "sentence"}, // between two sentences
 }
 
 // Own reports whether this package uses a text itself.
@@ -69,7 +76,7 @@ func (l *Language) checkOwn() error {
 	if len(wrong) > 0 {
 		return errors.Join(wrong...) // the rest takes for granted that all of this is there
 	}
-	for _, check := range []func() error{l.checkMonths, l.checkTime, l.checkSeparators, l.checkThousands, l.checkAbout} {
+	for _, check := range []func() error{l.checkMonths, l.checkTime, l.checkSeparators, l.checkNumbers, l.checkAbout} {
 		if err := check(); err != nil {
 			wrong = append(wrong, fmt.Errorf("%s: %w", l.Tag, err))
 		}
@@ -141,13 +148,6 @@ func (l *Language) checkSeparators() error {
 	return nil
 }
 
-func (l *Language) checkThousands() error {
-	if sign := l.own("thousands"); !slices.Contains(thousands, sign) {
-		return fmt.Errorf("language.thousands is %q, and can be one of %q", sign, thousands)
-	}
-	return nil
-}
-
 func (l *Language) checkAbout() error {
 	l.Name, l.Direction = l.own("name"), l.own("direction")
 	if l.Direction != "ltr" && l.Direction != "rtl" {
@@ -167,7 +167,7 @@ func (l *Language) own(name string) string { return l.entries["language."+name].
 // writeOwn writes each text that this package needs once, as the pages do, so that one that cannot be written is
 // found at the start and not on a page.
 func (l *Language) writeOwn() error {
-	samples := []any{[]string{"a", "b"}, []string{"a", "b", "c"}}
+	samples := []any{[]string{"a", "b"}, []string{"a", "b", "c"}, Size(-1), Size(1), Size(3 << 30), Decimal(0.5, 2), Percent(41), Quoted("a")}
 	for month := time.January; month <= time.December; month++ {
 		at := time.Date(2026, month, 1, 15, 4, 0, 0, time.UTC)
 		samples = append(samples, at, Day(at), Lately(at))
@@ -188,10 +188,6 @@ func (l *Language) writeOwn() error {
 
 // numbers are the months of a language that writes them with their number.
 const numbers = "1 2 3 4 5 6 7 8 9 10 11 12"
-
-// thousands are the signs that are between them in some language: also a space, and a narrow one, at which
-// no line ends. Where a language writes 1000 without a sign, as Polish does, that cannot be said yet.
-var thousands = []string{",", ".", "'", "’", "\u00a0", "\u202f"}
 
 // Load reads all languages, by their tags. Its error names what is wrong in English, or if that is right, in
 // all other languages: for each text the first thing that is wrong with it. That is a text that cannot be
@@ -282,16 +278,24 @@ func choices(files fs.FS, english *Language) ([]Choice, error) {
 // what says nothing about that.
 func (l *Language) follow(english *Language) error {
 	var wrong []error
+	present := map[string]bool{} // the hashes of all English texts
+	for _, e := range english.entries {
+		present[e.hash] = true
+	}
 	for _, key := range slices.Sorted(maps.Keys(l.entries)) {
 		is, want := l.entries[key], english.entries[key]
 		if want == nil {
 			if delete(l.entries, key); !isOwn(key) { // about which checkOwn says something
 				l.gone = append(l.gone, key)
+				if present[l.notes[key]] { // under another key, so only that has changed
+					l.aside[key] = is
+				}
 			}
 			continue
 		}
 		note := l.notes[key]
 		if !isOwn(key) && note != "" && note != want.hash {
+			l.aside[key] = is
 			l.entries[key], l.outdated = want, append(l.outdated, key) // so it need not fit, and somebody has to look at it
 			continue
 		}
@@ -300,6 +304,7 @@ func (l *Language) follow(english *Language) error {
 		}
 		is.names = want.names
 		if !isOwn(key) && note == "" {
+			l.aside[key] = is
 			l.entries[key], l.unnoted = want, append(l.unnoted, key)
 		}
 	}
@@ -313,6 +318,39 @@ func (l *Language) follow(english *Language) error {
 	return errors.Join(wrong...)
 }
 
+// title returns the words of the title with which a text begins, which is bold and ends with a colon: "**Stays:** its settings."
+// Some languages have a colon of their own.
+func title(text []part) (string, bool) {
+	if len(text) == 0 || text[0].kind != bold {
+		return "", false
+	}
+	words := shape(text[0].in)
+	return words, strings.HasSuffix(words, ":") || strings.HasSuffix(words, "\uff1a")
+}
+
+// titledAs refuses a translation that lacks the title of the English text. A question shows its points by their titles, and finds
+// the end of one by its colon, so no title has another one within.
+func (e *entry) titledAs(english *entry) error {
+	for _, form := range english.forms {
+		if _, is := title(form); !is {
+			return nil
+		}
+	}
+	for _, form := range e.forms {
+		found, is := title(form)
+		if !is {
+			return errors.New("lacks the title with which the English text begins: bold, with a colon at its end")
+		}
+		if after := form[1:]; strings.HasSuffix(found, ":") && len(after) > 0 && (after[0].kind != words || !strings.HasPrefix(after[0].text, " ")) {
+			return fmt.Errorf("has no space behind the title %q", found)
+		}
+		if strings.ContainsAny(strings.TrimRight(found, ":\uff1a"), ":\uff1a") {
+			return fmt.Errorf("has the title %q with a colon within", found)
+		}
+	}
+	return nil
+}
+
 // fits says what a translation has that the English text has not, or the other way round.
 func (e *entry) fits(english *entry) error {
 	if has, wants := e.content(), english.content(); !slices.Equal(has, wants) {
@@ -320,6 +358,9 @@ func (e *entry) fits(english *entry) error {
 	}
 	if e.plural != nil && !slices.Contains(english.names, "n") {
 		return errors.New("has forms for a number, and the English text gets none")
+	}
+	if err := e.titledAs(english); err != nil {
+		return err
 	}
 	return nil
 }
@@ -340,7 +381,7 @@ func loadLanguage(files fs.FS, dir, only string) (*Language, error) {
 	if !tag.MatchString(dir) || !ok {
 		return nil, fmt.Errorf("%s: this is no language with a rule in plurals.go", dir)
 	}
-	l := &Language{About: About{Tag: dir}, entries: map[string]*entry{}, between: map[separator]string{lines: "\n"}}
+	l := &Language{About: About{Tag: dir}, entries: map[string]*entry{}, aside: map[string]*entry{}, between: map[separator]string{lines: "\n"}}
 	list, err := fs.ReadDir(files, dir)
 	if err != nil {
 		return nil, err

@@ -16,7 +16,7 @@
   "has_ended": "Job ended: {status}.",
 
   "log": "Log",
-  "time_zone": "Time zone",
+  "time_zone": "Time zone:",
   "utc": "UTC",
   "nothing_yet": "Nothing yet.",
   "nothing_logged": "Nothing was logged.",
@@ -29,7 +29,7 @@
   "php_is_updated": "The packages of PHP are being updated.",
   "same_email": "Both change the e-mail address for Let's Encrypt.",
   "one_change": "The server makes one change at a time.",
-  "enough_long_ones": "At most {most} jobs that can take long run at the same time.",
+  "enough_long_ones": {"one": "At most {n} job that can take long runs at the same time.", "other": "At most {n} jobs that can take long run at the same time."},
 
   "go_to_page": "Go to the page {page}",
   "go_to_site": "Go to {domain}",

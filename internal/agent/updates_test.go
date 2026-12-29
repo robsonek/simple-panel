@@ -416,7 +416,7 @@ func TestUpdatesMode(t *testing.T) {
 		sources := s.list().Sources
 		return sources[slices.IndexFunc(sources, func(u api.UpdateSource) bool { return u.Name == name })]
 	}
-	if said, err := set("nginx", false); err != nil || !strings.Contains(said, "Automatic updates from nginx.org are turned off. Security updates wait as well, until somebody installs them on the page Server") {
+	if said, err := set("nginx", false); err != nil || !strings.Contains(said, "Automatic updates from nginx.org are turned off. Security updates from this source wait as well, until somebody installs them on the page Server") {
 		t.Errorf("%q, %v", said, err)
 	}
 	if u := source("nginx"); u.Auto || u.Really {

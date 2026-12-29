@@ -176,24 +176,24 @@ func serverTroubles() []serverTrouble {
 		}, "/server", []string{"An account can be kept from what only sites should be kept from", "Accounts of people can be kept from ports: bind4: busy.", "Nothing is open that should not be."}},
 		{"a site at the name", func(p *serverPanel, _ store.Site) {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedName, What: "systemd tells somebody: a program of the user sp_x has the name (process 7)"}}
-		}, "/server", []string{"A site can hear what this server starts", "Systemd tells somebody: a program of the user sp_x has the name (process 7).", "turn that site off", "A restart of the server ends it as well"}},
+		}, "/server", []string{"A site can learn what this server starts", "Systemd tells somebody: a program of the user sp_x has the name (process 7).", "turn that site off", "A restart of the server ends it as well"}},
 		{"a start without guards", func(p *serverPanel, _ store.Site) {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedStart, What: "when the server started, the unit did not do its work"}}
-		}, "/server", []string{"Sites were not kept from everything", "When the server started, the unit did not do its work.", "sudo systemctl status simple-panel-guard"}},
+		}, "/server", []string{"Sites may not have been kept from all that they should", "When the server started, the unit did not do its work.", "sudo systemctl status simple-panel-guard"}},
 		{"no rules for the network", func(p *serverPanel, _ store.Site) {
 			p.status.NetworkProblem = "the rules for what sites reach in the network could not be brought up to date: no"
-		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "could not be brought up to date: no.", "so a new one is open", "you can hide this", "sudo systemctl status simple-panel-network"}},
+		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "could not be brought up to date: no.", "so that of a new one is open", "you can hide this", "sudo systemctl status simple-panel-network"}},
 		{"closed sites that do not start", func(p *serverPanel, _ store.Site) {
 			p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkInPlace, p.status.NetworkIdle = "the rules are there again, but these closed sites do not start: b.example", true, true, "b.example"
-		}, "/server", []string{"Closed sites do not start", "still do not start: b.example. The logs of each site say why."}},
+		}, "/server", []string{"Sites with a closed network do not start", "still do not start: b.example. The logs of each site say why."}},
 		{"a closed site of which a file cannot be read", func(p *serverPanel, _ store.Site) {
 			p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkInPlace = "it cannot be told whether closed sites need the rules: input/output error", true, true
-		}, "/server", []string{"It is not known whether closed sites wait for their rules", "input/output error. The rules are in place."}},
+		}, "/server", []string{"It is not known whether sites with a closed network wait for their rules", "input/output error. The rules are in place."}},
 		{"no rules for closed sites", func(p *serverPanel, _ store.Site) {
 			p.status.NetworkProblem, p.status.NetworkClosed = "the rules for what sites reach in the network could not be brought up to date: no", true
-		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "All other sites run as usual", "sudo systemctl status simple-panel-network"}},
-		{"closed sites without their files", func(p *serverPanel, _ store.Site) { p.status.NetworkLoose = "a.example" }, "/server", []string{"Closed sites could start without their rules", "of these closed sites: a.example.", "apply the settings of the site again"}},
-		{"closed sites that have waited", func(p *serverPanel, _ store.Site) { p.status.NetworkWaited = "a.example, b.example" }, "/server", []string{"Closed sites did not start with the server", "does not start: a.example, b.example.", "journalctl --boot --unit=simple-panel-network"}},
+		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "Sites whose network is open run as usual", "sudo systemctl status simple-panel-network"}},
+		{"closed sites without their files", func(p *serverPanel, _ store.Site) { p.status.NetworkLoose = "a.example" }, "/server", []string{"Sites with a closed network could start without their rules", "of these sites with a closed network: a.example.", "apply the settings of the site again"}},
+		{"closed sites that have waited", func(p *serverPanel, _ store.Site) { p.status.NetworkWaited = "a.example, b.example" }, "/server", []string{"Sites with a closed network did not start with the server", "does not start: a.example, b.example.", "journalctl --boot --unit=simple-panel-network"}},
 		{"a module", func(p *serverPanel, _ store.Site) {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedModule, What: "the kernel has the module smc"}}
 		}, "/server", []string{"has a module that no site needs", "when the server restarts"}},
@@ -289,7 +289,7 @@ func serverTroubles() []serverTrouble {
 
 		{"manual mode", func(p *serverPanel, _ store.Site) {
 			*p.source("nginx") = api.UpdateSource{Name: "nginx", Host: "nginx.org"}
-		}, "/server", []string{"Automatic updates of nginx are turned off", "No update is waiting right now. Security updates wait as well, until somebody installs them on the page Server."}},
+		}, "/server", []string{"Automatic updates of nginx are turned off", "No update is waiting right now. Security updates from this source wait as well, until somebody installs them on the page Server."}},
 		{"manual mode that does not work", func(p *serverPanel, _ store.Site) { p.source("nginx").Auto = false }, "/server", []string{"Automatic updates of nginx are turned off, but go on"}},
 		{"automatic mode that does not work", func(p *serverPanel, _ store.Site) { p.source("sury").Really = false }, "/server", []string{"PHP", "not installed by themselves"}},
 		{"security updates are off", func(p *serverPanel, _ store.Site) { p.updates.Security = false }, "/server", []string{"Security updates of Debian are not installed by themselves"}},
@@ -381,7 +381,7 @@ func TestTheDashboardWarns(t *testing.T) {
 
 // inTheLists is how the page Server says by itself what it does not repeat as a warning.
 var inTheLists = map[string]string{
-	"service-off": "turned off", "service-replaced": "Replaced by", "service-old-program": "Running, but not updated",
+	"service-off": "turned off", "service-replaced": "Replaced by", "service-old-program": "Running in the old version",
 	"updates-off": "Automatic updates: on, but not for", "updates-held": "Held back:", "files-changed": "Write again",
 }
 

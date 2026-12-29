@@ -9,6 +9,12 @@ on:
 permissions:
   contents: read
 
+# Only the newest commit of a branch is tested to the end: after several merges or pushes in a row, nobody needs the results of
+# those in between, and their computers are free for others. The daily run and tags are apart, so they end nothing.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.fork # a branch of this repository has its run from the push

@@ -3,7 +3,6 @@ package web
 import (
 	"encoding/json"
 	"slices"
-	"strings"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/firewall/reach"
@@ -179,10 +178,10 @@ func ruleNames(rules []api.FirewallRule, except *api.FirewallRule) (names []text
 }
 
 // rest are the lines of each question about what the job does besides what it is about, and about who loses his way in.
-func (p firewallPlan) rest() (lines []string) {
+func (p firewallPlan) rest() (lines []texts.Text) {
 	add := func(is bool, line func() texts.Text) {
 		if is {
-			lines = append(lines, inQuestion(line()))
+			lines = append(lines, line())
 		}
 	}
 	if p.Problem != nil {
@@ -229,7 +228,7 @@ func (p firewallPlan) limitsOf(spans []reach.Span) []texts.Text {
 }
 
 // openingQuestion says what it means to add a rule to the list.
-func openingQuestion(state api.FirewallStatus, problem error, list store.FirewallRules, rule api.FirewallRule) string {
+func openingQuestion(state api.FirewallStatus, problem error, list store.FirewallRules, rule api.FirewallRule) texts.Text {
 	plan := planFirewall(state, problem, list, &rule, nil)
 	port := portName(rule)
 	known, on := problem == nil, problem == nil && state.Installed && state.Active
@@ -267,22 +266,22 @@ func openingQuestion(state api.FirewallStatus, problem error, list store.Firewal
 	if limits := plan.limitsOf(inside); on && len(limits) > 0 {
 		first = append(first, texts.Of("firewall.ask_open_limited", "rules", limits))
 	}
-	lines := []string{inQuestion(append(first, serviceOn(state, known, rule))...)}
+	lines := []texts.Text{texts.Sentences(append(first, serviceOn(state, known, rule))...)}
 	switch {
 	case !known:
-		lines = append(lines, inQuestion(texts.Of("firewall.ask_not_known", "problem", aboutAgent(problem))))
+		lines = append(lines, texts.Of("firewall.ask_not_known", "problem", aboutAgent(problem)))
 	case !state.Installed:
-		lines = append(lines, inQuestion(texts.Of("firewall.ask_open_none")))
+		lines = append(lines, texts.Of("firewall.ask_open_none"))
 	case !state.Active:
-		lines = append(lines, inQuestion(texts.Of("firewall.ask_open_off")))
+		lines = append(lines, texts.Of("firewall.ask_open_off"))
 	case letsInAll(state):
-		lines = append(lines, inQuestion(texts.Of("firewall.ask_open_no_policy")))
+		lines = append(lines, texts.Of("firewall.ask_open_no_policy"))
 	}
-	return strings.Join(append(lines, plan.rest()...), "\n")
+	return texts.Lines(append(lines, plan.rest()...)...)
 }
 
 // closingQuestion says what it means to delete a rule of the panel.
-func closingQuestion(state api.FirewallStatus, problem error, list store.FirewallRules, rule api.FirewallRule) string {
+func closingQuestion(state api.FirewallStatus, problem error, list store.FirewallRules, rule api.FirewallRule) texts.Text {
 	plan := planFirewall(state, problem, list, nil, &rule)
 	port, known := portName(rule), problem == nil
 	inside, _ := plan.sides(rule)
@@ -291,7 +290,7 @@ func closingQuestion(state api.FirewallStatus, problem error, list store.Firewal
 		first = append(first, deletesRule(rule), plan.whyNothingCloses(rule, inside))
 	} else if fixed, ok := fixedPortOf(state, rule); ok {
 		against, perhaps := plan.rulesOf(inside, keepsOut)
-		first = append(first, deletesRule(rule), texts.Of("firewall.ask_fixed_against", "purpose", purposeOf(fixed), "rules", append(against, perhaps...)))
+		first = append(first, deletesRule(rule), texts.Of("firewall.ask_fixed_against", "purpose", purposeInText(fixed), "rules", append(against, perhaps...)))
 	} else {
 		var others, perhaps []texts.Text
 		if known {
@@ -314,7 +313,7 @@ func closingQuestion(state api.FirewallStatus, problem error, list store.Firewal
 			first = append(first, texts.Of("firewall.ask_not_known", "problem", aboutAgent(problem)))
 		}
 	}
-	return strings.Join(append([]string{inQuestion(append(first, serviceOn(state, known, rule))...)}, plan.rest()...), "\n")
+	return texts.Lines(append([]texts.Text{texts.Sentences(append(first, serviceOn(state, known, rule))...)}, plan.rest()...)...)
 }
 
 func deletesRule(rule api.FirewallRule) texts.Text {
@@ -327,7 +326,7 @@ func deletesRule(rule api.FirewallRule) texts.Text {
 // whyNothingCloses says why nobody whom a rule is for loses anything if it is deleted.
 func (p firewallPlan) whyNothingCloses(rule api.FirewallRule, inside []reach.Span) texts.Text {
 	if fixed, ok := fixedPortOf(p.Before, rule); ok {
-		return texts.Of("firewall.stays_fixed", "purpose", purposeOf(fixed))
+		return texts.Of("firewall.stays_fixed", "purpose", purposeInText(fixed))
 	}
 	switch {
 	case !p.Before.Installed:
@@ -360,14 +359,14 @@ func (p firewallPlan) whyNothingCloses(rule api.FirewallRule, inside []reach.Spa
 }
 
 // applyQuestion says what it means to apply the rules of the list again.
-func applyQuestion(state api.FirewallStatus, problem error, list store.FirewallRules) string {
+func applyQuestion(state api.FirewallStatus, problem error, list store.FirewallRules) texts.Text {
 	plan := planFirewall(state, problem, list, nil, nil)
 	first := []texts.Text{texts.Of("firewall.ask_apply")}
 	switch {
 	case problem != nil:
 		first = append(first, texts.Of("firewall.ask_not_known", "problem", aboutAgent(problem)))
 	case !state.Installed:
-		return inQuestion(texts.Of("firewall.ask_apply_none"))
+		return texts.Of("firewall.ask_apply_none")
 	case len(plan.Added)+len(plan.Removed)+len(plan.Refused) == 0:
 		first = append(first, texts.Of("firewall.ask_apply_nothing"))
 	}
@@ -378,5 +377,5 @@ func applyQuestion(state api.FirewallStatus, problem error, list store.FirewallR
 	case letsInAll(state):
 		first = append(first, texts.Of("firewall.ask_apply_no_policy"))
 	}
-	return strings.Join(append([]string{inQuestion(first...)}, plan.rest()...), "\n")
+	return texts.Lines(append([]texts.Text{texts.Sentences(first...)}, plan.rest()...)...)
 }

@@ -11,7 +11,7 @@
 {{if eq .Status "failed" "interrupted" -}}
 <div class="alert alert-danger notice" role="status">
   <div class="notice-text">
-    <p class="mb-0"><strong>{{if eq .Status "failed"}}{{text "backups_restore.job_failed" "job" (english .Title)}}{{else}}{{text "backups_restore.job_cut_off" "job" (english .Title)}}{{end}}</strong>{{if eq .Status "interrupted"}} {{text "backups_restore.contact_lost"}}{{end}}
+    <p class="mb-0"><strong>{{if eq .Status "failed"}}{{text "backups_restore.job_failed" "job" (jobTitle .NewJob)}}{{else}}{{text "backups_restore.job_cut_off" "job" (jobTitle .NewJob)}}{{end}}</strong>{{if eq .Status "interrupted"}} {{text "backups_restore.contact_lost"}}{{end}}
     {{- if $.Data.Waits}} {{text "backups_restore.goes_on"}}{{else if $.Data.Restore}} {{text "backups_restore.restore_again"}}{{end}}</p>
     {{with .Message}}<p class="message mb-0">{{say (english .)}}</p>{{end}}
   </div>
@@ -19,7 +19,7 @@
 </div>
 {{- else -}}
 <div class="alert alert-info notice" role="status">
-  <p class="notice-text mb-0"><strong>{{say (english .Title)}}:</strong> {{text "common.job_goes_on"}}</p>
+  <p class="notice-text mb-0"><strong>{{text "common.label" "what" (jobTitle .NewJob)}}</strong> {{text "common.job_goes_on"}}</p>
   <a class="btn" href="/jobs/{{.ID}}">{{text "common.show_progress"}}</a>
 </div>
 {{- end}}

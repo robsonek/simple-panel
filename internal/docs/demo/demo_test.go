@@ -20,8 +20,10 @@ import (
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
+const homePage = "../../index.html"
+
 // built is one run for all tests that only read.
-var built = sync.OnceValues(func() (map[string][]byte, error) { return Build(context.Background(), "en") })
+var built = sync.OnceValues(func() (map[string][]byte, error) { return Build(context.Background(), texts.English(), homePage) })
 
 func theDemo(t *testing.T) map[string][]byte {
 	t.Helper()
@@ -225,7 +227,7 @@ func TestNothingComesFromElsewhere(t *testing.T) {
 // The session, the password and the secrets of the accounts are others in each run, so this also
 // shows that none of them is in a page.
 func TestTwoRunsMakeTheSameFiles(t *testing.T) {
-	again, err := Build(context.Background(), "en")
+	again, err := Build(context.Background(), texts.English(), homePage)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +338,7 @@ func TestOnlyTheCertificateNeedsSomebody(t *testing.T) {
 		}
 	}
 	for name, words := range map[string]string{
-		"index.html": "The certificate of wiki.example.com ends on 30 Dec 2026", "server.html": "MariaDB has too little memory for its data", "server-disk.html": "61.0 of 157.0 GB used, 88.0 GB left", "sites-1.html": "In order The server matches the settings. Certificate Valid", "sites-3.html": "2.5 GB, counted on", "sites-4.html": "Disabled The server matches the settings. PHP Turned off", "sites-5.html": "In order The server matches the settings. PHP In force",
+		"index.html": "The certificate of wiki.example.com ends on 30 Dec 2026", "server.html": "MariaDB has too little memory for its data", "server-disk.html": "61.0 of 157.0 GB used, 88.0 GB left", "sites-1.html": "In order The server matches the settings. Certificate Valid", "sites-3.html": "2.5 GB, counted on", "sites-4.html": "Disabled The server matches the settings. PHP Turned off", "sites-5.html": "In order The server matches the settings. PHP Settings in force",
 		"sites-6.html": "Something is wrong The server matches the settings. Something is wrong with: Cron. Look at: Certificate. PHP", "sites-1-backups.html": "Saved Its last backup there is from", "sites.html": "autumn.example.com PHP application PHP 8.4 Disk: 1.1 GB Disabled",
 		"jobs-34.html": "Failed app.example.com has no DNS record.", "sites-6-cron.html": "Failed with exit code 1", "sites-6-tls.html": "Expires soon", "sites-1-tls.html": "Valid The certificate from Let's Encrypt covers all names", "sites-3-php.html": "PHP of this site runs with what is saved here.", "sites-5-cron.html": "2 runs are going at the same time.",
 		"sites-5-programs-fill-queue.html": "The form is filled for a queue worker", "sites-5-programs.html": "php current/artisan horizon",
@@ -412,18 +414,19 @@ func TestOnlyTheSiteHasTheDemo(t *testing.T) {
 	}
 }
 
-// Whoever looks at a translation gets the demo in it, also before the panel offers it, or an error and no English one.
+// Whoever looks at a translation gets the demo in it, also before the panel offers it.
 func TestTheDemoInAnotherLanguage(t *testing.T) {
-	if _, err := Build(context.Background(), "xx"); err == nil || !strings.Contains(err.Error(), "xx") {
-		t.Errorf("a language that is not there: %v", err)
-	}
 	all, err := texts.Choices()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, language := range all[1:] {
-		files, err := Build(context.Background(), language.Tag)
-		if err != nil || !bytes.Contains(files["index.html"], []byte(`<html lang="`+language.Tag+`"`)) {
+	for _, one := range all[1:] {
+		language, err := one.Ready()
+		if err != nil {
+			t.Fatal(err)
+		}
+		files, err := Build(context.Background(), language, "../"+homePage)
+		if err != nil || !bytes.Contains(files["index.html"], []byte(`<html lang="`+language.Tag+`"`)) || !bytes.Contains(files["index.html"], []byte(`href="../`+homePage+`"`)) {
 			t.Errorf("%s: %v", language.Tag, err)
 		}
 	}

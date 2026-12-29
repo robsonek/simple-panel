@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base32"
 	"encoding/binary"
 	"encoding/json"
@@ -148,7 +149,7 @@ func newPanel(t *testing.T) *panel {
 func (p *panel) speaks(languages ...*texts.Language) {
 	p.languages = nil
 	for _, l := range languages {
-		p.languages = append(p.languages, offer{l.About, sync.OnceValue(func() *spoken { return &spoken{l, loadPages(p.static, l)} })})
+		p.languages = append(p.languages, offer{l.About, sync.OnceValue(func() *spoken { return newSpoken(p.static, l, p.Log) })})
 	}
 }
 
@@ -403,6 +404,22 @@ func (p *panel) send(r *http.Request) response {
 	}
 	res.body = string(body)
 	if strings.HasPrefix(res.Header.Get("Content-Type"), "text/html") {
+		if words := englishAsked(res); words != "" {
+			p.t.Errorf("%s %s: in English in a question: %s", r.Method, r.URL, words)
+		}
+		for n := range res.nodes() { // each point of a question has a title, whatever has found it
+			if n.Data == "li" && attr(n.Parent, "class") == "question" && !beginsBold(n) {
+				p.t.Errorf("%s %s: a point of the question has no title: %s", r.Method, r.URL, textOf(n))
+			}
+		}
+		for n := range res.nodes() {
+			if fields := formFields(n); (fields[confirmPasskeyField] || fields[readField] || fields[codeField]) && !fields[languageField] {
+				p.t.Errorf("%s %s: the form to %s takes an answer and does not say its language", r.Method, r.URL, attr(n, "action"))
+			}
+		}
+		if problem := notAsSigned(res); problem != "" {
+			p.t.Errorf("%s %s: %s", r.Method, r.URL, problem)
+		}
 		for _, problem := range wrongIDs(res) {
 			p.t.Errorf("%s %s: %s", r.Method, r.URL, problem)
 		}
@@ -417,6 +434,81 @@ func (p *panel) send(r *http.Request) response {
 		}
 	}
 	return res
+}
+
+// formFields returns the names of the fields of a form, and nothing for any other element.
+func formFields(form *html.Node) map[string]bool {
+	fields := map[string]bool{}
+	if form.Data == "form" {
+		for n := range form.Descendants() {
+			fields[attr(n, "name")] = true
+		}
+	}
+	return fields
+}
+
+// beginsBold reports whether the first words of an element are bold, also if they are marked as English.
+func beginsBold(n *html.Node) bool {
+	for n = n.FirstChild; n != nil && n.Data == "span"; n = n.FirstChild {
+	}
+	return n != nil && n.Data == "strong"
+}
+
+// notAsSigned compares the words of a question on a page with those that are hashed and signed, of which its form has the hash:
+// each sign counts. Every question that any test sees goes through this.
+func notAsSigned(res response) string {
+	for form := range res.nodes() {
+		if form.Data != "form" {
+			continue
+		}
+		read, lines, inForm := "", askedOn(form), false
+		for n := range form.Descendants() {
+			inForm = inForm || has(n, "data-question") // which leaves out the first line: the form says that itself
+			if attr(n, "name") == readField {
+				read = attr(n, "value")
+			}
+		}
+		tag := read[:max(strings.LastIndex(read, "-"), 0)]
+		if len(lines) == 0 || inForm {
+			continue
+		}
+		if want := fmt.Sprintf("%s-%x", tag, sha256.Sum256([]byte(strings.Join(lines, "\n")))); read != want {
+			return fmt.Sprintf("the question that is shown is not the one that is signed: %q", lines)
+		}
+	}
+	return ""
+}
+
+// askedOn returns the lines and points of a question as they stand on a page.
+func askedOn(within *html.Node) (lines []string) {
+	for n := range within.Descendants() {
+		point := n.Data == "li" && attr(n.Parent, "class") == "question"
+		if !point && (n.Data != "p" || attr(n, "class") != "question") {
+			continue
+		}
+		var words strings.Builder
+		if point {
+			words.WriteString("- ")
+		}
+		var write func(within *html.Node)
+		write = func(within *html.Node) {
+			for one := range within.ChildNodes() {
+				switch {
+				case one.Type == html.TextNode:
+					words.WriteString(one.Data)
+				case one.Data == "bdi" || attr(one, "lang") == "en": // for which there are signs in what is signed
+					words.WriteString(map[bool]string{true: "\u2068", false: "\u2066"}[one.Data == "bdi"])
+					write(one)
+					words.WriteString("\u2069")
+				default:
+					write(one)
+				}
+			}
+		}
+		write(n)
+		lines = append(lines, words.String())
+	}
+	return lines
 }
 
 // wrongIDs looks at a page or a part of one: an ID must be there once, because a script and
@@ -630,7 +722,7 @@ func (p *panel) wantAudit(want string) {
 // createJob adds a job. Nothing runs it.
 func (p *panel) createJob(title string) int64 {
 	p.t.Helper()
-	id, err := p.Queue.Enqueue(p.t.Context(), "test.op", nil, title, 0)
+	id, err := p.Queue.Enqueue(p.t.Context(), "test.op", nil, store.Title(title), 0)
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -698,3 +790,13 @@ func wordsOf(all []texts.Text) (words []string) {
 	}
 	return words
 }
+
+// inQuestion writes texts in English as a line of a question.
+func inQuestion(sentences ...texts.Text) string {
+	if says := texts.Sentences(sentences...); says != nil {
+		return texts.InEnglish(says)
+	}
+	return ""
+}
+
+func networkInShort(spec api.NetworkSpec) string { return inQuestion(networkSettings(spec)) }

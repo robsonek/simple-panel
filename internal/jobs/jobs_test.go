@@ -89,7 +89,7 @@ func (f *fixture) start() (stop func()) {
 
 func (f *fixture) enqueue(op string, payload any) int64 {
 	f.t.Helper()
-	id, err := f.Enqueue(f.t.Context(), op, payload, "Title of "+op, 0)
+	id, err := f.Enqueue(f.t.Context(), op, payload, store.Title("Title of "+op), 0)
 	if err != nil {
 		f.t.Fatal(err)
 	}

@@ -1,0 +1,13 @@
+{{/* What the demo itself says. "message" is what demo.js shows: a screen reader reads it out because its frame is always there.
+     "notice" is the content of the page for whatever does nothing. */ -}}
+{{define "message" -}}
+<div class="demo-message" role="status"><div class="alert alert-info" hidden><p>{{text "docs.demo_message" "installation" .Installation}}</p><button type="button" class="btn btn-sm">{{text "docs.demo_close"}}</button></div></div>
+{{end}}
+{{define "notice" -}}
+<h1>{{text "docs.demo_nothing"}}</h1>
+<div class="card form-card"><div class="card-body">
+<p>{{text "docs.demo_made_up"}}</p>
+<p>{{text "docs.demo_install" "installation" .Installation}}</p>
+<div class="btn-list"><a class="btn btn-primary" href="index.html">{{text "docs.demo_dashboard"}}</a> <a class="btn" href="{{.Home}}">{{text "docs.demo_home"}}</a></div>
+</div></div>
+{{- end}}

@@ -14,8 +14,8 @@
 {{end -}}
 {{range .Jobs -}}
 <div class="alert alert-info notice" role="status">
-  <p class="notice-text mb-0"><strong>{{say (english .Title)}}:</strong> {{text "common.job_goes_on"}}</p>
-  <a class="btn" href="/jobs/{{.ID}}">{{text "common.show_progress"}}<span class="visually-hidden">: {{say (english .Title)}}</span></a>
+  <p class="notice-text mb-0"><strong>{{text "common.label" "what" (jobTitle .NewJob)}}</strong> {{text "common.job_goes_on"}}</p>
+  <a class="btn" href="/jobs/{{.ID}}">{{text "common.show_progress"}}<span class="visually-hidden">: {{say (jobTitle .NewJob)}}</span></a>
 </div>
 {{end -}}
 {{if .Unknown -}}
@@ -87,17 +87,17 @@
 {{- end}}
 
 {{/* Argument: a list of store.Site. */}}
-{{define "php-sites"}}{{range $i, $site := .}}{{if $i}}, {{end}}<a href="/sites/{{$site.ID}}">{{$site.Spec.Domain}}</a>{{end}}{{end}}
+{{define "php-sites"}}{{range $i, $site := .}}{{if $i}}{{comma}}{{end}}<a href="/sites/{{$site.ID}}">{{$site.Spec.Domain}}</a>{{end}}{{end}}
 
 {{/* The extensions of a version, folded: first what it has. Argument: a phpRow. */}}
 {{define "php-extensions" -}}
 <details class="fold mt-1" id="extensions-{{.Version}}">
   <summary>{{if .Careful}}{{template "warning-dot"}} {{end}}{{say .Summary}}<span class="visually-hidden">: {{text "php.version" "version" .Version}}</span></summary>
-  {{if or .Present .ByOthers .Always}}<h3 class="rows-title">{{text "php.installed"}}</h3>{{end}}
+  {{if or .Present .ByOthers .Always}}<h3 class="rows-title">{{text "php.installed_extensions"}}</h3>{{end}}
   {{if .Present}}{{template "php-extension-rows" (args "rows" .Present "version" .Version "fixed" .Fixed)}}{{end}}
   {{with .ByOthers}}<p class="mb-2">{{text "php.by_others" "names" .}}</p>{{end}}
   {{with .Always}}<p class="mb-2">{{text "php.come_with_it" "names" .}}</p>{{end}}
-  {{if .Missing}}<h3 class="rows-title mt-4">{{if .Fixed}}{{text "php.not_installed"}}{{else}}{{text "php.can_be_added"}}{{end}}</h3>
+  {{if .Missing}}<h3 class="rows-title mt-4">{{if .Fixed}}{{text "php.missing_extensions"}}{{else}}{{text "php.can_be_added"}}{{end}}</h3>
   {{template "php-extension-rows" (args "rows" .Missing "version" .Version "fixed" .Fixed)}}{{end}}
   <p class="mb-0">{{text "php.more" "help" (docs "php.md#extensions")}}</p>
 </details>

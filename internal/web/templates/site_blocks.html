@@ -18,8 +18,7 @@
 {{define "also-opens" -}}
 {{if .lines -}}
 <div class="alert alert-warning" role="status" data-question>
-  {{range .lines}}<p>{{.}}</p>
-  {{end -}}
+  {{template "asked" (asked .lines)}}
   <p class="mb-0">{{text "common.also_opens_again"}}</p>
 </div>
 <input type="hidden" name="{{readField}}" value="{{.read}}">
@@ -78,7 +77,7 @@
 {{define "next-backup"}}{{if .label.Label}}{{template "status-label" .label}}{{end}}{{with .says}}{{if $.label.Label}} {{end}}{{say .}}{{end}}{{end}}
 
 {{/* For how long backups are kept. Argument: a list of keptIn. */}}
-{{define "kept"}}{{range $i, $kept := .}}{{if $i}}<br>{{end}}{{with .Place}}{{say .}}: {{end}}{{if .All}}{{text "backups.kept_all"}}{{else if .Asks}}{{template "status-label" (args "Label" (text "backups.nobody_said") "Class" "status-orange")}} {{text "backups.nothing_deleted_there"}}{{else}}{{say .For}}{{end}}{{end}}{{end}}
+{{define "kept"}}{{range $i, $kept := .}}{{if $i}}<br>{{end}}{{with .Place}}{{text "common.label" "what" .}} {{end}}{{if .All}}{{text "backups.kept_all"}}{{else if .Asks}}{{template "status-label" (args "Label" (text "backups.nobody_said") "Class" "status-orange")}} {{text "backups.nothing_deleted_there"}}{{else}}{{say .For}}{{end}}{{end}}{{end}}
 
 {{/* All backups of a site, folded. Argument: a list of siteBackup, the newest first. */}}
 {{define "backup-list" -}}
@@ -132,15 +131,15 @@
 {{with .Notice}}{{template "alert" (args "kind" "warning" "notice" true "text" .)}}{{end}}
 {{if eq .Status "working" -}}
 <div class="alert alert-info notice" role="status">
-  <p class="notice-text mb-0">{{text "site_blocks.working" "title" (english .Job.Title)}}</p>
+  <p class="notice-text mb-0">{{text "site_blocks.working" "title" (jobTitle .Job.NewJob)}}</p>
   <a class="btn" href="/jobs/{{.Job.ID}}">{{text "common.show_progress"}}</a>
 </div>
 {{- else if eq .Status "attention" -}}
 <div class="alert alert-danger" role="alert">
   {{if eq .Job.Status "interrupted" -}}
-  <p>{{text "site_blocks.job_cut_off" "title" (english .Job.Title)}} {{if .Restored}}{{text "site_blocks.why_restore_cut_off"}}{{else}}{{text "site_blocks.why_cut_off"}}{{end}}</p>
+  <p>{{text "site_blocks.job_cut_off" "title" (jobTitle .Job.NewJob)}} {{if .Restored}}{{text "site_blocks.why_restore_cut_off"}}{{else}}{{text "site_blocks.why_cut_off"}}{{end}}</p>
   {{- else -}}
-  <p>{{text "site_blocks.job_failed" "title" (english .Job.Title)}}</p>
+  <p>{{text "site_blocks.job_failed" "title" (jobTitle .Job.NewJob)}}</p>
   {{with .Job.Message}}<p class="message">{{say (english .)}}</p>{{end}}
   {{- end}}
   {{with .Earlier}}<p>{{say .}}</p>{{end}}
@@ -260,7 +259,7 @@
 <div class="alert alert-danger notice" role="alert">
   <div class="notice-text">
     {{with $tab.Failed -}}
-    <p class="mb-0">{{if eq .Status "interrupted"}}{{if $tab.HasAll}}{{text "sites_programs.job_cut_off_all" "title" (english .Title)}}{{else}}{{text "sites_programs.job_cut_off" "title" (english .Title)}}{{end}}{{else}}{{if $tab.HasAll}}{{text "sites_programs.job_failed_all" "title" (english .Title)}}{{else}}{{text "sites_programs.job_failed" "title" (english .Title)}}{{end}}{{end}}</p>
+    <p class="mb-0">{{if eq .Status "interrupted"}}{{if $tab.HasAll}}{{text "sites_programs.job_cut_off_all" "title" (jobTitle .NewJob)}}{{else}}{{text "sites_programs.job_cut_off" "title" (jobTitle .NewJob)}}{{end}}{{else}}{{if $tab.HasAll}}{{text "sites_programs.job_failed_all" "title" (jobTitle .NewJob)}}{{else}}{{text "sites_programs.job_failed" "title" (jobTitle .NewJob)}}{{end}}{{end}}</p>
     {{with .Message}}<p class="mb-0 multiline">{{say (english .)}}</p>{{end}}
     {{- else -}}
     <p class="mb-0">{{text "sites_programs.not_as_listed"}}</p>
@@ -284,7 +283,7 @@
 <div id="program-bars"{{if .Replaces}} hx-swap-oob="true"{{end}}>
 {{range .Bars -}}
 <div class="alert alert-danger notice"{{if not $all.Replaces}} role="alert"{{end}}>
-  <p class="notice-text mb-0"><strong>{{say .Title}}.</strong> {{say .Text}}</p>
+  <p class="notice-text mb-0"><strong>{{text "common.title" "what" .Title}}</strong> {{say .Text}}</p>
   {{if .Restart -}}
   <form method="post" action="{{.Path}}/restart">
     <fieldset{{if $all.Closed}} disabled{{end}}>

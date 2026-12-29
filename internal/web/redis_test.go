@@ -1261,9 +1261,9 @@ func TestQuestionsNameTheRedisOfASite(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return restoreQuestion(site, api.BackupRestore{Files: files, Databases: databases}, backup, redis, hasPrograms{})
+		return inQuestion(restoreQuestion(site, api.BackupRestore{Files: files, Databases: databases}, backup, redis, hasPrograms{}))
 	}
-	deletion := func() string { return p.deletionOf(t.Context(), site) }
+	deletion := func() string { return inQuestion(p.deletionOf(t.Context(), site)) }
 	for _, text := range []string{ask(true, true), ask(false, true), ask(true, false), deletion()} {
 		if strings.Contains(text, "Redis") {
 			t.Errorf("without Redis: %s", text)
@@ -1394,7 +1394,7 @@ func TestTheQuestionOfARemovalWithoutAnAnswer(t *testing.T) {
 	p.add(path, running(mainRedis, 256, false, 1))
 	p.answers(false)
 	question := p.send(p.get(path), path+"/main/remove")
-	wantText(t, "without an answer", question, "The server does not say right now what it is for: jobs that still wait in it never run")
+	wantText(t, "without an answer", question, "The server does not say right now what it is for. If jobs still wait in it, they never run")
 }
 
 // The page could not show it, so nobody knows that it is there, with a queue in it for example.
@@ -1442,7 +1442,7 @@ func TestAddingTakesOverNothingThatThePageHasNotShown(t *testing.T) {
 	refused("while it is being added", "Redis main is being added. The Redis of this site can be changed once that has ended.")
 	p.finish(store.JobFailed, "the server has Redis main of a.example already")
 	p.answers(false)
-	refused("after that has failed, without an answer", "Redis main was to be added, but that did not succeed, and it is not known what the server has of it.")
+	refused("after that has failed, without an answer", "Redis main was to be added, but that failed or was interrupted, and it is not known what the server has of it.")
 	p.answers(true)
 	page = p.get(path)
 	wantText(t, "after that has failed", page, "On the server it has 512 MB and refuses new data when it is full.")
@@ -1792,7 +1792,7 @@ func TestMakingACacheOfAQueueIsAsked(t *testing.T) {
 	}
 	// What does not fit any more goes at once, which is not "keeps all that it has now". That does not depend on what is in use
 	// right now: a Redis at work changes that all the time, and nobody could confirm a question about it.
-	const less = "Redis main of a.example has less room from then on: 128 MB. Whatever it has in use beyond that goes at once, first what was used least recently: jobs that wait in it and sessions are lost with it. The tab Redis says how much it has in use."
+	const less = "Redis main of a.example has less room from then on: 128 MB. Whatever it has in use beyond that goes at once, first what was used least recently: jobs that wait in it and sessions can be lost. The tab Redis says how much it has in use."
 	for name, tt := range map[string]struct {
 		memory int // on the server
 		change func(one *api.RedisInstanceStatus)

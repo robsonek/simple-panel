@@ -5,8 +5,8 @@
 {{range .Bars -}}
 <div class="alert alert-{{.Kind}} notice" role="{{if eq .Kind "danger"}}alert{{else}}status{{end}}">
   <div class="notice-text">
-    <p class="mb-0"><strong>{{say .Title}}.</strong>{{with .Text}} {{say .}}{{end}}</p>
-    {{if .Grown}}<p class="mb-0 mt-2"><strong>{{text "server_disk.growing"}}</strong>{{range $i, $one := .Grown}}{{if $i}},{{end}} {{if .Path}}<a href="{{.Path}}">{{say .Name}}</a>{{else}}{{say .Name}}{{end}} ({{say .By}}){{end}}{{with .MoreGrown}} {{text "server_disk.more_grown" "n" .}}{{end}}.{{if .Disable}} {{text "server_disk.disable"}}{{end}}</p>{{end}}
+    <p class="mb-0"><strong>{{text "common.title" "what" .Title}}</strong>{{with .Text}} {{say .}}{{end}}</p>
+    {{if .Grown}}<p class="mb-0 mt-2"><strong>{{text "server_disk.growing"}}</strong>{{range $i, $one := .Grown}}{{if $i}}{{comma}}{{else}} {{end}}{{if .Path}}<a href="{{.Path}}">{{say .Name}}</a>{{else}}{{say .Name}}{{end}} ({{say .By}}){{end}}{{with .MoreGrown}} {{text "server_disk.more_grown" "n" .}}{{end}}{{text "common.title" "what" ""}}{{if .Disable}} {{text "server_disk.disable"}}{{end}}</p>{{end}}
     {{with .NotGrown}}<p class="mb-0 mt-2">{{say .}}</p>{{end}}
     {{if .Open}}<p class="mb-0 mt-2">{{text "server_disk.open"}}</p>{{end}}
     {{if .Unsure}}<p class="mb-0 mt-2">{{if .MoreUnsure}}{{text "server_disk.unsure_and_more" "names" .Unsure "n" .MoreUnsure}}{{else}}{{text "server_disk.unsure" "names" .Unsure}}{{end}}</p>{{end}}
@@ -28,7 +28,7 @@
     {{- else -}}
     <div{{if .Mapped}} class="mb-3"{{end}}>
       <p class="mb-0">{{if .Looked.IsZero}}{{text "server_disk.used" "used" (usedOf .Used .Total) "free" (bytes .Free)}}{{else}}{{text "server_disk.used_then" "used" (usedOf .Used .Total) "free" (bytes .Free) "time" .Looked}}{{end}}</p>
-      {{if and .ByFiles .MostFiles}}<p class="mb-0">{{text "server_disk.files" "files" (number .Files) "most" (number .MostFiles)}}</p>{{end}}
+      {{if and .ByFiles .MostFiles}}<p class="mb-0">{{text "server_disk.files" "files" (number .Files) "n" .MostFiles}}</p>{{end}}
       {{if not .Mapped}}<p class="mb-0">{{if .Asked}}{{text "server_disk.not_looked"}}{{else}}{{text "server_disk.nobody_knows"}}{{end}}</p>{{end}}
     </div>
     {{if .Mapped -}}
@@ -109,7 +109,7 @@
     <div class="fact">
       {{if .Known}}<strong>{{say .Amount}}</strong>{{else}}{{say .Amount}}{{end}}
       {{- with .About}}{{template "dot"}}<span class="quiet">{{say .}}</span>{{end}}
-      {{- if .Parts}}{{template "dot"}}<span class="quiet">{{range $i, $part := .Parts}}{{if $i}}, {{end}}{{say $part}}{{end}}</span>{{end}}
+      {{- if .Parts}}{{template "dot"}}<span class="quiet">{{range $i, $part := .Parts}}{{if $i}}{{comma}}{{end}}{{say $part}}{{end}}</span>{{end}}
       {{- if not .Counted.IsZero}}{{template "dot"}}<span class="quiet">{{text "server_disk.counted" "time" .Counted}}</span>{{end}}
       {{range .Notes}}<p class="mb-0 mt-1">{{say .}}</p>{{end}}
     </div>

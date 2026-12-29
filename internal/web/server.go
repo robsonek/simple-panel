@@ -59,13 +59,12 @@ func New(d Deps) (handler http.Handler, finish func()) {
 
 type server struct {
 	Deps
-	failedLogins    *log.Logger
-	refusals        *refusals
-	languageChanges languageChanges
-	said            saidOnce      // what the next page of a session says, see sayOnce
-	authTimeout     time.Duration // for a request that checks or sets a password
-	agentTimeout    time.Duration // for a page that asks the agent something
-	agentRoom       chan struct{} // for as many questions to the agent as there can be at once; nil is no limit
+	failedLogins *log.Logger
+	refusals     *refusals
+	said         saidOnce      // what the next page of a session says, see sayOnce
+	authTimeout  time.Duration // for a request that checks or sets a password
+	agentTimeout time.Duration // for a page that asks the agent something
+	agentRoom    chan struct{} // for as many questions to the agent as there can be at once; nil is no limit
 	// for a form that waits for a password from the agent, see secretFromAgent
 	databaseTimeout time.Duration
 	networkTimeout  time.Duration // for what a site reaches, which no page waits for
@@ -240,6 +239,8 @@ func newServer(d Deps) *server {
 	s.handle("GET /jobs/{id}/progress", s.jobProgress, automatic)
 	s.handle("GET /docs", s.docsPage)
 	s.handle("GET /docs/{name}", s.docsPage)
+	s.handle("GET "+englishDocs, s.docsPage)
+	s.handle("GET "+englishDocs+"/{name}", s.docsPage)
 	s.handle("GET /account", s.accountPage)
 	s.handle("POST /account/password", s.changePassword)
 	s.handle("POST /account/language", s.changeLanguage)
@@ -319,7 +320,7 @@ func asks(what string) routeOption { return func(rt *route) { rt.asks = what } }
 // A question and the request that confirms it are two requests. If the text is another
 // one by then, the user is asked again. So it has to name everything that counts and can
 // change in between, or the form has to have the version that it was made from.
-type prepare func(http.ResponseWriter, *http.Request) (description string, ok bool, err error)
+type prepare func(http.ResponseWriter, *http.Request) (description texts.Text, ok bool, err error)
 
 // prepared adds a prepare to such a route. It runs for every request, so
 // the handler can rely on what it has checked.
@@ -376,6 +377,9 @@ func (s *server) serve(rt route, h handler, w http.ResponseWriter, r *http.Reque
 	r.Body = http.MaxBytesReader(w, r.Body, rt.maxBody)
 	if err := parseForm(r); err != nil {
 		return err
+	}
+	if !rt.wordless {
+		s.answerAsAsked(r)
 	}
 	if rt.destructive != "" || rt.asks != "" {
 		if confirmed, err := s.confirm(w, r, rt); !confirmed || err != nil {

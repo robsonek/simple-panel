@@ -29,7 +29,7 @@
       <code>sudo systemctl status simple-panel-agent</code>
       {{- end}}
       {{with .Wait -}}
-      <p class="message">{{text "job.waits_for" "title" (english .For.Title) "job" (printf "/jobs/%d" .For.ID)}}{{with $.Why}} {{say .}}{{end}}</p>
+      <p class="message">{{text "job.waits_for" "title" (jobTitle .For.NewJob) "job" (printf "/jobs/%d" .For.ID)}}{{with $.Why}} {{say .}}{{end}}</p>
       {{- end}}
       {{with .Message}}<p class="message">{{say (english .)}}</p>{{end}}
       <dl class="job-facts">
@@ -44,7 +44,7 @@
   <section class="card-body" aria-labelledby="log-title">
     <h2 id="log-title">{{text "job.log"}}</h2>
     {{if .Log -}}
-    <p class="mb-2 quiet">{{text "job.time_zone"}}: <span data-zone>{{text "job.utc"}}</span></p>
+    <p class="mb-2 quiet">{{text "job.time_zone"}} <span data-zone>{{text "job.utc"}}</span></p>
     <ol class="job-log">
       {{range .Log}}<li><time datetime="{{machine .At}}" data-clock>{{clock .At}}</time> <span>{{say (english .Text)}}</span></li>
       {{end -}}

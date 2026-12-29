@@ -1,0 +1,8 @@
+{
+  "title": "Wiederherstellungscodes speichern",
+  "what_for": "Ihr Konto ist bereit. Falls Sie Ihre Authenticator-App verlieren, kommen Sie mit diesen Codes hinein: Jeder gilt einmal, anstelle eines Codes aus der App.",
+  "only_now": "**Die Codes werden nur jetzt angezeigt.** Speichern Sie sie in einem Passwortmanager oder drucken Sie sie aus, bevor Sie diese Seite verlassen.",
+  "copy": "Alle Codes kopieren",
+  "next_code": "**Bevor Sie sich anmelden:** Der Code, den Sie gerade eingegeben haben, gilt nicht noch einmal. Warten Sie, bis die App den nächsten zeigt, höchstens 30 Sekunden.",
+  "done": "Ich habe die Codes gespeichert, weiter zur Anmeldung"
+}

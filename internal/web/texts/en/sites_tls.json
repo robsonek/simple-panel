@@ -40,7 +40,7 @@
   "until": "Valid until",
   "fingerprint": "SHA-256",
   "to_https": "Visitors who use http are sent to https.",
-  "http_too": "For visitors, http works as well as https. They are only led from one to the other once a trusted certificate covers every name.",
+  "http_too": "Visitors can use both http and https. They are only led from http to https once a trusted certificate covers every name.",
   "disabled": "The site is disabled, so it answers every request with status 503.",
 
   "lets_encrypt": "Let's Encrypt",
@@ -96,5 +96,6 @@
   "maybe_in_use": "The server agent did not answer in time, so it is not known yet whether the site uses the uploaded certificate. Load this page again in a minute: it shows the one in use.",
   "accepted_not_stored": "The certificate was accepted, but the panel could not store that the site is to use it. The reason is in its log on the server. Below is what the server uses now.",
   "accepted_changed": "The certificate was accepted, but the site was changed meanwhile, so the panel has not stored that the site is to use it. Below is what the server uses now.",
-  "accepted_busy": "The certificate was accepted, but another change of the site has not ended, so the panel has not stored that the site is to use it. That change may bring the previous certificate back. Below is what the server uses now."
+  "accepted_busy": "The certificate was accepted, but another change of the site has not ended, so the panel has not stored that the site is to use it. That change may bring the previous certificate back. Below is what the server uses now.",
+  "ask_upload": "This uploads a certificate for {site}."
 }

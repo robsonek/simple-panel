@@ -70,6 +70,9 @@ id="{{or .id .name}}" name="{{.name}}"
   {{with .hint}}<p class="form-hint" id="{{or $.id $.name}}-hint">{{say .}}</p>{{end}}
 {{- end}}
 
+{{/* For each form that takes a code or the answer to a question: whatever language the account has by then, it counts in this one. */}}
+{{define "form-language"}}<input type="hidden" name="{{languageField}}" value="{{language}}">{{end}}
+
 {{/* The field for the code that confirms a destructive operation. Argument: the
      error, or "". */}}
 {{define "code-field" -}}
@@ -109,7 +112,7 @@ id="{{or .id .name}}" name="{{.name}}"
 {{/* The two fields for a new password. Argument: the errors by field. */}}
 {{define "new-password" -}}
 {{template "field" (args "name" "password" "label" (text "common.new_password") "password" true "minlength" minPassword "maxlength" 1024 "autocomplete" "new-password"
-  "error" .password "hint" (text "common.password_least" "least" minPassword))}}
+  "error" .password "hint" (text "common.password_least" "n" minPassword))}}
 {{template "field" (args "name" "password2" "label" (text "common.repeat_password") "password" true "autocomplete" "new-password" "error" .password2)}}
 {{- end}}
 
@@ -170,7 +173,7 @@ id="{{or .id .name}}" name="{{.name}}"
 {{range .bars -}}
 <div class="alert {{if $.orange}}alert-warning{{else}}alert-danger{{end}} notice" role="{{if $.orange}}status{{else}}alert{{end}}">
   <div class="notice-text">
-    <p class="mb-0 multiline"><strong>{{say .Title}}.</strong>{{if .Many}} {{template "names-of-many" .Many}}{{else}} {{say .Text}}{{end}}</p>
+    <p class="mb-0 multiline"><strong>{{text "common.title" "what" .Title}}</strong>{{if .Many}} {{template "names-of-many" .Many}}{{else}} {{say .Text}}{{end}}</p>
     {{with .Many -}}
     <details class="fold mt-2">
       <summary>{{text "dashboard.show_each"}}</summary>
@@ -200,12 +203,12 @@ id="{{or .id .name}}" name="{{.name}}"
 {{- end}}
 
 {{/* The sites with the same trouble, each with the way there, and below it each for itself. Argument: a sameTrouble. */}}
-{{define "names-of-many"}}{{range $i, $one := .Names}}{{if $i}}, {{end}}{{if .Path}}<a href="{{.Path}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{end}}{{with .Others}}, {{text "warnings.others" "n" .}}{{end}}{{end}}
+{{define "names-of-many"}}{{range $i, $one := .Names}}{{if $i}}{{comma}}{{end}}{{if .Path}}<a href="{{.Path}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}{{end}}{{with .Others}}{{comma}}{{text "warnings.others" "n" .}}{{end}}{{end}}
 {{define "each-of-many" -}}
 <ul class="rows">
   {{range .Each -}}
   <li>
-    <p class="mb-0 multiline"><strong>{{say .Title}}.</strong> {{say .Text}}</p>
+    <p class="mb-0 multiline"><strong>{{text "common.title" "what" .Title}}</strong> {{say .Text}}</p>
     {{with .Command}}<p class="mb-0"><code>{{.}}</code></p>{{end}}
     {{if .Path}}<p class="mb-0"><a href="{{.Path}}{{with .Section}}#{{.}}{{end}}">{{say .Link}}<span class="visually-hidden">: {{say .Title}}</span></a></p>{{end}}
   </li>
@@ -238,4 +241,18 @@ id="{{or .id .name}}" name="{{.name}}"
 {{- else -}}
 <p class="mb-0">{{text "server.repair_only"}}</p>
 {{- end}}
+{{- end}}
+
+{{/* The lines and points of a question, with exactly the words that are signed. Argument: a texts.Question. */}}
+{{define "asked" -}}
+{{range question . -}}
+{{if .Points -}}
+<ul class="question">
+  {{range .Points}}<li>{{.Shown}}</li>
+  {{end -}}
+</ul>
+{{- else -}}
+<p class="question">{{.Line.Shown}}</p>
+{{- end}}
+{{end -}}
 {{- end}}

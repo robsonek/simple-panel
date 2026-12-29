@@ -198,11 +198,11 @@ func closedText(spec api.SiteSpec, panel api.NetworkSpec) texts.Text {
 }
 
 // applicationNote says of a proxy site what its owner would expect to be closed as well. It is what somebody breaks into there.
-func applicationNote(spec api.SiteSpec) string {
+func applicationNote(spec api.SiteSpec) texts.Text {
 	if spec.Proxy == nil {
-		return ""
+		return nil
 	}
-	return " " + inQuestion(texts.Of("sites_network.ask_application", "target", spec.Proxy))
+	return texts.Of("sites_network.ask_application", "target", spec.Proxy)
 }
 
 // ownTarget returns the addresses and the port at which a site reaches the target of its requests without an exception when its
@@ -318,21 +318,6 @@ func withoutAccess(spec api.SiteSpec, access api.NetworkAccess) (stays, added te
 	return texts.Of("sites_network.free_application", "target", spec.Proxy), texts.Of("sites_network.added_udp_addresses")
 }
 
-// inQuestion is a line of a question: whole sentences, of which the first begins with a title if this is a point of a list, see
-// questionParts. A question stays English until its page has moved, and what a code or a passkey confirms is exactly this.
-func inQuestion(sentences ...texts.Text) string {
-	words := make([]string, len(sentences))
-	for i, sentence := range sentences {
-		var err error
-		if words[i], err = texts.English().Plain(sentence); err != nil {
-			panic(err) // which ends the request: nobody confirms a question that lacks a line, see ServeHTTP
-		}
-	}
-	return strings.Join(words, " ")
-}
-
-func point(sentences ...texts.Text) string { return "- " + inQuestion(sentences...) }
-
 // opensInNetwork says what these settings give to a site in the network that the server refuses it now, or may refuse it, or
 // nothing. Whoever sends them needs a code for that, also if it was given for them once: what the server has instead can
 // have come from somebody who wanted it closed. What is not known is not taken for open. A site that the server certainly
@@ -393,13 +378,13 @@ func (s *server) opensInNetwork(ctx context.Context, site store.Site, after api.
 	return []texts.Text{texts.Of("sites_network.opens_more", "exceptions", more)}
 }
 
-func applicationName(spec api.SiteSpec) string {
-	return inQuestion(texts.Of("sites_network.application_at", "target", spec.Proxy))
+func applicationName(spec api.SiteSpec) texts.Text {
+	return texts.Of("sites_network.application_at", "target", spec.Proxy)
 }
 
-// notRestricted is a line of a question about the network of a proxy site.
-func notRestricted(spec api.SiteSpec) string {
-	return point(texts.Of("sites_network.ask_not_restricted", "target", spec.Proxy))
+// notRestricted is for a point of a question about the network of a proxy site.
+func notRestricted(spec api.SiteSpec) texts.Text {
+	return texts.Of("sites_network.ask_not_restricted", "target", spec.Proxy)
 }
 
 func sameNetwork(a, b api.NetworkSpec) bool {
@@ -408,9 +393,7 @@ func sameNetwork(a, b api.NetworkSpec) bool {
 
 func sameTarget(a, b *ident.ProxyTarget) bool { return a == b || a != nil && b != nil && *a == *b }
 
-// networkInShort says in a few words what a site reaches.
-func networkInShort(spec api.NetworkSpec) string { return inQuestion(networkSettings(spec)) }
-
+// networkSettings says in a few words what a site reaches.
 func networkSettings(spec api.NetworkSpec) texts.Text {
 	switch exceptions := exceptionNames(spec); {
 	case !spec.Closed:
@@ -524,14 +507,14 @@ func (s *server) siteNetworkPage(w http.ResponseWriter, r *http.Request) error {
 
 // networkChange is what a form of the tab does.
 type networkChange struct {
-	Title string // of the job
+	Title texts.Text // of the job
 	After api.NetworkSpec
-	Lines []string // what the question says about this change
+	Lines []texts.Text // what the question says about this change
 	// Before are the exceptions that nobody was asked about yet although the job brings them, see networkOpens. An opening
 	// needs none, because its question says that it opens everything.
 	Before *api.NetworkSpec
 
-	Question string // see networkToChange
+	Question texts.Text // see networkToChange
 	// Opens reports that something comes along that the server refuses now. With it, a form that needs no code for its own sake
 	// needs one too. The question says what it is.
 	Opens bool
@@ -539,9 +522,9 @@ type networkChange struct {
 
 // alongside says for a question what else a job changes that brings these settings of a site to the server, which has now. Of the
 // network it only says what the server has and nobody has asked to change.
-func alongside(now, panel, sent api.SiteSpec) (lines []string) {
+func alongside(now, panel, sent api.SiteSpec) (lines []texts.Text) {
 	if panel.Network.Closed && sent.Network.Closed && !now.Network.Closed {
-		lines = append(lines, point(texts.Of("sites_network.ask_also_closed")))
+		lines = append(lines, texts.Point(texts.Of("sites_network.ask_also_closed")))
 	}
 	var forgotten []texts.Text
 	names := exceptionNames(now.Network)
@@ -551,7 +534,7 @@ func alongside(now, panel, sent api.SiteSpec) (lines []string) {
 		}
 	}
 	if len(forgotten) > 0 {
-		lines = append(lines, point(texts.Of("sites_network.ask_also_forgotten", "exceptions", forgotten)))
+		lines = append(lines, texts.Point(texts.Of("sites_network.ask_also_forgotten", "exceptions", forgotten)))
 	}
 	now.Network = sent.Network
 	if now.Fingerprint() == sent.Fingerprint() {
@@ -560,21 +543,21 @@ func alongside(now, panel, sent api.SiteSpec) (lines []string) {
 	named := differences(now, sent)
 	changed := texts.Of("sites_network.ask_also_changed")
 	if len(named) == 0 {
-		return append(lines, point(changed, texts.Of("sites_network.ask_also_unnamed")))
+		return append(lines, texts.Point(changed, texts.Of("sites_network.ask_also_unnamed")))
 	}
-	return append(append(lines, point(changed)), named...)
+	return append(append(lines, texts.Point(changed)), named...)
 }
 
 // differences names what these settings change of a site besides its network, as far as there are words for it.
-func differences(now, sent api.SiteSpec) (lines []string) {
+func differences(now, sent api.SiteSpec) (lines []texts.Text) {
 	if now.Proxy != nil && !sameTarget(now.Proxy, sent.Proxy) {
-		lines = append(lines, point(texts.Of("sites_network.ask_also_replaced", "target", now.Proxy)))
+		lines = append(lines, texts.Point(texts.Of("sites_network.ask_also_replaced", "target", now.Proxy)))
 	}
 	return slices.Concat(lines, siteOpens(now, sent), otherChanges(now, sent))
 }
 
 // alongside asks the server for that. Whoever has asked about ports in this request has done so before.
-func (s *server) alongside(ctx context.Context, site store.Site, sent api.SiteSpec) []string {
+func (s *server) alongside(ctx context.Context, site store.Site, sent api.SiteSpec) []texts.Text {
 	answer, err := s.askNetwork(ctx, site.Spec.Domain, api.NetworkSpec{})
 	switch {
 	case err == nil && answer.Applied != nil:
@@ -586,7 +569,7 @@ func (s *server) alongside(ctx context.Context, site store.Site, sent api.SiteSp
 	if err != nil {
 		reason = agentAnswer(err)
 	}
-	return []string{point(texts.Of("sites_network.ask_also_not_known", "reason", reason))}
+	return []texts.Text{texts.Point(texts.Of("sites_network.ask_also_not_known", "reason", reason))}
 }
 
 // neverThere reports whether the server certainly has no settings of a site.
@@ -630,26 +613,26 @@ func (s *server) networkToChange(w http.ResponseWriter, r *http.Request, plan ne
 		return refuse(http.StatusUnprocessableEntity, nil)
 	}
 	if err := change.After.Check(); err != nil {
-		return refuse(http.StatusUnprocessableEntity, texts.Of("sites_network.nothing_done", "reason", sentence(err)))
+		return refuse(http.StatusUnprocessableEntity, texts.Of("sites_network.nothing_done", "reason", ruleText(err)))
 	}
 	// The job brings all settings of the site, and not only this change.
 	lines := append(change.Lines, s.alongside(r.Context(), site, withNetwork(site.Spec, change.After))...)
 	if change.Before != nil {
 		if opens := s.opensInNetwork(r.Context(), site, withNetwork(site.Spec, *change.Before)); len(opens) > 0 {
 			change.Opens = true
-			lines = append(lines, point(append([]texts.Text{texts.Of("sites_network.ask_also_opens")}, opens...)...))
+			lines = append(lines, texts.Point(append([]texts.Text{texts.Of("sites_network.ask_also_opens")}, opens...)...))
 		}
 	}
 	after := withNetwork(site.Spec, change.After)
 	if opens, _ := s.opensForVisitors(r.Context(), site, after, nil, func(*api.SiteSpec) {}); len(opens) > 0 {
 		change.Opens = true
 		for _, line := range opens {
-			if !slices.Contains(lines, line) {
+			if !isSaid(lines, line) {
 				lines = append(lines, line)
 			}
 		}
 	}
-	change.Question = strings.Join(lines, "\n")
+	change.Question = texts.Lines(lines...)
 	return site, change, true, nil
 }
 
@@ -657,7 +640,7 @@ var networkChanged = texts.Of("common.site_changed_meanwhile")
 
 // prepareNetwork checks everything about a change except the code, and says what it does.
 func (s *server) prepareNetwork(plan networkPlan) prepare {
-	return func(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+	return func(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 		_, change, ok, err := s.networkToChange(w, r, plan)
 		visitOf(r).needsCode = change.Opens
 		return change.Question, ok, err
@@ -697,7 +680,7 @@ func (s *server) closeNetwork(ctx context.Context, site store.Site, _ *networkTa
 	}
 	kept, err := keptExceptions(form)
 	if err != nil {
-		return change, texts.Of("sites_network.nothing_changed", "reason", sentence(err))
+		return change, texts.Of("sites_network.nothing_changed", "reason", ruleText(err))
 	}
 	if reason := s.notOffered(ctx, site.Spec.Domain, kept); reason != nil {
 		return change, reason
@@ -706,21 +689,21 @@ func (s *server) closeNetwork(ctx context.Context, site store.Site, _ *networkTa
 	if own, _ := ownTarget(site.Spec); own != nil {
 		stays = texts.Of("sites_network.ask_close_stays_app", "target", site.Spec.Proxy)
 	}
-	lines := []string{inQuestion(texts.Of("sites_network.ask_close", "site", name)), point(stays)}
+	lines := []texts.Text{texts.Of("sites_network.ask_close", "site", name), texts.Point(stays)}
 	if site.Spec.Proxy != nil {
-		lines = append(lines, notRestricted(site.Spec)+" "+inQuestion(texts.Of("sites_network.ask_only_sessions")))
+		lines = append(lines, texts.Point(notRestricted(site.Spec), texts.Of("sites_network.ask_only_sessions")))
 	}
 	if allowed := exceptionNames(kept); len(allowed) > 0 {
-		lines = append(lines, point(texts.Of("sites_network.ask_close_allowed", "exceptions", allowed)))
+		lines = append(lines, texts.Point(texts.Of("sites_network.ask_close_allowed", "exceptions", allowed)))
 		lines = append(lines, s.today(ctx, site.Spec.Domain, kept)...)
 	}
 	lines = append(lines,
-		point(texts.Of("sites_network.ask_close_refused")),
+		texts.Point(texts.Of("sites_network.ask_close_refused")),
 		s.reachedLately(ctx, site, kept, form),
-		point(texts.Of("sites_network.ask_close_ends")),
-		point(texts.Of("sites_network.ask_close_try")),
-		point(texts.Of("sites_network.ask_close_if")))
-	return networkChange{Title: "Close the network of " + name, Lines: lines, After: kept, Before: &kept}, nil
+		texts.Point(texts.Of("sites_network.ask_close_ends")),
+		texts.Point(texts.Of("sites_network.ask_close_try")),
+		texts.Point(texts.Of("sites_network.ask_close_if")))
+	return networkChange{Title: texts.Of("titles.network_close", "site", name), Lines: lines, After: kept, Before: &kept}, nil
 }
 
 // openNetwork is a networkPlan.
@@ -729,18 +712,18 @@ func (s *server) openNetwork(_ context.Context, site store.Site, _ *networkTab, 
 	if !site.Spec.Network.Closed {
 		return change, texts.Of("sites_network.open_already")
 	}
-	lines := []string{
-		inQuestion(texts.Of("sites_network.ask_open", "site", name)),
-		point(texts.Of("sites_network.ask_open_here")),
-		point(texts.Of("sites_network.ask_open_networks")),
+	lines := []texts.Text{
+		texts.Of("sites_network.ask_open", "site", name),
+		texts.Point(texts.Of("sites_network.ask_open_here")),
+		texts.Point(texts.Of("sites_network.ask_open_networks")),
 	}
 	if site.Spec.Proxy != nil {
-		lines = append(lines, notRestricted(site.Spec))
+		lines = append(lines, texts.Point(notRestricted(site.Spec)))
 	}
 	if allowed := exceptionNames(site.Spec.Network); len(allowed) > 0 {
-		lines = append(lines, point(texts.Of("sites_network.ask_open_forgotten", "exceptions", allowed)))
+		lines = append(lines, texts.Point(texts.Of("sites_network.ask_open_forgotten", "exceptions", allowed)))
 	}
-	return networkChange{Title: "Open the network of " + name, Lines: lines}, nil
+	return networkChange{Title: texts.Of("titles.network_open", "site", name), Lines: lines}, nil
 }
 
 // allowPort is a networkPlan.
@@ -754,47 +737,47 @@ func (s *server) allowPort(ctx context.Context, site store.Site, tab *networkTab
 	case tab.Port == "":
 		tab.Errors["port"] = texts.Of("sites_network.port_missing")
 	case err != nil:
-		tab.Errors["port"] = texts.OnlyEnglish(sentence(err))
+		tab.Errors["port"] = ruleText(err)
 	case slices.Contains(before.Ports, port):
 		tab.Errors["port"] = texts.Of("sites_network.port_allowed")
 	case port.String() == "53":
 		tab.Errors["port"] = texts.Of("sites_network.port_of_names")
 	default:
-		if reason := s.refusedPort(ctx, port); reason != "" {
-			tab.Errors["port"] = texts.OnlyEnglish(reason)
+		if reason := s.refusedPort(ctx, port); reason != nil {
+			tab.Errors["port"] = reason
 		}
 	}
 	if len(tab.Errors) > 0 {
 		return change, nil
 	}
 	name := site.Spec.Domain.String()
-	lines := []string{
-		inQuestion(texts.Of("sites_network.ask_port", "site", name, "port", port)),
-		point(texts.Of("sites_network.ask_port_opens")),
-		point(texts.Of("sites_network.whole_site")),
+	lines := []texts.Text{
+		texts.Of("sites_network.ask_port", "site", name, "port", port),
+		texts.Point(texts.Of("sites_network.ask_port_opens")),
+		texts.Point(texts.Of("sites_network.whole_site")),
 	}
 	lines = slices.Insert(lines, 1, s.today(ctx, site.Spec.Domain, api.NetworkSpec{Ports: []ident.Port{port}})...)
 	if stays, added := withoutPort(site.Spec, port); stays != nil {
-		lines = append(lines, point(texts.Of("sites_network.ask_not_needed", "what", stays)), point(texts.Of("sites_network.ask_new", "what", added)))
+		lines = append(lines, texts.Point(texts.Of("sites_network.ask_not_needed", "what", stays)), texts.Point(texts.Of("sites_network.ask_new", "what", added)))
 	}
 	after := before
 	after.Ports = append(slices.Clone(before.Ports), port)
-	return networkChange{Title: fmt.Sprintf("Allow port %s of this server for %s", port, name), Lines: lines, After: after, Before: &before}, nil
+	return networkChange{Title: texts.Of("titles.network_allow_port", "port", port, "site", name), Lines: lines, After: after, Before: &before}, nil
 }
 
 // refusedPort asks the agent whether a port is one that nobody can rely on, and returns why it cannot be allowed then. Such a
-// port is no target of a proxy either, for the same reason. Without an answer it returns "": the agent looks again when it
+// port is no target of a proxy either, for the same reason. Without an answer it returns nil: the agent looks again when it
 // applies the site.
-func (s *server) refusedPort(ctx context.Context, port ident.Port) string {
+func (s *server) refusedPort(ctx context.Context, port ident.Port) texts.Text {
 	target, err := ident.ParseProxyTarget("http://127.0.0.1:" + port.String())
 	if err != nil {
-		return sentence(err)
+		return ruleText(err)
 	}
 	verdict, err := callAgent[api.TargetVerdict](ctx, s, api.OpSiteCheckTarget, api.SiteTarget{Target: target})
 	if err != nil || verdict.Refusal == "" {
-		return ""
+		return nil
 	}
-	return sentence(errors.New(verdict.Refusal))
+	return texts.OnlyEnglish(sentence(errors.New(verdict.Refusal)))
 }
 
 // allowNetwork is a networkPlan.
@@ -812,16 +795,16 @@ func (s *server) allowNetwork(ctx context.Context, site store.Site, tab *network
 	if access.Port != nil {
 		opens = texts.Of("sites_network.ask_network_port", "site", name, "network", accessName(access))
 	}
-	lines := []string{inQuestion(opens)}
+	lines := []texts.Text{opens}
 	if !access.Network.IsSingleIP() {
-		lines = append(lines, point(texts.Of("sites_network.ask_network_opens", "first", access.Network.Addr(), "last", lastAddress(access.Network))))
+		lines = append(lines, texts.Point(texts.Of("sites_network.ask_network_opens", "first", access.Network.Addr(), "last", lastAddress(access.Network))))
 	}
 	lines = append(lines, s.today(ctx, site.Spec.Domain, api.NetworkSpec{Networks: []api.NetworkAccess{access}})...)
 	containers := texts.Of("sites_network.ask_network_containers")
 	if access.Network.IsSingleIP() {
 		containers = texts.Of("sites_network.ask_network_container")
 	}
-	lines = append(lines, point(texts.Of("sites_network.whole_site")), point(containers), point(texts.Of("sites_network.ask_network_stays")))
+	lines = append(lines, texts.Point(texts.Of("sites_network.whole_site")), texts.Point(containers), texts.Point(texts.Of("sites_network.ask_network_stays")))
 	var secrets []string
 	for _, address := range ident.Metadata {
 		if access.Network.Contains(address) {
@@ -829,17 +812,17 @@ func (s *server) allowNetwork(ctx context.Context, site store.Site, tab *network
 		}
 	}
 	if len(secrets) > 0 {
-		lines = append(lines, point(texts.Of("sites_network.ask_network_secrets", "addresses", secrets)))
+		lines = append(lines, texts.Point(texts.Of("sites_network.ask_network_secrets", "addresses", secrets)))
 	}
 	if stays, added := withoutAccess(site.Spec, access); stays != nil {
-		lines = append(lines, point(texts.Of("sites_network.ask_not_needed", "what", stays)), point(texts.Of("sites_network.ask_new", "what", added)))
+		lines = append(lines, texts.Point(texts.Of("sites_network.ask_not_needed", "what", stays)), texts.Point(texts.Of("sites_network.ask_new", "what", added)))
 	}
 	if i := slices.IndexFunc(before.Networks, func(other api.NetworkAccess) bool { return other.Covers(access) }); i >= 0 {
-		lines = append(lines, point(texts.Of("sites_network.ask_network_covered", "exception", accessName(before.Networks[i]))))
+		lines = append(lines, texts.Point(texts.Of("sites_network.ask_network_covered", "exception", accessName(before.Networks[i]))))
 	}
 	after := before
 	after.Networks = append(slices.Clone(before.Networks), access)
-	return networkChange{Title: "Allow " + access.Text() + " for " + name, Lines: lines, After: after, Before: &before}, nil
+	return networkChange{Title: texts.Of("titles.network_allow", "network", accessName(access), "site", name), Lines: lines, After: after, Before: &before}, nil
 }
 
 // networkMistake says what is wrong with what somebody has entered as a network, which he may have from a log, or returns nil.
@@ -857,13 +840,13 @@ func networkMistake(typed string) texts.Text {
 	case errors.Is(err, ident.ErrEverybody):
 		return texts.Of("sites_network.network_all")
 	case err != nil:
-		return texts.OnlyEnglish(sentence(err))
+		return ruleText(err)
 	}
 	address := network.Addr()
 	if err := (api.NetworkAccess{Network: network}).Check(); err != nil && !address.IsPrivate() && !address.IsLoopback() && !address.IsUnspecified() && !address.IsLinkLocalUnicast() && !slices.Contains(ident.Metadata, address) && address != ident.AzurePlatform {
-		return texts.Of("sites_network.network_public", "reason", strings.TrimSuffix(sentence(err), " What is in the internet, a site reaches without an exception."))
+		return texts.Of("sites_network.network_public", "network", network)
 	} else if err != nil {
-		return texts.OnlyEnglish(sentence(err))
+		return ruleText(err)
 	}
 	return nil
 }
@@ -873,14 +856,14 @@ func (tab *networkTab) access(before api.NetworkSpec) (access api.NetworkAccess,
 	if mistake := networkMistake(tab.Network); mistake != nil {
 		tab.Errors["network"] = mistake
 	} else if network, err := ident.ParseNetwork(tab.Network); err != nil {
-		tab.Errors["network"] = texts.OnlyEnglish(sentence(err))
+		tab.Errors["network"] = ruleText(err)
 	} else {
 		access.Network = network
 	}
 	if tab.NetworkPort != "" {
 		port, err := ident.ParsePort(tab.NetworkPort)
 		if err != nil {
-			tab.Errors["network_port"] = texts.OnlyEnglish(sentence(err))
+			tab.Errors["network_port"] = ruleText(err)
 		} else if port.String() == "53" {
 			tab.Errors["network_port"] = texts.Of("sites_network.port_of_names")
 		}
@@ -937,23 +920,23 @@ func (s *server) removeException(_ context.Context, site store.Site, _ *networkT
 			by = &after.Networks[j]
 		}
 	}
-	ends := point(texts.Of("sites_network.ends_there"))
-	var lines []string
+	ends := texts.Point(texts.Of("sites_network.ends_there"))
+	var lines []texts.Text
 	switch {
 	case by != nil:
-		lines = []string{inQuestion(texts.Of("sites_network.ask_remove_covered", "exception", exception, "other", accessName(*by)))}
+		lines = []texts.Text{texts.Of("sites_network.ask_remove_covered", "exception", exception, "other", accessName(*by))}
 	case stays != nil && added == nil:
-		lines = []string{inQuestion(texts.Of("sites_network.ask_remove_nothing", "exception", exception, "what", stays))}
+		lines = []texts.Text{texts.Of("sites_network.ask_remove_nothing", "exception", exception, "what", stays)}
 	case stays != nil:
-		lines = []string{inQuestion(texts.Of("sites_network.ask_remove_but", "site", name, "exception", exception)),
-			point(texts.Of("sites_network.ask_remove_stays", "what", stays)), ends}
+		lines = []texts.Text{texts.Of("sites_network.ask_remove_but", "site", name, "exception", exception),
+			texts.Point(texts.Of("sites_network.ask_remove_stays", "what", stays)), ends}
 	default:
-		lines = []string{inQuestion(texts.Of("sites_network.ask_remove", "site", name, "exception", exception)), ends}
+		lines = []texts.Text{texts.Of("sites_network.ask_remove", "site", name, "exception", exception), texts.Point(texts.Of("sites_network.ends_there_all"))}
 	}
 	if left := exceptionNames(after); len(left) > 0 {
-		lines = append(lines, point(texts.Of("sites_network.ask_remove_left", "exceptions", left)))
+		lines = append(lines, texts.Point(texts.Of("sites_network.ask_remove_left", "exceptions", left)))
 	} else {
-		lines = append(lines, point(texts.Of("sites_network.ask_remove_none_left")))
+		lines = append(lines, texts.Point(texts.Of("sites_network.ask_remove_none_left")))
 	}
-	return networkChange{Title: "No longer allow " + exceptions[i] + " for " + name, Lines: lines, After: after, Before: &after}, nil
+	return networkChange{Title: texts.Of("titles.network_remove", "exception", exception, "site", name), Lines: lines, After: after, Before: &after}, nil
 }

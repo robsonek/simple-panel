@@ -15,12 +15,12 @@
   "changed_typed": "The programs of this site were changed meanwhile, so nothing was done. What you typed is still in the form.",
   "nothing_added": "Nothing was added.",
   "nothing_done": "Nothing was done.",
-  "too_many": "The panel lists {most} programs of this site, the most it can have, so nothing was done.",
+  "too_many": {"one": "The panel lists {n} program of this site, the most it can have, so nothing was done.", "other": "The panel lists {n} programs of this site, the most it can have, so nothing was done."},
   "not_restarted": "This program does not run now, so it was not restarted.",
 
   "same_queue": {
-    "one": "This site also has a cron job that works on the queue. Both take jobs from it at the same time. Once a program does all of them, disable the cron job on the [tab Cron](cron), and delete it when its last run has ended: a deletion before that cuts off what it is doing.",
-    "other": "This site also has cron jobs that work on the queue. They and the program take jobs from it at the same time. Once a program does all of them, disable the cron jobs on the [tab Cron](cron), and delete them when their last runs have ended: a deletion before that cuts off what they are doing."
+    "one": "This site also has a cron job that works on the queue. The cron job and the program take jobs from it at the same time. Once a program does all of them, disable the cron job on the [tab Cron](cron), and delete it when its last run has ended: a deletion before that cuts off what it is doing.",
+    "other": "This site also has cron jobs that work on the queue. The cron jobs and the program take jobs from it at the same time. Once a program does all of them, disable the cron jobs on the [tab Cron](cron), and delete them when their last runs have ended: a deletion before that cuts off what they are doing."
   },
   "is_broken": "The program {name} is broken",
   "is_broken_text": "What it does is not done until it runs again. The server goes on trying.",
@@ -74,11 +74,11 @@
   "with_code_126": "with exit code {code} (not executable)",
   "with_code_127": "with exit code {code} (command not found)",
 
-  "why_not_known": "It is there, but it cannot be told whether it works or the site has paused it. If that stays so, restart it.",
+  "why_not_known": "Its process is there, but it cannot be told whether it works or the site has paused it. If that stays so, restart it.",
   "asked_to_end": "It was asked to end, and may first finish what it is doing.",
   "rest_cut_off": "What is not done by then is cut off.",
   "rest_unknown": "It is not known right now when the rest is cut off.",
-  "rest_seconds": "What is not done within {seconds} seconds is cut off.",
+  "rest_seconds": {"one": "What is not done within {n} second is cut off.", "other": "What is not done within {n} seconds is cut off."},
   "then_disabled": "The site is disabled, so it stays off after that.",
   "then_starts": "After that, it starts again.",
   "then_off": "After that, it stays off.",
@@ -111,7 +111,7 @@
   "unlisted": "The panel does not list it, for example because the panel was installed again. Its page can take it over or delete it.",
   "not_deleted": "It was to be deleted, but that has not worked. Its page can delete it again.",
   "being_deleted": "It is being deleted.",
-  "full": "This site has {most} programs, the most it can have. Delete one to add another.",
+  "full": {"one": "This site has {n} program, the most it can have. Delete one to add another.", "other": "This site has {n} programs, the most it can have. Delete one to add another."},
   "add": "Add a program",
   "about_horizon": "Horizon does the jobs of the queue with as many workers as the project says, and has a page that shows them. It needs the package `laravel/horizon` in the project and the queue in Redis.",
   "about_queue": "A queue worker does the jobs of the queue one after the other, wherever the queue is kept. To have two done at the same time, add a second one. With Horizon you need none.",
@@ -139,7 +139,7 @@
   "name_taken": "This site has a program with this name already.",
   "name_on_server": "The server has a program with this name already, see above. Take it over there, or choose another name.",
   "no_command": "Enter a command.",
-  "bad_command": "Use one line of at most {most} bytes, without tabs or other control characters. Put longer ones into a script of the site.",
+  "bad_command": {"one": "Use one line of at most {n} byte, without tabs or other control characters. Put longer ones into a script of the site.", "other": "Use one line of at most {n} bytes, without tabs or other control characters. Put longer ones into a script of the site."},
   "bad_minutes": "Enter a whole number from 1 to {most}.",
 
   "ask_add": "This adds the program {name} to {site}.",
@@ -169,24 +169,21 @@
   },
   "ask_finishes_already": "It is finishing its work already, and starts again after that.",
   "ask_ends_pause": "It is paused with the command \"simple-panel program stop\", maybe by a deployment that is still at work. This ends the pause.",
-  "ask_ends_pausing": {
-    "one": "It is being paused with the command \"simple-panel program stop\", maybe by a deployment that is still at work. This ends that. For what it is doing it had no limit until now, and has {n} minute from then on: what is not done by then is cut off.",
-    "other": "It is being paused with the command \"simple-panel program stop\", maybe by a deployment that is still at work. This ends that. For what it is doing it had no limit until now, and has {n} minutes from then on: what is not done by then is cut off."
-  },
-  "ask_pause_unknown": "It is not known whether the site has paused it. If it has, this ends the pause.",
+  "ask_ends_pausing": {"one": "It is being paused with the command \"simple-panel program stop\", maybe by a deployment that is still at work. This ends the pausing. For what it is doing it had no limit until now, and has {n} minute from then on: what is not done by then is cut off.", "other": "It is being paused with the command \"simple-panel program stop\", maybe by a deployment that is still at work. This ends the pausing. For what it is doing it had no limit until now, and has {n} minutes from then on: what is not done by then is cut off."},
+  "ask_pause_unknown": "It is not known whether the site has paused it. If it has, a restart ends the pause.",
   "ask_pausing": "It is being paused with the command \"simple-panel program stop\". The present one may first finish what it is doing, but no longer without a limit: what is not done within its time is cut off. The new one starts only once the site ends the pause, or once somebody restarts it here.",
 
   "ask_delete": "This deletes the program {name} of {site}. Its log goes as well.",
   "ask_delete_unlisted": "This deletes the program {name} of {site} that only the server has. The panel cannot bring it back. Its log goes as well.",
   "ask_cut_off_soon": "It still finishes its work, and is cut off in a moment in any case, because the site is disabled.",
-  "ask_finishing": "It still finishes its work. A deletion cuts that off after {seconds} seconds.",
-  "ask_finishing_until": "It still finishes its work, for which it has time until {until}. A deletion cuts that off after {seconds} seconds.",
+  "ask_finishing": {"one": "It still finishes its work. A deletion cuts that off after {n} second.", "other": "It still finishes its work. A deletion cuts that off after {n} seconds."},
+  "ask_finishing_until": {"one": "It still finishes its work, for which it has time until {until}. A deletion cuts that off after {n} second.", "other": "It still finishes its work, for which it has time until {until}. A deletion cuts that off after {n} seconds."},
   "ask_wait": "If that must not happen, delete it once it is off.",
   "ask_switch_off_first": "If that must not happen, switch it off first, and delete it once it is off.",
-  "ask_seconds": "It has {seconds} seconds to finish what it is doing. What takes longer is cut off.",
+  "ask_seconds": {"one": "It has {n} second to finish what it is doing. What takes longer is cut off.", "other": "It has {n} seconds to finish what it is doing. What takes longer is cut off."},
 
   "ask_apply": "This applies all programs of {site} again, which run as the user {user}.",
-  "ask_all_deleted": "The program {name} is deleted with its log. What it does not finish within {seconds} seconds is cut off.",
+  "ask_all_deleted": {"one": "The program {name} is deleted with its log. What it does not finish within {n} second is cut off.", "other": "The program {name} is deleted with its log. What it does not finish within {n} seconds is cut off."},
   "ask_all_set_up": "The program {name} is set up and started.",
   "ask_all_set_up_enabled": "The program {name} is set up. It starts once the site is enabled.",
   "ask_all_set_up_off": "The program {name} is set up, and stays off.",

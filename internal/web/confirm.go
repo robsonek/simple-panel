@@ -20,6 +20,9 @@ const (
 	backField = "confirm_back" // where the user came from
 	readField = "confirm_read" // which question the user has read, see questionID
 
+	// languageField is the language of a form that takes a code or an answer, see answerAsAsked.
+	languageField = "confirm_language"
+
 	// confirmPasskeyField is what the browser has signed in place of a code. A script fills it in. It is
 	// beginPasskey if the script asks what has to be signed, and askQuestion if it wants the page with the
 	// question. Neither of these ever confirms or does anything, or counts as an attempt.
@@ -96,14 +99,18 @@ func actionTitle(name string) texts.Text {
 // answered with a page that asks for the code, or returns an error. For a route that only asks,
 // whoever has read the question has confirmed it.
 func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (confirmed bool, err error) {
-	var description string
+	var words texts.Question // as the user reads them
 	if rt.prepare != nil {
-		var ok bool
-		if description, ok, err = rt.prepare(w, r); !ok || err != nil {
+		question, ok, err := rt.prepare(w, r)
+		if !ok || err != nil {
 			return false, err
 		}
-		visitOf(r).question = description // below, no other one is ever confirmed
+		if words, err = languageOf(r).Question(question); err != nil {
+			return false, err // nobody confirms a question that lacks a line
+		}
+		visitOf(r).question = question // below, no other one is ever confirmed
 	}
+	description := words.String() // this is what a code or a passkey confirms
 	code, signed := r.PostForm.Get(codeField), r.PostForm.Get(confirmPasskeyField)
 	back := localPath(r.PostForm.Get(backField))
 	asked, read := r.PostForm.Has(readField), r.PostForm.Get(readField)
@@ -175,14 +182,15 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	}
 	destroys := slices.ContainsFunc([]string{"Delete ", "Remove ", "Restore "}, func(verb string) bool { return strings.HasPrefix(rt.destructive, verb) })
 	return false, s.render(w, r, status, "confirm", actionTitle(what),
-		question{r.URL.RequestURI(), description, message, back, questionID(languageOf(r), description), r.PostForm, !onlyAsks, destroys, options})
+		question{r.URL.RequestURI(), words, message, back, questionID(languageOf(r), description), r.PostForm, !onlyAsks, destroys, options})
 }
 
 // question is the data of the page that asks for a code, or only whether somebody means it.
 type question struct {
-	Action, Description string
-	CodeError           texts.Text
-	Back                string
+	Action    string
+	Asked     texts.Question
+	CodeError texts.Text
+	Back      string
 
 	Read      string
 	Fields    url.Values
@@ -272,30 +280,33 @@ func signedRequest(r *http.Request, what, description string) []string {
 
 var lineEnds = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 
-// questionPart is a paragraph of a question, or a list.
-type questionPart struct {
-	Text   string
-	Points []questionPoint
+// readID is questionID for a form that says itself what it does, or "" if that cannot be written: then nobody has read it.
+func readID(r *http.Request, question texts.Text) string {
+	asked, err := languageOf(r).Question(question)
+	if err != nil || len(asked) == 0 {
+		return ""
+	}
+	return questionID(languageOf(r), asked.String())
 }
 
-type questionPoint struct{ Title, Text string }
+// questionPart is a paragraph of a question, or a list.
+type questionPart struct {
+	Line   texts.QuestionLine
+	Points texts.Question
+}
 
-// questionParts splits a question into its lines. Those that begin with "- " and a title are the
-// points of a list: "- Stays: its settings."
-func questionParts(description string) []questionPart {
-	var parts []questionPart
-	for line := range strings.FieldsFuncSeq(description, func(r rune) bool { return r == '\n' }) {
-		point, isPoint := strings.CutPrefix(line, "- ")
-		title, text, titled := strings.Cut(point, ": ")
-		if !isPoint || !titled {
-			parts = append(parts, questionPart{Text: line})
+// questionParts puts the points of a question that follow each other into one list.
+func questionParts(asked texts.Question) (parts []questionPart) {
+	for _, line := range asked {
+		if !line.Point {
+			parts = append(parts, questionPart{Line: line})
 			continue
 		}
 		if len(parts) == 0 || parts[len(parts)-1].Points == nil {
 			parts = append(parts, questionPart{})
 		}
 		last := &parts[len(parts)-1]
-		last.Points = append(last.Points, questionPoint{title, text})
+		last.Points = append(last.Points, line)
 	}
 	return parts
 }

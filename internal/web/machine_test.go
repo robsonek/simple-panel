@@ -58,7 +58,7 @@ func TestServerPage(t *testing.T) {
 	p.services.Services[1].Disabled = true
 	wantText(t, "a service that is off after a restart", p.get("/server"), "It does not start again with the server", "sudo systemctl enable mariadb.service")
 	p.services.Services[0].OldSince, p.services.Services[0].OldReason = time.Date(2026, 3, 4, 5, 6, 0, 0, time.UTC), "port 8081 is taken"
-	wantText(t, "a service with an old program", p.get("/server"), "Running, but not updated", "after the update of 4 Mar 2026, 05:06 UTC", "port 8081 is taken.")
+	wantText(t, "a service with an old program", p.get("/server"), "Running in the old version", "after the update of 4 Mar 2026, 05:06 UTC", "port 8081 is taken.")
 	forms := 0
 	for n := range page.nodes() {
 		if n.Data == "form" && attr(n, "action") == "/server/services/restart" {
@@ -83,7 +83,7 @@ func TestServerPage(t *testing.T) {
 func TestRestartingAService(t *testing.T) {
 	p := newServerPanel(t)
 	site := p.activeSite("a.example")
-	const tested = "Before that, the panel tests whether it can start again"
+	const tested = "Before that, the panel tests whether the service can start again"
 	php := api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: api.ServiceRuns}
 	p.services.Services = append(p.services.Services, php)
 	for _, tt := range []struct {
@@ -342,7 +342,7 @@ func TestTheListOfServicesFoldsOnlyWhatIsAsUsual(t *testing.T) {
 		"starting":    {func(s *api.ServiceState) { s.State = api.ServiceStarting }, "Starting Restart", false},
 		"missing":     {func(s *api.ServiceState) { s.State = api.ServiceMissing }, "Not installed", true},
 		"disabled":    {func(s *api.ServiceState) { s.Disabled = true }, "Running, but turned off It does not start again with the server: after the next restart, the site shows only errors. Restart", false},
-		"old program": {func(s *api.ServiceState) { s.OldSince, s.OldReason = p.time, "it is <b>" }, "Running, but not updated It was not restarted after an update", false},
+		"old program": {func(s *api.ServiceState) { s.OldSince, s.OldReason = p.time, "it is <b>" }, "Running in the old version It was not restarted after an update", false},
 	} {
 		was := *a
 		tt.change(a)
@@ -473,7 +473,7 @@ func TestNewPackagesComeWithThoseThatNeedThem(t *testing.T) {
 	p := newServerPanel(t)
 	p.updates.Pending = []api.Update{{Name: "libnew", To: "2", Source: api.SourceDebian}, {Name: "nginx", From: "1", To: "2", Source: api.SourceNginx}}
 	page := p.get("/server")
-	wantText(t, "server", page, "Debian libnew: 2, new Comes with what needs it.", "Install all")
+	wantText(t, "server", page, "Debian libnew: 2, new Installed together with the package that needs it.", "Install all")
 	if n := strings.Count(page.body, ">Install<"); n != 1 {
 		t.Errorf("%d buttons for one source", n)
 	}
@@ -537,7 +537,7 @@ func TestManualModeNeedsACode(t *testing.T) {
 	page := p.get("/server")
 	wantText(t, "server", page, "Automatic updates: on for everything", "nginx Automatic nginx.org Turn off : nginx")
 	question := p.panel.change(page, "/server/updates/mode", "source", "nginx", "mode", "manual")
-	wantText(t, "question", question, "This turns off the automatic updates of nginx, which come from nginx.org.", "Security updates wait then as well, until somebody installs them on the page Server.", "Turn off automatic updates")
+	wantText(t, "question", question, "This turns off the automatic updates of nginx, which come from nginx.org.", "Security updates from this source wait then as well, until somebody installs them on the page Server.", "Turn off automatic updates")
 	if p.jobs() != jobs {
 		t.Fatal("changed without a code")
 	}
@@ -875,7 +875,7 @@ func TestUpToDateIsOnlySaidIfItIsKnown(t *testing.T) {
 		}, "Debian a: 1 → 2 Install : Debian Look again"},
 		"pending, and at work": {func(p *serverPanel) {
 			p.updates.Busy, p.updates.Pending = true, []api.Update{{Name: "a", To: "2", Source: "debian"}}
-		}, "This list is about to change. Debian a: 2, new Comes with what needs it. Look again"},
+		}, "This list is about to change. Debian a: 2, new Installed together with the package that needs it. Look again"},
 	} {
 		p := newServerPanel(t)
 		p.updates = was

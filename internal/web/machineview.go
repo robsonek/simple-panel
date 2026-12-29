@@ -2,7 +2,6 @@ package web
 
 import (
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -229,7 +228,7 @@ func (h *health) unknownHere() []unchecked {
 		}
 	}
 	if h.Server == nil { // the same answer has all of this
-		for _, what := range []texts.Text{texts.Of("unchecked.state"), texts.Of("unchecked.email")} {
+		for _, what := range []texts.Text{texts.Of("unchecked.load_and_memory"), texts.Of("unchecked.email")} {
 			add(what, h.whyNot(texts.Of("unchecked.disks")))
 		}
 	}
@@ -279,7 +278,7 @@ func (h *health) updatesView(now time.Time) *updatesView {
 		view.All = append(view.All, group.Source)
 	}
 	if more := len(u.Kept) - shownHeld; more > 0 {
-		view.HeldBack = texts.Of("server.held_back_and_more", "names", strings.Join(u.Kept[:shownHeld], ", "), "n", more)
+		view.HeldBack = texts.Of("server.held_back_and_more", "names", texts.Commas(asTheyAre(u.Kept[:shownHeld])), "n", more)
 	} else if len(u.Kept) > 0 {
 		view.HeldBack = texts.Of("server.held_back", "names", u.Kept)
 	}
@@ -372,7 +371,7 @@ func automaticUpdates(u *api.UpdatesList, now time.Time) (line texts.Text, limit
 	add(len(unknown) > 0, texts.Of("server.auto_unknown", "names", unknown))
 	add(len(ending) > 0, texts.Of("server.auto_ending", "names", ending))
 	add(len(u.Problems) > 0, texts.Of("server.auto_unread"))
-	add(len(u.Days) > 0, texts.Of("server.auto_days", "days", strings.Join(u.Days, ", ")))
+	add(len(u.Days) > 0, texts.Of("server.auto_days", "days", texts.Commas(asTheyAre(u.Days))))
 	add(len(u.Only) > 0, texts.Of("server.auto_only"))
 	add(len(u.Left) > 0, texts.Of("server.auto_left"))
 	add(len(u.Kept) > 0 || len(u.Held) > 0 || !u.KeptSince.IsZero(), texts.Of("server.auto_held"))
@@ -460,12 +459,7 @@ func updateLine(u api.Update) texts.Text {
 
 // usedOf writes "3.0 of 7.8 GB".
 func usedOf(used, total uint64) texts.Text {
-	size := func(n uint64) string { return humanSize(int64(min(n, 1<<62))) }
-	some, all := size(used), size(total)
-	number, unit, _ := strings.Cut(some, " ")
-	if strings.HasSuffix(all, " "+unit) {
-		some = number
-	}
+	some, all := texts.SizeOf(int64(min(used, 1<<62)), int64(min(total, 1<<62)))
 	return texts.Of("server.used_of", "used", some, "total", all)
 }
 

@@ -1,0 +1,23 @@
+{
+  "all": "Alle Programme dieser Website",
+  "title": "Programm {name}",
+  "title_unlisted": "Programm {name}, nur auf dem Server",
+  "not_deleted": "Es sollte gelöscht werden, aber das hat nicht funktioniert, es läuft also möglicherweise weiter. Löschen Sie es noch einmal.",
+  "unlisted": "Das Panel führt dieses Programm nicht auf, zum Beispiel weil das Panel neu installiert wurde. Übernehmen Sie es unten, um es hier zu ändern, oder löschen Sie es.",
+  "differs_form": "Die Einstellungen unten sind die des Servers, und beim Speichern bleiben sie erhalten. **Alle Programme erneut einrichten** stellt die des Panels wieder her.",
+  "restart": "Neu starten",
+  "output": "Ausgabe",
+  "output_file": "Die neueste Zeile ist die letzte. Der Server bewahrt die letzten 10 bis 20 MB in `{file}` auf. Der Benutzer dieser Website kann sie über [SFTP](ssh) lesen.",
+  "output_unknown": "Sie konnte nicht gelesen werden.",
+  "output_none": "Es gibt keine, weil dieses Programm nicht auf dem Server ist.",
+  "change": "Ändern",
+  "change_title": "Ändern",
+  "settings": "Einstellungen",
+  "settings_on": {"one": "Eingeschaltet, mit {n} Minute zum Abschließen seiner Arbeit", "other": "Eingeschaltet, mit {n} Minuten zum Abschließen seiner Arbeit"},
+  "settings_off": {"one": "Ausgeschaltet, mit {n} Minute zum Abschließen seiner Arbeit", "other": "Ausgeschaltet, mit {n} Minuten zum Abschließen seiner Arbeit"},
+  "take_over": "Übernehmen",
+  "save": "Speichern",
+  "save_hint": "Falls das einen Befehl startet, der jetzt nicht läuft, bestätigen Sie den nächsten Schritt mit einem Code.",
+  "delete": "Löschen",
+  "delete_what": "Mit seinem Log"
+}

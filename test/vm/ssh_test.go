@@ -1425,7 +1425,7 @@ func TestSetupSiteSSH(t *testing.T) {
 	if exists("/etc/ssh/authorized_keys.d/" + phpSpec(t, "shop.test", setupPHP).User.String())() {
 		t.Error("the key was added without a code")
 	}
-	succeeds(b.confirm(t, "/sites/1/ssh", question, `lets the SSH key "ola@test"`))
+	succeeds(b.confirm(t, "/sites/1/ssh", question, `Its name is "ola@test".`))
 	page = b.get(t, "/sites/1/ssh")
 	if !strings.Contains(page.body, "ola@test") || strings.Contains(page.body, "ot on the server") || strings.Contains(page.body, "alert-danger") {
 		t.Errorf("the tab with a key: %s", page.body)

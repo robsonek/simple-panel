@@ -3,22 +3,14 @@
 <div class="narrow">
 {{with .Data -}}
 <form class="card card-body" method="post" action="{{.Action}}">
-  {{range question .Description -}}
-  {{if .Points -}}
-  <ul class="question" lang="en">
-    {{range .Points}}<li><strong>{{.Title}}:</strong> {{.Text}}</li>
-    {{end -}}
-  </ul>
-  {{- else -}}
-  <p class="question" lang="en">{{.Text}}</p>
-  {{- end}}
-  {{end -}}
+  {{template "asked" .Asked}}
   {{if .NeedsCode}}<p>{{text "confirm.enter_code"}}</p>
   {{- else}}{{with .CodeError}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}{{end}}
   {{range $name, $values := .Fields}}{{range $values}}<input type="hidden" name="{{$name}}" value="{{.}}">
   {{end}}{{end -}}
   <input type="hidden" name="{{backField}}" value="{{.Back}}">
   <input type="hidden" name="{{readField}}" value="{{.Read}}">
+  {{template "form-language"}}
   {{if .NeedsCode}}{{template "code-field" .CodeError}}{{end}}
   <div class="btn-list">
     <button class="btn {{if .Destroys}}btn-danger{{else}}btn-primary{{end}}">{{say $.Title}}</button>

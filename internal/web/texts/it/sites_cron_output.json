@@ -1,0 +1,14 @@
+{
+  "back": "Tutti i cron job di questo sito",
+  "title": "Output dell’ultima esecuzione",
+  "not_read": "{why} Non è stato possibile leggere l’output.",
+  "output_of_last": "Questo è l’output dell’ultima esecuzione avviata.",
+  "truncated": "Il cron job ha scritto di più. Vengono conservati solo gli ultimi 64 KB.",
+  "nothing": "Non è registrato alcun output.",
+  "perhaps_not_last": "Non si sa se questo sia l’output dell’ultima esecuzione.",
+  "unreadable": "Non si sa se il cron job abbia scritto qualcosa: il server non ha potuto leggerne l’output.",
+  "nothing_yet": "Non è ancora registrato alcun output.",
+  "refreshed": "Si aggiorna mentre il cron job è in esecuzione.",
+  "ended": "Nel frattempo l’esecuzione è terminata. [Ricarica l’elenco](page) per vedere il cron job com’è adesso.",
+  "reload": "Ricarica la pagina per vedere di più."
+}

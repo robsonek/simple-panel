@@ -61,7 +61,7 @@ func readLogForm(values url.Values, site store.Site) logForm {
 		form.Lines = n
 	}
 	if utf8.RuneCountInString(form.Contains) > api.MaxLogFilter {
-		form.Errors["contains"] = texts.Of("sites_logs.too_long", "most", api.MaxLogFilter)
+		form.Errors["contains"] = texts.Of("sites_logs.too_long", "n", api.MaxLogFilter)
 	}
 	return form
 }

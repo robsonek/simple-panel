@@ -141,7 +141,7 @@ var doubts = map[reflect.Type]map[string][]doubt{
 		},
 		"Since":    noDoubt("a row without it only says less"),
 		"Disabled": {inPHP(func(s *api.ServiceState) { s.Disabled = true }, "Running, but turned off It does not start again with the server: after the next restart, the site shows only errors.")},
-		"OldSince": {inPHP(func(s *api.ServiceState) { s.OldSince = time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC) }, "Running, but not updated")},
+		"OldSince": {inPHP(func(s *api.ServiceState) { s.OldSince = time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC) }, "Running in the old version")},
 		"OldReason": {inPHP(func(s *api.ServiceState) {
 			s.OldSince, s.OldReason = time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC), "no room"
 		}, "not in force: no room.")},
@@ -207,17 +207,17 @@ var doubts = map[reflect.Type]map[string][]doubt{
 		"Boot":         {inStatus(func(s *api.ServerStatus) { s.Boot = "" }, stays, "The server cannot be restarted here at present.")},
 		"Started":      {inStatus(func(s *api.ServerStatus) { s.Started = time.Time{} }, stays, "Running for Not known")},
 		"Reboot":       {inStatus(func(s *api.ServerStatus) { s.Reboot = &api.RebootNeeded{} }, stays, "The server has to be restarted")},
-		"Unguarded":    {inStatus(func(s *api.ServerStatus) { s.Unguarded = []api.Unguarded{{About: api.UnguardedStart, What: "x"}} }, stays, "Sites were not kept from everything")},
+		"Unguarded":    {inStatus(func(s *api.ServerStatus) { s.Unguarded = []api.Unguarded{{About: api.UnguardedStart, What: "x"}} }, stays, "Sites may not have been kept from all that they should")},
 		"NetworkProblem": {
 			inStatus(func(s *api.ServerStatus) { s.NetworkProblem = "no nft" }, calmAdvice, "The rules for what sites reach in the network are missing"),
 			inStatus(func(s *api.ServerStatus) { s.NetworkProblem, s.NetworkClosed = "no nft", true }, stays, "The rules for what sites reach in the network are missing"),
 		},
 		"NetworkUnknown": {inStatus(func(s *api.ServerStatus) { s.NetworkUnknown = true }, calmAdvice, "could not be checked: the rules for what sites reach in the network")},
 		"NetworkClosed":  noDoubt("it only counts with NetworkProblem"),
-		"NetworkInPlace": {inStatus(func(s *api.ServerStatus) { s.NetworkProblem, s.NetworkInPlace = "x", true }, stays, "It is not known whether closed sites wait for their rules")},
-		"NetworkIdle":    {inStatus(func(s *api.ServerStatus) { s.NetworkProblem, s.NetworkInPlace, s.NetworkIdle = "x", true, "a.example" }, stays, "Closed sites do not start")},
-		"NetworkLoose":   {inStatus(func(s *api.ServerStatus) { s.NetworkLoose = "a.example" }, stays, "Closed sites could start without their rules")},
-		"NetworkWaited":  {inStatus(func(s *api.ServerStatus) { s.NetworkWaited = "a.example" }, stays, "Closed sites did not start with the server")},
+		"NetworkInPlace": {inStatus(func(s *api.ServerStatus) { s.NetworkProblem, s.NetworkInPlace = "x", true }, stays, "It is not known whether sites with a closed network wait for their rules")},
+		"NetworkIdle":    {inStatus(func(s *api.ServerStatus) { s.NetworkProblem, s.NetworkInPlace, s.NetworkIdle = "x", true, "a.example" }, stays, "Sites with a closed network do not start")},
+		"NetworkLoose":   {inStatus(func(s *api.ServerStatus) { s.NetworkLoose = "a.example" }, stays, "Sites with a closed network could start without their rules")},
+		"NetworkWaited":  {inStatus(func(s *api.ServerStatus) { s.NetworkWaited = "a.example" }, stays, "Sites with a closed network did not start with the server")},
 		"Panel":          noDoubt("nothing on this page shows it"),
 		"Email":          {inStatus(func(s *api.ServerStatus) { s.Email = "" }, stays, "Mail for Let's Encrypt None yet")},
 		"EmailUnknown":   {inStatus(func(s *api.ServerStatus) { s.EmailUnknown = true }, stays, "Mail for Let's Encrypt Not known")},
@@ -233,7 +233,7 @@ var doubtsElsewhere = map[string]doubt{
 	"services": {func(p *serverPanel) { p.silent[api.OpServiceList] = true }, calmPHP, "could not be checked: the services"},
 	"updates":  {func(p *serverPanel) { p.silent[api.OpUpdatesList] = true }, calmLists, "could not be checked: the updates"},
 	"state": {func(p *serverPanel) { p.silent[api.OpServerStatus] = true }, calmAdvice,
-		"could not be checked: the disks, the load, the memory and whether the server has to be restarted and the e-mail address for Let's Encrypt."},
+		"could not be checked: the disks, the load, the memory, and whether the server has to be restarted and the e-mail address for Let's Encrypt."},
 }
 
 func calmServer(t *testing.T) *serverPanel {

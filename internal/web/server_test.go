@@ -83,7 +83,9 @@ func TestARouteIsPrivateByDefault(t *testing.T) {
 func TestContradictoryRoutesPanic(t *testing.T) {
 	p := newPanel(t)
 	nothing := func(http.ResponseWriter, *http.Request) error { return nil }
-	question := func(http.ResponseWriter, *http.Request) (string, bool, error) { return "Sure?", true, nil }
+	question := func(http.ResponseWriter, *http.Request) (texts.Text, bool, error) {
+		return texts.Verbatim("Sure?"), true, nil
+	}
 	for name, register := range map[string]func(){
 		"destructive GET":    func() { p.handle("GET /a", nothing, destructive("Delete")) },
 		"destructive, any":   func() { p.handle("/b", nothing, destructive("Delete")) },
@@ -609,7 +611,7 @@ func TestConfirmationLeadsBack(t *testing.T) {
 func TestStartingAJobIsAudited(t *testing.T) {
 	p := signedIn(t)
 	p.handle("POST /start", func(w http.ResponseWriter, r *http.Request) error {
-		return p.startJob(w, r, "site.apply", map[string]string{"domain": "a.example"}, "Create a.example")
+		return p.startJob(w, r, "site.apply", map[string]string{"domain": "a.example"}, texts.Of("titles.site_create", "site", "a.example"))
 	})
 	res := p.post("/start")
 	jobs, err := p.Store.RecentJobs(t.Context(), 1)

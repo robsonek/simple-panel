@@ -1,0 +1,5 @@
+{
+  "title": "Utwórz klucz dostępu",
+  "what_happens": "Przeglądarka zapyta, gdzie zapisać klucz dostępu {name}, i poprosi o odcisk palca, twarz albo kod PIN urządzenia. Masz na to dziesięć minut.",
+  "create": "Utwórz klucz dostępu"
+}

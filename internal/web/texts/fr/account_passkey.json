@@ -1,0 +1,5 @@
+{
+  "title": "Créer la clé d’accès",
+  "what_happens": "Le navigateur demande où garder la clé d’accès {name}, puis votre empreinte digitale, votre visage ou le code PIN de l’appareil. Vous avez dix minutes.",
+  "create": "Créer la clé d’accès"
+}

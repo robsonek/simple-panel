@@ -13,7 +13,9 @@ var ErrEverybody = errors.New("this covers every address")
 // ParseNetwork reads an address or a network such as 192.0.2.7, 192.0.2.0/24 or
 // 2001:db8::/32, and returns it as a network without the bits of a host.
 func ParseNetwork(s string) (netip.Prefix, error) {
-	fail := func(reason string) (netip.Prefix, error) { return netip.Prefix{}, invalid("address", s, reason) }
+	fail := func(reason string, values ...any) (netip.Prefix, error) {
+		return netip.Prefix{}, invalid("address", s, reason, values...)
+	}
 	in := strings.Trim(s, " ")
 	network, err := netip.ParsePrefix(in)
 	if err != nil {

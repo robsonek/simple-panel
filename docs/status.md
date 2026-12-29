@@ -147,7 +147,7 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `service-missing` | A service is not installed |
 | `service-replaced` | Another package has taken the place of cron |
 | `service-old-program` | A service still runs the program from before an update |
-| `network-rules` | The rules for what sites reach in the network are missing or out of date, a closed site could start without them, or closed sites did not start with the server because of them |
+| `network-rules` | The rules for what sites reach in the network are missing or out of date, a site with a closed network could start without them, or such sites did not start with the server because of them |
 | `disk-full` | A disk is almost full |
 | `disk-growing` | A disk will be full soon if it goes on like this |
 | `reboot-needed` | The server has to be restarted for an update |
@@ -177,7 +177,7 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `site-damaged` | The files or the system user of a site are gone |
 | `site-unfinished` | The creation, the last change, the deletion or a restore of a site was cut off |
 | `site-unknown` | A record of a site on the server cannot be read |
-| `site-failed` | The last change of a site did not succeed |
+| `site-failed` | The last change of a site failed or was interrupted |
 | `site-differs` | A site is not as the panel has left it |
 | `site-attention` | Something else about a site needs somebody |
 | `php-old` | A site runs a version of PHP that gets no security updates any more |

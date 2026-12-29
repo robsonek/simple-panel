@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"context"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/robsonek/simple-panel/internal/docs"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
@@ -19,7 +21,12 @@ import (
 // spoken is a language with the pages in it. The page of a request, its question and what is confirmed are all in one of them.
 type spoken struct {
 	*texts.Language
-	pages pages
+	pages  pages
+	manual func() *docs.Docs // made when somebody first reads it
+}
+
+func newSpoken(static *staticFiles, language *texts.Language, log *slog.Logger) *spoken {
+	return &spoken{language, loadPages(static, language), sync.OnceValue(func() *docs.Docs { return translatedDocs(docs.Files, language, log) })}
 }
 
 // offer is a language that somebody can have the panel in.
@@ -51,7 +58,7 @@ func offers(static *staticFiles, choices []texts.Choice, unfinished []string, lo
 // englishPages has all pages from the start of the panel on, so a broken template is found then and not by a visitor. The tests have
 // hundreds of panels, and these pages once.
 var englishPages = sync.OnceValue(func() *spoken {
-	english := &spoken{texts.English(), loadPages(loadStatic(), texts.English())}
+	english := &spoken{texts.English(), loadPages(loadStatic(), texts.English()), documentation}
 	for name := range english.pages {
 		template.Must(english.pages.get(name))
 	}
@@ -64,7 +71,7 @@ func makeReady(static *staticFiles, c texts.Choice, log *slog.Logger) *spoken {
 		log.Error("this language of the panel cannot be used, so its pages are in English", "language", c.Tag, "error", err)
 		return nil
 	}
-	return &spoken{language, loadPages(static, language)}
+	return newSpoken(static, language, log)
 }
 
 // pageLanguage is a header with the language of an open page. htmx sends it when it loads a part of that page, see the layout.
@@ -88,12 +95,7 @@ func (s *server) languageFor(r *http.Request) *spoken {
 	if !s.offered(wanted) {
 		wanted = accepted(strings.Join(r.Header.Values("Accept-Language"), ","), s.tags())
 	}
-	if i := slices.IndexFunc(s.languages, func(o offer) bool { return o.Tag == wanted }); i > 0 {
-		if language := s.languages[i].ready(); language != nil {
-			return language
-		}
-	}
-	return s.languages[0].ready()
+	return s.ready(wanted)
 }
 
 func (s *server) offered(tag string) bool {
@@ -108,9 +110,35 @@ func (s *server) tags() []string {
 	return tags
 }
 
-// languageOf returns the language in which a request is answered. It is never nil for a handler, and stays the same until the
-// request ends.
+// answerAsAsked takes the language of the form out of a request, and has it answered in that one. Its question was read and signed in
+// it, and somebody else with a session of the account can have changed the setting since then: as often as he likes, so that
+// nobody could ever confirm anything. It counts for this request alone, and only if the panel offers it.
+func (s *server) answerAsAsked(r *http.Request) {
+	tag := r.PostForm.Get(languageField)
+	r.PostForm.Del(languageField)
+	if visitOf(r).session != nil && s.offered(tag) {
+		visitOf(r).spoken = s.ready(tag)
+	}
+}
+
+// ready returns a language that is offered. If something is wrong with it, or it is none of them, that is English.
+func (s *server) ready(tag string) *spoken {
+	if i := slices.IndexFunc(s.languages, func(o offer) bool { return o.Tag == tag }); i > 0 {
+		if language := s.languages[i].ready(); language != nil {
+			return language
+		}
+	}
+	return s.languages[0].ready()
+}
+
+// languageOf returns the language in which a request is answered. It is never nil for a handler, which finds it as it stays until
+// the request ends.
 func languageOf(r *http.Request) *texts.Language { return visitOf(r).spoken.Language }
+
+// languageIn is languageOf by the context of the request.
+func languageIn(ctx context.Context) *texts.Language {
+	return ctx.Value(visitKey{}).(*visit).spoken.Language
+}
 
 // wish is a language in the header Accept-Language, in small letters, or "*" for any that is not named beside it. With a q of 0,
 // it is one that the browser refuses.

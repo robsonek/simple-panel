@@ -14,9 +14,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/yuin/goldmark"
-
 	source "github.com/robsonek/simple-panel/docs"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files")
@@ -57,7 +56,7 @@ func TestEveryPageIsInTheNavigation(t *testing.T) {
 	if len(slices.Compact(slices.Clone(listed))) != len(listed) {
 		t.Errorf("a page is there twice: %v", listed)
 	}
-	embedded, err := fs.Glob(source.Files, "*")
+	embedded, err := fs.Glob(source.Files, "*.md")
 	if err != nil || !slices.Equal(embedded, listed) {
 		t.Errorf("the program has %v, %v, and the navigation %v", embedded, err, listed)
 	}
@@ -81,7 +80,7 @@ func TestLinksOfTheRepositoryLeadSomewhere(t *testing.T) {
 	// The headings of the files that have no page.
 	anchors := map[string]map[string]bool{}
 	for _, name := range forDevelopers {
-		page, err := parse(goldmark.New(), os.DirFS("../../docs"), name)
+		page, err := parseEnglish(os.DirFS("../../docs"), name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -172,7 +171,7 @@ func TestMistakesAreFound(t *testing.T) {
 		"text comes first": {"b\n\n# A", "title"},
 		"two titles":       {"# A\n\n# B", "title"},
 	} {
-		_, err := load(fstest.MapFS{"a.md": {Data: []byte(page.content)}}, []chapter{{"C", []string{"a.md"}}}, inPanel)
+		_, err := load(fstest.MapFS{"a.md": {Data: []byte(page.content)}}, []chapter{{texts.Verbatim("C"), []string{"a.md"}}}, texts.English(), inPanel)
 		if err == nil || !strings.Contains(err.Error(), page.want) || !strings.Contains(err.Error(), "a.md") {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -185,7 +184,7 @@ func TestRendering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := load(fstest.MapFS{"page.md": {Data: content}, overview: {Data: []byte("# Overview")}}, []chapter{{"C", []string{overview, "page.md"}}}, inPanel)
+	d, err := load(fstest.MapFS{"page.md": {Data: content}, overview: {Data: []byte("# Overview")}}, []chapter{{texts.Verbatim("C"), []string{overview, "page.md"}}}, texts.English(), inPanel)
 	if err != nil {
 		t.Fatal(err)
 	}

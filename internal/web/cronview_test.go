@@ -371,9 +371,9 @@ func TestACommandAndARecordAreOneLine(t *testing.T) {
 
 // The tab, the page of a job and its output in a language that has only files, in each state, and whatever they say about a form.
 func TestTheTabCronInAnotherLanguage(t *testing.T) {
-	// What the agent, package ident, systemd and the queue say stays English.
+	// What the agent, systemd and the queue say stays English.
 	values := []string{"a.example", "work", "`date`", "changed", "rm <x>", "UTC", "CET", "Europe/Warsaw", "PHP", "SIGKILL", "Stays", "<b>no</b>", "The cron daemon is not running", "The service of the job failed", " was changed", " is missing", "/etc/cron.d/sp-x", "/etc/simple-panel/cron/run",
-		`Invalid schedule "x x"`, "use five fields, or @hourly, @daily, @weekly or @monthly", "Change the cron jobs of", "Refused by cron"}
+		"@hourly", "@daily", "@weekly", "@monthly", "Change the cron jobs of", "Refused by cron"}
 	states := map[string]func(*cronPanel, string){
 		"all is well": func(*cronPanel, string) {},
 		"no answer": func(p *cronPanel, _ string) {

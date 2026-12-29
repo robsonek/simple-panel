@@ -1,6 +1,6 @@
 {
   "unknown": "{reason} So it is not known who can log in to this site.",
-  "job_failed": "**{title}: this job has failed.**",
+  "job_failed": "**{title}: this job failed.**",
   "job_cut_off": "**{title}: this job was cut off.**",
   "maybe_earlier": "The server may still let in earlier keys.",
   "missing": "The server does not have all SSH keys that the panel lists.",
@@ -36,7 +36,7 @@
   "added": "added {time}",
   "delete": "Delete",
 
-  "full": "This site has {most} keys, the most it can have. Delete one to add another.",
+  "full": {"one": "This site has {n} key, the most it can have. Delete one to add another.", "other": "This site has {n} keys, the most it can have. Delete one to add another."},
   "add": "Add a key",
   "public_key": "Public key",
   "public_key_hint": "The line from a file such as `~/.ssh/id_ed25519.pub` on the computer of whoever is to get in. [How to make one](how)",
@@ -44,30 +44,30 @@
   "name_hint": "Whose key it is, or of which computer. If this is empty, the comment at the end of the key is used.",
 
   "changed_meanwhile": "The SSH keys of this site were changed meanwhile, so nothing was done. What you typed is still in the form.",
-  "no_more": "This site has {most} keys, the most it can have, so nothing was added.",
+  "no_more": {"one": "This site has {n} key, the most it can have, so nothing was added.", "other": "This site has {n} keys, the most it can have, so nothing was added."},
   "private_key": "This was a private key. It must never leave your computer: anybody who has it can log in as you. Paste the public key, from the file that ends in .pub.",
   "key_missing": "Paste a public key.",
   "key_twice": "The site has this key already, with the name {name}.",
   "name_missing": "Enter a name. This key has no comment that could be one.",
 
-  "ask_add": "This lets the SSH key \"{name}\" ({kind}, {fingerprint}) in to {site} as the user {user}.",
+  "ask_add": "This lets the SSH key {fingerprint} ({kind}) in to {site} as the user {user}. Its name is {name}.",
   "ask_add_can": "Whoever has it can change all files of the site, read the passwords in them and run programs, until the key is deleted here.",
   "ask_add_until": "Another password for the panel does not end that.",
   "ask_add_disabled": "The site is disabled. That does not keep the key out.",
-  "ask_delete": "This deletes the SSH key \"{name}\" ({fingerprint}) of {site}, so nobody can log in with it any more.",
-  "ask_delete_unlisted": "This deletes the SSH key \"{name}\" ({fingerprint}) of {site}, which only the server has, so nobody can log in with it any more.",
+  "ask_delete": "This deletes the SSH key {fingerprint} of {site}, so nobody can log in with it any more. Its name is {name}.",
+  "ask_delete_unlisted": "This deletes the SSH key {fingerprint} of {site}, which only the server has, so nobody can log in with it any more. Its name there is {name}.",
   "ask_delete_ends": "All open SSH sessions of the site end, whoever has opened them.",
   "ask_apply": "This brings the SSH keys of {site} in the panel to the server once more, and repairs what was changed there for SSH.",
-  "ask_missing": "**Let in as well:** \"{name}\" ({fingerprint}), which the panel has and the server lacks at present.",
+  "ask_missing": "**Let in as well:** {fingerprint}, which the panel has and the server lacks at present. Its name is {name}.",
   "ask_not_known": "**Not known:** which keys the server lets in at present. Afterwards it lets in all that the panel has.",
-  "ask_lets_in": "**Let in then:** \"{name}\" ({fingerprint}).",
-  "ask_unfinished": "**Deleted as well:** \"{name}\" ({fingerprint}), because its deletion has not succeeded yet. All open SSH sessions of the site end.",
-  "ask_unfinished_gone": "**Finished as well:** the deletion of the key {fingerprint}, which has not succeeded yet. All open SSH sessions of the site end.",
+  "ask_lets_in": "**Let in then:** {fingerprint}. Its name is {name}.",
+  "ask_unfinished": "**Deleted as well:** {fingerprint}, because its deletion is not finished yet. Its name is {name}. All open SSH sessions of the site end.",
+  "ask_unfinished_gone": "**Finished as well:** the deletion of the key {fingerprint}, which is not finished yet. All open SSH sessions of the site end.",
   "ask_stays": {
     "one": "**Goes on letting somebody in:** a key that only the server has.",
     "other": "**Go on letting somebody in:** {n} keys that only the server has."
   },
   "ask_ends": "**Ends:** all open SSH sessions of the site, because it has no key.",
   "ask_ends_maybe": "**Ends:** all open SSH sessions of the site, if the server has no key for it that the panel does not know.",
-  "ask_goes_on": "**Open SSH sessions:** they go on, unless some of a removed key were left, or it is not certain that the server keeps the sites apart."
+  "ask_goes_on": "**Open SSH sessions:** they go on, unless sessions of a removed key are still open, or it is not certain that the server keeps the sites apart."
 }

@@ -15,7 +15,7 @@
     {{if $tab.State.Foreign}}{{range $tab.State.Warnings}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}{{end}}
     {{with $tab.State.Certificate -}}
     <dl class="facts mb-2">
-      <div><dt>{{text "sites_tls.names"}}</dt><dd>{{range $i, $name := .Names}}{{if $i}}, {{end}}{{$name}}{{end}}</dd></div>
+      <div><dt>{{text "sites_tls.names"}}</dt><dd>{{range $i, $name := .Names}}{{if $i}}{{comma}}{{end}}{{$name}}{{end}}</dd></div>
     </dl>
     <details class="fold mb-3">
       <summary>{{if eq .Source "selfsigned"}}{{text "sites_tls.issued_here"}}{{else}}{{text "sites_tls.issued_by" "issuer" .Issuer}}{{end}}</summary>
@@ -88,6 +88,7 @@
           <form method="post" action="/sites/{{.ID}}/tls/upload" autocomplete="off">
           <fieldset{{if or $disabled $tab.Blocked}} disabled{{end}}>
             {{template "site-version" .}}
+            {{template "form-language"}}
             <p>{{text "sites_tls.at_once"}}</p>
             {{template "also-opens" (args "lines" $tab.Opens "read" $tab.Read)}}
             {{template "field" (args "name" "certificate" "label" (text "sites_tls.certificate") "value" $tab.Typed "rows" 6 "autocomplete" "off" "error" $tab.Errors.certificate "hint" (text "sites_tls.certificate_hint"))}}

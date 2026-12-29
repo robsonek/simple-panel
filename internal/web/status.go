@@ -779,7 +779,7 @@ var withheld = map[string]string{
 	"site-attention": seeAdministrator, "site-unfinished": seeAdministrator, "site-unknown": seeAdministrator, "service-old-program": seeAdministrator,
 	"backup-failed": seeAdministrator, "backup-lacks": seeAdministrator, "cron-stopped": seeAdministrator,
 	"redis-down": "What the site keeps in it is missing, and its pages may show errors. " + seeAdministrator,
-	"redis-full": "Pages of the site that add a job or use a session show an error. " + seeAdministrator,
+	"redis-full": "Pages of the site that put a job into its queue or use a session show an error. " + seeAdministrator,
 }
 
 // withholdFrom takes out of a report what the user of the site must not learn, and commands of root.

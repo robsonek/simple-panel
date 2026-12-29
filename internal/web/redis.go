@@ -80,7 +80,7 @@ func (f *redisForm) fill(instance *api.RedisInstance, present *api.RedisInstance
 	case memory > api.RedisMemoryLimit:
 		f.Errors["memory"] = texts.Of("sites_redis.memory_limit", "most", api.RedisMemoryLimit)
 	case present != nil && refuse && (memory != present.MemoryMB || !present.Refuse) && present.UsedBytes > int64(memory)<<20:
-		f.Errors["memory"] = texts.Of("sites_redis.memory_in_use", "used", humanSize(present.UsedBytes))
+		f.Errors["memory"] = texts.Of("sites_redis.memory_in_use", "used", texts.Size(present.UsedBytes))
 	}
 	if !refuse && f.Full != redisRemoves {
 		f.Errors["full"] = texts.Of("sites_redis.choose_full")
@@ -153,9 +153,9 @@ func (r *redisRow) tell(found *api.RedisInstanceStatus, view redisView) {
 	}
 	note := func(text texts.Text) { r.Notes = append(r.Notes, text) }
 	if r.Evicted = found.Evicted; answers(*found) {
-		r.Used = texts.Of("sites_redis.used", "used", humanSize(found.UsedBytes))
+		r.Used = texts.Of("sites_redis.used", "used", texts.Size(found.UsedBytes))
 		if percent, ok := fullness(*found); ok {
-			r.Used = texts.Of("sites_redis.used_of", "used", humanSize(found.UsedBytes), "limit", humanSize(found.LimitBytes), "percent", percent)
+			r.Used = texts.Of("sites_redis.used_of", "used", texts.Size(found.UsedBytes), "limit", texts.Size(found.LimitBytes), "percent", texts.Percent(percent))
 		}
 	}
 	differs := found.RedisInstance != r.RedisInstance
@@ -175,7 +175,7 @@ func (r *redisRow) tell(found *api.RedisInstanceStatus, view redisView) {
 	case found.LimitBytes <= 0:
 		note(texts.Of("sites_redis.no_limit_by_site"))
 	case found.LimitBytes != int64(found.MemoryMB)<<20:
-		note(texts.Of("sites_redis.limit_by_site", "limit", humanSize(found.LimitBytes)))
+		note(texts.Of("sites_redis.limit_by_site", "limit", texts.Size(found.LimitBytes)))
 	default:
 		note(texts.Of("sites_redis.settings_by_site"))
 	}
@@ -269,32 +269,40 @@ func (r *redisRow) bar(found api.RedisInstanceStatus) *bar {
 }
 
 // redisChanges says what it does to apply the whole list, a line for each instance, and nothing if the server has all.
-func redisChanges(site store.Site, list store.RedisList, state api.RedisStatus) (changes []string) {
+func redisChanges(site store.Site, list store.RedisList, state api.RedisStatus) (changes []texts.Text) {
 	for _, wanted := range list.Instances {
 		switch found := findRedis(state.Instances, wanted.Name); {
 		case found == nil:
-			changes = append(changes, inQuestion(texts.Of("sites_redis.asks_new", "name", wanted.Name)))
+			changes = append(changes, texts.Of("sites_redis.asks_new", "name", wanted.Name))
 		case found.RedisInstance != wanted:
-			change := []texts.Text{texts.Of("sites_redis.asks_changed", "name", wanted.Name, "wanted", redisGets(wanted), "present", redisGets(found.RedisInstance))}
+			change := []texts.Text{redisGets(wanted), redisHad(found.RedisInstance)}
 			if lost := redisLoses(site, wanted, found, false); lost != nil {
 				change = append(change, lost)
 			}
-			changes = append(changes, inQuestion(change...))
+			changes = append(changes, texts.Sentences(change...))
 		}
 	}
 	for _, name := range list.Going {
 		if findRedis(state.Instances, name) != nil {
-			changes = append(changes, inQuestion(texts.Of("sites_redis.asks_gone", "name", name)))
+			changes = append(changes, texts.Of("sites_redis.asks_gone", "name", name))
 		}
 	}
 	return changes
 }
 
+// redisGets says what an instance gets, and redisHad what it has until then.
 func redisGets(instance api.RedisInstance) texts.Text {
 	if instance.Refuse {
-		return texts.Of("sites_redis.has_refuses", "memory", instance.MemoryMB)
+		return texts.Of("sites_redis.asks_gets_refuses", "name", instance.Name, "memory", instance.MemoryMB)
 	}
-	return texts.Of("sites_redis.has_removes", "memory", instance.MemoryMB)
+	return texts.Of("sites_redis.asks_gets_removes", "name", instance.Name, "memory", instance.MemoryMB)
+}
+
+func redisHad(instance api.RedisInstance) texts.Text {
+	if instance.Refuse {
+		return texts.Of("sites_redis.asks_had_refuses", "memory", instance.MemoryMB)
+	}
+	return texts.Of("sites_redis.asks_had_removes", "memory", instance.MemoryMB)
 }
 
 // redisLoses says what is lost if an instance gets these settings, or returns nil. One that refuses new data can have a queue
@@ -375,7 +383,7 @@ func redisWarning(status api.RedisInstanceStatus) *warning {
 	case status.Refusing:
 		return &warning{Key: "redis-full", Names: names, Kind: "danger", Title: texts.Of("warnings.redis_refuses", "name", name), Text: texts.Sentences(texts.Of("warnings.redis_errors"), texts.OnlyEnglish(status.Problem))}
 	case status.Refuse && percent >= fullRedis:
-		return &warning{Key: "redis-almost", Names: names, Kind: "warning", Title: texts.Of("warnings.redis_almost", "name", name, "percent", percent),
+		return &warning{Key: "redis-almost", Names: names, Kind: "warning", Title: texts.Of("warnings.redis_almost", "name", name, "percent", texts.Percent(percent)),
 			Text: texts.Sentences(texts.Of("warnings.redis_almost_text"), texts.Of("warnings.redis_more_memory"))}
 	}
 	return nil
@@ -822,7 +830,7 @@ func (s *server) redisQueued(w http.ResponseWriter, r *http.Request, what string
 }
 
 func noSuchRedis() error {
-	return &statusError{http.StatusNotFound, "This site has no such Redis. It may have been removed."}
+	return &statusError{http.StatusNotFound, texts.Of("error.no_redis")}
 }
 
 // redisNameOf reads which instance a request is about.
@@ -841,21 +849,22 @@ const takeOverField = "take_over"
 // one that only the server has, with its data, if the page has shown that.
 func (s *server) addRedis(w http.ResponseWriter, r *http.Request) error {
 	takeOver := r.PostForm.Has(takeOverField)
-	return s.setRedis(w, r, redisSetting{title: "Add Redis to ", did: " added: ",
-		store: func(ctx context.Context, siteID, version int64, instance api.RedisInstance, title string, actorID int64, now time.Time) (int64, error) {
+	return s.setRedis(w, r, redisSetting{title: func(site ident.Domain) texts.Text { return texts.Of("titles.redis_add", "site", site) }, did: " added: ",
+		store: func(ctx context.Context, siteID, version int64, instance api.RedisInstance, title store.Title, actorID int64, now time.Time) (int64, error) {
 			return s.Store.AddRedis(ctx, siteID, version, instance, takeOver, title, actorID, now)
 		}})
 }
 
 // changeRedis needs no code: nothing that must stay is lost without a question, and the site can do the same by itself.
 func (s *server) changeRedis(w http.ResponseWriter, r *http.Request) error {
-	return s.setRedis(w, r, redisSetting{title: "Change the Redis of ", did: " changed: ", store: s.Store.ChangeRedis})
+	return s.setRedis(w, r, redisSetting{title: func(site ident.Domain) texts.Text { return texts.Of("titles.redis_change", "site", site) }, did: " changed: ", store: s.Store.ChangeRedis})
 }
 
 // redisSetting is what the two forms with settings do differently.
 type redisSetting struct {
-	title, did string // for the job, before the site, and for the audit log
-	store      func(ctx context.Context, siteID, version int64, instance api.RedisInstance, title string, actorID int64, now time.Time) (int64, error)
+	title func(site ident.Domain) texts.Text // of the job
+	did   string                             // for the audit log
+	store func(ctx context.Context, siteID, version int64, instance api.RedisInstance, title store.Title, actorID int64, now time.Time) (int64, error)
 }
 
 // redisChange is what one of these forms asks for.
@@ -864,7 +873,7 @@ type redisChange struct {
 	list   store.RedisList
 	form   redisForm
 	wanted api.RedisInstance
-	asks   string // what redisLoses says, or ""
+	asks   texts.Text // what redisLoses says, or ""
 }
 
 // wantedRedis reads a form with settings, which is for a new instance unless the path names one or somebody takes one
@@ -899,13 +908,13 @@ func (s *server) wantedRedis(w http.ResponseWriter, r *http.Request) (change red
 	}
 	// A new one is refused by the agent if there is one that nobody has seen.
 	if loses := redisLoses(change.site, change.wanted, present, listed && silent != nil); loses != nil {
-		change.asks = inQuestion(loses)
+		change.asks = loses
 	}
 	return change, true, nil
 }
 
 // prepareRedisChange asks before a queue becomes a cache, and otherwise nothing.
-func (s *server) prepareRedisChange(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareRedisChange(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	change, ok, err := s.wantedRedis(w, r)
 	return change.asks, ok, err
 }
@@ -920,35 +929,35 @@ func (s *server) setRedis(w http.ResponseWriter, r *http.Request, what redisSett
 		return s.renderRedis(w, r, http.StatusConflict, change.site, change.list, redisChanged, &change.form)
 	}
 	site, instance := change.site, change.wanted
-	id, err := what.store(r.Context(), site.ID, change.list.Version(), instance, what.title+site.Spec.Domain.String(), visitOf(r).session.UserID, time.Now())
+	id, err := what.store(r.Context(), site.ID, change.list.Version(), instance, titled(what.title(site.Spec.Domain)), visitOf(r).session.UserID, time.Now())
 	if errors.Is(err, store.ErrNeedsPHP) { // since a moment ago
 		return noPHP()
 	}
 	return s.redisQueued(w, r, fmt.Sprintf("%s Redis %s%s%s", site.Spec.Domain, instance.Name, what.did, redisWords(instance)), id, err, &change.form)
 }
 
-// redisToApply reads what is to be applied again, and the question about what that changes, or "" if the server has all and only
+// redisToApply reads what is to be applied again, and the question about what that changes, or nil if the server has all and only
 // what was cut off has to be finished. ok is false if it has answered. It is about all instances, so nobody has chosen what
 // becomes of each of them.
-func (s *server) redisToApply(w http.ResponseWriter, r *http.Request) (site store.Site, list store.RedisList, asks string, ok bool, err error) {
+func (s *server) redisToApply(w http.ResponseWriter, r *http.Request) (site store.Site, list store.RedisList, asks texts.Text, ok bool, err error) {
 	if site, list, err = s.redisSiteOf(r); err != nil {
 		return
 	}
 	if refused, err := s.refuseRedisForm(w, r, site, list, nil); refused || err != nil {
-		return site, list, "", false, err
+		return site, list, nil, false, err
 	}
 	state, silent := s.redisStatusOf(r.Context(), site.Spec.Domain)
 	if silent != nil {
-		return site, list, "", false, s.renderRedis(w, r, http.StatusConflict, site, list, texts.Of("sites_redis.no_answer"), nil)
+		return site, list, nil, false, s.renderRedis(w, r, http.StatusConflict, site, list, texts.Of("sites_redis.no_answer"), nil)
 	}
 	if changes := redisChanges(site, list, state); len(changes) > 0 {
-		asks = inQuestion(texts.Of("sites_redis.asks_apply", "site", site.Spec.Domain)) + "\n" + strings.Join(changes, "\n")
+		asks = texts.Lines(append([]texts.Text{texts.Of("sites_redis.asks_apply", "site", site.Spec.Domain)}, changes...)...)
 	}
 	return site, list, asks, true, nil
 }
 
 // prepareRedisApplication returns the question of redisToApply.
-func (s *server) prepareRedisApplication(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareRedisApplication(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	_, _, description, ok, err = s.redisToApply(w, r)
 	return description, ok, err
 }
@@ -962,9 +971,9 @@ func (s *server) applyRedis(w http.ResponseWriter, r *http.Request) error {
 	if !visitOf(r).confirms(asks) { // since a moment ago
 		return s.renderRedis(w, r, http.StatusConflict, site, list, redisChanged, nil)
 	}
-	title := "Apply the Redis of " + site.Spec.Domain.String()
-	id, err := s.Store.ApplyRedis(r.Context(), site.ID, list.Version(), title, visitOf(r).session.UserID, time.Now())
-	return s.redisQueued(w, r, title, id, err, nil)
+	title := texts.Of("titles.redis_apply", "site", site.Spec.Domain)
+	id, err := s.Store.ApplyRedis(r.Context(), site.ID, list.Version(), titled(title), visitOf(r).session.UserID, time.Now())
+	return s.redisQueued(w, r, texts.InEnglish(title), id, err, nil)
 }
 
 // redisToRemove returns the instance that a form is to remove, as the server has it, which can be one that
@@ -987,7 +996,7 @@ func (s *server) redisToRemove(w http.ResponseWriter, r *http.Request) (site sto
 	case listed >= 0:
 		instance = list.Instances[listed]
 	case unknown:
-		return site, list, instance, true, false, &statusError{http.StatusServiceUnavailable, "The panel does not know this Redis, and the server could not be asked about it. Nothing was removed. Try again in a moment."}
+		return site, list, instance, true, false, &statusError{http.StatusServiceUnavailable, texts.Of("error.redis_unknown")}
 	default:
 		return site, list, instance, false, false, noSuchRedis()
 	}
@@ -996,7 +1005,7 @@ func (s *server) redisToRemove(w http.ResponseWriter, r *http.Request) (site sto
 }
 
 // redisRemoval is the question about a removal.
-func redisRemoval(site store.Site, instance api.RedisInstance, unknown bool) string {
+func redisRemoval(site store.Site, instance api.RedisInstance, unknown bool) texts.Text {
 	means := texts.Of("sites_redis.asks_remove_cache")
 	switch {
 	case instance.Refuse:
@@ -1004,14 +1013,14 @@ func redisRemoval(site store.Site, instance api.RedisInstance, unknown bool) str
 	case unknown:
 		means = texts.Of("sites_redis.asks_remove_unknown")
 	}
-	return inQuestion(texts.Of("sites_redis.asks_remove", "name", instance.Name, "site", site.Spec.Domain), means) + "\n" + inQuestion(texts.Of("sites_redis.asks_remove_lines"))
+	return texts.Lines(texts.Sentences(texts.Of("sites_redis.asks_remove", "name", instance.Name, "site", site.Spec.Domain), means), texts.Of("sites_redis.asks_remove_lines"))
 }
 
 // prepareRedisRemoval checks everything about a removal except the code.
-func (s *server) prepareRedisRemoval(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareRedisRemoval(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, _, instance, unknown, ok, err := s.redisToRemove(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	return redisRemoval(site, instance, unknown), true, nil
 }
@@ -1025,8 +1034,8 @@ func (s *server) removeRedis(w http.ResponseWriter, r *http.Request) error {
 	if !visitOf(r).confirms(redisRemoval(site, instance, unknown)) { // since a moment ago
 		return s.renderRedis(w, r, http.StatusConflict, site, list, redisChanged, nil)
 	}
-	title := fmt.Sprintf("Remove Redis %s of %s", instance.Name, site.Spec.Domain)
-	id, err := s.Store.RemoveRedis(r.Context(), site.ID, list.Version(), instance.Name, title, visitOf(r).session.UserID, time.Now())
+	title := texts.Of("titles.redis_remove", "name", instance.Name, "site", site.Spec.Domain)
+	id, err := s.Store.RemoveRedis(r.Context(), site.ID, list.Version(), instance.Name, titled(title), visitOf(r).session.UserID, time.Now())
 	return s.redisQueued(w, r, fmt.Sprintf("%s Redis %s removed", site.Spec.Domain, instance.Name), id, err, nil)
 }
 

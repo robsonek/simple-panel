@@ -21,7 +21,7 @@ These pages say how to do that. **Documentation** in the menu of the panel shows
 
 ## What the panel does not do
 
-It has no mail server, no DNS, no file manager, no phpMyAdmin and no accounts for customers. Everybody who can sign in to the panel is an administrator of the whole panel. It is in English only.
+It has no mail server, no DNS, no file manager, no phpMyAdmin and no accounts for customers. Everybody who can sign in to the panel is an administrator of the whole panel. The panel is in English, Brazilian Portuguese, French, German, Italian, Polish and Spanish, and these pages are in English and Polish. The installer, the commands on the server and the messages of the server itself are only in English.
 
 ## Words that these pages use
 

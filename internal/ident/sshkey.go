@@ -4,7 +4,6 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -22,8 +21,8 @@ const (
 type SSHKey struct{ line string }
 
 func ParseSSHKey(s string) (SSHKey, error) {
-	fail := func(reason string) (SSHKey, error) {
-		return SSHKey{}, invalid("SSH key", s, reason)
+	fail := func(reason string, values ...any) (SSHKey, error) {
+		return SSHKey{}, invalid("SSH key", s, reason, values...)
 	}
 	// A .pub file ends with a newline; any line break left after this is a
 	// second line.
@@ -120,12 +119,12 @@ func CheckSSHKeyName(s string) error {
 // CheckLine checks a text of one line for people, called what in the error. It may
 // be empty.
 func CheckLine(what, s string, max int) error {
-	fail := func(reason string) error { return invalid(what, s, reason) }
+	fail := func(reason string, values ...any) error { return invalid(what, s, reason, values...) }
 	switch {
 	case strings.TrimSpace(s) != s:
 		return fail("it starts or ends with a space")
 	case utf8.RuneCountInString(s) > max:
-		return fail("it is longer than " + strconv.Itoa(max) + " characters")
+		return fail("it is longer than %d characters", max)
 	// Formatting characters could hide or reorder text.
 	case hasControl(s) || strings.ContainsFunc(s, func(r rune) bool { return unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) }):
 		return fail("use one line without control or formatting characters")

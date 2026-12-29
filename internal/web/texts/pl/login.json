@@ -1,0 +1,14 @@
+{
+  "title": "Logowanie",
+  "with_passkey": "Zaloguj się kluczem dostępu",
+  "login": "Login",
+  "password": "Hasło",
+  "code_hint": "Z aplikacji uwierzytelniającej albo jeden z Twoich kodów odzyskiwania.",
+  "sign_in": "Zaloguj się",
+  "passkeys_elsewhere": "Klucze dostępu działają tylko w domenie panelu, w której powstały, a nie pod tym adresem.",
+
+  "wrong": "Błędny login, hasło albo kod.",
+  "passkey_refused": "Panel nie przyjmuje tego klucza dostępu. Jeśli został usunięty z Twojego konta, usuń go także z menedżera haseł.",
+  "refused": "{reason} Po pięciu nieudanych próbach w ciągu dziesięciu minut serwer może na godzinę zamknąć panel dla Twojego adresu. SSH pozostaje otwarte.",
+  "too_many": "Tego nie sprawdzono, bo wcześniej było za dużo nieudanych prób. Spróbuj ponownie za 15 minut. Jeśli panel przestanie Ci odpowiadać, w ciągu godziny znów odpowie Twojemu adresowi."
+}

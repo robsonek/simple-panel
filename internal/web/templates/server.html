@@ -7,8 +7,8 @@
 {{template "bars" (args "bars" .Bars "pending" .Pending)}}
 {{range .Jobs -}}
 <div class="alert alert-info notice" role="status">
-  <p class="notice-text mb-0"><strong>{{say (english .Title)}}:</strong> {{text "common.job_goes_on"}}</p>
-  <a class="btn" href="/jobs/{{.ID}}">{{text "common.show_progress"}}<span class="visually-hidden">: {{say (english .Title)}}</span></a>
+  <p class="notice-text mb-0"><strong>{{text "common.label" "what" (jobTitle .NewJob)}}</strong> {{text "common.job_goes_on"}}</p>
+  <a class="btn" href="/jobs/{{.ID}}">{{text "common.show_progress"}}<span class="visually-hidden">: {{say (jobTitle .NewJob)}}</span></a>
 </div>
 {{end -}}
 {{template "unknown" .Unknown}}
@@ -21,7 +21,7 @@
       <li id="advice-of-{{.Key}}">
         <details class="fold fold-title">
           <summary>{{say .Title}}</summary>
-          <p class="mb-2">{{say .Why}}{{range $i, $site := .Sites}}{{if $i}},{{end}} <a href="{{$site.Path}}">{{$site.Name}}</a>{{end}}</p>
+          <p class="mb-2">{{say .Why}}{{range $i, $site := .Sites}}{{if $i}}{{comma}}{{else}} {{end}}<a href="{{$site.Path}}">{{$site.Name}}</a>{{end}}</p>
           {{with .Command}}<code class="cron-command" id="command-{{$advice.Key}}">{{.}}</code>{{end}}
           <div class="entry-actions mt-0">
             {{if .Command}}<button type="button" class="btn btn-sm" data-copy="command-{{.Key}}" data-js hidden>{{text "common.copy_command"}}</button>{{end}}
@@ -66,7 +66,7 @@
     <h2 id="state-title">{{text "server.state"}}</h2>
     {{with index $view.About "state-title"}}<ul class="rows mb-3">{{template "folded-warnings" .}}</ul>{{end}}
     <dl class="facts facts-wide mb-3">
-      <div><dt>{{text "server.load"}}</dt><dd>{{if lt (index .Load 0) 0.0}}{{text "server.not_known"}}{{else}}{{text "server.load_on" "load" (printf "%.2f" (index .Load 0)) "n" .CPUs}}{{end}}</dd></div>
+      <div><dt>{{text "server.load"}}</dt><dd>{{if lt (index .Load 0) 0.0}}{{text "server.not_known"}}{{else}}{{text "server.load_on" "load" (hundredths (index .Load 0)) "n" .CPUs}}{{end}}</dd></div>
       <div><dt>{{text "server.running_for"}}</dt><dd>{{with $view.Up}}{{say .}}{{else}}{{text "server.not_known"}}{{end}}</dd></div>
       <div><dt>{{text "server.memory"}}</dt><dd>{{if .MemoryMB}}{{say (memoryOf (minus .MemoryMB .FreeMB) .MemoryMB)}}{{else}}{{text "server.not_known"}}{{end}}</dd></div>
       <div><dt>{{text "server.time_zone"}}</dt><dd>{{with $view.Settings}}{{or .Zone (text "server.not_known")}}{{else}}{{text "server.not_known"}}{{end}} (<a href="{{docs "server.md#the-time-zone"}}" target="_blank" rel="noopener">{{text "server.change_zone"}}<span class="visually-hidden">, {{text "server.zone_help"}}</span></a>)</dd></div>
@@ -140,7 +140,7 @@
       <li id="email-title">
         {{with index .About "email-title"}}<ul class="rows mb-2">{{template "folded-warnings" .}}</ul>{{end}}
         <details class="fold-row"{{if .EmailError}} open{{end}}>
-          <summary><span class="row-line"><span>{{text "server.email"}}</span> <span class="fact">{{if .Server.EmailUnknown}}{{text "server.not_known"}}{{else}}{{or .Server.Email (text "server.none_yet")}}{{end}}</span> <span class="btn btn-sm">{{text "server.change"}}</span></span></summary>
+          <summary><span class="row-line"><span>{{text "server.email"}}</span> <span class="fact">{{if .Server.EmailUnknown}}{{text "server.not_known"}}{{else}}{{or .Server.Email (text "server.no_address_yet")}}{{end}}</span> <span class="btn btn-sm">{{text "server.change"}}</span></span></summary>
           <form method="post" action="/server/email">
             {{template "field" (args "name" "email" "label" (text "server.email_address") "value" .Email "maxlength" 254 "autocomplete" "email" "error" .EmailError "hint" (text "server.email_hint"))}}
             <button class="btn">{{text "server.change_address"}}</button>
@@ -272,7 +272,7 @@
           <div class="row-line">
             <span>{{say (sourceTitle .Name)}}</span>
             <span class="fact">
-              {{if not .Host}}{{template "status-label" (args "Label" (text "server.not_known") "Class" "status-orange")}}{{else if and .Really $updates.Unmet (not $updates.Off)}}{{template "status-label" (args "Label" (text "server.waits_for_installation") "Class" "status-orange")}}{{else if and .Really (not $updates.Off)}}{{template "status-label" (args "Label" (text "server.automatic") "Class" "status-green")}}{{else if .Auto}}{{if $updates.Off}}{{template "status-label" (args "Label" (text "server.blocked") "Class" "status-red")}}{{else}}{{template "status-label" (args "Label" (text "server.blocked") "Class" "status-orange")}}{{end}}{{else}}{{template "status-label" (args "Label" (text "server.turned_off") "Class" "status-orange")}}{{end}}
+              {{if not .Host}}{{template "status-label" (args "Label" (text "server.not_known") "Class" "status-orange")}}{{else if and .Really $updates.Unmet (not $updates.Off)}}{{template "status-label" (args "Label" (text "server.waits_for_installation") "Class" "status-orange")}}{{else if and .Really (not $updates.Off)}}{{template "status-label" (args "Label" (text "server.automatic") "Class" "status-green")}}{{else if .Auto}}{{if $updates.Off}}{{template "status-label" (args "Label" (text "server.blocked") "Class" "status-red")}}{{else}}{{template "status-label" (args "Label" (text "server.blocked") "Class" "status-orange")}}{{end}}{{else}}{{template "status-label" (args "Label" (text "server.source_off") "Class" "status-orange")}}{{end}}
               <span class="quiet">{{.Host}}</span>
             </span>
             {{if .Host -}}
@@ -287,8 +287,8 @@
         {{end -}}
       </ul>
       {{if .Days}}<p class="mb-0 mt-3">{{text "server.days_yours" "days" (join .Days)}}</p>{{end}}
-      {{if .Only}}<p class="mb-0 mt-3">{{text "server.names_only"}} {{range $i, $name := .Only}}{{if $i}}, {{end}}<code>{{$name}}</code>{{end}}</p>{{end}}
-      {{if .Left}}<p class="mb-0 mt-3">{{text "server.names_left"}} {{range $i, $name := .Left}}{{if $i}}, {{end}}<code>{{$name}}</code>{{end}}</p>{{end}}
+      {{if .Only}}<p class="mb-0 mt-3">{{text "server.names_only"}} {{range $i, $name := .Only}}{{if $i}}{{comma}}{{end}}<code>{{$name}}</code>{{end}}</p>{{end}}
+      {{if .Left}}<p class="mb-0 mt-3">{{text "server.names_left"}} {{range $i, $name := .Left}}{{if $i}}{{comma}}{{end}}<code>{{$name}}</code>{{end}}</p>{{end}}
     </details>
     </div>
     {{- end}}

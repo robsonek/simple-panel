@@ -11,12 +11,12 @@
   "bar_failed": "{place}: the last backup did not succeed",
   "bar_damaged": "{place}: backups may be damaged",
   "bar_sites": {"one": "{site} has no recent backup", "other": "{n} sites have no recent backup, for example {site}"},
-  "older_than": "The last complete backup is more than {hours} hours old.",
+  "older_than": {"one": "The last complete backup is more than {n} hour old.", "other": "The last complete backup is more than {n} hours old."},
   "never_complete": "No backup of everything has succeeded here yet.",
-  "never_made": "The server has been running for more than {hours} hours, but no backup of everything has ended here.",
+  "never_made": {"one": "The server has been running for more than {n} hour, but no backup of everything has ended here.", "other": "The server has been running for more than {n} hours, but no backup of everything has ended here."},
   "last_attempt_failed": "The last attempt did not succeed: {reason}",
   "check_failed": "The last check has found a problem: {reason}",
-  "saved_nowhere": "What changes there is saved nowhere.",
+  "saved_nowhere": "New changes are saved nowhere.",
   "what_to_do": "What to do",
   "new_tab": "in a new tab",
   "running": "A backup of everything is running. This page shows when it has ended.",
@@ -26,6 +26,7 @@
   "remote": "Remote",
   "in_order": "In order",
   "failed": "Failed",
+  "last_check_failed": "Failed",
   "damaged": "Maybe damaged",
   "overdue": "Overdue",
   "cut_off": "Cut off",
@@ -43,7 +44,7 @@
   "last_of_place": "last backup {time}",
   "last_good": "the last one that succeeded: {time}",
   "none_succeeded": "none has succeeded yet",
-  "not_saved_yet": {"one": "Nothing recorded there since it was created or brought back: {names}.", "other": "Nothing recorded there since they were created or brought back: {names}."},
+  "not_saved_yet": {"one": "No backup recorded there since it was created or brought back: {names}.", "other": "No backup recorded there since they were created or brought back: {names}."},
   "new_one_runs": "A new backup of everything runs now.",
   "new_one_soon": "A new backup of everything begins within the hour.",
   "was_cut_off": "The backup of everything that began at {time} was cut off, for example because the server was restarted.",
@@ -67,6 +68,7 @@
   "how_remote": "To have every backup on S3 or SFTP as well, run on the server:",
   "next": "Next backup",
   "next_not_known": "Not known",
+  "state_not_known": "Not known",
   "next_in_log": "The server does not tell. The reason is in the log of the agent.",
   "next_at": "{time}, {every}",
   "next_later": "Known once the present one has ended.",
@@ -136,5 +138,5 @@
 
   "ask_fewer": "Everything is backed up {every} instead of {now}.",
   "ask_unknown": "Everything is backed up {every} from then on. {why} It is therefore not known how often that happens now.",
-  "ask_loss": "What was changed since the last backup, up to {hours} hours before, cannot be restored after a failure."
+  "ask_loss": {"one": "What was changed since the last backup cannot be restored after a failure. That can be the changes of up to {n} hour.", "other": "What was changed since the last backup cannot be restored after a failure. That can be the changes of up to {n} hours."}
 }

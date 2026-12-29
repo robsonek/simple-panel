@@ -655,6 +655,13 @@ p.question,
 	}
 }
 
+/* The title of a job is a sentence. Its state, time and account need one line. */
+@media (min-width: 768px) {
+	.job-rows .row-line {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 22rem);
+	}
+}
+
 /* What is good to know and asks for nothing. */
 .quiet {
 	color: var(--tblr-secondary);
@@ -835,12 +842,20 @@ p.question,
 /* Outcomes in words can take two lines. */
 .entries .status,
 .row-line .status,
+.list-state .status,
 .cron-result .status {
 	height: auto;
 	padding-top: 0.125rem;
 	padding-bottom: 0.125rem;
 	line-height: 1.4;
 	white-space: normal;
+}
+
+/* A table takes the width of a label from its longest word, although there is room beside it. */
+@media (min-width: 992px) {
+	.list-state .status {
+		white-space: nowrap;
+	}
 }
 
 /* As long as it is: a box that scrolls would jump to its top at every refresh. */
@@ -1149,6 +1164,26 @@ p.question,
 	overflow-x: auto;
 }
 
+/* It stays in view, and a link to a heading leads to the place below it. */
+.docs-behind {
+	position: sticky;
+	z-index: 1;
+	top: 0;
+	padding-block: 0.5rem;
+	background: color-mix(in srgb, var(--tblr-warning) 12%, var(--tblr-bg-surface));
+
+	/* Enough for a line more than English has, which other languages need. */
+	~ article [id] {
+		scroll-margin-top: 6rem;
+	}
+}
+
+@media (max-width: 575.98px) {
+	.docs-behind ~ article [id] {
+		scroll-margin-top: 10rem;
+	}
+}
+
 .docs-pages {
 	margin-top: 1rem;
 
@@ -1197,7 +1232,7 @@ p.question,
 		display: none;
 	}
 
-	.docs > article {
+	.docs > .docs-page {
 		grid-column: 2;
 	}
 
