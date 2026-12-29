@@ -460,18 +460,16 @@ func stateOf(state api.FirewallStatus, e api.FirewallEntry) (label statusLabel, 
 	if e.Rule != nil && letsInAll(state) {
 		who = whoElse(state, *e.Rule)
 	}
-	closes := func(label statusLabel) (statusLabel, []texts.Text, bool) {
-		if who.byPolicy {
-			label = portOpenRest
-		}
-		return label, []texts.Text{texts.Of("firewall.closed_by", "rule", state.Rules[is.against].Text)}, label == portClosed
-	}
 	switch {
-	case is.out && !is.in && !is.both:
-		return closes(portClosed)
-	case is.out && !is.counts:
-		return closes(portClosedToo)
-	case is.both && !is.in: // it depends on what nobody can tell
+	case is.out && !is.in && !is.both && !is.fixed:
+		says = []texts.Text{texts.Of("firewall.closed_by", "rule", state.Rules[is.against].Text)}
+		if who.byPolicy {
+			return portOpenRest, says, false
+		}
+		return portClosed, says, true
+	case !is.in && is.against < 0: // ufw does not load it, for example without rules for IPv6
+		return portUncertain, nil, false
+	case !is.in: // it depends on what nobody can tell
 		if label = portUncertain; who.byPolicy {
 			label = who.beyond()
 		}
@@ -536,7 +534,7 @@ func whoseRule(state api.FirewallStatus, e api.FirewallEntry) texts.Text {
 	var out, perhaps bool
 	if e.Match != nil {
 		is := standingOf(state, e)
-		out, perhaps = is.out && (is.in || is.both), !is.known || is.both && is.in
+		out, perhaps = is.out && is.in && !is.fixed, !is.known || (is.both || is.out) && is.in
 	} else {
 		perhaps = slices.ContainsFunc(state.Rules, func(other api.FirewallEntry) bool {
 			return !other.Opens() && (isPlaced(e, false) && comesBefore(other, e, false) || isPlaced(e, true) && comesBefore(other, e, true))
@@ -545,10 +543,10 @@ func whoseRule(state api.FirewallStatus, e api.FirewallEntry) texts.Text {
 	return whoButSome(from, out, perhaps)
 }
 
-// standing is what the rules before a rule for several ports leave of it.
+// standing says who of those whom a rule is for gets in at its ports, by this rule and by those before it.
 type standing struct {
-	counts        bool // it decides about somebody at some port
-	in, out, both bool // at these ports, there are some who get in, some who do not, and some about whom it is not certain
+	in, out, both bool // there are some who get in, some who do not, and some about whom it is not certain
+	fixed         bool // a port of the server itself is among them. Nobody knows where the rule of the setup for it stands
 	against       int  // a rule that keeps somebody out, or -1
 	known         bool
 }
@@ -557,7 +555,10 @@ const maxEarlier = 20 // rules before one that are compared with it
 
 // standingOf looks at each part of a rule for several ports that the rules before it treat alike.
 func standingOf(state api.FirewallStatus, e api.FirewallEntry) standing {
-	is := standing{against: -1, known: true}
+	is := standing{against: -1, known: true, fixed: slices.ContainsFunc(state.Fixed, func(f api.FixedPort) bool {
+		number, err := ident.ParsePort(f.Port)
+		return err == nil && isAboutPort(*e.Match, number, f.Proto)
+	})}
 	some := state // with those rules alone, and this one, which comes after them
 	some.Fixed, some.Rules, some.Incoming = nil, nil, "deny"
 	var places []int // of these rules in state
@@ -569,7 +570,6 @@ func standingOf(state api.FirewallStatus, e api.FirewallEntry) standing {
 	if len(some.Rules) > maxEarlier {
 		return standing{against: -1}
 	}
-	own := len(some.Rules)
 	some.Rules = append(some.Rules, e)
 	protos := []string{e.Match.Proto}
 	if e.Match.Proto == "" {
@@ -582,7 +582,6 @@ func standingOf(state api.FirewallStatus, e api.FirewallEntry) standing {
 				if !span.Within(rule) || !isPlaced(e, span.IPv6) || span.IPv6 && !state.IPv6 || rule.From != nil && rule.From.Addr().Is6() != span.IPv6 {
 					continue
 				}
-				is.counts = is.counts || slices.Contains(span.By, own)
 				is.in, is.out, is.both = is.in || span.GetsIn(), is.out || span.StaysOut(), is.both || !span.GetsIn() && !span.StaysOut()
 				if len(span.Against) > 0 && is.against < 0 {
 					is.against = places[span.Against[0]]
@@ -591,6 +590,16 @@ func standingOf(state api.FirewallStatus, e api.FirewallEntry) standing {
 		}
 	}
 	return is
+}
+
+// isAboutPort reports whether a rule is about a port at all.
+func isAboutPort(match api.FirewallMatch, port ident.Port, proto string) bool {
+	return overlap(match, api.FirewallMatch{Ports: []api.PortRange{{First: portNumber(port), Last: portNumber(port)}}, Proto: proto})
+}
+
+func portNumber(port ident.Port) int {
+	number, _ := strconv.Atoi(port.String()) // it is one
+	return number
 }
 
 // firstPorts returns the first port of each range that all rules treat alike, of those that one is about.
