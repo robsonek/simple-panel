@@ -369,7 +369,7 @@ func TestTheTabAccessInAnotherLanguage(t *testing.T) {
 					fields = append(fields, codeField, p.code())
 				}
 				res := p.post(p.path+form[0], fields...)
-				if res.StatusCode != 303 && !res.isQuestion() && res.errorAt(codeField) == "" { // the pages of questions and what they say about codes have not moved yet
+				if res.StatusCode != 303 && !res.isQuestion() && res.errorAt(codeField) == "" { // the pages of questions and what they say about codes have tests of their own
 					refused++
 					pages = append(pages, res)
 				}
@@ -377,7 +377,7 @@ func TestTheTabAccessInAnotherLanguage(t *testing.T) {
 		}
 		for _, page := range pages {
 			content := page.body
-			// What a form opens is a question, and those have not moved yet.
+			// What a form opens is a question, and those have tests of their own.
 			if before, after, ok := strings.Cut(content, "<div class=\"alert alert-warning\" role=\"status\" data-question>"); ok {
 				_, after, _ = strings.Cut(after, "</div>")
 				content = before + after

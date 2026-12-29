@@ -1,6 +1,4 @@
 {
-  "may_need_you": "This could not be checked, so it may need you: {names}. {why}",
-  "may_need_you_all": "This could not be checked, so it may need you:",
   "in_agent_log": "The reason is in the log of the agent.",
   "late": "The server did not answer in time.",
   "not_told": "The agent has not told.",

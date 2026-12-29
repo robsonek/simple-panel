@@ -1050,7 +1050,7 @@ func TestTheTabRedisInAnotherLanguage(t *testing.T) {
 			p.pages = loadPages(p.static, anotherLanguage(t))
 			page := p.get(path)
 			pages := []response{page}
-			// Whatever a form says if it is refused. Otherwise it leads to a question, whose page has not moved yet, or to a job.
+			// Whatever a form says if it is refused. Otherwise it leads to a question, whose page has tests of its own, or to a job.
 			now := page.inputs().Get("redis_version")
 			for _, version := range []string{"99", now} {
 				for _, form := range [][]string{{"", "name", "main", "memory", "x"}, {"", "name", "second", "memory", "9999999", "full", "remove"}, {"", "name", "second", "memory", "1", "take_over", "yes"},
@@ -1065,7 +1065,7 @@ func TestTheTabRedisInAnotherLanguage(t *testing.T) {
 				}
 			}
 			for _, page := range pages {
-				// The header of a site has not moved yet, but for what it says about a form.
+				// The header of a site has tests of its own, but for what it says about a form.
 				_, content, ok := strings.Cut(page.body, "</nav>")
 				_, content, ok2 := strings.Cut(content, "</nav>")
 				if found := englishOn(response{body: content}, "a.example", "main", "second", "Remove Redis main of a.example", "Add Redis to a.example", ".env", "wp-config.php", "config/database.php"); !ok || !ok2 || len(found) > 0 {

@@ -161,25 +161,6 @@ id="{{or .id .name}}" name="{{.name}}"
 {{- end}}
 {{- end}}
 
-{{/* What nobody could look at. Argument: a health. */}}
-{{define "unchecked" -}}
-{{if .Unchecked -}}
-<div class="alert alert-warning" role="status">
-  {{if eq (len .Unchecked) 1 -}}
-  <p class="mb-0">{{with index .Unchecked 0}}{{text "unchecked.may_need_you" "names" .What "why" .Reason}}{{end}}</p>
-  {{- else -}}
-  <p>{{text "unchecked.may_need_you_all"}}</p>
-  <ul class="mb-0">{{range .Unchecked}}<li>{{text "common.unchecked_item" "names" .What "why" .Reason}}</li>{{end}}</ul>
-  {{- end}}
-</div>
-{{- end}}
-{{- end}}
-
-{{/* Facts about the server. Argument: an api.ServerStatus, for "disk" an api.Disk. */}}
-{{define "load"}}{{if lt (index .Load 0) 0.0}}Not known{{else}}{{printf "%.2f" (index .Load 0)}} now, {{printf "%.2f" (index .Load 1)}} within 5 minutes, {{printf "%.2f" (index .Load 2)}} within 15 minutes, on {{.CPUs}} {{if eq .CPUs 1}}processor{{else}}processors{{end}}{{end}}{{end}}
-{{define "memory"}}{{if .MemoryMB}}{{megabytes (minus .MemoryMB .FreeMB)}} of {{megabytes .MemoryMB}} used{{else}}Not known{{end}}{{end}}
-{{define "disk"}}{{.Percent}}% used, {{bytes .Used}} of {{bytes .Total}}{{end}}
-
 {{/* What needs somebody, on top of a page. bars: a list of bar. pending: an updatesView. orange: true if they are no danger. */}}
 {{define "bars" -}}
 {{range .bars -}}

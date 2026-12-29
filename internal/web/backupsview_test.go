@@ -917,7 +917,7 @@ func TestEveryTroubleIsOnTheTab(t *testing.T) {
 
 // The tab of a site and the page of one that is not on the server, in a language that has only files.
 func TestTheBackupsOfASiteInAnotherLanguage(t *testing.T) {
-	only := func(page response) response { // without the head of every page of a site, which has not moved
+	only := func(page response) response { // without the head of every page of a site, which has tests of its own
 		if _, tabs, ok := strings.Cut(page.body, `<nav class="tabs"`); ok {
 			_, tab, _ := strings.Cut(tabs, "</nav>")
 			page.body, _, _ = strings.Cut(tab, "</main>")

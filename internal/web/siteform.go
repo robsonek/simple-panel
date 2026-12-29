@@ -350,7 +350,7 @@ func (f siteForm) Subdomain() bool {
 
 type option struct {
 	Value    string
-	Label    any // a text, or a string as long as the page has not moved into the files
+	Label    any // a text, or a string that is the same in every language
 	Selected bool
 }
 

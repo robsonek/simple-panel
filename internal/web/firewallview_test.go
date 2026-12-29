@@ -352,7 +352,7 @@ func TestTheFirewallPageInAnotherLanguage(t *testing.T) {
 			{"/firewall", "port", "80", "proto", "tcp"}, {"/firewall", "port", "3000", "proto", "tcp"}, {"/firewall", "port", "5432", "proto", "tcp"}, {"/firewall", "port", "3003", "proto", "tcp", "source", "0.0.0.0/0"},
 			{"/firewall", "port", "3003", "proto", "tcp", "source", "2001:db8::7"}, {"/firewall/apply"}, {first}, {"/firewall/unlisted/delete", "port", "1", "proto", "tcp"}} {
 			for _, version := range []string{fmt.Sprint(p.rules().Version()), "99"} {
-				// The page with a question has not moved yet.
+				// The page with a question has tests of its own.
 				if page := p.post(form[0], append(slices.Clone(form[1:]), firewallVersionField, version)...); !page.inputs().Has(readField) {
 					refused++
 					look(strings.Join(form, " "), page)

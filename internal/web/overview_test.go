@@ -495,7 +495,7 @@ func TestTheOverviewInAnotherLanguage(t *testing.T) {
 		p := newCalmSite(t)
 		change(p)
 		p.pages = loadPages(p.static, english)
-		pages := map[string]response{"the page": siteContent(p.get(sitePath(p.site))), "what it loads": p.get(sitePath(p.site) + "/server")}
+		pages := map[string]response{"the page": p.get(sitePath(p.site)), "what it loads": p.get(sitePath(p.site) + "/server")}
 		for what, page := range pages {
 			values := []string{"shop.example", "www.shop.example", p.site.Spec.User.String(), "curl https://x/?key=" + canary, canary, "https", "http", "UTC", "KB", "queue", "main", "second", "shop", "bot", "robot", "no", "No", "SHA",
 				"php.log is missing", "/etc/x was changed", "/etc/y was changed", "/etc/cron.d/x was changed", "cron does not run", "Cron does not run", "The target is loose.", "Nobody can log in", "nobody can log in", "disk_full"}
