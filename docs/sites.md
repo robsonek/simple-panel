@@ -42,7 +42,7 @@ If the target has `https`, its certificate has to be valid. Turn on **Accept any
 
 The tab **Overview** says at a glance whether the site is well. **On the server** has a word for the site as a whole, and below it a row for each tab with what that tab says. A row leads to its tab, which has the details and the buttons.
 
-The word is always the worst that is true of the site and of its tabs, and the sentences beside it name the tabs.
+If something is wrong or not certain, the word is about the worst of all that the site and its tabs have to say, and the sentences beside it name the tabs.
 
 - **"In order":** the server matches the settings, and nothing on any tab needs you.
 - **"In order, with a warning":** the same, but the server has something to tell about the site, which stands below.
@@ -190,7 +190,7 @@ If you are not sure what a site uses, close its network when you can try everyth
 
 ### If something is refused
 
-The tab lists it for seven days, or until the server is restarted, under **Refused lately**. Each line says what the site has tried to reach, who is there today as far as the panel knows, and when it was refused first. As long as everything of the site works, there is nothing to do:
+The tab lists it for seven days, or until the server is restarted, under **Refused lately**. Each line says what the site has tried to reach, who is there today as far as the panel knows, and when it was refused first. As long as everything of the site works, there is nothing to do. Otherwise:
 
 1. Read who is there. It can be the application of another site, the panel, SSH or a container, and the panel cannot always tell. That nobody listens at a port says little: something can be there tomorrow.
 2. If you know that the site needs it, unfold **Allow something else** at the top of the tab, enter the port or the address of the line into one of the two forms, and confirm it with a code.
@@ -216,7 +216,8 @@ The two forms:
 
 - **A port of this server** is for `127.0.0.1`, `localhost` and every other address of this server. It counts for TCP and UDP, over IPv4 and IPv6. Whatever waits for connections at that port is reached then, whoever it belongs to. A container is reached at `127.0.0.1` and the port that it publishes, and not at the address of the container.
 - **A server in a private network** is for another server or device. Enter its address, such as `10.0.0.5`, or a network, such as `10.0.0.0/24`: the narrower, the better. Enter its port if you know it, for example 5432 for PostgreSQL. With a port, that counts for TCP and UDP, and without one for everything there, also ping. The addresses at which clouds hand out the secrets of a server stay closed also within such a network. This server itself stays closed, also if one of its own addresses is in that network. Containers on this server that have an address there are opened, also at ports that they do not publish: `172.16.0.0/12` is what Docker uses mostly.
-- The application behind another site needs no exception if you call it by the domain of its site, such as `https://api.example.com`. The password of that site counts then.
+
+The application behind another site needs no exception if you call it by the domain of its site, such as `https://api.example.com`. The password of that site counts then.
 
 A site can have 20 exceptions. The panel asks for a code before it allows something, because that also helps whoever has broken into the site. **Remove** takes an exception away again without a code. A port that the system gives to any program that asks for one, mostly those from 32768 on, cannot be allowed: let the application use a lower one.
 

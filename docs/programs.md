@@ -63,7 +63,7 @@ If one of these commands says that a program was started before the panel was up
 
 ## Finishing the work
 
-None of this cuts a job off. The program is asked to end, may finish what it is doing, and then starts again with the new files. Meanwhile, the panel says "Finishing its work", and until when at the latest. Nothing waits for it: a deployment ends at once, and several of them in a row lead to one start with the newest code.
+A restart cuts no job off at once. The program is asked to end, may finish what it is doing, and then starts again with the new files. Meanwhile, the panel says "Finishing its work", and until when at the latest. Nothing waits for it: a deployment ends at once, and several of them in a row lead to one start with the newest code.
 
 How long that may take is **Time to finish its work (minutes)**, which is 10 unless you change it, and 180 at most. Enter more than your longest job needs. What is not done by then is cut off. A program that is finishing its work already keeps the time that it has: another one that you save meanwhile counts only from the next time on. So do that before you deploy or restart.
 

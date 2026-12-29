@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"iter"
 	"path"
+	"regexp"
 	"strings"
 	"unicode"
 
@@ -113,8 +114,9 @@ func New(link func(name string) string) (*Docs, error) {
 // Files has the pages of the program, those of other languages in a directory each.
 var Files fs.FS = source.Files
 
-// In is New for another language, with the pages in files. A page that this does not have is there in English. With an error, too, there are all
-// pages: it is about translated ones that cannot be shown, which are then English as well.
+// In is New for another language, with the pages in files. A page that this does not have is there in English. With an error, too,
+// there are all pages: it is about the notes, without which all translations count as behind, or about translated pages that cannot be
+// shown, which are then English as well.
 func In(files fs.FS, language *texts.Language, link func(name string) string) (*Docs, error) {
 	return load(files, contents, language, link)
 }
@@ -142,8 +144,8 @@ func (t *translations) load(contents []chapter, link func(string) string) (*Docs
 			}
 			if other, err := t.parse(page); err != nil {
 				wrong = append(wrong, err)
-			} else if other != nil {
-				page = other
+			} else if other != nil && !(other.Behind && commandsDiffer(page, other)) {
+				page = other // nobody is to run a command that the English page has changed or taken out since
 			}
 			page.Link = link(page.Name)
 			chapter.Pages, d.files[file] = append(chapter.Pages, page), page
@@ -226,8 +228,11 @@ func parse(language *texts.Language, file string, content []byte, anchors []stri
 	return page, nil
 }
 
+var nameOfPage = regexp.MustCompile(`^[A-Za-z0-9-]+\.md$`)
+
 // finish puts the right addresses into the links of a page and renders it.
 func (d *Docs) finish(markdown goldmark.Markdown, page *Page) error {
+	var gone []*ast.Link
 	err := ast.Walk(page.tree, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
@@ -245,8 +250,12 @@ func (d *Docs) finish(markdown goldmark.Markdown, page *Page) error {
 			if strings.HasPrefix(address, "#") {
 				address = page.file + address
 			}
+			// What the English pages have lost since, they do not lead to any more.
 			if file, anchor, _ := strings.Cut(address, "#"); page.Behind && d.files[file] != nil && !d.files[file].anchors[anchor] {
-				address = file // the heading has gone since, and the English page does not lead there any more
+				address = file
+			} else if page.Behind && d.files[file] == nil && nameOfPage.MatchString(file) {
+				gone = append(gone, n)
+				return ast.WalkContinue, nil
 			}
 			address, err := d.Address(address)
 			if err != nil {
@@ -258,6 +267,12 @@ func (d *Docs) finish(markdown goldmark.Markdown, page *Page) error {
 	})
 	if err != nil {
 		return err
+	}
+	for _, link := range gone { // only its words stay
+		for link.FirstChild() != nil {
+			link.Parent().InsertBefore(link.Parent(), link, link.FirstChild())
+		}
+		link.Parent().RemoveChild(link.Parent(), link)
 	}
 	var b bytes.Buffer
 	if err := markdown.Renderer().Render(&b, page.source, page.tree); err != nil {
