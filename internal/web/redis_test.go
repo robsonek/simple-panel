@@ -435,7 +435,7 @@ func TestRedisThatTheServerDoesNotHave(t *testing.T) {
 	p.add(path, running(mainRedis, 256, false, 1))
 	p.onServer()
 	page := p.get(path)
-	wantText(t, "missing", page, "The Redis on the server is not as it is listed here.", "main Not on the server", "Apply it again")
+	wantText(t, "missing", page, "The Redis on the server is not as the panel lists it.", "main Not on the server", "Apply it again")
 	if !strings.Contains(page.body, "status-red") {
 		t.Error("nothing red")
 	}
@@ -529,11 +529,7 @@ func TestStatesOfRedis(t *testing.T) {
 		if unclear := strings.Contains(home.text(), "how full Redis main of a.example is"); unclear == tt.clear {
 			t.Errorf("%s: unclear on the dashboard: %t", name, unclear)
 		}
-		// The overview has those that do not run among the differences.
-		overview := p.get(sitePath(site) + "/server")
-		if notes := strings.Contains(overview.text(), "Redis main"); notes != (tt.warns != "" && tt.status.State == api.ServiceRuns) {
-			t.Errorf("%s: the overview says %s", name, overview.text())
-		}
+		p.wantRow(site, "Redis", tt.label+" : main")
 	}
 }
 
@@ -1182,7 +1178,7 @@ func TestRedisOfASiteThatIsBeingDeleted(t *testing.T) {
 	jobs := p.jobs()
 	for _, tt := range [][]string{{path, "name", "second", "memory", "64", "full", "remove"}, {path + "/main", "memory", "64", "full", "remove"}, {path + "/apply"}, {path + "/main/remove"}} {
 		res := p.post(tt[0], append(tt[1:], "redis_version", version)...)
-		if res.StatusCode != 409 || !strings.Contains(res.text(), "The site is being deleted, so its Redis cannot be changed any more.") {
+		if res.StatusCode != 409 || !strings.Contains(res.text(), "The site is being deleted, so nothing about it can be changed any more.") {
 			t.Errorf("%s: %d %s", tt[0], res.StatusCode, res.text())
 		}
 	}
@@ -1274,13 +1270,13 @@ func TestOtherSettingsOnTheServer(t *testing.T) {
 		}
 		p.onServer(tt.server)
 		page := p.get(path)
-		wantText(t, name, page, "main Other settings", "On the server it has "+tt.there+".", "The Redis on the server is not as it is listed here.", "Apply it again")
+		wantText(t, name, page, "main Other settings", "On the server it has "+tt.there+".", "The Redis on the server is not as the panel lists it.", "Apply it again")
 		if strings.Contains(page.body, sessions) != tt.jobs {
 			t.Errorf("%s: the lines: %s", name, page.text())
 		}
 		overview := p.get(sitePath(site) + "/server")
-		wantText(t, name+", overview", overview, "Changed", difference)
-		if strings.Contains(overview.text(), "The server matches the settings.") || strings.Contains(overview.body, "/apply") {
+		wantText(t, name+", overview", overview, "Something is wrong", "The Redis on the server is not as the panel lists it.", "Other settings : main")
+		if strings.Contains(overview.body, "/apply") {
 			t.Errorf("%s: the overview: %s", name, overview.text())
 		}
 		wantText(t, name+", dashboard", p.get("/"), "a.example: Redis main has other settings than in the panel", difference)
@@ -1307,7 +1303,7 @@ func TestAnInstanceThatIsMissingIsSaidEverywhere(t *testing.T) {
 	p.add(path, running(mainRedis, 256, false, 1))
 	p.onServer()
 	overview := p.get(sitePath(site) + "/server")
-	wantText(t, "overview", overview, "Changed", "Redis main is not on the server. The tab Redis can apply it again.")
+	wantText(t, "overview", overview, "Something is wrong", "The Redis on the server is not as the panel lists it.", "Not on the server : main")
 	home := p.get("/")
 	wantText(t, "dashboard", home, "a.example: Redis main is not on the server", "Apply it again on the tab Redis.")
 	if !strings.Contains(home.body, `href="`+path+`"`) {
@@ -1451,7 +1447,7 @@ func TestTheKindChangesInBetween(t *testing.T) {
 		}
 	})
 	res := p.confirm(question)
-	if res.StatusCode != 422 || res.errorAt("kind") != kindWithRedis || !added {
+	if res.StatusCode != 422 || res.errorAt("kind") != texts.InEnglish(kindWithRedis()) || !added {
 		t.Errorf("a static site with Redis: %d %q", res.StatusCode, res.errorAt("kind"))
 	}
 	if p.site().Spec.PHP == nil {
@@ -1546,7 +1542,10 @@ func TestRedisOfASiteWhoseJobRuns(t *testing.T) {
 	if _, err := p.Store.UpdateSite(t.Context(), site.ID, site.Version(), nil, "x", 0, p.time); err != nil {
 		t.Fatal(err)
 	}
-	for what, page := range map[string]response{"the tab": p.get(path), "the overview": p.get(sitePath(site) + "/server"), "the dashboard": p.get("/")} {
+	if row := p.overviewRow(site, "Redis"); row != "Not on the server : main" {
+		t.Errorf("the overview says %q", row)
+	}
+	for what, page := range map[string]response{"the tab": p.get(path), "the dashboard": p.get("/")} {
 		for _, text := range []string{"is not on the server", "Only on the server", "95% full", "status-red"} {
 			if strings.Contains(page.text(), text) || strings.Contains(page.body, text) {
 				t.Errorf("%s says %q", what, text)
@@ -1798,27 +1797,26 @@ func TestARemovalThatHasFailedIsSaidEverywhere(t *testing.T) {
 		p.add(path, running(mainRedis, 256, true, 230))
 		p.confirm(p.send(p.get(path), path+"/main/remove"))
 		says := "Redis main was to be removed, but is still there with its data."
-		pages := func() []response { return []response{p.get(sitePath(site) + "/server"), p.get("/")} }
-		for _, page := range pages() {
-			if strings.Contains(page.text(), "was to be removed") {
-				t.Errorf("while the job waits: %s", page.text())
-			}
+		if page := p.get("/"); strings.Contains(page.text(), "was to be removed") {
+			t.Errorf("while the job waits: %s", page.text())
 		}
+		p.wantRow(site, "Redis", "The last change of the Redis of this site is being applied.", "Being removed : main")
 		p.finish(status, "x")
-		for _, page := range pages() {
-			wantText(t, string(status), page, says)
-			if strings.Contains(page.text(), "Redis main is 89% full") {
-				t.Errorf("nobody has to give it more memory: %s", page.text())
-			}
+		page := p.get("/")
+		wantText(t, string(status), page, says)
+		if strings.Contains(page.text(), "Redis main is 89% full") {
+			t.Errorf("nobody has to give it more memory: %s", page.text())
 		}
+		p.wantRow(site, "Redis", "Remove Redis main of a.example: this job ", "Not removed : main")
 		p.answers(false)
 		wantText(t, "the dashboard without an answer", p.get("/"), "the Redis of a.example")
 		p.answers(true)
 		p.onServer() // it is gone nevertheless
-		for _, page := range pages() {
-			if strings.Contains(page.text(), "was to be removed") || strings.Contains(page.text(), "was not removed") {
-				t.Errorf("%s, gone: %s", status, page.text())
-			}
+		if page := p.get("/"); strings.Contains(page.text(), "was to be removed") || strings.Contains(page.text(), "was not removed") {
+			t.Errorf("%s, gone: %s", status, page.text())
+		}
+		if row := p.overviewRow(site, "Redis"); strings.Contains(row, "Not removed") {
+			t.Errorf("%s, gone: %s", status, row)
 		}
 	}
 }

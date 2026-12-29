@@ -32,7 +32,7 @@ import (
 // notMoved are the templates that still have English in them. Whoever moves the texts of a page into the files takes
 // it off, and nothing is ever added: a new page has its texts in the files from the start.
 var notMoved = strings.Fields(`audit blocks dashboard docs job jobs
-	php server_disk site_blocks sites_logs sites_new sites_settings sites_show`)
+	php server_disk site_blocks sites_logs`)
 
 // textUse is a place that names a text.
 type textUse struct {
@@ -545,6 +545,12 @@ func englishOn(res response, values ...string) (found []string) {
 		}
 	}
 	return found
+}
+
+// siteContent is a page of a site without what stands above the header of the site, which is about the server.
+func siteContent(page response) response {
+	_, content, _ := strings.Cut(page.body, `<p class="back">`)
+	return response{body: `<main><p class="back">` + content}
 }
 
 // The list of sites in a language that has only files.

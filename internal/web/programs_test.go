@@ -658,7 +658,7 @@ func TestProgramsWithoutAnAnswer(t *testing.T) {
 	if res := p.get(pageOf(site, "bot")); res.StatusCode != http.StatusServiceUnavailable {
 		t.Errorf("a program that nobody knows: %d", res.StatusCode)
 	}
-	wantText(t, "the overview", p.get(sitePath(site)+"/server"), "It is not known right now how the programs of this site are.")
+	p.wantRow(site, "Programs", "So it is not known how the programs of this site are")
 	wantText(t, "the dashboard", p.get("/"), "the programs of a.example")
 }
 
@@ -687,7 +687,7 @@ func TestProgramsThatAreOtherwiseOnTheServer(t *testing.T) {
 	wantText(t, "what it does to apply all", p.change(p.get(path), path+"/apply"), "This applies all programs of a.example again, which run as the user "+site.Spec.User.String()+". The program bot is changed and started. Command: php bot Time to finish its work: 10 minutes. It is switched on. Until now: Command: php ⟨U+202E⟩before Time to finish its work: 60 minutes. It is switched off. The program lost is set up and started. Command: php lost")
 	wantText(t, "its page", p.get(pageOf(site, "bot")), differs, "The settings below are those of the server, and saving keeps them. Apply all programs again brings back those of the panel.")
 	wantText(t, "the missing one", p.get(pageOf(site, "lost")), "Not on the server", "There is none, because the server does not have this program.")
-	wantText(t, "the overview", overview(), "Changed", "The program bot has other settings on the server than in the panel. The tab Programs shows both, and can apply those of the panel again.", "The program lost is not on the server. The panel lists it")
+	p.wantRow(site, "Programs", "The programs on the server are not as the panel lists them.", "Not on the server : lost", "Other settings : bot")
 	home := p.get("/")
 	wantText(t, "the dashboard", home, "a.example: The program bot has other settings on the server than in the panel", "a.example: The program lost is not on the server")
 	if !strings.Contains(home.body, `href="`+path+`"`) {
@@ -785,7 +785,7 @@ func TestProgramsThatOnlyTheServerHas(t *testing.T) {
 	}
 
 	p.onServer(p.state[0], p.aProgram("bot", "php bot"))
-	wantText(t, "the overview", p.get(sitePath(site)+"/server"), "The program bot is only on the server. The panel does not know it.")
+	p.wantRow(site, "Programs", "Only on the server : bot")
 	own = pageOf(site, "bot")
 	question = p.change(p.get(own), own+"/delete")
 	wantText(t, "the question", question, "This deletes the program bot of a.example that only the server has. The panel cannot bring it back.")
@@ -810,7 +810,7 @@ func TestADeletionOfAProgramThatHasFailed(t *testing.T) {
 		says := func(when string) {
 			t.Helper()
 			wantText(t, when+": the tab", p.get(path), "The server may still have other programs than the panel lists.", "Only on the server", "It was to be deleted, but that has not worked.")
-			wantText(t, when+": the overview", p.get(sitePath(site)+"/server"), "The program queue was to be deleted, but is still there. It may go on running. The tab Programs can delete it again.")
+			p.wantRow(site, "Programs", "Not deleted : queue")
 			wantText(t, when+": the dashboard", p.get("/"), "a.example: The program queue was to be deleted, but is still there")
 			page := p.get(own)
 			wantText(t, when+": its page", page, "It was to be deleted, but that has not worked, so it may go on running. Delete it again.")
@@ -1006,11 +1006,12 @@ func TestStatesOfPrograms(t *testing.T) {
 		} else if tt.restart {
 			p.finish(store.JobSucceeded, "")
 		}
-		for _, page := range []response{p.get(sitePath(site) + "/server"), p.get("/")} {
-			if warns := strings.Contains(page.text(), "is broken") || strings.Contains(page.text(), "is paused"); !strings.Contains(page.text(), tt.warning) || warns != (tt.warning != "") {
-				t.Errorf("%s: %s", name, page.text())
-			}
+		page := p.get("/")
+		if warns := strings.Contains(page.text(), "is broken") || strings.Contains(page.text(), "is paused"); !strings.Contains(page.text(), tt.warning) || warns != (tt.warning != "") {
+			t.Errorf("%s: %s", name, page.text())
 		}
+		label, _, _ := strings.Cut(tt.says[0], " , ")
+		p.wantRow(site, "Programs", label+" : queue")
 		if home := p.get("/"); strings.Contains(home.text(), "The program queue does not run") != (name == "was stopped") {
 			t.Errorf("%s: %s", name, home.text())
 		} else if tt.warning != "" && !strings.Contains(home.body, `href="`+own+`"`) {
@@ -1948,7 +1949,7 @@ func TestProgramsOfASiteThatIsBeingDeleted(t *testing.T) {
 	jobs, own := p.jobs(), pageOf(site, "queue")
 	for _, tt := range [][]string{{path, "name", "bot", "command", "x", "minutes", "1"}, {own, "command", "y", "minutes", "1"}, {own + "/restart"}, {own + "/delete"}, {path + "/apply"}} {
 		res := p.post(tt[0], append(tt[1:], "programs_version", version)...)
-		if res.StatusCode != 409 || !strings.Contains(res.text(), "The site is being deleted, so its programs cannot be changed any more.") {
+		if res.StatusCode != 409 || !strings.Contains(res.text(), "The site is being deleted, so nothing about it can be changed any more.") {
 			t.Errorf("%s: %d %s", tt[0], res.StatusCode, res.text())
 		}
 	}
@@ -2055,7 +2056,7 @@ func TestANewBeginningNamesThePrograms(t *testing.T) {
 	})
 	question := p.post(sitePath(site)+"/recreate", "version", fmt.Sprint(site.Version()))
 	wantText(t, "the question", question, "The cron jobs, SSH keys and programs that the panel still lists")
-	wantText(t, "a deletion", p.get(sitePath(site)+"/settings"), "with 0 cron jobs, 0 SSH keys and 1 program that are listed here.")
+	wantText(t, "a deletion", p.deletion(site), "with 0 cron jobs, 0 SSH keys and 1 program that are listed here.")
 }
 
 // Redis and programs share the questions that the agent answers at once.
@@ -2260,7 +2261,9 @@ func TestAChangeThatWasNotFinishedIsSaidEverywhere(t *testing.T) {
 	}
 	for place, page := range places() {
 		want := []string{"Change not finished", "The last change of this program was not finished.", "Apply all programs again"}
-		if place == "the overview" || place == "the dashboard" {
+		if place == "the overview" {
+			want = []string{"Change not finished : queue"}
+		} else if place == "the dashboard" {
 			want = []string{"The program queue was not completely changed", "It can still run as it did before that. The tab Programs can apply it again."}
 		}
 		wantText(t, place, page, want...)
@@ -2295,7 +2298,7 @@ func TestProgramsOfASiteWithoutAnyInThePanel(t *testing.T) {
 	})
 	p.onServer(broken)
 	overview := p.get(sitePath(site) + "/server")
-	wantText(t, "the overview", overview, "Changed", "The program queue is only on the server.", "The program queue is broken.")
+	wantText(t, "the overview", overview, "Broken : queue", "Only on the server : queue")
 	home := p.get("/")
 	wantText(t, "the dashboard", home, "a.example: The program queue is only on the server", "The tab Programs can take it over or delete it.")
 	if !strings.Contains(home.body, `href="`+path+`"`) {
@@ -2320,11 +2323,11 @@ func TestProgramsOfASiteWithoutAnyInThePanel(t *testing.T) {
 	// Without an answer the server can have some, whatever the panel lists.
 	other := newProgramsPanel(t)
 	site, _ = other.open()
-	if overview := other.get(sitePath(site) + "/server"); strings.Contains(overview.text(), "rograms") {
-		t.Errorf("with none: %s", overview.text())
+	if row := other.overviewRow(site, "Programs"); row != "None" {
+		t.Errorf("with none: %s", row)
 	}
 	other.tell(func() { other.silent = true })
-	wantText(t, "without an answer", other.get(sitePath(site)+"/server"), "with a warning", "It is not known right now how the programs of this site are.")
+	other.wantRow(site, "Programs", "So it is not known how the programs of this site are")
 }
 
 func programNames(list ...string) []ident.ProgramName { return names(list...) }

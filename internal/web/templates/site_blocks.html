@@ -33,12 +33,10 @@
 
 {{/* Argument: changedFiles. */}}
 {{define "changed-by-hand" -}}
-{{with .Problem -}}
-<div class="alert alert-warning" role="status">{{.}} It is therefore not known whether somebody has changed files of this site on the server by hand. If so, whatever you save here writes them again.</div>
-{{- end}}
+{{with .Problem}}<div class="alert alert-warning" role="status">{{text "site_blocks.by_hand_not_known" "reason" .}}</div>{{end}}
 {{with .Files -}}
 <div class="alert alert-warning" role="status">
-  <p class="mb-1">Somebody has changed files of this site on the server by hand. Whatever you save here writes them again, and these changes are lost:</p>
+  <p class="mb-1">{{text "site_blocks.by_hand"}} {{text "site_blocks.by_hand_lost"}}</p>
   <ul class="mb-0">
     {{range .}}<li><code>{{.}}</code></li>
     {{end -}}
@@ -113,106 +111,91 @@
 </section>
 {{- end}}
 
-{{/* The page of the documentation about this kind of site, if there is one. Argument: a store.Site. */}}
-{{define "guide" -}}
-{{with guideOf .Spec}}<p class="message mb-0"><a href="{{docs .Page}}" target="_blank" rel="noopener">{{.Title}} step by step<span class="visually-hidden">, in a new tab</span></a></p>{{end}}
-{{- end}}
-
 {{/* Where a change by hand stays. Argument: the domain of the site. */}}
 {{define "own-directives" -}}
-<p class="mb-0 mt-2">nginx directives of your own for this site belong in <code>{{ownNginxDir}}/{{.}}/*.conf</code> on the server, a directory that you create as root. The panel includes these files and never changes them. After a change there, run <code>sudo simple-panel nginx reload</code>, which tests them first. Do not use <code>nginx -t</code>: it looks at another file.</p>
+<p class="mb-0 mt-2">{{text "site_blocks.own_directives" "files" (printf "%s/%s/*.conf" ownNginxDir .) "more" (docs "own-settings.md#directives-for-nginx")}}</p>
 {{- end}}
 
 {{/* The top of every page of a site. Argument: a siteView. */}}
 {{define "site-header" -}}
-<p class="back"><a href="/sites">All sites</a></p>
+<p class="back"><a href="/sites">{{text "site_blocks.all_sites"}}</a></p>
 <div class="page-head">
   <h1>{{.Spec.Domain}}</h1>
-  {{with .Trouble}}{{template "status-label" .}}{{else}}{{if and .Unchecked (eq .Status "active")}}{{template "status-label" (args "Label" "Active, not checked" "Class" "status-secondary")}}{{else}}{{template "site-status" .Status}}{{end}}{{end}}
+  {{with .Trouble}}{{template "status-label" .}}{{else}}{{if and .Unchecked (eq .Status "active")}}{{template "status-label" (args "Label" (text "site_blocks.not_checked") "Class" "status-secondary")}}{{else}}{{template "site-status" .Status}}{{end}}{{end}}
 </div>
-<nav class="tabs" aria-label="Pages of this site">
+<nav class="tabs" aria-label="{{text "site_blocks.tabs"}}">
   {{range siteTabs -}}
-  {{if or (not .OnlyPHP) $.Spec.PHP}}<a href="/sites/{{$.ID}}{{.Path}}"{{if eq .Page $.Page}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}
+  {{if or (not .OnlyPHP) $.Spec.PHP}}<a href="/sites/{{$.ID}}{{.Path}}"{{if eq .Page $.Page}} aria-current="page"{{end}}>{{say .Label}}</a>{{end}}
   {{end -}}
 </nav>
 {{template "site-wait" .Wait}}
 {{with .Notice}}{{template "alert" (args "kind" "warning" "notice" true "text" .)}}{{end}}
-{{with .Unsupported -}}
-<div class="alert alert-warning" role="status">{{.}} <a href="/sites/{{$.ID}}/settings">Choose a newer version.</a></div>
-{{- end}}
 {{if eq .Status "working" -}}
-<div class="alert alert-info" role="status">
-  <p><strong>{{.Job.Title}}:</strong> this job has not ended yet. The site cannot be changed until then.</p>
-  <a class="btn" href="/jobs/{{.Job.ID}}">Show progress</a>
+<div class="alert alert-info notice" role="status">
+  <p class="notice-text mb-0">{{text "site_blocks.working" "title" .Job.Title}}</p>
+  <a class="btn" href="/jobs/{{.Job.ID}}">{{text "common.show_progress"}}</a>
 </div>
 {{- else if eq .Status "attention" -}}
 <div class="alert alert-danger" role="alert">
   {{if eq .Job.Status "interrupted" -}}
-  <p><strong>{{.Job.Title}}: this job was cut off.</strong> The panel was restarted or lost contact with the server agent{{if .Restored}}. If the restore had begun, it goes on by itself, and ends with all of the site or nothing of it. If the site does not come back, restore it again{{else}}, so the change may be incomplete. It is safe to repeat it{{end}}.</p>
+  <p>{{text "site_blocks.job_cut_off" "title" .Job.Title}} {{if .Restored}}{{text "site_blocks.why_restore_cut_off"}}{{else}}{{text "site_blocks.why_cut_off"}}{{end}}</p>
   {{- else -}}
-  <p><strong>{{.Job.Title}}: this job failed.</strong></p>
+  <p>{{text "site_blocks.job_failed" "title" .Job.Title}}</p>
   {{with .Job.Message}}<p class="message">{{.}}</p>{{end}}
   {{- end}}
-  {{with .Earlier}}<p>{{.}}</p>{{end}}
+  {{with .Earlier}}<p>{{say .}}</p>{{end}}
   <div class="btn-list">
     {{if .Deleting -}}
-    <a class="btn" href="/sites/{{.ID}}/settings#delete">Delete again</a>
+    <a class="btn" href="/sites/{{.ID}}/settings#delete">{{text "site_blocks.delete_again"}}</a>
     {{- else if .Restored -}}
-    {{if and .Missing (ne .Page "sites_backups")}}<a class="btn" href="/sites/{{.ID}}/backups">Restore it again</a>{{end}}
+    {{if and .Missing (ne .Page "sites_backups")}}<a class="btn" href="/sites/{{.ID}}/backups">{{text "site_blocks.restore_again"}}</a>{{end}}
     {{- else if not (or .Missing .NotTaken) -}}
-    <form method="post" action="/sites/{{.ID}}/apply">{{template "site-version" .}}<button class="btn">Try again</button></form>
+    <form method="post" action="/sites/{{.ID}}/apply">{{template "site-version" .}}<button class="btn">{{text "site_blocks.try_again"}}</button></form>
     {{- end}}
-    {{if and .Earlier (ne .Page "sites_backups")}}<a class="btn" href="/sites/{{.ID}}/backups">Restore the earlier site</a>{{end}}
-    <a class="btn" href="/jobs/{{.Job.ID}}">Show the job</a>
+    {{if and .Earlier (ne .Page "sites_backups")}}<a class="btn" href="/sites/{{.ID}}/backups">{{text "site_blocks.restore_earlier"}}</a>{{end}}
+    <a class="btn" href="/jobs/{{.Job.ID}}">{{text "site_blocks.show_job"}}</a>
   </div>
 </div>
 {{- end}}
 {{- end}}
 
-{{/* The fields that a new site and the settings of a site have in common. app.js
-     shows and sends only the parts whose data-kinds has the selected kind; the
-     server ignores the others. So none of their fields may be required here.
-     Argument: a siteForm. */}}
+{{/* What the site is. app.js shows and sends only the parts whose data-kinds has the selected kind; the server ignores the
+     others. So none of their fields may be required. Argument: a siteForm, as for the blocks below. */}}
 {{define "site-kind" -}}
 <fieldset class="mb-3 choices"{{if .Errors.kind}} aria-describedby="kind-error"{{end}}>
-  <legend class="form-label">What is the site?</legend>
+  <legend class="form-label">{{text "site_blocks.what_is_it"}}</legend>
   {{range siteKinds -}}
   <label class="form-check" for="kind-{{.Value}}">
     <input class="form-check-input" type="radio" id="kind-{{.Value}}" name="kind" value="{{.Value}}"{{if eq .Value $.Kind}} checked{{end}}>
     <span class="form-check-label">{{say .Label}}</span>
-    <span class="form-check-description">{{.Hint}}</span>
+    <span class="form-check-description">{{say .Hint}}</span>
   </label>
   {{end -}}
-  {{with .Errors.kind}}<p class="field-error" id="kind-error">{{.}}</p>{{end}}
+  {{with .Errors.kind}}<p class="field-error" id="kind-error">{{say .}}</p>{{end}}
 </fieldset>
-{{with .Hidden -}}
-<div class="alert alert-warning" role="status">
-  <p>Your form also had these settings, which do not belong to the present kind of site:</p>
-  <ul class="mb-0">
-    {{range .}}<li>{{.}}</li>
-    {{end -}}
-  </ul>
-</div>
 {{- end}}
+
+{{/* The PHP version and the public directory. */}}
+{{define "site-files" -}}
 <fieldset data-kinds="php wordpress laravel">
   {{with .NoVersions}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
   {{if or .PHPOptions .Errors.php -}}
-  {{template "select" (args "name" "php" "label" "PHP version" "options" .PHPOptions "optional" true "error" .Errors.php)}}
+  {{template "select" (args "name" "php" "label" (text "site_blocks.field_php") "options" .PHPOptions "optional" true "error" .Errors.php)}}
   {{- end}}
 </fieldset>
 <fieldset data-kinds="php wordpress static">
-  {{template "field" (args "name" "public_dir" "label" "Public directory" "value" .PublicDir "optional" true "error" .Errors.public_dir
-    "hint" "The part of the site's directory that visitors can see. Leave it empty to serve the whole directory.")}}
+  {{template "field" (args "name" "public_dir" "label" (text "site_blocks.field_public_dir") "value" .PublicDir "optional" true "error" .Errors.public_dir "hint" (text "site_blocks.public_dir_hint"))}}
 </fieldset>
 <fieldset data-kinds="laravel">
-  {{template "field" (args "name" "laravel_dir" "label" "Public directory of Laravel" "value" .LaravelDir "optional" true "error" .Errors.laravel_dir
-    "hint" "Deployment tools such as Deployer keep the live release in current. Enter public if you upload the project without them.")}}
+  {{template "field" (args "name" "laravel_dir" "label" (text "site_blocks.field_laravel_dir") "value" .LaravelDir "optional" true "error" .Errors.laravel_dir "hint" (text "site_blocks.laravel_dir_hint"))}}
 </fieldset>
+{{- end}}
+
+{{/* Where a reverse proxy leads. */}}
+{{define "site-target" -}}
 <fieldset data-kinds="proxy">
-  {{template "field" (args "name" "proxy" "label" "Forward requests to" "value" .Proxy "optional" true "error" .Errors.proxy
-    "hint" "Scheme, host and port, for example http://127.0.0.1:3000. An application on this server has to run as a service of its own: PHP, cron jobs and SSH sessions of a site cannot choose a port to listen on, and only get a random one from the system. Let it use a port below 32768, because the system usually gives those above to any program that asks for one. Every site here whose network is open can connect to it directly, without the restrictions of this one, past its password for example. A name is looked up again and again: whoever controls its DNS can have it lead to other addresses, also inside of this server and its network.")}}
-  {{template "checkbox" (args "name" "any_certificate" "label" "Accept any certificate" "checked" .AnyCertificate "optional" true "error" .Errors.any_certificate
-    "hint" "Only matters for https. Turn it on only for a target that you trust and that has no valid certificate, for example a self-signed one: whoever gets in between can then read and change everything that is sent, passwords included. Without it, the certificate has to be valid for the name or address above.")}}
+  {{template "field" (args "name" "proxy" "label" (text "site_blocks.field_proxy") "value" .Proxy "optional" true "error" .Errors.proxy "hint" (text "site_blocks.proxy_target_hint" "more" (docs "sites.md#a-reverse-proxy")))}}
+  {{template "checkbox" (args "name" "any_certificate" "label" (text "site_blocks.field_any_certificate") "checked" .AnyCertificate "optional" true "error" .Errors.any_certificate "hint" (text "site_blocks.any_certificate_hint"))}}
 </fieldset>
 {{- end}}
 

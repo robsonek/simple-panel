@@ -760,7 +760,7 @@ type programPage struct {
 type programsState struct {
 	Version string
 	Unknown texts.Text // why nothing is known about the programs
-	Locked  any        // why else the forms cannot be used, or nil
+	Locked  texts.Text // why else the forms cannot be used, or nil
 	Pending *store.Job // that applies the programs and has not ended
 	Failed  *store.Job // the one that applied them last, if it did not succeed
 	Reapply bool       // applying the programs again would help
@@ -774,10 +774,7 @@ type programsState struct {
 func (t programsState) Closed() bool { return t.Unknown != nil || t.Locked != nil || t.Pending != nil }
 
 func (s *server) programsState(r *http.Request, all sitePrograms) programsState {
-	state := programsState{Version: all.version()}
-	if reason := s.listLock(r, all.site, "programs"); reason != "" {
-		state.Locked = reason
-	}
+	state := programsState{Version: all.version(), Locked: s.listLock(r, all.site)}
 	state.Pending, state.Failed = splitApply(all.list.Applied)
 	if state.Pending != nil && r.Method == http.MethodGet {
 		state.Wait = fmt.Sprintf("/sites/%d/programs/wait?job=%d", all.site.ID, state.Pending.ID)
@@ -788,11 +785,16 @@ func (s *server) programsState(r *http.Request, all sitePrograms) programsState 
 	if all.silent != nil {
 		state.Unknown = texts.Of("sites_programs.unknown", "reason", aboutAgent(all.silent))
 	}
-	state.Reapply = state.Failed != nil || slices.ContainsFunc(all.list.Programs, func(wanted api.Program) bool {
-		return all.silent == nil && all.settled() && !asWanted(wanted, all.onServer(wanted.Name))
-	})
+	state.Reapply = state.Failed != nil || all.lacking()
 	state.HasAll = all.silent == nil && len(all.changes()) == 0
 	return state
+}
+
+// lacking reports whether the server does not have all programs as the panel lists them.
+func (all sitePrograms) lacking() bool {
+	return slices.ContainsFunc(all.list.Programs, func(wanted api.Program) bool {
+		return all.silent == nil && all.settled() && !asWanted(wanted, all.onServer(wanted.Name))
+	})
 }
 
 func (s *server) renderPrograms(w http.ResponseWriter, r *http.Request, status int, all sitePrograms, notice texts.Text, form programForm) error {
@@ -1480,37 +1482,6 @@ func (all sitePrograms) pausesUnknown() (names []string) {
 		}
 	}
 	return names
-}
-
-// programNotes are for the overview of a site: warnings about its programs, and how those of the server are
-// not what the panel wants. That one does not run is among what the agent says about the site.
-func (s *server) programNotes(ctx context.Context, site store.Site) (warnings, differences []string) {
-	const unknown = "It is not known right now how the programs of this site are."
-	all := sitePrograms{site: site}
-	if site.Spec.PHP == nil || site.Status() == store.SiteWorking {
-		return nil, nil
-	}
-	var err error
-	if all.list, err = s.Store.Programs(ctx, site.ID); err != nil {
-		s.Log.Error("cannot read which programs a site has", "site", site.Spec.Domain.String(), "error", err)
-		return []string{unknown}, nil
-	}
-	if all.ask(ctx, s); all.silent != nil { // also if the panel lists none, because the server can have some
-		return []string{unknown}, nil
-	}
-	for _, name := range all.pausesUnknown() {
-		warnings = append(warnings, "It is not known right now whether the program "+name+" is paused. "+unknownPause)
-	}
-	troubles, others := all.troubles()
-	for _, one := range troubles {
-		if one.troubleKind == programsBroken || one.troubleKind == programsPaused {
-			warnings = append(warnings, one.title()+". "+one.words())
-		}
-	}
-	for _, one := range others {
-		differences = append(differences, one.title()+". "+one.words())
-	}
-	return warnings, differences
 }
 
 // askPrograms returns the questions about the programs of all sites that have any, for the dashboard.

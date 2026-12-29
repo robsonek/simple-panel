@@ -198,15 +198,6 @@ func shortList(entries []string) string {
 
 const noDifference = "no difference"
 
-// alsoChanges is the end of a question about a form that changes more than what needs the code,
-// because the job does all of it.
-func alsoChanges(rest string) string {
-	if rest == "" {
-		return ""
-	}
-	return "\nThe form also changes: " + rest + "."
-}
-
 // missingIn returns those of from that are not in others.
 func missingIn(from, others []string) []string {
 	return slices.DeleteFunc(slices.Clone(from), func(s string) bool { return slices.Contains(others, s) })
@@ -274,7 +265,7 @@ type accessTab struct {
 	Now     *accessNow // nil if it is loaded afterwards
 	AtOnce  string     // where the tab has it without JavaScript
 	Resend  bool       // the forms can be sent again although a job runs
-	Locked  string     // why the forms cannot be used, see lockReason
+	Locked  texts.Text // why the forms cannot be used, see lockReason
 }
 
 // OpenBlocked reports whether the blocked addresses are unfolded: something in the field is not what the panel has.
@@ -301,7 +292,7 @@ func (s *server) renderAccess(w http.ResponseWriter, r *http.Request, status int
 	tab.Address = visitOf(r).addr.String()
 	tab.AtOnce = sitePathOf(site) + "/access?now=1"
 	if r.Method == http.MethodGet && r.Form.Has("now") { // without a script, nothing is loaded afterwards
-		tab.Now = new(s.accessOf(r, site))
+		tab.Now = new(s.accessOf(r, site, false))
 	}
 	return s.renderSite(w, r, status, "sites_access", site, notice, tab)
 }
@@ -402,7 +393,7 @@ func (s *server) refuseAccessForm(w http.ResponseWriter, r *http.Request, site s
 		}
 		tab.Resend = true
 		return true, s.renderAccess(w, r, http.StatusConflict, site, notice, tab)
-	case s.lockReason(r.Context(), site) != "":
+	case s.lockReason(r.Context(), site) != nil:
 		return true, s.renderAccess(w, r, http.StatusConflict, site, nil, tab)
 	}
 	return false, nil

@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -79,7 +78,7 @@ func (p *tlsPanel) staticSite(name string) store.Site {
 
 func TestNewSitesGetLetsEncrypt(t *testing.T) {
 	p := newTLSPanel(t)
-	wantText(t, "form", p.get("/sites/new"), "gets a certificate from Let's Encrypt by itself")
+	wantText(t, "form", p.get("/sites/new"), "and one from Let's Encrypt by itself as soon as")
 	site := p.staticSite("a.example")
 	if site.Spec.TLS.Mode != api.TLSLetsEncrypt {
 		t.Errorf("mode %q", site.Spec.TLS.Mode)
@@ -152,10 +151,7 @@ func TestCertificateTabTellsTheState(t *testing.T) {
 	}
 	p.stateErr = errors.New("gone")
 	wantText(t, "no agent", p.get(sitePath(site)+"/tls"), "Not known", "cannot reach its agent")
-	overview := p.get(sitePath(site))
-	if !strings.Contains(overview.body, `hx-get="`+sitePath(site)+`/tls/summary"`) || strings.Contains(overview.text(), "self-signed") {
-		t.Errorf("overview %s", overview.text())
-	}
+	p.wantRow(site, "Certificate", "Not known", "cannot reach its agent")
 }
 
 func TestCheckAndOrderNow(t *testing.T) {
@@ -507,6 +503,17 @@ func (p *tlsPanel) inOrder(source string) api.TLSState {
 	return state
 }
 
+// uses has the settings of the only site say which certificate it is to use.
+func (p *tlsPanel) uses(mode string) {
+	p.t.Helper()
+	if site := p.site(); modeOf(site.Spec) != mode {
+		if _, err := p.Store.UpdateSite(p.t.Context(), site.ID, site.Version(), func(spec *api.SiteSpec) { spec.TLS.Mode = mode }, "x", 0, p.time); err != nil {
+			p.t.Fatal(err)
+		}
+		p.finish(store.JobSucceeded, "")
+	}
+}
+
 // "Valid" is only there if nothing speaks against it: each field of the answer that can be bad takes it away.
 func TestAValidCertificateHasNoDoubt(t *testing.T) {
 	const day = 24 * time.Hour
@@ -569,14 +576,12 @@ func TestAValidCertificateHasNoDoubt(t *testing.T) {
 	onlyOrders := []string{"Error", "Problem", "NotBefore 1"}
 	for _, source := range []string{api.TLSLetsEncrypt, api.TLSCustom} {
 		p := newTLSPanel(t)
-		path := sitePath(p.staticSite("a.example")) + "/tls/summary"
-		look := func() string {
-			res := p.get(path)
-			return res.text()
-		}
-		page := func() string { return p.get(strings.TrimSuffix(path, "/summary")).text() }
+		site := p.staticSite("a.example")
+		p.uses(source)
+		look := func() string { return p.overviewRow(site, "Certificate") }
+		page := func() string { return p.get(sitePath(site) + "/tls").text() }
 		p.state = p.inOrder(source)
-		if text := page(); !strings.Contains(text, "Certificate in use "+valid) || !strings.Contains(look(), "covers all names of the site and is valid until") {
+		if text := page(); !strings.Contains(text, "Certificate in use "+valid) || look() != "Valid" {
 			t.Fatalf("%s: %s", source, text)
 		}
 		for of, all := range fields {
@@ -596,7 +601,7 @@ func TestAValidCertificateHasNoDoubt(t *testing.T) {
 					if strings.Contains(text, "Certificate in use "+valid+"The") || strings.Contains(text, "Certificate in use "+valid+"Your") || !strings.Contains(text, d.says) {
 						t.Errorf("%s, %s %d: %s", source, name, n, text)
 					}
-					if strings.Contains(look(), "covers all names of the site and is valid until") {
+					if look() == "Valid" {
 						t.Errorf("%s, %s %d: the overview says %s", source, name, n, look())
 					}
 				}
@@ -722,13 +727,10 @@ func TestTheCertificateTabInAnotherLanguage(t *testing.T) {
 		}
 		for _, page := range pages {
 			// What the agent says is English in every language, and what is about a code comes from a page that has not moved.
-			if found := englishOn(belowHeader(t, page), "From the agent", "from the agent", "www.a.example", "a.example", "Test Issuer", "AB:CD:EF", "UTC", "CERTIFICATE", "BEGIN",
+			if found := englishOn(siteContent(page), "Use the uploaded certificate for a.example", "Another change:", "From the agent", "from the agent", "www.a.example", "a.example", "Test Issuer", "AB:CD:EF", "UTC", "CERTIFICATE", "BEGIN",
 				"Enter a new code to confirm this."); len(found) > 0 {
 				t.Errorf("%s: %d, in English: %q", name, page.StatusCode, found)
 			}
-		}
-		if summary := p.get(tab + "/summary"); summary.StatusCode != 200 {
-			t.Errorf("%s: %d", name, summary.StatusCode)
 		}
 	}
 	if answers < 100 {
@@ -755,10 +757,11 @@ const (
 // All that is wrong is said, the worst first, on the tab and on the overview.
 func TestWhatIsWrongWithACertificateTogether(t *testing.T) {
 	const day = 24 * time.Hour
-	labels := regexp.MustCompile(`^(Expired|Browsers warn|Incomplete|Expires soon|Not renewed yet|Order failed|Not possible for each name|Valid) `)
 	p := newTLSPanel(t)
-	tab := sitePath(p.staticSite("a.example")) + "/tls"
+	site := p.staticSite("a.example")
+	tab := sitePath(site) + "/tls"
 	for _, own := range []bool{false, true} {
+		p.uses(map[bool]string{true: api.TLSCustom, false: api.TLSLetsEncrypt}[own])
 		for _, left := range []time.Duration{-day, 0, day, 20 * day, 28 * day, 80 * day} {
 			for mask := range 16 {
 				missing, warned, failed, inTheWay := mask&1 > 0, mask&2 > 0, mask&4 > 0, mask&8 > 0
@@ -806,10 +809,9 @@ func TestWhatIsWrongWithACertificateTogether(t *testing.T) {
 				case !own && !over && !soon && !late:
 					wants = append(wants, tlsUntil)
 				}
-				until, overview := p.time.Add(left).Format("2 Jan 2006, 15:04 UTC"), []string{}
+				until := p.time.Add(left).Format("2 Jan 2006, 15:04 UTC")
 				for i, want := range wants {
 					wants[i] = strings.ReplaceAll(want, "%s", until)
-					overview = append(overview, labels.ReplaceAllString(wants[i], ""))
 				}
 				// What follows a time or a link on a page is a text of its own.
 				even := func(text string) string { return strings.NewReplacer(" .", ".", " ,", ",").Replace(text) }
@@ -817,10 +819,26 @@ func TestWhatIsWrongWithACertificateTogether(t *testing.T) {
 				_, text, _ = strings.Cut(text, "Certificate in use ")
 				text, _, _ = strings.Cut(text, " Names a.example")
 				where := fmt.Sprintf("own %v, left %s, missing %v, warned %v, failed %v, in the way %v", own, left, missing, warned, failed, inTheWay)
-				if want := strings.Join(wants, " "); text != want {
+				want := strings.Join(wants, " ")
+				if text != want {
 					t.Errorf("%s:\n%s\nwant\n%s", where, text, want)
 				}
-				if got, want := even(p.get(tab+"/summary").text()), strings.Join(overview, " ")+" Show the certificate"; got != want {
+				if strings.HasPrefix(want, "Valid ") {
+					want = "Valid"
+				}
+				// The overview has the reason of a failed order as well, and what is red comes first.
+				got, length := even(p.overviewRow(site, "Certificate")), len(want)
+				same := true
+				if want != "Valid" {
+					for _, one := range wants {
+						if one == tlsFailed {
+							one = "Order failed The last order failed. " + p.state.Error
+							length += len(one) - len(tlsFailed)
+						}
+						same = same && strings.Contains(got, one)
+					}
+				}
+				if !same || want == "Valid" && got != want || len(got) != length {
 					t.Errorf("%s: the overview says\n%s\nwant\n%s", where, got, want)
 				}
 			}
@@ -941,7 +959,7 @@ func TestANameThatTheServerDoesNotHaveYet(t *testing.T) {
 	p.state = p.inOrder(api.TLSLetsEncrypt)
 	p.state.Names = p.state.Names[:1]
 	wantText(t, "the tab", p.get(tab), "Certificate in use "+tlsIncomplete, "a.example In the certificate www.a.example Not on the server yet The names were last checked on")
-	wantText(t, "the overview", p.get(tab+"/summary"), "The certificate is not for www.a.example, so browsers warn there.")
+	p.wantRow(site, "Certificate", "The certificate is not for www.a.example, so browsers warn there.")
 }
 
 func TestTheColorsOfACertificate(t *testing.T) {

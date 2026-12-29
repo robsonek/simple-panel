@@ -564,7 +564,7 @@ type redisTab struct {
 
 	Bars     []bar      // about instances that the site cannot use
 	Unknown  texts.Text // why nothing is known about the instances
-	Locked   any        // why the forms cannot be used, unless Waits says it
+	Locked   texts.Text // why the forms cannot be used, unless Waits says it
 	Disabled bool       // they cannot be used
 	Pending  *store.Job // that applies the list and has not ended
 	Waits    texts.Text // what is said about that
@@ -623,26 +623,13 @@ func (s *server) mostRedis(ctx context.Context) int {
 // renderRedis shows the tab. typed is a form that somebody has sent, which is shown again as it was, or
 // nil.
 func (s *server) renderRedis(w http.ResponseWriter, r *http.Request, status int, site store.Site, list store.RedisList, notice texts.Text, typed *redisForm) error {
-	tab := redisTab{}
-	if reason := s.listLock(r, site, "Redis"); reason != "" {
-		tab.Locked = reason
-	}
-	tab.Pending, tab.Failed = splitApply(list.Applied)
-	tab.Reapply = tab.Failed != nil
-	if tab.Pending != nil {
-		tab.Waits = texts.Of("sites_redis.waits")
-	}
-	if tab.Pending != nil && r.Method == http.MethodGet {
-		tab.Wait = fmt.Sprintf("/sites/%d/redis/wait?job=%d", site.ID, tab.Pending.ID)
-	}
+	tab := newRedisTab(list)
+	tab.Locked = s.listLock(r, site)
 	state, err := s.redisStatusOf(r.Context(), site.Spec.Domain)
 	tab.Version = redisVersion(list, state, err)
-	view := redisView{silent: err != nil, settled: siteAtRest(site), pending: tab.Pending}
-	switch {
-	case err != nil && len(list.Instances) > 0:
-		tab.Unknown = texts.Of("sites_redis.unknown_lines", "reason", aboutAgent(err))
-	case err != nil:
-		tab.Unknown = texts.Of("sites_redis.unknown", "reason", aboutAgent(err))
+	leaving, there, taken := tab.learn(site, list, state, err)
+	if tab.Pending != nil && r.Method == http.MethodGet {
+		tab.Wait = fmt.Sprintf("/sites/%d/redis/wait?job=%d", site.ID, tab.Pending.ID)
 	}
 	tab.Disabled = tab.Locked != nil
 	if reason := redisLock(list, err == nil); reason != nil && !tab.Disabled {
@@ -654,40 +641,6 @@ func (s *server) renderRedis(w http.ResponseWriter, r *http.Request, status int,
 		}
 	}
 	tab.Fresh = err == nil && state.Version == "" && !state.Unclear
-	taken := slices.Clone(list.Going)
-	// As the server has them, and only that: whoever follows the lines puts jobs and sessions into one of
-	// them. The panel cannot tell by its jobs, because the last one can have been about another instance.
-	var there []api.RedisInstance
-	for _, instance := range list.Instances {
-		row := redisRowOf(instance)
-		taken = append(taken, instance.Name)
-		found := findRedis(state.Instances, instance.Name)
-		tab.Reapply = tab.Reapply || redisSettled(site, list) && !view.silent && (found == nil || found.RedisInstance != instance)
-		if found != nil {
-			there = append(there, found.RedisInstance)
-		}
-		tab.tell(&row, found, view)
-		tab.Instances = append(tab.Instances, row)
-	}
-	var leaving []redisRow // which the job that waits removes
-	for i, one := range state.Instances {
-		if slices.ContainsFunc(list.Instances, func(instance api.RedisInstance) bool { return instance.Name == one.Name }) {
-			continue
-		}
-		taken = append(taken, one.Name)
-		row := redisRowOf(one.RedisInstance)
-		row.Going = slices.Contains(list.Going, one.Name)
-		if row.Leaving = row.Going && view.changes(one.Name); !row.Leaving && !view.settled {
-			continue
-		}
-		if tab.tell(&row, &state.Instances[i], view); row.Leaving {
-			leaving = append(leaving, row)
-			continue
-		}
-		row.Socket = api.RedisSocket(site.Spec.User, one.Name)
-		tab.Unlisted = append(tab.Unlisted, row)
-	}
-	tab.HasAll = !view.silent && len(redisChanges(site, list, state)) == 0
 	if tab.Pending == nil && r.Method == http.MethodGet && slices.ContainsFunc(state.Instances, redisStarts) {
 		tab.Starts = fmt.Sprintf("/sites/%d/redis/wait", site.ID)
 	}
@@ -701,6 +654,62 @@ func (s *server) renderRedis(w http.ResponseWriter, r *http.Request, status int,
 	tab.Ready = readyLinesOf(site, there)
 	tab.WordPress = site.Spec.PHP.Preset == api.PresetWordPress
 	return s.renderSite(w, r, status, "sites_redis", site, notice, tab)
+}
+
+// newRedisTab is what the tab and the overview have without the agent.
+func newRedisTab(list store.RedisList) redisTab {
+	tab := redisTab{}
+	tab.Pending, tab.Failed = splitApply(list.Applied)
+	tab.Reapply = tab.Failed != nil
+	if tab.Pending != nil {
+		tab.Waits = texts.Of("sites_redis.waits")
+	}
+	return tab
+}
+
+// learn takes in what the agent says about the instances, or why it does not. It returns those that the job that waits
+// removes, the settings of those of the list that the server has, and the names that are not free.
+func (t *redisTab) learn(site store.Site, list store.RedisList, state api.RedisStatus, err error) (leaving []redisRow, there []api.RedisInstance, taken []ident.RedisName) {
+	view := redisView{silent: err != nil, settled: siteAtRest(site), pending: t.Pending}
+	switch {
+	case err != nil && len(list.Instances) > 0:
+		t.Unknown = texts.Of("sites_redis.unknown_lines", "reason", aboutAgent(err))
+	case err != nil:
+		t.Unknown = texts.Of("sites_redis.unknown", "reason", aboutAgent(err))
+	}
+	taken = slices.Clone(list.Going)
+	// As the server has them, and only that: whoever follows the lines puts jobs and sessions into one of
+	// them. The panel cannot tell by its jobs, because the last one can have been about another instance.
+	for _, instance := range list.Instances {
+		row := redisRowOf(instance)
+		taken = append(taken, instance.Name)
+		found := findRedis(state.Instances, instance.Name)
+		t.Reapply = t.Reapply || redisSettled(site, list) && !view.silent && (found == nil || found.RedisInstance != instance)
+		if found != nil {
+			there = append(there, found.RedisInstance)
+		}
+		t.tell(&row, found, view)
+		t.Instances = append(t.Instances, row)
+	}
+	for i, one := range state.Instances {
+		if slices.ContainsFunc(list.Instances, func(instance api.RedisInstance) bool { return instance.Name == one.Name }) {
+			continue
+		}
+		taken = append(taken, one.Name)
+		row := redisRowOf(one.RedisInstance)
+		row.Going = slices.Contains(list.Going, one.Name)
+		if row.Leaving = row.Going && view.changes(one.Name); !row.Leaving && !view.settled {
+			continue
+		}
+		if t.tell(&row, &state.Instances[i], view); row.Leaving {
+			leaving = append(leaving, row)
+			continue
+		}
+		row.Socket = api.RedisSocket(site.Spec.User, one.Name)
+		t.Unlisted = append(t.Unlisted, row)
+	}
+	t.HasAll = !view.silent && len(redisChanges(site, list, state)) == 0
+	return leaving, there, taken
 }
 
 // tell describes an instance in its row, and on top of the page if the site cannot use it.
@@ -802,7 +811,7 @@ func (s *server) refuseRedisForm(w http.ResponseWriter, r *http.Request, site st
 	switch {
 	case !sameRedis(r.PostForm.Get(redisVersionField), redisVersion(list, state, silent)):
 		return true, s.renderRedis(w, r, http.StatusConflict, site, list, redisChanged, typed)
-	case s.listLock(r, site, "Redis") == "" && redisLock(list, silent == nil) == nil:
+	case s.listLock(r, site) == nil && redisLock(list, silent == nil) == nil:
 		return false, nil
 	}
 	return true, s.renderRedis(w, r, http.StatusConflict, site, list, nil, typed)
@@ -1155,43 +1164,4 @@ func (h *health) aboutRedis() {
 // lacks reports whether the server certainly has nothing of a site.
 func (h *health) lacks(domain ident.Domain) bool {
 	return h.Check != nil && h.Check.Sites != nil && !slices.ContainsFunc(h.Check.Sites, func(site api.CheckedSite) bool { return site.Domain == domain })
-}
-
-// redisNotes are for the overview of a site: warnings about running instances, and how those of the server
-// are not what the panel wants. An instance that is listed there but does not run is among what the agent
-// says about the site.
-func (s *server) redisNotes(ctx context.Context, site store.Site) (warnings, differences []string) {
-	const unknown = "It is not known right now how the Redis of this site is."
-	list, err := s.Store.Redis(ctx, site.ID)
-	if err != nil {
-		s.Log.Error("cannot read which Redis a site has", "site", site.Spec.Domain.String(), "error", err)
-		return []string{unknown}, nil
-	}
-	if len(list.Instances)+len(list.Going) == 0 || site.Status() == store.SiteWorking {
-		return nil, nil
-	}
-	state, err := s.redisStatusOf(ctx, site.Spec.Domain)
-	if err != nil {
-		return []string{unknown}, nil
-	}
-	for _, one := range state.Instances {
-		if w := redisWarning(one); w != nil && one.State == api.ServiceRuns && !slices.Contains(list.Going, one.Name) {
-			warnings = append(warnings, w.Title+". "+w.Text)
-		}
-	}
-	if redisSettled(site, list) {
-		var texts []string
-		for _, wanted := range list.Instances {
-			texts = append(texts, redisDifference(wanted, findRedis(state.Instances, wanted.Name)))
-		}
-		for _, name := range list.Going {
-			texts = append(texts, redisStillThere(name, findRedis(state.Instances, name)))
-		}
-		for _, text := range texts {
-			if text != "" {
-				differences = append(differences, text+" The tab Redis can apply it again.")
-			}
-		}
-	}
-	return warnings, differences
 }

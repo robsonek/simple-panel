@@ -389,17 +389,13 @@ func TestDeletionOfASiteNamesAllDatabases(t *testing.T) {
 	wantText(t, "the question", asked, "enter a new code", "its database shop with its user")
 	p.has("a.example", "blog")
 	jobs := p.jobs()
-	for name, form := range map[string]url.Values{"the settings": form, "the question": asked.form(action)} {
-		form.Set(codeField, p.code())
-		res := p.submit(action, form)
-		if res.StatusCode != 409 || p.jobs() != jobs || !strings.Contains(res.text(), "What this deletes has changed") || !strings.Contains(res.text(), "shop and blog") {
-			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
-		}
-	}
-	form = p.get(sitePath(site) + "/settings").form(action)
-	form.Set("confirm_domain", "a.example")
+	form = asked.form(action)
 	form.Set(codeField, p.code())
-	if res := p.submit(action, form); res.StatusCode != 303 {
+	res := p.submit(action, form)
+	if res.StatusCode != 409 || p.jobs() != jobs || !strings.Contains(res.text(), "What this does has changed since you have read it.") || !strings.Contains(res.text(), "shop and blog") {
+		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+	if res := p.confirm(p.deletion(site)); res.StatusCode != 303 {
 		t.Errorf("after reading it again: %d %s", res.StatusCode, res.text())
 	}
 }
@@ -506,15 +502,12 @@ func TestDeletingADatabaseThatWasCreatedAgain(t *testing.T) {
 func TestDeletingASiteListsItsDatabases(t *testing.T) {
 	p := newDBPanel(t)
 	site, _, _ := p.open("a.example", "kind", "static")
-	settings := sitePath(site) + "/settings"
-	if page := p.get(settings); strings.Contains(page.text(), "database") {
+	if page := p.deletion(site); strings.Contains(page.text(), "its database") {
 		t.Errorf("without databases: %s", page.text())
 	}
 	p.has("a.example", "shop", "blog", "wiki")
 	const want = "its system user and its databases shop, blog and wiki with their users. It has 0 cron jobs and 0 SSH keys, which go as well, and so do its certificates. There are no backups"
-	wantText(t, "settings", p.get(settings), want)
-	confirm := p.post(sitePath(site)+"/delete", "version", p.version(), "confirm_domain", "a.example")
-	wantText(t, "confirmation", confirm, want)
+	wantText(t, "the question", p.deletion(site), want)
 
 	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
 		if op == api.OpDBList {
@@ -522,7 +515,7 @@ func TestDeletingASiteListsItsDatabases(t *testing.T) {
 		}
 		return nil, nil
 	})
-	wantText(t, "unknown", p.get(settings), "Any databases it has are deleted too, but they cannot be listed right now.")
+	wantText(t, "unknown", p.deletion(site), "Any databases it has are deleted too, but they cannot be listed right now.")
 }
 
 func TestATakenDatabaseNameStaysInTheForm(t *testing.T) {
@@ -945,13 +938,10 @@ func TestTheDatabasesTabInAnotherLanguage(t *testing.T) {
 			pages = append(pages, page)
 		}
 		for _, page := range pages {
-			// The header of a site has not moved yet, but for what it says about a form.
-			_, content, ok := strings.Cut(page.body, `aria-label="Pages of this site"`)
-			_, content, _ = strings.Cut(content, "</nav>")
 			// What the agent and package ident say is English in every language.
 			values := []string{"gone", "shop_u", "shop", "blog_u", "blog", "a_example_2", "a_example", "localhost", "MariaDB", "PHP", "SSH", "SFTP", "KB", "db_", "a.example", dbPassword,
 				"The database a_example already exists.", noName("!"), noName("")}
-			if found := englishOn(response{body: content}, values...); !ok || len(found) > 0 {
+			if found := englishOn(siteContent(page), values...); len(found) > 0 {
 				t.Errorf("%s: %d, in English: %q", name, page.StatusCode, found)
 			}
 		}
@@ -1012,8 +1002,7 @@ func TestStatesOfDatabasesTogether(t *testing.T) {
 	}
 }
 
-// belowHeader is a page of a site from its first card on, and what stands above that about a form. The header itself has not
-// moved into the files yet.
+// belowHeader is a page of a site from its first card on, without the links of the tabs, and what stands above that about a form.
 func belowHeader(t *testing.T, page response) response {
 	t.Helper()
 	_, content, ok := strings.Cut(page.body, `<section class="card`)

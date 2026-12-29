@@ -253,6 +253,44 @@ func TestACodeThatTwoStepsShare(t *testing.T) {
 	}
 }
 
+// deletion asks for the deletion of a site, and returns the page with the question.
+func (p *panel) deletion(site store.Site) response {
+	p.t.Helper()
+	path := fmt.Sprintf("/sites/%d", site.ID)
+	return p.change(p.get(path+"/settings"), path+"/delete", "confirm_domain", site.Spec.Domain.String())
+}
+
+// overviewRow returns what the overview of a site says about a tab, or "" if it has no row for it.
+func (p *panel) overviewRow(site store.Site, tab string) string {
+	p.t.Helper()
+	for n := range p.get(fmt.Sprintf("/sites/%d/server", site.ID)).nodes() {
+		if n.Data != "li" {
+			continue
+		}
+		var words strings.Builder
+		for child := range n.Descendants() {
+			if child.Type == html.TextNode {
+				words.WriteString(child.Data + " ")
+			}
+		}
+		if row, ok := strings.CutPrefix(strings.TrimSpace(spaces.ReplaceAllString(words.String(), " ")), tab+" "); ok {
+			return row
+		}
+	}
+	return ""
+}
+
+// wantRow looks for words in what the overview of a site says about a tab.
+func (p *panel) wantRow(site store.Site, tab string, want ...string) {
+	p.t.Helper()
+	row := p.overviewRow(site, tab)
+	for _, words := range want {
+		if !strings.Contains(row, words) {
+			p.t.Errorf("the overview says about %s: %q, without %q", tab, row, words)
+		}
+	}
+}
+
 // setupLink returns the path of a setup link, for a new account if login is "".
 func (p *panel) setupLink(login string) string {
 	p.t.Helper()

@@ -151,7 +151,7 @@ func TestAliasesThatMakeARedirectLeadToItself(t *testing.T) {
 	before, jobs := p.site(), p.jobs()
 	settings := sitePath(before) + "/settings"
 	res := p.change(p.get(settings), settings, "aliases", "shop.example")
-	if res.StatusCode != 422 || !strings.Contains(res.errorAt("aliases"), "the redirect from /shop to https://shop.example/shop cannot stay: it leads to itself. Change it in the Access tab first.") {
+	if res.StatusCode != 422 || !strings.Contains(res.errorAt("aliases"), "the redirect from /shop to https://shop.example/shop cannot stay: it leads to itself. Change it on the tab Access first.") {
 		t.Errorf("%d %q", res.StatusCode, res.errorAt("aliases"))
 	}
 	if res.form(settings).Get("aliases") != "shop.example" {
@@ -555,7 +555,7 @@ func TestNoWayAroundTheQuestionAboutRedirects(t *testing.T) {
 		t.Fatal(res.StatusCode)
 	}
 	p.finish(store.JobSucceeded, "")
-	if res := p.change(p.get(settings), settings, "enabled", "-"); res.StatusCode != 303 {
+	if res := p.saved(p.get(settings), settings, "enabled", "-"); res.StatusCode != 303 {
 		t.Fatal(res.StatusCode)
 	}
 	p.finish(store.JobSucceeded, "")

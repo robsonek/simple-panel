@@ -84,7 +84,7 @@ func TestNetworkInThePanel(t *testing.T) {
 	}
 
 	says("open", tab+"/now", "Open This site reaches everything")
-	says("open", tab+"/line", "Open")
+	says("open", site+"/server", "Network Open This site reaches everything")
 	reaches("open", true)
 	says("what it has reached", tab+"/now", "it has also used this, which stops:", "The list also has what an intruder tries. What the site needs, you can allow later.", "Port 3000 of this server "+strings.TrimSuffix(appUnit, ".service")+" (python3)")
 	if page := b.get(t, tab+"/now"); strings.Contains(page.body, `name="keep"`) {
@@ -97,13 +97,13 @@ func TestNetworkInThePanel(t *testing.T) {
 	agree("/close", send("/close"), "Reached lately and refused from then on:</strong> port 3000 of this server.")
 	says("closed", tab+"/now", "Closed This site reaches the internet")
 	says("closed", tab, "Allow something else", "A port of this server", "Let this site reach everything")
-	says("closed", tab+"/line", "Closed")
+	says("closed", site+"/server", "Network Closed")
 	reaches("closed", false)
 	says("what it was refused", tab+"/now", "There are no exceptions.", "Refused lately", "Port 3000 of this server", "The list also has what an intruder tries: allow above only what you know that the site needs.")
 	if page := b.get(t, tab+"/now"); strings.Contains(page.body, "/network/allow-") {
 		t.Errorf("a button for it: %s", page.body)
 	}
-	says("what it was refused", tab+"/line", "New on the list of refusals: port 3000 of this server, since")
+	says("what it was refused", site+"/server", "New on the list of refusals: port 3000 of this server, since")
 
 	if refused := send("/allow-port", "port", "40000"); refused.status != http.StatusUnprocessableEntity || !strings.Contains(refused.body, "is one of those that the system also gives to programs") {
 		t.Errorf("a port of the kernel's choice: %d %s", refused.status, refused.body)
@@ -112,7 +112,7 @@ func TestNetworkInThePanel(t *testing.T) {
 	reaches("before the code", false)
 	job(t, b, b.confirm(t, tab+"/allow-port", question, "At port 3000:</strong> Listening there today: "+strings.TrimSuffix(appUnit, ".service")+" (python3)."), "Succeeded")
 	says("an exception", tab+"/now", "Closed This site reaches", "and what you allow here: Port 3000 of this server "+strings.TrimSuffix(appUnit, ".service")+" (python3) Remove")
-	says("an exception", tab+"/line", "Closed with 1 exception.")
+	says("an exception", site+"/server", "Network Closed With 1 exception.")
 	reaches("an exception", true)
 	job(t, b, b.confirm(t, tab+"/allow-network", send("/allow-network", "network", "10.1.2.3/24", "network_port", "5432"), "10.1.2.0/24 port 5432"), "Succeeded")
 
@@ -166,7 +166,7 @@ func checkNewSites(t *testing.T, b *browser, says func(when, address string, wor
 	t.Helper()
 	const recommendation = "1 site reaches everything on this server"
 	says("an open site is a recommendation", "/", recommendation)
-	says("the form", "/sites/new", "The network of the site is closed: it reaches the internet")
+	says("the form", "/sites/new", "Its network is closed: it reaches the internet")
 	create := func(domain string) url.Values {
 		return url.Values{"domain": {domain}, "kind": {"php"}, "php": {"8.4"}, "public_dir": {"public"}}
 	}
@@ -176,7 +176,7 @@ func checkNewSites(t *testing.T, b *browser, says func(when, address string, wor
 	if path == nil {
 		t.Fatal("the panel does not list the new site")
 	}
-	says("a new site without files", path[1]+"/server", "In order", "such as a mail server at 127.0.0.1", "allow that")
+	says("a new site without files", path[1]+"/server", "The server matches the settings.", "such as a mail server at 127.0.0.1", "allow that")
 	says("a new site", path[1]+"/network/now", "Closed This site reaches the internet", "The panel has noted no refusal")
 	put(t, spec, "public/shell.php", shell)
 	// Its database, but not the application at port 3000. A socket that is a file is no matter of the network.
@@ -193,7 +193,7 @@ func checkNewSites(t *testing.T, b *browser, says func(when, address string, wor
 		t.Errorf("a new site: %s", got)
 	}
 	says("its first refusal", path[1]+"/network/now", "Refused lately", "Port 3000 of this server", "The list also has what an intruder tries")
-	says("its overview", path[1]+"/network/line", "Closed", "port 3000 of this server")
+	says("its overview", path[1]+"/server", "Closed New on the list of refusals: port 3000 of this server")
 
 	// The only button there is. The VM sends its questions for names somewhere else, so at first there is none.
 	aptGet(t, "install", "exim4-daemon-light")

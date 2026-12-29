@@ -38,7 +38,7 @@ func cronDoubts() (next, run map[reflect.Type]map[string]map[string]func(*cronPa
 	last := func(change func(*api.CronRun)) func(*cronPanel) {
 		return func(p *cronPanel) { change(p.cronState.Jobs[0].Last) }
 	}
-	const lacking = "Some of these jobs are not on the server as they are here. Apply the cron jobs again"
+	const lacking = "Some cron jobs are not on the server as the panel lists them. Apply the cron jobs again"
 	const another = "next time not certain Succeeded 23 Dec 2026, 10:00 CET, took 5 s Warning: The server has another version of this job. Schedule: "
 	next = map[reflect.Type]map[string]cases{
 		reflect.TypeFor[api.CronStatus](): {
@@ -135,19 +135,19 @@ func TestACronJobIsNotCalmWhileTheServerHasSomethingElse(t *testing.T) {
 		},
 		"The site is disabled, so its jobs do not run.": func(p *cronPanel, _ string) {
 			settings := sitePath(p.site()) + "/settings"
-			p.change(p.get(settings), settings, "enabled", "-")
+			p.saved(p.get(settings), settings, "enabled", "-")
 			p.finish(store.JobSucceeded, "")
 			p.cronState.Jobs[0].Next = time.Time{}
 		},
 		"Every day at 02:30 , not while the site is disabled": func(p *cronPanel, _ string) {
 			settings := sitePath(p.site()) + "/settings"
-			p.change(p.get(settings), settings, "enabled", "-")
+			p.saved(p.get(settings), settings, "enabled", "-")
 			p.finish(store.JobSucceeded, "")
 			p.cronState.Jobs[0].Next = time.Time{}
 		},
 		"The site is disabled in the panel, but the server may still run its jobs. The panel cannot reach": func(p *cronPanel, _ string) {
 			settings := sitePath(p.site()) + "/settings"
-			p.change(p.get(settings), settings, "enabled", "-")
+			p.saved(p.get(settings), settings, "enabled", "-")
 			p.finish(store.JobFailed, "no")
 			p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, errors.New("no") })
 		},
@@ -181,7 +181,7 @@ func TestACronJobIsNotCalmWhileTheServerHasSomethingElse(t *testing.T) {
 	// The server has the site still enabled, whatever the panel says.
 	still, tab := calmCron(t)
 	settings := sitePath(still.site()) + "/settings"
-	still.change(still.get(settings), settings, "enabled", "-")
+	still.saved(still.get(settings), settings, "enabled", "-")
 	still.finish(store.JobFailed, "no")
 	still.cronState.SiteEnabled = new(true)
 	wantText(t, "still enabled there", still.get(tab), "but not on the server, which still runs its jobs.", calmCronNext)
@@ -384,7 +384,7 @@ func TestTheTabCronInAnotherLanguage(t *testing.T) {
 		},
 		"disabled site": func(p *cronPanel, _ string) {
 			settings := sitePath(p.site()) + "/settings"
-			p.change(p.get(settings), settings, "enabled", "-")
+			p.saved(p.get(settings), settings, "enabled", "-")
 			p.finish(store.JobSucceeded, "")
 			p.cronState.Jobs[0].Next = time.Time{}
 		},
@@ -523,7 +523,7 @@ func TestTheTabCronOfASiteThatIsBeingDeleted(t *testing.T) {
 	}
 	for page, want := range pages {
 		res := p.get(page)
-		wantText(t, page, res, "The site is being deleted, so its cron jobs cannot be changed any more.")
+		wantText(t, page, res, "The site is being deleted, so nothing about it can be changed any more.")
 		if open, disabled := fieldsets(res); disabled != want || open > 0 {
 			t.Errorf("%s: %d open and %d disabled", page, open, disabled)
 		}
@@ -581,7 +581,7 @@ func TestWhatACronJobOffers(t *testing.T) {
 	wantText(t, "cut off", page, "Change the cron jobs of a.example: this job was cut off.", "Starts even if the previous run is still going.")
 
 	settings := sitePath(p.site()) + "/settings"
-	p.change(p.get(settings), settings, "enabled", "-")
+	p.saved(p.get(settings), settings, "enabled", "-")
 	p.finish(store.JobSucceeded, "")
 	p.cronState.Jobs[0].Running, p.cronState.Jobs[0].Runs, p.cronState.Jobs[0].Next = false, 0, time.Time{}
 	for n := range p.get(path).forms(job + "/run") {
@@ -663,7 +663,7 @@ func TestDetailsOfTheTabCron(t *testing.T) {
 func TestTheTabCronWhileTheSiteIsNotAsThePanelHasIt(t *testing.T) {
 	p, path := calmCron(t)
 	settings := sitePath(p.site()) + "/settings"
-	p.change(p.get(settings), settings, "enabled", "-")
+	p.saved(p.get(settings), settings, "enabled", "-")
 	p.finish(store.JobSucceeded, "")
 	p.confirmed(p.get(settings), settings, "enabled", "on")
 	p.cronState.SiteEnabled, p.cronState.Jobs[0].Next = new(false), time.Time{}
@@ -678,7 +678,7 @@ func TestTheTabCronWhileTheSiteIsNotAsThePanelHasIt(t *testing.T) {
 			}
 		}
 	}
-	wantText(t, "waits, and more", p.get(path), "Some of these jobs are not on the server as they are here.", "x was changed", "Apply the cron jobs again", "Command: other")
+	wantText(t, "waits, and more", p.get(path), "Some cron jobs are not on the server as the panel lists them.", "x was changed", "Apply the cron jobs again", "Command: other")
 	p.finish(store.JobFailed, "no")
 	p.cronState.Drift = nil
 	wantText(t, "has failed", p.get(path), why)

@@ -378,7 +378,7 @@ type phpSettings struct {
 	Memory  texts.Text // a warning about the memory of the server, or nil
 	Accept  string     // asks to confirm these limits in spite of Memory
 	Resend  bool       // the form can be sent again although a job runs
-	Locked  string     // why the form cannot be used, see lockReason
+	Locked  texts.Text // why the form cannot be used, see lockReason
 }
 
 // tabState is something that is known about a thing on a tab: a word with its color, or none, and what it means.
@@ -405,6 +405,7 @@ type phpFacts struct {
 	Record  *api.SiteSpec // what the server has applied last, nil if it does not say
 	Absent  bool          // the server does not have the site
 	Locked  bool          // nothing can be applied now
+	Above   bool          // the overview asks, which has the state of the site and the button above
 	State   *api.SiteState
 	Service string // the state of its PHP, one of those of api.ServiceState, or "" if it is in no list
 	Errors  []error
@@ -456,14 +457,14 @@ func phpStates(facts phpFacts) (states []tabState) {
 	add(down && enabled && !running, texts.Of("sites_php.down"), bad, texts.Of("sites_php.now_down", "server", "/server#services-title"))
 	if record != nil && record.PHP == nil {
 		text := texts.Of("sites_php.now_without", "overview", overview)
-		if working || facts.Locked {
+		if working || facts.Locked || facts.Above {
 			text = texts.Of("sites_php.now_without_yet")
 		}
 		add(true, texts.Of("sites_php.without"), doubt, text)
 	} else if record != nil {
 		others := otherPHP(*record.PHP, *site.Spec.PHP)
 		text := texts.Of("sites_php.now_other", "settings", others, "overview", overview)
-		if working || facts.Locked {
+		if working || facts.Locked || facts.Above {
 			text = texts.Of("sites_php.now_other_locked", "settings", others)
 		}
 		add(len(others) > 0, texts.Of("sites_php.other"), doubt, text)
@@ -472,7 +473,11 @@ func phpStates(facts phpFacts) (states []tabState) {
 	state := facts.State
 	odd := state != nil && (!state.Exists || state.Busy || state.Deleting || state.Attention != "" || len(state.Drift) > 0 || len(state.ByHand) > 0)
 	unlisted := record == nil && len(facts.Errors) == 0 // the agent leaves out what it is working on, and what it cannot read
-	add(!facts.Absent && !running && (odd || unlisted), uncertain, doubt, texts.Of("sites_php.now_changed", "overview", overview))
+	changed := texts.Of("sites_php.now_changed", "overview", overview)
+	if facts.Above {
+		changed = texts.Of("sites_php.now_changed_above")
+	}
+	add(!facts.Absent && !running && (odd || unlisted), uncertain, doubt, changed)
 	if len(facts.Errors) > 0 {
 		add(true, texts.Of("sites_php.not_known"), quiet, texts.Of("sites_php.now_no_answer", "reason", aboutAgent(facts.Errors[0])))
 	}
@@ -571,7 +576,7 @@ func typedPHP(site store.Site, form url.Values) phpSettings {
 
 func (s *server) renderPHPTab(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice texts.Text, settings phpSettings) error {
 	settings.Locked = s.lockReason(r.Context(), site)
-	settings.Support, settings.Now = phpSupport(settings.Version, s.now()), phpStates(s.phpFactsOf(r.Context(), site, settings.Locked != ""))
+	settings.Support, settings.Now = phpSupport(settings.Version, s.now()), phpStates(s.phpFactsOf(r.Context(), site, settings.Locked != nil))
 	return s.renderSite(w, r, status, "sites_php", site, notice, settings)
 }
 
@@ -616,7 +621,7 @@ func (s *server) changePHP(w http.ResponseWriter, r *http.Request) error {
 		settings := typedPHP(site, r.PostForm)
 		settings.Resend = true
 		return s.renderPHPTab(w, r, http.StatusConflict, site, texts.Of("common.site_busy_nothing_saved"), settings)
-	case s.lockReason(r.Context(), site) != "":
+	case s.lockReason(r.Context(), site) != nil:
 		return s.renderPHPTab(w, r, http.StatusConflict, site, nil, typedPHP(site, r.PostForm))
 	}
 	settings := phpSettingsOf(site)

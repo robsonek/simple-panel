@@ -202,7 +202,7 @@ func applicationNote(spec api.SiteSpec) string {
 	if spec.Proxy == nil {
 		return ""
 	}
-	return " That is about the SSH sessions and cron jobs of the site. The application behind it, at " + spec.Proxy.String() + ", is no part of the site: nothing here restricts it, and it reaches what it reached before."
+	return " " + inQuestion(texts.Of("sites_network.ask_application", "target", spec.Proxy))
 }
 
 // ownTarget returns the addresses and the port at which a site reaches the target of its requests without an exception when its
@@ -452,8 +452,8 @@ type networkTab struct {
 	CameBack                   texts.Text // the same in words or what was ticked, if the page has no form for it any more
 	Errors                     map[string]texts.Text
 
-	Resend bool   // the forms can be sent again although a job runs
-	Locked string // why the forms cannot be used, see lockReason
+	Resend bool       // the forms can be sent again although a job runs
+	Locked texts.Text // why the forms cannot be used, see lockReason
 
 	Ticked []string     // the boxes of a form that comes back, see networkViewOf
 	View   *networkView // what the page asks for afterwards otherwise
@@ -504,7 +504,7 @@ func (s *server) renderNetwork(w http.ResponseWriter, r *http.Request, status in
 		tab.CameBack = texts.Of("sites_network.came_back_ticked", "what", atMost(portNames(ports)))
 	}
 	if len(tab.Ticked) > 0 || r.Method == http.MethodGet && r.Form.Has("now") { // without a script, nothing is loaded afterwards
-		tab.View = new(s.networkViewOf(r.Context(), site, tab.Ticked, tab.Locked != ""))
+		tab.View = new(s.networkViewOf(r.Context(), site, tab.Ticked, tab.Locked != nil))
 	}
 	return s.renderSite(w, r, status, "sites_network", site, notice, tab)
 }
@@ -520,31 +520,6 @@ func (s *server) siteNetworkPage(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return s.renderNetwork(w, r, http.StatusOK, site, nil, networkTab{})
-}
-
-// networkLine is what the overview says about the network of a site.
-type networkLine struct {
-	Site int64
-	networkNow
-	Refused *networkRefusal // the newest one, nil if there is none
-}
-
-// siteNetworkLine is a part of the overview that is loaded separately.
-func (s *server) siteNetworkLine(w http.ResponseWriter, r *http.Request) error {
-	site, err := s.siteOf(r)
-	if err != nil {
-		return err
-	}
-	now, answer := s.networkOf(r.Context(), site)
-	return s.renderBlock(w, "sites_show", "network-line", networkLine{site.ID, now, newestRefusal(answer)})
-}
-
-// Exceptions says how many count now.
-func (n networkNow) Exceptions() string {
-	if !n.Closed || len(n.Network.Texts()) == 0 {
-		return ""
-	}
-	return counted(len(n.Network.Texts()), "exception")
 }
 
 // networkChange is what a form of the tab does.
@@ -595,11 +570,7 @@ func differences(now, sent api.SiteSpec) (lines []string) {
 	if now.Proxy != nil && !sameTarget(now.Proxy, sent.Proxy) {
 		lines = append(lines, point(texts.Of("sites_network.ask_also_replaced", "target", now.Proxy)))
 	}
-	lines = append(lines, siteOpens(now, sent)...)
-	if text := otherChanges(now, sent); text != "" {
-		lines = append(lines, "- Also: "+text+".")
-	}
-	return lines
+	return slices.Concat(lines, siteOpens(now, sent), otherChanges(now, sent))
 }
 
 // alongside asks the server for that. Whoever has asked about ports in this request has done so before.
@@ -647,7 +618,7 @@ func (s *server) networkToChange(w http.ResponseWriter, r *http.Request, plan ne
 	case site.Status() == store.SiteWorking:
 		tab.Resend = true
 		return refuse(http.StatusConflict, texts.Of("common.site_busy_nothing_done"))
-	case s.lockReason(r.Context(), site) != "":
+	case s.lockReason(r.Context(), site) != nil:
 		return refuse(http.StatusConflict, nil)
 	}
 	change, notice := plan(r.Context(), site, &tab, r.PostForm)

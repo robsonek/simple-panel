@@ -47,12 +47,12 @@ func TestTheQuestionsAboutCronJobsSayWhatElseTheyChange(t *testing.T) {
 		}, []string{"So it is not known which cron jobs the server has now."}, nil},
 		"a disabled site": {func(p *cronPanel) {
 			settings := sitePath(p.site()) + "/settings"
-			p.change(p.get(settings), settings, "enabled", "-")
+			p.saved(p.get(settings), settings, "enabled", "-")
 			p.finish(store.JobSucceeded, "")
 		}, []string{disabled}, []string{stillOn, stillOff}},
 		"a disabled site that the server runs": {func(p *cronPanel) {
 			settings := sitePath(p.site()) + "/settings"
-			p.change(p.get(settings), settings, "enabled", "-")
+			p.saved(p.get(settings), settings, "enabled", "-")
 			p.finish(store.JobFailed, "no")
 			p.cronState.SiteEnabled = new(true)
 		}, []string{stillOn}, []string{disabled}},
