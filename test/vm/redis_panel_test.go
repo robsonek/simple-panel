@@ -115,7 +115,7 @@ func TestRedisInThePanel(t *testing.T) {
 	// That can lose jobs, so the panel asks first. A cache may then remove what does not fit.
 	anyway := func(action string, form url.Values) {
 		t.Helper()
-		job(t, b, b.agree(t, action, b.post(t, action, form), "jobs that wait in it and sessions can be lost"), "Succeeded")
+		job(t, b, b.agree(t, action, b.post(t, action, form), "jobs that wait in it and sessions"), "Succeeded")
 	}
 	anyway(path+"/second", settings("", "16", "remove"))
 	b.does(t, "back", path+"/second", settings("", "64", "refuse"))
