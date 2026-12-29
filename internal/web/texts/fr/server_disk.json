@@ -20,7 +20,7 @@
   "in_full": "Ce que cela signifie et que faire",
 
   "disk": "Disque {path}",
-  "silent": "Il ne répond pas comme il devrait. La raison est dans le journal de l’agent.",
+  "silent": "Il ne répond pas comme il le devrait. La raison est dans le journal de l’agent.",
   "not_known": "Taille inconnue",
   "used": "**{used}** utilisés, {free} libres",
   "used_then": "**{used}** utilisés, {free} libres le {time}. On ne sait pas à quel point il est rempli en ce moment.",
@@ -51,7 +51,7 @@
   "unknown_parts": "Taille inconnue : {names}.",
   "failed": "Le dernier comptage a échoué : {reason}",
   "failed_at": "Le comptage du {time} a échoué : {reason}",
-  "overdue": "Le dernier comptage est plus ancien qu’il ne devrait.",
+  "overdue": "Le dernier comptage est plus ancien qu’il ne devrait l’être.",
   "old": "Ce chiffre a plus d’une semaine. Les grands sites sont rarement comptés.",
 
   "backups": "Sauvegardes sur ce serveur",

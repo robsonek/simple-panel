@@ -27,7 +27,7 @@
   "domain_characters": "il contient des caractères qui ne sont pas permis dans un nom de domaine",
   "domain_long": "le nom est trop long",
   "full_name": "il faut un nom complet comme example.com",
-  "domain_parts": "chaque partie doit avoir de 1 à 63 lettres, chiffres ou traits d’union, ces derniers jamais au bord",
+  "domain_parts": "chaque partie doit avoir de 1 à 63 lettres, chiffres ou traits d’union, sans trait d’union au début ni à la fin",
   "no_ip": "une adresse IP n’est pas un nom de domaine",
   "no_spaces_around": "les espaces au début ou à la fin ne sont pas permis",
   "like_an_address": "elle doit ressembler à name@example.com",
@@ -57,7 +57,7 @@
   "no_options": "les options avant le type de clé ne sont pas permises",
   "unusable_rsa": "ce n’est pas une clé RSA utilisable",
   "short_rsa": "une clé RSA doit avoir au moins 3072 bits ; préférez ssh-ed25519",
-  "kinds_of_keys": "utilisez une clé publique ssh-ed25519, ECDSA, RSA ou d’une clé de sécurité",
+  "kinds_of_keys": "utilisez une clé publique ssh-ed25519, ECDSA ou RSA, ou celle d’une clé de sécurité",
   "space_around": "le texte commence ou se termine par une espace",
   "many_characters": {"one": "le texte dépasse {n} caractère", "many": "le texte dépasse {n} de caractères", "other": "le texte dépasse {n} caractères"},
   "one_line_of_text": "utilisez une seule ligne, sans caractères de contrôle ou de mise en forme",
@@ -94,5 +94,5 @@
   "itself": "{network} est ce serveur lui-même : autorisez plutôt un port de ce serveur.",
   "metadata": "{network} ne peut pas être autorisé : à de telles adresses, les clouds livrent les secrets du serveur.",
   "azure": "{address} ne peut pas être autorisé : Azure y dit à ce serveur ce qu’il doit faire. Un site n’y a accès qu’au serveur DNS.",
-  "not_private": "{network} ne se trouve pas dans un réseau privé, comme 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 ou fc00::/7. Un site accède sans exception à ce qui est sur internet."
+  "not_private": "{network} ne se trouve pas dans un réseau privé, comme 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 ou fc00::/7. Pour ce qui est sur internet, un site n’a pas besoin d’exception."
 }

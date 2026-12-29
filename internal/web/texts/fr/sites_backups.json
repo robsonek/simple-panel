@@ -1,7 +1,7 @@
 {
   "not_listed": "{why} Les sauvegardes du site n’ont pas pu être listées.",
   "running": "Une sauvegarde ou une restauration est en cours.",
-  "running_shows": "Cette page indiquera quand elle est terminée.",
+  "running_shows": "Cette page indiquera quand elle sera terminée.",
 
   "state": "État",
   "saved": "Enregistrée",
@@ -51,12 +51,12 @@
   "backup_gone": "Cette sauvegarde n’existe plus. Choisissez-en une autre.",
 
   "ask_restore": "Cela restaure {site} depuis la sauvegarde du {backup}. Le site est hors ligne un instant à la fin.",
-  "ask_replaced": "**Remplacés :** tous les fichiers dans {path}, ainsi que le contenu et les mots de passe de ses bases de données, même d’une base supprimée depuis. Si un mot de passe a été changé depuis parce que quelqu’un le connaissait, changez-le de nouveau. Les modifications faites à la main dans ses fichiers de configuration disparaissent aussi.",
+  "ask_replaced": "**Remplacés :** tous les fichiers dans {path}, ainsi que le contenu et les mots de passe de ses bases de données, y compris d’une base supprimée depuis. Si un mot de passe a été changé depuis parce que quelqu’un le connaissait, changez-le de nouveau. Les modifications faites à la main dans les fichiers de sa configuration disparaissent aussi.",
   "ask_replaced_files": "**Remplacés :** tous les fichiers dans {path}.",
-  "ask_replaced_databases": "**Remplacé :** le contenu de ses bases de données, même d’une base supprimée depuis, qui retrouve son mot de passe de cette époque.",
-  "ask_stays": "**Reste :** ses paramètres, tâches cron, programmes et clés SSH, et une base de données qui n’est pas dans la sauvegarde.",
-  "ask_stays_files": "**Reste :** ses paramètres, tâches cron, programmes, clés SSH et bases de données. Mais les bases de données reçoivent les mots de passe qu’elles avaient alors, car ce sont ceux qui figurent dans les fichiers.",
-  "ask_stays_databases": "**Reste :** ses fichiers, paramètres, tâches cron, programmes et clés SSH, et une base de données qui n’est pas dans la sauvegarde.",
+  "ask_replaced_databases": "**Remplacé :** le contenu de ses bases de données, y compris d’une base supprimée depuis, qui retrouve son mot de passe de cette époque.",
+  "ask_stays": "**Restent :** ses paramètres, tâches cron, programmes et clés SSH, et toute base de données qui n’est pas dans la sauvegarde.",
+  "ask_stays_files": "**Restent :** ses paramètres, tâches cron, programmes, clés SSH et bases de données. Mais les bases de données reçoivent les mots de passe qu’elles avaient alors, car ce sont ceux qui figurent dans les fichiers.",
+  "ask_stays_databases": "**Restent :** ses fichiers, paramètres, tâches cron, programmes et clés SSH, et toute base de données qui n’est pas dans la sauvegarde.",
   "ask_redis_stays": "Son Redis reste avec toutes ses données.",
   "ask_redis_emptied": "**Vidé :** son Redis, avec les tâches en file d’attente et les sessions qu’il contient. Aucune sauvegarde ne les a.",
   "ask_any_redis_emptied": "**Vidé :** son Redis, s’il en a un, avec les tâches en file d’attente et les sessions qu’il contient. Aucune sauvegarde ne les a.",

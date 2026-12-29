@@ -18,7 +18,7 @@
   "not_complete": "Incomplète",
   "not_installed": "Non installée",
   "missing_extensions": "Non installées",
-  "job_waits": "Une opération attend",
+  "job_waits": "Opération en attente",
   "installing": "Installation en cours",
   "removing": "Désinstallation en cours",
   "changing_extensions": "Extensions en cours de modification",
@@ -43,7 +43,7 @@
   "more": "Toutes les autres ne s’installent que sur le serveur. [Comment faire](help)",
   "apcu": "Garde dans la mémoire du serveur les données dont un site a sans cesse besoin. Aucun site ne voit celles d’un autre.",
   "gmp": "Calcule avec de très grands nombres entiers, par exemple pour le chiffrement.",
-  "imagick": "Retouche les images avec ImageMagick. WordPress la recommande, mais fait la même chose avec GD, qui est toujours présente.",
+  "imagick": "Traite les images avec ImageMagick. WordPress la recommande, mais fait la même chose avec GD, qui est toujours présente.",
   "ldap": "Interroge un annuaire d’utilisateurs, comme Active Directory ou OpenLDAP.",
   "mongodb": "Se connecte à un serveur MongoDB, que le panneau n’installe pas.",
   "pgsql": "Se connecte à un serveur PostgreSQL, aussi par PDO. Le panneau n’en installe pas.",
@@ -65,7 +65,7 @@
   "extension_is": "**{name} :** {for}",
   "all_get_it": "Tous les sites avec cette version la reçoivent, y compris dans leurs tâches cron, leurs programmes et leurs sessions SSH : {sites}.",
   "none_gets_it": "Aucun site n’utilise PHP {version} en ce moment. Un site qui l’utilisera plus tard aura l’extension dès le début.",
-  "all_lose_it": "Tous les sites avec cette version la perdent, et les pages, tâches cron et programmes qui en ont besoin affichent dès lors des erreurs : {sites}.",
+  "all_lose_it": "Tous les sites avec cette version la perdent, et les pages, tâches cron et programmes qui en ont besoin affichent ensuite des erreurs : {sites}.",
   "none_loses_it": "Aucun site n’utilise PHP {version} en ce moment. Les paramètres de l’extension restent.",
   "restarts": "Leur PHP est redémarré, un site après l’autre, et seulement s’il peut démarrer de nouveau. Ce à quoi un site est en train de répondre a jusqu’à 10 secondes pour se terminer. Les programmes de ces sites peuvent d’abord finir ce qu’ils font.",
   "imagick_risk": "ImageMagick lit des centaines de formats, et l’on y découvre sans cesse des failles de sécurité. Un site qui accepte des envois de fichiers les lui transmet : ne l’ajoutez donc que si un site en a besoin.",
@@ -73,5 +73,5 @@
   "pdf_unknown": "On ne sait pas si Ghostscript est sur ce serveur. Si oui, ImageMagick le lance pour les fichiers PDF que les visiteurs envoient, et c’est un programme de plus avec un passé de failles.",
   "reads_pdf": "Ghostscript est installé sur ce serveur, et ImageMagick le lance pour les fichiers PDF que les visiteurs envoient. C’est un programme de plus avec un passé de failles. Si rien d’autre n’en a besoin, désinstallez-le sur le serveur : `sudo apt remove ghostscript`",
   "no_pdf": "Elle ne peut pas lire les fichiers PDF ici, car il faudrait pour cela Ghostscript, un programme de plus avec un passé de failles.",
-  "maybe_update": "Si une mise à jour de cette version est en attente, elle peut être installée en même temps."
+  "maybe_update": "Si une mise à jour de cette version est en attente, elle sera peut-être installée en même temps."
 }

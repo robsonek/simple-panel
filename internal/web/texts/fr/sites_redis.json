@@ -2,7 +2,7 @@
   "title": "Redis",
   "waits": "La dernière modification du Redis de ce site est en cours d’application.",
   "being_added": "Le Redis {name} est en cours d’ajout. Le Redis de ce site pourra être modifié quand ce sera terminé.",
-  "not_added": "Le Redis {name} devait être ajouté, mais cela a échoué, et on ne sait pas ce que le serveur en a. Tant qu’on ne le sait pas, le Redis de ce site ne peut pas être modifié.",
+  "not_added": "Le Redis {name} devait être ajouté, mais cela a échoué, et on ne sait pas ce qu’il y en a sur le serveur. Tant qu’on ne le sait pas, le Redis de ce site ne peut pas être modifié.",
   "unknown": "{reason} On ne sait donc pas dans quel état est le Redis de ce site.",
   "unknown_lines": "{reason} On ne sait donc pas dans quel état est le Redis de ce site. Les lignes pour les paramètres du site réapparaîtront ici dès qu’on le saura.",
   "job_cut_off": "**{title} : cette opération a été interrompue.** Le serveur a peut-être encore d’autres paramètres que ceux ci-dessous.",
@@ -38,7 +38,7 @@
   "copy": "Copier",
   "socket_of": "Socket du Redis {name}",
   "evicted": {"one": "Depuis son dernier démarrage, il a supprimé {n} entrée parce qu’il était plein.", "many": "Depuis son dernier démarrage, il a supprimé {n} d’entrées parce qu’il était plein.", "other": "Depuis son dernier démarrage, il a supprimé {n} entrées parce qu’il était plein."},
-  "shows_once_ready": "{problem} Cette page indiquera quand il est prêt.",
+  "shows_once_ready": "{problem} Cette page indiquera quand il sera prêt.",
   "will_be_full": "Une fois plein, il n’accepte plus de nouvelles données, et les pages du site qui mettent une tâche dans sa file d’attente ou utilisent une session affichent une erreur. Donnez-lui plus de mémoire, ou regardez ce qui n’y est plus nécessaire.",
   "limit_by_site": "Le site lui-même a fixé sa limite à {limit}, ce qui vaut jusqu’à son prochain démarrage. Pour retrouver la vôtre tout de suite, enregistrez-la de nouveau.",
   "no_limit_by_site": "Le site lui-même a supprimé sa limite, ce qui vaut jusqu’à son prochain démarrage. Pour retrouver la vôtre tout de suite, enregistrez-la de nouveau.",
@@ -46,7 +46,7 @@
   "server_removes": "Sur le serveur, il a {memory} Mo et supprime des données quand il est plein.",
   "server_refuses": "Sur le serveur, il a {memory} Mo et refuse les nouvelles données quand il est plein.",
   "not_yet": "Ses nouveaux paramètres ne s’appliquent pas encore.",
-  "still_there": "Il devait être retiré, mais cela n’a pas fonctionné : il est donc toujours là avec ses données. La prochaine modification ici le retente.",
+  "still_there": "Il devait être retiré, mais cela n’a pas fonctionné : il est donc toujours là avec ses données. La prochaine modification ici essaie de nouveau de le retirer.",
   "unlisted": "Le panneau ne connaît pas celui-ci, par exemple parce que le panneau a été réinstallé. Reprenez-le pour le modifier ici. Il garde ses données.",
 
   "down": "Le Redis {name} ne fonctionne pas",
@@ -120,9 +120,9 @@
   "note_host": "Si un programme demande un hôte et un port, saisissez le socket comme hôte et 0 comme port. Il n’y a pas de mot de passe.",
   "note_which": "Chaque Redis a son propre socket. Ces lignes sont pour le Redis {name}.",
 
-  "asks_loses": "Le Redis {name} de {site} garde tout ce qu’il a maintenant. Dès lors, il supprime ce qui n’a pas servi depuis le plus longtemps une fois plein : les tâches qui y attendent et les sessions peuvent être perdues.",
-  "asks_loses_now": "Le Redis {name} de {site} a dès lors moins de place : {memory} Mo. Tout ce qu’il utilise au-delà disparaît tout de suite, en commençant par ce qui n’a pas servi depuis le plus longtemps : les tâches qui y attendent et les sessions sont perdues avec. L’onglet Redis dit combien il utilise. Ensuite, il continue de supprimer ainsi une fois plein.",
-  "asks_loses_unknown": "Le serveur ne dit pas en ce moment ce que contient le Redis {name} de {site}. Ce qui ne tient pas dans {memory} Mo disparaît tout de suite. Dès lors, il supprime ce qui n’a pas servi depuis le plus longtemps une fois plein : les tâches qui y attendent et les sessions peuvent être perdues.",
+  "asks_loses": "Le Redis {name} de {site} garde tout ce qu’il a maintenant. Ensuite, une fois plein, il supprime ce qui n’a pas servi depuis le plus longtemps : les tâches qui y attendent et les sessions peuvent être perdues.",
+  "asks_loses_now": "Le Redis {name} de {site} a désormais moins de place : {memory} Mo. Tout ce qu’il utilise au-delà disparaît tout de suite, en commençant par ce qui n’a pas servi depuis le plus longtemps : les tâches qui y attendent et les sessions sont perdues avec. L’onglet Redis dit combien il utilise. Ensuite, une fois plein, il continue de supprimer ainsi.",
+  "asks_loses_unknown": "Le serveur ne dit pas en ce moment ce que contient le Redis {name} de {site}. Ce qui ne tient pas dans {memory} Mo disparaît tout de suite. Ensuite, une fois plein, il supprime ce qui n’a pas servi depuis le plus longtemps : les tâches qui y attendent et les sessions peuvent être perdues.",
   "asks_apply": "Cela met sur le serveur le Redis de {site} tel que le panneau l’indique.",
   "asks_new": "Le Redis {name} est mis en place, sans aucune donnée.",
   "asks_gets_removes": "Le Redis {name} reçoit {memory} Mo et supprime des données quand il est plein.",
@@ -134,5 +134,5 @@
   "asks_remove_cache": "Pour un cache, cela signifie que le site le remplit de nouveau.",
   "asks_remove_jobs": "Les tâches qui y attendent encore ne s’exécutent jamais, et quiconque y a une session doit se reconnecter.",
   "asks_remove_unknown": "Le serveur ne dit pas en ce moment à quoi il sert. Si des tâches y attendent encore, elles ne s’exécutent jamais, et s’il contient des sessions, quiconque en a une doit se reconnecter.",
-  "asks_remove_lines": "Tout ce qui l’utilise encore dans le site affiche dès lors des erreurs. Retirez donc d’abord ses lignes des paramètres du site."
+  "asks_remove_lines": "Tout ce qui l’utilise encore dans le site affiche ensuite des erreurs. Retirez donc d’abord ses lignes des paramètres du site."
 }

@@ -63,5 +63,5 @@
   "ask_stays": {"one": "**Laisse toujours entrer quelqu’un :** {n} clé que seul le serveur a.", "many": "**Laissent toujours entrer quelqu’un :** {n} de clés que seul le serveur a.", "other": "**Laissent toujours entrer quelqu’un :** {n} clés que seul le serveur a."},
   "ask_ends": "**Se ferment :** toutes les sessions SSH ouvertes du site, car il n’a pas de clé.",
   "ask_ends_maybe": "**Se ferment :** toutes les sessions SSH ouvertes du site, si le serveur n’a pour lui aucune clé que le panneau ne connaît pas.",
-  "ask_goes_on": "**Sessions SSH ouvertes :** elles continuent, sauf s’il en restait d’une clé retirée, ou s’il n’est pas certain que le serveur isole les sites les uns des autres."
+  "ask_goes_on": "**Sessions SSH ouvertes :** elles continuent, sauf s’il en restait d’une clé supprimée, ou s’il n’est pas certain que le serveur isole les sites les uns des autres."
 }

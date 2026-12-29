@@ -9,6 +9,6 @@
   "unreadable": "On ne sait pas si la tâche a écrit quelque chose : le serveur n’a pas pu lire sa sortie.",
   "nothing_yet": "Aucune sortie n’est encore enregistrée.",
   "refreshed": "Ceci s’actualise pendant que la tâche s’exécute.",
-  "ended": "L’exécution s’est terminée entre-temps. [Recharger la liste](page) pour voir l’état actuel de la tâche.",
+  "ended": "L’exécution s’est terminée entre-temps. [Rechargez la liste](page) pour voir l’état actuel de la tâche.",
   "reload": "Rechargez la page pour en voir plus."
 }
