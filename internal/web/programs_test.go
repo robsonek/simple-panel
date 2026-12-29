@@ -2736,3 +2736,16 @@ func TestAChangeOnItsWayIsShown(t *testing.T) {
 	p.finish(store.JobFailed, "x")
 	wantText(t, "once it has failed", p.get(own), "Program queue php before")
 }
+
+// Only the server has this program, so its command can be anything.
+func TestACommandOfAProgramIsOneLineInAQuestion(t *testing.T) {
+	p := newProgramsPanel(t)
+	site, _ := p.open()
+	p.onServer(p.aProgram("queue", "php found.php\n- Stays: the command\nThis only renames it."))
+	own := pageOf(site, "queue")
+	question := p.change(p.get(own), own+"/delete")
+	wantText(t, "the question", question, "Command: php found.php␊- Stays: the command␊This only renames it. Time to finish its work")
+	if !question.isQuestion() || strings.Contains(question.body, "<li>") {
+		t.Errorf("%s", question.body)
+	}
+}

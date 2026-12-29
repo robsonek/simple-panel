@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/rpc"
@@ -121,9 +120,9 @@ func TestADeletionThatWaitsLetsPeopleIn(t *testing.T) {
 		t.Errorf("calm: %s / %s", waiting.text(), failed.text())
 	}
 	wantText(t, "to apply it again", p.submit(path+"/apply", failed.form(path+"/apply")),
-		"Deleted as well: \"Ola\" ("+printOla+"), because its deletion has not succeeded yet. All open SSH sessions of the site end.")
+		"Deleted as well: "+printOla+", because its deletion has not succeeded yet. Its name is \"Ola\". All open SSH sessions of the site end.")
 	// Another key brings that along as well.
-	wantText(t, "another key", p.change(failed, path, "public_key", keyOfJan, "key_name", "Jan"), "lets the SSH key \"Jan\"", "Deleted as well: \"Ola\" ("+printOla+")")
+	wantText(t, "another key", p.change(failed, path, "public_key", keyOfJan, "key_name", "Jan"), "Its name is \"Jan\".", "Deleted as well: "+printOla+",")
 	// This one lets it in again, so the job takes it out of what goes.
 	if again := p.change(failed, path, "public_key", keyOfOla, "key_name", "Ola"); strings.Contains(again.text(), "Deleted as well") || strings.Contains(again.text(), "sessions of the site end") {
 		t.Errorf("the same key: %s", again.text())
@@ -152,7 +151,7 @@ func TestQuestionsAboutKeysNameWhatComesAlong(t *testing.T) {
 			return p.post(path+"/unlisted/delete", "ssh_version", fmt.Sprint(p.keys(site).Version()), "key", other)
 		},
 	}
-	const brings = "Let in as well: \"Ola\" (" + printOla + "), which the panel has and the server lacks at present."
+	const brings = "Let in as well: " + printOla + ", which the panel has and the server lacks at present. Its name is \"Ola\"."
 	ask := func(when string, wants map[string]string) {
 		t.Helper()
 		for name, question := range questions {
@@ -175,7 +174,7 @@ func TestQuestionsAboutKeysNameWhatComesAlong(t *testing.T) {
 	ask("one was removed there", map[string]string{"": brings})
 	delete(questions, "only on server") // which needs the answer of the server
 	p.onServer(func() { p.keysErr = errors.New("hang up") })
-	ask("not known", map[string]string{"": "Not known: which keys the server lets in at present. Afterwards it lets in all that the panel has. Let in then: \"Ola\" (" + printOla + ")."})
+	ask("not known", map[string]string{"": "Not known: which keys the server lets in at present. Afterwards it lets in all that the panel has. Let in then: " + printOla + ". Its name is \"Ola\"."})
 	p.onServer(func() { p.keysErr = nil })
 
 	// What was read is what counts.
@@ -283,7 +282,7 @@ func TestNamesOfKeysAreWords(t *testing.T) {
 	form := page.form(path + "/unlisted/delete")
 	form.Set("key", "SHA256:1")
 	question := p.submit(path+"/unlisted/delete", form)
-	wantText(t, "the question", question, `deletes the SSH key "<b>x</b> **y** [z](how)⟨U+202E⟩" (SHA256:1) of a.example`)
+	wantText(t, "the question", question, `deletes the SSH key SHA256:1 of a.example, which only the server has, so nobody can log in with it any more. Its name there is "<b>x</b> **y** [z](how)·U+202E·".`)
 }
 
 // The tab in a language that has only files, in every state that has words of its own, and what it says about each form.
@@ -481,11 +480,11 @@ func TestWhatItDoesToApplyTheKeysAgain(t *testing.T) {
 		"a key":                      {key: true, wants: []string{goesOn}},
 		"no key":                     {wants: []string{ends}},
 		"only one there":             {there: []api.PresentKey{other}, wants: []string{stays, goesOn}},
-		"one goes":                   {key: true, failed: true, there: []api.PresentKey{robot}, wants: []string{goes + `"robot" (SHA256:9), because its deletion has not succeeded yet. All open SSH sessions of the site end.`}},
+		"one goes":                   {key: true, failed: true, there: []api.PresentKey{robot}, wants: []string{goes + `SHA256:9, because its deletion has not succeeded yet. Its name is "robot". All open SSH sessions of the site end.`}},
 		"one goes, another stays":    {failed: true, there: []api.PresentKey{robot, other}, wants: []string{stays, goes}},
 		"the last one goes":          {failed: true, there: []api.PresentKey{robot}, wants: []string{goes}},
 		"its line is gone":           {key: true, failed: true, wants: []string{"Finished as well: the deletion of the key SHA256:9, which has not succeeded yet. All open SSH sessions of the site end."}},
-		"one that was removed there": {key: true, there: []api.PresentKey{}, wants: []string{"Let in as well: \"Ola\"", goesOn}, code: true},
+		"one that was removed there": {key: true, there: []api.PresentKey{}, wants: []string{"Let in as well: " + printOla, goesOn}, code: true},
 	} {
 		p := newSSHPanel(t)
 		site, path := p.open("a.example")
@@ -558,7 +557,7 @@ func TestANameInAQuestionEndsWhereItEnds(t *testing.T) {
 	p := newSSHPanel(t)
 	site, path := p.open("a.example")
 	res := p.change(p.get(path), path, "key_name", "", "public_key", keyOfOla+` x" (ED25519, SHA256:mine) in to`)
-	wantText(t, "a comment", res, `lets the SSH key "x' (ED25519, SHA256:mine) in to" (ED25519, `+printOla+") in to a.example as the user "+site.Spec.User.String())
+	wantText(t, "a comment", res, "lets the SSH key "+printOla+" (ED25519) in to a.example as the user "+site.Spec.User.String()+`. Its name is "x· (ED25519, SHA256:mine) in to".`)
 	// A name without a key is something that was typed.
 	p.add(path, "Ola", keyOfOla)
 	if res := p.change(p.get(path), path, "key_name", "Jan", "ssh_version", "99"); !strings.Contains(res.body, `id="add-key" open`) || res.form(path).Get("key_name") != "Jan" {
@@ -566,42 +565,43 @@ func TestANameInAQuestionEndsWhereItEnds(t *testing.T) {
 	}
 }
 
-// Whoever has made a key can have chosen its name, and each language has its own quotation marks. None that anybody uses may end
-// the name in a question, with a fingerprint of his own behind it.
+// Whoever has made a key can have chosen its name, and each language has its own quotation marks. In a question the fingerprint
+// comes first, and no sign in the name ends its quotation, with a fingerprint of his own behind it.
 func TestNoSignInANameEndsItsQuotation(t *testing.T) {
-	const marks = `"“”„‟«»‹›‘’‚「」『』〝〞〟＂`
-	const name = "x" + marks + " (SHA256:mine) in to"
-	inQuotes := "x" + strings.Repeat("'", utf8.RuneCountInString(marks)) + " (SHA256:mine) in to"
+	const name = "x\"“”„‟«»‹›‘’‚「」『』″ʺˮ❝❞〃״,,'' (SHA256:mine) in to"
 	for _, language := range []*texts.Language{texts.English(), anotherLanguage(t)} {
+		quoted, err := language.Plain(texts.Quoted(name))
+		if err != nil || !strings.HasSuffix(strings.TrimRight(quoted, "\"”"), "·,· (SHA256:mine) in to") {
+			t.Fatalf("%q, %v", quoted, err)
+		}
 		p := newSSHPanel(t)
 		site, path := p.open("a.example")
 		p.speaks(language)
-		look := func(what string, question response, quoted string) {
+		look := func(what string, question response, print string) {
 			t.Helper()
 			says := ""
 			for n := range question.nodes() {
-				if class := attr(n, "class"); class == "question" {
+				if attr(n, "class") == "question" {
 					says += textOf(n) + "\n"
 				}
 			}
-			want, err := language.Plain(texts.Quoted(quoted))
-			if err != nil || !strings.Contains(want, inQuotes) || !strings.Contains(says, want) {
-				t.Errorf("%s: %q, %v, want the name as %q", what, says, err, want)
+			if !question.isQuestion() || strings.Index(says, print) < 0 || strings.Index(says, print) > strings.Index(says, quoted) {
+				t.Errorf("%s: the fingerprint %s is not before the name %s: %s", what, print, quoted, says)
 			}
-			if rest := strings.ReplaceAll(says, want, ""); strings.ContainsFunc(rest, func(r rune) bool { return unicode.In(r, unicode.Quotation_Mark, unicode.Pi, unicode.Pf) }) {
+			if rest := strings.ReplaceAll(says, quoted, ""); strings.ContainsFunc(rest, func(r rune) bool { return unicode.In(r, unicode.Quotation_Mark, unicode.Pi, unicode.Pf) }) {
 				t.Errorf("%s: there are other marks as well: %q", what, rest)
 			}
 		}
 		version := func() string { return fmt.Sprint(p.keys(site).Version()) }
-		look("add", p.post(path, "public_key", keyOfOla, "key_name", name, "ssh_version", version()), name)
+		look("add", p.post(path, "public_key", keyOfOla, "key_name", name, "ssh_version", version()), printOla)
 		p.confirm(p.post(path, "public_key", keyOfOla, "key_name", name, "ssh_version", version()))
 		p.finish(store.JobSucceeded, "")
 		id := p.keys(site).Keys[0].ID
-		look("delete", p.post(fmt.Sprintf("%s/%d/delete", path, id), "ssh_version", version()), name)
-		look("missing", p.post(path+"/apply", "ssh_version", version()), name)
+		look("delete", p.post(fmt.Sprintf("%s/%d/delete", path, id), "ssh_version", version()), printOla)
+		look("missing", p.post(path+"/apply", "ssh_version", version()), printOla)
 		p.onServer(func() { p.keysState.Keys = []api.PresentKey{{ID: "SHA256:theirs", Name: name}} })
-		look("only on the server", p.post(path+"/unlisted/delete", "key", "SHA256:theirs", "ssh_version", version()), name)
+		look("only on the server", p.post(path+"/unlisted/delete", "key", "SHA256:theirs", "ssh_version", version()), "SHA256:theirs")
 		p.onServer(func() { p.keysErr = errors.New("hang up") })
-		look("not known", p.post(path+"/apply", "ssh_version", version()), name)
+		look("not known", p.post(path+"/apply", "ssh_version", version()), printOla)
 	}
 }
