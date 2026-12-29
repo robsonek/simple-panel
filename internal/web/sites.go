@@ -73,7 +73,7 @@ type tabPlace struct {
 	Place, N int
 }
 
-// Place returns the tab of the page, counted from 1.
+// Place returns the tab of the page, counted from 1. For a page that belongs to none it has only their number.
 func (v siteView) Place() (at tabPlace) {
 	for _, tab := range siteTabs {
 		if tab.OnlyPHP && v.Spec.PHP == nil {

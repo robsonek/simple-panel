@@ -291,8 +291,8 @@ main {
 	}
 }
 
-/* Where there is room for it, it stays in view. What has the focus, or is the target of a link, comes to stand above it. */
-@media (min-width: 768px) and (min-height: 30rem) {
+/* Where there is room for it, it stays in view, but for paper, where it would cover lines. What has the focus, or is the target of a link, comes to stand above it. */
+@media screen and (min-width: 768px) and (min-height: 30rem) {
 	html {
 		scroll-padding-bottom: 3.5rem;
 	}

@@ -32,7 +32,7 @@ const lead = (hash, elements) => {
 		localStorage: { getItem: () => null }, Intl, Date, NodeFilter: { SHOW_TEXT: 4 },
 	});
 	listeners.DOMContentLoaded[1](); // the first one is about the theme
-	lead.focus = (target) => listeners.focusin.forEach((listener) => listener({ target }));
+	lead.send = (name, event) => (listeners[name] ?? []).forEach((listener) => listener({ target: { closest: () => null }, ...event }));
 	lead.toggle = (target) => listeners.toggle.forEach((listener) => listener({ target }));
 	return (next, onLink) => {
 		if (onLink) {
@@ -82,16 +82,31 @@ for (let times = 1; times <= 2; times++) {
 	assert.strictEqual(place.events.at(-1), "htmx:abort", "an answer on its way does not come any more");
 }
 
-// The end of the page stays in view. What gets the focus of the keyboard behind it comes to stand above it, and nothing else moves.
+// The end of the page stays in view. What the key Tab leads to behind it comes to stand above it, and nothing else moves the page.
 const end = { inside: null, contains(target) { return target === this.inside; }, getBoundingClientRect: () => ({ top: 700 }) };
+const tab = { key: "Tab", ctrlKey: false, metaKey: false };
 lead("", { end });
-for (const [bottom, visibly, inside, scrolled, why] of [
-	[720, true, false, 1, "behind the end"], [700, true, false, 0, "just above it"], [720, false, false, 0, "a click"], [720, true, true, 0, "a link of the end itself"],
+for (const [why, before, bottom, scrolled, inside] of [
+	["the key Tab", [["keydown", tab]], 720, 1],
+	["just above the end", [["keydown", tab]], 700, 0],
+	["above the window, on the way back", [["keydown", tab]], 20, 1],
+	["a link of the end itself", [["keydown", tab]], 720, 0, true],
+	["a click into a field", [["pointerdown", {}]], 720, 0],
+	["a click after a Tab that led nowhere", [["keydown", tab], ["pointerdown", {}]], 720, 0],
+	["back in the window, without any key", [], 720, 0],
+	["back in the window, which Tab has left", [["keydown", tab], ["blur", {}]], 720, 0],
+	["back in the window, much later", [["keydown", tab], ["keyup", tab]], 720, 0],
+	["back from another tab of the browser", [["keydown", { ...tab, ctrlKey: true }]], 720, 0],
+	["another key", [["keydown", tab], ["keydown", { key: "a" }]], 720, 0],
 ]) {
-	const field = element("input", { matches: (selector) => selector === ":focus-visible" && visibly, getBoundingClientRect: () => ({ bottom }) });
+	const field = element("input", { getBoundingClientRect: () => ({ top: bottom - 40, bottom }) });
 	end.inside = inside ? field : null;
-	lead.focus(field);
+	before.forEach(([name, event]) => lead.send(name, event));
+	lead.send("focusin", { target: field });
 	assert.strictEqual(field.scrolled, scrolled, why);
+	lead.send("focusin", { target: field });
+	assert.strictEqual(field.scrolled, scrolled, `${why}, and the window comes back`);
 }
 lead("", {});
-lead.focus(element("input", { matches: () => true })); // a page without it
+lead.send("keydown", tab);
+lead.send("focusin", { target: element("input") }); // a page without it
