@@ -194,8 +194,6 @@ This list has nothing to do with `sudo simple-panel access allow`, which lets on
 
 If the name of the panel is at Cloudflare, leave its proxy off ("DNS only"): the panel only sees the addresses of Cloudflare behind it, so neither works, and the wrong passwords of strangers can block you.
 
-A server that had the password before version 0.7 keeps it until you remove it.
-
 If you always come from the same addresses, let only those in, as the next part says. That keeps strangers out better than another password, and you can have both.
 
 ## Letting only some addresses in

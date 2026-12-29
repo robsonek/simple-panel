@@ -194,8 +194,6 @@ Jeśli nazwa panelu jest w Cloudflare, zostaw proxy wyłączone („DNS only”)
 
 Jeśli ktoś ręcznie zmienił plik nginx dla panelu, panel niczego tu nie zmienia i o tym mówi. Oba polecenia zapisują ten plik od nowa i podają jego nazwę.
 
-Serwer, który miał to hasło przed wersją 0.7, zachowuje je, dopóki go nie usuniesz.
-
 Jeśli zawsze łączysz się z tych samych adresów, wpuść tylko je, jak mówi następna część. To lepiej zatrzymuje obcych niż jeszcze jedno hasło, a możesz mieć jedno i drugie.
 
 ## Wpuszczanie tylko niektórych adresów
