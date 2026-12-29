@@ -598,6 +598,10 @@ func TestWordsAboutAPasswordThatDoesNotCount(t *testing.T) {
 	if strings.Contains(remove().text(), now) {
 		t.Error("the server has none")
 	}
+	p.onServer(func(access *api.AccessSpec) { access.BasicAuth = &api.BasicAuth{User: "eve", Hash: siteHash} })
+	if strings.Contains(remove().text(), now) {
+		t.Error("the server has another one")
+	}
 	wantText(t, "the tab", p.get(p.path), "In the panel, the user name is bob .")
 }
 
