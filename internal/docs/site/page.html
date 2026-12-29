@@ -19,9 +19,11 @@
 <div class="columns">
 <p class="jump"><a href="#pages">{{text "docs.all_pages"}}</a></p>
 <main id="main">
-{{if .Page.Behind}}<div class="about warning" role="note">
-  {{- /* Links to what the translation does not have yet lead here. */ -}}
-  {{range .Page.Added}}<span id="{{.}}"></span>{{end}}{{text "docs.behind" "english" .English}}</div>
+{{if .Page.Behind -}}
+{{/* Links to what the translation does not have yet lead to its beginning. The warning stays in view while somebody scrolls, because
+     most links lead into the middle of a page. */ -}}
+{{range .Page.Added}}<span id="{{.}}"></span>{{end}}
+<p class="about warning" role="note">{{text "docs.behind" "english" .English}}</p>
 {{else if .English}}<p class="about">{{text "docs.in_english" "english" .English}}</p>
 {{else if ne .Page.Language .Language.Tag}}<p class="about">{{text "docs.not_translated"}}</p>
 {{end -}}

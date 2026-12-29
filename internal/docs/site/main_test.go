@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 
@@ -19,13 +20,46 @@ import (
 
 const icon = "../../web/static/icon.svg"
 
-func built(t *testing.T, dir, version string) map[string]string {
+// published are the languages that the site has. With many of them it takes a while to read all pages, so this is done once.
+var published = sync.OnceValues(func() ([]language, error) {
+	choices, err := texts.Choices()
+	if err != nil {
+		return nil, err
+	}
+	return languages(docs.Files, choices, nil)
+})
+
+// theSite is all that is published, made once for all tests that only read it.
+var theSite = sync.OnceValues(func() (map[string]string, error) {
+	all, err := published()
+	if err != nil {
+		return nil, err
+	}
+	dir, err := os.MkdirTemp("", "site")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	return build(dir, "98.76.54", all)
+})
+
+func readTheSite(t *testing.T) map[string]string {
 	t.Helper()
-	all, err := languages(docs.Files, nil)
+	files, err := theSite()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return builtIn(t, dir, version, all)
+	return files
+}
+
+// built has only the English pages.
+func built(t *testing.T, dir, version string) map[string]string {
+	t.Helper()
+	all, err := published()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return builtIn(t, dir, version, all[:1])
 }
 
 // inTwoLanguages has some pages in one that is written from right to left: one that is translated, and one that is behind.
@@ -47,7 +81,7 @@ func inTwoLanguages(t *testing.T) []language {
 	}
 	add(os.DirFS("../../web/texts/en"), "en/")
 	files["he/language.json"] = &fstest.MapFile{Data: bytes.Replace(bytes.Replace(files["en/language.json"].Data, []byte(`"ltr"`), []byte(`"rtl"`), 1), []byte("English"), []byte("Ivrit"), 1)}
-	files["he/docs.json"] = &fstest.MapFile{Data: []byte(`{"chapter_sites": "Atarim", "site_home": "Bayit"}`)}
+	files["he/docs.json"] = &fstest.MapFile{Data: []byte(`{"chapter_sites": "Atarim", "site_home": "Bayit", "site_version": "Odot simple-panel {version}."}`)}
 	l, err := texts.Open(files, "he")
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +99,7 @@ func inTwoLanguages(t *testing.T) []language {
 	if err != nil {
 		t.Fatal(err)
 	}
-	all, err := languages(docs.Files, nil)
+	all, err := published()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,21 +108,26 @@ func inTwoLanguages(t *testing.T) []language {
 
 func builtIn(t *testing.T, dir, version string, all []language) map[string]string {
 	t.Helper()
-	if err := write(dir, version, icon, all); err != nil {
+	files, err := build(dir, version, all)
+	if err != nil {
 		t.Fatal(err)
 	}
+	return files
+}
+
+func build(dir, version string, all []language) (map[string]string, error) {
+	if err := write(dir, version, icon, all); err != nil {
+		return nil, err
+	}
 	files := map[string]string{}
-	if err := fs.WalkDir(os.DirFS(dir), ".", func(name string, d fs.DirEntry, err error) error {
+	return files, fs.WalkDir(os.DirFS(dir), ".", func(name string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
 			var content []byte
 			content, err = os.ReadFile(filepath.Join(dir, name))
 			files[name] = string(content)
 		}
 		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	return files
+	})
 }
 
 func nodes(t *testing.T, page string) (all []*html.Node, ids map[string]bool) {
@@ -126,11 +165,10 @@ func attr(n *html.Node, name string) string {
 
 // The site works from any address, also from files, and loads nothing from elsewhere.
 func TestTheSiteIsComplete(t *testing.T) {
-	check := func(t *testing.T, files map[string]string) { complete(t, files) }
-	t.Run("in English", func(t *testing.T) { check(t, built(t, filepath.Join(t.TempDir(), "site"), "98.76.54")) })
+	t.Run("as it is published", func(t *testing.T) { complete(t, readTheSite(t)) })
 	t.Run("in two languages", func(t *testing.T) {
 		files := builtIn(t, filepath.Join(t.TempDir(), "site"), "98.76.54", inTwoLanguages(t))
-		check(t, files)
+		complete(t, files)
 		for _, name := range []string{"docs/he/index.html", "docs/he/installation.html", "docs/he/demo/index.html"} {
 			if files[name] == "" {
 				t.Errorf("there is no %s", name)
@@ -139,6 +177,9 @@ func TestTheSiteIsComplete(t *testing.T) {
 	})
 }
 
+// withoutBDI takes away what stands around a value in a language from right to left.
+var withoutBDI = strings.NewReplacer("<bdi>", "", "</bdi>", "")
+
 func complete(t *testing.T, files map[string]string) {
 	t.Helper()
 	for _, name := range []string{"index.html", "docs/index.html", "docs/installation.html", "docs/recovery.html", "docs/style.css", "docs/icon.svg", "docs/.simple-panel-docs", "docs/demo/index.html", "docs/demo/app.css"} {
@@ -146,6 +187,7 @@ func complete(t *testing.T, files map[string]string) {
 			t.Errorf("there is no %s", name)
 		}
 	}
+	ids := map[string]map[string]bool{} // of the pages that links lead into
 	for name, content := range files {
 		inDemo := strings.Contains(name, "/demo/") // package demo has more tests of it
 		if name != "index.html" && !strings.HasPrefix(name, "docs/") {
@@ -157,7 +199,7 @@ func complete(t *testing.T, files map[string]string) {
 		if !strings.HasSuffix(name, ".html") {
 			continue
 		}
-		if name != "index.html" && !inDemo && (!strings.Contains(content, "about simple-panel 98.76.54.") || !strings.Contains(content, `href="`+repository+`"`)) {
+		if name != "index.html" && !inDemo && (!strings.Contains(withoutBDI.Replace(content), "simple-panel 98.76.54.") || !strings.Contains(content, `href="`+repository+`"`)) {
 			t.Errorf("%s: no version, or no way to the source code", name)
 		}
 		all, _ := nodes(t, content)
@@ -200,7 +242,10 @@ func complete(t *testing.T, files map[string]string) {
 			if files[there] == "" {
 				t.Errorf("%s: there is no %s", name, address)
 			} else if inPage {
-				if _, ids := nodes(t, files[there]); !ids[anchor] {
+				if ids[there] == nil {
+					_, ids[there] = nodes(t, files[there])
+				}
+				if !ids[there][anchor] {
 					t.Errorf("%s: %s leads to no heading", name, address)
 				}
 			}
@@ -219,13 +264,14 @@ func TestTheSiteInAnotherLanguage(t *testing.T) {
 		return `<link rel="alternate" hreflang="` + tag + `" href="` + docs.Site + address + `">`
 	}
 	everywhere := []string{alternate("en", "logs.html"), alternate("x-default", "logs.html"), alternate("he", "he/logs.html")}
-	const behind = `role="note"><span id="more"></span>This translation may be out of date`
+	const behind = `<span id="more"></span>
+<p class="about warning" role="note">This translation may be out of date`
 	for name, tt := range map[string]struct{ has, hasNot []string }{
 		"docs/logs.html":          {append(everywhere, `<html lang="en">`, `<a href="../docs/he/logs.html" hreflang="he" lang="he">Ivrit</a>`), []string{"canonical", `class="about`, "Atarim"}},
-		"docs/he/logs.html":       {append(everywhere, `<html lang="he" dir="rtl">`, "<title>Yomanim ", ">Bayit</a>", ">Atarim</h2>", `<a href="../../docs/logs.html" hreflang="en" lang="en">English</a>`, `<a href="../../docs/logs.html">Read this page in English`, `<li lang="en" dir="ltr"><a href="ssh.html">`, `href="../../docs/he/demo/index.html"`), []string{"canonical", "not translated", behind}},
-		"docs/he/cron.html":       {[]string{behind, `<a href="../../docs/cron.html">the English page</a>`}, []string{"not translated"}},
-		"docs/he/ssh.html":        {[]string{`<link rel="canonical" href="` + docs.Site + `ssh.html">`, "not translated yet", `<div lang="en" dir="ltr">`}, []string{"alternate", behind, "Read this page in English"}},
-		"docs/ssh.html":           {nil, []string{"canonical", "alternate", "not translated"}},
+		"docs/he/logs.html":       {append(everywhere, `<html lang="he" dir="rtl">`, "<title>Yomanim ", ">Bayit</a>", ">Atarim</h2>", `<a href="../../docs/logs.html" hreflang="en" lang="en">English</a>`, `<a href="../../docs/logs.html">Read this page in English`, `<li lang="en" dir="ltr"><a href="ssh.html">`, `href="../../docs/he/demo/index.html"`), []string{"canonical", "no up-to-date translation", behind}},
+		"docs/he/cron.html":       {[]string{behind, `<a href="../../docs/cron.html">the English page</a>`}, []string{"no up-to-date translation"}},
+		"docs/he/ssh.html":        {[]string{`<link rel="canonical" href="` + docs.Site + `ssh.html">`, "no up-to-date translation", `<div lang="en" dir="ltr">`}, []string{"alternate", behind, "Read this page in English"}},
+		"docs/ssh.html":           {nil, []string{"canonical", "alternate", "no up-to-date translation"}},
 		"index.html":              {[]string{`<a href="docs/he/index.html" hreflang="he" lang="he">Ivrit</a>`}, nil},
 		"docs/he/demo/index.html": {[]string{`<a class="brand" href="../../../index.html"`}, nil},
 	} {
@@ -246,53 +292,61 @@ func TestTheSiteInAnotherLanguage(t *testing.T) {
 		if files[name] == "" {
 			t.Errorf("%s is gone with a second language", name)
 		}
-		if strings.HasSuffix(name, ".html") && !strings.Contains(name, "/demo/") && strings.Contains(content, `class="languages"`) != (len(published(t)) > 1) {
+		if strings.HasSuffix(name, ".html") && !strings.Contains(name, "/demo/") && strings.Contains(content, `class="languages"`) {
 			t.Errorf("%s: the choice of a language", name)
 		}
 	}
 }
 
-func published(t *testing.T) []language {
-	t.Helper()
-	all, err := languages(docs.Files, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return all
-}
-
 // What is published has only languages that are finished, and nobody gets an English site in place of a language with a wrong tag.
 func TestWhichLanguagesTheSiteHas(t *testing.T) {
-	if _, err := languages(docs.Files, []string{"xx"}); err == nil || !strings.Contains(err.Error(), `"xx"`) {
-		t.Errorf("a language that is not there: %v", err)
+	made := inTwoLanguages(t)[1].Language // of which the choice says whether it is finished
+	choice := func(tag string, finished bool) texts.Choice {
+		return texts.Choice{About: texts.About{Tag: tag, Finished: finished}, Ready: func() (*texts.Language, error) { return made, nil }}
 	}
-	if _, err := languages(docs.Files, []string{"en"}); err == nil {
-		t.Error("English is no translation")
-	}
-	choices, err := texts.Choices()
+	files := fstest.MapFS{}
+	english, err := fs.Glob(docs.Files, "*.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	have, err := docs.Languages(docs.Files)
-	if err != nil {
-		t.Fatal(err)
-	}
-	has := func(all []language, tag string) bool {
-		return slices.ContainsFunc(all, func(l language) bool { return l.Tag == tag })
-	}
-	for _, c := range choices[1:] {
-		if got, want := has(published(t), c.Tag), c.Finished && slices.Contains(have, c.Tag); got != want {
-			t.Errorf("%s: on the site: %t, want %t", c.Tag, got, want)
+	for _, name := range english {
+		content, err := fs.ReadFile(docs.Files, name)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if all, err := languages(docs.Files, []string{c.Tag}); err != nil || !has(all, c.Tag) {
-			t.Errorf("%s is not there for whoever looks at it: %v", c.Tag, err)
+		files[name] = &fstest.MapFile{Data: content}
+	}
+	files["he/logs.md"] = files["logs.md"]
+	for name, tt := range map[string]struct {
+		choices    []texts.Choice
+		unfinished []string
+		want       string
+	}{
+		"finished":                {[]texts.Choice{choice("he", true)}, nil, "en he"},
+		"not finished":            {[]texts.Choice{choice("he", false)}, nil, "en"},
+		"wanted":                  {[]texts.Choice{choice("he", false)}, []string{"he"}, "en he"},
+		"finished, without pages": {[]texts.Choice{choice("ar", true)}, nil, "en"},
+		"wanted, without pages":   {[]texts.Choice{choice("ar", false)}, []string{"ar"}, "en he"}, // the tag of what Ready gives
+		"a wrong tag":             {[]texts.Choice{choice("he", true)}, []string{"xx"}, `"xx"`},
+		"English":                 {[]texts.Choice{choice("he", true)}, []string{"en"}, `"en"`},
+	} {
+		got := ""
+		if all, err := languages(files, append([]texts.Choice{choice("en", true)}, tt.choices...), tt.unfinished); err != nil {
+			got = err.Error()
+		} else {
+			for _, l := range all {
+				got = strings.TrimSpace(got + " " + l.Tag)
+			}
+		}
+		if got != tt.want && !(strings.HasPrefix(tt.want, `"`) && strings.Contains(got, tt.want)) {
+			t.Errorf("%s: %s, want %s", name, got, tt.want)
 		}
 	}
 }
 
 // The menu is on every page, and says where one is.
 func TestTheMenuOfTheSite(t *testing.T) {
-	files := built(t, filepath.Join(t.TempDir(), "site"), "1.0.0")
+	files := readTheSite(t)
 	for name, want := range map[string]string{"index.html": "page Home", "docs/index.html": "page Documentation", "docs/cron.html": "true Documentation"} {
 		all, ids := nodes(t, files[name])
 		var current []string

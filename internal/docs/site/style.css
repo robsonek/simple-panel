@@ -363,12 +363,27 @@ pre code {
 	color: var(--quiet);
 }
 
+/* It stays in view, and a link to a heading leads to the place below it. */
 .about.warning {
-	padding: 0.75rem 1rem;
+	position: sticky;
+	z-index: 1;
+	top: 0;
+	padding: 0.5rem 1rem;
 	border: 1px solid var(--line);
 	border-inline-start: 3px solid light-dark(#b45309, #f59e0b);
 	border-radius: 0.375rem;
+	background: var(--surface);
 	color: var(--text);
+}
+
+.about.warning ~ [id] {
+	scroll-margin-top: 4rem;
+}
+
+@media (max-width: 40rem) {
+	.about.warning ~ [id] {
+		scroll-margin-top: 6.5rem;
+	}
 }
 
 .table-box {

@@ -45,7 +45,11 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: site [-version VERSION] [-unfinished \"TAG TAG\"] -icon FILE DIRECTORY")
 		os.Exit(2)
 	}
-	all, err := languages(docs.Files, strings.Fields(*unfinished))
+	choices, err := texts.Choices()
+	var all []language
+	if err == nil {
+		all, err = languages(docs.Files, choices, strings.Fields(*unfinished))
+	}
 	if err == nil {
 		err = write(flag.Arg(0), *version, *icon, all)
 	}
@@ -63,17 +67,14 @@ type language struct {
 	demo  *texts.Language
 }
 
-// languages returns English and those others that are finished and have pages of the documentation, and also what unfinished names.
-func languages(files fs.FS, unfinished []string) ([]language, error) {
+// languages returns English and those of the choices that are finished and have pages of the documentation, and also what unfinished
+// names. English is the first of the choices.
+func languages(files fs.FS, choices []texts.Choice, unfinished []string) ([]language, error) {
 	english, err := docs.New(docs.SitePage)
 	if err != nil {
 		return nil, err
 	}
 	all := []language{{texts.English(), english, "", texts.English()}}
-	choices, err := texts.Choices()
-	if err != nil {
-		return nil, err
-	}
 	for _, tag := range unfinished {
 		if !slices.ContainsFunc(choices[1:], func(c texts.Choice) bool { return c.Tag == tag }) {
 			return nil, fmt.Errorf("the panel has no language %q to add", tag)
