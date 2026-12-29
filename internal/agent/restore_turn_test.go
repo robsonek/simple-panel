@@ -663,26 +663,6 @@ func TestAMissingSiteIsRestoredFromThePanel(t *testing.T) {
 	})
 }
 
-// It counts together with the other restores: each keeps the disk and MariaDB busy.
-func TestRestoresOfMissingSitesHaveALimit(t *testing.T) {
-	s, _, _ := backupServer(t)
-	req := siteRestore(t, strings.Repeat("ab", 32))
-	req.Site = domain(t, "gone.test")
-	for i := range maxRestores {
-		var err error
-		if i%2 == 0 {
-			_, err = s.restoreMissing(t.Context(), req, quiet)
-		} else {
-			_, err = s.restoreBackup(t.Context(), restoreRequest(t), quiet)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	_, err := s.restoreMissing(t.Context(), req, quiet)
-	wantError(t, err, rpc.CodeConflict, "sudo simple-panel backup restore --site gone.test")
-}
-
 // What the command of that operation does.
 func TestRestoreOnlyIfMissing(t *testing.T) {
 	s, r, m := backupServer(t)

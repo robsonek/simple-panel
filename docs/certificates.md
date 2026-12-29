@@ -33,7 +33,9 @@ As long as a name is missing, the tab **Certificate** lists each one, with what 
 - **Port 80 is closed,** in a firewall of your provider. Let's Encrypt needs it.
 - **You do not need the name.** Take it out of **Other names (optional)** on the tab **Settings**.
 
-After a failed order, the panel waits longer before it tries again. The tab says until when.
+After a failed order, the panel waits longer before it tries again by itself. The tab says until when. Saving other settings of the site does not order either. If the site gets other names, the panel orders at once.
+
+Let's Encrypt has limits of its own. Two of them are met now and then: five failed checks of the same name within an hour, and five certificates for exactly the same names within a week. The panel does not count that. **Check and order now** asks Let's Encrypt each time, and if it refuses, you read its answer, with the time from which it goes on if it names one. Until then, the panel orders nothing by itself for the same names.
 
 ## Another certificate
 

@@ -99,8 +99,6 @@ Some updates only take effect after a restart of the server. The dashboard says 
 
 If a site has [programs](programs.md) that are at work, it can take up to ten minutes longer: they may finish their job first, and until then their databases and Redis stay. Do not cut the power meanwhile. Many providers do just that if you restart the server on their page.
 
-The panel can do that only once the server has run for 15 minutes, so that there is always time to log in over SSH. On the server, `sudo systemctl reboot` works at any time.
-
 ## Recommendations
 
 Some settings of the server are not those of the panel, but the sites depend on them. If one is wrong, the page **Server** says so under **Recommendations**. Each line unfolds, with what it leads to and one command that corrects it. The panel does not change these settings by itself. Only [the one about open sites](#sites-that-reach-everything) is followed in the panel and has no command.

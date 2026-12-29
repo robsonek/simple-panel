@@ -23,7 +23,8 @@ import (
 //
 // It takes three things for right: a disabled site does not lead to https, whatever its certificate
 // is, an order that a power cut has prevented counts for nothing, and a site has three days to get
-// its certificate once nothing is in the way.
+// its certificate once nothing is in the way. Whoever asks for an order gets one each time, and the
+// agent itself waits after a failure, see tend.
 
 type tlsWalk struct {
 	t        *testing.T
@@ -32,6 +33,7 @@ type tlsWalk struct {
 	uploaded map[string]bool // that a site has a certificate of its owner
 	good     time.Time       // since when nothing is in the way of any order
 	failed   []tlsOrder
+	limited  bool // a limit of Let's Encrypt refuses all orders
 	rnd      *rand.Rand
 	log      []string
 	odd      int
@@ -41,7 +43,12 @@ type tlsWalk struct {
 type tlsOrder struct {
 	at     time.Time
 	domain string
+	names  []string
+	until  time.Time // when Let's Encrypt goes on, if it has said so
 }
+
+// limitedFor is how long a limit of Let's Encrypt goes on after each order.
+const limitedFor = 30 * time.Hour
 
 var tlsNames = []string{"a.test", "www.a.test", "shop.a.test", "b.test", "www.b.test"}
 
@@ -64,11 +71,21 @@ func (w *tlsWalk) wire(srv *server) {
 }
 
 func (w *tlsWalk) certbot(c sysruntest.Call) (sysrun.Result, error) {
+	if w.limited {
+		w.s.refuse = limitWordsOf(w.s.time.Add(limitedFor))
+	}
 	res, err := w.s.runCertbot(c)
 	if c.Args[0] == "certonly" {
 		w.orders++
 		if err != nil {
-			w.failed = append(w.failed, tlsOrder{w.s.time, strings.TrimPrefix(argument(c.Args, "--cert-name"), lineagePrefix)})
+			failed := tlsOrder{at: w.s.time, domain: strings.TrimPrefix(argument(c.Args, "--cert-name"), lineagePrefix)}
+			if spec, err := w.s.loadSpec(specPath(domain(w.t, failed.domain))); err == nil && spec != nil {
+				failed.names = siteNames(*spec)
+			}
+			if w.limited {
+				failed.until = w.s.time.Add(limitedFor).Truncate(time.Second)
+			}
+			w.failed = append(w.failed, failed)
 		}
 	}
 	return res, err
@@ -93,12 +110,41 @@ func (w *tlsWalk) pass(d time.Duration) {
 				w.say("the hook after a renewal: %v", err)
 			}
 		}
-		w.s.tendCertificates(w.t.Context())
+		w.tend()
 		w.look("in between")
 		if w.odd > 0 {
 			return
 		}
 	}
+}
+
+// tend has the agent look after all certificates. It places no order sooner than checkEvery after the last one of a site that has
+// failed, or than Let's Encrypt has said, as long as that failure is not over and the site has the same names.
+func (w *tlsWalk) tend() {
+	wait := map[string]time.Time{}
+	for _, order := range w.failed {
+		if r, err := w.s.loadRecord(domain(w.t, order.domain)); err != nil || r.Failures == 0 {
+			delete(wait, order.domain)
+			continue
+		}
+		if spec, err := w.s.loadSpec(specPath(domain(w.t, order.domain))); err != nil || spec == nil || !(&certificateRecord{For: order.names}).isFor(siteNames(*spec)) {
+			delete(wait, order.domain)
+			continue
+		}
+		wait[order.domain] = order.at.Add(checkEvery)
+		if order.until.After(wait[order.domain]) {
+			wait[order.domain] = order.until
+		}
+	}
+	certbot := w.s.certbot
+	w.s.certbot = func(c sysruntest.Call) (sysrun.Result, error) {
+		if name := strings.TrimPrefix(argument(c.Args, "--cert-name"), lineagePrefix); c.Args[0] == "certonly" && w.s.time.Before(wait[name]) {
+			w.wrong("the agent orders for %s by itself, and has to wait until %s", name, wait[name].UTC().Format("2 Jan 15:04"))
+		}
+		return certbot(c)
+	}
+	w.s.tendCertificates(w.t.Context())
+	w.s.certbot = certbot
 }
 
 type lineageInfo struct {
@@ -176,18 +222,6 @@ func (w *tlsWalk) look(when string) {
 			}
 		}
 	}
-	// Three orders of a site may fail in an hour, and as many again if somebody asks for them.
-	count := map[string]int{}
-	for _, order := range w.failed {
-		if w.s.time.Sub(order.at) < time.Hour {
-			count[order.domain]++
-		}
-	}
-	for name, n := range count {
-		if n > maxFailures {
-			w.wrong("%s: %d orders of %s have failed within an hour", when, n, name)
-		}
-	}
 }
 
 func (w *tlsWalk) allGood() bool {
@@ -220,7 +254,8 @@ func (w *tlsWalk) step() {
 		w.s.records[of] = to
 		w.say("the DNS of %s is %q", of, to)
 	case k == 8:
-		w.s.refuse = pick("", "", "", "Detail: something is wrong")
+		w.s.refuse = pick("", "", "", "Detail: something is wrong", "a limit")
+		w.limited = w.s.refuse == "a limit"
 		w.say("certbot refuses: %q", w.s.refuse)
 	case k < 11:
 		names := []string{name}
@@ -302,6 +337,12 @@ func (w *tlsWalk) step() {
 		w.failed = w.failed[:min(len(w.failed), known+placed)]
 		srv, _, _ := point.start(w.t)
 		w.wire(srv)
+		for i := known; i < len(w.failed); i++ {
+			// The power may have failed before the agent could write down what it was told.
+			if r, err := w.s.loadRecord(domain(w.t, w.failed[i].domain)); err == nil && r.Until.IsZero() {
+				w.failed[i].until = time.Time{}
+			}
+		}
 		w.s.time = w.s.time.Add(2 * time.Minute)
 		// The panel repeats what was cut off.
 		if err := do(); err != nil {
@@ -312,7 +353,7 @@ func (w *tlsWalk) step() {
 		effect()
 	}
 	w.s.time = w.s.time.Add(time.Duration(1+w.rnd.IntN(50)) * time.Minute)
-	w.s.tendCertificates(ctx)
+	w.tend()
 	w.look("after " + what)
 }
 

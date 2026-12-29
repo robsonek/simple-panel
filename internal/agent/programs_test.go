@@ -1279,13 +1279,6 @@ func TestRestartOfAProgram(t *testing.T) {
 	_, err = restart()
 	wantError(t, err, rpc.CodeConflict, "the program is not on the server")
 	ref.Name = programNamed(t, "queue")
-	for range maxProgramRestarts - 2 {
-		if _, err := restart(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	_, err = restart()
-	wantError(t, err, rpc.CodeConflict, "within the last hour")
 	spec.Enabled = false
 	s.apply(spec)
 	_, err = restart()

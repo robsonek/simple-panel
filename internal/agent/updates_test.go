@@ -487,16 +487,6 @@ func TestLookingForUpdatesNow(t *testing.T) {
 	wantError(t, look(), rpc.CodeConflict, "another program is reading the lists")
 	s.packages.refresh = refresh
 
-	for range maxLooks - 3 {
-		if err := look(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	before := s.refreshed
-	wantError(t, look(), rpc.CodeConflict, "updates were looked for from the panel 10 times within the last hour")
-	if s.refreshed != before {
-		t.Error("the lists were read in spite of the limit")
-	}
 	s.write(SetupPath, `{}`)
 	wantError(t, look(), rpc.CodeConflict, "setup")
 }
@@ -690,34 +680,6 @@ func TestFinishingInstallsNoUpdates(t *testing.T) {
 	}
 	_, err = s.install(updateB)
 	wantError(t, err, rpc.CodeFailed, "were not chosen: nginx 1.32")
-}
-
-func TestInstallationsHaveALimit(t *testing.T) {
-	s := newUpdates(t)
-	for i := range maxInstallations {
-		if _, err := s.install(fmt.Sprintf("%s%d", updateA, i), "nginx"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	_, err := s.install(updateB, "nginx")
-	wantError(t, err, rpc.CodeConflict, "20 times within the last hour")
-	// Known ones are still told about.
-	if _, err := s.install(fmt.Sprintf("%s%d", updateA, maxInstallations-1), "nginx"); err != nil {
-		t.Error(err)
-	}
-	mode := func(auto bool) error {
-		_, err := s.setUpdatesMode(t.Context(), api.UpdatesMode{Source: "nginx", Auto: auto}, quiet)
-		return err
-	}
-	for range maxModes {
-		if err := mode(false); err != nil {
-			t.Fatal(err)
-		}
-	}
-	wantError(t, mode(false), rpc.CodeConflict, "automatic updates were turned off from the panel")
-	if err := mode(true); err != nil {
-		t.Errorf("back to automatic updates: %v", err)
-	}
 }
 
 // Its packages restart it, which would cut off a backup or undo a restore.
@@ -942,26 +904,6 @@ func TestTheRepairIsListed(t *testing.T) {
 	}
 	if _, err := s.request(api.UpdatesInstall{ID: updateA, Listed: list.Repair}); err != nil || len(s.finishes) != 1 || !slices.Equal(s.finishes[0], []apt.Update{needed}) || len(s.upgraded) > 0 {
 		t.Errorf("%v, allowed %+v", err, s.finishes)
-	}
-}
-
-// A repair is never refused because of the number of installations.
-func TestARepairHasNoLimit(t *testing.T) {
-	s := newUpdates(t)
-	for i := range maxInstallations {
-		if _, err := s.install(fmt.Sprintf("%s%d", updateA, i)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	_, err := s.install(updateB)
-	wantErr(t, err, rpc.CodeConflict) // there is nothing to repair
-	s.unfinished = []string{"broken"}
-	if _, err := s.install(updateB); err != nil {
-		t.Error(err)
-	}
-	s.unmet = true
-	if _, err := s.install(updateB + "2"); err != nil {
-		t.Error(err)
 	}
 }
 
