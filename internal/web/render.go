@@ -97,6 +97,8 @@ func loadPages(static *staticFiles, language *texts.Language) pages {
 		"minPassword":    func() int { return auth.MinPassword },
 		"size":           humanSize,
 		"bytes":          func(n uint64) string { return humanSize(int64(min(n, 1<<62))) },
+		"oneReason":      oneReason,
+		"oldest":         func(all []siteBackup) time.Time { return all[len(all)-1].Time },
 		"number":         groupedDigits,
 		"megabytes":      func(n int) string { return humanSize(int64(n) << 20) },
 		"minus":          func(a, b int) int { return a - b },
