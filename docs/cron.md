@@ -76,4 +76,4 @@ If the site is disabled, its jobs do not run. A site can have 50 jobs.
 
 On the server, the files of these jobs in `/etc/cron.d` have dates from the year 2000 on, and so has the directory. That is on purpose: cron compares only these times to find out what has changed, and so it misses nothing. The agent writes the dates that it finds there and replaces into its log: `sudo journalctl -u simple-panel-agent`.
 
-Jobs under **Only on the server** stay as they are, but the panel does not know them. This happens if the panel was installed again. To change such a job, add it anew and delete the one there.
+Jobs under **Only on the server** stay as they are, but the panel does not know them. This happens if the panel was installed again, or if a deletion has failed: such a job is deleted with the next change of any job, and the question before that names it. To change such a job, add it anew and delete the one there.

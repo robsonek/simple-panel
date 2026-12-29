@@ -782,7 +782,7 @@ func (a *Agent) repairSSH(ctx context.Context, user string, uid int, p rpc.Progr
 		if keys || err != nil {
 			p("Warning: " + withoutShell(doubt))
 		}
-		return errors.Join(unknown, a.shutOut(ctx, user, func() { a.endRevoked(ctx, user, uid, p) }))
+		return errors.Join(unknown, a.shutOut(ctx, user, uid, func() { a.endRevoked(ctx, user, uid, p) }))
 	}
 	if unknown != nil {
 		return unknown
@@ -842,29 +842,40 @@ func (a *Agent) unsandboxed(uid int) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	pids, err := a.processes(uid)
+	pids, err := a.sshProcesses(uid)
 	if err != nil {
 		return false, err
 	}
-	return slices.ContainsFunc(pids, func(pid string) bool {
-		dir := a.at(filepath.Join("/proc", pid))
-		group, _ := os.ReadFile(filepath.Join(dir, "cgroup"))
-		if !strings.Contains(string(group), "/"+userSlice(uid)+"/") || startOf(filepath.Join(dir, "stat")) > now-startingSession {
-			return false
+	for _, pid := range pids {
+		if startOf(a.at(filepath.Join("/proc", pid, "stat"))) > now-startingSession {
+			continue
 		}
-		if namespace, err := os.Readlink(filepath.Join(dir, "ns/mnt")); err != nil || namespace != host {
-			return false
+		namespace, err := a.linkOfProcess(pid, "ns/mnt")
+		if err != nil {
+			return false, err
 		}
-		program, _ := os.Readlink(filepath.Join(dir, "exe"))
+		if namespace != host { // or it has ended
+			continue
+		}
+		program, err := a.linkOfProcess(pid, "exe")
+		if err != nil {
+			return false, err
+		}
 		switch strings.TrimSuffix(program, " (deleted)") {
 		case bubblewrap: // which waits outside for the end of the session
-			return false
+			continue
 		case sshd.SessionProgram: // which serves files itself if it is told to
-			title, _ := os.ReadFile(filepath.Join(dir, "cmdline"))
-			return strings.Contains(string(title), "internal-sftp")
+			title, err := a.ofProcess(pid, "cmdline")
+			if err != nil {
+				return false, err
+			}
+			if !strings.Contains(title, "internal-sftp") {
+				continue
+			}
 		}
-		return true
-	}), nil
+		return true, nil
+	}
+	return false, nil
 }
 
 // UpdateSSH gives sites that an earlier version of the panel has created what
@@ -911,7 +922,7 @@ func (a *Agent) repairAllSSH(ctx context.Context, accts accounts) error {
 		if unknown = errors.Join(unknown, err); unknown != nil {
 			failed = errors.Join(failed, unknown)
 			if a.sshDoubt(ctx, name) != "" {
-				failed = errors.Join(failed, a.shutOut(ctx, name, func() { a.endRevoked(ctx, name, acct.UID, func(string) {}) }))
+				failed = errors.Join(failed, a.shutOut(ctx, name, acct.UID, func() { a.endRevoked(ctx, name, acct.UID, func(string) {}) }))
 			}
 			continue
 		}
@@ -1102,31 +1113,78 @@ func (a *Agent) uptime() (int64, error) {
 // sshCgroup is that of the service of sshd, or of one for a single connection.
 var sshCgroup = regexp.MustCompile(`/sshd?(@[^/]*)?\.service(/|\n|$)`)
 
+// sshProcesses returns the processes of a site that belong to a session over SSH: those in the slice of the user, and those that
+// stay in the service of sshd, as all do without PAM. One only counts if it runs as the site for good. While sshd looks for a
+// key, it takes the rights of the user for a moment, for everybody who names him.
+func (a *Agent) sshProcesses(uid int) ([]string, error) {
+	pids, err := a.findProcesses(func(status map[string][]string) bool {
+		return len(status["Uid"]) > 0 && status["Uid"][0] == strconv.Itoa(uid)
+	})
+	if err != nil {
+		return nil, err
+	}
+	var sessions []string
+	for _, pid := range pids {
+		group, err := a.ofProcess(pid, "cgroup")
+		if err != nil {
+			return nil, err
+		}
+		if strings.Contains(group, "/"+userSlice(uid)+"/") || sshCgroup.MatchString(group) {
+			sessions = append(sessions, pid)
+		}
+	}
+	return sessions, nil
+}
+
 // sshLogins returns the processes of sshd that began until then for somebody who has
 // named this user, with or without a key, and that are not in the slice of the user. Without
-// PAM, whole sessions are not: they stay in the service of sshd.
+// PAM, whole sessions are not: they stay in the service of sshd. Of those, it returns all processes whenever they began: one
+// that is about to be ended can still start others, and no session that may go on is there, because without PAM nobody gets in.
 func (a *Agent) sshLogins(user string, uid int, until int64) ([]string, error) {
-	groupOf := func(pid string) string {
-		group, _ := os.ReadFile(filepath.Join(a.at("/proc"), pid, "cgroup"))
-		return string(group)
+	outside := func(pid string) (bool, error) {
+		group, err := a.ofProcess(pid, "cgroup")
+		return !strings.Contains(group, "/"+userSlice(uid)+"/"), err
 	}
-	late := func(pid string) bool { return startOf(filepath.Join(a.at("/proc"), pid, "stat")) > until }
-	logins, err := a.findProcesses(func(status map[string][]string) bool {
+	var found []string
+	roots, err := a.findProcesses(func(status map[string][]string) bool {
 		return len(status["Uid"]) > 0 && status["Uid"][0] == "0"
 	})
 	if err != nil {
 		return nil, err
 	}
-	logins = slices.DeleteFunc(logins, func(pid string) bool {
-		dir := a.at(filepath.Join("/proc", pid))
-		title, _ := os.ReadFile(filepath.Join(dir, "cmdline"))
-		program, _ := os.Readlink(filepath.Join(dir, "exe"))
-		return strings.TrimRight(string(title), "\x00") != "sshd-session: "+user+" [priv]" ||
-			strings.TrimSuffix(program, " (deleted)") != sshd.SessionProgram ||
-			strings.Contains(groupOf(pid), "/"+userSlice(uid)+"/") || late(pid)
-	})
-	sessions, err := a.processes(uid)
-	return append(logins, slices.DeleteFunc(sessions, func(pid string) bool { return !sshCgroup.MatchString(groupOf(pid)) || late(pid) })...), err
+	for _, pid := range roots {
+		title, err := a.ofProcess(pid, "cmdline")
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimRight(title, "\x00") != "sshd-session: "+user+" [priv]" || startOf(a.at(filepath.Join("/proc", pid, "stat"))) > until {
+			continue
+		}
+		program, err := a.linkOfProcess(pid, "exe")
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimSuffix(program, " (deleted)") != sshd.SessionProgram {
+			continue
+		}
+		if out, err := outside(pid); err != nil {
+			return nil, err
+		} else if out {
+			found = append(found, pid)
+		}
+	}
+	sessions, err := a.sshProcesses(uid)
+	if err != nil {
+		return nil, err
+	}
+	for _, pid := range sessions {
+		if out, err := outside(pid); err != nil {
+			return nil, err
+		} else if out {
+			found = append(found, pid)
+		}
+	}
+	return found, nil
 }
 
 // startOf returns when a process has begun, see uptime, given its file stat. It is 0
@@ -1348,7 +1406,7 @@ func (a *Agent) openSSH(ctx context.Context, user string, uid int, keys []api.SS
 	if err := a.ensureSSHServer(ctx, user); err != nil {
 		if doubt := a.sshDoubt(ctx, user); doubt != "" {
 			p("Warning: " + withoutShell(doubt))
-			return errors.Join(err, a.shutOut(ctx, user, func() { a.endRevoked(ctx, user, uid, p) }))
+			return errors.Join(err, a.shutOut(ctx, user, uid, func() { a.endRevoked(ctx, user, uid, p) }))
 		}
 		return err
 	}
@@ -1485,14 +1543,11 @@ func (a *Agent) sshLeft(user string, uid int, keys bool) (string, error) {
 	if keys {
 		return "", nil // nobody can tell whose a session is
 	}
-	pids, err := a.processes(uid)
+	open, err := a.sshProcesses(uid)
 	if err != nil {
 		return "", err
 	}
-	if slices.ContainsFunc(pids, func(pid string) bool {
-		group, _ := os.ReadFile(filepath.Join(a.at("/proc"), pid, "cgroup"))
-		return strings.Contains(string(group), "/"+userSlice(uid)+"/")
-	}) {
+	if len(open) > 0 {
 		return "Somebody is still in over SSH, although the site has no key any more. Apply the keys again to end that.", nil
 	}
 	return "", nil

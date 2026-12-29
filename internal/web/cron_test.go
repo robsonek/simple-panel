@@ -284,7 +284,7 @@ func TestAJobThatMayOverlap(t *testing.T) {
 
 	for runs, want := range map[int]string{1: "An earlier run is still going. This is the output of the run that was started last.", 3: "3 runs are going at the same time. This is the output", 0: ""} {
 		p.onServer(func() {
-			p.output = api.CronOutput{Zone: "UTC", CronJobStatus: api.CronJobStatus{ID: job.ID, Runs: runs, Last: ended}}
+			p.output = api.CronOutput{Zone: "UTC", AllRead: true, CronJobStatus: api.CronJobStatus{ID: job.ID, Runs: runs, Last: ended}}
 		})
 		if page := p.get(jobPath + "/output"); strings.Contains(page.text(), "This is the output of the run") != (runs > 0) || !strings.Contains(page.text(), want) {
 			t.Errorf("the output with %d runs: %s", runs, page.text())
@@ -627,13 +627,28 @@ func TestCronOutputPage(t *testing.T) {
 	p.onServer(func() {
 		p.output.Running = false
 		p.output.Last = &api.CronRun{Start: at, End: at.Add(time.Second), ExitCode: 2}
-		p.output.Output = nil
+		p.output.Output, p.output.AllRead = nil, true
 	})
 	done := p.get(output + "/view")
 	if strings.Contains(done.body, "hx-get") {
 		t.Error("still polling")
 	}
 	wantText(t, "done", done, "Failed with exit code 2", "No output is recorded.")
+	const perhaps = "It is not known whether this is the output of the last run."
+	for _, all := range []bool{true, false} {
+		p.onServer(func() { p.output.Output, p.output.AllRead = []byte("something"), all })
+		if text := p.get(output).text(); strings.Contains(text, perhaps) == all || !strings.Contains(text, "something") {
+			t.Errorf("with all records %v: %s", all, text)
+		}
+	}
+	p.onServer(func() { p.output.Output = nil })
+	// The site can make the file unreadable, and an earlier agent does not say whether it could be read.
+	for _, running := range []bool{false, true} {
+		p.onServer(func() { p.output.AllRead, p.output.Running = false, running })
+		if page := p.get(output); !strings.Contains(page.text(), "It is not known whether the job has written something: the server could not read its output.") || strings.Contains(page.text(), "No output is recorded") {
+			t.Errorf("unreadable, running=%v: %s", running, page.text())
+		}
+	}
 }
 
 // The pages about jobs ask for news all the time, the output even if the agent does not
@@ -774,7 +789,7 @@ func TestCronJobsThatOnlyTheServerHas(t *testing.T) {
 			Last: &api.CronRun{Start: time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)}, Skipped: time.Date(2026, 12, 23, 9, 5, 0, 0, time.UTC)}}
 	})
 	page := p.get(path)
-	wantText(t, "the tab", page, "The panel knows no cron jobs of this site.", "Only on the server", "They stay as they are until you delete them here.", "backup <all> Every day at 00:00", "report Disabled Every day at 03:00 , does not start by itself Running since 23 Dec 2026, 10:00 CET 10 runs are going at the same time. Warning: The start at 23 Dec 2026, 10:05 CET was left out", "Starts even if the previous run is still going.")
+	wantText(t, "the tab", page, "The panel knows no cron jobs of this site.", "Only on the server", "One whose deletion has failed goes with the next change of a job.", "backup <all> Every day at 00:00", "report Disabled Every day at 03:00 , does not start by itself Running since 23 Dec 2026, 10:00 CET 10 runs are going at the same time. Warning: The start at 23 Dec 2026, 10:05 CET was left out", "Starts even if the previous run is still going.")
 	p.add(path, "@hourly", "new")
 	_, payload := p.lastJob()
 	if !strings.Contains(payload, `"Remove":[]`) {

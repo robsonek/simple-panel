@@ -1,26 +1,32 @@
 {{define "content" -}}
-<h1>{{.Title}}</h1>
-{{if .Data -}}
+<h1>{{say .Title}}</h1>
+{{with .Data -}}
+{{if .NoAgent -}}
+<div class="alert alert-warning" role="status">
+  <p class="mb-2">{{text "jobs.no_agent"}}</p>
+  <code>sudo systemctl status simple-panel-agent</code>
+</div>
+{{- end}}
+{{if .Jobs -}}
 <div class="card">
   <table class="table table-vcenter card-table list-table">
-    <caption class="visually-hidden">Recent jobs, the newest first</caption>
-    <thead><tr><th scope="col">Job</th><th scope="col">Status</th><th scope="col">Started by</th><th scope="col">Added</th></tr></thead>
+    <caption class="visually-hidden">{{text "jobs.caption"}}</caption>
+    <thead><tr><th scope="col">{{text "jobs.job"}}</th><th scope="col">{{text "jobs.status"}}</th><th scope="col">{{text "jobs.started_by"}}</th><th scope="col">{{text "jobs.added"}}</th></tr></thead>
     <tbody>
-    {{range .Data -}}
+    {{range .Jobs -}}
     <tr>
       <td class="list-title"><a href="/jobs/{{.ID}}">{{.Title}}</a></td>
       <td class="list-state">{{template "job-status" .Status}}</td>
-      <td>{{or .Actor "panel"}}</td>
+      <td>{{if .Actor}}{{.Actor}}{{else}}{{text "jobs.panel"}}{{end}}</td>
       <td>{{template "time" .CreatedAt}}</td>
     </tr>
     {{end -}}
     </tbody>
   </table>
 </div>
+{{with .Most}}<p class="note">{{text "jobs.only_the_last" "most" .}}</p>{{end}}
 {{- else -}}
-<div class="card card-body empty-note">
-  <p><strong>No jobs yet.</strong></p>
-  <p class="mb-0">Every change to this server runs as a job. Its progress and result will be listed here.</p>
-</div>
+<div class="card card-body"><p class="mb-0">{{text "jobs.none"}}</p></div>
+{{- end}}
 {{- end}}
 {{- end}}

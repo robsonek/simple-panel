@@ -277,6 +277,8 @@ type PHPList struct {
 	Outdated map[string][]string
 	// Ghostscript is on the server. ImageMagick runs it for the PDF files of visitors.
 	Ghostscript bool
+	// GhostscriptKnown is false if the server could not find that out, or if an earlier agent answers.
+	GhostscriptKnown bool
 }
 
 // PHPRef names a PHP version.

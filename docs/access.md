@@ -18,12 +18,25 @@ Each code works once. If you have just used one to sign in, wait up to 30 second
 
 In place of a code from the app, you can enter one of your ten recovery codes. Each of them works once, too. If you have a [passkey](#passkeys), you need no code: choose **Confirm with a passkey** below the field.
 
+### New recovery codes
+
+The page **Account** says how many recovery codes you have left, and warns when there are three or fewer. Only root can give you ten new ones, together with everything else that lets you in. So have your authenticator app at hand, and do this before the last one is used:
+
+1. Run this on the server, with your login:
+
+   ```sh
+   sudo simple-panel user reset LOGIN
+   ```
+
+2. Open the link that it prints, choose a password, add the panel to your app again, and save the codes.
+3. Delete the previous entry in your app. If you had [passkeys](#passkeys), add them again: they are gone, and your sessions have ended.
+
 ## Passkeys
 
 With a passkey you sign in by your fingerprint, your face or the PIN of your device, in place of login, password and code. It is kept by your device, your password manager or a security key. A page that only looks like the panel can do nothing with it.
 
 1. Sign in, and open the page **Account**.
-2. Under **Add a passkey**, enter a name by which you know it again, such as `iPhone`, your password and a new code. Then choose **Add a passkey**.
+2. Choose **Add a passkey** below your passkeys. Enter a name by which you know it again, such as `iPhone`, your password and a new code, and choose the button **Add a passkey**.
 3. Choose **Create the passkey**, and do what the browser asks for.
 
 From then on, the page for the sign-in has the button **Sign in with a passkey**. The browser still asks for the password in front of the panel first.
@@ -66,7 +79,11 @@ If you bring back a backup of the panel itself, passkeys that were removed after
 
 ## Your account
 
-The page **Account**, behind your name at the top, changes your password, has your passkeys and shows all accounts. Everybody in this list can do everything in the panel. When you change the password, your other sessions are signed out. Your passkeys stay.
+The page **Account**, behind your name at the top, says how many recovery codes you have left and how many other sessions of yours are open, for example on another computer. It changes your password, has your passkeys and lists all accounts. Everybody in this list can do everything in the panel.
+
+To change the password, choose **Change** beside it. Your other sessions are signed out then, and your passkeys stay.
+
+A new password also ends a copy of the session that you are in. A browser that was closed without signing out counts as another session for up to an hour. If there is one that you cannot explain, somebody may have been signed in as you, who had your password and a code, or one of your passkeys. A new password ends his session but takes no passkey away, so do what [A passkey that you do not know](#a-passkey-that-you-do-not-know) says.
 
 Only root can add, reset or delete an account, on the server. Otherwise somebody who has taken over a session could give himself an account that stays.
 

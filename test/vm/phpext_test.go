@@ -82,7 +82,7 @@ func TestPHPExtensions(t *testing.T) {
 	says("before", "none")
 	before := mainPIDs(t, units...)
 	imagick := url.Values{"php": {"8.4"}, "extension": {"imagick"}}
-	wantPage(t, "page PHP", b.get(t, "/php"), `id="extension-8.4"`)
+	wantPage(t, "page PHP", b.get(t, "/php"), `id="extensions-8.4"`, `Add<span class="visually-hidden">: imagick, PHP 8.4</span>`)
 	log := change("add", imagick, "All sites with this version get it, also in their cron jobs, programs and SSH sessions: one.test.")
 	if got := strings.Join(log, "\n"); !strings.Contains(got, "Restarting the PHP of one.test") || strings.Contains(got, "other.test") {
 		t.Errorf("the job says\n%s", got)
@@ -95,7 +95,7 @@ func TestPHPExtensions(t *testing.T) {
 	if path, err := exec.LookPath("gs"); err == nil {
 		t.Errorf("Ghostscript was installed: %s", path)
 	}
-	wantPage(t, "page PHP", b.get(t, "/php"), "Remove imagick")
+	wantPage(t, "page PHP", b.get(t, "/php"), `Remove<span class="visually-hidden">: imagick, PHP 8.4</span>`)
 	checkHealthy(t, one)
 	// What the tabs of a site say if all is well has to come true on a real server, and what they say if PHP does not run.
 	wantPage(t, "tab PHP", b.get(t, "/sites/1/php"), "PHP of this site runs with what is saved here.")

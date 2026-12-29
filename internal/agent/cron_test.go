@@ -547,8 +547,18 @@ func TestCronStatus(t *testing.T) {
 		t.Errorf("output of 4: %d bytes, %v", len(out.Output), err)
 	}
 	out, err = s.cronOutput(t.Context(), api.CronRef{Site: spec.Domain, ID: 1}, nil)
-	if err != nil || string(out.Output) != "output of 1" || !out.Running || out.Zone == "" {
+	if err != nil || string(out.Output) != "output of 1" || !out.Running || out.Zone == "" || !out.AllRead {
 		t.Errorf("output of 1: %q %+v, %v", out.Output, out, err)
+	}
+	// Without the file there is no output. What the site has made unreadable is something else.
+	log := s.at(filepath.Join("/var/www", spec.Domain.String(), api.CronLogFile(1, 0)))
+	s.mustDo(errors.Join(os.Remove(log), os.Mkdir(log, 0o755)))
+	if out, err = s.cronOutput(t.Context(), api.CronRef{Site: spec.Domain, ID: 1}, nil); err != nil || out.AllRead {
+		t.Errorf("unreadable: %+v, %v", out, err)
+	}
+	s.mustDo(os.Remove(log))
+	if out, err = s.cronOutput(t.Context(), api.CronRef{Site: spec.Domain, ID: 1}, nil); err != nil || !out.AllRead || len(out.Output) > 0 {
+		t.Errorf("without the file: %+v, %v", out, err)
 	}
 	if _, err := s.cronOutput(t.Context(), api.CronRef{Site: spec.Domain, ID: 9}, nil); err == nil {
 		t.Error("output of a job that does not exist")
@@ -739,6 +749,34 @@ func TestACronJobThatWasDueAndHasNotRun(t *testing.T) {
 		}
 		if got := status.Jobs[0]; !got.Missed.Equal(at(tt.missed)) || !got.Before.Equal(at(tt.before)) || got.Looked == tt.unknown {
 			t.Errorf("%s: missed %v, before %v, looked %v", name, got.Missed, got.Before, got.Looked)
+		}
+	}
+}
+
+// On the night in which the clocks go forward, there is no 02:30. When cron starts such a job then is not known, so no time is said.
+func TestTheNextStartOnADayOnWhichTheClocksChange(t *testing.T) {
+	s := cronServer(t)
+	s.mustRemove("/etc/localtime")
+	if err := os.Symlink("/usr/share/zoneinfo/Europe/Warsaw", s.at("/etc/localtime")); err != nil {
+		t.Fatal(err)
+	}
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	s.mustApplyCron(spec, cronJob(t, 1, "30 2 * * *", "true", true), cronJob(t, 2, "0 20 28 * *", "true", true), cronJob(t, 3, "0 0 30 2 *", "true", true))
+	for now, want := range map[time.Time][]time.Time{
+		time.Date(2026, 3, 27, 12, 0, 0, 0, time.UTC): {time.Date(2026, 3, 28, 1, 30, 0, 0, time.UTC), time.Date(2026, 3, 28, 19, 0, 0, 0, time.UTC), {}},
+		time.Date(2026, 3, 28, 12, 0, 0, 0, time.UTC): {{}, time.Date(2026, 3, 28, 19, 0, 0, 0, time.UTC), {}},
+		time.Date(2026, 3, 29, 12, 0, 0, 0, time.UTC): {time.Date(2026, 3, 30, 0, 30, 0, 0, time.UTC), time.Date(2026, 4, 28, 18, 0, 0, 0, time.UTC), {}},
+	} {
+		s.now = func() time.Time { return now }
+		status, err := s.cronStatus(t.Context(), api.SiteRef{Domain: spec.Domain}, nil)
+		if err != nil || len(status.Jobs) != len(want) {
+			t.Fatalf("%v: %+v, %v", now, status, err)
+		}
+		for i, job := range status.Jobs {
+			if !job.Next.Equal(want[i]) {
+				t.Errorf("%v, job %d: next %v, want %v", now, job.ID, job.Next, want[i])
+			}
 		}
 	}
 }

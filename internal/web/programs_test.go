@@ -28,6 +28,7 @@ type programsPanel struct {
 	silent bool                // about programs
 	output []byte              // of each program
 	refuse error               // instead of the output
+	unread bool                // the agent says that it could not read all of the output
 }
 
 func newProgramsPanel(t *testing.T) *programsPanel {
@@ -59,7 +60,7 @@ func newProgramsPanel(t *testing.T) *programsPanel {
 			if i < 0 {
 				return nil, rpc.Conflict("the program is not on the server")
 			}
-			return api.ProgramOutput{ProgramStatus: p.state[i], Output: p.output}, nil
+			return api.ProgramOutput{ProgramStatus: p.state[i], Output: p.output, AllRead: !p.unread}, nil
 		}
 		return nil, nil
 	})
@@ -892,10 +893,10 @@ func TestStatesOfPrograms(t *testing.T) {
 		"runs since a moment ago": {func(one *api.ProgramStatus, now time.Time) { one.Since = now.Add(-time.Minute) }, []string{"Running , since 23 Dec 2026,"}, "", true, true},
 		"runs after crashes": {func(one *api.ProgramStatus, now time.Time) {
 			one.Crashes, one.LastEnd = 2, failed(now.Add(-80*time.Hour), 137, 0)
-		}, []string{"Running , since", "It has ended with an error 2 times, the last time 20 Dec 2026, 02:0", ", with exit code 137."}, "", false, true},
+		}, []string{"Running , since", "It has ended with an error 2 times since the server has started, or since somebody has restarted or changed it here, the last time 20 Dec 2026, 02:0", ", with exit code 137."}, "", false, true},
 		"runs after one crash": {func(one *api.ProgramStatus, now time.Time) {
 			one.Crashes, one.LastEnd = 1, failed(now.Add(-80*time.Hour), 0, 9)
-		}, []string{"Running , since", "It has ended with an error once, 20 Dec 2026,", ", by SIGKILL, which happens when it takes too much memory."}, "", false, true},
+		}, []string{"Running , since", "It has ended with an error once since the server has started, or since somebody has restarted or changed it here: 20 Dec 2026,", ", by SIGKILL, which happens when it takes too much memory."}, "", false, true},
 		"finishes": {func(one *api.ProgramStatus, now time.Time) {
 			one.State, one.Since, one.StopMinutes, one.Until = api.ProgramFinishing, now.Add(-time.Minute), 180, now.Add(9*time.Minute)
 		}, []string{"Finishing its work , since", ", until UNTIL at the latest", "What is not done by then is cut off. After that, it starts again."}, "", true, true},
@@ -914,16 +915,16 @@ func TestStatesOfPrograms(t *testing.T) {
 		}, []string{"Starts again in a moment", "with exit code 127 (command not found)", "It has ended with an error, and is started again after a pause."}, "", true, true},
 		"runs since an error a moment ago": {func(one *api.ProgramStatus, now time.Time) {
 			one.Crashes, one.LastEnd, one.Since = 9, failed(now.Add(-5*time.Minute), 1, 0), now.Add(-5*time.Minute)
-		}, []string{"Runs again after an error , since", "It has ended with an error 9 times, the last time 23 Dec 2026,"}, "", false, true},
+		}, []string{"Runs again after an error , since", "It has ended with an error 9 times since the server has started, or since somebody has restarted or changed it here, the last time 23 Dec 2026,"}, "", false, true},
 		"has ended a moment ago": {func(one *api.ProgramStatus, now time.Time) {
 			one.LastEnd, one.Since = failed(now, 0, 0), now
 		}, []string{"Started again , since", "Its last end was 23 Dec 2026,", "It has ended by itself. If it does that right after each start"}, "", true, true},
 		"ends now and then, after errors": {func(one *api.ProgramStatus, now time.Time) {
 			one.Crashes, one.LastEnd, one.Since = 2, failed(now.Add(-10*time.Minute), 0, 0), now.Add(-10*time.Minute)
-		}, []string{"Runs again after an error , since", "It has ended with an error 2 times. It is not known when the last time was. Its last end was 23 Dec 2026,", ", without an error."}, "", false, true},
+		}, []string{"Runs again after an error , since", "It has ended with an error 2 times since the server has started, or since somebody has restarted or changed it here. It is not known when the last time was. Its last end was 23 Dec 2026,", ", without an error."}, "", false, true},
 		"ends seldom, after errors": {func(one *api.ProgramStatus, now time.Time) {
 			one.Crashes, one.LastEnd, one.Since = 2, failed(now.Add(-61*time.Minute), 0, 0), now.Add(-61*time.Minute)
-		}, []string{"Running , since", "It has ended with an error 2 times. Its last end was 23 Dec 2026,"}, "", false, true},
+		}, []string{"Running , since", "It has ended with an error 2 times since the server has started, or since somebody has restarted or changed it here. Its last end was 23 Dec 2026,"}, "", false, true},
 		"has ended by itself almost two minutes ago": {func(one *api.ProgramStatus, now time.Time) {
 			one.LastEnd, one.Since = failed(now.Add(-119*time.Second), 0, 0), now.Add(-119*time.Second)
 		}, []string{"Started again , since"}, "", true, true},
@@ -935,10 +936,10 @@ func TestStatesOfPrograms(t *testing.T) {
 		}, []string{"Running , since", "Its last end was 23 Dec 2026,"}, "", false, true},
 		"is broken": {func(one *api.ProgramStatus, now time.Time) {
 			one.State, one.Crashes, one.LastEnd = api.ProgramBroken, 7, failed(now, 1, 0)
-		}, []string{"Broken", "7 times, the last time", "It ends with an error right after each start, or cannot be started."}, "The program queue is broken", true, true},
+		}, []string{"Broken", "7 times since the server has started, or since somebody has restarted or changed it here, the last time", "It ends with an error right after each start, or cannot be started."}, "The program queue is broken", true, true},
 		"is broken for an hour": {func(one *api.ProgramStatus, now time.Time) {
 			one.State, one.Crashes, one.LastEnd = api.ProgramBroken, 7, failed(now.Add(-2*time.Hour), 1, 0)
-		}, []string{"Broken", "7 times, the last time"}, "The program queue is broken", true, true},
+		}, []string{"Broken", "7 times since the server has started, or since somebody has restarted or changed it here, the last time"}, "The program queue is broken", true, true},
 		"is broken by a signal": {func(one *api.ProgramStatus, now time.Time) {
 			one.State, one.Crashes, one.LastEnd = api.ProgramBroken, 3, failed(now, 0, 11)
 		}, []string{"Broken", ", by SIGSEGV."}, "The last end was with SIGSEGV.", true, true},
@@ -1104,10 +1105,10 @@ func TestCombinedStatesOfPrograms(t *testing.T) {
 			switch { // failed and young: some errors, and the last end was without one
 			case is(failed) && is(young):
 				one.Crashes, one.LastEnd = 3, &api.ProgramEnd{At: p.time.Add(-time.Minute)}
-				says = append(says, "It has ended with an error 3 times. It is not known when the last time was.", "Its last end was 23 Dec 2026,")
+				says = append(says, "It has ended with an error 3 times since the server has started, or since somebody has restarted or changed it here. It is not known when the last time was.", "Its last end was 23 Dec 2026,")
 			case is(failed):
 				one.Crashes, one.LastEnd = 3, &api.ProgramEnd{At: p.time.Add(-59 * time.Minute), ExitCode: 9}
-				says = append(says, "It has ended with an error 3 times, the last time 23 Dec 2026,", "with exit code 9.")
+				says = append(says, "It has ended with an error 3 times since the server has started, or since somebody has restarted or changed it here, the last time 23 Dec 2026,", "with exit code 9.")
 			case is(young):
 				one.LastEnd = &api.ProgramEnd{At: p.time.Add(-time.Minute)}
 				says = append(says, "Its last end was 23 Dec 2026,")
@@ -1534,6 +1535,62 @@ func TestAQuestionThatNeedsACodeByNow(t *testing.T) {
 	}
 }
 
+// Whoever confirms that nothing is at work has not confirmed that something is cut off. The server is asked before the question is
+// compared with the one that was read, and once more before the job.
+func TestOnlyWhatWasConfirmedIsDoneToPrograms(t *testing.T) {
+	for name, tt := range map[string]struct {
+		action      string   // after the page of the program, or "all"
+		fields      []string // that are changed in its form
+		first, then string   // the states before the answer, and at the last moment
+		does        bool
+	}{
+		"delete, nothing changes":              {"/delete", nil, api.ProgramPaused, api.ProgramPaused, true},
+		"delete, and its pause has ended":      {"/delete", nil, api.ProgramPaused, api.ProgramRuns, false},
+		"delete, and it starts again":          {"/delete", nil, api.ProgramRuns, api.ProgramWaits, true}, // the question is the same
+		"another command, nothing changes":     {"", []string{"command", "x"}, api.ProgramPaused, api.ProgramPaused, true},
+		"another command, and it runs":         {"", []string{"command", "x"}, api.ProgramPaused, api.ProgramRuns, false},
+		"another time, which needs no code":    {"", []string{"minutes", "9"}, api.ProgramRuns, api.ProgramRuns, true},
+		"another time, which starts it by now": {"", []string{"minutes", "9"}, api.ProgramRuns, api.ProgramOff, false},
+		"restart, nothing changes":             {"/restart", nil, api.ProgramPausing, api.ProgramPausing, true},
+		"restart, and it has paused":           {"/restart", nil, api.ProgramPausing, api.ProgramPaused, false},
+		"restart, and there is nothing to ask": {"/restart", nil, api.ProgramRuns, api.ProgramWaits, true},
+		"all, nothing changes":                 {"all", nil, api.ProgramPaused, api.ProgramPaused, true},
+		"all, and its pause has ended":         {"all", nil, api.ProgramPaused, api.ProgramRuns, false},
+	} {
+		p := newProgramsPanel(t)
+		site, path := p.open()
+		p.add(site, "queue", "php worker")
+		page, action := pageOf(site, "queue"), pageOf(site, "queue")+tt.action
+		p.tell(func() { p.state[0].State = tt.first })
+		if tt.action == "all" {
+			page, action = path, path+"/apply"
+			p.tell(func() { p.state[0].Command = "other" })
+		}
+		shown, jobs := p.get(page), p.jobs()
+		moment := func(when int32) {
+			inner, asked := p.agent, new(atomic.Int32)
+			p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+				if op == api.OpProgramsStatus && asked.Add(1) == when {
+					p.tell(func() { p.state[0].State = tt.then })
+				}
+				return inner(op, req, progress)
+			})
+		}
+		var res response
+		if len(tt.fields) > 0 && tt.fields[0] == "minutes" {
+			moment(2) // there is no question in between
+			res = p.change(shown, action, tt.fields...)
+		} else {
+			question := p.change(shown, action, tt.fields...)
+			moment(2)
+			res = p.confirm(question)
+		}
+		if (res.StatusCode == 303) != tt.does || (p.jobs() != jobs) != tt.does || !tt.does && res.StatusCode != 409 {
+			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
+		}
+	}
+}
+
 // A form with something in it comes back unfolded, and no other one.
 func TestFormsOfProgramsThatAreUnfolded(t *testing.T) {
 	p := newProgramsPanel(t)
@@ -1757,6 +1814,10 @@ func TestTheOutputOfAProgramIsOnlyText(t *testing.T) {
 	}
 	if !strings.Contains(p.get(own+"/log").body, `hx-swap-oob="true"`) || strings.Contains(p.get(own).body, "hx-swap-oob") {
 		t.Error("the state does not follow the log")
+	}
+	p.tell(func() { p.output, p.unread = nil, true })
+	if page := p.get(own); !strings.Contains(page.text(), "It is not known whether all of the log could be read") || strings.Contains(page.text(), "The log is empty.") {
+		t.Errorf("unreadable: %s", page.text())
 	}
 	// The browser keeps the text that it has, and stops asking.
 	p.tell(func() { p.refuse = errors.New("no") })

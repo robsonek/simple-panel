@@ -1,118 +1,120 @@
 {{define "content" -}}
-<h1>{{.Title}}</h1>
+<h1>{{say .Title}}</h1>
 {{with .Data -}}
 {{template "site-wait" .Wait}}
-{{range .Jobs -}}
-<div class="alert alert-info" role="status">
-  <p><strong>{{.Title}}:</strong> this job has not ended yet.</p>
-  <a class="btn" href="/jobs/{{.ID}}">Show progress</a>
+{{range .Bars -}}
+<div class="alert {{if .Sites}}alert-danger{{else}}alert-warning{{end}} notice" role="{{if .Sites}}alert{{else}}status{{end}}">
+  <p class="notice-text mb-0">{{say .Bar}}</p>
+  <form method="post" action="/php/install">
+    <input type="hidden" name="php" value="{{.Version}}">
+    {{if .Broken}}<input type="hidden" name="repair" value="1">{{end}}
+    <button class="btn btn-primary">{{if .Broken}}{{text "php.repair"}}{{else}}{{text "php.install"}}{{end}}<span class="visually-hidden">: {{text "php.version" "version" .Version}}</span></button>
+  </form>
 </div>
-{{- end}}
+{{end -}}
+{{range .Jobs -}}
+<div class="alert alert-info notice" role="status">
+  <p class="notice-text mb-0"><strong>{{.Title}}:</strong> {{text "common.job_goes_on"}}</p>
+  <a class="btn" href="/jobs/{{.ID}}">{{text "common.show_progress"}}<span class="visually-hidden">: {{.Title}}</span></a>
+</div>
+{{end -}}
 {{if .Unknown -}}
 {{template "alert" (args "kind" "warning" "text" .Unknown)}}
 {{- else -}}
-<div class="card">
-  <div class="card-body"><h2 class="mb-0">Installed</h2></div>
-  {{if .Installed -}}
-  {{template "php-versions" (args "rows" .Installed "installed" true "caption" "Installed PHP versions, the newest first")}}
-  {{- else -}}
-  <div class="card-body"><p class="mb-0">No PHP version is installed on this server.</p></div>
-  {{- end}}
-</div>
-{{if .Installed -}}
-<section class="card form-card" aria-labelledby="extensions-title">
+{{range .Unsure}}<p role="status">{{template "warning-dot"}} {{say .}}</p>
+{{end -}}
+<section class="card form-card mb-3" aria-labelledby="installed-title">
   <div class="card-body">
-    <h2 id="extensions-title">Extensions</h2>
-    <p>Each version has what WordPress and Laravel need. What PHP always has, such as JSON, OpenSSL and PDO, is not in these lists. An extension is for all sites with the version. A version that is installed later begins without them, so add them before you change a site to it.</p>
-    <ul class="entries">
-      {{range .Installed -}}
-      <li>
-        {{$version := .Version -}}
-        <strong class="entry-title">PHP {{.Version}}</strong>
-        <p class="mb-0">{{with .Extensions}}{{join .}}{{else}}Not known{{end}}</p>
-        {{with .Outdated}}<p class="mb-0 mt-2"><strong>Not all sites with PHP {{$version}} use its extensions yet:</strong> {{join .}}. Restart their PHP on the page <a href="/server#services-title">Server</a>.</p>{{end}}
-        {{if or .Add .Remove -}}
-        <div class="entry-actions">
-          {{if .Add -}}
-          <form class="extension-form" method="post" action="/php/extensions/add">
-            <input type="hidden" name="php" value="{{.Version}}">
-            <label class="visually-hidden" for="extension-{{.Version}}">Extension for PHP {{.Version}}</label>
-            <select class="form-select" id="extension-{{.Version}}" name="extension" required>
-              {{range .Add}}<option value="{{.}}">{{.}}</option>
-              {{end -}}
-            </select>
-            <button class="btn">Add<span class="visually-hidden"> to PHP {{.Version}}</span></button>
-          </form>
-          {{- end}}
-          {{range .Remove -}}
-          <form method="post" action="/php/extensions/remove">
-            <input type="hidden" name="php" value="{{$version}}">
-            <input type="hidden" name="extension" value="{{.}}">
-            <button class="btn btn-outline-danger">Remove {{.}}<span class="visually-hidden"> from PHP {{$version}}</span></button>
-          </form>
-          {{end -}}
-        </div>
-        {{- end}}
-      </li>
-      {{end -}}
-    </ul>
-    <p>These can be added:</p>
-    <dl class="facts mb-3">
-      {{range $name, $about := .About}}<div><dt>{{$name}}</dt><dd>{{$about.For}}{{with $about.Note}} {{.}}{{end}}</dd></div>
-      {{end -}}
-    </dl>
-    {{with index .Installed 0 -}}
-    <p>Others can only be installed on the server. For PHP {{.Version}} and YAML, for example, run <code>sudo apt install php{{.Version}}-yaml</code>, and then restart the PHP of the sites that need it on the page <a href="/server#services-title">Server</a>. All of them are updated together with PHP.</p>
-    <p class="mb-0">This lists all that there are: <code>apt-cache search --names-only '^php{{.Version}}-'</code></p>
+    <h2 id="installed-title">{{text "php.installed"}}</h2>
+    {{if .Installed -}}
+    <ul class="rows">{{range .Installed}}{{template "php-version" .}}{{end}}</ul>
+    {{- else -}}
+    <p class="mb-0">{{text "php.none_installed"}}</p>
     {{- end}}
   </div>
 </section>
-{{- end}}
-{{if .Available -}}
-<div class="card">
-  <div class="card-body"><h2 class="mb-0">Available</h2></div>
-  {{template "php-versions" (args "rows" .Available "installed" false "caption" "PHP versions that can be installed, the newest first")}}
-</div>
+{{if or .Available .Old -}}
+<section class="card form-card" aria-labelledby="available-title">
+  <div class="card-body">
+    <h2 id="available-title">{{text "php.available"}}</h2>
+    <p>{{text "php.begins_without"}}</p>
+    <ul class="rows">
+      {{range .Available}}{{template "php-version" .}}{{end}}
+      {{with .Old -}}
+      <li>
+        <details class="fold">
+          <summary>{{text "php.old_versions" "n" (len .)}}</summary>
+          <ul class="rows">{{range .}}{{template "php-version" .}}{{end}}</ul>
+        </details>
+      </li>
+      {{- end}}
+    </ul>
+  </div>
+</section>
 {{- end}}
 {{- end}}
 {{- end}}
 {{- end}}
 
-{{/* A table of versions. rows: a list of phpRow. installed: whether they can be
-     removed or installed. */}}
-{{define "php-versions" -}}
-<table class="table table-vcenter card-table list-table php-table">
-  <caption class="visually-hidden">{{.caption}}</caption>
-  <thead><tr><th scope="col">Version</th><th scope="col">Security support</th><th scope="col">Sites</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead>
-  <tbody>
-  {{range .rows -}}
-  <tr id="php-{{.Version}}">
-    <td class="list-title">PHP {{.Version}}</td>
-    <td class="list-state">{{.Support}}.{{with .Warning}} <strong class="support-warning">{{.}}</strong>{{end}}</td>
-    <td class="list-state">
-      {{- if .Sites}}<span class="phone-only">Used by </span>{{range $i, $site := .Sites}}{{if $i}}, {{end}}<a href="/sites/{{$site.ID}}">{{$site.Spec.Domain}}</a>{{end}}
-      {{- else}}No sites{{end -}}
-    </td>
-    <td class="list-action">
-      {{- if .Job -}}
-      <a href="/jobs/{{.Job.ID}}">{{if eq .Job.Op "php.install"}}Installing{{else if eq .Job.Op "php.remove"}}Removing{{else}}Changing its extensions{{end}}</a>
-      {{- else -}}
-      {{- if .Broken -}}
-      <form method="post" action="/php/install"><input type="hidden" name="php" value="{{.Version}}"><input type="hidden" name="repair" value="1"><button class="btn">Repair<span class="visually-hidden"> PHP {{.Version}}</span></button></form>
-      <span class="form-hint">Packages are missing or half installed.</span>
-      {{- end -}}
-      {{- if and (not $.installed) (not .Broken) -}}
-      <form method="post" action="/php/install"><input type="hidden" name="php" value="{{.Version}}"><button class="btn">Install<span class="visually-hidden"> PHP {{.Version}}</span></button></form>
-      {{- else if not $.installed -}}
-      {{- else if .Sites -}}
-      <span class="form-hint">In use, so it cannot be removed.</span>
-      {{- else -}}
-      <form method="post" action="/php/remove"><input type="hidden" name="php" value="{{.Version}}"><button class="btn btn-outline-danger">Remove<span class="visually-hidden"> PHP {{.Version}}</span></button></form>
-      {{- end -}}
-      {{- end -}}
-    </td>
-  </tr>
-  {{end -}}
-  </tbody>
-</table>
+{{/* A row for a version. Argument: a phpRow. */}}
+{{define "php-version" -}}
+{{$version := .Version -}}
+<li id="php-{{.Version}}">
+  <div class="row-line">
+    <span>{{text "php.version" "version" .Version}}</span>
+    <div class="fact">
+      {{range .Labels}}{{template "status-label" .}} {{end}}<span>{{say .Support}}</span>
+      {{- if .Many -}}
+      <details class="fold mt-1">
+        <summary>{{text "php.sites" "n" (len .Sites)}}</summary>
+        <p class="mb-0">{{template "php-sites" .Sites}}</p>
+      </details>
+      {{- else}}{{template "dot"}}{{if .Sites}}{{template "php-sites" .Sites}}{{else}}<span class="quiet">{{text "php.no_sites"}}</span>{{end}}{{end}}
+      {{if .Replace}}<p class="mb-0 mt-1">{{text "php.choose_newer" "n" (len .Sites)}}</p>{{end}}
+      {{with .Outdated}}<p class="mb-0 mt-1">{{template "warning-dot"}} {{text "php.not_all_use" "version" $version "sites" . "server" "/server#services-title"}}</p>{{end}}
+      {{if .Unknown -}}
+      <p class="mb-0 mt-1">{{template "warning-dot"}} {{text "php.extensions_unknown"}}</p>
+      {{- end}}
+    </div>
+    {{if .Install -}}
+    <form method="post" action="/php/install"><input type="hidden" name="php" value="{{.Version}}"><button class="btn btn-sm">{{text "php.install"}}<span class="visually-hidden">: {{text "php.version" "version" .Version}}</span></button></form>
+    {{- else if .Remove -}}
+    <form method="post" action="/php/remove"><input type="hidden" name="php" value="{{.Version}}"><button class="btn btn-sm">{{text "php.remove"}}<span class="visually-hidden">: {{text "php.version" "version" .Version}}</span></button></form>
+    {{- end}}
+  </div>
+  {{if and .Extensions (not .Unknown)}}{{template "php-extensions" .}}{{end}}
+</li>
+{{- end}}
+
+{{/* Argument: a list of store.Site. */}}
+{{define "php-sites"}}{{range $i, $site := .}}{{if $i}}, {{end}}<a href="/sites/{{$site.ID}}">{{$site.Spec.Domain}}</a>{{end}}{{end}}
+
+{{/* The extensions of a version, folded. Argument: a phpRow. */}}
+{{define "php-extensions" -}}
+{{$version := .Version -}}
+<details class="fold mt-1" id="extensions-{{.Version}}">
+  <summary>{{if .Careful}}{{template "warning-dot"}} {{end}}{{text "php.extensions" "n" .Count}}<span class="visually-hidden">: {{text "php.version" "version" .Version}}</span></summary>
+  <ul class="rows">
+    {{range .Extensions -}}
+    <li>
+      <div class="row-line">
+        <span>{{.Name}}</span>
+        <div class="fact">
+          {{if .There}}{{template "status-label" (args "Label" (text "php.is_there") "Class" "status-secondary")}} {{end}}{{say .For}}{{with .Risk}} {{say .}}{{end}}
+          {{with .Note}}<p class="mb-0 mt-1">{{template "warning-dot"}} {{say .}}</p>{{end}}
+        </div>
+        {{if not .Fixed -}}
+        <form method="post" action="/php/extensions/{{if .There}}remove{{else}}add{{end}}">
+          <input type="hidden" name="php" value="{{$version}}">
+          <input type="hidden" name="extension" value="{{.Name}}">
+          <button class="btn btn-sm">{{if .There}}{{text "php.remove"}}{{else}}{{text "php.add"}}{{end}}<span class="visually-hidden">: {{.Name}}, {{text "php.version" "version" $version}}</span></button>
+        </form>
+        {{- end}}
+      </div>
+    </li>
+    {{end -}}
+  </ul>
+  {{with .Others}}<p class="mb-0 mt-3">{{text "php.others" "names" .}}</p>{{end}}
+  <p class="mb-0 mt-3">{{text "php.more" "help" (docs "php.md#extensions")}}</p>
+</details>
 {{- end}}

@@ -245,7 +245,7 @@ func TestTwoRunsMakeTheSameFiles(t *testing.T) {
 		}
 	}
 	t.Logf("%d files with %d bytes", len(first), size)
-	if size > 2<<20 {
+	if size > 5<<19 { // 2.5 MB. The layout has 3 KB for each page, of which the words of app.js are most.
 		t.Errorf("the demo has grown to %d bytes; is all of that needed?", size)
 	}
 }
@@ -258,9 +258,9 @@ var shown = map[string][2]string{
 	"backups_restore":   {"backups-restore-old.example.com.html", "The server does not have this site. A backup brings all of it back"},
 	"dashboard":         {"index.html", "Last jobs"},
 	"firewall":          {"firewall.html", "Ports of the server"},
-	"job":               {"jobs-1.html", "Times are in UTC."},
+	"job":               {"jobs-1.html", "Time zone: UTC"},
 	"jobs":              {"jobs.html", "Install PHP 8.4"},
-	"php":               {"php.html", "Installed PHP versions, the newest first"},
+	"php":               {"php.html", "A new version begins without the extensions"},
 	"server":            {"server.html", "Automatic updates: on for everything"},
 	"server_disk":       {"server-disk.html", "Making room"},
 	"sites_access":      {"sites-1-access.html", "These cannot open the site"},
@@ -335,7 +335,7 @@ func TestOnlyTheCertificateNeedsSomebody(t *testing.T) {
 		}
 	}
 	for name, words := range map[string]string{
-		"index.html": "The certificate of wiki.example.com ends on 30 Dec 2026", "server.html": "MariaDB has too little memory for its data", "server-disk.html": "61.0 GB of 157.0 GB used, 88.0 GB left", "sites-3.html": "2.5 GB in 44,718 files and directories", "sites.html": "autumn.example.com PHP application PHP 8.4 Disk: 1.1 GB Disabled",
+		"index.html": "The certificate of wiki.example.com ends on 30 Dec 2026", "server.html": "MariaDB has too little memory for its data", "server-disk.html": "61.0 of 157.0 GB used, 88.0 GB left", "sites-3.html": "2.5 GB in 44,718 files and directories", "sites.html": "autumn.example.com PHP application PHP 8.4 Disk: 1.1 GB Disabled",
 		"jobs-34.html": "Failed app.example.com has no DNS record.", "sites-6-cron.html": "Failed with exit code 1", "sites-6-tls.html": "Expires soon", "sites-1-tls.html": "Valid The certificate from Let's Encrypt covers all names", "sites-3-php.html": "PHP of this site runs with what is saved here.", "sites-5-cron.html": "2 runs are going at the same time.",
 		"sites-5-programs-fill-queue.html": "The form is filled for a queue worker", "sites-5-programs.html": "php current/artisan horizon",
 		"backups.html": "old.example.com last backup 11 Dec 2026", noticePage: "This is a demo, so nothing happens.",

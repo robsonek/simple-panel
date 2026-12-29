@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base32"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,6 +31,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/rpc/rpctest"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 const (
@@ -223,13 +225,32 @@ func (p *panel) confirmed(page response, path string, fields ...string) response
 	return p.confirm(p.change(page, path, fields...))
 }
 
-// code returns a code that has not been used yet. One in a million is the same as that of the next half minute, which it uses up
-// as well, and the next code would be refused.
+// code returns a code that has not been used yet.
+//
+// Once in a million times, the next step has the same one. The panel then takes it for the code of that step, and would
+// refuse it there: with thousands of logins, a run of the tests would fail now and then.
 func (p *panel) code() string {
-	for p.time = p.time.Add(30 * time.Second); p.totp.Code(p.time) == p.totp.Code(p.time.Add(30*time.Second)); {
-		p.time = p.time.Add(30 * time.Second)
+	const step = 30 * time.Second
+	for p.time = p.time.Add(step); p.totp.Code(p.time) == p.totp.Code(p.time.Add(step)); {
+		p.time = p.time.Add(step)
 	}
 	return p.totp.Code(p.time)
+}
+
+func TestACodeThatTwoStepsShare(t *testing.T) {
+	p := newPanel(t)
+	p.totp = auth.TOTP{Secret: binary.BigEndian.AppendUint64(make([]byte, 12), 526005)} // found by trying
+	if first := p.time.Add(30 * time.Second); p.totp.Code(first) != p.totp.Code(first.Add(30*time.Second)) {
+		t.Fatal("this secret has no such steps at the time of a new panel")
+	}
+	step := int64(0)
+	for range 3 {
+		code := p.code()
+		var ok bool
+		if step, ok = p.totp.Verify(code, p.time, step); !ok {
+			t.Fatalf("the code of %s is refused", p.time)
+		}
+	}
 }
 
 // setupLink returns the path of a setup link, for a new account if login is "".
@@ -394,6 +415,18 @@ func wrongIDs(res response) (problems []string) {
 
 func (r response) redirectsTo(path string) bool {
 	return r.StatusCode == http.StatusSeeOther && r.Header.Get("Location") == path
+}
+
+// says reports whether an answer leads to a page that says what was done, see sayOnce.
+func (r response) says(path string) bool {
+	number, ok := strings.CutPrefix(r.Header.Get("Location"), path+"?"+saidField+"=")
+	return r.StatusCode == http.StatusSeeOther && ok && len(number) >= 20
+}
+
+// told loads a page as if something had just been done.
+func (p *panel) told(path string, note texts.Text) response {
+	p.t.Helper()
+	return p.get(p.said.add(p.session().ID(), path, note, p.now()))
 }
 
 var spaces = regexp.MustCompile(`\s+`)
