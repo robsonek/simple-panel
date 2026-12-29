@@ -65,13 +65,13 @@
     <span>{{text "php.version" "version" .Version}}</span>
     <div class="fact">
       {{range .Labels}}{{template "status-label" .}} {{end}}{{with .Support}}<span>{{say .}}</span>{{end}}
-      {{- with .Package}}{{template "dot"}}<span>{{say .}}</span>{{end}}
       {{- if .Many -}}
       <details class="fold mt-1">
         <summary>{{text "php.sites" "n" (len .Sites)}}</summary>
         <p class="mb-0">{{template "php-sites" .Sites}}</p>
       </details>
       {{- else}}{{template "dot"}}{{if .Sites}}{{template "php-sites" .Sites}}{{else}}<span class="quiet">{{text "php.no_sites"}}</span>{{end}}{{end}}
+      {{with .Package}}<div class="quiet">{{say .}}</div>{{end}}
       {{if .Replace}}<p class="mb-0 mt-1">{{text "php.choose_newer" "n" (len .Sites)}}</p>{{end}}
       {{with .Outdated}}<p class="mb-0 mt-1">{{template "warning-dot"}} {{text "php.not_all_use" "version" $version "sites" . "server" "/server#services-title"}}</p>{{end}}
       {{if .Unknown -}}

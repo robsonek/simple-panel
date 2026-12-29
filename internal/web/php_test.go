@@ -91,12 +91,12 @@ func TestPHPPage(t *testing.T) {
 		t.Fatalf("%d %s", page.StatusCode, page.text())
 	}
 	for v, want := range map[string][]string{
-		"8.1": {"PHP 8.1 End of life since 31 Dec 2025 , 8.1.34 , old.example Choose a newer version on the tab Settings of this site."},
+		"8.1": {"PHP 8.1 End of life since 31 Dec 2025 , old.example 8.1.34 Choose a newer version on the tab Settings of this site."},
 		"8.2": {"PHP 8.2 Support ends soon Security support until 31 Dec 2026 , No sites", "Remove : PHP 8.2"},
-		"8.4": {"PHP 8.4 Security support until 31 Dec 2028 , 8.4.29, package of 23 Dec 2026 , a.example , b.example 2 extensions: imagick and 1 that is always there"},
+		"8.4": {"PHP 8.4 Security support until 31 Dec 2028 , a.example , b.example 8.4.29, package of 23 Dec 2026 2 extensions: imagick and 1 that is always there"},
 		"8.5": {"PHP 8.5 Security support until 31 Dec 2029 , No sites", "Remove : PHP 8.5"},
 		"8.3": {"PHP 8.3 Security support until 31 Dec 2027 , No sites Install : PHP 8.3"},
-		"7.4": {"PHP 7.4 End of life since 28 Nov 2022 , 7.4.33, package of 15 Dec 2026 , No sites Install : PHP 7.4"},
+		"7.4": {"PHP 7.4 End of life since 28 Nov 2022 , No sites 7.4.33, package of 15 Dec 2026 Install : PHP 7.4"},
 	} {
 		for _, w := range want {
 			if !strings.Contains(page.row(v), w) {
