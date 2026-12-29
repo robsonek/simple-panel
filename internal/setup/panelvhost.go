@@ -53,7 +53,7 @@ func (s *Setup) panel(ctx context.Context) error {
 			return err
 		}
 	}
-	err = s.exclusively(ctx, s.run, func() error {
+	return s.exclusively(ctx, s.run, func() error {
 		conf := s.panelHost()
 		if err := s.panelFiles(); err != nil {
 			return err
@@ -85,10 +85,6 @@ func (s *Setup) panel(ctx context.Context) error {
 		s.tellReplaced(byHand)
 		return s.done(panelPart)
 	})
-	if err != nil {
-		return err
-	}
-	return s.closeFormerPanel(ctx)
 }
 
 func (s *Setup) panelHost() []byte {

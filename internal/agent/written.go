@@ -261,9 +261,6 @@ func (a *Agent) untouched(f file) (bool, error) {
 	if alwaysWritten(f.path) {
 		return true, nil
 	}
-	if f.path == jailConf && hashOf(jailPort.ReplaceAllLiteral(present, nil)) == jailsBefore {
-		return true, nil
-	}
 	return bytes.Equal(present, f.data) || slices.ContainsFunc(earlier(f), func(before []byte) bool { return bytes.Equal(before, present) }), nil
 }
 
@@ -282,9 +279,6 @@ var (
 )
 
 const endBefore = "TimeoutStopSec=5s\n"
-
-// jailsBefore is the hash of the jails of the version before there were records, without their ports.
-const jailsBefore = "23f2fa8ff3d0e0ff19bd47bcab5de45457d7bcb1e39a258411953a01d9bc0200"
 
 // earlier returns what the version before there were records has written in the place of f, as
 // far as that differs. Virtual hosts of sites are the matter of withPresentLimits.

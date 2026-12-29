@@ -1,7 +1,6 @@
 package setup
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -403,65 +402,6 @@ func (s *Setup) closeOldSSH(ctx context.Context) error {
 		}
 	}
 	return nil
-}
-
-// formerPort is where the panel was until version 0.6.
-const formerPort = 8443
-
-// closeFormerPanel removes the rule that earlier versions made for formerPort. It comes after nginx has got the present virtual
-// host of the panel, and leaves the rule if something still listens there: that can be the panel, if somebody has changed the
-// files of nginx, and nobody would get in.
-func (s *Setup) closeFormerPanel(ctx context.Context) error {
-	if rules, err := s.formerRules(ctx); err != nil || len(rules) == 0 {
-		return err
-	}
-	// A reload is only a signal. This does not hold the lock.
-	var listener *sshd.Listener
-	if err := poll(ctx, func() error {
-		listener = nil
-		sockets, err := sshd.Listeners(s.root)
-		if err != nil {
-			return err
-		}
-		if i := slices.IndexFunc(sockets, func(l sshd.Listener) bool { return l.Port == formerPort }); i >= 0 {
-			listener = &sockets[i]
-			return errors.New("it is in use")
-		}
-		return nil
-	}); err != nil && listener == nil {
-		return err
-	}
-	if listener != nil {
-		s.named["former port"] = fmt.Sprintf("the firewall still opens port %d, which the panel had until version 0.6, because %s listens there. If somebody has changed a file of nginx by hand, "+
-			"write it again on the page Server, and then run the setup once more", formerPort, cmp.Or(listener.Program, "a program"))
-		return nil
-	}
-	return s.exclusively(ctx, s.run, func() error {
-		rules, err := s.formerRules(ctx)
-		if err != nil {
-			return err
-		}
-		for _, r := range rules {
-			s.note(fmt.Sprintf("Closing port %d/tcp: the panel has port 443 now, like the websites", formerPort))
-			// With the comment, so that it never hits a rule of the owner.
-			args := append([]string{"delete"}, strings.Fields(r.Text)[1:]...)
-			if err := s.changeFirewall(ctx, append(args, "comment", comment("panel"))...); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
-// formerRules returns the rules that only an earlier version can have made.
-func (s *Setup) formerRules(ctx context.Context) ([]firewall.Rule, error) {
-	present, err := s.rules(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(slices.Clone(present.All), func(r firewall.Rule) bool {
-		return r.Comment != comment("panel") || r.Action != "allow" || r.Rule == nil || r.Rule.Port.String() != strconv.Itoa(formerPort)
-	}), nil
 }
 
 const sshPurpose = "SSH"

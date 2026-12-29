@@ -880,7 +880,7 @@ func checkOpenPorts(t *testing.T) {
 		if host == serverIPv6 {
 			from = "fd00:5::2"
 		}
-		for port, want := range map[int]bool{22: true, 80: true, 443: true, 8443: false, 3306: false, tcpProbe: false} {
+		for port, want := range map[int]bool{22: true, 80: true, 443: true, 3306: false, tcpProbe: false} {
 			if got := reaches(from, host, port); got != want {
 				t.Errorf("port %d of %s can be reached from outside: %v, want %v", port, host, got, want)
 			}

@@ -116,6 +116,7 @@ Run these commands on the server, in an SSH session as its administrator.
   ```
 
 - **Only the phone is lost.** Sign in with a recovery code. If the phone had a passkey, [remove it](#a-lost-device). To connect another phone, run the command above, which also gives you new recovery codes.
+- **The domain of the panel leads nowhere any more.** Open the [address of the server](#where-the-panel-answers) instead, such as `https://192.0.2.7/`. A passkey does not work there, your password with a code does.
 - **The browser shows "403 Forbidden".** Only some addresses can reach the panel, and yours has changed. This lets everybody reach the sign-in again, and you can then [allow the new address](#letting-only-some-addresses-in):
 
   ```sh
@@ -219,8 +220,6 @@ The panel has port 443, like the websites. It answers in two places:
 - **At the address of the server,** such as `https://192.0.2.7/`. So you still get in when something is wrong with the DNS. The browser warns there, because the certificate is not for the address.
 
 It does not answer the server itself, neither a site on it nor a tunnel over SSH. So somebody who has broken into a site cannot try the sign-in from inside, not even if [only some addresses](#letting-only-some-addresses-in) can reach the panel. That does not hold if the [public address of the server is at your provider](security.md#what-remains): do not let that address in then.
-
-Until version 0.6, the panel was at port 8443. After the update, open it without `:8443`. Passkeys go on working. `sudo simple-panel setup` closes the port in the firewall.
 
 ## Another domain or e-mail address
 

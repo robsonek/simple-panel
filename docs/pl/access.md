@@ -116,6 +116,7 @@ Wykonaj te polecenia na serwerze, w sesji SSH jego administratora.
   ```
 
 - **Brakuje Ci tylko telefonu.** Zaloguj się kodem odzyskiwania. Jeśli w telefonie był klucz dostępu, [usuń go](#a-lost-device). Aby podłączyć inny telefon, wykonaj polecenie powyżej, które daje Ci też nowe kody odzyskiwania.
+- **Domena panelu nigdzie już nie prowadzi.** Otwórz zamiast niej [adres serwera](#where-the-panel-answers), na przykład `https://192.0.2.7/`. Klucz dostępu tam nie działa, a hasło z kodem tak.
 - **Przeglądarka pokazuje „403 Forbidden”.** Z panelem mogą połączyć się tylko niektóre adresy, a Twój się zmienił. To polecenie znów dopuszcza wszystkich do logowania, a Ty możesz potem [zezwolić na nowy adres](#letting-only-some-addresses-in):
 
   ```sh
@@ -219,8 +220,6 @@ Panel ma port 443, tak jak witryny. Odpowiada w dwóch miejscach:
 - **Pod adresem serwera,** na przykład `https://192.0.2.7/`. Dzięki temu wejdziesz także wtedy, gdy coś jest nie tak z DNS. Przeglądarka tam ostrzega, bo certyfikat nie jest wystawiony na ten adres.
 
 Nie odpowiada samemu serwerowi: ani witrynie, która na nim działa, ani tunelowi przez SSH. Ktoś, kto włamał się do witryny, nie może więc próbować logowania od środka, nawet jeśli z panelem mogą połączyć się [tylko niektóre adresy](#letting-only-some-addresses-in). Nie dotyczy to serwera, którego [publiczny adres jest u dostawcy](security.md#what-remains): nie wpuszczaj wtedy tego adresu.
-
-Do wersji 0.6 panel był na porcie 8443. Po aktualizacji otwieraj go bez `:8443`. Klucze dostępu działają dalej. `sudo simple-panel setup` zamyka ten port w zaporze.
 
 ## Inna domena lub adres e-mail
 

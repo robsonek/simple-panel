@@ -215,20 +215,7 @@ func TestAnUpgradeWritesTheFilesOfTheServerAgain(t *testing.T) {
 		t.Errorf("again: %q", s.acts())
 	}
 
-	// The jails of a version that did not record anything.
-	earlierJails, err := os.ReadFile("testdata/fail2ban-jails-before-records.conf")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.RemoveAll(s.at(writtenDir)); err != nil {
-		t.Fatal(err)
-	}
-	s.write(jailConf, string(earlierJails))
-	if !s.RenewFiles(t.Context()) || s.read(jailConf) != want[jailConf] {
-		t.Errorf("without records:\n%s", s.read(jailConf))
-	}
-
-	// Nor for what that version wrote again at each start, whatever was in it.
+	// A version that did not record anything wrote these again at each start, whatever was in them.
 	if err := os.RemoveAll(s.at(writtenDir)); err != nil {
 		t.Fatal(err)
 	}
