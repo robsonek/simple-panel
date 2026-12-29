@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/firewall"
 	"github.com/robsonek/simple-panel/internal/firewall/reach"
 	"github.com/robsonek/simple-panel/internal/randomtest"
 )
@@ -77,7 +78,7 @@ func TestRandomChangesOfTheFirewallDoWhatThePanelSays(t *testing.T) {
 			}
 			have[about] = true
 			for _, half := range []string{"4", "6"} {
-				line := one("allow", "allow", "limit", "deny", "reject") + one("", "", " log") + " " + about + one("", " comment 'mine'", " comment 'simple-panel rule'", " comment 'simple-panel rule'", " comment 'simple-panel rule: x'", " comment 'simple-panel: SSH'")
+				line := one("allow", "allow", "limit", "deny", "reject") + one("", "", " log", " log-all") + " " + about + one("", " comment 'mine'", " comment 'simple-panel rule'", " comment 'simple-panel rule'", " comment 'simple-panel rule: x'", " comment 'simple-panel: SSH'")
 				if random.IntN(6) == 0 || slices.Contains(s.rules, line) {
 					continue // it is missing, or both are the same
 				}
@@ -110,8 +111,13 @@ func TestRandomChangesOfTheFirewallDoWhatThePanelSays(t *testing.T) {
 		remove = slices.DeleteFunc(remove, func(r api.FirewallRule) bool { return slices.ContainsFunc(wanted, r.Same) })
 		rules := slices.Clone(s.rules)
 
+		was, err := s.ufwRules(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		markLeft(was, before.Fixed)
 		said, change := reach.After(before, wanted, remove)
-		_, err := s.applyFirewall(t.Context(), api.FirewallApply{Rules: wanted, Remove: append([]api.FirewallRule{}, remove...)}, func(string) {})
+		_, err = s.applyFirewall(t.Context(), api.FirewallApply{Rules: wanted, Remove: append([]api.FirewallRule{}, remove...)}, func(string) {})
 		if (err != nil) != (len(change.Refused) > 0) {
 			t.Errorf("refused %v, and the agent says: %v", change.Refused, err)
 		}
@@ -161,6 +167,20 @@ func TestRandomChangesOfTheFirewallDoWhatThePanelSays(t *testing.T) {
 			if e.Own && e.Rule != nil && !e.Opens() && !slices.ContainsFunc(wanted, e.Is) &&
 				!slices.ContainsFunc(s.stored().Rules, func(line string) bool { return strings.HasPrefix(line, e.Text+" comment ") }) {
 				t.Errorf("somebody has made %q close a port, and it is gone", e.Text)
+			}
+		}
+		// Whatever the panel changes, each half goes on logging as somebody has set it.
+		now, err := s.ufwRules(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range wanted {
+			for _, ipv6 := range r.Families() {
+				ours := func(u firewall.Rule) bool { return u.Is(r) && u.In(ipv6) > 0 && (u.Own || u.Left) }
+				i, j := slices.IndexFunc(was.All, ours), slices.IndexFunc(now.All, ours)
+				if i >= 0 && j >= 0 && was.All[i].Log != now.All[j].Log {
+					t.Errorf("%s, %s: it logged %q and logs %q", describeRule(r), api.AddressKind(ipv6), was.All[i].Log, now.All[j].Log)
+				}
 			}
 		}
 		// What was added and removed is what makes the difference: a change without any does nothing.
