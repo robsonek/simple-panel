@@ -178,7 +178,7 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.renderBlock(w, "sites_show", "server-state", view)
+	return s.renderBlock(w, r, "sites_show", "server-state", view)
 }
 
 func (s *server) overviewOf(w http.ResponseWriter, r *http.Request, site store.Site) (view siteOverview, err error) {
@@ -528,7 +528,7 @@ func (s *server) cronRow(r *http.Request, site store.Site, row *overviewRow) err
 		row.add(true, isBad, tab.Off)
 	}
 	if tab.Problem != "" {
-		row.add(true, isBad, texts.Verbatim(sentenceEnd(oneLine(tab.Problem))))
+		row.add(true, isBad, texts.OnlyEnglish(sentenceEnd(oneLine(tab.Problem))))
 	}
 	row.add(tab.Unknown != nil, isUnknown, tab.Unknown)
 	row.lastJob(tab.Failed)
@@ -631,7 +631,7 @@ func (s *server) sshRow(r *http.Request, site store.Site, row *overviewRow) erro
 	}
 	row.lastJob(tab.Failed)
 	if tab.Problem != "" {
-		row.add(true, isBad, texts.Verbatim(tab.Problem))
+		row.add(true, isBad, texts.OnlyEnglish(tab.Problem))
 	}
 	row.add(tab.Missing, isBad, texts.Of("sites_ssh.missing"))
 	row.add(tab.Disabled, isOdd, texts.Of("sites_ssh.disabled"))
@@ -664,7 +664,7 @@ func (s *server) networkRow(r *http.Request, site store.Site, row *overviewRow) 
 	row.label(how, now.statusLabel, says...)
 	for _, reason := range []string{now.Reason, now.Warning} {
 		if reason != "" {
-			row.add(true, isOdd, texts.Verbatim(reason))
+			row.add(true, isOdd, texts.OnlyEnglish(reason))
 		}
 	}
 	if answer != nil && now.Differs {

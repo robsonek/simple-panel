@@ -169,7 +169,7 @@ func (s *server) siteAccessNow(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.renderBlock(w, "sites_access", "access-now", s.accessOf(r, site, false))
+	return s.renderBlock(w, r, "sites_access", "access-now", s.accessOf(r, site, false))
 }
 
 func plain(entries []string) []texts.Text {

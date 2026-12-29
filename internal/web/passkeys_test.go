@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -519,7 +520,7 @@ func TestAPasskeyConfirms(t *testing.T) {
 	}
 	refused("the page with the new question", http.StatusConflict, action, with(form, confirmPasskeyField, askQuestion))
 	// He lies about what he has read, and signs the former one.
-	refused("the former question", http.StatusUnprocessableEntity, action, with(signed, readField, questionID(question)))
+	refused("the former question", http.StatusUnprocessableEntity, action, with(signed, readField, questionID(texts.English(), question)))
 	question = "It deletes everything."
 	refused("afterwards", http.StatusUnprocessableEntity, action, signed)
 
@@ -598,14 +599,19 @@ func TestAQuestionBringsWhatIsToBeSigned(t *testing.T) {
 }
 
 func TestWhatIsSigned(t *testing.T) {
-	request := func(pattern, address, form string) *http.Request {
+	inLanguage := func(language *texts.Language, pattern, address, form string) *http.Request {
 		r := httptest.NewRequest("POST", address, nil)
+		r = r.WithContext(context.WithValue(r.Context(), visitKey{}, &visit{spoken: &spoken{Language: language}}))
 		r.Pattern = pattern
 		r.PostForm, _ = url.ParseQuery(form)
 		return r
 	}
+	request := func(pattern, address, form string) *http.Request {
+		return inLanguage(texts.English(), pattern, address, form)
+	}
 	seen := map[string]string{}
 	for name, parts := range map[string][]string{
+		"another language": signedRequest(inLanguage(anotherLanguage(t), "POST /a", "/a?b=1", "c=1"), "Delete", "It."),
 		"the first":        signedRequest(request("POST /a", "/a?b=1", "c=1"), "Delete", "It."),
 		"another route":    signedRequest(request("POST /{a}", "/a?b=1", "c=1"), "Delete", "It."),
 		"another address":  signedRequest(request("POST /a", "/a?b=2", "c=1"), "Delete", "It."),

@@ -137,13 +137,13 @@ func (f *cronForm) fill(job *api.CronJob) bool {
 	case schedule == "":
 		f.Errors["schedule"] = texts.Of("sites_cron.schedule_missing")
 	case err != nil:
-		f.Errors["schedule"] = texts.Verbatim(sentence(err))
+		f.Errors["schedule"] = texts.OnlyEnglish(sentence(err))
 	}
 	switch err := ident.CheckCronCommand(f.Command); {
 	case f.Command == "":
 		f.Errors["command"] = texts.Of("sites_cron.command_missing")
 	case err != nil:
-		f.Errors["command"] = texts.Verbatim(sentence(err))
+		f.Errors["command"] = texts.OnlyEnglish(sentence(err))
 	}
 	if len(f.Errors) > 0 {
 		return false
@@ -587,5 +587,5 @@ func (s *server) cronOutputBlock(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.renderBlock(w, "sites_cron_output", "cron-output", s.cronOutputOf(r, site, job))
+	return s.renderBlock(w, r, "sites_cron_output", "cron-output", s.cronOutputOf(r, site, job))
 }

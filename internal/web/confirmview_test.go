@@ -35,7 +35,7 @@ func TestEveryActionHasItsTitle(t *testing.T) {
 // What a code or a passkey confirms is what somebody has read, letter by letter, and its name stays English in the audit log.
 func TestAQuestionInAnotherLanguage(t *testing.T) {
 	p, b := withPasskey(t)
-	p.pages = loadPages(p.static, anotherLanguage(t))
+	p.speaks(anotherLanguage(t))
 	const said = "It deletes \"a\" & <b>all</b>:  two  spaces, and **stars**."
 	question, done := said, 0
 	p.handle("POST /test/delete", func(w http.ResponseWriter, _ *http.Request) error {
@@ -61,7 +61,7 @@ func TestAQuestionInAnotherLanguage(t *testing.T) {
 		wantText(t, what, page, wants...)
 	}
 	page := p.post("/test/delete")
-	if got := shown(page); got != said || page.inputs().Get(readField) != questionID(said) {
+	if got := shown(page); got != said || page.inputs().Get(readField) != questionID(anotherLanguage(t), said) {
 		t.Errorf("shown is %q with the ID %s, want %q", got, page.inputs().Get(readField), said)
 	}
 	if !strings.Contains(page.body, `class="btn btn-danger"`) {
@@ -96,7 +96,7 @@ func TestAQuestionInAnotherLanguage(t *testing.T) {
 // Every error that the panel shows by itself, and the frame around it.
 func TestErrorsInAnotherLanguage(t *testing.T) {
 	p := signedIn(t)
-	p.pages = loadPages(p.static, anotherLanguage(t))
+	p.speaks(anotherLanguage(t))
 	full := &store.FullError{Err: errors.New("x")}
 	p.handle("GET /test/full", func(http.ResponseWriter, *http.Request) error { return full })
 	p.handle("GET /test/broken", func(http.ResponseWriter, *http.Request) error { return errors.New("x") })

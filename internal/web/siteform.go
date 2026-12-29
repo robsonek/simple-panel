@@ -196,7 +196,7 @@ func (f *siteForm) fill(spec *api.SiteSpec) bool {
 }
 
 // ruleOf says what is wrong with a value, in the words of package ident, which are English in every language.
-func ruleOf(err error) texts.Text { return texts.Verbatim(sentence(err)) }
+func ruleOf(err error) texts.Text { return texts.OnlyEnglish(sentence(err)) }
 
 // noteDifferences notes at each field what typed has there instead, or in Hidden if
 // the form shows the field only for another kind. It leaves out the fields that do not

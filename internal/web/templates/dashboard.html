@@ -100,7 +100,7 @@
     <h2 id="jobs-title">{{text "dashboard.last_jobs"}}</h2>
     <ul class="rows">
       {{range .Jobs -}}
-      <li><div class="row-line"><a href="/jobs/{{.ID}}">{{.Title}}</a> <span class="fact">{{template "job-status" .Status}} <span class="quiet">{{template "time" .CreatedAt}}, {{with .Actor}}{{.}}{{else}}{{text "jobs.panel"}}{{end}}</span></span></div></li>
+      <li><div class="row-line"><a href="/jobs/{{.ID}}">{{say (english .Title)}}</a> <span class="fact">{{template "job-status" .Status}} <span class="quiet">{{template "time" .CreatedAt}}, {{with .Actor}}{{.}}{{else}}{{text "jobs.panel"}}{{end}}</span></span></div></li>
       {{end -}}
     </ul>
     <p class="mb-0 mt-3"><a href="/jobs">{{text "dashboard.all_jobs"}}</a></p>

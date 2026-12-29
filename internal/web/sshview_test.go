@@ -340,7 +340,7 @@ func TestTheTabSSHInAnotherLanguage(t *testing.T) {
 			})
 		}
 		tt.change(p, p.site())
-		p.pages = loadPages(p.static, anotherLanguage(t))
+		p.speaks(anotherLanguage(t))
 		pages := []response{p.get(path)}
 		if pages[0].StatusCode != 200 {
 			t.Errorf("%s: %d", name, pages[0].StatusCode)
@@ -356,7 +356,7 @@ func TestTheTabSSHInAnotherLanguage(t *testing.T) {
 			}
 		}
 		for _, page := range pages {
-			if found := englishOn(page, "Set:", "a.example", "robot", "Robot", "ED25519", "UTC", site.Spec.User.String(), "Laravel", keyOfOla, numberedKey(t, 0).Key.String()); len(found) > 0 {
+			if found := englishOn(page, "Set", "a.example", "robot", "Robot", "ED25519", "UTC", site.Spec.User.String(), "Laravel", keyOfOla, numberedKey(t, 0).Key.String()); len(found) > 0 {
 				t.Errorf("%s, in English: %q", name, found)
 			}
 		}

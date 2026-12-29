@@ -135,7 +135,7 @@ func TestNoFormOpensWhatTheServerKeepsClosed(t *testing.T) {
 // Whatever forgets to ask does nothing at all, so it cannot be released like that.
 func TestSettingsThatNobodyHasAskedAboutAreNotStored(t *testing.T) {
 	p := newNetworkPanel(t)
-	r := httptest.NewRequestWithContext(context.WithValue(t.Context(), visitKey{}, &visit{session: p.session()}), "POST", "/", nil)
+	r := httptest.NewRequestWithContext(context.WithValue(t.Context(), visitKey{}, &visit{session: p.session(), spoken: p.languages[0].ready()}), "POST", "/", nil)
 	r.PostForm = url.Values{"version": {p.version()}}
 	jobs := p.jobs()
 	if _, err := p.updateSite(r, p.site(), nil, "x"); !errors.Is(err, store.ErrSiteBusy) || p.jobs() != jobs {

@@ -39,6 +39,9 @@ type Deps struct {
 	// Now is what the pages take for the present, for example to warn of a certificate that ends
 	// soon. It is time.Now if it is nil: only the demo on the site of the documentation stands still.
 	Now func() time.Time
+
+	// UnfinishedLanguages are the tags of languages that are offered although they are not finished, for a trial.
+	UnfinishedLanguages []string
 }
 
 // New returns the handler of the whole panel.
@@ -56,12 +59,13 @@ func New(d Deps) (handler http.Handler, finish func()) {
 
 type server struct {
 	Deps
-	failedLogins *log.Logger
-	refusals     *refusals
-	said         saidOnce      // what the next page of a session says, see sayOnce
-	authTimeout  time.Duration // for a request that checks or sets a password
-	agentTimeout time.Duration // for a page that asks the agent something
-	agentRoom    chan struct{} // for as many questions to the agent as there can be at once; nil is no limit
+	failedLogins    *log.Logger
+	refusals        *refusals
+	languageChanges languageChanges
+	said            saidOnce      // what the next page of a session says, see sayOnce
+	authTimeout     time.Duration // for a request that checks or sets a password
+	agentTimeout    time.Duration // for a page that asks the agent something
+	agentRoom       chan struct{} // for as many questions to the agent as there can be at once; nil is no limit
 	// for a form that waits for a password from the agent, see secretFromAgent
 	databaseTimeout time.Duration
 	networkTimeout  time.Duration // for what a site reaches, which no page waits for
@@ -71,7 +75,8 @@ type server struct {
 	backupTimeout  time.Duration // for the question before a site is brought back, which needs its backup
 	now            func() time.Time
 	static         *staticFiles
-	pages          pages
+	languages      []offer  // English first
+	inEnglish      sync.Map // the pages that could not be written in a language, by "LANGUAGE PAGE", so that the log says it once
 	routes         []route
 	mux            *http.ServeMux
 	handler        http.Handler // the mux behind the check for requests from other sites
@@ -99,7 +104,11 @@ func newServer(d Deps) *server {
 		s.now = d.Now
 	}
 	s.refusals = &refusals{period: refusalPeriod, write: s.writeAudit}
-	s.pages = loadPages(s.static, texts.English())
+	choices, err := texts.Choices()
+	if err != nil { // which must not keep the panel from starting
+		d.Log.Error("a language of the panel is left out", "error", err)
+	}
+	s.languages = offers(s.static, choices, d.UnfinishedLanguages, d.Log)
 
 	csrf := http.NewCrossOriginProtection()
 	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -107,7 +116,7 @@ func newServer(d Deps) *server {
 	}))
 	s.handler = csrf.Handler(s.mux)
 
-	s.handle("GET /static/", s.serveStatic, public)
+	s.handle("GET /static/", s.serveStatic, public, wordless)
 	s.handle("GET /login", s.loginPage, public)
 	s.handle("POST /login", s.login, public)
 	s.handle("POST /login/passkey/begin", s.beginPasskeyLogin, public)
@@ -233,6 +242,7 @@ func newServer(d Deps) *server {
 	s.handle("GET /docs/{name}", s.docsPage)
 	s.handle("GET /account", s.accountPage)
 	s.handle("POST /account/password", s.changePassword)
+	s.handle("POST /account/language", s.changeLanguage)
 	s.handle("POST /account/passkeys", s.addPasskey)
 	s.handle("POST /account/passkeys/new", s.createPasskey)
 	s.handle("POST /account/passkeys/{id}/remove", s.removePasskey, destructive("Remove the passkey"), prepared(s.preparePasskeyRemoval))
@@ -249,6 +259,7 @@ type route struct {
 	pattern     string // for http.ServeMux
 	public      bool
 	automatic   bool     // pages ask for it by themselves
+	wordless    bool     // the answer has no language
 	destructive string   // what the user has to confirm with a code, empty if nothing
 	asks        string   // what he has to confirm without one, empty if nothing
 	unechoed    []string // fields that the confirmation page must not repeat
@@ -261,6 +272,9 @@ type routeOption func(*route)
 
 // public makes a route available without a session.
 func public(rt *route) { rt.public = true }
+
+// wordless marks a route whose answer is the same in every language. An error of it has one, see server.fail.
+func wordless(rt *route) { rt.wordless = true }
 
 // largeForm lets the requests to a route have more than maxBody bytes. nginx has a
 // limit as well, see panel.conf.
@@ -355,6 +369,9 @@ func (s *server) serve(rt route, h handler, w http.ResponseWriter, r *http.Reque
 			return err
 		}
 		visitOf(r).session = session
+	}
+	if !rt.wordless {
+		s.speak(r)
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, rt.maxBody)
 	if err := parseForm(r); err != nil {
