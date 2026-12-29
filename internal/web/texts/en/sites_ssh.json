@@ -3,7 +3,7 @@
   "job_failed": "**{title}: this job has failed.**",
   "job_cut_off": "**{title}: this job was cut off.**",
   "maybe_earlier": "The server may still let in earlier keys.",
-  "missing": "The server does not have all of these keys.",
+  "missing": "The server does not have all SSH keys that the panel lists.",
   "apply": "Apply the SSH keys again",
   "applying": "The SSH keys are being changed on the server. Until that has ended, a key that you have deleted can still let somebody in.",
   "disabled": "The site is disabled, but its SSH keys still count: they let people in, and open sessions and tunnels to MariaDB go on. To end that, delete the keys.",

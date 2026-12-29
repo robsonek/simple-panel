@@ -8,19 +8,19 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // What the cron jobs, the SSH keys, the instances of Redis and the programs of a site have in common: all are
 // lists that are changed apart from the site, see store.Applied.
 
-// listLock says why a list of a site, named by what, cannot be changed, or
-// returns "".
-func (s *server) listLock(r *http.Request, site store.Site, what string) string {
+// listLock says why a list of a site cannot be changed, or returns nil.
+func (s *server) listLock(r *http.Request, site store.Site) texts.Text {
 	if site.Job.Op == api.OpSiteDelete && site.Status() == store.SiteWorking {
-		return "The site is being deleted, so its " + what + " cannot be changed any more."
+		return texts.Of("site_blocks.locked_deleted")
 	}
 	if site.Restored() && site.Status() == store.SiteWorking {
-		return "The site is being restored, so its " + what + " cannot be changed now."
+		return texts.Of("site_blocks.locked_restored")
 	}
 	return s.lockReason(r.Context(), site)
 }

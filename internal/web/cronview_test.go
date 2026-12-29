@@ -38,7 +38,7 @@ func cronDoubts() (next, run map[reflect.Type]map[string]map[string]func(*cronPa
 	last := func(change func(*api.CronRun)) func(*cronPanel) {
 		return func(p *cronPanel) { change(p.cronState.Jobs[0].Last) }
 	}
-	const lacking = "Some of these jobs are not on the server as they are here. Apply the cron jobs again"
+	const lacking = "Some cron jobs are not on the server as the panel lists them. Apply the cron jobs again"
 	const another = "next time not certain Succeeded 23 Dec 2026, 10:00 CET, took 5 s Warning: The server has another version of this job. Schedule: "
 	next = map[reflect.Type]map[string]cases{
 		reflect.TypeFor[api.CronStatus](): {
@@ -523,7 +523,7 @@ func TestTheTabCronOfASiteThatIsBeingDeleted(t *testing.T) {
 	}
 	for page, want := range pages {
 		res := p.get(page)
-		wantText(t, page, res, "The site is being deleted, so its cron jobs cannot be changed any more.")
+		wantText(t, page, res, "The site is being deleted, so nothing about it can be changed any more.")
 		if open, disabled := fieldsets(res); disabled != want || open > 0 {
 			t.Errorf("%s: %d open and %d disabled", page, open, disabled)
 		}
@@ -678,7 +678,7 @@ func TestTheTabCronWhileTheSiteIsNotAsThePanelHasIt(t *testing.T) {
 			}
 		}
 	}
-	wantText(t, "waits, and more", p.get(path), "Some of these jobs are not on the server as they are here.", "x was changed", "Apply the cron jobs again", "Command: other")
+	wantText(t, "waits, and more", p.get(path), "Some cron jobs are not on the server as the panel lists them.", "x was changed", "Apply the cron jobs again", "Command: other")
 	p.finish(store.JobFailed, "no")
 	p.cronState.Drift = nil
 	wantText(t, "has failed", p.get(path), why)

@@ -59,7 +59,7 @@ func TestTheTabSSHIsNotCalmWithoutProof(t *testing.T) {
 		"Keys": {
 			{state(func(s *api.SSHKeysStatus) { s.Keys = append(s.Keys, api.PresentKey{ID: "SHA256:other", Name: "robot"}) }),
 				"The panel does not know one of these keys", "The panel does not know one of these keys"},
-			{state(func(s *api.SSHKeysStatus) { s.Keys = nil }), "", "The server does not have all of these keys"},
+			{state(func(s *api.SSHKeysStatus) { s.Keys = nil }), "", "The server does not have all SSH keys that the panel lists"},
 		},
 		"Closed": {{state(func(s *api.SSHKeysStatus) { s.Closed = false }), "The panel has no SSH key of this site.", ""}},
 		"Problem": {{state(func(s *api.SSHKeysStatus) { s.Closed, s.Problem = false, "sshd may not have read it" }),
@@ -356,13 +356,7 @@ func TestTheTabSSHInAnotherLanguage(t *testing.T) {
 			}
 		}
 		for _, page := range pages {
-			// The header of a site has not moved yet, but for what it says about a form.
-			_, content, _ := strings.Cut(page.body, `aria-label="Pages of this site"`)
-			_, content, _ = strings.Cut(content, `</nav>`)
-			if strings.Contains(content, "this job has not ended yet") {
-				_, content, _ = strings.Cut(content, "Show progress</a>\n</div>")
-			}
-			if found := englishOn(response{body: content}, "a.example", "robot", "Robot", "ED25519", "UTC", site.Spec.User.String(), "Laravel", keyOfOla, numberedKey(t, 0).Key.String()); content == "" || len(found) > 0 {
+			if found := englishOn(siteContent(page), "Set:", "a.example", "robot", "Robot", "ED25519", "UTC", site.Spec.User.String(), "Laravel", keyOfOla, numberedKey(t, 0).Key.String()); len(found) > 0 {
 				t.Errorf("%s, in English: %q", name, found)
 			}
 		}
@@ -467,7 +461,7 @@ func TestTheRowsOfTheTabSSH(t *testing.T) {
 	if strings.Count(locked.body, "<fieldset disabled>") != strings.Count(locked.body, "<fieldset") || !strings.Contains(locked.body, "<fieldset disabled>") {
 		t.Errorf("locked: %s", locked.body)
 	}
-	wantText(t, "locked", locked, "The site is being deleted, so its SSH keys cannot be changed any more.")
+	wantText(t, "locked", locked, "The site is being deleted, so nothing about it can be changed any more.")
 }
 
 // What applying the keys again does depends on what is left from before, and on what the server has besides.

@@ -14,6 +14,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // accessServer is an accessPanel whose agent has settings of its own.
@@ -376,20 +377,13 @@ func TestTheTabAccessInAnotherLanguage(t *testing.T) {
 		}
 		for _, page := range pages {
 			content := page.body
-			if _, tab, ok := strings.Cut(content, `aria-label="Pages of this site"`); ok {
-				// The header of a site has not moved yet, but for what it says about a form.
-				_, content, _ = strings.Cut(tab, `</nav>`)
-				if job := `Show progress</a>`; strings.Contains(content, job) {
-					_, content, _ = strings.Cut(content, job)
-				}
-			}
 			// What a form opens is a question, and those have not moved yet.
 			if before, after, ok := strings.Cut(content, "<div class=\"alert alert-warning\" role=\"status\" data-question>"); ok {
 				_, after, _ = strings.Cut(after, "</div>")
 				content = before + after
 			}
 			// What the rules for an address, a redirect and a name say is the same everywhere in the panel, and English.
-			if found := englishOn(response{body: content}, "www.a.example", "a.example", "robot", "Robot", "http", "HTTP", "Cloudflare"); content == "" || len(found) > 0 {
+			if found := englishOn(response{body: content}, "Change the access settings of a.example", "Set:", "www.a.example", "a.example", "robot", "Robot", "http", "HTTP", "Cloudflare"); content == "" || len(found) > 0 {
 				if !slices.ContainsFunc(found, func(text string) bool { return strings.Contains(text, "user name must have") }) || len(found) > 1 {
 					t.Errorf("%s, in English: %q", name, found)
 				}
@@ -510,7 +504,7 @@ func TestTheFormsOfTheTabAccess(t *testing.T) {
 		p.agentHas(func() { p.gone, p.applied = true, nil }) // so whatever is saved would create an empty site
 		locked := p.get(p.path)
 		disabled("the server lost the site", locked)
-		if reason := p.lockReason(t.Context(), p.site()); reason == "" || !strings.Contains(locked.text(), reason) {
+		if reason := p.lockReason(t.Context(), p.site()); reason == nil || !strings.Contains(locked.text(), texts.InEnglish(reason)) {
 			t.Errorf("no reason %q: %s", reason, locked.text())
 		}
 	}
