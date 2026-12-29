@@ -86,7 +86,7 @@ func TestLinksOfTheRepositoryLeadSomewhere(t *testing.T) {
 		}
 		anchors[name] = page.anchors
 	}
-	link := regexp.MustCompile(`\]\(([^)\s]+)\)`)
+	link := regexp.MustCompile(`(?:\]\(|\bsrc(?:set)?=")([^)\s"]+)[)"]`) // or a picture of the README, which has one for each theme
 	for _, file := range []string{"../../README.md", "../../CONTRIBUTING.md", "../../SECURITY.md", "../../docs/releasing.md", "../../docs/translating.md"} {
 		content, err := os.ReadFile(file)
 		if err != nil {

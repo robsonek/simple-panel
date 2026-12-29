@@ -1,43 +1,49 @@
-# simple-panel
+# SimplePanel
 
 A small hosting control panel for **Debian 13**. It turns a clean server into one that hosts PHP sites, static sites and reverse proxies, each of them isolated from the others, and that you manage in the browser.
 
 **[Try the demo in your browser](https://robsonek.github.io/simple-panel/docs/demo/index.html)** · [Documentation](https://robsonek.github.io/simple-panel/docs/) · [Installation](#installation)
 
-![The dashboard of SimplePanel](docs/images/dashboard.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+  <img alt="The dashboard of SimplePanel" src="docs/images/dashboard-light.png">
+</picture>
 
-![The page of a site, with the state of its PHP, certificate, databases, network and backups](docs/images/site.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/site-dark.png">
+  <img alt="The page of a site, with the state of its PHP, certificate, databases, network and backups" src="docs/images/site-light.png">
+</picture>
 
 ## What it does
 
 - **Sites:** PHP (with settings that suit WordPress or Laravel), static files or a reverse proxy, with aliases, redirects, HTTP/3, a password for visitors, blocked addresses, and a switch that lets only Cloudflare connect.
 - **Network:** a new site reaches the internet, its databases and the websites here, and nothing else on the server or in your private network until you allow it.
-- **PHP:** several versions side by side, one chosen for each site, with its own limits.
+- **PHP:** versions 7.4 and 8.0 to 8.6 side by side, one chosen for each site, with its own limits. The panel says until when PHP itself supports each of them.
 - **Deployments** without an interruption, for example with Deployer: a site reloads its own PHP, and lets running requests end.
 - **Certificates:** from Let's Encrypt, ordered and renewed automatically, or your own.
 - **Databases:** MariaDB, with databases and users that belong to a site.
 - **Redis:** one or two for each site, for its cache and for its queue and sessions, which no other site reaches.
 - **Programs that run all the time,** such as Laravel Horizon or a queue worker: they survive crashes and restarts, get the new code after a deployment, which can also pause them, and finish their job first.
 - **Cron jobs** with their last output, **SSH and SFTP** for each site, with keys and never with a password, and **logs** of nginx, PHP and cron.
-- **Backups:** encrypted, every day, on the server and at S3 or SFTP, and one of each week and month for longer if you like. You restore a site, only its files or only its databases, or all sites on a new server.
+- **Backups:** encrypted, every day, on the server and, once you have added a place, at S3 or SFTP. You can keep one of each week and month for longer. You restore a site, only its files or only its databases, or all sites on a new server.
 - **Disk space:** what each site and the backups take, and a warning before a disk is full.
 - **Mails when something needs you,** through any mail provider, and one more when it is over.
-- **Signing in** with a password and a code, or with a passkey: your fingerprint, your face or the PIN of your device.
+- **Signing in** with a password and a code, or with a passkey: your fingerprint, your face or the PIN of your device. If you like, only some addresses reach the panel, or nginx asks for another password first.
 - **Firewall**, services, pending updates, a restart of the server, and an audit log of who has done what.
 
-Packages come from the projects themselves: PHP from [Sury](https://deb.sury.org), nginx from [nginx.org](https://nginx.org), MariaDB from [mariadb.org](https://mariadb.org), Redis from [packages.redis.io](https://packages.redis.io) once a site wants it, the rest from Debian. Security updates are installed automatically and do not wait for a release of the panel.
+Packages come from the projects themselves: PHP from [packages.sury.org](https://packages.sury.org/php/), nginx from [nginx.org](https://nginx.org), MariaDB from [mariadb.org](https://mariadb.org), Redis from [packages.redis.io](https://packages.redis.io) once a site wants it, the rest from Debian. Updates are installed by themselves every day, also those of the panel, and a security update of the others does not wait for a new version of it.
 
-It does **not** do mail, DNS, a file manager, phpMyAdmin or accounts for customers. Everybody who can log in to the panel is an administrator of the whole server. The panel is in English, Brazilian Portuguese, French, German, Italian, Polish and Spanish, and its documentation in English and Polish.
+It does **not** do mail, DNS, a file manager, phpMyAdmin or accounts for customers. Everybody who can sign in to the panel is an administrator of the whole panel. The panel is in English, Brazilian Portuguese, French, German, Italian, Polish and Spanish, and its documentation in English and Polish.
 
 ## Installation
 
-You need a clean Debian 13 on a virtual or physical machine, amd64 or arm64, with at least 2 GB of memory, and your public SSH key. Run this on the server:
+You need a clean Debian 13 on a virtual or physical machine and not in a container, amd64 or arm64, with at least 2 GB of memory, and your public SSH key. Run this on the server:
 
 ```sh
 curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
 ```
 
-If you are root there, `| bash` is enough, and a small Debian needs `apt install curl` first. It asks for a domain for the panel, if you have one, an e-mail address for Let's Encrypt and your key. At the end it shows what you need to log in, and the recovery key of the backups. Save all of it at once, because it is not shown again. [Installation](https://robsonek.github.io/simple-panel/docs/installation.html) has the details, and the two steps that make the server safe afterwards.
+If you are root there, `| bash` is enough, and a small Debian needs `apt install curl` first. It asks for a domain for the panel, if you have one, an e-mail address for Let's Encrypt and your key. At the end it shows the address of the panel, a link with which you create your account, how you log in over SSH from then on, and the recovery key of the backups. Save all of it at once, because it is not shown again. [Installation](https://robsonek.github.io/simple-panel/docs/installation.html) has the details, and the two steps that make the server safe afterwards.
 
 ## Documentation
 
@@ -56,9 +62,9 @@ To report a security problem, use [a private report](https://github.com/robsonek
 You need Go and, for the tests, `shellcheck`. There is no npm and no build of a frontend.
 
 ```sh
-make check             # formatting, tests and known vulnerabilities, the same as in CI
+make check             # formatting, linters, tests and known vulnerabilities
 make deb ARCH=amd64    # dist/simple-panel_VERSION_amd64.deb
-make docs              # the documentation as a site, in dist/docs
+make docs              # the documentation as a site, with a demo of the panel, in dist/docs
 ```
 
 Copy the package to a clean Debian 13, then run:
@@ -70,19 +76,7 @@ sudo simple-panel setup
 
 Such an installation gets updates of everything except the panel itself: for a new version, build and install the package again.
 
-Tests that change a whole server run in disposable virtual machines with [Lima](https://lima-vm.io) (`make vm-base vm-base-web`, then `make vm-test RUN=TestName`). The machines have the processor of your computer: arm64 on a Mac, amd64 or arm64 (not tried) on Linux. On Linux, Lima needs QEMU and KVM: on Debian the packages `qemu-system-x86` (`qemu-system-arm` on arm64), `qemu-utils` and `ovmf` (`qemu-efi-aarch64`), and your user in the group `kvm`.
-
-All of these tests run at GitHub with `gh workflow run vm.yml`, or in a fork by a push to a branch `vm/NAME`. It takes about half an hour.
-
-Before a release, run `make vm-release-security JOBS=2`. It needs Lima, Docker and GnuPG, and tests a fresh installation, the isolation of sites, the privileges of services, recovery on another machine, and the upgrade from the newest release. The release script runs it again before it signs. See [the release checks](docs/releasing.md#security-checks-before-signing).
-
-The other lists go deeper into one subject each, and nothing runs them for you. Run `make vm-security JOBS=2` to check the agent's socket, site isolation, resource limits and the effects of a crash or restore on another site. This also checks reusing a domain after deletion and MariaDB grants after a restore. It uses the same Lima bases as `make vm-test`.
-
-Run `make vm-panel-security JOBS=2` to check installation and upgrades, firewall rules across a reboot, sign-in through nginx, account recovery and certificate renewal for the panel and sites. This also needs Docker and GnuPG. It uses temporary signing keys, a local package repository and a test certificate authority.
-
-Run `make vm-data-security JOBS=2` to check interrupted restores, S3 failures, database locks, network rules after a reboot and changes in the panel, TLS key permissions, backup notifications and log rotation. The tests use local S3, SMTP and certificate services in disposable machines.
-
-[Contributing](CONTRIBUTING.md) says how to report a mistake and how to propose a change. For developers, there are also [the architecture and the rules of the code](CLAUDE.md), [how a release is published](docs/releasing.md) and [how the panel is translated](docs/translating.md).
+[Contributing](CONTRIBUTING.md) says how to report a mistake, how to propose a change, and how to run the tests that change a whole server. For developers, there are also [the architecture and the rules of the code](CLAUDE.md), [how a release is published](docs/releasing.md) and [how the panel is translated](docs/translating.md).
 
 ## License
 
