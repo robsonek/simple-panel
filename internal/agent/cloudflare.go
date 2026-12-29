@@ -24,7 +24,7 @@ import (
 // is, and to tell who comes past it. Both files are written together.
 const (
 	cloudflareRanges = nginxDir + "/cloudflare-ranges.conf" // within geo
-	cloudflareTrust  = nginxDir + "/cloudflare-trust.conf"  // within the server of a site, and of the panel
+	cloudflareTrust  = nginxDir + "/cloudflare-trust.conf"  // within the server of a site
 
 	// cloudflareList is the list that was fetched last.
 	cloudflareList = stateDir + "/cloudflare.json"

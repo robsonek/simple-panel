@@ -34,16 +34,16 @@ func (h *host) field(label string) string {
 	return m[1]
 }
 
-// It can read everything, which somebody may not know.
-func TestTheSetupSaysThatThePanelIsProxied(t *testing.T) {
+// Behind that proxy, one stranger can have everybody blocked.
+func TestTheNameOfThePanelMustNotBeProxied(t *testing.T) {
 	for address, want := range map[string]string{
-		"203.0.113.7": "",
-		"104.16.0.1":  "panel.example.com leads to the proxy of Cloudflare, which can read all that you send to the panel",
+		"203.0.113.7": "If the DNS of panel.example.com is at Cloudflare, leave its proxy off",
+		"104.16.0.1":  "Warning: panel.example.com leads to the proxy of Cloudflare",
 	} {
 		h := newHost(t)
 		h.dns = map[string][]netip.Addr{"panel.example.com": {netip.MustParseAddr(address)}}
 		h.mustSetup(answers())
-		if out := h.out.String(); !strings.Contains(out, want) || strings.Contains(out, "Cloudflare") != (want != "") {
+		if out := h.out.String(); !strings.Contains(out, want) || strings.Count(out, "Cloudflare") < 1 {
 			t.Errorf("%s: no %q in\n%s", address, want, out)
 		}
 	}
