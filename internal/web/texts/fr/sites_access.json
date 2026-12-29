@@ -125,7 +125,7 @@
   "then_is": "Ce qu’il est alors : {kind}. Ses visiteurs voient ce qui est dans {dir}.",
   "then_names": "Ses noms sont alors : {names}.",
   "then_network_open": "Sur le réseau, il a alors accès à tout sur ce serveur et dans ses réseaux privés, et quiconque le pirate également.",
-  "then_network": "Sur le réseau, il a alors aussi accès à {exceptions}.",
+  "then_network": "Sur le réseau, il peut alors aussi joindre {exceptions}.",
   "then_everybody": "Tout le monde sur internet peut alors accéder au site. Aucun mot de passe n’est demandé.",
   "then_cloudflare": "Quiconque vient via Cloudflare peut alors accéder au site. Aucun mot de passe n’est demandé.",
   "then_password": "Quiconque connaît le mot de passe du nom d’utilisateur {user} peut alors accéder au site, directement et pas seulement via Cloudflare.",
