@@ -153,9 +153,13 @@ func TestSiteReloadServesTheNewRelease(t *testing.T) {
 	release("1", "true")
 	eventually(t, "the first release", func() bool { return page() == "release 1 1/lib.php,1/public/index.php" })
 	release("2", "true")
-	if got := page(); got != "release 2 1/lib.php,1/public/index.php,2/lib.php,2/public/index.php" {
+	if got := page(); !strings.HasPrefix(got, "release 2 ") {
 		t.Errorf("without a reload: %s", got)
 	}
+	// The OPcache takes a file only once it is two seconds old, so one of them can come later than the other.
+	eventually(t, "both releases, without a reload", func() bool {
+		return page() == "release 2 1/lib.php,1/public/index.php,2/lib.php,2/public/index.php"
+	})
 	// After the switch, after a rollback, and from everywhere the user of the site is at home.
 	const second, first = "release 2 2/lib.php,2/public/index.php", "release 1 1/lib.php,1/public/index.php"
 	if out, code := release("2", "simple-panel site reload"); code != 0 || out != reloaded {
