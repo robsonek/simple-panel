@@ -132,11 +132,11 @@ func TestASiteIsTurnedOffWithoutAQuestion(t *testing.T) {
 		fields []string
 		says   string
 	}{
-		"php.example":     {nil, "and PHP, the cron jobs and the programs of the site stop. That happens at once. SSH goes on: its keys still let people in."},
+		"php.example":     {nil, "and PHP, the cron jobs and the programs of the site stop. Saving does that without another question. SSH goes on: its keys still let people in."},
 		"wp.example":      {[]string{"kind", "wordpress"}, "and PHP, the cron jobs and the programs of the site stop."},
 		"laravel.example": {[]string{"kind", "laravel"}, "and PHP, the cron jobs and the programs of the site stop."},
-		"static.example":  {[]string{"kind", "static"}, "status 503), and the cron jobs of the site stop. That happens at once. SSH goes on:"},
-		"proxy.example":   {[]string{"kind", "proxy", "proxy", "http://127.0.0.1:3000"}, "status 503), and the cron jobs of the site stop. That happens at once. The application goes on, and so does SSH:"},
+		"static.example":  {[]string{"kind", "static"}, "status 503), and the cron jobs of the site stop. Saving does that without another question. SSH goes on:"},
+		"proxy.example":   {[]string{"kind", "proxy", "proxy", "http://127.0.0.1:3000"}, "status 503), and the cron jobs of the site stop. Saving does that without another question. The application goes on, and so does SSH:"},
 	} {
 		site := p.activeSite(name, tt.fields...)
 		path := sitePath(site) + "/settings"

@@ -8,9 +8,9 @@
   "availability": "Availability",
   "enabled": "The site is enabled",
   "off_only": "You can still turn the site off.",
-  "off": "Without the tick, every request gets an error (status 503), and PHP, the cron jobs and the programs of the site stop. That happens at once. SSH goes on: [its keys](ssh) still let people in.",
-  "off_static": "Without the tick, every request gets an error (status 503), and the cron jobs of the site stop. That happens at once. SSH goes on: [its keys](ssh) still let people in.",
-  "off_proxy": "Without the tick, every request gets an error (status 503), and the cron jobs of the site stop. That happens at once. The application goes on, and so does SSH: [its keys](ssh) still let people in.",
+  "off": "Without the tick, every request gets an error (status 503), and PHP, the cron jobs and the programs of the site stop. Saving does that without another question. SSH goes on: [its keys](ssh) still let people in.",
+  "off_static": "Without the tick, every request gets an error (status 503), and the cron jobs of the site stop. Saving does that without another question. SSH goes on: [its keys](ssh) still let people in.",
+  "off_proxy": "Without the tick, every request gets an error (status 503), and the cron jobs of the site stop. Saving does that without another question. The application goes on, and so does SSH: [its keys](ssh) still let people in.",
   "save": "Save and apply",
 
   "delete": "Delete this site",
