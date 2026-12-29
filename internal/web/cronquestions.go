@@ -115,6 +115,7 @@ func jobInQuestion(job api.CronJob) string {
 // files. The agent is always asked, also while another job of the queue is about to change something: nobody can tell what is
 // there once this one begins, so that is one more thing to say.
 type cronBrings struct {
+	Waits bool // another change of the jobs is on its way
 	Known bool // the agent has answered
 	State api.CronStatus
 	Lines []string
@@ -132,6 +133,7 @@ func (s *server) cronBrings(ctx context.Context, site store.Site, list store.Cro
 	var b cronBrings
 	add := func(text texts.Text) { b.Lines = append(b.Lines, inQuestion(text)) }
 	if pending, _ := splitApply(list.Applied); pending != nil {
+		b.Waits = true
 		add(texts.Of("sites_cron.ask_waits"))
 	}
 	if site.Status() == store.SiteWorking {
@@ -187,9 +189,13 @@ func (s *server) cronQuestion(ctx context.Context, site store.Site, list store.C
 		if there := brings.job(about); there != nil {
 			overlaps = there.Overlap
 		}
-		if !brings.Known && overlaps == after.Overlap {
+		stops := overlaps != after.Overlap
+		if brings.Waits { // that one brings the job to what the list has, and this one takes it from there
+			stops = stops || before.Overlap != after.Overlap
+		}
+		if !brings.Known && !stops {
 			lines = append(lines, inQuestion(texts.Of("sites_cron.ask_runs_unknown")))
-		} else if overlaps == after.Overlap {
+		} else if !stops {
 			lines = append(lines, inQuestion(texts.Of("sites_cron.ask_run_goes_on")))
 		} else { // its unit goes, see syncCron in the agent
 			lines = append(lines, inQuestion(texts.Of("sites_cron.ask_stops_runs")))
