@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"path"
 	"slices"
@@ -32,10 +33,11 @@ func (s *server) opensBesidesPassword(ctx context.Context, site store.Site, afte
 	return append(lines, s.networkOpens(ctx, site, after, enabled)...)
 }
 
-// networkOpens has what opensInNetwork says as one line, or none. A form that turns a site off is not kept waiting by that: PHP,
-// cron jobs and programs stop then, and what the server had is said once the site is enabled, see opensWhenEnabled.
+// networkOpens has what opensInNetwork says as one line, or none. A form after which a site is
+// off opens nothing there, see updateSite, and what the server refuses it is said once it is enabled. Only what is about the
+// network, or about all settings, brings it to a site that is off as well.
 func (s *server) networkOpens(ctx context.Context, site store.Site, after api.SiteSpec, enabled bool) []string {
-	if site.Spec.Enabled && !after.Enabled {
+	if !after.Enabled && !ctx.Value(visitKey{}).(*visit).bringsNetwork {
 		return nil
 	}
 	if opens := s.opensInNetwork(ctx, site, after); len(opens) > 0 {
@@ -133,7 +135,8 @@ func opensWhenEnabled(after api.SiteSpec, already []string) (lines []string) {
 }
 
 // updateSite is store.UpdateSite for the version of a site that the form of this request was made from. If nobody has asked what
-// the settings open, because the form could not be used when it was looked at, or because it forgets to, nothing is changed.
+// the settings open, because the form could not be used when it was looked at, or because it forgets to, nothing is changed. A
+// site that is off then gets no wider network on the server, unless the question has said that.
 func (s *server) updateSite(r *http.Request, site store.Site, change func(*api.SiteSpec), title string) (store.Site, error) {
 	if !visitOf(r).asked {
 		if versionOf(r) != site.Version() {
@@ -141,7 +144,28 @@ func (s *server) updateSite(r *http.Request, site store.Site, change func(*api.S
 		}
 		return store.Site{}, store.ErrSiteBusy
 	}
-	return s.Store.UpdateSite(r.Context(), site.ID, versionOf(r), change, title, visitOf(r).session.UserID, time.Now())
+	update := s.Store.UpdateSiteNoWider
+	if visitOf(r).bringsNetwork {
+		update = s.Store.UpdateSite
+	}
+	return update(r.Context(), site.ID, versionOf(r), change, title, visitOf(r).session.UserID, time.Now())
+}
+
+// prepareApply is prepareSettings for the button that brings all settings to the server: also the network of a site that is off,
+// or the difference would stay whatever the owner does. After a job that has failed, it does what that was to do.
+func (s *server) prepareApply(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+	site, err := s.siteOf(r)
+	if err != nil {
+		return "", false, err
+	}
+	visitOf(r).bringsNetwork = !failedNoWider(site)
+	return s.prepareSettings(w, r)
+}
+
+// failedNoWider reports whether the last job of a site was to turn it off without a wider network, and has not succeeded.
+func failedNoWider(site store.Site) bool {
+	var req api.SiteApply
+	return site.Status() == store.SiteAttention && site.Job.Op == api.OpSiteApply && json.Unmarshal(site.Job.Payload, &req) == nil && req.NoWiderNetwork
 }
 
 // prepareSettings is for a form that sends all settings of a site, and that needs no code for its own sake.

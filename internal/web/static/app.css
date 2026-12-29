@@ -507,7 +507,6 @@ p.question,
 
 /* One click selects a value to copy. */
 .copyable {
-	font-size: 1rem;
 	overflow-wrap: anywhere;
 	user-select: all;
 }
@@ -617,6 +616,11 @@ p.question,
 	overflow-wrap: anywhere;
 }
 
+/* How it is can have several lines, often with a label. */
+.row-line > .fact > div + div {
+	margin-top: 0.5rem;
+}
+
 .row-line form {
 	margin: 0;
 }
@@ -638,11 +642,6 @@ p.question,
 	.cron-rows .row-line {
 		grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
 	}
-}
-
-/* Each thing that is known about a tab has a line, often with a label. */
-.overview-rows .fact > div + div {
-	margin-top: 0.25rem;
 }
 
 /* What is good to know and asks for nothing. */
