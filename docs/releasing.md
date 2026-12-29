@@ -183,7 +183,7 @@ If it stops before the end, for example because nobody has entered the passphras
 
 The script builds the commit that is checked out when it starts, which must have the tag, in a clone of its own, so you can go on working meanwhile: later edits and commits are not part of the release. It refuses uncommitted changes, a version that is not higher than every published one, a missing key, and a public key in the source that is not the one in your gpg. It also stops at once if Docker or GnuPG is missing, if the tag of the newest release is not in your clone, or if GitHub has not [tested this commit](#the-tests-before-a-release). It warns when a key expires within a year, and when it finds no repository in `dist/repo/` and starts a new one: after the first release that means you have lost it, so stop and [get it back](#keeping-the-repository).
 
-It gets the packages that GitHub has built from the tag, and checks [who has attested them](#what-the-script-checks-at-github). It builds the same for amd64 and arm64 into `dist/release/1.0.0/` and compares every byte. Then it builds the documentation and adds the packages to the repository in `dist/repo/`. It replaces `dist/repo/` only when the new one is complete, signed and accepted by apt; the one it replaced stays in `dist/repo.previous/`. It refuses to sign with a key that the servers of the previous release would not accept, and prints the keys servers will trust: check that they are yours. It uploads nothing. While it runs, no other release and no upload can work with the same repository; if a script was killed, the next one says which lock to remove.
+It gets the packages that GitHub has built from the tag, and checks [who has attested them](#what-the-script-checks-at-github). It builds the same for amd64 and arm64 into `dist/release/1.0.0/` and compares every byte. Then it builds the documentation and adds the packages to the repository in `dist/repo/`. It replaces `dist/repo/` only when the new one is complete, signed and accepted by apt; the one it replaced stays in `dist/repo.previous/`. It refuses to sign with a key that the servers of the previous release would not accept, and prints the keys servers will trust: check that they are yours. Only the three highest versions stay in it, and the script names each one that it leaves out. It uploads nothing. While it runs, no other release and no upload can work with the same repository; if a script was killed, the next one says which lock to remove.
 
 `SP_REPO_URL` is built into `install.sh`, and every server keeps using it. Choose the domain for good. The script refuses another address than the one in `dist/repo/install.sh`, so that the address of a test repository, left in the shell, does not send new servers there. If the repository really moves, set `SP_MOVE_REPOSITORY=yes` once and keep the old address working.
 
@@ -194,7 +194,7 @@ scripts/upload.sh --dry-run USER@HOST:WEBROOT
 scripts/upload.sh USER@HOST:WEBROOT
 ```
 
-`upload.sh` copies with rsync in the order that keeps the repository readable at every moment, and deletes nothing on the server. If it is interrupted, servers see either the previous release or the new one, both complete, and it says which; run it again.
+`upload.sh` copies with rsync in the order that keeps the repository readable at every moment, and deletes nothing on the server. If it is interrupted, servers see either the previous release or the new one, both complete, and it says which; run it again. **Only after the upload,** once the new index is there, delete the packages at the destination that `dist/repo/` does not have any more: until then, servers can still ask for them.
 
 If your host does not take rsync, upload the contents of `dist/repo/` by other means, in the same order, and do not delete the old files in `by-hash/` directories:
 
@@ -270,7 +270,7 @@ git -C ../pages status
 
 ### Keeping the repository
 
-`dist/repo/` holds all versions published so far. git does not track it, so keep a copy. If it is lost, download it from the web host before the next release:
+`dist/repo/` holds the last three versions. git does not track it, so keep a copy. If it is lost, download it from the web host before the next release:
 
 ```sh
 rsync -a --exclude=/docs --exclude=/index.html USER@HOST:WEBROOT/ dist/repo/
@@ -337,7 +337,7 @@ SP_REPO_DIR="$PWD/dist/repo.previous" scripts/upload.sh USER@HOST:WEBROOT
 
 This only helps servers that have not yet read the new index: apt keeps a newer index it already has and ignores an older one.
 
-On a single server, an older version can be installed by hand with `sudo apt-get install --allow-downgrades simple-panel=1.0.0`; unattended-upgrades will move it up again with the next run unless you also run `sudo apt-mark hold simple-panel`.
+On a single server, an older version can be installed by hand with `sudo apt-get install --allow-downgrades simple-panel=1.0.0`; unattended-upgrades will move it up again with the next run unless you also run `sudo apt-mark hold simple-panel`. This only works for the three versions in the repository.
 
 ## Extending the key
 

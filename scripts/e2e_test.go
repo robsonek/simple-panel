@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -167,6 +168,49 @@ apt-get -qq -o APT::Sandbox::User=root download simple-panel
 		}
 		if after := c.files("dist/repo"); len(after) != len(before) || after["/dist/repo/dists/stable/InRelease"] != before["/dist/repo/dists/stable/InRelease"] {
 			t.Errorf("the repository changed:\n%s", out)
+		}
+	}
+
+	// Three versions stay, by the order of dpkg, for which 1.10.0 is higher than 1.9.0 and than its release candidate.
+	for _, step := range []struct{ added, left, stay string }{
+		{"1.9.0", "", "1.0.0 1.1.0 1.9.0"},
+		{"1.10.0~rc1", "1.0.0", "1.1.0 1.10.0~rc1 1.9.0"},
+		{"1.10.0", "1.1.0", "1.10.0 1.10.0~rc1 1.9.0"},
+	} {
+		before := c.files("dist/repo")
+		out, err := c.run("build-repo.sh", deb("simple-panel", step.added, "amd64", "x"), deb("simple-panel", step.added, "arm64", "x"))
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", step.added, err, out)
+		}
+		if got := strings.Count(out, "Leaving out "); (step.left == "") != (got == 0) || got > 1 || !strings.Contains(out, "Leaving out "+step.left) && got > 0 {
+			t.Errorf("%s: want %q left out:\n%s", step.added, step.left, out)
+		}
+		after := c.files("dist/repo")
+		for _, arch := range []string{"amd64", "arm64"} {
+			var packages, listed []string
+			for _, version := range strings.Fields(step.stay) {
+				packages = append(packages, "/dist/repo/pool/main/s/simple-panel/simple-panel_"+version+"_"+arch+".deb")
+			}
+			for path := range after {
+				if strings.HasSuffix(path, "_"+arch+".deb") {
+					listed = append(listed, path)
+				}
+			}
+			slices.Sort(packages)
+			slices.Sort(listed)
+			index := "/dist/repo/dists/stable/main/binary-" + arch
+			if !slices.Equal(packages, listed) || strings.Count(after[index+"/Packages"], "\nVersion: ") != len(packages) {
+				t.Errorf("%s: the repository has %q, want %q, and its index says:\n%s", step.added, listed, packages, after[index+"/Packages"])
+			}
+			// A server that has read the Release file of before still finds the index that it names.
+			for path, content := range before {
+				if strings.HasPrefix(path, index+"/by-hash/") && after[path] != content {
+					t.Errorf("%s: %s is gone", step.added, path)
+				}
+			}
+		}
+		if previous := c.files("dist/repo.previous"); len(previous) != len(before) {
+			t.Errorf("%s: the repository of before has %d files, want %d", step.added, len(previous), len(before))
 		}
 	}
 }
