@@ -16,7 +16,7 @@ import (
 	"io/fs"
 	"iter"
 	"path"
-	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -100,6 +100,7 @@ type Page struct {
 	tree    ast.Node
 	anchors map[string]bool // also those in Added
 	order   []string        // the anchors of its headings
+	links   []string        // that the English page had when this one was made from it
 }
 
 // Section is a heading that the navigation shows for the present page.
@@ -153,20 +154,14 @@ func (t *translations) load(contents []chapter, link func(string) string) (*Docs
 		}
 		d.Chapters = append(d.Chapters, chapter)
 	}
-	// Only now is it known where a link can lead to.
+	wrong = append(wrong, d.decide(pages)...)
 	in, english := newMarkdown(t.language), newMarkdown(texts.English())
 	for _, page := range pages {
+		markdown := english
 		if page.english != nil {
-			err := d.finish(in, page)
-			if err == nil {
-				continue
-			}
-			wrong = append(wrong, &Mistake{page.file, page.Language, err})
-			address := page.Link
-			*page = *page.english
-			page.Link = address
+			markdown = in
 		}
-		if err := d.finish(english, page); err != nil {
+		if err := d.finish(markdown, page); err != nil {
 			return nil, fmt.Errorf("%s: %w", page.file, err)
 		}
 	}
@@ -174,6 +169,27 @@ func (t *translations) load(contents []chapter, link func(string) string) (*Docs
 		page.source, page.tree, page.english = nil, nil, nil // only the HTML is needed from now on, and the program keeps it
 	}
 	return d, errors.Join(wrong...)
+}
+
+// decide puts the English page in place of each translation that cannot be shown, and returns why. Only after that is it known where a
+// link can lead to: with a translation go the anchors that only it still had, on which another one may have relied.
+func (d *Docs) decide(pages []*Page) (wrong []error) {
+	for again := true; again; {
+		again = false
+		for _, page := range pages {
+			if page.english == nil {
+				continue // finish finds what is wrong with an English page
+			}
+			if err := d.eachLink(page, func(*ast.Link, string) {}); err != nil {
+				wrong = append(wrong, &Mistake{page.file, page.Language, err})
+				address := page.Link
+				*page = *page.english
+				page.Link = address
+				again = true
+			}
+		}
+	}
+	return wrong
 }
 
 func newMarkdown(language *texts.Language) goldmark.Markdown {
@@ -228,42 +244,15 @@ func parse(language *texts.Language, file string, content []byte, anchors []stri
 	return page, nil
 }
 
-var nameOfPage = regexp.MustCompile(`^[A-Za-z0-9-]+\.md$`)
-
 // finish puts the right addresses into the links of a page and renders it.
 func (d *Docs) finish(markdown goldmark.Markdown, page *Page) error {
 	var gone []*ast.Link
-	err := ast.Walk(page.tree, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
-		if !entering {
-			return ast.WalkContinue, nil
+	err := d.eachLink(page, func(link *ast.Link, address string) {
+		if address == "" {
+			gone = append(gone, link)
+			return
 		}
-		switch n := n.(type) {
-		case *ast.RawHTML, *ast.HTMLBlock:
-			return ast.WalkStop, errors.New("there is HTML in it, for example <this>, which has to be in a code span")
-		case *ast.Image:
-			return ast.WalkStop, errors.New("there is an image in it, which neither the panel nor the site has")
-		case *ast.Link:
-			address := string(n.Destination)
-			if strings.HasPrefix(address, "https://") {
-				return ast.WalkContinue, nil
-			}
-			if strings.HasPrefix(address, "#") {
-				address = page.file + address
-			}
-			// What the English pages have lost since, they do not lead to any more.
-			if file, anchor, _ := strings.Cut(address, "#"); page.Behind && d.files[file] != nil && !d.files[file].anchors[anchor] {
-				address = file
-			} else if page.Behind && d.files[file] == nil && nameOfPage.MatchString(file) {
-				gone = append(gone, n)
-				return ast.WalkContinue, nil
-			}
-			address, err := d.Address(address)
-			if err != nil {
-				return ast.WalkStop, err
-			}
-			n.Destination = []byte(address)
-		}
-		return ast.WalkContinue, nil
+		link.Destination = []byte(address)
 	})
 	if err != nil {
 		return err
@@ -280,6 +269,50 @@ func (d *Docs) finish(markdown goldmark.Markdown, page *Page) error {
 	}
 	page.HTML = template.HTML(b.String()) // of files of this program, which have no HTML in them
 	return nil
+}
+
+// eachLink calls look with each link within the documentation and the address that it leads to, which is empty if that page is gone. It
+// returns an error if there is something in the page that no page can have, or a link that leads nowhere.
+func (d *Docs) eachLink(page *Page, look func(link *ast.Link, address string)) error {
+	return ast.Walk(page.tree, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		switch n := n.(type) {
+		case *ast.RawHTML, *ast.HTMLBlock:
+			return ast.WalkStop, errors.New("there is HTML in it, for example <this>, which has to be in a code span")
+		case *ast.Image:
+			return ast.WalkStop, errors.New("there is an image in it, which neither the panel nor the site has")
+		case *ast.Link:
+			if strings.HasPrefix(string(n.Destination), "https://") {
+				return ast.WalkContinue, nil
+			}
+			address, err := d.address(page, string(n.Destination))
+			if err != nil {
+				return ast.WalkStop, err
+			}
+			look(n, address)
+		}
+		return ast.WalkContinue, nil
+	})
+}
+
+// address returns that of a link in a page. A heading that the English pages have lost since a translation was made is the top of its
+// page, and a page that they have lost is "".
+func (d *Docs) address(page *Page, link string) (string, error) {
+	place := link
+	if strings.HasPrefix(place, "#") {
+		place = page.file + place
+	}
+	address, err := d.Address(place)
+	if err == nil || !page.Behind || !slices.Contains(page.links, link) {
+		return address, err
+	}
+	file, _, _ := strings.Cut(place, "#")
+	if there := d.files[file]; there != nil {
+		return there.Link, nil
+	}
+	return "", nil
 }
 
 // Page returns the page with a name, or nil.
