@@ -13,6 +13,8 @@ With SSH you run commands in a site, and with SFTP you copy its files. Both need
 2. Open the site and go to **SSH**. Unfold **Add a key** if it is folded, and paste the content of `~/.ssh/id_ed25519.pub`, which is one line. The file without `.pub` is the private key and never leaves the computer.
 3. Enter a name, so that you know later whose key it is. Choose **Continue**, and confirm it with a code.
 
+In the question before the code, an apostrophe and some other signs of the name are shown as a dot, such as "Anna·s laptop", so that no name can look like words of the panel. The name itself stays as you have entered it.
+
 Whoever has the key can change all files of this site, read the passwords in them and run programs.
 
 ## Connecting
