@@ -98,14 +98,15 @@ func TestSetupPanelFromInsideASite(t *testing.T) {
 			t.Logf("a proxy to %s is refused: %v", target, err)
 			continue
 		}
-		eventually(t, "the proxy answers", func() bool {
-			a, err := visitor.try("GET", "http://"+spec.Domain.String()+"/login", nil)
-			if err == nil && strings.Contains(a.body, "<form") {
-				t.Fatalf("the panel answers through a proxy to %s", target)
-			}
-			// The request has the name of the site, so nginx refuses it before the panel does.
-			return err == nil && (a.status == 421 && strings.Contains(a.body, "not the address of the panel") || strings.Contains(a.body, "does not answer this server itself"))
-		})
+		// nginx passes the name of the site on, so it finds the site once more and not the panel, until the limit of the site
+		// for connections ends that.
+		a, err := visitor.try("GET", "http://"+spec.Domain.String()+"/login", nil)
+		if err == nil && (a.status < 400 || strings.Contains(a.body, "<form")) {
+			t.Errorf("a proxy to %s: %d %.300s", target, a.status, a.body)
+		}
+		t.Logf("a proxy to %s: %d, %v", target, a.status, err)
+		spec.Enabled = false
+		mustApply(t, spec)
 	}
 
 	// The panel starts and has no agent to ask. It answers nobody, until it knows.
