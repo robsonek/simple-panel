@@ -70,6 +70,28 @@ func TestAnEnglishTextThatHasChanged(t *testing.T) {
 	}
 }
 
+// A name that English does not have any more costs this one text and not the language.
+func TestATextThatIsGone(t *testing.T) {
+	files := with(map[string]string{"en": `{"a": "One", "b": "Two"}`, "pl": `{"a": "Raz", "b": "Dwa"}`})
+	files["en/p.json"] = &fstest.MapFile{Data: []byte(`{"a": "One", "c": "Two"}`)}
+	languages, err := Load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := languages["pl"]
+	if !slices.Equal(pl.Gone(), []string{"p.b"}) || !slices.Equal(pl.Lacks(), []string{"p.c"}) {
+		t.Errorf("gone are %q, and it lacks %q", pl.Gone(), pl.Lacks())
+	}
+	for text, want := range map[Text]string{Of("p.a"): "Raz", Of("p.c"): "Two"} {
+		if got, err := pl.Plain(text); got != want || err != nil {
+			t.Errorf("%q, %v, want %q", got, err, want)
+		}
+	}
+	if notes, err := Translated(files, "pl", func(string, bool) bool { return false }); err != nil || strings.Contains(string(notes), "p.b") || !strings.Contains(string(notes), "p.a") {
+		t.Errorf("the notes after that: %s, %v", notes, err)
+	}
+}
+
 func TestUsualTags(t *testing.T) {
 	for tag, want := range map[string]string{"de": "de", "DE": "de", "pt_BR": "pt-BR", "pt-br": "pt-BR", "pt-PT": "pt-PT", "pl-test": "pl-test", "zh": "zh-Hans", "zh-CN": "zh-Hans",
 		"zh-TW": "zh-Hant", "zh-hk": "zh-Hant", "zh-Hant": "zh-Hant", "sr": "sr-Cyrl", "sr-Latn": "sr-Latn", "no": "nb", "iw": "he", "in-ID": "id-ID"} {
@@ -88,8 +110,18 @@ func TestUsualTags(t *testing.T) {
 
 // Persian and other languages cannot be written without these two.
 func TestSignsThatJoinLetters(t *testing.T) {
-	for _, words := range []string{"می‌شود", "x‍y"} {
-		if got, err := load(t, map[string]string{"en": `{"a": "` + words + `"}`})["en"].Plain(Of("p.a")); got != words || err != nil {
+	for words, want := range map[string]string{
+		"می\u200cشود": "می\u200cشود", "x\u200dy": "x\u200dy", "{what}\u200cها": "A\u200cها", "`a`\u200cها": "<code>a</code>\u200cها",
+		"**می**\u200cشود": "<strong>می</strong>\u200cشود", "می\u200c**شود**": "می\u200c<strong>شود</strong>", "[می](to)\u200cشود": `<a href="/">می</a>` + "\u200cشود", "क्\u200dष": "क्\u200dष",
+	} {
+		text := Of("p.a")
+		switch {
+		case strings.Contains(words, "{what}"):
+			text = Of("p.a", "what", "A")
+		case strings.Contains(words, "(to)"):
+			text = Of("p.a", "to", "/")
+		}
+		if got, err := load(t, map[string]string{"en": `{"a": "` + words + `"}`})["en"].HTML(text); string(got) != want || err != nil {
 			t.Errorf("%q: %q, %v", words, got, err)
 		}
 	}

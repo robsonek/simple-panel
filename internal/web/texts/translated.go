@@ -44,11 +44,15 @@ func hashOf(forms map[string]string) string {
 // Outdated returns the keys of the texts that are English because the English text has changed since they were translated.
 func (l *Language) Outdated() []string { return l.outdated }
 
+// Gone returns the keys of the texts that nothing shows, because English does not have them, or not any more.
+func (l *Language) Gone() []string { return l.gone }
+
 // Unnoted returns the keys of the texts that are English because nothing says from which English text they were made.
 func (l *Language) Unnoted() []string { return l.unnoted }
 
 // Translated returns what translated.json of a language has to be once the texts for which done is true fit the present English
-// ones. done also gets whether a text has a note already. The note of every other text stays. The error names those that cannot be right as they are.
+// ones. done also gets whether a text has a note already. The note of every other text stays. The error names those that cannot be
+// right as they are.
 func Translated(files fs.FS, tag string, done func(key string, noted bool) bool) ([]byte, error) {
 	english, err := loadEnglish(files)
 	if err != nil {
