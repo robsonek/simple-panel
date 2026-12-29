@@ -7,6 +7,10 @@
 # are doing, and loses that work if they all get the signal at once. Every process whose parent has ended
 # comes to the first one, and the shell clears it away while it waits.
 #
+# A signal can come while the action for another one runs. After that, the shell has forgotten how the last command has
+# ended, so nothing that a trap does in this process may ask for that: no "if", "while", "&&", "||", "!" or bare "return". See
+# finish, and halt for the one exception.
+#
 # It needs nothing of the panel, so programs go on after that was removed, and an update of the panel
 # has no reason to restart them.
 #
@@ -20,7 +24,7 @@
 child='' asked='' again='' code='' target='' told=0
 trap 'asked=1 again=1; finish' TERM
 # watch sends this for a pause, and any process of the site can.
-trap 'again=1; ! paused || finish' USR1
+trap 'again=1; halt' USR1
 
 place=${2%.log}
 paused() { [ -s "$place.pause" ]; }
@@ -31,27 +35,73 @@ paused() { [ -s "$place.pause" ]; }
 # reads it must not find an empty file in between.
 say() { printf '%-7s\n' "$1" 2>/dev/null 1<>"$place.state"; }
 
-# finish asks the command to end, if it runs and was not asked yet. A second signal can come at any moment in here,
-# and does the same in the middle of the first one. So it counts before it looks: some programs take a second TERM
-# for "at once".
+# finish asks the command to end, if it runs and was not asked yet. Some programs take a second TERM for "at once".
+#
+# A second signal can come at any moment in here, and does the same in the middle of the first one. dash then goes on
+# with the status from before the first signal: what was true can count as false, and the other way round. "case" asks
+# for no status, and counts and looks in one step. What has to ask is done by ask, in a process of its own.
+#
+# Without a target, ask has told nobody: a signal has ended it before it ignored them, or there was no room for one more
+# process, for which dash would end this script without "command eval". So it is tried again, but not for ever, because
+# the site could go on ending it. Then the first process of the command is told. If that is a shell, it ends, and rest
+# tells what it has started. Only if the site kills ask between telling and printing is somebody told twice.
 finish() {
-	[ -n "$child" ] || return 0
-	told=$((told + 1))
-	[ "$told" = 1 ] || return 0
-	say ends
-	settle 2>/dev/null
-	tell "$child" 2>/dev/null
+	case $child in
+	?*)
+		case $((told += 1)) in
+		1)
+			say ends
+			for _ in 1 2 3; do
+				case $target in
+				'') command eval 'target=$(ask 9>&-)' 2>/dev/null ;;
+				esac
+			done
+			case $target in
+			'')
+				target=$child
+				kill -TERM "$child" 2>/dev/null
+				;;
+			esac
+			;;
+		esac
+		;;
+	esac
+}
+
+# ask tells the command to end and prints whom it has told. The signals are for the script, but any process of the site
+# can send them to this process too.
+ask() {
+	trap '' TERM USR1
+	settle
+	tell "$child"
+	echo "$target"
+}
+
+# halt is finish for a pause, and must find one just as "paused" does. It has no process of its own for that, for which
+# there may be no room, and it reads nothing: the site can write what it likes into this file.
+#
+# So it does ask for a status, but twice, for the one and the other. If a signal comes in between, each answer is either
+# right or the status from before the first signal, which is the same for both. If there is no pause, that one cannot make
+# both of them say that there is. If there is one, it can be missed here, but then the other signal has looked itself, or
+# has told the command to end anyway.
+halt() {
+	some='' full=''
+	[ -s "$place.pause" ] && some=1
+	[ ! -s "$place.pause" ] || full=1
+	case $some$full in
+	11) finish ;;
+	esac
 }
 
 # settle waits until the command has taken the place of the copy of this shell that is to become it. For a moment,
 # that copy has the traps of this script, and a signal would be lost there. It has the same arguments for that long.
-# There is no limit: it becomes the command or ends, and nobody would tell the command later. What is read ends with
-# no newline, so "read" always fails.
-read -r mine <"/proc/$$/cmdline"
+# There is no limit: it becomes the command or ends, and nobody would tell the command later. A process of the site can
+# have any number of arguments, so only the start is read. That of this script is shorter.
+arguments() { head -c 1000 "/proc/$1/cmdline"; }
+mine=$(arguments $$)
 settle() {
 	while :; do
-		its=''
-		read -r its <"/proc/$child/cmdline"
+		its=$(arguments "$child")
 		[ "$its" = "$mine" ] || return 0
 		sleep 0.1
 	done
