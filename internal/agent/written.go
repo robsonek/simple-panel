@@ -252,6 +252,9 @@ func (a *Agent) untouched(f file) (bool, error) {
 	if alwaysWritten(f.path) {
 		return true, nil
 	}
+	if f.path == jailConf && hashOf(jailPort.ReplaceAllLiteral(present, nil)) == jailsBefore {
+		return true, nil
+	}
 	return bytes.Equal(present, f.data) || slices.ContainsFunc(earlier(f), func(before []byte) bool { return bytes.Equal(before, present) }), nil
 }
 
@@ -266,20 +269,18 @@ var (
 		`|` + swapLimit.String())
 	// gentleEnd is what fpm.service.tmpl has got since then in the place of endBefore.
 	gentleEnd = regexp.MustCompile(`# A restart, for example after an update of PHP, (?s:.*?)\nTimeoutStopSec=.*\n`)
-	jailNote  = regexp.MustCompile(`(?m)^# These two leave SSH open\..*\n# back in:.*\n`)
 	jailPort  = regexp.MustCompile(`(?m)^port = .*$`)
 )
 
 const endBefore = "TimeoutStopSec=5s\n"
 
+// jailsBefore is the hash of the jails of the version before there were records, without their ports.
+const jailsBefore = "23f2fa8ff3d0e0ff19bd47bcab5de45457d7bcb1e39a258411953a01d9bc0200"
+
 // earlier returns what the version before there were records has written in the place of f, as
 // far as that differs. Virtual hosts of sites are the matter of withPresentLimits.
 func earlier(f file) [][]byte {
 	switch {
-	case f.path == jailConf:
-		// The first one is that of SSH and names all ports, which all of them had.
-		all := jailPort.Find(f.data)
-		return [][]byte{jailPort.ReplaceAllLiteral(jailNote.ReplaceAll(f.data, nil), all)}
 	case strings.HasPrefix(f.path, unitDir+"/"):
 		return [][]byte{gentleEnd.ReplaceAllLiteral(newInUnits.ReplaceAll(f.data, nil), []byte(endBefore))}
 	}

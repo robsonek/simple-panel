@@ -135,6 +135,8 @@ func TestSSHCommandsNameTheServer(t *testing.T) {
 	user := site.Spec.User.String()
 	for host, want := range map[string][]string{
 		"panel.example.com:8443": {"ssh -p 2222 " + user + "@panel.example.com", "sftp -P 2222 " + user + "@panel.example.com", "ssh -p 2222 -N -L 3307:127.0.0.1:3306 " + user + "@panel.example.com"},
+		"panel.example.com":      {"ssh -p 2222 " + user + "@panel.example.com"},
+		"[2001:db8::2]":          {"ssh -p 2222 " + user + "@2001:db8::2"},
 		"203.0.113.7:8443":       {"ssh -p 2222 " + user + "@203.0.113.7"},
 		"[2001:db8::1]:8443":     {"ssh -p 2222 " + user + "@2001:db8::1", "sftp -P 2222 " + user + "@[2001:db8::1]"},
 		"$(reboot):8443":         {"@SERVER"},

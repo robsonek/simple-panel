@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
@@ -26,6 +27,14 @@ func (v machineView) Access() *api.PanelAccess {
 		return nil
 	}
 	return v.Settings.Access
+}
+
+// PanelName is the address of the panel at its domain, or "" if it has none.
+func (v machineView) PanelName() string {
+	if v.Server == nil || v.Server.Panel == (ident.Domain{}) {
+		return ""
+	}
+	return "https://" + v.Server.Panel.String()
 }
 
 // GateUser is the name that the form begins with.

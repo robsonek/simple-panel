@@ -26,7 +26,7 @@ func TestDomainChangesEverythingThatHasIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	conf, record, out := h.read(panelConf), h.read(agentSetupPath), h.out.String()
-	for _, want := range []string{"server_name one.example.com;", "return 302 https://one.example.com:8443$request_uri;"} {
+	for _, want := range []string{"server_name one.example.com;", "return 302 https://one.example.com$request_uri;"} {
 		if !strings.Contains(conf, want) || !strings.Contains(h.loaded["nginx.service"], want) {
 			t.Errorf("nginx has not read %q:\n%s", want, conf)
 		}
@@ -35,7 +35,7 @@ func TestDomainChangesEverythingThatHasIt(t *testing.T) {
 		t.Errorf("record %s", record)
 	}
 	// The address of the server goes on, and so does the self-signed certificate.
-	for _, want := range []string{"https://one.example.com:8443/", "https://203.0.113.7:8443/", "Warning: ", "points to 192.0.2.99", "every 15 minutes", "fingerprint"} {
+	for _, want := range []string{"https://one.example.com/", "https://203.0.113.7/", "Warning: ", "points to 192.0.2.99", "every 15 minutes", "fingerprint"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in\n%s", want, out)
 		}

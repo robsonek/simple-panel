@@ -81,7 +81,7 @@ func TestPasskeysInARealBrowser(t *testing.T) {
 	}
 	signIn()
 	options := c.eval(`fetch("/login/passkey/begin", { method: "POST" }).then((answer) => answer.text())`)
-	c.open("https://shop.panel.example.com:8443/login")
+	c.open("https://shop.panel.example.com/login")
 	c.wait(`document.querySelector("[name=login]") !== null`)
 	stolen := c.eval(fmt.Sprintf(`(async () => {
 		const bytes = (text) => Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (char) => char.charCodeAt(0));

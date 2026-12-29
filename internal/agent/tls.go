@@ -438,7 +438,12 @@ func (a *Agent) useRenewed(ctx context.Context, domain ident.Domain) error {
 			}
 			fresh = []file{{path: PanelCertificate, data: data, mode: 0o600}}
 		}
-		return a.changeNginx(ctx, panelMarker, fresh...)
+		setup, err := a.panelSetup()
+		if err != nil {
+			return err
+		}
+		// With a certificate that browsers trust, the panel no longer answers at the address of the server.
+		return a.changeNginx(ctx, panelMarker, append(fresh, a.panelVhostFile(setup, fresh...))...)
 	}
 	if kind, err := a.unfinished(domain.String()); err != nil || kind != "" {
 		return errors.Join(err, errInterrupted)

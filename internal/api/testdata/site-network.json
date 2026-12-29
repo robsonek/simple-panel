@@ -62,7 +62,6 @@
           "udp"
         ],
         "Use": {
-          "Panel": true,
           "Listeners": [
             {
               "Service": "nginx",

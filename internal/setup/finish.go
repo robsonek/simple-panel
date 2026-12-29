@@ -94,7 +94,7 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	if err != nil {
 		return "", err
 	}
-	urls := s.panelURLs()
+	urls, hosts := s.panelURLs(), s.hosts()
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 
@@ -114,22 +114,17 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	if advice := s.urlAdvice(); advice != "" {
 		line("                 %s", advice)
 	}
-	if address, err := s.address(); err == nil {
+	if address, err := s.address(); err == nil && s.answersAtAddress() {
 		line("                 If the server is behind NAT, use its public address instead of %s.", address)
 	}
 	if pair.Leaf.Issuer.String() == pair.Leaf.Subject.String() {
 		line("  Certificate:   self-signed, so the browser warns. Compare the SHA-256 fingerprint before you continue:")
 		line("                 %s", agent.Fingerprint(pair.Leaf))
 	} else {
-		line("  Certificate:   for %s only. The browser warns if you use the address of the server instead.", s.record.Domain)
+		line("  Certificate:   for %s.", s.record.Domain)
 	}
 	if advice := s.proxyAdvice(ctx); advice != "" {
 		line("                 %s", advice)
-	}
-	if present, err := s.rules(ctx); err != nil {
-		return "", err
-	} else if limit := webLimit(present, panelPort+"/tcp"); limit != "" {
-		line("                 %s.%s", limit, openForAll(present, panelPort+"/tcp"))
 	}
 	if !s.record.NoGate {
 		line("  User name:     %s", gateUser)
@@ -165,9 +160,8 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 		port = fmt.Sprintf(" -p %d", ports[0])
 	}
 	label := "Administrator:"
-	for _, url := range urls { // the domain may not lead to the server yet, or to a proxy
-		host := strings.TrimSuffix(strings.TrimPrefix(url, "https://"), ":"+panelPort)
-		line("  %-14s ssh%s %s@%s", label, port, s.record.AdminUser, strings.Trim(host, "[]"))
+	for _, host := range hosts { // the domain may not lead to the server yet, or to a proxy
+		line("  %-14s ssh%s %s@%s", label, port, s.record.AdminUser, host)
 		label = ""
 	}
 	access, err := s.adminCanLogIn(ctx)

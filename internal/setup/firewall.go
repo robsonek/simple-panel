@@ -16,7 +16,7 @@ import (
 
 const ufw = "/usr/sbin/ufw"
 
-// firewall lets in SSH, the websites and the panel. Rules that exist already
+// firewall lets in SSH and the websites, which the panel shares a port with. Rules that exist already
 // stay.
 //
 // The page of the panel can change the rules at the same time, and ufw only locks its
@@ -37,7 +37,7 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	if err := s.nameClosed(s.open(ctx, "websites", "80/tcp", "443/tcp", "443/udp")); err != nil {
 		return err
 	}
-	if err := s.nameClosed(s.open(ctx, "panel", panelPort+"/tcp")); err != nil {
+	if err := s.closeFormerPanel(ctx); err != nil {
 		return err
 	}
 	if len(s.sshAlone) == 0 {
@@ -130,15 +130,12 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	return s.firewallLoaded(ctx)
 }
 
-// nameWebLimits tells which ports of the panel and the websites the owner has opened for
+// nameWebLimits tells which ports of the websites, one of which the panel shares, the owner has opened for
 // some addresses only.
 func (s *Setup) nameWebLimits(ctx context.Context) error {
 	present, err := s.rules(ctx)
 	if err != nil {
 		return err
-	}
-	if limit := webLimit(present, panelPort+"/tcp"); limit != "" {
-		s.note(limit + ". That protects the panel, and the setup leaves it as it is." + openForAll(present, panelPort+"/tcp"))
 	}
 	for _, port := range []string{"80/tcp", "443/udp", "443/tcp"} { // the last one tells for both
 		if limit := webLimit(present, port); limit != "" {
@@ -250,7 +247,7 @@ func (s *Setup) closedInKernel(ctx context.Context) ([]string, error) {
 			look(fmt.Sprintf("%d/tcp", port), everybody)
 		}
 	}
-	for _, port := range []string{"80/tcp", "443/tcp", "443/udp", panelPort + "/tcp"} {
+	for _, port := range []string{"80/tcp", "443/tcp", "443/udp"} {
 		if everybody, some := present.Web(port).WhoGetsIn(); everybody || some {
 			look(port, everybody)
 		}
@@ -410,6 +407,26 @@ func (s *Setup) closeOldSSH(ctx context.Context) error {
 	return nil
 }
 
+// closeFormerPanel removes the rule that earlier versions made for port 8443, where the panel was then.
+func (s *Setup) closeFormerPanel(ctx context.Context) error {
+	present, err := s.rules(ctx)
+	if err != nil {
+		return err
+	}
+	for _, r := range present.All {
+		if r.Comment != comment("panel") || r.Action != "allow" || r.Rule == nil || r.Rule.Port.String() != "8443" {
+			continue
+		}
+		s.note("Closing port 8443/tcp: the panel has port 443 now, like the websites")
+		// With the comment, so that it never hits a rule of the owner.
+		args := append([]string{"delete"}, strings.Fields(r.Text)[1:]...)
+		if err := s.changeFirewall(ctx, append(args, "comment", comment("panel"))...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 const sshPurpose = "SSH"
 
 func comment(purpose string) string { return "simple-panel: " + purpose }
@@ -483,7 +500,7 @@ func (s *Setup) checkFirewall(ctx context.Context) ([]string, error) {
 	for _, port := range slices.Compact(ports) {
 		look(sshPurpose, fmt.Sprintf("%d/tcp", port))
 	}
-	for _, port := range []string{"80/tcp", "443/tcp", "443/udp", panelPort + "/tcp"} {
+	for _, port := range []string{"80/tcp", "443/tcp", "443/udp"} {
 		look("", port)
 	}
 	return reasons, nil

@@ -40,13 +40,13 @@ Do not change those, such as the ones in `/etc/simple-panel/nginx`. An update of
 
 ## How long wrong passwords block an address
 
-An address is blocked for an hour after five wrong passwords within ten minutes. This file changes that:
+An address cannot reach SSH for an hour after five wrong passwords within ten minutes. This file changes that:
 
 ```sh
 sudo nano /etc/fail2ban/jail.local
 ```
 
-For example, to block for a day whoever guesses passwords of SSH:
+For example, to block it for a day:
 
 ```ini
 [sshd]

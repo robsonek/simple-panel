@@ -72,7 +72,7 @@ func (s Settings) address() string {
 	if s.Panel == (ident.Domain{}) {
 		return ""
 	}
-	return "https://" + s.Panel.String() + ":8443"
+	return "https://" + s.Panel.String()
 }
 
 // DefaultPort is the one for programs that send mail.

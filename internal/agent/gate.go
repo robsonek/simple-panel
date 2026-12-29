@@ -54,7 +54,7 @@ func (a *Agent) setGate(ctx context.Context, auth *api.BasicAuth, p rpc.Progress
 	}
 	was := setup.NoGate
 	setup.NoGate = auth == nil
-	host := panelVhostFile(setup)
+	host := a.panelVhostFile(setup)
 	if byHand, err := a.handmade(PanelVhost); err != nil {
 		return err
 	} else if byHand && was != setup.NoGate {
@@ -118,13 +118,13 @@ func (a *Agent) panelAccess() (api.PanelAccess, error) {
 	if err != nil {
 		return api.PanelAccess{}, err
 	}
-	access := api.PanelAccess{Gate: !setup.NoGate}
+	access := api.PanelAccess{Gate: !setup.NoGate, AtAddress: !CertificateLeads(a.loadCertificate(PanelCertificate), setup.Domain, a.now())}
 	if access.Gate {
 		if access.Users, err = a.gateUsers(); err != nil {
 			return access, err
 		}
 	}
-	wrong, err := a.check(panelVhostFile(setup))
+	wrong, err := a.check(a.panelVhostFile(setup))
 	if err != nil {
 		return access, err
 	}

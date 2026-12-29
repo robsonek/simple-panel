@@ -449,7 +449,7 @@ func TestPortsOfTheServerAreReserved(t *testing.T) {
 	if err := s.reserveOwn(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.read(reservedPorts); !reserves(got, 3306) || !reserves(got, 8443) || reserves(got, 443) {
+	if got := s.read(reservedPorts); !reserves(got, 3306) || reserves(got, 443) {
 		t.Errorf("reserved %q", got)
 	}
 }

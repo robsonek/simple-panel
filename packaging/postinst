@@ -46,6 +46,10 @@ for unit in $activators $services; do
 	fi
 done
 
+if [ "$1" = configure ] && [ -n "${2:-}" ] && dpkg --compare-versions "$2" lt 0.7.0~ && [ -e /etc/simple-panel/setup.json ]; then
+	echo "simple-panel: the panel has port 443 now, like the websites. Open its address without :8443."
+fi
+
 [ -d /run/systemd/system ] || exit 0
 rm -f /run/systemd/system/simple-panel-guard.service # from a removal, see prerm
 systemctl daemon-reload || warn "systemctl daemon-reload failed"

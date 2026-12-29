@@ -2,39 +2,17 @@
 # To change something, for example bantime, use /etc/fail2ban/jail.local.
 #
 # Only single addresses are blocked. Whoever has a whole network of IPv6 can go on with
-# another one, but nginx and the login of the panel count such a network as one client.
+# another one.
+#
+# Nobody is blocked here for wrong passwords of the panel: it has the same port as the
+# websites, which everybody behind that address would lose. The panel refuses him itself.
 [sshd]
 enabled = true
 backend = systemd
 # Only the service itself. Debian also accepts every process that is called sshd,
 # so any user of the server could have others banned.
 journalmatch = _SYSTEMD_UNIT=ssh.service
-port = {{.AllPorts}}
-banaction = nftables
-maxretry = 5
-findtime = 10m
-bantime = 1h
-
-# These two leave SSH open. With it, somebody who has mistyped his own password can get
-# back in: "simple-panel access reset", "simple-panel user reset" or "fail2ban-client unban".
-[simple-panel-gate]
-enabled = true
-backend = auto
-filter = simple-panel-gate
-logpath = {{.GateLog}}
-# Without the file only this jail is missing. Otherwise none would start.
-skip_if_nologs = true
-port = {{.PanelPort}}
-banaction = nftables
-maxretry = 5
-findtime = 10m
-bantime = 1h
-
-[simple-panel-login]
-enabled = true
-backend = systemd
-filter = simple-panel-login
-port = {{.PanelPort}}
+port = {{.Ports}}
 banaction = nftables
 maxretry = 5
 findtime = 10m

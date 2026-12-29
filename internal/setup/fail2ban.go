@@ -12,17 +12,13 @@ import (
 const (
 	fail2banClient = "/usr/bin/fail2ban-client"
 
-	gateJail  = agent.GateJail
-	loginJail = agent.LoginJail
-	jailConf  = "/etc/fail2ban/jail.d/simple-panel.conf"
+	jailConf = "/etc/fail2ban/jail.d/simple-panel.conf"
 )
 
-var jails = []string{"sshd", gateJail, loginJail}
+var jails = []string{"sshd"}
 
-// fail2ban blocks addresses that guess passwords of SSH, the gate or the panel, but never
-// at the websites. Those that fail at SSH lose access to SSH and the panel. Those that fail
-// at the gate or the login only lose the panel: this happens to its owner as well, who then
-// needs SSH, the only place where he can help himself.
+// fail2ban blocks addresses that guess passwords of SSH. Nobody loses the websites by that, and so
+// neither the panel, which has their port: it refuses such an address itself.
 func (s *Setup) fail2ban(ctx context.Context) error {
 	numbers, err := s.sshPorts(ctx)
 	if err != nil {

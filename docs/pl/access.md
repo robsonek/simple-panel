@@ -4,7 +4,7 @@ Panel ma dwa zabezpieczenia: Twoje własne hasło i kod z Twojej aplikacji uwier
 
 ## Logowanie
 
-1. Otwórz adres panelu, na przykład `https://panel.example.com:8443/`.
+1. Otwórz adres panelu, na przykład `https://panel.example.com/`.
 2. Wpisz swój login, swoje hasło i kod, który aplikacja teraz pokazuje, i wybierz **Zaloguj się**.
 
 Sesja kończy się po godzinie, w której nic nie robisz, a najpóźniej po 12 godzinach. Aby zakończyć ją samodzielnie, wybierz swoją nazwę na górze dowolnej strony, a potem **Wyloguj się**.
@@ -48,7 +48,7 @@ Nowy klucz dostępu zawsze wymaga hasła i kodu, a inny klucz dostępu ich nie z
 
 Klucze dostępu potrzebują trzech rzeczy:
 
-- **Domeny panelu.** Nie działają pod adresem IP ani wtedy, gdy coś przed serwerem przekazuje inny port na 8443, a każdy działa tylko w domenie, w której powstał. Jeśli [nadasz panelowi inną domenę](#another-domain-or-e-mail-address), zaloguj się tam hasłem i kodem, dodaj nowe klucze dostępu i usuń stare.
+- **Domeny panelu.** Nie działają pod adresem IP ani na innym porcie niż 443, który przekazuje coś przed serwerem, a każdy działa tylko w domenie, w której powstał. Jeśli [nadasz panelowi inną domenę](#another-domain-or-e-mail-address), zaloguj się tam hasłem i kodem, dodaj nowe klucze dostępu i usuń stare.
 - **Certyfikatu, któremu ufa przeglądarka.** Jeśli przeglądarka ostrzega przed certyfikatem, poczekaj, aż panel dostanie certyfikat z Let's Encrypt.
 - **JavaScriptu** i aktualnej przeglądarki.
 
@@ -122,7 +122,8 @@ Wykonaj te polecenia na serwerze, w sesji SSH jego administratora.
   sudo simple-panel access allow --any
   ```
 
-- **Panel nie odpowiada po błędnych hasłach.** Po pięciu błędnych hasłach w ciągu dziesięciu minut nie można się z nim połączyć z Twojego adresu przez godzinę. Po pięciu nieudanych logowaniach przez SSH nie można połączyć się ani z SSH, ani z panelem. Poczekaj albo zaloguj się przez SSH z innej sieci, na przykład przez telefon. Pierwsze polecenie wymienia zablokowane adresy, a drugie odblokowuje Twój:
+- **Panel każe Ci czekać po błędnych hasłach.** Po pięciu błędnych hasłach nikt przez 15 minut nie zaloguje się hasłem z Twojego adresu ani, skądkolwiek, na Twoje konto. Przeglądarka, z której logowano się do panelu w ciągu ostatnich 90 dni, ma własne pięć prób.
+- **SSH nie odpowiada po błędnych hasłach.** Po pięciu nieudanych logowaniach w ciągu dziesięciu minut nie można połączyć się z nim z Twojego adresu przez godzinę. Z witrynami i panelem można. Poczekaj albo zaloguj się przez SSH z innej sieci, na przykład przez telefon. Pierwsze polecenie wymienia zablokowane adresy, a drugie odblokowuje Twój:
 
   ```sh
   sudo fail2ban-client banned
@@ -196,6 +197,17 @@ Wszyscy inni dostają błąd, zanim padnie jakiekolwiek pytanie. To polecenie zn
 sudo simple-panel access allow --any
 ```
 
+## Gdzie odpowiada panel
+
+Panel ma port 443, tak jak witryny. Strona **Serwer** mówi obok pozycji **Adres panelu**, gdzie teraz odpowiada:
+
+- **Pod swoją domeną,** na przykład `https://panel.example.com/`. Żadna witryna nie może mieć tej nazwy.
+- **Także pod adresem serwera,** dopóki nie ma dla swojej domeny certyfikatu, któremu ufają przeglądarki: gdy nie ma domeny, zanim DNS będzie poprawny i znowu, gdy certyfikat wygaśnie. Dzięki temu wejdziesz także wtedy, gdy coś jest nie tak z DNS. Przeglądarka tam ostrzega, bo certyfikat nie jest wystawiony na ten adres.
+
+Nie odpowiada samemu serwerowi: ani witrynie, która na nim działa, ani tunelowi przez SSH. Ktoś, kto włamał się do witryny, nie może więc próbować logowania od środka, nawet jeśli z panelem mogą połączyć się [tylko niektóre adresy](#letting-only-some-addresses-in).
+
+Do wersji 0.6 panel był na porcie 8443. Po aktualizacji otwieraj go bez `:8443`. Klucze dostępu działają dalej. `sudo simple-panel setup` zamyka ten port w zaporze.
+
 ## Inna domena lub adres e-mail
 
 ```sh
@@ -203,7 +215,7 @@ sudo simple-panel domain panel.example.com
 sudo simple-panel email you@example.com
 ```
 
-Pierwsze polecenie nadaje panelowi inną domenę. Jeśli prowadzi ona na ten serwer, panel dostaje dla niej certyfikat z Let's Encrypt. Panel nadal odpowiada też pod adresem IP. [Klucze dostępu](#passkeys), które powstały w innej domenie, w nowej nie działają. Drugie polecenie zmienia adres, na który może pisać Let's Encrypt. Można to zrobić także na stronie **Serwer**.
+Pierwsze polecenie nadaje panelowi inną domenę. Jeśli prowadzi ona na ten serwer, panel dostaje dla niej certyfikat z Let's Encrypt. Dopóki nie ma certyfikatu, któremu ufają przeglądarki, panel odpowiada też pod [adresem serwera](#where-the-panel-answers). [Klucze dostępu](#passkeys), które powstały w innej domenie, w nowej nie działają. Drugie polecenie zmienia adres, na który może pisać Let's Encrypt. Można to zrobić także na stronie **Serwer**.
 
 ## Polecenia na serwerze
 

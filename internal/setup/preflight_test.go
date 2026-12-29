@@ -58,7 +58,6 @@ func TestPreflightRefusesWithTheReason(t *testing.T) {
 			h.listen("00000000:0050", "caddy", 812)
 		}, []string{"port 80 is in use by caddy (PID 812)"}},
 		"port 443":  {func(h *host) { h.listen("0100007F:01BB", "haproxy", 9) }, []string{"port 443 is in use by haproxy (PID 9)"}},
-		"port 8443": {func(h *host) { h.listen("00000000:20FB", "java", 9) }, []string{"port 8443 is in use by java (PID 9)"}},
 		"port 3306": {func(h *host) { h.listen("00000000:0CEA", "mysqld", 9) }, []string{"port 3306 is in use by mysqld (PID 9)"}},
 		"IPv6 only": {func(h *host) {
 			h.write("/proc/net/tcp6", h.read("/proc/net/tcp6")+procSocket("00000000000000000000000000000000:0050", "0A", 77))

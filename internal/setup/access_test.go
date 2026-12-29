@@ -111,18 +111,10 @@ func TestResetGate(t *testing.T) {
 	if got := h.read(gatePasswords); got == before || got != "panel:"+sha512crypt(password)+"\n" {
 		t.Errorf("password %q, file %q", password, got)
 	}
-	// Browsers go on sending the previous one, and a ban leaves SSH alone.
-	for _, want := range []string{"Reload every open page of the panel", "5 wrong passwords within 10 minutes", "for an hour", "SSH stays open", "fail2ban-client unban ADDRESS"} {
+	for _, want := range []string{"Reload every open page of the panel", "sudo simple-panel access off"} {
 		if !strings.Contains(h.out.String(), want) {
 			t.Errorf("the output lacks %q:\n%s", want, h.out)
 		}
-	}
-	h.write(jailConf, strings.ReplaceAll(h.read(jailConf), "port = 8443\n", "port = 22,8443\n")) // of an earlier version
-	if err := h.ResetGate(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(h.out.String(), "cannot reach the panel and SSH for an hour, until \"sudo simple-panel setup\"") {
-		t.Errorf("with the jails of an earlier version:\n%s", h.out)
 	}
 }
 
@@ -201,7 +193,7 @@ func TestResetUser(t *testing.T) {
 		if err := h.ResetUser(t.Context(), login); err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(h.out.String(), "  https://panel.example.com:8443/setup/RESETTOKEN\n") {
+		if !strings.Contains(h.out.String(), "  https://panel.example.com/setup/RESETTOKEN\n") {
 			t.Errorf("output:\n%s", h.out)
 		}
 	}
@@ -223,7 +215,7 @@ func TestSetEmail(t *testing.T) {
 func TestAccounts(t *testing.T) {
 	h := ready(t)
 	h.accounts = []string{"bob"}
-	if err := h.AddUser(t.Context(), "anna"); err != nil || !strings.Contains(h.out.String(), "creates the account anna") || !strings.Contains(h.out.String(), "  https://panel.example.com:8443/setup/NEWTOKEN\n") {
+	if err := h.AddUser(t.Context(), "anna"); err != nil || !strings.Contains(h.out.String(), "creates the account anna") || !strings.Contains(h.out.String(), "  https://panel.example.com/setup/NEWTOKEN\n") {
 		t.Errorf("add: %v\n%s", err, h.out)
 	}
 	if err := h.ListUsers(t.Context()); err != nil || !strings.HasSuffix(h.out.String(), "LOGIN\nbob\n") {

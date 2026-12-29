@@ -217,7 +217,7 @@ func (s *Setup) resultFirewall(ctx context.Context) ([]string, error) {
 			problems = append(problems, fmt.Sprintf("the firewall does not let in port %s of SSH", name))
 		}
 	}
-	for _, port := range []string{"80/tcp", "443/tcp", "443/udp", panelPort + "/tcp"} {
+	for _, port := range []string{"80/tcp", "443/tcp", "443/udp"} {
 		if !present.Has(false, port) && (present.Port(port).Closing == "" || !s.finished()) {
 			problems = append(problems, fmt.Sprintf("the firewall does not let in port %s", port))
 		}
@@ -303,7 +303,7 @@ func (s *Setup) resultWeb(ctx context.Context) ([]string, error) {
 			return err
 		}
 		closed = nil
-		for _, port := range []int{80, 443, 8443} {
+		for _, port := range []int{80, 443} {
 			if !slices.ContainsFunc(sockets, func(l sshd.Listener) bool { return l.Port == port && l.Program == "nginx" }) {
 				closed = append(closed, fmt.Sprintf("nginx does not listen on port %d", port))
 			}

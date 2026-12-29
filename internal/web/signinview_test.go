@@ -32,14 +32,14 @@ func TestTheWaysInInAnotherLanguage(t *testing.T) {
 	look("with a passkey", p.get("/login"), 200, "Ｓｉｇｎ ｉｎ ｗｉｔｈ ａ ｐａｓｓｋｅｙ")
 	look("wrong", p.post("/login", "login", "somebody"), 422, "ＳＳＨ ｓｔａｙｓ ｏｐｅｎ.")
 	look("an old passkey", p.post("/login/passkey", passkeyField, "{}"), 422)
-	b.Origin = "https://shop.panel.example.com:8443"
+	b.Origin = "https://shop.panel.example.com"
 	look("a wrong passkey", p.signInWithPasskey(b), 422, "ＳＳＨ ｓｔａｙｓ ｏｐｅｎ.")
 	b.Origin, b.Counts = panelOrigin, true
 	copied := b.Copy()
 	p.signInWithPasskey(b)
 	p.cookie = nil
 	look("a copy", p.signInWithPasskey(copied), 422, "ＳＳＨ ｓｔａｙｓ ｏｐｅｎ.")
-	p.at("192.0.2.1:8443")
+	p.at("192.0.2.1")
 	look("at an address", p.get("/login"), 200, "ａｎｄ ｎｏｔ ｈｅｒｅ")
 	for range 5 {
 		p.post("/login", "login", "somebody")

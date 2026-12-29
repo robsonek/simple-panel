@@ -69,10 +69,10 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 		t.Errorf("emergency password %q", emergency)
 	}
 	link := h.field("First account:")
-	if link != "https://panel.example.com:8443/setup/FIRSTTOKEN" {
+	if link != "https://panel.example.com/setup/FIRSTTOKEN" {
 		t.Errorf("link %s", link)
 	}
-	for _, want := range []string{"https://203.0.113.7:8443/", "ssh admin@panel.example.com", "sudo simple-panel ssh confirm", "NAT", "[14/14]"} {
+	for _, want := range []string{"https://203.0.113.7/", "ssh admin@panel.example.com", "sudo simple-panel ssh confirm", "NAT", "[14/14]"} {
 		if !strings.Contains(h.out.String(), want) {
 			t.Errorf("no %q in the output", want)
 		}
@@ -80,7 +80,7 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 	if got := h.field("Recovery key:"); got != recoveryKey {
 		t.Errorf("recovery key %q", got)
 	}
-	if !strings.Contains(h.out.String(), " https://203.0.113.7:8443/setup/FIRSTTOKEN\n") {
+	if !strings.Contains(h.out.String(), " https://203.0.113.7/setup/FIRSTTOKEN\n") {
 		t.Error("no link that works before the domain does")
 	}
 	for _, secret := range []string{emergency, "FIRSTTOKEN"} {
@@ -319,7 +319,7 @@ func TestAnswersCanChangeUntilTheSetupHasFinished(t *testing.T) {
 	if conf := h.read(panelConf); strings.Contains(conf, "panel.example.com") || strings.Contains(conf, "listen 80") {
 		t.Errorf("the first domain is still there:\n%s", conf)
 	}
-	if link := h.field("First account:"); link != "https://203.0.113.7:8443/setup/FIRSTTOKEN" {
+	if link := h.field("First account:"); link != "https://203.0.113.7/setup/FIRSTTOKEN" {
 		t.Errorf("link %s", link)
 	}
 }
@@ -381,11 +381,11 @@ func TestFirewallOpensTheRealSSHPortsFirst(t *testing.T) {
 	}
 	want := "allow 2200/tcp comment simple-panel: SSH|allow 2222/tcp comment simple-panel: SSH|" +
 		"allow 80/tcp comment simple-panel: websites|allow 443/tcp comment simple-panel: websites|allow 443/udp comment simple-panel: websites|" +
-		"allow 8443/tcp comment simple-panel: panel|default deny incoming|--force enable"
+		"default deny incoming|--force enable"
 	if got := strings.Join(rules, "|"); got != want {
 		t.Errorf("ufw:\n%s\nwant\n%s", got, want)
 	}
-	if jails := h.read(jailConf); strings.Count(jails, "port = 2200,2222,8443\n") != 1 {
+	if jails := h.read(jailConf); strings.Count(jails, "port = 2200,2222\n") != 1 {
 		t.Errorf("jails:\n%s", jails)
 	}
 	if !strings.Contains(h.out.String(), "ssh -p 2200 admin@") {
@@ -410,7 +410,7 @@ func TestFirewallOpensTheRealSSHPortsFirst(t *testing.T) {
 // Between the check at the start and the firewall, packages are installed and
 // minutes pass.
 func TestFirewallFollowsSSHUntilItIsOn(t *testing.T) {
-	for name, at := range map[string]string{"while tools are installed": "/test/install ufw", "right before it is on": ufw + " allow 8443/tcp"} {
+	for name, at := range map[string]string{"while tools are installed": "/test/install ufw", "right before it is on": ufw + " allow 443/udp"} {
 		h := newHost(t)
 		open := []string(nil)
 		h.before = func(line string) {
@@ -555,13 +555,9 @@ func TestRenderedFiles(t *testing.T) {
 	h.withGate()
 	golden(t, "panel.conf", []byte(h.read(panelConf)))
 	golden(t, "fail2ban-jails.conf", []byte(h.read(jailConf)))
-	// Whoever mistypes a password of the panel needs SSH to help himself.
-	for jail, want := range map[string]string{"sshd": "22,8443", gateJail: "8443", loginJail: "8443"} {
-		_, section, _ := strings.Cut(h.read(jailConf), "\n["+jail+"]\n")
-		section, _, _ = strings.Cut(section, "\n\n")
-		if !strings.Contains(section, "\nport = "+want+"\n") {
-			t.Errorf("the jail %s closes something else than port %s:\n%s", jail, want, section)
-		}
+	// Whoever mistypes a password must not lose the websites.
+	if conf := h.read(jailConf); strings.Count(conf, "\n[") != 1 || strings.Count(conf, "\nport = 22\n") != 1 {
+		t.Errorf("a jail closes something else than SSH:\n%s", conf)
 	}
 	golden(t, "sudoers", []byte(h.read(sudoersPath)))
 	golden(t, "updates.conf", []byte(h.read(apt.AutomaticConf)))
@@ -714,9 +710,15 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		}, `the firewall rule "ufw deny 80/tcp" closes port 80/tcp`)},
 		"the server has less memory": {func(h *host) { h.write("/proc/meminfo", "MemTotal: 1015000 kB\n") }, kept(func(*host) bool { return true }, "2 GB of memory")},
 		"a rule is missing": {func(h *host) {
-			h.rules = slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, "8443") })
+			h.rules = slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, " 443/tcp") })
 		}, repaired(func(h *host) bool {
-			return slices.Contains(h.rules, "ufw allow 8443/tcp comment 'simple-panel: panel'\n")
+			return slices.Contains(h.rules, "ufw allow 443/tcp comment 'simple-panel: websites'\n")
+		})},
+		"the port of an earlier version is open": {func(h *host) {
+			h.rules = append(h.rules, "ufw allow 8443/tcp comment 'simple-panel: panel'\n", "ufw allow 8443/tcp comment 'mine'\n")
+		}, repaired(func(h *host) bool {
+			all := strings.Join(h.rules, "")
+			return !strings.Contains(all, "simple-panel: panel") && strings.Contains(all, "8443/tcp comment 'mine'")
 		})},
 		"a rule is only in the file": {func(h *host) { h.unloaded = map[string]bool{"ufw allow 443/tcp": true} }, repaired(func(h *host) bool { return len(h.unloaded) == 0 })},
 		"the kernel refuses a rule":  {func(h *host) { h.unloaded, h.deadRules = map[string]bool{"ufw allow 443/tcp": true}, true }, named("port 443/tcp is open in the files of the firewall and closed in the kernel for IPv4")},
@@ -868,10 +870,10 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 			h.write(gatePasswords, "bob:$2y$05$x\n"+h.read(gatePasswords))
 			h.statuses = func(string) int { return 401 }
 		}, repaired(func(h *host) bool { return strings.HasPrefix(h.read(gatePasswords), "bob:$2y$05$x\n") })},
-		"its virtual host was changed": {func(h *host) { h.write(panelConf, "# mine\n") }, repaired(func(h *host) bool { return strings.Contains(h.read(panelConf), "listen 8443") })},
+		"its virtual host was changed": {func(h *host) { h.write(panelConf, "# mine\n") }, repaired(func(h *host) bool { return strings.Contains(h.read(panelConf), "listen 443 ssl") })},
 		"its certificate is readable":  {func(h *host) { os.Chmod(h.at(panelCertificate), 0o644) }, repaired(mode(panelCertificate, 0o600))},
 		// nginx refuses everything then, also in the step before.
-		"its virtual host is broken":   {func(h *host) { h.write(panelConf, "server {\n"); h.strict = true }, repaired(func(h *host) bool { return strings.Contains(h.loaded["nginx.service"], "listen 8443") })},
+		"its virtual host is broken":   {func(h *host) { h.write(panelConf, "server {\n"); h.strict = true }, repaired(func(h *host) bool { return strings.Contains(h.loaded["nginx.service"], "listen 443 ssl") })},
 		"nginx cannot load it":         {func(h *host) { h.remove(panelCertificate); h.strict = true }, repaired(mode(panelCertificate, 0o600))},
 		"its certificate is gone":      {func(h *host) { h.remove(panelCertificate) }, repaired(mode(panelCertificate, 0o600))},
 		"the password file is private": {func(h *host) { h.withGate(); os.Chmod(h.at(gatePasswords), 0o600) }, repaired(mode(gatePasswords, 0o640))},
@@ -883,8 +885,8 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 
 		// fail2ban.
 		"fail2ban does not run":      {func(h *host) { h.stop("fail2ban.service") }, runs("fail2ban.service")},
-		"a jail is missing":          {func(h *host) { h.jails = []string{gateJail} }, repaired(func(h *host) bool { return h.jails == nil })},
-		"a jail is off on purpose":   {func(h *host) { h.jailsOff = []string{loginJail}; h.stop("fail2ban.service") }, kept(func(h *host) bool { return h.active("fail2ban.service") == "active" }, "the jail simple-panel-login of fail2ban is turned off", "jail.local")},
+		"a jail is missing":          {func(h *host) { h.jails = []string{"sshd"} }, repaired(func(h *host) bool { return h.jails == nil })},
+		"a jail is off on purpose":   {func(h *host) { h.jailsOff = []string{"sshd"}; h.stop("fail2ban.service") }, kept(func(h *host) bool { return h.active("fail2ban.service") == "active" }, "the jail sshd of fail2ban is turned off", "jail.local")},
 		"fail2ban is off on purpose": {off("fail2ban.service", "disabled"), left("fail2ban.service", "nobody is blocked who guesses passwords", "systemctl enable --now fail2ban.service")},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -980,10 +982,10 @@ func TestWithoutADefaultRoute(t *testing.T) {
 	h.accounts = []string{"bob"}
 	h.start(h.root)
 	h.address = func() (netip.Addr, error) { return netip.Addr{}, errors.New("no route") }
-	if err := errors.Join(h.Check(t.Context()), h.Setup.Run(t.Context(), a)); err != nil || !strings.Contains(h.out.String(), "https://ADDRESS:8443/") || !strings.Contains(h.out.String(), "it has no default route now") {
+	if err := errors.Join(h.Check(t.Context()), h.Setup.Run(t.Context(), a)); err != nil || !strings.Contains(h.out.String(), "https://ADDRESS/") || !strings.Contains(h.out.String(), "it has no default route now") {
 		t.Errorf("%v\n%s", err, h.out)
 	}
-	if err := h.ResetUser(t.Context(), "bob"); err != nil || !strings.Contains(h.out.String(), "https://ADDRESS:8443/setup/RESETTOKEN") {
+	if err := h.ResetUser(t.Context(), "bob"); err != nil || !strings.Contains(h.out.String(), "https://ADDRESS/setup/RESETTOKEN") {
 		t.Errorf("%v\n%s", err, h.out)
 	}
 }

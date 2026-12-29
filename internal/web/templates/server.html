@@ -149,6 +149,9 @@
       </li>
       {{- end}}
       {{with .Access -}}
+      <li id="address-title">
+        <div class="row-line"><span>{{text "server.panel_address"}}</span> <span class="fact">{{with $view.PanelName}}{{.}}{{end}} {{if .AtAddress}}<span class="quiet">{{if $view.PanelName}}{{text "server.panel_at_address_too"}}{{else}}{{text "server.panel_at_address"}}{{end}}</span>{{end}}</span></div>
+      </li>
       {{$form := $view.Gate -}}
       <li id="gate-title">
         <details class="fold-row"{{if $form.Open}} open{{end}}>

@@ -308,7 +308,7 @@ func (s *Setup) checkOtherFirewalls(ctx context.Context) ([]string, error) {
 var ownPorts = []struct {
 	port    int
 	program string
-}{{80, "nginx"}, {443, "nginx"}, {8443, "nginx"}, {3306, "mariadbd"}}
+}{{80, "nginx"}, {443, "nginx"}, {3306, "mariadbd"}}
 
 func (s *Setup) checkPorts(context.Context) ([]string, error) {
 	sockets, err := sshd.Listeners(s.root)

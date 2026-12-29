@@ -308,8 +308,7 @@ type NetworkPlace struct {
 // NetworkUse is what a port of this server, or an address in a network, is there for today. When a note was taken, that could
 // be something else.
 type NetworkUse struct {
-	Panel bool `json:",omitempty"` // the port of the panel
-	SSH   bool `json:",omitempty"` // sshd listens there or will
+	SSH bool `json:",omitempty"` // sshd listens there or will
 	// TargetOf are the sites that forward their requests there, so it is their application. Whoever reaches it directly
 	// is past the password and the other rules of such a site. A site whose target is a name that cannot be looked up now is
 	// among them, because it could lead there.

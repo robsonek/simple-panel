@@ -8,9 +8,9 @@ Instalacja trwa kilka minut. Na jej końcu dostajesz adres panelu i link, pod kt
 - **Dostęp przez SSH,** jako root albo jako użytkownik z `sudo`.
 - **Twój publiczny klucz SSH.** To wiersz w pliku takim jak `~/.ssh/id_ed25519.pub` na Twoim komputerze. Jeśli go nie masz, utworzy go tam polecenie `ssh-keygen -t ed25519`.
 - **Miejsce na witryny,** na dysku, na którym jest `/var/www`. Jeśli ma to być inny dysk, zamontuj go właśnie tam: panel nie przyjmuje dowiązania w miejscu `/var/www`. Jeśli montujesz tam tylko katalog z jakiegoś dysku, umieść ten katalog w takim, do którego wejdzie tylko root (`chmod 700`), bo przez jego drugą ścieżkę witryny mogłyby dostać się do siebie nawzajem.
-- **Domena dla panelu,** jeśli ją masz. Jej DNS musi prowadzić do serwera. Jest tylko dla panelu i nigdy nie może być witryną, więc wybierz nazwę taką jak `panel.example.com`, a nie `example.com`. Bez domeny panel działa pod adresem IP serwera, z własnym certyfikatem, przed którym przeglądarki ostrzegają.
+- **Domena dla panelu,** jeśli ją masz. Jej DNS musi prowadzić do serwera. Jest tylko dla panelu i nigdy nie może być witryną, więc wybierz nazwę taką jak `panel.example.com`, a nie `example.com`. Bez domeny, i dopóki nie ma dla niej certyfikatu, panel działa pod adresem IP serwera, z własnym certyfikatem, przed którym przeglądarki ostrzegają.
 
-Jeśli Twój dostawca ma własną zaporę, otwórz w niej porty 22, 80, 443 i 8443 dla TCP, a jeśli chcesz mieć HTTP/3, to także 443 dla UDP.
+Jeśli Twój dostawca ma własną zaporę, otwórz w niej porty 22, 80 i 443 dla TCP, a jeśli chcesz mieć HTTP/3, to także 443 dla UDP.
 
 ## Instalowanie
 
@@ -46,7 +46,7 @@ Jeśli ten serwer się nie nadaje, instalator odmawia, podaje wszystkie powody i
 
 Na końcu instalator pokazuje te dane, tylko raz. Zanim zamkniesz okno, skopiuj wszystkie do swojego menedżera haseł:
 
-- adres panelu („Address”), na przykład `https://panel.example.com:8443/`;
+- adres panelu („Address”), na przykład `https://panel.example.com/`;
 - link do utworzenia Twojego konta w panelu („First account”). Działa raz, przez 30 minut. Jeśli to za krótko, `sudo simple-panel setup` pokaże nowy;
 - polecenie, którym logujesz się przez SSH jako administrator serwera („Administrator”), i hasło awaryjne do konsoli Twojego dostawcy („Emergency password”). Tego hasła nie ma, jeśli administratorem jest użytkownik, który miał już swoje: wtedy tamto zostaje;
 - klucz odzyskiwania kopii zapasowych („Recovery key”). Bez niego nikt nie odczyta kopii, nawet Ty. Trzymaj go w innym miejscu niż serwer, bo potrzebujesz go wtedy, gdy serwera już nie ma.

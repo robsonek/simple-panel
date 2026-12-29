@@ -10,7 +10,7 @@ import (
 )
 
 // LoginFailedFormat is the line that is logged for each login with wrong credentials, with
-// the address of the client. fail2ban reads it. Every other line of the log starts
+// the address of the client, for programs such as fail2ban that the owner has read it. Every other line of the log starts
 // with something else, and this one contains nothing that the client chose.
 const LoginFailedFormat = "%s login failed"
 
@@ -59,8 +59,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 		if !ok {
 			return err
 		}
-		// What was not checked says nothing about who sent it. The text login.refused says what the jails of the setup do with
-		// the lines, unless the owner has changed them. See internal/setup/templates/fail2ban-jails.conf.tmpl.
+		// What was not checked says nothing about who sent it.
 		switch result {
 		case resultInvalid:
 			s.failedLogins.Printf(LoginFailedFormat, addr)

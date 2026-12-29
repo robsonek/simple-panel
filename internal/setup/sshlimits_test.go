@@ -448,7 +448,7 @@ func TestHalvesOfTheOwnerAreNeverReplaced(t *testing.T) {
 		"IPv6 denied":               {[]half{{"ufw allow 22/tcp", "4"}, {"ufw deny 22/tcp", "6"}}, "22/tcp", half{"ufw deny 22/tcp", "IPv6"}, nil},
 		"IPv4 rejected, with a log": {[]half{{"ufw reject log 443/udp", "4"}, {"ufw allow 443/udp", "6"}}, "443/udp", half{"ufw reject log 443/udp", "IPv4"}, nil},
 		"denied, nothing else":      {[]half{{"ufw deny 80/tcp", "6"}}, "80/tcp", half{"ufw deny 80/tcp", "IPv6"}, nil},
-		"denied for every protocol": {[]half{{"ufw deny 8443", "6"}}, "8443/tcp", half{"ufw deny 8443", "IPv6"}, nil},
+		"denied for every protocol": {[]half{{"ufw deny 443", "6"}}, "443/tcp", half{"ufw deny 443", "IPv6"}, nil},
 		"both denied":               {[]half{{"ufw deny 22/tcp", "46"}}, "22/tcp", half{"ufw deny 22/tcp", "IPv4"}, nil},
 		// The other half gets what this one has.
 		"a limit":                       {[]half{{"ufw limit 22/tcp comment 'mine'", "6"}}, "", half{}, []string{"ufw limit 22/tcp comment 'mine'\n"}},
@@ -503,12 +503,12 @@ func TestHalvesOfTheOwnerAreNeverReplaced(t *testing.T) {
 	}
 }
 
-// Of the ports of the websites and of the panel, one half can be gone as well.
+// Of the ports of the websites, one half can be gone as well.
 func TestMissingHalvesAreOpened(t *testing.T) {
 	h := newHost(t)
 	h.write(ufw, "")
 	h.halves = map[string]string{}
-	for port, half := range map[string]string{"22/tcp": "6", "80/tcp": "6", "443/tcp": "4", "443/udp": "6", "8443/tcp": "4"} {
+	for port, half := range map[string]string{"22/tcp": "6", "80/tcp": "6", "443/tcp": "4", "443/udp": "6"} {
 		h.rules = append(h.rules, "ufw allow "+port+"\n")
 		h.halves["ufw allow "+port] = half
 	}
@@ -621,8 +621,8 @@ func TestNginxChangesOnlyWhileTheAgentWaits(t *testing.T) {
 func TestLimitedPortsOfTheServerAreNotOpened(t *testing.T) {
 	const (
 		opensAll   = ". To let everybody in, run: ufw "
-		conditions = "The firewall opens port 8443 only under conditions, because of"
-		panelSays  = `Only some addresses can reach the panel at port 8443, because of your firewall rules: "`
+		conditions = "The firewall opens port 80 only under conditions, because of"
+		limitSays  = `Only some addresses can reach the websites at port 80, because of your firewall rules: "`
 		webSays    = "Certificates of Let's Encrypt need port 80 from everywhere"
 		ready      = "\nThe server is ready.\n"
 		except     = "\nThe server is ready, except for:\n"
@@ -635,28 +635,28 @@ func TestLimitedPortsOfTheServerAreNotOpened(t *testing.T) {
 		opened []string // by the setup, for everybody
 		says   string
 	}{
-		"nothing":                    {"8443", "", "", []string{"8443/tcp"}, ready},
-		"the panel":                  {"8443", office("port 8443 proto tcp"), "", nil, panelSays},
-		"the panel, IPv6":            {"8443", "ufw allow from 2001:db8::/32 to any port 8443\n", "", nil, panelSays},
-		"the panel, a limit":         {"8443", "ufw limit from 192.0.2.9 to any port 8443 proto tcp\n", "", nil, panelSays},
-		"an interface":               {"8443", "ufw allow in on wg0 to any port 8443\n", "", nil, conditions},
-		"one half":                   {"8443", "ufw allow 8443/tcp\nufw allow from 2001:db8::/32 to any port 8443\n", "4", nil, panelSays},
-		"the other half":             {"8443", "ufw allow 8443/tcp\n" + office("port 8443"), "6", nil, panelSays},
-		"closed for the others":      {"8443", office("port 8443") + "ufw deny 8443\n", "", nil, opensAll + "delete deny 8443 && ufw allow 8443/tcp"},
-		"a way for everybody":        {"8443", office("port 8443"), "", nil, `"ufw allow from 192.0.2.0/24 to any port 8443"` + opensAll + "allow 8443/tcp\n"}, // below the address
-		"a server address":           {"8443", "ufw allow from any to 203.0.113.7 port 8443\n", "", nil, conditions},
-		"another port":               {"8443", office("port 9000 proto tcp"), "", []string{"8443/tcp"}, ready},
-		"another protocol":           {"8443", office("port 8443 proto udp"), "", []string{"8443/tcp"}, ready},
-		"against somebody":           {"8443", "ufw deny from 192.0.2.9 to any port 8443 proto tcp\n", "", []string{"8443/tcp"}, ready},
-		"port 80":                    {"80", office("port 80 proto tcp"), "", nil, webSays},
-		"port 443":                   {"443", office("port 443"), "", nil, webSays},
-		"port 443, only TCP":         {"443", office("port 443 proto tcp"), "", nil, webSays}, // HTTP/3 would be a way around it
-		"port 443, only UDP":         {"443", office("port 443 proto udp"), "", []string{"443/tcp"}, webSays},
-		"an application":             {"80 443", office("app 'Nginx Full'"), "", nil, webSays},
-		"an open application":        {"80 443", "ufw allow 'Nginx Full'\n", "", []string{"443/udp"}, ready},
-		"port 80, denied after it":   {"80", office("port 80 proto tcp") + "ufw deny 80\n", "", nil, opensAll + "delete deny 80 && ufw allow 80/tcp"},
-		"port 80, on an interface":   {"80", "ufw allow in on eth0 to any port 80 proto tcp\n", "", nil, "The firewall opens port 80 only under conditions, because of"},
-		"port 443, denied in a list": {"443", office("port 443") + "ufw deny 440:450/tcp\n", "", nil, opensAll + "delete deny 440:450/tcp && ufw allow 443/tcp"},
+		"nothing":                        {"80", "", "", []string{"80/tcp"}, ready},
+		"port 80 for an office":          {"80", office("port 80 proto tcp"), "", nil, limitSays},
+		"port 80 for an office, IPv6":    {"80", "ufw allow from 2001:db8::/32 to any port 80\n", "", nil, limitSays},
+		"port 80 for an office, a limit": {"80", "ufw limit from 192.0.2.9 to any port 80 proto tcp\n", "", nil, limitSays},
+		"an interface":                   {"80", "ufw allow in on wg0 to any port 80\n", "", nil, conditions},
+		"one half":                       {"80", "ufw allow 80/tcp\nufw allow from 2001:db8::/32 to any port 80\n", "4", nil, limitSays},
+		"the other half":                 {"80", "ufw allow 80/tcp\n" + office("port 80"), "6", nil, limitSays},
+		"closed for the others":          {"80", office("port 80") + "ufw deny 80\n", "", nil, opensAll + "delete deny 80 && ufw allow 80/tcp"},
+		"a way for everybody":            {"80", office("port 80"), "", nil, webSays + opensAll + "allow 80/tcp\n"},
+		"a server address":               {"80", "ufw allow from any to 203.0.113.7 port 80\n", "", nil, conditions},
+		"another port":                   {"80", office("port 9000 proto tcp"), "", []string{"80/tcp"}, ready},
+		"another protocol":               {"80", office("port 80 proto udp"), "", []string{"80/tcp"}, ready},
+		"against somebody":               {"80", "ufw deny from 192.0.2.9 to any port 80 proto tcp\n", "", []string{"80/tcp"}, ready},
+		"port 80":                        {"80", office("port 80 proto tcp"), "", nil, webSays},
+		"port 443":                       {"443", office("port 443"), "", nil, webSays},
+		"port 443, only TCP":             {"443", office("port 443 proto tcp"), "", nil, webSays}, // HTTP/3 would be a way around it
+		"port 443, only UDP":             {"443", office("port 443 proto udp"), "", []string{"443/tcp"}, webSays},
+		"an application":                 {"80 443", office("app 'Nginx Full'"), "", nil, webSays},
+		"an open application":            {"80 443", "ufw allow 'Nginx Full'\n", "", []string{"443/udp"}, ready},
+		"port 80, denied after it":       {"80", office("port 80 proto tcp") + "ufw deny 80\n", "", nil, opensAll + "delete deny 80 && ufw allow 80/tcp"},
+		"port 80, on an interface":       {"80", "ufw allow in on eth0 to any port 80 proto tcp\n", "", nil, "The firewall opens port 80 only under conditions, because of"},
+		"port 443, denied in a list":     {"443", office("port 443") + "ufw deny 440:450/tcp\n", "", nil, opensAll + "delete deny 440:450/tcp && ufw allow 443/tcp"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -678,7 +678,7 @@ func TestLimitedPortsOfTheServerAreNotOpened(t *testing.T) {
 				if err != nil || !h.filtering || !slices.Equal(opened, tt.opened) || !strings.Contains(out, tt.says) {
 					t.Errorf("%s: %v, opened %q, rules %q\n%s", when, err, opened, h.rules, out)
 				}
-				if limited := tt.about != "8443" && tt.says != ready; strings.Contains(out, except) != limited || strings.Contains(out, ready) == limited {
+				if limited := tt.says != ready; strings.Contains(out, except) != limited || strings.Contains(out, ready) == limited {
 					t.Errorf("%s:\n%s", when, out)
 				}
 				for rule := range strings.Lines(tt.rules) {
@@ -710,7 +710,7 @@ func TestLimitedPortsOfTheServerAreNotOpened(t *testing.T) {
 // A rule without a port, for a VPN or a private network, is no decision about the ports of
 // a panel that is not there yet. Afterwards it can be the way in that the owner has left.
 func TestRulesWithoutAPortLimitOnlyALaterSetup(t *testing.T) {
-	ports := []string{"443/tcp", "443/udp", "80/tcp", "8443/tcp"}
+	ports := []string{"443/tcp", "443/udp", "80/tcp"}
 	for _, rule := range []string{"ufw allow in on tailscale0\n", "ufw allow from 10.0.0.0/8\n", "ufw allow from 10.0.0.0/8 to any proto tcp\n"} {
 		for _, on := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s, on %v", strings.TrimSpace(rule), on), func(t *testing.T) {
@@ -730,8 +730,8 @@ func TestRulesWithoutAPortLimitOnlyALaterSetup(t *testing.T) {
 					t.Errorf("first setup: %v, rules %q\n%s", err, h.rules, h.out)
 				}
 				h.accounts = []string{"admin"}
-				h.rules = slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, "8443") })
-				if err := h.setup(answers()); err != nil || !slices.Equal(opened(h), ports[:3]) || !strings.Contains(h.out.String(), "because of your firewall rules: "+strconv.Quote(strings.TrimSpace(rule))) {
+				h.rules = slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, "allow 80/tcp") })
+				if err := h.setup(answers()); err != nil || !slices.Equal(opened(h), ports[:2]) || !strings.Contains(h.out.String(), "because of your firewall rules: "+strconv.Quote(strings.TrimSpace(rule))) {
 					t.Errorf("later setup: %v, rules %q\n%s", err, h.rules, h.out)
 				}
 			})
@@ -745,7 +745,7 @@ func TestARuleThatClosesAPortFirstIsNoticed(t *testing.T) {
 		{"ufw deny 'Nginx Full'", "80/tcp"},
 		{"ufw reject 'Nginx Full'", "443/tcp"},
 		{"ufw deny log 'Nginx Full'", "443/tcp"},
-		{"ufw deny to any", "8443/tcp"},
+		{"ufw deny to any", "443/tcp"},
 		{"ufw deny OpenSSH", "22/tcp"},
 		{"ufw deny to any", "22/tcp"},
 	} {
@@ -781,7 +781,7 @@ func TestARuleThatClosesAPortFirstIsNoticed(t *testing.T) {
 	// An allow rule that comes first counts.
 	h := newHost(t)
 	h.write(ufw, "")
-	h.rules = []string{"ufw allow 22/tcp\n", "ufw allow 80\n", "ufw allow 443\n", "ufw allow 8443/tcp\n", "ufw deny 'Nginx Full'\n", "ufw deny to any\n"}
+	h.rules = []string{"ufw allow 22/tcp\n", "ufw allow 80\n", "ufw allow 443\n", "ufw deny 'Nginx Full'\n", "ufw deny to any\n"}
 	before := slices.Clone(h.rules)
 	if err := h.setup(answers()); err != nil || !slices.Equal(before, h.rules) || !strings.Contains(h.out.String(), "\nThe server is ready.\n") {
 		t.Errorf("%v, rules %q\n%s", err, h.rules, h.out)

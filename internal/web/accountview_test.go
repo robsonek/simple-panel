@@ -169,7 +169,7 @@ func TestTheAccountHasWhatItsFormsNeed(t *testing.T) {
 	if user == nil || attr(user, "value") != "admin" || !has(user, "hidden") || !has(user, "readonly") {
 		t.Errorf("the login in the form for the password: %v", user)
 	}
-	p.at("192.0.2.1:8443")
+	p.at("192.0.2.1")
 	if page := p.get("/account"); !page.sees("you have opened the panel at its IP address") || len(slices.Collect(page.forms("/account/passkeys"))) != 0 {
 		t.Errorf("at an address: %s", page.text())
 	}
@@ -347,7 +347,7 @@ func TestTheAccountInAnotherLanguage(t *testing.T) {
 	look("too many failures with a passkey", p.askForPasskey("Laptop"), http.StatusTooManyRequests)
 	p.authTimeout = time.Nanosecond
 	look("a busy server", p.askForPasskey("Laptop"), http.StatusServiceUnavailable)
-	p.at("192.0.2.1:8443")
+	p.at("192.0.2.1")
 	p.cookie = mine
 	look("at an address", p.get("/account"), 200, "Ｄｏｅｓ ｎｏｔ ｗｏｒｋ ｈｅｒｅ")
 }

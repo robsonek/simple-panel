@@ -120,15 +120,24 @@ http {
 
     # Names that no site has. Only one server of an address can ask for reuseport,
     # which lets every worker have its own part of the traffic of HTTP/3.
+    #
+    # On port 443 over TCP this is the default because it is the first one, without saying
+    # so: the virtual host of the panel says it for itself while the panel answers at the
+    # address of the server. So no site ever is the default. It has to stay before the include.
     server {
         listen 80 default_server;
         listen [::]:80 default_server;
-        listen 443 ssl default_server;
-        listen [::]:443 ssl default_server;
+        listen 443 ssl;
+        listen [::]:443 ssl;
         listen 443 quic reuseport default_server;
         listen [::]:443 quic reuseport default_server;
         server_name _;
         ssl_reject_handshake on;
+        # A browser can use the connection to a site for another name of its certificate. With
+        # this status it opens a new one, for example for the panel, which has no HTTP/3.
+        if ($https) {
+            return 421;
+        }
         return 444;
     }
 

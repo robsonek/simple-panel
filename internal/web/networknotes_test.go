@@ -362,7 +362,7 @@ func TestWhoIsThereInShort(t *testing.T) {
 		{listening(api.NetworkListener{Program: "exim4"}), true, "Mail server (exim4)", ""},
 		{api.NetworkUse{SSH: true, Listeners: []api.NetworkListener{{Service: "ssh", Program: "sshd"}}}, false, "SSH", ""},
 		{api.NetworkUse{SSH: true, Listeners: []api.NetworkListener{{Program: "sshd"}}}, false, "SSH|Program sshd", ""}, // only its unit is certain
-		{api.NetworkUse{Panel: true, Listeners: []api.NetworkListener{{Service: "nginx"}, {Program: "node"}}}, false, "The panel itself|Program node", ""},
+		{api.NetworkUse{SSH: true, Listeners: []api.NetworkListener{{Service: "ssh"}, {Program: "node"}}}, false, "SSH|Program node", ""},
 		{listening(api.NetworkListener{Service: "nginx"}), false, "nginx", ""},
 		{api.NetworkUse{More: true, Listeners: []api.NetworkListener{{Site: &site}, {Container: true}, {}}}, false, "A program of this site|A container|A program without a known name|Perhaps others", ""},
 		{api.NetworkUse{OtherSite: true}, false, "A program of another site|Nobody seen there today", "Something of another site|Not known who is there"},
@@ -385,7 +385,7 @@ func TestWhoIsThereInShort(t *testing.T) {
 // The tab in a language that has only files, in every state that has words of its own.
 func TestTheTabNetworkInAnotherLanguage(t *testing.T) {
 	other := domain("b.example")
-	busy := api.NetworkUse{Panel: true, SSH: true, Bridge: true, OtherSite: true, More: true, TargetOf: []ident.Domain{other},
+	busy := api.NetworkUse{SSH: true, Bridge: true, OtherSite: true, More: true, TargetOf: []ident.Domain{other},
 		Listeners: []api.NetworkListener{{Site: &other}, {Container: true}, {}, {Program: "postfix"}}}
 	here := domain("a.example")
 	mine := api.NetworkUse{TargetOf: []ident.Domain{here}, OtherSite: true, Bridge: true, Listeners: []api.NetworkListener{{Site: &here}}}
