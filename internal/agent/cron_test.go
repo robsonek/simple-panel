@@ -659,7 +659,13 @@ func TestACronJobThatWasDueAndHasNotRun(t *testing.T) {
 		"long, may overlap": {schedule: "0 * * * *", overlap: true, run: `{"Start":"2026-12-23T01:00:01Z","End":"2026-12-23T08:10:00Z"}`, missed: "2026-12-23T02:00:00Z"},
 		"cron, stopped":     {schedule: "@daily", missed: none, unknown: true, change: func(s *server) { delete(s.running, "cron.service") }},
 		"no zone":           {schedule: "@daily", missed: none, unknown: true, change: func(s *server) { s.mustRemove("/etc/localtime") }},
-		"never due":         {schedule: "0 0 30 2 *", missed: none},
+		"left out": {schedule: "0 * * * *", overlap: true, missed: none, change: func(s *server) {
+			s.write(skippedPath(phpSite(t, "a.test").User.String(), 1), strconv.FormatInt(at("2026-12-23T09:00:00Z").Unix(), 10))
+		}},
+		"runs": {schedule: "@daily", run: `{"Start":"2026-12-02T00:00:01Z"}`, missed: none, change: func(s *server) {
+			s.states[cronUnit(phpSite(t, "a.test").User.String(), 1)] = "activating start"
+		}},
+		"never due": {schedule: "0 0 30 2 *", missed: none},
 	} {
 		s := cronServer(t)
 		now, cron, written := at("2026-12-23T09:59:00Z"), "@"+strconv.FormatInt(at("2026-12-01T00:10:00Z").Unix(), 10), at("2026-12-01T00:10:00Z")
