@@ -495,6 +495,8 @@ func checkGateSwitch(t *testing.T, b *browser) {
 		t.Error("the password is still there")
 	}
 	checkOpen(t, clientIP(9))
+	mustRun(t, "setup", "--non-interactive") // the agent and the setup write the same record in another order
+	checkOpen(t, clientIP(9))
 }
 
 // setupState is what the test needs again after the reboot.
