@@ -122,7 +122,7 @@ Wykonaj te polecenia na serwerze, w sesji SSH jego administratora.
   sudo simple-panel access allow --any
   ```
 
-- **Panel każe Ci czekać po błędnych hasłach.** Po pięciu błędnych hasłach nikt przez 15 minut nie zaloguje się hasłem z Twojego adresu ani, skądkolwiek, na Twoje konto. Przeglądarka, z której logowano się do panelu w ciągu ostatnich 90 dni, ma własne pięć prób.
+- **Panel każe Ci czekać po błędnych hasłach.** Po pięciu błędnych hasłach nikt przez 15 minut nie zaloguje się hasłem z Twojego adresu ani, skądkolwiek, na Twoje konto. Przeglądarka, z której logowano się w ciągu ostatnich 90 dni i po ostatniej zmianie hasła, ma własne pięć prób, a [klucz dostępu](#passkeys) działa dalej.
 - **SSH nie odpowiada po błędnych hasłach.** Po pięciu nieudanych logowaniach w ciągu dziesięciu minut nie można połączyć się z nim z Twojego adresu przez godzinę. Z witrynami i panelem można. Poczekaj albo zaloguj się przez SSH z innej sieci, na przykład przez telefon. Pierwsze polecenie wymienia zablokowane adresy, a drugie odblokowuje Twój:
 
   ```sh

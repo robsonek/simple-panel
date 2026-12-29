@@ -53,8 +53,7 @@ func (s *server) passkeyLogin(w http.ResponseWriter, r *http.Request) error {
 	}
 	switch result {
 	case resultInvalid, resultPasskeyCount:
-		s.failedLogins.Printf(LoginFailedFormat, addr)
-		message = texts.Of("login.refused", "reason", message)
+		s.failedLogins.Printf(LoginFailedFormat, addr) // it does not have to wait for that, see auth.PasskeyLogin
 	}
 	if result != "" {
 		s.audit(r, actor(account), "login", actor(account), result)

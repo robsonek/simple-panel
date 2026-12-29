@@ -122,7 +122,7 @@ Run these commands on the server, in an SSH session as its administrator.
   sudo simple-panel access allow --any
   ```
 
-- **The panel wants you to wait after wrong passwords.** After five wrong ones, nobody can sign in with a password for 15 minutes, neither from your address nor from anywhere to your account. A browser that you have used for the panel in the last 90 days has five attempts of its own.
+- **The panel wants you to wait after wrong passwords.** After five wrong ones, nobody can sign in with a password for 15 minutes, neither from your address nor from anywhere to your account. A browser with which you have signed in during the last 90 days and since your last new password has five attempts of its own, and a [passkey](#passkeys) goes on working.
 - **SSH does not answer after wrong passwords.** After five failed logins within ten minutes, it cannot be reached from your address for an hour. The websites and the panel can. Wait, or log in over SSH from another network, for example over your phone. The first command lists the blocked addresses, and the second one ends that for yours:
 
   ```sh

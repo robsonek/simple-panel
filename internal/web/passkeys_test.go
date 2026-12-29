@@ -121,7 +121,10 @@ func TestAWrongPasskeyIsAFailedLogin(t *testing.T) {
 		if res.StatusCode != http.StatusUnprocessableEntity || p.cookie != nil || !res.shows("login") {
 			t.Fatalf("sign-in: %d %s", res.StatusCode, res.text())
 		}
-		wantText(t, "failure", res, "does not accept this passkey", "five failures")
+		wantText(t, "failure", res, "does not accept this passkey")
+		if strings.Contains(res.text(), "15 minutes") {
+			t.Error("the page says that he has to wait, which he does not")
+		}
 		for n := range res.nodes() {
 			if has(n, "data-passkey-error") && has(n, "hidden") {
 				t.Error("the reason is hidden")
