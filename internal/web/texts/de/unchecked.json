@@ -36,7 +36,7 @@
   "all_files": "alle Dateien des Panels",
   "files_not_yet": "Der Agent ist gestartet und hat noch nicht alle geprüft.",
   "notify": "die Benachrichtigungen per E-Mail",
-  "email": "die E-Mail-Adresse für Let’s Encrypt",
+  "email": "die E-Mail-Adresse für Let's Encrypt",
   "settings": "die Einstellungen des Servers",
   "clock": "ob die Uhr richtig geht",
   "clock_soon": "Der Server ist gerade erst gestartet, und es dauert einige Minuten, bis die Uhr gestellt ist.",
