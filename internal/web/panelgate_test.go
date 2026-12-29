@@ -299,3 +299,38 @@ func TestTheUsualNetworkOfAVisitor(t *testing.T) {
 		}
 	}
 }
+
+// The list can get shorter between the look for the question and the change itself. An address that somebody has just taken off it
+// must not come back without a word, whatever was confirmed.
+func TestTheListOfTheGateGetsShorterMeanwhile(t *testing.T) {
+	const says = "From these addresses, nobody is asked for the password in front of the panel any more: 192.0.2.7."
+	for name, password := range map[string]string{"the password stays": "", "with a new password": gatePassword} {
+		p := newServerPanel(t)
+		p.hashesPasswords(false)
+		long := &api.PanelAccess{Gate: true, Users: []string{"team"}, Except: []netip.Prefix{netip.MustParsePrefix("192.0.2.7/32")}}
+		short := &api.PanelAccess{Gate: true, Users: []string{"team"}}
+		next, asked := p.agent, 0
+		p.setAgent(rpctest.Handler(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+			if op == api.OpServerSettings {
+				asked++
+				if p.settings.Access = short; asked == 1 {
+					p.settings.Access = long
+				}
+			}
+			return next(op, req, progress)
+		}))
+		jobs := p.jobs()
+		fields := []string{"user", "team", "except", "192.0.2.7", "password", password}
+		res := p.post("/server/gate", append(fields, codeField, p.code())...)
+		if res.StatusCode != 409 || !strings.Contains(res.text(), says) || p.jobs() != jobs || strings.Contains(res.body, gatePassword) {
+			t.Fatalf("%s: %d %s", name, res.StatusCode, res.text())
+		}
+		if again := strings.Contains(res.text(), "Enter the password again."); again != (password != "") {
+			t.Errorf("%s: asks for the password again: %t", name, again)
+		}
+		res = p.post("/server/gate", append(fields, readField, res.form("/server/gate").Get(readField), codeField, p.code())...)
+		if res.StatusCode != 303 || p.jobs() != jobs+1 {
+			t.Errorf("%s, once it was read: %d %s", name, res.StatusCode, res.text())
+		}
+	}
+}
