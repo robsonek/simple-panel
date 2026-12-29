@@ -423,8 +423,15 @@ func (row *overviewRow) cronJob(job cronRow) {
 	if job.Run == nil {
 		return
 	}
-	if how := howBadIs(job.Run.Outcome.Class, isCalm); how > isComing {
+	switch how := howBadIs(job.Run.Outcome.Class, isCalm); {
+	case how > isComing:
 		row.among(how, job.Run.Outcome, texts.Verbatim(job.Shown))
+	case job.Run.Outcome.Class == "status-secondary" && len(job.Run.Notes) > 0: // it is not known whether it should have run since
+		line := overviewLine{statusLabel: job.Run.Outcome, Bad: isUnknown, Of: []texts.Text{texts.Verbatim(job.Shown)}}
+		for _, note := range job.Run.Notes {
+			line.Says = append(line.Says, note.Text)
+		}
+		row.Lines = append(row.Lines, line)
 	}
 	for _, note := range job.Run.Now {
 		if note.Warn {

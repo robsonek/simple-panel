@@ -53,7 +53,7 @@ func newCalmSite(t *testing.T) *calmSite {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.cron.Jobs[0].Schedule = list.Jobs[0].Schedule.String()
+	p.cron.Jobs[0].Schedule, p.cron.Jobs[0].Looked = list.Jobs[0].Schedule.String(), true
 	before := p.agent
 	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
 		if err := p.silence[op]; err != nil {
@@ -124,6 +124,9 @@ func troublesOfTabs() map[string]func(p *calmSite) {
 		"cron, failed":           func(p *calmSite) { p.cron.Jobs[0].Last.ExitCode = 3 },
 		"cron, no result":        func(p *calmSite) { p.cron.Jobs[0].Last.End = time.Time{} },
 		"cron, problem of a job": func(p *calmSite) { p.cron.Jobs[0].Problem = "x" },
+		"cron, missed":           func(p *calmSite) { p.cron.Jobs[0].Missed = p.time.Add(-10 * time.Minute) },
+		"cron, not looked":       func(p *calmSite) { p.cron.Jobs[0].Looked = false },
+		"cron, due before":       func(p *calmSite) { p.cron.Jobs[0].Before = p.time.Add(-10 * time.Minute) },
 		"cron, left out":         func(p *calmSite) { p.cron.Jobs[0].Skipped = p.time },
 		"cron, changed":          func(p *calmSite) { p.cron.Drift = []string{"/etc/cron.d/x was changed"} },
 		"cron, shared":           func(p *calmSite) { p.cron.Shared = []string{"/etc/y was changed"} },
@@ -592,6 +595,9 @@ func TestTheRowsOfTheOverviewSayWhy(t *testing.T) {
 			p.addCron("true")
 			p.finish(store.JobFailed, "no")
 		}, "Cron", []string{"Error: Add it: this job failed."}},
+		"a cron job that may have been due": {func(p *calmSite) { p.cron.Jobs[0].Before = p.time.Add(-10 * time.Minute) }, "Cron",
+			[]string{"Succeeded : curl https://x/?key=" + canary + " : It was due again at 23 Dec 2026, 09:51 UTC, and no run is recorded.", "1 cron job"}},
+		"a cron job that has missed a start": {func(p *calmSite) { p.cron.Jobs[0].Missed = p.time.Add(-10 * time.Minute) }, "Cron", []string{"Due at 23 Dec 2026, 09:51 UTC, no run recorded : curl https://x/?key=" + canary}},
 		"files of cron": {func(p *calmSite) {
 			p.cron.Drift, p.cron.Shared = []string{"/etc/cron.d/<x> was changed"}, []string{"/etc/y is missing"}
 		}, "Cron",
