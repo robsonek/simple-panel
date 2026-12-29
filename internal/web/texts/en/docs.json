@@ -2,5 +2,12 @@
   "all_pages": "All pages of the documentation",
   "documentation": "Documentation",
   "in_english": "The documentation is in English.",
-  "for_version": "For simple-panel {version}"
+  "for_version": "For simple-panel {version}",
+  "link_to": "Link to: {heading}",
+
+  "chapter_first_steps": "First steps",
+  "chapter_sites": "Sites",
+  "chapter_step_by_step": "Step by step",
+  "chapter_backups": "Backups",
+  "chapter_server": "The server"
 }

@@ -1,0 +1,255 @@
+package docs
+
+import (
+	"encoding/json"
+	"io/fs"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	source "github.com/robsonek/simple-panel/docs"
+	"github.com/robsonek/simple-panel/internal/web/texts"
+)
+
+// polish is a language with some texts of the panel.
+func polish(t *testing.T) *texts.Language {
+	t.Helper()
+	files := fstest.MapFS{"pl/docs.json": {Data: []byte(`{"link_to": "Link do: {heading}", "chapter_sites": "Witryny"}`)},
+		"pl/common.json": {Data: []byte(`{"cancel": "Anuluj", "continue": "Dalej"}`)}}
+	if err := fs.WalkDir(os.DirFS("../web/texts/en"), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		content, err := os.ReadFile("../web/texts/en/" + name)
+		files["en/"+name] = &fstest.MapFile{Data: content}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	files["pl/language.json"] = files["en/language.json"]
+	l, err := texts.Open(files, "pl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+var twoPages = []chapter{{texts.Of("docs.chapter_sites"), []string{"a.md", "b.md"}}}
+
+// noted adds the notes for the pages of a language, as they are after somebody has translated all of them.
+func noted(t *testing.T, files fstest.MapFS) {
+	t.Helper()
+	p, err := look(files, twoPages, polish(t), []string{"a.md", "b.md"})
+	if err != nil || len(p.Wrong) > 0 {
+		t.Fatal(err, p.Wrong)
+	}
+	files["pl/"+NotesFile] = &fstest.MapFile{Data: p.Notes}
+}
+
+func inPolish(t *testing.T, files fs.FS) (*Docs, error) {
+	t.Helper()
+	return load(files, twoPages, polish(t), inPanel)
+}
+
+func TestATranslatedPageHasTheEnglishAnchors(t *testing.T) {
+	files := fstest.MapFS{
+		"a.md":    {Data: []byte("# A\n\n## What it is\n\nSee [b](b.md#more) and [here](#the-end).\n\n## The end")},
+		"b.md":    {Data: []byte("# B\n\n## More")},
+		"pl/a.md": {Data: []byte("# Ą\n\n## Co to jest\n\nZobacz [tutaj](#the-end) i [b](b.md#more).\n\n## Koniec")},
+	}
+	noted(t, files)
+	d, err := inPolish(t, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := d.Page("a"), d.Page("b")
+	if a.Title != "Ą" || a.Language != "pl" || a.Behind || len(a.Added) > 0 || !slices.Equal(a.Sections, []Section{{"what-it-is", "Co to jest"}, {"the-end", "Koniec"}}) {
+		t.Errorf("%+v", a)
+	}
+	for _, want := range []string{`<h2 id="the-end">Koniec <a class="anchor" href="#the-end" aria-label="Link do: Koniec">`, `href="/docs/a#the-end"`, `href="/docs/b#more"`} {
+		if !strings.Contains(string(a.HTML), want) {
+			t.Errorf("no %s in %s", want, a.HTML)
+		}
+	}
+	if b.Title != "B" || b.Language != "en" || b.Direction != "ltr" || !strings.Contains(string(b.HTML), `aria-label="Link to: More"`) {
+		t.Errorf("the page that is not translated: %+v", b)
+	}
+	if d.Chapters[0].Title != "Witryny" {
+		t.Errorf("the chapter is %q", d.Chapters[0].Title)
+	}
+	if english, err := load(files, twoPages, texts.English(), inPanel); err != nil || english.Page("a").Title != "A" || english.Chapters[0].Title != "Sites" {
+		t.Error(err)
+	}
+}
+
+// An English page can change at once, also its headings, and no link to a translation leads to a wrong or a missing place then.
+func TestATranslationThatIsBehind(t *testing.T) {
+	files := fstest.MapFS{
+		"a.md":    {Data: []byte("# A\n\n## Old\n\nSee [b](b.md#gone).\n\n## The end")},
+		"b.md":    {Data: []byte("# B\n\n## Gone\n\n[a](a.md#the-end)")},
+		"pl/a.md": {Data: []byte("# Ą\n\n## Stare\n\nZobacz [b](b.md#gone).\n\n## Koniec")},
+		"pl/b.md": {Data: []byte("# Be\n\n## Nie ma\n\n[a](a.md#the-end)")},
+	}
+	noted(t, files)
+	before := files["a.md"].Data
+	files["a.md"] = &fstest.MapFile{Data: []byte("# A\n\n## New\n\n## Old\n\n## The end")}
+	files["b.md"] = &fstest.MapFile{Data: []byte("# B\n\n## Here\n\n[a](a.md#new)")}
+	files["pl/b.md"] = &fstest.MapFile{Data: []byte("# Be\n\n## Tutaj\n\n[a](a.md#new)")}
+	p, err := look(files, twoPages, polish(t), []string{"b.md"})
+	if err != nil || len(p.Wrong) > 0 || !slices.Equal(p.Behind, []Behind{{"a.md", gitID(before)}}) || p.Pages != 2 || len(p.Missing)+len(p.Unnoted) > 0 {
+		t.Fatalf("%v, %+v", err, p)
+	}
+	files["pl/"+NotesFile] = &fstest.MapFile{Data: p.Notes}
+	d, err := inPolish(t, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := d.Page("a"), d.Page("b")
+	if !a.Behind || !slices.Equal(a.Added, []string{"new"}) || !slices.Equal(a.Sections, []Section{{"old", "Stare"}, {"the-end", "Koniec"}}) {
+		t.Errorf("%+v", a)
+	}
+	if !strings.Contains(string(a.HTML), `href="/docs/b"`) { // the heading is gone, the page is not
+		t.Errorf("%s", a.HTML)
+	}
+	if b.Behind || !strings.Contains(string(b.HTML), `href="/docs/a#new"`) {
+		t.Errorf("%+v", b)
+	}
+	if address, err := d.Address("a.md#new"); err != nil || address != "/docs/a#new" {
+		t.Errorf("%s, %v", address, err)
+	}
+}
+
+func TestATranslationWithAMistakeIsShownInEnglish(t *testing.T) {
+	for name, tt := range map[string]struct{ page, want string }{
+		"another heading": {"# Ą\n\n## B\n\n## C", "pl/a.md: it has 3 headings, and the English page that it was made from 2"},
+		"no title":        {"Ą", "title"},
+		"HTML":            {"# Ą\n\n## B\n\n<b>c</b>", "pl/a.md: there is HTML"},
+		"no such page":    {"# Ą\n\n## B\n\n[c](c.md)", "c.md"},
+		"no such heading": {"# Ą\n\n## B\n\n[b](b.md#c)", "b.md#c"},
+	} {
+		files := fstest.MapFS{"a.md": {Data: []byte("# A\n\n## B")}, "b.md": {Data: []byte("# B\n\n[a](a.md#b)")}, "pl/a.md": {Data: []byte("# Ą\n\n## B")}}
+		noted(t, files)
+		files["pl/a.md"] = &fstest.MapFile{Data: []byte(tt.page)}
+		d, err := inPolish(t, files)
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if a := d.Page("a"); a.Language != "en" || a.Behind || a.Link != "/docs/a" || !strings.Contains(string(a.HTML), `<h1 id="a">A</h1>`) {
+			t.Errorf("%s: %+v", name, a)
+		}
+		if p, err := look(files, twoPages, polish(t), nil); err != nil || !slices.ContainsFunc(p.Wrong, func(m *Mistake) bool { return strings.Contains(m.Error(), tt.want) }) {
+			t.Errorf("%s: %v %v", name, err, p.Wrong)
+		}
+	}
+	files := fstest.MapFS{"a.md": {Data: []byte("# A")}, "b.md": {Data: []byte("# B")}, "pl/a.md": {Data: []byte("# Ą")}, "pl/" + NotesFile: {Data: []byte("x")}}
+	if d, err := inPolish(t, files); err == nil || d.Page("a").Title != "Ą" || !d.Page("a").Behind {
+		t.Errorf("notes that cannot be read: %v", err)
+	}
+	if _, err := look(files, twoPages, polish(t), []string{"a.md"}); err == nil {
+		t.Error("notes that cannot be read would be written anew")
+	}
+}
+
+func TestATranslationIsComparedWithTheEnglishPage(t *testing.T) {
+	const english = "# A\n\nChoose **Cancel** and run `nginx -t` on **Zebra** or [b](b.md).\n\n```sh\n# first this\nls -l # and look\n```\n\n1. One\n2. Two\n\n| a | b |\n|---|---|\n| c | d |\n"
+	const right = "# Ą\n\nWybierz **Anuluj** i uruchom `nginx -t`, `ls`, a potem `nginx -t` na **Zebrze** albo [b](b.md). **Uwaga.** **Ważne**: **„x”**, **małe**, **[b i więcej](b.md)**\n\n```sh\n# najpierw to\nls -l # i zobacz\n```\n\n1. Raz\n2. Dwa\n\n| a | b |\n|---|---|\n| c | d |\n"
+	for change, want := range map[string]string{
+		"":                                      "the link to b.md is there 2 times, and in English 1 times",
+		", **[b i więcej](b.md)**=>":            "",
+		"**Anuluj**=>Anuluj":                    "names **Cancel** of the panel, which is **Anuluj** there",
+		"**Anuluj**=>**Cancel**":                "nothing with the name **Cancel**",
+		"**małe**=>**Duże**":                    "nothing with the name **Duże**",
+		"`nginx -t`=>nginx -t":                  "the code `nginx -t` is missing",
+		"`ls`=>`lsblk`":                         "the code `lsblk` is nowhere in the English page",
+		"ls -l=>ls":                             `line 2 of a block of code is "ls #`,
+		"\n2. Dwa=>":                            "below \"Ą\": there is a list with the numbers 1 to 1, and in English it is a list with the numbers 1 to 2",
+		"| c | d |\n=>":                         "a table with 1 rows",
+		"```sh=>```":                            "a block of code , and in English it is a block of code sh",
+		"\n| a | b |\n|---|---|\n| c | d |\n=>": "a table with 2 rows and 2 columns of the English page is missing",
+		"| c | d |=>| c | d |\n\n1. x":          "which the English page does not have",
+	} {
+		page := strings.Replace(right, ", **[b i więcej](b.md)**", "", 1)
+		if change == "" {
+			page = right
+		}
+		old, now, _ := strings.Cut(change, "=>")
+		if page = strings.ReplaceAll(page, old, now); change == "" {
+			page = right
+		}
+		files := fstest.MapFS{"a.md": {Data: []byte(english)}, "b.md": {Data: []byte("# B")}, "pl/a.md": {Data: []byte(page)}}
+		p, err := look(files, twoPages, polish(t), []string{"a.md"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case want == "" && len(p.Wrong) > 0:
+			t.Errorf("%q: %v", change, p.Wrong)
+		case want != "" && !slices.ContainsFunc(p.Wrong, func(m *Mistake) bool { return m.File == "a.md" && strings.Contains(m.Error(), want) }):
+			t.Errorf("%q: %v, want %q", change, p.Wrong, want)
+		}
+	}
+}
+
+func TestWhatALanguageHas(t *testing.T) {
+	files := fstest.MapFS{"a.md": {Data: []byte("# A")}, "b.md": {Data: []byte("# B")}, "images/x.png": {}}
+	if tags, err := languages(files); err != nil || len(tags) > 0 {
+		t.Errorf("%v, %v", tags, err)
+	}
+	p, err := look(files, twoPages, polish(t), nil) // no directory at all
+	if err != nil || !slices.Equal(p.Missing, []string{"a.md", "b.md"}) || len(p.Wrong) > 0 {
+		t.Errorf("%+v, %v", p, err)
+	}
+	files["pl/b.md"], files["pl/releasing.md"] = &fstest.MapFile{Data: []byte("# Be")}, &fstest.MapFile{Data: []byte("# X")}
+	files["pl/"+NotesFile] = &fstest.MapFile{Data: []byte(`{"gone.md": {"english": "x", "anchors": "gone"}}`)}
+	if tags, err := languages(files); err != nil || !slices.Equal(tags, []string{"pl"}) {
+		t.Errorf("%v, %v", tags, err)
+	}
+	p, err = look(files, twoPages, polish(t), nil)
+	if err != nil || !slices.Equal(p.Missing, []string{"a.md"}) || !slices.Equal(p.Unnoted, []string{"b.md"}) || string(p.Notes) != "{}\n" ||
+		len(p.Wrong) != 1 || !strings.Contains(p.Wrong[0].Error(), "pl/releasing.md: the documentation has no English page") {
+		t.Errorf("%+v, %v", p, err)
+	}
+	if page, err := inPolish(t, files); err != nil || !page.Page("b").Behind {
+		t.Errorf("nobody has noted what the page was made from, and it does not say so: %v", err)
+	}
+}
+
+// git itself says which ID a file has.
+func TestTheIDIsThatOfGit(t *testing.T) {
+	if got := gitID([]byte("hello\n")); got != "ce013625030ba8dba906f756967f9e9ca394464a" {
+		t.Error(got)
+	}
+}
+
+// The pages of each language that the program has. One that is behind is no mistake: whoever changes an English page need not wait for
+// the translators.
+func TestTheTranslationsAreRight(t *testing.T) {
+	tags, err := Languages()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tag := range tags {
+		language, err := texts.Open(os.DirFS("../web/texts"), tag)
+		if err != nil {
+			t.Errorf("docs/%s: the panel does not have this language: %v", tag, err)
+			continue
+		}
+		p, err := Look(source.Files, language, nil)
+		if err != nil {
+			t.Errorf("%s: %v", tag, err)
+			continue
+		}
+		for _, wrong := range p.Wrong {
+			t.Error(wrong)
+		}
+		if len(p.Unnoted) > 0 {
+			t.Errorf("%s: run make translated-docs TAG=%s DONE=\"PAGES\" for %q", tag, tag, p.Unnoted)
+		}
+		if notes := map[string]note{}; json.Unmarshal(p.Notes, &notes) != nil || len(slices.Collect(maps.Keys(notes))) != p.Pages-len(p.Missing) {
+			t.Errorf("%s: %s does not fit the pages that are there", tag, NotesFile)
+		}
+	}
+}

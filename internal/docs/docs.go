@@ -4,6 +4,8 @@
 // The pages can use what CommonMark has, except for HTML, and tables. Links to other pages are
 // written as GitHub follows them, such as "backups.md#recovery", and the anchors of the headings
 // are those of GitHub, so the files can be read there as well.
+//
+// The pages in docs/ are English, and those in docs/de/ the same ones in German, see languages.go.
 package docs
 
 import (
@@ -26,6 +28,7 @@ import (
 	"github.com/yuin/goldmark/util"
 
 	source "github.com/robsonek/simple-panel/docs"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // Site is where the documentation of the newest release can be read without a panel.
@@ -47,24 +50,23 @@ const overview = "README.md"
 
 // chapter is a part of the navigation, with the files of its pages.
 type chapter struct {
-	title string
+	title texts.Text
 	files []string
 }
 
 // contents has every page of the documentation, in the order of the navigation.
 var contents = []chapter{
-	{"First steps", []string{overview, "installation.md", "access.md"}},
-	{"Sites", []string{"sites.md", "php.md", "databases.md", "redis.md", "certificates.md", "ssh.md", "cron.md", "programs.md", "logs.md"}},
-	{"Step by step", []string{"wordpress.md", "laravel.md", "deployment.md"}},
-	{"Backups", []string{"backups.md", "recovery.md"}},
-	{"The server", []string{"server.md", "notifications.md", "status.md", "firewall.md", "own-settings.md", "security.md", "php-without-sury.md"}},
+	{texts.Of("docs.chapter_first_steps"), []string{overview, "installation.md", "access.md"}},
+	{texts.Of("docs.chapter_sites"), []string{"sites.md", "php.md", "databases.md", "redis.md", "certificates.md", "ssh.md", "cron.md", "programs.md", "logs.md"}},
+	{texts.Of("docs.chapter_step_by_step"), []string{"wordpress.md", "laravel.md", "deployment.md"}},
+	{texts.Of("docs.chapter_backups"), []string{"backups.md", "recovery.md"}},
+	{texts.Of("docs.chapter_server"), []string{"server.md", "notifications.md", "status.md", "firewall.md", "own-settings.md", "security.md", "php-without-sury.md"}},
 }
 
-// Docs are all pages, with links that fit the place where they are shown.
+// Docs are all pages in one language, with links that fit the place where they are shown.
 type Docs struct {
 	Chapters []Chapter
 
-	link  func(name string) string
 	files map[string]*Page
 }
 
@@ -82,59 +84,124 @@ type Page struct {
 	Sections []Section // the headings below the title
 	HTML     template.HTML
 
+	Language  string // in which it is: English also among those of another language that does not have it
+	Direction string // ltr or rtl
+	// Behind says that the English page has changed since this one was translated, or that nobody has noted from which one it
+	// was made.
+	Behind bool
+	// Added are the anchors that the English page has and this one not yet, because it is behind. Whoever shows the page puts
+	// them where it says so, so that no link to them leads to nothing.
+	Added []string
+
+	file    string
+	english *Page // from which it was translated, or nil
 	source  []byte
 	tree    ast.Node
-	anchors map[string]bool
+	anchors map[string]bool // also those in Added
+	order   []string        // the anchors of its headings
 }
 
 // Section is a heading that the navigation shows for the present page.
 type Section struct{ Anchor, Title string }
 
-// New makes all pages. link returns the address of the page with a name. An error is a mistake in
+// New makes all pages in English. link returns the address of the page with a name. An error is a mistake in
 // the pages, which the tests find.
-func New(link func(name string) string) (*Docs, error) { return load(source.Files, contents, link) }
+func New(link func(name string) string) (*Docs, error) {
+	return load(source.Files, contents, texts.English(), link)
+}
 
-func load(files fs.FS, contents []chapter, link func(string) string) (*Docs, error) {
-	d := &Docs{link: link, files: map[string]*Page{}}
-	markdown := goldmark.New(
-		goldmark.WithExtensions(extension.NewTable(extension.WithTableCellAlignMethod(extension.TableCellAlignNone))),
-		goldmark.WithRendererOptions(renderer.WithNodeRenderers(util.Prioritized(nodes{}, 100))),
-	)
+// In is New for another language. A page that this does not have is there in English. With an error, too, there are all
+// pages: it is about translated ones that cannot be shown, which are then English as well.
+func In(language *texts.Language, link func(name string) string) (*Docs, error) {
+	return load(source.Files, contents, language, link)
+}
+
+func load(files fs.FS, contents []chapter, language *texts.Language, link func(string) string) (*Docs, error) {
+	t, wrong := readTranslations(files, language)
+	d, err := t.load(contents, link)
+	return d, errors.Join(wrong, err)
+}
+
+func (t *translations) load(contents []chapter, link func(string) string) (*Docs, error) {
+	d := &Docs{files: map[string]*Page{}}
+	var wrong []error
+	var pages []*Page
 	for _, c := range contents {
-		pages := make([]*Page, len(c.files))
-		for i, file := range c.files {
-			page, err := parse(markdown, files, file)
+		title, err := t.language.Plain(c.title)
+		if err != nil {
+			return nil, err
+		}
+		chapter := Chapter{Title: title}
+		for _, file := range c.files {
+			page, err := parseEnglish(t.files, file)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", file, err)
 			}
+			if other, err := t.parse(page); err != nil {
+				wrong = append(wrong, err)
+			} else if other != nil {
+				page = other
+			}
 			page.Link = link(page.Name)
-			pages[i], d.files[file] = page, page
+			chapter.Pages, d.files[file] = append(chapter.Pages, page), page
+			pages = append(pages, page)
 		}
-		d.Chapters = append(d.Chapters, Chapter{c.title, pages})
+		d.Chapters = append(d.Chapters, chapter)
 	}
 	// Only now is it known where a link can lead to.
-	for file, page := range d.files {
-		if err := d.finish(markdown, file, page); err != nil {
-			return nil, fmt.Errorf("%s: %w", file, err)
+	in, english := newMarkdown(t.language), newMarkdown(texts.English())
+	for _, page := range pages {
+		if page.english != nil {
+			err := d.finish(in, page)
+			if err == nil {
+				continue
+			}
+			wrong = append(wrong, &Mistake{page.file, page.Language, err})
+			address := page.Link
+			*page = *page.english
+			page.Link = address
+		}
+		if err := d.finish(english, page); err != nil {
+			return nil, fmt.Errorf("%s: %w", page.file, err)
 		}
 	}
-	return d, nil
+	return d, errors.Join(wrong...)
 }
 
-func parse(markdown goldmark.Markdown, files fs.FS, file string) (*Page, error) {
+func newMarkdown(language *texts.Language) goldmark.Markdown {
+	return goldmark.New(
+		goldmark.WithExtensions(extension.NewTable(extension.WithTableCellAlignMethod(extension.TableCellAlignNone))),
+		goldmark.WithRendererOptions(renderer.WithNodeRenderers(util.Prioritized(nodes{language}, 100))),
+	)
+}
+
+func parseEnglish(files fs.FS, file string) (*Page, error) {
 	content, err := fs.ReadFile(files, file)
 	if err != nil {
 		return nil, err
 	}
-	page := &Page{source: content, anchors: map[string]bool{}}
+	return parse(texts.English(), file, content, nil)
+}
+
+// parse reads a page. The anchors are those of its headings, or nil if they are made of their words.
+func parse(language *texts.Language, file string, content []byte, anchors []string) (*Page, error) {
+	page := &Page{file: file, source: content, Language: language.Tag, Direction: language.Direction, anchors: map[string]bool{}}
 	if file != overview {
 		page.Name = strings.TrimSuffix(file, path.Ext(file))
 	}
-	page.tree = markdown.Parser().Parse(text.NewReader(content))
+	page.tree = newMarkdown(language).Parser().Parse(text.NewReader(content))
 	titles := 0
 	for n := range headings(page.tree) {
 		title := textOf(n, content)
-		anchor := page.newAnchor(title)
+		var anchor string
+		switch at := len(page.order); {
+		case anchors == nil:
+			anchor = page.newAnchor(title)
+		case at < len(anchors):
+			anchor = anchors[at]
+			page.anchors[anchor] = true
+		}
+		page.order = append(page.order, anchor)
 		n.SetAttributeString("id", anchor)
 		switch n.Level {
 		case 1:
@@ -147,11 +214,14 @@ func parse(markdown goldmark.Markdown, files fs.FS, file string) (*Page, error) 
 	if first, ok := page.tree.FirstChild().(*ast.Heading); !ok || first.Level != 1 || titles != 1 {
 		return nil, errors.New("a page has to begin with its title, and to have only one")
 	}
+	if anchors != nil && len(page.order) != len(anchors) {
+		return nil, fmt.Errorf("it has %d headings, and the English page that it was made from %d", len(page.order), len(anchors))
+	}
 	return page, nil
 }
 
 // finish puts the right addresses into the links of a page and renders it.
-func (d *Docs) finish(markdown goldmark.Markdown, file string, page *Page) error {
+func (d *Docs) finish(markdown goldmark.Markdown, page *Page) error {
 	err := ast.Walk(page.tree, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil
@@ -167,7 +237,10 @@ func (d *Docs) finish(markdown goldmark.Markdown, file string, page *Page) error
 				return ast.WalkContinue, nil
 			}
 			if strings.HasPrefix(address, "#") {
-				address = file + address
+				address = page.file + address
+			}
+			if file, anchor, _ := strings.Cut(address, "#"); page.Behind && d.files[file] != nil && !d.files[file].anchors[anchor] {
+				address = file // the heading has gone since, and the English page does not lead there any more
 			}
 			address, err := d.Address(address)
 			if err != nil {
@@ -258,15 +331,15 @@ func textOf(n ast.Node, content []byte) string {
 }
 
 // nodes renders what looks different here than goldmark has it.
-type nodes struct{}
+type nodes struct{ language *texts.Language }
 
-func (nodes) RegisterFuncs(r renderer.NodeRendererFuncRegisterer) {
-	r.Register(ast.KindHeading, renderHeading)
+func (n nodes) RegisterFuncs(r renderer.NodeRendererFuncRegisterer) {
+	r.Register(ast.KindHeading, n.renderHeading)
 	r.Register(extast.KindTable, renderTable)
 }
 
 // renderHeading adds a link to itself to a heading, so that its address can be copied.
-func renderHeading(w util.BufWriter, content []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
+func (n nodes) renderHeading(w util.BufWriter, content []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
 	heading := node.(*ast.Heading)
 	id, _ := heading.AttributeString("id")
 	anchor := id.(string) // set by parse
@@ -275,7 +348,11 @@ func renderHeading(w util.BufWriter, content []byte, node ast.Node, entering boo
 		return ast.WalkContinue, nil
 	}
 	if heading.Level > 1 {
-		_, _ = fmt.Fprintf(w, ` <a class="anchor" href="#%s" aria-label="Link to: %s">#</a>`, anchor, util.EscapeHTML([]byte(textOf(heading, content))))
+		label, err := n.language.Plain(texts.Of("docs.link_to", "heading", textOf(heading, content)))
+		if err != nil {
+			return ast.WalkStop, err
+		}
+		_, _ = fmt.Fprintf(w, ` <a class="anchor" href="#%s" aria-label="%s">#</a>`, anchor, util.EscapeHTML([]byte(label)))
 	}
 	_, _ = fmt.Fprintf(w, "</h%d>\n", heading.Level)
 	return ast.WalkContinue, nil
