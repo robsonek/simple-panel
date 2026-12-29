@@ -5,8 +5,8 @@
 {{$tab := .Tab -}}
 {{template "site-wait" $tab.Wait}}
 {{with $tab.Locked}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
-{{if $tab.Off}}{{template "alert" (args "kind" "warning" "text" (text "sites_cron.site_disabled"))}}
-{{- else if $tab.MaybeOff}}{{template "alert" (args "kind" "danger" "text" (text "sites_cron.site_maybe_disabled"))}}{{end}}
+{{if and $tab.Rests (not .Spec.Enabled)}}{{template "alert" (args "kind" "warning" "text" $tab.Off)}}
+{{- else}}{{with $tab.Off}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}{{end}}
 {{with $tab.Problem -}}
 <div class="alert alert-danger" role="alert">{{.}}{{if $tab.There}} {{text "sites_cron.about_cron" "server" "/server"}}{{end}}</div>
 {{- end}}
@@ -23,12 +23,14 @@
     <ul class="drift mt-0">{{range .}}<li>{{.}}</li>{{end}}</ul>
     {{- end}}
   </div>
+  {{if not $tab.Pending -}}
   <form method="post" action="/sites/{{.ID}}/cron/apply">
     <fieldset{{if $tab.Locked}} disabled{{end}}>
       <input type="hidden" name="cron_version" value="{{$tab.Version}}">
       <button class="btn">{{text "sites_cron.apply"}}</button>
     </fieldset>
   </form>
+  {{- end}}
 </div>
 {{- end}}
 {{with $tab.Shared -}}
@@ -60,8 +62,8 @@
           <summary>{{text "sites_cron.more"}}<span class="visually-hidden">: {{.Shown}}</span></summary>
           {{if .Words}}<p class="mb-1">{{text "sites_cron.schedule_is" "schedule" .Schedule}}</p>{{end}}
           {{if .Overlap}}<p class="mb-1">{{text "sites_cron.may_overlap"}}</p>{{end}}
-          {{/* The link is for whoever has no JavaScript. Otherwise the output takes its place, each time that this unfolds. */ -}}
-          <div hx-get="/sites/{{$site.ID}}/cron/{{.ID}}/output/view" hx-trigger="toggle from:closest details" hx-swap="innerHTML">
+          {{/* The link is for whoever has no JavaScript. Otherwise the output takes its place, each time that this unfolds, see app.js. */ -}}
+          <div data-unfolds hx-get="/sites/{{$site.ID}}/cron/{{.ID}}/output/view{{with .Run}}{{if .Running}}?running{{end}}{{end}}" hx-trigger="unfold" hx-swap="innerHTML">
             <a href="/sites/{{$site.ID}}/cron/{{.ID}}/output">{{text "sites_cron.output_link"}}<span class="visually-hidden">: {{.Shown}}</span></a>
           </div>
           <div class="entry-actions">
@@ -144,7 +146,7 @@
 {{/* The buttons of a row. row: a cronRow, tab: the cronTab, site: its number, or for "cron-run" the store.Site. */}}
 {{define "cron-run" -}}
 <form method="post" action="/sites/{{.site.ID}}/cron/{{.row.ID}}/run">
-  <fieldset{{if or .tab.Locked (not .site.Spec.Enabled)}} disabled{{end}}>
+  <fieldset{{if or .tab.Locked (not .site.Spec.Enabled) .tab.OffThere}} disabled{{end}}>
     <input type="hidden" name="cron_version" value="{{.tab.Version}}">
     <button class="btn btn-sm">{{text "sites_cron.run_now"}}<span class="visually-hidden">: {{.row.Shown}}</span></button>
   </fieldset>

@@ -544,11 +544,15 @@ type cronOutputView struct {
 	Output    string
 	Truncated bool
 	Unknown   texts.Text
+	Ended     string // the page that still shows the job as running, or ""
 }
 
 func (s *server) cronOutputOf(r *http.Request, site store.Site, job api.CronJob) cronOutputView {
 	view := cronOutputView{}
 	poll := fmt.Sprintf("/sites/%d/cron/%d/output/view", site.ID, job.ID)
+	if r.Form.Has("running") {
+		poll += "?running"
+	}
 	out, err := callAgent[api.CronOutput](r.Context(), s, api.OpCronOutput, api.CronRef{Site: site.Spec.Domain, ID: job.ID})
 	if err != nil {
 		view.Unknown, view.Poll = texts.Of("sites_cron_output.not_read", "why", aboutAgent(err)), poll
@@ -557,8 +561,11 @@ func (s *server) cronOutputOf(r *http.Request, site store.Site, job api.CronJob)
 	view.Run = describeRun(out.CronJobStatus, job.Command, zoneOf(out.Zone))
 	view.Output = visible(out.Output)
 	view.Truncated = out.Last != nil && out.Last.Truncated
-	if out.Running {
-		view.Poll = poll
+	switch {
+	case out.Running:
+		view.Poll = fmt.Sprintf("/sites/%d/cron/%d/output/view?running", site.ID, job.ID)
+	case r.Form.Has("running"):
+		view.Ended = fmt.Sprintf("/sites/%d/cron", site.ID)
 	}
 	return view
 }

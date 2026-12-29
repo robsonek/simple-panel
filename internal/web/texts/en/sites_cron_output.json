@@ -7,5 +7,6 @@
   "nothing": "No output is recorded.",
   "nothing_yet": "No output is recorded yet.",
   "refreshed": "This is refreshed while the job runs.",
+  "ended": "The run has ended meanwhile. [Load the list again](page) to see the job as it is now.",
   "reload": "Reload the page to see more."
 }

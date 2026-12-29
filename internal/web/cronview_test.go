@@ -44,6 +44,8 @@ func cronDoubts() (next, run map[reflect.Type]map[string]map[string]func(*cronPa
 		reflect.TypeFor[api.CronStatus](): {
 			"Problem": {"The cron daemon is not running. The page Server says what to do. Cron jobs": of(func(s *api.CronStatus) { s.Problem = "The cron daemon is not running." }),
 				"does not start by itself now": of(func(s *api.CronStatus) { s.Problem = "x" })},
+			"SiteEnabled": {"The site is still disabled on the server, so no job starts by itself. Cron jobs": of(func(s *api.CronStatus) { s.SiteEnabled = new(false); s.Jobs[0].Next = time.Time{} }),
+				"Every day at 02:30 , not while the site is disabled": of(func(s *api.CronStatus) { s.SiteEnabled = new(false) })},
 			"Zone": {"next time not known": of(func(s *api.CronStatus) { s.Zone, s.Jobs[0].Next = "", time.Time{} }),
 				"time zone of the server, which could not be determined": of(func(s *api.CronStatus) { s.Zone = "" })},
 			"Jobs": {lacking: of(func(s *api.CronStatus) { s.Jobs = nil }),
@@ -66,7 +68,7 @@ func cronDoubts() (next, run map[reflect.Type]map[string]map[string]func(*cronPa
 		reflect.TypeFor[api.CronRun](): {"Start": nil, "End": nil, "ExitCode": nil, "Signal": nil, "Truncated": nil, "Error": nil, "Of": nil},
 	}
 	run = map[reflect.Type]map[string]cases{
-		reflect.TypeFor[api.CronStatus](): {"Problem": nil, "Zone": nil, "Jobs": nil, "Drift": nil, "Shared": nil}, // see above
+		reflect.TypeFor[api.CronStatus](): {"Problem": nil, "SiteEnabled": nil, "Zone": nil, "Jobs": nil, "Drift": nil, "Shared": nil}, // see above
 		reflect.TypeFor[api.CronJobStatus](): {
 			"Running": {"Running since 23 Dec 2026, 10:00 CET Stop": job(func(s *api.CronJobStatus) { s.Running, s.Runs, s.Last.End = true, 1, time.Time{} }),
 				"Starting The run before: Succeeded. Stop": job(func(s *api.CronJobStatus) { s.Running, s.Runs = true, 1 })},
@@ -83,7 +85,7 @@ func cronDoubts() (next, run map[reflect.Type]map[string]map[string]func(*cronPa
 			"Signal": {"Killed by SIGKILL 23 Dec 2026, 10:00 CET, took 5 s It took too much memory, or somebody has stopped it.": last(func(r *api.CronRun) { r.Signal = 9 }),
 				"Killed by signal 40 23 Dec": last(func(r *api.CronRun) { r.Signal = 40 })},
 			"Error": {"Result not readable 23 Dec": last(func(r *api.CronRun) { r.Error = api.CronNoSense }),
-				"Could not run 23 Dec 2026, 10:00 CET, took 5 s The reason: <b>no</b> - Stays: **x**. Run now": last(func(r *api.CronRun) { r.Error = "<b>no</b>\n- Stays: **x**" })},
+				"Could not run 23 Dec 2026, 10:00 CET, took 5 s The record says: <b>no</b> - Stays: **x** Run now": last(func(r *api.CronRun) { r.Error = "<b>no</b>\n- Stays: **x**" })},
 			"Truncated": nil, // only the output says that
 			"Of":        {"took 5 s That was the command from before the last change. Run now": last(func(r *api.CronRun) { r.Of = "x" })},
 		},
@@ -176,14 +178,16 @@ func TestACronJobIsNotCalmWhileTheServerHasSomethingElse(t *testing.T) {
 	settings := sitePath(still.site()) + "/settings"
 	still.change(still.get(settings), settings, "enabled", "-")
 	still.finish(store.JobFailed, "no")
-	wantText(t, "still enabled there", still.get(tab), "but the server may still run its jobs.", calmCronNext)
-	// While something is being applied, files that differ are only a matter of time.
+	still.cronState.SiteEnabled = new(true)
+	wantText(t, "still enabled there", still.get(tab), "but not on the server, which still runs its jobs.", calmCronNext)
+	// While a change waits, files that differ are named, but nothing can be applied.
 	p, path := calmCron(t)
 	p.confirmed(p.get(path), path, "schedule", "@daily", "command", "new")
 	p.cronState.Drift, p.cronState.Shared = []string{"x is missing"}, []string{"y is missing"}
 	page := p.get(path)
 	wantText(t, "waiting", page, "new Every day at 00:00 , not on the server yet Run now", "work Every day at 02:30 , next time not certain")
-	if strings.Contains(page.text(), "is missing") || strings.Contains(page.text(), calmCronNext) || strings.Contains(page.text(), "Apply the cron jobs again") {
+	wantText(t, "waiting", page, "x is missing", "y is missing")
+	if strings.Contains(page.text(), calmCronNext) || strings.Contains(page.text(), "Apply the cron jobs again") {
 		t.Errorf("waiting: %s", page.text())
 	}
 }
@@ -206,46 +210,58 @@ func TestTheWorstAboutACronJobIsNotHidden(t *testing.T) {
 		for _, running := range yes {
 			for _, problem := range []string{"", "The service failed."} {
 				for _, daemon := range []string{"", "cron does not run."} {
-					for _, differs := range yes {
-						for _, settled := range yes {
-							for _, off := range yes {
-								for _, another := range yes {
-									what := fmt.Sprint(name, running, problem, daemon, differs, settled, off, another)
-									there := api.CronJobStatus{ID: 1, Schedule: "30 2 * * *", Command: "work", Enabled: true, Last: last, Problem: problem, Running: running}
-									if running {
-										there.Runs = 1
+					for _, timeless := range yes { // the zone is not known, or the clocks change on that day
+						for _, differs := range yes {
+							for _, settled := range yes {
+								for _, site := range []string{"on", "off", "still on", "still off", "on, not told", "off, not told", "off, failed, not told"} {
+									for _, another := range yes {
+										what := fmt.Sprint(name, timeless, running, problem, daemon, differs, settled, site, another)
+										there := api.CronJobStatus{ID: 1, Schedule: "30 2 * * *", Command: "work", Enabled: true, Last: last, Problem: problem, Running: running}
+										if running {
+											there.Runs = 1
+										}
+										offThere, wanted := site == "off" || site == "still off", strings.HasPrefix(site, "on") || site == "still off"
+										if daemon == "" && !offThere && !timeless {
+											there.Next = at.Add(24 * time.Hour)
+										}
+										if another {
+											there.Command = "other"
+										}
+										state := api.CronStatus{Zone: "UTC", Problem: daemon, Jobs: []api.CronJobStatus{there}}
+										if !strings.Contains(site, "not told") {
+											state.SiteEnabled = new(!offThere)
+										}
+										if differs {
+											state.Drift = []string{"x"}
+										}
+										tab := cronTab{Jobs: []cronRow{rowOf(job)}, settled: settled, enabled: wanted, done: site != "off, failed, not told"}
+										tab.learn(state)
+										row := tab.Jobs[0]
+										outcome, next, notes := texts.InEnglish(row.Run.Outcome.Label), texts.InEnglish(row.Next), english(row.Run.Notes, row.Run.Now, row.Notes)
+										if green := name == "Succeeded" && !running && problem == ""; (row.Run.Outcome.Class == "status-green") != green {
+											t.Errorf("%s: %s", what, outcome)
+										}
+										going := running && last != nil && last.End.IsZero()
+										if last != nil && !going && name != "Succeeded" && !strings.Contains(outcome+notes, name) {
+											t.Errorf("%s: %s, %s", what, outcome, notes)
+										}
+										if timed := daemon == "" && !differs && !tab.Rests && !offThere && !another && !timeless; strings.HasPrefix(next, "next 24 Dec") != timed {
+											t.Errorf("%s: %s", what, next)
+										}
+										if rests := (offThere || site == "off, not told") && !running && !differs; tab.Rests != rests {
+											t.Errorf("%s: the site is said to rest: %v", what, tab.Rests)
+										}
+										if offThere && !another && !differs && daemon == "" && next != "not while the site is disabled" {
+											t.Errorf("%s: %s", what, next)
+										}
+										if (tab.Off == nil) != strings.HasPrefix(site, "on") {
+											t.Errorf("%s: %v", what, tab.Off)
+										}
+										if tab.Reapply() != (differs || settled && another) || strings.Contains(notes, "Command: other") != another || strings.Contains(notes, problem) != true {
+											t.Errorf("%s: %v, %s", what, tab.Reapply(), notes)
+										}
+										seen[next]++
 									}
-									if daemon == "" && !off {
-										there.Next = at.Add(24 * time.Hour)
-									}
-									if another {
-										there.Command = "other"
-									}
-									state := api.CronStatus{Zone: "UTC", Problem: daemon, Jobs: []api.CronJobStatus{there}}
-									if differs {
-										state.Drift = []string{"x"}
-									}
-									tab := cronTab{Jobs: []cronRow{rowOf(job)}, settled: settled, MaybeOff: off, Off: off}
-									tab.learn(state)
-									row := tab.Jobs[0]
-									outcome, next, notes := texts.InEnglish(row.Run.Outcome.Label), texts.InEnglish(row.Next), english(row.Run.Notes, row.Run.Now, row.Notes)
-									if green := name == "Succeeded" && !running && problem == ""; (row.Run.Outcome.Class == "status-green") != green {
-										t.Errorf("%s: %s", what, outcome)
-									}
-									going := running && last != nil && last.End.IsZero()
-									if last != nil && !going && name != "Succeeded" && !strings.Contains(outcome+notes, name) {
-										t.Errorf("%s: %s, %s", what, outcome, notes)
-									}
-									if timed := daemon == "" && !differs && !off && !another; strings.HasPrefix(next, "next 24 Dec") != timed {
-										t.Errorf("%s: %s", what, next)
-									}
-									if tab.Off != (off && !running && !differs) {
-										t.Errorf("%s: the site is said to rest: %v", what, tab.Off)
-									}
-									if tab.Reapply() != (settled && (differs || another)) || strings.Contains(notes, "Command: other") != another || strings.Contains(notes, problem) != true {
-										t.Errorf("%s: %v, %s", what, tab.Reapply(), notes)
-									}
-									seen[next]++
 								}
 							}
 						}
@@ -318,7 +334,7 @@ func TestTheFormForACronJobComesBackUnfolded(t *testing.T) {
 	if res := p.change(page, path, "command", "mine", cronVersionField, "99"); res.StatusCode != http.StatusConflict || !unfolded(res) || res.form(path).Get("command") != "mine" {
 		t.Errorf("an old page: %d %s", res.StatusCode, res.text())
 	}
-	if want := fmt.Sprintf(`hx-get="%s/%d/output/view" hx-trigger="toggle from:closest details"`, path, p.cronState.Jobs[0].ID); !strings.Contains(page.body, want) {
+	if want := fmt.Sprintf(`data-unfolds hx-get="%s/%d/output/view" hx-trigger="unfold"`, path, p.cronState.Jobs[0].ID); !strings.Contains(page.body, want) {
 		t.Errorf("no output in the row: %s", page.body)
 	}
 }
@@ -332,7 +348,7 @@ func TestACommandAndARecordAreOneLine(t *testing.T) {
 		t.Errorf("%s", page.body)
 	}
 	run := describeRun(api.CronJobStatus{Last: &api.CronRun{Error: "a\n- b\u202e"}}, "x", time.UTC)
-	if _, notes := run.inReport(); notes != "The reason: a - b⟨U+202E⟩." {
+	if _, notes := run.inReport(); notes != "The record says: a - b⟨U+202E⟩" {
 		t.Errorf("%q", notes)
 	}
 }
@@ -489,7 +505,6 @@ func TestTheTabCronOfASiteThatIsBeingDeleted(t *testing.T) {
 	if _, err := p.Store.DeleteSite(t.Context(), site.ID, site.Version(), "Delete", 0, p.time); err != nil {
 		t.Fatal(err)
 	}
-	pages[path]-- // what only the server has is not shown while something changes
 	for page, want := range pages {
 		res := p.get(page)
 		wantText(t, page, res, "The site is being deleted, so its cron jobs cannot be changed any more.")
@@ -517,6 +532,9 @@ func TestWhatACronJobOffers(t *testing.T) {
 		}
 		return page
 	}
+	only := p.cronState.Jobs[0]
+	only.ID, only.Command = 7, "only there"
+	p.cronState.Jobs = append(p.cronState.Jobs, only)
 	page := offers("at rest", "run enable delete")
 	wantText(t, "at rest", page, "Schedule: 30 2 * * *")
 	if !strings.Contains(page.body, `<a href="`+job+`/output">`) || !strings.Contains(page.body, `href="`+job+`">Edit`) || strings.Contains(page.text(), goesOn) {
@@ -582,6 +600,24 @@ func TestDetailsOfTheTabCron(t *testing.T) {
 			t.Errorf("%v: %q, want %q", took, got, want)
 		}
 	}
+	midnight := time.Date(2026, 12, 23, 23, 0, 0, 0, time.UTC) // of the next day in Warsaw
+	if got := texts.InEnglish(serverTime(midnight, zoneOf("Europe/Warsaw"))); got != "24 Dec 2026, 00:00 CET" {
+		t.Error(got)
+	}
+	if run := describeRun(api.CronJobStatus{Problem: "one\ntwo"}, "x", time.UTC); texts.InEnglish(run.Now[0].Text) != "One two." {
+		t.Errorf("a problem on two lines: %+v", run.Now)
+	}
+	for overlap, want := range map[bool]string{false: "next 23 Dec 2026, 09:00 UTC, unless it still runs then", true: "next 23 Dec 2026, 09:00 UTC"} {
+		row, tab := rowOf(api.CronJob{Overlap: overlap, Enabled: true}), cronTab{Known: true}
+		if tab.starts(&row, &api.CronJobStatus{Overlap: overlap, Enabled: true, Running: true, Runs: 1, Next: at}, time.UTC); texts.InEnglish(row.Next) != want {
+			t.Errorf("overlap %v: %s", overlap, texts.InEnglish(row.Next))
+		}
+	}
+	earlier := cronTab{settled: true}
+	if earlier.learn(api.CronStatus{SiteEnabled: new(false), Jobs: []api.CronJobStatus{{ID: 1, Runs: 1}}}); earlier.Rests {
+		t.Error("a site is said to rest although an earlier run goes on")
+	}
+
 	run := describeRun(api.CronJobStatus{Skipped: at}, "x", time.UTC)
 	if len(run.Now) != 1 || !run.Now[0].Warn || texts.InEnglish(run.Now[0].Text) != "The start at 23 Dec 2026, 09:00 UTC was left out: 10 runs were going, the most there can be." {
 		t.Errorf("a start that was left out, without any record: %+v", run.Now)
@@ -603,5 +639,53 @@ func TestDetailsOfTheTabCron(t *testing.T) {
 	p.confirmed(p.get(path), path, "schedule", "@daily", "command", "x")
 	if polledEvery2s(t, p.get(path)); strings.Contains(p.post(path, cronVersionField, "99").body, "/cron/wait") {
 		t.Error("the answer to a form loads itself again")
+	}
+}
+
+// The site was enabled, and that has failed or waits. Then no job starts, and the page says why. A job of the site hides nothing
+// that is known about the cron jobs either.
+func TestTheTabCronWhileTheSiteIsNotAsThePanelHasIt(t *testing.T) {
+	p, path := calmCron(t)
+	settings := sitePath(p.site()) + "/settings"
+	p.change(p.get(settings), settings, "enabled", "-")
+	p.finish(store.JobSucceeded, "")
+	p.confirmed(p.get(settings), settings, "enabled", "on")
+	p.cronState.SiteEnabled, p.cronState.Jobs[0].Next = new(false), time.Time{}
+	const why = "The site is still disabled on the server, so no job starts by itself."
+	wantText(t, "waits", p.get(path), why, "Every day at 02:30 , not while the site is disabled")
+	p.cronState.Drift = []string{"x was changed"}
+	p.cronState.Jobs[0].Command = "other"
+	wantText(t, "waits, and more", p.get(path), "Some of these jobs are not on the server as they are here.", "x was changed", "Apply the cron jobs again", "Command: other")
+	p.finish(store.JobFailed, "no")
+	p.cronState.Drift = nil
+	wantText(t, "has failed", p.get(path), why)
+}
+
+func TestTheOutputOfARunThatEndsMeanwhile(t *testing.T) {
+	p, path := calmCron(t)
+	job := fmt.Sprintf("%s/%d", path, p.cronState.Jobs[0].ID)
+	const ended = "The run has ended meanwhile. Load the list again to see the job as it is now."
+	p.cronState.Jobs[0].Running, p.cronState.Jobs[0].Runs = true, 1
+	p.output = api.CronOutput{Zone: "UTC", CronJobStatus: p.cronState.Jobs[0]}
+	view := job + "/output/view?running"
+	if page := p.get(path); !strings.Contains(page.body, `hx-get="`+view+`"`) {
+		t.Errorf("the row does not say that the job runs: %s", page.body)
+	}
+	running := p.get(view)
+	if strings.Contains(running.text(), ended) || polledEvery2s(t, running) != view {
+		t.Errorf("running: %s", running.body)
+	}
+	agent := p.agent
+	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, errors.New("no") })
+	if silent := p.get(view); polledEvery2s(t, silent) != view {
+		t.Errorf("no answer: %s", silent.body)
+	}
+	p.setAgent(agent)
+	p.output.Running, p.output.Runs = false, 0
+	if done := p.get(view); !strings.Contains(done.text(), ended) || strings.Contains(done.body, "hx-get") || !strings.Contains(done.body, `<a href="`+path+`">`) {
+		t.Errorf("ended: %s", done.body)
+	}
+	if page := p.get(job + "/output/view"); strings.Contains(page.text(), ended) {
+		t.Errorf("it was at rest before: %s", page.text())
 	}
 }

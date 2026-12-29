@@ -87,7 +87,7 @@ func describeRun(s api.CronJobStatus, command string, zone *time.Location) *cron
 		label(texts.Of("sites_cron.not_readable"), "status-red")
 	case last.Error != "":
 		label(texts.Of("sites_cron.could_not_run"), "status-red")
-		note(texts.Of("sites_cron.reason", "reason", sentenceEnd(oneLine(visible([]byte(last.Error))))))
+		note(texts.Of("sites_cron.reason", "reason", oneLine(visible([]byte(last.Error)))))
 	case last.End.IsZero():
 		label(texts.Of("sites_cron.no_result"), "status-orange")
 		note(texts.Of("sites_cron.why_no_result"))
@@ -206,11 +206,14 @@ type cronTab struct {
 	Failed  *store.Job // the one that applied them last, if it did not succeed
 	Wait    string     // to poll while Pending
 
-	Off      bool // the site is disabled, for certain also on the server
-	MaybeOff bool // it is disabled in the panel, and the server may still run its jobs
-	None     bool // neither the panel nor the server has a job
-	settled  bool // nothing is about to change the jobs, so a difference is one
-	differs  bool // files of the jobs do, also if that is only a matter of time
+	Off      texts.Text // why the jobs of the site do not run, or may, as far as it is disabled anywhere
+	Rests    bool       // it is disabled on the server for certain, and nothing of it runs
+	None     bool       // neither the panel nor the server has a job
+	settled  bool       // no change of the jobs waits, so a difference is one
+	done     bool       // the last job about the site has succeeded, so an old answer without SiteEnabled is as the panel has it
+	enabled  bool       // the site is, in the panel
+	OffThere bool       // it is disabled on the server
+	differs  bool       // files of the jobs do, also if that is only a matter of time
 }
 
 // Reapply reports whether applying the jobs again would help.
@@ -222,13 +225,10 @@ func (t cronTab) MaxJobs() int { return api.MaxCronJobs }
 // learn takes in what the agent says. Without it, nothing about a job is said to be well.
 func (t *cronTab) learn(state api.CronStatus) {
 	t.Known, t.Zone, t.Problem = true, state.Zone, state.Problem
-	if t.differs = len(state.Drift)+len(state.Shared) > 0; t.settled { // otherwise this would be about a passing moment
-		t.Drift, t.Shared = state.Drift, state.Shared
-	}
+	t.Drift, t.Shared, t.differs = state.Drift, state.Shared, len(state.Drift)+len(state.Shared) > 0
 	t.None = t.settled && !t.differs && len(state.Jobs)+len(t.Jobs) == 0
-	if t.MaybeOff { // the agent gives a time only for a site that it has as enabled
-		t.Off = !t.differs && !slices.ContainsFunc(state.Jobs, func(there api.CronJobStatus) bool { return !there.Next.IsZero() || there.Running || there.Runs > 0 })
-	}
+	goesOn := slices.ContainsFunc(state.Jobs, func(there api.CronJobStatus) bool { return there.Running || there.Runs > 0 })
+	t.rests(state.SiteEnabled, t.differs || goesOn)
 	zone := zoneOf(state.Zone)
 	for i := range t.Jobs {
 		row := &t.Jobs[i]
@@ -262,6 +262,23 @@ func (t *cronTab) learn(state api.CronStatus) {
 	}
 }
 
+// rests says what it means for the jobs that the site is disabled in the panel or on the server. there is whether the server has
+// it enabled, or nil if that is not known, and goesOn that something of the jobs may run nevertheless.
+func (t *cronTab) rests(there *bool, goesOn bool) {
+	t.OffThere = there != nil && !*there
+	t.Rests = (t.OffThere || there == nil && !t.enabled && t.done) && !goesOn
+	switch {
+	case !t.enabled && t.Rests:
+		t.Off = texts.Of("sites_cron.site_disabled")
+	case !t.enabled && there != nil && *there:
+		t.Off = texts.Of("sites_cron.site_still_enabled")
+	case !t.enabled:
+		t.Off = texts.Of("sites_cron.site_maybe_disabled")
+	case t.OffThere:
+		t.Off = texts.Of("sites_cron.site_still_disabled")
+	}
+}
+
 // starts says when a job starts next. A time is only there if nothing speaks against it. there is nil if the server
 // does not have the job, or if that is not known.
 func (t *cronTab) starts(row *cronRow, there *api.CronJobStatus, zone *time.Location) {
@@ -269,7 +286,7 @@ func (t *cronTab) starts(row *cronRow, there *api.CronJobStatus, zone *time.Loca
 	switch {
 	case !t.Known:
 		row.Next = texts.Of("sites_cron.next_unknown")
-	case t.Off:
+	case t.Rests:
 		row.Next = texts.Of("sites_cron.next_site_disabled")
 	case t.Known && there == nil && t.settled:
 		row.Next = texts.Of("sites_cron.next_not_there")
@@ -281,6 +298,8 @@ func (t *cronTab) starts(row *cronRow, there *api.CronJobStatus, zone *time.Loca
 		row.Next = texts.Of("sites_cron.next_never_now")
 	case !sameJob(row.CronJob, *there) || t.differs:
 		row.Next = texts.Of("sites_cron.next_uncertain")
+	case t.OffThere:
+		row.Next = texts.Of("sites_cron.next_site_disabled")
 	case there.Next.IsZero():
 		row.Next = texts.Of("sites_cron.next_unknown")
 	case there.Running && !there.Overlap:
@@ -293,9 +312,12 @@ func (t *cronTab) starts(row *cronRow, there *api.CronJobStatus, zone *time.Loca
 // newCronTab is what the tab and the page of a job have without the agent.
 func newCronTab(site store.Site, list store.CronList, form cronForm) cronTab {
 	form.Hint = commandHint(site.Spec)
-	tab := cronTab{Version: list.Version(), Form: form, Full: len(list.Jobs) >= api.MaxCronJobs, MaybeOff: !site.Spec.Enabled, Off: site.Status() == store.SiteDisabled, There: siteSettled(site)}
+	tab := cronTab{Version: list.Version(), Form: form, Full: len(list.Jobs) >= api.MaxCronJobs, enabled: site.Spec.Enabled, done: siteSettled(site), There: siteSettled(site)}
 	tab.Pending, tab.Failed = splitApply(list.Applied)
-	tab.settled = cronSettled(site, list)
+	tab.settled = tab.Pending == nil
+	if !site.Spec.Enabled {
+		tab.rests(nil, false)
+	}
 	for _, job := range list.Jobs {
 		tab.Jobs = append(tab.Jobs, rowOf(job))
 	}

@@ -7,6 +7,7 @@ const vm = require("node:vm");
 const element = (tag, more = {}) => ({
 	open: false, scrolled: 0,
 	matches: (selector) => selector === tag,
+	querySelectorAll: () => [],
 	querySelector(selector) {
 		assert.strictEqual(selector, ":scope > details");
 		return this.fold ?? null;
@@ -25,9 +26,11 @@ const lead = (hash, elements) => {
 	};
 	vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), {
 		document, location, window: { addEventListener: listen }, matchMedia: () => ({ matches: false, addEventListener() {} }),
+		htmx: { trigger: (place, name) => place.events.push(name) },
 		localStorage: { getItem: () => null }, Intl, Date, NodeFilter: { SHOW_TEXT: 4 },
 	});
 	listeners.DOMContentLoaded[1](); // the first one is about the theme
+	lead.toggle = (target) => listeners.toggle.forEach((listener) => listener({ target }));
 	return (next, onLink) => {
 		if (onLink) {
 			listeners.click.forEach((listener) => listener({ target: { closest: (selector) => (selector === 'a[href^="#"]' ? { getAttribute: () => next } : null) } }));
@@ -59,3 +62,19 @@ assert(row.fold.open, "a link on the same page");
 row.fold.open = false;
 go("#row", true);
 assert(row.fold.open, "the same link once more, after somebody has folded it");
+
+// What is loaded when it unfolds, and goes when it is folded, so that nothing asks for news of what nobody sees.
+const place = { childNodes: ["a link"], events: [], replaceChildren(...nodes) { this.childNodes = nodes; } };
+const output = element("details", { querySelectorAll: (selector) => (selector === "[data-unfolds]" ? [place] : []) });
+lead.toggle(output);
+assert.strictEqual(place.events.length, 0, "folded, and never unfolded");
+for (let times = 1; times <= 2; times++) {
+	output.open = true;
+	lead.toggle(output);
+	assert.strictEqual(place.events.filter((name) => name === "unfold").length, times, "it is loaded each time");
+	place.childNodes = ["the output, which asks for news"];
+	output.open = false;
+	lead.toggle(output);
+	assert.strictEqual(place.childNodes.join(), "a link", "it is gone");
+	assert.strictEqual(place.events.at(-1), "htmx:abort", "an answer on its way does not come any more");
+}

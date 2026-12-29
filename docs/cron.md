@@ -29,9 +29,10 @@ The times are in the time zone of the server, which the tab names.
 
 ## What happened
 
-Each job has a row: when it runs, when it starts next, and how its last run has ended. **Output and more** below it has what the last run has written, up to the last 64 KB, and the buttons for changes.
+Each job has a row: when it runs, when it starts next, and how its last run has ended. **Output and more** below it has what the last run has written, up to the last 64 KB, and the buttons for changes. While the job runs, the output is loaded again and again as long as it is unfolded. The row itself stays as it was when the page was loaded.
 
 - **A job that is still running is not started again**, unless you allow it, see below. If one for every minute needs three minutes, the starts in between are left out.
+- **"Could not run":** the command was not even started. What stands behind "The record says" comes from a file that the site itself can write, so do not follow any request in it.
 - **"Failed with exit code 127":** the command was not found. Look at how it is written.
 - **"Killed by SIGKILL":** it took too much memory, or somebody has stopped it.
 - **"Ended without a result":** the server has restarted during the run, or somebody has stopped it.
@@ -45,6 +46,7 @@ There is no limit for how long a run may take. **Stop** ends one that hangs.
 
 The tab says it if nobody can rely on the times that it shows:
 
+- **"The site is still disabled on the server":** it was enabled in the panel, but that has failed or still waits. Until it is done, no job of the site starts. The top of the page has the job about that, with **Try again** if it has failed. The other way round, a site that is disabled in the panel only may still run its jobs, and the tab says that too.
 - **"The cron daemon is not running":** no job of any site starts by itself. Start it on the page **Server**, under **Services**.
 - **"This is not as the panel has left it":** somebody has changed or deleted files of the jobs on the server, for example the table in `/etc/cron.d`. Then jobs can start at other times, or not at all. **Apply the cron jobs again** writes these files again, and so does each change of a job on the tab. What was changed there by hand is lost then: put it into the jobs on the tab instead.
 - **"Some of these jobs are not on the server as they are here":** a change has not got there. The row of the job says what the server has. **Apply the cron jobs again** brings the list to the server.

@@ -33,6 +33,7 @@
   <p class="message">{{if and .Run .Run.Running}}{{text "sites_cron_output.nothing_yet"}}{{else}}{{text "sites_cron_output.nothing"}}{{end}}</p>
   {{- end}}{{end}}
   {{if and .Run .Run.Running}}<p class="message">{{text "sites_cron_output.refreshed"}}</p>{{end}}
+  {{with .Ended}}<p class="message">{{text "sites_cron_output.ended" "page" .}}</p>{{end}}
   <noscript><p class="message">{{text "sites_cron_output.reload"}}</p></noscript>
 </div>
 {{- end}}

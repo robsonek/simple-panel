@@ -608,7 +608,7 @@ func TestCronOutputPage(t *testing.T) {
 			CronJobStatus: api.CronJobStatus{ID: job.ID, Running: true, Last: &api.CronRun{Start: at, Truncated: true}}}
 	})
 	page := p.get(output)
-	for _, want := range []string{"&lt;script&gt;alert(1)&lt;/script&gt;\n\ttab␛[31mred␍␀\ufffd⟨U&#43;202E⟩ end", `hx-get="` + output + `/view"`, "Running since", "Only the last 64 KB"} {
+	for _, want := range []string{"&lt;script&gt;alert(1)&lt;/script&gt;\n\ttab␛[31mred␍␀\ufffd⟨U&#43;202E⟩ end", `hx-get="` + output + `/view?running"`, "Running since", "Only the last 64 KB"} {
 		if !strings.Contains(page.body, want) {
 			t.Errorf("the page lacks %q: %s", want, page.body)
 		}
