@@ -50,7 +50,7 @@
   "ask_delete_unlisted": "Das löscht den SSH-Schlüssel {fingerprint} von {site}, den es nur auf dem Server gibt, niemand kann sich also mehr damit anmelden. Sein Name dort ist {name}.",
   "ask_delete_ends": "Alle offenen SSH-Sitzungen der Website enden, egal, wer sie geöffnet hat.",
   "ask_apply": "Das bringt die SSH-Schlüssel, die {site} im Panel hat, noch einmal auf den Server und repariert, was dort für SSH geändert wurde.",
-  "ask_missing": "**Gibt auch wieder Zugang:** {fingerprint}. Dieser Schlüssel ist im Panel und fehlt zurzeit auf dem Server. Sein Name ist {name}.",
+  "ask_missing": "**Gibt danach auch Zugang:** {fingerprint}. Dieser Schlüssel ist im Panel und fehlt zurzeit auf dem Server. Sein Name ist {name}.",
   "ask_not_known": "**Nicht bekannt:** welche Schlüssel der Server zurzeit hereinlässt. Danach lässt er alle herein, die im Panel sind.",
   "ask_lets_in": "**Gibt danach Zugang:** {fingerprint}. Sein Name ist {name}.",
   "ask_unfinished": "**Wird auch gelöscht:** {fingerprint}, weil seine Löschung noch nicht gelungen ist. Sein Name ist {name}. Alle offenen SSH-Sitzungen der Website enden.",
