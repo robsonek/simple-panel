@@ -21,7 +21,7 @@
   "port_close": "Fechar a porta {port} para todos",
   "port_close_to": "Fechar a porta {port} para {from}",
   "restart_php": "Reiniciar o PHP do site {site}",
-  "restart_service": "Reiniciar {service}",
+  "restart_service": "Reiniciar o {service}",
   "updates_look": "Buscar atualizações",
   "updates_finish": "Terminar a instalação de pacotes",
   "updates_install": "Instalar as atualizações de: {sources}",

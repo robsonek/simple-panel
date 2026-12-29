@@ -76,7 +76,7 @@
   "stops_empty": "A lista do que mais ele usou está vazia agora.",
   "stops_none_since": "O painel não registrou mais nada que ele tenha usado desde {time}.",
   "stops_none_days": {
-    "one": "O painel não registrou mais nada que ele tenha usado no último {n} dia.",
+    "one": "O painel não registrou mais nada que ele tenha usado em {n} dia.",
     "many": "O painel não registrou mais nada que ele tenha usado nos últimos {n} de dias.",
     "other": "O painel não registrou mais nada que ele tenha usado nos últimos {n} dias."
   },
@@ -99,7 +99,7 @@
   "refused_not_known": "No momento, não é possível ler esta lista, por isso não se sabe o que foi recusado.",
   "refused_none_since": "O painel não registrou nenhuma recusa desde {time}.",
   "refused_none_days": {
-    "one": "O painel não registrou nenhuma recusa no último {n} dia.",
+    "one": "O painel não registrou nenhuma recusa em {n} dia.",
     "many": "O painel não registrou nenhuma recusa nos últimos {n} de dias.",
     "other": "O painel não registrou nenhuma recusa nos últimos {n} dias."
   },
@@ -108,7 +108,7 @@
   "used_not_known": "No momento, não é possível ler esta lista, por isso não se sabe o que uma rede fechada recusaria.",
   "used_none_since": "O painel não registrou nada que uma rede fechada recusaria desde {time}.",
   "used_none_days": {
-    "one": "O painel não registrou nada que uma rede fechada recusaria no último {n} dia.",
+    "one": "O painel não registrou nada que uma rede fechada recusaria em {n} dia.",
     "many": "O painel não registrou nada que uma rede fechada recusaria nos últimos {n} de dias.",
     "other": "O painel não registrou nada que uma rede fechada recusaria nos últimos {n} dias."
   },
@@ -248,7 +248,7 @@
   "ask_remove": "A partir de então, o site {site} não acessa mais {exception}.",
   "ask_remove_but": "A partir de então, o site {site} não acessa mais {exception}, a não ser o que não precisa de exceção.",
   "ask_remove_nothing": "Isso remove esta exceção: {exception}. Isso não muda nada agora: o site continua acessando {what}.",
-  "ask_remove_covered": "Isso remove esta exceção: {exception}. Isso não muda nada agora: o site continua acessando tudo o que ela abre, porque também está permitido {other}.",
+  "ask_remove_covered": "Isso remove esta exceção: {exception}. Isso não muda nada agora: o site continua acessando tudo o que ela abre, porque isto também está permitido: {other}.",
   "ask_remove_stays": "**Continua sem exceção:** {what}.",
   "ask_remove_left": "**Ainda permitido um por um:** {exceptions}.",
   "ask_remove_none_left": "**Ainda permitido um por um:** mais nada.",
@@ -285,7 +285,7 @@
   "added_rest": "todo o resto ali",
 
   "today_port": "**Na porta {port}:**",
-  "today_network": "**Em {network}:**",
+  "today_network": "**Sobre {network}:**",
   "today_not_known": "**Não se sabe:** quem está ali hoje. {reason}",
   "today_not_found": "não foi possível descobrir.",
   "today_not_certain": "**Sem certeza:** {reason}",
