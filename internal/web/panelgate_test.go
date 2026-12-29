@@ -37,7 +37,7 @@ func (p *serverPanel) hashesPasswords(fails bool) {
 func TestThePasswordInFrontOfThePanel(t *testing.T) {
 	p := newServerPanel(t)
 	row := func() string { return p.get("/server").rowOf("Password in front of the panel") }
-	if got := row(); got != "" {
+	if got := row(); got != "Not known" {
 		t.Errorf("not known: %q", got)
 	}
 	p.settings.Access = &api.PanelAccess{}

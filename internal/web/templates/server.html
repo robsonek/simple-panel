@@ -166,6 +166,8 @@
           </form>
         </details>
       </li>
+      {{- else -}}
+      <li id="gate-title"><div class="row-line"><span>{{text "server.gate"}}</span> <span class="fact">{{text "server.not_known"}}</span></div></li>
       {{- end}}
       {{with .Notify}}{{if .On -}}
       <li id="notify-title">
