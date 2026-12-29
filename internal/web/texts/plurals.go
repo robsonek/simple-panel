@@ -72,8 +72,9 @@ func slavic(n uint64, rest string) string {
 	return rest
 }
 
-// plurals has the rules by language, from https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html.
-// A tag such as pt-BR or zh-Hant takes that of pt or zh. A language that is added here needs the examples of CLDR in the test.
+// plurals has the rules by language, from the CLDR, release 49:
+// https://www.unicode.org/cldr/charts/49/supplemental/language_plural_rules.html. A tag such as pt-BR or zh-Hant takes that of pt or
+// zh, unless it has one of its own. A language that is added here needs the examples of the same release in the test.
 var plurals = map[string]plural{
 	"ar": {[]string{"zero", "one", "two", "few", "many", "other"}, func(n uint64) string {
 		switch {
@@ -133,7 +134,8 @@ var plurals = map[string]plural{
 		}
 		return "many" // 21 is not as 1 here
 	}},
-	"pt": zeroOneAndMillions,
+	"pt":    zeroOneAndMillions,
+	"pt-PT": oneAndMillions,
 	"ro": {[]string{"one", "few", "other"}, func(n uint64) string {
 		switch {
 		case n == 1:
@@ -150,14 +152,21 @@ var plurals = map[string]plural{
 	"th": noForms,
 	"tr": oneOnly,
 	"uk": russian,
-	"vi": noForms,
+	"vi": zeroAndOne,
 	"zh": noForms,
 }
 
 func pluralOf(tag string) (plural, bool) {
-	language, _, _ := strings.Cut(tag, "-")
-	rule, ok := plurals[language]
-	return rule, ok
+	for {
+		if rule, ok := plurals[tag]; ok {
+			return rule, true
+		}
+		i := strings.LastIndex(tag, "-")
+		if i < 0 {
+			return plural{}, false
+		}
+		tag = tag[:i]
+	}
 }
 
 // Forms returns which forms a text with a number has in a language, or nil if there is no rule for it or if this is no tag.
