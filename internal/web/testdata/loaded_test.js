@@ -1,8 +1,10 @@
-// Runs app.js on a form in which the usual things are folded. Called by script_test.go with the path of app.js.
+// Runs app.js on a form in which the usual things are folded. Called by script_test.go with the path of app.js and with its words.
 "use strict";
 const assert = require("node:assert");
 const fs = require("node:fs");
 const vm = require("node:vm");
+
+const words = JSON.parse(process.argv[3]);
 
 const input = (value, more = {}) => ({ value, defaultValue: value, matches: () => false, ...more });
 const select = (...options) => ({ matches: () => false, options: options.map((chosen) => ({ selected: chosen, defaultSelected: chosen })) });
@@ -16,7 +18,7 @@ const listeners = {};
 const listen = (name, listener) => (listeners[name] ??= []).push(listener);
 const folds = [];
 const document = {
-	documentElement: { dataset: {} }, addEventListener: listen, getElementById: () => null, querySelector: () => null,
+	documentElement: { dataset: {} }, currentScript: { dataset: words }, addEventListener: listen, getElementById: () => null, querySelector: () => null,
 	querySelectorAll: (selector) => (selector === "details[data-as-loaded]" ? folds : []),
 };
 vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), {
