@@ -166,7 +166,7 @@
   "ask_take_over": "To przejmuje program {name} witryny {site}, który jest tylko na serwerze, i go zmienia.",
   "ask_set_up": "To tworzy na serwerze program {name} witryny {site}, którego tam nie ma.",
   "ask_switch_on": "To włącza program {name} witryny {site}.",
-  "ask_finish": "To kończy ostatnią zmianę programu {name} witryny {site}.",
+  "ask_finish": "To dokańcza ostatnią zmianę programu {name} witryny {site}.",
   "ask_start_again": "To uruchamia znowu program {name} witryny {site}.",
   "ask_from_then_on": "Po zmianie:",
   "ask_until_now": "Do tej pory:",
@@ -187,7 +187,7 @@
     "many": "Jest właśnie wstrzymywany poleceniem „simple-panel program stop”, może przez wdrożenie, które jeszcze trwa. To kończy wstrzymywanie. Na dokończenie tego, co robi, nie miał dotąd limitu czasu, a teraz będzie mieć {n} minut: to, czego do tego czasu nie skończy, zostanie przerwane.",
     "other": "Jest właśnie wstrzymywany poleceniem „simple-panel program stop”, może przez wdrożenie, które jeszcze trwa. To kończy wstrzymywanie. Na dokończenie tego, co robi, nie miał dotąd limitu czasu, a teraz będzie mieć {n} minuty: to, czego do tego czasu nie skończy, zostanie przerwane."
   },
-  "ask_pause_unknown": "Nie wiadomo, czy witryna go wstrzymała. Jeśli tak, to kończy wstrzymanie.",
+  "ask_pause_unknown": "Nie wiadomo, czy witryna go wstrzymała. Jeśli tak, ponowne uruchomienie kończy to wstrzymanie.",
   "ask_pausing": "Jest właśnie wstrzymywany poleceniem „simple-panel program stop”. Program, który teraz działa, może najpierw dokończyć to, co robi, ale już nie bez limitu: to, czego nie skończy w swoim czasie, zostanie przerwane. Nowy uruchomi się dopiero wtedy, gdy witryna zakończy wstrzymanie albo ktoś uruchomi go tutaj ponownie.",
 
   "ask_delete": "To usuwa program {name} witryny {site}. Zniknie też jego log.",
@@ -195,8 +195,8 @@
   "ask_cut_off_soon": "Program jeszcze kończy pracę, ale za chwilę i tak zostanie przerwany, bo witryna jest wyłączona.",
   "ask_finishing": "Program jeszcze kończy pracę. Usunięcie przerwie ją po {seconds} sekundach.",
   "ask_finishing_until": "Program jeszcze kończy pracę i ma na to czas do {until}. Usunięcie przerwie ją po {seconds} sekundach.",
-  "ask_wait": "Jeśli nie może się tak stać, usuń go dopiero wtedy, gdy będzie wyłączony.",
-  "ask_switch_off_first": "Jeśli nie może się tak stać, najpierw go wyłącz, a usuń dopiero wtedy, gdy będzie już wyłączony.",
+  "ask_wait": "Jeśli do tego nie może dojść, usuń go dopiero wtedy, gdy będzie wyłączony.",
+  "ask_switch_off_first": "Jeśli do tego nie może dojść, najpierw go wyłącz, a usuń dopiero wtedy, gdy będzie już wyłączony.",
   "ask_seconds": "Na dokończenie tego, co robi, ma {seconds} sekund. To, co potrwa dłużej, zostanie przerwane.",
 
   "ask_apply": "To stosuje ponownie ustawienia wszystkich programów witryny {site}, które działają jako użytkownik {user}.",

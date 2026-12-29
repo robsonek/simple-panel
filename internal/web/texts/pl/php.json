@@ -54,7 +54,7 @@
   "unknown_version": "Panel nie zna tej wersji PHP.",
   "unknown_extension": "Panel nie zna tego rozszerzenia PHP.",
   "job_first": "Ostatnia operacja dotycząca PHP {version} jeszcze się nie zakończyła.",
-  "used_by": "PHP {version} jest w użyciu, witryny: {sites}. Najpierw wybierz dla nich inną wersję.",
+  "used_by": "PHP {version} jest używane przez witryny: {sites}. Najpierw wybierz dla nich inną wersję.",
   "nothing_changed": "{reason} Dlatego nic nie zostało zmienione.",
 
   "removes": "To usuwa PHP {version} z serwera. Jego konfiguracja w `/etc/php/{version}` zostaje i żadna witryna się nie zmienia. Razem z nim znikną pakiety, które potrzebują tej wersji, na przykład rozszerzenia albo programy, które ktoś zainstalował poza panelem.",
@@ -65,7 +65,7 @@
   "none_gets_it": "Żadna witryna nie używa teraz PHP {version}. Te, które zaczną go używać później, będą miały to rozszerzenie od początku.",
   "all_lose_it": "Stracą je wszystkie witryny z tą wersją, a strony, zadania crona i programy, które go potrzebują, będą od tej chwili pokazywać błędy: {sites}.",
   "none_loses_it": "Żadna witryna nie używa teraz PHP {version}. Jego ustawienia zostają.",
-  "restarts": "PHP tych witryn uruchomi się ponownie, po kolei, każde tylko wtedy, gdy jest w stanie wystartować na nowo. To, na co witryna właśnie odpowiada, ma do 10 sekund na dokończenie. Programy tych witryn mogą najpierw dokończyć to, co robią.",
+  "restarts": "PHP tych witryn uruchomi się ponownie, po kolei, każde tylko wtedy, gdy jest w stanie wystartować na nowo. Żądania, na które witryna właśnie odpowiada, mają do 10 sekund na dokończenie. Programy tych witryn mogą najpierw dokończyć to, co robią.",
   "imagick_risk": "ImageMagick czyta setki formatów, a luki w jego zabezpieczeniach są znajdowane raz po raz. Witryna, która przyjmuje pliki od odwiedzających, przekazuje je właśnie jemu, więc dodaj to rozszerzenie tylko wtedy, gdy któraś witryna go potrzebuje.",
   "holes": "Luki w jego zabezpieczeniach są znajdowane raz po raz, więc uważaj, jeśli witryna przyjmuje pliki od odwiedzających.",
   "pdf_unknown": "Nie wiadomo, czy na tym serwerze jest Ghostscript. Jeśli jest, ImageMagick uruchamia go dla plików PDF, które przesyłają odwiedzający, a to kolejny program, w którym nieraz znajdowano luki.",

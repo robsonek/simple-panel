@@ -7,7 +7,7 @@
   "differs_form": "Ustawienia poniżej są z serwera i zapisanie ich zachowuje. Przycisk **Zastosuj ponownie ustawienia wszystkich programów** przywraca te z panelu.",
   "restart": "Uruchom ponownie",
   "output": "Co wypisał program",
-  "output_file": "Najnowszy wiersz jest na końcu. Serwer trzyma ostatnie 10 do 20 MB w `{file}`. Użytkownik tej witryny może to przeczytać przez [SFTP](ssh).",
+  "output_file": "Najnowszy wiersz jest na końcu. Serwer trzyma ostatnie 10–20 MB w `{file}`. Użytkownik tej witryny może to przeczytać przez [SFTP](ssh).",
   "output_unknown": "Nie udało się tego odczytać.",
   "output_none": "Nic, bo tego programu nie ma na serwerze.",
   "change": "Zmień",

@@ -21,7 +21,7 @@
   "starting": "Uruchamia się",
   "not_known": "Nie wiadomo",
   "not_on_server": "Nie ma na serwerze",
-  "not_set_up": "Nieprzygotowany",
+  "not_set_up": "Nieskonfigurowany",
   "does_not_run": "Nie działa",
   "silent": "Działa, ale nie odpowiada",
   "takes_nothing": "Nie przyjmuje nowych danych",
@@ -34,7 +34,7 @@
 
   "used": "zajęte {used}",
   "used_of": "zajęte {used} z {limit} ({percent}%)",
-  "in_no_backup": "w żadnej kopii zapasowej",
+  "in_no_backup": "nie ma go w kopiach zapasowych",
   "copy": "Kopiuj",
   "socket_of": "Gniazdo Redisa {name}",
   "evicted": {
