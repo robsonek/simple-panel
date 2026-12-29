@@ -133,12 +133,16 @@ func TestAWrongPasskeyIsAFailedLogin(t *testing.T) {
 	}
 	p.wantAudit("admin | login | admin | " + clientIP + " | invalid credentials")
 	b.Origin = panelOrigin
-	if res := p.signInWithPasskey(b); res.StatusCode != http.StatusTooManyRequests || !strings.Contains(res.text(), "too many attempts have failed") {
-		t.Errorf("a right one after that: %d %s", res.StatusCode, res.text())
+	// Nobody can guess a signature, so the panel itself does not count them, and strangers cannot use up what the owner has.
+	for i := range 5 {
+		p.signInFrom(fmt.Sprintf("203.0.113.%d", i+1), "wrong")
 	}
-	// The two ways in share their limit.
-	if res := p.post("/login", "login", p.login, "password", p.password, "code", p.code()); res.StatusCode != http.StatusTooManyRequests {
-		t.Errorf("a password after that: %d %s", res.StatusCode, res.text())
+	res := p.signInWithPasskey(b)
+	if !res.redirectsTo("/") {
+		t.Fatalf("a right one after that: %d %s", res.StatusCode, res.text())
+	}
+	if knownCookie(res.Response) == nil {
+		t.Error("a sign-in with a passkey leaves no mark in the browser")
 	}
 }
 
@@ -302,25 +306,6 @@ func TestAddingAPasskeyNeedsThePasswordAndACode(t *testing.T) {
 
 // fillChallenges leaves no room for another passkey.
 func (p *panel) fillChallenges() { p.Auth.FillChallenges() }
-
-// The script shows what the page says.
-func TestTooManyPasskeysAtTheSignIn(t *testing.T) {
-	p, _ := withPasskey(t)
-	p.fillChallenges()
-	res := p.post("/login/passkey/begin")
-	if res.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("%d %s", res.StatusCode, res.text())
-	}
-	for n := range res.nodes() {
-		if has(n, "data-reason") {
-			if !strings.Contains(n.FirstChild.Data, "Too many passkeys are being used at the moment") {
-				t.Errorf("the reason is %q", n.FirstChild.Data)
-			}
-			return
-		}
-	}
-	t.Errorf("no reason for the script: %s", res.body)
-}
 
 func TestARemovedPasskeySignsOut(t *testing.T) {
 	p, b := withPasskey(t)

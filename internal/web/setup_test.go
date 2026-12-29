@@ -157,7 +157,8 @@ func TestSetupAuditNamesTheAccount(t *testing.T) {
 }
 
 // Anybody can send such requests, so they must not fill the database.
-func TestInvalidSetupLinksAreLoggedAndNotAudited(t *testing.T) {
+// Anybody can send as many as he likes.
+func TestInvalidSetupLinksLeaveNoTrace(t *testing.T) {
 	p := newPanel(t)
 	expired := p.setupLink("")
 	p.time = p.time.Add(time.Hour)
@@ -166,9 +167,8 @@ func TestInvalidSetupLinksAreLoggedAndNotAudited(t *testing.T) {
 		if res := p.post(link, "login", "admin"); res.StatusCode != http.StatusNotFound {
 			t.Errorf("%s: %d", link, res.StatusCode)
 		}
-		line := strings.TrimPrefix(p.log.String(), before)
-		if strings.Count(line, "\n") != 1 || !strings.Contains(line, clientIP) || strings.Contains(line, strings.TrimPrefix(link, "/setup/")) {
-			t.Errorf("%s: logged %q, want one line with the address and without the token", link, line)
+		if line := strings.TrimPrefix(p.log.String(), before); line != "" {
+			t.Errorf("%s: logged %q", link, line)
 		}
 	}
 	if got := p.audited(); len(got) != 0 {

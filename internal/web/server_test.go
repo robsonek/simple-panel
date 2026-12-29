@@ -216,7 +216,7 @@ func TestErrorsShowNoDetails(t *testing.T) {
 
 func TestLargeAndBrokenForms(t *testing.T) {
 	p := newPanel(t)
-	if res := p.post("/login", "login", strings.Repeat("x", maxPublicBody)); res.StatusCode != http.StatusRequestEntityTooLarge {
+	if res := p.post("/login", "login", strings.Repeat("x", maxBody)); res.StatusCode != http.StatusRequestEntityTooLarge {
 		t.Errorf("large form: %d, want 413", res.StatusCode)
 	}
 	r := httptest.NewRequest("POST", "/login", strings.NewReader("login=%zz"))

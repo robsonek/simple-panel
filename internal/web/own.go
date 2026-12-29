@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
-	"github.com/robsonek/simple-panel/internal/store"
 )
 
 // A site can connect to the web server of this server, also with a closed network, and so could try the sign-in from inside: past
@@ -71,7 +70,6 @@ func (s *server) refuseFromHere(w http.ResponseWriter, r *http.Request, addr net
 	here, err := s.fromHere(r, addr)
 	switch {
 	case here:
-		s.noticed.add(store.AuditEntry{At: time.Now(), Action: "request from this server", Addr: addr.String(), Result: "refused"})
 		w.Header().Set(api.FromHereHeader, "refused")
 		http.Error(w, "The panel does not answer this server itself. Open it on another computer.", http.StatusForbidden)
 	case err != nil:

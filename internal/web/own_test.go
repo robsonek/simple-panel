@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"strings"
 	"testing"
 	"time"
 
@@ -91,9 +90,6 @@ func TestNothingOnThisServerReachesThePanel(t *testing.T) {
 	fails, p.ownAddresses.tried = true, time.Now().Add(-ownFresh)
 	look("the agent has gone", "198.51.100.8", "198.51.100.7", 403)
 	look("the agent has gone", "203.0.113.9", "198.51.100.7", 200)
-	if n := strings.Count(p.log.String(), "request from this server"); n == 0 || n > allRefusals {
-		t.Errorf("%d lines in the log", n)
-	}
 }
 
 // Somebody who has the panel at a port of his own computer, as developers have, uses no nginx.

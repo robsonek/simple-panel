@@ -166,7 +166,7 @@ func TestResetLink(t *testing.T) {
 		p.Reauth(t.Context(), stolen, "000000")
 	}
 	for i := range maxFailures {
-		p.Login(t.Context(), "admin", "wrong horse battery", "000000", addr4(i))
+		p.Login(t.Context(), "admin", "wrong horse battery", "000000", addr4(i), "")
 	}
 
 	pending, _ := p.PendingSetup(t.Context(), token)
@@ -194,7 +194,7 @@ func TestResetLink(t *testing.T) {
 		"TOTP":     {a.password, old.totp.Code(p.time)},
 		"recovery": {a.password, old.recovery[0]},
 	} {
-		if _, _, err := p.Login(t.Context(), "admin", try[0], try[1], home); err != ErrInvalidCredentials {
+		if _, _, err := p.Login(t.Context(), "admin", try[0], try[1], home, ""); err != ErrInvalidCredentials {
 			t.Errorf("the old %s: %v", name, err)
 		}
 	}

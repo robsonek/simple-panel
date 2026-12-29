@@ -80,21 +80,44 @@ func TestTheOwnerGetsInWhileStrangersGuess(t *testing.T) {
 	}
 }
 
-// The log has the lines that fail2ban reads. A flood of others must not push them out.
-func TestWrongSetupLinksDoNotFillTheLog(t *testing.T) {
+// The way out for somebody who is locked out must not end before the same door.
+func TestASetupLinkMakesItsBrowserKnown(t *testing.T) {
 	p := newPanel(t)
-	const tries = 3 * allRefusals
-	for i := range tries {
-		if res := p.post(fmt.Sprintf("/setup/made-up-%d", i)); res.StatusCode != http.StatusNotFound {
-			t.Fatalf("%d", res.StatusCode)
+	p.account("admin")
+	for _, login := range []string{"admin", "anna"} { // a reset, and a new account
+		var token string
+		var err error
+		if login == "admin" {
+			token, err = p.Auth.CreateSetupToken(t.Context(), login)
+		} else {
+			token, err = p.Auth.CreateAccountToken(t.Context(), login)
 		}
-	}
-	if n := strings.Count(p.log.String(), "invalid setup link"); n != sameRefusals {
-		t.Errorf("%d lines for one address, want %d", n, sameRefusals)
-	}
-	p.noticed.finish()
-	if log := p.log.String(); !strings.Contains(log, fmt.Sprintf("refused, %d more times", tries-sameRefusals)) || strings.Contains(log, "made-up") {
-		t.Errorf("the sum: %.600s", log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pending, err := p.Auth.PendingSetup(t.Context(), token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.login, p.password, p.totp = login, "a password by the link", pending.TOTP
+		wrong := p.post("/setup/"+token, "login", login, "password", p.password, "password2", p.password, "code", "000000")
+		if knownCookie(wrong.Response) != nil {
+			t.Errorf("%s: a wrong code makes the browser known", login)
+		}
+		res := p.post("/setup/"+token, "login", login, "password", p.password, "password2", p.password, "code", p.code())
+		known := knownCookie(res.Response)
+		if res.StatusCode != http.StatusOK || known == nil {
+			t.Fatalf("%s: %d, and no mark", login, res.StatusCode)
+		}
+		for i := range 5 {
+			p.signInFrom(fmt.Sprintf("203.0.113.%d", 10*len(login)+i), "wrong")
+		}
+		if res := p.signInFrom("192.0.2.20", p.password); res.StatusCode != http.StatusTooManyRequests {
+			t.Errorf("%s: another browser while strangers guess: %d", login, res.StatusCode)
+		}
+		if res := p.signInFrom("192.0.2.20", p.password, known); res.StatusCode != http.StatusSeeOther {
+			t.Errorf("%s: the first sign-in while strangers guess: %d", login, res.StatusCode)
+		}
 	}
 }
 
@@ -102,15 +125,6 @@ func TestSearchEnginesAreToldToStayAway(t *testing.T) {
 	p := newPanel(t)
 	if got := p.get("/login").Header.Get("X-Robots-Tag"); got != "noindex, nofollow" {
 		t.Errorf("X-Robots-Tag: %q", got)
-	}
-}
-
-func TestFormsWithoutASessionAreSmall(t *testing.T) {
-	p := newPanel(t)
-	for _, rt := range p.routes {
-		if rt.public && rt.maxBody > maxPublicBody {
-			t.Errorf("%s takes %d bytes from everybody", rt.pattern, rt.maxBody)
-		}
 	}
 }
 
@@ -127,13 +141,13 @@ func TestOnlyASessionHasTimeForASlowForm(t *testing.T) {
 		return nil
 	})
 	server := httptest.NewUnstartedServer(p)
-	server.Config.ReadTimeout = time.Second
+	server.Config.ReadTimeout, server.Config.WriteTimeout = time.Second, time.Second
 	server.Start()
 	defer server.Close()
 	// send begins a form, and ends it once the time of the server is over.
-	send := func(signedIn bool) (status int) {
+	send := func(path string, signedIn bool) (status int) {
 		body, writer := io.Pipe()
-		r, err := http.NewRequestWithContext(t.Context(), "POST", server.URL+"/test/slow", body)
+		r, err := http.NewRequestWithContext(t.Context(), "POST", server.URL+path, body)
 		if err != nil {
 			t.Error(err)
 			return 0
@@ -157,11 +171,15 @@ func TestOnlyASessionHasTimeForASlowForm(t *testing.T) {
 		return res.StatusCode
 	}
 	var both sync.WaitGroup
-	var with, without int
-	both.Go(func() { with = send(true) })
-	both.Go(func() { without = send(false) })
+	var with, without, signIn int
+	both.Go(func() { with = send("/test/slow", true) })
+	both.Go(func() { without = send("/test/slow", false) })
+	both.Go(func() { signIn = send("/login", false) }) // whose form is read
 	both.Wait()
 	if with != http.StatusOK || without == http.StatusOK || len(received) != 1 {
 		t.Errorf("with a session %d, without one %d, %d forms", with, without, len(received))
+	}
+	if signIn == http.StatusUnprocessableEntity || signIn == http.StatusOK {
+		t.Errorf("the sign-in has waited for a slow form: %d", signIn)
 	}
 }

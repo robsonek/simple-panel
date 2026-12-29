@@ -29,7 +29,7 @@ const (
 	knownBytes = knownNonce + 8 + sha256.Size // with the time at which it ends
 )
 
-// KnownBrowser returns the cookie by which LoginKnown knows a browser again. Only whoever has just
+// KnownBrowser returns the cookie by which Login knows a browser again. Only whoever has just
 // signed in as this account, or changed its password, may get it.
 func (s *Service) KnownBrowser(ctx context.Context, login string) (*http.Cookie, error) {
 	u, err := s.store.UserByLogin(ctx, login)
@@ -48,7 +48,7 @@ func (s *Service) KnownBrowser(ctx context.Context, login string) (*http.Cookie,
 	}, nil
 }
 
-// KnownMark returns what a request has of KnownBrowser, for LoginKnown.
+// KnownMark returns what a request has of KnownBrowser, for Login.
 func KnownMark(r *http.Request) string {
 	cookie, err := r.Cookie(knownName)
 	if err != nil {

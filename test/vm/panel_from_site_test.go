@@ -5,7 +5,6 @@ package vm
 import (
 	"errors"
 	"fmt"
-	"os/exec"
 	"strings"
 	"testing"
 
@@ -131,8 +130,5 @@ func TestSetupPanelFromInsideASite(t *testing.T) {
 	}
 	if a, err := visitor.try("GET", "https://nobody.test/login", nil); err == nil && (a.status != 421 || strings.Contains(a.body, "<form")) {
 		t.Errorf("a name that nobody has: %d", a.status)
-	}
-	if out, _ := exec.Command("/usr/bin/journalctl", "--no-pager", "-u", serveUnit).Output(); !strings.Contains(string(out), "request from this server") {
-		t.Error("the log does not say that a site has tried it")
 	}
 }
