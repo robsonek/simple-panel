@@ -293,9 +293,10 @@ type firewallStep struct {
 // For ufw there is only one rule about them for each kind of address, and a new one takes
 // its place, whoever has made it.
 type sameRule struct {
-	own, foreign *firewall.Rule // own can also be one that is Left
-	missing      []string       // the kinds of addresses without any, "IPv4" or "IPv6"
-	foreignKind  string         // the one where foreign is, if own or nothing is at the other
+	own         []*firewall.Rule // two if somebody has changed one half for itself. They can also be Left
+	foreign     *firewall.Rule
+	missing     []string // the kinds of addresses without any, "IPv4" or "IPv6"
+	foreignKind string   // the one where foreign is, if own or nothing is at the other
 }
 
 func findSame(present firewall.Rules, r api.FirewallRule) sameRule {
@@ -313,7 +314,9 @@ func findSame(present firewall.Rules, r api.FirewallRule) sameRule {
 		case i < 0:
 			same.missing = append(same.missing, kind)
 		case present.All[i].Own, present.All[i].Left:
-			same.own = &present.All[i]
+			if own := &present.All[i]; !slices.Contains(same.own, own) {
+				same.own = append(same.own, own)
+			}
 		default:
 			kinds = append(kinds, kind)
 			if same.foreign == nil || same.foreign.Action == "allow" {
@@ -321,7 +324,7 @@ func findSame(present firewall.Rules, r api.FirewallRule) sameRule {
 			}
 		}
 	}
-	if len(kinds) == 1 && (same.own != nil || len(same.missing) > 0) {
+	if len(kinds) == 1 && (len(same.own) > 0 || len(same.missing) > 0) {
 		same.foreignKind = kinds[0]
 	}
 	return same
@@ -339,6 +342,29 @@ func (same sameRule) kind() string {
 	return ""
 }
 
+// mending returns the calls of ufw that make both halves of a rule of the panel what they should be, or none if they are. One
+// call does for both, unless they log in different ways: each keeps its own, and a missing one takes that of the other.
+func (same sameRule) mending(r api.FirewallRule, comment, progress string) (steps []firewallStep) {
+	due := len(same.missing) > 0
+	for _, u := range same.own {
+		due = due || u.Action != "allow" || u.Comment != comment
+	}
+	switch {
+	case !due:
+		return nil
+	case len(same.own) == 0:
+		return []firewallStep{{ufwArgs("allow", "", r, same.kind(), comment), progress}}
+	case len(same.own) == 1 || same.own[0].Log == same.own[1].Log:
+		return []firewallStep{{ufwArgs("allow", same.own[0].Log, r, same.kind(), comment), progress}}
+	}
+	for _, u := range same.own { // no half is missing then
+		if u.Action != "allow" || u.Comment != comment {
+			steps = append(steps, firewallStep{ufwArgs("allow", u.Log, r, u.Only, comment), progress + " (" + u.Only + ")"})
+		}
+	}
+	return steps
+}
+
 // planFirewall returns what brings the rules of the panel from present to wanted,
 // deletions first, of which only those in remove are made. refused says which wanted rules
 // cannot be added, and why.
@@ -349,7 +375,7 @@ func planFirewall(present firewall.Rules, wanted, remove []api.FirewallRule, fix
 		same := findSame(present, r)
 		if f, ok := fixedPort(fixed, r); ok {
 			message := fmt.Sprintf("Port %s is used by this server itself (%s). The setup manages it, so it needs no rule here. If there is one, delete it; the port stays open.", port, f.Purpose)
-			if same.own != nil {
+			if len(same.own) > 0 {
 				p(message)
 			} else {
 				refused = append(refused, message)
@@ -365,30 +391,24 @@ func planFirewall(present firewall.Rules, wanted, remove []api.FirewallRule, fix
 		if i >= 0 {
 			by = &present.All[i]
 		}
-		if same.own == nil && same.foreign != nil && same.foreign.Action != "allow" {
+		if len(same.own) == 0 && same.foreign != nil && same.foreign.Action != "allow" {
 			by, certain = same.foreign, true
 		}
 		switch {
-		case by == nil || by == same.own:
+		case by == nil || slices.Contains(same.own, by):
 		case !certain:
 			p(fmt.Sprintf("It is not certain whether this rule keeps port %s closed: %s", port, by.Text))
-		case same.own != nil:
+		case len(same.own) > 0:
 			p(fmt.Sprintf("Port %s stays closed by a rule that the panel has not made: %s", port, by.Text))
 		default:
 			refused = append(refused, fmt.Sprintf("The firewall has another rule about port %s, which the panel has not made and leaves alone: %s", name, by.Text))
 			continue
 		}
-		if same.foreign != nil && same.own == nil {
+		if same.foreign != nil && len(same.own) == 0 {
 			p(fmt.Sprintf("Port %s is open already, by a rule that the panel has not made: %s", port, same.foreign.Text))
 		}
 		// Somebody can have changed the own rule, or deleted one half of it.
-		comment, log := firewallComment(r.Note), ""
-		if same.own != nil {
-			log = same.own.Log
-		}
-		if len(same.missing) > 0 || same.own != nil && (same.own.Action != "allow" || same.own.Comment != comment) {
-			additions = append(additions, firewallStep{ufwArgs("allow", log, r, same.kind(), comment), "Opening port " + name})
-		}
+		additions = append(additions, same.mending(r, firewallComment(r.Note), "Opening port "+name)...)
 	}
 	for _, u := range present.All {
 		if !u.Own || slices.ContainsFunc(wanted, u.Is) {
@@ -403,7 +423,12 @@ func planFirewall(present firewall.Rules, wanted, remove []api.FirewallRule, fix
 			// SSH has moved to this port since. A rule that somebody may need to log in
 			// goes on as one of the setup, which removes it when SSH has moved away.
 			if everybody, _ := accessTo(present, f).WhoGetsIn(); u.Rule.From == nil || !everybody {
-				steps = append(steps, firewallStep{ufwArgs("allow", u.Log, *u.Rule, findSame(present, *u.Rule).kind(), setupComment(f)),
+				same := findSame(present, *u.Rule)
+				kind := same.kind()
+				if len(same.own) > 1 {
+					kind = u.Only // the other half has its turn, or was changed to close the port, and stays
+				}
+				steps = append(steps, firewallStep{ufwArgs("allow", u.Log, *u.Rule, kind, setupComment(f)),
 					fmt.Sprintf("Port %s stays open, because this server itself uses it now", describeRule(*u.Rule))})
 				continue
 			}

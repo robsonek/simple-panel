@@ -400,6 +400,20 @@ func TestThePHPPageInAnotherLanguage(t *testing.T) {
 	p.setAgent(nil)
 	silent := phpServer(t, nil)
 	silent.pages = p.pages
+	// So are the answers to a form that cannot be done.
+	p.post("/php/install", "php", "8.3")
+	for want, res := range map[string]response{
+		"ｉｓ ｕｓｅｄ ｂｙ a.example":         p.post("/php/remove", "php", "8.4"),
+		"ｈａｓ ｎｏｔ ｅｎｄｅｄ ｙｅｔ":            p.post("/php/install", "php", "8.3"),
+		"ｄｏｅｓ ｎｏｔ ｋｎｏｗ ｔｈｉｓ ＰＨＰ":       p.post("/php/install", "php", "5"),
+		"ｄｏｅｓ ｎｏｔ ｋｎｏｗ ｔｈｉｓ ｅｘｔｅｎｓｉｏｎ": p.post("/php/extensions/add", "php", "8.4", "extension", "x"),
+		"Ｓｏ ｎｏｔｈｉｎｇ ｗａｓ ｃｈａｎｇｅｄ":       silent.post("/php/extensions/add", "php", "8.4", "extension", "imagick"),
+	} {
+		if found := englishOn(res, "a.example", "b.example", "c.example", "d.example", "e.example", "f.example", "PHP"); len(found) > 0 || res.StatusCode < 400 {
+			t.Errorf("%d, in English: %q", res.StatusCode, found)
+		}
+		wantText(t, "a refusal", res, want)
+	}
 	if found := englishOn(silent.get("/php"), "PHP"); len(found) > 0 {
 		t.Errorf("silent: %q", found)
 	}

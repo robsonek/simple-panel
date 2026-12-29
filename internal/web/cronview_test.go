@@ -135,19 +135,19 @@ func TestACronJobIsNotCalmWhileTheServerHasSomethingElse(t *testing.T) {
 		},
 		"The site is disabled, so its jobs do not run.": func(p *cronPanel, _ string) {
 			settings := sitePath(p.site()) + "/settings"
-			p.saved(p.get(settings), settings, "enabled", "-")
+			p.change(p.get(settings), settings, "enabled", "-")
 			p.finish(store.JobSucceeded, "")
 			p.cronState.Jobs[0].Next = time.Time{}
 		},
 		"Every day at 02:30 , not while the site is disabled": func(p *cronPanel, _ string) {
 			settings := sitePath(p.site()) + "/settings"
-			p.saved(p.get(settings), settings, "enabled", "-")
+			p.change(p.get(settings), settings, "enabled", "-")
 			p.finish(store.JobSucceeded, "")
 			p.cronState.Jobs[0].Next = time.Time{}
 		},
 		"The site is disabled in the panel, but the server may still run its jobs. The panel cannot reach": func(p *cronPanel, _ string) {
 			settings := sitePath(p.site()) + "/settings"
-			p.saved(p.get(settings), settings, "enabled", "-")
+			p.change(p.get(settings), settings, "enabled", "-")
 			p.finish(store.JobFailed, "no")
 			p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, errors.New("no") })
 		},
@@ -181,7 +181,7 @@ func TestACronJobIsNotCalmWhileTheServerHasSomethingElse(t *testing.T) {
 	// The server has the site still enabled, whatever the panel says.
 	still, tab := calmCron(t)
 	settings := sitePath(still.site()) + "/settings"
-	still.saved(still.get(settings), settings, "enabled", "-")
+	still.change(still.get(settings), settings, "enabled", "-")
 	still.finish(store.JobFailed, "no")
 	still.cronState.SiteEnabled = new(true)
 	wantText(t, "still enabled there", still.get(tab), "but not on the server, which still runs its jobs.", calmCronNext)
@@ -384,7 +384,7 @@ func TestTheTabCronInAnotherLanguage(t *testing.T) {
 		},
 		"disabled site": func(p *cronPanel, _ string) {
 			settings := sitePath(p.site()) + "/settings"
-			p.saved(p.get(settings), settings, "enabled", "-")
+			p.change(p.get(settings), settings, "enabled", "-")
 			p.finish(store.JobSucceeded, "")
 			p.cronState.Jobs[0].Next = time.Time{}
 		},
@@ -581,7 +581,7 @@ func TestWhatACronJobOffers(t *testing.T) {
 	wantText(t, "cut off", page, "Change the cron jobs of a.example: this job was cut off.", "Starts even if the previous run is still going.")
 
 	settings := sitePath(p.site()) + "/settings"
-	p.saved(p.get(settings), settings, "enabled", "-")
+	p.change(p.get(settings), settings, "enabled", "-")
 	p.finish(store.JobSucceeded, "")
 	p.cronState.Jobs[0].Running, p.cronState.Jobs[0].Runs, p.cronState.Jobs[0].Next = false, 0, time.Time{}
 	for n := range p.get(path).forms(job + "/run") {
@@ -663,7 +663,7 @@ func TestDetailsOfTheTabCron(t *testing.T) {
 func TestTheTabCronWhileTheSiteIsNotAsThePanelHasIt(t *testing.T) {
 	p, path := calmCron(t)
 	settings := sitePath(p.site()) + "/settings"
-	p.saved(p.get(settings), settings, "enabled", "-")
+	p.change(p.get(settings), settings, "enabled", "-")
 	p.finish(store.JobSucceeded, "")
 	p.confirmed(p.get(settings), settings, "enabled", "on")
 	p.cronState.SiteEnabled, p.cronState.Jobs[0].Next = new(false), time.Time{}
@@ -710,5 +710,42 @@ func TestTheOutputOfACronJobThatEndsMeanwhile(t *testing.T) {
 	}
 	if page := p.get(job + "/output/view"); strings.Contains(page.text(), ended) {
 		t.Errorf("it was at rest before: %s", page.text())
+	}
+}
+
+// Two spaces within the quotes of a command are not one, wherever it is shown: a browser makes one of them, unless the style
+// says otherwise.
+func TestCommandsOfCronJobsKeepTheirSpaces(t *testing.T) {
+	const command = `echo "a  b"`
+	p := newCronPanel(t)
+	site, path := p.open("a.example")
+	question := p.change(p.get(path), path, "schedule", "@daily", "command", command)
+	p.confirm(question)
+	p.finish(store.JobSucceeded, "")
+	id := p.cron(site).Jobs[0].ID
+	p.cronState.Jobs = []api.CronJobStatus{{ID: id, Schedule: "@daily", Command: command + " # there", Enabled: true}, {ID: 7, Schedule: "@daily", Command: command, Enabled: true}}
+	styles := p.get(p.static.url("app.css")).body
+	_, rule, _ := strings.Cut(styles, ":not(pre) > code,")
+	if rule, _, _ = strings.Cut(rule, "}"); !strings.Contains(rule, "p.question,") || !strings.Contains(rule, ".audit-table td {") || !strings.Contains(rule, "white-space: pre-wrap;") {
+		t.Errorf("the rule: %s", rule)
+	}
+	for name, page := range map[string]response{"the tab": p.get(path), "the output": p.get(fmt.Sprintf("%s/%d/output", path, id)), "the question": question, "the audit log": p.get("/server/audit")} {
+		found := 0
+		for n := range page.nodes() {
+			if n.Type != html.TextNode || !strings.Contains(n.Data, "a  b") {
+				continue
+			}
+			parent := n.Parent
+			switch class := attr(parent, "class"); {
+			case class == "visually-hidden": // for whoever hears it
+				continue
+			case parent.Data != "code" && class != "question" && !(name == "the audit log" && parent.Data == "td"):
+				t.Errorf("%s: %q in <%s class=%q> loses its spaces", name, n.Data, parent.Data, class)
+			}
+			found++
+		}
+		if want := map[string]int{"the tab": 3}[name]; found < max(want, 1) {
+			t.Errorf("%s: the command is there %d times", name, found)
+		}
 	}
 }

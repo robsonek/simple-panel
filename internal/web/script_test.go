@@ -35,6 +35,8 @@ func TestTheLogSaysWhyItStops(t *testing.T) { runScript(t, "log_test.js") }
 
 func TestALinkUnfoldsWhatItLeadsTo(t *testing.T) { runScript(t, "fold_test.js") }
 
+func TestWhatIsNotAsUsualStaysUnfolded(t *testing.T) { runScript(t, "loaded_test.js") }
+
 // scriptWords returns what the layout gives app.js to say, as the script has it: under data-not-copied it finds notCopied.
 func scriptWords(t *testing.T, language *texts.Language) map[string]string {
 	t.Helper()

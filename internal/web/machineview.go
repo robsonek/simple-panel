@@ -27,11 +27,22 @@ type bar struct {
 	OnServer bool         // the page Server is about it
 }
 
-// inShort is what a bar says in place of a text that is too long for one line.
-var inShort = map[string]texts.Text{
-	"nginx-config": texts.Of("server.nginx_goes_on"),
-	"disk-full":    texts.Of("server.disk_is_full"),
-	"disk-growing": texts.Of("server.disk_is_full"),
+// inShort is what a bar says in place of a text that is too long for one line, or nil.
+func (h *health) inShort(w warning) texts.Text {
+	switch w.Key {
+	case "nginx-config":
+		if !h.nginxIsDown() {
+			return texts.Of("server.nginx_goes_on")
+		}
+	case "disk-full", "disk-growing":
+		return h.whenFull(w.Names[0])
+	}
+	return nil
+}
+
+// nginxIsDown reports whether nginx certainly does not run.
+func (h *health) nginxIsDown() bool {
+	return h.Services != nil && slices.ContainsFunc(h.Services.Services, func(s api.ServiceState) bool { return s.Name == api.ServiceNginx && s.State != api.ServiceRuns })
 }
 
 // bars returns those of the page Server. rows are those of h.serviceRows.
@@ -66,19 +77,18 @@ func (h *health) barOf(w warning, rows []serviceRow, now time.Time) (one bar, ok
 	if !one.OnServer {
 		one.Path, one.Link = w.Path, w.Link
 	}
-	if short := inShort[w.Key]; short != nil {
+	if short := h.inShort(w); short != nil {
 		one.Text, one.More = short, w.Text
 	}
 	switch w.Key {
-	case "nginx-config":
-		if slices.ContainsFunc(rows, func(row serviceRow) bool { return row.Name == api.ServiceNginx && row.State != api.ServiceRuns }) {
-			one.Text = texts.Of("server.nginx_stays_down") // the sites do not go on
-		}
 	case "service-down":
 		for i := range rows {
 			if rows[i].Name == w.Names[0] && siteOf(rows[i].ServiceRef) == w.Site {
 				if rows[i].Without != nil {
 					one.Text = rows[i].Without
+				}
+				if w.Names[0] == api.ServiceNginx && h.Nginx != nil && h.Nginx.Problem != "" { // see aboutNginx
+					one.Text = texts.Sentences(one.Text, texts.Of("server.correct_first"))
 				}
 				if rows[i].Can {
 					one.Service = &rows[i]
@@ -106,6 +116,9 @@ func (h *health) barOf(w warning, rows []serviceRow, now time.Time) (one bar, ok
 		} else { // it is about sites
 			one.Text, one.More = texts.Sentences(texts.Of("backups.saved_nowhere"), texts.Of("warnings.about_sites", "names", andOthers(w.Names, namedSites))), w.Text
 		}
+	}
+	if one.Text == nil { // the page Backups has a title and no reason
+		one.Text = w.Text
 	}
 	return one, true
 }

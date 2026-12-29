@@ -282,9 +282,6 @@ func TestTheTabLogsInAnotherLanguage(t *testing.T) {
 		t.Helper()
 		for _, path := range []string{tab + query, tab + "/view" + query} {
 			page := p.get(path)
-			if strings.HasPrefix(path, tab+"/view") && page.StatusCode == 422 { // an error page, which has tests of its own
-				continue
-			}
 			if !strings.HasPrefix(path, tab+"/view") {
 				page = belowHeader(t, page)
 			}

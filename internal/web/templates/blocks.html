@@ -161,10 +161,10 @@ id="{{or .id .name}}" name="{{.name}}"
 {{- end}}
 {{- end}}
 
-{{/* What is dangerous, on top of a page. bars: a list of bar. pending: an updatesView. */}}
+{{/* What needs somebody, on top of a page. bars: a list of bar. pending: an updatesView. orange: true if they are no danger. */}}
 {{define "bars" -}}
 {{range .bars -}}
-<div class="alert alert-danger notice" role="alert">
+<div class="alert {{if $.orange}}alert-warning{{else}}alert-danger{{end}} notice" role="{{if $.orange}}status{{else}}alert{{end}}">
   <div class="notice-text">
     <p class="mb-0 multiline"><strong>{{say .Title}}.</strong>{{if .Many}} {{template "names-of-many" .Many}}{{else}} {{say .Text}}{{end}}</p>
     {{with .Many -}}

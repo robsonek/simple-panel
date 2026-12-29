@@ -260,7 +260,7 @@ func (s *server) renderTLS(w http.ResponseWriter, r *http.Request, status int, s
 		return err
 	}
 	if tab.Done != nil {
-		s.wasSaid(r)
+		s.wasSaid(w, r)
 	}
 	return nil
 }
@@ -315,7 +315,9 @@ func (s *server) siteTLSPage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.renderTLS(w, r, http.StatusOK, site, nil, tlsTab{Done: s.wasDone(r)})
+	note, giveBack := s.wasDone(r)
+	defer giveBack()
+	return s.renderTLS(w, r, http.StatusOK, site, nil, tlsTab{Done: note})
 }
 
 // orderCertificate has the agent look at the DNS and order a certificate if it can.

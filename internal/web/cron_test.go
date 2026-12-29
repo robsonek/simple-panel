@@ -546,7 +546,7 @@ func TestCronOfASiteThatIsBeingDeletedOrDisabled(t *testing.T) {
 	page := p.get(path)
 
 	settings := p.get(sitePath(site) + "/settings")
-	p.saved(settings, sitePath(site)+"/settings", "enabled", "-")
+	p.change(settings, sitePath(site)+"/settings", "enabled", "-")
 	p.finish(store.JobSucceeded, "")
 	disabled := p.get(path)
 	wantText(t, "disabled site", disabled, "The site is disabled, so its jobs do not run")
@@ -634,6 +634,14 @@ func TestCronOutputPage(t *testing.T) {
 		t.Error("still polling")
 	}
 	wantText(t, "done", done, "Failed with exit code 2", "No output is recorded.")
+	const perhaps = "It is not known whether this is the output of the last run."
+	for _, all := range []bool{true, false} {
+		p.onServer(func() { p.output.Output, p.output.AllRead = []byte("something"), all })
+		if text := p.get(output).text(); strings.Contains(text, perhaps) == all || !strings.Contains(text, "something") {
+			t.Errorf("with all records %v: %s", all, text)
+		}
+	}
+	p.onServer(func() { p.output.Output = nil })
 	// The site can make the file unreadable, and an earlier agent does not say whether it could be read.
 	for _, running := range []bool{false, true} {
 		p.onServer(func() { p.output.AllRead, p.output.Running = false, running })
@@ -781,7 +789,7 @@ func TestCronJobsThatOnlyTheServerHas(t *testing.T) {
 			Last: &api.CronRun{Start: time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)}, Skipped: time.Date(2026, 12, 23, 9, 5, 0, 0, time.UTC)}}
 	})
 	page := p.get(path)
-	wantText(t, "the tab", page, "The panel knows no cron jobs of this site.", "Only on the server", "They stay as they are until you delete them here.", "backup <all> Every day at 00:00", "report Disabled Every day at 03:00 , does not start by itself Running since 23 Dec 2026, 10:00 CET 10 runs are going at the same time. Warning: The start at 23 Dec 2026, 10:05 CET was left out", "Starts even if the previous run is still going.")
+	wantText(t, "the tab", page, "The panel knows no cron jobs of this site.", "Only on the server", "One whose deletion has failed goes with the next change of a job.", "backup <all> Every day at 00:00", "report Disabled Every day at 03:00 , does not start by itself Running since 23 Dec 2026, 10:00 CET 10 runs are going at the same time. Warning: The start at 23 Dec 2026, 10:05 CET was left out", "Starts even if the previous run is still going.")
 	p.add(path, "@hourly", "new")
 	_, payload := p.lastJob()
 	if !strings.Contains(payload, `"Remove":[]`) {

@@ -306,6 +306,12 @@ func TestTheFirewallPageInAnotherLanguage(t *testing.T) {
 		"closed by others": func(p *firewallPanel) {
 			p.state.Rules = inOrder(append([]api.FirewallEntry{serverRule(t, "ufw deny 3000", false), serverRule(t, "ufw deny in on x", false), serverRule(t, "ufw allow 3000/tcp", false)}, p.state.Rules...)...)
 		},
+		"containers without a policy": func(p *firewallPanel) {
+			p.state.Services, p.state.Incoming = []api.Service{{Port: "8080", Proto: "tcp", Program: "docker-proxy"}}, "allow"
+		},
+		"others are kept out": func(p *firewallPanel) {
+			p.state.Rules = inOrder(append([]api.FirewallEntry{serverRule(t, "ufw deny from 192.0.2.7", false), serverRule(t, "ufw allow 1:2/tcp", false), serverRule(t, "ufw allow from 192.0.2.0/24 to any port 3:4 proto tcp", false)}, p.state.Rules...)...)
+		},
 		"left": func(p *firewallPanel) { p.state.Rules[0].Own, p.state.Rules[0].Left = false, true },
 		"full": func(p *firewallPanel) {
 			for i := len(p.rules().Rules); i < api.MaxFirewallRules; i++ {
@@ -393,15 +399,25 @@ func TestARuleIsComparedWithTheWorstFirst(t *testing.T) {
 		"used by the server, and closed": {func(s *api.FirewallStatus) {
 			s.Fixed = []api.FixedPort{{Port: "3000", Proto: "tcp", Purpose: "SSH", Closed: "ufw deny 3000"}}
 		}, inOrder(deny), "", "Not needed|This server itself uses the port now (SSH), so it needs no rule here. Delete it: the port stays as it is.", false},
-		"no policy, for some":             {func(s *api.FirewallStatus) { s.Incoming = "allow" }, inOrder(some), "192.0.2.7/32", "Open to everybody", false},
-		"no policy, others closed":        {func(s *api.FirewallStatus) { s.Incoming = "allow" }, inOrder(some, deny), "192.0.2.7/32", "Open", false},
-		"no policy, and missing":          {func(s *api.FirewallStatus) { s.Incoming = "allow" }, nil, "", "Open to everybody|" + lacking, true},
-		"no policy, but closed":           {func(s *api.FirewallStatus) { s.Incoming = "allow" }, inOrder(deny, mine), "", "Closed|Kept closed by a rule that the panel has not made: ufw deny 3000", false},
-		"limited":                         {nil, inOrder(rule("ufw limit 3000/tcp", true)), "", "Limited|Somebody has limited on the server how often one can connect. The next change takes that limit away.", true},
-		"others by a range":               {nil, inOrder(some, rule("ufw allow 2990:3010/tcp", false)), "192.0.2.7/32", "Open|Others get in as well, because of another rule: ufw allow 2990:3010/tcp", false},
-		"others perhaps":                  {nil, inOrder(some, rule("ufw allow in on wg0", false)), "192.0.2.7/32", "Open|Others may get in as well, because of another rule: ufw allow in on wg0", false},
-		"others of the list":              {nil, inOrder(some, rule("ufw allow from 192.0.2.8 to any port 3000 proto tcp", true)), "192.0.2.7/32", "Open", false},
-		"only this one is out":            {func(s *api.FirewallStatus) { s.Incoming = "allow" }, inOrder(rule("ufw deny from 192.0.2.7", false), some), "192.0.2.7/32", "Open to others|Kept closed by a rule that the panel has not made: ufw deny from 192.0.2.7", false},
+		"no policy, for some":                  {func(s *api.FirewallStatus) { s.Incoming = "allow" }, inOrder(some), "192.0.2.7/32", "Open to everybody", false},
+		"no policy, one other closed":          {func(s *api.FirewallStatus) { s.Incoming = "allow" }, inOrder(some, rule("ufw deny from 192.0.2.8", false)), "192.0.2.7/32", "Open to others as well", false},
+		"no policy, one other perhaps closed":  {func(s *api.FirewallStatus) { s.Incoming = "allow" }, inOrder(some, rule("ufw deny in on eth0", false)), "192.0.2.7/32", "Not certain", false},
+		"no policy, missing, one other closed": {func(s *api.FirewallStatus) { s.Incoming = "allow" }, inOrder(rule("ufw deny from 192.0.2.8", false)), "192.0.2.7/32", "Open to others as well|" + lacking, true},
+		"no policy and no IPv6":                {func(s *api.FirewallStatus) { s.Incoming, s.IPv6 = "allow", false }, inOrder(some), "192.0.2.7/32", "Open to everybody", false},
+		"no policy, others closed":             {func(s *api.FirewallStatus) { s.Incoming = "allow" }, inOrder(some, deny), "192.0.2.7/32", "Open", false},
+		"no policy, and missing":               {func(s *api.FirewallStatus) { s.Incoming = "allow" }, nil, "", "Open to everybody|" + lacking, true},
+		"no policy, but closed":                {func(s *api.FirewallStatus) { s.Incoming = "allow" }, inOrder(deny, mine), "", "Closed|Kept closed by a rule that the panel has not made: ufw deny 3000", false},
+		"limited":                              {nil, inOrder(rule("ufw limit 3000/tcp", true)), "", "Limited|Somebody has limited on the server how often one can connect. The next change takes that limit away.", true},
+		"others by a range":                    {nil, inOrder(some, rule("ufw allow 2990:3010/tcp", false)), "192.0.2.7/32", "Open|Others get in as well, because of another rule: ufw allow 2990:3010/tcp", false},
+		"others perhaps":                       {nil, inOrder(some, rule("ufw allow in on wg0", false)), "192.0.2.7/32", "Open|Others may get in as well, because of another rule: ufw allow in on wg0", false},
+		"others of the list":                   {nil, inOrder(some, rule("ufw allow from 192.0.2.8 to any port 3000 proto tcp", true)), "192.0.2.7/32", "Open", false},
+		"only this one is out":                 {func(s *api.FirewallStatus) { s.Incoming = "allow" }, inOrder(rule("ufw deny from 192.0.2.7", false), some), "192.0.2.7/32", "Open to others|Kept closed by a rule that the panel has not made: ufw deny from 192.0.2.7", false},
+		"halves that differ": {nil, []api.FirewallEntry{half(inOrder(rule("ufw deny 3000/tcp", true))[0], "IPv4"), half(inOrder(mine)[0], "IPv6")}, "",
+			"Closed for some|Somebody has changed this rule on the server, so that it closes the port. The next change opens it again.", true},
+		"halves the other way round": {nil, []api.FirewallEntry{half(inOrder(mine)[0], "IPv4"), half(inOrder(rule("ufw reject 3000/tcp", true))[0], "IPv6")}, "",
+			"Closed for some|Somebody has changed this rule on the server, so that it closes the port. The next change opens it again.", true},
+		"one half limited": {nil, []api.FirewallEntry{half(inOrder(mine)[0], "IPv4"), half(inOrder(rule("ufw limit 3000/tcp", true))[0], "IPv6")}, "",
+			"Limited|Somebody has limited on the server how often one can connect. The next change takes that limit away.", true},
 		"policy not known":                {func(s *api.FirewallStatus) { s.Incoming = "" }, inOrder(mine), "", "Open", false},
 		"policy not known, for some":      {func(s *api.FirewallStatus) { s.Incoming = "" }, inOrder(some), "192.0.2.7/32", "Not certain", false},
 		"without IPv6":                    {func(s *api.FirewallStatus) { s.IPv6 = false }, nil, "2001:db8::7/128", "Closed|The firewall has no rules for IPv6, so nobody gets in from this address.", false},
@@ -440,7 +456,7 @@ func TestWhatIsWrongWithTheFirewallHidesNothingElse(t *testing.T) {
 	}
 	bars := map[string]string{ // on top, with what to do
 		"State Off":                "The firewall is off. Every port of this server can be reached, whatever the rules below say. This turns it on: sudo simple-panel setup",
-		"State Lets in everything": "The firewall lets in every connection that no rule is about. The rules below close nothing. This opens what the server needs, and closes the rest: sudo simple-panel setup",
+		"State Lets in everything": "The firewall lets in every connection that no rule is about. That is so as well at the ports that the rules below open only to some. This opens what the server needs, and has ufw refuse whatever no rule lets in: sudo simple-panel setup",
 		"State No firewall":        "This server has no firewall. Every port of it can be reached. This installs and turns on the one that the panel uses: sudo simple-panel setup",
 		"State Not known":          "The panel cannot reach its agent, the service that manages this server. So it is not known what the firewall lets in.",
 	}
@@ -535,7 +551,10 @@ func TestOtherRulesWithoutAPolicy(t *testing.T) {
 	p.state.Incoming = "allow"
 	wantText(t, "no policy", p.get("/firewall"), "23/tcp Open to everybody Left over from SSH SSH does", "24/tcp Open to everybody nothing listens there right now The rule is only for 192.0.2.7, but that does not count now.",
 		"port 25 proto tcp Open to everybody nothing", "port 26:27 proto tcp Not certain Only 192.0.2.7")
-	p.state.Rules = inOrder(append(p.state.Rules, serverRule(t, "ufw deny 23:25/tcp", false))...)
+	p.state.Rules = append(p.state.Rules, serverRule(t, "ufw deny from 192.0.2.8", false))
+	p.state.Rules = inOrder(p.state.Rules...)
+	wantText(t, "one of the others is kept out", p.get("/firewall"), "23/tcp Open to others as well Left over", "24/tcp Open to others as well nothing", "port 25 proto tcp Open to others as well nothing")
+	p.state.Rules = inOrder(append(p.state.Rules[:len(p.state.Rules)-1], serverRule(t, "ufw deny 23:25/tcp", false))...)
 	wantText(t, "the others are closed out", p.get("/firewall"), usual[:3]...)
 }
 
@@ -642,5 +661,91 @@ func TestThePartsOfTheFirewallPage(t *testing.T) {
 	}
 	if strings.Contains(p.get("/firewall").body, `action="/firewall"`) {
 		t.Error("the form is there, although there can be no more rules")
+	}
+}
+
+// Everybody is whoever it is. If another rule keeps somebody out, the page says that.
+func TestThePageSaysEverybodyOnlyIfItIsSo(t *testing.T) {
+	p := calmFirewall(t)
+	p.state.Rules = inOrder(append([]api.FirewallEntry{serverRule(t, "ufw deny from 203.0.113.0/24", false)}, p.state.Rules...)...)
+	page := p.get("/firewall")
+	wantText(t, "a network is kept out", page, "By the rules of ufw, it lets in only what is below.", "3000/tcp Open Everybody, except whom another rule keeps out", "9100/tcp Open Only 192.0.2.7 ,",
+		"22/tcp Open SSH , Everybody, perhaps except whom another rule keeps out")
+	if strings.Contains(page.text(), "Everybody on the internet") {
+		t.Errorf("%s", page.text())
+	}
+	left := serverRule(t, "ufw allow 23/tcp", false)
+	left.Left = true
+	p.state.Rules = inOrder(append(p.state.Rules, left, serverRule(t, "ufw allow 24/tcp", true), serverRule(t, "ufw allow 25/tcp", false), serverRule(t, "ufw allow from 203.0.0.0/8 to any port 26 proto tcp", false))...)
+	wantText(t, "others", p.get("/firewall"), "23/tcp Open Left over from SSH , Everybody, except", "24/tcp Open Everybody, except", "ufw allow 25/tcp Open Everybody, except", "port 26 proto tcp Open Only 203.0.0.0/8, except whom another rule keeps out")
+	p.state.Incoming, p.state.Fixed = "allow", []api.FixedPort{{Port: "22", Proto: "tcp", Purpose: "SSH"}}
+	page = p.get("/firewall")
+	wantText(t, "no policy", page, "9100/tcp Open to others as well", "port 26 proto tcp Open to others as well", "22/tcp Open SSH , Everybody, except whom another rule keeps out No rule opens it to everybody.")
+	if strings.Contains(page.text(), "Open to everybody") {
+		t.Errorf("%s", page.text())
+	}
+}
+
+// What is said about one port, or about a part of them, is not said about all.
+func TestARowOfSeveralPortsSaysWhatIsSoForEach(t *testing.T) {
+	p := calmFirewall(t)
+	web := func(port, proto string) api.FixedPort {
+		return api.FixedPort{Port: port, Proto: proto, Purpose: "Websites", Open: true}
+	}
+	p.state.Fixed = []api.FixedPort{web("80", "tcp"), web("443", "tcp"), web("8080", "tcp")}
+	wantText(t, "all the same", p.get("/firewall"), "80/tcp, 443/tcp and 8080/tcp Open Websites , Everybody on the internet")
+	p.state.Rules = append(p.state.Rules, serverRule(t, "ufw deny from 203.0.113.0/24 to any port 443 proto tcp", false))
+	wantText(t, "one is not", p.get("/firewall"), "80/tcp and 8080/tcp Open Websites , Everybody on the internet", "443/tcp Open Websites , Everybody, perhaps except whom another rule keeps out")
+
+	const all, some = "Everybody on the internet", "Everybody, except whom another rule keeps out"
+	for rules, want := range map[string]string{
+		// The setup has a rule for the ports 80 and 443, and nobody can tell from the answer whether that comes before the others.
+		"deny 80:81/tcp|allow 80:81/tcp":                                               "ufw allow 80:81/tcp Not certain " + all + " It is not certain whether this rule keeps the port closed: ufw deny 80:81/tcp",
+		"deny 443|allow 443:444/tcp":                                                   "ufw allow 443:444/tcp Open Everybody, perhaps except whom another rule keeps out",
+		"deny 80:81/udp|allow 80:81/udp":                                               "ufw allow 80:81/udp Closed",
+		"deny 80|allow from 192.0.2.0/24 to any port 80 proto tcp":                     "port 80 proto tcp Not certain Only 192.0.2.0/24",
+		"allow 6000:6100/tcp":                                                          "ufw allow 6000:6100/tcp Open Everybody on the internet",
+		"deny from 203.0.113.0/24 to any port 6000:6100 proto tcp|allow 6000:6100/tcp": "ufw allow 6000:6100/tcp Open " + some,
+		"deny from 203.0.113.0/24 to any port 6050|allow 6000:6100/tcp":                "ufw allow 6000:6100/tcp Open " + some,
+		"allow 6000:6100/tcp|deny from 203.0.113.0/24":                                 "ufw allow 6000:6100/tcp Open Everybody on the internet", // too late
+		"deny from 203.0.113.0/24 to any port 7000|allow 6000:6100/tcp":                "ufw allow 6000:6100/tcp Open Everybody on the internet",
+		"deny 6000:6200/tcp|allow 6000:6100/tcp":                                       "ufw allow 6000:6100/tcp Closed " + all + " Kept closed by a rule that the panel has not made: ufw deny 6000:6200/tcp",
+		"deny 6000|allow 6000,6005/tcp":                                                "ufw allow 6000,6005/tcp Open " + some,
+		"allow from 192.0.2.9|deny 6000:6200/tcp|allow 6000:6100/tcp":                  "ufw allow 6000:6100/tcp Open " + some,
+		"allow 5990:6200/tcp|deny 6000:6200/tcp|allow 6000:6100/tcp":                   "ufw allow 6000:6100/tcp Open Everybody on the internet",
+		"allow 5990:6050/tcp|deny 6000:6200/tcp|allow 6000:6100/tcp":                   "ufw allow 6000:6100/tcp Open " + some,
+		"deny 6000:6050/tcp|deny 6051:6200/tcp|allow 6000:6100/tcp":                    "ufw allow 6000:6100/tcp Closed " + all + " Kept closed by a rule that the panel has not made: ufw deny 6000:6050/tcp",
+		"deny 6000:6100/udp|allow 6000:6100/tcp":                                       "ufw allow 6000:6100/tcp Open Everybody on the internet",
+		"allow in on wg0|deny 6000:6100/tcp|allow 6000:6100/tcp":                       "ufw allow 6000:6100/tcp Not certain " + all + " It is not certain whether this rule keeps the port closed: ufw deny 6000:6100/tcp",
+		"deny in on wg0|allow 6000:6100/tcp":                                           "ufw allow 6000:6100/tcp Not certain " + all + " It is not certain whether this rule keeps the port closed: ufw deny in on wg0",
+		"deny in on wg0 to any port 6000 proto tcp|allow 6000:6100/tcp":                "ufw allow 6000:6100/tcp Open Everybody, perhaps except whom another rule keeps out",
+		"deny from 192.0.2.9|allow from 192.0.2.0/24 to any port 6000:6100 proto tcp":  "port 6000:6100 proto tcp Open Only 192.0.2.0/24, except whom another rule keeps out",
+		"deny from 203.0.113.0/24|allow 6000":                                          "ufw allow 6000 Open " + some, // for TCP and UDP
+	} {
+		p := calmFirewall(t)
+		p.state.Fixed = []api.FixedPort{web("80", "tcp"), web("443", "tcp")}
+		var others []api.FirewallEntry
+		for text := range strings.SplitSeq(rules, "|") {
+			others = append(others, serverRule(t, "ufw "+text, false))
+		}
+		p.state.Rules = inOrder(append(others, p.state.Rules...)...)
+		wantText(t, rules, p.get("/firewall"), want)
+	}
+}
+
+// Ports of Docker stay open when the firewall is turned on, so nothing louder hides them.
+func TestTheWarningAboutContainersIsAlwaysThere(t *testing.T) {
+	const warning = "A program called docker-proxy listens at 8080/tcp. Ports of Docker usually go past this firewall, whatever the rules say."
+	for name, change := range map[string]func(p *firewallPanel){
+		"on": func(*firewallPanel) {}, "off": func(p *firewallPanel) { p.state.Active = false }, "no policy": func(p *firewallPanel) { p.state.Incoming = "allow" },
+		"policy not known": func(p *firewallPanel) { p.state.Incoming = "" },
+	} {
+		p := calmFirewall(t)
+		p.state.Services = append(p.state.Services, api.Service{Port: "8080", Proto: "tcp", Program: "docker-proxy"})
+		change(p)
+		page := p.get("/firewall")
+		if wantText(t, name, page, warning); strings.Count(page.text(), warning) != 1 || strings.Contains(page.text(), "closes the rest") {
+			t.Errorf("%s: %s", name, page.text())
+		}
 	}
 }

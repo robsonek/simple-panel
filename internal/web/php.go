@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -30,7 +31,7 @@ func unsupported(v ident.PHPVersion, now time.Time) bool {
 
 // refusedPHP is an answer to a form of the page PHP that cannot be done.
 func refusedPHP(status int, why texts.Text) error {
-	return &statusError{status, texts.InEnglish(why)}
+	return &statusError{status, why} // the page of the error writes it in its language
 }
 
 // versionToChange returns the version that the form of the PHP page names, and
@@ -267,24 +268,31 @@ type phpFacts struct {
 
 func (s *server) phpFactsOf(ctx context.Context, site store.Site, locked bool) phpFacts {
 	domain, facts := site.Spec.Domain, phpFacts{Site: site, Locked: locked}
-	note := func(err error) bool {
+	var services api.ServiceList
+	var state api.SiteState
+	var recordErr, servicesErr, stateErr error
+	var all sync.WaitGroup
+	all.Go(func() {
+		if facts.Record, recordErr = s.recordOf(ctx, site); recordErr == nil && facts.Record == nil {
+			facts.Absent = s.absent(ctx, domain)
+		}
+	})
+	all.Go(func() { services, servicesErr = callAgent[api.ServiceList](ctx, s, api.OpServiceList, struct{}{}) })
+	all.Go(func() {
+		state, stateErr = callAgent[api.SiteState](ctx, s, api.OpSiteStatus, api.SiteRef{Domain: domain})
+	})
+	all.Wait()
+	for _, err := range []error{recordErr, servicesErr, stateErr} {
 		if err != nil {
 			facts.Errors = append(facts.Errors, err)
 		}
-		return err == nil
 	}
-	record, err := s.recordOf(ctx, site)
-	if facts.Record = record; note(err) && record == nil {
-		facts.Absent = s.absent(ctx, domain)
-	}
-	services, err := callAgent[api.ServiceList](ctx, s, api.OpServiceList, struct{}{})
-	note(err)
 	for _, service := range services.Services {
 		if service.Name == api.ServicePHP && service.Site != nil && *service.Site == domain {
 			facts.Service = service.State
 		}
 	}
-	if state, err := callAgent[api.SiteState](ctx, s, api.OpSiteStatus, api.SiteRef{Domain: domain}); note(err) {
+	if stateErr == nil {
 		facts.State = &state
 	}
 	return facts

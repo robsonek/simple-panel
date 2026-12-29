@@ -11,6 +11,11 @@
   "firewall_differs_text": "The last change of its rules did not succeed, or the server does not have all of your ports.",
   "backups_odd": "Something about the backups is not as usual",
   "place_odd": "{place}: {words}.",
+  "site_odd": "{site}: {places}.",
+  "place_of_site": "{words} ({place})",
+  "more_sites_odd": {"one": "The page Backups names {n} other site.", "other": "The page Backups names {n} other sites."},
+  "ports_closed": {"one": "A port that this server needs is closed", "other": "{n} ports that this server needs are closed"},
+  "port_closed": "{port}, {purpose}: {state}.",
 
   "many_service_off": {"one": "PHP of {n} site is turned off, or will be after the next restart", "other": "PHP of {n} sites is turned off, or will be after the next restart"},
   "many_service_missing": {"one": "PHP of {n} site is not installed", "other": "PHP of {n} sites is not installed"},

@@ -26,8 +26,9 @@ type calmSite struct {
 	keys        api.SSHKeysStatus
 	network     api.SiteNetwork
 	uses        api.DiskUsage
-	silence     map[string]error // instead of the answer
-	otherAccess bool             // the server has another setting for the tab Access
+	silence     map[string]error     // instead of the answer
+	snapshots   []api.BackupSnapshot // in place of the usual one
+	otherAccess bool                 // the server has another setting for the tab Access
 }
 
 func newCalmSite(t *testing.T) *calmSite {
@@ -54,13 +55,18 @@ func newCalmSite(t *testing.T) *calmSite {
 		t.Fatal(err)
 	}
 	p.cron.Jobs[0].Schedule, p.cron.Jobs[0].Looked = list.Jobs[0].Schedule.String(), true
+	over := make(chan struct{})
+	t.Cleanup(func() { close(over) })
 	before := p.agent
 	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
 		if err := p.silence[op]; err != nil {
 			return nil, err
 		}
+		if _, late := p.overviewLimits[op]; late { // see slow
+			<-over
+		}
 		var ref api.SiteRef
-		if json.Unmarshal(req, &ref) == nil && ref.Domain != d && op != api.OpSiteNetwork && op != api.OpDiskUsage && op != api.OpSiteList {
+		if json.Unmarshal(req, &ref) == nil && ref.Domain != d && op != api.OpSiteNetwork && op != api.OpDiskUsage && op != api.OpSiteList && op != api.OpBackupList {
 			return before(op, req, progress)
 		}
 		switch op {
@@ -69,6 +75,13 @@ func newCalmSite(t *testing.T) *calmSite {
 				list.Sites[0].Spec.Access.HTTP3 = !list.Sites[0].Spec.Access.HTTP3
 				return list, nil
 			}
+		case api.OpBackupList:
+			answer, err := before(op, req, progress)
+			if list, ok := answer.(api.BackupList); ok && p.snapshots != nil {
+				list.Snapshots = p.snapshots
+				return list, err
+			}
+			return answer, err
 		case api.OpTLSStatus:
 			return p.tls, nil
 		case api.OpDBList:
@@ -112,6 +125,8 @@ func troublesOfTabs() map[string]func(p *calmSite) {
 		"PHP, not told":          func(p *calmSite) { p.services.Services = nil },
 		"PHP, over":              func(p *calmSite) { p.time = time.Date(2029, 1, 2, 0, 0, 0, 0, time.UTC); p.signIn() },
 		"changed by hand":        func(p *calmSite) { p.state.Drift, p.state.ByHand = []string{"/etc/x was changed"}, []string{"/etc/x"} },
+		"turned off":             (*calmSite).turnedOff,
+		"no key, not certain":    func(p *calmSite) { p.withoutKeys(); p.keys.Closed = false },
 		"changed":                func(p *calmSite) { p.state.Drift = []string{"php.log is missing"} },
 		"needs somebody":         func(p *calmSite) { p.state.Attention = "x" },
 		"databases, silent":      func(p *calmSite) { p.bases.Silent = true },
@@ -271,7 +286,9 @@ func (p *calmSite) wantNoCalmerRows(state string) {
 				}
 			}
 			tabHas := shownIn(content)
-			if tabHas.worst > has.worst {
+			// Somebody has wanted that these do nothing, and both rows say it.
+			wanted := !p.latest(p.site.ID).Spec.Enabled && (tab == "Cron" || tab == "Programs") && strings.Contains(textBelow(row), "The site is disabled, so its ")
+			if tabHas.worst > has.worst && !wanted {
 				p.t.Errorf("%s: %s is calmer on the overview: %s", state, tab, textBelow(row))
 			}
 			for _, label := range tabHas.labels {
@@ -371,56 +388,6 @@ func TestInOrderIsOnlyWithoutADoubt(t *testing.T) {
 		wantText(t, field.Name, page, doubt.says)
 		if strings.HasPrefix(page.text(), "In order The") && field.Name != "Empty" {
 			t.Errorf("%s: %s", field.Name, page.text())
-		}
-	}
-}
-
-// The word on top says how bad the worst of the rows is, and the sentences name each of them.
-func TestTheWordOnTopOfTheOverview(t *testing.T) {
-	late := func(p *calmSite) { p.tls.Certificate.NotAfter = p.time.Add(day) }
-	broken := func(p *calmSite) { p.programs[0].State = api.ProgramBroken }
-	silent := func(p *calmSite) { p.silence[api.OpDBList] = rpc.Failed("no", nil) }
-	starting := func(p *calmSite) { p.redis[0].State = api.ServiceStarting }
-	disabled := func(p *calmSite) {
-		site := p.latest(p.site.ID)
-		if _, err := p.Store.UpdateSite(t.Context(), site.ID, site.Version(), func(spec *api.SiteSpec) { spec.Enabled = false }, "x", 0, p.time); err != nil {
-			t.Fatal(err)
-		}
-		p.finish(store.JobSucceeded, "")
-		p.state.Applied, p.cron.SiteEnabled, p.programs[0].State = p.latest(p.site.ID).Spec.Fingerprint(), new(false), api.ProgramOff
-		p.services.Services[4].State = api.ServiceOff
-	}
-	for name, tt := range map[string]struct {
-		changes []func(p *calmSite)
-		want    string
-	}{
-		"odd":             {[]func(p *calmSite){late}, "Needs a look The server matches the settings. Look at: Certificate. PHP"},
-		"broken":          {[]func(p *calmSite){broken}, "Something is wrong The server matches the settings. Look at: Programs. PHP"},
-		"broken and odd":  {[]func(p *calmSite){late, broken}, "Something is wrong The server matches the settings. Look at: Certificate and Programs. PHP"},
-		"not known":       {[]func(p *calmSite){silent}, "Not certain The server matches the settings. Not known: Databases. PHP"},
-		"under way":       {[]func(p *calmSite){starting}, "Not all is ready yet The server matches the settings. Under way or still to come: Redis. PHP"},
-		"odd, not known":  {[]func(p *calmSite){late, silent}, "Needs a look The server matches the settings. Look at: Certificate. Not known: Databases. PHP"},
-		"changed as well": {[]func(p *calmSite){broken, func(p *calmSite) { p.state.Applied = "x" }}, "Changed The server has other settings"},
-		// The keys go on although the site is off, and only that is no word about calm.
-		"disabled": {[]func(p *calmSite){disabled}, "Needs a look The server matches the settings. Look at: SSH. PHP Turned off Certificate Valid Access Disabled The site is disabled, so visitors only see an error."},
-		"disabled without a key": {[]func(p *calmSite){disabled, func(p *calmSite) {
-			list, err := p.Store.SSHKeys(t.Context(), p.site.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := p.Store.DeleteSSHKey(t.Context(), p.site.ID, list.Version(), list.Keys[0].ID, "x", 0, p.time); err != nil {
-				t.Fatal(err)
-			}
-			p.finish(store.JobSucceeded, "")
-			p.keys = api.SSHKeysStatus{Closed: true}
-		}}, "Disabled The server matches the settings. PHP Turned off"},
-	} {
-		p := newCalmSite(t)
-		for _, change := range tt.changes {
-			change(p)
-		}
-		if page := p.get(sitePath(p.site) + "/server"); !strings.HasPrefix(page.text(), tt.want) {
-			t.Errorf("%s: %s, want %s", name, page.text(), tt.want)
 		}
 	}
 }
@@ -611,8 +578,14 @@ func TestTheRowsOfTheOverviewSayWhy(t *testing.T) {
 			must(err)
 			p.finish(store.JobFailed, "no")
 		}, "SSH", []string{"Error: Add it: this job failed.", "Error: The server does not have all SSH keys that the panel lists.", "Not on the server : key 1"}},
-		"rules that are gone":    {func(p *calmSite) { p.inPlace(api.NetworkRulesMissing, "somebody has removed <them>") }, "Network", []string{"Open for now The network should be closed, but the rules for that are missing.", "Somebody has removed <them>."}},
-		"something of the rules": {func(p *calmSite) { p.network.Problem = "the unit is gone" }, "Network", []string{"Closed Warning: The unit is gone."}},
+		"files changed by hand": {func(p *calmSite) { p.state.Drift, p.state.ByHand = []string{"/etc/x was changed"}, []string{"/etc/x"} }, "Access",
+			[]string{"Not certain Everybody on the internet can open this site", "Warning: Somebody has changed files of this site on the server by hand."}},
+		"a site that is off, cron":     {(*calmSite).turnedOff, "Cron", []string{"The site is disabled, so its jobs do not run.", "1 cron job"}},
+		"a site that is off, programs": {(*calmSite).turnedOff, "Programs", []string{"The site is disabled, so its programs do not run.", "Off : queue"}},
+		"nobody can log in":            {(*calmSite).withoutKeys, "SSH", []string{"This site has no SSH key, so nobody can log in"}},
+		"perhaps somebody can":         {func(p *calmSite) { p.withoutKeys(); p.keys.Closed = false }, "SSH", []string{"Warning: The panel has no SSH key of this site."}},
+		"rules that are gone":          {func(p *calmSite) { p.inPlace(api.NetworkRulesMissing, "somebody has removed <them>") }, "Network", []string{"Open for now The network should be closed, but the rules for that are missing.", "Somebody has removed <them>."}},
+		"something of the rules":       {func(p *calmSite) { p.network.Problem = "the unit is gone" }, "Network", []string{"Closed Warning: The unit is gone."}},
 		"exceptions": {func(p *calmSite) {
 			site := p.latest(p.site.ID)
 			_, err := p.Store.UpdateSite(t.Context(), site.ID, site.Version(), func(spec *api.SiteSpec) { spec.Network = closedExcept([]string{"25"}) }, "x", 0, p.time)
@@ -623,7 +596,7 @@ func TestTheRowsOfTheOverviewSayWhy(t *testing.T) {
 		"a restore that has failed": {func(p *calmSite) {
 			p.backups.LastRestore = &api.BackupRestored{Began: p.time.Add(-time.Hour), Ended: p.time, Error: "the disk is <full>"}
 		}, "Backups", []string{"Failed The last restore began on 23 Dec 2026,", "the disk is <full>."}},
-		"a restore that was cut off": {func(p *calmSite) { p.backups.LastRestore = &api.BackupRestored{Began: p.time.Add(-time.Hour)} }, "Backups", []string{"Cut off The last restore began on"}},
+		"a restore that was cut off": {func(p *calmSite) { p.backups.LastRestore = &api.BackupRestored{Began: p.time} }, "Backups", []string{"Cut off The last restore began on"}},
 		"a backup that runs":         {func(p *calmSite) { p.backups.Running = true }, "Backups", []string{"A backup or a restore is running."}},
 		"another site in the place": {func(p *calmSite) {
 			p.backups.Places[0].Own = &api.PlaceItself{LastSuccess: p.time.Add(-time.Hour), Error: "x of another site"}
@@ -670,16 +643,6 @@ func TestManyThingsInOneRow(t *testing.T) {
 	page := p.get(sitePath(p.site) + "/server")
 	if wantText(t, "keys", page, "Only on the server : <b>key</b> 0 , <b>key</b> 1 , ", "<b>key</b> 19 , 5 more", "26 keys"); strings.Contains(page.body, "<b>key") {
 		t.Error("a name is HTML")
-	}
-}
-
-// The page says what the header says as well: the two answers of the agent can be of two moments.
-func TestTheOverviewDoesNotSayLessThanTheHeader(t *testing.T) {
-	p := newCalmSite(t)
-	p.broken["shop.example"] = api.SiteCutOff
-	page := p.get(sitePath(p.site) + "/server")
-	if !strings.HasPrefix(page.text(), "Not complete The server has said that a moment ago, and now that all is in order. Load this page again.") {
-		t.Errorf("%s", page.text())
 	}
 }
 

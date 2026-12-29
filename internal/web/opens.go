@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -15,45 +16,56 @@ import (
 // Each job that changes a site brings all of its settings to the server and writes its files again, whatever its form is about.
 // The server can be stricter than the panel, for example after a restore there, or because somebody has closed something by
 // hand. So there is one rule for all forms: ask opensOnServer, say what it answers and take a code for that, and store the
-// settings with updateSite, which does nothing for a form that has not asked.
+// settings with updateSite, which does nothing for a form that has not asked. Only the switch that turns a site off asks
+// nothing, see onlyTurnsOff.
 
 // opensOnServer says what a job opens that brings these settings of a site to the server, which still keeps it closed, besides
 // the lines that already say so. What is not known counts as stricter.
 func (s *server) opensOnServer(ctx context.Context, site store.Site, after api.SiteSpec, already []string) []string {
-	lines := s.opensForVisitors(ctx, site, after, already, func(*api.SiteSpec) {})
-	return append(lines, s.networkOpens(ctx, site, after)...)
+	lines, enabled := s.opensForVisitors(ctx, site, after, already, func(*api.SiteSpec) {})
+	return append(lines, s.networkOpens(ctx, site, after, enabled)...)
 }
 
 // opensBesidesPassword is opensOnServer for a form about the password of a site, which says itself what becomes of that.
 func (s *server) opensBesidesPassword(ctx context.Context, site store.Site, after api.SiteSpec) []string {
-	lines := s.opensForVisitors(ctx, site, after, nil, func(there *api.SiteSpec) { there.Access.BasicAuth = after.Access.BasicAuth })
-	return append(lines, s.networkOpens(ctx, site, after)...)
+	lines, enabled := s.opensForVisitors(ctx, site, after, nil, func(there *api.SiteSpec) { there.Access.BasicAuth = after.Access.BasicAuth })
+	return append(lines, s.networkOpens(ctx, site, after, enabled)...)
 }
 
-// networkOpens has what opensInNetwork says as one line, or none.
-func (s *server) networkOpens(ctx context.Context, site store.Site, after api.SiteSpec) []string {
-	opens := s.opensInNetwork(ctx, site, after)
-	if len(opens) == 0 {
+// networkOpens has what opensInNetwork says as one line, or none. A form that turns a site off is not kept waiting by that: PHP,
+// cron jobs and programs stop then, and what the server had is said once the site is enabled, see opensWhenEnabled.
+func (s *server) networkOpens(ctx context.Context, site store.Site, after api.SiteSpec, enabled bool) []string {
+	if site.Spec.Enabled && !after.Enabled {
 		return nil
 	}
-	return []string{inQuestion(opens...)}
+	if opens := s.opensInNetwork(ctx, site, after); len(opens) > 0 {
+		return []string{inQuestion(opens...)}
+	}
+	switch names := exceptionNames(after.Network); {
+	case !enabled:
+	case !after.Network.Closed:
+		return []string{inQuestion(texts.Of("sites_access.then_network_open"))}
+	case len(names) > 0:
+		return []string{inQuestion(texts.Of("sites_access.then_network", "exceptions", names))}
+	}
+	return nil
 }
 
 // opensForVisitors is opensOnServer without the network. known changes what the server has to what the form says about that
-// already.
-func (s *server) opensForVisitors(ctx context.Context, site store.Site, after api.SiteSpec, already []string, known func(there *api.SiteSpec)) (lines []string) {
+// already. enabled is whether the site is off now, in the panel or on the server, and is not any more then.
+func (s *server) opensForVisitors(ctx context.Context, site store.Site, after api.SiteSpec, already []string, known func(there *api.SiteSpec)) (lines []string, enabled bool) {
 	ctx.Value(visitKey{}).(*visit).asked = true
 	if site.New() { // the agent refuses it if the server has the site with other settings, see api.SiteApply
-		return nil
+		return nil, false
 	}
 	if !after.Enabled { // visitors get an error then, whatever else counts, and whoever turns a site off is in a hurry
-		return nil
+		return nil, false
 	}
 	add := func(text texts.Text) { lines = append(lines, inQuestion(text)) }
 	record, err := s.recordOf(ctx, site)
 	switch {
 	case record == nil && s.neverThere(ctx, site.Spec.Domain): // its creation has failed
-		return nil
+		return nil, false
 	case record == nil:
 		reason := texts.Of("sites_access.now_not_told")
 		if err != nil {
@@ -61,9 +73,9 @@ func (s *server) opensForVisitors(ctx context.Context, site store.Site, after ap
 		}
 		add(texts.Of("sites_access.opens_not_known", "reason", reason))
 		if !site.Spec.Enabled {
-			lines = append(lines, opensWhenEnabled(after.Access)...)
+			lines = append(lines, opensWhenEnabled(after, already)...)
 		}
-		return lines
+		return lines, !site.Spec.Enabled
 	}
 	known(record)
 	for _, line := range append(siteOpens(*record, after), accessOpens(site.Spec.Domain, record.Access, after.Access)...) {
@@ -75,7 +87,7 @@ func (s *server) opensForVisitors(ctx context.Context, site store.Site, after ap
 		lines = append([]string{inQuestion(texts.Of("sites_access.opens_there"))}, lines...)
 	}
 	if !record.Enabled {
-		lines = append(lines, opensWhenEnabled(after.Access)...)
+		lines = append(lines, opensWhenEnabled(after, slices.Concat(already, lines))...)
 	}
 	state, err := callAgentWithin[api.SiteState](ctx, s, 4*s.agentTimeout, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
 	switch {
@@ -84,13 +96,21 @@ func (s *server) opensForVisitors(ctx context.Context, site store.Site, after ap
 	case len(state.ByHand) > 0:
 		add(texts.Of("sites_access.opens_by_hand", "files", plain(state.ByHand)))
 	}
-	return lines
+	return lines, !record.Enabled || !site.Spec.Enabled
 }
 
-// opensWhenEnabled says who can open a site once it is enabled. Nobody was asked about that while it was turned off, and what
-// the server had before is forgotten: so this says all of it, and not only what has changed.
-func opensWhenEnabled(access api.AccessSpec) (lines []string) {
+// opensWhenEnabled says what a site is once it is enabled, and who can open it. Nobody was asked about that while it was turned
+// off, and what the server had before is forgotten: so this says all of it, and not only what has changed. What it reaches in
+// the network says networkOpens.
+func opensWhenEnabled(after api.SiteSpec, already []string) (lines []string) {
 	add := func(text texts.Text) { lines = append(lines, inQuestion(text)) }
+	if kind := kindOf(after).Label; after.Proxy == nil {
+		add(texts.Of("sites_access.then_is", "kind", kind, "dir", path.Join(api.WebDir, after.Domain.String(), after.PublicDir.String())))
+	} else if question := proxyQuestion(after); !slices.Contains(already, question) {
+		lines = append(lines, question)
+	}
+	add(texts.Of("sites_access.then_names", "names", namesOfSite(after)))
+	access := after.Access
 	switch auth := access.BasicAuth; {
 	case auth == nil && access.CloudflareOnly:
 		add(texts.Of("sites_access.then_cloudflare"))

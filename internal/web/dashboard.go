@@ -43,7 +43,7 @@ type warning struct {
 	Key         string   // one of status.Keys, for "simple-panel status"
 	Site        string   // the domain of the site that it is about, or ""
 	Names       []string // what it is about, see status.Problem
-	Kind        string   // danger or warning
+	Kind        string   // danger or warning, or kindLook
 	Title, Text texts.Text
 	Command     string     // for the server, "" if there is none
 	Path        string     // where it can be solved, "" if only on the server
@@ -382,8 +382,12 @@ func (h *health) aboutNginx() {
 	case h.Nginx.Unknown != "":
 		h.cannotCheck(texts.Of("unchecked.nginx"), texts.Verbatim(h.Nginx.Unknown), "nginx-config")
 	case h.Nginx.Problem != "":
+		text := texts.Of("warnings.nginx_config_text")
+		if h.nginxIsDown() {
+			text = texts.Of("warnings.nginx_config_down")
+		}
 		h.warn(warning{Key: "nginx-config", Kind: "danger", Path: "/server", Title: texts.Of("warnings.nginx_config"),
-			Text:    texts.Lines(texts.Of("warnings.nginx_says", "problem", sentenceEnd(strings.TrimPrefix(h.Nginx.Problem, "nginx: [emerg] "))), texts.Of("warnings.nginx_config_text")),
+			Text:    texts.Lines(texts.Of("warnings.nginx_says", "problem", sentenceEnd(strings.TrimPrefix(h.Nginx.Problem, "nginx: [emerg] "))), text),
 			Command: "sudo simple-panel nginx reload"})
 	}
 }
@@ -494,7 +498,7 @@ func (h *health) aboutFullDisks(now time.Time) {
 			continue
 		}
 		w := warning{Key: "disk-full", Names: []string{disk.Path}, Kind: "warning", Path: diskPath, Link: texts.Of("warnings.show_disk"), Title: texts.Of("warnings.disk_full", "path", disk.Path, "percent", disk.Percent),
-			Text: texts.Sentences(texts.Of("warnings.disk_full_text"), h.largestOn(disk, now))}
+			Text: texts.Sentences(h.fullText(disk.Path), h.largestOn(disk, now))}
 		if disk.Percent >= 95 {
 			w.Kind = "danger"
 		}

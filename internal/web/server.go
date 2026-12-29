@@ -65,13 +65,16 @@ type server struct {
 	// for a form that waits for a password from the agent, see secretFromAgent
 	databaseTimeout time.Duration
 	networkTimeout  time.Duration // for what a site reaches, which no page waits for
-	backupTimeout   time.Duration // for the question before a site is brought back, which needs its backup
-	now             func() time.Time
-	static          *staticFiles
-	pages           pages
-	routes          []route
-	mux             *http.ServeMux
-	handler         http.Handler // the mux behind the check for requests from other sites
+	// overviewLimits are for what the overview may ask longer than agentTimeout. The agent looks at each file of a site for its
+	// status. About the network it waits for others that ask the same: the tab gives it half a minute, for which nobody waits here.
+	overviewLimits map[string]time.Duration
+	backupTimeout  time.Duration // for the question before a site is brought back, which needs its backup
+	now            func() time.Time
+	static         *staticFiles
+	pages          pages
+	routes         []route
+	mux            *http.ServeMux
+	handler        http.Handler // the mux behind the check for requests from other sites
 
 	sshMu       sync.Mutex
 	sshAskAfter time.Time // the agent did not answer and is left alone until then
@@ -86,6 +89,7 @@ func newServer(d Deps) *server {
 		agentTimeout:    2 * time.Second,
 		databaseTimeout: api.DBSecretTimeout,
 		networkTimeout:  api.SiteNetworkWait + 2*time.Second,
+		overviewLimits:  map[string]time.Duration{api.OpSiteStatus: 8 * time.Second, api.OpSiteNetwork: 4 * time.Second},
 		backupTimeout:   api.BackupNetworkAnswer + 2*time.Second,
 		now:             time.Now,
 		static:          loadStatic(),

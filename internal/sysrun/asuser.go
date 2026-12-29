@@ -105,42 +105,44 @@ func (s SiteFS) ReadTail(ctx context.Context, rel string, maxBytes int64) ([]byt
 }
 
 // ReadTails is ReadTail for several files of a directory, with one child for all of them. What
-// cannot be read is nil in the result, and so is everything if there is no such directory.
-func (s SiteFS) ReadTails(ctx context.Context, dir string, names []string, maxBytes int64) ([][]byte, error) {
+// cannot be read is nil in the result, and so is everything if there is no such directory. unread
+// tells those that are there from those that are not.
+func (s SiteFS) ReadTails(ctx context.Context, dir string, names []string, maxBytes int64) (contents [][]byte, unread []bool, err error) {
 	if maxBytes < 0 {
-		return nil, fmt.Errorf("read-tails %q in %s: negative limit", dir, s.base)
+		return nil, nil, fmt.Errorf("read-tails %q in %s: negative limit", dir, s.base)
 	}
 	const frame = 20 // is more than the line before the content takes
 	out := &headBuffer{limit: int64(len(names)) * (maxBytes + frame)}
-	err := s.fsop(ctx, "read-tails", dir, Cmd{
+	err = s.fsop(ctx, "read-tails", dir, Cmd{
 		Args:   append([]string{strconv.FormatInt(maxBytes, 10)}, names...),
 		Stdout: out,
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	odd := fmt.Errorf("read-tails %q in %s: the answer of the child makes no sense", dir, s.base)
-	contents := make([][]byte, len(names))
+	contents, unread = make([][]byte, len(names)), make([]bool, len(names))
 	rest := out.buf.Bytes()
 	for i := range names {
 		line, after, ok := bytes.Cut(rest, []byte("\n"))
 		if !ok {
-			return nil, odd
+			return nil, nil, odd
 		}
 		rest = after
-		if string(line) == "-" {
+		if string(line) == "-" || string(line) == "?" {
+			unread[i] = string(line) == "?"
 			continue
 		}
 		size, err := strconv.ParseInt(string(line), 10, 64)
 		if err != nil || size < 0 || size > maxBytes || size > int64(len(rest)) {
-			return nil, odd
+			return nil, nil, odd
 		}
 		contents[i], rest = rest[:size:size], rest[size:]
 	}
 	if len(rest) > 0 || out.truncated {
-		return nil, odd
+		return nil, nil, odd
 	}
-	return contents, nil
+	return contents, unread, nil
 }
 
 // Empty reports whether a directory is missing or has nothing but hidden files.

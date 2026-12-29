@@ -370,6 +370,60 @@ func amountOf(n int64, files bool) texts.Text {
 	return texts.Verbatim(humanSize(n))
 }
 
+// stopsOn says what stops once a disk is full, by what is on it.
+func stopsOn(holds []string) (all []texts.Text) {
+	has := func(parts ...string) bool {
+		return slices.ContainsFunc(parts, func(part string) bool { return slices.Contains(holds, part) })
+	}
+	if has(api.UseDatabases, api.UseMariaDB) {
+		all = append(all, texts.Of("warnings.databases_stop"))
+	}
+	if has(api.UseFiles, api.UseTemporary) {
+		all = append(all, texts.Of("warnings.uploads_fail"))
+	}
+	if has(api.UseBackups) {
+		all = append(all, texts.Of("warnings.backups_stop"))
+	}
+	return all
+}
+
+// whenFull says it in a sentence, also if it is not known what is on the disk.
+func (h *health) whenFull(path string) texts.Text {
+	holds, known := h.holdsOf(path)
+	stops := stopsOn(holds)
+	switch {
+	case !known:
+		return texts.Of("warnings.once_full_unknown")
+	case len(stops) == 0:
+		return texts.Of("warnings.once_full_nothing")
+	}
+	return texts.Of("warnings.once_full", "what", stops)
+}
+
+func (h *health) holdsOf(path string) (holds []string, known bool) {
+	if h.Usage == nil {
+		return nil, false
+	}
+	i := slices.IndexFunc(h.Usage.Disks, func(d api.DiskUse) bool { return d.Path == path })
+	if i < 0 {
+		return nil, false
+	}
+	return h.Usage.Disks[i].Holds, true
+}
+
+// fullText is what a disk that is almost full leads to, and what to do.
+func (h *health) fullText(path string) texts.Text {
+	holds, _ := h.holdsOf(path)
+	if len(stopsOn(holds)) == 3 {
+		return texts.Of("warnings.disk_full_text")
+	}
+	text := []texts.Text{h.whenFull(path), texts.Of("warnings.make_room_on_disk")}
+	if slices.Contains(holds, api.UseBackups) {
+		text = append(text, texts.Of("warnings.keep_backups_shorter"))
+	}
+	return texts.Sentences(text...)
+}
+
 // aboutGrowth warns of a disk before it is full.
 func (h *health) aboutGrowth(now time.Time) {
 	const key = "disk-growing"
@@ -421,9 +475,6 @@ func inAbout(left time.Duration) texts.Text {
 // growthText says what to do, how fast it is, and who it is as far as that is certain. A mail has only its beginning.
 // disk is as the agent has seen it: nothing is said about what is not on it.
 func growthText(g *api.Growing, disk api.DiskUse) texts.Text {
-	holds := func(parts ...string) bool {
-		return slices.ContainsFunc(parts, func(part string) bool { return slices.Contains(disk.Holds, part) })
-	}
 	unsigned := func(n uint64) texts.Text { return amountOf(int64(min(n, 1<<62)), g.Files) }
 	var text []texts.Text
 	add := func(is bool, sentence texts.Text) {
@@ -484,16 +535,7 @@ func growthText(g *api.Growing, disk api.DiskUse) texts.Text {
 		add(g.MoreUnsure <= 0, texts.Of("warnings.unsure", "names", named(g.Unsure)))
 		add(g.MoreUnsure > 0, texts.Of("warnings.unsure_and_others", "names", texts.Commas(named(g.Unsure)), "n", g.MoreUnsure))
 	}
-	var ends []texts.Text
-	if holds(api.UseDatabases, api.UseMariaDB) {
-		ends = append(ends, texts.Of("warnings.databases_stop"))
-	}
-	if holds(api.UseFiles, api.UseTemporary) {
-		ends = append(ends, texts.Of("warnings.uploads_fail"))
-	}
-	if holds(api.UseBackups) {
-		ends = append(ends, texts.Of("warnings.backups_stop"))
-	}
+	ends := stopsOn(disk.Holds)
 	add(len(ends) > 0, texts.Of("warnings.once_full", "what", ends))
 	add(len(ends) == 0, texts.Of("warnings.once_full_nothing"))
 	add(site, texts.Of("warnings.disable_growing"))

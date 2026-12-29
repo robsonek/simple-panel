@@ -408,15 +408,39 @@ func TestTheLatestRunIsShown(t *testing.T) {
 		t.Errorf("before the first run: %+v %q", job, output)
 	}
 
-	// Whether a record cannot be read or is not there is not the same.
-	for content, want := range map[string]bool{"": true, "nonsense": false} {
-		if content != "" {
-			s.write("/var/www/a.test/"+api.CronRunFile(1, 1), content)
+	// It is only certain which run was the last, or that there was none, if the record of each slot is missing or makes sense.
+	const older = `{"Start":"2026-12-23T09:50:00Z","End":"2026-12-23T09:50:01Z"}`
+	for name, tt := range map[string]struct {
+		records map[int]string // a directory if it is empty
+		certain bool
+		output  string
+	}{
+		"no run yet":                             {nil, true, ""},
+		"one run":                                {map[int]string{1: older}, true, "output of 1"},
+		"one run in a later slot":                {map[int]string{4: older}, true, "output of 4"},
+		"the first is damaged":                   {map[int]string{1: "nonsense"}, false, "output of 1"},
+		"the first is missing, and one damaged":  {map[int]string{2: "nonsense"}, false, ""},
+		"the first is missing, and one is none":  {map[int]string{10: ""}, false, ""},
+		"an old run, and a later one is damaged": {map[int]string{1: older, 3: "{"}, false, "output of 1"},
+		"an old run, and one is unreadable":      {map[int]string{1: older, 3: ""}, false, "output of 1"},
+		"a run without a start":                  {map[int]string{1: older, 2: "{}"}, false, "output of 1"},
+	} {
+		for slot, content := range tt.records {
+			if record(slot, content); content == "" {
+				file := s.at("/var/www/a.test/" + api.CronRunFile(1, slot))
+				s.mustDo(errors.Join(os.Remove(file), os.Mkdir(file, 0o755)))
+			}
 		}
-		if out, err := s.cronOutput(t.Context(), api.CronRef{Site: spec.Domain, ID: 1}, nil); err != nil || out.AllRead != want {
-			t.Errorf("a record with %q: %+v, %v", content, out, err)
+		out, err := s.cronOutput(t.Context(), api.CronRef{Site: spec.Domain, ID: 1}, nil)
+		if err != nil || out.AllRead != tt.certain || strings.TrimSpace(string(out.Output)) != tt.output {
+			t.Errorf("%s: %q, all read: %v, %v", name, out.Output, out.AllRead, err)
 		}
-		s.mustDo(os.RemoveAll(s.at("/var/www/a.test/" + api.CronRunFile(1, 1))))
+		if tail := s.tail(api.LogQuery{Site: spec.Domain, Kind: api.LogCron, Lines: 5}); tail.AllRead != tt.certain {
+			t.Errorf("%s, in the logs: %+v", name, tail)
+		}
+		for slot := range tt.records {
+			s.mustDo(errors.Join(os.RemoveAll(s.at("/var/www/a.test/"+api.CronRunFile(1, slot))), os.RemoveAll(s.at("/var/www/a.test/"+api.CronLogFile(1, slot)))))
+		}
 	}
 
 	// The job of before is still there, and shown nowhere.

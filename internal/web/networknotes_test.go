@@ -777,7 +777,9 @@ func TestASlowAnswerAboutTheNetwork(t *testing.T) {
 	p.agentTimeout = 60 * time.Millisecond
 	p.onAsking = func(op string) {
 		if op == api.OpSiteNetwork {
+			p.mu.Unlock() // the other answers do not wait for this one
 			time.Sleep(200 * time.Millisecond)
+			p.mu.Lock()
 		}
 	}
 	wantText(t, "the tab", p.get(p.path), "Open This site reaches everything")

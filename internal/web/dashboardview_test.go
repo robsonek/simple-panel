@@ -128,15 +128,13 @@ func TestTheNotesOfTheDashboard(t *testing.T) {
 	p.backups.Places[1].Checked = p.time.Add(-30 * day)
 	p.backups.Places[1].CutOff = p.time.Add(-2 * time.Hour)
 	home := p.get("/")
-	wantText(t, "a place", home, "Can wait Warning: Something about the backups is not as usual Remote: Cut off, Not complete and Not checked. Go to the backups", "Last backup Warning: 23 Dec 2026")
+	wantText(t, "a place", home, "Can wait Warning: Something about the backups is not as usual Remote: Cut off and Not checked. Go to the backups", "Last backup Warning: 23 Dec 2026")
 	if strings.Contains(home.text(), "is in order") || p.serverReport().ExitCode() != 0 {
 		t.Errorf("%s, %+v", home.text(), p.serverReport().Problems)
 	}
-	// If the place has failed as well, that is enough.
+	// If the place has failed as well, both are there, and the failure is on top.
 	p.backups.Places[1].Own.Error = "no route"
-	if home := p.get("/"); strings.Contains(home.text(), "not as usual") || !strings.Contains(home.text(), "Remote: the last backup did not succeed. No route.") {
-		t.Errorf("failed: %s", home.text())
-	}
+	wantText(t, "failed", p.get("/"), "Dashboard Remote: the last backup did not succeed. No route.", "Can wait Warning: Something about the backups is not as usual Remote: Cut off and Not checked.")
 	// A site of which files are missing is one thing, and that nobody gets into it over SSH is another.
 	p = calmBackups(t)
 	p.backups.Places[1].Sites[0].Note, p.status.SSH.ShutOut = "2 files", []ident.Domain{domain("a.example")}
@@ -166,6 +164,33 @@ func TestTheNotesOfTheDashboard(t *testing.T) {
 		t.Errorf("failed and damaged: %q", got)
 	}
 
+	// Each site is named with what is wrong with it, also beside another one that has failed, and none of them is green.
+	p, sites := sitesWith(t, 3)
+	for i := range p.backups.Places {
+		at := &p.backups.Places[i]
+		at.Own = &api.PlaceItself{LastSuccess: at.LastSuccess}
+		for _, site := range sites {
+			at.Sites = append(at.Sites, api.BackupSite{Domain: site.Spec.Domain, LastSuccess: at.LastSuccess, OfRun: true})
+		}
+	}
+	at := &p.backups.Places[1]
+	at.Sites[0].Note = "2 files"
+	at.Sites[1].Error, at.Failing = "x", []api.BackupSite{at.Sites[1]}
+	home = p.get("/")
+	wantText(t, "two sites", home, "Something about the backups is not as usual s00.example: Lacks files (Remote). Go to", "Sites 2 to look at 1 active")
+	if got := shownOn(home); !slices.Equal(got, []string{"warning The last backup of s01.example did not succeed", "warning Something about the backups is not as usual"}) {
+		t.Errorf("two sites: %q", got)
+	}
+	// Nor is one of which no place has a recent backup, although none has failed. That is as bad as a failure.
+	at.Sites[0].Note, at.Sites[1].Error, at.Failing = "", "", nil
+	for i := range p.backups.Places {
+		p.backups.Places[i].Sites[2].LastSuccess = p.time.Add(-300 * time.Hour)
+	}
+	home = p.get("/")
+	if wantText(t, "an old one", home, "s02.example has no recent backup. What changes there is saved nowhere.", "s02.example: Too old (On this server); Too old (Remote).", "Sites 1 with a problem 2 active"); !strings.Contains(p.get("/backups").text(), "s02.example has no recent backup") {
+		t.Error("the page Backups does not say it")
+	}
+
 	const differs = "danger The firewall is not as in the panel"
 	for name, tt := range map[string]struct {
 		change  func(*firewallPanel)
@@ -190,12 +215,58 @@ func TestTheNotesOfTheDashboard(t *testing.T) {
 		}
 	}
 
+	// What a rule keeps everybody from is to be looked at, and what only some reach can be on purpose.
+	p, _ = sitesWith(t, 2)
+	p.firewall.Fixed = []api.FixedPort{{Port: "22", Proto: "tcp", Purpose: "SSH", Open: true}, {Port: "80", Proto: "tcp", Purpose: "Websites", Closed: "ufw deny 80"}, {Port: "443", Proto: "tcp", Purpose: "Websites"}}
+	home = p.get("/")
+	wantText(t, "closed ports", home, "Dashboard 2 ports that this server needs are closed. 80/tcp, Websites: Closed. Because of the rule ufw deny 80 . The setup leaves that as it is. 443/tcp, Websites: Not open to everybody. No rule opens it to everybody.", "Go to the firewall : 2 ports",
+		"Sites 2 without a problem of their own", "Firewall Warning: On, but not all is as usual")
+	if !strings.Contains(home.body, `<div class="alert alert-warning notice" role="status">`) || strings.Contains(home.text(), "Can wait") || strings.Contains(home.text(), "Nothing needs you") || p.serverReport().ExitCode() != 0 {
+		t.Errorf("closed ports: %s", home.text())
+	}
+	p.firewall.Fixed = []api.FixedPort{{Port: "8443", Proto: "tcp", Purpose: "The panel", Closed: "ufw deny 8443"}}
+	wantText(t, "one", p.get("/"), "A port that this server needs is closed. 8443/tcp, The panel: Closed.")
+
 	p = newServerPanel(t)
 	p.firewall.Fixed = []api.FixedPort{{Port: "22", Proto: "tcp", Purpose: "SSH", Limited: "Only for me"}}
 	home = p.get("/")
 	if wantText(t, "a port for some", home, "Firewall Warning: On, but not all is as usual", "Nothing needs you right now."); len(shownOn(home)) > 0 {
 		t.Errorf("%q", shownOn(home))
 	}
+}
+
+// Whatever is wrong with a place or a site comes with everything else that is: nothing hides another thing.
+func TestTheDashboardSaysEverythingAboutAPlace(t *testing.T) {
+	eachPair(t, func(p *serverPanel, a, b placeTrouble) {
+		at := &p.backups.Places[1]
+		at.Failing = slices.DeleteFunc(slices.Clone(at.Sites), func(one api.BackupSite) bool { return one.Error == "" }) // as the agent does
+		text := strings.ToLower(p.get("/").text())
+		for _, one := range []placeTrouble{a, b} {
+			// These are said in other words, or are nothing on the page Backups either.
+			want := map[string]string{
+				"failed": "access denied", "nothing saved": "no route", "old": "remote: no recent backup", "none has ended": "remote: no complete backup", "damaged": "remote: backups may be damaged",
+				"nothing expires": "no old one is deleted", "nothing recorded about the site": "", "the site has failed": "the last backup of a.example did not succeed", "the site lacks a database": "the backups of a.example lack a database",
+				"the site is old": "too old", "the site was left out": "left out", "the site has a time to come": "time not certain", "the site lacks files": "lacks files",
+			}
+			words, other := want[one.name]
+			if !other {
+				words = strings.ToLower(one.word)
+			}
+			if a.name == "nothing saved" || b.name == "nothing saved" { // then every site has failed there, which the place says
+				words = strings.NewReplacer("the last backup of a.example did not succeed", "no route", "the backups of a.example lack a database", "no route").Replace(words)
+			}
+			if !strings.Contains(text, words) {
+				t.Errorf("%s, and %s: no %q: %s", a.name, b.name, words, text)
+			}
+		}
+		if strings.Contains(text, "in order") || strings.Contains(text, "nothing needs you") {
+			t.Errorf("%s, and %s: %s", a.name, b.name, text)
+		}
+		if about := a.about + b.about; (strings.Contains(about, "site") || strings.Contains(about, "note") || strings.Contains(about, "began")) && strings.Contains(text, "sites 1 active") &&
+			a.name != "nothing recorded about the site" && b.name != "nothing recorded about the site" {
+			t.Errorf("%s, and %s: the site is well: %s", a.name, b.name, text)
+		}
+	})
 }
 
 // sitesWith returns a panel with so many sites with PHP, of which nothing is wrong.
@@ -260,6 +331,18 @@ func TestTheSameTroubleOfManySitesIsSaidOnce(t *testing.T) {
 		t.Errorf("%s", home.text())
 	}
 	p.wantSameReport(home)
+	p = newServerPanel(t)
+	p.source("nginx").Altered, p.source("sury").Altered = "/etc/x", "/etc/y"
+	home = p.get("/")
+	if wantText(t, "repositories", home, "Warning: Something is wrong with the repositories of"); strings.Count(home.body, "fold-line") != 1 {
+		t.Errorf("%s", home.text())
+	}
+
+	// A site with two troubles of a kind is one name.
+	many := []warning{{Key: "program-differs", Site: "a.example"}, {Key: "program-differs", Site: "a.example"}, {Key: "program-differs", Site: "b.example"}}
+	if same := sameTroubleOf(many); !slices.Equal(same.Names, []namedPlace{{"a.example", ""}, {"b.example", ""}}) || same.Others != 0 || len(same.Each) != 3 {
+		t.Errorf("%+v", same)
+	}
 }
 
 // Each kind of trouble that several sites can have has words for that.
@@ -401,6 +484,12 @@ func TestTheSitesAtAGlance(t *testing.T) {
 			p.backups.Places[1].Own = &api.PlaceItself{LastSuccess: p.time.Add(-time.Hour)}
 			p.backups.Places[1].Failing = []api.BackupSite{{Domain: sites[0].Spec.Domain, Error: "x", OfRun: true}}
 		}, "Sites 1 with a problem 2 active Show"},
+		"a lost database": {func(p *serverPanel, sites []store.Site) {
+			p.backups.Places[1].Own = &api.PlaceItself{LastSuccess: p.time.Add(-time.Hour)}
+			p.backups.Places[1].Failing = []api.BackupSite{{Domain: sites[0].Spec.Domain, Error: "x", Lacks: []string{"shop"}, LastSaved: p.time.Add(-time.Hour), OfRun: true}}
+		}, "Sites 1 to look at 2 active Show"},
+		"no answer about backups":  {func(p *serverPanel, _ []store.Site) { p.silent[api.OpBackupList] = true }, "Sites 3 not checked Show"},
+		"nobody knows who gets in": {func(p *serverPanel, _ []store.Site) { p.status.SSH.ShutOutUnknown = true }, "Sites 3 not checked Show"},
 		"closed ones": {func(p *serverPanel, sites []store.Site) {
 			p.networks[sites[0].Spec.Domain.String()] = &api.NetworkSpec{}
 			p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkInPlace, p.status.NetworkIdle = "x", true, true, sites[1].Spec.Domain.String()
@@ -432,7 +521,8 @@ func TestTheServerAtAGlance(t *testing.T) {
 		want   []string
 	}{
 		"well":              {func(*serverPanel) {}, []string{"Load 0.42 on 2 processors 0.60 within 15 minutes Memory 2.9 of 3.9 GB Disk / 41% of 100.0 GB used", "Updates Up to date Firewall On Last backup 23 Dec 2026, 02:01 UTC"}},
-		"no load":           {func(p *serverPanel) { p.status.Load[0], p.status.MemoryMB = -1, 0 }, []string{"Load Not known Memory Not known"}},
+		"no load":           {func(p *serverPanel) { p.status.Load[0] = -1 }, []string{"Load Not known", "Nothing needs you right now."}},
+		"no memory":         {func(p *serverPanel) { p.status.MemoryMB = 0 }, []string{"Memory Not known", "Nothing needs you right now."}},
 		"a full disk":       {func(p *serverPanel) { p.status.Disks[0].Percent = 96 }, []string{"Disk / Error: 96% of"}},
 		"another full disk": {func(p *serverPanel) { p.status.Disks = append(p.status.Disks, api.Disk{Path: "/x", Percent: 86}) }, []string{"Disk / 41% of", "Disk /x Warning: 86% of"}},
 		"updates": {func(p *serverPanel) {
@@ -441,7 +531,9 @@ func TestTheServerAtAGlance(t *testing.T) {
 		"held back":         {func(p *serverPanel) { p.updates.Kept = []string{"x"} }, []string{"Updates Nothing to install"}},
 		"not by themselves": {func(p *serverPanel) { p.updates.Security = false }, []string{"Updates Error: Up to date"}},
 		"unknown":           {func(p *serverPanel) { p.updates.Unknown = "x" }, []string{"Updates Warning: Not known"}},
-		"at work":           {func(p *serverPanel) { p.updates.Busy = true }, []string{"Updates Packages are being installed or removed"}},
+		"at work": {func(p *serverPanel) {
+			p.updates.Busy, p.updates.Pending = true, []api.Update{{Name: "a", From: "1", To: "2", Source: api.SourceDebian}}
+		}, []string{"Updates Packages are being installed or removed"}},
 		"no answer": {func(p *serverPanel) {
 			p.silent[api.OpUpdatesList], p.silent[api.OpBackupList], p.silent[api.OpFirewallStatus] = true, true, true
 		}, []string{"Updates Not known Firewall Not known Last backup Not known"}},
@@ -488,6 +580,27 @@ func TestWhatIsNotKnownOfManySites(t *testing.T) {
 	home := p.get("/")
 	wantText(t, "twelve", home, "Warning: This could not be checked: the programs of s00.example, the programs of s01.example,", "the programs of s07.example and 4 others the programs of s00.example,", "the programs of s11.example: The server agent could not check this.", "Sites 12 not checked")
 	p.wantSameReport(home)
+}
+
+// Whatever the agent leaves out, the page is there.
+func TestABarWithoutAReason(t *testing.T) {
+	p := newServerPanel(t)
+	for _, why := range []string{"", " \n "} {
+		p.backups.Places[1].Own = &api.PlaceItself{LastSuccess: p.time.Add(-8 * time.Hour), Error: why, Whole: true}
+		if home := p.get("/"); home.StatusCode != 200 || !strings.Contains(home.text(), "Remote: the last backup did not succeed.") {
+			t.Errorf("%q: %d %s", why, home.StatusCode, home.text())
+		}
+	}
+}
+
+// An agent that answers some questions is not silent, whatever the bar on top says.
+func TestTheDashboardWithSomeAnswers(t *testing.T) {
+	p := newServerPanel(t)
+	p.silent[api.OpServerStatus], p.silent[api.OpServiceList], p.silent[api.OpSiteCheck] = true, true, true
+	home := p.get("/")
+	if wantText(t, "some answers", home, "This could not be checked:", "Updates Up to date"); strings.Contains(home.text(), "hardly anything else") {
+		t.Errorf("%s", home.text())
+	}
 }
 
 // What a bar of the dashboard starts or finishes is the same as on the page Server.
