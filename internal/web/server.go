@@ -236,6 +236,7 @@ func newServer(d Deps) *server {
 	s.handle("GET /docs/{name}", s.docsPage)
 	s.handle("GET /account", s.accountPage)
 	s.handle("POST /account/password", s.changePassword)
+	s.handle("POST /account/language", s.changeLanguage)
 	s.handle("POST /account/passkeys", s.addPasskey)
 	s.handle("POST /account/passkeys/new", s.createPasskey)
 	s.handle("POST /account/passkeys/{id}/remove", s.removePasskey, destructive("Remove the passkey"), prepared(s.preparePasskeyRemoval))
@@ -357,7 +358,7 @@ func (s *server) serve(rt route, h handler, w http.ResponseWriter, r *http.Reque
 		if err != nil {
 			return err
 		}
-		visitOf(r).session, visitOf(r).spoken = session, s.speak(r, "")
+		visitOf(r).session, visitOf(r).spoken = session, s.speak(r, session.Language)
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, rt.maxBody)
 	if err := parseForm(r); err != nil {

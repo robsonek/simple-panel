@@ -34,8 +34,9 @@ var ErrNoSession = errors.New("not logged in")
 
 // Session is a logged-in user.
 type Session struct {
-	UserID int64
-	Login  string
+	UserID   int64
+	Login    string
+	Language string // that the account wants, or "" for that of the browser
 
 	tokenHash []byte
 }
@@ -119,7 +120,7 @@ func (s *Service) PeekSession(r *http.Request) (*Session, error) {
 }
 
 func newSession(s store.Session) *Session {
-	return &Session{UserID: s.User.ID, Login: s.User.Login, tokenHash: s.TokenHash}
+	return &Session{UserID: s.User.ID, Login: s.User.Login, Language: s.User.Language, tokenHash: s.TokenHash}
 }
 
 func (s *Service) requestSession(r *http.Request) (store.Session, error) {

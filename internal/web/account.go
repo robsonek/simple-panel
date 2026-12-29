@@ -23,6 +23,9 @@ type accountForm struct {
 
 	Passkeys passkeyList
 
+	Languages     []option // none if there is nothing to choose
+	LanguageError texts.Text
+
 	Accounts []store.Account
 	Links    []store.Invitation
 }
@@ -42,6 +45,47 @@ func (f accountForm) CodesLeft() texts.Text {
 	return texts.Of("account.codes_left", "number", f.Codes)
 }
 
+// Language is the chosen one of the list.
+func (f accountForm) Language() any {
+	for _, o := range f.Languages {
+		if o.Selected {
+			return o.Label
+		}
+	}
+	return nil // there is always one, see languageOptions
+}
+
+// languageOptions lists the languages that an account can have. setting is what it has now.
+func (s *server) languageOptions(setting string) []option {
+	if len(s.languages) == 1 {
+		return nil
+	}
+	// Also for a language that this version of the panel does not have, because it has the same effect.
+	list := []option{{Value: "", Label: texts.Of("account.as_the_browser"), Selected: !s.offered(setting)}}
+	for _, o := range s.languages {
+		label := texts.Verbatim(o.Name)
+		if !o.Finished {
+			label = texts.Of("account.unfinished_language", "name", o.Name)
+		}
+		list = append(list, option{o.Tag, label, o.Tag == setting})
+	}
+	return list
+}
+
+// changeLanguage takes no code: it gives nobody anything, and changes nothing but the words of this account's pages.
+func (s *server) changeLanguage(w http.ResponseWriter, r *http.Request) error {
+	tag, session := r.PostForm.Get("language"), visitOf(r).session
+	if tag != "" && !s.offered(tag) || !r.PostForm.Has("language") {
+		return s.renderAccount(w, r, http.StatusUnprocessableEntity, accountForm{LanguageError: texts.Of("account.no_such_language")})
+	}
+	if err := s.Auth.SetLanguage(r.Context(), session, tag); err != nil {
+		return err
+	}
+	s.audit(r, session.Login, "account.language", session.Login, resultOK)
+	s.sayOnce(w, r, session.ID(), "/account", texts.Of("account.language_changed"))
+	return nil
+}
+
 // renderAccount shows the page with all accounts of the panel.
 func (s *server) renderAccount(w http.ResponseWriter, r *http.Request, status int, form accountForm) error {
 	var err error
@@ -57,6 +101,7 @@ func (s *server) renderAccount(w http.ResponseWriter, r *http.Request, status in
 	if form.Codes, err = s.Auth.RecoveryCodes(r.Context(), session); err != nil {
 		return err
 	}
+	form.Languages = s.languageOptions(session.Language)
 	form.Passkeys.Domain = placeOf(r).Domain()
 	if form.Passkeys.Rows, err = s.Auth.Passkeys(r.Context(), session); err != nil {
 		return err
