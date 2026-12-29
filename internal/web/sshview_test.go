@@ -215,7 +215,7 @@ func TestThePortOfSSHThatIsNotKnown(t *testing.T) {
 	} {
 		p := newSSHPanel(t)
 		_, path := p.open("a.example")
-		p.ssh, p.port = tt.ssh, tt.port
+		p.onServer(func() { p.ssh, p.port = tt.ssh, tt.port })
 		text := p.get(path).text()
 		if tt.want == "" && strings.Contains(text, unknown) || !strings.Contains(text, tt.want) {
 			t.Errorf("%s: want %q: %s", name, tt.want, text)
@@ -257,7 +257,10 @@ func TestTheKeysOfADisabledSite(t *testing.T) {
 	if strings.Contains(without.text(), says) {
 		t.Error("there is no key")
 	}
-	silent, _ := sshPages(t, func(p *sshPanel, site store.Site) { disable(p, site); p.keysErr = errors.New("hang up") })
+	silent, _ := sshPages(t, func(p *sshPanel, site store.Site) {
+		disable(p, site)
+		p.onServer(func() { p.keysErr = errors.New("hang up") })
+	})
 	wantText(t, "not known", silent, says)
 	p := newSSHPanel(t)
 	_, path := p.open("a.example")
@@ -288,17 +291,25 @@ func TestTheTabSSHInAnotherLanguage(t *testing.T) {
 		keys   int
 		change func(p *sshPanel, site store.Site)
 	}{
-		"nothing":      {0, func(*sshPanel, store.Site) {}},
-		"one":          {1, func(*sshPanel, store.Site) {}},
-		"full":         {api.MaxSSHKeys, func(*sshPanel, store.Site) {}},
-		"only there":   {0, func(p *sshPanel, _ store.Site) { p.keysState = api.SSHKeysStatus{Keys: keys[:1]} }},
-		"more there":   {1, func(p *sshPanel, _ store.Site) { p.keysState.Keys = append(p.keysState.Keys, keys...) }},
-		"missing":      {2, func(p *sshPanel, _ store.Site) { p.keysState = api.SSHKeysStatus{Closed: true} }},
-		"problem":      {1, func(p *sshPanel, _ store.Site) { p.keysState.Problem, p.keysState.Repairable = "robot", true }},
-		"not certain":  {0, func(p *sshPanel, _ store.Site) { p.keysState = api.SSHKeysStatus{Problem: "robot"} }},
-		"no answer":    {1, func(p *sshPanel, _ store.Site) { p.keysErr = errors.New("hang up") }},
-		"an error":     {0, func(p *sshPanel, _ store.Site) { p.keysErr = rpc.Failed("no", nil) }},
-		"unknown port": {1, func(p *sshPanel, _ store.Site) { p.ssh.Broken = true }},
+		"nothing": {0, func(*sshPanel, store.Site) {}},
+		"one":     {1, func(*sshPanel, store.Site) {}},
+		"full":    {api.MaxSSHKeys, func(*sshPanel, store.Site) {}},
+		"only there": {0, func(p *sshPanel, _ store.Site) {
+			p.onServer(func() { p.keysState = api.SSHKeysStatus{Keys: keys[:1]} })
+		}},
+		"more there": {1, func(p *sshPanel, _ store.Site) {
+			p.onServer(func() { p.keysState.Keys = append(p.keysState.Keys, keys...) })
+		}},
+		"missing": {2, func(p *sshPanel, _ store.Site) { p.onServer(func() { p.keysState = api.SSHKeysStatus{Closed: true} }) }},
+		"problem": {1, func(p *sshPanel, _ store.Site) {
+			p.onServer(func() { p.keysState.Problem, p.keysState.Repairable = "robot", true })
+		}},
+		"not certain": {0, func(p *sshPanel, _ store.Site) {
+			p.onServer(func() { p.keysState = api.SSHKeysStatus{Problem: "robot"} })
+		}},
+		"no answer":    {1, func(p *sshPanel, _ store.Site) { p.onServer(func() { p.keysErr = errors.New("hang up") }) }},
+		"an error":     {0, func(p *sshPanel, _ store.Site) { p.onServer(func() { p.keysErr = rpc.Failed("no", nil) }) }},
+		"unknown port": {1, func(p *sshPanel, _ store.Site) { p.onServer(func() { p.ssh.Broken = true }) }},
 		"site changes": {1, func(p *sshPanel, _ store.Site) { p.requestNetwork(api.NetworkSpec{Closed: true}) }},
 		"disabled": {1, func(p *sshPanel, site store.Site) {
 			if _, err := p.Store.UpdateSite(t.Context(), site.ID, site.Version(), func(spec *api.SiteSpec) { spec.Enabled = false }, "Robot", 0, p.time); err != nil {
@@ -311,7 +322,7 @@ func TestTheTabSSHInAnotherLanguage(t *testing.T) {
 		"cut off": {1, func(p *sshPanel, site store.Site) {
 			p.applyRobot(site)
 			p.finish(store.JobInterrupted, "")
-			p.keysErr = errors.New("hang up")
+			p.onServer(func() { p.keysErr = errors.New("hang up") })
 		}},
 	} {
 		p := newSSHPanel(t)
@@ -323,8 +334,10 @@ func TestTheTabSSHInAnotherLanguage(t *testing.T) {
 				t.Fatal(err)
 			}
 			p.finish(store.JobSucceeded, "")
-			p.keysState.Closed = false
-			p.keysState.Keys = append(p.keysState.Keys, api.PresentKey{ID: key.Key.Fingerprint(), Name: "robot"})
+			p.onServer(func() { p.keysState.Closed = false })
+			p.onServer(func() {
+				p.keysState.Keys = append(p.keysState.Keys, api.PresentKey{ID: key.Key.Fingerprint(), Name: "robot"})
+			})
 		}
 		tt.change(p, p.site())
 		p.pages = loadPages(p.static, anotherLanguage(t))
@@ -373,13 +386,15 @@ func TestTheTabSSHWithSeveralTroubles(t *testing.T) {
 		says    string
 	}
 	bad := []trouble{
-		{func(p *sshPanel, _ store.Site) { p.keysState.Closed, p.keysState.Problem = false, "robot" }, "Robot."},
+		{func(p *sshPanel, _ store.Site) {
+			p.onServer(func() { p.keysState.Closed, p.keysState.Problem = false, "robot" })
+		}, "Robot."},
 		{func(p *sshPanel, _ store.Site) {
 			p.keysState.Closed, p.keysState.Keys = false, append(p.keysState.Keys, api.PresentKey{ID: "SHA256:1", Name: "robot"})
 		},
 			"The panel does not know one of these keys"},
 		{func(p *sshPanel, site store.Site) { p.applyRobot(site); p.finish(store.JobFailed, "it broke") }, "Robot: this job has failed. it broke"},
-		{func(p *sshPanel, _ store.Site) { p.ssh.OtherPort = true }, "It is not known at which port SSH can be reached now."},
+		{func(p *sshPanel, _ store.Site) { p.onServer(func() { p.ssh.OtherPort = true }) }, "It is not known at which port SSH can be reached now."},
 	}
 	for which := range 1 << len(bad) {
 		for _, silent := range []bool{false, true} {
@@ -390,7 +405,7 @@ func TestTheTabSSHWithSeveralTroubles(t *testing.T) {
 					}
 				}
 				if silent {
-					p.keysErr = errors.New("hang up")
+					p.onServer(func() { p.keysErr = errors.New("hang up") })
 				}
 			})
 			var wants []string
