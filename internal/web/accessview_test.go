@@ -602,6 +602,10 @@ func TestWordsAboutAPasswordThatDoesNotCount(t *testing.T) {
 	if strings.Contains(remove().text(), now) {
 		t.Error("the server has another one")
 	}
+	p.agentHas(func() { p.applied.Access, p.applied.Enabled = withPassword("bob"), false })
+	if strings.Contains(remove().text(), now) {
+		t.Error("nobody is asked for it while the site is disabled")
+	}
 	wantText(t, "the tab", p.get(p.path), "In the panel, the user name is bob .")
 }
 
@@ -642,5 +646,39 @@ func TestWhoCanOpenASiteThatAJobWorksOn(t *testing.T) {
 	off.agentHas(func() { off.state.Drift = off.state.Drift[:1] })
 	if now := off.get(off.path + "/now"); strings.Contains(now.text(), "no longer as the panel left it") {
 		t.Errorf("the same twice: %s", now.text())
+	}
+}
+
+// A disabled site shows nothing to anybody. So whatever is saved for it opens nothing, whatever the server has.
+func TestNothingOpensADisabledSite(t *testing.T) {
+	for name, change := range map[string]func(p *accessServer){
+		"another password": func(p *accessServer) { p.applied.Access.BasicAuth = &api.BasicAuth{User: "eve", Hash: siteHash} },
+		"by hand":          func(p *accessServer) { p.state.ByHand = []string{"/etc/x.conf"} },
+		"not known":        func(p *accessServer) { p.fails[api.OpSiteList] = errors.New("hang up") },
+		"nothing at all": func(p *accessServer) {
+			p.fails[api.OpSiteList], p.fails[api.OpSiteStatus] = errors.New("no"), errors.New("no")
+		},
+	} {
+		p := newAccessServer(t, withPassword("bob"))
+		p.store(func(spec *api.SiteSpec) { spec.Enabled = false })
+		p.agentHas(func() { p.applied.Enabled = false; change(p) })
+		if res := p.save(p.get(p.path), "http3", "on"); res.StatusCode != 303 {
+			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
+		}
+	}
+}
+
+func TestWhoOpensASiteOnceItIsEnabled(t *testing.T) {
+	full := withPassword("bob")
+	full.CloudflareOnly, full.BlockedIPs, full.Redirects = true, blocking("198.51.100.0/24"), []api.Redirect{{From: "/a", To: "/b", Code: 301}}
+	for want, access := range map[string]api.AccessSpec{
+		"Everybody on the internet can open the site then. Nobody is asked for a password.|No address is blocked.":                                                                       {},
+		"Everybody who comes through Cloudflare can open the site then. Nobody is asked for a password.|No address is blocked.":                                                          {CloudflareOnly: true},
+		"Whoever knows the password for the user name bob can open the site then, directly and not only through Cloudflare.|No address is blocked.":                                      withPassword("bob"),
+		"Whoever knows the password for the user name bob and comes through Cloudflare can open the site then.|Blocked are only 198.51.100.0/24.|Redirects count again: /a to /b (301).": full,
+	} {
+		if got := strings.Join(opensWhenEnabled(access), "|"); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
 	}
 }
