@@ -82,7 +82,7 @@ func (c placeCondition) whatIsWrong(limit time.Duration) texts.Text {
 	return nil
 }
 
-// placeState is something that is not as it should be in a place.
+// placeState is something that is not as it should be in a place. The page writes the word of each of them.
 type placeState struct {
 	statusLabel
 	Bar  texts.Text   // its title on top of the page if it is dangerous, or nil
@@ -196,8 +196,8 @@ func lastSaved(one api.BackupSite) time.Time {
 type siteState struct {
 	statusLabel
 	Rank    int        // the lowest is the worst, also of those of several places
-	Says    texts.Text // the reason, or nil
-	OfPlace bool       // it is so for all sites there, so a list of sites does not say it at each of them
+	Says    texts.Text // what it means. Only the worst one has its word on the pages, so each has a sentence
+	OfPlace bool       // it is so for all sites there, and the word of the place says it, so a list of sites does not
 }
 
 // siteStates returns all of them. A site is only saved without any: the last run of everything has saved it there, or
@@ -218,13 +218,14 @@ func (h *health) siteStates(p api.BackupPlace, one api.BackupSite, now time.Time
 	next(p.Own == nil && own.Error != "" && alsoOfPlace, texts.Of("backups.next_not_known"), texts.Of("backups.run_failed", "reason", oneReason(own.Error)), true)
 	add(p.CheckError != "", "status-red", texts.Of("backups.damaged"), texts.Of("backups.check_failed", "reason", oneReason(p.CheckError)), true)
 	next(len(one.Lacks) > 0, texts.Of("backups.lacks_database"), oneReason(one.Error), false)
-	next(!last.IsZero() && one.Error == "" && now.Sub(last) > backupAgeLimit(h.Backups.Hours), texts.Of("backups.too_old"), nil, condition == placeOld || condition == placeCatchesUp)
-	next(!p.CutOff.IsZero() && !last.IsZero() && last.Before(p.CutOff) && !p.CutOff.After(now), texts.Of("backups.cut_off"), texts.Of("backups.cut_off_before", "time", p.CutOff), true)
+	next(!last.IsZero() && one.Error == "" && now.Sub(last) > backupAgeLimit(h.Backups.Hours), texts.Of("backups.too_old"), texts.Of("backups.site_too_old"),
+		(condition == placeOld || condition == placeCatchesUp) && own.LastSuccess.Sub(last) <= backupAgeLimit(h.Backups.Hours))
+	next(!p.CutOff.IsZero() && !last.IsZero() && last.Before(p.CutOff) && !p.CutOff.After(now), texts.Of("backups.cut_off"), texts.Of("backups.cut_off_before", "time", p.CutOff), false)
 	next(p.CutOffUnknown, texts.Of("backups.next_not_known"), texts.Of("backups.cut_off_not_known"), true)
 	// If the clock was put back during the run, nobody can compare the two.
 	next(!last.IsZero() && one.Error == "" && !own.Whole && last.Before(p.LastBegan) && !p.LastBegan.After(p.LastRun), texts.Of("backups.left_out"), texts.Of("backups.was_left_out"), false)
-	next(fromTheFuture(now, one.LastSuccess, one.LastSaved), texts.Of("backups.not_certain"), nil, false)
-	next(p.CutOff.After(now), texts.Of("backups.not_certain"), nil, true)
+	next(fromTheFuture(now, one.LastSuccess, one.LastSaved), texts.Of("backups.not_certain"), texts.Of("backups.site_time_ahead"), false)
+	next(p.CutOff.After(now), texts.Of("backups.not_certain"), texts.Of("backups.was_cut_off", "time", p.CutOff), true)
 	next(one.Note != "", texts.Of("backups.lacks_files"), oneReason(one.Note), false)
 	return states
 }
