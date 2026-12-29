@@ -93,22 +93,31 @@ func (s *server) databasesOf(ctx context.Context, site store.Site) (api.DBList, 
 	return callAgent[api.DBList](ctx, s, api.OpDBList, api.SiteRef{Domain: site.Spec.Domain})
 }
 
-// lastDeletions returns the last job that was to delete a database of a site, by the ID of the database.
-func (s *server) lastDeletions(ctx context.Context, site store.Site) (map[string]store.Job, error) {
-	const most = 200 // a site has few databases, and hardly anybody needs more than one attempt
-	jobs, err := s.Store.LastSiteJobs(ctx, api.OpDBDrop, site.Spec.Domain, most)
+// databaseKey tells a database of a site from any other one. The ID alone does not: all databases from before there were IDs
+// have the same.
+type databaseKey struct {
+	Name ident.DBName
+	ID   string
+}
+
+func keyOf(db api.Database) databaseKey { return databaseKey{db.Name, db.ID} }
+
+// deletionsOf returns the jobs that are about to delete a database of a site, or have failed in that and still matter.
+func (s *server) deletionsOf(ctx context.Context, site store.Site) (map[databaseKey]store.Job, error) {
+	jobs, err := s.Store.DatabaseDeletions(ctx, site.Spec.Domain)
 	if err != nil {
 		return nil, err
 	}
-	deletions := map[string]store.Job{}
+	deletions := map[databaseKey]store.Job{}
 	for _, job := range jobs {
 		var req api.DBDrop
 		if err := json.Unmarshal(job.Payload, &req); err != nil {
 			s.Log.Error("cannot read which database a job is about", "job", job.ID, "error", err)
 			continue
 		}
-		if _, newer := deletions[req.ID]; !newer {
-			deletions[req.ID] = job
+		key := databaseKey{req.Name, req.ID}
+		if last, ok := deletions[key]; !ok || isPending(job) && !isPending(last) {
+			deletions[key] = job
 		}
 	}
 	return deletions, nil
@@ -118,33 +127,18 @@ func isPending(job store.Job) bool {
 	return job.Status == store.JobQueued || job.Status == store.JobRunning
 }
 
-// repairedSince reports whether a database got a new password after a job, which also gives it its user back.
-func (s *server) repairedSince(ctx context.Context, site store.Site, db api.Database, job store.Job) (bool, error) {
-	target := site.Spec.Domain.String() + " " + db.Name.String()
-	entries, err := s.Store.SearchAudit(ctx, api.OpDBResetPassword+" "+target, 0, 100)
-	return slices.ContainsFunc(entries, func(e store.AuditEntry) bool {
-		return e.Action == api.OpDBResetPassword && e.Target == target && e.Result == resultOK && e.At.After(job.FinishedAt)
-	}), err
-}
-
 // databaseRows adds to each database of the list what the jobs about it say.
-func (s *server) databaseRows(ctx context.Context, site store.Site, list []api.Database, deletions map[string]store.Job) (rows []databaseRow, err error) {
+func databaseRows(list []api.Database, deletions map[databaseKey]store.Job) (rows []databaseRow) {
 	for _, db := range list {
 		row := databaseRow{Database: db}
-		if job, ok := deletions[db.ID]; ok && isPending(job) {
+		if job, ok := deletions[keyOf(db)]; ok && isPending(job) {
 			row.Deletion = job.ID
-		} else if ok && job.Status != store.JobSucceeded {
-			repaired, err := s.repairedSince(ctx, site, db, job)
-			if err != nil {
-				return nil, err
-			}
-			if !repaired {
-				row.NotFinished = job.ID
-			}
+		} else if ok {
+			row.NotFinished = job.ID
 		}
 		rows = append(rows, row)
 	}
-	return rows, nil
+	return rows
 }
 
 // namesOf returns the names of the databases and of their users.
@@ -157,7 +151,7 @@ func namesOf(list []api.Database) []string {
 }
 
 func (s *server) renderDatabases(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice texts.Text, tab databasesTab) error {
-	deletions, err := s.lastDeletions(r.Context(), site) // before the list, or one that ends meanwhile would leave a wrong row
+	deletions, err := s.deletionsOf(r.Context(), site) // before the list, or one that ends meanwhile would leave a wrong row
 	if err != nil {
 		return err
 	}
@@ -166,9 +160,7 @@ func (s *server) renderDatabases(w http.ResponseWriter, r *http.Request, status 
 	if err != nil {
 		tab.Unlisted = texts.Of("sites_databases.unlisted", "reason", aboutAgent(err))
 	}
-	if tab.Rows, err = s.databaseRows(r.Context(), site, list.Databases, deletions); err != nil {
-		return err
-	}
+	tab.Rows = databaseRows(list.Databases, deletions)
 	for _, row := range tab.Rows {
 		if row.Deletion == 0 {
 			tab.Deletable = append(tab.Deletable, row.Database)
@@ -258,11 +250,11 @@ type passwordRequest struct {
 	silent bool // see api.DBList
 }
 
-// waitsForDeletion says that a job is about to delete a database, or returns nil. The page has no button for one then, but
-// somebody can have opened it before.
-func (s *server) waitsForDeletion(ctx context.Context, site store.Site, db api.Database) (texts.Text, error) {
-	deletions, err := s.lastDeletions(ctx, site)
-	if job, ok := deletions[db.ID]; ok && isPending(job) {
+// waitsForDeletion says that a job is about to delete the database that a form is about, or returns nil. The page has no
+// button for one then, but somebody can have opened it before. The panel knows its jobs, whether or not the agent answers.
+func (s *server) waitsForDeletion(ctx context.Context, site store.Site, db databaseKey) (texts.Text, error) {
+	deletions, err := s.deletionsOf(ctx, site)
+	if job, ok := deletions[db]; ok && isPending(job) {
 		return texts.Of("sites_databases.deletion_waits", "name", db.Name, "job", fmt.Sprintf("/jobs/%d", job.ID)), nil
 	}
 	return nil, err
@@ -288,6 +280,11 @@ func (s *server) databaseForPassword(w http.ResponseWriter, r *http.Request) (re
 	if err != nil {
 		return refuse(http.StatusUnprocessableEntity, texts.Of("sites_databases.incomplete_form"))
 	}
+	if waits, err := s.waitsForDeletion(r.Context(), site, databaseKey{name, r.PostForm.Get("id")}); err != nil {
+		return req, false, err
+	} else if waits != nil {
+		return refuse(http.StatusConflict, waits)
+	}
 	list, err := s.databasesOf(r.Context(), site)
 	if err != nil {
 		return refuse(http.StatusServiceUnavailable, texts.Of("sites_databases.no_answer_nothing_changed", "reason", aboutAgent(err)))
@@ -300,12 +297,6 @@ func (s *server) databaseForPassword(w http.ResponseWriter, r *http.Request) (re
 		// The agent refuses that as well. Loading the answer again sends the same request
 		// again, which must not make the password useless that was just copied.
 		return refuse(http.StatusConflict, texts.Of("sites_databases.other_password", "name", name))
-	}
-	if waits, err := s.waitsForDeletion(r.Context(), site, list.Databases[i]); waits != nil || err != nil {
-		if err != nil {
-			return req, false, err
-		}
-		return refuse(http.StatusConflict, waits)
 	}
 	return passwordRequest{site, list.Databases[i], list.Silent}, true, nil
 }
@@ -392,7 +383,7 @@ func (s *server) secretFromAgent(r *http.Request, op string, site store.Site, na
 	if problem.Text != nil && err != nil {
 		s.Log.Warn("no password from the agent", "op", op, "site", domain, "database", name.String(), "error", err)
 	}
-	s.audit(r, visitOf(r).session.Login, op, domain+" "+name.String(), result)
+	s.audit(r, visitOf(r).session.Login, op, store.DatabaseTarget(site.Spec.Domain, name), result)
 	return secret.Password, status, problem
 }
 
@@ -417,6 +408,11 @@ func (s *server) prepareDatabaseDeletion(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		return refuse(texts.Verbatim(sentence(err)))
 	}
+	if waits, err := s.waitsForDeletion(r.Context(), site, databaseKey{parsed, id}); err != nil {
+		return "", false, err
+	} else if waits != nil {
+		return "", false, s.renderDatabases(w, r, http.StatusConflict, site, waits, databasesTab{})
+	}
 	domain := site.Spec.Domain
 	what := texts.Of("sites_databases.ask_delete_unlisted", "name", name, "site", domain)
 	// Without the list, the agent still refuses what is not the site's.
@@ -427,11 +423,6 @@ func (s *server) prepareDatabaseDeletion(w http.ResponseWriter, r *http.Request)
 			return refuse(texts.Of("sites_databases.no_such_database"))
 		case list.Databases[i].ID != id:
 			return refuse(texts.Of("sites_databases.created_again"))
-		}
-		if waits, err := s.waitsForDeletion(r.Context(), site, list.Databases[i]); err != nil {
-			return "", false, err
-		} else if waits != nil {
-			return "", false, s.renderDatabases(w, r, http.StatusConflict, site, waits, databasesTab{})
 		}
 		what = texts.Of("sites_databases.ask_delete", "name", name, "site", domain, "user", list.Databases[i].User)
 	}
