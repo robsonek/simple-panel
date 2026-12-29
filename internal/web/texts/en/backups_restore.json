@@ -7,7 +7,6 @@
   "contact_lost": "The panel was restarted or lost contact with the server agent.",
   "goes_on": "The restore goes on by itself. This page shows when it has ended.",
   "restore_again": "Nothing of the site is on the server, so you can restore it again.",
-  "job_goes_on": "this job has not ended yet.",
   "show_job": "Show the job",
   "present": "The server has this site, so there is nothing to bring back. The page [Sites](sites) shows it, or says why the panel cannot take it over yet.",
   "presence_not_known": "It is not known right now whether the server has this site. Load this page again in a moment.",
