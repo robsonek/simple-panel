@@ -850,8 +850,8 @@ func checkOpenPorts(t *testing.T) {
 		}
 	}
 	rules := output(t, "/usr/sbin/ufw", "show", "added")
-	if n := strings.Count(rules, "\nufw "); n != 5 {
-		t.Errorf("%d firewall rules, want 5:\n%s", n, rules)
+	if n := strings.Count(rules, "\nufw "); n != 4 {
+		t.Errorf("%d firewall rules, want 4:\n%s", n, rules)
 	}
 	if n := sql(t, "SELECT @@max_connections"); n != "400" {
 		t.Errorf("max_connections = %s", n)

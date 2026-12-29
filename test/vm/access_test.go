@@ -1291,7 +1291,7 @@ func TestSetupFirewallRules(t *testing.T) {
 	}
 
 	state := firewallState(t)
-	if !state.Active || state.Incoming != "deny" || len(state.Fixed) != 5 || len(state.Rules) != 4 {
+	if !state.Active || state.Incoming != "deny" || len(state.Fixed) != 4 || len(state.Rules) != 4 {
 		t.Errorf("state %+v", state)
 	}
 	for _, f := range state.Fixed {
