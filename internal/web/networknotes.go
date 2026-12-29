@@ -376,6 +376,9 @@ func oneLine(text string) string { return onOneLine(text, "") }
 // a French colon, and what parts and joins the letters of Persian and Hindi.
 const ofLanguages = "\u00a0\u202f\u200c\u200d"
 
+// ofNotes are those and the marks of a note, see texts.Note.
+const ofNotes = ofLanguages + texts.NoteMarks
+
 func onOneLine(text, stays string) string {
 	words := strings.FieldsFunc(text, func(r rune) bool { return r == ' ' || !unicode.IsPrint(r) && !strings.ContainsRune(stays, r) })
 	return strings.Join(words, " ")
@@ -773,7 +776,7 @@ func asItWasAsked(ctx context.Context, form url.Values, field string) string {
 	if tag != languageIn(ctx).Tag {
 		return ""
 	}
-	return onOneLine(words, ofLanguages)
+	return onOneLine(words, ofNotes)
 }
 
 // noteForAnswer writes what a question says into a field of its form, with the language before it, and returns the words as
@@ -781,12 +784,12 @@ func asItWasAsked(ctx context.Context, form url.Values, field string) string {
 // asked because of that.
 func noteForAnswer(ctx context.Context, form url.Values, field string, says texts.Text) string {
 	language := languageIn(ctx)
-	words, err := language.Plain(says)
+	words, err := language.Note(says)
 	if err != nil {
 		return ""
 	}
 	form.Set(field, language.Tag+" "+words)
-	return onOneLine(words, ofLanguages)
+	return onOneLine(words, ofNotes)
 }
 
 func (s *server) askReached(ctx context.Context, site store.Site, kept api.NetworkSpec) texts.Text {
@@ -866,7 +869,7 @@ func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url
 		return append(lines, texts.Point(texts.Of("backups_restore.ask_network_unknown", "why", reason)))
 	}
 	if reason := asItWasAsked(ctx, form, unreadField); reason != "" {
-		return unread(texts.Verbatim(reason))
+		return unread(texts.Said(reason))
 	}
 	backup, err := callAgentWithin[api.BackupNetwork](ctx, s, s.backupTimeout, api.OpBackupNetwork, want.SiteRestore)
 	if err != nil {
@@ -875,7 +878,7 @@ func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url
 			reason = texts.Of("backups_restore.not_read_in_time")
 		}
 		if words := noteForAnswer(ctx, form, unreadField, reason); words != "" {
-			reason = texts.Verbatim(words)
+			reason = texts.Said(words)
 		}
 		return unread(reason)
 	}

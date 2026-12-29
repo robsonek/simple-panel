@@ -18,8 +18,7 @@
 {{define "also-opens" -}}
 {{if .lines -}}
 <div class="alert alert-warning" role="status" data-question>
-  {{range .lines}}<p>{{plain .}}</p>
-  {{end -}}
+  {{template "asked" (asked .lines)}}
   <p class="mb-0">{{text "common.also_opens_again"}}</p>
 </div>
 <input type="hidden" name="{{readField}}" value="{{.read}}">

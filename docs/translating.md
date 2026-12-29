@@ -24,6 +24,8 @@ The tag is that of [BCP 47](https://www.w3.org/International/questions/qa-choosi
 | `` `sudo reboot` `` | A command, a path or a setting. It is never translated. |
 | `[the page Jobs](jobs)` | A link. Translate the words between `[` and `]`, and keep what is between `(` and `)`. |
 
+A text that begins with a title, bold and with a colon at its end (`**Stays:** its settings.`), needs such a title in your language as well, with a space behind it and no other colon in it: a question shows its points by these titles.
+
 A translation has the same values, links and commands as the English text, or `make language` says what differs. There is no HTML, no text begins or ends with a space, and none has two spaces in a row. Signs that nobody sees are refused, but for the two that join or part letters, as Persian needs them. Bold text can be left out or added.
 
 Translate the meaning and not the words, and write as briefly as the English text does. Questions before something is changed or deleted need the most care: somebody confirms exactly what they say. If the English text is unclear or wrong, say so in an issue.

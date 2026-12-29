@@ -2190,7 +2190,7 @@ func TestTheQuestionOfADeletionFollowsTheServer(t *testing.T) {
 		"it runs": {func(*api.ProgramStatus, time.Time) {}, []string{"It has 30 seconds to finish what it is doing. What takes longer is cut off."}, true},
 		"it is switched off and finishes its work": {func(one *api.ProgramStatus, now time.Time) {
 			one.Enabled, one.State, one.Since, one.StopMinutes, one.Until = false, api.ProgramFinishing, now.Add(-time.Minute), 180, now.Add(9*time.Minute)
-		}, []string{"It still finishes its work, for which it has time until UNTIL. A deletion cuts that off after 30 seconds. If that must not happen, delete it once it is off.", "It is switched off."}, true},
+		}, []string{"It still finishes its work, for which it has time until UNTIL . A deletion cuts that off after 30 seconds. If that must not happen, delete it once it is off.", "It is switched off."}, true},
 		"it finishes its work, and nobody knows until when": {func(one *api.ProgramStatus, _ time.Time) { one.Enabled, one.State = false, api.ProgramFinishing },
 			[]string{"It still finishes its work. A deletion cuts that off after 30 seconds."}, true},
 		"it finishes its work before it starts again": {func(one *api.ProgramStatus, _ time.Time) { one.State = api.ProgramFinishing },

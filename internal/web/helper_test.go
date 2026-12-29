@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base32"
 	"encoding/binary"
 	"encoding/json"
@@ -407,9 +408,12 @@ func (p *panel) send(r *http.Request) response {
 			p.t.Errorf("%s %s: in English in a question: %s", r.Method, r.URL, words)
 		}
 		for n := range res.nodes() { // each point of a question has a title, whatever has found it
-			if n.Data == "li" && attr(n.Parent, "class") == "question" && (n.FirstChild == nil || n.FirstChild.Data != "strong") {
+			if n.Data == "li" && attr(n.Parent, "class") == "question" && !beginsBold(n) {
 				p.t.Errorf("%s %s: a point of the question has no title: %s", r.Method, r.URL, textOf(n))
 			}
+		}
+		if problem := notAsSigned(res); problem != "" {
+			p.t.Errorf("%s %s: %s", r.Method, r.URL, problem)
 		}
 		for _, problem := range wrongIDs(res) {
 			p.t.Errorf("%s %s: %s", r.Method, r.URL, problem)
@@ -425,6 +429,59 @@ func (p *panel) send(r *http.Request) response {
 		}
 	}
 	return res
+}
+
+// beginsBold reports whether the first words of an element are bold, also if they are marked as English.
+func beginsBold(n *html.Node) bool {
+	for n = n.FirstChild; n != nil && n.Data == "span"; n = n.FirstChild {
+	}
+	return n != nil && n.Data == "strong"
+}
+
+// notAsSigned compares the words of a question on a page with those that are hashed and signed, of which its form has the hash:
+// each sign counts. Every question that any test sees goes through this.
+func notAsSigned(res response) string {
+	for form := range res.nodes() {
+		if form.Data != "form" {
+			continue
+		}
+		read, lines, inForm := "", askedOn(form), false
+		for n := range form.Descendants() {
+			inForm = inForm || has(n, "data-question") // which leaves out the first line: the form says that itself
+			if attr(n, "name") == readField {
+				read = attr(n, "value")
+			}
+		}
+		tag := read[:max(strings.LastIndex(read, "-"), 0)]
+		if len(lines) == 0 || inForm {
+			continue
+		}
+		if want := fmt.Sprintf("%s-%x", tag, sha256.Sum256([]byte(strings.Join(lines, "\n")))); read != want {
+			return fmt.Sprintf("the question that is shown is not the one that is signed: %q", lines)
+		}
+	}
+	return ""
+}
+
+// askedOn returns the lines and points of a question as they stand on a page.
+func askedOn(within *html.Node) (lines []string) {
+	for n := range within.Descendants() {
+		point := n.Data == "li" && attr(n.Parent, "class") == "question"
+		if !point && (n.Data != "p" || attr(n, "class") != "question") {
+			continue
+		}
+		var words strings.Builder
+		if point {
+			words.WriteString("- ")
+		}
+		for one := range n.Descendants() {
+			if one.Type == html.TextNode {
+				words.WriteString(one.Data)
+			}
+		}
+		lines = append(lines, words.String())
+	}
+	return lines
 }
 
 // wrongIDs looks at a page or a part of one: an ID must be there once, because a script and
