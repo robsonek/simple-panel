@@ -617,7 +617,7 @@ func TestWhetherTheLimitsAreInForce(t *testing.T) {
 	var state api.SiteState
 	var record *api.SiteSpec
 	var fails []string
-	another := domain("b.example")
+	another, last := domain("b.example"), domain("c.example")
 	locked, runs := false, api.ServiceRuns
 	answer := func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
 		switch {
@@ -625,7 +625,7 @@ func TestWhetherTheLimitsAreInForce(t *testing.T) {
 			return nil, rpc.Failed("no", nil)
 		case op == api.OpServiceList:
 			return api.ServiceList{Services: []api.ServiceState{{ServiceRef: api.ServiceRef{Name: api.ServiceNginx}, State: api.ServiceRuns}, {ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &another}, State: api.ServiceFailed},
-				{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: runs}}}, nil
+				{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: runs}, {ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &last}, State: api.ServiceStopped}}}, nil
 		case op == api.OpSiteCheck && locked:
 			return api.SiteCheck{Sites: []api.CheckedSite{}}, nil // the server has lost it
 		case op == api.OpSiteStatus:
@@ -689,6 +689,7 @@ func TestWhetherTheLimitsAreInForce(t *testing.T) {
 	look("others, changed", func() { others(); drift() }, phpOthers+phpApply, phpChanged)
 	look("others, off", func() { others(); record.Enabled = false }, phpOthers+phpApply, phpOff)
 	look("off, changed", func() { record.Enabled = false; drift() }, phpChanged, phpOff)
+	look("off, in no list", func() { record.Enabled, runs = false, "" }, phpOff)
 	look("gone", func() { record, locked, runs, state.Exists = nil, true, "", false }, phpMissing)
 	look("not in the list", func() { record = nil }, phpChanged)
 	look("without PHP", func() { record.PHP = nil }, "None yet The site has no PHP on the server yet. Its overview applies the settings of the panel.")
