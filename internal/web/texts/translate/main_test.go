@@ -77,3 +77,50 @@ func TestTranslating(t *testing.T) {
 	}
 	noting("ru", "b.x", "", "as they are here now: 1", `b.x was behind. In English it is now: "Three"`, "ru has 100%")
 }
+
+// The notes of a whole language must not be gone because the disk was full, or somebody has pressed Ctrl-C.
+func TestNotesAreReplacedAsAWhole(t *testing.T) {
+	dir := t.TempDir()
+	own, err := os.ReadFile("../en/language.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{"en/language.json": string(own), "en/a.json": `{"x": "One", "y": "Two"}`,
+		"de/language.json": string(own), "de/a.json": `{"x": "Eins", "y": "Zwei"}`, "de/.simple-panel-X.tmp": "half", "de/.DS_Store": "x"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notes, link := filepath.Join(dir, "de", "translated.json"), filepath.Join(dir, "former")
+	var out strings.Builder
+	if err := run(dir, "de", "a.x", &out); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(notes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(notes, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(dir, "de", "a.y", &out); err != nil {
+		t.Fatal(err)
+	}
+	// Whoever writes into the file itself changes it under its other name as well.
+	former, err := os.ReadFile(link)
+	if err != nil || string(former) != string(before) || !strings.Contains(string(former), "a.x") || strings.Contains(string(former), "a.y") {
+		t.Errorf("the notes were written in place: %s, %v", former, err)
+	}
+	if after, err := os.ReadFile(notes); err != nil || !strings.Contains(string(after), "a.x") || !strings.Contains(string(after), "a.y") {
+		t.Errorf("the notes: %s, %v", after, err)
+	}
+	if left, err := filepath.Glob(filepath.Join(dir, "de", ".*.tmp")); err != nil || len(left) != 1 {
+		t.Errorf("what is left beside them: %q, %v", left, err)
+	}
+	if source, err := os.ReadFile("main.go"); err != nil || strings.Contains(string(source), "os.WriteFile(") || strings.Contains(string(source), "os.Create(") {
+		t.Errorf("the command writes a file in another way than write does: %v", err)
+	}
+}
