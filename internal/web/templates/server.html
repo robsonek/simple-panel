@@ -157,6 +157,7 @@
           <form class="mb-3" method="post" action="/server/gate/remove"><button class="btn">{{text "sites_access.remove_password"}}</button></form>
           {{- end}}
           <form method="post" action="/server/gate" autocomplete="off">
+            {{template "form-language"}}
             <p>{{text "server.gate_then"}}</p>
             {{template "field" (args "name" "user" "label" (text "sites_access.user") "value" $view.GateUser "maxlength" 64 "autocomplete" "off" "error" $form.Errors.user)}}
             {{template "field" (args "name" "password" "label" (text "sites_access.password") "password" true "maxlength" 128 "autocomplete" "new-password" "error" $form.Errors.password "hint" (text "server.gate_hint"))}}
