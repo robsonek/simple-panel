@@ -137,6 +137,7 @@ func loadPages(static *staticFiles, language *texts.Language) pages {
 		"codeHint":       func() texts.Text { return texts.Of("common.code_hint") }, // beside every field for a code but that of the login
 		"backField":      func() string { return backField },
 		"readField":      func() string { return readField },
+		"languageField":  func() string { return languageField },
 		"passkeyField":   func() string { return confirmPasskeyField },
 		"question":       questionParts,
 		"asked":          func(lines []texts.Text) (texts.Question, error) { return language.Question(texts.Lines(lines...)) },

@@ -29,7 +29,6 @@
   "as_the_browser": "Come il browser",
   "unfinished_language": "{name} (non completa)",
   "language_hint": "I messaggi del server, i log delle operazioni e le e-mail rimangono in inglese.",
-  "language_too_often": "Questo account ha cambiato lingua molte volte in pochi minuti. Riprova più tardi oppure scegli «English».",
   "save_language": "Salva",
   "no_such_language": "Il pannello non ha questa lingua. Scegline un’altra.",
   "passkeys": "Le tue passkey",

@@ -88,6 +88,7 @@
           <form method="post" action="/sites/{{.ID}}/tls/upload" autocomplete="off">
           <fieldset{{if or $disabled $tab.Blocked}} disabled{{end}}>
             {{template "site-version" .}}
+            {{template "form-language"}}
             <p>{{text "sites_tls.at_once"}}</p>
             {{template "also-opens" (args "lines" $tab.Opens "read" $tab.Read)}}
             {{template "field" (args "name" "certificate" "label" (text "sites_tls.certificate") "value" $tab.Typed "rows" 6 "autocomplete" "off" "error" $tab.Errors.certificate "hint" (text "sites_tls.certificate_hint"))}}

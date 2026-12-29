@@ -20,6 +20,9 @@ const (
 	backField = "confirm_back" // where the user came from
 	readField = "confirm_read" // which question the user has read, see questionID
 
+	// languageField is the language of a form that takes a code or an answer, see answerAsAsked.
+	languageField = "confirm_language"
+
 	// confirmPasskeyField is what the browser has signed in place of a code. A script fills it in. It is
 	// beginPasskey if the script asks what has to be signed, and askQuestion if it wants the page with the
 	// question. Neither of these ever confirms or does anything, or counts as an attempt.
