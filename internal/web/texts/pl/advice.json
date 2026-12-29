@@ -6,7 +6,7 @@
   "swap_unknown_room": "Gdy pamięć się zapełni, system kończy jakiś program, zwykle PHP jednej z witryn, i odwiedzający widzą błędy. Pomogłyby wtedy 2 GB na dysku z katalogiem /, ale nie wiadomo, ile jest na nim wolnego miejsca. Gdy będzie to wiadomo, pojawi się tu polecenie.",
   "swap_no_room": "Gdy pamięć się zapełni, system kończy jakiś program, zwykle PHP jednej z witryn, i odwiedzający widzą błędy. Pomogłyby wtedy 2 GB na dysku z katalogiem /, ale zostało na nim tylko {free}. Gdy będzie wolne 6 GB, pojawi się tu polecenie.",
   "pool_small_title": "MariaDB ma za mało pamięci na swoje dane",
-  "pool_small": "Może trzymać w pamięci {now} danych, a ma ich {data}, i przez to witryny działają wolno. Polecenie daje jej {size} i uruchamia ją ponownie: przez kilka sekund witryny nie mają bazy danych.",
+  "pool_small": "Może trzymać w pamięci {now} danych, a ma ich {data}, co spowalnia witryny. Polecenie daje jej {size} i uruchamia ją ponownie: przez kilka sekund witryny nie mają bazy danych.",
   "pool_large_title": "MariaDB może zająć za dużo pamięci",
   "pool_large": "Może zająć {now} z {memory} pamięci tego serwera, więc dla PHP witryn może zostać za mało i odwiedzający zobaczą błędy. Polecenie zostawia jej {size} i uruchamia ją ponownie: przez kilka sekund witryny nie mają bazy danych.",
   "redis_title": "Redis może nie zdołać zapisać danych na dysk",
