@@ -26,13 +26,13 @@ func (s *Setup) finish(ctx context.Context) error {
 	}
 	first := !s.record.Finished
 	if problems = append(slices.Clone(s.failed), problems...); len(problems) > 0 {
-		if !first && !s.gateHasPassword() {
+		if !first && !s.record.NoGate && !s.gateHasPassword() {
 			problems = append(problems, fmt.Sprintf("there is no password in %s, so nobody can log in to the panel; for a new one, run: sudo simple-panel access reset", gatePasswords))
 		}
 		return errors.New("the server is not ready:\n  - " + strings.Join(problems, "\n  - ") + s.alsoChanged())
 	}
 	var gate, emergency string
-	if first || !s.gateHasPassword() {
+	if !s.record.NoGate && (first || !s.gateHasPassword()) {
 		if gate, err = s.newGatePassword(ctx); err != nil {
 			return err
 		}
@@ -131,13 +131,23 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	} else if limit := webLimit(present, panelPort+"/tcp"); limit != "" {
 		line("                 %s.%s", limit, openForAll(present, panelPort+"/tcp"))
 	}
-	line("  User name:     %s", gateUser)
-	if gate != "" {
+	if !s.record.NoGate {
+		line("  User name:     %s", gateUser)
+	}
+	restricted, err := s.exists(allowList)
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case s.record.NoGate && !restricted:
+		line("                 Everybody can reach its sign-in. To let only some addresses in: sudo simple-panel access allow ADDRESS")
+	case s.record.NoGate:
+	case gate != "":
 		line("  Password:      %s", gate)
 		if s.record.Finished {
 			line("                 This is a new one: there was no password any more in %s.", gatePasswords)
 		}
-	} else {
+	default:
 		line("  Password:      shown at the end of the first setup; for a new one: sudo simple-panel access reset")
 	}
 	if token != "" {
@@ -186,13 +196,25 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 		line("  Backups on this server do not help if its disk breaks. To have them elsewhere too, on S3 or SFTP, run:")
 		line("                 sudo simple-panel backup setup")
 	}
-	switch {
-	case gate != "" && showsKey:
-		line("\nThe passwords and the link are not stored in clear text. They and the recovery key are not shown again. Save them now.")
-	case gate != "":
-		line("\nThe passwords and the link are not stored in clear text and are not shown again. Save them now.")
-	case showsKey:
-		line("\nThe recovery key is not shown again. Save it now.")
+	var once []string // what nobody can look up any more
+	if gate != "" {
+		once = append(once, "the password in front of the panel")
+	}
+	if emergency != "" {
+		once = append(once, "the emergency password")
+	}
+	if token != "" {
+		once = append(once, "the link")
+	}
+	if showsKey {
+		once = append(once, "the recovery key")
+	}
+	if n := len(once); n > 0 {
+		last := once[n-1]
+		if n > 1 {
+			last = strings.Join(once[:n-1], ", ") + " and " + last
+		}
+		line("\nSave this now, because it is not shown again: %s.", last)
 	}
 	if conf.Passwords() || conf.Root {
 		line("\nNEXT STEP")

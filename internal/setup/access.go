@@ -34,8 +34,7 @@ func ParseNetworks(args []string) ([]netip.Prefix, error) {
 	return networks, nil
 }
 
-// AllowAccess lets only these networks reach the gate of the panel, or everybody
-// if there are none.
+// AllowAccess lets only these networks reach the panel, or everybody if there are none.
 func (s *Setup) AllowAccess(ctx context.Context, networks []netip.Prefix) error {
 	if err := s.loadFinished(); err != nil {
 		return err
@@ -55,7 +54,7 @@ func (s *Setup) AllowAccess(ctx context.Context, networks []netip.Prefix) error 
 	}
 	if len(networks) == 0 {
 		s.audit(ctx, "gate.allow", "everybody")
-		fmt.Fprintln(s.out, "Every address can reach the password prompt of the panel now.")
+		fmt.Fprintln(s.out, "Every address can reach the sign-in of the panel now.")
 		return nil
 	}
 	s.audit(ctx, "gate.allow", strings.Join(strings.Fields(list(networks)), " "))
@@ -70,7 +69,9 @@ func (s *Setup) checkAccess(ctx context.Context, networks []netip.Prefix) error 
 	want := http.StatusForbidden
 	local := netip.AddrFrom4([4]byte{127, 0, 0, 1})
 	if len(networks) == 0 || slices.ContainsFunc(networks, func(n netip.Prefix) bool { return n.Contains(local) }) {
-		want = http.StatusUnauthorized
+		if want = http.StatusUnauthorized; s.record.NoGate {
+			want = http.StatusOK
+		}
 	}
 	return poll(ctx, func() error {
 		status, err := s.request(ctx, "")
@@ -97,7 +98,7 @@ func list(networks []netip.Prefix) string {
 	return b.String()
 }
 
-// ResetGate replaces the password of the gate and shows the new one.
+// ResetGate gives the gate a new password and shows it. If there was no gate, there is one then.
 func (s *Setup) ResetGate(ctx context.Context) error {
 	if err := s.loadFinished(); err != nil {
 		return err
@@ -108,7 +109,7 @@ func (s *Setup) ResetGate(ctx context.Context) error {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "The panel asks for these first:\n  User name:  %s\n  Password:   %s\n"+
-		"The previous password no longer works. The new one is not stored in clear text, so save it now.\n", gateUser, password)
+		"A previous password no longer works. The new one is not stored in clear text, so save it now.\n", gateUser, password)
 	if restricted, err := s.exists(allowList); err != nil {
 		return err
 	} else if restricted {
@@ -119,11 +120,41 @@ func (s *Setup) ResetGate(ctx context.Context) error {
 	if jails, err := os.ReadFile(s.at(jailConf)); err == nil && strings.Count(string(jails), "\nport = "+panelPort+"\n") < 2 {
 		closed = "the panel and SSH for an hour, until \"sudo simple-panel setup\" has been run again, which leaves SSH open."
 	}
-	b.WriteString("Reload every open page of the panel, and enter the new password there: until then, the browser can go on sending the previous one.\n" +
+	b.WriteString("To ask for no password in front of the panel: sudo simple-panel access off\n" +
+		"Reload every open page of the panel, and enter the new password there: until then, the browser can go on sending the previous one.\n" +
 		"After 5 wrong passwords within 10 minutes, an address cannot reach " + closed + " To end that sooner: sudo fail2ban-client unban ADDRESS\n")
 	_, err = fmt.Fprint(s.out, b.String())
 	s.audit(ctx, "gate.password", gateUser)
 	return err
+}
+
+// RemoveGate has nginx ask for no password any more in front of the panel.
+func (s *Setup) RemoveGate(ctx context.Context) error {
+	if err := s.loadFinished(); err != nil {
+		return err
+	}
+	err := s.exclusively(ctx, s.run, func() error {
+		if !s.record.NoGate {
+			next := *s.record
+			next.NoGate = true
+			if err := s.changePanel(ctx, next, func(*sysrun.Txn) error { return nil }); err != nil {
+				return err
+			}
+		}
+		// Last: as long as nginx asks for a password, nobody gets in without this file.
+		var txn sysrun.Txn
+		return txn.Remove(s.at(gatePasswords))
+	})
+	if err != nil {
+		return err
+	}
+	s.audit(ctx, "gate.off", gateUser)
+	if err := s.checkPanel(ctx, ""); err != nil {
+		return err
+	}
+	fmt.Fprintln(s.out, "The server asks for no password in front of the panel any more. Everybody who can reach the panel sees its sign-in, "+
+		"which asks for a password and a code, or for a passkey.\nTo let only some addresses in: sudo simple-panel access allow ADDRESS\nTo ask for a password again: sudo simple-panel access reset")
+	return nil
 }
 
 // audit records in the audit log of the panel what root has done on the server. That it
@@ -167,10 +198,18 @@ func (s *Setup) newGatePassword(ctx context.Context) (string, error) {
 	if !strings.HasPrefix(hash, "$6$") || strings.ContainsAny(hash, ":\n") {
 		return "", errors.New("openssl did not return a SHA-512 hash")
 	}
-	return password, s.applyNginx(ctx, func(txn *sysrun.Txn) error {
+	write := func(txn *sysrun.Txn) error {
 		// Workers of nginx read it for each request.
 		uid, gid := s.owner(0, gid)
 		return txn.WriteOwned(s.at(gatePasswords), []byte(gateUser+":"+hash+"\n"), 0o640, uid, gid)
+	}
+	return password, s.exclusively(ctx, s.run, func() error {
+		if !s.record.NoGate {
+			return agent.ApplyNginx(ctx, s.run, write)
+		}
+		next := *s.record
+		next.NoGate = false
+		return s.changePanel(ctx, next, write)
 	})
 }
 

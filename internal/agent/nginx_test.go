@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
-	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 )
 
@@ -118,7 +117,7 @@ func TestUpdateNginxBaseAfterAnUpgrade(t *testing.T) {
 	if got := s.read(nginxConf); got != want {
 		t.Errorf("configuration:\n%s", got)
 	}
-	if got := s.read(PanelVhost); got != string(PanelVhostConf(ident.Domain{})) {
+	if got := s.read(PanelVhost); got != string(PanelVhostConf(PanelHost{})) {
 		t.Errorf("virtual host of the panel:\n%s", got)
 	}
 	if !slices.Equal(s.lines(), []string{test, reload}) {
@@ -155,7 +154,7 @@ func TestZonesKeepTheirKeys(t *testing.T) {
 		"site_passwords": "$password_visitor",
 	}
 	got := map[string]string{}
-	for _, m := range regexp.MustCompile(`(?m)^ *limit_(?:conn|req)_zone (\S+) zone=(\w+):`).FindAllStringSubmatch(s.read(nginxConf)+string(PanelVhostConf(ident.Domain{})), -1) {
+	for _, m := range regexp.MustCompile(`(?m)^ *limit_(?:conn|req)_zone (\S+) zone=(\w+):`).FindAllStringSubmatch(s.read(nginxConf)+string(PanelVhostConf(PanelHost{})), -1) {
 		got[m[2]] = m[1]
 	}
 	if !maps.Equal(got, want) {
@@ -170,7 +169,7 @@ func TestUploadsWaitForTheVirtualHostOfThePanel(t *testing.T) {
 	s.running[nginxService] = true
 	d := domain(t, "panel.example")
 	s.write(SetupPath, `{"Domain": "panel.example", "Email": "a@example.com", "Finished": true}`)
-	s.writeAsPanel(PanelVhost, strings.Replace(string(PanelVhostConf(d)), "client_body_buffer_size", "# client_body_buffer_size", 1))
+	s.writeAsPanel(PanelVhost, strings.Replace(string(PanelVhostConf(PanelHost{Domain: d})), "client_body_buffer_size", "# client_body_buffer_size", 1))
 	site := staticSite(t, "a.test")
 	s.apply(site)
 	blocked := func() bool {
@@ -198,7 +197,7 @@ func TestUploadsWaitForTheVirtualHostOfThePanel(t *testing.T) {
 	if changed, err := s.renewNginx(gently(t.Context())); !changed || err != nil || blocked() {
 		t.Errorf("after the update: %v, %v", changed, err)
 	}
-	if got := s.read(PanelVhost); got != string(PanelVhostConf(d)) {
+	if got := s.read(PanelVhost); got != string(PanelVhostConf(PanelHost{Domain: d})) {
 		t.Errorf("virtual host of the panel:\n%s", got)
 	}
 
@@ -206,7 +205,7 @@ func TestUploadsWaitForTheVirtualHostOfThePanel(t *testing.T) {
 	if state, err := s.tlsStatus(t.Context(), api.SiteRef{Domain: site.Domain}, nil); err != nil || !strings.Contains(state.UploadsBlocked, "Somebody has changed") {
 		t.Errorf("changed by hand: %q, %v", state.UploadsBlocked, err)
 	}
-	s.write(PanelVhost, string(PanelVhostConf(d)))
+	s.write(PanelVhost, string(PanelVhostConf(PanelHost{Domain: d})))
 
 	// nginx may not have read the new file if the agent was killed in between.
 	if err := s.mark(nginxMarker, markApply); err != nil {
@@ -230,7 +229,7 @@ func TestUpdateBringsTheSitesUpToDate(t *testing.T) {
 		s.apply(spec)
 	}
 	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
-	s.write(PanelVhost, string(PanelVhostConf(ident.Domain{})))
+	s.write(PanelVhost, string(PanelVhostConf(PanelHost{})))
 	s.write(ptraceScope, "0\n")
 	want := s.snapshot()
 	outdate := func(spec api.SiteSpec, line, more string) {
@@ -312,7 +311,7 @@ func TestUpdateLimitsGuessesAtProtectedSites(t *testing.T) {
 		}
 	}
 	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
-	s.write(PanelVhost, string(PanelVhostConf(ident.Domain{})))
+	s.write(PanelVhost, string(PanelVhostConf(PanelHost{})))
 	want := s.snapshot()
 
 	// An earlier version, whose main configuration has no such zone either.

@@ -97,6 +97,7 @@ func TestTheAuditLogHasWhatRootDoes(t *testing.T) {
 
 func TestResetGate(t *testing.T) {
 	h := ready(t)
+	h.withGate()
 	before := h.read(gatePasswords)
 	h.fail["reload-or-restart nginx"] = "broken"
 	if err := h.ResetGate(t.Context()); err == nil || h.read(gatePasswords) != before || strings.Contains(h.out.String(), "Password") {
@@ -123,6 +124,71 @@ func TestResetGate(t *testing.T) {
 	if !strings.Contains(h.out.String(), "cannot reach the panel and SSH for an hour, until \"sudo simple-panel setup\"") {
 		t.Errorf("with the jails of an earlier version:\n%s", h.out)
 	}
+}
+
+// withGate has nginx ask for a password, as servers did before there was a choice.
+func (h *host) withGate() {
+	h.t.Helper()
+	h.start(h.root)
+	if err := h.ResetGate(h.t.Context()); err != nil {
+		h.t.Fatal(err)
+	}
+	h.out.Reset()
+}
+
+func (h *host) gateIs(on bool) {
+	h.t.Helper()
+	there, err := h.exists(gatePasswords)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	asks := strings.Contains(h.loaded["nginx.service"], "auth_basic_user_file")
+	if record := !strings.Contains(h.read(agentSetupPath), `"NoGate": true`); there != on || asks != on || record != on || strings.Contains(h.read(panelConf), "auth_basic_user_file") != on {
+		h.t.Errorf("the gate is not %v: password %v, nginx %v, record %v", on, there, asks, record)
+	}
+}
+
+func TestRootTurnsTheGateOnAndOff(t *testing.T) {
+	h := ready(t)
+	h.gateIs(false)
+	h.withGate()
+	h.gateIs(true)
+	h.mustSetup(answers()) // keeps it
+	h.gateIs(true)
+	if !strings.Contains(h.out.String(), "for a new one: sudo simple-panel access reset") {
+		t.Errorf("%s", h.out)
+	}
+	for _, fails := range []string{"nginx -t", "reload-or-restart nginx"} {
+		h.fail[fails] = "broken"
+		if err := h.RemoveGate(t.Context()); err == nil {
+			t.Errorf("%s fails, and that is no error", fails)
+		}
+		delete(h.fail, fails)
+		h.gateIs(true)
+	}
+	h.audited = nil
+	for range 2 {
+		if err := h.RemoveGate(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		h.gateIs(false)
+	}
+	if out := h.out.String(); !strings.Contains(out, "asks for no password in front of the panel any more") || !strings.Contains(out, "sudo simple-panel access allow ADDRESS") {
+		t.Errorf("%s", out)
+	}
+	if h.audited[0] != "gate.off panel" {
+		t.Errorf("audit log: %q", h.audited)
+	}
+	for _, fails := range []string{"nginx -t", "reload-or-restart nginx"} {
+		h.fail[fails] = "broken"
+		if err := h.ResetGate(t.Context()); err == nil {
+			t.Errorf("%s fails, and that is no error", fails)
+		}
+		delete(h.fail, fails)
+		h.gateIs(false)
+	}
+	h.mustSetup(answers())
+	h.gateIs(false)
 }
 
 func TestResetUser(t *testing.T) {

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
-	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
@@ -27,7 +26,7 @@ func installed(t *testing.T, sites ...api.SiteSpec) *server {
 	s := newServer(t)
 	s.running[nginxService], s.running[fail2banService], s.running[mariadbService] = true, true, true
 	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
-	s.writeAsPanel(PanelVhost, string(PanelVhostConf(ident.Domain{})))
+	s.writeAsPanel(PanelVhost, string(PanelVhostConf(PanelHost{})))
 	s.writeAsPanel(MariaDBConf, MariaDBOptions)
 	s.writeAsPanel(mariadbDropIn, string(MariaDBDropIn()))
 	s.write(fail2banClient, "")

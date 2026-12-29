@@ -47,6 +47,9 @@ const (
 	// OpServerVersions takes an empty object and returns a ServerVersions.
 	OpServerVersions = "server.versions"
 
+	// OpPanelGate takes a PanelGate.
+	OpPanelGate = "panel.gate"
+
 	// OpFileList takes an empty object and returns a FileList.
 	OpFileList = "files.list"
 
@@ -62,6 +65,27 @@ var GoingOn = []string{OpServerReboot, OpUpdatesInstall}
 // LongRunning are the operations that can take minutes or hours, for a site or a package. The
 // agent does them next to all others, see rpc.HandleLong.
 var LongRunning = []string{OpSiteDelete, OpBackupRestore, OpSiteRestore, OpUpdatesLook, OpUpdatesInstall, OpPHPInstall, OpPHPRemove, OpPHPExtensionAdd, OpPHPExtensionRemove, OpTLSEmail, OpRedisApply, OpProgramsApply}
+
+// PanelGate is the user name and password that nginx asks for in front of the panel.
+type PanelGate struct {
+	Auth *BasicAuth // nil if it asks for none
+}
+
+// Check returns what is wrong with it, or nil.
+func (g PanelGate) Check() error {
+	if g.Auth == nil {
+		return nil
+	}
+	return g.Auth.check()
+}
+
+// PanelAccess says whether nginx asks for a password before anybody sees the sign-in of the panel.
+type PanelAccess struct {
+	Gate  bool     // it does
+	Users []string // the names that it takes, usually one
+	// Unclear: nginx may do something else, because it has not read its files yet or somebody has changed them.
+	Unclear bool
+}
 
 // ServerStatus describes the server as a whole.
 type ServerStatus struct {
@@ -143,6 +167,9 @@ type ServerSettings struct {
 	// Database is nil if nothing is known about it, and DatabaseUnknown then says why, in sentences.
 	Database        *DatabaseMemory
 	DatabaseUnknown string
+
+	// Access is what stands in front of the sign-in of the panel, nil if it is not known.
+	Access *PanelAccess
 
 	// Redis: a site has an instance of it, or that is not known. Overcommit then is vm.overcommit_memory
 	// of the kernel, or below 0 if one of the two is not known.

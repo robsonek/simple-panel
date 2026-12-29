@@ -1,0 +1,151 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"strings"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/rpc"
+)
+
+// The password that nginx asks for in front of the panel. Whether it does is in the record of the
+// setup, and the virtual host is made from that, see PanelHost.
+
+func gateFile(auth api.BasicAuth, webGID int) file {
+	return file{path: PanelPasswords, data: []byte(auth.User + ":" + auth.Hash + "\n"), mode: 0o640, gid: webGID}
+}
+
+// changeGate implements api.OpPanelGate. It holds SetupLock, because the commands of root write the
+// same record.
+func (a *Agent) changeGate(ctx context.Context, req api.PanelGate, p rpc.Progress) (struct{}, error) {
+	if err := req.Check(); err != nil {
+		return struct{}{}, rpc.Invalid(err.Error())
+	}
+	waiting, begin := rpc.Waiting(ctx)
+	releaseSetup, err := a.acquireWithin(waiting, SetupLock, changeLockWait)
+	if err == nil {
+		defer releaseSetup()
+		var release func()
+		if release, err = a.acquireWithin(waiting, changeLock, changeLockWait); err == nil {
+			defer release()
+		}
+	}
+	if gone := begin(); gone != nil {
+		return struct{}{}, gone
+	}
+	if err != nil {
+		return struct{}{}, rpc.Failed("another command is changing this server, try again in a moment", err)
+	}
+	return struct{}{}, a.setGate(ctx, req.Auth, p)
+}
+
+// setGate gives the gate a user name and a password, or takes it away with nil. The password comes
+// before the virtual host that asks for it and goes after it, and the record before both: whatever
+// is cut off here, the agent makes the virtual host from the record when it starts.
+func (a *Agent) setGate(ctx context.Context, auth *api.BasicAuth, p rpc.Progress) error {
+	setup, err := a.panelSetup()
+	if err != nil {
+		return err
+	}
+	if !setup.Finished {
+		return rpc.Conflict("this server is not set up yet")
+	}
+	was := setup.NoGate
+	setup.NoGate = auth == nil
+	host := panelVhostFile(setup)
+	if byHand, err := a.handmade(PanelVhost); err != nil {
+		return err
+	} else if byHand && was != setup.NoGate {
+		return rpc.Conflict("somebody has changed " + PanelVhost + ", so the password in front of the panel was not changed. The page Server can write the file again")
+	}
+	record, err := a.setupRecord("NoGate", setup.NoGate)
+	if err != nil {
+		return err
+	}
+	files := []file{record, host}
+	if auth != nil {
+		webGID, err := a.webGID()
+		if err != nil {
+			return err
+		}
+		files = append([]file{gateFile(*auth, webGID)}, files...)
+	}
+	c, err := a.newChange(ctx, nginxMarker, files...)
+	if err != nil {
+		return err
+	}
+	open := false
+	finish := func() error {
+		if auth != nil {
+			return nil
+		}
+		open = true
+		return a.remove(PanelPasswords)
+	}
+	if !c.pending() {
+		return finish()
+	}
+	unit, err := a.unitState(ctx, nginxService)
+	if err != nil {
+		return err
+	}
+	p("Changing what nginx asks for")
+	err = a.commitNginxBase(ctx, c, unit.running(), func(ctx context.Context) error {
+		if !unit.running() {
+			return nil // it reads the files when it starts
+		}
+		return a.reloadNginx(ctx)
+	}, finish)
+	if err != nil && open {
+		return rpc.Failed("nginx asks for no password in front of the panel any more, but "+PanelPasswords+" is still there: "+plain(err), err)
+	}
+	if err != nil {
+		return rpc.Failed("the password in front of the panel was not changed: "+plain(err), err)
+	}
+	if auth == nil {
+		p("nginx asks for no password in front of the panel any more")
+	} else {
+		p("nginx asks for the new password now, also in pages that are open")
+	}
+	return nil
+}
+
+// panelAccess is for the page about the server.
+func (a *Agent) panelAccess() (api.PanelAccess, error) {
+	setup, err := a.panelSetup()
+	if err != nil {
+		return api.PanelAccess{}, err
+	}
+	access := api.PanelAccess{Gate: !setup.NoGate}
+	if access.Gate {
+		if access.Users, err = a.gateUsers(); err != nil {
+			return access, err
+		}
+	}
+	wrong, err := a.check(panelVhostFile(setup))
+	if err != nil {
+		return access, err
+	}
+	unread, err := a.unfinished(nginxMarker)
+	if err != nil {
+		return access, err
+	}
+	access.Unclear = wrong != "" || unread != "" || access.Gate && len(access.Users) == 0
+	return access, nil
+}
+
+// gateUsers returns the names that the gate takes. Root may have added others by hand.
+func (a *Agent) gateUsers() (names []string, err error) {
+	data, err := os.ReadFile(a.at(PanelPasswords))
+	if os.IsNotExist(err) {
+		return nil, nil // nobody gets in then
+	}
+	for line := range bytes.Lines(data) {
+		if name, hash, ok := strings.Cut(strings.TrimSpace(string(line)), ":"); ok && name != "" && hash != "" && !strings.HasPrefix(name, "#") {
+			names = append(names, name)
+		}
+	}
+	return names, err
+}

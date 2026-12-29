@@ -50,6 +50,11 @@ func (a *Agent) serverSettings(ctx context.Context, _ struct{}, _ rpc.Progress) 
 	}
 	s.Redis, s.Overcommit = a.redisOvercommit()
 	s.Zone, _ = a.zone()
+	if access, err := a.panelAccess(); err != nil {
+		slog.Warn("cannot tell whether nginx asks for a password in front of the panel", "error", err)
+	} else {
+		s.Access = &access
+	}
 	people, err := a.people()
 	_, users, _, numbersErr := a.userNumbers()
 	shared, sharedErr := a.sharedNumbers()

@@ -11,14 +11,17 @@ import (
 )
 
 const accessUsage = `usage: simple-panel access allow ADDRESS|NETWORK...  only these can reach the panel
-       simple-panel access allow --any               everybody can reach its password prompt
-       simple-panel access reset                     new password for that prompt`
+       simple-panel access allow --any               everybody can reach its sign-in
+       simple-panel access reset                     the server asks for a new password in front of the panel
+       simple-panel access off                       it asks for none, only the panel itself does`
 
 func accessCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	s := setup.New(sysrun.Exec{}, stdout)
 	switch {
 	case slices.Equal(args, []string{"reset"}):
 		return asRoot(ctx, "access reset", stderr, alone(s.ResetGate))
+	case slices.Equal(args, []string{"off"}):
+		return asRoot(ctx, "access off", stderr, alone(s.RemoveGate))
 	case len(args) >= 2 && args[0] == "allow":
 		networks := args[1:]
 		if slices.Equal(networks, []string{"--any"}) {

@@ -59,15 +59,13 @@ func TestTheNameOfThePanelMustNotBeProxied(t *testing.T) {
 func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 	h := newHost(t)
 	h.mustSetup(answers())
-	gate := h.field("Password:")
-	if !regexp.MustCompile(`^[A-Za-z0-9]{28}$`).MatchString(gate) {
-		t.Errorf("password of the gate: %q", gate)
-	}
-	if got := h.read(gatePasswords); got != "panel:"+sha512crypt(gate)+"\n" {
-		t.Errorf("%s: %q", gatePasswords, got)
+	h.gateIs(false)
+	if out := h.out.String(); strings.Contains(out, "User name:") || strings.Contains(out, "Password:") || !strings.Contains(out, "sudo simple-panel access allow ADDRESS") ||
+		!strings.Contains(out, "Save this now, because it is not shown again: the emergency password, the link and the recovery key.") {
+		t.Errorf("%s", out)
 	}
 	emergency := h.passwords["admin"]
-	if len(emergency) != 28 || emergency == gate || !strings.Contains(h.out.String(), emergency) {
+	if !regexp.MustCompile(`^[A-Za-z0-9]{28}$`).MatchString(emergency) || !strings.Contains(h.out.String(), emergency) {
 		t.Errorf("emergency password %q", emergency)
 	}
 	link := h.field("First account:")
@@ -85,7 +83,7 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 	if !strings.Contains(h.out.String(), " https://203.0.113.7:8443/setup/FIRSTTOKEN\n") {
 		t.Error("no link that works before the domain does")
 	}
-	for _, secret := range []string{gate, emergency, "FIRSTTOKEN"} {
+	for _, secret := range []string{emergency, "FIRSTTOKEN"} {
 		for path, content := range h.snapshot() {
 			if strings.Contains(content, secret) {
 				t.Errorf("%s has %q", path, secret)
@@ -114,7 +112,7 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 			t.Errorf("the second run changes something: %s", line)
 		}
 	}
-	if out := h.out.String(); strings.Contains(out, "First account") || strings.Contains(out, "Emergency") || strings.Contains(out, recoveryKey) || !strings.Contains(out, "simple-panel access reset") {
+	if out := h.out.String(); strings.Contains(out, "First account") || strings.Contains(out, "Emergency") || strings.Contains(out, recoveryKey) || strings.Contains(out, "Save this now") {
 		t.Errorf("output of the second run:\n%s", out)
 	}
 	// The link has expired and nobody used it.
@@ -134,7 +132,7 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 	// The run that made the key could not show it, so the next one does, once.
 	delete(h.fail, "restart mariadb")
 	h.mustSetup(answers())
-	if got := h.field("Recovery key:"); got != h.newKey || !strings.Contains(h.out.String(), "The recovery key is not shown again. Save it now.") {
+	if got := h.field("Recovery key:"); got != h.newKey || !strings.Contains(h.out.String(), "it is not shown again: the link and the recovery key.") {
 		t.Errorf("recovery key %q\n%s", got, h.out)
 	}
 	h.mustSetup(answers())
@@ -164,7 +162,6 @@ func TestToolsStayWhenThePanelIsRemoved(t *testing.T) {
 func (h *host) server() string {
 	h.t.Helper()
 	files := h.snapshot()
-	files[gatePasswords] = regexp.MustCompile(`\$6\$.*`).ReplaceAllString(files[gatePasswords], "HASH")
 	files[panelCertificate] = files[panelCertificate][:12]
 	certificate := regexp.MustCompile(`(?s)-----BEGIN.*`)
 	var b strings.Builder
@@ -199,9 +196,7 @@ func TestSetupContinuesAfterEveryInterruption(t *testing.T) {
 					t.Errorf("the server is another one:\n%s\nwant\n%s", got, want)
 				}
 				// The administrator has seen every secret that is valid.
-				if gate := h.field("Password:"); h.read(gatePasswords) != "panel:"+sha512crypt(gate)+"\n" {
-					t.Error("the shown password is not that of the gate")
-				}
+				h.gateIs(false)
 				if h.passwords["admin"] == "" || !strings.Contains(h.out.String(), h.passwords["admin"]) {
 					t.Error("the emergency password was not shown")
 				}
@@ -340,7 +335,7 @@ func TestOutputThatFailsDoesNotFinishTheSetup(t *testing.T) {
 		t.Errorf("error %v", err)
 	}
 	h.mustSetup(answers())
-	h.field("Password:")
+	h.field("First account:")
 }
 
 var errGone = errors.New("the terminal is gone")
@@ -350,13 +345,20 @@ type brokenTerminal struct{}
 func (brokenTerminal) Write([]byte) (int, error) { return 0, errGone }
 
 func TestPanelThatDoesNotAnswerFailsTheSetup(t *testing.T) {
-	for name, statuses := range map[string]func(string) int{
-		"the gate is open":   func(string) int { return 200 },
-		"no panel behind it": func(p string) int { return map[bool]int{true: 401, false: 502}[p == ""] },
-		"nobody gets in":     func(string) int { return 401 },
+	for name, c := range map[string]struct {
+		gate     bool
+		statuses func(string) int
+	}{
+		"the gate is open":     {true, func(string) int { return 200 }},
+		"no panel":             {false, func(string) int { return 502 }},
+		"it asks for password": {false, func(string) int { return 401 }},
 	} {
 		h := newHost(t)
-		h.statuses = statuses
+		if c.gate {
+			h.mustSetup(answers())
+			h.withGate()
+		}
+		h.statuses = c.statuses
 		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "status") {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -549,6 +551,8 @@ func TestMariaDBHasRoomForManyUsers(t *testing.T) {
 func TestRenderedFiles(t *testing.T) {
 	h := newHost(t)
 	h.mustSetup(answers())
+	golden(t, "panel-open.conf", []byte(h.read(panelConf)))
+	h.withGate()
 	golden(t, "panel.conf", []byte(h.read(panelConf)))
 	golden(t, "fail2ban-jails.conf", []byte(h.read(jailConf)))
 	// Whoever mistypes a password of the panel needs SSH to help himself.
@@ -860,6 +864,7 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 			return err == nil && !info.Mode().IsRegular()
 		}, "is not a file of the setup but a link")},
 		"another kind of password": {func(h *host) {
+			h.withGate()
 			h.write(gatePasswords, "bob:$2y$05$x\n"+h.read(gatePasswords))
 			h.statuses = func(string) int { return 401 }
 		}, repaired(func(h *host) bool { return strings.HasPrefix(h.read(gatePasswords), "bob:$2y$05$x\n") })},
@@ -869,8 +874,8 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		"its virtual host is broken":   {func(h *host) { h.write(panelConf, "server {\n"); h.strict = true }, repaired(func(h *host) bool { return strings.Contains(h.loaded["nginx.service"], "listen 8443") })},
 		"nginx cannot load it":         {func(h *host) { h.remove(panelCertificate); h.strict = true }, repaired(mode(panelCertificate, 0o600))},
 		"its certificate is gone":      {func(h *host) { h.remove(panelCertificate) }, repaired(mode(panelCertificate, 0o600))},
-		"the password file is private": {func(h *host) { os.Chmod(h.at(gatePasswords), 0o600) }, repaired(mode(gatePasswords, 0o640))},
-		"the password file is gone": {func(h *host) { h.remove(gatePasswords) }, func(t *testing.T, h *host, err error) {
+		"the password file is private": {func(h *host) { h.withGate(); os.Chmod(h.at(gatePasswords), 0o600) }, repaired(mode(gatePasswords, 0o640))},
+		"the password file is gone": {func(h *host) { h.withGate(); h.remove(gatePasswords) }, func(t *testing.T, h *host, err error) {
 			if err != nil || h.read(gatePasswords) != "panel:"+sha512crypt(h.field("Password:"))+"\n" || !strings.Contains(h.out.String(), "This is a new one") {
 				t.Errorf("%v\n%s", err, h.out)
 			}
@@ -1254,6 +1259,7 @@ func TestRefusalOfALaterSetupTellsReasonsFromChanges(t *testing.T) {
 func TestMissingPasswordIsNamedBesidesOtherProblems(t *testing.T) {
 	h := newHost(t)
 	h.mustSetup(answers())
+	h.withGate()
 	h.remove(gatePasswords)
 	h.stop("mariadb.service")
 	h.fail["restart mariadb"] = "disk full"

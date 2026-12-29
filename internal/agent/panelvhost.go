@@ -24,10 +24,17 @@ const (
 	panelSocket    = "/run/simple-panel-web/web.sock"
 )
 
-// PanelVhostConf returns the content of PanelVhost. domain may be unset.
-func PanelVhostConf(domain ident.Domain) []byte {
+// PanelHost is what PanelVhost depends on.
+type PanelHost struct {
+	Domain ident.Domain // or unset
+	NoGate bool         // nginx asks for no password
+}
+
+// PanelVhostConf returns the content of PanelVhost.
+func PanelVhostConf(host PanelHost) []byte {
 	return render("panel.conf", map[string]any{
-		"Domain":           domain.String(),
+		"Domain":           host.Domain.String(),
+		"Gate":             !host.NoGate,
 		"Certificate":      PanelCertificate,
 		"AccessLog":        panelAccessLog,
 		"GateLog":          PanelGateLog,
@@ -39,7 +46,7 @@ func PanelVhostConf(domain ident.Domain) []byte {
 }
 
 func panelVhostFile(setup panelSetup) file {
-	return file{path: PanelVhost, data: PanelVhostConf(setup.Domain), mode: 0o644}
+	return file{path: PanelVhost, data: PanelVhostConf(PanelHost{setup.Domain, setup.NoGate}), mode: 0o644}
 }
 
 // uploadsBlocked says why the panel must not be sent a private key now, or returns

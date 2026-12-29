@@ -62,6 +62,9 @@ type record struct {
 	Replaced []replacedKey `json:",omitempty"`
 	// SSHConfirmed: ConfirmSSH has turned off passwords and logins of root.
 	SSHConfirmed bool
+	// NoGate: nginx asks for no password in front of the panel. The agent changes this as well, with
+	// SetupLock. Records of earlier versions do not have it, and their servers keep the password.
+	NoGate bool
 	// Finished: every step was done and the secrets were shown.
 	Finished bool
 	// Unfinished are parts whose files a later run has changed, but whose services may
@@ -176,7 +179,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		{"Installing PHP", s.php}, // on a later run it may be another version than ident.DefaultPHP
 		{"Installing MariaDB, for programs on this server only", s.mariadb},
 		{"Turning on daily backups", s.backups},
-		{"Putting the panel behind a password on port 8443", s.panel},
+		{"Making the panel answer on port 8443", s.panel},
 		{"Blocking addresses that guess passwords", s.fail2ban},
 		{"Checking that the panel answers", s.finish},
 	}
@@ -264,7 +267,7 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 	if err := s.checkAdmin(ctx, answers.AdminUser, answers.AdminKey); err != nil {
 		return err
 	}
-	next := record{Answers: answers}
+	next := record{Answers: answers, NoGate: true}
 	if old != nil {
 		next.ShownKey = old.ShownKey
 	}

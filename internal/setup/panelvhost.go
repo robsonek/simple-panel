@@ -43,8 +43,8 @@ const (
 	panelPart = "panel"
 )
 
-// panel makes nginx answer on port 8443. Until there is a file with a password,
-// it lets nobody in.
+// panel makes nginx answer on port 8443. If it has to ask for a password, it lets nobody in until
+// there is a file with one.
 func (s *Setup) panel(ctx context.Context) error {
 	timer, err := s.mails()
 	if err != nil {
@@ -84,7 +84,9 @@ func (s *Setup) panel(ctx context.Context) error {
 	})
 }
 
-func (s *Setup) panelHost() []byte { return agent.PanelVhostConf(s.record.Domain) }
+func (s *Setup) panelHost() []byte {
+	return agent.PanelVhostConf(agent.PanelHost{Domain: s.record.Domain, NoGate: s.record.NoGate})
+}
 
 // repairPanelHost puts the virtual host of the panel and its certificate back, if an
 // earlier run had made them. nginx refuses all of its configuration if one of them is
@@ -264,8 +266,8 @@ func (s *Setup) urlAdvice() string {
 	return ""
 }
 
-// requestPanel asks nginx for the login page and returns the status. Without a
-// password the gate has to refuse.
+// requestPanel asks nginx for the login page and returns the status. If there is a gate, it has to
+// refuse that without a password.
 func (s *Setup) requestPanel(ctx context.Context, password string) (int, error) {
 	pair, err := s.loadCertificate()
 	if err != nil {
@@ -327,19 +329,24 @@ func (s *Setup) requestSocket(ctx context.Context) (int, error) {
 	return res.StatusCode, nil
 }
 
-// checkPanel makes sure that the gate is closed without the password, and that
-// with it the panel answers. The password may be empty, if nobody knows it.
+// checkPanel makes sure that the panel answers. If there is a gate, it has to be closed without the
+// password, which may be empty if nobody knows it.
 func (s *Setup) checkPanel(ctx context.Context, password string) error {
 	restricted, err := s.exists(allowList)
 	if err != nil {
 		return err
 	}
+	type try struct {
+		password string
+		want     int
+	}
+	tries := []try{{"", http.StatusUnauthorized}, {password, http.StatusOK}}
+	if s.record.NoGate {
+		tries = []try{{"", http.StatusOK}}
+	}
 	return poll(ctx, func() error {
-		for _, try := range []struct {
-			password string
-			want     int
-		}{{"", http.StatusUnauthorized}, {password, http.StatusOK}} {
-			if try.want == http.StatusOK && password == "" {
+		for _, try := range tries {
+			if try.want == http.StatusOK && password == "" && !s.record.NoGate {
 				continue
 			}
 			status, err := s.request(ctx, try.password)

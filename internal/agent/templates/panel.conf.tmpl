@@ -67,10 +67,12 @@ server {
     # brackets make this a pattern, which may match nothing; it matches only this
     # name.
     include {{.AllowListPattern}};
+{{- if .Gate}}
 
     # For everything. A location must not turn it off.
     auth_basic "simple-panel";
     auth_basic_user_file {{.Passwords}};
+{{- end}}
 
     location / {
         proxy_pass http://unix:{{.Socket}};

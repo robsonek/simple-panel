@@ -104,14 +104,24 @@ func (s *Setup) changeDomain(ctx context.Context, name ident.Domain) error {
 	if site != "" {
 		return fmt.Errorf("%s belongs to the site %s, so the panel cannot have it", name, site)
 	}
-	previous, next := s.record, *s.record
+	next := *s.record
 	next.Domain = name
+	return s.changePanel(ctx, next, func(*sysrun.Txn) error { return nil })
+}
+
+// changePanel changes the record together with what nginx has of it, and with other files that
+// belong to that. If nginx does not accept it, all of them come back.
+func (s *Setup) changePanel(ctx context.Context, next record, others func(*sysrun.Txn) error) error {
+	previous := s.record
 	// As mark does, but the record comes back together with the other files.
 	if !slices.Contains(next.Unfinished, panelPart) {
 		next.Unfinished = append(slices.Clone(next.Unfinished), panelPart)
 	}
 	s.record = &next // for what is written below
-	err = agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
+	err := agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
+		if err := others(txn); err != nil {
+			return err
+		}
 		uid, gid := s.owner(0, 0)
 		record, err := next.encode()
 		if err != nil {
