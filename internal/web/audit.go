@@ -21,7 +21,7 @@ const unknownActor = "(unknown)"
 
 // Results in the audit log.
 const (
-	resultOK        = "ok"
+	resultOK        = store.AuditOK
 	resultInvalid   = "invalid credentials"
 	resultTooMany   = "too many attempts"
 	resultBusy      = "not checked, server busy"
