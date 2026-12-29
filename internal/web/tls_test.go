@@ -78,7 +78,7 @@ func (p *tlsPanel) staticSite(name string) store.Site {
 
 func TestNewSitesGetLetsEncrypt(t *testing.T) {
 	p := newTLSPanel(t)
-	wantText(t, "form", p.get("/sites/new"), "gets a certificate from Let's Encrypt by itself")
+	wantText(t, "form", p.get("/sites/new"), "and one from Let's Encrypt by itself as soon as")
 	site := p.staticSite("a.example")
 	if site.Spec.TLS.Mode != api.TLSLetsEncrypt {
 		t.Errorf("mode %q", site.Spec.TLS.Mode)

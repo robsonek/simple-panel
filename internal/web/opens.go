@@ -137,7 +137,7 @@ func (s *server) prepareSettings(w http.ResponseWriter, r *http.Request) (descri
 	if len(opens) == 0 {
 		return "", true, nil
 	}
-	return "This brings the server to all settings of " + site.Spec.Domain.String() + " in the panel, also those of its network.\n" + strings.Join(opens, "\n"), true, nil
+	return inQuestion(texts.Of("sites_settings.ask_apply", "site", site.Spec.Domain)) + "\n" + strings.Join(opens, "\n"), true, nil
 }
 
 // unread reports whether a form that says itself what it does has to say more first, because its job opens something else as

@@ -1,36 +1,48 @@
 {{define "content" -}}
-<p class="back"><a href="/sites">All sites</a></p>
-<h1>{{.Title}}</h1>
+<p class="back"><a href="/sites">{{text "site_blocks.all_sites"}}</a></p>
+<h1>{{say .Title}}</h1>
 {{with .Data -}}
-{{with .CannotClose -}}
-<div class="form-card">{{template "alert" (args "kind" "warning" "text" (printf "%s So a new site is open: it reaches everything on this server and in its private networks, and so does whoever breaks into it. That takes a code. To have it closed from the start, have that repaired first. The panel tries it again by itself every few minutes, so wait a moment after a repair and load this page again." .))}}</div>
-{{- end}}
+{{with .CannotClose}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" (text "sites_new.cannot_close" "why" .))}}</div>{{end}}
 <form class="card form-card" method="post" action="/sites">
   <section class="card-body">
-    <h2>Names</h2>
-    {{template "field" (args "name" "domain" "label" "Domain" "value" .Domain "autofocus" (not .Errors) "error" .Errors.domain
-      "hint" "Without http://. Examples: example.com, shop.example.com")}}
-    <div id="site-www" hx-get="/sites/new/www" hx-trigger="input changed delay:300ms from:#domain" hx-include="#domain, [name=www]" hx-sync="this:replace">
-      {{template "site-www" .}}
+    <h2>{{text "sites_settings.names"}}</h2>
+    <div>
+      {{template "field" (args "name" "domain" "label" (text "sites_new.field_domain") "value" .Domain "autofocus" (not .Errors) "error" .Errors.domain "hint" (text "sites_new.domain_hint"))}}
+      <div id="site-www" hx-get="/sites/new/www" hx-trigger="input changed delay:300ms from:#domain" hx-include="#domain, [name=www]" hx-sync="this:replace">
+        {{template "site-www" .}}
+      </div>
+      <details class="fold"{{if or .Aliases .Errors.aliases}} open{{end}}>
+        <summary>{{text "site_blocks.field_aliases"}}</summary>
+        {{template "field" (args "name" "aliases" "label" (text "site_blocks.field_aliases") "value" .Aliases "rows" 2 "optional" true "error" .Errors.aliases "hint" (text "site_blocks.aliases_hint"))}}
+      </details>
     </div>
-    {{template "field" (args "name" "aliases" "label" "Other names (optional)" "value" .Aliases "rows" 2 "optional" true "error" .Errors.aliases
-      "hint" "More domains that show the same site, separated by spaces or lines.")}}
   </section>
   <section class="card-body">
-    <h2>Content</h2>
-    {{template "site-kind" .}}
+    <h2>{{text "sites_settings.content"}}</h2>
+    <div>
+      {{template "site-kind" .}}
+      {{template "site-target" .}}
+      <fieldset data-kinds="php wordpress laravel static">
+      <details class="fold"{{if .FilesOpen}} open{{end}}>
+        {{/* The script shows the one of the kind that is chosen. */ -}}
+        <summary>{{range .FilesLines}}<span data-kinds="{{.Kinds}}"{{if not .Chosen}} hidden{{end}}>{{say .Says}}</span>{{end}}</summary>
+        {{template "site-files" .}}
+      </details>
+      </fieldset>
+    </div>
   </section>
   <section class="card-body">
-    <h2>What happens next</h2>
-    <p>The panel creates a system user and a directory for the site in /var/www, and the web server starts to answer for its names.</p>
-    <p>The site starts with a self-signed certificate, which browsers warn about. As soon as its DNS records point to this server, it gets a certificate from Let's Encrypt by itself. You can choose another certificate later.</p>
-    {{if not .CannotClose -}}
-    <p>The network of the site is closed: it reaches the internet, its databases and the websites on this server. What else it needs on this server or in a private network, such as a mail server or a PostgreSQL of your own, you allow on its tab Network. <a href="{{docs "sites.md#what-a-site-reaches"}}" target="_blank" rel="noopener">More about that<span class="visually-hidden">, in a new tab</span></a></p>
-    <fieldset data-kinds="proxy"><p>The application behind a reverse proxy is no part of the site, so this does not restrict it.</p></fieldset>
-    {{- end}}
-    <div class="btn-list">
-      <button class="btn btn-primary">Create site</button>
-      <a class="btn" href="/sites">Cancel</a>
+    <h2>{{text "sites_new.gets"}}</h2>
+    <div>
+      <p>{{text "sites_new.what_it_gets"}}</p>
+      {{if not .CannotClose -}}
+      <p>{{text "sites_new.closed" "more" (docs "sites.md#what-a-site-reaches")}}</p>
+      <fieldset data-kinds="proxy"><p>{{text "sites_new.closed_proxy"}}</p></fieldset>
+      {{- end}}
+      <div class="btn-list">
+        <button class="btn btn-primary">{{text "sites_new.create"}}</button>
+        <a class="btn" href="/sites">{{text "sites_new.cancel"}}</a>
+      </div>
     </div>
   </section>
 </form>
@@ -43,8 +55,8 @@
 {{if .Subdomain -}}
 {{if .WWW}}<input type="hidden" name="www" value="on">{{end}}
 {{- else if .ProposedAlias -}}
-{{template "checkbox" (args "name" "www" "label" (printf "Also answer for %s" .ProposedAlias) "checked" .WWW "optional" true "error" .Errors.www)}}
+{{template "checkbox" (args "name" "www" "label" (text "sites_new.www" "name" .ProposedAlias) "checked" .WWW "optional" true "error" .Errors.www)}}
 {{- else -}}
-{{template "checkbox" (args "name" "www" "label" "Also answer for the www. name" "checked" .WWW "optional" true "hint" "Only for a domain such as example.com, not for a subdomain.")}}
+{{template "checkbox" (args "name" "www" "label" (text "sites_new.www_any") "checked" .WWW "optional" true "hint" (text "sites_new.www_hint"))}}
 {{- end}}
 {{- end}}

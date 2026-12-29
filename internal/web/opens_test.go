@@ -114,13 +114,13 @@ func TestNoFormOpensWhatTheServerKeepsClosed(t *testing.T) {
 			}
 		}
 	}
-	// Whoever turns the site off is in a hurry, and nobody sees anything of it afterwards.
+	// Whoever turns the site off is in a hurry, and nobody sees anything of it afterwards: that asks, but needs no code.
 	for name, tt := range strict {
 		p := newPanel("/network/close")
 		p.set(api.NetworkSpec{Closed: true})
 		p.agentHas(func() { tt.change(p) })
 		settings := sitePath(p.site()) + "/settings"
-		if res := p.change(p.panel.get(settings), settings, "enabled", "-"); res.StatusCode != 303 || p.site().Spec.Enabled {
+		if res := p.panel.saved(p.panel.get(settings), settings, "enabled", "-"); res.StatusCode != 303 || p.site().Spec.Enabled {
 			t.Errorf("%s: to disable it: %d %s", name, res.StatusCode, res.text())
 		}
 	}
@@ -360,7 +360,7 @@ func TestAStricterServerIsNotForgottenWhenTheSiteWasDisabled(t *testing.T) {
 		p.applied.Access.BlockedIPs = blocking("198.51.100.0/24")
 	})
 	settings := sitePath(p.site()) + "/settings"
-	if res := p.change(p.panel.get(settings), settings, "enabled", "-"); res.StatusCode != 303 {
+	if res := p.panel.saved(p.panel.get(settings), settings, "enabled", "-"); res.StatusCode != 303 {
 		t.Fatal(res.StatusCode, res.text())
 	}
 	p.done()

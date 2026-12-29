@@ -232,6 +232,13 @@ func (p *panel) code() string {
 	return p.totp.Code(p.time)
 }
 
+// deletion asks for the deletion of a site, and returns the page with the question.
+func (p *panel) deletion(site store.Site) response {
+	p.t.Helper()
+	path := fmt.Sprintf("/sites/%d", site.ID)
+	return p.change(p.get(path+"/settings"), path+"/delete", "confirm_domain", site.Spec.Domain.String())
+}
+
 // overviewRow returns what the overview of a site says about a tab, or "" if it has no row for it.
 func (p *panel) overviewRow(site store.Site, tab string) string {
 	p.t.Helper()

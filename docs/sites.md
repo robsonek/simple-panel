@@ -6,8 +6,8 @@ A site is a domain with a directory of its own on the server. Each site has its 
 
 1. Point the DNS of the domain to the server. You can also do that later, but until then browsers warn about the certificate of the site.
 2. Open **Sites** and choose **Add site**.
-3. Enter the domain. For one such as `example.com`, the panel offers to answer for `www.example.com` as well. More names go into **Other names (optional)**.
-4. Choose what the site is, see below, and then **Create site**.
+3. Enter the domain. For one such as `example.com`, the panel offers to answer for `www.example.com` as well. More names go into **Other names (optional)**, which unfolds.
+4. Choose what the site is, see below, and then **Create site**. The line below the kinds says which version of PHP the site gets and which directory visitors see. Unfold it to change that.
 5. The tab **Overview** of the site says what to do next: add your SSH key, copy the files, and create a database if the site needs one.
 
 A new site reaches the internet, its databases and the websites on this server, and nothing else here. If its application also uses something else on this server or in a private network, such as a mail server or PostgreSQL, [allow that](#an-application-that-needs-more) before you try it.
@@ -32,9 +32,9 @@ The web server never hands out hidden files such as `.env`, or the source code o
 
 Enter under **Forward requests to** where the requests go: scheme, host and port, for example `http://127.0.0.1:3000`. WebSockets work as well, and an upload can have up to 100 MB.
 
-An application on this server has to run as a service of its own, which you set up as root. PHP, cron jobs, programs and SSH sessions of a site cannot choose a port to listen on: `npm start` or `npm run dev` ends there with `listen EPERM`. Let the application listen at `127.0.0.1`, at a port below 32768. A site here whose [network is open](#what-a-site-reaches) can connect to it directly, past the password of its site.
+An application on this server has to run as a service of its own, which you set up as root. PHP, cron jobs, programs and SSH sessions of a site cannot choose a port to listen on: `npm start` or `npm run dev` ends there with `listen EPERM`. Let the application listen at `127.0.0.1`, at a port below 32768, because the system usually gives those above to any program that asks for one. A site here whose [network is open](#what-a-site-reaches) can connect to it directly, past the password of its site.
 
-The target cannot be an address at which a cloud hands out the secrets of the server, such as `169.254.169.254`: visitors of the site could read them there. It cannot be `168.63.129.16` either, where Azure tells its servers what to do. A name as the target is not checked for that, because its owner can change where it leads, so use only names that you trust.
+The target cannot be an address at which a cloud hands out the secrets of the server, such as `169.254.169.254`: visitors of the site could read them there. It cannot be `168.63.129.16` either, where Azure tells its servers what to do. A name as the target is not checked for that, because its owner can change where it leads at any time, also to an address inside of this server or its network. So use only names that you trust.
 
 If the target has `https`, its certificate has to be valid. Turn on **Accept any certificate** only for a target that you trust and that has no valid one.
 
@@ -59,17 +59,17 @@ If somebody has changed files of the site's configuration by hand, the panel sho
 
 ## Changing a site
 
-The tab **Settings** changes the other names, what the site is, its PHP version and its public directory. That neither moves nor deletes files. The new configuration is tested first, and if the server refuses it, the site goes on as before.
+The tab **Settings** changes the other names, what the site is, its PHP version and its public directory. That neither moves nor deletes files. **Change** beside the kind has the other kinds. After **Save and apply**, a page says what the change interrupts and what it opens, and asks for a code if it opens something. The new configuration is tested first, and if the server refuses it, the site goes on as before.
 
 ### Turning a site off
 
-Take away the tick at **The site is enabled** and choose **Save and apply**. The site keeps its files, but every visitor gets an error (status 503), and its PHP and cron jobs stop. Its [programs](programs.md) have 30 seconds to finish what they are doing, and are ended then. Its Redis keeps running with its data, if it has any.
+Take away the tick at **The site is enabled** and choose **Save and apply**. The next page says what stops, and needs no code. The site keeps its files, but every visitor gets an error (status 503), and its PHP and cron jobs stop. Its [programs](programs.md) have 30 seconds to finish what they are doing, and are ended then. Its Redis keeps running with its data, if it has any.
 
 Its SSH keys still let people in. If somebody has broken into the site, delete the keys on the tab **SSH** as well.
 
 ### Deleting a site
 
-Enter the domain and a code at the end of the tab **Settings**, and choose **Delete site**. This deletes the site with its files, logs, databases, Redis, cron jobs, programs and SSH keys.
+Unfold the last line of the tab **Settings**, enter the domain and choose **Continue**. The next page names everything that is lost, and for how long the last backup stays. It asks for a code. This deletes the site with its files, logs, databases, Redis, cron jobs, programs and SSH keys.
 
 The panel makes a last backup first, and deletes nothing if that fails. As long as this backup is kept, which is 14 days unless you have changed that number, you can [bring the site back](backups.md#a-site-that-was-deleted) on the page **Backups**. This deletes a site on the server, without a last backup:
 

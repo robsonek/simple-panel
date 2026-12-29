@@ -67,7 +67,7 @@ func newSites(t *testing.T) *newSitePanel {
 const opensNew = "So a new site is open: it reaches everything on this server"
 
 func TestTheFormForANewSiteSaysWhatItReaches(t *testing.T) {
-	const closed = "The network of the site is closed: it reaches the internet, its databases and the websites on this server."
+	const closed = "Its network is closed: it reaches the internet, its databases and the websites on this server"
 	p := newSites(t)
 	for name, tt := range map[string]struct {
 		server api.ServerStatus

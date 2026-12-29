@@ -528,7 +528,7 @@ func TestTheDeletionOfALostSiteSaysWhatIsLeft(t *testing.T) {
 		"waiting": {func() { p.list.Deleted, p.list.Places[1].AsksRetention = []api.DeletedSite{deleted}, true }, "is kept until somebody says on the server for how many days"},
 	} {
 		p.change(tt.change)
-		page := p.get(path + "/settings")
+		page := p.deletion(site)
 		wantText(t, name, page, "The server does not have a.example, so this only removes it from the panel, with 1 cron job and 0 SSH keys that are listed here. No backup is made", tt.want)
 		if strings.Contains(page.text(), "last backup is made first") || strings.Contains(page.text(), "/var/www/a.example,") {
 			t.Errorf("%s: %s", name, page.text())
@@ -536,11 +536,11 @@ func TestTheDeletionOfALostSiteSaysWhatIsLeft(t *testing.T) {
 		p.change(func() { p.list.Places[1].AsksRetention = false })
 	}
 	p.change(func() { p.listFails = true })
-	wantText(t, "not known", p.get(path+"/settings"), "It is not known right now whether there are backups of it")
+	wantText(t, "not known", p.deletion(site), "It is not known right now whether there are backups of it")
 	p.change(func() { p.listFails, p.list.Deleted = false, []api.DeletedSite{deleted} })
 
 	// Root has brought it back meanwhile. What was confirmed was not its deletion.
-	form := p.get(path + "/settings").form(path + "/delete")
+	form := p.deletion(site).form(path + "/delete")
 	form.Set("confirm_domain", "a.example")
 	question := p.submit(path+"/delete", form)
 	wantText(t, "question", question, "only removes it from the panel")
@@ -587,7 +587,7 @@ func TestHowLongBackupsAreKept(t *testing.T) {
 	p.list.Snapshots = []api.BackupSnapshot{{Place: api.BackupLocal, ID: snapID, Time: p.time.Add(-time.Hour)}}
 	last := p.time.AddDate(0, 0, -5)
 	p.list.Deleted = []api.DeletedSite{{Domain: domain("gone.example"), Last: last, Places: []string{api.BackupLocal, api.BackupRemote}, Expires: true}}
-	settings, databases, tab := sitePath(site)+"/settings", sitePath(site)+"/databases", sitePath(site)+"/backups"
+	databases, tab := sitePath(site)+"/databases", sitePath(site)+"/backups"
 	until := func(days int) string { return "kept until " + last.AddDate(0, 0, days).Format("2 Jan 2006") }
 
 	p.change(func() { p.list.Places[1].Keep = api.BackupKeep{Days: 14, Weeks: 8, Months: 1} })
@@ -595,11 +595,11 @@ func TestHowLongBackupsAreKept(t *testing.T) {
 	const beyond = "or longer stays the newest one of each of the last 8 weeks that have one and of the latest month that has one (remote)"
 	wantText(t, "weeks", p.get(tab), "How long they are kept On this server: 14 days Remote: 14 days, then one of each week or month: 8 weeks and 1 month")
 	wantText(t, "weeks", p.databaseQuestion(databases), "as long as that is kept (14 days; f"+beyond+")")
-	wantText(t, "weeks", p.get(settings), "The backup is kept for 14 days. After that, all earlier backups of a.example are deleted together with it, also those of weeks and months and of a server that was lost.")
+	wantText(t, "weeks", p.deletion(site), "The backup is kept for 14 days. After that, all earlier backups of a.example are deleted together with it, also those of weeks and months and of a server that was lost.")
 
 	p.change(func() { p.list.Places[0].Keep.Days = 7 })
 	wantText(t, "days", p.get("/backups"), "On this server: 7 days Remote: 14 days", until(14), "backup retention --days N")
-	wantText(t, "days", p.get(settings), "The backup is kept for at least 7 days.")
+	wantText(t, "days", p.deletion(site), "The backup is kept for at least 7 days.")
 	// What the remote place would delete does not matter while it deletes nothing.
 	p.change(func() { p.list.Places[1].KeepsAll = true })
 	wantText(t, "append-only", p.get(tab), "On this server: 7 days Remote: as long as the storage keeps them. This server deletes nothing there.")
@@ -623,22 +623,22 @@ func TestDeletionTextsAreTrue(t *testing.T) {
 	p := newBackupPanel(t)
 	site := p.activeSite("a.example")
 	p.list.Snapshots = []api.BackupSnapshot{{Place: api.BackupLocal, ID: snapID, Time: p.time.Add(-time.Hour)}}
-	settings, databases := sitePath(site)+"/settings", sitePath(site)+"/databases"
-	wantText(t, "site", p.get(settings), "A last backup is made first", "If that fails, nothing is deleted", "until the site is stopped, may not be in it", "kept for 14 days", "After that, all earlier backups of a.example are deleted together with it", "Until then, the page Backups can bring the site back")
+	databases := sitePath(site) + "/databases"
+	wantText(t, "site", p.deletion(site), "A last backup is made first", "If that fails, nothing is deleted", "until the site is stopped, may not be in it", "kept for 14 days", "After that, all earlier backups of a.example are deleted together with it", "Until then, the page Backups can bring the site back")
 	wantText(t, "database", p.databaseQuestion(databases), "at the last backup of the site, from "+backupTime(p.list.Snapshots[0].Time))
-	for name, page := range map[string]response{"site": p.get(settings), "database": p.databaseQuestion(databases)} {
+	for name, page := range map[string]response{"site": p.deletion(site), "database": p.databaseQuestion(databases)} {
 		if text := page.text(); strings.Contains(text, "cannot be undone") {
 			t.Errorf("%s: %s", name, text)
 		}
 	}
 	p.change(func() { p.list.Places[1].KeepsAll = true })
-	wantText(t, "append-only", p.get(settings), "at least 14 days", "In the remote place, this server deletes nothing")
+	wantText(t, "append-only", p.deletion(site), "at least 14 days", "In the remote place, this server deletes nothing")
 	wantText(t, "append-only", p.databaseQuestion(databases), "at least 14 days")
 	wantText(t, "append-only", p.get(sitePath(site)+"/backups"), "On this server: 14 days Remote: as long as")
 	p.change(func() { p.list.Snapshots = nil })
 	wantText(t, "a database without a backup", p.databaseQuestion(databases), "There is no backup of this site, so this cannot be undone")
 	p.change(func() { p.list = api.BackupList{} })
-	wantText(t, "without backups", p.get(settings), "sudo simple-panel setup")
+	wantText(t, "without backups", p.deletion(site), "sudo simple-panel setup")
 }
 
 func TestSitesOfTheServerAreImported(t *testing.T) {

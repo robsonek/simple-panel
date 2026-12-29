@@ -214,6 +214,12 @@ func (p *panel) agree(question response) response {
 	panic("a question has a form")
 }
 
+// saved is change for a form that asks without a code what somebody means, and answers that.
+func (p *panel) saved(page response, path string, fields ...string) response {
+	p.t.Helper()
+	return p.agree(p.change(page, path, fields...))
+}
+
 // set brings the site to this network, in the panel and on the server.
 func (p *networkPanel) set(network api.NetworkSpec) {
 	p.t.Helper()
@@ -1173,7 +1179,7 @@ func TestOtherChangesKeepTheNetwork(t *testing.T) {
 		}
 		p.done()
 	}
-	p.change(p.get(site+"/settings"), site+"/settings", "enabled", "-")
+	p.saved(p.get(site+"/settings"), site+"/settings", "enabled", "-")
 	p.done()
 	wantText(t, "disabled", p.get(p.path), "The site is disabled. This still counts for its SSH sessions.", "Closed This site")
 }
@@ -1374,7 +1380,7 @@ func TestQuestionsNameWhatElseTheJobChanges(t *testing.T) {
 		"PHP": {func(p *networkPanel) { p.applied.Kind, p.applied.Proxy, p.applied.PHP = api.KindPHP, nil, &php },
 			[]string{all, "It becomes Reverse proxy instead of PHP application.", "are passed on to " + sent + "."}, "Replaced:"},
 		"disabled":                 {func(p *networkPanel) { p.applied.Enabled = false }, []string{all, "It is enabled: visitors reach it again"}, others},
-		"another name":             {func(p *networkPanel) { p.applied.Aliases = []ident.Domain{domain("old.example")} }, []string{all, "Also: it does not answer for old.example any more."}, others},
+		"another name":             {func(p *networkPanel) { p.applied.Aliases = []ident.Domain{domain("old.example")} }, []string{all, "No longer its names: old.example. Whoever opens one of them does not get this site any more."}, others},
 		"something without a text": {func(p *networkPanel) { p.applied.TLS.Mode = api.TLSSelfSigned }, []string{all, others}, "Replaced:"},
 		"more exceptions": {func(p *networkPanel) {
 			p.applied.Network = closedExcept([]string{"25", "26"}, "10.0.0.9/32 80")

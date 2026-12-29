@@ -834,7 +834,7 @@ func TestFormsWithACodeTakeAPasskey(t *testing.T) {
 			t.Errorf("%s: %d fields for a code, and %d of them in a form", name, all, inForms)
 		}
 	}
-	if found < 5 || exempt != len(takesNoPasskey) {
+	if found < 4 || exempt != len(takesNoPasskey) {
 		t.Errorf("%d forms with both and %d without a passkey: are they written in another way now?", found, exempt)
 	}
 }
@@ -871,7 +871,7 @@ func TestPagesWithACodeOfferAPasskey(t *testing.T) {
 			}
 		}
 	}
-	if pages < 20 || found < 4 {
+	if pages < 20 || found < 3 {
 		t.Errorf("%d pages, %d forms with both", pages, found)
 	}
 }

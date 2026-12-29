@@ -166,7 +166,7 @@ func checkNewSites(t *testing.T, b *browser, says func(when, address string, wor
 	t.Helper()
 	const recommendation = "1 site reaches everything on this server"
 	says("an open site is a recommendation", "/", recommendation)
-	says("the form", "/sites/new", "The network of the site is closed: it reaches the internet")
+	says("the form", "/sites/new", "Its network is closed: it reaches the internet")
 	create := func(domain string) url.Values {
 		return url.Values{"domain": {domain}, "kind": {"php"}, "php": {"8.4"}, "public_dir": {"public"}}
 	}

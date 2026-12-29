@@ -202,7 +202,7 @@ func applicationNote(spec api.SiteSpec) string {
 	if spec.Proxy == nil {
 		return ""
 	}
-	return " That is about the SSH sessions and cron jobs of the site. The application behind it, at " + spec.Proxy.String() + ", is no part of the site: nothing here restricts it, and it reaches what it reached before."
+	return " " + inQuestion(texts.Of("sites_network.ask_application", "target", spec.Proxy))
 }
 
 // ownTarget returns the addresses and the port at which a site reaches the target of its requests without an exception when its
@@ -570,11 +570,7 @@ func differences(now, sent api.SiteSpec) (lines []string) {
 	if now.Proxy != nil && !sameTarget(now.Proxy, sent.Proxy) {
 		lines = append(lines, point(texts.Of("sites_network.ask_also_replaced", "target", now.Proxy)))
 	}
-	lines = append(lines, siteOpens(now, sent)...)
-	if text := otherChanges(now, sent); text != "" {
-		lines = append(lines, "- Also: "+text+".")
-	}
-	return lines
+	return slices.Concat(lines, siteOpens(now, sent), otherChanges(now, sent))
 }
 
 // alongside asks the server for that. Whoever has asked about ports in this request has done so before.
