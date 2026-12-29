@@ -635,7 +635,7 @@ func (s *server) changePHP(w http.ResponseWriter, r *http.Request) error {
 		return s.renderPHPTab(w, r, http.StatusOK, site, texts.Of("sites_php.asks_first"), settings)
 	}
 	title := "Change the PHP limits of " + site.Spec.Domain.String()
-	changed, err := s.updateSettings(r, site, func(spec *api.SiteSpec) {
+	changed, err := s.updateSite(r, site, func(spec *api.SiteSpec) {
 		for _, l := range phpLimits {
 			*l.value(spec.PHP) = *l.value(&limits)
 		}

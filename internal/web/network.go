@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -334,15 +333,10 @@ func inQuestion(sentences ...texts.Text) string {
 
 func point(sentences ...texts.Text) string { return "- " + inQuestion(sentences...) }
 
-// networkOpens says what these settings give to a site in the network that the server refuses it now, or may refuse it, or
-// returns "". Whoever sends them needs a code for that, also if it was given for them once: what the server has instead can
+// opensInNetwork says what these settings give to a site in the network that the server refuses it now, or may refuse it, or
+// nothing. Whoever sends them needs a code for that, also if it was given for them once: what the server has instead can
 // have come from somebody who wanted it closed. What is not known is not taken for open. A site that the server certainly
 // does not have loses nothing.
-func (s *server) networkOpens(ctx context.Context, site store.Site, after api.SiteSpec) string {
-	return inQuestion(s.opensInNetwork(ctx, site, after)...)
-}
-
-// opensInNetwork has the sentences of networkOpens, or none.
 func (s *server) opensInNetwork(ctx context.Context, site store.Site, after api.SiteSpec) []texts.Text {
 	gives := exceptionNames(after.Network)
 	// With nothing else before, for the case that nobody can say.
@@ -407,38 +401,6 @@ func applicationName(spec api.SiteSpec) string {
 func notRestricted(spec api.SiteSpec) string {
 	return point(texts.Of("sites_network.ask_not_restricted", "target", spec.Proxy))
 }
-
-// prepareSettings is for a form that sends all settings of a site, and that needs no code for its own sake.
-func (s *server) prepareSettings(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
-	site, err := s.siteOf(r)
-	if err != nil {
-		return "", false, err
-	}
-	if versionOf(r) != site.Version() || site.Status() == store.SiteWorking || s.lockReason(r.Context(), site) != "" {
-		visitOf(r).unasked = true
-		return "", true, nil // the form does nothing then, and says why
-	}
-	opens := s.networkOpens(r.Context(), site, site.Spec)
-	if opens == "" {
-		return "", true, nil
-	}
-	return "This brings the server to all settings of " + site.Spec.Domain.String() + " in the panel, also those of its network.\n" + opens, true, nil
-}
-
-// updateSettings is store.UpdateSite for a form with prepareSettings. If that has not looked at what the settings open,
-// because the form could not be used, nothing is changed, although it could be a moment later.
-func (s *server) updateSettings(r *http.Request, site store.Site, change func(*api.SiteSpec), title string) (store.Site, error) {
-	if visitOf(r).unasked {
-		if versionOf(r) != site.Version() {
-			return store.Site{}, store.ErrSiteChanged
-		}
-		return store.Site{}, store.ErrSiteBusy
-	}
-	return s.Store.UpdateSite(r.Context(), site.ID, versionOf(r), change, title, visitOf(r).session.UserID, time.Now())
-}
-
-// opensNetworkFirst answers a form that cannot name what it would open, because it says itself what it does.
-var opensNetworkFirst = texts.Of("common.opens_network_first")
 
 func sameNetwork(a, b api.NetworkSpec) bool {
 	return a.Closed == b.Closed && slices.Equal(a.Texts(), b.Texts())
@@ -706,6 +668,15 @@ func (s *server) networkToChange(w http.ResponseWriter, r *http.Request, plan ne
 			lines = append(lines, point(append([]texts.Text{texts.Of("sites_network.ask_also_opens")}, opens...)...))
 		}
 	}
+	after := withNetwork(site.Spec, change.After)
+	if opens := s.opensForVisitors(r.Context(), site, after, nil, func(*api.SiteSpec) {}); len(opens) > 0 {
+		change.Opens = true
+		for _, line := range opens {
+			if !slices.Contains(lines, line) {
+				lines = append(lines, line)
+			}
+		}
+	}
 	change.Question = strings.Join(lines, "\n")
 	return site, change, true, nil
 }
@@ -732,8 +703,7 @@ func (s *server) changeNetwork(plan networkPlan) handler {
 		if change.Opens && !visitOf(r).needsCode { // since a moment ago
 			return s.renderNetwork(w, r, http.StatusConflict, site, networkChanged, readNetworkTab(r.PostForm))
 		}
-		changed, err := s.Store.UpdateSite(r.Context(), site.ID, versionOf(r), func(spec *api.SiteSpec) { spec.Network = change.After },
-			change.Title, visitOf(r).session.UserID, time.Now())
+		changed, err := s.updateSite(r, site, func(spec *api.SiteSpec) { spec.Network = change.After }, change.Title)
 		if errors.Is(err, store.ErrSiteChanged) { // a moment ago
 			if site, err = s.siteOf(r); err != nil {
 				return err

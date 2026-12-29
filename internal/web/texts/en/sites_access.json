@@ -104,8 +104,6 @@
   "changed_removal": "This site was changed meanwhile, so nothing was done. This is its current state.",
   "busy": "A job of this site has not ended yet, so nothing was saved. Send the form again once it has.",
   "busy_password": "A job of this site has not ended yet, so nothing was saved. Send the form again once it has. Enter the password again.",
-  "also_opens": "Nothing was done yet, because this also opens something else, or it is not known whether it does. Read below what that is.",
-  "also_opens_again": "If you want that together with the password, enter the password and a new code again.",
   "not_hashed": "The server agent could not hash the password, so nothing was changed. Enter it again in a moment.",
   "no_password": "This site has no password.",
 

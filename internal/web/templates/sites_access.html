@@ -37,14 +37,7 @@
         <fieldset{{if $disabled}} disabled{{end}}>
           {{template "site-version" .}}
           <p>{{if $auth}}{{text "sites_access.then_only" "site" .Spec.Domain}}{{else}}{{text "sites_access.then_nobody" "site" .Spec.Domain}}{{end}}</p>
-          {{with $tab.PasswordOpens -}}
-          <div class="alert alert-warning" role="status" data-question>
-            {{range .}}<p>{{.}}</p>
-            {{end -}}
-            <p class="mb-0">{{text "sites_access.also_opens_again"}}</p>
-          </div>
-          <input type="hidden" name="{{readField}}" value="{{$tab.PasswordRead}}">
-          {{- end}}
+          {{template "also-opens" (args "lines" $tab.PasswordOpens "read" $tab.PasswordRead)}}
           {{template "field" (args "name" "user" "label" (text "sites_access.user") "value" $tab.User "maxlength" 64 "autocomplete" "off" "error" $tab.PasswordError.user)}}
           {{if $auth -}}
           {{template "field" (args "name" "password" "label" (text "sites_access.new_password") "password" true "maxlength" 128 "autocomplete" "new-password" "optional" true "error" $tab.PasswordError.password
