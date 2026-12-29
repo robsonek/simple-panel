@@ -12,7 +12,9 @@ The page **PHP** and the tab **PHP** of a site say until when a version gets sec
 
 Cron jobs, programs and SSH sessions use the version of the site, too.
 
-**Remove** takes a version off the server, if no site uses it. **Repair** is there if packages of a version are missing or half installed.
+**Remove** takes a version off the server. The button is only there if no site uses the version. **Not supported any more** and **Support ends soon** stand beside versions that get no security fixes any more, or for less than three months, and older ones that nobody uses are folded at the end of **Available**.
+
+What has to be done is at the top of the page: **Repair** if packages of a version are missing or half installed, and **Install** if a site is set to a version that the server does not have, for example because somebody has removed it there. PHP of such a site cannot start without it.
 
 ## Limits of a site
 
@@ -41,11 +43,19 @@ After a change of the limits, requests that PHP is answering have up to 10 secon
 
 ## Extensions
 
-Each version has what WordPress and Laravel need. The page **PHP** lists some more under **Extensions**, and says what each of them is for. Choose one beside the version, and then **Add**. All sites with this version get it, also in their cron jobs, programs and SSH sessions, and their PHP is restarted for that.
+Each version has what WordPress and Laravel need. On the page **PHP**, the line with the number of extensions below a version unfolds. It lists those that you can add, with what each of them is for: choose **Add** beside it. All sites with this version get it, also in their cron jobs, programs and SSH sessions, and their PHP is restarted for that. What PHP always has, such as JSON, OpenSSL and PDO, is not in the list. A version that is installed later begins without what you have added to another one.
 
-Think twice about imagick if a site accepts uploads: it reads hundreds of formats, and security holes are found in it again and again.
+Think twice about imagick if a site accepts uploads: it reads hundreds of formats, and security holes are found in it again and again. It is worse if Ghostscript is on the server, because ImageMagick runs it for PDF files. The line has an orange dot if a version has imagick and the server has Ghostscript.
 
-Others can only be installed on the server. This is for YAML and PHP 8.5:
+If the page says that not all sites use the extensions of their version yet, restart the PHP of those that it names, on the page **Server** under **Services**.
+
+Others can only be installed on the server. This lists all that there are for PHP 8.5:
+
+```sh
+apt-cache search --names-only '^php8.5-'
+```
+
+And this installs YAML for it:
 
 ```sh
 sudo apt install php8.5-yaml

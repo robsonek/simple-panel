@@ -260,7 +260,7 @@ var shown = map[string][2]string{
 	"firewall":          {"firewall.html", "Ports of the server"},
 	"job":               {"jobs-1.html", "Times are in UTC."},
 	"jobs":              {"jobs.html", "Install PHP 8.4"},
-	"php":               {"php.html", "Installed PHP versions, the newest first"},
+	"php":               {"php.html", "A new version begins without the extensions"},
 	"server":            {"server.html", "Automatic updates: on for everything"},
 	"server_disk":       {"server-disk.html", "Making room"},
 	"sites_access":      {"sites-1-access.html", "These cannot open the site"},

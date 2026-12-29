@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/html"
+
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
@@ -32,6 +34,7 @@ func phpPanel(t *testing.T) *panel {
 				list.Versions = append(list.Versions, version(v))
 			}
 			list.Extensions = map[string][]string{"8.5": {"mysql", "sqlite3"}, "8.4": {"imagick", "mysql"}}
+			list.Outdated = map[string][]string{}
 			return list, nil
 		case api.OpServerStatus:
 			return api.ServerStatus{MemoryMB: 1967}, nil
@@ -43,25 +46,36 @@ func phpPanel(t *testing.T) *panel {
 	return p
 }
 
-// row returns the text of the table row of a PHP version, or "".
-func (r response) row(version string) string {
+// row returns the text of the row of a PHP version, or "".
+func (r response) row(version string) string { return r.element("php-" + version).text() }
+
+// element returns the element with this ID alone, or an empty one.
+func (r response) element(id string) response {
 	for n := range r.nodes() {
-		if n.Data == "tr" && attr(n, "id") == "php-"+version {
+		if attr(n, "id") == id {
 			var b strings.Builder
-			for c := range n.Descendants() {
-				if c.Type == 1 { // text
-					b.WriteString(c.Data + " ")
-				}
+			if err := html.Render(&b, n); err != nil {
+				panic(err)
 			}
-			return strings.TrimSpace(spaces.ReplaceAllString(b.String(), " "))
+			return response{Response: r.Response, body: b.String()}
 		}
 	}
-	return ""
+	return response{Response: r.Response}
 }
 
 // WordPress asks for extensions that are not there.
 func TestThePHPPageNamesTheExtensions(t *testing.T) {
-	wantText(t, "extensions", phpPanel(t).get("/php"), "PHP 8.5 mysql, sqlite3", "PHP 8.4 imagick, mysql", "PHP 8.1 Not known", "Ghostscript", "sudo apt install php8.5-yaml", "apt-cache search --names-only '^php8.5-'", "restart the PHP of the sites")
+	page := phpPanel(t).get("/php")
+	wantText(t, "PHP 8.5", page.element("php-8.5"), "2 extensions", "apcu Keeps data", "Also there: mysql and sqlite3.", "All others can only be installed on the server. How to do that")
+	wantText(t, "PHP 8.4", page.element("php-8.4"), "2 extensions", "imagick Added Edits images", "Also there: mysql.")
+	if !strings.Contains(page.body, `href="/docs/php#extensions"`) {
+		t.Error("no way to those that the panel cannot add")
+	}
+	// What is not known is not in the fold, and nothing can be changed.
+	unknown := page.element("php-8.1")
+	if wantText(t, "PHP 8.1", unknown, "Its extensions are not known."); strings.Contains(unknown.body, "<details") || strings.Contains(unknown.body, "/php/extensions/") {
+		t.Errorf("%s", unknown.body)
+	}
 }
 
 func TestPHPPage(t *testing.T) {
@@ -74,12 +88,12 @@ func TestPHPPage(t *testing.T) {
 		t.Fatalf("%d %s", page.StatusCode, page.text())
 	}
 	for v, want := range map[string][]string{
-		"8.1": {"Ended on 31 Dec 2025", "no security fixes", "old.example", "cannot be removed"},
-		"8.2": {"Ends on 31 Dec 2026, in less than three months", "Remove"},
-		"8.4": {"Until 31 Dec 2028", "a.example", "b.example", "cannot be removed"},
-		"8.5": {"Until 31 Dec 2029", "Remove"},
-		"8.3": {"Until 31 Dec 2027", "Install"},
-		"7.4": {"Ended on 28 Nov 2022", "Install"},
+		"8.1": {"PHP 8.1 Not supported any more No security fixes since 31 Dec 2025 , old.example Choose a newer version on the tab Settings of this site."},
+		"8.2": {"PHP 8.2 Support ends soon Security fixes end on 31 Dec 2026 , No sites", "Remove : PHP 8.2"},
+		"8.4": {"PHP 8.4 Security fixes until 31 Dec 2028 , a.example , b.example 2 extensions"},
+		"8.5": {"PHP 8.5 Security fixes until 31 Dec 2029 , No sites", "Remove : PHP 8.5"},
+		"8.3": {"PHP 8.3 Security fixes until 31 Dec 2027 , No sites Install : PHP 8.3"},
+		"7.4": {"PHP 7.4 No security fixes since 28 Nov 2022 , No sites Install : PHP 7.4"},
 	} {
 		for _, w := range want {
 			if !strings.Contains(page.row(v), w) {
@@ -87,7 +101,7 @@ func TestPHPPage(t *testing.T) {
 			}
 		}
 	}
-	for v, not := range map[string]string{"8.4": "three months", "8.5": "Install", "8.3": "Remove", "8.2": "Ended"} {
+	for v, not := range map[string]string{"8.4": "Remove : PHP", "8.1": "Remove : PHP", "8.5": "Install", "8.3": "Remove", "8.2": "Choose a newer"} {
 		if strings.Contains(page.row(v), not) {
 			t.Errorf("row of %s: %q has %q", v, page.row(v), not)
 		}
@@ -96,6 +110,9 @@ func TestPHPPage(t *testing.T) {
 		if !strings.Contains(page.body, `action="`+action+`"`) || !strings.Contains(page.body, `value="`+v+`"`) {
 			t.Errorf("no form %s for %s", action, v)
 		}
+	}
+	if text := page.text(); !strings.Contains(text, "2 versions without security fixes PHP 8.0") || strings.Contains(page.body, "alert") || strings.Contains(text, "not known whether") {
+		t.Errorf("%s", text)
 	}
 	if polled(page) != "" || strings.Contains(page.body, "/php/wait") {
 		t.Error("the page waits although nothing is going on")
@@ -127,8 +144,14 @@ func TestInstallAndRemovePHP(t *testing.T) {
 	// The page says that it runs, waits for it and does not offer it again.
 	page := p.get("/php")
 	wantText(t, "while it runs", page, "Install PHP 8.3", "Show progress")
-	if strings.Contains(page.row("8.3"), "Install PHP") || !strings.Contains(page.row("8.3"), "Installing") {
-		t.Errorf("row %q", page.row("8.3"))
+	if row := page.row("8.3"); strings.Contains(row, "Install :") || !strings.Contains(row, "PHP 8.3 A job waits Security") {
+		t.Errorf("row %q", row)
+	}
+	if _, err := p.startOldest(); err != nil {
+		t.Fatal(err)
+	}
+	if row := p.get("/php").row("8.3"); !strings.Contains(row, "PHP 8.3 Installing Security") {
+		t.Errorf("row %q", row)
 	}
 	wait := fmt.Sprintf("/php/wait?job=%d", job.ID)
 	if !strings.Contains(page.body, `hx-get="`+wait+`"`) {
@@ -142,7 +165,9 @@ func TestInstallAndRemovePHP(t *testing.T) {
 			t.Errorf("a second job: %d %s", res.StatusCode, res.text())
 		}
 	}
-	p.finish(store.JobSucceeded, "")
+	if err := p.Store.FinishJob(t.Context(), job.ID, store.JobSucceeded, "", p.time); err != nil {
+		t.Fatal(err)
+	}
 	if res := p.get(wait, "HX-Request", "true"); res.Header.Get("HX-Refresh") != "true" {
 		t.Errorf("after the end: %d %v", res.StatusCode, res.Header)
 	}
@@ -176,7 +201,12 @@ func TestInstallAndRemovePHP(t *testing.T) {
 		t.Fatalf("%d %+v", res.StatusCode, job)
 	}
 	p.wantAudit(fmt.Sprintf("admin | php.remove | Remove PHP 8.5 | %s | queued as job %d", clientIP, job.ID))
-	wantText(t, "while it runs", p.get("/php"), "Removing")
+	if _, err := p.startOldest(); err != nil {
+		t.Fatal(err)
+	}
+	if row := p.get("/php").row("8.5"); !strings.Contains(row, "PHP 8.5 Removing Security") || strings.Contains(row, "Remove :") {
+		t.Errorf("row %q", row)
+	}
 }
 
 func TestPHPTab(t *testing.T) {
@@ -353,9 +383,12 @@ func TestRepairPHP(t *testing.T) {
 	})
 	page := p.get("/php")
 	for v, repair := range map[string]bool{"8.3": true, "8.4": true, "8.5": false} {
-		if got := strings.Contains(page.row(v), "Repair PHP"); got != repair {
-			t.Errorf("row of %s: %q", v, page.row(v))
+		if got := strings.Contains(page.text(), "PHP "+v+" is not complete. Packages are missing or half installed. Repair : PHP "+v); got != repair || strings.Contains(page.row(v), "Not complete") != repair {
+			t.Errorf("%s: %s", v, page.text())
 		}
+	}
+	if form := page.form("/php/install"); !slices.Equal(form["repair"], []string{"1", "1"}) || !slices.Contains(form["php"], "8.4") || strings.Contains(page.row("8.3"), "Install :") || strings.Contains(page.row("8.4"), "/php/extensions/") {
+		t.Errorf("%v %s", form, page.text())
 	}
 	res := p.post("/php/install", "php", "8.4", "repair", "1")
 	jobs, err := p.Store.RecentJobs(t.Context(), 1)
@@ -414,29 +447,27 @@ func TestPHPExtensions(t *testing.T) {
 	p.activeSite("other.example", "php", "8.5")
 	page := p.get("/php")
 	// 8.4 has imagick, and what is known of 8.1 is not enough to change anything.
-	add := map[string]string{}
-	for n := range page.nodes() {
-		if n.Data == "select" && attr(n, "name") == "extension" {
-			var options []string
-			for c := range n.Descendants() {
-				if c.Data == "option" {
-					options = append(options, attr(c, "value"))
+	changes := func(page response) map[string]string {
+		found := map[string]string{}
+		for _, what := range []string{"add", "remove"} {
+			for form := range page.forms("/php/extensions/" + what) {
+				fields := map[string]string{}
+				for n := range form.Descendants() {
+					fields[attr(n, "name")] = attr(n, "value")
 				}
+				found[fields["php"]+" "+what] = strings.TrimSpace(found[fields["php"]+" "+what] + " " + fields["extension"])
 			}
-			add[attr(n, "id")] = strings.Join(options, " ")
 		}
+		return found
 	}
-	if want := map[string]string{"extension-8.5": "apcu gmp imagick ldap mongodb pgsql soap", "extension-8.4": "apcu gmp ldap mongodb pgsql soap"}; !reflect.DeepEqual(add, want) {
-		t.Errorf("to add: %v", add)
+	if got, want := changes(page), map[string]string{"8.5 add": "apcu gmp imagick ldap mongodb pgsql soap", "8.4 add": "apcu gmp ldap mongodb pgsql soap", "8.4 remove": "imagick"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("to change: %v", got)
 	}
-	wantText(t, "page", page, "Remove imagick from PHP 8.4", "ImageMagick", "A version that is installed later begins without them")
-	if strings.Contains(page.text(), "Remove mysql") {
-		t.Error("what every site needs can be removed")
-	}
+	wantText(t, "page", page, "Remove : imagick, PHP 8.4", "Add : soap, PHP 8.5", "A new version begins without the extensions")
 
 	jobs := p.jobs()
 	question := p.post("/php/extensions/add", "php", "8.4", "extension", "soap")
-	wantText(t, "question", question, "Add the extension", "adds the extension soap to PHP 8.4. It talks to web services", "a.example, b.example", "restarted one after the other", "cron jobs, programs and SSH sessions")
+	wantText(t, "question", question, "Add the extension", "adds the extension soap to PHP 8.4. soap: Talks to web services", "SSH sessions: a.example and b.example.", "restarted one after the other", "cron jobs, programs and SSH sessions")
 	if strings.Contains(question.text(), "other.example") || strings.Contains(question.text(), "accept uploads") || p.jobs() != jobs {
 		t.Errorf("%d jobs: %s", p.jobs(), question.text())
 	}
@@ -445,24 +476,29 @@ func TestPHPExtensions(t *testing.T) {
 	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", job.ID)) || job.Op != api.OpPHPExtensionAdd || payload != `{"Version":"8.4","Extension":"soap"}` || job.Title != "Add the extension soap to PHP 8.4" {
 		t.Fatalf("%d %+v %s", res.StatusCode, job, payload)
 	}
+	if _, err := p.startOldest(); err != nil {
+		t.Fatal(err)
+	}
 	page = p.get("/php")
-	wantText(t, "while it runs", page, "Add the extension soap to PHP 8.4", "Show progress")
-	if !strings.Contains(page.row("8.4"), "Changing its extensions") || strings.Contains(page.body, `id="extension-8.4"`) || !strings.Contains(page.body, `id="extension-8.5"`) {
-		t.Errorf("%s", page.text())
+	wantText(t, "while it runs", page, "Add the extension soap to PHP 8.4: this job has not ended yet. Show progress", "PHP 8.4 Changing its extensions")
+	if got := changes(page); len(got) != 1 || got["8.5 add"] == "" {
+		t.Errorf("to change: %v", got)
 	}
 	for _, path := range []string{"/php/extensions/add", "/php/extensions/remove", "/php/install"} {
 		if res := p.post(path, "php", "8.4", "extension", "gmp"); res.StatusCode != 409 || !strings.Contains(res.text(), "has not ended yet") {
 			t.Errorf("%s, a second job: %d", path, res.StatusCode)
 		}
 	}
-	p.finish(store.JobSucceeded, "")
+	if err := p.Store.FinishJob(t.Context(), job.ID, store.JobSucceeded, "", p.time); err != nil {
+		t.Fatal(err)
+	}
 	wantText(t, "job", p.get(fmt.Sprintf("/jobs/%d", job.ID)), "Go to the page PHP")
 
 	wantText(t, "what uploads mean", p.post("/php/extensions/add", "php", "8.5", "extension", "imagick"), "other.example", "accepts uploads", "PDF")
 	wantText(t, "without sites", p.post("/php/extensions/add", "php", "8.2", "extension", "gmp"), "No site uses PHP 8.2 right now")
 
 	question = p.post("/php/extensions/remove", "php", "8.4", "extension", "imagick")
-	wantText(t, "removal", question, "Remove the extension", "removes the extension imagick from PHP 8.4", "a.example, b.example", "lose it", "show errors")
+	wantText(t, "removal", question, "Remove the extension", "removes the extension imagick from PHP 8.4", "from then on: a.example and b.example.", "lose it", "show errors")
 	p.confirm(question)
 	if job, payload := lastJobOf(t, p); job.Op != api.OpPHPExtensionRemove || payload != `{"Version":"8.4","Extension":"imagick"}` || job.Title != "Remove the extension imagick from PHP 8.4" {
 		t.Errorf("%+v %s", job, payload)
@@ -489,8 +525,8 @@ func lastJobOf(t *testing.T, p *panel) (store.Job, string) {
 // Each one says what it is for.
 func TestEveryExtensionIsDescribed(t *testing.T) {
 	for _, extension := range ident.PHPExtensions() {
-		if text := aboutExtension[extension.String()]; !strings.HasSuffix(text.For, ".") {
-			t.Errorf("%s: %q", extension, text.For)
+		if text := texts.InEnglish(aboutExtension[extension.String()]); !strings.HasSuffix(text, ".") {
+			t.Errorf("%s: %q", extension, text)
 		}
 	}
 	if len(aboutExtension) != len(ident.PHPExtensions()) {
@@ -517,20 +553,6 @@ func phpServer(t *testing.T, list *api.PHPList) *panel {
 	return p
 }
 
-func TestTheExamplesAreAboutThisServer(t *testing.T) {
-	page := phpServer(t, &api.PHPList{Versions: []ident.PHPVersion{version("8.6")}, Extensions: map[string][]string{"8.6": {"mysql"}}}).get("/php")
-	wantText(t, "PHP 8.6 only", page, "sudo apt install php8.6-yaml")
-	for n := range page.nodes() {
-		if n.Data == "section" && attr(n, "aria-labelledby") == "extensions-title" {
-			for c := range n.Descendants() {
-				if strings.Contains(c.Data, "8.4") || strings.Contains(c.Data, "8.5") {
-					t.Errorf("another version: %q", c.Data)
-				}
-			}
-		}
-	}
-}
-
 func TestWhatPeopleHaveToKnowAboutGhostscript(t *testing.T) {
 	list := &api.PHPList{Versions: []ident.PHPVersion{version("8.6")}, Extensions: map[string][]string{"8.6": {"mysql"}}}
 	p := phpServer(t, list)
@@ -543,12 +565,17 @@ func TestWhatPeopleHaveToKnowAboutGhostscript(t *testing.T) {
 		p.mu.Lock() // the agent of the test answers with it
 		list.Ghostscript = tt.there
 		p.mu.Unlock()
-		for name, res := range map[string]response{"page": p.get("/php"), "question": add()} {
-			if text := res.text(); !strings.Contains(text, tt.want) || strings.Contains(text, tt.not) {
-				t.Errorf("%v, %s: %s", tt.there, name, text)
-			}
+		if text := add().text(); !strings.Contains(text, tt.want) || strings.Contains(text, tt.not) {
+			t.Errorf("%v: %s", tt.there, text)
+		}
+		if row := p.get("/php").row("8.6"); strings.Contains(row, with) != tt.there || strings.Contains(row, "Warning: 1 extension") {
+			t.Errorf("%v: %s", tt.there, row)
 		}
 	}
+	p.mu.Lock()
+	list.Extensions["8.6"] = []string{"imagick"}
+	p.mu.Unlock()
+	wantText(t, "a version that has it", p.get("/php").element("php-8.6"), "Warning: 1 extension : PHP 8.6")
 	p = phpServer(t, nil)
 	if res := add(); res.StatusCode != 503 {
 		t.Errorf("not known: %d %s", res.StatusCode, res.text())
@@ -562,7 +589,7 @@ func TestSitesThatHaveNotStartedAgain(t *testing.T) {
 	list := &api.PHPList{Versions: []ident.PHPVersion{version("8.4"), version("8.6")}, Extensions: map[string][]string{"8.6": {"soap"}, "8.4": {"soap"}},
 		Outdated: map[string][]string{"8.6": {"a.example", "b.example"}}}
 	p := phpServer(t, list)
-	const text = "Not all sites with PHP 8.6 use its extensions yet: a.example, b.example."
+	const text = "Not all sites with PHP 8.6 use its extensions yet: a.example and b.example."
 	wantText(t, "page", p.get("/php"), text, "Restart their PHP on the page Server")
 	if strings.Contains(p.get("/php").text(), "sites with PHP 8.4 use") {
 		t.Error("the other version")
