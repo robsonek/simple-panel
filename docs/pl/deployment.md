@@ -113,7 +113,7 @@ vendor/bin/dep rollback
 vendor/bin/dep rollback -o rollback_candidate=3
 ```
 
-Cofnięcie wydania nie cofa tego, co wdrożenie zmieniło w bazie danych. Jeśli stary kod nie może z tym działać, [przywróć też bazy danych](backups.md#restoring-a-site) z kopii zapasowej. Przepada wtedy to, co odwiedzający zrobili od czasu tej kopii.
+Cofnięcie wydania nie cofa tego, co wdrożenie zmieniło w bazie danych. Jeśli stary kod nie może z tym działać, [przywróć też bazy danych](backups.md#restoring-a-site) z kopii zapasowej. Przepada wtedy to, co odwiedzający zrobili od utworzenia tej kopii.
 
 ## Dlaczego przeładowanie jest na końcu
 
@@ -124,7 +124,7 @@ PHP trzyma kod każdego pliku w pamięci. Każde wydanie ma nowe pliki, a te z w
 - **Żądania, na które PHP właśnie odpowiada, mają najwyżej 10 sekund na zakończenie.** Nowe czekają do tego czasu. To, co trwa dłużej, zostaje przerwane.
 - **Te żądania używają jeszcze poprzedniego wydania.** Zachowuj więc co najmniej dwa wydania. Przykład zachowuje pięć.
 - **Witryna z dużym ruchem może na niektóre żądania odpowiedzieć błędem.** Czekać może 128 żądań. Przy ponad około 13 na sekundę do PHP to nie wystarczy, jeśli akurat wtedy jedno żądanie potrzebuje pełnych 10 sekund.
-- **Jeśli ktoś ręcznie zmienił konfigurację PHP tej witryny,** trwające żądania mogą zostać przerwane od razu. Czy tak jest, mówi zakładka **Przegląd**, a **Zastosuj ponownie ustawienia** to kończy: panel zapisuje swoją konfigurację, a ręczne zmiany przepadają.
+- **Jeśli ktoś ręcznie zmienił konfigurację PHP tej witryny,** trwające żądania mogą zostać przerwane od razu. Czy tak jest, mówi zakładka **Przegląd**, a **Zastosuj ponownie ustawienia** to kończy. Ręczne zmiany wtedy przepadają i nie zostaje żadna ich kopia.
 - **Programy najpierw kończą swoje zadanie.** Wdrożenie na to nie czeka. Worker, który pracuje nad dziesięciominutowym zadaniem, kończy je z poprzednim wydaniem, a potem uruchamia się ponownie z najnowszym, także po trzech wdrożeniach w tym czasie. Jeśli Twoje zadania trwają tak długo, zachowuj dość wydań, żeby nie zniknęło to, którego worker jeszcze używa.
 - **Niektóre programy mogą działać dalej.** Program, który nie ma zaznaczonego **Uruchamiaj ponownie, gdy pojawi się nowy kod**, [nie ma nic wspólnego z projektem](programs.md#a-program-that-deployments-leave-alone) i `simple-panel site reload` go nie rusza. Program [wstrzymany](#a-deployment-that-has-to-stop-the-queue) pozostaje wstrzymany, a `simple-panel site reload` wymienia go w osobnym wierszu.
 - **Dotyczy to tylko PHP i programów.** Polecenie nie czyści pamięci podręcznej projektu i nie kończy zadań crona.

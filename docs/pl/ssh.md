@@ -67,7 +67,7 @@ Pliki do witryny kopiuj jako użytkownik tej witryny. Jeśli skopiuje je adminis
 
 Komunikat „The SSH server may not have read its configuration for sites” na zakładce **SSH** znaczy, że panel nie ma pewności, czy serwer SSH oddziela witryny od siebie. Dopóki jej nie ma, nikogo nie wpuszcza do witryny, a otwarte sesje witryn się kończą. Same witryny działają dalej, tak samo jak Twój własny dostęp jako administratora. Przez cały ten czas pulpit pokazuje „Nikt nie może zalogować się przez SSH do witryny” i jej nazwę.
 
-Może się to zdarzyć przy aktualizacji z wersji 0.4 lub wcześniejszej, bo tamte nie sprawdzały tego dość dokładnie. Jeśli panel nie ma wtedy pewności, każe serwerowi SSH jeszcze raz wczytać pliki, chyba że mogłoby to odciąć Ci dostęp albo to nie działa. Zakładka mówi wtedy, co stoi na przeszkodzie:
+Może się to zdarzyć przy aktualizacji z wersji 0.4 lub wcześniejszej, bo tamte nie sprawdzały tego dość dokładnie. Jeśli panel nie ma wtedy pewności, każe serwerowi SSH jeszcze raz wczytać pliki. Nie robi tego, jeśli mogłoby to odciąć Ci dostęp albo jeśli konfiguracja serwera SSH nie działa. Zakładka mówi wtedy, co stoi na przeszkodzie:
 
 - **Plik serwera SSH został zmieniony, a serwer jeszcze go nie wczytał.** Najczęściej chodzi właśnie o to. Przed aktualizacją pulpit mówi, w starej wersji po angielsku, „Somebody has changed the files of the SSH server, and it has not read them since”: jeśli załatwisz to najpierw, witryny pozostaną otwarte.
 - **Jego konfiguracja nie działa.** `sudo sshd -t` podaje wiersz z błędem. Popraw go.

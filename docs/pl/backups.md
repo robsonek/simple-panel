@@ -71,7 +71,7 @@ Zakładka **Kopie zapasowe** witryny mówi to samo o tej jednej witrynie: **Zapi
 - **Miejsce:** nie da się z nim połączyć, nie udało się tam zapisać żadnej z kilku witryn, zabrakło miejsca, choćby tylko dla jednej witryny, albo nie zapisało się coś z samego panelu. To jest pilne.
 - **Pojedyncze witryny:** jedno ostrzeżenie wymienia je wszystkie, z miejscem i powodem, na przykład tabelą, której nie da się odczytać. Ich wcześniejsze kopie zostają, a następna kopia całości próbuje ponownie. Aby spróbować od razu, wybierz **Zrób kopię teraz** na zakładce **Kopie zapasowe** witryny.
 - **Witryny, które straciły bazę danych:** w MariaDB nie ma już bazy danych, którą panel ma na liście tej witryny. Nowe kopie zawierają wszystko inne, więc to nie jest pilne, ale kolejna próba tego nie naprawi. Przywróć bazy danych z wcześniejszej kopii albo usuń tę bazę w panelu, jeśli nie jest potrzebna.
-- **Witryny, które nigdzie nie mają aktualnej kopii:** to też jest pilne. To, jaka kopia jest aktualna, zależy od tego, jak często powstają kopie, zobacz niżej. Jeśli serwer był wyłączony, ostrzeżenie czeka na kopię, którą serwer wtedy robi.
+- **Witryny, które nigdzie nie mają aktualnej kopii:** to też jest pilne. To, jaka kopia jest aktualna, zależy od tego, jak często powstają kopie, zobacz niżej. Jeśli serwer był przez jakiś czas wyłączony, sam robi potem kopię, a panel czeka na nią, zanim uzna to za pilne, chyba że witryna już wcześniej nie miała aktualnej kopii.
 
 Nowa witryna, która nie ma jeszcze kopii, to nie problem: obejmie ją następna kopia całości. Ostrzeżenie znika, gdy w tym samym miejscu uda się następna kopia witryny, bez względu na to, kto ją zaczął.
 
@@ -177,7 +177,7 @@ Strona **Kopie zapasowe** podaje, gdzie jest obecne. Aby używać innego miejsca
 sudo simple-panel backup forget-remote
 ```
 
-W obu przypadkach w poprzednim miejscu nic nie jest usuwane, a stare kopie nie znikają już stamtąd same. Zachowaj klucz odzyskiwania, dopóki te kopie mogą być potrzebne, a potem usuń je stamtąd samodzielnie. Polecenie mówi, który to klucz i co jeszcze zostało do zrobienia, na przykład usunięcie klucza dostępu u dostawcy. Aby wrócić do tego miejsca, uruchom konfigurację ponownie. Skrypt, który rezygnuje ze zdalnego miejsca, musi podać `--yes`.
+W obu przypadkach w poprzednim miejscu nic nie jest usuwane, a stare kopie nie znikają już stamtąd same. Zachowaj klucz odzyskiwania, dopóki te kopie mogą być potrzebne, a potem usuń je stamtąd samodzielnie. Polecenie mówi, który to klucz i co jeszcze zostało do zrobienia, na przykład usunięcie klucza dostępu u dostawcy. Aby wrócić do tego miejsca, uruchom konfigurację ponownie. W skrypcie dodaj `--yes` do polecenia `backup forget-remote`.
 
 ## Jeśli ktoś przejmie serwer
 

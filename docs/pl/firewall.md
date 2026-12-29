@@ -57,7 +57,7 @@ Porty pod **Spoza Twojej listy** otworzył panel, ale już ich nie zna, na przyk
 
 ## Reguły spoza panelu
 
-Jeśli na serwerze było używane `ufw`, te reguły są pod **Inne reguły**. Panel ich nie rusza. Każda, która kogoś wpuszcza, jest tam razem z tym, kto ma dostęp. Nie używaj obok tej zapory drugiej, takiej jak firewalld albo plik nftables: takie zapory usuwają sobie nawzajem reguły.
+Jeśli na serwerze było używane `ufw`, te reguły są pod **Inne reguły**. Panel ich nie rusza. Każda, która kogoś wpuszcza, jest tam razem z tym, kto ma dostęp. Nie używaj obok `ufw` drugiej zapory, takiej jak firewalld albo plik nftables: takie zapory usuwają sobie nawzajem reguły.
 
 Panel sprawdza reguły `ufw` dla połączeń z tym serwerem. Nie widzi:
 

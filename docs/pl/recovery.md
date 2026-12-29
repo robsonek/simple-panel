@@ -22,7 +22,7 @@ Potrzebujesz klucza odzyskiwania utraconego serwera i danych swojego magazynu: d
 
    - Polecenie pyta o klucz odzyskiwania (recovery key): wpisz klucz **utraconego** serwera. Wielkość liter, spacje i myślniki nie mają znaczenia.
    - Polecenie pyta, czy utworzyć nowe repozytorium (new repository): **przerwij, naciskając Ctrl-C.** W adresie miejsca jest błąd, bo nie ma tam żadnych kopii. Wykonaj polecenie ponownie z właściwym miejscem.
-   - Polecenie informuje, że jakiś serwer zostawił tam blokadę (lock): stary serwer przepadł w trakcie tworzenia kopii. Sprawdź, czy podana nazwa to nazwa starego serwera, i jeśli tak, wpisz `yes`.
+   - Polecenie informuje, że jakiś serwer zostawił tam blokadę (lock), i podaje jego nazwę. Jeśli to stary serwer, przepadł on w trakcie tworzenia kopii: wpisz `yes`. Jeśli to inny, przerwij, naciskając Ctrl-C: albo w adresie miejsca jest błąd, albo tamten serwer też go używa. Dwa serwery nigdy nie mogą dzielić jednego miejsca, więc najpierw wyłącz kopie na tamtym, a potem wykonaj polecenie ponownie. Jeśli blokada jest uszkodzona i nie zawiera nazwy, wpisz `yes` tylko wtedy, gdy żaden inny serwer nie używa tego miejsca.
    - Przy SFTP polecenie pokazuje nowy klucz publiczny. Dodaj go po drugiej stronie.
 
    Na końcu wypisuje znalezione witryny z czasem ich ostatnich kopii.

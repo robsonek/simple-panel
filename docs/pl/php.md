@@ -80,7 +80,12 @@ Aby `mail()` uruchamiało inny program dla wszystkich witryn z tą wersją PHP, 
 echo 'sendmail_path = "/usr/bin/msmtp -t"' | sudo tee /etc/php/8.4/fpm/conf.d/99-mail.ini /etc/php/8.4/cli/conf.d/99-mail.ini
 ```
 
-Panel nie rusza tych plików i uwzględnia je w ciągu sześciu godzin. Do tego czasu strona witryny może mówić, że niektóre jej pliki pochodzą jeszcze z wcześniejszej wersji. Dla witryny, która potrzebuje tego już teraz, wybierz tam **Zastosuj ponownie ustawienia**. W wierszu poleceń witryna może uruchamiać też inne wersje PHP niż własna. Dlatego gdy tylko jedna wersja ma tam inny program, w `/etc/php/VERSION/cli` albo w katalogach `cgi` lub `phpdbg` obok, jeśli są zainstalowane, panel nie rusza `mail()` w wierszu poleceń dla wszystkich wersji, a przy Postfiksie czeka ono bez końca tam, gdzie nic nie jest ustawione. Zapisz wtedy ten plik dla każdej wersji. Ścieżka do `/usr/sbin/sendmail` z innymi opcjami niż `-t` i `-i` też liczy się jako inny program i przy Postfiksie `mail()` czeka z nią bez końca. `sendmail_path` w pliku, który podajesz PHP przez `-c` albo `PHPRC`, się nie liczy: zamiast tego napisz `php -d sendmail_path="..."`. Zrób to samo z PHP, które nie pochodzi z pakietów, na przykład w `/usr/local`: panel nie zna jego ustawień.
+Panel nie rusza tych plików i uwzględnia je w ciągu sześciu godzin. Do tego czasu strona witryny może mówić, że niektóre jej pliki pochodzą jeszcze z wcześniejszej wersji. Dla witryny, która potrzebuje tego już teraz, wybierz tam **Zastosuj ponownie ustawienia**.
+
+- **W wierszu poleceń jedna wersja decyduje o wszystkich,** bo witryna może tam uruchamiać też inne wersje PHP niż własna. Gdy tylko jedna z nich ma inny program w `/etc/php/VERSION/cli` albo w katalogu `cgi` lub `phpdbg` obok, jeśli jest zainstalowany, panel przestaje pilnować `mail()` w wierszu poleceń dla wszystkich wersji. Tam, gdzie nic nie jest ustawione, `mail()` czeka wtedy na Postfiksa bez końca. Zapisz więc drugi z tych plików dla każdej wersji.
+- **Inne opcje niż `-t` i `-i` po `/usr/sbin/sendmail` też liczą się jako inny program,** a przy Postfiksie `mail()` czeka wtedy bez końca.
+- **Plik, który podajesz PHP przez `-c` albo `PHPRC`, o niczym nie decyduje:** `sendmail_path` w nim się nie liczy. Zamiast tego napisz `php -d sendmail_path="..."`.
+- **PHP, które nie pochodzi z pakietów,** na przykład w `/usr/local`, wymaga tego samego `-d`, bo panel nie zna jego ustawień.
 
 ## Jeśli nie można zaktualizować PHP
 

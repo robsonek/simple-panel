@@ -74,7 +74,7 @@ Projekt jest młody. Wiele razy był przeglądany i testowany na prawdziwych mas
 4. Ustaw każdej bazie danych [nowe hasło](databases.md#a-lost-password) i zmień wszystkie inne hasła, które były w plikach witryny.
 5. Zaktualizuj aplikację i jej wtyczki, zanim znów włączysz witrynę. Inaczej włamanie się powtórzy.
 
-Jeśli witryna ma Redisa, przywróć bazy danych, a nie tylko pliki: przywrócenie baz danych opróżnia Redisa, a wtedy kończą się też sesje sprzed włamania.
+Jeśli witryna ma Redisa, przywróć nie tylko pliki, ale też bazy danych: tylko przywrócenie baz danych opróżnia Redisa. Kończą się wtedy sesje sprzed włamania.
 
 Z tej witryny nie można czytać innych. Ale jeśli któraś z nich ma tę samą lukę albo te same hasła, sprawdź ją także.
 

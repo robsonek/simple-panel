@@ -63,7 +63,7 @@ Jeśli któreś z tych poleceń mówi, że program został uruchomiony przed akt
 
 ## Kończenie pracy
 
-Nic z tego, co opisano wyżej, nie przerywa zadania z kolejki w połowie. Program dostaje polecenie, żeby się zakończyć, może dokończyć to, co robi, a potem uruchamia się ponownie z nowymi plikami. W tym czasie panel pokazuje „Kończy pracę” i do kiedy najpóźniej to potrwa. Nic na to nie czeka: wdrożenie kończy się od razu, a po kilku wdrożeniach z rzędu program uruchamia się raz, z najnowszym kodem.
+Ponowne uruchomienie nie przerywa od razu żadnego zadania z kolejki. Program dostaje polecenie, żeby się zakończyć, ale może dokończyć to, co robi, a potem uruchamia się ponownie z nowymi plikami. W tym czasie panel pokazuje „Kończy pracę” i do kiedy najpóźniej to potrwa. Nic na to nie czeka: wdrożenie kończy się od razu, a po kilku wdrożeniach z rzędu program uruchamia się raz, z najnowszym kodem.
 
 Ile to może potrwać, określa pole **Czas na dokończenie pracy (minuty)**. Domyślnie jest to 10, a najwyżej 180. Wpisz więcej, niż potrzebuje Twoje najdłuższe zadanie. To, czego program do tego czasu nie skończy, zostanie przerwane. Program, który już kończy pracę, zachowuje czas, który ma: inny, zapisany w tym momencie, obowiązuje dopiero od następnego razu. Zmień go więc przed wdrożeniem albo ponownym uruchomieniem.
 

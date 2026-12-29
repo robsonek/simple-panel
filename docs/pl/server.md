@@ -78,7 +78,7 @@ Witryny są liczone co sześć godzin, a wcześniej, gdy zajętość dysku mocno
 Każda zmiana na serwerze odbywa się jako operacja. Gdy coś zapiszesz, strona operacji pokazuje postęp i wynik. Możesz opuścić tę stronę: operacja trwa dalej. Strona **Operacje** pokazuje 50 ostatnich.
 
 - **Nie udało się:** komunikat podaje powód. Większość zmian jest wtedy cofana. Gdy usuniesz przyczynę, możesz spróbować ponownie.
-- **Przerwano:** w trakcie operacji panel został uruchomiony ponownie albo stracił kontakt ze swoim agentem. Sprawdź wynik, zanim rozpoczniesz ją jeszcze raz.
+- **Przerwano:** w trakcie operacji panel uruchomił się ponownie albo stracił kontakt ze swoim agentem. Zmiana mogła się wykonać w całości, częściowo albo wcale, więc sprawdź wynik, zanim rozpoczniesz operację jeszcze raz.
 - **W kolejce:** operacja jeszcze się nie zaczęła. Albo najpierw musi się skończyć inna, a strona mówi, która i dlaczego, albo panel nie może połączyć się ze swoim agentem, czyli usługą, która wprowadza zmiany. Jej stan pokaże na serwerze `sudo systemctl status simple-panel-agent`.
 
 W panelu nikt nie może zatrzymać operacji, nawet takiej, która czeka. Bez JavaScriptu załaduj stronę ponownie, aby zobaczyć postęp.
@@ -215,7 +215,7 @@ Serwer sprawdza co 6 godzin i przed każdą instalacją, czy są aktualizacje. S
 
 Wstrzymany pakiet nie jest instalowany: ktoś zablokował go przez `apt-mark hold` albo trzeba by dla niego usunąć inne. Strona go wymienia.
 
-Jeśli chcesz wybrać moment, na przykład dlatego, że aktualizacja MariaDB zatrzymuje bazy danych na kilka sekund, rozwiń **Automatyczne aktualizacje** i wybierz **Wyłącz** obok źródła, z którego pochodzi. Czekają wtedy także jego aktualizacje bezpieczeństwa, dopóki nie zainstalujesz ich na tej stronie. Aktualizacji bezpieczeństwa samego Debiana nie można w panelu wyłączyć.
+Jeśli chcesz wybrać moment, na przykład dlatego, że aktualizacja MariaDB zatrzymuje bazy danych na kilka sekund, rozwiń **Automatyczne aktualizacje** i wybierz **Wyłącz** obok źródła, z którego pochodzi aktualizacja, tutaj MariaDB. Czekają wtedy także aktualizacje bezpieczeństwa z tego źródła, dopóki nie zainstalujesz ich na tej stronie. Aktualizacji bezpieczeństwa samego Debiana nie można w panelu wyłączyć.
 
 Jeśli na serwerze jest repozytorium dodane przez Ciebie, na przykład Dockera, panel nie aktualizuje jego pakietów automatycznie. Gdy coś z niego czeka, strona pokazuje to jako „Inne repozytoria”, a **Zainstaluj** to instaluje.
 

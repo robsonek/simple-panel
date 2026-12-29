@@ -42,7 +42,7 @@ Jeśli cel ma `https`, jego certyfikat musi być ważny. Włącz **Akceptuj każ
 
 Zakładka **Przegląd** od razu mówi, czy z witryną wszystko dobrze. **Na serwerze** ma jedno określenie dla całej witryny, a pod nim wiersz dla każdej zakładki z tym, co ona mówi. Wiersz prowadzi do swojej zakładki, gdzie są szczegóły i przyciski.
 
-Określenie to zawsze najgorsze z tego, co dotyczy witryny i jej zakładek, a zdania obok wymieniają te zakładki.
+Jeśli coś nie działa albo nie ma pewności, określenie dotyczy najgorszego z tego, co mówią witryna i jej zakładki, a zdania obok wymieniają te zakładki.
 
 - **„W porządku”:** serwer ma te same ustawienia co panel, a na żadnej zakładce nic na Ciebie nie czeka.
 - **„W porządku, z ostrzeżeniem”:** to samo, ale serwer ma do witryny uwagę, która jest poniżej.
@@ -216,7 +216,8 @@ Dwa formularze:
 
 - **Port tego serwera** jest dla `127.0.0.1`, `localhost` i każdego innego adresu tego serwera. Obejmuje TCP i UDP, przez IPv4 i IPv6. Dostępne jest wtedy wszystko, co czeka na połączenia na tym porcie, do kogokolwiek należy. Z kontenerem witryna łączy się pod `127.0.0.1` i portem, który on publikuje, a nie pod adresem kontenera.
 - **Serwer w sieci prywatnej** jest dla innego serwera lub urządzenia. Wpisz jego adres, na przykład `10.0.0.5`, albo sieć, na przykład `10.0.0.0/24`: im węższa, tym lepiej. Wpisz też port, jeśli go znasz, na przykład 5432 dla PostgreSQL. Z portem obejmuje to TCP i UDP, a bez niego wszystko pod tym adresem, także ping. Adresy, pod którymi chmury wydają tajne dane serwera, zostają zamknięte także wewnątrz takiej sieci. Zamknięty zostaje też sam ten serwer, nawet jeśli jeden z jego adresów należy do tej sieci. Otwarte są natomiast kontenery na tym serwerze, które mają w niej adres, także na portach, których nie publikują: Docker korzysta najczęściej z `172.16.0.0/12`.
-- Aplikacja za inną witryną nie potrzebuje wyjątku, jeśli łączysz się z nią przez domenę jej witryny, na przykład `https://api.example.com`. Obowiązuje wtedy hasło tamtej witryny.
+
+Aplikacja za inną witryną nie potrzebuje wyjątku, jeśli łączysz się z nią przez domenę jej witryny, na przykład `https://api.example.com`. Obowiązuje wtedy hasło tamtej witryny.
 
 Witryna może mieć 20 wyjątków. Zanim panel na coś zezwoli, prosi o kod, bo pomaga to także komuś, kto włamał się do witryny. **Usuń** zabiera wyjątek bez kodu. Nie można zezwolić na port, który system przydziela dowolnym programom, które o jakiś poproszą, a są to zwykle porty od 32768: ustaw w aplikacji niższy.
 
