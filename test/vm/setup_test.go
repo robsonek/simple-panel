@@ -192,22 +192,30 @@ func (b *browser) try(method, path string, form url.Values, headers ...string) (
 	return answer{res.StatusCode, string(data), res.Header}, err
 }
 
-func (b *browser) get(t *testing.T, path string, headers ...string) answer {
+// send repeats a request once if nginx has closed its new connection without an answer. That has been seen once, and why is
+// not known, nor whether the panel had the request. So the log says it. A code counts only once, so with one, a request that
+// the panel had is refused the second time.
+func (b *browser) send(t *testing.T, method, path string, form url.Values, headers ...string) answer {
 	t.Helper()
-	a, err := b.try("GET", path, nil, headers...)
+	a, err := b.try(method, path, form, headers...)
+	if err != nil && (strings.Contains(err.Error(), "server sent GOAWAY") || strings.Contains(err.Error(), "client conn could not be established")) {
+		t.Logf("%s %s is sent again: %v", method, path, err)
+		a, err = b.try(method, path, form, headers...)
+	}
 	if err != nil {
-		t.Fatalf("GET %s: %v", path, err)
+		t.Fatalf("%s %s: %v", method, path, err)
 	}
 	return a
 }
 
+func (b *browser) get(t *testing.T, path string, headers ...string) answer {
+	t.Helper()
+	return b.send(t, "GET", path, nil, headers...)
+}
+
 func (b *browser) post(t *testing.T, path string, form url.Values, headers ...string) answer {
 	t.Helper()
-	a, err := b.try("POST", path, form, headers...)
-	if err != nil {
-		t.Fatalf("POST %s: %v", path, err)
-	}
-	return a
+	return b.send(t, "POST", path, form, headers...)
 }
 
 const accountPassword = "correct horse battery"

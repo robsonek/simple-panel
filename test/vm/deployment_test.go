@@ -175,6 +175,46 @@ func (d developer) run(command string) string {
 	return out
 }
 
+// composer is run for one that downloads packages.
+func (d developer) composer(command string) {
+	d.t.Helper()
+	downloads(d.t, command, "", d.try)
+}
+
+// composer runs a command of Composer that downloads packages as the site, and undo before each further try.
+func (v visitorOf) composer(command, undo string) {
+	v.t.Helper()
+	downloads(v.t, command, undo, func(command string) (string, error) {
+		out, code := v.run("set -e\n" + command)
+		v.t.Logf("site$ %s\n%s", strings.TrimSpace(command), out)
+		if code != 0 {
+			return out, fmt.Errorf("exit %d", code)
+		}
+		return out, nil
+	})
+}
+
+// downloads tries a command of Composer up to three times, as long as Composer says that it could not get something:
+// it takes a hundred packages from servers of others. What fails for another reason fails at once.
+func downloads(t *testing.T, command, undo string, run func(string) (string, error)) {
+	t.Helper()
+	for try := 1; ; try++ {
+		out, err := run(command)
+		if err == nil {
+			return
+		}
+		if try == 3 || !strings.Contains(out, "curl error") && !strings.Contains(out, "could not be downloaded") {
+			t.Fatalf("%s: %v at try %d\n%s", command, err, try, out)
+		}
+		time.Sleep(20 * time.Second)
+		if undo != "" {
+			if out, err := run(undo); err != nil {
+				t.Fatalf("%s: %v\n%s", undo, err, out)
+			}
+		}
+	}
+}
+
 // fails is run for a command that has to fail.
 func (d developer) fails(command string) string {
 	d.t.Helper()
@@ -289,7 +329,7 @@ func TestDeploymentAsDocumented(t *testing.T) {
 
 	// The way without Deployer.
 	site(docBlock(t, "laravel.md", "sh", "getcomposer.org"))
-	site(docBlock(t, "laravel.md", "sh", "create-project"))
+	ola.composer(docBlock(t, "laravel.md", "sh", "create-project"), "rm -rf current")
 	env := string(readOptional("/var/www/example.com/current/.env"))
 	for line := range strings.Lines(docBlock(t, "laravel.md", "ini", "APP_ENV") + settings.Replace(docBlock(t, "laravel.md", "ini", "DB_CONNECTION"))) {
 		name, _, _ := strings.Cut(line, "=")
@@ -314,7 +354,7 @@ func TestDeploymentAsDocumented(t *testing.T) {
 	}
 
 	// Preparing the project.
-	dev.run(docBlock(t, "deployment.md", "sh", "composer require"))
+	dev.composer(docBlock(t, "deployment.md", "sh", "composer require"))
 	dev.run("cat >>routes/web.php <<'P'" + releaseRoutes + "P")
 	recipe := docBlock(t, "deployment.md", "php", "recipe/laravel.php")
 	if err := os.WriteFile("/home/dev/shop/deploy.php", []byte(here.Replace(recipe)), 0o644); err != nil {

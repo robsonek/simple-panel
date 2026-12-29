@@ -145,7 +145,7 @@ func TestProgramsWithARealLaravel(t *testing.T) {
 		t.Fatal(err)
 	}
 	site(docBlock(t, "laravel.md", "sh", "getcomposer.org"))
-	site(docBlock(t, "laravel.md", "sh", "create-project"))
+	ola.composer(docBlock(t, "laravel.md", "sh", "create-project"), "rm -rf current")
 	redis.add(t, "main", "32", "remove")
 	redis.add(t, "second", "32", "refuse")
 	const project = "/var/www/example.com/current/"
@@ -161,7 +161,7 @@ func TestProgramsWithARealLaravel(t *testing.T) {
 	site(docBlock(t, "laravel.md", "sh", "artisan migrate"))
 
 	// Horizon, with the commands of the page. The provider says who may open it.
-	site(docBlock(t, "laravel.md", "sh", "laravel/horizon"))
+	ola.composer(docBlock(t, "laravel.md", "sh", "laravel/horizon"), "")
 	if got := page("/horizon"); !strings.HasPrefix(got, "403 ") {
 		t.Errorf("before anybody was allowed: %.200s", got)
 	}
@@ -175,7 +175,7 @@ func TestProgramsWithARealLaravel(t *testing.T) {
 	// The computer of the developer, and the first deployment.
 	dev, server, here := atAComputer(t, spec, ola, site)
 	site(docBlock(t, "deployment.md", "sh", "mv --exchange"))
-	dev.run(docBlock(t, "deployment.md", "sh", "composer require"))
+	dev.composer(docBlock(t, "deployment.md", "sh", "composer require"))
 	dev.run("mkdir -p app/Jobs; cat >app/Jobs/AMinute.php <<'P'\n" + aMinute + "P\ncat >>routes/web.php <<'P'" + minuteRoute + "P")
 	dev.run("cat >deploy.php <<'P'\n" + here.Replace(docBlock(t, "deployment.md", "php", "recipe/laravel.php")) + "P")
 	dev.run("git init -q; git remote add origin git@" + server + ":you/shop.git")

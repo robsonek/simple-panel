@@ -277,7 +277,7 @@ func TestProgramsInThePanel(t *testing.T) {
 		t.Errorf("other minutes have moved the end from %s to %s", first, at)
 	}
 	wantPage(t, "with other minutes", b.get(t, own("late")), "another time only counts from the next time on that it has to end")
-	wantPage(t, "the question", send(own("late"), own("late")+"/delete"), "for which it has time until "+first.Format("2 Jan 2006, 15:04 UTC"), "switch it off first")
+	wantPage(t, "the question", send(own("late"), own("late")+"/delete"), "for which it has time until "+first.Format(`<time datetime="`+time.RFC3339+`">2 Jan 2006, 15:04 UTC</time>`), "switch it off first")
 	within(t, 90*time.Second, "it was cut off", func() bool { return property(t, programUnit(spec, "late"), "MainPID") != process })
 	endsAsSaid(t, "with other minutes", first, time.Now())
 	says("after that", own("late"), ">Running</span>")

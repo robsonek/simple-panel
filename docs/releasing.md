@@ -13,7 +13,7 @@ The examples use `packages.example.com` for the address and `releases@example.co
 ## What you need
 
 - GnuPG, shellcheck, Go and the program of GitHub on your Mac (`brew install gnupg shellcheck go gh`), and Docker running. `gh` must be 2.102.0 or newer: older ones do not look closely enough at who has attested something. Log in once with `gh auth login`. The scripts only read at GitHub.
-- Lima (`brew install lima`) for the [security checks before signing](#security-checks-before-signing), and 4 GB of free memory for two virtual machines. The script makes the two Debian 13 machines that the tests clone if they are missing. `make vm-base vm-base-web` does it ahead of time.
+- Lima (`brew install lima`) only if you run the tests [on your computer](#running-the-tests-on-your-computer).
 - The [settings at GitHub](#settings-at-github).
 - A web host for static files with HTTPS and a domain of your own. Nothing runs on it. Tell it, or the CDN in front of it, not to cache `dists/stable/InRelease`, `Release` and `Release.gpg` for long.
 - A test server: a clean Debian 13 that you can throw away.
@@ -68,35 +68,76 @@ rm -rf /tmp/sp-restore
 
 On a new Mac, restore with `gpg --import /Volumes/USB/simple-panel-signing-key.asc`.
 
-## Security checks before signing
+## The tests before a release
 
-Before you tag a release, have GitHub run all tests on virtual machines. That takes about half an hour, and nothing of your computer:
+GitHub runs the tests, and your Mac only builds, compares and signs. `release.sh` signs nothing unless GitHub has tested just the commit of the release, and all of it is green. Every release begins with this, which starts the tests for the commit that is checked out:
 
 ```sh
-gh workflow run vm.yml --ref main
-gh run list --workflow vm.yml --limit 1
+git push origin HEAD:refs/heads/vm/1.0.0
 ```
 
-The page of the run lists each test with its result. If one has failed, `gh run download ID` gets its output and the journal of its virtual machine. Only who may write to the repository can start it. Everybody can see the results; there is nothing private in these machines.
+- **CI:** `make check`, `make test` on arm64, and all race tests.
+- **VM tests:** every test in the source that changes a whole server, each in a new virtual machine. They take half an hour to an hour.
 
-Run the tests that the release script runs here as well:
+Do not count on the run of CI on `main`: the next merge ends it.
+
+Then ask whether this commit could become the release. This builds, signs and changes nothing, and it matters because a tag cannot be taken back:
 
 ```sh
+scripts/release.sh --check 1.0.0
+```
+
+It needs the same settings as the release itself, see [Publishing a release](#publishing-a-release). If the tests still run, it waits for them, for up to two hours. If something is missing or not green, it says which command starts it.
+
+- **The results count for this commit only,** and GitHub keeps them for 14 days.
+- **If a test has failed,** look at why before you repeat it, because a repeat replaces the logs. This gets its output and the journal of its virtual machine:
+
+  ```sh
+  gh run download ID --pattern 'share-*' --dir dist/vm-ID
+  ```
+
+  If it was a download that broke off, `gh run rerun ID --failed` repeats what has failed. That works for three days. A test that fails now and then can have found a mistake, so the script names each run that was not green at once.
+- **One test upgrades a server from the newest release.** It has to be the one in `dist/repo/`. If you have given up a version whose tag is still there, the script says how to start the tests with the right one.
+- **The first release of a fork** has nothing to upgrade from. Run the tests on your computer for it.
+- **Known vulnerabilities** are the one thing that is looked up again on your computer, because the tests can be some days old.
+
+Only who may write to the repository can start the tests. Everybody can see the results; there is nothing private in these machines.
+
+What this protects against, and what it does not, is in [What the script checks at GitHub](#what-the-script-checks-at-github).
+
+### What is tested on arm64
+
+The tests in virtual machines at GitHub run on amd64 only. The arm64 computers of GitHub cannot start virtual machines, and in containers there the tests of SSH sessions, of the ports of sites and of the package fail, because a container is not a whole Debian with a kernel of its own.
+
+For arm64, a release therefore has this from GitHub: the tests without a virtual machine (`make test`) on an arm64 computer, and a package that is the same byte for byte as the one that you have built. What nobody has tried is this package on a real Debian for arm64, and above all what depends on the processor: the filter of system calls for SSH sessions, and the rules of the kernel that keep sites apart. The script does not find out about that, so it does not say it either.
+
+On a Mac with Apple silicon, the virtual machines are arm64. These commands try the most important things there before the tag. They need what [running the tests on your computer](#running-the-tests-on-your-computer) needs:
+
+```sh
+make vm-test BASE=clean RUN=TestUpgradeFromTheNewestRelease
+make vm-test BASE=web JOBS=2 RUN='TestPackageInstall TestSitesAreIsolated TestNothingOfAnotherSiteIsInReach TestSiteSSH TestRedisBelongsToItsSite'
+```
+
+After a change of the sandboxes, use `--tests-here` as well. It has more tests, but not all of these: `TestSiteSSH` and `TestRedisBelongsToItsSite` are only in the commands above.
+
+### Running the tests on your computer
+
+`scripts/release.sh --tests-here 1.0.0` runs `make check` and `make vm-release-security JOBS=2` on your computer and does not ask GitHub for its tests. The packages of GitHub are still compared. `--without-github` always includes it, so nothing is signed that nobody has tested. To try them before the tag:
+
+```sh
+make check
 make vm-release-security JOBS=2
 ```
 
-The release script runs it again on the tagged source after `make check`, and signs nothing if a test fails, including with `--without-github`. By then the tag is pushed and stays, so a mistake that is only found there costs you a version number.
-
-- **What it needs:** Lima, Docker, GnuPG and network access, for packages and once for a test S3 server that then runs locally. The release script looks for the programs and the two base machines before it builds anything. If a base machine is out of date, it says which command replaces it.
+- **What it needs:** Lima, Docker, GnuPG, 4 GB of free memory for two virtual machines, and network access for packages and once for a test S3 server that then runs locally. The release script looks for the programs and the two base machines before it builds anything, and makes the machines if they are missing. If one is out of date, it says which command replaces it.
 - **How long it takes:** 23 minutes on a Mac with Apple silicon that did nothing else, for 26 tests, two at a time. If the base machines have to be made first, it takes longer. gpg asks for the passphrase only after them, so stay near. If nobody answers, run the script again.
-- **What it does not cover:** the virtual machines have the processor of your computer. On a Mac that is arm64. The machines at GitHub are amd64, so both together have started a package for each.
 - **There are more tests.** `make vm-security`, `make vm-panel-security` and `make vm-data-security`, each with `JOBS=2`, look at the same subjects in more depth. The run at GitHub has all of them.
 
 Each case gets its own Lima clone. One of them has the newest release in `dist/repo/`, built from its tag, and is upgraded while visitors ask for pages: afterwards the sites must still be closed and separate, a backup of the release must come back, and the panel and cron must go on. Without a repository, the highest tag before this commit counts, and for the first release of all this one test is left out, with a warning. The clean machines also check the defaults of new sites, SSH confirmation, account recovery, firewall rules after a reboot, installation from a repository signed with temporary keys and recovery onto another clean machine. One upgrade stops after unpacking a test package and reboots before completing the configuration. That test and the one of the repository use packages built from the same commit with different test version numbers.
 
 The machines with web packages try from inside of one site to reach everything of another one, and check the panel and agent permissions, isolation between sites, MariaDB grants, Redis after a crash and PHP resource accounting while another site serves requests. The checks cover revoking SSH access on one site and reusing a domain after deletion. Restic reads every pack in a local test backup before one shop is restored. The other shop must keep its own files, PHP session data, database and Redis queue. The tests also check that the agent refuses a snapshot of the wrong shop and that test secrets stay out of logs and list responses. The disk test checks how the panel recovers when space is freed. Sites still [share disk space](security.md).
 
-If a test fails:
+If a test fails on your computer:
 
 - **Read the output.** It names the log and the VM. The logs are in `dist/release/1.0.0/vm/` after a release, and in `dist/vm/` after the command alone. Those of a release stay until you build the same version again.
 - **The VM goes on running,** with 2 GB of memory, so that you can look into it. With `JOBS=2` there can be two of them. Delete each with the command that is printed.
@@ -109,8 +150,23 @@ Versions are `1.2.0`, or `1.2.0-rc1` for a pre-release, which sorts before `1.2.
 
 **Publish pre-releases to a [staging address](#trying-a-release-before-every-server-gets-it) only.** There is one suite, `stable`, and every server installs whatever is in it by itself.
 
-1. Commit everything you want in the release, and wait until the checks at GitHub have passed. Look at what is new since the last release, `git log -p v0.9.0..HEAD`: whatever is in this commit gets onto the servers, no matter who has written it. Run `make vm-release-security JOBS=2`, see [Security checks before signing](#security-checks-before-signing).
-2. Tag the commit and push the tag. GitHub begins to build then, which takes some minutes. Look first that `gh workflow list` shows the workflow Release as active. If `gh run list --workflow release.yml` shows nothing for the tag after ten minutes, GitHub has missed it, as it can for a repository that is quite new. Where a tag cannot be pushed again, take the next number:
+Set this first, in the terminal in which you release:
+
+```sh
+FPR=$(gpg --list-secret-keys --with-colons "<releases@example.com>" | awk -F: '/^fpr/ {print $10; exit}')
+export GPG_TTY=$(tty)
+export SP_REPO_URL=https://packages.example.com
+export SP_SIGNING_KEY="$FPR"
+```
+
+1. Commit and push everything you want in the release. Look at what is new since the last one, `git log -p v0.9.0..HEAD`: whatever is in this commit gets onto the servers, no matter who has written it. Have it [tested](#the-tests-before-a-release), and ask whether everything is there:
+
+```sh
+git push origin HEAD:refs/heads/vm/1.0.0
+scripts/release.sh --check 1.0.0
+```
+
+2. Tag the commit and push the tag. **A tag that is pushed cannot be taken back.** GitHub begins to build then, which takes some minutes. Look first that `gh workflow list` shows the workflow Release as active. If `gh run list --workflow release.yml` shows nothing for the tag after ten minutes, GitHub has missed it, as it can for a repository that is quite new. Where a tag cannot be pushed again, take the next number:
 
 ```sh
 git tag -a v1.0.0 -m "simple-panel 1.0.0"
@@ -120,27 +176,25 @@ git push origin v1.0.0
 3. Build it here, compare and sign:
 
 ```sh
-FPR=$(gpg --list-secret-keys --with-colons "<releases@example.com>" | awk -F: '/^fpr/ {print $10; exit}')
-export GPG_TTY=$(tty)
-export SP_REPO_URL=https://packages.example.com
-export SP_SIGNING_KEY="$FPR"
 scripts/release.sh 1.0.0
 ```
 
-The script builds the commit that is checked out when it starts, which must have the tag, in a clone of its own, so you can go on working meanwhile: later edits and commits are not part of the release. It refuses uncommitted changes, a version that is not higher than every published one, a missing key, and a public key in the source that is not the one in your gpg. It also stops at once if Docker, GnuPG or Lima is missing, if the machines for the tests cannot be made, or if the tag of the newest release is not in your clone. It warns when a key expires within a year, and when it finds no repository in `dist/repo/` and starts a new one: after the first release that means you have lost it, so stop and [get it back](#keeping-the-repository).
+If it stops before the end, for example because nobody has entered the passphrase, nothing was published: run it again with the same tag. If it has found a new vulnerability, correct that and take the next number, from step 1.
 
-It gets the packages that GitHub has built from the tag, and checks [who has attested them](#what-the-script-checks-at-github). It builds the same for amd64 and arm64 into `dist/release/1.0.0/` and compares every byte. Then it runs `make check` and the [VM tests](#security-checks-before-signing), builds the documentation and adds the packages to the repository in `dist/repo/`. It replaces `dist/repo/` only when the new one is complete, signed and accepted by apt; the one it replaced stays in `dist/repo.previous/`. It refuses to sign with a key that the servers of the previous release would not accept, and prints the keys servers will trust: check that they are yours. It uploads nothing. While it runs, no other release and no upload can work with the same repository; if a script was killed, the next one says which lock to remove.
+The script builds the commit that is checked out when it starts, which must have the tag, in a clone of its own, so you can go on working meanwhile: later edits and commits are not part of the release. It refuses uncommitted changes, a version that is not higher than every published one, a missing key, and a public key in the source that is not the one in your gpg. It also stops at once if Docker or GnuPG is missing, if the tag of the newest release is not in your clone, or if GitHub has not [tested this commit](#the-tests-before-a-release). It warns when a key expires within a year, and when it finds no repository in `dist/repo/` and starts a new one: after the first release that means you have lost it, so stop and [get it back](#keeping-the-repository).
+
+It gets the packages that GitHub has built from the tag, and checks [who has attested them](#what-the-script-checks-at-github). It builds the same for amd64 and arm64 into `dist/release/1.0.0/` and compares every byte. Then it builds the documentation and adds the packages to the repository in `dist/repo/`. It replaces `dist/repo/` only when the new one is complete, signed and accepted by apt; the one it replaced stays in `dist/repo.previous/`. It refuses to sign with a key that the servers of the previous release would not accept, and prints the keys servers will trust: check that they are yours. Only the three highest versions stay in it, and the script names each one that it leaves out. It uploads nothing. While it runs, no other release and no upload can work with the same repository; if a script was killed, the next one says which lock to remove.
 
 `SP_REPO_URL` is built into `install.sh`, and every server keeps using it. Choose the domain for good. The script refuses another address than the one in `dist/repo/install.sh`, so that the address of a test repository, left in the shell, does not send new servers there. If the repository really moves, set `SP_MOVE_REPOSITORY=yes` once and keep the old address working.
 
-4. Upload. Look first at what would be copied, then do it:
+4. Upload. **Servers install this by themselves, and only a higher version replaces it.** Look first at what would be copied, then do it:
 
 ```sh
 scripts/upload.sh --dry-run USER@HOST:WEBROOT
 scripts/upload.sh USER@HOST:WEBROOT
 ```
 
-`upload.sh` copies with rsync in the order that keeps the repository readable at every moment, and deletes nothing on the server. If it is interrupted, servers see either the previous release or the new one, both complete, and it says which; run it again.
+`upload.sh` copies with rsync in the order that keeps the repository readable at every moment, and deletes nothing on the server. If it is interrupted, servers see either the previous release or the new one, both complete, and it says which; run it again. **Only after the upload,** once the new index is there, delete the packages at the destination that `dist/repo/` does not have any more: until then, servers can still ask for them.
 
 If your host does not take rsync, upload the contents of `dist/repo/` by other means, in the same order, and do not delete the old files in `by-hash/` directories:
 
@@ -158,14 +212,18 @@ If your host does not take rsync, upload the contents of `dist/repo/` by other m
 - **It has failed because of GitHub,** for example a download: run it again on its page there. The tag stays.
 - **It has failed because of the code, or the packages differ:** do not publish this version, and do not move the tag. Find out why first. The script keeps the packages of GitHub in `dist/release/1.0.0/github/`, next to yours. If nobody has tampered with anything, correct it and take the next number.
 - **The attestation is wrong, or the tag is another commit there:** somebody else may be in your account. Look at its sessions, tokens and keys, and at the runs, before you do anything else.
-- **GitHub does not answer:** wait. If a fix cannot wait, say so with `scripts/release.sh --without-github 1.0.0`. The script warns at the beginning and at the end, because nobody can check this release then. Push the tag as soon as GitHub is back: it builds the same files, so its attestation counts for those that you have published. Check that with the command for users.
+- **GitHub does not answer:** wait. If a fix cannot wait, say so with `scripts/release.sh --without-github 1.0.0`. The script runs the tests on your computer then, and warns at the beginning and at the end, because nobody can check this release. Push the tag as soon as GitHub is back: it builds the same files, so its attestation counts for those that you have published. Check that with the command for users.
 - **A fork without GitHub** always uses `--without-github`. One at GitHub sets `SP_GITHUB_REPO=OWNER/REPOSITORY`. The script warns if that is not the `origin` of the clone, because a variable that was left in the shell would have the wrong packages compared. GitHub attests only in public repositories, unless you pay for more.
 
-Never use `--without-github` to get past a build that differs.
+Never use `--without-github` to get past a build that differs, and never `--tests-here` to get past a test that fails at GitHub.
 
 ### What the script checks at GitHub
 
 Whoever can push to the repository can have GitHub attest any file: with a workflow of his own in a branch, or with a tag for other code. So `scripts/github-build.sh` only accepts an attestation that was made by `.github/workflows/release.yml` as it is in the commit of the release, for its tag and this commit, on a computer of GitHub. The workflow starts only for a pushed tag and gets no secrets and no cache. Its one job builds and attests, so the attestation also says on which computer the packages were built. `scripts/workflows_test.go` has the triggers and permissions of every workflow, and refuses an action that is not pinned by its commit.
+
+For the tests, `scripts/github-tests.sh` does not go by the colour of a run. Each test has run for this commit, and its result is not from the cache of Go. What CI has compiled can be: other runs of the repository fill that cache. The script takes only runs of `.github/workflows/ci.yml` and `vm.yml` for the commit of the release, in this repository, and GitHub takes both files from that commit. A pull request does not count, because it is tested together with something else, and the daily run does not, because it leaves the tests out. Every job has to be green and on a computer of GitHub: one that was left out counts as green there. And the results of the VM tests have to name each test in the source once, as passed: somebody can start them with a few tests, and that is green as well. The upgrade must have begun with the newest release, built from the commit that its tag has here. If GitHub does not answer, nothing is signed.
+
+**This protects against mistakes:** a release that nobody has tested, or only a part of it, another commit, a test that was left out. **It does not protect against somebody who has your GitHub account.** He cannot change what the tests of this commit do, but he can make GitHub say something else, for example with a computer of his own, a cache that he has filled, or simply a commit of his own whose tests are green. Against him stand the things that are only on your Mac: you look at what is new, you build it yourself and compare, and only you have the key.
 
 ### The version of Go
 
@@ -212,7 +270,7 @@ git -C ../pages status
 
 ### Keeping the repository
 
-`dist/repo/` holds all versions published so far. git does not track it, so keep a copy. If it is lost, download it from the web host before the next release:
+`dist/repo/` holds the last three versions. git does not track it, so keep a copy. If it is lost, download it from the web host before the next release:
 
 ```sh
 rsync -a --exclude=/docs --exclude=/index.html USER@HOST:WEBROOT/ dist/repo/
@@ -279,7 +337,7 @@ SP_REPO_DIR="$PWD/dist/repo.previous" scripts/upload.sh USER@HOST:WEBROOT
 
 This only helps servers that have not yet read the new index: apt keeps a newer index it already has and ignores an older one.
 
-On a single server, an older version can be installed by hand with `sudo apt-get install --allow-downgrades simple-panel=1.0.0`; unattended-upgrades will move it up again with the next run unless you also run `sudo apt-mark hold simple-panel`.
+On a single server, an older version can be installed by hand with `sudo apt-get install --allow-downgrades simple-panel=1.0.0`; unattended-upgrades will move it up again with the next run unless you also run `sudo apt-mark hold simple-panel`. This only works for the three versions in the repository.
 
 ## Extending the key
 
@@ -368,7 +426,8 @@ Revoking does not reach the servers by itself. Only replacing their keyring does
 **With your GitHub account,** or with a token that can push:
 
 - They can change the code, the workflows and the tags, and have GitHub build and attest what they have written. Installed servers take none of it, because it has no signature. The script notices another commit behind the tag, and an attestation from another workflow, tag or commit. It does not notice bad code that you tag yourself, so look at what is new before you do.
-- They can delete the attestations and the builds, or keep new ones from being made. That stops a release, and changes none.
+- They can delete the attestations, the builds and the results of the tests, or keep new ones from being made. That stops a release, and changes none.
+- They can have the tests look green, so do not take them for a proof that nobody has changed the code.
 - They can set a tag on a commit of their own, whose `release.yml` attests any file. The command for users takes the commit from the tag, so it only accepts what the workflow of that commit has built, and everybody can read there what that was. It still succeeds if that code is bad, and it says nothing about who has set the tag.
 - **If GitHub Pages is the web host, they also have the web host,** with all that is said above, above all the installer for new servers. Only a web host with another account prevents that.
 
@@ -382,7 +441,7 @@ Tried in the automated tests (`make check`, `make vm-test RUN=TestInstallFromLoc
 
 Tried by hand with a temporary key in a temporary gpg directory: the gpg commands for listing, backing up, restoring, revoking (on a copy) and extending a key; that servers reject an index signed after the expiry of the key they hold, and keep a newer index when offered an older one; `upload.sh`, with its dry run, and the rsync command that downloads the repository, between local directories.
 
-Tried by hand: all [security checks before signing](#security-checks-before-signing) as one command, with Docker, from a clone in a temporary directory, on arm64.
+Tried by hand: all [tests of `make vm-release-security`](#running-the-tests-on-your-computer) as one command, with Docker, from a clone in a temporary directory, on arm64.
 
 Tried in the automated tests with a stand-in for GitHub: everything that `release.sh` refuses there. Tried by hand: the packages are the same, byte for byte, if they are built on macOS and on Linux, on arm64 and on amd64; the options of `gh attestation verify` that the script uses, with a package of another project.
 
@@ -390,4 +449,4 @@ Tried in the automated tests with local directories: `upload-docs.sh`, with its 
 
 Tried with releases of this project: the workflow at GitHub, and `release.sh` with its build; the repository and the documentation on GitHub Pages, but copied there with git and not with the scripts for an upload; installing and updating over HTTPS from there.
 
-**Not tried:** `upload.sh` and `upload-docs.sh` with a real web host or over SSH; the interactive passphrase questions of gpg; the staging procedure and `git revert` as written; uploading `dist/repo.previous/` to stop a bad release; publishing from staging to production; the manual downgrade and `apt-mark hold`.
+**Not tried:** a release with the tests of GitHub, from the tag to the signature; the commands for arm64 above; `upload.sh` and `upload-docs.sh` with a real web host or over SSH; the interactive passphrase questions of gpg; the staging procedure and `git revert` as written; uploading `dist/repo.previous/` to stop a bad release; publishing from staging to production; the manual downgrade and `apt-mark hold`.

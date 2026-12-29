@@ -132,6 +132,14 @@ func checkSite(t *testing.T, spec api.SiteSpec) {
 // panel sends a request to the web socket, as nginx will.
 func panel(t *testing.T, method, path string, form url.Values) (int, string) {
 	t.Helper()
+	status, body, err := tryPanel(method, path, form)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	return status, body
+}
+
+func tryPanel(method, path string, form url.Values) (int, string, error) {
 	client := &http.Client{
 		Timeout: 20 * time.Second,
 		Transport: &http.Transport{
@@ -144,20 +152,17 @@ func panel(t *testing.T, method, path string, form url.Values) (int, string) {
 	}
 	req, err := http.NewRequest(method, "http://panel.example"+path, strings.NewReader(form.Encode()))
 	if err != nil {
-		t.Fatal(err)
+		return 0, "", err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("X-Real-IP", "203.0.113.9")
 	res, err := client.Do(req)
 	if err != nil {
-		t.Fatalf("%s %s: %v", method, path, err)
+		return 0, "", err
 	}
 	defer res.Body.Close()
 	body, err := io.ReadAll(res.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return res.StatusCode, string(body)
+	return res.StatusCode, string(body), err
 }
 
 // setupLink makes the panel user write to the database of the panel: a link for
@@ -984,8 +989,9 @@ func TestPackageOnAFullDisk(t *testing.T) {
 		}
 	}
 	signInPage := func() bool {
-		status, body := panel(t, "GET", "/login", nil)
-		return status == http.StatusOK && strings.Contains(body, "Sign in")
+		// Without room, the panel ends after a while and starts again. A request in between gets no answer.
+		status, body, err := tryPanel("GET", "/login", nil)
+		return err == nil && status == http.StatusOK && strings.Contains(body, "Sign in")
 	}
 	fill("one")
 	// What the panel gives back when it stops is enough for its next start.
@@ -1008,8 +1014,8 @@ func TestPackageOnAFullDisk(t *testing.T) {
 	fill("three")
 	output(t, "/usr/bin/systemctl", "start", serveUnit)
 	eventually(t, "the panel says why it does not start", func() bool {
-		status, body := panel(t, "GET", "/sites", nil)
-		return status == http.StatusServiceUnavailable && strings.Contains(body, "The disk of the server is full")
+		status, body, err := tryPanel("GET", "/sites", nil)
+		return err == nil && status == http.StatusServiceUnavailable && strings.Contains(body, "The disk of the server is full")
 	})
 	if log := output(t, "/usr/bin/journalctl", "--output=cat", "--unit="+serveUnit); !strings.Contains(log, "the disk is full") {
 		t.Errorf("the journal does not say it:\n%s", log)

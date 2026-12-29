@@ -292,7 +292,7 @@ get_s3() {
 	file=versitygw_${version}_Linux_$arch
 	mkdir -p "$cache"
 	if ! echo "$digest  $cache/$file.tar.gz" | shasum -a 256 --check --status 2>/dev/null; then
-		curl -fsSL -o "$cache/$file.part" "https://github.com/versity/versitygw/releases/download/$version/$file.tar.gz" || return
+		curl -fsSL --retry 3 --connect-timeout 20 --max-time 300 -o "$cache/$file.part" "https://github.com/versity/versitygw/releases/download/$version/$file.tar.gz" || return
 		echo "$digest  $cache/$file.part" | shasum -a 256 --check --status || {
 			echo "$file.tar.gz has another digest than expected" >&2
 			return 1
@@ -318,7 +318,7 @@ get_pebble() {
 		pebble-challtestsrv-linux-amd64.tar.gz) digest=00b2c5ef525cd8ad56cda898a7cac6169a10b0fd3f2a7456fe0cec92e7b36cb6 ;;
 		esac
 		if ! echo "$digest  $cache/$version-$file" | shasum -a 256 --check --status 2>/dev/null; then
-			curl -fsSL -o "$cache/$version-$file.part" "https://github.com/letsencrypt/pebble/releases/download/$version/$file" || return
+			curl -fsSL --retry 3 --connect-timeout 20 --max-time 300 -o "$cache/$version-$file.part" "https://github.com/letsencrypt/pebble/releases/download/$version/$file" || return
 			echo "$digest  $cache/$version-$file.part" | shasum -a 256 --check --status || {
 				echo "$file has another digest than expected" >&2
 				return 1
