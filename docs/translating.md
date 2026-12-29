@@ -81,7 +81,7 @@ These are not in the files, and a page in another language marks them for screen
 
 ## Looking at the result
 
-`make docs DEMO_LANGUAGE=de OUT=/tmp/de` makes a demo of the panel in your language, also when it is not finished. Open `/tmp/de/docs/demo/index.html` in a browser. What is missing is English there. The frame of the demo itself is always English.
+`make docs UNFINISHED=de OUT=/tmp/de` makes the site of the documentation with your language, also when it is not finished. Open `/tmp/de/docs/de/index.html` in a browser for the pages, and `/tmp/de/docs/de/demo/index.html` for a demo of the panel. What is missing is English there.
 
 A panel on a server of your own shows the language with this. Build and install the package as the [README](../README.md) says, run `sudo systemctl edit simple-panel`, add these lines, and then run `sudo systemctl restart simple-panel`:
 
@@ -128,3 +128,7 @@ No translation has to be changed for that. Links to the old name become plain te
 
 - **The page has another name:** until somebody renames the translation too, readers get the English page. To keep the translation, run `git mv docs/de/redis.md docs/de/valkey.md` for each language, and change the name of the page in its `translated.json`. This is the only change there by hand.
 - **The page is gone:** delete the file of each language as well, now or later.
+
+### Where your pages are shown
+
+The panel has them for everybody who uses it in your language. The site of the documentation has them in `docs/de/` with the next release once `finished` in `language.json` is `yes`, together with a demo in your language. Its home page is only in English.

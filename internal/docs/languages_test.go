@@ -9,7 +9,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	source "github.com/robsonek/simple-panel/docs"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
@@ -456,7 +455,7 @@ func TestEveryTranslationIsInTheProgram(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if embedded, err := fs.Glob(source.Files, pattern); err != nil || !slices.Equal(embedded, there) {
+		if embedded, err := fs.Glob(Files, pattern); err != nil || !slices.Equal(embedded, there) {
 			t.Errorf("docs/files.go embeds %d of %d files %s, %v", len(embedded), len(there), pattern, err)
 		}
 	}
@@ -464,7 +463,7 @@ func TestEveryTranslationIsInTheProgram(t *testing.T) {
 
 func TestWhatALanguageHas(t *testing.T) {
 	files := fstest.MapFS{"a.md": {Data: []byte("# A")}, "b.md": {Data: []byte("# B")}, "images/x.png": {}}
-	if tags, err := languages(files); err != nil || len(tags) > 0 {
+	if tags, err := Languages(files); err != nil || len(tags) > 0 {
 		t.Errorf("%v, %v", tags, err)
 	}
 	p, err := look(files, twoPages, polish(t), nil) // no directory at all
@@ -474,7 +473,7 @@ func TestWhatALanguageHas(t *testing.T) {
 	files["pl/gone.md"] = &fstest.MapFile{Data: []byte("# G")}
 	files["pl/b.md"], files["pl/releasing.md"] = &fstest.MapFile{Data: []byte("# Be")}, &fstest.MapFile{Data: []byte("# X")}
 	files["pl/"+NotesFile] = &fstest.MapFile{Data: []byte(`{"gone.md": {"english": "x", "anchors": "gone"}, "long-gone.md": {"english": "x", "anchors": "x"}}`)}
-	if tags, err := languages(files); err != nil || !slices.Equal(tags, []string{"pl"}) {
+	if tags, err := Languages(files); err != nil || !slices.Equal(tags, []string{"pl"}) {
 		t.Errorf("%v, %v", tags, err)
 	}
 	p, err = look(files, twoPages, polish(t), nil)
@@ -497,7 +496,7 @@ func TestTheIDIsThatOfGit(t *testing.T) {
 // The pages of each language that the program has. One that is behind is no mistake: whoever changes an English page need not wait for
 // the translators.
 func TestTheTranslationsAreRight(t *testing.T) {
-	tags, err := Languages()
+	tags, err := Languages(Files)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,7 +506,7 @@ func TestTheTranslationsAreRight(t *testing.T) {
 			t.Errorf("docs/%s: the panel does not have this language: %v", tag, err)
 			continue
 		}
-		p, err := Look(source.Files, language, nil)
+		p, err := Look(Files, language, nil)
 		if err != nil {
 			t.Errorf("%s: %v", tag, err)
 			continue
