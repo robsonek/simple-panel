@@ -68,7 +68,7 @@ func (s *Setup) checkAccess(ctx context.Context, networks []netip.Prefix) error 
 	want := http.StatusForbidden
 	local := netip.AddrFrom4([4]byte{127, 0, 0, 1})
 	if len(networks) == 0 || slices.ContainsFunc(networks, func(n netip.Prefix) bool { return n.Contains(local) }) {
-		if want = http.StatusUnauthorized; !s.gateAsksHere() {
+		if want = http.StatusUnauthorized; s.record.NoGate {
 			want = http.StatusOK
 		}
 	}
@@ -139,7 +139,7 @@ func (s *Setup) RemoveGate(ctx context.Context) error {
 	if err := s.loadFinished(); err != nil {
 		return err
 	}
-	users := strings.Join(s.gateUsers(), " ")
+	users, except := strings.Join(s.gateUsers(), " "), len(s.record.Ungated)
 	err := s.exclusively(ctx, s.run, func() error {
 		next := *s.record
 		next.NoGate, next.Ungated = true, nil
@@ -165,6 +165,9 @@ func (s *Setup) RemoveGate(ctx context.Context) error {
 	}
 	fmt.Fprintln(s.out, "The server asks for no password in front of the panel any more. Everybody who can reach the panel sees its sign-in, "+
 		"which asks for a password and a code, or for a passkey.\nTo let only some addresses in: sudo simple-panel access allow ADDRESS\nTo ask for a password again: sudo simple-panel access reset")
+	if except > 0 {
+		fmt.Fprintln(s.out, "The list of addresses that were not asked for it is gone as well.")
+	}
 	return nil
 }
 

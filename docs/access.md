@@ -177,7 +177,7 @@ A new server shows the sign-in to everybody who can reach the panel. You can hav
 2. Enter a user name, a password of at least 12 characters and a code, and choose **Ask for a password**. Save both in your password manager: the password cannot be shown later.
 3. The browser asks for them within seconds. Reload the pages of the panel that are open elsewhere, or they go on sending what they had.
 
-To change them, do the same again. If you leave **New password** empty, the present one stays. To take the password away, choose **Remove the password** there. On the server, `sudo simple-panel access reset` makes a new password for the user name `panel`, also if there was none, and `sudo simple-panel access off` takes it away.
+To change them, do the same again. If you leave **New password** empty, the present one stays. To take the password away, choose **Remove the password** there. The list of [addresses that are not asked for it](#addresses-that-are-not-asked-for-it) goes with it. On the server, `sudo simple-panel access reset` makes a new password for the user name `panel`, also if there was none, and `sudo simple-panel access off` takes it away.
 
 If somebody has changed the file of nginx for the panel by hand, the panel changes nothing here and says so. The two commands write that file again, and name it.
 
@@ -186,10 +186,12 @@ If somebody has changed the file of nginx for the panel by hand, the panel chang
 If you often come from the same addresses, for example at home and in the office, enter them under **These addresses are not asked for it**, in the same form. From there you get straight to the sign-in of the panel, and everybody else is asked for the password in front of it first. Your own password and the code are asked for everywhere.
 
 - You can enter several addresses and ranges, such as `192.0.2.7`, `198.51.100.0/24` or `2001:db8:1:2::/64`. The form says which one you are using. For IPv6 that is the range of your connection, because the rest of the address changes.
-- Whoever shares an address with you is not asked either. Leave out those of public networks.
+- Whoever shares an address with you is not asked either. Do not enter those of public networks.
 - If you add an address later, the form says so before it takes your code.
 
 This list has nothing to do with `sudo simple-panel access allow`, which lets only some addresses reach the panel at all.
+
+If the name of the panel goes through the proxy of Cloudflare, the address of the visitor counts for both, and not that of Cloudflare. Cloudflare can then read all that you send to the panel, also your password.
 
 A server that had the password before version 0.7 keeps it until you remove it.
 

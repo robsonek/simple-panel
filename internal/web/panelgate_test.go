@@ -3,7 +3,9 @@ package web
 import (
 	"encoding/json"
 	"fmt"
+	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
@@ -141,6 +143,10 @@ func TestAddressesThatAreNotAskedForThePassword(t *testing.T) {
 	for name, c := range map[string][2]string{
 		"no address":      {"192.0.2.7 x", "Invalid address"},
 		"everybody":       {"0.0.0.0/0", "Everybody with an IPv4 address would be left out. Remove the password instead."},
+		"all of IPv6":     {"192.0.2.7 ::/0", "Everybody with an IPv6 address would be left out."},
+		"the server":      {"127.0.0.1", "Nobody opens the panel from there."},
+		"it within more":  {"192.0.2.7 0.0.0.0/1", "0.0.0.0/1 has addresses of this server itself in it"},
+		"the server, v6":  {"::/16", "Nobody opens the panel from there."},
 		"two halves":      {"::/1, 8000::/1", "Everybody with an IPv6 address would be left out."},
 		"far too many":    {manyAddresses(501), "At most 500 addresses and networks can be left out."},
 		"a line of nginx": {"192.0.2.7;}", "Invalid address"},
@@ -194,6 +200,10 @@ func TestAddressesThatAreNotAskedForThePassword(t *testing.T) {
 	}
 	p.finish(store.JobSucceeded, "")
 
+	// What is refused anyway opens nothing, so the page does not ask about it.
+	if res := set("except", "0.0.0.0/0", codeField, p.code()); res.StatusCode != 422 || strings.Contains(res.text(), says) {
+		t.Errorf("everybody: %d %s", res.StatusCode, res.text())
+	}
 	// Fewer addresses open nothing.
 	if res := set("except", "", codeField, p.code()); res.StatusCode != 303 || payload() != `{"Auth":{"User":"team","Hash":""}}` {
 		t.Errorf("an empty list: %d %s", res.StatusCode, payload())
@@ -203,6 +213,92 @@ func TestAddressesThatAreNotAskedForThePassword(t *testing.T) {
 	p.settings.Access, jobs = nil, p.jobs()
 	if res := set("password", gatePassword, "except", "192.0.2.7", codeField, p.code()); res.StatusCode != 503 || !strings.Contains(res.text(), "nothing was written") || p.jobs() != jobs {
 		t.Errorf("not known: %d %s", res.StatusCode, res.text())
+	}
+}
+
+// The form cannot give back a password. So an empty field no longer means that the present one stays, or whoever changes it and
+// mistypes his code would believe that he has a new one.
+func TestANewPasswordIsNotLostOnTheWay(t *testing.T) {
+	p := newServerPanel(t)
+	p.settings.Access = &api.PanelAccess{Gate: true, Users: []string{"team"}}
+	jobs := p.jobs()
+	for name, first := range map[string][]string{
+		"no code":       {},
+		"a wrong code":  {codeField, "000000"},
+		"a wrong name":  {"user", "a:b", codeField, "x"},
+		"a new address": {"except", "192.0.2.7", codeField, "x"},
+		"not hashed":    nil,
+	} {
+		p.hashesPasswords(name == "not hashed")
+		fields := append([]string{"password", gatePassword}, first...)
+		if first == nil {
+			fields = append(fields, codeField, p.code())
+		}
+		if !slices.Contains(fields, "user") {
+			fields = append(fields, "user", "team")
+		}
+		back := p.post("/server/gate", fields...)
+		if back.StatusCode < 400 || !strings.Contains(back.text(), "Enter the password again.") || strings.Contains(back.body, gatePassword) {
+			t.Errorf("%s: %d %s", name, back.StatusCode, back.text())
+		}
+		p.hashesPasswords(false)
+		form := back.form("/server/gate")
+		form.Set("user", "team")
+		for range 2 { // as it came back, with nothing but a code
+			form.Set(codeField, p.code())
+			if back = p.submit("/server/gate", form); back.StatusCode != 422 || !strings.Contains(back.text(), "Enter the password again.") || p.jobs() != jobs {
+				t.Fatalf("%s, and only a code: %d %s", name, back.StatusCode, back.text())
+			}
+			form = back.form("/server/gate")
+		}
+		form.Set("password", gatePassword)
+		form.Set(codeField, p.code())
+		res := p.submit("/server/gate", form)
+		if _, payload := p.lastJob(); res.StatusCode != 303 || !strings.Contains(payload, gateHash) {
+			t.Fatalf("%s, and the password again: %d %s", name, res.StatusCode, res.text())
+		}
+		p.finish(store.JobSucceeded, "")
+		jobs = p.jobs()
+	}
+}
+
+func TestTheListOfTheGateIsNotLostOnTheWay(t *testing.T) {
+	p := newServerPanel(t)
+	p.settings.Access = &api.PanelAccess{}
+	p.hashesPasswords(true)
+	if res := p.post("/server/gate", "user", "team", "password", gatePassword, "except", "192.0.2.7", codeField, p.code()); res.StatusCode != 502 || res.form("/server/gate").Get("except") != "192.0.2.7" {
+		t.Errorf("not hashed: %d %q", res.StatusCode, res.form("/server/gate"))
+	}
+	// The script asks the browser for a passkey only once the question was on the page.
+	p.settings.Access = &api.PanelAccess{Gate: true, Users: []string{"team"}}
+	if res := p.post("/server/gate", "user", "team", "except", "192.0.2.7", confirmPasskeyField, beginPasskey); res.body != `{"ask":true}` {
+		t.Errorf("a passkey for a new address: %d %.200s", res.StatusCode, res.body)
+	}
+	// The audit log has the list only if it is another one, and as something that was asked for.
+	log := func() string { return strings.Join(p.audited(), "\n") }
+	p.hashesPasswords(false)
+	p.settings.Access.Except = []netip.Prefix{netip.MustParsePrefix("192.0.2.7/32")}
+	if res := p.post("/server/gate", "user", "team", "except", "192.0.2.7", codeField, p.code()); res.StatusCode != 303 || strings.Contains(log(), "panel.gate.except") {
+		t.Errorf("the same list: %d %s", res.StatusCode, log())
+	}
+	p.finish(store.JobSucceeded, "")
+	if res := p.post("/server/gate", "user", "team", "except", "", codeField, p.code()); res.StatusCode != 303 || !strings.Contains(log(), "panel.gate.except | none | "+clientIP+" | requested") {
+		t.Errorf("no list any more: %d %s", res.StatusCode, log())
+	}
+}
+
+func TestTheFormOfTheGateSuggestsWhereSomebodyIs(t *testing.T) {
+	p := newServerPanel(t)
+	p.settings.Access = &api.PanelAccess{}
+	for address, want := range map[string]string{
+		"2001:db8:1:2:3:4:5:6": "You are using 2001:db8:1:2::/64 now.", "192.0.2.7": "You are using 192.0.2.7 now.",
+		"127.0.0.1": "The panel does not see where you come from now.", "::1": "The panel does not see where you come from now.",
+	} {
+		r := httptest.NewRequestWithContext(t.Context(), "GET", "/server", nil)
+		r.RemoteAddr = netip.AddrPortFrom(netip.MustParseAddr(address), 1234).String()
+		if text := p.send(r).text(); !strings.Contains(text, want) || strings.Contains(text, "You are using") != strings.Contains(want, "You are using") {
+			t.Errorf("%s: no %q", address, want)
+		}
 	}
 }
 

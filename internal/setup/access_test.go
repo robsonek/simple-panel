@@ -2,9 +2,7 @@ package setup
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"net/netip"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -202,17 +200,7 @@ func TestCommandsOfRootKnowTheAddressesThatAreNotAsked(t *testing.T) {
 	if err := h.ResetGate(t.Context()); err != nil || !strings.Contains(h.out.String(), "These are not asked for it:\n  192.0.2.7/32\n  2001:db8:1:2::/64\n") || !strings.Contains(h.loaded["nginx.service"], "192.0.2.7/32 off;") {
 		t.Errorf("%v\n%s", err, h.out)
 	}
-	// The setup asks from this server, which somebody can have left out as well.
-	next = *h.record
-	next.Ungated = append(next.Ungated, netip.MustParsePrefix("127.0.0.0/8"))
-	if err := h.save(next); err != nil {
-		t.Fatal(err)
-	}
-	h.mustSetup(answers())
-	if err := errors.Join(h.ResetGate(t.Context()), h.AllowAccess(t.Context(), nil)); err != nil {
-		t.Error(err)
-	}
-	if err := h.RemoveGate(t.Context()); err != nil || strings.Contains(h.read(agentSetupPath), "192.0.2.7") || strings.Contains(h.read(panelConf), "$panel_asks") {
+	if err := h.RemoveGate(t.Context()); err != nil || !strings.Contains(h.out.String(), "The list of addresses that were not asked for it is gone") || strings.Contains(h.read(agentSetupPath), "192.0.2.7") || strings.Contains(h.read(panelConf), "$panel_asks") {
 		t.Errorf("%v\n%s", err, h.read(panelConf))
 	}
 }

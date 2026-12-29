@@ -48,6 +48,7 @@ func PanelVhostConf(host PanelHost) []byte {
 		"Certificate":      PanelCertificate,
 		"AccessLog":        panelAccessLog,
 		"AtAddress":        !host.Trusted,
+		"CloudflareTrust":  cloudflareTrust,
 		"AllowListPattern": panelAllowListPattern,
 		"Passwords":        PanelPasswords,
 		"Socket":           panelSocket,

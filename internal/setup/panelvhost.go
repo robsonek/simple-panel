@@ -246,21 +246,20 @@ func serverAddress() (netip.Addr, error) {
 	return netip.Addr{}, errors.New("the server has no default route, so its address is not known")
 }
 
-// proxyAdvice says that the name of the panel must not lead to the proxy of Cloudflare,
-// or returns "" if it has no name.
+// proxyAdvice says what it means that the name of the panel leads to the proxy of Cloudflare, or returns "".
+// nginx believes Cloudflare who the visitor is, see panel.conf.tmpl.
 func (s *Setup) proxyAdvice(ctx context.Context) string {
 	domain := s.record.Domain.String()
 	if domain == "" {
 		return ""
 	}
-	const why = "everybody would come from the addresses of Cloudflare, so the wrong passwords of strangers would block you as well, and \"simple-panel access allow\" with your address would keep you out"
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	addresses, _ := s.addresses(ctx, domain) // it need not have a DNS record yet
 	if slices.ContainsFunc(addresses, cloudflare.BuiltIn().Contains) {
-		return fmt.Sprintf("Warning: %s leads to the proxy of Cloudflare. Turn that off for this name (\"DNS only\"): %s.", domain, why)
+		return fmt.Sprintf("%s leads to the proxy of Cloudflare, which can read all that you send to the panel, also your password. If you do not want that, turn it off for this name (\"DNS only\").", domain)
 	}
-	return fmt.Sprintf("If the DNS of %s is at Cloudflare, leave its proxy off for this name (\"DNS only\"): %s.", domain, why)
+	return ""
 }
 
 // unknownAddress stands for the address of a server that has no default route now.
@@ -375,12 +374,6 @@ func (s *Setup) requestSocket(ctx context.Context) (int, error) {
 	return res.StatusCode, nil
 }
 
-// gateAsksHere reports whether nginx asks a request from this server, such as those of the setup, for
-// the password in front of the panel. Somebody can have left 127.0.0.1 out as well.
-func (s *Setup) gateAsksHere() bool {
-	return !s.record.NoGate && !slices.ContainsFunc(s.record.Ungated, func(n netip.Prefix) bool { return n.Contains(netip.AddrFrom4([4]byte{127, 0, 0, 1})) })
-}
-
 // checkPanel makes sure that the panel answers. If there is a gate, it has to be closed without the
 // password, which may be empty if nobody knows it.
 func (s *Setup) checkPanel(ctx context.Context, password string) error {
@@ -393,12 +386,12 @@ func (s *Setup) checkPanel(ctx context.Context, password string) error {
 		want     int
 	}
 	tries := []try{{"", http.StatusUnauthorized}, {password, http.StatusOK}}
-	if !s.gateAsksHere() {
+	if s.record.NoGate {
 		tries = []try{{"", http.StatusOK}}
 	}
 	return poll(ctx, func() error {
 		for _, try := range tries {
-			if try.want == http.StatusOK && password == "" && s.gateAsksHere() {
+			if try.want == http.StatusOK && password == "" && !s.record.NoGate {
 				continue
 			}
 			status, err := s.request(ctx, try.password)
