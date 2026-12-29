@@ -1,0 +1,39 @@
+{
+  "clock_title": "O relógio deste servidor não está sincronizado",
+  "clock": "Quando ele fica errado, ninguém consegue entrar neste painel, e os certificados parecem ter expirado. O comando faz um programa acertar o relógio e não interrompe nada.",
+  "swap_title": "Este servidor não tem swap",
+  "swap": "Quando a memória está cheia, o sistema encerra um programa, geralmente o PHP de um site, e os visitantes veem erros. O comando cria um arquivo de 2 GB no disco, que ajuda nesse caso, e não interrompe nada.",
+  "swap_unknown_room": "Quando a memória está cheia, o sistema encerra um programa, geralmente o PHP de um site, e os visitantes veem erros. 2 GB do disco com / ajudariam nesse caso, mas não se sabe quanto dele está livre. O comando aparece aqui quando isso for conhecido.",
+  "swap_no_room": "Quando a memória está cheia, o sistema encerra um programa, geralmente o PHP de um site, e os visitantes veem erros. 2 GB do disco com / ajudariam nesse caso, mas só restam {free} nele. O comando aparece aqui quando 6 GB estiverem livres.",
+  "pool_small_title": "O MariaDB tem pouca memória para os dados dele",
+  "pool_small": "Ele pode manter {now} dos dados na memória, mas tem {data}, o que deixa os sites lentos. O comando dá a ele {size} e o reinicia: por alguns segundos, os sites ficam sem banco de dados.",
+  "pool_large_title": "O MariaDB pode ocupar memória demais",
+  "pool_large": "Ele pode ocupar {now} dos {memory} que este servidor tem, e então pode sobrar pouco para o PHP dos sites, e os visitantes veem erros. O comando deixa {size} para ele e o reinicia: por alguns segundos, os sites ficam sem banco de dados.",
+  "redis_title": "Pode ser que o Redis não consiga gravar os dados dele no disco",
+  "redis": "O Linux pode se recusar a iniciar o segundo processo que faz isso, e então uma queda causa perda de dados. O comando faz o Linux sempre iniciar esse processo e não interrompe nada.",
+  "network": "{problem} O painel tenta de novo a cada poucos minutos. Até as regras serem carregadas, todos os sites funcionam como sempre, mas não é possível fechar a rede de nenhum, por isso a de um novo fica aberta. Se este servidor não conhece esse tipo de regra, não há nada para reparar, e você pode ocultar esta recomendação. O comando mostra mais.",
+  "open_title": {"one": "{n} site acessa tudo neste servidor", "many": "{n} de sites acessam tudo neste servidor", "other": "{n} sites acessam tudo neste servidor"},
+  "open": {
+    "one": "Ele também acessa tudo nas redes privadas deste servidor, e quem o invadir também. Feche a rede dele na aba Rede do site.",
+    "many": "Eles também acessam tudo nas redes privadas deste servidor, e quem invadir um deles também. Feche a rede de cada um na aba Rede do site, um após o outro.",
+    "other": "Eles também acessam tudo nas redes privadas deste servidor, e quem invadir um deles também. Feche a rede de cada um na aba Rede do site, um após o outro."
+  },
+  "numbers_title": "Uma nova conta pode receber um número destinado a sites",
+  "numbers": "O comando mantém as novas contas abaixo desses números e não altera nenhuma das que já existem.",
+  "people_title": {"one": "Uma conta tem um número destinado a sites", "many": "Algumas contas têm um número destinado a sites", "other": "Algumas contas têm um número destinado a sites"},
+  "people": {
+    "one": "A conta {names} não é um site, mas tem um número de 20000 a 29999. Não há nada de errado: o painel abre uma exceção para ela, e você pode ocultar esta recomendação. Como alterar o número está na documentação, na página sobre configurações próprias.",
+    "many": "Estas contas não são sites, mas têm um número de 20000 a 29999: {names}. Não há nada de errado: o painel abre uma exceção para elas, e você pode ocultar esta recomendação. Como alterar os números está na documentação, na página sobre configurações próprias.",
+    "other": "Estas contas não são sites, mas têm um número de 20000 a 29999: {names}. Não há nada de errado: o painel abre uma exceção para elas, e você pode ocultar esta recomendação. Como alterar os números está na documentação, na página sobre configurações próprias."
+  },
+  "people_doubt": {
+    "one": "A conta {names} não é um site, mas tem um número de 20000 a 29999. O painel abre uma exceção para ela, mas neste momento não há certeza de que isso funcione em todos os lugares, por isso portas dela ou serviços deste servidor podem estar fechados para ela: {doubt}. Se isso não for problema para você, oculte esta recomendação. Como alterar o número está na documentação, na página sobre configurações próprias.",
+    "many": "Estas contas não são sites, mas têm um número de 20000 a 29999: {names}. O painel abre uma exceção para elas, mas neste momento não há certeza de que isso funcione em todos os lugares, por isso portas delas ou serviços deste servidor podem estar fechados para elas: {doubt}. Se isso não for problema para você, oculte esta recomendação. Como alterar os números está na documentação, na página sobre configurações próprias.",
+    "other": "Estas contas não são sites, mas têm um número de 20000 a 29999: {names}. O painel abre uma exceção para elas, mas neste momento não há certeza de que isso funcione em todos os lugares, por isso portas delas ou serviços deste servidor podem estar fechados para elas: {doubt}. Se isso não for problema para você, oculte esta recomendação. Como alterar os números está na documentação, na página sobre configurações próprias."
+  },
+  "shared_title": "Uma conta tem o mesmo número de um site",
+  "shared": "Para o sistema, estas contas são o site: elas podem fazer o que ele pode, e nada mais, e os arquivos dele pertencem a elas. Enquanto for assim, o site não pode ser excluído nem restaurado: {names}. Como alterar isso está na documentação, na página sobre configurações próprias.",
+  "and_more": {"one": "{names} e mais {n}", "many": "{names} e mais {n}", "other": "{names} e mais {n}"},
+  "mails_title": "Você não recebe e-mail quando algo dá errado",
+  "mails": "Nesse caso, só a visão geral mostra um disco cheio ou um backup que falta. O comando pede os dados de uma caixa de e-mail e envia uma mensagem de teste."
+}

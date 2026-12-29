@@ -1,0 +1,14 @@
+{
+  "title": "Entrar",
+  "with_passkey": "Entrar com chave de acesso",
+  "login": "Login",
+  "password": "Senha",
+  "code_hint": "Do seu app autenticador, ou um dos seus códigos de recuperação.",
+  "sign_in": "Entrar",
+  "passkeys_elsewhere": "As chaves de acesso só funcionam no domínio do painel em que foram criadas, e não aqui.",
+
+  "wrong": "Login, senha ou código incorretos.",
+  "passkey_refused": "O painel não aceita esta chave de acesso. Se ela foi removida da sua conta, exclua-a também do seu gerenciador de senhas.",
+  "refused": "{reason} Depois de cinco falhas em dez minutos, o servidor pode fechar o painel para o seu endereço por uma hora. O SSH continua aberto.",
+  "too_many": "Isso não foi verificado, porque já houve muitas tentativas malsucedidas. Tente novamente em 15 minutos. Se o painel parar de responder a você, ele volta a responder ao seu endereço em até uma hora."
+}
