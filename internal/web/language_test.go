@@ -203,7 +203,9 @@ func TestAQuestionIsAnsweredInItsLanguage(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 		return nil
 	}
-	question := prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) { return "It goes.", true, nil })
+	question := prepared(func(http.ResponseWriter, *http.Request) (texts.Text, bool, error) {
+		return texts.Verbatim("It goes!"), true, nil
+	})
 	p.handle("POST /test/delete", act, destructive("Delete the site"), question)
 	p.handle("POST /test/close", act, asks("Close the port"), question)
 	in := func(tag, path string, form url.Values) response {
@@ -215,7 +217,7 @@ func TestAQuestionIsAnsweredInItsLanguage(t *testing.T) {
 		if done != 0 || res.StatusCode != http.StatusConflict || res.language() != other.Tag || !res.inputs().Has(readField) {
 			t.Fatalf("%s: %d in %q, done %d times", what, res.StatusCode, res.language(), done)
 		}
-		wantText(t, what, res, append(want, "It goes.")...)
+		wantText(t, what, res, append(want, "It goes!")...)
 	}
 
 	_, signed := p.signQuestion(b, in("en", "/test/delete", url.Values{}))
@@ -264,9 +266,6 @@ func TestWhatIsEnglishIsMarked(t *testing.T) {
 	p.handle("GET /test/error", func(http.ResponseWriter, *http.Request) error {
 		return &statusError{http.StatusConflict, texts.OnlyEnglish("Words of the program.")}
 	})
-	p.handle("POST /test/question", nil, asks("Close the port"), prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) {
-		return "A line.\n- Stays: a point.", true, nil
-	}))
 	restoring := newBackupPanel(t)
 	restoring.speaks(texts.English(), other)
 	restoring.lose()
@@ -280,7 +279,6 @@ func TestWhatIsEnglishIsMarked(t *testing.T) {
 		"a job":            {p, "GET", "/jobs/1", []string{`<p class="message">` + mark + `nginx says &lt;no&gt;.</span></p>`, "<h1>" + mark}},
 		"the list of jobs": {p, "GET", "/jobs", []string{`<a href="/jobs/1">` + mark}},
 		"an error":         {p, "GET", "/test/error", []string{mark + "Words of the program.</span>"}},
-		"a question":       {p, "POST", "/test/question", []string{`<p class="question" lang="en">A line.`, `<ul class="question" lang="en">`}},
 		"a failed restore": {restoring.panel, "GET", missingPath, []string{`<p class="message mb-0">` + mark + `the agent says no</span></p>`}},
 		"the audit log":    {p, "GET", "/server/audit", []string{`<td lang="en"><code>login</code></td>`, `<td lang="en">ok</td>`}},
 		"the documentation": {p, "GET", "/docs", []string{"Ｔｈｅ ｄｏｃｕｍｅｎｔａｔｉｏｎ ｉｓ ｉｎ Ｅｎｇｌｉｓｈ.", `<article class="card" lang="en" dir="ltr">`,

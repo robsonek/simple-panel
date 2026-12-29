@@ -132,6 +132,7 @@
   "then_blocked": "Blocked are only {addresses}.",
   "then_none_blocked": "No address is blocked.",
   "then_redirects": "Redirects count again: {redirects}.",
+  "redirect": "{from} to {to} ({code})",
   "rest_redirects_removed": "**Redirects removed:** {redirects}.",
   "rest_main_on": "**All other names redirect to the domain:** on.",
   "rest_main_off": "**All other names redirect to the domain:** off.",

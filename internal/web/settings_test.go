@@ -458,7 +458,7 @@ func TestAChangeSaysWhatItInterruptsOnTheServer(t *testing.T) {
 	}
 
 	p.agentHas(func() { p.fails[api.OpSiteList] = errors.New("hang up") })
-	wantText(t, "an agent that does not answer", ask("aliases", "", "enabled", "-"), "No longer its names: www.a.example.", "So it is not known what the server has now.")
+	wantText(t, "an agent that does not answer", ask("aliases", "", "enabled", "-"), "No longer its names: www.a.example.", "Not known: what the server has now.")
 }
 
 // What a site that was turned off does not reach any more is named before it is enabled, and the panel never asks for less.

@@ -53,7 +53,7 @@ type visit struct {
 	asked bool // what the settings open on the server, see opensOnServer
 	// bringsNetwork: the question says what the job opens in the network, also of a site that is off, see networkOpens.
 	bringsNetwork bool
-	question      string // what somebody has confirmed, or "" if he was asked nothing, see confirms
+	question      texts.Text // what somebody has confirmed, or nil if he was asked nothing, see confirms
 
 	needsCode bool            // although the route only asks, see networkChange.Opens and askedAbout
 	firewall  *firewallAnswer // what a job about the firewall does, see askedAbout
@@ -61,9 +61,11 @@ type visit struct {
 
 type visitKey struct{}
 
-// confirms reports whether somebody has confirmed what a request does, by the question that belongs to it now, or "" if there
+// confirms reports whether somebody has confirmed what a request does, by the question that belongs to it now, or nil if there
 // is nothing to ask. The server can have changed since prepare has looked at it, and an answer is only for what it was about.
-func (v *visit) confirms(question string) bool { return question == "" || question == v.question }
+func (v *visit) confirms(question texts.Text) bool {
+	return question == nil || v.question != nil && saysTheSame(question, v.question)
+}
 
 func visitOf(r *http.Request) *visit { return r.Context().Value(visitKey{}).(*visit) }
 

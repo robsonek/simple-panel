@@ -60,7 +60,7 @@
   "removes": "This removes PHP {version} from the server. Its configuration in `/etc/php/{version}` stays, and no site is changed. Packages that need this version go as well, such as extensions or programs that somebody has installed besides the panel.",
   "adds": "This adds the extension {name} to PHP {version}.",
   "takes": "This removes the extension {name} from PHP {version}.",
-  "extension_is": "{name}: {for}",
+  "extension_is": "**{name}:** {for}",
   "all_get_it": "All sites with this version get it, also in their cron jobs, programs and SSH sessions: {sites}.",
   "none_gets_it": "No site uses PHP {version} right now. Those that use it later have the extension from the start.",
   "all_lose_it": "All sites with this version lose it, and pages, cron jobs and programs that need it show errors from then on: {sites}.",

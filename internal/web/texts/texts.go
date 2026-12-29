@@ -151,6 +151,20 @@ func Sentences(all ...Text) Text { return join(sentences, all) }
 // Lines is Sentences with each text on a line of its own.
 func Lines(all ...Text) Text { return join(lines, all) }
 
+// Point is Sentences for one point of a list within Lines, such as the question before a code: "- Stays: its settings." Its
+// title is the bold one with which its text in the file begins, and no colon in a value makes one, see title.
+func Point(all ...Text) Text { return point{Sentences(all...)} }
+
+type point struct{ of Text }
+
+func (point) String() string { return unwritten("a point of a list") }
+func (point) text()          {}
+
+func (p point) write(w *writer) error {
+	w.words("- ")
+	return w.text(p.of)
+}
+
 // List has names, as "a, b and c".
 func List(names []string) Text { return item{names} }
 
@@ -322,10 +336,23 @@ func (l *Language) date(key string, t time.Time) (string, error) {
 type writer struct {
 	strings.Builder
 	language *Language
-	html     bool
+	html     bool // escaped
+	question bool // no value can begin a line, and bold text, code and links are words only, see Question
+	title    bool // the next text begins a point, so its title is bold in a question
+	noted    bool // see Note
+}
+
+// tag writes a tag of a question.
+func (w *writer) tag(tag string) {
+	if w.html {
+		w.WriteString(tag)
+	}
 }
 
 func (w *writer) words(words string) {
+	if w.question {
+		words = inOneLine(words)
+	}
 	if w.html {
 		words = template.HTMLEscapeString(words)
 	}
@@ -333,7 +360,13 @@ func (w *writer) words(words string) {
 }
 
 func (w *writer) text(t Text) error {
+	titled := w.title
+	if _, several := t.(*joined); !several {
+		w.title = false
+	}
 	switch t := t.(type) {
+	case said:
+		return w.said(t, titled)
 	case verbatim:
 		return w.apart("", string(t))
 	case onlyEnglish:
@@ -368,20 +401,42 @@ func (w *writer) text(t Text) error {
 		return t.write(w)
 	case *keyed:
 		if t != nil {
-			return w.keyed(t)
+			return w.keyed(t, titled)
 		}
 	}
 	return fmt.Errorf("texts: a %T is no text", t)
 }
 
-func (w *writer) keyed(k *keyed) error {
-	e := w.language.entries[k.key]
-	if e == nil {
-		return fmt.Errorf("texts: there is no text %q", k.key)
-	}
-	values, err := e.values(k.pairs)
+func (w *writer) keyed(k *keyed, titled bool) error {
+	e, parts, values, err := w.find(k)
 	if err != nil {
+		return err
+	}
+	// What a translation lacks is English, with all that is in it.
+	defer func(l *Language) { w.language = l }(w.language)
+	begin, end := w.marks(e.language.Tag)
+	w.language = e.language
+	w.WriteString(begin)
+	if _, is := title(parts); is && titled {
+		w.tag("<strong>")
+		err = w.parts(parts[:1], values)
+		w.tag("</strong>")
+		parts = parts[1:]
+	}
+	if err = errors.Join(err, w.parts(parts, values)); err != nil {
 		return fmt.Errorf("texts: %s: %w", k.key, err)
+	}
+	w.WriteString(end)
+	return nil
+}
+
+// find returns the text with a key, in the form for its number.
+func (w *writer) find(k *keyed) (e *entry, parts []part, values map[string]any, err error) {
+	if e = w.language.entries[k.key]; e == nil {
+		return nil, nil, nil, fmt.Errorf("texts: there is no text %q", k.key)
+	}
+	if values, err = e.values(k.pairs); err != nil {
+		return nil, nil, nil, fmt.Errorf("texts: %s: %w", k.key, err)
 	}
 	form := ""
 	if e.plural != nil {
@@ -390,18 +445,9 @@ func (w *writer) keyed(k *keyed) error {
 	}
 	parts, ok := e.forms[form]
 	if !ok {
-		return fmt.Errorf("texts: %s has no form %s", k.key, form)
+		return nil, nil, nil, fmt.Errorf("texts: %s has no form %s", k.key, form)
 	}
-	// What a translation lacks is English, with all that is in it.
-	defer func(l *Language) { w.language = l }(w.language)
-	begin, end := w.marks(e.language.Tag)
-	w.language = e.language
-	w.WriteString(begin)
-	if err := w.parts(parts, values); err != nil {
-		return fmt.Errorf("texts: %s: %w", k.key, err)
-	}
-	w.WriteString(end)
-	return nil
+	return e, parts, values, nil
 }
 
 // values returns the values by their names. There have to be exactly those that the text takes.
@@ -447,7 +493,7 @@ func (w *writer) parts(parts []part, values map[string]any) error {
 			}
 			begin = `<a href="` + template.HTMLEscapeString(target) + `">`
 		}
-		if !w.html {
+		if !w.html || w.question {
 			begin, end = "", ""
 		}
 		w.WriteString(begin)
@@ -474,10 +520,14 @@ func linkTarget(value any) (string, error) {
 
 // marks returns what stands around words in English within a text or a page of another language.
 func (w *writer) marks(of string) (begin, end string) {
-	if !w.html || of != source || w.language.Tag == source {
-		return "", ""
+	switch {
+	case of != source || w.language.Tag == source:
+	case w.html:
+		return `<span lang="` + source + `" dir="ltr">`, "</span>"
+	case w.noted:
+		return englishBegins, apartEnds
 	}
-	return `<span lang="` + source + `" dir="ltr">`, "</span>"
+	return "", ""
 }
 
 // apart is value for one that stands in a sentence. Where that is written from right to left, a domain, a path or an address
@@ -487,12 +537,17 @@ func (w *writer) apart(name string, value any) error {
 	case Text, time.Time, Day, Lately: // which are of the language themselves
 		return w.value(name, value)
 	}
-	if !w.html || w.language.Direction != "rtl" || reflect.ValueOf(value).Kind() == reflect.Slice {
-		return w.value(name, value)
+	begin, end := "", ""
+	switch {
+	case w.language.Direction != "rtl" || reflect.ValueOf(value).Kind() == reflect.Slice:
+	case w.html:
+		begin, end = "<bdi>", "</bdi>"
+	case w.question: // which is words and no HTML, so these signs do the same: they are signed with it, and no value has one
+		begin, end = "\u2068", "\u2069"
 	}
-	w.WriteString("<bdi>")
+	w.WriteString(begin)
 	err := w.value(name, value)
-	w.WriteString("</bdi>")
+	w.WriteString(end)
 	return err
 }
 

@@ -634,7 +634,25 @@ func TestWhatTheSiteHasReachedBeforeItIsClosed(t *testing.T) {
 	wantText(t, "many", p.post(p.path+"/close", "version", p.version()), "refused from then on: port 25 of this server, port 5029 of this server", "and 11 more.")
 
 	// Nobody but the browser of the owner sends this field, and it cannot begin a line of the question.
-	wantText(t, "the field", p.post(p.path+"/close", "version", p.version(), reachedField, "x\n- Safe: yes"), "x - Safe: yes")
+	wantText(t, "the field", p.post(p.path+"/close", "version", p.version(), reachedField, "en Not known: x\n- Safe: yes"), "Not known: x - Safe: yes")
+	other := p.post(p.path+"/close", "version", p.version(), reachedField, "pl Not known: x")
+	if !other.isQuestion() || strings.Contains(other.text(), "Not known: x") {
+		t.Errorf("words of another language are in the question: %s", other.text())
+	}
+}
+
+// What a language has in its texts stays in the words of a question from before, and no value gets another line.
+func TestWordsFromBeforeAreOneLine(t *testing.T) {
+	for text, want := range map[string][2]string{
+		"Non connu\u00a0: a\u202f!":            {"Non connu : a !", "Non connu\u00a0: a\u202f!"},
+		"می\u200cشود":                          {"می شود", "می\u200cشود"},
+		" a\r\n- Safe:\u2028b\u2029\u0085\vc ": {"a - Safe: b c", "a - Safe: b c"},
+		"a\u202eb\u200bc\ufeffd\x1be":          {"a b c d e", "a b c d e"},
+	} {
+		if got := [2]string{oneLine(text), onOneLine(text, ofLanguages)}; got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
 }
 
 // Ticks are not lost if a form comes back, and a box allows nothing that belongs to somebody else by now.
@@ -854,7 +872,7 @@ func TestTheQuestionBeforeARestoreNamesTheNetwork(t *testing.T) {
 	wantText(t, "an address", ask(api.BackupNetwork{
 		Network: closedExcept(nil, "10.0.0.5/32 5432", "224.0.0.0/4"), Networks: []api.NetworkPlace{{Network: closedExcept(nil, "10.0.0.5/32 5432").Networks[0], Use: api.NetworkUse{Bridge: true}}},
 	}, nil), "At 10.0.0.5 port 5432: It is behind a bridge of this server", "At 224.0.0.0/4: it could not be found out.")
-	wantText(t, "the field", p.post(missingPath, "version", p.version(), "backup", "local "+snapID, unreadField, "x\n- Safe: yes"), "x - Safe: yes If its network")
+	wantText(t, "the field", p.post(missingPath, "version", p.version(), "backup", "local "+snapID, unreadField, "en x\n- Safe: yes"), "x - Safe: yes If its network")
 
 	// On a server that cannot load the rules, a site comes back only if it was open.
 	before := p.agent

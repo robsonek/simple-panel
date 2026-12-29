@@ -184,8 +184,8 @@ func plain(entries []string) []texts.Text {
 //
 // Every redirect that is new counts, also one within the site: it can lead to a file that a
 // visitor has uploaded, or to an alias, whose DNS may lead to any server.
-func accessOpens(domain ident.Domain, before, after api.AccessSpec) (opens []string) {
-	add := func(text texts.Text) { opens = append(opens, inQuestion(text)) }
+func accessOpens(domain ident.Domain, before, after api.AccessSpec) (opens []texts.Text) {
+	add := func(text texts.Text) { opens = append(opens, text) }
 	switch was, is := before.BasicAuth, after.BasicAuth; {
 	case was != nil && is == nil:
 		add(texts.Of("sites_access.opens_password", "user", was.User))
@@ -218,10 +218,10 @@ func unblocked(before, after api.AccessSpec) []netip.Prefix {
 }
 
 // accessRest says what else a change of the main form does, for which nobody needs a code, each as a point of a list.
-func accessRest(before, after api.AccessSpec) (rest []string) {
-	add := func(text texts.Text) { rest = append(rest, point(text)) }
-	if gone := missingIn(redirectNames(before), redirectNames(after)); len(gone) > 0 {
-		add(texts.Of("sites_access.rest_redirects_removed", "redirects", plain(gone)))
+func accessRest(before, after api.AccessSpec) (rest []texts.Text) {
+	add := func(text texts.Text) { rest = append(rest, texts.Point(text)) }
+	if gone := missingIn(before.Redirects, after.Redirects); len(gone) > 0 {
+		add(texts.Of("sites_access.rest_redirects_removed", "redirects", atMost(redirectTexts(gone))))
 	}
 	if before.MainDomainOnly != after.MainDomainOnly {
 		if after.MainDomainOnly {

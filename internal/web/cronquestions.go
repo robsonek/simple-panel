@@ -96,7 +96,7 @@ func sameJob(job api.CronJob, there api.CronJobStatus) bool {
 }
 
 // jobInQuestion says in two lines what a job does.
-func jobInQuestion(job api.CronJob) string {
+func jobInQuestion(job api.CronJob) texts.Text {
 	schedule := texts.Of("sites_cron.ask_schedule", "schedule", job.Schedule)
 	if words := scheduleWords(job.Schedule); words != nil {
 		schedule = texts.Of("sites_cron.ask_schedule_words", "schedule", job.Schedule, "words", words)
@@ -108,7 +108,7 @@ func jobInQuestion(job api.CronJob) string {
 	if job.Overlap {
 		says = append(says, texts.Of("sites_cron.ask_overlap"))
 	}
-	return inQuestion(texts.Of("sites_cron.ask_command", "command", shownCommand(job.Command))) + "\n" + inQuestion(says...)
+	return texts.Lines(texts.Of("sites_cron.ask_command", "command", shownCommand(job.Command)), texts.Sentences(says...))
 }
 
 // cronBrings has what a change of the jobs brings along from before: every change sends all jobs, and has the agent write their
@@ -118,7 +118,7 @@ type cronBrings struct {
 	Waits bool // another change of the jobs is on its way
 	Known bool // the agent has answered
 	State api.CronStatus
-	Lines []string
+	Lines []texts.Text
 	Goes  bool // jobs that are not in the list are deleted, or may be
 }
 
@@ -132,7 +132,7 @@ func (b cronBrings) job(id int64) *api.CronJobStatus {
 // cronBrings asks the agent. about is the ID of the job that the question is about, of which it says nothing, or 0.
 func (s *server) cronBrings(ctx context.Context, site store.Site, list store.CronList, about int64) cronBrings {
 	var b cronBrings
-	add := func(text texts.Text) { b.Lines = append(b.Lines, inQuestion(text)) }
+	add := func(text texts.Text) { b.Lines = append(b.Lines, text) }
 	if pending, _ := splitApply(list.Applied); pending != nil {
 		b.Waits = true
 		add(texts.Of("sites_cron.ask_waits"))
@@ -190,7 +190,7 @@ func (s *server) cronBrings(ctx context.Context, site store.Site, list store.Cro
 
 // cronQuestion puts the lines of a question about a job together: what it is about, what happens to its runs, and what comes
 // along. before and after are the job in the list, or nil if it is new or goes.
-func (s *server) cronQuestion(ctx context.Context, site store.Site, list store.CronList, before, after *api.CronJob, lines ...string) string {
+func (s *server) cronQuestion(ctx context.Context, site store.Site, list store.CronList, before, after *api.CronJob, lines ...texts.Text) texts.Text {
 	var about int64
 	if before != nil {
 		about = before.ID
@@ -206,27 +206,27 @@ func (s *server) cronQuestion(ctx context.Context, site store.Site, list store.C
 			stops = stops || before.Overlap != after.Overlap
 		}
 		if !brings.Known && !stops {
-			lines = append(lines, inQuestion(texts.Of("sites_cron.ask_runs_unknown")))
+			lines = append(lines, texts.Of("sites_cron.ask_runs_unknown"))
 		} else if !stops {
-			lines = append(lines, inQuestion(texts.Of("sites_cron.ask_run_goes_on")))
+			lines = append(lines, texts.Of("sites_cron.ask_run_goes_on"))
 		} else { // its unit goes, see syncCron in the agent
-			lines = append(lines, inQuestion(texts.Of("sites_cron.ask_stops_runs")))
+			lines = append(lines, texts.Of("sites_cron.ask_stops_runs"))
 		}
 	}
 	lines = append(lines, brings.ofSite(site)...)
-	return strings.Join(append(lines, brings.Lines...), "\n")
+	return texts.Lines(append(lines, brings.Lines...)...)
 }
 
 // ofSite says what it means for the jobs that the site is disabled in the panel or on the server, or returns nothing.
-func (b cronBrings) ofSite(site store.Site) []string {
+func (b cronBrings) ofSite(site store.Site) []texts.Text {
 	there := b.State.SiteEnabled
 	switch {
 	case there != nil && *there && !site.Spec.Enabled:
-		return []string{inQuestion(texts.Of("sites_cron.ask_site_still_enabled"))}
+		return []texts.Text{texts.Of("sites_cron.ask_site_still_enabled")}
 	case there != nil && !*there && site.Spec.Enabled:
-		return []string{inQuestion(texts.Of("sites_cron.ask_site_still_disabled"))}
+		return []texts.Text{texts.Of("sites_cron.ask_site_still_disabled")}
 	case !site.Spec.Enabled:
-		return []string{inQuestion(texts.Of("sites_cron.ask_site_disabled"))}
+		return []texts.Text{texts.Of("sites_cron.ask_site_disabled")}
 	}
 	return nil
 }

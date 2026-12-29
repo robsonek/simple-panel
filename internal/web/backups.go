@@ -178,20 +178,20 @@ func (s *server) chosenSchedule(w http.ResponseWriter, r *http.Request) (schedul
 
 // prepareSchedule checks everything about a new schedule except the code. That is needed
 // for fewer backups than now: they are what is left after an attack.
-func (s *server) prepareSchedule(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareSchedule(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	schedule, ok, err := s.chosenSchedule(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	every, loss := intervalName(schedule.Hours), texts.Of("backups.ask_loss", "hours", schedule.Hours)
 	list, err := s.backupList(r.Context(), nil)
 	switch {
 	case err != nil:
-		return inQuestion(texts.Of("backups.ask_unknown", "every", every, "why", aboutAgent(err)), loss), true, nil
+		return texts.Sentences(texts.Of("backups.ask_unknown", "every", every, "why", aboutAgent(err)), loss), true, nil
 	case list.Hours != 0 && schedule.Hours > list.Hours:
-		return inQuestion(texts.Of("backups.ask_fewer", "every", every, "now", intervalName(list.Hours)), loss), true, nil
+		return texts.Sentences(texts.Of("backups.ask_fewer", "every", every, "now", intervalName(list.Hours)), loss), true, nil
 	}
-	return "", true, nil
+	return nil, true, nil
 }
 
 // scheduleBackups runs after prepareSchedule.
@@ -477,31 +477,31 @@ func (s *server) restoreRequest(r *http.Request, site store.Site) (req api.Backu
 }
 
 // prepareRestore checks everything about a restore except the code.
-func (s *server) prepareRestore(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareRestore(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, err := s.siteOf(r)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	if refused, err := s.refuseBackupForm(w, r, site); refused || err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	req, backup, problem := s.restoreRequest(r, site)
 	if problem != nil {
-		return "", false, s.renderSiteBackups(w, r, http.StatusUnprocessableEntity, site, nil, problem)
+		return nil, false, s.renderSiteBackups(w, r, http.StatusUnprocessableEntity, site, nil, problem)
 	}
 	redis, err := s.redisNamesOf(r.Context(), site)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	programs, err := s.hasPrograms(r.Context(), site)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	return restoreQuestion(site, req, backup, redis, programs), true, nil
 }
 
 // restoreQuestion says in a few points what a restore does. The page "Backups" of the documentation has the rest.
-func restoreQuestion(site store.Site, req api.BackupRestore, backup siteBackup, redis hasRedis, programs hasPrograms) string {
+func restoreQuestion(site store.Site, req api.BackupRestore, backup siteBackup, redis hasRedis, programs hasPrograms) texts.Text {
 	var replaced, stays texts.Text
 	switch {
 	case req.Files && req.Databases:
@@ -511,25 +511,25 @@ func restoreQuestion(site store.Site, req api.BackupRestore, backup siteBackup, 
 	default:
 		replaced, stays = texts.Of("sites_backups.ask_replaced_databases"), texts.Of("sites_backups.ask_stays_databases")
 	}
-	lines := []string{inQuestion(texts.Of("sites_backups.ask_restore", "site", site.Spec.Domain, "backup", backup.label())), point(replaced)}
+	lines := []texts.Text{texts.Of("sites_backups.ask_restore", "site", site.Spec.Domain, "backup", backup.label()), texts.Point(replaced)}
 	if req.Files && !req.Databases && redis.some() {
-		lines = append(lines, point(stays, texts.Of("sites_backups.ask_redis_stays")))
+		lines = append(lines, texts.Point(stays, texts.Of("sites_backups.ask_redis_stays")))
 	} else {
-		lines = append(lines, point(stays))
+		lines = append(lines, texts.Point(stays))
 	}
 	switch {
 	case req.Databases && redis.some():
-		lines = append(lines, point(texts.Of("sites_backups.ask_redis_emptied")))
+		lines = append(lines, texts.Point(texts.Of("sites_backups.ask_redis_emptied")))
 	case req.Databases && redis.Unknown:
-		lines = append(lines, point(texts.Of("sites_backups.ask_any_redis_emptied")))
+		lines = append(lines, texts.Point(texts.Of("sites_backups.ask_any_redis_emptied")))
 	}
 	if site.Spec.Enabled && (programs.some || programs.unknown) {
-		lines = append(lines, point(texts.Of("sites_backups.ask_cut_off")))
+		lines = append(lines, texts.Point(texts.Of("sites_backups.ask_cut_off")))
 	}
 	if site.Spec.Enabled {
-		lines = append(lines, point(texts.Of("sites_backups.ask_lost")))
+		lines = append(lines, texts.Point(texts.Of("sites_backups.ask_lost")))
 	}
-	return strings.Join(append(lines, point(texts.Of("sites_backups.ask_way_back"))), "\n")
+	return texts.Lines(append(lines, texts.Point(texts.Of("sites_backups.ask_way_back")))...)
 }
 
 // restoreBackup runs after prepareRestore and with a valid code.

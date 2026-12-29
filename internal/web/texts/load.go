@@ -309,6 +309,39 @@ func (l *Language) follow(english *Language) error {
 	return errors.Join(wrong...)
 }
 
+// title returns the words of the title with which a text begins, which is bold and ends with a colon: "**Stays:** its settings."
+// Some languages have a colon of their own.
+func title(text []part) (string, bool) {
+	if len(text) == 0 || text[0].kind != bold {
+		return "", false
+	}
+	words := shape(text[0].in)
+	return words, strings.HasSuffix(words, ":") || strings.HasSuffix(words, "\uff1a")
+}
+
+// titledAs refuses a translation that lacks the title of the English text. A question shows its points by their titles, and finds
+// the end of one by its colon, so no title has another one within.
+func (e *entry) titledAs(english *entry) error {
+	for _, form := range english.forms {
+		if _, is := title(form); !is {
+			return nil
+		}
+	}
+	for _, form := range e.forms {
+		found, is := title(form)
+		if !is {
+			return errors.New("lacks the title with which the English text begins: bold, with a colon at its end")
+		}
+		if after := form[1:]; strings.HasSuffix(found, ":") && len(after) > 0 && (after[0].kind != words || !strings.HasPrefix(after[0].text, " ")) {
+			return fmt.Errorf("has no space behind the title %q", found)
+		}
+		if strings.ContainsAny(strings.TrimRight(found, ":\uff1a"), ":\uff1a") {
+			return fmt.Errorf("has the title %q with a colon within", found)
+		}
+	}
+	return nil
+}
+
 // fits says what a translation has that the English text has not, or the other way round.
 func (e *entry) fits(english *entry) error {
 	if has, wants := e.content(), english.content(); !slices.Equal(has, wants) {
@@ -316,6 +349,9 @@ func (e *entry) fits(english *entry) error {
 	}
 	if e.plural != nil && !slices.Contains(english.names, "n") {
 		return errors.New("has forms for a number, and the English text gets none")
+	}
+	if err := e.titledAs(english); err != nil {
+		return err
 	}
 	return nil
 }

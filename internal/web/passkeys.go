@@ -193,12 +193,12 @@ func (s *server) passkeyOf(r *http.Request) (store.Passkey, error) {
 	return list[i], nil
 }
 
-func (s *server) preparePasskeyRemoval(_ http.ResponseWriter, r *http.Request) (string, bool, error) {
+func (s *server) preparePasskeyRemoval(_ http.ResponseWriter, r *http.Request) (texts.Text, bool, error) {
 	p, err := s.passkeyOf(r)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
-	return inQuestion(texts.Of("account.ask_remove", "name", texts.Quoted(p.Name), "time", p.CreatedAt)), true, nil
+	return texts.Of("account.ask_remove", "name", texts.Quoted(p.Name), "time", p.CreatedAt), true, nil
 }
 
 func (s *server) removePasskey(w http.ResponseWriter, r *http.Request) error {

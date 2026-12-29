@@ -402,8 +402,8 @@ func TestLongListsInQuestionsAboutAccess(t *testing.T) {
 		before.BlockedIPs = append(before.BlockedIPs, netip.PrefixFrom(netip.AddrFrom4([4]byte{198, 51, 100, byte(i)}), 32))
 	}
 	opens := accessOpens(ident.Domain{}, before, api.AccessSpec{})
-	if len(opens) != 1 || !strings.Contains(opens[0], "198.51.100.19 and 10 more.") || strings.Contains(opens[0], "198.51.100.20") {
-		t.Errorf("%q", opens)
+	if len(opens) != 1 || !strings.Contains(inQuestion(opens[0]), "198.51.100.19 and 10 more.") || strings.Contains(inQuestion(opens[0]), "198.51.100.20") {
+		t.Errorf("%q", wordsOf(opens))
 	}
 }
 
@@ -673,7 +673,7 @@ func TestWhoOpensASiteOnceItIsEnabled(t *testing.T) {
 	} {
 		after := api.SiteSpec{Domain: domain("a.example"), Kind: api.KindStatic, Access: access}
 		want = "What it is then: Static files. Its visitors see what is in /var/www/a.example.|Its names then: a.example.|" + want
-		if got := strings.Join(opensWhenEnabled(after, nil), "|"); got != want {
+		if got := strings.Join(wordsOf(opensWhenEnabled(after, nil)), "|"); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
 	}

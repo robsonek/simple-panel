@@ -65,19 +65,19 @@ func (s *server) installPHP(w http.ResponseWriter, r *http.Request) error {
 
 // prepareRemoval checks everything about a removal except the code. The agent
 // checks again, against what the sites really use.
-func (s *server) prepareRemoval(_ http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareRemoval(_ http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	version, err := s.versionToChange(r)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	using, err := s.sitesByPHP(r)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	if sites := using[version.String()]; len(sites) > 0 {
-		return "", false, refusedPHP(http.StatusConflict, texts.Of("php.used_by", "version", version, "sites", domainsOf(sites)))
+		return nil, false, refusedPHP(http.StatusConflict, texts.Of("php.used_by", "version", version, "sites", domainsOf(sites)))
 	}
-	return inQuestion(texts.Of("php.removes", "version", version)), true, nil
+	return texts.Of("php.removes", "version", version), true, nil
 }
 
 // removePHP runs after prepareRemoval and with a valid code.
@@ -134,30 +134,30 @@ func (s *server) aboutChange(r *http.Request) (ref api.PHPExtensionRef, sites []
 }
 
 // whatItIs is the line of a question that says what an extension is for.
-func whatItIs(extension ident.PHPExtension) string {
-	return point(texts.Of("php.extension_is", "name", extension, "for", aboutExtension[extension.String()]))
+func whatItIs(extension ident.PHPExtension) texts.Text {
+	return texts.Point(texts.Of("php.extension_is", "name", extension, "for", aboutExtension[extension.String()]))
 }
 
 // prepareExtension checks everything about a new extension except the code.
-func (s *server) prepareExtension(_ http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareExtension(_ http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	ref, sites, err := s.aboutChange(r)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
-	lines := []string{inQuestion(texts.Of("php.adds", "name", ref.Extension, "version", ref.Version)), whatItIs(ref.Extension)}
+	lines := []texts.Text{texts.Of("php.adds", "name", ref.Extension, "version", ref.Version), whatItIs(ref.Extension)}
 	if len(sites) == 0 {
-		lines = append(lines, inQuestion(texts.Of("php.none_gets_it", "version", ref.Version)))
+		lines = append(lines, texts.Of("php.none_gets_it", "version", ref.Version))
 	} else {
-		lines = append(lines, inQuestion(texts.Of("php.all_get_it", "sites", sites)), inQuestion(texts.Of("php.restarts")))
+		lines = append(lines, texts.Of("php.all_get_it", "sites", sites), texts.Of("php.restarts"))
 	}
 	if ref.Extension.String() == riskyExtension {
 		list, err := callAgent[api.PHPList](r.Context(), s, api.OpPHPList, struct{}{})
 		if err != nil {
-			return "", false, refusedPHP(http.StatusServiceUnavailable, texts.Of("php.nothing_changed", "reason", aboutAgent(err)))
+			return nil, false, refusedPHP(http.StatusServiceUnavailable, texts.Of("php.nothing_changed", "reason", aboutAgent(err)))
 		}
-		lines = append(lines, inQuestion(texts.Of("php.imagick_risk"), aboutPDF(list)))
+		lines = append(lines, texts.Sentences(texts.Of("php.imagick_risk"), aboutPDF(list)))
 	}
-	return strings.Join(append(lines, inQuestion(texts.Of("php.maybe_update"))), "\n"), true, nil
+	return texts.Lines(append(lines, texts.Of("php.maybe_update"))...), true, nil
 }
 
 // addExtension runs after prepareExtension and with a valid code.
@@ -169,18 +169,18 @@ func (s *server) addExtension(w http.ResponseWriter, r *http.Request) error {
 	return s.startJob(w, r, api.OpPHPExtensionAdd, ref, fmt.Sprintf("Add the extension %s to PHP %s", ref.Extension, ref.Version))
 }
 
-func (s *server) prepareExtensionRemoval(_ http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareExtensionRemoval(_ http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	ref, sites, err := s.aboutChange(r)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
-	lines := []string{inQuestion(texts.Of("php.takes", "name", ref.Extension, "version", ref.Version)), whatItIs(ref.Extension)}
+	lines := []texts.Text{texts.Of("php.takes", "name", ref.Extension, "version", ref.Version), whatItIs(ref.Extension)}
 	if len(sites) == 0 {
-		lines = append(lines, inQuestion(texts.Of("php.none_loses_it", "version", ref.Version)))
+		lines = append(lines, texts.Of("php.none_loses_it", "version", ref.Version))
 	} else {
-		lines = append(lines, inQuestion(texts.Of("php.all_lose_it", "sites", sites)), inQuestion(texts.Of("php.restarts")))
+		lines = append(lines, texts.Of("php.all_lose_it", "sites", sites), texts.Of("php.restarts"))
 	}
-	return strings.Join(lines, "\n"), true, nil
+	return texts.Lines(lines...), true, nil
 }
 
 // removeExtension runs after prepareExtensionRemoval and with a valid code.

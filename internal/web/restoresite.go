@@ -273,30 +273,30 @@ func (s *server) wantedRestore(w http.ResponseWriter, r *http.Request) (want sit
 
 // prepareSiteRestore checks everything about the restore of a site that is not on the server,
 // except the code.
-func (s *server) prepareSiteRestore(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareSiteRestore(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	want, ok, err := s.wantedRestore(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	patient(w, s.backupTimeout+15*time.Second)
-	return want.question(s.restoredNetwork(r.Context(), want, r.PostForm, whyNotClosed(s.serverNow(r.Context())))), true, nil
+	return want.question(s.restoredNetwork(r.Context(), want, r.PostForm, notClosable(s.serverNow(r.Context())))), true, nil
 }
 
 // question says what comes back. Of what is in the backup, only the network is known here, which has lines of its own, so it
 // says what can be.
-func (want siteRestore) question(network []string) string {
-	lines := []string{
-		inQuestion(texts.Of("backups_restore.ask", "site", want.Site, "backup", want.backup.label())),
-		point(texts.Of("backups_restore.ask_comes_back")),
-		point(texts.Of("backups_restore.ask_redis")),
-		point(texts.Of("backups_restore.ask_runs")),
-		point(texts.Of("backups_restore.ask_gets_in")),
+func (want siteRestore) question(network []texts.Text) texts.Text {
+	lines := []texts.Text{
+		texts.Of("backups_restore.ask", "site", want.Site, "backup", want.backup.label()),
+		texts.Point(texts.Of("backups_restore.ask_comes_back")),
+		texts.Point(texts.Of("backups_restore.ask_redis")),
+		texts.Point(texts.Of("backups_restore.ask_runs")),
+		texts.Point(texts.Of("backups_restore.ask_gets_in")),
 	}
 	lines = append(lines, network...)
 	if want.site != nil {
-		lines = append(lines, point(texts.Of("backups_restore.ask_replaced")))
+		lines = append(lines, texts.Point(texts.Of("backups_restore.ask_replaced")))
 	}
-	return strings.Join(append(lines, inQuestion(texts.Of("backups_restore.ask_end"))), "\n")
+	return texts.Lines(append(lines, texts.Of("backups_restore.ask_end"))...)
 }
 
 // restoreSite runs after prepareSiteRestore and with a valid code.

@@ -228,7 +228,7 @@ type tlsTab struct {
 	Resend    bool                  // the forms can be sent again although a job runs
 	Locked    texts.Text            // why the forms cannot be used, see lockReason
 	Blocked   texts.Text            // why nothing can be uploaded, or nil
-	Opens     []string              // what the job of an upload also opens
+	Opens     []texts.Text          // what the job of an upload also opens
 	Read      string                // says that this was read, see questionID
 }
 
@@ -404,23 +404,23 @@ func typedCertificate(r *http.Request) string {
 
 // prepareUpload checks everything about an upload except the code, and whether nginx takes the
 // certificate, which only the upload itself finds out. The form says what happens.
-func (s *server) prepareUpload(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareUpload(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, err := s.siteOf(r)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	tab := tlsTab{Uploading: true, Typed: typedCertificate(r), Errors: map[string]texts.Text{}}
 	if refused, err := s.refuseTLSForm(w, r, site, tab); refused || err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	opens, description := s.uploadOpens(r.Context(), site)
 	tab.say(r, opens, description) // also if the form comes back for another reason
 	if unread(r, opens, description) {
 		if r.PostForm.Get(confirmPasskeyField) == beginPasskey { // the script sends the form then
 			askBrowser(w, []byte(`{"ask":true}`))
-			return "", false, nil
+			return nil, false, nil
 		}
-		return "", false, s.renderTLS(w, r, http.StatusConflict, site, texts.Of("common.also_opens"), tab)
+		return nil, false, s.renderTLS(w, r, http.StatusConflict, site, texts.Of("common.also_opens"), tab)
 	}
 	for field, missing := range map[string]texts.Text{"certificate": texts.Of("sites_tls.paste_certificate"), "key": texts.Of("sites_tls.paste_key")} {
 		if strings.TrimSpace(r.PostForm.Get(field)) == "" {
@@ -428,20 +428,20 @@ func (s *server) prepareUpload(w http.ResponseWriter, r *http.Request) (descript
 		}
 	}
 	if len(tab.Errors) > 0 {
-		return "", false, s.renderTLS(w, r, http.StatusUnprocessableEntity, site, nil, tab)
+		return nil, false, s.renderTLS(w, r, http.StatusUnprocessableEntity, site, nil, tab)
 	}
 	upload := api.TLSUpload{Domain: site.Spec.Domain, Certificate: r.PostForm.Get("certificate"), Key: r.PostForm.Get("key")}
 	res, err := callAgentWithin[api.TLSUploaded](r.Context(), s, uploadCheckTimeout, api.OpTLSCheck, upload)
 	var reported *rpc.Error
-	refused := func(status int, notice texts.Text) (string, bool, error) {
+	refused := func(status int, notice texts.Text) (texts.Text, bool, error) {
 		s.audit(r, visitOf(r).session.Login, api.OpTLSUpload, site.Spec.Domain.String(), "refused")
-		return "", false, s.renderTLS(w, r, status, site, notice, tab)
+		return nil, false, s.renderTLS(w, r, status, site, notice, tab)
 	}
 	switch {
 	case errors.As(err, &reported):
 		return refused(http.StatusUnprocessableEntity, texts.Of("sites_tls.not_accepted", "reason", sentence(errors.New(reported.Message))))
 	case err != nil:
-		return "", false, s.renderTLS(w, r, http.StatusServiceUnavailable, site, texts.Of("sites_tls.not_checked_no_answer"), tab)
+		return nil, false, s.renderTLS(w, r, http.StatusServiceUnavailable, site, texts.Of("sites_tls.not_checked_no_answer"), tab)
 	case res.Refusal != "":
 		tab.Errors = map[string]texts.Text{res.Field: texts.OnlyEnglish(res.Refusal)}
 		return refused(http.StatusUnprocessableEntity, nil)
@@ -451,17 +451,17 @@ func (s *server) prepareUpload(w http.ResponseWriter, r *http.Request) (descript
 
 // uploadOpens says what else an upload opens, and with what the form says that this was read. Unless the site uses an uploaded
 // certificate already, its settings are applied.
-func (s *server) uploadOpens(ctx context.Context, site store.Site) (opens []string, description string) {
+func (s *server) uploadOpens(ctx context.Context, site store.Site) (opens []texts.Text, description texts.Text) {
 	if modeOf(site.Spec) != api.TLSCustom {
 		opens = s.opensOnServer(ctx, site, site.Spec, nil)
 	}
-	return opens, strings.Join(append([]string{inQuestion(texts.Of("sites_tls.ask_upload", "site", site.Spec.Domain))}, opens...), "\n")
+	return opens, texts.Lines(append([]texts.Text{texts.Of("sites_tls.ask_upload", "site", site.Spec.Domain)}, opens...)...)
 }
 
 // say has the form for an upload show what else it opens, and send that this was read, each time that it comes back.
-func (tab *tlsTab) say(r *http.Request, opens []string, description string) {
+func (tab *tlsTab) say(r *http.Request, opens []texts.Text, description texts.Text) {
 	if len(opens) > 0 {
-		tab.Opens, tab.Read = opens, questionID(languageOf(r), description)
+		tab.Opens, tab.Read = opens, readID(r, description)
 	}
 }
 

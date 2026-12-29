@@ -325,23 +325,23 @@ func (s *server) databaseForPassword(w http.ResponseWriter, r *http.Request) (re
 }
 
 // prepareDatabasePassword checks everything about a new password except the code.
-func (s *server) prepareDatabasePassword(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareDatabasePassword(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	req, ok, err := s.databaseForPassword(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	domain, name, user := req.site.Spec.Domain, req.db.Name, req.db.User
 	if req.db.Missing || req.db.Unfinished {
-		return inQuestion(texts.Of("sites_databases.ask_empty", "name", name, "site", domain, "user", user)), true, nil
+		return texts.Of("sites_databases.ask_empty", "name", name, "site", domain, "user", user), true, nil
 	}
-	lines := []string{
-		inQuestion(texts.Of("sites_databases.ask_password", "user", user, "name", name, "site", domain)),
-		inQuestion(texts.Of("sites_databases.ask_cut_off")),
+	lines := []texts.Text{
+		texts.Of("sites_databases.ask_password", "user", user, "name", name, "site", domain),
+		texts.Of("sites_databases.ask_cut_off"),
 	}
 	if req.silent {
-		lines = append(lines, inQuestion(texts.Of("sites_databases.ask_silent")))
+		lines = append(lines, texts.Of("sites_databases.ask_silent"))
 	}
-	return strings.Join(lines, "\n"), true, nil
+	return texts.Lines(lines...), true, nil
 }
 
 // resetDatabasePassword runs after prepareDatabasePassword and with a valid code.
@@ -415,26 +415,26 @@ func (s *server) secretFromAgent(r *http.Request, op string, site store.Site, na
 func databaseChoice(db api.Database) string { return db.Name.String() + " " + db.ID }
 
 // prepareDatabaseDeletion checks everything about a deletion except the code.
-func (s *server) prepareDatabaseDeletion(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareDatabaseDeletion(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	site, err := s.siteOf(r)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	if refused, err := s.refuseDatabaseForm(w, r, site); refused || err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	name, id, _ := strings.Cut(r.PostForm.Get("database"), " ") // see databaseChoice
-	refuse := func(reason texts.Text) (string, bool, error) {
-		return "", false, s.renderDatabases(w, r, http.StatusUnprocessableEntity, site, nil, databasesTab{DeleteName: name, DeleteError: reason})
+	refuse := func(reason texts.Text) (texts.Text, bool, error) {
+		return nil, false, s.renderDatabases(w, r, http.StatusUnprocessableEntity, site, nil, databasesTab{DeleteName: name, DeleteError: reason})
 	}
 	parsed, err := ident.ParseDBName(name)
 	if err != nil {
 		return refuse(texts.OnlyEnglish(sentence(err)))
 	}
 	if waits, err := s.waitsForDeletion(r.Context(), site, databaseKey{parsed, id}); err != nil {
-		return "", false, err
+		return nil, false, err
 	} else if waits != nil {
-		return "", false, s.renderDatabases(w, r, http.StatusConflict, site, waits, databasesTab{})
+		return nil, false, s.renderDatabases(w, r, http.StatusConflict, site, waits, databasesTab{})
 	}
 	domain := site.Spec.Domain
 	what := texts.Of("sites_databases.ask_delete_unlisted", "name", name, "site", domain)
@@ -452,7 +452,7 @@ func (s *server) prepareDatabaseDeletion(w http.ResponseWriter, r *http.Request)
 	if !strings.EqualFold(strings.TrimSpace(r.PostForm.Get("confirm_name")), name) {
 		return refuse(texts.Of("sites_databases.enter_name", "name", name))
 	}
-	return inQuestion(what, texts.Of("sites_databases.ask_delete_stops")) + "\n" + inQuestion(s.databaseAfterDeletion(r.Context(), site)), true, nil
+	return texts.Lines(texts.Sentences(what, texts.Of("sites_databases.ask_delete_stops")), s.databaseAfterDeletion(r.Context(), site)), true, nil
 }
 
 // deleteDatabase runs after prepareDatabaseDeletion and with a valid code.

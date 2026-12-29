@@ -141,14 +141,14 @@ func (s *server) firewallToChange(w http.ResponseWriter, r *http.Request) (list 
 
 // prepareOpening checks everything about a new rule except the code. The agent
 // checks it again.
-func (s *server) prepareOpening(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareOpening(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	list, ok, err := s.firewallToChange(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	form := readFirewallForm(r.PostForm)
 	if len(list.Rules) >= api.MaxFirewallRules {
-		return "", false, s.renderFirewall(w, r, http.StatusConflict, list, texts.Of("firewall.no_more"), form)
+		return nil, false, s.renderFirewall(w, r, http.StatusConflict, list, texts.Of("firewall.no_more"), form)
 	}
 	rule, ok := form.parse()
 	state, stateErr := s.firewallState(r)
@@ -162,7 +162,7 @@ func (s *server) prepareOpening(w http.ResponseWriter, r *http.Request) (descrip
 		}
 	}
 	if !ok {
-		return "", false, s.renderFirewall(w, r, http.StatusUnprocessableEntity, list, nil, form)
+		return nil, false, s.renderFirewall(w, r, http.StatusUnprocessableEntity, list, nil, form)
 	}
 	return askedAbout(r, planFirewall(state, stateErr, list, &rule, nil), openingQuestion(state, stateErr, list, rule)), true, nil
 }
@@ -212,7 +212,7 @@ func (s *server) openPort(w http.ResponseWriter, r *http.Request) error {
 // askedAbout notes what the answer to a question about the firewall does, from what the server has when the answer comes. Somebody
 // may have closed a port on the server on purpose since the list got it, or limited it. So whatever is added there or loses its limit
 // needs a code, whoever has confirmed it before, and the job does nothing of that which the question has not named.
-func askedAbout(r *http.Request, plan firewallPlan, question string) string {
+func askedAbout(r *http.Request, plan firewallPlan, question texts.Text) texts.Text {
 	v := visitOf(r)
 	v.needsCode, v.firewall = plan.opens(), &firewallAnswer{question, plan.kept()}
 	return question
@@ -220,7 +220,7 @@ func askedAbout(r *http.Request, plan firewallPlan, question string) string {
 
 // firewallAnswer is what somebody has to confirm before a job about the firewall.
 type firewallAnswer struct {
-	question string
+	question texts.Text
 	kept     []api.FirewallRule // which the job must not add or rid of a limit, because the question does not name them
 }
 
@@ -254,10 +254,10 @@ func (s *server) ruleToClose(w http.ResponseWriter, r *http.Request) (list store
 
 // prepareClosing only needs a code if the job also opens something, see askedAbout: it takes nothing that cannot be had again, and
 // never a port of the server itself. But somebody may need the port, or have no other way to the server.
-func (s *server) prepareClosing(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareClosing(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	list, rule, ok, err := s.ruleToClose(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	state, err := s.firewallState(r)
 	return askedAbout(r, planFirewall(state, err, list, nil, &rule.FirewallRule), closingQuestion(state, err, list, rule.FirewallRule)), true, nil
@@ -278,10 +278,10 @@ func (s *server) closePort(w http.ResponseWriter, r *http.Request) error {
 }
 
 // prepareFirewall says what a repetition changes. It needs a code if that opens something, see askedAbout.
-func (s *server) prepareFirewall(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareFirewall(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	list, ok, err := s.firewallToChange(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	state, err := s.firewallState(r)
 	return askedAbout(r, planFirewall(state, err, list, nil, nil), applyQuestion(state, err, list)), true, nil
@@ -321,10 +321,10 @@ func (s *server) unlistedToClose(w http.ResponseWriter, r *http.Request) (list s
 	return list, state, rule, true, nil
 }
 
-func (s *server) prepareUnlisted(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+func (s *server) prepareUnlisted(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	list, state, rule, ok, err := s.unlistedToClose(w, r)
 	if !ok {
-		return "", false, err
+		return nil, false, err
 	}
 	return askedAbout(r, planFirewall(state, nil, list, nil, &rule), closingQuestion(state, nil, list, rule)), true, nil
 }

@@ -239,3 +239,17 @@ id="{{or .id .name}}" name="{{.name}}"
 <p class="mb-0">{{text "server.repair_only"}}</p>
 {{- end}}
 {{- end}}
+
+{{/* The lines and points of a question, with exactly the words that are signed. Argument: a texts.Question. */}}
+{{define "asked" -}}
+{{range question . -}}
+{{if .Points -}}
+<ul class="question">
+  {{range .Points}}<li>{{.Shown}}</li>
+  {{end -}}
+</ul>
+{{- else -}}
+<p class="question">{{.Line.Shown}}</p>
+{{- end}}
+{{end -}}
+{{- end}}
