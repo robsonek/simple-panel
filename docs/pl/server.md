@@ -226,7 +226,7 @@ Jeśli instalacja została przerwana, strona pokazuje u góry **Dokończ instala
 **Nie instaluj wcześniejszej wersji na późniejszej.** Panel nie uruchamia się z bazą danych zmienioną przez późniejszą wersję i żadne polecenie nie wstawia na jej miejsce wcześniejszej bazy. Witryny działają dalej. Tak jest przy powrocie z 0.6 do 0.5 i z 0.5 do 0.4. Po powrocie do 0.4 dochodzi jeszcze to:
 
 - Witryna z zamkniętą siecią pozostaje zamknięta, także po ponownym uruchomieniu serwera. Ale nic nie może już zezwolić jej na więcej, a jeśli coś innego usunie reguły, nic nie przywróci ich przed następnym uruchomieniem serwera i do tego czasu witryna jest otwarta.
-- Kopii zapasowych zamkniętej witryny, które utworzyła wersja 0.5 lub późniejsza, nie można przywrócić. Kopie otwartych witryn można, ale dopóki jakakolwiek witryna na serwerze jest zamknięta, przywrócona też jest zamknięta, aż wróci późniejsza wersja.
+- Kopii zapasowych witryny z zamkniętą siecią, które utworzyła wersja 0.5 lub późniejsza, nie można przywrócić. Kopie innych witryn można, ale dopóki jakakolwiek witryna na serwerze ma zamkniętą sieć, przywrócona też ma zamkniętą, aż wróci późniejsza wersja.
 - Jeśli kopie zapasowe mają ustawione [tygodnie lub miesiące](backups.md#keeping-backups-for-longer), żadna stara kopia nie jest usuwana i dysk w końcu się zapełnia.
 
 Jeśli już do tego doszło, zainstaluj ponownie późniejszą wersję. Będzie działać dalej od miejsca, w którym skończyła:

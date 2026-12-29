@@ -118,8 +118,8 @@
   "guard_module_text": "Zniknie po ponownym uruchomieniu serwera, więc do tego czasu nie trzeba nic robić.",
   "guard_people": "Konto może mieć ograniczenia przeznaczone tylko dla witryn",
   "guard_people_text": "Nie jest otwarte nic, co nie powinno być otwarte. Ponowne uruchomienie serwera zwykle to naprawia. Te konta są wymienione na stronie Serwer.",
-  "guard_start": "Witryny nie miały wszystkich ograniczeń",
-  "guard_start_text": "Panel nadrabia to na tyle, na ile może, ale to, co witryny otworzyły wcześniej, zostaje, dopóki same tego nie zakończą. Naprawi to ponowne uruchomienie serwera, o ile usługa, która za to odpowiada, znowu działa. Aby sprawdzić jej stan, wykonaj na serwerze:",
+  "guard_start": "Witryny mogły nie mieć wszystkich ograniczeń",
+  "guard_start_text": "Panel nadrabia to na tyle, na ile może, ale jeśli jakaś witryna coś wcześniej otworzyła, zostaje to, dopóki sama tego nie zakończy. Naprawi to ponowne uruchomienie serwera, o ile usługa, która za to odpowiada, znowu działa. Aby sprawdzić jej stan, wykonaj na serwerze:",
   "guard_kernel": "Jądro nie narzuca witrynom wszystkich ograniczeń, które powinno",
   "guard_kernel_text": "Witryny działają jak dotąd, ale nie tak powinno być: {problems} Panel próbuje to ustawić przy każdym swoim uruchomieniu. Własnemu jądru albo serwerowi, który jest kontenerem, może brakować tego, co potrzebne. Aby spróbować ponownie, wykonaj na serwerze:",
 
@@ -214,7 +214,7 @@
   "site_unknown": "Nie wiadomo, w jakim stanie jest witryna {site}",
   "site_unknown_text": "Nie można odczytać zapisu o niej na serwerze.",
   "site_failed": "Witryna {site} wymaga uwagi",
-  "site_failed_text": "Jej ostatnia zmiana się nie udała, więc na serwerze może być co innego, niż pokazuje panel.",
+  "site_failed_text": "Jej ostatnia zmiana się nie udała albo została przerwana, więc na serwerze może być co innego, niż pokazuje panel.",
   "old_php": "Witryna {site} działa na starej wersji PHP",
   "old_php_text": "PHP {version} nie dostaje poprawek bezpieczeństwa od {day}. Wybierz nowszą wersję.",
 
@@ -294,7 +294,7 @@
   "source_goes_on": "Automatyczne aktualizacje są wyłączone, ale nadal działają: {source}",
   "source_goes_on_text": "Twój własny plik w `/etc/apt/apt.conf.d` zawiera wzorzec {pattern}.",
   "source_off": "Automatyczne aktualizacje są wyłączone: {source}",
-  "source_off_text": "Aktualizacje bezpieczeństwa też czekają, aż ktoś zainstaluje je na stronie Serwer.",
+  "source_off_text": "Aktualizacje bezpieczeństwa z tego źródła też czekają, aż ktoś zainstaluje je na stronie Serwer.",
   "waiting_not_known": "Nie wiadomo teraz, ile ich czeka.",
   "none_waiting": "Teraz nie czeka żadna aktualizacja.",
   "waiting": {"one": "Czeka {n} aktualizacja.", "few": "Czekają {n} aktualizacje.", "many": "Czeka {n} aktualizacji.", "other": "Czeka {n} aktualizacji."},

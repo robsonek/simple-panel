@@ -44,7 +44,7 @@
   "last_of_place": "ostatnia kopia: {time}",
   "last_good": "ostatnia udana: {time}",
   "none_succeeded": "żadna się jeszcze nie udała",
-  "not_saved_yet": {"one": "Od utworzenia lub przywrócenia tej witryny nic tam jeszcze nie odnotowano: {names}.", "few": "Od utworzenia lub przywrócenia tych witryn nic tam jeszcze nie odnotowano: {names}.", "many": "Od utworzenia lub przywrócenia tych witryn nic tam jeszcze nie odnotowano: {names}.", "other": "Od utworzenia lub przywrócenia tych witryn nic tam jeszcze nie odnotowano: {names}."},
+  "not_saved_yet": {"one": "Od utworzenia lub przywrócenia tej witryny nie odnotowano tam jeszcze jej kopii: {names}.", "few": "Od utworzenia lub przywrócenia tych witryn nie odnotowano tam jeszcze ich kopii: {names}.", "many": "Od utworzenia lub przywrócenia tych witryn nie odnotowano tam jeszcze ich kopii: {names}.", "other": "Od utworzenia lub przywrócenia tych witryn nie odnotowano tam jeszcze ich kopii: {names}."},
   "new_one_runs": "Właśnie powstaje nowa kopia całości.",
   "new_one_soon": "Nowa kopia całości zacznie się w ciągu godziny.",
   "was_cut_off": "Kopia całości rozpoczęta {time} została przerwana, na przykład przez ponowne uruchomienie serwera.",

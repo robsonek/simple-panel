@@ -44,7 +44,7 @@
   "last_of_place": "last backup {time}",
   "last_good": "the last one that succeeded: {time}",
   "none_succeeded": "none has succeeded yet",
-  "not_saved_yet": {"one": "Nothing recorded there since it was created or brought back: {names}.", "other": "Nothing recorded there since they were created or brought back: {names}."},
+  "not_saved_yet": {"one": "No backup recorded there since it was created or brought back: {names}.", "other": "No backup recorded there since they were created or brought back: {names}."},
   "new_one_runs": "A new backup of everything runs now.",
   "new_one_soon": "A new backup of everything begins within the hour.",
   "was_cut_off": "The backup of everything that began at {time} was cut off, for example because the server was restarted.",

@@ -118,7 +118,7 @@ func TestCertificateTabTellsTheState(t *testing.T) {
 		},
 		"incomplete": {
 			api.TLSState{Mode: api.TLSLetsEncrypt, Certificate: p.certificate(api.TLSLetsEncrypt, 80*day, "a.example"), Names: []api.TLSName{covered[0], {Name: "www.a.example", Problem: "www.a.example has no DNS record", Advice: "Create one."}}},
-			[]string{"Incomplete", "www.a.example has no DNS record", "http works as well as https"}, "are sent to",
+			[]string{"Incomplete", "www.a.example has no DNS record", "Visitors can use both http and https"}, "are sent to",
 		},
 		"never checked": {
 			api.TLSState{Mode: api.TLSLetsEncrypt, Certificate: p.certificate(api.TLSSelfSigned, 3000*day, "a.example"), Names: []api.TLSName{{Name: "a.example"}}},

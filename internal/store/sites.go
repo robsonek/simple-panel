@@ -37,7 +37,7 @@ func (e *ErrDomainTaken) Error() string {
 		return fmt.Sprintf("%s is being restored from a backup, so no other site can have this name until that has ended", e.Name)
 	}
 	if e.Given {
-		return fmt.Sprintf("%s still belongs to the site %s, until a change of that site without this name has succeeded", e.Name, e.Owner)
+		return fmt.Sprintf("%s still belongs to the site %s, until a change that takes the name away from it has succeeded", e.Name, e.Owner)
 	}
 	return fmt.Sprintf("%s already belongs to the site %s", e.Name, e.Owner)
 }

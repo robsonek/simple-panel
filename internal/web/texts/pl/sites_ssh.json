@@ -63,8 +63,8 @@
   "ask_missing": "**Wpuszczany także:** {fingerprint}, który ma panel, a którego teraz brakuje na serwerze. Nazwa klucza to {name}.",
   "ask_not_known": "**Nie wiadomo:** które klucze serwer teraz wpuszcza. Potem wpuszcza wszystkie, które ma panel.",
   "ask_lets_in": "**Potem wpuszczany:** {fingerprint}. Nazwa klucza to {name}.",
-  "ask_unfinished": "**Usuwany także:** {fingerprint}, bo jego usunięcie jeszcze się nie udało. Nazwa klucza to {name}. Wszystkie otwarte sesje SSH witryny kończą się.",
-  "ask_unfinished_gone": "**Dokończone także:** usuwanie klucza {fingerprint}, które jeszcze się nie udało. Wszystkie otwarte sesje SSH witryny kończą się.",
+  "ask_unfinished": "**Usuwany także:** {fingerprint}, bo jego usuwanie nie jest jeszcze dokończone. Nazwa klucza to {name}. Wszystkie otwarte sesje SSH witryny kończą się.",
+  "ask_unfinished_gone": "**Dokończone także:** usuwanie klucza {fingerprint}, które nie jest jeszcze dokończone. Wszystkie otwarte sesje SSH witryny kończą się.",
   "ask_stays": {
     "one": "**Nadal wpuszcza:** klucz, który ma tylko serwer.",
     "few": "**Nadal wpuszczają:** {n} klucze, które ma tylko serwer.",

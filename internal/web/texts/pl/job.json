@@ -16,7 +16,7 @@
   "has_ended": "Operacja zakończona: {status}.",
 
   "log": "Log",
-  "time_zone": "Strefa czasowa",
+  "time_zone": "Strefa czasowa:",
   "utc": "UTC",
   "nothing_yet": "Jeszcze nic tu nie ma.",
   "nothing_logged": "Nic nie zapisano w logu.",

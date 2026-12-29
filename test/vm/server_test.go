@@ -283,7 +283,7 @@ func checkManualMode(t *testing.T, b *browser, older string) {
 	t.Helper()
 	manual := url.Values{"source": {"nginx"}, "mode": {"manual"}}
 	what := "turn off automatic updates of nginx"
-	status, _ := b.jobEnds(t, what, started(t, what, b.confirm(t, "/server/updates/mode", b.post(t, "/server/updates/mode", manual), "Security updates wait then as well")))
+	status, _ := b.jobEnds(t, what, started(t, what, b.confirm(t, "/server/updates/mode", b.post(t, "/server/updates/mode", manual), "Security updates from this source wait then as well")))
 	if status != "Succeeded" {
 		t.Fatalf("%s: %s", what, status)
 	}

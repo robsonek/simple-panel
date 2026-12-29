@@ -233,7 +233,7 @@ func TestAFormOpensNothingThatTheServerKeepsClosed(t *testing.T) {
 		change func(access *api.AccessSpec)
 		says   string
 	}{
-		"a password":         {func(access *api.AccessSpec) { access.BasicAuth = &api.BasicAuth{User: "eve", Hash: siteHash} }, "Nobody is asked for a password any more. Now visitors have to enter one, with the user name eve."},
+		"a password":         {func(access *api.AccessSpec) { access.BasicAuth = &api.BasicAuth{User: "eve", Hash: siteHash} }, "Nobody is asked for a password any more. Until now, visitors had to enter one, with the user name eve."},
 		"only Cloudflare":    {func(access *api.AccessSpec) { access.CloudflareOnly = true }, "Everybody can reach the site directly, past Cloudflare"},
 		"a blocked address":  {func(access *api.AccessSpec) { access.BlockedIPs = blocking("198.51.100.0/24") }, "These are no longer blocked: 198.51.100.0/24."},
 		"without a redirect": {func(access *api.AccessSpec) { access.Redirects = nil }, "Whoever opens /a is sent to /b (301)."},
@@ -562,8 +562,8 @@ func TestAPasswordNeverOpensTheSiteFirst(t *testing.T) {
 	p.finish(store.JobSucceeded, "")
 	// Changed by hand counts as well, and what cannot be found out.
 	for name, change := range map[string]func(){
-		"Somebody has changed files of this site on the server by hand, and this writes them again: /etc/x.conf. If he has closed something there, this opens it.": func() { p.state.ByHand = []string{"/etc/x.conf"} },
-		"It is not known whether somebody has changed files of this site on the server by hand.":                                                                   func() { p.fails[api.OpSiteStatus] = errors.New("no") },
+		"Somebody has changed files of this site on the server by hand, and this writes them again: /etc/x.conf. If something was closed there by hand, this opens it.": func() { p.state.ByHand = []string{"/etc/x.conf"} },
+		"It is not known whether somebody has changed files of this site on the server by hand.":                                                                        func() { p.fails[api.OpSiteStatus] = errors.New("no") },
 	} {
 		p.agentHas(func() {
 			p.state, p.fails = api.SiteState{Exists: true}, map[string]error{}
@@ -669,7 +669,7 @@ func TestWhoOpensASiteOnceItIsEnabled(t *testing.T) {
 		"Whoever knows the password for the user name bob and comes through Cloudflare can open the site then.|Blocked are only 198.51.100.0/24.|Redirects count again: /a to /b (301).": full,
 	} {
 		after := api.SiteSpec{Domain: domain("a.example"), Kind: api.KindStatic, Access: access}
-		want = "What it is then: Static files. Its visitors see what is in /var/www/a.example.|Its names then: a.example.|" + want
+		want = "What the site is once it is enabled: Static files. Its visitors see what is in /var/www/a.example.|Its names once it is enabled: a.example.|" + want
 		if got := strings.Join(wordsOf(opensWhenEnabled(after, nil)), "|"); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}

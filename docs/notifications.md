@@ -43,7 +43,7 @@ What could not be looked at counts neither as a problem nor as solved. So while 
 
 A backup of a single site that has failed is in the mails as well. If the site has no recent backup in any place, that is urgent, see [When a backup fails](backups.md#when-a-backup-fails).
 
-Some things are only on the dashboard and in no mail, such as a change of the firewall that did not succeed, see [The whole server](status.md#the-whole-server). A cron job that has failed is not on the dashboard, and so not in a mail either. The pages of the site show that, and so does [`simple-panel status`](status.md#the-whole-server) with its domain.
+Some things are only on the dashboard and in no mail, such as a change of the firewall that failed or was interrupted, see [The whole server](status.md#the-whole-server). A cron job that has failed is not on the dashboard, and so not in a mail either. The pages of the site show that, and so does [`simple-panel status`](status.md#the-whole-server) with its domain.
 
 ## If the server is down
 

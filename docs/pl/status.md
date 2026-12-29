@@ -147,7 +147,7 @@ Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text
 | `service-missing` | Usługa nie jest zainstalowana |
 | `service-replaced` | Miejsce crona zajął inny pakiet |
 | `service-old-program` | Usługa nadal działa w wersji sprzed aktualizacji |
-| `network-rules` | Brakuje reguł, które określają, z czym witryny mogą łączyć się w sieci, albo są nieaktualne, zamknięta witryna mogłaby uruchomić się bez nich albo zamknięte witryny nie uruchomiły się przez to razem z serwerem |
+| `network-rules` | Brakuje reguł, które określają, z czym witryny mogą łączyć się w sieci, albo są nieaktualne, witryna z zamkniętą siecią mogłaby uruchomić się bez nich albo takie witryny nie uruchomiły się przez to razem z serwerem |
 | `disk-full` | Dysk jest prawie pełny |
 | `disk-growing` | Dysk wkrótce się zapełni, jeśli tak dalej pójdzie |
 | `reboot-needed` | Serwer wymaga ponownego uruchomienia z powodu aktualizacji |
@@ -177,7 +177,7 @@ Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text
 | `site-damaged` | Nie ma już plików albo użytkownika systemowego witryny |
 | `site-unfinished` | Utworzenie, ostatnia zmiana, usunięcie albo przywracanie witryny zostało przerwane |
 | `site-unknown` | Nie można odczytać zapisu o witrynie na serwerze |
-| `site-failed` | Ostatnia zmiana witryny się nie udała |
+| `site-failed` | Ostatnia zmiana witryny się nie udała albo została przerwana |
 | `site-differs` | Witryna nie jest taka, jak zostawił ją panel |
 | `site-attention` | Coś innego w witrynie wymaga uwagi |
 | `php-old` | Witryna działa na wersji PHP, która nie dostaje już aktualizacji bezpieczeństwa |

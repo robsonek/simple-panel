@@ -58,23 +58,23 @@ func (l *Language) Question(t Text) (Question, error) {
 	return Question{{isPoint, words.String(), template.HTML(shown.String())}}, nil
 }
 
-// Note writes what a question says for a field of its form, from which Said has it again: the words, with marks that nobody sees
-// around those in English and around values.
+// Note writes what a question says for a field of its form, from which Said has it again.
 func (l *Language) Note(t Text) (string, error) {
-	w := &writer{language: l, question: true, noted: true}
+	w := &writer{language: l, question: true}
 	err := w.text(t)
 	return w.String(), err
 }
 
-// These two are in the words of a question where the page has <bdi> and </bdi>: around a value, in a language that is written from
-// right to left. So it is signed as well what belongs to a value. No value has one of these signs, see inOneLine. A note has them
-// too, and englishBegins in place of the first around what is English.
+// Nobody sees these signs. They are in the words of a question where the page has a tag: valueBegins for the <bdi> around a value in
+// a language that is written from right to left, englishBegins for the mark of what is English on a page of another language, and
+// apartEnds at the end of both. So it is signed as well what belongs to a value, and in which direction one reads. No value has one
+// of them, see inOneLine.
 const (
 	valueBegins   = "\u2068"
 	englishBegins = "\u2066"
 	apartEnds     = "\u2069"
 
-	// NoteMarks are the signs of a note that nobody sees.
+	// NoteMarks are all of them.
 	NoteMarks = valueBegins + englishBegins + apartEnds
 )
 
