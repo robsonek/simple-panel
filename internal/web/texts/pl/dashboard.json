@@ -62,7 +62,7 @@
   "pending": {"one": "{n} oczekująca", "few": "{n} oczekujące", "many": "{n} oczekujących", "other": "{n} oczekującej"},
   "last_backup": "Ostatnia kopia",
   "no_backups": "Kopie nie są tworzone",
-  "no_backup_yet": "Jeszcze nie ma",
+  "no_backup_yet": "Jeszcze brak",
   "not_everywhere": "{time}, ale jeszcze nie w każdym miejscu",
 
   "last_jobs": "Ostatnie operacje",
