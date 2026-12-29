@@ -83,25 +83,32 @@ const (
 	languageChangePeriod = 10 * time.Minute
 )
 
-// languageChanges has the times of the last changes of each account, by its ID.
+// languageChanges has the times of the last changes of each account, by its ID, and of those that are being stored.
 type languageChanges struct {
 	mu    sync.Mutex
 	times map[int64][]time.Time
 }
 
-// allow counts a change, unless there were too many.
-func (c *languageChanges) allow(account int64, now time.Time) bool {
+// begin takes a place for a change that is about to be stored, so that several at the same time do not get past the limit, unless
+// there were too many. Whoever could not store it calls undo, and it does not count.
+func (c *languageChanges) begin(account int64, now time.Time) (undo func(), ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	recent := slices.DeleteFunc(slices.Clone(c.times[account]), func(at time.Time) bool { return now.Sub(at) >= languageChangePeriod })
 	if len(recent) >= maxLanguageChanges {
-		return false
+		return nil, false
 	}
 	if c.times == nil {
 		c.times = map[int64][]time.Time{}
 	}
 	c.times[account] = append(recent, now)
-	return true
+	return func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if i := slices.IndexFunc(c.times[account], now.Equal); i >= 0 { // which one of the same time does not matter
+			c.times[account] = slices.Delete(c.times[account], i, i+1)
+		}
+	}, true
 }
 
 // changeLanguage takes no code: it gives nobody anything, and changes nothing but the words of this account's pages. The audit log
@@ -112,10 +119,12 @@ func (s *server) changeLanguage(w http.ResponseWriter, r *http.Request) error {
 		return s.renderAccount(w, r, http.StatusUnprocessableEntity, accountForm{LanguageError: texts.Of("account.no_such_language")})
 	}
 	if tag != session.Language {
-		if !s.languageChanges.allow(session.UserID, s.now()) {
+		undo, ok := s.languageChanges.begin(session.UserID, s.now())
+		if !ok {
 			return s.renderAccount(w, r, http.StatusTooManyRequests, accountForm{LanguageError: texts.Of("account.language_too_often")})
 		}
 		if err := s.Auth.SetLanguage(r.Context(), session, tag); err != nil {
+			undo()
 			return err
 		}
 		s.audit(r, session.Login, "account.language", session.Login+": "+cmp.Or(tag, "as the browser"), resultOK)
