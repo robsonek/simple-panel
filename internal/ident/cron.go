@@ -98,14 +98,18 @@ func (c CronExpr) Fields() []string {
 // Next returns the first minute after t at which cron starts a job with this
 // schedule, in the time zone of t. It returns false if there is none, as for the
 // 30th of February, and if it falls on a day on which the clocks change: cron
-// then makes up for some skipped times and does not repeat others.
+// then makes up for some skipped times and does not repeat others. The time is
+// zero then, so that nobody takes it for one that is certain.
 func (c CronExpr) Next(t time.Time) (time.Time, bool) {
 	next, changes, ok := c.search(t, cronDays, false)
-	return next, ok && !changes
+	if !ok || changes {
+		return time.Time{}, false
+	}
+	return next, true
 }
 
 // DueBy returns the first minute after t and not after until at which cron starts a job with this schedule, in the time zone
-// of t. Days on which the clocks change are left out, because of them nobody can say it.
+// of t, or zero and false. Days on which the clocks change are left out, because of them nobody can say it.
 func (c CronExpr) DueBy(t, until time.Time) (time.Time, bool) {
 	if !until.After(t) {
 		return time.Time{}, false
@@ -115,7 +119,10 @@ func (c CronExpr) DueBy(t, until time.Time) (time.Time, bool) {
 		days = int(between) + 3 // both ends can be in the middle of a day, and one between them can have only 23 hours
 	}
 	next, _, ok := c.search(t, days, true)
-	return next, ok && !next.After(until)
+	if !ok || next.After(until) {
+		return time.Time{}, false
+	}
+	return next, true
 }
 
 // cronDays is how far search goes at most. A 29th of February is at most eight years away.

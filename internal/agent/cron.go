@@ -1210,7 +1210,9 @@ func (a *Agent) jobStates(ctx context.Context, spec api.SiteSpec, uid int, jobs 
 				result, unit.runs(user))
 		}
 		if spec.Enabled && job.Enabled && problem == "" && location != nil {
-			state.Next, _ = job.Schedule.Next(a.now().In(location))
+			if next, certain := job.Schedule.Next(a.now().In(location)); certain {
+				state.Next = next
+			}
 		}
 		if job.Overlap {
 			state.Skipped = a.readSkipped(user, job.ID)
