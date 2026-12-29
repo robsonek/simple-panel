@@ -12,7 +12,7 @@ import (
 type Question []QuestionLine
 
 // QuestionLine is a paragraph, or a point of a list. It is written once as words and once for the page, by the same writer: what
-// is shown has these words and no other ones, between marks that nobody reads.
+// is shown has these words and no other ones, between tags.
 type QuestionLine struct {
 	Point bool
 	Words string
@@ -66,9 +66,9 @@ func (l *Language) Note(t Text) (string, error) {
 	return w.String(), err
 }
 
-// These two set a value apart in a question of a language that is written from right to left, as <bdi> does. They are signs and
-// no tag, because they belong to the words: what is signed is what is shown. No value has one, see inOneLine. A note has the same
-// around a value, and englishBegins in place of the first around what is English.
+// These two are in the words of a question where the page has <bdi> and </bdi>: around a value, in a language that is written from
+// right to left. So it is signed as well what belongs to a value. No value has one of these signs, see inOneLine. A note has them
+// too, and englishBegins in place of the first around what is English.
 const (
 	valueBegins   = "\u2068"
 	englishBegins = "\u2066"

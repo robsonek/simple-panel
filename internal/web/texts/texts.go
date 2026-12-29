@@ -540,10 +540,10 @@ func (w *writer) apart(name string, value any) error {
 	begin, end := "", ""
 	switch {
 	case w.language.Direction != "rtl" || reflect.ValueOf(value).Kind() == reflect.Slice:
-	case w.question: // also for the page, so that it shows what is signed
-		begin, end = valueBegins, apartEnds
 	case w.html:
 		begin, end = "<bdi>", "</bdi>"
+	case w.question: // which is words and no HTML, so these signs do the same: they are signed with it, and no value has one
+		begin, end = "\u2068", "\u2069"
 	}
 	w.WriteString(begin)
 	err := w.value(name, value)

@@ -474,11 +474,22 @@ func askedOn(within *html.Node) (lines []string) {
 		if point {
 			words.WriteString("- ")
 		}
-		for one := range n.Descendants() {
-			if one.Type == html.TextNode {
-				words.WriteString(one.Data)
+		var write func(within *html.Node)
+		write = func(within *html.Node) {
+			for one := range within.ChildNodes() {
+				switch {
+				case one.Type == html.TextNode:
+					words.WriteString(one.Data)
+				case one.Data == "bdi": // for which there are signs in what is signed
+					words.WriteString("\u2068")
+					write(one)
+					words.WriteString("\u2069")
+				default:
+					write(one)
+				}
 			}
 		}
+		write(n)
 		lines = append(lines, words.String())
 	}
 	return lines

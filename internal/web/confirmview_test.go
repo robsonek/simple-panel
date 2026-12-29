@@ -176,7 +176,7 @@ func TestAQuestionOnAPageHasItsMarks(t *testing.T) {
 		}))
 		value, english := escaped, language.Tag != "en"
 		if language.Direction == "rtl" {
-			value = "\u2068" + escaped + "\u2069"
+			value = "<bdi>" + escaped + "</bdi>"
 		}
 		look := func(what string, page response) {
 			t.Helper()
