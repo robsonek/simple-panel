@@ -381,16 +381,16 @@ func TestUploadCertificate(t *testing.T) {
 	// The next one replaces it at once, without a job.
 	jobs := p.jobs()
 	res = p.upload(action, p.withVersion(form))
-	if !res.redirectsTo(page+"?uploaded=1") || p.jobs() != jobs {
+	if !res.says(page) || p.jobs() != jobs {
 		t.Errorf("replaced: %d %s", res.StatusCode, res.Header.Get("Location"))
 	}
 	const inUse = "The site uses the new certificate"
 	p.state.Uploaded = p.certificate(api.TLSCustom, time.Hour, "a.example")
 	p.state.Certificate = p.state.Uploaded
-	wantText(t, "replaced", p.get(page+"?uploaded=1"), inUse)
+	wantText(t, "replaced", p.get(res.Header.Get("Location")), inUse)
 	// The owner has put another one into the nginx file by hand.
 	p.state.Foreign = true
-	if text := p.get(page + "?uploaded=1").text(); strings.Contains(text, inUse) {
+	if text := p.told(page, texts.Of("sites_tls.new_in_use")).text(); strings.Contains(text, inUse) {
 		t.Errorf("another certificate: %s", text)
 	}
 	p.state.Foreign = false
@@ -708,7 +708,7 @@ func TestTheCertificateTabInAnotherLanguage(t *testing.T) {
 		p.answer = api.TLSUploaded{Certificate: *p.certificate(api.TLSCustom, 80*day)}
 		change(p)
 		p.pages = loadPages(p.static, anotherLanguage(t))
-		pages, version := []response{p.get(tab), p.get(tab + "?uploaded=1")}, p.version()
+		pages, version := []response{p.get(tab), p.told(tab, texts.Of("sites_tls.new_in_use"))}, p.version()
 		for _, form := range [][]string{{"/mode", "version", "99"}, {"/mode", "mode", "x"}, {"/mode", "mode", api.TLSCustom}, {"/upload"}, {"/upload", "certificate", "CERTIFICATE", "key", "x"},
 			{"/upload", "certificate", "CERTIFICATE", "key", "x", codeField, "new"}} {
 			if i := slices.Index(form, "new"); i > 0 {

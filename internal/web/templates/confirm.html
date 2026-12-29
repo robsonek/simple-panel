@@ -1,5 +1,5 @@
 {{define "content" -}}
-<h1>{{.Title}}</h1>
+<h1>{{say .Title}}</h1>
 <div class="narrow">
 {{with .Data -}}
 <form class="card card-body" method="post" action="{{.Action}}">
@@ -13,7 +13,7 @@
   <p class="question">{{.Text}}</p>
   {{- end}}
   {{end -}}
-  {{if .NeedsCode}}<p>To confirm this, enter a new code, not one that you have used already, for example to sign in.</p>
+  {{if .NeedsCode}}<p>{{text "confirm.enter_code"}}</p>
   {{- else}}{{with .CodeError}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}{{end}}
   {{range $name, $values := .Fields}}{{range $values}}<input type="hidden" name="{{$name}}" value="{{.}}">
   {{end}}{{end -}}
@@ -21,8 +21,8 @@
   <input type="hidden" name="{{readField}}" value="{{.Read}}">
   {{if .NeedsCode}}{{template "code-field" .CodeError}}{{end}}
   <div class="btn-list">
-    <button class="btn {{if .Destroys}}btn-danger{{else}}btn-primary{{end}}">{{$.Title}}</button>
-    <a class="btn" href="{{or .Back "/"}}">Cancel</a>
+    <button class="btn {{if .Destroys}}btn-danger{{else}}btn-primary{{end}}">{{say $.Title}}</button>
+    <a class="btn" href="{{or .Back "/"}}">{{text "common.cancel"}}</a>
   </div>
   {{if .NeedsCode}}{{template "confirm-passkey" $}}{{end}}
 </form>

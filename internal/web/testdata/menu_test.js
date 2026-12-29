@@ -1,9 +1,11 @@
 // Runs app.js with the two menus of the header: that of a narrow window, and that of the user.
-// Called by script_test.go with the path of app.js.
+// Called by script_test.go with the path of app.js and with its words.
 "use strict";
 const assert = require("node:assert");
 const fs = require("node:fs");
 const vm = require("node:vm");
+
+const words = JSON.parse(process.argv[3]);
 
 const listeners = {};
 const listen = (name, listener) => (listeners[name] ??= []).push(listener);
@@ -33,7 +35,7 @@ const user = element({}, { open: false, children: [summary, theme] });
 const elsewhere = element({});
 
 const document = {
-	documentElement: { dataset: {} },
+	documentElement: { dataset: {} }, currentScript: { dataset: words },
 	addEventListener: listen,
 	getElementById: (id) => (id === "main-menu" ? menu : null),
 	querySelectorAll: (selector) => (selector === ".user-menu[open]" && user.open ? [user] : selector === "[data-theme-switch]" ? [theme] : []),

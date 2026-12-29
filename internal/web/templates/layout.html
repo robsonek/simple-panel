@@ -9,35 +9,58 @@
 <link rel="icon" href="{{static "icon.svg"}}">
 <link rel="stylesheet" href="{{static "vendor/tabler/tabler.min.css"}}">
 <link rel="stylesheet" href="{{static "app.css"}}">
-<script src="{{static "app.js"}}"></script>
+{{/* What the script says, since no script is made by a template. */ -}}
+<script src="{{static "app.js"}}"
+  data-light-theme="{{text "layout.light_theme"}}"
+  data-dark-theme="{{text "layout.dark_theme"}}"
+  data-copied="{{text "layout.copied"}}"
+  data-not-copied="{{text "layout.not_copied"}}"
+  data-gate-changed="{{text "layout.gate_changed"}}"
+  data-signed-out="{{text "layout.signed_out"}}"
+  data-log-idle="{{text "layout.log_idle"}}"
+  data-log-paused="{{text "layout.log_paused"}}"
+  data-log-signed-out="{{text "layout.log_signed_out"}}"
+  data-log-failed="{{text "layout.log_failed"}}"
+  data-passkey-not-made="{{text "layout.passkey_not_made"}}"
+  data-passkey-not-used="{{text "layout.passkey_not_used"}}"
+  data-passkey-twice="{{text "layout.passkey_twice"}}"
+  data-passkey-late="{{text "layout.passkey_late"}}"
+  data-passkey-failed="{{text "layout.passkey_failed" "message" "%s"}}"
+  data-no-answer="{{text "layout.no_answer"}}"
+  data-nothing-to-sign="{{text "layout.nothing_to_sign"}}"
+  data-changed="{{text "layout.changed"}}"
+  data-load-page-again="{{text "layout.load_page_again"}}"
+  data-sign-in-again="{{text "layout.sign_in_again"}}"
+  data-months="{{text "language.months"}}"
+  data-time="{{text "language.time" "day" "%d" "month" "%m" "year" "%y" "clock" "%c"}}"></script>
 <script src="{{static "vendor/htmx/htmx.min.js"}}" defer></script>
 </head>
 <body>
 {{- $page := .}}
-<a class="skip-link" href="#main">Skip to the content</a>
+<a class="skip-link" href="#main">{{text "layout.skip"}}</a>
 {{if .Session -}}
 <header class="site-header">
   <div class="container-xl site-header-row">
     <a class="brand" href="/">{{template "brand"}}</a>
-    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+    <nav class="main-menu" id="main-menu" aria-label="{{text "layout.main_menu"}}">
       {{range menu -}}
-      <a href="{{.Path}}"{{if current $page.Path .Path .Section}} aria-current="page"{{end}}>{{.Label}}</a>
+      <a href="{{.Path}}"{{if current $page.Path .Path .Section}} aria-current="page"{{end}}>{{say .Label}}</a>
       {{end -}}
     </nav>
     <div class="header-end">
       {{/* In a new tab, because what is typed into a form would be gone after the way back. */ -}}
-      {{with .Help}}<a class="header-help" href="{{docs .}}" target="_blank" rel="noopener">Help<span class="visually-hidden"> with this page, in a new tab</span></a>{{end}}
+      {{with .Help}}<a class="header-help" href="{{docs .}}" target="_blank" rel="noopener">{{text "layout.help"}}<span class="visually-hidden"> {{text "layout.help_about"}}</span></a>{{end}}
       <details class="user-menu">
-        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">{{.Session.Login}}</span></summary>
+        <summary class="btn btn-sm"><span class="visually-hidden">{{text "layout.signed_in_as"}} </span><span class="user-name">{{.Session.Login}}</span></summary>
         <div class="user-menu-content">
-          <a href="/account"{{if current .Path "/account" "/account/"}} aria-current="page"{{end}}>Account</a>
+          <a href="/account"{{if current .Path "/account" "/account/"}} aria-current="page"{{end}}>{{text "account.title"}}</a>
           {{/* The script says which one it changes to. */ -}}
-          <button type="button" data-theme-switch data-js hidden>Other theme</button>
-          <form method="post" action="/logout"><button>Sign out</button></form>
+          <button type="button" data-theme-switch data-js hidden>{{text "layout.other_theme"}}</button>
+          <form method="post" action="/logout"><button>{{text "account.sign_out"}}</button></form>
         </div>
       </details>
       {{/* Without the script, the menu is always there. */ -}}
-      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">{{text "layout.menu"}}</span></button>
     </div>
   </div>
 </header>

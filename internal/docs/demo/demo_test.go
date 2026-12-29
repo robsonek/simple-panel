@@ -245,7 +245,7 @@ func TestTwoRunsMakeTheSameFiles(t *testing.T) {
 		}
 	}
 	t.Logf("%d files with %d bytes", len(first), size)
-	if size > 2<<20 {
+	if size > 5<<19 { // 2.5 MB. The layout has 3 KB for each page, of which the words of app.js are most.
 		t.Errorf("the demo has grown to %d bytes; is all of that needed?", size)
 	}
 }

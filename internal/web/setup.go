@@ -15,9 +15,8 @@ import (
 	"rsc.io/qr"
 
 	"github.com/robsonek/simple-panel/internal/auth"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
-
-const passwordsDiffer = "The passwords do not match."
 
 type setupForm struct {
 	Reset     bool   // of an existing account
@@ -26,8 +25,8 @@ type setupForm struct {
 	Secret    string // the TOTP secret in groups of four
 	QR        template.URL
 	ExpiresAt time.Time
-	Error     string            // about the form as a whole
-	Errors    map[string]string // by field
+	Error     texts.Text            // about the form as a whole
+	Errors    map[string]texts.Text // by field
 }
 
 func (s *server) setupPage(w http.ResponseWriter, r *http.Request) error {
@@ -54,7 +53,7 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) error {
 
 	password := r.PostForm.Get("password")
 	if password != r.PostForm.Get("password2") {
-		form.Errors = map[string]string{"password2": passwordsDiffer}
+		form.Errors = map[string]texts.Text{"password2": texts.Of("common.passwords_differ")}
 		return again(http.StatusUnprocessableEntity)
 	}
 	action := "account.create"
@@ -66,7 +65,7 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) error {
 	codes, account, err := s.Auth.RedeemSetupToken(ctx, r.PathValue("token"), form.Login, password, r.PostForm.Get("code"))
 	if err == nil {
 		s.audit(r, actor(account), action, actor(account), resultOK)
-		return s.render(w, r, http.StatusOK, "recovery", "Save your recovery codes", codes)
+		return s.render(w, r, http.StatusOK, "recovery", texts.Of("recovery.title"), codes)
 	}
 	fields := map[error]string{
 		auth.ErrInvalidLogin: "login", auth.ErrLoginTaken: "login",
@@ -76,10 +75,10 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) error {
 		if errors.Is(err, auth.ErrSetupCode) {
 			s.audit(r, actor(account), action, actor(account), resultWrongCode)
 		}
-		form.Errors = map[string]string{field: sentence(err)}
+		form.Errors = map[string]texts.Text{field: aboutAuth(err)}
 		return again(http.StatusUnprocessableEntity)
 	}
-	if status, message, result, ok := refusal(ctx, err, ""); ok {
+	if status, message, result, ok := refusal(ctx, err, nil); ok {
 		s.audit(r, actor(account), action, actor(account), result)
 		form.Error = message
 		return again(status)
@@ -89,7 +88,7 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) error {
 
 func setupError(err error) error {
 	if errors.Is(err, auth.ErrSetupToken) {
-		return &statusError{http.StatusNotFound, "This link is no longer valid. A link works once, for 30 minutes. Create a new one on the server."}
+		return &statusError{http.StatusNotFound, texts.Of("setup.link_gone")}
 	}
 	return err
 }
@@ -116,9 +115,9 @@ func (s *server) renderSetup(w http.ResponseWriter, r *http.Request, status int,
 	}
 	form.QR = template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(code.PNG()))
 
-	title := "Create your account"
+	title := texts.Of("setup.title")
 	if form.Reset {
-		title = "Reset your account"
+		title = texts.Of("setup.title_reset")
 	}
 	return s.render(w, r, status, "setup", title, form)
 }

@@ -1,8 +1,10 @@
-// Runs app.js on a page with a part that is loaded afterwards. Called by script_test.go with the path of app.js.
+// Runs app.js on a page with a part that is loaded afterwards. Called by script_test.go with the path of app.js and with its words.
 "use strict";
 const assert = require("node:assert");
 const fs = require("node:fs");
 const vm = require("node:vm");
+
+const words = JSON.parse(process.argv[3]);
 
 class Target {
 	listeners = {};
@@ -18,7 +20,7 @@ class Target {
 
 const open = () => {
 	const document = Object.assign(new Target(), {
-		documentElement: { dataset: {} }, querySelectorAll: () => [], querySelector: () => null, getElementById: () => null,
+		documentElement: { dataset: {} }, currentScript: { dataset: words }, querySelectorAll: () => [], querySelector: () => null, getElementById: () => null,
 	});
 	const context = { window: new Target(), document, localStorage: { getItem: () => null, setItem() {} }, matchMedia: () => new Target(), Date, Number, setTimeout, setInterval, console };
 	vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8"), context);

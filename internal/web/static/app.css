@@ -376,8 +376,10 @@ fieldset + fieldset:not([hidden]) {
 	margin-top: 1rem;
 }
 
-/* A command can be long and have no spaces. */
-.question {
+/* A command, a login or the name of a passkey can be long and have no spaces. */
+.question,
+.notice-text,
+.lead-text {
 	overflow-wrap: anywhere;
 }
 
