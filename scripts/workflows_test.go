@@ -343,12 +343,23 @@ func TestCIRunsEveryPartOfTheRaceTests(t *testing.T) {
 		t.Fatal(err)
 	}
 	var w struct {
+		Env  map[string]string
 		Jobs map[string]struct {
+			Limit    int `yaml:"timeout-minutes"`
 			Strategy struct{ Matrix struct{ Part []string } }
 		}
 	}
 	if err := yaml.Unmarshal(ci, &w); err != nil {
 		t.Fatal(err)
+	}
+	// A release relies on these results, and other runs can fill the cache.
+	if w.Env["GOFLAGS"] != "-count=1" {
+		t.Errorf("CI takes results from the cache: %q", w.Env)
+	}
+	for id, job := range w.Jobs {
+		if job.Limit == 0 {
+			t.Errorf("%s has no limit for its time", id)
+		}
 	}
 	var parts []string
 	for _, match := range regexp.MustCompile(`(?m)^RACE_(\S+) =`).FindAllStringSubmatch(string(makefile), -1) {
