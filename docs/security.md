@@ -23,6 +23,7 @@ The panel is made to be reached from the internet, without a VPN. This page says
 - **Packages that you can check:** those of the panel are signed with a key that is not at GitHub, and [everybody can check](installation.md#where-a-package-comes-from) that they were built from the public code.
 - **No reports without your consent:** PHP would report its version to the author of its packages at every start, and the panel keeps that on the server until you allow it, see [What PHP reports](access.md#what-php-reports).
 - **Blocked addresses:** whoever enters five wrong passwords for SSH or the panel within ten minutes is kept out for an hour.
+- **Guesses of others do not lock you out:** a browser with which you have signed in is known for 90 days, and has five attempts of its own. It proves that with a cookie, which opens nothing: whoever steals it can try five passwords, and still needs yours and a code. A new password ends it.
 
 ## What a site cannot do
 

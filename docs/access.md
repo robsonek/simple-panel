@@ -129,6 +129,7 @@ Run these commands on the server, in an SSH session as its administrator.
   sudo fail2ban-client unban ADDRESS
   ```
 
+- **The panel says that too many attempts have failed, but you have made none.** Somebody else guesses passwords for your login. Sign in with a browser that you have used for the panel in the last 90 days, or with a [passkey](#passkeys): the attempts of others do not count for these. If you have neither, wait 15 minutes, or [let only your address in](#letting-only-some-addresses-in).
 - **SSH does not let you in, because the key is lost.** See [A lost key](#a-lost-key).
 
 ## The keys of the administrator

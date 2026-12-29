@@ -2,13 +2,11 @@ package web
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -19,7 +17,6 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
-	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/auth/passkeytest"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
@@ -303,17 +300,8 @@ func TestAddingAPasskeyNeedsThePasswordAndACode(t *testing.T) {
 	wantText(t, "account", p.get("/account"), "My phone")
 }
 
-// fillChallenges asks for passkeys from so many networks that nobody else can.
-func (p *panel) fillChallenges() {
-	p.t.Helper()
-	for i := range 5000 {
-		_, err := p.Auth.BeginPasskeyLogin(auth.PlaceOf(panelHost), netip.AddrFrom4([4]byte{10, 0, byte(i >> 8), byte(i)}))
-		if errors.Is(err, auth.ErrPasskeysBusy) {
-			return
-		}
-	}
-	p.t.Fatal("there is no limit")
-}
+// fillChallenges leaves no room for another passkey.
+func (p *panel) fillChallenges() { p.Auth.FillChallenges() }
 
 // The script shows what the page says.
 func TestTooManyPasskeysAtTheSignIn(t *testing.T) {

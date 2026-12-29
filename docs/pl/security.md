@@ -23,6 +23,7 @@ Panel jest zrobiony tak, aby można było łączyć się z nim z internetu, bez 
 - **Pakiety, które możesz sprawdzić:** pakiety panelu są podpisane kluczem, którego nie ma na GitHubie, a [każdy może sprawdzić](installation.md#where-a-package-comes-from), że zbudowano je z publicznego kodu.
 - **Żadnych zgłoszeń bez Twojej zgody:** PHP przy każdym uruchomieniu zgłaszałoby swoją wersję autorowi swoich pakietów, a panel zatrzymuje to na serwerze, dopóki na to nie zezwolisz, zobacz [Co zgłasza PHP](access.md#what-php-reports).
 - **Zablokowane adresy:** kto w ciągu dziesięciu minut poda pięć błędnych haseł do SSH albo panelu, nie wejdzie przez godzinę.
+- **Zgadywanie przez innych nie odcina Ciebie:** przeglądarka, z której udało się zalogować, jest znana przez 90 dni i ma własne pięć prób. Dowodzi tego plikiem cookie, który niczego nie otwiera: kto go ukradnie, może sprawdzić pięć haseł i dalej potrzebuje Twojego hasła i kodu. Nowe hasło go unieważnia.
 
 ## Czego witryna nie może
 

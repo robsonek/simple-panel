@@ -129,6 +129,7 @@ Wykonaj te polecenia na serwerze, w sesji SSH jego administratora.
   sudo fail2ban-client unban ADDRESS
   ```
 
+- **Panel mówi, że nie udało się zbyt wiele prób, choć żadnej nie było z Twojej strony.** Ktoś inny zgaduje hasła do Twojego loginu. Zaloguj się w przeglądarce, z której logowano się do panelu w ciągu ostatnich 90 dni, albo [kluczem dostępu](#passkeys): próby innych się dla nich nie liczą. Jeśli nie masz ani jednego, ani drugiego, poczekaj 15 minut albo [wpuść tylko swój adres](#letting-only-some-addresses-in).
 - **SSH Cię nie wpuszcza, bo nie masz już klucza.** Zobacz [Utracony klucz](#a-lost-key).
 
 ## Klucze administratora

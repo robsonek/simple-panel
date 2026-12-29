@@ -15,8 +15,9 @@ const (
 	//
 	// A failed login only leaves an entry if a password hash was computed for
 	// it, and an entry expires after pause. So a table cannot fill up as long as
-	// the server checks fewer than maxTracked/pause, about 73, passwords per
-	// second. With two hashSlots that means at least 28 ms per hash.
+	// the server checks fewer than maxTracked/pause, about 73, passwords of
+	// strangers per second. One after the other, that means at least 14 ms per hash.
+	// Passkeys only leave an entry for an address, see maxChallenges.
 	maxTracked = 1 << 16
 )
 
@@ -47,6 +48,20 @@ func (l *limiter) take(account string, addr netip.Addr, now time.Time) bool {
 		return false
 	}
 	l.accounts.add(account, now)
+	l.addrs.add(network, now)
+	return true
+}
+
+// takeAddr is take for an attempt that cannot succeed by guessing. It only counts for the address: nobody
+// can keep an account from its passkeys by wrong passwords.
+func (l *limiter) takeAddr(addr netip.Addr, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	network := networkOf(addr)
+	l.addrs.expire(now)
+	if !l.addrs.allow(network) {
+		return false
+	}
 	l.addrs.add(network, now)
 	return true
 }
