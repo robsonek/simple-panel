@@ -272,7 +272,7 @@ var shown = map[string][2]string{
 	"sites_list":        {"sites.html", "Sites on this server, by domain"},
 	"sites_logs":        {"sites-1-logs.html", "Only lines with this text"},
 	"sites_network":     {"sites-5-network.html", "Mail server (postfix)"},
-	"sites_new":         {"sites-new.html", "What happens next"},
+	"sites_new":         {"sites-new.html", "What it gets"},
 	"sites_php":         {"sites-3-php.html", "Memory"},
 	"sites_program":     {"sites-5-program-horizon.html", "Horizon started successfully."},
 	"sites_programs":    {"sites-5-programs.html", "205.0 MB"},

@@ -31,6 +31,7 @@
   "now_closed_other": "This site reaches the internet, its databases, the websites on this server, and also {exceptions}.",
   "now_closed_other_app": "This site reaches the internet, its databases, the websites on this server, the application behind it, and also {exceptions}.",
   "now_disabled": "The site is disabled. This still counts for its SSH sessions.",
+  "ask_application": "That is about the SSH sessions and cron jobs of the site. The application behind it, at {target}, is no part of the site: nothing here restricts it, and it reaches what it reached before.",
   "application": "**The application behind the site, at {target}, is not closed.** This is only about SSH sessions and cron jobs of the site.",
 
   "differs": "The server has other settings than the panel, and those of the server count:",
@@ -38,12 +39,14 @@
   "differs_panel": "In the panel:",
   "differs_waits": "A job is about to bring the server to the settings of the panel.",
   "differs_stays": "The next change under Settings, PHP, Certificate, Access or Network brings the server to the settings of the panel.",
+  "differs_off": "While the site is off, a change under Settings, PHP, Certificate or Access opens nothing of that. Turning the site on brings the server to the settings of the panel, and so does the next change here.",
   "differs_apply": "To do only that, choose \"Apply the settings again\" [on the overview](overview).",
   "in_short_open": "open",
   "in_short_closed": "closed, without exceptions",
   "in_short_except": "closed, except for {exceptions}",
   "in_short_no_application": "no application behind the site",
   "in_short_application": "the application behind the site is at {target}",
+  "in_short_no_target": "the site itself does not reach its application",
   "in_short_enabled": "enabled",
   "in_short_disabled": "disabled",
 

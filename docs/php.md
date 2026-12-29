@@ -5,7 +5,7 @@ Several versions of PHP can be installed next to each other, and each site uses 
 ## Changing the version of a site
 
 1. Open the page **PHP**. If the version is under **Available**, choose **Install** beside it. It begins without the extensions that you have added to another version, so add them now, see [Extensions](#extensions).
-2. Open the site and go to **Settings**. Choose the version under **PHP version**, and then **Save and apply**.
+2. Open the site and go to **Settings**. Choose the version under **PHP version**, and then **Save and apply**. The next page says that PHP of the site restarts, and needs no code.
 3. Look at the site. If it does not work, choose the previous version again.
 
 The page **PHP** and the tab **PHP** of a site say until when a version gets security fixes. Take the newest one that your application supports. The panel warns about a site whose version gets none any more.

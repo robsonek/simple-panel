@@ -177,7 +177,17 @@ func TestNewSiteDefaults(t *testing.T) {
 
 func TestTheProxyFormSaysWhatAnApplicationNeeds(t *testing.T) {
 	p := signedIn(t)
-	wantText(t, "the form", p.get("/sites/new"), "has to run as a service of its own", "Every site here whose network is open can connect to it directly", "whoever controls its DNS")
+	page := p.get("/sites/new")
+	if wantText(t, "the form", page, "has to run as a service of its own, at a port below 32768."); !strings.Contains(page.body, `href="/docs/sites#a-reverse-proxy"`) {
+		t.Error("no link to what it needs")
+	}
+	p = sitesPanel(t)
+	wantText(t, "a name", p.createSite("domain", "a.example", "kind", "proxy", "proxy", "https://app.internal:8443", "any_certificate", "on"), "Whoever controls the DNS of app.internal can have it lead to other addresses, also inside of this server and its network.", "Its certificate is not checked")
+	for _, target := range []string{"http://127.0.0.1:3000", "http://[::1]:3000", "http://localhost:3000"} {
+		if page := p.createSite("domain", "a.example", "kind", "proxy", "proxy", target); !page.isQuestion() || strings.Contains(page.text(), "Whoever controls the DNS") {
+			t.Errorf("%s: %s", target, page.text())
+		}
+	}
 }
 
 func TestCreateASiteOfEachKind(t *testing.T) {
@@ -867,7 +877,7 @@ func TestAFailedJobNeedsAttention(t *testing.T) {
 	form := p.get(path).form(path)
 	form.Set("php", "8.5")
 	p.hasNoSites()
-	p.submit(path, form)
+	p.agree(p.submit(path, form))
 	p.finish(store.JobFailed, "again")
 
 	res := p.submit(sitePath(site)+"/apply", p.get(sitePath(site)).form(sitePath(site)+"/apply"))
@@ -994,8 +1004,8 @@ func TestDeleteASite(t *testing.T) {
 	site := p.activeSite("a.example")
 	path := sitePath(site) + "/delete"
 	page := p.get(sitePath(site) + "/settings")
-	wantText(t, "settings", page, "/var/www/a.example", "There are no backups on this server yet")
-	if form := page.form(path); !form.Has("confirm_domain") || !form.Has(codeField) {
+	wantText(t, "settings", page, "This deletes the site with everything in it, after a last backup. The next page says all that is lost")
+	if form := page.form(path); !form.Has("confirm_domain") || form.Has(codeField) {
 		t.Errorf("form %v", form)
 	}
 	// The browser refuses a wrong name, which would otherwise use up the code.
@@ -1020,7 +1030,11 @@ func TestDeleteASite(t *testing.T) {
 		if res.StatusCode != tt.status || !strings.Contains(res.text(), tt.want) {
 			t.Errorf("%q, %q: %d %s", tt.domain, tt.code, res.StatusCode, res.text())
 		}
-		wantText(t, "every page on the way", res, "all files in /var/www/a.example")
+		if res.isQuestion() || res.errorAt(codeField) != "" {
+			wantText(t, "the question", res, "This deletes the site a.example with all files in /var/www/a.example, its logs and its system user.", "There are no backups on this server yet")
+		} else if strings.Contains(res.body, `id="delete">`) {
+			t.Errorf("%q: the form is folded: %s", tt.domain, res.body)
+		}
 	}
 	if res := p.post("/sites/99/delete", codeField, unused); res.StatusCode != 404 {
 		t.Errorf("unknown site: %d", res.StatusCode)
@@ -1167,12 +1181,12 @@ func TestNotesAboutAnotherKindAreVisible(t *testing.T) {
 	// Two kinds of PHP share their fields, and those of a proxy are compared as well.
 	form := siteForm{Kind: "wordpress", PHP: "8.4", PublicDir: "public"}
 	form.noteDifferences(siteForm{Kind: "laravel", PHP: "8.5", LaravelDir: "current/public"})
-	if form.Errors["php"] != "Your form had: 8.5" || !slices.Equal(form.Hidden, []string{"Public directory of Laravel: current/public"}) {
+	if texts.InEnglish(form.Errors["php"]) != "Your form had: 8.5" || len(form.Hidden) != 1 || texts.InEnglish(form.Hidden[0]) != "Public directory of Laravel: current/public" {
 		t.Errorf("%+v", form)
 	}
 	form = siteForm{Kind: "proxy", Proxy: "https://a.example:443"}
 	form.noteDifferences(siteForm{Kind: "proxy", Proxy: "https://a.example:443", AnyCertificate: true})
-	if len(form.Errors) != 1 || form.Errors["any_certificate"] != "Your form had this turned on." || form.Hidden != nil {
+	if len(form.Errors) != 1 || texts.InEnglish(form.Errors["any_certificate"]) != "Your form had this turned on." || form.Hidden != nil {
 		t.Errorf("%+v", form)
 	}
 }
@@ -1184,7 +1198,11 @@ func TestKindFieldsAreThoseOfTheForm(t *testing.T) {
 	for n := range p.get("/sites/new").nodes() {
 		for kind := range strings.FieldsSeq(attr(n, "data-kinds")) {
 			for d := range n.Descendants() {
-				if name := attr(d, "name"); name != "" {
+				within := d.Parent // the innermost part is the one that counts
+				for attr(within, "data-kinds") == "" {
+					within = within.Parent
+				}
+				if name := attr(d, "name"); name != "" && within == n {
 					got[kind] = append(got[kind], name)
 				}
 			}
@@ -1243,7 +1261,7 @@ func TestAnOldPageDoesNotRepeatOrDelete(t *testing.T) {
 	p.hasNoSites()
 	path := sitePath(p.site())
 	old, settings := p.get(path), p.get(path+"/settings")
-	p.change(settings, path+"/settings", "php", "8.5")
+	p.agree(p.change(settings, path+"/settings", "php", "8.5"))
 	p.finish(store.JobSucceeded, "")
 	jobs := p.jobs()
 
@@ -1277,7 +1295,7 @@ func TestRequestedSettingsAreNotShownAsFacts(t *testing.T) {
 	if res := p.get(path); strings.Contains(res.text(), "equested") || strings.Contains(p.get("/sites").text(), "equested") {
 		t.Errorf("an active site: %s", res.text())
 	}
-	p.change(p.get(path+"/settings"), path+"/settings", "php", "8.5")
+	p.agree(p.change(p.get(path+"/settings"), path+"/settings", "php", "8.5"))
 	for _, status := range []store.JobStatus{store.JobFailed, store.JobInterrupted} {
 		p.finish(status, "message")
 		wantText(t, string(status), p.get(path), "These settings were requested.", note)
@@ -1324,7 +1342,7 @@ func TestSettingsAfterAFailedDeletion(t *testing.T) {
 			if fields := page.form(path + "/delete"); !fields.Has("confirm_domain") {
 				t.Error("it cannot be deleted again")
 			}
-			if editable := len(page.form(path+"/settings")) > 0; editable != (tt.locked == "") {
+			if editable := page.form(path + "/settings").Has("aliases"); editable != (tt.locked == "") {
 				t.Errorf("editable: %v", editable)
 			}
 			jobs := p.jobs()
@@ -1523,31 +1541,34 @@ func TestWhichSettingsNeedACode(t *testing.T) {
 	path := sitePath(site) + "/settings"
 	for _, tt := range []struct {
 		fields []string
-		want   string // in the question, "" if there is none
+		want   string // in the question
+		free   bool   // it needs no code
 	}{
-		{[]string{"aliases", "b.example"}, "It also answers for b.example from then on."},
-		{[]string{"aliases", ""}, ""},
-		{[]string{"php", "8.5"}, ""},
-		{[]string{"enabled", "-"}, ""},
-		{[]string{"enabled", "on"}, "It is enabled"},
-		{[]string{"kind", "php", "public_dir", "current/public"}, "It becomes PHP application instead of Laravel."},
-		{[]string{"public_dir", ""}, "Everybody can see what is in /var/www/a.example, which"},
-		{[]string{"kind", "proxy", "proxy", "https://10.0.0.7:8443"}, "are passed on to https://10.0.0.7:8443"},
-		{[]string{"any_certificate", "on"}, "Its certificate is not checked"},
-		{[]string{"any_certificate", "-"}, ""},
-		{[]string{"proxy", "https://10.0.0.8:8443"}, "are passed on to https://10.0.0.8:8443"},
-		{[]string{"kind", "static", "public_dir", "web"}, "Everybody can see what is in /var/www/a.example/web"},
+		{[]string{"aliases", "b.example"}, "It also answers for b.example from then on.", false},
+		{[]string{"aliases", ""}, "No longer its names: b.example.", true},
+		{[]string{"php", "8.5"}, "PHP 8.5 instead of 8.4: PHP of the site restarts.", true},
+		{[]string{"enabled", "-", "php", "8.4"}, "SSH goes on: its keys still let people in", true},
+		{[]string{"enabled", "on"}, "It is enabled", false},
+		{[]string{"kind", "php", "public_dir", "current/public"}, "It becomes PHP application instead of Laravel.", false},
+		{[]string{"public_dir", ""}, "Everybody can see what is in /var/www/a.example, which", false},
+		{[]string{"kind", "proxy", "proxy", "https://10.0.0.7:8443"}, "are passed on to https://10.0.0.7:8443", false},
+		{[]string{"any_certificate", "on"}, "Its certificate is not checked", false},
+		{[]string{"any_certificate", "-"}, "The certificate of the target is checked: if it is not valid, visitors get an error.", true},
+		{[]string{"proxy", "https://10.0.0.8:8443"}, "are passed on to https://10.0.0.8:8443", false},
+		{[]string{"kind", "static", "public_dir", "web"}, "Everybody can see what is in /var/www/a.example/web", false},
 	} {
 		before, jobs := p.site().Spec, p.jobs()
 		res := p.change(p.get(path), path, tt.fields...)
-		if res.isQuestion() != (tt.want != "") {
+		if !res.isQuestion() || res.inputs().Has(codeField) == tt.free {
 			t.Fatalf("%q: a question: %v\n%d %s", tt.fields, res.isQuestion(), res.StatusCode, res.text())
 		}
-		if tt.want != "" {
-			wantText(t, tt.want, res, "This changes a.example:", tt.want)
-			if !reflect.DeepEqual(p.site().Spec, before) || p.jobs() != jobs {
-				t.Errorf("%q: changed without a code", tt.fields)
-			}
+		wantText(t, tt.want, res, "This changes a.example:", tt.want)
+		if !reflect.DeepEqual(p.site().Spec, before) || p.jobs() != jobs {
+			t.Errorf("%q: changed without a word", tt.fields)
+		}
+		if tt.free {
+			res = p.agree(res)
+		} else {
 			res = p.confirm(res)
 		}
 		if res.StatusCode != 303 || reflect.DeepEqual(p.site().Spec, before) {
@@ -1578,7 +1599,11 @@ func TestNoWayAroundTheQuestionsAboutSettings(t *testing.T) {
 	settings := func(site store.Site) string { return sitePath(site) + "/settings" }
 	free := func(site store.Site, fields ...string) {
 		t.Helper()
-		if res := p.change(p.get(settings(site)), settings(site), fields...); res.StatusCode != 303 {
+		res := p.change(p.get(settings(site)), settings(site), fields...)
+		if res.isQuestion() {
+			res = p.agree(res)
+		}
+		if res.StatusCode != 303 {
 			t.Fatalf("%q: %d %s", fields, res.StatusCode, res.text())
 		}
 		p.finish(store.JobSucceeded, "")
@@ -1586,7 +1611,7 @@ func TestNoWayAroundTheQuestionsAboutSettings(t *testing.T) {
 	asks := func(site store.Site, want string, fields ...string) {
 		t.Helper()
 		res := p.change(p.get(settings(site)), settings(site), fields...)
-		if !res.isQuestion() {
+		if !res.isQuestion() || !res.inputs().Has(codeField) {
 			t.Fatalf("%q: %d %s", fields, res.StatusCode, res.text())
 		}
 		wantText(t, want, res, want)
@@ -1621,7 +1646,12 @@ func TestTheQuestionNamesTheOtherChangesToo(t *testing.T) {
 	p := sitesPanel(t)
 	path := sitePath(p.activeSite("a.example", "php", "8.4")) + "/settings"
 	res := p.change(p.get(path), path, "public_dir", "web", "aliases", "", "php", "8.5", "enabled", "-")
-	wantText(t, "the question", res, "Everybody can see what is in /var/www/a.example/web", "The form also changes: it does not answer for www.a.example any more; PHP 8.5 instead of 8.4; the site is disabled.")
+	wantText(t, "the question", res, "Everybody can see what is in /var/www/a.example/web", "No file of the site is moved or deleted for this. The form also changes: No longer its names: www.a.example.", "PHP: 8.5 instead of 8.4.", "Disabled: every request is answered with status 503.", "SSH goes on:")
+	kind := p.change(p.get(path), path, "kind", "static")
+	wantText(t, "another kind alone", kind, "It becomes Static files instead of PHP application.", "No file of the site is moved or deleted for this.")
+	if strings.Contains(kind.text(), "Everybody can see") {
+		t.Errorf("the public directory is the same: %s", kind.text())
+	}
 	if res := p.change(p.get(path), path, "public_dir", "web"); strings.Contains(res.text(), "also changes") {
 		t.Errorf("nothing else is changed: %s", res.text())
 	}

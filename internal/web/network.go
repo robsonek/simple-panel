@@ -202,14 +202,14 @@ func applicationNote(spec api.SiteSpec) string {
 	if spec.Proxy == nil {
 		return ""
 	}
-	return " That is about the SSH sessions and cron jobs of the site. The application behind it, at " + spec.Proxy.String() + ", is no part of the site: nothing here restricts it, and it reaches what it reached before."
+	return " " + inQuestion(texts.Of("sites_network.ask_application", "target", spec.Proxy))
 }
 
 // ownTarget returns the addresses and the port at which a site reaches the target of its requests without an exception when its
 // network is closed, as the agent opens them: exactly these. There are none for a name, which it does not look up, and for an
 // address that stands for another one.
 func ownTarget(spec api.SiteSpec) (addresses []netip.Addr, port ident.Port) {
-	if spec.Proxy == nil {
+	if spec.Proxy == nil || spec.Network.NoTarget {
 		return nil, port
 	}
 	target, err := url.Parse(spec.Proxy.String())
@@ -261,7 +261,7 @@ func opensTarget(before, after api.SiteSpec) texts.Text {
 	for _, address := range addresses {
 		here, public := address.IsLoopback(), !within(address, notInternet)
 		access := api.NetworkAccess{Network: netip.PrefixFrom(address, address.BitLen()), Port: &port}
-		covered := slices.ContainsFunc(before.Network.Networks, func(other api.NetworkAccess) bool { return covers(other, access) })
+		covered := slices.ContainsFunc(before.Network.Networks, func(other api.NetworkAccess) bool { return other.Covers(access) })
 		switch {
 		case number == "53" || (here || public) && (number == "80" || number == "443") || address == localhost && number == "3306":
 		case presentPort == port && slices.Contains(present, address):
@@ -380,7 +380,7 @@ func (s *server) opensInNetwork(ctx context.Context, site store.Site, after api.
 		}
 	}
 	for _, access := range after.Network.Networks {
-		if !slices.ContainsFunc(now.Networks, func(other api.NetworkAccess) bool { return covers(other, access) }) {
+		if !slices.ContainsFunc(now.Networks, func(other api.NetworkAccess) bool { return other.Covers(access) }) {
 			more = append(more, accessName(access))
 		}
 	}
@@ -403,7 +403,7 @@ func notRestricted(spec api.SiteSpec) string {
 }
 
 func sameNetwork(a, b api.NetworkSpec) bool {
-	return a.Closed == b.Closed && slices.Equal(a.Texts(), b.Texts())
+	return a.Closed == b.Closed && a.NoTarget == b.NoTarget && slices.Equal(a.Texts(), b.Texts())
 }
 
 func sameTarget(a, b *ident.ProxyTarget) bool { return a == b || a != nil && b != nil && *a == *b }
@@ -570,11 +570,7 @@ func differences(now, sent api.SiteSpec) (lines []string) {
 	if now.Proxy != nil && !sameTarget(now.Proxy, sent.Proxy) {
 		lines = append(lines, point(texts.Of("sites_network.ask_also_replaced", "target", now.Proxy)))
 	}
-	lines = append(lines, siteOpens(now, sent)...)
-	if text := otherChanges(now, sent); text != "" {
-		lines = append(lines, "- Also: "+text+".")
-	}
-	return lines
+	return slices.Concat(lines, siteOpens(now, sent), otherChanges(now, sent))
 }
 
 // alongside asks the server for that. Whoever has asked about ports in this request has done so before.
@@ -582,7 +578,7 @@ func (s *server) alongside(ctx context.Context, site store.Site, sent api.SiteSp
 	answer, err := s.askNetwork(ctx, site.Spec.Domain, api.NetworkSpec{})
 	switch {
 	case err == nil && answer.Applied != nil:
-		return alongside(*answer.Applied, site.Spec, sent)
+		return append(alongside(*answer.Applied, site.Spec, sent), s.programsRestart(ctx, *answer.Applied, sent)...)
 	case err != nil && s.neverThere(ctx, site.Spec.Domain):
 		return nil
 	}
@@ -612,6 +608,7 @@ func (s *server) networkToChange(w http.ResponseWriter, r *http.Request, plan ne
 	if site, err = s.siteOf(r); err != nil {
 		return
 	}
+	visitOf(r).bringsNetwork = true
 	tab := readNetworkTab(r.PostForm)
 	refuse := func(status int, notice texts.Text) (store.Site, networkChange, bool, error) {
 		return site, change, false, s.renderNetwork(w, r, status, site, notice, tab)
@@ -644,7 +641,7 @@ func (s *server) networkToChange(w http.ResponseWriter, r *http.Request, plan ne
 		}
 	}
 	after := withNetwork(site.Spec, change.After)
-	if opens := s.opensForVisitors(r.Context(), site, after, nil, func(*api.SiteSpec) {}); len(opens) > 0 {
+	if opens, _ := s.opensForVisitors(r.Context(), site, after, nil, func(*api.SiteSpec) {}); len(opens) > 0 {
 		change.Opens = true
 		for _, line := range opens {
 			if !slices.Contains(lines, line) {
@@ -837,7 +834,7 @@ func (s *server) allowNetwork(ctx context.Context, site store.Site, tab *network
 	if stays, added := withoutAccess(site.Spec, access); stays != nil {
 		lines = append(lines, point(texts.Of("sites_network.ask_not_needed", "what", stays)), point(texts.Of("sites_network.ask_new", "what", added)))
 	}
-	if i := slices.IndexFunc(before.Networks, func(other api.NetworkAccess) bool { return covers(other, access) }); i >= 0 {
+	if i := slices.IndexFunc(before.Networks, func(other api.NetworkAccess) bool { return other.Covers(access) }); i >= 0 {
 		lines = append(lines, point(texts.Of("sites_network.ask_network_covered", "exception", accessName(before.Networks[i]))))
 	}
 	after := before
@@ -905,14 +902,6 @@ func noExceptionFor(network api.NetworkSpec) texts.Text {
 	return nil
 }
 
-// covers reports whether whole opens all that part opens.
-func covers(whole, part api.NetworkAccess) bool {
-	if whole.Port != nil && (part.Port == nil || *whole.Port != *part.Port) {
-		return false
-	}
-	return whole.Network.Bits() <= part.Network.Bits() && whole.Network.Contains(part.Network.Addr())
-}
-
 func lastAddress(network netip.Prefix) netip.Addr {
 	address := network.Addr().AsSlice()
 	for bit := network.Bits(); bit < 8*len(address); bit++ {
@@ -944,7 +933,7 @@ func (s *server) removeException(_ context.Context, site store.Site, _ *networkT
 	exception := exceptionNames(before)[i]
 	var by *api.NetworkAccess // another exception for all of it
 	if part != nil {
-		if j := slices.IndexFunc(after.Networks, func(other api.NetworkAccess) bool { return covers(other, *part) }); j >= 0 {
+		if j := slices.IndexFunc(after.Networks, func(other api.NetworkAccess) bool { return other.Covers(*part) }); j >= 0 {
 			by = &after.Networks[j]
 		}
 	}

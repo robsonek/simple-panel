@@ -31,7 +31,7 @@ import (
 
 // notMoved are the templates that still have English in them. Whoever moves the texts of a page into the files takes
 // it off, and nothing is ever added: a new page has its texts in the files from the start.
-var notMoved = strings.Fields(`blocks dashboard docs site_blocks sites_new sites_settings`)
+var notMoved = strings.Fields(`blocks dashboard docs site_blocks`)
 
 // textUse is a place that names a text.
 type textUse struct {

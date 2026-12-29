@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -413,5 +414,21 @@ func TestAnOldVersionIsRefused(t *testing.T) {
 	}
 	if now, err := s.SiteByID(t.Context(), seen.ID); err != nil || now.Spec.Enabled || now.Job.ID != first.Job.ID {
 		t.Errorf("site %+v, %v", now, err)
+	}
+}
+
+// Only the agent decides that a site which is off does not reach its application, and the next request ends it.
+func TestThePanelNeverTakesTheApplicationAway(t *testing.T) {
+	s := openTemp(t)
+	spec := staticSite(t, "a.example")
+	spec.Network = api.NetworkSpec{Closed: true, NoTarget: true}
+	imported, err := s.ImportSite(t.Context(), api.SiteRecord{Spec: spec}, 0, "x", testTime)
+	if err != nil || imported.Spec.Network.NoTarget || !imported.Spec.Network.Closed {
+		t.Errorf("imported: %+v, %v", imported.Spec.Network, err)
+	}
+	spec.Domain, spec.User = domain(t, "b.example"), ident.DeriveSiteUser(domain(t, "b.example"))
+	taken, err := s.TakeOverSite(t.Context(), spec, "x", 0, testTime)
+	if err != nil || taken.Spec.Network.NoTarget || strings.Contains(string(taken.Job.Payload), "NoTarget") {
+		t.Errorf("taken over: %+v, %s, %v", taken.Spec.Network, taken.Job.Payload, err)
 	}
 }

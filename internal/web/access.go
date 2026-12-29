@@ -198,15 +198,6 @@ func shortList(entries []string) string {
 
 const noDifference = "no difference"
 
-// alsoChanges is the end of a question about a form that changes more than what needs the code,
-// because the job does all of it.
-func alsoChanges(rest string) string {
-	if rest == "" {
-		return ""
-	}
-	return "\nThe form also changes: " + rest + "."
-}
-
 // missingIn returns those of from that are not in others.
 func missingIn(from, others []string) []string {
 	return slices.DeleteFunc(slices.Clone(from), func(s string) bool { return slices.Contains(others, s) })

@@ -1489,7 +1489,7 @@ func TestTheKindChangesInBetween(t *testing.T) {
 		}
 	})
 	res := p.confirm(question)
-	if res.StatusCode != 422 || res.errorAt("kind") != kindWithRedis || !added {
+	if res.StatusCode != 422 || res.errorAt("kind") != texts.InEnglish(kindWithRedis()) || !added {
 		t.Errorf("a static site with Redis: %d %q", res.StatusCode, res.errorAt("kind"))
 	}
 	if p.site().Spec.PHP == nil {
