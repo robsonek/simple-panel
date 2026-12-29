@@ -180,8 +180,12 @@ func TestAGateThatIsCutOff(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if asks := strings.Contains(s.read(PanelVhost), asksForPassword); !password && (asks || !on && !reloaded) {
+			asks := strings.Contains(s.read(PanelVhost), asksForPassword)
+			if !password && (asks || !on && !reloaded) {
 				t.Errorf("%s: nginx asks for a password that is not there", when)
+			}
+			if asks == on && s.gateNow().Gate != on {
+				t.Errorf("%s: the virtual host is ahead of the record, so a start would take the change back", when)
 			}
 			if !s.RenewFiles(t.Context()) {
 				t.Errorf("%s: %+v", when, s.renewal)
