@@ -1,10 +1,10 @@
 {
   "README.md": {
-    "english": "2582fcdf7681c4027263bc18527405661c448132",
+    "english": "3376c9506f22ad3c86c6965ca3da8da19d456d8e",
     "anchors": "overview where-to-begin if-something-is-wrong-now what-the-panel-does-not-do words-that-these-pages-use"
   },
   "access.md": {
-    "english": "eea9827da5d057400cd2bb4effd0e005fe15c85a",
+    "english": "3e28b9c57dbd7604210f532a280668bfe9df91a1",
     "anchors": "signing-in-and-access signing-in authentication-codes new-recovery-codes passkeys a-lost-device a-passkey-that-you-do-not-know your-account lost-access the-keys-of-the-administrator another-emergency-password a-lost-key letting-only-some-addresses-in another-domain-or-e-mail-address commands-on-the-server what-php-reports"
   },
   "backups.md": {

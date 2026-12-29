@@ -1,7 +1,7 @@
 {
   "name": "Polski",
   "direction": "ltr",
-  "finished": "no",
+  "finished": "yes",
   "months": "sty lut mar kwi maj cze lip sie wrz paź lis gru",
   "day": "{day} {month} {year}",
   "time": "{day} {month} {year}, {clock} UTC",
