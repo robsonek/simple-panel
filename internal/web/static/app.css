@@ -842,6 +842,7 @@ p.question,
 /* Outcomes in words can take two lines. */
 .entries .status,
 .row-line .status,
+.list-state .status,
 .cron-result .status {
 	height: auto;
 	padding-top: 0.125rem;
