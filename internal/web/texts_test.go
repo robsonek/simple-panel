@@ -31,8 +31,8 @@ import (
 
 // notMoved are the templates that still have English in them. Whoever moves the texts of a page into the files takes
 // it off, and nothing is ever added: a new page has its texts in the files from the start.
-var notMoved = strings.Fields(`account account_passkey audit blocks confirm dashboard docs error job jobs layout login
-	recovery setup site_blocks sites_logs sites_new sites_settings sites_show`)
+var notMoved = strings.Fields(`audit blocks dashboard docs job jobs site_blocks sites_logs sites_new sites_settings
+	sites_show`)
 
 // textUse is a place that names a text.
 type textUse struct {
@@ -328,7 +328,11 @@ func englishIn(t *testing.T, name, content string) (found []string) {
 				}
 			}
 		})
-		found = append(found, seen(written.String())...)
+		for _, text := range seen(written.String()) {
+			if letters.MatchString(strings.ReplaceAll(text, "simple-panel", "")) { // the name of the panel is the same everywhere
+				found = append(found, text)
+			}
+		}
 	}
 	return found
 }
@@ -441,6 +445,7 @@ func TestEnglishInATemplateIsFound(t *testing.T) {
 		`{{template "field" (args "hint" "left over")}}`:                        "left over",
 		`{{with .X}}{{$x := " (left)"}}{{end}}`:                                 " (left)",
 		`{{printf "%d left" 1}}`:                                                "%d left",
+		`<title>{{plain .X}} · simple-panel</title><b>simple-panel left</b>`:    "simple-panel left",
 		`{{define "other"}}Left{{end}}`:                                         "Left",
 		`{{template "field" (args "label" "left" "name" "right")}}`:             "left",
 		`<b>{{"left"}}</b>{{if eq .X "right"}}{{end}}`:                          "left",

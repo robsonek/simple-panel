@@ -1,5 +1,5 @@
 {{define "content" -}}
-<h1>{{.Title}}</h1>
-<p class="lead-text"><span data-reason>{{.Data.Text}}</span>{{with .Data.More}} <a href="{{.}}">More about this</a>{{end}}</p>
-<p><a class="btn" href="/">Go to the start page</a></p>
+<h1>{{say .Title}}</h1>
+<p class="lead-text"><span data-reason>{{say .Data.Text}}</span>{{with .Data.More}} <a href="{{.}}">{{text "error.more"}}</a>{{end}}</p>
+<p><a class="btn" href="/">{{text "error.start_page"}}</a></p>
 {{- end}}

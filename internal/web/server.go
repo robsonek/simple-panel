@@ -58,6 +58,7 @@ type server struct {
 	Deps
 	failedLogins *log.Logger
 	refusals     *refusals
+	said         saidOnce      // what the next page of a session says, see sayOnce
 	authTimeout  time.Duration // for a request that checks or sets a password
 	agentTimeout time.Duration // for a page that asks the agent something
 	agentRoom    chan struct{} // for as many questions to the agent as there can be at once; nil is no limit
@@ -98,7 +99,7 @@ func newServer(d Deps) *server {
 
 	csrf := http.NewCrossOriginProtection()
 	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s.fail(w, r, &statusError{http.StatusForbidden, "This request came from another site."})
+		s.fail(w, r, &statusError{http.StatusForbidden, texts.Of("error.other_site")})
 	}))
 	s.handler = csrf.Handler(s.mux)
 
@@ -313,7 +314,7 @@ func prepared(p prepare) routeOption {
 
 // askAgain shows the form of a request again whose code is missing or wrong, with all that was
 // typed except secrets.
-type askAgain func(w http.ResponseWriter, r *http.Request, status int, codeError string) error
+type askAgain func(w http.ResponseWriter, r *http.Request, status int, codeError texts.Text) error
 
 // inForm is for a form that has a secret and a field for the code, and says itself what
 // happens. There is no confirmation page, which could not repeat the secret.
@@ -372,16 +373,16 @@ func parseForm(r *http.Request) error {
 	if r.Method == http.MethodPost && r.ContentLength != 0 {
 		format, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if err != nil || format != "application/x-www-form-urlencoded" {
-			return &statusError{http.StatusUnsupportedMediaType, "The panel does not accept forms in this format."}
+			return &statusError{http.StatusUnsupportedMediaType, texts.Of("error.form_format")}
 		}
 	}
 	err := r.ParseForm()
 	var tooLarge *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooLarge):
-		return &statusError{http.StatusRequestEntityTooLarge, "The form is too large."}
+		return &statusError{http.StatusRequestEntityTooLarge, texts.Of("error.form_large")}
 	case err != nil:
-		return &statusError{http.StatusBadRequest, "The form could not be read."}
+		return &statusError{http.StatusBadRequest, texts.Of("error.form_unreadable")}
 	}
 	return nil
 }

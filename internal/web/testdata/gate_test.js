@@ -1,12 +1,13 @@
 // Runs app.js in two tabs of a browser that has very little, and refuses a request of one of
 // them as nginx does when the password of the gate was changed. Called by gate_test.go with the
-// path of app.js.
+// path of app.js and with its words.
 "use strict";
 const assert = require("node:assert");
 const fs = require("node:fs");
 const vm = require("node:vm");
 
 const script = fs.readFileSync(process.argv[2], "utf8");
+const words = JSON.parse(process.argv[3]);
 const store = new Map();
 const tabs = [];
 
@@ -29,7 +30,7 @@ const open = () => {
 	const document = new Target();
 	const main = { shown: [], prepend(element) { this.shown.unshift(element); } };
 	Object.assign(document, {
-		documentElement: { dataset: {} }, main,
+		documentElement: { dataset: {} }, currentScript: { dataset: words }, main,
 		querySelectorAll: () => [], querySelector: () => null,
 		getElementById: (id) => (id === "main" ? main : null),
 		createElement: () => ({ setAttribute() {} }),

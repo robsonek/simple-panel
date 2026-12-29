@@ -1,0 +1,14 @@
+{
+  "title": "Sign in",
+  "with_passkey": "Sign in with a passkey",
+  "login": "Login",
+  "password": "Password",
+  "code_hint": "From your authenticator app, or one of your recovery codes.",
+  "sign_in": "Sign in",
+  "passkeys_elsewhere": "Passkeys only work at the domain of the panel at which they were made, and not here.",
+
+  "wrong": "Wrong login, password or code.",
+  "passkey_refused": "The panel does not accept this passkey. If it was removed from your account, delete it in your password manager as well.",
+  "refused": "{reason} After five failures within ten minutes, the server can close the panel to your address for an hour. SSH stays open.",
+  "too_many": "This was not checked, because too many attempts have failed before it. Try again in 15 minutes. If the panel stops answering you, it answers your address again within an hour."
+}

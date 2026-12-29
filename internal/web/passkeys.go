@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // passkeyField is what the browser has answered to a question for a passkey, as JSON. A script
@@ -31,7 +31,7 @@ func askBrowser(w http.ResponseWriter, options []byte) {
 func (s *server) beginPasskeyLogin(w http.ResponseWriter, r *http.Request) error {
 	options, err := s.Auth.BeginPasskeyLogin(placeOf(r), visitOf(r).addr)
 	if errors.Is(err, auth.ErrPasskeysBusy) {
-		return &statusError{http.StatusServiceUnavailable, sentence(err)}
+		return &statusError{http.StatusServiceUnavailable, aboutAuth(err)}
 	}
 	if err != nil {
 		return err
@@ -49,16 +49,16 @@ func (s *server) passkeyLogin(w http.ResponseWriter, r *http.Request) error {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return nil
 	}
-	status, message, result, ok := passkeyRefusal(r.Context(), err, "The panel does not accept this passkey. If it was removed from your account, delete it in your password manager as well.")
+	status, message, result, ok := passkeyRefusal(r.Context(), err, texts.Of("login.passkey_refused"))
 	if !ok {
 		return err
 	}
 	switch result {
 	case resultInvalid, resultPasskeyCount:
 		s.failedLogins.Printf(LoginFailedFormat, addr)
-		message += banNote
+		message = texts.Of("login.refused", "reason", message)
 	case resultTooMany:
-		message = tooManyLogins
+		message = texts.Of("login.too_many")
 	}
 	if result != "" {
 		s.audit(r, actor(account), "login", actor(account), result)
@@ -82,12 +82,12 @@ func byPasskey(name string) string { return resultOK + ", with the passkey " + n
 
 // passkeyRefusal is refusal for a passkey. The result is empty if there is nothing to record: nobody
 // has tried anything.
-func passkeyRefusal(ctx context.Context, err error, wrong string) (status int, message, result string, ok bool) {
+func passkeyRefusal(ctx context.Context, err error, wrong texts.Text) (status int, message texts.Text, result string, ok bool) {
 	switch {
 	case errors.Is(err, auth.ErrPasskeyExpired):
-		return http.StatusUnprocessableEntity, sentence(err), "", true
+		return http.StatusUnprocessableEntity, aboutAuth(err), "", true
 	case errors.Is(err, auth.ErrPasskeyCount):
-		return http.StatusUnprocessableEntity, sentence(err), resultPasskeyCount, true
+		return http.StatusUnprocessableEntity, aboutAuth(err), resultPasskeyCount, true
 	}
 	return refusal(ctx, err, wrong)
 }
@@ -96,23 +96,19 @@ func passkeyRefusal(ctx context.Context, err error, wrong string) (status int, m
 type passkeyList struct {
 	Domain  string // at which the panel is open, "" if it is an address
 	Rows    []store.Passkey
-	Note    string // what has just been done
-	Name    string // that was typed for a new one
-	Error   string // about the name
-	Refused string // about the password and the code
-	Problem string // about what the browser has sent
+	Name    string     // that was typed for a new one
+	Error   texts.Text // about the name
+	Refused texts.Text // about the password and the code
+	Problem texts.Text // about what the browser has sent
 }
+
+// Open reports whether the form for a new passkey is unfolded: it has come back.
+func (l passkeyList) Open() bool { return l.Name != "" || l.Error != nil || l.Refused != nil }
 
 // newPasskey is the page on which the browser makes a passkey.
 type newPasskey struct {
 	Name    string
 	Options string // for the script
-}
-
-// passkeyNotes are what the page Account says after something was done, by the query of its address.
-var passkeyNotes = map[string]string{
-	"passkey-added":   "The passkey was added. Try it: sign out, and sign in with it.",
-	"passkey-removed": "The passkey was removed. Whoever had signed in with it somewhere else is signed out. Delete it in your password manager as well, or it goes on offering it. If you have lost the device, change your password too: that ends the sessions that were opened with a code.",
 }
 
 // addPasskey sends the browser the permission to add one passkey. That is a way in that stays, so the form
@@ -121,13 +117,13 @@ var passkeyNotes = map[string]string{
 func (s *server) addPasskey(w http.ResponseWriter, r *http.Request) error {
 	place, session := placeOf(r), visitOf(r).session
 	if place.Domain() == "" {
-		return &statusError{http.StatusConflict, "Passkeys do not work at an IP address. Open the panel at its domain."}
+		return &statusError{http.StatusConflict, texts.Of("account.not_at_address")}
 	}
 	form := passkeyList{Name: r.PostForm.Get("name")}
 	again := func(status int) error { return s.renderAccount(w, r, status, accountForm{Passkeys: form}) }
 	if r.PostForm.Get(confirmPasskeyField) != "" {
 		// No script of the panel sends that. Whatever it is, it must not go on with a code that is beside it.
-		form.Refused = "A new passkey takes your password and a code, and no other passkey. Nothing was done, and a code that you have entered is still good."
+		form.Refused = texts.Of("account.not_with_passkey")
 		return again(http.StatusUnprocessableEntity)
 	}
 	name, err := auth.PasskeyLabel(form.Name)
@@ -139,16 +135,16 @@ func (s *server) addPasskey(w http.ResponseWriter, r *http.Request) error {
 	}
 	for _, known := range []error{auth.ErrPasskeyLabel, auth.ErrPasskeyName, auth.ErrTooManyPasskeys} {
 		if errors.Is(err, known) {
-			form.Error = sentence(err)
+			form.Error = aboutAuth(err)
 			return again(http.StatusUnprocessableEntity)
 		}
 	}
 	if errors.Is(err, auth.ErrPasskeysBusy) {
-		form.Refused = "Too many passkeys are being used at the moment, so nothing was done, and your code is still good. Try again in five minutes."
+		form.Refused = texts.Of("account.too_many_at_once")
 		return again(http.StatusServiceUnavailable)
 	}
 	if err != nil {
-		status, message, result, ok := refusal(ctx, err, "Wrong password or code. Each code works once, so wait for a new one if you have just used it.")
+		status, message, result, ok := refusal(ctx, err, texts.Of("account.wrong_for_passkey"))
 		if !ok {
 			return err
 		}
@@ -156,7 +152,7 @@ func (s *server) addPasskey(w http.ResponseWriter, r *http.Request) error {
 		form.Refused = message
 		return again(status)
 	}
-	return s.render(w, r, http.StatusOK, "account_passkey", "Create the passkey", newPasskey{name, string(options)})
+	return s.render(w, r, http.StatusOK, "account_passkey", texts.Of("account_passkey.title"), newPasskey{name, string(options)})
 }
 
 // createPasskey stores what the browser has made. It asks for nothing, because it only takes the answer
@@ -170,13 +166,13 @@ func (s *server) createPasskey(w http.ResponseWriter, r *http.Request) error {
 	}
 	for _, known := range []error{auth.ErrPasskeyExpired, auth.ErrPasskeyFormat, auth.ErrPasskeyKnown, auth.ErrPasskeyName, auth.ErrTooManyPasskeys} {
 		if errors.Is(err, known) {
-			return s.renderAccount(w, r, http.StatusUnprocessableEntity, accountForm{Passkeys: passkeyList{Problem: "No passkey was added: " + err.Error() + ". Your device may have kept one nevertheless. The next one that you add takes its place, or you delete it there."}})
+			return s.renderAccount(w, r, http.StatusUnprocessableEntity, accountForm{Passkeys: passkeyList{Problem: texts.Of("account.not_added", "reason", aboutAuth(err))}})
 		}
 	}
 	if err != nil {
 		return err
 	}
-	http.Redirect(w, r, "/account?passkey-added", http.StatusSeeOther)
+	s.sayOnce(w, r, visitOf(r).session.ID(), "/account", texts.Of("account.passkey_added"))
 	return nil
 }
 
@@ -202,8 +198,7 @@ func (s *server) preparePasskeyRemoval(_ http.ResponseWriter, r *http.Request) (
 	if err != nil {
 		return "", false, err
 	}
-	return fmt.Sprintf("This removes the passkey \"%s\" of your account, which was added on %s. Nobody can sign in with it any more, and all other sessions that were opened with it end. You can still sign in with your password and a code.",
-		p.Name, p.CreatedAt.UTC().Format("2 Jan 2006, 15:04 UTC")), true, nil
+	return inQuestion(texts.Of("account.ask_remove", "name", inQuotes(p.Name), "time", p.CreatedAt)), true, nil
 }
 
 func (s *server) removePasskey(w http.ResponseWriter, r *http.Request) error {
@@ -215,6 +210,6 @@ func (s *server) removePasskey(w http.ResponseWriter, r *http.Request) error {
 	if err := s.Auth.RemovePasskey(r.Context(), visitOf(r).session, p, visitOf(r).addr); err != nil {
 		return err
 	}
-	http.Redirect(w, r, "/account?passkey-removed", http.StatusSeeOther)
+	s.sayOnce(w, r, visitOf(r).session.ID(), "/account", texts.Of("account.passkey_removed", "password", "#change-password"))
 	return nil
 }

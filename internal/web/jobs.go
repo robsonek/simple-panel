@@ -13,6 +13,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/jobs"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 const recentJobs = 50
@@ -54,7 +55,7 @@ type resultPage struct{ Path, Label string }
 // menuPage returns a page of the main menu.
 func menuPage(path string) resultPage {
 	i := slices.IndexFunc(menu, func(entry menuEntry) bool { return entry.Path == path })
-	return resultPage{path, "Go to the page " + menu[i].Label}
+	return resultPage{path, "Go to the page " + texts.InEnglish(menu[i].Label)}
 }
 
 // siteJobTabs are the tabs that show the result of a job about a site.
