@@ -636,6 +636,11 @@ func checkUpgradedPanel(t *testing.T, b *browser, shop api.SiteSpec, jobs upgrad
 	if page := b.get(t, "/sites/1/server"); strings.Contains(page.body, "Apply the settings again") {
 		t.Errorf("the page of the site finds a difference: %s", page.body)
 	}
+	// A server that had a password in front of the panel keeps it.
+	if b.gate != "" {
+		checkGate(t, clientIP(3))
+		wantPage(t, "the server page", b.get(t, "/server"), "On, user name: panel")
+	}
 	// The recommendations are new. What they say depends on the server, but they have to know.
 	settings, err := call[api.ServerSettings](t, api.OpServerSettings, struct{}{})
 	if err != nil || settings.MemoryMB == 0 || settings.SwapMB < 0 || settings.Database == nil {

@@ -47,6 +47,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	}
 	output(t, "/usr/sbin/ufw", "delete", "allow", "in", "on", "vpn0")
 	output(t, "/usr/sbin/ip", "link", "delete", "vpn0")
+	withGate(t) // which has a file that can be damaged
 	mustRun(t, "setup", "--non-interactive")
 	const ready, except = "\nThe server is ready.\n", "\nThe server is ready, except for:\n"
 	ctl := func(args ...string) { t.Helper(); output(t, "/usr/bin/systemctl", args...) }

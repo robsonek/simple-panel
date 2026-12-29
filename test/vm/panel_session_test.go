@@ -32,10 +32,6 @@ func TestSetupTLSPanelSession(t *testing.T) {
 	// Most VM tests use a self-signed certificate. Here the client must
 	// verify both the name and the chain before sending any credentials.
 	b.Transport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: roots}
-	if r := b.get(t, "/login"); r.status != 401 || r.header.Get("WWW-Authenticate") == "" {
-		t.Fatalf("expected a challenge from nginx, got %d", r.status)
-	}
-	b.gate = out.gate(t)
 	if r := b.get(t, "/sites"); r.status != 303 || r.header.Get("Location") != "/login" {
 		t.Fatalf("expected the panel to ask for a login, got %d", r.status)
 	}
@@ -92,10 +88,6 @@ func checkPasskey(t *testing.T, b *browser) {
 	}
 	other := newBrowser(clientIP(3))
 	other.base, other.Transport = b.base, b.Transport
-	if a := other.post(t, "/login/passkey/begin", url.Values{}); a.status != 401 {
-		t.Errorf("nginx lets somebody ask for a passkey without its password: %d", a.status)
-	}
-	other.gate = b.gate
 	signed, err := device.Get([]byte(other.post(t, "/login/passkey/begin", url.Values{}).body))
 	login := other.post(t, "/login/passkey", url.Values{"passkey": {passkeytest.Must(t, signed, err)}})
 	if login.status != 303 || login.header.Get("Location") != "/" {

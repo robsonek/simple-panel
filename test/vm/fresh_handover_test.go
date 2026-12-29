@@ -29,15 +29,11 @@ func TestSetupFreshAdminHandover(t *testing.T) {
 		out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
 		refreshed(t)
 		b := newBrowser(clientIP(2))
-		if a := b.get(t, "/sites"); a.status != 401 {
-			t.Fatalf("expected the nginx gate, got %d", a.status)
+		if a := b.get(t, "/sites"); a.status != 303 || a.header.Get("Location") != "/login" {
+			t.Fatalf("expected the sign-in of the panel, got %d", a.status)
 		}
 		if b.peer != out.find(t, "^ +((?:[0-9A-F]{2}:){31}[0-9A-F]{2})$") {
 			t.Fatal("certificate fingerprint differs from the setup output")
-		}
-		b.gate = out.gate(t)
-		if a := b.get(t, "/sites"); a.status != 303 || a.header.Get("Location") != "/login" {
-			t.Fatal("expected a separate panel login")
 		}
 		checkSessionCookie(t, b.signIn(t, "admin", b.createAccount(t, out.link(t), "admin")), false)
 		keys := asksAsRoot(t).keys()
@@ -88,7 +84,9 @@ func TestSetupFreshAdminHandover(t *testing.T) {
 	checkOwner(t, localKey, 0, 0, 0o600)
 	checkOwner(t, localRepo, 0, 0, os.ModeDir|0o700)
 	checkOwner(t, "/etc/simple-panel/setup.json", 0, 0, 0o600)
-	checkOwner(t, "/etc/simple-panel/gate.htpasswd", 0, uint32(gidOf(t, "www-data")), 0o640)
+	if exists("/etc/simple-panel/gate.htpasswd")() {
+		t.Error("a new server has a password in front of the panel")
+	}
 	if state := firewallState(t); !state.Active || state.Incoming != "deny" || len(state.Fixed) != 5 || len(state.Rules) != 0 {
 		t.Error("unexpected initial firewall policy")
 	}

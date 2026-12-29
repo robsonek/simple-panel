@@ -98,7 +98,7 @@ func checkUpgradeIsolation(t *testing.T, spec api.SiteSpec, uid uint32) {
 		state.Problem != "" || len(state.Network.Ports) != 0 || len(state.Network.Networks) != 0 {
 		t.Error("expected a closed site with its network rules loaded and no exceptions")
 	}
-	if page := newBrowser(clientIP(2)).get(t, "/sites"); page.status != 401 {
-		t.Errorf("panel without gate credentials: HTTP %d", page.status)
+	if page := newBrowser(clientIP(2)).get(t, "/sites"); page.status != 303 {
+		t.Errorf("panel without a session: HTTP %d", page.status)
 	}
 }

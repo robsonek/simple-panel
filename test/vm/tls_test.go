@@ -622,7 +622,7 @@ func TestSetupTLSDomain(t *testing.T) {
 		}
 	}
 	b := newBrowser(clientIP(8))
-	for name, want := range map[string]int{"new.test": 401, serverIP: 401, "panel.test": 421} {
+	for name, want := range map[string]int{"new.test": 303, serverIP: 303, "panel.test": 421} {
 		if a := b.get(t, "https://"+name+":8443/"); a.status != want {
 			t.Errorf("https://%s:8443/: %d, want %d", name, a.status, want)
 		}
