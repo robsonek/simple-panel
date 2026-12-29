@@ -8,21 +8,29 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 )
 
-// failedDeletions selects the jobs that were to delete a database and have not succeeded, as long as that matters: the
-// database can be without its user since. It does not any more after another attempt, once the database has got a new
-// password, which brings the user back, or once it or its site is gone or was created again. A database is told from others
-// by its name and its ID: those from before there were IDs all have the same one, see api.Database.
-const failedDeletions = `SELECT failed.id FROM jobs failed
-	WHERE failed.op = '` + api.OpDBDrop + `' AND failed.status IN ('failed', 'interrupted')
-		AND json_extract(failed.payload, '$.Site') IN (SELECT domain FROM sites)
-		AND NOT EXISTS (SELECT 1 FROM jobs later WHERE later.op = failed.op AND later.id > failed.id
-			AND json_extract(later.payload, '$.Site') = json_extract(failed.payload, '$.Site')
-			AND json_extract(later.payload, '$.Name') = json_extract(failed.payload, '$.Name')
-			AND (later.status = 'succeeded' OR json_extract(later.payload, '$.ID') = json_extract(failed.payload, '$.ID')))
-		AND NOT EXISTS (SELECT 1 FROM jobs gone WHERE gone.op = '` + api.OpSiteDelete + `' AND gone.id > failed.id AND gone.status = 'succeeded'
-			AND json_extract(gone.payload, '$.Domain') = json_extract(failed.payload, '$.Site'))
-		AND NOT EXISTS (SELECT 1 FROM audit WHERE action IN ('` + api.OpDBResetPassword + `', '` + api.OpDBCreate + `') AND result = '` + AuditOK + `'
-			AND at > failed.finished_at AND target = json_extract(failed.payload, '$.Site') || ' ' || json_extract(failed.payload, '$.Name'))`
+// failedDeletion is the condition for a job of the table jobs that was to delete a database and has not succeeded, as long as
+// that matters: the database can be without its user since. It does not any more after another attempt, once the database has
+// got a new password, which brings the user back, or once it or its site is gone or was created again. A database is told
+// from others by its name and its ID: those from before there were IDs all have the same one, see api.Database.
+//
+// Every lookup in here has an index of migration 013, and SQLite only takes it for conditions that are written as there.
+const failedDeletion = `jobs.op = '` + api.OpDBDrop + `' AND jobs.status IN ('failed', 'interrupted')
+	AND json_extract(jobs.payload, '$.Site') IN (SELECT domain FROM sites)
+	AND NOT EXISTS (SELECT 1 FROM jobs later WHERE later.op = '` + api.OpDBDrop + `' AND later.id > jobs.id
+		AND json_extract(later.payload, '$.Site') = json_extract(jobs.payload, '$.Site')
+		AND json_extract(later.payload, '$.Name') = json_extract(jobs.payload, '$.Name')
+		AND (later.status = 'succeeded' OR json_extract(later.payload, '$.ID') = json_extract(jobs.payload, '$.ID')))
+	AND NOT EXISTS (SELECT 1 FROM jobs gone WHERE gone.op = '` + api.OpSiteDelete + `' AND gone.id > jobs.id AND gone.status = 'succeeded'
+		AND json_extract(gone.payload, '$.Domain') = json_extract(jobs.payload, '$.Site'))
+	AND NOT EXISTS (SELECT 1 FROM audit WHERE action IN ('` + api.OpDBResetPassword + `', '` + api.OpDBCreate + `') AND result = '` + AuditOK + `'
+		AND at > jobs.finished_at AND target = json_extract(jobs.payload, '$.Site') || ' ' || json_extract(jobs.payload, '$.Name'))`
+
+// failedDeletions selects those of all sites, for Tidy.
+const failedDeletions = "SELECT jobs.id FROM jobs WHERE " + failedDeletion
+
+// deletionsOfSite selects those of one site, and the deletions there that wait or run. It looks only at jobs of this site.
+const deletionsOfSite = selectJob + ` WHERE jobs.op = '` + api.OpDBDrop + `' AND json_extract(jobs.payload, '$.Site') = ?
+	AND (jobs.status IN ('queued', 'running') OR ` + failedDeletion + `) ORDER BY jobs.id DESC`
 
 // AuditOK is the result of an entry of the audit log about something that has worked.
 const AuditOK = "ok"
@@ -35,8 +43,7 @@ func DatabaseTarget(site ident.Domain, name ident.DBName) string {
 // DatabaseDeletions returns the jobs that are about to delete a database of a site, and those that have failed in that and
 // still matter, the newest first.
 func (s *Store) DatabaseDeletions(ctx context.Context, domain ident.Domain) ([]Job, error) {
-	jobs, err := s.queryJobs(ctx, selectJob+` WHERE jobs.op = ? AND json_extract(jobs.payload, '$.Site') = ?
-		AND (jobs.status IN ('queued', 'running') OR jobs.id IN (`+failedDeletions+`)) ORDER BY jobs.id DESC`, api.OpDBDrop, domain.String())
+	jobs, err := s.queryJobs(ctx, deletionsOfSite, domain.String())
 	if err != nil {
 		return nil, fmt.Errorf("find the deletions of databases of %s: %w", domain, err)
 	}
