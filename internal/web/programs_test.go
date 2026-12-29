@@ -486,7 +486,7 @@ func TestQuestionsAboutAPausedProgram(t *testing.T) {
 
 	p.tell(func() { p.state[1].State = api.ProgramPaused })
 	home := p.get("/")
-	wantText(t, "the dashboard", home, "a.example: 2 programs are paused", "These are queue and chat. They do nothing until the site starts each of them again with \"simple-panel program start\", or somebody restarts them on their pages.")
+	wantText(t, "the dashboard", home, "a.example: 2 programs are paused", "These are queue and chat. They do nothing until the site starts each of them again with \" simple-panel program start \", or somebody restarts them on their pages.")
 	if kind := noticesOf(home)["a.example: 2 programs are paused"]; kind != "alert-warning" {
 		t.Errorf("a pause is a warning, and not %q", kind)
 	}
@@ -950,7 +950,7 @@ func TestStatesOfPrograms(t *testing.T) {
 		}, []string{"Paused , since 22 Dec 2026,", "It was paused with the command simple-panel program stop , for example by a deployment. It does nothing until the site starts it again with simple-panel program start queue , or somebody restarts it on its page."},
 			"It has done nothing since 22 Dec 2026, 08:", true, true},
 		"is paused, nobody knows since when": {func(one *api.ProgramStatus, _ time.Time) { one.State, one.Since = api.ProgramPaused, time.Time{} }, []string{"Paused , 50.0 MB"},
-			"It does nothing until the site starts it again with \"simple-panel program start queue\", or somebody restarts it on its page.", true, true},
+			"It does nothing until the site starts it again with \" simple-panel program start queue \", or somebody restarts it on its page.", true, true},
 		"is about to pause": {func(one *api.ProgramStatus, now time.Time) {
 			one.State, one.Since = api.ProgramPausing, now.Add(-time.Minute)
 		}, []string{"Finishing its work , since 23 Dec 2026,", "It is being paused, with the command simple-panel program stop . It may first finish what it is doing, for which there is no limit. It does nothing until the site starts it again"}, "", true, true},

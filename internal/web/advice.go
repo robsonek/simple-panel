@@ -104,37 +104,36 @@ func unknownSettings(s api.ServerSettings) []unchecked {
 	h := new(health) // only for its list
 	switch {
 	case s.ClockSoon:
-		h.cannotCheck("whether the clock is right", "The server has only just started, and it takes some minutes until the clock is set.", "clock")
+		h.cannotCheck(texts.Of("unchecked.clock"), texts.Of("unchecked.clock_soon"), "clock")
 	case !s.ClockKnown:
-		h.cannotCheck("whether the clock is right", inAgentLog, "clock")
+		h.cannotCheck(texts.Of("unchecked.clock"), inAgentLog, "clock")
 	}
 	if s.SwapMB < 0 {
-		h.cannotCheck("the swap", inAgentLog)
+		h.cannotCheck(texts.Of("unchecked.swap"), inAgentLog)
 	}
 	if s.SwapMB == 0 && s.FreeMB < 0 {
-		h.cannotCheck("how much of the disk with / is free", inAgentLog)
+		h.cannotCheck(texts.Of("unchecked.free"), inAgentLog)
 	}
 	if s.MemoryMB == 0 {
-		h.cannotCheck("how much memory the server has", inAgentLog)
+		h.cannotCheck(texts.Of("unchecked.memory"), inAgentLog)
 	}
 	if s.Database == nil {
-		reason := s.DatabaseUnknown
-		if reason == "" {
-			reason = inAgentLog
+		reason := inAgentLog
+		if s.DatabaseUnknown != "" {
+			reason = texts.Verbatim(s.DatabaseUnknown)
 		}
-		h.cannotCheck("the memory of MariaDB", reason)
+		h.cannotCheck(texts.Of("unchecked.mariadb_memory"), reason)
 	}
 	if s.Redis && s.Overcommit < 0 {
-		h.cannotCheck("whether Redis gets the memory to write its data", inAgentLog)
+		h.cannotCheck(texts.Of("unchecked.redis_memory"), inAgentLog)
 	}
 	if s.PeopleUnknown {
-		h.cannotCheck("whether an account of a person has a number that is meant for sites", inAgentLog)
+		h.cannotCheck(texts.Of("unchecked.people"), inAgentLog)
 	}
 	return h.Unchecked
 }
 
 const (
-	networkTitle   = "The rules for what sites reach in the network are missing or out of date"
 	networkCommand = "sudo systemctl status simple-panel-network"
 
 	// What the warnings with the key "network-rules" are about.
@@ -144,13 +143,15 @@ const (
 	networkIdle    = "idle"
 )
 
+var networkTitle = texts.Of("warnings.network_missing")
+
 // adviceAboutNetwork is about rules that cannot be loaded while no site is closed. A server whose kernel has none for such
 // rules can only be left as it is, and nothing is lost there. As soon as a site is closed, this is a warning that stays.
 func adviceAboutNetwork(s api.ServerStatus) (a advice, ok bool) {
 	if networkBroken(s) == "" || s.NetworkClosed {
 		return advice{}, false
 	}
-	return advice{Key: networkAdvice, State: "all-open", Title: texts.Verbatim(networkTitle), Command: networkCommand,
+	return advice{Key: networkAdvice, State: "all-open", Title: networkTitle, Command: networkCommand,
 		Why: texts.Of("advice.network", "problem", sentenceEnd(capital(s.NetworkProblem)))}, true
 }
 
@@ -327,10 +328,9 @@ func (h *health) aboutSettings(hidden map[string]string) {
 		h.Advice = append(h.Advice, a)
 		switch a.Key { // the others can wait
 		case networkAdvice:
-			h.warn(warning{Key: networkAdvice, Names: []string{networkMissing}, Kind: "warning", Path: "/server", Section: adviceSection, Title: texts.InEnglish(a.Title), Command: a.Command, Text: texts.InEnglish(a.Why)})
+			h.warn(warning{Key: networkAdvice, Names: []string{networkMissing}, Kind: "warning", Path: "/server", Section: adviceSection, Title: a.Title, Command: a.Command, Text: a.Why})
 		case clockAdvice:
-			h.warn(warning{Key: "clock", Kind: "warning", Path: "/server", Section: adviceSection, Title: texts.InEnglish(a.Title), Command: a.Command,
-				Text: "Once it is wrong, nobody can sign in to this panel any more. To have a program set it, run on the server:"})
+			h.warn(warning{Key: "clock", Kind: "warning", Path: "/server", Section: adviceSection, Title: a.Title, Command: a.Command, Text: texts.Of("warnings.clock_text")})
 		}
 	}
 }

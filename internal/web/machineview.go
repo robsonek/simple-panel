@@ -14,11 +14,11 @@ import (
 
 // bar is something dangerous, on top of the page.
 type bar struct {
-	Title, Text any    // one line together
-	More        string // what is folded below it, or ""
-	Command     string // for the server, or "". It is folded with More.
-	Path        string // where it is solved, or ""
-	Link        any    // what the way there is called
+	Title, Text texts.Text // one line together
+	More        texts.Text // what is folded below it, or nil
+	Command     string     // for the server, or "". It is folded with More.
+	Path        string     // where it is solved, or ""
+	Link        texts.Text // what the way there is called
 
 	Service *serviceRow // that can be started right here, or nil
 	Finish  bool        // the installation that was cut off
@@ -64,7 +64,7 @@ func (h *health) bars(rows []serviceRow, now time.Time) []bar {
 					if rows[i].Can {
 						one.Service = &rows[i]
 					} else { // only the server has this site
-						one.More, one.Path, one.Link = "", "/sites", texts.Of("server.go_to_sites")
+						one.More, one.Path, one.Link = nil, "/sites", texts.Of("server.go_to_sites")
 						one.Text = texts.Of("server.down_and_not_listed")
 					}
 				}
@@ -115,13 +115,13 @@ func (h *health) doubtsAboutAdvice() []unchecked {
 	doubts := new(health) // only for its list
 	for _, answer := range []struct {
 		missing bool
-		what    string // as in dashboardQuestions, or where health notes it
+		what    texts.Text // as in dashboardQuestions, or where health notes it
 	}{
-		{h.Settings == nil, "the settings of the server"},
-		{h.Notify == nil, "the notifications by mail"},
-		{h.Check == nil, "the sites"},
-		{h.Server == nil, "the disks"},
-		{h.Server != nil && h.Server.NetworkUnknown, "the rules for what sites reach in the network"},
+		{h.Settings == nil, texts.Of("unchecked.settings")},
+		{h.Notify == nil, texts.Of("unchecked.notify")},
+		{h.Check == nil, texts.Of("unchecked.sites")},
+		{h.Server == nil, texts.Of("unchecked.disks")},
+		{h.Server != nil && h.Server.NetworkUnknown, texts.Of("unchecked.network")},
 	} {
 		if answer.missing {
 			doubts.cannotCheck(answer.what, h.whyNot(answer.what))
@@ -137,16 +137,17 @@ func (h *health) doubtsAboutAdvice() []unchecked {
 			}
 		}
 		if len(sites) > 0 {
-			doubts.cannotCheck("what "+some(sites)+" can reach in the network", "The server does not say that while a site is changed, or after a change that was cut off.")
+			doubts.cannotCheck(texts.Of("unchecked.network_of", "names", some(sites)), texts.Of("unchecked.network_of_not_said"))
 		}
 	}
 	return doubts.Unchecked
 }
 
 // whyNot returns the reason why something could not be checked.
-func (h *health) whyNot(what string) string {
+func (h *health) whyNot(what texts.Text) texts.Text {
+	name := texts.InEnglish(what)
 	for _, unknown := range h.Unchecked {
-		if slices.Contains(unknown.What, what) {
+		if slices.ContainsFunc(unknown.What, func(one texts.Text) bool { return texts.InEnglish(one) == name }) {
 			return unknown.Reason
 		}
 	}
@@ -160,9 +161,9 @@ var ofOtherPages = slices.Concat(aboutBackups, aboutCertificates, aboutRedis, ab
 // unknownHere returns what could not be checked of what this page is about, that about the recommendations included.
 func (h *health) unknownHere() []unchecked {
 	here, said := new(health), map[string]bool{} // only for its list
-	add := func(what, reason string) {
-		if !said[what] {
-			said[what] = true
+	add := func(what, reason texts.Text) {
+		if name := texts.InEnglish(what); !said[name] {
+			said[name] = true
 			here.cannotCheck(what, reason)
 		}
 	}
@@ -176,8 +177,8 @@ func (h *health) unknownHere() []unchecked {
 		}
 	}
 	if h.Server == nil { // the same answer has all of this
-		for _, what := range []string{"the load, the memory and whether the server has to be restarted", "the e-mail address for Let's Encrypt"} {
-			add(what, h.whyNot("the disks"))
+		for _, what := range []texts.Text{texts.Of("unchecked.state"), texts.Of("unchecked.email")} {
+			add(what, h.whyNot(texts.Of("unchecked.disks")))
 		}
 	}
 	for _, unknown := range h.doubtsAboutAdvice() {
@@ -417,7 +418,7 @@ func usedOf(used, total uint64) texts.Text {
 }
 
 // allUnchecked names everything in a list, without the reasons.
-func allUnchecked(list []unchecked) (what []string) {
+func allUnchecked(list []unchecked) (what []texts.Text) {
 	for _, unknown := range list {
 		what = append(what, unknown.What...)
 	}

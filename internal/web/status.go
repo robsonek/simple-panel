@@ -76,21 +76,21 @@ func ServerReport(ctx context.Context, d Deps) (status.Report, error) {
 	ask(ctx, s, &all, api.OpSiteUsage, api.SiteUsageQuery{Sites: domains}, &usage, &usageErr)
 	all.Wait()
 	if versionsErr != nil {
-		h.cannotCheck("which versions are installed", agentProblem(versionsErr))
+		h.cannotCheck(texts.Of("unchecked.versions"), aboutAgent(versionsErr))
 	} else {
 		r.Server.Versions = versions.Versions
 	}
 	if usageErr != nil {
-		h.cannotCheck("how much memory the sites use", agentProblem(usageErr))
+		h.cannotCheck(texts.Of("unchecked.memory_of_sites"), aboutAgent(usageErr))
 	}
 	for i := range facts {
 		f := &facts[i]
 		name := f.site.Spec.Domain.String()
 		if f.usage = usageOf(usage, f.site.Spec.Domain); usageErr == nil && f.usage == nil {
-			h.cannotCheckAt(name, "how much memory "+name+" uses", inAgentLog)
+			h.cannotCheckAt(name, texts.Of("unchecked.memory_of", "site", name), inAgentLog)
 		}
 		if f.cron == nil {
-			h.cannotCheckAt(name, "how the cron jobs of "+name+" ran", agentProblem(f.cronErr), aboutCron...)
+			h.cannotCheckAt(name, texts.Of("unchecked.cron_of", "site", name), aboutAgent(f.cronErr), aboutCron...)
 		}
 		if h.Backups != nil && f.missing(h) {
 			f.backups, f.size = backupsLeft(h.Backups, f.site.Spec.Domain)
@@ -103,8 +103,8 @@ func ServerReport(ctx context.Context, d Deps) (status.Report, error) {
 	h.Unchecked = append(h.Unchecked, h.NotKnown...) // as on the dashboard
 	h.withoutAgent(r.Server.Agent)
 	if h.Server == nil { // which has more than the disks, that the dashboard names
-		h.cannotCheck("the load, the memory, and whether the server has to be restarted", notTold)
-		h.cannotCheck("who can log in over SSH", notTold, append(slices.Clone(aboutSSH), "ssh-sites")...)
+		h.cannotCheck(texts.Of("unchecked.load_and_memory"), notTold)
+		h.cannotCheck(texts.Of("unchecked.ssh"), notTold, append(slices.Clone(aboutSSH), "ssh-sites")...)
 	}
 	h.fillServer(r.Server)
 	h.addTo(&r)
@@ -115,7 +115,7 @@ func ServerReport(ctx context.Context, d Deps) (status.Report, error) {
 // aboutCron are the warnings that need an answer about the cron jobs of a site.
 var aboutCron = []string{"cron-failed", "cron-stopped"}
 
-const notTold = "The agent has not told."
+var notTold = texts.Of("unchecked.not_told")
 
 // withoutAgent adds the trouble that the agent does not run, or gives no answer to anything. Pages say that only as the
 // reason for each thing that they do not know.
@@ -123,12 +123,11 @@ func (h *health) withoutAgent(state string) {
 	if state == status.Running {
 		return
 	}
-	title, text := "The agent of the panel does not run", "It manages this server."
+	title, text := texts.Of("warnings.agent_stopped"), texts.Of("warnings.agent_stopped_text")
 	if state == status.NotSure {
-		title, text = "The agent of the panel does not answer", "It manages this server. It may be finishing its work before an update."
+		title, text = texts.Of("warnings.agent_silent"), texts.Of("warnings.agent_silent_text")
 	}
-	h.warn(warning{Key: "agent-stopped", Names: []string{"simple-panel-agent.service"}, Kind: "danger", Title: title,
-		Text:    text + " Without it nothing can be changed in the panel, and hardly anything is known about the server. The sites do not need it. To start it, and to see what is wrong if it fails, run on the server:",
+	h.warn(warning{Key: "agent-stopped", Names: []string{"simple-panel-agent.service"}, Kind: "danger", Title: title, Text: text,
 		Command: "sudo systemctl restart simple-panel-agent.socket simple-panel-agent.service; sudo systemctl status simple-panel-agent.service"})
 }
 
@@ -149,30 +148,30 @@ func (h *health) addTo(r *status.Report) {
 	if h.Server != nil && r.About == status.AboutServer {
 		ssh := h.Server.SSH
 		if ssh.Broken {
-			title, text, _ := strings.Cut(sshBroken, ": ")
-			warnings = slices.Concat([]warning{{Key: "ssh-config", Kind: "warning", Title: title, Text: capital(text)}}, sshWarnings(ssh), warnings)
+			broken := warning{Key: "ssh-config", Kind: "warning", Title: texts.Of("warnings.ssh_unknown"), Text: texts.Of("warnings.ssh_broken")}
+			warnings = slices.Concat([]warning{broken}, sshWarnings(ssh), warnings)
 			h.skip("", "who can log in over SSH", "The SSH server cannot read its configuration.", aboutSSH...)
 		} else {
 			warnings = append(sshWarnings(ssh), warnings...)
 			if ssh.Unclear && len(ssh.Exceptions) == 0 {
-				h.cannotCheck("who can log in over SSH", inAgentLog, aboutSSH...)
+				h.cannotCheck(texts.Of("unchecked.ssh"), inAgentLog, aboutSSH...)
 			} else if ssh.Unclear {
 				h.skip("", "who can log in over SSH", "Not all of it is known.", aboutSSH...)
 			}
 		}
 		if ssh.ShutOutUnknown {
-			h.cannotCheck("whether the sites can be reached over SSH", inAgentLog, "ssh-sites")
+			h.cannotCheck(texts.Of("unchecked.ssh_of_sites"), inAgentLog, "ssh-sites")
 		}
 	}
 	slices.SortStableFunc(warnings, func(x, y warning) int { return severity(x) - severity(y) })
 	for _, w := range warnings {
-		r.Problems = append(r.Problems, status.Problem{Key: w.Key, Level: w.Kind, Site: w.Site, Names: w.Names, Title: w.Title, Text: w.Text, Command: w.Command})
+		r.Problems = append(r.Problems, status.Problem{Key: w.Key, Level: w.Kind, Site: w.Site, Names: w.Names, Title: texts.InEnglish(w.Title), Text: texts.InEnglish(w.Text), Command: w.Command})
 	}
 	r.Skipped = h.Skipped
 	for _, unknown := range h.Unchecked {
+		reason := strings.ReplaceAll(texts.InEnglish(unknown.Reason), "Load this page again", "Try it again")
 		for i, what := range unknown.What {
-			reason := strings.ReplaceAll(unknown.Reason, "Load this page again", "Try it again")
-			r.Unknown = append(r.Unknown, status.Missing{Site: unknown.Sites[i], What: what, Reason: reason, Keys: unknown.Keys[i]})
+			r.Unknown = append(r.Unknown, status.Missing{Site: unknown.Sites[i], What: texts.InEnglish(what), Reason: reason, Keys: unknown.Keys[i]})
 		}
 	}
 }
@@ -452,7 +451,7 @@ func (h *health) redisIn(site store.Site) []status.Redis {
 		if all.Site.ID != site.ID {
 			continue
 		}
-		if all.Unknown != "" {
+		if all.Unknown != nil {
 			return nil
 		}
 		for _, one := range all.Instances {
@@ -604,19 +603,20 @@ func (s *server) healthOf(ctx context.Context, site store.Site) (*health, oneSit
 	s.askAboutSites(ctx, &all, questions)
 	all.Wait()
 	for i, about := range []struct {
-		what string
+		what texts.Text
 		keys []string
-	}{{"whether PHP runs", aboutServices}, {"the backups", []string{"backup-failed", "backup-lacks"}}, {"the certificate", aboutCertificates}, {"the site", aboutSites}, {"how much memory the site uses", nil}, {"how much disk the site takes", nil}} {
+	}{{texts.Of("unchecked.php_runs"), aboutServices}, {texts.Of("unchecked.backups"), []string{"backup-failed", "backup-lacks"}}, {texts.Of("unchecked.certificate"), aboutCertificates}, {texts.Of("unchecked.site"), aboutSites},
+		{texts.Of("unchecked.memory_of_site"), nil}, {texts.Of("unchecked.disk_of_site"), nil}} {
 		if problems[i] != nil {
-			h.cannotCheckAt(name, about.what, agentProblem(problems[i]), about.keys...)
+			h.cannotCheckAt(name, about.what, aboutAgent(problems[i]), about.keys...)
 		}
 	}
 	h.onlyAbout(domain)
 	if f.usage = usageOf(usage, domain); f.usage == nil && problems[4] == nil {
-		h.cannotCheckAt(name, "how much memory the site uses", inAgentLog)
+		h.cannotCheckAt(name, texts.Of("unchecked.memory_of_site"), inAgentLog)
 	}
 	if f.cron == nil {
-		h.cannotCheckAt(name, "how the cron jobs ran", noAnswer(f.cronErr), aboutCron...)
+		h.cannotCheckAt(name, texts.Of("unchecked.cron"), noAnswer(f.cronErr), aboutCron...)
 	}
 	h.aboutServices(s.now())
 	h.aboutCertificates(s.now())
@@ -652,6 +652,10 @@ func (h *health) onlyAbout(domain ident.Domain) {
 	}
 }
 
+// inReport is for a warning that only the report about a single site has, which stays English. No page shows it: the
+// overview and the tabs of the site have their own words.
+func inReport(words string) texts.Text { return texts.Verbatim(words) }
+
 // aboutState adds what the overview of a site says about it. Its Redis and its programs are among the other warnings.
 // Whoever has taken over a site must not learn here that a protection against him is off. So owner leaves out
 // differences and warnings that are only about the server, and those that say that the site could start without the rules
@@ -659,7 +663,7 @@ func (h *health) onlyAbout(domain ident.Domain) {
 func (s *server) aboutState(ctx context.Context, h *health, site store.Site, f *oneSite, owner bool) {
 	name := site.Spec.Domain.String()
 	if f.stateErr != nil {
-		h.cannotCheckAt(name, "how the server differs from the panel", noAnswer(f.stateErr), "site-differs", "site-attention")
+		h.cannotCheckAt(name, texts.Of("unchecked.differences"), noAnswer(f.stateErr), "site-differs", "site-attention")
 		return
 	}
 	if f.state.Busy {
@@ -677,20 +681,20 @@ func (s *server) aboutState(ctx context.Context, h *health, site store.Site, f *
 	}
 	switch orange := view.Class == "status-orange" || view.Class == "status-red"; {
 	case len(view.Drift) > 0 && len(f.own) > 0:
-		h.warn(warning{Key: "site-differs", Site: name, Kind: "warning", Title: name + " is not as the panel has left it", Text: "The differences are listed below. To apply its settings again on its page puts that right."})
+		h.warn(warning{Key: "site-differs", Site: name, Kind: "warning", Title: inReport(name + " is not as the panel has left it"), Text: inReport("The differences are listed below. To apply its settings again on its page puts that right.")})
 	case len(view.Drift) > 0 && owner:
 	case len(view.Drift) > 0:
-		h.warn(warning{Key: "site-differs", Site: name, Kind: "warning", Title: "The server is not as the panel has left it", Text: "The differences are listed below. They are about the server, and count for all sites."})
+		h.warn(warning{Key: "site-differs", Site: name, Kind: "warning", Title: inReport("The server is not as the panel has left it"), Text: inReport("The differences are listed below. They are about the server, and count for all sites.")})
 	case view.Others:
-		h.warn(warning{Key: "site-differs", Site: name, Kind: "warning", Title: name + " has other settings on the server than in the panel", Text: inQuestion(view.Text...)})
+		h.warn(warning{Key: "site-differs", Site: name, Kind: "warning", Title: inReport(name + " has other settings on the server than in the panel"), Text: texts.Sentences(view.Text...)})
 	case orange && !said && site.Status() != store.SiteWorking:
-		h.warn(warning{Key: "site-attention", Site: name, Kind: "warning", Title: name + " needs attention", Text: inQuestion(view.Text...)})
+		h.warn(warning{Key: "site-attention", Site: name, Kind: "warning", Title: inReport(name + " needs attention"), Text: texts.Sentences(view.Text...)})
 	}
 	for _, text := range f.state.Warnings {
 		if owner && slices.Contains(f.state.OfServer, text) {
 			continue
 		}
-		h.warn(warning{Key: "site-attention", Site: name, Kind: "warning", Title: "Something about " + name + " needs attention", Text: text})
+		h.warn(warning{Key: "site-attention", Site: name, Kind: "warning", Title: inReport("Something about " + name + " needs attention"), Text: texts.Verbatim(text)})
 	}
 }
 
@@ -701,7 +705,7 @@ func (s *server) aboutCronJobs(h *health, f *siteFacts) {
 	}
 	name := f.site.Spec.Domain.String()
 	if f.cron.Problem != "" && len(f.jobs.Jobs) > 0 && f.site.Spec.Enabled {
-		h.warn(warning{Key: "cron-stopped", Site: name, Kind: "danger", Title: "No cron job of " + name + " starts at its time", Text: sentenceEnd(f.cron.Problem)})
+		h.warn(warning{Key: "cron-stopped", Site: name, Kind: "danger", Title: inReport("No cron job of " + name + " starts at its time"), Text: texts.Verbatim(sentenceEnd(f.cron.Problem))})
 	}
 	for _, job := range f.cronJobs() {
 		wanted, state := f.jobs.Jobs[slices.IndexFunc(f.jobs.Jobs, func(one api.CronJob) bool { return one.ID == job.ID })], f.cronJob(job.ID)
@@ -718,18 +722,20 @@ func (s *server) aboutCronJobs(h *health, f *siteFacts) {
 			h.skip(name, "whether the cron job "+job.Schedule+" of "+name+" has missed a start",
 				"It was due again at "+cronTime(state.Before, time.UTC)+", and no run is recorded. Cron was started or the jobs were written after that, so it is not known why.", "cron-stopped")
 		}
-		title := func(what string) string { return "The cron job " + job.Schedule + " of " + name + " " + what }
+		title := func(what string) texts.Text {
+			return inReport("The cron job " + job.Schedule + " of " + name + " " + what)
+		}
 		number := []string{strconv.FormatInt(job.ID, 10)}
 		if state.Problem != "" {
-			h.warn(warning{Key: "cron-stopped", Site: name, Names: number, Kind: "danger", Title: title("has a problem"), Text: sentenceEnd(state.Problem)})
+			h.warn(warning{Key: "cron-stopped", Site: name, Names: number, Kind: "danger", Title: title("has a problem"), Text: texts.Verbatim(sentenceEnd(state.Problem))})
 		} else if !state.Missed.IsZero() {
 			h.warn(warning{Key: "cron-stopped", Site: name, Names: number, Kind: "warning", Title: title("has not run when it was due"),
-				Text: "It was due at " + cronTime(state.Missed, time.UTC) + " and again after that, and no run is recorded. Look at the tab Cron of the site."})
+				Text: inReport("It was due at " + cronTime(state.Missed, time.UTC) + " and again after that, and no run is recorded. Look at the tab Cron of the site.")})
 		}
 		if job.Result == status.CronFailed {
 			outcome, notes := describeRun(*state, wanted.Command, time.UTC).inReport()
 			h.warn(warning{Key: "cron-failed", Site: name, Names: number, Kind: "danger", Title: title("has failed"),
-				Text: strings.TrimSpace("The last run: " + outcome + ". Its output is on the tab Cron of the site. " + notes)})
+				Text: inReport(strings.TrimSpace("The last run: " + outcome + ". Its output is on the tab Cron of the site. " + notes))})
 		}
 	}
 }
@@ -748,10 +754,10 @@ func (h *health) aboutSiteBackups(site store.Site, now time.Time) {
 		if h.hasNothingToSave(site.Spec.Domain) {
 			return // see skipSites
 		}
-		w := warning{Key: "backup-failed", Site: name, Names: []string{p.Name}, Kind: kind, Title: "Backups: " + placeNames[p.Name] + ": the last one of " + name + " did not succeed", Text: sentenceEnd(p.Site.Error)}
+		w := warning{Key: "backup-failed", Site: name, Names: []string{p.Name}, Kind: kind, Title: inReport("Backups: " + placeNames[p.Name] + ": the last one of " + name + " did not succeed"), Text: texts.Verbatim(sentenceEnd(p.Site.Error))}
 		if len(p.Site.Lacks) > 0 && kind != "danger" {
-			w.Key, w.Title = "backup-lacks", "Backups: "+placeNames[p.Name]+": the last one of "+name+" lacks a database"
-			w.Text = whatToDoAboutLoss + " It is about " + someLost(p.Site.Lacks) + "."
+			w.Key, w.Title = "backup-lacks", inReport("Backups: "+placeNames[p.Name]+": the last one of "+name+" lacks a database")
+			w.Text = texts.Sentences(whatToDoAboutLoss, texts.Of("warnings.about_databases", "databases", someLost(p.Site.Lacks)))
 		}
 		h.warn(w)
 	}

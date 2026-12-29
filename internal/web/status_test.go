@@ -25,6 +25,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // usageFor answers api.OpSiteUsage.
@@ -93,7 +94,7 @@ func warningsOn(page response) (all []string) {
 		}
 		for c := range n.Descendants() {
 			if c.Data == "strong" {
-				all = append(all, level+" "+c.FirstChild.Data)
+				all = append(all, level+" "+textOf(c))
 			}
 		}
 	}
@@ -134,7 +135,6 @@ func (p *serverPanel) wantKeysOfUnknown() {
 func (p *serverPanel) wantSameReport(page response) {
 	p.t.Helper()
 	r := p.serverReport()
-	plain := func(text string) string { return strings.TrimSpace(spaces.ReplaceAllString(text, " ")) }
 	onPage, inReport := warningsOn(page), []string(nil)
 	for _, problem := range r.Problems {
 		inReport = append(inReport, problem.Level+" "+problem.Title)
@@ -144,7 +144,7 @@ func (p *serverPanel) wantSameReport(page response) {
 		if inMail := problem.Key != notify.KeyFailed && problem.Key != notify.KeyStopped && problem.Key != "packages-stuck"; inMail && notify.CommandFor(problem.Key, problem.Command) != problem.Command {
 			p.t.Errorf("no mail about %s has the command %q, see commands in package notify", problem.Key, problem.Command)
 		}
-		if problem.Text == "" || !strings.Contains(page.text(), plain(problem.Text)) || !strings.Contains(page.text(), problem.Command) {
+		if problem.Text == "" || !page.hasText(problem.Text) || !page.hasText(problem.Command) {
 			p.t.Errorf("the page does not say %q %q", problem.Text, problem.Command)
 		}
 	}
@@ -162,6 +162,58 @@ func (p *serverPanel) wantSameReport(page response) {
 		p.t.Errorf("all is well on the dashboard: %v, exit code %d", calm, r.ExitCode())
 	}
 	p.wantKeysOfUnknown()
+	p.wantOnlyTheAgentInEnglish()
+}
+
+// wantOnlyTheAgentInEnglish writes all warnings in a language that has only files. What stays in usual letters then has to be
+// from an answer of the agent, or it is English of the panel's own in Go code.
+func (p *serverPanel) wantOnlyTheAgentInEnglish() {
+	p.t.Helper()
+	h, err := p.pageHealth(p.t.Context())
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	answers := []any{h.Server, h.Settings, h.Services, h.Updates, h.Backups, h.Certificates, h.Files, h.Firewall, h.Nginx, h.Notify, h.Usage, h.Check, h.Sites}
+	for _, one := range h.Redis {
+		answers = append(answers, one.Instances)
+	}
+	for _, one := range h.Programs {
+		answers = append(answers, one.server)
+	}
+	said, err := json.Marshal(answers)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	known, other := strings.ToLower(string(said)), anotherLanguage(p.t)
+	look := func(text texts.Text, names ...string) {
+		p.t.Helper()
+		written, err := other.HTML(text)
+		if err != nil {
+			p.t.Error(err)
+			return
+		}
+		for _, found := range englishOn(response{body: string(written)}, append(names, "MariaDB", "nginx", "fail2ban", "PHP", "Redis", "Debian", "UTC")...) {
+			for _, word := range regexp.MustCompile(`[A-Za-z]{2,}`).FindAllString(found, -1) {
+				if !strings.Contains(known, strings.ToLower(word)) {
+					p.t.Errorf("%q is English in every language: %s", found, texts.InEnglish(text))
+					break
+				}
+			}
+		}
+	}
+	for _, w := range h.Warnings {
+		look(w.Title, w.Names...)
+		look(w.Text, w.Names...)
+		if w.Path != "" {
+			look(w.Link)
+		}
+	}
+	for _, unknown := range append(h.Unchecked, h.NotKnown...) {
+		look(unknown.Reason)
+		for _, what := range unknown.What {
+			look(what)
+		}
+	}
 }
 
 // Every warning has a key that is known, and every key that is known is that of a warning.

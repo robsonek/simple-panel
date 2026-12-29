@@ -51,7 +51,7 @@ type page struct {
 	Path    string
 	Session *auth.Session // nil hides the menu
 	SSH     []warning     // about who can log in to the server
-	NoSSH   []string      // what is not known about that, and why
+	NoSSH   []texts.Text  // what is not known about that, and why
 	Help    string        // the place in the documentation about this page, or ""
 	Data    any
 

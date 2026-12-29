@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // serverPanel is a panel whose agent says that all is well, until a test changes that.
@@ -396,6 +398,23 @@ func buttonOf(home response, title string) string {
 	return ""
 }
 
+// inHTML writes a text as a page does.
+func inHTML(t *testing.T, text texts.Text) string {
+	t.Helper()
+	written, err := texts.English().HTML(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(written)
+}
+
+// firstWords are those of a text before a point in time, which is an element of its own.
+func firstWords(text texts.Text) string {
+	return strings.TrimSpace(timeInText.Split(texts.InEnglish(text), 2)[0])
+}
+
+var timeInText = regexp.MustCompile(`\d+ [A-Z][a-z]{2} \d{4}`)
+
 // wantOnTheServerPage makes sure that the page has everything for which the dashboard leads there: what is dangerous on
 // top, and the rest in the section to which the link goes, never within something folded whose line does not say it.
 func (p *serverPanel) wantOnTheServerPage() {
@@ -413,23 +432,24 @@ func (p *serverPanel) wantOnTheServerPage() {
 		if w.Path != "/server" && w.Path != diskPath {
 			continue
 		}
-		bar := strings.Contains(page.body, "<strong>"+html.EscapeString(w.Title)+".</strong>")
-		row := strings.Contains(page.body, "</span></span> "+html.EscapeString(w.Title)+"</summary>")
+		title := inHTML(p.t, w.Title)
+		bar := strings.Contains(page.body, "<strong>"+title+".</strong>")
+		row := strings.Contains(page.body, "</span></span> "+title+"</summary>")
 		switch {
 		case w.Kind == "danger" && (!bar || row):
-			p.t.Errorf("%s: not on top, or below as well: %s", w.Title, text)
+			p.t.Errorf("%s: not on top, or below as well: %s", texts.InEnglish(w.Title), text)
 		case w.Kind != "danger" && bar:
-			p.t.Errorf("%s: it is on top, and can wait", w.Title)
+			p.t.Errorf("%s: it is on top, and can wait", texts.InEnglish(w.Title))
 		case w.Listed && (row || !strings.Contains(strings.ToLower(text), strings.ToLower(inTheLists[w.Key]))):
-			p.t.Errorf("%s: no list says it, or it is there twice: %s", w.Title, text)
+			p.t.Errorf("%s: no list says it, or it is there twice: %s", texts.InEnglish(w.Title), text)
 		case w.Kind != "danger" && !w.Listed && w.Section != adviceSection && !row:
-			p.t.Errorf("%s: not in its section: %s", w.Title, text)
+			p.t.Errorf("%s: not in its section: %s", texts.InEnglish(w.Title), text)
 		}
-		if w.Section != "" && !leadsTo(page, w.Section, w.Title) && !w.Listed && w.Section != adviceSection {
-			p.t.Errorf("%s: the link of the dashboard leads past it, to %s", w.Title, w.Section)
+		if w.Section != "" && !leadsTo(page, w.Section, firstWords(w.Title)) && !w.Listed && w.Section != adviceSection {
+			p.t.Errorf("%s: the link of the dashboard leads past it, to %s", texts.InEnglish(w.Title), w.Section)
 		}
 		if w.Command != "" && !strings.Contains(page.body, html.EscapeString(w.Command)) {
-			p.t.Errorf("%s: the command is missing: %s", w.Title, w.Command)
+			p.t.Errorf("%s: the command is missing: %s", texts.InEnglish(w.Title), w.Command)
 		}
 	}
 }
@@ -608,7 +628,7 @@ func TestTheDashboardDoesNotMixReasons(t *testing.T) {
 	p.status.EmailUnknown = true
 	p.files.Looking = true
 	page := p.get("/")
-	wantText(t, "/", page, "could not be checked", "the disks, the e-mail address for Let's Encrypt: The reason is in the log of the agent.", "the files of the panel: The agent has started")
+	wantText(t, "/", page, "could not be checked", "the disks and the e-mail address for Let's Encrypt: The reason is in the log of the agent.", "the files of the panel: The agent has started")
 	if n := strings.Count(page.text(), "could not be checked"); n != 1 {
 		t.Errorf("said %d times", n)
 	}

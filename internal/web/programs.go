@@ -461,20 +461,7 @@ func (s *server) programBars(all sitePrograms, state programsState) programBars 
 	return bars
 }
 
-// endOfProgram says how a program has ended.
-func endOfProgram(end api.ProgramEnd) string {
-	switch {
-	case end.Signal == 9:
-		return "ended by SIGKILL, which happens when it takes too much memory"
-	case end.Signal != 0:
-		return "ended by " + signalName(end.Signal)
-	case end.ExitCode == 0:
-		return "without an error"
-	}
-	return exitCode(end.ExitCode)
-}
-
-// howItEnded is endOfProgram for the pages of the programs.
+// howItEnded says how a program has ended.
 func howItEnded(end api.ProgramEnd) texts.Text {
 	name, named := signalNames[end.Signal]
 	switch {
@@ -602,13 +589,6 @@ func finishingProgram(status api.ProgramStatus, siteEnabled bool) []texts.Text {
 	}
 	return []texts.Text{texts.Of("sites_programs.asked_to_end"), rest, then}
 }
-
-// untilItGoesOn has the two ways back for a program that is paused, for the pages that have not moved into the files yet.
-func untilItGoesOn(name ident.ProgramName) string {
-	return fmt.Sprintf(" until the site starts it again with \"simple-panel program start %s\", or somebody restarts it on its page.", name)
-}
-
-const stoppedProgram = "Nothing starts it by itself any more. Somebody may have stopped it on the server. Restart it to have it back."
 
 // changing reports whether a program can soon be in another state, so that a page asks again.
 func changing(status api.ProgramStatus, now time.Time) bool {
@@ -1377,13 +1357,11 @@ func (s *server) programsOnServer(ctx context.Context, domain ident.Domain) (int
 type programTrouble struct {
 	*troubleKind
 	name string
-	text string // instead of troubleKind.text, or ""
+	text texts.Text // instead of troubleKind.text, or nil
 }
 
-func (t programTrouble) title() string { return "The program " + t.name + " " + t.one }
-
-func (t programTrouble) words() string {
-	if t.text != "" {
+func (t programTrouble) words() texts.Text {
+	if t.text != nil {
 		return t.text
 	}
 	return t.troubleKind.text
@@ -1391,34 +1369,73 @@ func (t programTrouble) words() string {
 
 // troubleKind has the words for a trouble, about one program and about several.
 type troubleKind struct {
-	key         string // one of status.Keys
-	serious     bool
-	ofIts       bool // the program is there, and its page is the place for it
-	one, many   string
-	text, texts string
+	key       string // one of status.Keys
+	serious   bool
+	ofIts     bool // the program is there, and its page is the place for it
+	title     func(name string) texts.Text
+	titles    func(n int) texts.Text
+	text      texts.Text
+	textOfAll func(names []string) texts.Text
 }
 
 var (
-	programsBroken = &troubleKind{"program-broken", true, true, "is broken", "are broken",
-		"The server cannot start it, usually because the site has used up its processes. It goes on trying.",
-		"They end with an error right after each start, or cannot be started. Their pages show what they have written."}
-	programsStopped = &troubleKind{"program-stopped", true, true, "does not run", "do not run",
-		stoppedProgram, "Nothing starts them by itself any more. Somebody may have stopped them on the server. Restart them to have them back."}
-	programsPaused = &troubleKind{"program-paused", false, true, "is paused", "are paused",
-		"", "They do nothing until the site starts each of them again with \"simple-panel program start\", or somebody restarts them on their pages."}
-	programsMissing = &troubleKind{"program-differs", true, false, "is not on the server", "are not on the server",
-		"The panel lists it, so the site may need it. The tab Programs can apply it again.", "The panel lists them, so the site may need them. The tab Programs can apply them again."}
-	programsOffMissing = &troubleKind{"program-differs", false, false, "is not on the server", "are not on the server",
-		"The panel lists it, but it is switched off. The tab Programs can apply it again.", "The panel lists them, but they are switched off. The tab Programs can apply them again."}
-	programsDiffer = &troubleKind{"program-differs", false, false, "has other settings on the server than in the panel", "have other settings on the server than in the panel",
-		"The tab Programs shows both, and can apply those of the panel again.", "The tab Programs shows both, and can apply those of the panel again."}
-	programsHalfway = &troubleKind{"program-differs", false, false, "was not completely changed", "were not completely changed",
-		"It can still run as it did before that. The tab Programs can apply it again.", "They can still run as they did before that. The tab Programs can apply them again."}
-	programsLeft = &troubleKind{"program-differs", true, false, "was to be deleted, but is still there", "were to be deleted, but are still there",
-		"It may go on running. The tab Programs can delete it again.", "They may go on running. The tab Programs can delete them again."}
-	programsUnlisted = &troubleKind{"program-differs", false, false, "is only on the server", "are only on the server",
-		"The panel does not know it. The tab Programs can take it over or delete it.", "The panel does not know them. The tab Programs can take them over or delete them."}
+	programsBroken = &troubleKind{"program-broken", true, true,
+		func(name string) texts.Text { return texts.Of("warnings.program_broken", "name", name) },
+		func(n int) texts.Text { return texts.Of("warnings.programs_broken", "n", n) },
+		texts.Of("warnings.program_broken_text"),
+		func(names []string) texts.Text { return texts.Of("warnings.programs_broken_text", "names", names) }}
+	programsStopped = &troubleKind{"program-stopped", true, true,
+		func(name string) texts.Text { return texts.Of("warnings.program_stopped", "name", name) },
+		func(n int) texts.Text { return texts.Of("warnings.programs_stopped", "n", n) },
+		texts.Of("warnings.program_stopped_text"),
+		func(names []string) texts.Text { return texts.Of("warnings.programs_stopped_text", "names", names) }}
+	programsPaused = &troubleKind{"program-paused", false, true,
+		func(name string) texts.Text { return texts.Of("warnings.program_paused", "name", name) },
+		func(n int) texts.Text { return texts.Of("warnings.programs_paused", "n", n) },
+		nil, // it depends on the program
+		func(names []string) texts.Text { return texts.Of("warnings.programs_paused_text", "names", names) }}
+	programsMissing = &troubleKind{"program-differs", true, false,
+		func(name string) texts.Text { return texts.Of("warnings.program_missing", "name", name) },
+		func(n int) texts.Text { return texts.Of("warnings.programs_missing", "n", n) },
+		texts.Of("warnings.program_missing_text"),
+		func(names []string) texts.Text { return texts.Of("warnings.programs_missing_text", "names", names) }}
+	programsOffMissing = &troubleKind{"program-differs", false, false,
+		func(name string) texts.Text { return texts.Of("warnings.program_missing", "name", name) },
+		func(n int) texts.Text { return texts.Of("warnings.programs_missing", "n", n) },
+		texts.Of("warnings.program_off_missing_text"),
+		func(names []string) texts.Text { return texts.Of("warnings.programs_off_missing_text", "names", names) }}
+	programsDiffer = &troubleKind{"program-differs", false, false,
+		func(name string) texts.Text { return texts.Of("warnings.program_differs", "name", name) },
+		func(n int) texts.Text { return texts.Of("warnings.programs_differ", "n", n) },
+		texts.Of("warnings.program_differs_text"),
+		func(names []string) texts.Text { return texts.Of("warnings.programs_differ_text", "names", names) }}
+	programsHalfway = &troubleKind{"program-differs", false, false,
+		func(name string) texts.Text { return texts.Of("warnings.program_halfway", "name", name) },
+		func(n int) texts.Text { return texts.Of("warnings.programs_halfway", "n", n) },
+		texts.Of("warnings.program_halfway_text"),
+		func(names []string) texts.Text { return texts.Of("warnings.programs_halfway_text", "names", names) }}
+	programsLeft = &troubleKind{"program-differs", true, false,
+		func(name string) texts.Text { return texts.Of("warnings.program_left", "name", name) },
+		func(n int) texts.Text { return texts.Of("warnings.programs_left", "n", n) },
+		texts.Of("warnings.program_left_text"),
+		func(names []string) texts.Text { return texts.Of("warnings.programs_left_text", "names", names) }}
+	programsUnlisted = &troubleKind{"program-differs", false, false,
+		func(name string) texts.Text { return texts.Of("warnings.program_unlisted", "name", name) },
+		func(n int) texts.Text { return texts.Of("warnings.programs_unlisted", "n", n) },
+		texts.Of("warnings.program_unlisted_text"),
+		func(names []string) texts.Text { return texts.Of("warnings.programs_unlisted_text", "names", names) }}
 )
+
+// lastEnd says how a program that is broken has ended.
+func lastEnd(end api.ProgramEnd) texts.Text {
+	switch {
+	case end.Signal == 9:
+		return texts.Of("warnings.program_killed")
+	case end.Signal != 0:
+		return texts.Of("warnings.program_signal", "signal", signalName(end.Signal))
+	}
+	return texts.Of("warnings.program_ends", "how", howItEnded(end))
+}
 
 // troubles returns what does not work, and differences how the server is not as the panel has it. The latter
 // can only be said once all is settled. The server has answered.
@@ -1428,26 +1445,24 @@ func (all sitePrograms) troubles() (troubles, differences []programTrouble) {
 		switch {
 		case slices.Contains(all.list.Going, one.Name): // nobody has to repair it
 		case one.State == api.ProgramBroken && one.LastEnd != nil:
-			text := "It ends with an error right after each start, or cannot be started. The last end was with " + strings.TrimPrefix(endOfProgram(*one.LastEnd), "ended by ") + ". Its page shows what it has written."
-			troubles = append(troubles, programTrouble{programsBroken, name, text})
+			troubles = append(troubles, programTrouble{programsBroken, name, lastEnd(*one.LastEnd)})
 		case one.State == api.ProgramBroken:
-			troubles = append(troubles, programTrouble{programsBroken, name, ""})
+			troubles = append(troubles, programTrouble{programsBroken, name, nil})
 		case one.State == api.ProgramPaused:
-			text := "It does nothing"
+			text := texts.Of("warnings.program_paused_text", "name", one.Name)
 			if !one.Since.IsZero() {
-				text = "It has done nothing since " + cronTime(one.Since, time.UTC) + ", and that stays so"
+				text = texts.Of("warnings.program_paused_since", "time", one.Since, "name", one.Name)
 			}
-			text += untilItGoesOn(one.Name)
 			troubles = append(troubles, programTrouble{programsPaused, name, text})
 		case notRunning(one, all.site) && !one.Restoring:
-			troubles = append(troubles, programTrouble{programsStopped, name, ""})
+			troubles = append(troubles, programTrouble{programsStopped, name, nil})
 		}
 	}
 	if !all.settled() {
 		return troubles, nil
 	}
 	add := func(kind *troubleKind, name ident.ProgramName) {
-		differences = append(differences, programTrouble{kind, name.String(), ""})
+		differences = append(differences, programTrouble{kind, name.String(), nil})
 	}
 	for _, wanted := range all.list.Programs {
 		switch found := all.onServer(wanted.Name); {
@@ -1472,8 +1487,6 @@ func (all sitePrograms) troubles() (troubles, differences []programTrouble) {
 	}
 	return troubles, differences
 }
-
-const unknownPause = "What the site has written about it cannot be read, or makes no sense."
 
 // pausesUnknown are the programs of which nobody knows whether they work or stand still.
 func (all sitePrograms) pausesUnknown() (names []string) {
@@ -1507,11 +1520,11 @@ func (h *health) aboutPrograms() {
 	for _, all := range h.Programs {
 		asked[all.site.ID] = true
 		if all.silent != nil {
-			h.cannotCheckAt(all.site.Spec.Domain.String(), "the programs of "+all.site.Spec.Domain.String(), noAnswer(all.silent), aboutPrograms...)
+			h.cannotCheckAt(all.site.Spec.Domain.String(), texts.Of("unchecked.programs_of", "site", all.site.Spec.Domain), noAnswer(all.silent), aboutPrograms...)
 			continue
 		}
 		for _, name := range all.pausesUnknown() {
-			h.cannotCheckAt(all.site.Spec.Domain.String(), "whether the program "+name+" of "+all.site.Spec.Domain.String()+" is paused", unknownPause, "program-paused")
+			h.cannotCheckAt(all.site.Spec.Domain.String(), texts.Of("unchecked.program_paused", "name", name, "site", all.site.Spec.Domain), texts.Of("unchecked.program_no_sense"), "program-paused")
 		}
 		troubles, differences := all.troubles()
 		if h.lacks(all.site.Spec.Domain) { // which is said anyway
@@ -1533,7 +1546,7 @@ func (h *health) aboutPrograms() {
 			continue
 		}
 		if checked.ProgramsUnknown {
-			h.cannotCheckAt(site.Spec.Domain.String(), "the programs of "+site.Spec.Domain.String(), inAgentLog, aboutPrograms...)
+			h.cannotCheckAt(site.Spec.Domain.String(), texts.Of("unchecked.programs_of", "site", site.Spec.Domain), inAgentLog, aboutPrograms...)
 			continue
 		}
 		if !(sitePrograms{site: *site}).settled() {
@@ -1542,7 +1555,7 @@ func (h *health) aboutPrograms() {
 		}
 		var troubles []programTrouble
 		for _, name := range checked.Programs {
-			troubles = append(troubles, programTrouble{programsUnlisted, name.String(), ""})
+			troubles = append(troubles, programTrouble{programsUnlisted, name.String(), nil})
 		}
 		h.warnOfPrograms(*site, troubles)
 	}
@@ -1597,14 +1610,14 @@ func (h *health) warnOfPrograms(site store.Site, troubles []programTrouble) {
 				names = append(names, one.name)
 			}
 		}
-		w := warning{Key: first.key, Site: site.Spec.Domain.String(), Names: names, Kind: map[bool]string{true: "danger", false: "warning"}[first.serious], Title: first.title(), Text: first.words(),
-			Path: fmt.Sprintf("/sites/%d/programs", site.ID), Link: "Go to its programs"}
+		w := warning{Key: first.key, Site: site.Spec.Domain.String(), Names: names, Kind: map[bool]string{true: "danger", false: "warning"}[first.serious], Title: first.title(first.name), Text: first.words(),
+			Path: fmt.Sprintf("/sites/%d/programs", site.ID), Link: texts.Of("warnings.go_to_programs")}
 		if len(names) > 1 {
-			w.Title, w.Text = fmt.Sprintf("%d programs %s", len(names), first.many), "These are "+enumerate(names)+". "+first.texts
+			w.Title, w.Text = first.titles(len(names)), first.textOfAll(names)
 		} else if first.ofIts {
-			w.Path, w.Link = fmt.Sprintf("/sites/%d/program/%s", site.ID, first.name), "Go to the program"
+			w.Path, w.Link = fmt.Sprintf("/sites/%d/program/%s", site.ID, first.name), texts.Of("warnings.go_to_program")
 		}
-		w.Title = site.Spec.Domain.String() + ": " + w.Title
+		w.Title = texts.Of("warnings.of_site", "site", site.Spec.Domain, "what", w.Title)
 		h.warn(w)
 	}
 }

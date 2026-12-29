@@ -213,7 +213,7 @@ func (s *server) sites(w http.ResponseWriter, r *http.Request) error {
 	}
 	old := map[string]bool{} // versions without security fixes
 	for _, v := range ident.PHPVersions() {
-		old[v.String()] = unsupported(v, s.now()) != ""
+		old[v.String()] = unsupported(v, s.now())
 	}
 	troubles, err := s.siteTroubles(r.Context(), sites...)
 	return s.render(w, r, http.StatusOK, "sites_list", texts.Of("sites_list.title"), struct {
@@ -229,9 +229,10 @@ func (s *server) sites(w http.ResponseWriter, r *http.Request) error {
 // siteTrouble is what an owner has to know at once about a site on the server.
 type siteTrouble struct {
 	statusLabel
-	Key               string // one of status.Keys
-	Kind, Title, Text string // of the warning on the first page
-	Missing           bool   // the server does not have the site any more
+	Key         string // one of status.Keys
+	Kind        string // of the warning on the first page
+	Title, Text texts.Text
+	Missing     bool // the server does not have the site any more
 }
 
 // siteTroubles asks the agent about all sites at once and returns those of these that are not as they
@@ -275,27 +276,27 @@ func troublesOf(check api.SiteCheck, sites []store.Site) (map[int64]*siteTrouble
 			continue
 		}
 		name := site.Spec.Domain.String()
-		trouble := func(key, kind string, label texts.Text, title, text string) {
+		trouble := func(key, kind string, label, title, text texts.Text) {
 			class := map[string]string{"danger": "status-red", "warning": "status-orange"}[kind]
 			troubles[site.ID] = &siteTrouble{statusLabel{label, class}, key, kind, title, text, !there}
 		}
 		switch {
 		case !there:
-			trouble("site-missing", "danger", texts.Of("common.site_missing"), name+" is not on this server any more", "Nobody reaches it here. Somebody may have deleted it on the server. Its page says how to have it back, and can delete it here as well.")
+			trouble("site-missing", "danger", texts.Of("common.site_missing"), texts.Of("warnings.site_missing", "site", name), texts.Of("warnings.site_missing_text"))
 		case state.State == api.SiteNoFiles:
-			trouble("site-damaged", "danger", texts.Of("common.site_no_files"), "The files of "+name+" are gone", "The directory "+path.Join(api.WebDir, name)+" is not there any more, so visitors get an error. The page of the site says how to bring it back.")
+			trouble("site-damaged", "danger", texts.Of("common.site_no_files"), texts.Of("warnings.site_no_files", "site", name), texts.Of("warnings.site_no_files_text", "path", path.Join(api.WebDir, name)))
 		case state.State == api.SiteNoUser:
-			trouble("site-damaged", "danger", texts.Of("common.site_no_user"), "The system user of "+name+" is gone", "Neither its PHP nor its cron jobs and programs can run without it. Apply the site again: that creates the user again.")
+			trouble("site-damaged", "danger", texts.Of("common.site_no_user"), texts.Of("warnings.site_no_user", "site", name), texts.Of("warnings.site_no_user_text"))
 		case state.State == api.SiteIncomplete:
-			trouble("site-unfinished", "danger", texts.Of("common.site_not_complete"), name+" was not completely created", "Apply its settings again on its page, or delete it.")
+			trouble("site-unfinished", "danger", texts.Of("common.site_not_complete"), texts.Of("warnings.site_incomplete", "site", name), texts.Of("warnings.site_incomplete_text"))
 		case state.State == api.SiteCutOff:
-			trouble("site-unfinished", "danger", texts.Of("common.site_not_complete"), "The last change of "+name+" is not finished", "Its page says why. To apply its settings again there finishes it.")
+			trouble("site-unfinished", "danger", texts.Of("common.site_not_complete"), texts.Of("warnings.site_cut_off", "site", name), texts.Of("warnings.site_cut_off_text"))
 		case state.State == api.SiteDeletion:
-			trouble("site-unfinished", "danger", texts.Of("common.site_not_deleted"), "The deletion of "+name+" was cut off", "Delete it again on its page to finish that.")
+			trouble("site-unfinished", "danger", texts.Of("common.site_not_deleted"), texts.Of("warnings.site_deletion", "site", name), texts.Of("warnings.site_deletion_text"))
 		case state.State == api.SiteRestoring:
-			trouble("site-unfinished", "danger", texts.Of("common.site_being_restored"), "A restore of "+name+" was cut off", state.Text)
+			trouble("site-unfinished", "danger", texts.Of("common.site_being_restored"), texts.Of("warnings.site_restoring", "site", name), texts.Verbatim(state.Text))
 		case state.State == api.SiteUnknown:
-			trouble("site-unknown", "warning", texts.Of("common.site_unknown"), "It is not known how "+name+" is", "A record of it on the server cannot be read. "+inAgentLog)
+			trouble("site-unknown", "warning", texts.Of("common.site_unknown"), texts.Of("warnings.site_unknown", "site", name), texts.Sentences(texts.Of("warnings.site_unknown_text"), inAgentLog))
 		}
 	}
 	return troubles, nil
@@ -757,7 +758,7 @@ func (s siteSettings) DeletionOpen() bool { return s.DeleteError != nil || s.Loc
 func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice texts.Text, settings siteSettings) error {
 	settings.Locked = s.lockReason(r.Context(), site)
 	settings.Absent = s.absent(r.Context(), site.Spec.Domain)
-	if php := site.Spec.PHP; php != nil && unsupported(php.Version, s.now()) != "" {
+	if php := site.Spec.PHP; php != nil && unsupported(php.Version, s.now()) {
 		settings.OldPHP = texts.Of("sites_settings.old_php", "version", texts.Of("sites_php.version", "version", php.Version), "day", texts.Day(php.Version.EOL()))
 	}
 	settings.NamePattern = `\s*` + regexp.QuoteMeta(site.Spec.Domain.String()) + `\s*`
@@ -1249,10 +1250,7 @@ func callAgentWithin[Resp any](ctx context.Context, s *server, limit time.Durati
 	return resp, err
 }
 
-// agentProblem explains an error of callAgent, for a page that has not moved into the files yet.
-func agentProblem(err error) string { return texts.InEnglish(aboutAgent(err)) }
-
-// aboutAgent is agentProblem for the pages whose texts are in the files.
+// aboutAgent explains an error of callAgent.
 func aboutAgent(err error) texts.Text {
 	var reported *rpc.Error
 	if errors.As(err, &reported) {

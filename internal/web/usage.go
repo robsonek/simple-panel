@@ -3,9 +3,7 @@ package web
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -16,7 +14,7 @@ import (
 )
 
 const (
-	diskPath, diskLink = "/server/disk", "Show what is on it"
+	diskPath = "/server/disk"
 
 	// mostNamed is how many of the largest a text names.
 	mostNamed = 3
@@ -36,7 +34,7 @@ const (
 )
 
 // otherTitles are the names of what takes space besides the sites.
-var otherTitles = map[string]string{api.UseBackups: "the backups on this server", api.UseMariaDB: "MariaDB itself"}
+var otherTitles = map[string]texts.Text{api.UseBackups: texts.Of("server_disk.backups_in_text"), api.UseMariaDB: texts.Of("server_disk.mariadb")}
 
 // partNames are the same for the page Disk space.
 var partNames = map[string]texts.Text{api.UseFiles: texts.Of("server_disk.part_files"), api.UseDatabases: texts.Of("server_disk.part_databases"), api.UseLogs: texts.Of("server_disk.part_logs"),
@@ -294,53 +292,54 @@ func share(part, whole uint64) float64 {
 	return float64(part) / float64(whole)
 }
 
-// largestOn is a sentence for a warning about the largest things on a disk that the panel knows of, or "".
-func (h *health) largestOn(d api.Disk, now time.Time) string {
+// largestOn has the largest things on a disk that the panel knows of, for a warning, or is nil.
+func (h *health) largestOn(d api.Disk, now time.Time) texts.Text {
 	if h.Usage == nil {
-		return ""
+		return nil
 	}
 	i := slices.IndexFunc(h.Usage.Disks, func(one api.DiskUse) bool { return one.Path == d.Path })
 	if i < 0 {
-		return ""
+		return nil
 	}
 	disk := h.usedDisk(d, h.Usage.Disks[i].Holds, true, now)
 	type known struct {
-		text string
+		text texts.Text
 		size int64
 		at   time.Time
 	}
 	var all []known
-	add := func(name string, a api.Amount, atLeast bool, at time.Time) {
-		one := known{text: humanSize(a.Bytes), size: a.Bytes, at: at}
+	add := func(name texts.Text, a api.Amount, atLeast bool, at time.Time) {
+		one := known{size: a.Bytes, at: at}
 		if disk.ByFiles {
-			one.text, one.size = groupedDigits(a.Files)+" files", a.Files
+			one.size = a.Files
 		}
-		if atLeast {
-			one.text = "at least " + one.text
+		amount := amountOf(one.size, disk.ByFiles)
+		if one.text = texts.Of("warnings.one_of_largest", "name", name, "size", amount); atLeast {
+			one.text = texts.Of("warnings.one_of_largest_at_least", "name", name, "size", amount)
 		}
-		if one.text = name + " (" + one.text + ")"; one.size > 0 {
+		if one.size > 0 {
 			all = append(all, one)
 		}
 	}
 	for _, site := range disk.Sites {
 		if site.Last != nil {
-			add(site.Domain.String(), site.Amount, site.AtLeast, site.Last.Time)
+			add(texts.Verbatim(site.Domain.String()), site.Amount, site.AtLeast, site.Last.Time)
 		}
 	}
 	for _, other := range disk.Others {
 		if !other.Time.IsZero() {
-			add(cmp.Or(otherTitles[other.Name], other.Name), other.Amount, other.AtLeast, other.Time)
+			add(nameOnDisk(other.Name), other.Amount, other.AtLeast, other.Time)
 		}
 	}
 	if len(all) == 0 {
 		if slices.ContainsFunc(disk.Sites, func(s siteSpace) bool { return s.Last == nil }) || slices.ContainsFunc(disk.Others, func(o otherSpace) bool { return o.Missing }) {
-			return " What takes the most there is not known yet: the panel is still counting."
+			return texts.Of("warnings.largest_not_counted")
 		}
-		return ""
+		return nil
 	}
 	slices.SortStableFunc(all, func(x, y known) int { return cmp.Compare(y.size, x.size) })
 	all = all[:min(len(all), mostNamed)]
-	var names []string
+	var names []texts.Text
 	oldest := all[0].at
 	for _, one := range all {
 		names = append(names, one.text)
@@ -348,30 +347,47 @@ func (h *health) largestOn(d api.Disk, now time.Time) string {
 			oldest = one.at
 		}
 	}
-	text := " The largest there that the panel has counted: " + strings.Join(names, ", ") + ". These numbers are from " + oldest.UTC().Format("2 Jan 2006, 15:04 UTC") + " or later."
+	text := texts.Of("warnings.largest", "names", texts.Commas(names), "time", oldest)
 	if !disk.ByFiles && disk.Rest > int64(min(d.Used, 1<<62))/2 {
-		text += " Most of what is used is in nothing that was counted."
+		text = texts.Sentences(text, texts.Of("warnings.largest_is_elsewhere"))
 	}
 	return text
 }
 
+// nameOnDisk is what something is called that takes room: a site, or one of partNames.
+func nameOnDisk(name string) texts.Text {
+	if other := otherTitles[name]; other != nil {
+		return other
+	}
+	return texts.Verbatim(name)
+}
+
+// amountOf is a number of bytes or of files.
+func amountOf(n int64, files bool) texts.Text {
+	if files {
+		return texts.Of("warnings.files", "n", n)
+	}
+	return texts.Verbatim(humanSize(n))
+}
+
 // aboutGrowth warns of a disk before it is full.
 func (h *health) aboutGrowth(now time.Time) {
-	const what, key = "whether a disk will be full soon", "disk-growing"
+	const key = "disk-growing"
+	what := texts.Of("unchecked.disk_full_soon")
 	switch {
 	case h.Usage == nil:
 		return
 	case h.Usage.Looked.IsZero():
-		h.cannotCheck(what, "The agent has started and has not looked at the disks yet.", key)
+		h.cannotCheck(what, texts.Of("unchecked.disks_not_yet"), key)
 		return
 	case now.Sub(h.Usage.Looked) > oldLook:
-		h.cannotCheck(what, "The agent has not looked at the disks since "+h.Usage.Looked.UTC().Format("2 Jan 2006, 15:04 UTC")+". "+inAgentLog, key)
+		h.cannotCheck(what, texts.Sentences(texts.Of("unchecked.disks_not_since", "time", h.Usage.Looked), inAgentLog), key)
 		return
 	}
 	if h.Server != nil {
 		for _, disk := range h.Server.Disks { // or one that did not answer at the last look would be taken for well
 			if !slices.ContainsFunc(h.Usage.Disks, func(d api.DiskUse) bool { return d.Path == disk.Path }) {
-				h.cannotCheck("whether the disk with "+disk.Path+" will be full soon", "It did not answer when the agent last looked, or it is new. The agent looks again within ten minutes.", key)
+				h.cannotCheck(texts.Of("unchecked.this_disk_full_soon", "path", disk.Path), texts.Of("unchecked.disk_was_silent"), key)
 			}
 		}
 	}
@@ -380,9 +396,9 @@ func (h *health) aboutGrowth(now time.Time) {
 		if g == nil {
 			continue
 		}
-		w := warning{Key: key, Names: []string{disk.Path}, Kind: "warning", Path: diskPath, Link: diskLink, Title: fmt.Sprintf("The disk with %s will be full in about %s", disk.Path, inAbout(g.Left)), Text: growthText(g, disk)}
+		w := warning{Key: key, Names: []string{disk.Path}, Kind: "warning", Path: diskPath, Link: texts.Of("warnings.show_disk"), Title: texts.Of("warnings.disk_growing", "path", disk.Path, "in", inAbout(g.Left)), Text: growthText(g, disk)}
 		if g.Files {
-			w.Title = fmt.Sprintf("The disk with %s will have no room for another file in about %s", disk.Path, inAbout(g.Left))
+			w.Title = texts.Of("warnings.disk_growing_files", "path", disk.Path, "in", inAbout(g.Left))
 		}
 		if g.Left < hurryLeft {
 			w.Kind = "danger"
@@ -392,120 +408,96 @@ func (h *health) aboutGrowth(now time.Time) {
 }
 
 // inAbout is a time to come, for people.
-func inAbout(left time.Duration) string {
-	count := func(n time.Duration, what string) string {
-		if n == 1 {
-			return "1 " + what
-		}
-		return fmt.Sprintf("%d %ss", n, what)
-	}
+func inAbout(left time.Duration) texts.Text {
 	switch {
 	case left < 90*time.Minute:
-		return count(max(1, left.Round(10*time.Minute)/(10*time.Minute))*10, "minute")
+		return texts.Of("warnings.minutes", "n", int(max(1, left.Round(10*time.Minute)/(10*time.Minute))*10))
 	case left < 48*time.Hour:
-		return count(left.Round(time.Hour)/time.Hour, "hour")
+		return texts.Of("warnings.hours", "n", int(left.Round(time.Hour)/time.Hour))
 	}
-	return count(left/(24*time.Hour), "day")
+	return texts.Of("warnings.days", "n", int(left/(24*time.Hour)))
 }
 
 // growthText says what to do, how fast it is, and who it is as far as that is certain. A mail has only its beginning.
 // disk is as the agent has seen it: nothing is said about what is not on it.
-func growthText(g *api.Growing, disk api.DiskUse) string {
+func growthText(g *api.Growing, disk api.DiskUse) texts.Text {
 	holds := func(parts ...string) bool {
 		return slices.ContainsFunc(parts, func(part string) bool { return slices.Contains(disk.Holds, part) })
 	}
-	amount := func(n int64) string {
-		if g.Files {
-			return groupedDigits(n) + " files"
+	unsigned := func(n uint64) texts.Text { return amountOf(int64(min(n, 1<<62)), g.Files) }
+	var text []texts.Text
+	add := func(is bool, sentence texts.Text) {
+		if is {
+			text = append(text, sentence)
 		}
-		return humanSize(n)
 	}
-	unsigned := func(n uint64) string { return amount(int64(min(n, 1<<62))) }
-	in := map[time.Duration]string{20 * time.Minute: "20 minutes", 2 * time.Hour: "2 hours", 24 * time.Hour: "day"}
-	text := "Make room before that, or get a larger disk: the page Disk space says what takes the most, and how to make room."
-	if len(disk.Holds) == 0 {
-		text = "Make room before that, or get a larger disk. The panel counts nothing that is on this one, so look on the server what takes the most."
+	add(len(disk.Holds) > 0, texts.Of("warnings.make_room"))
+	add(len(disk.Holds) == 0, texts.Of("warnings.make_room_uncounted"))
+	switch pace := unsigned(g.Pace); g.Span {
+	case 20 * time.Minute, 2 * time.Hour:
+		text = append(text, texts.Of("warnings.grows_every", "size", pace, "span", inAbout(g.Span)))
+	case 24 * time.Hour:
+		text = append(text, texts.Of("warnings.grows_every_day", "size", pace))
+	default:
+		text = append(text, texts.Of("warnings.grows_every", "size", pace, "span", g.Span.String()))
 	}
-	text += fmt.Sprintf(" It grows by about %s every %s.", unsigned(g.Pace), cmp.Or(in[g.Span], g.Span.String()))
-	named := func(names []string) (all []string) {
+	named := func(names []string) (all []texts.Text) {
 		for _, name := range names {
-			all = append(all, cmp.Or(otherTitles[name], name))
+			all = append(all, nameOnDisk(name))
 		}
 		return all
-	}
-	others := func(n int) string {
-		switch n {
-		case 0:
-			return ""
-		case 1:
-			return " and 1 other"
-		}
-		return fmt.Sprintf(" and %d others", n)
 	}
 	site := false
 	switch {
 	case len(g.By) > 0:
-		var grown []string
+		var grown []texts.Text
 		for _, one := range g.By {
-			site = site || otherTitles[one.Name] == ""
-			grown = append(grown, fmt.Sprintf("%s by %s from %s to %s", cmp.Or(otherTitles[one.Name], one.Name), amount(one.More), one.From.UTC().Format("2 Jan, 15:04"), one.To.UTC().Format("2 Jan, 15:04 UTC")))
+			site = site || otherTitles[one.Name] == nil
+			grown = append(grown, texts.Of("warnings.grown_by", "name", nameOnDisk(one.Name), "size", amountOf(one.More, g.Files), "from", texts.Lately(one.From), "to", texts.Lately(one.To)))
 		}
-		text += " This has grown: " + strings.Join(grown, "; ") + others(g.MoreBy) + "."
+		add(g.MoreBy <= 0, texts.Of("warnings.grown", "names", texts.Semicolons(grown)))
+		add(g.MoreBy > 0, texts.Of("warnings.grown_and_others", "names", texts.Semicolons(grown), "n", g.MoreBy))
 	case len(disk.Holds) == 0 || g.Open > 0:
 	case g.Steady > 0 && len(g.Unsure) > 0:
-		text += " None of the sites that could be counted has grown much."
+		text = append(text, texts.Of("warnings.none_of_counted_grown"))
 	case g.Steady > 0 && len(g.OpenOthers) > 0:
-		text += " None of the sites has grown much."
+		text = append(text, texts.Of("warnings.no_site_grown"))
 	case g.Steady > 0:
-		text += " None of the sites has grown much: look at Everything else on the page Disk space."
+		text = append(text, texts.Of("warnings.no_site_grown_look"))
 	case len(g.Unsure)+len(g.OpenOthers) == 0:
-		text += " Nothing that the panel counts there has grown much: look at Everything else on the page Disk space."
+		text = append(text, texts.Of("warnings.nothing_grown_look"))
 	}
 	free := disk.Free
 	if g.Files {
 		free = disk.FreeFiles
 	}
-	left := unsigned(g.Room) + " were left"
-	if g.Files {
-		left = "room for " + unsigned(g.Room) + " was left"
-	}
 	if g.Room < free-free/10 { // or the time would not fit to what the page says is left
-		text += " At the fullest moment of the last day, only " + left + ", and the time is counted from that."
+		add(!g.Files, texts.Of("warnings.fullest", "size", unsigned(g.Room)))
+		add(g.Files, texts.Of("warnings.fullest_files", "size", unsigned(g.Room)))
 	}
 	open := named(g.OpenOthers)
-	if g.Open == 1 {
-		open = slices.Insert(open, 0, "1 site")
-	} else if g.Open > 1 {
-		open = slices.Insert(open, 0, fmt.Sprintf("%d sites", g.Open))
+	if g.Open > 0 {
+		open = slices.Insert(open, 0, texts.Of("warnings.number_of_sites", "n", g.Open))
 	}
-	if len(open) > 0 {
-		text += " It is not known yet how much " + enumerate(open) + " grew: that is being counted, which usually takes some hours."
-	}
+	add(len(open) > 0, texts.Of("warnings.still_counted", "names", open))
 	if len(g.Unsure) > 0 {
-		list := enumerate(named(g.Unsure))
-		if g.MoreUnsure > 0 {
-			list = strings.Join(named(g.Unsure), ", ") + others(g.MoreUnsure)
-		}
-		text += " Not counted as a whole, so nobody can tell for: " + list + "."
+		add(g.MoreUnsure <= 0, texts.Of("warnings.unsure", "names", named(g.Unsure)))
+		add(g.MoreUnsure > 0, texts.Of("warnings.unsure_and_others", "names", texts.Commas(named(g.Unsure)), "n", g.MoreUnsure))
 	}
-	var ends []string
+	var ends []texts.Text
 	if holds(api.UseDatabases, api.UseMariaDB) {
-		ends = append(ends, "databases stop")
+		ends = append(ends, texts.Of("warnings.databases_stop"))
 	}
 	if holds(api.UseFiles, api.UseTemporary) {
-		ends = append(ends, "uploads fail")
+		ends = append(ends, texts.Of("warnings.uploads_fail"))
 	}
 	if holds(api.UseBackups) {
-		ends = append(ends, "backups on this server stop")
+		ends = append(ends, texts.Of("warnings.backups_stop"))
 	}
-	if len(ends) == 0 {
-		ends = []string{"nothing can be written to it any more"}
-	}
-	text += " Once the disk is full, " + enumerate(ends) + "."
-	if site {
-		text += " If nobody knows why a site grows, disable it until somebody does: its files stay, and its programs end."
-	}
-	return text
+	add(len(ends) > 0, texts.Of("warnings.once_full", "what", ends))
+	add(len(ends) == 0, texts.Of("warnings.once_full_nothing"))
+	add(site, texts.Of("warnings.disable_growing"))
+	return texts.Sentences(text...)
 }
 
 // aboutCounts says which sites were not counted for longer than they should.
@@ -518,11 +510,11 @@ func (h *health) aboutCounts() {
 		if site == nil || !use.Overdue || h.troubles[site.ID] != nil { // which is said already
 			continue
 		}
-		reason := "It was not counted for longer than it should be."
+		reason := texts.Of("unchecked.count_overdue")
 		if use.Failed != "" {
-			reason = "The server could not count it. The page Disk space has the reason."
+			reason = texts.Of("unchecked.count_failed")
 		}
-		h.cannotCheckAt(use.Domain.String(), "how much disk "+use.Domain.String()+" takes", reason)
+		h.cannotCheckAt(use.Domain.String(), texts.Of("unchecked.disk_of", "site", use.Domain), reason)
 	}
 }
 

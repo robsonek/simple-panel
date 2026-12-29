@@ -114,11 +114,11 @@ id="{{or .id .name}}" name="{{.name}}"
 {{range . -}}
 <div class="alert alert-{{.Kind}} notice" role="{{if eq .Kind "danger"}}alert{{else}}status{{end}}">
   <div class="notice-text">
-    <strong>{{.Title}}</strong>
-    <p class="mb-0 multiline">{{.Text}}</p>
+    <strong>{{say .Title}}</strong>
+    <p class="mb-0 multiline">{{say .Text}}</p>
     {{with .Command}}<p class="mb-0"><code>{{.}}</code></p>{{end}}
   </div>
-  {{if .Path}}<a class="btn" href="{{.Path}}{{with .Section}}#{{.}}{{end}}">{{.Link}}<span class="visually-hidden">: {{.Title}}</span></a>{{end}}
+  {{if .Path}}<a class="btn" href="{{.Path}}{{with .Section}}#{{.}}{{end}}">{{say .Link}}<span class="visually-hidden">: {{say .Title}}</span></a>{{end}}
 </div>
 {{end -}}
 {{- end}}
@@ -165,8 +165,12 @@ id="{{or .id .name}}" name="{{.name}}"
 {{define "unchecked" -}}
 {{if .Unchecked -}}
 <div class="alert alert-warning" role="status">
-  <p{{if eq (len .Unchecked) 1}} class="mb-0"{{end}}>This could not be checked, so it may need you{{if eq (len .Unchecked) 1}}: {{with index .Unchecked 0}}{{join .What}}. {{.Reason}}{{end}}{{else}}:{{end}}</p>
-  {{if gt (len .Unchecked) 1}}<ul class="mb-0">{{range .Unchecked}}<li>{{join .What}}: {{.Reason}}</li>{{end}}</ul>{{end}}
+  {{if eq (len .Unchecked) 1 -}}
+  <p class="mb-0">{{with index .Unchecked 0}}{{text "unchecked.may_need_you" "names" .What "why" .Reason}}{{end}}</p>
+  {{- else -}}
+  <p>{{text "unchecked.may_need_you_all"}}</p>
+  <ul class="mb-0">{{range .Unchecked}}<li>{{text "common.unchecked_item" "names" .What "why" .Reason}}</li>{{end}}</ul>
+  {{- end}}
 </div>
 {{- end}}
 {{- end}}
