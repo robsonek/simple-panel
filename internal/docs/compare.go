@@ -2,7 +2,6 @@ package docs
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -54,9 +53,10 @@ func sectionsOf(page *Page) []*section {
 		case *ast.ListItem:
 			now.counts[items]++
 		case *ast.FencedCodeBlock:
-			add(codeLines(n, page.source), "a block of code %s", n.Language(page.source))
+			language := string(n.Language(page.source))
+			add(codeLines(language, n, page.source), "a block of code %s", language)
 		case *ast.CodeBlock:
-			add(codeLines(n, page.source), "a block of code")
+			add(codeLines("", n, page.source), "a block of code")
 		case *ast.List:
 			if n.IsOrdered() {
 				add(nil, "a list with the numbers %d to %d", n.Start, n.Start+n.ChildCount()-1)
@@ -77,16 +77,66 @@ func sectionsOf(page *Page) []*section {
 	return all
 }
 
-// comment is one in a line of code: after // or # and a space, which may stand after a command, and after ; at the beginning.
-var comment = regexp.MustCompile(`((?:^|\s)(?:#|//)|^\s*;)\s.*$`)
+// commentMarks are what begins a comment, by the language of a block. In any other block nothing counts as one.
+var commentMarks = map[string][]string{"sh": {"#"}, "nginx": {"#"}, "php": {"//", "#"}, "ini": {";", "#"}}
 
-// codeLines returns the lines of a block without the words of their comments.
-func codeLines(n ast.Node, content []byte) (lines []string) {
+// codeLines returns the lines of a block without the words of their comments, which can be translated. What is not certainly a comment
+// counts as a part of the code, so that no other command passes for a translated comment. A mark within quotation marks begins none,
+// and after whatever would take more than this to understand, such as a here-document, nothing is certain up to the end of the block.
+func codeLines(language string, n ast.Node, content []byte) (lines []string) {
+	marks := commentMarks[language]
+	c := codeReader{php: language == "php", uncertain: marks == nil}
 	for i := range n.Lines().Len() {
 		at := n.Lines().At(i)
-		lines = append(lines, comment.ReplaceAllString(strings.TrimRight(string(at.Value(content)), "\n"), "$1 …"))
+		line := strings.TrimRight(string(at.Value(content)), "\n")
+		if i == 0 && strings.HasPrefix(line, "#!") {
+			lines = append(lines, line)
+			continue
+		}
+		if at := c.comment(line, marks, language == "ini"); at >= 0 {
+			line = line[:at] + " …"
+		}
+		lines = append(lines, line)
 	}
 	return lines
+}
+
+// codeReader knows what of a block goes on in the next line.
+type codeReader struct {
+	php       bool
+	quote     byte // the quotation mark that is open, or 0
+	uncertain bool
+}
+
+// comment returns where the words of the comment in a line begin, or -1 if there is certainly none or none for certain. With whole, one
+// has to be alone in its line.
+func (c *codeReader) comment(line string, marks []string, whole bool) int {
+	for i := 0; i < len(line) && !c.uncertain; i++ {
+		rest := line[i:]
+		begins := func(any ...string) bool {
+			return slices.ContainsFunc(any, func(one string) bool { return strings.HasPrefix(rest, one) })
+		}
+		switch {
+		case c.quote != 0 && line[i] == c.quote:
+			c.quote = 0
+		case c.quote != 0 && line[i] == '\\' && (c.quote == '"' || c.php):
+			i++ // the next sign stands for itself
+		case c.quote != 0:
+			c.uncertain = c.quote == '"' && begins("$(", "${", "{$", "`") // which can have quotation marks of their own
+		case line[i] == '\'' || line[i] == '"':
+			c.quote = line[i]
+		case begins("`", "<<", "${", "$'", "((", "/*", "?>") || line[i] == '\\' && !c.php:
+			c.uncertain = true
+		case begins(marks...) && (strings.TrimSpace(line[:i]) == "" || !whole && strings.ContainsRune(" \t", rune(line[i-1]))):
+			for _, mark := range marks {
+				if words, ok := strings.CutPrefix(rest, mark); ok && (words == "" || strings.ContainsRune(" \t", rune(words[0]))) {
+					return i + len(mark)
+				}
+			}
+			c.uncertain = true // it can be one, or the beginning of a word
+		}
+	}
+	return -1
 }
 
 // differences returns what a translation has otherwise than the English page, but for its words. Hints are what can be right, because

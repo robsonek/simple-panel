@@ -32,10 +32,22 @@ type note struct {
 	// English is the ID that git has for that file, so git can show what has changed since: git diff ID docs/backups.md
 	English string `json:"english"`
 	Anchors string `json:"anchors"` // of its headings, separated by spaces, which no anchor has
+	// Links are those within the documentation that it had. All of them led somewhere then, so one that leads nowhere now is
+	// about something that is gone since. Any other one is a mistake of the translation.
+	Links string `json:"links,omitempty"` // separated by spaces as well
 }
 
 func noteOf(english *Page) note {
-	return note{gitID(english.source), strings.Join(english.order, " ")}
+	var links []string
+	for _, s := range sectionsOf(english) {
+		for _, link := range s.links {
+			if !strings.Contains(link, "://") {
+				links = append(links, link)
+			}
+		}
+	}
+	slices.Sort(links)
+	return note{gitID(english.source), strings.Join(english.order, " "), strings.Join(slices.Compact(links), " ")}
 }
 
 // gitID returns the ID of a file with this content, as "git hash-object" does.
@@ -96,7 +108,7 @@ func (t *translations) parse(english *Page) (*Page, error) {
 	now := noteOf(english)
 	is, noted := t.notes[english.file]
 	if !noted {
-		is.Anchors = now.Anchors
+		is.Anchors, is.Links = now.Anchors, now.Links
 	}
 	page, err := parse(t.language, english.file, content, strings.Fields(is.Anchors))
 	if err != nil {
@@ -104,6 +116,7 @@ func (t *translations) parse(english *Page) (*Page, error) {
 	}
 	page.english = english
 	page.Behind = is.English != now.English
+	page.links = strings.Fields(is.Links)
 	for _, anchor := range english.order {
 		if !page.anchors[anchor] {
 			page.Added = append(page.Added, anchor)
@@ -145,7 +158,7 @@ type Behind struct {
 }
 
 // Look compares the pages of a language with the English ones. files is the directory docs/, and done are files of the language that
-// fit the present English ones, as far as whoever has read them knows.
+// fit the present English ones, as far as whoever has read them knows, or nil if Notes is not wanted.
 //
 // A page that is behind is only looked at by itself, because it cannot be told from here what it was made from: an English page can
 // change, get another name or go without waiting for the translators.
@@ -175,7 +188,10 @@ func look(files fs.FS, contents []chapter, language *texts.Language, done []stri
 				t.notes[file] = noteOf(english)
 			}
 			if made, noted := t.notes[file]; noted {
-				notes[file] = made
+				if now := noteOf(english); done != nil && made.English == now.English {
+					made = now // whatever else a note says follows from that
+				}
+				t.notes[file], notes[file] = made, made
 			}
 			p.compare(t, english)
 		}
@@ -223,7 +239,7 @@ func (p *Progress) compare(t *translations, english *Page) {
 		p.Behind = append(p.Behind, Behind{english.file, made.English, misleads(t.names(), english, page)})
 		return
 	case made != noteOf(english):
-		p.Wrong = append(p.Wrong, &Mistake{english.file, page.Language, errors.New("the anchors in " + NotesFile + " are not those of the English page")})
+		p.Wrong = append(p.Wrong, &Mistake{english.file, page.Language, errors.New("its note in " + NotesFile + " has not the anchors and links of the English page, which DONE=all repairs")})
 	}
 	wrong, hints := differences(english, page)
 	wrongNames, hintsOnNames := t.names().differences(english, page)
