@@ -11,7 +11,7 @@
   "sign_out": "Se déconnecter",
   "other_sessions": "Autres sessions",
   "no_sessions": "Aucune en ce moment",
-  "sessions_open": {"one": "**{n}** autre est ouverte. [Changez votre mot de passe](password) pour la fermer.", "many": "**{n}** d’autres sont ouvertes. [Changez votre mot de passe](password) pour les fermer.", "other": "**{n}** autres sont ouvertes. [Changez votre mot de passe](password) pour les fermer."},
+  "sessions_open": {"one": "**{n}** autre est ouverte. [Changez votre mot de passe](password) pour la fermer.", "many": "**{n}** autres sont ouvertes. [Changez votre mot de passe](password) pour les fermer.", "other": "**{n}** autres sont ouvertes. [Changez votre mot de passe](password) pour les fermer."},
   "recovery_codes": "Codes de secours",
   "codes_left": {"one": "{n} restant", "many": "{n} restants", "other": "{n} restants"},
   "codes_few": {"one": "Plus que {n}", "many": "Plus que {n}", "other": "Plus que {n}"},

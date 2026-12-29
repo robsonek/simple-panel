@@ -3,7 +3,7 @@
   "in_order": "Tout ce que le panneau vérifie est en ordre.",
   "nothing_now": "Vous n’avez rien à faire pour le moment.",
   "nothing_known": "On ne sait donc presque rien d’autre",
-  "more_bars": {"one": "Et {n} autre : {titles}.", "many": "Et {n} d’autres : {titles}.", "other": "Et {n} autres : {titles}."},
+  "more_bars": {"one": "Et {n} autre : {titles}.", "many": "Et {n} autres : {titles}.", "other": "Et {n} autres : {titles}."},
   "can_wait": "Peut attendre",
   "show_each": "Les afficher un par un",
 

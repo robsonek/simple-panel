@@ -15,7 +15,7 @@
   "schedule_long": "la planification est trop longue",
   "only_ascii": "les caractères de contrôle et les caractères non ASCII ne sont pas permis",
   "five_fields": "utilisez cinq champs, ou bien @hourly, @daily, @weekly ou @monthly",
-  "field_of_schedule": "le champ {field} n’est pas un nombre, une plage ou un pas valable",
+  "field_of_schedule": "le champ {field} n’est pas un nombre, une plage ou un pas valide",
   "empty": "ce champ est vide",
   "many_bytes": {"one": "elle dépasse {n} octet ; mettez les commandes plus longues dans un script du site", "many": "elle dépasse {n} d’octets ; mettez les commandes plus longues dans un script du site", "other": "elle dépasse {n} octets ; mettez les commandes plus longues dans un script du site"},
   "one_line": "utilisez une seule ligne, sans tabulations ni autres caractères de contrôle",

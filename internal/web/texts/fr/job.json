@@ -2,7 +2,7 @@
   "all": "Toutes les opérations",
   "state": "État",
   "cut_off": "Le panneau a redémarré ou perdu le contact avec l’agent du serveur pendant cette opération. La modification peut être complète, partielle ou absente. Vérifiez le résultat avant de relancer l’opération.",
-  "restore_cut_off": "Une restauration déjà commencée continue sans le panneau, et se termine avec tout le site ou rien de lui. Si elle attendait encore, elle ne commence plus.",
+  "restore_cut_off": "Une restauration déjà commencée continue sans le panneau, et se termine avec le site entier ou rien du tout. Si elle attendait encore, elle ne commence plus.",
   "maybe_not_restarted": "Si l’extension a été ajoutée, certains sites n’ont peut-être pas été redémarrés et ne l’utilisent donc pas encore : la page [PHP](php) les nomme. Redémarrez leur PHP sur la page [Serveur](server).",
   "no_agent": "Le panneau attend son agent, le service qui effectue les modifications sur ce serveur. L’opération commence dès que l’agent est joignable. Si cela dure plus d’une minute, vérifiez le service sur le serveur :",
   "waits_for": "Cette opération attend la fin d’une autre : [{title}](job).",

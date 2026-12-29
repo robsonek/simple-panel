@@ -25,7 +25,7 @@
   "used": "**{used}** utilisés, {free} libres",
   "used_then": "**{used}** utilisés, {free} libres le {time}. On ne sait pas à quel point il est rempli en ce moment.",
   "files": {"one": "**{files} sur {n} fichier** possible. La limite du nombre de fichiers est plus proche que celle de la place.", "many": "**{files} sur {n} de fichiers** possibles. La limite du nombre de fichiers est plus proche que celle de la place.", "other": "**{files} sur {n} fichiers** possibles. La limite du nombre de fichiers est plus proche que celle de la place."},
-  "not_looked": "On ne sait pas encore ce qui s’y trouve. Le panneau regarde toutes les dix minutes.",
+  "not_looked": "On ne sait pas encore ce qui s’y trouve. Le panneau vérifie toutes les dix minutes.",
   "nobody_knows": "On ne sait pas ce qui s’y trouve.",
 
   "at_least": "Au moins {size}",
@@ -61,7 +61,7 @@
   "too_much": "Il y en a trop pour tout compter.",
   "not_counted_why": "Le comptage n’a pas été possible. La raison est dans le journal de l’agent.",
   "perhaps": "Peut-être aussi ici",
-  "lost": "Un disque ne répondait pas la dernière fois que le panneau a regardé, on ne sait donc pas si ceci est ici : {names}. Le panneau regarde toutes les dix minutes.",
+  "lost": "Un disque ne répondait pas la dernière fois que le panneau a vérifié, on ne sait donc pas si ceci est ici : {names}. Le panneau vérifie toutes les dix minutes.",
   "backups_in_text": "les sauvegardes sur ce serveur",
   "rest": "Tout le reste",
   "rest_is": "le système, ses programmes, journaux et fichiers temporaires",
@@ -69,7 +69,7 @@
 
   "making_room": "Libérer de la place",
   "room_files": "Fichiers d’un site",
-  "room_files_how": "Connectez-vous par SSH avec l’utilisateur du site, et lancez la commande ci-dessous. Les anciennes versions déployées, les caches et les journaux dans le répertoire du site prennent en général le plus de place.",
+  "room_files_how": "Connectez-vous par SSH en tant qu’utilisateur du site, et lancez la commande ci-dessous. Les anciennes versions déployées, les caches et les journaux dans le répertoire du site prennent en général le plus de place.",
   "room_databases": "Bases de données",
   "room_databases_how": "Supprimez les anciennes lignes, comme celles d’un journal ou de sessions. MariaDB ne rend la place qu’après `OPTIMIZE TABLE`, qui a besoin de place pour une copie de la table pendant son exécution.",
   "room_backups": "Sauvegardes sur ce serveur",

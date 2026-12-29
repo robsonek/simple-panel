@@ -169,7 +169,7 @@
   "others_perhaps": "D’autres entrent peut-être aussi, à cause d’une autre règle : {rules}",
   "ask_not_for": "Mais ce qu’une autre règle bloque reste bloqué : {rules}.",
   "extra_closes": "Quelqu’un a modifié cette règle sur le serveur, de sorte qu’elle ne laisse entrer personne. Le panneau n’y touche pas.",
-  "open_without_rule": "Aucune règle ne l’ouvre à tout le monde. Si le pare-feu fermait ce qu’aucune règle ne concerne, tout le monde ne pourrait pas entrer : `sudo simple-panel setup` l’ouvre d’abord.",
+  "open_without_rule": "Aucune règle ne l’ouvre à tout le monde. Si le pare-feu fermait ce qu’aucune règle ne concerne, certains ne pourraient pas entrer : `sudo simple-panel setup` l’ouvre d’abord.",
   "waits_closes": "Elle retire : {ports}.",
   "ask_fixed_against": "Ce serveur utilise lui-même le port ({purpose}), mais une autre règle bloquera peut-être alors quelqu’un : {rules}.",
   "ask_slower": "Certains entrent ensuite moins souvent, car une autre règle limite la fréquence des connexions : {rules}.",

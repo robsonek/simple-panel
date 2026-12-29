@@ -6,7 +6,7 @@
   "php": "PHP",
   "cron": "Tâches cron, dernière exécution",
   "contains": "Seulement les lignes avec ce texte",
-  "contains_hint": "Les majuscules et les minuscules comptent.",
+  "contains_hint": "Les majuscules sont distinguées des minuscules.",
   "too_long": {"one": "Saisissez au plus {n} caractère.", "many": "Saisissez au plus {n} de caractères.", "other": "Saisissez au plus {n} caractères."},
   "how_many": "Lignes",
   "refresh": "Actualiser",

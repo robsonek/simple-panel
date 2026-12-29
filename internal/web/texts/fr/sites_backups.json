@@ -5,7 +5,7 @@
 
   "state": "État",
   "saved": "Enregistrée",
-  "other_problem": "La dernière sauvegarde de tout y a eu un autre problème : {reason}",
+  "other_problem": "La dernière sauvegarde générale y a eu un autre problème : {reason}",
   "none_yet": "Pas encore de sauvegarde",
   "how_long": "Durée de conservation",
   "with_all": "Tous les sites sont sauvegardés ensemble, voir [Sauvegardes](backups).",
@@ -44,7 +44,7 @@
   "in_text_remote": "à distance",
   "in_text_before_restore": "avant une restauration",
   "in_text_before_deletion": "avant une suppression",
-  "in_text_lacks_database": "sans une base de données",
+  "in_text_lacks_database": "il manque une base de données",
 
   "choose_what": "Choisissez ce qu’il faut restaurer.",
   "nothing_restored": "{why} Rien n’a été restauré.",
@@ -61,6 +61,6 @@
   "ask_redis_emptied": "**Vidé :** son Redis, avec les tâches en file d’attente et les sessions qu’il contient. Aucune sauvegarde ne les a.",
   "ask_any_redis_emptied": "**Vidé :** son Redis, s’il en a un, avec les tâches en file d’attente et les sessions qu’il contient. Aucune sauvegarde ne les a.",
   "ask_cut_off": "**Interrompu :** ce que ses programmes ne terminent pas en 30 secondes.",
-  "ask_lost": "**Peut être perdu :** ce qui y change pendant l’opération, comme une nouvelle commande. Pour un grand site, cela peut durer une heure. Si c’est important, désactivez d’abord le site sous Paramètres, et réactivez-le ensuite.",
+  "ask_lost": "**Peut être perdu :** ce qui y change pendant l’opération, par exemple la commande d’un client. Pour un grand site, cela peut durer une heure. Si c’est important, désactivez d’abord le site sous Paramètres, et réactivez-le ensuite.",
   "ask_way_back": "**Retour en arrière :** une sauvegarde de l’état actuel, faite d’abord. Si elle échoue, rien n’est restauré."
 }

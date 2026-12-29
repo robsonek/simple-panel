@@ -14,7 +14,7 @@
   "save": "Enregistrer et appliquer",
 
   "delete": "Supprimer ce site",
-  "delete_what": "Cela supprime le site avec tout ce qu’il contient, après une dernière sauvegarde. La page suivante dit tout ce qui est perdu, et ce qui reste et pour combien de temps.",
+  "delete_what": "Cela supprime le site avec tout ce qu’il contient, après une dernière sauvegarde. La page suivante dit tout ce qui est perdu, ce qui reste, et pour combien de temps.",
   "delete_absent": "Le serveur n’a pas ce site, cela ne fait donc que le retirer du panneau. La page suivante dit ce qui disparaît avec lui.",
   "delete_site": "Supprimer {site}",
   "confirm": "Saisissez {site} pour confirmer",
@@ -73,7 +73,7 @@
   "ask_delete_programs": "Ses programmes disparaissent aussi, et ce qu’ils ne finissent pas en 30 secondes est interrompu.",
   "ask_delete_any_programs": "S’il a des programmes, ils disparaissent aussi, et ce qu’ils ne finissent pas en 30 secondes est interrompu.",
   "ask_delete_uploaded": "L’un d’eux est le certificat que vous avez importé : vous ne pouvez récupérer ni ce certificat ni sa clé depuis le panneau.",
-  "ask_delete_absent": "Le serveur n’a pas {site}, cela ne fait donc que le retirer du panneau, avec {what} qui figurent ici. Aucune sauvegarde n’est faite.",
+  "ask_delete_absent": "Le serveur n’a pas {site}, cela ne fait donc que le retirer du panneau, avec ce qui figure ici : {what}. Aucune sauvegarde n’est faite.",
   "absent_backups_unknown": "On ne sait pas en ce moment s’il en existe des sauvegardes.",
   "absent_no_backup": "Il n’en existe aucune sauvegarde.",
   "absent_kept_until": "Sa dernière sauvegarde date du {time} et est conservée jusqu’au {day}. Tant qu’elle existe, la page Sauvegardes permet de remettre le site en place.",
