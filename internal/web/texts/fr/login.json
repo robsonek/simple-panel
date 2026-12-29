@@ -1,0 +1,14 @@
+{
+  "title": "Connexion",
+  "with_passkey": "Se connecter avec une clé d’accès",
+  "login": "Identifiant",
+  "password": "Mot de passe",
+  "code_hint": "Celui de votre application d’authentification, ou l’un de vos codes de secours.",
+  "sign_in": "Se connecter",
+  "passkeys_elsewhere": "Les clés d’accès ne fonctionnent qu’avec le domaine du panneau pour lequel elles ont été créées, et pas ici.",
+
+  "wrong": "Identifiant, mot de passe ou code incorrect.",
+  "passkey_refused": "Le panneau n’accepte pas cette clé d’accès. Si elle a été retirée de votre compte, supprimez-la aussi dans votre gestionnaire de mots de passe.",
+  "refused": "{reason} Après cinq échecs en dix minutes, le serveur peut fermer le panneau à votre adresse pendant une heure. SSH reste ouvert.",
+  "too_many": "Rien n’a été vérifié, car trop de tentatives ont échoué auparavant. Réessayez dans 15 minutes. Si le panneau ne vous répond plus, il répondra de nouveau à votre adresse dans l’heure."
+}
