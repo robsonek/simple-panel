@@ -170,6 +170,16 @@ func Load(files fs.FS) (map[string]*Language, error) {
 	return languages, errors.Join(wrong...)
 }
 
+// Open reads English and another language, for whoever translates. The error names everything that is wrong with it, and the language is
+// nil if it cannot be read at all. What it lacks is no error.
+func Open(files fs.FS, tag string) (*Language, error) {
+	english, err := loadEnglish(files)
+	if err != nil {
+		return nil, err
+	}
+	return loadOther(files, tag, english)
+}
+
 func otherTags(files fs.FS) (tags []string, err error) {
 	dirs, err := fs.ReadDir(files, ".")
 	for _, dir := range dirs {

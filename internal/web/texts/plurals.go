@@ -160,6 +160,15 @@ func pluralOf(tag string) (plural, bool) {
 	return rule, ok
 }
 
+// Forms returns which forms a text with a number has in a language, or nil if there is no rule for it or if this is no tag.
+func Forms(language string) []string {
+	rule, ok := pluralOf(language)
+	if !ok || !tag.MatchString(language) {
+		return nil
+	}
+	return rule.categories
+}
+
 // several reports whether a form is for more than one number, so that it has to say which one it is.
 func (p plural) several(category string) bool {
 	found := 0
