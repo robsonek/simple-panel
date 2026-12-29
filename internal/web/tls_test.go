@@ -165,6 +165,11 @@ func TestCheckAndOrderNow(t *testing.T) {
 		t.Fatalf("%d %s, %+v", res.StatusCode, res.Header.Get("Location"), jobs[0])
 	}
 	p.wantAudit(fmt.Sprintf("admin | tls.issue | Check the certificate of a.example | 192.0.2.1 | queued as job %d", jobs[0].ID))
+	// Once more in another tab, while that one waits.
+	before := p.jobs()
+	if again := p.post(action); !again.redirectsTo(fmt.Sprintf("/jobs/%d", jobs[0].ID)) || p.jobs() != before {
+		t.Errorf("a second click: %d %s, %d jobs and not %d", again.StatusCode, again.Header.Get("Location"), p.jobs(), before)
+	}
 	// It is no change of the site, whatever comes of it.
 	p.finish(store.JobFailed, "a.example points to 203.0.113.5, this server is 198.51.100.7")
 	if site := p.site(); site.Status() != store.SiteActive {
@@ -174,6 +179,37 @@ func TestCheckAndOrderNow(t *testing.T) {
 	wantText(t, "job", page, "a.example points to 203.0.113.5", "Go to the tab Certificate of a.example")
 	if !strings.Contains(page.body, `href="`+sitePath(site)+`/tls"`) {
 		t.Error("no link to the tab")
+	}
+	if again := p.post(action); again.redirectsTo(fmt.Sprintf("/jobs/%d", jobs[0].ID)) || p.jobs() != before+1 {
+		t.Errorf("after its end: %s, %d jobs", again.Header.Get("Location"), p.jobs())
+	}
+}
+
+// Two clicks that overlap are one order: each that fails counts at Let's Encrypt.
+func TestOrdersAtTheSameMoment(t *testing.T) {
+	p := newTLSPanel(t)
+	site := p.staticSite("a.example")
+	action, before := sitePath(site)+"/tls/issue", p.jobs()
+	begin, answers := make(chan struct{}), make(chan response, 12)
+	for range cap(answers) {
+		go func() {
+			<-begin
+			answers <- p.post(action)
+		}()
+	}
+	close(begin)
+	job := ""
+	for range cap(answers) {
+		res := <-answers
+		if job == "" {
+			job = res.Header.Get("Location")
+		}
+		if res.StatusCode != 303 || job == "" || res.Header.Get("Location") != job {
+			t.Errorf("%d %q, and another one leads to %q", res.StatusCode, res.Header.Get("Location"), job)
+		}
+	}
+	if n := p.jobs() - before; n != 1 {
+		t.Errorf("%d orders", n)
 	}
 }
 

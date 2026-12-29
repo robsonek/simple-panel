@@ -497,7 +497,7 @@ func (a *Agent) startDatabaseAgain(ctx context.Context) error {
 	if err := a.systemctl(ctx, "reset-failed", mariadbService); err != nil {
 		return err
 	}
-	return a.restartCounted(ctx, mariadbService, databaseRestart, false, func(string) {})
+	return a.restartUnit(ctx, mariadbService, databaseRestart, func(string) {})
 }
 
 const (

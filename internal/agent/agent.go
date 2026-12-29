@@ -119,8 +119,6 @@ type Agent struct {
 	// nil if one is at work.
 	holdPackages func() (release func(), err error)
 
-	requests sync.Mutex // for requestsPath
-
 	launched time.Time // when this process has begun
 
 	packages packageManager
@@ -249,10 +247,10 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.HandleRead(s, api.OpTLSCheck, a.checkTLS)
 	rpc.HandleRead(s, api.OpTLSStatus, a.tlsStatus)
 	rpc.HandleRead(s, api.OpPHPList, a.listPHP)
-	rpc.HandleLong(s, api.OpPHPInstall, a.countedPHP(a.installPHP))
-	rpc.HandleLong(s, api.OpPHPRemove, a.countedPHP(a.removePHP))
-	rpc.HandleLong(s, api.OpPHPExtensionAdd, a.countedExtension(a.addPHPExtension))
-	rpc.HandleLong(s, api.OpPHPExtensionRemove, a.countedExtension(a.removePHPExtension))
+	rpc.HandleLong(s, api.OpPHPInstall, a.installPHP)
+	rpc.HandleLong(s, api.OpPHPRemove, a.removePHP)
+	rpc.HandleLong(s, api.OpPHPExtensionAdd, a.addPHPExtension)
+	rpc.HandleLong(s, api.OpPHPExtensionRemove, a.removePHPExtension)
 	rpc.HandleRead(s, api.OpTLSList, a.listCertificates)
 	rpc.HandleRead(s, api.OpServerStatus, a.serverStatus)
 	rpc.Handle(s, api.OpServerReboot, a.rebootServer)

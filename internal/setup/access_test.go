@@ -210,6 +210,76 @@ func TestCommandsOfRootKnowTheAddressesThatAreNotAsked(t *testing.T) {
 	}
 }
 
+// Root's commands lead out of every state: they write the virtual host whatever the record says, and name what they replace.
+func TestRootRepairsWhatNginxAsksFor(t *testing.T) {
+	off := func(h *host) error { return h.RemoveGate(t.Context()) }
+	on := func(h *host) error { return h.ResetGate(t.Context()) }
+	for name, c := range map[string]struct {
+		was    bool // what the record says
+		byHand bool // and what nginx has is the work of somebody
+		do     func(*host) error
+		after  bool
+	}{
+		"off, and it asks, cut off":           {false, false, off, false},
+		"off, and it asks, by hand":           {false, true, off, false},
+		"on, and it does not ask, cut off":    {true, false, on, true},
+		"on, and it does not ask, by hand":    {true, true, on, true},
+		"on, and it does not ask, turned off": {true, true, off, false},
+	} {
+		h := ready(t)
+		without := h.read(panelConf)
+		h.withGate()
+		other := h.read(panelConf)
+		if c.was {
+			other = without
+		} else if err := h.RemoveGate(t.Context()); err != nil {
+			t.Fatal(err)
+		} else {
+			h.write(gatePasswords, "panel:x\n")
+		}
+		if c.byHand {
+			other += "# mine\n"
+		}
+		h.write(panelConf, other)
+		h.out.Reset()
+		if err := c.do(h); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		h.gateIs(c.after)
+		if named := strings.Contains(h.out.String(), "Somebody had changed "+panelConf+" by hand"); named != c.byHand {
+			t.Errorf("%s: it names the file: %v\n%s", name, named, h.out)
+		}
+	}
+}
+
+// The password is only shown once, so it is shown even if nginx does not ask for it, and then without a promise.
+func TestResetGateSaysOnlyWhatIsSo(t *testing.T) {
+	h := ready(t)
+	h.statuses = func(string) int { return 200 }
+	err := h.ResetGate(t.Context())
+	if out := h.out.String(); err == nil || !strings.Contains(err.Error(), "status 200 instead of 401") || strings.Contains(out, "The panel asks for these first") || h.read(gatePasswords) != "panel:"+sha512crypt(h.field("Password:"))+"\n" {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
+// Nobody has said that everybody may see the sign-in now. Without any record, the setup refuses a server that has nginx already.
+func TestASetupThatNeverEndedKeepsTheGate(t *testing.T) {
+	for name, passwords := range map[string]string{"with a password": "panel:x\n", "without one yet": ""} {
+		h := ready(t)
+		h.withGate()
+		h.write(gatePasswords, passwords)
+		h.write(agentSetupPath, strings.NewReplacer(`"Finished": true`, `"Finished": false`, `"NoGate": false,`, "").Replace(h.read(agentSetupPath)))
+		if record := h.read(agentSetupPath); strings.Contains(record, "NoGate") || !strings.Contains(record, `"Finished": false`) {
+			t.Fatalf("the record: %s", record)
+		}
+		h.mustSetup(answers())
+		h.gateIs(true)
+		if h.read(gatePasswords) != "panel:"+sha512crypt(h.field("Password:"))+"\n" {
+			t.Errorf("%s: the new password was not shown:\n%s", name, h.out)
+		}
+	}
+}
+
 func TestResetUser(t *testing.T) {
 	h := ready(t)
 	h.accounts = []string{"bob", "-x"}

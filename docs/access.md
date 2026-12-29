@@ -178,6 +178,8 @@ A new server shows the sign-in to everybody who can reach the panel. You can hav
 
 To change them, do the same again. If you leave **New password** empty, the present one stays. To take the password away, choose **Remove the password** there. On the server, `sudo simple-panel access reset` makes a new password for the user name `panel`, also if there was none, and `sudo simple-panel access off` takes it away.
 
+If somebody has changed the file of nginx for the panel by hand, the panel changes nothing here and says so. The two commands write that file again, and name it.
+
 ### Addresses that are not asked for it
 
 If you often come from the same addresses, for example at home and in the office, enter them under **These addresses are not asked for it**, in the same form. From there you get straight to the sign-in of the panel, and everybody else is asked for the password in front of it first. Your own password and the code are asked for everywhere.

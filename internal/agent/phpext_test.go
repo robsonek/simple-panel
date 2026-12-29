@@ -260,18 +260,6 @@ func TestAnExtensionNeedsItsVersion(t *testing.T) {
 	refused("half installed", rpc.CodeConflict, "Repair", imagick)
 }
 
-func TestExtensionsAreCounted(t *testing.T) {
-	s, _, _ := extensionServer(t)
-	add := s.countedExtension(func(context.Context, api.PHPExtensionRef, rpc.Progress) (struct{}, error) { return struct{}{}, nil })
-	for range maxPHP {
-		if _, err := add(t.Context(), phpExtension(t, "8.3", "gmp"), quiet); err != nil {
-			t.Fatal(err)
-		}
-	}
-	_, err := add(t.Context(), phpExtension(t, "8.3", "gmp"), quiet)
-	wantError(t, err, rpc.CodeConflict, "an extension of PHP was added or removed from the panel 20 times within the last hour")
-}
-
 // A new server has none of the extensions that somebody has added to the old one.
 func TestARestoreBringsTheExtensionsOfASite(t *testing.T) {
 	const packages = "installed php8.3-igbinary\ninstalled php8.3-readline\ninstalled php8.3-soap\ninstalled php8.3-pgsql\ninstalled php8.3-memcached\nconfig-files php8.3-gmp\ninstalled php8.5-ldap\n"

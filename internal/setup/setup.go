@@ -269,7 +269,13 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 	if err := s.checkAdmin(ctx, answers.AdminUser, answers.AdminKey); err != nil {
 		return err
 	}
-	next := record{Answers: answers, NoGate: true}
+	// A new server asks for no password in front of the panel. One with a password has lost its record, or never came
+	// to the end of its setup, and nobody has said that everybody may see the sign-in now.
+	hasPassword, err := s.exists(gatePasswords)
+	if err != nil {
+		return err
+	}
+	next := record{Answers: answers, NoGate: !hasPassword}
 	if old != nil {
 		next.ShownKey = old.ShownKey
 	}

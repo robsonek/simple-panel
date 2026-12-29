@@ -188,6 +188,8 @@ Jeśli często łączysz się z tych samych adresów, na przykład z domu i z bi
 
 Ta lista nie ma nic wspólnego z `sudo simple-panel access allow`, które w ogóle dopuszcza do panelu tylko niektóre adresy.
 
+Jeśli ktoś ręcznie zmienił plik nginx dla panelu, panel niczego tu nie zmienia i o tym mówi. Oba polecenia zapisują ten plik od nowa i podają jego nazwę.
+
 Serwer, który miał to hasło przed wersją 0.7, zachowuje je, dopóki go nie usuniesz.
 
 Jeśli zawsze łączysz się z tych samych adresów, wpuść tylko je, jak mówi następna część. To lepiej zatrzymuje obcych niż jeszcze jedno hasło, a możesz mieć jedno i drugie.

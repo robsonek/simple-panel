@@ -67,16 +67,21 @@ var GoingOn = []string{OpServerReboot, OpUpdatesInstall}
 // agent does them next to all others, see rpc.HandleLong.
 var LongRunning = []string{OpSiteDelete, OpBackupRestore, OpSiteRestore, OpUpdatesLook, OpUpdatesInstall, OpPHPInstall, OpPHPRemove, OpPHPExtensionAdd, OpPHPExtensionRemove, OpTLSEmail, OpRedisApply, OpProgramsApply}
 
-// PanelGate is the user name and password that nginx asks for in front of the panel.
+// PanelGate is the user name and password that nginx asks for in front of the panel. That it asks
+// for none is said with Off: a request that lacks something must never open the sign-in.
 type PanelGate struct {
-	Auth *BasicAuth // nil if it asks for none; without a Hash, the present password stays
+	Auth *BasicAuth `json:",omitempty"` // without a Hash, the present password stays
+	Off  bool       `json:",omitempty"`
 	// Except are the addresses that are not asked for it, at most MaxBlockedIPs.
 	Except []netip.Prefix `json:",omitempty"`
 }
 
 // Check returns what is wrong with it, or nil.
 func (g PanelGate) Check() error {
-	if g.Auth == nil && len(g.Except) > 0 {
+	if g.Off != (g.Auth == nil) {
+		return errors.New("say either the password in front of the panel, or that there is none")
+	}
+	if g.Off && len(g.Except) > 0 {
 		return errors.New("there is no password that some addresses are not asked for")
 	}
 	if g.Auth != nil && g.Auth.Hash == "" {
@@ -268,11 +273,6 @@ type RebootNeeded struct {
 	Since    time.Time
 	Packages []string // can be empty
 }
-
-// RebootAfter is how long the server has to run before the panel can restart it. Whoever has got
-// into the panel could otherwise restart it for ever, and the owner would have no time to log in
-// over SSH.
-const RebootAfter = 15 * time.Minute
 
 // ServerReboot asks for a restart. Boot is that of the ServerStatus that somebody has seen: if
 // the server has restarted since, there is nothing left to do.

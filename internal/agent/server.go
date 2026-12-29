@@ -377,11 +377,6 @@ func (a *Agent) rebootServer(ctx context.Context, req api.ServerReboot, p rpc.Pr
 // and the end of the server has not changed anything yet, or can be repeated.
 func (a *Agent) mayReboot(ctx context.Context) (release func(), err error) {
 	const force = ". If you want to restart it nevertheless, run on the server: sudo systemctl reboot"
-	if ticks, err := a.uptime(); err != nil {
-		return nil, rpc.Failed("it cannot be told how long the server has been running, so it was not restarted"+force, err)
-	} else if up := time.Duration(ticks) * tick; up < api.RebootAfter {
-		return nil, rpc.Conflict(fmt.Sprintf("the server was not restarted, because it has only been running for %s. The panel waits until %d minutes after a start, so that there is always time to log in over SSH%s", up.Truncate(time.Second), api.RebootAfter/time.Minute, force))
-	}
 	var held []func()
 	releaseAll := func() {
 		for _, release := range held {

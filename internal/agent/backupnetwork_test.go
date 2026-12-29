@@ -153,8 +153,6 @@ func snapshotOf(i int) string { return fmt.Sprintf("%064x", i) }
 
 func TestWhatIsNoAnswerAboutABackup(t *testing.T) {
 	s, _, _ := backupServer(t)
-	now := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
-	s.now = func() time.Time { return now }
 	answer := ""
 	runs, _ := readBackup(s, func(context.Context) (string, error) { return answer, nil })
 	for _, answer = range []string{"", "{", "{}", `{"Closed":false}`, `{"Network":{"Closed":false,"Ports":["80"]}}`, `{"Network":{"Closed":true,"Ports":["0"]}}`} {
@@ -163,21 +161,14 @@ func TestWhatIsNoAnswerAboutABackup(t *testing.T) {
 		}
 	}
 	answer = `{"Network":{"Closed":false}}`
-	for i := *runs; i < maxBackupReads; i++ {
-		if _, err := s.backupNetwork(t.Context(), siteRestore(t, snapshotOf(i)), quiet); err != nil {
-			t.Fatal(err)
+	// What was read before is not read again, and the memory for it has an end.
+	*runs = 0
+	for range 2 {
+		if _, err := s.backupNetwork(t.Context(), siteRestore(t, snapshotOf(1)), quiet); err != nil || *runs != 1 {
+			t.Errorf("%v, %d runs", err, *runs)
 		}
 	}
-	_, err := s.backupNetwork(t.Context(), siteRestore(t, snapshotOf(1000)), quiet)
-	wantErr(t, err, rpc.CodeConflict)
-	// What was read before is no start, and the memory for it has an end.
-	*runs = 0
-	if _, err := s.backupNetwork(t.Context(), siteRestore(t, snapshotOf(maxBackupReads-1)), quiet); err != nil || *runs != 0 {
-		t.Errorf("%v, %d runs", err, *runs)
-	}
-	now = now.Add(time.Hour)
-	for i := range rememberedNetworks {
-		now = now.Add(2 * time.Minute)
+	for i := range 2 * rememberedNetworks {
 		if _, err := s.backupNetwork(t.Context(), siteRestore(t, snapshotOf(2000+i)), quiet); err != nil || len(s.backupNetworks) > rememberedNetworks {
 			t.Fatalf("%v, %d are remembered", err, len(s.backupNetworks))
 		}

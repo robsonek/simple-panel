@@ -57,16 +57,6 @@ func (s *server) renderGate(w http.ResponseWriter, r *http.Request, status int, 
 	return s.renderMachine(w, r, status, machineView{Notice: notice, Gate: form})
 }
 
-// gateBusy answers a request while the password is being changed: the last of two forms would not have to be the one that
-// counts.
-func (s *server) gateBusy(w http.ResponseWriter, r *http.Request) (busy bool, err error) {
-	pending, err := s.Store.PendingJobs(r.Context(), api.OpPanelGate)
-	if err != nil || len(pending) == 0 {
-		return false, err
-	}
-	return true, s.renderServer(w, r, http.StatusConflict, texts.Of("server.gate_changing"))
-}
-
 // newGate reads the form. ok is false if it has answered. How the server has it now counts for what the form opens, so without that
 // nothing is changed. The page has no form then either.
 func (s *server) newGate(w http.ResponseWriter, r *http.Request) (form gateForm, gate api.PanelGate, ok bool, err error) {
@@ -141,9 +131,6 @@ func (f *gateForm) description() texts.Text {
 // prepareGate checks everything about a new password except the code. The form itself says what happens. If more addresses are
 // not asked for it, it comes back with them first, as the form for the password of a site does.
 func (s *server) prepareGate(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
-	if busy, err := s.gateBusy(w, r); busy || err != nil {
-		return nil, false, err
-	}
 	form, _, ok, err := s.newGate(w, r)
 	if !ok {
 		return nil, false, err
@@ -198,13 +185,10 @@ func (s *server) setGate(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *server) prepareGateRemoval(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
-	if busy, err := s.gateBusy(w, r); busy || err != nil {
-		return nil, false, err
-	}
 	return texts.Of("server.ask_gate_off"), true, nil
 }
 
 // removeGate runs after prepareGateRemoval and with a valid code.
 func (s *server) removeGate(w http.ResponseWriter, r *http.Request) error {
-	return s.startJob(w, r, api.OpPanelGate, api.PanelGate{}, texts.Of("titles.gate_off"))
+	return s.startJob(w, r, api.OpPanelGate, api.PanelGate{Off: true}, texts.Of("titles.gate_off"))
 }

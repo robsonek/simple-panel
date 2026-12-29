@@ -25,16 +25,6 @@ import (
 // a cron job, but the PHP-FPM of a site and its programs have read their extensions at their start. No file
 // of them was replaced, so Refresh sees no reason to restart them, and this does that itself.
 
-// countedExtension is an operation that adds or removes an extension, with the limit for those.
-func (a *Agent) countedExtension(h func(context.Context, api.PHPExtensionRef, rpc.Progress) (struct{}, error)) func(context.Context, api.PHPExtensionRef, rpc.Progress) (struct{}, error) {
-	return func(ctx context.Context, ref api.PHPExtensionRef, p rpc.Progress) (struct{}, error) {
-		if err := a.oncePer("an extension of PHP was added or removed", maxPHP, ""); err != nil {
-			return struct{}{}, err
-		}
-		return h(ctx, ref, p)
-	}
-}
-
 // ghostscript is the program that ImageMagick runs for PDF files.
 const ghostscript = "/usr/bin/gs"
 
@@ -101,7 +91,7 @@ func (a *Agent) checkVersion(ctx context.Context, version ident.PHPVersion) erro
 	return nil
 }
 
-// addPHPExtension implements api.OpPHPExtensionAdd, together with countedExtension.
+// addPHPExtension implements api.OpPHPExtensionAdd.
 func (a *Agent) addPHPExtension(ctx context.Context, ref api.PHPExtensionRef, p rpc.Progress) (struct{}, error) {
 	if err := a.installExtension(ctx, ref, p); err != nil {
 		return struct{}{}, err
@@ -111,7 +101,7 @@ func (a *Agent) addPHPExtension(ctx context.Context, ref api.PHPExtensionRef, p 
 	return struct{}{}, a.restartVersion(ctx, ref.Version, has, p)
 }
 
-// removePHPExtension implements api.OpPHPExtensionRemove, together with countedExtension.
+// removePHPExtension implements api.OpPHPExtensionRemove.
 func (a *Agent) removePHPExtension(ctx context.Context, ref api.PHPExtensionRef, p rpc.Progress) (struct{}, error) {
 	var none struct{}
 	err := a.whileItSays(followLimit, "The removal", p, func(p rpc.Progress) error {
@@ -372,7 +362,7 @@ func (a *Agent) restartWithVersion(ctx context.Context, domain ident.Domain, ver
 		return problem(err)
 	}
 	p("Restarting the PHP of " + domain.String())
-	if err := a.restartCounted(ctx, unit, restartLimit, false, func(string) {}); err != nil {
+	if err := a.restartUnit(ctx, unit, restartLimit, func(string) {}); err != nil {
 		outcome := problem(err)
 		// It may be the extension. What runs is better than what does not come back.
 		outcome.others = domain.String() + " did not come back"
