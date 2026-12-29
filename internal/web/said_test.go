@@ -202,6 +202,7 @@ func TestANoteWaitsUntilAPageHasShownIt(t *testing.T) {
 
 	// The page Account, which cannot be made at first. All its notes come in this way.
 	account := p.said.add(p.session().ID(), "/account", texts.Of("account.changed"), p.now())
+	p.speaks(texts.English()) // with pages of its own
 	pages := p.languages[0].ready().pages
 	whole := pages["account"]
 	delete(pages, "account")

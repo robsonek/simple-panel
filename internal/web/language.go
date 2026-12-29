@@ -43,17 +43,25 @@ func offers(static *staticFiles, unfinished []string, log *slog.Logger) (all []o
 			log.Warn("the panel does not have this language", "tag", tag)
 		}
 	}
-	for _, c := range choices {
+	all = append(all, offer{texts.English().About, englishPages})
+	for _, c := range choices[1:] {
 		if c.Finished || slices.Contains(unfinished, c.Tag) {
 			all = append(all, offer{c.About, sync.OnceValue(func() *spoken { return makeReady(static, c, log) })})
 		}
 	}
-	english := all[0].ready()
-	for name := range english.pages {
-		template.Must(english.pages.get(name)) // a broken template is found now and not by a visitor
-	}
+	englishPages()
 	return all
 }
+
+// englishPages has all pages from the start of the panel on, so a broken template is found then and not by a visitor. The tests have
+// hundreds of panels, and these pages once.
+var englishPages = sync.OnceValue(func() *spoken {
+	english := &spoken{texts.English(), loadPages(loadStatic(), texts.English())}
+	for name := range english.pages {
+		template.Must(english.pages.get(name))
+	}
+	return english
+})
 
 func makeReady(static *staticFiles, c texts.Choice, log *slog.Logger) *spoken {
 	language, err := c.Ready()

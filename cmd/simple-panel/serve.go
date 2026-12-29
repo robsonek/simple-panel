@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"os/signal"
 	"os/user"
 	"strconv"
@@ -36,6 +37,10 @@ const (
 
 	// Requests that are still running when the panel stops get this long.
 	webShutdownGrace = 10 * time.Second
+
+	// unfinishedLanguages is a variable of the environment with the tags of languages that the panel offers although they are
+	// not finished, separated by spaces. Only somebody who tries a translation sets it.
+	unfinishedLanguages = "SIMPLE_PANEL_UNFINISHED_LANGUAGES"
 )
 
 type serveOptions struct {
@@ -117,6 +122,8 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 		Log:          log,
 		FailedLogins: stderr,
 		Version:      version,
+
+		UnfinishedLanguages: strings.Fields(os.Getenv(unfinishedLanguages)),
 	})
 	defer finish()
 	server := newServer(handler, log)
