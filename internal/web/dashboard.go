@@ -624,7 +624,7 @@ func (h *health) aboutBackups(s *server) {
 				h.skip("", "whether the backups are too old", "The server was off for some time, and makes one now.", "backup-old")
 			}
 		case placeNew: // after a restart of the server, that is said again only once it has run for long enough
-			h.skip("", "whether the backups are too old", "None was made yet in a place, and the server has not been running for long.", "backup-old")
+			h.skip("", "whether the backups are too old", "None has ended yet in a place, and none is overdue.", "backup-old")
 		}
 		if p.CheckError != "" {
 			add("backup-damaged", "danger", title, "The last check has found a problem, so backups there may be damaged: "+p.CheckError)

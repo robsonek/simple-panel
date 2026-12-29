@@ -190,7 +190,7 @@ func (h *health) describePlace(p api.BackupPlace, now time.Time) backupPlace {
 	case own.LastSuccess.IsZero():
 	case own.Error != "" || own.Whole:
 		place.Last = texts.Of("backups.last_good", "time", own.LastSuccess)
-	case len(unsaved) > 0 || h.someTroubled(p, now) || !p.LastSuccess.Equal(own.LastSuccess): // a site can have been missing then
+	case len(unsaved) > 0 || h.someTroubled(p, now) || p.Error != "": // a site was missing then, also if somebody has saved it since
 		place.Last = texts.Of("backups.last_of_place", "time", own.LastSuccess)
 	default:
 		place.Last = texts.Of("backups.last_complete", "time", own.LastSuccess)

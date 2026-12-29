@@ -48,7 +48,7 @@ If one place fails, the other one goes on. The **Dashboard** and **Backups** pag
 Under **State**, each place has a word that says how it is. If several are true, it is the worst one, and the reasons of the others are there as well. **In order** means that the last backup of everything has succeeded and is recent, that every site is saved with all that belongs to it, that the last check has found nothing, and that old backups are deleted. Otherwise you find one of these:
 
 - **Failed**: the last backup of everything did not succeed, or not for everything. The reason is at the top of the page.
-- **Too old** or **Overdue**: the last one that succeeded is too long ago, or none has ended yet. If the server was off for some time, a new one begins by itself, and the page says that.
+- **Too old** or **Overdue**: the last one that succeeded is too long ago, or none has ended although the server has used the place for long enough. If the server was off for some time, a new one begins by itself, and the page says that.
 - **Cut off**: a backup of everything did not come to its end, for example because the server was restarted. What it had not come to has only its earlier backups. **Back up everything now** makes up for it.
 - **Maybe damaged**: the weekly check has found a problem. **What to do** leads to the [steps for that](#when-something-goes-wrong).
 - **Not complete**: a site could not be saved, something of it is missing, or something else was at work with it, so the last backup of everything left it out. The list **Sites with a problem** says which site and why. **Open** leads to its tab **Backups**, where you can start a backup of it or restore an earlier one.

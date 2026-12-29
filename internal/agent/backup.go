@@ -167,8 +167,9 @@ type siteRestoreState struct {
 }
 
 type placeState struct {
-	// Repository is the ID of the one that all of this is about.
-	Repository           string `json:",omitempty"`
+	// Repository is the ID of the one that all of this is about, and Since when it became that.
+	Repository           string    `json:",omitempty"`
+	Since                time.Time `json:",omitzero"`
 	LastRun, LastSuccess time.Time
 	// LastBegan is when the run had begun that has ended at LastRun, and Began when one had that has not ended.
 	LastBegan, Began time.Time `json:",omitzero"`
@@ -900,18 +901,13 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	return list, nil
 }
 
-// cutOffRun returns when a run of everything has begun that has neither ended nor goes on, or zero. If nobody can tell
-// whether it goes on, it counts as cut off.
+// cutOffRun returns when a run of everything has begun that has neither ended nor goes on, or zero.
 func (a *Agent) cutOffRun(name string, of *placeState, remote *RemoteConfig) (time.Time, error) {
 	if of.Began.IsZero() {
 		return time.Time{}, nil
 	}
-	held, err := a.isHeld(runLock)
-	if err != nil {
-		slog.Warn("cannot tell whether a backup of everything goes on", "error", err)
-	}
-	if held {
-		return time.Time{}, nil
+	if held, err := a.isHeld(runLock); held || err != nil {
+		return time.Time{}, err
 	}
 	// It can have ended since the state was read.
 	state, err := a.loadBackupState()
@@ -991,7 +987,7 @@ func addNewest(place api.BackupPlace, snaps []snapshot) {
 
 // describePlace says how a place is. uids are those of the sites that are here.
 func describePlace(name string, s *placeState, uids map[string]int, site *ident.Domain) api.BackupPlace {
-	place := api.BackupPlace{Name: name, LastRun: s.LastRun, LastBegan: s.LastBegan, LastSuccess: s.LastSuccess, Error: s.Error, Checked: s.Checked, CheckError: s.CheckError, ExpiryError: s.ExpiryError, Own: s.Own}
+	place := api.BackupPlace{Name: name, Since: s.Since, LastRun: s.LastRun, LastBegan: s.LastBegan, LastSuccess: s.LastSuccess, Error: s.Error, Checked: s.Checked, CheckError: s.CheckError, ExpiryError: s.ExpiryError, Own: s.Own}
 	for _, host := range slices.Sorted(maps.Keys(s.Sites)) {
 		domain, err := ident.ParseDomain(host)
 		uid, here := uids[host]

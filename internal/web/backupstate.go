@@ -34,7 +34,7 @@ type placeCondition int
 
 const (
 	placeWell          placeCondition = iota
-	placeNew                          // nobody could expect a backup there yet
+	placeNew                          // none has ended there, but none is overdue: it is new, or the first one runs
 	placeNotKnown                     // none has ended there, and nobody can tell whether one is overdue
 	placeCatchesUp                    // the last one is old, but nothing has failed, and a new one runs or is about to
 	placeOld                          // the last one that succeeded is old
@@ -59,6 +59,8 @@ func (h *health) conditionOf(p api.BackupPlace, now time.Time) placeCondition {
 		return placeFailed
 	case !p.LastRun.IsZero():
 		return placeWell
+	case h.Backups.Running, !p.Since.IsZero() && now.Sub(p.Since) <= limit: // the first one can take many hours
+		return placeNew
 	case h.Server == nil || h.Server.Started.IsZero():
 		return placeNotKnown
 	case now.Sub(h.Server.Started) > limit:
@@ -136,7 +138,11 @@ func (h *health) placeStates(p api.BackupPlace, now time.Time) (states []placeSt
 	if len(knownSites(p)) > 0 || slices.ContainsFunc(h.Backups.Deleted, func(d api.DeletedSite) bool { return slices.Contains(d.Places, p.Name) }) {
 		waits = texts.Of("backups.no_new_yet") // it has some of an earlier server, or of single sites
 	}
-	add(condition == placeNew, placeState{statusLabel{waits, "status-secondary"}, nil, nil})
+	first := placeState{statusLabel: statusLabel{waits, "status-secondary"}}
+	if h.Backups.Running {
+		first.Says = []texts.Text{texts.Of("backups.new_one_runs")}
+	}
+	add(condition == placeNew, first)
 	// p.Error can still name a site that was saved by itself since the last run, so only the sites count.
 	add(h.someTroubled(p, now), placeState{statusLabel{texts.Of("backups.not_complete"), "status-orange"}, nil, nil})
 	add(fromTheFuture(now, p.LastRun, own.LastSuccess, p.Checked), placeState{statusLabel{texts.Of("backups.not_certain"), "status-orange"}, nil, nil})
@@ -198,17 +204,21 @@ type siteState struct {
 func (h *health) siteStates(p api.BackupPlace, one api.BackupSite, now time.Time) (states []siteState) {
 	own, condition, last := itself(p), h.conditionOf(p, now), lastSaved(one)
 	rank := 0
-	next := func(is bool, label, says texts.Text, ofPlace bool) {
+	add := func(is bool, class string, label, says texts.Text, ofPlace bool) {
 		if rank++; is {
-			states = append(states, siteState{statusLabel{label, "status-orange"}, rank, says, ofPlace})
+			states = append(states, siteState{statusLabel{label, class}, rank, says, ofPlace})
 		}
 	}
+	next := func(is bool, label, says texts.Text, ofPlace bool) { add(is, "status-orange", label, says, ofPlace) }
+	alsoOfPlace := one.Error == "" || !strings.Contains(own.Error, one.Error)
 	next(one.Error != "" && len(one.Lacks) == 0, texts.Of("backups.failed"), oneReason(one.Error), false)
-	next(p.Own != nil && own.Whole && (one.Error == "" || !strings.Contains(own.Error, one.Error)), texts.Of("backups.failed"), texts.Of("backups.nothing_saved", "reason", oneReason(own.Error)), true)
-	next(p.CheckError != "", texts.Of("backups.damaged"), texts.Of("backups.check_failed", "reason", oneReason(p.CheckError)), true)
+	add(p.Own != nil && own.Whole && alsoOfPlace, "status-red", texts.Of("backups.failed"), texts.Of("backups.nothing_saved", "reason", oneReason(own.Error)), true)
+	// A version before 0.5 did not tell whether the place had failed or other sites in it.
+	next(p.Own == nil && own.Error != "" && alsoOfPlace, texts.Of("backups.next_not_known"), texts.Of("backups.run_failed", "reason", oneReason(own.Error)), true)
+	add(p.CheckError != "", "status-red", texts.Of("backups.damaged"), texts.Of("backups.check_failed", "reason", oneReason(p.CheckError)), true)
 	next(len(one.Lacks) > 0, texts.Of("backups.lacks_database"), oneReason(one.Error), false)
 	next(!last.IsZero() && one.Error == "" && now.Sub(last) > backupAgeLimit(h.Backups.Hours), texts.Of("backups.too_old"), nil, condition == placeOld || condition == placeCatchesUp)
-	next(!p.CutOff.IsZero() && last.Before(p.CutOff), texts.Of("backups.cut_off"), texts.Of("backups.cut_off_before", "time", p.CutOff), true)
+	next(!p.CutOff.IsZero() && !last.IsZero() && last.Before(p.CutOff), texts.Of("backups.cut_off"), texts.Of("backups.cut_off_before", "time", p.CutOff), true)
 	next(!last.IsZero() && one.Error == "" && !own.Whole && last.Before(p.LastBegan), texts.Of("backups.left_out"), texts.Of("backups.was_left_out"), false)
 	next(fromTheFuture(now, one.LastSuccess, one.LastSaved), texts.Of("backups.not_certain"), nil, false)
 	next(one.Note != "", texts.Of("backups.lacks_files"), oneReason(one.Note), false)
