@@ -33,6 +33,7 @@ type networkPanel struct {
 	onAsking            func(op string) // is called before each answer
 	deleting            bool            // so nothing about it can be changed
 	byHand              []string        // files that somebody has changed
+	uploaded            api.TLSUploaded // the answer about a certificate
 	server              api.ServerStatus
 	answer              api.SiteNetwork           // without its Network, and without the Ports
 	uses                map[string]api.NetworkUse // by port
@@ -105,6 +106,8 @@ func newNetworkPanel(t *testing.T, fields ...string) *networkPanel {
 				return api.TargetVerdict{Refusal: "port 40000 of this server is one of those that the system also gives to programs"}, nil
 			}
 			return api.TargetVerdict{}, nil
+		case api.OpTLSCheck, api.OpTLSUpload:
+			return p.uploaded, nil
 		case api.OpSiteHashPassword:
 			return api.SitePasswordHash{Hash: siteHash}, nil
 		case api.OpPHPList:
