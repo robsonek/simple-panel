@@ -1,0 +1,21 @@
+{
+  "name": "Deutsch",
+  "direction": "ltr",
+  "finished": "no",
+  "months": "Jan. Feb. März Apr. Mai Juni Juli Aug. Sept. Okt. Nov. Dez.",
+  "day": "{day}. {month} {year}",
+  "time": "{day}. {month} {year}, {clock} UTC",
+  "lately": "{day}. {month}, {clock}",
+  "and": "{list} und {last}",
+  "comma": "{list}, {next}",
+  "semicolon": "{list}; {next}",
+  "sentences": "{sentence} {next}",
+  "thousands": ".",
+  "thousands_from": "1000",
+  "decimal": ",",
+  "size": "{number}\u00a0{unit}",
+  "size_units": "B KB MB GB TB",
+  "size_unknown": "Unbekannt",
+  "percent": "{number}\u00a0%",
+  "quoted": "„{words}“"
+}
