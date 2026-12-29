@@ -73,11 +73,11 @@ func (h *health) conditionOf(p api.BackupPlace, now time.Time) placeCondition {
 func (c placeCondition) whatIsWrong(limit time.Duration) texts.Text {
 	switch c {
 	case placeOld:
-		return texts.Of("backups.older_than", "hours", int(limit/time.Hour))
+		return texts.Of("backups.older_than", "n", int(limit/time.Hour))
 	case placeNeverComplete:
 		return texts.Of("backups.never_complete")
 	case placeNeverUsed:
-		return texts.Of("backups.never_made", "hours", int(limit/time.Hour))
+		return texts.Of("backups.never_made", "n", int(limit/time.Hour))
 	}
 	return nil
 }
@@ -138,8 +138,8 @@ func (h *health) placeStates(p api.BackupPlace, now time.Time) (states []placeSt
 	}
 	add(condition == placeCatchesUp, placeState{statusLabel: statusLabel{texts.Of("backups.too_old"), "status-orange"}, Says: []texts.Text{soon}, ByItself: true})
 	add(!p.CutOff.IsZero(), placeState{statusLabel: statusLabel{texts.Of("backups.cut_off"), "status-orange"}, Says: []texts.Text{texts.Of("backups.was_cut_off", "time", p.CutOff)}})
-	add(p.CutOffUnknown, placeState{statusLabel: statusLabel{texts.Of("backups.next_not_known"), "status-orange"}, Says: []texts.Text{texts.Of("backups.cut_off_not_known")}})
-	add(condition == placeNotKnown, placeState{statusLabel: statusLabel{texts.Of("backups.next_not_known"), "status-orange"}, Says: []texts.Text{texts.Of("backups.overdue_not_known")}})
+	add(p.CutOffUnknown, placeState{statusLabel: statusLabel{texts.Of("backups.state_not_known"), "status-orange"}, Says: []texts.Text{texts.Of("backups.cut_off_not_known")}})
+	add(condition == placeNotKnown, placeState{statusLabel: statusLabel{texts.Of("backups.state_not_known"), "status-orange"}, Says: []texts.Text{texts.Of("backups.overdue_not_known")}})
 	waits := texts.Of("backups.not_used_yet")
 	if len(knownSites(p)) > 0 || slices.ContainsFunc(h.Backups.Deleted, func(d api.DeletedSite) bool { return slices.Contains(d.Places, p.Name) }) {
 		waits = texts.Of("backups.no_new_yet") // it has some of an earlier server, or of single sites
@@ -229,7 +229,7 @@ func (h *health) siteStates(p api.BackupPlace, one api.BackupSite, now time.Time
 	mark(func(s *siteState) { s.Failed = true })
 	add(p.Own != nil && own.Whole && alsoOfPlace, "status-red", texts.Of("backups.failed"), texts.Of("backups.nothing_saved", "reason", oneReason(own.Error)), true)
 	// A version before 0.5 did not tell whether the place had failed or other sites in it.
-	next(p.Own == nil && own.Error != "" && alsoOfPlace, texts.Of("backups.next_not_known"), texts.Of("backups.run_failed", "reason", oneReason(own.Error)), true)
+	next(p.Own == nil && own.Error != "" && alsoOfPlace, texts.Of("backups.state_not_known"), texts.Of("backups.run_failed", "reason", oneReason(own.Error)), true)
 	add(p.CheckError != "", "status-red", texts.Of("backups.damaged"), texts.Of("backups.check_failed", "reason", oneReason(p.CheckError)), true)
 	next(len(one.Lacks) > 0, texts.Of("backups.lacks_database"), oneReason(one.Error), false)
 	mark(func(s *siteState) { s.Failed = len(one.Lacks) > 0 })
@@ -237,7 +237,7 @@ func (h *health) siteStates(p api.BackupPlace, one api.BackupSite, now time.Time
 		(condition == placeOld || condition == placeCatchesUp) && own.LastSuccess.Sub(last) <= backupAgeLimit(h.Backups.Hours))
 	next(!p.CutOff.IsZero() && !last.IsZero() && last.Before(p.CutOff) && !p.CutOff.After(now), texts.Of("backups.cut_off"), texts.Of("backups.cut_off_before", "time", p.CutOff), false)
 	mark(func(s *siteState) { s.CutOff = true })
-	next(p.CutOffUnknown, texts.Of("backups.next_not_known"), texts.Of("backups.cut_off_not_known"), true)
+	next(p.CutOffUnknown, texts.Of("backups.state_not_known"), texts.Of("backups.cut_off_not_known"), true)
 	// If the clock was put back during the run, nobody can compare the two.
 	next(!last.IsZero() && one.Error == "" && !own.Whole && last.Before(p.LastBegan) && !p.LastBegan.After(p.LastRun), texts.Of("backups.left_out"), texts.Of("backups.was_left_out"), false)
 	next(fromTheFuture(now, one.LastSuccess, one.LastSaved), texts.Of("backups.not_certain"), texts.Of("backups.site_time_ahead"), false)

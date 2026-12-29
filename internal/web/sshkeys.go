@@ -234,7 +234,7 @@ func (s *server) sshQueued(w http.ResponseWriter, r *http.Request, what string, 
 	notice := sshChanged
 	switch {
 	case errors.Is(err, store.ErrTooManySSHKeys):
-		notice = texts.Of("sites_ssh.no_more", "most", api.MaxSSHKeys)
+		notice = texts.Of("sites_ssh.no_more", "n", api.MaxSSHKeys)
 	case !errors.Is(err, store.ErrSiteChanged):
 		return s.listQueued(w, r, api.OpSSHKeysApply, what, id, err)
 	}

@@ -695,7 +695,7 @@ func TestTheWayToTheDeletion(t *testing.T) {
 func TestTheQuestionBeforeADeletionNamesEverything(t *testing.T) {
 	const has = "This deletes the site shop.example with all files in /var/www/shop.example, its logs, its system user and its database shop with its user. It has 1 cron job and 1 SSH key, which go as well, and so do its certificates."
 	const redis, programs = "Its Redis goes with all of its data, which is in no backup.", "Its programs go as well, and what they do not finish within 30 seconds is cut off."
-	const any = "Its cron jobs, programs, SSH keys, Redis and certificates go as well, also a certificate that you have uploaded, whose key you cannot get back from the panel."
+	const any = "Any cron jobs, programs, SSH keys, Redis and certificates that it has go as well. You cannot get the key of a certificate that you have uploaded back from the panel."
 	for name, tt := range map[string]struct {
 		change func(p *calmSite)
 		says   string

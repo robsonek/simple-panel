@@ -177,7 +177,7 @@ func portProblem(state api.FirewallStatus, list store.FirewallRules, rule api.Fi
 		api.FixedPort{Port: "80", Proto: "tcp", Purpose: "Websites"}, api.FixedPort{Port: "443", Proto: "tcp", Purpose: "Websites"},
 		api.FixedPort{Port: "443", Proto: "udp", Purpose: "Websites"}, api.FixedPort{Port: "8443", Proto: "tcp", Purpose: "The panel"})
 	if fixed, ok := fixedPortOf(state, rule); ok {
-		return texts.Of("firewall.port_of_server", "port", portName(rule), "purpose", purposeOf(fixed))
+		return texts.Of("firewall.port_of_server", "port", portName(rule), "purpose", purposeInText(fixed))
 	}
 	taken := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return !e.Own && !e.Left && e.Is(rule) })
 	if by, certain := api.ClosedBy(state.Rules, rule); taken < 0 && certain {

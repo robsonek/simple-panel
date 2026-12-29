@@ -34,11 +34,11 @@ const (
 )
 
 // otherTitles are the names of what takes space besides the sites.
-var otherTitles = map[string]texts.Text{api.UseBackups: texts.Of("server_disk.backups_in_text"), api.UseMariaDB: texts.Of("server_disk.mariadb")}
+var otherTitles = map[string]texts.Text{api.UseBackups: texts.Of("server_disk.backups_in_text"), api.UseMariaDB: texts.Of("server_disk.mariadb_in_text")}
 
 // partNames are the same for the page Disk space.
 var partNames = map[string]texts.Text{api.UseFiles: texts.Of("server_disk.part_files"), api.UseDatabases: texts.Of("server_disk.part_databases"), api.UseLogs: texts.Of("server_disk.part_logs"),
-	api.UseRedis: texts.Of("server_disk.part_redis"), api.UseTemporary: texts.Of("server_disk.part_temporary"), api.UseBackups: texts.Of("server_disk.backups_in_text"), api.UseMariaDB: texts.Of("server_disk.mariadb")}
+	api.UseRedis: texts.Of("server_disk.part_redis"), api.UseTemporary: texts.Of("server_disk.part_temporary"), api.UseBackups: texts.Of("server_disk.backups_in_text"), api.UseMariaDB: texts.Of("server_disk.mariadb_in_text")}
 
 // everyPart is for a site as a whole, wherever its parts are.
 var everyPart = []string{api.UseFiles, api.UseDatabases, api.UseLogs, api.UseRedis, api.UseTemporary}
@@ -463,13 +463,37 @@ func (h *health) aboutGrowth(now time.Time) {
 
 // inAbout is a time to come, for people.
 func inAbout(left time.Duration) texts.Text {
+	minutes, hours, days := roughly(left)
 	switch {
-	case left < 90*time.Minute:
-		return texts.Of("warnings.minutes", "n", int(max(1, left.Round(10*time.Minute)/(10*time.Minute))*10))
-	case left < 48*time.Hour:
-		return texts.Of("warnings.hours", "n", int(left.Round(time.Hour)/time.Hour))
+	case minutes > 0:
+		return texts.Of("warnings.minutes", "n", minutes)
+	case hours > 0:
+		return texts.Of("warnings.hours", "n", hours)
 	}
-	return texts.Of("warnings.days", "n", int(left/(24*time.Hour)))
+	return texts.Of("warnings.days", "n", days)
+}
+
+// growsEvery says how fast a disk fills up.
+func growsEvery(size texts.Text, span time.Duration) texts.Text {
+	minutes, hours, days := roughly(span)
+	switch {
+	case minutes > 0:
+		return texts.Of("warnings.grows_every_minutes", "size", size, "n", minutes)
+	case hours > 0:
+		return texts.Of("warnings.grows_every_hours", "size", size, "n", hours)
+	}
+	return texts.Of("warnings.grows_every_days", "size", size, "n", days)
+}
+
+// roughly returns a time in the unit that people would take for it, and 0 for the others.
+func roughly(d time.Duration) (minutes, hours, days int) {
+	switch {
+	case d < 90*time.Minute:
+		return int(max(1, d.Round(10*time.Minute)/(10*time.Minute)) * 10), 0, 0
+	case d < 48*time.Hour:
+		return 0, int(d.Round(time.Hour) / time.Hour), 0
+	}
+	return 0, 0, int(d / (24 * time.Hour))
 }
 
 // growthText says what to do, how fast it is, and who it is as far as that is certain. A mail has only its beginning.
@@ -486,7 +510,7 @@ func growthText(g *api.Growing, disk api.DiskUse) texts.Text {
 	add(len(disk.Holds) == 0, texts.Of("warnings.make_room_uncounted"))
 	pace := unsigned(g.Pace)
 	add(g.Span == 24*time.Hour, texts.Of("warnings.grows_every_day", "size", pace))
-	add(g.Span != 24*time.Hour, texts.Of("warnings.grows_every", "size", pace, "span", inAbout(g.Span)))
+	add(g.Span != 24*time.Hour, growsEvery(pace, g.Span))
 	named := func(names []string) (all []texts.Text) {
 		for _, name := range names {
 			all = append(all, nameOnDisk(name))
@@ -547,7 +571,7 @@ func (h *health) aboutCounts() {
 		if site == nil || !use.Overdue || h.troubles[site.ID] != nil { // which is said already
 			continue
 		}
-		reason := texts.Of("unchecked.count_overdue")
+		reason := texts.Of("server_disk.overdue")
 		if use.Failed != "" {
 			reason = texts.Of("unchecked.count_failed")
 		}

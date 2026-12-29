@@ -272,7 +272,7 @@
           <div class="row-line">
             <span>{{say (sourceTitle .Name)}}</span>
             <span class="fact">
-              {{if not .Host}}{{template "status-label" (args "Label" (text "server.not_known") "Class" "status-orange")}}{{else if and .Really $updates.Unmet (not $updates.Off)}}{{template "status-label" (args "Label" (text "server.waits_for_installation") "Class" "status-orange")}}{{else if and .Really (not $updates.Off)}}{{template "status-label" (args "Label" (text "server.automatic") "Class" "status-green")}}{{else if .Auto}}{{if $updates.Off}}{{template "status-label" (args "Label" (text "server.blocked") "Class" "status-red")}}{{else}}{{template "status-label" (args "Label" (text "server.blocked") "Class" "status-orange")}}{{end}}{{else}}{{template "status-label" (args "Label" (text "server.turned_off") "Class" "status-orange")}}{{end}}
+              {{if not .Host}}{{template "status-label" (args "Label" (text "server.not_known") "Class" "status-orange")}}{{else if and .Really $updates.Unmet (not $updates.Off)}}{{template "status-label" (args "Label" (text "server.waits_for_installation") "Class" "status-orange")}}{{else if and .Really (not $updates.Off)}}{{template "status-label" (args "Label" (text "server.automatic") "Class" "status-green")}}{{else if .Auto}}{{if $updates.Off}}{{template "status-label" (args "Label" (text "server.blocked") "Class" "status-red")}}{{else}}{{template "status-label" (args "Label" (text "server.blocked") "Class" "status-orange")}}{{end}}{{else}}{{template "status-label" (args "Label" (text "server.source_off") "Class" "status-orange")}}{{end}}
               <span class="quiet">{{.Host}}</span>
             </span>
             {{if .Host -}}

@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net/netip"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -263,7 +265,12 @@ func TestSeveralTexts(t *testing.T) {
 	if got, err := l.HTML(Lines(a, b)); got != "One &lt;i&gt;.\n<strong>Two.</strong>" || err != nil {
 		t.Errorf("%s, %v", got, err)
 	}
-	for _, none := range []Text{Sentences(), Lines(nil, Verbatim("")), Commas(nil)} {
+	for _, empty := range []Text{Commas(nil), Commas([]Text{Verbatim("")}), Semicolons(nil), List(nil), List([]string{""})} {
+		if got, err := l.Plain(Of("p.a", "x", empty)); got != "One ." || err != nil {
+			t.Errorf("an empty list in a text: %q, %v", got, err)
+		}
+	}
+	for _, none := range []Text{Sentences(), Lines(nil, Verbatim(""))} {
 		if none != nil {
 			t.Errorf("%#v is there", none)
 		}
@@ -737,5 +744,38 @@ func TestALanguageThatIsWrittenInAnotherWay(t *testing.T) {
 	}
 	if got, err := languages["he"].Plain(of("/var/www")); got != "של /var/www." || err != nil {
 		t.Errorf("without tags: %s, %v", got, err)
+	}
+}
+
+// notes.json says to whoever translates where a text stands and what its values are, where nobody can see that from the text.
+func TestTheNotesForTranslators(t *testing.T) {
+	content, err := os.ReadFile("notes.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes, err := readFile(content)
+	if err != nil || len(notes) < 100 {
+		t.Fatalf("%d notes, %v", len(notes), err)
+	}
+	texts := English().entries
+	named := regexp.MustCompile(`\b[a-z_]+\.[a-z][a-z0-9_]*`)
+	for key, note := range notes {
+		words := note[""]
+		if texts[key] == nil {
+			t.Errorf("there is a note about %s, and no such text", key)
+		}
+		if len(note) != 1 || !strings.HasSuffix(words, ".") {
+			t.Errorf("%s: %q is no sentence", key, words)
+		}
+		for _, other := range named.FindAllString(words, -1) {
+			if file, name, _ := strings.Cut(other, "."); texts[other] == nil && name != "json" && file != "nginx" {
+				t.Errorf("%s: the note names the text %s, which is not there", key, other)
+			}
+		}
+		for _, value := range regexp.MustCompile(`^\{(\w+)\}`).FindAllStringSubmatch(words, -1) {
+			if e := texts[key]; e != nil && !slices.Contains(e.names, value[1]) {
+				t.Errorf("%s: the note begins with a value that the text does not have: %s", key, value[1])
+			}
+		}
 	}
 }

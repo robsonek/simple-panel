@@ -172,13 +172,7 @@ func (s *server) siteAccessNow(w http.ResponseWriter, r *http.Request) error {
 	return s.renderBlock(w, r, "sites_access", "access-now", s.accessOf(r, site, false))
 }
 
-func plain(entries []string) []texts.Text {
-	list := make([]texts.Text, len(entries))
-	for i, entry := range entries {
-		list[i] = texts.Verbatim(entry)
-	}
-	return atMost(list)
-}
+func plain(entries []string) []texts.Text { return atMost(asTheyAre(entries)) }
 
 // accessOpens says what a change lets in or leads away that was kept before, one per line.
 //
@@ -195,8 +189,13 @@ func accessOpens(domain ident.Domain, before, after api.AccessSpec) (opens []tex
 	if before.CloudflareOnly && !after.CloudflareOnly {
 		add(texts.Of("sites_access.opens_cloudflare"))
 	}
-	if free := unblocked(before, after); len(free) > 0 {
-		add(texts.Of("sites_access.opens_blocked", "addresses", plain(blockedNames(free))))
+	free := unblocked(before, after)
+	partly := func(network netip.Prefix) bool { return slices.ContainsFunc(after.BlockedIPs, network.Overlaps) }
+	if whole := slices.DeleteFunc(slices.Clone(free), partly); len(whole) > 0 {
+		add(texts.Of("sites_access.opens_blocked", "addresses", plain(blockedNames(whole))))
+	}
+	if free = slices.DeleteFunc(free, func(network netip.Prefix) bool { return !partly(network) }); len(free) > 0 {
+		add(texts.Of("sites_access.opens_blocked_partly", "addresses", plain(blockedNames(free))))
 	}
 	for _, r := range after.Redirects {
 		switch {

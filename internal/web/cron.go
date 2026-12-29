@@ -102,9 +102,9 @@ func (f cronForm) Unfolded() bool { return f.Came || f.Filled != nil }
 // OverlapHint is what the form says about jobs that may overlap.
 func (f cronForm) OverlapHint() texts.Text {
 	if f.Present {
-		return texts.Of("sites_cron.overlap_hint_present", "most", api.MaxCronOverlap)
+		return texts.Of("sites_cron.overlap_hint_present", "n", api.MaxCronOverlap)
 	}
-	return texts.Of("sites_cron.overlap_hint", "most", api.MaxCronOverlap)
+	return texts.Of("sites_cron.overlap_hint", "n", api.MaxCronOverlap)
 }
 
 // Presets returns the choices of the list of common schedules.

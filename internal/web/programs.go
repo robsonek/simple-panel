@@ -294,7 +294,7 @@ func (all sitePrograms) changes() (changes []texts.Text) {
 	}
 	for _, name := range all.list.Going {
 		if all.onServer(name) != nil {
-			changes = append(changes, texts.Of("sites_programs.ask_all_deleted", "name", name, "seconds", int(api.ProgramGrace.Seconds())))
+			changes = append(changes, texts.Of("sites_programs.ask_all_deleted", "name", name, "n", int(api.ProgramGrace.Seconds())))
 		}
 	}
 	return changes
@@ -565,7 +565,7 @@ func describeProgram(status api.ProgramStatus, siteEnabled bool, now time.Time) 
 
 // finishingProgram says what comes of a program that was asked to end.
 func finishingProgram(status api.ProgramStatus, siteEnabled bool) []texts.Text {
-	rest, then := texts.Of("sites_programs.rest_seconds", "seconds", int(api.ProgramGrace.Seconds())), texts.Of("sites_programs.then_off")
+	rest, then := texts.Of("sites_programs.rest_seconds", "n", int(api.ProgramGrace.Seconds())), texts.Of("sites_programs.then_off")
 	switch {
 	case !status.Until.IsZero():
 		rest = texts.Of("sites_programs.rest_cut_off")
@@ -651,7 +651,7 @@ func (f *programForm) fill(program *api.Program) bool {
 	case f.Command == "":
 		f.Errors["command"] = texts.Of("sites_programs.no_command")
 	case err != nil:
-		f.Errors["command"] = texts.Of("sites_programs.bad_command", "most", ident.MaxCronCommand)
+		f.Errors["command"] = texts.Of("sites_programs.bad_command", "n", ident.MaxCronCommand)
 	}
 	minutes, err := strconv.Atoi(f.Minutes)
 	if err != nil || minutes < 1 || minutes > api.MaxStopMinutes {
@@ -1043,7 +1043,7 @@ func (s *server) programsQueued(w http.ResponseWriter, r *http.Request, what str
 	case errors.Is(err, store.ErrNeedsPHP):
 		return noPHP()
 	case errors.Is(err, store.ErrTooManyPrograms):
-		notice = texts.Of("sites_programs.too_many", "most", api.MaxPrograms)
+		notice = texts.Of("sites_programs.too_many", "n", api.MaxPrograms)
 	case !errors.Is(err, store.ErrSiteChanged):
 		return s.listQueued(w, r, api.OpProgramsApply, what, id, err)
 	}
@@ -1315,9 +1315,9 @@ func (row programRow) deletionQuestion(all sitePrograms) texts.Text {
 	case row.present.State == api.ProgramFinishing && !all.site.Spec.Enabled:
 		goes = append(goes, texts.Of("sites_programs.ask_cut_off_soon"))
 	case row.present.State == api.ProgramFinishing:
-		cuts := texts.Of("sites_programs.ask_finishing", "seconds", grace)
+		cuts := texts.Of("sites_programs.ask_finishing", "n", grace)
 		if !row.present.Until.IsZero() {
-			cuts = texts.Of("sites_programs.ask_finishing_until", "until", row.present.Until, "seconds", grace)
+			cuts = texts.Of("sites_programs.ask_finishing_until", "until", row.present.Until, "n", grace)
 		}
 		instead := texts.Of("sites_programs.ask_wait")
 		if row.present.Enabled { // then it starts again after that, and is never off
@@ -1325,7 +1325,7 @@ func (row programRow) deletionQuestion(all sitePrograms) texts.Text {
 		}
 		goes = append(goes, cuts, instead)
 	default:
-		goes = append(goes, texts.Of("sites_programs.ask_seconds", "seconds", grace), texts.Of("sites_programs.ask_switch_off_first"))
+		goes = append(goes, texts.Of("sites_programs.ask_seconds", "n", grace), texts.Of("sites_programs.ask_switch_off_first"))
 	}
 	lines := []texts.Text{texts.Sentences(goes...), programWords(row.Program)}
 	if row.present != nil && row.present.Unfinished {

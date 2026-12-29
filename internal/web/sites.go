@@ -458,8 +458,11 @@ func (s *server) backupOfMissing(ctx context.Context, domain ident.Domain) (last
 func (s *server) takeover(ctx context.Context, spec api.SiteSpec) []texts.Text {
 	cron, keys, err := s.belongings(ctx, spec.Domain)
 	databases, databasesErr := callAgent[api.DBList](ctx, s, api.OpDBList, api.SiteRef{Domain: spec.Domain})
-	has := texts.Of("sites_new.ask_keeps", "what", []texts.Text{texts.Of("sites_new.its_files"), texts.Of("sites_show.databases", "n", len(databases.Databases)),
-		texts.Of("sites_settings.n_cron", "n", cron), texts.Of("sites_settings.n_keys", "n", keys)})
+	keeps := []texts.Text{texts.Of("sites_new.its_files")}
+	if n := len(databases.Databases); n > 0 {
+		keeps = append(keeps, texts.Of("sites_new.n_databases", "n", n))
+	}
+	has := texts.Of("sites_new.ask_keeps", "what", append(keeps, cronAndKeys(cron, keys)...))
 	if err != nil || databasesErr != nil {
 		has = texts.Of("sites_new.ask_keeps_all")
 	}
@@ -1193,6 +1196,17 @@ func (s *server) listedHere(ctx context.Context, site store.Site) []texts.Text {
 	return all
 }
 
+// cronAndKeys counts what there is of both.
+func cronAndKeys(cron, keys int) (has []texts.Text) {
+	if cron > 0 {
+		has = append(has, texts.Of("sites_settings.n_cron", "n", cron))
+	}
+	if keys > 0 {
+		has = append(has, texts.Of("sites_settings.n_keys", "n", keys))
+	}
+	return has
+}
+
 // alsoDeleted names what else goes with a site.
 func (s *server) alsoDeleted(ctx context.Context, site store.Site) []texts.Text {
 	cron, keys, err := s.belongings(ctx, site.Spec.Domain)
@@ -1200,7 +1214,10 @@ func (s *server) alsoDeleted(ctx context.Context, site store.Site) []texts.Text 
 	if err != nil || tlsErr != nil {
 		return []texts.Text{texts.Of("sites_settings.ask_delete_any")}
 	}
-	goes := []texts.Text{texts.Of("sites_settings.ask_delete_has", "what", []texts.Text{texts.Of("sites_settings.n_cron", "n", cron), texts.Of("sites_settings.n_keys", "n", keys)})}
+	goes := []texts.Text{texts.Of("sites_settings.ask_delete_certificates")}
+	if has := cronAndKeys(cron, keys); len(has) > 0 {
+		goes[0] = texts.Of("sites_settings.ask_delete_has", "what", has)
+	}
 	if tls.Uploaded != nil {
 		goes = append(goes, texts.Of("sites_settings.ask_delete_uploaded"))
 	}

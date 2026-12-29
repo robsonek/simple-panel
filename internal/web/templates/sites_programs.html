@@ -25,7 +25,7 @@
     {{- else -}}
     <p class="mb-0">{{text "sites_programs.none_unknown"}}</p>
     {{- end}}
-    {{if $tab.Full}}<p class="below mb-0">{{text "sites_programs.full" "most" $tab.Full}}</p>{{end}}
+    {{if $tab.Full}}<p class="below mb-0">{{text "sites_programs.full" "n" $tab.Full}}</p>{{end}}
     {{/* What somebody has typed stays, although no program can be added now. */ -}}
     {{if or (not $tab.Full) $tab.Form.Command -}}
     <div class="below">

@@ -50,7 +50,9 @@ func scheduleWords(c ident.CronExpr) texts.Text {
 			return texts.Of("sites_cron.every_hour_at", "minute", m)
 		}
 	case anyDay && oneMinute:
-		if n, ok := every(hour, 24); ok {
+		if n, ok := every(hour, 24); ok && m == 0 {
+			return texts.Of("sites_cron.every_hours", "n", n)
+		} else if ok {
 			return texts.Of("sites_cron.every_hours_at", "n", n, "minute", m)
 		}
 	}
@@ -66,7 +68,9 @@ func scheduleWords(c ident.CronExpr) texts.Text {
 			return weekdayWords(d%7, at)
 		}
 	case weekday == "*":
-		if d, ok := number(day); ok {
+		if d, ok := number(day); ok && d > 28 {
+			return texts.Of("sites_cron.every_long_month_at", "day", d, "at", at)
+		} else if ok {
 			return texts.Of("sites_cron.every_month_at", "day", d, "at", at)
 		}
 	}

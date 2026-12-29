@@ -924,7 +924,7 @@ func TestSitesWithoutABackup(t *testing.T) {
 			want := map[bool]string{true: "backup-old", false: "backup-failed"}[strings.Contains(problem.Text, "hours old")]
 			if strings.Contains(problem.Title, "lack a database") {
 				want = "backup-lacks"
-				if short := problem.Text[:min(len(problem.Text), 400)]; !strings.Contains(short, "Restore the databases") || !strings.Contains(short, "or delete the database") {
+				if short := problem.Text[:min(len(problem.Text), 400)]; !strings.Contains(short, "Restore the databases") || !strings.Contains(short, "or delete what can go") {
 					t.Errorf("%s: what to do comes too late: %s", name, problem.Text)
 				}
 			}

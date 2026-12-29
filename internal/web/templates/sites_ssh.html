@@ -114,7 +114,7 @@
       </ul>
       {{- end}}
       <div class="below">
-        {{if $tab.Full}}<p class="mb-0">{{text "sites_ssh.full" "most" $tab.Most}}</p>{{end}}
+        {{if $tab.Full}}<p class="mb-0">{{text "sites_ssh.full" "n" $tab.Most}}</p>{{end}}
         {{/* What somebody has typed stays, although no key can be added now. */ -}}
         {{if or (not $tab.Full) $tab.Unfolded -}}
         <details class="fold" id="add-key"{{if $tab.Unfolded}} open{{end}}>

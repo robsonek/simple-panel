@@ -1394,7 +1394,7 @@ func TestTheQuestionOfARemovalWithoutAnAnswer(t *testing.T) {
 	p.add(path, running(mainRedis, 256, false, 1))
 	p.answers(false)
 	question := p.send(p.get(path), path+"/main/remove")
-	wantText(t, "without an answer", question, "The server does not say right now what it is for: jobs that still wait in it never run")
+	wantText(t, "without an answer", question, "The server does not say right now what it is for. If jobs still wait in it, they never run")
 }
 
 // The page could not show it, so nobody knows that it is there, with a queue in it for example.

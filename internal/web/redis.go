@@ -275,7 +275,7 @@ func redisChanges(site store.Site, list store.RedisList, state api.RedisStatus) 
 		case found == nil:
 			changes = append(changes, texts.Of("sites_redis.asks_new", "name", wanted.Name))
 		case found.RedisInstance != wanted:
-			change := []texts.Text{texts.Of("sites_redis.asks_changed", "name", wanted.Name, "wanted", redisGets(wanted), "present", redisGets(found.RedisInstance))}
+			change := []texts.Text{redisGets(wanted), redisHad(found.RedisInstance)}
 			if lost := redisLoses(site, wanted, found, false); lost != nil {
 				change = append(change, lost)
 			}
@@ -290,11 +290,19 @@ func redisChanges(site store.Site, list store.RedisList, state api.RedisStatus) 
 	return changes
 }
 
+// redisGets says what an instance gets, and redisHad what it has until then.
 func redisGets(instance api.RedisInstance) texts.Text {
 	if instance.Refuse {
-		return texts.Of("sites_redis.has_refuses", "memory", instance.MemoryMB)
+		return texts.Of("sites_redis.asks_gets_refuses", "name", instance.Name, "memory", instance.MemoryMB)
 	}
-	return texts.Of("sites_redis.has_removes", "memory", instance.MemoryMB)
+	return texts.Of("sites_redis.asks_gets_removes", "name", instance.Name, "memory", instance.MemoryMB)
+}
+
+func redisHad(instance api.RedisInstance) texts.Text {
+	if instance.Refuse {
+		return texts.Of("sites_redis.asks_had_refuses", "memory", instance.MemoryMB)
+	}
+	return texts.Of("sites_redis.asks_had_removes", "memory", instance.MemoryMB)
 }
 
 // redisLoses says what is lost if an instance gets these settings, or returns nil. One that refuses new data can have a queue

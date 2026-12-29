@@ -13,9 +13,11 @@
   "version": "PHP {version}",
 
   "installed": "Installed",
+  "installed_extensions": "Installed",
   "none_installed": "No PHP version is installed on this server.",
   "not_complete": "Not complete",
   "not_installed": "Not installed",
+  "missing_extensions": "Not installed",
   "job_waits": "A job waits",
   "installing": "Installing",
   "removing": "Removing",
@@ -69,7 +71,7 @@
   "imagick_risk": "ImageMagick reads hundreds of formats, and security holes are found in it again and again. A site that accepts uploads gives them to it, so add it only if a site needs it.",
   "holes": "Security holes are found in it again and again, so take care if a site accepts uploads.",
   "pdf_unknown": "It is not known whether Ghostscript is on this server. If it is, ImageMagick runs it for the PDF files that visitors upload, and that is one more program with a history of holes.",
-  "reads_pdf": "Ghostscript is installed on this server, and ImageMagick runs it for the PDF files that visitors upload. That is one more program with a history of holes. If nothing else needs it, remove it on the server: sudo apt remove ghostscript",
+  "reads_pdf": "Ghostscript is installed on this server, and ImageMagick runs it for the PDF files that visitors upload. That is one more program with a history of holes. If nothing else needs it, remove it on the server: `sudo apt remove ghostscript`",
   "no_pdf": "It cannot read PDF files here, because that would take Ghostscript, one more program with a history of holes.",
   "maybe_update": "If an update of this version is waiting, it may be installed as well."
 }

@@ -931,7 +931,7 @@ func (s *server) removeException(_ context.Context, site store.Site, _ *networkT
 		lines = []texts.Text{texts.Of("sites_network.ask_remove_but", "site", name, "exception", exception),
 			texts.Point(texts.Of("sites_network.ask_remove_stays", "what", stays)), ends}
 	default:
-		lines = []texts.Text{texts.Of("sites_network.ask_remove", "site", name, "exception", exception), ends}
+		lines = []texts.Text{texts.Of("sites_network.ask_remove", "site", name, "exception", exception), texts.Point(texts.Of("sites_network.ends_there_all"))}
 	}
 	if left := exceptionNames(after); len(left) > 0 {
 		lines = append(lines, texts.Point(texts.Of("sites_network.ask_remove_left", "exceptions", left)))

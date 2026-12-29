@@ -182,7 +182,7 @@ func serverTroubles() []serverTrouble {
 		}, "/server", []string{"Sites were not kept from everything", "When the server started, the unit did not do its work.", "sudo systemctl status simple-panel-guard"}},
 		{"no rules for the network", func(p *serverPanel, _ store.Site) {
 			p.status.NetworkProblem = "the rules for what sites reach in the network could not be brought up to date: no"
-		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "could not be brought up to date: no.", "so a new one is open", "you can hide this", "sudo systemctl status simple-panel-network"}},
+		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "could not be brought up to date: no.", "so that of a new one is open", "you can hide this", "sudo systemctl status simple-panel-network"}},
 		{"closed sites that do not start", func(p *serverPanel, _ store.Site) {
 			p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkInPlace, p.status.NetworkIdle = "the rules are there again, but these closed sites do not start: b.example", true, true, "b.example"
 		}, "/server", []string{"Closed sites do not start", "still do not start: b.example. The logs of each site say why."}},
@@ -191,7 +191,7 @@ func serverTroubles() []serverTrouble {
 		}, "/server", []string{"It is not known whether closed sites wait for their rules", "input/output error. The rules are in place."}},
 		{"no rules for closed sites", func(p *serverPanel, _ store.Site) {
 			p.status.NetworkProblem, p.status.NetworkClosed = "the rules for what sites reach in the network could not be brought up to date: no", true
-		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "All other sites run as usual", "sudo systemctl status simple-panel-network"}},
+		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "Sites whose network is open run as usual", "sudo systemctl status simple-panel-network"}},
 		{"closed sites without their files", func(p *serverPanel, _ store.Site) { p.status.NetworkLoose = "a.example" }, "/server", []string{"Closed sites could start without their rules", "of these closed sites: a.example.", "apply the settings of the site again"}},
 		{"closed sites that have waited", func(p *serverPanel, _ store.Site) { p.status.NetworkWaited = "a.example, b.example" }, "/server", []string{"Closed sites did not start with the server", "does not start: a.example, b.example.", "journalctl --boot --unit=simple-panel-network"}},
 		{"a module", func(p *serverPanel, _ store.Site) {
@@ -381,7 +381,7 @@ func TestTheDashboardWarns(t *testing.T) {
 
 // inTheLists is how the page Server says by itself what it does not repeat as a warning.
 var inTheLists = map[string]string{
-	"service-off": "turned off", "service-replaced": "Replaced by", "service-old-program": "Running, but not updated",
+	"service-off": "turned off", "service-replaced": "Replaced by", "service-old-program": "Running in the old version",
 	"updates-off": "Automatic updates: on, but not for", "updates-held": "Held back:", "files-changed": "Write again",
 }
 

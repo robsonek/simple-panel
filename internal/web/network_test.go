@@ -301,7 +301,7 @@ func TestTheNetworkOfASite(t *testing.T) {
 			t.Errorf("the %s has another colour for an open network: %s", name, res.body)
 		}
 	}
-	wantText(t, "open", page, "Open This site reaches everything on this server and in its private network. So does whoever breaks into it.", "The site keeps the internet, its databases and the websites on this server. The panel has noted nothing else that it has used since", "What else can stop working?", "a mail server on this server")
+	wantText(t, "open", page, "Open This site reaches everything on this server and in its private networks. So does whoever breaks into it.", "The site keeps the internet, its databases and the websites on this server. The panel has noted nothing else that it has used since", "What else can stop working?", "a mail server on this server")
 	if strings.Contains(page.text(), "Allow something else") {
 		t.Error("an open site is offered exceptions")
 	}
@@ -708,7 +708,7 @@ func TestAnOpeningThatHasFailedIsNotOpenYet(t *testing.T) {
 
 // What a question says about an exception is what changes, and not what was asked for.
 func TestWhatASiteReachesWithoutAnException(t *testing.T) {
-	const nothing, ends = "That changes nothing now: the site goes on reaching ", "Ends: each other connection there"
+	const nothing, ends = "That changes nothing now: the site goes on reaching ", "Ends: each connection there"
 	for _, tt := range []struct{ proxy, exception, remove, allow string }{
 		{"", "3306", "except for what needs no exception. Goes on without an exception: its own databases, over TCP at 127.0.0.1. Ends:", "Not needed for: its own databases, over TCP at 127.0.0.1. The site reaches that without an exception. What is new: the other addresses of this server at this port, and UDP."},
 		{"", "53", nothing + "name servers.", ""},

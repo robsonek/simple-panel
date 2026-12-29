@@ -290,7 +290,7 @@ func closingQuestion(state api.FirewallStatus, problem error, list store.Firewal
 		first = append(first, deletesRule(rule), plan.whyNothingCloses(rule, inside))
 	} else if fixed, ok := fixedPortOf(state, rule); ok {
 		against, perhaps := plan.rulesOf(inside, keepsOut)
-		first = append(first, deletesRule(rule), texts.Of("firewall.ask_fixed_against", "purpose", purposeOf(fixed), "rules", append(against, perhaps...)))
+		first = append(first, deletesRule(rule), texts.Of("firewall.ask_fixed_against", "purpose", purposeInText(fixed), "rules", append(against, perhaps...)))
 	} else {
 		var others, perhaps []texts.Text
 		if known {
@@ -326,7 +326,7 @@ func deletesRule(rule api.FirewallRule) texts.Text {
 // whyNothingCloses says why nobody whom a rule is for loses anything if it is deleted.
 func (p firewallPlan) whyNothingCloses(rule api.FirewallRule, inside []reach.Span) texts.Text {
 	if fixed, ok := fixedPortOf(p.Before, rule); ok {
-		return texts.Of("firewall.stays_fixed", "purpose", purposeOf(fixed))
+		return texts.Of("firewall.stays_fixed", "purpose", purposeInText(fixed))
 	}
 	switch {
 	case !p.Before.Installed:

@@ -16,8 +16,8 @@
     "other": "**{n}** more are open. [Change your password](password) to end them."
   },
   "recovery_codes": "Recovery codes",
-  "codes_left": "{number} left",
-  "codes_few": "Only {number} left",
+  "codes_left": {"one": "{n} left", "other": "{n} left"},
+  "codes_few": {"one": "Only {n} left", "other": "Only {n} left"},
   "codes_none": "None left",
   "codes_hint": "each works once, in place of a code from the app",
   "new_codes": "How to get new ones",
