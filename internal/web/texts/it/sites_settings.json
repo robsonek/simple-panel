@@ -15,7 +15,7 @@
   "delete": "Elimina questo sito",
   "delete_what": "Elimina il sito con tutto ciò che contiene, dopo un ultimo backup. La prossima pagina dice tutto ciò che va perso, e che cosa rimane e per quanto tempo.",
   "delete_absent": "Il server non ha questo sito, quindi viene rimosso solo dal pannello. La prossima pagina dice che cosa viene eliminato insieme al sito.",
-  "delete_site": "Eliminazione del sito {site}",
+  "delete_site": "Elimina il sito {site}",
   "confirm": "Per confermare, inserisci {site}",
   "enter": "Inserisci {site}.",
   "enter_to_delete": "Per eliminare questo sito, inserisci {site}.",
