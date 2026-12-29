@@ -112,7 +112,6 @@ func TestALanguageTakesLittleMemory(t *testing.T) {
 		made(one)
 		all = append(all, one)
 	}
-	languages, pages = nil, nil // the files, which are a part of the program otherwise
 	each := (used() - before) / count
 	t.Logf("%d KB for each language", each)
 	if each > most {
