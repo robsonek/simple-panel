@@ -162,7 +162,6 @@
   "gate_hint": "Pelo menos 12 caracteres. Ela não pode ser mostrada depois.",
   "ask_gate": "Isso define a senha antes do painel, com o nome de usuário {user}.",
   "gate_except": "Ela não é pedida a estes endereços",
-  "gate_except_unseen": "Endereços e intervalos como `192.0.2.7`, `198.51.100.0/24` ou `2001:db8::/32`, separados por espaços ou linhas. O painel não vê de onde você vem agora.",
   "gate_not_asked": {"one": "Ela não é pedida a {n} endereço ou intervalo.", "many": "Ela não é pedida a {n} endereços e intervalos.", "other": "Ela não é pedida a {n} endereços e intervalos."},
   "gate_keep_hint": "Pelo menos 12 caracteres. Deixe em branco para manter a atual, que não pode ser mostrada.",
   "ask_gate_except": "A partir destes endereços, a senha antes do painel não é mais pedida a ninguém: {addresses}.",

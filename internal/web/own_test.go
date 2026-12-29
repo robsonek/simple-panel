@@ -14,12 +14,15 @@ import (
 )
 
 // fromNginx sends a request as nginx does, for a visitor from an address that has reached the server at another one.
-func (p *panel) fromNginx(method, path, visitor, at string) *http.Response {
+func (p *panel) fromNginx(method, path, visitor, at string, connection ...string) *http.Response {
 	r := httptest.NewRequestWithContext(p.t.Context(), method, path, nil)
 	r = r.WithContext(contextWithLocalAddr(r.Context(), &net.UnixAddr{Name: "s", Net: "unix"}))
 	r.Header.Set("X-Real-IP", visitor)
 	if at != "" {
 		r.Header.Set(serverAddressHeader, at)
+	}
+	for _, address := range connection {
+		r.Header.Add(connectionHeader, address)
 	}
 	if p.cookie != nil {
 		r.AddCookie(p.cookie)
@@ -82,6 +85,18 @@ func TestNothingOnThisServerReachesThePanel(t *testing.T) {
 	}
 	if asked != 2 {
 		t.Errorf("the agent was asked %d times", asked)
+	}
+	// Through Cloudflare there are two addresses, and neither may be one of this server.
+	for connection, want := range map[string]int{"104.16.0.1": 303, "2606:4700::1": 303, "127.0.0.1": 403, "::1": 403, "198.51.100.7": 403, "::ffff:10.0.0.5": 403, "10.5.77.1": 403, "": 503, "x": 503} {
+		if res := p.fromNginx("GET", "/login", "203.0.113.9", "198.51.100.7", connection); res.StatusCode != want {
+			t.Errorf("a connection from %q: %d, want %d", connection, res.StatusCode, want)
+		}
+	}
+	if res := p.fromNginx("GET", "/login", "10.0.0.5", "198.51.100.7", "104.16.0.1"); res.StatusCode != 403 {
+		t.Errorf("a site that goes through Cloudflare: %d", res.StatusCode)
+	}
+	if res := p.fromNginx("GET", "/login", "203.0.113.9", "198.51.100.7", "104.16.0.1", "104.16.0.1"); res.StatusCode != 503 {
+		t.Errorf("two connections: %d", res.StatusCode)
 	}
 	// Addresses can change, and the last answer counts while there is no new one.
 	own = append(own, "198.51.100.8/32")

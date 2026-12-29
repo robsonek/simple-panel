@@ -158,7 +158,6 @@
   "gate_hint": "At least 12 characters. It cannot be shown later.",
   "ask_gate": "This sets the password in front of the panel, with the user name {user}.",
   "gate_except": "These addresses are not asked for it",
-  "gate_except_unseen": "Addresses and ranges such as `192.0.2.7`, `198.51.100.0/24` or `2001:db8::/32`, separated by spaces or lines. The panel does not see where you come from now.",
   "gate_not_asked": {"one": "{n} address or range is not asked for it.", "other": "{n} addresses and ranges are not asked for it."},
   "gate_keep_hint": "At least 12 characters. Leave it empty to keep the present one, which cannot be shown.",
   "ask_gate_except": "From these addresses, nobody is asked for the password in front of the panel any more: {addresses}.",

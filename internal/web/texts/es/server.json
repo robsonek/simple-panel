@@ -150,7 +150,6 @@
   "gate_hint": "Al menos 12 caracteres. Después no se puede mostrar.",
   "ask_gate": "Esto establece la contraseña antes del panel, con el nombre de usuario {user}.",
   "gate_except": "A estas direcciones no se les pide",
-  "gate_except_unseen": "Direcciones y rangos como `192.0.2.7`, `198.51.100.0/24` o `2001:db8::/32`, separados por espacios o líneas. El panel no ve desde dónde te conectas ahora.",
   "gate_not_asked": {"one": "A {n} dirección o rango no se le pide.", "many": "A {n} direcciones y rangos no se les pide.", "other": "A {n} direcciones y rangos no se les pide."},
   "gate_keep_hint": "Al menos 12 caracteres. Déjala vacía para conservar la actual, que no se puede mostrar.",
   "ask_gate_except": "Desde estas direcciones ya no se pide a nadie la contraseña antes del panel: {addresses}.",
