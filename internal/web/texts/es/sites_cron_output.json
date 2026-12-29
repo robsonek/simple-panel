@@ -1,0 +1,14 @@
+{
+  "back": "Todas las tareas de cron de este sitio",
+  "title": "Salida de la última ejecución",
+  "not_read": "{why} No se pudo leer la salida.",
+  "output_of_last": "Esta es la salida de la última ejecución que se inició.",
+  "truncated": "La tarea escribió más. Solo se conservan los últimos 64 KB.",
+  "nothing": "No consta ninguna salida.",
+  "perhaps_not_last": "No se sabe si esta es la salida de la última ejecución.",
+  "unreadable": "No se sabe si la tarea escribió algo: el servidor no pudo leer su salida.",
+  "nothing_yet": "Aún no consta ninguna salida.",
+  "refreshed": "Esto se actualiza mientras se ejecuta la tarea.",
+  "ended": "La ejecución terminó mientras tanto. [Vuelve a cargar la lista](page) para ver cómo está ahora la tarea.",
+  "reload": "Vuelve a cargar la página para ver más."
+}

@@ -96,7 +96,7 @@
   "changed": "Este sitio cambió mientras tanto, así que no se guardó nada. El formulario de abajo conserva lo que escribiste, con una nota donde el sitio tiene ahora otra cosa. Si lo guardas, reemplaza eso.",
   "changed_password": "Este sitio cambió mientras tanto, así que no se guardó nada. Escribe la contraseña de nuevo.",
   "busy_password": "Una operación de este sitio aún no ha terminado, así que no se guardó nada. Envía el formulario de nuevo cuando termine. Escribe la contraseña de nuevo.",
-  "not_hashed": "El agente del servidor no pudo cifrar la contraseña, así que no se cambió nada. Escríbela de nuevo en un momento.",
+  "not_hashed": "El agente del servidor no pudo calcular el hash de la contraseña, así que no se cambió nada. Escríbela de nuevo en un momento.",
   "no_password": "Este sitio no tiene contraseña.",
   "ask_change": "Esto cambia quién entra en {site} y adónde se lleva a sus visitantes:",
   "ask_also": "El formulario cambia también:",
