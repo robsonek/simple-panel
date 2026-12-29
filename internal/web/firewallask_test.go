@@ -40,6 +40,12 @@ func ruled(t *testing.T, texts ...string) api.FirewallStatus {
 	return state
 }
 
+// withSSH has SSH listen at port 3000, which the setup has opened to everybody. Its rule is not in the answer of the agent.
+func withSSH(state api.FirewallStatus) api.FirewallStatus {
+	state.Fixed = []api.FixedPort{{Port: "3000", Proto: "tcp", Purpose: "SSH", Open: true}}
+	return state
+}
+
 // The question before a port is closed is wrong at the worst moment if it says that a port stays open which closes for whoever
 // reads it.
 func TestTheQuestionBeforeAPortIsClosedSaysWhoIsShutOut(t *testing.T) {
@@ -59,12 +65,15 @@ func TestTheQuestionBeforeAPortIsClosedSaysWhoIsShutOut(t *testing.T) {
 		"a network that is let in": {ruled(t, mine, "allow from 10.0.0.0/8"), listed(), everybody, []string{closes + ", except whom another rule lets in: ufw allow from 10.0.0.0/8."}, true},
 		"the VPN itself": {ruled(t, "+allow 51820/udp", "allow in on wg0"), listed(), vpn,
 			[]string{"This closes port 51820/udp to everybody. It is not certain whether another rule still lets somebody in: ufw allow in on wg0."}, true},
-		"an interface and a range":       {ruled(t, mine, "allow in on wg0", "allow 2990:3010/tcp"), listed(), everybody, []string{"The port stays open to them, because of another rule: ufw allow 2990:3010/tcp."}, false},
-		"one half":                       {ruled(t, mine, "allow 2990:3010/tcp"), listed(), everybody, []string{closes + ", except whom another rule lets in: ufw allow 2990:3010/tcp (only for IPv4)."}, true},
-		"the other address stays":        {ruled(t, ofOne, ofOther), listed(other), one, []string{"This closes port 3000/tcp to 192.0.2.7. "}, true},
-		"the job opens it again":         {ruled(t, ofOne), listed(everybody), one, []string{"The port stays open to them, because of another rule: 3000/tcp to everybody.", "gets them as well: 3000/tcp to everybody."}, false},
-		"the job brings back the rest":   {ruled(t, mine), listed(other), everybody, []string{closes + ", except whom another rule lets in: 3000/tcp to 192.0.2.8.", "gets them as well: 3000/tcp to 192.0.2.8."}, true},
-		"half a rule of the list":        {ruled(t, "+allow 3000/tcp", ofOne), listed(everybody), one, []string{"The port stays open to them, because of another rule: 3000/tcp to everybody."}, false},
+		"an interface and a range":     {ruled(t, mine, "allow in on wg0", "allow 2990:3010/tcp"), listed(), everybody, []string{"The port stays open to them, because of another rule: ufw allow 2990:3010/tcp."}, false},
+		"one half":                     {ruled(t, mine, "allow 2990:3010/tcp"), listed(), everybody, []string{closes + ", except whom another rule lets in: ufw allow 2990:3010/tcp (only for IPv4)."}, true},
+		"the other address stays":      {ruled(t, ofOne, ofOther), listed(other), one, []string{"This closes port 3000/tcp to 192.0.2.7. "}, true},
+		"the job opens it again":       {ruled(t, ofOne), listed(everybody), one, []string{"The port stays open to them, because of another rule: 3000/tcp to everybody.", "gets them as well: 3000/tcp to everybody."}, false},
+		"the job brings back the rest": {ruled(t, mine), listed(other), everybody, []string{closes + ", except whom another rule lets in: 3000/tcp to 192.0.2.8.", "gets them as well: 3000/tcp to 192.0.2.8."}, true},
+		"half a rule of the list":      {ruled(t, "+allow 3000/tcp", ofOne), listed(everybody), one, []string{"The port stays open to them, because of another rule: 3000/tcp to everybody."}, false},
+		"used by SSH now":              {withSSH(ruled(t, ofOne)), listed(), one, []string{"This deletes the rule of the panel that opens port 3000/tcp to 192.0.2.7. The port stays as it is, because this server itself uses it (SSH)."}, false},
+		"before a limit": {ruled(t, ofOne, "limit 2990:3010/tcp"), listed(), one,
+			[]string{"The port stays open to them, because of another rule: ufw limit 2990:3010/tcp.", "Some get in less often afterwards, because another rule limits how often one can connect: ufw limit 2990:3010/tcp."}, false},
 		"changed to deny":                {ruled(t, "+deny 3000/tcp"), listed(), everybody, []string{"Somebody has changed that rule on the server, so that it lets nobody in. It stays there"}, false},
 		"changed to deny, before others": {ruled(t, "+deny 3000/tcp", "allow 2990:3010/tcp"), listed(), everybody, []string{"so this changes nothing about who gets in."}, false},
 		"closed already":                 {ruled(t, "deny 3000", mine), listed(), everybody, []string{"Another rule keeps the port closed to them already: ufw deny 3000."}, false},
@@ -87,6 +96,17 @@ func TestTheQuestionBeforeAPortIsClosedSaysWhoIsShutOut(t *testing.T) {
 		if strings.Contains(got, saysLockout) != tt.loses || strings.Contains(got, "This closes") != tt.loses {
 			t.Errorf("%s: %q", name, got)
 		}
+	}
+	// It is not certain where the rule of the setup stands, so one that keeps the address out may count once that of the panel is gone.
+	got := closingQuestion(withSSH(ruled(t, ofOne, "deny from 192.0.2.0/24")), nil, listed(), *one)
+	if !strings.Contains(got, "that opens port 3000/tcp to 192.0.2.7. This server itself uses the port (SSH), but another rule may keep somebody out then: ufw deny from 192.0.2.0/24.") || !strings.Contains(got, saysLockout) {
+		t.Errorf("a port of SSH with a rule against the address: %s", got)
+	}
+	// Such a port that goes along is no way in that is lost.
+	along := listed()
+	along.Closing = []api.FirewallRule{*one}
+	if got := applyQuestion(withSSH(ruled(t, ofOne)), nil, along); strings.Contains(got, saysLockout) || !strings.Contains(got, "this does it as well: 3000/tcp to 192.0.2.7.") {
+		t.Errorf("a port of SSH along: %s", got)
 	}
 	// While the change that brings a rule waits, nobody can say that it is not there.
 	waiting := listed()
@@ -117,6 +137,7 @@ func TestTheQuestionsBeforeRulesAreAddedOrApplied(t *testing.T) {
 		"open, others too":        {open1(ruled(t, "allow 2990:3010/tcp"), nil, listed()), []string{"to 192.0.2.7. Others get in there as well, because of another rule: ufw allow 2990:3010/tcp."}, []string{saysNoOther}},
 		"open, others perhaps":    {open1(ruled(t, "allow in on wg0"), nil, listed()), []string{"It is not certain whether others get in there as well, because of another rule: ufw allow in on wg0."}, []string{saysNoOther}},
 		"open, a deny is no way":  {open1(ruled(t, "deny 3000:3001/udp", "deny from 10.0.0.0/8"), nil, listed()), []string{saysNoOther}, []string{"Others", "others"}},
+		"open, behind a limit":    {open1(ruled(t, "limit 2990:3010/tcp"), nil, listed()), []string{"Another rule limits how often one can connect there: ufw limit 2990:3010/tcp."}, []string{saysNoOther, "less often"}},
 		"open, policy not known":  {open1(odd, nil, listed()), []string{"This opens port 3000/tcp to 192.0.2.7. ", "It is not certain what the firewall does with connections"}, []string{saysNoOther}},
 		"open, no answer":         {open1(none, silent, listed()), []string{"This opens port 3000/tcp to 192.0.2.7. ", "Rules of your list that the server lacks come with it."}, []string{saysNoOther, saysLockout}},
 		"open, and one goes":      {open1(ruled(t, "+allow 3005/tcp"), nil, closing), []string{"this does it as well: 3005/tcp to everybody.", saysLockout}, nil},
@@ -143,15 +164,23 @@ func TestTheQuestionsBeforeRulesAreAddedOrApplied(t *testing.T) {
 	}
 }
 
-// connects looks up one connection in the rules, as the kernel does. The interface is what a rule of the panel cannot know.
 func connects(state api.FirewallStatus, port api.FirewallRule, from netip.Addr, on string) bool {
+	return decides(state, port, from, on) != "deny"
+}
+
+// decides looks up one connection in the rules, as the kernel does, and returns "allow", "limit" or "deny". The interface is what a
+// rule of the panel cannot know. A port of the server itself has a rule of the setup behind all others.
+func decides(state api.FirewallStatus, port api.FirewallRule, from netip.Addr, on string) string {
 	if !state.Installed || !state.Active {
-		return true
+		return "allow"
 	}
 	if from.Is6() && !state.IPv6 {
-		return false
+		return "deny"
 	}
 	first, action := 0, map[string]string{"deny": "deny", "reject": "deny"}[state.Incoming]
+	if _, ok := fixedPortOf(state, port); ok {
+		action = "allow"
+	}
 	for _, e := range state.Rules {
 		about := e.Match
 		if about == nil {
@@ -171,7 +200,13 @@ func connects(state api.FirewallStatus, port api.FirewallRule, from netip.Addr, 
 		}
 		first, action = place, e.Action
 	}
-	return action == "" || action == "allow" || action == "limit"
+	switch action {
+	case "reject":
+		return "deny"
+	case "":
+		return "allow"
+	}
+	return action
 }
 
 // Whatever the rules are: if somebody gets in now and not afterwards, the question warns of that, and what it says about the
@@ -211,6 +246,9 @@ func TestRandomQuestionsAboutPortsAreTrue(t *testing.T) {
 			}
 		}
 		state.IPv6, state.Active, state.Incoming = random.IntN(5) > 0, random.IntN(10) > 0, one("deny", "deny", "deny", "reject", "allow")
+		if random.IntN(4) == 0 { // SSH has moved to a port of the list
+			state.Fixed = []api.FixedPort{{Port: "3001", Proto: "tcp", Purpose: "SSH", Open: true}}
+		}
 		list := listed()
 		for _, rule := range ports {
 			switch random.IntN(4) {
@@ -234,6 +272,12 @@ func TestRandomQuestionsAboutPortsAreTrue(t *testing.T) {
 					for _, on := range []string{"eth0", "wg0"} {
 						before, after := connects(state, *port, from, on), connects(plan.After, *port, from, on)
 						lost = lost || before && !after
+						if decides(state, *port, from, on) == "allow" && decides(plan.After, *port, from, on) == "limit" && !strings.Contains(question, "limits how often one can connect") {
+							t.Errorf("%s: %s over %s gets in less often, and nobody says it", what, from, on)
+						}
+						if _, fixed := fixedPortOf(state, *port); fixed && !strings.Contains(question, "may keep somebody out then") && deletes != nil && deletes.Port == port.Port && strings.Contains(question, "This closes") {
+							t.Errorf("%s: a port of the server itself is not closed", what)
+						}
 						if subject == nil || subject.Port != port.Port {
 							continue
 						}
@@ -243,7 +287,7 @@ func TestRandomQuestionsAboutPortsAreTrue(t *testing.T) {
 							t.Errorf("%s: %s over %s gets in as well", what, from, on)
 						case inside && !after && strings.Contains(question, "The port stays open"):
 							t.Errorf("%s: it does not stay open to %s over %s", what, from, on)
-						case inside && before && !after && strings.Contains(question, "This deletes the rule"):
+						case inside && before && !after && strings.Contains(question, "This deletes the rule") && !strings.Contains(question, "may keep somebody out then"):
 							t.Errorf("%s: it closes for %s over %s", what, from, on)
 						case inside && !after && adds != nil && !strings.Contains(question, "keeps the port closed") && !strings.Contains(question, "stays out: ") && !(from.Is6() && !state.IPv6) && len(plan.Refused) == 0:
 							t.Errorf("%s: %s over %s does not get in", what, from, on)

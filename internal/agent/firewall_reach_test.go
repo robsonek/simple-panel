@@ -46,7 +46,7 @@ func TestRandomChangesOfTheFirewallDoWhatThePanelSays(t *testing.T) {
 			if r.From != nil { // as ufw prints it
 				text = args[0] + " from " + ufwSource(*r.From) + " to any port " + r.Port.String() + " proto tcp"
 			}
-			text = one(text, text, text, one("allow", "deny", "limit")+" "+one("3000", "3000:3001/tcp", "in on wg0", "from 192.0.2.0/25", "from 10.0.0.0/8 to any port 3000", "in on eth0 to any port 3001 proto tcp", "out 3000", "3000/udp"))
+			text = one(text, text, text, one("allow", "deny", "limit")+" "+one("3000", "3000:3001/tcp", "in on wg0", "from 192.0.2.0/25", "from 192.0.2.0/25", "from 192.0.2.0/24 to any port 2222", "from 10.0.0.0/8 to any port 3000", "in on eth0 to any port 3001 proto tcp", "out 3000", "3000/udp"))
 			about := strings.Join(strings.Fields(text)[1:], " ")
 			if have[strings.TrimPrefix(about, "log ")] {
 				continue // ufw has one rule about the same connections
@@ -77,6 +77,17 @@ func TestRandomChangesOfTheFirewallDoWhatThePanelSays(t *testing.T) {
 			}
 			return last(a) - last(b)
 		})
+		// With the rules of the setup, which the answer leaves out.
+		whole := func() api.FirewallStatus {
+			state := s.present()
+			rules, err := s.ufwRules(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			state.Rules = rules.Entries()
+			return state
+		}
+		wholeBefore := whole()
 		before, wanted, remove := s.present(), some(20), some(40)
 		remove = slices.DeleteFunc(remove, func(r api.FirewallRule) bool { return slices.ContainsFunc(wanted, r.Same) })
 		rules := slices.Clone(s.rules)
@@ -96,6 +107,19 @@ func TestRandomChangesOfTheFirewallDoWhatThePanelSays(t *testing.T) {
 		after := s.present()
 		// The rules of a port of the server itself are not in the answer. Whatever lets somebody in there stays.
 		managed := func(r api.FirewallRule) bool { return s.sshPorts != newFirewallPorts && r.Port.String() == "2222" }
+		for _, r := range mine {
+			if !managed(r) {
+				continue
+			}
+			for _, span := range reach.Compare(wholeBefore, whole(), r) {
+				told := slices.ContainsFunc(reach.Compare(before, said, api.FirewallRule{Port: r.Port, Proto: r.Proto}), func(other reach.Span) bool {
+					return other.Loses() && other.First == span.First
+				})
+				if span.Loses() && !told { // the panel cannot say it, as it does not see the rule of the setup
+					t.Errorf("port %s of the server itself is closed for %s: %03b, then %03b", r.Port, span.First, span.Before, span.After)
+				}
+			}
+		}
 		for _, e := range before.Rules {
 			if e.Own && e.Rule != nil && e.Opens() && managed(*e.Rule) {
 				there := slices.ContainsFunc(s.stored().Rules, func(line string) bool {

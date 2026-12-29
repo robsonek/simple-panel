@@ -1,7 +1,9 @@
 // Package reach works out who reaches a port of the server, before and after a change of the rules of the panel. Whoever is asked
 // whether he means such a change has to read what it does, so nothing here is taken for certain that is not.
 //
-// It knows what api.FirewallStatus has: the rules of ufw and what happens without one. What passes ufw by is not in it, such as
+// It knows what api.FirewallStatus has: the rules of ufw and what happens without one. The rules of the setup for the ports of the
+// server itself are not in it, only that such a port is open to everybody. As nobody knows where such a rule stands, it is taken for
+// the last one, so a rule that keeps somebody out counts before it. What passes ufw by is not in it, such as
 // the ports of containers.
 package reach
 
@@ -11,6 +13,7 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/robsonek/simple-panel/internal/api"
 )
@@ -35,7 +38,8 @@ type Span struct {
 	// Against are those that can keep them out afterwards.
 	Against []int
 
-	same bool // the same rules decide, so it stays as it is, whatever that is
+	// same is true if the same rules decide, so it stays as it is, whatever that is. For sameWay they may have another limit.
+	same, sameWay bool
 }
 
 // GetsIn reports whether they get in afterwards for certain, and StaysOut the opposite.
@@ -43,10 +47,13 @@ func (s Span) GetsIn() bool   { return s.After&Out == 0 }
 func (s Span) StaysOut() bool { return s.After == Out }
 
 // Loses reports whether somebody there may get in now and not afterwards.
-func (s Span) Loses() bool { return !s.same && s.Before != Out && s.After&Out != 0 }
+func (s Span) Loses() bool { return !s.sameWay && s.Before != Out && s.After&Out != 0 }
 
 // Gains reports whether somebody there may not get in now, and may afterwards.
-func (s Span) Gains() bool { return !s.same && s.Before&Out != 0 && s.After != Out }
+func (s Span) Gains() bool { return !s.sameWay && s.Before&Out != 0 && s.After != Out }
+
+// Slows reports whether somebody there may get in as often as he likes now, and only so often afterwards.
+func (s Span) Slows() bool { return !s.same && s.Before&In != 0 && s.After&Limited != 0 }
 
 // Within reports whether a rule is for them.
 func (s Span) Within(r api.FirewallRule) bool { return r.From == nil || r.From.Contains(s.First) }
@@ -58,7 +65,8 @@ func Compare(before, after api.FirewallStatus, port api.FirewallRule) []Span {
 	for _, ipv6 := range []bool{false, true} {
 		for _, first := range cuts(ipv6, port, before.Rules, after.Rules) {
 			was, is := decide(before, port, ipv6, first), decide(after, port, ipv6, first)
-			spans = append(spans, Span{IPv6: ipv6, First: first, Before: was.can, After: is.can, By: is.by, Against: is.against, same: was.trace == is.trace})
+			spans = append(spans, Span{IPv6: ipv6, First: first, Before: was.can, After: is.can, By: is.by, Against: is.against, same: was.trace == is.trace,
+				sameWay: strings.ReplaceAll(was.trace, "limit ", "allow ") == strings.ReplaceAll(is.trace, "limit ", "allow ")})
 		}
 	}
 	return spans
@@ -146,7 +154,11 @@ func decide(state api.FirewallStatus, port api.FirewallRule, ipv6 bool, from net
 			return is // the first one counts
 		}
 	}
-	switch state.Incoming {
+	incoming := state.Incoming
+	if slices.ContainsFunc(state.Fixed, func(f api.FixedPort) bool { return f.Is(port) && f.Open }) {
+		incoming = "allow"
+	}
+	switch incoming {
 	case "deny", "reject":
 		is.can |= Out
 	case "allow":
@@ -154,7 +166,7 @@ func decide(state api.FirewallStatus, port api.FirewallRule, ipv6 bool, from net
 	default:
 		is.can |= In | Out
 	}
-	is.trace += state.Incoming
+	is.trace += incoming
 	return is
 }
 

@@ -179,5 +179,8 @@
   "ask_not_for": "But whom another rule keeps out stays out: {rules}.",
   "extra_closes": "Somebody has changed this rule on the server, so that it lets nobody in. The panel leaves it alone.",
   "open_without_rule": "No rule opens it to everybody. If the firewall closed what no rule is about, not everybody would get in: `sudo simple-panel setup` opens it first.",
-  "waits_closes": "It takes away: {ports}."
+  "waits_closes": "It takes away: {ports}.",
+  "ask_fixed_against": "This server itself uses the port ({purpose}), but another rule may keep somebody out then: {rules}.",
+  "ask_slower": "Some get in less often afterwards, because another rule limits how often one can connect: {rules}.",
+  "ask_open_limited": "Another rule limits how often one can connect there: {rules}."
 }
