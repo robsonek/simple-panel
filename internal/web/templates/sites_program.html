@@ -3,58 +3,74 @@
 {{template "site-header" .}}
 {{$tab := .Tab -}}
 {{$program := .Tab.Program -}}
-<p class="back"><a href="/sites/{{.ID}}/programs">All programs of this site</a></p>
+<p class="back"><a href="/sites/{{.ID}}/programs">{{text "sites_program.all"}}</a></p>
 {{template "programs-state" .}}
 <section class="card form-card mb-3" aria-labelledby="program-title">
   <div class="card-body">
-    <h2 id="program-title">Program {{$program.Name}}{{if $program.Unlisted}}, only on the server{{end}}</h2>
-    <code class="cron-command">{{$program.Shown}}</code>
-    {{if $program.Going}}<p>{{if $tab.Pending}}It is being deleted.{{else}}It was to be deleted, but that has not worked, so it may go on running. Delete it again.{{end}}</p>
-    {{- else if $program.Unlisted}}<p>The panel does not list this program, for example because the panel was installed again. Take it over below to change it here, or delete it.</p>{{end}}
-    {{with $program.Differs}}<div class="alert alert-warning multiline" role="status">{{.}}
-The form below has those of the server, and saving keeps them. &quot;Apply all programs again&quot; brings back those of the panel.</div>{{end}}
-    {{if $program.Halfway}}{{template "alert" (args "kind" "warning" "text" $program.Unfinished)}}{{end}}
-    {{template "program-facts" $program.Facts}}
-    {{if $program.CanRestart -}}
-    <form class="mt-3" method="post" action="{{$program.Path}}/restart">
-      <fieldset{{if $tab.Closed}} disabled{{end}}>
-        <input type="hidden" name="programs_version" value="{{$tab.Version}}">
-        <button class="btn">Restart</button>
-      </fieldset>
-    </form>
-    {{- end}}
+    <h2 id="program-title">{{if $program.Unlisted}}{{text "sites_program.title_unlisted" "name" $program.Name}}{{else}}{{text "sites_program.title" "name" $program.Name}}{{end}}</h2>
+    <div>
+      <code class="cron-command">{{$program.Shown}}</code>
+      {{template "program-facts" $program.Facts}}
+      {{template "program-differs" $program}}
+      {{if $program.Differs}}<div>{{text "sites_program.differs_form"}}</div>{{end}}
+      {{if $program.Going}}<div>{{if $tab.Pending}}{{text "sites_programs.being_deleted"}}{{else}}{{text "sites_program.not_deleted"}}{{end}}</div>
+      {{- else if $program.Unlisted}}<div>{{text "sites_program.unlisted"}}</div>{{end}}
+      {{if $program.CanRestart -}}
+      <form class="mt-3" method="post" action="{{$program.Path}}/restart">
+        <fieldset{{if $tab.Closed}} disabled{{end}}>
+          <input type="hidden" name="programs_version" value="{{$tab.Version}}">
+          <button class="btn">{{text "sites_program.restart"}}</button>
+        </fieldset>
+      </form>
+      {{- end}}
+    </div>
   </div>
+</section>
+<section class="card form-card mb-3" aria-labelledby="output-title">
   <div class="card-body">
-    <h2 id="output-title">Output</h2>
+    <h2 id="output-title">{{text "sites_program.output"}}</h2>
     {{if $program.OnServer -}}
     {{template "log-live" (args "refresh" $tab.Refresh "view" $tab.Log)}}
-    <p class="form-hint mt-3 mb-0">The newest line is the last one. The server keeps the last 10 to 20 MB in <code>{{$tab.File}}</code>. The user of this site can read it over <a href="/sites/{{.ID}}/ssh">SFTP</a>.</p>
+    <p class="form-hint mt-3 mb-0">{{text "sites_program.output_file" "file" $tab.File "ssh" (printf "/sites/%d/ssh" .ID)}}</p>
     {{- else -}}
-    <p class="mb-0">{{if $tab.Unknown}}It could not be read.{{else}}There is none, because the server does not have this program.{{end}}</p>
+    <p class="mb-0">{{if $tab.Unknown}}{{text "sites_program.output_unknown"}}{{else}}{{text "sites_program.output_none"}}{{end}}</p>
     {{- end}}
   </div>
 </section>
-<div class="card form-card">
-  {{if not (and $program.Unlisted $program.Going) -}}
-  <form class="card-body" method="post" action="{{$program.Path}}">
-    <h2>Settings</h2>
-    <fieldset{{if $tab.Closed}} disabled{{end}}>
-      <input type="hidden" name="programs_version" value="{{$tab.Version}}">
-      {{template "program-fields" $tab.Form}}
-      <p>If this starts a command that does not run now, you confirm the next step with a code. A program that runs may first finish what it is doing.</p>
-      <div><button class="btn btn-primary">{{if $program.Unlisted}}Take over{{else}}Save{{end}}</button></div>
-    </fieldset>
-  </form>
-  {{- end}}
-  <form class="card-body" method="post" action="{{$program.Path}}/delete">
-    <h2>Delete</h2>
-    <fieldset{{if $tab.Closed}} disabled{{end}}>
-      <input type="hidden" name="programs_version" value="{{$tab.Version}}">
-      <p>The program is stopped and goes with its log. You confirm this with a code.</p>
-      <div><button class="btn">Delete</button></div>
-    </fieldset>
-  </form>
-</div>
+<section class="card form-card" aria-labelledby="change-title">
+  <div class="card-body">
+    <h2 id="change-title">{{text "sites_program.change"}}</h2>
+    <ul class="rows">
+      {{if not (and $program.Unlisted $program.Going) -}}
+      <li id="settings">
+        <details class="fold-row"{{if $tab.Unfolded}} open{{end}}>
+          <summary><span class="row-line"><span>{{text "sites_program.settings"}}</span> <span class="fact">{{if $program.Enabled}}{{text "sites_program.settings_on" "n" $program.StopMinutes}}{{else}}{{text "sites_program.settings_off" "n" $program.StopMinutes}}{{end}}</span> <span class="btn btn-sm">{{if $program.Unlisted}}{{text "sites_program.take_over"}}{{else}}{{text "sites_program.change"}}{{end}}</span></span></summary>
+          <form method="post" action="{{$program.Path}}">
+            <fieldset{{if $tab.Closed}} disabled{{end}}>
+              <input type="hidden" name="programs_version" value="{{$tab.Version}}">
+              {{template "program-fields" $tab.Form}}
+              <p>{{text "sites_program.save_hint"}}</p>
+              <button class="btn btn-primary">{{if $program.Unlisted}}{{text "sites_program.take_over"}}{{else}}{{text "sites_program.save"}}{{end}}</button>
+            </fieldset>
+          </form>
+        </details>
+      </li>
+      {{- end}}
+      <li>
+        <div class="row-line">
+          <span>{{text "sites_program.delete"}}</span>
+          <span class="fact">{{text "sites_program.delete_what"}}</span>
+          <form method="post" action="{{$program.Path}}/delete">
+            <fieldset{{if $tab.Closed}} disabled{{end}}>
+              <input type="hidden" name="programs_version" value="{{$tab.Version}}">
+              <button class="btn btn-sm">{{text "sites_program.delete"}}<span class="visually-hidden">: {{$program.Name}}</span></button>
+            </fieldset>
+          </form>
+        </div>
+      </li>
+    </ul>
+  </div>
+</section>
 {{- end}}
 {{- end}}
 

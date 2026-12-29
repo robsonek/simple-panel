@@ -553,8 +553,10 @@ func (h *health) aboutFirewall() {
 		add("firewall-off", "This server has no firewall")
 	case !h.Firewall.Active:
 		add("firewall-off", "The firewall is off")
-	case h.Firewall.Incoming == "allow":
+	case letsInAll(*h.Firewall):
 		add("firewall-open", "The firewall lets in whatever no rule is about")
+	case !isFirewallOn(*h.Firewall):
+		h.cannotCheck("what the firewall does with connections that no rule is about", "It gives an answer that the panel does not know. Look at the output of ufw status verbose on the server.", "firewall-open")
 	}
 	if !h.Firewall.Installed || !h.Firewall.Active {
 		h.skip("", "what the firewall lets in", "There is none, or it is off.", "firewall-open")

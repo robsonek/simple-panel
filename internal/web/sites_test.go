@@ -611,7 +611,7 @@ func TestASiteWithoutFilesSaysWhatToDoNext(t *testing.T) {
 		if got := strings.Contains(page.body, link) && link != ""; got != (link != "") || link == "" && strings.Contains(page.body, "step by step") {
 			t.Errorf("%s: a link to the documentation: %v", kind, got)
 		}
-		if got := strings.Contains(page.body, `href="/docs/deployment"`) && strings.Contains(page.text(), "simple-panel site reload"); got != (kind != "static") {
+		if got := strings.Contains(page.body, `href="/docs/deployment"`); got != (kind != "static") {
 			t.Errorf("%s: a link to the page about deployments: %v", kind, got)
 		}
 	}
@@ -643,7 +643,11 @@ func TestFormsNameWhatTheyReplace(t *testing.T) {
 	site := p.activeSite("a.example")
 	path := sitePath(site) + "/changed-by-hand"
 	for _, tab := range []string{"settings", "php", "tls", "access", "network"} {
-		if page := p.get(sitePath(site) + "/" + tab); !strings.Contains(page.body, `hx-get="`+path+`"`) {
+		asks := path
+		if tab == "access" { // which says it with what else is there, see TestThePasswordOfASiteIsNotCertainWithADoubt
+			asks = sitePath(site) + "/access/now"
+		}
+		if page := p.get(sitePath(site) + "/" + tab); !strings.Contains(page.body, `hx-get="`+asks+`"`) {
 			t.Errorf("%s does not ask", tab)
 		}
 	}

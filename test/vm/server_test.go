@@ -20,6 +20,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 // ownRebootFile tells run.sh that the test restarts the server itself.
@@ -475,7 +476,7 @@ func offer(t *testing.T, packages ...offered) {
 			control += "Depends: " + o.depends + "\n"
 		}
 		if err := errors.Join(os.MkdirAll(dir+"/DEBIAN", 0o755), os.Chmod(dir, 0o755), os.WriteFile(dir+"/DEBIAN/control", []byte(control), 0o644),
-			os.WriteFile(dir+"/DEBIAN/preinst", []byte("#!/bin/sh\n"+o.preinst), 0o755)); err != nil {
+			sysruntest.WriteProgram(dir+"/DEBIAN/preinst", []byte("#!/bin/sh\n"+o.preinst), 0o755)); err != nil {
 			t.Fatal(err)
 		}
 		output(t, "/usr/bin/dpkg-deb", "--root-owner-group", "--build", dir, twoDir+"/"+deb)

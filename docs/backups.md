@@ -62,6 +62,8 @@ Under **State**, each place has a word that says how it is. If several are true,
 
 **Recovery key**, further down, has the command that shows the key as long as the server works, in case nobody has written it down.
 
+The tab **Backups** of a site says the same for that site alone: **Saved** means that its last backup in a place has everything and is recent, and that the last backup of everything did not leave it out.
+
 ### When a backup fails
 
 The **Dashboard** tells apart whether a place has failed or single sites, and [the mails](notifications.md) do as well:

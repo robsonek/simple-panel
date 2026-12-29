@@ -1,6 +1,10 @@
 {
   "agent_could_not_check": "The server agent could not check this. The reason is in the log of the panel.",
   "agent_not_reached": "The panel cannot reach its agent, the service that manages this server.",
+  "also_opens": "Nothing was done yet, because this also opens something else, or it is not known whether it does. Read below what that is.",
+  "also_opens_again": "If you want that as well, fill in what is empty again, with a new code.",
+  "authentication_code": "Authentication code",
+  "code_hint": "From your authenticator app, or one of your recovery codes. Each code works once, and a new one comes every 30 seconds.",
   "copy_command": "Copy the command",
   "kind_php": "PHP application",
   "kind_proxy": "Reverse proxy",

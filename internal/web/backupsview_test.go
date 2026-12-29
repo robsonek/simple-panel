@@ -779,6 +779,246 @@ func TestTheBackupsPageInAnotherLanguage(t *testing.T) {
 	look("a mistake without an answer", p.post("/backups/schedule", "hours", "5"))
 }
 
+// "Saved" on the tab of a site takes as much as "In order" on the page Backups.
+func TestASiteIsNotSavedBecauseSomethingIsMissing(t *testing.T) {
+	p := newBackupPanel(t)
+	path := sitePath(p.activeSite("a.example")) + "/backups"
+	const calm = "Remote Saved Its last backup there is from 23 Dec 2026, 02:01 UTC ."
+	of := reflect.TypeFor[api.BackupSite]()
+	state := func(change func(at *api.BackupPlace)) response {
+		at := api.BackupPlace{Name: api.BackupRemote, LastRun: timeOfTests, Keep: api.BackupKeep{Days: 14}, Site: &api.BackupSite{Domain: domain("a.example"), LastSuccess: timeOfTests.Add(-8 * time.Hour)}}
+		change(&at)
+		p.change(func() { p.list.Places[1] = at })
+		return p.get(path)
+	}
+	wantText(t, "all is well", state(func(*api.BackupPlace) {}), calm)
+	bad := map[string]struct {
+		change func(at *api.BackupPlace)
+		says   string
+	}{
+		"LastSuccess":                {func(at *api.BackupPlace) { at.Site.LastSuccess = timeOfTests.Add(-49 * time.Hour) }, "Remote Too old There is no recent one of it there. Its last backup there is from 21 Dec 2026, 09:01 UTC ."},
+		"LastSaved":                  {func(at *api.BackupPlace) { at.Site.LastSaved = timeOfTests.Add(time.Hour) }, "Remote Time not certain"},
+		"Error":                      {func(at *api.BackupPlace) { at.Site.Error, at.Site.LastSuccess = "too slow", time.Time{} }, "Remote Failed too slow. There is no backup of it there."},
+		"Lacks":                      {func(at *api.BackupPlace) { at.Site.Error, at.Site.Lacks = "shop is gone", []string{"shop"} }, "Remote Lacks a database shop is gone. Its last backup there, which has everything else, is from"},
+		"Note":                       {func(at *api.BackupPlace) { at.Site.Note = "2 files" }, "Remote Lacks files 2 files. Its last backup"},
+		"no record":                  {func(at *api.BackupPlace) { at.Site = nil }, "Remote No backup yet"},
+		"LastBegan":                  {func(at *api.BackupPlace) { at.LastBegan = timeOfTests.Add(-7 * time.Hour) }, "Remote Left out The last backup of everything left it out"},
+		"nothing":                    {func(at *api.BackupPlace) { at.Own = &api.PlaceItself{Error: "no route", Whole: true} }, "Remote Failed The last backup of everything could save nothing there: no route. Its last backup"},
+		"CutOffUnknown":              {func(at *api.BackupPlace) { at.CutOffUnknown = true }, "Remote Not known Whether the last backup of everything was cut off is not known."},
+		"cut off, at a time to come": {func(at *api.BackupPlace) { at.CutOff = timeOfTests.Add(time.Hour) }, "Remote Time not certain The backup of everything that began at 23 Dec 2026, 11:01 UTC was cut off, for example because the server was restarted. Its last backup there is from 23 Dec 2026, 02:01 UTC . How long"},
+		"created later":              {func(at *api.BackupPlace) { at.Site, at.CutOff = nil, timeOfTests.Add(-time.Hour) }, "Remote No backup yet The backup of everything that began at 23 Dec 2026, 09:01 UTC was cut off, for example"},
+		"before 0.5":                 {func(at *api.BackupPlace) { at.Error = "no route" }, "Remote Not known The last backup of everything did not succeed there: no route. Its last backup"},
+		"closed, before 0.5":         {func(at *api.BackupPlace) { at.Error, at.Site.Error = "a.example: a table", "a table" }, "Remote Failed a table. Its last backup"},
+		"cut off":                    {func(at *api.BackupPlace) { at.CutOff = timeOfTests.Add(-time.Hour) }, "Remote Cut off The backup of everything that began at 23 Dec 2026, 09:01 UTC was cut off before this site was saved. Its last"},
+		"a check":                    {func(at *api.BackupPlace) { at.CheckError = "x" }, "Remote Maybe damaged"},
+	}
+	red := []string{"nothing", "a check"} // as on the page Backups: it is so for the whole place
+	for name, tt := range bad {
+		page := state(tt.change)
+		wantText(t, name, page, tt.says)
+		if slices.Contains(red, name) != strings.Contains(page.body, "status-red") {
+			t.Errorf("%s: the colour: %s", name, page.body)
+		}
+		if strings.Contains(page.text(), "Remote Saved") {
+			t.Errorf("%s: it is called saved", name)
+		}
+	}
+	for field := range of.Fields() {
+		if _, ok := bad[field.Name]; !ok && !slices.Contains([]string{"Domain", "OfRun", "Newest"}, field.Name) { // see doubtsAboutBackups
+			t.Errorf("the new field %s: what does the tab say if it is bad?", field.Name)
+		}
+	}
+	p.change(func() {
+		p.list.Snapshots = []api.BackupSnapshot{{Place: api.BackupRemote, ID: snapID, Time: timeOfTests.Add(-time.Hour)}}
+	})
+	wantText(t, "a backup that the place knows nothing about", state(func(at *api.BackupPlace) { at.Site = nil }), "Remote No new one yet There is an earlier backup of it there, from 23 Dec 2026, 09:01 UTC .")
+}
+
+// A site that somebody has saved after the run that was cut off is saved, and the tab names that run nevertheless.
+func TestASiteThatWasSavedAfterACutOffRun(t *testing.T) {
+	p := newBackupPanel(t)
+	path := sitePath(p.activeSite("a.example")) + "/backups"
+	at := &p.list.Places[1]
+	at.CutOff, at.Site = timeOfTests.Add(-9*time.Hour), &api.BackupSite{Domain: domain("a.example"), LastSuccess: timeOfTests.Add(-8 * time.Hour)}
+	wantText(t, "saved since", p.get(path), "Remote Saved Its last backup there is from 23 Dec 2026, 02:01 UTC . The backup of everything that began at 23 Dec 2026, 01:01 UTC was cut off, for example")
+	at.CutOff, at.Site = timeOfTests.Add(time.Hour), nil
+	if text := p.get(path).text(); strings.Count(text, "was cut off") != 1 {
+		t.Errorf("a time to come, and nothing recorded: %s", text)
+	}
+}
+
+// The tab says nothing that the page Backups does not, whatever comes together.
+func TestTheTabHidesNoStateEither(t *testing.T) {
+	path := ""
+	eachBackupState(t, func(state backupState, p *serverPanel) {
+		if path == "" {
+			path = sitePath(p.site()) + "/backups"
+		}
+		page := p.get(path)
+		text := page.text()
+		wrong := func(what string) { t.Errorf("%s: %s: %s", state, what, text) }
+		for _, reason := range state.reasons {
+			if !strings.Contains(text, reason) {
+				wrong("it does not say " + reason)
+			}
+		}
+		saved := state.site == "saved" && slices.Contains([]string{"well", "failed", "never succeeded"}, state.run)
+		if state.run == "none has ended" { // so none has left the site out
+			saved = state.site == "saved" || state.site == "left out"
+		}
+		if strings.Contains(text, "Remote Saved") != saved || !strings.Contains(text, "On this server Saved") {
+			wrong("saved, or not")
+		}
+		if strings.Contains(text, "no backup of it") || strings.Contains(text, "Remote No backup yet") {
+			wrong("there is one")
+		}
+		if off := state.next == "off"; off != strings.Contains(text, "Next backup Not scheduled") {
+			wrong("the timer")
+		}
+		if timed := state.next == "tomorrow" || state.next == "soon"; timed != strings.Contains(text, "every day") {
+			wrong("the timetable")
+		}
+		if disabled := strings.Count(page.body, "<fieldset disabled>"); disabled != map[bool]int{true: 2}[state.next == "runs"] {
+			wrong(fmt.Sprintf("%d forms cannot be used", disabled))
+		}
+	})
+}
+
+// The same on the tab of the site: whatever is wrong with it, and whatever is so for each site of the place.
+func TestEveryTroubleIsOnTheTab(t *testing.T) {
+	path := ""
+	eachPair(t, func(p *serverPanel, a, b placeTrouble) {
+		if path == "" {
+			path = sitePath(p.site()) + "/backups"
+		}
+		text := p.get(path).text()
+		none := a.name == "nothing recorded about the site" || b.name == "nothing recorded about the site"
+		for _, one := range []placeTrouble{a, b} {
+			says := one.site
+			switch one.name {
+			case "failed", "nothing saved", "damaged", "nobody knows whether it was cut off":
+				says = one.place
+			case "cut off":
+				if none { // it can have been created since then
+					says = one.place
+				}
+			}
+			if !strings.Contains(text, says) {
+				t.Errorf("%s, and %s: not %q: %s", a.name, b.name, says, text)
+			}
+			if says != "" && one.name != "failed" && !(one.name == "cut off" && none) && strings.Contains(text, "Remote Saved") {
+				t.Errorf("%s, and %s: it is called saved: %s", a.name, b.name, text)
+			}
+		}
+	})
+}
+
+// The tab of a site and the page of one that is not on the server, in a language that has only files.
+func TestTheBackupsOfASiteInAnotherLanguage(t *testing.T) {
+	only := func(page response) response { // without the head of every page of a site, which has not moved
+		if _, tabs, ok := strings.Cut(page.body, `<nav class="tabs"`); ok {
+			_, tab, _ := strings.Cut(tabs, "</nav>")
+			page.body, _, _ = strings.Cut(tab, "</main>")
+		}
+		return page
+	}
+	look := func(name string, page response, status int) {
+		t.Helper()
+		values := []string{"a.example", "b.example", "agent says", snapID[:8], oldID[:8]}
+		if found := englishOn(only(page), values...); len(found) > 0 || page.StatusCode != status {
+			t.Errorf("%s: %d, in English: %q", name, page.StatusCode, found)
+		}
+	}
+	p := newBackupPanel(t)
+	p.pages = loadPages(p.static, anotherLanguage(t))
+	path := sitePath(p.activeSite("a.example")) + "/backups"
+	look("no backup yet", p.get(path), 200)
+	began := p.time.Add(-3 * time.Hour)
+	p.change(func() {
+		p.list.Snapshots = []api.BackupSnapshot{
+			{Place: api.BackupLocal, ID: snapID, Time: p.time.Add(-time.Hour), Reason: api.BackupBeforeDeletion, Lacking: true},
+			{Place: api.BackupRemote, ID: oldID, Time: p.time.Add(-25 * time.Hour), Reason: api.BackupBeforeRestore},
+			{Place: api.BackupRemote, ID: oldID, Time: p.time.Add(-26 * time.Hour)},
+		}
+		p.list.LastRestore = &api.BackupRestored{Began: began, Ended: began, Error: "agent says"}
+		p.list.Places[0].Site = &api.BackupSite{Domain: domain("a.example"), LastSuccess: began}
+	})
+	for name, change := range map[string]func(one *api.BackupSite){
+		"well": func(*api.BackupSite) {}, "never": func(one *api.BackupSite) { one.Error, one.LastSuccess = "agent says", time.Time{} },
+		"failed": func(one *api.BackupSite) { one.Error = "agent says" }, "lacks": func(one *api.BackupSite) { one.Error, one.Lacks = "agent says", []string{"x"} },
+		"files": func(one *api.BackupSite) { one.Note = "agent says" }, "old": func(one *api.BackupSite) { one.LastSuccess = began.Add(-300 * time.Hour) },
+	} {
+		one := api.BackupSite{Domain: domain("a.example"), LastSuccess: began}
+		change(&one)
+		p.change(func() { p.list.Places[1].Site = &one })
+		look(name, p.get(path), 200)
+	}
+	for _, last := range []api.BackupRestored{{Began: began}, {Began: began, Ended: began}} {
+		p.change(func() { p.list.LastRestore = &last })
+		look("the last restore", p.get(path), 200)
+	}
+	form := []string{"version", p.version(), "backup", "local x", "what", "both"}
+	look("an unknown backup", p.post(path+"/restore", form...), 422)
+	look("nothing chosen", p.post(path+"/restore", "version", p.version(), "backup", "local "+snapID), 422)
+	look("an old page", p.post(path+"/restore", "version", "99"), 409)
+	p.change(func() { p.list.Running = true })
+	look("one runs", p.get(path), 200)
+	p.change(func() { p.list.Running, p.list.Ready = false, false })
+	look("none are made", p.get(path), 200)
+	p.change(func() { p.list.Ready, p.listFails = true, true })
+	look("no answer", p.get(path), 200)
+	look("no answer to a form", p.post(path+"/restore", form...), 422)
+	p.change(func() { p.listFails = false })
+
+	p.lose()
+	look("a site that is gone", p.get(path), 200)
+	look("its backup is gone", p.post(missingPath, "version", p.version(), "backup", "local x"), 422)
+	p.change(func() { p.list.Restoring = true })
+	look("it is being restored", p.get(path), 200)
+	look("a second time", p.post(missingPath, "version", p.version(), "backup", "local "+snapID), 409)
+	p.change(func() { p.list.Restoring, p.list.Snapshots = false, nil })
+	look("without a backup", p.get(path), 200)
+
+	q := newBackupPanel(t)
+	q.pages = p.pages
+	title := func(name string, page response) { // the title of a job is the same in every language
+		t.Helper()
+		page.body = strings.ReplaceAll(page.body, q.lastTitle(t), "")
+		look(name, page, page.StatusCode)
+	}
+	look("not known whether it is there", q.get(missingPath), 200)
+	q.lose()
+	q.list.Newest = &q.list.Snapshots[1]
+	look("not listed", q.get(missingPath), 200)
+	look("its backup is gone", q.post(missingPath, "version", "0", "backup", "local x"), 422)
+	for _, taken := range []store.ErrDomainTaken{{}, {Given: true}, {Restoring: true}} {
+		taken.Name, taken.Owner = domain(missingName), "b.example"
+		if words, err := anotherLanguage(t).Plain(nameTaken(&taken)); err != nil || len(englishOn(response{body: words}, "a.example", "b.example")) > 0 {
+			t.Errorf("%+v: %s, %v", taken, words, err)
+		}
+		if words := texts.InEnglish(nameTaken(&taken)); words != taken.Error()+". Nothing was restored." {
+			t.Errorf("%q and %q", words, taken.Error())
+		}
+	}
+	q.confirm(q.panel.change(q.get(missingPath), missingPath))
+	title("while it runs", q.get(missingPath))
+	title("a second time", q.post(missingPath, "version", "0", "backup", "local "+snapID))
+	q.finish(store.JobFailed, "agent says")
+	title("failed", q.get(missingPath))
+	q.change(func() { q.list.Restoring = true })
+	title("goes on", q.get(missingPath))
+	q.change(func() { q.list.Restoring, q.check.Sites = false, []api.CheckedSite{{Domain: domain(missingName)}} })
+	title("it is there", q.get(missingPath))
+	title("it is there, and the form is sent", q.post(missingPath, "version", "0", "backup", "local "+snapID))
+	q.change(func() { q.listFails = true })
+	title("no answer", q.get(missingPath))
+}
+
+func (p *backupPanel) lastTitle(t *testing.T) string {
+	t.Helper()
+	return p.lastJob(t).Title
+}
+
 // A site can choose a part of what is said about it. That is one line, and no HTML.
 func TestWhatASiteSaysAboutItsBackupIsOneLine(t *testing.T) {
 	p := calmBackups(t)

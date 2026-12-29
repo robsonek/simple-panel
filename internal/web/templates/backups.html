@@ -139,7 +139,7 @@
       </li>
       <li id="how-long">
         <details class="fold-row">
-          <summary><span class="row-line"><span>{{text "backups.how_long"}}</span> <span class="fact">{{range $i, $kept := .Kept}}{{if $i}}<br>{{end}}{{with .Place}}{{say .}}: {{end}}{{if .All}}{{text "backups.kept_all"}}{{else if .Asks}}{{template "status-label" (args "Label" (text "backups.nobody_said") "Class" "status-orange")}} {{text "backups.nothing_deleted_there"}}{{else}}{{say .For}}{{end}}{{end}}</span> <span class="btn btn-sm">{{text "backups.change"}}</span></span></summary>
+          <summary><span class="row-line"><span>{{text "backups.how_long"}}</span> <span class="fact">{{template "kept" .Kept}}</span> <span class="btn btn-sm">{{text "backups.change"}}</span></span></summary>
           <p class="mb-2">{{text "backups.how_much_space"}}</p>
           <code class="cron-command" id="command-retention">sudo simple-panel backup retention</code>
           {{template "copy" (args "id" "command-retention")}}
@@ -211,6 +211,3 @@
   </div>
 </li>
 {{- end}}
-
-{{/* What timetable returns. label, says */}}
-{{define "next-backup"}}{{if .label.Label}}{{template "status-label" .label}}{{end}}{{with .says}}{{if $.label.Label}} {{end}}{{say .}}{{end}}{{end}}
