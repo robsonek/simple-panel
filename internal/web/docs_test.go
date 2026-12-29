@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -162,8 +163,9 @@ func TestTheDocumentationIsInTheLanguageOfTheVisit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	logs, cron := translated("logs.md"), strings.Replace(string(page), "# Cron jobs", "# Ｃｒｏｎ", 1) // which has the English commands
-	made["php.md"]["english"] = "x"                                                                // and this one, without any, not
+	// One has the English commands and no names of the panel, and the other one has no commands.
+	logs, cron := translated("logs.md"), strings.NewReplacer("# Cron jobs", "# Ｃｒｏｎ", "**", "").Replace(string(page))
+	made["php.md"]["english"] = "x"
 	made["cron.md"]["english"], made["cron.md"]["anchors"] = "x", strings.Replace(made["cron.md"]["anchors"], " writing-a-schedule", " as-it-was", 1)
 	notes, err := json.Marshal(made)
 	if err != nil {
@@ -172,7 +174,7 @@ func TestTheDocumentationIsInTheLanguageOfTheVisit(t *testing.T) {
 	other := p.readsIn(map[string]string{"logs.md": logs, "cron.md": cron, "php.md": translated("php.md"), docs.NotesFile: string(notes)})
 	const (
 		missing = "Ｔｈｅｒｅ ｉｓ ｎｏ ｕｐ-ｔｏ-ｄａｔｅ ｔｒａｎｓｌａｔｉｏｎ"
-		behind  = "Ｔｈｉｓ ｔｒａｎｓｌａｔｉｏｎ ｍａｙ ｂｅ ｏｕｔ ｏｆ ｄａｔｅ"
+		behind  = "ｓｔｅｐｓ ｃａｎ ｂｅ ｍｉｓｓｉｎｇ ｏｒ ｗｒｏｎｇ ｈｅｒｅ"
 		english = "Ｔｈｅｓｅ ａｒｅ ｔｈｅ Ｅｎｇｌｉｓｈ ｐａｇｅｓ"
 		marked  = `<article class="card" lang="en" dir="ltr">`
 		other1  = `<li lang="en" dir="ltr"><a href="/docs/ssh">SSH`
@@ -215,6 +217,23 @@ func TestTheDocumentationIsInTheLanguageOfTheVisit(t *testing.T) {
 	p.cookie = nil
 	if res := p.get("/docs/en/logs"); !res.redirectsTo("/login") {
 		t.Errorf("without a session: %d", res.StatusCode)
+	}
+}
+
+// Help and most links lead into the middle of a page, where a warning at its top alone is out of view.
+func TestTheWarningOfAnOldTranslationStaysInView(t *testing.T) {
+	style, err := files.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule := regexp.MustCompile(`(?s)\n\.docs-behind \{(.*?)\n\}`).FindSubmatch(style)
+	if rule == nil {
+		t.Fatal("app.css has no rule for the warning")
+	}
+	for _, want := range []string{"position: sticky;", "\ttop: 0;", "scroll-margin-top:"} {
+		if !strings.Contains(string(rule[1]), want) {
+			t.Errorf("the warning has no %q, so it scrolls out of view or covers the heading that a link leads to", want)
+		}
 	}
 }
 
