@@ -546,7 +546,7 @@ func TestCronOfASiteThatIsBeingDeletedOrDisabled(t *testing.T) {
 	page := p.get(path)
 
 	settings := p.get(sitePath(site) + "/settings")
-	p.saved(settings, sitePath(site)+"/settings", "enabled", "-")
+	p.change(settings, sitePath(site)+"/settings", "enabled", "-")
 	p.finish(store.JobSucceeded, "")
 	disabled := p.get(path)
 	wantText(t, "disabled site", disabled, "The site is disabled, so its jobs do not run")

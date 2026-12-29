@@ -69,13 +69,15 @@ If somebody has changed files of the site's configuration by hand, the panel sho
 
 ## Changing a site
 
-The tab **Settings** changes the other names, what the site is, its PHP version and its public directory. That neither moves nor deletes files. **Change** beside the kind has the other kinds. After **Save and apply**, a page says what the change interrupts and what it opens, and asks for a code if it opens something. The new configuration is tested first, and if the server refuses it, the site goes on as before.
+The tab **Settings** changes the other names, what the site is, its PHP version and its public directory. That neither moves nor deletes files. **Change** beside the kind has the other kinds. After **Save and apply**, a page says what the change interrupts and what it opens, and asks for a code if it opens something. Another PHP version also restarts the [programs](programs.md) of the site, except those that have nothing to do with its code. The new configuration is tested first, and if the server refuses it, the site goes on as before.
 
 ### Turning a site off
 
-Take away the tick at **The site is enabled** and choose **Save and apply**. The next page says what stops, and needs no code. The site keeps its files, but every visitor gets an error (status 503), and its PHP and cron jobs stop. Its [programs](programs.md) have 30 seconds to finish what they are doing, and are ended then. Its Redis keeps running with its data, if it has any.
+Take away the tick at **The site is enabled** and choose **Save and apply**. If you change nothing else, this happens at once, without a question and without a code, also if the server agent does not answer right now: then it happens as soon as the agent answers again. If you change other things as well, the next page asks about all of it. The site keeps its files, but every visitor gets an error (status 503), and its PHP and cron jobs stop. Its [programs](programs.md) have 30 seconds to finish what they are doing, and are ended then. Its Redis keeps running with its data, if it has any.
 
 Its SSH keys still let people in. If somebody has broken into the site, delete the keys on the tab **SSH** as well.
+
+Turning the site on again needs a code. The page that asks for it says what the site is, which names it has, who can open it, and what it reaches in the network.
 
 ### Deleting a site
 

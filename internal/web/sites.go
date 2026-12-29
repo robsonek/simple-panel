@@ -395,7 +395,9 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 		if present, err := s.recordOf(r.Context(), store.Site{Spec: spec}); err == nil && present != nil {
 			network, kept = present.Network, true
 			does = append(does, differences(*present, spec)...)
-			does = append(does, s.opensForVisitors(r.Context(), store.Site{Spec: spec}, spec, does, func(*api.SiteSpec) {})...)
+			does = append(does, s.programsRestart(r.Context(), *present, spec)...)
+			opens, _ := s.opensForVisitors(r.Context(), store.Site{Spec: spec}, spec, does, func(*api.SiteSpec) {})
+			does = append(does, opens...)
 		}
 	default:
 		if text := s.earlierBackups(r.Context(), spec.Domain); text != "" {
@@ -740,6 +742,7 @@ type siteSettings struct {
 	Form        siteForm
 	Resend      bool       // the form can be sent again although a job runs
 	Locked      texts.Text // why the form cannot be used, see lockReason
+	OffOnly     bool       // Locked, but the site can still be turned off, and the form has nothing else
 	DeleteError texts.Text // about the domain that confirms a deletion, or nil
 	Absent      bool       // the server does not have the site, so there is nothing to delete but what the panel has
 	OldPHP      texts.Text // the version gets no security fixes any more, or nil
@@ -752,11 +755,25 @@ func (s *server) settingsOf(r *http.Request, site store.Site) siteSettings {
 	return siteSettings{Form: form}
 }
 
+// Off says beside the box what it does to turn the site off, because no question does.
+func (siteSettings) Off(site store.Site) texts.Text {
+	keys := sitePathOf(site) + "/ssh"
+	switch {
+	case site.Spec.PHP != nil:
+		return texts.Of("sites_settings.off", "ssh", keys)
+	case site.Spec.Proxy != nil:
+		return texts.Of("sites_settings.off_proxy", "ssh", keys)
+	}
+	return texts.Of("sites_settings.off_static", "ssh", keys)
+}
+
 // DeletionOpen reports whether the form for the deletion is unfolded: it comes back, or it is the only one that can be used.
 func (s siteSettings) DeletionOpen() bool { return s.DeleteError != nil || s.Locked != nil }
 
 func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice texts.Text, settings siteSettings) error {
-	settings.Locked = s.lockReason(r.Context(), site)
+	var unsure bool
+	settings.Locked, unsure = s.lockOf(r.Context(), site)
+	settings.OffOnly = unsure && site.Spec.Enabled
 	settings.Absent = s.absent(r.Context(), site.Spec.Domain)
 	if php := site.Spec.PHP; php != nil && unsupported(php.Version, s.now()) != "" {
 		settings.OldPHP = texts.Of("sites_settings.old_php", "version", texts.Of("sites_php.version", "version", php.Version), "day", texts.Day(php.Version.EOL()))
@@ -786,28 +803,34 @@ func (s *server) renderChangedSettings(w http.ResponseWriter, r *http.Request, t
 // have begun and not finished, which only the agent knows. A deletion that was
 // refused at its start changes nothing.
 func (s *server) lockReason(ctx context.Context, site store.Site) texts.Text {
+	reason, _ := s.lockOf(ctx, site)
+	return reason
+}
+
+// lockOf also reports whether it is only that the agent does not tell whether the deletion has begun.
+func (s *server) lockOf(ctx context.Context, site store.Site) (reason texts.Text, unsure bool) {
 	if troubles, err := s.siteTroubles(ctx, site); err == nil && troubles[site.ID] != nil && troubles[site.ID].Missing {
 		// The agent looks again before it applies anything, see api.SiteApply.
-		return texts.Of("site_blocks.locked_missing", "overview", sitePathOf(site))
+		return texts.Of("site_blocks.locked_missing", "overview", sitePathOf(site)), false
 	}
 	if reason := notTaken(ctx, site); reason != nil {
-		return reason
+		return reason, false
 	}
 	if awaitsSettings(site) {
-		return withoutSettings(ctx, site.Spec.Domain)
+		return withoutSettings(ctx, site.Spec.Domain), false
 	}
 	if site.Status() != store.SiteAttention {
-		return nil
+		return nil, false
 	}
 	deletion := site.Job.Op == api.OpSiteDelete
 	state, err := callAgent[api.SiteState](ctx, s, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
 	switch {
 	case state.Deleting || deletion && state.Busy:
-		return texts.Of("site_blocks.locked_deleting")
+		return texts.Of("site_blocks.locked_deleting"), false
 	case err != nil && deletion:
-		return texts.Of("site_blocks.locked_not_known", "reason", aboutAgent(err))
+		return texts.Of("site_blocks.locked_not_known", "reason", aboutAgent(err)), true
 	}
-	return nil
+	return nil, false
 }
 
 // changedSite reads the form for the settings of a site. ok is false if it has answered.
@@ -816,17 +839,25 @@ func (s *server) changedSite(w http.ResponseWriter, r *http.Request) (site store
 		return
 	}
 	form = readSiteForm(r.PostForm)
+	if !r.PostForm.Has("kind") { // see siteSettings.OffOnly
+		form = formOf(site.Spec)
+		form.Enabled = r.PostForm.Has("enabled")
+	}
 	switch {
 	case versionOf(r) != site.Version():
 		return site, form, spec, false, s.renderChangedSettings(w, r, &form)
 	case site.Status() == store.SiteWorking:
 		s.offerPHP(r.Context(), &form)
 		return site, form, spec, false, s.renderSettings(w, r, http.StatusConflict, site, texts.Of("common.site_busy_nothing_saved"), siteSettings{Form: form, Resend: true})
-	case s.lockReason(r.Context(), site) != nil:
-		s.offerPHP(r.Context(), &form)
-		return site, form, spec, false, s.renderSettings(w, r, http.StatusConflict, site, nil, siteSettings{Form: form})
+	}
+	if spec = site.Spec; form.fill(&spec) && onlyTurnsOff(site.Spec, spec) && !s.deletionBegun(r.Context(), site) {
+		visitOf(r).asked = true // about nothing: see onlyTurnsOff
+		return site, form, spec, true, nil
 	}
 	s.offerPHP(r.Context(), &form)
+	if s.lockReason(r.Context(), site) != nil {
+		return site, form, spec, false, s.renderSettings(w, r, http.StatusConflict, site, nil, siteSettings{Form: form})
+	}
 	spec = site.Spec
 	refused := !form.fill(&spec) || !s.acceptKind(r.Context(), &form, site, spec) || !acceptNames(s.serverNow(r.Context()), &form, spec) || !s.acceptTarget(r.Context(), &form, spec, site.Spec.Proxy)
 	if !refused { // before somebody uses up a code for it
@@ -842,6 +873,29 @@ func (s *server) changedSite(w http.ResponseWriter, r *http.Request) (site store
 	return site, form, spec, true, nil
 }
 
+// onlyTurnsOff reports whether a form does nothing but turn a site off. That is the emergency switch: it is done at once, without
+// a question and whatever the agent answers, or if it does not. What stops then stands beside the box. The job brings all
+// settings of the panel, also those with which the server is stricter; what opens by that is said, with a code, once the site is
+// enabled (opensWhenEnabled). If the server does not have the site any more, the agent refuses the job.
+func onlyTurnsOff(before, after api.SiteSpec) bool {
+	was := after
+	was.Enabled = true
+	return before.Enabled && !after.Enabled && was.Fingerprint() == before.Fingerprint()
+}
+
+// deletionBegun reports whether nothing about a site can be changed any more, for certain: it is half deleted, or the panel does
+// not have its settings yet.
+func (s *server) deletionBegun(ctx context.Context, site store.Site) bool {
+	if notTaken(ctx, site) != nil || awaitsSettings(site) {
+		return true
+	}
+	if site.Status() != store.SiteAttention || site.Job.Op != api.OpSiteDelete {
+		return false
+	}
+	state, err := callAgent[api.SiteState](ctx, s, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
+	return err == nil && (state.Deleting || state.Busy)
+}
+
 // prepareChange checks everything about new settings except the code, and says what they interrupt and open. A code is needed
 // for those which show or run other files, lead the requests elsewhere, or bring a site back.
 func (s *server) prepareChange(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
@@ -849,10 +903,13 @@ func (s *server) prepareChange(w http.ResponseWriter, r *http.Request) (descript
 	if !ok {
 		return "", false, err
 	}
+	if onlyTurnsOff(site.Spec, spec) {
+		return "", true, nil
+	}
 	does := siteOpens(site.Spec, spec)
 	does = append(does, s.opensOnServer(r.Context(), site, spec, does)...)
 	visitOf(r).needsCode = len(does) > 0
-	rest := otherChanges(site.Spec, spec)
+	rest := append(otherChanges(site.Spec, spec), s.programsRestart(r.Context(), site.Spec, spec)...)
 	switch {
 	case len(does)+len(rest) == 0:
 		return "", true, nil
@@ -892,14 +949,42 @@ func siteOpens(before, after api.SiteSpec) []string {
 	return does
 }
 
+// programsRestart says which programs of a site restart because it gets another version of PHP. Those that are set apart do not.
+func (s *server) programsRestart(ctx context.Context, before, after api.SiteSpec) []string {
+	if before.PHP == nil || after.PHP == nil || before.PHP.Version == after.PHP.Version || !before.Enabled || !after.Enabled {
+		return nil
+	}
+	state, err := callAgent[api.ProgramsStatus](ctx, s, api.OpProgramsStatus, api.SiteRef{Domain: after.Domain})
+	if err != nil {
+		return []string{point(texts.Of("sites_settings.rest_any_programs"))}
+	}
+	var names []texts.Text
+	for _, one := range state.Programs {
+		if one.Enabled && !one.Apart {
+			names = append(names, texts.Verbatim(one.Name.String()))
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	return []string{point(texts.Of("sites_settings.rest_programs", "programs", names))}
+}
+
 // otherChanges says what a change of settings interrupts or takes away, for which nobody needs a code, each as a point of a list.
 func otherChanges(before, after api.SiteSpec) (changes []string) {
 	add := func(text texts.Text) { changes = append(changes, point(text)) }
 	if gone := newNames(after.Aliases, before.Aliases); len(gone) > 0 {
 		add(texts.Of("sites_settings.rest_names", "names", gone))
 	}
-	if before.PHP != nil && after.PHP != nil && before.PHP.Version != after.PHP.Version {
+	switch goesOn := before.Enabled && after.Enabled; {
+	case before.PHP == nil:
+	case after.PHP == nil && goesOn:
+		add(texts.Of("sites_settings.rest_php_stops"))
+	case after.PHP == nil || before.PHP.Version == after.PHP.Version:
+	case goesOn:
 		add(texts.Of("sites_settings.rest_php", "now", after.PHP.Version, "before", before.PHP.Version))
+	default: // nothing of it runs
+		add(texts.Of("sites_settings.rest_php_off", "now", after.PHP.Version, "before", before.PHP.Version))
 	}
 	if before.AnyCertificate && !after.AnyCertificate && after.Proxy != nil && strings.HasPrefix(after.Proxy.String(), "https://") {
 		add(texts.Of("sites_settings.rest_certificate"))

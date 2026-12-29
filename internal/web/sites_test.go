@@ -1261,7 +1261,7 @@ func TestAnOldPageDoesNotRepeatOrDelete(t *testing.T) {
 	p.hasNoSites()
 	path := sitePath(p.site())
 	old, settings := p.get(path), p.get(path+"/settings")
-	p.saved(settings, path+"/settings", "php", "8.5")
+	p.agree(p.change(settings, path+"/settings", "php", "8.5"))
 	p.finish(store.JobSucceeded, "")
 	jobs := p.jobs()
 
@@ -1295,7 +1295,7 @@ func TestRequestedSettingsAreNotShownAsFacts(t *testing.T) {
 	if res := p.get(path); strings.Contains(res.text(), "equested") || strings.Contains(p.get("/sites").text(), "equested") {
 		t.Errorf("an active site: %s", res.text())
 	}
-	p.saved(p.get(path+"/settings"), path+"/settings", "php", "8.5")
+	p.agree(p.change(p.get(path+"/settings"), path+"/settings", "php", "8.5"))
 	for _, status := range []store.JobStatus{store.JobFailed, store.JobInterrupted} {
 		p.finish(status, "message")
 		wantText(t, string(status), p.get(path), "These settings were requested.", note)
@@ -1342,7 +1342,7 @@ func TestSettingsAfterAFailedDeletion(t *testing.T) {
 			if fields := page.form(path + "/delete"); !fields.Has("confirm_domain") {
 				t.Error("it cannot be deleted again")
 			}
-			if editable := len(page.form(path+"/settings")) > 0; editable != (tt.locked == "") {
+			if editable := page.form(path + "/settings").Has("aliases"); editable != (tt.locked == "") {
 				t.Errorf("editable: %v", editable)
 			}
 			jobs := p.jobs()
@@ -1547,7 +1547,7 @@ func TestWhichSettingsNeedACode(t *testing.T) {
 		{[]string{"aliases", "b.example"}, "It also answers for b.example from then on.", false},
 		{[]string{"aliases", ""}, "No longer its names: b.example.", true},
 		{[]string{"php", "8.5"}, "PHP 8.5 instead of 8.4: PHP of the site restarts.", true},
-		{[]string{"enabled", "-"}, "SSH goes on: its keys still let people in", true},
+		{[]string{"enabled", "-", "php", "8.4"}, "SSH goes on: its keys still let people in", true},
 		{[]string{"enabled", "on"}, "It is enabled", false},
 		{[]string{"kind", "php", "public_dir", "current/public"}, "It becomes PHP application instead of Laravel.", false},
 		{[]string{"public_dir", ""}, "Everybody can see what is in /var/www/a.example, which", false},
@@ -1599,7 +1599,11 @@ func TestNoWayAroundTheQuestionsAboutSettings(t *testing.T) {
 	settings := func(site store.Site) string { return sitePath(site) + "/settings" }
 	free := func(site store.Site, fields ...string) {
 		t.Helper()
-		if res := p.saved(p.get(settings(site)), settings(site), fields...); res.StatusCode != 303 {
+		res := p.change(p.get(settings(site)), settings(site), fields...)
+		if res.isQuestion() {
+			res = p.agree(res)
+		}
+		if res.StatusCode != 303 {
 			t.Fatalf("%q: %d %s", fields, res.StatusCode, res.text())
 		}
 		p.finish(store.JobSucceeded, "")
@@ -1642,7 +1646,12 @@ func TestTheQuestionNamesTheOtherChangesToo(t *testing.T) {
 	p := sitesPanel(t)
 	path := sitePath(p.activeSite("a.example", "php", "8.4")) + "/settings"
 	res := p.change(p.get(path), path, "public_dir", "web", "aliases", "", "php", "8.5", "enabled", "-")
-	wantText(t, "the question", res, "Everybody can see what is in /var/www/a.example/web", "No file of the site is moved or deleted for this. The form also changes: No longer its names: www.a.example.", "PHP 8.5 instead of 8.4:", "Disabled: every request is answered with status 503.", "SSH goes on:")
+	wantText(t, "the question", res, "Everybody can see what is in /var/www/a.example/web", "No file of the site is moved or deleted for this. The form also changes: No longer its names: www.a.example.", "PHP: 8.5 instead of 8.4.", "Disabled: every request is answered with status 503.", "SSH goes on:")
+	kind := p.change(p.get(path), path, "kind", "static")
+	wantText(t, "another kind alone", kind, "It becomes Static files instead of PHP application.", "No file of the site is moved or deleted for this.")
+	if strings.Contains(kind.text(), "Everybody can see") {
+		t.Errorf("the public directory is the same: %s", kind.text())
+	}
 	if res := p.change(p.get(path), path, "public_dir", "web"); strings.Contains(res.text(), "also changes") {
 		t.Errorf("nothing else is changed: %s", res.text())
 	}

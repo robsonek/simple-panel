@@ -671,7 +671,9 @@ func TestWhoOpensASiteOnceItIsEnabled(t *testing.T) {
 		"Whoever knows the password for the user name bob can open the site then, directly and not only through Cloudflare.|No address is blocked.":                                      withPassword("bob"),
 		"Whoever knows the password for the user name bob and comes through Cloudflare can open the site then.|Blocked are only 198.51.100.0/24.|Redirects count again: /a to /b (301).": full,
 	} {
-		if got := strings.Join(opensWhenEnabled(access), "|"); got != want {
+		after := api.SiteSpec{Domain: domain("a.example"), Kind: api.KindStatic, Access: access}
+		want = "What it is then: Static files. Its visitors see what is in /var/www/a.example.|Its names then: a.example.|" + want
+		if got := strings.Join(opensWhenEnabled(after, nil), "|"); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
 	}

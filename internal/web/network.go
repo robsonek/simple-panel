@@ -578,7 +578,7 @@ func (s *server) alongside(ctx context.Context, site store.Site, sent api.SiteSp
 	answer, err := s.askNetwork(ctx, site.Spec.Domain, api.NetworkSpec{})
 	switch {
 	case err == nil && answer.Applied != nil:
-		return alongside(*answer.Applied, site.Spec, sent)
+		return append(alongside(*answer.Applied, site.Spec, sent), s.programsRestart(ctx, *answer.Applied, sent)...)
 	case err != nil && s.neverThere(ctx, site.Spec.Domain):
 		return nil
 	}
@@ -640,7 +640,7 @@ func (s *server) networkToChange(w http.ResponseWriter, r *http.Request, plan ne
 		}
 	}
 	after := withNetwork(site.Spec, change.After)
-	if opens := s.opensForVisitors(r.Context(), site, after, nil, func(*api.SiteSpec) {}); len(opens) > 0 {
+	if opens, _ := s.opensForVisitors(r.Context(), site, after, nil, func(*api.SiteSpec) {}); len(opens) > 0 {
 		change.Opens = true
 		for _, line := range opens {
 			if !slices.Contains(lines, line) {

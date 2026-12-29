@@ -555,7 +555,7 @@ func TestNoWayAroundTheQuestionAboutRedirects(t *testing.T) {
 		t.Fatal(res.StatusCode)
 	}
 	p.finish(store.JobSucceeded, "")
-	if res := p.saved(p.get(settings), settings, "enabled", "-"); res.StatusCode != 303 {
+	if res := p.change(p.get(settings), settings, "enabled", "-"); res.StatusCode != 303 {
 		t.Fatal(res.StatusCode)
 	}
 	p.finish(store.JobSucceeded, "")
