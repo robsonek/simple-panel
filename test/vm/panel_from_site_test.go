@@ -5,7 +5,6 @@ package vm
 import (
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 
@@ -75,28 +74,11 @@ func TestSetupPanelFromInsideASite(t *testing.T) {
 		})
 	}
 	outside("at the beginning", 200)
-	// Neither helps a site to say that it is Cloudflare, nor that somebody has taken it for that.
-	const trust = "/etc/simple-panel/nginx/cloudflare-trust.conf"
-	present, err := os.ReadFile(trust)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for when, more := range map[string]string{"as somebody else": "", "as somebody else, by way of a wrong list": "set_real_ip_from 127.0.0.0/8;\nset_real_ip_from " + serverIP + ";\n"} {
-		if err := os.WriteFile(trust, []byte(more+string(present)), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		mustRun(t, "nginx", "reload")
-		for _, at := range []string{"127.0.0.1", serverIP} {
-			got := php(t, open, ask(name, at, "", "/login")+" -H 'CF-Connecting-IP: "+clientIP(2)+"'")
-			if !strings.Contains(got, "does not answer this server itself") {
-				t.Errorf("%s, at %s: %s", when, at, got)
-			}
+	for _, header := range []string{"CF-Connecting-IP", "X-Real-IP", "X-Server-IP", "X-Forwarded-For"} {
+		if got := php(t, open, ask(name, serverIP, "", "/login")+" -H '"+header+": "+clientIP(2)+"'"); !strings.Contains(got, "does not answer this server itself") {
+			t.Errorf("with a %s of somebody else: %s", header, got)
 		}
 	}
-	if err := os.WriteFile(trust, present, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	mustRun(t, "nginx", "reload")
 	refused("at the beginning", closed)
 	refused("at the beginning", open)
 

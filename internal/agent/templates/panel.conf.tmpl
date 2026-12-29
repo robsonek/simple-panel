@@ -88,9 +88,7 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For "";
         # Whatever comes from this server itself is refused, see internal/web/own.go.
-        # Through Cloudflare, the visitor is not the other end of the connection. Neither may be here.
         proxy_set_header X-Server-IP $server_addr;
-        proxy_set_header X-Connection-IP $realip_remote_addr;
         # The panel has no use for the password of the gate.
         proxy_set_header Authorization "";
         # Longer than the longest page takes: the question before a deleted site is brought back reads its backup.

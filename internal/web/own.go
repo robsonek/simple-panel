@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -21,10 +20,6 @@ import (
 // serverAddressHeader has the address at which nginx got the request. Where somebody can send any header, nothing is asked about
 // the address, see fromHere.
 const serverAddressHeader = "X-Server-IP"
-
-// connectionHeader has the other end of the connection to nginx. That is not the visitor for a request that comes through
-// Cloudflare. The list of its addresses is a file, in which somebody can have entered one of this server.
-const connectionHeader = "X-Connection-IP"
 
 // ownFresh is how long the list of the addresses counts. They can change at any time.
 const ownFresh = 5 * time.Second
@@ -57,28 +52,16 @@ func (s *server) own(ctx context.Context) ([]netip.Prefix, error) {
 	return o.list, nil
 }
 
-// fromHere reports whether a request comes from this server itself: the visitor, or the other end of the connection. It is only
-// asked about requests that nginx has passed on.
-func (s *server) fromHere(r *http.Request, visitor netip.Addr) (bool, error) {
-	ends := []netip.Addr{visitor}
-	if values := r.Header.Values(connectionHeader); len(values) > 0 { // none if somebody keeps an earlier file of nginx, which has no Cloudflare either
-		connection, err := netip.ParseAddr(values[0])
-		if err != nil || len(values) > 1 {
-			return false, fmt.Errorf("the other end of the connection is %q", values)
-		}
-		ends = append(ends, connection.Unmap().WithZone(""))
+// fromHere reports whether a request comes from this server itself. It is only asked about requests that nginx has passed on.
+func (s *server) fromHere(r *http.Request, addr netip.Addr) (bool, error) {
+	if addr.IsLoopback() || addr.IsUnspecified() || addr.IsLinkLocalUnicast() {
+		return true, nil // nobody can open the panel at a link-local address from elsewhere, because a browser cannot name the link
 	}
-	at, atErr := netip.ParseAddr(r.Header.Get(serverAddressHeader))
-	for _, end := range ends {
-		if end.IsLoopback() || end.IsUnspecified() || end.IsLinkLocalUnicast() {
-			return true, nil // nobody can open the panel at a link-local address from elsewhere, because a browser cannot name the link
-		}
-		if atErr == nil && at.Unmap().WithZone("") == end {
-			return true, nil
-		}
+	if at, err := netip.ParseAddr(r.Header.Get(serverAddressHeader)); err == nil && at.Unmap().WithZone("") == addr {
+		return true, nil
 	}
 	own, err := s.own(r.Context())
-	return slices.ContainsFunc(own, func(network netip.Prefix) bool { return slices.ContainsFunc(ends, network.Contains) }), err
+	return slices.ContainsFunc(own, func(network netip.Prefix) bool { return network.Contains(addr) }), err
 }
 
 // refuseFromHere answers a request that comes from this server, or of which that is not known, and reports whether it has. The
