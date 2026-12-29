@@ -450,7 +450,7 @@ func TestWhatIsWrongWithTheFirewallHidesNothingElse(t *testing.T) {
 	}
 	bars := map[string]string{ // on top, with what to do
 		"State Off":                "The firewall is off. Every port of this server can be reached, whatever the rules below say. This turns it on: sudo simple-panel setup",
-		"State Lets in everything": "The firewall lets in every connection that no rule is about. The rules below close nothing. This opens what the server needs, and closes the rest: sudo simple-panel setup",
+		"State Lets in everything": "The firewall lets in every connection that no rule is about. That is so as well at the ports that the rules below open only to some. This opens what the server needs, and closes the rest: sudo simple-panel setup",
 		"State No firewall":        "This server has no firewall. Every port of it can be reached. This installs and turns on the one that the panel uses: sudo simple-panel setup",
 		"State Not known":          "The panel cannot reach its agent, the service that manages this server. So it is not known what the firewall lets in.",
 	}
@@ -652,5 +652,27 @@ func TestThePartsOfTheFirewallPage(t *testing.T) {
 	}
 	if strings.Contains(p.get("/firewall").body, `action="/firewall"`) {
 		t.Error("the form is there, although there can be no more rules")
+	}
+}
+
+// Everybody is whoever it is. If another rule keeps somebody out, the page says that.
+func TestThePageSaysEverybodyOnlyIfItIsSo(t *testing.T) {
+	p := calmFirewall(t)
+	p.state.Rules = inOrder(append([]api.FirewallEntry{serverRule(t, "ufw deny from 203.0.113.0/24", false)}, p.state.Rules...)...)
+	page := p.get("/firewall")
+	wantText(t, "a network is kept out", page, "By the rules of ufw, it lets in only what is below.", "3000/tcp Open Everybody, except whom another rule keeps out", "9100/tcp Open Only 192.0.2.7 ,",
+		"22/tcp Open SSH , Everybody, perhaps except whom another rule keeps out")
+	if strings.Contains(page.text(), "Everybody on the internet") {
+		t.Errorf("%s", page.text())
+	}
+	left := serverRule(t, "ufw allow 23/tcp", false)
+	left.Left = true
+	p.state.Rules = inOrder(append(p.state.Rules, left, serverRule(t, "ufw allow 24/tcp", true), serverRule(t, "ufw allow 25/tcp", false), serverRule(t, "ufw allow from 203.0.0.0/8 to any port 26 proto tcp", false))...)
+	wantText(t, "others", p.get("/firewall"), "23/tcp Open Left over from SSH , Everybody, except", "24/tcp Open Everybody, except", "ufw allow 25/tcp Open Everybody, except", "port 26 proto tcp Open Only 203.0.0.0/8, except whom another rule keeps out")
+	p.state.Incoming, p.state.Fixed = "allow", []api.FixedPort{{Port: "22", Proto: "tcp", Purpose: "SSH"}}
+	page = p.get("/firewall")
+	wantText(t, "no policy", page, "9100/tcp Open to others as well", "port 26 proto tcp Open to others as well", "22/tcp Open SSH , Everybody, except whom another rule keeps out No rule opens it to everybody.")
+	if strings.Contains(page.text(), "Open to everybody") {
+		t.Errorf("%s", page.text())
 	}
 }

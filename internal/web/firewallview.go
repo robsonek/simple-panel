@@ -7,6 +7,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/firewall/reach"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
@@ -56,11 +57,28 @@ func letsInAll(state api.FirewallStatus) bool {
 }
 
 // whoGetsIn says for whom a rule is.
-func whoGetsIn(rule api.FirewallRule) texts.Text {
-	if rule.From == nil {
+func whoGetsIn(state api.FirewallStatus, rule api.FirewallRule) texts.Text {
+	some := keepsSomeOut(state, rule)
+	switch {
+	case rule.From == nil && some:
+		return texts.Of("firewall.everybody_but")
+	case rule.From == nil:
 		return texts.Of("firewall.everybody")
+	case some:
+		return texts.Of("firewall.only_but", "from", networkName(*rule.From))
 	}
 	return texts.Of("firewall.only", "from", networkName(*rule.From))
+}
+
+// keepsSomeOut reports whether another rule certainly keeps some of those out whom a rule is for, and not all of them.
+func keepsSomeOut(state api.FirewallStatus, rule api.FirewallRule) bool {
+	in, out := false, false
+	for _, span := range reach.Compare(state, state, rule) {
+		if span.Within(rule) {
+			in, out = in || !span.StaysOut(), out || span.StaysOut() && len(span.Against) > 0
+		}
+	}
+	return in && out
 }
 
 // factsOf says for whom a rule is and what listens there. If everybody gets in whatever the rule says, that is a line of its own,
@@ -69,7 +87,7 @@ func factsOf(state api.FirewallStatus, known bool, rule api.FirewallRule, toAll 
 	listens := listensInShort(state, known, rule)
 	switch {
 	case !toAll:
-		return []texts.Text{whoGetsIn(rule), listens}, nil
+		return []texts.Text{whoGetsIn(state, rule), listens}, nil
 	case rule.From != nil:
 		says = []texts.Text{texts.Of("firewall.only_does_not_count", "from", networkName(*rule.From))}
 	}
@@ -347,12 +365,22 @@ func fixedRows(state api.FirewallStatus) (rows []portRow, unusual int) {
 	return rows, unusual
 }
 
+// fixedAgainst reports whether a rule keeps somebody out, or may do that, of a port of the server itself.
+func fixedAgainst(state api.FirewallStatus, port api.FixedPort) bool {
+	number, err := ident.ParsePort(port.Port)
+	return err == nil && slices.ContainsFunc(reach.Compare(state, state, api.FirewallRule{Port: number, Proto: port.Proto}), func(span reach.Span) bool { return len(span.Against) > 0 })
+}
+
 func fixedRow(state api.FirewallStatus, port api.FixedPort) portRow {
 	row := portRow{Name: texts.Verbatim(port.Port + "/" + port.Proto), Facts: []texts.Text{purposeOf(port)}}
 	uncertain := func(label texts.Text) { row.State = statusLabel{label, "status-orange"} }
 	switch {
 	case !state.Active, letsInAll(state) && !port.Open && port.Closed == "" && port.Limited == "":
-		if row.State = portOpenToAll; state.Active {
+		row.State = portOpenToAll
+		if state.Active && fixedAgainst(state, port) {
+			row.State, row.Facts = statusLabel{texts.Of("firewall.open"), "status-red"}, append(row.Facts, texts.Of("firewall.everybody_but"))
+		}
+		if state.Active {
 			row.Says = append(row.Says, texts.Of("firewall.open_without_rule"))
 		}
 	case letsInAll(state) && !port.Open && port.Closed == "":
@@ -361,7 +389,12 @@ func fixedRow(state api.FirewallStatus, port api.FixedPort) portRow {
 		row.State = portUncertain
 		row.Says = append(row.Says, texts.Of("firewall.maybe_closed_by", "rule", port.Unclear))
 	case port.Open:
-		row.State, row.Facts = portOpen, append(row.Facts, texts.Of("firewall.everybody"))
+		// Nobody knows whether the rule of the setup stands before one that keeps somebody out.
+		if row.State = portOpen; fixedAgainst(state, port) {
+			row.Facts = append(row.Facts, texts.Of("firewall.everybody_perhaps_but"))
+		} else {
+			row.Facts = append(row.Facts, texts.Of("firewall.everybody"))
+		}
 	case port.Only != "":
 		uncertain(texts.Of("firewall.only_for", "kind", port.Only))
 		switch {
@@ -400,7 +433,8 @@ func stateOf(state api.FirewallStatus, e api.FirewallEntry) (is statusLabel, say
 		}
 		return portOpenToo, nil, false
 	}
-	byPolicy := letsInAll(state) && whoElse(state, *e.Rule).byPolicy
+	who := whoElse(state, *e.Rule)
+	byPolicy := letsInAll(state) && who.byPolicy
 	switch by, certain := api.ClosedBy(state.Rules, *e.Rule); {
 	case by >= 0 && certain:
 		if says = []texts.Text{texts.Of("firewall.closed_by", "rule", state.Rules[by].Text)}; byPolicy {
@@ -410,8 +444,12 @@ func stateOf(state api.FirewallStatus, e api.FirewallEntry) (is statusLabel, say
 		return is, says, is == portClosed
 	case by >= 0:
 		return portUncertain, []texts.Text{texts.Of("firewall.maybe_closed_by", "rule", state.Rules[by].Text)}, false
-	case letsInAll(state) && e.Only != "", byPolicy:
-		return portOpenToAll, nil, false
+	case byPolicy:
+		return who.beyond(), nil, false
+	case letsInAll(state) && e.Only != "": // the rest gets in by the policy
+		if who.everybody {
+			return portOpenToAll, nil, false
+		}
 	case e.Only != "":
 		return statusLabel{texts.Of("firewall.only_for", "kind", e.Only), "status-orange"}, nil, false
 	}
@@ -420,7 +458,7 @@ func stateOf(state api.FirewallStatus, e api.FirewallEntry) (is statusLabel, say
 
 // leftRow is a port that SSH has used before. closed is true if another rule certainly keeps everybody out.
 func leftRow(state api.FirewallStatus, e api.FirewallEntry) (row portRow, closed bool) {
-	row = portRow{Name: texts.Verbatim(portName(*e.Rule)), Facts: []texts.Text{texts.Of("firewall.left"), whoGetsIn(*e.Rule)}}
+	row = portRow{Name: texts.Verbatim(portName(*e.Rule)), Facts: []texts.Text{texts.Of("firewall.left"), whoGetsIn(state, *e.Rule)}}
 	if row.State, row.Says, closed = stateOf(state, e); row.State.toAll() {
 		row.Facts = row.Facts[:1] // whomever the rule is for
 	}
@@ -448,7 +486,7 @@ func otherRows(state api.FirewallStatus) (opening []portRow, rest []texts.Text, 
 		var closed bool
 		row.State, row.Says, closed = stateOf(state, e)
 		if !row.State.toAll() && (e.Match != nil || about.From != nil) {
-			row.Facts = append(row.Facts, whoGetsIn(api.FirewallRule{From: about.From}))
+			row.Facts = append(row.Facts, whoGetsIn(state, *cmp.Or(e.Rule, &api.FirewallRule{From: about.From})))
 		}
 		if e.Rule != nil {
 			row.Facts = append(row.Facts, listensInShort(state, true, *e.Rule))
@@ -473,7 +511,7 @@ func extraRow(state api.FirewallStatus, e api.FirewallEntry) portRow {
 		}
 		row.State, row.Says, _ = stateOf(state, e)
 		if about := cmp.Or(e.Match, e.Unclear); e.Match != nil && !row.State.toAll() {
-			row.Facts = append(row.Facts, whoGetsIn(api.FirewallRule{From: about.From}))
+			row.Facts = append(row.Facts, whoGetsIn(state, *cmp.Or(e.Rule, &api.FirewallRule{From: about.From})))
 		}
 		row.Says = append(row.Says, texts.Of("firewall.extra_changed", "command", deleteCommand(e)))
 		return row
