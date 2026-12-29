@@ -16,6 +16,7 @@ var (
 	portOpen      = statusLabel{texts.Of("firewall.open"), "status-green"}
 	portOpenToAll = statusLabel{texts.Of("firewall.open_to_all"), "status-red"}
 	portOpenRest  = statusLabel{texts.Of("firewall.open_to_others"), "status-red"} // only whom the rule is for is kept out
+	portOpenMore  = statusLabel{texts.Of("firewall.open_to_others_too"), "status-red"}
 	portClosed    = statusLabel{texts.Of("firewall.closed"), "status-orange"}
 	portClosedToo = statusLabel{texts.Of("firewall.closed_for_some"), "status-orange"} // others whom the rule is for get in
 	portUncertain = statusLabel{texts.Of("firewall.not_certain"), "status-orange"}
@@ -152,7 +153,7 @@ func (is *ownPort) withOthers(state api.FirewallStatus, rule api.FirewallRule) {
 	who := whoElse(state, rule)
 	switch {
 	case letsInAll(state) && who.insideIn && (who.byPolicy || is.Lacking):
-		if is.State, is.Says = portOpenToAll, nil; is.Lacking {
+		if is.State, is.Says = who.beyond(), nil; is.Lacking {
 			is.say(texts.Of("firewall.lacking"))
 		}
 	case letsInAll(state) && who.byPolicy:
@@ -173,16 +174,29 @@ func (is *ownPort) withOthers(state api.FirewallStatus, rule api.FirewallRule) {
 
 // whoElse is about everybody whom a rule is not for.
 type whoElseGetsIn struct {
+	everybody       bool         // whoever it is, he gets in for certain
 	insideIn        bool         // whom the rule is for gets in for certain
 	byPolicy        bool         // others do because no rule closes the port
 	unknown         bool         // nobody knows whether they do because of that
 	others, perhaps []texts.Text // rules that let them in. Those of the panel for other addresses are rows of their own.
 }
 
+// beyond is the state of a port that lets in more than whom the rule is for, because no rule closes it.
+func (who whoElseGetsIn) beyond() statusLabel {
+	if who.everybody {
+		return portOpenToAll
+	}
+	return portOpenMore
+}
+
 func whoElse(state api.FirewallStatus, rule api.FirewallRule) whoElseGetsIn {
-	who := whoElseGetsIn{insideIn: true}
+	who := whoElseGetsIn{everybody: true, insideIn: true}
 	var found []int
 	for _, span := range reach.Compare(state, state, rule) {
+		if span.IPv6 && !state.IPv6 {
+			continue // the page says that nobody gets in that way
+		}
+		who.everybody = who.everybody && span.GetsIn()
 		switch {
 		case span.Within(rule):
 			who.insideIn = who.insideIn && span.GetsIn()

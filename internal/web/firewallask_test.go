@@ -315,6 +315,16 @@ func TestRandomQuestionsAboutPortsAreTrue(t *testing.T) {
 				t.Fatalf("%s\nserver, %+v: %q %v\nlist: %+v\nclosing: %+v", question, []any{state.Active, state.Incoming, state.IPv6}, lines, state.Rules, list.Rules, list.Closing)
 			}
 		}
+		for _, rule := range list.Rules {
+			is := compareRule(state, rule.FirewallRule)
+			for _, from := range addresses {
+				for _, on := range []string{"eth0", "wg0"} {
+					if in := connects(state, rule.FirewallRule, from, on); !in && is.State == portOpenToAll && !(from.Is6() && !state.IPv6) {
+						t.Fatalf("%s to %s is open to everybody, but not to %s over %s\n%v %q %v", portName(rule.FirewallRule), sourceName(rule.FirewallRule), from, on, state.Incoming, lines, state.Rules)
+					}
+				}
+			}
+		}
 		check("apply", applyQuestion(state, nil, list), nil, nil)
 		for _, rule := range ports {
 			listed := slices.ContainsFunc(list.Rules, func(known store.FirewallRule) bool { return known.Same(*rule) })
