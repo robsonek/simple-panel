@@ -224,7 +224,7 @@ func TestTheWaysOfThePagesAboutJobs(t *testing.T) {
 // The pages in a language that has only files. The titles of jobs, what they say and the audit log are stored in English.
 func TestThePagesAboutJobsInAnotherLanguage(t *testing.T) {
 	p := newBackupPanel(t)
-	p.pages = loadPages(p.static, anotherLanguage(t))
+	p.speaks(anotherLanguage(t))
 	p.activeSite("a.example")
 	look := func(state, path string, wants ...string) {
 		t.Helper()
@@ -276,7 +276,7 @@ func TestThePagesAboutJobsInAnotherLanguage(t *testing.T) {
 
 func TestTheTabLogsInAnotherLanguage(t *testing.T) {
 	p := newLogPanel(t)
-	p.pages = loadPages(p.static, anotherLanguage(t))
+	p.speaks(anotherLanguage(t))
 	tab := sitePath(p.activeSite("a.example")) + "/logs"
 	look := func(state, query string, wants ...string) {
 		t.Helper()

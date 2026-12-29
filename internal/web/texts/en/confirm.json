@@ -2,6 +2,8 @@
   "enter_code": "To confirm this, enter a new code.",
   "changed": "What this does has changed since you have read it. Read it again, and then confirm it.",
   "changed_code_unused": "What this does has changed since you have read it. Read it again, and then confirm it. Your code was not used.",
+  "other_language": "The panel now speaks another language than the page that you have read. Read it again, and then confirm it.",
+  "other_language_code_unused": "The panel now speaks another language than the page that you have read. Read it again, and then confirm it. Your code was not used.",
   "passkey_refused": "The panel does not accept this passkey here. Try it once more, or enter a code.",
   "wrong_code": "Wrong code. Each code works once, so wait for a new one if you have just used it.",
   "needs_none": "Something has changed, so this needs no confirmation any more. Go back to where you have come from, and do it once more.",

@@ -10,8 +10,8 @@
 <div class="alert alert-danger notice" role="alert">
   <div class="notice-text">
     {{with $tab.Failed -}}
-    <p class="mb-0">{{if eq .Status "interrupted"}}{{text "sites_ssh.job_cut_off" "title" .Title}}{{else}}{{text "sites_ssh.job_failed" "title" .Title}}{{end}}</p>
-    {{with .Message}}<p class="mb-0 multiline">{{.}}</p>{{end}}
+    <p class="mb-0">{{if eq .Status "interrupted"}}{{text "sites_ssh.job_cut_off" "title" (english .Title)}}{{else}}{{text "sites_ssh.job_failed" "title" (english .Title)}}{{end}}</p>
+    {{with .Message}}<p class="mb-0 multiline">{{say (english .)}}</p>{{end}}
     {{if $tab.Unknown}}<p class="mb-0">{{text "sites_ssh.maybe_earlier"}}</p>{{end}}
     {{- end}}
     {{with $tab.Problem}}<p class="mb-0">{{.}}</p>{{end}}

@@ -88,12 +88,16 @@ code=$?
 kill -KILL -- -$! 2>/dev/null
 exit $code
 `)
-	// It says when it begins and when it ends, and works for as long as there is a file. All of it is read before the
-	// trap: a signal that comes while bash reads "$(" breaks what it reads.
+	// It says when it begins and when it ends, and works for as long as there is a file. It has no "$(" after the trap, and
+	// neither may anything else that a test here asks to end once: bash 5.2 reads that again each time it runs it. If a
+	// signal has come right before, it reads the action in the middle of that and as a part of it, complains about a
+	// missing ")" and drops it: the program goes on for ever. This shows it, with no "trapped":
+	// bash -c 'trap "echo trapped" TERM; x="$(kill -TERM $$)$(true)"'
 	p.write("worker", `#!/bin/bash
 work() {
 	if { true >&9; } 2>/dev/null; then echo "has the lock of the script" >>"$HOME/did"; fi
-	echo "begins with $(cat "$HOME/code")" >>"$HOME/did"
+	read -r code <"$HOME/code"
+	echo "begins with $code" >>"$HOME/did"
 	while [ -z "$asked" ]; do /bin/sleep 0.02; done
 	while [ -e "$HOME/`+pausingWork+`" ]; do /bin/sleep 0.02; done
 	echo ends >>"$HOME/did"
@@ -361,6 +365,19 @@ func TestAPauseAtAnyMoment(t *testing.T) {
 			t.Fatalf("round %d: exit code %d", i, code)
 		}
 	}
+}
+
+// If bash loses a signal in the program of these tests, that looks as if the script had not passed it on. Here it comes to the program
+// where bash 5.2 would lose it, if there were one more "$(" in that line: see newPausing.
+func TestTheProgramOfTheseTestsLosesNoSignal(t *testing.T) {
+	p := newPausing(t)
+	p.write("worker", change(t, p.read("worker")+"\n", `echo "begins`, `echo "$(kill -TERM $$)begins`))
+	ctx, cancel := context.WithTimeout(t.Context(), longest)
+	defer cancel()
+	if _, err := (sysrun.Exec{}).Run(ctx, sysrun.Cmd{Path: filepath.Join(p.root, "worker"), Env: p.env}); err != nil {
+		t.Fatalf("it does not end: %v", err)
+	}
+	p.did("begins with one", "ends")
 }
 
 // The copy of the script that is to become the command has its traps for a moment, and a signal is lost there.

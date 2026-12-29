@@ -182,7 +182,7 @@ func (r *redisRow) tell(found *api.RedisInstanceStatus, view redisView) {
 	if percent, _ := fullness(*found); found.Refuse && !found.Refusing && percent >= fullRedis {
 		note(texts.Of("sites_redis.will_be_full"))
 	}
-	switch problem := texts.Verbatim(oneLine(found.Problem)); {
+	switch problem := texts.OnlyEnglish(oneLine(found.Problem)); {
 	case found.Problem == "" || r.bar(*found) != nil: // which says it
 	case redisStarts(*found):
 		note(texts.Of("sites_redis.shows_once_ready", "problem", problem))
@@ -244,7 +244,7 @@ func (r *redisRow) bar(found api.RedisInstanceStatus) *bar {
 		return nil
 	}
 	one := &bar{Path: "#settings-" + r.Name.String(), Link: texts.Of("sites_redis.to_settings")}
-	reason := texts.Verbatim(oneLine(strings.TrimPrefix(found.Problem, "It does not run. ")))
+	reason := texts.OnlyEnglish(oneLine(strings.TrimPrefix(found.Problem, "It does not run. ")))
 	switch {
 	case found.State != api.ServiceRuns:
 		one.Title, one.Text = texts.Of("sites_redis.down", "name", r.Name), texts.Of("sites_redis.down_why", "reason", reason)
@@ -366,14 +366,14 @@ func redisWarning(status api.RedisInstanceStatus) *warning {
 		return nil
 	case status.State != api.ServiceRuns:
 		return &warning{Key: "redis-down", Names: names, Kind: "danger", Title: texts.Of("warnings.redis_down", "name", name),
-			Text: texts.Sentences(texts.Of("warnings.redis_down_text"), texts.Verbatim(strings.TrimPrefix(status.Problem, "It does not run. ")))}
+			Text: texts.Sentences(texts.Of("warnings.redis_down_text"), texts.OnlyEnglish(strings.TrimPrefix(status.Problem, "It does not run. ")))}
 	case !answers(status):
 		return nil // see redisUnclear
 	case status.Refusing && known && status.UsedBytes >= status.LimitBytes:
 		return &warning{Key: "redis-full", Names: names, Kind: "danger", Title: texts.Of("warnings.redis_full", "name", name),
-			Text: texts.Sentences(texts.Of("warnings.redis_errors"), texts.Of("warnings.redis_more_memory"), texts.Verbatim(status.Problem))}
+			Text: texts.Sentences(texts.Of("warnings.redis_errors"), texts.Of("warnings.redis_more_memory"), texts.OnlyEnglish(status.Problem))}
 	case status.Refusing:
-		return &warning{Key: "redis-full", Names: names, Kind: "danger", Title: texts.Of("warnings.redis_refuses", "name", name), Text: texts.Sentences(texts.Of("warnings.redis_errors"), texts.Verbatim(status.Problem))}
+		return &warning{Key: "redis-full", Names: names, Kind: "danger", Title: texts.Of("warnings.redis_refuses", "name", name), Text: texts.Sentences(texts.Of("warnings.redis_errors"), texts.OnlyEnglish(status.Problem))}
 	case status.Refuse && percent >= fullRedis:
 		return &warning{Key: "redis-almost", Names: names, Kind: "warning", Title: texts.Of("warnings.redis_almost", "name", name, "percent", percent),
 			Text: texts.Sentences(texts.Of("warnings.redis_almost_text"), texts.Of("warnings.redis_more_memory"))}

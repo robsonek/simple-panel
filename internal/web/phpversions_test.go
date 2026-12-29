@@ -411,7 +411,7 @@ func (p *panel) lastID() int64 {
 func TestThePHPPageInAnotherLanguage(t *testing.T) {
 	list := fullPHP()
 	p := phpServer(t, list)
-	p.pages = loadPages(p.static, anotherLanguage(t))
+	p.speaks(anotherLanguage(t))
 	look := func(state string, wants ...string) {
 		t.Helper()
 		page := p.get("/php")
@@ -458,7 +458,7 @@ func TestThePHPPageInAnotherLanguage(t *testing.T) {
 	look("nothing is known", "Ｉｔ ｉｓ ｎｏｔ ｋｎｏｗｎ ｗｈｉｃｈ ｅｘｔｅｎｓｉｏｎｓ")
 	p.setAgent(nil)
 	silent := phpServer(t, nil)
-	silent.pages = p.pages
+	silent.languages = p.languages
 	// So are the answers to a form that cannot be done.
 	p.post("/php/install", "php", "8.3")
 	for want, res := range map[string]response{

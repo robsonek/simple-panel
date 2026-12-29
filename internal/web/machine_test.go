@@ -960,7 +960,7 @@ func TestTheQuestionAboutAFileSaysWhatRestarts(t *testing.T) {
 // The page in a language that has only files, in all the states that it has words for.
 func TestTheServerPageInAnotherLanguage(t *testing.T) {
 	p := newServerPanel(t)
-	p.pages = loadPages(p.static, anotherLanguage(t))
+	p.speaks(anotherLanguage(t))
 	look := func(state string, wants ...string) {
 		t.Helper()
 		values := []string{"nginx", "MariaDB", "fail2ban", "cron", "PHP", "Redis", "Debian", "Let's Encrypt", "Europe/Warsaw", "UTC", "DB", "a.example", "b.example", "c.example", "d.example",
@@ -1019,7 +1019,7 @@ func TestTheServerPageInAnotherLanguage(t *testing.T) {
 // What the page says about an agent that does not answer is in its language as well.
 func TestARefusalOfTheServerPageIsInItsLanguage(t *testing.T) {
 	p := newServerPanel(t)
-	p.pages = loadPages(p.static, anotherLanguage(t))
+	p.speaks(anotherLanguage(t))
 	for path, op := range map[string]string{"/server/updates/install": api.OpUpdatesList, "/server/files/repair": api.OpFileList, "/server/reboot": api.OpServerStatus} {
 		p.silent[op] = true
 		page := p.post(path, "finish", "yes")

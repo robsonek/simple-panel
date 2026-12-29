@@ -216,7 +216,7 @@ if [ -n "$here" ]; then
 	}
 	rmdir "$packages/vm" 2>/dev/null || true
 fi
-make docs "VERSION=$version" "OUT=$packages/docs"
+make docs "VERSION=$version" "OUT=$packages/docs" DEMO_LANGUAGE=en
 SP_REPO_LOCKED=$repository_lock SP_KEYRING=$keyring SP_REPO_DIR=$out scripts/build-repo.sh "$packages"/simple-panel_"$debian"_*.deb
 
 cat <<MSG

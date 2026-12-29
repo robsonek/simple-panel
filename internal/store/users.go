@@ -23,7 +23,8 @@ type User struct {
 	Login        string
 	PasswordHash string
 	TOTPSecret   []byte
-	TOTPLastStep int64 // codes up to this time step are used up
+	TOTPLastStep int64  // codes up to this time step are used up
+	Language     string // the tag that SetLanguage has stored, or "" for that of the browser
 }
 
 // Code is a one-time code that was found valid: a recovery code if its hash is
@@ -61,10 +62,10 @@ type Credentials struct {
 	RecoveryHashes [][]byte
 }
 
-const userColumns = "users.id, login, password_hash, totp_secret, totp_last_step"
+const userColumns = "users.id, login, password_hash, totp_secret, totp_last_step, language"
 
 func (u *User) fields() []any {
-	return []any{&u.ID, &u.Login, &u.PasswordHash, &u.TOTPSecret, &u.TOTPLastStep}
+	return []any{&u.ID, &u.Login, &u.PasswordHash, &u.TOTPSecret, &u.TOTPLastStep, &u.Language}
 }
 
 // UserByLogin returns the account with the login, or ErrNotFound.
@@ -75,6 +76,19 @@ func (s *Store) UserByLogin(ctx context.Context, login string) (User, error) {
 		return User{}, fmt.Errorf("read user: %w", notFound(err))
 	}
 	return u, nil
+}
+
+// SetLanguage stores the language in which an account has the panel, "" for that of the browser. The error is ErrNotFound if the
+// account is gone.
+func (s *Store) SetLanguage(ctx context.Context, userID int64, tag string) error {
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, "UPDATE users SET language = ? WHERE id = ?", tag, userID)
+		return requireRow(res, err, ErrNotFound)
+	})
+	if err != nil {
+		return fmt.Errorf("store the language of an account: %w", err)
+	}
+	return nil
 }
 
 // HasUsers reports whether there is any account.

@@ -300,12 +300,12 @@ func TestTheAccountInAnotherLanguage(t *testing.T) {
 	if _, err := p.Auth.CreateAccountToken(t.Context(), "anna"); err != nil {
 		t.Fatal(err)
 	}
-	p.pages = loadPages(p.static, anotherLanguage(t))
+	p.speaks(anotherLanguage(t), texts.English())
 	look := func(what string, page response, status int, wants ...string) {
 		t.Helper()
 		page.body = regexp.MustCompile(`data-options="[^"]*"`).ReplaceAllString(page.body, "") // for the script
 		// Times are from the made-up language as well, but for their zone.
-		if found := englishOn(page, "admin", "anna", "iPhone", "Laptop", "panel.example.com", "UTC"); len(found) > 0 || page.StatusCode != status {
+		if found := englishOn(page, "admin", "anna", "English", "iPhone", "Laptop", "panel.example.com", "UTC"); len(found) > 0 || page.StatusCode != status {
 			t.Errorf("%s: %d, in English: %q", what, page.StatusCode, found)
 		}
 		wantText(t, what, page, wants...)
@@ -326,6 +326,7 @@ func TestTheAccountInAnotherLanguage(t *testing.T) {
 	look("a passkey for a passkey", p.post("/account/passkeys", "name", "Laptop", confirmPasskeyField, "x"), 422)
 	look("an old answer", p.post("/account/passkeys/new", passkeyField, "{}"), 422)
 	look("the page that makes one", p.askForPasskey("Laptop"), 200)
+	look("no such language", p.post("/account/language", "language", "xx"), 422, "Ａｓ ｔｈｅ ｂｒｏｗｓｅｒ", "Ｃｈｏｏｓｅ ａｎｏｔｈｅｒ ｏｎｅ")
 	p.fillChallenges()
 	look("too many", p.askForPasskey("Laptop"), 503)
 	p.time = p.time.Add(5 * time.Minute)

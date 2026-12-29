@@ -63,7 +63,7 @@ If one of these commands says that a program was started before the panel was up
 
 ## Finishing the work
 
-None of this cuts a job off. The program is asked to end, may finish what it is doing, and then starts again with the new files. Meanwhile, the panel says "Finishing its work", and until when at the latest. Nothing waits for it: a deployment ends at once, and several of them in a row lead to one start with the newest code.
+A restart cuts no job off at once. The program is asked to end, may finish what it is doing, and then starts again with the new files. Meanwhile, the panel says "Finishing its work", and until when at the latest. Nothing waits for it: a deployment ends at once, and several of them in a row lead to one start with the newest code.
 
 How long that may take is **Time to finish its work (minutes)**, which is 10 unless you change it, and 180 at most. Enter more than your longest job needs. What is not done by then is cut off. A program that is finishing its work already keeps the time that it has: another one that you save meanwhile counts only from the next time on. So do that before you deploy or restart.
 
@@ -85,6 +85,8 @@ The database can still go away under a job: an update of MariaDB restarts it, wh
 The program has to end properly when it gets the signal `SIGTERM`. `queue:work` and Horizon do. One that does nothing with the signal is ended at once, in the middle of its work.
 
 How the command starts the program does not matter. After `cd current &&`, with more commands behind it, in a loop, in a pipe or with `flock`, the signal still goes to the program and not to the shell around it. What would come after it in the command is not run then. Only a command with a `trap` for `TERM` of its own has to pass the signal on to the program itself, or the program works on until its time is over, and is then cut off.
+
+If your program is a `bash` script with such a `trap`, leave the `trap` out and start the real program in its last line with `exec`, or have the script run by `sh` instead of `bash`, if it needs nothing that only `bash` has. `bash` itself can lose the signal if it comes right before a `$(...)`, and then the script works on until its time is over.
 
 ## What the states mean
 

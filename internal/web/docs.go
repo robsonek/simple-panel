@@ -6,6 +6,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/docs"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // documentation has the pages below /docs, which are part of the program and so fit its version.
@@ -71,5 +72,5 @@ func (s *server) docsPage(w http.ResponseWriter, r *http.Request) error {
 	if page == nil {
 		return store.ErrNotFound
 	}
-	return s.render(w, r, http.StatusOK, "docs", page.Title, docsView{all.Chapters, page, s.Version})
+	return s.render(w, r, http.StatusOK, "docs", texts.OnlyEnglish(page.Title), docsView{all.Chapters, page, s.Version})
 }

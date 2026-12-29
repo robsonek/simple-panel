@@ -477,11 +477,13 @@ func anotherLanguage(t *testing.T) *texts.Language {
 }
 
 // madeUpLanguage makes it once: hundreds of states are looked at in it, some of them at the same time.
-var madeUpLanguage = sync.OnceValues(func() (*texts.Language, error) {
+var madeUpLanguage = sync.OnceValues(func() (*texts.Language, error) { return makeUpLanguage("ltr") })
+
+func makeUpLanguage(direction string) (*texts.Language, error) {
 	outside := regexp.MustCompile("\\{[^}]*\\}|`[^`]*`|\\]\\([^)]*\\)|[A-Za-z]+")
 	wide := func(text string) string {
 		return outside.ReplaceAllStringFunc(text, func(found string) string {
-			if strings.ContainsAny(found[:1], "{`]") {
+			if strings.ContainsAny(found[:1], "{`]") || found == "UTC" { // in place of which a browser writes its own time zone
 				return found
 			}
 			return strings.Map(func(r rune) rune { return r + 'Ａ' - 'A' }, found)
@@ -510,21 +512,29 @@ var madeUpLanguage = sync.OnceValues(func() (*texts.Language, error) {
 				page[name] = wide(text.(string))
 			}
 		}
+		if filepath.Base(path) == "language.json" {
+			page["direction"], page["finished"] = direction, "no" // which are no words
+		}
 		made, err := json.Marshal(page)
 		if err != nil {
 			return nil, err
 		}
 		files["pl-test/"+filepath.Base(path)] = &fstest.MapFile{Data: made}
 	}
+	notes, err := texts.Translated(files, "pl-test", func(string, bool) bool { return true })
+	if err != nil {
+		return nil, err
+	}
+	files["pl-test/translated.json"] = &fstest.MapFile{Data: notes}
 	languages, err := texts.Load(files)
 	if err != nil {
 		return nil, err
 	}
 	return languages["pl-test"], nil
-})
+}
 
 // properNames are the same in every language.
-var properNames = []string{"simple-panel", "WordPress", "Laravel", "GB", "MB"}
+var properNames = []string{"simple-panel", "UTC", "WordPress", "Laravel", "GB", "MB"}
 
 // englishOn returns the words of a page in anotherLanguage that are not from the files. values are what else may be
 // there, such as the name of a site. The frame of the page is not looked at, and code never.
@@ -549,7 +559,7 @@ func englishOn(res response, values ...string) (found []string) {
 // The list of sites in a language that has only files.
 func TestAPageInAnotherLanguage(t *testing.T) {
 	p := sitesPanel(t)
-	p.pages = loadPages(p.static, anotherLanguage(t))
+	p.speaks(anotherLanguage(t))
 	look := func(path string, wants ...string) {
 		t.Helper()
 		page := p.get(path)
@@ -611,7 +621,7 @@ func TestAPageInAnotherLanguage(t *testing.T) {
 // What is around the text of the documentation is a page of the panel like any other.
 func TestTheDocumentationInAnotherLanguage(t *testing.T) {
 	p := signedIn(t)
-	p.pages = loadPages(p.static, anotherLanguage(t))
+	p.speaks(anotherLanguage(t))
 	page := p.get("/docs")
 	if page.StatusCode != 200 {
 		t.Fatalf("%d", page.StatusCode)
@@ -632,7 +642,11 @@ func TestValuesInTextsAreEscaped(t *testing.T) {
 		"alert":        map[string]any{"kind": "info", "text": texts.Of("sites_list.requested", "setting", evil)},
 	} {
 		var b strings.Builder
-		if err := p.pages["sites_list"].ExecuteTemplate(&b, name, data); err != nil {
+		page, err := p.languages[0].ready().pages.get("sites_list")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := page.ExecuteTemplate(&b, name, data); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 		if strings.Contains(b.String(), "<img") || !strings.Contains(b.String(), "&lt;img") {
@@ -645,8 +659,8 @@ func TestValuesInTextsAreEscaped(t *testing.T) {
 func TestATextWithoutItsLanguageIsNotSent(t *testing.T) {
 	p := signedIn(t)
 	view := struct{ Kind, Title, Text, Command, Path string }{Kind: "info", Title: texts.Of("sites_list.title").String()}
-	p.handle("GET /test/text", func(w http.ResponseWriter, _ *http.Request) error {
-		return p.renderBlock(w, "sites_list", "warnings", []any{view})
+	p.handle("GET /test/text", func(w http.ResponseWriter, r *http.Request) error {
+		return p.renderBlock(w, r, "sites_list", "warnings", []any{view})
 	})
 	if res := p.get("/test/text"); res.StatusCode != http.StatusInternalServerError {
 		t.Errorf("%d %s", res.StatusCode, res.body)

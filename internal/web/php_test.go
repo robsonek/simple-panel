@@ -879,7 +879,7 @@ func TestThePHPTabInAnotherLanguage(t *testing.T) {
 			}
 			return answers[op], nil
 		})
-		p.pages = loadPages(p.static, anotherLanguage(t))
+		p.speaks(anotherLanguage(t))
 		limits := []string{"version", p.version(), "memory_mb", "4096", "upload_mb", "64", "max_exec", "60", "input_vars", "3000", "max_children"}
 		for i, page := range []response{p.get(tab), p.post(tab, append(slices.Clone(limits), "5")...), p.post(tab, append(slices.Clone(limits), "1")...), p.post(tab, append(slices.Clone(limits), "many")...),
 			p.post(tab, "version", "99", "input_vars", "1")} {

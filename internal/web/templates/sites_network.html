@@ -266,7 +266,7 @@
   {{if .More}}{{text "sites_network.list_left_out" "n" .More}}{{end}}
   {{text "sites_network.list_somebody"}}</div>{{end}}
 {{if and .Unknown .Entries}}<p>{{text "sites_network.list_partly"}}</p>{{end}}
-{{with .Problem}}<p>{{.}}</p>{{end}}
+{{with .Problem}}<p>{{say (english .)}}</p>{{end}}
 {{- end}}
 
 {{/* What an owner has to know before he allows something of a list. Arguments: list, a noteList, and view, the networkView. */}}

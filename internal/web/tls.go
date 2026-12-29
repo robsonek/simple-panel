@@ -112,7 +112,7 @@ func tlsStates(state api.TLSState, err error, names []string, now time.Time) (st
 	for _, warning := range state.Warnings {
 		// Its first one is about names, which the next state says, also of those that only the panel has.
 		if len(missing) == 0 || !strings.HasPrefix(warning, "The certificate is not for ") {
-			add(true, texts.Of("sites_tls.warned"), doubt, texts.Verbatim(sentenceEnd(oneLine(warning))))
+			add(true, texts.Of("sites_tls.warned"), doubt, texts.OnlyEnglish(sentenceEnd(oneLine(warning))))
 		}
 	}
 	add(len(missing) > 0, texts.Of("sites_tls.incomplete"), doubt, texts.Of("sites_tls.not_for", "names", atMost(missing)))
@@ -292,7 +292,7 @@ func (s *server) askTLS(ctx context.Context, site store.Site, tab *tlsTab) {
 		// Perhaps nothing may be sent, and nothing could be done with it anyway.
 		tab.Blocked = texts.Of("sites_tls.blocked_no_answer", "reason", aboutAgent(err))
 	case state.UploadsBlocked != "":
-		tab.Blocked = texts.Verbatim(state.UploadsBlocked)
+		tab.Blocked = texts.OnlyEnglish(state.UploadsBlocked)
 	}
 	switch up := state.Uploaded; {
 	case err != nil: // then nobody knows
@@ -414,7 +414,7 @@ func (s *server) prepareUpload(w http.ResponseWriter, r *http.Request) (descript
 		return "", false, err
 	}
 	opens, description := s.uploadOpens(r.Context(), site)
-	tab.say(opens, description) // also if the form comes back for another reason
+	tab.say(r, opens, description) // also if the form comes back for another reason
 	if unread(r, opens, description) {
 		if r.PostForm.Get(confirmPasskeyField) == beginPasskey { // the script sends the form then
 			askBrowser(w, []byte(`{"ask":true}`))
@@ -443,7 +443,7 @@ func (s *server) prepareUpload(w http.ResponseWriter, r *http.Request) (descript
 	case err != nil:
 		return "", false, s.renderTLS(w, r, http.StatusServiceUnavailable, site, texts.Of("sites_tls.not_checked_no_answer"), tab)
 	case res.Refusal != "":
-		tab.Errors = map[string]texts.Text{res.Field: texts.Verbatim(res.Refusal)}
+		tab.Errors = map[string]texts.Text{res.Field: texts.OnlyEnglish(res.Refusal)}
 		return refused(http.StatusUnprocessableEntity, nil)
 	}
 	return description, true, nil
@@ -459,9 +459,9 @@ func (s *server) uploadOpens(ctx context.Context, site store.Site) (opens []stri
 }
 
 // say has the form for an upload show what else it opens, and send that this was read, each time that it comes back.
-func (tab *tlsTab) say(opens []string, description string) {
+func (tab *tlsTab) say(r *http.Request, opens []string, description string) {
 	if len(opens) > 0 {
-		tab.Opens, tab.Read = opens, questionID(description)
+		tab.Opens, tab.Read = opens, questionID(languageOf(r), description)
 	}
 }
 
@@ -474,7 +474,8 @@ func (s *server) askUploadAgain(w http.ResponseWriter, r *http.Request, status i
 	tab := tlsTab{
 		Uploading: true, Typed: typedCertificate(r), CodeError: codeError, Errors: map[string]texts.Text{"key": texts.Of("sites_tls.paste_key_again")},
 	}
-	tab.say(s.uploadOpens(r.Context(), site))
+	opens, description := s.uploadOpens(r.Context(), site)
+	tab.say(r, opens, description)
 	return s.renderTLS(w, r, status, site, nil, tab)
 }
 
@@ -497,7 +498,8 @@ func (s *server) uploadCertificate(w http.ResponseWriter, r *http.Request) error
 	defer cancel()
 	res, err := rpc.Call[api.TLSUpload, api.TLSUploaded](ctx, s.Agent, api.OpTLSUpload, upload, nil)
 	if err != nil || res.Refusal != "" { // the form comes back
-		tab.say(s.uploadOpens(r.Context(), site))
+		opens, description := s.uploadOpens(r.Context(), site)
+		tab.say(r, opens, description)
 	}
 	var reported *rpc.Error
 	switch {
@@ -514,7 +516,7 @@ func (s *server) uploadCertificate(w http.ResponseWriter, r *http.Request) error
 		return s.renderTLS(w, r, http.StatusBadGateway, site, texts.Of("sites_tls.maybe_in_use"), tab)
 	case res.Refusal != "":
 		s.audit(r, login, api.OpTLSUpload, name, "refused")
-		tab.Errors = map[string]texts.Text{res.Field: texts.Verbatim(res.Refusal)}
+		tab.Errors = map[string]texts.Text{res.Field: texts.OnlyEnglish(res.Refusal)}
 		return s.renderTLS(w, r, http.StatusUnprocessableEntity, site, nil, tab)
 	}
 	s.audit(r, login, api.OpTLSUpload, name, "ok, SHA-256 "+res.Certificate.Fingerprint)

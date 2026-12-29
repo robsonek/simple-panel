@@ -45,7 +45,7 @@ A cache that is full is nothing bad: the tab then says how many entries were rem
 - **"Does not run", "Not set up" or "Not on the server":** what the site keeps in it is missing. The top of the tab says what to do.
 - **"Not removed":** you have removed it, but that has not worked, so it is still there with its data. The next change on the tab tries that again.
 
-A Redis under **Only on the server** goes on running, but the panel does not know it, for example because it was installed again. **Take over** brings it into the list with its data.
+A Redis under **Only on the server** goes on running, but the panel does not know it, for example because the panel was installed again. **Take over** brings it into the list with its data.
 
 ## Updates
 
