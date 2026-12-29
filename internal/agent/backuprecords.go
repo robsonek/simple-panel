@@ -103,7 +103,7 @@ func (a *Agent) changePlace(r *repository, change func(*backupState, *placeState
 					return err
 				}
 			}
-			place.Repository = r.id
+			place.Repository, place.Since = r.id, a.now()
 		}
 		return change(s, place)
 	})
@@ -126,7 +126,8 @@ func (a *Agent) changeNotes(r *repository, change func(*repositoryNotes)) error 
 func (a *Agent) replacePlace(r *repository, snaps []snapshot) error {
 	return a.changeBackupState(func(s *backupState) error {
 		delete(s.Places, r.place)
-		s.place(r.place).Repository = r.id
+		place := s.place(r.place)
+		place.Repository, place.Since = r.id, a.now()
 		notes := s.notes(r)
 		if notes.Listed == 0 && len(snaps) > 0 {
 			notes.Elsewhere = true

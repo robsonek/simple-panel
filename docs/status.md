@@ -108,7 +108,7 @@ The key gets the JSON at each login, and nothing else, whatever the other side a
 ssh watch@ADDRESS
 ```
 
-If your firewall lets only some addresses reach SSH, add that of the monitoring system on the page **Firewall**.
+If your firewall lets only some addresses reach SSH, let that of the monitoring system in as well, for example with `sudo ufw allow from 192.0.2.9 to any port 22 proto tcp`. The page **Firewall** leaves the port of SSH to the setup.
 
 To take it back, run `sudo rm -r /var/lib/watch /etc/sudoers.d/simple-panel-watch && sudo userdel watch`. If `userdel` says that a process still uses the account, its last login has ended only seconds ago: run `sudo userdel watch` a moment later. It can do nothing any more by then.
 

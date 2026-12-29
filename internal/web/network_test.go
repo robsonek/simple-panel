@@ -32,6 +32,7 @@ type networkPanel struct {
 	silent              bool            // the list of all sites lacks it, for example because it is being changed
 	onAsking            func(op string) // is called before each answer
 	deleting            bool            // so nothing about it can be changed
+	byHand              []string        // files that somebody has changed
 	server              api.ServerStatus
 	answer              api.SiteNetwork           // without its Network, and without the Ports
 	uses                map[string]api.NetworkUse // by port
@@ -60,7 +61,7 @@ func newNetworkPanel(t *testing.T, fields ...string) *networkPanel {
 		switch op {
 		case api.OpSiteStatus:
 			state := p.siteState(req)
-			state.Deleting = p.deleting
+			state.Deleting, state.ByHand = p.deleting, p.byHand
 			return state, nil
 		case api.OpServerStatus:
 			return p.server, nil
@@ -124,7 +125,7 @@ func (p *networkPanel) get(path string) response {
 	p.t.Helper()
 	res := p.panel.get(path)
 	_, address, waits := strings.Cut(res.body, `hx-get="`+path+`/now`)
-	if !waits {
+	if !waits || !strings.HasSuffix(path, "/network") {
 		return res
 	}
 	address, _, _ = strings.Cut(address, `"`)
@@ -802,6 +803,9 @@ func TestNothingOpensANetworkWithoutACode(t *testing.T) {
 			"closed, and no answer":  {api.NetworkSpec{Closed: true}, errors.New("hang up"), ""},
 			"closed, and in no list": {api.NetworkSpec{Closed: true}, nil, ""},
 		} {
+			if tt.want == "" { // the server can also be stricter about who opens the site
+				tt.want = "So it is not known who can open the site now. If the server is stricter than the settings of the panel, this opens what they allow."
+			}
 			p.set(tt.network)
 			jobs := p.jobs()
 			p.agentHas(func() { p.silent, p.fails[api.OpSiteList] = true, tt.fails })
@@ -829,12 +833,12 @@ func TestNothingOpensANetworkWithoutACode(t *testing.T) {
 	jobs := p.jobs()
 	for action, fields := range map[string][]string{"/access/password": {"user", "bob", "password", "long enough"}, "/tls/upload": {"certificate", "x", "key", "x"}} {
 		res := p.post(site+action, append([]string{"version", p.version(), codeField, p.code()}, fields...)...)
-		if res.StatusCode != 409 || !strings.Contains(res.text(), "Nothing was done, because this would also open what the server refuses the site") || p.jobs() != jobs {
+		if res.StatusCode != 409 || !strings.Contains(res.text(), "Nothing was done") || p.jobs() != jobs {
 			t.Errorf("%s: %d %s", action, res.StatusCode, res.text())
 		}
 	}
 	p.agentHas(func() { p.fails[api.OpSiteList] = errors.New("hang up") })
-	if res := p.post(site+"/access/password", "version", p.version(), codeField, p.code(), "user", "bob", "password", "long enough"); res.StatusCode != 409 || !strings.Contains(res.text(), "or it is not known at present whether it would") {
+	if res := p.post(site+"/access/password", "version", p.version(), codeField, p.code(), "user", "bob", "password", "long enough"); res.StatusCode != 409 || !strings.Contains(res.text(), "So it is not known whether the network of the site is closed on the server") {
 		t.Errorf("a password without an answer: %d %s", res.StatusCode, res.text())
 	}
 	p.agentHas(func() { delete(p.fails, api.OpSiteList) })
@@ -941,11 +945,15 @@ func TestATargetThatTheServerDoesNotHaveNeedsACode(t *testing.T) {
 		p.agentHas(func() { p.applied.Proxy = &there })
 		site := sitePath(p.site())
 		res := p.post(site+"/apply", "version", p.version())
-		if res.isQuestion() != (tt.asks != no) {
+		// Its visitors get to another application, also if that is no matter of the network.
+		if res.isQuestion() != (tt.here != tt.there) || res.isQuestion() && !strings.Contains(res.text(), "are passed on to "+p.site().Spec.Proxy.String()) {
 			t.Errorf("%+v: %d %s", tt, res.StatusCode, res.text())
 			continue
 		}
 		if tt.asks == no {
+			if strings.Contains(res.text(), "The server refuses the site now") {
+				t.Errorf("%+v: it reaches nothing else: %s", tt, res.text())
+			}
 			continue
 		}
 		application := "the application behind it, at " + p.site().Spec.Proxy.String()
@@ -981,11 +989,11 @@ func TestAFormThatWasNotAskedAboutDoesNothing(t *testing.T) {
 	}
 	p.done() // now it could be used
 	jobs := p.jobs()
-	if _, err := p.updateSettings(r, p.site(), nil, "Apply"); !errors.Is(err, store.ErrSiteBusy) {
+	if _, err := p.updateSite(r, p.site(), nil, "Apply"); !errors.Is(err, store.ErrSiteBusy) {
 		t.Error(err)
 	}
 	r.PostForm.Set("version", "1")
-	if _, err := p.updateSettings(r, p.site(), nil, "Apply"); !errors.Is(err, store.ErrSiteChanged) {
+	if _, err := p.updateSite(r, p.site(), nil, "Apply"); !errors.Is(err, store.ErrSiteChanged) {
 		t.Error(err)
 	}
 	if p.jobs() != jobs {

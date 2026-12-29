@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"net"
 	"net/http"
@@ -539,6 +540,43 @@ func checkSitePassword(t *testing.T, spec api.SiteSpec, a *agentProcess) {
 	if got := rush(t, strangerIP, 4, 250, "--user", "bob:guess"); got["200"] != 1000 {
 		t.Errorf("a site without a password: %v", got)
 	}
+}
+
+// checkAccessTab compares what the tab Access says about who can open the first site with what nginx does.
+func checkAccessTab(t *testing.T, b *browser) {
+	t.Helper()
+	const tab, vhost = "/sites/1/access", "/etc/simple-panel/nginx/sites/shop.test.conf"
+	says := func(when, want string, asks bool) {
+		t.Helper()
+		if now := b.get(t, tab+"/now"); now.status != 200 || !strings.Contains(now.body, want) {
+			t.Errorf("%s: no %q: %d %s", when, want, now.status, now.body)
+		}
+		eventually(t, fmt.Sprintf("%s: nginx asks for a password: %t", when, asks), func() bool { // after a reload, the old workers can take one more
+			status := output(t, "/usr/bin/curl", "--silent", "--output", "/dev/null", "--write-out", "%{http_code}", "--resolve", "shop.test:80:127.0.0.1", "http://shop.test/")
+			return (status == "401") == asks
+		})
+	}
+	says("a new site", "Open to everybody", false)
+	password := url.Values{"version": {b.fieldOf(t, tab, "version")}, "user": {"bob"}, "password": {"correct horse"}, "confirm_code": {b.freshCode(t)}}
+	b.jobSucceeds(t, "a password", b.post(t, tab+"/password", password))
+	says("with a password", "Asks for a password", true)
+	says("without a certificate", "can be read by others on the way", true)
+
+	// Somebody takes it away behind the panel.
+	before, err := os.ReadFile(vhost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, vhost, regexp.MustCompile(`(?m)^    auth_basic.*\n`).ReplaceAllString(string(before), ""))
+	output(t, "/usr/bin/simple-panel", "nginx", "reload")
+	says("changed by hand", "Not certain", false)
+	write(t, vhost, string(before))
+	output(t, "/usr/bin/simple-panel", "nginx", "reload")
+	says("as before", "Asks for a password", true)
+
+	removal := b.post(t, tab+"/password/delete", url.Values{"version": {b.fieldOf(t, tab, "version")}})
+	b.jobSucceeds(t, "no password", b.confirm(t, tab+"/password/delete", removal, "Everybody on the internet can open the site then"))
+	says("without a password again", "Open to everybody", false)
 }
 
 // rush has several people at one address send n requests each for a file of a.test, as fast as
@@ -1113,6 +1151,18 @@ func TestSetupFirewallRules(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { ln.Close() })
+		go func() {
+			for {
+				conn, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go func() {
+					defer conn.Close()
+					_, _ = io.Copy(conn, conn) // until the client has gone
+				}()
+			}
+		}()
 	}
 	check := func(what string, want map[string]bool) {
 		t.Helper()
@@ -1243,6 +1293,13 @@ func TestSetupFirewallRules(t *testing.T) {
 		t.Errorf("port 443/udp: %+v", s)
 	}
 
+	// The question before a port is closed says that whoever is connected can go on.
+	open9101, err := dialOutside(t.Context(), clientIP(3), "tcp", net.JoinHostPort(serverIP, "9101"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer open9101.Close()
+
 	// SSH moves to a port that the owner has opened here. It must not be closed.
 	conf := "/etc/ssh/sshd_config.d/00-port.conf"
 	if err := os.WriteFile(conf, []byte("Port 22\nPort 9100\n"), 0o600); err != nil {
@@ -1253,6 +1310,15 @@ func TestSetupFirewallRules(t *testing.T) {
 	}
 	if err := applyFirewall(t); err != nil {
 		t.Error(err)
+	}
+	check("closed meanwhile", map[string]bool{clientIP(3) + " 9101": false})
+	if err := open9101.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Error(err)
+	}
+	if _, err := open9101.Write([]byte("x")); err != nil {
+		t.Errorf("an open connection to a port that was closed: %v", err)
+	} else if _, err := io.ReadFull(open9101, make([]byte, 1)); err != nil {
+		t.Errorf("no answer over an open connection to a port that was closed: %v", err)
 	}
 	check("the port of SSH", map[string]bool{clientIP(2) + " 9100": true, clientIP(3) + " 9101": false})
 	checkGame("after removing the UDP rule", false)

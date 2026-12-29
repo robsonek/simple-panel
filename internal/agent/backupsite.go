@@ -526,6 +526,7 @@ func (a *Agent) recordSiteBackup(r *repository, domain ident.Domain, outcome sit
 				return nil
 			}
 			_, slow := errors.AsType[*slowError](err)
+			saved := a.now()
 			of.Error, of.Note, of.Slow, of.Lacks = "", outcome.note, slow, nil
 			of.UID = cmp.Or(uid, of.UID)
 			lacking, lacks := errors.AsType[*lackingError](err)
@@ -535,10 +536,10 @@ func (a *Agent) recordSiteBackup(r *repository, domain ident.Domain, outcome sit
 			if err != nil {
 				of.Error = plain(err)
 			} else {
-				of.LastSuccess = a.now()
+				of.LastSuccess = saved
 			}
 			if err == nil || lacks {
-				of.LastSaved, of.Read = a.now(), outcome.read
+				of.LastSaved, of.Read = saved, outcome.read
 				if outcome.reason == api.BackupBeforeDeletion {
 					of.LastDeletion = of.LastSaved
 				}
@@ -715,6 +716,14 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 	if err != nil {
 		return err
 	}
+	for _, r := range repos {
+		if err := a.changePlace(r, func(_ *backupState, place *placeState) error {
+			place.Began = began
+			return nil
+		}); err != nil { // nobody gets to know then if this run is cut off
+			slog.Warn("the beginning of a backup is not recorded", "repository", r.place, "error", err)
+		}
+	}
 	var open []*repository
 	for _, r := range repos {
 		run := new(placeRun)
@@ -774,7 +783,10 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 			if place.Own != nil {
 				before = place.Own.LastSuccess
 			}
-			place.LastRun, place.Error, place.Own = a.now(), problem, own[r.place].result(problem, before, a.now())
+			place.LastBegan, place.Began = began, time.Time{}
+			// One time for all of it, so that whoever compares them sees that they are of the same run.
+			ended := a.now()
+			place.LastRun, place.Error, place.Own = ended, problem, own[r.place].result(problem, before, ended)
 			maps.DeleteFunc(place.Sites, func(host string, _ siteBackupState) bool {
 				return !slices.ContainsFunc(present, func(d ident.Domain) bool { return d.String() == host })
 			})

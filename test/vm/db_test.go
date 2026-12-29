@@ -92,7 +92,7 @@ var newPasswordForm = regexp.MustCompile(`name="name" value="wp_site">\s*<input 
 // passwordOn reads the password that a page shows.
 func passwordOn(t *testing.T, page answer) string {
 	t.Helper()
-	m := regexp.MustCompile(`<dt>Password</dt><dd><code class="copyable">([A-Za-z0-9]{32})</code>`).FindStringSubmatch(page.body)
+	m := regexp.MustCompile(`<code class="copyable" id="made-password">([A-Za-z0-9]{32})</code>`).FindStringSubmatch(page.body)
 	if page.status != 200 || m == nil || page.header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("no password: %d %s", page.status, page.body)
 	}

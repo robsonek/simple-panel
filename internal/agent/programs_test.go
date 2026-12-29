@@ -17,6 +17,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 const (
@@ -84,7 +85,7 @@ func TestTheEndOfAProgramSaysUntilWhen(t *testing.T) {
 		write := func(name, content string) string {
 			t.Helper()
 			path := filepath.Join(root, name)
-			if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+			if err := sysruntest.WriteProgram(path, []byte(content), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			return path

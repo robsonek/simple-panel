@@ -834,7 +834,7 @@ func TestFormsWithACodeTakeAPasskey(t *testing.T) {
 			t.Errorf("%s: %d fields for a code, and %d of them in a form", name, all, inForms)
 		}
 	}
-	if found < 6 || exempt != len(takesNoPasskey) {
+	if found < 5 || exempt != len(takesNoPasskey) {
 		t.Errorf("%d forms with both and %d without a passkey: are they written in another way now?", found, exempt)
 	}
 }

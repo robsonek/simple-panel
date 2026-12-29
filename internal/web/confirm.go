@@ -25,9 +25,6 @@ const (
 	confirmPasskeyField = "confirm_passkey"
 	beginPasskey        = "begin"
 	askQuestion         = "ask"
-
-	// codeHint is beside every field for a code but that of the login.
-	codeHint = "From your authenticator app, or one of your recovery codes. Each code works once, and a new one comes every 30 seconds."
 )
 
 // confirm checks and uses up the code of a request to a route that needs one, or the signature of a
