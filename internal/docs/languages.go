@@ -226,10 +226,11 @@ func (p *Progress) compare(t *translations, english *Page) {
 		p.Wrong = append(p.Wrong, &Mistake{english.file, page.Language, errors.New("the anchors in " + NotesFile + " are not those of the English page")})
 	}
 	wrong, hints := differences(english, page)
-	for _, one := range slices.Concat(wrong, t.names().differences(english, page)) {
+	wrongNames, hintsOnNames := t.names().differences(english, page)
+	for _, one := range slices.Concat(wrong, wrongNames) {
 		p.Wrong = append(p.Wrong, &Mistake{english.file, page.Language, errors.New(one)})
 	}
-	for _, one := range hints {
+	for _, one := range slices.Concat(hints, hintsOnNames) {
 		p.Hints = append(p.Hints, &Mistake{english.file, page.Language, errors.New(one)})
 	}
 }

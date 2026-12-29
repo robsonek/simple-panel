@@ -278,11 +278,18 @@ func choices(files fs.FS, english *Language) ([]Choice, error) {
 // what says nothing about that.
 func (l *Language) follow(english *Language) error {
 	var wrong []error
+	present := map[string]bool{} // the hashes of all English texts
+	for _, e := range english.entries {
+		present[e.hash] = true
+	}
 	for _, key := range slices.Sorted(maps.Keys(l.entries)) {
 		is, want := l.entries[key], english.entries[key]
 		if want == nil {
 			if delete(l.entries, key); !isOwn(key) { // about which checkOwn says something
 				l.gone = append(l.gone, key)
+				if present[l.notes[key]] { // under another key, so only that has changed
+					l.aside[key] = is
+				}
 			}
 			continue
 		}
