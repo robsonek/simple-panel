@@ -410,6 +410,23 @@ test_in() {
 	lima shell --workdir / "$1" sudo /tmp/vm.test -test.v -test.timeout=30m "-test.run=$2"
 }
 
+# start_vm NAME BUILD_DIR starts a VM of a test. If the program that runs it ends with an error at that very moment,
+# nothing of the VM has begun, so that is no fault of the test: Lima looks for a free port and lets go of it again before
+# QEMU takes it, for example. Then it is tried once more, and the report says so. A VM that does not come up is one.
+start_vm() {
+	local said
+	said=$(lima start "$1" 2>&1) && echo "$said" && return
+	echo "$said"
+	echo "What the VM has said:"
+	tail -n 20 "$lima_home/$1/ha.stderr.log"
+	grep -q 'Driver stopped due to error' <<<"$said" || return
+	echo "NOTE: the VM $1 did not start, because its program ended with an error. It was started once more (log: $2/$1.log)." |
+		tee -a "$2/$1.note"
+	lima stop --force "$1"
+	sleep 5
+	lima start "$1"
+}
+
 # after_reboot NAME PATTERN BUILD_DIR runs the tests again after a reboot, if
 # they asked for one.
 after_reboot() {
@@ -437,7 +454,7 @@ after_reboot() {
 		;;
 	esac
 	echo "Rebooting $1..."
-	lima stop "$1" >&2 && lima start "$1" >&2 && send_files "$1" "$3" >&2 && test_in "$1" "$2"
+	lima stop "$1" >&2 && start_vm "$1" "$3" >&2 && send_files "$1" "$3" >&2 && test_in "$1" "$2"
 }
 
 # in_new_clone SOURCE NAME PATTERN BUILD_DIR runs the tests again in a new clone with
@@ -447,7 +464,7 @@ in_new_clone() {
 	lima shell --workdir / "$2" sudo sh -c "[ ! -e $handover_dir ] || tar -C $handover_dir -cf - ." >"$file" || return
 	[ -s "$file" ] || return 0
 	echo "Losing $2 and starting a new one..."
-	delete_clone "$2" >&2 && lima clone "$1" "$2" >&2 && lima start "$2" >&2 && send_files "$2" "$4" >&2 &&
+	delete_clone "$2" >&2 && lima clone "$1" "$2" >&2 && start_vm "$2" "$4" >&2 && send_files "$2" "$4" >&2 &&
 		lima copy "$file" "$2:$handover_file" >&2 &&
 		lima shell --workdir / "$2" sudo install -m 0755 /tmp/simple-panel /usr/bin/simple-panel >&2 &&
 		test_in "$2" "$3"
@@ -466,7 +483,7 @@ run_in_clone() {
 		return 1
 	}
 
-	if lima start "$name" >>"$log" 2>&1 &&
+	if start_vm "$name" "$build" >>"$log" 2>&1 &&
 		send_files "$name" "$build" >>"$log" 2>&1 &&
 		lima shell --workdir / "$name" sudo install -m 0755 \
 			/tmp/simple-panel /usr/bin/simple-panel >>"$log" 2>&1 &&
@@ -516,6 +533,7 @@ MSG
 timed_in_clone() {
 	local result=ok status=0 began=$SECONDS name=${3#^}
 	run_in_clone "$@" || result=FAIL status=$?
+	[ ! -e "$4/$2.note" ] || cat "$4/$2.note"
 	[ -z "${SP_VM_RESULTS:-}" ] || echo "${name%\$} $result $((SECONDS - began))" >>"$SP_VM_RESULTS"
 	return "$status"
 }

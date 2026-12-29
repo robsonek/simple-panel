@@ -20,6 +20,7 @@ import (
 
 // fakeLima stands in for limactl. Every test passes in its VMs, and "delete" fails
 // if $FAKE_DIR/undeletable exists. Tests named TestFails* fail.
+// The first start of a VM fails as long as $FAKE_DIR/unstartable has something for it: a line that limactl says.
 const fakeLima = `#!/bin/sh
 shift # --tty=false
 echo "$*" >>"$FAKE_DIR/calls"
@@ -28,6 +29,7 @@ case "$*" in
 "list "*.Arch*) echo aarch64 ;;
 "list "*) echo sp-base ;;
 "delete "*) [ ! -e "$FAKE_DIR/undeletable" ] ;;
+"start "*) [ ! -s "$FAKE_DIR/unstartable" ] || { cat "$FAKE_DIR/unstartable" >&2; rm "$FAKE_DIR/unstartable"; exit 1; } ;;
 *journalctl*) echo "what has happened" ;;
 *-test.run=*TestFails*) exit 1 ;;
 esac
@@ -78,7 +80,12 @@ case "$*" in *" tag --list "*) printf 'v0.10.0-rc1\nv0.9.0\nv0.8.0\n' ;; esac
 // without content. It returns the output, the exit status and the calls of limactl.
 func runScript(t *testing.T, jobs, run string, undeletable bool, env ...string) (out string, status int, calls string) {
 	t.Helper()
-	dir := t.TempDir()
+	return runScriptIn(t, t.TempDir(), jobs, run, undeletable, env...)
+}
+
+// runScriptIn is runScript with a directory that has files for fakeLima.
+func runScriptIn(t *testing.T, dir, jobs, run string, undeletable bool, env ...string) (out string, status int, calls string) {
+	t.Helper()
 	write := func(name, content string) {
 		t.Helper()
 		path := filepath.Join(dir, name)
@@ -142,6 +149,24 @@ func TestRunScriptStopsWhenAVMIsLeft(t *testing.T) {
 		}
 		if got := strings.Count(calls, "clone "); got != want {
 			t.Errorf("JOBS=%s: %d VMs were started, want %d:\n%s", jobs, got, want, calls)
+		}
+	}
+}
+
+// QEMU can end before the VM has begun, for example if somebody else has taken its port. That is no failure of the test. A VM that does
+// not come up may be one, so it is not tried again.
+func TestRunScriptStartsAVMOnceMore(t *testing.T) {
+	for said, again := range map[string]bool{
+		"[hostagent] Driver stopped due to error: `exit status 1`": true,
+		"did not receive an event with the \"running\" status":     false,
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "unstartable"), []byte(said+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, status, calls := runScriptIn(t, dir, "1", "TestA", false)
+		if starts := strings.Count(calls, "start "); (status == 0) != again || strings.Contains(out, "was started once more") != again || again && starts != 2 || !again && starts != 1 {
+			t.Errorf("%s: status %d, %d starts, output:\n%s", said, status, starts, out)
 		}
 	}
 }
