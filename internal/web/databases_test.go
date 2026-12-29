@@ -1090,3 +1090,16 @@ func TestWhatTheDatabasesTabLeadsTo(t *testing.T) {
 		}
 	}
 }
+
+// A new password of another database, whose name only begins in the same way, repairs nothing.
+func TestAFailedDeletionIsOfOneDatabase(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, _ := p.open("a.example", "kind", "static")
+	p.has("a.example", "shop", "shop_2")
+	p.confirm(p.post(path+"/delete", "version", p.version(), "database", "shop id-shop", "confirm_name", "shop"))
+	p.finish(store.JobFailed, "")
+	p.confirm(p.post(path+"/password", "version", p.version(), "name", "shop_2", "id", "id-shop_2", "passwords", "3"))
+	if text := p.get(path).text(); strings.Count(text, "Not deleted") != 1 {
+		t.Error(text)
+	}
+}
