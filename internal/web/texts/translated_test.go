@@ -1,6 +1,7 @@
 package texts
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -86,6 +87,15 @@ func TestATextThatIsGone(t *testing.T) {
 		if got, err := pl.Plain(text); got != want || err != nil {
 			t.Errorf("%q, %v, want %q", got, err, want)
 		}
+	}
+	// Only its key has changed, so whoever has written its name in the documentation was right. That ends with the English words.
+	if words := pl.Words(); !slices.Equal(words["p.b"], []string{"Dwa"}) || !slices.Equal(words["p.c"], []string{"Two"}) {
+		t.Errorf("the words are %q", words)
+	}
+	other := maps.Clone(files)
+	other["en/p.json"] = &fstest.MapFile{Data: []byte(`{"a": "One", "c": "Three"}`)}
+	if languages, err := Load(other); err != nil || languages["pl"].Words()["p.b"] != nil {
+		t.Errorf("the words of a text that is gone: %v", err)
 	}
 	if notes, err := Translated(files, "pl", func(string, bool) bool { return false }); err != nil || strings.Contains(string(notes), "p.b") || !strings.Contains(string(notes), "p.a") {
 		t.Errorf("the notes after that: %s, %v", notes, err)

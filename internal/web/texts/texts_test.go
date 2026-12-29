@@ -792,6 +792,17 @@ func TestALanguageThatIsWrittenInAnotherWay(t *testing.T) {
 	}
 }
 
+func TestWordsAreWhatSomebodyReads(t *testing.T) {
+	words := load(t, map[string]string{
+		"en": "{\"a\": \"Open **the {page}** and [run `du -h {dir}`](jobs).\", \"b\": {\"one\": \"{n} site\", \"other\": \"{n} sites\"}}",
+	})["en"].Words()
+	for key, want := range map[string][]string{"p.a": {"Open the {page} and run du -h {dir}."}, "p.b": {"{n} site", "{n} sites"}, "p.c": nil} {
+		if !slices.Equal(words[key], want) {
+			t.Errorf("%s: %q, want %q", key, words[key], want)
+		}
+	}
+}
+
 // What is stored can be written in any language later, and is the same text.
 func TestStoredTexts(t *testing.T) {
 	const page = `{"a": "{x} at {at}", "b": {"one": "{n} of {x}", "other": "{n} of {x}"}}`

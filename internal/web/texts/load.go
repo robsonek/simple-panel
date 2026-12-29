@@ -278,16 +278,24 @@ func choices(files fs.FS, english *Language) ([]Choice, error) {
 // what says nothing about that.
 func (l *Language) follow(english *Language) error {
 	var wrong []error
+	present := map[string]bool{} // the hashes of all English texts
+	for _, e := range english.entries {
+		present[e.hash] = true
+	}
 	for _, key := range slices.Sorted(maps.Keys(l.entries)) {
 		is, want := l.entries[key], english.entries[key]
 		if want == nil {
 			if delete(l.entries, key); !isOwn(key) { // about which checkOwn says something
 				l.gone = append(l.gone, key)
+				if present[l.notes[key]] { // under another key, so only that has changed
+					l.aside[key] = is
+				}
 			}
 			continue
 		}
 		note := l.notes[key]
 		if !isOwn(key) && note != "" && note != want.hash {
+			l.aside[key] = is
 			l.entries[key], l.outdated = want, append(l.outdated, key) // so it need not fit, and somebody has to look at it
 			continue
 		}
@@ -296,6 +304,7 @@ func (l *Language) follow(english *Language) error {
 		}
 		is.names = want.names
 		if !isOwn(key) && note == "" {
+			l.aside[key] = is
 			l.entries[key], l.unnoted = want, append(l.unnoted, key)
 		}
 	}
@@ -372,7 +381,7 @@ func loadLanguage(files fs.FS, dir, only string) (*Language, error) {
 	if !tag.MatchString(dir) || !ok {
 		return nil, fmt.Errorf("%s: this is no language with a rule in plurals.go", dir)
 	}
-	l := &Language{About: About{Tag: dir}, entries: map[string]*entry{}, between: map[separator]string{lines: "\n"}}
+	l := &Language{About: About{Tag: dir}, entries: map[string]*entry{}, aside: map[string]*entry{}, between: map[separator]string{lines: "\n"}}
 	list, err := fs.ReadDir(files, dir)
 	if err != nil {
 		return nil, err

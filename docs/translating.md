@@ -99,3 +99,32 @@ A new text of the panel is missing in every translation at first, and one that h
 A text whose name is gone from the English file is shown nowhere any more. `make language` names it: delete it, or give it the new name.
 
 A test fails for each finished language as long as one of its texts is missing or behind. So whoever changes a text changes it there as well, or asks for help in the pull request.
+
+## The documentation
+
+The pages of the documentation are in `docs/`, and those of a language in a directory there: `docs/de/backups.md` is `docs/backups.md` in German. Begin with them once the texts of the panel are translated, because the pages name its tabs, buttons and fields. `releasing.md` and this page are only in English.
+
+1. Translate the pages one by one, under the same names. `README.md` is the overview.
+2. Run `make translated-docs TAG=de`. It says which pages are missing and what is wrong with the others.
+3. When a page is done, run `make translated-docs TAG=de DONE=backups`, with several names as `DONE="backups sites"`. That notes in `docs/de/translated.json` from which English page yours was made. Never write into that file yourself. `DONE=all` notes every page that is not noted yet. Note your pages before you pull a newer version: the note is about the English pages as they are on your computer at that moment.
+
+**These are the same as in the English page, in the same order:** the headings with their level, and below each heading the blocks of code, the numbered lists, and the rows and columns of tables. Comments in a block of code can be translated, where nothing else can be meant: not within quotation marks, and not below the beginning of a here-document. Commands, paths and settings within a sentence stay as they are. If a part of your page has more or fewer paragraphs or items of a list than the English one, the command says so. That can be right, but something may be missing.
+
+**Links stay as they are,** also what stands after the `#`: `[Eine Website wiederherstellen](backups.md#restoring-a-site)`. The headings of your page get the anchors of the English ones, the first the first one and so on. So a link leads to the same place in every language. GitHub does not know that: if you look at your page there, a link with a `#` leads to the top of the other page.
+
+**Names of the panel** are bold, and written exactly as the panel has them in your language: look for the English words in `internal/web/texts/en`, and take what stands under the same name in your files. Bold text that is no name ends with a punctuation mark, or begins with a small letter. What `simple-panel status`, a mail or a command says is English in every language, so quote it in English and say what it means.
+
+Each paragraph and each item of a list is one line in the file, however long it is. There is no HTML and there are no images.
+
+### When an English page changes
+
+A change of an English page does not wait for the translations, and no test fails because of it. From then on your page counts as behind, until somebody has looked at it: `make translated-docs TAG=de` lists such pages and shows which words have changed. Change your page, and note it by its name: `DONE=backups`. If the change means nothing for your page, note it as well. `DONE=all` leaves such pages out, so that no change is overlooked.
+
+If your page has a command, a path, a setting, an address or a bold name that is not in the present English page or in the panel any more, or if the English page has a new command, readers get the English page until yours is noted again. Nobody is to run an old command, for example for a restore.
+
+### When an English page gets another name or goes
+
+No translation has to be changed for that. Links to the old name become plain text in the translations that are behind, and `make translated-docs TAG=de` names the file that is left over.
+
+- **The page has another name:** until somebody renames the translation too, readers get the English page. To keep the translation, run `git mv docs/de/redis.md docs/de/valkey.md` for each language, and change the name of the page in its `translated.json`. This is the only change there by hand.
+- **The page is gone:** delete the file of each language as well, now or later.

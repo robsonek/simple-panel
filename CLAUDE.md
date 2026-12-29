@@ -16,6 +16,7 @@ make random SEEDS=500                           # many other seeds of the TestRa
 make browser-test                               # everything with passkeys in the Chrome of this computer
 make deb ARCH=amd64                             # dist/simple-panel_<version>_<arch>.deb
 make language TAG=de [DONE=login]               # begin a translation, see what it lacks, or note what is done
+make translated-docs TAG=de                     # the same for the documentation, with what has changed in English since
 ```
 
 Tests on a real Debian 13 run in disposable Lima VMs and not in CI. They have the build tag `vm` and run as root inside the VM:
@@ -100,6 +101,7 @@ A site with PHP can also have programs that run all the time, such as a worker o
 ## Documentation
 
 - `docs/files.go` embeds the pages, and `internal/docs` has the navigation and makes HTML of them. A new page belongs into both; what is only for developers belongs into `forDevelopers` in its test.
+- The English pages are the source. Another language has them in `docs/LANG/` under the same names (`internal/docs/languages.go`), with the English anchors, so no link differs. `docs/LANG/translated.json` says from which English page each was made: only `make translated-docs TAG=de DONE="PAGES"` writes it. An English change, also of a heading or the name of a page, never waits for a translation. That is behind then, and is only compared again, heading by heading (`internal/docs/compare.go`), once somebody has noted it by its name. If it has a command, path, setting, address or name of the panel that is not there any more, or lacks a new command, the present English page is shown (`misleads`). Everything else that has changed is left to a warning, which stays in view.
 - Links are written as GitHub follows them (`backups.md#restoring-a-site`), and a wrong one, HTML and images are errors that the tests find. A heading that is renamed changes its anchor: the links of the panel are in `help` in `internal/web/docs.go`, and a new page of the panel needs an entry there.
 - The names of tabs, buttons and fields are bold in the pages and written as in the panel. `TestBoldNamesAreThoseOfThePanel` finds one that has changed. Bold text that is no name ends with a punctuation mark.
 - The VM tests run commands from `backups.md`, `recovery.md`, `php-without-sury.md`, `laravel.md`, `wordpress.md` and `deployment.md` as they stand there, also the `deploy.php` of the last one, with a real Laravel, WordPress and Deployer. The lines for Redis they take from the page of the panel.

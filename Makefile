@@ -13,7 +13,7 @@ export GOTOOLCHAIN := $(shell awk '$$1 == "toolchain" {print $$2}' go.mod)
 export GOENV := off
 unexport GOPROXY GOSUMDB GONOSUMDB GONOSUMCHECK GOPRIVATE GONOPROXY GOINSECURE
 
-.PHONY: check fmt-check vet lint test race random browser-test vulncheck shellcheck actionlint verify-frontend deb docs language vm-base vm-base-web vm-test vm-dev vm-dev-stop
+.PHONY: check fmt-check vet lint test race random browser-test vulncheck shellcheck actionlint verify-frontend deb docs language translated-docs vm-base vm-base-web vm-test vm-dev vm-dev-stop
 
 check: fmt-check vet lint test vulncheck shellcheck actionlint verify-frontend
 
@@ -94,6 +94,11 @@ docs:
 # all do, and DONE=login.title the same of a single one, which is the only way if its English one has changed since. See docs/translating.md.
 language:
 	go run ./internal/web/texts/translate -done '$(DONE)' '$(TAG)'
+
+# The same for the documentation: what a language lacks, what is wrong, and what has changed in English since. DONE="php sites" notes
+# that these pages fit the present English ones.
+translated-docs:
+	TAG='$(TAG)' DONE='$(DONE)' scripts/translated-docs.sh
 
 vm-base:
 	test/vm/run.sh base
