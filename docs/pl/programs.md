@@ -111,7 +111,7 @@ Jeśli pasuje kilka naraz, najgorszy jest pierwszy, a obok niego jest to, jak pr
 
 ## Zmienianie i usuwanie
 
-- **Zmiana polecenia:** potrzebny jest kod uwierzytelniający, tak jak do wszystkiego innego tutaj, co uruchamia polecenie, które teraz nie działa. Program, który teraz działa, najpierw dokończy pracę. Gdy program działa, **Uruchom ponownie** tylko pyta, czy na pewno. Gdy nie daje się uruchomić, zaraz się uruchomi albo już kończy pracę, dzieje się to od razu, bez pytania.
+- **Zmiana polecenia:** potrzebny jest kod uwierzytelniający, tak jak do wszystkiego innego tutaj, co uruchamia polecenie, które teraz nie działa. Program, który teraz działa, najpierw dokończy pracę. Gdy program działa, **Uruchom ponownie** tylko pyta, czy na pewno. Gdy nie daje się uruchomić, zaraz się uruchomi albo już kończy pracę, dzieje się to od razu.
 - **Zmiana czasu na dokończenie pracy:** kod nie jest potrzebny, a program nie uruchamia się ponownie. Jeśli program właśnie kończy pracę, nowy czas obowiązuje dopiero od następnego razu.
 - **Zmiana pola Uruchamiaj ponownie, gdy pojawi się nowy kod:** kod też nie jest potrzebny, a program działa dalej.
 - **Gdy odznaczysz Włączony,** program dokończy pracę i pozostanie wyłączony.
