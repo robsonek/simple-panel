@@ -2,7 +2,7 @@
   "title": "PHP",
   "version": "PHP {version}",
   "fixes_until": "Poprawki bezpieczeństwa do {day}",
-  "ends_soon": "Wsparcie niedługo się skończy",
+  "ends_soon": "Wkrótce koniec wsparcia",
   "ends_soon_why": "Po {day} nie będzie już poprawek bezpieczeństwa. Zmień wcześniej wersję na nowszą.",
   "ended": "Już bez wsparcia",
   "ended_why": "Od {day} nie ma poprawek bezpieczeństwa. Zmień wersję na nowszą.",

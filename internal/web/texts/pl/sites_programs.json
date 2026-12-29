@@ -9,7 +9,7 @@
   "job_cut_off_all": "**{title}: ta operacja została przerwana.** Na serwerze jest wszystko, co jest na tej liście. Ponowne zastosowanie ustawień wszystkich programów tylko dokończy to, co zostało przerwane.",
   "job_failed_all": "**{title}: ta operacja się nie udała.** Na serwerze jest wszystko, co jest na tej liście. Ponowne zastosowanie ustawień wszystkich programów tylko dokończy to, co zostało przerwane.",
   "not_as_listed": "Programy na serwerze są inne niż w panelu.",
-  "apply": "Zastosuj ponownie ustawienia wszystkich programów",
+  "apply": "Zastosuj ponownie wszystkie programy",
 
   "changed": "Programy tej witryny zostały w międzyczasie zmienione, więc nic nie zrobiono.",
   "changed_typed": "Programy tej witryny zostały w międzyczasie zmienione, więc nic nie zrobiono. Wpisane dane są nadal w formularzu.",
@@ -145,7 +145,7 @@
   "no_name": "Wpisz nazwę.",
   "bad_name": "Użyj najwyżej 31 małych liter, cyfr lub -. Zacznij od litery i nie kończ znakiem -.",
   "name_goes": "Program o tej nazwie miał zostać usunięty, ale to się dotąd nie udało. Najpierw usuń go ponownie albo wybierz inną nazwę.",
-  "name_half_gone": "Usuwanie programu o tej nazwie nie zostało dokończone. Najpierw zastosuj ponownie ustawienia wszystkich programów albo wybierz inną nazwę.",
+  "name_half_gone": "Usuwanie programu o tej nazwie nie zostało dokończone. Najpierw zastosuj ponownie wszystkie programy albo wybierz inną nazwę.",
   "name_taken": "Ta witryna ma już program o tej nazwie.",
   "name_on_server": "Na serwerze jest już program o tej nazwie, patrz wyżej. Przejmij go tam albo wybierz inną nazwę.",
   "no_command": "Wpisz polecenie.",

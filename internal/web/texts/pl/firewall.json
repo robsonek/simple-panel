@@ -63,7 +63,7 @@
   "not_needed": "Reguła zbędna",
   "only_for": "Tylko dla {kind}",
   "only_for_some": "Tylko dla niektórych",
-  "not_to_everybody": "Nie jest otwarty dla wszystkich",
+  "not_to_everybody": "Nie dla wszystkich",
   "everybody": "Wszyscy w internecie",
   "everybody_but": "Wszyscy oprócz tych, których nie wpuszcza inna reguła",
   "everybody_perhaps_but": "Wszyscy, być może oprócz tych, których nie wpuszcza inna reguła",

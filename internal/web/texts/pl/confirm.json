@@ -13,7 +13,7 @@
   "do_allow_this_network": "Zezwól na tę sieć",
   "do_allow_this_port": "Zezwól na ten port",
   "do_apply_redis_again": "Zastosuj ponownie ustawienia Redisa",
-  "do_apply_all_programs_again": "Zastosuj ponownie ustawienia wszystkich programów",
+  "do_apply_all_programs_again": "Zastosuj ponownie wszystkie programy",
   "do_apply_the_ssh_keys_again": "Zastosuj ponownie klucze SSH",
   "do_apply_the_cron_jobs_again": "Zastosuj ponownie zadania crona",
   "do_apply_the_rules_again": "Zastosuj ponownie reguły",
