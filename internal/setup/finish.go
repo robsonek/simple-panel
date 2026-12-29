@@ -126,6 +126,11 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	if advice := s.proxyAdvice(ctx); advice != "" {
 		line("                 %s", advice)
 	}
+	present, err := s.rules(ctx)
+	if err != nil {
+		return "", err
+	}
+	limit := webLimit(present, "443/tcp") // the list at the top has it, see firewall
 	if !s.record.NoGate {
 		line("  User name:     %s", gateUser)
 	}
@@ -134,7 +139,7 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 		return "", err
 	}
 	switch {
-	case s.record.NoGate && !restricted:
+	case s.record.NoGate && !restricted && limit == "":
 		line("                 Everybody can reach its sign-in. To let only some addresses in: sudo simple-panel access allow ADDRESS")
 	case s.record.NoGate:
 	case gate != "":

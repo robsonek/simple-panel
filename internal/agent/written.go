@@ -230,6 +230,15 @@ func RecordWritten(root string, owner func(uid, gid int) (int, int), path string
 	return a.recordAs(path, data, created)
 }
 
+// ChangedByHand reports whether somebody has changed a file from a template after the panel wrote it, for
+// commands of root that replace it and say so.
+func ChangedByHand(root, path string) (bool, error) {
+	a := New(nil)
+	a.root = root
+	edit, err := a.edited(path)
+	return edit != "", err
+}
+
 // untouched reports whether nobody has changed a file since the panel wrote it, whatever the
 // version was. One that is gone was deleted by somebody, unless this version is the first that
 // has it.

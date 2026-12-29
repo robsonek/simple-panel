@@ -2425,37 +2425,53 @@ func TestAppendOnlyRepositoryKeepsAll(t *testing.T) {
 
 func TestManualBackups(t *testing.T) {
 	s, _, _ := backupServer(t)
-	clock := s.now()
-	s.now = func() time.Time { return clock }
 	site := domain(t, "a.test")
 	said := ""
 	says := func(line string) { said = line }
-	for range api.MaxManualBackups {
-		if _, err := s.runBackup(t.Context(), api.BackupRun{Site: &site}, says); err != nil {
+	run := func(req api.BackupRun) {
+		t.Helper()
+		s.reset()
+		if _, err := s.runBackup(t.Context(), req, says); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if want := "The backup was started. The tab Backups of the site shows when it has ended"; said != want {
-		t.Errorf("of a site: %q", said)
+	for range 25 { // as often as somebody asks
+		run(api.BackupRun{Site: &site})
+		if want := "The backup was started. The tab Backups of the site shows when it has ended"; said != want {
+			t.Fatalf("of a site: %q", said)
+		}
 	}
 	lines := s.lines()
 	golden(t, "backup-start.args", []byte(strings.ReplaceAll(lines[len(lines)-1], " --", "\n--")+"\n"))
-	_, err := s.runBackup(t.Context(), api.BackupRun{}, quiet)
-	wantErr(t, err, rpc.CodeConflict)
-	clock = clock.Add(61 * time.Minute)
-	s.reset()
-	if _, err := s.runBackup(t.Context(), api.BackupRun{}, says); err != nil {
-		t.Fatal(err)
-	}
+	run(api.BackupRun{})
 	if want := "The backup was started. The page Backups shows when it has ended"; said != want {
 		t.Errorf("of everything: %q", said)
 	}
 	if got := s.lines(); !slices.Equal(got, []string{"/usr/bin/systemctl start --no-block simple-panel-backup.service"}) {
 		t.Errorf("commands = %q", got)
 	}
+	// A second click while the first one is at work.
+	s.running[backupUnit("backup", site)] = true
+	run(api.BackupRun{Site: &site})
+	if said != "A backup of this site is running already" || slices.ContainsFunc(s.lines(), func(line string) bool { return strings.HasPrefix(line, systemdRun) }) {
+		t.Errorf("a second one: %q, %q", said, s.lines())
+	}
 	other := domain(t, "other.test")
-	_, err = s.runBackup(t.Context(), api.BackupRun{Site: &other}, quiet)
+	_, err := s.runBackup(t.Context(), api.BackupRun{Site: &other}, quiet)
 	wantErr(t, err, rpc.CodeConflict)
+}
+
+// Until 0.6, the record had the times of the backups that somebody had started in the panel.
+func TestARecordOfBackupsWithTheirStartsIsRead(t *testing.T) {
+	s, _, _ := backupServer(t)
+	s.write(backupStatePath, `{"Places":{"local":{"LastRun":"2026-12-24T02:00:00Z"}},"Manual":["2026-12-24T10:00:00Z"]}`)
+	if err := s.changeBackupState(func(*backupState) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	state, err := s.loadBackupState()
+	if err != nil || state.Places[api.BackupLocal] == nil || state.Places[api.BackupLocal].LastRun.IsZero() || strings.Contains(s.read(backupStatePath), "Manual") {
+		t.Errorf("%+v, %v: %s", state, err, s.read(backupStatePath))
+	}
 }
 
 // A server without sites has backups too, those of the panel.

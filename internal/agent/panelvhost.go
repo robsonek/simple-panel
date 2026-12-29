@@ -2,6 +2,7 @@ package agent
 
 import (
 	"crypto/x509"
+	"net/netip"
 	"os"
 	"slices"
 	"strings"
@@ -34,6 +35,8 @@ type PanelHost struct {
 	// Trusted: the panel has a certificate for its domain that browsers trust, see CertificateLeads. As long as it has none,
 	// it answers at every address of the server as well, or nobody could get in whose DNS is not right yet, or not any more.
 	Trusted bool
+	// Ungated are the addresses that it does not ask for one.
+	Ungated []netip.Prefix
 }
 
 // PanelVhostConf returns the content of PanelVhost.
@@ -41,6 +44,7 @@ func PanelVhostConf(host PanelHost) []byte {
 	return render("panel.conf", map[string]any{
 		"Domain":           host.Domain.String(),
 		"Gate":             !host.NoGate,
+		"Ungated":          host.Ungated,
 		"Certificate":      PanelCertificate,
 		"AccessLog":        panelAccessLog,
 		"AtAddress":        !host.Trusted,
@@ -87,7 +91,7 @@ func CertificateLeads(cert *x509.Certificate, domain ident.Domain, now time.Time
 // panelVhostFile is PanelVhost for the present certificate, or for the one in fresh.
 func (a *Agent) panelVhostFile(setup panelSetup, fresh ...file) file {
 	trusted := CertificateLeads(a.loadCertificate(PanelCertificate, fresh...), setup.Domain, a.now())
-	return file{path: PanelVhost, data: PanelVhostConf(PanelHost{setup.Domain, setup.NoGate, trusted}), mode: 0o644}
+	return file{path: PanelVhost, data: PanelVhostConf(PanelHost{Domain: setup.Domain, NoGate: setup.NoGate, Ungated: setup.Ungated, Trusted: trusted}), mode: 0o644}
 }
 
 // uploadsBlocked says why the panel must not be sent a private key now, or returns

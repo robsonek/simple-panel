@@ -678,16 +678,6 @@ func checkRefusedReboots(t *testing.T, b *browser) {
 			t.Fatalf("%s: %v", what, err)
 		}
 	}
-	var up float64
-	if _, err := fmt.Sscan(string(readOptional("/proc/uptime")), &up); err != nil {
-		t.Fatal(err)
-	}
-	if left := api.RebootAfter - time.Duration(up*float64(time.Second)); left > 0 {
-		refused("a server that has just started", "has only been running for")
-		wantPage(t, "server page", b.get(t, "/server"), "The server can be restarted here again at")
-		t.Logf("waiting %s until the server can be restarted", left)
-		time.Sleep(left + time.Second)
-	}
 	halfInstalled(t)
 	refused("half a package", halfPackage)
 	output(t, "/usr/bin/dpkg", "--purge", halfPackage)
@@ -709,12 +699,6 @@ func checkRefusedReboots(t *testing.T, b *browser) {
 // some of this, systemd takes the running ssh.service for ended, and can crash when it really ends.
 func checkComesBack(t *testing.T) {
 	t.Helper()
-	// The agent sees this mount as well, and does not have to wait for another quarter of an hour.
-	uptime := t.TempDir() + "/uptime"
-	if err := os.WriteFile(uptime, []byte("5000.00 1.00\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	output(t, "/usr/bin/mount", "--bind", uptime, "/proc/uptime")
 	refused := func(what, says string) {
 		t.Helper()
 		if _, err := call[struct{}](t, api.OpServerReboot, api.ServerReboot{Boot: bootID(t)}); err == nil || !strings.Contains(err.Error(), says) {
@@ -821,10 +805,6 @@ func serverAfterReboot(t *testing.T, state serverState) {
 	}
 	if _, err := call[struct{}](t, api.OpServerReboot, api.ServerReboot{Boot: state.Boot}); err != nil {
 		t.Errorf("an old request: %v", err)
-	}
-	// Nor can somebody who knows the new one.
-	if _, err := call[struct{}](t, api.OpServerReboot, api.ServerReboot{Boot: bootID(t)}); err == nil || !strings.Contains(err.Error(), "has only been running for") {
-		t.Errorf("at once again: %v", err)
 	}
 	checkComesBack(t)
 }

@@ -71,6 +71,10 @@ func (s *Setup) panel(ctx context.Context) error {
 		if err := s.certificate(); err != nil {
 			return err
 		}
+		byHand, err := agent.ChangedByHand(s.root, panelConf)
+		if err != nil {
+			return err
+		}
 		err = agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
 			uid, gid := s.owner(0, 0)
 			return errors.Join(s.wrote(panelConf, conf), txn.WriteOwned(s.at(panelConf), conf, 0o644, uid, gid))
@@ -78,12 +82,13 @@ func (s *Setup) panel(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		s.tellReplaced(byHand)
 		return s.done(panelPart)
 	})
 }
 
 func (s *Setup) panelHost() []byte {
-	return agent.PanelVhostConf(agent.PanelHost{Domain: s.record.Domain, NoGate: s.record.NoGate, Trusted: !s.answersAtAddress()})
+	return agent.PanelVhostConf(agent.PanelHost{Domain: s.record.Domain, NoGate: s.record.NoGate, Ungated: s.record.Ungated, Trusted: !s.answersAtAddress()})
 }
 
 // answersAtAddress reports whether the panel also answers at the address of the server, which it does
@@ -112,7 +117,13 @@ func (s *Setup) repairPanelHost() error {
 	if err := s.certificate(); err != nil {
 		return err
 	}
-	_, err = s.ensure(panelConf, conf, 0o644, 0)
+	byHand, err := agent.ChangedByHand(s.root, panelConf)
+	if err != nil {
+		return err
+	}
+	if _, err = s.ensure(panelConf, conf, 0o644, 0); err == nil {
+		s.tellReplaced(byHand)
+	}
 	return err
 }
 

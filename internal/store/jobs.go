@@ -83,6 +83,25 @@ func (s *Store) CreateJob(ctx context.Context, j NewJob, now time.Time) (int64, 
 	return id, nil
 }
 
+// CreateTitledJobOnce is CreateTitledJob, unless a job with the same operation and request waits or runs. Then it returns that one.
+// Both are one step, so of several at the same moment only one adds a job.
+func (s *Store) CreateTitledJobOnce(ctx context.Context, op string, title Title, payload []byte, actorID int64, now time.Time) (id int64, created bool, err error) {
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		id, created = 0, false
+		err := tx.QueryRowContext(ctx, "SELECT id FROM jobs WHERE status IN ('queued', 'running') AND op = ? AND payload = ? ORDER BY id LIMIT 1", op, string(payload)).Scan(&id)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		id, err = insertJob(ctx, tx, newJob(op, title, payload, actorID), now)
+		created = err == nil
+		return err
+	})
+	if err != nil {
+		return 0, false, fmt.Errorf("create job: %w", err)
+	}
+	return id, created, nil
+}
+
 func insertJob(ctx context.Context, db interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }, j NewJob, now time.Time) (int64, error) {

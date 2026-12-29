@@ -66,6 +66,8 @@
   "redirected_twice": "{path} is redirected twice.",
   "circle": "It closes a circle: {paths}.",
   "many_blocked": {"one": "A site can block at most {n} address or network.", "other": "A site can block at most {n} addresses and networks."},
+  "many_left_out": {"one": "At most {n} address or network can be left out.", "other": "At most {n} addresses and networks can be left out."},
+  "gate_for_nobody": "Everybody with an {kind} address would be left out. Remove the password instead.",
   "given_twice": "{what} is given twice.",
   "covers_all": "Together these cover every {kind} address, so nobody with one could open the site.",
   "old_begins": "The old path must begin with /.",

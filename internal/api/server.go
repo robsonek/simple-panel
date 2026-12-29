@@ -80,23 +80,57 @@ type ServerAddresses struct {
 	Own []netip.Prefix
 }
 
-// PanelGate is the user name and password that nginx asks for in front of the panel.
+// PanelGate is the user name and password that nginx asks for in front of the panel. That it asks
+// for none is said with Off: a request that lacks something must never open the sign-in.
 type PanelGate struct {
-	Auth *BasicAuth // nil if it asks for none
+	Auth *BasicAuth `json:",omitempty"` // without a Hash, the present password stays
+	Off  bool       `json:",omitempty"`
+	// Except are the addresses that are not asked for it, at most MaxBlockedIPs.
+	Except []netip.Prefix `json:",omitempty"`
 }
 
 // Check returns what is wrong with it, or nil.
 func (g PanelGate) Check() error {
-	if g.Auth == nil {
-		return nil
+	if g.Off != (g.Auth == nil) {
+		return errors.New("say either the password in front of the panel, or that there is none")
 	}
-	return g.Auth.check()
+	if g.Off && len(g.Except) > 0 {
+		return errors.New("there is no password that some addresses are not asked for")
+	}
+	if g.Auth != nil && g.Auth.Hash == "" {
+		if err := CheckSiteUser(g.Auth.User); err != nil {
+			return err
+		}
+	} else if g.Auth != nil {
+		if err := g.Auth.check(); err != nil {
+			return err
+		}
+	}
+	return CheckGateExcept(g.Except)
+}
+
+// CheckGateExcept checks the addresses that are not asked for the password in front of the panel.
+func CheckGateExcept(networks []netip.Prefix) error {
+	if len(networks) > MaxBlockedIPs {
+		return ident.Rule("at most %d addresses and networks can be left out", MaxBlockedIPs)
+	}
+	for _, network := range networks {
+		if err := ident.CheckNetwork(network); err != nil && !errors.Is(err, ident.ErrEverybody) {
+			return err
+		}
+	}
+	if family := ident.CoveredFamily(networks); family != "" {
+		return ident.Rule("everybody with an %s address would be left out. Remove the password instead", family)
+	}
+	return nil
 }
 
 // PanelAccess says whether nginx asks for a password before anybody sees the sign-in of the panel.
 type PanelAccess struct {
 	Gate  bool     // it does
 	Users []string // the names that it takes, usually one
+	// Except are the addresses that are not asked for it.
+	Except []netip.Prefix
 	// Unclear: nginx may do something else, because it has not read its files yet or somebody has changed them.
 	Unclear bool
 	// AtAddress: the panel answers at the address of the server as well, because it has no certificate for a domain that
@@ -255,11 +289,6 @@ type RebootNeeded struct {
 	Since    time.Time
 	Packages []string // can be empty
 }
-
-// RebootAfter is how long the server has to run before the panel can restart it. Whoever has got
-// into the panel could otherwise restart it for ever, and the owner would have no time to log in
-// over SSH.
-const RebootAfter = 15 * time.Minute
 
 // ServerReboot asks for a restart. Boot is that of the ServerStatus that somebody has seen: if
 // the server has restarted since, there is nothing left to do.

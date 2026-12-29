@@ -142,6 +142,8 @@ var brokenRules = map[string]func(v []any) texts.Text{
 	`it closes a circle: %s`:                                                                  func(v []any) texts.Text { return texts.Of("rules.circle", "paths", word(v, 0)) },
 	`a site can block at most %d addresses and networks`:                                      func(v []any) texts.Text { return texts.Of("rules.many_blocked", "n", number(v, 0)) },
 	`%s is given twice`:                                                                       func(v []any) texts.Text { return texts.Of("rules.given_twice", "what", word(v, 0)) },
+	`everybody with an %s address would be left out. Remove the password instead`:             func(v []any) texts.Text { return texts.Of("rules.gate_for_nobody", "kind", word(v, 0)) },
+	`at most %d addresses and networks can be left out`:                                       func(v []any) texts.Text { return texts.Of("rules.many_left_out", "n", number(v, 0)) },
 	`together these cover every %s address, so nobody with one could open the site`:           func(v []any) texts.Text { return texts.Of("rules.covers_all", "kind", word(v, 0)) },
 	`the old path must begin with /`:                                                          func(_ []any) texts.Text { return texts.Of("rules.old_begins") },
 	`the old path must not have a ? or #; the query of a request does not matter`:             func(_ []any) texts.Text { return texts.Of("rules.old_query") },

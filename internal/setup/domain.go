@@ -113,12 +113,16 @@ func (s *Setup) changeDomain(ctx context.Context, name ident.Domain) error {
 // belong to that. If nginx does not accept it, all of them come back.
 func (s *Setup) changePanel(ctx context.Context, next record, others func(*sysrun.Txn) error) error {
 	previous := s.record
+	byHand, err := agent.ChangedByHand(s.root, panelConf)
+	if err != nil {
+		return err
+	}
 	// As mark does, but the record comes back together with the other files.
 	if !slices.Contains(next.Unfinished, panelPart) {
 		next.Unfinished = append(slices.Clone(next.Unfinished), panelPart)
 	}
 	s.record = &next // for what is written below
-	err := agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
+	err = agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
 		if err := others(txn); err != nil {
 			return err
 		}
@@ -148,7 +152,15 @@ func (s *Setup) changePanel(ctx context.Context, next record, others func(*sysru
 		s.record = previous
 		return err
 	}
+	s.tellReplaced(byHand)
 	return s.done(panelPart)
+}
+
+// tellReplaced says that the lines of somebody in the virtual host of the panel are gone.
+func (s *Setup) tellReplaced(byHand bool) {
+	if byHand {
+		s.note("Somebody had changed " + panelConf + " by hand. It is as the panel writes it again, without those changes")
+	}
 }
 
 // trustedCertificate gets a certificate from Let's Encrypt for the domain of the

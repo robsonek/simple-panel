@@ -177,7 +177,19 @@ Nowy serwer pokazuje logowanie każdemu, kto może połączyć się z panelem. M
 2. Wpisz nazwę użytkownika, hasło o długości co najmniej 12 znaków i kod, a potem wybierz **Wymagaj hasła**. Zapisz nazwę i hasło w swoim menedżerze haseł: hasła nie można później wyświetlić.
 3. Przeglądarka zapyta o nie w ciągu kilku sekund. Załaduj ponownie strony panelu otwarte gdzie indziej, bo inaczej będą dalej wysyłać to, co miały.
 
-Aby je zmienić, zrób to samo jeszcze raz. Aby usunąć hasło, wybierz tam **Usuń hasło**. Na serwerze `sudo simple-panel access reset` tworzy nowe hasło dla nazwy użytkownika `panel`, także gdy nie było żadnego, a `sudo simple-panel access off` je usuwa.
+Aby je zmienić, zrób to samo jeszcze raz. Jeśli zostawisz pole **Nowe hasło** puste, zostaje obecne. Aby usunąć hasło, wybierz tam **Usuń hasło**. Na serwerze `sudo simple-panel access reset` tworzy nowe hasło dla nazwy użytkownika `panel`, także gdy nie było żadnego, a `sudo simple-panel access off` je usuwa.
+
+### Adresy, które nie są o nie pytane
+
+Jeśli często łączysz się z tych samych adresów, na przykład z domu i z biura, wpisz je w tym samym formularzu w polu **Te adresy nie są o nie pytane**. Stamtąd trafiasz od razu do logowania w panelu, a wszyscy inni są najpierw pytani o hasło przed nim. Twoje własne hasło i kod są potrzebne wszędzie.
+
+- Możesz wpisać kilka adresów i zakresów, na przykład `192.0.2.7`, `198.51.100.0/24` albo `2001:db8:1:2::/64`. Formularz mówi, którego teraz używasz. W przypadku IPv6 jest to zakres Twojego łącza, bo reszta adresu się zmienia.
+- Kto ma ten sam adres co Ty, też nie jest pytany. Nie wpisuj adresów sieci publicznych.
+- Gdy później dodasz adres, formularz powie o tym, zanim przyjmie kod.
+
+Ta lista nie ma nic wspólnego z `sudo simple-panel access allow`, które w ogóle dopuszcza do panelu tylko niektóre adresy.
+
+Jeśli ktoś ręcznie zmienił plik nginx dla panelu, panel niczego tu nie zmienia i o tym mówi. Oba polecenia zapisują ten plik od nowa i podają jego nazwę.
 
 Serwer, który miał to hasło przed wersją 0.7, zachowuje je, dopóki go nie usuniesz.
 

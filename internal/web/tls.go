@@ -322,7 +322,9 @@ func (s *server) siteTLSPage(w http.ResponseWriter, r *http.Request) error {
 }
 
 // orderCertificate has the agent look at the DNS and order a certificate if it can.
-// That is no change of the site, so its status does not depend on the job.
+// That is no change of the site, so its status does not depend on the job. A second
+// click, for example in another tab, leads to the job of the first one, because each
+// order that fails counts at Let's Encrypt.
 func (s *server) orderCertificate(w http.ResponseWriter, r *http.Request) error {
 	site, err := s.siteOf(r)
 	if err != nil {
@@ -331,7 +333,7 @@ func (s *server) orderCertificate(w http.ResponseWriter, r *http.Request) error 
 	if site.Status() == store.SiteWorking {
 		return siteBusy()
 	}
-	return s.startJob(w, r, api.OpTLSIssue, api.SiteRef{Domain: site.Spec.Domain}, texts.Of("titles.tls_check", "site", site.Spec.Domain))
+	return s.startJobOnce(w, r, api.OpTLSIssue, api.SiteRef{Domain: site.Spec.Domain}, texts.Of("titles.tls_check", "site", site.Spec.Domain))
 }
 
 // refuseTLSForm answers a form of the tab that cannot be used now. It returns

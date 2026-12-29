@@ -216,7 +216,7 @@ func sendsSettings(f *ast.FuncDecl, jobs map[string]bool) (sends bool) {
 		case *ast.SelectorExpr:
 			sends = sends || nameOf(n.X) == "Store" && ast.IsExported(n.Sel.Name) && jobs[n.Sel.Name]
 		case *ast.CallExpr:
-			sends = sends || (nameOf(n.Fun) == "startJob" || nameOf(n.Fun) == "CreateJob") && mentions(n, "OpSiteApply", "OpSiteRestore")
+			sends = sends || slices.Contains([]string{"startJob", "startJobOnce", "CreateJob"}, nameOf(n.Fun)) && mentions(n, "OpSiteApply", "OpSiteRestore")
 		}
 		return !sends
 	})

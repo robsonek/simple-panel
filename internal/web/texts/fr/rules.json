@@ -66,6 +66,8 @@
   "redirected_twice": "{path} est redirigé deux fois.",
   "circle": "Elle forme une boucle : {paths}.",
   "many_blocked": {"one": "Un site peut bloquer au plus {n} adresse ou réseau.", "many": "Un site peut bloquer au plus {n} d’adresses et réseaux.", "other": "Un site peut bloquer au plus {n} adresses et réseaux."},
+  "many_left_out": {"one": "Au plus {n} adresse ou réseau peut être dispensé.", "many": "Au plus {n} adresses et réseaux peuvent être dispensés.", "other": "Au plus {n} adresses et réseaux peuvent être dispensés."},
+  "gate_for_nobody": "Quiconque a une adresse {kind} serait dispensé. Retirez plutôt le mot de passe.",
   "given_twice": "{what} est indiqué deux fois.",
   "covers_all": "Ensemble, ces entrées couvrent toutes les adresses {kind} : personne avec une telle adresse ne pourrait ouvrir le site.",
   "old_begins": "L’ancien chemin doit commencer par /.",
