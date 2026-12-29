@@ -238,7 +238,7 @@ func (s *Service) PasskeyLogin(ctx context.Context, at Place, answer string, add
 		return nil, "", "", ErrInvalidCredentials
 	}
 	if p.Domain != at.domain {
-		refused("it is for another domain")
+		refused("no account has it for this domain")
 		return nil, u.Login, p.Name, ErrInvalidCredentials
 	}
 	use, err := s.verify(ctx, rp, passkeyUser{handle, u.Login, []store.Passkey{p}}, challenge{purpose: forLogin, ceremony: *ceremony}, signed)
