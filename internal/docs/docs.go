@@ -73,7 +73,7 @@ type Docs struct {
 
 // Chapter is a part of the navigation.
 type Chapter struct {
-	Title string
+	Title template.HTML // which marks an English one among those of another language, as every text does
 	Pages []*Page
 }
 
@@ -132,7 +132,7 @@ func (t *translations) load(contents []chapter, link func(string) string) (*Docs
 	var wrong []error
 	var pages []*Page
 	for _, c := range contents {
-		title, err := t.language.Plain(c.title)
+		title, err := t.language.HTML(c.title)
 		if err != nil {
 			return nil, err
 		}
