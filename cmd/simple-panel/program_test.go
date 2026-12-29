@@ -68,7 +68,7 @@ func newPausing(t *testing.T) *pausing {
 	}
 	// The last one is what has come to the first process of a namespace. Here that would be those of the system.
 	if runtime.GOOS != "linux" {
-		script = regexp.MustCompile(`read -r (\w+) <"/proc/(\S+)/cmdline"`).ReplaceAll(script, []byte("$1=$$(ps -o args= -p $2)"))
+		script = bytes.Replace(script, []byte(`head -c 1000 "/proc/$1/cmdline"`), []byte(`ps -o args= -p "$1"`), 1)
 	}
 	if _, err := os.Stat("/bin/dash"); err == nil { // which is the shell of Debian, and each one deals with signals in its own way
 		script = bytes.Replace(script, []byte("#!/bin/sh\n"), []byte("#!/bin/dash\n"), 1)
@@ -592,28 +592,120 @@ func TestASecondSignalInTheMiddleOfTheFirst(t *testing.T) {
 	}
 }
 
-// Nobody has asked for a pause, but the signal for one comes, and a second one while the script looks whether there is one. Both can be
-// from any process of the site. With a condition, what was before the first signal would count: here that all was well, and so that
-// there is a pause.
-func TestTwoSignalsForAPauseThatIsNotThere(t *testing.T) {
-	p := newPausing(t)
-	// The second number is nobody's, so "kill" sends the signal and fails nevertheless, as the look does without a pause.
-	const second = `case $sent in '') sent=1; kill -USR1 $$ 999999999 2>/dev/null ;; *) false ;; esac`
-	p.write("run", change(t, change(t, p.read("run"),
-		`paused() { [ -s "$place.pause" ]; }`, `paused() { [ -s "$place.pause" ] || `+second+`; }`),
-		"\tchild=$!\n", "\tchild=$!\n\t[ -e \"$HOME/first\" ] || { : >\"$HOME/first\"; sleep 0.5; sent=''; kill -USR1 $$; }\n",
-		"\tread -r since 2>/dev/null <\"$place.pause\"\n", "\tread -r since 2>/dev/null <\"$place.pause\" || "+second+"\n"))
-	p.start()
-	p.did("begins with one")
-	p.until("the first signal", func() bool { _, err := os.Stat(filepath.Join(p.root, "first")); return err == nil })
-	time.Sleep(time.Second)
-	if did := p.read("did"); did != "begins with one" {
-		t.Fatalf("the program was told to end without a pause: it did %q", did)
+// Nobody has asked for a pause, but the signal for one comes, and more of them while the script looks whether there is one. All can be
+// from any process of the site. An answer is then the status from before the first signal, whatever that is, and must not be taken for
+// a pause.
+func TestSignalsForAPauseThatIsNotThere(t *testing.T) {
+	// Without a pause, the first look fails and the second one does not. Each sends one more signal and ends as before: "kill" fails for
+	// a number that is nobody's.
+	const (
+		isOne = `[ -s "$place.pause" ]`
+		none  = `[ ! -s "$place.pause" ]`
+		fails = `{ [ -e "$HOME/first" ] && [ -z "$sent1" ] && sent1=1 && kill -USR1 $$ 999999999 2>/dev/null; }`
+		works = `{ [ -n "$sent2" ] || { sent2=1; kill -USR1 $$; }; }`
+	)
+	for name, first := range map[string]string{
+		"after something that went well": "\tchild=$!\n\t[ -e \"$HOME/first\" ] || { : >\"$HOME/first\"; sleep 0.5; kill -USR1 $$; }\n",
+		"while the script waits":         "\tchild=$!\n\t[ -e \"$HOME/first\" ] || { (sleep 0.5; kill -USR1 $$) & : >\"$HOME/first\"; }\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPausing(t)
+			script := change(t, p.read("run"), "\tchild=$!\n", first)
+			// The last one is for a look with "paused".
+			p.write("run", change(t, script, "\t"+isOne+" &&", "\t{ "+isOne+" || "+fails+"; } &&", "\t"+none+" ||", "\t{ "+none+" && "+works+"; } ||",
+				"paused() { "+isOne+"; }", "paused() { "+isOne+" || "+fails+"; }"))
+			p.start()
+			p.did("begins with one")
+			p.until("the first signal", func() bool { _, err := os.Stat(filepath.Join(p.root, "first")); return err == nil })
+			time.Sleep(1200 * time.Millisecond)
+			if did := p.read("did"); did != "begins with one" {
+				t.Fatalf("the program was told to end without a pause: it did %q", did)
+			}
+			if _, code := p.stop(); code != 0 {
+				t.Errorf("exit code %d", code)
+			}
+			p.did("begins with one", "ends")
+		})
 	}
-	if _, code := p.stop(); code != 0 {
-		t.Errorf("exit code %d", code)
+}
+
+// The site can write what it likes into the file of a pause, and as much. As long as something is in it, it is a pause, and the script
+// must see it at once.
+func TestAPauseWithSomethingElseInIt(t *testing.T) {
+	for name, tt := range map[string]struct {
+		change  []string
+		content string
+		size    int64
+		paused  bool
+	}{
+		"a line":           {content: newPause(time.Now(), lasting), paused: true},
+		"only white space": {content: " \n\t\n", paused: true},
+		"no end of a line": {content: "x", size: 1 << 33, paused: true},
+		"nothing":          {},
+		// Between the two looks, somebody ends it.
+		"gone in the middle": {content: "x", change: []string{"\t[ ! -s \"$place.pause\" ] || full=1\n", "\t: >\"$place.pause\"\n\t[ ! -s \"$place.pause\" ] || full=1\n"}},
+		// The second one does the same in the middle of the first one.
+		"two signals": {content: "x", paused: true, change: []string{" && some=1\n", " && some=1\n\t[ -n \"$sent\" ] || { sent=1; kill -USR1 $$; }\n"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPausing(t)
+			const tells = "\t\tkill -TERM \"$pid\"\n"
+			script := change(t, p.read("run"), tells, tells+"\t\techo told >>\"$HOME/told\"\n")
+			script = change(t, script, "\t\t! paused || kill -USR1 $$\n", "\t\t:\n") // only the test sends it
+			if tt.change != nil {
+				script = change(t, script, tt.change...)
+			}
+			p.write("run", script)
+			p.start()
+			p.did("begins with one")
+			p.write("logs/program-queue.pause", tt.content)
+			if tt.size > 0 {
+				if err := os.Truncate(filepath.Join(p.root, "logs/program-queue.pause"), tt.size); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := syscall.Kill(p.pid, syscall.SIGUSR1); err != nil {
+				t.Fatal(err)
+			}
+			if !tt.paused {
+				time.Sleep(time.Second)
+				if did, told := p.read("did"), p.read("told"); did != "begins with one" || told != "" {
+					t.Errorf("without a pause: it did %q and was told %q", did, told)
+				}
+				return
+			}
+			p.did("begins with one", "ends")
+			p.until("the pause", func() bool { return p.read("logs/program-queue.state") == "paused" })
+			if told := p.read("told"); told != "told" {
+				t.Errorf("it was told %q", told)
+			}
+			if _, code := p.stop(); code != 0 {
+				t.Errorf("exit code %d", code)
+			}
+		})
 	}
-	p.did("begins with one", "ends")
+}
+
+// Somebody restarts the program while the script looks whether it is paused.
+func TestASignalToEndInTheMiddleOfTheLookForAPause(t *testing.T) {
+	for _, paused := range []string{"", "x"} {
+		t.Run(fmt.Sprintf("paused: %t", paused != ""), func(t *testing.T) {
+			p := newPausing(t)
+			const tells = "\t\tkill -TERM \"$pid\"\n"
+			script := change(t, p.read("run"), tells, tells+"\t\techo told >>\"$HOME/told\"\n")
+			p.write("run", change(t, script, " && some=1\n", " && some=1\n\tkill -TERM $$\n"))
+			p.start()
+			p.did("begins with one")
+			p.write("logs/program-queue.pause", paused)
+			if err := syscall.Kill(p.pid, syscall.SIGUSR1); err != nil {
+				t.Fatal(err)
+			}
+			if code := p.ended(); code != 0 || p.read("told") != "told" {
+				t.Errorf("exit code %d, and it was told %q", code, p.read("told"))
+			}
+			p.did("begins with one", "ends")
+		})
+	}
 }
 
 // The site has as many processes as it may, so nothing can look for the one to tell. The script must not end for that: with it,

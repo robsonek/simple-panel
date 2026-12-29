@@ -9,7 +9,7 @@
 #
 # A signal can come while the action for another one runs. After that, the shell has forgotten how the last command has
 # ended, so nothing that a trap does in this process may ask for that: no "if", "while", "&&", "||", "!" or bare "return". See
-# finish.
+# finish, and halt for the one exception.
 #
 # It needs nothing of the panel, so programs go on after that was removed, and an update of the panel
 # has no reason to restart them.
@@ -77,24 +77,31 @@ ask() {
 	echo "$target"
 }
 
-# halt is finish for a pause, under the same rule. So it looks by itself: the first line says since when it is.
+# halt is finish for a pause, and must find one just as "paused" does. It has no process of its own for that, for which
+# there may be no room, and it reads nothing: the site can write what it likes into this file.
+#
+# So it does ask for a status, but twice, for the one and the other. If a signal comes in between, each answer is either
+# right or the status from before the first signal, which is the same for both. If there is no pause, that one cannot make
+# both of them say that there is. If there is one, it can be missed here, but then the other signal has looked itself, or
+# has told the command to end anyway.
 halt() {
-	since=''
-	read -r since 2>/dev/null <"$place.pause"
-	case $since in
-	?*) finish ;;
+	some='' full=''
+	[ -s "$place.pause" ] && some=1
+	[ ! -s "$place.pause" ] || full=1
+	case $some$full in
+	11) finish ;;
 	esac
 }
 
 # settle waits until the command has taken the place of the copy of this shell that is to become it. For a moment,
 # that copy has the traps of this script, and a signal would be lost there. It has the same arguments for that long.
-# There is no limit: it becomes the command or ends, and nobody would tell the command later. What is read ends with
-# no newline, so "read" always fails.
-read -r mine <"/proc/$$/cmdline"
+# There is no limit: it becomes the command or ends, and nobody would tell the command later. A process of the site can
+# have any number of arguments, so only the start is read. That of this script is shorter.
+arguments() { head -c 1000 "/proc/$1/cmdline"; }
+mine=$(arguments $$)
 settle() {
 	while :; do
-		its=''
-		read -r its <"/proc/$child/cmdline"
+		its=$(arguments "$child")
 		[ "$its" = "$mine" ] || return 0
 		sleep 0.1
 	done
