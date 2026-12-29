@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -114,29 +115,28 @@ func TestFormsWithoutASessionAreSmall(t *testing.T) {
 }
 
 // Whoever sends his form slowly keeps a request open. Without a session that ends with the time that the server gives.
-func TestOnlyASessionHasTimeForALargeForm(t *testing.T) {
+func TestOnlyASessionHasTimeForASlowForm(t *testing.T) {
 	p := newPanel(t)
 	p.account("admin")
 	if res := p.post("/login", "login", p.login, "password", p.password, "code", p.code()); !res.redirectsTo("/") {
 		t.Fatalf("sign-in: %d", res.StatusCode)
 	}
-	received := make(chan error, 1)
-	read := func(_ http.ResponseWriter, r *http.Request) error {
-		received <- nil
+	received := make(chan struct{}, 2)
+	p.handle("POST /test/slow", func(http.ResponseWriter, *http.Request) error {
+		received <- struct{}{}
 		return nil
-	}
-	p.handle("POST /test/large", read, largeForm(2*maxBody))
+	})
 	server := httptest.NewUnstartedServer(p)
-	server.Config.ReadTimeout = 300 * time.Millisecond
+	server.Config.ReadTimeout = time.Second
 	server.Start()
 	defer server.Close()
 	// send begins a form, and ends it once the time of the server is over.
-	send := func(signedIn bool) int {
-		t.Helper()
+	send := func(signedIn bool) (status int) {
 		body, writer := io.Pipe()
-		r, err := http.NewRequestWithContext(t.Context(), "POST", server.URL+"/test/large", body)
+		r, err := http.NewRequestWithContext(t.Context(), "POST", server.URL+"/test/slow", body)
 		if err != nil {
-			t.Fatal(err)
+			t.Error(err)
+			return 0
 		}
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		if signedIn {
@@ -144,7 +144,7 @@ func TestOnlyASessionHasTimeForALargeForm(t *testing.T) {
 		}
 		go func() {
 			_, _ = io.WriteString(writer, "a=")
-			time.Sleep(3 * server.Config.ReadTimeout)
+			time.Sleep(2 * server.Config.ReadTimeout)
 			_, _ = io.WriteString(writer, strings.Repeat("x", 1000))
 			writer.Close()
 		}()
@@ -156,10 +156,12 @@ func TestOnlyASessionHasTimeForALargeForm(t *testing.T) {
 		res.Body.Close()
 		return res.StatusCode
 	}
-	if status := send(true); status != http.StatusOK || len(received) != 1 {
-		t.Errorf("with a session: %d, %d forms", status, len(received))
-	}
-	if status := send(false); status == http.StatusOK || len(received) != 1 {
-		t.Errorf("without a session: %d, %d forms", status, len(received))
+	var both sync.WaitGroup
+	var with, without int
+	both.Go(func() { with = send(true) })
+	both.Go(func() { without = send(false) })
+	both.Wait()
+	if with != http.StatusOK || without == http.StatusOK || len(received) != 1 {
+		t.Errorf("with a session %d, without one %d, %d forms", with, without, len(received))
 	}
 }
