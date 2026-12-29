@@ -101,7 +101,18 @@ What this protects against, and what it does not, is in [What the script checks 
 
 ### What is tested on arm64
 
-ARM64_TEXT
+The tests in virtual machines at GitHub run on amd64 only. The arm64 computers of GitHub cannot start virtual machines, and in containers there the tests of SSH sessions, of the ports of sites and of the package fail, because a container is not a whole Debian with a kernel of its own.
+
+For arm64, a release therefore has this from GitHub: the tests without a virtual machine (`make test`) on an arm64 computer, and a package that is the same byte for byte as the one that you have built. What nobody has tried is this package on a real Debian for arm64, and above all what depends on the processor: the filter of system calls for SSH sessions, and the rules of the kernel that keep sites apart. The script does not find out about that, so it does not say it either.
+
+On a Mac with Apple silicon, the virtual machines are arm64. These commands try the most important things there before the tag. They need what [running the tests on your computer](#running-the-tests-on-your-computer) needs:
+
+```sh
+make vm-test BASE=clean RUN=TestUpgradeFromTheNewestRelease
+make vm-test BASE=web JOBS=2 RUN='TestPackageInstall TestSitesAreIsolated TestNothingOfAnotherSiteIsInReach TestSiteSSH TestRedisBelongsToItsSite'
+```
+
+After a change of the sandboxes, use `--tests-here` as well. It has more tests, but not all of these: `TestSiteSSH` and `TestRedisBelongsToItsSite` are only in the commands above.
 
 ### Running the tests on your computer
 
