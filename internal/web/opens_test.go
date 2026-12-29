@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"go/ast"
 	"go/parser"
@@ -16,6 +17,8 @@ import (
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
@@ -249,4 +252,53 @@ func nameOf(n ast.Node) string {
 		return n.Sel.Name
 	}
 	return ""
+}
+
+// The form for a certificate says itself what it does, and what else: also if the code is wrong. If the site has an uploaded one
+// already, no settings are applied.
+func TestAnUploadSaysWhatElseItOpens(t *testing.T) {
+	p := newNetworkPanel(t)
+	p.agentHas(func() { p.applied.Access = withPassword("eve") })
+	action := sitePath(p.site()) + "/tls/upload"
+	const opens = "Nobody is asked for a password any more"
+	first := p.post(action, "version", p.version(), "certificate", "CERTIFICATE", "key", "x", codeField, p.code())
+	read := first.inputs().Get(readField)
+	if first.StatusCode != 409 || read == "" || !strings.Contains(first.text(), opens) {
+		t.Fatalf("%d %s", first.StatusCode, first.text())
+	}
+	if res := p.post(action, "version", p.version(), "certificate", "CERTIFICATE", "key", "x", confirmPasskeyField, beginPasskey); res.body != `{"ask":true}` {
+		t.Errorf("a passkey: %d %s", res.StatusCode, res.body)
+	}
+	wrong := p.post(action, "version", p.version(), "certificate", "CERTIFICATE", "key", "x", readField, read, codeField, "123456")
+	if wrong.StatusCode != 422 || wrong.inputs().Get(readField) != read || !strings.Contains(wrong.text(), opens) {
+		t.Errorf("a wrong code: %d %s", wrong.StatusCode, wrong.text())
+	}
+	jobs := p.jobs()
+	if res := p.post(action, "version", p.version(), "certificate", "CERTIFICATE", "key", "x", readField, read, codeField, p.code()); res.StatusCode != 303 || p.jobs() != jobs+1 {
+		t.Errorf("read: %d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobSucceeded, "")
+	if mode := p.site().Spec.TLS.Mode; mode != api.TLSCustom {
+		t.Fatal(mode)
+	}
+	if res := p.post(action, "version", p.version(), "certificate", "CERTIFICATE", "key", "x"); strings.Contains(res.text(), opens) || res.inputs().Has(readField) {
+		t.Errorf("another one: %s", res.text())
+	}
+}
+
+// A site that the panel does not know gets the settings of the form for a new one.
+func TestTakingASiteOverSaysWhatThatOpens(t *testing.T) {
+	p := sitesPanel(t)
+	there := api.SiteSpec{Domain: domain("old.example"), User: ident.DeriveSiteUser(domain("old.example")), Kind: api.KindStatic, Access: withPassword("eve"), Network: api.NetworkSpec{Closed: true}}
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		switch op {
+		case api.OpSiteStatus:
+			return api.SiteState{Exists: true}, nil
+		case api.OpSiteList:
+			return api.SiteList{Sites: []api.SiteRecord{{Spec: there}}, Unsettled: []ident.Domain{there.Domain}}, nil
+		}
+		return nil, nil
+	})
+	res := p.post("/sites", "domain", "old.example", "kind", "static")
+	wantText(t, "the question", res, "The server has a site old.example already", "Nobody is asked for a password any more. Now visitors have to enter one, with the user name eve.", "enter a new code")
 }
