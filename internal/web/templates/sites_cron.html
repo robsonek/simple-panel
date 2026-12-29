@@ -39,7 +39,7 @@
     <li>
       <code class="cron-command">{{.Shown}}</code>
       <dl class="facts">
-        <div><dt>Schedule</dt><dd><code>{{.Schedule}}</code>{{with .Description}} ({{.}}){{end}}{{if not .Enabled}} {{template "status-label" (args "Label" "Disabled" "Class" "status-secondary")}}{{end}}{{if .Overlap}}<br>Starts even if the previous run is still going{{end}}</dd></div>
+        <div><dt>Schedule</dt><dd><code>{{.Schedule}}</code>{{with .Description}} ({{say .}}){{end}}{{if not .Enabled}} {{template "status-label" (args "Label" "Disabled" "Class" "status-secondary")}}{{end}}{{if .Overlap}}<br>Starts even if the previous run is still going{{end}}</dd></div>
         {{with .Run -}}
         <div><dt>Last run</dt><dd>{{template "status-label" .Outcome}}{{with .Started}}<br>Started {{.}}{{end}}{{with .Note}}<br>{{.}}{{end}}</dd></div>
         {{template "cron-others" .}}
@@ -96,7 +96,7 @@
     <li>
       <code class="cron-command">{{.Shown}}</code>
       <dl class="facts">
-        <div><dt>Schedule</dt><dd><code>{{.Schedule}}</code>{{with .Description}} ({{.}}){{end}}{{if not .Enabled}} {{template "status-label" (args "Label" "Disabled" "Class" "status-secondary")}}{{end}}{{if .Overlap}}<br>Starts even if the previous run is still going{{end}}</dd></div>
+        <div><dt>Schedule</dt><dd><code>{{.Schedule}}</code>{{with .Description}} ({{say .}}){{end}}{{if not .Enabled}} {{template "status-label" (args "Label" "Disabled" "Class" "status-secondary")}}{{end}}{{if .Overlap}}<br>Starts even if the previous run is still going{{end}}</dd></div>
         {{with .Run -}}
         <div><dt>Last run</dt><dd>{{template "status-label" .Outcome}}{{with .Started}}<br>Started {{.}}{{end}}</dd></div>
         {{template "cron-others" .}}

@@ -560,6 +560,71 @@ func TestCronStatus(t *testing.T) {
 	}
 }
 
+// The time of the next start only counts as long as cron reads what the agent has written. Whatever differs is said, by what
+// puts it right.
+func TestCronStatusSaysWhichFilesAreOthers(t *testing.T) {
+	s := cronServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	jobs := []api.CronJob{cronJob(t, 1, "@daily", "true", true), overlapping(cronJob(t, 2, "@daily", "true", true))}
+	s.mustApplyCron(spec, jobs...)
+	status := func() api.CronStatus {
+		t.Helper()
+		status, err := s.cronStatus(t.Context(), api.SiteRef{Domain: spec.Domain}, nil)
+		if err != nil || len(status.Jobs) != 2 || status.Jobs[0].Next.IsZero() || status.SiteEnabled == nil || !*status.SiteEnabled {
+			t.Fatalf("%+v, %v", status, err)
+		}
+		return status
+	}
+	table, unit := cronTablePath(spec.User.String()), jobUnit{1, false}.path(spec.User.String())
+	if got := status(); len(got.Drift)+len(got.Shared) > 0 {
+		t.Errorf("all is well: %+v", got)
+	}
+	// The agent was killed before it has told cron.
+	if err := os.Chtimes(s.at(table), time.Now(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := status(); !slices.Equal(got.Drift, []string{table + " was written, and cron may not have seen that"}) || len(got.Shared) > 0 {
+		t.Errorf("cron was not told: %+v", got)
+	}
+	s.mustApplyCron(spec, jobs...)
+	off := spec
+	off.Enabled = false
+	s.apply(off)
+	if got, err := s.cronStatus(t.Context(), api.SiteRef{Domain: spec.Domain}, nil); err != nil || got.SiteEnabled == nil || *got.SiteEnabled || len(got.Drift)+len(got.Shared) > 0 {
+		t.Errorf("a disabled site: %+v, %v", got, err)
+	}
+	if got, err := s.cronStatus(t.Context(), api.SiteRef{Domain: domain(t, "none.test")}, nil); err != nil || got.SiteEnabled != nil {
+		t.Errorf("no site: %+v, %v", got, err)
+	}
+	s.apply(spec)
+	for path, want := range map[string]string{table: " was changed", unit: " was changed", cronScript: " was changed", cronStarter: " was changed"} {
+		shared := path == cronScript || path == cronStarter
+		for _, gone := range []bool{false, true} {
+			if s.write(path, "# mine\n"); gone {
+				s.mustRemove(path)
+				want = " is missing"
+			}
+			got := status()
+			has, not := got.Drift, got.Shared
+			if shared {
+				has, not = not, has
+			}
+			if !slices.Equal(has, []string{path + want}) || len(not) > 0 {
+				t.Errorf("%s%s: %+v", path, want, got)
+			}
+			if shared {
+				s.apply(spec)
+			} else {
+				s.mustApplyCron(spec, jobs...)
+			}
+			if got := status(); len(got.Drift)+len(got.Shared) > 0 {
+				t.Errorf("%s%s, applied again: %+v", path, want, got)
+			}
+		}
+	}
+}
+
 // Upgrades of packages restart what runs replaced files. A job is not one of
 // these: it ends by itself and starts again with the new files.
 func TestRefreshLeavesCronJobsAlone(t *testing.T) {
