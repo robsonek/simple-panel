@@ -97,8 +97,9 @@ func TestPHPExtensions(t *testing.T) {
 	}
 	wantPage(t, "page PHP", b.get(t, "/php"), "Remove imagick")
 	checkHealthy(t, one)
-	// What the tab PHP says if all is well has to come true on a real server, and what it says if PHP does not run.
+	// What the tabs of a site say if all is well has to come true on a real server, and what they say if PHP does not run.
 	wantPage(t, "tab PHP", b.get(t, "/sites/1/php"), "PHP of this site runs with what is saved here.")
+	wantPage(t, "tab Certificate", b.get(t, "/sites/1/tls"), ">Self-signed</span>", "o certificate from Let's Encrypt yet, ")
 	output(t, "/usr/bin/systemctl", "stop", units[0])
 	wantPage(t, "tab PHP", b.get(t, "/sites/1/php"), "PHP of this site does not run, so the site shows only errors.")
 	output(t, "/usr/bin/systemctl", "start", units[0])

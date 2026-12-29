@@ -34,7 +34,7 @@ import (
 var notMoved = strings.Fields(`account account_passkey audit blocks confirm dashboard docs error firewall job jobs
 	layout login php recovery server_disk setup site_blocks sites_access sites_cron sites_cron_job sites_cron_output
 	sites_logs sites_new sites_program sites_programs sites_redis sites_settings sites_show
-	sites_ssh sites_tls`)
+	sites_ssh`)
 
 // textUse is a place that names a text.
 type textUse struct {
