@@ -136,7 +136,7 @@ func (c *command) report(language *texts.Language, p *docs.Progress) {
 	}
 	list("These pages are missing", p.Missing)
 	list("These have changed in English since you translated them", behind)
-	list("Of these, readers get the English page, because the commands in it are others now", inEnglish)
+	list("Of these, readers get the English page, because commands, settings or names of the panel in it are others now", inEnglish)
 	list("These are not noted yet", p.Unnoted)
 	list("The English pages of these are gone or have another name, see docs/translating.md", p.Gone)
 	there := p.Pages - len(p.Missing)

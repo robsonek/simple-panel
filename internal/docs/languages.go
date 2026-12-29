@@ -10,6 +10,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 
 	source "github.com/robsonek/simple-panel/docs"
 	"github.com/robsonek/simple-panel/internal/web/texts"
@@ -56,12 +57,13 @@ func (m *Mistake) Unwrap() error { return m.Err }
 type translations struct {
 	files    fs.FS
 	language *texts.Language
-	notes    map[string]note // by the names of the files
+	notes    map[string]note    // by the names of the files
+	names    func() *panelNames // only made if a page is compared
 }
 
 // readTranslations returns what there is also with an error, which is about the notes.
 func readTranslations(files fs.FS, language *texts.Language) (*translations, error) {
-	t := &translations{files, language, map[string]note{}}
+	t := &translations{files, language, map[string]note{}, sync.OnceValue(func() *panelNames { return newPanelNames(language) })}
 	content, err := fs.ReadFile(files, path.Join(language.Tag, NotesFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return t, nil // also for English
@@ -138,7 +140,7 @@ type Progress struct {
 type Behind struct {
 	File    string
 	English string // the ID that git has for the English page that it was made from
-	// InEnglish says that readers get the English page, because the commands in it are others now.
+	// InEnglish says that readers get the English page, because commands, settings or names of the panel in it are others now.
 	InEnglish bool
 }
 
@@ -157,7 +159,6 @@ func look(files fs.FS, contents []chapter, language *texts.Language, done []stri
 	if err != nil {
 		return nil, err // it would be written anew, without what is there
 	}
-	names := newPanelNames(language)
 	known := []string{NotesFile}
 	notes := map[string]note{}
 	for _, c := range contents {
@@ -176,7 +177,7 @@ func look(files fs.FS, contents []chapter, language *texts.Language, done []stri
 			if made, noted := t.notes[file]; noted {
 				notes[file] = made
 			}
-			p.compare(t, names, english)
+			p.compare(t, english)
 		}
 	}
 	// This also follows the links, and finds what no page can have.
@@ -204,7 +205,7 @@ func look(files fs.FS, contents []chapter, language *texts.Language, done []stri
 }
 
 // compare looks at the translation of a page. One that cannot be read is left to load.
-func (p *Progress) compare(t *translations, names *panelNames, english *Page) {
+func (p *Progress) compare(t *translations, english *Page) {
 	p.Pages++
 	page, err := t.parse(english)
 	if err != nil {
@@ -219,13 +220,13 @@ func (p *Progress) compare(t *translations, names *panelNames, english *Page) {
 	case !noted:
 		p.Unnoted = append(p.Unnoted, english.file)
 	case page.Behind:
-		p.Behind = append(p.Behind, Behind{english.file, made.English, commandsDiffer(english, page)})
+		p.Behind = append(p.Behind, Behind{english.file, made.English, misleads(t.names(), english, page)})
 		return
 	case made != noteOf(english):
 		p.Wrong = append(p.Wrong, &Mistake{english.file, page.Language, errors.New("the anchors in " + NotesFile + " are not those of the English page")})
 	}
 	wrong, hints := differences(english, page)
-	for _, one := range slices.Concat(wrong, names.differences(english, page)) {
+	for _, one := range slices.Concat(wrong, t.names().differences(english, page)) {
 		p.Wrong = append(p.Wrong, &Mistake{english.file, page.Language, errors.New(one)})
 	}
 	for _, one := range hints {

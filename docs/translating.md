@@ -107,7 +107,7 @@ Each paragraph and each item of a list is one line in the file, however long it 
 
 A change of an English page does not wait for the translations, and no test fails because of it. From then on your page counts as behind, until somebody has looked at it: `make translated-docs TAG=de` lists such pages and shows which words have changed. Change your page, and note it by its name: `DONE=backups`. If the change means nothing for your page, note it as well. `DONE=all` leaves such pages out, so that no change is overlooked.
 
-If a command has changed, so a block of code or code with a space within a sentence, readers get the English page until yours is noted again. Nobody is to run an old command, for example for a restore.
+If your page has a command, a path, a setting, an address or a bold name that is not in the present English page or in the panel any more, or if the English page has a new command, readers get the English page until yours is noted again. Nobody is to run an old command, for example for a restore.
 
 ### When an English page gets another name or goes
 

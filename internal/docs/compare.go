@@ -131,7 +131,7 @@ func (s *section) differs(english *section, whole string) (wrong []string) {
 	}
 	// A sentence can show as code what is none in English, such as a word that stands for a name.
 	for _, code := range s.code {
-		if strings.ContainsFunc(code, unicode.IsLetter) && !strings.Contains(whole, code) {
+		if strings.ContainsFunc(code, isWord) && !strings.Contains(whole, code) {
 			wrong = append(wrong, fmt.Sprintf("the code `%s` is nowhere in the English page", code))
 		}
 	}
@@ -173,33 +173,37 @@ func lineOf(lines []string, i int) string {
 	return "not there"
 }
 
-// commandsDiffer reports whether a page tells its reader to run something else than the English one: by its blocks of code, by the code
-// within its sentences that has a space, as a command with an argument has, or by an address elsewhere.
-func commandsDiffer(english, page *Page) bool {
-	wantLines, wantCommands, _ := commandsOf(english)
-	lines, commands, addresses := commandsOf(page)
-	missing := func(command string) bool { return !slices.Contains(commands, command) }
-	unknown := func(one string) bool { return !strings.Contains(string(english.source), one) }
-	return !slices.Equal(wantLines, lines) || slices.ContainsFunc(wantCommands, missing) || slices.ContainsFunc(commands, unknown) || slices.ContainsFunc(addresses, unknown)
+// misleads reports whether a page that is behind tells its reader to run, change or open something that is not in the present English
+// page: by its blocks of code, by any code within its sentences, such as a command, a path or a setting, by an address elsewhere, or by
+// a name that the panel does not have any more. It is also true if the English page has a new command. A new path or setting there is
+// not enough: the warning is for that.
+func misleads(names *panelNames, english, page *Page) bool {
+	wantLines, wantCode, _ := codeOf(english)
+	lines, code, addresses := codeOf(page)
+	missing := func(one string) bool { return strings.Contains(one, " ") && !slices.Contains(code, one) }
+	unknown := func(one string) bool {
+		return strings.ContainsFunc(one, isWord) && !strings.Contains(string(english.source), one)
+	}
+	return !slices.Equal(wantLines, lines) || slices.ContainsFunc(wantCode, missing) || slices.ContainsFunc(code, unknown) ||
+		slices.ContainsFunc(addresses, unknown) || len(names.unknown(english, page)) > 0
 }
 
-func commandsOf(page *Page) (lines, commands, addresses []string) {
+func isWord(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// codeOf returns the lines of all blocks of code, the code within sentences, and the addresses elsewhere.
+func codeOf(page *Page) (lines, code, addresses []string) {
 	for _, s := range sectionsOf(page) {
 		for _, b := range s.blocks {
 			lines = append(lines, b.lines...)
 		}
-		for _, code := range s.code {
-			if strings.Contains(code, " ") {
-				commands = append(commands, code)
-			}
-		}
+		code = append(code, s.code...)
 		for _, link := range s.links {
 			if strings.Contains(link, "://") {
 				addresses = append(addresses, link)
 			}
 		}
 	}
-	return lines, commands, addresses
+	return lines, code, addresses
 }
 
 // otherOrder reports whether headings that the English page had when it was noted have changed places since.

@@ -107,15 +107,22 @@ func (n *panelNames) differences(english, page *Page) (wrong []string) {
 			wrong = append(wrong, "the English page names **"+name+"** of the panel, which is **"+strings.Join(slices.Compact(translated), "** or **")+"** there, and that is not in bold here")
 		}
 	}
-	var unknown []string
+	if unknown := n.unknown(english, page); len(unknown) > others {
+		for _, name := range unknown {
+			wrong = append(wrong, "the panel has nothing with the name **"+name+"** in this language; bold text that is no name ends with a punctuation mark")
+		}
+	}
+	return wrong
+}
+
+// unknown returns the bold names of a translation that the panel does not have in its language, and that are not the same in English.
+func (n *panelNames) unknown(english, page *Page) (names []string) {
+	wants := boldNames(english)
 	for _, name := range slices.Compact(slices.Sorted(slices.Values(boldNames(page)))) {
 		same := slices.Contains(wants, name) && !slices.ContainsFunc(n.english[name], func(key string) bool { return n.words[key] != nil })
 		if !same && !strings.Contains(n.all, name) {
-			unknown = append(unknown, "the panel has nothing with the name **"+name+"** in this language; bold text that is no name ends with a punctuation mark")
+			names = append(names, name)
 		}
 	}
-	if len(unknown) > others {
-		wrong = append(wrong, unknown...)
-	}
-	return wrong
+	return names
 }
