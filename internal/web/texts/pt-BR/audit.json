@@ -1,0 +1,22 @@
+{
+  "title": "Log de auditoria",
+  "words": "Só entradas com estas palavras",
+  "words_hint": "Por exemplo, um nome, um endereço, um site ou um resultado.",
+  "search": "Buscar",
+  "caption": "Entradas do log de auditoria, as mais novas primeiro",
+  "when": "Quando",
+  "who": "Quem",
+  "what": "O quê",
+  "on_what": "Sobre o quê",
+  "from": "De onde",
+  "result": "Resultado",
+  "on_the_server": "no servidor",
+  "no_match": "Nenhuma entrada tem isso.",
+  "no_older_match": "Nenhuma entrada mais antiga tem isso.",
+  "none": "Não há entradas.",
+  "none_older": "Não há entradas mais antigas.",
+  "pages": "Páginas do log de auditoria",
+  "newest": "Entradas mais novas",
+  "older": "Entradas mais antigas",
+  "what_is_here": "As entradas são mantidas por pelo menos um ano. O que o root faz no servidor sem um comando do painel não aparece aqui."
+}

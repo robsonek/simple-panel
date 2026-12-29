@@ -1,0 +1,44 @@
+{
+  "all": "Todas as operações",
+  "state": "Status",
+  "cut_off": "O painel foi reiniciado ou perdeu o contato com o agente do servidor durante esta operação. A alteração pode ter sido feita por completo, em parte ou não ter sido feita. Verifique o resultado antes de iniciar a operação novamente.",
+  "restore_cut_off": "Uma restauração que já tinha começado continua sem o painel e termina com o site inteiro ou com nada dele. Uma que ainda estava esperando não começa mais.",
+  "maybe_not_restarted": "Se a extensão foi adicionada, pode ser que alguns sites não tenham sido reiniciados e ainda não a usem: a página [PHP](php) diz quais são. Reinicie o PHP deles na página [Servidor](server).",
+  "no_agent": "O painel está esperando seu agente, o serviço que faz as alterações neste servidor. A operação começa assim que for possível se comunicar com o agente. Se isso levar mais de um minuto, verifique o serviço no servidor:",
+  "waits_for": "Esta operação espera a operação [{title}](job), que precisa terminar antes.",
+  "goes_on": "Você pode sair desta página: a operação não precisa dela.",
+  "reload": "Recarregue esta página para ver como a operação continua.",
+  "started_by": "Iniciada por",
+  "panel": "painel",
+  "added": "Adicionada",
+  "started": "Iniciada",
+  "ended": "Terminada",
+  "has_ended": "Operação terminada: {status}.",
+
+  "log": "Log",
+  "time_zone": "Fuso horário",
+  "utc": "UTC",
+  "nothing_yet": "Nada ainda.",
+  "nothing_logged": "Nada foi registrado.",
+
+  "same_site": "As duas são sobre o site {domain}.",
+  "same_version": "As duas são sobre o PHP {version}.",
+  "runs_alone": "Uma delas precisa ser executada sozinha, como um reinício do servidor.",
+  "stops_databases": "Uma delas precisa do MariaDB, que a outra pode parar.",
+  "one_package_job": "Só uma operação por vez pode alterar pacotes, e nenhum serviço é reiniciado enquanto isso.",
+  "php_is_updated": "Os pacotes do PHP estão sendo atualizados.",
+  "same_email": "As duas alteram o endereço de e-mail para o Let's Encrypt.",
+  "one_change": "O servidor faz uma alteração por vez.",
+  "enough_long_ones": {
+    "one": "No máximo {n} operação que pode ser demorada é executada ao mesmo tempo.",
+    "many": "No máximo {n} de operações que podem ser demoradas são executadas ao mesmo tempo.",
+    "other": "No máximo {n} operações que podem ser demoradas são executadas ao mesmo tempo."
+  },
+
+  "go_to_page": "Ir para a página {page}",
+  "go_to_site": "Ir para o site {domain}",
+  "go_to_tab": "Ir para a aba {tab} do site {domain}",
+  "go_to_backups": "Ir para os backups do site {domain}",
+  "go_to_program": "Ir para o programa {name}",
+  "show_output": "Mostrar a saída"
+}

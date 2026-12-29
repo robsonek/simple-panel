@@ -1,0 +1,8 @@
+{
+  "title": "Salve seus códigos de recuperação",
+  "what_for": "Sua conta está pronta. Se você perder seu app autenticador, estes códigos permitem entrar: cada um funciona uma única vez, no lugar de um código do app.",
+  "only_now": "**Eles são mostrados só agora.** Guarde-os em um gerenciador de senhas ou imprima-os antes de sair desta página.",
+  "copy": "Copiar todos os códigos",
+  "next_code": "**Antes de entrar:** o código que você acabou de digitar não pode ser usado de novo. Espere até o app mostrar o próximo, em até 30 segundos.",
+  "done": "Guardei os códigos, ir para o login"
+}
