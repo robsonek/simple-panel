@@ -38,14 +38,6 @@ func (v machineView) Access() *api.PanelAccess {
 	return v.Settings.Access
 }
 
-// PanelName is the address of the panel at its domain, or "" if it has none.
-func (v machineView) PanelName() string {
-	if v.Server == nil || v.Server.Panel == (ident.Domain{}) {
-		return ""
-	}
-	return "https://" + v.Server.Panel.String()
-}
-
 // GateUser is the name that the form begins with.
 func (v machineView) GateUser() string {
 	if access := v.Access(); v.Gate.User == "" && access != nil && len(access.Users) > 0 {

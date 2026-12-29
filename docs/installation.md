@@ -8,7 +8,7 @@ The installation takes some minutes. At its end you have the address of the pane
 - **A login over SSH,** as root or with `sudo`.
 - **Your public SSH key.** It is the line in a file such as `~/.ssh/id_ed25519.pub` on your computer. If you have none, `ssh-keygen -t ed25519` makes one there.
 - **Room for the sites,** on the disk with `/var/www`. If that is another disk, mount it there: the panel does not accept a link in the place of `/var/www`. If you mount only a directory of a disk there, put that directory into one that only root can enter (`chmod 700`), because sites could get to each other through its other path.
-- **A domain for the panel,** if you have one, whose DNS leads to the server. It is only for the panel and can never be a site, so take a name such as `panel.example.com` and not `example.com`. Without a domain, and until it has a certificate for that, the panel answers at the IP address of the server, with a certificate of its own that browsers warn about.
+- **A domain for the panel,** if you have one, whose DNS leads to the server. It is only for the panel and can never be a site, so take a name such as `panel.example.com` and not `example.com`. Without a domain, the panel answers at the IP address of the server, with a certificate of its own that browsers warn about.
 
 If your provider has a firewall of its own, open the ports 22, 80 and 443 there for TCP, and 443 for UDP as well if you want HTTP/3.
 

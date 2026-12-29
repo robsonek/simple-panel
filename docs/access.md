@@ -213,12 +213,12 @@ sudo simple-panel access allow --any
 
 ## Where the panel answers
 
-The panel has port 443, like the websites. The page **Server** says beside **Address of the panel** where it answers at the moment:
+The panel has port 443, like the websites. It answers in two places:
 
 - **At its domain,** such as `https://panel.example.com/`. No site can have this name.
-- **At the address of the server as well,** as long as it has no certificate for its domain that browsers trust: if it has no domain, before the DNS is right, and again if the certificate has expired. So you still get in when something is wrong with the DNS. The browser warns there, because the certificate is not for the address.
+- **At the address of the server,** such as `https://192.0.2.7/`. So you still get in when something is wrong with the DNS. The browser warns there, because the certificate is not for the address.
 
-It does not answer the server itself, neither a site on it nor a tunnel over SSH. So somebody who has broken into a site cannot try the sign-in from inside, not even if [only some addresses](#letting-only-some-addresses-in) can reach the panel.
+It does not answer the server itself, neither a site on it nor a tunnel over SSH. So somebody who has broken into a site cannot try the sign-in from inside, not even if [only some addresses](#letting-only-some-addresses-in) can reach the panel. That does not hold if the [public address of the server is at your provider](security.md#what-remains): do not let that address in then.
 
 Until version 0.6, the panel was at port 8443. After the update, open it without `:8443`. Passkeys go on working. `sudo simple-panel setup` closes the port in the firewall.
 
@@ -229,7 +229,7 @@ sudo simple-panel domain panel.example.com
 sudo simple-panel email you@example.com
 ```
 
-The first one gives the panel another domain. If it leads to this server, the panel gets a certificate from Let's Encrypt for it. As long as it has no certificate that browsers trust, the panel also answers at the [address of the server](#where-the-panel-answers). [Passkeys](#passkeys) that were made at another domain do not work at the new one. The second one changes the address to which Let's Encrypt can write, which is possible on the page **Server** as well.
+The first one gives the panel another domain. If it leads to this server, the panel gets a certificate from Let's Encrypt for it. The panel also goes on answering at the [address of the server](#where-the-panel-answers). [Passkeys](#passkeys) that were made at another domain do not work at the new one. The second one changes the address to which Let's Encrypt can write, which is possible on the page **Server** as well.
 
 ## Commands on the server
 

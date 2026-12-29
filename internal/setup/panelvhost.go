@@ -88,14 +88,7 @@ func (s *Setup) panel(ctx context.Context) error {
 }
 
 func (s *Setup) panelHost() []byte {
-	return agent.PanelVhostConf(agent.PanelHost{Domain: s.record.Domain, NoGate: s.record.NoGate, Ungated: s.record.Ungated, Trusted: !s.answersAtAddress()})
-}
-
-// answersAtAddress reports whether the panel also answers at the address of the server, which it does
-// as long as it has no certificate for a domain that browsers trust.
-func (s *Setup) answersAtAddress() bool {
-	pair, err := s.loadCertificate()
-	return err != nil || !agent.CertificateLeads(pair.Leaf, s.record.Domain, time.Now())
+	return agent.PanelVhostConf(agent.PanelHost{Domain: s.record.Domain, NoGate: s.record.NoGate, Ungated: s.record.Ungated})
 }
 
 // repairPanelHost puts the virtual host of the panel and its certificate back, if an
@@ -283,12 +276,8 @@ func (s *Setup) hosts() []string {
 
 // panelURLs returns the addresses of the panel, the best one first. There is always one.
 func (s *Setup) panelURLs() []string {
-	hosts := s.hosts()
-	if !s.answersAtAddress() {
-		hosts = hosts[:1] // its domain
-	}
 	var urls []string
-	for _, host := range hosts {
+	for _, host := range s.hosts() {
 		if strings.Contains(host, ":") {
 			host = "[" + host + "]"
 		}

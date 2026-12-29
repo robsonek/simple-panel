@@ -5,9 +5,9 @@
     "links": "access.md#lost-access backups.md backups.md#the-disk-is-full deployment.md installation.md installation.md#two-steps-that-make-the-server-safe laravel.md notifications.md programs.md recovery.md redis.md sites.md#adding-a-site sites.md#if-a-site-does-not-work ssh.md#two-kinds-of-logins wordpress.md"
   },
   "access.md": {
-    "english": "e8648e0fbf2127381826fc7d7d4738ad3c35ad04",
+    "english": "a3e7728feb97dd4637dd61b728ccf5e24a0b19bf",
     "anchors": "signing-in-and-access signing-in authentication-codes new-recovery-codes passkeys a-lost-device a-passkey-that-you-do-not-know your-account lost-access the-keys-of-the-administrator another-emergency-password a-lost-key a-password-in-front-of-the-panel addresses-that-are-not-asked-for-it letting-only-some-addresses-in where-the-panel-answers another-domain-or-e-mail-address commands-on-the-server what-php-reports",
-    "links": "#a-lost-device #a-lost-key #a-passkey-that-you-do-not-know #a-password-in-front-of-the-panel #addresses-that-are-not-asked-for-it #another-domain-or-e-mail-address #letting-only-some-addresses-in #passkeys #what-php-reports #where-the-panel-answers backups.md deployment.md#why-the-reload-comes-last notifications.md own-settings.md programs.md recovery.md#after-a-recovery server.md#recommendations status.md"
+    "links": "#a-lost-device #a-lost-key #a-passkey-that-you-do-not-know #a-password-in-front-of-the-panel #addresses-that-are-not-asked-for-it #another-domain-or-e-mail-address #letting-only-some-addresses-in #passkeys #what-php-reports #where-the-panel-answers backups.md deployment.md#why-the-reload-comes-last notifications.md own-settings.md programs.md recovery.md#after-a-recovery security.md#what-remains server.md#recommendations status.md"
   },
   "backups.md": {
     "english": "b04ded8c39dff96bb4406f1b636930e83f7ae4a9",
@@ -40,7 +40,7 @@
     "links": "#a-code-when-something-opens access.md#lost-access databases.md#using-a-database-program-on-your-computer sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
   "installation.md": {
-    "english": "a66787a1ae191182f8fe0c2ab582d919d3d6384a",
+    "english": "e158db3f117699df1836d6af55f0569c145d736e",
     "anchors": "installation what-you-need installing what-to-save-at-the-end creating-your-account two-steps-that-make-the-server-safe installing-from-a-script checking-what-you-install where-a-package-comes-from running-the-setup-again",
     "links": "access.md access.md#a-password-in-front-of-the-panel access.md#letting-only-some-addresses-in access.md#the-keys-of-the-administrator backups.md#a-remote-place-on-s3 backups.md#a-remote-place-over-sftp notifications.md"
   },
@@ -90,9 +90,9 @@
     "links": "#how-much-memory #if-something-does-not-work laravel.md#a-cache-a-queue-and-sessions-in-redis laravel.md#without-redis-again php.md#limits-of-a-site programs.md server.md#memory-for-redis server.md#updates ssh.md wordpress.md#a-faster-site-with-redis"
   },
   "security.md": {
-    "english": "885938ca7e0f3ffea04fa0f8786d6781b9c27aa7",
+    "english": "df24eb9181d47d957304780545f58d9f4659c891",
     "anchors": "security what-is-up-to-you what-protects-the-server what-a-site-cannot-do its-programs its-redis what-remains if-somebody-has-broken-into-a-site reporting-a-security-problem",
-    "links": "access.md#a-password-in-front-of-the-panel access.md#letting-only-some-addresses-in access.md#lost-access access.md#passkeys access.md#what-php-reports backups.md#a-remote-place-on-s3 backups.md#if-somebody-takes-the-server-over backups.md#removing-backups-by-hand databases.md#a-lost-password databases.md#other-databases installation.md#two-steps-that-make-the-server-safe installation.md#where-a-package-comes-from notifications.md programs.md recovery.md#one-site-is-broken redis.md server.md#a-disk-that-fills sites.md#a-reverse-proxy sites.md#closing-the-network sites.md#turning-a-site-off sites.md#what-a-site-reaches"
+    "links": "#what-remains access.md#a-password-in-front-of-the-panel access.md#letting-only-some-addresses-in access.md#lost-access access.md#passkeys access.md#what-php-reports backups.md#a-remote-place-on-s3 backups.md#if-somebody-takes-the-server-over backups.md#removing-backups-by-hand databases.md#a-lost-password databases.md#other-databases installation.md#two-steps-that-make-the-server-safe installation.md#where-a-package-comes-from notifications.md programs.md recovery.md#one-site-is-broken redis.md server.md#a-disk-that-fills sites.md#a-reverse-proxy sites.md#closing-the-network sites.md#turning-a-site-off sites.md#what-a-site-reaches"
   },
   "server.md": {
     "english": "3e7d882be62de1f7e3e61371a09e721fe434fde8",

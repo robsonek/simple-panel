@@ -657,7 +657,7 @@ func TestSetupTLSDomain(t *testing.T) {
 	if !trusts(roots, "panel.test", "443") {
 		t.Error("nobody trusts the panel")
 	}
-	checkDomain(t, true)
+	checkDomain(t)
 	checkPanelNames(t, "panel.test")
 	before := etc(t)
 	mustRun(t, "setup", "--non-interactive")
@@ -694,10 +694,13 @@ func TestSetupTLSDomain(t *testing.T) {
 		}
 	}
 	b := newBrowser(clientIP(8))
-	for name, want := range map[string]int{"new.test": 303, serverIP: 303, "panel.test": 421} {
-		if a := b.get(t, "https://"+name+"/"); a.status != want {
-			t.Errorf("https://%s/: %d, want %d", name, a.status, want)
+	for _, name := range []string{serverIP, "new.test"} { // the last one is that whose certificate is looked at below
+		if a := b.get(t, "https://"+name+"/"); a.status != 303 {
+			t.Errorf("https://%s/: %d", name, a.status)
 		}
+	}
+	if a, err := newBrowser(clientIP(8)).try("GET", "https://panel.test/", nil); !isUnknownName(err) {
+		t.Errorf("the former domain: %d, %v", a.status, err)
 	}
 	if want := out.find(t, `^ +((?:[0-9A-F]{2}:){31}[0-9A-F]{2})$`); b.peer != want {
 		t.Errorf("the certificate has the fingerprint %s, the command shows %s", b.peer, want)

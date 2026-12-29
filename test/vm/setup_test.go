@@ -824,30 +824,23 @@ func TestSetupLooksAtSSHFirst(t *testing.T) {
 }
 
 // checkPanelNames makes sure that the panel answers at its addresses and at its domain, if
-// it has one. With any other name, for example that of a site, it does not even ask for a
-// password: the site would get the cookie of the session.
-//
-// domain is one for which the panel has a trusted certificate, or empty. With one, nginx refuses every other name before the
-// panel sees anything.
+// it has one. For any other name, for example that of a site, nginx does not even show the certificate
+// of the panel: the site would get the cookie of the session.
 func checkPanelNames(t *testing.T, domain string) {
 	t.Helper()
 	b := newBrowser(clientIP(6))
-	names := map[string]int{
-		serverIP: 200, "[" + serverIPv6 + "]": 200, "192.0.2.77": 200, // behind NAT it does not know its own
-		"shop.example.com": 421, "localhost": 421, "1.2.3.4.example.com": 421, "panel-test": 421,
+	names := map[string]bool{
+		serverIP: true, "[" + serverIPv6 + "]": true, "192.0.2.77": true, // behind NAT it does not know its own
+		"shop.example.com": false, "localhost": false, "1.2.3.4.example.com": false, "panel-test": false,
 	}
 	if domain != "" {
-		names[domain], names[strings.ToUpper(domain)] = 200, 200
-		names["x"+domain], names[domain+".example.com"], names[strings.Replace(domain, ".", "-", 1)] = 421, 421, 421
+		names[domain], names[strings.ToUpper(domain)] = true, true
+		names["x"+domain], names[domain+".example.com"], names[strings.Replace(domain, ".", "-", 1)] = false, false, false
 	}
-	for name, want := range names {
+	for name, answers := range names {
 		a, err := b.try("GET", "https://"+name+"/login", nil)
-		if domain != "" && !strings.EqualFold(name, domain) {
-			if !isUnknownName(err) {
-				t.Errorf("the panel as %s: %d, %v, want no connection", name, a.status, err)
-			}
-		} else if err != nil || a.status != want || want == 421 && (strings.Contains(a.body, "<form") || len(a.header["Set-Cookie"]) > 0 || !strings.Contains(a.body, "not the address of the panel")) {
-			t.Errorf("the panel as %s: %d, %v, want %d\n%.200s", name, a.status, err, want, a.body)
+		if answers && (err != nil || a.status != 200) || !answers && !isUnknownName(err) {
+			t.Errorf("the panel as %s: %d, %v, want an answer: %v\n%.200s", name, a.status, err, answers, a.body)
 		}
 		time.Sleep(150 * time.Millisecond) // nginx limits the rate
 	}

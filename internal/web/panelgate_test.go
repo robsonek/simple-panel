@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
-	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/rpc/rpctest"
 	"github.com/robsonek/simple-panel/internal/store"
@@ -37,29 +36,6 @@ func (p *serverPanel) hashesPasswords(fails bool) {
 		}
 		return api.SitePasswordHash{Hash: gateHash}, nil
 	}))
-}
-
-func TestTheServerPageSaysWhereThePanelIs(t *testing.T) {
-	p := newServerPanel(t)
-	const name = "Address of the panel"
-	panel := domain("panel.example")
-	for _, c := range []struct {
-		domain    bool
-		atAddress bool
-		want      string
-	}{
-		{true, false, "https://panel.example"},
-		{true, true, "https://panel.example Also at the address of the server, as long as it has no certificate"},
-		{false, true, "At the address of the server. It has no domain."},
-	} {
-		p.settings.Access, p.status.Panel = &api.PanelAccess{AtAddress: c.atAddress}, ident.Domain{}
-		if c.domain {
-			p.status.Panel = panel
-		}
-		if got := p.get("/server").rowOf(name); !strings.HasPrefix(got, c.want) || !c.atAddress && got != c.want {
-			t.Errorf("%+v: %q", c, got)
-		}
-	}
 }
 
 func TestThePasswordInFrontOfThePanel(t *testing.T) {

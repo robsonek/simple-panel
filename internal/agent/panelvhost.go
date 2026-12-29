@@ -1,12 +1,10 @@
 package agent
 
 import (
-	"crypto/x509"
 	"net/netip"
 	"os"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/robsonek/simple-panel/internal/ident"
 )
@@ -32,9 +30,6 @@ const (
 type PanelHost struct {
 	Domain ident.Domain // or unset
 	NoGate bool         // nginx asks for no password
-	// Trusted: the panel has a certificate for its domain that browsers trust, see CertificateLeads. As long as it has none,
-	// it answers at every address of the server as well, or nobody could get in whose DNS is not right yet, or not any more.
-	Trusted bool
 	// Ungated are the addresses that it does not ask for one.
 	Ungated []netip.Prefix
 }
@@ -47,7 +42,6 @@ func PanelVhostConf(host PanelHost) []byte {
 		"Ungated":          host.Ungated,
 		"Certificate":      PanelCertificate,
 		"AccessLog":        panelAccessLog,
-		"AtAddress":        !host.Trusted,
 		"AllowListPattern": panelAllowListPattern,
 		"Passwords":        PanelPasswords,
 		"Socket":           panelSocket,
@@ -81,17 +75,8 @@ func (a *Agent) panelNames() ([]string, error) {
 	return names, nil
 }
 
-// CertificateLeads reports whether a certificate, or nil, is one with which browsers open the panel at
-// its domain.
-func CertificateLeads(cert *x509.Certificate, domain ident.Domain, now time.Time) bool {
-	return cert != nil && domain != (ident.Domain{}) && cert.Issuer.String() != cert.Subject.String() &&
-		!now.Before(cert.NotBefore) && !now.After(cert.NotAfter) && cert.VerifyHostname(domain.String()) == nil
-}
-
-// panelVhostFile is PanelVhost for the present certificate, or for the one in fresh.
-func (a *Agent) panelVhostFile(setup panelSetup, fresh ...file) file {
-	trusted := CertificateLeads(a.loadCertificate(PanelCertificate, fresh...), setup.Domain, a.now())
-	return file{path: PanelVhost, data: PanelVhostConf(PanelHost{Domain: setup.Domain, NoGate: setup.NoGate, Ungated: setup.Ungated, Trusted: trusted}), mode: 0o644}
+func panelVhostFile(setup panelSetup) file {
+	return file{path: PanelVhost, data: PanelVhostConf(PanelHost{Domain: setup.Domain, NoGate: setup.NoGate, Ungated: setup.Ungated}), mode: 0o644}
 }
 
 // uploadsBlocked says why the panel must not be sent a private key now, or returns
@@ -108,12 +93,12 @@ func (a *Agent) uploadsBlocked() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	outdated, err := a.check(a.panelVhostFile(setup))
+	outdated, err := a.check(panelVhostFile(setup))
 	if err != nil {
 		return "", err
 	}
 	if outdated != "" {
-		if same, err := a.untouched(a.panelVhostFile(setup)); err != nil {
+		if same, err := a.untouched(panelVhostFile(setup)); err != nil {
 			return "", err
 		} else if !same {
 			return "Somebody has changed " + PanelVhost + ", so it is not certain that nginx keeps a private key out of its temporary files, and nothing can be uploaded. The page Server can write the file again.", nil

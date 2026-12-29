@@ -114,14 +114,14 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	if advice := s.urlAdvice(); advice != "" {
 		line("                 %s", advice)
 	}
-	if address, err := s.address(); err == nil && s.answersAtAddress() {
+	if address, err := s.address(); err == nil {
 		line("                 If the server is behind NAT, use its public address instead of %s.", address)
 	}
 	if pair.Leaf.Issuer.String() == pair.Leaf.Subject.String() {
 		line("  Certificate:   self-signed, so the browser warns. Compare the SHA-256 fingerprint before you continue:")
 		line("                 %s", agent.Fingerprint(pair.Leaf))
 	} else {
-		line("  Certificate:   for %s.", s.record.Domain)
+		line("  Certificate:   for %s only. The browser warns if you use the address of the server instead.", s.record.Domain)
 	}
 	if advice := s.proxyAdvice(ctx); advice != "" {
 		line("                 %s", advice)

@@ -213,12 +213,12 @@ sudo simple-panel access allow --any
 
 ## Gdzie odpowiada panel
 
-Panel ma port 443, tak jak witryny. Strona **Serwer** mówi obok pozycji **Adres panelu**, gdzie teraz odpowiada:
+Panel ma port 443, tak jak witryny. Odpowiada w dwóch miejscach:
 
 - **Pod swoją domeną,** na przykład `https://panel.example.com/`. Żadna witryna nie może mieć tej nazwy.
-- **Także pod adresem serwera,** dopóki nie ma dla swojej domeny certyfikatu, któremu ufają przeglądarki: gdy nie ma domeny, zanim DNS będzie poprawny i znowu, gdy certyfikat wygaśnie. Dzięki temu wejdziesz także wtedy, gdy coś jest nie tak z DNS. Przeglądarka tam ostrzega, bo certyfikat nie jest wystawiony na ten adres.
+- **Pod adresem serwera,** na przykład `https://192.0.2.7/`. Dzięki temu wejdziesz także wtedy, gdy coś jest nie tak z DNS. Przeglądarka tam ostrzega, bo certyfikat nie jest wystawiony na ten adres.
 
-Nie odpowiada samemu serwerowi: ani witrynie, która na nim działa, ani tunelowi przez SSH. Ktoś, kto włamał się do witryny, nie może więc próbować logowania od środka, nawet jeśli z panelem mogą połączyć się [tylko niektóre adresy](#letting-only-some-addresses-in).
+Nie odpowiada samemu serwerowi: ani witrynie, która na nim działa, ani tunelowi przez SSH. Ktoś, kto włamał się do witryny, nie może więc próbować logowania od środka, nawet jeśli z panelem mogą połączyć się [tylko niektóre adresy](#letting-only-some-addresses-in). Nie dotyczy to serwera, którego [publiczny adres jest u dostawcy](security.md#what-remains): nie wpuszczaj wtedy tego adresu.
 
 Do wersji 0.6 panel był na porcie 8443. Po aktualizacji otwieraj go bez `:8443`. Klucze dostępu działają dalej. `sudo simple-panel setup` zamyka ten port w zaporze.
 
@@ -229,7 +229,7 @@ sudo simple-panel domain panel.example.com
 sudo simple-panel email you@example.com
 ```
 
-Pierwsze polecenie nadaje panelowi inną domenę. Jeśli prowadzi ona na ten serwer, panel dostaje dla niej certyfikat z Let's Encrypt. Dopóki nie ma certyfikatu, któremu ufają przeglądarki, panel odpowiada też pod [adresem serwera](#where-the-panel-answers). [Klucze dostępu](#passkeys), które powstały w innej domenie, w nowej nie działają. Drugie polecenie zmienia adres, na który może pisać Let's Encrypt. Można to zrobić także na stronie **Serwer**.
+Pierwsze polecenie nadaje panelowi inną domenę. Jeśli prowadzi ona na ten serwer, panel dostaje dla niej certyfikat z Let's Encrypt. Panel nadal odpowiada też pod [adresem serwera](#where-the-panel-answers). [Klucze dostępu](#passkeys), które powstały w innej domenie, w nowej nie działają. Drugie polecenie zmienia adres, na który może pisać Let's Encrypt. Można to zrobić także na stronie **Serwer**.
 
 ## Polecenia na serwerze
 

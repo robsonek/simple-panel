@@ -8,7 +8,7 @@ Instalacja trwa kilka minut. Na jej końcu dostajesz adres panelu i link, pod kt
 - **Dostęp przez SSH,** jako root albo jako użytkownik z `sudo`.
 - **Twój publiczny klucz SSH.** To wiersz w pliku takim jak `~/.ssh/id_ed25519.pub` na Twoim komputerze. Jeśli go nie masz, utworzy go tam polecenie `ssh-keygen -t ed25519`.
 - **Miejsce na witryny,** na dysku, na którym jest `/var/www`. Jeśli ma to być inny dysk, zamontuj go właśnie tam: panel nie przyjmuje dowiązania w miejscu `/var/www`. Jeśli montujesz tam tylko katalog z jakiegoś dysku, umieść ten katalog w takim, do którego wejdzie tylko root (`chmod 700`), bo przez jego drugą ścieżkę witryny mogłyby dostać się do siebie nawzajem.
-- **Domena dla panelu,** jeśli ją masz. Jej DNS musi prowadzić do serwera. Jest tylko dla panelu i nigdy nie może być witryną, więc wybierz nazwę taką jak `panel.example.com`, a nie `example.com`. Bez domeny, i dopóki nie ma dla niej certyfikatu, panel działa pod adresem IP serwera, z własnym certyfikatem, przed którym przeglądarki ostrzegają.
+- **Domena dla panelu,** jeśli ją masz. Jej DNS musi prowadzić do serwera. Jest tylko dla panelu i nigdy nie może być witryną, więc wybierz nazwę taką jak `panel.example.com`, a nie `example.com`. Bez domeny panel działa pod adresem IP serwera, z własnym certyfikatem, przed którym przeglądarki ostrzegają.
 
 Jeśli Twój dostawca ma własną zaporę, otwórz w niej porty 22, 80 i 443 dla TCP, a jeśli chcesz mieć HTTP/3, to także 443 dla UDP.
 

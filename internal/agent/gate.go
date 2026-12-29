@@ -57,7 +57,7 @@ func (a *Agent) setGate(ctx context.Context, req api.PanelGate, p rpc.Progress) 
 	}
 	was := setup
 	setup.NoGate, setup.Ungated = req.Off, req.Except
-	host := a.panelVhostFile(setup)
+	host := panelVhostFile(setup)
 	if byHand, err := a.handmade(PanelVhost); err != nil {
 		return err
 	} else if byHand { // whatever it asks for, it need not be this password
@@ -156,7 +156,7 @@ func (a *Agent) dropGatePassword(used bool) error {
 	if there, err := a.exists(PanelPasswords); err != nil || !there {
 		return err
 	}
-	if wrong, err := a.check(a.panelVhostFile(setup)); err != nil || wrong != "" { // somebody has it ask for one
+	if wrong, err := a.check(panelVhostFile(setup)); err != nil || wrong != "" { // somebody has it ask for one
 		return err
 	}
 	if !used {
@@ -181,7 +181,7 @@ func (a *Agent) panelAccess() (api.PanelAccess, error) {
 	if err != nil {
 		return api.PanelAccess{}, err
 	}
-	access := api.PanelAccess{Gate: !setup.NoGate, AtAddress: !CertificateLeads(a.loadCertificate(PanelCertificate), setup.Domain, a.now())}
+	access := api.PanelAccess{Gate: !setup.NoGate}
 	if access.Gate {
 		entries, err := a.gateEntries()
 		if err != nil {
@@ -192,7 +192,7 @@ func (a *Agent) panelAccess() (api.PanelAccess, error) {
 		}
 		access.Except = setup.Ungated
 	}
-	wrong, err := a.check(a.panelVhostFile(setup))
+	wrong, err := a.check(panelVhostFile(setup))
 	if err != nil {
 		return access, err
 	}

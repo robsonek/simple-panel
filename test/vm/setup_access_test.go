@@ -171,7 +171,7 @@ func TestSSHConfirm(t *testing.T) {
 	if page := b.get(t, "/sites"); !strings.Contains(page.body, warning) {
 		t.Errorf("no warning in the panel: %d", page.status)
 	}
-	checkDomain(t, false)
+	checkDomain(t)
 
 	// Not from the console, from sessions with a password or of root.
 	refused := func(name, out, want string) {
@@ -406,9 +406,7 @@ func reachesHere(port int) bool {
 
 // checkDomain looks at the domain of the panel on port 80 and at who can have
 // it.
-// checkDomain looks at the panel at its domain, for which it has a trusted certificate or not. Only without one, it answers at
-// the address of the server as well.
-func checkDomain(t *testing.T, trusted bool) {
+func checkDomain(t *testing.T) {
 	t.Helper()
 	challenge := "/var/lib/simple-panel/acme/.well-known/acme-challenge"
 	if err := os.MkdirAll(challenge, 0o755); err != nil {
@@ -429,12 +427,10 @@ func checkDomain(t *testing.T, trusted bool) {
 	if a := b.get(t, "http://panel.test/.well-known/acme-challenge/none"); a.status != 404 {
 		t.Errorf("unknown challenge: %d", a.status)
 	}
-	if a := b.get(t, "https://panel.test/"); a.status != 303 {
-		t.Errorf("the panel at its domain: %d", a.status)
-	}
-	a, err := b.try("GET", "https://"+serverIP+"/", nil)
-	if trusted && !isUnknownName(err) || !trusted && (err != nil || a.status != 303) {
-		t.Errorf("the panel at the address of the server: %d, %v", a.status, err)
+	for _, name := range []string{"panel.test", serverIP} {
+		if a := b.get(t, "https://"+name+"/"); a.status != 303 {
+			t.Errorf("https://%s/: %d", name, a.status)
+		}
 	}
 	if _, err := b.try("GET", "http://"+serverIP+"/", nil); err == nil {
 		t.Error("port 80 answers for the address of the server")

@@ -386,7 +386,7 @@ func (a *Agent) nginxServerFiles() ([]file, error) {
 			return nil, err
 		}
 	}
-	return append(a.nginxBaseFiles(resolvers), a.panelVhostFile(setup)), nil
+	return append(a.nginxBaseFiles(resolvers), panelVhostFile(setup)), nil
 }
 
 func (a *Agent) changeNginxServer(ctx context.Context, files []file) (changed bool, err error) {

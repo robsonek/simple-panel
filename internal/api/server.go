@@ -144,9 +144,6 @@ type PanelAccess struct {
 	Except []netip.Prefix
 	// Unclear: nginx may do something else, because it has not read its files yet or somebody has changed them.
 	Unclear bool
-	// AtAddress: the panel answers at the address of the server as well, because it has no certificate for a domain that
-	// browsers trust.
-	AtAddress bool
 }
 
 // ServerStatus describes the server as a whole.

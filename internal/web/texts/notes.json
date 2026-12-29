@@ -279,8 +279,6 @@
   "server.restart_it": "{service} is the name of a service, or server.php_of.",
   "server.php_of": "The name of a service in lists and on buttons, behind words such as \"Start\". Also a value of the warnings about services.",
   "server.versions": "{from} and {to} are versions of a program such as nginx.",
-  "server.panel_at_address": "Behind server.panel_address, in place of an address.",
-  "server.panel_at_address_too": "Behind server.panel_address and the address of the panel at its domain.",
   "server.package": "{name} is a package, {from} and {to} are its versions.",
   "server.package_new": "{name} is a package, {from} and {to} are its versions.",
   "server.held_back": "{names} are packages.",
