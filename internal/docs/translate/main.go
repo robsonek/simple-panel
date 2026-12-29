@@ -45,6 +45,9 @@ type command struct {
 }
 
 func (c *command) run(tag string) error {
+	if usual := texts.UsualTag(tag); usual != tag && texts.Forms(usual) != nil {
+		return fmt.Errorf("%q is not how a browser asks for this language: take TAG=%s", tag, usual)
+	}
 	if texts.Forms(tag) == nil || tag == texts.English().Tag {
 		return fmt.Errorf("%q cannot be translated to", tag)
 	}
