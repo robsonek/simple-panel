@@ -83,7 +83,7 @@
   "room_files": "Arquivos de um site",
   "room_files_how": "Entre por SSH como o usuário do site e execute o comando abaixo. Versões antigas, caches e logs no diretório do site geralmente são o que ocupa mais espaço.",
   "room_databases": "Bancos de dados",
-  "room_databases_how": "Exclua linhas antigas, como as de um log ou de sessões. O MariaDB só devolve o espaço depois de `OPTIMIZE TABLE`, que precisa de lugar para uma cópia da tabela durante a execução.",
+  "room_databases_how": "Exclua linhas antigas, como as de um log ou de sessões. O MariaDB só devolve o espaço depois de `OPTIMIZE TABLE`, que precisa de espaço para uma cópia da tabela durante a execução.",
   "room_backups": "Backups neste servidor",
   "room_backups_how": "A página [Backups](backups) tem o comando que os mantém por menos tempo. Isso libera espaço imediatamente, e os backups excluídos se perdem definitivamente.",
   "room_sites": "Um site de que ninguém precisa",

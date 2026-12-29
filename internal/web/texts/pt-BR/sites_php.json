@@ -30,7 +30,7 @@
   "off": "Desativado",
   "now_off": "O site está desativado, por isso o PHP dele não está em execução.",
   "not_certain": "Sem certeza",
-  "now_failed": "A última operação deste site falhou.",
+  "now_failed": "A última operação deste site não teve sucesso.",
   "now_changed_above": "Algo neste site não está como o painel o deixou ou requer sua atenção, veja acima.",
   "now_changed": "Algo neste site não está como o painel o deixou ou requer sua atenção. O [resumo](overview) diz o quê.",
   "setting": "{name}: {value}",

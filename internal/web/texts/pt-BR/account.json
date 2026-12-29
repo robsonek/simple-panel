@@ -12,9 +12,9 @@
   "other_sessions": "Outras sessões",
   "no_sessions": "Nenhuma neste momento",
   "sessions_open": {
-    "one": "**{n}** outra aberta. [Altere sua senha](password) para encerrar.",
-    "many": "**{n}** de outras abertas. [Altere sua senha](password) para encerrar.",
-    "other": "**{n}** outras abertas. [Altere sua senha](password) para encerrar."
+    "one": "**{n}** aberta. [Altere sua senha](password) para encerrá-la.",
+    "many": "**{n}** de abertas. [Altere sua senha](password) para encerrá-las.",
+    "other": "**{n}** abertas. [Altere sua senha](password) para encerrá-las."
   },
   "recovery_codes": "Códigos de recuperação",
   "codes_left": {"one": "Resta {n}", "many": "Restam {n}", "other": "Restam {n}"},
@@ -61,7 +61,7 @@
   "not_with_passkey": "Uma nova chave de acesso exige sua senha e um código, e não outra chave de acesso. Nada foi feito, e um código que você tenha digitado continua valendo.",
   "too_many_at_once": "Há chaves de acesso demais em uso neste momento, por isso nada foi feito, e seu código continua valendo. Tente novamente em cinco minutos.",
   "wrong_for_passkey": "Senha ou código incorretos. Cada código funciona uma única vez; se você acabou de usar o atual, espere um novo.",
-  "not_added": "Nenhuma chave de acesso foi adicionada. {reason} Mesmo assim, pode ser que seu dispositivo tenha guardado uma. A próxima que você adicionar toma o lugar dela, ou você a exclui lá.",
+  "not_added": "Nenhuma chave de acesso foi adicionada. {reason} Mesmo assim, pode ser que seu dispositivo tenha guardado uma. A próxima que você adicionar tomará o lugar dela; se preferir, exclua-a lá.",
   "ask_remove": "Isso remove a chave de acesso {name} da sua conta, adicionada em {time}. Ninguém mais consegue entrar com ela, e todas as outras sessões que foram abertas com ela são encerradas. Você ainda pode entrar com sua senha e um código.",
 
   "all_accounts": "Todas as contas deste painel",

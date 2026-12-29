@@ -34,7 +34,7 @@
   "show_job": "Mostrar a operação",
 
   "locked_missing": "O servidor não tem mais este site, por isso nada nele pode ser alterado. [O resumo dele](overview) diz como tê-lo de volta. Você também pode excluí-lo aqui no painel ou recriá-lo, vazio.",
-  "locked_deleting": "A exclusão deste site já começou, por isso as configurações dele não podem mais ser alteradas. Exclua-o novamente para terminar.",
+  "locked_deleting": "A exclusão deste site já começou, por isso as configurações dele não podem mais ser alteradas. Exclua-o novamente para concluir isso.",
   "locked_not_known": "{reason} Não se sabe se a exclusão já começou, por isso as configurações não podem ser alteradas agora.",
   "locked_deleted": "O site está sendo excluído, por isso nada nele pode mais ser alterado.",
   "locked_restored": "O site está sendo restaurado, por isso nada nele pode ser alterado agora.",

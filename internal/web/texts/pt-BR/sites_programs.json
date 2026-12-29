@@ -6,8 +6,8 @@
   "waits": "A última alteração dos programas está sendo aplicada. Eles podem ser alterados novamente quando isso terminar.",
   "job_cut_off": "**{title}: esta operação foi interrompida.** Pode ser que o servidor ainda tenha programas diferentes dos que o painel lista.",
   "job_failed": "**{title}: esta operação falhou.** Pode ser que o servidor ainda tenha programas diferentes dos que o painel lista.",
-  "job_cut_off_all": "**{title}: esta operação foi interrompida.** O servidor tem tudo o que está listado aqui. Aplicar todos os programas novamente só termina o que foi interrompido.",
-  "job_failed_all": "**{title}: esta operação falhou.** O servidor tem tudo o que está listado aqui. Aplicar todos os programas novamente só termina o que foi interrompido.",
+  "job_cut_off_all": "**{title}: esta operação foi interrompida.** O servidor tem tudo o que está listado aqui. Aplicar todos os programas novamente só conclui o que foi interrompido.",
+  "job_failed_all": "**{title}: esta operação falhou.** O servidor tem tudo o que está listado aqui. Aplicar todos os programas novamente só conclui o que foi interrompido.",
   "not_as_listed": "Os programas no servidor não estão como o painel os lista.",
   "apply": "Aplicar todos os programas novamente",
 
@@ -50,7 +50,7 @@
   "does_not_run": "Parado",
   "stopped_for_restore": "Parado para uma restauração",
   "other_settings": "Outras configurações",
-  "not_finished": "Alteração não terminada",
+  "not_finished": "Alteração não concluída",
   "not_known": "Desconhecido",
   "not_on_server": "Não está no servidor",
 
@@ -105,7 +105,7 @@
   "why_restore": "Ele inicia de novo sozinho quando a restauração do site tiver terminado ou for desfeita.",
   "apart": "Ele não é reiniciado quando há código novo.",
   "with_code_again": "Ele é reiniciado quando há código novo.",
-  "unfinished": "A última alteração deste programa não foi terminada. Pode ser que ele ainda funcione como antes dela ou que esteja em execução embora esteja desativado.",
+  "unfinished": "A última alteração deste programa não foi concluída. Pode ser que ele ainda funcione como antes dela ou que esteja em execução embora esteja desativado.",
   "differs": "O painel tem para este programa configurações diferentes das do servidor:",
   "setting_command": "Comando: `{command}`",
   "setting_minutes": {"one": "Tempo para terminar o trabalho: {n} minuto.", "many": "Tempo para terminar o trabalho: {n} de minutos.", "other": "Tempo para terminar o trabalho: {n} minutos."},
@@ -118,7 +118,7 @@
   "show": "Mostrar",
   "only_on_server": "Só no servidor",
   "unlisted": "O painel não o lista, por exemplo porque foi instalado novamente. Na página dele, é possível adotá-lo ou excluí-lo.",
-  "not_deleted": "Ele deveria ser excluído, mas isso não funcionou. Na página dele, é possível excluí-lo novamente.",
+  "not_deleted": "Ele deveria ter sido excluído, mas isso não funcionou. Na página dele, é possível excluí-lo novamente.",
   "being_deleted": "Ele está sendo excluído.",
   "full": {
     "one": "Este site tem {n} programa, o máximo que pode ter. Exclua um para adicionar outro.",
@@ -147,8 +147,8 @@
 
   "no_name": "Digite um nome.",
   "bad_name": "Use até 31 letras minúsculas, dígitos ou -. Comece com uma letra e não termine com -.",
-  "name_goes": "O programa com este nome deveria ser excluído, mas isso não funcionou até agora. Exclua-o antes novamente ou escolha outro nome.",
-  "name_half_gone": "A exclusão do programa com este nome não foi terminada. Aplique antes todos os programas novamente ou escolha outro nome.",
+  "name_goes": "O programa com este nome deveria ter sido excluído, mas isso não funcionou até agora. Exclua-o antes novamente ou escolha outro nome.",
+  "name_half_gone": "A exclusão do programa com este nome não foi concluída. Aplique antes todos os programas novamente ou escolha outro nome.",
   "name_taken": "Este site já tem um programa com este nome.",
   "name_on_server": "O servidor já tem um programa com este nome, veja acima. Adote-o ali ou escolha outro nome.",
   "no_command": "Digite um comando.",
@@ -160,25 +160,25 @@
   "bad_minutes": "Digite um número inteiro de 1 a {most}.",
 
   "ask_add": "Isso adiciona o programa {name} ao site {site}.",
-  "ask_runs_reads": "Ele fica sempre em execução com o usuário {user}, que pode alterar todos os arquivos do site e ler as senhas que estão neles.",
-  "ask_runs_reads_off": "Quando for ativado, ele fica sempre em execução com o usuário {user}, que pode alterar todos os arquivos do site e ler as senhas que estão neles.",
-  "ask_runs_reads_disabled": "O site está desativado. Quando ele for ativado, o programa fica sempre em execução com o usuário {user}, que pode alterar todos os arquivos do site e ler as senhas que estão neles.",
-  "ask_runs_reads_both": "Quando o programa e o site estiverem ativados, ele fica sempre em execução com o usuário {user}, que pode alterar todos os arquivos do site e ler as senhas que estão neles.",
-  "ask_runs": "Ele fica sempre em execução com o usuário {user}.",
-  "ask_runs_off": "Quando for ativado, ele fica sempre em execução com o usuário {user}.",
-  "ask_runs_disabled": "O site está desativado. Quando ele for ativado, o programa fica sempre em execução com o usuário {user}.",
-  "ask_runs_both": "Quando o programa e o site estiverem ativados, ele fica sempre em execução com o usuário {user}.",
+  "ask_runs_reads": "Ele fica sempre em execução como o usuário {user}, que pode alterar todos os arquivos do site e ler as senhas que estão neles.",
+  "ask_runs_reads_off": "Quando for ativado, ele fica sempre em execução como o usuário {user}, que pode alterar todos os arquivos do site e ler as senhas que estão neles.",
+  "ask_runs_reads_disabled": "O site está desativado. Quando ele for ativado, o programa fica sempre em execução como o usuário {user}, que pode alterar todos os arquivos do site e ler as senhas que estão neles.",
+  "ask_runs_reads_both": "Quando o programa e o site estiverem ativados, ele fica sempre em execução como o usuário {user}, que pode alterar todos os arquivos do site e ler as senhas que estão neles.",
+  "ask_runs": "Ele fica sempre em execução como o usuário {user}.",
+  "ask_runs_off": "Quando for ativado, ele fica sempre em execução como o usuário {user}.",
+  "ask_runs_disabled": "O site está desativado. Quando ele for ativado, o programa fica sempre em execução como o usuário {user}.",
+  "ask_runs_both": "Quando o programa e o site estiverem ativados, ele fica sempre em execução como o usuário {user}.",
 
   "ask_change": "Isso altera o programa {name} do site {site}.",
   "ask_take_over": "Isso adota o programa {name} do site {site}, que só o servidor tem, e o altera.",
   "ask_set_up": "Isso configura o programa {name} do site {site}, que o servidor não tem.",
   "ask_switch_on": "Isso ativa o programa {name} do site {site}.",
-  "ask_finish": "Isso termina a última alteração do programa {name} do site {site}.",
+  "ask_finish": "Isso conclui a última alteração do programa {name} do site {site}.",
   "ask_start_again": "Isso inicia novamente o programa {name} do site {site}.",
   "ask_from_then_on": "A partir de então:",
   "ask_until_now": "Até agora:",
   "ask_present": "O atual pode antes terminar o que está fazendo. O que não estiver pronto dentro do tempo dele é interrompido.",
-  "ask_paused": "Ele está em pausa pelo comando \"simple-panel program stop\". Por isso, só inicia quando o site acabar com a pausa ou quando alguém o reiniciar aqui.",
+  "ask_paused": "Ele está em pausa pelo comando “simple-panel program stop”. Por isso, só inicia quando o site acabar com a pausa ou quando alguém o reiniciar aqui.",
   "ask_restart": "Isso reinicia o programa {name} do site {site}.",
   "ask_work": {
     "one": "Ele pode antes terminar o que está fazendo e tem {n} minuto para isso. O que não estiver pronto até lá é interrompido.",
@@ -186,14 +186,14 @@
     "other": "Ele pode antes terminar o que está fazendo e tem {n} minutos para isso. O que não estiver pronto até lá é interrompido."
   },
   "ask_finishes_already": "Ele já está terminando o trabalho e inicia novamente depois disso.",
-  "ask_ends_pause": "Ele está em pausa pelo comando \"simple-panel program stop\", talvez por causa de um deploy que ainda está em andamento. Isso acaba com a pausa.",
+  "ask_ends_pause": "Ele está em pausa pelo comando “simple-panel program stop”, talvez por causa de um deploy que ainda está em andamento. Isso acaba com a pausa.",
   "ask_ends_pausing": {
-    "one": "Ele está sendo colocado em pausa pelo comando \"simple-panel program stop\", talvez por causa de um deploy que ainda está em andamento. Isso acaba com essa pausa. Para o que está fazendo, ele não tinha limite até agora e tem {n} minuto a partir de então: o que não estiver pronto até lá é interrompido.",
-    "many": "Ele está sendo colocado em pausa pelo comando \"simple-panel program stop\", talvez por causa de um deploy que ainda está em andamento. Isso acaba com essa pausa. Para o que está fazendo, ele não tinha limite até agora e tem {n} de minutos a partir de então: o que não estiver pronto até lá é interrompido.",
-    "other": "Ele está sendo colocado em pausa pelo comando \"simple-panel program stop\", talvez por causa de um deploy que ainda está em andamento. Isso acaba com essa pausa. Para o que está fazendo, ele não tinha limite até agora e tem {n} minutos a partir de então: o que não estiver pronto até lá é interrompido."
+    "one": "Ele está sendo colocado em pausa pelo comando “simple-panel program stop”, talvez por causa de um deploy que ainda está em andamento. Isso acaba com essa pausa. Para o que está fazendo, ele não tinha limite até agora e tem {n} minuto a partir de então: o que não estiver pronto até lá é interrompido.",
+    "many": "Ele está sendo colocado em pausa pelo comando “simple-panel program stop”, talvez por causa de um deploy que ainda está em andamento. Isso acaba com essa pausa. Para o que está fazendo, ele não tinha limite até agora e tem {n} de minutos a partir de então: o que não estiver pronto até lá é interrompido.",
+    "other": "Ele está sendo colocado em pausa pelo comando “simple-panel program stop”, talvez por causa de um deploy que ainda está em andamento. Isso acaba com essa pausa. Para o que está fazendo, ele não tinha limite até agora e tem {n} minutos a partir de então: o que não estiver pronto até lá é interrompido."
   },
   "ask_pause_unknown": "Não se sabe se o site o colocou em pausa. Se colocou, um reinício acaba com a pausa.",
-  "ask_pausing": "Ele está sendo colocado em pausa pelo comando \"simple-panel program stop\". O atual pode antes terminar o que está fazendo, mas não mais sem limite: o que não estiver pronto dentro do tempo dele é interrompido. O novo só inicia quando o site acabar com a pausa ou quando alguém o reiniciar aqui.",
+  "ask_pausing": "Ele está sendo colocado em pausa pelo comando “simple-panel program stop”. O atual pode antes terminar o que está fazendo, mas não mais sem limite: o que não estiver pronto dentro do tempo dele é interrompido. O novo só inicia quando o site acabar com a pausa ou quando alguém o reiniciar aqui.",
 
   "ask_delete": "Isso exclui o programa {name} do site {site}. O log dele também é excluído.",
   "ask_delete_unlisted": "Isso exclui o programa {name} do site {site} que só o servidor tem. O painel não pode trazê-lo de volta. O log dele também é excluído.",
@@ -216,7 +216,7 @@
     "other": "Ele tem {n} segundos para terminar o que está fazendo. O que demorar mais é interrompido."
   },
 
-  "ask_apply": "Isso aplica novamente todos os programas do site {site}, que são executados com o usuário {user}.",
+  "ask_apply": "Isso aplica novamente todos os programas do site {site}, que são executados como o usuário {user}.",
   "ask_all_deleted": {
     "one": "O programa {name} é excluído com o log dele. O que ele não terminar em {n} segundo é interrompido.",
     "many": "O programa {name} é excluído com o log dele. O que ele não terminar em {n} de segundos é interrompido.",
@@ -229,9 +229,9 @@
   "ask_all_changed_started": "O programa {name} é alterado e iniciado.",
   "ask_all_changed_enabled": "O programa {name} é alterado. Ele inicia quando o site for ativado.",
   "ask_all_changed_paused": "O programa {name} é alterado. Ele inicia quando a pausa dele terminar ou quando alguém o reiniciar.",
-  "ask_all_again": "O programa {name} é iniciado novamente, o que termina a última alteração dele.",
-  "ask_all_stopped_enabled": "O programa {name} é parado, o que termina a última alteração dele. Ele inicia quando o site for ativado.",
-  "ask_all_stopped": "O programa {name} é parado, o que termina a última alteração dele.",
+  "ask_all_again": "O programa {name} é iniciado novamente, o que conclui a última alteração dele.",
+  "ask_all_stopped_enabled": "O programa {name} é parado, o que conclui a última alteração dele. Ele inicia quando o site for ativado.",
+  "ask_all_stopped": "O programa {name} é parado, o que conclui a última alteração dele.",
   "ask_all_started": "O programa {name} é iniciado. Ele não está em execução agora.",
   "ask_not_running": "Ele não está em execução."
 }

@@ -5,11 +5,11 @@
   "swap": "Quando a memória está cheia, o sistema encerra um programa, geralmente o PHP de um site, e os visitantes veem erros. O comando cria um arquivo de 2 GB no disco, que ajuda nesse caso, e não interrompe nada.",
   "swap_unknown_room": "Quando a memória está cheia, o sistema encerra um programa, geralmente o PHP de um site, e os visitantes veem erros. 2 GB do disco com / ajudariam nesse caso, mas não se sabe quanto dele está livre. O comando aparece aqui quando isso for conhecido.",
   "swap_no_room": "Quando a memória está cheia, o sistema encerra um programa, geralmente o PHP de um site, e os visitantes veem erros. 2 GB do disco com / ajudariam nesse caso, mas só restam {free} nele. O comando aparece aqui quando 6 GB estiverem livres.",
-  "pool_small_title": "O MariaDB tem pouca memória para seus dados",
+  "pool_small_title": "O MariaDB tem pouca memória para os dados dele",
   "pool_small": "Ele pode manter {now} dos dados na memória, mas tem {data}, o que deixa os sites lentos. O comando dá a ele {size} e o reinicia: por alguns segundos, os sites ficam sem banco de dados.",
   "pool_large_title": "O MariaDB pode ocupar memória demais",
   "pool_large": "Ele pode ocupar {now} dos {memory} que este servidor tem, e então pode sobrar pouco para o PHP dos sites, e os visitantes veem erros. O comando deixa {size} para ele e o reinicia: por alguns segundos, os sites ficam sem banco de dados.",
-  "redis_title": "Pode ser que o Redis não consiga gravar seus dados no disco",
+  "redis_title": "Pode ser que o Redis não consiga gravar os dados dele no disco",
   "redis": "O Linux pode se recusar a iniciar o segundo processo que faz isso, e então uma queda causa perda de dados. O comando faz o Linux sempre iniciar esse processo e não interrompe nada.",
   "network": "{problem} O painel tenta de novo a cada poucos minutos. Até as regras serem carregadas, todos os sites funcionam como sempre, mas não é possível fechar a rede de nenhum, por isso a de um novo fica aberta. Se este servidor não conhece esse tipo de regra, não há nada para reparar, e você pode ocultar esta recomendação. O comando mostra mais.",
   "open_title": {"one": "{n} site acessa tudo neste servidor", "many": "{n} de sites acessam tudo neste servidor", "other": "{n} sites acessam tudo neste servidor"},
@@ -35,5 +35,5 @@
   "shared": "Para o sistema, estas contas são o site: elas podem fazer o que ele pode, e nada mais, e os arquivos dele pertencem a elas. Enquanto for assim, o site não pode ser excluído nem restaurado: {names}. Como alterar isso está na documentação, na parte sobre configurações próprias.",
   "and_more": {"one": "{names} e mais {n}", "many": "{names} e mais {n}", "other": "{names} e mais {n}"},
   "mails_title": "Você não recebe e-mail quando algo dá errado",
-  "mails": "Nesse caso, só a visão geral mostra um disco cheio ou um backup que falta. O comando pergunta por uma caixa de e-mail e envia uma mensagem de teste."
+  "mails": "Nesse caso, só a visão geral mostra um disco cheio ou um backup que falta. O comando pede os dados de uma caixa de e-mail e envia uma mensagem de teste."
 }

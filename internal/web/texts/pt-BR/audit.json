@@ -3,7 +3,7 @@
   "words": "Só entradas com estas palavras",
   "words_hint": "Por exemplo, um nome, um endereço, um site ou um resultado.",
   "search": "Buscar",
-  "caption": "Entradas do log de auditoria, as mais novas primeiro",
+  "caption": "Entradas do log de auditoria, a mais recente primeiro",
   "when": "Quando",
   "who": "Quem",
   "what": "O quê",
@@ -16,7 +16,7 @@
   "none": "Não há entradas.",
   "none_older": "Não há entradas mais antigas.",
   "pages": "Páginas do log de auditoria",
-  "newest": "Entradas mais novas",
+  "newest": "Entradas mais recentes",
   "older": "Entradas mais antigas",
   "what_is_here": "As entradas são mantidas por pelo menos um ano. O que o root faz no servidor sem um comando do painel não aparece aqui."
 }

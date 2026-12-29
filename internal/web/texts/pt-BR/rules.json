@@ -76,7 +76,7 @@
     "other": "Um site pode ter no máximo {n} redirecionamentos."
   },
   "redirected_twice": "O caminho {path} é redirecionado duas vezes.",
-  "circle": "Isso fecha um círculo: {paths}.",
+  "circle": "Isso forma um ciclo: {paths}.",
   "many_blocked": {
     "one": "Um site pode bloquear no máximo {n} endereço ou rede.",
     "many": "Um site pode bloquear no máximo {n} de endereços e redes.",
@@ -104,7 +104,7 @@
   "password_length": "A senha deve ter de {least} a {most} caracteres.",
   "password_letters": "A senha só pode ter as letras a–z, dígitos, espaços e os símbolos comuns.",
   "open_has_no_exceptions": "Um site com a rede aberta acessa tudo, por isso não tem exceções.",
-  "open_has_application": "Um site com a rede aberta acessa tudo, portanto também sua aplicação.",
+  "open_has_application": "Um site com a rede aberta acessa tudo, portanto também a aplicação dele.",
   "many_exceptions": {
     "one": "A rede de um site pode ter no máximo {n} exceção.",
     "many": "A rede de um site pode ter no máximo {n} de exceções.",
@@ -112,7 +112,7 @@
   },
   "port_twice": "A porta {port} deste servidor foi informada duas vezes.",
   "itself": "{network} é este próprio servidor: em vez disso, permita uma porta deste servidor.",
-  "metadata": "Não é possível permitir {network}: em endereços assim, as nuvens entregam os segredos do servidor.",
+  "metadata": "Não é possível permitir {network}: em endereços assim, os provedores de nuvem entregam os segredos do servidor.",
   "azure": "Não é possível permitir {address}: ali, o Azure diz a este servidor o que fazer. Um site só acessa o servidor de nomes nesse endereço.",
   "not_private": "{network} não está dentro de uma rede privada, como 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 ou fc00::/7. O que está na internet, um site acessa sem exceção na lista."
 }

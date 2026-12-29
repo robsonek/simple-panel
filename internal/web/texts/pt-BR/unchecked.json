@@ -47,7 +47,7 @@
   "free": "quanto do disco com / está livre",
   "memory": "quanta memória o servidor tem",
   "mariadb_memory": "a memória do MariaDB",
-  "redis_memory": "se o Redis recebe a memória necessária para gravar seus dados",
+  "redis_memory": "se o Redis recebe a memória necessária para gravar os dados dele",
   "people": "se a conta de uma pessoa tem um número destinado a sites",
 
   "sites": "os sites",
@@ -74,7 +74,7 @@
   "ssh": "quem pode entrar por SSH",
   "ssh_of_sites": "se os sites podem ser acessados por SSH",
   "ssh_no_agent": "Estado do SSH desconhecido: o agente do servidor não responde, por isso o painel não consegue dizer se o SSH ainda aceita senhas ou logins do root.",
-  "ssh_broken": "Estado do SSH desconhecido: o servidor SSH não consegue ler sua configuração. Ele continua com a anterior, mas não inicia novamente, por isso ninguém conseguiria entrar depois de um reinício. Para ver o motivo, execute como root: `sshd -t`",
-  "ssh_unclear": "O painel não consegue dizer se o SSH deixa algumas pessoas entrarem com senha ou como root: ele não conseguiu ler todos os arquivos do servidor SSH ou descobrir se o servidor os leu. O motivo está no log do agente.",
+  "ssh_broken": "Estado do SSH desconhecido: o servidor SSH não consegue ler a própria configuração. Ele continua com a anterior, mas não inicia novamente, por isso ninguém conseguiria entrar depois de um reinício. Para ver o motivo, execute como root: `sshd -t`",
+  "ssh_unclear": "O painel não consegue dizer se o SSH deixa algumas pessoas entrarem com senha ou como root: não foi possível ler todos os arquivos do servidor SSH, ou não foi possível descobrir se o servidor os leu. O motivo está no log do agente.",
   "ssh_shut_out": "O painel não consegue dizer se os sites podem ser acessados por SSH. O motivo está no log do agente."
 }

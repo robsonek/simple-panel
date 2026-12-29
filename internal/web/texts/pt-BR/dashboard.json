@@ -8,7 +8,7 @@
   "show_each": "Mostrar cada um",
 
   "firewall_differs": "O firewall não está como no painel",
-  "firewall_differs_text": "A última alteração das regras falhou, ou o servidor não tem todas as suas portas.",
+  "firewall_differs_text": "A última alteração das regras não teve sucesso, ou o servidor não tem todas as suas portas.",
   "backups_odd": "Algo nos backups não está como de costume",
   "place_odd": "{place}: {words}.",
   "site_odd": "{site}: {places}.",
@@ -53,7 +53,7 @@
     "other": "Algo em {n} sites foi interrompido e não terminou"
   },
   "many_site_unknown": {"one": "Não se sabe como está {n} site", "many": "Não se sabe como estão {n} de sites", "other": "Não se sabe como estão {n} sites"},
-  "many_site_failed": {"one": "A última alteração de {n} site falhou", "many": "As últimas alterações de {n} de sites falharam", "other": "As últimas alterações de {n} sites falharam"},
+  "many_site_failed": {"one": "A última alteração de {n} site não teve sucesso", "many": "As últimas alterações de {n} de sites não tiveram sucesso", "other": "As últimas alterações de {n} sites não tiveram sucesso"},
   "many_php_old": {"one": "{n} site usa um PHP antigo", "many": "{n} de sites usam um PHP antigo", "other": "{n} sites usam um PHP antigo"},
   "many_redis_down": {"one": "O Redis de {n} site não está em execução", "many": "O Redis de {n} de sites não está em execução", "other": "O Redis de {n} sites não está em execução"},
   "many_redis_full": {"one": "O Redis de {n} site não aceita novos dados", "many": "O Redis de {n} de sites não aceita novos dados", "other": "O Redis de {n} sites não aceita novos dados"},

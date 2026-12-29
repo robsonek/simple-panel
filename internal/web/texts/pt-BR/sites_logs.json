@@ -10,7 +10,7 @@
   "too_long": {"one": "Digite no máximo {n} caractere.", "many": "Digite no máximo {n} de caracteres.", "other": "Digite no máximo {n} caracteres."},
   "how_many": "Linhas",
   "refresh": "Atualizar",
-  "older": "A linha mais nova é a última. Dos arquivos mais antigos, só o mais novo é pesquisado aqui. Todos estão em `{dir}`, para o usuário deste site, por [SFTP](ssh).",
+  "older": "A linha mais recente é a última. Dos arquivos mais antigos, só o mais recente é pesquisado aqui. Todos estão em `{dir}`, para o usuário deste site, por [SFTP](ssh).",
 
   "refreshes": "Atualizar a cada 5 segundos",
   "text_of_log": "Texto do log",
