@@ -96,7 +96,7 @@
   "with_code_again": "It is restarted for new code.",
   "unfinished": "The last change of this program was not finished. It can still run as it did before that, or run although it is switched off.",
   "differs": "The panel has other settings for this program than the server:",
-  "setting_command": "Command: {command}",
+  "setting_command": "Command: `{command}`",
   "setting_minutes": {
     "one": "Time to finish its work: {n} minute.",
     "other": "Time to finish its work: {n} minutes."

@@ -773,7 +773,7 @@ func TestCronJobsThatOnlyTheServerHas(t *testing.T) {
 			Last: &api.CronRun{Start: time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)}, Skipped: time.Date(2026, 12, 23, 9, 5, 0, 0, time.UTC)}}
 	})
 	page := p.get(path)
-	wantText(t, "the tab", page, "The panel knows no cron jobs of this site.", "Only on the server", "They stay as they are until you delete them here.", "backup <all> Every day at 00:00", "report Disabled Every day at 03:00 , does not start by itself Running since 23 Dec 2026, 10:00 CET 10 runs are going at the same time. Warning: The start at 23 Dec 2026, 10:05 CET was left out", "Starts even if the previous run is still going.")
+	wantText(t, "the tab", page, "The panel knows no cron jobs of this site.", "Only on the server", "One whose deletion has failed goes with the next change of a job.", "backup <all> Every day at 00:00", "report Disabled Every day at 03:00 , does not start by itself Running since 23 Dec 2026, 10:00 CET 10 runs are going at the same time. Warning: The start at 23 Dec 2026, 10:05 CET was left out", "Starts even if the previous run is still going.")
 	p.add(path, "@hourly", "new")
 	_, payload := p.lastJob()
 	if !strings.Contains(payload, `"Remove":[]`) {

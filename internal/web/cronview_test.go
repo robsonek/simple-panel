@@ -696,3 +696,40 @@ func TestTheOutputOfACronJobThatEndsMeanwhile(t *testing.T) {
 		t.Errorf("it was at rest before: %s", page.text())
 	}
 }
+
+// Two spaces within the quotes of a command are not one, wherever it is shown: a browser makes one of them, unless the style
+// says otherwise.
+func TestCommandsOfCronJobsKeepTheirSpaces(t *testing.T) {
+	const command = `echo "a  b"`
+	p := newCronPanel(t)
+	site, path := p.open("a.example")
+	question := p.change(p.get(path), path, "schedule", "@daily", "command", command)
+	p.confirm(question)
+	p.finish(store.JobSucceeded, "")
+	id := p.cron(site).Jobs[0].ID
+	p.cronState.Jobs = []api.CronJobStatus{{ID: id, Schedule: "@daily", Command: command + " # there", Enabled: true}, {ID: 7, Schedule: "@daily", Command: command, Enabled: true}}
+	styles := p.get(p.static.url("app.css")).body
+	_, rule, _ := strings.Cut(styles, ":not(pre) > code,")
+	if rule, _, _ = strings.Cut(rule, "}"); !strings.Contains(rule, "p.question,") || !strings.Contains(rule, ".audit-table td {") || !strings.Contains(rule, "white-space: pre-wrap;") {
+		t.Errorf("the rule: %s", rule)
+	}
+	for name, page := range map[string]response{"the tab": p.get(path), "the output": p.get(fmt.Sprintf("%s/%d/output", path, id)), "the question": question, "the audit log": p.get("/server/audit")} {
+		found := 0
+		for n := range page.nodes() {
+			if n.Type != html.TextNode || !strings.Contains(n.Data, "a  b") {
+				continue
+			}
+			parent := n.Parent
+			switch class := attr(parent, "class"); {
+			case class == "visually-hidden": // for whoever hears it
+				continue
+			case parent.Data != "code" && class != "question" && !(name == "the audit log" && parent.Data == "td"):
+				t.Errorf("%s: %q in <%s class=%q> loses its spaces", name, n.Data, parent.Data, class)
+			}
+			found++
+		}
+		if want := map[string]int{"the tab": 3}[name]; found < max(want, 1) {
+			t.Errorf("%s: the command is there %d times", name, found)
+		}
+	}
+}

@@ -75,7 +75,7 @@
   "delete": "Delete",
   "goes_on": "A run that is going on is not stopped if you disable the job.",
   "only_on_server": "Only on the server",
-  "unlisted_what": "The server has these jobs, but the panel does not know them. They stay as they are until you delete them here. To change one, add it above first.",
+  "unlisted_what": "The server has these jobs, but the panel does not know them. To change one, add it above first, and then delete it here. One whose deletion has failed goes with the next change of a job.",
   "full": {"one": "This site has {n} job, the most it can have. Delete one to add another.", "other": "This site has {n} jobs, the most it can have. Delete one to add another."},
   "add": "Add a cron job",
   "edit_title": "Edit a cron job",
