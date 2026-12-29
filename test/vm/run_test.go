@@ -261,7 +261,9 @@ func TestAShareEndsIfAVMIsLeft(t *testing.T) {
 		}
 		write("repo/test/vm/github.sh", string(script))
 		write("repo/test/vm/run.sh", `#!/bin/sh
+[ "$1" != newest ] || { echo 1.1.0; exit; }
 printf '%s ' "$BASE" >>"$FAKE_DIR/bases"
+printf '%s ' "$SP_VM_NEWEST" >>"$FAKE_DIR/newest"
 mkdir -p "$SP_VM_OUT/1" && echo why >"$SP_VM_OUT/1/$BASE.log" && echo large >"$SP_VM_OUT/1/vm.test"
 exit "$STATUS"
 `)
@@ -278,6 +280,13 @@ exit "$STATUS"
 		}
 		if _, err := os.Stat(filepath.Join(out, "1/clean.log")); err != nil {
 			t.Error(err)
+		}
+		// What the tests upgrade from is what scripts/github-tests.sh reads.
+		if data, err := os.ReadFile(filepath.Join(out, "upgraded-from-1.txt")); err != nil || string(data) != "1.1.0\n" {
+			t.Errorf("upgraded from %q, %v", data, err)
+		}
+		if data, err := os.ReadFile(filepath.Join(dir, "newest")); err != nil || strings.Trim(string(data), "1.0 ") != "" || !strings.HasPrefix(string(data), "1.1.0 ") {
+			t.Errorf("run.sh was told to upgrade from %q, %v", data, err)
 		}
 		if _, err := os.Stat(filepath.Join(out, "1/vm.test")); err == nil {
 			t.Error("the program stays")
