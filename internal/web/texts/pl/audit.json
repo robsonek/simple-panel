@@ -1,0 +1,22 @@
+{
+  "title": "Dziennik zdarzeń",
+  "words": "Tylko wpisy z tymi słowami",
+  "words_hint": "Na przykład nazwa, adres, witryna albo wynik.",
+  "search": "Szukaj",
+  "caption": "Wpisy dziennika zdarzeń, od najnowszego",
+  "when": "Kiedy",
+  "who": "Kto",
+  "what": "Co",
+  "on_what": "Na czym",
+  "from": "Skąd",
+  "result": "Wynik",
+  "on_the_server": "na serwerze",
+  "no_match": "Żaden wpis tego nie zawiera.",
+  "no_older_match": "Żaden starszy wpis tego nie zawiera.",
+  "none": "Nie ma żadnych wpisów.",
+  "none_older": "Nie ma starszych wpisów.",
+  "pages": "Strony dziennika zdarzeń",
+  "newest": "Najnowsze wpisy",
+  "older": "Starsze wpisy",
+  "what_is_here": "Wpisy zostają co najmniej rok. Nie ma tu tego, co root robi na serwerze bez polecenia panelu."
+}
