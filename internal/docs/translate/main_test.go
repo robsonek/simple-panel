@@ -58,7 +58,7 @@ func TestTranslatingTheDocumentation(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("texts/pl/language.json", string(own))
-	run("pl", "", "", "Missing, and shown in English: README.md, installation.md", "has 0 of ")
+	run("pl", "", "", "These pages are missing: README.md, installation.md", "has 0 of ")
 	run("pl", "logs", "logs.md")
 
 	english, err := os.ReadFile(filepath.Join(dir, "docs/logs.md"))
@@ -66,7 +66,7 @@ func TestTranslatingTheDocumentation(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("docs/pl/logs.md", string(english))
-	run("pl", "", "", "Not noted yet", ": logs.md\n", "has 1 of ", "and 0 of them fit")
+	run("pl", "", "", "These are not noted yet: logs.md\n", "has 1 of ", "and 0 of them fit")
 	run("pl", "../logs", "logs.md")
 	run("pl", "logs", "", "and 1 of them fit")
 	if content, err := os.ReadFile(notes); err != nil || !strings.HasPrefix(string(content), "{\n  \"logs.md\": {\n    \"english\": \"") {
@@ -76,17 +76,20 @@ func TestTranslatingTheDocumentation(t *testing.T) {
 
 	// What is wrong stays as it was noted.
 	write("docs/logs.md", string(english)+"\n## More\n")
-	if out := run("pl", "", "", "since: logs.md", "and 0 of them fit"); !strings.Contains(out, "behind:\n") || !strings.HasSuffix(out, " logs.md\n") {
+	if out := run("pl", "", "", "These have changed in English since you translated them: logs.md", "note it by its name", "and 0 of them fit"); !strings.Contains(out, "behind:\n") || !strings.HasSuffix(out, " logs.md\n") {
 		t.Errorf("the script gets %q", out)
 	}
 	before, err := os.ReadFile(notes)
 	if err != nil {
 		t.Fatal(err)
 	}
+	run("pl", "all", "", "and 0 of them fit") // it is behind, so nobody has noted it by saying "all"
 	run("pl", "logs.md", "nothing was noted", "pl/logs.md: it has ")
 	if after, err := os.ReadFile(notes); err != nil || string(after) != string(before) {
 		t.Errorf("%v: %s", err, after)
 	}
 	write("docs/pl/logs.md", string(english)+"\n## Więcej\n")
 	run("pl", "logs", "", "and 1 of them fit")
+	write("docs/pl/logs.md", string(english)+"\n## Więcej\n\nJedno.\n\nDrugie.\n")
+	run("pl", "", "", "This can be right, but look at it once more:\n  pl/logs.md: below \"Więcej\" (\"More\"): 2 paragraphs, and in English 0")
 }

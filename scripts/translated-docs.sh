@@ -5,7 +5,7 @@
 #   TAG=de [DONE="php sites"] scripts/translated-docs.sh
 #
 # TAG   the language
-# DONE  the pages that fit the present English ones, which is then noted, or "all"
+# DONE  the pages that fit the present English ones, which is then noted, or "all" that are not noted yet
 #
 # Must work with the bash 3.2 that ships with macOS.
 set -euo pipefail

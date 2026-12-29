@@ -2,7 +2,7 @@
 // scripts/translated-docs.sh:
 //
 //	go run ./internal/docs/translate de                      what is missing, wrong and behind
-//	go run ./internal/docs/translate -done "php sites" de    notes that these pages, or "all", fit the present English ones
+//	go run ./internal/docs/translate -done "php sites" de    notes that these pages, or "all" that are not noted yet, fit the present English ones
 //	go run ./internal/docs/translate -behind de              only the pages that are behind, for the script
 package main
 
@@ -11,6 +11,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -56,7 +57,7 @@ func (c *command) run(tag string) error {
 		return fmt.Errorf("first repair what \"make language TAG=%s\" says: %w", tag, err)
 	}
 	files := os.DirFS(c.docs)
-	done, err := c.pages(tag)
+	done, err := c.pages(files, language)
 	if err != nil {
 		return err
 	}
@@ -73,7 +74,7 @@ func (c *command) run(tag string) error {
 	c.report(language, progress)
 	if len(done) > 0 {
 		if slices.ContainsFunc(progress.Wrong, func(m *docs.Mistake) bool { return slices.Contains(done, m.File) }) {
-			return errors.New("nothing was noted: something is wrong with a page that is said to be done")
+			return errors.New("nothing was noted, because this has to be right first, see above")
 		}
 		if err := os.WriteFile(filepath.Join(c.docs, tag, docs.NotesFile), progress.Notes, 0o644); err != nil {
 			return err
@@ -85,25 +86,22 @@ func (c *command) run(tag string) error {
 	return nil
 }
 
-// pages returns the files that are named with or without ".md", or all that there are.
-func (c *command) pages(tag string) (pages []string, err error) {
-	names := strings.Fields(c.done)
+// pages returns the files that are named with or without ".md". "all" are only those that nobody has noted yet: whoever notes a page
+// again whose English one has changed has to name it, or this would hide each change that nobody has looked at.
+func (c *command) pages(files fs.FS, language *texts.Language) (pages []string, err error) {
 	if c.done == "all" {
-		names = nil
-		files, err := filepath.Glob(filepath.Join(c.docs, tag, "*.md"))
+		before, err := docs.Look(files, language, nil)
 		if err != nil {
 			return nil, err
 		}
-		for _, file := range files {
-			names = append(names, filepath.Base(file))
-		}
+		return before.Unnoted, nil
 	}
-	for _, name := range names {
+	for name := range strings.FieldsSeq(c.done) {
 		file := strings.TrimSuffix(name, ".md") + ".md"
 		if filepath.Base(file) != file {
 			return nil, fmt.Errorf("%s is no name of a page, such as logs.md", name)
 		}
-		if _, err := os.Stat(filepath.Join(c.docs, tag, file)); err != nil {
+		if _, err := os.Stat(filepath.Join(c.docs, language.Tag, file)); err != nil {
 			return nil, err
 		}
 		pages = append(pages, file)
@@ -115,18 +113,36 @@ func (c *command) report(language *texts.Language, p *docs.Progress) {
 	for _, wrong := range p.Wrong {
 		fmt.Fprintln(c.out, wrong)
 	}
+	if len(p.Hints) > 0 {
+		fmt.Fprintln(c.out, "This can be right, but look at it once more:")
+		for _, hint := range p.Hints {
+			fmt.Fprintln(c.out, "  "+hint.Error())
+		}
+	}
 	list := func(what string, files []string) {
 		if len(files) > 0 {
 			fmt.Fprintf(c.out, "%s: %s\n", what, strings.Join(files, ", "))
 		}
 	}
-	behind := make([]string, len(p.Behind))
-	for i, page := range p.Behind {
-		behind[i] = page.File
+	var behind, inEnglish []string
+	for _, page := range p.Behind {
+		behind = append(behind, page.File)
+		if page.InEnglish {
+			inEnglish = append(inEnglish, page.File)
+		}
 	}
-	list("Missing, and shown in English", p.Missing)
-	list("Behind, because the English page has changed since", behind)
-	list("Not noted yet. Read each once more beside the English page, and then add DONE=\"PAGE PAGE\" to the command", p.Unnoted)
+	list("These pages are missing", p.Missing)
+	list("These have changed in English since you translated them", behind)
+	list("Of these, readers get the English page, because the commands in it are others now", inEnglish)
+	list("These are not noted yet", p.Unnoted)
+	list("The English pages of these are gone or have another name, see docs/translating.md", p.Gone)
 	there := p.Pages - len(p.Missing)
 	fmt.Fprintf(c.out, "%s (%s) has %d of %d pages, and %d of them fit the present English ones.\n", language.Name, language.Tag, there, p.Pages, there-len(p.Behind)-len(p.Unnoted))
+	name := func(file string) string { return strings.TrimSuffix(file, ".md") }
+	if len(behind) > 0 {
+		fmt.Fprintf(c.out, "Compare what has changed with your page, change it, and note it by its name: make translated-docs TAG=%s DONE=\"%s\"\n", language.Tag, name(behind[0]))
+	}
+	if len(p.Unnoted) > 0 {
+		fmt.Fprintf(c.out, "Note what you have translated: make translated-docs TAG=%s DONE=\"%s\", or DONE=all for all that is not noted yet.\n", language.Tag, name(p.Unnoted[0]))
+	}
 }
