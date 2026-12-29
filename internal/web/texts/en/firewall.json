@@ -4,7 +4,7 @@
   "no_firewall_do": "This installs and turns on the one that the panel uses:",
   "is_off": "**The firewall is off.** Every port of this server can be reached, whatever the rules below say.",
   "is_off_do": "This turns it on:",
-  "no_policy": "**The firewall lets in every connection that no rule is about.** The rules below close nothing.",
+  "no_policy": "**The firewall lets in every connection that no rule is about,** also at the ports that the rules below open only to some.",
   "no_policy_do": "This opens what the server needs, and closes the rest:",
   "unknown": "{problem} So it is not known what the firewall lets in.",
   "waits": "The last change of the rules is not on the server yet.",
@@ -180,5 +180,6 @@
   "waits_closes": "It takes away: {ports}.",
   "ask_fixed_against": "This server itself uses the port ({purpose}), but another rule may keep somebody out then: {rules}.",
   "ask_slower": "Some get in less often afterwards, because another rule limits how often one can connect: {rules}.",
-  "ask_open_limited": "Another rule limits how often one can connect there: {rules}."
+  "ask_open_limited": "Another rule limits how often one can connect there: {rules}.",
+  "open_to_others_too": "Open to others as well"
 }
