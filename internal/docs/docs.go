@@ -84,7 +84,7 @@ type Page struct {
 	Name     string // "backups" for docs/backups.md, and "" for the overview
 	Link     string
 	Title    string
-	Sections []Section // the headings below the title
+	Sections []Section     // the headings below the title
 	HTML     template.HTML // or "" after Pack: see Text
 
 	Language  string // in which it is: English also among those of another language that does not have it
