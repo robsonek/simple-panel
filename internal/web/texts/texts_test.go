@@ -12,9 +12,9 @@ import (
 	"time"
 )
 
-const ownTexts = `{"name": "English", "direction": "ltr", "finished": "yes", "months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} and {last}", "thousands": ","}`
+const ownTexts = `{"name": "English", "direction": "ltr", "finished": "yes", "months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} and {last}", "comma": "{list}, {next}", "semicolon": "{list}; {next}", "sentences": "{sentence} {next}", "thousands": ","}`
 
-const polishTexts = `{"name": "Polski", "direction": "ltr", "finished": "no", "months": "sty lut mar kwi maj cze lip sie wrz paź lis gru", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} i {last}", "thousands": "\u00a0"}`
+const polishTexts = `{"name": "Polski", "direction": "ltr", "finished": "no", "months": "sty lut mar kwi maj cze lip sie wrz paź lis gru", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} i {last}", "comma": "{list}, {next}", "semicolon": "{list}; {next}", "sentences": "{sentence} {next}", "thousands": "\u00a0"}`
 
 // with makes the files of languages, each with the page p.
 func with(pages map[string]string) fstest.MapFS {
@@ -25,7 +25,20 @@ func with(pages map[string]string) fstest.MapFS {
 	for tag, page := range pages {
 		files[tag+"/p.json"] = &fstest.MapFile{Data: []byte(page)}
 	}
+	for tag := range pages {
+		note(files, tag)
+	}
 	return files
+}
+
+// note says that a language was translated from the present English texts, if nothing is wrong with it.
+func note(files fstest.MapFS, tag string) {
+	if tag == source {
+		return
+	}
+	if notes, err := Translated(files, tag, func(string, bool) bool { return true }); err == nil {
+		files[tag+"/"+notesFile] = &fstest.MapFile{Data: notes}
+	}
 }
 
 func load(t *testing.T, pages map[string]string) map[string]*Language {
@@ -305,6 +318,12 @@ func TestBrokenFiles(t *testing.T) {
 		"nobody sees":               "{\"a\": \"x\u200by\"}",
 		"turns the direction":       `{"a": "x\u202ey"}`,
 		"a sign that":               `{"a": "x\ny"}`,
+		"a sign that ":              "{\"a\": \"x \u200cy\"}",
+		"a sign that  ":             "{\"a\": \"x\u200c\"}",
+		"a sign that   ":            "{\"a\": \"x\u200d\u200dy\"}",
+		"a sign that    ":           "{\"a\": \"{x}\u200c{y}\"}",
+		"a sign that     ":          "{\"a\": \"{x}\u200c, y\"}",
+		"it has two spaces":         `{"a": "x  y"}`,
 		"have different values":     `{"a": {"one": "{x}", "other": "{y}"}}`,
 		`the form "one" is no`:      `{"a": {"one": 1}}`,
 		`or there twice`:            `{"a": {"one": "1", "one": "2", "other": "3"}}`,
@@ -329,6 +348,12 @@ func TestTheTextsForDatesAndNumbers(t *testing.T) {
 		`thousands is "0"`:                                    {`","}`, `"0"}`},
 		"nothing uses language.weeks":                         {`","}`, `",", "weeks": "x"}`},
 		"language.thousands is missing":                       {`, "thousands": ","`, ""},
+		"language.months are not twelve":                      {`"Jan `, `"1 `},
+		"and with one usual space":                            {"Jan Feb", "Jan\u00a0Feb"},
+		"language.time does not say UTC":                      {`{clock} UTC`, `{clock}`},
+		"language.comma is what":                              {`"{list}, {next}"`, `"{next}, {list}"`},
+		"language.semicolon is what":                          {`"{list}; {next}"`, `"{list}; {next}."`},
+		"language.sentences is what":                          {`"{sentence} {next}"`, `"– {sentence}{next}"`},
 		"language.name is missing":                            {`"name": "English", `, ""},
 		`language.direction is "left"`:                        {`"ltr"`, `"left"`},
 		`language.finished is "soon"`:                         {`"yes"`, `"soon"`},
@@ -383,8 +408,8 @@ func TestTheOwnTextsHaveNoForms(t *testing.T) {
 // The rules are for what is known to go wrong. What else cannot be written is found by writing it.
 func TestTheOwnTextsAreWrittenOnce(t *testing.T) {
 	for key := range own {
-		if slices.Contains([]string{"language.name", "language.direction", "language.finished"}, key) {
-			continue // see About: no page writes them as a text
+		if slices.Contains([]string{"language.name", "language.direction", "language.finished", "language.comma", "language.semicolon", "language.sentences"}, key) {
+			continue // no page writes them as a text
 		}
 		l := load(t, map[string]string{"en": `{}`})["en"]
 		l.entries[key].names = append(slices.Clone(l.entries[key].names), "x") // which nobody gives it
@@ -416,8 +441,7 @@ func TestTranslations(t *testing.T) {
 		}
 	}
 	for page, want := range map[string]string{
-		`{"x": "Nowy"}`: "no such text in English",
-		`{"b": "{x}"}`:  "p.b has",
+		`{"b": "{x}"}`: "p.b has",
 		`{"a": "Run ` + "`dir {dir}`" + ` on [x](page)."}`:                                                           "p.a has",
 		`{"a": "Run ` + "`ls {dir}`" + ` on the page."}`:                                                             "p.a has",
 		`{"b": {"one": "x", "few": "x", "many": "x", "other": "x"}}`:                                                 "the English text gets none",
@@ -473,6 +497,7 @@ func TestChoices(t *testing.T) {
 		t.Errorf("%+v, want %+v", all[1].About, want)
 	}
 	files["pl/p.json"] = &fstest.MapFile{Data: []byte(`{"a": "Raz", "b": "Dwa"}`)} // nobody has read it yet
+	note(files, "pl")
 	polish, err := all[1].Ready()
 	if err != nil {
 		t.Fatal(err)
@@ -492,15 +517,101 @@ func TestChoices(t *testing.T) {
 	}
 }
 
-// Whoever chooses a finished language has no English on his pages.
+// Whoever chooses a finished language has no English on his pages, and reads nothing that was true before.
 func TestAFinishedLanguageHasEveryText(t *testing.T) {
 	languages, err := Load(files)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for tag, l := range languages {
-		if lacks := l.Lacks(); l.Finished && len(lacks) > 0 {
-			t.Errorf("%s says that it is finished, and lacks %q", tag, lacks)
+	for _, l := range languages {
+		if wrong := unfinished(l); l.Finished && wrong != "" {
+			t.Errorf("%s says that it is finished: %s. See: make language TAG=%[1]s", l.Tag, wrong)
 		}
+	}
+
+	pages := map[string]string{"en": `{"a": "It goes.", "b": {"one": "{n} file", "other": "{n} files"}}`,
+		"pl": `{"a": "Znika.", "b": {"one": "{n} plik", "few": "{n} pliki", "many": "{n} plików", "other": "{n} pliku"}}`}
+	for want, change := range map[string]func(files fstest.MapFS){
+		"": func(fstest.MapFS) {},
+		"these are missing: p.c": func(files fstest.MapFS) {
+			files["en/p.json"].Data = []byte(strings.Replace(pages["en"], "{", `{"c": "New", `, 1))
+		},
+		"these are behind: p.a": func(files fstest.MapFS) {
+			files["en/p.json"].Data = []byte(strings.Replace(pages["en"], "goes", "goes for ever", 1))
+		},
+		"these are behind: p.b": func(files fstest.MapFS) {
+			files["en/p.json"].Data = []byte(strings.Replace(pages["en"], "{n} files", "{n} backups", 1))
+		},
+		"these are not noted: p.a p.b": func(files fstest.MapFS) { delete(files, "pl/"+notesFile) },
+		"English has none of these: p.a, these are missing: p.x": func(files fstest.MapFS) {
+			files["en/p.json"].Data = []byte(strings.Replace(pages["en"], `"a"`, `"x"`, 1))
+		},
+	} {
+		files := with(pages)
+		files["pl/"+ownFile].Data = []byte(strings.Replace(polishTexts, `"no"`, `"yes"`, 1))
+		change(files)
+		languages, err := Load(files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := unfinished(languages["pl"]); got != want || !languages["pl"].Finished {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
+
+// unfinished says what a language must not have if it is finished, or "".
+func unfinished(l *Language) string {
+	var wrong []string
+	for _, one := range []struct {
+		what string
+		keys []string
+	}{{"English has none of these: ", l.Gone()}, {"these are missing: ", l.Lacks()}, {"these are behind: ", l.Outdated()}, {"these are not noted: ", l.Unnoted()}} {
+		if len(one.keys) > 0 {
+			wrong = append(wrong, one.what+strings.Join(one.keys, " "))
+		}
+	}
+	return strings.Join(wrong, ", ")
+}
+
+// Some languages have no space between sentences, no word before the last of a list, and the year first.
+func TestALanguageThatIsWrittenInAnotherWay(t *testing.T) {
+	files := with(map[string]string{"en": `{"a": "Of {what}.", "b": "Run ` + "`ls {what}`" + `."}`})
+	files["ja/language.json"] = &fstest.MapFile{Data: []byte(`{"name": "日本語", "direction": "ltr", "finished": "no", "months": "1 2 3 4 5 6 7 8 9 10 11 12", "day": "{year}年{month}月{day}日", "time": "{year}年{month}月{day}日 {clock} UTC", "lately": "{month}月{day}日 {clock}", "and": "{list}、{last}", "comma": "{list}、{next}", "semicolon": "{list}；{next}", "sentences": "{sentence}{next}", "thousands": ","}`)}
+	files["ja/p.json"] = &fstest.MapFile{Data: []byte(`{"a": "{what}の。"}`)}
+	files["he/language.json"] = &fstest.MapFile{Data: []byte(strings.NewReplacer("ltr", "rtl", "Polski", "עברית").Replace(polishTexts))}
+	files["he/p.json"] = &fstest.MapFile{Data: []byte(`{"a": "של {what}."}`)}
+	note(files, "ja")
+	note(files, "he")
+	languages, err := Load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 3, 1, 5, 0, 0, time.UTC)
+	of := func(what any) Text { return Of("p.a", "what", what) }
+	for _, tt := range []struct {
+		tag  string
+		text Text
+		want string
+	}{
+		{"ja", Sentences(of(Day(at)), of(at)), `2026年12月3日の。<time datetime="2026-12-03T01:05:00Z">2026年12月3日 01:05 UTC</time>の。`},
+		{"ja", of([]string{"a", "b", "c"}), "a、b、cの。"},
+		{"ja", Lines(Commas([]Text{Verbatim("a"), Verbatim("b")}), Semicolons([]Text{Verbatim("a"), Verbatim("b")})), "a、b\na；b"},
+		{"ja", Of("p.b", "what", []string{"a", "b", "c"}), `<span lang="en" dir="ltr">Run <code>ls a, b and c</code>.</span>`}, // English as a whole
+		{"he", of("/var/www"), "של <bdi>/var/www</bdi>."},
+		{"he", of([]string{"a.example", "b.example"}), "של <bdi>a.example</bdi> i <bdi>b.example</bdi>."},
+		{"he", of(Verbatim("192.0.2.1:80")), "של <bdi>192.0.2.1:80</bdi>."},
+		{"he", Verbatim("/var"), "<bdi>/var</bdi>"},
+		{"he", of(of(Lately(at))), "של של 3 gru, 01:05.."},
+	} {
+		if got, err := languages[tt.tag].HTML(tt.text); string(got) != tt.want || err != nil {
+			t.Errorf("%s: %s, %v, want %s", tt.tag, got, err, tt.want)
+		}
+	}
+	if got, err := languages["he"].HTML("/var/www"); got != "<bdi>/var/www</bdi>" || err != nil {
+		t.Errorf("a string: %s, %v", got, err)
+	}
+	if got, err := languages["he"].Plain(of("/var/www")); got != "של /var/www." || err != nil {
+		t.Errorf("without tags: %s, %v", got, err)
 	}
 }

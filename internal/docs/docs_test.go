@@ -46,7 +46,7 @@ func TestThePagesAreRight(t *testing.T) {
 }
 
 // forDevelopers are the files in docs/ that belong neither into the panel nor to the site.
-var forDevelopers = []string{"releasing.md"}
+var forDevelopers = []string{"releasing.md", "translating.md"}
 
 func TestEveryPageIsInTheNavigation(t *testing.T) {
 	var listed []string
@@ -88,12 +88,13 @@ func TestLinksOfTheRepositoryLeadSomewhere(t *testing.T) {
 		anchors[name] = page.anchors
 	}
 	link := regexp.MustCompile(`\]\(([^)\s]+)\)`)
-	for _, file := range []string{"../../README.md", "../../docs/releasing.md"} {
+	for _, file := range []string{"../../README.md", "../../docs/releasing.md", "../../docs/translating.md"} {
 		content, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, match := range link.FindAllStringSubmatch(string(content), -1) {
+		withoutCode := regexp.MustCompile("`[^`\n]+`").ReplaceAllString(string(content), "") // in which a link is an example
+		for _, match := range link.FindAllStringSubmatch(withoutCode, -1) {
 			address := match[1]
 			switch {
 			case strings.HasPrefix(address, "https://"):

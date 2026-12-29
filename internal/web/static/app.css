@@ -42,6 +42,12 @@ h2 {
 	color: var(--tblr-body-color);
 }
 
+/* In a page that is written from right to left, commands and paths go from left to right. */
+[dir="rtl"] :is(code, pre) {
+	direction: ltr;
+	unicode-bidi: isolate;
+}
+
 /* Layout */
 
 body {
@@ -51,7 +57,7 @@ body {
 .skip-link {
 	position: absolute;
 	top: 0.5rem;
-	left: 0.5rem;
+	inset-inline-start: 0.5rem;
 	z-index: 10;
 	padding: 0.5rem 0.75rem;
 	background: var(--tblr-bg-surface);
@@ -112,12 +118,12 @@ body {
 	display: flex;
 	align-items: center;
 	gap: 0.75rem;
-	margin-left: auto;
+	margin-inline-start: auto;
 	min-width: 0;
 }
 
 .header-help {
-	margin-right: 0.25rem;
+	margin-inline-end: 0.25rem;
 	color: var(--tblr-secondary);
 }
 
@@ -159,7 +165,7 @@ body {
 	position: absolute;
 	z-index: 1000;
 	top: calc(100% + 0.5rem);
-	right: 0;
+	inset-inline-end: 0;
 	min-width: 10rem;
 	padding: 0.25rem 0;
 	border: 1px solid var(--tblr-border-color);
@@ -176,7 +182,7 @@ body {
 	border: 0;
 	background: none;
 	color: var(--tblr-body-color);
-	text-align: left;
+	text-align: start;
 	text-decoration: none;
 }
 
@@ -215,8 +221,7 @@ body {
 
 	[data-script] .menu-button {
 		display: inline-flex;
-		padding-right: 0.625rem;
-		padding-left: 0.625rem;
+		padding-inline: 0.625rem;
 	}
 
 	.main-menu {
@@ -462,7 +467,7 @@ p.question,
 
 .drift {
 	margin: 0.5rem 0 0;
-	padding-left: 1.25rem;
+	padding-inline-start: 1.25rem;
 	overflow-wrap: anywhere;
 }
 
@@ -763,8 +768,7 @@ p.question,
 }
 
 .card-body > .entries > li {
-	padding-right: 0;
-	padding-left: 0;
+	padding-inline: 0;
 }
 
 /* Right below the heading of its card there is nothing to separate. */
@@ -1161,7 +1165,7 @@ p.question,
 	}
 
 	ul ul {
-		margin-left: 0.75rem;
+		margin-inline-start: 0.75rem;
 		font-size: 0.8125rem;
 	}
 

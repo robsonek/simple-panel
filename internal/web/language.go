@@ -173,7 +173,10 @@ func accepted(header string, offered []string) string {
 // offeredFor returns the language for a tag of a browser: pl for pl-PL, zh-Hant for zh-TW, and if there is nothing nearer,
 // pt-BR for pt.
 func offeredFor(tag string, offered []string) string {
-	tag = usualTag(tag)
+	if language, _, _ := strings.Cut(tag, "-"); language == "nn" && !slices.Contains(offered, "nn") {
+		tag = "nb" // which whoever writes the other Norwegian reads as well
+	}
+	tag = texts.UsualTag(tag)
 	for near := tag; near != ""; near = near[:max(strings.LastIndex(near, "-"), 0)] {
 		if i := slices.IndexFunc(offered, func(one string) bool { return strings.EqualFold(one, near) }); i >= 0 {
 			return offered[i]
@@ -187,33 +190,4 @@ func offeredFor(tag string, offered []string) string {
 		return offered[i]
 	}
 	return ""
-}
-
-// usualTag brings together the names that a language has: browsers name a country where the script is what counts, and some
-// languages had another tag before.
-func usualTag(tag string) string {
-	language, rest, _ := strings.Cut(tag, "-")
-	parts := strings.Split(rest, "-")
-	has := func(any ...string) bool {
-		return slices.ContainsFunc(parts, func(part string) bool { return slices.Contains(any, part) })
-	}
-	switch language {
-	case "zh":
-		if has("hant") || has("tw", "hk", "mo") && !has("hans") {
-			return "zh-hant"
-		}
-		return "zh-hans"
-	case "sr":
-		if has("latn") || has("me") && !has("cyrl") {
-			return "sr-latn"
-		}
-		return "sr-cyrl"
-	case "no", "nn":
-		return "nb"
-	case "iw":
-		return "he"
-	case "in":
-		return "id"
-	}
-	return tag
 }
