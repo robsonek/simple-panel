@@ -21,7 +21,7 @@
   "nginx": "la configuración de nginx",
   "network": "las reglas sobre a qué tienen acceso los sitios en la red",
   "network_not_yet": "El agente ya arrancó, pero aún no las miró.",
-  "network_of": "a qué tienen acceso en la red estos sitios: {names}",
+  "network_of": "a qué se puede acceder en la red desde {names}",
   "network_of_not_said": "El servidor no lo dice mientras se cambia un sitio, ni después de un cambio que se interrumpió.",
   "firewall": "el firewall",
   "firewall_rest": "qué hace el firewall con las conexiones para las que no hay ninguna regla",
