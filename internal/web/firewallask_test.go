@@ -239,7 +239,17 @@ func TestRandomQuestionsAboutPortsAreTrue(t *testing.T) {
 				lines = append(lines, one("+", "+", "")+one("allow", "allow", "allow", "limit", "deny", "reject")+" "+what)
 			}
 		}
+		pair := len(lines)
+		if !about["3000/tcp"] && random.IntN(3) == 0 { // somebody has changed one half of a rule for itself
+			lines = append(lines, "+"+one("allow", "allow", "limit", "deny")+" 3000/tcp", one("+", "+", "")+one("allow", "allow", "limit", "deny")+" 3000/tcp")
+		}
 		state := ruled(t, lines...)
+		if len(lines) > pair {
+			state.Rules[pair], state.Rules[pair+1] = half(state.Rules[pair], "IPv4"), half(state.Rules[pair+1], "IPv6")
+			if random.IntN(2) == 0 {
+				state.Rules[pair], state.Rules[pair+1] = state.Rules[pair+1], state.Rules[pair]
+			}
+		}
 		for i, e := range state.Rules {
 			if e.IPv4 > 0 && e.IPv6 > 0 && random.IntN(5) == 0 {
 				state.Rules[i] = half(e, one("IPv4", "IPv6"))
@@ -316,6 +326,16 @@ func TestRandomQuestionsAboutPortsAreTrue(t *testing.T) {
 				inside, row := rule.From == nil || rule.From.Contains(from), view.Ports[i]
 				if inside && in && row.State.Label == portClosed.Label || !inside && !listed && in && row.State.isUsual() && !slices.ContainsFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Own && e.Rule != nil && e.Rule.From != nil && e.Opens() }) || in && !listed && view.Calm {
 					t.Fatalf("%s to %s, from %s, who gets in: %t; the page is calm: %t; %+v\n%q %v", portName(rule.FirewallRule), sourceName(rule.FirewallRule), from, in, view.Calm, row, lines, state.Rules)
+				}
+			}
+		}
+		for _, rule := range list.Rules {
+			is := compareRule(state, rule.FirewallRule)
+			for _, from := range addresses {
+				for _, on := range []string{"eth0", "wg0"} {
+					if in := connects(state, rule.FirewallRule, from, on); !in && is.State == portOpenToAll && !(from.Is6() && !state.IPv6) {
+						t.Fatalf("%s to %s is open to everybody, but not to %s over %s\n%v %q %v", portName(rule.FirewallRule), sourceName(rule.FirewallRule), from, on, state.Incoming, lines, state.Rules)
+					}
 				}
 			}
 		}
