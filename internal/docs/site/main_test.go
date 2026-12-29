@@ -81,11 +81,17 @@ func inTwoLanguages(t *testing.T) []language {
 	}
 	add(os.DirFS("../../web/texts/en"), "en/")
 	files["he/language.json"] = &fstest.MapFile{Data: bytes.Replace(bytes.Replace(files["en/language.json"].Data, []byte(`"ltr"`), []byte(`"rtl"`), 1), []byte("English"), []byte("Ivrit"), 1)}
-	files["he/docs.json"] = &fstest.MapFile{Data: []byte(`{"chapter_sites": "Atarim", "site_home": "Bayit", "site_version": "Odot simple-panel {version}."}`)}
+	files["he/docs.json"] = &fstest.MapFile{Data: []byte(`{"chapter_sites": "Atarim", "site_home": "Bayit", "site_version": "Odot simple-panel {version}.", "behind": "Yashan. [Anglit](english)", "in_english": "[Keri beanglit](english)"}`)}
+	notes, err := texts.Translated(files, "he", func(string, bool) bool { return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["he/translated.json"] = &fstest.MapFile{Data: notes}
 	l, err := texts.Open(files, "he")
 	if err != nil {
 		t.Fatal(err)
 	}
+	delete(files, "he/translated.json") // the documentation has a file of the same name
 	add(docs.Files, "")
 	files["he/logs.md"] = &fstest.MapFile{Data: bytes.Replace(files["logs.md"].Data, []byte("# Logs"), []byte("# Yomanim"), 1)}
 	files["he/cron.md"] = files["cron.md"]
@@ -265,12 +271,12 @@ func TestTheSiteInAnotherLanguage(t *testing.T) {
 	}
 	everywhere := []string{alternate("en", "logs.html"), alternate("x-default", "logs.html"), alternate("he", "he/logs.html")}
 	const behind = `<span id="more"></span>
-<p class="about warning" role="note">This translation may be out of date`
+<p class="about warning" role="note">Yashan.`
 	for name, tt := range map[string]struct{ has, hasNot []string }{
 		"docs/logs.html":          {append(everywhere, `<html lang="en">`, `<a href="../docs/he/logs.html" hreflang="he" lang="he">Ivrit</a>`), []string{"canonical", `class="about`, "Atarim"}},
-		"docs/he/logs.html":       {append(everywhere, `<html lang="he" dir="rtl">`, "<title>Yomanim ", ">Bayit</a>", ">Atarim</h2>", `<a href="../../docs/logs.html" hreflang="en" lang="en">English</a>`, `<a href="../../docs/logs.html">Read this page in English`, `<li lang="en" dir="ltr"><a href="ssh.html">`, `href="../../docs/he/demo/index.html"`), []string{"canonical", "no up-to-date translation", behind}},
-		"docs/he/cron.html":       {[]string{behind, `<a href="../../docs/cron.html">the English page</a>`}, []string{"no up-to-date translation"}},
-		"docs/he/ssh.html":        {[]string{`<link rel="canonical" href="` + docs.Site + `ssh.html">`, "no up-to-date translation", `<div lang="en" dir="ltr">`}, []string{"alternate", behind, "Read this page in English"}},
+		"docs/he/logs.html":       {append(everywhere, `<html lang="he" dir="rtl">`, "<title>Yomanim ", ">Bayit</a>", ">Atarim</h2>", `<a href="../../docs/logs.html" hreflang="en" lang="en">English</a>`, `<a href="../../docs/logs.html">Keri beanglit`, `<li lang="en" dir="ltr"><a href="ssh.html">`, `href="../../docs/he/demo/index.html"`), []string{"canonical", "no up-to-date translation", behind}},
+		"docs/he/cron.html":       {[]string{behind, `<a href="../../docs/cron.html">Anglit</a>`}, []string{"no up-to-date translation"}},
+		"docs/he/ssh.html":        {[]string{`<link rel="canonical" href="` + docs.Site + `ssh.html">`, "no up-to-date translation", `<div lang="en" dir="ltr">`}, []string{"alternate", behind, "Keri beanglit"}},
 		"docs/ssh.html":           {nil, []string{"canonical", "alternate", "no up-to-date translation"}},
 		"index.html":              {[]string{`<a href="docs/he/index.html" hreflang="he" lang="he">Ivrit</a>`}, nil},
 		"docs/he/demo/index.html": {[]string{`<a class="brand" href="../../../index.html"`}, nil},
