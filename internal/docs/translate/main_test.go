@@ -90,7 +90,18 @@ func TestTranslatingTheDocumentation(t *testing.T) {
 		t.Errorf("%v: %s", err, after)
 	}
 	write("docs/pl/logs.md", string(english)+"\n## Więcej\n")
+	// The notes from before are not written over, or a full disk would leave neither them nor the new ones.
+	link := filepath.Join(dir, "before")
+	if err := os.Link(notes, link); err != nil {
+		t.Fatal(err)
+	}
 	run("pl", "logs", "", "and 1 of them fit")
+	if kept, err := os.ReadFile(link); err != nil || string(kept) != string(before) {
+		t.Errorf("the notes were written over: %v", err)
+	}
+	if after, err := os.ReadFile(notes); err != nil || string(after) == string(before) {
+		t.Errorf("the notes are those from before: %v", err)
+	}
 	write("docs/pl/logs.md", string(english)+"\n## Więcej\n\nJedno.\n\nDrugie.\n")
 	run("pl", "", "", "This can be right, but look at it once more:\n  pl/logs.md: below \"Więcej\" (\"More\"): 2 paragraphs, and in English 0")
 }

@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/docs"
+	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
@@ -79,7 +80,7 @@ func (c *command) run(tag string) error {
 		if slices.ContainsFunc(progress.Wrong, func(m *docs.Mistake) bool { return slices.Contains(done, m.File) }) {
 			return errors.New("nothing was noted, because this has to be right first, see above")
 		}
-		if err := os.WriteFile(filepath.Join(c.docs, tag, docs.NotesFile), progress.Notes, 0o644); err != nil {
+		if err := writeNotes(filepath.Join(c.docs, tag), progress.Notes); err != nil {
 			return err
 		}
 	}
@@ -87,6 +88,16 @@ func (c *command) run(tag string) error {
 		return errors.New("something is wrong, see above")
 	}
 	return nil
+}
+
+// writeNotes replaces the notes of a language as a whole. Nobody can write them again if a full disk or Ctrl-C leaves half of them.
+func writeNotes(dir string, notes []byte) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return sysrun.WriteIn(root, docs.NotesFile, notes, 0o644, -1, -1)
 }
 
 // pages returns the files that are named with or without ".md". "all" are only those that nobody has noted yet: whoever notes a page
