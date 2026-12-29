@@ -381,6 +381,12 @@ pre code {
 	scroll-margin-top: 6rem;
 }
 
+@media (max-width: 60rem) {
+	.about.warning ~ [id] {
+		scroll-margin-top: 8.5rem;
+	}
+}
+
 @media (max-width: 40rem) {
 	.about.warning {
 		font-size: 0.875rem;
