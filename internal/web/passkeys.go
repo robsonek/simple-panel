@@ -45,8 +45,8 @@ func (s *server) passkeyLogin(w http.ResponseWriter, r *http.Request) error {
 	cookie, account, name, err := s.Auth.PasskeyLogin(r.Context(), placeOf(r), r.PostForm.Get(passkeyField), addr)
 	if err == nil {
 		s.audit(r, actor(account), "login", actor(account), byPasskey(name))
-		s.knowBrowser(w, r, account)
 		http.SetCookie(w, cookie)
+		s.knowBrowser(w, r, account)
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return nil
 	}

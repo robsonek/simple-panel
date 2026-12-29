@@ -228,8 +228,8 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
 		return again(status, accountForm{Error: message})
 	}
 	s.audit(r, session.Login, "password.change", session.Login, result)
-	s.knowBrowser(w, r, session.Login) // what it had is worth nothing with the new password
 	http.SetCookie(w, cookie)          // the session goes on with another token
+	s.knowBrowser(w, r, session.Login) // what it had is worth nothing with the new password
 	s.sayOnce(w, r, auth.SessionID(cookie), "/account", texts.Of("account.changed"))
 	return nil
 }
