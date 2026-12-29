@@ -36,7 +36,7 @@
   "restored": "Przywrócona",
   "changed": "Zmieniona",
   "drift": "To nie jest już takie, jak zostawił to panel:",
-  "other_settings": "Serwer ma dla tej witryny inne ustawienia niż panel, najpewniej dlatego, że ktoś przywrócił ją na serwerze. Ustawienia, które pokazuje panel, więc nie obowiązują, także te na zakładkach PHP, Certyfikat, Dostęp i Sieć. Zastosuj ustawienia ponownie, aby obowiązywały te z panelu.",
+  "other_settings": "Serwer ma dla tej witryny inne ustawienia niż panel, najpewniej dlatego, że ktoś przywrócił ją na serwerze. Dlatego ustawienia, które pokazuje panel, nie obowiązują, także te na zakładkach PHP, Certyfikat, Dostęp i Sieć. Zastosuj ustawienia ponownie, aby obowiązywały te z panelu.",
   "as_before": "Jak przed operacją",
   "maybe_changed": "Witryna jest kompletna. Nie wiadomo, czy są w niej zmiany z przerwanej operacji.",
   "not_complete": "Niekompletna",

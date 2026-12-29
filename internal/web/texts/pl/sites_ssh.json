@@ -6,7 +6,7 @@
   "missing": "Serwer nie ma wszystkich kluczy SSH, które panel ma na liście.",
   "apply": "Zastosuj ponownie klucze SSH",
   "applying": "Klucze SSH na serwerze są właśnie zmieniane. Dopóki to się nie skończy, usunięty klucz może jeszcze kogoś wpuścić.",
-  "disabled": "Witryna jest wyłączona, ale jej klucze SSH nadal działają: wpuszczają, a otwarte sesje i tunele do MariaDB działają dalej. Aby to zakończyć, usuń klucze.",
+  "disabled": "Witryna jest wyłączona, ale jej klucze SSH nadal działają: pozwalają się zalogować, a otwarte sesje i tunele do MariaDB działają dalej. Aby to zakończyć, usuń klucze.",
 
   "connect": "Połączenie",
   "needs_key": "Potrzebny jest do tego klucz. [Dodaj go poniżej](form).",
