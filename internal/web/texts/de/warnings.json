@@ -172,7 +172,7 @@
   "no_certificate_text": "Es fehlt oder lässt sich nicht lesen. Browser lehnen die Verbindung ab.",
   "expired": "Das Zertifikat von {site} ist abgelaufen",
   "expired_of_panel": "Das Zertifikat des Panels ist abgelaufen",
-  "expired_text": "Browser warnen alle, die sie öffnen.",
+  "expired_text": "Beim Öffnen warnen Browser alle davor.",
   "not_trusted": "{site} hat kein vertrauenswürdiges Zertifikat",
   "not_trusted_text": "Sie soll eines von Let's Encrypt haben, verwendet aber noch eines, das der Server selbst signiert hat. Deshalb warnen Browser alle, die sie öffnen. Was im Weg ist, steht auf dem Tab Zertifikat der Website.",
   "ends": "Das Zertifikat von {site} läuft am {time} ab",
