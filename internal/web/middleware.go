@@ -26,9 +26,6 @@ const (
 
 	maxBody = 64 << 10 // bytes in a request, unless its route has largeForm
 
-	// maxPublicBody is the same for a request that needs no session. The longest one has what a passkey has signed.
-	maxPublicBody = 16 << 10
-
 	// formTime is how long the browser has to send a form with a session.
 	formTime = time.Minute
 )

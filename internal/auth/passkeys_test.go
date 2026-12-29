@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -58,7 +57,7 @@ func withPasskey(t *testing.T, b *passkeytest.Browser) (*panel, *account, *Sessi
 
 func (p *panel) passkeyLogin(b *passkeytest.Browser) (*http.Cookie, error) {
 	p.t.Helper()
-	asked, err := p.BeginPasskeyLogin(here, home)
+	asked, err := p.BeginPasskeyLogin(here)
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -117,7 +116,7 @@ func TestPasskeysSignInAndConfirm(t *testing.T) {
 			}
 			p.sleep(50 * time.Minute)
 			for range 2 {
-				asked, err := p.BeginPasskeyLogin(here, home)
+				asked, err := p.BeginPasskeyLogin(here)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -184,15 +183,15 @@ func TestWrongSignaturesAreRefused(t *testing.T) {
 			if !p.onlyPasskey(s).LastUsedAt.IsZero() {
 				t.Error("the passkey counts as used")
 			}
-			if _, err := p.passkeyLogin(good); err != ErrTooManyAttempts {
+			if _, err := p.passkeyLogin(good); err != nil { // nobody can guess a signature, so there is no limit
 				t.Errorf("PasskeyLogin after %d failures: %v", maxFailures, err)
 			}
 			if err := p.confirmed(s, []string{"x"}, p.signed(s, good, "x")); err != ErrTooManyAttempts {
 				t.Errorf("ConfirmWithPasskey after %d failures: %v", maxFailures, err)
 			}
 			p.sleep(pause)
-			if _, err := p.passkeyLogin(good); err != nil {
-				t.Errorf("PasskeyLogin after the pause: %v", err)
+			if err := p.confirmed(s, []string{"x"}, p.signed(s, good, "x")); err != nil {
+				t.Errorf("ConfirmWithPasskey after the pause: %v", err)
 			}
 		})
 	}
@@ -231,7 +230,7 @@ func TestASignInHasToNameTheAccount(t *testing.T) {
 func TestAChallengeWorksOnce(t *testing.T) {
 	b := &passkeytest.Browser{}
 	p, _, s := withPasskey(t, b)
-	asked, err := p.BeginPasskeyLogin(here, home)
+	asked, err := p.BeginPasskeyLogin(here)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +291,7 @@ func TestAChallengeLivesShortly(t *testing.T) {
 	}
 	answer := p.signed(s, b, "delete")
 	for _, begin := range []func() ([]byte, error){
-		func() ([]byte, error) { return p.BeginPasskeyLogin(here, home) },
+		func() ([]byte, error) { return p.BeginPasskeyLogin(here) },
 		func() ([]byte, error) { return p.BeginPasskeyConfirmation(t.Context(), s, here, nil) },
 	} {
 		asked, err := begin()
@@ -332,7 +331,7 @@ func TestAChallengeIsForOnePurposeAndSession(t *testing.T) {
 	other, _ := p.login(a)
 	stranger, _ := p.login(p.account("other"))
 
-	asked, err := p.BeginPasskeyLogin(here, home)
+	asked, err := p.BeginPasskeyLogin(here)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -450,7 +449,7 @@ func TestPasskeysAreForOneDomain(t *testing.T) {
 		t.Errorf("BeginPasskeyConfirmation at another domain: %v", err)
 	}
 	// Even if a browser signs for the other domain with it.
-	asked, err := p.BeginPasskeyLogin(here, home)
+	asked, err := p.BeginPasskeyLogin(here)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,7 +458,7 @@ func TestPasskeysAreForOneDomain(t *testing.T) {
 		t.Errorf("PasskeyLogin at another domain: %v", err)
 	}
 	for _, at := range []Place{{}, PlaceOf("192.0.2.1:8443")} {
-		if _, err := p.BeginPasskeyLogin(at, home); !errors.Is(err, store.ErrNotFound) {
+		if _, err := p.BeginPasskeyLogin(at); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("BeginPasskeyLogin at an address: %v", err)
 		}
 		if _, err := p.creation(s, at, "Phone"); !errors.Is(err, store.ErrNotFound) {
@@ -486,7 +485,7 @@ func TestNothingIsFinishedAtAnAddress(t *testing.T) {
 		if _, err := p.CreatePasskey(t.Context(), s, at, passkeytest.Must(t, answer, err), home); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("CreatePasskey at %s: %v", name, err)
 		}
-		asked, err = p.BeginPasskeyLogin(here, home)
+		asked, err = p.BeginPasskeyLogin(here)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -888,7 +887,7 @@ func TestPasskeysAreAudited(t *testing.T) {
 func TestARemovedPasskeyIsWorthNothing(t *testing.T) {
 	b := &passkeytest.Browser{}
 	p, _, s := withPasskey(t, b)
-	asked, err := p.BeginPasskeyLogin(here, home)
+	asked, err := p.BeginPasskeyLogin(here)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1150,18 +1149,6 @@ func TestOpenChallengesAreLimited(t *testing.T) {
 	}
 	if now = now.Add(challengeLife); !c.add(made("new", 0), now) || len(c.list) != 1 {
 		t.Errorf("%d are left after their time", len(c.list))
-	}
-}
-
-func TestTooManyPeopleSignIn(t *testing.T) {
-	p := newPanel(t)
-	for i := range maxChallenges {
-		if _, err := p.BeginPasskeyLogin(here, netip.AddrFrom4([4]byte{10, 0, byte(i >> 8), byte(i)})); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := p.BeginPasskeyLogin(here, home); err != ErrPasskeysBusy {
-		t.Errorf("one more: %v", err)
 	}
 }
 

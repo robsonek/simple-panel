@@ -170,7 +170,7 @@ func TestUploadsWaitForTheVirtualHostOfThePanel(t *testing.T) {
 	s.running[nginxService] = true
 	d := domain(t, "panel.example")
 	s.write(SetupPath, `{"Domain": "panel.example", "Email": "a@example.com", "Finished": true}`)
-	s.writeAsPanel(PanelVhost, strings.Replace(string(PanelVhostConf(d)), "client_body_buffer_size", "# client_body_buffer_size", 1))
+	s.writeAsPanel(PanelVhost, strings.Replace(string(PanelVhostConf(d)), "proxy_request_buffering", "# proxy_request_buffering", 1))
 	site := staticSite(t, "a.test")
 	s.apply(site)
 	blocked := func() bool {
