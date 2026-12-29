@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"html/template"
 	"log/slog"
+	"math/rand/v2"
 	"net/netip"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
+	"unicode"
 )
 
 const ownTexts = `{"months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", "day": "{day} {month} {year}", "time": "{day} {month} {year}, {clock} UTC", "lately": "{day} {month}, {clock}", "and": "{list} and {last}", "thousands": ",", "thousands_from": "1000", "decimal": ".", "size": "{number} {unit}", "size_units": "B KB MB GB TB", "size_unknown": "Unknown", "percent": "{number}%", "quoted": "\"{words}\""}`
@@ -345,7 +347,10 @@ func TestTheTextsForDatesAndNumbers(t *testing.T) {
 		"language.size_units are not 5 different words":       {`B KB MB GB TB`, `B KB MB GB`},
 		"language.size_units are not 5 different words ":      {`B KB MB GB TB`, `B KB MB GB GB`},
 		"language.percent needs each":                         {`"{number}%"`, `"%"`},
-		"language.quoted has no sign on each side":            {`"\"{words}\""`, `"\"{words}"`},
+		"language.quoted is a quotation mark":                 {`"\"{words}\""`, `"\"{words}"`},
+		"language.quoted is a quotation mark ":                {`"\"{words}\""`, `"the name {words} here"`},
+		"language.quoted is a quotation mark  ":               {`"\"{words}\""`, `"({words})"`},
+		"language.quoted is a quotation mark   ":              {`"\"{words}\""`, `",,{words}”"`},
 		"language.quoted needs each":                          {`"\"{words}\""`, `"x"`},
 		"language.months cannot have bold text":               {`Dec"`, `**Dec**"`},
 	} {
@@ -399,7 +404,7 @@ func TestTheOwnTextsAreWrittenOnce(t *testing.T) {
 
 // What somebody reads as a number is written as his language does it, and only the files say how that is.
 func TestNumbersOfALanguage(t *testing.T) {
-	const page = `{"a": "{x}"}`
+	const page = `{"a": "{x}", "none": "it's nameless"}`
 	files := with(map[string]string{"en": page, "pl": page})
 	languages, err := Load(files)
 	if err != nil {
@@ -413,6 +418,7 @@ func TestNumbersOfALanguage(t *testing.T) {
 	some, all := SizeOf(29<<30/10, 39<<30/10)
 	little, much := SizeOf(5<<20, 39<<30/10)
 	unknown, whole := SizeOf(-1, 5)
+	known, unsaid := SizeOf(5, -1)
 	for name, tt := range map[string]struct {
 		text                   Text
 		english, polish, never string
@@ -423,13 +429,14 @@ func TestNumbersOfALanguage(t *testing.T) {
 		"none":                  {Size(-1), "Unknown", "Nieznany", "Nieznany"},
 		"a part":                {both(some, all), "2.9 and 3.9 GB", "2,9 i 3,9\u00a0GB", "2,9 i 3,9\u202fGo"},
 		"with another unit":     {both(little, much), "5.0 MB and 3.9 GB", "5,0\u00a0MB i 3,9\u00a0GB", "5,0\u202fMo i 3,9\u202fGo"},
+		"of what nobody knows":  {both(known, unsaid), "5 B and Unknown", "5\u00a0B i Nieznany", "5\u202fo i Nieznany"},
 		"that nobody knows":     {both(unknown, whole), "Unknown and 5 B", "Nieznany i 5\u00a0B", "Nieznany i 5\u202fo"},
 		"a fraction":            {Decimal(0.421, 2), "0.42", "0,42", "0,42"},
 		"a share":               {Percent(41), "41%", "41%", "41\u00a0%"},
 		"a number":              {Count(-12345), "-12,345", "-12\u00a0345", "-12345"},
 		"a small one":           {Count(1234), "1,234", "1234", "1234"},
-		"a name":                {Quoted(`a" (b) “c„`), `"a' (b) 'c'"`, "„a' (b) 'c'”", "«\u00a0a' (b) 'c'\u00a0»"},
-		"a text in their place": {QuotedText(Of("p.a", "x", Percent(1))), `"1%"`, "„1%”", "«\u00a01\u00a0%\u00a0»"},
+		"a name":                {Quoted(`a" (b) “c„`), `"a· (b) ·c·"`, "„a· (b) ·c·”", "«\u00a0a· (b) ·c·\u00a0»"},
+		"a text in their place": {QuotedText(Of("p.none")), `"it's nameless"`, "„it's nameless”", "«\u00a0it's nameless\u00a0»"},
 	} {
 		for language, want := range map[*Language]string{languages["en"]: tt.english, languages["pl"]: tt.polish, other["pl"]: tt.never} {
 			for _, shown := range []Text{tt.text, Of("p.a", "x", tt.text)} {
@@ -447,6 +454,47 @@ func TestNumbersOfALanguage(t *testing.T) {
 	}
 	if got, err := languages["en"].Plain(QuotedText(nil)); err == nil {
 		t.Errorf("no name at all: %q", got)
+	}
+}
+
+// marksOfLanguages are the quotation marks of the languages that the panel can have, and what looks like them.
+const marksOfLanguages = "\"“”„‟«»‹›「」『』＂〝〞〟'‘’‚‛＇" + "`´¨˝′″‴‵‶‷ʹʺʻʼʽˈˊˋˮ˵˶ˮ՚՛׳״ײ❛❜❝❞❮❯〃Ꞌꞌᐥᑊꓹﾞ゛᾿῾，､、‥⹂⁾\u115f\u1160\u3164\uffa0\u034f\ufe0f\u200b\u202e\u2068\u00ad\u0315\u0313\u3000\u00a0\u2028\n\t"
+
+// What a site or somebody else has chosen as the name of a key stands in a question before a code, with a fingerprint next to it.
+func TestNoNameEndsItsQuotation(t *testing.T) {
+	seed := uint64(time.Now().UnixNano())
+	random := rand.New(rand.NewPCG(seed, 0))
+	signs := append([]rune(marksOfLanguages), []rune(",,,,<<>>''  ab1é(:)SHA256")...)
+	for range 5000 {
+		name := make([]rune, 1+random.IntN(12))
+		for i := range name {
+			name[i] = signs[random.IntN(len(signs))]
+		}
+		plain := plainName(string(name))
+		if strings.ContainsAny(plain, marksOfLanguages) {
+			t.Fatalf("seed %d: %q has a mark: %q", seed, string(name), plain)
+		}
+		for _, twice := range []string{",,", "<<", ">>", "  "} {
+			if strings.Contains(plain, twice) {
+				t.Fatalf("seed %d: %q has %q: %q", seed, string(name), twice, plain)
+			}
+		}
+	}
+	// Whatever Unicode has, only letters, digits, their marks and ASCII stay.
+	for r := rune(0x80); r <= unicode.MaxRune; r++ {
+		plain := plainName("a" + string(r))
+		if stays := plain == "a"+string(r); stays && !unicode.In(r, unicode.L, unicode.M, unicode.Nd) && r != inName ||
+			stays && unicode.In(r, unicode.Quotation_Mark, unicode.Pi, unicode.Pf, unicode.Z, unicode.C, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) {
+			t.Fatalf("U+%04X stays in a name: %q", r, plain)
+		}
+	}
+	for name, want := range map[string]string{
+		"Ola Nowak, laptop (2026)": "Ola Nowak, laptop (2026)", "żółć@host-1": "żółć@host-1", "Ősz, e\u0301te\u0301": "Ősz, e\u0301te\u0301", "おおの サーバー 佐々木": "おおの サーバー 佐々木", "สมชาย": "สมชาย",
+		"ключ ноутбука": "ключ ноутбука", "المفتاح": "المفتاح", "מפתח": "מפתח", "Ola's key": "Ola·s key", "a – b": "a · b", " x  y ": "x y", "a\u0301\u0301\u0301\u0301\u0301\u0301": "a\u0301\u0301\u0301\u0301··", "\u0301": "·", "": "",
+	} {
+		if got := plainName(name); got != want {
+			t.Errorf("%q: %q, want %q", name, got, want)
+		}
 	}
 }
 
