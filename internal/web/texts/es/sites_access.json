@@ -118,7 +118,7 @@
   "then_is": "Lo que será entonces: {kind}. Sus visitantes ven lo que hay en {dir}.",
   "then_names": "Sus nombres entonces: {names}.",
   "then_network_open": "En la red tiene entonces acceso a todo en este servidor y en sus redes privadas, y lo mismo quien logre entrar en él.",
-  "then_network": "En la red tiene entonces acceso también a {exceptions}.",
+  "then_network": "En la red tiene entonces acceso también a lo siguiente: {exceptions}.",
   "then_everybody": "Todos en internet pueden abrir entonces el sitio. No se le pide una contraseña a nadie.",
   "then_cloudflare": "Todos los que lleguen a través de Cloudflare pueden abrir entonces el sitio. No se le pide una contraseña a nadie.",
   "then_password": "Quien conozca la contraseña del nombre de usuario {user} puede abrir entonces el sitio, directamente y no solo a través de Cloudflare.",
