@@ -135,20 +135,20 @@ If `ssh` does not reach the server, that is unknown as well.
 
 ## Keys of problems
 
-The title of a problem can change with a new version of the panel. Its key does not.
+The title of a problem can change with a new version of the panel. Its key does not. Its `text` depends on the state: with `disk-full` it says what stops once that disk is full, by what is on it, and with `nginx-config` whether the sites go on until nginx next starts, or nginx has stopped already and nobody reaches them.
 
 | Key | What it means |
 |---|---|
 | `panel-stopped` | The web interface of the panel does not run |
 | `agent-stopped` | The agent, which manages the server, does not run or does not answer |
-| `nginx-config` | Nginx cannot start again with its present files. The text says whether the sites go on until then, or whether nginx has stopped already and nobody reaches them |
+| `nginx-config` | Nginx cannot start again with its present files |
 | `service-down` | A service does not run, or does not come to the end of its start |
 | `service-off` | Somebody has turned a service off, now or from the next restart of the server on |
 | `service-missing` | A service is not installed |
 | `service-replaced` | Another package has taken the place of cron |
 | `service-old-program` | A service still runs the program from before an update |
 | `network-rules` | The rules for what sites reach in the network are missing or out of date, a closed site could start without them, or closed sites did not start with the server because of them |
-| `disk-full` | A disk is almost full. The text says what stops then, by what is on that disk |
+| `disk-full` | A disk is almost full |
 | `disk-growing` | A disk will be full soon if it goes on like this |
 | `reboot-needed` | The server has to be restarted for an update |
 | `clock` | Nothing sets the clock of the server |

@@ -40,9 +40,10 @@ func (h *health) inShort(w warning) texts.Text {
 	return nil
 }
 
-// nginxIsDown reports whether nginx certainly does not run.
+// nginxIsDown reports whether nginx certainly does not run. A state that this panel does not know says nothing.
 func (h *health) nginxIsDown() bool {
-	return h.Services != nil && slices.ContainsFunc(h.Services.Services, func(s api.ServiceState) bool { return s.Name == api.ServiceNginx && s.State != api.ServiceRuns })
+	down := []string{api.ServiceStopped, api.ServiceFailed, api.ServiceOff, api.ServiceMissing, api.ServiceStarting}
+	return h.Services != nil && slices.ContainsFunc(h.Services.Services, func(s api.ServiceState) bool { return s.Name == api.ServiceNginx && slices.Contains(down, s.State) })
 }
 
 // bars returns those of the page Server. rows are those of h.serviceRows.

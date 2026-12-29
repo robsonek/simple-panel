@@ -202,6 +202,35 @@ func TestTheNotesOfTheDashboard(t *testing.T) {
 		t.Error("the page Backups does not say it")
 	}
 
+	// Whatever else is wrong takes that away only if it says the same.
+	const unsaved = "danger s02.example has no recent backup"
+	for name, change := range map[string]func(){
+		"its certificate ends": func() { p.certs.Certificates[3].NotAfter = p.time.Add(day) },
+		"its PHP has stopped":  func() { p.services.Services[6].State = api.ServiceFailed },
+		"another one has failed": func() {
+			p.backups.Places[1].Failing = []api.BackupSite{{Domain: sites[0].Spec.Domain, LastSuccess: p.time.Add(-time.Hour), Error: "x", OfRun: true}}
+		},
+		"the place has failed": func() {
+			p.backups.Places[1].Own.Error, p.backups.Places[1].Own.Whole = "no route", true
+			p.backups.Places[1].Failing = []api.BackupSite{{Domain: sites[2].Spec.Domain, LastSuccess: p.time.Add(-300 * time.Hour), Error: "no route", OfRun: true}}
+		},
+	} {
+		was, certs, services := p.backups, slices.Clone(p.certs.Certificates), slices.Clone(p.services.Services)
+		p.backups.Places = slices.Clone(was.Places)
+		own := *was.Places[1].Own
+		p.backups.Places[1].Own = &own
+		change()
+		if got := shownOn(p.get("/")); !slices.Contains(got, unsaved) || len(got) < 3 {
+			t.Errorf("%s: %q", name, got)
+		}
+		p.backups, p.certs.Certificates, p.services.Services = was, certs, services
+	}
+	p.backups.Places[1].Sites[2].Error = "x"
+	p.backups.Places[1].Failing = []api.BackupSite{p.backups.Places[1].Sites[2]}
+	if got := shownOn(p.get("/")); strings.Count(strings.Join(got, "|"), "s02.example has no recent backup") != 1 {
+		t.Errorf("it has failed, too: %q", got)
+	}
+
 	const differs = "danger The firewall is not as in the panel"
 	for name, tt := range map[string]struct {
 		change  func(*firewallPanel)
@@ -237,6 +266,19 @@ func TestTheNotesOfTheDashboard(t *testing.T) {
 	}
 	p.firewall.Fixed = []api.FixedPort{{Port: "8443", Proto: "tcp", Purpose: "The panel", Closed: "ufw deny 8443"}}
 	wantText(t, "one", p.get("/"), "A port that this server needs is closed. 8443/tcp, The panel: Closed.")
+	p.firewall.Fixed = []api.FixedPort{{Port: "80", Proto: "tcp", Purpose: "Websites", Only: "IPv4", Closed: "ufw deny 80 (v6)"}}
+	home = p.get("/")
+	if wantText(t, "for one kind", home, "A port that this server needs is not open to everybody. 80/tcp, Websites: Only for IPv4."); strings.Contains(home.text(), "is closed") {
+		t.Errorf("for one kind: %s", home.text())
+	}
+	p.firewall.Fixed = append(p.firewall.Fixed, api.FixedPort{Port: "443", Proto: "tcp", Purpose: "Websites", Closed: "ufw deny 443"})
+	wantText(t, "one of each", p.get("/"), "2 ports that this server needs are not open to everybody. 80/tcp, Websites: Only for IPv4.", "443/tcp, Websites: Closed.")
+	// Without HTTP/3, browsers take HTTP/2.
+	p.firewall.Fixed = []api.FixedPort{{Port: "443", Proto: "udp", Purpose: "Websites with HTTP/3", Closed: "ufw deny 443/udp"}}
+	home = p.get("/")
+	if wantText(t, "HTTP/3", home, "Nothing needs you right now.", "Sites 2 active", "Firewall Warning: On, but not all is as usual"); len(shownOn(home)) > 0 || strings.Contains(home.body, "alert-warning") {
+		t.Errorf("HTTP/3: %s", home.text())
+	}
 
 	p = newServerPanel(t)
 	p.firewall.Fixed = []api.FixedPort{{Port: "22", Proto: "tcp", Purpose: "SSH", Limited: "Only for me"}}

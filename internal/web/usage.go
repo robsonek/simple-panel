@@ -484,14 +484,9 @@ func growthText(g *api.Growing, disk api.DiskUse) texts.Text {
 	}
 	add(len(disk.Holds) > 0, texts.Of("warnings.make_room"))
 	add(len(disk.Holds) == 0, texts.Of("warnings.make_room_uncounted"))
-	switch pace := unsigned(g.Pace); g.Span {
-	case 20 * time.Minute, 2 * time.Hour:
-		text = append(text, texts.Of("warnings.grows_every", "size", pace, "span", inAbout(g.Span)))
-	case 24 * time.Hour:
-		text = append(text, texts.Of("warnings.grows_every_day", "size", pace))
-	default:
-		text = append(text, texts.Of("warnings.grows_every", "size", pace, "span", g.Span.String()))
-	}
+	pace := unsigned(g.Pace)
+	add(g.Span == 24*time.Hour, texts.Of("warnings.grows_every_day", "size", pace))
+	add(g.Span != 24*time.Hour, texts.Of("warnings.grows_every", "size", pace, "span", inAbout(g.Span)))
 	named := func(names []string) (all []texts.Text) {
 		for _, name := range names {
 			all = append(all, nameOnDisk(name))

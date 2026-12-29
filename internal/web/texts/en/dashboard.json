@@ -15,6 +15,7 @@
   "place_of_site": "{words} ({place})",
   "more_sites_odd": {"one": "The page Backups names {n} other site.", "other": "The page Backups names {n} other sites."},
   "ports_closed": {"one": "A port that this server needs is closed", "other": "{n} ports that this server needs are closed"},
+  "ports_partly": {"one": "A port that this server needs is not open to everybody", "other": "{n} ports that this server needs are not open to everybody"},
   "port_closed": "{port}, {purpose}: {state}.",
 
   "many_service_off": {"one": "PHP of {n} site is turned off, or will be after the next restart", "other": "PHP of {n} sites is turned off, or will be after the next restart"},

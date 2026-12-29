@@ -259,12 +259,13 @@ func TestTheButtonsOnTop(t *testing.T) {
 	}
 }
 
-// The sites only go on with a mistake in a file for nginx as long as it runs.
+// The sites only go on with a mistake in a file for nginx as long as it runs. Of a state that the panel does not know nobody says
+// that it does not.
 func TestAMistakeForNginxThatDoesNotRun(t *testing.T) {
 	p := newServerPanel(t)
 	p.nginx.Problem = "unexpected end of file"
 	const goesOn, staysDown = "The nginx that runs goes on with what it has read before.", "nginx does not run, and cannot start before that is corrected, so nobody reaches any site or this panel."
-	for state, runs := range map[string]bool{api.ServiceRuns: true, api.ServiceFailed: false, api.ServiceStopped: false, api.ServiceOff: false} {
+	for state, runs := range map[string]bool{api.ServiceRuns: true, "something new": true, api.ServiceFailed: false, api.ServiceStopped: false, api.ServiceOff: false} {
 		p.services.Services[0].State = state
 		if text := p.serverReport().Problems; strings.Contains(text[0].Text+text[len(text)-1].Text, goesOn) != runs || strings.Contains(text[0].Text+text[len(text)-1].Text, staysDown) == runs {
 			t.Errorf("%s: %+v", state, text)
