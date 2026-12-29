@@ -1,8 +1,6 @@
 package web
 
 import (
-	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"html/template"
@@ -11,16 +9,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
-	"time"
 
-	"github.com/robsonek/simple-panel/internal/auth"
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/auth/passkeytest"
 	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
@@ -195,7 +191,8 @@ func TestAPartOfAPageHasItsLanguage(t *testing.T) {
 	}
 }
 
-// Whoever confirms something has read it in the language in which he confirms it.
+// Whoever has a session of the account can change its language as often as he likes. That stops nobody from confirming what he has read,
+// with a code, with a passkey or without either: it counts in the language in which it was asked, and in no other one.
 func TestAQuestionIsAnsweredInItsLanguage(t *testing.T) {
 	p, b := withPasskey(t)
 	other := anotherLanguage(t)
@@ -207,47 +204,148 @@ func TestAQuestionIsAnsweredInItsLanguage(t *testing.T) {
 		return nil
 	}
 	question := prepared(func(http.ResponseWriter, *http.Request) (texts.Text, bool, error) {
-		return texts.Verbatim("It goes!"), true, nil
+		return texts.Of("sites_network.ask_open", "site", "a.example"), true, nil
 	})
 	p.handle("POST /test/delete", act, destructive("Delete the site"), question)
 	p.handle("POST /test/close", act, asks("Close the port"), question)
-	in := func(tag, path string, form url.Values) response {
+	owner := p.cookie
+	p.signIn()
+	stolen := p.cookie
+	change := func(tag string) {
 		t.Helper()
-		return p.do("POST", path, form, "Accept-Language", tag)
-	}
-	refused := func(what string, res response, want ...string) {
-		t.Helper()
-		if done != 0 || res.StatusCode != http.StatusConflict || res.language() != other.Tag || !res.inputs().Has(readField) {
-			t.Fatalf("%s: %d in %q, done %d times", what, res.StatusCode, res.language(), done)
+		p.cookie = stolen
+		if res := p.post("/account/language", "language", tag); res.StatusCode != http.StatusSeeOther {
+			t.Fatal(res.StatusCode, res.text())
 		}
-		wantText(t, what, res, append(want, "It goes!")...)
+		p.cookie = owner
+	}
+	for _, way := range [][2]string{{"en", other.Tag}, {other.Tag, "en"}} {
+		asked, now := way[0], way[1]
+		does := func(what, path string, answer func(question response) url.Values) {
+			t.Helper()
+			change(asked)
+			page := p.post(path)
+			if page.language() != asked || !page.isQuestion() {
+				t.Fatalf("%s: a question in %q", what, page.language())
+			}
+			change(now)
+			before := done
+			if res := p.submit(path, answer(page)); res.StatusCode != http.StatusNoContent || done != before+1 {
+				t.Errorf("%s, asked in %s: %d in %q: %s", what, asked, res.StatusCode, res.language(), res.text())
+			}
+			if got := p.accountIn(""); got != now {
+				t.Errorf("%s: the setting is %q, want %q", what, got, now)
+			}
+		}
+		does("a code", "/test/delete", func(q response) url.Values { return with(q.form("/test/delete"), codeField, p.code()) })
+		does("only read", "/test/close", func(q response) url.Values { return q.form("/test/close") })
+		does("a passkey", "/test/delete", func(q response) url.Values {
+			_, form := p.signQuestion(b, q)
+			return form
+		})
+		does("a passkey that the script asks for", "/test/delete", func(q response) url.Values {
+			form := q.form("/test/delete")
+			options := p.submit("/test/delete", with(form, confirmPasskeyField, beginPasskey)).body
+			change(asked)
+			change(now)
+			answer, err := b.Get([]byte(options))
+			return with(form, confirmPasskeyField, passkeytest.Must(t, answer, err))
+		})
+		does("after a wrong code", "/test/delete", func(q response) url.Values {
+			again := p.submit("/test/delete", with(q.form("/test/delete"), codeField, "000000"))
+			if again.language() != asked {
+				t.Errorf("after a wrong code it is in %q", again.language())
+			}
+			return with(again.form("/test/delete"), codeField, p.code())
+		})
 	}
 
-	_, signed := p.signQuestion(b, in("en", "/test/delete", url.Values{}))
-	refused("a passkey", in(other.Tag, "/test/delete", signed), "ａｎｏｔｈｅｒ ｌａｎｇｕａｇｅ")
-	form := in("en", "/test/delete", url.Values{}).form("/test/delete")
-	if res := p.do("POST", "/test/delete", with(form, confirmPasskeyField, beginPasskey), "Accept-Language", other.Tag); res.body != `{"ask":true}` {
-		t.Errorf("the script gets something to sign: %s", res.body)
-	}
-	form.Set(codeField, p.code())
-	again := in(other.Tag, "/test/delete", form)
-	refused("a code", again, "Ｙｏｕｒ ｃｏｄｅ ｗａｓ ｎｏｔ ｕｓｅｄ")
-	next := again.form("/test/delete")
-	next.Set(codeField, form.Get(codeField))
-	if res := in(other.Tag, "/test/delete", next); res.StatusCode != http.StatusNoContent || done != 1 {
-		t.Errorf("the same code in the new language: %d %s", res.StatusCode, res.text())
-	}
-
+	// Another language than that of the question is another question, and one that nobody offers is none.
+	change("en")
+	form := p.post("/test/delete").form("/test/delete")
 	done = 0
 	const otherLanguage, changed = "ａｎｏｔｈｅｒ ｌａｎｇｕａｇｅ", "ｈａｓ ｃｈａｎｇｅｄ"
-	for id, want := range map[string]string{questionID(texts.English(), "It went."): otherLanguage, questionID(other, "It went."): changed, "xx-1": changed, "1": changed} {
-		refused(id, in(other.Tag, "/test/delete", url.Values{readField: {id}}), want)
+	refused := func(what string, form url.Values, language, want string) {
+		t.Helper()
+		res := p.submit("/test/delete", form)
+		if done != 0 || res.StatusCode != http.StatusConflict || res.language() != language || !res.inputs().Has(readField) {
+			t.Fatalf("%s: %d in %q, done %d times", what, res.StatusCode, res.language(), done)
+		}
+		wantText(t, what, res, want)
 	}
-	read := in("en", "/test/close", url.Values{}).form("/test/close")
-	again = in(other.Tag, "/test/close", read)
-	refused("without a code", again)
-	if res := in(other.Tag, "/test/close", again.form("/test/close")); res.StatusCode != http.StatusNoContent || done != 1 {
-		t.Errorf("without a code, once more: %d %s", res.StatusCode, res.text())
+	code := p.code()
+	refused("an English question in another language", with(with(form, languageField, other.Tag), codeField, code), other.Tag, "Ｙｏｕｒ ｃｏｄｅ ｗａｓ ｎｏｔ ｕｓｅｄ")
+	_, signed := p.signQuestion(b, p.submit("/test/delete", form))
+	refused("signed in another one", with(signed, languageField, other.Tag), other.Tag, otherLanguage)
+	english := questionID(texts.English(), "It went.")
+	for id, want := range map[string]string{english: otherLanguage, questionID(other, "It went."): changed, "xx-1": changed, "1": changed} {
+		refused(id, url.Values{languageField: {other.Tag}, readField: {id}}, other.Tag, want)
+	}
+	refused("nothing says which one", url.Values{readField: {questionID(other, "It went.")}}, "en", "another language")
+	change(other.Tag)
+	for _, tag := range []string{"xx", "", "EN", "en\x00"} { // so it is that of the account
+		refused(tag, with(with(form, languageField, tag), codeField, code), other.Tag, "Ｙｏｕｒ ｃｏｄｅ ｗａｓ ｎｏｔ ｕｓｅｄ")
+	}
+	if res := p.submit("/test/delete", with(form, codeField, code)); res.StatusCode != http.StatusNoContent {
+		t.Errorf("the code was used up by what was refused: %d", res.StatusCode)
+	}
+	p.cookie = nil
+	if res := p.post("/login", "login", "admin", languageField, other.Tag); res.language() != "en" {
+		t.Errorf("without a session only the browser counts, and the page is in %q", res.language())
+	}
+}
+
+// So do the forms that have a field for the code themselves, also after they have said what else they open.
+func TestAFormWithACodeIsAnsweredInItsLanguage(t *testing.T) {
+	p := newAccessServer(t, api.AccessSpec{})
+	other := anotherLanguage(t)
+	p.at(panelHost)
+	p.signIn()
+	b := &passkeytest.Browser{Origin: panelOrigin}
+	p.addPasskey(b, "Laptop")
+	p.speaks(texts.English(), other)
+	change := func(tag string) {
+		t.Helper()
+		if res := p.post("/account/language", "language", tag); res.StatusCode != http.StatusSeeOther {
+			t.Fatal(res.StatusCode, res.text())
+		}
+	}
+	for what, tt := range map[string]struct {
+		page, action string
+		fields       []string
+		opens        bool // something else as well, which the form has to say first
+	}{
+		"the password of the account": {"/account", "/account/password", []string{"current", goodPassword, "password", goodPassword + "2", "password2", goodPassword + "2"}, false},
+		"the password of a site":      {p.path, p.path + "/password", []string{"user", "bob", "password", sitePassword}, false},
+		"and what else it opens":      {p.path, p.path + "/password", []string{"user", "bob", "password", sitePassword}, true},
+	} {
+		p.onServer(func(access *api.AccessSpec) { access.CloudflareOnly = tt.opens })
+		fill := func(form url.Values) url.Values {
+			for pair := range slices.Chunk(tt.fields, 2) {
+				form.Set(pair[0], pair[1])
+			}
+			return form
+		}
+		change(other.Tag)
+		page := p.get(tt.page)
+		if tt.opens {
+			change("en")
+			page = p.submit(tt.action, fill(page.form(tt.action)))
+			if page.StatusCode != http.StatusConflict || page.language() != other.Tag {
+				t.Errorf("%s: %d in %q", what, page.StatusCode, page.language())
+			}
+		}
+		form := fill(page.form(tt.action))
+		options := p.submit(tt.action, with(form, confirmPasskeyField, beginPasskey)).body
+		change("en")
+		answer, err := b.Get([]byte(options))
+		res := p.submit(tt.action, with(form, confirmPasskeyField, passkeytest.Must(t, answer, err)))
+		if res.StatusCode != http.StatusSeeOther {
+			t.Errorf("%s: %d in %q: %s", what, res.StatusCode, res.language(), res.text())
+		}
+		if strings.HasPrefix(tt.action, p.path) {
+			p.finish(store.JobSucceeded, "")
+		}
 	}
 }
 
@@ -497,136 +595,6 @@ func TestTheLanguageOfAnAccount(t *testing.T) {
 	p.wantAudit("bob | account.language | bob: as the browser | " + clientIP + " | ok")
 	if got := p.accountIn(other.Tag); got != other.Tag {
 		t.Errorf("as the browser: %q", got)
-	}
-}
-
-// Whoever has a session and no code must not keep the owner from confirming anything by changing the language again and again.
-func TestTheLanguageDoesNotChangeAllTheTime(t *testing.T) {
-	p, other := inTwoLanguages(t)
-	third, err := makeUpLanguage("rtl")
-	if err != nil {
-		t.Fatal(err)
-	}
-	third.Tag = "xx"
-	p.speaks(texts.English(), other, third)
-	p.now = func() time.Time { return p.time }
-	choose := func(tag string) int { return p.post("/account/language", "language", tag).StatusCode }
-	for i := range maxLanguageChanges + 1 { // the same again is no change
-		if status := choose(""); status != http.StatusSeeOther {
-			t.Fatalf("%d: %d", i, status)
-		}
-	}
-	tags, first := []string{"xx", "en", other.Tag}, p.time
-	for i := range maxLanguageChanges {
-		if status := choose(tags[i%3]); status != http.StatusSeeOther {
-			t.Fatalf("change %d: %d", i, status)
-		}
-		p.time = p.time.Add(time.Second)
-	}
-	before := len(p.audited())
-	for range 3 {
-		res := p.post("/account/language", "language", "xx")
-		if res.StatusCode != http.StatusTooManyRequests || res.language() != other.Tag || !strings.Contains(res.errorAt("language"), "ｃｈｏｏｓｅ Ｅｎｇｌｉｓｈ") {
-			t.Errorf("one more: %d in %q: %s", res.StatusCode, res.language(), res.errorAt("language"))
-		}
-	}
-	if got := len(p.audited()); got != before {
-		t.Errorf("%d entries in the audit log for what was not done", got-before)
-	}
-	// Whoever cannot read the language that he has got gets out of it.
-	for _, tag := range []string{"en", "", "en", ""} {
-		if status := choose(tag); status != http.StatusSeeOther {
-			t.Errorf("back to %q: %d", tag, status)
-		}
-	}
-	if status := choose(other.Tag); status != http.StatusTooManyRequests {
-		t.Errorf("into another one after that: %d", status)
-	}
-	mine := p.cookie
-	p.account("bob")
-	p.signIn()
-	if status := choose(other.Tag); status != http.StatusSeeOther {
-		t.Errorf("another account: %d", status)
-	}
-	p.cookie, p.time = mine, first.Add(languageChangePeriod+5*time.Second) // the ways back count as well
-	if status := choose(other.Tag); status != http.StatusSeeOther {
-		t.Errorf("ten minutes after the first ones: %d", status)
-	}
-}
-
-// Requests at the same time do not get past the limit, and neither does a script that only goes back and forth between the ways out.
-func TestTheLimitOfTheLanguage(t *testing.T) {
-	var c languageChanges
-	now := time.Now()
-	take := func(tag string, times int) int {
-		var all sync.WaitGroup
-		var ok atomic.Int64
-		for range times {
-			all.Go(func() {
-				if _, is := c.begin(1, tag, now); is {
-					ok.Add(1)
-				}
-			})
-		}
-		all.Wait()
-		return int(ok.Load())
-	}
-	if got := take("pl", 2*maxLanguageChanges); got != maxLanguageChanges {
-		t.Errorf("%d changes, want %d", got, maxLanguageChanges)
-	}
-	if got := take("en", maxLanguageReturns) + take("", maxLanguageReturns); got != maxLanguageReturns-maxLanguageChanges {
-		t.Errorf("%d ways back, want %d", got, maxLanguageReturns-maxLanguageChanges)
-	}
-}
-
-// Only what was stored counts.
-func TestAChangeOfTheLanguageThatFails(t *testing.T) {
-	p, other := inTwoLanguages(t)
-	p.now = func() time.Time { return p.time }
-	send := func(ctx context.Context, tag string) int {
-		r := httptest.NewRequestWithContext(ctx, "POST", "/account/language", strings.NewReader(url.Values{"language": {tag}}.Encode()))
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		r.AddCookie(p.cookie)
-		w := httptest.NewRecorder()
-		p.ServeHTTP(w, r)
-		return w.Code
-	}
-	session := p.session()
-	broken, err := store.Open(filepath.Join(t.TempDir(), "panel.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	broken.Close()
-	usual := p.Auth
-	for range 3 {
-		// The session is known, and then nothing can be stored.
-		r := httptest.NewRequestWithContext(t.Context(), "POST", "/account/language", nil)
-		r.PostForm = url.Values{"language": {other.Tag}}
-		r = r.WithContext(context.WithValue(r.Context(), visitKey{}, &visit{session: session, spoken: p.languages[0].ready()}))
-		p.Auth = auth.NewWeak(broken, p.now, rand.Reader)
-		if err := p.changeLanguage(httptest.NewRecorder(), r); err == nil {
-			t.Fatal("it was stored in a database that is closed")
-		}
-	}
-	p.Auth = usual
-	if left := len(p.languageChanges.times[session.UserID]); left != 0 {
-		t.Errorf("%d changes count that were not stored", left)
-	}
-
-	codes := make([]int, 20)
-	var all sync.WaitGroup
-	for i := range codes {
-		all.Go(func() { codes[i] = send(t.Context(), other.Tag) })
-	}
-	all.Wait()
-	stored := 0
-	for _, entry := range p.audited() {
-		if strings.Contains(entry, "account.language") {
-			stored++
-		}
-	}
-	if stored < 1 || stored > len(codes) || len(p.languageChanges.times[session.UserID]) != stored {
-		t.Errorf("%d were stored at the same time, and %d count: %v", stored, len(p.languageChanges.times[session.UserID]), codes)
 	}
 }
 
