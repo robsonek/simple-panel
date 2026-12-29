@@ -148,15 +148,25 @@ type BackupRestored struct {
 
 // BackupPlace is a repository. The times are zero if there was none yet.
 type BackupPlace struct {
-	Name        string
-	Address     string    // where it is, without any secret; "" if that is not known
-	LastRun     time.Time // of everything
-	LastSuccess time.Time // the last run in which everything was saved
-	Error       string    // why the last run was no success
-	Checked     time.Time
-	CheckError  string // what the last check found
-	ExpiryError string // why no old backup was deleted in the last run
-	KeepsAll    bool   // this server never deletes anything there
+	Name    string
+	Address string // where it is, without any secret; "" if that is not known
+	// Since is when this server began to use the place, or zero if that was not recorded.
+	Since   time.Time `json:",omitzero"`
+	LastRun time.Time // of everything
+	// LastBegan is when that run had begun, or zero if that was not recorded. A site whose last backup is older was left out,
+	// because something else was at work with it.
+	LastBegan time.Time `json:",omitzero"`
+	// CutOff is when a later run had begun that has not come to its end, for example because the server was restarted. It is
+	// zero while one goes on.
+	CutOff time.Time `json:",omitzero"`
+	// CutOffUnknown: nobody can tell whether such a run goes on.
+	CutOffUnknown bool      `json:",omitempty"`
+	LastSuccess   time.Time // the last run in which everything was saved
+	Error         string    // why the last run was no success
+	Checked       time.Time
+	CheckError    string // what the last check found
+	ExpiryError   string // why no old backup was deleted in the last run
+	KeepsAll      bool   // this server never deletes anything there
 	// Keep says which backups stay there. It means nothing if KeepsAll or AsksRetention is set.
 	Keep BackupKeep
 	// AsksRetention: nothing expires there until root says for how long to keep backups.

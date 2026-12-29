@@ -280,9 +280,6 @@ func opensTarget(before, after api.SiteSpec) texts.Text {
 	return texts.Of("sites_network.application_at", "target", after.Proxy)
 }
 
-// websites is what every closed site reaches at the ports 80 and 443 of this server: over TCP, at each of its addresses.
-const websites = "the websites on this server (not over HTTP/3)"
-
 // withoutPort says what a closed site reaches at a port of this server without an exception, and what an exception adds to
 // that, which is for TCP and UDP and for each address of this server. added is nil if that is everything or nothing.
 func withoutPort(spec api.SiteSpec, port ident.Port) (stays, added texts.Text) {
