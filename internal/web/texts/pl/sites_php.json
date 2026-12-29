@@ -10,7 +10,7 @@
   "change_version": "wersję, na zakładce Ustawienia",
 
   "now": "Na serwerze",
-  "in_force": "Zastosowane",
+  "in_force": "Obowiązują",
   "now_in_force": "PHP tej witryny działa z ustawieniami, które są tutaj zapisane.",
   "waits": "Jeszcze nie",
   "now_waits": "Operacja tej witryny jeszcze się nie zakończyła. Zapisane ustawienia zaczną obowiązywać dopiero potem.",
