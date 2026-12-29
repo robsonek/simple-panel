@@ -1,0 +1,33 @@
+{
+  "all": "Wszystkie programy tej witryny",
+  "title": "Program {name}",
+  "title_unlisted": "Program {name}, tylko na serwerze",
+  "not_deleted": "Miał zostać usunięty, ale to się nie udało, więc może nadal działać. Usuń go ponownie.",
+  "unlisted": "Panel nie ma tego programu na liście, na przykład dlatego, że panel zainstalowano od nowa. Przejmij go poniżej, aby zmieniać go tutaj, albo go usuń.",
+  "differs_form": "Ustawienia poniżej są z serwera i zapisanie ich zachowuje. Przycisk **Zastosuj ponownie wszystkie programy** przywraca te z panelu.",
+  "restart": "Uruchom ponownie",
+  "output": "Co wypisał program",
+  "output_file": "Najnowszy wiersz jest na końcu. Serwer trzyma ostatnie 10–20 MB w `{file}`. Użytkownik tej witryny może to przeczytać przez [SFTP](ssh).",
+  "output_unknown": "Nie udało się tego odczytać.",
+  "output_none": "Nic, bo tego programu nie ma na serwerze.",
+  "change": "Zmień",
+  "change_title": "Zmiana ustawień",
+  "settings": "Ustawienia",
+  "settings_on": {
+    "one": "Włączony, ma {n} minutę na dokończenie pracy",
+    "few": "Włączony, ma {n} minuty na dokończenie pracy",
+    "many": "Włączony, ma {n} minut na dokończenie pracy",
+    "other": "Włączony, ma {n} minuty na dokończenie pracy"
+  },
+  "settings_off": {
+    "one": "Wyłączony, ma {n} minutę na dokończenie pracy",
+    "few": "Wyłączony, ma {n} minuty na dokończenie pracy",
+    "many": "Wyłączony, ma {n} minut na dokończenie pracy",
+    "other": "Wyłączony, ma {n} minuty na dokończenie pracy"
+  },
+  "take_over": "Przejmij",
+  "save": "Zapisz",
+  "save_hint": "Jeśli to uruchamia polecenie, które teraz nie działa, następny krok potwierdza się kodem.",
+  "delete": "Usuń",
+  "delete_what": "Razem z logiem"
+}

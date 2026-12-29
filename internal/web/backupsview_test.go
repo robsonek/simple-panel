@@ -363,7 +363,7 @@ func placeTroubles() []placeTrouble {
 		{"nothing expires", "expiry", func(at *api.BackupPlace) { at.ExpiryError = "the clock" }, "Old ones stay", "The reason: the clock.", ""},
 		{"nobody has said for how long", "expiry", func(at *api.BackupPlace) { at.AsksRetention = true }, "Old ones stay", "Not said yet", ""},
 		{"a clock that was ahead", "clock", func(at *api.BackupPlace) { at.Since = now.Add(hour) }, "Time not certain", "A time there is in the future", ""},
-		{"nothing recorded about the site", "site", func(at *api.BackupPlace) { at.Sites = nil }, "Not all sites yet", "Nothing recorded there since it was created or brought back: a.example.", ""},
+		{"nothing recorded about the site", "site", func(at *api.BackupPlace) { at.Sites = nil }, "Not all sites yet", "No backup recorded there since it was created or brought back: a.example.", ""},
 		{"the site has failed", "site", func(at *api.BackupPlace) { at.Sites[0].Error = "a table" }, "Not complete", "", "a table."},
 		{"the site lacks a database", "site", func(at *api.BackupPlace) { at.Sites[0].Error, at.Sites[0].Lacks = "shop is gone", []string{"shop"} }, "Not complete", "", "shop is gone."},
 		{"the site is old", "site", func(at *api.BackupPlace) {
@@ -565,9 +565,9 @@ func mustSite(t *testing.T, p *panel, name string) *store.Site {
 	return site
 }
 
-// "Nothing recorded there" is about sites that a backup will have. Others have pages that say how they are.
+// "No backup recorded there" is about sites that a backup will have. Others have pages that say how they are.
 func TestSitesThatNoBackupWillHaveAreNotAwaited(t *testing.T) {
-	const waits = "Nothing recorded there since"
+	const waits = "No backup recorded there since"
 	p := calmBackups(t)
 	site := p.activeSite("b.example")
 	wantText(t, "a new one", p.get("/backups"), waits+" it was created or brought back: b.example.", "Not all sites yet")

@@ -256,7 +256,7 @@ func TestAddingAPasskeyNeedsThePasswordAndACode(t *testing.T) {
 	p := signedIn(t)
 	p.at(panelHost)
 	b := &passkeytest.Browser{Origin: panelOrigin}
-	wantText(t, "account", p.get("/account"), "So this takes both, and no other passkey for them.")
+	wantText(t, "account", p.get("/account"), "So this takes your password and a code. Another passkey does not replace them.")
 	for name, fields := range map[string][]string{
 		"nothing": {}, "no password": {"code", p.code()}, "a wrong code": {"current", p.password, "code", "000000"}, "no code": {"current", p.password},
 	} {

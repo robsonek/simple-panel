@@ -23,7 +23,7 @@ A small hosting control panel for **Debian 13**. It turns a clean server into on
 
 Packages come from the projects themselves: PHP from [Sury](https://deb.sury.org), nginx from [nginx.org](https://nginx.org), MariaDB from [mariadb.org](https://mariadb.org), Redis from [packages.redis.io](https://packages.redis.io) once a site wants it, the rest from Debian. Security updates are installed automatically and do not wait for a release of the panel.
 
-It does **not** do mail, DNS, a file manager, phpMyAdmin or accounts for customers. Everybody who can log in to the panel is an administrator of the whole server. The panel is in English only.
+It does **not** do mail, DNS, a file manager, phpMyAdmin or accounts for customers. Everybody who can log in to the panel is an administrator of the whole server. The panel and its documentation are in English and Polish.
 
 ## Installation
 

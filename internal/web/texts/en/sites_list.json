@@ -22,6 +22,6 @@
   "add_first": "Add the first site",
   "unlisted": {
     "one": "The server also has a site that the panel does not know. It goes on as before. The panel usually takes over such a site by itself, unless a job is still running, its last change was interrupted, or another site has one of its names. Load this page again once all jobs have ended. If it is still here, add a site with the same domain: the panel says what that changes before it does it.",
-    "other": "The server also has sites that the panel does not know. They go on as before. The panel usually takes over such a site by itself, unless a job is still running, its last change was interrupted, or another site has one of its names. Load this page again once all jobs have ended. If it is still here, add a site with the same domain: the panel says what that changes before it does it."
+    "other": "The server also has sites that the panel does not know. They go on as before. The panel usually takes over such a site by itself, unless a job is still running, its last change was interrupted, or another site has one of its names. Load this page again once all jobs have ended. If one of them is still here, add a site with its domain: the panel says what that changes before it does it."
   }
 }

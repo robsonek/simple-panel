@@ -640,7 +640,7 @@ func TestTheNetworkOfAProxySite(t *testing.T) {
 	for target, own := range map[string]bool{"http://127.0.0.1:3000": true, "http://localhost:3000": true, "https://[2001:db8::7]:8443": true, "https://app.example.net": false, "http://[64:ff9b::a00:5]:80": false} {
 		p := newNetworkPanel(t, "kind", "proxy", "proxy", target)
 		waiting := p.panel.get(p.path).text() // before the list is there
-		if strings.Contains(waiting, "The site keeps the internet, its databases, the websites on this server and the application behind it.") != own {
+		if strings.Contains(waiting, "The site keeps the internet, its databases, the websites on this server and the application behind the site.") != own {
 			t.Errorf("%s: while the form loads, it says that the site keeps its application: %t: %s", target, !own, waiting)
 		}
 		question := p.change(p.get(p.path), p.path+"/close")
@@ -648,12 +648,12 @@ func TestTheNetworkOfAProxySite(t *testing.T) {
 		p.done()
 		page := p.get(p.path)
 		application := p.site().Spec.Proxy.String()
-		if strings.Contains(question.text(), "the application behind it at "+target) != own || strings.Contains(page.text(), "the websites on this server and the application behind it.") != own {
+		if strings.Contains(question.text(), "the application behind the site at "+target) != own || strings.Contains(page.text(), "the websites on this server and the application behind the site.") != own {
 			t.Errorf("%s: it says that it reaches its application: %t: %s\n%s", target, !own, question.text(), page.text())
 		}
-		wantText(t, target, question, "Not restricted: the application behind it, at "+application+". It is no part of the site, and nothing here restricts it.")
-		wantText(t, target, page, "The application behind the site, at "+application+", is not closed. This is only about SSH sessions and cron jobs of the site.")
-		if n := strings.Count(page.text(), "is not closed."); n != 1 {
+		wantText(t, target, question, "Not restricted: the application behind the site, at "+application+". It is no part of the site, and nothing here restricts it.")
+		wantText(t, target, page, "The application behind the site, at "+application+", is not restricted. This is only about SSH sessions and cron jobs of the site.")
+		if n := strings.Count(page.text(), "is not restricted."); n != 1 {
 			t.Errorf("%s: it is said %d times: %s", target, n, page.text())
 		}
 	}
@@ -715,13 +715,13 @@ func TestWhatASiteReachesWithoutAnException(t *testing.T) {
 		{"", "443", "Goes on without an exception: the websites on this server, over TCP.", "Not needed for: the websites on this server, over TCP. The site reaches that without an exception. What is new: UDP at this port, which HTTP/3 uses."},
 		{"", "80", "Goes on without an exception: the websites on this server, over TCP.", "What is new: UDP at this port."},
 		{"", "3000", ends, ""},
-		{"http://127.0.0.1:3000", "3000", "Goes on without an exception: the application behind it, over TCP at http://127.0.0.1:3000.", "Not needed for: the application behind it, over TCP at http://127.0.0.1:3000. The site reaches that without an exception. What is new: the other addresses of this server at this port, and UDP."},
+		{"http://127.0.0.1:3000", "3000", "Goes on without an exception: the application behind the site, over TCP at http://127.0.0.1:3000.", "Not needed for: the application behind the site, over TCP at http://127.0.0.1:3000. The site reaches that without an exception. What is new: the other addresses of this server at this port, and UDP."},
 		{"http://127.0.0.1:3000", "3001", ends, ""},
-		{"http://10.0.0.5:8080", "10.0.0.5/32 8080", "Goes on without an exception: the application behind it, over TCP at http://10.0.0.5:8080.", "What is new: UDP at this port."},
+		{"http://10.0.0.5:8080", "10.0.0.5/32 8080", "Goes on without an exception: the application behind the site, over TCP at http://10.0.0.5:8080.", "What is new: UDP at this port."},
 		{"http://10.0.0.5:8080", "8080", ends, ""},
 		{"", "10.0.0.5/32 53", nothing + "name servers.", ""},
 		{"", "10.0.0.0/8", "Goes on without an exception: name servers at port 53.", "Not needed for: name servers at port 53. The site reaches that without an exception. What is new: everything else there."},
-		{"http://10.0.0.5:8080", "10.0.0.0/8 8080", "the application behind it, over TCP at http://10.0.0.5:8080.", "What is new: UDP at this port, and the other addresses in this network."},
+		{"http://10.0.0.5:8080", "10.0.0.0/8 8080", "the application behind the site, over TCP at http://10.0.0.5:8080.", "What is new: UDP at this port, and the other addresses in this network."},
 		{"", "100.64.0.0/10", "", "Stays closed as well: 100.100.100.200, because clouds hand out the secrets of a server there."},
 	} {
 		fields := []string{"kind", "static"}
@@ -971,14 +971,14 @@ func TestATargetThatTheServerDoesNotHaveNeedsACode(t *testing.T) {
 			}
 			continue
 		}
-		application := "the application behind it, at " + p.site().Spec.Proxy.String()
-		named := "allow: the application behind it, at " + p.site().Spec.Proxy.String() + tt.asks + "."
+		application := "the application behind the site, at " + p.site().Spec.Proxy.String()
+		named := "allow: the application behind the site, at " + p.site().Spec.Proxy.String() + tt.asks + "."
 		wantText(t, tt.here, res, "The server refuses the site now what the settings of the panel "+named)
 		p.agentHas(func() { p.fails[api.OpSiteList] = errors.New("hang up") })
 		wantText(t, tt.here, p.post(site+"/apply", "version", p.version()), "So it is not known whether the server refuses the site what the settings of the panel allow: ", application)
 		p.agentHas(func() { delete(p.fails, api.OpSiteList) })
 		// Its form asks for a code anyway, and names the target.
-		wantText(t, tt.here, p.change(p.get(site+"/settings"), site+"/settings", "proxy", "http://127.0.0.1:5000"), "are passed on to http://127.0.0.1:5000", "allow: the application behind it, at http://127.0.0.1:5000.")
+		wantText(t, tt.here, p.change(p.get(site+"/settings"), site+"/settings", "proxy", "http://127.0.0.1:5000"), "are passed on to http://127.0.0.1:5000", "allow: the application behind the site, at http://127.0.0.1:5000.")
 
 		p.set(api.NetworkSpec{})
 		p.agentHas(func() { p.applied.Network, p.applied.Proxy = api.NetworkSpec{Closed: true}, &there })
@@ -1210,7 +1210,7 @@ func TestThePlatformOfAzureIsNoException(t *testing.T) {
 // While the server has something else, the tab says so first, and each part says whose settings it is about.
 func TestTheTabWhileTheServerHasOtherSettings(t *testing.T) {
 	const old, wanted = "http://127.0.0.1:3000", "http://127.0.0.1:4000"
-	const now, restricted = "Closed This site reaches the internet, its databases, the websites on this server and the application behind it. There are no exceptions.", "The application behind the site, at " + old + ", is not closed."
+	const now, restricted = "Closed This site reaches the internet, its databases, the websites on this server and the application behind the site. There are no exceptions.", "The application behind the site, at " + old + ", is not restricted."
 	const differs = "On the server: closed, without exceptions; the application behind the site is at " + old + ". In the panel: closed, without exceptions; the application behind the site is at " + wanted + "."
 	p := newNetworkPanel(t, "kind", "proxy", "proxy", old)
 	p.set(api.NetworkSpec{Closed: true})
@@ -1241,8 +1241,8 @@ func TestTheTabWhileTheServerHasOtherSettings(t *testing.T) {
 	p.request(func(spec *api.SiteSpec) { spec.Network = api.NetworkSpec{} })
 	p.finish(store.JobFailed, "nginx says no")
 	page := p.get(p.path)
-	wantText(t, "open", page, "This site reaches everything", "The site keeps the internet, its databases, the websites on this server and the application behind it. Since 13 Dec 2026, 10:01 UTC , it has also used this, which stops: The list also has what an intruder tries. What the site needs, you can allow later. Port 3000 of this server Nobody seen there today Port 4000 of this server Nobody seen there today Of this, a closed network allows only the application behind the site, at "+wanted+" over TCP.", "The application behind the site, at "+wanted+", is not closed.")
-	wantText(t, "closing", p.change(page, p.path+"/close"), "name servers, and the application behind it at "+wanted+".", "Reached lately and refused from then on: port 3000 of this server. Of port 4000 of this server, a closed network allows only", "Replaced: the application behind it at "+old+",")
+	wantText(t, "open", page, "This site reaches everything", "The site keeps the internet, its databases, the websites on this server and the application behind the site. Since 13 Dec 2026, 10:01 UTC , it has also used this, which stops: The list also has what an intruder tries. What the site needs, you can allow later. Port 3000 of this server Nobody seen there today Port 4000 of this server Nobody seen there today Of this, a closed network allows only the application behind the site, at "+wanted+" over TCP.", "The application behind the site, at "+wanted+", is not restricted.")
+	wantText(t, "closing", p.change(page, p.path+"/close"), "name servers, and the application behind the site at "+wanted+".", "Reached lately and refused from then on: port 3000 of this server. Of port 4000 of this server, a closed network allows only", "Replaced: the application behind the site at "+old+",")
 
 	// While the network is about to be opened, nothing advises to close it first.
 	p.agentHas(func() {
@@ -1310,10 +1310,10 @@ func TestAnApplicationIsOnlyCertainlyHereAtALoopbackAddress(t *testing.T) {
 		lost     bool
 		withPort string // what an exception for this port does not add, see withoutPort
 	}{
-		{"http://127.0.0.1:3000", part + "http://127.0.0.1:3000, over TCP.", false, "the application behind it, over TCP at http://127.0.0.1:3000"},
-		{"http://[::1]:3000", part + "http://[::1]:3000, over TCP.", false, "the application behind it, over TCP at http://[::1]:3000"},
-		{"http://localhost:3000", part + "http://localhost:3000, over TCP.", false, "the application behind it, over TCP at http://localhost:3000"},
-		{"http://0.0.0.0:3000", part + "http://0.0.0.0:3000, over TCP.", false, "the application behind it, over TCP at http://0.0.0.0:3000"},
+		{"http://127.0.0.1:3000", part + "http://127.0.0.1:3000, over TCP.", false, "the application behind the site, over TCP at http://127.0.0.1:3000"},
+		{"http://[::1]:3000", part + "http://[::1]:3000, over TCP.", false, "the application behind the site, over TCP at http://[::1]:3000"},
+		{"http://localhost:3000", part + "http://localhost:3000, over TCP.", false, "the application behind the site, over TCP at http://localhost:3000"},
+		{"http://0.0.0.0:3000", part + "http://0.0.0.0:3000, over TCP.", false, "the application behind the site, over TCP at http://0.0.0.0:3000"},
 		{"http://10.0.0.5:3000", unless + "10.0.0.5 is this server itself: then it allows the application behind the site there, over TCP.", true, ""}, // in a private network, its own or not
 		{"http://203.0.113.7:3000", unless + "203.0.113.7 is this server itself: then", true, ""},
 		{"http://app.example.net:3000", "", true, ""}, // no rule is made for a name
@@ -1385,7 +1385,7 @@ func TestQuestionsNameWhatElseTheJobChanges(t *testing.T) {
 	}{
 		"nothing else": {func(*networkPanel) {}, nil, "Changed as well"},
 		"another application": {func(p *networkPanel) { p.applied.Proxy = target(t, old) },
-			[]string{all, "Replaced: the application behind it at " + old + ", which gets the requests now.", "are passed on to " + sent + "."}, "Forgotten: what the server"},
+			[]string{all, "Replaced: the application behind the site at " + old + ", which gets the requests at present.", "are passed on to " + sent + "."}, "Forgotten: what the server"},
 		"PHP": {func(p *networkPanel) { p.applied.Kind, p.applied.Proxy, p.applied.PHP = api.KindPHP, nil, &php },
 			[]string{all, "It becomes Reverse proxy instead of PHP application.", "are passed on to " + sent + "."}, "Replaced:"},
 		"disabled":                 {func(p *networkPanel) { p.applied.Enabled = false }, []string{all, "It is enabled: visitors reach it again"}, others},
@@ -1444,7 +1444,7 @@ func TestTheStateOfTheFirstException(t *testing.T) {
 	proxy := newNetworkPanel(t, "kind", "proxy", "proxy", "http://127.0.0.1:3000")
 	proxy.set(api.NetworkSpec{Closed: true})
 	proxy.requestNetwork(closedExcept([]string{"25"}))
-	wantText(t, "a proxy site", proxy.get(proxy.path), "Closed This site reaches the internet, its databases, the websites on this server and the application behind it. The server does not have these exceptions yet: Port 25")
+	wantText(t, "a proxy site", proxy.get(proxy.path), "Closed This site reaches the internet, its databases, the websites on this server and the application behind the site. The server does not have these exceptions yet: Port 25")
 	p.openedElsewhere(api.NetworkSpec{Closed: true})
 	wantText(t, "open in the panel", p.get(p.path), "the websites on this server. There are no exceptions. Close the network")
 }

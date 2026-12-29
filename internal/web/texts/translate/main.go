@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
@@ -94,7 +95,7 @@ func note(dir, tag string, names []string, out io.Writer) error {
 			return fmt.Errorf("nothing was noted, because %s has no text or file %q", tag, name)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, tag, "translated.json"), notes, 0o644); err != nil {
+	if err := write(filepath.Join(dir, tag), "translated.json", notes); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "Texts noted as translated from the English files as they are here now: %d\n", count)
@@ -125,6 +126,19 @@ func englishOf(dir, key string) (string, error) {
 	return string(page[name]), nil
 }
 
+// write replaces a file as a whole or not at all, so that a full disk or an interruption loses nothing that was in it.
+func write(dir, name string, content []byte) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := sysrun.WriteIn(root, name, content, 0o644, -1, -1); err != nil {
+		return fmt.Errorf("write %s: %w", filepath.Join(dir, name), err)
+	}
+	return nil
+}
+
 // begin makes the directory of a language with the only file that has to be complete.
 func begin(dir, tag string, forms []string, out io.Writer) error {
 	english, err := os.ReadFile(filepath.Join(dir, "en", "language.json"))
@@ -135,11 +149,10 @@ func begin(dir, tag string, forms []string, out io.Writer) error {
 	if err := os.MkdirAll(filepath.Join(dir, tag), 0o755); err != nil {
 		return err
 	}
-	file := filepath.Join(dir, tag, "language.json")
-	if err := os.WriteFile(file, []byte(own), 0o644); err != nil {
+	if err := write(filepath.Join(dir, tag), "language.json", []byte(own)); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "Made %s. It has the English words: change its name, the months, the forms of a date and the rest.\n", file)
+	fmt.Fprintf(out, "Made %s. It has the English words: change its name, the months, the forms of a date and the rest.\n", filepath.Join(dir, tag, "language.json"))
 	fmt.Fprintf(out, "Then translate the other files of %s one by one, under the same names. A text with a number has the forms %s.\n",
 		filepath.Join(dir, "en"), strings.Join(forms, ", "))
 	fmt.Fprintln(out, "How to do that is in docs/translating.md.")

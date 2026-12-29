@@ -394,10 +394,10 @@ func TestWhatASiteIsOnceItIsEnabled(t *testing.T) {
 		network api.NetworkSpec
 		says    []string
 	}{
-		"PHP": {[]string{"kind", "php", "public_dir", "web"}, api.NetworkSpec{Closed: true}, []string{"What it is then: PHP application. Its visitors see what is in /var/www/a.example/web.", "Its names then: a.example and www.a.example."}},
+		"PHP": {[]string{"kind", "php", "public_dir", "web"}, api.NetworkSpec{Closed: true}, []string{"What the site is once it is enabled: PHP application. Its visitors see what is in /var/www/a.example/web.", "Its names once it is enabled: a.example and www.a.example."}},
 		"a proxy with an open network": {[]string{"kind", "proxy", "proxy", "http://127.0.0.1:3000"}, api.NetworkSpec{},
-			[]string{"are passed on to http://127.0.0.1:3000", "Its names then: a.example and www.a.example.", "it reaches everything on this server and in its private networks then"}},
-		"exceptions": {[]string{"kind", "static"}, closedExcept([]string{"25"}), []string{"What it is then: Static files.", "it also reaches port 25 of this server then."}},
+			[]string{"are passed on to http://127.0.0.1:3000", "Its names once it is enabled: a.example and www.a.example.", "it reaches everything on this server and in its private networks then"}},
+		"exceptions": {[]string{"kind", "static"}, closedExcept([]string{"25"}), []string{"What the site is once it is enabled: Static files.", "it also reaches port 25 of this server then."}},
 	} {
 		p := newNetworkPanel(t, tt.fields...)
 		p.set(tt.network)
@@ -420,7 +420,7 @@ func TestWhatASiteIsOnceItIsEnabled(t *testing.T) {
 		}
 		p.done()
 		p.agentHas(func() { p.applied.Enabled, p.applied.Network = false, api.NetworkSpec{Closed: true} })
-		if again := p.post(sitePath(p.site())+"/apply", "version", p.version()); !again.inputs().Has(codeField) || !strings.Contains(again.text(), "Its names then: a.example and www.a.example.") {
+		if again := p.post(sitePath(p.site())+"/apply", "version", p.version()); !again.inputs().Has(codeField) || !strings.Contains(again.text(), "Its names once it is enabled: a.example and www.a.example.") {
 			t.Errorf("%s, off on the server: %s", name, again.text())
 		}
 		p.agentHas(func() { p.applied.Network = tt.network })
@@ -473,7 +473,7 @@ func TestAnApplicationThatTheServerKeepsClosed(t *testing.T) {
 	p.agentHas(func() { p.applied.Network.NoTarget = true })
 	wantText(t, "the tab", p.get(p.path), "On the server: closed, without exceptions; the site itself does not reach its application.", "In the panel: closed, without exceptions.", "While the site is off, a change under Settings")
 	question := p.panel.change(p.panel.get(settings), settings, "enabled", "on")
-	wantText(t, "enabled", question, "The server refuses the site now what the settings of the panel allow: the application behind it, at http://127.0.0.1:3000.", "enter a new code")
+	wantText(t, "enabled", question, "The server refuses the site now what the settings of the panel allow: the application behind the site, at http://127.0.0.1:3000.", "enter a new code")
 }
 
 // The server can have another version of PHP than the panel: then each form about the network brings that of the panel as well,
@@ -691,7 +691,7 @@ func TestTheWayToTheDeletion(t *testing.T) {
 
 // The question before a deletion names all that is lost, and what cannot be told is said to go if it is there.
 func TestTheQuestionBeforeADeletionNamesEverything(t *testing.T) {
-	const has = "This deletes the site shop.example with all files in /var/www/shop.example, its logs, its system user and its database shop with its user. It has 1 cron job and 1 SSH key, which go as well, and so do its certificates."
+	const has = "This deletes the site shop.example with all files in /var/www/shop.example, its logs, its system user and its database shop with its user. With it go 1 cron job and 1 SSH key, and its certificates."
 	const redis, programs = "Its Redis goes with all of its data, which is in no backup.", "Its programs go as well, and what they do not finish within 30 seconds is cut off."
 	const any = "Any cron jobs, programs, SSH keys, Redis and certificates that it has go as well. You cannot get the key of a certificate that you have uploaded back from the panel."
 	for name, tt := range map[string]struct {
@@ -699,9 +699,9 @@ func TestTheQuestionBeforeADeletionNamesEverything(t *testing.T) {
 		says   string
 	}{
 		"as usual":     {func(*calmSite) {}, has + " " + redis + " " + programs + " A last backup is made first."},
-		"uploaded":     {func(p *calmSite) { p.tls.Uploaded = p.tls.Certificate }, has + " One of them is the certificate that you have uploaded: you cannot get it or its key back from the panel. " + redis},
+		"uploaded":     {func(p *calmSite) { p.tls.Uploaded = p.tls.Certificate }, has + " One of its certificates is the one that you have uploaded: you cannot get that or its key back from the panel. " + redis},
 		"not told":     {func(p *calmSite) { p.silence[api.OpCronStatus] = rpc.Failed("no", nil) }, "with its user. " + any + " A last backup is made first."},
-		"no lists":     {func(p *calmSite) { p.silence[api.OpDBList] = rpc.Failed("no", nil) }, "its logs and its system user. Any databases it has are deleted too, but they cannot be listed right now. It has 1 cron job"},
+		"no lists":     {func(p *calmSite) { p.silence[api.OpDBList] = rpc.Failed("no", nil) }, "its logs and its system user. Any databases it has are deleted too, but they cannot be listed right now. With it go 1 cron job"},
 		"backups gone": {func(p *calmSite) { p.silence[api.OpBackupList] = rpc.Failed("no", nil) }, "How long that backup is kept is not known right now."},
 	} {
 		p := newCalmSite(t)

@@ -117,7 +117,7 @@ func TestTheFirewallIsOnlyCalmWithoutADoubt(t *testing.T) {
 	}
 	check("no answer", "State Not known Your ports", func(p *firewallPanel) { p.state, p.stateErr = api.FirewallStatus{}, errors.New("no") })
 	check("a change waits", "A change is not on the server yet.", func(p *firewallPanel) { p.add("port", "3001") })
-	check("a change has failed", "The last change has not succeeded.", func(p *firewallPanel) { p.add("port", "3001"); p.finish(store.JobFailed, "no") })
+	check("a change has failed", "The last change failed or was interrupted.", func(p *firewallPanel) { p.add("port", "3001"); p.finish(store.JobFailed, "no") })
 	check("the server itself uses a port of the list", "3000/tcp Not needed Everybody on the internet , node listens This server itself uses the port now (SSH), so it needs no rule here. Delete it: the port stays as it is.",
 		func(p *firewallPanel) { p.state.Fixed[0].Port = "3000" })
 
@@ -163,7 +163,7 @@ func TestWithoutAFirewallNoPortSeemsClosed(t *testing.T) {
 
 // Whoever closes a port reads before that whether it is closed then, who needs it, and that he can lock himself out.
 func TestTheQuestionBeforeAPortIsClosed(t *testing.T) {
-	const lockout = "Whoever gets in only by a rule that goes cannot connect any more. Whoever is connected already can go on until that connection ends. If that is your only way to the server, for example over a VPN, you lock yourself out."
+	const lockout = "Whoever gets in only by a rule that goes cannot connect any more. Whoever is connected already can go on until that connection ends. If such a rule is your only way to the server, for example over a VPN, you lock yourself out."
 	const closes, deletes = "This closes port 3000/tcp to everybody.", "This deletes the rule of the panel that opens port 3000/tcp to everybody."
 	range3000 := serverRule(t, "ufw allow 2990:3010/tcp", false)
 	for name, tt := range map[string]struct {
@@ -178,10 +178,10 @@ func TestTheQuestionBeforeAPortIsClosed(t *testing.T) {
 			[]string{deletes + " This server has no firewall, so everybody reaches the port", "It is not known whether anything listens"}},
 		"no policy":    {func(p *firewallPanel) { p.state.Incoming = "allow" }, []string{deletes + " The port stays open, because the firewall lets in every connection that no rule is about."}},
 		"used by SSH":  {func(p *firewallPanel) { p.state.Fixed[0].Port = "3000" }, []string{deletes + " The port stays as it is, because this server itself uses it (SSH)."}},
-		"another rule": {func(p *firewallPanel) { p.state.Rules = append(p.state.Rules, range3000) }, []string{deletes + " The port stays open to them, because of another rule: ufw allow 2990:3010/tcp."}},
+		"another rule": {func(p *firewallPanel) { p.state.Rules = append(p.state.Rules, range3000) }, []string{deletes + " The port stays open to those whom this rule is for, because of another rule: ufw allow 2990:3010/tcp."}},
 		"a rule closes it": {func(p *firewallPanel) {
 			p.state.Rules = inOrder(append([]api.FirewallEntry{serverRule(t, "ufw deny 3000", false)}, append(p.state.Rules, range3000)...)...)
-		}, []string{deletes + " Another rule keeps the port closed to them already: ufw deny 3000."}},
+		}, []string{deletes + " Another rule already keeps the port closed to those whom this one is for: ufw deny 3000."}},
 		"gone already": {func(p *firewallPanel) { p.state.Rules = p.state.Rules[1:] }, []string{deletes + " The server does not have it now, so the port stays as it is."}},
 		"another is gone": {func(p *firewallPanel) { p.state.Rules = p.state.Rules[:1] },
 			[]string{closes, lockout, "The server does not have these rules of your list as they should be, and gets them as well: 9100/tcp to 192.0.2.7."}},
@@ -208,7 +208,7 @@ func TestTheQuestionsAboutPortsSayWhatElseTheyChange(t *testing.T) {
 	p.state.Rules = p.state.Rules[:1] // that of port 9100 is gone
 	const opens = "The server does not have these rules of your list as they should be, and gets them as well: 9100/tcp to 192.0.2.7."
 	const lockout = "you lock yourself out."
-	const mayCome = "Rules of your list that the server lacks come with it. Which ones is not known now."
+	const mayCome = "If the server lacks rules of your list, they come with it. Whether it lacks any is not known now."
 	const closes = "An earlier change was to delete these rules, and this does it as well: 3000/tcp to everybody."
 	open := func() response {
 		return p.change(p.get("/firewall"), "/firewall", "port", "3001", "source", "192.0.2.8")

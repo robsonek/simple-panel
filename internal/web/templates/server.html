@@ -7,7 +7,7 @@
 {{template "bars" (args "bars" .Bars "pending" .Pending)}}
 {{range .Jobs -}}
 <div class="alert alert-info notice" role="status">
-  <p class="notice-text mb-0"><strong>{{say (jobTitle .NewJob)}}:</strong> {{text "common.job_goes_on"}}</p>
+  <p class="notice-text mb-0"><strong>{{text "common.label" "what" (jobTitle .NewJob)}}</strong> {{text "common.job_goes_on"}}</p>
   <a class="btn" href="/jobs/{{.ID}}">{{text "common.show_progress"}}<span class="visually-hidden">: {{say (jobTitle .NewJob)}}</span></a>
 </div>
 {{end -}}
@@ -140,7 +140,7 @@
       <li id="email-title">
         {{with index .About "email-title"}}<ul class="rows mb-2">{{template "folded-warnings" .}}</ul>{{end}}
         <details class="fold-row"{{if .EmailError}} open{{end}}>
-          <summary><span class="row-line"><span>{{text "server.email"}}</span> <span class="fact">{{if .Server.EmailUnknown}}{{text "server.not_known"}}{{else}}{{or .Server.Email (text "server.none_yet")}}{{end}}</span> <span class="btn btn-sm">{{text "server.change"}}</span></span></summary>
+          <summary><span class="row-line"><span>{{text "server.email"}}</span> <span class="fact">{{if .Server.EmailUnknown}}{{text "server.not_known"}}{{else}}{{or .Server.Email (text "server.no_address_yet")}}{{end}}</span> <span class="btn btn-sm">{{text "server.change"}}</span></span></summary>
           <form method="post" action="/server/email">
             {{template "field" (args "name" "email" "label" (text "server.email_address") "value" .Email "maxlength" 254 "autocomplete" "email" "error" .EmailError "hint" (text "server.email_hint"))}}
             <button class="btn">{{text "server.change_address"}}</button>

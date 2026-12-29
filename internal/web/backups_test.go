@@ -595,7 +595,7 @@ func TestHowLongBackupsAreKept(t *testing.T) {
 	const beyond = "or longer stays the newest one of each of the last 8 weeks that have one and of the latest month that has one (remote)"
 	wantText(t, "weeks", p.get(tab), "How long they are kept On this server: 14 days Remote: 14 days, then one of each week or month: 8 weeks and 1 month")
 	wantText(t, "weeks", p.databaseQuestion(databases), "as long as that is kept (14 days; f"+beyond+")")
-	wantText(t, "weeks", p.deletion(site), "The backup is kept for 14 days. After that, all earlier backups of a.example are deleted together with it, also those of weeks and months and of a server that was lost.")
+	wantText(t, "weeks", p.deletion(site), "The backup is kept for 14 days. When that time is over, it is deleted together with all earlier backups of a.example, also those of weeks and months and of a server that was lost.")
 
 	p.change(func() { p.list.Places[0].Keep.Days = 7 })
 	wantText(t, "days", p.get("/backups"), "On this server: 7 days Remote: 14 days", until(14), "backup retention --days N")
@@ -624,7 +624,7 @@ func TestDeletionTextsAreTrue(t *testing.T) {
 	site := p.activeSite("a.example")
 	p.list.Snapshots = []api.BackupSnapshot{{Place: api.BackupLocal, ID: snapID, Time: p.time.Add(-time.Hour)}}
 	databases := sitePath(site) + "/databases"
-	wantText(t, "site", p.deletion(site), "A last backup is made first", "If that fails, nothing is deleted", "until the site is stopped, may not be in it", "kept for 14 days", "After that, all earlier backups of a.example are deleted together with it", "Until then, the page Backups can bring the site back")
+	wantText(t, "site", p.deletion(site), "A last backup is made first", "If that fails, nothing is deleted", "until the site is stopped, may not be in it", "kept for 14 days", "When that time is over, it is deleted together with all earlier backups of a.example", "Until then, the page Backups can bring the site back")
 	wantText(t, "database", p.databaseQuestion(databases), "at the last backup of the site, from "+backupTime(p.list.Snapshots[0].Time))
 	for name, page := range map[string]response{"site": p.deletion(site), "database": p.databaseQuestion(databases)} {
 		if text := page.text(); strings.Contains(text, "cannot be undone") {

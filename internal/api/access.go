@@ -196,7 +196,7 @@ func (r Redirect) check(names []ident.Domain) (target string, err error) {
 	case len(r.To) > maxRedirectTo:
 		return "", ident.Rule("the new address is longer than %d characters", maxRedirectTo)
 	case badEncoding.MatchString(r.To):
-		return "", ident.Rule("a % in the new address must have two digits after it, as in %20")
+		return "", ident.Rule("a % in the new address must have two hexadecimal digits after it (0 to 9, A to F), as in %20")
 	}
 	host, target, err := splitTarget(r.To)
 	if err != nil {
