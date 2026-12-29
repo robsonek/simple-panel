@@ -157,8 +157,9 @@ func TestRunScriptStopsWhenAVMIsLeft(t *testing.T) {
 // not come up may be one, so it is not tried again.
 func TestRunScriptStartsAVMOnceMore(t *testing.T) {
 	for said, again := range map[string]bool{
-		"[hostagent] Driver stopped due to error: `exit status 1`": true,
-		"did not receive an event with the \"running\" status":     false,
+		"[hostagent] Driver stopped due to error: `exit status 1`":        true,
+		"panic: listen tcp 127.0.0.1:42721: bind: address already in use": true,
+		"did not receive an event with the \"running\" status":            false,
 	} {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "unstartable"), []byte(said+"\n"), 0o644); err != nil {

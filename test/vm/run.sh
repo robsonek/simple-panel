@@ -410,17 +410,19 @@ test_in() {
 	lima shell --workdir / "$1" sudo /tmp/vm.test -test.v -test.timeout=30m "-test.run=$2"
 }
 
-# start_vm NAME BUILD_DIR starts a VM of a test. If the program that runs it ends with an error at that very moment,
-# nothing of the VM has begun, so that is no fault of the test: Lima looks for a free port and lets go of it again before
-# QEMU takes it, for example. Then it is tried once more, and the report says so. A VM that does not come up is one.
+# start_vm NAME BUILD_DIR starts a VM of a test. Lima looks for free ports for the login and for the DNS, and lets go of
+# them again before it uses them. If a connection of the other VM gets one in between, Lima or QEMU ends at once. Nothing
+# of the VM has begun then, so that is no fault of the test: it is tried once more, and the report says so. A VM that does
+# not come up is one.
 start_vm() {
 	local said
 	said=$(lima start "$1" 2>&1) && echo "$said" && return
+	said="$said
+What Lima has written meanwhile:
+$(tail -n 40 "$lima_home/$1/ha.stderr.log" 2>&1 || true)"
 	echo "$said"
-	echo "What the VM has said:"
-	tail -n 20 "$lima_home/$1/ha.stderr.log"
-	grep -q 'Driver stopped due to error' <<<"$said" || return
-	echo "NOTE: the VM $1 did not start, because its program ended with an error. It was started once more (log: $2/$1.log)." |
+	grep -qE 'Driver stopped due to error|address already in use' <<<"$said" || return
+	echo "NOTE: the VM $1 did not start, because Lima or QEMU ended with an error. It was started once more (log: $2/$1.log)." |
 		tee -a "$2/$1.note"
 	lima stop --force "$1"
 	sleep 5

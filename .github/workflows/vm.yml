@@ -89,6 +89,7 @@ jobs:
         with:
           name: share-${{ matrix.share }}
           path: ${{ runner.temp }}/out
+          overwrite: true # if only the jobs that have failed run again
           retention-days: 14
 
   # A job that ends early leaves tests out, and nobody would notice that one by one.
