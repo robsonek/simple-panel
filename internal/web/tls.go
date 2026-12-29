@@ -214,7 +214,7 @@ type tlsTab struct {
 	Names     []tlsNameRow
 	Orders    bool       // a name is missing, so the agent goes on ordering
 	Stalled   bool       // but it has not looked for longer than it should
-	Done      texts.Text // a moment ago
+	Done      texts.Text // a moment ago, if the site uses the certificate, see wasDone
 	Mode      string
 	Chosen    texts.Text // the mode in the settings, and what the server has if that is another one
 	Modes     []tlsMode
@@ -293,7 +293,16 @@ func (s *server) renderTLS(w http.ResponseWriter, r *http.Request, status int, s
 		tab.Mode = modeOf(site.Spec)
 	}
 	tab.Locked = s.lockReason(r.Context(), site)
-	return s.renderSite(w, r, status, "sites_tls", site, notice, tab)
+	if !tab.InUse() {
+		tab.Done = nil // or it is not known, and the page says it once it is
+	}
+	if err := s.renderSite(w, r, status, "sites_tls", site, notice, tab); err != nil {
+		return err
+	}
+	if tab.Done != nil {
+		s.wasSaid(r)
+	}
+	return nil
 }
 
 func (s *server) siteTLSPage(w http.ResponseWriter, r *http.Request) error {

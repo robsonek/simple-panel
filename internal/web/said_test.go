@@ -1,7 +1,11 @@
 package web
 
 import (
+	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -10,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth/passkeytest"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
@@ -51,7 +56,7 @@ func TestWhatWasDoneIsSaidOnce(t *testing.T) {
 	p.cookie = mine
 	says("another number", p.get(address+"x"), false)
 	says("no number", p.get(path+"?"+saidField+"="), false)
-	if note := p.said.take(strings.TrimPrefix(query, saidField+"="), p.session().ID(), "/sites/1/tls", p.now()); note != nil {
+	if note := p.said.find(strings.TrimPrefix(query, saidField+"="), p.session().ID(), "/sites/1/tls", p.now(), true); note != nil {
 		t.Error("another page says it")
 	}
 	// A link on another site: the browser asks for the page without the session first.
@@ -108,15 +113,99 @@ func TestAnAddressAloneSaysNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	leads := regexp.MustCompile(`http\.Redirect\([^\n]*\?[^\n]*`)
 	for _, file := range files {
 		content, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if found := leads.FindString(string(content)); found != "" && !strings.HasSuffix(file, "_test.go") {
-			t.Errorf("%s: use sayOnce: %s", file, found)
+		if !strings.HasSuffix(file, "_test.go") {
+			for _, found := range leadsWithQuery(t, string(content)) {
+				t.Errorf("%s: use sayOnce: %s", file, found)
+			}
 		}
+	}
+}
+
+// leadsWithQuery returns the functions that redirect and have a string with a query, wherever it stands in them.
+func leadsWithQuery(t *testing.T, content string) (found []string) {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), "", content, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, decl := range file.Decls {
+		f, ok := decl.(*ast.FuncDecl)
+		if !ok {
+			continue
+		}
+		redirects, query := false, ""
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.SelectorExpr:
+				redirects = redirects || n.Sel.Name == "Redirect"
+			case *ast.BasicLit:
+				if n.Kind == token.STRING && regexp.MustCompile(`\?(\w|%|"|`+"`"+`)`).MatchString(n.Value) {
+					query = n.Value
+				}
+			}
+			return true
+		})
+		if redirects && query != "" {
+			found = append(found, f.Name.Name+" "+query)
+		}
+	}
+	return found
+}
+
+func TestARedirectWithAQueryIsFound(t *testing.T) {
+	for code, want := range map[string]int{
+		`func f() { http.Redirect(w, r, "/account?changed", 303) }`:                                    1,
+		"func f() { http.Redirect(\nw,\nr,\n\"/account\" +\n\"?changed\", 303) }":                      1,
+		`func f() { to := fmt.Sprintf("/sites/%d/tls?uploaded=1", id); http.Redirect(w, r, to, 303) }`: 1,
+		`func f() { http.Redirect(w, r, path+"?"+field, 303) }`:                                        1,
+		`func f() { http.Redirect(w, r, "/account", 303) }`:                                            0,
+		`func f() { s.sayOnce(w, r, id, "/account", note) }`:                                           0,
+	} {
+		if found := leadsWithQuery(t, "package x\n"+code); len(found) != want {
+			t.Errorf("%s: %q", code, found)
+		}
+	}
+}
+
+// A page that could not say it, because something has failed or is not known, leaves it for the next time.
+func TestANoteWaitsUntilAPageHasShownIt(t *testing.T) {
+	p := newTLSPanel(t)
+	tab := sitePath(p.staticSite("a.example")) + "/tls"
+	const inUse = "The site uses the new certificate."
+	address := p.said.add(p.session().ID(), tab, texts.Of("sites_tls.new_in_use"), p.now())
+	own := p.certificate(api.TLSCustom, 80*24*time.Hour, "a.example")
+	for what, change := range map[string]func(){
+		"the agent does not answer": func() { p.stateErr = errors.New("x") },
+		"another one is in use": func() {
+			p.state = api.TLSState{Mode: api.TLSCustom, Certificate: p.certificate(api.TLSLetsEncrypt, time.Hour, "a.example"), Uploaded: own}
+		},
+	} {
+		change()
+		if page := p.get(address); page.StatusCode != http.StatusOK || strings.Contains(page.text(), inUse) {
+			t.Errorf("%s: %d %s", what, page.StatusCode, page.text())
+		}
+		p.stateErr = nil
+	}
+	p.state = api.TLSState{Mode: api.TLSCustom, Certificate: own, Uploaded: own}
+	if first, second := p.get(address), p.get(address); !strings.Contains(first.text(), inUse) || strings.Contains(second.text(), inUse) {
+		t.Errorf("the first time: %s\nthe second time: %s", first.text(), second.text())
+	}
+
+	// The page Account, which cannot be made at first. All its notes come in this way.
+	account := p.said.add(p.session().ID(), "/account", texts.Of("account.changed"), p.now())
+	broken := p.pages["account"]
+	delete(p.pages, "account")
+	if page := p.get(account); page.StatusCode != http.StatusInternalServerError {
+		t.Errorf("without its template: %d", page.StatusCode)
+	}
+	p.pages["account"] = broken
+	if first, second := p.get(account), p.get(account); !strings.Contains(first.text(), "Password changed.") || strings.Contains(second.text(), "Password changed.") {
+		t.Errorf("the first time: %s\nthe second time: %s", first.text(), second.text())
 	}
 }
 
@@ -126,7 +215,7 @@ func TestNotesHaveALimit(t *testing.T) {
 	now := time.Now()
 	note := texts.Of("account.changed")
 	for i := range maxSaid {
-		if address := said.add(fmt.Sprint("session ", i), "/account", note, now); address == "/account" {
+		if address := said.add(fmt.Sprint("session ", i/saidPerOwner), "/account", note, now); address == "/account" {
 			t.Fatalf("%d are too many", i)
 		}
 	}
@@ -135,5 +224,29 @@ func TestNotesHaveALimit(t *testing.T) {
 	}
 	if address := said.add("later", "/account", note, now.Add(saidLife)); address == "/account" || len(said.notes) != 1 {
 		t.Errorf("later: %d notes, %s", len(said.notes), address)
+	}
+}
+
+// One session cannot take the notes of the others away, however many it makes.
+func TestASessionOnlyPushesOutItsOwnNotes(t *testing.T) {
+	var said saidOnce
+	now := time.Now()
+	note := texts.Of("account.changed")
+	heard := func(address, session string) bool {
+		_, number, _ := strings.Cut(address, "=")
+		return said.find(number, session, "/account", now, false) != nil
+	}
+	other := said.add("other", "/account", note, now)
+	var mine []string
+	for range 3 * maxSaid {
+		mine = append(mine, said.add("mine", "/account", note, now))
+	}
+	if !heard(other, "other") || len(said.notes) != saidPerOwner+1 {
+		t.Errorf("%d notes, that of the other session is there: %v", len(said.notes), heard(other, "other"))
+	}
+	for i, address := range mine {
+		if want := i >= len(mine)-saidPerOwner; heard(address, "mine") != want {
+			t.Fatalf("note %d of %d is there: %v", i, len(mine), !want)
+		}
 	}
 }

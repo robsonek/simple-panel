@@ -65,7 +65,14 @@ func (s *server) renderAccount(w http.ResponseWriter, r *http.Request, status in
 }
 
 func (s *server) accountPage(w http.ResponseWriter, r *http.Request) error {
-	return s.renderAccount(w, r, http.StatusOK, accountForm{Note: s.wasDone(r)})
+	form := accountForm{Note: s.wasDone(r)}
+	if err := s.renderAccount(w, r, http.StatusOK, form); err != nil {
+		return err
+	}
+	if form.Note != nil {
+		s.wasSaid(r)
+	}
+	return nil
 }
 
 func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
