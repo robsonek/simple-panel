@@ -156,6 +156,24 @@ func TestTheQuestionSaysWhichRunsStop(t *testing.T) {
 			}
 		}
 	}
+	// While another change waits, that one stops them or this one, unless all three are the same.
+	p.cronState.Jobs[0].Overlap = false
+	if res := p.confirmed(p.get(job), job, "overlap", "on"); res.StatusCode != http.StatusSeeOther {
+		t.Fatal(res.StatusCode, res.text())
+	}
+	for _, there := range []bool{false, true} {
+		p.cronState.Jobs[0].Overlap = there
+		for _, wanted := range []string{"-", "on"} {
+			question := ask(wanted)
+			if want := !there || wanted == "-"; strings.Contains(question, stops) != want || strings.Contains(question, goesOn) == want {
+				t.Errorf("a change to overlap waits, the server has %v, wanted %s: %s", there, wanted, question)
+			}
+		}
+	}
+	p.finish(store.JobSucceeded, "")
+	p.confirmed(p.get(job), job, "overlap", "-")
+	p.finish(store.JobSucceeded, "")
+
 	p.cronState.Jobs = nil // then only the list can say it
 	if !strings.Contains(ask("on"), stops) || !strings.Contains(ask("-"), goesOn) {
 		t.Errorf("%s, %s", ask("on"), ask("-"))
