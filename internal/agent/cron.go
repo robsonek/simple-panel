@@ -1288,11 +1288,11 @@ func (a *Agent) parseCronRun(data []byte) *api.CronRun {
 	run.Start, run.End = plausible(run.Start, clockSlack), plausible(run.End, 24*time.Hour)
 	if run.ExitCode < 0 || run.ExitCode > 255 {
 		run.ExitCode = 0
-		run.Error = "the recorded result makes no sense"
+		run.Error = api.CronNoSense
 	}
 	if run.Signal < 0 || run.Signal > 64 {
 		run.Signal = 0
-		run.Error = "the recorded result makes no sense"
+		run.Error = api.CronNoSense
 	}
 	run.Error = tail(run.Error)
 	if len(run.Error) > 200 {
@@ -1314,8 +1314,27 @@ func (a *Agent) cronStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress)
 	if err != nil {
 		return status, err
 	}
+	status.SiteEnabled = &spec.Enabled
 	jobs, err := a.loadCronJobs(spec.User.String())
 	if err != nil {
+		return status, err
+	}
+	shared := []string{cronScript, cronStarter, slicePath(spec.User.String())} // see syncCron
+	if err := a.cronDrift(spec, uid, func(wrong string, err error) error {
+		if file, _, _ := strings.Cut(wrong, " "); slices.Contains(shared, file) {
+			status.Shared = append(status.Shared, wrong)
+		} else if wrong != "" {
+			status.Drift = append(status.Drift, wrong)
+		}
+		return err
+	}); err != nil {
+		return status, err
+	}
+	// Every other change of the table is among these.
+	table := cronTablePath(spec.User.String())
+	if info, err := os.Lstat(a.at(table)); err == nil && len(status.Drift) == 0 && !isCronTime(info.ModTime()) {
+		status.Drift = append(status.Drift, table+" was written, and cron may not have seen that")
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return status, err
 	}
 	problem, states, err := a.jobStates(ctx, spec, uid, jobs)

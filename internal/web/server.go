@@ -152,7 +152,7 @@ func newServer(d Deps) *server {
 	s.handle("GET /sites/{id}/cron", s.siteCronPage)
 	s.handle("POST /sites/{id}/cron", s.createCronJob, destructive("Add the cron job"), prepared(s.prepareNewCronJob))
 	s.handle("GET /sites/{id}/cron/wait", s.waitForList, automatic)
-	s.handle("POST /sites/{id}/cron/apply", s.applyCronJobs)
+	s.handle("POST /sites/{id}/cron/apply", s.applyCronJobs, asks("Apply the cron jobs again"), prepared(s.prepareCronApply))
 	s.handle("GET /sites/{id}/cron/{job}", s.cronJobPage)
 	s.handle("POST /sites/{id}/cron/{job}", s.changeCronJob, destructive("Change the cron job"), prepared(s.prepareCronChange))
 	s.handle("POST /sites/{id}/cron/{job}/enable", s.enableCronJob, destructive("Enable the cron job"), prepared(s.prepareEnabling))
