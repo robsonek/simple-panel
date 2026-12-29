@@ -40,7 +40,7 @@ case "$1 $2" in
 "api --paginate")
 	case $3 in
 	"repos/$(at repo)/actions/runs?head_sha=$(at commit)&per_page=100") jq -r "$(option --jq "$@")" "$dir/github/tests" ;;
-	"repos/$(at repo)/actions/runs/"[0-9]*"/jobs?filter=latest&per_page=100")
+	"repos/$(at repo)/actions/runs/"[0-9]*"/jobs?filter=all&per_page=100")
 		id=${3#*/runs/}
 		jq -r "$(option --jq "$@")" "$dir/github/jobs-${id%%/*}"
 		;;

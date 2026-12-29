@@ -56,17 +56,38 @@ func (g github) tested(commit string, runs ...testRun) {
 	g["tests"] = asJSON(map[string]any{"workflow_runs": runs})
 }
 
-// jobs sets the jobs of a run. After a colon is how one has ended, if not well.
+// jobs sets the jobs of a run that was started once. After a colon is how one has ended, if not well.
 func (g github) jobs(run string, names ...string) {
+	g["jobs-"+run] = asJSON(map[string]any{"jobs": jobsOf(names...)})
+}
+
+func jobsOf(names ...string) []map[string]any {
 	jobs := []map[string]any{}
-	for _, name := range names {
+	for i, name := range names {
 		name, conclusion, other := strings.Cut(name, ": ")
 		if !other {
 			conclusion = "success"
 		}
-		jobs = append(jobs, map[string]any{"name": name, "conclusion": conclusion, "runner_group_id": 0, "runner_group_name": "GitHub Actions"})
+		job := map[string]any{"name": name, "conclusion": conclusion, "run_attempt": 1, "started_at": "2026-12-29T15:10:05Z", "runner_id": 100 + i, "runner_group_id": 0, "runner_group_name": "GitHub Actions"}
+		if conclusion == "skipped" {
+			job["runner_id"], job["runner_group_id"], job["runner_group_name"] = nil, nil, nil
+		}
+		jobs = append(jobs, job)
 	}
-	g["jobs-"+run] = asJSON(map[string]any{"jobs": jobs})
+	return jobs
+}
+
+// repeated sets the jobs of CI after "gh run rerun --failed", as GitHub has them: on arm64 it has failed at first, and
+// the others are copied without the group of their computer. The change gets one of them, as it was and as a copy.
+func (g github) repeated(change func(first, again map[string]any)) {
+	names := []string{"check", "arm64: failure", "race (agent)", "race (web-1)", "vulncheck: skipped"}
+	first, again := jobsOf(names...), jobsOf(names...)
+	for _, job := range again {
+		job["run_attempt"], job["runner_group_id"] = 2, nil
+	}
+	maps.Copy(again[1], map[string]any{"conclusion": "success", "started_at": "2026-12-29T15:38:56Z", "runner_id": 200, "runner_group_id": 0})
+	change(first[0], again[0])
+	g["jobs-21"] = asJSON(map[string]any{"jobs": slices.Concat(first, again)})
 }
 
 func asJSON(value any) string {
@@ -119,7 +140,31 @@ func TestReleaseStopsUnlessGitHubHasTestedTheCommit(t *testing.T) {
 		"no VM tests":              {func(c *checkout, g github) { g.tested(c.head(), ciRun) }, "git push https://github.com/" + testRepo + ".git "},
 		"no CI":                    {func(c *checkout, g github) { g.tested(c.head(), vmRun) }, noCI},
 		// GitHub filters by itself, but nothing else may count if it did not.
-		"another commit":                   {runs(func(_, vm *testRun) []testRun { vm.Commit = other; return nil }), noVM},
+		"another commit": {runs(func(_, vm *testRun) []testRun { vm.Commit = other; return nil }), noVM},
+		"a copy of a job elsewhere": {func(_ *checkout, g github) {
+			g.repeated(func(first, _ map[string]any) { first["runner_group_id"], first["runner_group_name"] = 1, "Default" })
+		}, `"check" was not green`},
+		"a copy of a job in a group with the name": {func(_ *checkout, g github) {
+			g.repeated(func(first, _ map[string]any) { first["runner_group_id"] = 1 })
+		}, `"check" was not green`},
+		"a copy of a job that had failed": {func(_ *checkout, g github) {
+			g.repeated(func(first, _ map[string]any) { first["conclusion"] = "failure" })
+		}, `"check" was not green`},
+		"a job without a group that is no copy": {func(_ *checkout, g github) {
+			g.repeated(func(_, again map[string]any) { again["started_at"] = "2026-12-29T15:38:57Z" })
+		}, `"check" was not green`},
+		"a job without a group on another computer": {func(_ *checkout, g github) {
+			g.repeated(func(_, again map[string]any) { again["runner_id"] = 300 })
+		}, `"check" was not green`},
+		"repeated elsewhere": {func(_ *checkout, g github) {
+			g.repeated(func(_, again map[string]any) { again["runner_group_id"], again["runner_group_name"] = 1, "Default" })
+		}, `"check" was not green`},
+		"it was green only at first": {func(_ *checkout, g github) {
+			g.repeated(func(_, again map[string]any) { again["conclusion"] = "failure" })
+		}, `"check" was not green`},
+		"a job that is gone the second time": {func(_ *checkout, g github) {
+			g.repeated(func(_, again map[string]any) { again["name"] = "nothing" })
+		}, `"check" was not green`},
 		"another workflow of this name":    {runs(func(_, vm *testRun) []testRun { vm.Path = ".github/workflows/vm2.yml"; return nil }), noVM},
 		"a fork":                           {runs(func(_, vm *testRun) []testRun { vm.Head.ID = 2; return nil }), noVM},
 		"a pull request":                   {runs(func(ci, _ *testRun) []testRun { ci.Event = "pull_request"; return nil }), noCI},
@@ -224,7 +269,8 @@ func TestReleaseTakesOneRunThatIsWhole(t *testing.T) {
 	}
 
 	c, g = tagged(t)
-	g.tested(c.head(), ciRun, vmRun.but(func(r *testRun) { r.Attempt = 3 }))
+	g.tested(c.head(), ciRun.but(func(r *testRun) { r.Attempt = 2 }), vmRun.but(func(r *testRun) { r.Attempt = 3 }))
+	g.repeated(func(_, _ map[string]any) {})
 	c.github(g)
 	if out, err := c.run("release.sh", "1.2.0"); err != nil || !strings.Contains(out, "only at attempt 3") || !strings.Contains(out, "/actions/runs/22/attempts/1") {
 		t.Errorf("%v\n%s", err, out)

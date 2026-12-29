@@ -48,10 +48,27 @@ runs_of() {
 		select(.event | IN($2)) | \"\(.id) \(.status) \(.conclusion) \(.run_attempt)\""
 }
 
-# jobs_of RUN prints the jobs of the last start of a run: conclusion, computer and name.
+# jobs_of RUN prints the jobs of the last start of a run: conclusion, computer and name. If only what had failed was
+# started again, GitHub copies the other jobs and leaves out the group of their computer. Such a copy counts as what it
+# was at first: the job with the same name, computer and time in an earlier start.
 jobs_of() {
-	gh api --paginate "repos/$repo/actions/runs/$1/jobs?filter=latest&per_page=100" --jq ".jobs[] |
-		\"\(.conclusion) \(if .runner_group_id == 0 and .runner_group_name == \"GitHub Actions\" then \"hosted\" else \"other\" end) \(.name)\""
+	local jobs
+	jobs=$(gh api --paginate "repos/$repo/actions/runs/$1/jobs?filter=all&per_page=100" --jq '.jobs[] |
+		[.run_attempt, .conclusion, .runner_group_id // "none", .runner_group_name // "none", .runner_id // "none", .started_at // "none", .name] | map(tostring) | join("\t")') || return
+	awk -F '\t' '
+		{ line[NR] = $0; if ($1 + 0 > last) last = $1 + 0 }
+		$3 == "0" && $4 == "GitHub Actions" { hosted[$1, $2, $5, $6, $7] = 1 }
+		END {
+			for (i = 1; i <= NR; i++) {
+				split(line[i], f, "\t")
+				if (f[1] + 0 != last) continue
+				computer = "other"
+				if ((f[1], f[2], f[5], f[6], f[7]) in hosted) computer = "hosted"
+				if (f[3] == "none" && f[4] == "GitHub Actions" && f[5] != "none")
+					for (a = 1; a < last; a++) if ((a, f[2], f[5], f[6], f[7]) in hosted) computer = "hosted"
+				print f[2], computer, f[7]
+			}
+		}' <<<"$jobs"
 }
 
 # Each of the two says what is missing, or nothing. They return an error only if GitHub does not answer.
