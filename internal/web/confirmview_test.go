@@ -134,6 +134,11 @@ func TestErrorsInAnotherLanguage(t *testing.T) {
 	if len(titles) < 5 {
 		t.Errorf("titles: %v", titles)
 	}
+	for status, want := range map[int]string{400: "This was not accepted", 403: "This was refused", 409: "This was not done", 422: "This was not accepted", 500: "Something went wrong", 503: "Not possible right now", 418: "This did not work"} {
+		if title := texts.InEnglish(errorTitle(status)); title != want {
+			t.Errorf("%d: %q, want %q", status, title, want)
+		}
+	}
 	// Whatever status an error has, its title is in words.
 	for status := 400; status < 600; status++ {
 		if title := texts.InEnglish(errorTitle(status)); http.StatusText(status) != "" && (title == "" || strings.Contains(title, fmt.Sprint(status))) {
