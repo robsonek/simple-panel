@@ -83,3 +83,23 @@ The language is then in the list on the page **Account**, as "not finished", and
 ## When the panel changes
 
 A new text of the panel is missing in every translation at first. A test then fails for each language that is finished, so whoever adds the text adds it there as well, or asks for help in the pull request.
+
+## The documentation
+
+The pages of the documentation are in `docs/`, and those of a language in a directory there: `docs/de/backups.md` is `docs/backups.md` in German. Begin with them once the texts of the panel are translated, because the pages name its tabs, buttons and fields. `releasing.md` and this page are only in English.
+
+1. Translate the pages one by one, under the same names. `README.md` is the overview.
+2. Run `make translated-docs TAG=de`. It says which pages are missing and what is wrong with the others.
+3. When a page is done, run `make translated-docs TAG=de DONE=backups`, with several names as `DONE="backups sites"`. That notes in `docs/de/translated.json` from which English page yours was made. Never write into that file yourself.
+
+**These are the same as in the English page, in the same order:** the headings with their level, the blocks of code, the numbered lists, and the rows and columns of tables. Comments in a block of code can be translated. Commands, paths and settings within a sentence stay as they are.
+
+**Links stay as they are,** also what stands after the `#`: `[Eine Website wiederherstellen](backups.md#restoring-a-site)`. The headings of your page get the anchors of the English ones, the first the first one and so on. So a link leads to the same place in every language. GitHub does not know that: if you look at your page there, a link with a `#` leads to the top of the other page.
+
+**Names of the panel** are bold, and written exactly as the panel has them in your language: look for the English words in `internal/web/texts/en`, and take what stands under the same name in your files. Bold text that is no name ends with a punctuation mark, or begins with a small letter. What `simple-panel status`, a mail or a command says is English in every language, so quote it in English and say what it means.
+
+Each paragraph and each item of a list is one line in the file, however long it is. There is no HTML and there are no images.
+
+### When an English page changes
+
+A change of an English page does not wait for the translations, and no test fails because of it. From then on your page counts as behind, until somebody has looked at it: `make translated-docs TAG=de` lists such pages and shows which words have changed. Change your page, and note it with `DONE` again. If the change means nothing for your page, note it as well.
