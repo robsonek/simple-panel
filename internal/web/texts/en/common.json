@@ -7,6 +7,7 @@
   "code_hint": "From your authenticator app, or one of your recovery codes. Each code works once, and a new one comes every 30 seconds.",
   "continue": "Continue",
   "copy_command": "Copy the command",
+  "danger": "Error:",
   "kind_php": "PHP application",
   "kind_proxy": "Reverse proxy",
   "kind_static": "Static files",

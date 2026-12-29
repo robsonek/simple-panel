@@ -527,7 +527,7 @@ func TestAPauseThatNobodyKnows(t *testing.T) {
 	page := p.get("/")
 	wantText(t, "dashboard", page, "could not be checked", "whether the program queue of shop.example is paused")
 	p.wantSameReport(page)
-	wantText(t, "overview", p.get(sitePath(p.site)+"/server"), "It is not known right now whether the program queue is paused.")
+	p.wantRow(p.site, "Programs", "Not known right now : queue")
 	wantText(t, "its page", p.get(pageOf(p.site, "queue")), "Not known right now", "restart it")
 }
 

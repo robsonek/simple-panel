@@ -560,29 +560,6 @@ func (s *server) diskPage(w http.ResponseWriter, r *http.Request) error {
 	return s.render(w, r, http.StatusOK, "server_disk", "Disk space", view)
 }
 
-// siteOnDisk is the part of the overview of a site about its size.
-func (s *server) siteOnDisk(w http.ResponseWriter, r *http.Request) error {
-	site, err := s.siteOf(r)
-	if err != nil {
-		return err
-	}
-	view := struct {
-		Space   siteSpace
-		Problem string
-	}{}
-	usage, err := s.diskUse(r.Context(), &site.Spec.Domain)
-	if err != nil {
-		view.Problem = agentProblem(err)
-	}
-	i := slices.IndexFunc(usage.Sites, func(use api.SiteUse) bool { return use.Domain == site.Spec.Domain })
-	if i >= 0 {
-		view.Space = (&health{}).spaceOf(usage.Sites[i], everyPart, s.now())
-	} else if err == nil {
-		view.Problem = "The server does not have this site, or not yet."
-	}
-	return s.renderBlock(w, "sites_show", "site-disk", view)
-}
-
 // diskUse asks what one site takes, or what all of them do if site is nil.
 func (s *server) diskUse(ctx context.Context, site *ident.Domain) (api.DiskUsage, error) {
 	return callAgent[api.DiskUsage](ctx, s, api.OpDiskUsage, api.DiskUsageQuery{Site: site})

@@ -28,6 +28,7 @@
   "doubt_working": "A job of this site has not ended yet, so this is not certain and can change at any moment.",
   "doubt_deleting": "The deletion of this site was begun and has not ended, so this is not certain.",
   "doubt_attention": "This is not certain, because something of the site is not complete. {reason}",
+  "doubt_drift_above": "This is not certain, because the site on the server is no longer as the panel left it, see above.",
   "doubt_drift": "This is not certain, because the site on the server is no longer as the panel left it. [The overview](overview) says what is different.",
   "differs": "The server has other settings than the panel, and those of the server count. Different: {settings}.",
   "differs_waits": "A job is about to bring the server to the settings of the panel, which are below.",

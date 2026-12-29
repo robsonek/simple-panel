@@ -31,6 +31,7 @@
   "now_off": "The site is disabled, so its PHP does not run.",
   "not_certain": "Not certain",
   "now_failed": "The last job of this site did not succeed.",
+  "now_changed_above": "Something of this site is not as the panel left it, or needs you, see above.",
   "now_changed": "Something of this site is not as the panel left it, or needs you. The [overview](overview) says what.",
   "setting": "{name}: {value}",
 

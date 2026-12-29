@@ -623,6 +623,11 @@ fieldset + fieldset:not([hidden]) {
 	}
 }
 
+/* Each thing that is known about a tab has a line, often with a label. */
+.overview-rows .fact > div + div {
+	margin-top: 0.25rem;
+}
+
 /* What is good to know and asks for nothing. */
 .quiet {
 	color: var(--tblr-secondary);

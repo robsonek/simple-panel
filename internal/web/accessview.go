@@ -20,7 +20,9 @@ import (
 // accessNow is who can open a site as the server has it.
 type accessNow struct {
 	statusLabel
-	Text texts.Text
+	Text    texts.Text
+	Unknown bool // nobody can say it, or the server does not have the site
+	Off     bool // the site is
 
 	Password    bool         // visitors have to enter one
 	Application string       // where the application behind a site with a password is, or ""
@@ -33,8 +35,8 @@ type accessNow struct {
 	Files       changedFiles // that somebody has changed on the server, which is a doubt as well
 }
 
-// accessOf asks the agent who can open a site.
-func (s *server) accessOf(r *http.Request, site store.Site) accessNow {
+// accessOf asks the agent who can open a site. onOverview is whether that page asks, to which the tab leads for the differences.
+func (s *server) accessOf(r *http.Request, site store.Site, onOverview bool) accessNow {
 	ctx, ref := r.Context(), api.SiteRef{Domain: site.Spec.Domain}
 	var state api.SiteState
 	var record *api.SiteSpec
@@ -48,21 +50,25 @@ func (s *server) accessOf(r *http.Request, site store.Site) accessNow {
 
 	var now accessNow
 	if stateErr == nil { // also if nothing else is known, or the reason for that would be missing
-		now.Files, now.Doubts = changedFiles{Domain: site.Spec.Domain, Files: state.ByHand}, accessDoubts(site, state)
+		now.Files, now.Doubts = changedFiles{Domain: site.Spec.Domain, Files: state.ByHand}, accessDoubts(site, state, onOverview)
 	}
 	unknown := statusLabel{texts.Of("sites_access.not_known"), "status-secondary"}
 	switch {
 	case stateErr != nil:
+		now.Unknown = true
 		now.statusLabel, now.Text = unknown, texts.Of("sites_access.now_no_answer", "reason", aboutAgent(stateErr))
 		now.Warnings = []texts.Text{texts.Of("sites_access.files_not_known")}
 		return now
 	case !state.Exists && !state.Busy:
+		now.Unknown = true
 		now.statusLabel, now.Text = statusLabel{texts.Of("sites_access.not_there"), "status-secondary"}, texts.Of("common.site_not_there")
 		return now
 	case recordErr != nil:
+		now.Unknown = true
 		now.statusLabel, now.Text = unknown, texts.Of("sites_access.now_no_answer", "reason", aboutAgent(recordErr))
 		return now
 	case record == nil:
+		now.Unknown = true
 		now.statusLabel, now.Text = unknown, texts.Of("sites_access.now_not_told")
 		return now
 	}
@@ -90,6 +96,7 @@ func (n *accessNow) describe(spec api.SiteSpec, address netip.Addr) {
 	}
 	switch {
 	case !spec.Enabled:
+		n.Off = true
 		n.statusLabel, n.Text = statusLabel{texts.Of("sites_access.disabled"), "status-secondary"}, texts.Of("sites_access.now_disabled")
 	case access.BasicAuth != nil:
 		n.statusLabel, n.Text = statusLabel{texts.Of("sites_access.protected"), "status-green"}, texts.Of("sites_access.now_password", "user", access.BasicAuth.User)
@@ -114,7 +121,7 @@ func (n *accessNow) describe(spec api.SiteSpec, address netip.Addr) {
 
 // accessDoubts returns every reason why the settings of the record may not be what counts, but for changed files, which have a
 // warning of their own.
-func accessDoubts(site store.Site, state api.SiteState) (doubts []texts.Text) {
+func accessDoubts(site store.Site, state api.SiteState, onOverview bool) (doubts []texts.Text) {
 	if state.Busy || site.Status() == store.SiteWorking {
 		doubts = append(doubts, texts.Of("sites_access.doubt_working"))
 	}
@@ -127,7 +134,11 @@ func accessDoubts(site store.Site, state api.SiteState) (doubts []texts.Text) {
 	others := slices.DeleteFunc(slices.Clone(state.Drift), func(what string) bool { // changed files have a warning of their own
 		return slices.ContainsFunc(state.ByHand, func(file string) bool { return strings.Contains(what, file) })
 	})
-	if len(others) > 0 {
+	switch {
+	case len(others) == 0:
+	case onOverview:
+		doubts = append(doubts, texts.Of("sites_access.doubt_drift_above"))
+	default:
 		doubts = append(doubts, texts.Of("sites_access.doubt_drift", "overview", sitePathOf(site)))
 	}
 	return doubts
@@ -157,7 +168,7 @@ func (s *server) siteAccessNow(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.renderBlock(w, "sites_access", "access-now", s.accessOf(r, site))
+	return s.renderBlock(w, "sites_access", "access-now", s.accessOf(r, site, false))
 }
 
 func plain(entries []string) []texts.Text {

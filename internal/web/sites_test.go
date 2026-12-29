@@ -482,7 +482,7 @@ func TestOverview(t *testing.T) {
 	p := sitesPanel(t)
 	site := p.activeSite("a.example", "php", "8.5", "public_dir", "web")
 	page := p.get(sitePath(site))
-	wantText(t, "overview", page, "Active", "PHP version 8.5", site.Spec.User.String(), "/var/www/a.example",
+	wantText(t, "overview", page, "Active", "PHP application, PHP 8.5", site.Spec.User.String(), "/var/www/a.example",
 		"/var/www/a.example/web", "/var/log/simple-panel/sites/a.example")
 	for _, link := range []string{"https://a.example", "https://www.a.example", "http://a.example", "http://www.a.example"} {
 		if !strings.Contains(page.body, `href="`+link+`"`) {
@@ -551,13 +551,16 @@ func TestStateOnTheServer(t *testing.T) {
 				return api.BackupList{}, nil
 			}
 			if op == api.OpProgramsStatus { // the server can have some that the panel does not list
-				if state, ok := tt.state.(api.SiteState); !ok || !state.Exists || state.Busy {
+				if state, ok := tt.state.(api.SiteState); ok && (!state.Exists || state.Busy) || name == "dies" {
 					t.Errorf("%s: asked about programs", name)
 				}
 				return api.ProgramsStatus{}, nil
 			}
-			if op != api.OpSiteStatus || string(req) != `{"Domain":"a.example"}` {
-				t.Errorf("%s: %s %s", name, op, req)
+			if op != api.OpSiteStatus {
+				return nil, nil // the rows ask something else
+			}
+			if string(req) != `{"Domain":"a.example"}` {
+				t.Errorf("%s: %s", name, req)
 			}
 			return tt.state, tt.err
 		})
@@ -719,7 +722,7 @@ func TestPagesLoadWithoutTheAgent(t *testing.T) {
 		p.setAgent(h)
 		start := time.Now()
 		wantText(t, name, p.get("/sites"), "a.example")
-		wantText(t, name, p.get(sitePath(site)), "Active", "PHP version 8.5")
+		wantText(t, name, p.get(sitePath(site)), "Active", "PHP application, PHP 8.5")
 		wantText(t, name, p.get(sitePath(site)+"/server"), "cannot reach its agent")
 
 		form := p.get("/sites/new")
@@ -1244,7 +1247,7 @@ func TestAnOldPageDoesNotRepeatOrDelete(t *testing.T) {
 	if res.StatusCode != 409 {
 		t.Errorf("apply: %d", res.StatusCode)
 	}
-	wantText(t, "apply", res, "This site was changed meanwhile", "PHP version 8.5")
+	wantText(t, "apply", res, "This site was changed meanwhile", "PHP application, PHP 8.5")
 
 	code := p.code()
 	for _, c := range []string{"", code} {
@@ -1273,7 +1276,7 @@ func TestRequestedSettingsAreNotShownAsFacts(t *testing.T) {
 	p.change(p.get(path+"/settings"), path+"/settings", "php", "8.5")
 	for _, status := range []store.JobStatus{store.JobFailed, store.JobInterrupted} {
 		p.finish(status, "message")
-		wantText(t, string(status), p.get(path), note, "Requested addresses", "Requested settings")
+		wantText(t, string(status), p.get(path), "These settings were requested.", note)
 		wantText(t, "list", p.get("/sites"), "PHP application (requested) PHP 8.5 (requested) Disk: not known Needs attention")
 		p.change(p.get(path), path+"/apply")
 	}

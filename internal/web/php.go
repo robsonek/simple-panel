@@ -405,6 +405,7 @@ type phpFacts struct {
 	Record  *api.SiteSpec // what the server has applied last, nil if it does not say
 	Absent  bool          // the server does not have the site
 	Locked  bool          // nothing can be applied now
+	Above   bool          // the overview asks, which has the state of the site and the button above
 	State   *api.SiteState
 	Service string // the state of its PHP, one of those of api.ServiceState, or "" if it is in no list
 	Errors  []error
@@ -456,14 +457,14 @@ func phpStates(facts phpFacts) (states []tabState) {
 	add(down && enabled && !running, texts.Of("sites_php.down"), bad, texts.Of("sites_php.now_down", "server", "/server#services-title"))
 	if record != nil && record.PHP == nil {
 		text := texts.Of("sites_php.now_without", "overview", overview)
-		if working || facts.Locked {
+		if working || facts.Locked || facts.Above {
 			text = texts.Of("sites_php.now_without_yet")
 		}
 		add(true, texts.Of("sites_php.without"), doubt, text)
 	} else if record != nil {
 		others := otherPHP(*record.PHP, *site.Spec.PHP)
 		text := texts.Of("sites_php.now_other", "settings", others, "overview", overview)
-		if working || facts.Locked {
+		if working || facts.Locked || facts.Above {
 			text = texts.Of("sites_php.now_other_locked", "settings", others)
 		}
 		add(len(others) > 0, texts.Of("sites_php.other"), doubt, text)
@@ -472,7 +473,11 @@ func phpStates(facts phpFacts) (states []tabState) {
 	state := facts.State
 	odd := state != nil && (!state.Exists || state.Busy || state.Deleting || state.Attention != "" || len(state.Drift) > 0 || len(state.ByHand) > 0)
 	unlisted := record == nil && len(facts.Errors) == 0 // the agent leaves out what it is working on, and what it cannot read
-	add(!facts.Absent && !running && (odd || unlisted), uncertain, doubt, texts.Of("sites_php.now_changed", "overview", overview))
+	changed := texts.Of("sites_php.now_changed", "overview", overview)
+	if facts.Above {
+		changed = texts.Of("sites_php.now_changed_above")
+	}
+	add(!facts.Absent && !running && (odd || unlisted), uncertain, doubt, changed)
 	if len(facts.Errors) > 0 {
 		add(true, texts.Of("sites_php.not_known"), quiet, texts.Of("sites_php.now_no_answer", "reason", aboutAgent(facts.Errors[0])))
 	}

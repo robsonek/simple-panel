@@ -309,21 +309,6 @@ func (s *server) siteTLSPage(w http.ResponseWriter, r *http.Request) error {
 	return s.renderTLS(w, r, http.StatusOK, site, nil, tlsTab{Uploaded: r.Form.Has("uploaded")})
 }
 
-// siteTLSSummary is for the overview, which loads it separately, because the agent
-// may take its time.
-func (s *server) siteTLSSummary(w http.ResponseWriter, r *http.Request) error {
-	site, err := s.siteOf(r)
-	if err != nil {
-		return err
-	}
-	state, err := callAgent[api.TLSState](r.Context(), s, api.OpTLSStatus, api.SiteRef{Domain: site.Spec.Domain})
-	view := struct {
-		States []tabState
-		Site   int64
-	}{tlsStates(state, err, namesOfSite(site.Spec), s.now()), site.ID}
-	return s.renderBlock(w, "sites_show", "tls-summary", view)
-}
-
 // orderCertificate has the agent look at the DNS and order a certificate if it can.
 // That is no change of the site, so its status does not depend on the job.
 func (s *server) orderCertificate(w http.ResponseWriter, r *http.Request) error {
