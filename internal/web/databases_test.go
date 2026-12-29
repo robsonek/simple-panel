@@ -800,6 +800,12 @@ func TestTheColorsOfDatabases(t *testing.T) {
 			t.Errorf("%q, want %q", classes, class)
 		}
 	}
+	p.change(func(db *api.Database) { db.Missing, db.Unfinished = false, false })
+	p.confirm(p.post(path+"/delete", "version", p.version(), "database", "shop id-shop", "confirm_name", "shop"))
+	p.finish(store.JobFailed, "")
+	if page := p.get(path); !strings.Contains(page.body, `<span class="status status-orange"><span class="status-dot" aria-hidden="true"></span>Not deleted</span>`) {
+		t.Errorf("not deleted: %s", page.text())
+	}
 }
 
 // What is seldom needed is folded, but not if it is the only thing to do or has a mistake in it.
@@ -1102,4 +1108,21 @@ func TestAFailedDeletionIsOfOneDatabase(t *testing.T) {
 	if text := p.get(path).text(); strings.Count(text, "Not deleted") != 1 {
 		t.Error(text)
 	}
+}
+
+// Only a new password after the deletion brings the user back.
+func TestANewPasswordBeforeADeletionRepairsNothing(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, _ := p.open("a.example", "kind", "static")
+	p.has("a.example", "shop")
+	p.confirm(p.submit(path+"/password", p.get(path).form(path+"/password")))
+	p.confirm(p.post(path+"/delete", "version", p.version(), "database", "shop id-shop", "confirm_name", "shop"))
+	job, err := p.startOldest()
+	if err == nil { // the audit log goes by the clock of this computer, and not by that of the panel here
+		err = p.Store.FinishJob(t.Context(), job.ID, store.JobFailed, "", time.Now().Add(time.Hour))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantText(t, "after it", p.get(path), "Not deleted The last deletion has not succeeded.")
 }
