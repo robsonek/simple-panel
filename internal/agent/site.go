@@ -357,7 +357,7 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	}
 	if present != nil && ctx.Value(noWiderKey{}) != nil {
 		var wider []string
-		if spec.Network, wider = spec.Network.Within(present.Network); len(wider) > 0 {
+		if spec, wider = withinReach(spec, *present); len(wider) > 0 {
 			p("Not opened in the network: " + strings.Join(wider, ", ") + ". The panel allows it and the server did not, and a site that is off gets no more than it had. Enabling the site opens it, and asks for that first")
 		}
 	}

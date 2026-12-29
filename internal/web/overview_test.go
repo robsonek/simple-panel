@@ -275,7 +275,11 @@ func (p *calmSite) wantNoCalmerRows(state string) {
 		worst = max(worst, has.worst)
 		for _, path := range paths {
 			// What stands on every page of the site is on the overview as well.
-			_, tabOnly, _ := strings.Cut(p.get(sitePath(p.site)+path).body, `<nav class="tabs"`)
+			page := p.get(sitePath(p.site) + path)
+			_, tabOnly, ok := strings.Cut(page.body, `<nav class="tabs"`)
+			if !ok { // an empty tab would be calm
+				p.t.Fatalf("%s: %s is no tab: %d %s", state, path, page.StatusCode, page.text())
+			}
 			content, err := html.Parse(strings.NewReader(tabOnly))
 			if err != nil {
 				p.t.Fatal(err)

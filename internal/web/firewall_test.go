@@ -449,8 +449,9 @@ func TestRulesThatAreNotInTheListAreDeletedOneByOne(t *testing.T) {
 	if res := p.post("/firewall/unlisted/delete", "firewall_version", form.Get("firewall_version"), "port", "9000", "proto", "tcp", "source", "192.0.2.0/24"); !strings.Contains(res.text(), "This closes port 9000/tcp to 192.0.2.0/24.") || p.agree(res).StatusCode != 303 {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
 	}
+	// It is in Kept as well: if somebody limits it before the job begins, it only goes if that lets nobody in more freely.
 	jobs, err := p.Store.RecentJobs(t.Context(), 1)
-	if err != nil || len(jobs) != 1 || string(jobs[0].Payload) != `{"Rules":null,"Remove":[{"Port":"9000","Proto":"tcp","From":"192.0.2.0/24","Note":""}],"Kept":null}` || jobs[0].Title != "Close port 9000/tcp to 192.0.2.0/24" {
+	if err != nil || len(jobs) != 1 || string(jobs[0].Payload) != `{"Rules":null,"Remove":[{"Port":"9000","Proto":"tcp","From":"192.0.2.0/24","Note":""}],"Kept":[{"Port":"9000","Proto":"tcp","From":"192.0.2.0/24","Note":""}]}` || jobs[0].Title != "Close port 9000/tcp to 192.0.2.0/24" {
 		t.Errorf("%+v, %v", jobs, err)
 	}
 }

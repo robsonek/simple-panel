@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -576,6 +577,42 @@ func TestFirewallAddsNothingThatNobodyHasConfirmed(t *testing.T) {
 		}
 		if tt.fails != !(slices.Contains(s.rules, "allow"+mine) && len(s.halves) == 0) {
 			t.Errorf("%s: %q %q", name, s.rules, s.halves)
+		}
+	}
+}
+
+// Somebody has limited a rule after it was confirmed that it goes. Without it, another one would let everybody in as often as he likes.
+func TestFirewallLiftsNoLimitThatNobodyHasConfirmed(t *testing.T) {
+	const mine = " 3000/tcp comment 'simple-panel rule'"
+	app, mail := rule(t, "3000", "tcp", "", ""), rule(t, "25", "tcp", "", "")
+	for name, tt := range map[string]struct {
+		rules          []string
+		halves         map[string]string
+		incoming       string
+		confirmed, off bool
+		stays          bool
+	}{
+		"a range behind it":        {rules: []string{"limit" + mine, "allow 2990:3010/tcp"}, stays: true},
+		"confirmed":                {rules: []string{"limit" + mine, "allow 2990:3010/tcp"}, confirmed: true},
+		"not limited":              {rules: []string{"allow" + mine, "allow 2990:3010/tcp"}},
+		"nothing behind it":        {rules: []string{"limit" + mine}},
+		"a limit behind it":        {rules: []string{"limit" + mine, "limit 2990:3010/tcp"}},
+		"no policy":                {rules: []string{"limit" + mine}, incoming: "allow", stays: true},
+		"off":                      {rules: []string{"limit" + mine, "allow 2990:3010/tcp"}, off: true, stays: true},
+		"only one half is limited": {rules: []string{"limit" + mine, "allow" + mine, "allow 2990:3010/tcp"}, halves: map[string]string{"ufw limit" + mine: "4", "ufw allow" + mine: "6"}, stays: true},
+	} {
+		s := newFirewall(t)
+		s.rules, s.halves, s.active, s.incoming = append(s.rules, tt.rules...), tt.halves, !tt.off, cmp.Or(tt.incoming, "deny")
+		req := api.FirewallApply{Rules: []api.FirewallRule{mail}, Remove: []api.FirewallRule{app}, Kept: []api.FirewallRule{app}}
+		if tt.confirmed {
+			req.Kept = nil
+		}
+		_, err := s.applyFirewall(t.Context(), req, func(string) {})
+		if (err != nil) != tt.stays || err != nil && (strings.Count(err.Error(), "Somebody has limited since this was asked for") != 1 || !strings.Contains(err.Error(), "All other changes were made.")) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if slices.Contains(s.rules, "limit"+mine) != tt.stays || slices.Contains(s.rules, "allow"+mine) || !slices.Contains(s.rules, "allow 25/tcp comment 'simple-panel rule'") {
+			t.Errorf("%s: %q", name, s.rules)
 		}
 	}
 }

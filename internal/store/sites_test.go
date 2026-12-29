@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -155,6 +157,28 @@ func TestUpdateSite(t *testing.T) {
 	}
 	if _, err := s.UpdateSite(t.Context(), 99, 0, nil, "", 0, testTime); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown site: %v", err)
+	}
+}
+
+func TestWhetherASiteWasAppliedAfterATime(t *testing.T) {
+	s := openTemp(t)
+	site := createSite(t, s, "a.example")
+	finish(t, s, JobSucceeded)
+	createSite(t, s, "b.example")
+	finish(t, s, JobFailed)
+	if _, err := s.UpdateSite(t.Context(), site.ID, version(t, s, site.ID), nil, "x", 0, testTime); err != nil {
+		t.Fatal(err)
+	}
+	finish(t, s, JobFailed) // which does not take back what has succeeded before
+	s.mustExec(t, "UPDATE jobs SET finished_at = ?", millis(testTime))
+	for _, tt := range []struct {
+		site  string
+		after time.Duration
+		want  bool
+	}{{"a.example", -time.Second, true}, {"a.example", 0, false}, {"b.example", -time.Second, false}, {"c.example", -time.Second, false}} {
+		if got, err := s.SiteAppliedAfter(t.Context(), domain(t, tt.site), testTime.Add(tt.after)); err != nil || got != tt.want {
+			t.Errorf("%s, %s: %t, %v", tt.site, tt.after, got, err)
+		}
 	}
 }
 
@@ -390,5 +414,21 @@ func TestAnOldVersionIsRefused(t *testing.T) {
 	}
 	if now, err := s.SiteByID(t.Context(), seen.ID); err != nil || now.Spec.Enabled || now.Job.ID != first.Job.ID {
 		t.Errorf("site %+v, %v", now, err)
+	}
+}
+
+// Only the agent decides that a site which is off does not reach its application, and the next request ends it.
+func TestThePanelNeverTakesTheApplicationAway(t *testing.T) {
+	s := openTemp(t)
+	spec := staticSite(t, "a.example")
+	spec.Network = api.NetworkSpec{Closed: true, NoTarget: true}
+	imported, err := s.ImportSite(t.Context(), api.SiteRecord{Spec: spec}, 0, "x", testTime)
+	if err != nil || imported.Spec.Network.NoTarget || !imported.Spec.Network.Closed {
+		t.Errorf("imported: %+v, %v", imported.Spec.Network, err)
+	}
+	spec.Domain, spec.User = domain(t, "b.example"), ident.DeriveSiteUser(domain(t, "b.example"))
+	taken, err := s.TakeOverSite(t.Context(), spec, "x", 0, testTime)
+	if err != nil || taken.Spec.Network.NoTarget || strings.Contains(string(taken.Job.Payload), "NoTarget") {
+		t.Errorf("taken over: %+v, %s, %v", taken.Spec.Network, taken.Job.Payload, err)
 	}
 }

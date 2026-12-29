@@ -1,12 +1,14 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -278,6 +280,55 @@ func TestAFailedRestoreIsOverOnceSomethingHasSucceeded(t *testing.T) {
 		if strings.Contains(row, "The last restore began on") != tt.counts || strings.HasPrefix(page.text(), "Something is wrong ") != tt.counts {
 			t.Errorf("%s: %s", name, page.text())
 		}
+	}
+}
+
+// What has succeeded in between is not forgotten once another job fails. That has a sentence of its own.
+func TestAFailedRestoreStaysOverAfterALaterFailure(t *testing.T) {
+	p := newCalmSite(t)
+	p.snapshots = []api.BackupSnapshot{}
+	p.time = p.time.Add(time.Minute)
+	ended := p.time
+	p.backups.LastRestore = &api.BackupRestored{Began: ended.Add(-time.Second), Ended: ended, Error: "no"}
+	const says = "The last restore began on"
+	same := func(*api.SiteSpec) {}
+	p.time = p.time.Add(time.Minute)
+	p.request(same, store.JobFailed)
+	p.wantRow(p.site, "Backups", says)
+	p.time = p.time.Add(time.Minute)
+	p.request(same, store.JobSucceeded)
+	for _, later := range []store.JobStatus{store.JobFailed, store.JobInterrupted} {
+		p.time = p.time.Add(time.Minute)
+		p.request(same, later)
+		if row := p.overviewRow(p.site, "Backups"); row == "" || strings.Contains(row, says) {
+			t.Errorf("%s: %s", later, row)
+		}
+	}
+}
+
+// The parts of a row ask at the same time. One that has failed is not hidden by those that are only late.
+func TestAFailureIsNotTakenForALateAnswer(t *testing.T) {
+	for range 3000 {
+		missing := new(unheard)
+		var all sync.WaitGroup
+		for i := range 4 {
+			err := error(context.DeadlineExceeded)
+			if i == 1 {
+				err = errors.New("no")
+			}
+			all.Go(func() { missing.note(err) })
+		}
+		all.Wait()
+		if missing.onlyLate() {
+			t.Fatal("one has failed")
+		}
+	}
+	missing := new(unheard)
+	if missing.onlyLate() {
+		t.Error("nothing is late")
+	}
+	if missing.note(context.DeadlineExceeded); !missing.onlyLate() {
+		t.Error("it is late")
 	}
 }
 

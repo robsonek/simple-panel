@@ -105,6 +105,20 @@ func TestWhatIsFoldedInTheFormsOfASite(t *testing.T) {
 			t.Errorf("the settings: %s is unfolded: %v", field, !want)
 		}
 	}
+	differs := func(page response) (found, differs bool) {
+		for n := range page.nodes() {
+			if attr(n, "id") == "kind" && n.Data == "details" {
+				return has(n, "data-as-loaded"), has(n, "data-differs")
+			}
+		}
+		return false, false
+	}
+	if found, differs := differs(page); !found || differs {
+		t.Errorf("the kind of the site: %t, %t", found, differs)
+	}
+	if found, differs := differs(p.change(page, path, "kind", "static", "aliases", "!")); !found || !differs {
+		t.Errorf("another kind, above which the line says the one of the site: %t, %t", found, differs)
+	}
 	if page := p.change(page, path, "kind", "static", "aliases", "!"); !page.unfolded("kind") || page.form(path).Get("kind") != "static" {
 		t.Error("another kind that was typed is folded")
 	}
@@ -414,6 +428,52 @@ func TestWhatASiteIsOnceItIsEnabled(t *testing.T) {
 			t.Errorf("%s, off on the server, with the same network: %s", name, again.text())
 		}
 	}
+}
+
+// The server can have other settings than the panel, which the form then brings as well.
+func TestAChangeSaysWhatItInterruptsOnTheServer(t *testing.T) {
+	p := newNetworkPanel(t, "kind", "php") // PHP 8.4 in the panel
+	p.set(api.NetworkSpec{Closed: true})
+	settings := sitePath(p.site()) + "/settings"
+	ask := func(fields ...string) response { return p.change(p.panel.get(settings), settings, fields...) }
+	const also = "The server has other settings than the panel now, so this also happens:"
+	if text := ask("aliases", "").text(); strings.Contains(text, "PHP") && strings.Contains(text, "restarts") || strings.Contains(text, also) || !strings.Contains(text, "No longer its names: www.a.example.") {
+		t.Errorf("both have the same: %s", text)
+	}
+	p.agentHas(func() { p.applied.PHP.Version = version("8.3"); p.fails[api.OpProgramsStatus] = errors.New("hang up") })
+	const restarts = "PHP 8.4 instead of 8.3: PHP of the site restarts."
+	question := ask("aliases", "")
+	wantText(t, "a name that goes", question, "No longer its names: www.a.example.", also+" "+restarts, "Its programs restart as well, if it has any:")
+	if question.inputs().Has(codeField) {
+		t.Error("it takes a code")
+	}
+	// Nothing is changed in the form, and the job does it nevertheless.
+	wantText(t, "saved as it is", ask(), also+" "+restarts)
+	if text := ask("aliases", "", "enabled", "-").text(); strings.Contains(text, "restart") || !strings.Contains(text, "PHP: 8.4 instead of 8.3.") {
+		t.Errorf("turned off as well: %s", text)
+	}
+	p.agentHas(func() { p.applied.Enabled = false })
+	if text := ask("aliases", "").text(); strings.Contains(text, "PHP of the site restarts") {
+		t.Errorf("it is off on the server: %s", text)
+	}
+
+	p.agentHas(func() { p.fails[api.OpSiteList] = errors.New("hang up") })
+	wantText(t, "an agent that does not answer", ask("aliases", "", "enabled", "-"), "No longer its names: www.a.example.", "So it is not known what the server has now.")
+}
+
+// What a site that was turned off does not reach any more is named before it is enabled, and the panel never asks for less.
+func TestAnApplicationThatTheServerKeepsClosed(t *testing.T) {
+	p := newNetworkPanel(t, "kind", "proxy", "proxy", "http://127.0.0.1:3000")
+	p.set(api.NetworkSpec{Closed: true})
+	settings := sitePath(p.site()) + "/settings"
+	if res := p.panel.change(p.panel.get(settings), settings, "enabled", "-"); res.StatusCode != 303 {
+		t.Fatal(res.StatusCode, res.text())
+	}
+	p.done()
+	p.agentHas(func() { p.applied.Network.NoTarget = true })
+	wantText(t, "the tab", p.get(p.path), "On the server: closed, without exceptions; the site itself does not reach its application.", "In the panel: closed, without exceptions.", "While the site is off, a change under Settings")
+	question := p.panel.change(p.panel.get(settings), settings, "enabled", "on")
+	wantText(t, "enabled", question, "The server refuses the site now what the settings of the panel allow: the application behind it, at http://127.0.0.1:3000.", "enter a new code")
 }
 
 // The server can have another version of PHP than the panel: then each form about the network brings that of the panel as well,

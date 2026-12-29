@@ -209,7 +209,7 @@ func applicationNote(spec api.SiteSpec) string {
 // network is closed, as the agent opens them: exactly these. There are none for a name, which it does not look up, and for an
 // address that stands for another one.
 func ownTarget(spec api.SiteSpec) (addresses []netip.Addr, port ident.Port) {
-	if spec.Proxy == nil {
+	if spec.Proxy == nil || spec.Network.NoTarget {
 		return nil, port
 	}
 	target, err := url.Parse(spec.Proxy.String())
@@ -403,7 +403,7 @@ func notRestricted(spec api.SiteSpec) string {
 }
 
 func sameNetwork(a, b api.NetworkSpec) bool {
-	return a.Closed == b.Closed && slices.Equal(a.Texts(), b.Texts())
+	return a.Closed == b.Closed && a.NoTarget == b.NoTarget && slices.Equal(a.Texts(), b.Texts())
 }
 
 func sameTarget(a, b *ident.ProxyTarget) bool { return a == b || a != nil && b != nil && *a == *b }

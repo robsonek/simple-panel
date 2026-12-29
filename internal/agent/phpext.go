@@ -439,14 +439,9 @@ func (a *Agent) withoutExtensions(ctx context.Context, installed map[string][]st
 // the end of a name means that the package goes.
 var extensionName = regexp.MustCompile(`^[a-z0-9]([a-z0-9+.-]{0,60}[a-z0-9])?$`)
 
-// alwaysThere are extensions that come with PHPPackages, some of them only with some versions.
-var alwaysThere = []string{"igbinary", "json", "opcache", "readline"}
-
 // extraExtensions returns the extensions of a version that somebody has added.
 func extraExtensions(states map[string]string, version ident.PHPVersion) []string {
-	return slices.DeleteFunc(extensionsOf(states)[version.String()], func(name string) bool {
-		return slices.Contains(alwaysThere, name) || slices.Contains(apt.PHPPackages(version), "php"+version.String()+"-"+name)
-	})
+	return slices.DeleteFunc(extensionsOf(states)[version.String()], ident.ComesWithPHP)
 }
 
 // restoreExtensions brings back the extensions that a site had if the caller has the version for

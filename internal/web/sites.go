@@ -910,7 +910,7 @@ func (s *server) prepareChange(w http.ResponseWriter, r *http.Request) (descript
 	does := siteOpens(site.Spec, spec)
 	does = append(does, s.opensOnServer(r.Context(), site, spec, does)...)
 	visitOf(r).needsCode = len(does) > 0
-	rest := append(otherChanges(site.Spec, spec), s.programsRestart(r.Context(), site.Spec, spec)...)
+	rest := s.interrupts(r.Context(), site, spec)
 	switch {
 	case len(does)+len(rest) == 0:
 		return "", true, nil
@@ -918,6 +918,37 @@ func (s *server) prepareChange(w http.ResponseWriter, r *http.Request) (descript
 		rest = append([]string{inQuestion(texts.Of("sites_settings.ask_also"))}, rest...)
 	}
 	return strings.Join(slices.Concat([]string{inQuestion(texts.Of("sites_settings.ask_change", "site", spec.Domain))}, does, rest), "\n"), true, nil
+}
+
+// interrupts says what the job that brings these settings to the server interrupts or takes away there. The server can have others
+// than the panel, for example after a job that has failed, so what counts is what it has. What nobody has changed in the form
+// stands under a line of its own.
+func (s *server) interrupts(ctx context.Context, site store.Site, after api.SiteSpec) []string {
+	from := func(before api.SiteSpec) []string {
+		return append(otherChanges(before, after), s.programsRestart(ctx, before, after)...)
+	}
+	record, err := s.recordOf(ctx, site)
+	switch {
+	case record == nil && s.neverThere(ctx, site.Spec.Domain):
+		return from(site.Spec)
+	case record == nil:
+		reason := texts.Of("sites_access.now_not_told")
+		if err != nil {
+			reason = aboutAgent(err)
+		}
+		return append(from(site.Spec), point(texts.Of("sites_settings.rest_not_known", "reason", reason)))
+	}
+	there := from(*record)
+	if record.Fingerprint() == site.Spec.Fingerprint() {
+		return there
+	}
+	form := from(site.Spec)
+	more := slices.DeleteFunc(slices.Clone(there), func(line string) bool { return slices.Contains(form, line) })
+	lines := slices.DeleteFunc(there, func(line string) bool { return slices.Contains(more, line) })
+	if len(more) > 0 {
+		lines = append(append(lines, inQuestion(texts.Of("sites_settings.rest_there"))), more...)
+	}
+	return lines
 }
 
 // siteOpens says what a change of settings gives to visitors, or to whoever can put files into
@@ -1323,6 +1354,15 @@ type unheard struct{ late, failed atomic.Bool }
 
 type unheardKey struct{}
 
+// note is called by several goroutines at once, so it never takes back what another one has found.
+func (u *unheard) note(err error) {
+	if isLateAnswer(err) {
+		u.late.Store(true)
+	} else {
+		u.failed.Store(true)
+	}
+}
+
 // onlyLate reports whether all that is missing was only not told in time: nothing has failed.
 func (u *unheard) onlyLate() bool { return u.late.Load() && !u.failed.Load() }
 
@@ -1349,8 +1389,7 @@ func askOnce[Resp any](ctx context.Context, s *server, op string, req any) (resp
 	known.mu.Unlock()
 	answer, err := ask()
 	if part, ok := ctx.Value(unheardKey{}).(*unheard); ok && err != nil {
-		part.late.Store(part.late.Load() || isLateAnswer(err))
-		part.failed.Store(part.failed.Load() || !isLateAnswer(err))
+		part.note(err)
 	}
 	if err != nil {
 		return resp, err

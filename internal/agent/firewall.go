@@ -15,6 +15,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/firewall"
+	"github.com/robsonek/simple-panel/internal/firewall/reach"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -268,9 +269,9 @@ func setupComment(f api.FixedPort) string {
 	return setupTag + "websites"
 }
 
-func checkFirewallRules(rules []api.FirewallRule) error {
-	if len(rules) > api.MaxFirewallRules {
-		return rpc.Invalid(fmt.Sprintf("the firewall can have at most %d rules of the panel", api.MaxFirewallRules))
+func checkFirewallRules(rules []api.FirewallRule, most int) error {
+	if len(rules) > most {
+		return rpc.Invalid(fmt.Sprintf("the firewall can have at most %d rules of the panel", most))
 	}
 	for i, r := range rules {
 		if err := r.Check(); err != nil {
@@ -367,8 +368,8 @@ func (same sameRule) mending(r api.FirewallRule, comment, progress string) (step
 
 // planFirewall returns what brings the rules of the panel from present to wanted,
 // deletions first, of which only those in remove are made. refused says which wanted rules
-// cannot be added, and why.
-func planFirewall(present firewall.Rules, req api.FirewallApply, fixed []api.FixedPort, p rpc.Progress) (steps []firewallStep, refused []string) {
+// cannot be added, and which of those in remove stay because they are in limited, and why.
+func planFirewall(present firewall.Rules, req api.FirewallApply, fixed []api.FixedPort, limited []api.FirewallRule, p rpc.Progress) (steps []firewallStep, refused []string) {
 	var additions []firewallStep
 	for _, r := range req.Rules {
 		name, port := describeRule(r), r.Port.String()+"/"+r.Proto
@@ -446,6 +447,13 @@ func planFirewall(present firewall.Rules, req api.FirewallApply, fixed []api.Fix
 			p(fmt.Sprintf("Port %s stays open by an earlier rule of the panel that is not in its list. The page Firewall can delete it.", describeRule(*u.Rule)))
 			continue
 		}
+		if u.Action == "limit" && slices.ContainsFunc(limited, u.Is) {
+			message := fmt.Sprintf("Somebody has limited since this was asked for how often one can connect by the rule for port %s. Without it, some would get in as often as they like, and nobody has confirmed that, so it stays. Close the port again on the page Firewall.", describeRule(*u.Rule))
+			if !slices.Contains(refused, message) { // it can have two halves
+				refused = append(refused, message)
+			}
+			continue
+		}
 		steps = append(steps, firewallStep{append([]string{"delete"}, ufwArgs(u.Action, u.Log, *u.Rule, "", u.Comment)...), "Closing port " + describeRule(*u.Rule)})
 	}
 	return append(steps, additions...), refused
@@ -457,10 +465,13 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 		// To do a part of it would say that a port is closed which is not.
 		return struct{}{}, rpc.Conflict("The panel was updated since this was asked for. Nothing was changed; ask for it again. If this was to close a port, that is still open: the page Firewall has it below \"Not in your list\", where you can close it.")
 	}
-	for _, rules := range [][]api.FirewallRule{req.Rules, req.Remove, req.Kept} {
-		if err := checkFirewallRules(rules); err != nil {
+	for _, rules := range [][]api.FirewallRule{req.Rules, req.Remove} {
+		if err := checkFirewallRules(rules, api.MaxFirewallRules); err != nil {
 			return struct{}{}, err
 		}
+	}
+	if err := checkFirewallRules(req.Kept, 2*api.MaxFirewallRules); err != nil { // it has some of both
+		return struct{}{}, err
 	}
 	if ok, err := a.exists(ufwProgram); err != nil {
 		return struct{}{}, err
@@ -476,7 +487,11 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 		return struct{}{}, rpc.Failed("cannot read the rules of the firewall", err)
 	}
 	markLeft(present, fixed)
-	steps, refused := planFirewall(present, req, fixed, p)
+	limited, err := a.stillLimited(ctx, present, req, fixed)
+	if err != nil {
+		return struct{}{}, err
+	}
+	steps, refused := planFirewall(present, req, fixed, limited, p)
 	interrupted, err := a.unfinished(firewallMarker)
 	if err != nil {
 		return struct{}{}, err
@@ -524,7 +539,7 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 			return rpc.Failed("cannot read the rules of the firewall", err)
 		}
 		markLeft(present, fixed)
-		if left, _ := planFirewall(present, req, fixed, func(string) {}); len(left) > 0 {
+		if left, _ := planFirewall(present, req, fixed, limited, func(string) {}); len(left) > 0 {
 			return rpc.Failed("the firewall does not have the rules that it was given", fmt.Errorf("left to do: %v", left))
 		}
 		// And neither if the kernel has refused a rule.
@@ -553,6 +568,24 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 		err = rpc.Conflict(strings.Join(refused, "\n"))
 	}
 	return struct{}{}, err
+}
+
+// stillLimited returns the rules that are to be deleted and stay because of a limit, see reach.StillLimited.
+func (a *Agent) stillLimited(ctx context.Context, present firewall.Rules, req api.FirewallApply, fixed []api.FixedPort) ([]api.FirewallRule, error) {
+	if !slices.ContainsFunc(present.All, func(u firewall.Rule) bool {
+		return u.Own && u.Action == "limit" && slices.ContainsFunc(req.Remove, u.Is) && slices.ContainsFunc(req.Kept, u.Is)
+	}) {
+		return nil, nil
+	}
+	active, incoming, err := a.firewallMode(ctx)
+	if err != nil {
+		return nil, err
+	}
+	state := api.FirewallStatus{Installed: true, Active: active, Incoming: incoming, IPv6: present.IPv6, Rules: present.Entries()}
+	for _, f := range fixed {
+		state.Fixed = append(state.Fixed, whoGetsIn(present, f))
+	}
+	return reach.StillLimited(state, req), nil
 }
 
 // sayStillOpen tells which ports of deleted rules somebody can still reach: to delete one was to

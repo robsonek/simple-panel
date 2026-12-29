@@ -20,7 +20,7 @@
     <div>
       <ul class="rows mb-3">
         <li>
-          <details class="fold-row" id="kind"{{if $form.KindOpen .Spec}} open{{end}}>
+          <details class="fold-row" id="kind" data-as-loaded{{if $form.KindOpen .Spec}} data-differs open{{end}}>
             <summary><span class="row-line"><span>{{text "sites_settings.kind"}}</span> <span class="fact">{{say (kindOf .Spec).Label}}</span> <span class="btn btn-sm">{{text "sites_settings.change"}}<span class="visually-hidden">: {{text "sites_settings.change_kind"}}</span></span></span></summary>
             {{template "site-kind" $form}}
           </details>

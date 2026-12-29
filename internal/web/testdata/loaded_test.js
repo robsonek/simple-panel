@@ -7,9 +7,11 @@ const vm = require("node:vm");
 const words = JSON.parse(process.argv[3]);
 
 const input = (value, more = {}) => ({ value, defaultValue: value, matches: () => false, ...more });
+const radio = (checked) => input("static", { type: "radio", checked, defaultChecked: checked });
 const select = (...options) => ({ matches: () => false, options: options.map((chosen) => ({ selected: chosen, defaultSelected: chosen })) });
 const fold = (...fields) => ({
-	open: false, matches: (selector) => selector === "details",
+	open: false, differs: false,
+	matches(selector) { return selector === "details" || selector === "[data-differs]" && this.differs; },
 	querySelector: () => null,
 	querySelectorAll: (selector) => (selector === "input, select, textarea" ? fields : []),
 });
@@ -52,4 +54,19 @@ for (const name of ["DOMContentLoaded", "pageshow", "input", "change", "toggle"]
 	php.options[1].selected = false;
 	happens(name);
 	assert(files.open, `${name}: another version of PHP`);
+
+	const was = radio(true), other = radio(false), kinds = fold(was, other);
+	folds.push(kinds);
+	happens(name);
+	assert(!kinds.open, `${name}: the kind of the site`);
+	[was.checked, other.checked] = [false, true]; // the value of neither changes
+	happens(name);
+	assert(kinds.open, `${name}: another kind`);
+	[was.checked, other.checked] = [true, false];
+	kinds.open = false;
+	happens(name);
+	assert(!kinds.open, `${name}: the same kind again`);
+	kinds.differs = true;
+	happens(name);
+	assert(kinds.open, `${name}: a form that came back with another kind than the line says`);
 }
