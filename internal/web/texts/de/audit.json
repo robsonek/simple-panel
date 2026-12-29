@@ -1,0 +1,22 @@
+{
+  "title": "Audit-Log",
+  "words": "Nur Einträge mit diesen Wörtern",
+  "words_hint": "Zum Beispiel ein Name, eine Adresse, eine Website oder ein Ergebnis.",
+  "search": "Suchen",
+  "caption": "Einträge des Audit-Logs, die neuesten zuerst",
+  "when": "Wann",
+  "who": "Wer",
+  "what": "Was",
+  "on_what": "Betrifft",
+  "from": "Von",
+  "result": "Ergebnis",
+  "on_the_server": "auf dem Server",
+  "no_match": "Kein Eintrag enthält das.",
+  "no_older_match": "Kein älterer Eintrag enthält das.",
+  "none": "Es gibt keine Einträge.",
+  "none_older": "Es gibt keine älteren Einträge.",
+  "pages": "Seiten des Audit-Logs",
+  "newest": "Neueste Einträge",
+  "older": "Ältere Einträge",
+  "what_is_here": "Einträge bleiben mindestens ein Jahr lang erhalten. Was root auf dem Server ohne einen Befehl des Panels tut, steht nicht hier."
+}
