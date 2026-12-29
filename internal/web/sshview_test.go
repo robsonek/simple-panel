@@ -585,7 +585,7 @@ func TestNoSignInANameEndsItsQuotation(t *testing.T) {
 					says += textOf(n) + "\n"
 				}
 			}
-			if !question.isQuestion() || strings.Index(says, print) < 0 || strings.Index(says, print) > strings.Index(says, quoted) {
+			if !question.isQuestion() || !strings.Contains(says, print) || strings.Index(says, print) > strings.Index(says, quoted) {
 				t.Errorf("%s: the fingerprint %s is not before the name %s: %s", what, print, quoted, says)
 			}
 			if rest := strings.ReplaceAll(says, quoted, ""); strings.ContainsFunc(rest, func(r rune) bool { return unicode.In(r, unicode.Quotation_Mark, unicode.Pi, unicode.Pf) }) {
