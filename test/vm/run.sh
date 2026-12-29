@@ -517,6 +517,7 @@ MSG
 		echo "FAIL: $pattern (log and journal: $build/$name.*)."
 		lima shell --workdir / "$name" sudo timeout 60 journalctl --boot --no-pager >"$build/$name.journal" 2>>"$log" </dev/null
 		cp "$lima_home/$name/serial.log" "$build/$name.serial" 2>/dev/null
+		cp "$lima_home/$name/ha.stderr.log" "$build/$name.qemu" 2>/dev/null
 		delete_clone "$name" >>"$log" 2>&1 && return 1
 		echo "The VM $name could not be deleted and may still run (log: $log)."
 		return 2

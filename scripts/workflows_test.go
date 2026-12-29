@@ -81,6 +81,7 @@ jobs:
 type workflow struct {
 	On          any
 	Permissions any
+	Env         any
 	Jobs        map[string]workflowJob
 }
 
@@ -91,12 +92,15 @@ type workflowJob struct {
 	Secrets     any
 	Container   any
 	Services    any
+	Env         any
+	Limit       int `yaml:"timeout-minutes"`
 	Steps       []workflowStep
 }
 
 type workflowStep struct {
 	Uses, Run string
 	With      map[string]string
+	Env       any
 }
 
 var (
@@ -166,6 +170,9 @@ func workflowFaults(name string, data []byte) error {
 	if secret.Match(data) {
 		fault("it uses secrets")
 	}
+	if name == "vm.yml" {
+		faults = append(faults, vmFaults(w)...)
+	}
 	if name == "release.yml" {
 		faults = append(faults, releaseFaults(w)...)
 		var got, copied any
@@ -204,6 +211,55 @@ func releaseFaults(w workflow) []error {
 		}
 	}
 	return faults
+}
+
+// vmFaults says what must never be in the workflow whose computers and artifacts everybody can look at.
+func vmFaults(w workflow) []error {
+	var faults []error
+	for id, job := range w.Jobs {
+		if job.Limit <= 0 {
+			faults = append(faults, fmt.Errorf("%s: no limit for its time", id))
+		}
+		for _, step := range job.Steps {
+			action, _, _ := strings.Cut(step.Uses, "@")
+			switch {
+			case strings.Contains(step.Run, "${{"):
+				faults = append(faults, fmt.Errorf("%s: the shell gets an expression, which can be code: %s", id, step.Run))
+			case strings.Contains(text(step)+text(job.Env)+text(w.Env), "token"):
+				faults = append(faults, fmt.Errorf("%s: a token", id))
+			case action == "actions/setup-go" && step.With["cache"] != "false", strings.HasPrefix(action, "actions/cache"):
+				faults = append(faults, fmt.Errorf("%s: a cache, which other runs can fill", id))
+			case action == "actions/checkout" && step.With["persist-credentials"] != "false":
+				faults = append(faults, fmt.Errorf("%s: leaves the login of the job there", id))
+			}
+		}
+	}
+	return faults
+}
+
+func TestFaultsOfTheWorkflowForVMsAreFound(t *testing.T) {
+	data, err := os.ReadFile("../.github/workflows/vm.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct{ old, changed, want string }{
+		"a pull request":     {"  workflow_dispatch:\n", "  pull_request:\n  workflow_dispatch:\n", "started by"},
+		"every branch":       {"\"vm/**\"", "\"**\"", "started by"},
+		"writing the source": {"contents: read", "contents: write", "permissions"},
+		"no limit":           {"    timeout-minutes: 30\n", "", "no limit"},
+		"the names as code":  {"test/vm/github.sh prepare", "test/vm/github.sh prepare ${{ inputs.tests }}", "code"},
+		"a token":            {"  SHARES: 14\n", "  SHARES: 14\n  GH: ${{ github.token }}\n", "token"},
+		"a cache":            {"cache: false", "cache: true", "cache"},
+		"the login stays":    {"          persist-credentials: false\n", "", "login"},
+	} {
+		changed := strings.Replace(string(data), c.old, c.changed, 1)
+		if changed == string(data) {
+			t.Errorf("%s: nothing was changed", name)
+		}
+		if err := workflowFaults("vm.yml", []byte(changed)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
+	}
 }
 
 func TestWorkflows(t *testing.T) {

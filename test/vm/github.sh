@@ -64,8 +64,13 @@ run() {
 		[ -n "$names" ] || continue
 		RUN=$names BASE=$base JOBS=2 test/vm/run.sh test </dev/null || status=1
 	done <<<"$plan"
-	# Programs and packages are large, and everybody can build them.
-	find "$1" -type f ! -name '*.txt' ! -name '*.log' ! -name '*.out' ! -name '*.journal' ! -name '*.serial' -delete
+	# Of a test that has failed, its output, its logs and the journal of its VM. Nothing else is worth keeping.
+	local journal
+	find "$1" -name '*.log' -print | while read -r journal; do
+		journal=${journal%.log}
+		[ -e "$journal.journal" ] || rm -f "$journal".*
+	done
+	find "$1" -type f ! -name '*.txt' ! -name '*.log' ! -name '*.out' ! -name '*.journal' ! -name '*.serial' ! -name '*.qemu' ! -name '*.note' -delete
 	return "$status"
 }
 

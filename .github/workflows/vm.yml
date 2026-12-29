@@ -2,9 +2,11 @@ name: VM tests
 
 # The tests that change a whole server, each in a new virtual machine with Debian 13 (test/vm). They take hours one after
 # the other, so several computers share them. It knows nothing private and may write nothing. What one job hands on to the
-# others is an artifact of the same run, and no cache, which other runs could fill.
+# others is an artifact of the same run, and no cache, which other runs could fill. Everybody can download the artifacts:
+# there is nothing in them but what was made on these computers, which are gone afterwards.
 #
-# Started with a button or with "gh workflow run vm.yml", or by a push to a branch vm/NAME.
+# Started with a button or with "gh workflow run vm.yml", or by a push to a branch vm/NAME. Both need the right to write to
+# this repository. A pull request starts nothing here.
 on:
   push:
     branches: ["vm/**"]
@@ -39,6 +41,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod # the version that the packages are built with
+          cache: false
       - id: shares
         run: |
           [ "$TESTS" != all ] || TESTS=
@@ -72,6 +75,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
       - run: test/vm/github.sh prepare
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -100,6 +104,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: share-*
