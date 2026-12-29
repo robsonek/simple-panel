@@ -155,7 +155,7 @@
   "mail_server": "Serveur de messagerie",
   "last_mail": "Dernier e-mail",
   "last_attempt": "Dernière tentative",
-  "none_yet": "Aucun pour l’instant",
+  "none_yet": "Rien pour l’instant",
   "only_root": "Seul root peut changer cela. Sur le serveur, `sudo simple-panel notify setup` permet de le modifier, `notify test` envoie un e-mail d’essai, et `notify off` met fin aux e-mails.",
   "audit_log": "Journal d’audit",
   "who_did_what": "Qui a fait quoi",
