@@ -1,0 +1,12 @@
+{
+  "title": "Jobs",
+  "caption": "Recent jobs, the newest first",
+  "job": "Job",
+  "status": "Status",
+  "started_by": "Started by",
+  "added": "Added",
+  "panel": "panel",
+  "no_agent": "The panel cannot reach its agent, the service that makes the changes on this server, so no job begins. If this takes more than a minute, look at the service on the server:",
+  "only_the_last": "Only the last {most} jobs are listed.",
+  "none": "**No jobs yet.** Every change of this server runs as a job, and is listed here."
+}

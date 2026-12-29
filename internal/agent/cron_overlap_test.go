@@ -408,6 +408,17 @@ func TestTheLatestRunIsShown(t *testing.T) {
 		t.Errorf("before the first run: %+v %q", job, output)
 	}
 
+	// Whether a record cannot be read or is not there is not the same.
+	for content, want := range map[string]bool{"": true, "nonsense": false} {
+		if content != "" {
+			s.write("/var/www/a.test/"+api.CronRunFile(1, 1), content)
+		}
+		if out, err := s.cronOutput(t.Context(), api.CronRef{Site: spec.Domain, ID: 1}, nil); err != nil || out.AllRead != want {
+			t.Errorf("a record with %q: %+v, %v", content, out, err)
+		}
+		s.mustDo(os.RemoveAll(s.at("/var/www/a.test/" + api.CronRunFile(1, 1))))
+	}
+
 	// The job of before is still there, and shown nowhere.
 	s.write("/var/www/a.test/"+api.CronRunFile(1, 0), `{"Start":"2026-12-23T09:59:59Z","ExitCode":9}`)
 	record(1, `{"Start":"2026-12-23T09:57:00Z"}`)

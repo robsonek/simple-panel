@@ -990,6 +990,31 @@ func TestProgramStatusAndOutput(t *testing.T) {
 			t.Errorf("the log is read as %v", c.As)
 		}
 	}
+	// The log belongs to the site. What it has made unreadable is not empty.
+	for name, tt := range map[string]struct {
+		change  func()
+		allRead bool
+	}{
+		"as it was":    {func() {}, true},
+		"no older one": {func() { s.mustDo(os.Remove(s.at(log + ".1"))) }, true},
+		"nothing yet":  {func() { s.mustDo(os.Remove(s.at(log + ".1"))); s.write(log, "") }, true},
+		"none at all":  {func() { s.mustDo(errors.Join(os.Remove(s.at(log+".1")), os.Remove(s.at(log)))) }, true},
+		"the newest":   {func() { s.mustDo(errors.Join(os.Remove(s.at(log)), os.Mkdir(s.at(log), 0o755))) }, false},
+		"only an older": {func() {
+			s.write(log, "")
+			s.mustDo(errors.Join(os.Remove(s.at(log+".1")), os.Mkdir(s.at(log+".1"), 0o755)))
+		}, false},
+		"no answer": {func() { s.fail["fsop read-tails"] = "no" }, false},
+	} {
+		s.write(log+".1", "old\n")
+		s.write(log, "new\n")
+		tt.change()
+		if out, err := s.programOutput(t.Context(), ref, quiet); err != nil || out.AllRead != tt.allRead {
+			t.Errorf("%s: %q, all read: %v, %v", name, out.Output, out.AllRead, err)
+		}
+		delete(s.fail, "fsop read-tails")
+		s.mustDo(errors.Join(os.RemoveAll(s.at(log+".1")), os.RemoveAll(s.at(log))))
+	}
 	ref.Name = programNamed(t, "none")
 	_, err = s.programOutput(t.Context(), ref, quiet)
 	wantError(t, err, rpc.CodeConflict, "the program is not on the server")

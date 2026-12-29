@@ -83,7 +83,7 @@ Redis keeps the answers of the database. A page cache keeps whole pages that are
 
 ## Images and PDF files
 
-WordPress recommends the extension imagick, which is not installed, but works without it. To add it, open the page **PHP**, choose imagick beside your PHP version under **Extensions**, and choose **Add**. All sites with this version get it. Read there first what it means for a site that accepts uploads. It comes without Ghostscript: previews of PDF files are not made then, and pictures are not affected.
+WordPress recommends the extension imagick, which is not installed, but works without it. To add it, open the page **PHP**, unfold the line with the number of extensions below your PHP version, and choose **Add** beside imagick. All sites with this version get it. The question before that says what it means for a site that accepts uploads. It comes without Ghostscript: previews of PDF files are not made then, and pictures are not affected.
 
 ## If something does not work
 

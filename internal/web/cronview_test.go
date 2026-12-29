@@ -689,7 +689,7 @@ func TestTheOutputOfACronJobThatEndsMeanwhile(t *testing.T) {
 	job := fmt.Sprintf("%s/%d", path, p.cronState.Jobs[0].ID)
 	const ended = "The run has ended meanwhile. Load the list again to see the job as it is now."
 	p.cronState.Jobs[0].Running, p.cronState.Jobs[0].Runs = true, 1
-	p.output = api.CronOutput{Zone: "UTC", CronJobStatus: p.cronState.Jobs[0]}
+	p.output = api.CronOutput{Zone: "UTC", AllRead: true, CronJobStatus: p.cronState.Jobs[0]}
 	view := job + "/output/view?running"
 	if page := p.get(path); !strings.Contains(page.body, `hx-get="`+view+`"`) {
 		t.Errorf("the row does not say that the job runs: %s", page.body)

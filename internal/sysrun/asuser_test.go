@@ -2,6 +2,8 @@ package sysrun_test
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"slices"
 	"strings"
 	"testing"
@@ -135,6 +137,19 @@ func TestSiteFSDoesNotTrustTheChild(t *testing.T) {
 
 	if data, err := s.ReadTail(t.Context(), "x", 3); err == nil {
 		t.Errorf("ReadTail returned %q although the child exceeded the limit", data)
+	}
+	// Only its exit status says that a file is not there, and only for this operation.
+	code := 0
+	absent := newSiteFS(t, &sysruntest.Fake{Handle: func(c sysruntest.Call) (sysrun.Result, error) {
+		return sysrun.Result{}, &sysrun.ExitError{Cmd: c.Path, Code: code, Stderr: "file does not exist"}
+	}})
+	for _, code = range []int{1, sysrun.NoSuchFile} {
+		if _, err := absent.ReadTail(t.Context(), "x", 3); err == nil || errors.Is(err, fs.ErrNotExist) != (code == sysrun.NoSuchFile) {
+			t.Errorf("status %d: %v", code, err)
+		}
+		if err := absent.WriteFile(t.Context(), "x", nil, 0o640); err == nil || errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("status %d: %v", code, err)
+		}
 	}
 	err := s.WriteFile(t.Context(), "x", []byte("secret"), 0o640)
 	if err == nil {

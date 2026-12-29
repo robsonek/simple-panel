@@ -1432,6 +1432,17 @@ func (a *Agent) cronOutput(ctx context.Context, ref api.CronRef, _ rpc.Progress)
 		return out, err
 	}
 	// Without the file there is no output.
-	out.Output, _ = home.ReadTail(ctx, api.CronLogFile(ref.ID, states[0].slot), api.CronOutputLimit)
+	out.Output, err = home.ReadTail(ctx, api.CronLogFile(ref.ID, states[0].slot), api.CronOutputLimit)
+	out.AllRead = err == nil || errors.Is(err, fs.ErrNotExist)
+	if jobs[i].Overlap && states[0].Last == nil {
+		out.AllRead = out.AllRead && hasNoRecord(ctx, home, ref.ID, states[0].slot)
+	}
 	return out, nil
+}
+
+// hasNoRecord tells a job that may overlap and has not run yet from one whose records the site has made unreadable, so that
+// nobody knows which output is the last.
+func hasNoRecord(ctx context.Context, home sysrun.SiteFS, id int64, slot int) bool {
+	_, err := home.ReadTail(ctx, api.CronRunFile(id, slot), 0)
+	return errors.Is(err, fs.ErrNotExist)
 }

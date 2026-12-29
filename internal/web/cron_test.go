@@ -284,7 +284,7 @@ func TestAJobThatMayOverlap(t *testing.T) {
 
 	for runs, want := range map[int]string{1: "An earlier run is still going. This is the output of the run that was started last.", 3: "3 runs are going at the same time. This is the output", 0: ""} {
 		p.onServer(func() {
-			p.output = api.CronOutput{Zone: "UTC", CronJobStatus: api.CronJobStatus{ID: job.ID, Runs: runs, Last: ended}}
+			p.output = api.CronOutput{Zone: "UTC", AllRead: true, CronJobStatus: api.CronJobStatus{ID: job.ID, Runs: runs, Last: ended}}
 		})
 		if page := p.get(jobPath + "/output"); strings.Contains(page.text(), "This is the output of the run") != (runs > 0) || !strings.Contains(page.text(), want) {
 			t.Errorf("the output with %d runs: %s", runs, page.text())
@@ -627,13 +627,20 @@ func TestCronOutputPage(t *testing.T) {
 	p.onServer(func() {
 		p.output.Running = false
 		p.output.Last = &api.CronRun{Start: at, End: at.Add(time.Second), ExitCode: 2}
-		p.output.Output = nil
+		p.output.Output, p.output.AllRead = nil, true
 	})
 	done := p.get(output + "/view")
 	if strings.Contains(done.body, "hx-get") {
 		t.Error("still polling")
 	}
 	wantText(t, "done", done, "Failed with exit code 2", "No output is recorded.")
+	// The site can make the file unreadable, and an earlier agent does not say whether it could be read.
+	for _, running := range []bool{false, true} {
+		p.onServer(func() { p.output.AllRead, p.output.Running = false, running })
+		if page := p.get(output); !strings.Contains(page.text(), "It is not known whether the job has written something: the server could not read its output.") || strings.Contains(page.text(), "No output is recorded") {
+			t.Errorf("unreadable, running=%v: %s", running, page.text())
+		}
+	}
 }
 
 // The pages about jobs ask for news all the time, the output even if the agent does not

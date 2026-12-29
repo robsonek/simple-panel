@@ -19,7 +19,6 @@
   "repair_installs": {"one": "It installs {n} package and nothing else", "other": "It installs {n} packages and nothing else"},
   "repair_unknown": "It finishes what needs no update. What else is needed is not known: {reason}",
   "repair_only": "It installs no update.",
-  "job_goes_on": "this job has not ended yet.",
 
   "recommendations": "Recommendations",
   "none_right_now": "None right now.",

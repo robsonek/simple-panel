@@ -4,10 +4,8 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -37,18 +35,25 @@ const (
 	oldOther = 30 * time.Hour
 )
 
-var partTitles = map[string]string{api.UseFiles: "files", api.UseDatabases: "databases", api.UseLogs: "logs", api.UseRedis: "Redis", api.UseTemporary: "temporary files"}
-
 // otherTitles are the names of what takes space besides the sites.
 var otherTitles = map[string]string{api.UseBackups: "the backups on this server", api.UseMariaDB: "MariaDB itself"}
+
+// partNames are the same for the page Disk space.
+var partNames = map[string]texts.Text{api.UseFiles: texts.Of("server_disk.part_files"), api.UseDatabases: texts.Of("server_disk.part_databases"), api.UseLogs: texts.Of("server_disk.part_logs"),
+	api.UseRedis: texts.Of("server_disk.part_redis"), api.UseTemporary: texts.Of("server_disk.part_temporary"), api.UseBackups: texts.Of("server_disk.backups_in_text"), api.UseMariaDB: texts.Of("server_disk.mariadb")}
 
 // everyPart is for a site as a whole, wherever its parts are.
 var everyPart = []string{api.UseFiles, api.UseDatabases, api.UseLogs, api.UseRedis, api.UseTemporary}
 
 // namedAmount is one part of what a site takes.
 type namedAmount struct {
-	Name string
+	Part string
 	api.Amount
+}
+
+// Text is the name and the size.
+func (a namedAmount) Text() texts.Text {
+	return texts.Of("server_disk.of_part", "part", partNames[a.Part], "size", humanSize(a.Bytes))
 }
 
 // siteSpace is what a site takes of a disk, or as a whole.
@@ -83,11 +88,11 @@ func (h *health) spaceOf(use api.SiteUse, holds []string, now time.Time) siteSpa
 		}
 		of.Amount.Bytes, of.Amount.Files = of.Amount.Bytes+amount.Bytes, of.Amount.Files+amount.Files
 		if amount.Bytes > 0 {
-			of.Parts = append(of.Parts, namedAmount{partTitles[part], amount})
+			of.Parts = append(of.Parts, namedAmount{part, amount})
 		}
 	}
 	of.AtLeast = of.AtLeast || c.AtLeastOn(holds)
-	slices.SortFunc(of.Parts, func(x, y namedAmount) int { return cmp.Or(cmp.Compare(y.Bytes, x.Bytes), cmp.Compare(x.Name, y.Name)) })
+	slices.SortFunc(of.Parts, func(x, y namedAmount) int { return cmp.Or(cmp.Compare(y.Bytes, x.Bytes), cmp.Compare(x.Part, y.Part)) })
 	return of
 }
 
@@ -105,53 +110,68 @@ func partsOf(c *api.SiteCount) map[string]api.Amount {
 }
 
 // Size is the number in words, also if there is none.
-func (s siteSpace) Size() string {
+func (s siteSpace) Size() texts.Text {
 	switch {
 	case s.Last == nil && s.Failed != "":
-		return "not known"
+		return texts.Of("server_disk.not_known")
 	case s.Last == nil:
-		return "not counted yet"
-	case s.AtLeast:
-		return "at least " + humanSize(s.Amount.Bytes)
+		return texts.Of("server_disk.not_counted")
 	}
-	return humanSize(s.Amount.Bytes)
+	return sizeOf(s.Amount.Bytes, s.AtLeast)
 }
 
-// Notes says what is missing in the number, on this disk.
-func (s siteSpace) Notes() (notes []string) {
-	c := s.Last
-	if c == nil {
-		return nil
+func sizeOf(bytes int64, atLeast bool) texts.Text {
+	if atLeast {
+		return texts.Of("server_disk.at_least", "size", humanSize(bytes))
 	}
-	if s.Elsewhere {
-		notes = append(notes, "The directory of this site is on a disk of its own. Its files are not on this one and not counted here, and the panel does not look at how full that disk is.")
-	}
-	here := func(part string) bool { return slices.Contains(s.holds, part) }
-	seen := here(api.UseFiles) || here(api.UseRedis) || here(api.UseTemporary) // what these two are about
-	if seen && c.Unseen > 0 {
-		notes = append(notes, fmt.Sprintf("Directories or files that the site has closed or moved during the count, or that are on another disk or too deep to look at: %d.", c.Unseen))
-	}
-	if seen && c.Late {
-		notes = append(notes, "The count took too long and was ended.")
-	}
-	var unknown, cut []string
-	for _, part := range c.Unknown {
-		if name := cmp.Or(partTitles[part], part); !here(part) {
-			continue
-		} else if partsOf(c)[part].Files > 0 {
-			cut = append(cut, name)
-		} else {
-			unknown = append(unknown, name)
+	return texts.Verbatim(humanSize(bytes))
+}
+
+// Notes says what is missing in the number on this disk, and why it is an old one: everything that is so.
+func (s siteSpace) Notes() (notes []texts.Text) {
+	add := func(is bool, note texts.Text) {
+		if is {
+			notes = append(notes, note)
 		}
 	}
-	if len(cut) > 0 {
-		notes = append(notes, "Not counted as a whole: "+enumerate(cut)+".")
+	add(s.Elsewhere, texts.Of("server_disk.elsewhere"))
+	if c := s.Last; c != nil {
+		here := func(part string) bool { return slices.Contains(s.holds, part) }
+		seen := here(api.UseFiles) || here(api.UseRedis) || here(api.UseTemporary) // what these two are about
+		add(seen && c.Unseen > 0, texts.Of("server_disk.unseen", "n", c.Unseen))
+		add(seen && c.Late, texts.Of("server_disk.late"))
+		var unknown, cut []texts.Text
+		for _, part := range c.Unknown {
+			name := partNames[part]
+			if name == nil {
+				name = texts.Verbatim(part) // of a later agent
+			}
+			if !here(part) {
+				continue
+			} else if partsOf(c)[part].Files > 0 {
+				cut = append(cut, name)
+			} else {
+				unknown = append(unknown, name)
+			}
+		}
+		add(len(cut) > 0, texts.Of("server_disk.cut", "names", cut))
+		add(len(unknown) > 0, texts.Of("server_disk.unknown_parts", "names", unknown))
 	}
-	if len(unknown) > 0 {
-		notes = append(notes, "Not known: "+enumerate(unknown)+".")
+	if s.Tried.IsZero() {
+		add(s.Failed != "", texts.Of("server_disk.failed", "reason", oneReason(s.Failed)))
+	} else {
+		add(s.Failed != "", texts.Of("server_disk.failed_at", "time", s.Tried, "reason", oneReason(s.Failed)))
 	}
+	add(s.Overdue, texts.Of("server_disk.overdue"))
+	add(s.Old && !s.Overdue, texts.Of("server_disk.old"))
 	return notes
 }
+
+// certain reports whether the number is a whole one, and not too old.
+func (s siteSpace) certain() bool { return s.Last != nil && !s.AtLeast && !s.Overdue && !s.Old }
+
+// whole reports whether the number is certain and all of the site is in it, also what is on another disk.
+func (s siteSpace) whole() bool { return s.certain() && !s.Elsewhere }
 
 // otherSpace is what something else than a site takes.
 type otherSpace struct {
@@ -169,8 +189,8 @@ type usedDisk struct {
 	ByFiles bool
 	Sites   []siteSpace // the largest first, those without a number last
 	Others  []otherSpace
-	Lost    []string // what is on a disk, perhaps on this one, that did not answer at the last look
-	Rest    int64    // in bytes, what is used and in nothing of these
+	Lost    []texts.Text // what is on a disk, perhaps on this one, that did not answer at the last look
+	Rest    int64        // in bytes, what is used and in nothing of these
 	// RestAtMost: something of these was not counted, or not as a whole, so it is in Rest.
 	RestAtMost bool
 }
@@ -208,13 +228,13 @@ func (h *health) usedDisks(now time.Time) (all []usedDisk) {
 }
 
 // lost names what is on no disk, because that did not answer at the last look and is not among those that are silent now.
-func (h *health) lost(silent []string) (names []string) {
+func (h *health) lost(silent []string) (names []texts.Text) {
 	if h.Usage == nil || !slices.ContainsFunc(h.Usage.UnknownDisks, func(path string) bool { return !slices.Contains(silent, path) }) {
 		return nil
 	}
 	for _, part := range slices.Concat(everyPart, []string{api.UseBackups, api.UseMariaDB}) {
 		if !slices.ContainsFunc(h.Usage.Disks, func(d api.DiskUse) bool { return slices.Contains(d.Holds, part) }) {
-			names = append(names, cmp.Or(otherTitles[part], partTitles[part]))
+			names = append(names, partNames[part])
 		}
 	}
 	return names
@@ -233,13 +253,13 @@ func (h *health) usedDisk(d api.Disk, holds []string, mapped bool, now time.Time
 		}
 		of := h.spaceOf(use, here, now)
 		of.Elsewhere = own
-		certain := of.Last != nil && !of.AtLeast && !of.Overdue && !of.Old || !holdsSites(holds)
+		certain := of.certain() || !holdsSites(holds)
 		if of.Amount == (api.Amount{}) && certain && !own {
 			continue // nothing of it is here
 		}
 		disk.Sites = append(disk.Sites, of)
 		disk.Rest -= of.Amount.Bytes
-		disk.RestAtMost = disk.RestAtMost || of.Last == nil || of.AtLeast || of.Overdue || of.Old
+		disk.RestAtMost = disk.RestAtMost || !of.certain()
 	}
 	size := func(a api.Amount) int64 {
 		if disk.ByFiles {
@@ -519,45 +539,6 @@ func (h *health) diskOf(domain ident.Domain, now time.Time) *status.SiteDisk {
 	of, parts := h.spaceOf(use, everyPart, now), partsOf(use.Last)
 	return &status.SiteDisk{Counted: use.Last.Time.UTC().Truncate(time.Second), Bytes: of.Amount.Bytes, Files: of.Amount.Files, AtLeast: of.AtLeast, Old: of.Old,
 		FileBytes: parts[api.UseFiles].Bytes, DatabaseBytes: parts[api.UseDatabases].Bytes, LogBytes: parts[api.UseLogs].Bytes, RedisBytes: parts[api.UseRedis].Bytes, TemporaryBytes: parts[api.UseTemporary].Bytes}
-}
-
-func (s *server) diskPage(w http.ResponseWriter, r *http.Request) error {
-	h := new(health)
-	var err error
-	if h.Sites, err = s.Store.Sites(r.Context()); err != nil {
-		return err
-	}
-	var all sync.WaitGroup
-	var statusErr, usageErr error
-	ask(r.Context(), s, &all, api.OpServerStatus, struct{}{}, &h.Server, &statusErr)
-	ask(r.Context(), s, &all, api.OpDiskUsage, api.DiskUsageQuery{}, &h.Usage, &usageErr)
-	all.Wait()
-	switch {
-	case statusErr != nil:
-		h.cannotCheck("how full the disks are right now", agentProblem(statusErr))
-	case len(h.Server.Disks)+len(h.Server.UnknownDisks) == 0:
-		h.cannotCheck("how full the disks are right now", inAgentLog)
-		h.Server = nil // what was known at the last look is better than nothing
-	default:
-		h.aboutFullDisks(s.now())
-	}
-	if usageErr != nil {
-		h.cannotCheck("what is on the disks", agentProblem(usageErr))
-	} else {
-		h.aboutGrowth(s.now())
-	}
-	for i := range h.Warnings {
-		h.Warnings[i].Path = "" // it leads here
-	}
-	view := struct {
-		*health
-		Used   []usedDisk
-		Looked time.Time // when the disks were as full as the page says, if that is not right now
-	}{health: h, Used: h.usedDisks(s.now())}
-	if h.Server == nil && h.Usage != nil {
-		view.Looked = h.Usage.Looked
-	}
-	return s.render(w, r, http.StatusOK, "server_disk", "Disk space", view)
 }
 
 // diskUse asks what one site takes, or what all of them do if site is nil.

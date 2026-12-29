@@ -52,6 +52,9 @@ func fsop(uid int, args []string, stdin io.Reader, stdout, stderr io.Writer) int
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "fsop: %v\n", err)
+		if op.name == "read-tail" && errors.Is(err, fs.ErrNotExist) {
+			return sysrun.NoSuchFile
+		}
 		return 1
 	}
 	return 0
