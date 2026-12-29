@@ -39,6 +39,9 @@ type Deps struct {
 	// Now is what the pages take for the present, for example to warn of a certificate that ends
 	// soon. It is time.Now if it is nil: only the demo on the site of the documentation stands still.
 	Now func() time.Time
+
+	// UnfinishedLanguages are the tags of languages that are offered although they are not finished, for a trial.
+	UnfinishedLanguages []string
 }
 
 // New returns the handler of the whole panel.
@@ -71,7 +74,7 @@ type server struct {
 	backupTimeout  time.Duration // for the question before a site is brought back, which needs its backup
 	now            func() time.Time
 	static         *staticFiles
-	pages          pages
+	languages      []offer // English first
 	routes         []route
 	mux            *http.ServeMux
 	handler        http.Handler // the mux behind the check for requests from other sites
@@ -99,7 +102,7 @@ func newServer(d Deps) *server {
 		s.now = d.Now
 	}
 	s.refusals = &refusals{period: refusalPeriod, write: s.writeAudit}
-	s.pages = loadPages(s.static, texts.English())
+	s.languages = offers(s.static, d.UnfinishedLanguages, d.Log)
 
 	csrf := http.NewCrossOriginProtection()
 	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -354,7 +357,7 @@ func (s *server) serve(rt route, h handler, w http.ResponseWriter, r *http.Reque
 		if err != nil {
 			return err
 		}
-		visitOf(r).session = session
+		visitOf(r).session, visitOf(r).spoken = session, s.speak(r, "")
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, rt.maxBody)
 	if err := parseForm(r); err != nil {

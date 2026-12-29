@@ -5,12 +5,12 @@
 <form class="card card-body" method="post" action="{{.Action}}">
   {{range question .Description -}}
   {{if .Points -}}
-  <ul class="question">
+  <ul class="question" lang="en">
     {{range .Points}}<li><strong>{{.Title}}:</strong> {{.Text}}</li>
     {{end -}}
   </ul>
   {{- else -}}
-  <p class="question">{{.Text}}</p>
+  <p class="question" lang="en">{{.Text}}</p>
   {{- end}}
   {{end -}}
   {{if .NeedsCode}}<p>{{text "confirm.enter_code"}}</p>

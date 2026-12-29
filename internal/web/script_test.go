@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"errors"
+	"html/template"
 	"maps"
 	"os"
 	"path/filepath"
@@ -41,7 +42,7 @@ func TestWhatIsNotAsUsualStaysUnfolded(t *testing.T) { runScript(t, "loaded_test
 func scriptWords(t *testing.T, language *texts.Language) map[string]string {
 	t.Helper()
 	var layout strings.Builder
-	if err := loadPages(loadStatic(), language)["error"].ExecuteTemplate(&layout, "layout", page{Title: texts.Of("error.title_failed"), Data: errorPage{Text: texts.Of("error.failed")}}); err != nil {
+	if err := errorPageIn(t, language).ExecuteTemplate(&layout, "layout", page{Title: texts.Of("error.title_failed"), Data: errorPage{Text: texts.Of("error.failed")}}); err != nil {
 		t.Fatal(err)
 	}
 	words := map[string]string{}
@@ -127,4 +128,13 @@ func programInPath(name string) string {
 		}
 	}
 	return ""
+}
+
+func errorPageIn(t *testing.T, language *texts.Language) *template.Template {
+	t.Helper()
+	page, err := loadPages(loadStatic(), language).get("error")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return page
 }

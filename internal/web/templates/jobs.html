@@ -15,7 +15,7 @@
     <tbody>
     {{range .Jobs -}}
     <tr>
-      <td class="list-title"><a href="/jobs/{{.ID}}">{{.Title}}</a></td>
+      <td class="list-title"><a href="/jobs/{{.ID}}">{{say (english .Title)}}</a></td>
       <td class="list-state">{{template "job-status" .Status}}</td>
       <td>{{if .Actor}}{{.Actor}}{{else}}{{text "jobs.panel"}}{{end}}</td>
       <td>{{template "time" .CreatedAt}}</td>

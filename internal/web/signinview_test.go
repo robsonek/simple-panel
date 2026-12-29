@@ -14,7 +14,7 @@ import (
 func TestTheWaysInInAnotherLanguage(t *testing.T) {
 	p, b := withPasskey(t)
 	other := anotherLanguage(t)
-	p.pages = loadPages(p.static, other)
+	p.speaks(other)
 	look := func(what string, page response, status int, wants ...string) {
 		t.Helper()
 		// Codes and secrets have capital letters and digits alone.
@@ -47,7 +47,7 @@ func TestTheWaysInInAnotherLanguage(t *testing.T) {
 	look("too many", p.post("/login", "login", "somebody"), http.StatusTooManyRequests)
 
 	fresh := newPanel(t)
-	fresh.pages = loadPages(fresh.static, other)
+	fresh.speaks(other)
 	link := fresh.setupLink("")
 	look("setup", fresh.get(link), 200, "Ｃｒｅａｔｅ ｙｏｕｒ ａｃｃｏｕｎｔ")
 	for what, fields := range map[string][]string{

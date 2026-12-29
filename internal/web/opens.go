@@ -187,5 +187,5 @@ func (s *server) prepareSettings(w http.ResponseWriter, r *http.Request) (descri
 // unread reports whether a form that says itself what it does has to say more first, because its job opens something else as
 // well. It comes back with that then, and never leads to another form: what that does may be just what nobody wants.
 func unread(r *http.Request, opens []string, description string) bool {
-	return len(opens) > 0 && r.PostForm.Get(readField) != questionID(description)
+	return len(opens) > 0 && r.PostForm.Get(readField) != questionID(languageOf(r), description)
 }

@@ -192,7 +192,7 @@ func noteRowOf(note api.NetworkNote, site api.SiteSpec) noteRow {
 	switch {
 	case note.Allowed:
 	case note.Never != "":
-		row.Never = texts.Verbatim(sentenceEnd(oneLine(note.Never)))
+		row.Never = texts.OnlyEnglish(sentenceEnd(oneLine(note.Never)))
 	case note.Port == nil && note.Address == nil:
 		row.Never = texts.Of("sites_network.never_ping_here")
 	case note.Port == nil:
@@ -387,7 +387,7 @@ func agentSays(err error) string { return inQuestion(agentAnswer(err)) }
 func agentAnswer(err error) texts.Text {
 	var reported *rpc.Error
 	if errors.As(err, &reported) && reported.Code != rpc.CodeUnknownOp && reported.Message != "" {
-		return texts.Verbatim(sentenceEnd(capital(oneLine(reported.Message))))
+		return texts.OnlyEnglish(sentenceEnd(capital(oneLine(reported.Message))))
 	}
 	return aboutAgent(err)
 }
@@ -572,7 +572,7 @@ func (s *server) siteNetworkNow(w http.ResponseWriter, r *http.Request) error {
 	}
 	view := s.networkViewOf(r.Context(), site, nil, s.lockReason(r.Context(), site) != nil)
 	view.Closes = r.Form.Has("closes")
-	return s.renderBlock(w, "sites_network", "network-loaded", view)
+	return s.renderBlock(w, r, "sites_network", "network-loaded", view)
 }
 
 // networkViewOf asks the agent. ticked are the values of the boxes that somebody has ticked in a form that comes back.
@@ -690,7 +690,7 @@ func todayLines(site ident.Domain, about api.NetworkSpec, ports []api.NetworkPor
 		says := notFound
 		if i := slices.IndexFunc(places, func(place api.NetworkPlace) bool { return place.Network.Text() == access.Text() }); i >= 0 {
 			if says = placeToday(places[i].Use, site, !access.Network.IsSingleIP()); places[i].Never != "" {
-				says = []texts.Text{texts.Verbatim(sentenceEnd(oneLine(places[i].Never)))}
+				says = []texts.Text{texts.OnlyEnglish(sentenceEnd(oneLine(places[i].Never)))}
 			}
 		}
 		lines = append(lines, point(append([]texts.Text{texts.Of("sites_network.today_network", "network", accessName(access))}, says...)...))

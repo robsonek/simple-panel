@@ -33,7 +33,7 @@
 
 {{/* Argument: changedFiles. */}}
 {{define "changed-by-hand" -}}
-{{with .Problem}}<div class="alert alert-warning" role="status">{{text "site_blocks.by_hand_not_known" "reason" .}}</div>{{end}}
+{{with .Problem}}<div class="alert alert-warning" role="status">{{text "site_blocks.by_hand_not_known" "reason" (english .)}}</div>{{end}}
 {{with .Files -}}
 <div class="alert alert-warning" role="status">
   <p class="mb-1">{{text "site_blocks.by_hand"}} {{text "site_blocks.by_hand_lost"}}</p>
@@ -132,16 +132,16 @@
 {{with .Notice}}{{template "alert" (args "kind" "warning" "notice" true "text" .)}}{{end}}
 {{if eq .Status "working" -}}
 <div class="alert alert-info notice" role="status">
-  <p class="notice-text mb-0">{{text "site_blocks.working" "title" .Job.Title}}</p>
+  <p class="notice-text mb-0">{{text "site_blocks.working" "title" (english .Job.Title)}}</p>
   <a class="btn" href="/jobs/{{.Job.ID}}">{{text "common.show_progress"}}</a>
 </div>
 {{- else if eq .Status "attention" -}}
 <div class="alert alert-danger" role="alert">
   {{if eq .Job.Status "interrupted" -}}
-  <p>{{text "site_blocks.job_cut_off" "title" .Job.Title}} {{if .Restored}}{{text "site_blocks.why_restore_cut_off"}}{{else}}{{text "site_blocks.why_cut_off"}}{{end}}</p>
+  <p>{{text "site_blocks.job_cut_off" "title" (english .Job.Title)}} {{if .Restored}}{{text "site_blocks.why_restore_cut_off"}}{{else}}{{text "site_blocks.why_cut_off"}}{{end}}</p>
   {{- else -}}
-  <p>{{text "site_blocks.job_failed" "title" .Job.Title}}</p>
-  {{with .Job.Message}}<p class="message">{{.}}</p>{{end}}
+  <p>{{text "site_blocks.job_failed" "title" (english .Job.Title)}}</p>
+  {{with .Job.Message}}<p class="message">{{say (english .)}}</p>{{end}}
   {{- end}}
   {{with .Earlier}}<p>{{say .}}</p>{{end}}
   <div class="btn-list">
@@ -260,8 +260,8 @@
 <div class="alert alert-danger notice" role="alert">
   <div class="notice-text">
     {{with $tab.Failed -}}
-    <p class="mb-0">{{if eq .Status "interrupted"}}{{if $tab.HasAll}}{{text "sites_programs.job_cut_off_all" "title" .Title}}{{else}}{{text "sites_programs.job_cut_off" "title" .Title}}{{end}}{{else}}{{if $tab.HasAll}}{{text "sites_programs.job_failed_all" "title" .Title}}{{else}}{{text "sites_programs.job_failed" "title" .Title}}{{end}}{{end}}</p>
-    {{with .Message}}<p class="mb-0 multiline">{{.}}</p>{{end}}
+    <p class="mb-0">{{if eq .Status "interrupted"}}{{if $tab.HasAll}}{{text "sites_programs.job_cut_off_all" "title" (english .Title)}}{{else}}{{text "sites_programs.job_cut_off" "title" (english .Title)}}{{end}}{{else}}{{if $tab.HasAll}}{{text "sites_programs.job_failed_all" "title" (english .Title)}}{{else}}{{text "sites_programs.job_failed" "title" (english .Title)}}{{end}}{{end}}</p>
+    {{with .Message}}<p class="mb-0 multiline">{{say (english .)}}</p>{{end}}
     {{- else -}}
     <p class="mb-0">{{text "sites_programs.not_as_listed"}}</p>
     {{- end}}

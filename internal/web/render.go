@@ -12,6 +12,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -73,8 +74,16 @@ func (p page) PasskeyOptions() string {
 // those about sites.
 var sharedTemplates = []string{"templates/layout.html", "templates/blocks.html", "templates/site_blocks.html"}
 
-// pages has a template set per file in templates/, except the shared ones.
-type pages map[string]*template.Template
+// pages has a template set per file in templates/, except the shared ones. Each is made when it is first asked for, and once.
+type pages map[string]func() (*template.Template, error)
+
+func (p pages) get(name string) (*template.Template, error) {
+	made, ok := p[name]
+	if !ok {
+		return nil, fmt.Errorf("there is no page %q", name)
+	}
+	return made()
+}
 
 // loadPages makes the pages in one language.
 func loadPages(static *staticFiles, language *texts.Language) pages {
@@ -83,6 +92,8 @@ func loadPages(static *staticFiles, language *texts.Language) pages {
 		"say":            language.HTML,  // what comes from Go, or from a page to a block
 		"plain":          language.Plain, // the same where no tag can be
 		"language":       func() string { return language.Tag },
+		"direction":      func() string { return language.Direction },
+		"english":        texts.OnlyEnglish, // for {{say}}: what no language changes, such as a message of the agent
 		"static":         static.url,
 		"docs":           documentation().Address,
 		"menu":           func() any { return menu },
@@ -133,7 +144,13 @@ func loadPages(static *staticFiles, language *texts.Language) pages {
 	for _, file := range names {
 		if !slices.Contains(sharedTemplates, file) {
 			name := strings.TrimSuffix(path.Base(file), ".html")
-			all[name] = template.Must(template.Must(shared.Clone()).ParseFS(files, file))
+			all[name] = sync.OnceValues(func() (*template.Template, error) {
+				own, err := shared.Clone() // which several can do at the same time
+				if err != nil {
+					return nil, err
+				}
+				return own.ParseFS(files, file)
+			})
 		}
 	}
 	return all
@@ -204,30 +221,46 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name
 		ssh, unknown := s.sshStatus(r.Context())
 		p.SSH, p.NoSSH = sshWarnings(ssh), sshUnknown(ssh, unknown)
 	}
-	return s.execute(w, status, name, "layout", p)
+	return s.execute(w, r, status, name, "layout", p)
 }
 
 // renderBlock sends a single block of a page, for htmx.
-func (s *server) renderBlock(w http.ResponseWriter, name, block string, data any) error {
-	return s.execute(w, http.StatusOK, name, block, data)
+func (s *server) renderBlock(w http.ResponseWriter, r *http.Request, name, block string, data any) error {
+	return s.execute(w, r, http.StatusOK, name, block, data)
 }
 
-func (s *server) execute(w http.ResponseWriter, status int, name, block string, data any) error {
-	t, ok := s.pages[name]
-	if !ok {
-		return fmt.Errorf("there is no page %q", name)
+// execute sends a part of a page in the language of the request.
+func (s *server) execute(w http.ResponseWriter, r *http.Request, status int, name, block string, data any) error {
+	made, err := visitOf(r).spoken.make(name, block, data)
+	if english := s.languages[0].ready(); err != nil && visitOf(r).spoken != english {
+		// Whatever is wrong with a translation must not cost the page.
+		if inEnglish, no := english.make(name, block, data); no == nil {
+			s.Log.Error("a page is in English, because it cannot be written in its language", "language", languageOf(r).Tag, "page", name, "error", err)
+			made, err = inEnglish, nil
+		}
 	}
-	var b bytes.Buffer
-	if err := t.ExecuteTemplate(&b, block, data); err != nil {
+	if err != nil {
 		return err
-	}
-	if key := texts.FindUnwritten(b.Bytes()); key != "" {
-		return fmt.Errorf("the page %s shows a text without {{say}}: %s", name, key)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	_, _ = w.Write(b.Bytes()) // unless the visitor has left
+	_, _ = w.Write(made) // unless the visitor has left
 	return nil
+}
+
+func (l *spoken) make(name, block string, data any) ([]byte, error) {
+	t, err := l.pages.get(name)
+	if err != nil {
+		return nil, err
+	}
+	var b bytes.Buffer
+	if err := t.ExecuteTemplate(&b, block, data); err != nil {
+		return nil, err
+	}
+	if key := texts.FindUnwritten(b.Bytes()); key != "" {
+		return nil, fmt.Errorf("the page %s shows a text without {{say}}: %s", name, key)
+	}
+	return b.Bytes(), nil
 }
 
 // sentence turns the text of an error into a sentence.
@@ -306,6 +339,7 @@ func (s *server) serveStatic(w http.ResponseWriter, r *http.Request) error {
 	}
 	w.Header().Set("Content-Type", file.contentType)
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Header().Del("Vary")
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(file.content))
 	return nil
 }

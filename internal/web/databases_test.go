@@ -916,7 +916,7 @@ func TestTheDatabasesTabInAnotherLanguage(t *testing.T) {
 		_, path, _ := p.open("a.example", "kind", "static")
 		p.has("a.example", "shop")
 		change(p)
-		p.pages = loadPages(p.static, anotherLanguage(t))
+		p.speaks(anotherLanguage(t))
 		version := p.version()
 		pages := []response{p.get(path)}
 		for _, form := range [][]string{

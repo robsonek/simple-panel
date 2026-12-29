@@ -295,7 +295,7 @@ func troublesOf(check api.SiteCheck, sites []store.Site) (map[int64]*siteTrouble
 		case state.State == api.SiteDeletion:
 			trouble("site-unfinished", "danger", texts.Of("common.site_not_deleted"), texts.Of("warnings.site_deletion", "site", name), texts.Of("warnings.site_deletion_text"))
 		case state.State == api.SiteRestoring:
-			trouble("site-unfinished", "danger", texts.Of("common.site_being_restored"), texts.Of("warnings.site_restoring", "site", name), texts.Verbatim(state.Text))
+			trouble("site-unfinished", "danger", texts.Of("common.site_being_restored"), texts.Of("warnings.site_restoring", "site", name), texts.OnlyEnglish(state.Text))
 		case state.State == api.SiteUnknown:
 			trouble("site-unknown", "warning", texts.Of("common.site_unknown"), texts.Of("warnings.site_unknown", "site", name), texts.Sentences(texts.Of("warnings.site_unknown_text"), inAgentLog))
 		}
@@ -348,7 +348,7 @@ func (s *server) renderNewSite(w http.ResponseWriter, r *http.Request, status in
 // newSiteWWW returns the part of the form for a new site that depends on the
 // domain.
 func (s *server) newSiteWWW(w http.ResponseWriter, r *http.Request) error {
-	return s.renderBlock(w, "sites_new", "site-www", siteForm{New: true, Domain: r.Form.Get("domain"), WWW: r.Form.Has("www")})
+	return s.renderBlock(w, r, "sites_new", "site-www", siteForm{New: true, Domain: r.Form.Get("domain"), WWW: r.Form.Has("www")})
 }
 
 // newSite reads the form for a new site. ok is false if it has answered.
@@ -574,7 +574,7 @@ func (s *server) createSite(w http.ResponseWriter, r *http.Request) error {
 func (s *server) unlistedSites(w http.ResponseWriter, r *http.Request) error {
 	present, err := callAgent[api.SiteList](r.Context(), s, api.OpSiteList, api.SiteListQuery{})
 	if err != nil {
-		return s.renderBlock(w, "sites_list", "unlisted-sites", []string(nil)) // the page works without
+		return s.renderBlock(w, r, "sites_list", "unlisted-sites", []string(nil)) // the page works without
 	}
 	sites, err := s.Store.Sites(r.Context()) // afterwards, because one may just have been created
 	if err != nil {
@@ -591,7 +591,7 @@ func (s *server) unlistedSites(w http.ResponseWriter, r *http.Request) error {
 			unlisted = append(unlisted, domain.String())
 		}
 	}
-	return s.renderBlock(w, "sites_list", "unlisted-sites", unlisted)
+	return s.renderBlock(w, r, "sites_list", "unlisted-sites", unlisted)
 }
 
 // serverState is how a site looks on the server, for the "server-state" block. Its Redis, its programs and whatever else has
@@ -669,7 +669,7 @@ func (s *server) describeState(ctx context.Context, site store.Site, state api.S
 	case state.Busy:
 		is(texts.Of("common.site_working"), blue, texts.Of("sites_show.busy"))
 	case state.Attention != "":
-		is(texts.Of("common.site_attention"), orange, texts.Verbatim(state.Attention))
+		is(texts.Of("common.site_attention"), orange, texts.OnlyEnglish(state.Attention))
 		view.Repair = &site
 	case !state.Exists:
 		is(texts.Of("sites_show.missing"), orange, texts.Of("sites_show.not_there"))
@@ -728,7 +728,7 @@ func (s *server) changedByHand(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		view.Problem = aboutAgent(err)
 	}
-	return s.renderBlock(w, "sites_show", "changed-by-hand", view)
+	return s.renderBlock(w, r, "sites_show", "changed-by-hand", view)
 }
 
 func (s *server) siteSettingsPage(w http.ResponseWriter, r *http.Request) error {
@@ -1301,7 +1301,7 @@ func (s *server) acceptTarget(ctx context.Context, form *siteForm, spec api.Site
 	if err != nil || verdict.Refusal == "" {
 		return true
 	}
-	form.Errors["proxy"] = texts.Verbatim(sentence(errors.New(verdict.Refusal)))
+	form.Errors["proxy"] = texts.OnlyEnglish(sentence(errors.New(verdict.Refusal)))
 	return false
 }
 

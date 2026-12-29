@@ -380,7 +380,7 @@ func (h *health) aboutNginx() {
 	switch {
 	case h.Nginx == nil:
 	case h.Nginx.Unknown != "":
-		h.cannotCheck(texts.Of("unchecked.nginx"), texts.Verbatim(h.Nginx.Unknown), "nginx-config")
+		h.cannotCheck(texts.Of("unchecked.nginx"), texts.OnlyEnglish(h.Nginx.Unknown), "nginx-config")
 	case h.Nginx.Problem != "":
 		text := texts.Of("warnings.nginx_config_text")
 		if h.nginxIsDown() {
@@ -518,7 +518,7 @@ func (h *health) aboutServer(now time.Time) {
 	about := func(names string, title, text texts.Text, command string) {
 		h.warn(warning{Key: "network-rules", Names: []string{names}, Kind: "warning", Path: "/server", Section: stateSection, Title: title, Text: text, Command: command})
 	}
-	switch problem := texts.Verbatim(sentenceEnd(capital(h.Server.NetworkProblem))); {
+	switch problem := texts.OnlyEnglish(sentenceEnd(capital(h.Server.NetworkProblem))); {
 	case h.Server.NetworkProblem == "" || !h.Server.NetworkClosed && !h.Server.NetworkInPlace: // see adviceAboutNetwork
 	case h.Server.NetworkIdle != "":
 		about(networkIdle, texts.Of("warnings.network_idle"), texts.Of("warnings.network_idle_text", "sites", h.Server.NetworkIdle), "")
@@ -542,7 +542,7 @@ func (h *health) aboutGuards() {
 		h.warn(warning{Key: "kernel-guard", Names: []string{about}, Kind: "warning", Path: "/server", Section: stateSection, Title: title, Text: text, Command: command})
 	}
 	for _, one := range h.Server.Unguarded {
-		what := texts.Verbatim(sentenceEnd(capital(one.What)))
+		what := texts.OnlyEnglish(sentenceEnd(capital(one.What)))
 		switch one.About {
 		case api.UnguardedName:
 			add(one.About, texts.Of("warnings.guard_name"), texts.Sentences(what, texts.Of("warnings.guard_name_text")), "")
@@ -1105,9 +1105,9 @@ func (h *health) aboutUpdates(now time.Time) {
 	h.skipUpdates(u)
 	switch {
 	case u.Unknown != "" && u.Looking: // which is no trouble: the server or the agent has just started
-		h.cannotCheck(texts.Of("unchecked.pending_updates"), texts.Verbatim(sentenceEnd(u.Unknown)), aboutUpdates...)
+		h.cannotCheck(texts.Of("unchecked.pending_updates"), texts.OnlyEnglish(sentenceEnd(u.Unknown)), aboutUpdates...)
 	case u.Unknown != "":
-		add("updates-unknown", "warning", texts.Of("warnings.updates_unknown"), texts.Verbatim(sentenceEnd(u.Unknown)))
+		add("updates-unknown", "warning", texts.Of("warnings.updates_unknown"), texts.OnlyEnglish(sentenceEnd(u.Unknown)))
 	}
 	if len(u.Off) > 0 {
 		automatic("updates-off", "danger", texts.Of("warnings.updates_off"), texts.Of("warnings.updates_off_text", "reasons", strings.Join(u.Off, "; ")))
@@ -1178,7 +1178,7 @@ func (h *health) aboutUpdates(now time.Time) {
 		if last.Ended.IsZero() {
 			add("updates-failed", "danger", texts.Of("warnings.installation_cut_off"), texts.Of("warnings.installation_cut_off_text", "time", last.Began))
 		} else if last.Error != "" {
-			add("updates-failed", "warning", texts.Of("warnings.installation_failed"), texts.Verbatim(sentenceEnd(last.Error)))
+			add("updates-failed", "warning", texts.Of("warnings.installation_failed"), texts.OnlyEnglish(sentenceEnd(last.Error)))
 		}
 	}
 }
@@ -1256,14 +1256,14 @@ func (h *health) aboutFiles() {
 	}
 	if len(h.Files.Problems) > 0 {
 		h.warn(warning{Key: "files-outdated", Kind: "warning", Path: "/server", Section: filesSection, Title: texts.Of("warnings.files_old"),
-			Text: texts.Sentences(texts.Of("warnings.files_old_text"), texts.Verbatim(sentenceEnd(strings.Join(h.Files.Problems, "; "))))})
+			Text: texts.Sentences(texts.Of("warnings.files_old_text"), texts.OnlyEnglish(sentenceEnd(strings.Join(h.Files.Problems, "; "))))})
 	}
 	if len(h.Files.Notes) > 0 {
 		var text []string
 		for _, note := range h.Files.Notes {
 			text = append(text, sentenceEnd(note))
 		}
-		h.warn(warning{Key: "files-attention", Kind: "warning", Path: "/server", Section: filesSection, Title: texts.Of("warnings.files_odd"), Text: texts.Verbatim(strings.Join(text, " "))})
+		h.warn(warning{Key: "files-attention", Kind: "warning", Path: "/server", Section: filesSection, Title: texts.Of("warnings.files_odd"), Text: texts.OnlyEnglish(strings.Join(text, " "))})
 	}
 	if len(h.Files.Changed) > 0 {
 		var paths []string

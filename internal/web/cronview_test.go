@@ -450,7 +450,7 @@ func TestTheTabCronInAnotherLanguage(t *testing.T) {
 		id := p.cronState.Jobs[0].ID
 		change(p, path)
 		p.output = api.CronOutput{Zone: "UTC", Output: []byte("x"), CronJobStatus: api.CronJobStatus{ID: id, Runs: 2, Last: &api.CronRun{Truncated: true}}}
-		p.pages = loadPages(p.static, anotherLanguage(t))
+		p.speaks(anotherLanguage(t))
 		look := func(what string, page response) {
 			t.Helper()
 			// The header of a site has tests of its own, but for what it says about a form.
