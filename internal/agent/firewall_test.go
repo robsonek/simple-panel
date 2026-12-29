@@ -132,7 +132,7 @@ func (s *firewallServer) applyRules(rules ...api.FirewallRule) (string, error) {
 		s.t.Fatal(err)
 	}
 	for _, e := range state.Rules {
-		if e.Own && e.Rule != nil {
+		if e.Own && e.Rule != nil && !slices.ContainsFunc(req.Remove, e.Is) { // two halves can be the same rule
 			req.Remove = append(req.Remove, *e.Rule)
 		}
 	}
@@ -449,6 +449,38 @@ func TestFirewallMendsHalvesOfRules(t *testing.T) {
 			t.Errorf("%s: %d changes the second time, %v", name, s.changes, err)
 		}
 	}
+}
+
+// Somebody has changed one half of a rule of the panel. The other one, which is as it should be, must not stand for both.
+func TestFirewallMendsAHalfThatWasChanged(t *testing.T) {
+	const mine = " 3000/tcp comment 'simple-panel rule'"
+	for _, action := range []string{"deny", "reject", "limit"} {
+		for changed, whole := range map[string]string{"4": "6", "6": "4"} {
+			s := newFirewall(t)
+			s.rules = append(s.rules, action+mine, "allow"+mine)
+			s.halves = map[string]string{"ufw " + action + mine: changed, "ufw allow" + mine: whole}
+			log, err := s.applyRules(rule(t, "3000", "tcp", "", ""))
+			if err != nil || strings.Contains(log, "not made") {
+				t.Errorf("%s for %s: %v %s", action, changed, err, log)
+			}
+			if s.wantAdded(action+" for "+changed, "allow"+mine); len(s.halves) > 0 || s.changes != 1 {
+				t.Errorf("%s for %s: %d changes, halves %q", action, changed, s.changes, s.halves)
+			}
+			if _, err := s.applyRules(rule(t, "3000", "tcp", "", "")); err != nil || s.changes != 1 {
+				t.Errorf("%s for %s: %d changes the second time, %v", action, changed, s.changes, err)
+			}
+		}
+	}
+
+	// SSH moves to the port. Only the half that lets somebody in goes on as a rule of the setup.
+	s := newFirewall(t)
+	s.rules = append(s.rules, "deny"+mine, "allow"+mine)
+	s.halves = map[string]string{"ufw deny" + mine: "4", "ufw allow" + mine: "6"}
+	s.sshPorts += "listenaddress 0.0.0.0:3000\nlistenaddress [::]:3000\n"
+	if _, err := s.applyRules(); err != nil {
+		t.Error(err)
+	}
+	s.wantAdded("a port of SSH", "deny"+mine, "allow 3000/tcp comment 'simple-panel: SSH'")
 }
 
 func (s *firewallServer) present() api.FirewallStatus {
