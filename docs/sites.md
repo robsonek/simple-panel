@@ -50,7 +50,7 @@ The word is always the worst that is true of the site and of its tabs, and the s
 - **"Something is wrong":** something does not work, for example a cron job that has failed or a program that does not run.
 - **"Needs a look":** nothing is broken as far as is known, but a tab has something for you, such as a certificate that ends soon.
 - **"Not certain":** the server could not say how something is.
-- **"Not all was told in time":** the server was busy and has not answered everything within some seconds. That is no trouble of the site. Load the page again in a moment.
+- **"Not all was told in time":** the server was busy and has not answered everything within some seconds. That is no trouble of the site. Load the page again in a moment. If only the disk space was not told in time, its row alone says so.
 - **"Not all is ready yet":** something is under way or still to come, such as the first backup of a new site.
 - **"Not known":** the server has not answered about the site itself. What the panel knows without it still stands there.
 - **"Needs attention" and "Not complete":** a change of the site was cut off or has not come to its end. The page says what to do.
@@ -76,6 +76,8 @@ The tab **Settings** changes the other names, what the site is, its PHP version 
 Take away the tick at **The site is enabled** and choose **Save and apply**. If you change nothing else, this happens at once, without a question and without a code, also if the server agent does not answer right now: then it happens as soon as the agent answers again. If you change other things as well, the next page asks about all of it. The site keeps its files, but every visitor gets an error (status 503), and its PHP and cron jobs stop. Its [programs](programs.md) have 30 seconds to finish what they are doing, and are ended then. Its Redis keeps running with its data, if it has any.
 
 Its SSH keys still let people in. If somebody has broken into the site, delete the keys on the tab **SSH** as well.
+
+The server can keep the [network](#what-a-site-reaches) of a site more closed than the panel says, for example because somebody has closed it on the server. Turning the site off does not open it then, and neither does a change of other settings while it is off. The tab **Network** shows the difference. **Apply the settings again** on the overview, and turning the site on, bring the network of the panel as well: they say what that opens, and need a code.
 
 Turning the site on again needs a code. The page that asks for it says what the site is, which names it has, who can open it, and what it reaches in the network.
 

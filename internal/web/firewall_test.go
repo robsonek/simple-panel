@@ -68,7 +68,9 @@ func newFirewallPanel(t *testing.T) *firewallPanel {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		if op == api.OpFirewallStatus {
-			return p.state, p.stateErr
+			state := p.state // it is written after this function has ended
+			state.Rules, state.Fixed = slices.Clone(state.Rules), slices.Clone(state.Fixed)
+			return state, p.stateErr
 		}
 		return nil, nil
 	})
@@ -325,7 +327,7 @@ func TestFirewallPageTellsTheTruth(t *testing.T) {
 	p.state.Fixed[0].Open = false
 	page := p.get("/firewall")
 	wantText(t, "changed by hand", page, "3000/tcp Not on the server", "3001/tcp Open", "Opened by a rule that the panel has not made: ufw allow 3001/tcp", "3009/tcp Open", "22/tcp Not open to everybody", "Apply the rules again")
-	if res := p.agree(p.change(page, "/firewall/apply")); res.StatusCode != 303 || p.rules().Apply.Title != "Apply the firewall rules" {
+	if res := p.confirm(p.change(page, "/firewall/apply")); res.StatusCode != 303 || p.rules().Apply.Title != "Apply the firewall rules" {
 		t.Errorf("apply: %d %+v", res.StatusCode, p.rules().Apply)
 	}
 	p.finish(store.JobFailed, "ufw has refused a rule")
@@ -350,7 +352,7 @@ func TestAtMostAHundredFirewallRules(t *testing.T) {
 	version := int64(0)
 	for i := range api.MaxFirewallRules {
 		var err error
-		if version, err = p.Store.AddFirewallRule(t.Context(), version, *portRule(fmt.Sprint(1000+i), "tcp", ""), "x", 0, p.time); err != nil {
+		if version, err = p.Store.AddFirewallRule(t.Context(), version, *portRule(fmt.Sprint(1000+i), "tcp", ""), nil, "x", 0, p.time); err != nil {
 			t.Fatal(err)
 		}
 		p.finish(store.JobSucceeded, "")
@@ -448,7 +450,7 @@ func TestRulesThatAreNotInTheListAreDeletedOneByOne(t *testing.T) {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
 	}
 	jobs, err := p.Store.RecentJobs(t.Context(), 1)
-	if err != nil || len(jobs) != 1 || string(jobs[0].Payload) != `{"Rules":null,"Remove":[{"Port":"9000","Proto":"tcp","From":"192.0.2.0/24","Note":""}]}` || jobs[0].Title != "Close port 9000/tcp to 192.0.2.0/24" {
+	if err != nil || len(jobs) != 1 || string(jobs[0].Payload) != `{"Rules":null,"Remove":[{"Port":"9000","Proto":"tcp","From":"192.0.2.0/24","Note":""}],"Kept":null}` || jobs[0].Title != "Close port 9000/tcp to 192.0.2.0/24" {
 		t.Errorf("%+v, %v", jobs, err)
 	}
 }

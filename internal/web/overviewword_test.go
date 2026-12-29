@@ -13,6 +13,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // slow makes the agent answer these questions of the overview too late.
@@ -71,19 +72,41 @@ func TestTheWordOnTopOfTheOverview(t *testing.T) {
 	slow := func(p *calmSite) { p.slow(api.OpSiteNetwork) }
 	missing := func(p *calmSite) { p.state.Drift = []string{"php.log is missing"} }
 	byHand := func(p *calmSite) { p.state.Drift, p.state.ByHand = []string{"/etc/x was changed"}, []string{"/etc/x"} }
+	password := func(p *calmSite) {
+		p.request(func(spec *api.SiteSpec) { spec.Access = withPassword("bob") }, store.JobSucceeded)
+		p.state.Applied = p.latest(p.site.ID).Spec.Fingerprint()
+	}
+	late := func(ops ...string) func(p *calmSite) { return func(p *calmSite) { p.slow(ops...) } }
+	fails := func(op string) func(p *calmSite) {
+		return func(p *calmSite) { p.silence[op] = rpc.Failed("no", nil) }
+	}
 	for name, tt := range map[string]struct {
 		changes []func(p *calmSite)
 		want    string
 	}{
-		"odd":             {[]func(p *calmSite){ends}, "Needs a look The server matches the settings. Look at: Certificate. PHP"},
-		"broken":          {[]func(p *calmSite){broken}, "Something is wrong The server matches the settings. Something is wrong with: Programs. PHP"},
-		"broken and odd":  {[]func(p *calmSite){ends, broken}, "Something is wrong The server matches the settings. Something is wrong with: Programs. Look at: Certificate. PHP"},
-		"not known":       {[]func(p *calmSite){silent}, "Not certain The server matches the settings. Not known: Databases. PHP"},
-		"under way":       {[]func(p *calmSite){starting}, "Not all is ready yet The server matches the settings. Under way or still to come: Redis. PHP"},
-		"odd, not known":  {[]func(p *calmSite){ends, silent}, "Needs a look The server matches the settings. Look at: Certificate. Not known: Databases. PHP"},
-		"changed as well": {[]func(p *calmSite){broken, func(p *calmSite) { p.state.Applied = "x" }}, "Something is wrong The server has other settings"},
-		"late":            {[]func(p *calmSite){slow}, "Not all was told in time The server matches the settings. Not told in time: Network. Load this page again in a moment. PHP"},
-		"late and odd":    {[]func(p *calmSite){slow, ends}, "Needs a look The server matches the settings. Look at: Certificate. Not told in time: Network."},
+		// Whether a password goes over http, only the answer about the certificate tells.
+		"a password":                 {[]func(p *calmSite){password}, "In order The server matches the settings. PHP"},
+		"a password, late":           {[]func(p *calmSite){password, late(api.OpTLSStatus)}, "Not all was told in time The server matches the settings. Not told in time: Certificate and Access. Load"},
+		"a password, not known":      {[]func(p *calmSite){password, fails(api.OpTLSStatus)}, "Not certain The server matches the settings. Not known: Certificate and Access. PHP"},
+		"a password, also over http": {[]func(p *calmSite){password, func(p *calmSite) { p.tls.Redirect = false }}, "Needs a look The server matches the settings. Look at: Access. PHP"},
+		// The header is not green either then.
+		"all sites, late":          {[]func(p *calmSite){late(api.OpSiteCheck)}, "Not all was told in time The server matches the settings. Not told in time: whether the site is on the server as a whole."},
+		"all sites, not known":     {[]func(p *calmSite){fails(api.OpSiteCheck)}, "Not certain The server matches the settings. Not known: whether the site is on the server as a whole. PHP"},
+		"all sites, late, and odd": {[]func(p *calmSite){late(api.OpSiteCheck), ends}, "Needs a look The server matches the settings. Not told in time: whether the site is on the server as a whole. Load this page again in a moment. Look at: Certificate."},
+		"the disk, late":           {[]func(p *calmSite){late(api.OpDiskUsage)}, "In order The server matches the settings. PHP"},
+		// What the row PHP repeats does not hide what is not known there.
+		"a file is missing, PHP late":      {[]func(p *calmSite){missing, late(api.OpServiceList)}, "Changed This is no longer as the panel left it: php.log is missing Not told in time: PHP. Load"},
+		"a file is missing, PHP not known": {[]func(p *calmSite){missing, fails(api.OpServiceList)}, "Changed This is no longer as the panel left it: php.log is missing Not known: PHP."},
+		"a job has failed":                 {[]func(p *calmSite){func(p *calmSite) { p.request(func(*api.SiteSpec) {}, store.JobFailed); p.state.Applied = "" }}, "As before the job The site still is as it was before the job that failed. PHP Not certain"},
+		"odd":                              {[]func(p *calmSite){ends}, "Needs a look The server matches the settings. Look at: Certificate. PHP"},
+		"broken":                           {[]func(p *calmSite){broken}, "Something is wrong The server matches the settings. Something is wrong with: Programs. PHP"},
+		"broken and odd":                   {[]func(p *calmSite){ends, broken}, "Something is wrong The server matches the settings. Something is wrong with: Programs. Look at: Certificate. PHP"},
+		"not known":                        {[]func(p *calmSite){silent}, "Not certain The server matches the settings. Not known: Databases. PHP"},
+		"under way":                        {[]func(p *calmSite){starting}, "Not all is ready yet The server matches the settings. Under way or still to come: Redis. PHP"},
+		"odd, not known":                   {[]func(p *calmSite){ends, silent}, "Needs a look The server matches the settings. Look at: Certificate. Not known: Databases. PHP"},
+		"changed as well":                  {[]func(p *calmSite){broken, func(p *calmSite) { p.state.Applied = "x" }}, "Something is wrong The server has other settings"},
+		"late":                             {[]func(p *calmSite){slow}, "Not all was told in time The server matches the settings. Not told in time: Network. Load this page again in a moment. PHP"},
+		"late and odd":                     {[]func(p *calmSite){slow, ends}, "Needs a look The server matches the settings. Look at: Certificate. Not told in time: Network."},
 		// The keys go on although the site is off, and only that is no word about calm.
 		"disabled": {[]func(p *calmSite){(*calmSite).turnedOff},
 			"Needs a look The server matches the settings. Look at: SSH. PHP Turned off Certificate Valid Access Disabled The site is disabled, so visitors only see an error."},
@@ -98,8 +121,12 @@ func TestTheWordOnTopOfTheOverview(t *testing.T) {
 		for _, change := range tt.changes {
 			change(p)
 		}
-		if page := p.get(sitePath(p.site) + "/server"); !strings.HasPrefix(page.text(), tt.want) {
+		page := p.get(sitePath(p.site) + "/server")
+		if !strings.HasPrefix(page.text(), tt.want) {
 			t.Errorf("%s: %s, want %s", name, page.text(), tt.want)
+		}
+		if strings.HasPrefix(tt.want, "Not all was told") && strings.Contains(page.body, "status-orange") {
+			t.Errorf("%s: late, and orange nevertheless: %s", name, page.body)
 		}
 	}
 }
@@ -120,8 +147,8 @@ func TestTheWorstOfSiteAndRowsIsOnTop(t *testing.T) {
 		"a difference":        {isOdd, orange, func(p *calmSite) { p.state.Drift = []string{"php.log is missing"} }},
 		"other settings":      {isOdd, orange, func(p *calmSite) { p.state.Applied = "x" }},
 		"needs somebody":      {isOdd, orange, func(p *calmSite) { p.state.Attention = "x" }},
-		"a job that failed":   {isOdd, orange, func(p *calmSite) { p.request(same, store.JobFailed); p.state.Applied = "" }}, // PHP is not certain then
-		"a job that was cut":  {isOdd, orange, func(p *calmSite) { p.request(same, store.JobInterrupted) }},
+		"a job that failed":   {isLate, gray, func(p *calmSite) { p.request(same, store.JobFailed); p.state.Applied = "" }}, // PHP only repeats that
+		"a job that was cut":  {isLate, gray, func(p *calmSite) { p.request(same, store.JobInterrupted) }},
 		"no answer, an error": {isUnknown, gray, func(p *calmSite) { p.silence[api.OpSiteStatus] = rpc.Failed("no", nil) }},
 		"no answer in time":   {isLate, gray, func(p *calmSite) { p.slow(api.OpSiteStatus) }},
 		"a worse answer":      {isBad, red, func(p *calmSite) { p.broken["shop.example"] = api.SiteCutOff }},
@@ -194,6 +221,16 @@ func TestTheOverviewWithoutTheAgent(t *testing.T) {
 	}
 }
 
+// A row can say that the reason stands above. If it does not stand there, the row counts, or the word would be calm.
+func TestARowWhoseReasonIsNowhereCounts(t *testing.T) {
+	row := overviewRow{Name: texts.Verbatim("PHP"), Lines: []overviewLine{{Bad: isOdd, Above: true}}}
+	view := siteOverview{Rows: []overviewRow{row}}
+	view.judge(store.Site{Spec: api.SiteSpec{Enabled: true}}, isCalm)
+	if view.Class != "status-orange" || len(view.Beside) != 1 {
+		t.Errorf("%+v", view.serverState)
+	}
+}
+
 // What the server says about all sites at once can be worse than what it says about this one, or all that it says.
 func TestTwoAnswersAboutASite(t *testing.T) {
 	const once = "Not complete The server has said that a moment ago, and now that all is in order. Load this page again."
@@ -203,7 +240,9 @@ func TestTwoAnswersAboutASite(t *testing.T) {
 		want   string
 	}{
 		"in order":     {func(*calmSite) {}, once + " PHP"},
-		"under way":    {func(p *calmSite) { p.redis[0].State = api.ServiceStarting }, once + " Under way or still to come: Redis. PHP"},
+		"under way":    {func(p *calmSite) { p.redis[0].State = api.ServiceStarting }, "Not complete The server matches the settings. " + asked + " Under way or still to come: Redis. PHP"},
+		"a broken row": {func(p *calmSite) { p.cron.Jobs[0].Last.ExitCode = 3 }, "Not complete The server matches the settings. " + asked + " Something is wrong with: Cron. PHP"},
+		"a warning":    {func(p *calmSite) { p.state.Warnings = []string{"The target is loose."} }, "Not complete The server matches the settings. " + asked},
 		"no answer":    {func(p *calmSite) { p.silence[api.OpSiteStatus] = rpc.Failed("no", nil) }, "Not complete The server agent could not check this. The reason is in the log of the panel. " + asked},
 		"a difference": {func(p *calmSite) { p.state.Drift = []string{"x is missing"} }, "Not complete This is no longer as the panel left it: " + asked + " x is missing"},
 	} {

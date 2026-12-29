@@ -26,7 +26,7 @@ You only need this for a program of your own that others are to reach directly. 
 
 Open ports are found within minutes. If everybody can connect, the program behind it has to keep strangers out by itself.
 
-**Delete** beside the port closes it again. Before that, the panel says who listens there and who still gets in because of another rule. Whoever is connected already can go on until that connection ends.
+**Delete** beside the port closes it again. Before that, the panel says who listens there and who still gets in because of another rule. It asks for a code only if the same change opens something else or takes a limit away, see [below](#a-code-when-something-opens). Whoever is connected already can go on until that connection ends.
 
 If you reach the server only through a port that you have opened, for example that of a VPN, do not close it: you would lock yourself out.
 
@@ -38,6 +38,14 @@ If you reach the server only through a port that you have opened, for example th
 - **Your address is blocked.** After wrong passwords, your address cannot reach the panel, or neither the panel nor SSH, for an hour. See [Lost access](access.md#lost-access).
 
 If the page says that the server does not have all of your ports, or that the last change has failed, choose **Apply the rules again**. It says first what it opens and closes.
+
+## A code when something opens
+
+Each change brings the whole list to the server. So closing a port, or **Apply the rules again**, can bring back another rule that somebody has deleted, changed or limited there with `ufw`. The question names it, and the panel then asks for a code, as it does when you open a port, also if another rule lets the same addresses in at the moment. It also asks if it cannot tell, for example because the server does not answer. If the server has the rules of your list as they are, there is no code.
+
+If you have no code at hand and a port has to be closed at once, do it over SSH, for example with `sudo ufw delete allow 3000/tcp`. The page then says that the server does not have all of your ports.
+
+If somebody closes a port with `ufw` while a change is still waiting, it stays closed, and the change says so.
 
 ## Ports that are not in your list
 
