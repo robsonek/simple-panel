@@ -202,33 +202,33 @@ func TestTheBarsAboutDisks(t *testing.T) {
 func TestWhatTheListOfADiskExplains(t *testing.T) {
 	const most, doubt = "Below is what takes the most, and how to make room .", "Some numbers in the list below are old or not complete."
 	for name, tt := range map[string]struct {
-		change func(d *api.Disk, u *api.DiskUsage)
+		files  [2]uint64 // that there are, and that there is room for
+		change func(u *api.DiskUsage)
 		want   string
 	}{
-		"nearly all": {func(*api.Disk, *api.DiskUsage) {}, most},
-		"half":       {func(_ *api.Disk, u *api.DiskUsage) { u.Sites[0].Last.Files.Bytes = 34 * gb }, most},
-		"less":       {func(_ *api.Disk, u *api.DiskUsage) { u.Sites[0].Last.Files.Bytes = 33 * gb }, "does not explain 49.0 GB of the 96.0 GB in use."},
-		"only the backups": {func(_ *api.Disk, u *api.DiskUsage) {
+		"nearly all": {[2]uint64{}, func(*api.DiskUsage) {}, most},
+		"half":       {[2]uint64{}, func(u *api.DiskUsage) { u.Sites[0].Last.Files.Bytes = 34 * gb }, most},
+		"less":       {[2]uint64{}, func(u *api.DiskUsage) { u.Sites[0].Last.Files.Bytes = 33 * gb }, "does not explain 49.0 GB of the 96.0 GB in use."},
+		"only the backups": {[2]uint64{}, func(u *api.DiskUsage) {
 			u.Others[0].Bytes, u.Sites[0].Last, u.Sites[0].Failed, u.Sites[1].Last, u.Sites[1].Failed = 60*gb, nil, "x", nil, "x"
 		}, "does not explain 35.0 GB of the 96.0 GB in use."},
-		"only the backups, and all is known": {func(_ *api.Disk, u *api.DiskUsage) { u.Others[0].Bytes, u.Sites = 60*gb, nil }, most},
-		"one site has no number":             {func(_ *api.Disk, u *api.DiskUsage) { u.Sites[1].Last = nil }, "does not explain 6.0 GB of the 96.0 GB in use."},
-		"one is at least":                    {func(_ *api.Disk, u *api.DiskUsage) { u.Sites[1].Last.Unseen = 1 }, "does not explain 3.0 GB of the 96.0 GB in use."},
-		"old, and more than there is":        {func(_ *api.Disk, u *api.DiskUsage) { u.Sites[1].Overdue, u.Sites[1].Last.Files.Bytes = true, 20*gb }, doubt},
-		"a disk that was silent":             {func(_ *api.Disk, u *api.DiskUsage) { u.UnknownDisks, u.Disks[0].Holds = []string{"/x"}, everyPart }, "does not explain 13.0 GB of the 96.0 GB in use."},
-		"files":                              {func(d *api.Disk, _ *api.DiskUsage) { d.Files, d.FreeFiles = 2_500, 10 }, most},
-		"files of nobody":                    {func(d *api.Disk, _ *api.DiskUsage) { d.Files, d.FreeFiles = 900_000, 1000 }, "does not explain 897,880 files of the 900,000 files in use."},
-		"nobody has looked":                  {func(_ *api.Disk, u *api.DiskUsage) { u.Disks = nil }, "Read below how to make room ."},
+		"only the backups, and all is known": {[2]uint64{}, func(u *api.DiskUsage) { u.Others[0].Bytes, u.Sites = 60*gb, nil }, most},
+		"one site has no number":             {[2]uint64{}, func(u *api.DiskUsage) { u.Sites[1].Last = nil }, "does not explain 6.0 GB of the 96.0 GB in use."},
+		"one is at least":                    {[2]uint64{}, func(u *api.DiskUsage) { u.Sites[1].Last.Unseen = 1 }, "does not explain 3.0 GB of the 96.0 GB in use."},
+		"old, and more than there is":        {[2]uint64{}, func(u *api.DiskUsage) { u.Sites[1].Overdue, u.Sites[1].Last.Files.Bytes = true, 20*gb }, doubt},
+		"a disk that was silent":             {[2]uint64{}, func(u *api.DiskUsage) { u.UnknownDisks, u.Disks[0].Holds = []string{"/x"}, everyPart }, "does not explain 13.0 GB of the 96.0 GB in use."},
+		"files":                              {[2]uint64{2_500, 10}, func(*api.DiskUsage) {}, most},
+		"files of nobody":                    {[2]uint64{900_000, 1000}, func(*api.DiskUsage) {}, "does not explain 897,880 files of the 900,000 files in use."},
+		"nobody has looked":                  {[2]uint64{}, func(u *api.DiskUsage) { u.Disks = nil }, "Read below how to make room ."},
 	} {
 		p := newServerPanel(t)
 		p.activeSite("a.example")
 		p.activeSite("b.example")
-		p.status.Disks = []api.Disk{{Path: "/", Used: 96 * gb, Total: 100 * gb, Free: 4 * gb, Percent: 96}}
+		p.status.Disks = []api.Disk{{Path: "/", Used: 96 * gb, Total: 100 * gb, Free: 4 * gb, Percent: 96, Files: tt.files[0], FreeFiles: tt.files[1]}}
 		p.usage = func(u *api.DiskUsage) {
 			u.Sites[0].Last.Files.Bytes = 79 * gb
-			tt.change(&p.status.Disks[0], u)
+			tt.change(u)
 		}
-		p.get("/server/disk") // the change of the disk counts from the next answer on
 		bars := p.get("/server/disk").alerts("danger")
 		if len(bars) != 1 || !strings.Contains(bars[0], tt.want) || strings.Contains(bars[0], most) != (tt.want == most) {
 			t.Errorf("%s: %q lacks %q", name, bars, tt.want)
@@ -259,12 +259,16 @@ func TestWhoFillsADiskIsNeverFolded(t *testing.T) {
 		"the others are not known yet": {api.Growing{OpenOthers: []string{api.UseBackups}, By: []api.Grown{{Name: "m.example", More: gb}}}, nil, []string{open, "m.example (1.0 GB)"}, nil},
 		"files":                        {api.Growing{Files: true, By: []api.Grown{{Name: "m.example", More: 1234567}}}, nil, []string{"Read below how to make room . This has grown: m.example (1,234,567 files)."}, nil},
 		"a site of nobody":             {api.Growing{By: []api.Grown{{Name: "only-there.example", More: gb}}}, nil, []string{"This has grown: only-there.example (1.0 GB)."}, nil},
-		"no backups here":              {api.Growing{By: []api.Grown{{Name: "m.example", More: gb}}}, everyPart, []string{disable}, []string{atOnce}},
+		"no backups here":              {api.Growing{By: []api.Grown{{Name: "m.example", More: gb}}}, append(slices.Clone(everyPart), api.UseMariaDB), []string{disable}, []string{atOnce}},
+		"no backup yet":                {api.Growing{Steady: 1}, nil, []string{"does not explain 63.8 GB"}, []string{atOnce}},
 	} {
 		tt.g.Span, tt.g.Pace, tt.g.Room, tt.g.Left = 20*time.Minute, gb, 4*gb, time.Hour
 		p.usage = func(u *api.DiskUsage) {
 			if u.Disks[0].Growing = &tt.g; tt.holds != nil {
 				u.Disks[0].Holds = tt.holds
+			}
+			if name == "no backup yet" {
+				u.Others[0].Amount = api.Amount{}
 			}
 			for i := range u.Sites {
 				u.Sites[i].Last.Files.Bytes = int64(20-i) * gb / 10
@@ -288,8 +292,11 @@ func TestWhoFillsADiskIsNeverFolded(t *testing.T) {
 	}
 	// A disk that is full and fills has two bars, and what is the same for both is said once.
 	p.status.Disks[0].Percent = 96
+	p.usage = func(u *api.DiskUsage) {
+		u.Disks[0].Growing = &api.Growing{Span: 20 * time.Minute, Pace: gb, Room: gb, Left: time.Hour, By: []api.Grown{{Name: "m.example", More: gb}}}
+	}
 	bars := p.get("/server/disk").alerts("danger")
-	if len(bars) != 2 || !strings.Contains(bars[0], "does not explain") || !strings.Contains(bars[0], atOnce) || strings.Contains(bars[1], "does not explain") || strings.Contains(bars[1], atOnce) || !strings.Contains(bars[1], "has grown") {
+	if len(bars) != 2 || !strings.Contains(bars[0], "Below is what") || !strings.Contains(bars[0], atOnce) || strings.Contains(bars[1], "Below is what") || strings.Contains(bars[1], atOnce) || !strings.Contains(bars[1], "has grown") {
 		t.Errorf("full, and fills: %q", bars)
 	}
 	p.status.Disks[0].Percent = 80
