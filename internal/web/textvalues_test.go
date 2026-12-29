@@ -313,14 +313,8 @@ func (k kindsOfValues) words(of types.Type) bool {
 // htmlIsMade are the declarations that call something HTML, or an address or a script, that is right as it stands, and
 // why they may. A text with a value in it never belongs here: the files have marks for that.
 var htmlIsMade = map[string]string{
-	"presets.go programPreset": "written there, without a value, until the page Programs moves",
-	"redis.go laravelLines":    "the name of an instance is escaped by hand, until the page Redis moves",
-	"redis.go readyLine":       "written there, until the page Redis moves",
-	"redis.go readyLines":      "written there, until the page Redis moves",
-	"redis.go readyLinesOf":    "written there, without a value, until the page Redis moves",
-	"redis.go wordPressLines":  "written there, without a value, until the page Redis moves",
-	"setup.go renderSetup":     "a picture that the panel makes itself",
-	"setup.go setupForm":       "a picture that the panel makes itself",
+	"setup.go renderSetup": "a picture that the panel makes itself",
+	"setup.go setupForm":   "a picture that the panel makes itself",
 }
 
 func TestWhoMakesHTML(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -14,6 +15,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 var mainRedis, secondRedis = ident.RedisNames()[0], ident.RedisNames()[1]
@@ -104,11 +106,14 @@ func (p *redisPanel) send(page response, path string, fields ...string) response
 	return p.submit(path, form)
 }
 
-// anyway sends a form once more that asks to read a warning first, if it does.
-func (p *redisPanel) anyway(res response, action string) response {
+// agree answers the question that a form leads to, if it does, which needs no code.
+func (p *redisPanel) agree(res response, action string) response {
 	p.t.Helper()
-	if res.StatusCode != 200 {
+	if !res.isQuestion() {
 		return res
+	}
+	if res.inputs().Has(codeField) {
+		p.t.Fatalf("it wants a code: %s", res.text())
 	}
 	return p.submit(action, res.form(action))
 }
@@ -157,12 +162,12 @@ func TestOnlySitesWithPHPHaveTheRedisTab(t *testing.T) {
 			}
 			continue
 		}
-		wantText(t, "empty", page, "Redis keeps data in the memory of the server", "Only this site reaches it", "Add Redis", "From 16 to 2000 MB")
+		wantText(t, "empty", page, "Redis keeps data in the memory of the server: a cache, a queue or sessions. Only this site reaches it.", "Add Redis", "From 16 to 2000 MB")
 		form := page.form(path)
 		if form.Get("name") != "main" || form.Get("memory") != "256" || form.Get("full") != "remove" {
 			t.Errorf("%v: the form has %v", fields, form)
 		}
-		for _, text := range []string{"This server has no Redis yet", "Use it in the site", "Remove Redis", "only on the server"} {
+		for _, text := range []string{"This server has no Redis yet", "Use it in the site", "Settings: ", "Only on the server", "in no backup"} {
 			if strings.Contains(page.text(), text) {
 				t.Errorf("%v: an empty tab says %q", fields, text)
 			}
@@ -186,8 +191,8 @@ func TestAddAndChangeRedis(t *testing.T) {
 
 	// While it waits, the difference to the server is only a matter of time.
 	page := p.get(path)
-	wantText(t, "while it waits", page, "The last change of the Redis of this site is being applied", "Redis main", mainSocket)
-	if !strings.Contains(page.body, fmt.Sprintf(`hx-get="%s/wait?job=%d"`, path, job.ID)) || strings.Contains(page.text(), "not on the server") || strings.Contains(page.body, path+"/apply") {
+	wantText(t, "while it waits", page, "Redis main is being added. The Redis of this site can be changed once that has ended. Show progress", "main Not on the server")
+	if !strings.Contains(page.body, fmt.Sprintf(`hx-get="%s/wait?job=%d"`, path, job.ID)) || strings.Contains(page.body, `status-red`) || strings.Contains(page.body, path+"/apply") {
 		t.Errorf("while it waits: %s", page.body)
 	}
 	p.finish(store.JobSucceeded, "")
@@ -197,7 +202,7 @@ func TestAddAndChangeRedis(t *testing.T) {
 
 	p.onServer(running(mainRedis, 256, false, 12))
 	page = p.get(path)
-	wantText(t, "one", page, "State Running", "Memory in use 12.0 MB of 256.0 MB (4%)", "Socket "+mainSocket, "Add a second Redis", "One Redis cannot do both")
+	wantText(t, "one", page, "main Running , 12.0 MB of 256.0 MB (4%) , in no backup", "Socket of Redis main "+mainSocket, "Settings: 256 MB, removes what was used least recently when it is full", "Add a second Redis", "One Redis cannot do both")
 	// The second one is for what the first one does not do.
 	if form := page.form(path); form.Get("name") != "second" || form.Get("full") != "refuse" {
 		t.Errorf("the second one: %v", form)
@@ -278,7 +283,13 @@ func TestRedisFormErrors(t *testing.T) {
 	p.answers(false)
 	p.change(func() { p.memory = 0 })
 	page := p.get(path)
-	wantText(t, "without answers", page, "It is therefore not known how the Redis of this site is.", "At least 16 MB.")
+	if strings.Contains(page.text(), "is not as it is listed here") || strings.Contains(page.body, path+"/apply") {
+		t.Errorf("a difference that nobody knows: %s", page.text())
+	}
+	if !strings.Contains(page.body, `status-orange"><span class="status-dot" aria-hidden="true"></span>Not known`) {
+		t.Errorf("the colour of what is not known: %s", page.body)
+	}
+	wantText(t, "without answers", page, "So it is not known how the Redis of this site is.", "main Not known , in no backup", "At least 16 MB.")
 	if res := p.send(page, first, "memory", "9000", "full", "refuse"); res.StatusCode != 303 {
 		t.Errorf("without answers: %d %s", res.StatusCode, res.text())
 	}
@@ -344,16 +355,19 @@ func TestRemoveRedis(t *testing.T) {
 	if res.StatusCode != 303 || job.Title != "Remove Redis main of a.example" || !slices.Equal(req.Remove, []ident.RedisName{mainRedis}) || len(req.Instances) != 0 {
 		t.Fatalf("%d, %+v, %+v", res.StatusCode, job, req)
 	}
+	if page := p.get(path); !strings.Contains(page.text(), "main Being removed") || strings.Contains(page.text(), "that has not worked") {
+		t.Errorf("while it goes: %s", page.text())
+	}
 	p.wantAudit(fmt.Sprintf("admin | redis.apply | a.example Redis main removed | %s | queued as job %d", clientIP, job.ID))
 
 	// It goes, but has not succeeded: nobody can add one with this name, which would get its data.
-	if page := p.get(path); strings.Contains(page.text(), "Add a second") || strings.Contains(page.text(), "only on the server") {
+	if page := p.get(path); strings.Contains(page.text(), "Add a second") || strings.Contains(page.text(), "Only on the server") {
 		t.Errorf("while it goes: %s", page.text())
 	}
 	p.finish(store.JobFailed, "The disk is full.")
 	page := p.get(path)
-	wantText(t, "a removal that has failed", page, "Remove Redis main of a.example: this job failed.", "The disk is full.", "Redis main, only on the server", "It was to be removed, but that has not worked, so it goes on running with its data. The next change here tries that again.")
-	if strings.Contains(page.text(), "Add a second") || strings.Contains(page.text(), "Take over") {
+	wantText(t, "a removal that has failed", page, "Remove Redis main of a.example: this job failed.", "The disk is full.", "Only on the server main Not removed", "It was to be removed, but that has not worked, so it is still there with its data. The next change here tries that again.")
+	if strings.Contains(page.text(), "Add a second") || strings.Contains(page.text(), "Take over") || strings.Contains(page.text(), "The panel does not know this one") {
 		t.Errorf("a name that is still taken: %s", page.text())
 	}
 	// The server may say nothing about it, and the store refuses its name nevertheless.
@@ -362,7 +376,7 @@ func TestRemoveRedis(t *testing.T) {
 		t.Errorf("a name that is still taken, without an answer: %s", text)
 	}
 	p.answers(true)
-	if res := p.send(page, path+"/apply"); res.StatusCode != 303 {
+	if res := p.agree(p.send(page, path+"/apply"), path+"/apply"); res.StatusCode != 303 {
 		t.Fatalf("apply again: %d", res.StatusCode)
 	}
 	if _, req := p.lastRequest(); !slices.Equal(req.Remove, []ident.RedisName{mainRedis}) {
@@ -388,7 +402,7 @@ func TestRedisThatOnlyTheServerHas(t *testing.T) {
 	site, path := p.open()
 	p.onServer(running(mainRedis, 512, true, 3))
 	page := p.get(path)
-	wantText(t, "unknown to the panel", page, "Redis main, only on the server", "The panel does not know this one", "Memory in use 3.0 MB of 512.0 MB", "Take over")
+	wantText(t, "unknown to the panel", page, "Only on the server main Running , 3.0 MB of 512.0 MB (0%)", "The panel does not know this one", "Socket of Redis main "+mainSocket, "Take over")
 	// The first form of the page is that of the instance, and the other one has the other name.
 	form := page.form(path)
 	if !slices.Equal(form["name"], []string{"main", "second"}) || !slices.Equal(form["memory"], []string{"512", "256"}) || !slices.Equal(form["full"], []string{"refuse", "remove"}) {
@@ -401,7 +415,7 @@ func TestRedisThatOnlyTheServerHas(t *testing.T) {
 		t.Errorf("%+v", req)
 	}
 	p.finish(store.JobSucceeded, "")
-	if text := p.get(path).text(); strings.Contains(text, "only on the server") || len(p.redis(site).Instances) != 1 {
+	if text := p.get(path).text(); strings.Contains(text, "Only on the server") || len(p.redis(site).Instances) != 1 {
 		t.Errorf("afterwards: %s", text)
 	}
 
@@ -421,11 +435,16 @@ func TestRedisThatTheServerDoesNotHave(t *testing.T) {
 	p.add(path, running(mainRedis, 256, false, 1))
 	p.onServer()
 	page := p.get(path)
-	wantText(t, "missing", page, "The Redis on the server is not as it is listed here.", "Redis main is not on the server.", "Apply it again")
+	wantText(t, "missing", page, "The Redis on the server is not as it is listed here.", "main Not on the server", "Apply it again")
+	if !strings.Contains(page.body, "status-red") {
+		t.Error("nothing red")
+	}
 	if strings.Contains(page.text(), "Use it in the site") {
 		t.Error("lines for one that is not there")
 	}
-	if res := p.send(page, path+"/apply"); res.StatusCode != 303 {
+	question := p.send(page, path+"/apply")
+	wantText(t, "the question", question, "This gives the server the Redis of a.example as the panel lists it. Redis main is set up, without any data.")
+	if res := p.agree(question, path+"/apply"); res.StatusCode != 303 {
 		t.Fatalf("apply: %d", res.StatusCode)
 	}
 	p.finish(store.JobFailed, "The server has a Redis of its own.")
@@ -450,9 +469,9 @@ func TestStatesOfRedis(t *testing.T) {
 	}{
 		"empty":                {full(1), "Running", "green", "", "1.0 MB of 100.0 MB (1%)", true},
 		"just below the limit": {with(full(0), func(s *api.RedisInstanceStatus) { s.UsedBytes = 85*megabyte - 1 }), "Running", "green", "", "(84%)", true},
-		"almost full":          {full(85), "Almost full", "orange", "Redis main is 85% full", "Once it is full, it takes no new data", true},
-		"a cache that is full": {with(running(mainRedis, 100, false, 100), func(s *api.RedisInstanceStatus) { s.Evicted = 7 }), "Running", "green", "", "Removed 7 entries since its last start, because it was full", true},
-		"one entry went":       {with(running(mainRedis, 100, false, 100), func(s *api.RedisInstanceStatus) { s.Evicted = 1 }), "Running", "green", "", "Removed 1 entry since", true},
+		"almost full":          {full(85), "Almost full", "orange", "Redis main is 85% full", "85.0 MB of 100.0 MB (85%) , in no backup Once it is full, it takes no new data", true},
+		"a cache that is full": {with(running(mainRedis, 100, false, 100), func(s *api.RedisInstanceStatus) { s.Evicted = 7 }), "Running", "green", "", "Since its last start, it has removed 7 entries because it was full.", true},
+		"one entry went":       {with(running(mainRedis, 100, false, 100), func(s *api.RedisInstanceStatus) { s.Evicted = 1 }), "Running", "green", "", "Since its last start, it has removed 1 entry because", true},
 		"full":                 {with(full(100), func(s *api.RedisInstanceStatus) { s.Refusing = true }), "Takes no new data", "red", "Redis main is full and takes no new data", "Give it more memory", true},
 		"a full disk": {with(full(10), func(s *api.RedisInstanceStatus) {
 			s.Refusing, s.Problem = true, "It cannot write to the disk, and takes no new data until it can."
@@ -469,7 +488,16 @@ func TestStatesOfRedis(t *testing.T) {
 			"Runs, but gives no answer", "orange", "", "gives no answer that makes sense", true},
 		"other settings": {with(full(50), func(s *api.RedisInstanceStatus) {
 			s.LimitBytes, s.Altered = 0, true
-		}), "Running", "green", "", "The site has given it other settings", true},
+		}), "Other settings", "orange", "", "The site itself has taken its limit away", true},
+		"another limit": {with(full(50), func(s *api.RedisInstanceStatus) {
+			s.LimitBytes, s.Altered = 200*megabyte, true
+		}), "Other settings", "orange", "", "The site itself has set its limit to 200.0 MB", true},
+		"another choice": {with(full(50), func(s *api.RedisInstanceStatus) {
+			s.Altered = true
+		}), "Other settings", "orange", "", "The site has given it other settings", true},
+		"a copy that has failed": {with(running(mainRedis, 100, false, 50), func(s *api.RedisInstanceStatus) {
+			s.Problem = "Its last copy to the disk has failed."
+		}), "Not in order", "orange", "", "Its last copy to the disk has failed.", true},
 		"senseless numbers": {with(full(0), func(s *api.RedisInstanceStatus) { s.UsedBytes, s.LimitBytes = 1<<62, 1 }), "Almost full", "orange", "Redis main is 999% full", "(999%)", true},
 	} {
 		p := newRedisPanel(t)
@@ -480,12 +508,16 @@ func TestStatesOfRedis(t *testing.T) {
 		p.finish(store.JobSucceeded, "")
 		p.onServer(tt.status)
 		page := p.get(path)
-		wantText(t, name, page, "State "+tt.label, tt.says)
+		wantText(t, name, page, "main "+tt.label+" ", tt.says)
 		if !strings.Contains(page.body, `status-`+tt.class+`"><span class="status-dot" aria-hidden="true"></span>`+tt.label) {
 			t.Errorf("%s: the label is not %s", name, tt.class)
 		}
 		if n := strings.Count(page.text(), tt.says); n != 1 {
 			t.Errorf("%s: the page says %q %d times", name, tt.says, n)
+		}
+		// What is dangerous is on top as well.
+		if onTop, ofTheTab, _ := strings.Cut(page.body, `id="redis-title"`); strings.Contains(onTop, `role="alert"`) != (tt.class == "red") || strings.Contains(ofTheTab, `role="alert"`) {
+			t.Errorf("%s: an alert on top: %s", name, page.text())
 		}
 		home := p.get("/")
 		if warned := strings.Contains(home.text(), "a.example: Redis"); warned != (tt.warns != "") || !strings.Contains(home.text(), tt.warns) {
@@ -502,6 +534,510 @@ func TestStatesOfRedis(t *testing.T) {
 		if notes := strings.Contains(overview.text(), "Redis main"); notes != (tt.warns != "" && tt.status.State == api.ServiceRuns) {
 			t.Errorf("%s: the overview says %s", name, overview.text())
 		}
+	}
+}
+
+// "Running" in green is only there if all that the agent tells is as usual. A new field says here what takes the word away.
+func TestCalmWordOfRedis(t *testing.T) {
+	const calm = `status-green"><span class="status-dot" aria-hidden="true"></span>Running`
+	usual := func(string) []func(*api.RedisInstanceStatus) { return nil }
+	fields := map[string][]func(s *api.RedisInstanceStatus){
+		"RedisInstance": {func(s *api.RedisInstanceStatus) { s.MemoryMB, s.LimitBytes = 128, 128*megabyte }, func(s *api.RedisInstanceStatus) { s.Refuse = false }},
+		"State": {func(s *api.RedisInstanceStatus) { s.State = api.ServiceStarting }, func(s *api.RedisInstanceStatus) { s.State = api.ServiceStopped },
+			func(s *api.RedisInstanceStatus) { s.State = "" }, func(s *api.RedisInstanceStatus) { s.State = "another one" }},
+		"Socket":     usual("the panel knows it itself"),
+		"UsedBytes":  {func(s *api.RedisInstanceStatus) { s.UsedBytes = 0 }, func(s *api.RedisInstanceStatus) { s.UsedBytes = 220 * megabyte }},
+		"LimitBytes": {func(s *api.RedisInstanceStatus) { s.LimitBytes = 0 }, func(s *api.RedisInstanceStatus) { s.LimitBytes *= 2 }},
+		"Evicted":    usual("a full cache is as it should be, and the page says the number"),
+		"Refusing":   {func(s *api.RedisInstanceStatus) { s.Refusing = true }},
+		"Altered":    {func(s *api.RedisInstanceStatus) { s.Altered = true }},
+		"Problem":    {func(s *api.RedisInstanceStatus) { s.Problem = "Something." }},
+	}
+	look := func(change func(p *redisPanel)) string {
+		p := newRedisPanel(t)
+		_, path := p.open()
+		p.add(path, running(mainRedis, 256, true, 1))
+		change(p)
+		return p.get(path).body
+	}
+	if page := look(func(*redisPanel) {}); !strings.Contains(page, calm) {
+		t.Fatalf("all is well: %s", page)
+	}
+	for field := range reflect.TypeFor[api.RedisInstanceStatus]().Fields() {
+		cases, known := fields[field.Name]
+		if !known {
+			t.Errorf("a new field %s: what does the page say if it is bad?", field.Name)
+		}
+		for i, change := range cases {
+			if page := look(func(p *redisPanel) { change(&p.state.Instances[0]) }); strings.Contains(page, calm) {
+				t.Errorf("%s, %d: still calm", field.Name, i)
+			}
+		}
+	}
+	if page := look(func(p *redisPanel) { p.answers(false) }); strings.Contains(page, calm) {
+		t.Error("calm without an answer")
+	}
+	if page := look(func(p *redisPanel) { p.onServer() }); strings.Contains(page, calm) {
+		t.Error("calm without the instance")
+	}
+}
+
+// Several things can be wrong at once. Each is said, whatever else there is, and the worst one has the word.
+func TestCombinedStatesOfRedis(t *testing.T) {
+	const full, disk, almost, limit, differs, going, evicted, all = 1, 2, 4, 8, 16, 32, 64, 128
+	for flags := range all {
+		is := func(flag int) bool { return flags&flag != 0 }
+		if is(full) && is(almost) || is(going) && is(differs) { // which cannot be
+			continue
+		}
+		p := newRedisPanel(t)
+		_, path := p.open()
+		one := running(mainRedis, 100, true, 10)
+		p.add(path, one)
+		var says, notes []string // in the row
+		label, class := "Running", "status-green"
+		word := func(text, colour string) {
+			if class == "status-green" {
+				label, class = text, colour
+			}
+		}
+		if is(limit) {
+			one.LimitBytes, one.Altered = 150*megabyte, true
+			notes = append(notes, "The site itself has set its limit to 150.0 MB")
+		}
+		if is(full) {
+			one.UsedBytes, one.Refusing = one.LimitBytes, true
+			says = append(says, "Redis main is full and takes no new data.", "Give it more memory, or look at what")
+		}
+		if is(almost) {
+			one.UsedBytes = one.LimitBytes * 9 / 10
+		}
+		if is(disk) {
+			one.Refusing, one.Problem = true, "It cannot write to the disk."
+			says = append(says, one.Problem, "takes no new data.")
+		} else if is(almost) {
+			notes = append(notes, "Once it is full, it takes no new data")
+		}
+		if is(evicted) {
+			one.Evicted = 5
+			notes = append(notes, "it has removed 5 entries because it was full")
+		}
+		if is(going) {
+			p.confirm(p.send(p.get(path), path+"/main/remove"))
+			p.finish(store.JobFailed, "x")
+			notes, says = append(notes, "It was to be removed, but that has not worked"), nil
+			if is(disk) {
+				notes = append(notes, one.Problem)
+			}
+		}
+		if is(differs) {
+			one.MemoryMB = 120
+			if !is(limit) {
+				one.LimitBytes = 120 * megabyte
+				if is(full) {
+					one.UsedBytes = one.LimitBytes
+				}
+				if is(almost) {
+					one.UsedBytes = one.LimitBytes * 9 / 10
+				}
+			}
+			notes = append(notes, "On the server it has 120 MB")
+		}
+		if is(full) || is(disk) {
+			word("Takes no new data", "status-red")
+		}
+		if is(going) {
+			word("Not removed", "status-orange")
+		}
+		if is(almost) {
+			word("Almost full", "status-orange")
+		}
+		if is(limit) || is(differs) {
+			word("Other settings", "status-orange")
+		}
+		p.onServer(one)
+		page := p.get(path)
+		wantText(t, fmt.Sprintf("%b", flags), page, slices.Concat(says, notes, []string{"main " + label + " ,"})...)
+		if !strings.Contains(page.body, class+`"><span class="status-dot" aria-hidden="true"></span>`+label) {
+			t.Errorf("%b: not %s: %s", flags, class, page.text())
+		}
+		// The dashboard has the same reason.
+		if home := p.get("/").text(); len(says) > 0 && is(disk) && !strings.Contains(home, one.Problem) {
+			t.Errorf("%b: the dashboard hides the reason: %s", flags, home)
+		}
+	}
+}
+
+// A job that waits is a reason for the difference of the instance that it is about, and hides nothing about the other one.
+func TestAJobHidesNothingAboutAnotherRedis(t *testing.T) {
+	p := newRedisPanel(t)
+	_, path := p.open()
+	p.add(path, running(mainRedis, 256, false, 1))
+	p.onServer(running(mainRedis, 128, false, 1), running(secondRedis, 64, true, 1)) // one is otherwise, and one is not in the list
+	if res := p.post(path, "redis_version", p.get(path).inputs().Get("redis_version"), "name", "second", "memory", "32", "full", "refuse", "take_over", "yes"); res.StatusCode != 303 {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	page := p.get(path)
+	wantText(t, "while the other one is taken over", page, "main Other settings", "On the server it has 128 MB", "second Being changed", "Its new settings do not count yet.")
+	if strings.Contains(page.body, "status-green") || strings.Contains(page.body, path+"/apply") {
+		t.Errorf("calm, or to be applied while a job waits: %s", page.text())
+	}
+	p.finish(store.JobSucceeded, "")
+	p.confirm(p.send(p.get(path), path+"/second/remove"))
+	page = p.get(path)
+	if wantText(t, "while the other one goes", page, "main Other settings", "second Being removed , 1.0 MB"); strings.Contains(page.text(), "Only on the server") || strings.Contains(page.body, "/redis/second") {
+		t.Errorf("while the other one goes: %s", page.text())
+	}
+}
+
+// After a restore that has failed, the panel lacks the settings from the backup, so nobody knows whether those of the server
+// are right.
+func TestRedisWithoutTheSettingsOfTheBackup(t *testing.T) {
+	p := newRedisPanel(t)
+	site, path := p.open()
+	p.add(path, running(mainRedis, 256, false, 1))
+	if _, err := p.Store.RestoreSite(t.Context(), site.ID, site.Version(), api.SiteRestore{Site: site.Spec.Domain, Place: api.BackupLocal, Snapshot: snapID}, "x", 0, p.time); err != nil {
+		t.Fatal(err)
+	}
+	p.finish(store.JobFailed, "x")
+	p.onServer(running(mainRedis, 128, true, 1))
+	page := p.get(path)
+	if wantText(t, "other settings", page, "main Not known"); !strings.Contains(page.body, `status-orange"><span class="status-dot" aria-hidden="true"></span>Not known`) {
+		t.Errorf("the colour: %s", page.body)
+	}
+	p.onServer(running(mainRedis, 256, false, 1))
+	wantText(t, "the same", p.get(path), "main Running")
+}
+
+// While the only one goes, its row is there, and what is offered is a first one again.
+func TestTheOnlyRedisThatGoes(t *testing.T) {
+	p := newRedisPanel(t)
+	_, path := p.open()
+	p.add(path, running(mainRedis, 256, false, 1))
+	p.confirm(p.send(p.get(path), path+"/main/remove"))
+	page := p.get(path)
+	wantText(t, "while it goes", page, "Redis main Being removed , 1.0 MB of 256.0 MB (0%)", "Add Redis Redis keeps data in the memory of the server")
+	if form := page.form(path); form.Get("name") != "second" || form.Get("full") != "remove" || strings.Contains(page.body, "/redis/main") || strings.Contains(page.text(), "Add a second") {
+		t.Errorf("while it goes: %v %s", form, page.text())
+	}
+}
+
+// Somebody confirms what the page has shown. Another Redis can have come there past the panel, or a cache can have become a
+// queue, also at the last moment.
+func TestAnotherRedisThanTheOneThatWasShown(t *testing.T) {
+	p := newRedisPanel(t)
+	_, path := p.open()
+	p.add(path, running(mainRedis, 256, false, 1))
+	page, jobs := p.get(path), p.jobs()
+	removal := p.send(page, path+"/main/remove")
+	other := running(mainRedis, 256, true, 1)
+	p.onServer(other)
+	for name, res := range map[string]response{"a removal that was read": p.confirm(removal), "a removal": p.send(page, path+"/main/remove"), "a change": p.send(page, path+"/main", "memory", "128"), "a second one": p.send(page, path)} {
+		if res.StatusCode != 409 || !strings.Contains(res.text(), "The Redis of this site was changed meanwhile, so nothing was done.") {
+			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
+		}
+	}
+	// How it does is no change, and if the server does not answer, that is no reason to refuse.
+	page = p.get(path)
+	other.UsedBytes, other.State = 0, api.ServiceStarting
+	p.onServer(other)
+	if res := p.send(page, path+"/main/remove"); !res.isQuestion() {
+		t.Errorf("another state: %d %s", res.StatusCode, res.text())
+	}
+	p.answers(false)
+	if res := p.send(page, path+"/main/remove"); !res.isQuestion() {
+		t.Errorf("without an answer: %d %s", res.StatusCode, res.text())
+	}
+	silent := p.get(path)
+	p.answers(true)
+	if res := p.send(silent, path+"/main/remove"); !res.isQuestion() {
+		t.Errorf("a page without an answer: %d %s", res.StatusCode, res.text())
+	}
+	if p.jobs() != jobs {
+		t.Error("something was asked for")
+	}
+	// Between the question, which there was no reason for, and the job.
+	p.onServer(running(mainRedis, 256, false, 1))
+	page = p.get(path)
+	inner, asked := p.agent, 0
+	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+		answer, err := inner(op, req, progress)
+		if op == api.OpRedisStatus {
+			if asked++; asked == 3 { // the first two are before the question
+				p.onServer(running(mainRedis, 256, true, 1))
+				p.answers(false)
+				return inner(op, req, progress)
+			}
+		}
+		return answer, err
+	})
+	if res := p.send(page, path+"/main", "memory", "128"); res.StatusCode != 409 || p.jobs() != jobs {
+		t.Errorf("at the last moment: %d %s", res.StatusCode, res.text())
+	}
+	p.answers(true)
+}
+
+// What has become of the last job, and whether there is anything left to do.
+func TestTheLastJobAboutRedis(t *testing.T) {
+	for status, says := range map[store.JobStatus]string{store.JobFailed: "this job failed.", store.JobInterrupted: "this job was cut off."} {
+		p := newRedisPanel(t)
+		_, path := p.open()
+		p.add(path, running(mainRedis, 256, false, 1))
+		if res := p.send(p.get(path), path+"/main", "memory", "128"); res.StatusCode != 303 {
+			t.Fatal(res.StatusCode)
+		}
+		p.finish(status, "x")
+		wantText(t, string(status), p.get(path), "Change the Redis of a.example: "+says+" The server may still have other settings than the ones below.")
+		p.onServer(running(mainRedis, 128, false, 1))
+		wantText(t, string(status)+", done all the same", p.get(path), "Change the Redis of a.example: "+says+" The server has all that is listed here. To apply it again only finishes what was cut off.")
+		p.answers(false)
+		wantText(t, string(status)+", nobody knows", p.get(path), "The server may still have other settings than the ones below.")
+		p.answers(true)
+		p.confirm(p.send(p.get(path), path+"/main/remove"))
+		p.finish(status, "x")
+		p.answers(false)
+		wantText(t, string(status)+", nobody knows whether it has gone", p.get(path), "The server may still have other settings than the ones below.")
+	}
+}
+
+// Whatever has come from Redis or the agent is a value on one line, and never HTML.
+func TestWhatRedisSaysIsAValue(t *testing.T) {
+	const evil = "x\n<img src=x onerror=alert(1)>\n**y**"
+	for _, state := range []string{api.ServiceRuns, api.ServiceFailed, api.ServiceStarting} {
+		p := newRedisPanel(t)
+		_, path := p.open()
+		status := running(mainRedis, 256, true, 1)
+		p.add(path, status)
+		status.State, status.Problem = state, evil
+		p.onServer(status)
+		page := p.get(path)
+		wantText(t, state, page, "x <img src=x onerror=alert(1)> **y**")
+		if !strings.Contains(page.body, "x &lt;img src=x onerror=alert(1)&gt; **y**") || strings.Contains(page.body, "<img src=x") || strings.Contains(page.body, "<strong>y") {
+			t.Errorf("%s: %s", state, page.body)
+		}
+	}
+}
+
+// While it is not known what the server has of a new one, no form can be used, whatever it is about.
+func TestNoFormOfRedisWorksWhileItIsLocked(t *testing.T) {
+	p := newRedisPanel(t)
+	site, path := p.open("kind", "laravel")
+	p.add(path, running(mainRedis, 256, false, 1))
+	p.send(p.get(path), path)
+	jobs, err := p.Store.RecentJobs(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page := p.get(path); !strings.Contains(page.body, fmt.Sprintf(`<a class="btn" href="/jobs/%d">Show progress</a>`, jobs[0].ID)) {
+		t.Errorf("no way to the job: %s", page.body)
+	}
+	look := func(when string, forms int) {
+		t.Helper()
+		seen := 0
+		for n := range p.get(path).nodes() {
+			if n.Data != "form" || !strings.HasPrefix(attr(n, "action"), path) {
+				continue
+			}
+			seen++
+			for field := range n.Descendants() {
+				if field.Data == "button" && !isDisabled(field) {
+					t.Errorf("%s: a button that nobody can use: %s", when, attr(n, "action"))
+				}
+			}
+		}
+		if seen != forms {
+			t.Errorf("%s: %d forms, want %d", when, seen, forms)
+		}
+	}
+	look("while it is added", 4) // the settings of both and their removal
+	p.finish(store.JobFailed, "x")
+	p.answers(false)
+	look("after that has failed", 5) // and to apply all again
+	if _, err := p.Store.DeleteSite(t.Context(), site.ID, site.Version(), "Delete", 0, p.time); err != nil {
+		t.Fatal(err)
+	}
+	p.answers(true)
+	p.onServer(running(mainRedis, 256, false, 1))
+	look("while the site goes", 5)
+}
+
+// What has to be read before the lines are used, and what comes after them.
+func TestTheLinesHaveWhatBelongsToThem(t *testing.T) {
+	for kind, says := range map[string][]string{
+		"laravel":   {"Laravel: only the cache, not the queue or sessions If .env has SESSION_DRIVER=redis or QUEUE_CONNECTION=redis , sessions and jobs would land in this Redis", "add a second Redis first. Put these lines into .env ,", "Up to Laravel 10, CACHE_STORE is called CACHE_DRIVER ."},
+		"wordpress": {"WordPress Put these lines into wp-config.php , above the comment", "Then install the plugin Redis Object Cache"},
+		"php":       {"Any program: the socket Socket of Redis main " + mainSocket, "enter the socket as the host and 0 as the port"},
+	} {
+		p := newRedisPanel(t)
+		_, path := p.open("kind", kind)
+		p.add(path, running(mainRedis, 256, false, 1))
+		wantText(t, kind, p.get(path), says...)
+	}
+}
+
+// A form that was refused comes back unfolded, and only that one. What is folded has no trouble that only shows inside.
+func TestWhatIsFoldedOnTheTabRedis(t *testing.T) {
+	p := newRedisPanel(t)
+	_, path := p.open("kind", "laravel")
+	open := func(page response) (ids []string) {
+		for n := range page.nodes() {
+			if n.Data == "details" && has(n, "open") {
+				ids = append(ids, attr(n, "id"))
+			}
+		}
+		return ids
+	}
+	p.add(path, running(mainRedis, 256, true, 1))
+	if got := open(p.send(p.get(path), path, "memory", "x")); !slices.Equal(got, []string{"add"}) {
+		t.Errorf("the form for a second one: %q", got)
+	}
+	p.add(path, running(secondRedis, 64, false, 1))
+	if got := open(p.get(path)); len(got) > 0 {
+		t.Errorf("unfolded: %q", got)
+	}
+	if got := open(p.send(p.get(path), path+"/second", "memory", "x")); !slices.Equal(got, []string{"settings-second"}) {
+		t.Errorf("the form of the second one: %q", got)
+	}
+	full := running(mainRedis, 256, true, 256)
+	full.Refusing = true
+	p.onServer(full, running(secondRedis, 64, false, 1))
+	page := p.get(path)
+	if !strings.Contains(page.body, `href="#settings-main"`) || !strings.Contains(page.body, `<details class="fold mt-2" id="settings-main"`) {
+		t.Errorf("no way to the settings: %s", page.body)
+	}
+	full.Problem, full.UsedBytes = "The disk is full.", megabyte
+	p.onServer(full)
+	if page := p.get(path); strings.Contains(page.body, `href="#settings-`) {
+		t.Error("more memory makes no room on the disk")
+	}
+	for state, helps := range map[string]bool{api.ServiceFailed: false, api.ServiceMissing: true} {
+		down := full
+		down.State = state
+		p.onServer(down)
+		if page := p.get(path); strings.Contains(page.body, `href="#settings-main"`) != helps {
+			t.Errorf("%s: the way to the settings: %t", state, !helps)
+		}
+	}
+	p.onServer(running(mainRedis, 256, true, 1), full)
+	p.confirm(p.send(p.get(path), path+"/main/remove"))
+	p.finish(store.JobFailed, "x")
+	p.onServer(full)
+	if page := p.get(path); strings.Contains(page.text(), "Redis main takes no new data") {
+		t.Errorf("nobody has to repair one that is to go: %s", page.text())
+	}
+}
+
+func TestTheTabRedisInAnotherLanguage(t *testing.T) {
+	cache, queue := running(mainRedis, 256, false, 100), running(secondRedis, 64, true, 1)
+	other := func(status api.RedisInstanceStatus, change func(s *api.RedisInstanceStatus)) api.RedisInstanceStatus {
+		change(&status)
+		return status
+	}
+	refused := 0
+	for name, change := range map[string]func(p *redisPanel, path string){
+		"nothing":            func(*redisPanel, string) {},
+		"the first one":      func(p *redisPanel, _ string) { p.state.Version = "" },
+		"no memory":          func(p *redisPanel, _ string) { p.memory = 0 },
+		"nothing, no answer": func(p *redisPanel, _ string) { p.answers(false) },
+		"a cache":            func(p *redisPanel, path string) { p.add(path, cache) },
+		"a queue": func(p *redisPanel, path string) {
+			p.add(path, other(queue, func(s *api.RedisInstanceStatus) { s.Name = mainRedis }))
+		},
+		"both": func(p *redisPanel, path string) { p.add(path, cache); p.add(path, queue) },
+		"two caches": func(p *redisPanel, path string) {
+			p.add(path, cache)
+			p.add(path, other(cache, func(s *api.RedisInstanceStatus) { s.Name = secondRedis }))
+		},
+		"two queues": func(p *redisPanel, path string) {
+			p.add(path, other(queue, func(s *api.RedisInstanceStatus) { s.Name = mainRedis }))
+			p.add(path, queue)
+		},
+		"no answer": func(p *redisPanel, path string) { p.add(path, cache); p.answers(false) },
+		"full": func(p *redisPanel, path string) {
+			p.add(path, cache)
+			p.add(path, queue)
+			p.onServer(other(cache, func(s *api.RedisInstanceStatus) { s.Evicted, s.LimitBytes = 5, 0 }), other(queue, func(s *api.RedisInstanceStatus) { s.UsedBytes, s.Refusing = s.LimitBytes, true }))
+		},
+		"a full disk": func(p *redisPanel, path string) {
+			p.add(path, cache)
+			p.add(path, queue)
+			p.onServer(other(cache, func(s *api.RedisInstanceStatus) { s.Problem = "!" }), other(queue, func(s *api.RedisInstanceStatus) { s.Refusing, s.Problem = true, "!" }))
+		},
+		"refusing": func(p *redisPanel, path string) {
+			p.add(path, queue)
+			p.onServer(other(queue, func(s *api.RedisInstanceStatus) { s.Refusing = true }))
+		},
+		"almost full": func(p *redisPanel, path string) {
+			p.add(path, cache)
+			p.add(path, queue)
+			p.onServer(other(cache, func(s *api.RedisInstanceStatus) { s.LimitBytes *= 2 }), other(queue, func(s *api.RedisInstanceStatus) { s.UsedBytes = 60 * megabyte; s.Altered = true }))
+		},
+		"down": func(p *redisPanel, path string) {
+			p.add(path, cache)
+			p.add(path, queue)
+			p.onServer(other(cache, func(s *api.RedisInstanceStatus) { s.State = api.ServiceFailed }), other(queue, func(s *api.RedisInstanceStatus) { s.State, s.Problem = api.ServiceMissing, "!" }))
+		},
+		"starts, no answer": func(p *redisPanel, path string) {
+			p.add(path, cache)
+			p.add(path, queue)
+			p.onServer(other(cache, func(s *api.RedisInstanceStatus) { s.State, s.Problem = api.ServiceStarting, "!" }), other(queue, func(s *api.RedisInstanceStatus) { s.UsedBytes = 0 }))
+		},
+		"differs": func(p *redisPanel, path string) {
+			p.add(path, cache)
+			p.add(path, queue)
+			p.onServer(other(cache, func(s *api.RedisInstanceStatus) { s.Refuse = true }), other(queue, func(s *api.RedisInstanceStatus) { s.Refuse = false }))
+		},
+		"missing":  func(p *redisPanel, path string) { p.add(path, cache); p.onServer() },
+		"unlisted": func(p *redisPanel, _ string) { p.onServer(cache, queue) },
+		"a job waits": func(p *redisPanel, path string) {
+			p.add(path, cache)
+			p.send(p.get(path), path+"/main", "memory", "512")
+		},
+		"being added": func(p *redisPanel, path string) { p.send(p.get(path), path) },
+		"not added": func(p *redisPanel, path string) {
+			p.send(p.get(path), path)
+			p.finish(store.JobFailed, "!")
+			p.answers(false)
+		},
+		"not removed": func(p *redisPanel, path string) {
+			p.add(path, cache)
+			p.confirm(p.send(p.get(path), path+"/main/remove"))
+			p.finish(store.JobInterrupted, "!")
+		},
+	} {
+		for _, kind := range []string{"php", "laravel", "wordpress"} {
+			p := newRedisPanel(t)
+			_, path := p.open("kind", kind)
+			change(p, path)
+			p.pages = loadPages(p.static, anotherLanguage(t))
+			page := p.get(path)
+			pages := []response{page}
+			// Whatever a form says if it is refused. Otherwise it leads to a question, whose page has not moved yet, or to a job.
+			now := page.inputs().Get("redis_version")
+			for _, version := range []string{"99", now} {
+				for _, form := range [][]string{{"", "name", "main", "memory", "x"}, {"", "name", "second", "memory", "9999999", "full", "remove"}, {"", "name", "second", "memory", "1", "take_over", "yes"},
+					{"/main", "memory", "x"}, {"/second", "memory", "9999999"}, {"/apply"}, {"/main/remove"}, {"/main", "memory", "20", "full", "refuse"}} {
+					if form[0] == "/apply" && version == now && strings.Contains(page.body, "/redis/apply") {
+						continue // that would begin a job
+					}
+					if res := p.post(path+form[0], append(slices.Clone(form[1:]), "redis_version", version)...); res.StatusCode == 409 || res.StatusCode == 422 {
+						refused++
+						pages = append(pages, res)
+					}
+				}
+			}
+			for _, page := range pages {
+				// The header of a site has not moved yet, but for what it says about a form.
+				_, content, ok := strings.Cut(page.body, "</nav>")
+				_, content, ok2 := strings.Cut(content, "</nav>")
+				if found := englishOn(response{body: content}, "a.example", "main", "second", "Remove Redis main of a.example", "Add Redis to a.example", ".env", "wp-config.php", "config/database.php"); !ok || !ok2 || len(found) > 0 {
+					t.Errorf("%s, %s, in English: %q", name, kind, found)
+				}
+			}
+		}
+	}
+	if refused < 600 {
+		t.Errorf("only %d forms were refused", refused)
 	}
 }
 
@@ -554,13 +1090,13 @@ func TestReadyLines(t *testing.T) {
 	}{
 		"nothing": {api.PresetLaravel, nil, nil, "", ""},
 		"Laravel, a cache": {api.PresetLaravel, []api.RedisInstance{cache},
-			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + mainSocket + "\nREDIS_PORT=0\nREDIS_PASSWORD=null\nCACHE_STORE=redis"}, "<code>REDIS_URL</code> or <code>REDIS_CACHE_HOST</code>, take it out", "SESSION_DRIVER=redis</code> or <code>QUEUE_CONNECTION=redis</code>, sessions and jobs would land in this Redis, which can remove them. Set those to another driver that the project can use, for example <code>database</code>, or add a second Redis first."},
+			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + mainSocket + "\nREDIS_PORT=0\nREDIS_PASSWORD=null\nCACHE_STORE=redis"}, "REDIS_URL or REDIS_CACHE_HOST, take it out", "SESSION_DRIVER=redis or QUEUE_CONNECTION=redis, sessions and jobs would land in this Redis, which can remove them. Set those to another driver that the project can use, for example database, or add a second Redis first."},
 		"Laravel, a queue": {api.PresetLaravel, []api.RedisInstance{other(queue, mainRedis)},
-			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + mainSocket + "\nREDIS_PORT=0\nREDIS_PASSWORD=null\nSESSION_DRIVER=redis\nQUEUE_CONNECTION=redis"}, "<code>REDIS_URL</code> or <code>REDIS_CACHE_HOST</code>, take it out", "CACHE_STORE=redis</code>, the cache would fill this Redis, which then takes no new jobs and sessions. Set that to another driver that the project can use, for example <code>database</code>, or add a second Redis first."},
+			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + mainSocket + "\nREDIS_PORT=0\nREDIS_PASSWORD=null\nSESSION_DRIVER=redis\nQUEUE_CONNECTION=redis"}, "REDIS_URL or REDIS_CACHE_HOST, take it out", "CACHE_STORE=redis, the cache would fill this Redis, which then takes no new jobs and sessions. Set that to another driver that the project can use, for example database, or add a second Redis first."},
 		"Laravel, both": {api.PresetLaravel, []api.RedisInstance{cache, queue},
 			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + secondSocket + "\nREDIS_PORT=0\nREDIS_PASSWORD=null\nREDIS_CACHE_HOST=" + mainSocket + "\nCACHE_STORE=redis\nSESSION_DRIVER=redis\nQUEUE_CONNECTION=redis", line}, "Visitors have to log in once more", ""},
 		"Laravel, both the other way round": {api.PresetLaravel, []api.RedisInstance{other(queue, mainRedis), other(cache, secondRedis)},
-			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + mainSocket + "\nREDIS_PORT=0\nREDIS_PASSWORD=null\nREDIS_CACHE_HOST=" + secondSocket + "\nCACHE_STORE=redis\nSESSION_DRIVER=redis\nQUEUE_CONNECTION=redis", line}, "a line <code>REDIS_URL</code>, take it out", ""},
+			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + mainSocket + "\nREDIS_PORT=0\nREDIS_PASSWORD=null\nREDIS_CACHE_HOST=" + secondSocket + "\nCACHE_STORE=redis\nSESSION_DRIVER=redis\nQUEUE_CONNECTION=redis", line}, "a line REDIS_URL, take it out", ""},
 		"Laravel, two caches": {api.PresetLaravel, []api.RedisInstance{cache, other(cache, secondRedis)},
 			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + mainSocket + "\nREDIS_PORT=0\nREDIS_PASSWORD=null\nCACHE_STORE=redis"}, "These lines do not use Redis second, because both do the same", "or have Redis second above refuse new data first."},
 		"Laravel, two queues": {api.PresetLaravel, []api.RedisInstance{other(queue, mainRedis), queue},
@@ -568,28 +1104,36 @@ func TestReadyLines(t *testing.T) {
 		"WordPress, a cache": {api.PresetWordPress, []api.RedisInstance{cache},
 			[]string{"define('WP_REDIS_SCHEME', 'unix');\ndefine('WP_REDIS_PATH', '" + mainSocket + "');"}, "Redis Object Cache", ""},
 		"WordPress, a queue": {api.PresetWordPress, []api.RedisInstance{queue},
-			[]string{"define('WP_REDIS_SCHEME', 'unix');\ndefine('WP_REDIS_PATH', '" + secondSocket + "');"}, "WordPress uses Redis as a cache only", ""},
+			[]string{"define('WP_REDIS_SCHEME', 'unix');\ndefine('WP_REDIS_PATH', '" + secondSocket + "');"}, "Redis Object Cache", "WordPress uses Redis as a cache only. So change this one above"},
 		"WordPress, both": {api.PresetWordPress, []api.RedisInstance{other(queue, mainRedis), other(cache, secondRedis)},
 			[]string{"define('WP_REDIS_SCHEME', 'unix');\ndefine('WP_REDIS_PATH', '" + secondSocket + "');"}, "only one of the two, because WordPress needs no more", ""},
 		"another one": {api.PresetGeneral, []api.RedisInstance{queue},
 			[]string{"$redis = new Redis();\n$redis->connect('" + secondSocket + "');"}, "enter the socket as the host and 0 as the port", ""},
 		"another one, with two": {api.PresetGeneral, []api.RedisInstance{cache, other(cache, secondRedis)},
-			[]string{"$redis = new Redis();\n$redis->connect('" + mainSocket + "');"}, "Each Redis has a socket of its own", ""},
+			[]string{"$redis = new Redis();\n$redis->connect('" + mainSocket + "');"}, "Each Redis has a socket of its own. These lines are for Redis main.", ""},
 	} {
 		site := store.Site{Spec: api.SiteSpec{Domain: domain("a.example"), User: ident.DeriveSiteUser(domain("a.example")), PHP: &api.PHPSpec{Preset: tt.preset}}}
-		var texts []string
+		var lines []string
 		notes, careful := "", ""
-		if ready := readyLinesOf(site, tt.instances); ready != nil {
-			notes = fmt.Sprint(ready.Notes)
-			if len(ready.Careful) > 0 {
-				careful = string(ready.Careful[0])
+		ready := readyLinesOf(site, tt.instances)
+		if len(ready) > 0 {
+			for _, note := range ready[0].Notes {
+				notes += texts.InEnglish(note) + "\n"
 			}
-			for _, line := range ready.Lines {
-				texts = append(texts, line.Text)
+			if ready[0].Careful != nil {
+				careful = texts.InEnglish(ready[0].Careful)
+			}
+			for _, line := range ready[0].Lines {
+				lines = append(lines, line.Text)
 			}
 		}
-		if !slices.Equal(texts, tt.want) || !strings.Contains(notes, tt.notes) || !strings.Contains(careful, tt.careful) || (careful != "") != (tt.careful != "") {
-			t.Errorf("%s: %q, notes %q, careful %q", name, texts, notes, careful)
+		if !slices.Equal(lines, tt.want) || !strings.Contains(notes, tt.notes) || !strings.Contains(careful, tt.careful) || (careful != "") != (tt.careful != "") {
+			t.Errorf("%s: %q, notes %q, careful %q", name, lines, notes, careful)
+		}
+		// The lines for any program come last, for each kind of site.
+		if len(ready) != map[string]int{api.PresetGeneral: 1}[tt.preset]+2*map[bool]int{true: 1}[tt.preset != api.PresetGeneral && tt.want != nil] ||
+			len(ready) > 0 && !strings.HasPrefix(ready[len(ready)-1].Lines[0].Text, "$redis = new Redis();\n$redis->connect('/") {
+			t.Errorf("%s: %d kinds", name, len(ready))
 		}
 	}
 }
@@ -730,7 +1274,7 @@ func TestOtherSettingsOnTheServer(t *testing.T) {
 		}
 		p.onServer(tt.server)
 		page := p.get(path)
-		wantText(t, name, page, difference, "The Redis on the server is not as it is listed here.", "Apply it again")
+		wantText(t, name, page, "main Other settings", "On the server it has "+tt.there+".", "The Redis on the server is not as it is listed here.", "Apply it again")
 		if strings.Contains(page.body, sessions) != tt.jobs {
 			t.Errorf("%s: the lines: %s", name, page.text())
 		}
@@ -746,7 +1290,7 @@ func TestOtherSettingsOnTheServer(t *testing.T) {
 		}
 
 		// While a job of it is going on, that is only a matter of time.
-		if res := p.anyway(p.send(page, path+"/apply"), path+"/apply"); res.StatusCode != 303 {
+		if res := p.agree(p.send(page, path+"/apply"), path+"/apply"); res.StatusCode != 303 {
 			t.Fatal(res.StatusCode)
 		}
 		for _, page := range []response{p.get(path), p.get(sitePath(site) + "/server"), p.get("/")} {
@@ -786,7 +1330,7 @@ func TestAnInstanceThatIsMissingIsSaidEverywhere(t *testing.T) {
 
 // With CONFIG SET a site changes only what its instance does until it starts again.
 func TestALimitThatTheSiteHasSetIsNoDifference(t *testing.T) {
-	for limit, shows := range map[int64]string{100 * megabyte: "Limit 100.0 MB, which the site has set itself", 0: "Limit None, which the site has set itself", 256 * megabyte: ""} {
+	for limit, shows := range map[int64]string{100 * megabyte: "The site itself has set its limit to 100.0 MB, which", 0: "The site itself has taken its limit away, which", 256 * megabyte: ""} {
 		p := newRedisPanel(t)
 		site, path := p.open()
 		status := running(mainRedis, 256, true, 1)
@@ -794,7 +1338,7 @@ func TestALimitThatTheSiteHasSetIsNoDifference(t *testing.T) {
 		status.LimitBytes = limit
 		p.onServer(status)
 		page := p.get(path)
-		if !strings.Contains(page.text(), shows) || strings.Contains(page.text(), "Limit ") != (shows != "") {
+		if !strings.Contains(page.text(), shows) || strings.Contains(page.text(), "The site itself") != (shows != "") {
 			t.Errorf("%d: %s", limit, page.text())
 		}
 		for _, page := range []response{page, p.get(sitePath(site) + "/server"), p.get("/")} {
@@ -828,7 +1372,7 @@ func TestAddingTakesOverNothingThatThePageHasNotShown(t *testing.T) {
 	if res.StatusCode != 409 || p.jobs() != jobs || len(p.redis(site).Instances) != 0 {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
 	}
-	wantText(t, "the answer", res, "The server has Redis main already, which the page did not show. So nothing was done.", "Redis main, only on the server", "Take over")
+	wantText(t, "the answer", res, "The server has Redis main already, which the page did not show. So nothing was done.", "Only on the server main", "Take over")
 	if form := res.form(path); form.Get("memory") != "512" || form.Get("full") != "refuse" || form.Get("take_over") != "yes" {
 		t.Errorf("the form is not that of the instance: %v", form)
 	}
@@ -863,8 +1407,8 @@ func TestAddingTakesOverNothingThatThePageHasNotShown(t *testing.T) {
 	refused("after that has failed, without an answer", "Redis main was to be added, but that did not succeed, and it is not known what the server has of it.")
 	p.answers(true)
 	page = p.get(path)
-	wantText(t, "after that has failed", page, "There it has 512 MB and refuses new data when it is full.")
-	if res := p.anyway(p.send(page, path+"/apply"), path+"/apply"); res.StatusCode != 303 {
+	wantText(t, "after that has failed", page, "On the server it has 512 MB and refuses new data when it is full.")
+	if res := p.agree(p.send(page, path+"/apply"), path+"/apply"); res.StatusCode != 303 {
 		t.Fatalf("apply: %d %s", res.StatusCode, res.text())
 	}
 	if _, req := p.lastRequest(); req.New != nil {
@@ -1003,8 +1547,8 @@ func TestRedisOfASiteWhoseJobRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	for what, page := range map[string]response{"the tab": p.get(path), "the overview": p.get(sitePath(site) + "/server"), "the dashboard": p.get("/")} {
-		for _, text := range []string{"is not on the server", "only on the server", "95% full"} {
-			if strings.Contains(page.text(), text) {
+		for _, text := range []string{"is not on the server", "Only on the server", "95% full", "status-red"} {
+			if strings.Contains(page.text(), text) || strings.Contains(page.body, text) {
 				t.Errorf("%s says %q", what, text)
 			}
 		}
@@ -1112,7 +1656,7 @@ func TestAFormChangesOnlyItsOwnInstance(t *testing.T) {
 		}
 		p.onServer(server...)
 		page := p.get(path)
-		wantText(t, name, page, "Redis main has other settings on the server than in the panel.")
+		wantText(t, name, page, "main Other settings", "On the server it has 512 MB")
 		if res := tt.send(p, page, path); res.StatusCode != 303 {
 			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
 			continue
@@ -1122,32 +1666,45 @@ func TestAFormChangesOnlyItsOwnInstance(t *testing.T) {
 		}
 		// The difference is still there afterwards, and said.
 		p.finish(store.JobSucceeded, "")
-		wantText(t, name+", afterwards", p.get(path), "Redis main has other settings on the server than in the panel.", "Apply it again")
+		wantText(t, name+", afterwards", p.get(path), "main Other settings", "Apply it again")
 	}
 }
 
-// To apply all again changes what is different, so the page says what that is.
+// To apply all again changes what is different, so the question before it says what that is.
 func TestApplyingAgainSaysWhatItChanges(t *testing.T) {
 	p := newRedisPanel(t)
 	_, path := p.open()
 	p.add(path, running(mainRedis, 256, true, 1))
 	p.add(path, running(secondRedis, 64, false, 1))
 	p.onServer(running(mainRedis, 128, false, 1))
-	wantText(t, "a difference and one that is missing", p.get(path),
+	question := p.send(p.get(path), path+"/apply")
+	wantText(t, "a difference and one that is missing", question,
 		"Redis main gets 256 MB and refuses new data when it is full. Until now it has 128 MB and removes data when it is full.",
 		"Redis second is set up, without any data.")
-	if res := p.send(p.get(path), path+"/apply"); res.StatusCode != 303 {
-		t.Errorf("nothing is lost, but %d %s", res.StatusCode, res.text())
+	if strings.Contains(question.text(), "can be lost") {
+		t.Errorf("nothing is lost: %s", question.text())
+	}
+	// Something has changed since somebody has read that.
+	p.onServer(running(mainRedis, 64, false, 1))
+	jobs := p.jobs()
+	if res := p.agree(question, path+"/apply"); res.StatusCode != 409 || p.jobs() != jobs || !strings.Contains(res.text(), "On the server it has 64 MB") {
+		t.Errorf("another question than was read: %d %s", res.StatusCode, res.text())
+	}
+	if res := p.agree(p.send(p.get(path), path+"/apply"), path+"/apply"); res.StatusCode != 303 {
+		t.Errorf("%d %s", res.StatusCode, res.text())
 	}
 	p.finish(store.JobFailed, "x")
 	p.onServer(running(mainRedis, 256, true, 1), running(secondRedis, 64, false, 1))
-	wantText(t, "no difference", p.get(path), "The server has all that is listed here. This only finishes what was cut off.")
+	if res := p.send(p.get(path), path+"/apply"); res.StatusCode != 303 {
+		t.Errorf("a question about nothing: %d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobSucceeded, "")
 	p.confirm(p.send(p.get(path), path+"/second/remove"))
 	p.finish(store.JobFailed, "x")
-	wantText(t, "a removal", p.get(path), "Redis second is removed with all of its data.")
+	wantText(t, "a removal", p.send(p.get(path), path+"/apply"), "Redis second is removed with all of its data.")
 	// Nobody can say what it would change.
 	p.answers(false)
-	jobs := p.jobs()
+	jobs = p.jobs()
 	if res := p.send(p.get(path), path+"/apply"); res.StatusCode != 409 || p.jobs() != jobs || !strings.Contains(res.text(), "The server does not say right now what it has, so nothing was done. Try again in a moment.") {
 		t.Errorf("without an answer: %d %s", res.StatusCode, res.text())
 	}
@@ -1156,44 +1713,72 @@ func TestApplyingAgainSaysWhatItChanges(t *testing.T) {
 // An instance that refuses new data can have jobs and sessions. Whatever makes it one that removes data asks
 // first, whether somebody has chosen that or only applies all again.
 func TestMakingACacheOfAQueueIsAsked(t *testing.T) {
-	const warning = "Redis main keeps all that it has now. From then on, it removes what was used least recently once it is full: jobs that wait in it and sessions can be lost."
-	for name, silent := range map[string]bool{"save": false, "save, without an answer": true, "apply": false, "take over": false} {
+	const unknown = "The server does not say right now what Redis main of a.example has. What does not fit into 256 MB goes at once. From then on, it removes what was used least recently once it is full: jobs that wait in it and sessions can be lost."
+	const loses = "Redis main of a.example keeps all that it has now. From then on, it removes what was used least recently once it is full: jobs that wait in it and sessions can be lost."
+	for name, silent := range map[string]bool{"save": false, "save, without an answer": true, "apply": false, "take over": false, "take over, without an answer": true} {
 		p := newRedisPanel(t)
-		site, path := p.open()
+		_, path := p.open()
 		queue, action := running(mainRedis, 256, true, 1), path+"/main"
-		var fields []string
+		fields := []string{"full", "remove"}
 		switch name {
 		case "apply":
 			p.add(path, running(mainRedis, 256, false, 1))
-			action = path + "/apply"
-		case "take over":
+			action, fields = path+"/apply", nil
+		case "take over", "take over, without an answer":
 			action, fields = path, []string{"name", "main", "memory", "256", "full", "remove", "take_over", "yes"}
 		default:
 			p.add(path, queue)
-			fields = []string{"memory", "256", "full", "remove"}
 		}
 		p.onServer(queue)
-		p.answers(!silent)
-		version, jobs := fmt.Sprint(p.redis(site).Version()), p.jobs()
-		send := func(more ...string) response {
-			return p.post(action, slices.Concat(fields, []string{"redis_version", version}, more)...)
+		page := p.get(path)
+		p.answers(!silent) // since the page was opened
+		jobs := p.jobs()
+		question := p.send(page, action, fields...)
+		if !question.isQuestion() || p.jobs() != jobs {
+			t.Fatalf("%s: %d, not asked: %s", name, question.StatusCode, question.text())
 		}
-		res := send()
-		if res.StatusCode != 200 || p.jobs() != jobs {
-			t.Fatalf("%s: %d, not asked: %s", name, res.StatusCode, res.text())
-		}
-		wantText(t, name, res, "Nothing was done yet.", warning, "anyway")
-		if again := send("accept", "something else"); again.StatusCode != 200 || p.jobs() != jobs {
-			t.Errorf("%s: another answer was taken: %d", name, again.StatusCode)
-		}
-		accept := ""
-		for n := range res.nodes() {
-			if attr(n, "name") == "accept" {
-				accept = attr(n, "value")
-			}
-		}
-		if res := send("accept", accept); res.StatusCode != 303 || p.jobs() != jobs+1 {
+		wantText(t, name, question, map[bool]string{false: loses, true: unknown}[silent])
+		if res := p.agree(question, action); res.StatusCode != 303 || p.jobs() != jobs+1 {
 			t.Errorf("%s: with the answer: %d %s", name, res.StatusCode, res.text())
+		}
+		if _, req := p.lastRequest(); name != "apply" && (len(req.Instances) != 1 || req.Instances[0] != (api.RedisInstance{Name: mainRedis, MemoryMB: 256})) {
+			t.Errorf("%s: %+v", name, req)
+		}
+	}
+	// What does not fit any more goes at once, which is not "keeps all that it has now". That does not depend on what is in use
+	// right now: a Redis at work changes that all the time, and nobody could confirm a question about it.
+	const less = "Redis main of a.example has less room from then on: 128 MB. Whatever it has in use beyond that goes at once, first what was used least recently: jobs that wait in it and sessions are lost with it. The tab Redis says how much it has in use."
+	for name, tt := range map[string]struct {
+		memory int // on the server
+		change func(one *api.RedisInstanceStatus)
+		says   string
+	}{
+		"less":                  {129, func(*api.RedisInstanceStatus) {}, less},
+		"the same":              {128, func(*api.RedisInstanceStatus) {}, loses},
+		"more":                  {127, func(*api.RedisInstanceStatus) {}, loses},
+		"less, does not run":    {256, func(one *api.RedisInstanceStatus) { one.State, one.UsedBytes, one.LimitBytes = api.ServiceFailed, 0, 0 }, less},
+		"the site has set more": {64, func(one *api.RedisInstanceStatus) { one.LimitBytes, one.Altered = 129*megabyte, true }, less},
+		"the site has no limit": {64, func(one *api.RedisInstanceStatus) { one.LimitBytes, one.Altered = 0, true }, less},
+	} {
+		for _, action := range []string{"/main", "/apply"} {
+			p := newRedisPanel(t)
+			_, path := p.open()
+			p.add(path, running(mainRedis, 128, false, 1))
+			one := running(mainRedis, tt.memory, true, 60)
+			tt.change(&one)
+			p.onServer(one)
+			question := p.send(p.get(path), path+action)
+			if wantText(t, name+action, question, tt.says); !question.isQuestion() || tt.says == less && strings.Contains(question.text(), "keeps all") {
+				t.Errorf("%s%s: %s", name, action, question.text())
+			}
+			if one.State == api.ServiceRuns {
+				one.UsedBytes += 77777
+				one.Evicted++
+				p.onServer(one)
+			}
+			if res := p.agree(question, path+action); res.StatusCode != 303 {
+				t.Errorf("%s%s: it goes on working, and the answer is %d %s", name, action, res.StatusCode, res.text())
+			}
 		}
 	}
 	// The other direction loses nothing.
@@ -1249,8 +1834,8 @@ func TestNobodyIsBlamedForALimitDuringAChange(t *testing.T) {
 	status := running(mainRedis, 256, true, 1)
 	status.LimitBytes, status.Altered = 512*megabyte, true
 	p.onServer(status)
-	const blames = "The site has given it other settings"
-	if text := p.get(path).text(); strings.Contains(text, "which the site has set itself") || strings.Contains(text, blames) {
+	const blames = "The site itself has set its limit to 512.0 MB"
+	if text := p.get(path).text(); strings.Contains(text, "The site itself") || !strings.Contains(text, "main Being changed") || !strings.Contains(text, "Its new settings do not count yet.") {
 		t.Error(text)
 	}
 	p.finish(store.JobSucceeded, "")
@@ -1271,7 +1856,7 @@ func TestThePageWaitsForAnInstanceThatStarts(t *testing.T) {
 	starting := api.RedisInstanceStatus{RedisInstance: running(mainRedis, 256, true, 0).RedisInstance, State: api.ServiceStarting, Problem: "It is reading its data and takes nothing yet."}
 	p.onServer(starting)
 	page := p.get(path)
-	wantText(t, "while it starts", page, "State Starting", "It is reading its data and takes nothing yet. This page shows once it is ready.")
+	wantText(t, "while it starts", page, "main Starting", "It is reading its data and takes nothing yet. This page shows once it is ready.")
 	if !strings.Contains(page.body, `hx-get="`+path+`/wait" `+polls) || strings.Contains(page.text(), "Apply it again") {
 		t.Errorf("while it starts: %s", page.body)
 	}

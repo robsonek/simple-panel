@@ -48,7 +48,9 @@ type visit struct {
 	// network is what a new site gets, as prepareCreation has decided: open only if the question says so.
 	network *api.NetworkSpec
 
-	unasked   bool // see updateSettings
+	asked      bool // what the settings open on the server, see opensOnServer
+	redisLoses bool // the question about a Redis says what it loses, see prepareRedisChange
+
 	needsCode bool // although the route only asks, see networkChange.Opens
 }
 

@@ -85,7 +85,17 @@ func (a *agent) result(op string, req json.RawMessage) (any, error) {
 	case api.OpTLSList:
 		return certificates(sites), nil
 	case api.OpSiteList:
-		return api.SiteList{}, nil // none that the panel does not know
+		var query api.SiteListQuery
+		list := api.SiteList{Sites: []api.SiteRecord{}}
+		if err := json.Unmarshal(req, &query); err != nil {
+			return nil, err
+		}
+		for _, site := range sites {
+			if !slices.Contains(query.Except, site.Spec.Domain) {
+				list.Sites = append(list.Sites, api.SiteRecord{Spec: site.Spec})
+			}
+		}
+		return list, nil
 	case api.OpSiteCheck:
 		check := api.SiteCheck{Sites: []api.CheckedSite{}}
 		for _, site := range sites {
@@ -96,7 +106,14 @@ func (a *agent) result(op string, req json.RawMessage) (any, error) {
 		return a.firewall()
 	case api.OpBackupList:
 		if about.Site == nil {
-			return backups(""), nil
+			list := backups("")
+			for i := range list.Places {
+				at := &list.Places[i]
+				for _, site := range sites {
+					at.Sites = append(at.Sites, api.BackupSite{Domain: site.Spec.Domain, LastSuccess: at.LastSuccess, LastSaved: at.LastSuccess, OfRun: true})
+				}
+			}
+			return list, nil
 		}
 		return backups(about.Site.String()), nil
 	}
@@ -299,15 +316,15 @@ func certificateOf(spec api.SiteSpec) api.TLSState {
 	name := spec.Domain.String()
 	cert := api.Certificate{Source: spec.TLS.Mode, Names: namesOf(spec), Issuer: "R12, Let's Encrypt", NotBefore: ends(name).AddDate(0, 0, -90), NotAfter: ends(name), Fingerprint: fingerprint(name)}
 	state := api.TLSState{Mode: spec.TLS.Mode, Certificate: &cert, Redirect: spec.Enabled}
+	for _, name := range namesOf(spec) {
+		state.Names = append(state.Names, api.TLSName{Name: name, Covered: true})
+	}
 	if spec.TLS.Mode == api.TLSCustom {
 		cert.Issuer, cert.NotBefore = "Example Issuing CA, Example Trust Services", ends(name).AddDate(-1, 0, 0)
 		state.Uploaded = &cert
 		return state
 	}
 	state.Checked = cert.NotBefore.Add(time.Hour)
-	for _, name := range namesOf(spec) {
-		state.Names = append(state.Names, api.TLSName{Name: name, Covered: true})
-	}
 	return state
 }
 
@@ -329,6 +346,7 @@ func (a *agent) keys(site store.Site) (status api.SSHKeysStatus, err error) {
 	for _, key := range list.Keys {
 		status.Keys = append(status.Keys, api.PresentKey{ID: key.Key.Fingerprint(), Name: key.Name})
 	}
+	status.Closed = len(status.Keys) == 0
 	return status, err
 }
 

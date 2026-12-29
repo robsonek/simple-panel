@@ -820,7 +820,8 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 			described.AsksRetention = true
 		}
 		if described.CutOff, err = a.cutOffRun(name, of, remote); err != nil {
-			return list, err
+			slog.Warn("cannot tell whether a backup of everything was cut off", "error", err)
+			described.CutOffUnknown = true // the rest is of use without it, above all for a restore
 		}
 		list.Places = append(list.Places, described)
 		if name == api.BackupRemote {

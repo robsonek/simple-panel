@@ -42,7 +42,7 @@ func TestRedisInThePanel(t *testing.T) {
 	path := site + "/redis"
 	form := func(fields url.Values) url.Values {
 		t.Helper()
-		m := regexp.MustCompile(`name="redis_version" value="(\d+)"`).FindStringSubmatch(b.get(t, path).body)
+		m := regexp.MustCompile(`name="redis_version" value="([^"]+)"`).FindStringSubmatch(b.get(t, path).body)
 		if m == nil {
 			t.Fatal("the tab has no form")
 		}
@@ -81,8 +81,8 @@ func TestRedisInThePanel(t *testing.T) {
 	}
 	b.does(t, "the second one", path, settings("second", "16", "refuse"))
 	page := b.get(t, path)
-	wantPage(t, "two instances", page, ">Running</span>", "of 64.0 MB", "of 16.0 MB", "$redis->connect('"+redisSocket(t, spec, "main")+"');")
-	if strings.Contains(page.body, "Add a second Redis") || strings.Contains(page.body, "not on the server") {
+	wantPage(t, "two instances", page, "</span>Running</span>", "of 64.0 MB", "of 16.0 MB", "$redis->connect('"+redisSocket(t, spec, "main")+"');")
+	if strings.Contains(page.body, "Add a second Redis") || strings.Contains(page.body, "ot on the server") {
 		t.Errorf("the tab: %s", page.body)
 	}
 	writes("added", "main")
@@ -94,7 +94,7 @@ func TestRedisInThePanel(t *testing.T) {
 		t.Fatalf("only %d were taken: %s", taken, last)
 	}
 	places := map[string]string{"the tab": path, "the overview": site + "/server", "the dashboard": "/"}
-	full := regexp.MustCompile(`Redis second is (8[5-9]|9\d)% full`)
+	full := regexp.MustCompile(`Redis second is (8[5-9]|9\d)% full|</span>Almost full</span>`)
 	for place, address := range places {
 		if page := b.get(t, address); !full.MatchString(page.body) {
 			t.Errorf("%s does not say that it is almost full: %s", place, page.body)
@@ -112,16 +112,10 @@ func TestRedisInThePanel(t *testing.T) {
 	wantPage(t, "after the change", b.get(t, path), "of 64.0 MB (2")
 	wantInRedis(t, "after the change", spec, "second", "1301", "DBSIZE")
 	writes("changed", "second")
-	// That can lose jobs, so the page has it read first. A cache may then remove what does not fit.
+	// That can lose jobs, so the panel asks first. A cache may then remove what does not fit.
 	anyway := func(action string, form url.Values) {
 		t.Helper()
-		asked := b.post(t, action, form)
-		m := regexp.MustCompile(`name="accept" value="([^"]+)"`).FindStringSubmatch(asked.body)
-		if asked.status != 200 || m == nil || !strings.Contains(asked.body, "jobs that wait in it and sessions can be lost") {
-			t.Fatalf("no warning: %d %s", asked.status, asked.body)
-		}
-		form.Set("accept", html.UnescapeString(m[1]))
-		job(t, b, b.post(t, action, form), "Succeeded")
+		job(t, b, b.agree(t, action, b.post(t, action, form), "jobs that wait in it and sessions"), "Succeeded")
 	}
 	anyway(path+"/second", settings("", "16", "remove"))
 	b.does(t, "back", path+"/second", settings("", "64", "refuse"))
@@ -131,13 +125,17 @@ func TestRedisInThePanel(t *testing.T) {
 	writes("before other settings", "second")
 	// The server gets other settings past the panel, as with an older backup that root restores.
 	mustSetRedis(t, spec, []string{"main 64", "second 32 refuse"})
-	const difference = "Redis second has other settings on the server than in the panel. There it has 32 MB and refuses new data when it is full."
 	for place, address := range places {
+		difference := "Redis second has other settings on the server than in the panel. There it has 32 MB and refuses new data when it is full."
+		if address == path {
+			difference = "On the server it has 32 MB and refuses new data when it is full."
+		}
 		wantPage(t, "other settings, "+place, b.get(t, address), difference)
 	}
-	b.does(t, "apply it again", path+"/apply", form(url.Values{}))
+	again := b.agree(t, path+"/apply", b.post(t, path+"/apply", form(url.Values{})), "Redis second gets 64 MB and refuses new data when it is full. Until now it has 32 MB and refuses new data when it is full.")
+	job(t, b, again, "Succeeded")
 	for place, address := range places {
-		if page := b.get(t, address); page.status != 200 || strings.Contains(page.body, "other settings") {
+		if page := b.get(t, address); page.status != 200 || strings.Contains(page.body, "ther settings") {
 			t.Errorf("%s still has a difference: %d %s", place, page.status, page.body)
 		}
 	}
@@ -164,14 +162,14 @@ func TestRedisInThePanel(t *testing.T) {
 	if status := redisStatus(t, spec, "main"); !status.Refuse || inRedis(t, spec, "main", "LLEN", "jobs") != "1" || inRedis(t, spec, "main", "CONFIG", "GET", "maxmemory-policy") != "maxmemory-policy\nnoeviction" {
 		t.Errorf("a form about second has changed main: %+v", status)
 	}
-	wantPage(t, "main is still different", b.get(t, path), "Redis main has other settings on the server than in the panel.", "Redis main gets 64 MB and removes data when it is full. Until now it has 64 MB and refuses new data when it is full.")
+	wantPage(t, "main is still different", b.get(t, path), "On the server it has 64 MB and refuses new data when it is full.", "Apply it again")
 	anyway(path+"/apply", form(url.Values{}))
 	if status := redisStatus(t, spec, "main"); status.Refuse {
 		t.Errorf("apply it again: %+v", status)
 	}
 
 	remove("main")
-	if page := b.get(t, path); strings.Contains(page.body, "Redis main</h2>") || !strings.Contains(page.body, "Add a second Redis") {
+	if page := b.get(t, path); strings.Contains(page.body, `id="redis-main"`) || !strings.Contains(page.body, "Add a second Redis") {
 		t.Errorf("after the removal: %s", page.body)
 	}
 	if left, _ := filepath.Glob(redisData + "/*-main"); len(left) > 0 || exists("/etc/systemd/system/"+redisUnit(spec, "main"))() {
@@ -198,7 +196,7 @@ func TestRedisInThePanel(t *testing.T) {
 		site, path = m[1], m[1]+"/redis"
 		page := b.get(t, path)
 		text := html.UnescapeString(page.body)
-		if !strings.Contains(text, `<h2 id="redis-second">Redis second</h2>`) || !strings.Contains(text, `value="64"`) || strings.Contains(text, "only on the server") || strings.Contains(text, "not on the server") || strings.Contains(text, "Redis main</h2>") {
+		if !strings.Contains(text, `id="redis-second"`) || !strings.Contains(text, `value="64"`) || strings.Contains(text, "Only on the server") || strings.Contains(text, "Not on the server") || strings.Contains(text, `id="redis-main"`) {
 			t.Errorf("%s: the tab: %s", when, text)
 		}
 		wantInRedis(t, when, spec, "second", "0", "DBSIZE")

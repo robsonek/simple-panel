@@ -98,7 +98,7 @@ Meanwhile, both can work at the same time. Each of them takes other jobs from th
 A new project has all of them in the database, which is enough for most. [Redis](redis.md) is faster, and takes that work away from the database.
 
 1. On the tab **Redis** of the site, choose **Add**. This one is for the cache. For the queue and the sessions, add a second one after that: the panel proposes **Refuse new data** for it, so that neither jobs nor sessions disappear.
-2. Under **Use it in the site**, the tab then has the lines for `current/.env`. They take the place of those with the same names. With two, there is one more line for `config/database.php`.
+2. Under **Use it in the site**, unfold "Laravel". There are the lines for `current/.env`. They take the place of those with the same names. With two, there is one more line for `config/database.php`.
 3. If the project keeps its settings in a cache, make that anew:
 
    ```sh

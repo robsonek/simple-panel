@@ -254,7 +254,7 @@ func TestTwoRunsMakeTheSameFiles(t *testing.T) {
 var shown = map[string][2]string{
 	"account":           {"account.html", "All accounts of this panel"},
 	"audit":             {"server-audit.html", "Entries stay for a year at least."},
-	"backups":           {"backups.html", "Where the backups are"},
+	"backups":           {"backups.html", "Remote In order last complete backup"},
 	"backups_restore":   {"backups-restore-old.example.com.html", "The server does not have this site. A backup brings all of it back"},
 	"dashboard":         {"index.html", "Last jobs"},
 	"firewall":          {"firewall.html", "Ports of the server"},
@@ -336,10 +336,9 @@ func TestOnlyTheCertificateNeedsSomebody(t *testing.T) {
 	}
 	for name, words := range map[string]string{
 		"index.html": "The certificate of wiki.example.com ends on 30 Dec 2026", "server.html": "MariaDB has too little memory for its data", "server-disk.html": "61.0 GB of 157.0 GB used, 88.0 GB left", "sites-3.html": "2.5 GB in 44,718 files and directories", "sites.html": "autumn.example.com PHP application PHP 8.4 Disk: 1.1 GB Disabled",
-		"jobs-34.html": "Failed app.example.com has no DNS record.", "sites-6-cron.html": "Failed with exit code 1", "sites-6-tls.html": "Expires soon",
-		"sites-5-cron.html": "2 runs are going at the same time.",
+		"jobs-34.html": "Failed app.example.com has no DNS record.", "sites-6-cron.html": "Failed with exit code 1", "sites-6-tls.html": "Expires soon", "sites-1-tls.html": "Valid The certificate from Let's Encrypt covers all names", "sites-3-php.html": "PHP of this site runs with what is saved here.", "sites-5-cron.html": "2 runs are going at the same time.",
 		"sites-5-programs-fill-queue.html": "The form is filled for a queue worker", "sites-5-programs.html": "php current/artisan horizon",
-		"backups.html": "Last backup from 11 Dec 2026", noticePage: "This is a demo, so nothing happens.",
+		"backups.html": "old.example.com last backup 11 Dec 2026", noticePage: "This is a demo, so nothing happens.",
 	} {
 		if doc := pages(t)[name]; doc == nil || !strings.Contains(text(doc), words) {
 			t.Errorf("%s does not have %q", name, words)

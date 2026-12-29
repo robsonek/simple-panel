@@ -31,9 +31,12 @@ const (
 	lookByOwner  = 2
 )
 
+// lookWait is lookTimeout, but for tests: a busy computer can take longer to answer than the command waits.
+var lookWait = lookTimeout
+
 // askedForStatus returns a server that has all that the warnings need, and no pages.
 func askedForStatus(d Deps, atOnce int) *server {
-	s := &server{Deps: d, agentTimeout: lookTimeout, agentRoom: make(chan struct{}, atOnce), now: time.Now}
+	s := &server{Deps: d, agentTimeout: lookWait, agentRoom: make(chan struct{}, atOnce), now: time.Now}
 	if d.Now != nil {
 		s.now = d.Now
 	}

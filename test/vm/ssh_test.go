@@ -278,6 +278,9 @@ func TestSiteSSH(t *testing.T) {
 	if status := keysStatus(t, a); status.Problem != "" {
 		t.Errorf("after applying the keys: %+v", status)
 	}
+	if status := keysStatus(t, s); len(status.Keys) != 0 || !status.Closed {
+		t.Errorf("a site without a key: %+v", status)
+	}
 	if out, _ := ola.run("ls /var/www"); strings.TrimSpace(out) != "a.test" {
 		t.Errorf("not in the sandbox: %q", out)
 	}
@@ -907,7 +910,7 @@ func checkLoginInProgress(t *testing.T, a api.SiteSpec, public string) {
 	defer os.WriteFile(pam, original, 0o644)
 	needBackups(t) // not in the middle of the deletion
 	// The deletion makes a last backup first, during which the login may still go on.
-	if err := os.WriteFile(delay, []byte("#!/bin/sh\nfor i in $(seq 300); do [ -e "+slow+" ] || break; sleep 0.1; done\n"), 0o755); err != nil {
+	if err := sysruntest.WriteProgram(delay, []byte("#!/bin/sh\nfor i in $(seq 300); do [ -e "+slow+" ] || break; sleep 0.1; done\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	// Before pam_systemd puts the session into its slice.
@@ -1415,18 +1418,21 @@ func TestSetupSiteSSH(t *testing.T) {
 	if version == nil {
 		t.Fatalf("no form: %d %s", page.status, page.body)
 	}
+	if !strings.Contains(page.body, "so nobody can log in as its user") {
+		t.Errorf("the server is not certain that nobody can log in to a new site: %s", page.body)
+	}
 	question := b.post(t, "/sites/1/ssh", url.Values{"ssh_version": {version[1]}, "public_key": {public}})
 	if exists("/etc/ssh/authorized_keys.d/" + phpSpec(t, "shop.test", setupPHP).User.String())() {
 		t.Error("the key was added without a code")
 	}
-	succeeds(b.confirm(t, "/sites/1/ssh", question, "lets the SSH key ola@test"))
+	succeeds(b.confirm(t, "/sites/1/ssh", question, `lets the SSH key "ola@test"`))
 	page = b.get(t, "/sites/1/ssh")
 	if !strings.Contains(page.body, "ola@test") || strings.Contains(page.body, "ot on the server") || strings.Contains(page.body, "alert-danger") {
 		t.Errorf("the tab with a key: %s", page.body)
 	}
 
 	// Exactly the command of the page.
-	shown := regexp.MustCompile(`<pre class="commands">(ssh (sp_\S+)@(\S+))</pre>`).FindStringSubmatch(page.body)
+	shown := regexp.MustCompile(`id="connect-ssh">(ssh (sp_\S+)@(\S+))</code>`).FindStringSubmatch(page.body)
 	if shown == nil || shown[3] != serverIP {
 		t.Fatalf("no command: %s", page.body)
 	}
@@ -1457,6 +1463,7 @@ func TestSetupSiteSSH(t *testing.T) {
 	}
 	checkSSHClosed(t, true)
 	works("after another confirmation")
+	checkAccessTab(t, b)
 
 	checkForgedSSHLines(t, ola)
 	rotate(t)
