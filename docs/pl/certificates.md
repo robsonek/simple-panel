@@ -1,0 +1,54 @@
+# Certyfikaty
+
+Dzięki certyfikatowi przeglądarki otwierają witrynę przez `https` bez ostrzeżenia. Panel zamawia go w Let's Encrypt dla każdej nowej witryny i sam go odnawia.
+
+## Skąd wziąć certyfikat
+
+Skieruj DNS wszystkich nazw witryny na serwer i poczekaj. Panel co 15 minut sprawdza, czy prowadzą na ten serwer, i wtedy zamawia certyfikat. **Sprawdź i zamów teraz** na zakładce **Certyfikat** robi to od razu.
+
+Do tego czasu witryna ma certyfikat, który serwer wystawił sam i przed którym przeglądarki ostrzegają. Tymczasem działa przez `http`. Gdy zaufany certyfikat obejmie wszystkie nazwy witryny, odwiedzający, którzy wchodzą przez `http`, są kierowani na `https`.
+
+## Co mówi zakładka
+
+Jeśli naraz dotyczy witryny kilka z tych stanów, są tam wszystkie, najgorszy na początku. To samo mówi zakładka Przegląd tej witryny.
+
+- **Ważny:** certyfikat obejmuje wszystkie nazwy witryny, a panel nie wie o niczym, co przeszkadzałoby w jego odnowieniu.
+- **Samopodpisany:** serwer wystawił go sam, więc przeglądarki ostrzegają. Certyfikatu z Let's Encrypt jeszcze nie ma albo tak zostało wybrane.
+- **Niekompletny:** niektórych nazw witryny nie ma w certyfikacie, więc przeglądarki tam ostrzegają. Zakładka mówi, których.
+- **Przeglądarki ostrzegają:** dotyczy certyfikatu wgranego przez Ciebie, a powód jest obok, na przykład brakuje certyfikatu jego wystawcy.
+- **Zamówienie się nie udało** i **Nie dla wszystkich nazw:** co przeszkadza, jest napisane pod **Let's Encrypt**.
+- **Wkrótce się kończy,** gdy zostało mniej niż 14 dni, i **Wygasł:** swój własny certyfikat wgraj ponownie. Certyfikat z Let's Encrypt powinien był się odnowić dużo wcześniej.
+- **Jeszcze nieodnowiony:** certyfikat z Let's Encrypt odnawia się około 30 dni przed końcem, a ten się nie odnowił. Panel sam zamawia nowy około 22 dni przed końcem, a jeśli to się nie uda, zakładka to mówi. Jeśli nie chcesz czekać, poszukaj powodu na serwerze: `sudo tail -n 50 /var/log/letsencrypt/letsencrypt.log`.
+- **Brak:** certyfikatu nie ma albo nie da się go odczytać. Naprawia to **Zastosuj ponownie ustawienia** na zakładce Przegląd, jeśli jest tam ten przycisk.
+- **Jeszcze nieważny:** certyfikat zacznie obowiązywać dopiero później albo zegar serwera źle chodzi.
+- **Inny certyfikat:** ktoś ręcznie zmienił plik nginx tej witryny. Panel nie zajmuje się tym certyfikatem.
+- **Nie wiadomo:** serwer nie odpowiada albo nie ma tej witryny.
+
+## Jeśli certyfikat się nie pojawia
+
+Dopóki brakuje którejś nazwy, zakładka **Certyfikat** wymienia każdą z nich, razem z tym, co przeszkadza i co z tym zrobić. Oto typowe powody:
+
+- **Nazwa nie ma rekordu DNS.** Utwórz rekord A z adresem serwera tam, gdzie zarządzasz DNS domeny. Łatwo zapomnieć o nazwie z `www`.
+- **Nazwa prowadzi do innego serwera.** Popraw jej rekord A, a także rekord AAAA dla IPv6, jeśli go ma.
+- **Port 80 jest zamknięty,** w zaporze Twojego dostawcy. Let's Encrypt go potrzebuje.
+- **Nie potrzebujesz tej nazwy.** Usuń ją z pola **Inne nazwy (opcjonalnie)** na zakładce **Ustawienia**.
+
+Po nieudanym zamówieniu panel czeka dłużej, zanim spróbuje ponownie. Zakładka mówi, do kiedy.
+
+## Inny certyfikat
+
+Wybierz **Zmień** obok **Wybrany**, a potem jeden z tych:
+
+- **Let's Encrypt:** darmowy, ufają mu wszystkie przeglądarki. Mają go nowe witryny.
+- **Twój własny certyfikat:** taki, który masz skądinąd. Wybierz **Wgraj** obok **Wgraj własny certyfikat**, wklej go razem z certyfikatami pośrednimi i kluczem prywatnym, wpisz kod i wybierz **Wgraj i używaj**. Nikt oprócz Ciebie go nie odnowi, a panel ostrzega 14 dni przed jego końcem.
+- **Samopodpisany:** też szyfruje, ale przeglądarki przed nim ostrzegają. Jest do testów.
+
+Panel nie zamawia certyfikatów wieloznacznych (wildcard), na przykład dla `*.example.com`. Jeśli taki jest Ci potrzebny, wgraj własny.
+
+## Rodzaj klucza
+
+Certyfikaty, które panel zamawia albo wystawia, mają klucz na krzywej eliptycznej P-384, zalecanej przez Let's Encrypt. Certyfikaty sprzed wersji 0.1.3 mają klucz na P-256 i dostają nowy rodzaj przy odnowieniu, bez Twojego udziału. Jeśli krzywa certyfikatu została wybrana samodzielnie w certbocie, zostaje.
+
+## Certyfikat panelu
+
+Panel dostaje go tak samo, jeśli ma domenę. Zobacz [Inna domena lub adres e-mail](access.md#another-domain-or-e-mail-address).
