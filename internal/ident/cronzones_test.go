@@ -31,7 +31,7 @@ func zoneNames(t *testing.T) (names []string) {
 	return names
 }
 
-// quarter is a quarter of an hour of a year, as a clock on the wall shows it.
+// quarter is a quarter of an hour, as a clock on the wall shows it.
 type quarter struct {
 	at   time.Time
 	day  string
@@ -50,7 +50,10 @@ func TestStartsOfCronJobsInAllTimeZones(t *testing.T) {
 		"30 2 * * *":   func(_ time.Time, slot int) bool { return slot == 10 },
 		"*/15 * * * *": func(time.Time, int) bool { return true },
 		"0 0 * * 0":    func(day time.Time, slot int) bool { return slot == 0 && day.Weekday() == time.Sunday },
-		"45 23 1 * *":  func(day time.Time, slot int) bool { return slot == 95 && day.Day() == 1 },
+		"0 12 13 * 5": func(day time.Time, slot int) bool {
+			return slot == 48 && (day.Day() == 13 || day.Weekday() == time.Friday)
+		},
+		"45 23 1 * *": func(day time.Time, slot int) bool { return slot == 95 && day.Day() == 1 },
 	}
 	parsed := map[string]CronExpr{}
 	for text := range matches {
@@ -60,9 +63,11 @@ func TestStartsOfCronJobsInAllTimeZones(t *testing.T) {
 		}
 		parsed[text] = c
 	}
-	first, last := time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 5, 0, 0, 0, 0, time.UTC)
 	seen, compared, changing := map[string]bool{}, 0, 0
-	for _, name := range zoneNames(t) {
+	names := zoneNames(t)
+	for n := range 3 * len(names) {
+		name, year := names[n%len(names)], []int{2011, 2018, 2026}[n/len(names)] // in 2011, Samoa has left out a day
+		first, last := time.Date(year-1, 12, 31, 0, 0, 0, 0, time.UTC), time.Date(year+1, 1, 6, 0, 0, 0, 0, time.UTC)
 		zone, err := time.LoadLocation(name)
 		if err != nil {
 			t.Fatal(err)
@@ -70,7 +75,7 @@ func TestStartsOfCronJobsInAllTimeZones(t *testing.T) {
 		// Many zones are the same in this year.
 		var changes []time.Time
 		_, offset := first.In(zone).Zone()
-		same := fmt.Sprint(offset)
+		same := fmt.Sprint(year, offset)
 		for at := first; ; {
 			_, end := at.In(zone).ZoneBounds()
 			if end.IsZero() || end.After(last) {
@@ -91,20 +96,18 @@ func TestStartsOfCronJobsInAllTimeZones(t *testing.T) {
 
 		var all []quarter
 		var days []string
-		shown := map[string]map[int]int{} // how often each slot of a day comes
+		shown := map[string]map[int]int{} // how often each slot of a day comes, none of them for a day that is left out
+		for day := first.AddDate(0, 0, -1); !day.After(last); day = day.AddDate(0, 0, 1) {
+			days = append(days, day.Format(layout))
+			shown[days[len(days)-1]] = map[int]int{}
+		}
 		for at := first; at.Before(last); at = at.Add(15 * time.Minute) {
 			local := at.In(zone)
 			one := quarter{at, local.Format(layout), local.Hour()*4 + local.Minute()/15}
-			if shown[one.day] == nil {
-				shown[one.day], days = map[int]int{}, append(days, one.day)
-			}
 			shown[one.day][one.slot]++
 			all = append(all, one)
 		}
 		strange := func(day string) bool {
-			if day == days[0] || day == days[len(days)-1] {
-				return false // only a part of it is here
-			}
 			for slot := range quarters {
 				if shown[day][slot] != 1 {
 					return true
@@ -113,12 +116,13 @@ func TestStartsOfCronJobsInAllTimeZones(t *testing.T) {
 			return false
 		}
 		for _, change := range changes {
-			for hours := -60; hours <= 36; hours += 5 {
+			for hours := -60; hours <= 36; hours += 3 {
 				from := change.Add(time.Duration(hours) * time.Hour).In(zone)
-				until := from.Add(80 * time.Hour)
-				if until.After(last) {
+				// The last days are not here as a whole.
+				if from.Before(first.AddDate(0, 0, 2)) || from.After(last.AddDate(0, 0, -6)) {
 					continue
 				}
+				until := from.Add([]time.Duration{80 * time.Hour, 23*time.Hour + 45*time.Minute, 30 * time.Hour, 26 * time.Hour}[compared/len(matches)%4])
 				begin := int(from.Sub(first) / (15 * time.Minute))
 				for text, match := range matches {
 					compared++
@@ -145,7 +149,7 @@ func TestStartsOfCronJobsInAllTimeZones(t *testing.T) {
 					}
 					// Nothing is said once one of the times is on a day on which the clocks change, whether it comes or not.
 					today := from.Format(layout)
-					for i := range days {
+					for i := range days[:len(days)-3] {
 						if days[i] < today || !next.IsZero() {
 							continue
 						}
@@ -203,6 +207,22 @@ func TestDueByEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	if due, ok := yearly.DueBy(now.AddDate(-4, 0, 0), now); !ok || due.Year() != 2024 {
+		t.Errorf("%v, %v", due, ok)
+	}
+}
+
+// Less than a day can touch three days of the calendar, if one of them has only 23 hours.
+func TestDueByOverAShortDay(t *testing.T) {
+	warsaw, err := time.LoadLocation("Europe/Warsaw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	daily, err := ParseCronExpr("@daily")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := time.Date(2026, 3, 30, 0, 0, 0, 0, warsaw)
+	if due, ok := daily.DueBy(time.Date(2026, 3, 28, 23, 30, 0, 0, warsaw), want.Add(15*time.Minute)); !ok || !due.Equal(want) {
 		t.Errorf("%v, %v", due, ok)
 	}
 }

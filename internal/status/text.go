@@ -378,6 +378,9 @@ func (job CronJob) line() string {
 	if job.Started != nil {
 		text += ", started " + moment(*job.Started)
 	}
+	if job.Result == CronSucceeded && !job.Certain {
+		text += ", but a start since then may be missing"
+	}
 	if !job.Enabled {
 		text += ", switched off"
 	}

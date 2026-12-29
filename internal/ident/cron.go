@@ -111,8 +111,8 @@ func (c CronExpr) DueBy(t, until time.Time) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	days := cronDays
-	if between := until.Sub(t) / (24 * time.Hour); between < cronDays-2 {
-		days = int(between) + 2 // both ends can be in the middle of a day
+	if between := until.Sub(t) / (24 * time.Hour); between < cronDays-3 {
+		days = int(between) + 3 // both ends can be in the middle of a day, and one between them can have only 23 hours
 	}
 	next, _, ok := c.search(t, days, true)
 	return next, ok && !next.After(until)

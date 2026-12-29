@@ -80,7 +80,7 @@ A program whose `state` is `unknown` is there, but it cannot be told whether it 
 
 `network` of a site has `closed`, which is `false` for an open one, its `exceptions` as texts, and `certain`. That is `true` if the site was seen to be like that, and `false` if the rules are not in place, if nobody knows, or if the user of the site asks. The field is `null` if that is not known, such as while the site is being changed.
 
-The commands of programs and cron jobs are not in it, because they can have passwords in them. A cron job has the number that is in the address of its page in the panel.
+The commands of programs and cron jobs are not in it, because they can have passwords in them. A cron job has the number that is in the address of its page in the panel. Its `result` is that of the last run that is recorded: `succeeded`, `failed`, `no result`, `running` or `never`. `certain` is `true` if it has missed no start since then. It is `false` if one is missing, and if nobody can tell, for example because cron was started or the jobs were written after the job was due. The tab **Cron** shows no green word then, and the text of the command says that a start may be missing.
 
 ### How large a site is
 

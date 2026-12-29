@@ -655,8 +655,12 @@ func TestACronJobThatWasDueAndHasNotRun(t *testing.T) {
 		}},
 		"applied since":      {schedule: "@daily", written: "2026-12-23T08:00:00Z", run: `{"Start":"2025-01-23T00:00:01Z","End":"2025-01-23T00:00:09Z"}`, missed: none, before: "2025-01-24T00:00:00Z"},
 		"applied since, due": {schedule: "0 * * * *", written: "2026-12-23T05:30:00Z", run: `{"Start":"2026-12-23T01:00:01Z","End":"2026-12-23T01:00:09Z"}`, missed: "2026-12-23T06:00:00Z", before: "2026-12-23T02:00:00Z"},
-		"applied right now":  {schedule: "@daily", now: "2026-12-23T00:00:30Z", written: "2026-12-23T00:00:20Z", run: `{"Start":"2026-12-22T00:00:01Z","End":"2026-12-22T00:00:09Z"}`, missed: none},
-		"disabled":           {schedule: "0 * * * *", missed: none, disabled: true},
+		"one since then":     {schedule: "@daily", written: "2026-12-22T12:00:00Z", run: `{"Start":"2026-12-22T00:00:01Z","End":"2026-12-22T00:00:09Z"}`, missed: none},
+		"left out before": {schedule: "0 * * * *", overlap: true, written: "2026-12-23T09:30:00Z", run: `{"Start":"2026-12-23T08:00:01Z","End":"2026-12-23T08:00:09Z"}`, missed: none, change: func(s *server) {
+			s.write(skippedPath(phpSite(t, "a.test").User.String(), 1), strconv.FormatInt(at("2026-12-23T09:00:00Z").Unix(), 10))
+		}},
+		"applied right now": {schedule: "@daily", now: "2026-12-23T00:00:30Z", written: "2026-12-23T00:00:20Z", run: `{"Start":"2026-12-22T00:00:01Z","End":"2026-12-22T00:00:09Z"}`, missed: none},
+		"disabled":          {schedule: "0 * * * *", missed: none, disabled: true},
 		"a disabled site": {schedule: "0 * * * *", missed: none, change: func(s *server) {
 			off := phpSite(t, "a.test")
 			off.Enabled = false
