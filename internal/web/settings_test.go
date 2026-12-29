@@ -256,6 +256,26 @@ func TestNothingKeepsASiteFromBeingTurnedOff(t *testing.T) {
 	}
 }
 
+// With something else in the form there is a question, but the network is no reason for a code in it.
+func TestTheNetworkIsNoReasonForACodeToTurnASiteOff(t *testing.T) {
+	for name, there := range map[string]func(p *networkPanel){
+		"closed there": func(p *networkPanel) { p.applied.Network = api.NetworkSpec{Closed: true} },
+		"not known": func(p *networkPanel) {
+			p.fails[api.OpSiteNetwork], p.fails[api.OpSiteList] = errors.New("hang up"), errors.New("hang up")
+		},
+	} {
+		p := newNetworkPanel(t, "kind", "php")
+		p.agentHas(func() { there(p) })
+		settings := sitePath(p.site()) + "/settings"
+		if on := p.change(p.panel.get(settings), settings, "aliases", ""); !on.inputs().Has(codeField) {
+			t.Errorf("%s: it opens the network without a code: %s", name, on.text())
+		}
+		if res := p.panel.agree(p.change(p.panel.get(settings), settings, "aliases", "", "enabled", "-")); res.StatusCode != 303 || p.site().Spec.Enabled {
+			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
+		}
+	}
+}
+
 // lastJobFailed gives the only site a job of this operation that has failed.
 func lastJobFailed(t *testing.T, p *panel, op string) {
 	t.Helper()
