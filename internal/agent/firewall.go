@@ -368,9 +368,9 @@ func (same sameRule) mending(r api.FirewallRule, comment, progress string) (step
 // planFirewall returns what brings the rules of the panel from present to wanted,
 // deletions first, of which only those in remove are made. refused says which wanted rules
 // cannot be added, and why.
-func planFirewall(present firewall.Rules, wanted, remove []api.FirewallRule, fixed []api.FixedPort, p rpc.Progress) (steps []firewallStep, refused []string) {
+func planFirewall(present firewall.Rules, req api.FirewallApply, fixed []api.FixedPort, p rpc.Progress) (steps []firewallStep, refused []string) {
 	var additions []firewallStep
-	for _, r := range wanted {
+	for _, r := range req.Rules {
 		name, port := describeRule(r), r.Port.String()+"/"+r.Proto
 		same := findSame(present, r)
 		if f, ok := fixedPort(fixed, r); ok {
@@ -404,6 +404,11 @@ func planFirewall(present firewall.Rules, wanted, remove []api.FirewallRule, fix
 			refused = append(refused, fmt.Sprintf("The firewall has another rule about port %s, which the panel has not made and leaves alone: %s", name, by.Text))
 			continue
 		}
+		opens := len(same.missing) > 0 || slices.ContainsFunc(same.own, func(u *firewall.Rule) bool { return u.Action != "allow" })
+		if opens && slices.ContainsFunc(req.Kept, r.Same) {
+			refused = append(refused, fmt.Sprintf("The firewall no longer has the rule for port %s as the panel has it. Nobody has confirmed to open that again, so it was left as it is. \"Apply the rules again\" on the page Firewall does it.", name))
+			continue
+		}
 		if same.foreign != nil && len(same.own) == 0 {
 			p(fmt.Sprintf("Port %s is open already, by a rule that the panel has not made: %s", port, same.foreign.Text))
 		}
@@ -411,7 +416,7 @@ func planFirewall(present firewall.Rules, wanted, remove []api.FirewallRule, fix
 		additions = append(additions, same.mending(r, firewallComment(r.Note), "Opening port "+name)...)
 	}
 	for _, u := range present.All {
-		if !u.Own || slices.ContainsFunc(wanted, u.Is) {
+		if !u.Own || slices.ContainsFunc(req.Rules, u.Is) {
 			continue
 		}
 		// To delete one that closes a port could open it.
@@ -433,7 +438,7 @@ func planFirewall(present firewall.Rules, wanted, remove []api.FirewallRule, fix
 				continue
 			}
 		}
-		if !slices.ContainsFunc(remove, u.Is) {
+		if !slices.ContainsFunc(req.Remove, u.Is) {
 			p(fmt.Sprintf("Port %s stays open by an earlier rule of the panel that is not in its list. The page Firewall can delete it.", describeRule(*u.Rule)))
 			continue
 		}
@@ -448,7 +453,7 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 		// To do a part of it would say that a port is closed which is not.
 		return struct{}{}, rpc.Conflict("The panel was updated since this was asked for. Nothing was changed; ask for it again. If this was to close a port, that is still open: the page Firewall has it below \"Not in your list\", where you can close it.")
 	}
-	for _, rules := range [][]api.FirewallRule{req.Rules, req.Remove} {
+	for _, rules := range [][]api.FirewallRule{req.Rules, req.Remove, req.Kept} {
 		if err := checkFirewallRules(rules); err != nil {
 			return struct{}{}, err
 		}
@@ -467,7 +472,7 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 		return struct{}{}, rpc.Failed("cannot read the rules of the firewall", err)
 	}
 	markLeft(present, fixed)
-	steps, refused := planFirewall(present, req.Rules, req.Remove, fixed, p)
+	steps, refused := planFirewall(present, req, fixed, p)
 	interrupted, err := a.unfinished(firewallMarker)
 	if err != nil {
 		return struct{}{}, err
@@ -515,7 +520,7 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 			return rpc.Failed("cannot read the rules of the firewall", err)
 		}
 		markLeft(present, fixed)
-		if left, _ := planFirewall(present, req.Rules, req.Remove, fixed, func(string) {}); len(left) > 0 {
+		if left, _ := planFirewall(present, req, fixed, func(string) {}); len(left) > 0 {
 			return rpc.Failed("the firewall does not have the rules that it was given", fmt.Errorf("left to do: %v", left))
 		}
 		// And neither if the kernel has refused a rule.

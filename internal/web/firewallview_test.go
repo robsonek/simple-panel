@@ -194,7 +194,7 @@ func TestTheQuestionBeforeAPortIsClosed(t *testing.T) {
 		if strings.Contains(res.text(), lockout) != slices.Contains(tt.wants, lockout) || len(p.rules().Rules) != 2 {
 			t.Errorf("%s: %s", name, res.text())
 		}
-		if res := p.agree(res); res.StatusCode != http.StatusSeeOther || len(p.rules().Rules) != 1 {
+		if res := p.answer(res); res.StatusCode != http.StatusSeeOther || len(p.rules().Rules) != 1 {
 			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
 		}
 	}
@@ -315,7 +315,7 @@ func TestTheFirewallPageInAnotherLanguage(t *testing.T) {
 		"left": func(p *firewallPanel) { p.state.Rules[0].Own, p.state.Rules[0].Left = false, true },
 		"full": func(p *firewallPanel) {
 			for i := len(p.rules().Rules); i < api.MaxFirewallRules; i++ {
-				if _, err := p.Store.AddFirewallRule(t.Context(), p.rules().Version(), *portRule(fmt.Sprint(10000+i), "tcp", ""), "x", 0, p.time); err != nil {
+				if _, err := p.Store.AddFirewallRule(t.Context(), p.rules().Version(), *portRule(fmt.Sprint(10000+i), "tcp", ""), nil, "x", 0, p.time); err != nil {
 					t.Fatal(err)
 				}
 				p.finish(store.JobSucceeded, "")
@@ -650,7 +650,7 @@ func TestThePartsOfTheFirewallPage(t *testing.T) {
 	}
 	p.finish(store.JobSucceeded, "")
 	for i := len(p.rules().Rules); i < api.MaxFirewallRules; i++ {
-		if _, err := p.Store.AddFirewallRule(t.Context(), p.rules().Version(), *portRule(fmt.Sprint(10000+i), "tcp", ""), "x", 0, p.time); err != nil {
+		if _, err := p.Store.AddFirewallRule(t.Context(), p.rules().Version(), *portRule(fmt.Sprint(10000+i), "tcp", ""), nil, "x", 0, p.time); err != nil {
 			t.Fatal(err)
 		}
 		p.finish(store.JobSucceeded, "")

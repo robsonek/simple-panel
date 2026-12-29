@@ -268,7 +268,7 @@ func (s *story) opened(when time.Time, who, port, from, note string) {
 		if err != nil {
 			return 0, err
 		}
-		return s.db.AddFirewallRule(s.ctx, list.Version(), rule, c.title, user, when)
+		return s.db.AddFirewallRule(s.ctx, list.Version(), rule, nil, c.title, user, when)
 	})
 }
 

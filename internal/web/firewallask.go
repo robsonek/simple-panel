@@ -21,6 +21,7 @@ type firewallPlan struct {
 	Problem error                   // why nobody knows what the server has, or nil
 	List    store.FirewallRules     // before the change
 	Going   []api.FirewallRule      // rules that the job is to delete, whether the server has them or not
+	Wanted  []api.FirewallRule      // the list after the change
 	About   *api.FirewallRule       // what the question is about, or nil
 	spans   map[string][]reach.Span // by the port
 }
@@ -45,21 +46,20 @@ func goingAnyway(list store.FirewallRules) []api.FirewallRule {
 // planFirewall works out what a job does that adds one rule to the list or deletes one, or does neither.
 func planFirewall(state api.FirewallStatus, problem error, list store.FirewallRules, adds, deletes *api.FirewallRule) firewallPlan {
 	plan := firewallPlan{Before: state, Problem: problem, List: list, Going: goingAnyway(list), About: adds, spans: map[string][]reach.Span{}}
-	var wanted []api.FirewallRule
 	for _, rule := range list.Rules {
 		if deletes == nil || !rule.Same(*deletes) {
-			wanted = append(wanted, rule.FirewallRule)
+			plan.Wanted = append(plan.Wanted, rule.FirewallRule)
 		}
 	}
 	if adds != nil {
-		wanted = append(wanted, *adds)
+		plan.Wanted = append(plan.Wanted, *adds)
 		plan.Going = slices.DeleteFunc(plan.Going, adds.Same)
 	}
 	if deletes != nil {
 		plan.About = deletes
 		plan.Going = append(slices.DeleteFunc(plan.Going, deletes.Same), *deletes)
 	}
-	plan.After, plan.Change = reach.After(state, wanted, plan.Going)
+	plan.After, plan.Change = reach.After(state, plan.Wanted, plan.Going)
 	return plan
 }
 
@@ -75,6 +75,31 @@ func (p firewallPlan) spansOf(rule api.FirewallRule) []reach.Span {
 		p.spans[name] = reach.Compare(p.Before, p.After, rule)
 	}
 	return p.spans[name]
+}
+
+// opens reports whether somebody may get in afterwards who certainly does not get in now. A firewall that is off, or lets in
+// everything, counts as one that is on: whatever is added there opens a port once it is.
+func (p firewallPlan) opens() bool {
+	if p.Problem != nil {
+		return len(p.Wanted) > 0 // nobody knows which of them the server has
+	}
+	on := func(state api.FirewallStatus) api.FirewallStatus {
+		state.Active, state.Incoming = true, "deny"
+		return state
+	}
+	return slices.ContainsFunc(append(slices.Clone(p.Added), p.Removed...), func(rule api.FirewallRule) bool {
+		return slices.ContainsFunc(p.spansOf(rule), reach.Span.Gains) || slices.ContainsFunc(reach.Compare(on(p.Before), on(p.After), rule), reach.Span.Gains)
+	})
+}
+
+// kept returns the rules of the list that the job must not add, because the question says nothing about them.
+func (p firewallPlan) kept() []api.FirewallRule {
+	if p.Problem != nil {
+		return nil // the question says that whatever is missing comes along
+	}
+	return slices.DeleteFunc(slices.Clone(p.Wanted), func(rule api.FirewallRule) bool {
+		return slices.ContainsFunc(p.Added, rule.Same)
+	})
 }
 
 // takesAway reports whether somebody may get in now and not afterwards. It is only false if that is certain.
