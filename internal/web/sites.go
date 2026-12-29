@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -1190,15 +1191,58 @@ func (s *server) acceptTarget(ctx context.Context, form *siteForm, spec api.Site
 // heard are the answers of the agent to one page of which several parts need the same, so that no part says something else than
 // another one because the server has changed between two questions.
 type heard struct {
-	mu  sync.Mutex
-	all map[string]func() (json.RawMessage, error)
+	ctx context.Context // that of the page: a question goes on although the part that has asked first has given up
+
+	mu       sync.Mutex
+	all      map[string]func() (json.RawMessage, error)
+	answered bool     // at least once, also with an error
+	took     []string // how long each question took, see timing
 }
 
 type heardKey struct{}
 
-// askingOnce makes callAgent ask each question only once. It is only for a page that changes nothing.
-func askingOnce(ctx context.Context) context.Context {
-	return context.WithValue(ctx, heardKey{}, &heard{all: map[string]func() (json.RawMessage, error){}})
+// askingOnce makes callAgent ask each question only once, with the limits of the overview. It is only for a page that changes
+// nothing.
+func askingOnce(ctx context.Context) (context.Context, *heard) {
+	all := &heard{ctx: ctx, all: map[string]func() (json.RawMessage, error){}}
+	return context.WithValue(ctx, heardKey{}, all), all
+}
+
+// timing has how long each question took, as the header Server-Timing has it: a browser shows that beside the request.
+func (h *heard) timing() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return strings.Join(h.took, ", ")
+}
+
+func (h *heard) ask(s *server, op string, req any) (json.RawMessage, error) {
+	limit := s.agentTimeout
+	if longer, ok := s.overviewLimits[op]; ok {
+		limit = longer
+	}
+	ctx, cancel := context.WithTimeout(h.ctx, limit)
+	defer cancel()
+	began := time.Now()
+	answer, err := rpc.Call[any, json.RawMessage](ctx, s.Agent, op, req, nil)
+	var reported *rpc.Error
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.answered = h.answered || err == nil || errors.As(err, &reported)
+	h.took = append(h.took, fmt.Sprintf("%s;dur=%.1f", op, time.Since(began).Seconds()*1000))
+	return answer, err
+}
+
+// unheard notes for a part of a page why it has not got all answers.
+type unheard struct{ late, failed atomic.Bool }
+
+type unheardKey struct{}
+
+// onlyLate reports whether all that is missing was only not told in time: nothing has failed.
+func (u *unheard) onlyLate() bool { return u.late.Load() && !u.failed.Load() }
+
+// isLateAnswer reports whether the agent was there, and only took longer than a page waits.
+func isLateAnswer(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, rpc.ErrNotConnected)
 }
 
 func askOnce[Resp any](ctx context.Context, s *server, op string, req any) (resp Resp, err error) {
@@ -1213,11 +1257,15 @@ func askOnce[Resp any](ctx context.Context, s *server, op string, req any) (resp
 	known.mu.Lock()
 	ask, ok := known.all[op+" "+string(question)]
 	if !ok {
-		ask = sync.OnceValues(func() (json.RawMessage, error) { return rpc.Call[any, json.RawMessage](ctx, s.Agent, op, req, nil) })
+		ask = sync.OnceValues(func() (json.RawMessage, error) { return known.ask(s, op, req) })
 		known.all[op+" "+string(question)] = ask
 	}
 	known.mu.Unlock()
 	answer, err := ask()
+	if part, ok := ctx.Value(unheardKey{}).(*unheard); ok && err != nil {
+		part.late.Store(part.late.Load() || isLateAnswer(err))
+		part.failed.Store(part.failed.Load() || !isLateAnswer(err))
+	}
 	if err != nil {
 		return resp, err
 	}
@@ -1257,6 +1305,9 @@ func aboutAgent(err error) texts.Text {
 	var reported *rpc.Error
 	if errors.As(err, &reported) {
 		return texts.Of("common.agent_could_not_check")
+	}
+	if isLateAnswer(err) {
+		return texts.Of("common.agent_late")
 	}
 	return texts.Of("common.agent_not_reached")
 }

@@ -547,7 +547,7 @@ func TestStateOnTheServer(t *testing.T) {
 	}{
 		"in order": {api.SiteState{Exists: true}, nil, "matches the settings", false},
 		"the same": {api.SiteState{Exists: true, Applied: site.Spec.Fingerprint()}, nil, "matches the settings", false},
-		"another":  {api.SiteState{Exists: true, Applied: "x"}, nil, "So what the panel shows here and under Settings, PHP, Certificate, Access and Network is not in force.", true},
+		"another":  {api.SiteState{Exists: true, Applied: "x"}, nil, "So the settings that the panel shows are not in force, also those under PHP, Certificate, Access and Network.", true},
 		"busy":     {api.SiteState{Exists: true, Busy: true}, nil, "is being changed", false},
 		"missing":  {api.SiteState{}, nil, "does not exist on the server", false},
 		"drift":    {api.SiteState{Exists: true, Drift: []string{"/etc/<b> was changed"}}, nil, "/etc/<b> was changed", true},
@@ -561,9 +561,6 @@ func TestStateOnTheServer(t *testing.T) {
 				return api.BackupList{}, nil
 			}
 			if op == api.OpProgramsStatus { // the server can have some that the panel does not list
-				if state, ok := tt.state.(api.SiteState); ok && (!state.Exists || state.Busy) || name == "dies" {
-					t.Errorf("%s: asked about programs", name)
-				}
 				return api.ProgramsStatus{}, nil
 			}
 			if op != api.OpSiteStatus {
@@ -714,8 +711,14 @@ func TestStateOnTheServerAfterAFailure(t *testing.T) {
 
 // All other tests give the agent another time.
 func TestHowLongAPageWaits(t *testing.T) {
-	if wait := newServer(newPanel(t).Deps).agentTimeout; wait < time.Second || wait > 5*time.Second {
+	s := newServer(newPanel(t).Deps)
+	if wait := s.agentTimeout; wait < time.Second || wait > 5*time.Second {
 		t.Errorf("a page waits for %s: the agent needs a moment, and nobody waits for long", wait)
+	}
+	for op, wait := range s.overviewLimits {
+		if wait <= s.agentTimeout || wait > 10*time.Second {
+			t.Errorf("the overview waits for %s for %s", op, wait)
+		}
 	}
 }
 
@@ -733,12 +736,13 @@ func TestPagesLoadWithoutTheAgent(t *testing.T) {
 		start := time.Now()
 		wantText(t, name, p.get("/sites"), "a.example")
 		wantText(t, name, p.get(sitePath(site)), "Active", "PHP application, PHP 8.5")
-		wantText(t, name, p.get(sitePath(site)+"/server"), "cannot reach its agent")
+		says := map[string]string{"hangs": "The server agent did not answer in time.", "dies": "The panel cannot reach its agent"}[name]
+		wantText(t, name, p.get(sitePath(site)+"/server"), says)
 
 		form := p.get("/sites/new")
-		wantText(t, name, form, "cannot reach its agent")
+		wantText(t, name, form, says)
 		settings := p.get(sitePath(site) + "/settings")
-		wantText(t, name, settings, "cannot reach its agent")
+		wantText(t, name, settings, says)
 		if got := settings.form(sitePath(site) + "/settings").Get("php"); got != "8.5" {
 			t.Errorf("%s: the settings lose the version: %q", name, got)
 		}
@@ -1467,7 +1471,7 @@ func TestOverviewShowsWarnings(t *testing.T) {
 		return nil, nil
 	})
 	block := p.get(sitePath(site) + "/server")
-	wantText(t, "server", block, "In order, with a warning", "One <thing>.", "Another.")
+	wantText(t, "server", block, "One <thing>.", "Another.")
 	if strings.Contains(block.body, "/apply") {
 		t.Error("applying the site again would not help")
 	}

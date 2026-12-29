@@ -3,7 +3,6 @@ package web
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"path"
@@ -12,7 +11,6 @@ import (
 	"sync"
 
 	"github.com/robsonek/simple-panel/internal/api"
-	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
@@ -27,6 +25,7 @@ type howBad int
 const (
 	isCalm    howBad = iota // it is as it should be, for certain
 	isComing                // it is about to be so by itself
+	isLate                  // the server has not told it in time, which is no reason to worry, and none to call it well
 	isUnknown               // nobody can say
 	isOdd                   // somebody should look at it
 	isBad                   // something does not work
@@ -55,10 +54,11 @@ type overviewLine struct {
 	Commands    bool         // these are commands
 	Says        []texts.Text // sentences
 	List        []string     // what the agent says, each a line
+	Above       bool         // it only says that the state of the site above has the reason, so there is nothing to look at
 }
 
 // Warns and Broken are for a line without a label.
-func (l overviewLine) Warns() bool { return l.Bad > isComing }
+func (l overviewLine) Warns() bool { return l.Bad > isLate }
 
 func (l overviewLine) Broken() bool { return l.Bad == isBad }
 
@@ -97,7 +97,7 @@ func (row *overviewRow) states(states []tabState, quiet howBad) {
 
 // among adds how one of several things is. All that are the same way have one line.
 func (row *overviewRow) among(how howBad, label statusLabel, name texts.Text) {
-	same := func(other texts.Text) bool { return texts.InEnglish(other) == texts.InEnglish(name) }
+	same := func(other texts.Text) bool { return saysTheSame(other, name) }
 	for i, line := range row.Lines {
 		if line.Bad == how && len(line.Of) > 0 && line.Label != nil && line.Class == label.Class && texts.InEnglish(line.Label) == texts.InEnglish(label.Label) {
 			if !slices.ContainsFunc(line.Of, same) { // it is the word of its state already
@@ -108,6 +108,8 @@ func (row *overviewRow) among(how howBad, label statusLabel, name texts.Text) {
 	}
 	row.Lines = append(row.Lines, overviewLine{statusLabel: label, Bad: how, Of: []texts.Text{name}})
 }
+
+func saysTheSame(a, b texts.Text) bool { return texts.InEnglish(a) == texts.InEnglish(b) }
 
 // lastJob says that the job which was to apply a list of the site has not succeeded, as the tab does.
 func (row *overviewRow) lastJob(failed *store.Job) {
@@ -130,6 +132,17 @@ func (row overviewRow) worst() (worst howBad) {
 		worst = max(worst, line.Bad)
 	}
 	return worst
+}
+
+// toLookAt reports whether the tab has something that the overview does not say above.
+func (row overviewRow) toLookAt(how howBad) bool {
+	return slices.ContainsFunc(row.Lines, func(line overviewLine) bool { return line.Bad == how && !line.Above })
+}
+
+// knownWithoutTheAgent keeps what the panel itself knows to need somebody, such as a job that has failed.
+func (row overviewRow) knownWithoutTheAgent() overviewRow {
+	row.Lines = slices.DeleteFunc(row.Lines, func(line overviewLine) bool { return line.Bad == isCalm || line.Bad == isLate || line.Bad == isUnknown })
+	return row
 }
 
 // finish puts the worst line first.
@@ -156,112 +169,183 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	view, err := s.overviewOf(r, site)
+	view, err := s.overviewOf(w, r, site)
 	if err != nil {
 		return err
 	}
 	return s.renderBlock(w, "sites_show", "server-state", view)
 }
 
-func (s *server) overviewOf(r *http.Request, site store.Site) (view siteOverview, err error) {
-	ctx := askingOnce(r.Context())
+func (s *server) overviewOf(w http.ResponseWriter, r *http.Request, site store.Site) (view siteOverview, err error) {
+	ctx, answers := askingOnce(r.Context())
 	r = r.WithContext(ctx)
-	state, stateErr := callAgent[api.SiteState](ctx, s, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
-	settled := siteSettled(site)
+	var state api.SiteState
+	var stateErr, rowsErr error
+	var both sync.WaitGroup
+	both.Go(func() {
+		state, stateErr = callAgent[api.SiteState](ctx, s, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
+	})
+	both.Go(func() { view.Rows, rowsErr = s.overviewRows(r, site) })
+	both.Wait()
 	view.serverState = s.describeState(ctx, site, state, stateErr)
+	troubles, troublesErr := s.siteTroubles(ctx, site)
+	w.Header().Set("Server-Timing", answers.timing())
+	if rowsErr != nil {
+		return view, rowsErr
+	}
+	settled := siteSettled(site)
 	if !settled {
 		view.Repair = nil // the header says what to do
 	}
 	view.ByHand, view.Warnings = view.Repair != nil && len(state.ByHand) > 0, state.Warnings
-	if len(view.Warnings) > 0 && view.Class == "status-green" {
-		view.statusLabel = statusLabel{texts.Of("sites_show.with_warning"), "status-orange"}
-	}
 	if stateErr == nil && state.Empty && state.Exists && state.Attention == "" && settled {
 		view.Next = nextStepsOf(site)
 	}
-	var reported *rpc.Error
-	switch {
-	case stateErr != nil && !errors.As(stateErr, &reported): // no other question would have an answer
-		view.Beside = []texts.Text{texts.Of("sites_show.nothing_known")}
-		return view, nil
-	case stateErr == nil && (!state.Exists || state.Busy): // nothing of the rest is there, or it is another one in a moment
+	if stateErr == nil && (!state.Exists || state.Busy) { // nothing of the rest is there, or it is another one in a moment
+		view.Rows = nil
 		return view, nil
 	}
-	if view.Rows, err = s.overviewRows(r, site); err != nil {
-		return view, err
+	of := howBadIs(view.Class, isUnknown)
+	if isLateAnswer(stateErr) || stateErr == nil && view.Class == "status-secondary" { // the latter is a site that is as before a job
+		of = isLate
 	}
-	view.judge(site)
-	// The page of a site and the list go by another answer, which can be of another moment.
-	if troubles, err := s.siteTroubles(ctx, site); err == nil && troubles[site.ID] != nil && view.Class != "status-orange" && view.Class != "status-red" {
-		view.statusLabel, view.Text = troubles[site.ID].statusLabel, []texts.Text{texts.Of("sites_show.two_answers")}
+	if !answers.answered {
+		for i := range view.Rows {
+			view.Rows[i] = view.Rows[i].knownWithoutTheAgent()
+		}
+		view.Rows = slices.DeleteFunc(view.Rows, func(row overviewRow) bool { return len(row.Lines) == 0 })
+		if view.Beside = []texts.Text{texts.Of("sites_show.nothing_known")}; len(view.Rows) > 0 {
+			view.Beside = []texts.Text{texts.Of("sites_show.nothing_else_known")}
+		}
 	}
+	if troublesErr == nil && troubles[site.ID] != nil {
+		of = view.also(of, *troubles[site.ID])
+	}
+	view.judge(site, of)
 	return view, nil
 }
 
-// judge says beside the state of the site which tabs somebody has to look at. "In order" is only there if all of them are calm.
-func (view *siteOverview) judge(site store.Site) {
-	which := func(how ...howBad) (names []texts.Text) {
+// also adds what the server says about this site when it is asked about all of them, as the header, the list of sites and the
+// dashboard do. That can be of another moment, or the state can be missing. It returns how bad the two are together.
+func (view *siteOverview) also(of howBad, trouble siteTrouble) howBad {
+	how := howBadIs(trouble.Class, isUnknown)
+	if how <= of {
+		return of
+	}
+	if of == isCalm {
+		view.Text = []texts.Text{texts.Of("sites_show.two_answers")}
+	} else {
+		view.Text = append(view.Text, texts.Of("sites_show.other_answer", "word", view.wordOf(trouble)))
+	}
+	view.statusLabel = trouble.statusLabel
+	return how
+}
+
+func (*siteOverview) wordOf(trouble siteTrouble) texts.Text {
+	word, _ := trouble.Label.(texts.Text)
+	return word
+}
+
+// judge gives the overview the word and the color of the worst of the site and its rows. of is how bad the site is, whose own
+// word stays unless a row is worse. "In order" is only there if everything is calm.
+func (view *siteOverview) judge(site store.Site, of howBad) {
+	which := func(how howBad) (names []texts.Text) {
 		for _, row := range view.Rows {
-			if slices.Contains(how, row.worst()) {
+			if row.worst() == how && row.toLookAt(how) {
 				names = append(names, row.Name)
 			}
 		}
 		return names
 	}
-	wrong, notKnown, coming := which(isOdd, isBad), which(isUnknown), which(isComing)
-	if len(wrong) > 0 {
-		view.Beside = append(view.Beside, texts.Of("sites_show.look_at", "tabs", wrong))
+	broken, odd, notKnown, late, coming := which(isBad), which(isOdd), which(isUnknown), which(isLate), which(isComing)
+	if len(broken) > 0 {
+		view.Beside = append(view.Beside, texts.Of("sites_show.broken_tabs", "tabs", broken))
+	}
+	if len(odd) > 0 {
+		view.Beside = append(view.Beside, texts.Of("sites_show.look_at", "tabs", odd))
 	}
 	if len(notKnown) > 0 {
 		view.Beside = append(view.Beside, texts.Of("sites_show.not_known_tabs", "tabs", notKnown))
 	}
+	if len(late) > 0 {
+		view.Beside = append(view.Beside, texts.Of("sites_show.late_tabs", "tabs", late))
+	}
 	if len(coming) > 0 {
 		view.Beside = append(view.Beside, texts.Of("sites_show.not_yet", "tabs", coming))
 	}
-	if view.Class != "status-green" {
+	worst := isCalm
+	for _, row := range view.Rows {
+		if row.Path != diskPath { // how much it takes says nothing about how it is
+			worst = max(worst, row.worst())
+		}
+	}
+	if len(view.Warnings) > 0 && of < isOdd {
+		if of = isOdd; worst == isCalm {
+			view.statusLabel = statusLabel{texts.Of("sites_show.with_warning"), "status-orange"}
+			return
+		}
+		view.statusLabel = statusLabel{texts.Of("sites_show.needs_look"), "status-orange"}
+	}
+	if worst <= of {
+		if of == isCalm && !site.Spec.Enabled {
+			view.statusLabel = statusLabel{texts.Of("sites_show.off"), "status-secondary"}
+		}
 		return
 	}
-	switch {
-	case len(which(isBad)) > 0:
-		view.statusLabel = statusLabel{texts.Of("sites_show.wrong"), "status-red"}
-	case len(wrong) > 0:
-		view.statusLabel = statusLabel{texts.Of("sites_show.needs_look"), "status-orange"}
-	case len(notKnown) > 0:
-		view.statusLabel = statusLabel{texts.Of("sites_show.not_certain"), "status-orange"}
-	case len(coming) > 0:
-		view.statusLabel = statusLabel{texts.Of("sites_show.under_way"), "status-blue"}
-	case !site.Spec.Enabled:
-		view.statusLabel = statusLabel{texts.Of("sites_show.off"), "status-secondary"}
-	}
+	view.statusLabel = map[howBad]statusLabel{
+		isBad:     {texts.Of("sites_show.wrong"), "status-red"},
+		isOdd:     {texts.Of("sites_show.needs_look"), "status-orange"},
+		isUnknown: {texts.Of("sites_show.not_certain"), "status-orange"},
+		isLate:    {texts.Of("sites_show.not_all_told"), "status-secondary"},
+		isComing:  {texts.Of("sites_show.under_way"), "status-blue"},
+	}[worst]
+}
+
+// askRow fills in a row.
+type askRow func(r *http.Request, site store.Site, row *overviewRow) error
+
+// safely makes an error of a panic. A row is made in a goroutine of its own, where one would end the panel and not only this
+// request.
+func (ask askRow) safely(name string, r *http.Request, site store.Site, row *overviewRow) (err error) {
+	defer func() {
+		if problem := recover(); problem != nil {
+			err = fmt.Errorf("the row %s: %v\n%s", name, problem, debug.Stack())
+		}
+	}()
+	return ask(r, site, row)
 }
 
 // overviewRows has a row for each tab about which the server knows something, in the order of the tabs.
 func (s *server) overviewRows(r *http.Request, site store.Site) ([]overviewRow, error) {
-	type ask func(r *http.Request, site store.Site, row *overviewRow) error
-	asks := map[string]ask{
+	asks := map[string]askRow{
 		"sites_tls": s.certificateRow, "sites_php": s.phpRow, "sites_access": s.accessRow, "sites_databases": s.databasesRow,
 		"sites_redis": s.redisRow, "sites_cron": s.cronRow, "sites_programs": s.programsRow, "sites_ssh": s.sshRow,
 		"sites_network": s.networkRow, "sites_backups": s.backupsRow,
 	}
-	var rows []overviewRow
+	rows, errs := make([]overviewRow, len(siteTabs)+1), make([]error, len(siteTabs)+1)
 	var all sync.WaitGroup
-	errs := make([]error, len(siteTabs)+1)
-	rows = make([]overviewRow, len(siteTabs)+1)
+	start := func(i int, name string, ask askRow) {
+		all.Go(func() {
+			missing := new(unheard)
+			errs[i] = ask.safely(name, r.WithContext(context.WithValue(r.Context(), unheardKey{}, missing)), site, &rows[i])
+			for at := range rows[i].Lines {
+				if line := &rows[i].Lines[at]; line.Bad == isUnknown && missing.onlyLate() {
+					line.Bad = isLate
+				}
+			}
+		})
+	}
 	for i, tab := range siteTabs {
 		if ask := asks[tab.Page]; ask != nil && (!tab.OnlyPHP || site.Spec.PHP != nil) {
 			rows[i] = overviewRow{Name: tab.Label, Path: sitePathOf(site) + tab.Path}
-			all.Go(func() {
-				defer func() { // in a goroutine of its own, it would end the panel and not only this request
-					if problem := recover(); problem != nil {
-						errs[i] = fmt.Errorf("the row %s: %v\n%s", tab.Page, problem, debug.Stack())
-					}
-				}()
-				errs[i] = ask(r, site, &rows[i])
-			})
+			start(i, tab.Page, ask)
 		}
 	}
 	rows[len(siteTabs)] = overviewRow{Name: texts.Of("sites_show.disk"), Path: diskPath}
-	all.Go(func() { s.diskRow(r.Context(), site, &rows[len(siteTabs)]) })
+	start(len(siteTabs), "disk", func(r *http.Request, site store.Site, row *overviewRow) error {
+		s.diskRow(r.Context(), site, row)
+		return nil
+	})
 	all.Wait()
 	for _, err := range errs {
 		if err != nil {
@@ -301,6 +385,9 @@ func (s *server) phpRow(r *http.Request, site store.Site, row *overviewRow) erro
 		quiet = isUnknown
 	}
 	row.states(phpStates(facts), quiet)
+	for i, line := range row.Lines {
+		row.Lines[i].Above = len(line.Says) == 1 && (saysTheSame(line.Says[0], texts.Of("sites_php.now_changed_above")) || saysTheSame(line.Says[0], texts.Of("sites_php.now_failed")))
+	}
 	if support := phpSupport(site.Spec.PHP.Version, s.now()); support.Label != nil {
 		row.states([]tabState{support}, isCalm)
 	}
@@ -321,8 +408,17 @@ func (s *server) accessRow(r *http.Request, site store.Site, row *overviewRow) e
 	row.labelled = true
 	row.label(how, now.statusLabel, says...)
 	row.add(len(now.Files.Files) > 0, isOdd, texts.Of("site_blocks.by_hand"))
-	for _, one := range slices.Concat(now.Doubts, now.Warnings) {
+	for _, one := range now.Doubts {
 		row.add(true, isOdd, one)
+	}
+	for i := range row.Lines { // so far, all of it comes from the state of the site
+		row.Lines[i].Above = how == isOdd && len(now.Warnings)+len(now.Unsure) == 0
+	}
+	for _, one := range now.Warnings {
+		row.add(true, isOdd, one)
+	}
+	for _, one := range now.Unsure {
+		row.add(true, isUnknown, one)
 	}
 	row.add(len(now.Other) > 0, isOdd, texts.Of("sites_access.differs", "settings", now.Other))
 	return nil
@@ -362,7 +458,11 @@ func (s *server) redisRow(r *http.Request, site store.Site, row *overviewRow) er
 	row.add(tab.Failed == nil && tab.Reapply, isBad, texts.Of("sites_redis.not_as_listed"))
 	row.add(tab.Pending != nil, isComing, tab.Waits)
 	for _, one := range slices.Concat(tab.Instances, leaving, tab.Unlisted) {
-		row.among(howBadIs(one.State.Class, isComing), one.State, texts.Verbatim(one.Name.String()))
+		how := howBadIs(one.State.Class, isComing)
+		if silent != nil {
+			how = isUnknown
+		}
+		row.among(how, one.State, texts.Verbatim(one.Name.String()))
 	}
 	for _, one := range tab.Unlisted {
 		label := texts.Of("sites_redis.only_on_server")
@@ -452,13 +552,18 @@ func (s *server) programsRow(r *http.Request, site store.Site, row *overviewRow)
 	if all.silent != nil {
 		row.add(true, isUnknown, texts.Of("sites_programs.unknown", "reason", aboutAgent(all.silent)))
 	}
+	row.add(!site.Spec.Enabled, isCalm, texts.Of("sites_programs.disabled")) // somebody has wanted that, see CLAUDE.md
 	pending, failed := splitApply(all.list.Applied)
 	row.lastJob(failed)
 	row.add(failed == nil && all.lacking(), isBad, texts.Of("sites_programs.not_as_listed"))
 	row.add(pending != nil, isComing, texts.Of("sites_programs.waits"))
 	listed, unlisted := s.programRows(all)
 	for _, one := range slices.Concat(listed, unlisted) {
-		row.among(howBadIs(one.Facts.State.Class, isCalm), one.Facts.State, texts.Verbatim(one.Name.String()))
+		how := howBadIs(one.Facts.State.Class, isCalm)
+		if all.silent != nil {
+			how = isUnknown
+		}
+		row.among(how, one.Facts.State, texts.Verbatim(one.Name.String()))
 	}
 	for _, one := range unlisted {
 		label := texts.Of("sites_programs.only_on_server")
@@ -470,7 +575,7 @@ func (s *server) programsRow(r *http.Request, site store.Site, row *overviewRow)
 	if queue := sameQueue(all, programForm{}, cron.Jobs); len(queue) > 0 {
 		row.add(true, isOdd, texts.Of("sites_programs.same_queue", "n", len(queue), "cron", sitePathOf(site)+"/cron"))
 	}
-	row.add(len(row.Lines) == 0, isCalm, texts.Of("sites_show.none"))
+	row.add(all.silent == nil && all.count()+len(all.list.Going) == 0, isCalm, texts.Of("sites_show.none"))
 	return nil
 }
 
@@ -481,7 +586,8 @@ func (s *server) sshRow(r *http.Request, site store.Site, row *overviewRow) erro
 	}
 	tab := sshTab{}
 	tab.Pending, tab.Failed = splitApply(list.Applied)
-	tab.fill(site, list, s.askSSH(r.Context(), site, list))
+	answer := s.askSSH(r.Context(), site, list)
+	tab.fill(site, list, answer)
 	if tab.Unknown != nil {
 		row.add(true, isUnknown, texts.Of("sites_ssh.unknown", "reason", tab.Unknown))
 	}
@@ -502,13 +608,13 @@ func (s *server) sshRow(r *http.Request, site store.Site, row *overviewRow) erro
 	}
 	n := len(tab.Keys) + len(tab.Unlisted)
 	row.add(n > 0, isCalm, texts.Of("sites_show.ssh_keys", "n", n))
-	row.add(n == 0, isCalm, tab.Who)
+	if row.add(n == 0, isCalm, tab.Who); n == 0 && !answer.nobody(list) {
+		row.Lines[len(row.Lines)-1].Bad = isUnknown // only the server can say that nobody gets in
+	}
 	return nil
 }
 
 func (s *server) networkRow(r *http.Request, site store.Site, row *overviewRow) error {
-	// The tab waits for half a minute if it has to. Here everything else would wait with it.
-	_, _ = s.askNetworkWithin(r.Context(), 2*s.agentTimeout, site.Spec.Domain, site.Spec.Network) // networkOf has the error as well
 	now, answer := s.networkOf(r.Context(), site)
 	how, says := howBadIs(now.Class, isUnknown), []texts.Text(nil)
 	if how != isCalm {
@@ -564,15 +670,26 @@ func (s *server) backupsRow(r *http.Request, site store.Site, row *overviewRow) 
 			row.label(isOdd, statusLabel{texts.Of("backups.nobody_said"), "status-orange"}, texts.Of("backups.nothing_deleted_there"))
 		}
 	}
-	if last := tab.Restored; last != nil && howBadIs(last.Class, isUnknown) > isComing {
+	if last := tab.Restored; last != nil && howBadIs(last.Class, isCalm) != isCalm && !betterSince(*last, list, site) {
 		says := []texts.Text{texts.Of("sites_show.last_restore", "time", last.Began)}
 		if last.Error != "" {
 			says = append(says, oneReason(last.Error))
 		}
-		row.label(isOdd, last.statusLabel, says...)
+		row.label(howBadIs(last.Class, isOdd), last.statusLabel, says...)
 	}
 	row.add(runsFor(list, false), isComing, texts.Of("sites_backups.running"))
 	return nil
+}
+
+// betterSince reports whether the site was saved, or a job of it has succeeded, after a restore that did not succeed. The one
+// that a restore makes first of all does not count.
+func betterSince(last lastRestore, list api.BackupList, site store.Site) bool {
+	at := last.Ended
+	if at.IsZero() {
+		at = last.Began
+	}
+	return site.Job.Status == store.JobSucceeded && site.Job.FinishedAt.After(at) ||
+		slices.ContainsFunc(list.Snapshots, func(snap api.BackupSnapshot) bool { return snap.Reason == "" && snap.Time.After(at) })
 }
 
 // diskRow says how much the site takes. The page Disk space has the parts, and why a number is only "at least".
@@ -624,7 +741,7 @@ func (s *server) renderOverview(w http.ResponseWriter, r *http.Request, status i
 		AtOnce: sitePathOf(site) + "?now=1",
 	}
 	if r.Method == http.MethodGet && r.Form.Has("now") && site.Status() != store.SiteWorking {
-		now, err := s.overviewOf(r, site)
+		now, err := s.overviewOf(w, r, site)
 		if err != nil {
 			return err
 		}

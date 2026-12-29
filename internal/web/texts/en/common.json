@@ -1,5 +1,6 @@
 {
   "agent_could_not_check": "The server agent could not check this. The reason is in the log of the panel.",
+  "agent_late": "The server agent did not answer in time.",
   "agent_not_reached": "The panel cannot reach its agent, the service that manages this server.",
   "also_opens": "Nothing was done yet, because this also opens something else, or it is not known whether it does. Read below what that is.",
   "also_opens_again": "If you want that as well, fill in what is empty again, with a new code.",

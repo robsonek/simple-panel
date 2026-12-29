@@ -32,6 +32,7 @@ type accessNow struct {
 	Waits       bool         // a job is about to bring the server to the settings of the panel
 	Doubts      []texts.Text // why this may not be so
 	Warnings    []texts.Text // what is wrong although it is so
+	Unsure      []texts.Text // what may be wrong, because it could not be looked at
 	Files       changedFiles // that somebody has changed on the server, which is a doubt as well
 }
 
@@ -57,7 +58,7 @@ func (s *server) accessOf(r *http.Request, site store.Site, onOverview bool) acc
 	case stateErr != nil:
 		now.Unknown = true
 		now.statusLabel, now.Text = unknown, texts.Of("sites_access.now_no_answer", "reason", aboutAgent(stateErr))
-		now.Warnings = []texts.Text{texts.Of("sites_access.files_not_known")}
+		now.Unsure = []texts.Text{texts.Of("sites_access.files_not_known")}
 		return now
 	case !state.Exists && !state.Busy:
 		now.Unknown = true
@@ -74,7 +75,7 @@ func (s *server) accessOf(r *http.Request, site store.Site, onOverview bool) acc
 	}
 	if record.Enabled && record.Access.BasicAuth != nil {
 		if tlsErr != nil {
-			now.Warnings = append(now.Warnings, texts.Of("sites_access.http_not_known"))
+			now.Unsure = append(now.Unsure, texts.Of("sites_access.http_not_known"))
 		} else if !tls.Redirect {
 			now.Warnings = append(now.Warnings, texts.Of("sites_access.http"))
 		}
@@ -103,7 +104,7 @@ func (n *accessNow) describe(spec api.SiteSpec, address netip.Addr) {
 		if access.CloudflareOnly {
 			n.Text = texts.Of("sites_access.now_password_cloudflare", "user", access.BasicAuth.User)
 		}
-		if len(n.Warnings) > 0 {
+		if len(n.Warnings)+len(n.Unsure) > 0 {
 			n.Class = "status-orange"
 		}
 		if n.Password = true; spec.Proxy != nil {
