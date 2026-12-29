@@ -237,7 +237,7 @@ func TestPasskeysAtAnotherAddress(t *testing.T) {
 			}
 		}
 		p.cookie = nil
-		if page := p.get("/login"); page.shows("login") || !strings.Contains(page.text(), "Passkeys only work at the domain") {
+		if page := p.get("/login"); page.shows("login") || !page.sees("Passkeys only work at the domain") {
 			t.Errorf("%s: %s", host, page.text())
 		}
 	}

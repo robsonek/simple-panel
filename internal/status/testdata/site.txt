@@ -20,6 +20,8 @@ The site
   Redis           main  running, 10.0 MB of 256.0 MB, takes no new data
   Cron jobs       7  */5 * * * *  failed with exit code 3, started 26 Dec 2026, 21:10 UTC
                   9  @daily  never, switched off
+                  10  @daily  succeeded, started 23 Dec 2026, 04:10 UTC, but a start since then may be missing
+                  11  @daily  succeeded, started 26 Dec 2026, 13:10 UTC
   Network         closed, 2 exceptions
                   port 25 of this server
                   10.0.0.5 port 5432
