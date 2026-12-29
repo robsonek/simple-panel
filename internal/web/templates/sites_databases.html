@@ -40,6 +40,7 @@
             <span>{{text "sites_databases.user"}} <code class="copyable">{{.User}}</code></span>{{template "dot"}}<span>{{if lt .Size 0}}{{text "sites_databases.size_unknown"}}{{else}}{{size .Size}}{{end}}</span>
             {{if .Unfinished}}<div>{{template "status-label" (args "Label" (text "sites_databases.not_complete") "Class" "status-orange")}}{{if not .Deletion}} {{text "sites_databases.why_not_complete"}}{{end}}</div>
             {{- else if .Missing}}<div>{{template "status-label" (args "Label" (text "sites_databases.missing") "Class" "status-red")}}{{if not .Deletion}} {{text "sites_databases.why_missing" "backups" (printf "/sites/%d/backups" $site.ID)}}{{end}}</div>{{end}}
+            {{if .NotFinished}}<div>{{template "status-label" (args "Label" (text "sites_databases.not_deleted") "Class" "status-orange")}} {{text "sites_databases.why_not_deleted" "job" (printf "/jobs/%d" .NotFinished)}}</div>{{end}}
             {{if .Deletion}}<div>{{template "status-label" (args "Label" (text "sites_databases.being_deleted") "Class" "status-blue")}} <a href="/jobs/{{.Deletion}}">{{text "sites_databases.show_progress"}}<span class="visually-hidden">: {{.Name}}</span></a></div>{{end}}
           </div>
           {{if not .Deletion -}}
@@ -69,7 +70,7 @@
     {{- end}}
     <div class="below">
     {{if $tab.Full -}}
-    <p class="mb-0">{{text "sites_databases.full" "n" (len $tab.Rows)}}</p>
+    <p class="mb-0">{{if eq (len $tab.Rows) $tab.Limit}}{{text "sites_databases.full" "n" $tab.Limit}}{{else}}{{text "sites_databases.too_many" "has" (len $tab.Rows) "most" $tab.Limit}}{{end}}</p>
     {{- else -}}
     <details class="fold" id="add"{{if or $tab.Errors (not (or $tab.Rows $tab.Unlisted))}} open{{end}}>
       <summary>{{text "sites_databases.add"}}</summary>

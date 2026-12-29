@@ -365,7 +365,7 @@ func TestAnUnfinishedDatabaseSaysSo(t *testing.T) {
 	p.mu.Lock()
 	p.list["a.example"][0].Unfinished, p.list["a.example"][0].Size = true, -1
 	p.mu.Unlock()
-	wantText(t, "list", p.get(path), "shop_u , size not known Not complete Its creation was cut off. New password finishes it.")
+	wantText(t, "list", p.get(path), "shop_u , size not known Not complete Its creation did not come to its end. New password finishes it.")
 	// Its user has dropped it, or MariaDB does not answer.
 	p.mu.Lock()
 	p.list["a.example"][0].Unfinished, p.list["a.example"][0].Missing = false, true
@@ -624,7 +624,7 @@ func TestWhatIsWrongWithADatabaseIsSaid(t *testing.T) {
 			"Name": {}, "User": {}, "ID": {}, "Passwords": {},
 			"Size":       db(func(db *api.Database) { db.Size = -1 }, "size not known"),
 			"Missing":    db(func(db *api.Database) { db.Missing = true }, "Missing MariaDB does not have it any more."),
-			"Unfinished": db(func(db *api.Database) { db.Unfinished = true }, "Not complete Its creation was cut off."),
+			"Unfinished": db(func(db *api.Database) { db.Unfinished = true }, "Not complete Its creation did not come to its end."),
 		},
 	} {
 		for i := range of.NumField() {
@@ -692,8 +692,113 @@ func TestADeletionThatWaitsIsShown(t *testing.T) {
 	if err := p.Store.FinishJob(t.Context(), job.ID, store.JobFailed, "MariaDB says no", p.time); err != nil {
 		t.Fatal(err)
 	}
-	if text := p.get(path).text(); strings.Contains(text, "Being deleted") {
-		t.Errorf("after the job: %s", text)
+	page = p.get(path)
+	const failed = "Not deleted The last deletion has not succeeded. Its user may be gone, and programs are refused then. Delete it again, or choose New password to keep it."
+	wantText(t, "failed", page, "shop User shop_u , 48.0 KB "+failed+" New password : shop blog User blog_u , 48.0 KB New password : blog")
+	if strings.Contains(page.text(), "Being deleted") || !belowHeader(t, page).hasLink(fmt.Sprintf("/jobs/%d", job.ID)) {
+		t.Errorf("failed: %s", page.text())
+	}
+
+	p.change(func(db *api.Database) { db.Missing = true })
+	wantText(t, "failed and missing", p.get(path), "Missing MariaDB does not have it any more.", failed)
+	p.change(func(db *api.Database) { db.Missing = false })
+
+	// The last one counts.
+	p.confirm(p.post(path+"/delete", "version", fmt.Sprint(site.Version()), "database", "shop id-shop", "confirm_name", "shop"))
+	if text := p.get(path).text(); !strings.Contains(text, "Being deleted Show progress : shop") || strings.Contains(text, failed) {
+		t.Errorf("once more: %s", text)
+	}
+	p.finish(store.JobFailed, "")
+
+	// A later deletion of another one, which is refused, hides nothing.
+	p.confirm(p.post(path+"/delete", "version", fmt.Sprint(site.Version()), "database", "blog id-blog", "confirm_name", "blog"))
+	wantText(t, "both", p.get(path), failed, "Being deleted Show progress : blog")
+	p.finish(store.JobInterrupted, "")
+	if n := strings.Count(p.get(path).text(), failed); n != 2 {
+		t.Errorf("%d of 2 have not been deleted: %s", n, p.get(path).text())
+	}
+
+	// A new password brings the user back.
+	reset := func(name string) response {
+		form := url.Values{"version": {fmt.Sprint(site.Version())}, "name": {name}, "id": {"id-" + name}, "passwords": {"3"}}
+		return p.confirm(p.submit(path+"/password", form))
+	}
+	p.agentHas(func() { p.answer = answered(rpc.Failed("no", nil)) })
+	reset("shop")
+	p.agentHas(func() { p.answer = nil })
+	reset("blog")
+	wantText(t, "a new password that failed", p.get(path), "shop User shop_u , 48.0 KB "+failed)
+	reset("shop")
+	wantText(t, "repaired", p.get(path), "shop User shop_u , 48.0 KB New password : shop blog User blog_u , 48.0 KB New password : blog")
+}
+
+// Somebody can have opened the tab before the deletion was asked for.
+func TestNothingElseHappensToADatabaseThatIsBeingDeleted(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, _ := p.open("a.example", "kind", "static")
+	p.has("a.example", "shop")
+	page := p.get(path)
+	question := p.submit(path+"/password", page.form(path+"/password"))
+	form := page.form(path + "/delete")
+	form.Set("confirm_name", "shop")
+	p.confirm(p.submit(path+"/delete", form))
+	jobs := p.jobs()
+	unused := p.code()
+	confirmed := question.form(path + "/password")
+	confirmed.Set(codeField, unused)
+	const waits = "The deletion of the database shop was asked for already and has not ended yet, so nothing was done now. Show progress"
+	for name, res := range map[string]response{
+		"a new password": p.submit(path+"/password", page.form(path+"/password")), "a confirmed one": p.submit(path+"/password", confirmed), "a second deletion": p.submit(path+"/delete", form),
+	} {
+		if res.StatusCode != 409 || res.isQuestion() {
+			t.Errorf("%s: %d", name, res.StatusCode)
+		}
+		wantText(t, name, res, waits)
+	}
+	if p.jobs() != jobs || len(p.asked()) > 0 {
+		t.Errorf("%d jobs, asked %q", p.jobs(), p.asked())
+	}
+	if err := p.Auth.Reauth(t.Context(), p.session(), unused); err != nil {
+		t.Errorf("the code is used up: %v", err)
+	}
+}
+
+// One that was created again has the same name and can have as many passwords. The agent gets the ID that was confirmed.
+func TestANewPasswordIsForTheDatabaseOfTheForm(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, _ := p.open("a.example", "kind", "static")
+	p.has("a.example", "shop")
+	form := p.get(path).form(path + "/password")
+	question := p.submit(path+"/password", form)
+	p.change(func(db *api.Database) { db.ID = "another" })
+	for name, res := range map[string]response{"the form": p.submit(path+"/password", form), "the question": p.confirm(question)} {
+		if res.StatusCode != 409 || !strings.Contains(res.text(), "it was deleted and created again. So nothing was changed now.") || strings.Contains(res.body, dbPassword) {
+			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
+		}
+	}
+	if got := p.asked(); len(got) > 0 {
+		t.Errorf("asked %q", got)
+	}
+}
+
+func TestTheColorsOfDatabases(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, _ := p.open("a.example", "kind", "static")
+	p.has("a.example", "shop")
+	for class, change := range map[string]func(db *api.Database){
+		"status-red":    func(db *api.Database) { db.Missing, db.Unfinished = true, false },
+		"status-orange": func(db *api.Database) { db.Missing, db.Unfinished = false, true },
+	} {
+		p.change(change)
+		var classes []string
+		for n := range belowHeader(t, p.get(path)).nodes() {
+			if c, ok := strings.CutPrefix(attr(n, "class"), "status "); ok {
+				classes = append(classes, c)
+			}
+		}
+		if !slices.Equal(classes, []string{class}) {
+			t.Errorf("%q, want %q", classes, class)
+		}
 	}
 }
 
@@ -745,6 +850,15 @@ func TestAsManyDatabasesAsASiteCanHave(t *testing.T) {
 	p.has("a.example", "last")
 	page := p.get(path)
 	wantText(t, "full", page, full)
+	defer func() {
+		// A restore can bring more.
+		p.has("a.example", "more", "even_more")
+		page := p.get(path)
+		wantText(t, "more than that", page, "This site has 22 databases. Another one can be added once it has fewer than 20.")
+		if strings.Contains(page.text(), "at most") || strings.Contains(page.body, `name="new_name"`) {
+			t.Errorf("more than that: %s", page.text())
+		}
+	}()
 	if strings.Contains(page.body, `name="new_name"`) {
 		t.Error("the form is still there")
 	}
@@ -861,7 +975,7 @@ func TestStatesOfDatabasesTogether(t *testing.T) {
 	}{
 		"in order":     {func(*api.Database) {}, "", ""},
 		"missing":      {func(db *api.Database) { db.Missing, db.Size = true, -1 }, "Missing", "MariaDB does not have it any more."},
-		"not complete": {func(db *api.Database) { db.Unfinished, db.Size = true, -1 }, "Not complete", "Its creation was cut off."},
+		"not complete": {func(db *api.Database) { db.Unfinished, db.Size = true, -1 }, "Not complete", "Its creation did not come to its end."},
 	} {
 		for _, waits := range []bool{false, true} {
 			for _, quiet := range []bool{false, true} {

@@ -73,9 +73,13 @@ type databasesTab struct {
 // Full reports whether the agent would refuse another database.
 func (t databasesTab) Full() bool { return len(t.Rows) >= api.MaxSiteDatabases }
 
+// Limit is how many databases a site can get. It has more if a restore has brought them back.
+func (t databasesTab) Limit() int { return api.MaxSiteDatabases }
+
 type databaseRow struct {
 	api.Database
-	Deletion int64 // the job that is about to delete it, or 0
+	Deletion    int64 // the job that is about to delete it, or 0
+	NotFinished int64 // the job that was to delete it and has not succeeded, or 0
 }
 
 // dbSecret is a new password together with what it is for.
@@ -89,20 +93,58 @@ func (s *server) databasesOf(ctx context.Context, site store.Site) (api.DBList, 
 	return callAgent[api.DBList](ctx, s, api.OpDBList, api.SiteRef{Domain: site.Spec.Domain})
 }
 
-// databaseDeletions returns the jobs that are about to delete a database of a site, by the ID of the database.
-func (s *server) databaseDeletions(ctx context.Context, site store.Site) (map[string]int64, error) {
-	jobs, err := s.Store.PendingJobs(ctx, api.OpDBDrop)
+// lastDeletions returns the last job that was to delete a database of a site, by the ID of the database.
+func (s *server) lastDeletions(ctx context.Context, site store.Site) (map[string]store.Job, error) {
+	const most = 200 // a site has few databases, and hardly anybody needs more than one attempt
+	jobs, err := s.Store.LastSiteJobs(ctx, api.OpDBDrop, site.Spec.Domain, most)
 	if err != nil {
 		return nil, err
 	}
-	deletions := map[string]int64{}
+	deletions := map[string]store.Job{}
 	for _, job := range jobs {
 		var req api.DBDrop
-		if err := json.Unmarshal(job.Payload, &req); err == nil && req.Site == site.Spec.Domain {
-			deletions[req.ID] = job.ID
+		if err := json.Unmarshal(job.Payload, &req); err != nil {
+			s.Log.Error("cannot read which database a job is about", "job", job.ID, "error", err)
+			continue
+		}
+		if _, newer := deletions[req.ID]; !newer {
+			deletions[req.ID] = job
 		}
 	}
 	return deletions, nil
+}
+
+func isPending(job store.Job) bool {
+	return job.Status == store.JobQueued || job.Status == store.JobRunning
+}
+
+// repairedSince reports whether a database got a new password after a job, which also gives it its user back.
+func (s *server) repairedSince(ctx context.Context, site store.Site, db api.Database, job store.Job) (bool, error) {
+	target := site.Spec.Domain.String() + " " + db.Name.String()
+	entries, err := s.Store.SearchAudit(ctx, api.OpDBResetPassword+" "+target, 0, 100)
+	return slices.ContainsFunc(entries, func(e store.AuditEntry) bool {
+		return e.Action == api.OpDBResetPassword && e.Target == target && e.Result == resultOK && e.At.After(job.FinishedAt)
+	}), err
+}
+
+// databaseRows adds to each database of the list what the jobs about it say.
+func (s *server) databaseRows(ctx context.Context, site store.Site, list []api.Database, deletions map[string]store.Job) (rows []databaseRow, err error) {
+	for _, db := range list {
+		row := databaseRow{Database: db}
+		if job, ok := deletions[db.ID]; ok && isPending(job) {
+			row.Deletion = job.ID
+		} else if ok && job.Status != store.JobSucceeded {
+			repaired, err := s.repairedSince(ctx, site, db, job)
+			if err != nil {
+				return nil, err
+			}
+			if !repaired {
+				row.NotFinished = job.ID
+			}
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
 }
 
 // namesOf returns the names of the databases and of their users.
@@ -115,7 +157,7 @@ func namesOf(list []api.Database) []string {
 }
 
 func (s *server) renderDatabases(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice texts.Text, tab databasesTab) error {
-	deletions, err := s.databaseDeletions(r.Context(), site)
+	deletions, err := s.lastDeletions(r.Context(), site) // before the list, or one that ends meanwhile would leave a wrong row
 	if err != nil {
 		return err
 	}
@@ -124,11 +166,12 @@ func (s *server) renderDatabases(w http.ResponseWriter, r *http.Request, status 
 	if err != nil {
 		tab.Unlisted = texts.Of("sites_databases.unlisted", "reason", aboutAgent(err))
 	}
-	for _, db := range list.Databases {
-		row := databaseRow{db, deletions[db.ID]}
-		tab.Rows = append(tab.Rows, row)
+	if tab.Rows, err = s.databaseRows(r.Context(), site, list.Databases, deletions); err != nil {
+		return err
+	}
+	for _, row := range tab.Rows {
 		if row.Deletion == 0 {
-			tab.Deletable = append(tab.Deletable, db)
+			tab.Deletable = append(tab.Deletable, row.Database)
 		}
 	}
 	if tab.Errors == nil {
@@ -215,6 +258,16 @@ type passwordRequest struct {
 	silent bool // see api.DBList
 }
 
+// waitsForDeletion says that a job is about to delete a database, or returns nil. The page has no button for one then, but
+// somebody can have opened it before.
+func (s *server) waitsForDeletion(ctx context.Context, site store.Site, db api.Database) (texts.Text, error) {
+	deletions, err := s.lastDeletions(ctx, site)
+	if job, ok := deletions[db.ID]; ok && isPending(job) {
+		return texts.Of("sites_databases.deletion_waits", "name", db.Name, "job", fmt.Sprintf("/jobs/%d", job.ID)), nil
+	}
+	return nil, err
+}
+
 // databaseForPassword reads the form for a new password. ok is false if it has answered.
 func (s *server) databaseForPassword(w http.ResponseWriter, r *http.Request) (req passwordRequest, ok bool, err error) {
 	site, err := s.siteOf(r)
@@ -248,6 +301,12 @@ func (s *server) databaseForPassword(w http.ResponseWriter, r *http.Request) (re
 		// again, which must not make the password useless that was just copied.
 		return refuse(http.StatusConflict, texts.Of("sites_databases.other_password", "name", name))
 	}
+	if waits, err := s.waitsForDeletion(r.Context(), site, list.Databases[i]); waits != nil || err != nil {
+		if err != nil {
+			return req, false, err
+		}
+		return refuse(http.StatusConflict, waits)
+	}
 	return passwordRequest{site, list.Databases[i], list.Silent}, true, nil
 }
 
@@ -279,7 +338,8 @@ func (s *server) resetDatabasePassword(w http.ResponseWriter, r *http.Request) e
 	}
 	site, db := req.site, req.db
 	password, status, problem := s.secretFromAgent(r, api.OpDBResetPassword, site, db.Name,
-		api.DBReset{Site: site.Spec.Domain, Name: db.Name, ID: db.ID, Passwords: db.Passwords},
+		// The ID that was confirmed, and not that of the list, so that the agent finds out as well if it is another one by now.
+		api.DBReset{Site: site.Spec.Domain, Name: db.Name, ID: r.PostForm.Get("id"), Passwords: db.Passwords},
 		texts.Of("sites_databases.maybe_changed"))
 	if problem.Text != nil {
 		return s.renderDatabases(w, r, status, site, problem.Text, databasesTab{})
@@ -367,6 +427,11 @@ func (s *server) prepareDatabaseDeletion(w http.ResponseWriter, r *http.Request)
 			return refuse(texts.Of("sites_databases.no_such_database"))
 		case list.Databases[i].ID != id:
 			return refuse(texts.Of("sites_databases.created_again"))
+		}
+		if waits, err := s.waitsForDeletion(r.Context(), site, list.Databases[i]); err != nil {
+			return "", false, err
+		} else if waits != nil {
+			return "", false, s.renderDatabases(w, r, http.StatusConflict, site, waits, databasesTab{})
 		}
 		what = texts.Of("sites_databases.ask_delete", "name", name, "site", domain, "user", list.Databases[i].User)
 	}

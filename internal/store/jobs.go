@@ -291,14 +291,23 @@ func (s *Store) PendingJobs(ctx context.Context, ops ...string) ([]Job, error) {
 // LastSiteJob returns the last job of an operation whose request has the field Site with this
 // domain, or ErrNotFound. That is for a site which the panel does not list.
 func (s *Store) LastSiteJob(ctx context.Context, op string, domain ident.Domain) (Job, error) {
-	jobs, err := s.queryJobs(ctx, selectJob+" WHERE op = ? AND json_extract(payload, '$.Site') = ? ORDER BY jobs.id DESC LIMIT 1", op, domain.String())
+	jobs, err := s.LastSiteJobs(ctx, op, domain, 1)
 	if err != nil {
-		return Job{}, fmt.Errorf("find the last job %s of %s: %w", op, domain, err)
+		return Job{}, err
 	}
 	if len(jobs) == 0 {
 		return Job{}, ErrNotFound
 	}
 	return jobs[0], nil
+}
+
+// LastSiteJobs returns up to limit of them, the newest first.
+func (s *Store) LastSiteJobs(ctx context.Context, op string, domain ident.Domain, limit int) ([]Job, error) {
+	jobs, err := s.queryJobs(ctx, selectJob+" WHERE op = ? AND json_extract(payload, '$.Site') = ? ORDER BY jobs.id DESC LIMIT ?", op, domain.String(), limit)
+	if err != nil {
+		return nil, fmt.Errorf("find the last jobs %s of %s: %w", op, domain, err)
+	}
+	return jobs, nil
 }
 
 // SiteJobs returns up to limit jobs that have applied the settings of a site, or are to, the newest first.
