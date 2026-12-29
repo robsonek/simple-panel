@@ -1015,7 +1015,7 @@ func TestTheKeyIsTakenOutOfTheForm(t *testing.T) {
 	r.PostForm = form
 	r.SetPathValue("id", fmt.Sprint(site.ID))
 	p.refusal = rpc.Conflict("no")
-	r = r.WithContext(context.WithValue(r.Context(), visitKey{}, &visit{session: p.session()}))
+	r = r.WithContext(context.WithValue(r.Context(), visitKey{}, &visit{session: p.session(), spoken: p.languages[0].ready()}))
 	if err := p.uploadCertificate(httptest.NewRecorder(), r); err != nil || len(p.uploads) != 1 || p.uploads[0].Key != secretKey {
 		t.Fatalf("%v, %d uploads", err, len(p.uploads))
 	}
