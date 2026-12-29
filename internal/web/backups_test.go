@@ -667,7 +667,9 @@ func TestSitesOfTheServerAreImported(t *testing.T) {
 	// what it lacks.
 	first := newBackupPanel(t)
 	first.records = p.records
-	wantText(t, "dashboard", first.get("/"), "1 site")
+	if home := first.get("/"); !strings.Contains(home.body, `href="/sites"`) || strings.Contains(home.text(), "No sites yet") {
+		t.Errorf("the dashboard has no site: %s", home.text())
+	}
 
 	// A site that a job of the panel is deleting right now is no site to import.
 	q := newBackupPanel(t)

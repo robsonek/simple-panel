@@ -191,7 +191,7 @@ func TestNetworkInThePanel(t *testing.T) {
 func checkNewSites(t *testing.T, b *browser, says func(when, address string, words ...string)) {
 	t.Helper()
 	const recommendation = "1 site reaches everything on this server"
-	says("an open site is a recommendation", "/", recommendation)
+	says("an open site is a recommendation", "/server", recommendation)
 	says("the form", "/sites/new", "Its network is closed: it reaches the internet")
 	create := func(domain string) url.Values {
 		return url.Values{"domain": {domain}, "kind": {"php"}, "php": {"8.4"}, "public_dir": {"public"}}
@@ -239,7 +239,7 @@ func checkNewSites(t *testing.T, b *browser, says func(when, address string, wor
 		t.Errorf("the mail server with an exception: %s", got)
 	}
 	checkHealthy(t, spec)
-	says("the new site is not in the recommendation", "/", recommendation)
+	says("the new site is not in the recommendation", "/server", recommendation)
 
 	// The server cannot load rules any more.
 	output(t, "/usr/bin/mount", "--bind", "/usr/bin/false", nft)
@@ -250,7 +250,7 @@ func checkNewSites(t *testing.T, b *browser, says func(when, address string, wor
 	if !strings.Contains(question.body, `name="confirm_code"`) || !strings.Contains(html.UnescapeString(question.body), "So the network of open.test is open") {
 		t.Errorf("no code is asked for: %d %s", question.status, question.body)
 	}
-	if home := b.get(t, "/"); strings.Contains(home.body, recommendation) {
-		t.Error("the dashboard recommends what nobody can do")
+	if server := b.get(t, "/server"); strings.Contains(server.body, recommendation) {
+		t.Error("the panel recommends what nobody can do")
 	}
 }

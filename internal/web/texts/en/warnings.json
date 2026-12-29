@@ -8,6 +8,7 @@
   "go_to_redis": "Go to its Redis",
   "go_to_programs": "Go to its programs",
   "go_to_program": "Go to the program",
+  "go_to_ssh": "Go to SSH",
   "restore_site": "Restore the site",
   "show_disk": "Show what is on it",
   "of_site": "{site}: {what}",
@@ -24,6 +25,7 @@
 
   "nginx_config": "nginx cannot start again with its present files",
   "nginx_says": "nginx says: {problem}",
+  "nginx_config_down": "nginx does not run, and cannot start before that is corrected, so nobody reaches any site or this panel. Correct that file, or whatever it names, on the server. Then run this, which also shows all that nginx says, and starts it:",
   "nginx_config_text": "The nginx that runs goes on with what it has read before. But after the next start of the server, nobody would reach any site or this panel. Correct that file, or whatever it names, on the server. Then run this, which also shows all that nginx says:",
 
   "service_down": "{service} does not run",
@@ -54,6 +56,8 @@
 
   "disk_full": "The disk with {path} is {percent}% full",
   "disk_full_text": "Once it is full, databases stop and uploads fail, and backups on this server stop a little before that. Delete what is not needed, or get a larger one. The page Backups has the command that keeps backups for a shorter time, which makes room at once.",
+  "make_room_on_disk": "Delete what is not needed, or get a larger one.",
+  "keep_backups_shorter": "The page Backups has the command that keeps backups for a shorter time, which makes room at once.",
   "largest_not_counted": "What takes the most there is not known yet: the panel is still counting.",
   "largest": "The largest there that the panel has counted: {names}. These numbers are from {time} or later.",
   "largest_is_elsewhere": "Most of what is used is in nothing that was counted.",
@@ -83,6 +87,7 @@
   "unsure": "Not counted as a whole, so nobody can tell for: {names}.",
   "unsure_and_others": {"one": "Not counted as a whole, so nobody can tell for: {names} and {n} other.", "other": "Not counted as a whole, so nobody can tell for: {names} and {n} others."},
   "once_full": "Once the disk is full, {what}.",
+  "once_full_unknown": "Once the disk is full, nothing can be written to it any more. Databases, uploads and backups that are on it stop.",
   "once_full_nothing": "Once the disk is full, nothing can be written to it any more.",
   "databases_stop": "databases stop",
   "uploads_fail": "uploads fail",

@@ -112,6 +112,7 @@ func loadPages(static *staticFiles, language *texts.Language) pages {
 		"usedOf":         usedOf,
 		"memoryOf":       func(used, total int) texts.Text { return usedOf(uint64(max(used, 0))<<20, uint64(max(total, 0))<<20) },
 		"allUnchecked":   allUnchecked,
+		"inOneLine":      inOneLine,
 		"capital":        capital,
 		"databaseChoice": databaseChoice,
 		"maxDBName":      func() int { return ident.MaxDBName },
@@ -198,9 +199,11 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name
 	p := page{Title: title, Path: r.URL.Path, Session: visitOf(r).session, Data: data}
 	p.hasPasskey = func() (bool, error) { return s.hasPasskey(r) }
 	if p.Session != nil {
+		p.Help = help[name]
+	}
+	if p.Session != nil && name != "dashboard" { // which has this among its own warnings, by how bad it is
 		ssh, unknown := s.sshStatus(r.Context())
 		p.SSH, p.NoSSH = sshWarnings(ssh), sshUnknown(ssh, unknown)
-		p.Help = help[name]
 	}
 	return s.execute(w, status, name, "layout", p)
 }

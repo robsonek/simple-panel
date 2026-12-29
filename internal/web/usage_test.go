@@ -47,6 +47,38 @@ func (p *serverPanel) lookUp(name string) ident.Domain {
 	return d
 }
 
+// What stops on a full disk depends on what is on it. A disk with everything has the words that it always had.
+func TestAFullDiskSaysWhatStops(t *testing.T) {
+	const room, shorter = " Delete what is not needed, or get a larger one.", " The page Backups has the command that keeps backups for a shorter time, which makes room at once."
+	all := append(slices.Clone(everyPart), api.UseBackups, api.UseMariaDB)
+	for name, tt := range map[string]struct {
+		holds       []string
+		short, text string // the bar on both pages, and the report
+	}{
+		"everything":        {all, "Once the disk is full, databases stop, uploads fail and backups on this server stop.", "Once it is full, databases stop and uploads fail, and backups on this server stop a little before that." + room + shorter},
+		"only backups":      {[]string{api.UseBackups}, "Once the disk is full, backups on this server stop.", "Once the disk is full, backups on this server stop." + room + shorter},
+		"files and MariaDB": {[]string{api.UseFiles, api.UseMariaDB}, "Once the disk is full, databases stop and uploads fail.", "Once the disk is full, databases stop and uploads fail." + room},
+		"nothing known":     {nil, "Once the disk is full, nothing can be written to it any more.", "Once the disk is full, nothing can be written to it any more." + room},
+	} {
+		p := newServerPanel(t)
+		p.status.Disks[0].Percent = 96
+		p.usage = func(u *api.DiskUsage) { u.Disks[0].Holds = tt.holds }
+		r := p.serverReport()
+		if len(r.Problems) != 1 || !strings.HasPrefix(r.Problems[0].Text, tt.text) || !strings.Contains(tt.text, "The page Backups") && strings.Contains(r.Problems[0].Text, "The page Backups") {
+			t.Errorf("%s: %+v", name, r.Problems)
+		}
+		for _, path := range []string{"/", "/server"} {
+			wantText(t, name+", "+path, p.get(path), "The disk with / is 96% full. "+tt.short)
+		}
+	}
+	p := newServerPanel(t)
+	p.status.Disks[0].Percent, p.silent[api.OpDiskUsage] = 96, true
+	const unknown = "Once the disk is full, nothing can be written to it any more. Databases, uploads and backups that are on it stop."
+	if wantText(t, "no answer", p.get("/"), unknown); p.serverReport().Problems[0].Text != unknown+room {
+		t.Errorf("no answer: %+v", p.serverReport().Problems)
+	}
+}
+
 func TestAFullDiskNamesTheLargest(t *testing.T) {
 	p := newServerPanel(t)
 	for _, name := range []string{"a.example", "b.example", "c.example", "d.example"} {

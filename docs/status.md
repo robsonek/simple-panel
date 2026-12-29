@@ -10,7 +10,7 @@ Run this on the server:
 sudo simple-panel status
 ```
 
-It begins with everything that the **Dashboard** warns about, in the same words, and with what it could not find out. Below that are the server, and one line for each site.
+It begins with everything that the **Dashboard** warns about, mostly in the same words, and with what it could not find out. What nobody has to be woken up for is only on the dashboard: that something about the backups is not as usual although none has failed, such as a check that is overdue, that a change of the firewall did not succeed, and that a rule of the firewall closes a port that the server itself needs. Below that are the server, and one line for each site.
 
 For more about one site, put its domain behind it. That also names cron jobs and backups of this site that have failed, and how the server is not as the panel has left it:
 
@@ -135,7 +135,7 @@ If `ssh` does not reach the server, that is unknown as well.
 
 ## Keys of problems
 
-The title of a problem can change with a new version of the panel. Its key does not.
+The title of a problem can change with a new version of the panel. Its key does not. Its `text` depends on the state: with `disk-full` it says what stops once that disk is full, by what is on it, and with `nginx-config` whether the sites go on until nginx next starts, or nginx has stopped already and nobody reaches them.
 
 | Key | What it means |
 |---|---|

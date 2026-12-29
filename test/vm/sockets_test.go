@@ -391,7 +391,7 @@ func checkNetworksAfterTheUpdate(t *testing.T, b *browser) {
 		return m[1]
 	}
 	const recommendation = "1 site reaches everything on this server"
-	within(t, time.Minute, "the panel recommends to close the site from before", func() bool { return strings.Contains(b.get(t, "/").body, recommendation) })
+	within(t, time.Minute, "the panel recommends to close the site from before", func() bool { return strings.Contains(b.get(t, "/server").body, recommendation) })
 	if closed("shop.test") || !strings.Contains(b.get(t, path("shop.test")+"/network/now").body, ">Open</span>") {
 		t.Error("the update has closed the network of a site")
 	}
@@ -409,7 +409,7 @@ func checkNetworksAfterTheUpdate(t *testing.T, b *browser) {
 	if again.status != http.StatusOK || !strings.Contains(again.body, "this creates it with an open network") || !strings.Contains(again.body, `name="confirm_code"`) {
 		t.Errorf("a creation from before the update is tried again without a question: %d %s", again.status, again.body)
 	}
-	if home := b.get(t, "/").body; !strings.Contains(home, recommendation) {
+	if server := b.get(t, "/server").body; !strings.Contains(server, recommendation) {
 		t.Error("another number of sites is open")
 	}
 }

@@ -354,28 +354,6 @@ func (s *server) forgetSolved(ctx context.Context, h *health, hidden map[string]
 	}
 }
 
-// OpenSites is the advice about them for the dashboard, or nil if there is none or somebody has hidden it.
-func (h *health) OpenSites() *advice {
-	if i := slices.IndexFunc(h.Advice, func(a advice) bool { return a.Key == openAdvice }); i >= 0 {
-		return &h.Advice[i]
-	}
-	return nil
-}
-
-// advised counts the advice that is no warning, in words, or returns "" if there is none.
-func (h *health) advised() string {
-	n := 0
-	for _, a := range h.Advice {
-		if !a.warns() {
-			n++
-		}
-	}
-	if n == 0 {
-		return ""
-	}
-	return counted(n, "recommendation")
-}
-
 // hideAdvice needs no code: whoever comes later finds it below the others.
 func (s *server) hideAdvice(w http.ResponseWriter, r *http.Request) error {
 	key, state := r.PostForm.Get("key"), r.PostForm.Get("state")
