@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html/template"
 	"net/http"
 	"net/url"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"golang.org/x/net/html/atom"
 
 	"github.com/robsonek/simple-panel/internal/docs"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // This file makes files of the pages of the panel:
@@ -29,25 +31,24 @@ import (
 const (
 	noticePage = "nothing.html"
 
-	// From the directory of the demo.
-	homePage = "../../index.html"
-	docsDir  = "../"
-	noticed  = "data-demo" // demo.js answers a form or a link with this
+	docsDir = "../"       // from the directory of the demo
+	noticed = "data-demo" // demo.js answers a form or a link with this
 )
 
 // contentPolicy is that of the panel, without what only counts in a header: a frame of the home
 // page shows the demo.
 const contentPolicy = "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'"
 
-// messageHTML is what demo.js shows. A screen reader reads it out because its frame is always there.
-const messageHTML = `<div class="demo-message" role="status"><div class="alert alert-info" hidden><p>This is a demo, so nothing happens. <a href="` + docsDir + `installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>`
-
-const noticeHTML = `<h1>This is a demo, so nothing happens.</h1>
-<div class="card form-card"><div class="card-body">
-<p>All sites, names and numbers here are made up, and there is no server behind them.</p>
-<p>The panel for a server of your own is installed with one command, see <a href="` + docsDir + `installation.html">Installation</a>.</p>
-<div class="btn-list"><a class="btn btn-primary" href="index.html">Back to the dashboard</a> <a class="btn" href="` + homePage + `">Home page</a></div>
-</div></div>`
+// frame returns "message" or "notice" of frame.html in the language of the demo.
+func (v *visitor) frame(part string) (string, error) {
+	in, err := template.New("").Funcs(template.FuncMap{"text": v.language.Text}).ParseFS(files, "frame.html")
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	err = in.ExecuteTemplate(&b, part, struct{ Installation, Home string }{docsDir + docs.SitePage("installation"), v.home})
+	return b.String(), err
+}
 
 // keepNotice makes the notice out of the page for an address that does not exist, which has nothing
 // but the menu and a sentence.
@@ -65,8 +66,16 @@ func (v *visitor) keepNotice(ctx context.Context) error {
 	if main == nil || title == nil {
 		return errors.New("the page for an address that does not exist has no content or no title")
 	}
-	title.FirstChild.Data = "Nothing happens here · simple-panel"
-	if err := fill(main, noticeHTML); err != nil {
+	words, err := v.language.Plain(texts.Of("docs.demo_notice"))
+	if err != nil {
+		return err
+	}
+	title.FirstChild.Data = words + " · simple-panel"
+	notice, err := v.frame("notice")
+	if err != nil {
+		return err
+	}
+	if err := fill(main, notice); err != nil {
 		return err
 	}
 	if err := v.convert(ctx, doc, true); err != nil {
@@ -89,7 +98,7 @@ func (v *visitor) convert(ctx context.Context, doc *html.Node, hidden bool) erro
 			return err
 		}
 	}
-	return addFrame(doc, hidden)
+	return v.addFrame(doc, hidden)
 }
 
 // loadParts puts into a page what it would load by itself once it is open.
@@ -187,7 +196,7 @@ func (v *visitor) convertElement(ctx context.Context, n *html.Node) error {
 		signOut := attr(n, "action") == "/logout"
 		set(n, "method", "get") // a web server for files refuses anything else
 		if signOut {
-			set(n, "action", homePage)
+			set(n, "action", v.home)
 			return nil
 		}
 		set(n, "action", noticePage)
@@ -240,7 +249,7 @@ func (v *visitor) convertLink(n *html.Node) error {
 }
 
 // addFrame adds what the demo has on every page.
-func addFrame(doc *html.Node, hidden bool) error {
+func (v *visitor) addFrame(doc *html.Node, hidden bool) error {
 	head := find(doc, func(n *html.Node) bool { return n.DataAtom == atom.Head })
 	body := find(doc, func(n *html.Node) bool { return n.DataAtom == atom.Body })
 	style := find(doc, func(n *html.Node) bool { return n.DataAtom == atom.Script })
@@ -249,7 +258,11 @@ func addFrame(doc *html.Node, hidden bool) error {
 		return errors.New("the page has no script or no title")
 	}
 	// Whoever finds the page with a search engine sees what it is.
-	title.FirstChild.Data += " demo"
+	words, err := v.language.Plain(texts.Of("docs.demo_title", "title", title.FirstChild.Data))
+	if err != nil {
+		return err
+	}
+	title.FirstChild.Data = words
 	meta := `<meta http-equiv="Content-Security-Policy" content="` + contentPolicy + `">`
 	if hidden {
 		meta += `<meta name="robots" content="noindex">`
@@ -259,12 +272,14 @@ func addFrame(doc *html.Node, hidden bool) error {
 	if brand == nil {
 		return errors.New("the page has no name of the panel")
 	}
-	set(brand, "href", homePage)
+	set(brand, "href", v.home)
+	message, err := v.frame("message")
 	return errors.Join(
+		err,
 		// The policy only counts for what comes after it.
 		insert(head, title, meta),
 		insert(head, style, `<link rel="stylesheet" href="demo.css"><script src="demo.js"></script>`),
-		insert(body, nil, messageHTML+"\n"),
+		insert(body, nil, message),
 	)
 }
 

@@ -460,7 +460,8 @@ func linkTarget(value any) (string, error) {
 		return "", fmt.Errorf("a %T is no address", value)
 	}
 	inPanel := strings.HasPrefix(target, "/") && !strings.HasPrefix(target, "//") && !strings.ContainsAny(target, "\\\t\r\n")
-	if !inPanel && !strings.HasPrefix(target, "#") && !strings.HasPrefix(target, "https://") && !strings.HasPrefix(target, "http://") {
+	onTheSite := strings.HasPrefix(target, "../") // of the documentation, whose pages are files
+	if !inPanel && !onTheSite && !strings.HasPrefix(target, "#") && !strings.HasPrefix(target, "https://") && !strings.HasPrefix(target, "http://") {
 		return "", errors.New("this is no address for a link") // which is not for the log
 	}
 	return target, nil

@@ -16,7 +16,6 @@ import (
 	"github.com/yuin/goldmark/ast"
 	extast "github.com/yuin/goldmark/extension/ast"
 
-	source "github.com/robsonek/simple-panel/docs"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
@@ -113,10 +112,8 @@ func (t *translations) parse(english *Page) (*Page, error) {
 	return page, nil
 }
 
-// Languages returns the tags of the languages that the program has pages in, besides English.
-func Languages() ([]string, error) { return languages(source.Files) }
-
-func languages(files fs.FS) (tags []string, err error) {
+// Languages returns the tags of the languages that have pages in files, besides English.
+func Languages(files fs.FS) (tags []string, err error) {
 	pages, err := fs.Glob(files, "*/*.md")
 	for _, page := range pages {
 		tags = append(tags, path.Dir(page))

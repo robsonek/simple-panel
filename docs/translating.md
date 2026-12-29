@@ -69,7 +69,7 @@ These are not in the files, and a page in another language marks them for screen
 
 ## Looking at the result
 
-`make docs DEMO_LANGUAGE=de OUT=/tmp/de` makes a demo of the panel in your language, also when it is not finished. Open `/tmp/de/docs/demo/index.html` in a browser. What is missing is English there. The frame of the demo itself is always English.
+`make docs UNFINISHED=de OUT=/tmp/de` makes the site of the documentation with your language, also when it is not finished. Open `/tmp/de/docs/de/index.html` in a browser for the pages, and `/tmp/de/docs/de/demo/index.html` for a demo of the panel. What is missing is English there.
 
 A panel on a server of your own shows the language with this. Build and install the package as the [README](../README.md) says, run `sudo systemctl edit simple-panel`, add these lines, and then run `sudo systemctl restart simple-panel`:
 
@@ -103,3 +103,7 @@ Each paragraph and each item of a list is one line in the file, however long it 
 ### When an English page changes
 
 A change of an English page does not wait for the translations, and no test fails because of it. From then on your page counts as behind, and a line at its top says that it may be out of date, with a link to the English page. That ends when somebody has looked at it: `make translated-docs TAG=de` lists such pages and shows which words have changed. Change your page, and note it with `DONE` again. If the change means nothing for your page, note it as well.
+
+### Where your pages are shown
+
+The panel has them for everybody who uses it in your language. The site of the documentation has them in `docs/de/` with the next release once `finished` in `language.json` is `yes`, together with a demo in your language. Its home page is only in English.

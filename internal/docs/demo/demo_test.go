@@ -20,8 +20,10 @@ import (
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
+const homePage = "../../index.html"
+
 // built is one run for all tests that only read.
-var built = sync.OnceValues(func() (map[string][]byte, error) { return Build(context.Background(), "en") })
+var built = sync.OnceValues(func() (map[string][]byte, error) { return Build(context.Background(), texts.English(), homePage) })
 
 func theDemo(t *testing.T) map[string][]byte {
 	t.Helper()
@@ -225,7 +227,7 @@ func TestNothingComesFromElsewhere(t *testing.T) {
 // The session, the password and the secrets of the accounts are others in each run, so this also
 // shows that none of them is in a page.
 func TestTwoRunsMakeTheSameFiles(t *testing.T) {
-	again, err := Build(context.Background(), "en")
+	again, err := Build(context.Background(), texts.English(), homePage)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,18 +414,19 @@ func TestOnlyTheSiteHasTheDemo(t *testing.T) {
 	}
 }
 
-// Whoever looks at a translation gets the demo in it, also before the panel offers it, or an error and no English one.
+// Whoever looks at a translation gets the demo in it, also before the panel offers it.
 func TestTheDemoInAnotherLanguage(t *testing.T) {
-	if _, err := Build(context.Background(), "xx"); err == nil || !strings.Contains(err.Error(), "xx") {
-		t.Errorf("a language that is not there: %v", err)
-	}
 	all, err := texts.Choices()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, language := range all[1:] {
-		files, err := Build(context.Background(), language.Tag)
-		if err != nil || !bytes.Contains(files["index.html"], []byte(`<html lang="`+language.Tag+`"`)) {
+	for _, one := range all[1:] {
+		language, err := one.Ready()
+		if err != nil {
+			t.Fatal(err)
+		}
+		files, err := Build(context.Background(), language, "../"+homePage)
+		if err != nil || !bytes.Contains(files["index.html"], []byte(`<html lang="`+language.Tag+`"`)) || !bytes.Contains(files["index.html"], []byte(`href="../`+homePage+`"`)) {
 			t.Errorf("%s: %v", language.Tag, err)
 		}
 	}

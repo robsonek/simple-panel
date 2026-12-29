@@ -10,7 +10,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	source "github.com/robsonek/simple-panel/docs"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
@@ -195,7 +194,7 @@ func TestATranslationIsComparedWithTheEnglishPage(t *testing.T) {
 
 func TestWhatALanguageHas(t *testing.T) {
 	files := fstest.MapFS{"a.md": {Data: []byte("# A")}, "b.md": {Data: []byte("# B")}, "images/x.png": {}}
-	if tags, err := languages(files); err != nil || len(tags) > 0 {
+	if tags, err := Languages(files); err != nil || len(tags) > 0 {
 		t.Errorf("%v, %v", tags, err)
 	}
 	p, err := look(files, twoPages, polish(t), nil) // no directory at all
@@ -204,7 +203,7 @@ func TestWhatALanguageHas(t *testing.T) {
 	}
 	files["pl/b.md"], files["pl/releasing.md"] = &fstest.MapFile{Data: []byte("# Be")}, &fstest.MapFile{Data: []byte("# X")}
 	files["pl/"+NotesFile] = &fstest.MapFile{Data: []byte(`{"gone.md": {"english": "x", "anchors": "gone"}}`)}
-	if tags, err := languages(files); err != nil || !slices.Equal(tags, []string{"pl"}) {
+	if tags, err := Languages(files); err != nil || !slices.Equal(tags, []string{"pl"}) {
 		t.Errorf("%v, %v", tags, err)
 	}
 	p, err = look(files, twoPages, polish(t), nil)
@@ -227,7 +226,7 @@ func TestTheIDIsThatOfGit(t *testing.T) {
 // The pages of each language that the program has. One that is behind is no mistake: whoever changes an English page need not wait for
 // the translators.
 func TestTheTranslationsAreRight(t *testing.T) {
-	tags, err := Languages()
+	tags, err := Languages(Files)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +236,7 @@ func TestTheTranslationsAreRight(t *testing.T) {
 			t.Errorf("docs/%s: the panel does not have this language: %v", tag, err)
 			continue
 		}
-		p, err := Look(source.Files, language, nil)
+		p, err := Look(Files, language, nil)
 		if err != nil {
 			t.Errorf("%s: %v", tag, err)
 			continue

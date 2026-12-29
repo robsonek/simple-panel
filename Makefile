@@ -83,11 +83,11 @@ verify-frontend:
 deb:
 	ARCH='$(ARCH)' VERSION='$(VERSION)' OUT='$(OUT)' KEYRING='$(KEYRING)' scripts/build-deb.sh
 
-# The documentation as a site, with a demo of the panel, in dist/docs unless OUT is another directory. DEMO_LANGUAGE=xx makes the
-# demo in another language, to look at all pages of a translation. What is published has the English one.
+# The documentation as a site, with a demo of the panel, in dist/docs unless OUT is another directory. UNFINISHED=de
+# adds a language that is not finished, to look at its pages and its demo in docs/de. What is published has only finished ones.
 # VERSION is what the documentation says that it is about, which only a release gives.
 docs:
-	go run ./internal/docs/site -version '$(VERSION)' -icon internal/web/static/icon.svg -demo-language '$(or $(DEMO_LANGUAGE),en)' '$(or $(OUT),dist/docs)'
+	go run ./internal/docs/site -version '$(VERSION)' -icon internal/web/static/icon.svg -unfinished '$(UNFINISHED)' '$(or $(OUT),dist/docs)'
 
 # For whoever translates the panel: TAG=de makes the directory of a language, or says what one that is there lacks and what is
 # wrong with it. See docs/translating.md.

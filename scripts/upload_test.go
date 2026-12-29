@@ -122,11 +122,11 @@ func TestUploadDryRunAndDestination(t *testing.T) {
 	}
 }
 
-// buildDocs writes a documentation as "make docs" does, with one page.
+// buildDocs writes a documentation as "make docs" does, with one page, and this in another language as well.
 func (c *checkout) buildDocs(page string) {
 	c.t.Helper()
 	os.RemoveAll(filepath.Join(c.dir, "dist", "docs"))
-	for _, name := range []string{"index.html", "docs/index.html", "docs/.simple-panel-docs", "docs/" + page} {
+	for _, name := range []string{"index.html", "docs/index.html", "docs/.simple-panel-docs", "docs/" + page, "docs/pl/" + page} {
 		c.write("dist/docs/"+name, "docs with "+page, 0o644)
 	}
 }
@@ -160,10 +160,12 @@ func TestUploadOfTheDocumentationLeavesTheRepositoryAlone(t *testing.T) {
 	if out, err := c.run("upload-docs.sh", web); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if _, err := os.Stat(filepath.Join(web, "docs", "old.html")); !os.IsNotExist(err) {
-		t.Errorf("a page that is gone is still there: %v", err)
+	for _, old := range []string{"docs/old.html", "docs/pl/old.html"} {
+		if _, err := os.Stat(filepath.Join(web, old)); !os.IsNotExist(err) {
+			t.Errorf("a page that is gone is still there: %s, %v", old, err)
+		}
 	}
-	for _, name := range []string{"index.html", "docs/index.html", "docs/new.html"} {
+	for _, name := range []string{"index.html", "docs/index.html", "docs/new.html", "docs/pl/new.html"} {
 		if data, _ := os.ReadFile(filepath.Join(web, name)); string(data) != "docs with new.html" {
 			t.Errorf("%s: %q", name, data)
 		}

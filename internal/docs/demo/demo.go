@@ -33,27 +33,27 @@ import (
 	"github.com/robsonek/simple-panel/internal/rpc/rpctest"
 	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
-//go:embed demo.css demo.js
+//go:embed demo.css demo.js frame.html
 var files embed.FS
 
 // Build returns all files of the demo by their names. They are for a directory next to the pages
 // of the documentation, with the home page above both: docs/demo, docs and the root of the site.
 // The same source code gives the same files.
 //
-// language is the tag of the one in which the pages are, also of one that is not finished. What the demo itself says is
-// English in all of them.
-func Build(ctx context.Context, language string) (map[string][]byte, error) {
+// The pages are in this language, also if it is not finished. home is the way from the directory of the demo to the home page.
+func Build(ctx context.Context, language *texts.Language, home string) (map[string][]byte, error) {
 	dir, err := os.MkdirTemp("/tmp", "sp-demo-") // others are too long for a socket on macOS
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	return build(ctx, dir, language)
+	return build(ctx, dir, language, home)
 }
 
-func build(ctx context.Context, dir, language string) (map[string][]byte, error) {
+func build(ctx context.Context, dir string, language *texts.Language, home string) (map[string][]byte, error) {
 	db, err := store.Open(filepath.Join(dir, "panel.db"))
 	if err != nil {
 		return nil, err
@@ -78,11 +78,11 @@ func build(ctx context.Context, dir, language string) (map[string][]byte, error)
 	var log bytes.Buffer // the handler has answered before anybody reads it
 	handler, finish := web.New(web.Deps{
 		Store: db, Auth: auth.New(db, clock, strings.NewReader("")), Agent: client, Queue: jobs.New(db, client),
-		Log: slog.New(slog.NewTextHandler(&log, nil)), FailedLogins: io.Discard, Now: clock, UnfinishedLanguages: []string{language},
+		Log: slog.New(slog.NewTextHandler(&log, nil)), FailedLogins: io.Discard, Now: clock, UnfinishedLanguages: []string{language.Tag},
 	})
 	defer finish()
 
-	v := &visitor{handler: handler, cookie: cookie, language: language, files: map[string][]byte{}}
+	v := &visitor{handler: handler, cookie: cookie, language: language, home: home, files: map[string][]byte{}}
 	err = v.visitAll(ctx)
 	if err = errors.Join(err, server.failure()); err == nil && log.Len() > 0 {
 		err = fmt.Errorf("the panel has logged: %s", log.String())
@@ -97,7 +97,8 @@ func build(ctx context.Context, dir, language string) (map[string][]byte, error)
 type visitor struct {
 	handler  http.Handler
 	cookie   *http.Cookie
-	language string
+	language *texts.Language
+	home     string
 	files    map[string][]byte
 	queue    []string        // addresses of pages that are still to be asked for
 	known    map[string]bool // those that are or were in the queue, by the names of their files
@@ -200,7 +201,7 @@ func (v *visitor) get(ctx context.Context, address string, want int) ([]byte, er
 	}
 	r.RemoteAddr = net.JoinHostPort(addresses[admin], "50000")
 	r.AddCookie(v.cookie)
-	r.Header.Set("Accept-Language", v.language)
+	r.Header.Set("Accept-Language", v.language.Tag)
 	w := &recorder{header: http.Header{}, status: http.StatusOK}
 	v.handler.ServeHTTP(w, r)
 	if w.status != want {
