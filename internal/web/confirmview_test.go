@@ -134,7 +134,8 @@ func TestErrorsInAnotherLanguage(t *testing.T) {
 	if len(titles) < 5 {
 		t.Errorf("titles: %v", titles)
 	}
-	for status, want := range map[int]string{400: "This was not accepted", 403: "This was refused", 409: "This was not done", 422: "This was not accepted", 500: "Something went wrong", 503: "Not possible right now", 418: "This did not work"} {
+	for status, want := range map[int]string{400: "This was not accepted", 403: "This was refused", 404: "Not found", 409: "This was not done", 413: "This was not accepted",
+		415: "This was not accepted", 418: "This did not work", 422: "This was not accepted", 500: "Something went wrong", 503: "Not possible right now", 507: "The disk is full"} {
 		if title := texts.InEnglish(errorTitle(status)); title != want {
 			t.Errorf("%d: %q, want %q", status, title, want)
 		}
