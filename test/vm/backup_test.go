@@ -1044,9 +1044,19 @@ func TestBackupDuringAnUpgrade(t *testing.T) {
 	if !runs() {
 		t.Error("the backup had ended before the changes had")
 	}
-	nice := output(t, "/usr/bin/ps", "-o", "ni=", "-C", "restic")
-	if strings.TrimSpace(nice) != "19" {
-		t.Errorf("restic has the priority %q", nice)
+	// A backup starts restic several times, with work in between, so there is not one at every moment.
+	var nice []string
+	if !becomes(30*time.Second, func() bool {
+		out, _ := exec.Command("/usr/bin/ps", "-o", "ni=", "-C", "restic").Output() // an error if there is none
+		nice = strings.Fields(string(out))
+		return len(nice) > 0
+	}) {
+		t.Error("restic does not run any more")
+	}
+	for _, n := range nice {
+		if n != "19" {
+			t.Errorf("restic has the priority %s", n)
+		}
 	}
 	before := property(t, backupUnit, "ExecMainStartTimestampMonotonic")
 	installDeb(t, newDeb)
