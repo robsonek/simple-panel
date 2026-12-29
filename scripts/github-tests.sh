@@ -33,7 +33,7 @@ newest=$2
 [[ $newest =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "there is no earlier release that the tests at GitHub could upgrade from. Run them on this computer: --tests-here"
 [ "$(git rev-parse HEAD)" = "$commit" ] || die "this is not $commit"
 # shellcheck source=scripts/github.sh
-source scripts/github.sh
+source "$(dirname "$0")/github.sh"
 
 # How long it waits for runs that go on: a minute each time. All tests take about half an hour.
 most=120
