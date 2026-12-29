@@ -50,7 +50,7 @@ Określenie to zawsze najgorsze z tego, co dotyczy witryny i jej zakładek, a zd
 - **„Coś nie działa”:** na przykład zadanie crona się nie udało albo program nie działa.
 - **„Do sprawdzenia”:** o ile wiadomo, wszystko działa, ale na którejś zakładce coś na Ciebie czeka, na przykład certyfikat, który wkrótce się kończy.
 - **„Nie ma pewności”:** serwer nie mógł powiedzieć, jaki jest stan czegoś.
-- **„Nie wszystko sprawdzono na czas”:** serwer był zajęty i w ciągu kilku sekund nie odpowiedział na wszystko. To nie jest problem witryny. Załaduj stronę ponownie za chwilę. Jeśli na czas zabrakło tylko miejsca na dysku, mówi o tym sam jego wiersz.
+- **„Nie wszystko sprawdzono na czas”:** serwer był zajęty i w ciągu kilku sekund nie odpowiedział na wszystko. To nie jest problem witryny. Załaduj stronę ponownie za chwilę. Jeśli zabrakło tylko odpowiedzi o miejscu na dysku, mówi o tym sam ten wiersz.
 - **„Jeszcze nie wszystko gotowe”:** coś jest w toku albo dopiero nastąpi, na przykład pierwsza kopia zapasowa nowej witryny.
 - **„Nie wiadomo”:** serwer nie odpowiedział na pytanie o samą witrynę. To, co panel wie bez niego, nadal tam jest.
 - **„Wymaga uwagi” i „Niekompletna”:** zmiana witryny została przerwana albo nie dobiegła końca. Strona mówi, co zrobić.

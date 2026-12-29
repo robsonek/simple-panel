@@ -28,7 +28,7 @@ Panel jest zrobiony tak, aby można było łączyć się z nim z internetu, bez 
 
 Program, który buduje własny sandbox, nie działa w witrynie, na przykład Chrome bez `--no-sandbox` albo kontenery bez roota. Nie działają też programy 32-bitowe. Witryna nie może wybrać portu, na którym chce nasłuchiwać.
 
-W sieci witryna może używać TCP, UDP i pinga, a niczego więcej strony internetowe i ich narzędzia nie potrzebują. Inne protokoły, takie jak SCTP, są odrzucane, bo prawie nikt ich nie używa i błędy w nich mogłyby latami pozostać niezauważone. Program, który woli MPTCP tam, gdzie jest dostępne, jak wiele programów w Go, sam przechodzi na TCP. Dotyczy to użytkowników witryn, którzy mają numery od 20000 do 29999, a nie innych programów na serwerze.
+W sieci witryna może używać TCP, UDP i pinga, a niczego więcej strony internetowe i ich narzędzia nie potrzebują. Inne protokoły, takie jak SCTP, są odrzucane, bo prawie nikt ich nie używa i błędy w nich mogłyby latami pozostać niezauważone. Program, który woli MPTCP, gdy może go użyć, jak wiele programów w Go, sam przechodzi na TCP. Dotyczy to użytkowników witryn, którzy mają numery od 20000 do 29999, a nie innych programów na serwerze.
 
 Programy witryny mogą rozmawiać ze sobą przez gniazdo, które jest plikiem w jej katalogu. Witryna nie może połączyć się z gniazdem o nazwie abstrakcyjnej, którą zapisuje się jako `@name` i która nie jest plikiem, nawet z własnym. Nadal może na takim gnieździe nasłuchiwać, a inni użytkownicy serwera mogą się z nim tam połączyć, więc niech program nasłuchuje na pliku.
 
