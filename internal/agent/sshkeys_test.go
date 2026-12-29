@@ -799,6 +799,12 @@ func TestSessionsThatDidNotEndAreSaid(t *testing.T) {
 	if status := s.keysStatus(spec); status.Problem != "" {
 		t.Errorf("applied again: %+v", status)
 	}
+	// With a key, a session is what it is for.
+	s.write("/proc/4242/status", "Name:\tbash\nState:\tS (sleeping)\nUid:\t20000\t20000\t20000\t20000\n")
+	s.write("/proc/4242/cgroup", "0::/user.slice/user-20000.slice/session-1.scope\n")
+	if status := s.keysStatus(spec); status.Problem != "" {
+		t.Errorf("somebody works: %+v", status)
+	}
 	// A key of an authority is more than one key.
 	path := "/etc/ssh/authorized_keys.d/" + spec.User.String()
 	s.write(path, s.read(path)+"cert-authority "+keyOfJan+" ca\n")

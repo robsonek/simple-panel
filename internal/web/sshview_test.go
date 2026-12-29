@@ -531,6 +531,9 @@ func TestTheTabSSHWhileAJobRuns(t *testing.T) {
 		disabling(p, site)
 	})
 	wantText(t, "a key of the server", without, disabled, changes, "robot Only on the server SHA256:1", "Whoever gets in with one of these keys")
+	if strings.Contains(without.text(), "The panel does not know one") { // the job may be about to tell it
+		t.Errorf("too certain: %s", without.text())
+	}
 	without, _ = sshPages(t, func(p *sshPanel, site store.Site) {
 		p.onServer(func() { p.keysState = api.SSHKeysStatus{Problem: "robot"} })
 		disabling(p, site)
