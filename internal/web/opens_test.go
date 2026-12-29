@@ -385,3 +385,51 @@ func TestAStricterServerIsNotForgottenWhenTheSiteWasDisabled(t *testing.T) {
 	p.agentHas(func() { p.applied.Enabled = false })
 	wantText(t, "applied again", p.post(sitePath(p.site())+"/apply", "version", p.version()), "It is enabled: visitors reach it again", says)
 }
+
+// Whoever has read what else such a form opens does not have to read it again because of a mistake somewhere else.
+func TestAFormThatComesBackIsStillRead(t *testing.T) {
+	p := newNetworkPanel(t)
+	p.agentHas(func() { p.applied.Access.CloudflareOnly = true })
+	site := sitePath(p.site())
+	const opens = "Everybody can reach the site directly, past Cloudflare"
+	for action, tt := range map[string]struct {
+		right  []string
+		wrongs map[string][]string // what is another one than in right
+		fails  map[string]func()   // of the agent
+	}{
+		"/tls/upload": {[]string{"certificate", "CERTIFICATE", "key", "x"}, map[string][]string{"no key": {"key", ""}, "no certificate": {"certificate", ""}}, map[string]func(){
+			"refused": func() { p.uploaded = api.TLSUploaded{Field: "key", Refusal: "no"} }, "an error": func() { p.fails[api.OpTLSCheck] = rpc.Conflict("no") }, "no answer": func() { p.fails[api.OpTLSCheck] = errors.New("no") },
+			"refused at the upload": func() { p.fails[api.OpTLSUpload] = rpc.Conflict("no") }, "no answer to the upload": func() { p.fails[api.OpTLSUpload] = errors.New("no") },
+		}},
+		"/access/password": {[]string{"user", "bob", "password", sitePassword}, map[string][]string{"no user": {"user", ""}, "no password": {"password", ""}},
+			map[string]func(){"no hash": func() { p.fails[api.OpSiteHashPassword] = errors.New("no") }}},
+	} {
+		send := func(fields ...string) response {
+			return p.post(site+action, slices.Concat([]string{"version", p.version()}, fields, tt.right)...) // the first of a name counts
+		}
+		read := send(codeField, p.code()).inputs().Get(readField)
+		if read == "" {
+			t.Fatalf("%s: this test needs a form that opens something else", action)
+		}
+		still := func(name string, res response) {
+			t.Helper()
+			if res.StatusCode < 400 || res.inputs().Get(readField) != read || !strings.Contains(res.text(), opens) || strings.Contains(res.text(), "Nothing was done yet") {
+				t.Errorf("%s, %s: %d %s", action, name, res.StatusCode, res.text())
+			}
+		}
+		for name, wrong := range tt.wrongs {
+			still(name, send(slices.Concat(wrong, []string{readField, read, codeField, p.code()})...))
+		}
+		for name, fail := range tt.fails {
+			p.agentHas(fail)
+			still(name, send(readField, read, codeField, p.code()))
+			p.agentHas(func() { p.uploaded = api.TLSUploaded{}; clear(p.fails) })
+		}
+		// And then it goes on.
+		jobs := p.jobs()
+		if res := send(readField, read, codeField, p.code()); res.StatusCode != 303 || p.jobs() != jobs+1 {
+			t.Errorf("%s: %d %s", action, res.StatusCode, res.text())
+		}
+		p.finish(store.JobSucceeded, "")
+	}
+}
