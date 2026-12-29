@@ -5,8 +5,12 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // testRun is a run of a workflow as GitHub lists it.
@@ -124,9 +128,10 @@ func TestReleaseStopsUnlessGitHubHasTestedTheCommit(t *testing.T) {
 		"the VM tests have failed":         {runs(func(_, vm *testRun) []testRun { vm.Conclusion = "failure"; return nil }), "runs/22 has ended with: failure"},
 		"they were cancelled":              {runs(func(_, vm *testRun) []testRun { vm.Conclusion = "cancelled"; return nil }), "cancelled"},
 		"they go on for ever":              {runs(func(_, vm *testRun) []testRun { vm.Status, vm.Conclusion = "in_progress", ""; return nil }), "still runs after 2 hours"},
-		"a job of CI was left out":         {func(_ *checkout, g github) { g.jobs("21", "check: skipped", "race (agent)", "race (web-1)") }, `"check" was not green`},
-		"a part of the race tests is gone": {func(_ *checkout, g github) { g.jobs("21", "check", "race (agent)") }, `"race (web-1)" was not green`},
-		"a job of another name":            {func(_ *checkout, g github) { g.jobs("21", "check", "race (agent)", "race (web-1) not") }, `"race (web-1)" was not green`},
+		"a job of CI was left out":         {func(_ *checkout, g github) { g.jobs("21", "check: skipped", "arm64", "race (agent)", "race (web-1)") }, `"check" was not green`},
+		"a part of the race tests is gone": {func(_ *checkout, g github) { g.jobs("21", "check", "arm64", "race (agent)") }, `"race (web-1)" was not green`},
+		"nothing on arm64":                 {func(_ *checkout, g github) { g.jobs("21", "check", "race (agent)", "race (web-1)") }, `"arm64" was not green`},
+		"a job of another name":            {func(_ *checkout, g github) { g.jobs("21", "check", "arm64", "race (agent)", "race (web-1) not") }, `"race (web-1)" was not green`},
 		"a VM job was left out":            {func(_ *checkout, g github) { g.jobs("22", "base", "test (1)", "result: skipped") }, "a job was not green"},
 		"no VM job":                        {func(_ *checkout, g github) { g.jobs("22") }, "a job was not green"},
 		"another computer for the VMs": {func(_ *checkout, g github) {
@@ -163,6 +168,30 @@ func TestReleaseStopsUnlessGitHubHasTestedTheCommit(t *testing.T) {
 				t.Errorf("it went on:\n%s", log)
 			}
 		})
+	}
+}
+
+// The names of the jobs are written in github-tests.sh, and those of the race tests come from the Makefile.
+func TestTheJobsThatAReleaseWantsAreInCI(t *testing.T) {
+	data, err := os.ReadFile("../.github/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var w workflow
+	if err := yaml.Unmarshal(data, &w); err != nil {
+		t.Fatal(err)
+	}
+	script, err := os.ReadFile("github-tests.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`for name in ([a-z0-9 ]+) \$\(sed`).FindStringSubmatch(string(script))
+	if m == nil {
+		t.Fatal("the script names the jobs in another way")
+	}
+	// The daily run has the other one.
+	if got, want := slices.Sorted(slices.Values(append(strings.Fields(m[1]), "race", "vulncheck"))), slices.Sorted(maps.Keys(w.Jobs)); !slices.Equal(got, want) {
+		t.Errorf("a release wants the jobs %q, and CI has %q", got, want)
 	}
 }
 

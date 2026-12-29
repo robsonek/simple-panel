@@ -106,7 +106,7 @@ type workflowStep struct {
 var (
 	// Those of GitHub itself; the repository allows no others.
 	pinnedAction = regexp.MustCompile(`^actions/[\w./-]+@[0-9a-f]{40}$`)
-	hostedRunner = regexp.MustCompile(`^ubuntu-(latest|\d\d\.\d\d)$`)
+	hostedRunner = regexp.MustCompile(`^ubuntu-(latest|\d\d\.\d\d(-arm)?)$`)
 	usesLine     = regexp.MustCompile(`(?m)^\s*(?:- )?uses: \S+ # v\d+\.\d+\.\d+$`)
 	secret       = regexp.MustCompile(`\bsecrets\b`)
 )
@@ -306,6 +306,7 @@ func TestWorkflowFaultsAreFound(t *testing.T) {
 		"the tag as code":                {`"$GITHUB_REF_NAME"`, "${{ github.ref_name }}", "code"},
 		"a container":                    {"    timeout-minutes: 30\n", "    timeout-minutes: 30\n    container: x\n", "container"},
 		"another computer":               {"ubuntu-24.04", "self-hosted", "runs on"},
+		"another processor":              {"ubuntu-24.04", "ubuntu-24.04-arm", "releaseWorkflow"},
 		"a second job":                   {"jobs:\n", "jobs:\n  other:\n    runs-on: ubuntu-24.04\n    permissions: {}\n", "not the only one"},
 		"files from elsewhere":           {"actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2", "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2", "not built"},
 		"an action of somebody else":     {"actions/attest@", "somebody/attest@", "no action of GitHub"},

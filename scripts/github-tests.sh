@@ -8,7 +8,7 @@
 #
 # Two workflows have to be green for just this commit, no matter in which branch:
 #
-#   ci.yml   "make check" and every part of the race tests, after a push
+#   ci.yml   "make check", "make test" on arm64 and every part of the race tests, after a push
 #   vm.yml   all tests on virtual machines. Somebody can start it with a few of them, and it is green as well, so what
 #            counts is a result for each test in the source
 #
@@ -59,7 +59,7 @@ jobs_of() {
 ci_lacks() {
 	local jobs name
 	jobs=$(jobs_of "$1") || return
-	for name in check $(sed -n 's/^RACE_\([^ ]*\) =.*/\1/p' Makefile | grep -vx all | sed 's/\(.*\)/race.(\1)/'); do
+	for name in check arm64 $(sed -n 's/^RACE_\([^ ]*\) =.*/\1/p' Makefile | grep -vx all | sed 's/\(.*\)/race.(\1)/'); do
 		name=${name/./ }
 		grep -qxF "success hosted $name" <<<"$jobs" || echo "the job \"$name\" was not green on a computer of GitHub"
 	done
@@ -136,6 +136,6 @@ $5"
 	die "$goes still runs after $((most / 60)) hours. Look at it there, and run this again"
 }
 
-green ci.yml '"push"' ci_lacks '"make check" and the race tests' "It does that after each push. If it has failed because of GitHub, repeat what has failed there. If it has not run at all, push the commit to a branch of its own."
+green ci.yml '"push"' ci_lacks '"make check" and the race tests' "It does that after each push, with the race tests and those on arm64. If it has failed because of GitHub, repeat what has failed there. If it has not run at all, push the commit to a branch of its own."
 green vm.yml '"push", "workflow_dispatch"' vm_lacks "all tests on virtual machines" "Start them, which takes about half an hour, and run this again. The commit has to be the last one of a branch, which this makes sure of:
   git push https://github.com/$repo.git $commit:refs/heads/vm/${commit:0:12}"

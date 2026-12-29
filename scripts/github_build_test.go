@@ -163,7 +163,7 @@ done
 	}
 	g.attest()
 	g.tested(head, ciRun, vmRun)
-	g.jobs("21", "check", "race (agent)", "race (web-1)", "vulncheck: skipped")
+	g.jobs("21", "check", "arm64", "race (agent)", "race (web-1)", "vulncheck: skipped")
 	g.jobs("22", "base", "test (1)", "test (2)", "result")
 	g["shares-22/share-1/results-1.txt"], g["shares-22/share-2/results-2.txt"] = "TestA ok 12\n", "TestB ok 34\n"
 	g["shares-22/share-1/upgraded-from-1.txt"], g["shares-22/share-2/upgraded-from-2.txt"] = "1.1.0\n", "1.1.0\n"
