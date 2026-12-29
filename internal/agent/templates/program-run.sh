@@ -8,7 +8,8 @@
 # comes to the first one, and the shell clears it away while it waits.
 #
 # A signal can come while the action for another one runs. After that, the shell has forgotten how the last command has
-# ended, so nothing that a trap calls may ask for that: no "if", "while", "&&", "||", "!" or bare "return". See finish.
+# ended, so nothing that a trap does in this process may ask for that: no "if", "while", "&&", "||", "!" or bare "return". See
+# finish.
 #
 # It needs nothing of the panel, so programs go on after that was removed, and an update of the panel
 # has no reason to restart them.
@@ -37,9 +38,13 @@ say() { printf '%-7s\n' "$1" 2>/dev/null 1<>"$place.state"; }
 # finish asks the command to end, if it runs and was not asked yet. Some programs take a second TERM for "at once".
 #
 # A second signal can come at any moment in here, and does the same in the middle of the first one. dash then goes on
-# with the status from before the first signal, and what was true counts as false. "case" asks for no status, and
-# counts and looks in one step. What has to ask is done by ask, in a process of its own. If a signal ends that before it
-# ignores them, nobody was told, there is no target, and it is tried again.
+# with the status from before the first signal: what was true can count as false, and the other way round. "case" asks
+# for no status, and counts and looks in one step. What has to ask is done by ask, in a process of its own.
+#
+# Without a target, ask has told nobody: a signal has ended it before it ignored them, or there was no room for one more
+# process, for which dash would end this script without "command eval". So it is tried again, but not for ever, because
+# the site could go on ending it. Then the first process of the command is told. If that is a shell, it ends, and rest
+# tells what it has started. Only if the site kills ask between telling and printing is somebody told twice.
 finish() {
 	case $child in
 	?*)
@@ -48,9 +53,15 @@ finish() {
 			say ends
 			for _ in 1 2 3; do
 				case $target in
-				'') target=$(ask 2>/dev/null) ;;
+				'') command eval 'target=$(ask 9>&-)' 2>/dev/null ;;
 				esac
 			done
+			case $target in
+			'')
+				target=$child
+				kill -TERM "$child" 2>/dev/null
+				;;
+			esac
 			;;
 		esac
 		;;
@@ -66,14 +77,12 @@ ask() {
 	echo "$target"
 }
 
-# halt is finish for a pause, under the same rule.
+# halt is finish for a pause, under the same rule. So it looks by itself: the first line says since when it is.
 halt() {
-	case $child:$told in
-	?*:0)
-		case $(paused && echo yes) in
-		yes) finish ;;
-		esac
-		;;
+	since=''
+	read -r since 2>/dev/null <"$place.pause"
+	case $since in
+	?*) finish ;;
 	esac
 }
 

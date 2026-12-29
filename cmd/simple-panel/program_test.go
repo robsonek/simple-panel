@@ -507,35 +507,59 @@ func TestTwoSignalsAtOnceAreOne(t *testing.T) {
 	p.did("begins with one", "ends")
 }
 
+// change replaces what is in the script. Of several, those are changed that are there, and one has to be.
+func change(t *testing.T, script string, replace ...string) string {
+	t.Helper()
+	found := false
+	for i := 0; i < len(replace); i += 2 {
+		switch strings.Count(script, replace[i]) {
+		case 0:
+		case 1:
+			found = true
+			script = strings.Replace(script, replace[i], replace[i+1], 1)
+		default:
+			t.Fatalf("the script has %q more than once", replace[i])
+		}
+	}
+	if !found {
+		t.Fatalf("the script has nothing of %q", replace)
+	}
+	return script
+}
+
 // A second signal in the middle of the first one makes dash forget how the last command has ended. It must come at just that moment,
 // so here the script sends it to itself: after it has found what it was looking for. $$ is the script also in a process of its own.
 func TestASecondSignalInTheMiddleOfTheFirst(t *testing.T) {
-	const again, tells = "kill -TERM $$", "\t\tkill -TERM \"$pid\"\n"
+	const (
+		again = "kill -TERM $$"
+		own   = `"$(exec perl -e 'print getppid')"` // the process that looks
+		looks = "\ttrap '' TERM USR1\n"
+		look  = "\techo look >>\"$HOME/looks\"\n"
+	)
 	for name, tt := range map[string]struct {
-		from, to string
-		held     bool // the command does not become its program before the test lets it
+		change []string
+		held   bool   // the command does not become its program before the test lets it
+		looks  string // how often it has looked for the one to tell, if that matters
 	}{
 		// Otherwise a process of the program gets a signal as well, in the middle of its work.
-		"the program has asked for the signal": {"\ncatches() {\n", "\ncatches() { " + again + "; }\nfirst() { echo child >>\"$HOME/told\"; return 1; }\nunused() {\n", false},
-		// Otherwise nobody tells the program at all.
-		"it was counted": {"\t\t1)\n", "\t\t1)\n" + again + "\n", false},
+		"the program has asked for the signal": {change: []string{"\nfirst() {\n", "\nsecond() {\n",
+			"\ncatches() {\n", "\ncatches() { " + again + "; }\nfirst() { echo child >>\"$HOME/told\"; return 1; }\nunused() {\n"}},
+		// Otherwise nobody tells the program at all. The second and third are ways to ask that are wrong: with a condition, and in two
+		// steps with room for a signal between them.
+		"it was counted": {change: []string{"\t\t1)\n", "\t\t1)\n" + again + "\n",
+			`[ "$told" = 1 ] ||`, `{ [ "$told" = 1 ] && ` + again + `; } ||`,
+			"told=$((told + 1))\n", "told=$((told + 1))\ncase $told in 1) " + again + " ;; esac\n"}},
 		// Otherwise the copy of the script gets the signal, and drops it.
-		"the copy is still there": {`	[ "$its" = "$mine" ] || return 0`, `	{ [ "$its" = "$mine" ] && ` + again + `; } || return 0`, true},
-		// Any process of the site can end the one that looks, before it ignores that.
-		"the look is cut off": {"\ttrap '' TERM USR1\n", "\tif mkdir \"$HOME/once\"; then kill -KILL \"$(exec perl -e 'print getppid')\"; fi\n\ttrap '' TERM USR1\n\t" + again + "\n", false},
+		"the copy is still there": {change: []string{`	[ "$its" = "$mine" ] || return 0`, `	{ [ "$its" = "$mine" ] && ` + again + `; } || return 0`}, held: true},
+		// Any process of the site can end the one that looks, before it ignores that, and not afterwards.
+		"the look is cut off":     {change: []string{looks, look + "\tif mkdir \"$HOME/once\"; then kill -TERM " + own + "; fi\n" + looks}, looks: "look\nlook"},
+		"the look is not cut off": {change: []string{looks, look + looks, "\tsettle\n", "\tkill -TERM " + own + "; kill -USR1 " + own + "\n\tsettle\n"}, looks: "look"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newPausing(t)
-			script := p.read("run")
-			// The definition of "first" that comes later would count.
-			if strings.Contains(tt.to, "\nfirst() {") {
-				script = strings.Replace(script, "\nfirst() {\n", "\nsecond() {\n", 1)
-			}
-			if strings.Count(script, tt.from) != 1 || strings.Count(script, tells) != 1 {
-				t.Fatalf("the script has no %q", tt.from)
-			}
-			script = strings.Replace(script, tells, tells+"\t\techo told >>\"$HOME/told\"\n", 1)
-			script = strings.Replace(script, tt.from, tt.to, 1)
+			const tells = "\t\tkill -TERM \"$pid\"\n"
+			script := change(t, p.read("run"), tells, tells+"\t\techo told >>\"$HOME/told\"\n")
+			script = change(t, script, tt.change...)
 			if tt.held {
 				script = heldBack(t, script)
 			}
@@ -560,6 +584,69 @@ func TestASecondSignalInTheMiddleOfTheFirst(t *testing.T) {
 			}
 			if did := p.read("did"); strings.Count(did, "begins") != strings.Count(did, "ends") {
 				t.Errorf("it did %q", did)
+			}
+			if tt.looks != "" && p.read("looks") != tt.looks {
+				t.Errorf("it has looked %q, want %q", p.read("looks"), tt.looks)
+			}
+		})
+	}
+}
+
+// Nobody has asked for a pause, but the signal for one comes, and a second one while the script looks whether there is one. Both can be
+// from any process of the site. With a condition, what was before the first signal would count: here that all was well, and so that
+// there is a pause.
+func TestTwoSignalsForAPauseThatIsNotThere(t *testing.T) {
+	p := newPausing(t)
+	// The second number is nobody's, so "kill" sends the signal and fails nevertheless, as the look does without a pause.
+	const second = `case $sent in '') sent=1; kill -USR1 $$ 999999999 2>/dev/null ;; *) false ;; esac`
+	p.write("run", change(t, change(t, p.read("run"),
+		`paused() { [ -s "$place.pause" ]; }`, `paused() { [ -s "$place.pause" ] || `+second+`; }`),
+		"\tchild=$!\n", "\tchild=$!\n\t[ -e \"$HOME/first\" ] || { : >\"$HOME/first\"; sleep 0.5; sent=''; kill -USR1 $$; }\n",
+		"\tread -r since 2>/dev/null <\"$place.pause\"\n", "\tread -r since 2>/dev/null <\"$place.pause\" || "+second+"\n"))
+	p.start()
+	p.did("begins with one")
+	p.until("the first signal", func() bool { _, err := os.Stat(filepath.Join(p.root, "first")); return err == nil })
+	time.Sleep(time.Second)
+	if did := p.read("did"); did != "begins with one" {
+		t.Fatalf("the program was told to end without a pause: it did %q", did)
+	}
+	if _, code := p.stop(); code != 0 {
+		t.Errorf("exit code %d", code)
+	}
+	p.did("begins with one", "ends")
+}
+
+// The site has as many processes as it may, so nothing can look for the one to tell. The script must not end for that: with it,
+// the program would be gone in the middle of its work. Root has no such limit.
+func TestASignalWithoutRoomForAnotherProcess(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root may have any number of processes")
+	}
+	if _, err := os.Stat("/bin/dash"); err != nil {
+		t.Skip("another shell tries again and again")
+	}
+	for name, begins := range map[string]func(p *pausing){
+		"a restart": (*pausing).signals,
+		"a pause":   func(p *pausing) { p.write("logs/program-queue.pause", newPause(time.Now(), lasting)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPausing(t)
+			p.write(pausingWork, "")
+			p.write("run", change(t, p.read("run"), "\tsay ends\n", "\tsay ends\n\tulimit -S -p 1\n"))
+			p.start()
+			p.did("begins with one")
+			begins(p)
+			p.until("the signal", func() bool { return p.read("logs/program-queue.state") == "ends" })
+			time.Sleep(200 * time.Millisecond)
+			if len(p.end) != 0 {
+				t.Fatalf("the script has ended with %d, and the program with it", <-p.end)
+			}
+			p.remove(pausingWork)
+			p.did("begins with one", "ends")
+			if name == "a restart" {
+				if code := p.ended(); code != 0 {
+					t.Errorf("exit code %d", code)
+				}
 			}
 		})
 	}
