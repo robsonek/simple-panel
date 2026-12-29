@@ -43,6 +43,8 @@ If the page says that the server does not have all of your ports, or that the la
 
 Each change brings the whole list to the server. So closing a port, or **Apply the rules again**, can bring back another rule that somebody has deleted, changed or limited there with `ufw`. The question names it, and the panel then asks for a code, as it does when you open a port, also if another rule lets the same addresses in at the moment. It also asks if it cannot tell, for example because the server does not answer. If the server has the rules of your list as they are, there is no code.
 
+If you have no code at hand and a port has to be closed at once, do it over SSH, for example with `sudo ufw delete allow 3000/tcp`. The page then says that the server does not have all of your ports.
+
 If somebody closes a port with `ufw` while a change is still waiting, it stays closed, and the change says so.
 
 ## Ports that are not in your list

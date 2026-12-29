@@ -22,6 +22,7 @@ type firewallPlan struct {
 	List    store.FirewallRules     // before the change
 	Going   []api.FirewallRule      // rules that the job is to delete, whether the server has them or not
 	Wanted  []api.FirewallRule      // the list after the change
+	Adds    *api.FirewallRule       // the rule that is being opened, or nil
 	About   *api.FirewallRule       // what the question is about, or nil
 	spans   map[string][]reach.Span // by the port
 }
@@ -45,7 +46,7 @@ func goingAnyway(list store.FirewallRules) []api.FirewallRule {
 
 // planFirewall works out what a job does that adds one rule to the list or deletes one, or does neither.
 func planFirewall(state api.FirewallStatus, problem error, list store.FirewallRules, adds, deletes *api.FirewallRule) firewallPlan {
-	plan := firewallPlan{Before: state, Problem: problem, List: list, Going: goingAnyway(list), About: adds, spans: map[string][]reach.Span{}}
+	plan := firewallPlan{Before: state, Problem: problem, List: list, Going: goingAnyway(list), Adds: adds, About: adds, spans: map[string][]reach.Span{}}
 	for _, rule := range list.Rules {
 		if deletes == nil || !rule.Same(*deletes) {
 			plan.Wanted = append(plan.Wanted, rule.FirewallRule)
@@ -93,7 +94,8 @@ func (p firewallPlan) kept() []api.FirewallRule {
 		return nil // the question says that whatever is missing comes along
 	}
 	return slices.DeleteFunc(slices.Clone(p.Wanted), func(rule api.FirewallRule) bool {
-		return slices.ContainsFunc(p.Added, rule.Same)
+		// The rule that is being opened can still be there although a job that waits deletes it.
+		return p.Adds != nil && rule.Same(*p.Adds) || slices.ContainsFunc(p.Added, rule.Same)
 	})
 }
 

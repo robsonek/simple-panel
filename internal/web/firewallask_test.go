@@ -629,3 +629,49 @@ func TestWhatOpensAPortNeedsACode(t *testing.T) {
 		t.Errorf("the last rule goes, and nothing can come: %s", question.text())
 	}
 }
+
+// Closing a port, and opening it again before that has happened: the server still has the rule then, and will not have it when the
+// second job runs. He has confirmed with a code that it opens.
+func TestAPortThatIsOpenedAgainWhileItsClosingWaits(t *testing.T) {
+	p := calmFirewall(t)
+	p.answer(p.post(fmt.Sprintf("/firewall/%d/delete", p.rules().Rules[0].ID), firewallVersionField, fmt.Sprint(p.rules().Version())))
+	if res := p.add("port", "3000"); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	var request api.FirewallApply
+	if err := json.Unmarshal(p.rules().Apply.Payload, &request); err != nil {
+		t.Fatal(err)
+	}
+	if len(request.Kept) != 1 || request.Kept[0].Port.String() != "9100" || len(request.Remove) > 0 {
+		t.Errorf("the job must not open %v, and deletes %v", request.Kept, request.Remove)
+	}
+}
+
+// Closing is what somebody does in a hurry. If the server has the list, nothing else about its rules makes that take a code.
+func TestClosingTakesNoCodeWhateverOthersHave(t *testing.T) {
+	for _, others := range [][]string{{"ufw deny in on eth0", "ufw allow 2990:3010/tcp"}, {"ufw deny in on eth0", "ufw allow in on wg0"}, {"ufw deny in on eth0"}, {"ufw allow 2990:3010/tcp"}} {
+		for _, incoming := range []string{"deny", "allow", ""} {
+			p := calmFirewall(t)
+			var rules []api.FirewallEntry
+			for i, text := range others {
+				if rules = append(rules, serverRule(t, text, false)); i == 0 {
+					rules = append(rules, p.state.Rules...)
+				}
+			}
+			p.state.Rules, p.state.Incoming = inOrder(rules...), incoming
+			if question := p.post(fmt.Sprintf("/firewall/%d/delete", p.rules().Rules[0].ID), firewallVersionField, fmt.Sprint(p.rules().Version())); question.inputs().Has(codeField) {
+				t.Errorf("%q, policy %q: %s", others, incoming, question.text())
+			}
+		}
+	}
+}
+
+// Nothing is queued unless its question was confirmed, also if a route forgets to ask.
+func TestAJobOfTheFirewallNeedsItsQuestion(t *testing.T) {
+	p := calmFirewall(t)
+	p.handle("POST /test/apply", p.applyFirewall)
+	jobs := p.jobs()
+	if res := p.post("/test/apply", firewallVersionField, fmt.Sprint(p.rules().Version())); res.StatusCode != http.StatusConflict || p.jobs() != jobs {
+		t.Errorf("%d, %d jobs", res.StatusCode, p.jobs()-jobs)
+	}
+}

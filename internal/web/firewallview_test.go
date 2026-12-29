@@ -749,3 +749,19 @@ func TestTheWarningAboutContainersIsAlwaysThere(t *testing.T) {
 		}
 	}
 }
+
+// One half of a rule, or another rule that only perhaps counts, does not make a port closed.
+func TestARuleOfOthersThatIsClosedInPart(t *testing.T) {
+	p := calmFirewall(t)
+	was := p.state.Rules
+	deny := inOrder(serverRule(t, "ufw deny 6000:6100/tcp", false))[0]
+	p.state.Rules = inOrder(append([]api.FirewallEntry{half(deny, "IPv4"), serverRule(t, "ufw allow 6000:6100/tcp", false)}, was...)...)
+	wantText(t, "closed for IPv4 alone", p.get("/firewall"), "ufw allow 6000:6100/tcp Open Everybody, except whom another rule keeps out")
+	p.state.Rules = inOrder(append([]api.FirewallEntry{serverRule(t, "ufw deny in on wg0 from 203.0.113.0/24", false), serverRule(t, "ufw allow 25/tcp", false)}, was...)...)
+	wantText(t, "perhaps closed for some", p.get("/firewall"), "ufw allow 25/tcp Open Everybody, perhaps except whom another rule keeps out")
+	p.state.Rules, p.state.Incoming = inOrder(append([]api.FirewallEntry{serverRule(t, "ufw deny in on wg0", false), serverRule(t, "ufw allow from 192.0.2.9 to any port 25 proto tcp", false)}, was...)...), "allow"
+	page := p.get("/firewall")
+	if wantText(t, "no policy, and perhaps closed", page, "port 25 proto tcp Not certain"); strings.Contains(page.text(), "port 25 proto tcp Closed") {
+		t.Errorf("%s", page.text())
+	}
+}

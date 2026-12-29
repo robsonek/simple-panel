@@ -52,8 +52,8 @@ type visit struct {
 	asked    bool   // what the settings open on the server, see opensOnServer
 	question string // what somebody has confirmed, or "" if he was asked nothing, see confirms
 
-	needsCode bool               // although the route only asks, see networkChange.Opens and askedAbout
-	kept      []api.FirewallRule // which a job about the firewall must not add, see askedAbout
+	needsCode bool            // although the route only asks, see networkChange.Opens and askedAbout
+	firewall  *firewallAnswer // what a job about the firewall does, see askedAbout
 }
 
 type visitKey struct{}
