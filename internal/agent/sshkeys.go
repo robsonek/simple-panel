@@ -782,7 +782,7 @@ func (a *Agent) repairSSH(ctx context.Context, user string, uid int, p rpc.Progr
 		if keys || err != nil {
 			p("Warning: " + withoutShell(doubt))
 		}
-		return errors.Join(unknown, a.shutOut(ctx, user, func() { a.endRevoked(ctx, user, uid, p) }))
+		return errors.Join(unknown, a.shutOut(ctx, user, uid, func() { a.endRevoked(ctx, user, uid, p) }))
 	}
 	if unknown != nil {
 		return unknown
@@ -842,29 +842,40 @@ func (a *Agent) unsandboxed(uid int) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	pids, err := a.processes(uid)
+	pids, err := a.sshProcesses(uid)
 	if err != nil {
 		return false, err
 	}
-	return slices.ContainsFunc(pids, func(pid string) bool {
-		dir := a.at(filepath.Join("/proc", pid))
-		group, _ := os.ReadFile(filepath.Join(dir, "cgroup"))
-		if !strings.Contains(string(group), "/"+userSlice(uid)+"/") || startOf(filepath.Join(dir, "stat")) > now-startingSession {
-			return false
+	for _, pid := range pids {
+		if startOf(a.at(filepath.Join("/proc", pid, "stat"))) > now-startingSession {
+			continue
 		}
-		if namespace, err := os.Readlink(filepath.Join(dir, "ns/mnt")); err != nil || namespace != host {
-			return false
+		namespace, err := a.linkOfProcess(pid, "ns/mnt")
+		if err != nil {
+			return false, err
 		}
-		program, _ := os.Readlink(filepath.Join(dir, "exe"))
+		if namespace != host { // or it has ended
+			continue
+		}
+		program, err := a.linkOfProcess(pid, "exe")
+		if err != nil {
+			return false, err
+		}
 		switch strings.TrimSuffix(program, " (deleted)") {
 		case bubblewrap: // which waits outside for the end of the session
-			return false
+			continue
 		case sshd.SessionProgram: // which serves files itself if it is told to
-			title, _ := os.ReadFile(filepath.Join(dir, "cmdline"))
-			return strings.Contains(string(title), "internal-sftp")
+			title, err := a.ofProcess(pid, "cmdline")
+			if err != nil {
+				return false, err
+			}
+			if !strings.Contains(title, "internal-sftp") {
+				continue
+			}
 		}
-		return true
-	}), nil
+		return true, nil
+	}
+	return false, nil
 }
 
 // UpdateSSH gives sites that an earlier version of the panel has created what
@@ -911,7 +922,7 @@ func (a *Agent) repairAllSSH(ctx context.Context, accts accounts) error {
 		if unknown = errors.Join(unknown, err); unknown != nil {
 			failed = errors.Join(failed, unknown)
 			if a.sshDoubt(ctx, name) != "" {
-				failed = errors.Join(failed, a.shutOut(ctx, name, func() { a.endRevoked(ctx, name, acct.UID, func(string) {}) }))
+				failed = errors.Join(failed, a.shutOut(ctx, name, acct.UID, func() { a.endRevoked(ctx, name, acct.UID, func(string) {}) }))
 			}
 			continue
 		}
@@ -1102,31 +1113,78 @@ func (a *Agent) uptime() (int64, error) {
 // sshCgroup is that of the service of sshd, or of one for a single connection.
 var sshCgroup = regexp.MustCompile(`/sshd?(@[^/]*)?\.service(/|\n|$)`)
 
+// sshProcesses returns the processes of a site that belong to a session over SSH: those in the slice of the user, and those that
+// stay in the service of sshd, as all do without PAM. One only counts if it runs as the site for good. While sshd looks for a
+// key, it takes the rights of the user for a moment, for everybody who names him.
+func (a *Agent) sshProcesses(uid int) ([]string, error) {
+	pids, err := a.findProcesses(func(status map[string][]string) bool {
+		return len(status["Uid"]) > 0 && status["Uid"][0] == strconv.Itoa(uid)
+	})
+	if err != nil {
+		return nil, err
+	}
+	var sessions []string
+	for _, pid := range pids {
+		group, err := a.ofProcess(pid, "cgroup")
+		if err != nil {
+			return nil, err
+		}
+		if strings.Contains(group, "/"+userSlice(uid)+"/") || sshCgroup.MatchString(group) {
+			sessions = append(sessions, pid)
+		}
+	}
+	return sessions, nil
+}
+
 // sshLogins returns the processes of sshd that began until then for somebody who has
 // named this user, with or without a key, and that are not in the slice of the user. Without
-// PAM, whole sessions are not: they stay in the service of sshd.
+// PAM, whole sessions are not: they stay in the service of sshd. Of those, it returns all processes whenever they began: one
+// that is about to be ended can still start others, and no session that may go on is there, because without PAM nobody gets in.
 func (a *Agent) sshLogins(user string, uid int, until int64) ([]string, error) {
-	groupOf := func(pid string) string {
-		group, _ := os.ReadFile(filepath.Join(a.at("/proc"), pid, "cgroup"))
-		return string(group)
+	outside := func(pid string) (bool, error) {
+		group, err := a.ofProcess(pid, "cgroup")
+		return !strings.Contains(group, "/"+userSlice(uid)+"/"), err
 	}
-	late := func(pid string) bool { return startOf(filepath.Join(a.at("/proc"), pid, "stat")) > until }
-	logins, err := a.findProcesses(func(status map[string][]string) bool {
+	var found []string
+	roots, err := a.findProcesses(func(status map[string][]string) bool {
 		return len(status["Uid"]) > 0 && status["Uid"][0] == "0"
 	})
 	if err != nil {
 		return nil, err
 	}
-	logins = slices.DeleteFunc(logins, func(pid string) bool {
-		dir := a.at(filepath.Join("/proc", pid))
-		title, _ := os.ReadFile(filepath.Join(dir, "cmdline"))
-		program, _ := os.Readlink(filepath.Join(dir, "exe"))
-		return strings.TrimRight(string(title), "\x00") != "sshd-session: "+user+" [priv]" ||
-			strings.TrimSuffix(program, " (deleted)") != sshd.SessionProgram ||
-			strings.Contains(groupOf(pid), "/"+userSlice(uid)+"/") || late(pid)
-	})
-	sessions, err := a.processes(uid)
-	return append(logins, slices.DeleteFunc(sessions, func(pid string) bool { return !sshCgroup.MatchString(groupOf(pid)) || late(pid) })...), err
+	for _, pid := range roots {
+		title, err := a.ofProcess(pid, "cmdline")
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimRight(title, "\x00") != "sshd-session: "+user+" [priv]" || startOf(a.at(filepath.Join("/proc", pid, "stat"))) > until {
+			continue
+		}
+		program, err := a.linkOfProcess(pid, "exe")
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimSuffix(program, " (deleted)") != sshd.SessionProgram {
+			continue
+		}
+		if out, err := outside(pid); err != nil {
+			return nil, err
+		} else if out {
+			found = append(found, pid)
+		}
+	}
+	sessions, err := a.sshProcesses(uid)
+	if err != nil {
+		return nil, err
+	}
+	for _, pid := range sessions {
+		if out, err := outside(pid); err != nil {
+			return nil, err
+		} else if out {
+			found = append(found, pid)
+		}
+	}
+	return found, nil
 }
 
 // startOf returns when a process has begun, see uptime, given its file stat. It is 0
@@ -1143,21 +1201,23 @@ func startOf(stat string) int64 {
 }
 
 // revokeSSHKeys takes the keys of a site that remove names out of the file of sshd and ends
-// the sessions. If that does not get to its end, finishRevocation does the rest.
+// the sessions, also if one is not there any more: somebody can have deleted its line, which ends nothing. If that does not
+// get to its end, finishRevocation does the rest.
 func (a *Agent) revokeSSHKeys(ctx context.Context, user string, uid int, remove []string, p rpc.Progress) error {
 	present, err := a.presentSSHKeys(user)
 	if err != nil {
 		return err
 	}
 	kept := slices.DeleteFunc(slices.Clone(present), func(key presentKey) bool { return slices.Contains(remove, key.ID) })
-	if len(kept) < len(present) {
+	if len(remove) > 0 {
 		p("Ending the SSH sessions of the site, because a key is removed")
 		if err := a.mark(sshSessionsMarker(user), markApply); err != nil {
 			return err
 		}
-		if len(kept) == 0 {
+		switch {
+		case len(kept) == 0:
 			err = a.remove(sshKeysPath(user))
-		} else {
+		case len(kept) < len(present):
 			err = a.writeFile(sshKeysFile(user, uid, nil, kept))
 		}
 		if err != nil {
@@ -1244,7 +1304,10 @@ func (a *Agent) presentSSHKeys(user string) ([]presentKey, error) {
 		present := presentKey{line: line}
 		if key, err := ident.ParseSSHKey(line); err == nil {
 			present.PresentKey = api.PresentKey{ID: key.Fingerprint(), Name: key.Comment()}
-		} else if key, comment, _, _, err := ssh.ParseAuthorizedKey([]byte(line)); err == nil {
+		} else if key, comment, options, _, err := ssh.ParseAuthorizedKey([]byte(line)); err == nil {
+			if slices.ContainsFunc(options, func(option string) bool { return strings.EqualFold(option, "cert-authority") }) {
+				comment += " (an authority, which lets in every key that it has signed)"
+			}
 			present.PresentKey = api.PresentKey{ID: ssh.FingerprintSHA256(key), Name: strings.TrimSpace(comment + " (written by hand)")}
 		} else {
 			present.PresentKey = api.PresentKey{ID: fmt.Sprintf("line %.8x", sha256.Sum256([]byte(line))), Name: "a line that the panel cannot read"}
@@ -1343,7 +1406,7 @@ func (a *Agent) openSSH(ctx context.Context, user string, uid int, keys []api.SS
 	if err := a.ensureSSHServer(ctx, user); err != nil {
 		if doubt := a.sshDoubt(ctx, user); doubt != "" {
 			p("Warning: " + withoutShell(doubt))
-			return errors.Join(err, a.shutOut(ctx, user, func() { a.endRevoked(ctx, user, uid, p) }))
+			return errors.Join(err, a.shutOut(ctx, user, uid, func() { a.endRevoked(ctx, user, uid, p) }))
 		}
 		return err
 	}
@@ -1445,14 +1508,61 @@ func (a *Agent) sshKeysStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 		return status, err
 	}
 	keys, err := a.presentSSHKeys(spec.User.String())
-	if err != nil || len(keys) == 0 {
+	if err != nil {
 		return status, err
 	}
 	for _, key := range keys {
 		status.Keys = append(status.Keys, key.PresentKey)
 	}
-	status.Problem, status.Repairable, err = a.sshProblem(ctx, spec.User.String(), uid)
+	left, err := a.sshLeft(spec.User.String(), uid, len(keys) > 0)
+	if err != nil {
+		return status, err
+	}
+	if len(keys) == 0 {
+		status.Problem, err = a.sshStillOpen(ctx, spec.User.String())
+	} else {
+		status.Problem, status.Repairable, err = a.sshProblem(ctx, spec.User.String(), uid)
+	}
+	if left != "" { // both count: nothing else says that somebody may be in right now
+		if status.Repairable = true; status.Problem != "" {
+			left += " " + capital(status.Problem)
+		}
+		status.Problem = left
+	}
+	status.Closed = err == nil && len(keys) == 0 && status.Problem == ""
 	return status, err
+}
+
+// sshLeft says why somebody may be in a site whose key is gone, or returns "". To apply the keys again ends that.
+func (a *Agent) sshLeft(user string, uid int, keys bool) (string, error) {
+	if kind, err := a.unfinished(sshSessionsMarker(user)); err != nil {
+		return "", err
+	} else if kind != "" {
+		return "SSH sessions of a removed key may still be open. Apply the keys again to end them.", nil
+	}
+	if keys {
+		return "", nil // nobody can tell whose a session is
+	}
+	open, err := a.sshProcesses(uid)
+	if err != nil {
+		return "", err
+	}
+	if len(open) > 0 {
+		return "Somebody is still in over SSH, although the site has no key any more. Apply the keys again to end that.", nil
+	}
+	return "", nil
+}
+
+// sshStillOpen says why somebody may get into a site that has no key, or returns "".
+func (a *Agent) sshStillOpen(ctx context.Context, user string) (string, error) {
+	day, err := a.expiryOf(user)
+	if err != nil || a.expired(day) { // so sshd lets nobody in, whatever it has read
+		return "", err
+	}
+	if doubt := a.sshDoubt(ctx, user); doubt != "" {
+		return doubt + ". So it is not certain that nobody can log in to this site over SSH", nil
+	}
+	return "", nil
 }
 
 // sshProblem says why nobody can log in to a site that has keys, or from where

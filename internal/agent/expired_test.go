@@ -134,11 +134,43 @@ func TestSessionsWithoutPAMEnd(t *testing.T) {
 	process(702, "20000", "/usr/bin/dash", "sh x", "/system.slice/system-ssh.slice/ssh@1-2.service", 100)
 	process(703, "20000", "/usr/sbin/php-fpm8.4", "php-fpm: pool "+user, "/sp.slice/sp-fpm-"+user+".service", 100)
 	process(704, "20000", "/usr/bin/bash", "bash", "/sp.slice/sp-cron-"+user+"-1.service", 100)
+	process(706, "20000", "/usr/bin/sleep", "sleep", "/system.slice/ssh.service", 20000)                        // a session that ends has started it
 	process(705, "0", sshd.SessionProgram, "sshd-session: "+user+" [priv]", "/system.slice/ssh.service", 20000) // began later
 	got, err := s.sshLogins(user, 20000, 10000)
 	slices.Sort(got)
-	if want := []string{"700", "701", "702"}; err != nil || !slices.Equal(got, want) {
+	if want := []string{"700", "701", "702", "706"}; err != nil || !slices.Equal(got, want) {
 		t.Errorf("%q, %v, want %q", got, err, want)
+	}
+}
+
+// The owner has closed the account of a site without a key himself, which ends no session. Somebody is in who may have come past
+// the rules for sites, and he has to go like everybody else, once.
+func TestShuttingOutEndsSessionsOfAClosedAccount(t *testing.T) {
+	const stop = systemctl + " stop user-20000.slice"
+	for name, group := range map[string]string{"with PAM": "/user.slice/user-20000.slice/session-1.scope", "without PAM": sshdGroup, "nobody": ""} {
+		s := newSSHServer(t)
+		spec := staticSite(t, "a.test")
+		s.apply(spec)
+		s.setExpiryOf(spec.User.String(), "1")
+		if group != "" {
+			s.process("4242", "20000", "sshd-session: "+spec.User.String(), sshd.SessionProgram, group, 100)
+		}
+		s.before = func(line string) {
+			if len(killed(line)) > 0 || line == stop {
+				os.RemoveAll(s.at("/proc/4242"))
+			}
+		}
+		s.withoutRules()
+		s.reset()
+		s.watchSSH(t.Context())
+		if got := slices.Contains(s.lines(), stop); got != (group != "") || s.has("/proc/4242/status") {
+			t.Errorf("%s: ended %t: %q", name, got, s.lines())
+		}
+		s.reset()
+		s.watchSSH(t.Context())
+		if slices.Contains(s.lines(), stop) {
+			t.Errorf("%s: it goes on for ever", name)
+		}
 	}
 }
 

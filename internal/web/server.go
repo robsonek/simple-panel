@@ -174,7 +174,7 @@ func newServer(d Deps) *server {
 	s.handle("GET /sites/{id}/ssh", s.siteSSHPage)
 	s.handle("POST /sites/{id}/ssh", s.addSSHKey, destructive("Add the SSH key"), prepared(s.prepareNewKey))
 	s.handle("GET /sites/{id}/ssh/wait", s.waitForList, automatic)
-	s.handle("POST /sites/{id}/ssh/apply", s.applySSHKeys)
+	s.handle("POST /sites/{id}/ssh/apply", s.applySSHKeys, asks("Apply the SSH keys again"), prepared(s.prepareSSHKeys))
 	s.handle("POST /sites/{id}/ssh/{key}/delete", s.deleteSSHKey, destructive("Delete the SSH key"), prepared(s.prepareKeyDeletion))
 	s.handle("POST /sites/{id}/ssh/unlisted/delete", s.deleteUnlistedKey, destructive("Delete the SSH key"), prepared(s.prepareUnlistedKeyDeletion))
 	s.handle("GET /sites/{id}/network", s.siteNetworkPage)
