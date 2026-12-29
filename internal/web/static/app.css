@@ -599,6 +599,12 @@ p.question,
 	padding-bottom: 0;
 }
 
+/* Above one of several lists in a section. */
+.rows-title {
+	margin-bottom: 0.5rem;
+	font-size: 0.875rem;
+}
+
 /* Its children: the name, .fact, and what has the button, which can be missing. */
 .row-line {
 	display: grid;

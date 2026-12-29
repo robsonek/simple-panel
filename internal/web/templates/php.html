@@ -82,39 +82,49 @@
     <form method="post" action="/php/remove"><input type="hidden" name="php" value="{{.Version}}"><button class="btn btn-sm">{{text "php.remove"}}<span class="visually-hidden">: {{text "php.version" "version" .Version}}</span></button></form>
     {{- end}}
   </div>
-  {{if and .Extensions (not .Unknown)}}{{template "php-extensions" .}}{{end}}
+  {{if and (or .Present .Missing) (not .Unknown)}}{{template "php-extensions" .}}{{end}}
 </li>
 {{- end}}
 
 {{/* Argument: a list of store.Site. */}}
 {{define "php-sites"}}{{range $i, $site := .}}{{if $i}}, {{end}}<a href="/sites/{{$site.ID}}">{{$site.Spec.Domain}}</a>{{end}}{{end}}
 
-{{/* The extensions of a version, folded. Argument: a phpRow. */}}
+{{/* The extensions of a version, folded: first what it has. Argument: a phpRow. */}}
 {{define "php-extensions" -}}
-{{$version := .Version -}}
 <details class="fold mt-1" id="extensions-{{.Version}}">
-  <summary>{{if .Careful}}{{template "warning-dot"}} {{end}}{{text "php.extensions" "n" .Count}}<span class="visually-hidden">: {{text "php.version" "version" .Version}}</span></summary>
-  <ul class="rows">
-    {{range .Extensions -}}
-    <li>
-      <div class="row-line">
-        <span>{{.Name}}</span>
-        <div class="fact">
-          {{if .There}}{{template "status-label" (args "Label" (text "php.is_there") "Class" "status-secondary")}} {{end}}{{say .For}}{{with .Risk}} {{say .}}{{end}}
-          {{with .Note}}<p class="mb-0 mt-1">{{template "warning-dot"}} {{say .}}</p>{{end}}
-        </div>
-        {{if not .Fixed -}}
-        <form method="post" action="/php/extensions/{{if .There}}remove{{else}}add{{end}}">
-          <input type="hidden" name="php" value="{{$version}}">
-          <input type="hidden" name="extension" value="{{.Name}}">
-          <button class="btn btn-sm">{{if .There}}{{text "php.remove"}}{{else}}{{text "php.add"}}{{end}}<span class="visually-hidden">: {{.Name}}, {{text "php.version" "version" $version}}</span></button>
-        </form>
-        {{- end}}
-      </div>
-    </li>
-    {{end -}}
-  </ul>
-  {{with .Others}}<p class="mb-0 mt-3">{{text "php.others" "names" .}}</p>{{end}}
-  <p class="mb-0 mt-3">{{text "php.more" "help" (docs "php.md#extensions")}}</p>
+  <summary>{{if .Careful}}{{template "warning-dot"}} {{end}}{{say .Summary}}<span class="visually-hidden">: {{text "php.version" "version" .Version}}</span></summary>
+  {{if or .Present .ByOthers .Always}}<h3 class="rows-title">{{text "php.installed"}}</h3>{{end}}
+  {{if .Present}}{{template "php-extension-rows" (args "rows" .Present "version" .Version "fixed" .Fixed)}}{{end}}
+  {{with .ByOthers}}<p class="mb-2">{{text "php.by_others" "names" .}}</p>{{end}}
+  {{with .Always}}<p class="mb-2">{{text "php.come_with_it" "names" .}}</p>{{end}}
+  {{if .Missing}}<h3 class="rows-title mt-4">{{if .Fixed}}{{text "php.not_installed"}}{{else}}{{text "php.can_be_added"}}{{end}}</h3>
+  {{template "php-extension-rows" (args "rows" .Missing "version" .Version "fixed" .Fixed)}}{{end}}
+  <p class="mb-0">{{text "php.more" "help" (docs "php.md#extensions")}}</p>
 </details>
+{{- end}}
+
+{{/* rows: a list of phpExtension. version. fixed: none can be changed now. */}}
+{{define "php-extension-rows" -}}
+{{$version := .version -}}
+{{$fixed := .fixed -}}
+<ul class="rows mb-3">
+  {{range .rows -}}
+  <li>
+    <div class="row-line">
+      <span>{{.Name}}{{if .State.Label}} {{template "status-label" .State}}{{end}}</span>
+      <div class="fact">
+        {{say .For}}{{with .Risk}} {{say .}}{{end}}
+        {{with .Note}}<p class="mb-0 mt-1">{{template "warning-dot"}} {{say .}}</p>{{end}}
+      </div>
+      {{if not $fixed -}}
+      <form method="post" action="/php/extensions/{{if .There}}remove{{else}}add{{end}}">
+        <input type="hidden" name="php" value="{{$version}}">
+        <input type="hidden" name="extension" value="{{.Name}}">
+        <button class="btn btn-sm">{{if .There}}{{text "php.remove"}}{{else}}{{text "php.add"}}{{end}}<span class="visually-hidden">: {{.Name}}, {{text "php.version" "version" $version}}</span></button>
+      </form>
+      {{- end}}
+    </div>
+  </li>
+  {{end -}}
+</ul>
 {{- end}}
