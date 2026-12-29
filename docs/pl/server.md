@@ -129,6 +129,14 @@ Jeśli ukryjesz to zalecenie, pozostanie ukryte, także dla kolejnych witryn, do
 
 Panel zapisuje w tabeli nftables, z czym mogą łączyć się witryny na tym serwerze. Na serwerze, którego system nie zna takich reguł, na przykład w niektórych kontenerach, nie jest to możliwe i nie ma czego naprawiać: ukryj to zalecenie. Wszystkie witryny działają tam jak zwykle, ale [nie można zamknąć sieci żadnej z nich](sites.md#what-a-site-reaches): nowa witryna jest tam otwarta, a jej utworzenie wymaga kodu. Na każdym innym serwerze panel co kilka minut próbuje wczytać je ponownie.
 
+### Hasła przez SSH
+
+```sh
+sudo simple-panel ssh confirm
+```
+
+Dopóki SSH przyjmuje hasła, każdy w internecie może próbować zgadnąć któreś z nich. Zaloguj się swoim kluczem i wykonaj polecenie w tej sesji: od tej chwili SSH przyjmuje tylko klucze. W sesji otwartej w inny sposób polecenie niczego nie zmienia i mówi dlaczego, żeby nie odciąć Ci dostępu. Jeśli potrzebujesz haseł, ukryj to zalecenie. Nic innego przed nimi nie ostrzega i nikt nie dostaje o tym maila.
+
 ### Zegar
 
 ```sh

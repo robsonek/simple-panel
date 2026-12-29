@@ -34,6 +34,8 @@
   "shared_title": "Uma conta tem o mesmo número de um site",
   "shared": "Para o sistema, estas contas são o site: elas podem fazer o que ele pode, e nada mais, e os arquivos dele pertencem a elas. Enquanto for assim, o site não pode ser excluído nem restaurado: {names}. Como alterar isso está na documentação, na página sobre configurações próprias.",
   "and_more": {"one": "{names} e mais {n}", "many": "{names} e mais {n}", "other": "{names} e mais {n}"},
+  "ssh_title": "O SSH aceita senhas",
+  "ssh": "Qualquer pessoa na internet pode tentar adivinar uma. Entre com sua chave e execute o comando ali: a partir de então, o SSH só aceita chaves.",
   "mails_title": "Você não recebe e-mail quando algo dá errado",
   "mails": "Nesse caso, só a visão geral mostra um disco cheio ou um backup que falta. O comando pede os dados de uma caixa de e-mail e envia uma mensagem de teste."
 }

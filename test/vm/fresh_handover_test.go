@@ -46,15 +46,15 @@ func TestSetupFreshAdminHandover(t *testing.T) {
 		if !regexp.MustCompile(`(?m)^permitrootlogin (yes|without-password|prohibit-password)$`).MatchString(conf) {
 			t.Errorf("sshd before the confirmation: %q", regexp.MustCompile(`(?m)^(permitrootlogin|passwordauthentication) .*$`).FindAllString(conf, -1))
 		}
-		if !slices.Contains(keys, "ssh-open") || !strings.Contains(b.get(t, "/sites").body, "sudo simple-panel ssh confirm") {
-			t.Errorf("SSH confirmation missing from the panel or status: %q", keys)
+		if advised, _ := b.advised(t); !slices.Contains(advised, "ssh-passwords") || strings.Contains(b.get(t, "/sites").body, "sudo simple-panel ssh confirm") {
+			t.Errorf("SSH confirmation missing among the recommendations, or a warning on every page: %q", advised)
 		}
 		checkLoginOverSSH(t, key)
 		if said, err := ssh(t, clientIP(3), "admin@"+serverIP, proof{key: key}, "sudo -n simple-panel ssh confirm"); err != nil {
 			t.Fatalf("SSH confirmation from the new administrator's key session: %v\n%s", err, said)
 		}
-		within(t, time.Minute, "the SSH warning clears", func() bool {
-			page := b.get(t, "/sites")
+		within(t, time.Minute, "the recommendation about SSH goes", func() bool {
+			page := b.get(t, "/server")
 			return page.status == 200 && !strings.Contains(page.body, "sudo simple-panel ssh confirm")
 		})
 	} else {
@@ -94,9 +94,9 @@ func TestSetupFreshAdminHandover(t *testing.T) {
 		out, _ := exec.Command("/usr/bin/fail2ban-client", "status").Output()
 		return strings.Contains(string(out), "Jail list:\tsshd\n")
 	})
-	within(t, time.Minute, "only the remote backup remains to set up out of the two warnings", func() bool {
-		keys := asksAsRoot(t).keys()
-		return !slices.Contains(keys, "ssh-open") && slices.Contains(keys, "backup-no-remote")
+	within(t, time.Minute, "only the remote backup remains to set up", func() bool {
+		status := asksAsRoot(t)
+		return slices.Contains(status.keys(), "backup-no-remote") && !slices.Contains(status.recommended(), "ssh-passwords")
 	})
 	if !after && !t.Failed() {
 		write(t, rebootFile, "")

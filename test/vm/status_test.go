@@ -37,6 +37,17 @@ func (a statusAsked) keys() (keys []string) {
 	return keys
 }
 
+// recommended are the keys of the recommendations for the server.
+func (a statusAsked) recommended() (keys []string) {
+	if a.Server == nil {
+		return nil
+	}
+	for _, p := range a.Server.Recommendations {
+		keys = append(keys, p.Key)
+	}
+	return keys
+}
+
 // readStatus reads what a command has printed, whose exit code has to fit.
 func readStatus(t *testing.T, who, out string, code int) statusAsked {
 	t.Helper()
@@ -134,8 +145,8 @@ func TestPackageStatusWithBackups(t *testing.T) {
 	// What a new server still lacks.
 	first := asksAsRoot(t)
 	t.Logf("a new server: exit code %d, %q\n%s", first.code, first.keys(), first.out)
-	if !slices.Contains(first.keys(), "backup-no-remote") || !slices.Contains(first.keys(), "ssh-open") {
-		t.Errorf("a new server: %q", first.keys())
+	if !slices.Contains(first.keys(), "backup-no-remote") || !slices.Contains(first.recommended(), "ssh-passwords") {
+		t.Errorf("a new server: %q, recommended %q", first.keys(), first.recommended())
 	}
 	mustRun(t, s3Setup()...)
 	mustRun(t, "backup", "run")
@@ -268,7 +279,7 @@ func checkStatusTroubles(t *testing.T, b *browser, shop api.SiteSpec, job int64)
 	}{
 		{"a stopped service", systemctl("stop", "fail2ban"), systemctl("start", "fail2ban"), []string{"service-down"}, nil},
 		{"a restart is needed", func() { write(t, "/run/reboot-required", "") }, func() { os.Remove("/run/reboot-required") }, []string{"reboot-needed"}, nil},
-		{"SSH that accepts passwords", func() { sshAccepts(t, "yes") }, func() { sshAccepts(t, "no") }, []string{"ssh-open"}, nil},
+		{"SSH that accepts passwords", func() { sshAccepts(t, "yes") }, func() { sshAccepts(t, "no") }, nil, nil}, // which is only recommended against
 		{"the PHP of the site", systemctl("stop", fpmUnit(shop)+".socket", fpmUnit(shop)+".service"), systemctl("start", fpmUnit(shop)+".socket", fpmUnit(shop)+".service"),
 			[]string{"service-down"}, []string{"service-down", "site-differs"}},
 		{"a pause", func() { asSite(t, shop, programCommand+"stop bot") }, func() { asSite(t, shop, programCommand+"start bot") }, []string{"program-paused"}, []string{"program-paused"}},
