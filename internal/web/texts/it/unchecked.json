@@ -17,7 +17,7 @@
   "services": "i servizi",
   "service": "lo stato del servizio {service}",
   "service_strange": "L’agente dà una risposta che il pannello non conosce.",
-  "old_programs": "quali servizi usano ancora il programma di prima di un aggiornamento",
+  "old_programs": "quali servizi usano ancora la versione precedente a un aggiornamento",
   "nginx": "la configurazione di nginx",
   "network": "le regole su che cosa raggiungono i siti nella rete",
   "network_not_yet": "L’agente si è appena avviato e non le ha ancora controllate.",

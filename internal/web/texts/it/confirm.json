@@ -6,7 +6,7 @@
   "other_language_code_unused": "Il pannello ora usa una lingua diversa da quella della pagina che hai letto. Leggila di nuovo, e poi conferma. Il tuo codice non è stato usato.",
   "passkey_refused": "Il pannello non accetta questa passkey qui. Riprova, oppure inserisci un codice.",
   "wrong_code": "Codice errato. Ogni codice funziona una sola volta, quindi se lo hai appena usato aspettane uno nuovo.",
-  "needs_none": "Qualcosa è cambiato, quindi non serve più una conferma. Torna alla pagina di partenza, e fallo di nuovo.",
+  "needs_none": "Qualcosa è cambiato, quindi non serve più una conferma. Torna alla pagina di partenza e riprova da lì.",
   "do_add_the_ssh_key": "Aggiungi la chiave SSH",
   "do_add_the_cron_job": "Aggiungi il cron job",
   "do_add_the_extension": "Aggiungi l’estensione",

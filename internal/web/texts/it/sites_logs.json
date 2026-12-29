@@ -10,7 +10,7 @@
   "too_long": {"one": "Inserisci al massimo {n} carattere.", "many": "Inserisci al massimo {n} caratteri.", "other": "Inserisci al massimo {n} caratteri."},
   "how_many": "Righe",
   "refresh": "Aggiorna",
-  "older": "La riga più nuova è l’ultima. Dei file più vecchi, qui la ricerca riguarda solo il più nuovo. Sono tutti in `{dir}`, per l’utente di questo sito tramite [SFTP](ssh).",
+  "older": "La riga più recente è l’ultima. Dei file più vecchi, qui la ricerca riguarda solo il più recente. Sono tutti in `{dir}`, per l’utente di questo sito tramite [SFTP](ssh).",
   "refreshes": "Aggiorna ogni 5 secondi",
   "text_of_log": "Testo del log",
   "job": "Cron job {number}",

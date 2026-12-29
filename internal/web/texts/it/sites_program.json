@@ -7,7 +7,7 @@
   "differs_form": "Le impostazioni qui sotto sono quelle del server, e salvando le mantieni. **Applica di nuovo tutti i programmi** riporta quelle del pannello.",
   "restart": "Riavvia",
   "output": "Output",
-  "output_file": "La riga più nuova è l’ultima. Il server conserva gli ultimi 10-20 MB in `{file}`. L’utente di questo sito può leggerlo tramite [SFTP](ssh).",
+  "output_file": "La riga più recente è l’ultima. Il server conserva gli ultimi 10-20 MB in `{file}`. L’utente di questo sito può leggerlo tramite [SFTP](ssh).",
   "output_unknown": "Non è stato possibile leggerlo.",
   "output_none": "Non ce n’è, perché il server non ha questo programma.",
   "change": "Modifica",

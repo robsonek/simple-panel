@@ -16,7 +16,7 @@
   "only_ascii": "i caratteri di controllo e quelli non ASCII non sono ammessi",
   "five_fields": "usa cinque campi, oppure @hourly, @daily, @weekly o @monthly",
   "field_of_schedule": "il campo {field} non è un numero, un intervallo o un passo valido",
-  "empty": "non contiene nulla",
+  "empty": "il campo è vuoto",
   "many_bytes": {"one": "supera {n} byte; metti i comandi più lunghi in uno script del sito", "many": "supera {n} byte; metti i comandi più lunghi in uno script del sito", "other": "supera {n} byte; metti i comandi più lunghi in uno script del sito"},
   "one_line": "usa una sola riga senza tabulazioni o altri caratteri di controllo",
   "database_letters": {"one": "usa al massimo {n} lettera minuscola, cifra o _, iniziando con una lettera", "many": "usa al massimo {n} lettere minuscole, cifre o _, iniziando con una lettera", "other": "usa al massimo {n} lettere minuscole, cifre o _, iniziando con una lettera"},
@@ -64,7 +64,7 @@
   "no_password_in_target": "Destinazione del proxy non valida: i nomi utente e le password non sono ammessi.",
   "many_redirects": {"one": "Un sito può avere al massimo {n} reindirizzamento.", "many": "Un sito può avere al massimo {n} reindirizzamenti.", "other": "Un sito può avere al massimo {n} reindirizzamenti."},
   "redirected_twice": "Il percorso {path} è reindirizzato due volte.",
-  "circle": "Così si chiude un cerchio: {paths}.",
+  "circle": "Si crea un ciclo: {paths}.",
   "many_blocked": {"one": "Un sito può bloccare al massimo {n} indirizzo o rete.", "many": "Un sito può bloccare al massimo {n} indirizzi e reti.", "other": "Un sito può bloccare al massimo {n} indirizzi e reti."},
   "given_twice": "Questa voce è indicata due volte: {what}.",
   "covers_all": "Insieme, queste voci comprendono tutti gli indirizzi {kind}, quindi nessuno che ne abbia uno potrebbe aprire il sito.",
@@ -92,7 +92,7 @@
   "many_exceptions": {"one": "La rete di un sito può avere al massimo {n} eccezione.", "many": "La rete di un sito può avere al massimo {n} eccezioni.", "other": "La rete di un sito può avere al massimo {n} eccezioni."},
   "port_twice": "La porta {port} di questo server è indicata due volte.",
   "itself": "L’indirizzo {network} è questo stesso server: consenti invece una porta di questo server.",
-  "metadata": "{network} non può essere consentito: a questi indirizzi i servizi cloud forniscono i segreti del server.",
+  "metadata": "Non puoi consentire {network}: a questi indirizzi i servizi cloud forniscono i segreti del server.",
   "azure": "L’indirizzo {address} non può essere consentito: lì Azure dice a questo server che cosa fare. A questo indirizzo un sito raggiunge solo il server DNS.",
   "not_private": "{network} non fa parte di una rete privata, come 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 o fc00::/7. Quello che si trova in internet, un sito lo raggiunge senza eccezioni."
 }

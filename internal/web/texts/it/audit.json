@@ -3,7 +3,7 @@
   "words": "Solo le voci con queste parole",
   "words_hint": "Per esempio un nome, un indirizzo, un sito o un risultato.",
   "search": "Cerca",
-  "caption": "Voci del registro di controllo, dalla più nuova",
+  "caption": "Voci del registro di controllo, dalla più recente",
   "when": "Quando",
   "who": "Chi",
   "what": "Che cosa",
@@ -16,7 +16,7 @@
   "none": "Non ci sono voci.",
   "none_older": "Non ci sono voci più vecchie.",
   "pages": "Pagine del registro di controllo",
-  "newest": "Voci più nuove",
+  "newest": "Voci più recenti",
   "older": "Voci più vecchie",
   "what_is_here": "Le voci rimangono per almeno un anno. Quello che root fa sul server senza un comando del pannello non compare qui."
 }
