@@ -1,6 +1,7 @@
 package texts
 
 import (
+	"io/fs"
 	"slices"
 	"strings"
 	"testing"
@@ -48,5 +49,38 @@ func TestWordsFromBeforeHaveTheirTitle(t *testing.T) {
 	}
 	if got, err := l.Question(Point(Said(""))); err == nil {
 		t.Errorf("no words at all: %+v", got)
+	}
+}
+
+// Somebody else can have chosen the name of a key, so in every language its fingerprint comes before it.
+func TestTheFingerprintComesFirst(t *testing.T) {
+	paths, err := fs.Glob(files, "*/sites_ssh.json")
+	if err != nil || len(paths) == 0 {
+		t.Fatal(paths, err)
+	}
+	found := 0
+	for _, path := range paths {
+		content, err := fs.ReadFile(files, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, err := readFile(content)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, forms := range page {
+			for _, words := range forms {
+				print, named := strings.Index(words, "{fingerprint}"), strings.Index(words, "{name}")
+				if print < 0 || named < 0 {
+					continue
+				}
+				if found++; named < print {
+					t.Errorf("%s: %s has the name before the fingerprint: %s", path, name, words)
+				}
+			}
+		}
+	}
+	if found < 6 { // those of the English file
+		t.Errorf("only %d texts have both", found)
 	}
 }
