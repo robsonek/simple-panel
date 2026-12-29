@@ -26,19 +26,23 @@ import (
 //go:embed templates static
 var files embed.FS
 
-type menuEntry struct{ Path, Label, Section string }
+type menuEntry struct {
+	Path    string
+	Label   texts.Text
+	Section string
+}
 
 // menu lists the pages of the main menu. An entry is also current on the pages
 // below Section.
 var menu = []menuEntry{
-	{"/", "Dashboard", "/ "}, // no page is below it
-	{"/sites", "Sites", "/sites/"},
-	{"/php", "PHP", "/php/"},
-	{"/firewall", "Firewall", "/firewall/"},
-	{"/backups", "Backups", "/backups/"},
-	{"/server", "Server", "/server/"},
-	{"/jobs", "Jobs", "/jobs/"},
-	{"/docs", "Documentation", "/docs/"},
+	{"/", texts.Of("layout.menu_dashboard"), "/ "}, // no page is below it
+	{"/sites", texts.Of("layout.menu_sites"), "/sites/"},
+	{"/php", texts.Of("layout.menu_php"), "/php/"},
+	{"/firewall", texts.Of("layout.menu_firewall"), "/firewall/"},
+	{"/backups", texts.Of("layout.menu_backups"), "/backups/"},
+	{"/server", texts.Of("layout.menu_server"), "/server/"},
+	{"/jobs", texts.Of("layout.menu_jobs"), "/jobs/"},
+	{"/docs", texts.Of("layout.menu_documentation"), "/docs/"},
 }
 
 // page is what the layout gets. Data is for the "content" block of the page.

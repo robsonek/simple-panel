@@ -23,6 +23,9 @@ var authTexts = []struct {
 	{auth.ErrPasskeyKnown, texts.Of("common.passkey_known")},
 	{auth.ErrTooManyPasskeys, texts.Of("common.passkeys_full")},
 	{auth.ErrPasswordLength, texts.Of("common.password_length")},
+	{auth.ErrInvalidLogin, texts.Of("setup.login_rule")},
+	{auth.ErrLoginTaken, texts.Of("setup.login_taken")},
+	{auth.ErrSetupCode, texts.Of("setup.code_wrong")},
 }
 
 // aboutAuth is the text for an error of authTexts. Any other one is shown in its own words, so only errors that are for people
