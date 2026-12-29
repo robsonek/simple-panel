@@ -171,6 +171,9 @@ func (s siteSpace) Notes() (notes []texts.Text) {
 // certain reports whether the number is a whole one, and not too old.
 func (s siteSpace) certain() bool { return s.Last != nil && !s.AtLeast && !s.Overdue && !s.Old }
 
+// whole reports whether the number is certain and all of the site is in it, also what is on another disk.
+func (s siteSpace) whole() bool { return s.certain() && !s.Elsewhere }
+
 // otherSpace is what something else than a site takes.
 type otherSpace struct {
 	api.OtherUse

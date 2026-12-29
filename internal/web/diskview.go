@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
@@ -28,8 +29,23 @@ type diskView struct {
 type diskBar struct {
 	Kind  string // danger or warning
 	Title string
-	Text  texts.Text
-	More  string // the whole text of the warning, folded
+	Text  texts.Text // how much the list below explains, and the way to what makes room
+	More  string     // the whole text of the warning, folded
+
+	// Who fills the disk, as far as that is known. This is never folded: it need not be one of the largest.
+	Grown       []grownOnDisk
+	MoreGrown   int
+	Disable     bool // one of them is a site
+	Open        bool // it is not known yet of all
+	Unsure      []texts.Text
+	MoreUnsure  int
+	BackupsHere bool // on a disk with too little room, those can make some at once
+}
+
+type grownOnDisk struct {
+	Name texts.Text
+	Path string // where the site is turned off, or ""
+	By   texts.Text
 }
 
 // oneDisk is the section of a disk.
@@ -40,8 +56,9 @@ type oneDisk struct {
 
 	Rows     []diskRow
 	More     []diskRow  // the smaller sites, folded
-	Together texts.Text // what these take
-	Doubt    bool       // one of those numbers is not certain
+	Together texts.Text // what these take, or nil if none has a number
+	Missing  int        // so many of them have none
+	Doubt    bool       // one of those that there are is not a whole one
 	Besides  []diskRow  // what is no site
 }
 
@@ -110,16 +127,120 @@ func (d usedDisk) otherRow(other otherSpace) diskRow {
 	return row
 }
 
-// together is what these sites take, and whether one of the numbers is not certain.
-func (d usedDisk) together(sites []siteSpace) (amount texts.Text, doubt bool) {
+// foldRest puts the smaller sites into the line that unfolds.
+func (d *oneDisk) foldRest(sites []siteSpace) {
 	var all api.Amount
 	atLeast := false
 	for _, site := range sites {
+		d.More = append(d.More, d.siteRow(site))
 		all.Bytes, all.Files = all.Bytes+site.Amount.Bytes, all.Files+site.Amount.Files
-		atLeast, doubt = atLeast || site.Last == nil || site.AtLeast, doubt || !site.certain()
+		atLeast = atLeast || site.Last == nil || site.AtLeast
+		if site.Last == nil {
+			d.Missing++
+		} else if !site.whole() {
+			d.Doubt = true
+		}
 	}
-	amount, _ = d.amount(all, atLeast)
-	return amount, doubt
+	if d.Missing < len(sites) {
+		d.Together, _ = d.amount(all, atLeast)
+	}
+}
+
+// inUse is an amount of what the disk runs out of first.
+func (d usedDisk) inUse(n int64) texts.Text {
+	if d.ByFiles {
+		return texts.Of("server_disk.number_of_files", "n", n)
+	}
+	return texts.Verbatim(humanSize(n))
+}
+
+// findRest is where the documentation has the command that shows what is in no number.
+var findRest = sync.OnceValue(func() string {
+	address, err := documentation().Address("server.md#what-takes-space-on-the-disk")
+	if err != nil {
+		panic(err) // a test opens the page
+	}
+	return address
+})
+
+var seeRoom = texts.Of("server_disk.see_room", "room", "#room-title")
+
+// explained says whether the list of a disk names what takes the most, or how much of what is used it leaves open. Whoever
+// has a full disk must not look at the wrong things because the largest one is in no number.
+func (d oneDisk) explained() texts.Text {
+	const room = "#room-title"
+	if !d.Mapped {
+		return seeRoom
+	}
+	used, rest := int64(min(d.Used, 1<<62)), d.Rest
+	if d.ByFiles {
+		used = int64(min(d.Files, 1<<62))
+		rest = used
+		for _, site := range d.Sites {
+			rest -= site.Amount.Files
+		}
+		for _, other := range d.Others {
+			rest -= other.Files
+		}
+		rest = max(0, rest)
+	}
+	switch {
+	case !d.RestAtMost && rest <= used/2:
+		return texts.Of("server_disk.takes_the_most", "room", room)
+	case rest == 0:
+		return texts.Of("server_disk.numbers_in_doubt", "room", room)
+	}
+	return texts.Of("server_disk.not_explained", "rest", d.inUse(rest), "used", d.inUse(used), "find", findRest(), "room", room)
+}
+
+// whoFills adds to a bar what the agent knows about who fills the disk.
+func (h *health) whoFills(bar *diskBar, g *api.Growing) {
+	name := func(name string) texts.Text {
+		if part := partNames[name]; part != nil {
+			return part
+		}
+		return texts.Verbatim(name)
+	}
+	for _, one := range g.By {
+		grown := grownOnDisk{Name: name(one.Name), By: texts.Verbatim(humanSize(one.More))}
+		if g.Files {
+			grown.By = texts.Of("server_disk.number_of_files", "n", one.More)
+		}
+		if partNames[one.Name] == nil {
+			bar.Disable = true
+			if i := slices.IndexFunc(h.Sites, func(site store.Site) bool { return site.Spec.Domain.String() == one.Name }); i >= 0 {
+				grown.Path = fmt.Sprintf("/sites/%d/settings", h.Sites[i].ID)
+			}
+		}
+		bar.Grown = append(bar.Grown, grown)
+	}
+	for _, one := range g.Unsure {
+		bar.Unsure = append(bar.Unsure, name(one))
+	}
+	bar.MoreGrown, bar.MoreUnsure, bar.Open = g.MoreBy, g.MoreUnsure, g.Open > 0 || len(g.OpenOthers) > 0
+}
+
+// barsAbout are the warnings about disks, the dangerous first.
+func (h *health) barsAbout(disks []oneDisk) (bars []diskBar) {
+	for _, w := range h.Warnings {
+		bar := diskBar{Kind: w.Kind, Title: w.Title, More: w.Text, Text: seeRoom}
+		at := slices.IndexFunc(disks, func(d oneDisk) bool { return slices.Contains(w.Names, d.Path) })
+		if at >= 0 {
+			bar.Text = disks[at].explained()
+			bar.BackupsHere = slices.ContainsFunc(disks[at].Others, func(o otherSpace) bool { return o.Name == api.UseBackups && o.Bytes > 0 })
+		}
+		if at >= 0 && h.Usage != nil && w.Key == "disk-growing" {
+			if i := slices.IndexFunc(h.Usage.Disks, func(d api.DiskUse) bool { return slices.Contains(w.Names, d.Path) }); i >= 0 && h.Usage.Disks[i].Growing != nil {
+				g := h.Usage.Disks[i].Growing
+				if h.whoFills(&bar, g); g.Files != disks[at].ByFiles { // the list has the other ones first
+					bar.Text = seeRoom
+				}
+			}
+		}
+		bars = append(bars, bar)
+	}
+	slices.SortStableFunc(bars, func(x, y diskBar) int { return cmp.Compare(x.Kind, y.Kind) }) // danger, then warning
+	return bars
 }
 
 func (s *server) diskPage(w http.ResponseWriter, r *http.Request) error {
@@ -154,31 +275,16 @@ func (s *server) diskPage(w http.ResponseWriter, r *http.Request) error {
 		if h.Server == nil && h.Usage != nil {
 			of.Looked = h.Usage.Looked
 		}
-		for i, site := range disk.Sites {
-			if row := disk.siteRow(site); i < mostOnDisk {
-				of.Rows = append(of.Rows, row)
-			} else {
-				of.More = append(of.More, row)
-			}
+		most := min(len(disk.Sites), mostOnDisk)
+		for _, site := range disk.Sites[:most] {
+			of.Rows = append(of.Rows, disk.siteRow(site))
 		}
-		if len(of.More) > 0 {
-			of.Together, of.Doubt = disk.together(disk.Sites[mostOnDisk:])
-		}
+		of.foldRest(disk.Sites[most:])
 		for _, other := range disk.Others {
 			of.Besides = append(of.Besides, disk.otherRow(other))
 		}
 		view.Disks = append(view.Disks, of)
 	}
-	for _, w := range h.Warnings {
-		bar := diskBar{Kind: w.Kind, Title: w.Title, More: w.Text, Text: texts.Of("server_disk.see_room", "room", "#room-title")}
-		known := func(row diskRow) bool { return row.Known }
-		if slices.ContainsFunc(view.Disks, func(d oneDisk) bool {
-			return slices.Contains(w.Names, d.Path) && (slices.ContainsFunc(d.Rows, known) || slices.ContainsFunc(d.Besides, known))
-		}) {
-			bar.Text = texts.Of("server_disk.takes_the_most", "room", "#room-title")
-		}
-		view.Bars = append(view.Bars, bar)
-	}
-	slices.SortStableFunc(view.Bars, func(x, y diskBar) int { return cmp.Compare(x.Kind, y.Kind) }) // danger, then warning
+	view.Bars = h.barsAbout(view.Disks)
 	return s.render(w, r, http.StatusOK, "server_disk", texts.Of("server_disk.title"), view)
 }
