@@ -17,7 +17,7 @@
   "five_fields": "usa cinco campos, o @hourly, @daily, @weekly o @monthly",
   "field_of_schedule": "el campo {field} no es un número, un rango o un intervalo válido",
   "empty": "no contiene nada",
-  "many_bytes": {"one": "ocupa más de {n} byte; pon los más largos en un script del sitio", "many": "ocupa más de {n} de bytes; pon los más largos en un script del sitio", "other": "ocupa más de {n} bytes; pon los más largos en un script del sitio"},
+  "many_bytes": {"one": "ocupa más de {n} byte; pon los comandos más largos en un script del sitio", "many": "ocupa más de {n} de bytes; pon los comandos más largos en un script del sitio", "other": "ocupa más de {n} bytes; pon los comandos más largos en un script del sitio"},
   "one_line": "usa una sola línea, sin tabuladores ni otros caracteres de control",
   "database_letters": {"one": "usa como máximo {n} letra minúscula, dígito o _, y empieza con una letra", "many": "usa como máximo {n} de letras minúsculas, dígitos o _, y empieza con una letra", "other": "usa como máximo {n} letras minúsculas, dígitos o _, y empieza con una letra"},
   "reserved": "este nombre está reservado por el servidor de bases de datos",
@@ -57,7 +57,7 @@
   "no_options": "no se permiten opciones antes del tipo de clave",
   "unusable_rsa": "no es una clave RSA que se pueda usar",
   "short_rsa": "las claves RSA necesitan al menos 3072 bits; es mejor ssh-ed25519",
-  "kinds_of_keys": "usa una clave pública ssh-ed25519, ECDSA, de una llave de seguridad o RSA",
+  "kinds_of_keys": "usa una clave pública ssh-ed25519, ECDSA, RSA o de una llave de seguridad",
   "space_around": "empieza o termina con un espacio",
   "many_characters": {"one": "tiene más de {n} carácter", "many": "tiene más de {n} de caracteres", "other": "tiene más de {n} caracteres"},
   "one_line_of_text": "usa una sola línea, sin caracteres de control ni de formato",
@@ -92,7 +92,7 @@
   "many_exceptions": {"one": "La red de un sitio puede tener {n} excepción como máximo.", "many": "La red de un sitio puede tener {n} de excepciones como máximo.", "other": "La red de un sitio puede tener {n} excepciones como máximo."},
   "port_twice": "El puerto {port} de este servidor aparece dos veces.",
   "itself": "{network} es este mismo servidor: permite en su lugar un puerto de este servidor.",
-  "metadata": "{network} no se puede permitir: en esas direcciones, las nubes entregan los secretos del servidor.",
+  "metadata": "{network} no se puede permitir: en esas direcciones, los proveedores de nube entregan los secretos del servidor.",
   "azure": "{address} no se puede permitir: allí Azure le dice a este servidor qué hacer. En esta dirección, un sitio solo tiene acceso al servidor de nombres.",
-  "not_private": "{network} no está dentro de una red privada, como 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 o fc00::/7. A lo que está en internet, un sitio llega sin una excepción."
+  "not_private": "{network} no está dentro de una red privada, como 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 o fc00::/7. A lo que está en internet, un sitio llega sin necesidad de una excepción."
 }

@@ -50,7 +50,7 @@
   "sites_disabled": {"one": "{n} desactivado", "many": "{n} desactivados", "other": "{n} desactivados"},
   "this_server": "Este servidor",
   "load_and_disks": "Carga, discos",
-  "load_before": "{load} en 15 minutos",
+  "load_before": "{load} de media en 15 minutos",
   "disk_used": "{percent} de {total} en uso",
   "firewall": "Firewall",
   "firewall_look": "{state}, pero [no todo está como de costumbre](firewall)",

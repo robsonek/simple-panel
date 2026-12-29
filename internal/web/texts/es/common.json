@@ -23,7 +23,7 @@
   "kind_static": "Archivos estáticos",
   "new_password": "Contraseña nueva",
   "nothing_sent": "El panel no puede comunicarse con su agente, así que no se cambió nada. Vuelve a intentarlo en un momento.",
-  "passkey_counts": "Esta llave de acceso se rechazó porque lleva la cuenta de sus firmas y esa cuenta no ha aumentado. Alguien podría tener una copia. Quítala en la página Cuenta y añade otra.",
+  "passkey_counts": "Esta llave de acceso se rechazó porque lleva un contador de sus firmas y ese contador no ha aumentado. Alguien podría tener una copia. Quítala en la página Cuenta y añade otra.",
   "passkey_expired": "Tardó demasiado o se envió dos veces. Vuelve a intentarlo.",
   "passkey_format": "El navegador no envió una llave de acceso que el panel pueda usar.",
   "passkey_instead": "O sin código:",

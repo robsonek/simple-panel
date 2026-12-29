@@ -13,7 +13,7 @@
   "what_it_gets": "El sitio recibe un certificado autofirmado, sobre el que advierten los navegadores, y uno de Let's Encrypt automáticamente en cuanto sus registros DNS apunten a este servidor.",
   "closed": "Su red está cerrada: tiene acceso a internet, a sus bases de datos y a los sitios web de este servidor, y lo demás que necesite aquí lo permites en su pestaña Red. [Más sobre esto](more)",
   "closed_proxy": "La aplicación que hay detrás de un proxy inverso no forma parte del sitio, así que esto no la restringe.",
-  "cannot_close": "{why} Por eso, un sitio nuevo está abierto: tiene acceso a todo en este servidor y en sus redes privadas, y lo mismo quien logre entrar en él. Para eso hace falta un código. Si quieres que esté cerrado desde el principio, haz que eso se repare antes. El panel lo intenta de nuevo por sí solo cada pocos minutos, así que después de una reparación espera un momento y vuelve a cargar esta página.",
+  "cannot_close": "{why} Por eso, un sitio nuevo está abierto: tiene acceso a todo en este servidor y en sus redes privadas, igual que quien logre entrar en él. Para eso hace falta un código. Si quieres que esté cerrado desde el principio, haz que eso se repare antes. El panel lo intenta de nuevo por sí solo cada pocos minutos, así que después de una reparación espera un momento y vuelve a cargar esta página.",
   "create": "Crear el sitio",
   "cancel": "Cancelar",
   "there_with_redis": "El servidor ya tiene este sitio, con Redis, que solo pueden tener los sitios con PHP. Elige uno con PHP. Después puedes quitar el Redis y cambiar el tipo.",
