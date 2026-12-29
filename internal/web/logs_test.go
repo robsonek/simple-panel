@@ -195,6 +195,11 @@ func TestLogNotes(t *testing.T) {
 			t.Errorf("%s: %s", query, text)
 		}
 	}
+	p.onServer(func() { p.tail = logText("this one is really there: ␛\n") })
+	if text := p.get(path + "?contains=" + url.QueryEscape("␛")).text(); strings.Contains(text, signs) || !strings.Contains(text, "really there") {
+		t.Errorf("found: %s", text)
+	}
+	p.onServer(func() { p.tail = api.LogTail{AllRead: true} })
 	// A site can make a file of its own unreadable, and an earlier agent does not say whether that is so.
 	p.onServer(func() { p.tail.AllRead = false })
 	for query, not := range map[string]string{"": "The log is empty", "?contains=x": "No line contains this text"} {
