@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -34,9 +35,11 @@ type Service struct {
 	params argonParams
 
 	limiter  *limiter        // of logins
+	browsers *sessionLimiter // of logins from browsers that are known, see KnownBrowser
 	confirms *sessionLimiter // of Reauth, ConfirmWithPasskey, ChangePassword and BeginPasskeyCreation
 
-	challenges challenges // for passkeys, see BeginPasskeyLogin
+	questions  *questions // for passkeys at the sign-in, see BeginPasskeyLogin
+	challenges challenges // for those of a session
 	creating   sync.Mutex // held while a passkey is stored
 
 	// dummy is checked in place of an account that does not exist, which makes
@@ -59,11 +62,19 @@ func NewWeak(db *store.Store, now func() time.Time, random io.Reader) *Service {
 func newService(db *store.Store, now func() time.Time, random io.Reader, params argonParams) *Service {
 	return &Service{
 		store: db, now: now, random: random, params: params,
-		limiter: newLimiter(maxTracked), confirms: newSessionLimiter(),
+		limiter: newLimiter(maxTracked), browsers: newSessionLimiter(), confirms: newSessionLimiter(),
+		questions: newQuestions(),
 		dummy: store.User{
 			PasswordHash: formatHash(params, make([]byte, saltSize), make([]byte, keySize)),
 			TOTPSecret:   make([]byte, totpSecretSize),
 		},
+	}
+}
+
+// FillChallenges leaves no room for another question for a passkey of a session. It is for the tests of
+// other packages only.
+func (s *Service) FillChallenges() {
+	for i := 0; s.challenges.add(challenge{owner: "somebody " + strconv.Itoa(i)}, s.now()); i++ {
 	}
 }
 
@@ -87,7 +98,10 @@ func normalizeLogin(typed string) string {
 // The account is the login as it is stored, also if there is an error, and
 // empty if no such account exists or it could not be looked up. It is for the
 // audit log only: an answer that depends on it tells who has an account.
-func (s *Service) Login(ctx context.Context, login, password, code string, addr netip.Addr) (cookie *http.Cookie, account string, err error) {
+//
+// mark is the KnownMark of the browser. If it is one for this account, the browser has attempts of its
+// own, and is not refused because of those that others have used up.
+func (s *Service) Login(ctx context.Context, login, password, code string, addr netip.Addr, mark string) (cookie *http.Cookie, account string, err error) {
 	login = normalizeLogin(login)
 	u, err := s.store.UserByLogin(ctx, login)
 	if errors.Is(err, store.ErrNotFound) {
@@ -95,22 +109,35 @@ func (s *Service) Login(ctx context.Context, login, password, code string, addr 
 	} else if err != nil {
 		return nil, "", err
 	}
-	cookie, err = s.logIn(ctx, u, login, password, code, addr)
+	cookie, err = s.logIn(ctx, u, login, password, code, addr, mark)
 	return cookie, u.Login, err // the dummy has no login
 }
 
-func (s *Service) logIn(ctx context.Context, u store.User, login, password, code string, addr netip.Addr) (*http.Cookie, error) {
+func (s *Service) logIn(ctx context.Context, u store.User, login, password, code string, addr netip.Addr, mark string) (*http.Cookie, error) {
 	// It would be refused without computing a hash, for any account alike, and
 	// the size of the limiter relies on every counted failure costing one.
 	if len(password) > maxPassword {
 		return nil, ErrInvalidCredentials
 	}
-	if !s.limiter.take(login, addr, s.now()) {
+	browser := s.knownBrowser(u, mark)
+	known := browser != "" && s.browsers.take(browser, s.now())
+	if !known && !s.limiter.take(login, addr, s.now()) {
 		return nil, ErrTooManyAttempts
 	}
-	c, ok, err := s.check(ctx, u, &password, code)
+	check := s.check
+	if !known {
+		check = s.checkStranger
+	}
+	refund := func() {
+		if known {
+			s.browsers.refund(browser)
+		} else {
+			s.limiter.refund(login, addr)
+		}
+	}
+	c, ok, err := check(ctx, u, &password, code)
 	if err != nil {
-		s.limiter.refund(login, addr)
+		refund()
 		return nil, err
 	}
 	if !ok {
@@ -118,8 +145,12 @@ func (s *Service) logIn(ctx context.Context, u store.User, login, password, code
 	}
 	cookie, err := s.startSession(ctx, u, c)
 	if err != nil {
+		if !errors.Is(err, ErrInvalidCredentials) { // the password and the code were right
+			refund()
+		}
 		return nil, err
 	}
+	s.browsers.reset(browser)
 	s.limiter.reset(login, addr)
 	return cookie, nil
 }
@@ -234,6 +265,21 @@ func (s *Service) check(ctx context.Context, u store.User, password *string, cod
 		}
 	}
 	return c, codeOK && passwordOK && u.ID != 0, nil
+}
+
+// strangers has room for one check of a password at a time, so that those who are signed in or known
+// always find one of the hashSlots, however many others try.
+var strangers = make(chan struct{}, 1)
+
+// checkStranger is check for somebody of whom nothing is known.
+func (s *Service) checkStranger(ctx context.Context, u store.User, password *string, code string) (store.Code, bool, error) {
+	select {
+	case strangers <- struct{}{}:
+	case <-ctx.Done():
+		return store.Code{}, false, ctx.Err()
+	}
+	defer func() { <-strangers }()
+	return s.check(ctx, u, password, code)
 }
 
 // matchCode finds out what a typed code is and whether it is valid for u.

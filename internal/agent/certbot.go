@@ -46,28 +46,26 @@ const (
 
 	recordDir = stateDir + "/tls"
 
-	// maxFailures is how many orders of a site may fail within failureWindow. The
-	// limit of Let's Encrypt is 5 for a name.
-	maxFailures   = 3
-	failureWindow = time.Hour
-
-	// maxServerFailures is the same for the whole server, whose sites share an
-	// account. Let's Encrypt allows an account 300 orders in 3 hours. Whoever
-	// controls the web process can create any number of sites.
-	maxServerFailures = 20
-
 	refusedFor = 24 * time.Hour
+
+	// longestRefusal is how long a time that Let's Encrypt has named counts at most.
+	// The longest of its limits is about a week.
+	longestRefusal = 8 * 24 * time.Hour
 )
 
 // certificateRecord is what the agent remembers about the orders for a site or
-// the panel. It has to survive a restart, or that would start the count again.
+// the panel. It has to survive a restart, or the orders of the agent would come
+// as fast again as after the first failure.
 type certificateRecord struct {
 	Checked time.Time
 	Names   []nameCheck // as they were then
 
-	Attempts []time.Time // orders that failed, or whose end nobody has seen
-	Failures int         // in a row
-	Error    string      // of the last order, "" if it did not fail
+	// What follows is about the last order, if it failed or if nobody has seen its end.
+	Tried    time.Time
+	For      []string  // the names that the certificate was to have in the end. Without them, it was for the present ones
+	Failures int       // in a row. Those of orders that somebody asked for are at most one of them
+	Error    string    // "" if it did not fail
+	Until    time.Time // Let's Encrypt refuses orders until then, if it has said so
 
 	// Refused are aliases that made an order fail, and when. The loop leaves them
 	// out for refusedFor, so that the other names get their certificate.
@@ -96,9 +94,13 @@ func (a *Agent) loadRecord(domain ident.Domain) (*certificateRecord, error) {
 		return nil, fmt.Errorf("%s: %w", recordPath(domain), err)
 	}
 	// The clock was wrong then. What it says about the future would block orders for
-	// as long.
+	// as long. Until is by the clock of Let's Encrypt.
 	now := a.now()
-	r.Attempts = slices.DeleteFunc(r.Attempts, now.Before)
+	if now.Before(r.Tried) {
+		r.Tried = time.Time{}
+	} else if r.Tried.IsZero() && r.Failures > 0 {
+		r.Tried = r.Checked // a record from before 0.7 does not say it like this
+	}
 	maps.DeleteFunc(r.Refused, func(_ string, refused refusedName) bool { return now.Before(refused.At) })
 	if now.Before(r.Checked) {
 		r.Checked = time.Time{}
@@ -117,39 +119,20 @@ func (a *Agent) saveRecord(domain ident.Domain, r *certificateRecord) error {
 	return a.writeFile(file{path: recordPath(domain), data: append(data, '\n'), mode: 0o600})
 }
 
-// recent returns the attempts that count for the limits.
-func (r *certificateRecord) recent(now time.Time) []time.Time {
-	return slices.DeleteFunc(slices.Clone(r.Attempts), func(at time.Time) bool { return now.Sub(at) >= failureWindow })
+// succeeded forgets all about the last failure.
+func (r *certificateRecord) succeeded() {
+	r.Tried, r.For, r.Failures, r.Error, r.Until = time.Time{}, nil, 0, "", time.Time{}
 }
 
-// blockedUntil returns when there can be another attempt, or the zero time if
-// there can be one now.
-func blockedUntil(attempts []time.Time, limit int) time.Time {
-	if len(attempts) < limit {
-		return time.Time{}
-	}
-	return attempts[len(attempts)-limit].Add(failureWindow)
+// isFor reports whether the last failure is about these names. A save that changes them orders anyway. This is for the
+// loop, if that order had to wait for the DNS or for certbot.
+func (r *certificateRecord) isFor(names []string) bool {
+	return len(r.For) == 0 || sameNames(r.For, names)
 }
 
-// serverAttempts returns the attempts for all sites and the panel that count, the
-// oldest first. The records of deleted sites stay for that long. One that cannot
-// be read only stops the orders of its own site.
-func (a *Agent) serverAttempts() ([]time.Time, error) {
-	domains, err := a.recordedDomains()
-	if err != nil {
-		return nil, err
-	}
-	var all []time.Time
-	for _, domain := range domains {
-		r, err := a.loadRecord(domain)
-		if err != nil {
-			slog.Error("certificates: the orders of a site do not count for the limit of the server, because its record cannot be read", "domain", domain.String(), "error", err)
-			continue
-		}
-		all = append(all, r.recent(a.now())...)
-	}
-	slices.SortFunc(all, time.Time.Compare)
-	return all, nil
+// sameNames reports whether these are the same names, in any order.
+func sameNames(x, y []string) bool {
+	return slices.Equal(slices.Sorted(slices.Values(x)), slices.Sorted(slices.Values(y)))
 }
 
 // recordedDomains returns the domains that there are records of.
@@ -167,16 +150,22 @@ func (a *Agent) recordedDomains() ([]ident.Domain, error) {
 	return domains, nil
 }
 
-// nextByItself returns when the agent places the next order without being asked:
-// after each failure in a row it waits twice as long, for up to a day. Let's
-// Encrypt stops to serve accounts whose orders fail for weeks.
-func (r *certificateRecord) nextByItself(now time.Time) time.Time {
-	if r.Failures == 0 || len(r.Attempts) == 0 {
+// nextByItself returns when there is the next order for these names without somebody who
+// asks for it: after each failure in a row the agent waits twice as long, for up to a day,
+// and always until the time that Let's Encrypt has named. Let's Encrypt stops to serve
+// accounts whose orders fail for weeks. Other names than those of the last order wait for
+// nothing, and neither does an order that somebody asks for: if Let's Encrypt refuses it,
+// he reads its own answer.
+func (r *certificateRecord) nextByItself(now time.Time, names []string) time.Time {
+	if r.Failures == 0 || !r.isFor(names) {
 		return time.Time{}
 	}
-	next := r.Attempts[len(r.Attempts)-1].Add(min(checkEvery<<min(r.Failures-1, 10), 24*time.Hour))
-	if blocked := blockedUntil(r.recent(now), maxFailures); blocked.After(next) {
-		next = blocked
+	var next time.Time
+	if !r.Tried.IsZero() {
+		next = r.Tried.Add(min(checkEvery<<min(r.Failures-1, 10), 24*time.Hour))
+	}
+	if r.Until.After(next) {
+		next = r.Until
 	}
 	if !next.After(now) {
 		return time.Time{}
@@ -189,6 +178,7 @@ type orderError struct {
 	message string
 	free    bool              // nobody was asked for one, so it does not count
 	names   map[string]string // the reason by name, if some of them are the reason
+	until   time.Time         // see certificateRecord.Until
 }
 
 func (e *orderError) Error() string { return e.message }
@@ -423,7 +413,7 @@ func (a *Agent) ensureRenewalHook(ctx context.Context) error {
 }
 
 // runCertbot orders a certificate for exactly these names. The caller has
-// certbotLock and has looked at the limits.
+// certbotLock.
 func (a *Agent) runCertbot(ctx context.Context, domain ident.Domain, names []string, server, email string, replace bool) error {
 	if ok, err := a.exists(certbot); err != nil {
 		return err
@@ -473,8 +463,7 @@ func (a *Agent) runCertbot(ctx context.Context, domain ident.Domain, names []str
 	case strings.Contains(output, "Another instance of Certbot is already running"):
 		return busy
 	case errors.As(err, &exit):
-		message, names := explainCertbot(output)
-		return &orderError{message: message, names: names}
+		return explainCertbot(output)
 	case errors.Is(err, context.DeadlineExceeded):
 		return &orderError{message: fmt.Sprintf("certbot did not finish within %d minutes", int(orderLimit.Minutes()))}
 	}
@@ -492,15 +481,24 @@ func (a *Agent) toJournal(ctx context.Context, identifier, text string) {
 
 var (
 	challengeFailure = regexp.MustCompile(`(?m)^\s*Domain:\s*(\S+)\s*\n\s*Type:\s*(\S+)\s*\n\s*Detail:\s*(.*)$`)
-	retryAfter       = regexp.MustCompile(`retry after (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC)`)
+
+	// What Let's Encrypt says about its limits is in ratelimits/limiter.go of Boulder, its program, and "Your account" in
+	// wfe2/wfe.go. certbot prints it as it is, on a line of its own and without the type of the error.
+	limitWords = regexp.MustCompile(`(?m)^.*(?:too many (?:certificates|failed authorizations|new orders|new registrations)\b|Your account is temporarily prevented from requesting certificates\b).*$`)
+	retryAfter = regexp.MustCompile(`retry after (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) UTC`)
+
+	// otherWords is any other answer of the ACME server. If certbot has met an error of its own instead, that begins with the
+	// name of a class: "ValueError: ...".
+	otherWords = regexp.MustCompile(`(?m)^An unexpected error occurred:\n(.+)$`)
+	className  = regexp.MustCompile(`^[\w.]+: `)
 )
 
 // explainCertbot turns the output of a failed certbot into a short message. If
 // single names are the reason, it returns what is wrong with each.
-func explainCertbot(output string) (message string, names map[string]string) {
+func explainCertbot(output string) *orderError {
 	var reasons []string
 	failures := challengeFailure.FindAllStringSubmatch(output, -1)
-	names = map[string]string{}
+	names := map[string]string{}
 	for _, m := range failures {
 		name, detail := m[1], strings.TrimSuffix(tail(m[3]), ".")
 		if len(detail) > 300 {
@@ -526,9 +524,36 @@ func explainCertbot(output string) (message string, names map[string]string) {
 		reasons = append(reasons[:3], fmt.Sprintf("There are %d more names with a problem.", more))
 	}
 	if len(reasons) > 0 {
-		return strings.Join(reasons, " "), names
+		return &orderError{message: strings.Join(reasons, " "), names: names}
 	}
-	return explainOutput(output), nil
+	if words := limitWords.FindString(output); words != "" {
+		return refusedByLimit(words)
+	}
+	return &orderError{message: explainOutput(output)}
+}
+
+// refusedByLimit is for what Let's Encrypt says about one of its limits.
+func refusedByLimit(words string) *orderError {
+	refused := &orderError{message: "Let's Encrypt itself refuses this for now"}
+	if m := retryAfter.FindStringSubmatch(words); m != nil {
+		if until, err := time.Parse(time.DateTime, m[1]); err == nil {
+			refused.until = until
+			shown := until.Add(time.Minute - time.Second).Truncate(time.Minute) // never too early
+			refused.message += ", until " + shown.Format("2 Jan 2006, 15:04 UTC")
+		}
+	}
+	refused.message += ". Its words: " + quoted(words)
+	return refused
+}
+
+// quoted makes the words of an ACME server fit into a message. They can end with an address that somebody has to open, so nothing
+// stands behind them.
+func quoted(words string) string {
+	const most = 1500
+	if words = tail(words[:min(len(words), most)]); len(words) >= most {
+		words += "... All of it is in the journal of the server: journalctl -t " + certbotLog
+	}
+	return words
 }
 
 // explainOutput is for failures that are not about single names.
@@ -537,11 +562,8 @@ func explainOutput(output string) string {
 		return slices.ContainsFunc(parts, func(part string) bool { return strings.Contains(output, part) })
 	}
 	switch {
-	case has("too many certificates", "too many failed authorizations", "too many requests", "rateLimited", "too many new orders"):
-		if m := retryAfter.FindStringSubmatch(output); m != nil {
-			return "Let's Encrypt accepts no more orders for these names for now, retry after " + m[1] + "."
-		}
-		return "Let's Encrypt accepts no more orders for now."
+	case has("There were too many requests of a given type"): // what certbot says if the answer has the type alone
+		return "Let's Encrypt itself refuses this for now, and does not say until when."
 	case has("Cannot issue for", "forbidden by policy", "policy forbids", "rejectedIdentifier", "will not issue certificates for"):
 		return "Let's Encrypt does not issue certificates for these names."
 	case has("contact email", "invalidContact", "is not a valid e-mail address", "invalid email"):
@@ -550,6 +572,9 @@ func explainOutput(output string) string {
 		return "This server cannot reach Let's Encrypt."
 	case has("internal error", "down for maintenance", "serverInternal"):
 		return "Let's Encrypt has a problem of its own at the moment."
+	}
+	if m := otherWords.FindStringSubmatch(output); m != nil && !className.MatchString(m[1]) {
+		return "Let's Encrypt says: " + quoted(m[1])
 	}
 	return "certbot failed. What it said is in the journal of the server: journalctl -t " + certbotLog
 }

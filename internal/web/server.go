@@ -374,6 +374,14 @@ func (s *server) serve(rt route, h handler, w http.ResponseWriter, r *http.Reque
 	if !rt.wordless {
 		s.speak(r)
 	}
+	if !rt.public && r.Method == http.MethodPost && r.ContentLength != 0 {
+		// Whoever has a session may have a slow connection. Everybody else has as long as the server gives, see newServer in
+		// cmd/simple-panel.
+		answer := http.NewResponseController(w)
+		if err := errors.Join(answer.SetReadDeadline(time.Now().Add(formTime)), answer.SetWriteDeadline(time.Now().Add(2*formTime))); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			return err
+		}
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, rt.maxBody)
 	if err := parseForm(r); err != nil {
 		return err

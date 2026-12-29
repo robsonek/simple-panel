@@ -4,7 +4,7 @@
   "kind": "Tipo",
   "change": "Cambiar",
   "change_kind": "qué es el sitio",
-  "old_php": "{version} no recibe correcciones de seguridad desde el {day}. Elige una más reciente.",
+  "old_php": "{version} está sin soporte (End of life) desde el {day}. Elige una versión más reciente.",
   "availability": "Disponibilidad",
   "enabled": "El sitio está activado",
   "off_only": "Todavía puedes desactivar el sitio.",

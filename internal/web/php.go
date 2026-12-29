@@ -24,9 +24,10 @@ const soonMonths = 3
 
 const day = 24 * time.Hour
 
-// unsupported reports whether a version gets no security fixes any more.
+// unsupported reports whether PHP itself no longer supports a version. Its package can still get security fixes, which whoever makes
+// it carries over from newer versions.
 func unsupported(v ident.PHPVersion, now time.Time) bool {
-	return !now.Before(v.EOL().Add(day)) // EOL is the last day with fixes
+	return !now.Before(v.EOL().Add(day)) // EOL is the last day with support
 }
 
 // refusedPHP is an answer to a form of the page PHP that cannot be done.
@@ -242,16 +243,16 @@ type tabState struct {
 	Text texts.Text
 }
 
-// phpSupport says until when a version gets security fixes. It has a label if that is over or ends soon.
+// phpSupport says until when PHP supports a version. It has a label if that is over or ends soon.
 func phpSupport(v ident.PHPVersion, now time.Time) tabState {
 	eol := v.EOL()
 	switch {
-	case !now.Before(eol.Add(day)): // EOL is the last day with fixes
+	case !now.Before(eol.Add(day)): // EOL is the last day with support
 		return tabState{statusLabel{texts.Of("sites_php.ended"), "status-red"}, texts.Of("sites_php.ended_why", "day", texts.Day(eol))}
 	case !now.AddDate(0, soonMonths, 0).Before(eol):
 		return tabState{statusLabel{texts.Of("sites_php.ends_soon"), "status-orange"}, texts.Of("sites_php.ends_soon_why", "day", texts.Day(eol))}
 	}
-	return tabState{Text: texts.Of("sites_php.fixes_until", "day", texts.Day(eol))}
+	return tabState{Text: texts.Of("sites_php.support_until", "day", texts.Day(eol))}
 }
 
 // phpFacts is what the panel and the server know about PHP of a site.

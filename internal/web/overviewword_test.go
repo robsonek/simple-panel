@@ -211,7 +211,7 @@ func TestTheOverviewWithoutTheAgent(t *testing.T) {
 		gone(p)
 		wantText(t, name, p.get(sitePath(p.site)+"/server"), "Something is wrong ", "Something is wrong with: PHP and Cron.",
 			"What stands below, the panel knows by itself. Nothing else about this site is known right now.",
-			"PHP Not supported any more It has had no security fixes since 31 Dec 2028.", "Cron Error: Add it: this job failed.")
+			"PHP End of life PHP itself has not supported it since 31 Dec 2028.", "Cron Error: Add it: this job failed.")
 		if rows := p.rows(); len(rows) != 2 {
 			t.Errorf("%s: %q", name, rows)
 		}

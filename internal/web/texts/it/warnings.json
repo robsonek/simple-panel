@@ -204,7 +204,7 @@
   "site_failed": "Il sito {site} richiede attenzione",
   "site_failed_text": "La sua ultima modifica non è riuscita o è stata interrotta, quindi il server potrebbe non avere ciò che mostra il pannello.",
   "old_php": "Il sito {site} usa una vecchia versione di PHP",
-  "old_php_text": "PHP {version} non riceve più correzioni di sicurezza dal giorno {day}. Scegli una versione più recente.",
+  "old_php_text": "PHP {version} è a fine vita (End of life) dal giorno {day}: PHP stesso non lo supporta più. Scegli una versione più recente.",
   "redis_down": "Il Redis {name} non è in funzione",
   "redis_down_text": "Finché è così, manca ciò che il sito vi conserva, e le sue pagine potrebbero mostrare errori.",
   "redis_full": "Il Redis {name} è pieno e non accetta nuovi dati",

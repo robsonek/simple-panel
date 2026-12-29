@@ -44,7 +44,6 @@
   "what_is_on_it": "co na nim jest",
   "restart_server": "Uruchom ponownie serwer",
   "no_restart": "Teraz nie można tu ponownie uruchomić serwera.",
-  "restart_again": "Ponowne uruchomienie serwera będzie tu znów możliwe {time}.",
 
   "services": "Usługi",
   "running": "Działa",
@@ -174,7 +173,6 @@
   "writing_already": "Jakiś plik jest już zapisywany. Spróbuj ponownie, gdy to się zakończy.",
   "no_answer_not_restarted": "{problem} Dlatego serwer nie został uruchomiony ponownie.",
   "has_restarted": "Od otwarcia tej strony serwer uruchomił się ponownie, więc nie zrobiono tego jeszcze raz.",
-  "has_just_started": "Serwer uruchomił się dopiero przed chwilą, więc nie zrobiono tego ponownie. W panelu będzie to znów możliwe {time}. Do tego czasu wykonaj na serwerze: `sudo systemctl reboot`",
   "server_restarting_already": "Serwer już uruchamia się ponownie.",
   "ask_restart_nginx": "To uruchamia ponownie nginx. Przez chwilę wszystkie witryny i ten panel są niedostępne, a trwające pobierania zostają przerwane.",
   "ask_restart_mariadb": "To uruchamia ponownie MariaDB. Wszystkie bazy danych są niedostępne przez kilka sekund, a na obciążonym serwerze dłużej. Do tego czasu witryny, które ich potrzebują, pokazują błędy.",

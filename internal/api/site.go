@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/ident"
 )
@@ -282,6 +283,15 @@ type PHPList struct {
 	Ghostscript bool
 	// GhostscriptKnown is false if the server could not find that out, or if an earlier agent answers.
 	GhostscriptKnown bool
+	// Packages has the package of each version of which something is known, by version: of an installed one that on the server,
+	// and of another one that which would be installed.
+	Packages map[string]PHPPackage
+}
+
+// PHPPackage says how new the package of a version of PHP is.
+type PHPPackage struct {
+	Version string    // such as "8.4.29"
+	Built   time.Time // zero if that is not known
 }
 
 // PHPRef names a PHP version.

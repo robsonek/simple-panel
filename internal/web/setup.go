@@ -42,10 +42,6 @@ func (s *server) setupPage(w http.ResponseWriter, r *http.Request) error {
 func (s *server) setup(w http.ResponseWriter, r *http.Request) error {
 	pending, err := s.Auth.PendingSetup(r.Context(), r.PathValue("token"))
 	if err != nil {
-		if errors.Is(err, auth.ErrSetupToken) {
-			// Not in the audit log, which anybody could fill this way.
-			s.Log.Info("invalid setup link", "address", visitOf(r).addr)
-		}
 		return setupError(err)
 	}
 	form := setupForm{Login: r.PostForm.Get("login")}
@@ -65,6 +61,7 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) error {
 	codes, account, err := s.Auth.RedeemSetupToken(ctx, r.PathValue("token"), form.Login, password, r.PostForm.Get("code"))
 	if err == nil {
 		s.audit(r, actor(account), action, actor(account), resultOK)
+		s.knowBrowser(w, r, account) // or whoever guesses could keep him from his first sign-in
 		return s.render(w, r, http.StatusOK, "recovery", texts.Of("recovery.title"), codes)
 	}
 	fields := map[error]string{

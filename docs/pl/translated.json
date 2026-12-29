@@ -5,17 +5,17 @@
     "links": "access.md#lost-access backups.md backups.md#the-disk-is-full deployment.md installation.md installation.md#two-steps-that-make-the-server-safe laravel.md notifications.md programs.md recovery.md redis.md sites.md#adding-a-site sites.md#if-a-site-does-not-work ssh.md#two-kinds-of-logins wordpress.md"
   },
   "access.md": {
-    "english": "9d39cb3d3a7a3c9def4af38a7fd2aa022dfc0b89",
+    "english": "bf522a59e0314a220ef4e4887dcabcc0fba51ff5",
     "anchors": "signing-in-and-access signing-in authentication-codes new-recovery-codes passkeys a-lost-device a-passkey-that-you-do-not-know your-account lost-access the-keys-of-the-administrator another-emergency-password a-lost-key letting-only-some-addresses-in another-domain-or-e-mail-address commands-on-the-server what-php-reports",
     "links": "#a-lost-device #a-lost-key #a-passkey-that-you-do-not-know #another-domain-or-e-mail-address #letting-only-some-addresses-in #passkeys #what-php-reports backups.md deployment.md#why-the-reload-comes-last notifications.md own-settings.md programs.md recovery.md#after-a-recovery server.md#recommendations status.md"
   },
   "backups.md": {
-    "english": "34c99a77c515fce28ac980d1f79b661966365f22",
+    "english": "b04ded8c39dff96bb4406f1b636930e83f7ae4a9",
     "anchors": "backups what-is-in-a-backup what-is-not-in-a-backup where-backups-are-and-for-how-long what-the-page-backups-says when-a-backup-fails keeping-backups-for-longer when-all-backups-of-a-site-go a-remote-place-on-s3 a-remote-place-over-sftp changing-or-giving-up-the-remote-place if-somebody-takes-the-server-over a-copy-of-the-server restoring-a-site a-site-that-was-deleted removing-backups-by-hand when-something-goes-wrong the-disk-is-full",
     "links": "#removing-backups-by-hand #the-disk-is-full #when-a-backup-fails #when-something-goes-wrong notifications.md programs.md programs.md#pausing-a-program-from-the-site recovery.md recovery.md#reading-a-backup-without-the-panel redis.md#backups-and-restores server.md#going-back-to-an-earlier-version server.md#the-rules-for-the-network sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
   "certificates.md": {
-    "english": "792e27006dd2aad1d56633396fe1e6e5cab3e39e",
+    "english": "d4dadd3d2435d8adb88838b295c18ca8619df2ba",
     "anchors": "certificates getting-a-certificate what-the-tab-says if-no-certificate-comes another-certificate the-kind-of-key the-certificate-of-the-panel",
     "links": "access.md#another-domain-or-e-mail-address"
   },
@@ -65,12 +65,12 @@
     "links": "#accounts-for-people recovery.md#after-a-recovery redis.md security.md#what-a-site-cannot-do server.md#the-numbers-of-accounts sites.md#a-reverse-proxy sites.md#an-application-that-needs-more sites.md#what-a-site-reaches"
   },
   "php-without-sury.md": {
-    "english": "1f8bc18eca275de837ccd7e50377c94fc88a6634",
+    "english": "ef5c63f8b084d64fdd3d885528e64fd69eef2348",
     "anchors": "php-without-sury what-you-need-to-know-before the-change if-php-84-is-not-installed",
     "links": "#if-php-84-is-not-installed recovery.md#reading-a-backup-without-the-panel"
   },
   "php.md": {
-    "english": "5ede38cb8287184c82bd7f18cdcc67579c943c10",
+    "english": "c776ffc2abbdec1fab670f1c19307d56bb3f10a8",
     "anchors": "php changing-the-version-of-a-site limits-of-a-site extensions mails if-php-cannot-be-updated",
     "links": "#extensions logs.md php-without-sury.md programs.md redis.md"
   },
@@ -90,12 +90,12 @@
     "links": "#how-much-memory #if-something-does-not-work laravel.md#a-cache-a-queue-and-sessions-in-redis laravel.md#without-redis-again php.md#limits-of-a-site programs.md server.md#memory-for-redis server.md#updates ssh.md wordpress.md#a-faster-site-with-redis"
   },
   "security.md": {
-    "english": "7dbe62752f5d223f05a31facda6c2d31fd4bcc25",
+    "english": "0893608cc9372ba6d86dcf5f352a2d6603a4a0ac",
     "anchors": "security what-is-up-to-you what-protects-the-server what-a-site-cannot-do its-programs its-redis what-remains if-somebody-has-broken-into-a-site reporting-a-security-problem",
-    "links": "access.md#letting-only-some-addresses-in access.md#passkeys access.md#what-php-reports backups.md#a-remote-place-on-s3 backups.md#if-somebody-takes-the-server-over backups.md#removing-backups-by-hand databases.md#a-lost-password databases.md#other-databases installation.md#two-steps-that-make-the-server-safe installation.md#where-a-package-comes-from notifications.md programs.md recovery.md#one-site-is-broken redis.md server.md#a-disk-that-fills sites.md#closing-the-network sites.md#turning-a-site-off sites.md#what-a-site-reaches"
+    "links": "access.md#letting-only-some-addresses-in access.md#lost-access access.md#passkeys access.md#what-php-reports backups.md#a-remote-place-on-s3 backups.md#if-somebody-takes-the-server-over backups.md#removing-backups-by-hand databases.md#a-lost-password databases.md#other-databases installation.md#two-steps-that-make-the-server-safe installation.md#where-a-package-comes-from notifications.md programs.md recovery.md#one-site-is-broken redis.md server.md#a-disk-that-fills sites.md#closing-the-network sites.md#turning-a-site-off sites.md#what-a-site-reaches"
   },
   "server.md": {
-    "english": "56fa9acd26cb8580d4d8a807f0efcd9eeda6ba21",
+    "english": "3e7d882be62de1f7e3e61371a09e721fe434fde8",
     "anchors": "server-and-updates the-dashboard the-page-of-the-server a-disk-that-fills what-takes-space-on-the-disk jobs restarting-services restarting-the-server recommendations sites-that-reach-everything the-rules-for-the-network the-clock swap the-memory-of-mariadb memory-for-redis the-numbers-of-accounts notifications-by-mail the-time-zone updates going-back-to-an-earlier-version where-packages-come-from files-of-the-panel the-audit-log if-the-panel-does-not-open",
     "links": "#recommendations #sites-that-reach-everything access.md#lost-access backups.md#keeping-backups-for-longer backups.md#the-disk-is-full cron.md deployment.md#why-the-reload-comes-last installation.md#checking-what-you-install notifications.md own-settings.md own-settings.md#accounts-for-people programs.md redis.md sites.md#if-something-is-refused sites.md#turning-a-site-off sites.md#what-a-site-reaches status.md"
   },
@@ -110,7 +110,7 @@
     "links": "access.md#lost-access access.md#the-keys-of-the-administrator databases.md#using-a-database-program-on-your-computer deployment.md#why-the-reload-comes-last programs.md programs.md#pausing-a-program-from-the-site sites.md#what-a-site-reaches"
   },
   "status.md": {
-    "english": "7833946254770a32e62d7218b291d45e3243e83f",
+    "english": "d221bbb227288c607e796832e560902df326e269",
     "anchors": "status-on-the-command-line the-whole-server your-own-site what-a-site-reaches the-exit-code for-other-programs how-large-a-site-is an-account-that-may-only-look nagios-and-what-works-like-it keys-of-problems",
     "links": "#for-other-programs #keys-of-problems notifications.md sites.md#if-something-is-refused sites.md#what-a-site-reaches"
   },

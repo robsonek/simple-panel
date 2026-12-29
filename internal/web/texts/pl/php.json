@@ -22,8 +22,8 @@
   "installing": "Instalowanie",
   "removing": "Usuwanie",
   "changing_extensions": "Zmiana rozszerzeń",
-  "fixes_end": "Poprawki bezpieczeństwa kończą się {day}",
-  "fixes_ended": "Bez poprawek bezpieczeństwa od {day}",
+  "life_ended": "Koniec wsparcia (End of life) od {day}",
+  "package": "{version}, pakiet z {day}",
   "choose_newer": {"one": "Wybierz nowszą wersję na zakładce Ustawienia tej witryny.", "few": "Wybierz nowszą wersję na zakładce Ustawienia każdej z tych witryn.", "many": "Wybierz nowszą wersję na zakładce Ustawienia każdej z tych witryn.", "other": "Wybierz nowszą wersję na zakładce Ustawienia każdej z tych witryn."},
   "no_sites": "Brak witryn",
   "sites": {"one": "{n} witryna", "few": "{n} witryny", "many": "{n} witryn", "other": "{n} witryny"},
@@ -51,7 +51,9 @@
 
   "available": "Dostępne",
   "begins_without": "Nowa wersja nie ma na początku rozszerzeń, które zostały dodane do innej.",
-  "old_versions": {"one": "{n} wersja bez poprawek bezpieczeństwa", "few": "{n} wersje bez poprawek bezpieczeństwa", "many": "{n} wersji bez poprawek bezpieczeństwa", "other": "{n} wersji bez poprawek bezpieczeństwa"},
+  "old_versions": {"one": "{n} wersja po końcu wsparcia (End of life)", "few": "{n} wersje po końcu wsparcia (End of life)", "many": "{n} wersji po końcu wsparcia (End of life)", "other": "{n} wersji po końcu wsparcia (End of life)"},
+  "old_about": "Twórcy PHP już ich nie wspierają. Zainstaluj którąś tylko dla witryny, która nie działa z nowszą wersją.",
+  "old_carried": "Opiekun pakietów wciąż przenosi do nich poprawki bezpieczeństwa z nowszych wersji, ale tego nie obiecuje. Dzień pakietu mówi, kiedy ostatnio go zbudowano.",
 
   "unknown_version": "Panel nie zna tej wersji PHP.",
   "unknown_extension": "Panel nie zna tego rozszerzenia PHP.",

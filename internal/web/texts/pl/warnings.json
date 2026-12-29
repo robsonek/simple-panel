@@ -216,7 +216,7 @@
   "site_failed": "Witryna {site} wymaga uwagi",
   "site_failed_text": "Jej ostatnia zmiana się nie udała albo została przerwana, więc na serwerze może być co innego, niż pokazuje panel.",
   "old_php": "Witryna {site} działa na starej wersji PHP",
-  "old_php_text": "PHP {version} nie dostaje poprawek bezpieczeństwa od {day}. Wybierz nowszą wersję.",
+  "old_php_text": "PHP {version} nie ma wsparcia (End of life) od {day}: twórcy PHP już tej wersji nie wspierają. Wybierz nowszą.",
 
   "redis_down": "Redis {name} nie działa",
   "redis_down_text": "Dopóki tak jest, witryna nie ma dostępu do tego, co w nim trzyma, a jej strony mogą pokazywać błędy.",

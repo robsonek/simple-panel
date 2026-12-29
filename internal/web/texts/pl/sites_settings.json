@@ -4,7 +4,7 @@
   "kind": "Rodzaj",
   "change": "Zmień",
   "change_kind": "czym jest witryna",
-  "old_php": "{version} od {day} nie dostaje poprawek bezpieczeństwa. Wybierz nowszą wersję.",
+  "old_php": "{version} nie ma wsparcia (End of life) od {day}. Wybierz nowszą wersję.",
   "availability": "Dostępność",
   "enabled": "Witryna jest włączona",
   "off_only": "Nadal możesz wyłączyć witrynę.",

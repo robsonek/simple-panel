@@ -17,8 +17,8 @@ import (
 // does all that on the server with "simple-panel backup".
 const (
 	// OpBackupRun takes a BackupRun and starts a backup, which goes on by itself
-	// after the answer. OpBackupList tells what became of it. At most
-	// MaxManualBackups can be started within an hour.
+	// after the answer. OpBackupList tells what became of it. If the same one runs
+	// already, it starts no other.
 	OpBackupRun = "backup.run"
 
 	// OpBackupList takes a BackupQuery and returns a BackupList. It tells what is
@@ -53,9 +53,6 @@ const (
 	BackupBeforeRestore  = "restore"
 	BackupBeforeDeletion = "deletion"
 )
-
-// MaxManualBackups is how many backups can be started within an hour.
-const MaxManualBackups = 4
 
 // BackupHours are the values of BackupSchedule.Hours.
 var BackupHours = []int{1, 6, 12, 24}

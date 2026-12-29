@@ -228,56 +228,16 @@ func TestMariaDBIsNotRestartedDuringOtherWork(t *testing.T) {
 	restart("nothing", "")
 }
 
-// Whoever has got into the panel could otherwise keep all sites down with this alone.
-func TestAServiceIsNotRestartedForEver(t *testing.T) {
+// Whoever looks for an error in his server restarts a service again and again, whatever state it is in.
+func TestAServiceIsRestartedAsOftenAsSomebodyAsks(t *testing.T) {
 	instantChecks(t)
 	s := newServer(t)
-	now := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
-	s.now = func() time.Time { return now }
-	mariadb := api.ServiceRef{Name: api.ServiceMariaDB}
-	s.running[mariadbService], s.running[cronService] = true, true
-	for range maxRestarts {
-		if err := s.restartOf(mariadb); err != nil {
-			t.Fatal(err)
-		}
-		now = now.Add(time.Minute)
-	}
-	restarts := func() int {
-		return len(slices.DeleteFunc(s.lines(), func(line string) bool { return line != systemctl+" restart "+mariadbService }))
-	}
-	wantError(t, s.restartOf(mariadb), rpc.CodeConflict, "11:00 UTC")
-	if n := restarts(); n != maxRestarts {
-		t.Errorf("%d restarts", n)
-	}
-	// Another agent knows it as well, and other services have their own number.
-	another := New(s.Fake)
-	another.root, another.owner, another.now, another.locked = s.root, s.owner, s.now, s.locked
-	if _, err := another.restartService(t.Context(), mariadb, quiet); err == nil {
-		t.Error("after a restart of the agent")
-	}
-	if err := s.restartOf(api.ServiceRef{Name: api.ServiceCron}); err != nil {
-		t.Error(err)
-	}
-	// What does not run can always be started.
-	s.running[mariadbService] = false
-	if err := s.restartOf(mariadb); err != nil {
-		t.Error(err)
-	}
-	for _, state := range []string{"activating auto-restart", "failed failed"} {
-		s.states[mariadbService] = state
-		if err := s.restartOf(mariadb); err != nil {
-			t.Errorf("%s: %v", state, err)
-		}
-	}
-	now = now.Add(time.Hour)
-	if err := s.restartOf(mariadb); err != nil {
-		t.Errorf("an hour later: %v", err)
-	}
-	// A clock that was ahead does not count for ever.
-	now = now.Add(-100 * time.Hour)
-	for range maxRestarts {
-		if err := s.restartOf(mariadb); err != nil {
-			t.Errorf("the clock was set back: %v", err)
+	for _, state := range []string{"active running", "activating auto-restart", "failed failed", "inactive dead"} {
+		for range 25 {
+			s.states[cronService] = state
+			if err := s.restartOf(api.ServiceRef{Name: api.ServiceCron}); err != nil {
+				t.Fatalf("%s: %v", state, err)
+			}
 		}
 	}
 }

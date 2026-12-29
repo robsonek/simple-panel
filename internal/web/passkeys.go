@@ -27,12 +27,9 @@ func askBrowser(w http.ResponseWriter, options []byte) {
 	_, _ = w.Write(options) // unless the visitor has left
 }
 
-// beginPasskeyLogin is a POST, because the panel remembers what it has asked.
+// beginPasskeyLogin is a POST, so that no other site can have a browser ask for it.
 func (s *server) beginPasskeyLogin(w http.ResponseWriter, r *http.Request) error {
-	options, err := s.Auth.BeginPasskeyLogin(placeOf(r), visitOf(r).addr)
-	if errors.Is(err, auth.ErrPasskeysBusy) {
-		return &statusError{http.StatusServiceUnavailable, aboutAuth(err)}
-	}
+	options, err := s.Auth.BeginPasskeyLogin(placeOf(r))
 	if err != nil {
 		return err
 	}
@@ -46,6 +43,7 @@ func (s *server) passkeyLogin(w http.ResponseWriter, r *http.Request) error {
 	if err == nil {
 		s.audit(r, actor(account), "login", actor(account), byPasskey(name))
 		http.SetCookie(w, cookie)
+		s.knowBrowser(w, r, account)
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return nil
 	}
@@ -57,8 +55,6 @@ func (s *server) passkeyLogin(w http.ResponseWriter, r *http.Request) error {
 	case resultInvalid, resultPasskeyCount:
 		s.failedLogins.Printf(LoginFailedFormat, addr)
 		message = texts.Of("login.refused", "reason", message)
-	case resultTooMany:
-		message = texts.Of("login.too_many")
 	}
 	if result != "" {
 		s.audit(r, actor(account), "login", actor(account), result)

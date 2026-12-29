@@ -6,7 +6,8 @@ import (
 	"time"
 )
 
-// phpEOL maps every supported PHP version to the end of its security support.
+// phpEOL maps every supported PHP version to its end of life: the last day on which PHP itself
+// supports it, as https://www.php.net/supported-versions.php says.
 var phpEOL = map[string]time.Time{
 	"7.4": date(2022, time.November, 28),
 	"8.0": date(2023, time.November, 26),
@@ -45,7 +46,7 @@ func PHPVersions() []PHPVersion {
 	return versions
 }
 
-// EOL is the last day of security support, or the zero time for an unset version.
+// EOL is the last day on which PHP itself supports a version, or the zero time for an unset version.
 func (v PHPVersion) EOL() time.Time { return phpEOL[v.version] }
 
 func (v PHPVersion) String() string { return v.version }

@@ -13,12 +13,15 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -35,7 +38,7 @@ const (
 	elsewhere  = "203.0.113.5"
 	floating   = "192.52.193.9" // leads to the server, which does not know it
 
-	pebbleURL = "https://localhost:14000/dir"
+	pebbleURL = "https://localhost:14000/dir" // through limits
 	challtest = "http://127.0.0.1:8055/"
 
 	// refusedName is one that the authority does not issue certificates for.
@@ -82,7 +85,7 @@ func internet(t *testing.T) *x509.CertPool {
 	}
 	both := write("pebble.pem", string(certificate))
 	config := write("pebble.json", fmt.Sprintf(`{"pebble": {
-		"listenAddress": "127.0.0.1:14000", "managementListenAddress": "127.0.0.1:15000",
+		"listenAddress": "127.0.0.1:14001", "managementListenAddress": "127.0.0.1:15000",
 		"certificate": %q, "privateKey": %q, "httpPort": 80, "tlsPort": 443, "keyAlgorithm": "ecdsa",
 		"domainBlocklist": [%q], "retryAfter": {"authz": 1, "order": 1},
 		"profiles": {"default": {"description": "90 days", "validityPeriod": 7776000}}}}`, both, both, refusedName))
@@ -90,7 +93,8 @@ func internet(t *testing.T) *x509.CertPool {
 	eventually(t, "the DNS server answers", func() bool {
 		return tellDNS("add-a", map[string]any{"host": "x.test.", "addresses": []string{elsewhere}}) == nil
 	})
-	eventually(t, "Pebble answers", func() bool { conn, err := net.Dial("tcp", "127.0.0.1:14000"); return err == nil && conn.Close() == nil })
+	eventually(t, "Pebble answers", func() bool { conn, err := net.Dial("tcp", "127.0.0.1:14001"); return err == nil && conn.Close() == nil })
+	limits.serve(t, both)
 
 	// certbot must trust Pebble's own certificate.
 	block, _ := pem.Decode(certificate)
@@ -120,6 +124,42 @@ func internet(t *testing.T) *x509.CertPool {
 		t.Fatalf("no root certificate: %s", root)
 	}
 	return pool
+}
+
+// authorityLimits stands before Pebble, which has no limits, and refuses each new order with these words of Let's Encrypt, if there are
+// any.
+type authorityLimits struct{ words atomic.Pointer[string] }
+
+var limits authorityLimits
+
+// serve takes a file with a certificate and its key.
+func (l *authorityLimits) serve(t *testing.T, both string) {
+	t.Helper()
+	l.words.Store(nil)
+	proxy := &httputil.ReverseProxy{
+		// Pebble makes its addresses of the host that it was asked for, and certbot signs them.
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(&url.URL{Scheme: "https", Host: "127.0.0.1:14001"})
+			r.Out.Host = r.In.Host
+		},
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}},
+	}
+	server := &http.Server{Addr: "127.0.0.1:14000", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if words := l.words.Load(); words != nil && r.URL.Path == "/order-plz" {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_ = json.NewEncoder(w).Encode(map[string]any{"type": "urn:ietf:params:acme:error:rateLimited", "detail": *words, "status": http.StatusTooManyRequests})
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	})}
+	t.Cleanup(func() { server.Close() })
+	go func() {
+		if err := server.ListenAndServeTLS(both, both); err != http.ErrServerClosed {
+			t.Errorf("the server before Pebble: %v", err)
+		}
+	}()
+	eventually(t, "it answers", func() bool { conn, err := net.Dial("tcp", server.Addr); return err == nil && conn.Close() == nil })
 }
 
 // background runs a program until the test ends. Its output is shown if the test
@@ -302,12 +342,42 @@ func TestTLSForSites(t *testing.T) {
 	}
 	output(t, "/usr/sbin/nginx", "-t", "-q", "-c", "/etc/simple-panel/nginx/nginx.conf")
 
-	// The failed orders count for a new site of that name as well.
+	checkLimits(t, &a, spec, roots)
+}
+
+// checkLimits has the authority refuse orders because of one of its limits, as Let's Encrypt does. certbot prints its words, and whoever
+// has asked for the order reads them.
+func checkLimits(t *testing.T, a **agentProcess, spec api.SiteSpec, roots *x509.CertPool) {
+	t.Helper()
+	until := time.Now().Add(3 * time.Hour).UTC().Truncate(time.Second)
+	words := "too many failed authorizations (5) for \"a.test\" in the last 1h0m0s, retry after " + until.Format(time.DateTime) + " UTC: see https://letsencrypt.org/docs/rate-limits/#authorization-failures-per-identifier-per-account"
+	limits.words.Store(&words)
 	spec.Aliases, spec.TLS.Mode = nil, api.TLSLetsEncrypt
 	mustApply(t, spec)
-	if err := order(t, spec); err == nil || !strings.Contains(err.Error(), "3 orders have failed within an hour") {
-		t.Errorf("order for the site that was created again: %v", err)
+	shown := until.Add(time.Minute - time.Second).Truncate(time.Minute).Format("2 Jan 2006, 15:04 UTC")
+	for range 2 {
+		if err := order(t, spec); err == nil || !strings.Contains(err.Error(), "Let's Encrypt itself refuses this for now, until "+shown+". Its words: "+words) {
+			t.Errorf("order: %v", err)
+		}
 	}
+	if state := tlsState(t, spec); !state.Next.Equal(until) || !strings.Contains(state.Error, words) {
+		t.Errorf("%q, next %v, want %v", state.Error, state.Next, until)
+	}
+	paused := "Your account is temporarily prevented from requesting certificates for a.test and possibly others. Please visit: https://portal.example/sfe/v1/unpause?jwt=" + strings.Repeat("ab.cd", 80)
+	limits.words.Store(&paused)
+	if err := order(t, spec); err == nil || !strings.Contains(err.Error(), "Let's Encrypt itself refuses this for now. Its words: "+paused) {
+		t.Errorf("order: %v", err)
+	}
+	unknown := "Service busy; retry later."
+	limits.words.Store(&unknown)
+	if err := order(t, spec); err == nil || !strings.Contains(err.Error(), "Let's Encrypt says: "+unknown) {
+		t.Errorf("order: %v", err)
+	}
+	limits.words.Store(nil)
+	if err := order(t, spec); err != nil {
+		t.Fatalf("order: %v\n%s", err, (*a).logged())
+	}
+	eventually(t, "a browser trusts the site", func() bool { return trusts(roots, "a.test", "443") })
 }
 
 func within(t *testing.T, limit time.Duration, what string, ok func() bool) {
@@ -347,7 +417,7 @@ func checkFloatingAddress(t *testing.T, roots *x509.CertPool) {
 }
 
 // checkFailedOrders has the authority refuse a certificate. The site keeps its
-// own, and after three failures nobody asks again, not even a new agent.
+// own, and each order that somebody asks for is placed, however many have failed.
 func checkFailedOrders(t *testing.T, a **agentProcess, spec api.SiteSpec, roots *x509.CertPool) {
 	t.Helper()
 	before := served(t, "a.test", "443")
@@ -365,10 +435,12 @@ func checkFailedOrders(t *testing.T, a **agentProcess, spec api.SiteSpec, roots 
 	orders := count()
 	(*a).signal(t, syscall.SIGKILL)
 	*a = startAgent(t)
-	if err := order(t, spec); err == nil || !strings.Contains(err.Error(), "3 orders have failed within an hour") {
-		t.Errorf("the fourth order: %v", err)
+	for range 3 {
+		if err := order(t, spec); err == nil || !strings.Contains(err.Error(), "Let's Encrypt") {
+			t.Errorf("one more order: %v", err)
+		}
 	}
-	if n := count(); n != orders {
+	if n := count(); n != orders+3 {
 		t.Errorf("certbot was run %d more times", n-orders)
 	}
 	if !served(t, "a.test", "443").Equal(before) || !trusts(roots, "a.test", "443") {
@@ -777,7 +849,7 @@ func checkNginxUpdate(t *testing.T) {
 		{panel, `(?m)^(limit_\w+_zone) \$client_network `, "$1 $$binary_remote_addr "},
 		{panel, `\bpanel_rate\b`, "panel_requests"},
 		{panel, `\bpanel_visitors\b`, "panel_connections"},
-		{panel, `(?m)^    client_body_buffer_size .*\n`, ""},
+		{panel, `(?m)^    proxy_request_buffering .*\n`, ""},
 	} {
 		present, err := os.ReadFile(edit.path)
 		if err != nil {
@@ -820,7 +892,7 @@ func checkNginxUpdate(t *testing.T) {
 	pid := property(t, "nginx.service", "MainPID")
 	output(t, "/usr/bin/systemctl", "restart", agentUnit)
 	eventually(t, "nginx has the configuration of this version", inFile(conf, "limit_conn_zone $limited_site "))
-	eventually(t, "so has the panel", inFile(panel, "client_body_buffer_size "))
+	eventually(t, "so has the panel", inFile(panel, "proxy_request_buffering "))
 	updated(1)
 	if now := property(t, "nginx.service", "MainPID"); now != pid {
 		t.Errorf("nginx was restarted, not reloaded: %s, then %s", pid, now)

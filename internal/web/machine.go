@@ -206,7 +206,6 @@ type machineView struct {
 	OldUnknown bool
 	Advised    bool       // everything is known that a recommendation could be about
 	Up         texts.Text // for how long the server has been running, or nil
-	Reboot     time.Time  // from when on it can be restarted, if that is not possible yet
 	Pending    *updatesView
 	Jobs       []store.Job
 	Wait       string     // see waitForServer
@@ -245,9 +244,6 @@ func (s *server) renderMachine(w http.ResponseWriter, r *http.Request, status in
 		}
 		if !h.Server.Started.IsZero() {
 			view.Up = uptime(h.Server.Started, s.now())
-		}
-		if at := h.Server.Started.Add(api.RebootAfter); s.now().Before(at) {
-			view.Reboot = at
 		}
 	}
 	ids := url.Values{}
@@ -525,9 +521,6 @@ func (s *server) prepareReboot(w http.ResponseWriter, r *http.Request) (descript
 	}
 	if status.Boot != r.PostForm.Get("boot") {
 		return nil, false, s.renderServer(w, r, http.StatusConflict, texts.Of("server.has_restarted"))
-	}
-	if at := status.Started.Add(api.RebootAfter); s.now().Before(at) {
-		return nil, false, s.renderServer(w, r, http.StatusConflict, texts.Of("server.has_just_started", "time", at))
 	}
 	pending, err := s.Store.PendingJobs(r.Context(), api.OpServerReboot)
 	if err != nil {

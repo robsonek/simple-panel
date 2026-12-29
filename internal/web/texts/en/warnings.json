@@ -216,7 +216,7 @@
   "site_failed": "{site} needs attention",
   "site_failed_text": "Its last change failed or was interrupted, so the server may not have what the panel shows.",
   "old_php": "{site} runs an old PHP",
-  "old_php_text": "PHP {version} has had no security fixes since {day}. Choose a newer version.",
+  "old_php_text": "PHP {version} has been at its end of life since {day}: PHP itself no longer supports it. Choose a newer version.",
 
   "redis_down": "Redis {name} does not run",
   "redis_down_text": "As long as that is so, what the site keeps in it is missing, and its pages may show errors.",

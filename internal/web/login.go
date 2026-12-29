@@ -53,7 +53,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 	defer cancel()
 	typed := r.PostForm.Get("login")
 	addr := visitOf(r).addr
-	cookie, account, err := s.Auth.Login(ctx, typed, r.PostForm.Get("password"), r.PostForm.Get("code"), addr)
+	cookie, account, err := s.Auth.Login(ctx, typed, r.PostForm.Get("password"), r.PostForm.Get("code"), addr, auth.KnownMark(r))
 	if err != nil {
 		status, message, result, ok := refusal(ctx, err, texts.Of("login.wrong"))
 		if !ok {
@@ -73,8 +73,19 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 	}
 	s.audit(r, actor(account), "login", actor(account), resultOK)
 	http.SetCookie(w, cookie)
+	s.knowBrowser(w, r, account)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 	return nil
+}
+
+// knowBrowser gives the browser what Login knows it by, for the next sign-in. Without it that goes on as for everybody.
+func (s *server) knowBrowser(w http.ResponseWriter, r *http.Request, account string) {
+	cookie, err := s.Auth.KnownBrowser(r.Context(), account)
+	if err != nil {
+		s.Log.Error("the browser gets no attempts of its own", "error", err)
+		return
+	}
+	http.SetCookie(w, cookie)
 }
 
 func (s *server) logout(w http.ResponseWriter, r *http.Request) error {

@@ -1,11 +1,11 @@
 {
   "title": "PHP",
   "version": "PHP {version}",
-  "fixes_until": "Correções de segurança até {day}",
+  "support_until": "Suporte de segurança até {day}",
   "ends_soon": "O suporte termina em breve",
-  "ends_soon_why": "Depois de {day}, esta versão não recebe mais correções de segurança. Mude antes para uma versão mais nova.",
-  "ended": "Sem suporte",
-  "ended_why": "Esta versão não recebe correções de segurança desde {day}. Mude para uma versão mais nova.",
+  "ends_soon_why": "Depois de {day}, o próprio PHP não dá mais suporte a esta versão. Mude antes para uma mais nova.",
+  "ended": "Sem suporte (End of life)",
+  "ended_why": "O próprio PHP não dá suporte a esta versão desde {day}. Mude para uma mais nova.",
   "change": "Alterar",
   "change_version": "a versão, na aba Configurações",
 
