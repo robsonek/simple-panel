@@ -41,7 +41,7 @@ var (
 // isUsual reports whether a port is open for whom it should be, and nothing speaks against that.
 func (s statusLabel) isUsual() bool { return s.Class == portOpen.Class }
 
-// toAll reports whether everybody gets in, whatever the rules say.
+// toAll reports whether a port is open beyond what the rule about it says: to everybody, or to all but those.
 func (s statusLabel) toAll() bool { return s.Class == portOpenToAll.Class }
 
 // isFirewallOn reports whether the firewall refuses what no rule is about. Without that the rules close nothing.
