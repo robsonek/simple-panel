@@ -411,7 +411,7 @@ func (s *server) refuseAccessForm(w http.ResponseWriter, r *http.Request, site s
 // storeAccess stores new access settings and starts the job that applies them.
 func (s *server) storeAccess(w http.ResponseWriter, r *http.Request, site store.Site, title string, tab accessTab, password bool, change func(*api.SiteSpec)) error {
 	title += site.Spec.Domain.String()
-	changed, err := s.Store.UpdateSite(r.Context(), site.ID, versionOf(r), change, title, visitOf(r).session.UserID, time.Now())
+	changed, err := s.updateSite(r, site, change, title)
 	if errors.Is(err, store.ErrSiteChanged) {
 		if site, err = s.siteOf(r); err != nil {
 			return err
@@ -509,6 +509,7 @@ func (s *server) newSitePassword(w http.ResponseWriter, r *http.Request) (site s
 		}
 	}
 	if len(tab.PasswordError) > 0 {
+		tab.say(s.passwordOpens(r.Context(), site))
 		return site, tab, "", false, s.renderAccess(w, r, http.StatusUnprocessableEntity, site, nil, tab)
 	}
 	return site, tab, password, true, nil
@@ -521,15 +522,18 @@ func withAccess(spec api.SiteSpec, access api.AccessSpec) api.SiteSpec {
 	return spec
 }
 
+// say has the form for the password show what else it opens, and send that this was read. It needs that each time that it comes
+// back, or whoever has read it already would have to do so again.
+func (tab *accessTab) say(opens []string, description string) {
+	if len(opens) > 0 {
+		tab.PasswordOpens, tab.PasswordRead = opens, questionID(description)
+	}
+}
+
 // passwordOpens says what else the job of a new password opens, and with what the form says that this was read.
 func (s *server) passwordOpens(ctx context.Context, site store.Site) (opens []string, description string) {
 	opens = s.opensBesidesPassword(ctx, site, site.Spec)
 	return opens, strings.Join(append([]string{inQuestion(texts.Of("sites_access.ask_password", "site", site.Spec.Domain))}, opens...), "\n")
-}
-
-// unread reports whether a form that says itself what it does has to say more first, because its job opens something else as well.
-func unread(r *http.Request, opens []string, description string) bool {
-	return len(opens) > 0 && r.PostForm.Get(readField) != questionID(description)
 }
 
 // prepareSitePassword checks everything about a new password except the code. The form itself
@@ -548,9 +552,9 @@ func (s *server) prepareSitePassword(w http.ResponseWriter, r *http.Request) (de
 		askBrowser(w, []byte(`{"ask":true}`))
 		return "", false, nil
 	}
-	tab.PasswordOpens, tab.PasswordRead = opens, questionID(description)
+	tab.say(opens, description)
 	tab.PasswordError["password"] = passwordAgain
-	return "", false, s.renderAccess(w, r, http.StatusConflict, site, texts.Of("sites_access.also_opens"), tab)
+	return "", false, s.renderAccess(w, r, http.StatusConflict, site, texts.Of("common.also_opens"), tab)
 }
 
 // askSitePasswordAgain shows the form again if the code is missing or wrong.
@@ -564,9 +568,7 @@ func (s *server) askSitePasswordAgain(w http.ResponseWriter, r *http.Request, st
 	if r.PostForm.Get("password") != "" {
 		tab.PasswordError = map[string]texts.Text{"password": passwordAgain}
 	}
-	if opens, description := s.passwordOpens(r.Context(), site); len(opens) > 0 {
-		tab.PasswordOpens, tab.PasswordRead = opens, questionID(description)
-	}
+	tab.say(s.passwordOpens(r.Context(), site))
 	return s.renderAccess(w, r, status, site, nil, tab)
 }
 
@@ -584,6 +586,7 @@ func (s *server) setSitePassword(w http.ResponseWriter, r *http.Request) error {
 		auth.Hash = site.Spec.Access.BasicAuth.Hash
 	} else if auth.Hash, err = s.hashSitePassword(r.Context(), password); err != nil {
 		s.Log.Warn("a password of a site was not hashed", "site", site.Spec.Domain.String(), "error", err)
+		tab.say(s.passwordOpens(r.Context(), site))
 		return s.renderAccess(w, r, http.StatusBadGateway, site, texts.Of("sites_access.not_hashed"), tab)
 	}
 	return s.storeAccess(w, r, site, "Set the password of ", tab, true, func(spec *api.SiteSpec) { spec.Access.BasicAuth = &auth })
