@@ -233,7 +233,7 @@ func TestAFormOpensNothingThatTheServerKeepsClosed(t *testing.T) {
 		change func(access *api.AccessSpec)
 		says   string
 	}{
-		"a password":         {func(access *api.AccessSpec) { access.BasicAuth = &api.BasicAuth{User: "eve", Hash: siteHash} }, "Nobody is asked for a password any more. Until now, visitors have to enter one, with the user name eve."},
+		"a password":         {func(access *api.AccessSpec) { access.BasicAuth = &api.BasicAuth{User: "eve", Hash: siteHash} }, "Nobody is asked for a password any more. Until now, visitors had to enter one, with the user name eve."},
 		"only Cloudflare":    {func(access *api.AccessSpec) { access.CloudflareOnly = true }, "Everybody can reach the site directly, past Cloudflare"},
 		"a blocked address":  {func(access *api.AccessSpec) { access.BlockedIPs = blocking("198.51.100.0/24") }, "These are no longer blocked: 198.51.100.0/24."},
 		"without a redirect": {func(access *api.AccessSpec) { access.Redirects = nil }, "Whoever opens /a is sent to /b (301)."},

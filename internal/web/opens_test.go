@@ -352,7 +352,7 @@ func TestTakingASiteOverSaysWhatThatOpens(t *testing.T) {
 		return nil, nil
 	})
 	res := p.post("/sites", "domain", "old.example", "kind", "static")
-	wantText(t, "the question", res, "The server has a site old.example already", "Nobody is asked for a password any more. Until now, visitors have to enter one, with the user name eve.", "enter a new code")
+	wantText(t, "the question", res, "The server has a site old.example already", "Nobody is asked for a password any more. Until now, visitors had to enter one, with the user name eve.", "enter a new code")
 }
 
 // What the server had is forgotten once the site is off. So whoever enables it reads all that it opens, however it came to that.

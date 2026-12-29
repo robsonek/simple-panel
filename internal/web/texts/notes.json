@@ -336,7 +336,7 @@
   "site_blocks.no_settings_name": "{name} is site_blocks.name_taken, name_given_up or name_being_restored. Behind it stands site_blocks.name_take_away, name_let_go or name_wait.",
   "site_blocks.not_taken": "{name} is site_blocks.name_taken, name_given_up or name_being_restored. Behind it stands site_blocks.name_take_away, name_let_go or name_wait.",
   "site_blocks.name_take_away": "Behind site_blocks.no_settings_name or not_taken. {site} is always the other site: nobody may read here that he should delete the one that he looks at.",
-  "site_blocks.name_let_go": "Behind site_blocks.no_settings_name or not_taken. {site} is the other site, which has a change that failed or was interrupted.",
+  "site_blocks.name_let_go": "Behind site_blocks.no_settings_name or not_taken. {site} is the other site. The change that gives the name up can still wait or run, or it failed or was interrupted.",
   "site_blocks.name_wait": "Behind site_blocks.no_settings_name or not_taken: the other site is being restored.",
   "sites_access.public": "Who can open a site, as its state.",
   "sites_access.only_cloudflare": "Who can open a site, as its state.",

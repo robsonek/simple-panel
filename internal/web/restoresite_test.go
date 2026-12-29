@@ -853,7 +853,7 @@ func TestARefusedCreationNamesTheSiteInTheWay(t *testing.T) {
 	}
 	path := sitePath(sites[slices.IndexFunc(sites, func(s store.Site) bool { return s.Job.ID == id })])
 	const why = "The reason: old.example already belongs to the site b.example."
-	wantText(t, "server", p.get(path+"/server"), "The server has this site already, with other settings", why)
+	wantText(t, "server", p.get(path+"/server"), "The server has this site already, with other settings", why+" Take this name away from the site b.example, or delete the site b.example. Then load this page again.")
 	wantText(t, "settings", p.get(path+"/settings"), why)
 	if page := p.get(path); strings.Contains(page.text(), "Try again") {
 		t.Errorf("offers what the agent refuses: %s", page.text())

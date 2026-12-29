@@ -111,7 +111,7 @@
   "ask_remove": "This removes the password of {site} with the user name {user}.",
   "ask_remove_now": "This removes the password of {site}, which visitors have to enter with the user name {user} now.",
   "ask_remove_opens": "Everybody on the internet can open the site then, as far as its other access settings let them.",
-  "opens_password": "Nobody is asked for a password any more. Until now, visitors have to enter one, with the user name {user}.",
+  "opens_password": "Nobody is asked for a password any more. Until now, visitors had to enter one, with the user name {user}.",
   "opens_other_password": "Another user name or password than now lets visitors in, with the user name {user}.",
   "opens_cloudflare": "Everybody can reach the site directly, past Cloudflare and the rules there.",
   "opens_blocked": "These are no longer blocked: {addresses}.",

@@ -851,6 +851,13 @@ p.question,
 	white-space: normal;
 }
 
+/* A table takes the width of a label from its longest word, although there is room beside it. */
+@media (min-width: 992px) {
+	.list-state .status {
+		white-space: nowrap;
+	}
+}
+
 /* As long as it is: a box that scrolls would jump to its top at every refresh. */
 .cron-output {
 	margin: 0.75rem 0 0;
