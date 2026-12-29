@@ -97,17 +97,15 @@ func TestReleaseIsMadeOfOneCommit(t *testing.T) {
 	c.write(".gitignore", "/dist/\n", 0o644)
 	c.write("code", "the release", 0o644)
 	// Every run of make sees the code and then changes it, with and without a commit.
-	c.program("make", stub+`cat code >>"$dir/seen"
+	c.program("make", stub+`[ "${UNFINISHED-not set}" = "" ] || { echo "make $1 gets the language ${UNFINISHED-not set}"; exit 1; }
+cat code >>"$dir/seen"
 echo >>"$dir/seen"
 echo "after $1" >'`+c.dir+`/code'
 /usr/bin/git -C '`+c.dir+`' -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c maintenance.auto=false -c gc.auto=0 commit -qam "$1"
 echo "and more" >>'`+c.dir+`/code'
 for arg; do case $arg in ARCH=*) a=${arg#*=} ;; VERSION=*) v=${arg#*=} ;; OUT=*) o=${arg#*=} ;; esac; done
 [ "$1" != deb ] || echo x >"$o/simple-panel_${v}_$a.deb"
-[ "$1" != docs ] || {
-	case " $* " in *" UNFINISHED= "*) ;; *) echo "unfinished: $UNFINISHED"; exit 1 ;; esac
-	mkdir "$o" && echo "$v" >"$o/index.html"
-}
+[ "$1" != docs ] || { mkdir "$o" && echo "$v" >"$o/index.html"; }
 `)
 	c.git("init", "-q")
 	c.git("add", "-A")

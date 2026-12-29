@@ -58,6 +58,10 @@ docker info >/dev/null 2>&1 || die "Docker does not run. Start it, and try again
 cd "$(dirname "$0")/.."
 # shellcheck source=scripts/lock.sh
 source scripts/lock.sh
+
+# A language that is not finished is never published, also if whoever releases has looked at one here: make takes its
+# variables from the environment.
+export UNFINISHED=
 out=${SP_REPO_DIR:-dist/repo}
 [[ $out == /* ]] || out=$PWD/$out
 out=${out%/}
@@ -212,8 +216,7 @@ if [ -n "$here" ]; then
 	}
 	rmdir "$packages/vm" 2>/dev/null || true
 fi
-# Make also takes variables from the environment. A translation that somebody still works on is not for everybody.
-make docs "VERSION=$version" "OUT=$packages/docs" UNFINISHED=
+make docs "VERSION=$version" "OUT=$packages/docs"
 SP_REPO_LOCKED=$repository_lock SP_KEYRING=$keyring SP_REPO_DIR=$out scripts/build-repo.sh "$packages"/simple-panel_"$debian"_*.deb
 
 cat <<MSG
