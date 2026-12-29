@@ -15,7 +15,7 @@ func TestTheWaysInInAnotherLanguage(t *testing.T) {
 	p, b := withPasskey(t)
 	other := anotherLanguage(t)
 	p.pages = loadPages(p.static, other)
-	look := func(p *panel, what string, page response, status int, wants ...string) {
+	look := func(what string, page response, status int, wants ...string) {
 		t.Helper()
 		// Codes and secrets have capital letters and digits alone.
 		page.body = recoveryCode.ReplaceAllString(page.body, "")
@@ -29,40 +29,40 @@ func TestTheWaysInInAnotherLanguage(t *testing.T) {
 		wantText(t, what, page, wants...)
 	}
 	p.cookie = nil
-	look(p, "with a passkey", p.get("/login"), 200, "Ｓｉｇｎ ｉｎ ｗｉｔｈ ａ ｐａｓｓｋｅｙ")
-	look(p, "wrong", p.post("/login", "login", "somebody"), 422, "ＳＳＨ ｓｔａｙｓ ｏｐｅｎ.")
-	look(p, "an old passkey", p.post("/login/passkey", passkeyField, "{}"), 422)
+	look("with a passkey", p.get("/login"), 200, "Ｓｉｇｎ ｉｎ ｗｉｔｈ ａ ｐａｓｓｋｅｙ")
+	look("wrong", p.post("/login", "login", "somebody"), 422, "ＳＳＨ ｓｔａｙｓ ｏｐｅｎ.")
+	look("an old passkey", p.post("/login/passkey", passkeyField, "{}"), 422)
 	b.Origin = "https://shop.panel.example.com:8443"
-	look(p, "a wrong passkey", p.signInWithPasskey(b), 422, "ＳＳＨ ｓｔａｙｓ ｏｐｅｎ.")
+	look("a wrong passkey", p.signInWithPasskey(b), 422, "ＳＳＨ ｓｔａｙｓ ｏｐｅｎ.")
 	b.Origin, b.Counts = panelOrigin, true
 	copied := b.Copy()
 	p.signInWithPasskey(b)
 	p.cookie = nil
-	look(p, "a copy", p.signInWithPasskey(copied), 422, "ＳＳＨ ｓｔａｙｓ ｏｐｅｎ.")
+	look("a copy", p.signInWithPasskey(copied), 422, "ＳＳＨ ｓｔａｙｓ ｏｐｅｎ.")
 	p.at("192.0.2.1:8443")
-	look(p, "at an address", p.get("/login"), 200, "ａｎｄ ｎｏｔ ｈｅｒｅ")
+	look("at an address", p.get("/login"), 200, "ａｎｄ ｎｏｔ ｈｅｒｅ")
 	for range 5 {
 		p.post("/login", "login", "somebody")
 	}
-	look(p, "too many", p.post("/login", "login", "somebody"), http.StatusTooManyRequests)
+	look("too many", p.post("/login", "login", "somebody"), http.StatusTooManyRequests)
 
 	fresh := newPanel(t)
 	fresh.pages = loadPages(fresh.static, other)
 	link := fresh.setupLink("")
-	look(fresh, "setup", fresh.get(link), 200, "Ｃｒｅａｔｅ ｙｏｕｒ ａｃｃｏｕｎｔ")
+	look("setup", fresh.get(link), 200, "Ｃｒｅａｔｅ ｙｏｕｒ ａｃｃｏｕｎｔ")
 	for what, fields := range map[string][]string{
 		"two passwords":    {"password", "x"},
 		"a wrong login":    {"login", "!", "password", goodPassword, "password2", goodPassword},
 		"a short password": {"login", "admin", "password", "x", "password2", "x"},
 		"a wrong code":     {"login", "admin", "password", goodPassword, "password2", goodPassword, "code", "000000"},
 	} {
-		look(fresh, what, fresh.post(link, fields...), 422)
+		look(what, fresh.post(link, fields...), 422)
 	}
 	fresh.authTimeout = time.Nanosecond
-	look(fresh, "a busy server", fresh.post(link, "login", "admin", "password", goodPassword, "password2", goodPassword, "code", fresh.code()), http.StatusServiceUnavailable)
+	look("a busy server", fresh.post(link, "login", "admin", "password", goodPassword, "password2", goodPassword, "code", fresh.code()), http.StatusServiceUnavailable)
 	fresh.authTimeout = time.Minute
-	look(fresh, "the codes", fresh.setup(link, "admin"), 200, "Ｃｏｐｙ ａｌｌ ｃｏｄｅｓ")
-	look(fresh, "a reset", fresh.get(fresh.setupLink("admin")), 200, "Ｒｅｓｅｔ ｙｏｕｒ ａｃｃｏｕｎｔ")
+	look("the codes", fresh.setup(link, "admin"), 200, "Ｃｏｐｙ ａｌｌ ｃｏｄｅｓ")
+	look("a reset", fresh.get(fresh.setupLink("admin")), 200, "Ｒｅｓｅｔ ｙｏｕｒ ａｃｃｏｕｎｔ")
 }
 
 // Whoever looks at the ways in learns nothing about who has an account, nor what of an attempt was wrong.
