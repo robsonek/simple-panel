@@ -1,0 +1,14 @@
+{
+  "back": "Wszystkie zadania crona tej witryny",
+  "title": "Wynik ostatniego uruchomienia",
+  "not_read": "{why} Nie udało się odczytać wyniku.",
+  "output_of_last": "To wynik uruchomienia, które zaczęło się jako ostatnie.",
+  "truncated": "Zadanie wypisało więcej. Zapisywane jest tylko ostatnie 64 KB.",
+  "nothing": "Nic nie jest zapisane.",
+  "perhaps_not_last": "Nie wiadomo, czy to wynik ostatniego uruchomienia.",
+  "unreadable": "Nie wiadomo, czy zadanie coś wypisało: serwer nie mógł tego odczytać.",
+  "nothing_yet": "Jeszcze nic nie jest zapisane.",
+  "refreshed": "Wynik odświeża się, dopóki zadanie działa.",
+  "ended": "Uruchomienie w międzyczasie się zakończyło. [Załaduj listę ponownie](page), aby zobaczyć obecny stan zadania.",
+  "reload": "Załaduj stronę ponownie, aby zobaczyć więcej."
+}
