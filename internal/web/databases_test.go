@@ -719,9 +719,9 @@ func TestADeletionThatWaitsIsShown(t *testing.T) {
 	}
 
 	// A new password brings the user back.
-	reset := func(name string) response {
+	reset := func(name string) {
 		form := url.Values{"version": {fmt.Sprint(site.Version())}, "name": {name}, "id": {"id-" + name}, "passwords": {"3"}}
-		return p.confirm(p.submit(path+"/password", form))
+		p.confirm(p.submit(path+"/password", form))
 	}
 	p.agentHas(func() { p.answer = answered(rpc.Failed("no", nil)) })
 	reset("shop")
