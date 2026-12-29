@@ -118,6 +118,7 @@ func (s *Store) TakeOverSite(ctx context.Context, spec api.SiteSpec, title strin
 
 func (s *Store) createSite(ctx context.Context, req api.SiteApply, title string, actorID int64, now time.Time) (Site, error) {
 	var site Site
+	req.Network.NoTarget = false // see insertDone
 	spec := req.SiteSpec
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		if err := checkNames(ctx, tx, 0, spec); err != nil {

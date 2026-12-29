@@ -43,7 +43,7 @@ After a change of the limits, requests that PHP is answering have up to 10 secon
 
 ## Extensions
 
-Each version has what WordPress and Laravel need. On the page **PHP**, the line with the number of extensions below a version unfolds. It lists those that you can add, with what each of them is for: choose **Add** beside it. All sites with this version get it, also in their cron jobs, programs and SSH sessions, and their PHP is restarted for that. What PHP always has, such as JSON, OpenSSL and PDO, is not in the list. A version that is installed later begins without what you have added to another one.
+Each version has what WordPress and Laravel need. On the page **PHP**, the line below a version says how many extensions it has, and which of them were added. It unfolds: first what is installed, with what comes with each version, and then what can be added, with what each of them is for. Choose **Add** beside it. All sites with this version get it, also in their cron jobs, programs and SSH sessions, and their PHP is restarted for that. What PHP always has, such as JSON, OpenSSL and PDO, is not in the list. A version that is installed later begins without what you have added to another one.
 
 Think twice about imagick if a site accepts uploads: it reads hundreds of formats, and security holes are found in it again and again. It is worse if Ghostscript is on the server, because ImageMagick runs it for PDF files. The line has an orange dot if a version has imagick and the server has Ghostscript, or if it is not known whether it has.
 

@@ -21,3 +21,14 @@ func TestParsePHPExtension(t *testing.T) {
 		t.Errorf("%q", names)
 	}
 }
+
+func TestWhatComesWithPHP(t *testing.T) {
+	if !slices.IsSorted(comesWithPHP) || !ComesWithPHP("mysql") || ComesWithPHP("yaml") || ComesWithPHP("") {
+		t.Errorf("%q", comesWithPHP)
+	}
+	for _, e := range PHPExtensions() {
+		if ComesWithPHP(e.String()) {
+			t.Errorf("%s can be added, and comes with PHP", e)
+		}
+	}
+}

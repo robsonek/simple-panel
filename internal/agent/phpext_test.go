@@ -595,3 +595,14 @@ func TestARestoreLooksAgainForOtherSites(t *testing.T) {
 		free(t, s)
 	})
 }
+
+// Whatever the panel installs with a version is no extension that somebody has added.
+func TestWhatThePanelInstallsComesWithPHP(t *testing.T) {
+	for _, version := range ident.PHPVersions() {
+		for _, name := range apt.PHPPackages(version) {
+			if name = strings.TrimPrefix(name, "php"+version.String()+"-"); !slices.Contains(noExtensions, name) && !ident.ComesWithPHP(name) {
+				t.Errorf("%s of PHP %s", name, version)
+			}
+		}
+	}
+}

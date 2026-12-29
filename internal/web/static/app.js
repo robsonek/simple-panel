@@ -314,12 +314,19 @@
 
 	// The line of what is folded in a form says what the server has put there. Once something in it is another one, it stays
 	// unfolded, or the line would say what the form does not send.
-	const isAsLoaded = (field) => field.matches(":disabled") || (field.options
-		? [...field.options].every((option) => option.selected === option.defaultSelected)
-		: field.value === field.defaultValue);
+	const isAsLoaded = (field) => {
+		if (field.matches(":disabled")) {
+			return true;
+		}
+		if (field.options) {
+			return [...field.options].every((option) => option.selected === option.defaultSelected);
+		}
+		return field.type === "radio" || field.type === "checkbox" ? field.checked === field.defaultChecked : field.value === field.defaultValue;
+	};
 	const keepUnfolded = () => {
 		for (const fold of document.querySelectorAll("details[data-as-loaded]")) {
-			fold.open ||= ![...fold.querySelectorAll("input, select, textarea")].every(isAsLoaded);
+			// In a form that comes back, the server has already put something else there than the line says.
+			fold.open ||= fold.matches("[data-differs]") || ![...fold.querySelectorAll("input, select, textarea")].every(isAsLoaded);
 		}
 	};
 	for (const change of ["DOMContentLoaded", "input", "change"]) {

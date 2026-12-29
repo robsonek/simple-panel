@@ -77,7 +77,7 @@ func (s *Store) Firewall(ctx context.Context) (FirewallRules, error) {
 // now, the error is ErrFirewallChanged and nothing happens. The error can also be
 // ErrFirewallRuleExists and ErrTooManyFirewallRules.
 //
-// kept are the rules that the job must not add, see api.FirewallApply.
+// kept are the rules that the job must not add or rid of a limit, see api.FirewallApply.
 //
 // Like the methods below it does not start the job: see jobs.Queue.Wake.
 func (s *Store) AddFirewallRule(ctx context.Context, version int64, rule api.FirewallRule, kept []api.FirewallRule, title string, actorID int64, now time.Time) (int64, error) {

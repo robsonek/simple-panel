@@ -1861,7 +1861,7 @@ func TestARemovalThatHasFailedIsSaidEverywhere(t *testing.T) {
 		if page := p.get("/"); strings.Contains(page.text(), "was to be removed") || strings.Contains(page.text(), "was not removed") {
 			t.Errorf("%s, gone: %s", status, page.text())
 		}
-		if row := p.overviewRow(site, "Redis"); strings.Contains(row, "Not removed") {
+		if row := p.overviewRow(site, "Redis"); row == "" || strings.Contains(row, "Not removed") {
 			t.Errorf("%s, gone: %s", status, row)
 		}
 	}

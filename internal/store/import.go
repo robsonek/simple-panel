@@ -145,8 +145,10 @@ func (s *Store) SiteIsCreated(ctx context.Context, id, version int64) error {
 }
 
 // insertDone adds a job that counts as done, because the server has this spec already. It
-// returns the spec as it is stored, and the ID of the job.
+// returns the spec as it is stored, and the ID of the job. That a site which was turned off does not reach its application is
+// for the agent alone: here, nobody could end it, and so it is a difference that enabling the site ends, with a question.
 func insertDone(ctx context.Context, tx *sql.Tx, spec api.SiteSpec, title string, now time.Time) (stored string, job int64, err error) {
+	spec.Network.NoTarget = false
 	data, err := json.Marshal(spec)
 	if err != nil {
 		return "", 0, err

@@ -13,6 +13,13 @@ import (
 //   - xdebug and everything that runs programs or listens on a port would open the sites to others.
 var phpExtensions = []string{"apcu", "gmp", "imagick", "ldap", "mongodb", "pgsql", "soap"}
 
+// comesWithPHP are the extensions that each version has from the start: those that the panel installs, and what they bring
+// along, some of it only with some versions.
+var comesWithPHP = []string{"bcmath", "curl", "gd", "igbinary", "intl", "json", "mbstring", "mysql", "opcache", "readline", "redis", "sqlite3", "xml", "zip"}
+
+// ComesWithPHP reports whether an extension is one of these. Any other one was added, by the panel or by somebody on the server.
+func ComesWithPHP(name string) bool { return slices.Contains(comesWithPHP, name) }
+
 // PHPExtension is an extension that the panel can add to PHP, such as "imagick".
 type PHPExtension struct{ name string }
 
