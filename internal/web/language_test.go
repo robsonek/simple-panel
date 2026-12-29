@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
@@ -52,6 +53,7 @@ func TestTheLanguageOfABrowser(t *testing.T) {
 		"sr-RS":                          "sr-Cyrl",
 		"sr-Latn-RS":                     "sr-Latn",
 		"sr-ME":                          "sr-Latn",
+		"sr-Cyrl-ME":                     "sr-Cyrl",
 		"no":                             "nb",
 		"nn-NO":                          "nb",
 		"iw":                             "he",
@@ -198,6 +200,10 @@ func TestAQuestionIsAnsweredInItsLanguage(t *testing.T) {
 	}
 
 	done = 0
+	const otherLanguage, changed = "ａｎｏｔｈｅｒ ｌａｎｇｕａｇｅ", "ｈａｓ ｃｈａｎｇｅｄ"
+	for id, want := range map[string]string{questionID(texts.English(), "It went."): otherLanguage, questionID(other, "It went."): changed, "xx-1": changed, "1": changed} {
+		refused(id, in(other.Tag, "/test/delete", url.Values{readField: {id}}), want)
+	}
 	read := in("en", "/test/close", url.Values{}).form("/test/close")
 	again = in(other.Tag, "/test/close", read)
 	refused("without a code", again)
@@ -217,26 +223,44 @@ func with(form url.Values, name, value string) url.Values {
 
 // A page tells screen readers and translators of pages which of its words are English in every language.
 func TestWhatIsEnglishIsMarked(t *testing.T) {
+	const mark = `<span lang="en" dir="ltr">`
 	p, other := inTwoLanguages(t)
 	p.createSite("domain", "a.example", "kind", "static")
-	p.finish("failed", "nginx says <no>.")
-	const marked = `<span lang="en" dir="ltr">nginx says &lt;no&gt;.</span>`
-	path := "/jobs/1"
-	if page := p.get(path, "Accept-Language", other.Tag); !strings.Contains(page.body, marked) {
-		t.Errorf("the message is not marked: %s", page.text())
-	}
-	if page := p.get(path); strings.Contains(page.body, `<span lang=`) || !strings.Contains(page.text(), "nginx says <no>.") {
-		t.Errorf("an English page needs no mark: %s", page.text())
-	}
-	for path, want := range map[string]string{
-		"/docs":    "Ｔｈｅ ｄｏｃｕｍｅｎｔａｔｉｏｎ ｉｓ ｉｎ Ｅｎｇｌｉｓｈ.",
-		"/account": `hreflang="en" title="Ｔｈｅ ｄｏｃｕｍｅｎｔａｔｉｏｎ ｉｓ ｉｎ Ｅｎｇｌｉｓｈ"`,
+	p.finish(store.JobFailed, "nginx says <no>.")
+	p.handle("GET /test/error", func(http.ResponseWriter, *http.Request) error {
+		return &statusError{http.StatusConflict, "Words of the program."}
+	})
+	p.handle("POST /test/question", nil, asks("Close the port"), prepared(func(http.ResponseWriter, *http.Request) (string, bool, error) {
+		return "A line.\n- Stays: a point.", true, nil
+	}))
+	restoring := newBackupPanel(t)
+	restoring.speaks(texts.English(), other)
+	restoring.lose()
+	restoring.confirm(restoring.panel.change(restoring.get(missingPath), missingPath))
+	restoring.finish(store.JobFailed, "the agent says no")
+	for what, tt := range map[string]struct {
+		p            *panel
+		method, path string
+		other        []string // on the page in another language
+	}{
+		"a job":            {p, "GET", "/jobs/1", []string{`<p class="message">` + mark + `nginx says &lt;no&gt;.</span></p>`, "<h1>" + mark}},
+		"the list of jobs": {p, "GET", "/jobs", []string{`<a href="/jobs/1">` + mark}},
+		"an error":         {p, "GET", "/test/error", []string{mark + "Words of the program.</span>"}},
+		"a question":       {p, "POST", "/test/question", []string{`<p class="question" lang="en">A line.`, `<ul class="question" lang="en">`}},
+		"a failed restore": {restoring.panel, "GET", missingPath, []string{`<p class="message mb-0">` + mark + `the agent says no</span></p>`}},
+		"the audit log":    {p, "GET", "/server/audit", []string{`<td lang="en"><code>login</code></td>`, `<td lang="en">ok</td>`}},
+		"the documentation": {p, "GET", "/docs", []string{"Ｔｈｅ ｄｏｃｕｍｅｎｔａｔｉｏｎ ｉｓ ｉｎ Ｅｎｇｌｉｓｈ.", `<article class="card" lang="en" dir="ltr">`,
+			`<h2 lang="en">`, `<ul lang="en">`}},
+		"the link to it": {p, "GET", "/account", []string{`hreflang="en" title="Ｔｈｅ ｄｏｃｕｍｅｎｔａｔｉｏｎ ｉｓ ｉｎ Ｅｎｇｌｉｓｈ"`}},
 	} {
-		if page := p.get(path, "Accept-Language", other.Tag); !strings.Contains(page.body, want) {
-			t.Errorf("%s in another language does not say that the documentation is English", path)
+		page := tt.p.do(tt.method, tt.path, nil, "Accept-Language", other.Tag)
+		for _, want := range tt.other {
+			if page.language() != other.Tag || !strings.Contains(page.body, want) {
+				t.Errorf("%s, in %q: there is no %s: %s", what, page.language(), want, page.text())
+			}
 		}
-		if page := p.get(path).body; strings.Contains(page, "The documentation is in English") {
-			t.Errorf("%s in English says so as well", path)
+		if page := tt.p.do(tt.method, tt.path, nil); page.language() != "en" || strings.Contains(page.body, "<span lang=") || strings.Contains(page.body, "The documentation is in English") {
+			t.Errorf("%s: an English page needs no mark: %s", what, page.text())
 		}
 	}
 }
@@ -259,8 +283,10 @@ func TestABrokenLanguageIsEnglish(t *testing.T) {
 	other := anotherLanguage(t)
 	p.speaks(texts.English(), other)
 	delete(p.languages[1].ready().pages, "sites_list")
-	if page := p.get("/sites", "Accept-Language", other.Tag); page.StatusCode != 200 || page.language() != "en" || !strings.Contains(p.log.String(), "a page is in English") {
-		t.Errorf("without one page: %d in %q", page.StatusCode, page.language())
+	for range 2 {
+		if page := p.get("/sites", "Accept-Language", other.Tag); page.StatusCode != 200 || page.language() != "en" || strings.Count(p.log.String(), "a page is in English") != 1 {
+			t.Errorf("without one page: %d in %q, and the log: %s", page.StatusCode, page.language(), p.log.String())
+		}
 	}
 	delete(p.languages[0].ready().pages, "sites_list")
 	if page := p.get("/sites", "Accept-Language", other.Tag); page.StatusCode != 500 || page.language() != other.Tag {
@@ -268,34 +294,73 @@ func TestABrokenLanguageIsEnglish(t *testing.T) {
 	}
 }
 
-// Only what is finished is offered, and what somebody names for a trial.
+// Only what is finished is offered. There is one way to a language that is not: its tag in the environment of the service.
 func TestWhichLanguagesAreOffered(t *testing.T) {
-	choices, err := texts.Choices()
-	if err != nil {
-		t.Fatal(err)
+	made := map[string]int{}
+	choices := []texts.Choice{{About: texts.English().About, Ready: func() (*texts.Language, error) { return texts.English(), nil }}}
+	for _, about := range []texts.About{{Tag: "de", Finished: true}, {Tag: "xx"}, {Tag: "yy"}} {
+		choices = append(choices, texts.Choice{About: about, Ready: func() (*texts.Language, error) {
+			made[about.Tag]++
+			return anotherLanguage(t), nil
+		}})
 	}
-	var log syncBuffer
-	logger := slog.New(slog.NewTextHandler(&log, nil))
-	tags := func(unfinished ...string) (tags []string) {
-		for _, o := range offers(loadStatic(), unfinished, logger) {
+	for _, tt := range []struct {
+		unfinished []string
+		want, log  string
+	}{
+		{nil, "en de", ""},
+		{[]string{"yy"}, "en de yy", ""},
+		{[]string{"en", "de"}, "en de", ""},
+		{[]string{"zz", "xx"}, "en de xx", "tag=zz"},
+	} {
+		var log syncBuffer
+		var tags []string
+		for _, o := range offers(loadStatic(), choices, tt.unfinished, slog.New(slog.NewTextHandler(&log, nil))) {
 			tags = append(tags, o.Tag)
 		}
-		return tags
-	}
-	var finished, all []string
-	for _, c := range choices {
-		if all = append(all, c.Tag); c.Finished {
-			finished = append(finished, c.Tag)
+		if got := strings.Join(tags, " "); got != tt.want || (log.String() == "") != (tt.log == "") || !strings.Contains(log.String(), tt.log) {
+			t.Errorf("with %q: %s, want %s; the log: %s", tt.unfinished, got, tt.want, log.String())
 		}
 	}
-	if got := strings.Join(tags(), " "); got != strings.Join(finished, " ") || finished[0] != "en" || log.String() != "" {
-		t.Errorf("offered are %s, finished %s; the log: %s", got, finished, log.String())
+	if len(made) != 0 {
+		t.Errorf("nobody has used one yet, and these are made: %v", made)
 	}
-	if got := strings.Join(tags(all...), " "); got != strings.Join(all, " ") {
-		t.Errorf("with all that are not finished: %s, want %s", got, all)
+
+	p := signedIn(t)
+	p.languages = offers(p.static, choices, nil, p.Log)
+	for range 2 {
+		for _, wish := range [][]string{{"Accept-Language", "xx"}, {"HX-Request", "true", pageLanguage, "xx"}} {
+			if page := p.get("/sites", wish...); page.language() != "en" {
+				t.Errorf("%q gives one that is not finished", wish)
+			}
+		}
+		if page := p.get("/sites", "Accept-Language", "de"); page.language() != "pl-test" { // which the choice above returns
+			t.Errorf("the finished one: %q", page.language())
+		}
 	}
-	if got := strings.Join(tags("xx"), " "); got != strings.Join(finished, " ") || !strings.Contains(log.String(), "does not have this language") {
-		t.Errorf("with one that is not there: %s; the log: %s", got, log.String())
+	if made["de"] != 1 || len(made) != 1 {
+		t.Errorf("made are %v, want one of them once", made)
+	}
+}
+
+// A language takes memory, so nobody makes one with a request that does not show it.
+func TestALanguageIsMadeForAPageThatShowsIt(t *testing.T) {
+	p, other := inTwoLanguages(t)
+	made := 0
+	whole := p.languages[1].ready
+	p.languages[1].ready = func() *spoken { made++; return whole() }
+	mine := p.cookie
+	p.cookie = nil
+	p.get(p.static.url("app.css"), "Accept-Language", other.Tag)
+	if page := p.get("/login", "HX-Request", "true", pageLanguage, other.Tag); page.language() != "en" {
+		t.Errorf("only the browser counts before the sign-in, and the page is in %q", page.language())
+	}
+	if made != 0 {
+		t.Errorf("made %d times", made)
+	}
+	p.cookie = mine
+	if page := p.get("/static/nothing", "Accept-Language", other.Tag); page.StatusCode != 404 || page.language() != other.Tag || made != 1 {
+		t.Errorf("the error of a static file: %d in %q, made %d times", page.StatusCode, page.language(), made)
 	}
 }
 
