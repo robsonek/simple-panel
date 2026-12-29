@@ -1,6 +1,7 @@
 {
   "agent_could_not_check": "The server agent could not check this. The reason is in the log of the panel.",
   "agent_not_reached": "The panel cannot reach its agent, the service that manages this server.",
+  "copy_command": "Copy the command",
   "kind_php": "PHP application",
   "kind_proxy": "Reverse proxy",
   "kind_static": "Static files",

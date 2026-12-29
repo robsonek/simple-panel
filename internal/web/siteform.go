@@ -335,8 +335,9 @@ func (f siteForm) Subdomain() bool {
 }
 
 type option struct {
-	Value, Label string
-	Selected     bool
+	Value    string
+	Label    any // a text, or a string as long as the page has not moved into the files
+	Selected bool
 }
 
 // PHPOptions returns the versions to choose from. A site keeps its version on

@@ -1010,7 +1010,7 @@ func (s *server) prepareRecreation(w http.ResponseWriter, r *http.Request) (desc
 		return "", false, s.renderOverview(w, r, http.StatusConflict, site, "The server has this site, so it was not created anew.")
 	}
 	if s.restoreGoesOn(r.Context(), site.Spec.Domain) {
-		return "", false, s.renderOverview(w, r, http.StatusConflict, site, restoreGoesOnNotice)
+		return "", false, s.renderOverview(w, r, http.StatusConflict, site, texts.InEnglish(restoreGoesOnNotice))
 	}
 	listed := []string{"cron jobs", "SSH keys"}
 	if redis, err := s.Store.Redis(r.Context(), site.ID); err != nil {
@@ -1061,7 +1061,7 @@ func (s *server) prepareDeletion(w http.ResponseWriter, r *http.Request) (descri
 		return "", false, siteBusy()
 	}
 	if s.restoreGoesOn(r.Context(), site.Spec.Domain) {
-		return "", false, s.renderSettings(w, r, http.StatusConflict, site, restoreGoesOnNotice, s.settingsOf(r, site))
+		return "", false, s.renderSettings(w, r, http.StatusConflict, site, texts.InEnglish(restoreGoesOnNotice), s.settingsOf(r, site))
 	}
 	name := site.Spec.Domain.String()
 	if typed := strings.TrimSpace(r.PostForm.Get("confirm_domain")); !strings.EqualFold(typed, name) {

@@ -182,8 +182,9 @@ func TestNoKeyOfASiteIsLostWithIt(t *testing.T) {
 				was := p.lookedAt()
 				p.status.Started, p.backups.Running, p.backups.Places = p.time.Add(-time.Minute), true, slices.Clone(p.backups.Places)
 				for i := range p.backups.Places {
+					p.backups.Places[i].LastRun = p.time.Add(-99 * time.Hour)
 					p.backups.Places[i].Own = &api.PlaceItself{LastSuccess: p.time.Add(-100 * time.Hour), Whole: whole}
-					if whole {
+					if whole { // the last run before that
 						p.backups.Places[i].Own.Error = "x"
 					}
 				}
