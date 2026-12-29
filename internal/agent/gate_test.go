@@ -213,6 +213,56 @@ func TestAGateThatIsCutOff(t *testing.T) {
 	}
 }
 
+// A reload is only a signal. As long as nobody knows that nginx has read the virtual host without the password, nginx may
+// still ask for it, and without the file nobody would get in.
+func TestThePasswordStaysUntilNginxHasReadItsFiles(t *testing.T) {
+	quickReloads(t)
+	s := installed(t)
+	s.write(PanelPasswords, "panel:x\n")
+	s.workers("101") // and no new ones after a reload
+	var said []string
+	turnOff := func() {
+		t.Helper()
+		if _, err := s.changeGate(t.Context(), api.PanelGate{Off: true}, func(message string) { said = append(said, message) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stays := func(when string) {
+		t.Helper()
+		if s.read(PanelPasswords) != "panel:x\n" || !s.gateNow().Unclear || strings.Contains(s.read(PanelVhost), asksForPassword) {
+			t.Errorf("%s: %+v", when, s.gateNow())
+		}
+	}
+	turnOff()
+	stays("turned off")
+	if all := strings.Join(said, "\n"); !strings.Contains(all, "It is not known yet whether it uses that") || !strings.Contains(all, "The present password stays") || strings.Contains(all, "asks for no password") {
+		t.Errorf("said %q", said)
+	}
+	turnOff()
+	stays("the job once more")
+	s.reset()
+	if !s.RenewFiles(t.Context()) || !strings.Contains(strings.Join(s.acts(), "\n"), "systemctl restart nginx.service") { // which is certain
+		t.Errorf("%+v, ran %q", s.renewal, s.acts())
+	}
+	s.wantGate("after the next look")
+	if there, err := s.exists(PanelPasswords); there || err != nil {
+		t.Errorf("the password is still there: %v", err)
+	}
+	// Turned on, it is not certain either, and somebody who relies on it has to know that.
+	if err := s.gate(gateAuth("team", "a")); err != nil || !s.gateNow().Unclear {
+		t.Errorf("turned on: %v, %+v", err, s.gateNow())
+	}
+	s.before = func(line string) {
+		if strings.Contains(line, "reload-or-restart nginx") {
+			s.workers("102")
+		}
+	}
+	if err := s.gate(nil); err != nil {
+		t.Fatal(err)
+	}
+	s.wantGate("with new workers")
+}
+
 func TestTheGateLeavesTheWorkOfSomebodyAlone(t *testing.T) {
 	s := installed(t)
 	s.write(PanelPasswords, "panel:x\n")

@@ -399,18 +399,20 @@ func (a *Agent) changeNginxServer(ctx context.Context, files []file) (changed bo
 		return false, err
 	}
 	active, newUnit := unit.running(), c.changed(nginxDropIn)
-	reread := func(ctx context.Context) error {
+	used := true
+	reread := func(ctx context.Context) (err error) {
 		switch {
 		case active && newUnit:
 			return a.restartNginx(ctx)
 		case active:
-			return a.reloadNginx(ctx)
+			used, err = a.rereadNginx(ctx)
+			return err
 		case newUnit:
 			return a.systemctl(ctx, "daemon-reload")
 		}
 		return nil // it reads the files when it starts
 	}
-	err = a.commitNginxBase(ctx, c, active, reread, func() error { return nil })
+	err = a.commitNginxBase(ctx, c, active, reread, func() error { return a.dropGatePassword(used) })
 	return err == nil, err
 }
 

@@ -86,7 +86,10 @@ func (s *Setup) checkAccess(ctx context.Context, networks []netip.Prefix) error 
 
 // applyNginx is agent.ApplyNginx while the agent changes no site.
 func (s *Setup) applyNginx(ctx context.Context, change func(*sysrun.Txn) error) error {
-	return s.exclusively(ctx, s.run, func() error { return agent.ApplyNginx(ctx, s.run, change) })
+	return s.exclusively(ctx, s.run, func() error {
+		_, err := s.changeNginx(ctx, s.run, change)
+		return err
+	})
 }
 
 func list(networks []netip.Prefix) string {
@@ -136,12 +139,18 @@ func (s *Setup) RemoveGate(ctx context.Context) error {
 	if err := s.loadFinished(); err != nil {
 		return err
 	}
+	users := strings.Join(s.gateUsers(), " ")
 	err := s.exclusively(ctx, s.run, func() error {
 		next := *s.record
 		next.NoGate, next.Ungated = true, nil
 		// Also if the record says so already: nginx may do something else.
-		if err := s.changePanel(ctx, next, func(*sysrun.Txn) error { return nil }); err != nil {
+		used, err := s.changePanel(ctx, next, func(*sysrun.Txn) error { return nil })
+		if err != nil {
 			return err
+		}
+		if !used {
+			s.note("It is not known yet whether nginx has read this. The present password stays until then, and the agent finishes that by itself")
+			return nil
 		}
 		// Last: as long as nginx asks for a password, nobody gets in without this file.
 		var txn sysrun.Txn
@@ -150,7 +159,7 @@ func (s *Setup) RemoveGate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.audit(ctx, "gate.off", gateUser)
+	s.audit(ctx, "gate.off", users)
 	if err := s.checkPanel(ctx, ""); err != nil {
 		return err
 	}
@@ -208,7 +217,8 @@ func (s *Setup) newGatePassword(ctx context.Context) (string, error) {
 	return password, s.exclusively(ctx, s.run, func() error {
 		next := *s.record
 		next.NoGate = false
-		return s.changePanel(ctx, next, write)
+		_, err := s.changePanel(ctx, next, write)
+		return err
 	})
 }
 

@@ -132,7 +132,7 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	}
 	limit := webLimit(present, "443/tcp") // the list at the top has it, see firewall
 	if !s.record.NoGate {
-		line("  User name:     %s", gateUser)
+		line("  User name:     %s", strings.Join(s.gateUsers(), " or "))
 	}
 	restricted, err := s.exists(allowList)
 	if err != nil {
@@ -148,7 +148,7 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 			line("                 This is a new one: there was no password any more in %s.", gatePasswords)
 		}
 	default:
-		line("  Password:      shown at the end of the first setup; for a new one: sudo simple-panel access reset")
+		line("  Password:      it is not stored in clear text, so nobody can look it up. For a new one: sudo simple-panel access reset")
 	}
 	if token != "" {
 		label := "First account:"

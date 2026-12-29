@@ -1,15 +1,18 @@
 package setup
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/netip"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 func TestParseNetworks(t *testing.T) {
@@ -149,7 +152,7 @@ func TestRootTurnsTheGateOnAndOff(t *testing.T) {
 	h.gateIs(true)
 	h.mustSetup(answers()) // keeps it
 	h.gateIs(true)
-	if !strings.Contains(h.out.String(), "for a new one: sudo simple-panel access reset") {
+	if !strings.Contains(h.out.String(), "For a new one: sudo simple-panel access reset") {
 		t.Errorf("%s", h.out)
 	}
 	for _, fails := range []string{"nginx -t", "reload-or-restart nginx"} {
@@ -266,22 +269,93 @@ func TestResetGateSaysOnlyWhatIsSo(t *testing.T) {
 	}
 }
 
-// Nobody has said that everybody may see the sign-in now. Without any record, the setup refuses a server that has nginx already.
+// A record that is there decides, whatever became of the password. Without any record, the setup refuses a server that has
+// nginx already.
 func TestASetupThatNeverEndedKeepsTheGate(t *testing.T) {
-	for name, passwords := range map[string]string{"with a password": "panel:x\n", "without one yet": ""} {
+	const none = "no file"
+	for name, c := range map[string]struct {
+		record, passwords string
+		gate              bool
+	}{
+		"with a password":             {"", "panel:x\n", true}, // of an earlier version, whose record has no word about it
+		"with an empty file":          {"", "", true},
+		"before there was one":        {"", none, true},
+		"turned on":                   {`"NoGate": false,`, none, true},
+		"without one":                 {`"NoGate": true,`, none, false},
+		"without one, a file is left": {`"NoGate": true,`, "panel:x\n", false},
+	} {
 		h := ready(t)
 		h.withGate()
-		h.write(gatePasswords, passwords)
-		h.write(agentSetupPath, strings.NewReplacer(`"Finished": true`, `"Finished": false`, `"NoGate": false,`, "").Replace(h.read(agentSetupPath)))
-		if record := h.read(agentSetupPath); strings.Contains(record, "NoGate") || !strings.Contains(record, `"Finished": false`) {
+		if h.write(gatePasswords, c.passwords); c.passwords == none {
+			h.remove(gatePasswords)
+		}
+		h.write(agentSetupPath, strings.NewReplacer(`"Finished": true`, `"Finished": false`, `"NoGate": false,`, c.record).Replace(h.read(agentSetupPath)))
+		if record := h.read(agentSetupPath); strings.Contains(record, "NoGate") != (c.record != "") || !strings.Contains(record, `"Finished": false`) {
 			t.Fatalf("the record: %s", record)
 		}
 		h.mustSetup(answers())
-		h.gateIs(true)
-		if h.read(gatePasswords) != "panel:"+sha512crypt(h.field("Password:"))+"\n" {
+		if asks := strings.Contains(h.loaded["nginx.service"], "auth_basic_user_file"); asks != c.gate || strings.Contains(h.read(agentSetupPath), `"NoGate": true`) == c.gate {
+			t.Errorf("%s: nginx asks for a password: %v\n%s", name, asks, h.read(agentSetupPath))
+		}
+		if c.gate && h.read(gatePasswords) != "panel:"+sha512crypt(h.field("Password:"))+"\n" {
 			t.Errorf("%s: the new password was not shown:\n%s", name, h.out)
 		}
 	}
+}
+
+func TestASetupThatNeverEndedKeepsTheAddresses(t *testing.T) {
+	h := ready(t)
+	h.withGate()
+	next := *h.record
+	next.Ungated, next.Finished = agent.Ungated(must(ParseNetworks([]string{"192.0.2.7"}))), false
+	if err := h.save(next); err != nil {
+		t.Fatal(err)
+	}
+	h.mustSetup(answers())
+	if !strings.Contains(h.read(agentSetupPath), `"192.0.2.7/32"`) || !strings.Contains(h.loaded["nginx.service"], "192.0.2.7/32 off;") {
+		t.Errorf("they are gone:\n%s", h.read(agentSetupPath))
+	}
+}
+
+// Somebody can have chosen another user name in the panel.
+func TestTheSetupNamesTheUserOfTheGate(t *testing.T) {
+	h := ready(t)
+	h.withGate()
+	for passwords, want := range map[string]string{"team:x\n": "team", "# mine\nteam:x\nanna:y\n": "team or anna"} {
+		h.write(gatePasswords, passwords)
+		h.mustSetup(answers())
+		if !strings.Contains(h.out.String(), "  User name:     "+want+"\n") {
+			t.Errorf("no %q in:\n%s", want, h.out)
+		}
+	}
+	h.audited = nil
+	if err := h.RemoveGate(t.Context()); err != nil || h.audited[0] != "gate.off team anna" && h.audited[0] != "gate.off team" {
+		t.Errorf("%v, audit log %q", err, h.audited)
+	}
+}
+
+// As in the agent: the password stays as long as nginx may still ask for it.
+func TestRemoveGateWaitsForNginx(t *testing.T) {
+	h := ready(t)
+	h.withGate()
+	password := h.read(gatePasswords)
+	h.write("/var/lib/simple-panel/unfinished/another.test", "")
+	sure := h.changeNginx
+	h.changeNginx = func(ctx context.Context, r sysrun.Runner, change func(*sysrun.Txn) error) (bool, error) {
+		_, err := sure(ctx, r, change)
+		return false, err
+	}
+	if err := h.RemoveGate(t.Context()); err != nil || h.read(gatePasswords) != password || !strings.Contains(h.out.String(), "The present password stays until then") {
+		t.Errorf("%v\n%s", err, h.out)
+	}
+	if marker, err := filepath.Glob(h.at("/var/lib/simple-panel/unfinished/nginx*")); err != nil || len(marker) != 1 {
+		t.Errorf("the agent does not know that something is left to do: %q, %v", marker, err)
+	}
+	h.changeNginx = sure
+	if err := h.RemoveGate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	h.gateIs(false)
 }
 
 func TestResetUser(t *testing.T) {

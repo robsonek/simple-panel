@@ -412,7 +412,7 @@ func TestApplyNginxRollsBack(t *testing.T) {
 			s.fail[tt.failing] = "broken here"
 		}
 		s.warning = tt.warning
-		err := s.applyNginx(t.Context(), func(txn *sysrun.Txn) error {
+		_, err := s.applyNginx(t.Context(), func(txn *sysrun.Txn) error {
 			return errors.Join(
 				txn.Write(s.at(vhostDir+"/panel.conf"), []byte("new"), 0o644),
 				txn.Write(s.at(nginxDir+"/created.conf"), []byte("new"), 0o644))

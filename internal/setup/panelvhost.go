@@ -75,7 +75,7 @@ func (s *Setup) panel(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		err = agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
+		_, err = s.changeNginx(ctx, s.run, func(txn *sysrun.Txn) error {
 			uid, gid := s.owner(0, 0)
 			return errors.Join(s.wrote(panelConf, conf), txn.WriteOwned(s.at(panelConf), conf, 0o644, uid, gid))
 		})
@@ -162,15 +162,25 @@ func (s *Setup) panelFiles() error {
 	return nil
 }
 
-// gateLine is a user with a password, however that is stored. nginx takes more than what
+// gateLine is a user, whose name is its group, with a password, however that is stored. nginx takes more than what
 // the setup writes, and the owner may have added others.
-var gateLine = regexp.MustCompile(`(?m)^[^#:\s][^:\n]*:\S`)
+var gateLine = regexp.MustCompile(`(?m)^([^#:\s][^:\n]*):\S`)
 
 // gateHasPassword reports whether there is a password for the gate. Without one it lets
 // nobody in.
-func (s *Setup) gateHasPassword() bool {
+func (s *Setup) gateHasPassword() bool { return len(s.gateUsers()) > 0 }
+
+// gateUsers returns the names that the gate takes: the one of the setup, one that somebody has chosen in the
+// panel, or several that root has added.
+func (s *Setup) gateUsers() (names []string) {
 	data, err := os.ReadFile(s.at(gatePasswords))
-	return err == nil && gateLine.Match(data)
+	if err != nil {
+		return nil
+	}
+	for _, m := range gateLine.FindAllSubmatch(data, -1) {
+		names = append(names, string(m[1]))
+	}
+	return names
 }
 
 // certificate makes sure that the panel has one. Any that is valid is kept, also

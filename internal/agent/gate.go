@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"strings"
@@ -39,7 +40,7 @@ func (a *Agent) changeGate(ctx context.Context, req api.PanelGate, p rpc.Progres
 	if err != nil {
 		return struct{}{}, rpc.Failed("another command is changing this server, try again in a moment", err)
 	}
-	return struct{}{}, a.setGate(ctx, req, p)
+	return struct{}{}, a.setGate(telling(ctx, p), req, p)
 }
 
 // setGate gives the gate a user name and a password, or takes it away without them. The password comes
@@ -86,29 +87,32 @@ func (a *Agent) setGate(ctx context.Context, req api.PanelGate, p rpc.Progress) 
 	if err != nil {
 		return err
 	}
-	finish := func() error {
-		if auth == nil {
-			// nginx does not read it any more, so it harms nobody if it stays.
-			if err := a.remove(PanelPasswords); err != nil {
-				slog.Warn("the password in front of the panel is not used any more, but its file is still there", "error", err)
-			}
-		}
-		return nil
-	}
 	if !c.pending() {
-		return finish()
+		return a.dropGatePassword(true)
 	}
 	unit, err := a.unitState(ctx, nginxService)
 	if err != nil {
 		return err
 	}
 	p("Changing what nginx asks for")
-	err = a.commitNginxBase(ctx, c, unit.running(), func(ctx context.Context) error {
-		if !unit.running() {
-			return nil // it reads the files when it starts
+	used := true
+	err = a.commitNginxBase(ctx, c, unit.running(), func(ctx context.Context) (err error) {
+		if unit.running() { // otherwise it reads the files when it starts
+			used, err = a.rereadNginx(ctx)
 		}
-		return a.reloadNginx(ctx)
-	}, finish)
+		return err
+	}, func() error {
+		if !used {
+			return errNotReadYet
+		}
+		return a.dropGatePassword(used)
+	})
+	if errors.Is(err, errNotReadYet) { // the marker stays, so the page says that it is not certain
+		if auth == nil {
+			p("The present password stays until nginx has certainly read this. The agent finishes that by itself")
+		}
+		return nil
+	}
 	if err != nil {
 		return rpc.Failed("the password in front of the panel was not changed: "+plain(err), err)
 	}
@@ -135,6 +139,40 @@ func (a *Agent) presentGate(user string) (*api.BasicAuth, error) {
 		return nil, rpc.Conflict("the present password cannot stay, because there is none or more than one. Enter a new one")
 	}
 	return &api.BasicAuth{User: user, Hash: entries[0].Hash}, nil
+}
+
+// errNotReadYet leaves the marker of a change of nginx, so that the next look of the agent, or its next
+// start, has nginx read the files once more.
+var errNotReadYet = errors.New("it is not known yet whether nginx has read its files")
+
+// dropGatePassword removes the password in front of the panel if nothing asks for it any more. That comes last:
+// as long as nginx asks for it, nobody gets in without the file. used says whether nginx has certainly read the
+// present virtual host. The caller holds changeLock.
+func (a *Agent) dropGatePassword(used bool) error {
+	setup, err := a.panelSetup()
+	if err != nil || !setup.Finished || !setup.NoGate {
+		return err
+	}
+	if there, err := a.exists(PanelPasswords); err != nil || !there {
+		return err
+	}
+	if wrong, err := a.check(a.panelVhostFile(setup)); err != nil || wrong != "" { // somebody has it ask for one
+		return err
+	}
+	if !used {
+		return errNotReadYet
+	}
+	if err := a.remove(PanelPasswords); err != nil { // it harms nobody
+		slog.Warn("the password in front of the panel is not used any more, but its file is still there", "error", err)
+	}
+	return nil
+}
+
+// ReadNginxLater has the agent finish what a command of root has changed, see errNotReadYet.
+func ReadNginxLater(root string, owner func(uid, gid int) (int, int)) error {
+	a := New(nil)
+	a.root, a.owner = root, owner
+	return a.mark(nginxMarker, markApply)
 }
 
 // panelAccess is for the page about the server.
