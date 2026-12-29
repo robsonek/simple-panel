@@ -311,6 +311,20 @@ func TestASetupThatNeverEndedKeepsTheGate(t *testing.T) {
 	}
 }
 
+func TestASetupThatNeverEndedKeepsTheAddresses(t *testing.T) {
+	h := ready(t)
+	h.withGate()
+	next := *h.record
+	next.Ungated, next.Finished = agent.Ungated(must(ParseNetworks([]string{"192.0.2.7"}))), false
+	if err := h.save(next); err != nil {
+		t.Fatal(err)
+	}
+	h.mustSetup(answers())
+	if !strings.Contains(h.read(agentSetupPath), `"192.0.2.7/32"`) || !strings.Contains(h.loaded["nginx.service"], "192.0.2.7/32 off;") {
+		t.Errorf("they are gone:\n%s", h.read(agentSetupPath))
+	}
+}
+
 // Somebody can have chosen another user name in the panel.
 func TestTheSetupNamesTheUserOfTheGate(t *testing.T) {
 	h := ready(t)

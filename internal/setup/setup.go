@@ -281,7 +281,7 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 	}
 	next := record{Answers: answers, NoGate: !hasPassword}
 	if old != nil {
-		next.NoGate = old.NoGate
+		next.NoGate, next.Ungated = old.NoGate, old.Ungated
 	}
 	if old != nil {
 		next.ShownKey = old.ShownKey
