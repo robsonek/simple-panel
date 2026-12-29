@@ -129,7 +129,7 @@ Wykonaj te polecenia na serwerze, w sesji SSH jego administratora.
   sudo fail2ban-client unban ADDRESS
   ```
 
-- **Panel mówi, że nie udało się zbyt wiele prób, choć żadnej nie było z Twojej strony.** Ktoś inny zgaduje hasła do Twojego loginu, więc przez 15 minut nikt nie może zalogować się na niego hasłem, a on może to powtarzać. Nie dotyczy to przeglądarki, z której logowano się w ciągu ostatnich 90 dni i po ostatniej zmianie hasła, ani [klucza dostępu](#passkeys). Jeśli nie masz ani jednego, ani drugiego, na przykład na nowym urządzeniu, wykonaj na serwerze `sudo simple-panel user reset LOGIN`: przeglądarka, w której otworzysz ten link, jest od razu znana. Na dobre kończy to nowe hasło przed panelem (`sudo simple-panel access reset`) albo [wpuszczanie tylko niektórych adresów](#letting-only-some-addresses-in).
+- **Panel mówi, że nie udało się zbyt wiele prób, choć żadnej nie było z Twojej strony.** Ktoś inny zgaduje hasła do Twojego loginu, więc przez 15 minut nikt nie może zalogować się na niego hasłem, a on może to powtarzać. Nie dotyczy to przeglądarki, z której logowano się w ciągu ostatnich 90 dni i po ostatniej zmianie hasła, ani [klucza dostępu](#passkeys). Jeśli nie masz ani jednego, ani drugiego, na przykład na nowym urządzeniu, wykonaj na serwerze `sudo simple-panel user reset LOGIN`: przeglądarka, w której otworzysz ten link, jest od razu znana. Na dobre kończy to [hasło przed panelem](#a-password-in-front-of-the-panel), nowe, jeśli zna on obecne, albo [wpuszczanie tylko niektórych adresów](#letting-only-some-addresses-in).
 - **SSH Cię nie wpuszcza, bo nie masz już klucza.** Zobacz [Utracony klucz](#a-lost-key).
 
 ## Klucze administratora
