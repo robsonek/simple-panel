@@ -187,7 +187,7 @@ header {
 
 .languages ul {
 	position: absolute;
-	z-index: 1;
+	z-index: 2; /* above the warning of a page */
 	inset-inline-end: 0;
 	top: calc(100% + 0.25rem);
 	overflow-y: auto;
@@ -376,8 +376,9 @@ pre code {
 	color: var(--text);
 }
 
+/* Enough for a line more than English has, which other languages need. */
 .about.warning ~ [id] {
-	scroll-margin-top: 4rem;
+	scroll-margin-top: 6rem;
 }
 
 @media (max-width: 40rem) {
@@ -386,7 +387,7 @@ pre code {
 	}
 
 	.about.warning ~ [id] {
-		scroll-margin-top: 7rem;
+		scroll-margin-top: 11rem;
 	}
 }
 

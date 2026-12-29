@@ -264,6 +264,27 @@ func complete(t *testing.T, files map[string]string) {
 	}
 }
 
+// Help and most links lead into the middle of a page, where a warning at its top alone is out of view.
+func TestTheWarningOfAnOldTranslationStaysInView(t *testing.T) {
+	style, err := files.ReadFile("style.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for selector, wants := range map[string][]string{
+		".about.warning":        {"position: sticky;", "\ttop: 0;", "z-index: 1;"},
+		".about.warning ~ [id]": {"scroll-margin-top:"},
+		".languages ul":         {"z-index: 2;"}, // which is above it
+	} {
+		_, rule, _ := strings.Cut(string(style), "\n"+selector+" {")
+		rule, _, _ = strings.Cut(rule, "\n}")
+		for _, want := range wants {
+			if !strings.Contains(rule, want) {
+				t.Errorf("%s has no %q", selector, want)
+			}
+		}
+	}
+}
+
 func TestTheSiteInAnotherLanguage(t *testing.T) {
 	files := builtIn(t, filepath.Join(t.TempDir(), "site"), "1.0.0", inTwoLanguages(t))
 	alternate := func(tag, address string) string {
