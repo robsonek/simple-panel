@@ -40,7 +40,7 @@
 {{- end}}
 {{with .Pending -}}
 <div class="alert alert-info notice" role="status">
-  <p class="notice-text mb-0">{{text "firewall.waits"}}</p>
+  <p class="notice-text mb-0">{{text "firewall.waits"}}{{with $view.Closing}} {{text "firewall.waits_closes" "ports" .}}{{end}}</p>
   <a class="btn" href="/jobs/{{.ID}}">{{text "firewall.show_progress"}}</a>
 </div>
 {{- end}}

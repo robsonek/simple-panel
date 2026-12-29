@@ -2,7 +2,7 @@
 
 The firewall lets in only what the server needs. For websites you do not have to change anything.
 
-**State** on the page **Firewall** says whether it is on. If it says that it lets in only what is below, no other port is open through it. Otherwise it names what to look at.
+**State** on the page **Firewall** says whether it is on. If it says that it lets in only what is below, no rule of `ufw` for this server opens anything else. Otherwise it names what to look at.
 
 ## Ports that are open
 
@@ -47,7 +47,14 @@ The panel has opened those under **Not in your list**, but does not know them an
 
 If you have used `ufw` on the server, these rules are under **Other rules**. The panel leaves them alone. Each one that lets somebody in is there with who gets in. Do not use another firewall next to it, such as firewalld or a file of nftables: they remove the rules of each other.
 
-Docker opens the ports that its containers publish by itself, usually past this firewall: also those that no rule here opens. If the panel sees one, **State** names it. To keep others out, publish the port only for this server, for example `127.0.0.1:8080:80` in place of `8080:80`, and use a [reverse proxy](sites.md#a-reverse-proxy).
+The panel looks at the rules of `ufw` for connections to this server. It does not see:
+
+- ports of containers and virtual machines, such as those of Docker, Podman or libvirt, which usually go past these rules,
+- rules for traffic that the server only passes on (`ufw route`),
+- what somebody has written into the files of `ufw` by hand, such as `/etc/ufw/before.rules`, or into nftables,
+- whether another program has emptied the rules in the kernel since `ufw` has loaded them.
+
+If a port of Docker is open that the panel notices, **State** names it. To keep others out, publish the port only for this server, for example `127.0.0.1:8080:80` in place of `8080:80`, and use a [reverse proxy](sites.md#a-reverse-proxy).
 
 The panel has a table of its own in nftables, `simple_panel`. It is about what the sites on this server reach, and not about who reaches the server. It refuses something only to sites whose [network is closed](sites.md#what-a-site-reaches), and notes what the others reach. It changes nothing for other programs, and no other rule depends on it. If something removes it, the panel puts it back.
 

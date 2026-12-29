@@ -34,6 +34,7 @@ var (
 	portOpenToAll = statusLabel{texts.Of("firewall.open_to_all"), "status-red"}
 	portOpenRest  = statusLabel{texts.Of("firewall.open_to_others"), "status-red"} // only whom the rule is for is kept out
 	portClosed    = statusLabel{texts.Of("firewall.closed"), "status-orange"}
+	portClosedToo = statusLabel{texts.Of("firewall.closed_for_some"), "status-orange"} // others whom the rule is for get in
 	portUncertain = statusLabel{texts.Of("firewall.not_certain"), "status-orange"}
 )
 
@@ -160,7 +161,7 @@ func compareRule(state api.FirewallStatus, rule api.FirewallRule) ownPort {
 	is.State = portOpen
 	switch {
 	case blocked && certain:
-		is.State = portClosed
+		is.State = closedFor(state, rule)
 		is.say(texts.Of("firewall.closed_by", "rule", state.Rules[by].Text))
 	case own < 0 && left >= 0:
 		is.State = statusLabel{texts.Of("firewall.open_for_now"), "status-orange"}
@@ -169,7 +170,7 @@ func compareRule(state api.FirewallStatus, rule api.FirewallRule) ownPort {
 		is.Missing = true
 		is.State = statusLabel{texts.Of("firewall.not_on_server"), "status-orange"}
 	case own >= 0 && !state.Rules[own].Opens():
-		is.State = portClosed
+		is.State = closedFor(state, rule)
 		is.say(texts.Of("firewall.changed_to_close"))
 	case onlyFor(state, rule) != "": // somebody has deleted the other half
 		is.State = statusLabel{texts.Of("firewall.only_for", "kind", onlyFor(state, rule)), "status-orange"}
@@ -187,6 +188,14 @@ func compareRule(state api.FirewallStatus, rule api.FirewallRule) ownPort {
 	}
 	is.withOthers(state, rule)
 	return is
+}
+
+// closedFor is the state of a port that a rule closes. It may only close it for some of those whom another rule is for.
+func closedFor(state api.FirewallStatus, rule api.FirewallRule) statusLabel {
+	if slices.ContainsFunc(reach.Compare(state, state, rule), func(span reach.Span) bool { return span.Within(rule) && !span.StaysOut() }) {
+		return portClosedToo
+	}
+	return portClosed
 }
 
 func (is *ownPort) say(what texts.Text) { is.Says = append(is.Says, what) }
@@ -319,7 +328,9 @@ func fixedRow(state api.FirewallStatus, port api.FixedPort) portRow {
 	uncertain := func(label texts.Text) { row.State = statusLabel{label, "status-orange"} }
 	switch {
 	case !state.Active, letsInAll(state) && !port.Open && port.Closed == "" && port.Limited == "":
-		row.State = portOpenToAll
+		if row.State = portOpenToAll; state.Active {
+			row.Says = append(row.Says, texts.Of("firewall.open_without_rule"))
+		}
 	case letsInAll(state) && !port.Open && port.Closed == "":
 		row.State = portUncertain // the agent only looks at the rules
 	case port.Open && port.Unclear != "":
@@ -365,12 +376,17 @@ func stateOf(state api.FirewallStatus, e api.FirewallEntry) (is statusLabel, say
 		}
 		return portOpenToo, nil, false
 	}
+	byPolicy := letsInAll(state) && whoElse(state, *e.Rule).byPolicy
 	switch by, certain := api.ClosedBy(state.Rules, *e.Rule); {
 	case by >= 0 && certain:
-		return portClosed, []texts.Text{texts.Of("firewall.closed_by", "rule", state.Rules[by].Text)}, true
+		if says = []texts.Text{texts.Of("firewall.closed_by", "rule", state.Rules[by].Text)}; byPolicy {
+			return portOpenRest, says, false
+		}
+		is = closedFor(state, *e.Rule)
+		return is, says, is == portClosed
 	case by >= 0:
 		return portUncertain, []texts.Text{texts.Of("firewall.maybe_closed_by", "rule", state.Rules[by].Text)}, false
-	case letsInAll(state) && (e.Only != "" || whoElse(state, *e.Rule).byPolicy):
+	case letsInAll(state) && e.Only != "", byPolicy:
 		return portOpenToAll, nil, false
 	case e.Only != "":
 		return statusLabel{texts.Of("firewall.only_for", "kind", e.Only), "status-orange"}, nil, false
@@ -378,14 +394,18 @@ func stateOf(state api.FirewallStatus, e api.FirewallEntry) (is statusLabel, say
 	return portOpenToo, nil, false
 }
 
-// leftRow is a port that SSH has used before and that is still open.
-func leftRow(state api.FirewallStatus, e api.FirewallEntry) portRow {
-	row := portRow{Name: texts.Verbatim(portName(*e.Rule)), Facts: []texts.Text{texts.Of("firewall.left"), whoGetsIn(*e.Rule)}}
-	if row.State, row.Says, _ = stateOf(state, e); row.State.toAll() {
+// leftRow is a port that SSH has used before. closed is true if another rule certainly keeps everybody out.
+func leftRow(state api.FirewallStatus, e api.FirewallEntry) (row portRow, closed bool) {
+	row = portRow{Name: texts.Verbatim(portName(*e.Rule)), Facts: []texts.Text{texts.Of("firewall.left"), whoGetsIn(*e.Rule)}}
+	if row.State, row.Says, closed = stateOf(state, e); row.State.toAll() {
 		row.Facts = row.Facts[:1] // whomever the rule is for
 	}
-	row.Says = append(row.Says, texts.Of("firewall.left_close", "command", "ufw delete "+strings.TrimPrefix(e.Text, "ufw ")))
-	return row
+	row.Says = append(row.Says, texts.Of("firewall.left_close", "command", deleteCommand(e)))
+	return row, closed
+}
+
+func deleteCommand(e api.FirewallEntry) string {
+	return "ufw delete " + strings.TrimPrefix(e.Text, "ufw ")
 }
 
 // otherRows divides the rules that the panel has not made into those that can let somebody in and the rest. open is how
@@ -421,8 +441,18 @@ func otherRows(state api.FirewallStatus) (opening []portRow, rest []texts.Text, 
 type extraRule struct{ Port, Proto, Source string }
 
 func extraRow(state api.FirewallStatus, e api.FirewallEntry) portRow {
-	if e.Rule == nil || !e.Opens() {
-		return portRow{Name: entryName(e), Code: true, Says: []texts.Text{texts.Of("firewall.extra_changed")}}
+	if e.Rule == nil || !e.Opens() { // somebody has changed it, so the panel cannot delete it
+		row := portRow{Name: entryName(e), Code: true}
+		if !e.Opens() {
+			row.Says = []texts.Text{texts.Of("firewall.extra_closes")}
+			return row
+		}
+		row.State, row.Says, _ = stateOf(state, e)
+		if about := cmp.Or(e.Match, e.Unclear); e.Match != nil && !row.State.toAll() {
+			row.Facts = append(row.Facts, whoGetsIn(api.FirewallRule{From: about.From}))
+		}
+		row.Says = append(row.Says, texts.Of("firewall.extra_changed", "command", deleteCommand(e)))
+		return row
 	}
 	row := portRow{Name: texts.Verbatim(portName(*e.Rule)), Title: portTo(*e.Rule), Delete: &extraRule{Port: e.Rule.Port.String(), Proto: e.Rule.Proto}}
 	var says []texts.Text
@@ -523,8 +553,10 @@ func newFirewallView(state api.FirewallStatus, problem error, list store.Firewal
 		switch {
 		case inList:
 		case e.Left:
-			left++
-			view.Fixed = append(view.Fixed, leftRow(state, e))
+			row, closed := leftRow(state, e)
+			if view.Fixed = append(view.Fixed, row); !closed {
+				left++
+			}
 		case !e.Own || slices.ContainsFunc(plan.Removed, e.Is):
 		default:
 			view.Extra = append(view.Extra, extraRow(state, e))

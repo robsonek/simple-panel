@@ -261,6 +261,20 @@ func TestRandomQuestionsAboutPortsAreTrue(t *testing.T) {
 				t.Fatalf("%s\nserver, %+v: %q %v\nlist: %+v\nclosing: %+v", question, []any{state.Active, state.Incoming, state.IPv6}, lines, state.Rules, list.Rules, list.Closing)
 			}
 		}
+		// What the page says about the same rules.
+		view := newFirewallView(state, nil, list)
+		for i, rule := range list.Rules {
+			for _, from := range addresses {
+				in := connects(state, rule.FirewallRule, from, "eth0")
+				listed := slices.ContainsFunc(list.Rules, func(r store.FirewallRule) bool {
+					return r.Port == rule.Port && r.Proto == rule.Proto && (r.From == nil || r.From.Contains(from))
+				})
+				inside, row := rule.From == nil || rule.From.Contains(from), view.Ports[i]
+				if inside && in && row.State.Label == portClosed.Label || !inside && !listed && in && row.State.isUsual() && !slices.ContainsFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Own && e.Rule != nil && e.Rule.From != nil && e.Opens() }) || in && !listed && view.Calm {
+					t.Fatalf("%s to %s, from %s, who gets in: %t; the page is calm: %t; %+v\n%q %v", portName(rule.FirewallRule), sourceName(rule.FirewallRule), from, in, view.Calm, row, lines, state.Rules)
+				}
+			}
+		}
 		check("apply", applyQuestion(state, nil, list), nil, nil)
 		for _, rule := range ports {
 			listed := slices.ContainsFunc(list.Rules, func(known store.FirewallRule) bool { return known.Same(*rule) })

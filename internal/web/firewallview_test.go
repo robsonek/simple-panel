@@ -83,7 +83,7 @@ func firewallDoubts(t *testing.T) map[reflect.Type]map[string]map[string]func(*f
 		},
 		reflect.TypeFor[api.Service](): {
 			"Port": nil, "Proto": nil,
-			"Program": {"Docker has opened 8080/tcp and 8081/udp. Its ports usually go past this firewall": func(p *firewallPanel) {
+			"Program": {"A program called docker-proxy listens at 8080/tcp and 8081/udp. Ports of Docker usually go past this firewall": func(p *firewallPanel) {
 				p.state.Services = append(p.state.Services, api.Service{Port: "8080", Proto: "tcp", Program: "docker-proxy"}, api.Service{Port: "8081", Proto: "udp", Program: "docker-proxy"},
 					api.Service{Port: "8082", Proto: "tcp", Program: "docker-proxy", Local: true})
 			}},
@@ -93,7 +93,7 @@ func firewallDoubts(t *testing.T) map[reflect.Type]map[string]map[string]func(*f
 }
 
 func TestTheFirewallIsOnlyCalmWithoutADoubt(t *testing.T) {
-	const calm = "It lets in only what is below."
+	const calm = "By the rules of ufw, it lets in only what is below."
 	wantText(t, "all is well", calmFirewall(t).get("/firewall"), "State On "+calm+" Your ports 3000/tcp Open", "9100/tcp Open Only 192.0.2.7")
 	check := func(name, says string, bad func(*firewallPanel)) {
 		t.Helper()
@@ -136,7 +136,7 @@ func TestWithoutAFirewallNoPortSeemsClosed(t *testing.T) {
 	p.state.Fixed = []api.FixedPort{{Port: "22", Proto: "tcp", Purpose: "SSH", Closed: "ufw deny 22"}}
 	page := p.get("/firewall")
 	wantText(t, "off", page, "3000/tcp Open to everybody", "9100/tcp Open to everybody nothing listens there right now The rule is only for 192.0.2.7, but that does not count now.", "22/tcp Open to everybody SSH")
-	for _, not := range []string{"Closed", "Only 192.0.2.7", "It refuses"} {
+	for _, not := range []string{"Closed", "Only 192.0.2.7", "it refuses"} {
 		if strings.Contains(page.text(), not) {
 			t.Errorf("off: %q in %s", not, page.text())
 		}
@@ -429,7 +429,7 @@ func TestARuleIsComparedWithTheWorstFirst(t *testing.T) {
 
 // Nothing harmless hides what is wrong: each state of the firewall, with each one of the last change, with everything else at once.
 func TestWhatIsWrongWithTheFirewallHidesNothingElse(t *testing.T) {
-	const calm = "It lets in only what is below."
+	const calm = "By the rules of ufw, it lets in only what is below."
 	policies := map[string]func(p *firewallPanel){
 		"State On":                 func(*firewallPanel) {},
 		"State Off":                func(p *firewallPanel) { p.state.Active = false },
@@ -440,7 +440,7 @@ func TestWhatIsWrongWithTheFirewallHidesNothingElse(t *testing.T) {
 	}
 	bars := map[string]string{ // on top, with what to do
 		"State Off":                "The firewall is off. Every port of this server can be reached, whatever the rules below say. This turns it on: sudo simple-panel setup",
-		"State Lets in everything": "The firewall lets in every connection that no rule is about. The rules below close nothing. This changes it: sudo simple-panel setup",
+		"State Lets in everything": "The firewall lets in every connection that no rule is about. The rules below close nothing. This opens what the server needs, and closes the rest: sudo simple-panel setup",
 		"State No firewall":        "This server has no firewall. Every port of it can be reached. This installs and turns on the one that the panel uses: sudo simple-panel setup",
 		"State Not known":          "The panel cannot reach its agent, the service that manages this server. So it is not known what the firewall lets in.",
 	}
@@ -448,7 +448,7 @@ func TestWhatIsWrongWithTheFirewallHidesNothingElse(t *testing.T) {
 		status  store.JobStatus
 		message string
 	}{
-		"": {}, "The last change of the rules is not on the server yet. Show progress": {store.JobQueued, ""},
+		"": {}, "The last change of the rules is not on the server yet. It takes away: 3000/tcp to everybody. Show progress": {store.JobQueued, ""},
 		"Close port 3000/tcp to everybody: this job failed. The firewall may still have earlier rules than the ones below. Refused by ufw The next change of the firewall, whatever it is about, also closes: 3000/tcp to everybody. Apply the rules again": {store.JobFailed, "Refused by ufw"},
 		"Close port 3000/tcp to everybody: this job was cut off. The firewall may still have earlier rules than the ones below. The next change of the firewall, whatever it is about, also closes: 3000/tcp to everybody. Apply the rules again":           {store.JobInterrupted, ""},
 	}
@@ -487,8 +487,8 @@ func TestWhatIsWrongWithTheFirewallHidesNothingElse(t *testing.T) {
 					wantText(t, name, page, tt.says...)
 				}
 				if known && thing == "everything" && policy == "State On" {
-					wantText(t, name, page, "It refuses what no rule lets in.", "2 rules of the panel are not in your list .", "1 of the ports of the server is not plainly open.",
-						"An old port of SSH is still open.", "1 rule that the panel has not made lets somebody in.", "Docker has opened 8080/tcp.", "22/tcp Closed SSH")
+					wantText(t, name, page, "By the rules of ufw, it refuses what none of them lets in.", "2 rules of the panel are not in your list .", "1 of the ports of the server is not plainly open.",
+						"An old port of SSH is still open.", "1 rule that the panel has not made lets somebody in.", "A program called docker-proxy listens at 8080/tcp.", "22/tcp Closed SSH")
 				}
 				if says := strings.Contains(page.text(), "1 of your ports is not as usual."); policy == "State On" && says != (thing == "everything" && end.status != store.JobQueued) {
 					t.Errorf("%s: a missing rule: %t: %s", name, says, page.text())
@@ -544,12 +544,12 @@ func TestThePortsOfTheServerWithoutAPolicy(t *testing.T) {
 	p := calmFirewall(t)
 	p.state.Incoming = "allow"
 	for want, port := range map[string]api.FixedPort{
-		"22/tcp Open SSH , Everybody on the internet":                {Open: true},
-		"22/tcp Open to everybody SSH If SSH":                        {},
-		"22/tcp Open to everybody SSH If":                            {Only: "IPv4"},
-		"22/tcp Not certain SSH If SSH":                              {Limited: "Only some can reach it"},
-		"22/tcp Closed SSH Because of the rule ufw deny 22 .":        {Closed: "ufw deny 22"},
-		"22/tcp Only for IPv4 SSH Because of the rule ufw deny 22 .": {Only: "IPv4", Closed: "ufw deny 22"},
+		"22/tcp Open SSH , Everybody on the internet": {Open: true},
+		"22/tcp Open to everybody SSH No rule opens it to everybody. If the firewall closed what no rule is about, not everybody would get in: sudo simple-panel setup opens it first.": {},
+		"22/tcp Open to everybody SSH No rule opens it to everybody.": {Only: "IPv4"},
+		"22/tcp Not certain SSH If SSH":                               {Limited: "Only some can reach it"},
+		"22/tcp Closed SSH Because of the rule ufw deny 22 .":         {Closed: "ufw deny 22"},
+		"22/tcp Only for IPv4 SSH Because of the rule ufw deny 22 .":  {Only: "IPv4", Closed: "ufw deny 22"},
 	} {
 		port.Port, port.Proto, port.Purpose = "22", "tcp", "SSH"
 		p.state.Fixed = []api.FixedPort{port}
@@ -571,5 +571,76 @@ func TestAnAnswerToAFormForAPortStays(t *testing.T) {
 	page := p.get("/firewall")
 	if res := p.change(page, "/firewall", "port", "x"); !strings.Contains(page.body, "/firewall/wait?job=") || strings.Contains(res.body, "/firewall/wait") {
 		t.Errorf("%s", res.body)
+	}
+}
+
+// What is said about rules that the panel leaves alone, or that are left over.
+func TestRulesThatThePanelLeavesAlone(t *testing.T) {
+	p := calmFirewall(t)
+	was := slices.Clone(p.state.Rules)
+	left := serverRule(t, "ufw allow 23/tcp", false)
+	left.Left = true
+	p.state.Rules = inOrder(append(slices.Clone(was), serverRule(t, "ufw deny 23", false), left)...)
+	page := p.get("/firewall")
+	if wantText(t, "an old port of SSH that is closed", page, "By the rules of ufw, it lets in only what is below.", "23/tcp Closed Left over from SSH"); strings.Contains(page.text(), "old port of SSH is still open") {
+		t.Errorf("%s", page.text())
+	}
+	p.state.Rules = inOrder(append(slices.Clone(was), serverRule(t, "ufw allow in on eth0 to any port 3306 proto tcp", true), serverRule(t, "ufw allow 7000:7010/tcp", true))...)
+	wantText(t, "changed, and open", p.get("/firewall"), "ufw allow in on eth0 to any port 3306 proto tcp Not certain The panel cannot tell what exactly this rule lets in. Somebody has changed this rule on the server, so the panel leaves it alone. If nobody needs it, run sudo ufw delete allow in on eth0 to any port 3306 proto tcp",
+		"ufw allow 7000:7010/tcp Open Everybody on the internet Somebody has changed this rule")
+	p.state.Rules = inOrder(append(slices.Clone(was), serverRule(t, "ufw deny from 192.0.2.7 to any port 25", false), serverRule(t, "ufw allow from 192.0.2.7 to any port 25 proto tcp", false))...)
+	p.state.Incoming = "allow"
+	wantText(t, "open to all but one", p.get("/firewall"), "ufw allow from 192.0.2.7 to any port 25 proto tcp Open to others")
+	p.state.Incoming = "deny"
+
+	// Somebody has changed a rule that a job is to delete. It stays, so it is on the page.
+	p.state.Rules = was
+	p.agree(p.change(p.get("/firewall"), fmt.Sprintf("/firewall/%d/delete", p.rules().Rules[0].ID)))
+	p.state.Rules = inOrder(serverRule(t, "ufw deny 3000/tcp", true), was[1])
+	page = p.get("/firewall")
+	if wantText(t, "a rule that stays", page, "Not in your list", "ufw deny 3000/tcp Somebody has changed this rule on the server, so that it lets nobody in."); strings.Contains(page.text(), "It takes away") {
+		t.Errorf("%s", page.text())
+	}
+}
+
+// What a screen reader says, what is folded, and where the ways lead.
+func TestThePartsOfTheFirewallPage(t *testing.T) {
+	p := calmFirewall(t)
+	p.state.Rules = append(p.state.Rules, serverRule(t, "ufw allow 5432/tcp", true), serverRule(t, "ufw deny 25", false), serverRule(t, "ufw allow 26/tcp", false))
+	page := p.get("/firewall")
+	labelled := 0
+	for n := range page.nodes() {
+		switch n.Data {
+		case "section":
+			if labelled++; !page.ids()[attr(n, "aria-labelledby")] {
+				t.Errorf("a section without its heading: %q", attr(n, "aria-labelledby"))
+			}
+		case "details":
+			if attr(n, "class") == "fold" && has(n, "open") {
+				t.Error("something is unfolded")
+			}
+		}
+	}
+	if labelled != 5 {
+		t.Errorf("%d sections", labelled)
+	}
+	wantText(t, "the buttons", page, "Delete : 3000/tcp to everybody", "Delete : 9100/tcp to 192.0.2.7", "Delete : 5432/tcp to everybody")
+	p.add("port", "3001")
+	if want := fmt.Sprintf(`<a class="btn" href="/jobs/%d">Show progress</a>`, p.rules().Apply.ID); !strings.Contains(p.get("/firewall").body, want) {
+		t.Errorf("no way to the job: %s", want)
+	}
+	p.finish(store.JobSucceeded, "")
+	for i := len(p.rules().Rules); i < api.MaxFirewallRules; i++ {
+		if _, err := p.Store.AddFirewallRule(t.Context(), p.rules().Version(), *portRule(fmt.Sprint(10000+i), "tcp", ""), "x", 0, p.time); err != nil {
+			t.Fatal(err)
+		}
+		p.finish(store.JobSucceeded, "")
+	}
+	res := p.post("/firewall", firewallVersionField, fmt.Sprint(p.rules().Version()), "port", "4000", "proto", "udp", "note", "mine")
+	if form := res.form("/firewall"); form.Get("port") != "4000" || form.Get("proto") != "udp" || form.Get("note") != "mine" {
+		t.Errorf("what was typed is gone: %v", form)
+	}
+	if strings.Contains(p.get("/firewall").body, `action="/firewall"`) {
+		t.Error("the form is there, although there can be no more rules")
 	}
 }
