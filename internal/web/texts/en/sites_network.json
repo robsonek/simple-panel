@@ -20,7 +20,6 @@
   "now_no_rules": "The network should be closed, but the rules for that are missing. Until they are back, this site reaches everything.",
   "now_maybe_open": "The network should be closed, but it is not certain that it is.",
   "now_not_known": "The network should be closed, but it is not known whether it is. Load this page again in a moment.",
-  "now_not_there": "The server does not have this site.",
   "now_no_answer": "{reason} So it is not known what this site reaches right now.",
   "now_not_told": "The agent has not told what this site reaches right now.",
   "now_closed": "This site reaches the internet, its databases and the websites on this server. There are no exceptions.",
@@ -60,7 +59,6 @@
   "field_port": "Port",
   "field_network": "Address or network",
   "field_network_port": "Port (optional)",
-  "continue": "Continue",
 
   "close": "Close the network",
   "keeps": "The site keeps the internet, its databases and the websites on this server.",
@@ -159,8 +157,6 @@
   "open_what": "The site, and whoever breaks into it, then reaches everything.",
   "open_button": "Let this site reach everything",
 
-  "changed_meanwhile": "This site was changed meanwhile, so nothing was done. This is its current state.",
-  "job_not_ended": "A job of this site has not ended yet, so nothing was done. Send the form again once it has.",
   "cannot_close": "This server cannot close the network of a site at present: {problem} To find out more, run on the server: {command}.",
   "nothing_changed": "{reason} Nothing was changed.",
   "nothing_done": "{reason} Nothing was done.",

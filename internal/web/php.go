@@ -451,7 +451,7 @@ func phpStates(facts phpFacts) (states []tabState) {
 	uncertain := texts.Of("sites_php.not_certain")
 
 	created := facts.Absent && working && site.Creating() // the server cannot have it yet
-	add(facts.Absent && !created, texts.Of("sites_php.not_there"), bad, texts.Of("sites_php.now_not_there"))
+	add(facts.Absent && !created, texts.Of("sites_php.not_there"), bad, texts.Of("common.site_not_there"))
 	down := facts.Service != "" && facts.Service != api.ServiceRuns && facts.Service != api.ServiceStarting
 	add(down && enabled && !running, texts.Of("sites_php.down"), bad, texts.Of("sites_php.now_down", "server", "/server#services-title"))
 	if record != nil && record.PHP == nil {
@@ -615,7 +615,7 @@ func (s *server) changePHP(w http.ResponseWriter, r *http.Request) error {
 	case site.Status() == store.SiteWorking:
 		settings := typedPHP(site, r.PostForm)
 		settings.Resend = true
-		return s.renderPHPTab(w, r, http.StatusConflict, site, texts.Of("sites_php.site_busy"), settings)
+		return s.renderPHPTab(w, r, http.StatusConflict, site, texts.Of("common.site_busy_nothing_saved"), settings)
 	case s.lockReason(r.Context(), site) != "":
 		return s.renderPHPTab(w, r, http.StatusConflict, site, nil, typedPHP(site, r.PostForm))
 	}

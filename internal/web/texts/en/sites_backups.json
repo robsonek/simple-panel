@@ -22,7 +22,6 @@
   "both": "Files and databases",
   "files": "Only the files",
   "databases": "Only the databases",
-  "continue": "Continue",
 
   "backups": "Backups",
   "all_backups": {"one": "{n} backup, from {time}", "other": "{n} backups, the oldest from {time}"},
@@ -46,8 +45,6 @@
   "in_text_before_deletion": "before a deletion",
   "in_text_lacks_database": "lacks a database",
 
-  "changed_meanwhile": "This site was changed meanwhile, so nothing was done. This is its current state.",
-  "job_not_ended": "A job of this site has not ended yet, so nothing was done. Send the form again once it has.",
   "choose_what": "Choose what to restore.",
   "nothing_restored": "{why} Nothing was restored.",
   "backup_gone": "This backup does not exist any more. Choose another one.",

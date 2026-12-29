@@ -61,7 +61,7 @@
     {{with .Last}}{{template "last-restore" .}}{{end}}
     {{template "select" (args "name" "backup" "label" (text "backups_restore.backup") "options" .Choices "error" .Error "hint" .Advice)}}
     <p>{{text "backups_restore.takes_time"}}</p>
-    <div><button class="btn btn-primary">{{text "backups_restore.continue"}}</button></div>
+    <div><button class="btn btn-primary">{{text "common.continue"}}</button></div>
     {{- end}}
   </section>
 </fieldset>
@@ -277,7 +277,7 @@
 {{with $tab.Pending -}}
 <div class="alert alert-info notice" role="status">
   <p class="notice-text mb-0">{{text "sites_programs.waits"}}</p>
-  <a class="btn" href="/jobs/{{.ID}}">{{text "sites_programs.show_progress"}}</a>
+  <a class="btn" href="/jobs/{{.ID}}">{{text "common.show_progress"}}</a>
 </div>
 {{- end}}
 {{if $tab.Reapply -}}

@@ -18,7 +18,6 @@
   "not_known": "Not known",
   "now_no_answer": "{reason} So it is not known whether PHP of this site runs with what is saved here.",
   "not_there": "Missing",
-  "now_not_there": "The server does not have this site.",
   "other": "Others are in force",
   "now_other": "The server still has: {settings}. The [overview](overview) of the site applies the settings of the panel again.",
   "now_other_locked": "The server still has: {settings}.",
@@ -57,6 +56,5 @@
   "you_had": "Your form had: {value}",
   "you_had_none": "Your form had nothing here.",
   "site_changed": "This site was changed meanwhile, so nothing was saved. These are its current limits, with a note where your form had something else.",
-  "site_busy": "A job of this site has not ended yet, so nothing was saved. Send the form again once it has.",
   "asks_first": "Nothing was saved yet. Read the warning below, then change the limits or save them as they are."
 }

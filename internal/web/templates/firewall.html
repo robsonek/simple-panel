@@ -44,7 +44,7 @@
 {{with .Pending -}}
 <div class="alert alert-info notice" role="status">
   <p class="notice-text mb-0">{{text "firewall.waits"}}{{with $view.Closing}} {{text "firewall.waits_closes" "ports" .}}{{end}}</p>
-  <a class="btn" href="/jobs/{{.ID}}">{{text "firewall.show_progress"}}</a>
+  <a class="btn" href="/jobs/{{.ID}}">{{text "common.show_progress"}}</a>
 </div>
 {{- end}}
 <section class="card form-card mb-3" aria-labelledby="state-title">
@@ -77,7 +77,7 @@
             {{template "field" (args "name" "source" "label" (text "firewall.field_source") "value" .Form.Source "placeholder" "192.0.2.7" "autocomplete" "off" "optional" true "error" .Form.Errors.source "hint" (text "firewall.source_hint"))}}
             {{template "field" (args "name" "note" "label" (text "firewall.field_note") "value" .Form.Note "maxlength" 100 "autocomplete" "off" "optional" true "error" .Form.Errors.note)}}
           </div>
-          <button class="btn btn-primary">{{text "firewall.continue"}}</button>
+          <button class="btn btn-primary">{{text "common.continue"}}</button>
         </form>
       </details>
     </div>

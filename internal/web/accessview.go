@@ -57,7 +57,7 @@ func (s *server) accessOf(r *http.Request, site store.Site) accessNow {
 		now.Warnings = []texts.Text{texts.Of("sites_access.files_not_known")}
 		return now
 	case !state.Exists && !state.Busy:
-		now.statusLabel, now.Text = statusLabel{texts.Of("sites_access.not_there"), "status-secondary"}, texts.Of("sites_access.now_not_there")
+		now.statusLabel, now.Text = statusLabel{texts.Of("sites_access.not_there"), "status-secondary"}, texts.Of("common.site_not_there")
 		return now
 	case recordErr != nil:
 		now.statusLabel, now.Text = unknown, texts.Of("sites_access.now_no_answer", "reason", aboutAgent(recordErr))

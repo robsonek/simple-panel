@@ -9,7 +9,6 @@
   "restore_again": "Nothing of the site is on the server, so you can restore it again.",
   "job_goes_on": "this job has not ended yet.",
   "show_job": "Show the job",
-  "show_progress": "Show progress",
   "present": "The server has this site, so there is nothing to bring back. The page [Sites](sites) shows it, or says why the panel cannot take it over yet.",
   "presence_not_known": "It is not known right now whether the server has this site. Load this page again in a moment.",
 
@@ -27,7 +26,6 @@
   "choose_earlier": "The newest one was made when the site was deleted. If the site was empty or broken then, choose an earlier one.",
   "backup": "Backup",
   "takes_time": "If the backup is in the remote place, the next page can take a minute and a half.",
-  "continue": "Continue",
 
   "is_here": "The server has this site, so it was not restored.",
   "running_send_again": "A restore of this site is running, so nothing was done. Send the form again once it has ended.",

@@ -396,7 +396,7 @@ func (s *server) refuseAccessForm(w http.ResponseWriter, r *http.Request, site s
 		tab.Form.noteDifferences(site.Spec.Access)
 		return true, s.renderAccess(w, r, http.StatusConflict, site, texts.Of("sites_access.changed"), tab)
 	case site.Status() == store.SiteWorking:
-		notice := texts.Of("sites_access.busy")
+		notice := texts.Of("common.site_busy_nothing_saved")
 		if password {
 			notice = texts.Of("sites_access.busy_password")
 		}
@@ -610,7 +610,7 @@ func (s *server) protectedSite(w http.ResponseWriter, r *http.Request) (site sto
 	}
 	tab = accessTabOf(site)
 	if versionOf(r) != site.Version() {
-		return site, tab, false, s.renderAccess(w, r, http.StatusConflict, site, texts.Of("sites_access.changed_removal"), tab)
+		return site, tab, false, s.renderAccess(w, r, http.StatusConflict, site, texts.Of("common.site_changed_meanwhile"), tab)
 	}
 	if refused, err := s.refuseAccessForm(w, r, site, tab, false); refused || err != nil {
 		return site, tab, false, err
