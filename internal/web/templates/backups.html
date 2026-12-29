@@ -1,113 +1,213 @@
 {{define "content" -}}
-<h1>{{.Title}}</h1>
+<h1>{{say .Title}}</h1>
 {{with .Data -}}
+{{$view := . -}}
 {{if .List.Running}}<div hx-get="/backups/wait" hx-trigger="every 5s" hx-swap="none"></div>{{end}}
-{{if .Unknown}}{{template "alert" (args "kind" "warning" "text" .Unknown)}}
+{{if .NotKnown -}}
+{{template "alert" (args "kind" "warning" "text" .NotKnown)}}
+{{with .Error}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}
 {{- else if not .List.Ready -}}
 <div class="alert alert-danger" role="alert">
-  <p class="mb-1">This server makes no backups yet. To set them up, run on the server:</p>
-  <code>sudo simple-panel setup</code>
+  <p><strong>{{text "backups.bar_no_backups"}}</strong> {{text "backups.cannot_be_had_back"}}</p>
+  <code class="cron-command" id="command-setup">sudo simple-panel setup</code>
+  {{template "copy" (args "id" "command-setup")}}
 </div>
 {{- else -}}
+{{range .Bars -}}
+<div class="alert alert-danger notice" role="alert">
+  <div class="notice-text">
+    <p class="mb-0"><strong>{{say .Title}}.</strong>{{range .Says}} {{say .}}{{end}}</p>
+    {{if .Timer}}<code class="cron-command mt-2" id="command-timer">sudo systemctl enable --now simple-panel-backup.timer</code>
+    {{template "copy" (args "id" "command-timer")}}{{end}}
+  </div>
+  {{if .Sites}}<a class="btn" href="#sites-title">{{text "backups.show"}}<span class="visually-hidden">: {{say .Title}}</span></a>{{end}}
+  {{if .Help}}<a class="btn" href="{{docs "backups.md#when-something-goes-wrong"}}" target="_blank" rel="noopener">{{text "backups.what_to_do"}}<span class="visually-hidden">: {{say .Title}}, {{text "backups.new_tab"}}</span></a>{{end}}
+</div>
+{{end -}}
 {{if .List.Running -}}
-<div class="alert alert-info" role="status">A backup of everything is running. This page shows when it has ended.</div>
+<div class="alert alert-info" role="status">{{text "backups.running"}}</div>
 {{- end}}
-{{if .NoRemote -}}
-<div class="alert alert-warning" role="status">
-  <p class="mb-1">The backups are only on this server. If its disk breaks or somebody takes the server over, they are lost with the sites. To have them on S3 or SFTP as well, run on the server:</p>
-  <code>sudo simple-panel backup setup</code>
-</div>
-{{- end}}
-{{if .List.NextUnknown -}}
-{{template "alert" (args "kind" "warning" "text" "The server does not tell when the next backup runs. The reason is in the log of the agent.")}}
-{{- else if and .List.Next.IsZero (not .List.NextLater) -}}
-<div class="alert alert-danger" role="alert">
-  <p class="mb-1">There is no next backup: somebody has turned the timer off. To turn it on, run on the server:</p>
-  <code>sudo systemctl enable --now simple-panel-backup.timer</code>
-</div>
-{{- end}}
-{{range .Places -}}
-{{if .Stale}}<div class="alert alert-danger" role="alert"><strong>{{.Title}}:</strong> {{.Stale}}{{with .Error}} The last attempt did not succeed: <span class="multiline">{{.}}</span>{{end}}</div>
-{{- else if .Error}}<div class="alert alert-warning" role="status"><strong>{{.Title}}:</strong> the last backup is not complete: <span class="multiline">{{.Error}}</span></div>{{end}}
-{{if .CheckError}}<div class="alert alert-danger" role="alert"><strong>{{.Title}}:</strong> the last check has found a problem, so backups there may be damaged: <span class="multiline">{{.CheckError}}</span></div>{{end}}
-{{if .ExpiryError}}<div class="alert alert-warning" role="status"><strong>{{.Title}}:</strong> new backups are made, but no old one is deleted at present, so they need more and more space: <span class="multiline">{{.ExpiryError}}</span></div>{{end}}
-{{- end}}
-<section class="card form-card mb-3" aria-labelledby="places-title">
+<section class="card form-card mb-3" aria-labelledby="state-title">
   <div class="card-body">
-    <h2 id="places-title">Where the backups are</h2>
-    <p>Each backup has the files, databases and settings of every site, and the panel itself.{{if not .NoRemote}} If one place fails, the other goes on.{{end}}</p>
-    <ul class="entries">
+    <h2 id="state-title">{{text "backups.state"}}</h2>
+    <ul class="rows">
       {{range .Places -}}
+      <li id="place-{{.Name}}">
+        {{with .Notes}}<ul class="rows mb-2">{{template "folded-warnings" .}}</ul>{{end}}
+        <details class="fold-row">
+          <summary><span class="row-line"><span>{{say .Title}}</span> <span class="fact">{{range .Labels}}{{template "status-label" .}} {{end}}<span class="quiet">{{with .Last}}{{say .}}{{end}}</span></span> <span class="btn btn-sm">{{text "backups.show"}}</span></span></summary>
+          <dl class="facts mb-0">
+            <div><dt>{{text "backups.address"}}</dt><dd>{{with .Address}}<code>{{.}}</code>{{else}}{{text "backups.not_known_word"}}{{end}}</dd></div>
+            <div><dt>{{text "backups.last_run"}}</dt><dd>{{if .LastRun.IsZero}}{{text "backups.none_yet"}}{{else}}{{template "time" .LastRun}}{{end}}</dd></div>
+            <div><dt>{{text "backups.last_check"}}</dt><dd>{{if .CheckError}}{{text "backups.failed"}}{{else if .Checked.IsZero}}{{text "backups.checked_with_next"}}{{else}}{{template "time" .Checked}}{{end}}</dd></div>
+          </dl>
+        </details>
+        {{with .Says}}<p class="mb-0 mt-1">{{range $i, $says := .}}{{if $i}} {{end}}{{say $says}}{{end}}</p>{{end}}
+        {{if .NotYet}}<p class="mb-0 mt-1">{{text "backups.not_saved_yet" "n" .NotYet "names" .Unsaved}}</p>{{end}}
+      </li>
+      {{end -}}
+      {{if .NoRemote -}}
+      <li id="no-remote">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>{{text "backups.remote"}}</span> <span class="fact">{{template "status-label" (args "Label" (text "backups.not_set_up") "Class" "status-orange")}} {{text "backups.lost_with_server"}}</span> <span class="btn btn-sm">{{text "backups.set_up"}}</span></span></summary>
+          <p class="mb-2">{{text "backups.how_remote"}}</p>
+          <code class="cron-command" id="command-remote">sudo simple-panel backup setup</code>
+          {{template "copy" (args "id" "command-remote")}}
+        </details>
+      </li>
+      {{- end}}
+      <li id="next-backup">
+        <details class="fold-row"{{if .Error}} open{{end}}>
+          <summary><span class="row-line"><span>{{text "backups.next"}}</span> <span class="fact">{{template "next-backup" (args "label" .NoNext "says" .Next)}}</span> <span class="btn btn-sm">{{text "backups.change"}}</span></span></summary>
+          <form method="post" action="/backups/schedule">
+            {{template "select" (args "name" "hours" "label" (text "backups.how_often") "options" .Intervals "error" .Error)}}
+            <button class="btn">{{text "backups.save"}}</button>
+          </form>
+        </details>
+      </li>
+    </ul>
+    <form class="below" method="post" action="/backups/run">
+      <button class="btn"{{if .List.Running}} disabled{{end}}>{{text "backups.run_now"}}</button>
+    </form>
+  </div>
+</section>
+{{if or .Troubled .Unsaved -}}
+<section class="card form-card mb-3" aria-labelledby="sites-title">
+  <div class="card-body">
+    <h2 id="sites-title">{{text "backups.sites_with_problem"}}</h2>
+    <p>{{text "backups.earlier_stay"}}</p>
+    <ul class="rows">
+      {{range .Troubled}}{{template "troubled-site" .}}
+      {{end}}
+      {{- with .MoreSites -}}
       <li>
-        <strong class="entry-title">{{.Title}}</strong> {{template "status-label" .}}
-        <dl class="facts">
-          {{with .Address}}<div><dt>Address</dt><dd><code>{{.}}</code></dd></div>{{end}}
-          <div><dt>Last success</dt><dd>{{if .LastSuccess.IsZero}}None yet{{else}}{{template "time" .LastSuccess}}{{end}}</dd></div>
-          {{if ne .LastRun .LastSuccess}}<div><dt>Last attempt</dt><dd>{{template "time" .LastRun}}</dd></div>{{end}}
-          <div><dt>Last check</dt><dd>{{if .CheckError}}Failed{{else if .Checked.IsZero}}None yet, it comes with the next backup{{else}}{{template "time" .Checked}}{{end}}</dd></div>
-          <div><dt>Kept for</dt><dd>{{if .KeepsAll}}As long as the storage keeps them. This server deletes nothing there.{{else if .AsksRetention}}Until you say for how many days, see above.{{else}}{{.Keep}}{{end}}</dd></div>
-        </dl>
+        <details class="fold">
+          <summary>{{text "backups.more_sites" "n" (len .)}}</summary>
+          <ul class="rows">{{range .}}{{template "troubled-site" .}}{{end}}</ul>
+        </details>
+      </li>
+      {{end}}
+      {{- range .Unsaved -}}
+      <li>
+        <details class="fold">
+          <summary>{{text "backups.failed_there" "place" .Title "n" (len .Sites)}}</summary>
+          <ul class="rows">{{range .Sites}}{{template "troubled-site" .}}{{end}}</ul>
+        </details>
       </li>
       {{end -}}
     </ul>
   </div>
 </section>
-<section class="card form-card mb-3" aria-labelledby="schedule-title">
-  <div class="card-body">
-    <h2 id="schedule-title">Schedule</h2>
-    <p>{{if .List.NextUnknown}}It is not known when the next backup starts.{{else if .List.NextLater}}The time of the next backup is there once the present one has ended.{{else if .List.Next.IsZero}}No backup is scheduled.{{else}}The next backup starts at about {{template "time" .List.Next}}.{{end}}</p>
-    <form method="post" action="/backups/schedule">
-      {{template "select" (args "name" "hours" "label" "Back up everything" "options" .Intervals "error" .Error)}}
-      <button class="btn btn-primary">Save</button>
-    </form>
-  </div>
-  <div class="card-body">
-    <form method="post" action="/backups/run">
-      <p>You can start four backups an hour yourself.</p>
-      <button class="btn"{{if .List.Running}} disabled{{end}}>Back up everything now</button>
-    </form>
-  </div>
-</section>
-{{range .Places}}{{if .Failing -}}
-<section class="card form-card mb-3">
-  <div class="card-body">
-    <h2>Sites whose last backup did not succeed: {{.Title}}</h2>
-    <p>The earlier backups of these sites stay until a new one succeeds.</p>
-    <ul class="entries">
-      {{range .Failing}}<li><strong class="entry-title">{{.Domain}}</strong><p class="mb-0 multiline">{{.Error}}</p><p class="mb-0">{{if .Lacks}}Its last backup there, which has everything else, is from {{template "time" .LastSaved}}.{{else if .LastSuccess.IsZero}}It has no backup there.{{else}}Its last backup there is from {{template "time" .LastSuccess}}.{{end}}</p></li>
-      {{end -}}
-    </ul>
-  </div>
-</section>
-{{- end}}{{end}}
+{{- end}}
 {{if .Deleted -}}
 <section class="card form-card mb-3" aria-labelledby="deleted-title">
   <div class="card-body">
-    <h2 id="deleted-title">Not on this server</h2>
-    <p>These sites were deleted or were on an earlier server, but still have backups. A restore brings all of a site back, with its settings, cron jobs, programs and SSH keys.</p>
-    <ul class="entries">
-      {{range .Deleted}}<li><strong class="entry-title">{{.Domain}}</strong><p class="mb-2">Last backup from {{template "time" .Last}}{{if .Until.IsZero}}. It stays until root deletes it.{{else}}, kept until {{.Until.Format "2 Jan 2006"}}.{{end}}</p><a class="btn" href="{{.Path}}">Restore<span class="visually-hidden"> {{.Domain}}</span></a></li>
-      {{end -}}
+    <h2 id="deleted-title">{{text "backups.not_here"}}</h2>
+    <p>{{text "backups.what_comes_back"}}</p>
+    <ul class="rows">
+      {{range .Deleted}}{{template "deleted-site" .}}
+      {{end}}
+      {{- with .More -}}
+      <li>
+        <details class="fold">
+          <summary>{{text "backups.more_sites" "n" (len .)}}</summary>
+          <ul class="rows">{{range .}}{{template "deleted-site" .}}{{end}}</ul>
+        </details>
+      </li>
+      {{- end}}
     </ul>
   </div>
 </section>
 {{- end}}
 <section class="card form-card" aria-labelledby="root-title">
   <div class="card-body">
-    <h2 id="root-title">Only on the server</h2>
-    <p>These are not possible in the panel, so that nobody who gets into it can harm the backups. Log in over SSH and run them there.</p>
-    <ul class="entries">
-      <li><p class="mb-1">Add or change the remote place:</p><code>sudo simple-panel backup setup</code></li>
-      {{if not .NoRemote}}<li><p class="mb-1">Give the remote place up. What is there stays:</p><code>sudo simple-panel backup forget-remote</code></li>
-      {{end -}}
-      <li><p class="mb-1">Say how much space it would need to keep one backup of each week and month as well:</p><code>sudo simple-panel backup retention</code></li>
-      <li><p class="mb-1">Keep backups for another time, at least 3 days. Add for example <code>--weeks 8 --months 12</code> for one of each of the last 8 weeks and 12 months that have one. What you leave out stays as it is, but the first command for a place needs the days. Older ones go from this server at once, and from the remote place with the next backup. To change only one place, add <code>--only local</code> or <code>--only remote</code>:</p><code>sudo simple-panel backup retention --days {{.Days}}</code></li>
-      <li><p class="mb-1">List all backups:</p><code>sudo simple-panel backup list</code></li>
-      <li><p class="mb-1">Bring all sites to a new server. Run these there, one after the other. The first asks for the recovery key:</p><code>sudo simple-panel backup setup</code><br><code>sudo simple-panel backup restore --all</code><p class="mt-1 mb-0">It deletes none of the old backups until you say for how long to keep them, with the command above.</p></li>
+    <h2 id="root-title">{{text "backups.only_root"}}</h2>
+    <p>{{text "backups.why_only_root"}}</p>
+    <ul class="rows">
+      <li id="recovery-key">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>{{text "backups.recovery_key"}}</span> <span class="fact">{{text "backups.nobody_without_key"}}</span> <span class="btn btn-sm">{{text "backups.show"}}</span></span></summary>
+          <p class="mb-2">{{text "backups.keep_key"}}</p>
+          <code class="cron-command" id="command-local-key">sudo cat /etc/simple-panel/backup/local.key</code>
+          {{template "copy" (args "id" "command-local-key")}}
+          {{if not .NoRemote -}}
+          <p class="mb-2 mt-3">{{text "backups.remote_key"}}</p>
+          <code class="cron-command" id="command-remote-key">sudo cat /etc/simple-panel/backup/remote.key</code>
+          {{template "copy" (args "id" "command-remote-key")}}
+          {{- end}}
+        </details>
+      </li>
+      <li id="how-long">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>{{text "backups.how_long"}}</span> <span class="fact">{{template "kept" .Kept}}</span> <span class="btn btn-sm">{{text "backups.change"}}</span></span></summary>
+          <p class="mb-2">{{text "backups.how_much_space"}}</p>
+          <code class="cron-command" id="command-retention">sudo simple-panel backup retention</code>
+          {{template "copy" (args "id" "command-retention")}}
+          <p class="mb-2 mt-3">{{text "backups.keep_longer"}}</p>
+          <code class="cron-command" id="command-retention-days">sudo simple-panel backup retention --days {{.KeepNumber}}</code>
+          {{template "copy" (args "id" "command-retention-days")}}
+          <p class="mb-0 mt-3">{{text "backups.what_goes"}} <a href="{{docs "backups.md#keeping-backups-for-longer"}}" target="_blank" rel="noopener">{{text "backups.read_more"}}<span class="visually-hidden">: {{text "backups.how_long"}}, {{text "backups.new_tab"}}</span></a></p>
+        </details>
+      </li>
+      {{if not .NoRemote -}}
+      <li id="other-remote">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>{{text "backups.remote_place"}}</span> <span class="fact">{{text "backups.another_or_none"}}</span> <span class="btn btn-sm">{{text "backups.change"}}</span></span></summary>
+          <p class="mb-2">{{text "backups.use_another"}}</p>
+          <code class="cron-command" id="command-remote">sudo simple-panel backup setup</code>
+          {{template "copy" (args "id" "command-remote")}}
+          <p class="mb-2 mt-3">{{text "backups.give_up"}}</p>
+          <code class="cron-command" id="command-forget-remote">sudo simple-panel backup forget-remote</code>
+          {{template "copy" (args "id" "command-forget-remote")}}
+        </details>
+      </li>
+      {{- end}}
+      <li id="all-backups">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>{{text "backups.all"}}</span> <span class="fact">{{text "backups.all_list"}}</span> <span class="btn btn-sm">{{text "backups.show"}}</span></span></summary>
+          <code class="cron-command" id="command-list">sudo simple-panel backup list</code>
+          {{template "copy" (args "id" "command-list")}}
+        </details>
+      </li>
+      <li id="new-server">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>{{text "backups.new_server"}}</span> <span class="fact">{{text "backups.new_server_how"}}</span> <span class="btn btn-sm">{{text "backups.show"}}</span></span></summary>
+          <p class="mb-2">{{text "backups.run_there"}}</p>
+          <code class="cron-command" id="command-new-server-setup">sudo simple-panel backup setup</code>
+          {{template "copy" (args "id" "command-new-server-setup")}}
+          <code class="cron-command mt-3" id="command-new-server-restore">sudo simple-panel backup restore --all</code>
+          {{template "copy" (args "id" "command-new-server-restore")}}
+          <p class="mb-0 mt-3">{{text "backups.new_server_deletes_nothing"}} <a href="{{docs "recovery.md"}}" target="_blank" rel="noopener">{{text "backups.read_more"}}<span class="visually-hidden">: {{text "backups.new_server"}}, {{text "backups.new_tab"}}</span></a></p>
+        </details>
+      </li>
     </ul>
-    <p>The recovery key was shown at the end of the setup. Nobody can read a backup without it, so keep it somewhere else than on this server.</p>
   </div>
 </section>
 {{- end}}
 {{- end}}
+{{- end}}
+
+{{/* Argument: a troubledSite. */}}
+{{define "troubled-site" -}}
+<li>
+  <div class="row-line">
+    <span>{{.Name}}</span>
+    <div class="fact">
+      {{template "status-label" .}}
+      {{range .Places}}<p class="mb-0 mt-1">{{say .Place}}:{{range .Says}} {{say .}}{{end}}</p>{{end}}
+    </div>
+    {{with .Path}}<a class="btn btn-sm" href="{{.}}">{{text "backups.open"}}<span class="visually-hidden">: {{$.Name}}</span></a>{{end}}
+  </div>
+</li>
+{{- end}}
+
+{{/* Argument: a deletedSite. */}}
+{{define "deleted-site" -}}
+<li>
+  <div class="row-line">
+    <span>{{.Domain}}</span>
+    <span class="fact">{{if .Until.IsZero}}{{text "backups.last_stays" "time" .Last}}{{else if .Over}}{{text "backups.last_over" "time" .Last}}{{else}}{{text "backups.last_until" "time" .Last "day" .Day}}{{end}}</span>
+    <a class="btn btn-sm" href="{{.Path}}">{{text "backups.restore"}}<span class="visually-hidden">: {{.Domain}}</span></a>
+  </div>
+</li>
 {{- end}}

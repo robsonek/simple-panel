@@ -19,6 +19,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 // programEnds is where the script of root keeps how programs have ended.
@@ -403,7 +404,7 @@ func checkSignalAtTheStart(t *testing.T, spec api.SiteSpec) {
 	if !ok {
 		t.Fatal("the script has changed")
 	}
-	if err := os.WriteFile(script, []byte(first+"\nsleep 3\nchild="+rest), 0o755); err != nil {
+	if err := sysruntest.WriteProgram(script, []byte(first+"\nsleep 3\nchild="+rest), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	mustSetPrograms(t, spec, []string{"early 1 trap 'echo asked >>early.txt; exit 0' TERM; echo begins >>early.txt; while :; do sleep 0.1; done"})
@@ -423,7 +424,7 @@ func checkSignalAtTheStart(t *testing.T, spec api.SiteSpec) {
 	if text := string(readOptional("/var/www/a.test/early.txt")); text != "" && text != "begins\nasked\n" {
 		t.Errorf("%q", text)
 	}
-	if err := os.WriteFile(script, []byte(whole), 0o755); err != nil {
+	if err := sysruntest.WriteProgram(script, []byte(whole), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	mustSetPrograms(t, spec, nil, "early")
@@ -439,7 +440,7 @@ func checkDeafProgram(t *testing.T, spec api.SiteSpec) {
 	if deaf == whole {
 		t.Fatal("the script has changed")
 	}
-	if err := os.WriteFile(script, []byte(deaf), 0o755); err != nil {
+	if err := sysruntest.WriteProgram(script, []byte(deaf), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	mustSetPrograms(t, spec, []string{"deaf 10 while :; do sleep 0.1; done"})
@@ -453,7 +454,7 @@ func checkDeafProgram(t *testing.T, spec api.SiteSpec) {
 	if lasted := time.Since(began); lasted < 20*time.Second || lasted > 45*time.Second {
 		t.Errorf("a program that does not hear the signal has run for %s after its site was disabled", lasted)
 	}
-	if err := os.WriteFile(script, []byte(whole), 0o755); err != nil {
+	if err := sysruntest.WriteProgram(script, []byte(whole), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	mustApply(t, spec)
@@ -932,7 +933,7 @@ while :; do sleep 0.1; done
 	if short == script {
 		t.Fatal("the script has no such limit")
 	}
-	if err := os.WriteFile(end, []byte(short), 0o700); err != nil {
+	if err := sysruntest.WriteProgram(end, []byte(short), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	// This one was asked to end long before.

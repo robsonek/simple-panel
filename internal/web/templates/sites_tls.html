@@ -3,107 +3,104 @@
 {{template "site-header" .}}
 {{template "ask-changed-by-hand" .}}
 {{$site := . -}}
+{{$tab := .Tab -}}
 {{$busy := eq .Status "working" -}}
-{{$disabled := or (and $busy (not .Tab.Resend)) .Tab.Locked -}}
-{{with .Tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
-{{if and .Tab.Uploaded .Tab.InUse}}<div class="form-card">{{template "alert" (args "kind" "success" "text" "The site uses the new certificate.")}}</div>{{end}}
-<div class="card form-card">
-  <section class="card-body">
-    <h2>Certificate in use</h2>
-    {{template "status-label" .Tab.Summary}}
-    <p class="message">{{.Tab.Summary.Text}}</p>
-    {{range .Tab.State.Warnings}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
-    {{with .Tab.State.Certificate -}}
-    <dl class="facts">
-      <div><dt>Names</dt><dd>{{range $i, $name := .Names}}{{if $i}}, {{end}}{{$name}}{{end}}</dd></div>
-      <div><dt>Issued by</dt><dd>{{if eq .Source "selfsigned"}}this server{{else}}{{.Issuer}}{{end}}</dd></div>
-      <div><dt>Valid until</dt><dd>{{template "time" .NotAfter}}</dd></div>
-      <div><dt>SHA-256</dt><dd><code>{{.Fingerprint}}</code></dd></div>
+{{$disabled := or (and $busy (not $tab.Resend)) $tab.Locked -}}
+{{with $tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
+{{if and $tab.Uploaded $tab.InUse}}<div class="form-card">{{template "alert" (args "kind" "success" "text" (text "sites_tls.new_in_use"))}}</div>{{end}}
+<section class="card form-card mb-3" aria-labelledby="certificate-title">
+  <div class="card-body">
+    <h2 id="certificate-title">{{text "sites_tls.title"}}</h2>
+    <div class="mb-3">{{template "states" $tab.Now}}</div>
+    {{if $tab.State.Foreign}}{{range $tab.State.Warnings}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}{{end}}
+    {{with $tab.State.Certificate -}}
+    <dl class="facts mb-2">
+      <div><dt>{{text "sites_tls.names"}}</dt><dd>{{range $i, $name := .Names}}{{if $i}}, {{end}}{{$name}}{{end}}</dd></div>
     </dl>
-    <p class="message">{{if $site.Tab.State.Redirect -}}
-      Visitors who use http are sent to https.
-    {{- else if $site.Spec.Enabled -}}
-      For visitors, http works as well as https. They are only led from one to the other once a trusted certificate covers every name.
-    {{- else -}}
-      The site is disabled, so it answers every request with status 503.
-    {{- end}}</p>
+    <details class="fold mb-3">
+      <summary>{{if eq .Source "selfsigned"}}{{text "sites_tls.issued_here"}}{{else}}{{text "sites_tls.issued_by" "issuer" .Issuer}}{{end}}</summary>
+      <dl class="facts">
+        <div><dt>{{text "sites_tls.from"}}</dt><dd>{{template "time" .NotBefore}}</dd></div>
+        <div><dt>{{text "sites_tls.until"}}</dt><dd>{{template "time" .NotAfter}}</dd></div>
+        <div><dt>{{text "sites_tls.fingerprint"}}</dt><dd><code>{{.Fingerprint}}</code></dd></div>
+      </dl>
+    </details>
+    <p class="quiet mb-0">{{if $tab.State.Redirect}}{{text "sites_tls.to_https"}}{{else if $site.Spec.Enabled}}{{text "sites_tls.http_too"}}{{else}}{{text "sites_tls.disabled"}}{{end}}</p>
     {{- end}}
-  </section>
-  {{if .Tab.CanOrder -}}
-  <section class="card-body">
-    <h2>Let's Encrypt</h2>
-    {{with .Tab.State.Error -}}
-    <div class="alert alert-danger" role="alert">
-      <p class="mb-1"><strong>The last order failed.</strong></p>
-      <p class="mb-0">{{.}}</p>
-    </div>
-    {{- end}}
-    <ul class="tls-names">
-      {{range .Tab.State.Names -}}
+  </div>
+</section>
+{{if $tab.CanOrder -}}
+<section class="card form-card mb-3" aria-labelledby="order-title">
+  <div class="card-body">
+    <h2 id="order-title">{{text "sites_tls.lets_encrypt"}}</h2>
+    {{with $tab.State.Error}}<div class="alert alert-danger" role="alert">{{text "sites_tls.order_failed" "reason" .}}</div>{{end}}
+    {{with $tab.Names -}}
+    <ul class="rows mb-3">
+      {{range . -}}
       <li>
-        <div class="tls-name"><strong>{{.Name}}</strong>
-          {{if .Covered}}{{template "status-label" (args "Label" "In the certificate" "Class" "status-green")}}
-          {{- else if .Problem}}{{template "status-label" (args "Label" "Not possible yet" "Class" "status-orange")}}
-          {{- else if $site.Tab.State.Checked.IsZero}}{{template "status-label" (args "Label" "Not checked yet" "Class" "status-secondary")}}
-          {{- else}}{{template "status-label" (args "Label" "Missing" "Class" "status-orange")}}{{end}}
+        <div class="row-line">
+          <span>{{.Name}}</span>
+          <div class="fact">{{template "status-label" .}}{{range .Notes}} <div>{{.}}</div>{{end}}</div>
         </div>
-        {{with .Problem}}<p class="mb-0">{{.}}.</p>{{end}}
-        {{with .Advice}}<p class="mb-0">{{.}}</p>{{end}}
-        {{with .Warning}}<p class="mb-0">{{.}}</p>{{end}}
       </li>
       {{end -}}
     </ul>
-    <p>
-      {{- if .Tab.State.Checked.IsZero}}The names were not checked yet.{{else}}The names were last checked on {{template "time" .Tab.State.Checked}}.{{end}}
-      As long as one is missing, the panel checks them every 15 minutes and orders a certificate by itself
-      {{- if .Tab.State.Next.IsZero}}.{{else}}, but because of the failure not before {{template "time" .Tab.State.Next}}.{{end}}
-    </p>
-    <form method="post" action="/sites/{{.ID}}/tls/issue">
-      <button class="btn"{{if $busy}} disabled{{end}}>Check and order now</button>
+    {{- end}}
+    <form class="spread" method="post" action="/sites/{{.ID}}/tls/issue">
+      <span>{{if not $tab.State.Checked.IsZero}}{{text "sites_tls.checked" "time" $tab.State.Checked}}{{else if $tab.Orders}}{{text "sites_tls.never_checked"}}{{end}}
+      {{- if $tab.Orders}} {{if $tab.Stalled}}{{text "sites_tls.stalled"}}{{else if $tab.State.Next.IsZero}}{{text "sites_tls.keeps_checking"}}{{else}}{{text "sites_tls.checks_later" "time" $tab.State.Next}}{{end}}{{end}}</span>
+      <button class="btn btn-sm"{{if $busy}} disabled{{end}}>{{text "sites_tls.check_now"}}</button>
     </form>
-  </section>
-  {{- end}}
-</div>
-<form class="card form-card" method="post" action="/sites/{{.ID}}/tls/mode">
-<fieldset{{if $disabled}} disabled{{end}}>
-  {{template "site-version" .}}
-  <section class="card-body">
-    <h2>Which certificate</h2>
-    {{if .Tab.Unstored}}{{template "alert" (args "kind" "warning" "text" "The server uses your uploaded certificate. The settings of the site say something else, so its next change would bring the previous certificate back. Save to keep yours.")}}{{end}}
-    <fieldset class="mb-3 choices"{{if .Tab.Errors.mode}} aria-describedby="mode-error"{{end}}>
-      <legend class="form-label">The site uses</legend>
-      {{range .Tab.Modes -}}
-      <label class="form-check" for="mode-{{.Value}}">
-        <input class="form-check-input" type="radio" id="mode-{{.Value}}" name="mode" value="{{.Value}}"{{if eq .Value $site.Tab.Mode}} checked{{end}}>
-        <span class="form-check-label">{{.Label}}</span>
-        <span class="form-check-description">{{.Hint}}</span>
-      </label>
-      {{end -}}
-      {{with .Tab.Errors.mode}}<p class="field-error" id="mode-error">{{.}}</p>{{end}}
-    </fieldset>
-    <div><button class="btn btn-primary">Save and apply</button></div>
-  </section>
-</fieldset>
-</form>
-<form class="card form-card" id="upload" method="post" action="/sites/{{.ID}}/tls/upload" autocomplete="off">
-<fieldset{{if or $disabled .Tab.Blocked}} disabled{{end}}>
-  {{template "site-version" .}}
-  <section class="card-body">
-    <h2>Upload your own certificate</h2>
-    {{with .Tab.Blocked}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
-    <p>The site uses it as soon as the server has checked it.</p>
-    {{with .Tab.State.Uploaded}}<p>There is one of yours on the server, valid until {{template "time" .NotAfter}}. A new one replaces it.</p>{{end}}
-    {{template "field" (args "name" "certificate" "label" "Certificate" "value" .Tab.Typed "rows" 6 "autocomplete" "off" "error" .Tab.Errors.certificate
-      "hint" "In PEM format, together with the intermediate certificates, in any order. Each begins with -----BEGIN CERTIFICATE-----")}}
-    {{template "field" (args "name" "key" "label" "Private key" "rows" 6 "autocomplete" "off" "error" .Tab.Errors.key
-      "hint" "Goes directly to the server and is never shown again.")}}
-    <p>Whoever else has this key can pose as {{.Spec.Domain}} towards its visitors, so upload only one that nobody else has.</p>
-    {{template "field" (args "name" codeField "label" "Authentication code" "code" true "autocomplete" "one-time-code" "error" .Tab.CodeError
-      "hint" codeHint)}}
-    <div><button class="btn btn-primary">Upload and use</button></div>
-    {{template "confirm-passkey" $}}
-  </section>
-</fieldset>
-</form>
+  </div>
+</section>
+{{- end}}
+<section class="card form-card" aria-labelledby="which-title">
+  <div class="card-body">
+    <h2 id="which-title">{{text "sites_tls.which"}}</h2>
+    {{if $tab.Unstored}}{{template "alert" (args "kind" "warning" "text" (text "sites_tls.unstored"))}}{{end}}
+    <ul class="rows">
+      <li>
+        <details class="fold-row" id="mode"{{if or $tab.Choosing $tab.Unstored}} open{{end}}>
+          <summary><span class="row-line"><span>{{text "sites_tls.chosen"}}</span> <span class="fact">{{say $tab.Chosen}}</span> <span class="btn btn-sm">{{text "sites_tls.change"}}</span></span></summary>
+          <form method="post" action="/sites/{{.ID}}/tls/mode">
+          <fieldset{{if $disabled}} disabled{{end}}>
+            {{template "site-version" .}}
+            <fieldset class="mb-3 choices"{{if $tab.Errors.mode}} aria-describedby="mode-error"{{end}}>
+              <legend class="visually-hidden">{{text "sites_tls.which"}}</legend>
+              {{range $tab.Modes -}}
+              <label class="form-check" for="mode-{{.Value}}">
+                <input class="form-check-input" type="radio" id="mode-{{.Value}}" name="mode" value="{{.Value}}"{{if eq .Value $tab.Mode}} checked{{end}}>
+                <span class="form-check-label">{{say .Label}}</span>
+                <span class="form-check-description">{{say .Hint}}</span>
+              </label>
+              {{end -}}
+              {{with $tab.Errors.mode}}<p class="field-error" id="mode-error">{{say .}}</p>{{end}}
+            </fieldset>
+            <button class="btn btn-primary">{{text "sites_tls.save"}}</button>
+          </fieldset>
+          </form>
+        </details>
+      </li>
+      <li>
+        <details class="fold-row" id="upload"{{if $tab.Uploading}} open{{end}}>
+          <summary><span class="row-line"><span>{{text "sites_tls.upload"}}</span> <span class="fact">{{if $tab.Blocked}}{{template "status-label" (args "Label" (text "sites_tls.upload_blocked") "Class" "status-orange")}} {{end}}{{with $tab.Present}}{{say .}}{{end}}</span> <span class="btn btn-sm">{{text "sites_tls.upload_row"}}</span></span></summary>
+          {{with $tab.Blocked}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+          <form method="post" action="/sites/{{.ID}}/tls/upload" autocomplete="off">
+          <fieldset{{if or $disabled $tab.Blocked}} disabled{{end}}>
+            {{template "site-version" .}}
+            <p>{{text "sites_tls.at_once"}}</p>
+            {{template "field" (args "name" "certificate" "label" (text "sites_tls.certificate") "value" $tab.Typed "rows" 6 "autocomplete" "off" "error" $tab.Errors.certificate "hint" (text "sites_tls.certificate_hint"))}}
+            {{template "field" (args "name" "key" "label" (text "sites_tls.key") "rows" 6 "autocomplete" "off" "error" $tab.Errors.key "hint" (text "sites_tls.key_hint"))}}
+            <p>{{text "sites_tls.who_has_the_key" "site" .Spec.Domain}}</p>
+            {{template "field" (args "name" codeField "label" (text "common.authentication_code") "code" true "autocomplete" "one-time-code" "error" $tab.CodeError "hint" codeHint)}}
+            <button class="btn btn-primary">{{text "sites_tls.upload_and_use"}}</button>
+            {{template "confirm-passkey" $}}
+          </fieldset>
+          </form>
+        </details>
+      </li>
+    </ul>
+  </div>
+</section>
 {{- end}}
 {{- end}}

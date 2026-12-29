@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 const testRepoKey = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDMEtest\n-----END PGP PUBLIC KEY BLOCK-----"
@@ -52,7 +53,7 @@ func newServer(t *testing.T, uid, id, version, arch string) server {
 			// grep -qx PATTERN /etc/os-release
 			body += "case $2 in ID=" + id + "|'VERSION_ID=\"" + version + "\"') exit 0 ;; esac\nexit 1\n"
 		}
-		if err := os.WriteFile(filepath.Join(s.bin, name), []byte(body), 0o755); err != nil {
+		if err := sysruntest.WriteProgram(filepath.Join(s.bin, name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -137,7 +138,7 @@ func newSandbox(t *testing.T, aptGet string) sandbox {
 		"apt-get": aptGet,
 	} {
 		script := "#!/bin/sh\necho \"" + name + " $*\" >>'" + s.log + "'\n" + body + "\n"
-		if err := os.WriteFile(filepath.Join(s.bin, name), []byte(script), 0o755); err != nil {
+		if err := sysruntest.WriteProgram(filepath.Join(s.bin, name), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
