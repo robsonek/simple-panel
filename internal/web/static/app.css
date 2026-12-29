@@ -726,12 +726,10 @@ fieldset + fieldset:not([hidden]) {
 	.backup-table {
 		table-layout: fixed;
 	}
-}
 
-/* The rest of a long table, which has the whole width of the card as well. */
-.more-rows > summary {
-	padding: 0.75rem 1.25rem;
-	border-top: 1px solid var(--tblr-border-color);
+	.backup-table th:first-child {
+		width: 28%;
+	}
 }
 
 .cron-command {
