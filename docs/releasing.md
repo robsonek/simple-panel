@@ -197,6 +197,8 @@ Without rsync, delete `docs/` on the web host, and then upload the contents of `
 - **After the release is withdrawn,** upload the documentation of the one before, from its own directory in `dist/release/`, until the next one is out.
 - **The address is part of the program:** `internal/docs.Site`, for pages that nobody has to sign in for. If the site moves, change it there, in `README.md` and in `packaging/simple-panel-backup.service`. A test compares them.
 
+**Update the translations before a release:** `make translated-docs TAG=pl` for each language names the pages whose English one has changed, and until somebody has looked at them, readers get some of them in English and the others with a warning.
+
 ### If GitHub Pages is the web host
 
 The web root is a branch then. Check it out into a directory of its own, give that directory to both scripts in place of `USER@HOST:WEBROOT`, and commit and push the result. The branch needs the empty file `.nojekyll` in its root, so that GitHub changes and leaves out nothing:

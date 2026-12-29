@@ -144,7 +144,7 @@ func (t *translations) load(contents []chapter, link func(string) string) (*Docs
 			}
 			if other, err := t.parse(page); err != nil {
 				wrong = append(wrong, err)
-			} else if other != nil && !(other.Behind && commandsDiffer(page, other)) {
+			} else if other != nil && !(other.Behind && misleads(t.names(), page, other)) {
 				page = other // nobody is to run a command that the English page has changed or taken out since
 			}
 			page.Link = link(page.Name)
