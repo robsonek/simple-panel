@@ -360,7 +360,7 @@ func TestTheTabAccessInAnotherLanguage(t *testing.T) {
 				t.Errorf("%s %d: %d", name, i, page.StatusCode)
 			}
 		}
-		for _, form := range [][]string{{""}, {"", "blocked", "0.0.0.0/0"}, {"", "blocked", clientIP}, {"", "blocked", "192.0.2.0/23"}, {"", "redirects", "/x"}, {"", "cloudflare_only", "on"},
+		for _, form := range [][]string{{""}, {"", "blocked", "0.0.0.0/0"}, {"", "blocked", clientIP}, {"", "blocked", "192.0.2.0/23"}, {"", "redirects", "/x"}, {"", "redirects", "/old /new 303"}, {"", "redirects", "/old http://-/"}, {"", "blocked", "x"}, {"", "cloudflare_only", "on"},
 			{"/password"}, {"/password", "user", "robot", "password", ""}, {"/password", "user", "robot", "password", sitePassword}, {"/password", "user", "robot", "password", sitePassword, codeField, ""},
 			{"/password/delete"}} {
 			for _, version := range []string{p.version(), "99"} {
