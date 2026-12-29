@@ -38,10 +38,9 @@ type Service struct {
 	browsers *sessionLimiter // of logins from browsers that are known, see KnownBrowser
 	confirms *sessionLimiter // of Reauth, ConfirmWithPasskey, ChangePassword and BeginPasskeyCreation
 
-	// Questions for passkeys. Everybody can ask for one to sign in, so these have a table of their
-	// own: when it is full, those who are signed in can still confirm something.
-	challenges, loginChallenges challenges
-	creating                    sync.Mutex // held while a passkey is stored
+	questions  *questions // for passkeys at the sign-in, see BeginPasskeyLogin
+	challenges challenges // for those of a session
+	creating   sync.Mutex // held while a passkey is stored
 
 	// dummy is checked in place of an account that does not exist, which makes
 	// the attempt take as long as any other. Nothing matches its password.
@@ -64,6 +63,7 @@ func newService(db *store.Store, now func() time.Time, random io.Reader, params 
 	return &Service{
 		store: db, now: now, random: random, params: params,
 		limiter: newLimiter(maxTracked), browsers: newSessionLimiter(), confirms: newSessionLimiter(),
+		questions: newQuestions(),
 		dummy: store.User{
 			PasswordHash: formatHash(params, make([]byte, saltSize), make([]byte, keySize)),
 			TOTPSecret:   make([]byte, totpSecretSize),
@@ -71,12 +71,10 @@ func newService(db *store.Store, now func() time.Time, random io.Reader, params 
 	}
 }
 
-// FillChallenges leaves no room for another question for a passkey. It is for the tests of other
-// packages only.
+// FillChallenges leaves no room for another question for a passkey of a session. It is for the tests of
+// other packages only.
 func (s *Service) FillChallenges() {
-	for _, list := range []*challenges{&s.challenges, &s.loginChallenges} {
-		for i := 0; list.add(challenge{owner: "somebody " + strconv.Itoa(i)}, s.now()); i++ {
-		}
+	for i := 0; s.challenges.add(challenge{owner: "somebody " + strconv.Itoa(i)}, s.now()); i++ {
 	}
 }
 
@@ -100,13 +98,10 @@ func normalizeLogin(typed string) string {
 // The account is the login as it is stored, also if there is an error, and
 // empty if no such account exists or it could not be looked up. It is for the
 // audit log only: an answer that depends on it tells who has an account.
-func (s *Service) Login(ctx context.Context, login, password, code string, addr netip.Addr) (cookie *http.Cookie, account string, err error) {
-	return s.LoginKnown(ctx, login, password, code, addr, "")
-}
-
-// LoginKnown is Login for a request with the KnownMark of a browser. If it is one of this account, the
-// browser has attempts of its own, and is not refused because of those that others have used up.
-func (s *Service) LoginKnown(ctx context.Context, login, password, code string, addr netip.Addr, mark string) (cookie *http.Cookie, account string, err error) {
+//
+// mark is the KnownMark of the browser. If it is one for this account, the browser has attempts of its
+// own, and is not refused because of those that others have used up.
+func (s *Service) Login(ctx context.Context, login, password, code string, addr netip.Addr, mark string) (cookie *http.Cookie, account string, err error) {
 	login = normalizeLogin(login)
 	u, err := s.store.UserByLogin(ctx, login)
 	if errors.Is(err, store.ErrNotFound) {
@@ -133,13 +128,16 @@ func (s *Service) logIn(ctx context.Context, u store.User, login, password, code
 	if !known {
 		check = s.checkStranger
 	}
-	c, ok, err := check(ctx, u, &password, code)
-	if err != nil {
+	refund := func() {
 		if known {
 			s.browsers.refund(browser)
 		} else {
 			s.limiter.refund(login, addr)
 		}
+	}
+	c, ok, err := check(ctx, u, &password, code)
+	if err != nil {
+		refund()
 		return nil, err
 	}
 	if !ok {
@@ -147,6 +145,9 @@ func (s *Service) logIn(ctx context.Context, u store.User, login, password, code
 	}
 	cookie, err := s.startSession(ctx, u, c)
 	if err != nil {
+		if !errors.Is(err, ErrInvalidCredentials) { // the password and the code were right
+			refund()
+		}
 		return nil, err
 	}
 	s.browsers.reset(browser)

@@ -21,10 +21,8 @@ const (
 	// another code.
 	creationLife = 10 * time.Minute
 
-	// maxChallenges are open together in each of the two tables, and maxOwnChallenges for one network or
-	// session. A used one counts until its time is over. So at most maxChallenges/challengeLife, about 14,
-	// sign-ins with a passkey fail per second for networks that the limiter did not know. With the passwords
-	// that the server can check, that is less than the 73 which fill its table, see maxTracked.
+	// maxChallenges are open together, and maxOwnChallenges for one session. A used one counts until its
+	// time is over. Those for the sign-in are not among them, see questions.
 	maxChallenges    = 4096
 	maxOwnChallenges = 8
 )

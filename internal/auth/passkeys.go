@@ -14,7 +14,6 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -37,7 +36,7 @@ var (
 	// have a copy of it.
 	ErrPasskeyCount = errors.New("this passkey was refused, because it counts its signatures and has not counted up. Somebody may have a copy of it. Remove it on the page Account, and add another one")
 
-	// ErrPasskeysBusy means that too many people sign in at the same time.
+	// ErrPasskeysBusy means that too many people confirm something at the same time.
 	ErrPasskeysBusy = errors.New("too many passkeys are being used at the moment. Try again in five minutes, or use a code")
 
 	// ErrPasskeyFormat means that the browser has sent something else than a new passkey for the panel.
@@ -174,23 +173,29 @@ func (s *Service) PasskeysWork(ctx context.Context, at Place) (here, elsewhere b
 }
 
 // BeginPasskeyLogin returns what the browser needs to ask for a passkey of any account, as JSON. The
-// error is ErrPasskeysBusy if there are too many such questions, and store.ErrNotFound at a place where
-// no passkey works.
-func (s *Service) BeginPasskeyLogin(at Place, addr netip.Addr) ([]byte, error) {
+// error is store.ErrNotFound at a place where no passkey works.
+func (s *Service) BeginPasskeyLogin(at Place) ([]byte, error) {
 	rp, err := at.relyingParty()
 	if err != nil {
 		return nil, err
 	}
-	options, ceremony, err := rp.BeginDiscoverableLogin()
+	options, _, err := rp.BeginDiscoverableLogin(withChallenge(s.questions.ask(s.now())))
 	if err != nil {
 		return nil, err
 	}
-	return s.ask(&s.loginChallenges, options, challenge{purpose: forLogin, owner: "network " + networkOf(addr).String(), ceremony: *ceremony})
+	return json.Marshal(options)
 }
 
-// ask keeps a challenge in a list and returns the options for the browser that have it.
-func (s *Service) ask(list *challenges, options any, c challenge) ([]byte, error) {
-	if !list.add(c, s.now()) {
+func withChallenge(question protocol.URLEncodedBase64) webauthn.LoginOption {
+	return func(options *protocol.PublicKeyCredentialRequestOptions) error {
+		options.Challenge = question
+		return nil
+	}
+}
+
+// ask keeps a challenge and returns the options for the browser that have it.
+func (s *Service) ask(options any, c challenge) ([]byte, error) {
+	if !s.challenges.add(c, s.now()) {
 		return nil, ErrPasskeysBusy
 	}
 	return json.Marshal(options)
@@ -199,13 +204,28 @@ func (s *Service) ask(list *challenges, options any, c challenge) ([]byte, error
 // PasskeyLogin checks what the browser has answered to BeginPasskeyLogin, for a request from addr, and
 // returns the cookie of a new session and the name of the passkey. It stands for login, password and
 // code: the authenticator has made sure who holds it. The account and the errors are those of Login, and in
-// addition ErrPasskeyExpired and ErrPasskeyCount. The limit is that for the address.
+// addition ErrPasskeyExpired and ErrPasskeyCount. There is no limit, because nobody can guess a signature.
 func (s *Service) PasskeyLogin(ctx context.Context, at Place, answer string, addr netip.Addr) (cookie *http.Cookie, account, name string, err error) {
 	rp, err := at.relyingParty()
 	if err != nil {
 		return nil, "", "", err
 	}
-	signed, c, err := answered(&s.loginChallenges, answer, forLogin, "", s.now())
+	signed, err := readAnswer(answer)
+	if err != nil {
+		return nil, "", "", err
+	}
+	id := signed.Response.CollectedClientData.Challenge
+	question, ok := s.questions.take(id, s.now())
+	if !ok {
+		return nil, "", "", ErrPasskeyExpired
+	}
+	defer func() {
+		if !ok {
+			s.questions.giveBack(id)
+		}
+	}()
+	ok = false // until the signature has turned out to be right
+	_, ceremony, err := rp.BeginDiscoverableLogin(withChallenge(question))
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -214,15 +234,12 @@ func (s *Service) PasskeyLogin(ctx context.Context, at Place, answer string, add
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, "", "", err
 	}
-	if !s.limiter.takeAddr(addr, s.now()) {
-		return nil, u.Login, p.Name, ErrTooManyAttempts
-	}
 	if !known || p.Domain != at.domain {
 		refused("no account has it for this domain")
 		return nil, u.Login, p.Name, ErrInvalidCredentials
 	}
-	use, err := s.verify(ctx, rp, passkeyUser{handle, u.Login, []store.Passkey{p}}, c, signed)
-	if err != nil {
+	use, err := s.verify(ctx, rp, passkeyUser{handle, u.Login, []store.Passkey{p}}, challenge{purpose: forLogin, ceremony: *ceremony}, signed)
+	if ok = !errors.Is(err, ErrInvalidCredentials); err != nil {
 		return nil, u.Login, p.Name, err
 	}
 	cookie, err = s.startSession(ctx, u, store.Code{Passkey: &use})
@@ -233,15 +250,23 @@ func (s *Service) PasskeyLogin(ctx context.Context, at Place, answer string, add
 	return cookie, u.Login, p.Name, nil
 }
 
-// answered reads what an authenticator has signed and uses up its challenge. An owner that is not empty
-// has to be the one who has asked for it.
-func answered(list *challenges, answer string, p purpose, owner string, now time.Time) (*protocol.ParsedCredentialAssertionData, challenge, error) {
+// readAnswer reads what an authenticator has signed.
+func readAnswer(answer string) (*protocol.ParsedCredentialAssertionData, error) {
 	signed, err := protocol.ParseCredentialRequestResponseBytes([]byte(answer))
 	if err != nil {
 		slog.Debug("a signature of a passkey cannot be read", "reason", err) // anybody can send that
-		return nil, challenge{}, ErrPasskeyExpired                           // without a challenge, nothing can be guessed
+		return nil, ErrPasskeyExpired                                        // without a challenge, nothing can be guessed
 	}
-	c, ok := list.take(signed.Response.CollectedClientData.Challenge, p, owner, now)
+	return signed, nil
+}
+
+// answered reads what an authenticator has signed for a session and uses up its challenge.
+func (s *Service) answered(answer string, p purpose, owner string) (*protocol.ParsedCredentialAssertionData, challenge, error) {
+	signed, err := readAnswer(answer)
+	if err != nil {
+		return nil, challenge{}, err
+	}
+	c, ok := s.challenges.take(signed.Response.CollectedClientData.Challenge, p, owner, s.now())
 	if !ok {
 		return nil, challenge{}, ErrPasskeyExpired
 	}
@@ -500,7 +525,7 @@ func (s *Service) BeginPasskeyConfirmation(ctx context.Context, session *Session
 	if err != nil {
 		return nil, err
 	}
-	return s.ask(&s.challenges, options, challenge{
+	return s.ask(options, challenge{
 		purpose: forConfirmation, owner: sessionOwner(session.tokenHash), ceremony: *ceremony,
 		about: requestHash(ceremony.Challenge, request),
 	})
@@ -538,7 +563,7 @@ func (s *Service) confirmPasskey(ctx context.Context, live store.Session, passwo
 	if err != nil {
 		return store.Code{}, "", err
 	}
-	signed, c, err := answered(&s.challenges, a.Answer, forConfirmation, sessionOwner(live.TokenHash), s.now())
+	signed, c, err := s.answered(a.Answer, forConfirmation, sessionOwner(live.TokenHash))
 	if err != nil {
 		return store.Code{}, "", err
 	}

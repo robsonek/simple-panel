@@ -1,9 +1,12 @@
 package auth
 
 import (
+	"bytes"
+	"database/sql"
 	"encoding/base64"
 	"errors"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,7 +38,7 @@ func (p *panel) mark(a *account) string {
 func (p *panel) lockOut(login string) {
 	p.t.Helper()
 	for i := range maxFailures {
-		if _, _, err := p.Login(p.t.Context(), login, "wrong horse battery", "000000", addr4(i)); err != ErrInvalidCredentials {
+		if _, _, err := p.Login(p.t.Context(), login, "wrong horse battery", "000000", addr4(i), ""); err != ErrInvalidCredentials {
 			p.t.Fatalf("attempt %d: %v", i+1, err)
 		}
 	}
@@ -51,7 +54,7 @@ func TestStrangersDoNotLockOutAKnownBrowser(t *testing.T) {
 		p.limiter.take("somebody else "+string(rune('a'+i)), home, p.time) // and an office that has done the same
 	}
 	try := func(password, mark string) error {
-		_, _, err := p.LoginKnown(t.Context(), a.login, password, a.totp.Code(p.time), home, mark)
+		_, _, err := p.Login(t.Context(), a.login, password, a.totp.Code(p.time), home, mark)
 		return err
 	}
 	if err := try(a.password, ""); err != ErrTooManyAttempts {
@@ -113,7 +116,7 @@ func TestWhatAMarkIsWorth(t *testing.T) {
 	if p.knownBrowser(p.dummy, base64.RawURLEncoding.EncodeToString(append(append([]byte{}, said...), knownSum(p.dummy, said)...))) != "" {
 		t.Error("nobody is known")
 	}
-	if _, _, err := p.LoginKnown(t.Context(), a.login, "", "", home, mark); err != ErrInvalidCredentials {
+	if _, _, err := p.Login(t.Context(), a.login, "", "", home, mark); err != ErrInvalidCredentials {
 		t.Errorf("with the mark alone: %v", err)
 	}
 
@@ -142,17 +145,115 @@ func TestWrongPasswordsDoNotLockAPasskey(t *testing.T) {
 	}
 }
 
-// Strangers who ask for all passkeys that there can be keep nobody from confirming something.
-func TestStrangersDoNotTakeTheQuestionsOfASession(t *testing.T) {
+// Strangers can ask for as many questions as they like: none is kept, so nobody is refused because of them.
+func TestQuestionsOfStrangersAreInNobodysWay(t *testing.T) {
 	b := &passkeytest.Browser{}
 	p, _, s := withPasskey(t, b)
-	for i := range maxChallenges {
-		if _, err := p.BeginPasskeyLogin(here, addr4(i)); err != nil {
+	for range 2 * maxChallenges {
+		if _, err := p.BeginPasskeyLogin(here); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if _, err := p.passkeyLogin(b); err != nil {
+		t.Errorf("the sign-in: %v", err)
+	}
 	if err := p.confirmed(s, []string{"delete"}, p.signed(s, b, "delete")); err != nil {
-		t.Error(err)
+		t.Errorf("a confirmation: %v", err)
+	}
+	if n := len(p.questions.answered); n != 1 {
+		t.Errorf("%d questions are remembered, want that of the sign-in", n)
+	}
+	b.Rename(bytes.Repeat([]byte{7}, 32)) // the signature is worth nothing
+	for range 50 {
+		if _, err := p.passkeyLogin(b); err != ErrInvalidCredentials {
+			t.Fatal(err)
+		}
+	}
+	if n := len(p.questions.answered); n != 1 {
+		t.Errorf("%d questions are remembered after answers that are worth nothing", n)
+	}
+}
+
+func TestAQuestionCountsOnceAndForATime(t *testing.T) {
+	q := newQuestions()
+	id := base64.RawURLEncoding.EncodeToString(q.ask(start))
+	if _, ok := q.take(id, start.Add(challengeLife)); ok {
+		t.Error("it counts after its time")
+	}
+	if _, ok := q.take(id, start.Add(challengeLife-time.Second)); !ok {
+		t.Error("it does not count until its end")
+	}
+	if _, ok := q.take(id, start); ok {
+		t.Error("it counts twice")
+	}
+	q.giveBack(id)
+	if _, ok := q.take(id, start); !ok {
+		t.Error("it is gone after an answer that was worth nothing")
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, i := range []int{0, questionNonce, questionNonce + 7, len(raw) - 1} {
+		wrong := slices.Clone(raw)
+		wrong[i] ^= 1
+		if _, ok := q.take(base64.RawURLEncoding.EncodeToString(wrong), start); ok {
+			t.Errorf("another byte %d counts", i)
+		}
+	}
+	other := newQuestions()
+	for name, wrong := range map[string]string{"nothing": "", "no base64": "!" + id[1:], "cut off": id[:20], "longer": id + "AAAA"} {
+		if _, ok := q.take(wrong, start); ok {
+			t.Errorf("%s counts", name)
+		}
+	}
+	if _, ok := other.take(id, start); ok {
+		t.Error("it counts after a restart")
+	}
+	later := base64.RawURLEncoding.EncodeToString(q.ask(start.Add(time.Hour)))
+	if _, ok := q.take(later, start.Add(time.Hour)); !ok || len(q.answered) != 1 {
+		t.Errorf("%d are remembered after their time", len(q.answered))
+	}
+}
+
+// The password and the code were right, or the passkey was, and the server could not store the session. That is no failure.
+func TestAnErrorOfTheServerIsNoFailure(t *testing.T) {
+	b := &passkeytest.Browser{}
+	p, a, _ := withPasskey(t, b)
+	mark := p.mark(a)
+	db, err := sql.Open("sqlite", "file:"+p.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("CREATE TRIGGER full BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'no room'); END"); err != nil {
+		t.Fatal(err)
+	}
+	try := func(mark string) error {
+		p.sleep(totpPeriod)
+		_, _, err := p.Login(t.Context(), a.login, a.password, a.totp.Code(p.time), home, mark)
+		return err
+	}
+	for range 2 * maxFailures {
+		for _, mark := range []string{mark, ""} {
+			if err := try(mark); err == nil || errors.Is(err, ErrInvalidCredentials) || errors.Is(err, ErrTooManyAttempts) {
+				t.Fatalf("known %v: %v", mark != "", err)
+			}
+		}
+		if _, err := p.passkeyLogin(b); err == nil || errors.Is(err, ErrInvalidCredentials) || errors.Is(err, ErrTooManyAttempts) {
+			t.Fatalf("the passkey: %v", err)
+		}
+	}
+	if len(p.limiter.accounts.entries)+len(p.limiter.addrs.entries)+len(p.browsers.accounts.entries) != 0 {
+		t.Error("something stays counted")
+	}
+	if _, err := db.Exec("DROP TRIGGER full"); err != nil {
+		t.Fatal(err)
+	}
+	for _, mark := range []string{mark, ""} {
+		if err := try(mark); err != nil {
+			t.Errorf("known %v, once there is room: %v", mark != "", err)
+		}
 	}
 }
 
@@ -164,14 +265,24 @@ func TestStrangersLeaveRoomForAHash(t *testing.T) {
 	p.sleep(totpPeriod)
 	strangers <- struct{}{} // one is at it
 	defer func() { <-strangers }()
-	if _, _, err := p.Login(impatient(t), a.login, a.password, a.totp.Code(p.time), office); err == nil || errors.Is(err, ErrInvalidCredentials) {
+	if _, _, err := p.Login(impatient(t), a.login, a.password, a.totp.Code(p.time), office, ""); err == nil || errors.Is(err, ErrInvalidCredentials) {
 		t.Errorf("a second stranger: %v, want that he waits", err)
 	}
 	if n := len(p.limiter.accounts.entries); n != 0 {
 		t.Errorf("%d accounts stay counted for somebody who has only waited", n)
 	}
-	began := time.Now()
-	if _, _, err := p.LoginKnown(t.Context(), a.login, a.password, a.totp.Code(p.time), office, mark); err != nil {
-		t.Errorf("the known browser after %s: %v", time.Since(began), err)
+	if _, _, err := p.Login(t.Context(), a.login, a.password, a.totp.Code(p.time), office, mark); err != nil {
+		t.Errorf("the known browser: %v", err)
+	}
+	// Whoever is cut off while he waits has not tried anything, also in a known browser.
+	occupyHashSlots(t)
+	p.sleep(totpPeriod)
+	for range 2 * maxFailures {
+		if _, _, err := p.Login(impatient(t), a.login, a.password, a.totp.Code(p.time), office, mark); err == nil || errors.Is(err, ErrTooManyAttempts) {
+			t.Fatalf("the known browser on a busy server: %v", err)
+		}
+	}
+	if n := len(p.browsers.accounts.entries); n != 0 {
+		t.Errorf("%d browsers stay counted for waiting", n)
 	}
 }

@@ -24,7 +24,7 @@ Panel jest zrobiony tak, aby można było łączyć się z nim z internetu, bez 
 - **Żadnych zgłoszeń bez Twojej zgody:** PHP przy każdym uruchomieniu zgłaszałoby swoją wersję autorowi swoich pakietów, a panel zatrzymuje to na serwerze, dopóki na to nie zezwolisz, zobacz [Co zgłasza PHP](access.md#what-php-reports).
 - **Zablokowane adresy:** kto w ciągu dziesięciu minut poda pięć błędnych haseł do SSH albo panelu, nie wejdzie przez godzinę.
 - **Logowanie, które może widzieć każdy:** bez konta można otworzyć tylko logowanie, link do nowego konta, którego nikt nie zgadnie, i pliki tych stron. Wszystko to ma ograniczenia dla każdego adresu, a to, co ktoś tam wysyła, jest małe i kończy się po dziesięciu sekundach. Kto jest zalogowany, pracuje dalej, gdy inni zgadują.
-- **Zgadywanie przez innych nie odcina Ciebie:** przeglądarka, z której udało się zalogować, jest znana przez 90 dni i ma własne pięć prób. Dowodzi tego plikiem cookie, który niczego nie otwiera: kto go ukradnie, może sprawdzić pięć haseł i dalej potrzebuje Twojego hasła i kodu. Nowe hasło go unieważnia.
+- **Zgadywanie przez innych nie liczy się dla przeglądarki, której używasz:** ta, z której udało się zalogować, jest znana przez 90 dni, do następnej zmiany hasła, i ma własne pięć prób co 15 minut. Dowodzi tego plikiem cookie, który niczego nie otwiera: kto go ukradnie, może sprawdzić tyle samo haseł i dalej potrzebuje Twojego hasła i kodu. Klucz dostępu nie ma takiego ograniczenia, bo nikt go nie zgadnie. Obcy, którzy zgadują, mogą kazać czekać nowemu urządzeniu, i [na to jest sposób](access.md#lost-access).
 
 ## Czego witryna nie może
 

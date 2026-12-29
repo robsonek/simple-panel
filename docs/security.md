@@ -24,7 +24,7 @@ The panel is made to be reached from the internet, without a VPN. This page says
 - **No reports without your consent:** PHP would report its version to the author of its packages at every start, and the panel keeps that on the server until you allow it, see [What PHP reports](access.md#what-php-reports).
 - **Blocked addresses:** whoever enters five wrong passwords for SSH or the panel within ten minutes is kept out for an hour.
 - **A sign-in that anybody may see:** without an account, somebody can only ask for the sign-in, a link for a new account, which nobody can guess, and the files of these pages. All of that has limits for each address, and what is sent there is small and ends after ten seconds. Whoever is signed in goes on while others guess.
-- **Guesses of others do not lock you out:** a browser with which you have signed in is known for 90 days, and has five attempts of its own. It proves that with a cookie, which opens nothing: whoever steals it can try five passwords, and still needs yours and a code. A new password ends it.
+- **Guesses of others do not count for a browser that you have used:** one with which you have signed in is known for 90 days, until your next new password, and has five attempts of its own every 15 minutes. It proves that with a cookie that opens nothing: whoever steals it can try as many passwords, and still needs yours and a code. A passkey has no such limit, because nobody can guess one. Strangers who guess can keep a new device waiting, and [this helps against it](access.md#lost-access).
 
 ## What a site cannot do
 

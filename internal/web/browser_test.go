@@ -122,9 +122,6 @@ func TestPasskeysInARealBrowser(t *testing.T) {
 	c.call("Network.setBlockedURLs", map[string]any{"urls": []string{"*/passkey/begin"}})
 	fails("The panel did not answer")
 	c.call("Network.setBlockedURLs", map[string]any{"urls": []string{}})
-	p.fillChallenges()
-	fails("Too many passkeys are being used at the moment")
-	p.time = p.time.Add(5 * time.Minute)
 
 	// Sign in with it.
 	c.click(`button[data-passkey=login]`)
