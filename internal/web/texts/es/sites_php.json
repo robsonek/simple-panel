@@ -12,7 +12,7 @@
   "in_force": "Ajustes en vigor",
   "now_in_force": "El PHP de este sitio funciona con lo que está guardado aquí.",
   "waits": "Ajustes aún sin efecto",
-  "now_waits": "Una operación de este sitio aún no ha terminado. Lo que se guardó valdrá cuando termine.",
+  "now_waits": "Una operación de este sitio aún no ha terminado. Lo que se guardó se aplicará cuando termine.",
   "now_job": "Una operación de este sitio aún no ha terminado, y trata de algo distinto de sus ajustes.",
   "not_known": "No se sabe",
   "now_no_answer": "{reason} Por eso no se sabe si el PHP de este sitio funciona con lo que está guardado aquí.",
@@ -53,5 +53,5 @@
   "you_had": "Tu formulario tenía: {value}",
   "you_had_none": "Tu formulario no tenía nada aquí.",
   "site_changed": "Este sitio cambió mientras tanto, así que no se guardó nada. Estos son sus límites actuales, con una nota donde tu formulario tenía otra cosa.",
-  "asks_first": "Aún no se guardó nada. Lee la advertencia de abajo, y después cambia los límites o guárdalos como están."
+  "asks_first": "Aún no se ha guardado nada. Lee la advertencia de abajo, y después cambia los límites o guárdalos como están."
 }

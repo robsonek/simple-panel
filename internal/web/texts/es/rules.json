@@ -64,7 +64,7 @@
   "no_password_in_target": "El destino del proxy no es válido: no se permiten nombres de usuario ni contraseñas.",
   "many_redirects": {"one": "Un sitio puede tener {n} redirección como máximo.", "many": "Un sitio puede tener {n} de redirecciones como máximo.", "other": "Un sitio puede tener {n} redirecciones como máximo."},
   "redirected_twice": "{path} se redirige dos veces.",
-  "circle": "Cierra un círculo: {paths}.",
+  "circle": "Forma un bucle: {paths}.",
   "many_blocked": {"one": "Un sitio puede bloquear {n} dirección o red como máximo.", "many": "Un sitio puede bloquear {n} de direcciones y redes como máximo.", "other": "Un sitio puede bloquear {n} direcciones y redes como máximo."},
   "given_twice": "{what} aparece dos veces.",
   "covers_all": "Juntas incluyen todas las direcciones {kind}, así que nadie que tenga una podría abrir el sitio.",

@@ -1,8 +1,8 @@
 {
   "access_change": "Cambiar los ajustes de acceso de {site}",
-  "access_password": "Poner la contraseña de {site}",
+  "access_password": "Establecer la contraseña de {site}",
   "access_password_remove": "Quitar la contraseña de {site}",
-  "backup_all": "Copiar todo",
+  "backup_all": "Hacer una copia de todo",
   "backup_site": "Hacer una copia de {site}",
   "take_over_restored": "Incorporar los ajustes de {site} desde su copia",
   "take_over_settings": "Incorporar los ajustes de {site}, que ya estaba en el servidor",
@@ -64,7 +64,7 @@
   "tls_uploaded": "Usar el certificado subido para {site}",
   "tls_self_signed": "Usar un certificado autofirmado para {site}",
   "tls_check": "Comprobar el certificado de {site}",
-  "backup_every_day": "Copiar cada día",
-  "backup_every_hours": {"one": "Copiar cada hora", "many": "Copiar cada {n} de horas", "other": "Copiar cada {n} horas"},
+  "backup_every_day": "Hacer una copia cada día",
+  "backup_every_hours": {"one": "Hacer una copia cada hora", "many": "Hacer una copia cada {n} de horas", "other": "Hacer una copia cada {n} horas"},
   "cron_set_up": "Configurar las tareas de cron de {site}"
 }

@@ -2,7 +2,7 @@
   "agent_could_not_check": "El agente del servidor no pudo comprobar esto. El motivo está en el registro del panel.",
   "agent_late": "El agente del servidor no respondió a tiempo.",
   "agent_not_reached": "El panel no puede comunicarse con su agente, el servicio que administra este servidor.",
-  "also_opens": "Todavía no se hizo nada, porque esto abre también otra cosa, o no se sabe si la abre. Lee abajo de qué se trata.",
+  "also_opens": "Todavía no se ha hecho nada, porque esto abre también otra cosa, o no se sabe si la abre. Lee abajo de qué se trata.",
   "also_opens_again": "Si también quieres eso, rellena de nuevo lo que quedó vacío, con un código nuevo.",
   "authentication_code": "Código de autenticación",
   "cancel": "Cancelar",

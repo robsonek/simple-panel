@@ -52,7 +52,7 @@
   "do_restore_the_site": "Restaurar el sitio",
   "do_run_the_cron_job_now": "Ejecutar la tarea de cron ahora",
   "do_set_a_new_password_for_the_database": "Poner una contraseña nueva a la base de datos",
-  "do_set_the_password_of_the_site": "Poner la contraseña del sitio",
+  "do_set_the_password_of_the_site": "Establecer la contraseña del sitio",
   "do_take_over_redis": "Incorporar Redis",
   "do_turn_off_automatic_updates": "Desactivar las actualizaciones automáticas",
   "do_upload_a_certificate": "Subir un certificado",

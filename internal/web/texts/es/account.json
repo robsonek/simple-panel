@@ -10,7 +10,7 @@
   "sign_out": "Cerrar sesión",
   "other_sessions": "Otras sesiones",
   "no_sessions": "Ninguna ahora mismo",
-  "sessions_open": {"one": "Hay **{n}** más abierta. [Cambia tu contraseña](password) para terminarla.", "many": "Hay **{n}** de más abiertas. [Cambia tu contraseña](password) para terminarlas.", "other": "Hay **{n}** más abiertas. [Cambia tu contraseña](password) para terminarlas."},
+  "sessions_open": {"one": "Hay **{n}** más abierta. [Cambia tu contraseña](password) para terminarla.", "many": "Hay **{n}** más abiertas. [Cambia tu contraseña](password) para terminarlas.", "other": "Hay **{n}** más abiertas. [Cambia tu contraseña](password) para terminarlas."},
   "recovery_codes": "Códigos de recuperación",
   "codes_left": {"one": "Queda {n}", "many": "Quedan {n}", "other": "Quedan {n}"},
   "codes_few": {"one": "Solo queda {n}", "many": "Solo quedan {n}", "other": "Solo quedan {n}"},

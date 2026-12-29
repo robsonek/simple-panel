@@ -23,5 +23,5 @@
   "shared": "Para el sistema, estas cuentas son el sitio: pueden hacer lo mismo que él y nada más, y sus archivos les pertenecen. Mientras sea así, el sitio no se puede eliminar ni restaurar: {names}. Cómo cambiarlo se explica en la documentación, en Ajustes propios.",
   "and_more": {"one": "{names} y {n} más", "many": "{names} y {n} más", "other": "{names} y {n} más"},
   "mails_title": "No recibes ningún correo cuando algo va mal",
-  "mails": "Entonces solo te enteras en el Escritorio de que un disco está lleno o falta una copia. El comando pide un buzón y envía un correo de prueba."
+  "mails": "Así, solo te enteras en el Escritorio de que un disco está lleno o falta una copia. El comando pide una dirección de correo y envía un correo de prueba."
 }

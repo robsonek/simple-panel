@@ -6,13 +6,13 @@
   "missing": "El servidor no tiene todas las claves SSH que aparecen en el panel.",
   "apply": "Aplicar las claves SSH de nuevo",
   "applying": "Las claves SSH se están cambiando en el servidor. Hasta que eso termine, una clave que hayas eliminado aún puede permitir la entrada a alguien.",
-  "disabled": "El sitio está desactivado, pero sus claves SSH siguen valiendo: permiten entrar, y las sesiones abiertas y los túneles a MariaDB continúan. Para terminar con eso, elimina las claves.",
+  "disabled": "El sitio está desactivado, pero sus claves SSH siguen siendo válidas: permiten entrar, y las sesiones abiertas y los túneles a MariaDB continúan. Para terminar con eso, elimina las claves.",
   "connect": "Conectar",
   "needs_key": "Para esto hace falta una clave. [Añade una abajo](form).",
   "log_in": "Entrar",
   "copy_files": "Copiar archivos",
   "database": "MariaDB en tu equipo",
-  "database_at": "Mientras esto esté en marcha, la tienes en `127.0.0.1`, puerto `3307`.",
+  "database_at": "Mientras esto esté en marcha, MariaDB está en `127.0.0.1`, puerto `3307`.",
   "port_unknown": "No se sabe en qué puerto está ahora SSH. Si no es {port}, añade el correcto: `-p PORT` para `ssh`, y `-P PORT` para `sftp`.",
   "session": "Qué puede hacer una sesión",
   "deploy": "Cómo desplegar una versión nueva",
@@ -24,7 +24,7 @@
   "who": "Quien tenga una de estas claves puede entrar como `{user}`, cambiar todos los archivos del sitio y ejecutar programas.",
   "who_gets_in": "Quien entra con una de estas claves es el usuario `{user}`, y puede cambiar todos los archivos del sitio y ejecutar programas.",
   "not_compared": "Una operación de este sitio aún no ha terminado, así que todavía puede cambiar qué claves tiene el servidor.",
-  "unlisted": {"one": "**El panel no conoce una de estas claves.** Alguien la añadió en el servidor, una eliminación no terminó o el panel se instaló de nuevo. Elimínala si nadie la necesita.", "many": "**El panel no conoce {n} de de estas claves.** Alguien las añadió en el servidor, una eliminación no terminó o el panel se instaló de nuevo. Elimina las que nadie necesite.", "other": "**El panel no conoce {n} de estas claves.** Alguien las añadió en el servidor, una eliminación no terminó o el panel se instaló de nuevo. Elimina las que nadie necesite."},
+  "unlisted": {"one": "**El panel no conoce una de estas claves.** Alguien la añadió en el servidor, una eliminación no terminó o el panel se instaló de nuevo. Elimínala si nadie la necesita.", "many": "**El panel no conoce {n} de estas claves.** Alguien las añadió en el servidor, una eliminación no terminó o el panel se instaló de nuevo. Elimina las que nadie necesite.", "other": "**El panel no conoce {n} de estas claves.** Alguien las añadió en el servidor, una eliminación no terminó o el panel se instaló de nuevo. Elimina las que nadie necesite."},
   "only_server": "Solo en el servidor",
   "not_on_server": "No está en el servidor",
   "no_name": "Sin nombre",
@@ -58,5 +58,5 @@
   "ask_stays": {"one": "**Sigue permitiendo la entrada:** una clave que solo tiene el servidor.", "many": "**Siguen permitiendo la entrada:** {n} de claves que solo tiene el servidor.", "other": "**Siguen permitiendo la entrada:** {n} claves que solo tiene el servidor."},
   "ask_ends": "**Terminan:** todas las sesiones SSH abiertas del sitio, porque no tiene ninguna clave.",
   "ask_ends_maybe": "**Terminan:** todas las sesiones SSH abiertas del sitio, si el servidor no tiene para él ninguna clave que el panel no conozca.",
-  "ask_goes_on": "**Sesiones SSH abiertas:** continúan, a menos que quedaran algunas de una clave quitada, o que no haya certeza de que el servidor mantenga separados los sitios."
+  "ask_goes_on": "**Sesiones SSH abiertas:** continúan, a menos que siga abierta alguna de una clave ya eliminada, o que no haya certeza de que el servidor mantenga separados los sitios."
 }
