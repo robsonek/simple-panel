@@ -954,12 +954,6 @@ func TestTheDatabasesTabInAnotherLanguage(t *testing.T) {
 	}
 }
 
-// noName is what is wrong with a name.
-func noName(name string) string {
-	_, err := ident.ParseDBName(name)
-	return sentence(err)
-}
-
 func answered(err error) func(rpc.Progress) (any, error) {
 	return func(rpc.Progress) (any, error) { return nil, err }
 }
