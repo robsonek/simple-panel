@@ -1,11 +1,11 @@
 {
   "title": "PHP",
   "version": "PHP {version}",
-  "fixes_until": "Security fixes until {day}",
+  "support_until": "Security support until {day}",
   "ends_soon": "Support ends soon",
-  "ends_soon_why": "After {day} it gets no security fixes. Change to a newer version before that.",
-  "ended": "Not supported any more",
-  "ended_why": "It has had no security fixes since {day}. Change to a newer version.",
+  "ends_soon_why": "After {day} PHP itself no longer supports it. Change to a newer version before that.",
+  "ended": "End of life",
+  "ended_why": "PHP itself has not supported it since {day}. Change to a newer version.",
   "change": "Change",
   "change_version": "the version, on the tab Settings",
 

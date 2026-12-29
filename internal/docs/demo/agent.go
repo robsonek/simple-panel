@@ -275,6 +275,16 @@ func installedPHP() api.PHPList {
 			"8.5": usual,
 		},
 		Broken: []ident.PHPVersion{}, Outdated: map[string][]string{}, GhostscriptKnown: true,
+		Packages: map[string]api.PHPPackage{
+			"7.4": {Version: "7.4.33", Built: at(time.December, 15, 18, 32)},
+			"8.0": {Version: "8.0.30", Built: at(time.December, 15, 19, 5)},
+			"8.1": {Version: "8.1.34", Built: at(time.December, 15, 19, 40)},
+			"8.2": {Version: "8.2.37", Built: at(time.December, 14, 9, 12)},
+			"8.3": {Version: "8.3.38", Built: at(time.December, 18, 8, 25)},
+			"8.4": {Version: "8.4.15", Built: at(time.November, 20, 7, 48)},
+			"8.5": {Version: "8.5.14", Built: at(time.December, 18, 9, 30)},
+			"8.6": {Version: "8.6.1", Built: at(time.December, 18, 10, 2)},
+		},
 	}
 }
 

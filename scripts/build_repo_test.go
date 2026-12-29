@@ -37,7 +37,7 @@ const stub = `#!/bin/sh
 dir=${0%/*}
 echo "${0##*/} $*" >>"$dir/log"
 if [ -e "$dir/fail-${0##*/}" ]; then
-	case "$*" in *"$(cat "$dir/fail-${0##*/}")"*) exit 1 ;; esac
+	case " $* " in *"$(cat "$dir/fail-${0##*/}")"*) exit 1 ;; esac
 fi
 `
 
@@ -45,7 +45,7 @@ func newCheckout(t *testing.T) *checkout {
 	t.Helper()
 	c := &checkout{t: t, dir: t.TempDir(), bin: t.TempDir()}
 	c.env = map[string]string{"SP_REPO_URL": "https://packages.example.com", "SP_SIGNING_KEY": testFingerprint}
-	for _, name := range []string{"scripts/build-repo.sh", "scripts/release.sh", "scripts/build-packages.sh", "scripts/github-build.sh", "scripts/keyring.sh", "scripts/upload.sh", "scripts/upload-docs.sh", "scripts/lock.sh", "test/vm/run.sh", "install.sh"} {
+	for _, name := range []string{"scripts/build-repo.sh", "scripts/release.sh", "scripts/build-packages.sh", "scripts/github-build.sh", "scripts/github.sh", "scripts/github-tests.sh", "scripts/keyring.sh", "scripts/upload.sh", "scripts/upload-docs.sh", "scripts/lock.sh", "test/vm/run.sh", "install.sh"} {
 		data, err := os.ReadFile(filepath.Join("..", name))
 		if err != nil {
 			t.Fatal(err)

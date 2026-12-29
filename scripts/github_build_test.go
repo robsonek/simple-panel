@@ -37,7 +37,23 @@ case "$1 $2" in
 "run list") [ "$repo $(option --workflow "$@") $(option --commit "$@")" = "$(at repo) release.yml $(at tag)" ] || exit 1
 	jq --arg event "$(option --event "$@")" '[.[] | select($event == "" or .event == $event)]' "$dir/github/runs" | jq -r "$(option --jq "$@")"
 	;;
+"api --paginate")
+	case $3 in
+	"repos/$(at repo)/actions/runs?head_sha=$(at commit)&per_page=100") jq -r "$(option --jq "$@")" "$dir/github/tests" ;;
+	"repos/$(at repo)/actions/runs/"[0-9]*"/jobs?filter=all&per_page=100")
+		id=${3#*/runs/}
+		jq -r "$(option --jq "$@")" "$dir/github/jobs-${id%%/*}"
+		;;
+	"repos/$(at repo)/actions/runs/22/artifacts?per_page=100") jq -r "$(option --jq "$@")" "$dir/github/artifacts" ;;
+	*) echo "not expected: $*" >&2; exit 1 ;;
+	esac
+	;;
 "run download")
+	if [ -n "$(option --pattern "$@")" ]; then
+		[ "$repo $(option --pattern "$@")" = "$(at repo) share-*" ] && [ -d "$dir/github/shares-$3" ] || exit 1
+		cp -R "$dir/github/shares-$3/." "$(option --dir "$@")/"
+		exit
+	fi
 	[ "$3 $repo $(option --name "$@")" = "7 $(at repo) packages" ] || exit 1
 	cp "$dir"/github/packages/* "$(option --dir "$@")/"
 	;;
@@ -119,13 +135,27 @@ mkdir -p "$o"
 echo "package $a" >"$o/simple-panel_${v}_$a.deb"
 `)
 	c.write(".gitignore", "/dist/\n", 0o644)
+	c.write("Makefile", "RACE_all = ./...\nRACE_agent = ./agent\nRACE_web-1 = ./web\n", 0o644)
 	c.git("init", "-q")
+	c.git("add", "-A")
+	c.git("commit", "-qm", "the release before")
+	c.git("tag", "-a", "v1.1.0", "-m", "x")
+	c.write("code", "x", 0o644)
 	c.git("add", "-A")
 	c.git("commit", "-qm", "x")
 	c.git("tag", "-a", "v1.2.0", "-m", "x")
 	head := c.head()
+	// It stands in for the command that knows the tests of the source, here two of them. This has tests of its own.
+	c.program("go", stub+`[ "$1 $2 $3" = "run ./test/vm/shares -check" ] || exit 1
+for name in TestA TestB; do
+	[ "$(cat "$4"/*.txt | grep -cE "^$name ")" = 1 ] && grep -qhE "^$name ok [0-9]+$" "$4"/*.txt || { echo "shares: 1 of 2 tests have not passed: $name
+exit status 1" >&2; exit 1; }
+done
+`)
+	c.program("sleep", stub+`[ ! -e "$dir/after-sleep" ] || { sh "$dir/after-sleep"; }
+`)
 	g := github{
-		"repo": testRepo, "tag": head, "runs": runs(finished), "version": "gh version 2.102.0 (2026-10-01)\n",
+		"repo": testRepo, "tag": head, "commit": head, "runs": runs(finished), "version": "gh version 2.102.0 (2026-10-01)\n",
 		"signer-workflow": testRepo + "/.github/workflows/release.yml",
 		"source-ref":      "refs/tags/v1.2.0", "source-digest": head, "signer-digest": head, "runner": "github-hosted",
 		"others":                                "0", // newer attestations for the same files
@@ -133,6 +163,13 @@ echo "package $a" >"$o/simple-panel_${v}_$a.deb"
 		"packages/simple-panel_1.2.0_arm64.deb": "package arm64\n",
 	}
 	g.attest()
+	g.tested(head, ciRun, vmRun)
+	g.jobs("21", "check", "arm64", "race (agent)", "race (web-1)", "vulncheck: skipped")
+	g.jobs("22", "base", "test (1)", "test (2)", "result")
+	g["shares-22/share-1/results-1.txt"], g["shares-22/share-2/results-2.txt"] = "TestA ok 12\n", "TestB ok 34\n"
+	from := "1.1.0 " + c.git("rev-parse", "v1.1.0^{commit}")
+	g["shares-22/share-1/upgraded-from-1.txt"], g["shares-22/share-2/upgraded-from-2.txt"] = from, from
+	g["artifacts"] = `{"artifacts": [{"name": "base", "expired": true}, {"name": "share-1", "expired": false}, {"name": "share-2", "expired": false}]}`
 	return c, g
 }
 
@@ -192,7 +229,7 @@ func TestReleaseStopsUnlessGitHubHasBuiltTheSame(t *testing.T) {
 		broken func(*checkout, github)
 		want   string
 	}{
-		"GitHub does not answer": {func(c *checkout, _ github) { c.fail("gh", "api") }, "--without-github"},
+		"GitHub does not answer": {func(c *checkout, _ github) { c.fail("gh", "/refs/tags/") }, "--without-github"},
 		"the tag is not pushed":  {func(_ *checkout, g github) { g["tag"] = "" }, "git push"},
 		"the tag was moved":      {func(_ *checkout, g github) { g["tag"] = other }, "another commit"},
 		"no list of runs":        {func(c *checkout, _ github) { c.fail("gh", "run list") }, "--without-github"},
@@ -210,7 +247,7 @@ func TestReleaseStopsUnlessGitHubHasBuiltTheSame(t *testing.T) {
 		}, "not built"},
 		"an old gh":              {func(_ *checkout, g github) { g["version"] = "gh version 2.101.0 (2026-09-10)\n" }, "2.102.0"},
 		"a gh without a version": {func(_ *checkout, g github) { g["version"] = "gh version DEV\n" }, "2.102.0"},
-		"no packages any more":   {func(c *checkout, _ github) { c.fail("gh", "run download") }, "download"},
+		"no packages any more":   {func(c *checkout, _ github) { c.fail("gh", "--name packages") }, "download"},
 		"one package only":       {func(_ *checkout, g github) { delete(g, "packages/simple-panel_1.2.0_arm64.deb") }, "arm64"},
 		"no attestation":         {func(_ *checkout, g github) { g["attested"] = "" }, "attestation"},
 		"an attestation for other packages": {func(_ *checkout, g github) {

@@ -22,8 +22,8 @@
   "installing": "Installing",
   "removing": "Removing",
   "changing_extensions": "Changing its extensions",
-  "fixes_end": "Security fixes end on {day}",
-  "fixes_ended": "No security fixes since {day}",
+  "life_ended": "End of life since {day}",
+  "package": "{version}, package of {day}",
   "choose_newer": {"one": "Choose a newer version on the tab Settings of this site.", "other": "Choose a newer version on the tab Settings of each of these sites."},
   "no_sites": "No sites",
   "sites": {"one": "{n} site", "other": "{n} sites"},
@@ -51,7 +51,9 @@
 
   "available": "Available",
   "begins_without": "A new version begins without the extensions that you have added to another one.",
-  "old_versions": {"one": "{n} version without security fixes", "other": "{n} versions without security fixes"},
+  "old_versions": {"one": "{n} version at its end of life", "other": "{n} versions at their end of life"},
+  "old_about": "PHP itself no longer supports them. Install one only for a site that does not work with a newer version.",
+  "old_carried": "The maintainer of the packages still carries security fixes over to them from newer versions, without a promise. The day of the package says when it was last built.",
 
   "unknown_version": "The panel does not know this PHP version.",
   "unknown_extension": "The panel does not know this extension of PHP.",

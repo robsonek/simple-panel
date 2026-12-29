@@ -111,17 +111,17 @@ gpg --show-keys --with-fingerprint /usr/share/keyrings/simple-panel-archive-keyr
 
 Nie musisz wierzyć na słowo, że pakiet powstał z publicznego kodu. Od wersji 0.3.0 każdy pakiet buduje także GitHub i poświadcza, z jakiego kodu. Opiekun projektu buduje to samo na innym komputerze i podpisuje wersję tylko wtedy, gdy oba pakiety są identyczne co do bajta.
 
-Potrzebujesz programu git, [programu GitHuba](https://cli.github.com) w wersji 2.102.0 lub nowszej i konta na GitHubie, najlepiej na własnym komputerze. Wykonaj to, z wersją i architekturą swojego serwera:
+Potrzebujesz programu git, [programu GitHuba](https://cli.github.com) w wersji 2.102.0 lub nowszej i konta na GitHubie, najlepiej na własnym komputerze. Wykonaj to: zamiast `VERSION` wpisz wersję ze swojego serwera, którą pokazuje tam `simple-panel version`, i podaj jego architekturę. Na stronie są trzy ostatnie wersje:
 
 ```sh
-version=0.3.0 arch=amd64 repo=robsonek/simple-panel
+version=VERSION arch=amd64 repo=robsonek/simple-panel
 package=simple-panel_${version}_$arch.deb
 curl -fsSLO "https://robsonek.github.io/simple-panel/pool/main/s/simple-panel/$package"
 commit=$(git ls-remote "https://github.com/$repo" "refs/tags/v$version" "refs/tags/v$version^{}" | tail -n 1 | cut -f1)
 gh attestation verify "$package" --repo "$repo" --limit 1000 --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/v$version" --source-digest "${commit:?no such tag}" --signer-digest "$commit" --deny-self-hosted-runners && echo "Built from https://github.com/$repo/tree/$commit"
 ```
 
-Lepszy niż plik ze strony jest ten, który dostaje Twój serwer: `apt-get download simple-panel=0.3.0` zapisuje go w bieżącym katalogu, a apt sprawdza jego podpis. Skopiuj go na swój komputer i pomiń wiersz z `curl`.
+Lepszy niż plik ze strony jest ten, który dostaje Twój serwer: `apt-get download simple-panel=VERSION` zapisuje go w bieżącym katalogu, a apt sprawdza jego podpis. Skopiuj go na swój komputer i pomiń wiersz z `curl`.
 
 - To dowodzi, że ten plik zbudował komputer GitHuba, według pliku `.github/workflows/release.yml` z pokazanego commita i z jego kodu. Jedno i drugie każdy może tam przeczytać.
 - Nie dowodzi, że kod jest dobry ani że tag ustawił opiekun projektu, a nie ktoś, kto włamał się na jego konto. Od tego jest podpis, który sprawdza apt. Nie mówi to też nic o `install.sh`, a GitHubowi trzeba zaufać.
@@ -131,10 +131,10 @@ Nie pomijaj żadnej z opcji: bez nich liczy się też wszystko, co dał poświad
 Możesz też zbudować pakiet samodzielnie i obyć się bez tego zaufania. Z programami Go, git, make i bash na Linuksie albo macOS powstają te same pliki. Ostatni wiersz porównuje jeden z nich z pakietem pobranym wyżej i nic nie mówi, jeśli są identyczne:
 
 ```sh
-git clone --branch v0.3.0 https://github.com/robsonek/simple-panel
+git clone --branch "v$version" https://github.com/robsonek/simple-panel
 cd simple-panel
-scripts/build-packages.sh v0.3.0
-cmp dist/simple-panel_0.3.0_amd64.deb ../simple-panel_0.3.0_amd64.deb
+scripts/build-packages.sh "v$version"
+cmp "dist/$package" "../$package"
 ```
 
 ## Ponowne uruchomienie instalatora

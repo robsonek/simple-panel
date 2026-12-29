@@ -580,7 +580,7 @@ func TestASecondSignalInTheMiddleOfTheFirst(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p := newPausing(t)
 			const tells = "\t\tkill -TERM \"$pid\"\n"
-			script := change(t, p.read("run"), tells, tells+"\t\techo told >>\"$HOME/told\"\n")
+			script := change(t, p.read("run"), tells, tells+"\t\techo \"$pid\" >>\"$HOME/told\"\n")
 			script = change(t, script, tt.change...)
 			if tt.held {
 				script = heldBack(t, script)
@@ -601,8 +601,12 @@ func TestASecondSignalInTheMiddleOfTheFirst(t *testing.T) {
 				}
 				p.write("go", "")
 			}
-			if code := p.ended(); code != 0 || p.read("told") != "told" {
-				t.Errorf("exit code %d, and it was told %q", code, p.read("told"))
+			// If the command was held, its shell can have started the program by now, which does not ask for the signal yet: then
+			// both are told, as in TestASignalLongBeforeTheCommandIsThere.
+			code, told := p.ended(), strings.Fields(p.read("told"))
+			once := slices.Compact(slices.Sorted(slices.Values(told)))
+			if code != 0 || len(told) == 0 || len(once) != len(told) || len(told) > 1 && !tt.held {
+				t.Errorf("exit code %d, and these processes were told: %q", code, told)
 			}
 			if did := p.read("did"); strings.Count(did, "begins") != strings.Count(did, "ends") {
 				t.Errorf("it did %q", did)

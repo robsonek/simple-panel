@@ -30,8 +30,8 @@
   "installing": "Instalando",
   "removing": "Removendo",
   "changing_extensions": "Alterando as extensões",
-  "fixes_end": "As correções de segurança terminam em {day}",
-  "fixes_ended": "Sem correções de segurança desde {day}",
+  "life_ended": "Sem suporte (End of life) desde {day}",
+  "package": "{version}, pacote de {day}",
   "choose_newer": {
     "one": "Escolha uma versão mais nova na aba Configurações deste site.",
     "many": "Escolha uma versão mais nova na aba Configurações de cada um destes sites.",
@@ -63,7 +63,9 @@
 
   "available": "Disponíveis",
   "begins_without": "Uma nova versão começa sem as extensões que você adicionou a outra.",
-  "old_versions": {"one": "{n} versão sem correções de segurança", "many": "{n} de versões sem correções de segurança", "other": "{n} versões sem correções de segurança"},
+  "old_versions": {"one": "{n} versão sem suporte (End of life)", "many": "{n} de versões sem suporte (End of life)", "other": "{n} versões sem suporte (End of life)"},
+  "old_about": "O próprio PHP não dá mais suporte a elas. Instale uma delas só para um site que não funcione com uma versão mais nova.",
+  "old_carried": "Quem mantém os pacotes ainda traz para elas correções de segurança de versões mais novas, mas sem compromisso. O dia do pacote mostra quando ele foi compilado pela última vez.",
 
   "unknown_version": "O painel não conhece esta versão do PHP.",
   "unknown_extension": "O painel não conhece esta extensão do PHP.",

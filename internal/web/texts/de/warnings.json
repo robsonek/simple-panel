@@ -204,7 +204,7 @@
   "site_failed": "Bei {site} ist etwas zu prüfen",
   "site_failed_text": "Die letzte Änderung der Website ist fehlgeschlagen oder wurde unterbrochen, auf dem Server gilt also möglicherweise nicht, was das Panel zeigt.",
   "old_php": "{site} läuft mit einem alten PHP",
-  "old_php_text": "PHP {version} bekommt seit {day} keine Sicherheitsupdates mehr. Wählen Sie eine neuere Version.",
+  "old_php_text": "PHP {version} wird seit {day} von PHP selbst nicht mehr unterstützt (End of Life). Wählen Sie eine neuere Version.",
   "redis_down": "Redis {name} läuft nicht",
   "redis_down_text": "Solange das so ist, fehlt, was die Website darin aufbewahrt, und ihre Seiten zeigen möglicherweise Fehler.",
   "redis_full": "Redis {name} ist voll und nimmt keine neuen Daten an",

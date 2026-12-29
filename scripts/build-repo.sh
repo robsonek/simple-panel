@@ -16,7 +16,7 @@
 # SP_REPO_DIR     the directory, by default dist/repo
 # GNUPGHOME       as for gpg
 #
-# Versions already in the directory are kept. The directory is replaced only
+# The three highest versions stay, and older packages are left out. The directory is replaced only
 # once the new one is complete, signed and accepted by apt. Nothing else can work
 # with it from the beginning to that moment, see lock.sh. The indexes are
 # made and checked in throwaway debian:13 containers; signing happens here.
@@ -120,6 +120,17 @@ for deb in /work/new/*.deb; do
 	else
 		cp "$deb" "$file"
 	fi
+done
+versions=$(for file in pool/main/s/simple-panel/*.deb; do file=${file##*/simple-panel_}; echo "${file%_*}"; done | sort -u)
+for version in $versions; do
+	higher=0
+	for other in $versions; do
+		! dpkg --compare-versions "$other" gt "$version" || higher=$((higher + 1))
+	done
+	[ "$higher" -lt 3 ] || {
+		echo "Leaving out $version, because only the three highest versions stay."
+		rm pool/main/s/simple-panel/simple-panel_"${version}"_*.deb
+	}
 done
 for arch in amd64 arm64; do
 	dir=dists/stable/main/binary-$arch

@@ -15,6 +15,9 @@ on:
       tests:
         description: Names of tests, separated by spaces, or all
         default: all
+      newest:
+        description: The release to upgrade from, such as 1.2.0, if it is not the one with the highest tag before this commit
+        default: ""
 
 permissions:
   contents: read
@@ -25,6 +28,7 @@ concurrency:
 
 env:
   TESTS: ${{ inputs.tests || 'all' }}
+  NEWEST: ${{ inputs.newest }}
   SHARES: 14
 
 jobs:
@@ -48,13 +52,14 @@ jobs:
           read -r -a tests <<<"$TESTS"
           echo "numbers=$(go run ./test/vm/shares -of "$SHARES" "${tests[@]}")" >>"$GITHUB_OUTPUT"
       - run: test/vm/github.sh prepare
+        timeout-minutes: 10 # a download that hangs would take all the time of the job
       - run: test/vm/github.sh pack "$RUNNER_TEMP/base.tar.zst"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: base
           path: ${{ runner.temp }}/base.tar.zst
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 3 # for "gh run rerun ID --failed"
           compression-level: 0 # it is compressed already
 
   test:
@@ -77,7 +82,9 @@ jobs:
           go-version-file: go.mod
           cache: false
       - run: test/vm/github.sh prepare
+        timeout-minutes: 10 # a download that hangs would take all the time of the job
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 10
         with:
           name: base
           path: ${{ runner.temp }}

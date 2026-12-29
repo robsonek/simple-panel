@@ -181,6 +181,12 @@ func (s *server) setGate(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
+	if len(form.Opens) > 0 && !visitOf(r).confirms(form.description()) { // since a moment ago
+		if password != "" {
+			form.Errors["password"] = passwordAgain
+		}
+		return s.renderGate(w, r, http.StatusConflict, texts.Of("common.also_opens"), form)
+	}
 	title := texts.Of("titles.gate_except", "user", form.User)
 	if password != "" { // otherwise the present one stays
 		title = texts.Of("titles.gate", "user", form.User)

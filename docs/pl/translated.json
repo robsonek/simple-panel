@@ -40,7 +40,7 @@
     "links": "#a-code-when-something-opens access.md#lost-access databases.md#using-a-database-program-on-your-computer sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
   "installation.md": {
-    "english": "e158db3f117699df1836d6af55f0569c145d736e",
+    "english": "56bee819cf0cf00e351632f26546bd3255dc566d",
     "anchors": "installation what-you-need installing what-to-save-at-the-end creating-your-account two-steps-that-make-the-server-safe installing-from-a-script checking-what-you-install where-a-package-comes-from running-the-setup-again",
     "links": "access.md access.md#a-password-in-front-of-the-panel access.md#letting-only-some-addresses-in access.md#the-keys-of-the-administrator backups.md#a-remote-place-on-s3 backups.md#a-remote-place-over-sftp notifications.md"
   },
@@ -65,12 +65,12 @@
     "links": "#accounts-for-people recovery.md#after-a-recovery redis.md security.md#what-a-site-cannot-do server.md#the-numbers-of-accounts sites.md#a-reverse-proxy sites.md#an-application-that-needs-more sites.md#what-a-site-reaches"
   },
   "php-without-sury.md": {
-    "english": "1f8bc18eca275de837ccd7e50377c94fc88a6634",
+    "english": "ef5c63f8b084d64fdd3d885528e64fd69eef2348",
     "anchors": "php-without-sury what-you-need-to-know-before the-change if-php-84-is-not-installed",
     "links": "#if-php-84-is-not-installed recovery.md#reading-a-backup-without-the-panel"
   },
   "php.md": {
-    "english": "5ede38cb8287184c82bd7f18cdcc67579c943c10",
+    "english": "c776ffc2abbdec1fab670f1c19307d56bb3f10a8",
     "anchors": "php changing-the-version-of-a-site limits-of-a-site extensions mails if-php-cannot-be-updated",
     "links": "#extensions logs.md php-without-sury.md programs.md redis.md"
   },
@@ -110,7 +110,7 @@
     "links": "access.md#lost-access access.md#the-keys-of-the-administrator databases.md#using-a-database-program-on-your-computer deployment.md#why-the-reload-comes-last programs.md programs.md#pausing-a-program-from-the-site sites.md#what-a-site-reaches"
   },
   "status.md": {
-    "english": "7833946254770a32e62d7218b291d45e3243e83f",
+    "english": "d221bbb227288c607e796832e560902df326e269",
     "anchors": "status-on-the-command-line the-whole-server your-own-site what-a-site-reaches the-exit-code for-other-programs how-large-a-site-is an-account-that-may-only-look nagios-and-what-works-like-it keys-of-problems",
     "links": "#for-other-programs #keys-of-problems notifications.md sites.md#if-something-is-refused sites.md#what-a-site-reaches"
   },

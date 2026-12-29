@@ -228,7 +228,7 @@
   "site_failed": "O site {site} requer atenção",
   "site_failed_text": "A última alteração dele falhou ou foi interrompida, por isso pode ser que o servidor não tenha o que o painel mostra.",
   "old_php": "O site {site} usa um PHP antigo",
-  "old_php_text": "O PHP {version} não recebe correções de segurança desde {day}. Escolha uma versão mais nova.",
+  "old_php_text": "O PHP {version} está sem suporte (End of life) desde {day}: o próprio PHP não o mantém mais. Escolha uma versão mais nova.",
 
   "redis_down": "O Redis {name} não está em execução",
   "redis_down_text": "Enquanto for assim, falta o que o site guarda nele, e as páginas podem mostrar erros.",

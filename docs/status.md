@@ -180,7 +180,7 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `site-failed` | The last change of a site failed or was interrupted |
 | `site-differs` | A site is not as the panel has left it |
 | `site-attention` | Something else about a site needs somebody |
-| `php-old` | A site runs a version of PHP that gets no security updates any more |
+| `php-old` | A site runs a version of PHP that is at its end of life |
 | `cron-failed` | The last run of a cron job has failed |
 | `cron-stopped` | No cron job of a site starts at its time, systemd reports a problem with one, or one was due and no run is recorded |
 | `redis-down` | An instance of Redis does not run |

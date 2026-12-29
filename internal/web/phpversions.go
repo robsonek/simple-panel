@@ -87,7 +87,8 @@ func someSites(names []string) texts.Text {
 type phpRow struct {
 	Version  string
 	Labels   []statusLabel // what is not as usual, the worst first
-	Support  texts.Text
+	Support  texts.Text    // nil if a label says it
+	Package  texts.Text    // the version of its package and from which day that is, or nil
 	Sites    []store.Site
 	Replace  bool       // these need another version
 	Bar      texts.Text // why it stands on top as well, with a button there, or nil
@@ -151,7 +152,7 @@ func (r phpRow) Summary() texts.Text {
 
 type phpPage struct {
 	Installed, Available []phpRow     // the newest first
-	Old                  []phpRow     // more that are available, without security fixes, and that nobody uses
+	Old                  []phpRow     // more that are available, at their end of life, and that nobody uses
 	Bars                 []phpRow     // of these all that somebody has to repair or install
 	Unknown              texts.Text   // why it is not known what is installed, or nil
 	Unsure               []texts.Text // what else is not known
@@ -162,7 +163,7 @@ type phpPage struct {
 // phpRowOf decides everything that the page says about a version.
 func phpRowOf(v ident.PHPVersion, list api.PHPList, sites []store.Site, job *phpJob, now time.Time) phpRow {
 	const bad, doubt, busy = "status-red", "status-orange", "status-blue"
-	row := phpRow{Version: v.String(), Sites: sites, Support: texts.Of("sites_php.fixes_until", "day", texts.Day(v.EOL()))}
+	row := phpRow{Version: v.String(), Sites: sites, Support: texts.Of("sites_php.support_until", "day", texts.Day(v.EOL())), Package: aboutPackage(list.Packages[v.String()])}
 	add := func(is bool, label texts.Text, class string) {
 		if is {
 			row.Labels = append(row.Labels, statusLabel{label, class})
@@ -185,15 +186,19 @@ func phpRowOf(v ident.PHPVersion, list api.PHPList, sites []store.Site, job *php
 		row.Install, row.Remove = !there && row.Bar == nil, there && len(sites) == 0
 	}
 	switch eol := v.EOL(); {
-	case !now.Before(eol.Add(day)): // EOL is the last day with fixes
-		row.Support, row.Replace = texts.Of("php.fixes_ended", "day", texts.Day(eol)), len(sites) > 0
+	case !now.Before(eol.Add(day)): // EOL is the last day with support
+		ended := texts.Of("php.life_ended", "day", texts.Day(eol))
+		row.Support, row.Replace = ended, len(sites) > 0
 		class := doubt
 		if len(sites) > 0 {
 			class = bad
 		}
-		add(there || len(sites) > 0, texts.Of("sites_php.ended"), class)
+		if there || len(sites) > 0 {
+			add(true, ended, class)
+			row.Support = nil
+		}
 	case !now.AddDate(0, soonMonths, 0).Before(eol):
-		row.Support, row.Replace = texts.Of("php.fixes_end", "day", texts.Day(eol)), len(sites) > 0
+		row.Replace = len(sites) > 0
 		add(true, texts.Of("sites_php.ends_soon"), doubt)
 	}
 	if job != nil {
@@ -242,6 +247,22 @@ func phpRowOf(v ident.PHPVersion, list api.PHPList, sites []store.Site, job *php
 		}
 	}
 	return row
+}
+
+// aboutPackage says how new a package is, as far as that is known.
+func aboutPackage(p api.PHPPackage) texts.Text {
+	switch {
+	case p.Version == "":
+		return nil
+	case p.Built.IsZero():
+		return texts.Verbatim(p.Version)
+	}
+	return texts.Of("php.package", "version", p.Version, "day", texts.Day(p.Built))
+}
+
+// Carried reports whether there are packages of the old versions, in which security fixes come from newer ones.
+func (p phpPage) Carried() bool {
+	return slices.ContainsFunc(p.Old, func(row phpRow) bool { return row.Package != nil })
 }
 
 // doingExtension says what a job does with the extension that it is about.

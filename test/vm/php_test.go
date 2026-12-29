@@ -15,6 +15,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
@@ -171,6 +172,28 @@ func TestPHPUpgradeRestartsSites(t *testing.T) {
 	aptGet(t, "install", "--reinstall", "hostname")
 }
 
+// checkDaysOfPackages compares what the package of 8.2 on the server says about its day with what the repository says, and asks
+// about a version that is not installed and one that does not exist.
+func checkDaysOfPackages(t *testing.T) {
+	t.Helper()
+	const installed, old = "php8.2-common", "php7.4-common"
+	found, err := apt.Candidates(t.Context(), sysrun.Exec{}, installed, old, "php9.9-common")
+	if err != nil || len(found) != 2 || !found[installed].FromSury() || !found[old].FromSury() {
+		t.Fatalf("%+v, %v", found, err)
+	}
+	list, err := call[api.PHPList](t, api.OpPHPList, struct{}{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	built, err := apt.Sury.Built(t.Context(), found[installed])
+	if here := list.Packages["8.2"]; err != nil || built.IsZero() || !here.Built.Equal(built) || here.Version != found[installed].Upstream() {
+		t.Errorf("on the server %+v, in the repository %+v of %v, %v", here, found[installed], built, err)
+	}
+	if built, err := apt.Sury.Built(t.Context(), found[old]); err != nil || built.Year() < 2022 || built.After(time.Now()) || !strings.HasPrefix(found[old].Upstream(), "7.4.") {
+		t.Errorf("%+v of %v, %v", found[old], built, err)
+	}
+}
+
 func TestPHPInstallAndRemove(t *testing.T) {
 	panelWithWeb(t)
 	ref := api.PHPRef{Version: parse(t, ident.ParsePHPVersion, "8.2")}
@@ -200,6 +223,7 @@ func TestPHPInstallAndRemove(t *testing.T) {
 	if list, err := call[api.PHPList](t, api.OpPHPList, struct{}{}); err != nil || !slices.Contains(list.Extensions["8.2"], "sqlite3") || slices.Contains(list.Extensions["8.2"], "fpm") {
 		t.Errorf("extensions: %v, %v", list.Extensions, err)
 	}
+	checkDaysOfPackages(t)
 	if load, active := property(t, "php8.2-fpm.service", "LoadState"), property(t, "php8.2-fpm.service", "ActiveState"); load != "masked" || active == "active" {
 		t.Errorf("the stock service is %s and %s", load, active)
 	}
