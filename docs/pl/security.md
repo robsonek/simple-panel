@@ -50,7 +50,7 @@ Witryna, której [sieć jest zamknięta](sites.md#what-a-site-reaches), nadal mo
 
 - **Serwery nazw:** port 53 tego serwera i adresów w sieciach prywatnych, przez UDP i TCP. Jeśli masz tam serwer nazw, który bez klucza przyjmuje zmiany albo wydaje całe strefy, ustaw w nim klucz.
 - **Cały internet.** Jeśli publiczny adres tego serwera nie jest na samym serwerze, tylko u Twojego dostawcy, jak w AWS, Google Cloud i Oracle Cloud, należy on do internetu: witryna ma tam wtedy dostęp do tego, do czego mają wszyscy, na przykład do SSH i panelu, o ile pozwalają na to zapory.
-- **Serwer nazw Azure pod adresem 168.63.129.16.** Na każdym innym porcie tego adresu, gdzie Azure mówi swoim serwerom, co mają robić, witryna spotyka się z odmową. Adresy, pod którymi chmury wydają tajne dane serwera, są zamknięte na wszystkich portach, także wtedy, gdy zezwolisz na sieć, w której leżą.
+- **Serwer nazw Azure pod adresem 168.63.129.16.** Na każdym innym porcie tego adresu, gdzie Azure mówi swoim serwerom, co mają robić, połączenia witryny są odrzucane. Adresy, pod którymi chmury wydają tajne dane serwera, są zamknięte na wszystkich portach, także wtedy, gdy zezwolisz na sieć, w której leżą.
 - **Sieć prywatna za prefiksem NAT64 Twojego dostawcy.** Panel zna tylko zwykłe prefiksy, `64:ff9b::/96` i `64:ff9b:1::/48`.
 - **To, z czym łączy się MariaDB,** jeśli włączony jest w niej silnik taki jak FEDERATED, zobacz [Inne bazy danych](databases.md#other-databases).
 
