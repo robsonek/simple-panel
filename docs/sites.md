@@ -50,7 +50,7 @@ The word is always the worst that is true of the site and of its tabs, and the s
 - **"Something is wrong":** something does not work, for example a cron job that has failed or a program that does not run.
 - **"Needs a look":** nothing is broken as far as is known, but a tab has something for you, such as a certificate that ends soon.
 - **"Not certain":** the server could not say how something is.
-- **"Not all was told in time":** the server was busy and has not answered everything within some seconds. That is no trouble of the site. Load the page again in a moment.
+- **"Not all was told in time":** the server was busy and has not answered everything within some seconds. That is no trouble of the site. Load the page again in a moment. If only the disk space was not told in time, its row alone says so.
 - **"Not all is ready yet":** something is under way or still to come, such as the first backup of a new site.
 - **"Not known":** the server has not answered about the site itself. What the panel knows without it still stands there.
 - **"Needs attention" and "Not complete":** a change of the site was cut off or has not come to its end. The page says what to do.
