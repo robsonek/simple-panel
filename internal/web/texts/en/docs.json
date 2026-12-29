@@ -1,10 +1,10 @@
 {
   "all_pages": "All pages of the documentation",
   "documentation": "Documentation",
-  "not_translated": "This page is not translated yet, so it is in English.",
+  "not_translated": "There is no up-to-date translation of this page, so it is in English.",
   "in_english": "[Read this page in English](english)",
-  "translated": "This is the English page. [Go back to the translated one](page)",
-  "behind": "This translation may be out of date, because the English page has changed since. If the two differ, [the English page](english) is right.",
+  "english_pages": "These are the English pages. [Go back to your language](page)",
+  "behind": "This translation may be out of date. If in doubt, follow [the English page](english).",
   "for_version": "For simple-panel {version}",
   "link_to": "Link to: {heading}",
 

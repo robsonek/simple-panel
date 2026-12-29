@@ -144,9 +144,9 @@ func (p *panel) readsIn(files map[string]string) *texts.Language {
 func TestTheDocumentationIsInTheLanguageOfTheVisit(t *testing.T) {
 	p := signedIn(t)
 	made := map[string]map[string]string{}
-	if progress, err := docs.Look(docs.Files, anotherLanguage(t), []string{"logs.md", "cron.md"}); err != nil {
+	if progress, err := docs.Look(docs.Files, anotherLanguage(t), []string{"logs.md", "cron.md", "php.md"}); err != nil {
 		t.Fatal(err)
-	} else if err := json.Unmarshal(progress.Notes, &made); err != nil || len(made) != 2 {
+	} else if err := json.Unmarshal(progress.Notes, &made); err != nil || len(made) != 3 {
 		t.Fatal(err, made)
 	}
 	translated := func(file string) string { // with its headings alone
@@ -158,28 +158,34 @@ func TestTheDocumentationIsInTheLanguageOfTheVisit(t *testing.T) {
 		}
 		return b.String()
 	}
-	logs, cron := translated("logs.md"), translated("cron.md")
+	page, err := fs.ReadFile(docs.Files, "cron.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs, cron := translated("logs.md"), strings.Replace(string(page), "# Cron jobs", "# Ｃｒｏｎ", 1) // which has the English commands
+	made["php.md"]["english"] = "x"                                                                // and this one, without any, not
 	made["cron.md"]["english"], made["cron.md"]["anchors"] = "x", strings.Replace(made["cron.md"]["anchors"], " writing-a-schedule", " as-it-was", 1)
 	notes, err := json.Marshal(made)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other := p.readsIn(map[string]string{"logs.md": logs, "cron.md": cron, docs.NotesFile: string(notes)})
+	other := p.readsIn(map[string]string{"logs.md": logs, "cron.md": cron, "php.md": translated("php.md"), docs.NotesFile: string(notes)})
 	const (
-		missing = "Ｔｈｉｓ ｐａｇｅ ｉｓ ｎｏｔ ｔｒａｎｓｌａｔｅｄ ｙｅｔ"
+		missing = "Ｔｈｅｒｅ ｉｓ ｎｏ ｕｐ-ｔｏ-ｄａｔｅ ｔｒａｎｓｌａｔｉｏｎ"
 		behind  = "Ｔｈｉｓ ｔｒａｎｓｌａｔｉｏｎ ｍａｙ ｂｅ ｏｕｔ ｏｆ ｄａｔｅ"
-		english = "Ｔｈｉｓ ｉｓ ｔｈｅ Ｅｎｇｌｉｓｈ ｐａｇｅ"
+		english = "Ｔｈｅｓｅ ａｒｅ ｔｈｅ Ｅｎｇｌｉｓｈ ｐａｇｅｓ"
 		marked  = `<article class="card" lang="en" dir="ltr">`
 		other1  = `<li lang="en" dir="ltr"><a href="/docs/ssh">SSH`
 	)
 	for path, tt := range map[string]struct{ has, hasNot []string }{
-		"/docs/logs":     {[]string{"<title>Ｌｏｇｓ ", `<article class="card">`, `href="/docs/en/logs"`, `href="/docs/cron"`, `<li><a href="/docs/cron">Ｌｏｇｓ`, other1, ">Ｓｉｔｅｓ</h2>"}, []string{missing, behind, english, marked}},
-		"/docs/cron":     {[]string{behind, `<span id="writing-a-schedule"></span>`, `href="/docs/en/cron"`}, []string{missing, english, marked}},
+		"/docs/logs":     {[]string{"<title>Ｌｏｇｓ ", `<article class="card">`, `href="/docs/en/logs"`, `href="/docs/cron"`, `<li><a href="/docs/cron">Ｃｒｏｎ`, other1, ">Ｓｉｔｅｓ</h2>"}, []string{missing, behind, english, marked}},
+		"/docs/cron":     {[]string{behind, `<span id="writing-a-schedule"></span>`, `docs-behind`, `href="/docs/en/cron"`}, []string{missing, english, marked}},
 		"/docs/ssh":      {[]string{missing, marked, "<title>SSH", ">Ｓｉｔｅｓ</h2>", `href="/docs/sites`}, []string{behind, english, "/docs/en"}},
+		"/docs/php":      {[]string{missing, marked, "<title>PHP"}, []string{behind, english, "/docs/en"}},
 		"/docs/en/logs":  {[]string{english, marked, `href="/docs/logs"`, `href="/docs/en/cron"`, ">Sites</h2>"}, []string{missing, behind, `<a href="/docs/cron`}},
 		"/docs/en/cron":  {[]string{english, marked, `id="writing-a-schedule"`}, []string{missing, behind}},
-		"/docs/en/ssh":   {[]string{missing, marked}, []string{behind, english}},
-		"/docs/en":       {[]string{missing, marked}, nil},
+		"/docs/en/ssh":   {[]string{english, marked, `href="/docs/ssh"`, `href="/docs/en/logs"`, ">Sites</h2>"}, []string{missing, behind, `<a href="/docs/logs`}},
+		"/docs/en":       {[]string{english, marked, `lead-text">`, `<a href="/docs">`}, []string{missing}},
 		"/docs/en/x":     {nil, nil},
 		"/docs/en/en":    {nil, nil},
 		"/docs/en/ssh/x": {nil, nil},

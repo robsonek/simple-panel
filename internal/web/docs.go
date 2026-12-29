@@ -22,7 +22,8 @@ var documentation = sync.OnceValue(func() *docs.Docs {
 	return all
 })
 
-// englishDocs is where somebody whose panel speaks another language reads the English pages. Their links lead to English ones as well.
+// englishDocs is where somebody whose panel speaks another language reads the English pages. All links there lead to English ones as
+// well, whether there is a translation of a page or not, but for the one that leads back.
 const englishDocs = "/docs/en"
 
 var documentationInEnglish = sync.OnceValue(func() *docs.Docs {
@@ -42,11 +43,12 @@ func docsAt(root string) func(name string) string {
 	}
 }
 
-// translatedDocs returns the documentation in another language, and each page in English that it does not have.
+// translatedDocs returns the documentation in another language, and each page in English that it does not have, or whose commands
+// are not those of the English page any more.
 func translatedDocs(files fs.FS, language *texts.Language, log *slog.Logger) *docs.Docs {
 	all, err := docs.In(files, language, docsAt("/docs"))
 	if err != nil {
-		log.Error("pages of the documentation cannot be used in this language, so they are in English", "language", language.Tag, "error", err)
+		log.Error("something is wrong with the documentation in this language: these pages are in English, or all are marked as out of date if it is about the notes", "language", language.Tag, "error", err)
 	}
 	if all == nil {
 		return documentation()
@@ -95,25 +97,24 @@ type docsView struct {
 	Chapters []docs.Chapter
 	Page     *docs.Page
 	Version  string // of the program, which the pages fit
-	// English leads to the English page of a translated one, and Translated from the English page back to that.
-	English, Translated string
+	// English leads to the English page of a translated one, and Back from the English pages to those of the visit.
+	English, Back string
 }
 
 func (s *server) docsPage(w http.ResponseWriter, r *http.Request) error {
-	all := visitOf(r).spoken.manual()
+	all, view := visitOf(r).spoken.manual(), docsView{Version: s.Version}
+	inEnglish := languageOf(r).Tag != texts.English().Tag && strings.HasPrefix(r.URL.Path+"/", englishDocs+"/")
+	if inEnglish {
+		all = documentationInEnglish()
+	}
 	page := all.Page(r.PathValue("name"))
 	if page == nil {
 		return store.ErrNotFound
 	}
-	view := docsView{Version: s.Version}
-	switch translated := page.Language != texts.English().Tag; {
-	case !translated:
-	case strings.HasPrefix(r.URL.Path+"/", englishDocs+"/"):
-		view.Translated = page.Link
-		all = documentationInEnglish()
-		page = all.Page(page.Name)
-	default:
-		view.English = documentationInEnglish().Page(page.Name).Link
+	if inEnglish {
+		view.Back = docsAt("/docs")(page.Name)
+	} else if page.Language != texts.English().Tag {
+		view.English = docsAt(englishDocs)(page.Name)
 	}
 	view.Chapters, view.Page = all.Chapters, page
 	title := texts.Verbatim(page.Title)
