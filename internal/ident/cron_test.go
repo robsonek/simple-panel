@@ -133,7 +133,7 @@ func TestCronNextAroundChangesOfTheClocks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, ok := c.Next(tt.now); ok != !tt.want.IsZero() || ok && !got.Equal(tt.want) {
+		if got, ok := c.Next(tt.now); ok != !tt.want.IsZero() || !got.Equal(tt.want) {
 			t.Errorf("%s after %v: %v %v, want %v", tt.expr, tt.now, got, ok, tt.want)
 		}
 	}

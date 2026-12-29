@@ -34,9 +34,10 @@ func full() Report {
 			{Domain: "blog.test", Kind: "static", State: "disabled", MemoryBytes: new(int64(0)), Redis: []Redis{}, CronJobs: []CronJob{}, Network: &Network{Certain: true}, Backups: []Place{{Name: "local"}}},
 			{
 				Domain: "shop.test", Kind: "php", State: "active", PHP: &PHP{"8.4", new("running"), 256, 64, 60, 3000, 5}, MemoryBytes: new(int64(120 << 20)), MemoryLimitBytes: new(int64(3 << 30)), Tasks: new(int64(14)), TasksLimit: new(int64(1024)),
-				Programs:    []Program{{"mailer", "paused", before(1), nil, 0}, {"queue", "running", before(3), new(int64(40 << 20)), 2}},
-				Redis:       []Redis{{"main", "running", new(int64(10 << 20)), new(int64(256 << 20)), true}},
-				CronJobs:    []CronJob{{ID: 7, Schedule: "*/5 * * * *", Enabled: true, Result: CronFailed, Started: before(1), Ended: before(1), ExitCode: new(3)}, {ID: 9, Schedule: "@daily", Result: CronNever}},
+				Programs: []Program{{"mailer", "paused", before(1), nil, 0}, {"queue", "running", before(3), new(int64(40 << 20)), 2}},
+				Redis:    []Redis{{"main", "running", new(int64(10 << 20)), new(int64(256 << 20)), true}},
+				CronJobs: []CronJob{{ID: 7, Schedule: "*/5 * * * *", Enabled: true, Result: CronFailed, Started: before(1), Ended: before(1), ExitCode: new(3), Certain: true}, {ID: 9, Schedule: "@daily", Result: CronNever, Certain: true},
+					{ID: 10, Schedule: "@daily", Enabled: true, Result: CronSucceeded, Started: before(90)}, {ID: 11, Schedule: "@daily", Enabled: true, Result: CronSucceeded, Started: before(9), Certain: true}},
 				Network:     &Network{true, []string{"port 25 of this server", "10.0.0.5 port 5432"}, true},
 				Certificate: &Certificate{before(1), true}, Backups: []Place{{"local", before(20), false}, {"remote", nil, true}}, BackupBytes: new(int64(5 << 20)), Disk: &SiteDisk{at.Add(-2 * time.Hour), 17 << 20, 1234, true, true, 6 << 20, 8 << 20, 1 << 20, 2 << 20, 0}, Differences: []string{"php.log is missing"},
 			},

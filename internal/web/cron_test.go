@@ -63,6 +63,7 @@ func (p *cronPanel) asWanted(state api.CronStatus) api.CronStatus {
 			for i, there := range state.Jobs {
 				if there.ID == job.ID && there.Schedule == "" {
 					state.Jobs[i].Schedule, state.Jobs[i].Command, state.Jobs[i].Enabled, state.Jobs[i].Overlap = job.Schedule.String(), job.Command, job.Enabled, job.Overlap
+					state.Jobs[i].Looked = true
 				}
 			}
 		}

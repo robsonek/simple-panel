@@ -37,6 +37,8 @@ Each job has a row: when it runs, when it starts next, and how its last run has 
 - **"Killed by SIGKILL":** it took too much memory, or somebody has stopped it.
 - **"Ended without a result":** the server has restarted during the run, or somebody has stopped it.
 - **"Not certain":** the last run that is recorded has succeeded, but a later one could not be run, or not recorded. The line below says what the server knows about it.
+- **"Due at ..., no run recorded":** the job was due at that time and at least once more since then, and has left no trace. See [If a job does not start](#if-a-job-does-not-start). This counts from when cron was started or the jobs of the site were last written, for example by a change on the tab or in the settings. So it is found late for a job that comes seldom, such as once a month, or never if the server is restarted more often than that.
+- **"Succeeded" that is not green:** the job was due again after this run, and no run is recorded, but cron was started or the jobs were written since then. Look again after the next start.
 - **"No run recorded":** the job has not run yet, or its record is gone. The site keeps the records itself, in `.sp/cron`, so a program of the site can delete or damage them.
 - **"next time not known":** the server does not answer, its time zone is not known, no day fits the schedule, or the next day that does is one on which the clocks change. In the last case the job runs that day, but the panel does not foresee when.
 
@@ -50,6 +52,8 @@ The tab says it if nobody can rely on the times that it shows:
 - **"The cron daemon is not running":** no job of any site starts by itself. Start it on the page **Server**, under **Services**.
 - **"This is not as the panel has left it":** somebody has changed or deleted files of the jobs on the server, for example the table in `/etc/cron.d`. Then jobs can start at other times, or not at all. **Apply the cron jobs again** writes these files again, and so does each change of a job on the tab. What was changed there by hand is lost then: put it into the jobs on the tab instead.
 - **"Some of these jobs are not on the server as they are here":** a change has not got there. The row of the job says what the server has. **Apply the cron jobs again** brings the list to the server.
+
+If the tab names none of these, and a job was due and has not run, look into the log of cron on the server: `sudo journalctl -u cron --since today`. `sudo systemctl restart cron` has it read all tables again. A program of the site can also have deleted the record of a run, see above.
 
 ## Runs that overlap
 
