@@ -21,7 +21,7 @@
 
   "disk": "Disque {path}",
   "silent": "Il ne répond pas comme il devrait. La raison est dans le journal de l’agent.",
-  "not_known": "Inconnue",
+  "not_known": "Taille inconnue",
   "used": "**{used}** utilisés, {free} libres",
   "used_then": "**{used}** utilisés, {free} libres le {time}. On ne sait pas à quel point il est rempli en ce moment.",
   "files": {"one": "**{files} sur {n} fichier** possible. La limite du nombre de fichiers est plus proche que celle de la place.", "many": "**{files} sur {n} de fichiers** possibles. La limite du nombre de fichiers est plus proche que celle de la place.", "other": "**{files} sur {n} fichiers** possibles. La limite du nombre de fichiers est plus proche que celle de la place."},
@@ -30,7 +30,7 @@
 
   "at_least": "Au moins {size}",
   "at_most": "Au plus {size}",
-  "not_counted": "Pas encore comptée",
+  "not_counted": "Pas encore de comptage",
   "number_of_files": {"one": "{n} fichier", "many": "{n} de fichiers", "other": "{n} fichiers"},
   "at_least_files": {"one": "Au moins {n} fichier", "many": "Au moins {n} de fichiers", "other": "Au moins {n} fichiers"},
   "of_part": "{part} {size}",
