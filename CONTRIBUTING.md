@@ -22,14 +22,20 @@ make docs     # the documentation as a site with a demo of the panel, in dist/do
 make vm-dev   # the panel in a virtual machine, for a browser at localhost:18080
 ```
 
-`make check` has to pass. What changes a server is tested on a real Debian 13 in virtual machines, which need [Lima](https://lima-vm.io):
+`make check` has to pass. GitHub runs it for every pull request, and next to it the tests with the race detector (`make race`).
+
+What changes a server is tested on a real Debian 13 in virtual machines with [Lima](https://lima-vm.io):
 
 ```sh
 make vm-base vm-base-web                        # once
 make vm-test RUN=TestSitesAreIsolated BASE=web  # one test
 ```
 
-Without Lima, push to a branch `vm/NAME` in your fork: GitHub then runs all of these tests. The [README](README.md#building-it-yourself) says more about them.
+The machines have the processor of your computer: arm64 on a Mac, amd64 or arm64 (not tried) on Linux. On Linux, Lima needs QEMU and KVM: on Debian the packages `qemu-system-x86` (`qemu-system-arm` on arm64), `qemu-utils` and `ovmf` (`qemu-efi-aarch64`), and your user in the group `kvm`.
+
+Without Lima, push to a branch `vm/NAME` in your fork: GitHub then runs all of these tests, which takes about half an hour. Nothing runs them for a pull request, so say in yours which ones you have run.
+
+`make vm-security`, `make vm-panel-security` and `make vm-data-security` are lists of them about the isolation of sites, the access to the panel, and restores and secrets. The second one also needs Docker and GnuPG. [Releasing](docs/releasing.md#security-checks-before-signing) has the list that every release has to pass.
 
 ## The rules that matter most
 
