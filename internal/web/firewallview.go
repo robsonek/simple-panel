@@ -17,6 +17,7 @@ var (
 	portOpenToAll = statusLabel{texts.Of("firewall.open_to_all"), "status-red"}
 	portOpenRest  = statusLabel{texts.Of("firewall.open_to_others"), "status-red"} // only whom the rule is for is kept out
 	portClosed    = statusLabel{texts.Of("firewall.closed"), "status-orange"}
+	portClosedToo = statusLabel{texts.Of("firewall.closed_for_some"), "status-orange"} // others whom the rule is for get in
 	portUncertain = statusLabel{texts.Of("firewall.not_certain"), "status-orange"}
 )
 
@@ -89,29 +90,29 @@ func compareRule(state api.FirewallStatus, rule api.FirewallRule) ownPort {
 		is.Says = []texts.Text{texts.Of("firewall.closed_without_ipv6")}
 		return is
 	}
-	own := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Own && !e.Left && e.Is(rule) })
+	own := ownRules(state, rule)
 	left := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Left && e.Is(rule) })
 	foreign := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return !e.Own && !e.Left && e.Is(rule) })
 	by, certain := api.ClosedBy(state.Rules, rule)
-	blocked := by >= 0 && by != own
+	blocked := by >= 0 && !(state.Rules[by].Own && state.Rules[by].Is(rule))
 	is.State = portOpen
 	switch {
 	case blocked && certain:
-		is.State = portClosed
+		is.State = closedFor(state, rule)
 		is.say(texts.Of("firewall.closed_by", "rule", state.Rules[by].Text))
-	case own < 0 && left >= 0:
+	case len(own) == 0 && left >= 0:
 		is.State = statusLabel{texts.Of("firewall.open_for_now"), "status-orange"}
 		is.say(texts.Of("firewall.only_left"))
-	case own < 0 && foreign < 0:
+	case len(own) == 0 && foreign < 0:
 		is.State = statusLabel{texts.Of("firewall.not_on_server"), "status-orange"}
-	case own >= 0 && !state.Rules[own].Opens():
-		is.State = portClosed
+	case slices.ContainsFunc(own, func(e api.FirewallEntry) bool { return !e.Opens() }):
+		is.State = closedFor(state, rule)
 		is.say(texts.Of("firewall.changed_to_close"))
 	case onlyFor(state, rule) != "": // somebody has deleted the other half
 		is.State = statusLabel{texts.Of("firewall.only_for", "kind", onlyFor(state, rule)), "status-orange"}
 	case blocked:
 		is.State = portUncertain
-	case own >= 0 && state.Rules[own].Action == "limit":
+	case slices.ContainsFunc(own, func(e api.FirewallEntry) bool { return e.Action == "limit" }):
 		is.State = statusLabel{texts.Of("firewall.limited"), "status-orange"}
 		is.say(texts.Of("firewall.changed_to_limit"))
 	}
@@ -123,6 +124,24 @@ func compareRule(state api.FirewallStatus, rule api.FirewallRule) ownPort {
 	}
 	is.withOthers(state, rule)
 	return is
+}
+
+// ownRules returns what the server has of a rule of the panel. It is two rules if somebody has changed one half for itself.
+func ownRules(state api.FirewallStatus, rule api.FirewallRule) (own []api.FirewallEntry) {
+	for _, e := range state.Rules {
+		if e.Own && !e.Left && e.Is(rule) {
+			own = append(own, e)
+		}
+	}
+	return own
+}
+
+// closedFor is the state of a port that a rule closes. It may only close it for some of those whom another rule is for.
+func closedFor(state api.FirewallStatus, rule api.FirewallRule) statusLabel {
+	if slices.ContainsFunc(reach.Compare(state, state, rule), func(span reach.Span) bool { return span.Within(rule) && !span.StaysOut() }) {
+		return portClosedToo
+	}
+	return portClosed
 }
 
 func (is *ownPort) say(what texts.Text) { is.Says = append(is.Says, what) }

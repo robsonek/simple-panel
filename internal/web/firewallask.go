@@ -298,21 +298,21 @@ func (p firewallPlan) whyNothingCloses(rule api.FirewallRule, inside []reach.Spa
 		return texts.Of("firewall.stays_off")
 	}
 	others, _ := p.rulesOf(inside, letsIn)
-	own := slices.IndexFunc(p.Before.Rules, func(e api.FirewallEntry) bool { return e.Own && !e.Left && e.Is(rule) })
+	own := ownRules(p.Before, rule)
 	pending, _ := splitApply(p.List.Applied)
 	all := func(is func(reach.Span) bool) bool {
 		return !slices.ContainsFunc(inside, func(span reach.Span) bool { return !is(span) })
 	}
 	switch {
-	case own >= 0 && !p.Before.Rules[own].Opens():
+	case len(own) > 0 && !slices.ContainsFunc(own, api.FirewallEntry.Opens):
 		return texts.Of("firewall.stays_changed")
 	case all(reach.Span.GetsIn) && len(others) > 0:
 		return texts.Of("firewall.stays_by_rule", "rules", others)
 	case all(reach.Span.GetsIn):
 		return texts.Of("firewall.stays_no_policy")
-	case own < 0 && pending != nil:
+	case len(own) == 0 && pending != nil:
 		return texts.Of("firewall.stays_waiting")
-	case own < 0:
+	case len(own) == 0:
 		return texts.Of("firewall.ask_close_lacks")
 	}
 	if by, certain := api.ClosedBy(p.Before.Rules, rule); by >= 0 && certain {

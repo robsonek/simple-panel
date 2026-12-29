@@ -239,7 +239,17 @@ func TestRandomQuestionsAboutPortsAreTrue(t *testing.T) {
 				lines = append(lines, one("+", "+", "")+one("allow", "allow", "allow", "limit", "deny", "reject")+" "+what)
 			}
 		}
+		pair := len(lines)
+		if !about["3000/tcp"] && random.IntN(3) == 0 { // somebody has changed one half of a rule for itself
+			lines = append(lines, "+"+one("allow", "allow", "limit", "deny")+" 3000/tcp", one("+", "+", "")+one("allow", "allow", "limit", "deny")+" 3000/tcp")
+		}
 		state := ruled(t, lines...)
+		if len(lines) > pair {
+			state.Rules[pair], state.Rules[pair+1] = half(state.Rules[pair], "IPv4"), half(state.Rules[pair+1], "IPv6")
+			if random.IntN(2) == 0 {
+				state.Rules[pair], state.Rules[pair+1] = state.Rules[pair+1], state.Rules[pair]
+			}
+		}
 		for i, e := range state.Rules {
 			if e.IPv4 > 0 && e.IPv6 > 0 && random.IntN(5) == 0 {
 				state.Rules[i] = half(e, one("IPv4", "IPv6"))

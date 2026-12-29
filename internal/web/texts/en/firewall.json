@@ -2,6 +2,7 @@
   "open": "Open",
   "open_to_all": "Open to everybody",
   "closed": "Closed",
+  "closed_for_some": "Closed for some",
   "not_certain": "Not certain",
   "open_for_now": "Open for now",
   "not_on_server": "Not on the server",
