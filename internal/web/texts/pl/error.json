@@ -1,0 +1,20 @@
+{
+  "title_not_accepted": "To nie zostało przyjęte",
+  "title_refused": "To zostało odrzucone",
+  "title_not_found": "Nie znaleziono",
+  "title_not_done": "To nie zostało zrobione",
+  "title_failed": "Coś poszło nie tak",
+  "title_not_now": "Teraz to niemożliwe",
+  "title_disk_full": "Dysk jest pełny",
+  "title_other": "To się nie udało",
+  "more": "Więcej na ten temat",
+  "start_page": "Przejdź do strony startowej",
+  "other_site": "To żądanie przyszło z innej witryny.",
+  "form_format": "Panel nie przyjmuje formularzy w tym formacie.",
+  "form_large": "Formularz jest za duży.",
+  "form_unreadable": "Nie udało się odczytać formularza.",
+  "no_page": "Ta strona nie istnieje.",
+  "failed": "Panel nie mógł tego zrobić. Powód jest w jego logu na serwerze.",
+  "disk_full": "Dysk serwera jest pełny, więc panel nie może niczego zapisać. Zwolnij trochę miejsca przez SSH, na przykład usuwając kopie zapasowe starsze niż 7 dni: `sudo simple-panel backup retention --days 7 --only local`. Jeśli ten serwer przejął na swoim dysku kopie innego, utraconego serwera, polecenie dotyczy także ich, więc podaj liczbę dni wystarczająco dużą również dla nich.",
+  "disk_full_freed": "Dysk serwera jest pełny, więc panel nie może niczego zapisać. Właśnie zwolnił małą rezerwę, którą trzyma na taki wypadek, więc spróbuj zrobić to samo jeszcze raz, a potem wyłącz albo usuń to, co zapełnia dysk. Jeśli to nie zadziała, zwolnij trochę miejsca przez SSH, na przykład usuwając kopie zapasowe starsze niż 7 dni: `sudo simple-panel backup retention --days 7 --only local`. Jeśli ten serwer przejął na swoim dysku kopie innego, utraconego serwera, polecenie dotyczy także ich, więc podaj liczbę dni wystarczająco dużą również dla nich."
+}

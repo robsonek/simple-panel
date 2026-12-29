@@ -1,0 +1,21 @@
+{
+  "title": "Utwórz konto",
+  "title_reset": "Zresetuj konto",
+  "reset_does": "To zastępuje hasło, wpis w aplikacji uwierzytelniającej i kody odzyskiwania konta **{login}**, usuwa jego klucze dostępu i wszędzie je wylogowuje.",
+  "step_app": "1. Dodaj panel do aplikacji uwierzytelniającej",
+  "scan": "Zeskanuj ten kod aplikacją taką jak 1Password, Google Authenticator albo Aegis.",
+  "qr_code": "Kod QR dla aplikacji uwierzytelniającej",
+  "type_key": "Jeśli nie możesz go zeskanować, wpisz w aplikacji ten klucz:",
+  "step_choose": "2. Wybierz, jak będziesz się logować",
+  "login": "Login",
+  "login_hint": "Dozwolone są litery, cyfry i znaki . _ @ + -",
+  "step_code": "3. Wpisz kod, który aplikacja teraz pokazuje",
+  "create": "Utwórz konto",
+  "reset": "Zresetuj konto",
+  "link_until": "Ten link działa raz i wygasa {time}.",
+
+  "link_gone": "Ten link nie jest już ważny. Link działa raz, przez 30 minut. Utwórz nowy na serwerze.",
+  "login_rule": "Login musi mieć od 1 do 64 znaków: liter, cyfr lub . _ @ + - i zaczynać się od litery albo cyfry. Nie może to być root ani panel, bo w dzienniku zdarzeń oznaczają kogoś innego.",
+  "login_taken": "Ten login jest już zajęty.",
+  "code_wrong": "Kod się nie zgadza. Sprawdź zegar w swoim urządzeniu."
+}
