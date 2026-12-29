@@ -389,7 +389,7 @@ pcntl_async_signals(true); $ends = false; pcntl_signal(SIGTERM, function () use 
 		}
 	}
 	page := b.get(t, pages.path())
-	if wantPage(t, "the tab", page, ">queue</a>", ">bot</a>", ">Running</span>"); strings.Contains(page.body, "programs/apply") || strings.Contains(page.body, "It is not restarted for that") {
+	if wantPage(t, "the tab", page, ">queue</a>", ">bot</a>", ">Running</span>"); strings.Contains(page.body, "programs/apply") || strings.Contains(page.body, "It is not restarted for new code.") {
 		t.Errorf("the tab finds a difference: %s", page.body)
 	}
 	// What somebody has changed stays until he has the site applied.
