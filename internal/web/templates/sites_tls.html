@@ -7,7 +7,7 @@
 {{$busy := eq .Status "working" -}}
 {{$disabled := or (and $busy (not $tab.Resend)) $tab.Locked -}}
 {{with $tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
-{{if and $tab.Uploaded $tab.InUse}}<div class="form-card">{{template "alert" (args "kind" "success" "text" (text "sites_tls.new_in_use"))}}</div>{{end}}
+{{if $tab.InUse}}{{with $tab.Done}}<div class="form-card">{{template "alert" (args "kind" "success" "text" .)}}</div>{{end}}{{end}}
 <section class="card form-card mb-3" aria-labelledby="certificate-title">
   <div class="card-body">
     <h2 id="certificate-title">{{text "sites_tls.title"}}</h2>

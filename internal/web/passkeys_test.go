@@ -56,9 +56,11 @@ func (p *panel) addPasskey(b *passkeytest.Browser, name string) {
 	answer, err := b.Create(page.options(p.t))
 	form := page.form("/account/passkeys/new")
 	form.Set(passkeyField, passkeytest.Must(p.t, answer, err))
-	if res := p.submit("/account/passkeys/new", form); !res.redirectsTo("/account?passkey-added") {
+	res := p.submit("/account/passkeys/new", form)
+	if !res.says("/account") {
 		p.t.Fatalf("the passkey was not added: %d %s", res.StatusCode, res.text())
 	}
+	wantText(p.t, "account", p.get(res.Header.Get("Location")), "The passkey was added")
 }
 
 // signInWithPasskey does what the script does.
@@ -95,7 +97,7 @@ func (r response) shows(button string) bool {
 func TestAPasskeySignsIn(t *testing.T) {
 	p, b := withPasskey(t)
 	p.wantAudit("admin | passkey.add | iPhone | " + clientIP + " | ok")
-	wantText(t, "account", p.get("/account?passkey-added"), "The passkey was added", "iPhone", "On one device", "never used", "1 passkey ,")
+	wantText(t, "account", p.get("/account"), "iPhone", "On one device", "never used", "1 passkey ,")
 	p.cookie = nil
 	if page := p.get("/login"); !page.shows("login") || strings.Contains(page.text(), "Passkeys only work") {
 		t.Errorf("no button for the sign-in: %s", page.text())
@@ -145,7 +147,7 @@ func TestAWrongPasskeyIsAFailedLogin(t *testing.T) {
 func TestAnUnknownPasskey(t *testing.T) {
 	p, b := withPasskey(t)
 	id := attr(slices.Collect(p.get("/account").forms("/remove"))[0], "action")
-	if res := p.confirm(p.post(id)); !res.redirectsTo("/account?passkey-removed") {
+	if res := p.confirm(p.post(id)); !res.says("/account") {
 		t.Fatalf("remove: %d %s", res.StatusCode, res.text())
 	}
 	p.wantAudit("admin | passkey.remove | iPhone | " + clientIP + " | ok")
@@ -293,7 +295,7 @@ func TestAddingAPasskeyNeedsThePasswordAndACode(t *testing.T) {
 	}
 	p.cookie = thief
 	for i := range 2 { // a browser can send it again by itself
-		if res := p.post("/account/passkeys/new", passkeyField, answer); !res.redirectsTo("/account?passkey-added") {
+		if res := p.post("/account/passkeys/new", passkeyField, answer); !res.says("/account") {
 			t.Errorf("attempt %d: %d %s", i, res.StatusCode, res.text())
 		}
 	}
@@ -340,8 +342,7 @@ func TestARemovedPasskeySignsOut(t *testing.T) {
 	remove := attr(slices.Collect(p.get("/account").forms("/remove"))[0], "action")
 	question := p.post(remove)
 	wantText(t, "question", question, "all other sessions that were opened with it end")
-	p.confirm(question)
-	wantText(t, "account", p.get("/account?passkey-removed"), "is signed out", "change your password too")
+	wantText(t, "account", p.get(p.confirm(question).Header.Get("Location")), "is signed out", "change your password too")
 	p.cookie = lost
 	if res := p.get("/account"); !res.redirectsTo("/login") {
 		t.Errorf("the lost device is still signed in: %d", res.StatusCode)
@@ -892,7 +893,7 @@ func TestANewPasswordWithAPasskey(t *testing.T) {
 	}
 	p.wantAudit("admin | password.change | admin | " + clientIP + " | invalid credentials")
 	form.Set("current", p.password)
-	if res := p.submit("/account/password", p.sign(b, "/account/password", form)); !res.redirectsTo("/account?changed") {
+	if res := p.submit("/account/password", p.sign(b, "/account/password", form)); !res.says("/account") {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
 	}
 	p.wantAudit("admin | password.change | admin | " + clientIP + " | ok, with the passkey iPhone")
@@ -917,7 +918,7 @@ func TestANewPasswordWithAPasskey(t *testing.T) {
 		t.Errorf("recorded: %q", now[entries:])
 	}
 	signed.Set("code", p.code())
-	if res := p.submit("/account/password", signed); !res.redirectsTo("/account?changed") {
+	if res := p.submit("/account/password", signed); !res.says("/account") {
 		t.Errorf("a new code beside an old signature: %d %s", res.StatusCode, res.text())
 	}
 	if res := p.begin("/account/password", url.Values{"current": {next}, "password": {"a"}, "password2": {"b"}}); res.StatusCode != http.StatusUnprocessableEntity {

@@ -58,6 +58,7 @@ type server struct {
 	Deps
 	failedLogins *log.Logger
 	refusals     *refusals
+	said         saidOnce      // what the next page of a session says, see sayOnce
 	authTimeout  time.Duration // for a request that checks or sets a password
 	agentTimeout time.Duration // for a page that asks the agent something
 	agentRoom    chan struct{} // for as many questions to the agent as there can be at once; nil is no limit

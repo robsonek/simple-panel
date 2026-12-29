@@ -30,6 +30,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/rpc/rpctest"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 const (
@@ -394,6 +395,18 @@ func wrongIDs(res response) (problems []string) {
 
 func (r response) redirectsTo(path string) bool {
 	return r.StatusCode == http.StatusSeeOther && r.Header.Get("Location") == path
+}
+
+// says reports whether an answer leads to a page that says what was done, see sayOnce.
+func (r response) says(path string) bool {
+	number, ok := strings.CutPrefix(r.Header.Get("Location"), path+"?"+saidField+"=")
+	return r.StatusCode == http.StatusSeeOther && ok && len(number) >= 20
+}
+
+// told loads a page as if something had just been done.
+func (p *panel) told(path string, note texts.Text) response {
+	p.t.Helper()
+	return p.get(p.said.add(p.session().ID(), path, note, p.now()))
 }
 
 var spaces = regexp.MustCompile(`\s+`)

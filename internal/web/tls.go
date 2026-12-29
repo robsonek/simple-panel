@@ -212,9 +212,9 @@ type tlsTab struct {
 	Now       []tabState // about the certificate, the worst first
 	State     api.TLSState
 	Names     []tlsNameRow
-	Orders    bool // a name is missing, so the agent goes on ordering
-	Stalled   bool // but it has not looked for longer than it should
-	Uploaded  bool // a moment ago
+	Orders    bool       // a name is missing, so the agent goes on ordering
+	Stalled   bool       // but it has not looked for longer than it should
+	Done      texts.Text // a moment ago
 	Mode      string
 	Chosen    texts.Text // the mode in the settings, and what the server has if that is another one
 	Modes     []tlsMode
@@ -301,7 +301,7 @@ func (s *server) siteTLSPage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.renderTLS(w, r, http.StatusOK, site, nil, tlsTab{Uploaded: r.Form.Has("uploaded")})
+	return s.renderTLS(w, r, http.StatusOK, site, nil, tlsTab{Done: s.wasDone(r)})
 }
 
 // siteTLSSummary is for the overview, which loads it separately, because the agent
@@ -518,7 +518,7 @@ func (s *server) uploadCertificate(w http.ResponseWriter, r *http.Request) error
 	}
 	s.audit(r, login, api.OpTLSUpload, name, "ok, SHA-256 "+res.Certificate.Fingerprint)
 	if modeOf(site.Spec) == api.TLSCustom {
-		http.Redirect(w, r, fmt.Sprintf("/sites/%d/tls?uploaded=1", site.ID), http.StatusSeeOther)
+		s.sayOnce(w, r, visitOf(r).session.ID(), fmt.Sprintf("/sites/%d/tls", site.ID), texts.Of("sites_tls.new_in_use"))
 		return nil
 	}
 	// The server uses it already. The settings have to say so as well, or the next

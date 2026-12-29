@@ -118,7 +118,7 @@ func checkPasskey(t *testing.T, b *browser) {
 	form.Set("confirm_passkey", "begin")
 	signed, err = device.Get([]byte(other.post(t, m[1], form).body))
 	form.Set("confirm_passkey", passkeytest.Must(t, signed, err))
-	if a := other.post(t, m[1], form); a.status != 303 || a.header.Get("Location") != "/account?passkey-removed" {
+	if a := other.post(t, m[1], form); a.status != 303 || !strings.HasPrefix(a.header.Get("Location"), "/account?said=") {
 		t.Errorf("a removal that the passkey confirms: %d %s", a.status, a.body)
 	}
 }

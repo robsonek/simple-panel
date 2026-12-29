@@ -198,14 +198,14 @@ func TestTheFormsOfTheAccountUnfoldWhenTheyComeBack(t *testing.T) {
 		}
 	}
 	// What leads there has a place to lead to.
-	for _, page := range []response{p.get("/account"), p.get("/account?passkey-removed")} {
+	for _, page := range []response{p.get("/account"), p.told("/account", texts.Of("account.passkey_removed", "password", "#change-password"))} {
 		for n := range page.nodes() {
 			if to, ok := strings.CutPrefix(attr(n, "href"), "#"); ok && to != "main" && !page.ids()[to] {
 				t.Errorf("there is no #%s", to)
 			}
 		}
 	}
-	if page := p.get("/account?passkey-removed"); !strings.Contains(page.body, `<a href="#change-password">change your password</a>`) {
+	if page := p.told("/account", texts.Of("account.passkey_removed", "password", "#change-password")); !strings.Contains(page.body, `<a href="#change-password">change your password</a>`) {
 		t.Error("no way to the password")
 	}
 }
@@ -310,8 +310,9 @@ func TestTheAccountInAnotherLanguage(t *testing.T) {
 		}
 		wantText(t, what, page, wants...)
 	}
-	for _, query := range []string{"", "?changed", "?passkey-added", "?passkey-removed"} {
-		look(query, p.get("/account"+query), 200, "Ａｃｃｏｕｎｔ", "10 ｌｅｆｔ", "Ｏｎ ｏｎｅ ｄｅｖｉｃｅ", "ｎｅｖｅｒ ｕｓｅｄ")
+	for i, page := range []response{p.get("/account"), p.told("/account", texts.Of("account.changed")), p.told("/account", texts.Of("account.passkey_added")),
+		p.told("/account", texts.Of("account.passkey_removed", "password", "#change-password"))} {
+		look(fmt.Sprint("note ", i), page, 200, "Ａｃｃｏｕｎｔ", "10 ｌｅｆｔ", "Ｏｎ ｏｎｅ ｄｅｖｉｃｅ", "ｎｅｖｅｒ ｕｓｅｄ")
 	}
 	next := []string{"current", "x", "password", goodPassword, "password2", goodPassword}
 	look("no code", p.post("/account/password", next...), 422)
