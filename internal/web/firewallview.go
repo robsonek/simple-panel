@@ -45,7 +45,7 @@ func (s statusLabel) isUsual() bool { return s.Class == portOpen.Class }
 // toAll reports whether a port is open beyond what the rule about it says: to everybody, or to all but those.
 func (s statusLabel) toAll() bool { return s.Class == portOpenToAll.Class }
 
-// isFirewallOn reports whether the firewall refuses what no rule is about. Without that the rules close nothing.
+// isFirewallOn reports whether the firewall refuses what no rule is about. Without that, only what a rule closes is closed.
 func isFirewallOn(state api.FirewallStatus) bool {
 	return state.Installed && state.Active && (state.Incoming == "deny" || state.Incoming == "reject")
 }
@@ -400,7 +400,8 @@ func stateOf(state api.FirewallStatus, e api.FirewallEntry) (is statusLabel, say
 		}
 		return portOpenToo, nil, false
 	}
-	byPolicy := letsInAll(state) && whoElse(state, *e.Rule).byPolicy
+	who := whoElse(state, *e.Rule)
+	byPolicy := letsInAll(state) && who.byPolicy
 	switch by, certain := api.ClosedBy(state.Rules, *e.Rule); {
 	case by >= 0 && certain:
 		if says = []texts.Text{texts.Of("firewall.closed_by", "rule", state.Rules[by].Text)}; byPolicy {
@@ -411,7 +412,7 @@ func stateOf(state api.FirewallStatus, e api.FirewallEntry) (is statusLabel, say
 	case by >= 0:
 		return portUncertain, []texts.Text{texts.Of("firewall.maybe_closed_by", "rule", state.Rules[by].Text)}, false
 	case letsInAll(state) && e.Only != "", byPolicy:
-		return portOpenToAll, nil, false
+		return who.beyond(), nil, false
 	case e.Only != "":
 		return statusLabel{texts.Of("firewall.only_for", "kind", e.Only), "status-orange"}, nil, false
 	}

@@ -545,7 +545,10 @@ func TestOtherRulesWithoutAPolicy(t *testing.T) {
 	p.state.Incoming = "allow"
 	wantText(t, "no policy", p.get("/firewall"), "23/tcp Open to everybody Left over from SSH SSH does", "24/tcp Open to everybody nothing listens there right now The rule is only for 192.0.2.7, but that does not count now.",
 		"port 25 proto tcp Open to everybody nothing", "port 26:27 proto tcp Not certain Only 192.0.2.7")
-	p.state.Rules = inOrder(append(p.state.Rules, serverRule(t, "ufw deny 23:25/tcp", false))...)
+	p.state.Rules = append(p.state.Rules, serverRule(t, "ufw deny from 192.0.2.8", false))
+	p.state.Rules = inOrder(p.state.Rules...)
+	wantText(t, "one of the others is kept out", p.get("/firewall"), "23/tcp Open to others as well Left over", "24/tcp Open to others as well nothing", "port 25 proto tcp Open to others as well nothing")
+	p.state.Rules = inOrder(append(p.state.Rules[:len(p.state.Rules)-1], serverRule(t, "ufw deny 23:25/tcp", false))...)
 	wantText(t, "the others are closed out", p.get("/firewall"), usual[:3]...)
 }
 
