@@ -1,0 +1,113 @@
+name: VM tests
+
+# The tests that change a whole server, each in a new virtual machine with Debian 13 (test/vm). They take hours one after
+# the other, so several computers share them. It knows nothing private and may write nothing. What one job hands on to the
+# others is an artifact of the same run, and no cache, which other runs could fill.
+#
+# Started with a button or with "gh workflow run vm.yml", or by a push to a branch vm/NAME.
+on:
+  push:
+    branches: ["vm/**"]
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: Names of tests, separated by spaces, or all
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vm-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TESTS: ${{ inputs.tests || 'all' }}
+  SHARES: 14
+
+jobs:
+  base:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      numbers: ${{ steps.shares.outputs.numbers }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # with all tags, for the version
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod # the version that the packages are built with
+      - id: shares
+        run: |
+          [ "$TESTS" != all ] || TESTS=
+          read -r -a tests <<<"$TESTS"
+          echo "numbers=$(go run ./test/vm/shares -of "$SHARES" "${tests[@]}")" >>"$GITHUB_OUTPUT"
+      - run: test/vm/github.sh prepare
+      - run: test/vm/github.sh pack "$RUNNER_TEMP/base.tar.zst"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: base
+          path: ${{ runner.temp }}/base.tar.zst
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0 # it is compressed already
+
+  test:
+    needs: base
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        share: ${{ fromJSON(needs.base.outputs.numbers) }}
+    env:
+      SHARE: ${{ matrix.share }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # with all tags, for the tests that begin with a release
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: test/vm/github.sh prepare
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: base
+          path: ${{ runner.temp }}
+      - run: test/vm/github.sh unpack "$RUNNER_TEMP/base.tar.zst"
+      - run: test/vm/github.sh run "$RUNNER_TEMP/out"
+      # The results of all tests, and the logs and journals of those that have failed.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: share-${{ matrix.share }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+
+  # A job that ends early leaves tests out, and nobody would notice that one by one.
+  result:
+    needs: [base, test]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: share-*
+          path: ${{ runner.temp }}/shares
+      - shell: bash # which fails if any part of a pipe does
+        run: |
+          mkdir "$RUNNER_TEMP/results"
+          find "$RUNNER_TEMP/shares" -name 'results-*.txt' -exec cp {} "$RUNNER_TEMP/results" \;
+          [ "$TESTS" != all ] || TESTS=
+          read -r -a tests <<<"$TESTS"
+          go run ./test/vm/shares -check "$RUNNER_TEMP/results" "${tests[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

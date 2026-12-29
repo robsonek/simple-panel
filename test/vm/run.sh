@@ -16,6 +16,8 @@
 # SP_VM_OUT  the directory for the logs, an absolute path: dist/vm by default
 # SP_VM_NEWEST  the release that TestUpgradeFromTheNewestRelease begins with, for example 0.5.0: that of
 #               "run.sh newest" by default. With "none" that test is left out, for a first release
+# SP_VM_RESULTS  a file that gets a line for each test: its name, ok or FAIL, and its seconds. With it, all
+#                tests run, also after a failure: the VM leaves its journal next to the log and is deleted
 #
 # The clone gets cmd/simple-panel as /usr/bin/simple-panel; tests run as root.
 # For tests of the package and of the setup, see needs_packages, it also gets two
@@ -494,12 +496,27 @@ MSG
 	else
 		tail -n 30 "$log"
 	fi
+	if [ -n "${SP_VM_RESULTS:-}" ]; then
+		echo "FAIL: $pattern (log and journal: $build/$name.*)."
+		lima shell --workdir / "$name" sudo timeout 60 journalctl --boot --no-pager >"$build/$name.journal" 2>>"$log" </dev/null
+		cp "$lima_home/$name/serial.log" "$build/$name.serial" 2>/dev/null
+		delete_clone "$name" >>"$log" 2>&1 || echo "The VM $name could not be deleted (log: $log)."
+		return 1
+	fi
 	cat <<MSG
 FAIL: $pattern. The VM $name was kept (log: $log).
   enter it:   limactl shell $name sudo -i
   delete it:  limactl delete -f $name
 MSG
 	return 1
+}
+
+# timed_in_clone is run_in_clone with a line for $SP_VM_RESULTS.
+timed_in_clone() {
+	local result=ok began=$SECONDS name=${3#^}
+	run_in_clone "$@" || result=FAIL
+	[ -z "${SP_VM_RESULTS:-}" ] || echo "${name%\$} $result $((SECONDS - began))" >>"$SP_VM_RESULTS"
+	[ "$result" = ok ]
 }
 
 # Stops a process and all its descendants. It is frozen first so that it cannot
@@ -609,16 +626,16 @@ run_tests() {
 	# are left (and still running) never add up to more than two. Tests always run in
 	# background jobs: that way the INT trap runs at once, during "wait".
 	local n=0 failed=0 i count pids
-	while [ $# -gt 0 ] && [ "$failed" -eq 0 ]; do
+	while [ $# -gt 0 ] && { [ "$failed" -eq 0 ] || [ -n "${SP_VM_RESULTS:-}" ]; }; do
 		pids=()
 		count=0
 		while [ $# -gt 0 ] && [ "$count" -lt "$jobs" ]; do
 			n=$((n + 1))
 			count=$((count + 1))
 			if [ "$jobs" -eq 1 ]; then
-				run_in_clone "$source" "sp-test-$id-$n" "$1" "$build" &
+				timed_in_clone "$source" "sp-test-$id-$n" "$1" "$build" &
 			else
-				run_in_clone "$source" "sp-test-$id-$n" "$1" "$build" >"$build/$count.report" 2>&1 &
+				timed_in_clone "$source" "sp-test-$id-$n" "$1" "$build" >"$build/$count.report" 2>&1 &
 			fi
 			pids[count]=$!
 			shift

@@ -34,6 +34,10 @@ var workflows = map[string]struct {
 		"push:\n    tags:\n        - v*\n",
 		map[string]string{"all": "{}\n", "build": "attestations: write\ncontents: read\nid-token: write\n"},
 	},
+	"vm.yml": {
+		"push:\n    branches:\n        - vm/**\nworkflow_dispatch:\n    inputs:\n        tests:\n            default: all\n            description: Names of tests, separated by spaces, or all\n",
+		map[string]string{"all": "contents: read\n"},
+	},
 }
 
 // releaseWorkflow is release.yml without its comments. Whatever runs there could have something
