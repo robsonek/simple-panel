@@ -433,8 +433,8 @@ func TestADeletionThatWasCutOffIsFinishedFirst(t *testing.T) {
 	}
 	p.finish(store.JobInterrupted, "")
 	page := p.get(sitePath(site) + "/backups")
-	if n := strings.Count(page.text(), "The deletion of this site has begun"); n != 3 {
-		t.Errorf("the reason is there %d times, want it at the top and in each form: %s", n, page.text())
+	if n := strings.Count(page.text(), "The deletion of this site has begun"); n != 1 {
+		t.Errorf("the reason is there %d times, want it at the top: %s", n, page.text())
 	}
 	if strings.Contains(page.body, missingPath) {
 		t.Errorf("offers to restore what is there: %s", page.text())

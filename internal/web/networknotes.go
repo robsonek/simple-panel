@@ -832,9 +832,9 @@ const unreadField = "network_unread"
 func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url.Values, cannotClose string) []string {
 	unread := func(reason string) (lines []string) {
 		if cannotClose != "" {
-			lines = append(lines, "- In the way, if its network was closed: "+cannotClose+" The restore fails then until that is repaired.")
+			lines = append(lines, point(texts.Of("backups_restore.ask_in_the_way_if", "why", cannotClose)))
 		}
-		return append(lines, "- Not known: what the site reaches in the network then. "+reason+" If its network was closed, its exceptions count again, also if port 3000 or 10.0.0.5 is something else here today. If it was open, it reaches everything on this server and in its private networks again. If you bring it back, look at its tab Network afterwards. If it was a reverse proxy, the application behind it is the one of that time again. That is no part of the site, and nothing here restricts it.")
+		return append(lines, point(texts.Of("backups_restore.ask_network_unknown", "why", reason)))
 	}
 	if reason := oneLine(form.Get(unreadField)); reason != "" {
 		return unread(reason)
@@ -843,7 +843,7 @@ func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url
 	if err != nil {
 		reason := agentSays(err)
 		if errors.Is(err, context.DeadlineExceeded) {
-			reason = "The backup could not be read in time."
+			reason = inQuestion(texts.Of("backups_restore.not_read_in_time"))
 		}
 		form.Set(unreadField, reason)
 		return unread(reason)
@@ -852,22 +852,21 @@ func (s *server) restoredNetwork(ctx context.Context, want siteRestore, form url
 	then := api.SiteSpec{Domain: want.Site, Network: network, Proxy: backup.Target}
 	var application []string // whether the site was open or not
 	if then.Proxy != nil {
-		application = append(application, notRestricted(then)+" Requests to the site go there again.")
+		application = append(application, notRestricted(then)+" "+inQuestion(texts.Of("backups_restore.ask_requests_again")))
 	}
 	if !network.Closed {
-		return append([]string{"- Reaches in the network: everything on this server and in its private networks. It was open then."}, application...)
+		return append([]string{point(texts.Of("backups_restore.ask_open"))}, application...)
 	}
-	reaches := []string{"the internet", "its databases", websites, "name servers"}
+	lines := []string{point(texts.Of("backups_restore.ask_closed"))}
 	if own, _ := ownTarget(then); own != nil {
-		reaches = append(reaches, applicationName(then))
+		lines[0] = point(texts.Of("backups_restore.ask_closed_proxy", "application", applicationName(then)))
 	}
-	lines := []string{"- Reaches in the network: " + enumerate(reaches) + ". It was closed then."}
 	if cannotClose != "" {
-		lines = append(lines, "- In the way: "+cannotClose+" The restore fails until that is repaired.")
+		lines = append(lines, point(texts.Of("backups_restore.ask_in_the_way", "why", cannotClose)))
 	}
 	lines = append(lines, application...)
-	if allowed := network.Texts(); len(allowed) > 0 {
-		lines = append(lines, "- Allowed again: "+enumerate(allowed)+". These exceptions count at once, also if something else is there today, for example because this is another server.")
+	if allowed := exceptionNames(network); len(allowed) > 0 {
+		lines = append(lines, point(texts.Of("backups_restore.ask_allowed_again", "exceptions", allowed)))
 		lines = append(lines, todayLines(want.Site, network, backup.Ports, backup.Networks, backup.Unknown)...)
 	}
 	return lines
