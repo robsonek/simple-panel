@@ -33,7 +33,7 @@
   "many_redis_full": {"one": "El Redis de {n} sitio no acepta datos nuevos", "many": "El Redis de {n} de sitios no acepta datos nuevos", "other": "El Redis de {n} sitios no acepta datos nuevos"},
   "many_redis_almost": {"one": "El Redis de {n} sitio está casi lleno", "many": "El Redis de {n} de sitios está casi lleno", "other": "El Redis de {n} sitios está casi lleno"},
   "many_redis_differ": {"one": "El Redis de {n} sitio no está como en el panel", "many": "El Redis de {n} de sitios no está como en el panel", "other": "El Redis de {n} sitios no está como en el panel"},
-  "many_program_broken": {"one": "Hay programas de {n} sitio que no funcionan", "many": "Hay programas de {n} de sitios que no funcionan", "other": "Hay programas de {n} sitios que no funcionan"},
+  "many_program_broken": {"one": "Fallan programas de {n} sitio", "many": "Fallan programas de {n} de sitios", "other": "Fallan programas de {n} sitios"},
   "many_program_stopped": {"one": "Hay programas de {n} sitio que no están en marcha", "many": "Hay programas de {n} de sitios que no están en marcha", "other": "Hay programas de {n} sitios que no están en marcha"},
   "many_program_paused": {"one": "Hay programas de {n} sitio en pausa", "many": "Hay programas de {n} de sitios en pausa", "other": "Hay programas de {n} sitios en pausa"},
   "many_program_differ": {"one": "Hay programas de {n} sitio que no están como en el panel", "many": "Hay programas de {n} de sitios que no están como en el panel", "other": "Hay programas de {n} sitios que no están como en el panel"},
