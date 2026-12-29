@@ -2,6 +2,8 @@ package agent
 
 import (
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/robsonek/simple-panel/internal/ident"
 )
@@ -43,6 +45,32 @@ func PanelVhostConf(host PanelHost) []byte {
 		"Socket":           panelSocket,
 		"ACMEDir":          acmeDir,
 	})
+}
+
+// panelNames returns the names of the panel: that in the record of the setup, and those in the virtual
+// host that nginx has. They only differ if something was cut off, or if the record is gone. nginx
+// takes the first of two virtual hosts with the same name, so no site may have either.
+func (a *Agent) panelNames() ([]string, error) {
+	setup, err := a.panelSetup()
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(a.at(PanelVhost))
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	var names []string
+	if setup.Domain != (ident.Domain{}) {
+		names = append(names, setup.Domain.String())
+	}
+	for _, m := range serverNames.FindAllSubmatch(data, -1) {
+		for _, name := range strings.Fields(string(m[1])) {
+			if name = strings.ToLower(strings.Trim(name, `"'`)); name != "_" && !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+	}
+	return names, nil
 }
 
 func panelVhostFile(setup panelSetup) file {

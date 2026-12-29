@@ -91,7 +91,7 @@ func TestWrongSetupLinksDoNotFillTheLog(t *testing.T) {
 	if n := strings.Count(p.log.String(), "invalid setup link"); n != sameRefusals {
 		t.Errorf("%d lines for one address, want %d", n, sameRefusals)
 	}
-	p.wrongLinks.finish()
+	p.noticed.finish()
 	if log := p.log.String(); !strings.Contains(log, fmt.Sprintf("refused, %d more times", tries-sameRefusals)) || strings.Contains(log, "made-up") {
 		t.Errorf("the sum: %.600s", log)
 	}

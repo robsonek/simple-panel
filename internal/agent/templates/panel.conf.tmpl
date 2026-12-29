@@ -82,6 +82,8 @@ server {
         # Replaces what the client sent. The panel believes it.
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For "";
+        # Whatever comes from this server itself is refused, see internal/web/own.go.
+        proxy_set_header X-Server-IP $server_addr;
         # The panel has no use for the password of the gate.
         proxy_set_header Authorization "";
         # Longer than the longest page takes: the question before a deleted site is brought back reads its backup.

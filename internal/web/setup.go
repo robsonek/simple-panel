@@ -46,7 +46,7 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) error {
 		if errors.Is(err, auth.ErrSetupToken) {
 			// Not in the audit log, which anybody could fill this way. The other log could lose the lines about failed
 			// sign-ins if there were too many of these.
-			s.wrongLinks.add(store.AuditEntry{At: time.Now(), Action: "invalid setup link", Addr: visitOf(r).addr.String(), Result: "refused"})
+			s.noticed.add(store.AuditEntry{At: time.Now(), Action: "invalid setup link", Addr: visitOf(r).addr.String(), Result: "refused"})
 		}
 		return setupError(err)
 	}

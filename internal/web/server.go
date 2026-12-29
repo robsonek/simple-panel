@@ -56,7 +56,7 @@ func New(d Deps) (handler http.Handler, finish func()) {
 	s := newServer(d)
 	return s, func() {
 		s.refusals.finish()
-		s.wrongLinks.finish()
+		s.noticed.finish()
 	}
 }
 
@@ -64,7 +64,8 @@ type server struct {
 	Deps
 	failedLogins    *log.Logger
 	refusals        *refusals
-	wrongLinks      *refusals // setup links that nobody has, for the log and not for the audit log
+	noticed         *refusals   // setup links that nobody has, and requests from this server, for the log and not for the audit log
+	ownAddresses    ownNetworks // see fromHere
 	languageChanges languageChanges
 	said            saidOnce      // what the next page of a session says, see sayOnce
 	authTimeout     time.Duration // for a request that checks or sets a password
@@ -108,7 +109,7 @@ func newServer(d Deps) *server {
 		s.now = d.Now
 	}
 	s.refusals = &refusals{period: refusalPeriod, write: s.writeAudit}
-	s.wrongLinks = &refusals{period: refusalPeriod, write: func(e store.AuditEntry) {
+	s.noticed = &refusals{period: refusalPeriod, write: func(e store.AuditEntry) {
 		s.Log.Info(e.Action, "address", e.Addr, "result", e.Result)
 	}}
 	choices, err := texts.Choices()

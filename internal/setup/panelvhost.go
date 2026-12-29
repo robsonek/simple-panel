@@ -304,6 +304,9 @@ func (s *Setup) requestPanel(ctx context.Context, password string) (int, error) 
 		return 0, err
 	}
 	res.Body.Close()
+	if res.StatusCode == http.StatusForbidden && res.Header.Get(api.FromHereHeader) != "" {
+		return http.StatusOK, nil // nginx has let it through, and the panel only refuses where it comes from
+	}
 	return res.StatusCode, nil
 }
 
@@ -320,7 +323,7 @@ func (s *Setup) requestSocket(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	req.Header.Set("X-Real-IP", "127.0.0.1")
+	req.Header.Set("X-Real-IP", "192.0.2.1") // it answers nobody on this server
 	res, err := client.Do(req)
 	if err != nil {
 		return 0, err

@@ -92,6 +92,9 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	header.Set("Vary", "Accept-Language, Cookie")
 
 	addr, err := clientAddr(r)
+	if err == nil && throughNginx(r) && s.refuseFromHere(w, r, addr) {
+		return
+	}
 	again := navigates(r) && askedAgain(w, r)
 	r = r.WithContext(context.WithValue(r.Context(), visitKey{}, &visit{addr: addr, again: again}))
 	defer func() {
@@ -110,13 +113,18 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.handler.ServeHTTP(w, r)
 }
 
+// throughNginx reports whether a request came over the Unix socket, to which only nginx can connect.
+func throughNginx(r *http.Request) bool {
+	local, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	return local != nil && local.Network() == "unix"
+}
+
 // clientAddr returns the address of the client. Everybody who can open a TCP
 // connection can also send any header, so X-Real-IP counts only on a Unix
 // socket, where the peer has no address of its own.
 func clientAddr(r *http.Request) (netip.Addr, error) {
 	var addr netip.Addr
-	local, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
-	if local != nil && local.Network() == "unix" {
+	if throughNginx(r) {
 		values := r.Header.Values("X-Real-IP")
 		if len(values) != 1 {
 			return addr, fmt.Errorf("%d X-Real-IP headers, the reverse proxy must set exactly one", len(values))
