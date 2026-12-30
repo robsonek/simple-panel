@@ -110,7 +110,7 @@ func (a *agent) result(op string, req json.RawMessage) (any, error) {
 			for i := range list.Places {
 				at := &list.Places[i]
 				for _, site := range sites {
-					at.Sites = append(at.Sites, api.BackupSite{Domain: site.Spec.Domain, LastSuccess: at.LastSuccess, LastSaved: at.LastSuccess, OfRun: true})
+					at.Sites = append(at.Sites, api.BackupSite{Domain: site.Spec.Domain, LastSuccess: at.LastSuccess, LastSaved: at.LastSuccess})
 				}
 			}
 			return list, nil
@@ -173,21 +173,20 @@ func serverStatus() api.ServerStatus {
 // diskUsage has more in the files than the backups have: logs and caches are not in those.
 func diskUsage(sites []store.Site) api.DiskUsage {
 	const megabyte = 1 << 20
-	disk := serverStatus().Disks[0]
-	usage := api.DiskUsage{Looked: now, Disks: []api.DiskUse{{Disk: disk, Holds: []string{api.UseFiles, api.UseDatabases, api.UseLogs, api.UseRedis, api.UseTemporary, api.UseBackups, api.UseMariaDB}}},
-		Others: []api.OtherUse{{Name: api.UseBackups, Time: now.Add(-2 * time.Hour), Amount: api.Amount{Bytes: 23 * gigabyte, Files: 1650}}, {Name: api.UseMariaDB, Time: now.Add(-2 * time.Hour), Amount: api.Amount{Bytes: 310 * megabyte, Files: 214}}}}
+	var uses []api.DiskUse
 	for i, site := range sites {
-		count := &api.SiteCount{Time: now.Add(-2*time.Hour + time.Duration(i)*time.Minute), Took: 4 * time.Second,
-			Files: api.Amount{Bytes: (int64(i*i)*400 + 640) * megabyte, Files: int64(i)*21_730 + 1204}, Logs: api.Amount{Bytes: int64(i+1) * 38 * megabyte, Files: 16}}
+		use := api.DiskUse{Name: site.Spec.Domain.String(), Time: now, Days: 7, Grown: int64(i*i) * 170 * megabyte,
+			Parts: map[string]int64{api.UseFiles: (int64(i*i)*400 + 640) * megabyte, api.UseLogs: int64(i+1) * 38 * megabyte}}
 		if site.Spec.Kind != api.KindPHP {
-			count.Files = api.Amount{Bytes: 84 * megabyte, Files: 412}
+			use.Parts[api.UseFiles], use.Grown = 84*megabyte, 0
 		}
 		for _, db := range databases(site.Spec).Databases {
-			count.Databases = append(count.Databases, api.DatabaseUse{Name: db.Name, Amount: api.Amount{Bytes: db.Size * 5 / 4, Files: 38}})
+			use.Parts[api.UseDatabases] += db.Size * 5 / 4
 		}
-		usage.Sites = append(usage.Sites, api.SiteUse{Domain: site.Spec.Domain, Last: count})
+		uses = append(uses, use)
 	}
-	return usage
+	return api.DiskUsage{Uses: append(uses, api.DiskUse{Name: api.UseBackups, Time: now, Parts: map[string]int64{api.UseBackups: 23 * gigabyte}, Days: 7, Grown: 1400 * megabyte},
+		api.DiskUse{Name: api.UseMariaDB, Time: now, Parts: map[string]int64{api.UseMariaDB: 310 * megabyte}})}
 }
 
 // settings are in order but for one: MariaDB has the memory that it comes with, and the sites have

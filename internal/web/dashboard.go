@@ -78,9 +78,8 @@ type health struct {
 	Certificates *api.TLSList
 	Files        *api.FileList
 	Check        *api.SiteCheck
-	troubles     map[int64]*siteTrouble      // of the sites, see troublesOf; aboutSites fills it in
-	saved        map[string][]api.BackupSite // what the places say about each site, see savedSites
-	pending      []store.Job                 // those that wait or run and explain a warning, see underWay
+	troubles     map[int64]*siteTrouble // of the sites, see troublesOf; aboutSites fills it in
+	pending      []store.Job            // those that wait or run and explain a warning, see underWay
 	Nginx        *api.NginxCheck
 	Firewall     *api.FirewallStatus
 	Settings     *api.ServerSettings
@@ -189,7 +188,7 @@ func (s *server) askAboutSites(ctx context.Context, all *sync.WaitGroup, questio
 var (
 	aboutServices     = []string{"service-down", "service-off", "service-missing", "service-replaced", "service-old-program"}
 	aboutUpdates      = []string{"updates-unknown", "updates-off", "updates-overdue", "updates-held", "updates-failed", "updates-not-seen", "packages-broken", "packages-stuck", "repository"}
-	aboutBackups      = []string{"backup-none", "backup-unscheduled", "backup-old", "backup-failed", "backup-lacks", "backup-damaged", "backup-not-expiring", "backup-no-remote"}
+	aboutBackups      = []string{"backup-none", "backup-unscheduled", "backup-old", "backup-failed", "backup-damaged", "backup-not-expiring", "backup-no-remote"}
 	aboutCertificates = []string{"certificate-missing", "certificate-expired", "certificate-ends", "certificate-not-real"}
 	aboutFiles        = []string{"files-outdated", "files-changed", "files-attention"}
 	aboutSites        = []string{"site-missing", "site-damaged", "site-unfinished", "site-unknown", "site-failed", "program-differs", "redis-differs"}
@@ -200,9 +199,6 @@ var (
 
 // aboutOneSite are all warnings about a site that depend on what the server has of it.
 var aboutOneSite = slices.Compact(slices.Sorted(slices.Values(slices.Concat(aboutSites, aboutServices, aboutCertificates, aboutRedis, aboutPrograms, aboutCron, []string{"site-differs", "site-attention"}))))
-
-// aboutSavedSites are the warnings that have sites among their names which were not saved, or not all of them.
-var aboutSavedSites = []string{"backup-old", "backup-failed", "backup-lacks"}
 
 // aboutWhatRuns are those of aboutOneSite that a site cannot have as long as it is turned off.
 var aboutWhatRuns = slices.DeleteFunc(slices.Clone(aboutOneSite), func(key string) bool {
@@ -226,7 +222,7 @@ var dashboardQuestions = []struct {
 	{texts.Of("unchecked.nginx"), []string{"nginx-config"}},
 	{texts.Of("unchecked.settings"), []string{"clock"}},
 	{texts.Of("unchecked.notify"), []string{"notify-failed", "notify-stopped"}},
-	{texts.Of("unchecked.usage"), []string{"disk-growing"}},
+	{texts.Of("unchecked.usage"), nil},
 }
 
 // health asks for everything at once, so it takes as long as the slowest answer.
@@ -273,10 +269,10 @@ func (s *server) health(ctx context.Context) (*health, error) {
 		}
 	}
 	if h.Server != nil && len(h.Server.Disks)+len(h.Server.UnknownDisks) == 0 {
-		h.cannotCheck(texts.Of("unchecked.disks"), inAgentLog, "disk-full", "disk-growing")
+		h.cannotCheck(texts.Of("unchecked.disks"), inAgentLog, "disk-full")
 	}
 	if h.Server != nil && len(h.Server.UnknownDisks) > 0 {
-		h.cannotCheck(texts.Of("unchecked.disk_with", "paths", h.Server.UnknownDisks), inAgentLog, "disk-full", "disk-growing")
+		h.cannotCheck(texts.Of("unchecked.disk_with", "paths", h.Server.UnknownDisks), inAgentLog, "disk-full")
 	}
 	if h.Server != nil && h.Server.EmailUnknown {
 		h.cannotCheck(texts.Of("unchecked.email"), inAgentLog, "email-pending")
@@ -297,14 +293,12 @@ func (s *server) health(ctx context.Context) (*health, error) {
 
 	h.aboutNginx()
 	h.aboutServices(s.now())
-	h.aboutServer(s.now())
-	h.aboutGrowth(s.now())
+	h.aboutServer()
 	h.aboutSettings(hidden)
 	h.aboutFirewall()
 	h.aboutBackups(s)
 	h.aboutCertificates(s.now())
 	h.aboutSites(s.now())
-	h.aboutCounts()
 	h.aboutFailedSites(s.now())
 	h.aboutRedis()
 	h.aboutPrograms()
@@ -492,13 +486,12 @@ func (h *health) serviceIsBusy(service api.ServiceState, now time.Time) string {
 	return ""
 }
 
-func (h *health) aboutFullDisks(now time.Time) {
+func (h *health) aboutFullDisks() {
 	for _, disk := range h.Server.Disks {
 		if disk.Percent < api.FullDisk {
 			continue
 		}
-		w := warning{Key: "disk-full", Names: []string{disk.Path}, Kind: "warning", Path: diskPath, Link: texts.Of("warnings.show_disk"), Title: texts.Of("warnings.disk_full", "path", disk.Path, "percent", texts.Percent(disk.Percent)),
-			Text: texts.Sentences(h.fullText(disk.Path), h.largestOn(disk, now))}
+		w := warning{Key: "disk-full", Names: []string{disk.Path}, Kind: "warning", Path: diskPath, Link: texts.Of("warnings.show_disk"), Title: texts.Of("warnings.disk_full", "path", disk.Path, "percent", texts.Percent(disk.Percent)), Text: h.fullText(disk)}
 		if disk.Percent >= 95 {
 			w.Kind = "danger"
 		}
@@ -506,11 +499,11 @@ func (h *health) aboutFullDisks(now time.Time) {
 	}
 }
 
-func (h *health) aboutServer(now time.Time) {
+func (h *health) aboutServer() {
 	if h.Server == nil {
 		return
 	}
-	h.aboutFullDisks(now)
+	h.aboutFullDisks()
 	if h.Server.Reboot != nil {
 		h.warn(warning{Key: "reboot-needed", Kind: "warning", Path: "/server", Section: stateSection, Title: texts.Of("warnings.reboot"), Text: rebootReason(h.Server.Reboot)})
 	}
@@ -610,47 +603,30 @@ func (h *health) aboutBackups(s *server) {
 	case h.Backups.Next.IsZero():
 		add("backup-unscheduled", "danger", texts.Of("warnings.not_scheduled"), texts.Of("warnings.not_scheduled_text"))
 	}
-	limit := backupAgeLimit(h.Backups.Hours)
 	remote := false
 	for _, p := range h.Backups.Places {
 		remote = remote || p.Name == api.BackupRemote
 		names = []string{p.Name}
-		own := itself(p)
-		if own.Whole { // see aboutFailedSites
+		if itself(p).Whole { // or aboutFailedSites names them
 			for _, site := range p.Failing {
-				if !h.saidElsewhere(site) {
-					names = append(names, site.Domain.String())
-				}
+				names = append(names, site.Domain.String())
 			}
 		}
-		title, condition := texts.Of("warnings.backups_in", "place", placeTitle(p.Name)), h.conditionOf(p, s.now())
-		switch condition {
-		case placeWell:
-		case placeNotKnown:
-			if h.Server != nil { // or that is said already, see dashboardQuestions
-				h.cannotCheck(texts.Of("unchecked.since_when"), inAgentLog, "backup-old")
-			}
-		case placeCatchesUp:
-			h.skip("", "whether the backups are too old", "The server was off for some time, and makes one now.", aboutSavedSites...)
-		case placeOld, placeNeverComplete, placeNeverUsed:
-			text := condition.whatIsWrong(limit)
-			if own.Error != "" {
-				text = texts.Sentences(text, texts.Of("warnings.last_attempt", "reason", own.Error))
-			}
-			add("backup-old", "danger", title, text)
-		case placeFailed:
-			add("backup-failed", "danger", title, texts.Of("warnings.backup_failed", "reason", own.Error))
-			if h.makesUp(p, s.now()) {
-				h.skip("", "whether the backups are too old", "The server was off for some time, and makes one now.", "backup-old")
-			}
-		case placeNew: // after a restart of the server, that is said again only once it has run for long enough
+		state := h.stateOf(p, s.now())
+		for _, trouble := range state.Troubles {
+			add(trouble.Key, "danger", trouble.Title, trouble.Text)
+		}
+		switch {
+		case state.MakesUp:
+			h.skip("", "whether the backups are too old", "The server was off for some time, and makes one now.", "backup-old", "backup-failed")
+		case len(state.Troubles) == 0 && itself(p).LastSuccess.IsZero():
 			h.skip("", "whether the backups are too old", "None has ended yet in a place, and none is overdue.", "backup-old")
 		}
-		if p.CheckError != "" {
-			add("backup-damaged", "danger", title, texts.Of("warnings.backup_damaged", "reason", p.CheckError))
+		if state.NotKnown != nil {
+			h.cannotCheck(texts.Of("unchecked.backups"), state.NotKnown, "backup-old", "backup-failed", "backup-damaged")
 		}
 		if p.ExpiryError != "" {
-			add("backup-not-expiring", "warning", title, texts.Of("warnings.not_expiring", "reason", sentenceEnd(p.ExpiryError)))
+			add("backup-not-expiring", "warning", texts.Of("warnings.backups_in", "place", placeTitle(p.Name)), texts.Of("warnings.not_expiring", "reason", sentenceEnd(p.ExpiryError)))
 		}
 	}
 	if names = nil; !remote {
@@ -671,71 +647,30 @@ const (
 	shownFailures = 5   // sites with their reasons in a warning
 	namedFailures = 30  // sites by their names alone
 	mostReason    = 400 // characters of one: a site can have chosen a part of it, such as the name of a file
-	shownLost     = 3   // databases of one site
 )
 
-// failedSite is a site whose last backup did not succeed in some places.
+// failedSite is a site that some places could not save.
 type failedSite struct {
-	name    string
-	places  []texts.Text // where
-	reasons []string     // for each of them
-	lost    []string     // the databases that are not in its backups although all else is
+	name string
+	why  []texts.Text // in each of them
 }
 
-func (f *failedSite) add(place texts.Text, one api.BackupSite) {
-	if len(one.Lacks) == 0 {
-		f.places, f.reasons = append(f.places, place), append(f.reasons, one.Error)
-	}
-	for _, database := range one.Lacks {
-		if !slices.Contains(f.lost, database) {
-			f.lost = append(f.lost, database)
-		}
-	}
-}
-
-// why has the reason for each place, or one if it is the same in all of them.
-func (f *failedSite) why() texts.Text {
-	if len(f.reasons) == 0 {
-		return texts.Of("warnings.site_lacked", "site", f.name)
-	}
-	var all []texts.Text
-	for i, reason := range f.reasons {
-		if slices.Index(f.reasons, reason) < i {
-			continue
-		}
-		var places []texts.Text
-		for j, place := range f.places {
-			if f.reasons[j] == reason {
-				places = append(places, place)
-			}
-		}
-		reason = sentenceEnd(notify.Cut(status.Line(reason), mostReason))
-		if len(all) == 0 {
-			all = append(all, texts.Of("warnings.site_failed_in", "site", f.name, "places", places, "reason", reason))
-		} else {
-			all = append(all, texts.Of("warnings.and_failed_in", "places", places, "reason", reason))
-		}
-	}
-	return texts.Sentences(all...)
-}
-
-// aboutFailedSites warns of single sites that were not saved, in one warning for each level, and of those that have lost a
-// database in another one: that a site is saved but for that says something else, and only the owner can end it. It comes
-// after aboutSites.
-//
-// If a whole place has failed, its own warning is enough, and has these sites among its names unless they are here as
-// well: whoever compares two reports must neither take them for saved nor find them twice. A site of which there is
-// nothing to save has a warning that says more.
+// aboutFailedSites warns of single sites that were not saved, in one warning for each level. It comes after aboutSites. If a
+// whole place has failed, its own warning is enough and has them among its names. A site of which there is nothing to save has
+// a warning that says more.
 func (h *health) aboutFailedSites(now time.Time) {
 	if h.Backups == nil {
 		return
 	}
 	var failed []*failedSite
 	for _, p := range h.Backups.Places {
-		if itself(p).Whole {
+		if itself(p).Whole { // the warning about the place names its sites, see aboutBackups
+			for _, one := range p.Failing {
+				h.skip(one.Domain.String(), "whether its own backup would succeed", "Nothing at all could be saved in a place.", "backup-failed")
+			}
 			continue
 		}
-		for _, one := range p.Failing {
+		for _, one := range h.unsavedIn(p, now) {
 			name := one.Domain.String()
 			if h.hasNothingToSave(one.Domain) {
 				continue // see skipSites
@@ -744,27 +679,17 @@ func (h *health) aboutFailedSites(now time.Time) {
 			if i < 0 {
 				failed, i = append(failed, &failedSite{name: name}), len(failed)
 			}
-			failed[i].add(inPlaces[p.Name], one)
-		}
-	}
-	kinds := map[string][]*failedSite{}
-	var lacking []*failedSite
-	for _, f := range failed {
-		kind := h.failureKind(f.name, now)
-		if kind == "danger" || len(f.reasons) > 0 {
-			kinds[kind] = append(kinds[kind], f)
-		}
-		if kind != "danger" && len(f.lost) > 0 { // or nothing else would be saved either
-			lacking = append(lacking, f)
+			reason := texts.Of("backups.site_too_old")
+			if one.Error != "" {
+				reason = texts.OnlyEnglish(sentenceEnd(notify.Cut(status.Line(one.Error), mostReason)))
+			}
+			failed[i].why = append(failed[i].why, texts.Of("warnings.site_failed_in", "site", name, "places", inPlaces[p.Name], "reason", reason))
 		}
 	}
 	for _, kind := range []string{"danger", "warning"} {
-		if sites := kinds[kind]; len(sites) > 0 {
+		if sites := slices.DeleteFunc(slices.Clone(failed), func(f *failedSite) bool { return h.failureKind(f.name, now) != kind }); len(sites) > 0 {
 			h.warn(h.failureOf(kind, sites))
 		}
-	}
-	if len(lacking) > 0 {
-		h.warn(lossOf(lacking))
 	}
 }
 
@@ -778,89 +703,21 @@ func (h *health) hasNothingToSave(domain ident.Domain) bool {
 	return h.lacks(domain) || h.Check != nil && slices.ContainsFunc(h.Check.Sites, func(one api.CheckedSite) bool { return one.Domain == domain && slices.Contains(states, one.State) })
 }
 
-// saidElsewhere reports whether aboutFailedSites says as much about a site as its failure in a place in which nothing can be
-// saved: it has failed in a place that works for others as well. If it only lacks a database there, that is another warning,
-// and enough only if it was the same in the first place.
-func (h *health) saidElsewhere(there api.BackupSite) bool {
-	return slices.ContainsFunc(h.Backups.Places, func(p api.BackupPlace) bool {
-		return !itself(p).Whole && slices.ContainsFunc(p.Failing, func(one api.BackupSite) bool {
-			return one.Domain == there.Domain && (len(one.Lacks) == 0 || len(there.Lacks) > 0)
-		})
-	})
-}
-
-// savedSites returns what each place says about a site.
-func (h *health) savedSites(site string) []api.BackupSite {
-	if h.saved == nil {
-		h.saved = map[string][]api.BackupSite{}
-		add := func(one api.BackupSite) {
-			name := one.Domain.String()
-			h.saved[name] = append(h.saved[name], one)
-		}
-		for _, p := range h.Backups.Places {
-			for _, one := range p.Sites {
-				add(one)
-			}
-			for _, one := range p.Failing {
-				add(one)
-			}
-			if p.Site != nil {
-				add(*p.Site)
-			}
-		}
-	}
-	return h.saved[site]
-}
-
-// failureKind is danger if a site has no recent backup anywhere. Otherwise there is something to go back to, and the
-// next attempt comes by itself. A new site has to wait for the first run, and all have to if the server was off.
+// failureKind is danger if a site has no recent backup anywhere. Otherwise there is something to go back to, and the next
+// attempt comes by itself.
 func (h *health) failureKind(site string, now time.Time) string {
-	limit, expected := backupAgeLimit(h.Backups.Hours), false
-	for _, one := range h.savedSites(site) {
-		last := one.LastSuccess
-		if one.LastSaved.After(last) {
-			last = one.LastSaved
+	for _, p := range h.Backups.Places {
+		sites := slices.Concat(p.Sites, p.Failing)
+		if p.Site != nil {
+			sites = append(sites, *p.Site)
 		}
-		if !last.IsZero() && now.Sub(last) <= limit {
+		if slices.ContainsFunc(sites, func(one api.BackupSite) bool {
+			return one.Domain.String() == site && !lastSaved(one).IsZero() && !h.isOld(one, now)
+		}) {
 			return "warning"
 		}
-		expected = expected || one.OfRun || !last.IsZero()
-	}
-	if !expected {
-		return "warning"
-	}
-	if !h.wasOld(site) && slices.ContainsFunc(h.Backups.Places, func(p api.BackupPlace) bool { return h.makesUp(p, now) }) {
-		// If all that is left to say is that it lacks a database, the other warning is not over.
-		h.skip(site, "whether "+site+" has a recent backup", "The server was off for some time, and makes one now.", "backup-failed")
-		return "warning"
 	}
 	return "danger"
-}
-
-// wasOld reports whether a site had no recent backup already when it failed last, in each place that knows it. That the
-// server was off since then is no reason to wait then.
-func (h *health) wasOld(site string) bool {
-	limit, known := backupAgeLimit(h.Backups.Hours), false
-	for _, p := range h.Backups.Places {
-		for _, one := range append(knownSites(p), siteOfPlace(p)...) {
-			if one.Domain.String() != site {
-				continue
-			}
-			if last := lastSaved(one); one.Error == "" || !last.IsZero() && p.LastRun.Sub(last) <= limit {
-				return false
-			}
-			known = true
-		}
-	}
-	return known
-}
-
-// siteOfPlace returns what a place says about the site that was asked for alone.
-func siteOfPlace(p api.BackupPlace) []api.BackupSite {
-	if p.Site == nil {
-		return nil
-	}
-	return []api.BackupSite{*p.Site}
 }
 
 // namesOfFailed returns the names of sites, and a sentence with them if there are several: that comes before any reason,
@@ -905,18 +762,6 @@ func andOthers(names []string, most int) []texts.Text {
 	return shown
 }
 
-// eachFailure begins with a text and has a line for each of the first sites.
-func eachFailure(text texts.Text, sites []*failedSite, line func(*failedSite) texts.Text) texts.Text {
-	lines := []texts.Text{text}
-	for _, f := range sites[:min(len(sites), shownFailures)] {
-		lines = append(lines, line(f))
-	}
-	if more := len(sites) - shownFailures; more > 0 {
-		lines = append(lines, texts.Of("warnings.other_reasons", "n", more))
-	}
-	return texts.Lines(lines...)
-}
-
 func (h *health) failureOf(kind string, sites []*failedSite) warning {
 	w := warning{Key: "backup-failed", Kind: kind, Path: "/backups", Link: goToBackups}
 	one, name, n := len(sites) == 1, sites[0].name, len(sites)
@@ -928,42 +773,20 @@ func (h *health) failureOf(kind string, sites []*failedSite) warning {
 		w.Title, text = texts.Of("warnings.no_recent_backups", "n", n), texts.Of("warnings.no_recent_backups_text")
 	case one:
 		w.Title, text = texts.Of("warnings.last_backup_failed", "site", name), texts.Of("warnings.earlier_stay_of_site")
-		if !slices.ContainsFunc(h.savedSites(name), func(one api.BackupSite) bool { return !one.LastSuccess.IsZero() || !one.LastSaved.IsZero() }) {
-			text = texts.Of("warnings.none_yet_of_site")
-		}
 	default:
 		w.Title, text = texts.Of("warnings.last_backups_failed", "n", n), texts.Of("warnings.earlier_stay")
 	}
 	names, about := namesOfFailed(sites)
 	w.Names = names
-	w.Text = eachFailure(texts.Sentences(text, about, texts.Of("warnings.back_up_at_once")), sites, (*failedSite).why)
-	return w
-}
-
-// lossOf is about sites that are saved but for a database that MariaDB has lost. No other attempt ends that, only the
-// owner. What he has to do comes before the names of the databases, of which a site can have many.
-func lossOf(sites []*failedSite) warning {
-	w := warning{Key: "backup-lacks", Kind: "warning", Path: "/backups", Link: goToBackups, Title: texts.Of("warnings.backups_lack", "site", sites[0].name)}
-	if len(sites) > 1 {
-		w.Title = texts.Of("warnings.backups_of_sites_lack", "n", len(sites))
+	lines := []texts.Text{texts.Sentences(text, about, texts.Of("warnings.back_up_at_once"))}
+	for _, f := range sites[:min(n, shownFailures)] {
+		lines = append(lines, texts.Sentences(f.why...))
 	}
-	names, about := namesOfFailed(sites)
-	w.Names = names
-	w.Text = eachFailure(texts.Sentences(whatToDoAboutLoss, about), sites, func(f *failedSite) texts.Text {
-		return texts.Of("warnings.lost_of", "site", f.name, "databases", someLost(f.lost))
-	})
-	return w
-}
-
-var whatToDoAboutLoss = texts.Of("warnings.what_to_do_about_loss")
-
-// someLost names a few of the databases of a site, which can have many with long names.
-func someLost(databases []string) texts.Text {
-	names := texts.Commas(asTheyAre(databases[:min(len(databases), shownLost)]))
-	if more := len(databases) - shownLost; more > 0 {
-		return texts.Of("warnings.names_and_others", "names", names, "n", more)
+	if more := n - shownFailures; more > 0 {
+		lines = append(lines, texts.Of("warnings.other_reasons", "n", more))
 	}
-	return names
+	w.Text = texts.Lines(lines...)
+	return w
 }
 
 // What the ways to other pages are called.
@@ -1089,7 +912,7 @@ func (h *health) skipSites() {
 	for _, site := range h.Sites {
 		name := site.Spec.Domain.String()
 		all := func(reason string) {
-			h.skip(name, name, reason, slices.Concat(aboutOneSite, aboutSavedSites, []string{"ssh-sites"})...)
+			h.skip(name, name, reason, slices.Concat(aboutOneSite, []string{"backup-failed", "ssh-sites"})...)
 		}
 		switch {
 		case site.Status() == store.SiteWorking || changing[site.Spec.Domain]:

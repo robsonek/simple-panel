@@ -39,7 +39,7 @@ func full() Report {
 				CronJobs: []CronJob{{ID: 7, Schedule: "*/5 * * * *", Enabled: true, Result: CronFailed, Started: before(1), Ended: before(1), ExitCode: new(3), Certain: true}, {ID: 9, Schedule: "@daily", Result: CronNever, Certain: true},
 					{ID: 10, Schedule: "@daily", Enabled: true, Result: CronSucceeded, Started: before(90)}, {ID: 11, Schedule: "@daily", Enabled: true, Result: CronSucceeded, Started: before(9), Certain: true}},
 				Network:     &Network{true, []string{"port 25 of this server", "10.0.0.5 port 5432"}, true},
-				Certificate: &Certificate{before(1), true}, Backups: []Place{{"local", before(20), false}, {"remote", nil, true}}, BackupBytes: new(int64(5 << 20)), Disk: &SiteDisk{at.Add(-2 * time.Hour), 17 << 20, 1234, true, true, 6 << 20, 8 << 20, 1 << 20, 2 << 20, 0}, Differences: []string{"php.log is missing"},
+				Certificate: &Certificate{before(1), true}, Backups: []Place{{"local", before(20), false}, {"remote", nil, true}}, BackupBytes: new(int64(5 << 20)), Disk: &SiteDisk{at.Add(-2 * time.Hour), 17 << 20, true, 6 << 20, 8 << 20, 1 << 20, 2 << 20}, Differences: []string{"php.log is missing"},
 			},
 		},
 	}

@@ -179,7 +179,7 @@
       <li id="notify-title">
         {{with index $view.About "notify-title"}}<ul class="rows mb-2">{{template "folded-warnings" .}}</ul>{{end}}
         <details class="fold-row">
-          <summary><span class="row-line"><span>{{text "server.notifications"}}</span> <span class="fact">{{if .Broken}}{{text "server.not_known"}}{{else}}{{.To}}{{if .Limited}} <span class="quiet">{{text "server.mails_limited"}}</span>{{end}}{{if and .Failing (not .Long)}} <span class="quiet">{{text "server.mail_failed"}}</span>{{end}}{{end}}</span> <span class="btn btn-sm">{{text "server.show"}}</span></span></summary>
+          <summary><span class="row-line"><span>{{text "server.notifications"}}</span> <span class="fact">{{if .Broken}}{{text "server.not_known"}}{{else}}{{.To}}{{if and .Failing (not .Long)}} <span class="quiet">{{text "server.mail_failed"}}</span>{{end}}{{end}}</span> <span class="btn btn-sm">{{text "server.show"}}</span></span></summary>
           {{if not .Broken -}}
           <dl class="facts mb-3">
             <div><dt>{{text "server.mail_from"}}</dt><dd>{{.From}}</dd></div>

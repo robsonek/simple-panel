@@ -161,7 +161,6 @@
   "ask_gate_except": "Z tych adresów nikt nie będzie już pytany o hasło przed panelem: {addresses}.",
   "ask_gate_off": "To usuwa hasło przed panelem. Każdy, kto może połączyć się z panelem, zobaczy wtedy jego logowanie, które nadal pyta o hasło i kod albo o klucz dostępu. Znika też lista adresów, które nie są o nie pytane.",
   "notifications": "Powiadomienia",
-  "mails_limited": "Dzienny limit maili jest wyczerpany, więc na razie wychodzą tylko pilne i pierwszy o każdej witrynie.",
   "mail_failed": "Ostatnia próba się nie udała. Następna nastąpi sama.",
   "mail_from": "Od",
   "mail_server": "Serwer poczty",

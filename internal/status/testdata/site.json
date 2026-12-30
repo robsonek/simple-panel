@@ -143,14 +143,11 @@
       "disk": {
         "counted": "2026-12-26T20:10:00Z",
         "bytes": 17825792,
-        "files": 1234,
         "at_least": true,
-        "old": true,
         "file_bytes": 6291456,
         "database_bytes": 8388608,
         "log_bytes": 1048576,
-        "redis_bytes": 2097152,
-        "temporary_bytes": 0
+        "redis_bytes": 2097152
       },
       "backup_bytes": 5242880,
       "differences": [

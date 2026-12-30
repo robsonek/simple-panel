@@ -451,7 +451,7 @@ func TestServerStatusDescribesTheMachine(t *testing.T) {
 	s.write("/proc/meminfo", "MemTotal:        2048000 kB\nMemFree: 100 kB\nMemAvailable:    1024000 kB\n")
 	s.write("/proc/uptime", "3600.50 100.00\n")
 	s.write("/proc/sys/kernel/random/boot_id", "one\n")
-	devices := map[string]uint64{"/": 1, "/var": 1, "/var/www": 2, "/boot": 3}
+	devices := map[string]uint64{"/": 1, "/var": 1, "/var/www": 2, "/boot": 3, redisDataDir: 4, siteLogDir: 5, localRepository: 2}
 	s.disk = func(path string) (api.Disk, uint64, error) {
 		path = "/" + strings.TrimPrefix(strings.TrimPrefix(path, s.root), "/")
 		device, ok := devices[path]
@@ -476,7 +476,7 @@ func TestServerStatusDescribesTheMachine(t *testing.T) {
 	for _, disk := range got.Disks {
 		paths = append(paths, disk.Path)
 	}
-	if !slices.Equal(paths, []string{"/", "/var/www", "/boot"}) {
+	if !slices.Equal(paths, []string{"/", "/var/www", "/boot", redisDataDir, siteLogDir}) {
 		t.Errorf("disks %q", paths)
 	}
 
@@ -488,7 +488,7 @@ func TestServerStatusDescribesTheMachine(t *testing.T) {
 		}
 		return disk(path)
 	}
-	if got := status(); len(got.Disks) != 3 || !slices.Equal(got.UnknownDisks, []string{"/var/lib/mysql"}) {
+	if got := status(); len(got.Disks) != 5 || !slices.Equal(got.UnknownDisks, []string{"/var/lib/mysql"}) {
 		t.Errorf("disks %+v, not known %q", got.Disks, got.UnknownDisks)
 	}
 	if err := os.Remove(s.at("/proc/loadavg")); err != nil {

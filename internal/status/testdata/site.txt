@@ -13,7 +13,7 @@ The site
                   memory_limit 256 MB, uploads up to 64 MB, 60 seconds, 3000 input variables, 5 requests at the same time
   Memory          120.0 MB of 3.0 GB
   Processes       14 of 1024, with their threads
-  Disk            at least 17.0 MB in 1234 files, counted 26 Dec 2026, 20:10 UTC
+  Disk            at least 17.0 MB, counted 26 Dec 2026, 20:10 UTC
                   files 6.0 MB, databases 8.0 MB, logs 1.0 MB, Redis 2.0 MB
   Programs        mailer  paused since 26 Dec 2026, 21:10 UTC
                   queue  running since 26 Dec 2026, 19:10 UTC, 40.0 MB, ended with an error: 2 times
