@@ -386,7 +386,7 @@ func (a *Agent) shareConnections(ctx context.Context, dbs databases, site ident.
 		if db.Remote.on() {
 			present, err := a.remoteAccounts(ctx, name)
 			unknown = errors.Join(unknown, err)
-			statements = append(statements, db.Remote.letting(name, nil, each, present)...)
+			statements = append(statements, limiting(name, nil, each, present)...)
 		}
 	}
 	_, err := a.runSQL(ctx, dbSetLockWait, append(statements, "ALTER USER IF EXISTS "+strings.Join(accounts, ", ")+" WITH MAX_USER_CONNECTIONS "+strconv.Itoa(each))...)

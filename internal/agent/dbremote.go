@@ -26,9 +26,13 @@ import (
 // The record says who is to come in. Only remoteAccounts says who does, and everything here goes by its answer: if there is
 // none, nothing is changed and nothing is claimed.
 //
-// An address that goes has its account locked and not deleted. A view or a trigger that somebody has made with it belongs to
-// that account, and would fail in the application of the site without it. Only one that MariaDB would take for somebody who is
-// let in by another one is deleted, if nothing belongs to it: see superfluous.
+// MariaDB takes one account for each connection, and does not look for another if that is locked. The rights for the database it
+// looks up again, by the user and the address, and takes any row that fits: also one of an account that is locked, or was taken
+// for nobody. So the accounts of such a user never overlap, and all of them have the same rights: see hosts, going and letting.
+//
+// A view or a trigger that somebody has made with an account belongs to it, and would fail in the application of the site
+// without it. So the account of an address that goes stays, locked, if something belongs to it. If it is in the way of somebody
+// who is to come in, the request is refused. To turn the access off always works: that only locks.
 //
 // What somebody has locked on the server stays so, until somebody confirms here that it is opened.
 
@@ -46,9 +50,10 @@ type remoteAccess struct {
 	Passwords int    // how many were asked for, see database.Passwords
 	// Unfinished: MariaDB may not have all of it. Whoever has confirmed it was told so, and it is finished without him.
 	Unfinished bool
-	// Opening are the hosts of the accounts that let somebody in once that is done. It is only there with Unfinished. All
-	// others stay locked, also if From has them: somebody may have done that on the server.
-	Opening []string `json:",omitempty"`
+	// Opening are the hosts of the accounts that let somebody in once that is done, and Going those of the accounts that are
+	// deleted for it, if nothing belongs to them. They are only there with Unfinished. All others are locked and stay so:
+	// somebody may have done that on the server.
+	Opening, Going []string `json:",omitempty"`
 }
 
 func (r *remoteAccess) on() bool { return r != nil && len(r.From) > 0 }
@@ -177,18 +182,7 @@ func hostNetwork(host string) (network netip.Prefix, ok bool) {
 	return network, remoteHosts(network)[0] == host
 }
 
-// withinNetwork reports whether the host of an account is only for addresses of a network, as far as MariaDB tells them apart.
-func withinNetwork(host string, network netip.Prefix) bool {
-	if of, ok := hostNetwork(host); ok {
-		return network.Addr().Is4() && network.Bits() <= of.Bits() && network.Contains(of.Addr())
-	}
-	return slices.ContainsFunc(remoteHosts(network), func(wanted string) bool {
-		groups, pattern := strings.CutSuffix(wanted, "%")
-		return host == wanted || pattern && strings.HasPrefix(host, groups)
-	})
-}
-
-// hostPart returns which addresses the host of an account is for, as far as it can be told.
+// hostPart returns which addresses the host of an account is for, if that is all that it is for.
 func hostPart(host string) (part netip.Prefix, ok bool) {
 	if part, ok = hostNetwork(host); ok {
 		return part, true
@@ -196,7 +190,7 @@ func hostPart(host string) (part netip.Prefix, ok bool) {
 	groups, pattern := strings.CutSuffix(host, "%")
 	if !pattern {
 		address, err := netip.ParseAddr(host)
-		return netip.PrefixFrom(address, 128), err == nil && address.Is6()
+		return netip.PrefixFrom(address, 128), err == nil && address.Is6() && address.String() == host
 	}
 	groups, zeros := strings.CutSuffix(groups, "::")
 	groups = strings.TrimSuffix(groups, ":")
@@ -208,42 +202,77 @@ func hostPart(host string) (part netip.Prefix, ok bool) {
 	if err != nil || length > 112 {
 		return part, false
 	}
-	return netip.PrefixFrom(address, length), true
+	part = netip.PrefixFrom(address, length)
+	return part, slices.Contains(remoteHosts(part), host)
 }
 
-// takenFirst reports whether MariaDB takes an account with this host for somebody of the network, although it has one for the
-// network. It takes one account for each connection, and does not look for another one if that is locked. For IPv6, a narrower
-// pattern comes first. For IPv4 all hosts count as exact, and the one that is later in the alphabet comes first.
-func takenFirst(host string, network netip.Prefix) bool {
-	own := remoteHosts(network)
-	if slices.Contains(own, host) {
-		return false
+// covers reports whether an account with the host wide is for everybody whom one with host is for. Both are from remoteHosts.
+func covers(wide, host string) bool {
+	if of, ok := hostNetwork(wide); ok {
+		part, ok := hostNetwork(host)
+		return ok && of.Bits() <= part.Bits() && of.Contains(part.Addr())
 	}
-	if of, ok := hostNetwork(host); ok {
-		return network.Addr().Is4() && of.Overlaps(network) && host > own[0]
+	groups, pattern := strings.CutSuffix(wide, "%")
+	return wide == host || pattern && strings.HasPrefix(host, groups)
+}
+
+// overlap reports whether there can be an address for which accounts with both hosts are. If that cannot be told, it says so too:
+// somebody can have made one for a name, and only the DNS knows its addresses.
+func overlap(host, other string) bool {
+	if host == "localhost" || other == "localhost" { // which nobody can let in
+		return host == other
 	}
-	return withinNetwork(host, network)
+	of, ok := hostNetwork(host)
+	if and, too := hostNetwork(other); ok && too {
+		return of.Overlaps(and)
+	}
+	start, pattern := strings.CutSuffix(host, "%")
+	begin, too := strings.CutSuffix(other, "%")
+	if strings.Trim(start+begin, "0123456789abcdef:.") != "" {
+		return !strings.Contains(start, "/") && !strings.Contains(begin, "/") || !strings.Contains(start+begin, ":")
+	}
+	return host == other || pattern && strings.HasPrefix(begin, start) || too && strings.HasPrefix(start, begin)
 }
 
-// wants reports whether an account is for addresses that are let in, all of them.
-func (r *remoteAccess) wants(host string) bool {
-	return slices.ContainsFunc(r.From, func(network netip.Prefix) bool { return withinNetwork(host, network) })
+// inFront reports whether MariaDB takes an account with this host, and not the one with own, for an address that both are for.
+// Exact hosts come first, those with a mask among them, from the end of the alphabet on, and then the longest pattern. Only an
+// account that somebody has made on the server overlaps with one of the panel, and only for these it matters.
+func inFront(host, own string) bool {
+	switch pattern, too := strings.ContainsAny(host, "%_"), strings.HasSuffix(own, "%"); {
+	case pattern != too:
+		return too
+	case pattern:
+		return len(host) > len(own)
+	}
+	return host > own
 }
 
+// hosts returns the hosts of the accounts for everybody who is let in, none of which overlap: an address within a network that
+// is let in as well has none of its own.
 func (r *remoteAccess) hosts() (hosts []string) {
+	var all []string
 	for _, network := range r.From {
-		for _, host := range remoteHosts(network) {
-			if !slices.Contains(hosts, host) { // two networks can have the same pattern
-				hosts = append(hosts, host)
-			}
+		all = append(all, remoteHosts(network)...)
+	}
+	for _, host := range all {
+		if !slices.Contains(hosts, host) && !slices.ContainsFunc(all, func(wide string) bool { return wide != host && covers(wide, host) }) {
+			hosts = append(hosts, host)
 		}
 	}
 	return hosts
 }
 
+func (r *remoteAccess) wants(host string) bool { return slices.Contains(r.hosts(), host) }
+
 // tooMuch reports whether an account lets somebody in to whom r does not allow that, or not in this way.
 func (r *remoteAccess) tooMuch(account remoteAccount) bool {
-	return !account.Locked && (!r.wants(account.Host) || !account.SSL || account.Hash != r.Hash || r.ReadOnly && account.Writes)
+	// The rights of one that is locked can count for somebody who comes in by another one.
+	return r.on() && r.ReadOnly && account.Writes || !account.Locked && (!r.wants(account.Host) || !account.SSL || account.Hash != r.Hash)
+}
+
+// may reports whether an account has the rights for what whoever comes in is to do, and no others.
+func (account remoteAccount) may(readOnly bool) bool {
+	return account.Reads && account.Writes != readOnly
 }
 
 // works reports whether whoever MariaDB takes an account for comes in, and can do what he is to.
@@ -251,24 +280,31 @@ func (account remoteAccount) works(readOnly bool) bool {
 	return !account.Locked && account.Reads && (readOnly || account.Writes)
 }
 
-// staysOut returns which addresses of a network do not come in, or cannot do what they are to, by the accounts that MariaDB
-// has. This decides for the list, the repair, a new password and a request alike. It can be a part of the network, for which
-// there is an account of its own.
-func staysOut(network netip.Prefix, readOnly bool, accounts []remoteAccount) (out []netip.Prefix) {
-	for _, host := range remoteHosts(network) {
-		if !slices.ContainsFunc(accounts, func(account remoteAccount) bool { return account.Host == host && account.works(readOnly) }) {
-			return []netip.Prefix{network}
+// staysOut returns which addresses of a network that is let in do not come in, or cannot do what they are to, by the accounts
+// that MariaDB has. This decides for the list and for a request alike. It is only a part of the network if somebody has made and
+// locked an account for that on the server.
+func (r *remoteAccess) staysOut(network netip.Prefix, accounts []remoteAccount) (out []netip.Prefix) {
+	for _, needed := range remoteHosts(network) {
+		for _, host := range r.hosts() {
+			if !covers(host, needed) {
+				continue
+			}
+			if !slices.ContainsFunc(accounts, func(account remoteAccount) bool { return account.Host == host && account.works(r.ReadOnly) }) {
+				return []netip.Prefix{network}
+			}
+			for _, account := range accounts {
+				if account.Host == host || account.works(r.ReadOnly) || !overlap(account.Host, needed) || !inFront(account.Host, host) {
+					continue
+				}
+				switch part, ok := hostPart(account.Host); {
+				case ok && !part.Overlaps(network):
+				case !ok || part.Bits() <= network.Bits():
+					return []netip.Prefix{network}
+				case !slices.Contains(out, part):
+					out = append(out, part)
+				}
+			}
 		}
-	}
-	for _, account := range accounts {
-		if account.works(readOnly) || !takenFirst(account.Host, network) {
-			continue
-		}
-		part, ok := hostPart(account.Host)
-		if !ok || part.Bits() <= network.Bits() || !network.Contains(part.Addr()) {
-			return []netip.Prefix{network}
-		}
-		out = append(out, part)
 	}
 	return out
 }
@@ -276,7 +312,7 @@ func staysOut(network netip.Prefix, readOnly bool, accounts []remoteAccount) (ou
 // out returns who of r does not come in.
 func (r *remoteAccess) out(accounts []remoteAccount) (networks []netip.Prefix) {
 	for _, network := range r.From {
-		for _, part := range staysOut(network, r.ReadOnly, accounts) {
+		for _, part := range r.staysOut(network, accounts) {
 			if !slices.Contains(networks, part) {
 				networks = append(networks, part)
 			}
@@ -287,22 +323,16 @@ func (r *remoteAccess) out(accounts []remoteAccount) (networks []netip.Prefix) {
 
 // has reports whether somebody has confirmed that a network comes in.
 func (r *remoteAccess) has(network netip.Prefix) bool {
-	return slices.ContainsFunc(r.From, func(present netip.Prefix) bool { return covers(present, network) })
-}
-
-func covers(network, part netip.Prefix) bool {
-	return network.Bits() <= part.Bits() && network.Contains(part.Addr())
-}
-
-// comesIn reports whether everybody of a network comes in now.
-func (r *remoteAccess) comesIn(network netip.Prefix, readOnly bool, accounts []remoteAccount) bool {
 	return slices.ContainsFunc(r.From, func(present netip.Prefix) bool {
-		return covers(present, network) && !slices.ContainsFunc(staysOut(present, readOnly, accounts), network.Overlaps)
+		return present.Bits() <= network.Bits() && present.Contains(network.Addr())
 	})
 }
 
-// open returns the hosts of the accounts that let somebody in as r says, but for the password and the encryption.
-func (r *remoteAccess) open(accounts []remoteAccount) (hosts []string) {
+// comingIn returns the hosts of the accounts that let somebody in, or are to once what is unfinished is done.
+func (r *remoteAccess) comingIn(accounts []remoteAccount) (hosts []string) {
+	if r.Unfinished {
+		return r.Opening
+	}
 	for _, account := range accounts {
 		if r.wants(account.Host) && account.works(r.ReadOnly) {
 			hosts = append(hosts, account.Host)
@@ -311,51 +341,48 @@ func (r *remoteAccess) open(accounts []remoteAccount) (hosts []string) {
 	return hosts
 }
 
+// foreign reports whether somebody has made and locked an account on the server that is for nobody whom r lets in.
+func (r *remoteAccess) foreign(account remoteAccount) bool {
+	return account.Locked && !r.wants(account.Host) && !slices.Contains(r.Going, account.Host)
+}
+
 // opening returns the hosts of the accounts that are to be open for next, which comes after r. opens says that somebody has
-// confirmed that all of next come in. Otherwise only those do who come in now, or for whom that was not finished.
+// confirmed that all of next come in. Otherwise only those do who come in now.
 func (r *remoteAccess) opening(next *remoteAccess, opens bool, accounts []remoteAccount) (hosts []string) {
-	add := func(host string) {
-		if !slices.Contains(hosts, host) {
+	before := r.comingIn(accounts)
+	for _, host := range next.hosts() {
+		if opens || slices.ContainsFunc(before, func(wide string) bool {
+			return covers(wide, host) && !slices.ContainsFunc(accounts, func(account remoteAccount) bool {
+				return r.foreign(account) && covers(account.Host, host) && inFront(account.Host, wide)
+			})
+		}) {
 			hosts = append(hosts, host)
-		}
-	}
-	for _, network := range next.From {
-		if opens || r.comesIn(network, next.ReadOnly, accounts) {
-			for _, host := range remoteHosts(network) {
-				add(host)
-			}
-		}
-	}
-	for _, account := range accounts {
-		if next.wants(account.Host) && (opens || r.wants(account.Host) && account.works(next.ReadOnly)) {
-			add(account.Host)
-		}
-	}
-	if r.Unfinished {
-		for _, host := range r.Opening {
-			if next.wants(host) {
-				add(host)
-			}
 		}
 	}
 	return hosts
 }
 
-// superfluous returns the hosts of accounts that MariaDB would take for somebody who comes in by another one: those from before
-// for a part of a network that comes in as a whole, and wider ones whose access has ended.
-func (r *remoteAccess) superfluous(open []string, accounts []remoteAccount) (hosts []string) {
+// going returns the hosts of the accounts that next has no use for. Without a confirmation, one that somebody has made and
+// locked on the server to keep an address out is not among them. letsIn is one of these that would no longer do that, or "".
+func (r *remoteAccess) going(next *remoteAccess, opens bool, accounts []remoteAccount) (hosts []string, letsIn string) {
+	before := r.comingIn(accounts)
 	for _, account := range accounts {
-		if slices.Contains(r.hosts(), account.Host) || r.wants(account.Host) && !slices.Contains(open, account.Host) {
-			continue
-		}
-		if slices.ContainsFunc(r.From, func(network netip.Prefix) bool {
-			return (withinNetwork(account.Host, network) || takenFirst(account.Host, network)) &&
-				!slices.ContainsFunc(remoteHosts(network), func(host string) bool { return !slices.Contains(open, host) })
-		}) {
+		switch {
+		case next.wants(account.Host):
+		case opens || !r.foreign(account) || !account.overlaps(next.hosts()):
 			hosts = append(hosts, account.Host)
+		case slices.ContainsFunc(next.Opening, func(host string) bool {
+			return overlap(account.Host, host) && !inFront(account.Host, host) &&
+				slices.ContainsFunc(before, func(wide string) bool { return covers(wide, host) && inFront(account.Host, wide) })
+		}):
+			letsIn = account.Host
 		}
 	}
-	return hosts
+	return hosts, letsIn
+}
+
+func (account remoteAccount) overlaps(hosts []string) bool {
+	return slices.ContainsFunc(hosts, func(host string) bool { return overlap(account.Host, host) })
 }
 
 // remoteAccountsOf writes the accounts of a remoteUser with these hosts for SQL. suffix follows each.
@@ -385,40 +412,31 @@ func (r *remoteAccess) closing(name string, also []string, accounts []remoteAcco
 	return statements
 }
 
-// letting returns the statements that let in by the accounts in open, and nobody else. An account is locked until it has
-// everything that it is to have. All that are open share the connections that one user can have, because MariaDB counts them
-// for each account.
+// letting returns the statements that let in by the accounts in open, and nobody else, and give all accounts the same rights. An
+// account is locked until it has everything that it is to have.
 func (r *remoteAccess) letting(name string, open []string, each int, accounts []remoteAccount) (statements []string) {
-	var create, mend, limit []string
-	total := 0
+	var create, unlock, rights []string
 	for _, host := range open {
-		if slices.Contains(r.hosts(), host) && !slices.ContainsFunc(accounts, func(account remoteAccount) bool { return account.Host == host }) {
-			create, mend = append(create, host), append(mend, host)
-			total++
+		if !slices.ContainsFunc(accounts, func(account remoteAccount) bool { return account.Host == host }) {
+			create = append(create, host)
 		}
 	}
+	unlock, rights = slices.Clone(create), slices.Clone(create)
 	for _, account := range accounts {
-		if !account.Locked || slices.Contains(open, account.Host) {
-			total++
+		if slices.Contains(open, account.Host) && (account.Locked || r.tooMuch(account)) {
+			unlock = append(unlock, account.Host)
 		}
-	}
-	most := max(1, each/max(1, total))
-	for _, account := range accounts {
-		switch {
-		case slices.Contains(open, account.Host) && (!account.works(r.ReadOnly) || r.tooMuch(account)):
-			mend = append(mend, account.Host)
-		case !account.Locked && account.Most != most:
-			limit = append(limit, account.Host)
+		if r.on() && !account.may(r.ReadOnly) {
+			rights = append(rights, account.Host)
 		}
 	}
 	of := func(hosts []string, suffix string) string { return remoteAccountsOf(name, hosts, suffix) }
-	identified := " IDENTIFIED BY PASSWORD " + sqlString(r.Hash)
-	limits := " WITH MAX_USER_CONNECTIONS " + strconv.Itoa(most)
+	identified, limits := " IDENTIFIED BY PASSWORD "+sqlString(r.Hash), " WITH MAX_USER_CONNECTIONS "+strconv.Itoa(connectionsOf(open, each, accounts))
 	if len(create) > 0 {
 		statements = append(statements, "CREATE USER IF NOT EXISTS "+of(create, identified)+" REQUIRE SSL"+limits+" ACCOUNT LOCK")
 	}
-	if len(mend) > 0 {
-		on, to := " ON "+grantPattern(name)+".*", of(mend, "")
+	if len(rights) > 0 {
+		on, to := " ON "+grantPattern(name)+".*", of(rights, "")
 		reading := "GRANT SELECT, SHOW VIEW" + on + " TO " + to
 		if r.ReadOnly {
 			// MariaDB refuses to take rights away from an account that has none.
@@ -426,12 +444,38 @@ func (r *remoteAccess) letting(name string, open []string, each int, accounts []
 		} else {
 			statements = append(statements, "GRANT ALL PRIVILEGES"+on+" TO "+to)
 		}
-		statements = append(statements, "ALTER USER "+of(mend, identified)+" REQUIRE SSL"+limits+" ACCOUNT UNLOCK")
 	}
-	if len(limit) > 0 {
-		statements = append(statements, "ALTER USER IF EXISTS "+of(limit, "")+limits)
+	if len(unlock) > 0 {
+		statements = append(statements, "ALTER USER "+of(unlock, identified)+" REQUIRE SSL"+limits+" ACCOUNT UNLOCK")
 	}
-	return statements
+	return append(statements, limiting(name, open, each, slices.DeleteFunc(slices.Clone(accounts), func(account remoteAccount) bool { return slices.Contains(unlock, account.Host) }))...)
+}
+
+// connectionsOf returns how many connections each account that is open can have, or will be. They share those that one user can
+// have, because MariaDB counts them for each account.
+func connectionsOf(open []string, each int, accounts []remoteAccount) int {
+	total := len(open)
+	for _, account := range accounts {
+		if !account.Locked && !slices.Contains(open, account.Host) {
+			total++
+		}
+	}
+	return max(1, each/max(1, total))
+}
+
+// limiting returns the statement that gives each account that is open its part of the connections.
+func limiting(name string, open []string, each int, accounts []remoteAccount) []string {
+	var hosts []string
+	most := connectionsOf(open, each, accounts)
+	for _, account := range accounts {
+		if !account.Locked && account.Most != most {
+			hosts = append(hosts, account.Host)
+		}
+	}
+	if len(hosts) == 0 {
+		return nil
+	}
+	return []string{"ALTER USER IF EXISTS " + remoteAccountsOf(name, hosts, "") + " WITH MAX_USER_CONNECTIONS " + strconv.Itoa(most)}
 }
 
 // right reports whether nothing is to be done.
@@ -472,15 +516,14 @@ func (a *Agent) remoteObjects(ctx context.Context, name string) (objects []remot
 }
 
 // bringRemote brings MariaDB to what the record of a database says, looks whether it is so, and returns the accounts. open are
-// the hosts of the accounts that are to let somebody in. throwOut: also ends all connections, as after something that was cut
-// off, which may have locked an account and no more.
-func (a *Agent) bringRemote(ctx context.Context, dbs databases, name string, open []string, throwOut bool) (accounts []remoteAccount, err error) {
+// the hosts of the accounts that are to let somebody in, and going those of the ones that are deleted, unless something belongs
+// to them. throwOut: also ends all connections, as after something that was cut off, which may have locked an account and no more.
+func (a *Agent) bringRemote(ctx context.Context, dbs databases, name string, open, going []string, throwOut bool) (accounts []remoteAccount, err error) {
 	db := dbs.Databases[name]
 	r, each := db.Remote, connectionsEach(dbs.shares(db.Site))
 	if accounts, err = a.remoteAccounts(ctx, name); err != nil {
 		return nil, err
 	}
-	superfluous := r.superfluous(open, accounts)
 	run := func(statements []string) error {
 		if len(statements) == 0 {
 			return nil
@@ -491,21 +534,16 @@ func (a *Agent) bringRemote(ctx context.Context, dbs databases, name string, ope
 		accounts, err = a.remoteAccounts(ctx, name)
 		return err
 	}
-	if err := run(r.closing(name, superfluous, accounts, throwOut)); err != nil {
+	if err := run(r.closing(name, going, accounts, throwOut)); err != nil {
 		return nil, err
 	}
-	if len(superfluous) > 0 {
-		// By now they are locked and nobody is connected with them, so nothing new can belong to them.
-		objects, err := a.remoteObjects(ctx, name)
-		if err != nil {
-			return nil, err
-		}
-		superfluous = slices.DeleteFunc(superfluous, func(host string) bool {
-			return slices.ContainsFunc(objects, func(o remoteObject) bool { return o.Host == host })
-		})
+	// By now they are locked and nobody is connected with them, so nothing new can belong to them.
+	needless, err := a.needless(ctx, name, going, accounts)
+	if err != nil {
+		return nil, err
 	}
-	if len(superfluous) > 0 {
-		if err := run([]string{"DROP USER IF EXISTS " + remoteAccountsOf(name, superfluous, "")}); err != nil {
+	if len(needless) > 0 {
+		if err := run([]string{"DROP USER IF EXISTS " + remoteAccountsOf(name, needless, "")}); err != nil {
 			return nil, err
 		}
 	}
@@ -518,15 +556,31 @@ func (a *Agent) bringRemote(ctx context.Context, dbs databases, name string, ope
 	return accounts, nil
 }
 
+// needless returns those of the hosts that have an account to which nothing belongs.
+func (a *Agent) needless(ctx context.Context, name string, hosts []string, accounts []remoteAccount) (needless []string, err error) {
+	for _, account := range accounts {
+		if slices.Contains(hosts, account.Host) {
+			needless = append(needless, account.Host)
+		}
+	}
+	if len(needless) == 0 {
+		return nil, nil
+	}
+	objects, err := a.remoteObjects(ctx, name)
+	return slices.DeleteFunc(needless, func(host string) bool {
+		return slices.ContainsFunc(objects, func(o remoteObject) bool { return o.Host == host })
+	}), err
+}
+
 // finishRemote does that for what somebody has just asked for, which is in the record as Unfinished.
 func (a *Agent) finishRemote(ctx context.Context, dbs databases, name string, throwOut bool) ([]remoteAccount, error) {
 	db := dbs.Databases[name]
-	accounts, err := a.bringRemote(ctx, dbs, name, db.Remote.Opening, throwOut)
+	accounts, err := a.bringRemote(ctx, dbs, name, db.Remote.Opening, db.Remote.Going, throwOut)
 	if err != nil {
 		return nil, err
 	}
 	done := *db.Remote
-	done.Unfinished, done.Opening = false, nil
+	done.Unfinished, done.Opening, done.Going = false, nil, nil
 	db.Remote = &done
 	dbs.Databases[name] = db
 	if err := a.saveDatabases(dbs); err != nil {
@@ -590,7 +644,7 @@ func (a *Agent) resetRemotePassword(ctx context.Context, req api.DBReset, p rpc.
 	}
 	password, next := newPassword(), *before
 	next.Hash, next.Passwords, next.Unfinished = nativeHash(password), next.Passwords+1, true
-	next.Opening = before.opening(&next, false, accounts)
+	next.Opening = before.opening(&next, false, accounts) // Going stays as it is
 	db.Remote = &next
 	dbs.Databases[name] = db
 	if err := a.saveDatabases(dbs); err != nil {
@@ -647,7 +701,7 @@ func (a *Agent) setRemote(ctx context.Context, req api.DBRemote, p rpc.Progress)
 	}
 	if req.Off { // this is noted also if MariaDB does not answer, and nobody comes in again once it does
 		p("Closing the database " + name + " for other addresses")
-		next.Opening = nil
+		next.Opening, next.Going = nil, nil
 		if err := note(); err != nil {
 			return none, err
 		}
@@ -671,10 +725,14 @@ func (a *Agent) setRemote(ctx context.Context, req api.DBRemote, p rpc.Progress)
 		return none, rpc.Failed("cannot ask MariaDB, so nothing was changed", err)
 	}
 	next.ReadOnly = req.ReadOnly
-	if err := a.needsNoRights(ctx, name, &next, accounts); err != nil {
+	var letsIn string
+	next.Opening = before.opening(&next, req.Opens, accounts)
+	if next.Going, letsIn = before.going(&next, req.Opens, accounts); letsIn != "" {
+		return none, rpc.Conflict(fmt.Sprintf("this would let in %s to the database %s, which somebody has locked on the server and nobody has confirmed, so nothing was changed; load the page again", letsIn, name))
+	}
+	if err := a.breaksNothing(ctx, name, &next, accounts); err != nil {
 		return none, err
 	}
-	next.Opening = before.opening(&next, req.Opens, accounts)
 	p("Letting in to the database " + name + " only the addresses that were asked for")
 	if err := note(); err != nil {
 		return none, err
@@ -682,29 +740,42 @@ func (a *Agent) setRemote(ctx context.Context, req api.DBRemote, p rpc.Progress)
 	if accounts, err = a.finishRemote(ctx, dbs, name, before.Unfinished); err != nil {
 		return none, rpc.Failed(fmt.Sprintf("MariaDB did not finish, so it is not certain who gets in to the database %s from other addresses. "+remoteGoesOn, name), err)
 	}
-	return none, a.keptOut(ctx, name, &next, accounts, req.Opens)
+	return none, keptOut(name, &next, accounts, req.Opens, p)
 }
 
 // remoteGoesOn says what becomes of something that was noted and not finished.
 const remoteGoesOn = "The panel goes on with it by itself in a few minutes"
 
-// needsNoRights refuses to let whoever comes in only read as long as something in the database needs the rights that go.
-func (a *Agent) needsNoRights(ctx context.Context, name string, next *remoteAccess, accounts []remoteAccount) error {
-	loses := func(account remoteAccount) bool { return next.ReadOnly && account.Writes && next.wants(account.Host) }
-	if !slices.ContainsFunc(accounts, loses) {
+// breaksNothing refuses what something in the database would not survive that was made from outside: that its account goes, because
+// it is in the way of somebody who comes in, or that whoever comes in only reads.
+func (a *Agent) breaksNothing(ctx context.Context, name string, next *remoteAccess, accounts []remoteAccount) error {
+	var going, loses []string
+	for _, account := range accounts {
+		if slices.Contains(next.Going, account.Host) && account.overlaps(next.hosts()) {
+			going = append(going, account.Host)
+		}
+		if next.ReadOnly && account.Writes {
+			loses = append(loses, account.Host)
+		}
+	}
+	if len(going)+len(loses) == 0 {
 		return nil
 	}
 	objects, err := a.remoteObjects(ctx, name)
 	if err != nil {
-		return rpc.Failed("it cannot be told whether something in the database needs the rights that would go, so nothing was changed", err)
+		return rpc.Failed("it cannot be told what in the database was made from outside, so nothing was changed", err)
 	}
-	objects = slices.DeleteFunc(objects, func(o remoteObject) bool {
-		return !slices.ContainsFunc(accounts, func(account remoteAccount) bool { return account.Host == o.Host && loses(account) })
-	})
-	if len(objects) == 0 {
-		return nil
+	of := func(hosts []string) string {
+		return objectNames(slices.DeleteFunc(slices.Clone(objects), func(o remoteObject) bool { return !slices.Contains(hosts, o.Host) }))
 	}
-	return rpc.Conflict(fmt.Sprintf("whoever comes in cannot be made to only read, because something in the database %s that was made from outside needs his rights: %s. Create that again as the user of the application first. Nothing was changed", name, objectNames(objects)))
+	const instead = "Delete that or create it again as the user of the application first, or turn off the access from other addresses. Nothing was changed"
+	if names := of(loses); names != "" {
+		return rpc.Conflict(fmt.Sprintf("whoever comes in cannot be made to only read, because something in the database %s that was made from outside needs the other rights: %s. %s", name, names, instead))
+	}
+	if names := of(going); names != "" {
+		return rpc.Conflict(fmt.Sprintf("something in the database %s was made from an address that would come in in another way now, and would stop working: %s. %s", name, names, instead))
+	}
+	return nil
 }
 
 // objectNames names some of them. Whoever comes in has chosen the names.
@@ -720,24 +791,20 @@ func objectNames(objects []remoteObject) string {
 	return strings.Join(names, ", ")
 }
 
-// keptOut is an error if somebody of whom that was confirmed does not come in, because something still belongs to an account
-// that MariaDB takes for him.
-func (a *Agent) keptOut(ctx context.Context, name string, r *remoteAccess, accounts []remoteAccount, opens bool) error {
-	out := r.out(accounts)
-	if !opens || len(out) == 0 {
-		return nil // what stays out was locked on the server, and the list says so
+// keptOut says who of those who are let in does not come in.
+func keptOut(name string, r *remoteAccess, accounts []remoteAccount, opens bool, p rpc.Progress) error {
+	var out []string
+	for _, network := range r.out(accounts) {
+		out = append(out, shortNetwork(network))
 	}
-	objects, err := a.remoteObjects(ctx, name)
-	if err != nil {
-		return rpc.Failed(fmt.Sprintf("%s does not come in to the database %s, all others do", shortNetwork(out[0]), name), err)
+	switch who := strings.Join(out, ", "); {
+	case len(out) == 0:
+	case opens:
+		return rpc.Conflict(fmt.Sprintf("these do not come in to the database %s, all others do: %s. Something was made from outside in the meantime; ask for it again to see what", name, who))
+	default:
+		p("Somebody has locked these on the server, so they do not come in to the database " + name + ": " + who)
 	}
-	objects = slices.DeleteFunc(objects, func(o remoteObject) bool {
-		return !slices.ContainsFunc(accounts, func(account remoteAccount) bool {
-			return account.Host == o.Host && account.Locked && slices.ContainsFunc(r.From, func(network netip.Prefix) bool { return takenFirst(o.Host, network) })
-		})
-	})
-	return rpc.Conflict(fmt.Sprintf("the others come in to the database %s, but %s does not: MariaDB takes him for a network whose access has ended, but to which something still belongs: %s. Create that again as the user of the application, or let in the whole network",
-		name, shortNetwork(out[0]), objectNames(objects)))
+	return nil
 }
 
 // remoteTimeout is for one database with all of its addresses. The caller may have changeLock.
