@@ -22,22 +22,19 @@ const (
 	fstab       = "/etc/fstab"
 
 	swapFile = "/swapfile"
-	swapLine = swapFile + " none swap nofail 0 0\n" // the server also starts without it
-	swapRoom = 6 << 30                              // on the disk with /, of which the file takes 2 GB
+	swapLine = "\n" + swapFile + " none swap nofail 0 0\n" // the server also starts without it
+	swapRoom = 6 << 30                                     // on the disk with /, of which the file takes 2 GB
 )
 
 func (s *Setup) machine(ctx context.Context) error {
+	// The server works without either, and the rest of the setup protects it.
 	if err := s.clock(ctx); err != nil {
-		return err
+		s.note("Warning: nothing sets the clock of this server: " + err.Error())
 	}
-	err := s.swap(ctx)
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if err != nil { // the server works without it
+	if err := s.swap(ctx); err != nil {
 		s.note("Warning: this server has no swap: " + err.Error())
 	}
-	return nil
+	return ctx.Err()
 }
 
 // clock turns on the program that sets the clock, and installs one if there is none. Whether it gets the time from the
@@ -94,9 +91,6 @@ func (s *Setup) swap(ctx context.Context) error {
 	}
 	if slices.ContainsFunc(strings.Split(string(table), "\n"), func(line string) bool { return strings.HasPrefix(line, swapFile+" ") }) {
 		return nil
-	}
-	if len(table) > 0 && table[len(table)-1] != '\n' {
-		table = append(table, '\n')
 	}
 	uid, gid := s.owner(0, 0)
 	return sysrun.WriteFile(s.at(fstab), append(table, swapLine...), 0o644, uid, gid)

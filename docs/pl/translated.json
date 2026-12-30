@@ -55,7 +55,7 @@
     "links": "programs.md#the-output ssh.md"
   },
   "notifications.md": {
-    "english": "ee9f6386da50ad704b1589d9bf6c68ded6678f41",
+    "english": "6530717297a714b3021e3c338aa1838da2f16659",
     "anchors": "notifications-by-mail setting-them-up from-a-script what-you-get if-the-server-is-down looking-testing-and-changing if-no-mail-comes what-is-in-a-mail",
     "links": "backups.md#when-a-backup-fails recovery.md#after-a-recovery status.md#an-account-that-may-only-look status.md#the-whole-server"
   },

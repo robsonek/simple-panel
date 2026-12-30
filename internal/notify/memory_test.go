@@ -3,6 +3,7 @@ package notify
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -248,12 +249,18 @@ func TestReminders(t *testing.T) {
 	if got := next(w, with(dbDown, old, missing)); !strings.HasPrefix(got, "240 Still urgent after ") {
 		t.Errorf("after another mail: %q", got)
 	}
-	// What nobody can find out is no better because of that.
-	unknown := with()
-	unknown.Unknown = []status.Missing{{What: "all", Keys: []string{"service-down", "php-old", "site-missing"}}}
-	if got := next(w, unknown); !strings.HasPrefix(got, "240 Perhaps still urgent after ") || !strings.HasSuffix(got, ": service-down mariadb, and 2 more") {
-		t.Errorf("not known: %q", got)
+	// What nobody can look at, such as a program of a site that is turned off, brings no mail, and is in those that come.
+	skipped := with(old)
+	skipped.Skipped = []status.Missing{{What: "all", Keys: []string{"service-down", "site-missing"}}}
+	if got := next(w, skipped); !strings.HasPrefix(got, "1430 Still there after ") || !strings.HasSuffix(got, ": php-old shop.test") || len(w.last.Unknown) != 2 {
+		t.Errorf("not known: %q, %+v", got, w.last.Unknown)
 	}
+	// If the agent is silent, nothing else is known, and that itself is urgent.
+	silent := with(problem("agent-stopped", status.Danger, ""))
+	silent.Unknown = []status.Missing{{What: status.Everything, Keys: slices.Collect(maps.Keys(status.Keys))}}
+	wants(w, silent, "10 Urgent: agent-stopped")
+	wants(w, silent, "240 Still urgent after 4 hours: agent-stopped")
+	wants(w, with(dbDown, old, missing), "20 Solved: agent-stopped. Still urgent: 2")
 	// Of three, one is over, and then all.
 	wants(w, with(dbDown, old), "20 Solved: site-missing shop.test. Still urgent: 1")
 	wants(w, with(old), "20 Solved: service-down mariadb")
@@ -471,7 +478,7 @@ func TestAttemptsAfterErrors(t *testing.T) {
 			at = append(at, i)
 		}
 	}
-	if want := []int{0, 1, 3, 7, 14, 26, 38, 50}; !slices.Equal(at, want) {
+	if want := []int{0, 1, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39, 42, 45, 48, 51, 54, 57}; !slices.Equal(at, want) {
 		t.Errorf("attempts at the looks %v, want %v", at, want)
 	}
 	if f := w.m.Failing; f == nil || f.For < FailingFor || f.Reason != "no" {

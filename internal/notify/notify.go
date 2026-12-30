@@ -205,7 +205,7 @@ const (
 	checkAfter = 24 * time.Hour
 
 	// longestWait is the most between two attempts after errors.
-	longestWait = time.Hour
+	longestWait = 14 * time.Minute
 	firstWait   = 4 * time.Minute
 
 	// FailingFor is how long nothing could be sent until the panel warns of it, and SilentFor how long nobody looked.

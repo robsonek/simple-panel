@@ -278,10 +278,10 @@ func (m *Memory) next(r status.Report, elapsed time.Duration, now time.Time) (n 
 	return n, due, !due && (m.Idle >= checkAfter || m.Failing != nil)
 }
 
-// reminds reports whether it is time to say once more what is still there, or could be.
+// reminds reports whether it is time to say once more what is still there. What nobody can tell brings no mail by itself:
+// nobody would ever find out about a site that is turned off. An agent that is silent is a problem of its own.
 func (m *Memory) reminds(n news) bool {
-	still := slices.Concat(n.Still, n.Unknown)
-	return len(still) > 0 && m.Quiet >= remindAll || slices.ContainsFunc(still, isUrgent) && m.Quiet >= remindUrgent
+	return len(n.Still) > 0 && m.Quiet >= remindAll || slices.ContainsFunc(n.Still, isUrgent) && m.Quiet >= remindUrgent
 }
 
 func isUrgent(e Entry) bool { return e.Urgent }

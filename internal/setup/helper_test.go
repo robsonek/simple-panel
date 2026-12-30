@@ -512,6 +512,9 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		}
 		h.ntp = "yes"
 	case mkswap:
+		if h.optional(swapFile) != "" {
+			return exit(1, "", "cannot create it: File exists")
+		}
 		h.write(swapFile, "swap")
 	case swapon:
 		h.write("/proc/swaps", h.read("/proc/swaps")+swapFile+" file 2097148 0 -2\n")

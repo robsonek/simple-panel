@@ -35,7 +35,7 @@ A mail names what is new, mostly in the same words as the dashboard, with the co
 - **Warnings come after half an hour.** On the dashboard, these are below **Can wait**, such as an update for which the server has to be restarted.
 - **What is over comes after a quarter of an hour** without the problem.
 - **A problem that stays comes once,** and once more if it gets worse. Each mail also lists what is still there, and since when.
-- **Reminders:** if the last mail is four hours old and something urgent is still there, another one comes, and after a day also for everything else.
+- **Reminders:** if the last mail is four hours old and something urgent is still there, another one comes, and after a day also for everything else. What nobody can look at brings no reminder, such as a program of a site that is turned off by now.
 - **Nothing waits for another mail.** The server looks every five minutes, and whatever is due then is in one mail. There is no limit on how many come. What was over and comes back is told again, each time.
 - **What ends sooner than that,** such as an outage of a minute, is in no mail.
 - **A mail names 50 things of each kind at most,** the urgent ones first, and says how many more there are. The dashboard has them all.
@@ -67,7 +67,7 @@ If you enter another address, the first mail to it names everything that is ther
 
 ## If no mail comes
 
-Once nothing could be sent for a quarter of an hour, the dashboard warns of it and says what the mail server has answered. The server tries again by itself: at first after five minutes, then less and less often, and in the end every hour. Without any mail for a day it signs in at the mail server and leaves again, so you learn of a password that was changed before you need a mail.
+Once nothing could be sent for a quarter of an hour, the dashboard warns of it and says what the mail server has answered. The server tries again by itself: at first after five minutes, then after ten, and then every quarter of an hour. Without any mail for a day it signs in at the mail server and leaves again, so you learn of a password that was changed before you need a mail.
 
 | What it says | What helps |
 |---|---|

@@ -155,7 +155,7 @@ func CommandFor(key, command string) string {
 // there, so that no two have the same subject: many mail programs would show them as one.
 func subjectOf(n news, name string) string {
 	what, list, urgent := "Solved: ", n.Gone, 0
-	for _, e := range append(slices.Clone(n.Still), n.Unknown...) {
+	for _, e := range n.Still {
 		if e.Urgent {
 			urgent++
 		}
@@ -167,10 +167,12 @@ func subjectOf(n news, name string) string {
 			what = "Urgent: "
 		}
 	case len(n.Gone) > 0:
-	case len(n.Still) > 0 && (n.Still[0].Urgent || urgent == 0):
-		what, list, urgent = "Still "+wrong(n.Still[0])+after(n.Still[0], n.at)+": ", append(slices.Clone(n.Still), n.Unknown...), 0
 	default:
-		what, list, urgent = "Perhaps still "+wrong(n.Unknown[0])+after(n.Unknown[0], n.at)+": ", append(slices.Clone(n.Unknown), n.Still...), 0
+		what, list, urgent = "Still there", n.Still, 0
+		if list[0].Urgent {
+			what = "Still urgent"
+		}
+		what += after(list[0], n.at) + ": "
 	}
 	more := ""
 	if left := len(list) - 1; left > 0 {
@@ -181,13 +183,6 @@ func subjectOf(n news, name string) string {
 	}
 	head := bracketed(name) + what
 	return head + Cut(list[0].title(), mostSubject-len([]rune(head+more))) + more
-}
-
-func wrong(e Entry) string {
-	if e.Urgent {
-		return "urgent"
-	}
-	return "there"
 }
 
 // after says how long something has been there.
@@ -246,6 +241,7 @@ func testText(name string) (subject, text string) {
 	return bracketed(name) + "Test of the notifications",
 		"This server can send you mails: " + name + "\n\n" +
 			"You get one when something needs you, and one when that is over. What there is already comes within half an hour, in one mail.\n\n" +
+			"While something is still there, another one reminds you: after four hours without a mail if it is urgent, and otherwise after a day.\n\n" +
 			"If the whole server is down, no mail comes. To notice that, have another computer look at it.\n\n" +
 			"To end these mails, run on the server: sudo simple-panel notify off\n"
 }

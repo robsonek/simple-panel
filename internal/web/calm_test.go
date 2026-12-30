@@ -148,7 +148,7 @@ var doubts = map[reflect.Type]map[string][]doubt{
 		"Instead": {inPHP(func(s *api.ServiceState) { s.State, s.Instead = api.ServiceMissing, "x" }, "Replaced by x")},
 	},
 	reflect.TypeFor[api.ServerSettings](): {
-		"ClockSynced": {inSettings(func(s *api.ServerSettings) { s.ClockSynced = false }, "The clock of this server is not synchronized")},
+		"ClockSynced": {{func(p *serverPanel) { p.settings.ClockSynced = false }, stays, "The clock of this server is not synchronized"}},
 		"ClockKnown":  {inSettings(func(s *api.ServerSettings) { s.ClockKnown = false }, "could not be checked: whether the clock is right")},
 		"ClockSoon":   {inSettings(func(s *api.ServerSettings) { s.ClockKnown, s.ClockSoon = false, true }, "it takes some minutes until the clock is set")},
 		"Zone":        noDoubt("the section State says it"),
