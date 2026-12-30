@@ -13,7 +13,7 @@
   "nothing_counted": "Panel bu diskte bulunan hiçbir şeyi saymıyor. [En çok yeri neyin kapladığının nasıl bulunacağını](find) okuyun.",
   "more_grown": {"one": "ve {n} tane daha", "other": "ve {n} tane daha"},
   "disable": "Bir sitenin neden büyüdüğünü kimse bilmiyorsa biri öğrenene kadar siteyi Ayarlar sekmesinden devre dışı bırakın. O zaman ziyaretçileri hata görür, dosyaları kalır ve programları sona erer.",
-  "open": "Her şeyin büyüyüp büyümediği henüz bilinmiyor. Şu anda sayılıyor; bu genellikle birkaç saat sürer.",
+  "open": "Bazı şeylerin büyüyüp büyümediği henüz bilinmiyor. Şu anda sayılıyor; bu genellikle birkaç saat sürer.",
   "unsure": "Tamamı sayılmadığı için büyüyüp büyümediğini kimse söyleyemez: {names}.",
   "unsure_and_more": {"one": "Tamamı sayılmadığı için büyüyüp büyümediğini kimse söyleyemez: {names} ve {n} tane daha.", "other": "Tamamı sayılmadığı için büyüyüp büyümediğini kimse söyleyemez: {names} ve {n} tane daha."},
   "backups_at_once": "Hemen yer açmak için yedekleri bu sunucuda daha kısa süre saklayın: Komut [Yedekler](backups) sayfasında. Silinen yedekler kalıcı olarak gider; bu yüzden önce diski neyin doldurduğunu bulun.",

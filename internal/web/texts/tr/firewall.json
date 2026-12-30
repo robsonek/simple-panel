@@ -4,7 +4,7 @@
   "no_firewall_do": "Panelin kullandığı güvenlik duvarını şu komut kurar ve açar:",
   "is_off": "**Güvenlik duvarı kapalı.** Aşağıdaki kurallar ne derse desin, bu sunucunun her portuna ulaşılabilir.",
   "is_off_do": "Şu komut açar:",
-  "no_policy": "**Güvenlik duvarı, hiçbir kuralın kapsamadığı her bağlantıya izin veriyor.** Bu, aşağıdaki kuralların yalnızca bazılarına açtığı portlar için de geçerli.",
+  "no_policy": "**Güvenlik duvarı, hiçbir kuralın kapsamadığı her bağlantıya izin veriyor.** Bu, aşağıdaki kuralların yalnızca bazı kişilere açtığı portlar için de geçerli.",
   "no_policy_do": "Şu komut sunucuya gerekenleri açar ve ufw’nin hiçbir kuralın izin vermediği her şeyi reddetmesini sağlar:",
   "unknown": "{problem} Bu yüzden güvenlik duvarının neye izin verdiği bilinmiyor.",
   "waits": "Kuralların son değişikliği henüz sunucuda değil.",
@@ -34,8 +34,8 @@
     "other": "Panelin {n} kuralı [listenizde yok](extra)."
   },
   "doubt_fixed": {
-    "one": "[Sunucunun portlarından](fixed) {n} tanesi tamamen açık değil.",
-    "other": "[Sunucunun portlarından](fixed) {n} tanesi tamamen açık değil."
+    "one": "[Sunucunun portlarından](fixed) {n} tanesi beklendiği gibi açık değil.",
+    "other": "[Sunucunun portlarından](fixed) {n} tanesi beklendiği gibi açık değil."
   },
   "doubt_no_fixed": "Sunucunun kendisine hangi portların gerektiği bilinmiyor.",
   "doubt_left": "SSH’nin [eski bir portu](fixed) hâlâ açık.",
@@ -170,7 +170,7 @@
   "stays_by_rule": "Başka bir kural nedeniyle port, bu kuralın kapsadığı kişilere açık kalır: {rules}.",
   "stays_off": "Güvenlik duvarı kapalı; bu yüzden kurallar ne derse desin, herkes porta ulaşmaya devam eder. Güvenlik duvarı yeniden açıldığında bu kural artık olmaz.",
   "stays_changed": "Biri bu kuralı sunucuda, kimseye izin vermeyecek şekilde değiştirmiş. Kural orada kalır, dolayısıyla kimin girebileceği değişmez.",
-  "stays_waiting": "Bu kuralı sunucuya getiren değişiklik hâlâ bekliyor. Bu işlem kuralı yeniden kaldırır.",
+  "stays_waiting": "Bu kuralı sunucuya getirecek değişiklik hâlâ bekliyor. Bu işlem, eklenecek olan kuralı geri alır.",
   "stays_closed": "Başka bir kural, bu kuralın kapsadığı kişilere portu zaten kapalı tutuyor: {rule}.",
   "stays_same": "ufw kurallarından anlaşıldığı kadarıyla bu, kimin girebileceğini değiştirmez.",
   "open_to_others": "Başkalarına açık",
@@ -178,10 +178,10 @@
   "changed_to_close": "Biri bu kuralı sunucuda, portu kapatacak şekilde değiştirmiş. Sonraki değişiklik portu yeniden açar.",
   "changed_to_limit": "Biri sunucuda ne sıklıkla bağlanılabileceğini sınırlamış. Sonraki değişiklik bu sınırı kaldırır.",
   "others_too": "Başka bir kural nedeniyle başkaları da giriyor: {rules}",
-  "others_perhaps": "Başka bir kural nedeniyle başkaları da girebilir: {rules}",
+  "others_perhaps": "Başka bir kural nedeniyle başkaları da giriyor olabilir: {rules}",
   "ask_not_for": "Ancak başka bir kuralın engelledikleri dışarıda kalır: {rules}.",
   "extra_closes": "Biri bu kuralı sunucuda, kimseye izin vermeyecek şekilde değiştirmiş. Panel ona dokunmuyor.",
-  "open_without_rule": "Hiçbir kural bu portu herkese açmıyor. Güvenlik duvarı, hiçbir kuralın kapsamadığı bağlantıları kapatsaydı herkes giremezdi: `sudo simple-panel setup` komutu önce bu portu açar.",
+  "open_without_rule": "Hiçbir kural bu portu herkese açmıyor. Güvenlik duvarı, hiçbir kuralın kapsamadığı bağlantıları kapatsaydı bazıları giremezdi: `sudo simple-panel setup` komutu önce bu portu açar.",
   "waits_closes": "Şunları kaldırır: {ports}.",
   "ask_fixed_against": "Portu bu sunucunun kendisi kullanıyor ({purpose}), ancak bundan sonra başka bir kural birilerini dışarıda tutabilir: {rules}.",
   "ask_slower": "Başka bir kural ne sıklıkla bağlanılabileceğini sınırladığı için bazıları bundan sonra daha seyrek girebilir: {rules}.",

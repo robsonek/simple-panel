@@ -30,7 +30,7 @@
   "running_send_again": "Bu site şu anda geri yükleniyor, bu yüzden hiçbir şey yapılmadı. Bitince formu yeniden gönderin.",
   "running_load_again": "Bu site şu anda geri yükleniyor, bu yüzden hiçbir şey yapılmadı. Bitince bu sayfayı yeniden yükleyin.",
   "name_taken": "{name} adı zaten {site} sitesine ait. Hiçbir şey geri yüklenmedi.",
-  "name_given_up": "{name} adı, onu bu siteden alan bir değişiklik başarılı olana kadar {site} sitesine ait kalır. Hiçbir şey geri yüklenmedi.",
+  "name_given_up": "{name} adı hâlâ {site} sitesine ait; adı o siteden alan bir değişiklik başarılı olana kadar da öyle kalır. Hiçbir şey geri yüklenmedi.",
   "name_being_restored": "{name} sitesi bir yedekten geri yükleniyor; bu bitene kadar başka hiçbir site bu adı alamaz. Hiçbir şey geri yüklenmedi.",
 
   "ask": "{site} sitesi şu yedekten geri getirilecek: {backup}.",
@@ -40,7 +40,7 @@
   "ask_gets_in": "**Yeniden girebilecekler:** o zamanki SSH anahtarlarından birine sahip olan herkes, o günden sonra anahtar silinmiş olsa bile.",
   "ask_in_the_way_if": "**Ağı kapalıydıysa engel var:** {why} O zaman, bu onarılana kadar geri yükleme başarısız olur.",
   "ask_in_the_way": "**Engel var:** {why} Bu onarılana kadar geri yükleme başarısız olur.",
-  "ask_network_unknown": "**Bilinmiyor:** sitenin geri geldiğinde ağda nerelere erişeceği. {why} Ağı kapalıydıysa istisnaları yeniden geçerli olur; 3000 portu veya 10.0.0.5 bugün burada başka bir şey olsa bile. Ağı açıktıysa bu sunucudaki ve sunucunun özel ağlarındaki her şeye yeniden erişir. Siteyi geri getirirseniz sonra Ağ sekmesine bakın. Site ters proxy ise arkasındaki uygulama yine o zamanki uygulama olur. Bu uygulama sitenin parçası değildir ve burada hiçbir şey onu kısıtlamaz.",
+  "ask_network_unknown": "**Bilinmiyor:** sitenin geri geldiğinde ağda nerelere erişeceği. {why} Ağı kapalıydıysa istisnaları yeniden geçerli olur; 3000 portu veya 10.0.0.5 bugün burada başka bir şey olsa bile. Ağı açıktıysa bu sunucudaki ve sunucunun özel ağlarındaki her şeye yeniden erişir. Siteyi geri getirirseniz sonra Ağ sekmesine bakın. Site o zaman ters proxy idiyse arkasındaki uygulama yine o zamanki uygulama olur. Bu uygulama sitenin parçası değildir ve burada hiçbir şey onu kısıtlamaz.",
   "not_read_in_time": "Yedek zamanında okunamadı.",
   "ask_requests_again": "Siteye gelen istekler yeniden oraya gider.",
   "ask_open": "**Ağda erişebilecekleri:** bu sunucudaki ve sunucunun özel ağlarındaki her şey. Ağı o zaman açıktı.",

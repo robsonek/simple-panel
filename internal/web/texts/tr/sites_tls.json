@@ -40,7 +40,7 @@
   "until": "Geçerlilik sonu",
   "fingerprint": "SHA-256",
   "to_https": "http kullanan ziyaretçiler https adresine yönlendirilir.",
-  "http_too": "Ziyaretçiler hem http hem https kullanabilir. Ancak güvenilir bir sertifika her adı kapsadığında http adresinden https adresine yönlendirilirler.",
+  "http_too": "Ziyaretçiler hem http hem https kullanabilir. http adresinden https adresine ancak güvenilir bir sertifika her adı kapsadıktan sonra yönlendirilirler.",
   "disabled": "Site devre dışı, bu yüzden her isteği 503 durumuyla yanıtlar.",
 
   "lets_encrypt": "Let's Encrypt",
@@ -62,7 +62,7 @@
   "only_here": "Henüz sunucuda değil",
   "server_differs": "{mode}. Sunucuda hâlâ: {other}",
   "change": "Değiştir",
-  "unstored": "Sunucu yüklediğiniz sertifikayı kullanıyor. Sitenin ayarlarında ise başka bir şey yazıyor; bu yüzden sonraki değişikliği önceki sertifikayı geri getirir. Kendi sertifikanızı korumak için kaydedin.",
+  "unstored": "Sunucu yüklediğiniz sertifikayı kullanıyor. Sitenin ayarlarında ise başka bir şey yazıyor; bu yüzden sitedeki bir sonraki değişiklik önceki sertifikayı geri getirir. Kendi sertifikanızı korumak için kaydedin.",
   "own": "Kendi sertifikanız",
   "lets_encrypt_hint": "Ücretsizdir ve tüm tarayıcılar ona güvenir. Panel, DNS kaydı bu sunucuyu gösteren tüm adlar için sertifikayı kendiliğinden talep eder ve yeniler.",
   "own_hint": "Aşağıdan yüklediğiniz ve süresi dolmadan yeniden yükleyeceğiniz bir sertifika.",

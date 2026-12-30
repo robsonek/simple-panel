@@ -46,7 +46,7 @@
   "name_let_go": "{site} sitesinin süren bir işlemi yoksa o sitenin ayarlarını yeniden uygulayın. Bu başarılı olunca bu sayfayı yeniden yükleyin.",
   "name_wait": "Bu bitince bu sayfayı yeniden yükleyin.",
   "name_taken": "{name} adı zaten {site} sitesine ait",
-  "name_given_up": "{name} adı, onu bu siteden alan bir değişiklik başarılı olana kadar {site} sitesine ait kalır",
+  "name_given_up": "{name} adı hâlâ {site} sitesine ait; adı o siteden alan bir değişiklik başarılı olana kadar da öyle kalır",
   "name_being_restored": "{name} sitesi bir yedekten geri yükleniyor; bu bitene kadar başka hiçbir site bu adı alamaz",
 
   "by_hand": "Biri bu sitenin dosyalarını sunucuda elle değiştirmiş.",

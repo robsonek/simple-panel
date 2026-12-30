@@ -58,7 +58,7 @@
   "load_before": "son 15 dakikada {load}",
   "disk_used": "{percent} dolu, toplam {total}",
   "firewall": "Güvenlik duvarı",
-  "firewall_look": "{state}, ancak [her şey olağan değil](firewall)",
+  "firewall_look": "{state}, ancak [bazı şeyler olağan değil](firewall)",
   "pending": {"one": "{n} bekliyor", "other": "{n} bekliyor"},
   "last_backup": "Son yedek",
   "no_backups": "Yedek alınmıyor",

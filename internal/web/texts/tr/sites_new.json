@@ -35,7 +35,7 @@
   "ask_not_closable": "{why} Bu onarılana kadar site devralınamaz.",
   "ask_open": "Bu yüzden {site} sitesinin ağı açık: Site ve siteye sızan biri, bu sunucudaki ve sunucunun özel ağlarındaki her şeye erişir; parolalarını atlayarak diğer sitelerin arkasındaki uygulamalara da.",
   "ask_open_also": "Bu yüzden {site} sitesinin ağı, önceden kapalıysa bile o zaman açık olur: Site ve siteye sızan biri, bu sunucudaki ve sunucunun özel ağlarındaki her şeye erişir; parolalarını atlayarak diğer sitelerin arkasındaki uygulamalara da.",
-  "ask_network_not_known": "Şu anda ağda nerelere eriştiği bilinmiyor. Ağı o zaman kapalı olur: Veritabanları ve web siteleri dışında bu sunucuda veya özel bir ağda neye ihtiyacı varsa ona Ağ sekmesinden izin verirsiniz.",
+  "ask_network_not_known": "Şu anda ağda nerelere eriştiği bilinmiyor. Ağı bundan sonra kapalı olur: Veritabanları ve web siteleri dışında bu sunucuda veya özel bir ağda neye ihtiyacı varsa ona Ağ sekmesinden izin verirsiniz.",
   "ask_closed": "Sitenin ağı kapalı.",
   "network_closed": "ağı {network}.",
   "network_open": "ağı {network}; site ve siteye sızan biri, bu sunucudaki ve sunucunun özel ağlarındaki her şeye erişir, parolalarını atlayarak diğer sitelerin arkasındaki uygulamalara da. Ağı sonradan Ağ sekmesinden kapatabilirsiniz."

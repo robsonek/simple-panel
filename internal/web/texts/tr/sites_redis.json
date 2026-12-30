@@ -53,8 +53,8 @@
   "unlisted": "Panel bunu tanımıyor; örneğin panel yeniden kurulduğu için. Burada değiştirmek için devralın. Verileri kalır.",
 
   "down": "{name} adlı Redis çalışmıyor",
-  "down_text": "Bu böyle olduğu sürece sitenin onda sakladıkları eksiktir ve sayfaları hata gösterebilir.",
-  "down_why": "Bu böyle olduğu sürece sitenin onda sakladıkları eksiktir ve sayfaları hata gösterebilir. {reason}",
+  "down_text": "Bu durum sürdükçe sitenin onda sakladığı veriler kullanılamaz ve sayfaları hata gösterebilir.",
+  "down_why": "Bu durum sürdükçe sitenin onda sakladığı veriler kullanılamaz ve sayfaları hata gösterebilir. {reason}",
   "full": "{name} adlı Redis dolu ve yeni veri kabul etmiyor",
   "full_text": "Sitenin, kuyruğa iş ekleyen veya oturum kullanan sayfaları hata gösterir. Daha fazla bellek verin ya da içindekilerden hangilerine artık gerek olmadığına bakın.",
   "full_why": "Sitenin, kuyruğa iş ekleyen veya oturum kullanan sayfaları hata gösterir. Daha fazla bellek verin ya da içindekilerden hangilerine artık gerek olmadığına bakın. {reason}",

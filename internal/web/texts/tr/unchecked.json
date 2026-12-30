@@ -4,7 +4,7 @@
   "not_told": "Sunucu aracısı bildirmedi.",
 
   "disks": "diskler",
-  "disk_with": "{paths} dizininin bulunduğu disk",
+  "disk_with": "disk ({paths})",
   "how_full": "disklerin şu anda ne kadar dolu olduğu",
   "on_disks": "disklerde ne olduğu",
   "usage": "sitelerin disklerde ne kadar yer kapladığı",
@@ -75,6 +75,6 @@
   "ssh_of_sites": "sitelere SSH üzerinden ulaşılıp ulaşılamadığı",
   "ssh_no_agent": "SSH durumu bilinmiyor: Sunucu aracısı yanıt vermediği için panel, SSH’nin parola kabul edip etmediğini söyleyemez.",
   "ssh_broken": "SSH durumu bilinmiyor: SSH sunucusu yapılandırmasını okuyamıyor. Öncekiyle çalışmaya devam ediyor, ancak bir daha başlayamaz; bu yüzden yeniden başlatmadan sonra kimse bağlanamaz. Nedenini görmek için root olarak şunu çalıştırın: `sshd -t`",
-  "ssh_unclear": "Panel, SSH’nin bazı kişilere parolayla veya root olarak izin verip vermediğini söyleyemiyor: SSH sunucusunun tüm dosyalarını okuyamadı ya da sunucunun bu dosyaları okuyup okumadığını bulamadı. Nedeni sunucu aracısının günlüğünde yazar.",
+  "ssh_unclear": "Panel, SSH’nin bazı kişilerin parolayla veya root olarak girmesine izin verip vermediğini söyleyemiyor: SSH sunucusunun tüm dosyalarını okuyamadı ya da sunucunun bu dosyaları okuyup okumadığını öğrenemedi. Nedeni sunucu aracısının günlüğünde yazar.",
   "ssh_shut_out": "Panel, sitelere SSH üzerinden ulaşılıp ulaşılamadığını söyleyemiyor. Nedeni sunucu aracısının günlüğünde yazar."
 }

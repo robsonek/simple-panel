@@ -34,7 +34,7 @@
   "like_a_network": "192.0.2.7, 192.0.2.0/24 veya 2001:db8::/32 gibi bir adres veya ağ girin",
   "as_ipv4": "IPv4 adresi olarak yazın",
   "no_network": "bu bir ağ değil",
-  "php_versions": "desteklenen sürümler 7.4 ile 8.0 - 8.6 arasıdır",
+  "php_versions": "7.4 sürümü ile 8.0’dan 8.6’ya kadar olan sürümler desteklenir",
   "port_number": "1 ile 65535 arasında bir sayı girin",
   "begin_with_http": "http:// veya https:// ile başlayın",
   "host_only": "yol olmadan yalnızca ana makine ve port girin",
@@ -98,5 +98,5 @@
   "itself": "{network} bu sunucunun kendisidir: Bunun yerine bu sunucunun bir portuna izin verin.",
   "metadata": "{network} için izin verilemez: Bulut hizmetleri sunucunun gizli bilgilerini böyle adreslerden dağıtır.",
   "azure": "{address} için izin verilemez: Azure bu sunucuya ne yapacağını oradan bildirir. Bir site bu adreste yalnızca ad sunucusuna erişir.",
-  "not_private": "{network} özel bir ağın içinde değil; örneğin 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 veya fc00::/7. İnternette olan her şeye bir site istisna olmadan erişir."
+  "not_private": "{network} özel bir ağın içinde değil. Özel ağlar örneğin şunlardır: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 ve fc00::/7. İnternette olan her şeye bir site istisna gerekmeden erişir."
 }

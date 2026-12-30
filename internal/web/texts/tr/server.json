@@ -4,7 +4,7 @@
   "not_known_yet": "Henüz bilinmiyor",
 
   "what_to_do": "Ne yapmalı",
-  "nginx_goes_on": "Siteler, nginx’in sonraki başlangıcına kadar çalışmaya devam eder. Ondan sonra kimse sitelere ve bu panele ulaşamaz.",
+  "nginx_goes_on": "Siteler, nginx yeniden başlayana kadar çalışmaya devam eder. Ondan sonra kimse sitelere ve bu panele ulaşamaz.",
   "correct_first": "Önce dosyalarındaki hatayı düzeltin: Bundan önce başlayamaz.",
   "half_installed": "Bunlara ihtiyaç duyan her şey çalışmayabilir: {names}.",
   "versions_differ": "Yarıda kesilen bir kurulum tamamlanana kadar başka hiçbir şey kurulamaz, güvenlik güncellemeleri bile.",
@@ -22,7 +22,7 @@
 
   "recommendations": "Öneriler",
   "none_right_now": "Şu anda yok.",
-  "not_all_checked": "Şimdilik yok, ancak her şey kontrol edilemedi.",
+  "not_all_checked": "Şimdilik yok, ancak bazı şeyler kontrol edilemedi.",
   "hide": "Gizle",
   "show_again": "Yeniden göster",
   "hidden_advice": {"one": "{n} gizli öneri", "other": "{n} gizli öneri"},

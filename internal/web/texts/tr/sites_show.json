@@ -13,7 +13,7 @@
   "not_certain": "Kesin değil",
   "under_way": "Henüz her şey hazır değil",
   "off": "Devre dışı",
-  "not_all_told": "Her şey zamanında bildirilmedi",
+  "not_all_told": "Bazı bilgiler zamanında gelmedi",
   "broken_tabs": "Şunlarda bir sorun var: {tabs}.",
   "look_at": "Şunlara bakın: {tabs}.",
   "not_known_tabs": "Bilinmeyenler: {tabs}.",

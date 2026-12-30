@@ -46,7 +46,7 @@
   "none_succeeded": "henüz başarılı yedek yok",
   "not_saved_yet": {"one": "Oluşturulduğundan veya geri getirildiğinden beri orada yedeği kaydedilmedi: {names}.", "other": "Oluşturulduklarından veya geri getirildiklerinden beri orada yedekleri kaydedilmedi: {names}."},
   "new_one_runs": "Şu anda her şey yeniden yedekleniyor.",
-  "new_one_soon": "Her şeyin yeni bir yedeği bir saat içinde alınmaya başlanacak.",
+  "new_one_soon": "Her şeyin yeni bir yedeklemesi bir saat içinde başlayacak.",
   "was_cut_off": "Her şeyin {time} tarihinde başlayan yedeklemesi, örneğin sunucu yeniden başlatıldığı için yarıda kesildi.",
   "cut_off_not_known": "Her şeyin son yedeklemesinin yarıda kesilip kesilmediği bilinmiyor. Nedeni sunucu aracısının günlüğünde yazar.",
   "overdue_not_known": "Burada her şeyin yedeklenmesi henüz hiç tamamlanmadı. Sunucu ne zamandan beri çalıştığını bildirmediği için bir yedeğin gecikip gecikmediği bilinmiyor.",
@@ -95,7 +95,7 @@
   "site_earlier": "Orada {time} tarihli daha eski bir yedeği var.",
   "site_last": "Oradaki son yedeği {time} tarihli.",
   "site_last_but": "Oradaki son yedeği {time} tarihli; geri kalan her şey bu yedekte var.",
-  "failed_there": {"one": "{place}: {n} site başarısız", "other": "{place}: {n} site başarısız"},
+  "failed_there": {"one": "{place}: {n} sitenin yedeği başarısız", "other": "{place}: {n} sitenin yedeği başarısız"},
   "open": "Aç",
 
   "not_here": "Bu sunucuda olmayanlar",

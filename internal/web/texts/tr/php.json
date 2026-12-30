@@ -75,5 +75,5 @@
   "pdf_unknown": "Bu sunucuda Ghostscript olup olmadığı bilinmiyor. Varsa ImageMagick, ziyaretçilerin yüklediği PDF dosyaları için onu çalıştırır; bu da geçmişinde güvenlik açıkları olan bir program daha demektir.",
   "reads_pdf": "Bu sunucuda Ghostscript kurulu ve ImageMagick, ziyaretçilerin yüklediği PDF dosyaları için onu çalıştırır. Bu, geçmişinde güvenlik açıkları olan bir program daha demektir. Başka hiçbir şeyin ona ihtiyacı yoksa sunucudan kaldırın: `sudo apt remove ghostscript`",
   "no_pdf": "Burada PDF dosyalarını okuyamaz, çünkü bunun için Ghostscript gerekir; o da geçmişinde güvenlik açıkları olan bir program daha demektir.",
-  "maybe_update": "Bu sürüm için bekleyen bir güncelleme varsa o da kurulabilir."
+  "maybe_update": "Bu sürüm için bekleyen bir güncelleme varsa bu sırada o da kurulabilir."
 }

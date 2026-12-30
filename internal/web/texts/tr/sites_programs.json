@@ -74,7 +74,7 @@
   "with_code_126": "{code} çıkış koduyla (çalıştırılabilir değil)",
   "with_code_127": "{code} çıkış koduyla (komut bulunamadı)",
 
-  "why_not_known": "Süreci var, ancak çalışıp çalışmadığı veya sitenin onu duraklatıp duraklatmadığı anlaşılamıyor. Böyle kalırsa yeniden başlatın.",
+  "why_not_known": "Süreci var, ancak çalıştığı mı yoksa sitenin onu duraklattığı mı anlaşılamıyor. Böyle kalırsa yeniden başlatın.",
   "asked_to_end": "Sonlanması istendi; önce elindeki işi bitirebilir.",
   "rest_cut_off": "O zamana kadar bitmeyen iş yarıda kesilir.",
   "rest_unknown": "Geri kalanın ne zaman yarıda kesileceği şu anda bilinmiyor.",
@@ -160,7 +160,7 @@
   "ask_start_again": "{site} sitesinin {name} programı yeniden başlatılacak.",
   "ask_from_then_on": "Bundan sonra:",
   "ask_until_now": "Şimdiye kadar:",
-  "ask_present": "Şu anda çalışan, önce elindeki işi bitirebilir. Süresi içinde bitmeyen iş yarıda kesilir.",
+  "ask_present": "Şu anda çalışan program önce elindeki işi bitirebilir. Süresi içinde bitmeyen iş yarıda kesilir.",
   "ask_paused": "Program “simple-panel program stop” komutuyla duraklatılmış. Bu yüzden ancak site duraklatmayı sona erdirince veya biri onu buradan yeniden başlatınca başlar.",
   "ask_restart": "{site} sitesinin {name} programı yeniden başlatılacak.",
   "ask_work": {
@@ -171,7 +171,7 @@
   "ask_ends_pause": "Program “simple-panel program stop” komutuyla duraklatılmış; bunu belki de hâlâ süren bir dağıtım yaptı. Bu işlem duraklatmayı sona erdirir.",
   "ask_ends_pausing": {"one": "Program “simple-panel program stop” komutuyla duraklatılıyor; bunu belki de hâlâ süren bir dağıtım yapıyor. Bu işlem duraklatmayı sona erdirir. Elindeki iş için şimdiye kadar süre sınırı yoktu, bundan sonra {n} dakikası var: O zamana kadar bitmeyen iş yarıda kesilir.", "other": "Program “simple-panel program stop” komutuyla duraklatılıyor; bunu belki de hâlâ süren bir dağıtım yapıyor. Bu işlem duraklatmayı sona erdirir. Elindeki iş için şimdiye kadar süre sınırı yoktu, bundan sonra {n} dakikası var: O zamana kadar bitmeyen iş yarıda kesilir."},
   "ask_pause_unknown": "Sitenin programı duraklatıp duraklatmadığı bilinmiyor. Duraklattıysa yeniden başlatma duraklatmayı sona erdirir.",
-  "ask_pausing": "Program “simple-panel program stop” komutuyla duraklatılıyor. Şu anda çalışan, önce elindeki işi bitirebilir, ancak artık sınırsız süreyle değil: Süresi içinde bitmeyen iş yarıda kesilir. Yenisi ancak site duraklatmayı sona erdirince veya biri onu buradan yeniden başlatınca başlar.",
+  "ask_pausing": "Program “simple-panel program stop” komutuyla duraklatılıyor. Şu anda çalışan program önce elindeki işi bitirebilir, ancak artık sınırsız süreyle değil: Süresi içinde bitmeyen iş yarıda kesilir. Yenisi ancak site duraklatmayı sona erdirince veya biri onu buradan yeniden başlatınca başlar.",
 
   "ask_delete": "{site} sitesinin {name} programı silinecek. Günlüğü de silinir.",
   "ask_delete_unlisted": "{site} sitesinin yalnızca sunucuda bulunan {name} programı silinecek. Panel onu geri getiremez. Günlüğü de silinir.",
@@ -182,7 +182,7 @@
   "ask_switch_off_first": "Bunun olmaması gerekiyorsa önce programı kapatın ve kapandıktan sonra silin.",
   "ask_seconds": {"one": "Elindeki işi bitirmek için {n} saniyesi var. Daha uzun süren yarıda kesilir.", "other": "Elindeki işi bitirmek için {n} saniyesi var. Daha uzun süren yarıda kesilir."},
 
-  "ask_apply": "{site} sitesinin {user} kullanıcısıyla çalışan tüm programları yeniden uygulanacak.",
+  "ask_apply": "{site} sitesinin tüm programları yeniden uygulanacak. Hepsi {user} kullanıcısıyla çalışır.",
   "ask_all_deleted": {"one": "{name} programı günlüğüyle birlikte silinir. {n} saniye içinde bitiremediği iş yarıda kesilir.", "other": "{name} programı günlüğüyle birlikte silinir. {n} saniye içinde bitiremediği iş yarıda kesilir."},
   "ask_all_set_up": "{name} programı kurulur ve başlatılır.",
   "ask_all_set_up_enabled": "{name} programı kurulur. Site etkinleştirildiğinde başlar.",
