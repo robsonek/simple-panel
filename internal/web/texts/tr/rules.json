@@ -90,7 +90,7 @@
   "new_port": "Yeni adresteki port 1 ile 65535 arasında bir sayı olmalıdır.",
   "site_user": "Kullanıcı adı a ile z arasındaki harflerden, rakamlardan ve . _ @ - işaretlerinden oluşan 1 ila 64 karakter olmalıdır.",
   "password_length": "Parola {least} ila {most} karakter uzunluğunda olmalıdır.",
-  "password_letters": "Parolada yalnızca a ile z arasındaki harfler, rakamlar, boşluklar ve bilinen simgeler bulunabilir.",
+  "password_letters": "Parolada yalnızca a ile z arasındaki harfler, rakamlar, boşluklar ve yaygın simgeler bulunabilir.",
   "open_has_no_exceptions": "Ağı açık olan bir site her şeye erişir, bu yüzden istisnası olmaz.",
   "open_has_application": "Ağı açık olan bir site her şeye, dolayısıyla uygulamasına da erişir.",
   "many_exceptions": {"one": "Bir sitenin ağında en fazla {n} istisna olabilir.", "other": "Bir sitenin ağında en fazla {n} istisna olabilir."},
