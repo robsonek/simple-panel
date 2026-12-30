@@ -1,7 +1,7 @@
 {
   "agent_could_not_check": "O agente do servidor não conseguiu verificar isto. O motivo está no registo do painel.",
   "agent_late": "O agente do servidor não respondeu a tempo.",
-  "agent_not_reached": "O painel não consegue contactar o seu agente, o serviço que gere este servidor.",
+  "agent_not_reached": "O painel não consegue contactar o agente, o serviço que gere este servidor.",
   "also_opens": "Ainda nada foi feito, porque isto abre também outra coisa, ou não se sabe se a abre. Leia abaixo do que se trata.",
   "also_opens_again": "Se também quiser isso, preencha novamente o que está vazio, com um código novo.",
   "authentication_code": "Código de autenticação",
@@ -24,7 +24,7 @@
   "kind_proxy": "Proxy inverso",
   "kind_static": "Ficheiros estáticos",
   "new_password": "Nova palavra-passe",
-  "nothing_sent": "O painel não consegue contactar o seu agente, por isso nada foi alterado. Tente novamente daqui a pouco.",
+  "nothing_sent": "O painel não consegue contactar o agente, por isso nada foi alterado. Tente novamente daqui a pouco.",
   "passkey_counts": "Esta chave de acesso foi recusada, porque conta as suas assinaturas e a contagem não avançou. Alguém pode ter uma cópia dela. Remova-a na página Conta e adicione outra.",
   "passkey_expired": "Demorou demasiado tempo, ou foi enviado duas vezes. Tente novamente.",
   "passkey_format": "O navegador não enviou uma chave de acesso que o painel possa usar.",

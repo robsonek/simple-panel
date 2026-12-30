@@ -191,7 +191,7 @@
   "ask_close_refused": "**Recusado a partir daí:** tudo o resto neste servidor, como um servidor de e-mail, o SSH, o painel, contentores, serviços que tenha configurado e as aplicações por trás de outros sites, e tudo nas redes privadas.",
   "ask_close_ends": "**Termina:** qualquer ligação a um destes que o site tenha nesse momento.",
   "ask_close_try": "**Experimente depois:** faça com que o site envie um e-mail, como o de uma palavra-passe perdida, e use o que precisa de outro servidor ou serviço.",
-  "ask_close_if": "**Se algo deixar de funcionar:** o separador Rede lista o que foi recusado e aquilo a que o site acedia antes, e o registo do site tem muito provavelmente «Connection refused» ou «Could not connect to server», ou, no caso de UDP, «Operation not permitted». Permita lá só isso, ou volte a dar ao site acesso a tudo.",
+  "ask_close_if": "**Se algo deixar de funcionar:** o separador Rede lista o que foi recusado e aquilo a que o site acedeu antes, e o registo do site tem muito provavelmente «Connection refused» ou «Could not connect to server», ou, no caso de UDP, «Operation not permitted». Permita lá só isso, ou volte a dar ao site acesso a tudo.",
   "ask_reached_not_known": "**Não se sabe:** a que é que o site acedeu recentemente e, por isso, o que pode deixar de funcionar.",
   "ask_reached_unread": "Neste momento, o painel não consegue ler as suas notas sobre isso.",
   "ask_reached_lost": "**Usado recentemente e recusado a partir daí:** {names}.",

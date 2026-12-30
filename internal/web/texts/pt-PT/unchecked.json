@@ -55,7 +55,7 @@
   "memory_of": "quanta memória usa o site {site}",
   "cron_of": "como correram as tarefas cron do site {site}",
   "disk_of": "quanto espaço ocupa no disco o site {site}",
-  "count_failed": "O servidor não o conseguiu calcular. O motivo está na página Espaço em disco.",
+  "count_failed": "O servidor não o conseguiu medir. O motivo está na página Espaço em disco.",
   "redis_of": "o Redis do site {site}",
   "redis_full": "quão cheio está o Redis {name} do site {site}",
   "redis_silent": "Não responde. O separador Redis do site diz mais.",

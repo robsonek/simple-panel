@@ -158,8 +158,8 @@
   "ask_runs_both": "Quando tanto ele como o site forem ativados, está sempre a funcionar como o utilizador {user}.",
 
   "ask_change": "Isto altera o programa {name} do site {site}.",
-  "ask_take_over": "Isto adota o programa {name} do site {site}, que só o servidor tem, e altera-o.",
-  "ask_set_up": "Isto configura o programa {name} do site {site}, que o servidor não tem.",
+  "ask_take_over": "Isto adota no site {site} o programa {name}, que só o servidor tem, e altera-o.",
+  "ask_set_up": "Isto configura no site {site} o programa {name}, que o servidor não tem.",
   "ask_switch_on": "Isto ativa o programa {name} do site {site}.",
   "ask_finish": "Isto conclui a última alteração do programa {name} do site {site}.",
   "ask_start_again": "Isto volta a iniciar o programa {name} do site {site}.",
@@ -180,7 +180,7 @@
   "ask_pausing": "Está a ser posto em pausa com o comando «simple-panel program stop». O atual pode primeiro acabar o que está a fazer, mas deixa de o poder fazer sem limite: o que não estiver feito dentro do tempo que tem é interrompido. O novo só arranca quando o site terminar a pausa, ou quando alguém o reiniciar aqui.",
 
   "ask_delete": "Isto elimina o programa {name} do site {site}. O registo dele também é eliminado.",
-  "ask_delete_unlisted": "Isto elimina o programa {name} do site {site}, que só o servidor tem. O painel não o pode recuperar. O registo dele também é eliminado.",
+  "ask_delete_unlisted": "Isto elimina no site {site} o programa {name}, que só o servidor tem. O painel não o pode recuperar. O registo dele também é eliminado.",
   "ask_cut_off_soon": "Ainda está a acabar o trabalho e, de qualquer modo, é interrompido dentro de momentos, porque o site está desativado.",
   "ask_finishing": {"one": "Ainda está a acabar o trabalho. Uma eliminação interrompe-o ao fim de {n} segundo.", "many": "Ainda está a acabar o trabalho. Uma eliminação interrompe-o ao fim de {n} de segundos.", "other": "Ainda está a acabar o trabalho. Uma eliminação interrompe-o ao fim de {n} segundos."},
   "ask_finishing_until": {"one": "Ainda está a acabar o trabalho, para o que tem tempo até {until}. Uma eliminação interrompe-o ao fim de {n} segundo.", "many": "Ainda está a acabar o trabalho, para o que tem tempo até {until}. Uma eliminação interrompe-o ao fim de {n} de segundos.", "other": "Ainda está a acabar o trabalho, para o que tem tempo até {until}. Uma eliminação interrompe-o ao fim de {n} segundos."},

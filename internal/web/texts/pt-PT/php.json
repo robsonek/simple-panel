@@ -61,7 +61,7 @@
   "used_by": "O PHP {version} é usado por {sites}. Escolha primeiro outra versão para eles.",
   "nothing_changed": "{reason} Por isso, nada foi alterado.",
 
-  "removes": "Isto remove o PHP {version} do servidor. A configuração dele em `/etc/php/{version}` mantém-se, e nenhum site é alterado. Também desaparecem os pacotes que precisam desta versão, como extensões ou programas que alguém tenha instalado sem o painel.",
+  "removes": "Isto remove o PHP {version} do servidor. A configuração dele em `/etc/php/{version}` mantém-se, e nenhum site é alterado. Também são removidos os pacotes que precisam desta versão, como extensões ou programas que alguém tenha instalado sem o painel.",
   "adds": "Isto adiciona a extensão {name} ao PHP {version}.",
   "takes": "Isto remove a extensão {name} do PHP {version}.",
   "extension_is": "**{name}:** {for}",

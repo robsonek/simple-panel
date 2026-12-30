@@ -56,7 +56,7 @@
   "ask_add_until": "Outra palavra-passe para o painel não acaba com isso.",
   "ask_add_disabled": "O site está desativado. Isso não impede a chave de entrar.",
   "ask_delete": "Isto elimina a chave SSH {fingerprint} do site {site}, por isso ninguém pode voltar a iniciar sessão com ela. O nome dela é {name}.",
-  "ask_delete_unlisted": "Isto elimina a chave SSH {fingerprint} do site {site}, que só o servidor tem, por isso ninguém pode voltar a iniciar sessão com ela. O nome dela no servidor é {name}.",
+  "ask_delete_unlisted": "Isto elimina do site {site} a chave SSH {fingerprint}, que só o servidor tem, por isso ninguém pode voltar a iniciar sessão com ela. O nome dela no servidor é {name}.",
   "ask_delete_ends": "Terminam todas as sessões SSH abertas do site, seja quem for que as tenha aberto.",
   "ask_apply": "Isto volta a pôr no servidor as chaves SSH do site {site} que estão no painel e repara o que lá foi alterado para o SSH.",
   "ask_missing": "**Também pode entrar:** {fingerprint}, que o painel tem e que falta atualmente no servidor. O nome dela é {name}.",

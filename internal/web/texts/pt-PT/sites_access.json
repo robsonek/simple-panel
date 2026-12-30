@@ -109,7 +109,7 @@
   "ask_also": "O formulário altera também:",
   "ask_password": "Isto define a palavra-passe do site {site}.",
   "ask_remove": "Isto remove a palavra-passe do site {site} com o nome de utilizador {user}.",
-  "ask_remove_now": "Isto remove a palavra-passe do site {site}, que agora os visitantes têm de introduzir com o nome de utilizador {user}.",
+  "ask_remove_now": "Isto remove a palavra-passe do site {site}, que atualmente os visitantes têm de introduzir com o nome de utilizador {user}.",
   "ask_remove_opens": "Todos na internet passam a poder abrir o site, na medida em que as outras definições de acesso o permitam.",
   "opens_password": "Deixa de ser pedida uma palavra-passe. Até agora, os visitantes tinham de introduzir uma, com o nome de utilizador {user}.",
   "opens_other_password": "Os visitantes passam a entrar com um nome de utilizador ou uma palavra-passe diferentes dos de agora; o nome de utilizador é {user}.",

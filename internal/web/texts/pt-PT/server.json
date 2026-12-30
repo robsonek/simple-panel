@@ -81,7 +81,7 @@
   "installing": "Estão a ser instalados ou removidos pacotes",
   "list_changes": "Esta lista está prestes a mudar.",
   "known_when_finished": "Só se sabe o que está pendente depois de concluída a instalação acima.",
-  "looks_soon": "O servidor procura atualizações dentro de poucos minutos.",
+  "looks_soon": "O servidor vai procurar atualizações dentro de poucos minutos.",
   "never_looked": "O servidor ainda não procurou atualizações.",
   "looked": "procuradas em {time}",
   "look_again": "Procurar novamente",
@@ -154,7 +154,7 @@
   "gate_then": "A partir daí, o início de sessão só é mostrado depois deste nome de utilizador e desta palavra-passe, exceto aos endereços abaixo. Todas as outras pessoas com conta precisam deles.",
   "gate_hint": "Pelo menos 12 caracteres. Não pode ser mostrada mais tarde.",
   "ask_gate": "Isto define a palavra-passe à entrada do painel, com o nome de utilizador {user}.",
-  "gate_except": "A estes endereços ela não é pedida",
+  "gate_except": "Endereços a que ela não é pedida",
   "gate_except_unseen": "Endereços e intervalos como `192.0.2.7`, `198.51.100.0/24` ou `2001:db8::/32`, separados por espaços ou por linhas. O painel não vê o seu endereço por trás do proxy da Cloudflare nem através de um túnel, por isso isto não funciona nesses casos.",
   "gate_not_asked": {"one": "Não é pedida a {n} endereço ou intervalo.", "many": "Não é pedida a {n} de endereços e intervalos.", "other": "Não é pedida a {n} endereços e intervalos."},
   "gate_keep_hint": "Pelo menos 12 caracteres. Deixe em branco para manter a atual, que não pode ser mostrada.",
@@ -208,5 +208,5 @@
   "ask_write_modules": "Aplica-se da próxima vez que um programa pedir um destes módulos. Um que já esteja carregado mantém-se até o servidor ser reiniciado.",
   "ask_reboot": "Isto reinicia o servidor. Durante um ou dois minutos, não é possível aceder a nenhum site, às suas bases de dados nem a este painel. As tarefas cron e as sessões SSH em curso são interrompidas.",
   "ask_reboot_waits": "As operações do painel que estão em espera são feitas primeiro. Se houver pacotes a ser instalados ou só meio instalados, ou se estiver em curso uma cópia de segurança ou um restauro, o servidor não é reiniciado.",
-  "ask_reboot_programs": {"one": "Os programas dos sites que estão sempre a funcionar podem primeiro acabar o que estão a fazer, durante até {n} minuto. O reinício pode demorar mais esse tempo.", "many": "Os programas dos sites que estão sempre a funcionar podem primeiro acabar o que estão a fazer, durante até {n} de minutos. O reinício pode demorar mais esse tempo.", "other": "Os programas dos sites que estão sempre a funcionar podem primeiro acabar o que estão a fazer, durante até {n} minutos. O reinício pode demorar mais esse tempo."}
+  "ask_reboot_programs": {"one": "Os programas dos sites que estão sempre a funcionar podem primeiro acabar o que estão a fazer, durante até {n} minuto. O reinício pode demorar esse tempo a mais.", "many": "Os programas dos sites que estão sempre a funcionar podem primeiro acabar o que estão a fazer, durante até {n} de minutos. O reinício pode demorar esse tempo a mais.", "other": "Os programas dos sites que estão sempre a funcionar podem primeiro acabar o que estão a fazer, durante até {n} minutos. O reinício pode demorar esse tempo a mais."}
 }

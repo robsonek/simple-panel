@@ -4,7 +4,7 @@
   "cut_off": "O painel foi reiniciado ou perdeu o contacto com o agente do servidor durante esta operação. A alteração pode estar completa, incompleta ou por fazer. Verifique o resultado antes de a iniciar novamente.",
   "restore_cut_off": "Um restauro que já tinha começado continua sem o painel e, no fim, repõe o site por inteiro ou não repõe nada dele. Um que ainda estava à espera já não começa.",
   "maybe_not_restarted": "Se a extensão foi adicionada, alguns sites podem não ter sido reiniciados e por isso ainda não a usam: a página [PHP](php) indica quais. Reinicie o PHP deles na página [Servidor](server).",
-  "no_agent": "O painel está à espera do seu agente, o serviço que faz as alterações neste servidor. A operação começa assim que for possível contactar o agente. Se isto demorar mais de um minuto, verifique o serviço no servidor:",
+  "no_agent": "O painel está à espera do agente, o serviço que faz as alterações neste servidor. A operação começa assim que for possível contactá-lo. Se isto demorar mais de um minuto, verifique o serviço no servidor:",
   "waits_for": "Esta operação está à espera da operação [{title}](job), que tem de terminar primeiro.",
   "goes_on": "Pode sair desta página: a operação não precisa dela.",
   "reload": "Recarregue esta página para ver como continua.",

@@ -132,7 +132,7 @@
   "ask_enable": "Isto ativa uma tarefa cron do site {site}, que passa então a ser executada automaticamente como o utilizador {user}.",
   "ask_run": "Isto inicia agora, uma única vez, uma tarefa cron do site {site}, como o utilizador {user}. O agendamento dela fica como está.",
   "ask_delete": "Isto elimina a tarefa cron do site {site}. Se estiver em execução, é parada.",
-  "ask_delete_unlisted": "Isto elimina a tarefa cron do site {site} que só o servidor tem. O painel não a pode recuperar. Se estiver em execução, é parada.",
+  "ask_delete_unlisted": "Isto elimina no site {site} a tarefa cron que só o servidor tem. O painel não a pode recuperar. Se estiver em execução, é parada.",
   "ask_apply": "Isto volta a pôr no servidor as tarefas cron desta lista. As tarefas que só o servidor tem mantêm-se.",
   "ask_apply_goes": "Isto volta a pôr no servidor as tarefas cron desta lista. As outras tarefas que só o servidor tem mantêm-se, exceto as que já antes deviam ter sido eliminadas.",
   "ask_goes": "Estas tarefas já antes deviam ter sido eliminadas, e isso não está feito. São eliminadas agora, e as suas execuções são paradas: {commands}.",

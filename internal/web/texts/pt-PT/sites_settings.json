@@ -51,7 +51,7 @@
   "rest_keys_stay": "**O SSH continua:** as chaves dele ainda permitem entrar, e as sessões abertas e os túneis para o MariaDB continuam. Se alguém invadiu o site, elimine também as chaves no separador SSH.",
 
   "ask_apply": "Isto aplica no servidor todas as definições do site {site} que estão no painel, também as da rede.",
-  "ask_recreate": "Isto volta a criar o site {site} no servidor, com as definições que o painel tem e sem nenhuns ficheiros nem bases de dados. O que o painel ainda tem na lista volta quando o aplicar no respetivo separador: {listed}.",
+  "ask_recreate": "Isto volta a criar o site {site} no servidor, com as definições que o painel tem e sem ficheiros nem bases de dados. O que o painel ainda tem na lista volta quando o aplicar no respetivo separador: {listed}.",
   "ask_recreate_network": "Recebe a rede que o painel tem para ele: {network}",
   "ask_not_closable": "{why} Até isso ser reparado, o site não pode ser criado.",
   "listed_cron": "tarefas cron",

@@ -12,7 +12,7 @@
   "end_of_life": "fim de vida",
   "size_on_phone": "Disco:",
   "size_unknown": "não se sabe",
-  "size_uncounted": "ainda não calculado",
+  "size_uncounted": "ainda não medido",
   "size_at_least": "pelo menos {size}",
   "size_on": "{size} em {day}",
   "size_at_least_on": "pelo menos {size} em {day}",
