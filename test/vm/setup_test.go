@@ -201,9 +201,10 @@ func (b *browser) try(method, path string, form url.Values, headers ...string) (
 	return answer{res.StatusCode, string(data), res.Header}, err
 }
 
-// send repeats a request once if nginx has closed its new connection without an answer. That has been seen once, and why is
-// not known, nor whether the panel had the request. So the log says it. A code counts only once, so with one, a request that
-// the panel had is refused the second time.
+// send repeats a request once if nginx has closed its new connection without an answer. That happens if simple-panel-refresh
+// restarts nginx, half a minute after an installation of packages that brings a newer library which nginx uses. Whether the
+// panel had the request is not known then, so the log says it. A code counts only once, so with one, a request that the panel
+// had is refused the second time.
 func (b *browser) send(t *testing.T, method, path string, form url.Values, headers ...string) answer {
 	t.Helper()
 	a, err := b.try(method, path, form, headers...)
