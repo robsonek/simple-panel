@@ -15,6 +15,8 @@
   "part_logs": "logs",
   "part_redis": "Redis",
   "counted": "gemeten op {time}",
+  "counting": "wordt gemeten…",
+  "counted_all": "Gemeten op {time}.",
   "grown": {"one": "+{size} in {n} dag", "other": "+{size} in {n} dagen"},
   "shrunk": {"one": "−{size} in {n} dag", "other": "−{size} in {n} dagen"},
   "not_all": "Niet alles kon worden gemeten, bijvoorbeeld omdat de site een map heeft afgesloten.",

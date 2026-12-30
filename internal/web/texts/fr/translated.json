@@ -1199,6 +1199,8 @@
   "server_disk.at_most": "bc4c69f9f120",
   "server_disk.backups": "c484048f22da",
   "server_disk.counted": "bd17476c577d",
+  "server_disk.counted_all": "d06641c7dd35",
+  "server_disk.counting": "b1aa75ee10e9",
   "server_disk.disk": "f3bf97db9b1c",
   "server_disk.failed": "7705b6b22a3c",
   "server_disk.files": "45f4d7cf0a2d",

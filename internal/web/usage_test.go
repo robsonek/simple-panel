@@ -42,8 +42,8 @@ func TestThePageAboutTheDisk(t *testing.T) {
 	p := newServerPanel(t)
 	small, large, fresh := p.activeSite("a.example"), p.activeSite("b.example"), p.activeSite("c.example")
 	p.status.Disks = []api.Disk{{Path: "/", Used: 60 * gb, Total: 100 * gb, Free: 35 * gb, Files: 1000, FreeFiles: 9000}}
-	wantText(t, "all is well", p.get("/server/disk"), "Disk / 60.0 of 100.0 GB used, 35.0 GB left What takes space a.example 3.0 GB , files 2.0 GB, databases 1.0 GB , counted 23 Dec 2026, 08:01 UTC b.example",
-		"Backups on this server 9.0 GB , counted 23 Dec 2026, 10:01 UTC MariaDB itself 1.0 GB , without the databases of the sites , counted", "Everything else 41.0 GB , the system, its programs, logs and temporary files Making room")
+	wantText(t, "all is well", p.get("/server/disk"), "Disk / 60.0 of 100.0 GB used, 35.0 GB left What takes space Counted 23 Dec 2026, 10:01 UTC . a.example 3.0 GB , files 2.0 GB, databases 1.0 GB , counted 23 Dec 2026, 08:01 UTC b.example",
+		"Backups on this server 9.0 GB MariaDB itself 1.0 GB , without the databases of the sites Everything else 41.0 GB , the system, its programs, logs and temporary files Making room")
 	p.usage = func(u *api.DiskUsage) {
 		u.Uses[0].Days, u.Uses[0].Grown = 7, 1288490189
 		u.Uses[1].Parts[api.UseLogs], u.Uses[1].AtLeast = 5*gb, true
@@ -52,7 +52,7 @@ func TestThePageAboutTheDisk(t *testing.T) {
 		u.Uses[3].Days, u.Uses[3].Grown = 1, -2*gb
 	}
 	page := p.get("/server/disk")
-	wantText(t, "the page", page, "What takes space b.example At least 8.0 GB , logs 5.0 GB, files 2.0 GB, databases 1.0 GB , counted 23 Dec 2026, 08:01 UTC Not everything could be counted, for example because the site has closed a directory. a.example 3.0 GB , +1.2 GB in 7 days , files",
+	wantText(t, "the page", page, "UTC . b.example At least 8.0 GB , logs 5.0 GB, files 2.0 GB, databases 1.0 GB , counted 23 Dec 2026, 08:01 UTC Not everything could be counted, for example because the site has closed a directory. a.example 3.0 GB , +1.2 GB in 7 days , files",
 		"c.example Not counted yet only-there.example Not known The last count did not succeed: no. <b>memory. Backups on this server", "MariaDB itself 1.0 GB , −2.0 GB in 1 day , without", "Everything else At most 39.0 GB , the system, its programs, logs and temporary files, and what was not counted")
 	for _, want := range []string{`<a href="/sites/1">a.example</a>`, `<span>only-there.example</span>`, `<a href="/backups">Backups on this server</a>`, `<strong>3.0 GB</strong>`} {
 		if !strings.Contains(page.body, want) {
@@ -101,14 +101,14 @@ func TestThePageAboutTheDisk(t *testing.T) {
 	wantText(t, "without the numbers", p.get("/sites"), "Disk: not known")
 	delete(p.silent, api.OpDiskUsage)
 	p.silent[api.OpServerStatus] = true
-	wantText(t, "without how full they are", p.get("/server/disk"), "how full the disks are right now. ", "What takes space a.example 3.0 GB")
+	wantText(t, "without how full they are", p.get("/server/disk"), "how full the disks are right now. ", "What takes space Counted 23 Dec 2026, 10:01 UTC . a.example 3.0 GB")
 }
 
 // A page that shows sizes has them measured, and asks again only until that is done. What only looks measures nothing.
 func TestNewSizesTakeTheirPlace(t *testing.T) {
 	p := newServerPanel(t)
 	site := p.activeSite("a.example")
-	p.usage = func(u *api.DiskUsage) { u.Measuring = true }
+	p.usage = func(u *api.DiskUsage) { u.Uses[0].Measuring = true }
 	for _, tt := range []struct{ page, again, target string }{
 		{"/server/disk", "/server/disk/sizes", "#sizes"}, {"/server/disk/sizes", "/server/disk/sizes", "#sizes"}, {"/sites", "/sites/sizes", "#sizes"}, {"/sites/1/server", "/sites/1/size", ""}, {"/sites/1/size", "/sites/1/size", ""},
 	} {
@@ -117,6 +117,9 @@ func TestNewSizesTakeTheirPlace(t *testing.T) {
 		if len(p.measured) != 1 || !strings.Contains(page.body, `hx-get="`+tt.again+`"`) || tt.target != "" && (!strings.Contains(page.body, `hx-select="`+tt.target+`"`) || page.element("sizes").text() == "") {
 			t.Errorf("%s: %d, %s", tt.page, len(p.measured), page.body)
 		}
+	}
+	if page := p.get("/server/disk").text(); strings.Count(page, "counting …") != 1 || !strings.Contains(page, "counted 23 Dec 2026, 08:01 UTC , counting … ") {
+		t.Errorf("what is being counted: %s", page)
 	}
 	p.usage, p.measured = nil, nil
 	if line := p.get("/sites/1/size"); strings.Contains(line.body, "hx-get") || !strings.Contains(line.text(), "3.0 GB, counted on") {
@@ -192,10 +195,10 @@ func TestThePageAboutTheDiskInAnotherLanguage(t *testing.T) {
 	}
 	look("all is well", "Ｍａｋｉｎｇ ｒｏｏｍ", "Ｅｖｅｒｙｔｈｉｎｇ ｅｌｓｅ")
 	p.usage = func(u *api.DiskUsage) {
-		u.Uses[0].AtLeast, u.Uses[1].Failed, u.Uses[2].Time = true, "from the agent", time.Time{}
+		u.Uses[0].Measuring, u.Uses[0].AtLeast, u.Uses[1].Failed, u.Uses[2].Time = true, true, "from the agent", time.Time{}
 		u.Uses[3].Days, u.Uses[3].Grown, u.Uses[4].Days, u.Uses[4].Grown = 7, 9*gb, 7, -gb
 	}
-	look("a lot is wrong", "Ａｔ ｌｅａｓｔ")
+	look("a lot is wrong", "Ａｔ ｌｅａｓｔ", "ｃｏｕｎｔｉｎｇ")
 	p.status.UnknownDisks = []string{"/srv"}
 	p.status.Disks = append(p.status.Disks, api.Disk{Path: "/new", Used: 96, Total: 100, Percent: 96, Files: 99, FreeFiles: 1})
 	p.status.Disks[0].Percent = 96

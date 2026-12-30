@@ -20,6 +20,7 @@ type diskView struct {
 	Unknown   []unchecked
 	Disks     []api.Disk
 	Silent    []string  // the paths of those that do not answer
+	Counted   time.Time // see lastCount
 	Rows      []diskRow // the largest site first, then what is no site
 	Measuring bool
 }
@@ -32,7 +33,8 @@ type diskRow struct {
 	Amount texts.Text
 	Grown  texts.Text   // or nil
 	About  []texts.Text // its parts, or what it is
-	Time   time.Time
+	Time   time.Time    // of the number, if it is an older one than diskView.Counted
+	Counts bool         // there will be another one soon
 	Notes  []texts.Text // what is wrong with the number
 }
 
@@ -42,8 +44,31 @@ func nearerToFiles(d api.Disk) bool {
 	return share(d.Files, d.FreeFiles) > share(d.Used, d.Free)
 }
 
-func (h *health) diskRowOf(u api.DiskUse) diskRow {
-	row := diskRow{Known: !u.Time.IsZero(), Amount: sizeOf(u), Grown: grownBy(u), Time: u.Time}
+// sameCount is how far apart numbers can be of which the page says the time once.
+const sameCount = time.Hour
+
+// lastCount returns the time of the last count of everything: the earliest within sameCount of the latest one.
+func lastCount(uses []api.DiskUse) (at time.Time) {
+	var latest time.Time
+	for _, u := range uses {
+		if u.Time.After(latest) {
+			latest = u.Time
+		}
+	}
+	at = latest
+	for _, u := range uses {
+		if u.Time.Before(at) && latest.Sub(u.Time) < sameCount {
+			at = u.Time
+		}
+	}
+	return at
+}
+
+func (h *health) diskRowOf(u api.DiskUse, counted time.Time) diskRow {
+	row := diskRow{Known: !u.Time.IsZero(), Amount: sizeOf(u), Grown: grownBy(u), Counts: u.Measuring}
+	if u.Time.Before(counted) {
+		row.Time = u.Time
+	}
 	switch u.Name {
 	case api.UseBackups:
 		row.Name, row.Path = texts.Of("server_disk.backups"), "/backups"
@@ -83,7 +108,7 @@ func (h *health) diskRows() (rows []diskRow) {
 	var all int64
 	whole := true
 	for _, u := range uses {
-		rows = append(rows, h.diskRowOf(u))
+		rows = append(rows, h.diskRowOf(u, lastCount(uses)))
 		all += u.Bytes()
 		whole = whole && !u.Time.IsZero() && !u.AtLeast && u.Failed == ""
 	}
@@ -122,7 +147,7 @@ func (s *server) diskPage(w http.ResponseWriter, r *http.Request) error {
 	if usageErr != nil {
 		h.cannotCheck(texts.Of("unchecked.on_disks"), aboutAgent(usageErr))
 	} else {
-		view.Rows, view.Measuring = h.diskRows(), h.Usage.Measuring
+		view.Counted, view.Rows, view.Measuring = lastCount(h.Usage.Uses), h.diskRows(), h.Usage.Measuring()
 	}
 	view.Bars, view.Unknown = h.Warnings, h.Unchecked
 	return s.render(w, r, http.StatusOK, "server_disk", texts.Of("server_disk.title"), view)

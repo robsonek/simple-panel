@@ -35,7 +35,7 @@ func measured(t *testing.T, spec api.SiteSpec) api.DiskUse {
 	t.Helper()
 	began := time.Now()
 	for time.Since(began) < 3*time.Minute {
-		if usage := asksFor(t, spec); !usage.Measuring && usage.Uses[0].Time.After(began) {
+		if usage := asksFor(t, spec); !usage.Measuring() && usage.Uses[0].Time.After(began) {
 			return usage.Uses[0]
 		}
 		time.Sleep(time.Second)
@@ -132,7 +132,7 @@ func TestWhatSitesTakeOfTheDisk(t *testing.T) {
 		}
 	}
 	get(t, "http://a.test/index.php?kill=1")
-	within(t, time.Minute, "the end of the count", func() bool { return !asksFor(t, a).Measuring })
+	within(t, time.Minute, "the end of the count", func() bool { return !asksFor(t, a).Measuring() })
 	before := asksFor(t, a).Uses[0]
 	if before.Failed != "" {
 		t.Errorf("after the site has killed all that it can: %+v", before)

@@ -15,6 +15,8 @@
   "part_logs": "registros",
   "part_redis": "Redis",
   "counted": "medido el {time}",
+  "counting": "midiendo…",
+  "counted_all": "Medido el {time}.",
   "grown": {"one": "+{size} en {n} día", "many": "+{size} en {n} de días", "other": "+{size} en {n} días"},
   "shrunk": {"one": "−{size} en {n} día", "many": "−{size} en {n} de días", "other": "−{size} en {n} días"},
   "not_all": "No se pudo medir todo, por ejemplo porque el sitio ha cerrado un directorio.",

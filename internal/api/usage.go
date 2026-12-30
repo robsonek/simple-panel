@@ -1,6 +1,7 @@
 package api
 
 import (
+	"slices"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -28,9 +29,11 @@ const (
 )
 
 // DiskUsage says what takes how much.
-type DiskUsage struct {
-	Uses      []DiskUse
-	Measuring bool // at least one of them is being measured, or is about to be
+type DiskUsage struct{ Uses []DiskUse }
+
+// Measuring reports whether at least one of them is being measured.
+func (u DiskUsage) Measuring() bool {
+	return slices.ContainsFunc(u.Uses, func(u DiskUse) bool { return u.Measuring })
 }
 
 // DiskUse is what a site takes, or something else.
@@ -42,6 +45,8 @@ type DiskUse struct {
 	Parts   map[string]int64
 	AtLeast bool   // something could not be looked at
 	Failed  string // why the last attempt has brought no number, or ""
+
+	Measuring bool // it is being measured anew, or waits for its turn
 
 	Grown int64 // since Days ago, below 0 if it is less now
 	Days  int   // 7 at most, and 0 if there is nothing to compare with

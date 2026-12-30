@@ -312,6 +312,7 @@
   "server_disk.files": "{files} is how many files there are, and {n} how many there can be.",
   "server_disk.at_least": "In place of a size.",
   "server_disk.at_most": "In place of a size.",
+  "server_disk.counting": "Behind a size: it is being counted anew right now.",
   "server_disk.grown": "Behind a size: how much more it is than {n} days ago, 7 at most.",
   "server_disk.shrunk": "Behind a size: how much less it is than {n} days ago, 7 at most.",
   "server_disk.takes": "The title of a list of sites and other things, the largest first.",

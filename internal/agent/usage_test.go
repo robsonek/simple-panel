@@ -82,7 +82,7 @@ func (u *usageServer) says(req api.DiskUsageQuery) (map[string]api.DiskUse, bool
 	for _, use := range usage.Uses {
 		all[use.Name] = use
 	}
-	return all, usage.Measuring
+	return all, usage.Measuring()
 }
 
 func (u *usageServer) site(name string) api.DiskUse {

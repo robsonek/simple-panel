@@ -123,7 +123,7 @@ func (s *server) sizesOf(ctx context.Context, sites []store.Site) (sizes map[int
 		}
 		sizes[site.ID] = sizeInList(*u, s.now())
 	}
-	return sizes, usage.Measuring
+	return sizes, usage.Measuring()
 }
 
 // sizeInList is sizeOf for the list of sites, with the day if that is not a recent one.
@@ -165,7 +165,7 @@ func (s *server) sizeLine(ctx context.Context, site store.Site) overviewLine {
 			line.Says = []texts.Text{texts.Commas(append(line.Says, grown))}
 		}
 	}
-	if usage.Measuring {
+	if usage.Measuring() {
 		line.Again = sitePathOf(site) + "/size"
 	}
 	return line

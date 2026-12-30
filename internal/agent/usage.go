@@ -176,8 +176,8 @@ func (a *Agent) diskUsage(_ context.Context, req api.DiskUsageQuery, _ rpc.Progr
 		if r := k.records[name]; r != nil {
 			use = r.use(name)
 		}
+		use.Measuring = name == k.now || slices.Contains(k.queue, name)
 		usage.Uses = append(usage.Uses, use)
-		usage.Measuring = usage.Measuring || name == k.now || slices.Contains(k.queue, name)
 	}
 	return usage, nil
 }
