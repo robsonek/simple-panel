@@ -746,7 +746,7 @@ func TestSetupInterrupted(t *testing.T) {
 		t.Errorf("keys of the administrator: %v %q", err, keys)
 	}
 	outsideNetwork(t)
-	checkGate(t, clientIP(2))
+	checkOpen(t, clientIP(2))
 	b := newBrowser(clientIP(2))
 	b.gate = out.gate(t)
 	b.signIn(t, "eve", b.createAccount(t, out.link(t), "eve"))

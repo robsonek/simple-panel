@@ -45,6 +45,10 @@ func TestSetupStartedByRoot(t *testing.T) {
 	if text, err := simplePanel("setup", "--non-interactive", "--email", "a@example.com"); err == nil || !strings.Contains(text, "--admin-key") || !strings.Contains(text, "The administrator of this server is root") {
 		t.Errorf("without a key that lets him in: %v\n%s", err, text)
 	}
+	// sshd takes the first line with a key, so the same one again would not help him.
+	if text, err := simplePanel("setup", "--non-interactive", "--email", "a@example.com", "--admin-key", hint); err == nil || !strings.Contains(text, "line 1 of "+keys+" has it already, and there it only runs a command") {
+		t.Errorf("with the key of the provider: %v\n%s", err, text)
+	}
 	out := mustRun(t, "setup", "--non-interactive", "--email", "a@example.com", "--admin-key", public)
 	t.Logf("simple-panel setup:\n%s", out)
 	if !strings.Contains(string(out), "ssh root@") {
