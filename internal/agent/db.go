@@ -404,64 +404,24 @@ func (a *Agent) manyDatabases() ([]ident.Domain, error) {
 
 // MariaDBConf is the configuration of MariaDB, which the setup writes: see MariaDBConfig.
 const (
-	MariaDBConf   = "/etc/mysql/mariadb.conf.d/90-simple-panel.cnf"
-	mariadbLimits = `# Each database user of a site may have 75 at once. With the 151 of MariaDB, two
-# busy sites would leave none for the others.
-max_connections = 400
-`
+	MariaDBConf    = "/etc/mysql/mariadb.conf.d/90-simple-panel.cnf"
 	maxConnections = 400
 )
 
-// databaseMemory asks MariaDB how much of its data fits into its memory. unknown says why that is not
-// known, in sentences.
-//
-// How much data there is comes from the statistics that InnoDB keeps, and not from
-// information_schema: that has to open every table, which takes seconds on a server with thousands of
-// them, and waits for whoever has locked one.
-func (a *Agent) databaseMemory(ctx context.Context) (memory *api.DatabaseMemory, unknown string) {
-	numbers, unknown := a.askDatabaseMemory(ctx)
-	if unknown != "" {
-		return nil, unknown
+// mariadbLimits returns what is in it about connections and memory. A quarter of the memory of the server, which is in the file meminfo of
+// the kernel, is for the data of MariaDB, in steps of 128 MB: the PHP of all sites needs the rest.
+func mariadbLimits(meminfo string) (string, error) {
+	total := memoryIn(meminfo)["MemTotal:"] / 1024
+	if total == 0 {
+		return "", fmt.Errorf("%s does not tell the size of the memory", meminfo)
 	}
-	if numbers[1] == 0 {
-		return nil, "MariaDB does not record how much data it has, because innodb_stats_persistent is turned off."
-	}
-	return &api.DatabaseMemory{PoolMB: numbers.poolMB(), DataMB: int((numbers[2] + megabyte - 1) / megabyte)}, ""
-}
-
-const megabyte = 1 << 20
-
-// databaseNumbers are the size of the buffer pool, whether MariaDB records how much data it has, and
-// how much that is, all in bytes.
-type databaseNumbers [3]uint64
-
-func (n databaseNumbers) poolMB() int { return int(n[0] / megabyte) }
-
-// askDatabaseMemory asks MariaDB for them. If it does not get them, unknown says why.
-func (a *Agent) askDatabaseMemory(ctx context.Context) (numbers databaseNumbers, unknown string) {
-	out, err := a.runSQL(ctx, dbSetLockWait, "SELECT @@GLOBAL.innodb_buffer_pool_size, @@GLOBAL.innodb_stats_persistent, "+
-		"(SELECT COALESCE(SUM(stat_value), 0) FROM mysql.innodb_index_stats WHERE stat_name = 'size') * @@GLOBAL.innodb_page_size")
-	if fields := strings.Fields(out); err == nil && len(fields) == len(numbers) {
-		for i, field := range fields {
-			numbers[i], err = strconv.ParseUint(field, 10, 63)
-			if err != nil {
-				break
-			}
-		}
-	} else if err == nil {
-		err = fmt.Errorf("MariaDB has answered with %d values", len(fields))
-	}
-	if err == nil {
-		return numbers, ""
-	}
-	slog.Warn("cannot ask MariaDB for its memory", "error", err)
-	switch {
-	case errors.Is(err, context.DeadlineExceeded):
-		return numbers, "MariaDB did not answer in time."
-	case strings.Contains(err.Error(), "ERROR 2002 "):
-		return numbers, "MariaDB does not answer. It may not be running."
-	}
-	return numbers, "MariaDB does not say how much data it has. The reason is in the log of the agent."
+	return fmt.Sprintf(`# Each database user of a site may have 75 at once. With the 151 of MariaDB, two
+# busy sites would leave none for the others.
+max_connections = %d
+# A quarter of the memory of this server. To have another size, use a file whose name comes
+# later, and restart MariaDB.
+innodb_buffer_pool_size = %dM
+`, maxConnections, max(1, total/4/128)*128), nil
 }
 
 // checkSite refuses to give anything to a site that is not on this server or is

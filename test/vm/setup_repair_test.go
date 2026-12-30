@@ -319,7 +319,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		ctl("--no-block", "restart", unit)
 		time.Sleep(time.Second)
 		out, err := simplePanel("setup", "--non-interactive")
-		if err == nil || strings.Contains(out, "The server is ready") || !strings.Contains(out, want) || !strings.Contains(out, "[14/14]") {
+		if err == nil || strings.Contains(out, "The server is ready") || !strings.Contains(out, want) || !strings.Contains(out, "[15/15]") {
 			t.Errorf("%s fails: %v\n%s", unit, err, out)
 		}
 		if err := os.RemoveAll(dir); err != nil {

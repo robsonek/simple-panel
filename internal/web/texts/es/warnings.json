@@ -56,6 +56,7 @@
   "reboot": "Hay que reiniciar el servidor",
   "reboot_text": "Solo después surten efecto las actualizaciones instaladas.",
   "reboot_for": "Estas actualizaciones están instaladas, pero solo surten efecto después: {names}.",
+  "clock": "El reloj de este servidor no está sincronizado",
   "clock_text": "Si llega a marcar mal la hora, nadie podrá iniciar sesión en este panel. Para que un programa lo ponga en hora, ejecuta en el servidor:",
   "network_missing": "Las reglas sobre a qué tienen acceso los sitios en la red faltan o están desactualizadas",
   "network_missing_text": "Los sitios con la red abierta funcionan como siempre. El panel lo intenta de nuevo cada pocos minutos. Para ver más, ejecuta en el servidor:",

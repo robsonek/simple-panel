@@ -83,7 +83,7 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 	if link != "https://panel.example.com/setup/FIRSTTOKEN" {
 		t.Errorf("link %s", link)
 	}
-	for _, want := range []string{"https://203.0.113.7/", "ssh admin@panel.example.com", "sudo simple-panel ssh confirm", "NAT", "[14/14]"} {
+	for _, want := range []string{"https://203.0.113.7/", "ssh admin@panel.example.com", "sudo simple-panel ssh confirm", "NAT", "[15/15]"} {
 		if !strings.Contains(h.out.String(), want) {
 			t.Errorf("no %q in the output", want)
 		}
@@ -117,7 +117,7 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 	if !maps.Equal(h.passwords, passwords) {
 		t.Error("another emergency password")
 	}
-	asks := regexp.MustCompile(`^/usr/sbin/sshd -T( -C user=admin,\S+)?$|^/usr/bin/systemctl show |^/usr/bin/ssh .* true$|^/usr/sbin/ip6?tables -S (ufw6?-user-input|INPUT)$|apt-get indextargets|^/usr/bin/apt-config dump$|^/usr/bin/sudo -n -l -U admin$|mariadb-admin ping$|^/usr/bin/(?:fail2ban-client (?:status|-d)|simple-panel ask-agent$)|dpkg-query|print-architecture|detect-virt|is-active|^/usr/sbin/ufw status$|visudo --check|^/usr/bin/apt-mark showauto |fsop read-tail|setup-link|simple-panel audit -- server.setup|^/test/`)
+	asks := regexp.MustCompile(`^/usr/sbin/sshd -T( -C user=admin,\S+)?$|^/usr/bin/(?:systemctl|timedatectl) show |^/usr/bin/ssh .* true$|^/usr/sbin/ip6?tables -S (ufw6?-user-input|INPUT)$|apt-get indextargets|^/usr/bin/apt-config dump$|^/usr/bin/sudo -n -l -U admin$|mariadb-admin ping$|^/usr/bin/(?:fail2ban-client (?:status|-d)|simple-panel ask-agent$)|dpkg-query|print-architecture|detect-virt|is-active|^/usr/sbin/ufw status$|visudo --check|^/usr/bin/apt-mark showauto |fsop read-tail|setup-link|simple-panel audit -- server.setup|^/test/`)
 	for _, line := range h.lines()[calls:] {
 		if !asks.MatchString(line) {
 			t.Errorf("the second run changes something: %s", line)
@@ -799,7 +799,7 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 			h.fail["restart mariadb"] = "disk full"
 			h.stop("simple-panel.service")
 		}, func(t *testing.T, h *host, err error) {
-			named("step 10 of 14", "disk full", "sites have no database")(t, h, err)
+			named("step 11 of 15", "disk full", "sites have no database")(t, h, err)
 			if h.active("simple-panel.service") != "active" {
 				t.Error("the steps after it did not come")
 			}

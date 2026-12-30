@@ -148,11 +148,7 @@ var doubts = map[reflect.Type]map[string][]doubt{
 		"Instead": {inPHP(func(s *api.ServiceState) { s.State, s.Instead = api.ServiceMissing, "x" }, "Replaced by x")},
 	},
 	reflect.TypeFor[api.ServerSettings](): {
-		"MemoryMB":    {inSettings(func(s *api.ServerSettings) { s.MemoryMB = 0 }, "could not be checked: how much memory the server has")},
-		"SwapMB":      {inSettings(func(s *api.ServerSettings) { s.SwapMB = -1 }, "could not be checked: the swap"), inSettings(func(s *api.ServerSettings) { s.SwapMB = 0 }, "This server has no swap")},
-		"FreeMB":      {inSettings(func(s *api.ServerSettings) { s.SwapMB, s.FreeMB = 0, -1 }, "could not be checked: how much of the disk with / is free")},
-		"SwapFile":    noDoubt("it only counts without a swap"),
-		"ClockSynced": {inSettings(func(s *api.ServerSettings) { s.ClockSynced = false }, "The clock of this server is not synchronized")},
+		"ClockSynced": {{func(p *serverPanel) { p.settings.ClockSynced = false }, stays, "The clock of this server is not synchronized"}},
 		"ClockKnown":  {inSettings(func(s *api.ServerSettings) { s.ClockKnown = false }, "could not be checked: whether the clock is right")},
 		"ClockSoon":   {inSettings(func(s *api.ServerSettings) { s.ClockKnown, s.ClockSoon = false, true }, "it takes some minutes until the clock is set")},
 		"Zone":        noDoubt("the section State says it"),
@@ -160,11 +156,7 @@ var doubts = map[reflect.Type]map[string][]doubt{
 			{func(p *serverPanel) { p.settings.Access = nil }, stays, "Password in front of the panel Not known"},
 			{func(p *serverPanel) { p.settings.Access = &api.PanelAccess{Unclear: true} }, stays, "It is not certain that nginx does this now"},
 		},
-		"Database":        {inSettings(func(s *api.ServerSettings) { s.Database = nil }, "could not be checked: the memory of MariaDB"), inSettings(func(s *api.ServerSettings) { s.Database.PoolMB = 128 }, "MariaDB has too little memory")},
-		"DatabaseUnknown": {inSettings(func(s *api.ServerSettings) { s.Database, s.DatabaseUnknown = nil, "It hangs." }, "the memory of MariaDB. It hangs.")},
-		"Redis":           {inSettings(func(s *api.ServerSettings) { s.Redis = true }, "Redis may be unable to write its data")},
-		"Overcommit":      {inSettings(func(s *api.ServerSettings) { s.Redis, s.Overcommit = true, -1 }, "could not be checked: whether Redis gets the memory")},
-		"People":          {inSettings(func(s *api.ServerSettings) { s.People = []api.Person{{Name: "ola", UID: 20001}} }, "The account ola (20001) is no site")},
+		"People": {inSettings(func(s *api.ServerSettings) { s.People = []api.Person{{Name: "ola", UID: 20001}} }, "The account ola (20001) is no site")},
 		"PeopleDoubt": {inSettings(func(s *api.ServerSettings) {
 			s.People, s.PeopleDoubt = []api.Person{{Name: "ola", UID: 20001}}, "a guard is away"
 		}, "closed there: a guard is away.")},
@@ -265,8 +257,8 @@ func TestNothingIsWellBecauseSomethingIsMissing(t *testing.T) {
 				t.Errorf("%s: %q is there: %t: %s", name, word, there, page.text())
 			}
 		}
-		if one.takes == calmAdvice && p.settings.SwapMB > 0 { // no recommendation hides what is not known about others
-			p.settings.SwapMB, p.settings.FreeMB = 0, 20000
+		if one.takes == calmAdvice && !p.settings.NumbersOfSites { // no recommendation hides what is not known about others
+			p.settings.NumbersOfSites = true
 			wantText(t, name+", with a recommendation", p.get("/server"), one.says)
 		}
 	}

@@ -8,10 +8,8 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -69,9 +67,6 @@ func TestRedisInThePanel(t *testing.T) {
 
 	// The first one brings the package.
 	wantPage(t, "a site without Redis", b.get(t, path), "This server has no Redis yet", "Add Redis")
-	if keys, _ := b.advised(t); slices.Contains(keys, "overcommit") {
-		t.Error("advice about Redis on a server without it")
-	}
 	units := []string{"nginx.service", "mariadb.service", fpmUnit(spec) + ".service"}
 	pids, reloads := mainPIDs(t, units...), reloadsOf(spec)
 	log := strings.Join(b.does(t, "the first one", path, settings("main", "64", "remove")), "\n")
@@ -122,7 +117,9 @@ func TestRedisInThePanel(t *testing.T) {
 	anyway(path+"/second", settings("", "16", "remove"))
 	b.does(t, "back", path+"/second", settings("", "64", "refuse"))
 
-	checkOvercommitAdvice(t, b)
+	if value := strings.TrimSpace(string(readOptional("/proc/sys/vm/overcommit_memory"))); value != "1" {
+		t.Errorf("vm.overcommit_memory is %s", value)
+	}
 
 	writes("before other settings", "second")
 	// The server gets other settings past the panel, as with an older backup that root restores.
@@ -226,44 +223,4 @@ func TestRedisInThePanel(t *testing.T) {
 	wantPage(t, "nothing is left", b.get(t, path), "Redis keeps data in the memory of the server", "Add Redis")
 	checkHealthy(t, spec)
 	checkNoLeftovers(t)
-}
-
-// checkOvercommitAdvice follows the recommendation that a server with Redis gets.
-func checkOvercommitAdvice(t *testing.T, b *browser) {
-	t.Helper()
-	const running = "/proc/sys/vm/overcommit_memory"
-	value := func(want, when string) {
-		t.Helper()
-		if data, err := os.ReadFile(running); err != nil || strings.TrimSpace(string(data)) != want {
-			t.Errorf("%s: the kernel has %q, %v, want %s", when, data, err, want)
-		}
-	}
-	output(t, "/usr/sbin/useradd", "--create-home", "--shell", "/bin/bash", "--groups", "sudo", owner)
-	write(t, "/etc/sudoers.d/owner", owner+" ALL=(ALL) NOPASSWD: ALL\n")
-	value("0", "before")
-	_, commands := b.advised(t)
-	command := commands["overcommit"]
-	if command == "" {
-		t.Fatalf("the page recommends %q", commands)
-	}
-	const later = "/etc/sysctl.d/99-other.conf"
-	write(t, later, "vm.overcommit_memory = 0\n")
-	failsAsOwner(t, "another file counts more", command, later)
-	os.Remove(later)
-	value("0", "after a refusal")
-	asOwner(t, command)
-	value("1", "after the command")
-	if keys, _ := b.advised(t); slices.Contains(keys, "overcommit") {
-		t.Errorf("it is still recommended: %q", keys)
-	}
-	if info, err := os.Stat(overcommitFile); err != nil || info.Mode() != 0o644 {
-		t.Errorf("%v, %v", info, err)
-	}
-	// As at the start of the server.
-	if err := os.WriteFile(running, []byte("0\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	output(t, "/usr/lib/systemd/systemd-sysctl")
-	value("1", "after a start of the server")
-	wantPage(t, "audit log", b.get(t, "/server/audit"), "server.overcommit")
 }

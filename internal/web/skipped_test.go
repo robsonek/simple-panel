@@ -671,20 +671,10 @@ func (p *panel) latest(id int64) store.Site {
 	return site
 }
 
-// A clock that nobody sets is not better because somebody has hidden the advice.
+// Rules for the network that are not there are no better because somebody has hidden the advice. Once a site is closed, it is
+// more than advice.
 func TestHiddenAdviceIsNotSolved(t *testing.T) {
 	p := newServerPanel(t)
-	p.settings.ClockSynced = false
-	if r := p.serverReport(); !slices.Equal(problemsOf(r), []string{"clock warning " + r.Problems[0].Title}) {
-		t.Fatalf("%q", problemsOf(r))
-	}
-	if err := p.Store.HideAdvice(t.Context(), clockAdvice, adviceAboutClock.State); err != nil {
-		t.Fatal(err)
-	}
-	if r := p.serverReport(); r.ExitCode() != 0 || !r.CanHave("clock", "") {
-		t.Errorf("%+v, %+v", r.Problems, r.Skipped)
-	}
-	// The same for the rules for the network, until a site is closed.
 	p.status.NetworkProblem = "the kernel has none"
 	if err := p.Store.HideAdvice(t.Context(), networkAdvice, "all-open"); err != nil {
 		t.Fatal(err)
