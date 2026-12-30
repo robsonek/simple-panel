@@ -270,6 +270,29 @@ func TestWhatTheKernelHasTakenStaysAfterAReloadThatFails(t *testing.T) {
 	}
 }
 
+// ufw cannot load its rules with the new one, and turns on again without it. Whoever reads the job must not look for a firewall that is off.
+func TestAFailedChangeDoesNotSayThatTheFirewallIsOff(t *testing.T) {
+	for name, change := range map[string]func(*firewallServer) error{
+		"SSH":    func(s *firewallServer) error { _, err := s.changeSSH(s.sshFor(home)); return err },
+		"a port": func(s *firewallServer) error { _, err := s.applyRules(rule(t, "3000", "tcp", home, "")); return err },
+	} {
+		s := newFirewall(t)
+		s.refuses, s.offAfter = "from 192.0.2.7 ", true
+		err := change(s)
+		if err == nil || !s.active || strings.Contains(err.Error(), "is off") || strings.Contains(err.Error(), "does not turn on") || !strings.Contains(err.Error(), "these were taken out again") {
+			t.Errorf("%s: on: %v, %v", name, s.active, err)
+		}
+	}
+	// It stays off, because of a rule that was there before.
+	s := newFirewall(t)
+	s.rules = append(s.rules, "allow from 192.0.2.7 to any port 5000 proto tcp")
+	s.refuses, s.offAfter, s.active = "from 192.0.2.7 ", true, false
+	s.mustDo(s.mark(firewallReload, markApply))
+	if _, err := s.applyRules(rule(t, "3000", "tcp", phone, "")); err == nil || !strings.Contains(err.Error(), "the firewall is off") {
+		t.Errorf("%v", err)
+	}
+}
+
 // ufw has one rule for the same connections, so a new one would take the place of one that somebody else has made, whatever that does.
 func TestNoRuleOfSomebodyElseIsReplaced(t *testing.T) {
 	try := func(port, his, half, beside string) {

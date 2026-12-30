@@ -541,6 +541,14 @@ func TestRandomMovesOfSSHKeepTheList(t *testing.T) {
 				h.systemctl([]string{"reload", sshService})
 				port = to
 			}
+			if random.IntN(5) == 0 { // and sshd goes on at the same port once that is corrected
+				walk = append(walk, "setup while sshd does not start")
+				h.sshdStops()
+				if err := h.setup(answers()); err == nil {
+					t.Errorf("%q: the setup is content", walk)
+				}
+				h.sshdStarts()
+			}
 			if random.IntN(3) == 0 {
 				text := fmt.Sprintf("from %s to any port %s proto tcp", firewall.Address(list[random.IntN(len(list))]), port)
 				h.refuses = text

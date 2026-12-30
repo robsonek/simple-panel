@@ -68,6 +68,91 @@ func TestTheOldPortIsKnownAsLongAsTheListWaits(t *testing.T) {
 	}
 }
 
+// sshdStops has the running sshd end, and a mistake in its files keep it from starting. Sessions go on. The next reload of sshd is after
+// somebody has corrected that.
+func (h *host) sshdStops() {
+	h.t.Helper()
+	h.sshdListens(650, 0, "/usr/sbin/sshd")
+	h.units[sshService] = "failed"
+	h.fail["/usr/sbin/sshd -T"] = "Bad configuration option: Prot"
+}
+
+func (h *host) sshdStarts() {
+	h.t.Helper()
+	delete(h.fail, "/usr/sbin/sshd -T")
+	h.systemctl([]string{"restart", sshService})
+}
+
+// Nobody knows a port of SSH while sshd does not start. That is not the same as that there is no list: once the mistake is corrected, the
+// list goes to the new port.
+func TestTheListIsKnownWhileSSHDoesNotStart(t *testing.T) {
+	t.Parallel()
+	for name, rules := range map[string][]string{
+		"made by the owner": {officeRule, "ufw allow from 2001:db8::/64 to any port 22 proto tcp\n"},
+		"made by the panel": {listed4, listed6},
+	} {
+		h := limited(t, rules...)
+		h.mustSetup(answers())
+		h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 2222\n")
+		h.sshdStops()
+		for range 2 {
+			if err := h.setup(answers()); err == nil {
+				t.Errorf("%s: no error, although sshd does not start", name)
+			}
+			if !strings.Contains(h.read("/etc/simple-panel/setup.json"), `"22/tcp"`) || !slices.Contains(h.rules, rules[0]) || !slices.Contains(h.rules, rules[1]) {
+				t.Errorf("%s: the list is forgotten: %q, %s", name, h.rules, h.read("/etc/simple-panel/setup.json"))
+			}
+		}
+		h.sshdStarts()
+		h.mustSetup(answers())
+		if h.letsIn("203.0.113.9", 2222) || !h.letsIn("192.0.2.7", 2222) || !h.letsIn("2001:db8::9", 2222) {
+			t.Errorf("%s: %q", name, h.rules)
+		}
+	}
+}
+
+// A reload has left the firewall off, so somebody has got in who is not in the list. The setup says that before it turns it on.
+func TestTheSetupLocksNobodyOutAfterAReloadThatFailed(t *testing.T) {
+	t.Parallel()
+	h := limited(t, listed4)
+	h.write("/etc/simple-panel/setup.json", strings.Replace(h.read("/etc/simple-panel/setup.json"), "{", `{"Unfinished":["firewall","firewall-reload"],`, 1))
+	h.filtering = false
+	h.write("/etc/ufw/ufw.conf", "ENABLED=no\n")
+	h.inSession("203.0.113.9", 22)
+	for range 2 {
+		if err := h.setup(answers()); err == nil || h.filtering || !strings.Contains(err.Error(), "you could lock yourself out: this session comes from 203.0.113.9") {
+			t.Errorf("on: %v, %v", h.filtering, err)
+		}
+	}
+	h.rules = append(h.rules, "ufw allow from 203.0.113.9 to any port 22 proto tcp\n")
+	h.mustSetup(answers())
+	if !h.filtering || strings.Contains(h.read("/etc/simple-panel/setup.json"), firewallReloadPart) {
+		t.Errorf("on: %v, %s", h.filtering, h.read("/etc/simple-panel/setup.json"))
+	}
+	// SSH has moved meanwhile. The port before is closed in the same run, once the firewall is on and the kernel can be asked.
+	h.filtering = false
+	h.write("/etc/simple-panel/setup.json", strings.Replace(h.read("/etc/simple-panel/setup.json"), "{", `{"Unfinished":["firewall","firewall-reload"],`, 1))
+	h.movesTo("2222")
+	h.mustSetup(answers())
+	if got := strings.Join(h.sshRules(), ""); !h.filtering || strings.Contains(got, " port 22 ") || !h.letsIn("192.0.2.7", 2222) {
+		t.Errorf("on: %v, %q", h.filtering, got)
+	}
+}
+
+// What ufw says about itself is neither on nor off. That is no firewall that is off, which the setup would turn on.
+func TestAStateOfTheFirewallThatNobodyKnowsIsAnError(t *testing.T) {
+	t.Parallel()
+	h := limited(t, listed4)
+	h.strange = true
+	calls := len(h.lines())
+	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "ufw does not say whether the firewall is on") {
+		t.Errorf("%v", err)
+	}
+	if slices.Contains(h.lines()[calls:], ufw+" --force enable") || !slices.Equal(h.sshRules(), []string{listed4}) {
+		t.Errorf("%q", h.rules)
+	}
+}
+
 // ufw has one rule for the same connections, and that one is of the owner. The setup names it, leaves the port and keeps the list where it
 // is, or the port would open to somebody whom he keeps out.
 func TestARuleOfTheOwnerForAnAddressOfTheListIsNotReplaced(t *testing.T) {
@@ -80,8 +165,11 @@ func TestARuleOfTheOwnerForAnAddressOfTheListIsNotReplaced(t *testing.T) {
 		h := limited(t, listed4, listed6, his)
 		h.movesTo("2222")
 		for range 2 {
-			h.mustSetup(answers())
-			if !slices.Contains(h.rules, his) || !slices.Equal(h.sshRules(), []string{listed4, listed6}) || !strings.Contains(h.out.String(), "run: "+strings.Replace(strings.TrimSpace(his), "ufw ", "ufw delete ", 1)[:20]) {
+			err := h.setup(answers())
+			if err == nil || !strings.Contains(err.Error(), "the firewall does not let in port 2222/tcp of SSH") || !strings.Contains(err.Error(), "opened port 2222/tcp to nobody of that list") {
+				t.Errorf("%q: nobody of the list gets in, and the setup says %v", his, err)
+			}
+			if !slices.Contains(h.rules, his) || !slices.Equal(h.sshRules(), []string{listed4, listed6}) || err != nil && !strings.Contains(err.Error(), "run: "+strings.Replace(strings.TrimSpace(his), "ufw ", "ufw delete ", 1)[:20]) {
 				t.Errorf("%q: %q\n%s", his, h.rules, h.out)
 			}
 		}
@@ -287,7 +375,10 @@ func TestRandomSetupsSayWhatIsSo(t *testing.T) {
 			h.movesTo(port)
 			h.refuses, h.offAfter, h.disturb = "", false, nil
 			n, halfway, what := random.IntN(4), random.IntN(2) == 0, ""
-			switch random.IntN(5) {
+			switch random.IntN(6) {
+			case 5:
+				what = "sshd does not start"
+				h.sshdStops()
 			case 0:
 				what = "busy"
 				h.disturb = func(args []string) error {
@@ -336,6 +427,11 @@ func TestRandomSetupsSayWhatIsSo(t *testing.T) {
 				return h.setup(answers())
 			}()
 			walk = append(walk, strings.TrimSpace(fmt.Sprint(port, " ", what, " ", err)))
+			if len(h.fail) > 0 {
+				if h.sshdStarts(); err == nil {
+					t.Fatalf("%q: content, although sshd does not start", walk)
+				}
+			}
 			number, _ := strconv.Atoi(port)
 			if h.filtering && len(list) > 0 && h.letsIn(stranger, number) {
 				t.Fatalf("%q: a stranger gets in: %q", walk, h.rules)

@@ -149,6 +149,8 @@ func (a *Agent) onceFirewall(ctx context.Context, change firewallChange, p rpc.P
 		}
 		if unknown != nil {
 			slog.Error("a change of the firewall was not taken back", "error", unknown)
+		} else if errors.Is(failed, errFirewallOff) { // it is on again
+			failed = rpc.Failed("ufw could not load the rules with the new ones, so these were taken out again", failed)
 		}
 		if change.failed != nil {
 			failed = change.failed(end, failed)
@@ -219,6 +221,8 @@ func (a *Agent) reloadFirewall(ctx context.Context) error {
 	return a.remove(markerPath(firewallReload))
 }
 
+var errFirewallOff = errors.New("ufw has turned the firewall off")
+
 // turnOnAgain turns the firewall on if ufw has turned it off to load its rules. That loads them as well. If it is on, nobody knows
 // whether the kernel has got them, and loaded is false.
 func (a *Agent) turnOnAgain(ctx context.Context) (loaded bool, err error) {
@@ -228,7 +232,7 @@ func (a *Agent) turnOnAgain(ctx context.Context) (loaded bool, err error) {
 	}
 	if !active {
 		if _, err := a.ufw(ctx, "--force", "enable"); err != nil {
-			return false, rpc.Failed("the firewall is off, because it could not load its rules, and does not turn on again", err)
+			return false, rpc.Failed("the firewall is off, because it could not load its rules, and does not turn on again", errors.Join(errFirewallOff, err))
 		}
 	}
 	return !active, a.remove(markerPath(firewallReload))

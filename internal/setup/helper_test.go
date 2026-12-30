@@ -116,6 +116,7 @@ type host struct {
 
 	unloaded  map[string]bool           // rules that are only in the files of ufw
 	deadRules bool                      // the kernel takes no more rules
+	strange   bool                      // ufw answers something else about its state
 	offAfter  bool                      // ufw leaves the firewall off if it is to load a rule that the kernel refuses
 	disturb   func(args []string) error // before ufw changes something
 	refuses   string                    // the kernel never takes a rule that has this in it
@@ -950,6 +951,8 @@ func (h *host) ufw(args []string) (sysrun.Result, error) {
 	switch line := strings.Join(args, " "); {
 	case line == "show added":
 		return sysrun.Result{Stdout: "Added user rules (see 'ufw status' for running firewall):\n" + strings.Join(h.rules, "")}, nil
+	case line == "status verbose" && h.strange:
+		return sysrun.Result{Stdout: "WARN: Duplicate profile 'Nginx', using last found\n"}, nil
 	case line == "status verbose":
 		if !h.filtering {
 			return sysrun.Result{Stdout: "Status: inactive\n"}, nil

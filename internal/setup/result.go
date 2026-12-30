@@ -212,7 +212,7 @@ func (s *Setup) resultFirewall(ctx context.Context) ([]string, error) {
 		if len(s.sshAlone) > 0 {
 			break
 		}
-		if name := strconv.Itoa(port) + "/tcp"; !present.Has(true, name) && s.sshWaits[name] == nil && (present.Port(name).Closing == "" || !s.finished()) {
+		if name := strconv.Itoa(port) + "/tcp"; !present.Has(true, name) && (present.Port(name).Closing == "" || !s.finished()) {
 			problems = append(problems, fmt.Sprintf("the firewall does not let in port %s of SSH", name))
 		}
 	}

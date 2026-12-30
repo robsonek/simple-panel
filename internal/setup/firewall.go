@@ -41,8 +41,16 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	if err := s.nameClosed(s.open(ctx, "websites", "80/tcp", "443/tcp", "443/udp")); err != nil {
 		return err
 	}
-	if len(s.sshAlone) == 0 && len(s.sshWaits) == 0 {
-		if err := s.closeOldSSH(ctx); err != nil {
+	// If ufw has turned the firewall off to load its rules, the kernel can only be asked once it is on again.
+	reloadFailed := s.cutOff(firewallReloadPart)
+	closeOld := func() error {
+		if len(s.sshAlone) > 0 || len(s.sshWaits) > 0 {
+			return nil
+		}
+		return s.closeOldSSH(ctx)
+	}
+	if !reloadFailed {
+		if err := closeOld(); err != nil {
 			return err
 		}
 	}
@@ -59,11 +67,10 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	if err := s.nameWebLimits(ctx); err != nil {
 		return err
 	}
-	state, err := s.command(ctx, ufw, "status", "verbose")
+	state, active, err := s.ufwState(ctx)
 	if err != nil {
 		return err
 	}
-	active := strings.Contains(state, "Status: active\n")
 	staysOn, err := s.firewallStaysOn()
 	if err != nil {
 		return err
@@ -97,7 +104,7 @@ func (s *Setup) closePorts(ctx context.Context) error {
 		return err
 	}
 	reason, err := s.checkSSHLimits(ctx, conf)
-	if err == nil && reason == "" && later {
+	if err == nil && reason == "" && later && !reloadFailed { // it was on with these rules
 		reason, err = s.doubtsAboutSSH(ctx)
 	}
 	switch {
@@ -124,11 +131,21 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	}
 	for _, args := range changes {
 		if err := s.changeFirewall(ctx, args...); err != nil {
+			if reloadFailed {
+				s.firewallLeftOff = true
+				return errOff{err}
+			}
 			return err
 		}
 	}
 	s.rulesLoaded = true
-	return s.firewallLoaded(ctx)
+	if err := s.done(firewallReloadPart); err != nil {
+		return err
+	}
+	if err := s.firewallLoaded(ctx); err != nil || !reloadFailed {
+		return err
+	}
+	return closeOld()
 }
 
 // nameWebLimits tells which ports of the websites, one of which the panel shares, the owner has opened for
@@ -255,15 +272,13 @@ func (e errOff) Unwrap() error { return e.error }
 // an earlier run may not have got that far. ufw writes a rule to its files first, so one
 // that was ended in between has a rule that is only there.
 func (s *Setup) reloadFirewall(ctx context.Context) error {
-	if s.cutOff(firewallReloadPart) {
-		loaded, err := s.turnOnAgain(ctx)
-		if err != nil {
-			return err
-		}
-		s.rulesLoaded = loaded
-	}
-	if on, err := s.firewallOn(ctx); err != nil || !on || s.rulesLoaded || !s.due(firewallPart, false) {
+	on, err := s.firewallOn(ctx)
+	if err != nil || !on { // if a reload has left it off, closePorts turns it on, after a look at whom that would shut out
 		return err
+	}
+	again := s.cutOff(firewallReloadPart)
+	if s.rulesLoaded || !again && !s.due(firewallPart, false) {
+		return nil
 	}
 	if err := s.loadRules(ctx); err != nil {
 		return err
@@ -370,8 +385,19 @@ func (s *Setup) firewallOn(ctx context.Context) (bool, error) {
 	if ok, err := s.exists(ufw); !ok || err != nil {
 		return false, err
 	}
-	state, err := s.command(ctx, ufw, "status", "verbose")
-	return strings.Contains(state, "Status: active\n"), err
+	_, on, err := s.ufwState(ctx)
+	return on, err
+}
+
+// ufwState returns what ufw says about itself. An answer that is neither on nor off is an error, and not a firewall that is off.
+func (s *Setup) ufwState(ctx context.Context) (state string, on bool, err error) {
+	if state, err = s.command(ctx, ufw, "status", "verbose"); err != nil {
+		return "", false, err
+	}
+	if on = strings.Contains(state, "Status: active\n"); !on && !strings.Contains(state, "Status: inactive\n") {
+		return "", false, fmt.Errorf("ufw does not say whether the firewall is on: %q", state)
+	}
+	return state, on, nil
 }
 
 // keepSSHOpen is openSSH if the firewall is on. If it is off, SSH is open, and this leaves
@@ -428,6 +454,9 @@ const sshListPart = "firewall-ssh" // for mark
 // If a rule of the owner is in the way at a port, that one stays as it is, and so does the list at the port before.
 func (s *Setup) openSSHForSome(ctx context.Context, ports []string) error {
 	s.sshWaits = map[string]error{}
+	if len(ports) == 0 {
+		return nil // no port of SSH is known now, such as if sshd does not start. That says nothing about the list
+	}
 	present, err := s.rules(ctx)
 	if err != nil {
 		return err
@@ -475,15 +504,11 @@ func inTheWay(present firewall.Rules, port string, from []netip.Prefix) error {
 		r.From = &network
 		for _, e := range present.Entries() {
 			if e.Is(r) && !e.Opens() {
-				return errClosed(keptOut(e.Text, port))
+				return errClosed(fmt.Sprintf("the firewall rule %q is about an address in the list for SSH, so the setup has opened port %s to nobody of that list; to remove it, run: ufw delete %s", e.Text, port, strings.TrimPrefix(e.Text, "ufw ")))
 			}
 		}
 	}
 	return nil
-}
-
-func keptOut(rule, port string) string {
-	return fmt.Sprintf("the firewall rule %q keeps some out of SSH at port %s who are to reach it; to remove it, run: ufw delete %s", rule, port, strings.TrimPrefix(rule, "ufw "))
 }
 
 // cutOff reports whether an earlier run has not got to the end of a part, see mark. For sshListPart, a new port of SSH does not have the
@@ -492,7 +517,8 @@ func (s *Setup) cutOff(part string) bool {
 	return s.record != nil && slices.Contains(s.record.Unfinished, part)
 }
 
-// listIsAt remembers that these ports have the whole list, or that there is none.
+// listIsAt remembers that these ports have the whole list, or that there is none. Without a port it must not be called: that would
+// forget where the list is.
 func (s *Setup) listIsAt(ports []string) error {
 	if s.record != nil && !slices.Equal(s.record.SSHPorts, ports) {
 		next := *s.record
@@ -559,7 +585,7 @@ func (s *Setup) openLike(ctx context.Context, here api.FirewallRule, list []api.
 	}
 	state := api.FirewallStatus{Installed: true, IPv6: present.IPv6, Rules: present.Entries()}
 	if rule := reach.KeptOut(state, state, here, from); rule != "" {
-		s.named[rule+port] = keptOut(rule, port)
+		s.named[rule+port] = fmt.Sprintf("the firewall rule %q keeps some out of SSH at port %s who are to reach it; to remove it, run: ufw delete %s", rule, port, strings.TrimPrefix(rule, "ufw "))
 	}
 	return nil
 }
