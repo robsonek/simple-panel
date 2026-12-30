@@ -356,6 +356,11 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	} else if problem != "" {
 		return struct{}{}, rpc.Conflict(problem)
 	}
+	if toName(spec) { // which refuseTarget looks up
+		if err := a.renewResolvers(ctx); err != nil {
+			return struct{}{}, err
+		}
+	}
 	present, err := a.loadSpec(specPath(spec.Domain))
 	if err != nil {
 		return struct{}{}, err

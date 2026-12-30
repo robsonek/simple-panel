@@ -175,8 +175,11 @@ func isNamed(host string) bool {
 }
 
 // needsLookup reports whether nginx has to look up a name for the site.
-func needsLookup(spec api.SiteSpec) bool {
-	if spec.Proxy == nil || !spec.Enabled {
+func needsLookup(spec api.SiteSpec) bool { return spec.Enabled && toName(spec) }
+
+// toName reports whether a site forwards its requests to a name.
+func toName(spec api.SiteSpec) bool {
+	if spec.Proxy == nil {
 		return false
 	}
 	_, host, _ := strings.Cut(spec.Proxy.String(), "://")
@@ -977,6 +980,42 @@ func (a *Agent) commitNginxBase(ctx context.Context, c *change, active bool, rer
 		}
 		return errors.Join(err, a.restartNginx(ctx))
 	})
+}
+
+// resolverLine is the one of nginx.conf with the name servers that nginx asks.
+var resolverLine = regexp.MustCompile(`(?m)^ *resolver .*$`)
+
+// asksOthers reports whether nginx asks other name servers than those of /etc/resolv.conf. If that has none for it, which
+// may be so for a moment only, it goes on with those that it has.
+func (a *Agent) asksOthers() (bool, error) {
+	resolvers, err := a.resolvers()
+	if err != nil || len(resolvers) == 0 {
+		return false, err
+	}
+	conf, err := os.ReadFile(a.at(nginxConf))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil // the server is not set up yet
+	}
+	if err != nil {
+		return false, err
+	}
+	files := a.nginxBaseFiles(resolvers)
+	wanted := files[slices.IndexFunc(files, func(f file) bool { return f.path == nginxConf })]
+	return !bytes.Equal(resolverLine.Find(conf), resolverLine.Find(wanted.data)), nil
+}
+
+// renewResolvers has nginx ask the name servers of /etc/resolv.conf if it asks others, so that whatever is said about the
+// target of a proxy is true for nginx as well. The caller has changeLock.
+func (a *Agent) renewResolvers(ctx context.Context) error {
+	if others, err := a.asksOthers(); err != nil || !others {
+		return err
+	}
+	resolvers, err := a.resolvers()
+	if err != nil {
+		return err
+	}
+	_, err = a.changeNginxServer(ctx, a.nginxBaseFiles(resolvers))
+	return err
 }
 
 // notForNginx reports whether nginx cannot ask a name server. It does not know zones, as in fd00::1%eth0.

@@ -39,6 +39,7 @@ func needs(job store.Job) []need {
 	var req struct {
 		Domain, Site, Version, Name string
 		Sources                     []string
+		Off                         bool
 		PHP                         *struct{ Version string }
 	}
 	if err := json.Unmarshal(job.Payload, &req); err != nil {
@@ -48,6 +49,11 @@ func needs(job store.Job) []need {
 	switch job.Op {
 	case api.OpBackupRestore, api.OpSiteRestore, api.OpSiteDelete, api.OpDBDrop:
 		list = append(list, need{needDatabases, false})
+	case api.OpDBRemote: // to open one can take a restart of MariaDB
+		list = append(list, need{needDatabases, !req.Off})
+		if !req.Off {
+			list = append(list, need{needPackages, true})
+		}
 	case api.OpServiceRestart:
 		list = append(list, need{needPackages, true})
 		if req.Name == api.ServiceMariaDB {

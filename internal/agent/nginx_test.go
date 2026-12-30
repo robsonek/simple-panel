@@ -2,9 +2,11 @@ package agent
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"log/slog"
 	"maps"
+	"net/netip"
 	"os"
 	"regexp"
 	"slices"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 )
 
@@ -285,6 +288,86 @@ func TestARenewalWritesTheNameServersOfTheSystem(t *testing.T) {
 		if got := s.status(spec).Attention != ""; got != lost {
 			t.Errorf("attention %q", s.status(spec).Attention)
 		}
+	}
+}
+
+// The owner enters other name servers, for example those that know an internal name. A target is checked with these, so nginx
+// has to ask them before the site counts, and for the sites that are there soon afterwards.
+func TestNginxAsksTheNameServersThatATargetIsCheckedWith(t *testing.T) {
+	const before, after = "    resolver 127.0.0.53;\n", "    resolver 192.0.2.1 [2001:db8::53];\n"
+	named, address := proxySite(t, "name.test", "http://app.example.com"), proxySite(t, "address.test", "http://127.0.0.1:3000")
+	start := func() *server {
+		s := newServer(t)
+		s.running[nginxService] = true
+		s.apply(address)
+		s.write("/etc/resolv.conf", "nameserver 192.0.2.1\nnameserver 2001:db8::53\n")
+		return s
+	}
+	asks := func(s *server, when, want string) {
+		t.Helper()
+		if conf := s.read(nginxConf); !strings.Contains(conf, want) {
+			t.Errorf("%s: want %q:\n%s", when, want, conf)
+		}
+	}
+
+	s := start()
+	address.Aliases = []ident.Domain{domain(t, "www.address.test")}
+	s.apply(address)
+	asks(s, "a site that needs no name", before)
+	seen := ""
+	s.asNginx = func(context.Context, string) ([]netip.Addr, bool) {
+		seen = s.read(nginxConf)
+		return []netip.Addr{netip.MustParseAddr("192.0.2.80")}, true
+	}
+	s.write(portRange, "32768\t60999\n")
+	inRange := proxySite(t, "name.test", "http://app.example.com:40000")
+	s.apply(inRange)
+	asks(s, "a site with a name", after)
+	if !strings.Contains(seen, after) {
+		t.Error("the target was looked up before nginx had the name servers")
+	}
+	s.apply(named)
+	asks(s, "another target", after)
+
+	// nginx refuses the file: it goes on with the one before, and the site is not there.
+	s = start()
+	s.breaks("nginx -t", "nginx: [emerg] no")
+	if _, err := s.applySite(t.Context(), named, func(string) {}); err == nil {
+		t.Error("the site was applied")
+	}
+	asks(s, "refused", before)
+	if there, err := s.exists(specPath(named.Domain)); there || err != nil {
+		t.Errorf("the site is there: %t, %v", there, err)
+	}
+
+	// Without any change of a site.
+	s = start()
+	release, err := s.acquire(t.Context(), changeLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := followWait
+	defer func() { followWait = previous }()
+	followWait = time.Millisecond
+	if err := s.followNameServers(t.Context()); err != nil {
+		t.Error(err)
+	}
+	asks(s, "while somebody else changes the server", before)
+	release()
+	followWait = previous
+	if err := s.followNameServers(t.Context()); err != nil {
+		t.Error(err)
+	}
+	asks(s, "after a while", after)
+	s.write("/etc/resolv.conf", "")
+	if err := s.followNameServers(t.Context()); err != nil {
+		t.Error(err)
+	}
+	asks(s, "a file that is empty for a moment", after)
+	s.reset()
+	s.write("/etc/resolv.conf", "nameserver 192.0.2.1\nnameserver 2001:db8::53\noptions edns0\n")
+	if err := s.followNameServers(t.Context()); err != nil || len(s.lines()) > 0 {
+		t.Errorf("nothing has changed: %v", err)
 	}
 }
 

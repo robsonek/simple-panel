@@ -1,6 +1,10 @@
 package api
 
 import (
+	"errors"
+	"fmt"
+	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -30,6 +34,18 @@ const (
 
 	// OpDBList takes a SiteRef and returns a DBList.
 	OpDBList = "db.list"
+
+	// OpDBRemote takes a DBRemote. It fails with a conflict if the database is not the one meant any more, if there is no password
+	// yet, or if the firewall is off.
+	OpDBRemote = "db.remote"
+
+	// OpDBOutside takes nothing and returns a DBOutside.
+	OpDBOutside = "db.outside"
+
+	// OpDBRemotePassword takes a DBReset, whose Passwords are those of the RemoteAccess, and returns a DBSecret: the password for
+	// whoever comes from other addresses. The first one is asked for before OpDBRemote opens the database, and opens nothing by
+	// itself. Like OpDBResetPassword it must never go through the job queue.
+	OpDBRemotePassword = "db.remote_password"
 )
 
 // DBSecretTimeout is how long the panel waits for the answer of an operation
@@ -63,6 +79,50 @@ type DBDrop struct {
 	ID   string // Database.ID
 }
 
+// DBOutside is what somebody has to know before a database is opened to other addresses.
+type DBOutside struct {
+	// Others are accounts that somebody has made on the server and that can sign in from other addresses once MariaDB listens for
+	// them, such as "admin@%".
+	Others []string
+}
+
+// MaxRemoteAddresses is how many addresses and networks a database can be open to. Each is a rule of the firewall.
+const MaxRemoteAddresses = 32
+
+// DBRemote says to which addresses a database is open. It has all of it and not what changes.
+type DBRemote struct {
+	Site ident.Domain
+	Name ident.DBName
+	ID   string // Database.ID
+
+	Off      bool           `json:",omitempty"` // or else only From
+	From     []netip.Prefix `json:",omitempty"`
+	ReadOnly bool           `json:",omitempty"` // whoever comes in can change nothing
+	Restart  bool           `json:",omitempty"` // somebody has confirmed that MariaDB is restarted if it has to be
+}
+
+// Check returns what is wrong with it by itself, or nil.
+func (r DBRemote) Check() error {
+	switch {
+	case r.Off != (len(r.From) == 0): // a request that lacks something must do nothing
+		return errors.New("it is missing to whom the database is to be open")
+	case len(r.From) > MaxRemoteAddresses:
+		return fmt.Errorf("a database can be open to at most %d addresses and networks", MaxRemoteAddresses)
+	}
+	for i, network := range r.From {
+		if err := ident.CheckNetwork(network); err != nil {
+			return err
+		}
+		if slices.Contains(r.From[:i], network) {
+			return errors.New("an address is there twice")
+		}
+	}
+	if family := ident.CoveredFamily(r.From); family != "" {
+		return fmt.Errorf("this is everybody with an %s address, and a database cannot be open to everybody", family)
+	}
+	return nil
+}
+
 // DBSecret is a password that the agent has made up. Nobody stores it.
 type DBSecret struct{ Password string }
 
@@ -88,4 +148,21 @@ type Database struct {
 	Missing bool
 	// Unfinished: its creation was interrupted. A new password finishes it.
 	Unfinished bool
+	// Remote is about the access from other addresses. It is nil if there never was one.
+	Remote *RemoteAccess `json:",omitempty"`
 }
+
+// RemoteAccess is the access to a database from other addresses.
+type RemoteAccess struct {
+	From      []netip.Prefix // nobody without any
+	ReadOnly  bool
+	Passwords int    // how many were asked for so far
+	Trouble   string `json:",omitempty"` // why nobody comes in although it is on, or ""
+}
+
+// Values of RemoteAccess.Trouble.
+const (
+	RemoteNoFirewall   = "firewall" // it is off. As long as that is so, the account is locked
+	RemoteNotListening = "mariadb"  // it had failed while it was to listen for others, and only does so again if somebody turns an access on
+	RemoteUnknown      = "unknown"  // the firewall does not say whether it is on
+)

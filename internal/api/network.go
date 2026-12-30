@@ -186,6 +186,13 @@ type NetworkNote struct {
 	Address   *netip.Addr `json:",omitempty"` // nil for this server, at whichever of its addresses
 	Port      ident.Port
 	Protocols []string // "tcp", "udp" or both
+	// Target: only the application that the site forwards to by now, which it reaches without an exception.
+	Target bool `json:",omitempty"`
+}
+
+// Open reports whether the site reaches by now what a note is about.
+func (s SiteNetwork) Open(note NetworkNote) bool {
+	return note.Target || s.Applied.Network.Allows(note)
 }
 
 // Allows reports whether the exceptions open what a note is about.
