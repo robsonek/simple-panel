@@ -430,12 +430,9 @@ func planFirewall(present firewall.Rules, req api.FirewallApply, fixed []api.Fix
 					p(fmt.Sprintf("Port %s stays open with its limit, because this server itself uses it now", describeRule(*u.Rule)))
 					continue
 				}
-				same := findSame(present, *u.Rule)
-				kind := same.kind()
-				if len(same.own) > 1 {
-					kind = u.Only // the other half has its turn, or was changed to close the port, and stays
-				}
-				steps = append(steps, firewallStep{ufwArgs("allow", u.Log, *u.Rule, kind, setupComment(f)),
+				// If only one half is there, it stays the only one. Another one has its turn or is of somebody else, and none that
+				// is missing may come back: the panel has said that the port stays as it is.
+				steps = append(steps, firewallStep{ufwArgs("allow", u.Log, *u.Rule, u.Only, setupComment(f)),
 					fmt.Sprintf("Port %s stays open, because this server itself uses it now", describeRule(*u.Rule))})
 				continue
 			}
