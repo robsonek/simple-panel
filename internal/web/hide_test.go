@@ -241,6 +241,11 @@ func TestAHiddenSiteWithoutABackup(t *testing.T) {
 		}
 	}
 	wants("at first")
+	local.Site = &failing // which the agent only says if it is asked about this site
+	if r := p.siteReport(site.Spec.Domain, false); !slices.Equal(hiddenIn(r), []string{"backup-failed"}) || r.ExitCode() != 0 {
+		t.Errorf("the report about the site: %d, %+v", r.ExitCode(), r.Problems)
+	}
+	local.Site = nil
 	p.broken["a.example"] = api.SiteBusy
 	local.Failing = nil
 	wants("it is being changed")
