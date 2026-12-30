@@ -35,11 +35,6 @@
   "settings": "ustawienia serwera",
   "clock": "czy zegar dobrze wskazuje czas",
   "clock_soon": "Serwer dopiero się uruchomił, a ustawienie zegara trwa kilka minut.",
-  "swap": "pamięć wymiany (swap)",
-  "free": "ile jest wolnego miejsca na dysku z katalogiem /",
-  "memory": "ile pamięci ma serwer",
-  "mariadb_memory": "pamięć MariaDB",
-  "redis_memory": "czy Redis dostaje pamięć potrzebną do zapisania danych",
   "people": "czy konto jakiejś osoby ma numer przeznaczony dla witryn",
 
   "sites": "witryny",

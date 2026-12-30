@@ -254,8 +254,10 @@ func (a *Agent) memoryMB() (total, free int) {
 }
 
 // memory is what the kernel says about it, in kB. What cannot be read is missing.
-func (a *Agent) memory() map[string]int {
-	data, err := os.ReadFile(a.at("/proc/meminfo"))
+func (a *Agent) memory() map[string]int { return memoryIn(a.at("/proc/meminfo")) }
+
+func memoryIn(meminfo string) map[string]int {
+	data, err := os.ReadFile(meminfo)
 	if err != nil {
 		return nil
 	}

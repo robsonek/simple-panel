@@ -67,7 +67,11 @@ func fromAddress(t *testing.T, address, user, password, statements string, optio
 // mariadbAsSetup writes the file of MariaDB as the setup does, for what the record says now.
 func mariadbAsSetup(t *testing.T) {
 	t.Helper()
-	write(t, agent.MariaDBConf, string(agent.MariaDBConfig("/")))
+	data, err := agent.MariaDBConfig("/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, agent.MariaDBConf, string(data))
 }
 
 // squat takes port 3306 at one address of this server without listening there, so nobody sees it, but MariaDB cannot have all addresses.

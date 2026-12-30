@@ -672,21 +672,6 @@ func (p *panel) latest(id int64) store.Site {
 	return site
 }
 
-// A clock that nobody sets is not better because somebody has hidden the advice.
-func TestHiddenAdviceIsNotSolved(t *testing.T) {
-	p := newServerPanel(t)
-	p.settings.ClockSynced = false
-	if r := p.serverReport(); !slices.Equal(problemsOf(r), []string{"clock warning " + r.Problems[0].Title}) {
-		t.Fatalf("%q", problemsOf(r))
-	}
-	if err := p.Store.HideAdvice(t.Context(), clockAdvice, adviceAboutClock.State); err != nil {
-		t.Fatal(err)
-	}
-	if r := p.serverReport(); r.ExitCode() != 0 || !r.CanHave("clock", "") {
-		t.Errorf("%+v, %+v", r.Problems, r.Skipped)
-	}
-}
-
 // Every warning about a site is one of aboutOneSite, or does not depend on what the server has of it.
 func TestWhatDependsOnASite(t *testing.T) {
 	others := []string{"php-old", "backup-failed"}

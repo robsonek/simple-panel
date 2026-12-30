@@ -35,11 +35,6 @@
   "settings": "sunucunun ayarları",
   "clock": "saatin doğru olup olmadığı",
   "clock_soon": "Sunucu daha yeni başladı; saatin ayarlanması birkaç dakika sürer.",
-  "swap": "takas alanı",
-  "free": "/ dizininin bulunduğu diskte ne kadar boş yer olduğu",
-  "memory": "sunucunun ne kadar belleği olduğu",
-  "mariadb_memory": "MariaDB’nin belleği",
-  "redis_memory": "Redis’in verilerini yazmak için bellek alıp alamadığı",
   "people": "bir kişinin hesabının siteler için ayrılmış bir numarası olup olmadığı",
 
   "sites": "siteler",

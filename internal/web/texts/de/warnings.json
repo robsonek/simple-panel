@@ -56,6 +56,7 @@
   "reboot": "Der Server muss neu gestartet werden",
   "reboot_text": "Installierte Updates wirken erst danach.",
   "reboot_for": "Diese Updates sind installiert, wirken aber erst danach: {names}.",
+  "clock": "Die Uhr dieses Servers wird nicht synchronisiert",
   "clock_text": "Sobald sie falsch geht, kann sich niemand mehr an diesem Panel anmelden. Damit ein Programm sie stellt, führen Sie auf dem Server diesen Befehl aus:",
   "network_missing": "Die Regeln dafür, was Websites im Netzwerk erreichen, fehlen oder sind veraltet",
   "network_missing_text": "Bis das repariert ist, erreichen Websites auf diesem Server und in seinen privaten Netzwerken möglicherweise mehr, als ihnen erlaubt ist, und nach einem Neustart des Servers starten sie möglicherweise nicht. Das Panel versucht es alle paar Minuten noch einmal. Um mehr zu sehen, führen Sie auf dem Server diesen Befehl aus:",

@@ -571,7 +571,7 @@ func TestTheWaysFromTheDashboard(t *testing.T) {
 	}}
 	for _, tt := range append(serverTroubles(), cutOff) {
 		p := newServerPanel(t)
-		p.settings.SwapMB, p.settings.FreeMB = 0, 20000
+		p.settings.NumbersOfSites = true
 		tt.change(p, p.activeSite("a.example"))
 		for n := range p.get("/").nodes() {
 			path, id, some := strings.Cut(attr(n, "href"), "#")
@@ -634,7 +634,7 @@ func TestTheDashboardInAnotherLanguage(t *testing.T) {
 		look(key, p.serverPanel, "shop.example", "other.example", "main", "queue", "php artisan", "Create shop.example", "Create other.example", "shop", "x")
 	}
 	p := newServerPanel(t)
-	p.settings.SwapMB = 0
+	p.settings.NumbersOfSites = true
 	look("a recommendation", p)
 	for _, op := range slices.Sorted(maps.Keys(map[string]bool{api.OpServerStatus: true, api.OpUpdatesList: true, api.OpBackupList: true, api.OpFirewallStatus: true, api.OpSiteCheck: true})) {
 		p := newServerPanel(t)

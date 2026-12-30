@@ -1136,6 +1136,12 @@ func spaceLeft(path string) (free, total uint64, err error) {
 	return uint64(st.Bavail) * uint64(st.Bsize), uint64(st.Blocks) * uint64(st.Bsize), nil
 }
 
+// SpaceLeft returns the free space for the setup.
+func SpaceLeft(path string) (free uint64, err error) {
+	free, _, err = spaceLeft(path)
+	return free, err
+}
+
 // spacePoll is how often the free space is looked at. Replaced by tests.
 var spacePoll = time.Second
 

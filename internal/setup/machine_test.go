@@ -1,0 +1,92 @@
+package setup
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+const setNTP = timedatectl + " set-ntp true"
+
+const swapOn = systemctl + " enable --now " + swapUnit
+
+func (h *host) hasSwap() bool {
+	return strings.Contains(h.read("/proc/swaps"), swapFile+" ") && h.enabled[swapUnit] == "" && strings.Contains(h.optional("/etc/systemd/system/"+swapUnit), "\nWhat="+swapFile+"\n")
+}
+
+func TestSetupSetsTheClockAndMakesSwap(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	if lines := h.lines(); !h.hasSwap() || !slices.Contains(lines, mkswap+" --size 2G --file "+swapFile) || !slices.Contains(lines, setNTP) || h.packages["systemd-timesyncd"] != "" {
+		t.Errorf("ran %q", lines)
+	}
+	if conf := h.read(mariadbConf); !strings.Contains(conf, "\ninnodb_buffer_pool_size = 384M\n") { // a quarter of 1976 MB, in steps
+		t.Error(conf)
+	}
+	// A later run makes nothing twice.
+	did := len(h.lines())
+	h.mustSetup(answers())
+	if again := h.lines()[did:]; slices.Contains(again, swapOn) || slices.ContainsFunc(again, func(line string) bool { return strings.HasPrefix(line, mkswap) }) {
+		t.Errorf("twice: %q", again)
+	}
+}
+
+// Whatever a run that was cut off has left, or somebody has turned off, the next one brings the swap back.
+func TestSetupGoesOnWithSwap(t *testing.T) {
+	for name, change := range map[string]func(h *host){
+		"half a file":             func(h *host) { h.write("/proc/swaps", "Filename\n"); h.write(swapFile, "half") },
+		"on until the next start": func(h *host) { h.enabled[swapUnit] = "disabled" },
+		"without its unit":        func(h *host) { h.remove("/etc/systemd/system/" + swapUnit) },
+		"off":                     func(h *host) { h.write("/proc/swaps", "Filename\n") },
+	} {
+		h := newHost(t)
+		h.mustSetup(answers())
+		change(h)
+		h.mustSetup(answers())
+		if !h.hasSwap() || strings.Contains(h.read(swapFile), "half") {
+			t.Errorf("%s: %q, %q", name, h.read("/proc/swaps"), h.read(swapFile))
+		}
+	}
+}
+
+func TestSetupWithoutSwap(t *testing.T) {
+	for name, tt := range map[string]struct {
+		change func(h *host)
+		says   string
+	}{
+		"too little room": {func(h *host) { h.free = swapRoom - 1 }, "There is no swap, because the disk with / has less than 6 GB left"},
+		"it fails":        {func(h *host) { h.fail[swapOn] = "swapon failed: Invalid argument" }, "Warning: this server has no swap: "},
+		"a disk for it":   {func(h *host) { h.write("/proc/swaps", "Filename\n/dev/vda2 partition 1 0 -2\n") }, ""},
+		"another file":    {func(h *host) { h.write("/proc/swaps", "Filename\n/swapfile2 file 1 0 -2\n") }, ""},
+	} {
+		h := newHost(t)
+		tt.change(h)
+		h.mustSetup(answers())
+		if h.optional(swapFile) != "" || h.optional("/etc/systemd/system/"+swapUnit) != "" && h.enabled[swapUnit] != "disabled" || !strings.Contains(h.out.String(), tt.says) {
+			t.Errorf("%s: %q\n%s", name, h.enabled[swapUnit], h.out)
+		}
+	}
+}
+
+func TestSetupInstallsAProgramForTheClock(t *testing.T) {
+	h := newHost(t)
+	h.before = func(string) {
+		if h.packages["systemd-timesyncd"] == "" {
+			h.fail[setNTP] = "NTP not supported"
+		} else {
+			delete(h.fail, setNTP)
+		}
+	}
+	h.mustSetup(answers())
+	if h.packages["systemd-timesyncd"] != "installed" {
+		t.Error("it is not installed")
+	}
+
+	// Without one, the server gets everything else.
+	h = newHost(t)
+	h.fail[setNTP] = "NTP not supported"
+	h.mustSetup(answers())
+	if !strings.Contains(h.out.String(), "Warning: nothing sets the clock of this server: ") || !h.hasSwap() {
+		t.Error(h.out)
+	}
+}

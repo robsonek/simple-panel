@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sshd"
@@ -163,4 +164,37 @@ func (a *Agent) wasSetUp() (bool, error) {
 		}
 	}
 	return false, err
+}
+
+// unchanged is an error after which everything is as before.
+func unchanged(err error, format string, args ...any) error {
+	return rpc.Failed(fmt.Sprintf(format, args...)+"\nNothing was changed", err)
+}
+
+// why is the reason for an error in words for root, who may see all of it.
+func why(err error) string {
+	if errors.Is(err, context.Canceled) {
+		return "interrupted"
+	}
+	if reported, ok := errors.AsType[*rpc.Error](err); ok {
+		return reported.Message
+	}
+	if text := complaint(err); text != "" {
+		return text
+	}
+	return err.Error()
+}
+
+// readFile returns a file as it is.
+func readFile(path string) (f file, err error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return f, err
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return f, fmt.Errorf("%s: owner unknown", path)
+	}
+	data, err := os.ReadFile(path)
+	return file{path: path, data: data, mode: info.Mode().Perm(), uid: int(st.Uid), gid: int(st.Gid)}, err
 }

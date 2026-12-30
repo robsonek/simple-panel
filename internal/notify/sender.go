@@ -169,7 +169,7 @@ func (s *Sender) Run(ctx context.Context) error {
 		m.fails(neverEnded, s.now().UTC().Truncate(time.Second))
 	}
 	m.uses(s.Settings)
-	n, due, check := m.next(report, elapsed)
+	n, due, check := m.next(report, elapsed, s.now().UTC().Truncate(time.Second))
 	if !due && !check {
 		return s.save(m)
 	}
