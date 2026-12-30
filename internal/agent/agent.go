@@ -183,7 +183,8 @@ type Agent struct {
 
 	networkPoke chan struct{} // see networkChanged
 
-	remoteAllowed bool // see LetIntoDatabases
+	remoteAllowed bool        // see LetIntoDatabases
+	opening       atomic.Bool // a database is being opened, see changeRemote
 
 	networkLock    sync.Mutex // for a load of the rules, and all of these:
 	networkTable   string     // what the kernel had after the last load, or ""
@@ -279,7 +280,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpDBResetPassword, exclusivelyWithin(a, dbChangeWait, a.resetDatabasePassword))
 	rpc.HandleRead(s, api.OpDBList, a.listDatabases)
 	rpc.HandleRead(s, api.OpDBOutside, a.outsideDatabases)
-	rpc.Handle(s, api.OpDBRemote, exclusively(a, a.setRemote))
+	rpc.Handle(s, api.OpDBRemote, a.changeRemote)
 	rpc.Handle(s, api.OpDBRemotePassword, exclusivelyWithin(a, dbChangeWait, a.resetRemotePassword))
 	rpc.Handle(s, api.OpCronApply, exclusively(a, a.applyCron))
 	rpc.Handle(s, api.OpCronRun, exclusively(a, a.runCron))

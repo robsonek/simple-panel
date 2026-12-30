@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"math/rand/v2"
 	"net/netip"
 	"os"
@@ -51,14 +52,14 @@ type outsideAccount struct {
 	connected   bool
 	hash        string
 	most        int
-	rights      map[string]string // by the pattern of the databases, as remoteState has them
+	rights      map[string]string // by what they are for, such as "`a\_b`.*"
 }
 
 var (
 	remoteName   = regexp.MustCompile("`([^`]+-remote)`@`%`")
-	remoteGrant  = regexp.MustCompile("^(GRANT|REVOKE) (.*) ON `([^`]+)`\\.\\* (?:TO|FROM) ")
+	remoteGrant  = regexp.MustCompile("^GRANT (.*) ON (.*) TO ")
 	remoteLimit  = regexp.MustCompile(` WITH MAX_USER_CONNECTIONS (\d+)`)
-	stateQuery   = regexp.MustCompile(`d\.Db = '([^']+)' WHERE p\.User = '([^']+)'`)
+	stateQuery   = regexp.MustCompile(`WHERE User = '([^']+)'`)
 	objectsQuery = regexp.MustCompile(`DEFINER = '([^']+)-remote@%'`)
 )
 
@@ -192,29 +193,40 @@ func (m *outsideMaria) one(statement string) (string, error) {
 			account.connected = false
 		}
 		return "", nil
-	case strings.HasPrefix(statement, "SELECT CONCAT_WS"):
-		of := stateQuery.FindStringSubmatch(statement)
-		account := m.accounts[of[2]]
+	case strings.HasPrefix(statement, "SELECT COALESCE(JSON_VALUE(Priv, '$.account_locked')"):
+		account := m.accounts[stateQuery.FindStringSubmatch(statement)[1]]
 		if account == nil {
 			return "", nil
 		}
-		flag := map[bool]string{true: "1", false: "0"}
-		return strings.Join([]string{flag[account.locked], flag[account.ssl], strconv.Itoa(account.most), account.hash, account.rights[strings.ReplaceAll(of[1], `\\`, `\`)]}, " ") + "\n", nil
+		return map[bool]string{true: "1\n", false: "0\n"}[account.locked], nil
+	case strings.HasPrefix(statement, "SHOW GRANTS FOR "): // as 12.3 prints it, and the client writes each backslash twice
+		name := remoteName.FindStringSubmatch(statement)[1]
+		account := m.accounts[name]
+		if account == nil {
+			return "", errors.New("ERROR 1141 (42000) at line 1: There is no such grant defined")
+		}
+		out := "GRANT USAGE ON *.* TO `" + name + "`@`%` IDENTIFIED BY PASSWORD '" + account.hash + "'"
+		if account.ssl {
+			out += " REQUIRE SSL"
+		}
+		out += fmt.Sprintf(" WITH MAX_USER_CONNECTIONS %d\n", account.most)
+		for _, on := range slices.Sorted(maps.Keys(account.rights)) {
+			out += "GRANT " + account.rights[on] + " ON " + on + " TO `" + name + "`@`%`\n"
+		}
+		return strings.ReplaceAll(out, `\`, `\\`), nil
 	}
 	for _, name := range remoteName.FindAllStringSubmatch(statement, -1) {
 		account := m.accounts[name[1]]
+		if strings.HasPrefix(statement, "REVOKE ALL PRIVILEGES, GRANT OPTION FROM ") && account != nil {
+			clear(account.rights)
+			continue
+		}
 		if grant := remoteGrant.FindStringSubmatch(statement); grant != nil {
-			switch {
-			case account == nil:
+			if account == nil {
 				return "", errors.New("ERROR 1133 (28000) at line 1: Can't find any matching row")
-			case grant[1] == "REVOKE":
-				delete(account.rights, grant[3])
-			case grant[2] == "ALL PRIVILEGES":
-				m.slipped = m.slipped || account.connected
-				account.rights[grant[3]] = strings.Repeat("Y", len(remoteRights))
-			default:
-				account.rights[grant[3]] = "YY" + strings.Repeat("N", len(remoteRights)-2)
 			}
+			m.slipped = m.slipped || account.connected
+			account.rights[grant[2]] = grant[1]
 			continue
 		}
 		switch {
@@ -252,8 +264,8 @@ func (m *outsideMaria) comesIn(database, password string, ssl bool) string {
 		return ""
 	}
 	var can []string
-	for pattern, rights := range account.rights {
-		can = append(can, strings.ReplaceAll(pattern, `\`, "")+": "+map[bool]string{true: "changes", false: "reads"}[!strings.Contains(rights, "N")])
+	for on, rights := range account.rights {
+		can = append(can, strings.NewReplacer(`\`, "", "`", "", ".*", "").Replace(on)+": "+map[bool]string{true: "changes", false: "reads"}[rights == "ALL PRIVILEGES"])
 	}
 	slices.Sort(can)
 	return cmp.Or(strings.Join(can, ", "), "nothing")
@@ -293,7 +305,7 @@ func (s *server) remotePassword(name string) (string, error) {
 // openTo opens a database to these addresses, or closes it without any.
 func (s *server) openTo(name string, readOnly bool, from ...string) error {
 	of, _ := s.remoteOfNow(name)
-	_, err := s.setRemote(s.t.Context(), api.DBRemote{Site: of.Site, Name: of.Name, ID: of.ID, Off: len(from) == 0, From: theseNetworks(from...), ReadOnly: readOnly, Restart: true}, quiet)
+	_, err := s.changeRemote(s.t.Context(), api.DBRemote{Site: of.Site, Name: of.Name, ID: of.ID, Off: len(from) == 0, From: theseNetworks(from...), ReadOnly: readOnly, Restart: true}, quiet)
 	return err
 }
 
@@ -305,6 +317,9 @@ func (s *server) mustOpen(name string, from ...string) (password string) {
 	}
 	return password
 }
+
+// look is what KeepRemote does every minute.
+func (s *server) look() error { return s.settleDatabases(s.t.Context()) }
 
 func (s *server) trouble(name string) string {
 	s.t.Helper()
@@ -332,7 +347,7 @@ func TestADatabaseForOtherAddresses(t *testing.T) {
 		t.Fatalf("the first password opens something: %v, %+v", err, m.accounts)
 	}
 	of, _ := s.remoteOfNow("a_b")
-	_, err = s.setRemote(t.Context(), api.DBRemote{Site: of.Site, Name: of.Name, ID: of.ID, From: theseNetworks("203.0.113.9")}, quiet)
+	_, err = s.changeRemote(t.Context(), api.DBRemote{Site: of.Site, Name: of.Name, ID: of.ID, From: theseNetworks("203.0.113.9")}, quiet)
 	if wantCode(t, "nobody has confirmed the restart", err, rpc.CodeConflict, "MariaDB has to be restarted for this"); m.starts > 0 {
 		t.Error("it was restarted")
 	}
@@ -399,7 +414,7 @@ func TestRequestsForOtherAddressesThatAreRefused(t *testing.T) {
 	} {
 		req := good
 		change(&req)
-		if _, err := s.setRemote(t.Context(), req, quiet); err == nil || s.read(databasesPath) != record {
+		if _, err := s.changeRemote(t.Context(), req, quiet); err == nil || s.read(databasesPath) != record {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -407,7 +422,7 @@ func TestRequestsForOtherAddressesThatAreRefused(t *testing.T) {
 	_, err := s.resetRemotePassword(t.Context(), of, quiet)
 	wantCode(t, "the same password twice", err, rpc.CodeConflict, "was asked for since")
 	s.remoteAllowed = false
-	_, err = s.setRemote(t.Context(), good, quiet)
+	_, err = s.changeRemote(t.Context(), good, quiet)
 	wantCode(t, "not yet", err, rpc.CodeConflict, "cannot open a database to other addresses yet")
 	if _, err := s.remotePassword("shop"); err == nil {
 		t.Error("a password, although nobody can be let in")
@@ -442,13 +457,13 @@ func TestDatabasesOnlyOpenWithTheFirewall(t *testing.T) {
 		{"inactive", "", api.RemoteNoFirewall}, {"", "", api.RemoteUnknown}, {"active", "shop: changes", ""}, {"", "", api.RemoteUnknown}, {"active", "shop: changes", ""},
 	} {
 		m.firewall = step.firewall
-		if err := s.settleRemote(t.Context()); (err != nil) != (step.firewall == "") || m.comesIn("shop", password, true) != step.can || s.trouble("shop") != step.trouble {
+		if err := s.look(); (err != nil) != (step.firewall == "") || m.comesIn("shop", password, true) != step.can || s.trouble("shop") != step.trouble {
 			t.Errorf("the firewall is %q: %v, he %q, trouble %q", step.firewall, err, m.comesIn("shop", password, true), s.trouble("shop"))
 		}
 	}
 	for _, policy := range []string{"allow", "", "deny"} { // one that lets everybody in is as good as none
 		m.policy = policy
-		if err := s.settleRemote(t.Context()); err != nil || (m.comesIn("shop", password, true) != "") != (policy == "deny") {
+		if err := s.look(); err != nil || (m.comesIn("shop", password, true) != "") != (policy == "deny") {
 			t.Errorf("the firewall does %q by itself: %v, he %q", policy, err, m.comesIn("shop", password, true))
 		}
 	}
@@ -473,18 +488,21 @@ func TestTheAccountIsPutRight(t *testing.T) {
 		"locked":         func(a *outsideAccount) { a.locked = true },
 		"no encryption":  func(a *outsideAccount) { a.ssl = false },
 		"no rights":      func(a *outsideAccount) { clear(a.rights) },
+		"another one":    func(a *outsideAccount) { a.rights["`blog`.*"] = "SELECT" },
+		"one table":      func(a *outsideAccount) { a.rights["`blog`.`users`"] = "SELECT" },
+		"everything":     func(a *outsideAccount) { a.rights["*.*"] = "FILE" },
 		"other password": func(a *outsideAccount) { a.hash = nativeHash("x") },
 		"other limit":    func(a *outsideAccount) { a.most = 1 },
 		"gone":           func(*outsideAccount) { delete(m.accounts, "shop-remote") },
 	} {
 		change(m.accounts["shop-remote"])
-		err := s.settleRemote(t.Context())
+		err := s.look()
 		if account := m.accounts["shop-remote"]; err != nil || m.comesIn("shop", password, true) != "shop: changes" || !account.ssl || account.most != 75 {
 			t.Errorf("%s: %v, %+v", name, err, account)
 		}
 	}
 	m.kills = 0
-	if s.reset(); s.settleRemote(t.Context()) != nil || m.kills > 0 || changes(s.statements()) {
+	if s.reset(); s.look() != nil || m.kills > 0 || changes(s.statements()) {
 		t.Errorf("a look at one that is right changes something: %s", s.statements())
 	}
 	s.createDB(t, "a.test", "blog", "blog") // three share the connections of the site now
@@ -512,7 +530,7 @@ func TestARestoreKeepsOtherAddressesOut(t *testing.T) {
 		m.cut = cut
 		_ = s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), Databases: true}, quiet)
 		m.cut = 0
-		if err := errors.Join(s.finishRestores(t.Context()), s.settleRemote(t.Context())); err != nil || m.comesIn("shop", password, true) != "shop: changes" {
+		if err := errors.Join(s.finishRestores(t.Context()), s.look()); err != nil || m.comesIn("shop", password, true) != "shop: changes" {
 			t.Errorf("cut %d: afterwards %v, he %q", cut, err, m.comesIn("shop", password, true))
 		}
 		if cut == 0 && !moved {
@@ -529,8 +547,91 @@ func TestARestoreKeepsOtherAddressesOut(t *testing.T) {
 	if err := s.beginJournal(t.Context(), &restoreJournal{Site: domain(t, "a.test"), Phase: phaseReplacing}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.settleRemote(t.Context()); err != nil || m.comesIn("shop", password, true) != "" {
+	if err := s.look(); err != nil || m.comesIn("shop", password, true) != "" {
 		t.Errorf("a restore was killed: %v, he %q", err, m.comesIn("shop", password, true))
+	}
+}
+
+// While MariaDB is restarted, which can take minutes, everything else can be changed.
+func TestNobodyWaitsForARestartOfMariaDB(t *testing.T) {
+	s, m := remoteServer(t)
+	restart, seen := s.before, 0
+	s.before = func(line string) {
+		if strings.HasSuffix(line, "systemctl restart "+mariadbService) {
+			if held, err := s.isHeld(changeLock); err != nil || held {
+				t.Errorf("changeLock is held: %t, %v", held, err)
+			}
+			seen++
+		}
+		restart(line)
+	}
+	if _, err := s.remotePassword("shop"); err != nil {
+		t.Fatal(err)
+	}
+	of, _ := s.remoteOfNow("shop")
+	looked := false
+	_, err := s.changeRemote(t.Context(), api.DBRemote{Site: of.Site, Name: of.Name, ID: of.ID, From: theseNetworks("203.0.113.9"), Restart: true}, func(text string) {
+		if text == "Restarting "+mariadbService { // the regular look leaves alone what is just being done
+			looked = true
+			if err := s.look(); err != nil || !DatabasesListen(s.root) {
+				t.Errorf("the look meanwhile: %v", err)
+			}
+		}
+	})
+	if err != nil || !looked || m.bound != "*" {
+		t.Errorf("%v, looked: %t, it listens at %q", err, looked, m.bound)
+	}
+	m.taken = true
+	m.start()
+	for range 2 {
+		if err := s.look(); err != nil && m.bound == "" {
+			t.Error(err)
+		}
+	}
+	if seen != 2 || m.bound != "127.0.0.1" {
+		t.Errorf("%d restarts, it listens at %q", seen, m.bound)
+	}
+}
+
+// The service does not say how it is, or MariaDB not what an account can do. It is locked nevertheless.
+func TestTheAccountsComeFirst(t *testing.T) {
+	s, m := remoteServer(t)
+	password := s.mustOpen("shop", "203.0.113.9")
+	m.firewall = "inactive"
+	s.fail["systemctl show"] = "Failed to connect to bus"
+	if err := s.look(); err == nil || m.comesIn("shop", password, true) != "" {
+		t.Errorf("%v, he %q", err, m.comesIn("shop", password, true))
+	}
+	delete(s.fail, "systemctl show")
+	m.firewall = "active"
+	if err := s.look(); err != nil || m.comesIn("shop", password, true) == "" {
+		t.Fatalf("%v, he %q", err, m.comesIn("shop", password, true))
+	}
+	m.firewall = "inactive"
+	s.mariadb = func(input string) (string, error) {
+		if strings.Contains(input, "SHOW GRANTS") {
+			return "", errors.New("ERROR 1205 (HY000): Lock wait timeout exceeded")
+		}
+		return m.run(input)
+	}
+	if err := s.look(); err == nil || m.comesIn("shop", password, true) != "" {
+		t.Errorf("no answer: %v, he %q", err, m.comesIn("shop", password, true))
+	}
+}
+
+// MariaDB runs, but does not listen as the record says: the agent has ended before it has restarted it.
+func TestMariaDBThatWasNotRestarted(t *testing.T) {
+	s, m := remoteServer(t)
+	s.mustOpen("shop", "203.0.113.9")
+	m.listen("127.0.0.1")
+	if err := s.look(); err != nil || DatabasesListen(s.root) || s.trouble("shop") != api.RemoteNotListening || m.starts != 1 {
+		t.Errorf("%v, trouble %q, %d starts", err, s.trouble("shop"), m.starts)
+	}
+	s.mustOpen("shop", "203.0.113.9")
+	s.states[mariadbService], s.running[mariadbService] = "inactive dead", false // somebody has stopped it for a while
+	m.ports()
+	if err := s.look(); err != nil || !DatabasesListen(s.root) {
+		t.Errorf("%v: it does not come back as it was", err)
 	}
 }
 
@@ -548,7 +649,7 @@ func TestWhatMariaDBDoesNotDo(t *testing.T) {
 	if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err == nil {
 		t.Fatal("it was deleted")
 	}
-	if err := s.settleRemote(t.Context()); err != nil || m.comesIn("shop", password, true) != "" {
+	if err := s.look(); err != nil || m.comesIn("shop", password, true) != "" {
 		t.Errorf("after a deletion that has failed: %v, he %q", err, m.comesIn("shop", password, true))
 	}
 	m.ignores = " ACCOUNT UNLOCK"
@@ -595,11 +696,14 @@ func TestMariaDBThatNoLongerStarts(t *testing.T) {
 	m.taken = true
 	m.start()
 	s.states[mariadbService] = "activating auto-restart"
-	if err := s.settleRemote(t.Context()); err == nil || m.starts != 2 {
+	if err := s.look(); err == nil || m.starts != 2 {
 		t.Errorf("systemd is still at it: %v, %d starts", err, m.starts)
 	}
 	s.states[mariadbService] = "failed failed"
-	if err := s.settleRemote(t.Context()); err != nil || m.bound != "127.0.0.1" || s.trouble("shop") != api.RemoteNotListening {
+	if err := s.look(); err == nil || m.bound != "127.0.0.1" { // for the accounts it did not run yet
+		t.Errorf("%v, it listens at %q", err, m.bound)
+	}
+	if err := s.look(); err != nil || m.bound != "127.0.0.1" || s.trouble("shop") != api.RemoteNotListening {
 		t.Errorf("%v, it listens at %q, trouble %q", err, m.bound, s.trouble("shop"))
 	}
 	m.taken = false
@@ -619,9 +723,12 @@ func TestMariaDBThatNoLongerStarts(t *testing.T) {
 	m.start()
 	for _, state := range []string{"activating start", "failed failed"} {
 		s.states[mariadbService] = state
-		if err := s.settleRemote(t.Context()); err != nil && state == "failed failed" {
-			t.Error(err)
+		if err := s.look(); err == nil {
+			t.Error("nothing is wrong")
 		}
+	}
+	if err := s.look(); err != nil {
+		t.Error(err)
 	}
 	if m.taken = false; m.bound != "127.0.0.1" {
 		t.Errorf("after a cut it listens at %q", m.bound)
@@ -631,7 +738,7 @@ func TestMariaDBThatNoLongerStarts(t *testing.T) {
 	m.start()
 	before := m.starts
 	for range 5 {
-		if err := s.settleRemote(t.Context()); err == nil {
+		if err := s.look(); err == nil {
 			t.Error("nothing is wrong")
 		}
 	}
@@ -644,7 +751,7 @@ func TestMariaDBThatNoLongerStarts(t *testing.T) {
 func TestAServerWithoutAnyAccess(t *testing.T) {
 	s, _ := remoteServer(t)
 	s.reset()
-	if err := s.settleRemote(t.Context()); err != nil || len(s.Calls()) > 0 {
+	if err := s.look(); err != nil || len(s.Calls()) > 0 {
 		t.Errorf("%v, %v", err, s.Calls())
 	}
 	file := string(MariaDBConfig(s.root))
@@ -748,10 +855,10 @@ func TestRandomRemoteAccess(t *testing.T) {
 					m.start()
 				case "hand":
 					if account := m.accounts[name+"-remote"]; account != nil {
-						account.locked, account.rights = !account.locked, map[string]string{}
+						account.locked, account.rights = !account.locked, map[string]string{"`blog`.*": "ALL PRIVILEGES", "`shop`.*": "SELECT"}
 					}
 				}
-				return s.settleRemote(t.Context())
+				return s.look()
 			}
 			if left, m.cut = 0, 0; what == "restore" { // several processes at once, none of which ends the agent
 				m.cut = random.IntN(120) - 60
@@ -768,8 +875,8 @@ func TestRandomRemoteAccess(t *testing.T) {
 			<-finished
 			left, m.cut = 0, 0
 			at := fmt.Sprintf("seed %d, step %d, %s %s, ended %t: %v", seed, step, what, name, ended, err)
-			for range 2 { // the next agent, and a minute later
-				if err := errors.Join(s.finishRestores(t.Context()), s.settleRemote(t.Context())); err != nil {
+			for _, again := range []bool{false, true} { // the next agent, for whom MariaDB may not run yet, and a minute later
+				if err := errors.Join(s.finishRestores(t.Context()), s.look()); err != nil && again {
 					t.Fatalf("%s: afterwards: %v", at, err)
 				}
 			}

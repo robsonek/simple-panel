@@ -402,10 +402,7 @@ func (a *Agent) manyDatabases() ([]ident.Domain, error) {
 	if err != nil {
 		return nil, err
 	}
-	count := map[ident.Domain]int{}
-	for _, db := range dbs.Databases {
-		count[db.Site] = dbs.users(db.Site)
-	}
+	count := dbs.usersOfSites()
 	maps.DeleteFunc(count, func(_ ident.Domain, n int) bool { return n <= fullShares })
 	return slices.Collect(maps.Keys(count)), nil
 }

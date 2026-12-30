@@ -202,8 +202,11 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 	if out := in("SELECT SLEEP(130)"); out != "0" {
 		t.Errorf("somebody who is connected for two looks: %q", out)
 	}
-	sql(t, "ALTER USER `"+user+"`@`%` ACCOUNT LOCK; REVOKE ALL PRIVILEGES ON `a\\_b`.* FROM `"+user+"`@`%`")
+	sql(t, "ALTER USER `"+user+"`@`%` ACCOUNT LOCK; REVOKE ALL PRIVILEGES ON `a\\_b`.* FROM `"+user+"`@`%`; GRANT SELECT ON axb.t TO `"+user+"`@`%`")
 	within(t, 90*time.Second, "the account is put right again", func() bool { return in("SELECT COUNT(*) FROM a_b.t") == "1" })
+	if out := in("SELECT * FROM axb.t"); !strings.Contains(out, "denied") {
+		t.Errorf("a right for another database that somebody has given it: %q", out)
+	}
 	ufw("disable")
 	within(t, 90*time.Second, "without the firewall nobody comes in", func() bool { return strings.Contains(in("SELECT 1"), "locked") })
 	ufw("--force", "enable")

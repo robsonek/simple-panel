@@ -51,13 +51,16 @@ func (d databases) open() bool {
 }
 
 // users is among how many users the databases of a site share its connections.
-func (d databases) users(site ident.Domain) (n int) {
-	for _, name := range d.of(site) {
-		if n++; d.Databases[name].Remote.on() {
-			n++
+func (d databases) users(site ident.Domain) int { return d.usersOfSites()[site] }
+
+func (d databases) usersOfSites() map[ident.Domain]int {
+	count := map[ident.Domain]int{}
+	for _, db := range d.Databases {
+		if count[db.Site]++; db.Remote.on() {
+			count[db.Site]++
 		}
 	}
-	return n
+	return count
 }
 
 // LetIntoDatabases allows OpDBRemote to let somebody in. The agent refuses that until it opens the port in the firewall as well.
@@ -65,29 +68,32 @@ func (a *Agent) LetIntoDatabases() { a.remoteAllowed = true }
 
 var errRemoteNotYet = rpc.Conflict("this version of the panel cannot open a database to other addresses yet, so nothing was changed")
 
-// remoteRights are the columns of mysql.db for the rights of ALL PRIVILEGES. The first two are those of who only reads.
-var remoteRights = []string{"Select", "Show_view", "Insert", "Update", "Delete", "Create", "Drop", "References", "Index", "Alter", "Create_tmp_table", "Lock_tables",
-	"Create_view", "Create_routine", "Alter_routine", "Execute", "Event", "Trigger", "Delete_history"}
-
-// remoteState returns how the account of a database is in MariaDB, for a comparison with wanted. "" is one that is not there.
+// remoteState returns how the account of a database is in MariaDB, for a comparison with wanted: whether it is locked, and whatever
+// SHOW GRANTS says, so that no right is overlooked that somebody has given it anywhere. "" is one that is not there.
 func (a *Agent) remoteState(ctx context.Context, name string) (string, error) {
-	of := func(property string) string { return "COALESCE(JSON_VALUE(p.Priv, '$." + property + "'), 0)" }
-	out, err := a.runSQL(ctx, dbSetLockWait, "SELECT CONCAT_WS(' ', "+of("account_locked")+", "+of("ssl_type")+", "+of("max_user_connections")+", "+of("authentication_string")+
-		", COALESCE(CONCAT(d."+strings.Join(remoteRights, "_priv, d.")+"_priv), '')) FROM mysql.global_priv p LEFT JOIN mysql.db d ON d.User = p.User AND d.Host = p.Host AND d.Db = "+
-		sqlString(strings.Trim(grantPattern(name), "`"))+" WHERE p.User = "+sqlString(remoteUser(name))+" AND p.Host = '%'")
-	return strings.TrimSpace(out), err
+	out, err := a.runSQL(ctx, dbSetLockWait, "SELECT COALESCE(JSON_VALUE(Priv, '$.account_locked'), 0) FROM mysql.global_priv WHERE User = "+sqlString(remoteUser(name))+" AND Host = '%'",
+		"SHOW GRANTS FOR "+remoteAccount(name))
+	if err != nil && strings.Contains(err.Error(), "ERROR 1141 ") { // there is none
+		return "", nil
+	}
+	return strings.ReplaceAll(strings.TrimSpace(out), `\\`, `\`), err // the client writes each backslash twice
 }
 
 // wanted is what remoteState returns if the account is as the record says.
-func (r *remoteAccess) wanted(open bool, most int) string {
-	locked, rights := "1", strings.Repeat("Y", len(remoteRights))
+func (r *remoteAccess) wanted(name string, open bool, most int) string {
+	locked := "1"
 	if open {
 		locked = "0"
 	}
+	return fmt.Sprintf("%s\nGRANT USAGE ON *.* TO %s IDENTIFIED BY PASSWORD '%s' REQUIRE SSL WITH MAX_USER_CONNECTIONS %d\n%s", locked, remoteAccount(name), r.Hash, most, r.rights(name))
+}
+
+func (r *remoteAccess) rights(name string) string {
+	rights := "ALL PRIVILEGES"
 	if r.ReadOnly {
-		rights = "YY" + strings.Repeat("N", len(remoteRights)-2)
+		rights = "SELECT, SHOW VIEW"
 	}
-	return strings.Join([]string{locked, "1", strconv.Itoa(most), r.Hash, rights}, " ")
+	return "GRANT " + rights + " ON " + grantPattern(name) + ".* TO " + remoteAccount(name)
 }
 
 // bringRemote makes the account of a database what the record says, open or locked, and looks whether it is. If anything has to be
@@ -96,30 +102,37 @@ func (a *Agent) bringRemote(ctx context.Context, dbs databases, name string, ope
 	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout) // the caller has changeLock
 	defer cancel()
 	db := dbs.Databases[name]
-	most := connectionsEach(dbs.users(db.Site))
-	wanted, account := db.Remote.wanted(open, most), remoteAccount(name)
+	most, account := connectionsEach(dbs.users(db.Site)), remoteAccount(name)
 	state, err := a.remoteState(ctx, name)
-	if err != nil || state == wanted && !throwOut {
-		return err
+	if err == nil && state == db.Remote.wanted(name, open, most) && !throwOut {
+		return nil
 	}
-	// It is locked until it has everything that it is to have.
-	identified, on := " IDENTIFIED BY PASSWORD "+sqlString(db.Remote.Hash)+" REQUIRE SSL", " ON "+grantPattern(name)+".*"
+	// If that is not known, it is locked nevertheless. It stays so until it has exactly what it is to have.
+	identified, wanted := " IDENTIFIED BY PASSWORD "+sqlString(db.Remote.Hash)+" REQUIRE SSL", db.Remote.wanted(name, false, most)
 	statements := []string{
 		"CREATE USER IF NOT EXISTS " + account + identified + " ACCOUNT LOCK",
 		"ALTER USER " + account + identified + " WITH MAX_USER_CONNECTIONS " + strconv.Itoa(most) + " ACCOUNT LOCK",
 		"KILL CONNECTION USER " + quoteName(remoteUser(name)), // before any right, or who only reads could change something meanwhile
-		"GRANT ALL PRIVILEGES" + on + " TO " + account,
 	}
-	if db.Remote.ReadOnly {
-		statements = append(statements, "REVOKE ALL PRIVILEGES"+on+" FROM "+account, "GRANT SELECT, SHOW VIEW"+on+" TO "+account)
-	}
-	if open {
-		statements = append(statements, "ALTER USER "+account+" ACCOUNT UNLOCK")
+	if rights := db.Remote.rights(name); !strings.HasSuffix(state, "\n"+rights) || strings.Count(state, "\n") != 2 {
+		statements = append(statements, "REVOKE ALL PRIVILEGES, GRANT OPTION FROM "+account, rights)
 	}
 	if _, err := a.runSQL(ctx, dbSetLockWait, statements...); err != nil {
 		return err
 	}
-	if state, err = a.remoteState(ctx, name); err == nil && state != wanted {
+	if err := a.isRemote(ctx, name, wanted); err != nil || !open {
+		return err
+	}
+	if _, err := a.runSQL(ctx, dbSetLockWait, "ALTER USER "+account+" ACCOUNT UNLOCK"); err != nil {
+		return err
+	}
+	return a.isRemote(ctx, name, db.Remote.wanted(name, true, most))
+}
+
+// isRemote makes sure that MariaDB has done what it was told.
+func (a *Agent) isRemote(ctx context.Context, name, wanted string) error {
+	state, err := a.remoteState(ctx, name)
+	if err == nil && state != wanted {
 		err = fmt.Errorf("the account %s is not as MariaDB was told", remoteUser(name))
 	}
 	return err
@@ -226,6 +239,8 @@ func (a *Agent) mayBeOpen(ctx context.Context, db database) bool {
 
 // firewallOn reports whether the firewall keeps out whom no rule lets in. With an error it is not known, which counts as no.
 func (a *Agent) firewallOn(ctx context.Context) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout) // its callers have changeLock
+	defer cancel()
 	if ok, err := a.exists(ufwProgram); err != nil || !ok {
 		return false, err
 	}
@@ -233,7 +248,29 @@ func (a *Agent) firewallOn(ctx context.Context) (bool, error) {
 	return on && (incoming == "deny" || incoming == "reject"), err
 }
 
-// setRemote implements api.OpDBRemote.
+// changeRemote implements api.OpDBRemote. If MariaDB has to be restarted for it, nobody has changeLock meanwhile, and the operation then
+// begins again with all of its checks.
+func (a *Agent) changeRemote(ctx context.Context, req api.DBRemote, p rpc.Progress) (struct{}, error) {
+	a.opening.Store(true)
+	defer a.opening.Store(false)
+	set := exclusively(a, a.setRemote)
+	none, err := set(ctx, req, p)
+	var refused error
+	if _, restart := errors.AsType[occupied](err); restart {
+		if refused = a.restartOutside(ctx, p); refused == nil {
+			none, err = set(ctx, req, p)
+		}
+	}
+	a.opening.Store(false)
+	if back := a.settleListening(context.WithoutCancel(ctx)); back != nil {
+		return none, rpc.Failed("it is not certain that MariaDB runs as before: "+why(back)+". Look at \"sudo systemctl status mariadb\" on the server", errors.Join(err, refused, back))
+	} else if refused != nil {
+		return none, rpc.Failed("MariaDB could not be made to listen for other addresses: "+why(refused)+". It runs as before, and the database was not opened", refused)
+	}
+	return none, err
+}
+
+// setRemote is changeRemote for whoever has changeLock. It returns occupied if MariaDB has to be restarted first.
 func (a *Agent) setRemote(ctx context.Context, req api.DBRemote, p rpc.Progress) (struct{}, error) {
 	var none struct{}
 	if err := req.Check(); err != nil {
@@ -255,7 +292,7 @@ func (a *Agent) setRemote(ctx context.Context, req api.DBRemote, p rpc.Progress)
 		if err := a.checkRemote(ctx, db, req); err != nil {
 			return none, err
 		}
-		if dbs, err = a.listenOutside(ctx, dbs, req.Restart, p); err != nil {
+		if dbs, err = a.toldOutside(ctx, dbs, req.Restart); err != nil {
 			return none, err
 		}
 	}
@@ -277,9 +314,6 @@ func (a *Agent) setRemote(ctx context.Context, req api.DBRemote, p rpc.Progress)
 		return none, rpc.Failed(fmt.Sprintf("MariaDB did not finish, so it is not certain who can reach the database %s from other addresses. The panel goes on with it by itself within a minute", name), err)
 	}
 	a.shareConnections(ctx, dbs, db.Site)
-	if !dbs.open() {
-		return none, a.listenLocally(ctx, &dbs, false)
-	}
 	return none, nil
 }
 
@@ -318,7 +352,7 @@ const remoteLook = time.Minute
 // that it asks nobody.
 func (a *Agent) KeepRemote(ctx context.Context) {
 	for {
-		if err := a.settleRemote(ctx); err != nil && ctx.Err() == nil {
+		if err := a.settleDatabases(ctx); err != nil && ctx.Err() == nil {
 			slog.Error("the access to databases from other addresses may not be as it is to", "error", err)
 		}
 		select {
@@ -329,13 +363,15 @@ func (a *Agent) KeepRemote(ctx context.Context) {
 	}
 }
 
-// settleRemote brings MariaDB and its accounts for other addresses to what the record says, wherever an operation was cut off and
+// settleDatabases locks what has to be locked first, and only then looks after MariaDB itself, which can take minutes.
+func (a *Agent) settleDatabases(ctx context.Context) error {
+	return errors.Join(a.settleRemote(ctx), a.settleListening(ctx))
+}
+
+// settleRemote brings the accounts for other addresses to what the record says, wherever an operation was cut off and
 // whatever somebody has changed.
 func (a *Agent) settleRemote(ctx context.Context) error {
-	needed := func(dbs databases) bool {
-		return dbs.Listen || slices.ContainsFunc(slices.Collect(maps.Values(dbs.Databases)), func(db database) bool { return db.Remote != nil })
-	}
-	if dbs, err := a.loadDatabases(); err != nil || !needed(dbs) {
+	if dbs, err := a.loadDatabases(); err != nil || !slices.ContainsFunc(slices.Collect(maps.Values(dbs.Databases)), func(db database) bool { return db.Remote != nil }) {
 		return err
 	}
 	release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
@@ -345,9 +381,6 @@ func (a *Agent) settleRemote(ctx context.Context) error {
 	defer release()
 	dbs, err := a.loadDatabases() // again, with the lock
 	if err != nil {
-		return err
-	}
-	if err := a.settleListening(ctx, &dbs); err != nil {
 		return err
 	}
 	on := false
