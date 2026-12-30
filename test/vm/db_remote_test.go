@@ -3,12 +3,12 @@
 package vm
 
 import (
-	"encoding/json"
-	"io"
-	"log/slog"
+	"html"
 	"net/netip"
+	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -16,35 +16,22 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/firewall"
 	"github.com/robsonek/simple-panel/internal/ident"
-	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 const mariadbUnit = "mariadb.service"
 
-// allowing is an agent within this process that may open a database to other addresses and looks after that. The one of the server
-// refuses that, so it must not run beside this one.
-func allowing(t *testing.T) *rpc.Server {
-	a := agent.New(sysrun.Exec{})
-	a.LetIntoDatabases()
-	go a.KeepRemote(t.Context())
-	s := rpc.NewServer(1, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	a.Register(s)
-	return s
-}
-
-func ask[Resp any](t *testing.T, s *rpc.Server, op string, req any) (resp Resp, err error) {
+// ownedFirewall is ufw as the setup leaves it: on, and with what is wanted in the file of the panel.
+func ownedFirewall(t *testing.T) (ufw func(args ...string)) {
 	t.Helper()
-	body, err := json.Marshal(map[string]any{"op": op, "req": req})
-	if err != nil {
-		t.Fatal(err)
-	}
-	answer, err := s.Answer(t.Context(), body)
-	if err != nil {
-		return resp, err
-	}
-	return resp, json.Unmarshal(answer, &resp)
+	aptGet(t, "install", "ufw")
+	write(t, firewall.Path, "{}")
+	ufw = func(args ...string) { t.Helper(); output(t, firewall.Program, args...) }
+	ufw("allow", "22/tcp")
+	ufw("--force", "enable")
+	return ufw
 }
 
 // fromAddress runs statements as somebody at an address outside.
@@ -101,7 +88,7 @@ func squat(t *testing.T) (leave func()) {
 // What only a real MariaDB, systemd and ufw show: how the account looks in MariaDB, what it can do, and that MariaDB runs whatever is
 // at its port.
 func TestDatabaseFromOtherAddresses(t *testing.T) {
-	server := webServer(t)
+	webServer(t)
 	outsideNetwork(t)
 	a, b := phpSpec(t, "a.test", "8.4"), phpSpec(t, "b.test", "8.4")
 	mustApply(t, a)
@@ -118,32 +105,21 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 	sql(t, "CREATE TABLE a_b.t (n INT); INSERT INTO a_b.t VALUES (1); CREATE TABLE axb.t (n INT)")
 	name := parse(t, ident.ParseDBName, "a_b")
 	of := api.DBReset{Site: a.Domain, Name: name, ID: idOf(t, a, "a_b")}
-	if _, err := call[api.DBSecret](t, api.OpDBRemotePassword, of); err == nil || !strings.Contains(err.Error(), "cannot open a database to other addresses yet") {
-		t.Errorf("the agent of the server: %v", err)
-	}
-	if err := server.signal(t, syscall.SIGTERM); err != nil {
-		t.Errorf("the agent ended with %v", err)
-	}
-	aptGet(t, "install", "ufw")
-	ufw := func(args ...string) { output(t, "/usr/sbin/ufw", args...) }
-	ufw("allow", "22/tcp")
-	ufw("allow", "from", "198.18.0.0/24", "to", "any", "port", "3306", "proto", "tcp") // the panel does that later
-	ufw("--force", "enable")
+	ufw := ownedFirewall(t)
 	mariadbAsSetup(t)
 	output(t, "/usr/bin/systemctl", "restart", mariadbUnit)
 
-	here := allowing(t)
 	set := func(change func(*api.DBRemote)) error {
 		t.Helper()
 		req := api.DBRemote{Site: a.Domain, Name: name, ID: of.ID, From: []netip.Prefix{parse(t, ident.ParseNetwork, clientIP(9))}, Restart: true}
 		change(&req)
-		_, err := ask[struct{}](t, here, api.OpDBRemote, req)
+		_, err := call[struct{}](t, api.OpDBRemote, req)
 		return err
 	}
 	on, off := func(*api.DBRemote) {}, func(r *api.DBRemote) { r.Off, r.From = true, nil }
 	password := func() string {
 		t.Helper()
-		secret, err := ask[api.DBSecret](t, here, api.OpDBRemotePassword, of)
+		secret, err := call[api.DBSecret](t, api.OpDBRemotePassword, of)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -176,11 +152,11 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 	if err := set(on); err != nil {
 		t.Fatal(err)
 	}
-	list, err := ask[api.DBList](t, here, api.OpDBList, api.SiteRef{Domain: a.Domain})
+	list, err := call[api.DBList](t, api.OpDBList, api.SiteRef{Domain: a.Domain})
 	if err != nil || list.Databases[0].Remote == nil || list.Databases[0].Remote.Trouble != "" {
 		t.Errorf("the list: %+v, %v", list, err)
 	}
-	if outside, err := ask[api.DBOutside](t, here, api.OpDBOutside, struct{}{}); err != nil || len(outside.Others) != 1 || outside.Others[0] != "admin@%" {
+	if outside, err := call[api.DBOutside](t, api.OpDBOutside, struct{}{}); err != nil || len(outside.Others) != 1 || outside.Others[0] != "admin@%" {
 		t.Errorf("accounts of others: %+v, %v", outside, err)
 	}
 	for statement, want := range map[string]string{
@@ -202,8 +178,11 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 	if out := in("SELECT SLEEP(130)"); out != "0" {
 		t.Errorf("somebody who is connected for two looks: %q", out)
 	}
-	sql(t, "ALTER USER `"+user+"`@`%` ACCOUNT LOCK; REVOKE ALL PRIVILEGES ON `a\\_b`.* FROM `"+user+"`@`%`")
+	sql(t, "ALTER USER `"+user+"`@`%` ACCOUNT LOCK; REVOKE ALL PRIVILEGES ON `a\\_b`.* FROM `"+user+"`@`%`; GRANT SELECT ON axb.t TO `"+user+"`@`%`")
 	within(t, 90*time.Second, "the account is put right again", func() bool { return in("SELECT COUNT(*) FROM a_b.t") == "1" })
+	if out := in("SELECT * FROM axb.t"); !strings.Contains(out, "denied") {
+		t.Errorf("a right for another database that somebody has given it: %q", out)
+	}
 	ufw("disable")
 	within(t, 90*time.Second, "without the firewall nobody comes in", func() bool { return strings.Contains(in("SELECT 1"), "locked") })
 	ufw("--force", "enable")
@@ -251,17 +230,87 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 	if err := set(off); err != nil || pid() != before {
 		t.Errorf("off: %v", err)
 	}
-	if out := in("SELECT 1"); !strings.Contains(out, "locked") {
+	if out := in("SELECT 1"); !strings.Contains(out, "Can't connect") {
 		t.Errorf("off: %q", out)
 	}
 	output(t, "/usr/bin/systemctl", "restart", mariadbUnit)
 	if out := in("SELECT 1"); !strings.Contains(out, "Can't connect") {
 		t.Errorf("after the next start: %q", out)
 	}
-	if _, err := ask[struct{}](t, here, api.OpDBDrop, api.DBDrop{Site: a.Domain, Name: name, ID: of.ID}); err != nil {
+	if _, err := call[struct{}](t, api.OpDBDrop, api.DBDrop{Site: a.Domain, Name: name, ID: of.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if left := sql(t, "SELECT User FROM mysql.global_priv WHERE User LIKE 'a\\_b%'; SELECT User FROM mysql.db WHERE User LIKE 'a\\_b%'"); left != "" {
 		t.Errorf("left after the deletion: %q", left)
+	}
+}
+
+// The whole way through the page, for one address: MariaDB, the firewall and the account do what the row says.
+func TestDirectAccessOnThePage(t *testing.T) {
+	needWebBase(t)
+	stopDailyApt(t)
+	if err := agent.EnsureNginxBase(t.Context(), sysrun.Exec{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	outsideNetwork(t)
+	ufw := ownedFirewall(t)
+	mariadbAsSetup(t)
+	output(t, "/usr/bin/systemctl", "restart", mariadbUnit)
+	b := signedInPanel(t)
+	job(t, b, b.post(t, "/sites", url.Values{"domain": {"a.test"}, "kind": {"static"}, "public_dir": {"public"}}), "Succeeded")
+	tab := siteOnPage(t, b, "a.test") + "/databases"
+	passwordOn(t, b.post(t, tab, url.Values{"version": {versionOn(t, b.get(t, tab))}, "new_name": {"shop"}, "new_user": {"shop"}}))
+	sql(t, "CREATE TABLE shop.t (n INT); INSERT INTO shop.t VALUES (1)")
+
+	const direct = "/direct"
+	form := func(action, addresses, rights string) answer {
+		t.Helper()
+		page := b.get(t, tab)
+		m := regexp.MustCompile(`(?s)action="[^"]*/databases/direct(?:/change)?">.*?name="id" value="([^"]+)">\s*<input type="hidden" name="passwords" value="(\d+)">`).FindStringSubmatch(page.body)
+		if m == nil {
+			t.Fatalf("no form for direct access: %s", page.body)
+		}
+		return b.post(t, tab+direct+action, url.Values{"version": {versionOn(t, page)}, "name": {"shop"}, "id": {m[1]}, "passwords": {m[2]}, "addresses": {addresses}, "rights": {rights}})
+	}
+	row := func(want string) bool {
+		text := strings.Join(strings.Fields(html.UnescapeString(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(b.get(t, tab).body, " "))), " ")
+		_, card, _ := strings.Cut(text, "your computer or another server.")
+		return strings.HasPrefix(card, " shop "+want)
+	}
+	if !row("Off Turn on") {
+		t.Error("it does not begin with off")
+	}
+	password := passwordOn(t, b.confirm(t, tab+direct, form("", clientIP(9), "write"), "MariaDB is restarted for this."))
+	as := func(address, statements string) string {
+		return fromAddress(t, address, "shop-remote", password, statements)
+	}
+	within(t, 2*time.Minute, "it is on", func() bool { return row("On Only " + clientIP(9) + " Change") })
+	if out := as(clientIP(9), "INSERT INTO shop.t VALUES (2); SELECT COUNT(*) FROM shop.t"); out != "2" {
+		t.Errorf("from the address: %q", out)
+	}
+	if out := as(clientIP(8), "SELECT 1"); !strings.Contains(out, "Can't connect") {
+		t.Errorf("from another address: %q", out)
+	}
+
+	job(t, b, form("/change", clientIP(9), "read"), "Succeeded")
+	if read, write := as(clientIP(9), "SELECT COUNT(*) FROM shop.t"), as(clientIP(9), "INSERT INTO shop.t VALUES (3)"); read != "2" || !strings.Contains(write, "denied") {
+		t.Errorf("only reading: %q, %q", read, write)
+	}
+	job(t, b, b.confirm(t, tab+direct+"/change", form("/change", clientIP(8), "read"), "This takes "+clientIP(9)+" off the list for the database shop, but does not change the password."), "Succeeded")
+	if former, now := as(clientIP(9), "SELECT 1"), as(clientIP(8), "SELECT 1"); !strings.Contains(former, "Can't connect") || now != "1" {
+		t.Errorf("another address instead: %q, %q", former, now)
+	}
+
+	ufw("disable")
+	within(t, 90*time.Second, "without the firewall nobody comes in", func() bool { return strings.Contains(as(clientIP(8), "SELECT 1"), "locked") })
+	if !row("Closed Only " + clientIP(8) + " , only reading The firewall is off or lets everybody in.") {
+		t.Errorf("the row does not say so: %s", b.get(t, tab).body)
+	}
+	ufw("--force", "enable")
+	within(t, 90*time.Second, "with the firewall he comes in again", func() bool { return as(clientIP(8), "SELECT 1") == "1" })
+
+	job(t, b, form("/off", "", ""), "Succeeded")
+	if out := as(clientIP(8), "SELECT 1"); !strings.Contains(out, "Can't connect") || !row("Off Turn on") {
+		t.Errorf("off: %q", out)
 	}
 }

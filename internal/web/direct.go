@@ -90,10 +90,10 @@ func (r directRow) State() statusLabel {
 		return statusLabel{texts.Of("sites_databases.direct_turned_on"), "status-blue"}
 	case r.Waits != nil:
 		return statusLabel{texts.Of("sites_databases.direct_changed"), "status-blue"}
-	case r.On() && r.Remote.Trouble == api.RemoteUnknown:
-		return statusLabel{texts.Of("common.site_unknown"), "status-orange"}
-	case r.On() && r.Remote.Trouble != "":
+	case r.On() && slices.Contains([]string{api.RemoteNoFirewall, api.RemoteNotListening}, r.Remote.Trouble):
 		return statusLabel{texts.Of("sites_databases.direct_closed"), "status-orange"}
+	case r.On() && r.Remote.Trouble != "":
+		return statusLabel{texts.Of("common.site_unknown"), "status-orange"}
 	case r.On():
 		return statusLabel{texts.Of("sites_databases.direct_on"), "status-green"}
 	}

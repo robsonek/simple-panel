@@ -52,9 +52,9 @@ func mariadbConfig(outside bool) []byte {
 	return []byte("# Managed by simple-panel; changes are overwritten.\n" + listens + mariadbLimits)
 }
 
-// listenOutside has MariaDB listen for other addresses, if it does not. If that fails, it runs as before. The caller has changeLock,
-// and gets the record as it is then.
-func (a *Agent) listenOutside(ctx context.Context, dbs databases, restart bool, p rpc.Progress) (databases, error) {
+// toldOutside makes sure that MariaDB listens for other addresses, and returns the record as it is then. If it has to be restarted for that,
+// it is only told to, and the error is occupied. The caller has changeLock.
+func (a *Agent) toldOutside(ctx context.Context, dbs databases, restart bool) (databases, error) {
 	listeners, err := sshd.Listeners(a.at("/"))
 	if err != nil {
 		return dbs, rpc.Failed("it cannot be told who listens at port 3306, so nothing was changed", err)
@@ -74,23 +74,24 @@ func (a *Agent) listenOutside(ctx context.Context, dbs databases, restart bool, 
 			return dbs, rpc.Conflict(fmt.Sprintf("another program listens at port 3306 of this server, which MariaDB needs at all addresses: %q. Stop it or give it another port first. Nothing was changed", l.Program))
 		}
 	}
-	if dbs, err = a.noteListening(ctx, dbs); err == nil {
-		p("Restarting MariaDB. For some seconds, no site reaches its database")
-		err = a.restartMariaDB(ctx, p)
+	if dbs, err = a.noteListening(ctx, dbs); err != nil {
+		return dbs, rpc.Failed("MariaDB could not be told to listen for other addresses: "+why(err), err)
 	}
-	if err == nil {
-		if listeners, err = sshd.Listeners(a.at("/")); err == nil && !outside(listeners) {
-			err = errors.New("it listens only for this server nevertheless. Another file below /etc/mysql may have a line with bind-address")
-		}
+	return dbs, occupied{rpc.Failed("MariaDB listens only for this server again, so the database was not opened. Try again", nil)}
+}
+
+// restartOutside restarts MariaDB, which was told to listen for others, and looks whether it does. Nobody has changeLock, because it can
+// take minutes.
+func (a *Agent) restartOutside(ctx context.Context, p rpc.Progress) error {
+	p("Restarting MariaDB. For some seconds, no site reaches its database")
+	if err := a.restartMariaDB(ctx, p); err != nil {
+		return err
 	}
-	if err == nil {
-		return dbs, nil
+	listeners, err := sshd.Listeners(a.at("/"))
+	if err == nil && !outside(listeners) {
+		err = errors.New("it listens only for this server nevertheless. Another file below /etc/mysql may have a line with bind-address")
 	}
-	p("Taking everything back")
-	if undone := a.listenLocally(context.WithoutCancel(ctx), &dbs, true); undone != nil {
-		return dbs, rpc.Failed("MariaDB could not be made to listen for other addresses: "+why(err)+". It does not run as before either: "+why(undone)+". Look at \"sudo systemctl status mariadb\" on the server", errors.Join(err, undone))
-	}
-	return dbs, rpc.Failed("MariaDB could not be made to listen for other addresses: "+why(err)+". It runs as before, and the database was not opened", err)
+	return err
 }
 
 // outside reports whether MariaDB listens for others.
@@ -108,46 +109,52 @@ func (a *Agent) noteListening(ctx context.Context, dbs databases) (databases, er
 	return dbs, err
 }
 
-// listenLocally has MariaDB listen only for this server from its next start on. start is for one that may not run: if it has failed, it
-// is started once. The record says it last, so that somebody goes on with this if the agent ends before that.
-func (a *Agent) listenLocally(ctx context.Context, dbs *databases, start bool) error {
-	if err := a.writeFile(file{path: MariaDBConf, data: mariadbConfig(false), mode: 0o644}); err != nil {
+// settleListening has MariaDB listen only for this server from its next start on, if no database is open any more, or if it does not listen
+// for others although it runs. If it has failed while it was to do that, it is started once without it. Nobody has changeLock meanwhile.
+func (a *Agent) settleListening(ctx context.Context) error {
+	dbs, err := a.loadDatabases()
+	if err != nil || !dbs.Listen {
 		return err
 	}
-	var failed error
-	if start {
-		if state, err := a.mariadbState(ctx); err != nil {
-			return err
-		} else if state != "active" {
-			failed = a.startDatabaseAgain(ctx)
-		}
-	}
-	if !dbs.Listen {
-		return failed
-	}
-	dbs.Listen = false
-	return errors.Join(failed, a.saveDatabases(*dbs))
-}
-
-func (a *Agent) mariadbState(ctx context.Context) (string, error) {
 	shown, err := a.showUnits(ctx, "Id,ActiveState", []string{mariadbService})
-	return shown[mariadbService]["ActiveState"], err
-}
-
-// settleListening goes back to local once no database is open any more, and if MariaDB has failed while it was to listen for others.
-func (a *Agent) settleListening(ctx context.Context, dbs *databases) error {
-	if !dbs.Listen {
-		return nil
-	}
-	switch state, err := a.mariadbState(ctx); {
-	case err != nil:
+	if err != nil {
 		return err
-	case state == "failed":
-		return a.listenLocally(ctx, dbs, true)
-	case dbs.open(), !strings.HasSuffix(state, "active"): // or systemd is still at it
+	}
+	listeners, err := sshd.Listeners(a.at("/"))
+	if err != nil {
+		return err
+	}
+	state := shown[mariadbService]["ActiveState"]
+	failed := state == "failed"
+	stays := func(dbs databases) bool { // also if somebody has stopped it, or systemd is still at it
+		return !dbs.Listen || a.opening.Load() || !failed && (!strings.HasSuffix(state, "active") || dbs.open() && (state != "active" || outside(listeners)))
+	}
+	locally := func(started bool) error {
+		release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
+		if err != nil {
+			return err
+		}
+		defer release()
+		dbs, err := a.loadDatabases() // again, with the lock
+		if err != nil || stays(dbs) {
+			return err
+		}
+		if !started {
+			if err := a.writeFile(file{path: MariaDBConf, data: mariadbConfig(false), mode: 0o644}); err != nil || failed {
+				return err
+			}
+		}
+		// The record says it last, so that somebody goes on with this if the agent ends before that.
+		dbs.Listen = false
+		return a.saveDatabases(dbs)
+	}
+	if stays(dbs) {
 		return nil
 	}
-	return a.listenLocally(ctx, dbs, false)
+	if err := locally(false); err != nil || !failed {
+		return err
+	}
+	return errors.Join(a.startDatabaseAgain(ctx), locally(true))
 }
 
 // DatabasesListen reports whether MariaDB is to listen for other addresses, by the record below root.
