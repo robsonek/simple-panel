@@ -19,18 +19,17 @@ import (
 // the context as it is, which leave his file alone.
 var mayReplace = map[string]string{
 	// overwriting: his work is replaced.
-	"agent.applyCertified: overwriting":    "the page of the site shows what was changed and offers to apply the site again",
-	"agent.restoreSite: overwriting":       "only for a restore of the files and the databases together, whose question says so",
-	"agent.recreateSite: overwriting":      "the site is not on this server, so nothing of it belongs to somebody",
-	"agent.applyCron: overwriting":         "the units and the table are the jobs that somebody has just chosen; the slice and the script of all sites are left out",
-	"agent.setPrograms: overwriting":       "the units are the programs that somebody has just chosen; the slice and the scripts of all programs are left out",
-	"agent.setRedis: overwriting":          "the files of the instances are what somebody has just chosen; the slice of the site is left out",
-	"agent.overwriting: overwriting":       "this is the context",
-	"agent.dropFormerCommand: overwriting": "asks whether it is one, before it deletes a command that is no more",
-	"agent.mustWrite: overwriting":         "asks whether it is one",
-	"agent.replace: overwriting":           "asks whether it is one, for the table of cron",
-	"agent.ensureNginxBase: overwriting":   "a command of root, whose files say that the setup overwrites them",
-	"agent.scheduleBackups: overwriting":   "the file is nothing but the schedule, which somebody has just chosen",
+	"agent.applyCertified: overwriting":  "the page of the site shows what was changed and offers to apply the site again",
+	"agent.restoreSite: overwriting":     "only for a restore of the files and the databases together, whose question says so",
+	"agent.recreateSite: overwriting":    "the site is not on this server, so nothing of it belongs to somebody",
+	"agent.applyCron: overwriting":       "the units and the table are the jobs that somebody has just chosen; the slice and the script of all sites are left out",
+	"agent.setPrograms: overwriting":     "the units are the programs that somebody has just chosen; the slice and the scripts of all programs are left out",
+	"agent.setRedis: overwriting":        "the files of the instances are what somebody has just chosen; the slice of the site is left out",
+	"agent.overwriting: overwriting":     "this is the context",
+	"agent.mustWrite: overwriting":       "asks whether it is one",
+	"agent.replace: overwriting":         "asks whether it is one, for the table of cron",
+	"agent.ensureNginxBase: overwriting": "a command of root, whose files say that the setup overwrites them",
+	"agent.scheduleBackups: overwriting": "the file is nothing but the schedule, which somebody has just chosen",
 
 	// replaces: the same for one content that somebody has seen.
 	"agent.mustWrite: replaces": "with overwriting, or for the content that somebody has confirmed on the page of the server",

@@ -306,7 +306,7 @@ func (a *Agent) ensureSiteBin(user string, uid int) error {
 }
 
 func (a *Agent) removeSiteBin(user string) error {
-	for _, path := range []string{formerCommandPath(user), mailProgram(user), mailINI(user)} { // with their records
+	for _, path := range []string{mailProgram(user), mailINI(user)} { // with their records
 		if err := a.remove(path); err != nil {
 			return err
 		}
