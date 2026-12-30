@@ -344,3 +344,9 @@ func TestDirectAccessInAnotherLanguage(t *testing.T) {
 		}
 	}
 }
+
+func TestTheDashboardSaysThatAnOpenDatabaseIsNotKnown(t *testing.T) {
+	p := newServerPanel(t)
+	p.status.ClosedUnknown = true
+	wantText(t, "not known", p.get("/"), "could not be checked: direct access to databases")
+}

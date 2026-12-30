@@ -394,7 +394,7 @@ func (a *agent) firewall() (api.FirewallStatus, error) {
 		},
 		Services: []api.Service{
 			{Port: "22", Proto: "tcp", Program: "sshd"}, {Port: "80", Proto: "tcp", Program: "nginx"}, {Port: "443", Proto: "tcp", Program: "nginx"},
-			{Port: "443", Proto: "udp", Program: "nginx"}, {Port: "3000", Proto: "tcp", Program: "node", Local: true}, {Port: "3306", Proto: "tcp", Program: "mariadbd", Local: true},
+			{Port: "443", Proto: "udp", Program: "nginx"}, {Port: "3000", Proto: "tcp", Program: "node", Local: true}, {Port: "3306", Proto: "tcp", Program: "mariadbd"},
 			{Port: "8025", Proto: "tcp", Program: "mailpit"}, {Port: "9100", Proto: "tcp", Program: "node_exporter"},
 		},
 	}

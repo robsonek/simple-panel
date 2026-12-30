@@ -30,7 +30,7 @@ func newFirewallPanel(t *testing.T) *firewallPanel {
 		Installed: true, Active: true, Refuses: true, IPv6: true,
 		Fixed: []api.FixedPort{{Port: "22", Proto: "tcp", Purpose: api.SSHPurpose, Open: true}, {Port: "443", Proto: "udp", Purpose: "Websites with HTTP/3", Open: true}},
 		Services: []api.Service{
-			{Port: "3000", Proto: "tcp", Program: "node"}, {Port: "3306", Proto: "tcp", Program: "mariadbd", Local: true}, {Port: "5000", Proto: "tcp"},
+			{Port: "3000", Proto: "tcp", Program: "node"}, {Port: "6379", Proto: "tcp", Program: "redis-server", Local: true}, {Port: "5000", Proto: "tcp"},
 		},
 	}}
 	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
@@ -176,7 +176,7 @@ func TestFirewallFormErrors(t *testing.T) {
 		{[]string{"port", "80"}, "port", "Port 80/tcp is used by this server itself"},
 		{[]string{"port", "443"}, "port", "Port 443/tcp is used by this server itself"},
 		{[]string{"port", "443", "proto", "udp"}, "port", "Port 443/udp is used by this server itself"},
-		{[]string{"port", "3306", "source", "192.0.2.7"}, "port", "Port 3306 opens by itself for a database"},
+		{[]string{"port", "3306"}, "port", "Port 3306 opens by itself for a database"},
 		{[]string{"port", "3000"}, "port", "There is such a rule already."},
 		{[]string{"port", "3001", "source", "x"}, "source", `Invalid address "x"`},
 		{[]string{"port", "3001", "source", "0.0.0.0/0"}, "source", "Leave this empty to let everybody in."},
@@ -254,7 +254,7 @@ func TestAFirewallWithoutIPv6(t *testing.T) {
 func TestDescriptionsOfPorts(t *testing.T) {
 	p := newFirewallPanel(t)
 	for port, want := range map[string]string{
-		"3306": "mariadbd listens on this port, but only for programs on this server",
+		"6379": "redis-server listens on this port, but only for programs on this server",
 		"5000": "A program listens on this port",
 		"4000": "Nothing listens on this port",
 	} {

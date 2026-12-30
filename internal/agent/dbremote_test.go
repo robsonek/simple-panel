@@ -878,8 +878,15 @@ func TestThePortOfMariaDB(t *testing.T) {
 	want("only the first one", []string{"198.51.100.7"}, []string{"203.0.113.9", "2001:db8::1"})
 
 	// ufw does nothing. The account is locked nevertheless, and the look closes the port later.
-	m.fw.Disturb = func([]string) error { return errors.New("busy") }
+	could := ""
+	m.fw.Disturb = func([]string) error {
+		could = m.comesIn("shop", password, true)
+		return errors.New("busy")
+	}
 	wantCode(t, "ufw is busy", s.openTo("shop", false), rpc.CodeFailed, "the firewall does not have all of this yet")
+	if could != "shop: changes" {
+		t.Error("the port is not closed first")
+	}
 	if m.comesIn("shop", password, true) != "" || !m.fw.LetsIn("198.51.100.7", 3306, "tcp") {
 		t.Error("he still comes in, or ufw has done something")
 	}
