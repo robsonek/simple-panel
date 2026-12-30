@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Makes sure that GitHub has tested a commit, before release.sh signs what is built from it:
 #
-#   scripts/github-tests.sh COMMIT NEWEST VERSION
+#   scripts/github-tests.sh COMMIT VERSION
 #
-# NEWEST is the release that servers have, from which the tests must have upgraded one, and VERSION the one that COMMIT is
-# to become. Its own clone must have COMMIT checked out: from the source it knows which tests there are.
+# VERSION is the one that COMMIT is to become. Its own clone must have COMMIT checked out: from the source it knows which
+# tests there are.
 #
 # Two workflows have to be green for just this commit, no matter in which branch:
 #
@@ -26,12 +26,10 @@ die() {
 	exit 1
 }
 
-[ $# -eq 3 ] || die "usage: github-tests.sh COMMIT NEWEST VERSION"
+[ $# -eq 2 ] || die "usage: github-tests.sh COMMIT VERSION"
 commit=$1
-newest=$2
-branch=vm/$3
+branch=vm/$2
 [[ $commit =~ ^[0-9a-f]{40}$ ]] || die "not a full commit: $commit"
-[[ $newest =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "there is no earlier release that the tests at GitHub could upgrade from. Run them on this computer: --tests-here"
 cd "$(dirname "$0")/.."
 [ "$(git rev-parse HEAD)" = "$commit" ] && [ -z "$(git status --porcelain)" ] || die "this is not $commit, or something is changed"
 # shellcheck source=scripts/github.sh
@@ -39,7 +37,7 @@ source scripts/github.sh
 
 # How long it waits for runs that go on: a minute each time. All tests take half an hour to an hour.
 most=120
-again="gh workflow run vm.yml --repo $repo --ref $branch -f newest=$newest"
+again="gh workflow run vm.yml --repo $repo --ref $branch"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -105,11 +103,7 @@ vm_lacks() {
 	done < <(find "$dir/shares" -type f -name 'results-*.txt')
 	said=$(go run ./test/vm/shares -check "$dir/results" 2>&1) || {
 		echo "not all tests on virtual machines have passed: $(tail -n 2 <<<"$said" | grep '^shares: ' || tail -n 1 <<<"$said")"
-		return
 	}
-	said=$(find "$dir/shares" -type f -name 'upgraded-from-*.txt' -exec cat {} + | sort -u)
-	[ "$said" = "$newest $(git rev-parse "refs/tags/v$newest^{commit}")" ] ||
-		echo "it has tried the upgrade from ${said:-an unknown version}, and servers have $newest"
 }
 
 # look WORKFLOW sets what there is for this commit: a run that has everything (green), one that goes on
@@ -117,12 +111,7 @@ vm_lacks() {
 look() {
 	local events='"push"' runs id status conclusion attempt ref url lacks repeat=
 	green='' goes='' reasons='' todo="git push origin $commit:refs/heads/$branch"
-	if [ "$1" = vm.yml ]; then
-		events='"push", "workflow_dispatch"'
-		# The push takes the highest tag, also if that version was given up. The second start ends the first one.
-		[ "$(test/vm/run.sh newest)" = "$newest" ] || todo="$todo
-  $again"
-	fi
+	[ "$1" != vm.yml ] || events='"push", "workflow_dispatch"'
 	runs=$(runs_of "$1" "$events") || return
 	while read -r id status conclusion attempt ref; do
 		[ -n "$id" ] || continue

@@ -82,11 +82,7 @@ func open(path string) (*Store, error) {
 	db.SetMaxOpenConns(maxConns)
 	db.SetMaxIdleConns(maxConns)
 
-	dir, err := fs.Sub(migrations, "migrations")
-	if err == nil {
-		err = migrate(context.Background(), db, dir)
-	}
-	if err != nil {
+	if err := makeSchema(context.Background(), db); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -113,13 +109,10 @@ func Look(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(maxConns)
-	names, err := fs.Glob(migrations, "migrations/*.sql")
 	version := 0
-	if err == nil {
-		err = db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version)
-	}
-	if err == nil && version != len(names) {
-		err = &OtherVersionError{version, len(names)}
+	err = db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version)
+	if err == nil && version != schemaVersion {
+		err = &OtherVersionError{version, schemaVersion}
 	}
 	if err != nil {
 		db.Close()

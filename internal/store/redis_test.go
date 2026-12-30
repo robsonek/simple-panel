@@ -216,9 +216,8 @@ func TestRedisOfASiteThatIsBeingDeleted(t *testing.T) {
 	}
 }
 
-// 0.2 had eight migrations.
-func TestSitesOfAnOldDatabaseCanHaveRedis(t *testing.T) {
-	s := openOld(t, 8, siteWithJob(t, 1, "a.example"), siteWithJob(t, 2, "b.example"))
+func TestEachSiteHasInstancesOfItsOwn(t *testing.T) {
+	s := openWith(t, siteWithJob(t, 1, "a.example"), siteWithJob(t, 2, "b.example"))
 	for id, name := range map[int64]string{1: "a.example", 2: "b.example"} {
 		if _, err := s.db.Exec("UPDATE sites SET spec = ? WHERE id = ?", string(mustJSON(t, withPHP(t, staticSite(t, name)))), id); err != nil {
 			t.Fatal(err)

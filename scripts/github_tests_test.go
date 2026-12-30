@@ -133,7 +133,7 @@ func TestReleaseStopsUnlessGitHubHasTestedTheCommit(t *testing.T) {
 	const noVM, noCI = "GitHub has not run all tests on virtual machines", `GitHub has not run "make check"`
 	push := "\n  git push origin HEAD:refs/heads/vm/1.2.0\n" // with the commit in place of HEAD
 	again := func(id string) string { return "\n  gh run rerun " + id + " --repo " + testRepo + " --failed\n" }
-	const anew = "\n  gh workflow run vm.yml --repo " + testRepo + " --ref vm/1.2.0 -f newest=1.1.0\n"
+	const anew = "\n  gh workflow run vm.yml --repo " + testRepo + " --ref vm/1.2.0\n"
 	for name, r := range map[string]struct {
 		broken func(*checkout, github)
 		want   string
@@ -142,20 +142,13 @@ func TestReleaseStopsUnlessGitHubHasTestedTheCommit(t *testing.T) {
 		"it does not say the jobs": {func(c *checkout, _ github) { c.fail("gh", "/jobs?") }, "GitHub does not answer"},
 		"it does not give the results": {func(c *checkout, g github) {
 			delete(g, "shares-22/share-1/results-1.txt")
-			delete(g, "shares-22/share-1/upgraded-from-1.txt")
 			delete(g, "shares-22/share-2/results-2.txt")
-			delete(g, "shares-22/share-2/upgraded-from-2.txt")
 		}, "GitHub does not answer"},
 		"no run at all": {func(c *checkout, g github) { g.tested(c.head()) }, push},
 		"no VM tests":   {func(c *checkout, g github) { g.tested(c.head(), ciRun) }, push},
 		"no VM tests, and CI goes on": {func(c *checkout, g github) {
 			g.tested(c.head(), ciRun.but(func(r *testRun) { r.Status, r.Conclusion = "in_progress", "" }))
 		}, noVM},
-		"no VM tests, and a version was given up": {func(c *checkout, g github) {
-			g.tested(c.head(), ciRun)
-			c.write("dist/repo/pool/main/s/simple-panel/simple-panel_1.0.0_amd64.deb", "x", 0o644)
-			c.git("tag", "v1.0.0", "v1.1.0")
-		}, push[:len(push)-1] + strings.ReplaceAll(anew, "1.1.0", "1.0.0")},
 		// A merge ends the CI of the commit before it on main, where a repeated one would end the next.
 		"CI on main was cancelled":       {runs(func(ci, _ *testRun) []testRun { ci.Conclusion, ci.Branch = "cancelled", "main"; return nil }), push},
 		"CI of the branch was cancelled": {runs(func(ci, _ *testRun) []testRun { ci.Conclusion = "cancelled"; return nil }), again("21")},
@@ -218,15 +211,6 @@ func TestReleaseStopsUnlessGitHubHasTestedTheCommit(t *testing.T) {
 			maps.DeleteFunc(g, func(name, _ string) bool { return strings.HasPrefix(name, "shares-") })
 			g["artifacts"] = strings.ReplaceAll(g["artifacts"], "false", "true")
 		}, "GitHub does not have its results any more"},
-		"an upgrade from another release": {func(_ *checkout, g github) { g["shares-22/share-2/upgraded-from-2.txt"] = "1.0.0\n" }, "servers have 1.1.0"},
-		"an upgrade from a tag that was moved": {func(c *checkout, g github) {
-			g["shares-22/share-2/upgraded-from-2.txt"] = "1.1.0 " + c.head() + "\n"
-		}, "servers have 1.1.0"},
-		"nobody knows from which": {func(_ *checkout, g github) {
-			delete(g, "shares-22/share-1/upgraded-from-1.txt")
-			delete(g, "shares-22/share-2/upgraded-from-2.txt")
-		}, "an unknown version"},
-		"the first release":   {func(c *checkout, _ github) { c.git("tag", "-d", "v1.1.0") }, "--tests-here"},
 		"a new vulnerability": {func(c *checkout, _ github) { c.fail("make", "vulncheck") }, "make vulncheck failed"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -292,11 +276,11 @@ func TestReleaseTakesOneRunThatIsWhole(t *testing.T) {
 		}
 	}
 	// It knows the tests from the source, so that has to be the one of the commit.
-	if out, err := c.run("github-tests.sh", strings.Repeat("ab", 20), "1.1.0", "1.2.0"); err == nil || !strings.Contains(out, "this is not abab") {
+	if out, err := c.run("github-tests.sh", strings.Repeat("ab", 20), "1.2.0"); err == nil || !strings.Contains(out, "this is not abab") {
 		t.Errorf("another source: %v\n%s", err, out)
 	}
 	c.write("code", "changed", 0o644)
-	if out, err := c.run("github-tests.sh", c.head(), "1.1.0", "1.2.0"); err == nil || !strings.Contains(out, "something is changed") {
+	if out, err := c.run("github-tests.sh", c.head(), "1.2.0"); err == nil || !strings.Contains(out, "something is changed") {
 		t.Errorf("a changed source: %v\n%s", err, out)
 	}
 	if strings.Contains(c.log(), "sleep") {

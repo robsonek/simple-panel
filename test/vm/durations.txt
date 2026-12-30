@@ -157,8 +157,6 @@ TestSysrunOwnership 18
 TestTLSForSites 138
 TestTheAgentCountsSitesByItself 216
 TestTwoSitesTwoPHPVersions 66
-TestUpgradeFromTheNewestRelease 299
-TestUpgradeUnderLoadFromTheNewestRelease 539
 TestUpgradeWithAMistakeInNginx 978
 TestWhatASiteReaches 156
 TestWhatSitesTakeOfTheDisk 70
