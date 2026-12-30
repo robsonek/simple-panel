@@ -313,7 +313,7 @@ func (h *health) siteInPlace(p api.BackupPlace, now time.Time) sitePlace {
 		newest = &h.Backups.Snapshots[i]
 	}
 	row := sitePlace{Title: placeTitle(p.Name)}
-	row.statusLabel, row.Says = h.siteState(p, one, newest, now)
+	row.statusLabel, row.Says = h.siteState(p, h.stateOf(p, now), one, newest, now)
 	return row
 }
 

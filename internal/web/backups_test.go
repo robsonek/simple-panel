@@ -826,7 +826,7 @@ func TestSitesWithoutABackup(t *testing.T) {
 			itself(well, api.PlaceItself{LastSuccess: hours(60), Error: "the network is down", Whole: true})
 			fails(1, "a.example", "x", 60)
 			saved(0, "a.example", 8)
-		}, []string{"danger Remote: the last backup did not succeed: remote a.example"}, []string{"The network is down"}},
+		}, []string{"danger Remote: the last backup did not succeed: remote a.example", "danger Remote: no recent backup: remote a.example"}, []string{"The network is down"}},
 		"before the first run has ended": {func() {
 			fails(0, "a.example", "x", 32)
 			saved(1, "a.example", 8)
@@ -851,7 +851,7 @@ func TestSitesWithoutABackup(t *testing.T) {
 			if strings.HasPrefix(problem.Key, "site-") {
 				continue
 			}
-			if problem.Key != "backup-failed" || problem.Site != "" {
+			if old := strings.HasSuffix(problem.Title, ": no recent backup"); problem.Key != map[bool]string{true: "backup-old", false: "backup-failed"}[old] || problem.Site != "" {
 				t.Errorf("%s: %+v", name, problem)
 			}
 			if len(problem.Text) > 3000 || strings.Contains(problem.Text, "\x1b") {
