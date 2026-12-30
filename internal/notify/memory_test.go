@@ -164,7 +164,6 @@ func TestWhenSomethingIsTold(t *testing.T) {
 	w.wants("", with(full(status.Danger)))
 	w.wants("new: disk-full /", with(full(status.Danger)))
 	w.quiet(20, with(full(status.Warning)))
-	w.quiet(20, with(full(status.Danger)))
 }
 
 // From one mail to the next one is an hour, whatever happens meanwhile, and that one has all of it.
@@ -235,37 +234,26 @@ func TestSeveralNamesInOneWarning(t *testing.T) {
 	}
 }
 
-// What becomes something else of the same kind is not over: a mail would say that it is solved.
-func TestWhatBecomesSomethingElse(t *testing.T) {
-	for _, tt := range []struct{ first, then status.Problem }{
-		{problem("service-down", status.Danger, "", "cron"), problem("service-off", status.Warning, "", "cron")},
-		{problem("backup-failed", status.Danger, "", "a.test"), problem("backup-old", status.Danger, "", "local", "a.test")},
-		{problem("certificate-ends", status.Danger, "shop.test"), problem("certificate-expired", status.Danger, "shop.test")},
-	} {
-		w := newWalk(t)
-		w.quiet(1, with(tt.first))
-		w.wants("new: "+tt.first.Title, with(tt.first))
-		for range 30 {
-			if w.look(with(tt.then)) != "" && len(w.last.Gone) > 0 {
-				t.Errorf("%s is told as over: %+v", tt.first.Key, w.last.Gone)
-			}
-		}
-		w.quiet(3, with())
-		w.wants("gone: "+tt.first.Title+", "+tt.then.Title, with())
-	}
-	// Another service has nothing to do with it, and neither has something else about the whole server.
-	remote, stopped := problem("backup-no-remote", status.Warning, ""), problem("backup-unscheduled", status.Danger, "")
+// What takes the place of something else is news, and the other one is over, in the same mail. When it comes back, it is
+// told again.
+func TestWhatComesBackBesideSomethingElse(t *testing.T) {
+	full, growing := with(problem("redis-full", status.Danger, "shop.test", "main")), with(problem("redis-almost", status.Warning, "shop.test", "main"))
 	w := newWalk(t)
-	w.quiet(1, with(stopped, remote))
-	w.look(with(stopped, remote))
-	w.quiet(11, with(remote))
-	w.wants("gone: backup-unscheduled; still: backup-no-remote", with(remote))
+	w.quiet(1, full)
+	w.wants("new: redis-full shop.test main", full)
+	w.quiet(11, growing)
+	w.wants("gone: redis-full shop.test main; new: redis-almost shop.test main", growing)
+	w.quiet(100, growing)
+	w.quiet(1, full)
+	w.wants("new: redis-full shop.test main", full)
+	// The same if only its level goes up and down.
+	level := func(level string) status.Report { return with(problem("disk-full", level, "", "/")) }
 	w = newWalk(t)
-	w.quiet(1, with(dbDown))
-	w.look(with(dbDown))
-	other := with(problem("service-off", status.Warning, "", "cron"))
-	w.quiet(11, other)
-	w.wants("gone: service-down mariadb; new: service-off cron", other)
+	w.quiet(1, level(status.Danger))
+	w.wants("new: disk-full /", level(status.Danger))
+	w.quiet(100, level(status.Warning))
+	w.quiet(1, level(status.Danger))
+	w.wants("new: disk-full /", level(status.Danger))
 }
 
 func TestWhatNobodyKnows(t *testing.T) {

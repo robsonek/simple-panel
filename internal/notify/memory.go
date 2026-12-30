@@ -137,30 +137,12 @@ type id [3]string
 
 func (t *thing) id() id { return id{t.Key, t.Site, t.Name} }
 
-// Kind returns the first word of a key. Problems of one kind about the same often take the place of each other, as when a
-// service that does not run is turned off. So nothing is solved as long as there is another one, see kindOf.
-func Kind(key string) string {
-	kind, _, _ := strings.Cut(key, "-")
-	return kind
-}
-
-// kindOf returns the ID of all problems of one kind about the same. What is about the server as a whole has none in common:
-// that no backup is scheduled is solved, although there is still no remote place.
-func kindOf(key, site, name string) id {
-	if site == "" && name == "" {
-		return id{key}
-	}
-	return id{Kind(key), site, within(name, mostName)}
-}
-
-func (t *thing) kind() id { return kindOf(t.Key, t.Site, t.Name) }
-
-// kindsIn returns the kinds of all that a report has, with every name.
-func kindsIn(problems []status.Problem) map[id]bool {
+// idsIn returns the IDs of all that a report has, with every name.
+func idsIn(problems []status.Problem) map[id]bool {
 	all := map[id]bool{}
 	for _, p := range problems {
 		for _, name := range append(namesOf(p), p.Names...) {
-			all[kindOf(p.Key, p.Site, name)] = true
+			all[id{p.Key, p.Site, within(name, mostName)}] = true
 		}
 	}
 	return all
@@ -299,14 +281,17 @@ func (m *Memory) looks(r status.Report, elapsed time.Duration) {
 			if t.Danger += elapsed; t.Level != status.Danger || p.Level != status.Danger {
 				t.Danger = 0
 			}
+			if t.Told == status.Danger { // or it would not be told when it gets worse again
+				t.Told = p.Level
+			}
 			t.Title, t.Among, t.Level = within(p.Title, mostTitle), len(names) > 1, p.Level
 			t.Here, t.Away, seen[one.id()] = true, 0, true
 		}
 	}
-	kinds := kindsIn(problems)
+	there := idsIn(problems)
 	for i := range m.Things {
 		switch t := &m.Things[i]; {
-		case kinds[t.kind()]:
+		case there[t.id()]:
 			t.Here, t.Away = true, 0
 		case cannotTell(r, t):
 		default:
@@ -371,13 +356,13 @@ func (m *Memory) newsOf(r status.Report) (n news, due bool) {
 			n.Still = append(n.Still, e)
 		}
 	}
-	kinds := kindsIn(problems)
+	there := idsIn(problems)
 	for i := range m.Things {
 		switch t := &m.Things[i]; {
 		case !t.told():
 		case t.isGone():
 			due, n.gone, n.Gone = true, append(n.gone, t), t.addTo(n.Gone)
-		case t.Here && !kinds[t.kind()]:
+		case t.Here && !there[t.id()]:
 			n.Unknown = t.addTo(n.Unknown)
 		}
 	}

@@ -33,7 +33,7 @@ A mail names what is new, mostly in the same words as the dashboard, with the co
 
 - **Urgent problems come after five to ten minutes,** such as MariaDB that does not run. These are red on the dashboard. Something that lasts only a moment, as when an update restarts a service, makes no mail.
 - **Warnings come after half an hour.** On the dashboard, these are below **Can wait**, such as an update for which the server has to be restarted.
-- **What is over comes after a quarter of an hour** without the problem. If something else of the same kind is wrong with the same thing by then, such as a service that did not run and is turned off now, both are told as over together.
+- **What is over comes after a quarter of an hour** without the problem.
 - **A problem that stays comes once,** and once more if it gets worse. There are no reminders.
 - **At most one mail comes within an hour,** and it has everything new. So a second problem can wait for up to an hour, and what is over again before that is in no mail. What comes and goes is told again each time, which can bring up to 24 mails a day. Of more than 50 new things a mail names the first 50, the urgent ones before the others, and the dashboard has the rest.
 

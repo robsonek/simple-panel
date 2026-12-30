@@ -33,7 +33,7 @@ Mail wymienia to, co nowe, i podaje polecenie, które pomaga, jeśli takie jest.
 
 - **O pilnym problemie mail przychodzi po pięciu do dziesięciu minut,** na przykład gdy nie działa MariaDB. Na pulpicie takie problemy są czerwone. To, co trwa tylko chwilę, na przykład gdy aktualizacja uruchamia ponownie usługę, nie wywołuje maila.
 - **O ostrzeżeniu mail przychodzi po pół godzinie.** Na pulpicie ostrzeżenia są pod nagłówkiem **Może poczekać**. To na przykład aktualizacja, która wymaga ponownego uruchomienia serwera.
-- **O tym, co minęło, mail przychodzi po kwadransie,** w którym problem się nie pojawił. Jeśli do tego czasu z tą samą rzeczą dzieje się coś innego tego samego rodzaju, na przykład usługa nie działała, a teraz jest wyłączona, mail o obu mówi dopiero wtedy, gdy oba miną.
+- **O tym, co minęło, mail przychodzi po kwadransie,** w którym problem się nie pojawił.
 - **O problemie, który trwa, dostajesz jeden mail,** i jeszcze jeden, jeśli się pogorszy. Nie ma przypomnień.
 - **W ciągu godziny przychodzi najwyżej jeden mail,** a w nim wszystko, co nowe. Drugi problem może więc czekać do godziny, a tego, co przed jej upływem minie, nie ma w żadnym mailu. O tym, co pojawia się i znika, mail przychodzi za każdym razem, więc w ciągu doby może ich być do 24. Jeśli nowych rzeczy jest ponad 50, mail wymienia pierwszych 50, najpierw te pilne, a reszta jest na pulpicie.
 

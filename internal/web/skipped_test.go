@@ -15,7 +15,6 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
-	"github.com/robsonek/simple-panel/internal/notify"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
@@ -227,6 +226,12 @@ func (p *serverPanel) wantTheSameAboutEachSite(state string, all status.Report) 
 	}
 }
 
+// firstWord returns that of a key. Something else with the same one often takes the place of a problem, which is news.
+func firstWord(key string) string {
+	word, _, _ := strings.Cut(key, "-")
+	return word
+}
+
 // wantNothingTakenForGone brings the server into each state in which a report says less, and wants every problem from
 // before to be in it still, or among what can be there without anybody knowing. Whoever compares two reports, as the
 // mails do, would take it for solved otherwise. more are other such states, which put everything back themselves.
@@ -240,7 +245,7 @@ func (p *serverPanel) wantNothingTakenForGone(more map[string]func() (undo func(
 		p.wantTheSameAboutEachSite(state, after)
 		for _, problem := range before.Problems {
 			still := slices.ContainsFunc(after.Problems, func(other status.Problem) bool {
-				return other.Site == problem.Site && (other.Key == problem.Key || slices.Equal(other.Names, problem.Names) && (problem.Site != "" || len(problem.Names) > 0) && notify.Kind(problem.Key) == notify.Kind(other.Key))
+				return other.Site == problem.Site && (other.Key == problem.Key || slices.Equal(other.Names, problem.Names) && (problem.Site != "" || len(problem.Names) > 0) && firstWord(problem.Key) == firstWord(other.Key))
 			})
 			can := after.CanHave(problem.Key, problem.Site)
 			if problem.Key == "backup-failed" || problem.Key == "backup-lacks" { // it is about the server, and has the sites among its names

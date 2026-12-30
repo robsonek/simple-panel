@@ -9,7 +9,6 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
-	"github.com/robsonek/simple-panel/internal/notify"
 	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
 )
@@ -148,7 +147,9 @@ func TestNoKeyOfASiteIsLostWithIt(t *testing.T) {
 					r := report()
 					has := aboutShop(r)
 					for _, was := range before[about] {
-						if !r.CanHave(was, "shop.example") && !slices.ContainsFunc(has, func(is string) bool { return notify.Kind(is) == notify.Kind(was) }) {
+						if !r.CanHave(was, "shop.example") && !slices.ContainsFunc(has, func(is string) bool {
+							return is == was || firstWord(was) != "backup" && firstWord(is) == firstWord(was)
+						}) {
 							t.Errorf("%s: the report of %s takes %s for solved: %q, %+v", state, about, was, has, r.Skipped)
 						}
 					}
