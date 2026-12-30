@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -40,8 +41,8 @@ func moreOpen(before, now sshd.Config) bool {
 }
 
 // rootLine returns the value of PermitRootLogin for the drop-in, or "" for no line. present is the drop-in as it is, and conf
-// what sshd makes of all files. It is never more open than either of them. confirmed says that ConfirmSSH closes SSH, or has
-// done so: then only an administrator who is root himself gets in, with a key.
+// what sshd makes of all files. It is never more open than either of them. confirmed says that ConfirmSSH closes SSH: then
+// only an administrator who is root himself gets in, with a key.
 func (s *Setup) rootLine(present string, conf sshd.Config, confirmed bool) string {
 	open, needed := len(sshd.RootLogins)-1, false
 	limit := func(to int) {
@@ -70,7 +71,8 @@ func (s *Setup) rootLine(present string, conf sshd.Config, confirmed bool) strin
 
 // sshSessions makes sshd tell every session how it was opened. Who can log in
 // stays as it is, until ConfirmSSH: what is turned off already, by whomever, is
-// never turned on again.
+// never turned on again, and what somebody has turned on again stays on, because
+// he may have lost his key. The end tells it.
 func (s *Setup) sshSessions(ctx context.Context) error {
 	present, err := os.ReadFile(s.at(sshDropIn))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -80,9 +82,7 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	confirmed := s.record.SSHConfirmed
-	keep := closed{Password: confirmed || !conf.Password, Keyboard: confirmed || !conf.Keyboard}
-	keep.Root = s.rootLine(string(present), conf, confirmed)
+	keep := closed{Password: !conf.Password, Keyboard: !conf.Keyboard, Root: s.rootLine(string(present), conf, false)}
 	for _, line := range sshd.Parse(sshDropIn, string(present)) {
 		if line.Match != "" || len(line.Args) == 0 || !strings.EqualFold(line.Args[0], "no") {
 			continue
@@ -112,9 +112,6 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 		}
 		return err
 	}
-	if err := s.wanted(ctx, sshUnit); err != nil {
-		return err
-	}
 	if string(present) == string(render("sshd.conf", keep)) && conf.ExposesAuthInfo {
 		if !s.due(sshPart, false) {
 			reason, err := s.sshStale(ctx, conf)
@@ -122,6 +119,9 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 				return err
 			}
 			s.note("Letting sshd read its files again: " + reason)
+		}
+		if reason, err := s.sshMoves(ctx, conf); err != nil || reason != "" {
+			return cmp.Or(err, errors.New(reason))
 		}
 		if err := admitted(); err != nil {
 			return err
@@ -131,33 +131,15 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 		}
 		return s.done(sshPart)
 	}
-	again := ""
-	err = s.changeSSH(ctx, keep, admitted, func(now sshd.Config) error {
+	return s.changeSSH(ctx, keep, admitted, func(now sshd.Config) error {
 		switch {
 		case !now.ExposesAuthInfo:
 			return errors.New("sshd does not use ExposeAuthInfo from " + sshDropIn + "; another file in /etc/ssh sets it")
 		case moreOpen(conf, now):
 			return errors.New("SSH would accept more than before")
 		}
-		again = turnedOff(conf, now)
 		return nil
 	})
-	if err == nil && confirmed && again != "" {
-		s.note("SSH accepted " + again + " again, although \"simple-panel ssh confirm\" had turned that off. It is off again.")
-	}
-	return err
-}
-
-// turnedOff names what sshd accepted before and does not accept now, or "".
-func turnedOff(before, now sshd.Config) string {
-	var names []string
-	if before.Passwords() && !now.Passwords() {
-		names = append(names, "passwords")
-	}
-	if before.Root && !now.Root {
-		names = append(names, "logins of root")
-	}
-	return strings.Join(names, " and ")
 }
 
 // changeSSH writes the drop-in and has sshd use it. If anything is not as

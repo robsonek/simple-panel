@@ -114,7 +114,7 @@ func (s *Setup) resultPackages(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	var problems []string
-	for _, name := range slices.Concat(toolPackages, []string{"nginx", "mariadb-server"}) {
+	for _, name := range slices.Concat(toolPackages, []string{sshPackage, "nginx", "mariadb-server"}) {
 		if state := states[name]; state != "installed" {
 			problems = append(problems, fmt.Sprintf("the package %s is not installed completely (%s)", name, orNone(state)))
 		}
@@ -221,6 +221,9 @@ func (s *Setup) resultAdmin(ctx context.Context) ([]string, error) {
 	return nil, nil
 }
 
+// sshOpenAgain is for whoever has opened SSH again after ConfirmSSH. The setup leaves it open: he may have lost his key.
+const sshOpenAgain = "SSH accepts passwords or logins of root again, although \"simple-panel ssh confirm\" has turned that off; to turn it off again, log in with your key and run: sudo simple-panel ssh confirm"
+
 func (s *Setup) resultSSH(ctx context.Context) ([]string, error) {
 	conf, err := sshd.Effective(ctx, s.run)
 	if err != nil {
@@ -228,7 +231,7 @@ func (s *Setup) resultSSH(ctx context.Context) ([]string, error) {
 	}
 	var problems []string
 	if s.record.SSHConfirmed && (conf.Passwords() || conf.Root && s.record.AdminUser != "root") {
-		problems = append(problems, "SSH accepts passwords or logins of root, although \"simple-panel ssh confirm\" has turned that off")
+		problems = append(problems, sshOpenAgain)
 	}
 	more, err := s.unitProblems(ctx, sshUnit)
 	if err != nil {
@@ -403,7 +406,7 @@ func (s *Setup) resultFail2ban(ctx context.Context) ([]string, error) {
 	}
 	for _, jail := range jails {
 		if _, err := s.command(ctx, fail2banClient, "status", jail); err != nil {
-			problems = append(problems, fmt.Sprintf("fail2ban runs without the jail %s: %v", jail, err))
+			problems = append(problems, fmt.Sprintf("fail2ban runs without the jail %s", jail))
 		}
 	}
 	return problems, nil

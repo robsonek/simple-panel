@@ -22,6 +22,10 @@ const ufw = "/usr/sbin/ufw"
 // The page of the panel can change the rules at the same time, and ufw only locks its
 // single commands, so this holds the lock of the agent.
 func (s *Setup) firewall(ctx context.Context) error {
+	// First, because nobody can ask sshd for its ports before it has started.
+	if err := s.keep(ctx, sshUnit); err != nil {
+		return err
+	}
 	return s.exclusively(ctx, s.run, func() error { return s.closePorts(ctx) })
 }
 

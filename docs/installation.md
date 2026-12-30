@@ -26,7 +26,7 @@ sudo apt update && sudo apt install -y curl && curl -fsSL https://robsonek.githu
 
 It asks whether this is a fresh Debian 13, then for the domain, which you can leave empty, for an e-mail address for Let's Encrypt, and for your public SSH key if you have none on the server yet. Whoever starts it is the administrator of the server from then on.
 
-**If it is interrupted, run the same command again.** It goes on where it was.
+**If it is interrupted, run the same command again.** It goes on where it was. If the server went off while packages were being installed, apt stops and names the command that repairs them: run `sudo dpkg --configure -a` first.
 
 ## What to save at the end
 
@@ -115,4 +115,4 @@ cmp "dist/$package" "../$package"
 
 ## Running the setup again
 
-You can run `sudo simple-panel setup` at any time. It repairs what is broken, and brings every setting of the panel back, also a service that somebody has turned off. Only [backups that you have turned off](backups.md#if-you-want-no-backups) stay off. It is the first thing to try if something on the server is damaged.
+You can run `sudo simple-panel setup` at any time. It repairs what is broken, and brings the files and services of the panel back, also a service that somebody has turned off. What you have chosen in the panel stays. So do [backups that you have turned off](backups.md#if-you-want-no-backups), and passwords for SSH that you have allowed again, which it names at its end. It is the first thing to try if something on the server is damaged.

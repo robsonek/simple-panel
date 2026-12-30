@@ -2,15 +2,18 @@ package setup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/sshd"
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
-// Check refuses a system for which there are no packages. Whether it is a fresh one, install.sh asks.
+// Check refuses a system for which there are no packages, and a container, where systemd goes on without what keeps sites
+// from each other. Whether it is a fresh one, install.sh asks.
 func (s *Setup) Check(ctx context.Context) error {
 	s.stepNow = 0
 	s.begin("Checking this server")
@@ -32,6 +35,14 @@ func (s *Setup) Check(ctx context.Context) error {
 	}
 	if arch = strings.TrimSpace(arch); values["ID"] != "debian" || values["VERSION_ID"] != "13" || arch != "amd64" && arch != "arm64" {
 		return fmt.Errorf("SimplePanel needs Debian 13 (trixie) on amd64 or arm64, and this is %s on %s. Nothing was changed", values["PRETTY_NAME"], arch)
+	}
+	// The exit status is 1 outside of one.
+	kind, err := s.command(ctx, "/usr/bin/systemd-detect-virt", "--container")
+	if err != nil && !errors.As(err, new(*sysrun.ExitError)) {
+		return err
+	}
+	if kind = strings.TrimSpace(kind); kind != "none" {
+		return fmt.Errorf("SimplePanel does not work in a container, and this is one (%s). Take a virtual or a physical machine. Nothing was changed", kind)
 	}
 	return nil
 }

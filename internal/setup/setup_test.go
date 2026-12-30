@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -649,6 +650,30 @@ func TestLockLastsAsLongAsTheProcess(t *testing.T) {
 	}
 }
 
+// Whoever only wants a new link for the first account gets the way to one, also if something else is wrong, and reads of that once.
+func TestErrorsOfALaterSetup(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	h.jailsOff = []string{"sshd"}
+	for _, accounts := range [][]string{nil, {"admin   not yet, the link works until 2026-12-30 12:00 UTC"}, {"admin   2026-12-30 12:00 UTC   no"}} {
+		h.accounts = accounts
+		err := h.setup(answers())
+		if err == nil || strings.Count(err.Error(), "fail2ban runs without the jail sshd") != 1 {
+			t.Errorf("%q: %v", accounts, err)
+		} else if none := len(accounts) == 0 || strings.Contains(accounts[0], "not yet"); strings.Contains(err.Error(), "sudo simple-panel user add LOGIN") != none {
+			t.Errorf("%q, no account: %v\n%v", accounts, none, err)
+		}
+	}
+}
+
+func TestAKernelWithoutRulesForTheNetwork(t *testing.T) {
+	h := newHost(t)
+	h.noNetwork = "the rules for what sites reach in the network could not be brought up to date: Operation not supported"
+	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "Operation not supported. If its kernel does not know such rules, this server cannot be used") {
+		t.Errorf("%v", err)
+	}
+}
+
 // The first setup turns the backups on. Whoever turns them off afterwards has said so, and they stay off.
 func TestOnlyBackupsStayOff(t *testing.T) {
 	const timer = "simple-panel-backup.timer"
@@ -660,6 +685,69 @@ func TestOnlyBackupsStayOff(t *testing.T) {
 	h.enabled[timer], h.enabled["cron.service"] = "disabled", "disabled"
 	if h.mustSetup(answers()); h.enabled[timer] != "disabled" || h.enabled["cron.service"] != "" || strings.Contains(h.out.String(), timer) {
 		t.Errorf("a later one: %v\n%s", h.enabled, h.out)
+	}
+}
+
+// What somebody has chosen in the panel or with its commands is a setting of the panel as well. A later run writes the files anew that
+// follow from it, and they are the same as before. Whatever is only in a file stays as it is.
+func TestLaterSetupKeepsWhatWasChosen(t *testing.T) {
+	h := ready(t)
+	if err := h.ConfirmSSH(t.Context(), session()); err != nil {
+		t.Fatal(err)
+	}
+	h.withGate()
+	if err := h.AllowAccess(t.Context(), must(ParseNetworks([]string{"192.0.2.0/24"}))); err != nil {
+		t.Fatal(err)
+	}
+	next := *h.record
+	next.Domain, next.Ungated = must(ident.ParseDomain("other.example.com")), agent.Ungated{netip.MustParsePrefix("198.51.100.7/32")}
+	if err := h.save(next); err != nil {
+		t.Fatal(err)
+	}
+	for path, content := range map[string]string{
+		apt.ManualPath:                         string(apt.RenderManual([]string{apt.Nginx.Name})),
+		"/etc/simple-panel/databases.json":     `{"Databases": {"shop": {"Site": "shop.example", "User": "shop", "ID": "1", "Complete": true, "Remote": {"From": ["192.0.2.0/24"], "Hash": "x"}}}}`,
+		"/etc/simple-panel/backup/retention":   "90 days 0 weeks 0 months\n",
+		"/etc/simple-panel/telemetry-allowed":  "yes\n",
+		"/etc/hosts":                           "127.0.0.1 localhost\n",
+		notify.SettingsPath:                    "{}",
+		"/etc/simple-panel/nginx/kept.json":    "{}",
+		"/var/lib/simple-panel/panel/panel.db": "what is hidden, and all of the sites",
+	} {
+		h.write(path, content)
+	}
+	h.rules = append(h.rules, "ufw allow from 192.0.2.0/24 to any port 8080 proto tcp comment 'simple-panel'\n")
+	h.enabled[backupTimer.unit] = "disabled"
+	h.statuses = func(string) int { return 403 } // this server is not in the list
+	a := *h.Earlier()
+	h.mustSetup(a) // the files of the services follow
+	files := []string{apt.AutomaticConf, mariadbConf, panelConf, jailConf, sshDropIn}
+	for path, want := range map[string]string{
+		mariadbConf: "bind-address = *", panelConf: "198.51.100.7", sshDropIn: "PasswordAuthentication no",
+	} {
+		if !strings.Contains(h.read(path), want) {
+			t.Errorf("no %q in %s:\n%s", want, path, h.read(path))
+		}
+	}
+	if conf := h.read(panelConf); !strings.Contains(conf, "other.example.com") || !strings.Contains(conf, "auth_basic_user_file") {
+		t.Errorf("the panel:\n%s", conf)
+	}
+	if conf := h.read(apt.AutomaticConf); strings.Contains(conf, "nginx.org") || !strings.Contains(conf, apt.Sury.Host()) {
+		t.Errorf("updates:\n%s", conf)
+	}
+	before, rules := h.snapshot(), slices.Clone(h.rules)
+	for _, path := range files[:4] {
+		h.remove(path)
+	}
+	h.mustSetup(a)
+	after := h.snapshot()
+	for path := range before {
+		if after[path] != before[path] {
+			t.Errorf("%s is another one:\n%s\nbefore:\n%s", path, after[path], before[path])
+		}
+	}
+	if !slices.Equal(h.rules, rules) || h.enabled[backupTimer.unit] != "disabled" {
+		t.Errorf("rules %q, were %q; units %v", h.rules, rules, h.enabled)
 	}
 }
 
@@ -764,6 +852,12 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		}, repaired(func(h *host) bool { return !h.sshRead.IsZero() })},
 		"no ExposeAuthInfo":       {func(h *host) { h.write("/etc/ssh/sshd_config.d/00-a.conf", "ExposeAuthInfo no\n") }, named("sshd does not use ExposeAuthInfo")},
 		"ssh.service is disabled": {func(h *host) { h.enabled[sshService] = "disabled" }, runs(sshService)},
+		"SSH does not run": {func(h *host) {
+			h.stop(sshService)
+			h.remove("/proc/650")
+		}, repaired(func(h *host) bool {
+			return h.active(sshService) == "active" && !strings.Contains(h.out.String(), "SSH listens on port")
+		})},
 
 		// Updates.
 		"a timer does not run":       {func(h *host) { h.stop("apt-daily-upgrade.timer") }, runs("apt-daily-upgrade.timer")},

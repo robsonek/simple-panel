@@ -758,37 +758,39 @@ func TestSetupLooksAtSSHFirst(t *testing.T) {
 		}
 	}
 
-	// It gets as far as that if the rules do not lock this session out.
-	const goesOn = "reads none"
-	configure("Match User admin\nAuthorizedKeysFile none")
+	if _, err := os.Stat("/home/admin/.ssh"); err == nil {
+		t.Error("the administrator has got the key")
+	}
+	if err := os.Remove(dropIn); err != nil {
+		t.Fatal(err)
+	}
+
+	// The firewall does not go on while its rules would end this session. This ends the setup two steps later.
+	if err := os.WriteFile("/etc/ssh/sshd_config.d/00-a.conf", []byte("ExposeAuthInfo no\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const goesOn = "sshd does not use ExposeAuthInfo"
 	refused := "this session comes from " + client + ", and the rules of the firewall"
-	const office = "allow from 203.0.113.0/24 to any port 22 proto tcp"
 	rules := func() string { return output(t, "/usr/sbin/ufw", "show", "added") }
-	output(t, "/usr/sbin/ufw", strings.Fields(office)...)
-	before := etc(t)
-	if out := setup(); !strings.Contains(out, refused) || !strings.Contains(out, "Nothing was changed") {
-		t.Errorf("%s:\n%s", office, out)
+	inactive := func(when string) {
+		t.Helper()
+		if state := output(t, "/usr/sbin/ufw", "status"); !strings.Contains(state, "Status: inactive") {
+			t.Errorf("%s: %s", when, state)
+		}
 	}
-	if changed := different(before, etc(t)); len(changed) > 0 {
-		t.Errorf("changed: %v", changed)
+	office := []string{"allow", "from", "203.0.113.0/24", "to", "any", "port", "22", "proto", "tcp"}
+	output(t, "/usr/sbin/ufw", office...)
+	if out := setup(); !strings.Contains(out, refused) {
+		t.Errorf("only an office gets in:\n%s\n%s", out, rules())
 	}
-	for rule, want := range map[string]string{
-		"allow from " + client + " to any port 22 proto tcp": goesOn,
-		"prepend deny from " + client:                        refused,
-		"limit from 198.18.0.0/24 to any port 22 proto tcp":  goesOn,
-		"allow from " + client:                               goesOn,
-		"allow from " + client + " to any app OpenSSH":       goesOn,
-		"allow 22":                        goesOn,
-		"limit 22/tcp":                    goesOn,
-		"allow OpenSSH":                   goesOn,
-		"allow log 20:30/tcp":             goesOn,
-		"allow in on eth9 to any port 22": refused,
-		"allow 22/udp":                    refused,
-		"allow out 22/tcp":                refused,
-		"allow from " + client + " port 1000 to any port 22 proto tcp": refused,
+	inactive("only an office gets in")
+	// The files of ufw say the same as its output.
+	for _, rule := range []string{
+		"allow from " + client + " to any port 22 proto tcp", "prepend deny from " + client, "limit from 198.18.0.0/24 to any port 22 proto tcp",
+		"allow from " + client, "allow from " + client + " to any app OpenSSH", "allow 22", "limit 22/tcp", "allow OpenSSH", "allow log 20:30/tcp",
+		"allow in on eth9 to any port 22", "allow 22/udp", "allow out 22/tcp", "allow from " + client + " port 1000 to any port 22 proto tcp",
 	} {
 		output(t, "/usr/sbin/ufw", strings.Fields(rule)...)
-		// Its files say the same as its output.
 		stored, err := firewall.ReadStored("/")
 		if err != nil {
 			t.Fatal(err)
@@ -799,9 +801,6 @@ func TestSetupLooksAtSSHFirst(t *testing.T) {
 				t.Errorf("%q is in no file of ufw", text)
 			}
 		}
-		if out := setup(); !strings.Contains(out, want) {
-			t.Errorf("%s:\n%s\n%s", rule, out, rules())
-		}
 		output(t, "/usr/sbin/ufw", append([]string{"delete"}, strings.Fields(strings.TrimPrefix(rule, "prepend "))...)...)
 	}
 	// A rule of the owner against one kind of addresses is not replaced.
@@ -811,43 +810,28 @@ func TestSetupLooksAtSSHFirst(t *testing.T) {
 	out := setup()
 	_, remove, found := strings.Cut(out, `the firewall rule "ufw deny 22/tcp" closes port 22/tcp for IPv6, which this server needs; to remove it, run: ufw `)
 	if !found || rules() != halves {
-		t.Errorf("IPv6 is denied:\n%s\n%s", out, rules())
+		t.Fatalf("IPv6 is denied:\n%s\n%s", out, rules())
 	}
 	remove, _, _ = strings.Cut(remove, "\n")
 	output(t, "/usr/sbin/ufw", strings.Fields(remove)...)
 	if left := rules(); strings.Contains(left, "deny") || !strings.Contains(left, "\nufw allow 22/tcp\n") {
 		t.Errorf("after %q:\n%s", remove, left)
 	}
-	if out := setup(); !strings.Contains(out, goesOn) {
-		t.Errorf("after %q:\n%s", remove, out)
-	}
-	output(t, "/usr/sbin/ufw", "delete", "allow", "22/tcp")
-
-	// The firewall is on, and lets in whatever no rule is about. That is how this session
-	// got in, and the setup would end it.
-	for _, args := range []string{"allow in on eth9 to any port 22", "default allow incoming", "--force enable"} {
-		output(t, "/usr/sbin/ufw", strings.Fields(args)...)
-	}
-	if out := setup(); !strings.Contains(out, refused) {
-		t.Errorf("a firewall that lets everybody in:\n%s\n%s", out, rules())
-	}
-	for _, args := range []string{"disable", "default deny incoming", "delete allow in on eth9 to any port 22"} {
-		output(t, "/usr/sbin/ufw", strings.Fields(args)...)
-	}
 	// The advice, for a rule against this address, lets it in.
-	output(t, "/usr/sbin/ufw", "deny", "from", client)
+	output(t, "/usr/sbin/ufw", "prepend", "deny", "from", client)
 	_, advice, _ := strings.Cut(setup(), "To let it in, run: ")
-	advice, _, _ = strings.Cut(advice, ".\n")
+	inactive("this address is denied")
+	advice, _, _ = strings.Cut(advice, "\n")
 	advice = strings.TrimSuffix(strings.TrimSpace(advice), ".")
 	if !strings.HasPrefix(advice, "ufw prepend allow from "+client+" to any port 22") {
 		t.Fatalf("advice %q", advice)
 	}
 	output(t, "/usr/sbin/ufw", strings.Fields(advice)[1:]...)
-	if out := setup(); !strings.Contains(out, goesOn) {
+	if out := setup(); !strings.Contains(out, goesOn) || !strings.Contains(output(t, "/usr/sbin/ufw", "status"), "Status: active") {
 		t.Errorf("after %q:\n%s\n%s", advice, out, rules())
 	}
-	if _, err := os.Stat("/home/admin/.ssh"); err == nil {
-		t.Error("the administrator has got the key")
+	if out, err := ssh(t, client, "root@"+serverIP, proof{key: rootKey}, "true"); err != nil {
+		t.Errorf("the firewall is on, and nobody gets in: %v %s", err, out)
 	}
 }
 

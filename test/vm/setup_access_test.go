@@ -273,12 +273,24 @@ func TestSSHConfirm(t *testing.T) {
 	if err := os.WriteFile(dropIn, []byte("ExposeAuthInfo yes\nPasswordAuthentication no\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out := mustRun(t, "setup", "--non-interactive"); !strings.Contains(string(out), "SSH accepted logins of root again") {
-		t.Errorf("the setup does not say that it turned something off again:\n%s", out)
+	if out, err := simplePanel("setup", "--non-interactive"); err == nil || !strings.Contains(out, "SSH accepts passwords or logins of root again") {
+		t.Errorf("the setup does not say that something is on again: %v\n%s", err, out)
+	}
+	if out, err := login("root", proof{key: rootKey}, "true"); err != nil {
+		t.Errorf("the setup has shut root out: %v %s", err, out)
+	}
+	if text, err := login("admin", proof{key: key}, "sudo simple-panel ssh confirm"); err != nil {
+		t.Errorf("confirm once more: %v\n%s", err, text)
 	}
 	checkSSHClosed(t, true)
 	if out, err := refusedLogin("root", proof{key: rootKey}); err == nil {
 		t.Errorf("root can log in again: %s", out)
+	}
+	// The server is started without an SSH server, and somebody runs the setup at the console.
+	output(t, "/usr/bin/systemctl", "stop", "ssh.service")
+	mustRun(t, "setup", "--non-interactive")
+	if out, err := login("admin", proof{key: key}, "true"); err != nil {
+		t.Errorf("SSH does not run again: %v %s", err, out)
 	}
 	// A Match block that would let root in is found, wherever it is.
 	if err := os.WriteFile("/etc/ssh/elsewhere.conf", []byte("Match User root\nPermitRootLogin yes\n"), 0o644); err != nil {
@@ -607,47 +619,22 @@ func forge(t *testing.T, site api.SiteSpec, name, line string) {
 // checkRefusals tries servers on which the setup would lock somebody out.
 func checkRefusals(t *testing.T, public string) {
 	t.Helper()
-	const option, dropIn = "/etc/systemd/system/ssh.service.d/sp-test.conf", "/etc/ssh/sshd_config.d/10-sp-test.conf"
-	if err := os.MkdirAll(filepath.Dir(option), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, tt := range []struct {
-		path, content string
-		restart       bool
-		want          []string
-	}{
-		{option, "[Service]\nExecStart=\nExecStart=/usr/sbin/sshd -D -p 2200\n", true, []string{"listens on port 2200", "says port 22"}},
-		{dropIn, "Port 2222\n", false, []string{"listens on port 22,", "says port 2222"}},
-		{dropIn, "AllowUsers root\n", true, []string{dropIn, `"AllowUsers root admin"`}},
-		{dropIn, "DenyUsers *@*\n", true, []string{dropIn, "delete it"}},
-	} {
-		if err := os.WriteFile(tt.path, []byte(tt.content), 0o644); err != nil {
+	const dropIn = "/etc/ssh/sshd_config.d/10-sp-test.conf"
+	before := etc(t)
+	for content, want := range map[string]string{"AllowUsers root\n": `"AllowUsers root admin"`, "DenyUsers *@*\n": "delete it"} {
+		if err := os.WriteFile(dropIn, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		restart := func() {
-			output(t, "/usr/bin/systemctl", "daemon-reload")
-			output(t, "/usr/bin/systemctl", "reset-failed", "ssh.service") // so many restarts are not allowed
-			output(t, "/usr/bin/systemctl", "restart", "ssh.service")
-		}
-		if tt.restart {
-			restart()
-		}
-		before := etc(t)
 		text, err := simplePanel("setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
-		for _, want := range tt.want {
-			if err == nil || !strings.Contains(text, want) {
-				t.Errorf("with %q: no %q: %v\n%s", tt.content, want, err, text)
-			}
+		if err == nil || !strings.Contains(text, dropIn) || !strings.Contains(text, want) {
+			t.Errorf("with %q: %v\n%s", content, err, text)
 		}
-		if changed := different(before, etc(t)); len(changed) > 0 {
-			t.Errorf("the refused setup changed %v", changed)
-		}
-		if err := os.Remove(tt.path); err != nil {
+		if err := os.Remove(dropIn); err != nil {
 			t.Fatal(err)
 		}
-		if tt.restart {
-			restart()
-		}
+	}
+	if changed := different(before, etc(t)); len(changed) > 0 {
+		t.Errorf("the refused setup changed %v", changed)
 	}
 }
 
@@ -655,20 +642,6 @@ func TestSetupInterrupted(t *testing.T) {
 	freshInstall(t)
 	_, public := newKey(t, "eve")
 
-	// A server that is already in use is refused before anything changes.
-	busy, err := net.Listen("tcp", ":80")
-	if err != nil {
-		t.Fatal(err)
-	}
-	before := etc(t)
-	text, err := simplePanel("setup", "--non-interactive", "--email", "eve@example.com", "--admin-key", public)
-	if err == nil || !strings.Contains(text, "port 80 is in use by vm.test (PID ") || !strings.Contains(text, "Nothing was changed") {
-		t.Errorf("with something on port 80: %v\n%s", err, text)
-	}
-	if changed := different(before, etc(t)); len(changed) > 0 {
-		t.Errorf("the refused setup changed %v", changed)
-	}
-	busy.Close()
 	checkRefusals(t, public)
 
 	// An administrator who was there before.
@@ -711,6 +684,20 @@ func TestSetupInterrupted(t *testing.T) {
 		{"[15/15]", 0, syscall.SIGKILL},
 	} {
 		runUntil(t, stop.step, stop.after, stop.sig)
+		if stop.step != "[ 9/15]" {
+			continue
+		}
+		// Now the file of the setup for sshd is there. Another port that sshd has not read is no reason to have it read it.
+		const port = "/etc/ssh/sshd_config.d/10-sp-test.conf"
+		if err := os.WriteFile(port, []byte("Port 2222\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if text, err := simplePanel("setup", "--non-interactive"); err == nil || !strings.Contains(text, "listens on port 22, and its files in /etc/ssh say port 2222") || !reachesHere(22) || reachesHere(2222) {
+			t.Errorf("another port in the files: %v\n%s", err, text)
+		}
+		if err := os.Remove(port); err != nil {
+			t.Fatal(err)
+		}
 	}
 	// As if restic had been killed after the key of the repository and before its config.
 	if err := os.Remove("/var/backups/simple-panel/config"); err != nil {

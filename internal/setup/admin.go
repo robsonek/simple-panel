@@ -272,6 +272,9 @@ func (s *Setup) admits(ctx context.Context, name string, key ident.SSHKey) error
 // setup gives him, and otherwise what limits that to some connections. Without a key he
 // has one of his own, and only he knows what it is and where.
 func (s *Setup) canLogIn(ctx context.Context, name string, key ident.SSHKey) (limits []string, err error) {
+	if there, err := s.exists(sshd.Program); err != nil || !there { // the setup installs it, and looks again then
+		return nil, err
+	}
 	if name == "root" {
 		if err := s.rootCanLogIn(ctx); err != nil {
 			return nil, err

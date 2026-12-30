@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -93,20 +92,25 @@ var toolPackages = []string{"ufw", "fail2ban", "nftables", "python3-pyinotify", 
 	"bubblewrap", "libpam-systemd", "logrotate", "git", "rsync",
 	"libbpf1"} // systemd needs it for SocketBindDeny, and ignores that without it
 
+// sshPackage comes after them: on a server that had none, it takes passwords from everywhere until fail2ban watches it.
+const sshPackage = "openssh-server"
+
 func (s *Setup) tools(ctx context.Context) error {
 	run, err := s.forPackages(ctx, s.run)
 	if err != nil {
 		return err
 	}
-	if err := s.minimal(ctx, run, s.note, toolPackages...); err != nil {
-		return err
+	for _, names := range [][]string{toolPackages, {sshPackage}} {
+		if err := s.minimal(ctx, run, s.note, names...); err != nil {
+			return err
+		}
 	}
 	if err := s.keep(ctx, cronUnit); err != nil {
 		return err
 	}
 	// Some are here because the package of the panel needs them. Sites do too, for
 	// SSH and for their logs, so they must stay when that is removed.
-	auto, err := s.command(ctx, aptMark, append([]string{"showauto"}, toolPackages...)...)
+	auto, err := s.command(ctx, aptMark, append([]string{"showauto", sshPackage}, toolPackages...)...)
 	if err != nil || strings.TrimSpace(auto) == "" {
 		return err
 	}
@@ -130,8 +134,8 @@ func (s *Setup) nginx(ctx context.Context) error {
 			return err
 		}
 		problem, err := s.network(ctx, s.run)
-		if err == nil && problem != "" { // for example in a container, whose kernel does not take these rules
-			err = errors.New(problem)
+		if err == nil && problem != "" {
+			err = fmt.Errorf("%s. If its kernel does not know such rules, this server cannot be used, because its sites could reach each other: take one with the kernel of Debian", problem)
 		}
 		return err
 	})

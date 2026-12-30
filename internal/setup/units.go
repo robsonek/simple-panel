@@ -25,7 +25,7 @@ var (
 	fail2banUnit = service{unit: "fail2ban.service", without: "nobody is blocked who guesses passwords"}
 	cronUnit     = service{unit: "cron.service", without: "no cron job runs"}
 	ufwUnit      = service{unit: "ufw.service", without: "every port is open after the next start of the system", once: true}
-	sshUnit      = service{unit: sshService, without: "nobody can log in over SSH after the next start of the system", once: true}
+	sshUnit      = service{unit: sshService, without: "nobody can log in over SSH"}
 
 	// The setup only looks at it if the kernel has taken the rules, and then agent.EnsureNetwork has started it.
 	networkUnit = service{unit: "simple-panel-network.service", without: "sites may not start with the system until the panel has started"}

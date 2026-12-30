@@ -24,11 +24,18 @@ func (s *Setup) finish(ctx context.Context) error {
 		return err
 	}
 	first := !s.record.Finished
+	problems = slices.DeleteFunc(problems, func(problem string) bool { // the step has said the same
+		return slices.ContainsFunc(s.failed, func(failed string) bool { return strings.Contains(failed, problem) })
+	})
 	if problems = append(slices.Clone(s.failed), problems...); len(problems) > 0 {
 		if !first && !s.record.NoGate && !s.gateHasPassword() {
 			problems = append(problems, fmt.Sprintf("there is no password in %s, so nobody can log in to the panel; for a new one, run: sudo simple-panel access reset", gatePasswords))
 		}
-		return errors.New("the server is not ready:\n  - " + strings.Join(problems, "\n  - ") + s.alsoChanged())
+		text := "the server is not ready:\n  - " + strings.Join(problems, "\n  - ") + s.alsoChanged()
+		if s.noAccount(ctx) {
+			text += "\nThe panel has no account yet. For a link to create one all the same, run: sudo simple-panel user add LOGIN"
+		}
+		return errors.New(text)
 	}
 	var gate, emergency string
 	if !s.record.NoGate && (first || !s.gateHasPassword()) {
@@ -63,6 +70,12 @@ func (s *Setup) finish(ctx context.Context) error {
 	next.Finished = true
 	next.ShownKey = keyID(s.recoveryKey)
 	return s.save(next)
+}
+
+// noAccount reports whether nobody has an account of the panel. If it cannot be asked, that is what is wrong, and the errors say so.
+func (s *Setup) noAccount(ctx context.Context) bool {
+	list, err := s.asPanel(ctx, "accounts")
+	return err == nil && !slices.ContainsFunc(strings.Split(list, "\n")[1:], func(line string) bool { return !strings.Contains(line, " not yet, ") }) // that has only a link
 }
 
 // changes returns what the owner has changed since the setup, see Run.

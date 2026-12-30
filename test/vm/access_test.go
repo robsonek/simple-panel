@@ -837,7 +837,7 @@ func setupWithRules(t *testing.T, public string) setupOutput {
 	added := func() string { return output(t, "/usr/sbin/ufw", "show", "added") }
 	before := added()
 	refused, err := simplePanel("setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
-	if err == nil || !strings.Contains(refused, `the firewall rule "ufw deny log 22" closes port 22/tcp`) || !strings.Contains(refused, "Nothing was changed") || added() != before || exists("/usr/sbin/nginx")() {
+	if err == nil || !strings.Contains(refused, `the firewall rule "ufw deny log 22" closes port 22/tcp`) || added() != before || exists("/usr/sbin/nginx")() {
 		t.Errorf("setup behind a deny: %v\n%s", err, refused)
 	}
 	_, remove, _ := strings.Cut(refused, "to remove it, run: ufw ")

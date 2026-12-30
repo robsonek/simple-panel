@@ -1,7 +1,9 @@
 package setup
 
 import (
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,6 +30,32 @@ func TestOnlyDebian13(t *testing.T) {
 		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "SimplePanel needs Debian 13 (trixie) on amd64 or arm64, and this is ") || !strings.Contains(err.Error(), "Nothing was changed") || len(h.lines()) != 1 {
 			t.Errorf("%s: %v, ran %q", name, err, h.lines())
 		}
+	}
+}
+
+// In one, systemd goes on without the parts of a sandbox that it does not get, and says so only in its log.
+func TestNoContainer(t *testing.T) {
+	h := newHost(t)
+	h.container = "lxc"
+	before := h.snapshot()
+	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "does not work in a container, and this is one (lxc)") || !strings.Contains(err.Error(), "Nothing was changed") || !maps.Equal(before, h.snapshot()) {
+		t.Errorf("%v", err)
+	}
+}
+
+// A netinst without an SSH server gets one, but only once fail2ban is there: a password of a user may be easy to guess.
+func TestAServerWithoutSSHGetsItAfterFail2ban(t *testing.T) {
+	h := newHost(t)
+	h.remove("/usr/sbin/sshd")
+	h.remove("/proc/650")
+	h.units[sshService] = "inactive"
+	delete(h.packages, sshPackage)
+	h.mustSetup(answers())
+	guard := slices.IndexFunc(h.lines(), func(line string) bool {
+		return strings.Contains(line, "install ") && strings.Contains(line, " fail2ban ")
+	})
+	if server := h.ran("/test/install " + sshPackage); guard < 0 || server < guard || h.active(sshService) != "active" || !strings.Contains(h.read(sshDropIn), "ExposeAuthInfo yes") {
+		t.Errorf("fail2ban comes at %d, and SSH at %d:\n%s", guard, server, h.out)
 	}
 }
 

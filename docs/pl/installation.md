@@ -26,7 +26,7 @@ sudo apt update && sudo apt install -y curl && curl -fsSL https://robsonek.githu
 
 Instalator pyta, czy to świeży Debian 13 („Is this a fresh Debian 13?”). Wpisz `y`. Potem pyta o domenę („Domain of the panel”), którą możesz zostawić pustą, o adres e-mail dla Let's Encrypt („E-mail address”), a jeśli na serwerze nie ma jeszcze Twojego klucza, także o publiczny klucz SSH („Your public SSH key”). Kto uruchamia instalator, jest od tej pory administratorem serwera.
 
-**Jeśli instalacja się przerwie, wykonaj to samo polecenie jeszcze raz.** Instalator ruszy dalej od miejsca, w którym skończył.
+**Jeśli instalacja się przerwie, wykonaj to samo polecenie jeszcze raz.** Instalator ruszy dalej od miejsca, w którym skończył. Jeśli serwer wyłączył się w trakcie instalowania pakietów, apt zatrzyma się i poda polecenie, które je naprawia: wykonaj najpierw `sudo dpkg --configure -a`.
 
 ## Co zapisać na końcu
 
@@ -115,4 +115,4 @@ cmp "dist/$package" "../$package"
 
 ## Ponowne uruchomienie instalatora
 
-`sudo simple-panel setup` możesz wykonać w każdej chwili. Naprawia to, co jest zepsute, i przywraca wszystkie ustawienia panelu, także usługę, którą ktoś wyłączył. Wyłączone zostają tylko [kopie zapasowe, które wyłączysz](backups.md#if-you-want-no-backups). Spróbuj tego najpierw, jeśli coś na serwerze jest uszkodzone.
+`sudo simple-panel setup` możesz wykonać w każdej chwili. Naprawia to, co jest zepsute, i przywraca pliki i usługi panelu, także usługę, którą ktoś wyłączył. To, co wybierzesz w panelu, zostaje. Zostają też wyłączone [kopie zapasowe, które wyłączysz](backups.md#if-you-want-no-backups), i hasła do SSH, na które znowu pozwolisz: instalator mówi o nich na końcu. Spróbuj tego najpierw, jeśli coś na serwerze jest uszkodzone.

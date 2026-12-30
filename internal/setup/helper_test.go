@@ -155,15 +155,12 @@ func newHost(t *testing.T) *host {
 	h.Handle = h.handle
 	h.start(t.TempDir())
 	for path, content := range map[string]string{
-		"/etc/os-release":    "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"13\"\nID=debian\n",
-		"/proc/meminfo":      "MemTotal:        2024380 kB\nMemFree:          100000 kB\n",
-		"/proc/swaps":        "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n",
-		"/proc/net/tcp":      procHeader,
-		"/proc/net/tcp6":     procHeader,
-		"/proc/net/if_inet6": "",
-		"/etc/resolv.conf":   "nameserver 192.0.2.53\n",
-		"/usr/sbin/sshd":     "",
-		"/etc/default/ssh":   "# Options to pass to sshd\nSSHD_OPTS=\n",
+		"/etc/os-release": "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"13\"\nID=debian\n",
+		"/proc/meminfo":   "MemTotal:        2024380 kB\nMemFree:          100000 kB\n",
+		"/proc/swaps":     "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n",
+		"/proc/net/tcp":   procHeader,
+		"/proc/net/tcp6":  procHeader,
+		"/usr/sbin/sshd":  "",
 		"/etc/ssh/sshd_config": "# comment\nInclude /etc/ssh/sshd_config.d/*.conf\n" +
 			"KbdInteractiveAuthentication no\nUsePAM yes\n",
 		"/etc/passwd":     "root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33::/var/www:/usr/sbin/nologin\nsimple-panel:x:990:990::/var/lib/simple-panel/panel:/usr/sbin/nologin\nadmin:x:1001:1001::/home/admin:/bin/bash\n",
@@ -531,6 +528,11 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		if slices.Contains(c.Args, "ufw") {
 			h.write(ufw, "")
 		}
+		if _, err := os.Stat(h.at("/usr/sbin/sshd")); err != nil && slices.Contains(c.Args, sshPackage) {
+			h.write("/usr/sbin/sshd", "")
+			delete(h.units, sshService)
+			h.sshdListens(650, 0, "/usr/sbin/sshd", 22)
+		}
 		if slices.Contains(c.Args, "fail2ban") {
 			h.mkdir("/etc/fail2ban/jail.d")
 			h.mkdir("/etc/fail2ban/filter.d")
@@ -544,6 +546,12 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 	case systemctl:
 		return h.systemctl(c.Args)
 	case "/usr/sbin/sshd":
+		if _, err := os.Stat(h.at(c.Path)); err != nil {
+			return sysrun.Result{}, err
+		}
+		if h.active(sshService) != "active" {
+			return exit(255, "", "Missing privilege separation directory: /run/sshd")
+		}
 		if c.Args[0] == "-T" {
 			of := map[string]string{}
 			if len(c.Args) == 3 {
