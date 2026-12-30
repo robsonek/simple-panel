@@ -389,8 +389,8 @@ func TestDatabases(t *testing.T) {
 	sql(t, "CREATE DATABASE manual; CREATE USER byhand@localhost")
 	for op, req := range map[string]any{
 		api.OpDBCreate:        api.DBCreate{Site: one.Domain, Name: parse(t, ident.ParseDBName, "manual"), User: parse(t, ident.ParseDBName, "fresh")},
-		api.OpDBDrop:          api.DBDrop{Site: one.Domain, Name: parse(t, ident.ParseDBName, "manual")},
-		api.OpDBResetPassword: api.DBReset{Site: one.Domain, Name: parse(t, ident.ParseDBName, "wpxsite")},
+		api.OpDBDrop:          api.DBDrop{Site: one.Domain, Name: parse(t, ident.ParseDBName, "manual"), ID: "unknown"},
+		api.OpDBResetPassword: api.DBReset{Site: one.Domain, Name: parse(t, ident.ParseDBName, "wpxsite"), ID: "unknown"},
 	} {
 		if _, err := call[any](t, op, req); err == nil || !strings.Contains(err.Error(), "conflict: ") {
 			t.Errorf("%s: %v", op, err)

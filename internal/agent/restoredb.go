@@ -228,7 +228,7 @@ func (j *restoreJournal) ownsDatabase(db *restoredDatabase, of database) bool {
 			}
 		}
 	}
-	return of.Site == j.Site && of.ID == id
+	return of.Site == j.Site && id != "" && of.ID == id
 }
 
 // rootSQL is runSQL for statements that may take as long as deleting a database.

@@ -102,6 +102,11 @@ func (a *Agent) loadDatabases() (databases, error) {
 	if dbs.Databases == nil {
 		dbs.Databases = map[string]database{}
 	}
+	for name, db := range dbs.Databases {
+		if db.ID == "" { // it would be the same as any other one that has none
+			return databases{Databases: map[string]database{}}, fmt.Errorf("%s is damaged: the database %s has no ID", databasesPath, name)
+		}
+	}
 	return dbs, err
 }
 
@@ -538,6 +543,9 @@ func (a *Agent) resetDatabasePassword(ctx context.Context, req api.DBReset, p rp
 	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
 	defer cancel()
 	var none api.DBSecret
+	if req.ID == "" {
+		return none, withoutID(req.Name)
+	}
 	if err := a.checkSite(ctx, req.Site); err != nil {
 		return none, err
 	}
@@ -557,6 +565,10 @@ func (a *Agent) resetDatabasePassword(ctx context.Context, req api.DBReset, p rp
 	return a.provision(ctx, dbs, name)
 }
 
+func withoutID(name ident.DBName) error {
+	return rpc.Invalid(fmt.Sprintf("the ID is missing that says which database %s is meant, so nothing was changed", name))
+}
+
 func noDatabase(site ident.Domain, name ident.DBName) error {
 	return rpc.Conflict(fmt.Sprintf("the site %s has no database %s", site, name))
 }
@@ -564,6 +576,9 @@ func noDatabase(site ident.Domain, name ident.DBName) error {
 // dropDatabase implements api.OpDBDrop.
 func (a *Agent) dropDatabase(ctx context.Context, req api.DBDrop, p rpc.Progress) (struct{}, error) {
 	var none struct{}
+	if req.ID == "" {
+		return none, withoutID(req.Name)
+	}
 	// Undoing a restore needs the database and its user.
 	if err := a.checkRestored(ctx, req.Site); err != nil {
 		return none, err
