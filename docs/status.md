@@ -84,7 +84,7 @@ The commands of programs and cron jobs are not in it, because they can have pass
 
 ### How large a site is
 
-`disk` says what a site takes of the disk: all of it in `bytes`, which is the sum of the files, databases, logs, Redis and temporary files, and the number of `files`. The server counts that every six hours, and more seldom if there are many large sites. `counted` says when that was, and `old` that it was more than a week ago. With `at_least`, something could not be counted, for example because the site has closed a directory, or the last attempt to count it has failed. It is `null` for a site that was not counted yet.
+`disk` says what a site takes of the disk: all of it in `bytes`, which is the sum of the files, databases, logs and Redis. The server counts that every night, and whenever somebody opens a page of the panel that shows it. `counted` says when that was. With `at_least`, something could not be counted, for example because the site has closed a directory, or the last attempt to count it has failed. It is `null` for a site that was not counted yet.
 
 `backup_bytes` is the size of a site with its databases in its last backup. It can be smaller, because a backup has no logs, no Redis and no temporary files.
 
@@ -135,7 +135,7 @@ If `ssh` does not reach the server, that is unknown as well.
 
 ## Keys of problems
 
-The title of a problem can change with a new version of the panel. Its key does not. Its `text` depends on the state: with `disk-full` it says what stops once that disk is full, by what is on it, and with `nginx-config` whether the sites go on until nginx next starts, or nginx has stopped already and nobody reaches them.
+The title of a problem can change with a new version of the panel. Its key does not. Its `text` depends on the state: with `disk-full` it can name the site that has grown the most, and with `nginx-config` whether the sites go on until nginx next starts, or nginx has stopped already and nobody reaches them.
 
 | Key | What it means |
 |---|---|
@@ -149,7 +149,6 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `service-old-program` | A service still runs the program from before an update |
 | `network-rules` | The rules for what sites reach in the network are missing or out of date, a site with a closed network could start without them, or such sites did not start with the server because of them |
 | `disk-full` | A disk is almost full |
-| `disk-growing` | A disk will be full soon if it goes on like this |
 | `reboot-needed` | The server has to be restarted for an update |
 | `clock` | Nothing sets the clock of the server |
 | `kernel-guard` | The kernel does not keep sites from opening ports or unusual kinds of sockets, or from the sockets of each other, the module for one of these kinds is still loaded, a site hears what the server starts, sites ran without all this since the server has started, or an account of a person is kept from what only sites should be |

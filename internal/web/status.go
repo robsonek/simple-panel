@@ -98,7 +98,7 @@ func ServerReport(ctx context.Context, d Deps) (status.Report, error) {
 			f.backups, f.size = backupsIn(h.Backups.Places, f.site.Spec.Domain), sizeIn(h.Backups.Places, f.site.Spec.Domain)
 		}
 		f.server = h.Server
-		r.Sites = append(r.Sites, f.describe(h, s.now()))
+		r.Sites = append(r.Sites, f.describe(h))
 	}
 	h.Unchecked = append(h.Unchecked, h.NotKnown...) // as on the dashboard
 	h.withoutAgent(r.Server.Agent)
@@ -353,7 +353,7 @@ func (f *siteFacts) askCron(ctx context.Context, s *server) {
 }
 
 // describe says how the site is. h has asked about it.
-func (f *siteFacts) describe(h *health, now time.Time) status.Site {
+func (f *siteFacts) describe(h *health) status.Site {
 	spec := f.site.Spec
 	site := status.Site{Domain: spec.Domain.String(), Kind: string(spec.Kind), State: string(f.site.Status()), Backups: f.backups, CronJobs: f.cronJobs()}
 	if trouble := h.troubles[f.site.ID]; trouble != nil {
@@ -376,7 +376,7 @@ func (f *siteFacts) describe(h *health, now time.Time) status.Site {
 		site.CronJobs = nil
 		return site
 	}
-	site.Disk = h.diskOf(spec.Domain, now)
+	site.Disk = h.diskOf(spec.Domain)
 	if u := f.usage; u != nil {
 		site.MemoryBytes, site.MemoryLimitBytes, site.Tasks, site.TasksLimit = atLeastZero(u.MemoryBytes), atLeastZero(u.MemoryMost), atLeastZero(u.Tasks), atLeastZero(u.TasksMost)
 	}
@@ -543,7 +543,7 @@ func SiteReport(ctx context.Context, d Deps, domain ident.Domain, owner bool) (s
 	h.aboutSiteBackups(*site, s.now())
 	slices.SortStableFunc(h.Warnings, func(x, y warning) int { return severity(x) - severity(y) })
 
-	described := f.describe(h, s.now())
+	described := f.describe(h)
 	if described.Differences = f.differences; owner {
 		described.Differences = f.own
 	}
@@ -624,7 +624,6 @@ func (s *server) healthOf(ctx context.Context, site store.Site) (*health, oneSit
 	h.aboutServices(s.now())
 	h.aboutCertificates(s.now())
 	h.aboutSites(s.now())
-	h.aboutCounts()
 	if h.Backups != nil {
 		if f.backups = backupsIn(h.Backups.Places, domain); f.missing(h) {
 			f.backups, _ = backupsLeft(h.Backups, domain)
@@ -651,7 +650,7 @@ func (h *health) onlyAbout(domain ident.Domain) {
 		h.Check.Sites = slices.DeleteFunc(h.Check.Sites, func(one api.CheckedSite) bool { return one.Domain != domain })
 	}
 	if h.Usage != nil {
-		h.Usage = &api.DiskUsage{Sites: slices.DeleteFunc(h.Usage.Sites, func(one api.SiteUse) bool { return one.Domain != domain })}
+		h.Usage = &api.DiskUsage{Uses: slices.DeleteFunc(h.Usage.Uses, func(u api.DiskUse) bool { return u.Name != domain.String() })}
 	}
 }
 

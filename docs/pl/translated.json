@@ -90,13 +90,13 @@
     "links": "#how-much-memory #if-something-does-not-work laravel.md#a-cache-a-queue-and-sessions-in-redis laravel.md#without-redis-again php.md#limits-of-a-site programs.md server.md#memory-for-redis server.md#updates ssh.md wordpress.md#a-faster-site-with-redis"
   },
   "security.md": {
-    "english": "2cfdae8cf0468f82183a90e621f7d7bf4483d38d",
+    "english": "d71ca4bd58c8332451bfe34005385a861982b8b9",
     "anchors": "security what-is-up-to-you what-protects-the-server what-a-site-cannot-do its-programs its-redis what-remains if-somebody-has-broken-into-a-site reporting-a-security-problem",
-    "links": "#what-remains access.md#a-password-in-front-of-the-panel access.md#letting-only-some-addresses-in access.md#lost-access access.md#passkeys access.md#what-php-reports backups.md#a-remote-place-on-s3 backups.md#if-somebody-takes-the-server-over backups.md#removing-backups-by-hand databases.md#a-lost-password databases.md#other-databases installation.md#two-steps-that-make-the-server-safe installation.md#where-a-package-comes-from notifications.md programs.md recovery.md#one-site-is-broken redis.md server.md#a-disk-that-fills sites.md#a-reverse-proxy sites.md#closing-the-network sites.md#turning-a-site-off sites.md#what-a-site-reaches"
+    "links": "#what-remains access.md#a-password-in-front-of-the-panel access.md#letting-only-some-addresses-in access.md#lost-access access.md#passkeys access.md#what-php-reports backups.md#a-remote-place-on-s3 backups.md#if-somebody-takes-the-server-over backups.md#removing-backups-by-hand databases.md#a-lost-password databases.md#other-databases installation.md#two-steps-that-make-the-server-safe installation.md#where-a-package-comes-from notifications.md programs.md recovery.md#one-site-is-broken redis.md server.md#a-disk-that-is-almost-full sites.md#a-reverse-proxy sites.md#closing-the-network sites.md#turning-a-site-off sites.md#what-a-site-reaches"
   },
   "server.md": {
-    "english": "87a964626599e228fd2c74d5919b492a218e3883",
-    "anchors": "server-and-updates the-dashboard the-page-of-the-server a-disk-that-fills what-takes-space-on-the-disk jobs restarting-services restarting-the-server recommendations sites-that-reach-everything the-rules-for-the-network passwords-over-ssh the-clock swap the-memory-of-mariadb memory-for-redis the-numbers-of-accounts notifications-by-mail the-time-zone updates going-back-to-an-earlier-version where-packages-come-from files-of-the-panel the-audit-log if-the-panel-does-not-open",
+    "english": "43796a2b40295d55d88d3f81666d729f77def536",
+    "anchors": "server-and-updates the-dashboard the-page-of-the-server a-disk-that-is-almost-full what-takes-space-on-the-disk jobs restarting-services restarting-the-server recommendations sites-that-reach-everything the-rules-for-the-network passwords-over-ssh the-clock swap the-memory-of-mariadb memory-for-redis the-numbers-of-accounts notifications-by-mail the-time-zone updates going-back-to-an-earlier-version where-packages-come-from files-of-the-panel the-audit-log if-the-panel-does-not-open",
     "links": "#recommendations #sites-that-reach-everything access.md#lost-access backups.md#the-disk-is-full cron.md deployment.md#why-the-reload-comes-last installation.md#checking-what-you-install notifications.md own-settings.md own-settings.md#accounts-for-people programs.md redis.md sites.md#if-something-is-refused sites.md#turning-a-site-off sites.md#what-a-site-reaches status.md"
   },
   "sites.md": {
@@ -110,7 +110,7 @@
     "links": "access.md#lost-access access.md#the-keys-of-the-administrator databases.md#using-a-database-program-on-your-computer deployment.md#why-the-reload-comes-last programs.md programs.md#pausing-a-program-from-the-site sites.md#what-a-site-reaches"
   },
   "status.md": {
-    "english": "3bf310f5a093105a1792d1eea4dead80c8d2103e",
+    "english": "0375c24cd086d6234019d9b3764ddba3c3528b78",
     "anchors": "status-on-the-command-line the-whole-server your-own-site what-a-site-reaches the-exit-code for-other-programs how-large-a-site-is an-account-that-may-only-look nagios-and-what-works-like-it keys-of-problems",
     "links": "#for-other-programs #keys-of-problems notifications.md sites.md#if-something-is-refused sites.md#what-a-site-reaches"
   },

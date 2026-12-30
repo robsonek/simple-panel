@@ -71,7 +71,7 @@ type adviceLine struct {
 // worstFirst are the keys of what is dangerous for the whole server, in the order of the bars. After them come single sites,
 // and then the backups, whose loss is only noticed if something else happens as well.
 var worstFirst = []string{
-	"service-down", "service-missing", "agent-stopped", "nginx-config", "disk-full", "disk-growing", "firewall-off", "firewall-open", "ssh-down",
+	"service-down", "service-missing", "agent-stopped", "nginx-config", "disk-full", "firewall-off", "firewall-open", "ssh-down",
 	"packages-broken", "updates-failed", "updates-off",
 }
 

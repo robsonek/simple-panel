@@ -631,11 +631,10 @@ func TestAPageInAnotherLanguage(t *testing.T) {
 			}
 			return check, err
 		case api.OpDiskUsage:
-			long := &api.SiteCount{Time: p.time.Add(-300 * time.Hour), Files: api.Amount{Bytes: 5 * gb}}
-			now := &api.SiteCount{Time: p.time, Files: api.Amount{Bytes: 5 * gb}}
-			usage := api.DiskUsage{Sites: []api.SiteUse{{Last: now}, {Last: long}, {Last: now, Failed: "x"}, {Last: long, Failed: "x"}, {Failed: "x"}, {}}}
-			for i := range usage.Sites {
-				usage.Sites[i].Domain = sites[i].Spec.Domain
+			long, parts := p.time.Add(-300*time.Hour), map[string]int64{api.UseFiles: 5 * gb}
+			usage := api.DiskUsage{Uses: []api.DiskUse{{Time: p.time, Parts: parts}, {Time: long, Parts: parts}, {Time: p.time, Parts: parts, AtLeast: true}, {Time: long, Parts: parts, AtLeast: true}, {Failed: "x"}, {}}}
+			for i := range usage.Uses {
+				usage.Uses[i].Name = sites[i].Spec.Domain.String()
 			}
 			return usage, err
 		}

@@ -323,7 +323,7 @@ func TestTheWorstComesFirst(t *testing.T) {
 	home := p.get("/")
 	if got, want := shownOn(home), []string{"danger MariaDB does not run", "danger nginx cannot start again with its present files", "danger The disk with /srv is 97% full", "danger The firewall is off", "danger No SSH server runs",
 		"danger Packages are only half installed", "danger The certificate of s00.example has expired", "danger Remote: the last backup did not succeed",
-		"warning The disk with / is 85% full", "warning Somebody has changed the files of the SSH server, and it has not read them since", "warning The server has to be restarted"}; !slices.Equal(got, want) {
+		"warning The disk with / is 90% full", "warning Somebody has changed the files of the SSH server, and it has not read them since", "warning The server has to be restarted"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 	// What has no page has its text and its command in sight.
@@ -469,7 +469,7 @@ func TestTheServerAtAGlance(t *testing.T) {
 		"no load":           {func(p *serverPanel) { p.status.Load[0] = -1 }, []string{"Load Not known", "Nothing needs you right now."}},
 		"no memory":         {func(p *serverPanel) { p.status.MemoryMB = 0 }, []string{"Memory Not known", "Nothing needs you right now."}},
 		"a full disk":       {func(p *serverPanel) { p.status.Disks[0].Percent = 96 }, []string{"Disk / Error: 96% of"}},
-		"another full disk": {func(p *serverPanel) { p.status.Disks = append(p.status.Disks, api.Disk{Path: "/x", Percent: 86}) }, []string{"Disk / 41% of", "Disk /x Warning: 86% of"}},
+		"another full disk": {func(p *serverPanel) { p.status.Disks = append(p.status.Disks, api.Disk{Path: "/x", Percent: 91}) }, []string{"Disk / 41% of", "Disk /x Warning: 91% of"}},
 		"updates": {func(p *serverPanel) {
 			p.updates.Pending = []api.Update{{Name: "a", From: "1", To: "2", Source: api.SourceDebian}}
 		}, []string{"Updates 1 pending"}},

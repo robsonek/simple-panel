@@ -84,7 +84,7 @@ Poleceń programów i zadań crona tu nie ma, bo mogą zawierać hasła. Zadanie
 
 ### Ile zajmuje witryna
 
-`disk` mówi, ile witryna zajmuje na dysku: całość w `bytes`, czyli suma plików, baz danych, logów, Redisa i plików tymczasowych, oraz liczba plików w `files`. Serwer liczy to co sześć godzin, a rzadziej, jeśli dużych witryn jest wiele. `counted` mówi, kiedy to było, a `old`, że było to ponad tydzień temu. `at_least` znaczy, że czegoś nie udało się policzyć, na przykład dlatego, że witryna zamknęła dostęp do katalogu albo ostatnia próba liczenia się nie udała. Dla witryny, której jeszcze nie policzono, całe to pole ma wartość `null`.
+`disk` mówi, ile witryna zajmuje na dysku: całość w `bytes`, czyli suma plików, baz danych, logów i Redisa. Serwer liczy to co noc i za każdym razem, gdy ktoś otworzy stronę panelu, która to pokazuje. `counted` mówi, kiedy to było. `at_least` znaczy, że czegoś nie udało się policzyć, na przykład dlatego, że witryna zamknęła dostęp do katalogu albo ostatnia próba liczenia się nie udała. Dla witryny, której jeszcze nie policzono, całe to pole ma wartość `null`.
 
 `backup_bytes` to rozmiar witryny z jej bazami danych w ostatniej kopii zapasowej. Może być mniejszy, bo kopia nie zawiera logów, Redisa ani plików tymczasowych.
 
@@ -135,7 +135,7 @@ Jeśli `ssh` nie może połączyć się z serwerem, to też jest stan nieznany.
 
 ## Klucze problemów
 
-Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text` zależy od stanu: przy `disk-full` mówi, co przestanie działać, gdy dysk będzie pełny, zależnie od tego, co na nim jest, a przy `nginx-config`, czy witryny działają do następnego uruchomienia nginx, czy też nginx już się zatrzymał i nikt nie może ich otworzyć.
+Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text` zależy od stanu: przy `disk-full` może wymieniać witrynę, która najbardziej urosła, a przy `nginx-config`, czy witryny działają do następnego uruchomienia nginx, czy też nginx już się zatrzymał i nikt nie może ich otworzyć.
 
 | Klucz | Co znaczy |
 |---|---|
@@ -149,7 +149,6 @@ Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text
 | `service-old-program` | Usługa nadal działa w wersji sprzed aktualizacji |
 | `network-rules` | Brakuje reguł, które określają, z czym witryny mogą łączyć się w sieci, albo są nieaktualne, witryna z zamkniętą siecią mogłaby uruchomić się bez nich albo takie witryny nie uruchomiły się przez to razem z serwerem |
 | `disk-full` | Dysk jest prawie pełny |
-| `disk-growing` | Dysk wkrótce się zapełni, jeśli tak dalej pójdzie |
 | `reboot-needed` | Serwer wymaga ponownego uruchomienia z powodu aktualizacji |
 | `clock` | Nic nie ustawia zegara serwera |
 | `kernel-guard` | Jądro nie powstrzymuje witryn przed otwieraniem portów lub nietypowych rodzajów gniazd albo przed dostępem do gniazd innych witryn, moduł jednego z tych rodzajów jest nadal załadowany, witryna podsłuchuje, co uruchamia serwer, od startu serwera witryny działały bez tego wszystkiego albo konto człowieka ma ograniczenia przeznaczone tylko dla witryn |

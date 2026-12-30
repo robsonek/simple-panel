@@ -483,7 +483,7 @@ func TestReportOfASite(t *testing.T) {
 			fmt.Sprintf(`"network":{"closed":true,"exceptions":["port 25 of this server","10.0.0.5 port 5432"],"certain":%t},`, !owner) +
 			`"certificate":{"ends":"2027-02-21T10:01:00Z","trusted":true},` +
 			`"backups":[{"name":"local","last_success":"2026-12-23T02:01:00Z","failed":false},{"name":"remote","last_success":"2026-12-23T02:01:00Z","failed":false}],` +
-			`"disk":{"counted":"2026-12-23T08:01:00Z","bytes":3221225472,"files":1005,"at_least":false,"old":false,"file_bytes":2147483648,"database_bytes":1073741824,"log_bytes":0,"redis_bytes":0,"temporary_bytes":0},` +
+			`"disk":{"counted":"2026-12-23T08:01:00Z","bytes":3221225472,"at_least":false,"file_bytes":2147483648,"database_bytes":1073741824,"log_bytes":0,"redis_bytes":0},` +
 			`"backup_bytes":5242880,"differences":[]}`
 		if string(data) != want {
 			t.Errorf("owner: %v:\n%s\nwant\n%s", owner, data, want)
@@ -914,10 +914,10 @@ func TestEachBarrierForTheUserOfASiteWorksAlone(t *testing.T) {
 		Services:     &api.ServiceList{Services: []api.ServiceState{{ServiceRef: api.ServiceRef{Name: api.ServiceNginx}}, {ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &other}}, {ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &mine}}}},
 		Certificates: &api.TLSList{Certificates: []api.UsedCertificate{{}, {Site: &other}, {Site: &mine}}},
 		Server:       &api.ServerStatus{SSH: api.SSHStatus{Stale: true, Down: true}},
-		Usage:        &api.DiskUsage{Sites: []api.SiteUse{{Domain: other}, {Domain: mine}}, Disks: []api.DiskUse{{}}},
+		Usage:        &api.DiskUsage{Uses: []api.DiskUse{{Name: other.String()}, {Name: mine.String()}, {Name: api.UseBackups}}},
 	}
 	h.onlyAbout(mine)
-	if len(h.Usage.Sites) != 1 || h.Usage.Sites[0].Domain != mine || h.Usage.Disks != nil {
+	if len(h.Usage.Uses) != 1 || h.Usage.Uses[0].Name != mine.String() {
 		t.Errorf("%+v", h.Usage)
 	}
 	if len(h.Check.Sites) != 1 || h.Check.Sites[0].Domain != mine || len(h.Services.Services) != 1 || *h.Services.Services[0].Site != mine || len(h.Certificates.Certificates) != 1 || *h.Certificates.Certificates[0].Site != mine {
