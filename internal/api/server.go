@@ -290,7 +290,7 @@ type Disk struct {
 }
 
 // FullDisk is the Percent from which on the panel warns.
-const FullDisk = 85
+const FullDisk = 90
 
 // RebootNeeded says which packages use what is new only after a restart, such as the kernel.
 type RebootNeeded struct {

@@ -27,7 +27,6 @@
         "cron-failed",
         "cron-stopped",
         "disk-full",
-        "disk-growing",
         "email-pending",
         "files-attention",
         "files-changed",

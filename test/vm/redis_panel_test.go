@@ -35,11 +35,7 @@ func TestRedisInThePanel(t *testing.T) {
 	needBackups(t)
 	spec, _ := shop(t, "shop.test", "8.4", "shop")
 	put(t, spec, "public/redis.php", redisApp)
-	m := regexp.MustCompile(`<a href="(/sites/\d+)">shop\.test</a>`).FindStringSubmatch(b.get(t, "/sites").body)
-	if m == nil {
-		t.Fatal("the panel does not list the site")
-	}
-	site := m[1]
+	site := siteOnPage(t, b, "shop.test")
 	path := site + "/redis"
 	form := func(fields url.Values) url.Values {
 		t.Helper()
@@ -198,11 +194,8 @@ func TestRedisInThePanel(t *testing.T) {
 		const restore = "/backups/restore/shop.test"
 		form := url.Values{"version": {versionOn(t, b.get(t, from))}, "backup": {backup}}
 		job(t, b, b.confirm(t, restore, b.post(t, restore, form), "Comes back empty:</strong> its Redis, if it had any then."), "Succeeded")
-		m := regexp.MustCompile(`<a href="(/sites/\d+)">shop\.test</a>`).FindStringSubmatch(b.get(t, "/sites").body)
-		if m == nil {
-			t.Fatalf("%s: the panel does not list the site", when)
-		}
-		site, path = m[1], m[1]+"/redis"
+		site = siteOnPage(t, b, "shop.test")
+		path = site + "/redis"
 		page := b.get(t, path)
 		text := html.UnescapeString(page.body)
 		if !strings.Contains(text, `id="redis-second"`) || !strings.Contains(text, `value="64"`) || strings.Contains(text, "Only on the server") || strings.Contains(text, "Not on the server") || strings.Contains(text, `id="redis-main"`) {

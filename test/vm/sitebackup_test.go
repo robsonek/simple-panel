@@ -78,7 +78,7 @@ func TestPackageMailsAboutTheBackupOfASite(t *testing.T) {
 		}
 		return a.Problems[0]
 	}
-	const failed, over = "The backups of shop.test lack a database", "The last backup of shop.test lacked a database"
+	const failed = "The backups of shop.test lack a database"
 	p := problem("one site", "shop.test")
 	if p.Level != said.Warning || p.Title != failed || !strings.Contains(p.Text, "Everything else is saved.") || !strings.Contains(p.Text, "shop.test: shop.") {
 		t.Errorf("one site: %+v", p)
@@ -129,7 +129,7 @@ func TestPackageMailsAboutTheBackupOfASite(t *testing.T) {
 	mustRun(t, "backup", "run", "--site", "shop.test")
 	wantStatus(t, "the site is saved", time.Minute, func() statusAsked { return asksAsRoot(t) })
 	looks(t, 4)
-	mails = append(mails, "Solved: "+over)
+	mails = append(mails, "Solved: "+failed)
 	wantMails(t, "the site is saved", s, mails...)
 	looks(t, 10)
 	wantMails(t, "in the end", s, mails...)

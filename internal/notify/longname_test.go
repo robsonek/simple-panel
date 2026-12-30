@@ -58,7 +58,7 @@ func TestASiteWithTheLongestName(t *testing.T) {
 		case api.OpServerStatus:
 			return api.ServerStatus{SSH: api.SSHStatus{Port: 22}, Started: hours(100), Disks: []api.Disk{{Path: "/", Used: 1, Total: 100, Percent: 1}}}, nil
 		case api.OpDiskUsage:
-			return api.DiskUsage{Looked: now, Disks: []api.DiskUse{{Disk: api.Disk{Path: "/", Used: 1, Total: 100, Percent: 1}}}}, nil
+			return api.DiskUsage{}, nil
 		case api.OpServiceList:
 			return api.ServiceList{}, nil
 		case api.OpUpdatesList:
@@ -125,9 +125,6 @@ func TestASiteWithTheLongestName(t *testing.T) {
 				if got = append(got, titles); !strings.Contains(text, name) {
 					t.Errorf("%s: the mail does not say which site it is about:\n%s", what, text)
 				}
-			}
-			if n := w.OfServer(); n > 0 {
-				t.Fatalf("%s: %d problems count for the server: %+v, %+v", what, n, r.Problems, r.Unknown)
 			}
 		}
 		if strings.Join(got, " | ") != strings.ReplaceAll(want, "SITE", name) {

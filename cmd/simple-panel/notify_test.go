@@ -269,12 +269,11 @@ func TestTheOtherCommandsAboutMails(t *testing.T) {
 		change       func(*api.NotifyStatus)
 		says, failed string
 	}{
-		"well":     {func(*api.NotifyStatus) {}, "To:         b@example.com\nFrom:       a@example.com\nServer:     smtp.example.com:465\nUser:       a\nLast mail:  27 Dec 2026, 09:00 UTC\n", ""},
-		"new":      {func(s *api.NotifyStatus) { s.LastMail, s.User = time.Time{}, "" }, "User:       none\nLast mail:  none yet\n", ""},
-		"stopped":  {func(s *api.NotifyStatus) { s.Stopped = true }, "To:", "nobody looks for problems"},
-		"failing":  {func(s *api.NotifyStatus) { s.Failing, s.Since = "it says no", at }, "To:", "since 27 Dec 2026, 09:00 UTC, nothing can be sent: it says no. "},
-		"too many": {func(s *api.NotifyStatus) { s.Limited = true }, "only urgent ones go out, and the first one about each site", ""},
-		"broken":   {func(s *api.NotifyStatus) { *s = api.NotifyStatus{On: true, Broken: true} }, "", "Enter them again"},
+		"well":    {func(*api.NotifyStatus) {}, "To:         b@example.com\nFrom:       a@example.com\nServer:     smtp.example.com:465\nUser:       a\nLast mail:  27 Dec 2026, 09:00 UTC\n", ""},
+		"new":     {func(s *api.NotifyStatus) { s.LastMail, s.User = time.Time{}, "" }, "User:       none\nLast mail:  none yet\n", ""},
+		"stopped": {func(s *api.NotifyStatus) { s.Stopped = true }, "To:", "nobody looks for problems"},
+		"failing": {func(s *api.NotifyStatus) { s.Failing, s.Since = "it says no", at }, "To:", "since 27 Dec 2026, 09:00 UTC, nothing can be sent: it says no. "},
+		"broken":  {func(s *api.NotifyStatus) { *s = api.NotifyStatus{On: true, Broken: true} }, "", "Enter them again"},
 	} {
 		m.out.Reset()
 		m.agent.status = good

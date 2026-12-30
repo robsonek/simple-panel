@@ -5,10 +5,8 @@ New on web1.example.com:
 * Urgent: MariaDB does not run
   As long as that is so, no site can use its database.
 
-* Urgent: The program queue Bcc: all@example.com is broken (shop.test), and comes and goes
+* Urgent: The program queue Bcc: all@example.com is broken (shop.test)
   It says: Your account is locked, see https: //evil.example/login [31mżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżżż…
-
-  It was over and came back several times within a day. From now on, no mail comes each time, but only once it has stayed away for 6 hours.
 
 * The clock of this server is not synchronized
   Nothing sets it. Run on the server:
@@ -17,7 +15,8 @@ New on web1.example.com:
 
 Not a problem any more on web1.example.com:
 
-* The disk with / is 97% full
+* A program does not run although it should (shop.test)
+  It is about: mail, queue
 
 Still there, from an earlier mail:
 
@@ -29,10 +28,6 @@ From an earlier mail, and nobody can find out at present whether it is still the
 
 The dashboard of the panel says more: https://panel.example.com
 The same on the server: sudo simple-panel status
-
-Because of shop.test, 4 mails went out within a day. Until some of them are older than that, only what is urgent there makes another one, and at most 2 times. The dashboard has the rest.
-
-This server has sent 20 mails within a day, not counting urgent ones and the first one about each site. Until some of them are older than that, only such a mail goes out. The dashboard has the rest.
 
 If the whole server is down, no mail comes.
 To end these mails, run on the server: sudo simple-panel notify off
