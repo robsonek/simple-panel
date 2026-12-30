@@ -71,8 +71,69 @@ func TestConfirmSSHTurnsPasswordsAndRootOff(t *testing.T) {
 	}
 	// The setup does not take it back.
 	h.mustSetup(answers())
-	if open(h) || strings.Contains(h.out.String(), "NEXT STEP") {
+	if open(h) || strings.Contains(h.out.String(), "YOU CAN ALSO") {
 		t.Errorf("the setup opened SSH again:\n%s", h.out)
+	}
+}
+
+// Started by root, there is nobody else who could log in.
+func TestConfirmSSHOfRoot(t *testing.T) {
+	asRoot := session("SUDO_USER", "", "SUDO_UID", "")
+	server := func() *host {
+		h := newHost(t)
+		h.write("/etc/ssh/sshd_config.d/50-cloud-init.conf", "PasswordAuthentication yes\nPermitRootLogin yes\n")
+		a := answers()
+		a.AdminUser = "root"
+		h.mustSetup(a)
+		if !strings.Contains(h.out.String(), "This turns off passwords for SSH.") {
+			t.Errorf("the end promises something else:\n%s", h.out)
+		}
+		h.write(authFile, "publickey "+testKey+"\n")
+		h.start(h.root)
+		return h
+	}
+	h := server()
+	if err := h.ConfirmSSH(t.Context(), asRoot); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"passwordauthentication no", "kbdinteractiveauthentication no", "permitrootlogin prohibit-password"} {
+		if !strings.Contains(h.loaded[sshService], want) {
+			t.Errorf("sshd does not use %q:\n%s", want, h.loaded[sshService])
+		}
+	}
+	if out := h.out.String(); !strings.Contains(out, "only keys now, also from root") || !strings.Contains(out, "log in as root") {
+		t.Errorf("%s", out)
+	}
+	a := *h.Earlier()
+	h.mustSetup(a)
+	if conf := h.sshdConfig(); !strings.Contains(conf, "permitrootlogin prohibit-password") || !strings.Contains(h.out.String(), "The server is ready.") || strings.Contains(h.out.String(), "YOU CAN ALSO") {
+		t.Errorf("a later setup: %s\n%s", conf, h.out)
+	}
+	// Whoever closes more keeps that, and whoever opens it again gets it closed as before.
+	for content, want := range map[string]string{"ExposeAuthInfo yes\nPermitRootLogin no\n": "permitrootlogin no\n", "ExposeAuthInfo yes\n": "permitrootlogin prohibit-password\n"} {
+		h.write(sshDropIn, content)
+		_ = h.setup(a) // without root, nobody can log in, which is an error
+		if conf := h.sshdConfig(); !strings.Contains(conf, want) || !strings.Contains(conf, "passwordauthentication no\n") {
+			t.Errorf("%q: %s", content, conf)
+		}
+	}
+
+	// A user with sudo and a key can do it as well, and root keeps his key.
+	h = server()
+	if err := h.ConfirmSSH(t.Context(), session()); err != nil || !strings.Contains(h.loaded[sshService], "permitrootlogin prohibit-password") {
+		t.Errorf("%v\n%s", err, h.loaded[sshService])
+	}
+	// Nobody has shown that root can log in with a key if somebody else has opened the session, and then used su.
+	h = server()
+	h.owner = func(uid, gid int) (int, int) { return uid, gid }
+	if err := h.ConfirmSSH(t.Context(), asRoot); os.Getuid() != 0 && (err == nil || !strings.Contains(err.Error(), "not opened by root")) {
+		t.Errorf("su from another session: %v", err)
+	}
+	// Without passwords, a block for root lets him in with a key alone.
+	h = server()
+	h.write("/etc/ssh/sshd_config", h.read("/etc/ssh/sshd_config")+"Match Address 192.0.2.0/24\n  PermitRootLogin yes\n")
+	if err := h.ConfirmSSH(t.Context(), asRoot); err != nil {
+		t.Error(err)
 	}
 }
 

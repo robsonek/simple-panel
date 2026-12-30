@@ -61,7 +61,7 @@ func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 		slog.Warn("cannot read the files of the SSH server", "error", err)
 		status.Unclear = true
 	}
-	for _, line := range sshd.Exceptions(lines) {
+	for _, line := range sshd.Exceptions(lines, !conf.Root) {
 		if len(status.Exceptions) == maxExceptions {
 			status.Exceptions = append(status.Exceptions, "and more")
 			break

@@ -39,7 +39,7 @@ func TestServerStatusTellsWhoCanLogIn(t *testing.T) {
 // "sshd -T" leaves out Match blocks, so its answer alone would sound safer than SSH is.
 func TestServerStatusNamesExceptions(t *testing.T) {
 	s := newServer(t)
-	socket := "ActiveState=inactive\nListen=\n"
+	socket, root := "ActiveState=inactive\nListen=\n", "no"
 	s.Handle = func(c sysruntest.Call) (sysrun.Result, error) {
 		if slices.Contains(c.Args, "--property=StateChangeTimestamp") {
 			return sysrun.Result{Stdout: "\n"}, nil // it has never run
@@ -47,12 +47,12 @@ func TestServerStatusNamesExceptions(t *testing.T) {
 		if c.Path == systemctl {
 			return sysrun.Result{Stdout: socket}, nil
 		}
-		return sysrun.Result{Stdout: "listenaddress 0.0.0.0:22\npasswordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin no\n"}, nil
+		return sysrun.Result{Stdout: "listenaddress 0.0.0.0:22\npasswordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin " + root + "\n"}, nil
 	}
 	status := func() api.SSHStatus {
 		t.Helper()
 		got, err := s.serverStatus(t.Context(), struct{}{}, nil)
-		if err != nil || got.SSH.Passwords || got.SSH.Root {
+		if err != nil || got.SSH.Passwords {
 			t.Fatalf("%+v, %v", got, err)
 		}
 		return got.SSH
@@ -79,6 +79,12 @@ func TestServerStatusNamesExceptions(t *testing.T) {
 	if got := status(); got.Unclear || !slices.Equal(got.Exceptions, want) {
 		t.Errorf("%+v", got)
 	}
+	// If everybody who has a key of root gets in as him, a block about that allows nothing more.
+	root = "without-password"
+	if got := status(); !slices.Equal(got.Exceptions, want[:1]) {
+		t.Errorf("root is the administrator: %+v", got)
+	}
+	root = "no"
 	s.write(dropIn, "Match Address 192.0.2.0/24\n"+strings.Repeat("PasswordAuthentication yes\n", 9))
 	if got := status(); len(got.Exceptions) != maxExceptions+1 || got.Exceptions[maxExceptions] != "and more" {
 		t.Errorf("%+v", got)

@@ -11,5 +11,5 @@ PasswordAuthentication no
 KbdInteractiveAuthentication no
 {{- end}}
 {{- if .Root}}
-PermitRootLogin no
+PermitRootLogin {{.Root}}
 {{- end}}
