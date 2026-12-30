@@ -1,0 +1,31 @@
+{
+  "all": "Todos os programas deste site",
+  "title": "Programa {name}",
+  "title_unlisted": "Programa {name}, só no servidor",
+  "not_deleted": "Devia ter sido eliminado, mas isso não resultou, por isso pode continuar a funcionar. Volte a eliminá-lo.",
+  "unlisted": "O painel não lista este programa, por exemplo porque o painel foi instalado novamente. Adote-o abaixo para o alterar aqui, ou elimine-o.",
+  "differs_form": "As definições abaixo são as do servidor, e guardar mantém-nas. **Voltar a aplicar todos os programas** repõe as do painel.",
+  "restart": "Reiniciar",
+  "output": "Saída",
+  "output_file": "A linha mais recente é a última. O servidor mantém os últimos 10 a 20 MB em `{file}`. O utilizador deste site pode ler esse ficheiro por [SFTP](ssh).",
+  "output_unknown": "Não foi possível lê-la.",
+  "output_none": "Não há nenhuma, porque o servidor não tem este programa.",
+  "change": "Alterar",
+  "change_title": "Alterar",
+  "settings": "Definições",
+  "settings_on": {
+    "one": "Ativado, com {n} minuto para acabar o trabalho",
+    "many": "Ativado, com {n} de minutos para acabar o trabalho",
+    "other": "Ativado, com {n} minutos para acabar o trabalho"
+  },
+  "settings_off": {
+    "one": "Desativado, com {n} minuto para acabar o trabalho",
+    "many": "Desativado, com {n} de minutos para acabar o trabalho",
+    "other": "Desativado, com {n} minutos para acabar o trabalho"
+  },
+  "take_over": "Adotar",
+  "save": "Guardar",
+  "save_hint": "Se isto iniciar um comando que não está agora a funcionar, o passo seguinte é confirmado com um código.",
+  "delete": "Eliminar",
+  "delete_what": "Com o seu registo"
+}
