@@ -44,6 +44,7 @@ func TestPackageMailsAboutTheBackupOfASite(t *testing.T) {
 		t.Errorf("the page Backups after a whole run: %s", page.body)
 	}
 	s := mailServer(t, 587)
+	onlyOurLooks(t)
 	if out, err := setsUpMails(t, mailSecret); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
