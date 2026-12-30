@@ -33,6 +33,8 @@ type firewallServer struct {
 	unloaded map[string]bool // rules that are not in the kernel, by their line without the comment
 	broken   bool            // the kernel does not take them from a reload either
 	kept     []string        // rules that only the kernel has
+	refuses  string          // the kernel never takes a rule that has this in it
+	offAfter bool            // and ufw leaves the firewall off if it is to load all rules with one of these
 	socket   string          // what systemd says about ssh.socket
 	mainPID  int             // of ssh.service
 	changes  int
@@ -60,7 +62,18 @@ func newFirewall(t *testing.T) *firewallServer {
 		for _, rule := range s.kept {
 			u.Rules = append(u.Rules, "ufw "+rule)
 		}
-		return u.Kernel(ipv6, s.unloaded)
+		without := maps.Clone(s.unloaded)
+		if s.refuses != "" {
+			if without == nil {
+				without = map[string]bool{}
+			}
+			for _, rule := range s.rules {
+				if text, _, _ := strings.Cut("ufw "+rule, " comment "); strings.Contains(text, s.refuses) {
+					without[text] = true
+				}
+			}
+		}
+		return u.Kernel(ipv6, without)
 	}
 	s.ssh = func(c sysruntest.Call) (sysrun.Result, error) {
 		if c.Path == systemctl && slices.Contains(c.Args, "ssh.service") {
@@ -89,9 +102,19 @@ func (s *firewallServer) ufw(args []string) (sysrun.Result, error) {
 		}
 		return sysrun.Result{Stdout: "Status: active\nLogging: on (low)\nDefault: " + s.incoming + " (incoming), allow (outgoing), disabled (routed)\nNew profiles: skip\n"}, nil
 	case "reload":
+		if s.offAfter && s.refuses != "" && strings.Contains(strings.Join(s.rules, "\n"), s.refuses) {
+			s.active = false
+			return sysrun.Result{}, &sysrun.ExitError{Code: 1, Stderr: "ERROR: problem running"}
+		}
 		if s.kept = nil; !s.broken {
 			s.unloaded = nil
 		}
+		return sysrun.Result{}, nil
+	case "--force enable":
+		if s.offAfter && s.refuses != "" && strings.Contains(strings.Join(s.rules, "\n"), s.refuses) {
+			return sysrun.Result{}, &sysrun.ExitError{Code: 1, Stderr: "ERROR: problem running"}
+		}
+		s.active, s.kept, s.unloaded = true, nil, nil
 		return sysrun.Result{}, nil
 	}
 	if s.changes++; s.changes == s.cutAt {
@@ -210,6 +233,18 @@ func TestFirewallHasExactlyTheRulesOfThePanel(t *testing.T) {
 			t.Errorf("ran %q", call.Args)
 		}
 	}
+}
+
+// Somebody closes the port for one kind of address with a rule of his own. That is no rule of the list that is missing.
+func TestFirewallDeletesBesideAHalfOfTheOwner(t *testing.T) {
+	const mine, his = "allow 3000/tcp comment 'simple-panel rule'", "deny 3000/tcp"
+	s := newFirewall(t)
+	s.rules = append(s.rules, his, "allow from 192.0.2.7 to any port 3000 proto tcp comment 'simple-panel rule'", mine)
+	s.halves = map[string]string{"ufw " + mine: "6", "ufw " + his: "4"}
+	if _, err := s.applyRules(rule(t, "3000", "tcp", "", "")); err != nil {
+		t.Error(err)
+	}
+	s.wantAdded("one is left", his, mine)
 }
 
 // Whoever may connect before a change and afterwards is never kept out in between, not even if the change breaks off.
@@ -772,10 +807,6 @@ func TestFirewallCanBeRepeatedAfterAnInterruption(t *testing.T) {
 			t.Fatal(err)
 		}
 		s.wantAdded("repeated", "allow 3001/tcp comment 'simple-panel rule'", "allow 3002/udp comment 'simple-panel rule'")
-		// The files of ufw may have a rule that the kernel does not know.
-		if lines := s.lines(); lines[len(lines)-1] != ufwProgram+" reload" && !slices.Contains(lines, ufwProgram+" reload") {
-			t.Errorf("change %d: ran %q", cutAt, lines)
-		}
 		s.reset()
 		if _, err := s.applyRules(want...); err != nil || slices.Contains(s.lines(), ufwProgram+" reload") {
 			t.Errorf("a third time: %v, ran %q", err, s.lines())

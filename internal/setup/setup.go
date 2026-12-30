@@ -85,6 +85,7 @@ type Setup struct {
 	rulesLoaded bool              // the kernel has the rules of the firewall since this run
 
 	firewallLeftOff bool // see leftOff
+	keepOldSSH      bool // the rules at a port that SSH has left still have to say who reaches it, see openSSHForSome
 
 	// sshAlone are the reasons for which a later run changes nothing about SSH and its ports
 	// in the firewall: the owner runs it in a way that the setup does not understand.

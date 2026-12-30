@@ -116,6 +116,9 @@ type host struct {
 
 	unloaded  map[string]bool // rules that are only in the files of ufw
 	deadRules bool            // the kernel takes no more rules
+	refuses   string          // the kernel never takes a rule that has this in it
+	kept      []string        // rules that only the kernel has, until all are loaded again
+	keeps     string          // the kernel goes on with a deleted rule that has this in it
 	noNetwork string          // what agent.EnsureNetwork says about a kernel that does not take its rules
 	sshRead   time.Time       // when sshd has read its files, if not just now
 
@@ -946,11 +949,15 @@ func (h *host) ufw(args []string) (sysrun.Result, error) {
 		return sysrun.Result{Stdout: "Status: active\nLogging: on (low)\nDefault: " + policy + " (incoming), allow (outgoing), disabled (routed)\n"}, nil
 	case args[0] == "allow" && args[1] == h.lost:
 	case line == "reload":
-		if !h.deadRules {
+		if h.kept = nil; !h.deadRules {
 			h.unloaded = nil
 		}
 	case slices.Contains([]string{"allow", "limit", "deny", "delete"}, args[0]):
 		u := h.stored()
+		if line := strings.Join(args, " "); h.keeps != "" && args[0] == "delete" && strings.Contains(line, h.keeps) {
+			text, _, _ := strings.Cut(strings.TrimPrefix(line, "delete "), " comment ")
+			h.kept = append(h.kept, "ufw "+text)
+		}
 		if !u.Change(args...) {
 			h.t.Errorf("there is no rule for ufw %s", line)
 		}
@@ -1011,7 +1018,17 @@ func (h *host) stored() *firewalltest.Ufw {
 }
 
 // kernel returns the rules as "iptables -S" prints them.
-func (h *host) kernel(ipv6 bool) string { return h.stored().Kernel(ipv6, h.unloaded) }
+func (h *host) kernel(ipv6 bool) string {
+	u, without := h.stored(), map[string]bool{}
+	maps.Copy(without, h.unloaded)
+	for _, rule := range h.rules {
+		if text, _, _ := strings.Cut(strings.TrimSpace(rule), " comment "); h.refuses != "" && strings.Contains(text, h.refuses) {
+			without[text] = true
+		}
+	}
+	u.Rules = slices.Concat(u.Rules, h.kept)
+	return u.Kernel(ipv6, without)
+}
 
 // debianUpdates is what Debian has unattended-upgrades install.
 func (h *host) debianUpdates() string {

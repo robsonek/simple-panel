@@ -42,7 +42,7 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	if err := s.nameClosed(s.open(ctx, "websites", "80/tcp", "443/tcp", "443/udp")); err != nil {
 		return err
 	}
-	if len(s.sshAlone) == 0 {
+	if len(s.sshAlone) == 0 && !s.keepOldSSH {
 		if err := s.closeOldSSH(ctx); err != nil {
 			return err
 		}
@@ -179,6 +179,13 @@ const firewallPart = "firewall" // for mark
 // nor a lost connection may kill it in between. If this program is killed, the note makes
 // the next run put the firewall right.
 func (s *Setup) changeFirewall(ctx context.Context, args ...string) error {
+	if firewall.IsDeletion(args) {
+		return fmt.Errorf("nothing deletes a rule of the firewall in this way: ufw %q", args)
+	}
+	return s.runUfw(ctx, args)
+}
+
+func (s *Setup) runUfw(ctx context.Context, args []string) error {
 	if err := s.mark(firewallPart); err != nil {
 		return err
 	}
@@ -186,6 +193,21 @@ func (s *Setup) changeFirewall(ctx context.Context, args ...string) error {
 		return err
 	}
 	return s.done(firewallPart)
+}
+
+// firewallServer is the firewall for the only function that deletes a rule.
+func (s *Setup) firewallServer() firewall.Server {
+	return firewall.Server{
+		Run: s.run, Rules: s.rules, On: s.firewallOn, Say: s.note,
+		Reload: func(ctx context.Context) error { return s.changeFirewall(ctx, "reload") },
+		Delete: func(ctx context.Context, deletion firewall.Deletion) error { return s.runUfw(ctx, deletion.Args()) },
+		About: func(r firewall.Rule) string {
+			if r.Rule == nil {
+				return "Deleting the firewall rule " + r.Text
+			}
+			return "Closing port " + firewall.Describe(*r.Rule)
+		},
+	}
 }
 
 // reloadFirewall gives the kernel the rules in the files of ufw, if the firewall is on and
@@ -356,6 +378,7 @@ func (s *Setup) openSSHForSome(ctx context.Context, ports []string) error {
 	if err != nil {
 		return err
 	}
+	s.keepOldSSH = false
 	list := reach.SSHList(present.Entries(), had)
 	if len(list) == 0 || slices.ContainsFunc(ports, func(port string) bool { everybody, _ := sshAccess(present, port).WhoGetsIn(); return everybody }) {
 		return s.done(sshListPart)
@@ -364,21 +387,32 @@ func (s *Setup) openSSHForSome(ctx context.Context, ports []string) error {
 	for _, r := range list {
 		from = append(from, *r.Match.From)
 	}
-	cutOff := s.record != nil && slices.Contains(s.record.Unfinished, sshListPart)
 	for _, port := range ports {
 		here := sshRule(port)
 		has := slices.ContainsFunc(had, here.Same) && len(reach.SSHList(present.Entries(), []api.FirewallRule{here})) > 0
-		if present.Port(port).Closing != "" || has && !cutOff {
+		if has && !s.listCutOff() {
 			continue
 		}
 		if err := s.mark(sshListPart); err != nil {
 			return err
 		}
+		if present.Port(port).Closing != "" { // open names the rule. Without it, the port would open to everybody if no list is left
+			s.keepOldSSH = true
+			continue
+		}
 		if err := s.openLike(ctx, here, list, from); err != nil {
 			return err
 		}
 	}
+	if s.keepOldSSH {
+		return nil // with the note: the next run looks again
+	}
 	return s.done(sshListPart)
+}
+
+// listCutOff reports whether an earlier run has not brought the whole list to a new port of SSH.
+func (s *Setup) listCutOff() bool {
+	return s.record != nil && slices.Contains(s.record.Unfinished, sshListPart)
 }
 
 // sshListPorts returns the ports that say who reaches SSH: those of the rules of the setup, or without any, those in the jail, which
@@ -390,7 +424,9 @@ func (s *Setup) sshListPorts(present firewall.Rules) (had []api.FirewallRule, er
 			had = append(had, api.FirewallRule{Port: r.Rule.Port, Proto: r.Rule.Proto})
 		}
 	}
-	if len(had) > 0 { // the jail can have a port from long ago
+	// The jail can have a port from long ago. But if the list is not whole yet at a new port, that is all that knows the last one, where
+	// the owner may have made each rule himself.
+	if len(had) > 0 && !s.listCutOff() {
 		return had, nil
 	}
 	jails, err := os.ReadFile(s.at(jailConf))
@@ -411,12 +447,10 @@ func (s *Setup) openLike(ctx context.Context, here api.FirewallRule, list []api.
 		return err
 	}
 	port := here.Port.String() + "/" + here.Proto
-	for _, e := range reach.SSHList(present.Entries(), []api.FirewallRule{here}) {
-		if !slices.Contains(from, *e.Match.From) {
-			s.named[e.Text] = fmt.Sprintf("the firewall rule %q lets in somebody at port %s who could not reach SSH before; to remove it, run: ufw delete %s", e.Text, port, strings.TrimPrefix(e.Text, "ufw "))
-		}
+	if err := s.nameOthersAt(present, here, from); err != nil {
+		return err
 	}
-	var wanted []api.FirewallRule
+	var wanted, added []api.FirewallRule
 	for _, r := range list {
 		wanted = append(wanted, api.FirewallRule{Port: here.Port, Proto: here.Proto, From: r.Match.From})
 		if slices.ContainsFunc(present.Entries(), func(e api.FirewallEntry) bool {
@@ -429,9 +463,10 @@ func (s *Setup) openLike(ctx context.Context, here api.FirewallRule, list []api.
 		if err := s.changeFirewall(ctx, r.Action, "proto", here.Proto, "from", address, "to", "any", "port", here.Port.String(), "comment", comment(sshPurpose)); err != nil {
 			return err
 		}
+		added = append(added, wanted[len(wanted)-1])
 	}
-	if err := s.settleKernel(ctx, wanted); err != nil {
-		return err
+	if err := s.firewallServer().Settle(ctx, wanted); err != nil {
+		return errors.Join(kernelProblem(err), s.dropNew(ctx, added))
 	}
 	if present, err = s.rules(ctx); err != nil {
 		return err
@@ -443,36 +478,54 @@ func (s *Setup) openLike(ctx context.Context, here api.FirewallRule, list []api.
 	return nil
 }
 
-// settleKernel makes sure that the kernel has what the files of ufw say about these rules, if the firewall is on. ufw also ends
-// without an error if the kernel refuses one.
-func (s *Setup) settleKernel(ctx context.Context, rules []api.FirewallRule) error {
-	if on, err := s.firewallOn(ctx); err != nil || !on {
-		return err
+// kernelProblem says what helps.
+func kernelProblem(err error) error {
+	if errors.As(err, new(*firewall.DifferError)) {
+		return fmt.Errorf("%w; run: ufw reload", err)
 	}
-	differ, err := s.notInKernel(ctx, rules)
-	if err != nil || len(differ) == 0 {
-		return err
-	}
-	s.note("Loading the rules of the firewall again, because the kernel does not have all of them")
-	if err := s.changeFirewall(ctx, "reload"); err != nil {
-		return err
-	}
-	if differ, err = s.notInKernel(ctx, rules); err != nil || len(differ) == 0 {
-		return err
-	}
-	return fmt.Errorf("the kernel does not have what the files of the firewall say about port %s; run: ufw reload", strings.Join(differ, ", port "))
+	return err
 }
 
-func (s *Setup) notInKernel(ctx context.Context, rules []api.FirewallRule) ([]string, error) {
+// dropNew takes those of the rules back that the kernel has not taken: one that is only in the files would count as there the next time.
+func (s *Setup) dropNew(ctx context.Context, added []api.FirewallRule) error {
+	server := s.firewallServer()
 	present, err := s.rules(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	kernel, err := firewall.ReadKernel(ctx, s.run, present.IPv6)
+	var going []firewall.Rule
+	for _, r := range present.All {
+		if !r.ForSSH() || !slices.ContainsFunc(added, r.Is) {
+			continue
+		}
+		differ, err := server.Differ(ctx, []api.FirewallRule{*r.Rule})
+		if err != nil {
+			return err
+		}
+		if len(differ) > 0 {
+			going = append(going, r)
+		}
+	}
+	return server.Remove(ctx, going, nil)
+}
+
+// nameOthersAt names rules of the owner at a port that SSH gets now, if they are for somebody whom the list does not have. It is no
+// advice about the one through which he may be connected.
+func (s *Setup) nameOthersAt(present firewall.Rules, here api.FirewallRule, from []netip.Prefix) error {
+	clients, _, err := s.sshClients()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return kernel.Differs(present, rules), nil
+	for _, e := range reach.SSHList(present.Entries(), []api.FirewallRule{here}) {
+		who := *e.Match.From
+		inList := slices.ContainsFunc(from, func(network netip.Prefix) bool { return network.Bits() <= who.Bits() && network.Contains(who.Addr()) })
+		if inList || slices.ContainsFunc(clients, who.Contains) {
+			continue
+		}
+		s.named[e.Text] = fmt.Sprintf("the firewall rule %q is for somebody at port %s/%s who is not in the list of addresses for SSH. If nobody needs it, run: ufw delete %s",
+			e.Text, here.Port, here.Proto, strings.TrimPrefix(e.Text, "ufw "))
+	}
+	return nil
 }
 
 // sshRule is a rule that opens a port, given as "22/tcp", for everybody.
@@ -562,19 +615,34 @@ func (s *Setup) closeOldSSH(ctx context.Context) error {
 	for _, port := range used {
 		inUse = append(inUse, api.FixedPort{Port: strconv.Itoa(port), Proto: "tcp"})
 	}
+	var left []firewall.Rule
 	for _, r := range present.All {
-		if !r.LeftBySSH(inUse) {
-			continue
-		}
-		number := r.Rule.Port.String()
-		s.note("Closing port " + number + "/tcp, which SSH no longer uses. Run \"sudo simple-panel setup\" before you reload SSH with another port")
-		// With the comment, so that it never hits a rule of the owner.
-		args := append([]string{"delete"}, strings.Fields(r.Text)[1:]...)
-		if err := s.changeFirewall(ctx, append(args, "comment", comment(sshPurpose))...); err != nil {
-			return err
+		if r.LeftBySSH(inUse) {
+			left = append(left, r)
 		}
 	}
-	return nil
+	if len(left) == 0 {
+		return nil
+	}
+	// Whoever is to reach SSH does so at the ports that it has now, or these rules stay.
+	var now []api.FirewallRule
+	for _, port := range used {
+		here := sshRule(fmt.Sprintf("%d/tcp", port))
+		for _, e := range present.Entries() {
+			if r := (api.FirewallRule{Port: here.Port, Proto: here.Proto}); reach.OnlySSH(e, []api.FirewallRule{here}) {
+				r.From = e.Match.From
+				now = append(now, r)
+			}
+		}
+	}
+	server := s.firewallServer()
+	server.About = func(r firewall.Rule) string {
+		return "Closing port " + r.Rule.Port.String() + "/tcp, which SSH no longer uses. Run \"sudo simple-panel setup\" before you reload SSH with another port"
+	}
+	if err := server.Settle(ctx, now); err != nil {
+		return kernelProblem(err)
+	}
+	return kernelProblem(server.Remove(ctx, left, nil))
 }
 
 const sshPurpose = "SSH"

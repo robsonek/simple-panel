@@ -1,11 +1,11 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -79,9 +79,9 @@ func (c sshChange) refused(req api.FirewallSSH) error {
 	return nil
 }
 
-// steps returns the calls of ufw, and those that take them back. The last rule goes first and comes back last, so those that go keep
+// change returns what is to be done. The last rule goes first, and what goes comes back in its order (see back), so these rules keep
 // their order among each other, wherever this breaks off.
-func (c sshChange) steps() (steps, back []firewallStep) {
+func (c sshChange) change() firewallChange {
 	log, same := "", true // as the rules log that go, if all do it in the same way
 	for n, i := range c.plan.Goes {
 		same = same && (n == 0 || c.before[i].Log == log)
@@ -90,45 +90,23 @@ func (c sshChange) steps() (steps, back []firewallStep) {
 	if !same {
 		log = ""
 	}
+	change := firewallChange{wanted: c.plan.Wanted, mine: slices.Concat(c.plan.Wanted, c.about())}
 	for _, r := range c.plan.Adds {
-		args, name := ufwArgs(r.Action, log, r.FirewallRule, r.Kind, sshRule), firewall.Describe(r.FirewallRule)
-		steps = append(steps, firewallStep{args: args, progress: "Opening port " + name})
-		back = append(back, firewallStep{args: append([]string{"delete"}, args...), progress: "Closing port " + name + " again"})
-	}
-	for _, i := range c.plan.Goes {
-		back = append(back, firewallStep{args: wordsOf(c.before[i], true), progress: "Adding the rule again: " + c.before[i].Text})
+		change.steps = append(change.steps, firewallStep{ufwArgs(r.Action, log, r.FirewallRule, r.Kind, sshRule), "Opening port " + firewall.Describe(r.FirewallRule), &r.FirewallRule})
 	}
 	for _, i := range slices.Backward(c.plan.Goes) {
-		steps = append(steps, firewallStep{args: append([]string{"delete"}, wordsOf(c.before[i], false)...), progress: "Deleting the rule " + c.before[i].Text})
+		change.going = append(change.going, c.before[i])
 	}
-	return steps, back
+	return change
 }
 
-var ufwWord = regexp.MustCompile(`'[^']*'|\S+`)
-
-// wordsOf returns the arguments of ufw for a rule that it has. Those that add it again name the kind of address, if only one half
-// is there.
-func wordsOf(r firewall.Rule, adds bool) []string {
-	var words []string
-	for _, word := range ufwWord.FindAllString(r.Text, -1)[1:] {
-		words = append(words, strings.Trim(word, "'")) // the name of an application
+// back returns the steps that bring back what a change has deleted. Those that were never made change nothing: ufw skips a rule that is
+// there.
+func (c sshChange) back() (steps []firewallStep) {
+	for _, i := range c.plan.Goes {
+		steps = append(steps, firewallStep{args: c.before[i].Words(), progress: "Adding the rule again: " + c.before[i].Text})
 	}
-	if last := len(words) - 1; adds && r.Only != "" { // then it names nobody, as in "allow log 22/tcp"
-		what, proto, _ := strings.Cut(words[last], "/")
-		words = words[:last]
-		if proto != "" {
-			words = append(words, "proto", proto)
-		}
-		kind := "port"
-		if strings.Trim(what, "0123456789,:") != "" {
-			kind = "app"
-		}
-		words = append(words, "from", firewall.Everybody(r.Only), "to", "any", kind, what)
-	}
-	if r.Comment != "" {
-		words = append(words, "comment", r.Comment)
-	}
-	return words
+	return steps
 }
 
 // about returns the rules that the kernel has to have or not to have, as the files of ufw say.
@@ -169,11 +147,9 @@ func (a *Agent) firewallSSH(ctx context.Context, req api.FirewallSSH, p rpc.Prog
 	ctx = context.WithoutCancel(ctx) // from here on it goes on to the end
 	a.changingFirewall.Store(true)
 	defer a.changingFirewall.Store(false)
-	steps, back := change.steps()
-	about := change.about()
-	part := sshNotePart(&req)
-	err = a.onceFirewall(len(steps) > 0, part, func(interrupted bool) (firewallEnd, error) {
-		failed := a.changeSSHRules(ctx, req, steps, about, interrupted, p)
+	todo, part := change.change(), sshNotePart(&req)
+	err = a.onceFirewall(len(todo.steps)+len(todo.going) > 0, part, func(interrupted bool) (firewallEnd, error) {
+		failed := a.changeSSHRules(ctx, req, todo, interrupted, p)
 		if failed == nil {
 			return firewallDone, nil
 		}
@@ -182,7 +158,7 @@ func (a *Agent) firewallSSH(ctx context.Context, req api.FirewallSSH, p rpc.Prog
 			slog.Error("the note about a change of the firewall stays", "error", err)
 		}
 		p("This has failed, so SSH gets the rules from before again")
-		if err := a.takeBackSSH(ctx, change, req, back, about, p); err != nil {
+		if err := a.takeBackSSH(ctx, change, req, p); err != nil {
 			slog.Error("the rules for SSH were not put back", "error", err)
 			return firewallBroken, rpc.Failed("The change has failed, and the firewall may not have the rules for SSH from before either. The page Firewall says who can reach it now", failed)
 		}
@@ -196,8 +172,8 @@ func (a *Agent) firewallSSH(ctx context.Context, req api.FirewallSSH, p rpc.Prog
 }
 
 // changeSSHRules makes the steps and looks whether ufw has done all of them.
-func (a *Agent) changeSSHRules(ctx context.Context, req api.FirewallSSH, steps []firewallStep, about []api.FirewallRule, interrupted bool, p rpc.Progress) error {
-	if err := a.changeRules(ctx, steps, about, interrupted, p); err != nil {
+func (a *Agent) changeSSHRules(ctx context.Context, req api.FirewallSSH, change firewallChange, interrupted bool, p rpc.Progress) error {
+	if err := a.changeRules(ctx, change, interrupted, p); err != nil {
 		return err
 	}
 	now, err := a.planSSH(ctx, req)
@@ -210,20 +186,38 @@ func (a *Agent) changeSSHRules(ctx context.Context, req api.FirewallSSH, steps [
 	return nil
 }
 
-// takeBackSSH undoes the steps, first what was deleted. Those that were never made change nothing: ufw skips a rule that is there,
-// and one to delete that is not. It fails unless the same ones reach SSH as before for certain. A rule that comes back is the last
-// one, which can make a difference if another one closes something.
-func (a *Agent) takeBackSSH(ctx context.Context, change sshChange, req api.FirewallSSH, back []firewallStep, about []api.FirewallRule, p rpc.Progress) error {
-	var opens, deletes []firewallStep
-	for _, step := range back {
-		if step.deletes() {
-			deletes = append(deletes, step)
-		} else {
-			opens = append(opens, step)
+// takeBackSSH undoes a change: first what was deleted comes back, and then what was added goes, also what is only in the files. It fails
+// unless the same ones reach SSH as before for certain. A rule that comes back is the last one, which can make a difference if another
+// one closes something.
+func (a *Agent) takeBackSSH(ctx context.Context, change sshChange, req api.FirewallSSH, p rpc.Progress) error {
+	for _, step := range change.back() {
+		p(step.progress)
+		if err := a.changeUfw(ctx, step.args...); err != nil {
+			return err
 		}
 	}
-	if err := a.changeRules(ctx, append(opens, deletes...), about, false, p); err != nil {
+	present, err := a.ufwRules(ctx)
+	if err != nil {
 		return err
+	}
+	var added []firewall.Rule
+	for _, u := range present.All {
+		if u.Setup && u.Rule != nil && slices.ContainsFunc(change.plan.Adds, func(r reach.SSHRule) bool { return u.Is(r.FirewallRule) && (r.Kind == "" || u.Only == r.Kind) }) {
+			added = append(added, u)
+		}
+	}
+	if err := a.firewallServer(p).Remove(ctx, added, nil); err != nil {
+		return err
+	}
+	if off, err := a.unfinished(firewallReload); err != nil {
+		return err
+	} else if off != "" { // the firewall has not come back from loading the rules, perhaps because of a new one
+		if _, err := a.turnOnAgain(ctx); err != nil {
+			return err
+		}
+	}
+	if differ, err := a.notInKernel(ctx, change.about()); err != nil || len(differ) > 0 {
+		return cmp.Or(err, error(&firewall.DifferError{Rules: differ}))
 	}
 	now, err := a.planSSH(ctx, req)
 	if err != nil {

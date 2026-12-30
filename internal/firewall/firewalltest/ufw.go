@@ -5,10 +5,12 @@ import (
 	"cmp"
 	"encoding/hex"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -345,4 +347,46 @@ func Tuple(text string) (tuple, families string) {
 		tuple += " " + strings.ReplaceAll(strings.Trim(to[2], "'"), " ", "%20") + " " + strings.ReplaceAll(strings.Trim(from[2], "'"), " ", "%20")
 	}
 	return tuple + " " + direction, families
+}
+
+// LetsIn tells whether rules as "iptables -S" prints them let in a client, by the first one that is about him. It knows nothing of the
+// files of ufw and nothing of how the program reads these rules. A rule for an interface is about nobody here.
+func LetsIn(kernel string, from netip.Addr, port int, proto string) bool {
+	for line := range strings.Lines(kernel) {
+		words := strings.Fields(line)
+		if len(words) < 3 || words[0] != "-A" {
+			continue
+		}
+		about, target := true, ""
+		for i := 2; i+1 < len(words); i += 2 {
+			switch value := words[i+1]; words[i] {
+			case "-s":
+				network, err := netip.ParsePrefix(value)
+				about = about && err == nil && network.Contains(from)
+			case "-p":
+				about = about && value == proto
+			case "-m":
+			case "--dport", "--dports":
+				has := false
+				for part := range strings.SplitSeq(value, ",") {
+					first, last, isRange := strings.Cut(part, ":")
+					if !isRange {
+						last = first
+					}
+					a, _ := strconv.Atoi(first)
+					b, _ := strconv.Atoi(last)
+					has = has || a <= port && port <= b
+				}
+				about = about && has
+			case "-j":
+				target = value
+			default: // an interface, an address of the server or a port of the sender
+				about = false
+			}
+		}
+		if about && target != "" {
+			return target != "DROP" && target != "REJECT"
+		}
+	}
+	return false
 }

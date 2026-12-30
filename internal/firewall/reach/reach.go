@@ -61,18 +61,9 @@ func (s Span) Within(r api.FirewallRule) bool { return r.From == nil || r.From.C
 // Compare returns all addresses with what happens to them at the port of a rule in two states of the firewall. Those that the
 // rule is for are spans of their own.
 func Compare(before, after api.FirewallStatus, port api.FirewallRule) []Span {
-	return compareWith(before, after, port, nil)
-}
-
-// compareWith is Compare, and each of the networks is a span of its own as well, or several.
-func compareWith(before, after api.FirewallStatus, port api.FirewallRule, networks []netip.Prefix) []Span {
-	var own []api.FirewallEntry
-	for _, network := range networks {
-		own = append(own, api.FirewallEntry{Match: &api.FirewallMatch{From: &network}})
-	}
 	var spans []Span
 	for _, ipv6 := range []bool{false, true} {
-		for _, first := range cuts(ipv6, port, before.Rules, after.Rules, own) {
+		for _, first := range cuts(ipv6, port, before.Rules, after.Rules) {
 			was, is := decide(before, port, ipv6, first), decide(after, port, ipv6, first)
 			spans = append(spans, Span{IPv6: ipv6, First: first, Before: was.can, After: is.can, By: is.by, Against: is.against, same: was.trace == is.trace,
 				sameWay: strings.ReplaceAll(was.trace, "limit ", "allow ") == strings.ReplaceAll(is.trace, "limit ", "allow ")})

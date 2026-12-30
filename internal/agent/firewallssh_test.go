@@ -1,17 +1,21 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/firewall/firewalltest"
 	"github.com/robsonek/simple-panel/internal/firewall/reach"
 	"github.com/robsonek/simple-panel/internal/randomtest"
 	"github.com/robsonek/simple-panel/internal/rpc"
@@ -53,6 +57,106 @@ func (s *firewallServer) changesOfUfw() (calls []string) {
 		}
 	}
 	return calls
+}
+
+// letsIn asks the kernel, and nothing that the files of ufw say, whether somebody gets in.
+func (s *firewallServer) letsIn(address, port string) bool {
+	s.t.Helper()
+	from := netip.MustParseAddr(address)
+	number, err := strconv.Atoi(port)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if !s.active {
+		return true
+	}
+	return !(from.Is6() && s.noIPv6) && firewalltest.LetsIn(s.iptables(from.Is6()), from, number, "tcp") || s.incoming == "allow"
+}
+
+// The kernel never takes the rule for one address of the list. However often somebody tries, or the agent by itself, nobody who gets in
+// now is shut out by that: the rule for everybody only goes once the kernel has all of the others.
+func TestTheKernelIsAskedBeforeEachDeletion(t *testing.T) {
+	const strange, listed = "203.0.113.9", "2001:db8:1:2::9"
+	for _, off := range []bool{false, true} { // ufw can also fail to load the other rules because of this one
+		for name, tt := range map[string]struct {
+			rules  []string // more than those of the setup
+			port   string
+			change func(*firewallServer) error
+		}{
+			"SSH": {nil, "22", func(s *firewallServer) error { _, err := s.changeSSH(s.sshFor(home, phone)); return err }},
+			"SSH, and the rule is in the files already": {[]string{"allow from 192.0.2.7 to any port 22 proto tcp comment 'simple-panel: SSH'"}, "22",
+				func(s *firewallServer) error { _, err := s.changeSSH(s.sshFor(home)); return err }},
+			"SSH, only a rule goes": {[]string{"allow from 192.0.2.7 to any port 22 proto tcp comment 'simple-panel: SSH'", "allow from 2001:db8:1:2::/64 to any port 22 proto tcp"}, "22",
+				func(s *firewallServer) error { _, err := s.changeSSH(s.sshFor(home, phone)); return err }},
+			"a port": {[]string{"allow 3000/tcp comment 'simple-panel rule'"}, "3000", func(s *firewallServer) error {
+				_, err := s.applyRules(rule(t, "3000", "tcp", home, ""), rule(t, "3000", "tcp", phone, ""))
+				return err
+			}},
+			"a port, and the rule is in the files already": {[]string{"allow 3000/tcp comment 'simple-panel rule'", "allow from 192.0.2.7 to any port 3000 proto tcp comment 'simple-panel rule'"}, "3000",
+				func(s *firewallServer) error { _, err := s.applyRules(rule(t, "3000", "tcp", home, "")); return err }},
+			"a port, and the rule is of somebody else": {[]string{"allow 3000/tcp comment 'simple-panel rule'", "allow from 192.0.2.7 to any port 3000 proto tcp"}, "3000",
+				func(s *firewallServer) error { _, err := s.applyRules(rule(t, "3000", "tcp", home, "")); return err }},
+		} {
+			s := newFirewall(t)
+			s.rules = append(s.rules, tt.rules...)
+			s.refuses, s.offAfter = "from 192.0.2.7 ", off
+			for try := range 4 {
+				err := tt.change(s)
+				if try == 3 { // as after a power cut
+					req := s.sshFor(home, phone)
+					s.mustDo(s.noteFirewallCut(firewallCut{SSH: &req}))
+					err = s.finishFirewall(t.Context())
+				}
+				if err == nil {
+					t.Errorf("%s, off %v, try %d: no error", name, off, try)
+				}
+				for _, address := range []string{strange, listed, "192.0.2.7"} {
+					if !s.letsIn(address, tt.port) {
+						t.Errorf("%s, off %v, try %d: %s is shut out: %q", name, off, try, address, s.rules)
+					}
+				}
+				if len(tt.rules) < 2 && !off && slices.ContainsFunc(s.rules, func(r string) bool { return strings.Contains(r, s.refuses) }) && !strings.Contains(strings.Join(tt.rules, " "), s.refuses) {
+					t.Errorf("%s, try %d: the rule that the kernel does not take is still in the files: %q", name, try, s.rules)
+				}
+				if len(tt.rules) < 2 && !strings.Contains(strings.Join(tt.rules, " "), s.refuses) && !s.active {
+					t.Errorf("%s, try %d: the firewall is off", name, try)
+				}
+			}
+			s.refuses = ""
+			if err := errors.Join(s.finishFirewall(t.Context()), tt.change(s)); err != nil || s.letsIn(strange, tt.port) || !s.letsIn("192.0.2.7", tt.port) {
+				t.Errorf("%s, off %v: once the kernel takes it: %v, %q", name, off, err, s.rules)
+			}
+		}
+	}
+}
+
+// samples are addresses in and beside all networks of the random tests.
+var samples = []string{"192.0.2.7", "192.0.2.9", "192.0.2.200", "10.0.0.1", "198.51.100.1", "203.0.113.9", "2001:db8:1:2::9", "2001:db9::1"}
+
+// kernelSays tells for each sample who gets in at a port, by the kernel.
+func (s *firewallServer) kernelSays(port string) map[string]bool {
+	s.t.Helper()
+	in := map[string]bool{}
+	for _, address := range samples {
+		in[address] = s.letsIn(address, port)
+	}
+	return in
+}
+
+func reachesByFiles(state api.FirewallStatus, address string, port api.FirewallRule) (in bool) {
+	from := netip.MustParseAddr(address)
+	for _, span := range reach.Compare(reach.WithSSH(state), reach.WithSSH(state), port) {
+		if span.IPv6 == from.Is6() && span.First.Compare(from) <= 0 {
+			in = span.GetsIn() // the last one that begins before it
+		}
+	}
+	return in
+}
+
+func isListed(address string, networks []string) bool {
+	return len(networks) == 0 || slices.ContainsFunc(networks, func(network string) bool {
+		return netip.MustParsePrefix(network).Contains(netip.MustParseAddr(address))
+	})
 }
 
 func TestOnlySomeReachSSH(t *testing.T) {
@@ -509,13 +613,19 @@ func TestRandomCutOffsOfTheFirewall(t *testing.T) {
 		}
 
 		s := prepare()
+		if random.IntN(3) == 0 { // the kernel never takes the rule for one address, until somebody has repaired that
+			s.refuses, s.offAfter = "from "+[]string{"192.0.2.7 ", "2001:db8:1:2::/64 ", "198.51.100.0/24 "}[random.IntN(3)], random.IntN(3) == 0
+		}
 		kills, busy := 1+random.IntN(3), 1+random.IntN(12)
-		next := random.IntN(4)
+		next, halfway := random.IntN(4), false
 		disturb := func(changes bool) error {
 			if changes && kills > 0 {
 				if next--; next < 0 {
 					kills, next = kills-1, random.IntN(5)
-					panic(killed{})
+					halfway = random.IntN(2) == 0
+					if !halfway {
+						panic(killed{})
+					}
 				}
 			}
 			if kills == 0 && busy > 0 && random.IntN(5) == 0 {
@@ -528,6 +638,27 @@ func TestRandomCutOffsOfTheFirewall(t *testing.T) {
 		s.server.ufw = func(args []string) (sysrun.Result, error) {
 			if err := disturb(args[0] != "show" && args[0] != "status"); err != nil {
 				return sysrun.Result{}, err
+			}
+			if halfway { // it has written its files and told the kernel nothing
+				halfway = false
+				was := slices.Clone(s.rules)
+				_, _ = ufw(args)
+				if args[0] == "delete" && s.active {
+					for _, r := range was {
+						if !slices.Contains(s.rules, r) {
+							s.kept = append(s.kept, r)
+						}
+					}
+				}
+				for _, r := range s.rules {
+					if text, _, _ := strings.Cut("ufw "+r, " comment "); !slices.Contains(was, r) {
+						if s.unloaded == nil {
+							s.unloaded = map[string]bool{}
+						}
+						s.unloaded[text] = true
+					}
+				}
+				panic(killed{})
 			}
 			return ufw(args)
 		}
@@ -549,30 +680,66 @@ func TestRandomCutOffsOfTheFirewall(t *testing.T) {
 		if alive {
 			return // it was killed at no change, because it needs fewer
 		}
+		if cut, _, err := s.readFirewallCut(); err != nil {
+			t.Fatal(err)
+		} else if cut == (firewallCut{}) { // it had failed, and was killed on the way back. Nobody makes it again
+			reference = prepare()
+			networks = nil
+		}
+		moves := ssh && random.IntN(4) == 0
+		if moves { // SSH gets another port meanwhile, so nobody can finish this any more. What the files have counts then
+			s.sshPorts = strings.ReplaceAll(s.sshPorts, ":22", ":2222")
+		}
 		look := func() api.FirewallStatus { // without anything in the way
 			undisturbed, calm := s.server.ufw, s.ssh
 			s.server.ufw, s.ssh = ufw, sshd
 			defer func() { s.server.ufw, s.ssh = undisturbed, calm }()
 			return s.present()
 		}
+		kernel := func() map[string]bool {
+			undisturbed := s.server.ufw
+			s.server.ufw = ufw
+			defer func() { s.server.ufw = undisturbed }()
+			return s.kernelSays(port)
+		}
 		finished := false
 		for tries := 0; tries < 60 && !finished; tries++ {
-			state := reach.WithSSH(look())
-			for _, network := range networks {
-				own := rule(t, port, "tcp", network, "")
-				for _, span := range reach.Compare(state, state, own) {
-					if span.Within(own) && span.IPv6 == own.From.Addr().Is6() && !span.GetsIn() {
-						t.Fatalf("%s does not get in: %q", network, s.rules)
-					}
+			for address, in := range kernel() {
+				if !in && isListed(address, networks) {
+					t.Fatalf("%s is in the list, got in before, and is shut out: %q, only in the files: %v", address, s.rules, s.unloaded)
 				}
 			}
 			before := !look().Unfinished
+			if tries == 40 {
+				s.refuses, s.offAfter = "", false
+			}
 			err, alive := try(func() error { return s.finishFirewall(t.Context()) })
 			if finished = alive && err == nil; !finished && !before && !look().Unfinished {
 				t.Fatalf("it has ended with %v, and nothing says that something is left", err)
 			}
+			// Only the kernel proves that it is done.
+			if s.active && !look().Unfinished {
+				for address, in := range kernel() {
+					if files := reachesByFiles(look(), address, rule(t, port, "tcp", "", "")); in != files {
+						t.Fatalf("nothing is left to do, and for the kernel %s gets in at port %s: %v, and for the files: %v", address, port, in, files)
+					}
+				}
+			}
 		}
-		if got, want := slices.Sorted(slices.Values(s.rules)), slices.Sorted(slices.Values(reference.rules)); !finished || look().Unfinished || !slices.Equal(got, want) {
+		if moves {
+			if !finished || look().Unfinished {
+				t.Error("it is not over")
+			}
+			return
+		}
+		if got, want := kernel(), reference.kernelSays(port); !maps.Equal(got, want) {
+			t.Errorf("for the kernel these get in at port %s: %v, want %v", port, got, want)
+		}
+		if got, want := slices.Sorted(slices.Values(s.rules)), slices.Sorted(slices.Values(reference.rules)); len(networks) == 0 {
+			if !finished || look().Unfinished {
+				t.Error("the way back is not finished")
+			}
+		} else if !finished || look().Unfinished || !slices.Equal(got, want) {
 			t.Errorf("SSH %v, finished %v:\n%q\nwant\n%q", ssh, finished, got, want)
 		}
 	})
@@ -582,7 +749,7 @@ func TestRandomCutOffsOfTheFirewall(t *testing.T) {
 func TestAChangeOfTheFirewallThatHasFailedIsNotRepeated(t *testing.T) {
 	s := newFirewall(t)
 	s.cutAt = 1
-	if _, err := s.applyRules(rule(t, "3000", "tcp", "", "")); err == nil || !s.present().Unfinished {
+	if _, err := s.applyRules(rule(t, "3000", "tcp", "", "")); err == nil || s.present().Unfinished { // the agent has looked at the kernel
 		t.Errorf("%v", err)
 	}
 	if err := s.finishFirewall(t.Context()); err != nil || len(s.added()) > 0 || s.present().Unfinished {
@@ -788,10 +955,46 @@ func TestRandomChangesOfSSHDoWhatThePlanSays(t *testing.T) {
 		state, req := s.present(), s.sshFor(networks...)
 		plan := reach.PlanSSH(state, req.From)
 		req.Opens = plan.Opens
-		if random.IntN(3) == 0 {
+		ports := req.Ports
+		before := map[string]map[string]bool{}
+		for _, port := range ports {
+			before[port] = s.kernelSays(port)
+		}
+		switch random.IntN(4) {
+		case 0:
 			s.cutAt = 1 + random.IntN(4)
+		case 1: // the kernel never takes the rule for one address
+			s.refuses, s.offAfter = one("from 192.0.2.7 ", "from 192.0.2.0/24 ", "from 2001:"), random.IntN(3) == 0
+			if strings.Contains(strings.Join(s.rules, "\n"), s.refuses) {
+				s.refuses = "" // see TestTheKernelIsAskedBeforeEachDeletion
+			}
 		}
 		_, err := s.changeSSH(req)
+		refusing := s.refuses != "" && err != nil
+		if s.refuses != "" { // the same once more, as somebody does who reads that it has failed
+			_, again := s.changeSSH(req)
+			err = cmp.Or(err, again)
+		}
+		// Whoever is in the list and got in gets in, whatever has happened, and that is so for the kernel.
+		for _, port := range ports {
+			for address, in := range s.kernelSays(port) {
+				if before[port][address] && !in && isListed(address, networks) && plan.Closing == "" && (len(networks) > 0 || err != nil) {
+					t.Errorf("%s got in at port %s and is shut out: %v", address, port, err)
+				}
+				if refusing && in != before[port][address] {
+					t.Errorf("it has failed, and %s gets in at port %s: %v, and before: %v", address, port, in, before[port][address])
+				}
+			}
+		}
+		if s.refuses != "" && err != nil {
+			if strings.Contains(strings.Join(s.rules, "\n"), s.refuses) || !s.active && state.Active {
+				t.Errorf("what the kernel refuses is in the files, or the firewall is off, %v", s.active)
+			}
+			if t.Failed() {
+				t.Logf("only %v, refuses %q\nbefore:\n%s\n%s\nafter:\n%s\n%v\n%v", networks, s.refuses, strings.Join(rules, "\n"), halves, strings.Join(s.rules, "\n"), s.halves, err)
+			}
+			return
+		}
 		want, cut := plan.After, s.cutAt > 0 && s.changes >= s.cutAt
 		if refused := plan.Wide != "" || plan.Closing != ""; refused || cut {
 			want = plan.Before

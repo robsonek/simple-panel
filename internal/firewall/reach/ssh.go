@@ -15,8 +15,9 @@ import (
 type SSHPlan struct {
 	Before, After api.FirewallStatus // as WithSSH returns it
 
-	Adds []SSHRule
-	Goes []int // the indexes of the rules in Before that are deleted, in the order in which they count
+	Wanted []api.FirewallRule // one for each address at each port, or for everybody
+	Adds   []SSHRule
+	Goes   []int // the indexes of the rules in Before that are deleted, in the order in which they count
 
 	// Others are those of Goes that neither the panel nor the setup has made, as ufw writes them.
 	Others []string
@@ -95,16 +96,15 @@ func PlanSSH(state api.FirewallStatus, from []netip.Prefix) SSHPlan {
 		one, other := plan.Before.Rules[a], plan.Before.Rules[b]
 		return cmp.Or(cmp.Compare(one.IPv4, other.IPv4), cmp.Compare(one.IPv6, other.IPv6))
 	})
-	var wanted []api.FirewallRule
 	for _, port := range ports {
 		if len(from) == 0 {
-			wanted = append(wanted, port)
+			plan.Wanted = append(plan.Wanted, port)
 		}
 		for _, network := range from {
-			wanted = append(wanted, api.FirewallRule{Port: port.Port, Proto: port.Proto, From: &network})
+			plan.Wanted = append(plan.Wanted, api.FirewallRule{Port: port.Port, Proto: port.Proto, From: &network})
 		}
 	}
-	for _, r := range wanted {
+	for _, r := range plan.Wanted {
 		if missing := lacks(plan.After, r, ports); len(missing) > 0 {
 			added := SSHRule{FirewallRule: r, Action: cmp.Or(action, "allow")}
 			if len(missing) == 1 && len(kindsOf(plan.After, r)) == 2 {
@@ -114,7 +114,7 @@ func PlanSSH(state api.FirewallStatus, from []netip.Prefix) SSHPlan {
 			addLast(&plan.After, api.FirewallEntry{Setup: true, Action: added.Action, Rule: &r}, missing)
 		}
 	}
-	for _, r := range wanted {
+	for _, r := range plan.Wanted {
 		// ufw would replace one about the same connections, wherever it stands.
 		if i := slices.IndexFunc(plan.After.Rules, func(e api.FirewallEntry) bool { return e.Is(r) && !e.Opens() }); i >= 0 {
 			plan.Closing = plan.After.Rules[i].Text
@@ -175,7 +175,8 @@ func SSHList(rules []api.FirewallEntry, ports []api.FirewallRule) (list []api.Fi
 
 // KeptOut returns a rule because of which not all of those get in at a port whom the rules are to let in once a change is done, or "".
 // Without networks, that is everybody. Everything that wants to know it asks here. It looks at each part of a network that the rules
-// treat alike, because a rule can be about a part of it alone.
+// treat alike, because a rule can be about a part of it alone. Afterwards each of the networks has a rule, so none begins within a
+// span.
 //
 //   - Nobody of a list may be kept out for certain, also if he does not get in now.
 //   - Whoever gets in for certain now may not be in doubt afterwards. A new rule is the last one, so another one that has no effect
@@ -188,7 +189,7 @@ func KeptOut(before, after api.FirewallStatus, port api.FirewallRule, from []net
 		state.Active, state.Incoming = true, "deny"
 	}
 	someIn, against := map[bool]bool{}, map[bool]string{}
-	for _, span := range compareWith(before, after, port, from) {
+	for _, span := range Compare(before, after, port) {
 		if span.IPv6 && !after.IPv6 || len(from) > 0 && !slices.ContainsFunc(from, func(network netip.Prefix) bool { return network.Contains(span.First) }) {
 			continue
 		}
