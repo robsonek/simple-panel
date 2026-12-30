@@ -54,7 +54,7 @@
   "redis_add": "Přidání Redisu k webu {site}",
   "redis_change": "Změna Redisu webu {site}",
   "redis_apply": "Opětovné nastavení Redisu webu {site}",
-  "redis_remove": "Odebrání instance Redis {name} webu {site}",
+  "redis_remove": "Odebrání Redisu {name} webu {site}",
   "restore_site": "Obnovení webu {site} ze zálohy {backup} ze dne {time}",
   "site_create": "Vytvoření webu {site}",
   "site_change": "Změna webu {site}",

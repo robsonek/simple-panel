@@ -53,7 +53,7 @@
   "disk_of": "kolik místa na disku zabírá web {site}",
   "count_failed": "Server to nedokázal spočítat. Důvod je na stránce Místo na disku.",
   "redis_of": "Redis webu {site}",
-  "redis_full": "jak plná je instance Redis {name} webu {site}",
+  "redis_full": "jak plný je Redis {name} webu {site}",
   "redis_silent": "Neodpovídá. Více je na kartě Redis tohoto webu.",
   "programs_of": "programy webu {site}",
   "program_paused": "zda je program {name} webu {site} pozastavený",
