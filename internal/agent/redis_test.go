@@ -1264,6 +1264,35 @@ func TestTheRenewalTurnsAnInstance(t *testing.T) {
 	}
 }
 
+// Something else restarts an instance that has just written its data in the other way, before the change has its turn. That instance
+// stays as it was, and saving once more does the rest. The other one, which was to be deleted, is gone already: the trouble of one must
+// not keep anybody from deleting another.
+func TestAChangeOfRedisThatHasToBeSavedAgain(t *testing.T) {
+	inBubble(t, "", func(t *testing.T) {
+		s, spec := redisSite(t, "main 256", "second 128")
+		s.redisHas(spec, "main", "jobs")
+		release, err := s.acquire(t.Context(), changeLock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.applyRedis(t.Context(), redisApply(t, spec, []string{"main 256 refuse"}, "second"), func(line string) {
+			if strings.HasPrefix(line, "Waiting until something else") {
+				s.systemctlCall([]string{"restart", redisUnit(spec.User.String(), redisNamed(t, "main")) + ".service"})
+				release()
+			}
+		})
+		wantError(t, err, rpc.CodeFailed, "Redis main stays as it was, because it has not written everything to the disk in the way that it needs from now on. Save it again")
+		instances, gone, err := s.loadRedis(spec.User.String())
+		if has := showRedis(redisOf(instances)); has != "main 256 false; " || len(gone) > 0 || err != nil {
+			t.Errorf("it has %q, half gone %v, %v", has, gone, err)
+		}
+		s.mustSetRedis(spec, []string{"main 256 refuse"}, "second")
+		if state := s.status(spec); len(state.Drift) > 0 || s.redisHolds(spec, "main") != "jobs" || !s.redis.running[redisUnit(spec.User.String(), redisNamed(t, "main"))+".service"].keepsLog() {
+			t.Errorf("saved again: %q, it has %q", state.Drift, s.redisHolds(spec, "main"))
+		}
+	})
+}
+
 // Whoever has begun a change of an instance that failed, the renewal tries it again.
 func TestTheRenewalFinishesAChangeOfRedis(t *testing.T) {
 	s, spec := redisSite(t, "main 256")
@@ -1273,6 +1302,11 @@ func TestTheRenewalFinishesAChangeOfRedis(t *testing.T) {
 	s.fail[restart] = "no"
 	if err := s.setsRedis(spec, []string{"main 256"}); err == nil {
 		t.Fatal("no error")
+	}
+	// Whoever applies the site has all of the rest, and the page says what has not worked.
+	s.apply(spec)
+	if state := s.status(spec); !slices.Contains(state.Drift, "the last change of Redis main was interrupted") {
+		t.Errorf("applied: drift %q", state.Drift)
 	}
 	delete(s.fail, restart)
 	// But not while the last change of the site itself is unfinished: somebody has to apply that first.

@@ -1429,6 +1429,13 @@ func (w *walk) mixing(st step, before map[string]*siteModel) {
 	}
 	err := st.do()
 	main.before = nil
+	saved := ""
+	if err != nil && strings.HasPrefix(st.name, "redis ") && strings.Contains(err.Error(), "Save it again") {
+		// The other one has started an instance again that had just written its data in the other way. That one stays as
+		// it was, and what was to go is gone. Saving it again, as it says, does the rest.
+		saved = fmt.Sprintf(" (saved again after %q)", err)
+		err = w.again(st)
+	}
 	if strings.HasPrefix(st.name, "upgrade") || strings.HasPrefix(other.name, "upgrade") { // the agent looks again until all is done
 		for range 3 {
 			if w.s.RenewFiles(w.t.Context()) {
@@ -1461,7 +1468,7 @@ func (w *walk) mixing(st step, before map[string]*siteModel) {
 		w.look()
 		return
 	}
-	w.say("%s %s: %v\n    and in the middle of it, before %.150q\n    %s %s: %v", st.site, st.name, err, line, other.site, other.name, otherErr)
+	w.say("%s %s: %v%s\n    and in the middle of it, before %.150q\n    %s %s: %v", st.site, st.name, err, saved, line, other.site, other.name, otherErr)
 	key := func(st step, err error) string {
 		result := "done"
 		if err != nil {
@@ -1522,6 +1529,12 @@ func (w *walk) failing(st step, before map[string]*siteModel) {
 		}
 		if err := w.s.finishRestores(w.t.Context()); err != nil { // the agent does that all the time
 			w.wrong("the restores cannot be finished: %v", err)
+		}
+		if st.name == "apply" && err == nil && strings.Contains(line, " sp-redis-") {
+			// The site is applied, with a warning about its Redis, and the page shows it until the agent looks again.
+			if !w.s.RenewFiles(w.t.Context()) {
+				w.wrong("the Redis of %s is not repaired: %+v", st.site, w.s.renewal)
+			}
 		}
 		w.learn(before)
 		w.look()
