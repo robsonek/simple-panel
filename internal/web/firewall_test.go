@@ -334,16 +334,15 @@ func firewallDoubts(*testing.T) map[reflect.Type]map[string]map[string]func(*fir
 	type cases = map[string]func(*firewallPanel)
 	return map[reflect.Type]map[string]cases{
 		reflect.TypeFor[api.FirewallStatus](): {
-			"Installed":  {"State No firewall Your ports 3000/tcp Everybody on the internet , not known what listens there": func(p *firewallPanel) { p.state = api.FirewallStatus{} }},
-			"Active":     {"State Off Your ports 3000/tcp Open to everybody Everybody on the internet , node listens": func(p *firewallPanel) { p.state.Active = false }},
-			"Refuses":    {"State Lets in everything Your ports 3000/tcp Open to everybody": func(p *firewallPanel) { p.state.Refuses = false }},
-			"IPv6":       nil, // without it fewer get in, see TestAFirewallWithoutIPv6
-			"SSH":        nil, // who is wanted, see TestWhoReachesSSH
-			"Fixed":      nil, // see FixedPort
-			"Rules":      {"2 of your ports are not as usual.": func(p *firewallPanel) { p.state.Rules = nil }, "1 rule that is not in your list goes with the next change.": func(p *firewallPanel) { p.state.Rules = append(p.state.Rules, portRule("25", "tcp", "")) }},
-			"Others":     nil, // see FirewallOther
-			"Unfinished": {"The last change failed or was interrupted.": func(p *firewallPanel) { p.state.Unfinished = true }},
-			"Services":   nil, // see Service
+			"Installed": {"State No firewall Your ports 3000/tcp Everybody on the internet , not known what listens there": func(p *firewallPanel) { p.state = api.FirewallStatus{} }},
+			"Active":    {"State Off Your ports 3000/tcp Open to everybody Everybody on the internet , node listens": func(p *firewallPanel) { p.state.Active = false }},
+			"Refuses":   {"State Lets in everything Your ports 3000/tcp Open to everybody": func(p *firewallPanel) { p.state.Refuses = false }},
+			"IPv6":      nil, // without it fewer get in, see TestAFirewallWithoutIPv6
+			"SSH":       nil, // who is wanted, see TestWhoReachesSSH
+			"Fixed":     nil, // see FixedPort
+			"Rules":     {"2 of your ports are not as usual.": func(p *firewallPanel) { p.state.Rules = nil }, "1 rule that is not in your list goes with the next change.": func(p *firewallPanel) { p.state.Rules = append(p.state.Rules, portRule("25", "tcp", "")) }},
+			"Others":    nil, // see FirewallOther
+			"Services":  nil, // see Service
 		},
 		reflect.TypeFor[api.FixedPort](): {
 			"Port": nil, "Proto": nil, "Purpose": nil,

@@ -143,6 +143,7 @@ type files struct {
 	lines   []line
 	ipv6    bool // without it, ufw has no rules for IPv6, and nobody gets in that way
 	refuses bool // whatever no rule is about
+	enabled bool // it is to be on, now and after the next start of the system
 }
 
 // tuples are the lines of the files, such as "### tuple ### allow tcp 22 0.0.0.0/0 any 192.0.2.7 in comment=6d79".
@@ -166,6 +167,15 @@ func readFiles(root string) (f files, err error) {
 			f.ipv6 = value == "YES"
 		case "DEFAULT_INPUT_POLICY":
 			f.refuses = value == "DROP" || value == "REJECT"
+		}
+	}
+	settings, err = read("/etc/ufw/ufw.conf")
+	if err != nil {
+		return f, err
+	}
+	for text := range strings.Lines(settings) {
+		if value, ok := strings.CutPrefix(strings.TrimSpace(text), "ENABLED="); ok {
+			f.enabled = strings.EqualFold(strings.Trim(value, `"'`), "yes")
 		}
 	}
 	if _, err := os.Stat(filepath.Join(root, "/proc/sys/net/ipv6")); errors.Is(err, os.ErrNotExist) {

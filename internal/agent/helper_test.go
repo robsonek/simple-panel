@@ -168,7 +168,7 @@ type server struct {
 	// ufw does what ufw does.
 	ufw func(args []string) (sysrun.Result, error)
 	// iptables returns the rules of ufw in the kernel.
-	iptables func(ipv6 bool) string
+	iptables func(ipv6 bool, chain string) string
 	// installs does what the service with "run-updates" does.
 	installs func(id string) error
 	redis    redisFake
@@ -411,7 +411,7 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 	case firewall.Program:
 		return s.ufw(c.Args)
 	case "/usr/sbin/iptables", "/usr/sbin/ip6tables":
-		return sysrun.Result{Stdout: s.iptables(c.Path == "/usr/sbin/ip6tables")}, nil
+		return sysrun.Result{Stdout: s.iptables(c.Path == "/usr/sbin/ip6tables", c.Args[1])}, nil
 	case "/usr/bin/openssl":
 		return sysrun.Result{Stdout: someHash + "\n"}, nil
 	case "/usr/bin/apt-config":

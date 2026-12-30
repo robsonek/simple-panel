@@ -45,7 +45,7 @@ func (h *host) Run(_ context.Context, c sysrun.Cmd) (sysrun.Result, error) {
 		}
 		return sysrun.Result{Stdout: out}, nil
 	case "/usr/sbin/iptables", "/usr/sbin/ip6tables":
-		return sysrun.Result{Stdout: h.Iptables(c.Path == "/usr/sbin/ip6tables")}, nil
+		return sysrun.Result{Stdout: h.Iptables(c.Path == "/usr/sbin/ip6tables", c.Args[1])}, nil
 	}
 	return sysrun.Result{}, fmt.Errorf("nobody runs %s", c.Path)
 }
@@ -89,13 +89,13 @@ func TestAChangeLeavesOnlyWhatIsWanted(t *testing.T) {
 	h := newHost(t, "deny 22/tcp", "allow from 10.0.0.0/8 to any port 22 proto tcp", "allow in on wg0", "limit 443/tcp", "allow 'Nginx Full'", "reject log from 203.0.113.0/24", "allow out 25/tcp", "route allow 28", "default allow incoming")
 	h.On, h.Enabled = false, false
 	s := h.server()
-	if err := s.Change(t.Context(), Wanted{Going: h.others(Wanted{}, []int{22})}, []int{22}); err != nil {
+	if err := s.Change(t.Context(), Wanted{}, h.others(Wanted{}, []int{22}), []int{22}); err != nil {
 		t.Fatal(err)
 	}
 	if h.On {
 		t.Error("it is on, and nobody has turned it on")
 	}
-	if err := s.Enable(t.Context(), h.file()); err != nil || !h.On || !h.Enabled {
+	if err := s.Enable(t.Context(), h.file(), []int{22}); err != nil || !h.On || !h.Enabled {
 		t.Errorf("%v, %v, %v", err, h.On, h.Enabled)
 	}
 	want := []string{"allow tcp 22", "allow tcp 443", "allow tcp 80", "allow udp 443"}
@@ -121,12 +121,12 @@ func TestAChangeLeavesOnlyWhatIsWanted(t *testing.T) {
 	}
 }
 
-// The regular look only adds. Somebody may have closed a port over SSH, or opened one in an emergency.
-func TestTheRegularLookTakesNothingAway(t *testing.T) {
+// The regular look leaves what somebody else has made: he may have closed a port over SSH, or opened one in an emergency.
+func TestTheRegularLookLeavesRulesOfOthers(t *testing.T) {
 	h := newHost(t)
 	s := h.server()
 	want := Wanted{Rules: []api.FirewallRule{rule(t, "3000/tcp", ""), rule(t, "3001/tcp", "192.0.2.0/24")}}
-	if err := s.Change(t.Context(), want, []int{22}); err != nil {
+	if err := s.Change(t.Context(), want, nil, []int{22}); err != nil {
 		t.Fatal(err)
 	}
 	h.Do("deny 22/tcp")
@@ -135,7 +135,7 @@ func TestTheRegularLookTakesNothingAway(t *testing.T) {
 	h.Do("delete allow from 192.0.2.0/24 to any port 3001 proto tcp")
 	h.Do("delete allow 443/udp")
 	h.Write(t, h.root)
-	if err := s.Keep(t.Context(), h.file(), []int{22, 2222}); err != nil {
+	if err := s.Keep(t.Context(), []int{22, 2222}); err != nil {
 		t.Fatal(err)
 	}
 	text := strings.Join(h.Has(), "\n")
@@ -150,13 +150,12 @@ func TestTheRegularLookTakesNothingAway(t *testing.T) {
 	// A change of the panel names them. If there is another one by then, nothing is done.
 	was := h.Has()
 	next := h.file()
-	next.Going = []string{"ufw deny 22/tcp", "ufw limit 3000/tcp"}
+	going := []string{"ufw deny 22/tcp", "ufw limit 3000/tcp"}
 	unnamed := (*UnnamedError)(nil)
-	if err := s.Change(t.Context(), next, []int{2222}); !errors.As(err, &unnamed) || !slices.Equal(unnamed.Rules, []string{"ufw allow from 198.51.100.9"}) || !slices.Equal(h.Has(), was) || h.file().Due {
+	if err := s.Change(t.Context(), Wanted{}, going, []int{2222}); !errors.As(err, &unnamed) || !slices.Equal(unnamed.Rules, []string{"ufw allow from 198.51.100.9"}) || !slices.Equal(h.Has(), was) || !reflect.DeepEqual(h.file(), next) {
 		t.Errorf("%v, %q", err, h.Has())
 	}
-	next.Going = append(next.Going, "ufw allow from 198.51.100.9")
-	if err := s.Change(t.Context(), next, []int{2222}); err != nil || h.LetsIn("192.0.2.7", 22, "tcp") || !h.LetsIn("192.0.2.7", 2222, "tcp") || h.LetsIn("198.51.100.9", 25, "tcp") || h.file().Due || len(h.file().Going) > 0 {
+	if err := s.Change(t.Context(), next, append(going, "ufw allow from 198.51.100.9"), []int{2222}); err != nil || h.LetsIn("192.0.2.7", 22, "tcp") || !h.LetsIn("192.0.2.7", 2222, "tcp") || h.LetsIn("198.51.100.9", 25, "tcp") {
 		t.Errorf("%v, %q", err, h.Has())
 	}
 }
@@ -165,7 +164,7 @@ func TestTheRegularLookTakesNothingAway(t *testing.T) {
 func TestARuleByHandInPlaceOfOneOfThePanel(t *testing.T) {
 	h := newHost(t)
 	s, ssh := h.server(), []int{22, 2222}
-	if err := s.Change(t.Context(), Wanted{Rules: []api.FirewallRule{rule(t, "3000/tcp", ""), rule(t, "3001/tcp", "")}}, ssh); err != nil {
+	if err := s.Change(t.Context(), Wanted{Rules: []api.FirewallRule{rule(t, "3000/tcp", ""), rule(t, "3001/tcp", "")}}, nil, ssh); err != nil {
 		t.Fatal(err)
 	}
 	was := h.Has()
@@ -187,7 +186,7 @@ func TestARuleByHandInPlaceOfOneOfThePanel(t *testing.T) {
 			t.Errorf("%s: %+v", when, state)
 		}
 		h.said = nil
-		if err := s.Keep(t.Context(), h.file(), ssh); err != nil || len(h.said) > 0 {
+		if err := s.Keep(t.Context(), ssh); err != nil || len(h.said) > 0 {
 			t.Errorf("%s: %v, %q", when, err, h.said)
 		}
 	}
@@ -197,12 +196,10 @@ func TestARuleByHandInPlaceOfOneOfThePanel(t *testing.T) {
 			t.Errorf("no %q in\n%s", there, text)
 		}
 	}
-	next := h.file()
-	next.Going = []string{"ufw limit 2222/tcp", "ufw limit 3001/tcp"}
 	h.Do("delete allow 8080/tcp")
 	h.Do("allow 443/tcp") // since the question, and nothing goes by that
 	h.Write(t, h.root)
-	if err := s.Change(t.Context(), next, ssh); err != nil || !slices.Equal(slices.Sorted(slices.Values(h.Has())), slices.Sorted(slices.Values(was))) {
+	if err := s.Change(t.Context(), h.file(), []string{"ufw limit 2222/tcp", "ufw limit 3001/tcp"}, ssh); err != nil || !slices.Equal(slices.Sorted(slices.Values(h.Has())), slices.Sorted(slices.Values(was))) {
 		t.Errorf("%v, %q", err, h.Has())
 	}
 }
@@ -213,7 +210,7 @@ func TestTheLookLeavesHalvesOfRulesAlone(t *testing.T) {
 		for _, halves := range [][]string{{"0.0.0.0/0", "::/0"}, {"::/0", "0.0.0.0/0"}} {
 			h := newHost(t)
 			s, ssh := h.server(), []int{22}
-			if err := s.Change(t.Context(), Wanted{Rules: []api.FirewallRule{rule(t, "3000/tcp", "")}}, ssh); err != nil {
+			if err := s.Change(t.Context(), Wanted{Rules: []api.FirewallRule{rule(t, "3000/tcp", "")}}, nil, ssh); err != nil {
 				t.Fatal(err)
 			}
 			h.Do("delete allow proto tcp from " + halves[0] + " to any port 3000")
@@ -221,7 +218,7 @@ func TestTheLookLeavesHalvesOfRulesAlone(t *testing.T) {
 			h.Do("delete allow 443/udp")
 			h.Write(t, h.root)
 			was := h.closing()
-			if err := s.Keep(t.Context(), h.file(), ssh); err != nil || len(was) != 1 || !slices.Equal(h.closing(), was) || h.LetsIn("192.0.2.7", 3000, "tcp") && halves[0] == "0.0.0.0/0" || !h.LetsIn("192.0.2.7", 443, "udp") {
+			if err := s.Keep(t.Context(), ssh); err != nil || len(was) != 1 || !slices.Equal(h.closing(), was) || h.LetsIn("192.0.2.7", 3000, "tcp") && halves[0] == "0.0.0.0/0" || !h.LetsIn("192.0.2.7", 443, "udp") {
 				t.Errorf("%s %q: %v, %q", action, halves, err, h.Has())
 			}
 			if others := h.others(h.file(), ssh); len(others) != 1 || others[0] != "ufw "+action+" 3000/tcp" {
@@ -263,6 +260,69 @@ func TestASecondCleanChangesNothing(t *testing.T) {
 	}
 }
 
+// A run about some rules touches no other one, whoever has made it, and none by hand in the place of its own.
+func TestARunForAPart(t *testing.T) {
+	h := newHost(t)
+	s, ssh := h.server(), []int{22}
+	list := func(ports ...string) (want Wanted) {
+		for _, port := range ports {
+			want.Rules = append(want.Rules, rule(t, port, ""))
+		}
+		return want
+	}
+	if err := s.Clean(t.Context(), list("3000/tcp"), ssh); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range []string{"deny 80/tcp", "delete allow 443/udp", "allow 2200/tcp comment 'simple-panel: SSH'", "allow 25/tcp"} {
+		h.Do(args)
+	}
+	h.Write(t, h.root)
+	was := h.Has()
+	if err := s.save(list("3001/tcp")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Part(t.Context(), ownComment, ssh); err != nil {
+		t.Fatal(err)
+	}
+	// A leftover waits beside a deny, see bring.
+	left := slices.DeleteFunc(h.Has(), func(r string) bool { return strings.HasPrefix(r, "allow tcp 3001 ") })
+	if !h.LetsIn("192.0.2.7", 3001, "tcp") || !slices.Equal(left, was) {
+		t.Errorf("%q\nbefore %q", h.Has(), was)
+	}
+	h.Do("delete deny 80/tcp")
+	h.Do("limit 3001/tcp")
+	h.Write(t, h.root)
+	was = h.Has()
+	if err := s.Part(t.Context(), ownComment, ssh); err != nil || !slices.Equal(h.Has(), was) {
+		t.Errorf("beside a limit by hand: %v, %q\nbefore %q", err, h.Has(), was)
+	}
+	h.Do("allow 3001/tcp")
+	h.Write(t, h.root)
+	if err := s.Part(t.Context(), ownComment, ssh); err != nil || h.LetsIn("192.0.2.7", 3000, "tcp") || !h.LetsIn("192.0.2.7", 2200, "tcp") || !h.LetsIn("192.0.2.7", 25, "tcp") || h.LetsIn("192.0.2.7", 80, "tcp") {
+		t.Errorf("%v, %q", err, h.Has())
+	}
+}
+
+// Beside a rule by hand that keeps people out, an old rule of the panel can be all that lets them in.
+func TestALeftoverBesideARuleByHand(t *testing.T) {
+	h := newHost(t)
+	s, ssh := h.server(), []int{22}
+	if err := s.Clean(t.Context(), Wanted{SSH: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}}, ssh); err != nil {
+		t.Fatal(err)
+	}
+	h.Do("deny from 192.0.2.7")
+	h.Write(t, h.root)
+	if err := s.save(Wanted{}); err != nil { // everybody reaches SSH, and the run is cut off
+		t.Fatal(err)
+	}
+	if err := s.Keep(t.Context(), ssh); err != nil || !h.LetsIn("192.0.2.7", 22, "tcp") {
+		t.Errorf("%v, %q", err, h.Has())
+	}
+	if err := s.Change(t.Context(), Wanted{}, []string{"ufw deny from 192.0.2.7"}, ssh); err != nil || !h.LetsIn("192.0.2.7", 22, "tcp") || strings.Contains(strings.Join(h.Has(), "\n"), "192.0.2") {
+		t.Errorf("%v, %q", err, h.Has())
+	}
+}
+
 // Without rules for IPv6, a list with only such addresses lets in nobody.
 func TestAListForSSHThatLetsInNobody(t *testing.T) {
 	h := newHost(t)
@@ -275,8 +335,7 @@ func TestAListForSSHThatLetsInNobody(t *testing.T) {
 	was, file := h.Has(), h.file()
 	want := Wanted{SSH: []netip.Prefix{netip.MustParsePrefix("2001:db8::/64")}}
 	for name, bring := range map[string]func() error{
-		"change": func() error { return s.Change(t.Context(), want, []int{22}) },
-		"keep":   func() error { return s.Keep(t.Context(), want, []int{22}) },
+		"change": func() error { return s.Change(t.Context(), want, nil, []int{22}) },
 		"setup":  func() error { return s.Clean(t.Context(), want, []int{22}) },
 	} {
 		if err := bring(); err == nil || !strings.Contains(err.Error(), "IPV6=yes") || !slices.Equal(h.Has(), was) || !reflect.DeepEqual(h.file(), file) {
@@ -284,47 +343,76 @@ func TestAListForSSHThatLetsInNobody(t *testing.T) {
 		}
 	}
 	want.SSH = append(want.SSH, netip.MustParsePrefix("192.0.2.7/32"))
-	if err := s.Change(t.Context(), want, []int{22}); err != nil || !h.LetsIn("192.0.2.7", 22, "tcp") || h.LetsIn("192.0.2.8", 22, "tcp") {
+	if err := s.Change(t.Context(), want, nil, []int{22}); err != nil || !h.LetsIn("192.0.2.7", 22, "tcp") || h.LetsIn("192.0.2.8", 22, "tcp") {
 		t.Errorf("%v, %q", err, h.Has())
 	}
 }
 
-// ufw takes the new policy into its files, and cannot load it because another ufw runs. Nothing in the files tells the next run that the
-// kernel still lets in everybody.
-func TestAReloadThatFailsIsRepeated(t *testing.T) {
-	h := newHost(t, "default allow incoming")
+// The kernel can let in everybody although the files of ufw say something else, for example after a run that was cut off. Nothing is noted
+// anywhere: the next run sees it.
+func TestTheKernelGetsThePolicyOfTheFiles(t *testing.T) {
+	const web = 443
+	h := newHost(t)
 	s, ssh := h.server(), []int{22}
-	h.Disturb = func(args []string) error {
-		if args[0] == "reload" {
-			return errors.New("ERROR: busy")
+	if err := s.Clean(t.Context(), Wanted{}, ssh); err != nil {
+		t.Fatal(err)
+	}
+	look := func() State {
+		t.Helper()
+		state, err := s.Look(t.Context(), h.file(), ssh)
+		if err != nil {
+			t.Fatal(err)
 		}
-		return nil
+		return state
 	}
-	if err := s.Change(t.Context(), Wanted{}, ssh); err == nil || !h.LetsIn("192.0.2.7", 5432, "tcp") {
-		t.Fatalf("%v, and the kernel has the policy already: the test shows nothing", err)
+	h.ForgetPolicy()
+	if state := look(); !state.On || state.Refuses {
+		t.Errorf("the page takes it for closed: %+v", state)
 	}
-	if err := s.Keep(t.Context(), h.file(), ssh); err == nil {
-		t.Error("the next run takes it for done")
+	if err := s.Keep(t.Context(), ssh); err != nil || h.LetsIn("192.0.2.7", 5432, "tcp") || !look().Refuses {
+		t.Errorf("%v, %+v", err, look())
 	}
-	// The program is ended right after ufw has the policy in its files.
-	h.Disturb = nil
+
+	// ufw was ended while it loaded the rules. It is to be on, and is not. SSH has another port since, which the files do not have.
+	off := func() {
+		h.Halfway = true
+		h.Do("default deny incoming") // which Do does without that
+		h.On, h.Halfway = false, false
+		h.Write(t, h.root)
+	}
+	off()
+	if err := s.Keep(t.Context(), nil); err != nil || h.On {
+		t.Errorf("without the ports of SSH: %v, on: %v", err, h.On)
+	}
+	h.look = func() {
+		if !h.LetsIn("192.0.2.7", 2222, "tcp") || !h.LetsIn("192.0.2.7", web, "tcp") {
+			t.Errorf("somebody is out for a moment: %q", h.Has())
+		}
+	}
+	if err := s.Keep(t.Context(), []int{2222}); err != nil || !h.On || h.LetsIn("192.0.2.7", 22, "tcp") || h.LetsIn("192.0.2.7", 5432, "tcp") {
+		t.Errorf("%v, on: %v, %q", err, h.On, h.Has())
+	}
+	h.look = func() {}
+	off()
+	if err := s.Keep(t.Context(), []int{2222}); err != nil || !h.On || h.LetsIn("192.0.2.7", 5432, "tcp") {
+		t.Errorf("with all rules there: %v, on: %v", err, h.On)
+	}
+
+	// Somebody has turned it off, or has it let in everything: that is on purpose, until somebody wants something else.
 	h.Do("default allow incoming")
-	h.Load()
 	h.Write(t, h.root)
-	func() {
-		defer func() { _ = recover() }()
-		h.look = func() {
-			if h.Policy == "DROP" {
-				panic(killed{})
-			}
-		}
-		_ = s.Clean(t.Context(), h.file(), ssh)
-	}()
-	if h.look = func() {}; !h.LetsIn("192.0.2.7", 5432, "tcp") {
-		t.Fatal("the kernel has the policy already: the test shows nothing")
+	if err := s.Keep(t.Context(), []int{2222}); err != nil || !h.LetsIn("192.0.2.7", 5432, "tcp") || look().Refuses {
+		t.Errorf("%v, the look has closed what somebody has opened", err)
 	}
-	if err := s.Keep(t.Context(), h.file(), ssh); err != nil || h.LetsIn("192.0.2.7", 5432, "tcp") || !h.LetsIn("192.0.2.7", 22, "tcp") || h.file().Loading || h.file().Due {
-		t.Errorf("%v, %+v, %q", err, h.file(), h.Has())
+	if err := s.Change(t.Context(), h.file(), nil, []int{2222}); err != nil || h.LetsIn("192.0.2.7", 5432, "tcp") {
+		t.Errorf("%v, a change leaves it open", err)
+	}
+	h.Do("disable")
+	h.Write(t, h.root)
+	for _, run := range []func() error{func() error { return s.Keep(t.Context(), ssh) }, func() error { return s.Change(t.Context(), h.file(), nil, ssh) }} {
+		if err := run(); err != nil || h.On || h.Enabled || look().StaysOn {
+			t.Errorf("%v, on: %v", err, h.On)
+		}
 	}
 }
 
@@ -346,30 +434,41 @@ func TestWithoutKnowingNothingGoes(t *testing.T) {
 	} {
 		h := newHost(t, "allow from 198.51.100.9", "allow 25/tcp")
 		tt.break_(h)
-		err := h.server().Change(t.Context(), Wanted{Rules: []api.FirewallRule{rule(t, "3000/tcp", "")}, Going: []string{"ufw allow from 198.51.100.9", "ufw allow 25/tcp"}}, tt.ssh)
+		err := h.server().Change(t.Context(), Wanted{Rules: []api.FirewallRule{rule(t, "3000/tcp", "")}}, []string{"ufw allow from 198.51.100.9", "ufw allow 25/tcp"}, tt.ssh)
 		if text := strings.Join(h.Has(), "\n"); err == nil || !strings.Contains(text, "198.51.100.9") || !strings.Contains(text, "allow tcp 25") {
 			t.Errorf("%s: %v\n%s", name, err, text)
 		}
 	}
-	// The ports of sshd are not known: its rules stay.
+	// Neither the ports of sshd nor the list: the rules of the panel stay. With both, those go that are not wanted any more.
 	h := newHost(t)
-	if err := h.server().Clean(t.Context(), Wanted{}, []int{22}); err != nil {
+	want := Wanted{Rules: []api.FirewallRule{rule(t, "3000/tcp", "")}}
+	if err := h.server().Clean(t.Context(), want, []int{22}); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.server().Keep(t.Context(), Wanted{}, nil); err != nil || !h.LetsIn("192.0.2.7", 22, "tcp") {
-		t.Errorf("%v, %q", err, h.Has())
-	}
-	// Also if a run was cut off that was to delete something, such as the only way to a second SSH server. It goes once they are known.
-	h = newHost(t, "allow 2300/tcp", "deny 25/tcp")
-	want := Wanted{Due: true, Going: []string{"ufw allow 2300/tcp", "ufw deny 25/tcp"}}
-	if err := h.server().save(want); err != nil {
+	if err := h.server().save(Wanted{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.server().Keep(t.Context(), want, nil); err != nil || !h.LetsIn("192.0.2.7", 2300, "tcp") || !h.file().Due || len(h.file().Going) != 2 {
-		t.Errorf("%v, %q, %+v", err, h.Has(), h.file())
+	if err := h.server().Keep(t.Context(), nil); err != nil || !h.LetsIn("192.0.2.7", 22, "tcp") || !h.LetsIn("192.0.2.7", 3000, "tcp") {
+		t.Errorf("without the ports: %v, %q", err, h.Has())
 	}
-	if err := h.server().Keep(t.Context(), h.file(), []int{22}); err != nil || h.LetsIn("192.0.2.7", 2300, "tcp") || !h.LetsIn("192.0.2.7", 22, "tcp") || h.file().Due {
-		t.Errorf("%v, %q, %+v", err, h.Has(), h.file())
+	path := filepath.Join(h.root, Path)
+	for content, fails := range map[string]bool{"": false, "{": true} {
+		err := os.Remove(path)
+		if content != "" {
+			err = os.WriteFile(path, []byte(content), 0o600)
+		}
+		if err != nil && content != "" {
+			t.Fatal(err)
+		}
+		if err := h.server().Keep(t.Context(), []int{22}); (err != nil) != fails || !h.LetsIn("192.0.2.7", 3000, "tcp") {
+			t.Errorf("the file has %q: %v, %q", content, err, h.Has())
+		}
+	}
+	if err := h.server().save(Wanted{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.server().Keep(t.Context(), []int{22}); err != nil || h.LetsIn("192.0.2.7", 3000, "tcp") || !h.LetsIn("192.0.2.7", 22, "tcp") {
+		t.Errorf("with both: %v, %q", err, h.Has())
 	}
 }
 
@@ -390,15 +489,15 @@ func TestTheKernelIsAskedBeforeEachDeletion(t *testing.T) {
 			h.Forget("allow tcp 3000")
 		}
 	}
-	want := Wanted{Rules: []api.FirewallRule{rule(t, "3000/tcp", "")}, Going: []string{"ufw allow 25/tcp", "ufw allow 26/tcp", "ufw allow 27/tcp"}}
-	if err := h.server().Change(t.Context(), want, []int{22}); err == nil {
+	want, going := Wanted{Rules: []api.FirewallRule{rule(t, "3000/tcp", "")}}, []string{"ufw allow 25/tcp", "ufw allow 26/tcp", "ufw allow 27/tcp"}
+	if err := h.server().Change(t.Context(), want, going, []int{22}); err == nil {
 		t.Error("the kernel loses the rule each time, also after all are loaded again")
 	}
-	if deletions != 1 || !h.file().Due {
+	if deletions != 1 {
 		t.Errorf("%d deletions, %+v", deletions, h.file())
 	}
 	h.look = func() {}
-	if err := h.server().Keep(t.Context(), h.file(), []int{22}); err != nil || deletions < 3 || !h.LetsIn("192.0.2.7", 3000, "tcp") || h.LetsIn("192.0.2.7", 27, "tcp") {
+	if err := h.server().Change(t.Context(), want, going, []int{22}); err != nil || deletions < 3 || !h.LetsIn("192.0.2.7", 3000, "tcp") || h.LetsIn("192.0.2.7", 27, "tcp") {
 		t.Errorf("%v, %d deletions, %q", err, deletions, h.Has())
 	}
 }
@@ -491,7 +590,7 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 		}
 		say := func(what string, w wish) {
 			t.Helper()
-			t.Errorf("%s\nwanted %+v\nfiles %q\nkernel:\n%s%s\non %v, %+v", what, w, h.Has(), h.Iptables(false), h.Iptables(true), h.On, h.file())
+			t.Errorf("%s\nwanted %+v\nfiles %q\nkernel:\n%s%s\non %v, %+v", what, w, h.Has(), h.Iptables(false, "ufw-user-input"), h.Iptables(true, "ufw-user-input"), h.On, h.file())
 		}
 		isRight := func(w wish) {
 			t.Helper()
@@ -520,8 +619,7 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 
 		strangers()
 		now := wishes()
-		now.Going = h.others(now.Wanted, now.ssh)
-		if err := h.server().Change(t.Context(), now.Wanted, now.ssh); err != nil {
+		if err := h.server().Change(t.Context(), now.Wanted, h.others(now.Wanted, now.ssh), now.ssh); err != nil {
 			t.Fatal(err)
 		}
 		if isRight(now); t.Failed() {
@@ -535,7 +633,7 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 			if does != "change" {
 				next = now
 			}
-			next.Wanted.Going = h.others(h.file(), next.ssh)
+			going := h.others(h.file(), next.ssh)
 			kept := h.closing()
 			ssh := next.ssh
 			if random.IntN(6) == 0 { // nobody knows the ports of SSH, for example because systemd listens for it
@@ -558,6 +656,9 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 					}
 				}
 			}
+			if h.Policy == "DROP" && strings.HasPrefix(h.Iptables(false, "INPUT"), "-P INPUT ACCEPT") {
+				stays = nil // the kernel lets them in by mistake, and not by a rule
+			}
 			h.look = func() {
 				for _, v := range stays {
 					if !connects(v) {
@@ -567,7 +668,7 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 				}
 			}
 			calls := random.IntN(8)
-			switch random.IntN(6) {
+			switch random.IntN(7) {
 			case 0: // ufw is busy a few times
 				h.Disturb = func([]string) error {
 					if calls--; calls < 0 && calls > -3 {
@@ -595,6 +696,8 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 				stays = slices.DeleteFunc(stays, func(v visit) bool { return !connects(v) })
 			case 4:
 				h.Keeps = one("tcp", "udp", "any")
+			case 5:
+				h.ForgetPolicy()
 			}
 			was := h.On
 			err := func() (err error) {
@@ -609,11 +712,11 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 				}()
 				switch does {
 				case "look":
-					return h.server().Keep(t.Context(), h.file(), ssh)
+					return h.server().Keep(t.Context(), ssh)
 				case "setup":
 					return h.server().Clean(t.Context(), h.file(), ssh)
 				}
-				return h.server().Change(t.Context(), next.Wanted, ssh)
+				return h.server().Change(t.Context(), next.Wanted, going, ssh)
 			}()
 			if h.Disturb, h.Halfway, h.Refuses, h.Keeps = nil, false, "", ""; err == nil && h.On != was {
 				say("the firewall is turned on or off", next)
@@ -624,13 +727,14 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 			}
 			if ssh != nil && err != nil && random.IntN(3) == 0 { // the next run does not know them
 				kept, ssh = h.closing(), nil
-				_ = h.server().Keep(t.Context(), h.file(), nil)
+				_ = h.server().Keep(t.Context(), nil)
 			}
+			lost = lost || ssh == nil // nor is it asked then whether it has one that was added
 			if left := h.closing(); ssh == nil && !slices.Equal(left, kept) {
 				say(fmt.Sprintf("without the ports of SSH, a run leaves %q of %q", left, kept), next)
 			}
 			if err != nil || ssh == nil {
-				if err := h.server().Keep(t.Context(), h.file(), next.ssh); err != nil {
+				if err := h.server().Keep(t.Context(), next.ssh); err != nil {
 					say("the next run fails: "+err.Error(), next)
 				}
 				if h.On != was {
@@ -638,17 +742,22 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 				}
 			}
 			h.look = func() {}
+			// Nothing is noted, so what a run was to take away of somebody else is under the other rules again, and he asks once more.
+			if does != "look" && (err != nil || ssh == nil) {
+				err := h.server().Change(t.Context(), next.Wanted, h.others(h.file(), next.ssh), next.ssh)
+				if err != nil {
+					say("once more: "+err.Error(), next)
+				}
+			}
 			if does == "look" { // it takes nothing away, and nobody gets in whom a rule by hand keeps out
 				// It does not ask whether the kernel has the rules of somebody else.
-				if left := h.closing(); !slices.Equal(left, kept) || !lost && !h.Agrees() || h.file().Loading {
+				if left := h.closing(); !slices.Equal(left, kept) || !lost && !h.Agrees() {
 					say(fmt.Sprintf("the look leaves %q of %q", left, kept), next)
 					return
 				}
 				continue
 			}
-			if isRight(next); h.file().Due || h.file().Loading {
-				say("it is not noted as done", next)
-			}
+			isRight(next)
 			if t.Failed() {
 				t.Logf("the %s: %v", does, err)
 				return

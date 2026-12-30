@@ -69,3 +69,5 @@ This turns it on, with the rules of the panel:
 ```sh
 sudo simple-panel setup
 ```
+
+To turn it off yourself, run `sudo ufw disable`. Every port of the server can be reached then. If you only stop it with `systemctl`, it comes back within six hours.

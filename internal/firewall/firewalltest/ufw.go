@@ -41,6 +41,7 @@ func New(rules ...string) *Ufw {
 	for _, rule := range rules {
 		u.Do(rule)
 	}
+	u.Enabled = true
 	u.Load()
 	return u
 }
@@ -63,14 +64,14 @@ var words = regexp.MustCompile(`'[^']*'|\S+`)
 
 // Load gives the kernel what the files have, if it takes that, and turns the firewall on.
 func (u *Ufw) Load() bool {
-	u.On, u.Enabled = false, false
+	u.On = false
 	for _, rules := range u.files {
 		if slices.ContainsFunc(rules, u.isRefused) {
 			return false
 		}
 	}
 	u.kernel = [2][]string{slices.Clone(u.files[0]), slices.Clone(u.files[1])}
-	u.On, u.Enabled, u.applied = true, true, u.Policy
+	u.On, u.applied = true, u.Policy
 	u.take()
 	return true
 }
@@ -103,23 +104,21 @@ func (u *Ufw) Run(args []string) (stdout string, err error) {
 		}
 	}
 	switch line {
-	case "reload", "--force enable":
-		if line == "reload" && !u.On {
-			return "Firewall not enabled (skipping reload)\n", nil
-		}
-		if !u.Load() {
+	case "--force enable":
+		if u.Enabled = true; !u.On && !u.Load() { // it does not load them again if the kernel has some
+			u.Enabled = false
 			return "", errors.New("ERROR: problem running ufw-init")
 		}
 		return "", nil
 	case "--force disable", "disable":
 		u.On, u.Enabled = false, false
 		return "", nil
-	case "default deny incoming":
-		u.Policy = "DROP"
-		return "", nil
-	case "default allow incoming":
-		if u.Policy = "ACCEPT"; u.On {
-			u.applied = u.Policy
+	case "default deny incoming", "default allow incoming": // it stops the firewall and starts it again, if it is to be on
+		if u.Policy = map[string]string{"deny": "DROP", "allow": "ACCEPT"}[args[1]]; !u.Enabled {
+			return "", nil
+		}
+		if u.On = false; !u.Halfway && !u.Load() {
+			return "", errors.New("ERROR: problem running ufw-init")
 		}
 		return "", nil
 	}
@@ -164,12 +163,17 @@ func (u *Ufw) change(args []string) error {
 		default:
 			u.files[i] = append(slices.Clone(u.files[i]), rule)
 		}
-		if found = true; !u.On || u.Halfway {
+		if found = true; !u.Enabled || u.Halfway {
 			continue
+		}
+		if !u.On {
+			return errors.New("ERROR: problem running")
 		}
 		// A new one is only added. If one goes, or another one takes its place, the kernel gets all from the files again.
 		kernel := slices.Clone(u.kernel[i])
-		if replaced != "" {
+		if replaced != "" && slices.ContainsFunc(u.files[i], u.isRefused) {
+			return errors.New("ERROR: problem running iptables") // it takes all of them or keeps what it has
+		} else if replaced != "" {
 			kernel = slices.Clone(u.files[i])
 		} else if at = slices.Index(u.files[i], rule); at == 0 {
 			kernel = slices.Insert(kernel, 0, rule)
@@ -191,6 +195,9 @@ func (u *Ufw) change(args []string) error {
 	}
 	return nil
 }
+
+// ForgetPolicy has the kernel let in whatever no rule is about, although the files say something else.
+func (u *Ufw) ForgetPolicy() { u.applied = "ACCEPT" }
 
 // Forget has the kernel lose the rules with some text in them, as String prints them.
 func (u *Ufw) Forget(text string) {
@@ -225,7 +232,7 @@ func (u *Ufw) Has() (rules []string) {
 // Agrees reports whether the kernel has what the files have, or is off.
 func (u *Ufw) Agrees() bool {
 	same := func(a, b string) bool { return withoutComment(a) == withoutComment(b) } // the kernel has no comments
-	return !u.On || slices.EqualFunc(u.files[0], u.kernel[0], same) && slices.EqualFunc(u.files[1], u.kernel[1], same) && u.applied == u.Policy
+	return !u.On || slices.EqualFunc(u.files[0], u.kernel[0], same) && slices.EqualFunc(u.files[1], u.kernel[1], same) && (u.applied == "ACCEPT") == (u.Policy == "ACCEPT")
 }
 
 // tupleOf is what the files of ufw have for a rule, with ANY for every address, and for which kinds of addresses it is.
@@ -324,8 +331,11 @@ func (u *Ufw) Write(t *testing.T, root string) {
 	}
 }
 
-// Iptables is what "iptables -S ufw-user-input" prints, or ip6tables with ufw6-user-input.
-func (u *Ufw) Iptables(ipv6 bool) string {
+// Iptables is what "iptables -S CHAIN" prints, or ip6tables.
+func (u *Ufw) Iptables(ipv6 bool, of string) string {
+	if of == "INPUT" {
+		return "-P INPUT " + strings.Replace(u.applied, "REJECT", "DROP", 1) + "\n-A INPUT -j ufw-before-input\n"
+	}
 	i, chain, any, one := 0, "ufw-user-input", "0.0.0.0/0", "/32"
 	if ipv6 {
 		i, chain, any, one = 1, "ufw6-user-input", "::/0", "/128"

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/firewall"
 	"github.com/robsonek/simple-panel/internal/firewall/firewalltest"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -51,7 +52,7 @@ func TestALaterSetupRemovesRulesOfOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	want.SSH = must(ParseNetworks([]string{"192.0.2.0/24"}))
-	if err := h.firewallServer().Change(t.Context(), want, []int{22}); err != nil {
+	if err := h.firewallServer().Change(t.Context(), want, nil, []int{22}); err != nil {
 		t.Fatal(err)
 	}
 	h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 2222\n")
@@ -156,6 +157,45 @@ func TestALaterSetupTurnsTheFirewallOnWithoutRulesOfOthers(t *testing.T) {
 	}
 }
 
+// Whoever runs the setup over SSH must get in at his next login. He may have let himself in on the console.
+func TestTheSetupLetsInWhoeverRunsIt(t *testing.T) {
+	t.Parallel()
+	for name, tt := range map[string]struct {
+		client string
+		list   string
+		change func(h *host)
+		says   string
+	}{
+		"a rule by hand":        {stranger, "192.0.2.0/24", func(h *host) { h.somebody("allow from " + stranger + " to any port 22") }, "Put this address on the list for SSH first"},
+		"the firewall is off":   {stranger, "192.0.2.0/24", func(h *host) { h.somebody("disable") }, "Put this address on the list for SSH first"},
+		"no rules for IPv6":     {office6, "", func(h *host) { h.somebody("disable"); h.fw.NoIPv6 = true; h.somebody() }, "set IPV6=yes"},
+		"somebody of the list":  {office, "192.0.2.0/24", func(h *host) { h.somebody("allow from " + stranger) }, ""},
+		"on the console":        {"", "192.0.2.0/24", func(h *host) { h.somebody("allow from " + stranger) }, ""},
+		"everybody reaches SSH": {stranger, "", func(h *host) { h.somebody("disable") }, ""},
+	} {
+		h := ready(t)
+		h.accounts = []string{"admin"}
+		if tt.list != "" {
+			if err := h.firewallServer().Change(t.Context(), firewall.Wanted{SSH: must(ParseNetworks([]string{tt.list}))}, nil, []int{22}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if tt.change(h); tt.client != "" {
+			h.inSession(tt.client, 22)
+		}
+		h.stop("simple-panel.service")
+		was, on := h.rules(), h.fw.On
+		err := h.setup(answers())
+		if tt.says == "" {
+			if err != nil || !h.fw.On || strings.Contains(h.rules(), stranger) {
+				t.Errorf("%s: %v, on %v, %q", name, err, h.fw.On, h.rules())
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "the firewall stays as it is, because you come from "+tt.client) || !strings.Contains(err.Error(), tt.says) || h.rules() != was || h.fw.On != on || h.active("simple-panel.service") != "active" {
+			t.Errorf("%s: %v, on %v, %q", name, err, h.fw.On, h.rules())
+		}
+	}
+}
+
 func TestASecondSetupDoesNotTouchTheFileOfTheFirewall(t *testing.T) {
 	t.Parallel()
 	h := ready(t)
@@ -201,15 +241,15 @@ func TestSetupAfterARuleForSSHByHand(t *testing.T) {
 // ended there must not make the next one believe that all is well.
 func TestAnInterruptedChangeOfTheFirewall(t *testing.T) {
 	t.Parallel()
-	for name, at := range map[string]string{"a rule": "allow", "a deletion": "delete", "all rules": "reload"} {
+	for name, at := range map[string]string{"a rule": "allow", "a deletion": "delete", "all rules": "default"} {
 		h := ready(t)
 		h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 2222\n")
 		h.systemctl([]string{"reload", sshService})
 		h.fw.Forget("allow udp 443")
 		h.fw.Disturb = func(args []string) error {
 			if args[0] == at {
-				if h.fw.Halfway = true; at == "reload" {
-					h.fw.On, h.fw.Enabled = false, false
+				if h.fw.Halfway = true; at == "default" {
+					h.fw.On = false
 					h.fw.Write(t, h.root)
 					panic(killed{})
 				}
@@ -226,7 +266,7 @@ func TestAnInterruptedChangeOfTheFirewall(t *testing.T) {
 			}()
 			_ = h.setup(answers())
 		}()
-		if !h.fw.Halfway && at != "reload" {
+		if !h.fw.Halfway {
 			t.Errorf("%s: ufw was not ended", name)
 		}
 		h.fw.Disturb, h.fw.Halfway = nil, false

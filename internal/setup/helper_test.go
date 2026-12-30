@@ -555,7 +555,7 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 	case ufw:
 		return h.ufw(c.Args)
 	case "/usr/sbin/iptables", "/usr/sbin/ip6tables":
-		return ok(h.fw.Iptables(c.Path == "/usr/sbin/ip6tables"))
+		return ok(h.fw.Iptables(c.Path == "/usr/sbin/ip6tables", c.Args[1]))
 	case "/usr/bin/dpkg":
 		return ok(h.arch + "\n")
 	case "/usr/sbin/chpasswd":
