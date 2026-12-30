@@ -221,6 +221,14 @@ func TestTheLookLeavesHalvesOfRulesAlone(t *testing.T) {
 			if err := s.Keep(t.Context(), ssh); err != nil || len(was) != 1 || !slices.Equal(h.closing(), was) || h.LetsIn("192.0.2.7", 3000, "tcp") && halves[0] == "0.0.0.0/0" || !h.LetsIn("192.0.2.7", 443, "udp") {
 				t.Errorf("%s %q: %v, %q", action, halves, err, h.Has())
 			}
+			// The half that is left of the panel is looked at in the kernel all the same.
+			h.Do("allow proto tcp from " + halves[0] + " to any port 3000 comment 'simple-panel rule'")
+			h.Write(t, h.root)
+			h.Forget("allow tcp 3000")
+			client := map[string]string{"::/0": "2001:db8::1", "0.0.0.0/0": "192.0.2.7"}[halves[0]]
+			if err := s.Keep(t.Context(), ssh); err != nil || !h.LetsIn(client, 3000, "tcp") || !slices.Equal(h.closing(), was) {
+				t.Errorf("%s %q: %v, %q", action, halves, err, h.Has())
+			}
 			if others := h.others(h.file(), ssh); len(others) != 1 || others[0] != "ufw "+action+" 3000/tcp" {
 				t.Errorf("%s %q: the page names %q", action, halves, others)
 			}
@@ -284,9 +292,11 @@ func TestARunForAPart(t *testing.T) {
 	if err := s.Part(t.Context(), ownComment, ssh); err != nil {
 		t.Fatal(err)
 	}
-	// A leftover waits beside a deny, see bring.
-	left := slices.DeleteFunc(h.Has(), func(r string) bool { return strings.HasPrefix(r, "allow tcp 3001 ") })
-	if !h.LetsIn("192.0.2.7", 3001, "tcp") || !slices.Equal(left, was) {
+	// What it leaves behind goes, also beside a deny.
+	without := func(rules []string, begin string) []string {
+		return slices.DeleteFunc(slices.Clone(rules), func(r string) bool { return strings.HasPrefix(r, begin) })
+	}
+	if !h.LetsIn("192.0.2.7", 3001, "tcp") || h.LetsIn("192.0.2.7", 3000, "tcp") || !slices.Equal(without(h.Has(), "allow tcp 3001 "), without(was, "allow tcp 3000 ")) {
 		t.Errorf("%q\nbefore %q", h.Has(), was)
 	}
 	h.Do("delete deny 80/tcp")
@@ -298,7 +308,47 @@ func TestARunForAPart(t *testing.T) {
 	}
 	h.Do("allow 3001/tcp")
 	h.Write(t, h.root)
-	if err := s.Part(t.Context(), ownComment, ssh); err != nil || h.LetsIn("192.0.2.7", 3000, "tcp") || !h.LetsIn("192.0.2.7", 2200, "tcp") || !h.LetsIn("192.0.2.7", 25, "tcp") || h.LetsIn("192.0.2.7", 80, "tcp") {
+	if err := s.Part(t.Context(), ownComment, ssh); err != nil || !h.LetsIn("192.0.2.7", 2200, "tcp") || !h.LetsIn("192.0.2.7", 25, "tcp") || h.LetsIn("192.0.2.7", 80, "tcp") {
+		t.Errorf("%v, %q", err, h.Has())
+	}
+	// Anything else is not for a part.
+	for name, change := range map[string]func(){
+		"cut off":        func() { h.On = false },
+		"another policy": func() { h.Policy = "ACCEPT" },
+		"no list": func() {
+			if err := os.Remove(filepath.Join(h.root, Path)); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		h.On, h.Policy = true, "DROP"
+		if err := s.save(list("3002/tcp")); err != nil {
+			t.Fatal(err)
+		}
+		change()
+		h.Write(t, h.root)
+		was, on := h.Has(), h.On
+		if err := s.Part(t.Context(), ownComment, ssh); err == nil || !slices.Equal(h.Has(), was) || h.On != on {
+			t.Errorf("%s: %v, %q", name, err, h.Has())
+		}
+	}
+}
+
+// Everybody gets in by the policy, and the rule for SSH is only there for one kind of address, because somebody has limited it by hand.
+func TestThePolicyStaysIfItIsTheOnlyWayIn(t *testing.T) {
+	h := newHost(t)
+	s, ssh := h.server(), []int{22}
+	if err := s.Clean(t.Context(), Wanted{}, ssh); err != nil {
+		t.Fatal(err)
+	}
+	h.Do("delete allow proto tcp from 0.0.0.0/0 to any port 22")
+	h.Do("limit proto tcp from ::/0 to any port 22")
+	h.Do("default allow incoming")
+	h.Write(t, h.root)
+	if err := s.Keep(t.Context(), ssh); err != nil || !h.LetsIn("192.0.2.7", 22, "tcp") {
+		t.Errorf("%v, somebody is out: %q", err, h.Has())
+	}
+	if err := s.Change(t.Context(), Wanted{}, []string{"ufw limit 22/tcp"}, ssh); err != nil || !h.LetsIn("192.0.2.7", 22, "tcp") || h.LetsIn("192.0.2.7", 5432, "tcp") {
 		t.Errorf("%v, %q", err, h.Has())
 	}
 }
@@ -398,15 +448,47 @@ func TestTheKernelGetsThePolicyOfTheFiles(t *testing.T) {
 		t.Errorf("with all rules there: %v, on: %v", err, h.On)
 	}
 
-	// Somebody has turned it off, or has it let in everything: that is on purpose, until somebody wants something else.
-	h.Do("default allow incoming")
+	// The policy belongs to the panel, whoever has set another one, and in whichever of the two.
+	for name, open := range map[string]func(){"both": func() { h.Do("default allow incoming") }, "only the files": func() { h.Policy = "ACCEPT" }} {
+		open()
+		h.Write(t, h.root)
+		h.look = func() {
+			if name == "only the files" && h.LetsIn("192.0.2.7", 5432, "tcp") {
+				t.Errorf("%s: open for a moment", name)
+			}
+		}
+		if err := s.Keep(t.Context(), []int{2222}); err != nil || h.LetsIn("192.0.2.7", 5432, "tcp") || !look().Refuses {
+			t.Errorf("%s: %v, %+v", name, err, look())
+		}
+		h.look = func() {}
+	}
+	// ufw is busy, or the run is cut off, just when the kernel lets in everybody because a rule is missing.
+	h.Do("delete allow 80/tcp")
+	off()
+	h.Disturb = func(args []string) error {
+		if args[0] == "allow" {
+			return errors.New("ERROR: busy")
+		}
+		return nil
+	}
+	if err := s.Keep(t.Context(), []int{2222}); err == nil || h.Policy != "ACCEPT" {
+		t.Errorf("%v, policy %s: the test shows nothing", err, h.Policy)
+	}
+	h.Disturb = nil
+	if err := s.Keep(t.Context(), []int{2222}); err != nil || h.LetsIn("192.0.2.7", 5432, "tcp") || !h.LetsIn("192.0.2.7", 80, "tcp") {
+		t.Errorf("after that: %v, %q", err, h.Has())
+	}
+
+	// The kernel filters, and ufw is to be off after the next start: it only writes its files then. That is no success.
+	h.Enabled = false
 	h.Write(t, h.root)
-	if err := s.Keep(t.Context(), []int{2222}); err != nil || !h.LetsIn("192.0.2.7", 5432, "tcp") || look().Refuses {
-		t.Errorf("%v, the look has closed what somebody has opened", err)
+	if err := s.Change(t.Context(), Wanted{Rules: []api.FirewallRule{rule(t, "4000/tcp", "")}}, nil, []int{2222}); err == nil || h.LetsIn("192.0.2.7", 4000, "tcp") {
+		t.Errorf("a port that nobody reaches: %v", err)
 	}
-	if err := s.Change(t.Context(), h.file(), nil, []int{2222}); err != nil || h.LetsIn("192.0.2.7", 5432, "tcp") {
-		t.Errorf("%v, a change leaves it open", err)
+	if err := s.Clean(t.Context(), h.file(), []int{2222}); err != nil || !h.Enabled || !h.LetsIn("192.0.2.7", 4000, "tcp") {
+		t.Errorf("the setup: %v, %v", err, h.Enabled)
 	}
+	// Somebody has turned it off.
 	h.Do("disable")
 	h.Write(t, h.root)
 	for _, run := range []func() error{func() error { return s.Keep(t.Context(), ssh) }, func() error { return s.Change(t.Context(), h.file(), nil, ssh) }} {

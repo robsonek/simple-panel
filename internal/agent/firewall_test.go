@@ -171,7 +171,7 @@ func TestTheAgentKeepsTheFirewall(t *testing.T) {
 		t.Errorf("the reader does not learn why: %v", err)
 	}
 	s.fw.Refuses = ""
-	if err := s.keep(); err != nil || !s.fw.On || !s.fw.LetsIn("203.0.113.9", 4000, "tcp") || s.fw.LetsIn("203.0.113.9", 80, "tcp") || len(s.present().Others) != 2 {
+	if err := s.keep(); err != nil || !s.fw.On || !s.fw.LetsIn("203.0.113.9", 4000, "tcp") || !s.fw.LetsIn("198.51.100.9", 25, "tcp") || len(s.present().Others) != 1 {
 		t.Errorf("%v, %q, %+v", err, s.fw.Has(), s.present())
 	}
 	if _, err := s.apply(others, rule(t, "4000", "tcp", "", "")); err != nil || s.fw.LetsIn("203.0.113.9", 3000, "tcp") || !s.fw.LetsIn("203.0.113.9", 80, "tcp") || len(s.present().Others) > 0 {
