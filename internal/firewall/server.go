@@ -193,10 +193,11 @@ func (w Wanted) checked(ssh []int, ipv6 bool) ([]line, error) {
 // bring brings the firewall to what is wanted. It can be repeated at any time: what is there already stays as it is. At no moment does it
 // keep out somebody who is wanted before and afterwards: first everything is added that is missing, the kernel is asked whether it has it,
 // and only then something goes, and that is always asked again. What goes, if deletes is true, are rules that the panel has made before,
-// such as for a port that SSH has left, and those in want.Going. ssh are the ports of sshd. Without any, nobody knows them, and the rules
-// for SSH stay as they are. A firewall that is off gets its rules and stays off.
+// such as for a port that SSH has left, and those in want.Going. ssh are the ports of sshd. Without any, nobody knows them. Then nothing
+// goes, whatever is due, because it can be the way in, and it stays due. A firewall that is off gets its rules and stays off.
 func (s Server) bring(ctx context.Context, want Wanted, ssh []int, deletes bool) error {
 	ctx = context.WithoutCancel(ctx) // ufw does each change in several steps
+	deletes = deletes && len(ssh) > 0
 	if want.Loading {
 		if err := s.load(ctx, &want); err != nil {
 			return err
@@ -266,10 +267,7 @@ func (s Server) bring(ctx context.Context, want Wanted, ssh []int, deletes bool)
 		}
 	}
 	goes := func(l line) bool {
-		if slices.Contains(lines, l) || len(ssh) == 0 && l.comment == sshComment {
-			return false
-		}
-		return deletes && (l.isOurs() || slices.Contains(want.Going, l.String()))
+		return deletes && !slices.Contains(lines, l) && (l.isOurs() || slices.Contains(want.Going, l.String()))
 	}
 	// What keeps somebody out goes first, or he would be out for a moment if a rule before it lets him in.
 	for _, closes := range []bool{true, false} {
@@ -294,7 +292,7 @@ func (s Server) bring(ctx context.Context, want Wanted, ssh []int, deletes bool)
 	if i := slices.IndexFunc(f.lines, goes); i >= 0 {
 		return fmt.Errorf("ufw has not deleted a rule: %s", f.lines[i])
 	}
-	if deletes && len(ssh) > 0 && (want.Due || len(want.Going) > 0) {
+	if deletes && (want.Due || len(want.Going) > 0) {
 		want.Due, want.Going = false, nil
 		return s.save(want)
 	}

@@ -327,6 +327,18 @@ func TestWithoutKnowingNothingGoes(t *testing.T) {
 	if err := h.server().Keep(t.Context(), Wanted{}, nil); err != nil || !h.LetsIn("192.0.2.7", 22, "tcp") {
 		t.Errorf("%v, %q", err, h.Has())
 	}
+	// Also if a run was cut off that was to delete something, such as the only way to a second SSH server. It goes once they are known.
+	h = newHost(t, "allow 2300/tcp", "deny 25/tcp")
+	want := Wanted{Due: true, Going: []string{"ufw allow 2300/tcp", "ufw deny 25/tcp"}}
+	if err := h.server().save(want); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.server().Keep(t.Context(), want, nil); err != nil || !h.LetsIn("192.0.2.7", 2300, "tcp") || !h.file().Due || len(h.file().Going) != 2 {
+		t.Errorf("%v, %q, %+v", err, h.Has(), h.file())
+	}
+	if err := h.server().Keep(t.Context(), h.file(), []int{22}); err != nil || h.LetsIn("192.0.2.7", 2300, "tcp") || !h.LetsIn("192.0.2.7", 22, "tcp") || h.file().Due {
+		t.Errorf("%v, %q, %+v", err, h.Has(), h.file())
+	}
 }
 
 // Something else can take rules out of the kernel between two deletions. Each one waits until the kernel has again what is wanted.
@@ -493,6 +505,10 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 			}
 			next.Wanted.Going = h.others(h.file(), next.ssh)
 			kept := h.closing()
+			ssh := next.ssh
+			if random.IntN(6) == 0 { // nobody knows the ports of SSH, for example because systemd listens for it
+				ssh = nil
+			}
 			// Whoever is wanted before and afterwards, and is not kept out by a stranger's rule right now.
 			type visit struct{ address, port, card string }
 			var stays []visit
@@ -561,16 +577,27 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 				}()
 				switch does {
 				case "look":
-					return h.server().Keep(t.Context(), h.file(), next.ssh)
+					return h.server().Keep(t.Context(), h.file(), ssh)
 				case "setup":
-					return h.server().Clean(t.Context(), h.file(), next.ssh)
+					return h.server().Clean(t.Context(), h.file(), ssh)
 				}
-				return h.server().Change(t.Context(), next.Wanted, next.ssh)
+				return h.server().Change(t.Context(), next.Wanted, ssh)
 			}()
 			if h.Disturb, h.Halfway, h.Refuses, h.Keeps = nil, false, "", ""; err == nil && h.On != was {
 				say("the firewall is turned on or off", next)
 			}
-			if err != nil {
+			if ssh == nil && errors.As(err, new(*UnnamedError)) {
+				h.look = func() {}
+				continue // one in place of the rule for SSH, and nothing is changed
+			}
+			if ssh != nil && err != nil && random.IntN(3) == 0 { // the next run does not know them
+				kept, ssh = h.closing(), nil
+				_ = h.server().Keep(t.Context(), h.file(), nil)
+			}
+			if left := h.closing(); ssh == nil && !slices.Equal(left, kept) {
+				say(fmt.Sprintf("without the ports of SSH, a run leaves %q of %q", left, kept), next)
+			}
+			if err != nil || ssh == nil {
 				if err := h.server().Keep(t.Context(), h.file(), next.ssh); err != nil {
 					say("the next run fails: "+err.Error(), next)
 				}
