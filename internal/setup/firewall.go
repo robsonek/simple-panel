@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/netip"
 	"os"
 	"slices"
 	"strings"
@@ -33,19 +32,23 @@ func (s *Setup) firewall(ctx context.Context) error {
 
 func (s *Setup) closePorts(ctx context.Context) error {
 	server := s.firewallServer()
-	want, _, err := server.Read()
+	want, there, err := server.Read()
 	if err != nil {
 		return err
+	}
+	if s.finished() && !there {
+		s.note(firewall.Path + " is gone, so the firewall begins anew: SSH is open to everybody. Your ports come back with \"Apply the rules again\" on the page Firewall")
 	}
 	ports, err := s.sshPorts(ctx)
 	if err != nil {
 		return err
 	}
-	known, going := ports, firewall.All
 	if len(s.sshAlone) > 0 {
-		known, going = nil, firewall.Nothing
+		err = server.Keep(ctx, want, nil)
+	} else {
+		err = server.Clean(ctx, want, ports)
 	}
-	if err := server.Keep(ctx, want, known, going); err != nil {
+	if err != nil {
 		return err
 	}
 	state, err := server.Look(ctx, want, ports)
@@ -70,11 +73,6 @@ func (s *Setup) closePorts(ctx context.Context) error {
 		}
 		return fmt.Errorf("the firewall is %s, and the setup leaves that so, because it does not know for certain at which ports SSH has to stay open: %s", off, strings.Join(s.sshAlone, "; "))
 	}
-	if reason, err := s.shutsOutIPv6(state.IPv6); err != nil {
-		return err
-	} else if reason != "" {
-		return errors.New(reason)
-	}
 	if s.finished() && !state.On {
 		s.note("Turning on the firewall, which was off")
 	} else if s.finished() {
@@ -89,23 +87,6 @@ func (s *Setup) closePorts(ctx context.Context) error {
 		return err
 	}
 	return server.Enable(ctx, want)
-}
-
-// shutsOutIPv6 returns why turning the firewall on would shut out somebody who is connected over IPv6, or "". SSH is open for everybody then,
-// but ufw closes everything for IPv6 if its settings have IPV6=no.
-func (s *Setup) shutsOutIPv6(ipv6 bool) (string, error) {
-	if ipv6 {
-		return "", nil
-	}
-	clients, _, err := s.sshClients()
-	if err != nil {
-		return "", err
-	}
-	i := slices.IndexFunc(clients, func(client netip.Addr) bool { return client.Is6() && !client.IsLoopback() })
-	if i < 0 {
-		return "", nil
-	}
-	return fmt.Sprintf("you could lock yourself out: there is an SSH connection from %s, and /etc/default/ufw has IPV6=no, with which the firewall closes everything for IPv6. Set it to yes, or connect over IPv4", clients[i]), nil
 }
 
 // firewallStaysOn reports whether ufw turns the firewall on when the system starts. Its
@@ -155,7 +136,7 @@ func (s *Setup) keepSSHOpen(ctx context.Context) (firewalls, ssh error) {
 		if err != nil {
 			return err
 		}
-		return s.firewallServer().Keep(ctx, want, slices.Compact(ports), firewall.Adding)
+		return s.firewallServer().Keep(ctx, want, slices.Compact(ports))
 	}), errors.Join(runningErr, confErr)
 }
 
@@ -197,7 +178,7 @@ func (s *Setup) checkSSHOpen(ctx context.Context) error {
 	}
 	state.Missing = slices.DeleteFunc(state.Missing, func(r api.FirewallRule) bool { return slices.ContainsFunc(want.Rules, r.Same) })
 	if closed := closedPorts(state, false); len(closed) > 0 {
-		return fmt.Errorf("port %s is not open in the firewall (try: sudo ufw allow %s)", strings.Join(closed, " and "), closed[0])
+		return fmt.Errorf("port %s is not open in the firewall", strings.Join(closed, " and "))
 	}
 	return nil
 }

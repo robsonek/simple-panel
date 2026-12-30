@@ -136,16 +136,31 @@ func TestALaterSetupTurnsTheFirewallOnWithoutRulesOfOthers(t *testing.T) {
 	}
 }
 
-// Without rules for IPv6, ufw closes everything there.
-func TestSetupOverIPv6WithoutRulesForIt(t *testing.T) {
+// Many guides begin with "ufw allow 22/tcp" or a limit. ufw has one rule for the same connections, so that of the panel is gone.
+func TestSetupAfterARuleForSSHByHand(t *testing.T) {
 	t.Parallel()
+	for _, rule := range []string{"allow 22/tcp", "limit 22/tcp"} {
+		h := ready(t)
+		h.somebody(rule)
+		if err := h.ConfirmSSH(t.Context(), session()); err != nil {
+			t.Errorf("%s: %v", rule, err)
+		}
+		h.somebody(rule)
+		h.mustSetup(answers())
+		if n := strings.Count(h.rules(), "allow tcp 22 "); n != 2 || strings.Count(h.rules(), "# simple-panel: SSH") != 2 || strings.Contains(h.rules(), "limit") {
+			t.Errorf("%s: %q", rule, h.rules())
+		}
+		if gone := strings.Contains(h.out.String(), "Removing a rule of the firewall"); gone != strings.HasPrefix(rule, "limit") {
+			t.Errorf("%s:\n%s", rule, h.out)
+		}
+	}
+	// The file of the panel is gone. It begins anew, and says so.
 	h := ready(t)
-	h.somebody("disable")
-	h.fw.NoIPv6 = true
-	h.somebody()
-	h.inSession(office6, 22)
-	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "you could lock yourself out") || h.fw.On {
-		t.Errorf("%v, on %v", err, h.fw.On)
+	if err := os.Remove(h.at("/etc/simple-panel/firewall.json")); err != nil {
+		t.Fatal(err)
+	}
+	if h.mustSetup(answers()); strings.Count(h.out.String(), "firewall.json is gone, so the firewall begins anew") != 1 || !h.fw.LetsIn(stranger, 22, "tcp") {
+		t.Errorf("%s", h.out)
 	}
 }
 

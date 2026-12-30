@@ -248,6 +248,10 @@ func newFirewallView(state api.FirewallStatus, problem error, list store.Firewal
 		view.Others = append(view.Others, row)
 	}
 
+	if isFirewallOn(state) && !state.Unfinished && !view.Lacking && strange == 0 && len(view.Others) == 0 {
+		view.Failed = nil // the agent has finished it since
+	}
+
 	doubt := func(is bool, says texts.Text) {
 		if is {
 			view.Doubts = append(view.Doubts, says)

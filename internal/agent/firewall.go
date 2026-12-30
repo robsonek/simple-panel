@@ -69,7 +69,7 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 		return struct{}{}, rpc.Conflict("Somebody has added a rule to the firewall since this was asked for, which would go, and nobody has confirmed that: " + strings.Join(unnamed.Rules, ", ") + ". Nothing was changed. Look at the page Firewall again")
 	}
 	if err != nil {
-		return struct{}{}, rpc.Failed("the firewall does not have all of this yet: "+complaint(err)+". The panel tries again when it starts and every six hours, or with the next change", err)
+		return struct{}{}, rpc.Failed("the firewall does not have all of this yet: "+err.Error()+". The panel tries again when it starts and every six hours, or with the next change", err)
 	}
 	if on, err := server.On(ctx); err == nil && !on {
 		p("The firewall is off, so every port can be reached, whatever its rules say. To turn it on, run on the server: sudo simple-panel setup")
@@ -115,7 +115,7 @@ func (a *Agent) keepFirewall(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return server.Keep(ctx, want, ssh, firewall.Nothing)
+	return server.Keep(ctx, want, ssh)
 }
 
 // firewallStatus implements api.OpFirewallStatus.

@@ -822,7 +822,7 @@ func checkRulesOfOthers(t *testing.T, app api.FirewallRule, check func(what stri
 	var names []string
 	for _, other := range state.Others {
 		names = append(names, other.Text)
-		if closes := strings.Contains(other.Text, "deny"); other.Closes != closes {
+		if closes := !strings.HasPrefix(other.Text, "ufw allow "); other.Closes != closes {
 			t.Errorf("%+v", other)
 		}
 	}

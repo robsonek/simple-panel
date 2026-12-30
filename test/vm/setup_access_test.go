@@ -364,6 +364,23 @@ func moveSSH(t *testing.T, key string, from, to int) {
 		t.Errorf("fail2ban does not know the new port: %v\n%s", err, jails)
 	}
 
+	// Rules by hand for the port of SSH take the place of that of the panel. Neither the command nor the setup has anything against
+	// them, and afterwards that of the panel is back.
+	for _, action := range []string{"allow", "limit"} {
+		output(t, "/usr/sbin/ufw", action, fmt.Sprintf("%d/tcp", to))
+		if out, err := login(to, "sudo simple-panel ssh confirm"); err != nil {
+			t.Errorf("confirm after \"ufw %s\": %v\n%s", action, err, out)
+		}
+		output(t, "/usr/sbin/ufw", action, fmt.Sprintf("%d/tcp", to))
+		out := mustRun(t, "setup", "--non-interactive")
+		if named := strings.Contains(string(out), fmt.Sprintf("Removing a rule of the firewall: ufw limit %d/tcp\n", to)); named != (action == "limit") {
+			t.Errorf("setup after \"ufw %s\":\n%s", action, out)
+		}
+		if rules := output(t, "/usr/sbin/ufw", "show", "added"); strings.Count(rules, fmt.Sprintf("ufw allow %d/tcp comment 'simple-panel: SSH'\n", to)) != 1 || strings.Contains(rules, "limit") {
+			t.Errorf("rules after \"ufw %s\" and the setup:\n%s", action, rules)
+		}
+	}
+
 	// A second SSH server that somebody has started on purpose. A later run respects that: it
 	// leaves SSH and its ports alone, does everything else, and names it.
 	second := exec.Command("/usr/sbin/sshd", "-D", "-p", "2300", "-o", "PidFile=none")

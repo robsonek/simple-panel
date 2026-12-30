@@ -89,7 +89,7 @@ func (f FixedPort) Is(r FirewallRule) bool { return f.Port == r.Port.String() &&
 // FirewallOther is a rule that the panel does not want.
 type FirewallOther struct {
 	Text   string // as somebody can give it to ufw
-	Closes bool   // it keeps somebody out, who may get in without it
+	Closes bool   // it keeps somebody out, or whoever connects often, who may get in without it
 }
 
 // Service is a program that listens on a port.
