@@ -213,8 +213,8 @@ func TestAFailedChangeOfSSHIsTakenBack(t *testing.T) {
 	}
 }
 
-// Whoever asked has left in the middle.
-func TestACancelledChangeOfSSHIsTakenBack(t *testing.T) {
+// Whoever asked has left in the middle. A change that has begun goes on to its end.
+func TestAChangeOfSSHThatNobodyWaitsFor(t *testing.T) {
 	s := newFirewall(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	ufw := s.server.ufw
@@ -225,9 +225,214 @@ func TestACancelledChangeOfSSHIsTakenBack(t *testing.T) {
 		return ufw(args)
 	}
 	req := s.sshFor(home, phone)
-	if _, err := s.firewallSSH(ctx, req, func(string) {}); err == nil || !slices.Equal(s.rules, setupRules) {
+	if _, err := s.firewallSSH(ctx, req, func(string) {}); err != nil || len(s.present().SSH) != 2 || s.present().Unfinished {
 		t.Errorf("%v, %q", err, s.rules)
 	}
+	if _, err := s.firewallSSH(ctx, s.sshFor(), func(string) {}); err == nil || len(s.present().SSH) != 2 {
+		t.Errorf("begun for nobody: %v, %q", err, s.rules)
+	}
+}
+
+// The owner has made the rule for one address of the list himself. It stays, and is none that somebody else has added since.
+func TestARuleOfTheOwnerInTheListForSSH(t *testing.T) {
+	for _, his := range []string{"allow from 192.0.2.7 to any port 22", "allow from 192.0.2.7 to any port 22 proto tcp comment 'home'"} {
+		s := newFirewall(t)
+		s.rules = append([]string{his}, s.rules...)
+		if _, err := s.changeSSH(s.sshFor(home, phone)); err != nil || !slices.Contains(s.rules, his) {
+			t.Errorf("%s: %v, %q", his, err, s.rules)
+		}
+		if state := s.present(); len(state.SSH) != 2 || len(state.Rules) != 1 {
+			t.Errorf("%s: %+v", his, state)
+		}
+		req := s.sshFor(phone)
+		if len(req.Others) != 1 {
+			t.Errorf("%s: %q", his, req.Others)
+		}
+		if _, err := s.changeSSH(req); err != nil || slices.Contains(s.rules, his) {
+			t.Errorf("%s: %v, %q", his, err, s.rules)
+		}
+	}
+}
+
+// Everything was deleted when it fails, so what comes back is the last one, behind a rule that closes the port to some.
+func TestTakingBackSSHSaysWhatIsNotAsBefore(t *testing.T) {
+	fails := func(rules []string, halves map[string]string) (*firewallServer, error) {
+		s := newFirewall(t)
+		s.rules, s.halves = append(rules, setupRules[1:]...), halves
+		ufw, failed := s.server.ufw, false
+		s.server.ufw = func(args []string) (sysrun.Result, error) {
+			if args[0] == "delete" && len(s.kept) == 0 && !failed { // the kernel goes on with a rule that is gone from the files
+				s.kept = []string{"allow 22/tcp"}
+			}
+			if args[0] == "reload" && !failed {
+				failed = true
+				return sysrun.Result{}, &sysrun.ExitError{Code: 1, Stderr: "ERROR: broken"}
+			}
+			return ufw(args)
+		}
+		_, err := s.changeSSH(s.sshFor(home))
+		return s, err
+	}
+	const all = "allow 22/tcp comment 'simple-panel: SSH'"
+	s, err := fails([]string{all, "deny from 203.0.113.0/24"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "may not have the rules for SSH from before either") || !slices.Contains(s.rules, all) {
+		t.Errorf("behind another rule: %v, %q", err, s.rules)
+	}
+	if s, err = fails([]string{all}, nil); err == nil || !strings.Contains(err.Error(), "the same ones can reach SSH as before") {
+		t.Errorf("alone: %v, %q", err, s.rules)
+	}
+	// Only the half that was there comes back.
+	for half, never := range map[string]string{"4": "6", "6": "4"} {
+		s, err := fails([]string{all}, map[string]string{"ufw " + all: half})
+		if err == nil || !strings.Contains(err.Error(), "the same ones can reach SSH as before") || s.halves["ufw "+all] != half {
+			t.Errorf("the half for IPv%s: %v, %q %v, and never %s", half, err, s.rules, s.halves, never)
+		}
+	}
+}
+
+// A power cut, or somebody kills the agent. It finishes the change when it starts again, and until then the status says so.
+func TestAChangeOfTheFirewallThatWasCutOffIsFinished(t *testing.T) {
+	type killed struct{}
+	list := []api.FirewallRule{rule(t, "3000", "tcp", home, ""), rule(t, "3000", "tcp", phone, "")}
+	for name, change := range map[string]func(*firewallServer) error{
+		"SSH": func(s *firewallServer) error { _, err := s.changeSSH(s.sshFor(home, phone)); return err },
+		"another port": func(s *firewallServer) error {
+			_, err := s.applyRules(list...)
+			return err
+		},
+	} {
+		prepare := func() *firewallServer {
+			s := newFirewall(t)
+			if _, err := s.applyRules(rule(t, "3000", "tcp", "", "")); err != nil {
+				t.Fatal(err)
+			}
+			return s
+		}
+		reference := prepare()
+		if err := change(reference); err != nil {
+			t.Fatal(err)
+		}
+		for at := 1; at <= 3; at++ {
+			s := prepare()
+			ufw, n := s.server.ufw, 0
+			s.server.ufw = func(args []string) (sysrun.Result, error) {
+				if args[0] == "allow" || args[0] == "delete" {
+					if n++; n == at {
+						panic(killed{})
+					}
+				}
+				return ufw(args)
+			}
+			func() {
+				defer func() {
+					if recover() != (killed{}) {
+						t.Fatal("it was not killed")
+					}
+				}()
+				_ = change(s)
+			}()
+			if !s.present().Unfinished {
+				t.Errorf("%s, %d: the status does not say it", name, at)
+			}
+			s.reset()
+			s.server.ufw = func(args []string) (sysrun.Result, error) {
+				if cut, err := s.isFirewallCut(); args[0] != "show" && args[0] != "status" && (!cut || err != nil) {
+					t.Errorf("%s, %d: not said while it is being finished: %v", name, at, err)
+				}
+				return ufw(args)
+			}
+			if err := s.finishFirewall(t.Context()); err != nil {
+				t.Errorf("%s, %d: %v", name, at, err)
+			}
+			s.server.ufw = ufw
+			if !slices.Equal(slices.Sorted(slices.Values(s.rules)), slices.Sorted(slices.Values(reference.rules))) || s.present().Unfinished || s.changesOfUfw()[0] != "reload" {
+				t.Errorf("%s, %d: %q, want %q", name, at, s.rules, reference.rules)
+			}
+			s.reset()
+			if err := s.finishFirewall(t.Context()); err != nil || len(s.changesOfUfw()) > 0 {
+				t.Errorf("%s, %d, again: %v, ran %q", name, at, err, s.changesOfUfw())
+			}
+		}
+	}
+
+	// It cannot be finished any more, because SSH has another port. Then the rules that the files have count.
+	s := newFirewall(t)
+	req := s.sshFor(home)
+	s.mustDo(s.noteFirewallCut(firewallCut{SSH: &req}))
+	s.sshPorts += "listenaddress 0.0.0.0:2222\n"
+	s.reset()
+	if err := s.finishFirewall(t.Context()); err != nil || !slices.Equal(s.changesOfUfw(), []string{"reload"}) || s.present().Unfinished || !slices.Equal(s.rules, setupRules) {
+		t.Errorf("%v, ran %q", err, s.changesOfUfw())
+	}
+	// A note of an earlier version, which had nothing in it.
+	s.mustDo(s.mark(firewallMarker, markApply))
+	s.reset()
+	if err := s.finishFirewall(t.Context()); err != nil || !slices.Equal(s.changesOfUfw(), []string{"reload"}) || s.present().Unfinished {
+		t.Errorf("%v, ran %q", err, s.changesOfUfw())
+	}
+}
+
+// Somebody has read that it has failed. It must not come by itself later.
+func TestAChangeOfTheFirewallThatHasFailedIsNotRepeated(t *testing.T) {
+	s := newFirewall(t)
+	s.cutAt = 1
+	if _, err := s.applyRules(rule(t, "3000", "tcp", "", "")); err == nil || !s.present().Unfinished {
+		t.Errorf("%v", err)
+	}
+	if err := s.finishFirewall(t.Context()); err != nil || len(s.added()) > 0 || s.present().Unfinished {
+		t.Errorf("%v, %q", err, s.added())
+	}
+}
+
+// ufw turns the firewall off to load its rules, and was ended there.
+func TestTheFirewallComesBackAfterAReloadThatWasCutOff(t *testing.T) {
+	s := newFirewall(t)
+	ufw := s.server.ufw
+	s.server.ufw = func(args []string) (sysrun.Result, error) {
+		if strings.Join(args, " ") == "--force enable" {
+			s.active = true
+			return sysrun.Result{}, nil
+		}
+		return ufw(args)
+	}
+	s.mustDo(s.mark(firewallReload, markApply))
+	s.active = false
+	if !s.present().Unfinished {
+		t.Error("the status does not say it")
+	}
+	if err := s.finishFirewall(t.Context()); err != nil || !s.active || s.present().Unfinished {
+		t.Errorf("%v, active: %v", err, s.active)
+	}
+	// Whoever has turned it off himself, finds it off.
+	s.active = false
+	if err := s.finishFirewall(t.Context()); err != nil || s.active {
+		t.Errorf("%v, active: %v", err, s.active)
+	}
+	s.mustDo(s.noteFirewallCut(firewallCut{}))
+	if err := s.finishFirewall(t.Context()); err != nil || s.active {
+		t.Errorf("%v, active: %v", err, s.active)
+	}
+}
+
+// What the kernel lacks at another port is no reason to keep one open.
+func TestAPortIsClosedAlthoughTheKernelLacksAnotherRule(t *testing.T) {
+	s := newFirewall(t)
+	other := rule(t, "4000", "tcp", "", "")
+	if _, err := s.applyRules(rule(t, "3000", "tcp", "", ""), other); err != nil {
+		t.Fatal(err)
+	}
+	s.unloaded, s.broken = map[string]bool{"ufw allow 4000/tcp": true}, true
+	if _, err := s.applyRules(rule(t, "3000", "tcp", home, ""), other); err == nil || !strings.Contains(err.Error(), "port 4000/tcp") {
+		t.Errorf("%v", err)
+	}
+	s.unloaded, s.broken = nil, false
+	if log, err := s.applyRules(rule(t, "3000", "tcp", phone, ""), other); err != nil || strings.Contains(log, "can still be reached") { // only by whom the list has
+		t.Errorf("%v\n%s", err, log)
+	}
+	if _, err := s.applyRules(rule(t, "3000", "tcp", home, ""), other); err != nil {
+		t.Error(err)
+	}
+	s.wantAdded("closed", "allow 4000/tcp comment 'simple-panel rule'", "allow from 192.0.2.7 to any port 3000 proto tcp comment 'simple-panel rule'")
 }
 
 // If the agent is killed at any moment, whoever is in the list gets in, and the same change once more finishes it.
@@ -279,7 +484,7 @@ func TestRandomChangesOfSSHDoWhatThePlanSays(t *testing.T) {
 		have := map[string]bool{}
 		for range random.IntN(6) {
 			about := one("22/tcp", "22/tcp", "2222/tcp", "22", "OpenSSH", "22,2222/tcp", "20:25/tcp", "from 192.0.2.7 to any port 22 proto tcp", "from 192.0.2.0/24 to any port 22 proto tcp",
-				"from 192.0.2.7 to any port 2222 proto tcp", "from 192.0.2.7 to any app OpenSSH", "from 10.0.0.0/8", "in on wg0", "3000/tcp")
+				"from 192.0.2.7 to any port 2222 proto tcp", "from 192.0.2.7 to any app OpenSSH", "from 10.0.0.0/8", "in on wg0", "in on eth0 to any port 22", "3000/tcp", "2200/tcp")
 			if !s.noIPv6 && random.IntN(4) == 0 {
 				about = "from 2001:db8:1:2::/64 to any port 22 proto tcp"
 			}
@@ -288,7 +493,13 @@ func TestRandomChangesOfSSHDoWhatThePlanSays(t *testing.T) {
 			}
 			have[about] = true
 			line := one("allow", "allow", "allow", "limit", "deny") + one("", "", " log") + " " + about + one("", " comment 'mine'", " comment 'simple-panel: SSH'", " comment 'simple-panel: SSH'")
-			if strings.HasPrefix(about, "in on") || strings.HasPrefix(about, "from 10.") || about == "3000/tcp" {
+			if about == "2200/tcp" { // SSH has left it
+				line = "allow 2200/tcp comment 'simple-panel: SSH'"
+			}
+			if about == "in on eth0 to any port 22" {
+				line = one("allow", "deny") + " " + about
+			}
+			if about == "in on wg0" || strings.HasPrefix(about, "from 10.") || about == "3000/tcp" {
 				line = "allow " + about
 			}
 			s.rules = append(s.rules, line)
@@ -337,8 +548,16 @@ func TestRandomChangesOfSSHDoWhatThePlanSays(t *testing.T) {
 					t.Errorf("port %s, from %s: %03b was said, and it is %03b", port.Port, span.First, span.Before, span.After)
 				}
 			}
-			if !plan.Opens && !cut && reach.Looser(plan.Before, now, port) {
-				t.Errorf("port %s is open to more than before, and the plan does not say it", port.Port)
+			for _, span := range reach.Compare(plan.Before, now, port) {
+				listed := len(req.From) == 0 || slices.ContainsFunc(req.From, func(network netip.Prefix) bool { return network.Contains(span.First) })
+				if listed && err == nil && span.Before&reach.Out == 0 && span.After&reach.Out != 0 {
+					t.Errorf("port %s: %s is in the list and may not get in any more", port.Port, span.First)
+				}
+			}
+			for _, span := range reach.Compare(plan.Before, now, port) {
+				if span.Before == reach.Out && span.After != reach.Out && !plan.Opens {
+					t.Errorf("port %s is open to %s, who did not get in, and the plan does not say it", port.Port, span.First)
+				}
 			}
 		}
 		for _, r := range rules {

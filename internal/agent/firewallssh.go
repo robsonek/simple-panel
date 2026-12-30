@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/firewall"
@@ -37,6 +36,8 @@ func (a *Agent) planSSH(ctx context.Context, req api.FirewallSSH) (sshChange, er
 		return sshChange{}, err
 	}
 	others, ssh := divideRules(present, fixed)
+	ports := reach.SSHPorts(api.FirewallStatus{Fixed: fixed})
+	others = slices.DeleteFunc(others, func(r firewall.Rule) bool { return reach.OnlySSH(r.FirewallEntry, ports) }) // they are in ssh
 	state := api.FirewallStatus{Installed: true, Active: active, Incoming: incoming, IPv6: present.IPv6, Fixed: fixed, Rules: entriesOf(others), SSH: entriesOf(ssh)}
 	return sshChange{reach.PlanSSH(state, req.From), append(others, ssh...), fixed}, nil
 }
@@ -91,14 +92,14 @@ func (c sshChange) steps() (steps, back []firewallStep) {
 	}
 	for _, r := range c.plan.Adds {
 		args, name := ufwArgs(r.Action, log, r.FirewallRule, r.Kind, sshRule), describeRule(r.FirewallRule)
-		steps = append(steps, firewallStep{args, "Opening port " + name})
-		back = append(back, firewallStep{append([]string{"delete"}, args...), "Closing port " + name + " again"})
+		steps = append(steps, firewallStep{args: args, progress: "Opening port " + name})
+		back = append(back, firewallStep{args: append([]string{"delete"}, args...), progress: "Closing port " + name + " again"})
 	}
 	for _, i := range c.plan.Goes {
-		back = append(back, firewallStep{wordsOf(c.before[i], true), "Adding the rule again: " + c.before[i].Text})
+		back = append(back, firewallStep{args: wordsOf(c.before[i], true), progress: "Adding the rule again: " + c.before[i].Text})
 	}
 	for _, i := range slices.Backward(c.plan.Goes) {
-		steps = append(steps, firewallStep{append([]string{"delete"}, wordsOf(c.before[i], false)...), "Deleting the rule " + c.before[i].Text})
+		steps = append(steps, firewallStep{args: append([]string{"delete"}, wordsOf(c.before[i], false)...), progress: "Deleting the rule " + c.before[i].Text})
 	}
 	return steps, back
 }
@@ -136,6 +137,10 @@ func (c sshChange) about() (rules []api.FirewallRule) {
 		rules = append(rules, r.FirewallRule)
 	}
 	for _, i := range c.plan.Goes {
+		if c.before[i].Left {
+			rules = append(rules, *c.before[i].Rule)
+			continue
+		}
 		for _, port := range c.ports() {
 			port.From = c.before[i].Match.From
 			if c.before[i].Covers(port) {
@@ -158,17 +163,32 @@ func (a *Agent) firewallSSH(ctx context.Context, req api.FirewallSSH, p rpc.Prog
 	if err := change.refused(req); err != nil {
 		return struct{}{}, err
 	}
-	interrupted, err := a.unfinished(firewallMarker)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return struct{}{}, err
 	}
+	ctx = context.WithoutCancel(ctx) // from here on it goes on to the end
+	a.changingFirewall.Store(true)
+	defer a.changingFirewall.Store(false)
 	steps, back := change.steps()
 	about := change.about()
 	var failed error // and everything is as before
-	err = a.once(firewallMarker, len(steps) > 0, func() error {
-		failed = a.changeSSHRules(ctx, req, steps, about, interrupted != "", p)
+	note := func(cut *firewallCut, ends bool) {
+		if cut.SSH = &req; ends {
+			cut.SSH = nil
+		}
+	}
+	err = a.onceFirewall(len(steps) > 0, note, func(interrupted bool) error {
+		failed = a.changeSSHRules(ctx, req, steps, about, interrupted, p)
 		if failed == nil {
 			return nil
+		}
+		// Nobody makes a change that has failed again by itself, also not if this is cut off.
+		cut, _, err := a.readFirewallCut()
+		if cut.SSH = nil; err == nil {
+			err = a.noteFirewallCut(cut)
+		}
+		if err != nil {
+			slog.Error("the note about a change of the firewall stays", "error", err)
 		}
 		p("This has failed, so SSH gets the rules from before again")
 		if err := a.takeBackSSH(ctx, change, req, back, about, p); err != nil {
@@ -206,9 +226,6 @@ func (a *Agent) changeSSHRules(ctx context.Context, req api.FirewallSSH, steps [
 // and one to delete that is not. It fails unless the same ones reach SSH as before for certain. A rule that comes back is the last
 // one, which can make a difference if another one closes something.
 func (a *Agent) takeBackSSH(ctx context.Context, change sshChange, req api.FirewallSSH, back []firewallStep, about []api.FirewallRule, p rpc.Progress) error {
-	// The end of ctx may be the reason for the failure.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
-	defer cancel()
 	var opens, deletes []firewallStep
 	for _, step := range back {
 		if step.deletes() {

@@ -1,6 +1,12 @@
 package firewall
 
-import "testing"
+import (
+	"net/netip"
+	"testing"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+)
 
 func TestKernelOpens(t *testing.T) {
 	const chain = "-N ufw-user-input\n-A ufw-user-input "
@@ -24,5 +30,28 @@ func TestKernelOpens(t *testing.T) {
 				t.Errorf("%s: %v for everybody %v", rule, got, everybody)
 			}
 		}
+	}
+}
+
+// A rule for several ports is one line in the kernel. It stands for none of its ports alone, but if it is still there after it was
+// deleted, the port is still open.
+func TestKernelHasARuleForSeveralPorts(t *testing.T) {
+	const line = "-A ufw-user-input -p tcp -m multiport --dports 22,2222 -j ACCEPT\n"
+	port, err := ident.ParsePort("2222")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := api.FirewallRule{Port: port, Proto: "tcp"}
+	if kernelHas(line, r, false) || !kernelHas(line, r, true) || !kernelHas("-A ufw-user-input -p tcp -m tcp --dport 2222 -j ACCEPT\n", r, false) {
+		t.Error("it does not tell them apart")
+	}
+	network := netip.MustParsePrefix("192.0.2.0/24")
+	if r.From = &network; kernelHas(line, r, true) {
+		t.Error("a rule for everybody is taken for one of some")
+	}
+	r.From = nil
+	kernel := Kernel{map[string]string{"IPv4": line}}
+	if kernel.Agrees(Rules{}, r) {
+		t.Error("the files do not have it any more, and the kernel does")
 	}
 }

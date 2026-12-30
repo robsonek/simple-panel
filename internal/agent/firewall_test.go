@@ -862,10 +862,14 @@ func TestFirewallChangesAreNotCutOff(t *testing.T) {
 			t.Errorf("ufw %q can be ended", c.Args)
 		}
 	}
-	if _, err := s.applyFirewall(ctx, api.FirewallApply{Rules: []api.FirewallRule{rule(t, "3000", "tcp", "", "")}, Remove: []api.FirewallRule{}}, func(string) {}); err == nil {
-		t.Error("the job has not noticed that it was given up")
+	if _, err := s.applyFirewall(ctx, api.FirewallApply{Rules: []api.FirewallRule{rule(t, "3000", "tcp", "", ""), rule(t, "3001", "tcp", "", "")}, Remove: []api.FirewallRule{}}, func(string) {}); err != nil {
+		t.Error(err)
 	}
-	s.wantAdded("a change that nobody waits for", "allow 3000/tcp comment 'simple-panel rule'")
+	s.wantAdded("a change that nobody waits for", "allow 3000/tcp comment 'simple-panel rule'", "allow 3001/tcp comment 'simple-panel rule'")
+	// Nobody waits any more before it begins.
+	if _, err := s.applyFirewall(ctx, api.FirewallApply{Remove: []api.FirewallRule{rule(t, "3000", "tcp", "", "")}}, func(string) {}); err == nil || len(s.added()) != 2 {
+		t.Errorf("%v, %q", err, s.added())
+	}
 }
 
 // SSH has moved to 2222, and the setup has not run since.
@@ -999,7 +1003,7 @@ func TestFirewallStatus(t *testing.T) {
 	}
 }
 
-// The rules of the setup for SSH are told apart from all others, and only for its present ports.
+// The rules about SSH alone are told apart from all others, whoever has made them, and only for its present ports.
 func TestTheStatusHasTheRulesOfSSH(t *testing.T) {
 	s := newFirewall(t)
 	s.rules = append(s.rules, "allow from 192.0.2.7 to any port 22 proto tcp comment 'simple-panel: SSH'", "allow 22", "allow 2222/tcp comment 'simple-panel: SSH'")
@@ -1011,7 +1015,7 @@ func TestTheStatusHasTheRulesOfSSH(t *testing.T) {
 	for _, e := range status.Rules {
 		others = append(others, e.Text)
 	}
-	if want := []string{"ufw allow 22/tcp", "ufw allow from 192.0.2.7 to any port 22 proto tcp"}; !slices.Equal(ssh, want) {
+	if want := []string{"ufw allow 22/tcp", "ufw allow from 192.0.2.7 to any port 22 proto tcp", "ufw allow 22"}; !slices.Equal(ssh, want) {
 		t.Errorf("%q, want %q", ssh, want)
 	}
 	if want := []string{"ufw allow 22", "ufw allow 2222/tcp"}; !slices.Equal(others, want) {

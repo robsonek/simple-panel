@@ -802,7 +802,7 @@ func newFirewallView(state api.FirewallStatus, problem error, list store.Firewal
 		view.Containers = texts.Of("firewall.doubt_containers", "ports", containers)
 	}
 	doubt(view.Pending != nil, texts.Of("firewall.doubt_waits"))
-	doubt(view.Failed != nil, texts.Of("firewall.doubt_failed"))
+	doubt(view.Failed != nil || state.Unfinished, texts.Of("firewall.doubt_failed"))
 	doubt(unusual > 0, texts.Of("firewall.doubt_ports", "n", unusual, "ports", "#own-title"))
 	doubt(len(view.Extra) > 0, texts.Of("firewall.doubt_extra", "n", len(view.Extra), "extra", "#extra-title"))
 	doubt(isFirewallOn(state) && len(state.Fixed) == 0, texts.Of("firewall.doubt_no_fixed"))

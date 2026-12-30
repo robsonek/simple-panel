@@ -121,6 +121,9 @@ type Agent struct {
 
 	launched time.Time // when this process has begun
 
+	// An operation changes the rules of the firewall just now, or finishes what was cut off, see isFirewallCut.
+	changingFirewall, finishingFirewall atomic.Bool
+
 	packages packageManager
 	updates  pendingUpdates
 	nginx    nginxAnswer

@@ -50,11 +50,12 @@ func firewallDoubts(t *testing.T) map[reflect.Type]map[string]map[string]func(*f
 				"State Lets in everything Your ports":                                                      func(p *firewallPanel) { p.state.Incoming = "allow" },
 				"State Not certain It is not certain what it does with connections that no rule is about.": func(p *firewallPanel) { p.state.Incoming = "" },
 			},
-			"IPv6":     nil, // without it fewer get in, see TestWithoutAFirewallNoPortSeemsClosed
-			"Fixed":    nil, // see FixedPort
-			"Rules":    {"2 of your ports are not as usual.": func(p *firewallPanel) { p.state.Rules = nil }},
-			"Services": nil, // see Service
-			"SSH":      nil, // Fixed says what these come to
+			"IPv6":       nil, // without it fewer get in, see TestWithoutAFirewallNoPortSeemsClosed
+			"Fixed":      nil, // see FixedPort
+			"Rules":      {"2 of your ports are not as usual.": func(p *firewallPanel) { p.state.Rules = nil }},
+			"Services":   nil, // see Service
+			"SSH":        nil, // Fixed says what these come to
+			"Unfinished": {"The last change failed or was interrupted.": func(p *firewallPanel) { p.state.Unfinished = true }},
 		},
 		reflect.TypeFor[api.FixedPort](): {
 			"Port": nil, "Proto": nil, "Purpose": nil,
@@ -71,6 +72,7 @@ func firewallDoubts(t *testing.T) map[reflect.Type]map[string]map[string]func(*f
 				"1 rule that the panel has not made lets somebody in.": another("ufw allow 5432/tcp", false),
 				"1 rule of the panel is not in your list .":            another("ufw allow 5432/tcp", true),
 			},
+			"Setup":   nil, // see FirewallStatus.SSH
 			"Left":    {"An old port of SSH is still open.": func(p *firewallPanel) { another("ufw allow 23/tcp", false)(p); p.state.Rules[2].Left = true }},
 			"Action":  {"3000/tcp Closed Everybody on the internet": rule(func(e *api.FirewallEntry) { e.Action = "deny" })},
 			"Match":   {"ufw allow 6000:6100/tcp Open Everybody on the internet": another("ufw allow 6000:6100/tcp", false)},

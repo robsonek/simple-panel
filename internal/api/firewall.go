@@ -137,9 +137,14 @@ type FirewallStatus struct {
 	Fixed     []FixedPort
 	Rules     []FirewallEntry // all others, in their order
 
-	// SSH are the rules of the setup for the present ports of SSH, which are not among Rules.
-	SSH      []FirewallEntry
-	Services []Service
+	// SSH are the rules that are about nothing but the present ports of SSH. Those that neither the setup nor OpFirewallSSH has
+	// made are among Rules as well.
+	SSH []FirewallEntry
+
+	// Unfinished: a change was cut off or has failed, so the kernel may have other rules than these, or more may get in than
+	// somebody wanted. The agent puts it right when it starts.
+	Unfinished bool
+	Services   []Service
 }
 
 // FixedPort is a port that the setup opens and the panel does not touch.
@@ -160,7 +165,8 @@ func (f FixedPort) Is(r FirewallRule) bool { return f.Port == r.Port.String() &&
 type FirewallEntry struct {
 	Text   string // as ufw writes it, without the comment
 	Own    bool   // made by OpFirewallApply
-	Left   bool   // made by the setup for a port that SSH has left; the next setup removes it
+	Setup  bool   // made by the setup for a port of SSH, or by OpFirewallSSH
+	Left   bool   // the same, for a port that SSH has left; the next setup removes it
 	Action string // "allow", "limit", "deny" or "reject"
 
 	// Match is about which connections to this server the rule is, exactly. It is nil

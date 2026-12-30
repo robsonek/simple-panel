@@ -24,7 +24,7 @@ type SSHPlan struct {
 	Opens bool // somebody may get in more freely than now, or would once a rule about more than SSH is gone
 
 	// Wide is a rule that is not only about SSH, and lets in everybody whatever this does. Closing is one that keeps out some
-	// whom this is to let in. With either, nothing can be done.
+	// whom this is to let in, or may do that although they get in now. With either, nothing can be done.
 	Wide, Closing string
 }
 
@@ -37,10 +37,15 @@ type SSHRule struct {
 	Kind string
 }
 
-// WithSSH returns a state in which the rules of SSH are among all others. So they count where they stand, unlike in the state as
+// WithSSH returns a state in which the rules of SSH are among all others, each once. So they count where they stand, unlike in the state as
 // the agent tells it, which only says of a port of the server itself whether it is open.
 func WithSSH(state api.FirewallStatus) api.FirewallStatus {
-	state.Rules, state.SSH = slices.Concat(state.Rules, state.SSH), nil
+	others := slices.DeleteFunc(slices.Clone(state.Rules), func(e api.FirewallEntry) bool {
+		return slices.ContainsFunc(state.SSH, func(there api.FirewallEntry) bool {
+			return there.Text == e.Text && there.IPv4 == e.IPv4 && there.IPv6 == e.IPv6
+		})
+	})
+	state.Rules, state.SSH = slices.Concat(others, state.SSH), nil
 	state.Fixed = slices.DeleteFunc(slices.Clone(state.Fixed), isSSH)
 	return state
 }
@@ -65,7 +70,11 @@ func PlanSSH(state api.FirewallStatus, from []netip.Prefix) SSHPlan {
 	plan.After.Rules = nil
 	action := ""
 	for i, e := range plan.Before.Rules {
-		if !opensOnly(e, ports) {
+		if e.Left && e.Opens() { // or its address would come back when SSH moves on, see SSHList
+			plan.Goes = append(plan.Goes, i)
+			continue
+		}
+		if !OnlySSH(e, ports) {
 			plan.After.Rules = append(plan.After.Rules, e)
 			continue
 		}
@@ -77,7 +86,7 @@ func PlanSSH(state api.FirewallStatus, from []netip.Prefix) SSHPlan {
 			continue
 		}
 		plan.Goes = append(plan.Goes, i)
-		if i < len(state.Rules) && !e.Own && !slices.Contains(plan.Others, e.Text) {
+		if !e.Own && !e.Setup && !slices.Contains(plan.Others, e.Text) {
 			plan.Others = append(plan.Others, e.Text)
 		}
 	}
@@ -112,13 +121,16 @@ func PlanSSH(state api.FirewallStatus, from []netip.Prefix) SSHPlan {
 				added.Kind = api.AddressKind(missing[0])
 			}
 			plan.Adds = append(plan.Adds, added)
-			addLast(&plan.After, api.FirewallEntry{Action: added.Action, Rule: &r}, missing)
+			addLast(&plan.After, api.FirewallEntry{Setup: true, Action: added.Action, Rule: &r}, missing)
 		}
+	}
+	if plan.Closing = shutOut(plan, ports, from); plan.Closing != "" {
+		return plan
 	}
 	for _, port := range ports {
 		// What lets somebody in only as long as a rule about more is there would stay without it.
 		alone := func(state api.FirewallStatus) api.FirewallStatus {
-			state.Rules = slices.DeleteFunc(slices.Clone(state.Rules), func(e api.FirewallEntry) bool { return e.Opens() && !opensOnly(e, ports) })
+			state.Rules = slices.DeleteFunc(slices.Clone(state.Rules), func(e api.FirewallEntry) bool { return e.Opens() && !OnlySSH(e, ports) })
 			return state
 		}
 		plan.Opens = plan.Opens || Looser(plan.Before, plan.After, port) || Looser(alone(plan.Before), alone(plan.After), port)
@@ -129,8 +141,9 @@ func PlanSSH(state api.FirewallStatus, from []netip.Prefix) SSHPlan {
 	return plan
 }
 
-// opensOnly reports whether a rule lets somebody in at ports of SSH and nowhere else.
-func opensOnly(e api.FirewallEntry, ports []api.FirewallRule) bool {
+// OnlySSH reports whether a rule lets somebody in at these ports and nowhere else. The setup, the agent and the panel all take just
+// these for the ones that say who reaches SSH, whoever has made them.
+func OnlySSH(e api.FirewallEntry, ports []api.FirewallRule) bool {
 	if !e.Opens() || e.Match == nil || len(e.Match.Ports) == 0 || e.Match.Proto != "" && e.Match.Proto != "tcp" {
 		return false
 	}
@@ -142,6 +155,42 @@ func opensOnly(e api.FirewallEntry, ports []api.FirewallRule) bool {
 		}
 	}
 	return true
+}
+
+// SSHList returns the rules that let only some addresses reach SSH at these ports, one for each address. If one of them is for
+// everybody, or there are none, it returns nothing.
+func SSHList(rules []api.FirewallEntry, ports []api.FirewallRule) (list []api.FirewallEntry) {
+	for _, e := range rules {
+		if !OnlySSH(e, ports) {
+			continue
+		}
+		if e.Match.From == nil {
+			return nil
+		}
+		if !slices.ContainsFunc(list, func(other api.FirewallEntry) bool { return *other.Match.From == *e.Match.From }) {
+			list = append(list, e)
+		}
+	}
+	return list
+}
+
+// shutOut returns a rule that may keep out somebody whom this is to let in and who gets in for certain now, or "". A new rule is
+// the last one, so another one that has no effect now, such as for an interface, can come before it.
+//
+// It counts what the rules say, also while the firewall is off.
+func shutOut(plan SSHPlan, ports []api.FirewallRule, from []netip.Prefix) string {
+	for _, state := range []*api.FirewallStatus{&plan.Before, &plan.After} {
+		state.Active, state.Incoming = true, "deny"
+	}
+	for _, port := range ports {
+		for _, span := range Compare(plan.Before, plan.After, port) {
+			listed := len(from) == 0 || slices.ContainsFunc(from, func(network netip.Prefix) bool { return network.Contains(span.First) })
+			if listed && span.Before&Out == 0 && span.After&Out != 0 && len(span.Against) > 0 {
+				return plan.After.Rules[span.Against[0]].Text
+			}
+		}
+	}
+	return ""
 }
 
 // isWanted reports whether a rule for these is one of those that somebody has chosen.
@@ -161,7 +210,7 @@ func kindsOf(state api.FirewallStatus, r api.FirewallRule) []bool {
 func lacks(state api.FirewallStatus, r api.FirewallRule, ports []api.FirewallRule) []bool {
 	return slices.DeleteFunc(kindsOf(state, r), func(ipv6 bool) bool {
 		return slices.ContainsFunc(state.Rules, func(e api.FirewallEntry) bool {
-			if !opensOnly(e, ports) || e.In(ipv6) == 0 || !e.Covers(r) {
+			if !OnlySSH(e, ports) || e.In(ipv6) == 0 || !e.Covers(r) {
 				return false
 			}
 			return r.From == nil && e.Match.From == nil || r.From != nil && e.Match.From != nil && *r.From == *e.Match.From
@@ -176,7 +225,7 @@ func wideRule(state api.FirewallStatus, port api.FirewallRule, from []netip.Pref
 			continue
 		}
 		for _, i := range span.By {
-			if e := state.Rules[i]; e.Match != nil && e.Match.From == nil && !opensOnly(e, ports) {
+			if e := state.Rules[i]; e.Match != nil && e.Match.From == nil && !OnlySSH(e, ports) {
 				return e.Text
 			}
 		}

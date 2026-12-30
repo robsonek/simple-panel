@@ -319,52 +319,6 @@ func (a Access) MayClose() string {
 	return ""
 }
 
-// SSHList returns the rules with SSHComment, one for each address, if they let only some reach SSH. If one of them is for
-// everybody, or there are none, it returns nothing.
-func (rules Rules) SSHList() (list []Rule) {
-	for _, r := range rules.All {
-		if r.Comment != SSHComment || !r.Opens() || r.Rule == nil || r.Rule.Proto != "tcp" {
-			continue
-		}
-		if r.Rule.From == nil {
-			return nil
-		}
-		if !slices.ContainsFunc(list, func(other Rule) bool { return *other.Rule.From == *r.Rule.From }) {
-			list = append(list, r)
-		}
-	}
-	return list
-}
-
-// SSHLimit is Limit for a port of SSH. If all rules about it have SSHComment, it names the addresses and not the rules.
-func (rules Rules) SSHLimit(port int) string {
-	access := rules.SSH(port)
-	limit := access.Limit("SSH", strconv.Itoa(port)+"/tcp")
-	var from []string
-	for _, r := range access.Rules {
-		if !slices.ContainsFunc(rules.All, func(made Rule) bool {
-			return made.Text == r.Text && made.Comment == SSHComment && made.Opens() && made.Rule != nil && made.Rule.From != nil
-		}) {
-			return limit
-		}
-		if address := addressOf(r.From); !slices.Contains(from, address) {
-			from = append(from, address)
-		}
-	}
-	if limit == "" {
-		return ""
-	}
-	return fmt.Sprintf("Only these addresses can reach SSH at port %d: %s", port, strings.Join(from, ", "))
-}
-
-// addressOf writes a network as ufw does: a single address without its length.
-func addressOf(network netip.Prefix) string {
-	if network.IsSingleIP() {
-		return network.Addr().String()
-	}
-	return network.String()
-}
-
 // hasPort reports whether a list such as "80,443,3000:3010" has a port.
 func hasPort(list string, port int) bool {
 	for part := range strings.SplitSeq(list, ",") {

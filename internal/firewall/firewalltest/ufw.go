@@ -86,6 +86,11 @@ func (u *Ufw) Change(args ...string) (found bool) {
 			what = append(slices.Clone(what[:i]), "from", sender, "to", "any", "port", port, "proto", proto)
 		}
 	}
+	if from >= 0 && i < 0 { // the same without a protocol: "from ::/0 to any app OpenSSH"
+		if all := map[string]string{"0.0.0.0/0": "4", "::/0": "6"}[what[from+1]]; all != "" {
+			families, what = all, append(slices.Clone(what[:from]), what[len(what)-1])
+		}
+	}
 	text := "ufw " + strings.Join(what, " ")
 	line := join(text, comment)
 	_, whole := Tuple(text)
@@ -242,7 +247,9 @@ func (u *Ufw) Kernel(ipv6 bool, without map[string]bool) string {
 			if f[4] != "any" {
 				line += " --sport " + f[4]
 			}
-			if f[2] != "any" {
+			if strings.ContainsAny(f[2], ",:") {
+				line += " -m multiport --dports " + f[2]
+			} else if f[2] != "any" {
 				line += " --dport " + f[2]
 			}
 			fmt.Fprintf(&b, "%s -j %s\n", line, map[string]string{"allow": "ACCEPT", "limit": strings.Split(chain, "-")[0] + "-user-limit-accept", "deny": "DROP", "reject": "REJECT"}[action])

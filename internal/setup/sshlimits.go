@@ -12,7 +12,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/firewall"
+	"github.com/robsonek/simple-panel/internal/firewall/reach"
 	"github.com/robsonek/simple-panel/internal/sshd"
 )
 
@@ -29,11 +31,34 @@ func (s *Setup) sshLimits(ctx context.Context) (string, error) {
 	}
 	var found []string
 	for _, port := range ports {
-		if limit := present.SSHLimit(port); limit != "" {
+		if limit := sshLimit(present, port); limit != "" {
 			found = append(found, limit)
 		}
 	}
 	return strings.Join(found, ". "), nil
+}
+
+// sshLimit describes a port of SSH that the firewall only opens for some, or returns "". If somebody has chosen them in the panel, and
+// nothing else is about this port, it names the addresses and not the rules.
+func sshLimit(present firewall.Rules, port int) string {
+	name := fmt.Sprintf("%d/tcp", port)
+	access := present.SSH(port)
+	limit := access.Limit("SSH", name)
+	made := slices.ContainsFunc(present.All, func(r firewall.Rule) bool { return r.Comment == firewall.SSHComment })
+	if limit == "" || !made {
+		return limit
+	}
+	var from []string
+	for _, r := range access.Rules {
+		i := slices.IndexFunc(present.All, func(there firewall.Rule) bool { return there.Text == r.Text })
+		if i < 0 || !reach.OnlySSH(present.All[i].FirewallEntry, []api.FirewallRule{sshRule(name)}) {
+			return limit
+		}
+		if address := addressOf(r.From); !slices.Contains(from, address) {
+			from = append(from, address)
+		}
+	}
+	return fmt.Sprintf("Only these addresses can reach SSH at port %d: %s", port, strings.Join(from, ", "))
 }
 
 // nameSSHDoubts tells at the end of the first setup which rules may close SSH although another one

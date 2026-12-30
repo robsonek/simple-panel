@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -70,7 +71,8 @@ func (k Kernel) Agrees(present Rules, r api.FirewallRule) bool {
 				maybe = true // it can look the same in the kernel, such as "allow 22" for 22/tcp
 			}
 		}
-		if inKernel := kernelHas(k.rules[api.AddressKind(ipv6)], r); inFiles && !inKernel || inKernel && !inFiles && !maybe {
+		rules := k.rules[api.AddressKind(ipv6)]
+		if inFiles && !kernelHas(rules, r, false) || !inFiles && !maybe && kernelHas(rules, r, true) {
 			return false
 		}
 	}
@@ -78,8 +80,9 @@ func (k Kernel) Agrees(present Rules, r api.FirewallRule) bool {
 }
 
 // kernelHas reports whether rules, as "iptables -S" prints them, have one that lets in
-// exactly those that r is about.
-func kernelHas(rules string, r api.FirewallRule) bool {
+// exactly those that r is about, or with more them at other ports as well.
+func kernelHas(rules string, r api.FirewallRule, more bool) bool {
+	number, _ := strconv.Atoi(r.Port.String()) // it is one
 	for line := range strings.Lines(rules) {
 		words := strings.Fields(line)
 		after := func(option string) string {
@@ -88,7 +91,10 @@ func kernelHas(rules string, r api.FirewallRule) bool {
 			}
 			return ""
 		}
-		if !kernelAccepts.MatchString(strings.TrimSpace(line)) || after("-p") != r.Proto || after("--dport") != r.Port.String() || after("-d")+after("-i")+after("--sport") != "" {
+		if ports := kernelPorts.FindStringSubmatch(line); ports == nil || ports[1] != r.Port.String() && !(more && hasPort(ports[1], number)) {
+			continue
+		}
+		if !kernelAccepts.MatchString(strings.TrimSpace(line)) || after("-p") != r.Proto || after("-d")+after("-i")+after("--sport") != "" {
 			continue
 		}
 		from, err := netip.ParsePrefix(after("-s"))

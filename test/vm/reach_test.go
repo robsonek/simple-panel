@@ -70,7 +70,9 @@ func TestSetupWhoReachesSSH(t *testing.T) {
 	route := strings.Fields(output(t, "/usr/sbin/ip", "-4", "route", "show", "default"))
 	card := route[slices.Index(route, "dev")+1]
 	ufw("allow", "in", "on", card)
-	ufw("allow", "OpenSSH") // the owner has made this before the panel came
+	ufw("allow", "OpenSSH") // the owner has made these before the panel came
+	const admin5 = "allow from 198.18.0.5 to any port 22"
+	ufw(strings.Fields(admin5)...)
 	mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
 
 	const stranger, v6 = 3, "fd00:5::2"
@@ -96,6 +98,9 @@ func TestSetupWhoReachesSSH(t *testing.T) {
 		}
 	}
 	check("before", 22, true)
+	if admin5 != "allow from "+admin+" to any port 22" {
+		t.Fatal("the rule of the owner is for somebody else")
+	}
 	open, err := dialOutside(t.Context(), clientIP(stranger), "tcp", net.JoinHostPort(serverIP, "22"))
 	if err != nil {
 		t.Fatal(err)
@@ -135,7 +140,11 @@ func TestSetupWhoReachesSSH(t *testing.T) {
 	}
 
 	// Neither the setup nor "ssh confirm" opens it again, and neither has anything against it.
+	// The one of the owner for an address of the list stays, and is a part of it.
 	limited := added()
+	if !strings.Contains(limited, "ufw "+admin5+"\n") {
+		t.Errorf("rules:\n%s", limited)
+	}
 	if text, err := ssh(t, admin, "admin@"+serverIP, proof{key: key}, "sudo simple-panel ssh confirm"); err != nil || !strings.Contains(text, "Done.") {
 		t.Errorf("ssh confirm: %v\n%s", err, text)
 	}
@@ -157,6 +166,9 @@ func TestSetupWhoReachesSSH(t *testing.T) {
 	output(t, "/usr/bin/systemctl", "reload", "ssh")
 	mustRun(t, "setup", "--non-interactive")
 	check("another port", 2222, false)
+	if !reaches(admin, serverIP, 2222) {
+		t.Errorf("whom the rule of the owner lets in does not reach the other port:\n%s", added())
+	}
 	check("the first port", 22, false)
 	if err := change(api.FirewallSSH{From: some, Ports: []string{"22"}}); err == nil || !strings.Contains(err.Error(), "SSH uses port 22 and 2222 now") {
 		t.Errorf("a question about one port: %v", err)
@@ -174,7 +186,7 @@ func TestSetupWhoReachesSSH(t *testing.T) {
 	if err := change(api.FirewallSSH{Everybody: true, Ports: []string{"22"}}); err == nil || added() != limited {
 		t.Errorf("opened without a word: %v", err)
 	}
-	everybody := api.FirewallSSH{Everybody: true, Ports: []string{"22"}, Opens: true}
+	everybody := api.FirewallSSH{Everybody: true, Ports: []string{"22"}, Others: []string{"ufw " + admin5}, Opens: true}
 	if err := change(everybody); err != nil {
 		t.Fatal(err)
 	}
@@ -197,6 +209,14 @@ func TestSetupWhoReachesSSH(t *testing.T) {
 		waitActive(t, agentUnit)
 		if !reaches(probe, serverIP, 22) || !reaches(v6, serverIPv6, 22) {
 			t.Errorf("killed after %v: somebody of the list does not get in\n%s", delay, added())
+		}
+		// The agent finishes by itself what it had begun. If it was killed before that, somebody has to ask again.
+		deadline := time.Now().Add(time.Minute)
+		for firewallState(t).Unfinished && time.Now().Before(deadline) {
+			time.Sleep(200 * time.Millisecond)
+		}
+		if state := firewallState(t); state.Unfinished || len(state.SSH) != 1 && len(state.SSH) != len(many) {
+			t.Errorf("killed after %v: the agent has not finished it: %+v", delay, state)
 		}
 		if err := change(api.FirewallSSH{From: many, Ports: []string{"22"}, Opens: true}); err != nil {
 			t.Errorf("killed after %v: %v", delay, err)

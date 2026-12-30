@@ -155,10 +155,12 @@ func (a *Agent) RenewFilesAnd(ctx context.Context, server func()) (done bool) {
 		}
 	}()
 	r := &renewal{Sites: map[ident.Domain]string{}}
+	var firewall error // no file of an earlier version, so it is in no list of these. The page Firewall says it
 	switch setup, err := a.panelSetup(); {
 	case err != nil:
 		r.add(setupPart, err)
 	case setup.Finished: // otherwise the setup writes them all
+		firewall = a.finishFirewall(ctx)
 		a.renewServer(gently(ctx), r, nil)
 		ready()
 		a.renewSites(gently(ctx), r)
@@ -177,7 +179,10 @@ func (a *Agent) RenewFilesAnd(ctx context.Context, server func()) (done bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.renewal = r
-	return len(r.Problems)+len(r.Sites) == 0
+	if firewall != nil {
+		slog.Error("a change of the firewall was cut off, and could not be put right", "error", firewall)
+	}
+	return len(r.Problems)+len(r.Sites) == 0 && firewall == nil
 }
 
 // renewServer writes the files that no single site has. ctx is from gently. If only is not nil, it

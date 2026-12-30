@@ -281,6 +281,40 @@ func TestAnotherPortOfSSHHasTheSameList(t *testing.T) {
 		t.Errorf("%q", h.sshRules())
 	}
 
+	// The owner has made the rule for one of them himself, as nothing else than that comment tells. SSH moves, whether the setup runs
+	// before sshd has read it or only afterwards.
+	for _, first := range []bool{true, false} {
+		h = limited(t, listed6, "ufw allow from 198.51.100.9 to any port 22\n")
+		h.write(move, "Port 2222\n")
+		if first {
+			if err := h.setup(answers()); err == nil {
+				t.Error("no error before sshd has read it")
+			}
+		}
+		h.systemctl([]string{"reload", sshService})
+		h.mustSetup(answers())
+		if got := h.sshRules(); len(got) != 2 || !slices.ContainsFunc(got, func(r string) bool { return strings.Contains(r, "from 198.51.100.9 to any port 2222 proto tcp") }) {
+			t.Errorf("first %v: %q", first, got)
+		}
+	}
+	// All of them are his, and the setup only runs once SSH is somewhere else.
+	h = limited(t, officeRule)
+	h.mustSetup(answers())
+	h.write(move, "Port 2222\n")
+	h.systemctl([]string{"reload", sshService})
+	h.mustSetup(answers())
+	if got := h.sshRules(); len(got) != 1 || !strings.Contains(got[0], "from 192.0.2.0/24 to any port 2222 proto tcp") {
+		t.Errorf("%q", got)
+	}
+	// Everybody reached SSH beside the one address, so everybody does at the new port.
+	h = limited(t, listed4, "ufw allow 22/tcp comment 'simple-panel: SSH'\n")
+	h.write(move, "Port 2222\n")
+	h.systemctl([]string{"reload", sshService})
+	h.mustSetup(answers())
+	if got := h.sshRules(); len(got) != 1 || got[0] != "ufw allow 2222/tcp comment 'simple-panel: SSH'\n" {
+		t.Errorf("%q", got)
+	}
+
 	// A rule for a VPN is no reason to leave the list out, and one of the owner for the new port is.
 	for mine, want := range map[string]int{"ufw allow in on wg0\n": 2, "ufw allow from 203.0.113.7 to any port 2222 proto tcp\n": 0} {
 		h = limited(t, listed4, listed6, mine)
