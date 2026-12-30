@@ -267,6 +267,9 @@ func TestUpgradeUnderLoadFromTheNewestRelease(t *testing.T) {
 	put(t, shop, "public/upload.php", `<?php echo strlen(file_get_contents('php://input'));`)
 	put(t, shop, "public/shell.php", shell)
 	put(t, shop, "public/reach.php", `<?php foreach ([22, 25, 3306] as $port) { $c = @fsockopen('127.0.0.1', $port, $n, $e, 3); echo $port, $c ? ' ' : " $e ", "\n"; }`)
+	// One of them reaches everything, and has to go on with that.
+	network := siteAddress(t, b, "shop.test") + "/network"
+	b.jobSucceeds(t, "an open site", b.confirm(t, network+"/open", b.post(t, network+"/open", url.Values{"version": {versionOn(t, b.get(t, network))}}), "This opens the network of shop.test."))
 	for _, n := range []string{"1", "2"} {
 		put(t, deployed, "releases/"+n+"/public/index.php", "<?php echo 'release "+n+"';")
 	}
@@ -336,6 +339,9 @@ func TestUpgradeUnderLoadFromTheNewestRelease(t *testing.T) {
 	offerPanel(t, newDeb)
 	within(t, 2*time.Minute, "the panel knows its update", func() bool { return pendingOf(updates(t), "simple-panel") != nil })
 	reaches, closed := visitsBody(t, "http://shop.test/reach.php"), map[string]bool{}
+	if strings.Contains(reaches, "refused") {
+		t.Fatalf("an open site reaches %q before the update, so this proves nothing", reaches)
+	}
 	for _, name := range []string{"shop.test", "deployed.test", "app.test"} {
 		closed[name] = networkClosed(t, name)
 	}
@@ -398,13 +404,17 @@ func TestUpgradeUnderLoadFromTheNewestRelease(t *testing.T) {
 	for what, n := range counts {
 		t.Logf("%s: %d", what, n-countsBefore[what])
 	}
-	// fail2ban only reads other jails when it starts, and keeps its bans over that. Nothing else may start again.
+	// fail2ban only reads other jails when it starts, and keeps its bans over that. Nothing else may start again: a change that
+	// needs a restart on purpose says so here, and in the notes of the release.
 	jailsChanged := string(readOptional(jails)) != jailsBefore
 	for unit, pid := range mainPIDs(t, units...) {
 		if restarted, due := pid != pids[unit], unit == "fail2ban.service" && jailsChanged; restarted != due {
 			t.Errorf("the update has restarted %s: %t, want %t", unit, restarted, due)
 		}
 	}
+	eventually(t, "fail2ban has the jail of SSH", func() bool {
+		return exec.Command("/usr/bin/fail2ban-client", "status", "sshd").Run() == nil
+	})
 	if n := counts["reloads of PHP"] - countsBefore["reloads of PHP"]; n > 1 {
 		t.Errorf("the update has reloaded the PHP of a site %d times", n)
 	}
