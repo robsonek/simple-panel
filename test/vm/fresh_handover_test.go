@@ -24,6 +24,9 @@ func TestSetupFreshAdminHandover(t *testing.T) {
 		stopDailyApt(t)
 		idleDailyApt(t)
 		outsideNetwork(t)
+		// As many providers hand a server out. The image of these machines accepts no passwords from the start.
+		write(t, "/etc/ssh/sshd_config.d/50-cloud-init.conf", "PasswordAuthentication yes\n")
+		output(t, "/usr/bin/systemctl", "restart", "ssh.service")
 		path, public := newKey(t, "firstadmin")
 		key = path
 		out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)

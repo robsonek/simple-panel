@@ -1004,8 +1004,8 @@ func checkSetupLinkIsNotLogged(t *testing.T, b *browser, link, token string) {
 func checkRequests(t *testing.T, b *browser) {
 	t.Helper()
 	page := b.get(t, "/sites")
-	if page.status != 200 || !strings.Contains(b.get(t, "/server").body, "sudo simple-panel ssh confirm") {
-		t.Errorf("the page of the server has no recommendation about SSH: %d", page.status)
+	if page.status != 200 {
+		t.Errorf("the list of sites: %d", page.status)
 	}
 	// Several pages at once, with all their files.
 	files := regexp.MustCompile(`/static/[^"]+`).FindAllString(page.body, -1)

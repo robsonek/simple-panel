@@ -142,7 +142,8 @@ func TestPackageStatusWithBackups(t *testing.T) {
 	job := b.addCronJob(t, pages.site, "0 0 1 1 *", `test ! -e fail || exit 3; : canary`)
 	runNow(t, shop, job)
 
-	// What a new server still lacks.
+	// What a new server still lacks, if its provider has SSH accept passwords. The image of these machines does not.
+	sshAccepts(t, "yes")
 	first := asksAsRoot(t)
 	t.Logf("a new server: exit code %d, %q\n%s", first.code, first.keys(), first.out)
 	if !slices.Contains(first.keys(), "backup-no-remote") || !slices.Contains(first.recommended(), "ssh-passwords") {
