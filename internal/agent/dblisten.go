@@ -102,7 +102,7 @@ func (a *Agent) closeAgain(ctx context.Context) error {
 	if err == nil && shown[mariadbService]["ActiveState"] != "active" {
 		err = a.startDatabaseAgain(ctx)
 	}
-	return errors.Join(err, a.settleRemote(ctx))
+	return errors.Join(err, a.settleRemote(ctx, func(string) {}))
 }
 
 // noteRemote changes the record, and the file of MariaDB with it.

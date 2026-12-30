@@ -171,7 +171,8 @@ type RemoteAccess struct {
 
 // Values of RemoteAccess.Trouble.
 const (
-	RemoteNoFirewall   = "firewall" // it is off. As long as that is so, the account is locked
-	RemoteNotListening = "mariadb"  // it had failed while it was to listen for others, and only does so again if somebody turns an access on
-	RemoteUnknown      = "unknown"  // the firewall does not say whether it is on
+	RemoteNoFirewall   = "firewall" // it is off, or lets everybody in. As long as that is so, the account is locked
+	RemoteNoRule       = "rule"     // it does not let in these addresses, although it is to
+	RemoteNotListening = "mariadb"  // it does not listen for others, and only does once somebody has it restarted for that
+	RemoteUnknown      = "unknown"  // it is not certain whether the firewall lets them in
 )

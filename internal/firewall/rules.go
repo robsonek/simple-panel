@@ -71,6 +71,11 @@ func (l line) isOurs() bool {
 	return l.comment == sshComment || l.comment == webComment || l.comment == dbComment || l.comment == ownComment || strings.HasPrefix(l.comment, ownComment+": ")
 }
 
+// mayBeAbout reports whether a rule can be about a TCP port. Nobody looks into an application, a list or a range.
+func (l line) mayBeAbout(port string) bool {
+	return l.proto != "udp" && (l.port == "" || l.port == port || strings.ContainsAny(l.port, ",:"))
+}
+
 func (l line) closes() bool { return l.action == "deny" || l.action == "reject" }
 
 // words are the arguments of ufw for the rule, as it prints them. If exact is true, they are only about its kind of address.

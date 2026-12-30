@@ -167,6 +167,10 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 			t.Errorf("%s: %q, want %q", statement, out, want)
 		}
 	}
+	// As the documentation says, this client checks the server by the password, although MariaDB has made its certificate itself.
+	if out := in("SELECT 1", "--ssl-verify-server-cert"); out != "1" {
+		t.Errorf("with a check of the certificate: %q", out)
+	}
 	if out := in("SELECT 1", "--skip-ssl"); !strings.Contains(out, "Access denied") {
 		t.Errorf("without encryption: %q", out)
 	}
@@ -249,6 +253,8 @@ func TestDirectAccessOnThePage(t *testing.T) {
 	}
 	outsideNetwork(t)
 	ufw := ownedFirewall(t)
+	ufw("limit", "2222/tcp")
+	ufw("deny", "8099/tcp")
 	mariadbAsSetup(t)
 	output(t, "/usr/bin/systemctl", "restart", mariadbUnit)
 	b := signedInPanel(t)
@@ -307,5 +313,13 @@ func TestDirectAccessOnThePage(t *testing.T) {
 	job(t, b, form("/off", "", ""), "Succeeded")
 	if out := as(clientIP(8), "SELECT 1"); !strings.Contains(out, "Can't connect") || !row("Off Turn on") {
 		t.Errorf("off: %q", out)
+	}
+	if rules := output(t, firewall.Program, "show", "added"); !strings.Contains(rules, "ufw limit 2222/tcp") || !strings.Contains(rules, "ufw deny 8099/tcp") || strings.Contains(rules, "3306") {
+		t.Errorf("rules by hand: %s", rules)
+	}
+	// On again, with the password from before.
+	job(t, b, b.confirm(t, tab+direct, form("", clientIP(9), "write"), "The password stays the same as before."), "Succeeded")
+	if out := as(clientIP(9), "SELECT 1"); out != "1" {
+		t.Errorf("on again: %q", out)
 	}
 }

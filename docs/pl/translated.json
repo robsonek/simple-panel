@@ -25,7 +25,7 @@
     "links": "#if-a-job-does-not-start #writing-a-schedule programs.md"
   },
   "databases.md": {
-    "english": "3c33c35b10a8559d8c95dc12f9a2564e5c3ff295",
+    "english": "f88fe45ccc8a261c201be0c248fd93eaff3a6183",
     "anchors": "databases creating-a-database a-lost-password copying-data using-a-database-program-on-your-computer direct-access other-databases deleting-a-database if-a-database-does-not-work",
     "links": "#direct-access backups.md#restoring-a-site sites.md#what-a-site-reaches"
   },
@@ -35,7 +35,7 @@
     "links": "#a-complete-example-for-laravel #a-deployment-that-has-to-stop-the-queue #for-another-project #if-the-site-is-in-use-already backups.md#restoring-a-site laravel.md#a-cache-a-queue-and-sessions-in-redis laravel.md#from-an-empty-site-to-laravel laravel.md#horizon programs.md programs.md#a-program-that-deployments-leave-alone sites.md#adding-a-site sites.md#what-a-site-reaches"
   },
   "firewall.md": {
-    "english": "ba907ad295c63dc121723bba4354218d1d551966",
+    "english": "3d92bac82a93415f7f398c3137c473b5500dca1a",
     "anchors": "firewall ports-that-are-open opening-a-port if-a-port-cannot-be-reached rules-made-with-ufw if-the-firewall-is-off",
     "links": "access.md#lost-access databases.md#direct-access databases.md#using-a-database-program-on-your-computer sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },

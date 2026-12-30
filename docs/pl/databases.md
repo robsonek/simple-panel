@@ -60,14 +60,15 @@ Inny serwer albo program, który nie potrafi łączyć się przez SSH, może po�
 2. Wpisz adresy. Ten, z którego teraz korzystasz, już tam jest. Adres domowego łącza często się zmienia: wtedy łącz się przez SSH.
 3. Wybierz, co wolno. **Tylko czytać** wystarczy do raportów i do przeglądania.
 4. Wybierz **Dalej**. Następna strona mówi, co się stanie, i prosi o kod. Jeśli żadna baza danych nie miała dotąd bezpośredniego dostępu, MariaDB zostanie uruchomiona ponownie i przez kilka sekund żadna witryna na serwerze nie połączy się ze swoją bazą.
-5. Od razu skopiuj hasło. Jest pokazywane tylko raz. Użytkownik to nazwa bazy danych z dopiskiem `-remote`. Użytkownik i hasło aplikacji się nie zmieniają.
-6. Wpisz wartości w programie i włącz w nim SSL, bo bez tego MariaDB odrzuca każdego. W DBeaver i HeidiSQL jest na początku wyłączone: oba mają w ustawieniach połączenia zakładkę „SSL”.
+5. Od razu skopiuj hasło. Jest pokazywane tylko raz, przy pierwszym włączeniu, i nie zmienia się, gdy wyłączysz dostęp i włączysz go ponownie. Użytkownik to nazwa bazy danych z dopiskiem `-remote`. Użytkownik i hasło aplikacji się nie zmieniają.
+6. Wpisz wartości w programie: są pod przyciskiem **Zmień** w wierszu bazy danych, a przy każdej jest przycisk, który ją kopiuje. Włącz w programie SSL, bo bez tego MariaDB odrzuca każdego. W DBeaver i HeidiSQL jest na początku wyłączone: oba mają w ustawieniach połączenia zakładkę „SSL”.
 
 Co warto wiedzieć:
 
 - **Potrzebna jest zapora.** Tylko ona nie wpuszcza innych adresów. Dopóki jest wyłączona albo wpuszcza wszystkich, bezpośredni dostęp jest zamknięty. Gdy to naprawisz, otworzy się sam w ciągu minuty.
-- **Certyfikat się zmienia.** MariaDB tworzy nowy przy każdym uruchomieniu. Program, który go zapamiętał albo chce go sprawdzić, zgłasza wtedy błąd: wyłącz w nim sprawdzanie certyfikatu, a SSL zostaw włączone.
+- **Certyfikat się zmienia.** MariaDB tworzy nowy przy każdym uruchomieniu. Program, który go zapamiętał albo chce go sprawdzić, zgłasza wtedy błąd: wyłącz w nim sprawdzanie certyfikatu, a SSL zostaw włączone. Nikt, kto podsłuchuje po drodze, niczego wtedy nie odczyta, ale program nie zauważy, jeśli ktoś podszyje się pod Twój serwer. Klient `mariadb` od wersji 11.4 to zauważa: sprawdza serwer za pomocą hasła, bez żadnych ustawień.
 - **Adresy są wspólne dla wszystkich baz danych.** Zapora wie tylko, kto może połączyć się z MariaDB, a nie z którą bazą. Kto może korzystać z jednej bazy, wejdzie więc też do każdej innej z bezpośrednim dostępem, do której zna hasło. Z MariaDB łączy się też każda witryna na tym serwerze. Usunięcie adresu z listy nie wystarczy więc, jeśli ktoś ma stracić dostęp na dobre: wybierz potem **Nowe hasło**.
+- **Działa także wtedy, gdy witryna jest wyłączona.** Aby zamknąć też ten dostęp, wybierz **Wyłącz** obok bazy danych.
 - **Witryna może zobaczyć, kto się łączy.** Wyzwalacz w bazie danych może zapisać, z jakiego adresu ktoś coś zmienił. Może to zrobić także ten, kto włamie się do witryny.
 - **To, co powstało przez ten dostęp, potrzebuje jego praw.** Dotyczy to widoków, wyzwalaczy, procedur i zdarzeń. Dopóki istnieją, nie można zmienić go na **Tylko czytać**: operacja podaje ich nazwy. Najpierw utwórz je ponownie jako użytkownik aplikacji.
 

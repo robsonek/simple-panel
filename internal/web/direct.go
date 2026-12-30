@@ -75,10 +75,12 @@ func directTrouble(db api.Database) texts.Text {
 		return nil
 	case api.RemoteNoFirewall:
 		return texts.Of("sites_databases.direct_no_firewall", "firewall", "/firewall")
+	case api.RemoteNoRule:
+		return texts.Of("sites_databases.direct_no_rule", "firewall", "/firewall")
 	case api.RemoteNotListening:
 		return texts.Of("sites_databases.direct_not_listening")
 	}
-	return texts.Of("sites_databases.direct_unknown")
+	return texts.Of("sites_databases.direct_unknown", "firewall", "/firewall")
 }
 
 // State says how the access is, or what a job makes of it.
@@ -90,7 +92,7 @@ func (r directRow) State() statusLabel {
 		return statusLabel{texts.Of("sites_databases.direct_turned_on"), "status-blue"}
 	case r.Waits != nil:
 		return statusLabel{texts.Of("sites_databases.direct_changed"), "status-blue"}
-	case r.On() && slices.Contains([]string{api.RemoteNoFirewall, api.RemoteNotListening}, r.Remote.Trouble):
+	case r.On() && slices.Contains([]string{api.RemoteNoFirewall, api.RemoteNoRule, api.RemoteNotListening}, r.Remote.Trouble):
 		return statusLabel{texts.Of("sites_databases.direct_closed"), "status-orange"}
 	case r.On() && r.Remote.Trouble != "":
 		return statusLabel{texts.Of("common.site_unknown"), "status-orange"}
@@ -256,8 +258,10 @@ func (req directRequest) question() texts.Text {
 			}
 		}
 	}
-	if !isOpen(req.db) {
+	if req.db.Remote == nil {
 		asked = append(asked, texts.Of("sites_databases.ask_direct_password"))
+	} else if !isOpen(req.db) {
+		asked = append(asked, texts.Of("sites_databases.ask_direct_same_password"))
 	}
 	if who := req.removed(); len(who) > 0 {
 		asked = append(asked, texts.Of("sites_databases.ask_direct_less", "name", req.db.Name, "from", blockedNames(who)))
@@ -296,18 +300,22 @@ func (s *server) confirmedDirect(w http.ResponseWriter, r *http.Request, on bool
 	return req, true, nil
 }
 
-// turnOnDirect runs after prepareDirect and with a valid code. Whoever had an earlier password does not get in again: each time it
-// gets a new one, while the account is still locked.
+// turnOnDirect runs after prepareDirect and with a valid code. The first time, the page shows a password, which the account gets while it
+// is still locked. It stays when the access is turned off for a while.
 func (s *server) turnOnDirect(w http.ResponseWriter, r *http.Request) error {
 	req, ok, err := s.confirmedDirect(w, r, false)
 	if !ok {
 		return err
 	}
+	title := texts.Of("titles.direct_on", "name", req.db.Name, "site", req.site.Spec.Domain)
+	if req.db.Remote != nil {
+		return s.startJob(w, r, api.OpDBRemote, req.job(), title)
+	}
 	secret, err := s.directPassword(w, r, req)
 	if secret == nil {
 		return err
 	}
-	if secret.Job, err = s.addJob(r, api.OpDBRemote, req.job(), texts.Of("titles.direct_on", "name", req.db.Name, "site", req.site.Spec.Domain)); err != nil {
+	if secret.Job, err = s.addJob(r, api.OpDBRemote, req.job(), title); err != nil {
 		return err
 	}
 	return s.renderDatabases(w, r, http.StatusOK, req.site, nil, databasesTab{Secret: secret})

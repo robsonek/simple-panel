@@ -262,16 +262,15 @@ func (a *Agent) firewallOn(ctx context.Context) (bool, error) {
 	return a.firewall(func(string) {}).KeepsOut(ctx)
 }
 
-const portLater = "the firewall does not have all of this yet, and the panel tries again within a minute: "
-
-// changeRemote implements api.OpDBRemote. The port is opened last.
+// changeRemote implements api.OpDBRemote. Whoever has to go is thrown out at once. The rest, the firewall and who comes in, is that of the
+// regular look.
 func (a *Agent) changeRemote(ctx context.Context, req api.DBRemote, p rpc.Progress) (struct{}, error) {
 	none, err := a.setRemoteRestarting(ctx, req, p)
 	if err != nil {
 		return none, err
 	}
-	if err := a.settlePort(ctx, p); err != nil {
-		return none, rpc.Failed(portLater+complaint(err), err)
+	if err := a.settleRemote(ctx, p); err != nil {
+		return none, rpc.Failed("not all of this is done yet, and the panel tries again within a minute: "+err.Error(), err)
 	}
 	return none, nil
 }
@@ -354,38 +353,13 @@ func (a *Agent) setRemote(ctx context.Context, req api.DBRemote, p rpc.Progress)
 		p("Opening the database " + name + " only to the addresses that were asked for")
 	}
 	// Whoever has to go is thrown out, and all others with him: their programs connect again.
-	narrower := slices.ContainsFunc(before.From, func(network netip.Prefix) bool { return !slices.Contains(req.From, network) })
-	var port error
-	if req.Off || narrower { // the port is closed first, and opened last, see changeRemote
-		port = a.databasePort(ctx, dbs, p)
-	}
-	if err := a.bringRemote(ctx, dbs, name, !req.Off, narrower); err != nil {
-		return none, rpc.Failed(fmt.Sprintf("MariaDB did not finish, so it is not certain who can reach the database %s from other addresses. The panel goes on with it by itself within a minute", name), err)
+	if slices.ContainsFunc(before.From, func(network netip.Prefix) bool { return !slices.Contains(req.From, network) }) {
+		if err := a.bringRemote(ctx, dbs, name, false, true); err != nil {
+			return none, rpc.Failed(fmt.Sprintf("MariaDB did not finish, so it is not certain who can reach the database %s from other addresses. The panel goes on with it by itself within a minute", name), err)
+		}
 	}
 	a.shareConnections(ctx, dbs, db.Site)
-	file := a.renewMariaDB(ctx) // for its next start
-	if port != nil {
-		return none, rpc.Failed(portLater+complaint(port), errors.Join(port, file))
-	}
-	return none, file
-}
-
-// databasePort has the firewall let in whoever a database is open to, at the port of MariaDB, and nobody else.
-func (a *Agent) databasePort(ctx context.Context, dbs databases, p rpc.Progress) error {
-	server := a.firewall(p)
-	want, err := wantedFirewall(server)
-	if err != nil {
-		return err
-	}
-	networks := dbs.networks()
-	if slices.Equal(want.Databases, networks) {
-		return nil
-	}
-	ssh, err := a.sshPorts(ctx)
-	if err != nil {
-		return err
-	}
-	return server.OpenDatabases(ctx, want, networks, ssh)
+	return none, a.renewMariaDB(ctx) // for its next start
 }
 
 // checkRemote refuses to open a database as long as that cannot work.
@@ -417,10 +391,19 @@ func (a *Agent) checkRemote(ctx context.Context, db database, req api.DBRemote) 
 const remoteLook = time.Minute
 
 // KeepRemote looks after databases that are open to other addresses, when the agent starts and from then on. Without an account for
-// that it asks nobody.
+// that it asks nobody. What is wrong for longer is in the log once.
 func (a *Agent) KeepRemote(ctx context.Context) {
+	said := ""
 	for {
-		if err := a.settleDatabases(ctx); err != nil && ctx.Err() == nil {
+		err := a.settleRemote(ctx, func(text string) {
+			if said == "" {
+				slog.Info("looking after the databases that are open to other addresses", "progress", text)
+			}
+		})
+		if err == nil {
+			said = ""
+		} else if ctx.Err() == nil && err.Error() != said {
+			said = err.Error()
 			slog.Error("the access to databases from other addresses may not be as it is to", "error", err)
 		}
 		select {
@@ -431,36 +414,15 @@ func (a *Agent) KeepRemote(ctx context.Context) {
 	}
 }
 
-// settleDatabases locks what has to be locked first, and looks after the port then.
-func (a *Agent) settleDatabases(ctx context.Context) error {
-	return errors.Join(a.settleRemote(ctx), a.settlePort(ctx, func(text string) { slog.Info("the firewall gets what the databases need", "progress", text) }))
-}
-
-func (a *Agent) settlePort(ctx context.Context, p rpc.Progress) error {
-	dbs, err := a.loadDatabases()
-	if err != nil {
+// settleRemote brings the accounts and the firewall to what the record says, wherever an operation was cut off and whatever somebody has
+// changed. First everybody goes who is to be out. Nobody comes in as long as the firewall is not certain to let in only whom it is to.
+func (a *Agent) settleRemote(ctx context.Context, p rpc.Progress) error {
+	if dbs, err := a.loadDatabases(); err != nil {
 		return err
-	}
-	want, _, err := a.firewall(p).Read()
-	if err != nil || slices.Equal(want.Databases, dbs.networks()) {
-		return err
-	}
-	release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
-	if err != nil {
-		return err
-	}
-	defer release()
-	if dbs, err = a.loadDatabases(); err != nil { // again, with the lock
-		return err
-	}
-	return a.databasePort(ctx, dbs, p)
-}
-
-// settleRemote brings the accounts for other addresses to what the record says, wherever an operation was cut off and
-// whatever somebody has changed.
-func (a *Agent) settleRemote(ctx context.Context) error {
-	if dbs, err := a.loadDatabases(); err != nil || !dbs.anyRemote() {
-		return err
+	} else if !dbs.anyRemote() {
+		if left, err := a.firewall(p).HasDatabases(); err != nil || !left {
+			return err
+		}
 	}
 	release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
 	if err != nil {
@@ -471,17 +433,31 @@ func (a *Agent) settleRemote(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	on := false
 	var failed error
-	if dbs.open() {
-		on, failed = a.firewallOn(ctx) // if that is not known, nobody gets in
-	}
-	for _, name := range slices.Sorted(maps.Keys(dbs.Databases)) {
-		if db := dbs.Databases[name]; db.Remote != nil {
-			failed = errors.Join(failed, a.bringRemote(ctx, dbs, name, on && a.mayBeOpen(ctx, db), false))
+	bring := func(which, open bool) {
+		for _, name := range slices.Sorted(maps.Keys(dbs.Databases)) {
+			if db := dbs.Databases[name]; db.Remote != nil && db.Remote.on() == which {
+				failed = errors.Join(failed, a.bringRemote(ctx, dbs, name, open && a.mayBeOpen(ctx, db), false))
+			}
 		}
 	}
+	bring(false, false)
+	on, err := false, a.databasePort(ctx, dbs, p)
+	if err == nil && dbs.open() {
+		on, err = a.firewallOn(ctx)
+	}
+	failed = errors.Join(failed, err)
+	bring(true, on)
 	return failed
+}
+
+// databasePort has the firewall let in whoever a database is open to, at the port of MariaDB, and nobody else.
+func (a *Agent) databasePort(ctx context.Context, dbs databases, p rpc.Progress) error {
+	ssh, err := a.sshPorts(ctx)
+	if err != nil {
+		return err
+	}
+	return a.firewall(p).OpenDatabases(ctx, dbs.networks(), ssh)
 }
 
 // remoteTrouble says why nobody comes in to databases that are open, or returns "".
@@ -489,12 +465,14 @@ func (a *Agent) remoteTrouble(ctx context.Context, dbs databases) string {
 	if !dbs.open() {
 		return ""
 	}
-	switch on, err := a.firewallOn(ctx); {
+	switch on, open, err := a.firewall(func(string) {}).LetsIntoDatabases(ctx, dbs.networks()); {
 	case err != nil:
 		slog.Warn("cannot tell whether databases can be reached from other addresses", "error", err)
 		return api.RemoteUnknown
 	case !on:
 		return api.RemoteNoFirewall
+	case !open:
+		return api.RemoteNoRule
 	}
 	if listens, err := a.listensOutside(true); err != nil {
 		slog.Warn("cannot tell whether MariaDB listens for other addresses", "error", err)

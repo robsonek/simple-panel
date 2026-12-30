@@ -143,9 +143,9 @@ func (m *outsideMaria) listen(bind string) {
 // turn has the firewall be on or off, or give no answer.
 func (m *outsideMaria) turn(firewall string) {
 	if m.firewall = firewall; firewall == "active" {
-		m.fw.Load()
+		m.fw.Do("--force enable")
 	} else if firewall == "inactive" {
-		m.fw.On = false
+		m.fw.Do("disable")
 	}
 }
 
@@ -330,7 +330,7 @@ func (s *server) mustOpen(name string, from ...string) (password string) {
 }
 
 // look is what KeepRemote does every minute.
-func (s *server) look() error { return s.settleDatabases(s.t.Context()) }
+func (s *server) look() error { return s.settleRemote(s.t.Context(), quiet) }
 
 func (s *server) trouble(name string) string {
 	s.t.Helper()
@@ -662,7 +662,7 @@ func TestWhatMariaDBDoesNotDo(t *testing.T) {
 		t.Errorf("after a deletion that has failed: %v, he %q", err, m.comesIn("shop", password, true))
 	}
 	m.ignores = " ACCOUNT UNLOCK"
-	if err := s.openTo("shop", false, "203.0.113.9"); err == nil || !strings.Contains(err.Error(), "MariaDB did not finish") {
+	if err := s.openTo("shop", false, "203.0.113.9"); err == nil || !strings.Contains(err.Error(), "the account shop-remote is not as MariaDB was told") {
 		t.Errorf("nobody has looked: %v", err)
 	}
 }
@@ -831,7 +831,8 @@ func TestWhetherMariaDBIsRestarted(t *testing.T) {
 	want("after that", true)
 }
 
-// The port is opened last and closed first, for exactly those who may reach any database, and rules of others stay.
+// The port is open for exactly those who may reach any database, and rules of others stay. Whoever has to go is out before ufw begins, and
+// nobody comes in before it has ended.
 func TestThePortOfMariaDB(t *testing.T) {
 	s, m := remoteServer(t)
 	s.createDB(t, "a.test", "blog", "blog")
@@ -864,7 +865,7 @@ func TestThePortOfMariaDB(t *testing.T) {
 	if err := s.openTo("shop", false, "203.0.113.9"); err != nil {
 		t.Fatal(err)
 	}
-	want("open", []string{"203.0.113.9"}, []string{"203.0.113.10", "2001:db8::1"}, "allow from 203.0.113.9 to any port 3306 proto tcp comment simple-panel: databases, he can: \"shop: changes\", MariaDB at *")
+	want("open", []string{"203.0.113.9"}, []string{"203.0.113.10", "2001:db8::1"}, "allow from 203.0.113.9 to any port 3306 proto tcp comment simple-panel: databases, he can: \"\", MariaDB at *")
 	s.mustOpen("blog", "203.0.113.9", "2001:db8::/64")
 	steps = nil
 	want("two", []string{"203.0.113.9", "2001:db8::1"}, []string{"203.0.113.10"})
@@ -891,9 +892,9 @@ func TestThePortOfMariaDB(t *testing.T) {
 		could = m.comesIn("shop", password, true)
 		return errors.New("busy")
 	}
-	wantCode(t, "ufw is busy", s.openTo("shop", false), rpc.CodeFailed, "the firewall does not have all of this yet")
-	if could != "shop: changes" {
-		t.Error("the port is not closed first")
+	wantCode(t, "ufw is busy", s.openTo("shop", false), rpc.CodeFailed, "not all of this is done yet, and the panel tries again within a minute: ufw delete allow from 198.51.100.7 to any port 3306 proto tcp")
+	if could != "" {
+		t.Error("he was in while ufw was asked")
 	}
 	if strings.Contains(s.read(MariaDBConf), "= *") {
 		t.Error("MariaDB is still to listen for others")
@@ -909,6 +910,41 @@ func TestThePortOfMariaDB(t *testing.T) {
 		t.Error(err)
 	}
 	want("closed later", nil, []string{"198.51.100.7"})
+
+	// An address less: nobody is in while the port still lets in the one that goes.
+	if err := s.openTo("shop", false, "198.51.100.7", "203.0.113.9"); err != nil {
+		t.Fatal(err)
+	}
+	m.fw.Disturb = func([]string) error { could += m.comesIn("shop", password, true); return nil }
+	if err := s.openTo("shop", false, "198.51.100.7"); err != nil || could != "" || m.comesIn("shop", password, true) == "" {
+		t.Errorf("%v, he could %q meanwhile, and afterwards %q", err, could, m.comesIn("shop", password, true))
+	}
+	// The same if the agent ends right after the record, and the look goes on: the closed one is out first.
+	if err := s.noteRemote(t.Context(), func(dbs databases) { dbs.Databases["shop"] = dbs.Databases["shop"].openTo(nil, false) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.look(); err != nil || could != "" || m.fw.LetsIn("198.51.100.7", 3306, "tcp") {
+		t.Errorf("closed by the look: %v, he could %q meanwhile", err, could)
+	}
+	if err := s.openTo("shop", false, "198.51.100.7"); err != nil {
+		t.Fatal(err)
+	}
+	m.fw.Disturb = nil
+	want("one less", []string{"198.51.100.7"}, []string{"203.0.113.9"})
+	m.fw.Do("deny from 198.51.100.0/24")
+	m.fw.Write(t, s.root)
+	if trouble := s.trouble("shop"); trouble != api.RemoteUnknown {
+		t.Errorf("a rule can keep him out: %q", trouble)
+	}
+	m.fw.Do("delete deny from 198.51.100.0/24")
+	m.fw.Do("delete allow from 198.51.100.7 to any port 3306 proto tcp")
+	m.fw.Write(t, s.root)
+	if trouble := s.trouble("shop"); trouble != api.RemoteNoRule {
+		t.Errorf("without the rule: %q", trouble)
+	}
+	if err := s.look(); err != nil || s.trouble("shop") != "" { // it looks at ufw itself
+		t.Errorf("a minute later: %v, %q", err, s.trouble("shop"))
+	}
 
 	// With the database, its addresses go.
 	if err := s.openTo("shop", false, "198.51.100.7"); err != nil {

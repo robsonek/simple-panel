@@ -151,6 +151,13 @@ func TestDirectAccessThatIsOn(t *testing.T) {
 			t.Errorf("%s, although it is off: %d %s", action, res.StatusCode, res.text())
 		}
 	}
+	// On again, with the password from before.
+	question = p.wants(path, "192.0.2.7")
+	wantText(t, "on again", question, "Turn on direct access After this,", "The password stays the same as before. If somebody else may know it, choose New password afterwards. To confirm this")
+	if res := p.confirm(question); res.StatusCode != 303 || len(p.asked()) != 1 || !strings.Contains(p.lastRequest(), `"From":["192.0.2.7/32"]`) {
+		t.Errorf("on again: %d, %q, %s", res.StatusCode, p.asked(), p.lastRequest())
+	}
+	p.finish(store.JobSucceeded, "")
 	p.change(func(db *api.Database) { db.Remote.From, db.Remote.Passwords = networks("203.0.113.9"), 3 })
 	if res := p.submit(path+"/direct/password", form); res.StatusCode != 409 || len(p.asked()) != 1 {
 		t.Errorf("after another password: %d %s", res.StatusCode, res.text())
@@ -287,13 +294,14 @@ func TestDirectAccessThatIsRefused(t *testing.T) {
 func TestDirectAccessWithTrouble(t *testing.T) {
 	for trouble, says := range map[string]string{
 		"": "", api.RemoteNoFirewall: "The firewall is off or lets everybody in. Direct access is closed until that is solved. Go to Firewall",
-		api.RemoteNotListening: "MariaDB has not been restarted for direct access, so nobody gets in.", api.RemoteUnknown: "It is not known whether the firewall is on",
-		"something new": "It is not known whether the firewall is on",
+		api.RemoteNoRule:       "The firewall does not let these addresses in yet. The panel tries it again every minute. Go to Firewall",
+		api.RemoteNotListening: "MariaDB has not been restarted for direct access, so nobody gets in.", api.RemoteUnknown: "It is not certain that the firewall lets these addresses in. Go to Firewall",
+		"something new": "It is not certain that the firewall lets these addresses in. Go to Firewall",
 	} {
 		p, path := directPanel(t, "203.0.113.9")
 		p.change(func(db *api.Database) { db.Remote.Trouble = trouble })
 		page, overview := p.get(path), p.get(strings.TrimSuffix(path, "/databases")+"?now=1")
-		state := map[string]string{"": "On", api.RemoteNoFirewall: "Closed", api.RemoteNotListening: "Closed"}[trouble]
+		state := map[string]string{"": "On", api.RemoteNoFirewall: "Closed", api.RemoteNoRule: "Closed", api.RemoteNotListening: "Closed"}[trouble]
 		wantText(t, trouble, page, cmp.Or(state, "Not known")+" Only 203.0.113.9 "+says)
 		wantText(t, trouble, overview, says)
 		if orange := strings.Contains(page.body, "status-orange"); orange != (says != "") {

@@ -153,13 +153,61 @@ func (s Server) Change(ctx context.Context, want Wanted, going []string, ssh []i
 	return s.bring(ctx, want, ssh, run{going: going, asked: true, deletes: true})
 }
 
-// OpenDatabases has MariaDB open for these and nobody else. Rules of somebody else stay.
-func (s Server) OpenDatabases(ctx context.Context, want Wanted, networks []netip.Prefix, ssh []int) error {
-	want.Databases = networks
-	if err := s.save(want); err != nil {
+// OpenDatabases has MariaDB open for these and nobody else, by what ufw has now. It touches no other rule.
+func (s Server) OpenDatabases(ctx context.Context, networks []netip.Prefix, ssh []int) error {
+	want, there, err := s.Read()
+	if err != nil {
 		return err
+	} else if !there {
+		return errors.New(Path + " is missing. Run on the server: sudo simple-panel setup")
+	}
+	if !slices.Equal(want.Databases, networks) {
+		want.Databases = networks
+		if err := s.save(want); err != nil {
+			return err
+		}
 	}
 	return s.Part(ctx, dbComment, ssh)
+}
+
+// LetsIntoDatabases reports whether the firewall is on and refuses whatever no rule lets in, and whether these get in at the port of MariaDB.
+// If a rule of somebody else could keep one of them out, that is not known.
+func (s Server) LetsIntoDatabases(ctx context.Context, networks []netip.Prefix) (on, open bool, err error) {
+	if on, err = s.KeepsOut(ctx); err != nil || !on {
+		return false, false, err
+	}
+	f, err := readFiles(s.Root)
+	if err != nil {
+		return on, false, err
+	}
+	kernel, _, err := s.kernel(ctx, f.ipv6)
+	if err != nil {
+		return on, false, err
+	}
+	for _, l := range f.lines {
+		from, unread := ident.ParseNetwork(l.from)
+		if l.closes() && l.mayBeAbout(api.MariaDBPort) && (l.from == "" || unread != nil || slices.ContainsFunc(networks, from.Overlaps)) {
+			return on, false, fmt.Errorf("a rule can keep them out: %s", l)
+		}
+	}
+	if !f.ipv6 && slices.ContainsFunc(networks, func(network netip.Prefix) bool { return network.Addr().Is6() }) {
+		return on, false, nil
+	}
+	for _, l := range (Wanted{Databases: networks}).lines(nil, f.ipv6) {
+		if l.comment == dbComment && (!slices.Contains(f.lines, l) || !slices.Contains(kernel, l.inKernel()[0])) {
+			return on, false, nil
+		}
+	}
+	return on, true, nil
+}
+
+// HasDatabases reports whether the firewall has a rule for that.
+func (s Server) HasDatabases() (bool, error) {
+	f, err := readFiles(s.Root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil // there is no ufw
+	}
+	return slices.ContainsFunc(f.lines, func(l line) bool { return l.comment == dbComment }), err
 }
 
 // Clean brings the firewall to what is wanted and to nothing else, for the setup.
@@ -311,7 +359,7 @@ func (s Server) bring(ctx context.Context, want Wanted, ssh []int, may run) erro
 	}
 	// Beside a rule of somebody else that keeps people out, one of the panel that is not wanted any more can be all that lets them in: the
 	// wanted one is behind it, or was not added. Then they go together, with the next change.
-	if !may.asked && slices.ContainsFunc(f.lines, func(l line) bool { return l.action != "allow" }) {
+	if !may.asked && may.part != dbComment && slices.ContainsFunc(f.lines, func(l line) bool { return l.action != "allow" }) {
 		may.deletes = false
 	}
 	goes := func(l line) bool {
@@ -484,7 +532,11 @@ func (s Server) KeepsOut(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	f, err := readFiles(s.Root)
-	return f.refuses, err
+	if err != nil || !f.refuses {
+		return false, err
+	}
+	_, refuses, err := s.kernel(ctx, f.ipv6)
+	return refuses, err
 }
 
 func (s Server) ufw(ctx context.Context, args ...string) (string, error) {
