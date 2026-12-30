@@ -52,7 +52,7 @@
   "never_checked": "Adlar henüz kontrol edilmedi.",
   "checked": "Adlar son olarak {time} tarihinde kontrol edildi.",
   "keeps_checking": "Biri eksik olduğu sürece panel adları 15 dakikada bir kontrol eder ve kendiliğinden sertifika talep eder.",
-  "checks_later": "Biri eksik olduğu sürece panel adları 15 dakikada bir kontrol eder ve kendiliğinden sertifika talep eder; ancak başarısız denemeden dolayı {time} tarihinden önce etmez.",
+  "checks_later": "Biri eksik olduğu sürece panel adları 15 dakikada bir kontrol eder ve kendiliğinden sertifika talep eder; ancak başarısız denemeden dolayı bunu {time} tarihinden önce yapmaz.",
   "stalled": "Panelin 15 dakikada bir bakması ve kendiliğinden sertifika talep etmesi gerekir, ancak bunu daha uzun süredir yapmadı.",
   "button_does": "Düğme bunu hemen yapar.",
   "check_now": "Şimdi kontrol et ve talep et",
@@ -82,7 +82,7 @@
   "key_hint": "Doğrudan sunucuya gider ve bir daha asla gösterilmez.",
   "who_has_the_key": "Bu anahtara sizden başka sahip olan biri, ziyaretçilere kendini {site} sitesi gibi gösterebilir; bu yüzden yalnızca başka kimsede olmayan bir anahtar yükleyin.",
   "upload_and_use": "Yükle ve kullan",
-  "blocked_no_answer": "{reason} Yanıt verene kadar hiçbir şey yüklenemez.",
+  "blocked_no_answer": "{reason} Sunucu aracısı yanıt verene kadar hiçbir şey yüklenemez.",
 
   "choose": "Sitenin neyi kullanacağını seçin.",
   "nothing_uploaded": "Sunucuda size ait bir sertifika yok. Aşağıdan bir tane yükleyin. Site o zaman onu kullanır.",

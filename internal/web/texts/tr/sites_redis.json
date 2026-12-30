@@ -105,7 +105,7 @@
   "lines_for": "{file} için satırlar",
   "lines": "satırlar",
   "where_env": "Bu satırları `.env` dosyasına, aynı adları taşıyan satırların yerine koyun:",
-  "where_config": "Önbelleğin kendi Redis’i var ve Laravel bunun için bir satır daha gerektirir. `config/database.php` dosyasında, `'redis'` altındaki `'cache'` bölümünde bulunan `'host'` satırının yerine geçer:",
+  "where_config": "Önbelleğin kendi Redis’i var ve Laravel bunun için bir satır daha gerektirir. Bu satır, `config/database.php` dosyasında `'redis'` altındaki `'cache'` bölümünde bulunan `'host'` satırının yerine geçer:",
   "where_wordpress": "Bu satırları `wp-config.php` dosyasına, düzenlemeyi bırakmanızı söyleyen yorumun üstüne koyun:",
   "where_php": "PHP’de bir program şöyle bağlanır:",
   "careful_cache": "`.env` dosyasında `SESSION_DRIVER=redis` veya `QUEUE_CONNECTION=redis` varsa oturumlar ve işler, onları silebilen bu Redis’e girer. Bunlar için projenin kullanabileceği başka bir sürücü ayarlayın, örneğin `database`, ya da önce ikinci bir Redis ekleyin.",

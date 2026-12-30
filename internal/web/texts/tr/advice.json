@@ -7,7 +7,7 @@
   "swap_no_room": "Bellek dolduğunda sistem bir programı, genellikle bir sitenin PHP’sini sonlandırır ve ziyaretçiler hata görür. / dizininin bulunduğu diskte 2 GB ayırmak böyle bir durumda işe yarar, ancak bu diskte yalnızca {free} boş yer kaldı. 6 GB boş yer olduğunda komut burada görünür.",
   "pool_small_title": "MariaDB’nin belleği verileri için yetersiz",
   "pool_small": "Verilerin yalnızca {now} kadarı bellekte tutulabiliyor, oysa toplam {data} veri var; bu da siteleri yavaşlatıyor. Komut bu belleği {size} yapar ve MariaDB’yi yeniden başlatır: Birkaç saniye boyunca siteler veritabanına erişemez.",
-  "pool_large_title": "MariaDB belleğin çok fazlasını kullanabilir",
+  "pool_large_title": "MariaDB çok fazla bellek kullanabilir",
   "pool_large": "MariaDB, bu sunucudaki {memory} belleğin {now} kadarını kullanabilir. Bu durumda sitelerin PHP’sine çok az bellek kalabilir ve ziyaretçiler hata görür. Komut bu sınırı {size} yapar ve MariaDB’yi yeniden başlatır: Birkaç saniye boyunca siteler veritabanına erişemez.",
   "redis_title": "Redis verilerini diske yazamayabilir",
   "redis": "Linux, bu işi yapan ikinci süreci başlatmayı reddedebilir; o zaman bir çökme veri kaybına yol açar. Komut, Linux’un bu süreci her zaman başlatmasını sağlar ve hiçbir şeyi kesintiye uğratmaz.",

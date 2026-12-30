@@ -22,7 +22,7 @@
   "nginx": "nginx yapılandırması",
   "network": "sitelerin ağda nerelere erişeceğini belirleyen kurallar",
   "network_not_yet": "Sunucu aracısı yeni başladı ve bunlara henüz bakmadı.",
-  "network_of": "ağda nerelere erişilebildiği ({names})",
+  "network_of": "şu sitelerin ağda nerelere erişebildiği ({names})",
   "network_of_not_said": "Sunucu bunu, bir site değiştirilirken veya yarıda kesilen bir değişiklikten sonra bildirmez.",
   "firewall": "güvenlik duvarı",
   "firewall_rest": "güvenlik duvarının, hiçbir kuralın kapsamadığı bağlantılara ne yaptığı",
@@ -74,7 +74,7 @@
   "ssh": "SSH üzerinden kimlerin bağlanabileceği",
   "ssh_of_sites": "sitelere SSH üzerinden ulaşılıp ulaşılamadığı",
   "ssh_no_agent": "SSH durumu bilinmiyor: Sunucu aracısı yanıt vermediği için panel, SSH’nin parola kabul edip etmediğini söyleyemez.",
-  "ssh_broken": "SSH durumu bilinmiyor: SSH sunucusu yapılandırmasını okuyamıyor. Öncekiyle çalışmaya devam ediyor, ancak bir daha başlayamaz; bu yüzden yeniden başlatmadan sonra kimse bağlanamaz. Nedenini görmek için root olarak şunu çalıştırın: `sshd -t`",
+  "ssh_broken": "SSH durumu bilinmiyor: SSH sunucusu yapılandırmasını okuyamıyor. Öncekiyle çalışmaya devam ediyor, ancak bir daha başlayamaz; bu yüzden yeniden başlatıldıktan sonra kimse bağlanamaz. Nedenini görmek için root olarak şunu çalıştırın: `sshd -t`",
   "ssh_unclear": "Panel, SSH’nin bazı kişilerin parolayla veya root olarak girmesine izin verip vermediğini söyleyemiyor: SSH sunucusunun tüm dosyalarını okuyamadı ya da sunucunun bu dosyaları okuyup okumadığını öğrenemedi. Nedeni sunucu aracısının günlüğünde yazar.",
   "ssh_shut_out": "Panel, sitelere SSH üzerinden ulaşılıp ulaşılamadığını söyleyemiyor. Nedeni sunucu aracısının günlüğünde yazar."
 }

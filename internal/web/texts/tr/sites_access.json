@@ -14,7 +14,7 @@
   "now_public": "nginx için yazdığınız kendi yönergeleriniz birilerini dışarıda tutmuyorsa internetteki herkes bu siteyi açabilir.",
   "now_password": "Ziyaretçilerin **{user}** kullanıcı adını ve parolayı girmesi gerekir.",
   "now_password_cloudflare": "Ziyaretçilerin **{user}** kullanıcı adını ve parolayı girmesi gerekir; buraya yalnızca Cloudflare üzerinden ulaşabilirler.",
-  "now_cloudflare": "Herkes bu siteyi açabilir, ancak yalnızca Cloudflare üzerinden ve nginx için yazdığınız kendi yönergeleriniz birilerini dışarıda tutmuyorsa.",
+  "now_cloudflare": "Herkes bu siteyi açabilir, ancak yalnızca Cloudflare üzerinden; nginx için yazdığınız kendi yönergelerinizin dışarıda tuttukları hariç.",
   "now_disabled": "Site devre dışı, bu yüzden ziyaretçiler yalnızca bir hata görür. Yeniden etkinleştirilene kadar bu ayarlardan yalnızca Cloudflare ve engellenen adreslerle ilgili olanlar etkilidir.",
   "now_no_answer": "{reason} Bu yüzden bu siteyi şu anda kimlerin açabildiği bilinmiyor.",
   "files_not_known": "Biri bu sitenin dosyalarını sunucuda elle değiştirdiyse burada ne kaydederseniz kaydedin, dosyalar yeniden yazılır.",
@@ -78,7 +78,7 @@
   "save_nevertheless": "Yine de kaydet",
 
   "names_fine": "Sitenin tüm adları Cloudflare’i gösteriyor.",
-  "names_wait": "Sitenin her adı Cloudflare’i gösterene kadar bunun için bekleyin.",
+  "names_wait": "Bunu açmak için sitenin her adının Cloudflare’i göstermesini bekleyin.",
   "names_needed": "Bir ad Cloudflare’i göstermediği sürece kimse siteyi o adla açamaz.",
   "names_not_checked": "Sitenin adlarının Cloudflare’i gösterip göstermediği kontrol edilemedi.",
   "name_nowhere": "{name} için DNS kaydı yok.",
@@ -105,7 +105,7 @@
   "not_hashed": "Sunucu aracısı parolanın özetini (hash) çıkaramadı, bu yüzden hiçbir şey değiştirilmedi. Biraz sonra yeniden girin.",
   "no_password": "Bu sitenin parolası yok.",
 
-  "ask_change": "{site} sitesine kimin gireceği ve ziyaretçilerinin nereye yönlendirileceği değişecek:",
+  "ask_change": "{site} sitesine kimlerin girebileceği ve ziyaretçilerinin nereye yönlendirileceği değişecek:",
   "ask_also": "Form ayrıca şunları değiştirir:",
   "ask_password": "{site} sitesinin parolası belirlenecek.",
   "ask_remove": "{site} sitesinin parolası kaldırılacak (kullanıcı adı: {user}).",

@@ -126,7 +126,7 @@
   "command_hint": "Tek satır; bash tarafından `{dir}` dizininde `{user}` kullanıcısı olarak çalıştırılır. `php` komutu PHP {php} sürümüdür. Komut kendiliğinden sürmeli ve arka plana geçmemelidir. Parola yazmayın: Tüm yöneticiler bunu görür ve panelin günlüklerinde saklanır.",
   "field_minutes": "İşini bitirme süresi (dakika)",
   "minutes_hint": "Program, yeniden başlatılmadan veya durdurulmadan önce elindeki işe en fazla bu kadar devam edebilir. O zamana kadar bitmeyen iş yarıda kesilir. 1 ile {most} arasında. Sunucu yeniden başlarken en fazla 10 dakikası vardır.",
-  "minutes_hint_finishing": "Program, yeniden başlatılmadan veya durdurulmadan önce elindeki işe en fazla bu kadar devam edebilir. O zamana kadar bitmeyen iş yarıda kesilir. 1 ile {most} arasında. Sunucu yeniden başlarken en fazla 10 dakikası vardır. Şu anda işini bitiriyor: Başka bir süre, ancak bir sonraki sonlandırılışından itibaren geçerli olur.",
+  "minutes_hint_finishing": "Program, yeniden başlatılmadan veya durdurulmadan önce elindeki işe en fazla bu kadar devam edebilir. O zamana kadar bitmeyen iş yarıda kesilir. 1 ile {most} arasında. Sunucu yeniden başlarken en fazla 10 dakikası vardır. Şu anda işini bitiriyor: Yeni bir süre yalnızca bir sonraki sonlandırılışından itibaren geçerli olur.",
   "runs": "Çalışır",
   "runs_hint": "İşaretli değilse program işini bitirir ve kapalı kalır.",
   "newcode": "Yeni kod için yeniden başlat",

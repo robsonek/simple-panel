@@ -30,7 +30,7 @@
   "program_unknown": "Panel bu programı tanımıyor ve sunucuya da sorulamadı. Hiçbir şey yapılmadı. Biraz sonra yeniden deneyin.",
   "redis_unknown": "Panel bu Redis’i tanımıyor ve sunucuya da sorulamadı. Hiçbir şey kaldırılmadı. Biraz sonra yeniden deneyin.",
   "keys_unknown": "Sunucuya SSH anahtarları sorulamadı, bu yüzden hiçbir şey silinmedi. Biraz sonra yeniden deneyin.",
-  "key_gone": "Bu SSH anahtarı artık sunucuda yok ya da panel onu artık tanıyor. Hiçbir şey silinmedi. Anahtarların bulunduğu sayfayı yeniden yükleyin.",
+  "key_gone": "Bu SSH anahtarı artık sunucuda yok ya da panel onu bu arada listesine aldı. Hiçbir şey silinmedi. Anahtarların bulunduğu sayfayı yeniden yükleyin.",
   "site_busy": "Bu sitenin başka bir değişikliği henüz bitmedi.",
   "site_changed_not_restored": "Site bu arada değiştirildi. Hiçbir şey geri yüklenmedi. Siteyi yeniden açın.",
   "failed": "Panel bunu yapamadı. Nedeni sunucudaki panel günlüğünde yazar.",
