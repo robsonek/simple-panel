@@ -856,6 +856,9 @@ func (a *Agent) setPrograms(ctx context.Context, req api.ProgramsApply, p rpc.Pr
 	for _, program := range others {
 		p(fmt.Sprintf("The program %s stays as it is", program.Name))
 	}
+	if len(req.Programs) > 0 {
+		err = a.ensureSitePHP(spec, uid) // for the same reason as with cron jobs, see applyCron
+	}
 	// What is left of an earlier program must not get into a new one with its name.
 	var before []ident.ProgramName
 	going := slices.Clone(req.Remove)
@@ -866,7 +869,9 @@ func (a *Agent) setPrograms(ctx context.Context, req api.ProgramsApply, p rpc.Pr
 			going = append(going, name)
 		}
 	}
-	err = a.removePrograms(ctx, req.Site, before)
+	if err == nil {
+		err = a.removePrograms(ctx, req.Site, before)
+	}
 	if err == nil {
 		err = a.syncPrograms(ctx, overwriting(ctx, p), spec, uid, req.Programs) // somebody has just chosen them
 	}

@@ -925,6 +925,29 @@ func TestSiteSliceHoldsPHPAndJobs(t *testing.T) {
 	}
 }
 
+// The settings of a site come before its php. If the server loses its power in between, the link still leads to the version before,
+// or is not there at all. What somebody adds then has to run with the one of the settings.
+func TestWhatIsAddedAfterAChangeThatWasCutOffHasItsPHP(t *testing.T) {
+	s, spec := programSite(t)
+	s.write("/etc/cron.d/.placeholder", "")
+	link := filepath.Join(siteBin(spec.User.String()), "php")
+	for what, cut := range map[string]func(){
+		"the version before": func() { s.mustDo(errors.Join(os.Remove(s.at(link)), os.Symlink("/usr/bin/php8.2", s.at(link)))) },
+		"none at all":        func() { s.mustDo(os.RemoveAll(s.at(siteBin(spec.User.String())))) },
+	} {
+		for added, add := range map[string]func(){
+			"a cron job": func() { s.mustApplyCron(spec, cronJob(t, 1, "@daily", "true", true)) },
+			"a program":  func() { s.mustSetPrograms(spec, []string{"queue 10 php worker.php"}) },
+		} {
+			cut()
+			add()
+			if now, err := os.Readlink(s.at(link)); err != nil || now != phpProgram(spec.PHP.Version) {
+				t.Errorf("%s, and %s was added: %q, %v", what, added, now, err)
+			}
+		}
+	}
+}
+
 // "start --no-block" returns before systemd has begun with it.
 func TestCronJobThatIsAboutToStart(t *testing.T) {
 	s := cronServer(t)

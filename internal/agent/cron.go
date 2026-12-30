@@ -906,7 +906,11 @@ func (a *Agent) applyCron(ctx context.Context, req api.CronApply, p rpc.Progress
 		p(fmt.Sprintf("Keeping %d more that the server has and the panel does not know; the Cron tab of the site shows them", n))
 	}
 	jobs := slices.SortedFunc(slices.Values(append(unknown, req.Jobs...)), func(a, b api.CronJob) int { return cmp.Compare(a.ID, b.ID) })
-	err = a.syncCron(ctx, overwriting(ctx, p), spec, uid, jobs) // somebody has just chosen them
+	// A change of the site that was cut off, or has failed on its way, can have left the php of the version before.
+	err = a.ensureSitePHP(spec, uid)
+	if err == nil {
+		err = a.syncCron(ctx, overwriting(ctx, p), spec, uid, jobs) // somebody has just chosen them
+	}
 	if err == nil {
 		err = a.tellCronAll() // an earlier attempt that was cut off or has failed may not have got there
 	}
