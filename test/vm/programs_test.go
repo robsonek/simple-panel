@@ -289,12 +289,18 @@ func checkCommandsOfSeveralParts(t *testing.T, spec api.SiteSpec) {
 	release := strings.TrimSpace(string(readOptional("/var/www/a.test/release")))
 	var programs, names []string
 	for name, command := range commands {
-		put(t, spec, "jobs/"+name+"/one.job", "10")
 		programs, names = append(programs, name+" 1 "+command), append(names, name)
 	}
 	slices.Sort(names)
 	mustSetPrograms(t, spec, nil, "queue", "horizon") // a site has ten at most
 	mustSetPrograms(t, spec, programs)
+	// Only now: to start nine of them can take as long as a job, and the first one would have finished it.
+	for _, name := range names {
+		within(t, 30*time.Second, name+" runs", func() bool { return programState(t, spec, name) == api.ProgramRuns })
+	}
+	for _, name := range names {
+		put(t, spec, "jobs/"+name+"/one.job", "10")
+	}
 	done := func() string { return string(readOptional("/var/www/a.test/done.txt")) }
 	started := map[string]string{}
 	for _, name := range names {
@@ -303,10 +309,9 @@ func checkCommandsOfSeveralParts(t *testing.T, spec api.SiteSpec) {
 	}
 	put(t, spec, "release", "several")
 	asSite(t, spec, reloadCommand)
-	time.Sleep(time.Second)
 	for _, name := range names {
-		if state := programState(t, spec, name); state != api.ProgramFinishing || strings.Contains(done(), name+" one is done") {
-			t.Errorf("%s: it is %s, or its job is done already", commands[name], state)
+		if !becomes(5*time.Second, func() bool { return programState(t, spec, name) == api.ProgramFinishing }) || strings.Contains(done(), name+" one is done") {
+			t.Errorf("%s: it is %s, or its job is done already", commands[name], programState(t, spec, name))
 		}
 		put(t, spec, "jobs/"+name+"/two.job", "0")
 	}
