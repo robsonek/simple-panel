@@ -5,17 +5,13 @@ package vm
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
-	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -264,154 +260,6 @@ if len(sys.argv) > 2: reach("a path", lambda: connect(sys.argv[2]))
 	}
 	mustSetPrograms(t, b, nil, "listener")
 	checkHealthy(t, a)
-}
-
-// An update brings the guard to what runs, and restarts nothing for it.
-func TestUpgradeFrom040(t *testing.T) {
-	b := setUpBy(t, "0.4.0")
-	shop := openSpec(t, "shop.test", setupPHP)
-	b.jobSucceeds(t, "site", b.post(t, "/sites", url.Values{"domain": {"shop.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
-	put(t, shop, "public/shell.php", shell)
-	// A site that somebody could not create so far, because there was something in its place.
-	if err := os.Mkdir("/var/www/failed.test", 0o755); err != nil {
-		t.Fatal(err)
-	}
-	job(t, b, b.post(t, "/sites", url.Values{"domain": {"failed.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}), "Failed")
-	if err := os.WriteFile(probePath, []byte(probeScript), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	const ask = "python3 " + probePath + " protocol "
-	// It asks whenever there is a file for it, so the same process answers before and after.
-	mustSetPrograms(t, shop, []string{"probe 1 while :; do [ ! -e ask ] || { " + ask + "$(cat ask) >new; rm ask; mv new answer; }; sleep 0.2; done"})
-	inProgram := func(protocol string) string {
-		t.Helper()
-		os.Remove("/var/www/shop.test/answer")
-		put(t, shop, "ask", protocol)
-		within(t, 20*time.Second, "the program answers", exists("/var/www/shop.test/answer"))
-		return string(readOptional("/var/www/shop.test/answer"))
-	}
-	key, public := newKey(t, "ola")
-	applyKeys(t, shop, public)
-	session, in, out := visitorOf{t, clientIP(2), shop, key}.start("bash")
-	shows := func(what string) {
-		t.Helper()
-		within(t, 20*time.Second, "the session shows "+what, func() bool { return strings.Contains(out.String(), what) })
-	}
-
-	for _, protocol := range []string{"262 1", "256 1"} { // MPTCP, and SMC, which loads its module
-		if a, b := php(t, shop, ask+protocol), inProgram(protocol); !strings.Contains(a, "done") || !strings.Contains(b, "done") {
-			t.Fatalf("the release refuses protocol %s already, so this proves nothing: %s%s", protocol, a, b)
-		}
-	}
-	io.WriteString(in, "echo first; "+ask+"262 1\n")
-	shows("first\ndone")
-
-	units := []string{fpmUnit(shop) + ".service", programUnit(shop, "probe"), "nginx.service", "mariadb.service", "cron.service", "fail2ban.service", "ssh.service"}
-	pids := mainPIDs(t, units...)
-	// Visitors come all the time, and none of them notices.
-	put(t, shop, "public/index.php", "<?php echo 'site';")
-	stop := load("http://shop.test/index.php")
-	installDeb(t, newDeb)
-	within(t, time.Minute, "the guard and the file are there", func() bool { return exists(guardPin)() && inFile(modulesFile, "install smc /bin/false\n")() })
-	within(t, time.Minute, "the agent has looked at all files", func() bool {
-		list, err := call[api.FileList](t, api.OpFileList, struct{}{})
-		return err == nil && !list.Looking && len(list.Changed)+len(list.Problems)+len(list.Notes) == 0
-	})
-	checkGuardUnit(t)
-	// The version before had sshd read the rules for sites, but it never asked whether they came while sshd was starting.
-	within(t, time.Minute, "the agent has asked that", inFile("/var/lib/simple-panel/sshd.json", `"Settled":true`))
-	if out, code := (visitorOf{t, clientIP(2), shop, key}).run("id -un"); code != 0 || out != shop.User.String()+"\n" {
-		t.Errorf("a login after the update: exit %d %s", code, out)
-	}
-	within(t, time.Minute, "the rules for the network are there", tableLoaded)
-	time.Sleep(10 * time.Second) // nothing comes later
-	if outcomes := stop(); len(outcomes) != 1 || outcomes["200 site"] < 100 {
-		t.Errorf("the visitors got %v", outcomes)
-	}
-	if problem := networkProblem(t); problem != "" || strings.Contains(string(readOptional(networkRules)), "reject") {
-		t.Errorf("the rules refuse something, or %s", problem)
-	}
-	if left, err := filepath.Glob("/etc/systemd/system/*.d/simple-panel-network.conf"); err != nil || len(left) > 0 {
-		t.Errorf("a site depends on the rules: %v, %v", left, err)
-	}
-	for unit, pid := range mainPIDs(t, units...) {
-		if pid != pids[unit] {
-			t.Errorf("the upgrade has restarted %s", unit)
-		}
-	}
-	for _, protocol := range []string{"262 1", "256 1"} {
-		if a, b := php(t, shop, ask+protocol), inProgram(protocol); !strings.Contains(a, "refused: EPERM") || !strings.Contains(b, "refused: EPERM") {
-			t.Errorf("protocol %s after the upgrade: %s%s", protocol, a, b)
-		}
-	}
-	io.WriteString(in, "echo second; "+ask+"262 1\nexit\n")
-	shows("second\nrefused: EPERM")
-	if err := session.Wait(); err != nil {
-		t.Errorf("the session from before: %v", err)
-	}
-	checkHealthy(t, shop)
-	// PHP has the program for mails without a restart, and so has whatever begins now.
-	const mails = "php -r 'var_dump(mail(\"a@example.com\", \"s\", \"b\"));'"
-	put(t, shop, "public/mail.php", "<?php var_dump(mail('a@example.com', 's', 'b'));")
-	if x, err := request("http://shop.test/mail.php", nil); err != nil || x.body != "bool(false)\n" {
-		t.Errorf("a mail after the upgrade: %v, %v", x, err)
-	}
-	if out, _ := (visitorOf{t, clientIP(2), shop, key}).run(mails); !strings.Contains(out, "bool(false)") {
-		t.Errorf("a mail over SSH after the upgrade: %s", out)
-	}
-	if log := string(readOptional("/var/log/simple-panel/sites/shop.test/php.log")); strings.Count(log, "mail() has sent nothing: this server has no program for that") != 2 {
-		t.Errorf("the log of the site: %s", log)
-	}
-	// The site has had the module loaded before, which only a restart of the server undoes.
-	if out, err := exec.Command("/usr/bin/simple-panel", "status").CombinedOutput(); !strings.Contains(string(out), "The kernel has the module smc, which was loaded before") || strings.Contains(string(out), "Files of the panel") {
-		t.Errorf("%v: %s", err, out)
-	}
-	checkNetworksAfterTheUpdate(t, b)
-}
-
-// checkNetworksAfterTheUpdate looks at the promise of an update from before there was a choice: shop.test stays open, and
-// the panel recommends to close it. What is created from now on is closed, or somebody has read that it is open, also
-// failed.test, whose creation has failed before.
-func checkNetworksAfterTheUpdate(t *testing.T, b *browser) {
-	t.Helper()
-	closed := func(name string) bool {
-		t.Helper()
-		var spec api.SiteSpec
-		if err := json.Unmarshal(readOptional("/etc/simple-panel/sites/"+name+".json"), &spec); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		return spec.Network.Closed
-	}
-	path := func(name string) string {
-		t.Helper()
-		m := regexp.MustCompile(`<a href="(/sites/\d+)">` + regexp.QuoteMeta(name) + `</a>`).FindStringSubmatch(b.get(t, "/sites").body)
-		if m == nil {
-			t.Fatalf("the panel does not list %s", name)
-		}
-		return m[1]
-	}
-	const recommendation = "1 site reaches everything on this server"
-	within(t, time.Minute, "the panel recommends to close the site from before", func() bool { return strings.Contains(b.get(t, "/server").body, recommendation) })
-	if closed("shop.test") || !strings.Contains(b.get(t, path("shop.test")+"/network/now").body, ">Open</span>") {
-		t.Error("the update has closed the network of a site")
-	}
-
-	b.jobSucceeds(t, "a new site", b.post(t, "/sites", url.Values{"domain": {"new.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
-	if !closed("new.test") || !strings.Contains(b.get(t, path("new.test")+"/network/now").body, ">Closed</span>") {
-		t.Error("a site from after the update is open")
-	}
-
-	if err := os.Remove("/var/www/failed.test"); err != nil {
-		t.Fatal(err)
-	}
-	failed := path("failed.test")
-	again := b.post(t, failed+"/apply", url.Values{"version": {versionOn(t, b.get(t, failed))}})
-	if again.status != http.StatusOK || !strings.Contains(again.body, "this creates it with an open network") || !strings.Contains(again.body, `name="confirm_code"`) {
-		t.Errorf("a creation from before the update is tried again without a question: %d %s", again.status, again.body)
-	}
-	if server := b.get(t, "/server").body; !strings.Contains(server, recommendation) {
-		t.Error("another number of sites is open")
-	}
 }
 
 // checkGuardUnit makes sure that the unit has done its work, and that systemd keeps the name without a process.

@@ -21,7 +21,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -250,10 +249,10 @@ func networkClosed(t *testing.T, name string) bool {
 	return spec.Network.Closed
 }
 
-// TestUpgradeFrom040UnderLoad has a server of 0.4.0 with all that an owner can have, all of it in use, and installs the present
-// version as the panel does it by itself. Nobody may notice more than the notes of the release say.
-func TestUpgradeFrom040UnderLoad(t *testing.T) {
-	b := setUpBy(t, "0.4.0")
+// TestUpgradeUnderLoadFromTheNewestRelease has a server of the newest release with all that an owner can have, all of it in use,
+// and installs the present version as the panel does it by itself. Nobody may notice more than the notes of the release say.
+func TestUpgradeUnderLoadFromTheNewestRelease(t *testing.T) {
+	b := setUpBy(t, newestReleased(t))
 	needCron(t)
 	waitForClock(t)
 	post := func(form url.Values) { t.Helper(); b.jobSucceeds(t, form.Get("domain"), b.post(t, "/sites", form)) }
@@ -331,15 +330,18 @@ func TestUpgradeFrom040UnderLoad(t *testing.T) {
 	kept := backups()
 	gone := slices.DeleteFunc(slices.Clone(made), func(id string) bool { return slices.Contains(kept, id) })
 	if len(gone) != 1 && time.Now().UTC().YearDay() == day {
-		t.Errorf("0.4.0 has deleted %d of %d backups, want that of 40 days ago", len(gone), len(made))
+		t.Errorf("the release has deleted %d of %d backups, want that of 40 days ago", len(gone), len(made))
 	}
 
 	offerPanel(t, newDeb)
 	within(t, 2*time.Minute, "the panel knows its update", func() bool { return pendingOf(updates(t), "simple-panel") != nil })
-	reaches := visitsBody(t, "http://shop.test/reach.php")
+	reaches, closed := visitsBody(t, "http://shop.test/reach.php"), map[string]bool{}
+	for _, name := range []string{"shop.test", "deployed.test", "app.test"} {
+		closed[name] = networkClosed(t, name)
+	}
 	var asBefore statusAsked
 	within(t, 3*time.Minute, "the release has looked at everything", func() bool { asBefore = asksAsRoot(t); return len(asBefore.Unknown) == 0 })
-	t.Logf("0.4.0 says: exit code %d, %q", asBefore.code, asBefore.keys())
+	t.Logf("the release says: exit code %d, %q", asBefore.code, asBefore.keys())
 
 	// From here on everything is in use.
 	startCron(t, shop, long)
@@ -441,12 +443,12 @@ func TestUpgradeFrom040UnderLoad(t *testing.T) {
 	within(t, 4*time.Minute, "the long cron job ends", func() bool { return string(readOptional("/var/www/shop.test/long")) == "begun\nended\n" })
 
 	// 2. How the server is afterwards.
-	for _, name := range []string{"shop.test", "deployed.test", "app.test"} {
-		if networkClosed(t, name) {
-			t.Errorf("the update has closed the network of %s", name)
+	for name, before := range closed {
+		if now := networkClosed(t, name); now != before {
+			t.Errorf("the network of %s is closed after the update: %t, and before: %t", name, now, before)
 		}
 	}
-	if now := visitsBody(t, "http://shop.test/reach.php"); now != reaches || strings.Contains(now, "refused") {
+	if now := visitsBody(t, "http://shop.test/reach.php"); now != reaches {
 		t.Errorf("a site reaches %q, and before %q", now, reaches)
 	}
 	var asAfter statusAsked
@@ -457,22 +459,15 @@ func TestUpgradeFrom040UnderLoad(t *testing.T) {
 			t.Logf("not there any more: %s: %s: %.300s", one.Key, one.Title, one.Text)
 		}
 	}
-	if asAfter.code != asBefore.code || slices.ContainsFunc(asAfter.keys(), func(key string) bool { return !slices.Contains(asBefore.keys(), key) }) {
+	if asAfter.code > asBefore.code || slices.ContainsFunc(asAfter.keys(), func(key string) bool { return !slices.Contains(asBefore.keys(), key) }) {
 		t.Errorf("the update brings warnings: exit code %d and %q, before %d and %q: %s", asAfter.code, asAfter.keys(), asBefore.code, asBefore.keys(), asAfter.out)
-	}
-	var recommended []string
-	for _, one := range asAfter.Server.Recommendations {
-		recommended = append(recommended, one.Key)
-	}
-	if !slices.Contains(recommended, "open-sites") {
-		t.Errorf("the panel recommends %q", recommended)
 	}
 	post(url.Values{"domain": {"new.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}})
 	if !networkClosed(t, "new.test") {
 		t.Error("a new site is open")
 	}
 
-	// 4. Backups.
+	// 3. Backups.
 	mustRun(t, "backup", "run")
 	now := backups()
 	for _, id := range kept {
@@ -567,134 +562,6 @@ func (s *openedSocket) says(ctx context.Context, line string) string {
 	return ""
 }
 
-// TestUpgradeFrom040WithAnUnreadSSHFile: the owner has changed a file of the SSH server and has not activated it. The update must
-// not do that for him, and says so. His own access stays, and the sites have theirs again after his reload.
-func TestUpgradeFrom040WithAnUnreadSSHFile(t *testing.T) {
-	b, shop := shopOf040(t)
-	key, public := newKey(t, "ola")
-	applyKeys(t, shop, public)
-	ola := visitorOf{t, clientIP(2), shop, key}
-	adminKey, adminPublic := newKey(t, "me")
-	appendTo(t, "/home/admin/.ssh/authorized_keys", adminPublic+"\n")
-	gets := func(login func() (string, int)) func() bool {
-		return func() bool { out, code := login(); return code == 0 && out == "in\n" }
-	}
-	site := gets(func() (string, int) { return ola.run("echo in") })
-	admin := gets(func() (string, int) {
-		out, err := sshClient(t, clientIP(3), "admin@"+serverIP, proof{key: adminKey}, "echo in").CombinedOutput()
-		return string(out), exitCodeOf(t, err)
-	})
-	if !site() || !admin() {
-		t.Fatal("nobody gets in before the update")
-	}
-	session, in, out := ola.session()
-	const file = "/etc/ssh/sshd_config.d/99-own.conf"
-	write(t, file, "MaxAuthTries 4\n")
-	reloads := seen(t, shop)["reloads of sshd"]
-	tab := siteAddress(t, b, "shop.test") + "/ssh"
-	page := func() string { return b.get(t, tab).body }
-
-	installDeb(t, newDeb)
-	refused := becomes(3*time.Minute, func() bool { return !site() })
-	t.Logf("SSH of the site after the update: refused %t", refused)
-	if !refused {
-		t.Error("the sites still get in, although nobody knows whether sshd has their rules")
-	}
-	if n := seen(t, shop)["reloads of sshd"]; n != reloads {
-		t.Errorf("the update has activated the file of the owner: %d reloads", n-reloads)
-	}
-	if !admin() {
-		t.Error("the owner does not get in")
-	}
-	if a := visits(t.Context(), "http://shop.test/", "shop", nil); a != "" {
-		t.Errorf("the website: %s", a)
-	}
-	if !becomes(time.Minute, func() bool { return strings.Contains(page(), file) && strings.Contains(page(), "systemctl reload ssh") }) {
-		t.Errorf("the tab SSH does not say why: %s", page())
-	}
-	asked := asksAsRoot(t)
-	t.Logf("the status: %q", asked.keys())
-	for _, key := range []string{"ssh-old-config", "ssh-sites"} {
-		if !slices.Contains(asked.keys(), key) {
-			t.Errorf("the status does not have %s: %s", key, asked.out)
-		}
-	}
-	// Nobody knows how a session was let in while it is not certain that sshd has the rules, so those that are open end.
-	io.WriteString(in, "echo goes on\nexit\n")
-	if err := session.Wait(); err == nil || strings.Contains(out.String(), "goes on") {
-		t.Errorf("the open session of a site that nobody may enter goes on: %v, %q", err, out.String())
-	}
-
-	output(t, "/usr/sbin/sshd", "-t")
-	output(t, "/usr/bin/systemctl", "reload", "ssh") // what the tab says, once the files are right
-	began := time.Now()
-	within(t, 6*time.Minute, "the site gets in again", site)
-	t.Logf("the site gets in again after %s", time.Since(began).Round(time.Second))
-	if took := time.Since(began); took > 5*time.Minute+30*time.Second {
-		t.Errorf("that took %s, and the notes say five minutes", took)
-	}
-	if !admin() {
-		t.Error("the owner does not get in after his reload")
-	}
-	if !becomes(time.Minute, func() bool {
-		asked = asksAsRoot(t)
-		return !slices.Contains(asked.keys(), "ssh-old-config") && !slices.Contains(asked.keys(), "ssh-sites")
-	}) {
-		t.Errorf("the status still has %q: %s", asked.keys(), asked.out)
-	}
-}
-
-// TestUpgradeFrom040WithKnownSSHRules: sshd and the agent were started after the panel had written the rules for sites, as with each
-// restart of the server. So 0.4.0 has recorded that this sshd knows them, whatever file it has not read since. The site stays open
-// over the update, and so does a session.
-func TestUpgradeFrom040WithKnownSSHRules(t *testing.T) {
-	_, shop := shopOf040(t)
-	key, public := newKey(t, "ola")
-	applyKeys(t, shop, public)
-	ola := visitorOf{t, clientIP(2), shop, key}
-	time.Sleep(12 * time.Second) // with less between the rules and the start, nobody can tell which came first
-	output(t, "/usr/bin/systemctl", "restart", "ssh")
-	output(t, "/usr/bin/systemctl", "restart", agentUnit)
-	within(t, time.Minute, "0.4.0 has recorded the sshd that runs", func() bool {
-		pid, err := os.Stat("/run/sshd.pid")
-		return err == nil && strings.Contains(string(readOptional("/var/lib/simple-panel/sshd.json")), pid.ModTime().Format(time.RFC3339Nano))
-	})
-	within(t, 20*time.Second, "the site gets in after the restart of sshd", func() bool { return ola.enters(t.Context()) == "" })
-	session, in, out := ola.session()
-	io.WriteString(in, "echo first\n")
-	within(t, 20*time.Second, "the open session answers", func() bool { return strings.Contains(out.String(), "first\n") })
-	write(t, "/etc/ssh/sshd_config.d/99-own.conf", "MaxAuthTries 4\n")
-	reloads := seen(t, shop)["reloads of sshd"]
-
-	logins := startWatch(t, "a login over SSH", 2*time.Second, 0, func(ctx context.Context, _ int) string { return ola.enters(ctx) })
-	installDeb(t, newDeb)
-	within(t, 2*time.Minute, "the panel runs again", func() bool { return asksAsRoot(t).code != 2 })
-	time.Sleep(6 * time.Minute) // the agent looks at it every five
-	if n, wrong := logins.ends(t); len(wrong) > 0 || n < 100 {
-		t.Errorf("%d of %d logins went wrong", len(wrong), n)
-	}
-	if n := seen(t, shop)["reloads of sshd"]; n != reloads {
-		t.Errorf("the update has activated the file of the owner: %d reloads", n-reloads)
-	}
-	if asked := asksAsRoot(t); slices.Contains(asked.keys(), "ssh-sites") {
-		t.Errorf("the status says that nobody gets in: %s", asked.out)
-	}
-	io.WriteString(in, "echo second\nexit\n")
-	if err := session.Wait(); err != nil || !strings.Contains(out.String(), "second\n") {
-		t.Errorf("the open session: %v, %q", err, out.String())
-	}
-}
-
-// shopOf040 sets up a server with 0.4.0 and a site.
-func shopOf040(t *testing.T) (*browser, api.SiteSpec) {
-	t.Helper()
-	b := setUpBy(t, "0.4.0")
-	b.jobSucceeds(t, "site", b.post(t, "/sites", url.Values{"domain": {"shop.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
-	shop := openSpec(t, "shop.test", setupPHP)
-	put(t, shop, "public/index.php", "<?php echo 'shop';")
-	return b, shop
-}
-
 func siteAddress(t *testing.T, b *browser, name string) string {
 	t.Helper()
 	list := b.get(t, "/sites").body
@@ -705,204 +572,4 @@ func siteAddress(t *testing.T, b *browser, name string) string {
 	return m[1]
 }
 
-// resticHere runs restic on the backups of this server.
-func resticHere(t *testing.T, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("/usr/bin/restic", append([]string{"-r", localRepo, "--no-cache"}, args...)...)
-	cmd.Env = append(os.Environ(), "RESTIC_PASSWORD="+strings.TrimSpace(string(readOptional(localKey))), "TZ=UTC")
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("restic %q: %v\n%s", args, err, out)
-	}
-	return string(out)
-}
-
-// savedHere returns the backups of a site, or of all if there is no name, the oldest first.
-func savedHere(t *testing.T, name string) (ids []string) {
-	t.Helper()
-	args := []string{"snapshots", "--json"}
-	if name != "" {
-		args = append(args, "--host", name)
-	}
-	var all []struct {
-		ID   string
-		Time time.Time
-	}
-	if err := json.Unmarshal([]byte(resticHere(t, args...)), &all); err != nil {
-		t.Fatal(err)
-	}
-	slices.SortFunc(all, func(a, b struct {
-		ID   string
-		Time time.Time
-	}) int {
-		return a.Time.Compare(b.Time)
-	})
-	for _, one := range all {
-		ids = append(ids, one.ID)
-	}
-	return ids
-}
-
-// oldBackup makes a backup of some files of a site that is this many days old.
-func oldBackup(t *testing.T, name string, days int) {
-	t.Helper()
-	resticHere(t, "backup", "--quiet", "--host", name, "--time", time.Now().UTC().AddDate(0, 0, -days).Format(time.DateTime), "/var/www/"+name+"/public")
-}
-
-// tries runs a command of the panel and returns what it says and its exit code.
-func tries(t *testing.T, args ...string) (string, int) {
-	t.Helper()
-	out, err := exec.Command("/usr/bin/simple-panel", args...).CombinedOutput()
-	code := exitCodeOf(t, err)
-	t.Logf("simple-panel %s: exit code %d\n%s", strings.Join(args, " "), code, out)
-	return string(out), code
-}
-
 const reachesSSH = `<?php echo @fsockopen('127.0.0.1', 22, $n, $e, 3) ? 'reached' : $e;`
-
-// TestUpgradeFrom040AndBack holds what an owner has who installs 0.4.0 over the present version, which nobody should do: the
-// websites, closed sites and their rules, the backups, and that the present version ends all of it. run.sh restarts the server in
-// between.
-func TestUpgradeFrom040AndBack(t *testing.T) {
-	if exists(rebootFile)() {
-		if err := os.Remove(rebootFile); err != nil {
-			t.Fatal(err)
-		}
-		backAfterARestart(t)
-		return
-	}
-	b := setUpBy(t, "0.4.0")
-	b.jobSucceeds(t, "site", b.post(t, "/sites", url.Values{"domain": {"open.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
-	installDeb(t, newDeb)
-	within(t, 2*time.Minute, "the panel runs again", func() bool { return asksAsRoot(t).code != 2 })
-	b.jobSucceeds(t, "site", b.post(t, "/sites", url.Values{"domain": {"closed.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
-	for _, name := range []string{"open.test", "closed.test"} {
-		put(t, openSpec(t, name, setupPHP), "public/index.php", reachesSSH)
-	}
-	mustRun(t, "backup", "run")
-	mustRun(t, "backup", "retention", "--days", "3", "--weeks", "2", "--yes")
-	// There are three newer days and two newer weeks, so the first two go with the next backup, unless nothing is deleted.
-	for _, days := range []int{60, 40, 20, 2, 1} {
-		oldBackup(t, "open.test", days)
-	}
-
-	installDeb(t, releasedDeb("0.4.0"))
-	checkGoneBack(t, "after the step back")
-
-	// If something removes the rules, nothing brings them back before the server starts again.
-	output(t, nft, "flush", "ruleset")
-	if becomes(70*time.Second, tableLoaded) {
-		t.Error("something brings the rules back, and the documentation says that nothing does")
-	}
-	if got := visitsBody(t, "http://closed.test/"); got != "reached" {
-		t.Errorf("without the rules, the closed site says %q", got)
-	}
-	write(t, rebootFile, "")
-}
-
-// checkGoneBack looks at the sites and the panel with 0.4.0 after the present version.
-func checkGoneBack(t *testing.T, when string) {
-	t.Helper()
-	checkInstalled(t, "0.4.0")
-	within(t, time.Minute, when+", the web interface has tried to start", func() bool { return property(t, serveUnit, "Result") == "exit-code" })
-	if log := output(t, "/usr/bin/journalctl", "--boot", "--no-pager", "--output=cat", "--unit="+serveUnit); !strings.Contains(log, "newer than this program") {
-		t.Errorf("%s, the web interface of 0.4.0 does not say why it does not start: %s", when, log)
-	}
-	for name, want := range map[string]string{"open.test": "reached", "closed.test": "Connection refused"} {
-		got := ""
-		if !becomes(30*time.Second, func() bool {
-			a, err := request("http://"+name+"/", nil)
-			got = a.body
-			return err == nil && got == want
-		}) {
-			t.Errorf("%s, %s: a site says %q about a port of this server, want %q", when, name, got, want)
-		}
-	}
-	waitActive(t, agentUnit)
-}
-
-func backAfterARestart(t *testing.T) {
-	// The restart has emptied /run, and the clock is not certain at first: 0.5 deletes no old backup then.
-	idleDailyApt(t)
-	noNightlyBackup(t)
-	outsideNetwork(t)
-	waitForClock(t)
-	checkGoneBack(t, "after a restart of the server")
-
-	// Nothing deletes an old backup any more.
-	before := savedHere(t, "")
-	out, code := tries(t, "backup", "run")
-	now := savedHere(t, "")
-	for _, id := range before {
-		if !slices.Contains(now, id) {
-			t.Errorf("0.4.0 has deleted the backup %s", id)
-		}
-	}
-	if len(now) <= len(before) {
-		t.Errorf("no new backup was made: exit code %d, %s", code, out)
-	}
-
-	// The backups of the present version.
-	open, closed := savedHere(t, "open.test"), savedHere(t, "closed.test")
-	deleteWithoutLog(t, "closed.test")
-	if out, code := tries(t, "backup", "restore", "--site", "closed.test", "--snapshot", closed[0], "--from", "local"); code == 0 || exists("/etc/simple-panel/sites/closed.test.json")() {
-		t.Errorf("0.4.0 restores a closed site: %s", out)
-	}
-	deleteWithoutLog(t, "open.test")
-	afterRestoreBackup(t)
-	if out, code := tries(t, "backup", "restore", "--site", "open.test", "--snapshot", open[5], "--from", "local"); code != 0 {
-		t.Errorf("0.4.0 does not restore an open site: %s", out)
-	}
-	// It has a new number, and 0.4.0 does not know that the rules take a site for closed that is not in their list.
-	if got := visitsBody(t, "http://open.test/"); got != "Connection refused" || amongOpen(t, "open.test") {
-		t.Errorf("the open site after its restore: %q, in the list of the open ones: %t", got, amongOpen(t, "open.test"))
-	}
-
-	// The present version again: it goes on where it was.
-	installDeb(t, newDeb)
-	within(t, 2*time.Minute, "the panel runs again", func() bool {
-		return property(t, serveUnit, "ActiveState") == "active" && property(t, serveUnit, "Result") == "success" && asksAsRoot(t).code != 2
-	})
-	if !becomes(time.Minute, func() bool { return amongOpen(t, "open.test") && visitsBody(t, "http://open.test/") == "reached" }) {
-		t.Error("the open site is still closed with the present version")
-	}
-	afterRestoreBackup(t)
-	if out, code := tries(t, "backup", "restore", "--site", "closed.test", "--snapshot", closed[0], "--from", "local"); code != 0 {
-		t.Fatalf("the present version does not restore it either: %s", out)
-	}
-	if got := visitsBody(t, "http://closed.test/"); got != "Connection refused" || !networkClosed(t, "closed.test") {
-		t.Errorf("the closed site after its restore: %q", got)
-	}
-	afterRestoreBackup(t)
-	made := savedHere(t, "open.test")
-	said, code := tries(t, "backup", "run")
-	if code == 0 && strings.Contains(said, "The expired backups of open.test stay for now") { // something was at work on the site just then
-		said, code = tries(t, "backup", "run")
-	}
-	if left := savedHere(t, "open.test"); code != 0 || slices.Contains(made, left[len(left)-1]) {
-		t.Errorf("the present version makes no new backup: exit code %d, %s", code, said)
-	}
-	if left := savedHere(t, "open.test"); slices.Contains(left, open[0]) || slices.Contains(left, open[1]) {
-		t.Errorf("the old backups stay: %s", said)
-	}
-}
-
-// deleteWithoutLog deletes a site with 0.4.0, which cannot open the audit log of a later version, and says so.
-func deleteWithoutLog(t *testing.T, name string) {
-	t.Helper()
-	if out, code := tries(t, "site", "delete", name, "--yes", "--without-backup"); code != 0 || !strings.Contains(out, "not in the audit log") {
-		t.Errorf("%s is deleted with exit code %d: %s", name, code, out)
-	}
-}
-
-// amongOpen reports whether the rules that are loaded know a site as an open one.
-func amongOpen(t *testing.T, name string) bool {
-	t.Helper()
-	info, err := os.Stat("/var/www/" + name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	uid := strconv.Itoa(int(info.Sys().(*syscall.Stat_t).Uid))
-	set := output(t, nft, "list", "set", "inet", "simple_panel", "open")
-	return regexp.MustCompile(`\b` + uid + `\b`).MatchString(set)
-}

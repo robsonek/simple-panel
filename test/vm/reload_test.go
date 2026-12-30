@@ -28,11 +28,6 @@ func reloadSocket(spec api.SiteSpec) string { return api.ReloadSocket(spec.User.
 
 const reloadCommand = "/usr/bin/simple-panel site reload"
 
-// formerCommand is what a site had for that before version 0.4.
-func formerCommand(spec api.SiteSpec) string {
-	return api.SiteBinDir + "/" + spec.User.String() + "/site-reload"
-}
-
 // reloadVisitor lets somebody log in to a site.
 func reloadVisitor(t *testing.T, spec api.SiteSpec, name string) visitorOf {
 	t.Helper()

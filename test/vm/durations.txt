@@ -74,6 +74,7 @@ TestPHPWorkStaysWithOneSite 42
 TestPackageAStartWithoutTheRules 76
 TestPackageAgentRestartDuringARestore 154
 TestPackageAgentSandbox 86
+TestPackageBackupsOfWeeksAndMonths 253
 TestPackageGuardAtTheStart 102
 TestPackageGuardTakesTheNameBack 52
 TestPackageGuardWithPlymouth 106
@@ -130,6 +131,7 @@ TestSetupFreshSiteDefaults 204
 TestSetupFromScratch 277
 TestSetupInterrupted 262
 TestSetupLooksAtSSHFirst 52
+TestSetupMails 495
 TestSetupRefusesAnotherFirewall 58
 TestSetupRepairsAFinishedServer 704
 TestSetupSiteSSH 252
@@ -157,18 +159,8 @@ TestSysrunOwnership 18
 TestTLSForSites 138
 TestTheAgentCountsSitesByItself 216
 TestTwoSitesTwoPHPVersions 66
-TestUpgradeFrom013 444
-TestUpgradeFrom020 426
-TestUpgradeFrom030 332
-TestUpgradeFrom040 171
-TestUpgradeFrom040AndBack 347
-TestUpgradeFrom040KeepsTheBackups 253
-TestUpgradeFrom040UnderLoad 539
-TestUpgradeFrom040WithAPerson 162
-TestUpgradeFrom040WithAnUnreadSSHFile 491
-TestUpgradeFrom040WithKnownSSHRules 529
-TestUpgradeFrom040WithMails 495
 TestUpgradeFromTheNewestRelease 299
+TestUpgradeUnderLoadFromTheNewestRelease 539
 TestUpgradeWithAMistakeInNginx 978
 TestWhatAClosedSiteReaches 156
 TestWhatSitesTakeOfTheDisk 70
