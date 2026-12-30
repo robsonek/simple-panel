@@ -30,8 +30,8 @@
   "enough_long_ones": {"one": "Současně běží nejvýše {n} operace, která může trvat dlouho.", "few": "Současně běží nejvýše {n} operace, které mohou trvat dlouho.", "many": "Současně běží nejvýše {n} operace, které mohou trvat dlouho.", "other": "Současně běží nejvýše {n} operací, které mohou trvat dlouho."},
   "go_to_page": "Přejít na stránku {page}",
   "go_to_site": "Přejít na web {domain}",
-  "go_to_tab": "Přejít na kartu {tab} webu {domain}",
-  "go_to_backups": "Přejít na zálohy webu {domain}",
+  "go_to_tab": "Karta {tab} webu {domain}",
+  "go_to_backups": "Zálohy webu {domain}",
   "go_to_program": "Přejít na program {name}",
   "show_output": "Zobrazit výstup"
 }
