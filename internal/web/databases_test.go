@@ -618,6 +618,7 @@ func TestWhatIsWrongWithADatabaseIsSaid(t *testing.T) {
 		},
 		reflect.TypeFor[api.Database](): {
 			"Name": {}, "User": {}, "ID": {}, "Passwords": {},
+			"Remote":     {}, // nobody can turn that on yet
 			"Size":       db(func(db *api.Database) { db.Size = -1 }, "size not known"),
 			"Missing":    db(func(db *api.Database) { db.Missing = true }, "Missing MariaDB does not have it any more."),
 			"Unfinished": db(func(db *api.Database) { db.Unfinished = true }, "Not complete Its creation did not come to its end."),

@@ -1,6 +1,10 @@
 package api
 
 import (
+	"errors"
+	"fmt"
+	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -30,6 +34,15 @@ const (
 
 	// OpDBList takes a SiteRef and returns a DBList.
 	OpDBList = "db.list"
+
+	// OpDBRemote takes a DBRemote. It fails with a conflict if the database is not the one meant any more, if there is no
+	// password yet, or if more get in than now and the request does not say that somebody has confirmed it.
+	OpDBRemote = "db.remote"
+
+	// OpDBRemotePassword takes a DBReset, whose Passwords are those of the RemoteAccess, and returns a DBSecret: the password for
+	// whoever comes in from other addresses. The first one is asked for before OpDBRemote lets somebody in, and opens nothing by
+	// itself. Like OpDBResetPassword it never runs twice, and must never go through the job queue.
+	OpDBRemotePassword = "db.remote_password"
 )
 
 // DBSecretTimeout is how long the panel waits for the answer of an operation
@@ -63,6 +76,56 @@ type DBDrop struct {
 	ID   string // Database.ID
 }
 
+// MaxRemoteAddresses is how many addresses and networks can reach one database: each is an account and a rule of the firewall.
+const MaxRemoteAddresses = 100
+
+// DBRemote says from where a database can be reached without SSH, by a user of its own. It has all of it and not what changes.
+type DBRemote struct {
+	Site ident.Domain
+	Name ident.DBName
+	ID   string // Database.ID
+
+	Off      bool           `json:",omitempty"` // or else only From
+	From     []netip.Prefix `json:",omitempty"`
+	ReadOnly bool           `json:",omitempty"` // they can change nothing
+
+	// Opens says that somebody has confirmed that more get in than now, or can do more. Otherwise nothing is changed if that is so.
+	Opens bool `json:",omitempty"`
+}
+
+// Check returns what is wrong with it by itself, or nil.
+func (r DBRemote) Check() error {
+	if r.Off != (len(r.From) == 0) { // a request that lacks something must do nothing
+		return errors.New("it is missing who can reach the database")
+	}
+	return CheckRemoteAddresses(r.From)
+}
+
+// CheckRemoteAddresses checks the addresses that are to reach a database. Those of the server for itself are refused: all sites
+// have them.
+func CheckRemoteAddresses(networks []netip.Prefix) error {
+	if len(networks) > MaxRemoteAddresses {
+		return fmt.Errorf("a database can be open to at most %d addresses and networks", MaxRemoteAddresses)
+	}
+	for i, network := range networks {
+		if err := ident.CheckNetwork(network); err != nil {
+			return err
+		}
+		switch {
+		case slices.Contains(networks[:i], network):
+			return errors.New("an address is there twice")
+		case network.Overlaps(loopback4) || network.Overlaps(loopback6):
+			return fmt.Errorf("%s is this server itself, whose programs reach the database without that", network)
+		case network.Addr().Is6() && network.Bits() < 16: // MariaDB could not tell them from everybody
+			return fmt.Errorf("%s is too large, an IPv6 network needs a length of at least 16", network)
+		}
+	}
+	if family := ident.CoveredFamily(networks); family != "" {
+		return fmt.Errorf("this is everybody with an %s address, and a database cannot be open to everybody", family)
+	}
+	return nil
+}
+
 // DBSecret is a password that the agent has made up. Nobody stores it.
 type DBSecret struct{ Password string }
 
@@ -88,4 +151,21 @@ type Database struct {
 	Missing bool
 	// Unfinished: its creation was interrupted. A new password finishes it.
 	Unfinished bool
+	// Remote is about who comes in from other addresses. It is nil if nobody ever did.
+	Remote *RemoteAccess `json:",omitempty"`
+}
+
+// RemoteAccess is who comes in to a database from other addresses.
+type RemoteAccess struct {
+	From      []netip.Prefix // nobody without any
+	ReadOnly  bool
+	Passwords int // how many were asked for so far
+	// Unfinished: MariaDB may not have all of it yet. The agent goes on with it.
+	Unfinished bool
+	// Unknown: MariaDB has not said how it is, so Out and Others say nothing.
+	Unknown bool
+	// Out are those of From that do not come in, or cannot do what they are to, because somebody has changed that on the server.
+	Out []netip.Prefix
+	// Others: an account that the panel does not know, or that is not as it should be, lets somebody in. The agent locks it.
+	Others bool
 }

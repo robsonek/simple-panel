@@ -695,7 +695,7 @@ func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJ
 	var accounts []string
 	// One by one: if one of several exists, MariaDB creates the others nevertheless.
 	for account := range strings.SplitSeq(accountsOf(db.User, ""), ", ") {
-		if _, err := a.rootSQL(ctx, "CREATE USER "+account+" IDENTIFIED BY PASSWORD "+sqlString(db.Hash)+fmt.Sprintf(" WITH MAX_USER_CONNECTIONS %d", connectionsEach(len(dbs.of(j.Site))))); err != nil {
+		if _, err := a.rootSQL(ctx, "CREATE USER "+account+" IDENTIFIED BY PASSWORD "+sqlString(db.Hash)+fmt.Sprintf(" WITH MAX_USER_CONNECTIONS %d", connectionsEach(dbs.shares(j.Site)))); err != nil {
 			if strings.Contains(err.Error(), userExists) {
 				return refuse("user "+db.User.String(), accounts...)
 			}
@@ -715,7 +715,7 @@ func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJ
 	if err := a.saveDatabases(dbs); err != nil {
 		return err
 	}
-	if len(dbs.of(j.Site)) > fullShares {
+	if dbs.shares(j.Site) > fullShares {
 		a.shareConnections(ctx, dbs, j.Site)
 	}
 	return nil
