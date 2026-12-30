@@ -10,9 +10,9 @@
     "links": "#a-lost-device #a-lost-key #a-passkey-that-you-do-not-know #a-password-in-front-of-the-panel #addresses-that-are-not-asked-for-it #another-domain-or-e-mail-address #letting-only-some-addresses-in #passkeys #what-php-reports #where-the-panel-answers backups.md deployment.md#why-the-reload-comes-last notifications.md own-settings.md programs.md recovery.md#after-a-recovery security.md#what-remains server.md#recommendations status.md"
   },
   "backups.md": {
-    "english": "1211d194b494377d98ccd839964a4e4924899f83",
+    "english": "5a1d366630a12fa2e796b5a81b769c89c5ba5c2c",
     "anchors": "backups what-is-in-a-backup what-is-not-in-a-backup where-backups-are-and-for-how-long what-the-page-backups-says when-a-backup-fails keeping-backups-for-longer when-all-backups-of-a-site-go a-remote-place-on-s3 a-remote-place-over-sftp changing-or-giving-up-the-remote-place if-somebody-takes-the-server-over a-copy-of-the-server restoring-a-site a-site-that-was-deleted removing-backups-by-hand when-something-goes-wrong the-disk-is-full",
-    "links": "#removing-backups-by-hand #the-disk-is-full #when-a-backup-fails #when-something-goes-wrong notifications.md programs.md programs.md#pausing-a-program-from-the-site recovery.md recovery.md#reading-a-backup-without-the-panel redis.md#backups-and-restores server.md#the-rules-for-the-network sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
+    "links": "#removing-backups-by-hand #the-disk-is-full #when-a-backup-fails notifications.md programs.md programs.md#pausing-a-program-from-the-site recovery.md recovery.md#reading-a-backup-without-the-panel redis.md#backups-and-restores server.md#the-rules-for-the-network sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
   "certificates.md": {
     "english": "e70d0db6dae6ed83c5ce6d4b94056e5b6397ea7f",
@@ -110,7 +110,7 @@
     "links": "access.md#lost-access access.md#the-keys-of-the-administrator databases.md#using-a-database-program-on-your-computer deployment.md#why-the-reload-comes-last programs.md programs.md#pausing-a-program-from-the-site sites.md#what-a-site-reaches"
   },
   "status.md": {
-    "english": "1849c1f569306690b36373b46553077f1cb5f66a",
+    "english": "0375c24cd086d6234019d9b3764ddba3c3528b78",
     "anchors": "status-on-the-command-line the-whole-server your-own-site what-a-site-reaches the-exit-code for-other-programs how-large-a-site-is an-account-that-may-only-look nagios-and-what-works-like-it keys-of-problems",
     "links": "#for-other-programs #keys-of-problems notifications.md sites.md#if-something-is-refused sites.md#what-a-site-reaches"
   },

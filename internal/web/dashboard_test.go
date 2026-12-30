@@ -204,7 +204,7 @@ func serverTroubles() []serverTrouble {
 		{"old hourly backup", func(p *serverPanel, _ store.Site) {
 			p.backups.Hours = 1
 			p.backups.Places[1].Error = "the bucket is gone"
-		}, "/backups", []string{"Remote", "more than 6 hours old", "the bucket is gone"}},
+		}, "/backups", []string{"Remote: the last backup did not succeed", "The bucket is gone", "more than 6 hours old"}},
 		{"first backup overdue", func(p *serverPanel, _ store.Site) {
 			p.backups.Hours = 6
 			p.status.Started = p.time.Add(-13 * time.Hour)

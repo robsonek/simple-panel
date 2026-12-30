@@ -8,7 +8,6 @@
   "on_disks": "was auf den Festplatten liegt",
   "usage": "was die Websites auf den Festplatten belegen",
   "load_and_memory": "die Last, der Arbeitsspeicher und ob der Server neu gestartet werden muss",
-  "since_when": "seit wann der Server läuft",
   "services": "die Dienste",
   "service": "wie {service} läuft",
   "service_strange": "Der Agent gibt eine Antwort, die das Panel nicht kennt.",

@@ -4,7 +4,6 @@
   "running_shows": "Tato stránka ukáže, až skončí.",
   "state": "Stav",
   "saved": "Uloženo",
-  "other_problem": "Poslední celková záloha tam měla jiný problém: {reason}",
   "none_yet": "Zatím žádná záloha",
   "how_long": "Jak dlouho se uchovávají",
   "with_all": "Všechny weby se zálohují společně, viz [Zálohy](backups).",
