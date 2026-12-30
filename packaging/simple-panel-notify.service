@@ -10,7 +10,7 @@
 #
 # "simple-panel notify test" sends its mail with the same settings below [Service], see notOfSandbox.
 [Unit]
-Description=simple-panel: send a mail about new problems
+Description=SimplePanel: send a mail about new problems
 Documentation=https://robsonek.github.io/simple-panel/docs/notifications.html
 ConditionPathExists=/etc/simple-panel/notify.json
 # Several looks within seconds, as after "simple-panel notify test", must not keep it from the next one.

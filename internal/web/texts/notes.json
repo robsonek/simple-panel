@@ -173,7 +173,7 @@
   "layout.help_about": "Behind the word Help, only for screen readers.",
   "layout.signed_in_as": "Before the login of the account.",
   "layout.report_problem": "A link at the end of each page, to the issues at GitHub.",
-  "layout.project_page": "A link at the end of each page, to the website of simple-panel.",
+  "layout.project_page": "A link at the end of each page, to the website of SimplePanel.",
   "layout.new_tab": "Behind a link, only for screen readers.",
   "layout.version": "At the end of each page. {version} is that of the panel, such as 0.7.0.",
   "layout.one_moment": "The title of an empty page that loads itself again at once.",

@@ -48,7 +48,7 @@ licences() {
 		printf '\n==== %s ====\n\n' "$1"
 		cat "$2"
 	}
-	echo "Licences of the third-party code in simple-panel."
+	echo "Licences of the third-party code in SimplePanel."
 	modules=$(go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' ./cmd/simple-panel | LC_ALL=C sort -u)
 	while read -r module version dir; do
 		found=

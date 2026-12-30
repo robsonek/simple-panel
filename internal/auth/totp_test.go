@@ -70,8 +70,8 @@ func TestTOTPURI(t *testing.T) {
 	const secret = "secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer="
 	const rest = "&algorithm=SHA1&digits=6&period=30"
 	for _, test := range []struct{ issuer, account, want string }{
-		{"simple-panel", "admin", "otpauth://totp/simple-panel:admin?" + secret + "simple-panel" + rest},
-		{"simple-panel", "", "otpauth://totp/simple-panel?" + secret + "simple-panel" + rest},
+		{"SimplePanel", "admin", "otpauth://totp/SimplePanel:admin?" + secret + "SimplePanel" + rest},
+		{"SimplePanel", "", "otpauth://totp/SimplePanel?" + secret + "SimplePanel" + rest},
 		{"My panel: [::1]", "a@b", "otpauth://totp/My%20panel%3A%20%5B%3A%3A1%5D:a%40b?" + secret + "My%20panel%3A%20%5B%3A%3A1%5D" + rest},
 	} {
 		got := rfcTOTP.URI(test.issuer, test.account)

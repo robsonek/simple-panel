@@ -1,6 +1,6 @@
 # Backups
 
-simple-panel backs up every site once a day from the start. This page says what is in a backup, how to keep backups outside of the server, and how to get your sites back. **If something is lost right now, go to [Recovery](recovery.md).**
+SimplePanel backs up every site once a day from the start. This page says what is in a backup, how to keep backups outside of the server, and how to get your sites back. **If something is lost right now, go to [Recovery](recovery.md).**
 
 Two things are worth doing right after the setup:
 

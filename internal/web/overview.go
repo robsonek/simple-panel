@@ -596,7 +596,7 @@ func (s *server) programsRow(r *http.Request, site store.Site, row *overviewRow)
 	if all.silent != nil {
 		row.add(true, isUnknown, texts.Of("sites_programs.unknown", "reason", aboutAgent(all.silent)))
 	}
-	row.add(!site.Spec.Enabled, isCalm, texts.Of("sites_programs.disabled")) // somebody has wanted that, see CLAUDE.md
+	row.add(!site.Spec.Enabled, isCalm, texts.Of("sites_programs.disabled")) // somebody has wanted that, see AGENTS.md
 	pending, failed := splitApply(all.list.Applied)
 	row.lastJob(failed)
 	row.add(failed == nil && all.lacking(), isBad, texts.Of("sites_programs.not_as_listed"))

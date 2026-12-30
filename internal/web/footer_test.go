@@ -62,7 +62,7 @@ func TestTheEndOfEachPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	words, _ := footerOf(t, p.get("/"))
-	if year := regexp.MustCompile(`Copyright \(c\) (\S+) `).FindSubmatch(text); year == nil || !strings.HasPrefix(words, "© "+string(year[1])+" simple-panel ") {
+	if year := regexp.MustCompile(`Copyright \(c\) (\S+) `).FindSubmatch(text); year == nil || !strings.HasPrefix(words, "© "+string(year[1])+" SimplePanel ") {
 		t.Errorf("%q has another year than LICENSE: %q", words, year)
 	}
 }

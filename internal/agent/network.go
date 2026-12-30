@@ -1593,7 +1593,7 @@ func (a *Agent) forgetNetwork(ctx context.Context) (string, error) {
 			names = append(names, site.spec.Domain.String())
 		}
 		return "The network of these sites stays closed, also after a restart of the server: " + strings.Join(names, ", ") + ". The rules for that stay with them, in " + networkRules + " and " + networkUnit + ".\n" +
-			"To change what a site reaches, install simple-panel again. To let all of them reach everything without it, run as root what follows. A new installation closes them again.\n" + openAll, nil
+			"To change what a site reaches, install SimplePanel again. To let all of them reach everything without it, run as root what follows. A new installation closes them again.\n" + openAll, nil
 	}
 	if there, err := a.exists(networkPath); err != nil {
 		return "", err

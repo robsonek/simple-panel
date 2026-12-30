@@ -1,7 +1,7 @@
 # The panel changes the times in a drop-in, simple-panel-backup.timer.d/schedule.conf.
 # These are for every night.
 [Unit]
-Description=simple-panel: back up the sites regularly
+Description=SimplePanel: back up the sites regularly
 
 [Timer]
 OnCalendar=*-*-* 02:07:00

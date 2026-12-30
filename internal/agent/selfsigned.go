@@ -76,7 +76,7 @@ func SelfSigned(names []string, addresses []net.IP, now time.Time) ([]byte, erro
 	template := &x509.Certificate{
 		SerialNumber: serial,
 		// A domain can be longer than the 64 characters of a common name.
-		Subject:               pkix.Name{CommonName: "simple-panel self-signed"},
+		Subject:               pkix.Name{CommonName: "SimplePanel self-signed"},
 		DNSNames:              names,
 		IPAddresses:           addresses,
 		NotBefore:             now.Add(-time.Hour), // for clients whose clock is late

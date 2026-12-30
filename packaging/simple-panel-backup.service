@@ -5,7 +5,7 @@
 # goes on. It reads everything as root and starts restic in a sandbox of bubblewrap,
 # so options that restrict namespaces or mounts are missing on purpose.
 [Unit]
-Description=simple-panel: back up the sites
+Description=SimplePanel: back up the sites
 Documentation=https://robsonek.github.io/simple-panel/docs/backups.html
 # Before the setup there is nothing to do.
 ConditionPathExists=/etc/simple-panel/backup/local.key

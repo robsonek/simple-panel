@@ -106,7 +106,7 @@ func (s *server) renderSetup(w http.ResponseWriter, r *http.Request, status int,
 	if pending.Login != "" {
 		name = pending.Login + "@" + name
 	}
-	code, err := qr.Encode(pending.TOTP.URI("simple-panel", name), qr.M)
+	code, err := qr.Encode(pending.TOTP.URI("SimplePanel", name), qr.M)
 	if err != nil {
 		return fmt.Errorf("QR code: %w", err)
 	}

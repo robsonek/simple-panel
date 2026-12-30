@@ -1,6 +1,6 @@
 {
   "README.md": {
-    "english": "2984ac921630a0846e8440b1a9525ff55ebebea8",
+    "english": "94746d1637db3bf5b955fa2d1534bd4930f853e7",
     "anchors": "overview where-to-begin if-something-is-wrong-now what-the-panel-does-not-do words-that-these-pages-use",
     "links": "access.md#lost-access backups.md backups.md#the-disk-is-full deployment.md installation.md installation.md#two-steps-that-make-the-server-safe laravel.md notifications.md programs.md recovery.md redis.md sites.md#adding-a-site sites.md#if-a-site-does-not-work ssh.md#two-kinds-of-logins wordpress.md"
   },
@@ -10,7 +10,7 @@
     "links": "#a-lost-device #a-lost-key #a-passkey-that-you-do-not-know #a-password-in-front-of-the-panel #addresses-that-are-not-asked-for-it #another-domain-or-e-mail-address #letting-only-some-addresses-in #passkeys #what-php-reports #where-the-panel-answers backups.md deployment.md#why-the-reload-comes-last notifications.md own-settings.md programs.md recovery.md#after-a-recovery security.md#what-remains server.md#recommendations status.md"
   },
   "backups.md": {
-    "english": "44d72716150ac76081bdf7a6197d0414f302229d",
+    "english": "6f000d3aaa05bac8e2ea1fb5b8192b41d9be7280",
     "anchors": "backups what-is-in-a-backup what-is-not-in-a-backup where-backups-are-and-for-how-long what-the-page-backups-says when-a-backup-fails keeping-backups-for-longer when-all-backups-of-a-site-go a-remote-place-on-s3 a-remote-place-over-sftp changing-or-giving-up-the-remote-place if-somebody-takes-the-server-over a-copy-of-the-server restoring-a-site a-site-that-was-deleted removing-backups-by-hand when-something-goes-wrong the-disk-is-full",
     "links": "#removing-backups-by-hand #the-disk-is-full #when-a-backup-fails #when-something-goes-wrong notifications.md programs.md programs.md#pausing-a-program-from-the-site recovery.md recovery.md#reading-a-backup-without-the-panel redis.md#backups-and-restores server.md#the-rules-for-the-network sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
@@ -60,7 +60,7 @@
     "links": "backups.md#when-a-backup-fails recovery.md#after-a-recovery status.md#an-account-that-may-only-look status.md#the-whole-server"
   },
   "own-settings.md": {
-    "english": "cff1b5eaf834277e8751200c9ea4fdd1f99625f1",
+    "english": "1646323b5d9339a0c1984925656dfe4e420a2bc0",
     "anchors": "settings-of-your-own directives-for-nginx files-that-the-panel-writes how-long-wrong-passwords-block-an-address rules-of-nftables programs-of-your-own accounts-for-people",
     "links": "#accounts-for-people recovery.md#after-a-recovery redis.md security.md#what-a-site-cannot-do server.md#the-numbers-of-accounts sites.md#a-reverse-proxy sites.md#an-application-that-needs-more sites.md#what-a-site-reaches"
   },

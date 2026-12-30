@@ -5,7 +5,7 @@
   "in_english": "[Przeczytaj tę stronę po angielsku](english)",
   "english_pages": "To są strony po angielsku. [Wróć do swojego języka](page)",
   "behind": "Strona angielska zmieniła się, odkąd powstało to tłumaczenie, więc niektórych kroków może tu brakować albo mogą być błędne. [Przeczytaj stronę po angielsku](english)",
-  "for_version": "Dla simple-panel {version}",
+  "for_version": "Dla SimplePanel {version}",
   "link_to": "Link do: {heading}",
 
   "site_home": "Strona główna",
@@ -13,8 +13,8 @@
   "site_source": "Kod źródłowy",
   "site_install": "Zainstaluj",
   "site_language": "Język:",
-  "site_version": "Dotyczy simple-panel {version}. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.",
-  "site_no_version": "Dotyczy wersji simple-panel, która nie została jeszcze wydana.",
+  "site_version": "Dotyczy SimplePanel {version}. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.",
+  "site_no_version": "Dotyczy wersji SimplePanel, która nie została jeszcze wydana.",
 
   "demo_title": "{title}, demo",
   "demo_message": "To tylko demo, więc nic się nie dzieje. [Zainstaluj panel](installation)",

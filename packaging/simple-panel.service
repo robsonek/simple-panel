@@ -1,7 +1,7 @@
 # The web interface has no privileges. It keeps its database and talks over Unix
 # sockets: the one nginx connects to, which systemd opens, and that of the agent.
 [Unit]
-Description=simple-panel web interface
+Description=SimplePanel web interface
 Requires=simple-panel.socket
 Wants=simple-panel-agent.socket
 # Not after the agent: an upgrade restarts both, and the agent may take long.

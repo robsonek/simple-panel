@@ -224,7 +224,7 @@ func TestNothingComesFromElsewhere(t *testing.T) {
 		if noindex != (name != "index.html") {
 			t.Errorf("%s: hidden from search engines: %t", name, noindex)
 		}
-		if !strings.Contains(text(doc), "This is a demo, so nothing happens.") || !strings.HasSuffix(titleOf(doc), " · simple-panel demo") {
+		if !strings.Contains(text(doc), "This is a demo, so nothing happens.") || !strings.HasSuffix(titleOf(doc), " · SimplePanel demo") {
 			t.Errorf("%s does not say that it is a demo", name)
 		}
 	}

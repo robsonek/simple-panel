@@ -1,6 +1,6 @@
 # Wprowadzenie
 
-simple-panel zamienia czystego Debiana 13 w serwer witryn, którym zarządzasz w przeglądarce. Obsługuje witryny w PHP, witryny statyczne i odwrotne proxy, a każda z nich jest odizolowana od pozostałych.
+SimplePanel zamienia czystego Debiana 13 w serwer witryn, którym zarządzasz w przeglądarce. Obsługuje witryny w PHP, witryny statyczne i odwrotne proxy, a każda z nich jest odizolowana od pozostałych.
 
 Te strony mówią, jak to robić. Na końcu każdej strony panelu są: **Dokumentacja**, czyli te same strony dla zainstalowanej wersji, **Zgłoś problem**, **Strona projektu** i sama wersja. Prawie każda strona ma też na górze link **Pomoc** do części, która jej dotyczy.
 

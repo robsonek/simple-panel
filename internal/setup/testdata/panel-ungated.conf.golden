@@ -24,7 +24,7 @@ log_format panel '$remote_addr [$time_local] "$request_method $panel_path" $stat
 # These are not asked for the password in front of the panel. The sign-in of the panel itself
 # is the same for everybody.
 geo $panel_asks {
-    default "simple-panel";
+    default "SimplePanel";
     192.0.2.7/32 off;
     2001:db8:1:2::/64 off;
 }

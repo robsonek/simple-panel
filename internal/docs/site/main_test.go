@@ -81,7 +81,7 @@ func inTwoLanguages(t *testing.T) []language {
 	}
 	add(os.DirFS("../../web/texts/en"), "en/")
 	files["he/language.json"] = &fstest.MapFile{Data: bytes.Replace(bytes.Replace(files["en/language.json"].Data, []byte(`"ltr"`), []byte(`"rtl"`), 1), []byte("English"), []byte("Ivrit"), 1)}
-	files["he/docs.json"] = &fstest.MapFile{Data: []byte(`{"chapter_sites": "Atarim", "site_home": "Bayit", "site_version": "Odot simple-panel {version}.", "behind": "Yashan. [Anglit](english)", "in_english": "[Keri beanglit](english)"}`)}
+	files["he/docs.json"] = &fstest.MapFile{Data: []byte(`{"chapter_sites": "Atarim", "site_home": "Bayit", "site_version": "Odot SimplePanel {version}.", "behind": "Yashan. [Anglit](english)", "in_english": "[Keri beanglit](english)"}`)}
 	notes, err := texts.Translated(files, "he", func(string, bool) bool { return true })
 	if err != nil {
 		t.Fatal(err)
@@ -205,7 +205,7 @@ func complete(t *testing.T, files map[string]string) {
 		if !strings.HasSuffix(name, ".html") {
 			continue
 		}
-		if name != "index.html" && !inDemo && (!strings.Contains(withoutBDI.Replace(content), "simple-panel 98.76.54.") || !strings.Contains(content, `href="`+repository+`"`)) {
+		if name != "index.html" && !inDemo && (!strings.Contains(withoutBDI.Replace(content), "SimplePanel 98.76.54.") || !strings.Contains(content, `href="`+repository+`"`)) {
 			t.Errorf("%s: no version, or no way to the source code", name)
 		}
 		all, _ := nodes(t, content)
@@ -257,7 +257,7 @@ func complete(t *testing.T, files map[string]string) {
 			}
 		}
 	}
-	for _, want := range []string{`href="docs/index.html"`, `href="docs/demo/index.html"`, `href="docs/installation.html"`, "/install.sh | sudo bash", "simple-panel 98.76.54,"} {
+	for _, want := range []string{`href="docs/index.html"`, `href="docs/demo/index.html"`, `href="docs/installation.html"`, "/install.sh | sudo bash", "SimplePanel 98.76.54,"} {
 		if !strings.Contains(files["index.html"], want) {
 			t.Errorf("the home page has no %s", want)
 		}

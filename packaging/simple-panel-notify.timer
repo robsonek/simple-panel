@@ -2,7 +2,7 @@
 # clock that somebody can set. The first two are for the first look: systemd leaves OnBootSec out for a timer that has run
 # before and is started again, and it begins OnActiveSec anew at each daemon-reload.
 [Unit]
-Description=simple-panel: look for problems to send a mail about
+Description=SimplePanel: look for problems to send a mail about
 
 [Timer]
 OnBootSec=3min

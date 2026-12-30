@@ -1,7 +1,7 @@
 # Whoever connects gets a report about the server, as from "simple-panel status --json". Only the user that sends
 # mails about problems can. simple-panel-notify.service starts this, so a server without mails has nothing listening.
 [Unit]
-Description=simple-panel: reports for the notifications
+Description=SimplePanel: reports for the notifications
 
 [Socket]
 ListenStream=/run/simple-panel-look.sock

@@ -46,7 +46,7 @@ Without Lima, push to a branch `vm/NAME` in your fork: GitHub then runs all of t
 - **A mistake breaks no server.** Configuration is tested before it is used, and the previous one comes back if something fails.
 - **Nothing only for earlier versions.** Until version 1.0, there is no code, documentation or test just for servers with an earlier version of the panel. If an update needs a step by hand, say so in the pull request, so that it gets into the release notes.
 
-[CLAUDE.md](CLAUDE.md) has the architecture and all other rules, with their reasons. It is written for people and for programs that write code.
+[AGENTS.md](AGENTS.md) has the architecture and all other rules, with their reasons. It is written for people and for programs that write code.
 
 ## Translations
 

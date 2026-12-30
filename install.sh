@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Installs simple-panel, a hosting control panel, on a clean Debian 13:
+# Installs SimplePanel, a hosting control panel, on a clean Debian 13:
 #
 #   curl -fsSL https://HOST/install.sh | sudo bash
 #
-# It adds the apt repository of simple-panel, installs the package and runs
+# It adds the apt repository of SimplePanel, installs the package and runs
 # "simple-panel setup", which gets the arguments given to this script:
 #
 #   curl -fsSL https://HOST/install.sh | sudo bash -s -- --email you@example.com
@@ -146,21 +146,21 @@ SOURCE
 
 main() {
 	[[ ($repo_url == http://* || $repo_url == https://*) && $repo_key == *'BEGIN PGP PUBLIC KEY BLOCK'* ]] ||
-		die "this is the template of the installer, without a repository and its key; download install.sh from the address where simple-panel is published"
+		die "this is the template of the installer, without a repository and its key; download install.sh from the address where SimplePanel is published"
 	[[ $(id -u) == 0 ]] || die "run this as root, for example: curl -fsSL $repo_url/install.sh | sudo bash"
 	{ grep -qx 'ID=debian' /etc/os-release && grep -qx 'VERSION_ID="13"' /etc/os-release; } ||
-		die "simple-panel needs Debian 13 (trixie)"
+		die "SimplePanel needs Debian 13 (trixie)"
 	case $(dpkg --print-architecture) in
 	amd64 | arm64) ;;
-	*) die "simple-panel needs an amd64 or arm64 processor" ;;
+	*) die "SimplePanel needs an amd64 or arm64 processor" ;;
 	esac
 
 	# apt's messages are read above, so they must be English.
 	export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
 	umask 022
-	echo "Adding the package repository of simple-panel..."
+	echo "Adding the package repository of SimplePanel..."
 	add_repository
-	echo "Installing simple-panel..."
+	echo "Installing SimplePanel..."
 	run_apt update || die "apt-get update failed (see above); run this again once it works"
 	# Nobody can answer a question of dpkg about a configuration file that was changed, and
 	# apt must not remove other packages without asking.

@@ -1,6 +1,6 @@
 # Kopie zapasowe
 
-simple-panel od początku raz dziennie robi kopię zapasową każdej witryny. Na tej stronie przeczytasz, co jest w kopii, jak trzymać kopie poza serwerem i jak odzyskać witryny. **Jeśli właśnie coś przepadło, przejdź do strony [Odzyskiwanie](recovery.md).**
+SimplePanel od początku raz dziennie robi kopię zapasową każdej witryny. Na tej stronie przeczytasz, co jest w kopii, jak trzymać kopie poza serwerem i jak odzyskać witryny. **Jeśli właśnie coś przepadło, przejdź do strony [Odzyskiwanie](recovery.md).**
 
 Zaraz po instalacji warto zrobić dwie rzeczy:
 

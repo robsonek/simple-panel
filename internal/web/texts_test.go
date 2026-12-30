@@ -342,7 +342,7 @@ func englishIn(t *testing.T, name, content string) (found []string) {
 			html = "<input " + html + ">"
 		}
 		for _, text := range seen(html) {
-			if letters.MatchString(strings.ReplaceAll(text, "simple-panel", "")) { // the name of the panel is the same everywhere
+			if letters.MatchString(strings.ReplaceAll(text, "SimplePanel", "")) { // the name of the panel is the same everywhere
 				found = append(found, text)
 			}
 		}
@@ -465,7 +465,7 @@ func TestEnglishInATemplateIsFound(t *testing.T) {
 		`{{template "field" (args "hint" "left over")}}`:                        "left over",
 		`{{with .X}}{{$x := " (left)"}}{{end}}`:                                 " (left)",
 		`{{printf "%d left" 1}}`:                                                "%d left",
-		`<title>{{plain .X}} · simple-panel</title><b>simple-panel left</b>`:    "simple-panel left",
+		`<title>{{plain .X}} · SimplePanel</title><b>simple-panel left</b>`:     "simple-panel left",
 		`{{define "other"}}Left{{end}}`:                                         "Left",
 		`{{define "x-attributes"}}id="{{.}}" required{{end}}`:                   "",
 		`{{define "x-attributes"}}title="Left"{{end}}`:                          "Left",
@@ -571,7 +571,7 @@ func makeUpLanguage(direction string) (*texts.Language, error) {
 }
 
 // properNames are the same in every language.
-var properNames = []string{"simple-panel", "UTC", "WordPress", "Laravel"}
+var properNames = []string{"SimplePanel", "simple-panel", "UTC", "WordPress", "Laravel"}
 
 // englishOn returns the words of a page in anotherLanguage that are not from the files. values are what else may be
 // there, such as the name of a site. The frame of the page is not looked at, and code never.
@@ -650,7 +650,7 @@ func TestAPageInAnotherLanguage(t *testing.T) {
 		unlisted = n
 		look("/sites/unlisted", want)
 	}
-	if page := p.get("/sites").body; !strings.Contains(page, `<html lang="pl-test">`) || !strings.Contains(page, "<title>Ｓｉｔｅｓ · simple-panel</title>") {
+	if page := p.get("/sites").body; !strings.Contains(page, `<html lang="pl-test">`) || !strings.Contains(page, "<title>Ｓｉｔｅｓ · SimplePanel</title>") {
 		t.Errorf("the head of the page: %.600s", page)
 	}
 }
@@ -663,7 +663,7 @@ func TestTheDocumentationInAnotherLanguage(t *testing.T) {
 	if page.StatusCode != 200 {
 		t.Fatalf("%d", page.StatusCode)
 	}
-	wantText(t, "the frame", page, "Ａｌｌ ｐａｇｅｓ ｏｆ ｔｈｅ ｄｏｃｕｍｅｎｔａｔｉｏｎ", "Ｆｏｒ ｓｉｍｐｌｅ-ｐａｎｅｌ "+testVersion)
+	wantText(t, "the frame", page, "Ａｌｌ ｐａｇｅｓ ｏｆ ｔｈｅ ｄｏｃｕｍｅｎｔａｔｉｏｎ", "Ｆｏｒ ＳｉｍｐｌｅＰａｎｅｌ "+testVersion)
 	if !strings.Contains(page.body, `aria-label="Ｄｏｃｕｍｅｎｔａｔｉｏｎ"`) || strings.Contains(page.text(), "All pages of") {
 		t.Errorf("%s", page.text())
 	}
