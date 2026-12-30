@@ -307,7 +307,8 @@ func TestAdministratorThatAMatchBlockRefuses(t *testing.T) {
 			h.addUser("eve:x:1000:1000:Eve:/home/eve:/bin/bash", "$y$hash")
 			h.write(file, fill(tt.conf))
 			if !tt.unknown {
-				h.inSession(session, 22)
+				h.sessions = []string{"eve 10.0.0.9"} // who does not run it
+				h.inSession(session)
 			}
 			before := h.snapshot()
 			a := answers()
@@ -372,7 +373,7 @@ func TestKeyThatSSHWouldNotRead(t *testing.T) {
 	} {
 		h := newHost(t)
 		h.write(file, tt.conf)
-		h.inSession("192.0.2.9", 22)
+		h.inSession("192.0.2.9")
 		before := h.snapshot()
 		err := h.setup(answers())
 		warned := strings.Count(h.out.String(), "SSH does not accept the key of admin on some connections, because "+file+" has the line")

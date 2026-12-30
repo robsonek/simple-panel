@@ -22,7 +22,6 @@
   "no_redis": "Tento web takový Redis nemá. Možná byl odebrán.",
   "no_php": "Na tomto webu PHP neběží.",
   "no_recommendation": "Panel takové doporučení nemá.",
-  "no_rule": "Toto není pravidlo firewallu.",
   "no_service": "Panel to nemůže restartovat.",
   "no_updates": "Panel neví, co se má aktualizovat.",
   "no_update_mode": "Tyto aktualizace nelze změnit.",

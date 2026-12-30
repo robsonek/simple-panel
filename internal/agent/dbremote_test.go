@@ -20,6 +20,8 @@ import (
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/firewall"
+	"github.com/robsonek/simple-panel/internal/firewall/firewalltest"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/randomtest"
 	"github.com/robsonek/simple-panel/internal/rpc"
@@ -79,12 +81,16 @@ func outsideOf(t *testing.T, s *server, rest func(string) (string, error)) *outs
 	m := &outsideMaria{s: s, rest: rest, accounts: map[string]*outsideAccount{}, objects: map[string][]string{}, firewall: "active", policy: "deny"}
 	s.mariadb = m.run
 	s.LetIntoDatabases()
-	s.write(ufwProgram, "")
+	s.write(firewall.Program, "")
+	firewalltest.New().Write(t, s.root)
+	s.iptables = func(bool, string) string {
+		return "-P INPUT " + map[string]string{"deny": "DROP", "reject": "DROP", "allow": "ACCEPT"}[m.policy] + "\n"
+	}
 	s.ufw = func(args []string) (sysrun.Result, error) {
 		if m.firewall == "" {
 			return sysrun.Result{}, errors.New("no answer")
 		}
-		return sysrun.Result{Stdout: "Status: " + m.firewall + "\nDefault: " + m.policy + " (incoming)\n"}, nil
+		return sysrun.Result{Stdout: "Status: " + m.firewall + "\n"}, nil
 	}
 	s.write(mariadbProgram, "")
 	s.write("/etc/mysql/mariadb.conf.d/50-server.cnf", "[mariadbd]\nbind-address = 127.0.0.1\n")
@@ -464,7 +470,7 @@ func TestDatabasesOnlyOpenWithTheFirewall(t *testing.T) {
 	}
 	for _, policy := range []string{"allow", "", "deny"} { // one that lets everybody in is as good as none
 		m.policy = policy
-		if err := s.look(); err != nil || (m.comesIn("shop", password, true) != "") != (policy == "deny") {
+		if err := s.look(); (err != nil) != (policy == "") || (m.comesIn("shop", password, true) != "") != (policy == "deny") { // "" is not known
 			t.Errorf("the firewall does %q by itself: %v, he %q", policy, err, m.comesIn("shop", password, true))
 		}
 	}

@@ -95,7 +95,7 @@ func TestSetupFreshAdminHandover(t *testing.T) {
 	if exists("/etc/simple-panel/gate.htpasswd")() {
 		t.Error("a new server has a password in front of the panel")
 	}
-	if state := firewallState(t); !state.Active || state.Incoming != "deny" || len(state.Fixed) != 4 || len(state.Rules) != 0 {
+	if state := firewallState(t); !state.Active || !state.Refuses || len(state.Fixed) != 4 || len(state.Rules)+len(state.Others) != 0 {
 		t.Error("unexpected initial firewall policy")
 	}
 	eventually(t, "the jail of fail2ban", func() bool {

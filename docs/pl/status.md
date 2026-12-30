@@ -10,7 +10,7 @@ Wykonaj na serwerze:
 sudo simple-panel status
 ```
 
-Na początku jest wszystko, przed czym ostrzega **Pulpit**, i to, czego nie udało się ustalić. To, dla czego nie warto nikogo budzić, jest tylko na pulpicie: że nie udała się zmiana zapory i że reguła zapory zamyka port potrzebny samemu serwerowi. Niżej są dane serwera i po jednym wierszu na każdą witrynę.
+Na początku jest wszystko, przed czym ostrzega **Pulpit**, i to, czego nie udało się ustalić. To, dla czego nie warto nikogo budzić, jest tylko na pulpicie: że nie udała się zmiana zapory i że w zaporze brakuje reguły dla portu potrzebnego samemu serwerowi. Niżej są dane serwera i po jednym wierszu na każdą witrynę.
 
 Aby dowiedzieć się więcej o jednej witrynie, dopisz jej domenę. Raport wymienia wtedy także zadania crona i kopie zapasowe tej witryny, które się nie udały, oraz to, co na serwerze jest inne, niż zostawił panel:
 
@@ -107,8 +107,6 @@ Przy każdym logowaniu ten klucz dostaje JSON i nic więcej, niezależnie od teg
 ```sh
 ssh watch@ADDRESS
 ```
-
-Jeśli Twoja zapora wpuszcza do SSH tylko niektóre adresy, dopuść też adres systemu monitoringu, na przykład przez `sudo ufw allow from 192.0.2.9 to any port 22 proto tcp`. Strona **Zapora** zostawia port SSH instalatorowi.
 
 Aby to cofnąć, wykonaj `sudo rm -r /var/lib/watch /etc/sudoers.d/simple-panel-watch && sudo userdel watch`. Jeśli `userdel` mówi, że jakiś proces nadal używa konta, ostatnie logowanie skończyło się dopiero przed kilkoma sekundami: za chwilę wykonaj `sudo userdel watch`. To konto i tak nie może już nic zrobić.
 
