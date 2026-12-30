@@ -877,18 +877,13 @@ func TestLaterSetupHasSSHReadNothingOfOthers(t *testing.T) {
 			h.write(sshDropIn, "# mine\n")
 			h.sshRead = time.Now().Add(-time.Hour)
 		}, "somebody has changed the files of the SSH server after it has read them"},
-		"only the time tells": {func(h *host) {
-			h.write(own, "PasswordAuthentication yes\nMaxAuthTries 3\n")
-			h.sshRead = time.Now().Add(-time.Hour)
-		},
-			"somebody has changed the files of the SSH server after it has read them"},
 	} {
 		h := ready(t)
 		tt.change(h)
 		loaded, before, calls := h.loaded[sshService], h.optional(sshDropIn), len(h.Calls())
 		err := h.setup(answers())
-		if err == nil || !strings.Contains(err.Error(), tt.says) || !strings.Contains(err.Error(), "systemctl reload ssh") {
-			t.Errorf("%s: %v", name, err)
+		if out := h.out.String(); err == nil || !strings.Contains(out+err.Error(), tt.says) || !strings.Contains(out+err.Error(), "systemctl reload ssh") {
+			t.Errorf("%s: %v\n%s", name, err, out)
 		}
 		if h.loaded[sshService] != loaded || h.optional(sshDropIn) != before || slices.ContainsFunc(h.lines()[calls:], func(l string) bool { return strings.Contains(l, "reload ssh") }) {
 			t.Errorf("%s: something about SSH was changed:\n%s", name, h.out)

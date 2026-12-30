@@ -255,7 +255,32 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 	if err := s.admits(ctx, answers.AdminUser, key); err != nil {
 		return err
 	}
-	next := record{Answers: answers, NoGate: true} // a new server asks for no password in front of the panel
+	gate, err := s.exists(gatePasswords)
+	if err != nil {
+		return err
+	}
+	// If that file is gone as well, nginx lets nobody in until the last step makes a new password.
+	present, err := os.ReadFile(s.at(panelConf))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	gate = gate || old == nil && bytes.Contains(present, []byte("auth_basic_user_file"))
+	lost, err := s.recordLost()
+	if err != nil {
+		return err
+	}
+	// A new server asks for no password in front of the panel. One whose record is gone is no new one: what protects it stays, as in
+	// every later run.
+	next := record{Answers: answers, NoGate: !gate, Finished: lost}
+	if lost && answers.AdminKey != (ident.SSHKey{}) { // only the first setup gives it to him later
+		user, _, err := s.loginOf(answers.AdminUser)
+		if err != nil {
+			return err
+		}
+		if err := s.addKey(ctx, *user, answers.AdminKey); err != nil {
+			return fmt.Errorf("add the SSH key of %s: %w", answers.AdminUser, err)
+		}
+	}
 	if old != nil {
 		next.NoGate, next.Ungated, next.ShownKey = old.NoGate, old.Ungated, old.ShownKey
 	}

@@ -153,11 +153,11 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	again("the repository is repaired")
 
 	// What sshd has not read is up to the owner: he may have no key, and the file may turn passwords off.
-	unread := func(when string) {
+	unread := func(when string, fails bool) {
 		t.Helper()
 		reloaded := property(t, "ssh.service", "StateChangeTimestamp")
 		out, err := simplePanel("setup", "--non-interactive")
-		if err == nil || !strings.Contains(out, "If you are sure that you get in with your key, run: sudo systemctl reload ssh") || property(t, "ssh.service", "StateChangeTimestamp") != reloaded {
+		if (err != nil) != fails || strings.Contains(out, ready) == fails || !strings.Contains(out, "If you are sure that you get in with your key, run: sudo systemctl reload ssh") || property(t, "ssh.service", "StateChangeTimestamp") != reloaded {
 			t.Errorf("%s, and sshd has not read it: %v\n%s", when, err, out)
 		}
 	}
@@ -165,7 +165,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	if err := os.WriteFile("/etc/ssh/sshd_config.d/90-later.conf", []byte("# later\nMaxAuthTries 5\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	unread("another setting")
+	unread("another setting", false) // nobody gets in otherwise with that
 	ctl("reload", "ssh.service")
 	again("sshd has read it")
 
@@ -192,7 +192,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		if err := os.Chtimes(blocks, earlier, earlier); err != nil {
 			t.Fatal(err)
 		}
-		unread(match + ": passwords are off")
+		unread(match+": passwords are off", true)
 	}
 	if err := os.Remove(blocks); err != nil {
 		t.Fatal(err)
