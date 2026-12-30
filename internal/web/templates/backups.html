@@ -24,7 +24,7 @@
   {{if .Help}}<a class="btn" href="{{docs "backups.md#when-something-goes-wrong"}}" target="_blank" rel="noopener">{{text "backups.what_to_do"}}<span class="visually-hidden">: {{say .Title}}, {{text "backups.new_tab"}}</span></a>{{end}}
 </div>
 {{end -}}
-{{if .Unsure}}<div class="alert alert-warning" role="alert"><strong>{{text "backups.not_all_known" "n" .Unsure}}</strong> {{say .WhyUnsure}}</div>
+{{if .Unsure}}<div class="alert alert-warning" role="alert"><strong>{{text "backups.not_all_known" "n" .Unsure}}</strong>{{range .WhyUnsure}} {{say .}}{{end}}</div>
 {{end -}}
 {{if .List.Running -}}
 <div class="alert alert-info" role="status">{{text "backups.running"}}</div>

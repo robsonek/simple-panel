@@ -295,6 +295,92 @@ func TestNoStateHidesAnother(t *testing.T) {
 	}
 }
 
+// What is not known about the backups is said wherever they are: on the page Backups, the tab of a site, the dashboard, and in
+// the reports about the server and about the site. No reason is lost there, and none says it alone.
+func TestWhatIsNotKnownIsSaidEverywhere(t *testing.T) {
+	const inLog, ofClock = "The reason is in the log of the agent.", "The clock of the server is or was wrong."
+	never := func(at *api.BackupPlace) {
+		at.LastRun, at.LastSuccess, at.Checked, at.Since = time.Time{}, time.Time{}, time.Time{}, timeOfTests.Add(-90*time.Hour)
+		at.Own, at.Sites = &api.PlaceItself{}, nil
+	}
+	remote := func(change func(at *api.BackupPlace)) func(p *serverPanel) {
+		return func(p *serverPanel) { change(&p.backups.Places[1]) }
+	}
+	states := map[string]struct {
+		change  func(p *serverPanel)
+		reasons []string // or none if all is known
+	}{
+		"all is well":                     {func(*serverPanel) {}, nil},
+		"the place has failed":            {remote(func(at *api.BackupPlace) { at.Own.Error = "x" }), nil},
+		"the site has failed":             {remote(func(at *api.BackupPlace) { at.Sites[0].Error, at.Failing = "x", at.Sites }), nil},
+		"the site is new":                 {remote(func(at *api.BackupPlace) { at.Sites = nil }), nil},
+		"nothing was ever saved":          {remote(never), nil},
+		"no scheduled backup":             {func(p *serverPanel) { p.backups.Next = time.Time{} }, nil},
+		"the next one is not known":       {func(p *serverPanel) { p.backups.Next, p.backups.NextUnknown = time.Time{}, true }, []string{inLog}},
+		"a place is not known":            {remote(func(at *api.BackupPlace) { at.NotKnown = true }), []string{inLog}},
+		"without an address":              {remote(func(at *api.BackupPlace) { at.Address = "" }), []string{inLog}},
+		"not checked for long":            {remote(func(at *api.BackupPlace) { at.Checked = timeOfTests.Add(-checksAreOld - time.Hour) }), []string{inLog}},
+		"not known, and the site is new":  {remote(func(at *api.BackupPlace) { at.NotKnown, at.Sites = true, nil }), []string{inLog}},
+		"not known, and the place failed": {remote(func(at *api.BackupPlace) { at.NotKnown, at.Own.Error = true, "x" }), []string{inLog}},
+		"not known, and the site failed":  {remote(func(at *api.BackupPlace) { at.NotKnown, at.Sites[0].Error, at.Failing = true, "x", at.Sites }), []string{inLog}},
+		"not known, and the site is broken": {func(p *serverPanel) {
+			p.backups.Places[1].NotKnown, p.broken = true, map[string]string{"a.example": api.SiteNoFiles}
+		}, []string{inLog}},
+		"the clock of the place": {remote(func(at *api.BackupPlace) { at.Since = timeOfTests.Add(time.Hour) }), []string{ofClock}},
+		"the clock of the site":  {remote(func(at *api.BackupPlace) { at.Sites[0].LastSaved = timeOfTests.Add(time.Hour) }), []string{ofClock}},
+		"two places, two reasons": {func(p *serverPanel) {
+			p.backups.Places[0].Since, p.backups.Places[1].NotKnown = timeOfTests.Add(time.Hour), true
+		}, []string{ofClock, inLog}},
+		"two places, one reason": {func(p *serverPanel) { p.backups.Places[0].NotKnown, p.backups.Places[1].NotKnown = true, true }, []string{inLog}},
+		"since when the server runs": {func(p *serverPanel) {
+			never(&p.backups.Places[1])
+			p.silent[api.OpServerStatus] = true
+		}, []string{inLog}},
+		"no answer": {func(p *serverPanel) { p.silent[api.OpBackupList] = true }, []string{""}},
+	}
+	for name, tt := range states {
+		p := calmBackups(t)
+		p.status.Started = timeOfTests.Add(-500 * time.Hour)
+		tt.change(p)
+		h, err := p.pageHealth(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		dashboard, server, site := "", "", ""
+		for _, one := range h.Unchecked {
+			for _, what := range one.What {
+				if text := texts.InEnglish(what); strings.Contains(text, "backup") {
+					dashboard += text + " not known. " + texts.InEnglish(one.Reason) + " "
+				}
+			}
+		}
+		for report, r := range map[*string]status.Report{&server: p.serverReport(), &site: p.siteReport(domain("a.example"), false)} {
+			for _, one := range r.Unknown {
+				if strings.Contains(one.What, "backup") {
+					*report += one.What + " not known. " + one.Reason + " "
+				}
+			}
+		}
+		said := map[string]string{
+			"the page Backups": p.get("/backups").text(), "the tab Backups": p.get(sitePath(p.site()) + "/backups").text(),
+			"the dashboard": dashboard, "the report of the server": server, "the report of the site": site,
+		}
+		for where, text := range said {
+			if known := !strings.Contains(strings.ToLower(text), "not known") && !strings.Contains(text, "could not be listed"); known != (tt.reasons == nil) {
+				t.Errorf("%s: %s: known: %t: %s", name, where, known, text)
+			}
+			for _, reason := range tt.reasons {
+				if !strings.Contains(text, reason) && name != "the next one is not known" { // the pages have a sentence of their own for that
+					t.Errorf("%s: %s does not say %q: %s", name, where, reason, text)
+				}
+			}
+		}
+		if page := said["the page Backups"]; strings.Count(page, inLog) > 1 {
+			t.Errorf("%s: the same reason twice: %s", name, page)
+		}
+	}
+}
+
 // Each site of which not everything is saved has a row with its worst word, and those without a recent backup come first
 // and on top of the page.
 func TestSitesWithAProblemAreListedByWhatIsWorst(t *testing.T) {

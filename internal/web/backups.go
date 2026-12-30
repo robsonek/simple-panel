@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -279,8 +280,11 @@ func (h *health) siteInPlace(p api.BackupPlace, now time.Time) sitePlace {
 	if i := slices.IndexFunc(h.Backups.Snapshots, func(snap api.BackupSnapshot) bool { return snap.Place == p.Name }); i >= 0 {
 		newest = &h.Backups.Snapshots[i]
 	}
-	row := sitePlace{Title: placeTitle(p.Name)}
-	row.statusLabel, row.Says = h.siteState(p, h.stateOf(p, now), one, newest, now)
+	row, place := sitePlace{Title: placeTitle(p.Name)}, h.stateOf(p, now)
+	row.statusLabel, row.Says = h.siteState(p, place, one, newest, now)
+	if place.NotKnown != nil { // the word can be about something worse
+		row.Says = append(row.Says, texts.Of("backups.not_all_known", "n", 1), place.NotKnown)
+	}
 	return row
 }
 
@@ -335,13 +339,17 @@ func (s *server) renderSiteBackups(w http.ResponseWriter, r *http.Request, statu
 
 // askBackups fills in how the backups of a site are, for the tab and for the overview.
 func (s *server) askBackups(ctx context.Context, site store.Site, tab *backupsTab) (list api.BackupList, err error) {
-	if list, err = s.backupList(ctx, &site); err != nil {
+	h := &health{Backups: &list}
+	var all sync.WaitGroup
+	var noStatus error // then stateOf says what is not known
+	ask(ctx, s, &all, api.OpServerStatus, struct{}{}, &h.Server, &noStatus)
+	list, err = s.backupList(ctx, &site)
+	if all.Wait(); err != nil {
 		tab.Unknown = texts.Of("sites_backups.not_listed", "why", aboutAgent(err))
 	}
 	tab.List, tab.Restored = list, describeRestore(list)
 	tab.Kept = keptWhere(list)
 	tab.NoNext, tab.Next = timetable(list)
-	h := &health{Backups: &list}
 	for _, p := range list.Places {
 		tab.Places = append(tab.Places, h.siteInPlace(p, s.now()))
 	}
