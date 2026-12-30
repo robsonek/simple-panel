@@ -2,13 +2,13 @@
 
 Niektórych ustawień nie ma w panelu. Możesz wprowadzić je na serwerze, we własnych plikach, których panel nigdy nie zmienia.
 
-Pliki samego panelu nie są na to miejscem: zapisuje je od nowa w ciągu sześciu godzin oraz zawsze, gdy zmieniasz coś, czego dotyczą. Twoja zmiana wtedy przepada i nie zostaje żadna jej kopia. Większość z nich zaczyna się od `# Managed by simple-panel`.
+Pliki samego panelu nie są na to miejscem: zapisuje je od nowa w ciągu sześciu godzin oraz zawsze, gdy zmieniasz coś, czego dotyczą. Twoja zmiana wtedy przepada i nie zostaje żadna jej kopia. Większość z nich zaczyna się od `# Managed by simple-panel`. Cztery wracają później: te dla logowania przez SSH, dla `sudo` i dla źródeł pakietów, gdy ponownie uruchomisz `sudo simple-panel setup`, a harmonogram kopii zapasowych, gdy wybierzesz go na stronie **Kopie zapasowe**.
 
 | Czego dotyczą | Gdzie wpisać własne ustawienia | Kiedy zaczynają działać |
 |---|---|---|
 | nginx, dla jednej witryny | `/etc/nginx/simple-panel.d/DOMAIN/own.conf` | `sudo simple-panel nginx reload` |
 | nginx jako całość | `/etc/nginx/simple-panel.d/own.conf` | `sudo simple-panel nginx reload` |
-| PHP, dla wszystkich witryn z jedną wersją | `/etc/php/VERSION/fpm/conf.d/99-own.ini` dla stron, a `/etc/php/VERSION/cli/conf.d/99-own.ini` dla zadań crona, programów i SSH | Uruchom ponownie PHP witryn na stronie **Serwer** |
+| PHP, dla wszystkich witryn z jedną wersją | `/etc/php/VERSION/fpm/conf.d/99-own.ini` dla stron, a `/etc/php/VERSION/cli/conf.d/99-own.ini` dla zadań crona, programów i SSH | Uruchom ponownie PHP witryn na stronie **Serwer**, a programy na zakładce **Programy** ich witryny |
 | MariaDB | `/etc/mysql/mariadb.conf.d/99-own.cnf` | Uruchom ponownie MariaDB na stronie **Serwer** |
 | fail2ban | `/etc/fail2ban/jail.local` | Uruchom ponownie fail2ban na stronie **Serwer** |
 | Serwer SSH | `/etc/ssh/sshd_config.d/50-own.conf` | `sudo sshd -t && sudo systemctl reload ssh` |
@@ -18,7 +18,7 @@ Pliki samego panelu nie są na to miejscem: zapisuje je od nowa w ciągu sześci
 | Logi innych programów | `/etc/logrotate.d/own` | Przy następnej rotacji |
 | Aktualizacje | `/etc/apt/apt.conf.d/99-own` | Przy następnym uruchomieniu |
 
-To, co ustawia sam panel, zostaje takie, jakie tam jest: limity PHP są na zakładce **PHP** witryny, a SSH bierze pierwszą wartość, jaką znajdzie, czyli tę z panelu.
+Jeśli panel ustawia to samo, dla PHP, SSH i usług obowiązuje jego wartość: limity PHP są na zakładce **PHP** witryny, a SSH bierze pierwszą wartość, jaką znajdzie. Dla MariaDB, fail2ban, jądra systemu i aktualizacji obowiązuje Twoja. Nie zmieniaj więc `bind-address` w MariaDB, dzięki któremu z bazami danych nie można połączyć się z zewnątrz. Ustawienia jądra, które oddzielają witryny od siebie, są włączane z powrotem.
 
 ## Dyrektywy dla nginx
 

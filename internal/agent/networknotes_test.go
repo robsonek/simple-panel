@@ -372,17 +372,16 @@ func TestTheNameServersOfNginx(t *testing.T) {
 		{"127.0.0.1", "none.internal", 0, true},
 		{"127.0.0.1", "broken.internal", 1, false},
 		{"127.0.0.1", "many.internal", maxAddresses, false},
-		{"127.0.0.1 valid=30s", "app.internal", 2, false},
 		{"127.0.0.1:5353", "app.internal", 0, false},
 		{"", "app.internal", 0, false},
 	} {
-		n.write(nginxConf, "    resolver "+c.servers+";\n")
+		n.write("/etc/resolv.conf", "nameserver "+c.servers+"\n")
 		if found, complete := n.addressesForNginx(t.Context(), c.name); len(found) != c.found || complete != c.complete {
 			t.Errorf("%q, %s: %v, %t", c.servers, c.name, found, complete)
 		}
 	}
-	remove := os.Remove(n.at(nginxConf))
+	remove := os.Remove(n.at("/etc/resolv.conf"))
 	if found, complete := n.addressesForNginx(t.Context(), "app.internal"); remove != nil || len(found) != 0 || complete {
-		t.Errorf("without a configuration: %v, %t", found, complete)
+		t.Errorf("without the file: %v, %t", found, complete)
 	}
 }

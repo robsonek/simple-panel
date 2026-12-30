@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"errors"
 	"log/slog"
 	"maps"
@@ -252,18 +253,19 @@ func TestNginxReadsTheHostsOfAnUpgradeOnce(t *testing.T) {
 	}
 }
 
-// nginx cannot use link-local name servers, so none that is in its files stays there.
-func TestUpdateReplacesNameServersThatAreOutOfReach(t *testing.T) {
+// nginx asks the name servers of the system, whatever its file has: none that it cannot reach, and nothing that is no address.
+func TestARenewalWritesTheNameServersOfTheSystem(t *testing.T) {
 	for resolv, want := range map[string]string{
 		"nameserver 192.0.2.1\n":       "192.0.2.1",
-		"nameserver 169.254.169.254\n": "",
+		"nameserver 169.254.169.254\n": "", // that of systemd-resolved, which may never answer
+		"nameserver ns.example.com\n":  "",
 	} {
 		s := newServer(t)
 		s.running[nginxService] = true
 		spec := proxySite(t, "name.test", "http://app.example.com")
 		s.apply(spec)
 		s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
-		s.write(nginxConf, strings.Replace(s.read(nginxConf), "resolver 127.0.0.53;", "resolver 169.254.169.254;", 1))
+		s.write(nginxConf, strings.Replace(s.read(nginxConf), "resolver 127.0.0.53;", "resolver ns.example.com 10.0.0.300;", 1))
 		s.write("/etc/resolv.conf", resolv)
 		var log strings.Builder
 		previous := slog.Default()
@@ -273,8 +275,8 @@ func TestUpdateReplacesNameServersThatAreOutOfReach(t *testing.T) {
 		if !changed || err != nil {
 			t.Fatalf("%v, %v", changed, err)
 		}
-		if got := strings.Join(presentResolvers([]byte(s.read(nginxConf))), " "); got != want {
-			t.Errorf("name servers %q, want %q", got, want)
+		if conf := s.read(nginxConf); !strings.Contains(conf, "    resolver "+cmp.Or(want, "127.0.0.53")+";\n") {
+			t.Errorf("want the name server %q:\n%s", want, conf)
 		}
 		lost := want == ""
 		if got := strings.Contains(log.String(), "level=ERROR") && strings.Contains(log.String(), "name.test"); got != lost {
@@ -329,18 +331,20 @@ func TestStatusWarnsBeforeNginxCannotStart(t *testing.T) {
 	}
 }
 
-// What the panel reads back from its own file, because it is a setting of the server, stays with
-// a new version: the name servers of nginx.
-func TestARenewalKeepsTheNameServersOfSomebody(t *testing.T) {
-	s := installed(t)
-	edited := strings.Replace(s.read(nginxConf), "resolver 127.0.0.53;", "resolver 192.0.2.53;", 1)
-	if edited == s.read(nginxConf) {
-		t.Fatal("nothing to change")
-	}
-	s.write(nginxConf, edited)
-	s.RenewFiles(t.Context())
-	s.outdate(nginxConf)
-	if s.RenewFiles(t.Context()); s.read(nginxConf) != edited {
-		t.Errorf("%s", s.read(nginxConf))
+// Root breaks a file of the panel and restarts the server: nginx does not start until the agent has put the file right. One
+// that somebody has stopped stays off.
+func TestNginxStartsOnceItsFilesAreRight(t *testing.T) {
+	for state, starts := range map[string]bool{"failed failed": true, "inactive dead": false} {
+		s := installed(t)
+		if info, err := os.Stat(s.at(customDir)); err != nil || !info.IsDir() {
+			t.Errorf("there is no place for directives of the owner: %v", err)
+		}
+		s.outdate(nginxConf)
+		delete(s.running, nginxService)
+		s.states[nginxService] = state
+		s.reset()
+		if !s.RenewFiles(t.Context()) || s.running[nginxService] != starts {
+			t.Errorf("%s: it runs: %t, ran %q", state, s.running[nginxService], s.lines())
+		}
 	}
 }

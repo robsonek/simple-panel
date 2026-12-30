@@ -2,13 +2,13 @@
 
 Some settings are not in the panel. You can make them on the server, in files of your own that the panel never changes.
 
-The files of the panel itself are no place for them: it writes these again within six hours, and whenever you change something that they are about. Then a change of yours is gone, and no copy of it is kept. Most of them begin with `# Managed by simple-panel`.
+The files of the panel itself are no place for them: it writes these again within six hours, and whenever you change something that they are about. Then a change of yours is gone, and no copy of it is kept. Most of them begin with `# Managed by simple-panel`. Four come back later: those for logins over SSH, for `sudo` and for the sources of packages when you run `sudo simple-panel setup` again, and the schedule of the backups when you choose one on the page **Backups**.
 
 | What it is about | Where your settings go | So that they count |
 |---|---|---|
 | nginx, for one site | `/etc/nginx/simple-panel.d/DOMAIN/own.conf` | `sudo simple-panel nginx reload` |
 | nginx as a whole | `/etc/nginx/simple-panel.d/own.conf` | `sudo simple-panel nginx reload` |
-| PHP, for all sites with one version | `/etc/php/VERSION/fpm/conf.d/99-own.ini` for websites, and `/etc/php/VERSION/cli/conf.d/99-own.ini` for cron jobs, programs and SSH | Restart the PHP of the sites on the page **Server** |
+| PHP, for all sites with one version | `/etc/php/VERSION/fpm/conf.d/99-own.ini` for websites, and `/etc/php/VERSION/cli/conf.d/99-own.ini` for cron jobs, programs and SSH | Restart the PHP of the sites on the page **Server**, and programs on the tab **Programs** of their site |
 | MariaDB | `/etc/mysql/mariadb.conf.d/99-own.cnf` | Restart MariaDB on the page **Server** |
 | fail2ban | `/etc/fail2ban/jail.local` | Restart fail2ban on the page **Server** |
 | The SSH server | `/etc/ssh/sshd_config.d/50-own.conf` | `sudo sshd -t && sudo systemctl reload ssh` |
@@ -18,7 +18,7 @@ The files of the panel itself are no place for them: it writes these again withi
 | Logs of other programs | `/etc/logrotate.d/own` | With the next rotation |
 | Updates | `/etc/apt/apt.conf.d/99-own` | With the next run |
 
-What the panel sets itself stays as it is there: the limits of PHP are on the tab **PHP** of a site, and SSH takes the first value that it finds, which is that of the panel.
+If the panel sets the same thing, its value counts for PHP, SSH and services: the limits of PHP are on the tab **PHP** of a site, and SSH takes the first value that it finds. For MariaDB, fail2ban, the kernel and updates, yours counts. So leave `bind-address` of MariaDB alone, which keeps the databases from being reached from outside. Settings of the kernel that keep sites apart are turned on again.
 
 ## Directives for nginx
 

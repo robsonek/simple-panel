@@ -404,11 +404,18 @@ func checkSignalAtTheStart(t *testing.T, spec api.SiteSpec) {
 	if !ok {
 		t.Fatal("the script has changed")
 	}
+	mustSetPrograms(t, spec, []string{"early 1 trap 'echo asked >>early.txt; exit 0' TERM; echo begins >>early.txt; while :; do sleep 0.1; done"})
+	unit := programUnit(spec, "early")
+	within(t, 10*time.Second, "it works", exists("/var/www/a.test/early.txt"))
+	output(t, "/usr/bin/systemctl", "stop", unit)
+	if err := os.Remove("/var/www/a.test/early.txt"); err != nil {
+		t.Fatal(err)
+	}
+	// Only now: the panel writes its script again whenever programs are saved.
 	if err := sysruntest.WriteProgram(script, []byte(first+"\nsleep 3\nchild="+rest), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	mustSetPrograms(t, spec, []string{"early 1 trap 'echo asked >>early.txt; exit 0' TERM; echo begins >>early.txt; while :; do sleep 0.1; done"})
-	unit := programUnit(spec, "early")
+	output(t, "/usr/bin/systemctl", "start", "--no-block", unit)
 	time.Sleep(time.Second)
 	if exists("/var/www/a.test/early.txt")() {
 		t.Error("it works already, so this proves nothing")
@@ -440,12 +447,16 @@ func checkDeafProgram(t *testing.T, spec api.SiteSpec) {
 	if deaf == whole {
 		t.Fatal("the script has changed")
 	}
+	mustSetPrograms(t, spec, []string{"deaf 10 while :; do sleep 0.1; done"})
+	unit := programUnit(spec, "deaf")
+	runs := func() bool { return property(t, unit, "ActiveState") == "active" }
+	within(t, 10*time.Second, "it runs", runs)
+	// Only now: the panel writes its script again whenever programs are saved. The one that runs goes on with this.
 	if err := sysruntest.WriteProgram(script, []byte(deaf), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	mustSetPrograms(t, spec, []string{"deaf 10 while :; do sleep 0.1; done"})
-	unit := programUnit(spec, "deaf")
-	within(t, 10*time.Second, "it runs", func() bool { return property(t, unit, "ActiveState") == "active" })
+	output(t, "/usr/bin/systemctl", "restart", unit)
+	within(t, 10*time.Second, "it runs without an ear", runs)
 	disabled := spec
 	disabled.Enabled = false
 	began := time.Now()

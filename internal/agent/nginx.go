@@ -189,11 +189,10 @@ func (a *Agent) proxyProblem(spec api.SiteSpec) (string, error) {
 	if !needsLookup(spec) {
 		return "", nil
 	}
-	conf, err := os.ReadFile(a.at(nginxConf))
-	if err != nil || len(presentResolvers(conf)) > 0 {
+	if resolvers, err := a.resolvers(); err != nil || len(resolvers) > 0 {
 		return "", err
 	}
-	return "nginx cannot look up the name in the proxy target: when nginx was set up, /etc/resolv.conf had no name server that it may use, which leaves out link-local ones such as 169.254.169.254. Enter an IP address instead, or install systemd-resolved and run \"sudo simple-panel setup\" again", nil
+	return "nginx cannot look up the name in the proxy target: /etc/resolv.conf has no name server that it may use, which leaves out link-local ones such as 169.254.169.254. Enter an IP address instead, or install systemd-resolved and run \"sudo simple-panel setup\" again", nil
 }
 
 // checkNginxVersion refuses to go on if the main configuration of nginx lacks what the
@@ -212,11 +211,10 @@ func (a *Agent) checkNginxVersion() error {
 	return nil
 }
 
-// lostProxies returns the sites that cannot work if nginx has just these name
-// servers.
-func (a *Agent) lostProxies(resolvers []string) ([]string, error) {
-	if len(resolvers) > 0 {
-		return nil, nil
+// lostProxies returns the sites that cannot work because nginx has no name server.
+func (a *Agent) lostProxies() ([]string, error) {
+	if resolvers, err := a.resolvers(); err != nil || len(resolvers) > 0 {
+		return nil, err
 	}
 	var sites []string
 	err := a.eachSpec(func(spec api.SiteSpec) {
@@ -247,22 +245,6 @@ func (a *Agent) eachSpec(f func(api.SiteSpec)) error {
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// presentResolvers returns the name servers in a main configuration of nginx that
-// it may use.
-func presentResolvers(conf []byte) []string {
-	for line := range strings.Lines(string(conf)) {
-		servers, ok := strings.CutPrefix(strings.TrimSpace(line), "resolver ")
-		if !ok {
-			continue
-		}
-		return slices.DeleteFunc(strings.Fields(strings.TrimSuffix(servers, ";")), func(server string) bool {
-			ip, err := netip.ParseAddr(strings.Trim(server, "[]"))
-			return err == nil && Unreachable(ip)
-		})
-	}
-	return nil
 }
 
 // Unreachable reports whether an address is one of unreachable.
@@ -844,6 +826,7 @@ var baseDirs = []struct {
 	{siteLogDir, 0o711},
 	{nginxLogDir, 0o700},
 	{filepath.Dir(nginxDropIn), 0o755},
+	{customDir, 0o755}, // for the owner
 }
 
 func (a *Agent) ensureBaseDirs() error {
@@ -882,7 +865,7 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	if err != nil {
 		return err
 	}
-	if lost, err := a.lostProxies(resolvers); err != nil {
+	if lost, err := a.lostProxies(); err != nil {
 		return err
 	} else if len(lost) > 0 {
 		p("Warning: nginx may use no name server of /etc/resolv.conf, so the proxies to a name do not work: " + strings.Join(lost, ", "))
@@ -909,6 +892,11 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 
 // nginxBaseFiles are the main configuration of nginx and the unit that uses it.
 func (a *Agent) nginxBaseFiles(resolvers []string) []file {
+	if len(resolvers) == 0 {
+		// That of systemd-resolved, whose /etc/resolv.conf can be missing while the server starts. nginx does not mind one
+		// that never answers, and proxyProblem says so.
+		resolvers = []string{"127.0.0.53"}
+	}
 	return append(cloudflareFiles(a.cloudflare()),
 		file{path: nginxConf, mode: 0o644, data: render("nginx.conf", map[string]any{
 			"LogDir": nginxLogDir, "VhostDir": vhostDir, "Resolvers": resolvers, "CloudflareRanges": cloudflareRanges,
@@ -991,6 +979,9 @@ func (a *Agent) commitNginxBase(ctx context.Context, c *change, active bool, rer
 	})
 }
 
+// notForNginx reports whether nginx cannot ask a name server. It does not know zones, as in fd00::1%eth0.
+func notForNginx(server netip.Addr) bool { return Unreachable(server) || server.Zone() != "" }
+
 // resolvers returns the name servers of the system in the notation of nginx,
 // without those that it cannot reach.
 func (a *Agent) resolvers() ([]string, error) {
@@ -1001,7 +992,7 @@ func (a *Agent) resolvers() ([]string, error) {
 	var servers []string
 	for _, ip := range found {
 		switch {
-		case Unreachable(ip) || ip.Zone() != "": // nginx does not know zones, as in fd00::1%eth0
+		case notForNginx(ip):
 		case ip.Is6():
 			servers = append(servers, "["+ip.String()+"]")
 		default:

@@ -1293,11 +1293,6 @@ func TestApplyProxyNeedsANameServer(t *testing.T) {
 	if !maps.Equal(before, s.snapshot()) {
 		t.Error("something was written")
 	}
-
-	// The configuration of an earlier version may name such a server.
-	if got := presentResolvers([]byte("http {\n    resolver 169.254.169.254 192.0.2.1 [2001:db8::53] [fe80::1];\n")); strings.Join(got, " ") != "192.0.2.1 [2001:db8::53]" {
-		t.Errorf("present name servers = %q", got)
-	}
 }
 
 // The name servers can go while a proxy to a name exists: then its state says so.

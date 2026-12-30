@@ -291,8 +291,7 @@ func (a *Agent) renewHook() error {
 
 // renewNginx writes the main configuration of nginx, the virtual host of the panel and those of
 // the sites, all at once, so that nginx reads them only once. If it refuses that, it gets the
-// first two alone, and the sites follow one by one. nginx is not started by this. The caller has
-// changeLock.
+// first two alone, and the sites follow one by one. The caller has changeLock.
 //
 // The pools and units of the sites follow later, one site after the other, and some may fail. So
 // a new version must not change something here that both name, such as the path of a socket,
@@ -306,12 +305,10 @@ func (a *Agent) renewNginx(ctx context.Context) (changed bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if conf := base[slices.IndexFunc(base, func(f file) bool { return f.path == nginxConf })]; len(presentResolvers(conf.data)) == 0 {
-		if lost, err := a.lostProxies(nil); err != nil {
-			slog.Error("cannot tell whether proxies need a name server", "error", err)
-		} else if len(lost) > 0 {
-			slog.Error("nginx may use no name server of /etc/resolv.conf, so the proxies to a name do not work", "sites", lost)
-		}
+	if lost, err := a.lostProxies(); err != nil {
+		slog.Error("cannot tell whether proxies need a name server", "error", err)
+	} else if len(lost) > 0 {
+		slog.Error("nginx may use no name server of /etc/resolv.conf, so the proxies to a name do not work", "sites", lost)
 	}
 	sites, err := a.staleHosts()
 	if err != nil { // renewSites reports it with the site; the others must not wait for that one
@@ -332,17 +329,9 @@ func (a *Agent) nginxServerFiles() ([]file, error) {
 	if err != nil {
 		return nil, err
 	}
-	present, err := os.ReadFile(a.at(nginxConf))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	resolvers, err := a.resolvers()
+	if err != nil {
 		return nil, err
-	}
-	// Those of the system may be missing while it starts, and are no matter of the
-	// version. The setup looks at them. But there may be some that nginx cannot reach.
-	resolvers := presentResolvers(present)
-	if len(resolvers) == 0 {
-		if resolvers, err = a.resolvers(); err != nil {
-			return nil, err
-		}
 	}
 	return append(a.nginxBaseFiles(resolvers), panelVhostFile(setup)), nil
 }
@@ -370,8 +359,17 @@ func (a *Agent) changeNginxServer(ctx context.Context, files []file) (changed bo
 		}
 		return nil // it reads the files when it starts
 	}
-	err = a.commitNginxBase(ctx, c, active, reread, func() error { return a.dropGatePassword(used) })
-	return err == nil, err
+	if err := a.commitNginxBase(ctx, c, active, reread, func() error { return a.dropGatePassword(used) }); err != nil {
+		return false, err
+	}
+	// A broken file may have been the reason why it did not start. One that somebody has stopped stays off. This is tried
+	// once: the page Server says that it does not run.
+	if unit.active == "failed" {
+		if err := a.loadNginx(ctx); err != nil {
+			slog.Error("nginx does not start with the files of the panel", "error", err)
+		}
+	}
+	return true, nil
 }
 
 // staleHosts returns the virtual hosts of sites that are not as they should be, as they should be. Sites that are in

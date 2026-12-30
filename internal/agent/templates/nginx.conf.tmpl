@@ -84,11 +84,9 @@ http {
     ssl_session_cache shared:SSL:10m;
     ssl_session_timeout 1d;
     ssl_session_tickets off;
-{{- with .Resolvers}}
 
     # From /etc/resolv.conf, for the names of proxy targets.
-    resolver{{range .}} {{.}}{{end}};
-{{- end}}
+    resolver{{range .Resolvers}} {{.}}{{end}};
 
     map $http_upgrade $connection_upgrade {
         default upgrade;

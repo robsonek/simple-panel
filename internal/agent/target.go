@@ -359,22 +359,16 @@ func (a *Agent) whereTargetIs(ctx context.Context, host string) (addresses []net
 	return addresses, err == nil && complete && len(asNginx) > 0
 }
 
-// addressesForNginx asks each of the name servers that the configuration of nginx has for the target of a proxy, because
+// addressesForNginx asks each of the name servers that nginx has for the target of a proxy, because
 // nginx takes one after the other. complete is false if one of them has not answered, or with more than what counts.
 func (a *Agent) addressesForNginx(ctx context.Context, name string) (addresses []netip.Addr, complete bool) {
-	conf, err := os.ReadFile(a.at(nginxConf))
+	servers, err := NameServers(a.at("/etc/resolv.conf"))
 	if err != nil {
 		slog.Error("cannot read which name servers nginx asks", "error", err)
 		return nil, false
 	}
-	var servers []netip.Addr
-	texts := presentResolvers(conf)
-	for _, text := range texts {
-		if server, err := netip.ParseAddr(strings.Trim(text, "[]")); err == nil {
-			servers = append(servers, server)
-		}
-	}
-	complete = len(servers) > 0 && len(servers) == len(texts) // otherwise there is a port or an option, which the panel does not write
+	servers = slices.DeleteFunc(servers, notForNginx)
+	complete = len(servers) > 0
 	var mu sync.Mutex
 	var all sync.WaitGroup
 	for _, server := range servers {
