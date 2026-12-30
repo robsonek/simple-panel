@@ -624,7 +624,7 @@ func (a *Agent) dropDatabase(ctx context.Context, req api.DBDrop, p rpc.Progress
 func (a *Agent) removeDatabase(ctx context.Context, dbs databases, name string) error {
 	ctx, cancel := context.WithTimeout(ctx, dbDropTimeout)
 	defer cancel()
-	db, before := dbs.Databases[name], dbs.users(dbs.Databases[name].Site)
+	db := dbs.Databases[name]
 	statements := dbs.lockRemote(name)
 	if len(statements) > 0 { // noted first, so that nothing opens it again if this breaks off
 		statements = append(statements, "DROP USER IF EXISTS "+remoteAccount(name))
@@ -649,9 +649,7 @@ func (a *Agent) removeDatabase(ctx context.Context, dbs databases, name string) 
 	if err := a.saveDatabases(dbs); err != nil {
 		return err
 	}
-	if before > fullShares { // the others get what this one had
-		a.shareConnections(ctx, dbs, db.Site)
-	}
+	a.shareConnections(ctx, dbs, db.Site) // the others get what this one had, also if an earlier attempt has noted a part of it
 	if db.Remote != nil {
 		return a.renewMariaDB(ctx) // nobody can be left to listen for
 	}

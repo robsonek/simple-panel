@@ -663,6 +663,39 @@ func TestWhatMariaDBDoesNotDo(t *testing.T) {
 	}
 }
 
+// A deletion fails once, after it has noted that nobody comes from outside any more. The other database gets all of its share nevertheless.
+func TestTheSharesAfterADeletionThatHasFailed(t *testing.T) {
+	s, m := remoteServer(t)
+	s.createDB(t, "a.test", "blog", "blog")
+	rest, fails, share := m.rest, false, ""
+	m.rest = func(statement string) (string, error) {
+		if fails && strings.HasPrefix(statement, "DROP DATABASE") {
+			return "", errors.New("ERROR 1205 (HY000): Lock wait timeout exceeded")
+		}
+		if _, n, ok := strings.Cut(statement, " WITH MAX_USER_CONNECTIONS "); ok && strings.Contains(statement, "`blog`@`localhost`") {
+			share = strings.Trim(n, ";\n")
+		}
+		return rest(statement)
+	}
+	want := func(when string, n int) {
+		t.Helper()
+		if share != strconv.Itoa(connectionsEach(n)) {
+			t.Errorf("%s: %q, want that of %d users", when, share, n)
+		}
+	}
+	s.mustOpen("shop", "203.0.113.9")
+	want("three users", 3)
+	fails = true
+	if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err == nil {
+		t.Fatal("it was deleted")
+	}
+	fails = false
+	if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err != nil {
+		t.Fatal(err)
+	}
+	want("only one is left", 1)
+}
+
 // Whatever is in the way, MariaDB runs as before, and nobody is let in.
 func TestMariaDBThatCannotListen(t *testing.T) {
 	for name, test := range map[string]struct {
