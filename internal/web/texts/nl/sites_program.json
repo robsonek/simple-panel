@@ -1,0 +1,23 @@
+{
+  "all": "Alle programma’s van deze website",
+  "title": "Programma {name}",
+  "title_unlisted": "Programma {name}, alleen op de server",
+  "not_deleted": "Het had verwijderd moeten worden, maar dat is niet gelukt, dus mogelijk draait het door. Verwijder het opnieuw.",
+  "unlisted": "Dit programma staat niet in het paneel, bijvoorbeeld omdat het paneel opnieuw is geïnstalleerd. Neem het hieronder over om het hier te wijzigen, of verwijder het.",
+  "differs_form": "De instellingen hieronder zijn die van de server, en bij het opslaan blijven ze behouden. **Alle programma’s opnieuw toepassen** brengt die van het paneel terug.",
+  "restart": "Herstarten",
+  "output": "Uitvoer",
+  "output_file": "De nieuwste regel staat onderaan. De server bewaart de laatste 10 tot 20 MB in `{file}`. De gebruiker van deze website kan dat bestand lezen via [SFTP](ssh).",
+  "output_unknown": "De uitvoer kon niet worden gelezen.",
+  "output_none": "Er is geen uitvoer, omdat de server dit programma niet heeft.",
+  "change": "Wijzigen",
+  "change_title": "Wijzigen",
+  "settings": "Instellingen",
+  "settings_on": {"one": "Ingeschakeld, met {n} minuut om het werk af te maken", "other": "Ingeschakeld, met {n} minuten om het werk af te maken"},
+  "settings_off": {"one": "Uitgeschakeld, met {n} minuut om het werk af te maken", "other": "Uitgeschakeld, met {n} minuten om het werk af te maken"},
+  "take_over": "Overnemen",
+  "save": "Opslaan",
+  "save_hint": "Start dit een opdracht die nu niet draait, dan bevestig je de volgende stap met een code.",
+  "delete": "Verwijderen",
+  "delete_what": "Met het log ervan"
+}

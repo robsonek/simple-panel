@@ -1,0 +1,14 @@
+{
+  "back": "Alle cronjobs van deze website",
+  "title": "Uitvoer van de laatste keer",
+  "not_read": "{why} De uitvoer kon niet worden gelezen.",
+  "output_of_last": "Dit is de uitvoer van de keer die het laatst is gestart.",
+  "truncated": "De cronjob heeft meer geschreven. Alleen de laatste 64 KB worden bewaard.",
+  "nothing": "Er is geen uitvoer vastgelegd.",
+  "perhaps_not_last": "Het is niet bekend of dit de uitvoer van de laatste keer is.",
+  "unreadable": "Het is niet bekend of de cronjob iets heeft geschreven: de server kon de uitvoer niet lezen.",
+  "nothing_yet": "Er is nog geen uitvoer vastgelegd.",
+  "refreshed": "Dit wordt bijgewerkt terwijl de cronjob loopt.",
+  "ended": "De cronjob is intussen afgelopen. [Laad de lijst opnieuw](page) om te zien hoe het er nu mee staat.",
+  "reload": "Laad de pagina opnieuw om meer te zien."
+}
