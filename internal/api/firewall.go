@@ -103,7 +103,12 @@ type FirewallStatus struct {
 	Refuses   bool // whatever no rule lets in
 	IPv6      bool // it has rules for IPv6; without them nobody gets in that way
 
-	SSH    []netip.Prefix // who reaches SSH, or everybody if there is none
+	SSH []netip.Prefix // who reaches SSH, or everybody if there is none
+
+	// Databases is who reaches the port of MariaDB, and nobody if there is none. DatabaseSites have a database that is open to somebody.
+	Databases     []netip.Prefix
+	DatabaseSites []ident.Domain
+
 	Fixed  []FixedPort
 	Rules  []FirewallRule  // those of the list of the panel that are there, also if the present panel does not know them
 	Others []FirewallOther // which go with the next change
@@ -111,8 +116,11 @@ type FirewallStatus struct {
 	Services []Service
 }
 
-// SSHPurpose is that of a FixedPort of the SSH server.
-const SSHPurpose = "SSH"
+// Purposes of a FixedPort: that of the SSH server, and that of MariaDB, which is only there while a database is open to somebody.
+const (
+	SSHPurpose       = "SSH"
+	DatabasesPurpose = "Databases"
+)
 
 // FixedPort is a port that this server itself uses.
 type FixedPort struct {

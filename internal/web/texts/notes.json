@@ -113,6 +113,8 @@
   "firewall.websites": "What the server needs a port for, as the name of a row.",
   "firewall.websites_http3": "What the server needs a port for, as the name of a row.",
   "firewall.websites_and_panel": "What the server needs a port for, as the name of a row.",
+  "firewall.databases": "What the server needs a port for, as the name of a row.",
+  "firewall.databases_of": "Behind it are the names of sites, each a link.",
   "firewall.websites_in_text": "What the server needs a port for, in brackets or behind a comma within a sentence.",
   "firewall.websites_http3_in_text": "What the server needs a port for, in brackets or behind a comma within a sentence.",
   "firewall.websites_and_panel_in_text": "What the server needs a port for, in brackets or behind a comma within a sentence.",

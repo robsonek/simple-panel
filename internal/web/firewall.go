@@ -205,7 +205,12 @@ func (s *server) firewallState(r *http.Request) (api.FirewallStatus, error) {
 
 func (s *server) renderFirewall(w http.ResponseWriter, r *http.Request, status int, list store.FirewallRules, notice texts.Text, form firewallForm) error {
 	state, err := s.firewallState(r)
-	view := newFirewallView(state, err, list, form, usualNetwork(visitOf(r).addr))
+	sites, storeErr := s.Store.Sites(r.Context())
+	if storeErr != nil {
+		return storeErr
+	}
+	sites = slices.DeleteFunc(sites, func(site store.Site) bool { return !slices.Contains(state.DatabaseSites, site.Spec.Domain) })
+	view := newFirewallView(state, err, list, sites, form, usualNetwork(visitOf(r).addr))
 	if view.Notice = notice; view.Kept && notice == firewallChanged {
 		view.Notice = texts.Sentences(notice, texts.Of("firewall.still_in_form"))
 	}

@@ -323,6 +323,9 @@ func certificateOf(spec api.SiteSpec) api.TLSState {
 	return state
 }
 
+// reachBlog is who reaches the database of the blog without SSH.
+var reachBlog = []netip.Prefix{netip.MustParsePrefix("203.0.113.9/32"), netip.MustParsePrefix("2001:db8:1:2::/64")}
+
 func databases(spec api.SiteSpec) api.DBList {
 	name := spec.Domain.String()
 	size, ok := map[string]int64{blogSite: 188_416_000, shopSite: 641_728_512, wikiSite: 97_320_960, autumnSite: 2_834_432}[name]
@@ -335,8 +338,7 @@ func databases(spec api.SiteSpec) api.DBList {
 		Connections: 75, NextConnections: 75,
 	}
 	if name == blogSite {
-		from := []netip.Prefix{netip.MustParsePrefix("203.0.113.9/32"), netip.MustParsePrefix("2001:db8:1:2::/64")}
-		list.Databases[0].Remote = &api.RemoteAccess{From: from, Passwords: 1}
+		list.Databases[0].Remote = &api.RemoteAccess{From: reachBlog, Passwords: 1}
 	}
 	return list
 }
@@ -374,7 +376,9 @@ func (a *agent) firewall() (api.FirewallStatus, error) {
 			{Port: "80", Proto: "tcp", Purpose: "Websites", Open: true},
 			{Port: "443", Proto: "tcp", Purpose: "Websites and the panel", Open: true},
 			{Port: "443", Proto: "udp", Purpose: "Websites with HTTP/3", Open: true},
+			{Port: api.MariaDBPort, Proto: "tcp", Purpose: api.DatabasesPurpose, Open: true},
 		},
+		Databases: reachBlog, DatabaseSites: []ident.Domain{domain(blogSite)},
 		Services: []api.Service{
 			{Port: "22", Proto: "tcp", Program: "sshd"}, {Port: "80", Proto: "tcp", Program: "nginx"}, {Port: "443", Proto: "tcp", Program: "nginx"},
 			{Port: "443", Proto: "udp", Program: "nginx"}, {Port: "3000", Proto: "tcp", Program: "node", Local: true}, {Port: "3306", Proto: "tcp", Program: "mariadbd"},

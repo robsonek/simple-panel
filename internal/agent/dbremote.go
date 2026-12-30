@@ -69,6 +69,17 @@ func (d databases) networks() (all []netip.Prefix) {
 	return slices.Compact(all)
 }
 
+// openSites are the sites with a database that is open to other addresses.
+func (d databases) openSites() (sites []ident.Domain) {
+	for _, db := range d.Databases {
+		if db.Remote.on() {
+			sites = append(sites, db.Site)
+		}
+	}
+	slices.SortFunc(sites, func(a, b ident.Domain) int { return strings.Compare(a.String(), b.String()) })
+	return slices.Compact(sites)
+}
+
 // users is among how many users the databases of a site share its connections.
 func (d databases) users(site ident.Domain) int { return d.usersOfSites()[site] }
 

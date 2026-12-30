@@ -148,12 +148,20 @@ func (a *Agent) firewallStatus(ctx context.Context, _ struct{}, p rpc.Progress) 
 		return status, rpc.Failed("cannot read the rules of the firewall", err)
 	}
 	status.Active, status.Refuses, status.IPv6 = state.On, state.Refuses, state.IPv6
-	status.SSH, status.Others = want.SSH, state.Others
+	status.SSH, status.Databases, status.Others = want.SSH, want.Databases, state.Others
 	isMissing := func(r api.FirewallRule) bool { return slices.ContainsFunc(state.Missing, r.Same) } // the kernel may not have it
 	status.Rules = slices.DeleteFunc(state.Own, isMissing)
 	fixed := []api.FixedPort{{Port: "80", Proto: "tcp", Purpose: "Websites"}, {Port: "443", Proto: "tcp", Purpose: "Websites and the panel"}, {Port: "443", Proto: "udp", Purpose: "Websites with HTTP/3"}}
 	for _, port := range slices.Backward(ssh) {
 		fixed = slices.Insert(fixed, 0, api.FixedPort{Port: strconv.Itoa(port), Proto: "tcp", Purpose: api.SSHPurpose})
+	}
+	if len(want.Databases) > 0 {
+		fixed = append(fixed, api.FixedPort{Port: api.MariaDBPort, Proto: "tcp", Purpose: api.DatabasesPurpose})
+		dbs, err := a.loadDatabases()
+		if err != nil {
+			return status, rpc.Failed("cannot read the record of the databases", err)
+		}
+		status.DatabaseSites = dbs.openSites()
 	}
 	for _, f := range fixed {
 		f.Open = !slices.ContainsFunc(state.Missing, f.Is)

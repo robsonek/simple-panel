@@ -11,8 +11,9 @@ Zapora wpuszcza tylko to, czego potrzebuje serwer. Dla witryn nie musisz niczego
 | 22/tcp albo ten, który został ustawiony dla SSH | SSH i SFTP |
 | 80/tcp i 443/tcp | witryny, a na 443 także panel |
 | 443/udp | witryny przez HTTP/3 |
+| 3306/tcp, tylko gdy jakaś baza danych ma [bezpośredni dostęp](databases.md#direct-access), i tylko dla jego adresów | bazy danych |
 
-Są w części **Porty serwera** i panel nie może ich zamknąć, ale możesz wybrać, [kto łączy się przez SSH](#who-reaches-ssh). Jeśli któryś z nich nie jest **Otwarty**, wiersz pod nim mówi dlaczego i co z tym zrobić.
+Są w części **Porty serwera** i nie można ich tam zamknąć, ale możesz wybrać, [kto łączy się przez SSH](#who-reaches-ssh). Wiersz baz danych wymienia witryny, na których zakładce **Bazy danych** otwiera się i zamyka ten port. Jeśli któryś z nich nie jest **Otwarty**, wiersz pod nim mówi, co zrobić, albo prowadzi tam, gdzie widać przyczynę.
 
 ## Otwieranie portu
 

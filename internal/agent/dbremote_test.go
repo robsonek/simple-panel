@@ -933,8 +933,28 @@ func TestThePortOfMariaDB(t *testing.T) {
 			t.Errorf("%s: %q", when, m.fw.Has())
 		}
 	}
+	// shown is what the page about the firewall gets.
+	shown := func(when string, sites []string, open bool, networks ...string) {
+		t.Helper()
+		status, err := s.firewallStatus(t.Context(), struct{}{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := api.FixedPort{Port: "3306", Proto: "tcp", Purpose: api.DatabasesPurpose, Open: open}
+		if fmt.Sprint(status.Databases) != fmt.Sprint(networks) || fmt.Sprint(status.DatabaseSites) != fmt.Sprint(sites) || slices.Contains(status.Fixed, port) != (len(networks) > 0) || len(status.Fixed) != 4+min(1, len(networks)) {
+			t.Errorf("%s: %+v", when, status)
+		}
+	}
+	shown("closed", nil, false)
 	if err := s.openTo("shop", false, "203.0.113.9"); err != nil {
 		t.Fatal(err)
+	}
+	shown("open", []string{"a.test"}, true, "203.0.113.9/32")
+	on, off := &remoteAccess{From: []netip.Prefix{netip.MustParsePrefix("203.0.113.9/32")}}, &remoteAccess{Passwords: 1}
+	all := databases{Databases: map[string]database{"a": {Site: domain(t, "b.test"), Remote: on}, "b": {Site: domain(t, "a.test"), Remote: on}, "c": {Site: domain(t, "a.test"), Remote: on},
+		"d": {Site: domain(t, "c.test"), Remote: off}, "e": {Site: domain(t, "d.test")}}}
+	if sites := all.openSites(); fmt.Sprint(sites) != "[a.test b.test]" {
+		t.Errorf("open for %v", sites)
 	}
 	want("open", []string{"203.0.113.9"}, []string{"203.0.113.10", "2001:db8::1"}, "allow from 203.0.113.9 to any port 3306 proto tcp comment simple-panel: databases, he can: \"\", MariaDB at *")
 	s.mustOpen("blog", "203.0.113.9", "2001:db8::/64")
@@ -1013,6 +1033,7 @@ func TestThePortOfMariaDB(t *testing.T) {
 	if trouble := s.trouble("shop"); trouble != api.RemoteNoRule {
 		t.Errorf("without the rule: %q", trouble)
 	}
+	shown("without the rule", []string{"a.test"}, false, "198.51.100.7/32")
 	if err := s.look(); err != nil || s.trouble("shop") != "" { // it looks at ufw itself
 		t.Errorf("a minute later: %v, %q", err, s.trouble("shop"))
 	}

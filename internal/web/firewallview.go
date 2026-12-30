@@ -21,6 +21,7 @@ type portRow struct {
 	Facts []texts.Text
 	Note  string       // of the owner
 	Says  []texts.Text // what is not as usual, a line for each
+	Sites []store.Site // on whose tab Databases it is opened and closed
 
 	Form *firewallForm // that changes who gets in, or nil
 	Open bool          // it has come back
@@ -118,6 +119,8 @@ func purposeOf(port api.FixedPort) texts.Text {
 		return texts.Of("firewall.websites_http3")
 	case "Websites and the panel":
 		return texts.Of("firewall.websites_and_panel")
+	case api.DatabasesPurpose:
+		return texts.Of("firewall.databases")
 	}
 	return texts.Verbatim(port.Purpose) // SSH
 }
@@ -146,8 +149,8 @@ func containerPorts(state api.FirewallStatus) (ports []string) {
 }
 
 // fixedRows are the ports of the server itself, a row for each purpose. ssh is the form for who reaches SSH, or nil, and back whether it has
-// come back.
-func fixedRows(state api.FirewallStatus, waits bool, ssh *firewallForm, back bool) (rows []portRow, unusual int) {
+// come back. sites have a database that is open to somebody.
+func fixedRows(state api.FirewallStatus, waits bool, ssh *firewallForm, back bool, sites []store.Site) (rows []portRow, unusual int) {
 	for i := 0; i < len(state.Fixed); {
 		var names []string
 		port, there := state.Fixed[i], true
@@ -158,10 +161,14 @@ func fixedRows(state api.FirewallStatus, waits bool, ssh *firewallForm, back boo
 		if port.Purpose == api.SSHPurpose {
 			row.Facts[1], row.Form, row.Open = whoGetsIn(state.SSH), ssh, back
 		}
+		isForDatabases := port.Purpose == api.DatabasesPurpose
+		if isForDatabases {
+			row.Facts[1], row.Sites = whoGetsIn(state.Databases), sites
+		}
 		if isFirewallOn(state) && !row.State.isUsual() && row.State != portWaits {
 			unusual++
 		}
-		if !there && isFirewallOn(state) && !waits {
+		if !there && isFirewallOn(state) && !waits && !isForDatabases { // the tabs of these say why
 			row.Says = []texts.Text{texts.Of("firewall.no_rule_opens")}
 		}
 		rows = append(rows, row)
@@ -210,8 +217,9 @@ func hasSSHOf(job *store.Job, state api.FirewallStatus) bool {
 	return err == nil && (req.SSH == nil || slices.Equal(req.SSH.From, state.SSH))
 }
 
-// newFirewallView makes the page. sent is a form that has come back, or empty, and address that of the user.
-func newFirewallView(state api.FirewallStatus, problem error, list store.FirewallRules, sent firewallForm, address string) firewallView {
+// newFirewallView makes the page. sites are those of state.DatabaseSites, sent is a form that has come back, or empty, and address that of
+// the user.
+func newFirewallView(state api.FirewallStatus, problem error, list store.FirewallRules, sites []store.Site, sent firewallForm, address string) firewallView {
 	view := firewallView{State: state, Version: list.Version(), Full: len(list.Rules) >= api.MaxFirewallRules}
 	view.Pending, view.Failed = splitApply(list.Applied)
 	known, waits := problem == nil, view.Pending != nil
@@ -255,7 +263,7 @@ func newFirewallView(state api.FirewallStatus, problem error, list store.Firewal
 		form, back = formFor(formSSH, portAccess{From: state.SSH})
 		ssh = &form
 	}
-	view.Fixed, strange = fixedRows(state, waits, ssh, back)
+	view.Fixed, strange = fixedRows(state, waits, ssh, back, sites)
 	for _, rule := range extraRules(state, list, nil) {
 		view.Others = append(view.Others, portRow{Name: portTo(rule), Facts: []texts.Text{texts.Of("firewall.extra_what")}})
 	}
