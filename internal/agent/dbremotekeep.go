@@ -25,7 +25,7 @@ func (a *Agent) closeRemote(ctx context.Context, dbs databases, name string) (fi
 		return nil, nil, err
 	}
 	off := *db.Remote
-	off.From, off.Unfinished, off.Opening = nil, true, nil
+	off.From, off.Unfinished, off.Opening, off.Going = nil, true, nil, nil
 	db.Remote = &off
 	dbs.Databases[name] = db
 	if err := a.saveDatabases(dbs); err != nil {
@@ -156,7 +156,7 @@ func (a *Agent) repairRemoteOf(ctx context.Context, name string) error {
 		if len(db.Remote.out(accounts)) > 0 {
 			slog.Warn("somebody has changed the accounts of a database on the server, so not everybody comes in who may", "database", name)
 		}
-		open := db.Remote.open(accounts)
+		open := db.Remote.comingIn(accounts)
 		if db.Remote.right(name, open, connectionsEach(dbs.shares(db.Site)), accounts) {
 			return nil
 		}
@@ -173,7 +173,7 @@ func (a *Agent) repairRemoteOf(ctx context.Context, name string) error {
 	}
 	if db.Remote.on() && (!a.remoteAllowed || a.checkSite(ctx, db.Site) != nil) {
 		// Nobody is let in while a restore moves the tables, or the site is being deleted. But whoever has to go does.
-		_, err := a.bringRemote(ctx, dbs, name, nil, true)
+		_, err := a.bringRemote(ctx, dbs, name, nil, nil, true)
 		return err
 	}
 	_, err = a.finishRemote(ctx, dbs, name, true)

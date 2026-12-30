@@ -62,6 +62,34 @@ func TestAccountsThatWereChangedOnTheServer(t *testing.T) {
 		t.Errorf("confirmed: %+v", list())
 	}
 
+	// The rights of an account that is locked can count for the others, see signIn.
+	req := s.remoteRequest("shop", theseNetworks("198.51.100.0/24")...)
+	req.ReadOnly = true
+	if _, err := s.setRemote(t.Context(), req, quiet); err != nil {
+		t.Fatal(err)
+	}
+	m.connect("198.51.100.7", "shop-remote", anyPassword)
+	accounts["198.51.100.24"] = &outsideAccount{locked: true, rights: map[string]string{"shop": "rw"}}
+	kills := len(m.open)
+	if got := list(); !got.Others || kills != 1 {
+		t.Errorf("one that is locked, with other rights: %+v, %d", got, kills)
+	}
+	m.open[0].password = "what he had" // so he cannot come back
+	if s.repairRemote(t.Context()); len(m.open) != 0 || list().Others || m.signIn("198.51.100.7", "shop-remote", anyPassword, true).rights["shop"] != "r" {
+		t.Errorf("he can write as long as he is connected: %+v, %+v", m.open, list())
+	}
+
+	// MariaDB says no word if it has not done something.
+	m.ignores = " ACCOUNT LOCK"
+	if _, err := s.setRemote(t.Context(), s.remoteRequest("shop"), quiet); err == nil || !list().Unfinished {
+		t.Errorf("nobody has looked whether it is so: %v", err)
+	}
+	m.ignores = ""
+	s.repairRemote(t.Context())
+	if s.letIn("shop", exact); !in(exact) && len(list().Out) > 0 {
+		t.Errorf("after that: %+v", list())
+	}
+
 	// A record without a password lets nobody in, and is not taken for one without access.
 	s.write(databasesPath, regexp.MustCompile(`"Hash": "[^"]+"`).ReplaceAllString(s.read(databasesPath), `"Hash": ""`))
 	if s.repairRemote(t.Context()) {
@@ -227,9 +255,10 @@ type remoteModel struct {
 
 // The addresses that TestRandomRemoteAccess tries, one for each part of the networks that it uses.
 var (
-	triedNetworks  = theseNetworks("203.0.113.9", "198.51.100.0/24", "198.51.100.24", "10.0.0.0/8", "2001:db8:1:2::/64", "2001:db8:1::/64", "2001:db8:1::/48", "2001:db8:1:2::5", "192.0.96.0/19", "192.0.100.5")
+	triedNetworks = theseNetworks("203.0.113.9", "198.51.100.0/24", "198.51.100.24", "10.0.0.0/8", "2001:db8:1:2::/64", "2001:db8:1::/64", "2001:db8:1::/48", "2001:db8:1:2::5", "192.0.96.0/19", "192.0.100.5",
+		"192.0.96.0/20", "192.0.0.0/16", "198.51.100.0/25")
 	triedAddresses = []string{"203.0.113.9", "198.51.100.24", "198.51.100.7", "10.1.2.3", "2001:db8:1:2::5", "2001:db8:1:2:a::1", "2001:db8:1::9", "2001:db8:1:0:7:7:7:7", "2001:db8:1:f::1",
-		"192.0.100.5", "192.0.97.1", "192.0.2.1", "2001:db8:9::1", "127.0.0.1", "::1"}
+		"192.0.100.5", "192.0.97.1", "192.0.120.1", "192.0.2.1", "198.51.100.200", "2001:db8:9::1", "127.0.0.1", "::1"}
 )
 
 // lets reports whether somebody has confirmed that an address comes in.
@@ -265,13 +294,22 @@ func (m *outsideMaria) fits(name string, r remoteModel, known []string) string {
 	return ""
 }
 
-// fitsBut reports whether nobody comes in who is not to, although somebody may be kept out.
-func (m *outsideMaria) fitsBut(name string, r remoteModel, known []string) bool {
-	return !slices.ContainsFunc(triedAddresses, func(address string) bool {
-		return slices.ContainsFunc(known, func(password string) bool {
-			return m.signIn(address, remoteUser(name), password, true) != nil && (!r.lets(address) || password != r.password && password != anyPassword)
-		})
+// belongs reports whether something belongs to an account that is also for somebody whom r lets in.
+func (m *outsideMaria) belongs(r remoteModel) bool {
+	return slices.ContainsFunc(m.objects, func(o remoteObject) bool {
+		return slices.ContainsFunc(triedAddresses, func(address string) bool { return r.lets(address) && hostMatches(o.Host, address) })
 	})
+}
+
+// narrower returns some of the tried networks that are within others.
+func narrower(random *rand.Rand, from []netip.Prefix) (parts []netip.Prefix) {
+	of := remoteAccess{From: from}
+	for _, i := range random.Perm(len(triedNetworks)) {
+		if network := triedNetworks[i]; of.has(network) && (len(parts) == 0 || random.IntN(3) == 0) {
+			parts = append(parts, network)
+		}
+	}
+	return parts
 }
 
 // listed says what the list says otherwise than MariaDB does, or "".
@@ -339,6 +377,32 @@ func TestRandomRemoteAccess(t *testing.T) {
 				t.Fatalf("seed %d: %v", seed, err)
 			}
 		}
+		// narrow has somebody ask for less before the agent has gone on with what was cut off.
+		narrow := func(at, what string, was, wanted remoteModel) *remoteModel {
+			dbs, err := s.loadDatabases()
+			must(err)
+			r := dbs.Databases[name].Remote
+			if what != "on" && what != "password" || !r.on() || random.IntN(2) == 0 {
+				return nil
+			}
+			now := was
+			if r.Unfinished {
+				now = wanted
+			}
+			now.from = narrower(random, r.From)
+			req := s.remoteRequest(name, now.from...)
+			req.Opens, req.ReadOnly = false, r.ReadOnly
+			if _, err := s.setRemote(t.Context(), req, quiet); err != nil {
+				if reported, ok := errors.AsType[*rpc.Error](err); !ok || reported.Code != rpc.CodeConflict {
+					t.Fatalf("%s, then only %v: %v", at, now.from, err)
+				}
+				return nil
+			}
+			if wrong := m.fits(name, now, known); wrong != "" {
+				t.Fatalf("%s, then only %v: %s", at, now.from, wrong)
+			}
+			return &now
+		}
 		for step := range 40 {
 			// Without anybody who comes in, nobody can tell which password counts after one that has failed.
 			if present && (unsure || len(m.accounts[user]) == 0 && random.IntN(4) > 0) {
@@ -352,22 +416,34 @@ func TestRandomRemoteAccess(t *testing.T) {
 				m.connect(address, user, anyPassword)
 			}
 			by := ""
+			shut := func() {
+				for _, address := range triedAddresses {
+					if now.in(address) && m.signIn(address, user, anyPassword, true) == nil {
+						now.out[address] = true
+					}
+				}
+			}
 			switch open := slices.Sorted(maps.Keys(m.accounts[user])); { // somebody does something, on the server or from outside
 			case len(m.open) == 0:
 			case random.IntN(6) == 0:
 				host := open[random.IntN(len(open))]
 				if account := m.accounts[user][host]; !account.locked {
 					account.locked, by = true, " after a lock of "+host
-					for _, address := range triedAddresses {
-						if now.in(address) && m.signIn(address, user, anyPassword, true) == nil {
-							now.out[address] = true
-						}
-					}
+					shut()
 				}
 			case random.IntN(8) == 0:
 				m.accounts[user]["%"] = &outsideAccount{hash: nativeHash("x"), rights: map[string]string{name: "rw"}}
-				if !s.repairRemote(t.Context()) || m.signIn("192.0.2.1", user, "x", true) != nil {
+				if !s.repairRemote(t.Context()) || m.signIn("192.0.2.1", user, "x", true) != nil || m.signIn("192.0.3.1", user, "x", true) != nil {
 					t.Fatalf("seed %d, step %d: an account that somebody has added lets him in", seed, step)
+				}
+			case random.IntN(6) == 0 && len(now.from) > 0: // to keep out a part of those who come in
+				host := remoteHosts(narrower(random, now.from)[0])[0]
+				if by = " after a lock of the part " + host; m.accounts[user][host] == nil {
+					m.accounts[user][host] = &outsideAccount{locked: true, rights: map[string]string{name: []string{"r", "rw"}[random.IntN(2)]}}
+					if !s.repairRemote(t.Context()) { // until then its rights can count, see signIn
+						t.Fatalf("seed %d, step %d: not repaired%s", seed, step, by)
+					}
+					shut()
 				}
 			case random.IntN(8) == 0:
 				if host := open[random.IntN(len(open))]; !m.accounts[user][host].locked {
@@ -380,7 +456,7 @@ func TestRandomRemoteAccess(t *testing.T) {
 			if m.cut = 0; random.IntN(3) == 0 {
 				m.cut, m.done = 1+random.IntN(20), random.IntN(2) == 0
 			}
-			confirmed := true
+			confirmed, said := true, ""
 			var err error
 			switch what {
 			case "on":
@@ -388,8 +464,8 @@ func TestRandomRemoteAccess(t *testing.T) {
 				for _, i := range random.Perm(len(triedNetworks))[:1+random.IntN(3)] {
 					wanted.from = append(wanted.from, triedNetworks[i])
 				}
-				if len(was.from) > 0 && random.IntN(3) == 0 { // narrower
-					wanted.from, wanted.readOnly = was.from[:1+random.IntN(len(was.from))], was.readOnly
+				if len(was.from) > 0 && random.IntN(3) == 0 {
+					wanted.from, wanted.readOnly = narrower(random, was.from), was.readOnly
 				}
 				req := s.remoteRequest(name, wanted.from...)
 				req.ReadOnly = wanted.readOnly
@@ -397,7 +473,7 @@ func TestRandomRemoteAccess(t *testing.T) {
 					clear(wanted.out)
 				}
 				req.Opens = confirmed
-				_, err = s.setRemote(t.Context(), req, quiet)
+				_, err = s.setRemote(t.Context(), req, func(line string) { said += line })
 			case "off":
 				wanted.from = nil
 				_, err = s.setRemote(t.Context(), s.remoteRequest(name), quiet)
@@ -438,12 +514,6 @@ func TestRandomRemoteAccess(t *testing.T) {
 			}
 			m.cut = 0
 			at := fmt.Sprintf("seed %d, step %d, %s%s from %v to %v, confirmed %t: %v", seed, step, what, by, was, wanted, confirmed, err)
-			off := func() { // so that the walk can go on
-				_, err := s.setRemote(t.Context(), s.remoteRequest(name), quiet)
-				must(err)
-				now = wanted
-				now.from = nil
-			}
 			if what == "on" && !confirmed && err == nil && wanted.opens(was) {
 				t.Fatalf("%s: nobody has confirmed that", at)
 			}
@@ -456,16 +526,22 @@ func TestRandomRemoteAccess(t *testing.T) {
 					t.Fatalf("%s: %q", at, m.objects)
 				}
 				what += ", refused"
-			case reported != nil && strings.Contains(reported.Message, "whose access has ended, but to which something still belongs"):
-				// All others come in, and nobody else, also not after the next look.
-				if len(m.objects) == 0 || !s.repairRemote(t.Context()) || !m.fitsBut(name, wanted, known) || m.listed(s, name) != "" {
-					t.Fatalf("%s: %q, %s", at, m.objects, m.listed(s, name))
+			case reported != nil && strings.Contains(reported.Message, "and would stop working"):
+				if !m.belongs(wanted) || m.fits(name, was, known) != "" {
+					t.Fatalf("%s: %q", at, m.objects)
 				}
-				what += ", blocked"
-				off()
+				what += ", belongs to somebody"
+			case reported != nil && strings.Contains(reported.Message, "somebody has locked on the server and nobody has confirmed"):
+				if confirmed || !slices.ContainsFunc(triedAddresses, func(address string) bool { return wanted.lets(address) && was.out[address] }) || m.fits(name, was, known) != "" {
+					t.Fatalf("%s: a needless question", at)
+				}
+				what += ", locked"
 			case err == nil:
 				if now = wanted; m.fits(name, now, known) != "" {
 					t.Fatalf("%s: %s", at, m.fits(name, now, known))
+				}
+				if out := slices.ContainsFunc(triedAddresses, func(address string) bool { return now.lets(address) && now.out[address] }); what == "on" && out != strings.Contains(said, "Somebody has locked these on the server") {
+					t.Fatalf("%s: somebody stays out: %t, but it says %q", at, out, said)
 				}
 			default:
 				// Before anybody goes on with it, nobody is in who was in neither.
@@ -476,18 +552,28 @@ func TestRandomRemoteAccess(t *testing.T) {
 						}
 					}
 				}
+				if rest := narrow(at, what, was, wanted); rest != nil {
+					now = *rest
+					what += ", then narrower"
+					break
+				}
 				if !s.repairRemote(t.Context()) {
 					t.Fatalf("%s: not repaired", at)
 				}
 				unsure = what == "password" && !slices.ContainsFunc(triedAddresses, was.in)
 				switch before, after := m.fits(name, was, known), m.fits(name, wanted, known); {
+				case what == "off": // is noted first
+					if now = wanted; after != "" {
+						t.Fatalf("%s: %s", at, after)
+					}
 				case before == "" && after == "" && present && (what == "on" || what == "delete"): // nobody can tell, because all of them are locked
-					off()
+					_, err := s.setRemote(t.Context(), s.remoteRequest(name), quiet)
+					must(err)
+					now = wanted
+					now.from = nil
 				case before == "":
 				case after == "":
 					now = wanted
-				case len(m.objects) > 0 && m.fitsBut(name, wanted, known): // the same as above, after a cut
-					off()
 				default:
 					t.Fatalf("%s: neither as before (%s) nor as asked for (%s)", at, before, after)
 				}
@@ -501,7 +587,7 @@ func TestRandomRemoteAccess(t *testing.T) {
 				t.Fatalf("%s: %s", at, wrong)
 			}
 			for _, o := range m.objects {
-				if m.accounts[user][o.Host] == nil && len(m.accounts[user]) > 0 {
+				if m.accounts[user][o.Host] == nil {
 					t.Fatalf("%s: a %s belongs to %s, which is gone", at, o.Kind, o.Host)
 				}
 			}

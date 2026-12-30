@@ -534,7 +534,7 @@ func (a *Agent) bringRemote(ctx context.Context, dbs databases, name string, ope
 		accounts, err = a.remoteAccounts(ctx, name)
 		return err
 	}
-	if err := run(r.closing(name, going, accounts, throwOut)); err != nil {
+	if err := run(r.closing(name, nil, accounts, throwOut)); err != nil {
 		return nil, err
 	}
 	// By now they are locked and nobody is connected with them, so nothing new can belong to them.

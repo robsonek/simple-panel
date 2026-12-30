@@ -58,7 +58,7 @@ func fromAddress(t *testing.T, address, user, password, statements string, optio
 	return strings.TrimSpace(string(out))
 }
 
-// What only a real MariaDB shows: which account it takes for an address, what a site sees of the others, and what becomes of
+// What only a real MariaDB shows: which account it takes for an address and with which rights, what a site sees of the others, and what becomes of
 // what somebody has made from an address that is not let in any more.
 func TestDatabaseFromOtherAddresses(t *testing.T) {
 	webServer(t)
@@ -212,9 +212,20 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 		t.Errorf("wider without a confirmation: %v", err)
 	}
 
-	// MariaDB takes the account for 198.18.0.8/29 before the one for 198.18.0.10, also if it is locked. One without anything
-	// is gone therefore, and the other way round, one for a part of a network that is let in comes in again.
+	// Two accounts for the same address never exist, so what belongs to one that is in the way has to be made again first, as
+	// the message says.
+	stops := func(err error, names string) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), names) || !strings.Contains(err.Error(), "as the user of the application") {
+			t.Errorf("got %v, want %s", err, names)
+		}
+	}
+	stops(set(nil, "198.18.0.8/29"), `would stop working: the view "v", the routine "two"`)
+	client(t, a, "socket", "a_b", secrets["a_b"], "USE a_b; CREATE OR REPLACE VIEW v AS SELECT n FROM t; DROP FUNCTION two; CREATE FUNCTION two() RETURNS INT DETERMINISTIC RETURN (SELECT MAX(n) FROM t);")
 	letIn("198.18.0.8/29")
+	if out := views(); strings.TrimSpace(out) != "2\t2" {
+		t.Errorf("a view that was made again: %q", out)
+	}
 	letIn(clientIP(10))
 	if out := in(clientIP(10)); out != "1" {
 		t.Errorf("from a network to one of its addresses: %q", out)
@@ -222,7 +233,7 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 	if out := in(clientIP(12)); !strings.Contains(out, "is not allowed") {
 		t.Errorf("another address of the network: %q", out)
 	}
-	letIn("198.18.0.0/24", "2001:db8:1::/48")
+	letIn("198.18.0.0/24", clientIP(10), "2001:db8:1::/48")
 	for _, address := range []string{nine, clientIP(10), clientIP(17), clientIP(3), "2001:db8:1:2:a::1", "2001:db8:1::9"} {
 		if out := in(address); out != "1" {
 			t.Errorf("%s in the wide network: %q", address, out)
@@ -232,43 +243,81 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 	if out := fromAddress(t, clientIP(12), user, password, "CREATE VIEW a_b.w AS SELECT n FROM a_b.t"); out != "" {
 		t.Errorf("another view: %q", out)
 	}
-	if err := set(nil, clientIP(10)); err == nil || !strings.Contains(err.Error(), "still belongs") || !strings.Contains(err.Error(), clientIP(10)) {
-		t.Errorf("a view belongs to the network: %v", err)
+	stops(set(nil, clientIP(10)), `would stop working: the view "w"`)
+	if out := in(clientIP(12)); out != "1" {
+		t.Errorf("a request that was refused has changed something: %q", out)
 	}
-	// Without this the agent would only confirm what it has assumed.
-	if out := in(clientIP(10)); !strings.Contains(out, "locked") {
-		t.Errorf("MariaDB does not take the account of the network first: %q", out)
+	if err := set(nil); err != nil {
+		t.Errorf("to turn it off always works: %v", err)
+	}
+	if out := in(clientIP(12)); !strings.Contains(out, "locked") {
+		t.Errorf("turned off: %q", out)
 	}
 	if out := client(t, a, "socket", "a_b", secrets["a_b"], "SELECT COUNT(*) FROM a_b.w;"); strings.TrimSpace(out) != "2" {
 		t.Errorf("the view of the network: %q", out)
 	}
 
 	// What somebody has locked on the server stays so, and the list names it.
-	letIn(nine, clientIP(20))
-	sql(t, "ALTER USER `"+user+"`@`"+clientIP(20)+"` ACCOUNT LOCK")
-	if list, err := call[api.DBList](t, api.OpDBList, api.SiteRef{Domain: a.Domain}); err != nil || len(list.Databases[0].Remote.Out) != 1 || list.Databases[0].Remote.Others {
-		t.Errorf("one was locked by hand: %+v, %v", list, err)
+	locked := func(what, address string, others ...string) {
+		t.Helper()
+		if list, err := call[api.DBList](t, api.OpDBList, api.SiteRef{Domain: a.Domain}); err != nil || len(list.Databases[0].Remote.Out) != 1 || list.Databases[0].Remote.Out[0].Addr().String() != address || list.Databases[0].Remote.Others {
+			t.Errorf("%s: %+v, %v", what, list, err)
+		}
+		if out := in(address); !strings.Contains(out, "locked") {
+			t.Errorf("%s: %q", what, out)
+		}
+		for _, other := range others {
+			if out := in(other); out != "1" {
+				t.Errorf("%s: %s: %q", what, other, out)
+			}
+		}
 	}
-	if err := set(func(r *api.DBRemote) { r.Opens = false }, nine, clientIP(20)); err != nil {
+	unconfirmed := func(r *api.DBRemote) { r.Opens = false }
+	letIn(clientIP(21), clientIP(20))
+	sql(t, "ALTER USER `"+user+"`@`"+clientIP(20)+"` ACCOUNT LOCK")
+	locked("locked by hand", clientIP(20), clientIP(21))
+	if err := set(unconfirmed, clientIP(21), clientIP(20)); err != nil {
 		t.Error(err)
 	}
-	if out := in(clientIP(20)); !strings.Contains(out, "locked") {
-		t.Errorf("one that was locked by hand: %q", out)
+	locked("nobody has confirmed that it is opened", clientIP(20), clientIP(21))
+	letIn("198.18.0.16/28")
+	sql(t, "CREATE USER `"+user+"`@`"+clientIP(20)+"` ACCOUNT LOCK")
+	locked("a part of a network", clientIP(20), clientIP(17), clientIP(29))
+	if err := set(unconfirmed, "198.18.0.16/29"); err != nil {
+		t.Error(err)
+	}
+	locked("a part of a smaller network", clientIP(20), clientIP(17))
+	letIn("198.18.0.16/29")
+	if out := in(clientIP(20)); out != "1" {
+		t.Errorf("confirmed: %q", out)
 	}
 
-	// Only reading, but not for whom a view and a routine belong to.
+	// Only reading, but not as long as a view needs the other rights. MariaDB looks these up by the address and not by the
+	// account, so none from before may count.
 	onlyRead := func(r *api.DBRemote) { r.ReadOnly = true }
-	if err := set(onlyRead, nine); err == nil || !strings.Contains(err.Error(), `the view "v", the routine "two"`) {
-		t.Errorf("a routine needs the rights: %v", err)
+	stops(set(onlyRead, clientIP(20)), `needs the other rights: the view "w"`)
+	client(t, a, "socket", "a_b", secrets["a_b"], "USE a_b; CREATE OR REPLACE VIEW w AS SELECT n FROM t;")
+	insert := func() string {
+		return fromAddress(t, clientIP(20), user, password, "INSERT INTO a_b.t VALUES (3)")
 	}
-	if err := set(onlyRead, clientIP(20)); err != nil {
-		t.Fatal(err)
-	}
-	if out := in(clientIP(20)); out != "1" {
-		t.Errorf("only reading: %q", out)
-	}
-	if out := fromAddress(t, clientIP(20), user, password, "INSERT INTO a_b.t VALUES (3)"); !strings.Contains(out, "denied") {
-		t.Errorf("only reading: %q", out)
+	for _, wide := range []string{"198.18.0.0/24", "198.18.0.16/28", "198.18.0.0/16", clientIP(20)} {
+		letIn(wide)
+		if out := insert(); out != "" {
+			t.Errorf("after only reading, %s: %q", wide, out)
+		}
+		if err := set(onlyRead, clientIP(20)); err != nil {
+			t.Fatal(err)
+		}
+		sql(t, "CREATE USER `"+user+"`@`198.18.0.0/255.255.0.0` ACCOUNT LOCK; GRANT ALL PRIVILEGES ON `a\\_b`.* TO `"+user+"`@`198.18.0.0/255.255.0.0`")
+		if err := set(func(r *api.DBRemote) { r.Opens, r.ReadOnly = false, true }, clientIP(20)); err != nil {
+			t.Fatal(err)
+		}
+		if out := in(clientIP(20)); out != "1" {
+			t.Errorf("only reading after %s: %q", wide, out)
+		}
+		if out := insert(); !strings.Contains(out, "denied") {
+			t.Errorf("only reading after %s, and it writes: %q", wide, out)
+		}
 	}
 	letIn(nine)
 	hold()

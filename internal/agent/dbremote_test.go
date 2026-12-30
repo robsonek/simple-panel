@@ -28,10 +28,11 @@ type outsideMaria struct {
 	rest     func(string) (string, error)
 
 	// cut ends the connection before the statement with this number, or after it if done is set. 0 is never.
-	cut    int
-	done   bool
-	silent bool                // it does not answer at all
-	answer func(string) string // changes what it says about accounts
+	cut     int
+	done    bool
+	silent  bool                // it does not answer at all
+	ignores string              // it does nothing for a statement that has this, and says no word
+	answer  func(string) string // changes what it says about accounts
 }
 
 type outsideAccount struct {
@@ -83,6 +84,9 @@ func (m *outsideMaria) one(statement string) (string, error) {
 		}
 		return out.String(), nil
 	}
+	if statement == "DROP DATABASE IF EXISTS `shop`" {
+		m.objects = nil
+	}
 	if !strings.Contains(statement, remoteSuffix) {
 		return m.rest(statement + ";\n")
 	}
@@ -114,6 +118,9 @@ func (m *outsideMaria) one(statement string) (string, error) {
 				account.rights[found[3]] = "r"
 			}
 		}
+		return "", nil
+	}
+	if m.ignores != "" && strings.Contains(statement, m.ignores) {
 		return "", nil
 	}
 	verb, _, _ := strings.Cut(statement, " USER ")
@@ -654,6 +661,8 @@ func TestANarrowerRequestAfterACut(t *testing.T) {
 			}
 			if err == nil {
 				break
+			} else if m.cut > 0 {
+				t.Fatalf("wider %t: %v", wider, err)
 			}
 			m.cut = 0
 			req := s.remoteRequest("shop", theseNetworks("198.51.100.7")...)
