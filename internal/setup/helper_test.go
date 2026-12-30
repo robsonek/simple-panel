@@ -739,6 +739,9 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 		}
 	case "disable":
 		h.enabled[unit] = "disabled"
+		if unit == swapUnit && slices.Contains(args, "--now") {
+			h.write("/proc/swaps", "Filename\n")
+		}
 	case "unmask":
 		h.enabled[unit] = "disabled"
 	case "mask":

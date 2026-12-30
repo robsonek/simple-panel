@@ -40,6 +40,7 @@ var templateData = map[string]any{
 	"nginx.service":       map[string]any{},
 	"panel.conf":          map[string]any{},
 	"mariadb.service":     nil,
+	"swapfile.swap":       nil,
 	"fail2ban-jails.conf": map[string]any{},
 	"sandbox":             nil, // only has definitions for others
 }
