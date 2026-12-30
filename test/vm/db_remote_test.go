@@ -23,9 +23,9 @@ import (
 
 const mariadbUnit = "mariadb.service"
 
-// allowing is an agent within this process that may open a database to other addresses and looks after that. The one of the server
+// agentForOutside is an agent within this process that may open a database to other addresses and looks after that. The one of the server
 // refuses that, so it must not run beside this one.
-func allowing(t *testing.T) *rpc.Server {
+func agentForOutside(t *testing.T) *rpc.Server {
 	a := agent.New(sysrun.Exec{})
 	a.LetIntoDatabases()
 	go a.KeepRemote(t.Context())
@@ -132,7 +132,7 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 	mariadbAsSetup(t)
 	output(t, "/usr/bin/systemctl", "restart", mariadbUnit)
 
-	here := allowing(t)
+	here := agentForOutside(t)
 	set := func(change func(*api.DBRemote)) error {
 		t.Helper()
 		req := api.DBRemote{Site: a.Domain, Name: name, ID: of.ID, From: []netip.Prefix{parse(t, ident.ParseNetwork, clientIP(9))}, Restart: true}
