@@ -15,11 +15,11 @@ import (
 
 // notOfASite are the keys of problems that no single site has.
 var notOfASite = []string{
-	"panel-stopped", "agent-stopped", "nginx-config", "service-replaced", "network-rules", "disk-full", "reboot-needed", "clock", "kernel-guard",
-	"ssh-exceptions", "ssh-old-config", "ssh-config", "ssh-down", "firewall-off", "firewall-open",
+	"panel-stopped", "agent-stopped", "nginx-config", "service-replaced", "network-rules", "network-idle", "network-waited", "disk-full", "reboot-needed", "clock", "kernel-guard",
+	"ssh-exceptions", "ssh-old-config", "ssh-other-port", "ssh-config", "ssh-down", "firewall-off", "firewall-open",
 	"backup-none", "backup-unscheduled", "backup-old", "backup-damaged", "backup-not-expiring", "backup-no-remote",
 	"files-outdated", "files-attention", "email-pending", "notify-failed", "notify-stopped",
-	"updates-unknown", "updates-off", "updates-overdue", "updates-held", "updates-failed", "updates-not-seen", "packages-broken", "packages-stuck", "repository",
+	"updates-unknown", "updates-off", "updates-overdue", "updates-held", "updates-failed", "updates-not-seen", "packages-broken", "packages-stuck", "repository", "repository-changed", "repository-key",
 }
 
 // causes bring about each problem that shop.example can have. "" is a combination that no single key needs.
@@ -37,8 +37,11 @@ func causes() map[string]func(p *fullSitePanel) {
 		return func(p *fullSitePanel) { p.broken["shop.example"] = state }
 	}
 	return map[string]func(p *fullSitePanel){
-		"service-down":    service(api.ServiceFailed),
-		"service-off":     service(api.ServiceOff),
+		"service-down": service(api.ServiceFailed),
+		"service-off":  service(api.ServiceOff),
+		"service-disabled": func(p *fullSitePanel) {
+			p.services.Services[4].State, p.services.Services[4].Disabled = api.ServiceRuns, true
+		},
 		"service-missing": service(api.ServiceMissing),
 		"service-old-program": func(p *fullSitePanel) {
 			p.services.Services[4].OldSince, p.services.Services[4].OldReason = p.time, "x"

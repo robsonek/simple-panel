@@ -176,8 +176,8 @@ func serverTroubles() []serverTrouble {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedPeople, What: "accounts of people can be kept from ports: bind4: busy"}}
 		}, "/server", []string{"An account can be kept from what only sites should be kept from", "Accounts of people can be kept from ports: bind4: busy.", "Nothing is open that should not be."}},
 		{"a site at the name", func(p *serverPanel, _ store.Site) {
-			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedName, What: "systemd tells somebody: a program of the user sp_x has the name (process 7)"}}
-		}, "/server", []string{"A site can learn what this server starts", "Systemd tells somebody: a program of the user sp_x has the name (process 7).", "turn that site off", "A restart of the server ends it as well"}},
+			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedName, What: "systemd tells somebody: a program of the user sp_x has the name"}}
+		}, "/server", []string{"A site can learn what this server starts", "Systemd tells somebody: a program of the user sp_x has the name.", "turn that site off", "A restart of the server ends it as well"}},
 		{"a start without guards", func(p *serverPanel, _ store.Site) {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedStart, What: "when the server started, the unit did not do its work"}}
 		}, "/server", []string{"Sites may not have been kept from all that they should", "When the server started, the unit did not do its work.", "sudo systemctl status simple-panel-guard"}},

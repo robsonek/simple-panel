@@ -83,7 +83,7 @@ func TestTheSocketOfPlymouthIsShutAfterIt(t *testing.T) {
 	}
 	file, err := borrowName(name)
 	if os.Getuid() != 0 {
-		if err == nil || !strings.Contains(err.Error(), "a program of the user ") || !strings.Contains(err.Error(), " has the name (process "+strconv.Itoa(os.Getpid())+")") {
+		if err == nil || !strings.Contains(err.Error(), "a program of the user ") || !strings.HasSuffix(err.Error(), " has the name") {
 			t.Errorf("a socket of a user was taken: %v", err)
 		}
 		return

@@ -117,6 +117,16 @@ Backups on the server leave 5 % of its disk free (at least 1 GB and at most 10 G
 
 The panel can start backups, change how often they run and restore a site, also one that was deleted. Somebody has to confirm each restore with a new code. The panel cannot delete a backup, shorten how long they are kept or turn them off. Only root can do that on the server. So somebody who gets into the panel, but not onto the server, cannot destroy your backups at once. But he can delete a site or ruin it, and then its backups expire as described above. That is the time you have to notice it: 14 days, or what you have set with `--days`, and never less than 3. Weeks and months give you longer for a site that he has ruined, but not for one that he has deleted. He can also bring back a deleted site that still has a backup, and read its files and databases then. If that must not be possible any more, [remove its backups by hand](#removing-backups-by-hand), in each place.
 
+### If you want no backups
+
+Keep them if there is room, also beside a copy of the whole machine that your provider makes: from that one, a single site or a deleted database is hard to get back, and here it takes a few clicks. If you want none all the same, turn them off on the server:
+
+```sh
+sudo systemctl disable --now simple-panel-backup.timer
+```
+
+Later runs of the setup leave that as it is, and `sudo systemctl enable --now simple-panel-backup.timer` turns them on again. Backups that are there already stay until you [remove them](#removing-backups-by-hand). The dashboard then warns that no backup is planned, and some days later that the last one is old. Choose **Hide** beside each of these warnings, and no mail reminds you of it. The same helps if backups on this server are enough for you, and the dashboard misses those in a remote place. The panel itself cannot turn backups off, on purpose: whoever gets into it must not be able to do that.
+
 ## A remote place on S3
 
 Any provider with an S3 interface works. You need a bucket, which must exist, and an access key that may read, write and delete in it. Use a bucket or at least a directory (prefix) of its own for each server: two servers must never share one.

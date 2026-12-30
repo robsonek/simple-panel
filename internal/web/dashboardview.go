@@ -18,19 +18,21 @@ import (
 // has the warnings of health, which are also those of "simple-panel status" and of the mails.
 
 type dashboard struct {
-	Bars      []bar
-	Look      []bar        // of kindLook, orange
-	MoreBars  []bar        // those beyond mostBars, folded into one that names each of them
-	MoreNames texts.Text   // their titles
-	Pending   *updatesView // for the bar that finishes an installation
-	Unknown   []unchecked
-	Silent    bool       // the agent has answered nothing at all, which is one of the bars
-	Calm      texts.Text // if there is nothing of all that, and nothing that can wait
-	Waiting   []waitingRow
-	Advice    *adviceLine
-	Server    serverFacts
-	Sites     sitesFacts
-	Jobs      []store.Job
+	Bars       []bar
+	Look       []bar        // of kindLook, orange
+	MoreBars   []bar        // those beyond mostBars, folded into one that names each of them
+	MoreNames  texts.Text   // their titles
+	Pending    *updatesView // for the bar that finishes an installation
+	Unknown    []unchecked
+	Silent     bool       // the agent has answered nothing at all, which is one of the bars
+	Calm       texts.Text // if there is nothing of all that, and nothing that can wait
+	Waiting    []waitingRow
+	Hidden     []warning  // by somebody
+	HiddenLine texts.Text // how many these are
+	Advice     *adviceLine
+	Server     serverFacts
+	Sites      sitesFacts
+	Jobs       []store.Job
 }
 
 const (
@@ -50,6 +52,7 @@ type waitingRow struct {
 	Path        string // where it is solved, or "". Then the row is unfolded, because the text is all there is
 	Link        texts.Text
 	Many        *sameTrouble // in place of Text, Command and Path
+	Hide        string       // see warning.Hide
 }
 
 // sameTrouble is one kind of trouble of several sites, or of several sources of updates.
@@ -126,8 +129,16 @@ func (s *server) dashboardOf(ctx context.Context, h *health, rules store.Firewal
 	for i := range h.Warnings {
 		h.leadsSomewhere(&h.Warnings[i])
 	}
+	var hidden []warning
+	h.Warnings = slices.DeleteFunc(h.Warnings, func(w warning) bool {
+		if h.hides(w) {
+			hidden = append(hidden, w)
+			return true
+		}
+		return false
+	})
 
-	view := dashboard{Pending: h.updatesView(now), Unknown: h.Unchecked, Silent: h.silent()}
+	view := dashboard{Hidden: hidden, HiddenLine: texts.Of("dashboard.hidden", "count", texts.Count(int64(len(hidden)))), Pending: h.updatesView(now), Unknown: h.Unchecked, Silent: h.silent()}
 	rows, _ := h.serviceRows()
 	said := map[string]bool{}
 	for _, w := range h.Warnings {
@@ -148,6 +159,7 @@ func (s *server) dashboardOf(ctx context.Context, h *health, rules store.Firewal
 			view.Bars = append(view.Bars, bar{Title: titleOfMany(w.Key, many), Many: sameTroubleOf(many)})
 		default:
 			if one, ok := h.barOf(w, rows, now); ok {
+				one.Hide = w.Hide()
 				view.Bars = append(view.Bars, one.fromElsewhere())
 			}
 		}
@@ -165,7 +177,7 @@ func (s *server) dashboardOf(ctx context.Context, h *health, rules store.Firewal
 	view.Server.Firewall = firewall
 	switch {
 	case len(h.Warnings) > 0 || len(h.Unchecked) > 0 || h.Server == nil:
-	case view.Advice != nil || len(h.Hidden) > 0 || len(h.Skipped) > 0 || view.Server.odd() || len(h.doubtsAboutAdvice()) > 0: // or something was not looked at, such as a site that is being changed
+	case view.Advice != nil || len(hidden) > 0 || len(h.Hidden) > 0 || len(h.Skipped) > 0 || view.Server.odd() || len(h.doubtsAboutAdvice()) > 0: // or something was not looked at, such as a site that is being changed
 		view.Calm = texts.Of("dashboard.nothing_now")
 	default:
 		view.Calm = texts.Of("dashboard.in_order")
@@ -224,7 +236,7 @@ func (h *health) leadsSomewhere(w *warning) {
 
 // waitingRowOf returns the row of a warning, or that of all that are alike.
 func waitingRowOf(w warning, many []warning) waitingRow {
-	row := waitingRow{Title: w.Title, Text: w.Text, Command: w.Command, Path: w.Path, Link: w.Link}
+	row := waitingRow{Title: w.Title, Text: w.Text, Command: w.Command, Path: w.Path, Link: w.Link, Hide: w.Hide()}
 	if len(many) > 0 {
 		row = waitingRow{Title: titleOfMany(w.Key, many), Many: sameTroubleOf(many)}
 		if len(row.Many.Names) == 0 { // there is one place for all of them
@@ -253,7 +265,7 @@ func (h *health) alike(w warning) (all []warning) {
 
 // partOf is the site or the source of updates that a warning is about, or "" if it is about the server.
 func partOf(w warning) string {
-	if (w.Key == "updates-off" || w.Key == "repository") && w.Kind != "danger" && len(w.Names) == 1 {
+	if (w.Key == "updates-off" || strings.HasPrefix(w.Key, "repository")) && w.Kind != "danger" && len(w.Names) == 1 {
 		return w.Names[0]
 	}
 	return w.Site
@@ -289,11 +301,11 @@ func titleOfMany(key string, many []warning) texts.Text {
 	switch key {
 	case "updates-off":
 		return texts.Of("dashboard.many_updates_off", "names", sources)
-	case "repository":
+	case "repository", "repository-changed", "repository-key":
 		return texts.Of("dashboard.many_repository", "names", sources)
 	case "service-down":
 		return texts.Of("server.php_is_down", "n", n)
-	case "service-off":
+	case "service-off", "service-disabled":
 		return texts.Of("dashboard.many_service_off", "n", n)
 	case "service-missing":
 		return texts.Of("dashboard.many_service_missing", "n", n)
@@ -445,7 +457,7 @@ func (h *health) serverFacts(now time.Time) serverFacts {
 		}
 	}
 	f.UpdatesOdd = cmp.Or(h.worstAbout(func(w warning) bool {
-		return strings.HasPrefix(w.Key, "updates-") || strings.HasPrefix(w.Key, "packages-") || w.Key == "repository"
+		return strings.HasPrefix(w.Key, "updates-") || strings.HasPrefix(w.Key, "packages-") || strings.HasPrefix(w.Key, "repository")
 	}), f.UpdatesOdd)
 	f.BackupOdd = h.worstAbout(func(w warning) bool { return w.Path == "/backups" })
 	switch {
@@ -541,7 +553,7 @@ func (h *health) sitesFacts() sitesFacts {
 
 // namesSites reports whether a warning without a site names those that it is about.
 func (h *health) namesSites(w warning) bool {
-	return w.Key == "ssh-sites" || w.Key == "backup-failed" && !h.aboutPlace(w)
+	return w.Key == "ssh-sites" || strings.HasPrefix(w.Key, "network-") || w.Key == "backup-failed" && !h.aboutPlace(w)
 }
 
 // aboutPlace reports whether a warning about backups is about a whole place, whatever sites it names as well.
@@ -555,7 +567,7 @@ func (h *health) concerns(w warning, site store.Site) bool {
 	switch {
 	case w.Site != "":
 		return w.Site == name
-	case w.Key == "network-rules": // which only says in its text which sites these are
+	case w.Key == "network-rules" || w.Key == "network-waited": // all of them: nobody may know which have waited
 		return h.Check != nil && slices.ContainsFunc(h.Check.Sites, func(one api.CheckedSite) bool {
 			return one.Domain == site.Spec.Domain
 		})

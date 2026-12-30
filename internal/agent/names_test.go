@@ -37,7 +37,7 @@ func onRestart(s *server, do func(n int)) (restarts *int) {
 
 // The agent has no name itself. It starts the unit, and only if that is of use.
 func TestTheUnitTakesTheNames(t *testing.T) {
-	const stranger = "@x: a program of the user sp_x has the name (process 7)"
+	const stranger = "@x: a program of the user sp_x has the name"
 	for name, tt := range map[string]struct {
 		kept, after string // in the store, before and after the unit has run again
 		now, then   nameState

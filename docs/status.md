@@ -44,7 +44,7 @@ If something of your site cannot connect to a service, this line says what is al
 
 | Exit code | What it means |
 |---|---|
-| 0 | All is well |
+| 0 | All is well, or what is wrong is hidden on the dashboard |
 | 1 | Something needs attention: one of the problems [below](#keys-of-problems), whether everything else could be found out or not |
 | 2 | No problem is known, but something could not be found out. Or the command was used in a wrong way |
 
@@ -68,7 +68,7 @@ sudo simple-panel status --json
 | `about` | `server`, or the domain of the site |
 | `time` | When this was looked at |
 | `status` | `ok`, `attention` or `unknown`, for the exit codes 0, 1 and 2 |
-| `problems` | What needs attention: a fixed `key` from [the list below](#keys-of-problems), the `level`, which is `danger` or `warning`, the `site` or an empty text, `names` of what it is about, such as a program, a disk or the lines of a file, a `title`, a `text`, and a `command` for the server if one helps |
+| `problems` | What needs attention: a fixed `key` from [the list below](#keys-of-problems), the `level`, which is `danger` or `warning`, the `site` or an empty text, `names` of what it is about, such as a program, a disk or the lines of a file, a `title`, a `text`, a `command` for the server if one helps, and `hidden`, which is `true` if somebody has hidden it on the [dashboard](server.md#the-dashboard). A hidden one does not count for `status` and the exit code. `agent-stopped`, `notify-failed`, `notify-stopped`, `backup-damaged`, `kernel-guard` and `network-rules` cannot be hidden |
 | `unknown` | `what` could not be found out about which `site`, the `reason`, and `keys`: the problems that there could be without anybody knowing. If one of them was there before and is not among the `problems` now, that does not mean that it is gone |
 | `skipped` | The same for what was not looked at because the answer would say nothing right now, such as whether the programs of a site run while its settings are being changed, or while the site is turned off. That is no trouble, so it does not count for `status` and the exit code. A program that remembers problems from one answer to the next has to look at these `keys` as well before it takes one for gone. The backups of a single site need care: here the `site` says which one it is, but among the `problems` it is one of the `names` of `backup-failed` |
 | `server` | The version and the address of the panel, load, memory, disks, services, updates, backups, versions and recommendations. It is `null` if you ask about a site |
@@ -131,11 +131,11 @@ echo "Something needs attention, see the dashboard"
 exit 1
 ```
 
-If `ssh` does not reach the server, that is unknown as well.
+If `ssh` does not reach the server, that is unknown as well. A problem that is hidden on the dashboard brings no alarm by itself, but if there is another one, a hidden `danger` makes it critical here.
 
 ## Keys of problems
 
-The title of a problem can change with a new version of the panel. Its key does not. Its `text` depends on the state: with `disk-full` it can name the site that has grown the most, and with `nginx-config` whether the sites go on until nginx next starts, or nginx has stopped already and nobody reaches them.
+The title of a problem can change with a new version of the panel. Its key does not. Its `text` depends on the state: with `disk-full` it can name the site that has grown the most (from 99 % on, `names` has "/ is full" next to the path), and with `nginx-config` whether the sites go on until nginx next starts, or nginx has stopped already and nobody reaches them.
 
 | Key | What it means |
 |---|---|
@@ -143,17 +143,21 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `agent-stopped` | The agent, which manages the server, does not run or does not answer |
 | `nginx-config` | Nginx cannot start again with its present files |
 | `service-down` | A service does not run, or does not come to the end of its start |
-| `service-off` | Somebody has turned a service off, now or from the next restart of the server on |
+| `service-off` | A service does not run, because somebody has turned it off |
+| `service-disabled` | A service runs, but does not start again with the server |
 | `service-missing` | A service is not installed |
 | `service-replaced` | Another package has taken the place of cron |
 | `service-old-program` | A service still runs the program from before an update |
-| `network-rules` | The rules for what sites reach in the network are missing or out of date, a site could start without them, or sites did not start with the server because of them |
+| `network-rules` | The rules for what sites reach in the network are missing or out of date, or it is not known whether all sites wait for them |
+| `network-idle` | Sites do not start because of the rules for the network |
+| `network-waited` | Sites did not start with the server because of the rules for the network |
 | `disk-full` | A disk is almost full |
 | `reboot-needed` | The server has to be restarted for an update |
 | `clock` | Nothing sets the clock of the server |
 | `kernel-guard` | The kernel does not keep sites from opening ports or unusual kinds of sockets, or from the sockets of each other, the module for one of these kinds is still loaded, a site hears what the server starts, sites ran without all this since the server has started, or an account of a person is kept from what only sites should be |
 | `ssh-exceptions` | SSH makes exceptions for some connections |
 | `ssh-old-config` | The SSH server has not read its files since somebody has changed them |
+| `ssh-other-port` | The same, and these files have another port than the one at which it listens, or nobody can tell |
 | `ssh-config` | The SSH server cannot read its configuration |
 | `ssh-down` | No SSH server runs |
 | `ssh-sites` | Nobody gets into sites over SSH, because it is not certain that the SSH server keeps them apart |
@@ -200,7 +204,9 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `updates-failed` | The last installation of updates did not succeed |
 | `packages-broken` | Packages are only half installed, or do not go together |
 | `packages-stuck` | A script of a package has been running for a long time |
-| `repository` | A repository was changed, cannot be read, or its key ends |
+| `repository` | The list of a repository cannot be read, or its key cannot be renewed |
+| `repository-changed` | A repository was changed on the server |
+| `repository-key` | The key of a repository ends |
 | `updates-not-seen` | The server has not looked for updates for days |
 
 One key can come several times, for example for each site whose certificate ends.

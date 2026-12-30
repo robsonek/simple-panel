@@ -24,6 +24,7 @@ type bar struct {
 
 	Many     *sameTrouble // in place of all but the title, if it is about several sites
 	OnServer bool         // the page Server is about it
+	Hide     string       // on the dashboard, see warning.Hide
 }
 
 // inShort is what a bar says in place of a text that is too long for one line, or nil.

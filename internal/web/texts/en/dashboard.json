@@ -6,6 +6,9 @@
   "more_bars": {"one": "And {n} more: {titles}.", "other": "And {n} more: {titles}."},
   "can_wait": "Can wait",
   "show_each": "Show each of them",
+  "hidden": "Hidden: {count}",
+  "ask_hide": "This hides the warning: {title}.",
+  "ask_hide_until": "You get no mail about it until it is over and comes back, or gets worse. What is wrong stays as it is.",
 
   "firewall_differs": "The firewall is not as in the panel",
   "firewall_differs_text": "The last change of its rules failed or was interrupted, or the server does not have all of your ports.",

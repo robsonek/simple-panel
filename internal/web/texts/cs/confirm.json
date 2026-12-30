@@ -37,6 +37,7 @@
   "do_delete_the_program": "Smazat program",
   "do_delete_the_site": "Smazat web",
   "do_enable_the_cron_job": "Zapnout úlohu cronu",
+  "do_hide_the_warning": "Skrýt varování",
   "do_open_the_port": "Otevřít port",
   "do_remove_php": "Odebrat PHP",
   "do_remove_redis": "Odebrat Redis",

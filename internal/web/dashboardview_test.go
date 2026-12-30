@@ -435,13 +435,14 @@ func TestTheSitesAtAGlance(t *testing.T) {
 		}, "Sites 1 with a problem 2 active Show"},
 		"no answer about backups":  {func(p *serverPanel, _ []store.Site) { p.silent[api.OpBackupList] = true }, "Sites 3 not checked Show"},
 		"nobody knows who gets in": {func(p *serverPanel, _ []store.Site) { p.status.SSH.ShutOutUnknown = true }, "Sites 3 not checked Show"},
-		"rules for the network": {func(p *serverPanel, sites []store.Site) {
+		"one that does not start": {func(p *serverPanel, sites []store.Site) {
 			p.status.NetworkProblem, p.status.NetworkInPlace, p.status.NetworkIdle = "x", true, sites[1].Spec.Domain.String()
-		}, "Sites 3 to look at Show"},
-		"no answer":        {func(p *serverPanel, _ []store.Site) { p.silent[api.OpServiceList] = true }, "Sites 3 not checked Show"},
-		"another answer":   {func(p *serverPanel, _ []store.Site) { p.silent[api.OpNginxCheck] = true }, three},
-		"a strange answer": {func(p *serverPanel, _ []store.Site) { p.services.Services[4].State = "something new" }, "Sites 1 not checked 2 active Show"},
-		"busy":             {func(p *serverPanel, sites []store.Site) { p.broken[sites[0].Spec.Domain.String()] = api.SiteBusy }, "Sites 1 being changed 2 active Show"},
+		}, "Sites 1 to look at 2 active Show"},
+		"no rules for the network": {func(p *serverPanel, _ []store.Site) { p.status.NetworkProblem = "x" }, "Sites 3 to look at Show"},
+		"no answer":                {func(p *serverPanel, _ []store.Site) { p.silent[api.OpServiceList] = true }, "Sites 3 not checked Show"},
+		"another answer":           {func(p *serverPanel, _ []store.Site) { p.silent[api.OpNginxCheck] = true }, three},
+		"a strange answer":         {func(p *serverPanel, _ []store.Site) { p.services.Services[4].State = "something new" }, "Sites 1 not checked 2 active Show"},
+		"busy":                     {func(p *serverPanel, sites []store.Site) { p.broken[sites[0].Spec.Domain.String()] = api.SiteBusy }, "Sites 1 being changed 2 active Show"},
 	} {
 		p, sites := sitesWith(t, 3)
 		tt.change(p, sites)

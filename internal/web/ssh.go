@@ -44,7 +44,7 @@ func sshWarnings(ssh api.SSHStatus) (warnings []warning) {
 	stale := texts.Of("warnings.ssh_stale")
 	switch {
 	case ssh.Stale && ssh.OtherPort:
-		add("ssh-old-config", "warning", stale,
+		add("ssh-other-port", "warning", stale,
 			texts.Of("warnings.ssh_other_port"), "sudo simple-panel setup")
 	case ssh.Stale:
 		add("ssh-old-config", "warning", stale,
