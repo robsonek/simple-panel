@@ -194,7 +194,7 @@ func TestAnUpgradeWritesTheFilesOfTheServerAgain(t *testing.T) {
 		want[path] = s.read(path)
 	}
 	own := map[string]string{ // the places for settings of somebody else
-		customDir + "/own.conf": "log_format own '$host';\n", customDir + "/a.test/own.conf": "# own\n", "/etc/mysql/mariadb.conf.d/99-own.cnf": "[mariadb]\n",
+		customDir + "/all/own.conf": "log_format own '$host';\n", customDir + "/a.test/own.conf": "# own\n", "/etc/mysql/mariadb.conf.d/99-own.cnf": "[mariadb]\n",
 		"/etc/fail2ban/jail.local": "[sshd]\n", "/etc/sysctl.d/99-own.conf": "vm.swappiness = 10\n", "/etc/systemd/system/nginx.service.d/own.conf": "[Service]\n", "/etc/cron.d/own": "# own\n",
 	}
 	for path, content := range own {

@@ -868,12 +868,25 @@ func (w *walk) pick() step {
 		}
 		had := w.snaps[snap.ID].clone()
 		files, databases := o.Files || !o.Databases, o.Databases || !o.Files
-		withoutRedis := false // which the restore says, if it cannot see to the packages
+		withoutRedis, again := false, false // which the restore says, if it cannot see to the packages or something of them fails
 		says := func(line string) {
 			withoutRedis = withoutRedis || strings.Contains(line, "the site is restored without its Redis")
+			again = again || strings.Contains(line, "its Redis is not as it was") && strings.Contains(line, "Save it again on the tab Redis")
+		}
+		restore := func() error {
+			if err := w.s.Restore(ctx, o, says); err != nil || !again {
+				return err
+			}
+			w.lost["the Redis of a restored site, until somebody has saved it again"]++
+			req := api.RedisApply{Site: d, User: ident.DeriveSiteUser(d), Remove: []ident.RedisName{}}
+			for _, one := range slices.Sorted(maps.Keys(had.redis)) {
+				req.Instances = append(req.Instances, had.redis[one].RedisInstance)
+			}
+			_, err := w.s.applyRedis(ctx, req, quiet)
+			return err
 		}
 		return step{fmt.Sprintf("restore from %s (files %v, databases %v, no backup %v; it has %q %v)", strings.TrimLeft(snap.ID, "0"), files, databases, o.WithoutBackup, had.index, had.dbs), name,
-			func() error { return w.s.Restore(ctx, o, says) }, func(sites map[string]*siteModel) {
+			restore, func(sites map[string]*siteModel) {
 				site := sites[name]
 				if site == nil {
 					sites[name] = had.clone()
@@ -1344,6 +1357,13 @@ func (w *walk) mixing(st step, before map[string]*siteModel) {
 	}
 	err := st.do()
 	main.before = nil
+	saved := ""
+	if err != nil && strings.HasPrefix(st.name, "redis ") && strings.Contains(err.Error(), "Save it again") {
+		// The other one has started an instance again that had just written its data in the other way. That one stays as
+		// it was, and what was to go is gone. Saving it again, as it says, does the rest.
+		saved = fmt.Sprintf(" (saved again after %q)", err)
+		err = w.again(st)
+	}
 	if strings.HasPrefix(st.name, "upgrade") || strings.HasPrefix(other.name, "upgrade") { // the agent looks again until all is done
 		for range 3 {
 			if w.s.RenewFiles(w.t.Context()) {
@@ -1376,7 +1396,7 @@ func (w *walk) mixing(st step, before map[string]*siteModel) {
 		w.look()
 		return
 	}
-	w.say("%s %s: %v\n    and in the middle of it, before %.150q\n    %s %s: %v", st.site, st.name, err, line, other.site, other.name, otherErr)
+	w.say("%s %s: %v%s\n    and in the middle of it, before %.150q\n    %s %s: %v", st.site, st.name, err, saved, line, other.site, other.name, otherErr)
 	key := func(st step, err error) string {
 		result := "done"
 		if err != nil {
@@ -1387,29 +1407,39 @@ func (w *walk) mixing(st step, before map[string]*siteModel) {
 	w.mixed[key(st, err)+" / "+key(other, otherErr)]++
 	first, second := cloneAll(before), cloneAll(before)
 	middle, after := cloneAll(before), cloneAll(before)
-	if otherErr == nil {
+	can := func(st step, sites map[string]*siteModel) bool {
+		return sites[st.site] != nil || st.site == "everything" || st.name == "apply" || st.either
+	}
+	onlySecond := otherErr == nil && !can(other, before) // the site is there only since this step
+	if otherErr == nil && !onlySecond {
 		other.effect(first)
 		other.effect(middle)
 	}
 	if err == nil {
-		if first[st.site] != nil || st.name == "apply" || st.either {
+		if can(st, first) {
 			st.effect(first)
 		}
 		st.effect(second)
 		st.effect(after)
 	}
-	if otherErr == nil && (second[other.site] != nil || other.name == "apply" || other.either) {
+	if otherErr == nil && can(other, second) {
 		other.effect(second)
 	}
 	w.learn(before, middle, after)
-	problems := w.problems(first)
-	if len(problems) == 0 {
-		w.sites = first
-		return
+	orders := []map[string]*siteModel{first, second}
+	if onlySecond {
+		orders = orders[1:]
 	}
-	if len(w.problems(second)) == 0 {
-		w.sites = second
-		return
+	var problems []string
+	for _, sites := range orders {
+		found := w.problems(sites)
+		if len(found) == 0 {
+			w.sites = sites
+			return
+		}
+		if problems == nil {
+			problems = found
+		}
 	}
 	for _, problem := range problems {
 		w.wrong("%s", problem)
@@ -1437,6 +1467,12 @@ func (w *walk) failing(st step, before map[string]*siteModel) {
 		}
 		if err := w.s.finishRestores(w.t.Context()); err != nil { // the agent does that all the time
 			w.wrong("the restores cannot be finished: %v", err)
+		}
+		if st.name == "apply" && err == nil && strings.Contains(line, " sp-redis-") {
+			// The site is applied, with a warning about its Redis, and the page shows it until the agent looks again.
+			if !w.s.RenewFiles(w.t.Context()) {
+				w.wrong("the Redis of %s is not repaired: %+v", st.site, w.s.renewal)
+			}
 		}
 		w.learn(before)
 		w.look()

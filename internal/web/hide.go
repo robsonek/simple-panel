@@ -34,6 +34,9 @@ func (w warning) problem() status.Problem {
 
 // entries are those that a warning has in the table, one for each name that a mail tells apart.
 func (w warning) entries() (all []store.HiddenProblem) {
+	if w.Key == "backup-failed" && w.Site != "" { // in the report about one site, which says it of each place. The dashboard says it of the site
+		return []store.HiddenProblem{{Key: w.Key, Name: w.Site, Level: w.Kind}}
+	}
 	for _, name := range notify.NamesOf(w.problem()) {
 		all = append(all, store.HiddenProblem{Key: w.Key, Site: w.Site, Name: name, Level: w.Kind})
 	}

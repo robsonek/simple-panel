@@ -829,7 +829,8 @@ var baseDirs = []struct {
 	{siteLogDir, 0o711},
 	{nginxLogDir, 0o700},
 	{filepath.Dir(nginxDropIn), 0o755},
-	{customDir, 0o755}, // for the owner
+	{customDir, 0o755}, // for the owner, with a directory for each site, and one for all, whose name can be no domain
+	{customDir + "/all", 0o755},
 }
 
 func (a *Agent) ensureBaseDirs() error {
