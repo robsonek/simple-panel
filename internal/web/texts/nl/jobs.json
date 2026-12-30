@@ -1,0 +1,12 @@
+{
+  "title": "Bewerkingen",
+  "caption": "Recente bewerkingen, de nieuwste eerst",
+  "job": "Bewerking",
+  "status": "Status",
+  "started_by": "Gestart door",
+  "added": "Toegevoegd",
+  "panel": "paneel",
+  "no_agent": "Het paneel kan zijn agent niet bereiken, de service die de wijzigingen op deze server uitvoert, dus er begint geen bewerking. Duurt dit langer dan een minuut, kijk dan naar de service op de server:",
+  "only_the_last": {"one": "Alleen de laatste bewerking wordt getoond.", "other": "Alleen de laatste {n} bewerkingen worden getoond."},
+  "none": "**Nog geen bewerkingen.** Elke wijziging van deze server wordt als bewerking uitgevoerd en staat hier."
+}
