@@ -175,11 +175,9 @@ func (p *serverPanel) otherWords(r status.Report, problem status.Problem) (title
 	has := func(key string) bool {
 		return slices.ContainsFunc(r.Problems, func(other status.Problem) bool { return other.Key == key })
 	}
-	place := map[string]string{"local": "On this server", "remote": "Remote"}[strings.Join(problem.Names[:min(len(problem.Names), 1)], "")]
 	if problem.Level != status.Danger {
 		return title, text
 	}
-	_, reason, _ := strings.Cut(text, ": ")
 	switch problem.Key {
 	case "service-down":
 		php := slices.DeleteFunc(slices.Clone(r.Problems), func(other status.Problem) bool { return other.Key != "service-down" || other.Site == "" })
@@ -194,23 +192,12 @@ func (p *serverPanel) otherWords(r status.Report, problem status.Problem) (title
 		} else if len(p.updates.Pending) > 0 {
 			text = problem.Text
 		}
-	case "backup-old":
-		if title = place + ": no recent backup"; !strings.Contains(text, "is more than") {
-			title = place + ": no complete backup"
-		}
-		text = reason
-	case "backup-damaged":
-		title, text = place+": backups may be damaged", reason
-	case "backup-failed":
-		if place != "" {
-			title, text = place+": the last backup did not succeed", capital(reason)
-		}
 	}
 	return title, text
 }
 
 // notesOnly are what the dashboard has besides the problems of a report.
-var notesOnly = []string{"danger The firewall is not as in the panel", "warning Something about the backups is not as usual"}
+var notesOnly = []string{"danger The firewall is not as in the panel"}
 
 // wantSameReport compares what the command says with the dashboard: the same problems with the same words, and no
 // silence about what is not known.
@@ -734,7 +721,7 @@ func TestTheUserOfASiteLearnsNothingAboutOthers(t *testing.T) {
 	p.state.Drift = append(slices.Clone(mine), p.state.OfServer...)
 	p.programs[0].State, p.programs[0].LastEnd = api.ProgramBroken, &api.ProgramEnd{At: p.time, ExitCode: 1}
 	p.redis[0].State, p.redis[0].Problem = api.ServiceFailed, "It does not run. To see why, run on the server: sudo journalctl -u sp-redis-"+user+"-main.service"
-	p.place.Error, p.place.Note = leak, leak
+	p.place.Error = leak
 	p.cron.Problem, p.cron.Jobs[0].Problem = leak, leak
 	p.cron.Jobs[0].Last.ExitCode, p.cron.Jobs[0].Last.Error = 1, "fork: no"
 	for i := range p.backups.Places {

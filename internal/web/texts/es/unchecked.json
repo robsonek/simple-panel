@@ -1,5 +1,6 @@
 {
   "in_agent_log": "El motivo está en el registro del agente.",
+  "log_or_clock": "El motivo está en el registro del agente, salvo que el reloj del servidor marque o haya marcado mal la hora.",
   "late": "El servidor no respondió a tiempo.",
   "not_told": "El agente no lo dijo.",
   "disks": "los discos",
@@ -13,7 +14,6 @@
   "disks_not_since": "El agente no ha mirado los discos desde el {time}.",
   "disk_was_silent": "No respondió la última vez que el agente miró, o es nuevo. El agente vuelve a mirar en menos de diez minutos.",
   "load_and_memory": "la carga, la memoria y si hay que reiniciar el servidor",
-  "since_when": "desde cuándo está en marcha el servidor",
   "services": "los servicios",
   "service": "cómo funciona {service}",
   "service_strange": "El agente da una respuesta que el panel no conoce.",

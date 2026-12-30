@@ -1,5 +1,6 @@
 {
   "in_agent_log": "Powód jest w logu agenta.",
+  "log_or_clock": "Powód jest w logu agenta, chyba że zegar serwera źle wskazuje lub źle wskazywał czas.",
   "late": "Serwer nie odpowiedział na czas.",
   "not_told": "Agent tego nie podał.",
 
@@ -14,7 +15,6 @@
   "disks_not_since": "Agent nie sprawdzał dysków od {time}.",
   "disk_was_silent": "Dysk nie odpowiedział, gdy agent sprawdzał go ostatnio, albo jest nowy. Agent sprawdzi ponownie w ciągu dziesięciu minut.",
   "load_and_memory": "obciążenie, pamięć i to, czy serwer wymaga ponownego uruchomienia",
-  "since_when": "od kiedy działa serwer",
   "services": "usługi",
   "service": "jak działa usługa {service}",
   "service_strange": "Agent podaje odpowiedź, której panel nie zna.",

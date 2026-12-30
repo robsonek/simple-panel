@@ -18,7 +18,7 @@ import (
 var notOfASite = []string{
 	"panel-stopped", "agent-stopped", "nginx-config", "service-replaced", "network-rules", "disk-full", "disk-growing", "reboot-needed", "clock", "kernel-guard",
 	"ssh-exceptions", "ssh-old-config", "ssh-config", "ssh-down", "firewall-off", "firewall-open",
-	"backup-none", "backup-unscheduled", "backup-damaged", "backup-not-expiring", "backup-no-remote",
+	"backup-none", "backup-unscheduled", "backup-old", "backup-damaged", "backup-not-expiring", "backup-no-remote",
 	"files-outdated", "files-changed", "files-attention", "email-pending", "notify-failed", "notify-stopped",
 	"updates-unknown", "updates-off", "updates-overdue", "updates-held", "updates-failed", "updates-not-seen", "packages-broken", "packages-stuck", "repository",
 }
@@ -44,17 +44,7 @@ func causes() map[string]func(p *fullSitePanel) {
 		"service-old-program": func(p *fullSitePanel) {
 			p.services.Services[4].OldSince, p.services.Services[4].OldReason = p.time, "x"
 		},
-		// A whole place that has failed for days has the sites among its names.
-		"backup-old": func(p *fullSitePanel) {
-			p.place.Error = "x"
-			for i := range p.backups.Places {
-				p.backups.Places[i].Own = &api.PlaceItself{LastSuccess: p.time.Add(-100 * time.Hour), Error: "x", Whole: true}
-			}
-		},
-		"backup-failed": func(p *fullSitePanel) { p.place.Error = "x" },
-		"backup-lacks": func(p *fullSitePanel) {
-			p.place.Error, p.place.Lacks, p.place.LastSaved = "x", []string{"shop"}, p.time.Add(-time.Hour)
-		},
+		"backup-failed":        func(p *fullSitePanel) { p.place.Error = "x" },
 		"certificate-missing":  func(p *fullSitePanel) { p.certs.Certificates[1].NotAfter = time.Time{} },
 		"certificate-expired":  certificate(-time.Hour),
 		"certificate-ends":     certificate(time.Hour),
@@ -82,7 +72,7 @@ func causes() map[string]func(p *fullSitePanel) {
 		"program-paused":  program(api.ProgramPaused),
 		"program-differs": func(p *fullSitePanel) { p.programs = nil },
 		"": func(p *fullSitePanel) { // the dashboard has one warning about both
-			p.place.Error, p.place.Lacks, p.place.LastSaved = "x", []string{"shop"}, p.time.Add(-100*time.Hour)
+			p.place.Error, p.place.LastSaved = "x", p.time.Add(-100*time.Hour)
 			p.place.LastSuccess = p.time.Add(-100 * time.Hour)
 		},
 	}

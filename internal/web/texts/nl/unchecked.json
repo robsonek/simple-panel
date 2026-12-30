@@ -1,5 +1,6 @@
 {
   "in_agent_log": "De reden staat in het log van de agent.",
+  "log_or_clock": "De reden staat in het log van de agent, tenzij de klok van de server verkeerd loopt of liep.",
   "late": "De server heeft niet op tijd geantwoord.",
   "not_told": "De agent heeft het niet gemeld.",
   "disks": "de schijven",
@@ -13,7 +14,6 @@
   "disks_not_since": "De agent heeft sinds {time} niet naar de schijven gekeken.",
   "disk_was_silent": "De schijf gaf geen antwoord toen de agent voor het laatst keek, of is nieuw. De agent kijkt binnen tien minuten opnieuw.",
   "load_and_memory": "de belasting, het geheugen, en of de server moet worden herstart",
-  "since_when": "sinds wanneer de server draait",
   "services": "de services",
   "service": "hoe {service} draait",
   "service_strange": "De agent geeft een antwoord dat het paneel niet kent.",

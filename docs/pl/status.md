@@ -10,7 +10,7 @@ Wykonaj na serwerze:
 sudo simple-panel status
 ```
 
-Na początku jest wszystko, przed czym ostrzega **Pulpit**, i to, czego nie udało się ustalić. To, dla czego nie warto nikogo budzić, jest tylko na pulpicie: że z kopiami zapasowymi coś jest inaczej niż zwykle, choć żadna nie skończyła się błędem (na przykład spóźnia się ich sprawdzenie), że nie udała się zmiana zapory i że reguła zapory zamyka port potrzebny samemu serwerowi. Niżej są dane serwera i po jednym wierszu na każdą witrynę.
+Na początku jest wszystko, przed czym ostrzega **Pulpit**, i to, czego nie udało się ustalić. To, dla czego nie warto nikogo budzić, jest tylko na pulpicie: że nie udała się zmiana zapory i że reguła zapory zamyka port potrzebny samemu serwerowi. Niżej są dane serwera i po jednym wierszu na każdą witrynę.
 
 Aby dowiedzieć się więcej o jednej witrynie, dopisz jej domenę. Raport wymienia wtedy także zadania crona i kopie zapasowe tej witryny, które się nie udały, oraz to, co na serwerze jest inne, niż zostawił panel:
 
@@ -50,7 +50,7 @@ Jeśli coś w Twojej witrynie nie może połączyć się z jakąś usługą, ten
 
 W pierwszych minutach po starcie serwera kod może wynosić 2, bo nie wiadomo jeszcze, czy zegar jest ustawiony albo jakie aktualizacje czekają, lub dlatego, że panel wciąż sprawdza swoje pliki. Tak samo jest przy aktualizacji panelu i wtedy, gdy agent kończy pracę przed ponownym uruchomieniem. Niech więc system monitoringu zgłasza kod 2 dopiero wtedy, gdy utrzymuje się on na przykład przez dziesięć minut.
 
-Nieudane zadanie crona witryny nie jest problemem serwera, tak samo jak na pulpicie. Polecenie z domeną tej witryny kończy się wtedy kodem 1. Nieudana kopia zapasowa pojedynczej witryny jest problemem w obu przypadkach. W raporcie o serwerze `names` w `backup-failed` i `backup-old` zawiera miejsce, czyli `local` albo `remote`, lub witryny. Jeśli jest wśród nich miejsce, problem dotyczy tego miejsca: witryn wymienionych obok nie udało się tam zapisać, a w drugim miejscu mogą mieć dobrą kopię. Poziom `danger` dotyczy miejsca oraz witryn, które nie mają aktualnej kopii w żadnym miejscu. `last_success` i `failed` miejsca nie uwzględniają pojedynczych witryn. Każda witryna ma własne, a jej `last_success` liczy też kopię, w której brakuje tylko bazy danych utraconej przez MariaDB.
+Nieudane zadanie crona witryny nie jest problemem serwera, tak samo jak na pulpicie. Polecenie z domeną tej witryny kończy się wtedy kodem 1. Nieudana kopia zapasowa pojedynczej witryny jest problemem w obu przypadkach. W raporcie o serwerze `names` w `backup-failed` zawiera miejsce, czyli `local` albo `remote`, lub witryny. Jeśli jest wśród nich miejsce, problem dotyczy tego miejsca: witryn wymienionych obok nie udało się tam zapisać, a w drugim miejscu mogą mieć dobrą kopię. Poziom `danger` dotyczy miejsca oraz witryn, które nie mają aktualnej kopii w żadnym miejscu. `last_success` i `failed` miejsca nie uwzględniają pojedynczych witryn. Każda witryna ma własne, a jej `last_success` liczy też kopię, która ma wszystko, co dało się zapisać, na przykład bez bazy danych utraconej przez MariaDB.
 
 To, co tylko trwa, też nie jest powodem do alarmu, na przykład kopia, która powstaje długo, aktualizacja, która zatrzymuje usługę na kilka minut, albo witryna, która jest właśnie zmieniana: kod pozostaje 0, jeśli nie ma innych problemów. To, o czym w tym czasie nic nie da się powiedzieć, jest tylko w [JSON-ie](#for-other-programs), w polu `skipped`.
 
@@ -70,7 +70,7 @@ sudo simple-panel status --json
 | `status` | `ok`, `attention` albo `unknown`, odpowiednio dla kodów wyjścia 0, 1 i 2 |
 | `problems` | To, co wymaga uwagi: stały `key` z [listy poniżej](#keys-of-problems), poziom `level`, czyli `danger` (niebezpieczeństwo) albo `warning` (ostrzeżenie), witryna `site` albo pusty tekst, `names`, czyli czego to dotyczy, na przykład programu, dysku albo wierszy pliku, tytuł `title`, tekst `text` i polecenie `command` do wykonania na serwerze, jeśli jakieś pomaga |
 | `unknown` | Czego (`what`) nie udało się ustalić i o której witrynie (`site`), powód `reason` oraz `keys`: problemy, które mogą istnieć, choć nikt o nich nie wie. Jeśli któryś z nich był tam wcześniej, a teraz nie ma go w `problems`, to nie znaczy, że zniknął |
-| `skipped` | To samo dla rzeczy, których nie sprawdzono, bo odpowiedź nic by teraz nie mówiła, na przykład czy działają programy witryny, gdy jej ustawienia są właśnie zmieniane albo witryna jest wyłączona. To żaden kłopot, więc nie wpływa na `status` ani na kod wyjścia. Program, który pamięta problemy z poprzedniej odpowiedzi, musi sprawdzić także te `keys`, zanim uzna któryś za rozwiązany. Uważaj na kopie zapasowe pojedynczej witryny: tutaj podaje ją `site`, a w `problems` jest ona jedną z `names` problemu `backup-failed` albo `backup-lacks` |
+| `skipped` | To samo dla rzeczy, których nie sprawdzono, bo odpowiedź nic by teraz nie mówiła, na przykład czy działają programy witryny, gdy jej ustawienia są właśnie zmieniane albo witryna jest wyłączona. To żaden kłopot, więc nie wpływa na `status` ani na kod wyjścia. Program, który pamięta problemy z poprzedniej odpowiedzi, musi sprawdzić także te `keys`, zanim uzna któryś za rozwiązany. Uważaj na kopie zapasowe pojedynczej witryny: tutaj podaje ją `site`, a w `problems` jest ona jedną z `names` problemu `backup-failed` |
 | `server` | Wersja i adres panelu, obciążenie, pamięć, dyski, usługi, aktualizacje, kopie zapasowe, wersje i zalecenia. Przy pytaniu o witrynę jest to `null` |
 | `sites` | Wszystkie witryny albo ta, o którą pytasz |
 
@@ -164,7 +164,6 @@ Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text
 | `backup-unscheduled` | Kopie zapasowe nie są zaplanowane |
 | `backup-old` | Ostatnia kopia zapasowa w którymś miejscu jest za stara albo nigdy żadnej nie było |
 | `backup-failed` | Ostatnia kopia zapasowa w którymś miejscu albo kopia pojedynczych witryn się nie udała |
-| `backup-lacks` | W kopiach zapasowych witryny brakuje bazy danych, którą utraciła MariaDB, a wszystko inne w nich jest |
 | `backup-damaged` | Ostatnie sprawdzenie któregoś miejsca wykryło problem |
 | `backup-not-expiring` | W którymś miejscu nie są usuwane stare kopie zapasowe |
 | `backup-no-remote` | Kopie zapasowe są tylko na tym serwerze |

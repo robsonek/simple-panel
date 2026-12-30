@@ -1888,7 +1888,7 @@ func TestTheOnlySiteOfAPlace(t *testing.T) {
 		"no room":        {&noSpace{path: "/var"}, true},
 		"no room within": {fmt.Errorf("x: %w", &noSpace{path: "/var"}), true},
 	} {
-		run := &placeRun{sites: []string{"a.test"}}
+		run := &placeRun{sites: 1}
 		run.missed(domain(t, "a.test"), tt.err)
 		now := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
 		if got := run.result("a.test: x", time.Time{}, now); got.Whole != tt.whole || (got.Error != "") != tt.whole || got.LastSuccess.Equal(now) == tt.whole {
@@ -1982,7 +1982,7 @@ func TestASafetyBackupDoesNotHideALostDatabase(t *testing.T) {
 		if len(place.Failing) != 1 {
 			t.Fatalf("%s: the warning is gone: %+v", reason, place)
 		}
-		if of := place.Failing[0]; !slices.Equal(of.Lacks, []string{"shop"}) || of.Error == "" || !of.LastSuccess.Equal(good) || !of.LastSaved.Equal(clock) {
+		if of := place.Failing[0]; !strings.Contains(of.Error, "the database shop any more") || !of.LastSuccess.Equal(good) || !of.LastSaved.Equal(clock) {
 			t.Errorf("%s: %+v", reason, of)
 		}
 		if got := s.aboutToBeDeleted(domain(t, "a.test"), clock); got != (reason == api.BackupBeforeDeletion) {
@@ -2099,11 +2099,22 @@ func TestABackupWithoutALostDatabase(t *testing.T) {
 	if place.Own == nil || place.Own.Whole || place.Own.Error != "" || len(place.Failing) != 2 {
 		t.Fatalf("all sites have lost one, and the place is %+v, %+v", place.Own, place.Failing)
 	}
-	if of := place.Failing[0]; !of.LastSuccess.Equal(good) || !of.LastSaved.Equal(clock) || !slices.Equal(of.Lacks, []string{"shop"}) || !of.OfRun {
+	if of := place.Failing[0]; !of.LastSuccess.Equal(good) || !of.LastSaved.Equal(clock) || !strings.Contains(of.Error, "the database shop any more") {
 		t.Errorf("%+v", of)
 	}
-	if one := s.backups(t, "a.test").Places[0].Site; one == nil || !one.LastSaved.Equal(clock) || len(one.Lacks) != 1 {
+	if one := s.backups(t, "a.test").Places[0].Site; one == nil || !one.LastSaved.Equal(clock) || one.Error == "" {
 		t.Errorf("asked for alone: %+v", one)
+	}
+}
+
+// A backup that lacks files is as incomplete as one without a database, and says both.
+func TestWhatABackupLacks(t *testing.T) {
+	if err := incomplete(nil, 0); err != nil {
+		t.Errorf("a whole one: %v", err)
+	}
+	both := incomplete([]string{"shop"}, 2)
+	if _, ok := errors.AsType[*incompleteError](both); !ok || !strings.Contains(both.Error(), "the database shop any more") || !strings.HasSuffix(both.Error(), "for any program to open: 2") {
+		t.Errorf("%v", both)
 	}
 }
 
@@ -2135,7 +2146,7 @@ func TestAnotherSiteOfTheSameNameHasNoFailures(t *testing.T) {
 	if err := s.recordSiteBackup(repos[0], b, siteOutcome{err: errors.New("no")}, quiet); err == nil {
 		t.Fatal("no error")
 	}
-	if got := of(); got == nil || got.Error != "no" || !got.LastSuccess.IsZero() || got.OfRun {
+	if got := of(); got == nil || got.Error != "no" || !got.LastSuccess.IsZero() {
 		t.Errorf("%+v", got)
 	}
 	// One without a UID is about the site that is there.
@@ -2163,7 +2174,7 @@ func TestASiteThatIsBeingCreatedIsNoFailure(t *testing.T) {
 // What cannot be noted for a site is said for the place, and by the job.
 func TestWhatCannotBeNotedIsSaid(t *testing.T) {
 	for name, fails := range map[string]error{"a backup that is there": nil, "one that has failed": errors.New("the table orders cannot be read")} {
-		run := &placeRun{sites: []string{"a.test", "b.test"}}
+		run := &placeRun{sites: 2}
 		run.missed(domain(t, "a.test"), &unrecorded{fails, errors.New("no room for the state")})
 		got := run.result("x", time.Time{}, time.Now())
 		if got.Whole || !strings.Contains(got.Error, "a.test: ") || !strings.Contains(got.Error, "no room for the state") || fails != nil && !strings.Contains(got.Error, "the table orders") {
@@ -2270,11 +2281,11 @@ func TestTheTimesOfOneRunAreTheSame(t *testing.T) {
 	if place.LastRun.IsZero() || !place.LastSuccess.Equal(place.LastRun) || place.Own == nil || !place.Own.LastSuccess.Equal(place.LastRun) {
 		t.Errorf("the place: %+v, itself %+v", place, place.Own)
 	}
-	if place.Since.IsZero() || !place.Since.Before(place.LastBegan) || !place.LastBegan.Before(place.LastRun) {
-		t.Errorf("since %v, began %v, ended %v", place.Since, place.LastBegan, place.LastRun)
+	if place.Since.IsZero() || !place.Since.Before(place.LastRun) {
+		t.Errorf("since %v, ended %v", place.Since, place.LastRun)
 	}
 	for _, one := range place.Sites {
-		if !one.LastSaved.Equal(one.LastSuccess) || one.LastSuccess.Before(place.LastBegan) || one.LastSuccess.After(place.LastRun) {
+		if !one.LastSaved.Equal(one.LastSuccess) || one.LastSuccess.After(place.LastRun) {
 			t.Errorf("%+v", one)
 		}
 	}
@@ -2303,35 +2314,35 @@ func TestARunOfWhichNobodyKnowsWhetherItGoesOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	list := s.backups(t, "a.test")
-	if at := list.Places[0]; !at.CutOff.IsZero() || !at.CutOffUnknown || len(list.Snapshots) == 0 {
+	if at := list.Places[0]; at.Error != "" || !at.NotKnown || len(list.Snapshots) == 0 {
 		t.Errorf("%+v, with %d backups to restore", at, len(list.Snapshots))
 	}
 }
 
-// The panel gets to know that the last run was cut off, but not while one goes on, and which sites the last whole run left out.
-func TestWhatARunHasNotDoneIsKnown(t *testing.T) {
+// A run that was cut off has failed, but not while one goes on.
+func TestARunThatWasCutOffHasFailed(t *testing.T) {
 	s, _, _ := backupServer(t)
 	place := func() api.BackupPlace { return s.backups(t, "").Places[0] }
 	s.backUp(t)
-	if at := place(); at.LastBegan.IsZero() || at.LastBegan.After(at.LastRun) || !at.CutOff.IsZero() || len(at.Sites) == 0 || at.Sites[0].LastSuccess.Before(at.LastBegan) {
+	if at := place(); at.Error != "" || at.Own == nil || at.Own.Error != "" {
 		t.Errorf("a whole run: %+v", at)
 	}
 	before := place()
 	ctx, stop := context.WithCancel(t.Context())
-	during := time.Time{}
+	during := ""
 	err := s.RunBackups(ctx, func(string) {
 		if ctx.Err() == nil {
-			during = place().CutOff
+			during = place().Error
 			stop()
 		}
 	})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	if !during.IsZero() {
+	if during != "" {
 		t.Error("it is called cut off while it goes on")
 	}
-	if at := place(); at.CutOff.IsZero() || !at.LastRun.Equal(before.LastRun) || !at.LastBegan.Equal(before.LastBegan) {
+	if at := place(); !strings.Contains(at.Own.Error, "was cut off") || at.Error != at.Own.Error || !at.LastRun.Equal(before.LastRun) || !at.Own.LastSuccess.Equal(before.Own.LastSuccess) {
 		t.Errorf("a run that was cut off: %+v", at)
 	}
 	// It has ended between the question for the record and the one for the lock.
@@ -2343,26 +2354,13 @@ func TestWhatARunHasNotDoneIsKnown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if at := place(); !at.CutOff.IsZero() {
+	if at := place(); at.Error != "" {
 		t.Errorf("while one goes on: %+v", at)
 	}
 	release()
-
-	// Something else is at work with the site, which has a backup from a moment ago.
-	release, err = s.acquire(t.Context(), siteLock(domain(t, "a.test")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer release()
-	was := siteTurn
-	siteTurn = 10 * time.Millisecond
-	defer func() { siteTurn = was }()
-	later := s.now().Add(5 * time.Minute)
-	s.now = func() time.Time { return later }
 	s.backUp(t)
-	at := place()
-	if i := slices.IndexFunc(at.Sites, func(one api.BackupSite) bool { return one.Domain.String() == "a.test" }); !at.CutOff.IsZero() || i < 0 || at.Sites[i].Error != "" || !at.Sites[i].LastSuccess.Before(at.LastBegan) {
-		t.Errorf("a site that was left out: %+v", at)
+	if at := place(); at.Error != "" || at.Own.Error != "" {
+		t.Errorf("after the next one: %+v", at)
 	}
 }
 

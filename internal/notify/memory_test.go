@@ -1823,21 +1823,6 @@ func TestSitesMakeNoNewsOfAPlace(t *testing.T) {
 	}
 }
 
-// A site that fails and then has lost a database: another attempt ends the first one, and only the owner the second.
-func TestALostDatabaseIsNews(t *testing.T) {
-	failed, lacks := backup(status.Warning, "a.test"), problem("backup-lacks", status.Warning, "", "a.test")
-	w := newWalk(t)
-	w.quiet(6, with(failed))
-	w.wants("new: backup-failed a.test", with(failed))
-	w.quiet(3, with(lacks))
-	w.wants("gone: The last backup of a.test did not succeed; new: backup-lacks a.test", with(lacks))
-	// While nothing at all can be saved, nobody knows whether the database is back.
-	w.quiet(6, with(failed))
-	w.wants("new: backup-failed a.test; unknown: backup-lacks a.test", with(failed))
-	w.quiet(3, with())
-	w.wants("gone: The last backup of a.test did not succeed, The last backup of a.test lacked a database", with())
-}
-
 // The time that a site was well does not add up over a time in which only the place is known.
 func TestShortAbsencesDoNotAddUp(t *testing.T) {
 	a, down := with(backup(status.Warning, "a.test")), with(backup(status.Danger, "local", "a.test"))

@@ -697,7 +697,7 @@ func (s *server) backupsRow(r *http.Request, site store.Site, row *overviewRow) 
 	}
 	for _, place := range tab.Places {
 		line := overviewLine{statusLabel: place.statusLabel, Bad: howBadIs(place.Class, isComing), Of: []texts.Text{place.Title}}
-		if line.Says = place.Beside; line.Bad > isComing {
+		if line.Bad > isComing {
 			line.Says = place.Says
 		}
 		row.Lines = append(row.Lines, line)

@@ -1,5 +1,6 @@
 {
   "in_agent_log": "The reason is in the log of the agent.",
+  "log_or_clock": "The reason is in the log of the agent, unless the clock of the server is or was wrong.",
   "late": "The server did not answer in time.",
   "not_told": "The agent has not told.",
 
@@ -14,7 +15,6 @@
   "disks_not_since": "The agent has not looked at the disks since {time}.",
   "disk_was_silent": "It did not answer when the agent last looked, or it is new. The agent looks again within ten minutes.",
   "load_and_memory": "the load, the memory, and whether the server has to be restarted",
-  "since_when": "since when the server runs",
   "services": "the services",
   "service": "how {service} runs",
   "service_strange": "The agent gives an answer that the panel does not know.",

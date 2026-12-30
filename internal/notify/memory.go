@@ -252,7 +252,6 @@ func (t *thing) along() bool {
 // turnsInto are problems that take the place of another one. That is news, but not that the first one is gone.
 var turnsInto = map[string][]string{
 	"backup-failed":        {"backup-old"},
-	"backup-lacks":         {"backup-failed", "backup-old"},
 	"certificate-ends":     {"certificate-missing", "certificate-expired", "certificate-not-real"},
 	"certificate-expired":  {"certificate-missing", "certificate-not-real"},
 	"certificate-missing":  {"certificate-expired", "certificate-not-real"},
@@ -720,13 +719,10 @@ func (m *Memory) goneNow(r status.Report) (all []item) {
 		all[i].things = append(all[i].things, t)
 	}
 	for _, key := range slices.Sorted(maps.Keys(sites)) {
-		one, what := sites[key], "did not succeed"
-		if key == "backup-lacks" {
-			what = "lacked a database"
-		}
-		one.Entry = Entry{Title: "The last backup of " + one.things[0].Name + " " + what, Now: true, OfSites: true}
+		one := sites[key]
+		one.Entry = Entry{Title: "The last backup of " + one.things[0].Name + " did not succeed", Now: true, OfSites: true}
 		if n := len(one.things); n > 1 {
-			one.Title = fmt.Sprintf("The last backups of %d sites %s", n, what)
+			one.Title = fmt.Sprintf("The last backups of %d sites did not succeed", n)
 		}
 		all = append(all, *one)
 	}

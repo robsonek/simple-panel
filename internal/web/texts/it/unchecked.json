@@ -1,5 +1,6 @@
 {
   "in_agent_log": "Il motivo è nel log dell’agente.",
+  "log_or_clock": "Il motivo è nel log dell’agente, a meno che l’orologio del server sia o sia stato sbagliato.",
   "late": "Il server non ha risposto in tempo.",
   "not_told": "L’agente non l’ha comunicato.",
   "disks": "i dischi",
@@ -13,7 +14,6 @@
   "disks_not_since": "L’agente non controlla i dischi dal giorno {time}.",
   "disk_was_silent": "Non ha risposto all’ultimo controllo dell’agente, oppure è nuovo. L’agente controlla di nuovo entro dieci minuti.",
   "load_and_memory": "il carico, la memoria e se il server deve essere riavviato",
-  "since_when": "da quando il server è in funzione",
   "services": "i servizi",
   "service": "lo stato del servizio {service}",
   "service_strange": "L’agente dà una risposta che il pannello non conosce.",

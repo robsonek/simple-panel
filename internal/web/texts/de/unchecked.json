@@ -1,5 +1,6 @@
 {
   "in_agent_log": "Der Grund steht im Log des Agenten.",
+  "log_or_clock": "Der Grund steht im Log des Agenten, sofern nicht die Uhr des Servers falsch geht oder falsch ging.",
   "late": "Der Server hat nicht rechtzeitig geantwortet.",
   "not_told": "Der Agent hat nichts dazu gesagt.",
   "disks": "die Festplatten",
@@ -13,7 +14,6 @@
   "disks_not_since": "Der Agent hat die Festplatten seit {time} nicht mehr geprüft.",
   "disk_was_silent": "Sie hat bei der letzten Prüfung des Agenten nicht geantwortet, oder sie ist neu. Der Agent prüft sie innerhalb von zehn Minuten wieder.",
   "load_and_memory": "die Last, der Arbeitsspeicher und ob der Server neu gestartet werden muss",
-  "since_when": "seit wann der Server läuft",
   "services": "die Dienste",
   "service": "wie {service} läuft",
   "service_strange": "Der Agent gibt eine Antwort, die das Panel nicht kennt.",

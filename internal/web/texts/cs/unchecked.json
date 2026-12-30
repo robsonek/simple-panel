@@ -1,5 +1,6 @@
 {
   "in_agent_log": "Důvod je v logu agenta.",
+  "log_or_clock": "Důvod je v logu agenta, pokud hodiny serveru nejdou nebo nešly špatně.",
   "late": "Server neodpověděl včas.",
   "not_told": "Agent to neuvedl.",
   "disks": "disky",
@@ -13,7 +14,6 @@
   "disks_not_since": "Agent se na disky nepodíval od {time}.",
   "disk_was_silent": "Když se agent díval naposledy, disk neodpověděl, nebo je nový. Agent se podívá znovu do deseti minut.",
   "load_and_memory": "zátěž, paměť a to, zda je potřeba server restartovat",
-  "since_when": "od kdy server běží",
   "services": "služby",
   "service": "jak běží služba {service}",
   "service_strange": "Agent dává odpověď, kterou panel nezná.",

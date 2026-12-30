@@ -110,7 +110,7 @@ func (a *agent) result(op string, req json.RawMessage) (any, error) {
 			for i := range list.Places {
 				at := &list.Places[i]
 				for _, site := range sites {
-					at.Sites = append(at.Sites, api.BackupSite{Domain: site.Spec.Domain, LastSuccess: at.LastSuccess, LastSaved: at.LastSuccess, OfRun: true})
+					at.Sites = append(at.Sites, api.BackupSite{Domain: site.Spec.Domain, LastSuccess: at.LastSuccess, LastSaved: at.LastSuccess})
 				}
 			}
 			return list, nil

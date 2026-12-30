@@ -9,11 +9,6 @@
 
   "firewall_differs": "Zapora nie jest taka jak w panelu",
   "firewall_differs_text": "Ostatnia zmiana jej reguł się nie udała lub została przerwana albo serwer nie ma wszystkich Twoich portów.",
-  "backups_odd": "Z kopiami zapasowymi coś jest inaczej niż zwykle",
-  "place_odd": "{place}: {words}.",
-  "site_odd": "{site}: {places}.",
-  "place_of_site": "{words} ({place})",
-  "more_sites_odd": {"one": "Strona Kopie zapasowe wymienia jeszcze {n} witrynę.", "few": "Strona Kopie zapasowe wymienia jeszcze {n} witryny.", "many": "Strona Kopie zapasowe wymienia jeszcze {n} witryn.", "other": "Strona Kopie zapasowe wymienia jeszcze {n} witryny."},
   "ports_closed": {"one": "Port potrzebny temu serwerowi jest zamknięty", "few": "{n} porty potrzebne temu serwerowi są zamknięte", "many": "{n} portów potrzebnych temu serwerowi jest zamkniętych", "other": "{n} portu potrzebnego temu serwerowi jest zamknięte"},
   "ports_partly": {"one": "Port potrzebny temu serwerowi nie jest otwarty dla wszystkich", "few": "{n} porty potrzebne temu serwerowi nie są otwarte dla wszystkich", "many": "{n} portów potrzebnych temu serwerowi nie jest otwartych dla wszystkich", "other": "{n} portu potrzebnego temu serwerowi nie jest otwarte dla wszystkich"},
   "port_closed": "{port}, {purpose}: {state}.",

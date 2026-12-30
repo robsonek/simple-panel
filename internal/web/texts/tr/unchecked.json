@@ -1,5 +1,6 @@
 {
   "in_agent_log": "Nedeni sunucu aracısının günlüğünde yazar.",
+  "log_or_clock": "Sunucunun saati yanlış değilse ve yanlış olmadıysa, nedeni sunucu aracısının günlüğünde yazar.",
   "late": "Sunucu zamanında yanıt vermedi.",
   "not_told": "Sunucu aracısı bildirmedi.",
 
@@ -14,7 +15,6 @@
   "disks_not_since": "Sunucu aracısı {time} tarihinden beri disklere bakmadı.",
   "disk_was_silent": "Sunucu aracısı son baktığında yanıt vermedi ya da disk yeni. Aracı on dakika içinde yeniden bakar.",
   "load_and_memory": "yük, bellek ve sunucunun yeniden başlatılmasının gerekip gerekmediği",
-  "since_when": "sunucunun ne zamandan beri çalıştığı",
   "services": "hizmetler",
   "service": "{service} hizmetinin nasıl çalıştığı",
   "service_strange": "Sunucu aracısı, panelin tanımadığı bir yanıt veriyor.",
