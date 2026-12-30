@@ -571,7 +571,7 @@ func (a *Agent) replaceDatabase(ctx context.Context, j *restoreJournal, db *rest
 		if err := a.saveJournal(j); err != nil {
 			return err
 		}
-		if _, err := a.rootSQL(ctx, "KILL CONNECTION USER "+quoteName(db.User.String())); err != nil {
+		if _, err := a.rootSQL(ctx, append(dbs.lockRemote(name), "KILL CONNECTION USER "+quoteName(db.User.String()))...); err != nil {
 			return err
 		}
 	}
@@ -695,7 +695,7 @@ func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJ
 	var accounts []string
 	// One by one: if one of several exists, MariaDB creates the others nevertheless.
 	for account := range strings.SplitSeq(accountsOf(db.User, ""), ", ") {
-		if _, err := a.rootSQL(ctx, "CREATE USER "+account+" IDENTIFIED BY PASSWORD "+sqlString(db.Hash)+fmt.Sprintf(" WITH MAX_USER_CONNECTIONS %d", connectionsEach(len(dbs.of(j.Site))))); err != nil {
+		if _, err := a.rootSQL(ctx, "CREATE USER "+account+" IDENTIFIED BY PASSWORD "+sqlString(db.Hash)+fmt.Sprintf(" WITH MAX_USER_CONNECTIONS %d", connectionsEach(dbs.users(j.Site)))); err != nil {
 			if strings.Contains(err.Error(), userExists) {
 				return refuse("user "+db.User.String(), accounts...)
 			}
@@ -715,7 +715,7 @@ func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJ
 	if err := a.saveDatabases(dbs); err != nil {
 		return err
 	}
-	if len(dbs.of(j.Site)) > fullShares {
+	if dbs.users(j.Site) > fullShares {
 		a.shareConnections(ctx, dbs, j.Site)
 	}
 	return nil
@@ -814,12 +814,12 @@ func (a *Agent) putBackDatabase(ctx context.Context, j *restoreJournal, db *rest
 	if db.PasswordOnly {
 		return a.putBackPassword(ctx, db)
 	}
-	if _, err := a.rootSQL(ctx,
+	if _, err := a.rootSQL(ctx, append(dbs.lockRemote(name),
 		"KILL CONNECTION USER "+quoteName(db.User.String()),
 		// Its user may even have dropped it.
 		"CREATE DATABASE IF NOT EXISTS "+quoteName(name),
 		"CREATE DATABASE IF NOT EXISTS "+quoteName(db.temporary()),
-	); err != nil {
+	)...); err != nil {
 		return err
 	}
 	// A table with triggers cannot move, and a view can be in the way.

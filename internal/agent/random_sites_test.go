@@ -1050,7 +1050,7 @@ func (w *walk) install() {
 	s.running[nginxService], s.running[fail2banService], s.running[mariadbService] = true, true, true
 	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
 	s.write(PanelVhost, string(PanelVhostConf(PanelHost{})))
-	s.write(MariaDBConf, MariaDBOptions)
+	s.write(MariaDBConf, string(mariadbConfig(false)))
 	s.write(mariadbDropIn, string(MariaDBDropIn()))
 	s.write(mariadbProgram, "")
 	s.write(fail2banClient, "")

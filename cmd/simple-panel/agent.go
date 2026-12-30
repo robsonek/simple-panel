@@ -71,6 +71,7 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 	background.Go(func() { a.KeepNetwork(ctx) })
 	background.Go(func() { a.KeepRestarts(ctx) })
 	background.Go(func() { a.KeepUsage(ctx) })
+	background.Go(func() { a.KeepRemote(ctx) })
 	background.Go(func() {
 		a.UpdateSSH(ctx) // first, because it closes what must not be open
 		background.Go(func() { a.WatchSSH(ctx) })

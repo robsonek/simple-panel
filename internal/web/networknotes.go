@@ -34,7 +34,7 @@ type refusalRow struct {
 	Name    texts.Text
 	NotTCP  string // the protocol, if it is not TCP
 	First   time.Time
-	Allowed bool // an exception has come since
+	Allowed bool // by now, see api.SiteNetwork.Open
 }
 
 func refusalsOf(answer api.SiteNetwork, now time.Time) refusalList {
@@ -44,7 +44,7 @@ func refusalsOf(answer api.SiteNetwork, now time.Time) refusalList {
 		if note.Address == nil {
 			name = texts.Of("sites_network.row_port_here", "port", note.Port)
 		}
-		row := refusalRow{Name: name, First: note.First, Allowed: answer.Applied.Network.Allows(note)}
+		row := refusalRow{Name: name, First: note.First, Allowed: answer.Open(note)}
 		if !slices.Contains(note.Protocols, "tcp") {
 			row.NotTCP = "UDP"
 		}
@@ -65,7 +65,7 @@ func noteName(n api.NetworkNote) texts.Text {
 func newestRefusal(answer *api.SiteNetwork) *api.NetworkNote {
 	if answer != nil {
 		for i, note := range answer.Refused {
-			if !answer.Applied.Network.Allows(note) {
+			if !answer.Open(note) {
 				return &answer.Refused[i]
 			}
 		}

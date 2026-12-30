@@ -66,7 +66,7 @@ var GoingOn = []string{OpServerReboot, OpUpdatesInstall}
 
 // LongRunning are the operations that can take minutes or hours, for a site or a package. The
 // agent does them next to all others, see rpc.HandleLong.
-var LongRunning = []string{OpSiteDelete, OpBackupRestore, OpSiteRestore, OpUpdatesLook, OpUpdatesInstall, OpPHPInstall, OpPHPRemove, OpPHPExtensionAdd, OpPHPExtensionRemove, OpTLSEmail, OpRedisApply, OpProgramsApply}
+var LongRunning = []string{OpSiteDelete, OpBackupRestore, OpSiteRestore, OpUpdatesLook, OpUpdatesInstall, OpPHPInstall, OpPHPRemove, OpPHPExtensionAdd, OpPHPExtensionRemove, OpTLSEmail, OpRedisApply, OpProgramsApply, OpDBRemote}
 
 // FromHereHeader is in the answer of the panel to a request that comes from this server itself, which
 // it refuses. So the setup can tell that the panel has answered.

@@ -37,6 +37,14 @@ const (
 	nftWait = 10 * time.Second
 )
 
+// errNoRules says that the kernel does not have the table, and so none of the rules.
+var errNoRules = errors.New("the kernel does not have the rules any more")
+
+const (
+	rulesAgain   = "The panel makes the rules again by itself, which takes some seconds. If this stays, look at the dashboard"
+	rulesRemoved = "somebody has removed the rules. " + rulesAgain
+)
+
 // siteNetwork implements api.OpSiteNetwork.
 func (a *Agent) siteNetwork(client context.Context, req api.SiteRef, _ rpc.Progress) (answer api.SiteNetwork, err error) {
 	turn, cancelTurn := context.WithTimeout(client, api.SiteNetworkWait-nftWait)
@@ -61,6 +69,9 @@ func (a *Agent) siteNetwork(client context.Context, req api.SiteRef, _ rpc.Progr
 	if err := a.readRefused(ctx, uid, &answer); err != nil {
 		slog.Error("cannot read what a site was refused in the network", "site", req.Domain.String(), "error", err)
 		answer.Since, answer.Refused, answer.More = time.Time{}, nil, false
+		if errors.Is(err, errNoRules) && answer.Rules == api.NetworkRulesLoaded { // they have gone since rulesFor has looked
+			answer.Rules, answer.Problem = api.NetworkRulesMissing, rulesRemoved
+		}
 	}
 	return answer, nil
 }
@@ -100,7 +111,14 @@ func (a *Agent) readRefused(ctx context.Context, uid int, answer *api.SiteNetwor
 		return err
 	}
 	answer.More = len(notes) >= noteBurst || len(lost) > 0
-	if answer.Refused, err = mergeNotes(notes, own); err != nil {
+	addresses, port, err := reachableTarget(answer.Applied)
+	if err != nil {
+		return err
+	}
+	isTarget := func(n kernelNote) bool { // as the rules have it, so not over UDP
+		return n.proto == "tcp" && strconv.Itoa(n.port) == port.String() && slices.Contains(addresses, n.address)
+	}
+	if answer.Refused, err = mergeNotes(notes, own, isTarget); err != nil {
 		return err
 	}
 	if len(answer.Refused) > maxNotes {
@@ -108,7 +126,7 @@ func (a *Agent) readRefused(ctx context.Context, uid int, answer *api.SiteNetwor
 	}
 	// Last of all: if the table has gone meanwhile, this is not there either.
 	if answer.Since, err = a.startOfNotes(ctx, now); err == nil && answer.Since.IsZero() {
-		err = errors.New("the kernel does not have the rules any more")
+		err = errNoRules
 	}
 	return err
 }
@@ -120,7 +138,6 @@ func (a *Agent) rulesFor(ctx context.Context, spec api.SiteSpec, uid int) (rules
 	if inPlace {
 		known = "" // it is about the next start of the sites, see networkWarning
 	}
-	const again = "The panel makes the rules again by itself, which takes some seconds. If this stays, look at the dashboard"
 	for range 3 {
 		before, content, ok := a.tableAfterLoad(ctx)
 		if !ok {
@@ -136,16 +153,16 @@ func (a *Agent) rulesFor(ctx context.Context, spec api.SiteSpec, uid int) (rules
 		}
 		switch {
 		case table == "":
-			return api.NetworkRulesMissing, cmp.Or(known, "somebody has removed the rules. "+again), nil
+			return api.NetworkRulesMissing, cmp.Or(known, rulesRemoved), nil
 		case before == "":
 			return api.NetworkRulesUnknown, cmp.Or(known, "the panel has not looked at the rules yet, because it has only just started"), nil
 		case table != before:
-			return api.NetworkRulesUnknown, cmp.Or(known, "somebody has changed the rules. "+again), nil
+			return api.NetworkRulesUnknown, cmp.Or(known, "somebody has changed the rules. "+rulesAgain), nil
 		}
 		if as, err := a.rulesHave(content, spec, uid); err != nil {
 			return api.NetworkRulesUnknown, "", err
 		} else if !as {
-			return api.NetworkRulesUnknown, cmp.Or(known, "the rules do not have the settings of this site yet. "+again), nil
+			return api.NetworkRulesUnknown, cmp.Or(known, "the rules do not have the settings of this site yet. "+rulesAgain), nil
 		}
 		return api.NetworkRulesLoaded, known, nil
 	}
@@ -283,7 +300,7 @@ func isHere(address netip.Addr, own []netip.Addr) bool {
 
 // mergeNotes makes one note of those about the same port, with the newest one first. For this server, it is the same whichever
 // of its addresses it was, because an exception opens the port at all of them.
-func mergeNotes(notes []kernelNote, own []netip.Addr) (merged []api.NetworkNote, err error) {
+func mergeNotes(notes []kernelNote, own []netip.Addr, isTarget func(kernelNote) bool) (merged []api.NetworkNote, err error) {
 	type target struct {
 		address netip.Addr // the zero one for this server
 		port    int
@@ -303,12 +320,13 @@ func mergeNotes(notes []kernelNote, own []netip.Addr) (merged []api.NetworkNote,
 			if err != nil {
 				return nil, err
 			}
-			note = &api.NetworkNote{First: n.first, Port: port}
+			note = &api.NetworkNote{First: n.first, Port: port, Target: true}
 			if to.address.IsValid() {
 				note.Address = &to.address
 			}
 			about[to] = note
 		}
+		note.Target = note.Target && isTarget(n)
 		if n.first.Before(note.First) {
 			note.First = n.first
 		}
