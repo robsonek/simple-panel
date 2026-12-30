@@ -215,22 +215,35 @@ func TestAnUpgradeWritesTheFilesOfTheServerAgain(t *testing.T) {
 		t.Errorf("again: %q", s.acts())
 	}
 
-	// A version that did not record anything wrote these again at each start, whatever was in them.
+	// If the records are lost, nobody knows whose a file is that is not as this version writes it. So it stays and is shown,
+	// whatever it is about, and the others get a new record.
 	if err := os.RemoveAll(s.at(writtenDir)); err != nil {
 		t.Fatal(err)
 	}
-	dropIn := s.read(nginxDropIn)
-	for _, path := range []string{nginxDropIn, nginxConf, PanelVhost, rotationPath} {
-		s.write(path, s.read(path)+"# earlier\n")
+	strange := []string{nginxDropIn, nginxConf, PanelVhost, rotationPath, MariaDBConf}
+	unknown := map[string]string{}
+	for _, path := range strange {
+		unknown[path] = s.read(path) + "# whose\n"
+		s.write(path, unknown[path])
 	}
-	s.write(MariaDBConf, s.read(MariaDBConf)+"# mine\n")
-	if !s.RenewFiles(t.Context()) || s.read(nginxDropIn) != dropIn || s.read(nginxConf) != want[nginxConf] || s.read(PanelVhost) != want[PanelVhost] || s.read(rotationPath) != want[rotationPath] {
-		t.Errorf("without records: %+v", s.renewal)
+	s.reset()
+	if !s.RenewFiles(t.Context()) || len(s.acts()) > 0 {
+		t.Errorf("without records: %+v, ran %q", s.renewal, s.acts())
 	}
-	if changed := changedPaths(s.listed()); !slices.Equal(changed, []string{MariaDBConf}) {
+	for _, path := range strange {
+		if s.read(path) != unknown[path] {
+			t.Errorf("without its record, %s was replaced", path)
+		}
+	}
+	if changed := changedPaths(s.listed()); !slices.Equal(slices.Sorted(slices.Values(changed)), slices.Sorted(slices.Values(append(strange, kernelConf)))) {
 		t.Errorf("changed: %q", changed)
 	}
-	s.writeAsPanel(MariaDBConf, want[MariaDBConf])
+	if known, err := s.hashesOf(jailConf); err != nil || !slices.Equal(known, []string{hashOf([]byte(want[jailConf]))}) {
+		t.Errorf("the record of a file that is as it should be: %q, %v", known, err)
+	}
+	for _, path := range strange {
+		s.writeAsPanel(path, strings.TrimSuffix(unknown[path], "# whose\n"))
+	}
 
 	// fail2ban refuses them.
 	s.outdate(jailConf)
@@ -669,7 +682,7 @@ func TestTheSentenceAboutPortsIsOnlyAboutPorts(t *testing.T) {
 	}
 }
 
-// Sites from before there was a limit of the swap get it at the upgrade, for PHP, cron jobs and SSH
+// If a version brings another limit of the swap, sites get it at the upgrade, for PHP, cron jobs and SSH
 // sessions, and none of them is stopped or started for that.
 func TestAnUpgradeLimitsTheSwapWithoutARestart(t *testing.T) {
 	shop, plain := phpSite(t, "shop.test"), staticSite(t, "plain.test")
@@ -749,41 +762,6 @@ func TestTheLimitOfTheSwapIsThatOfTheFiles(t *testing.T) {
 		}
 		if ok, _ := s.exists(path); ok != (tt.want != "") || ok && strings.TrimSpace(s.read(path)) != tt.want {
 			t.Errorf("%s: there %t, want %q", name, ok, tt.want)
-		}
-	}
-}
-
-// Check changes to sandbox.tmpl and fpm.service.tmpl here too, or a unit from
-// before there were records counts as the work of somebody.
-func TestEarlierUnitsAreFound(t *testing.T) {
-	for _, name := range []string{"site.slice", "user.slice.conf"} {
-		now, err := os.ReadFile("testdata/" + name + ".golden")
-		if err != nil {
-			t.Fatal(err)
-		}
-		before := string(earlier(file{path: unitDir + "/sp-" + name, data: now})[0])
-		if strings.Contains(before, "wap") || !strings.HasSuffix(before, "\nIPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254/128\n") {
-			t.Errorf("%s:\n%s", name, before)
-		}
-	}
-	for _, name := range []string{"fpm.service", "cron.service"} {
-		now, err := os.ReadFile("testdata/" + name + ".golden")
-		if err != nil {
-			t.Fatal(err)
-		}
-		before := string(earlier(file{path: unitDir + "/sp-" + name, data: now})[0])
-		if strings.Contains(before, "read-only view") || strings.Contains(before, "ProtectControlGroups") || strings.Contains(before, "ProtectKernel") {
-			t.Errorf("%s still has the new protections", name)
-		}
-		for _, added := range []string{"LimitNOFILE", "Each connection", "CapabilityBoundingSet", "None of these", "io.systemd.", "ssh-unix-local", "RestrictNamespaces", "SystemCall", "of the kernel begin", "ReadOnlyPaths", "leaves /run", "Nothing in these", "/etc/simple-panel/tls", "php/sessions", "SIGQUIT", "KillMode=mixed", "=12s", "A restart"} {
-			if strings.Contains(before, added) {
-				t.Errorf("%s: %q is left", name, added)
-			}
-		}
-		for _, kept := range []string{"SocketBindDeny=", "OOMScoreAdjust=500\nNoNewPrivileges=yes\n", "InaccessiblePaths=-/run/dbus\nRestrictSUIDSGID=yes\n", "\nTimeoutStopSec=5s\n"} {
-			if !strings.Contains(before, kept) {
-				t.Errorf("%s: no %q in\n%s", name, kept, before)
-			}
 		}
 	}
 }

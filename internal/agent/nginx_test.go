@@ -216,147 +216,43 @@ func TestUploadsWaitForTheVirtualHostOfThePanel(t *testing.T) {
 	}
 }
 
-// The virtual hosts that an earlier version wrote count their requests in the zone
-// of that version. If they stayed, every site would seem to be changed by hand, and
-// the agent would no longer correct how it uses its certificate.
-func TestUpdateBringsTheSitesUpToDate(t *testing.T) {
-	const old = "    limit_conn sites 1000;\n"
-	current := strings.TrimPrefix(string(newLimit), "\n")
-	s := newServer(t)
-	s.running[nginxService] = true
-	plain, edited, limited, both := staticSite(t, "plain.test"), staticSite(t, "edited.test"), staticSite(t, "limited.test"), staticSite(t, "both.test")
-	for _, spec := range []api.SiteSpec{plain, edited, limited, both} {
-		s.apply(spec)
-	}
-	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
-	s.write(PanelVhost, string(PanelVhostConf(PanelHost{})))
-	s.write(ptraceScope, "0\n")
+// The virtual hosts of all sites and the main configuration change together, so that nginx reads them once. If it refuses
+// that, they stay, and the sites follow one by one, see renewSites.
+func TestNginxReadsTheHostsOfAnUpgradeOnce(t *testing.T) {
+	plain, other, edited := staticSite(t, "plain.test"), staticSite(t, "other.test"), staticSite(t, "edited.test")
+	s := installed(t, plain, other, edited)
 	want := s.snapshot()
-	outdate := func(spec api.SiteSpec, line, more string) {
-		t.Helper()
-		path := vhostPath(spec.Domain)
-		conf := strings.Replace(s.read(path), current, line, 1)
-		if conf == s.read(path) {
-			t.Fatalf("%s has no such line", path)
-		}
-		// Before there were records, as the version then wrote it.
-		if err := os.Remove(s.at(writtenPath(path))); err != nil {
-			t.Fatal(err)
-		}
-		s.write(path, conf+more)
-	}
-	outdate(plain, old, "")
-	// Between two versions there was also a limit for a visitor, in a zone of another name.
-	outdate(both, old+visitorComment+"    limit_conn visitors 400;\n", "")
-	outdate(edited, old, "# mine\n")
-	outdate(limited, "    limit_conn sites 50;\n", "") // a limit of the administrator
+	s.outdate(nginxConf, vhostPath(plain.Domain), vhostPath(other.Domain), vhostPath(edited.Domain))
+	s.write(vhostPath(edited.Domain), s.read(vhostPath(edited.Domain))+"# mine\n")
 	before := s.snapshot()
-
-	s.reset()
-	s.fail["nginx -t"] = "nginx: [emerg] no"
-	// Then the sites follow one by one, see renewSites.
-	if changed, err := s.renewNginx(gently(t.Context())); changed || err != nil || !maps.Equal(before, s.snapshot()) {
-		t.Errorf("nginx refuses it: %v, %v", changed, err)
+	tests := 0
+	s.before = func(line string) {
+		if strings.Contains(line, "nginx -t") {
+			if tests++; tests == 1 {
+				s.fail["nginx -t"] = "nginx: [emerg] no"
+			} else {
+				delete(s.fail, "nginx -t")
+			}
+		}
 	}
-	delete(s.fail, "nginx -t")
+	if changed, err := s.renewNginx(gently(t.Context())); !changed || err != nil || s.read(nginxConf) != want[nginxConf] || s.read(vhostPath(plain.Domain)) != before[vhostPath(plain.Domain)] {
+		t.Errorf("nginx refuses all of them together: %v, %v", changed, err)
+	}
+	s.before = nil
 	s.reset()
 	if changed, err := s.renewNginx(gently(t.Context())); !changed || err != nil {
 		t.Fatalf("%v, %v", changed, err)
 	}
-	test, reload := "/usr/sbin/nginx -t -q -c /etc/simple-panel/nginx/nginx.conf", systemctl+" reload-or-restart nginx.service"
-	if !slices.Equal(s.lines(), []string{test, reload}) {
+	if lines := []string{"/usr/sbin/nginx -t -q -c /etc/simple-panel/nginx/nginx.conf", systemctl + " reload-or-restart nginx.service"}; !slices.Equal(s.lines(), lines) {
 		t.Errorf("ran %q, want one change", s.lines())
 	}
-	if err := s.hardenKernel(gently(t.Context())); err != nil || s.read(ptraceScope) != "1\n" {
-		t.Errorf("ptrace_scope is %q after a start of the agent: %v", s.read(ptraceScope), err)
-	}
-
-	for _, spec := range []api.SiteSpec{plain, both} {
-		if state := s.status(spec); len(state.Drift) > 0 || state.Attention != "" {
-			t.Errorf("state of the untouched site %s: %+v", spec.Domain, state)
+	for _, spec := range []api.SiteSpec{plain, other} {
+		if s.read(vhostPath(spec.Domain)) != want[vhostPath(spec.Domain)] || len(s.status(spec).Drift) > 0 {
+			t.Errorf("%s: %q", spec.Domain, s.status(spec).Drift)
 		}
 	}
-	if use, ok := s.usedCertificate(plain); !ok || use != s.chooseCertificate(plain) {
-		t.Errorf("used certificate %+v, %v", use, ok)
-	}
-	if got := s.read(vhostPath(edited.Domain)); got != want[vhostPath(edited.Domain)]+"# mine\n" {
-		t.Errorf("the edited file:\n%s", got)
-	}
-	if len(s.status(edited).Drift) == 0 {
-		t.Error("the edited file does not count as changed any more")
-	}
-	if got := s.read(vhostPath(limited.Domain)); got != before[vhostPath(limited.Domain)] {
-		t.Errorf("the file with another limit:\n%s", got)
-	}
-	s.reset()
-	if changed, err := s.renewNginx(gently(t.Context())); changed || err != nil || len(s.lines()) > 0 {
-		t.Errorf("again: %v, %v, %q", changed, err, s.lines())
-	}
-}
-
-// Every guess of the password of a site costs nginx a hash. Sites that had a password before
-// there was a limit get it as well, and no others.
-func TestUpdateLimitsGuessesAtProtectedSites(t *testing.T) {
-	const limit = "    limit_req zone=site_passwords burst=1200 delay=200;\n"
-	s := newServer(t)
-	s.running[nginxService] = true
-	plain, protected, edited, commented := staticSite(t, "plain.test"), staticSite(t, "protected.test"), staticSite(t, "edited.test"), staticSite(t, "commented.test")
-	for _, spec := range []*api.SiteSpec{&protected, &edited, &commented} {
-		spec.Access.BasicAuth = &api.BasicAuth{User: "ola", Hash: someHash}
-	}
-	for _, spec := range []api.SiteSpec{plain, protected, edited, commented} {
-		s.apply(spec)
-		if got := strings.Contains(s.read(vhostPath(spec.Domain)), limit); got != (spec.Access.BasicAuth != nil) {
-			t.Errorf("%s has a limit for passwords: %v", spec.Domain, got)
-		}
-	}
-	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
-	s.write(PanelVhost, string(PanelVhostConf(PanelHost{})))
-	want := s.snapshot()
-
-	// An earlier version, whose main configuration has no such zone either.
-	earlier := func(spec api.SiteSpec) string {
-		conf := s.read(vhostPath(spec.Domain))
-		before, rest, ok := strings.Cut(conf, passwordComment+limit)
-		if !ok {
-			t.Fatalf("no limit in\n%s", conf)
-		}
-		return before + rest
-	}
-	s.write(vhostPath(protected.Domain), earlier(protected))
-	s.write(vhostPath(edited.Domain), strings.Replace(earlier(edited), "auth_basic \"Password required\"", "auth_basic \"Only for Ola\"", 1)+"# mine\n")
-	s.write(vhostPath(commented.Domain), strings.Replace(s.read(vhostPath(commented.Domain)), limit, "    # limit_req zone=site_passwords burst=1200 delay=200;\n", 1))
-	kept := s.read(vhostPath(commented.Domain))
-	conf := s.read(nginxConf)
-	i, j := strings.Index(conf, "    # Requests with a password."), strings.Index(conf, "    limit_req_status 429;\n\n")
-	if i < 0 || j < i {
-		t.Fatalf("no zone in\n%s", conf)
-	}
-	s.write(nginxConf, conf[:i]+conf[j+len("    limit_req_status 429;\n\n"):])
-	if err := os.RemoveAll(s.at(writtenDir)); err != nil { // it had no records
-		t.Fatal(err)
-	}
-
-	if changed, err := s.renewNginx(gently(t.Context())); !changed || err != nil {
-		t.Fatalf("%v, %v", changed, err)
-	}
-	for _, path := range []string{nginxConf, vhostPath(plain.Domain), vhostPath(protected.Domain)} {
-		if got := s.read(path); got != want[path] {
-			t.Errorf("%s:\n%s", path, got)
-		}
-	}
-	if drift := s.status(protected).Drift; len(drift) > 0 {
-		t.Errorf("the site seems to be changed by hand: %q", drift)
-	}
-	if got := s.read(vhostPath(edited.Domain)); strings.Count(got, limit) != 1 || !strings.Contains(got, "Only for Ola") || !strings.HasSuffix(got, "# mine\n") {
-		t.Errorf("the edited file:\n%s", got)
-	}
-	if got := s.read(vhostPath(commented.Domain)); got != kept {
-		t.Errorf("somebody has turned the limit off, but:\n%s", got)
-	}
-	s.reset()
-	if changed, err := s.renewNginx(gently(t.Context())); changed || err != nil || len(s.lines()) > 0 {
-		t.Errorf("again: %v, %v, %q", changed, err, s.lines())
+	if s.read(vhostPath(edited.Domain)) != before[vhostPath(edited.Domain)] || len(s.status(edited).Drift) == 0 {
+		t.Errorf("the edited file:\n%s", s.read(vhostPath(edited.Domain)))
 	}
 }
 

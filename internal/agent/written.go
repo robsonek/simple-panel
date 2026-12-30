@@ -75,7 +75,7 @@ func (a *Agent) hashesOf(path string) ([]string, error) {
 		hashes = hashes[1:]
 	}
 	if err == nil && len(hashes) == 0 {
-		// None would say that the file is from before there were records, and so of the panel.
+		// None would say that there is no record, and handmade knows nothing then.
 		return []string{"damaged"}, nil
 	}
 	return hashes, err
@@ -139,7 +139,8 @@ func (a *Agent) isThere(path string) error {
 }
 
 // handmade reports whether somebody has changed or deleted a file after the panel wrote it. Of a
-// file from before there were records nobody knows that, and it counts as not changed.
+// file without a record nobody knows that, and it counts as not changed here: whoever applies something writes it.
+// What nobody has asked for goes by untouched.
 func (a *Agent) handmade(path string) (bool, error) {
 	known, err := a.hashesOf(path)
 	if err != nil || len(known) == 0 {
@@ -240,8 +241,8 @@ func ChangedByHand(root, path string) (bool, error) {
 }
 
 // untouched reports whether nobody has changed a file since the panel wrote it, whatever the
-// version was. One that is gone was deleted by somebody, unless this version is the first that
-// has it.
+// version was. One without a record is that of the panel only if it is just what this version writes. One that is
+// gone was deleted by somebody, unless this version is the first that has it.
 func (a *Agent) untouched(f file) (bool, error) {
 	known, err := a.hashesOf(f.path)
 	if err != nil {
@@ -254,49 +255,10 @@ func (a *Agent) untouched(f file) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if len(known) > 0 {
-		return slices.Contains(known, hashOf(present)), nil
-	}
-	// It was written before there were records.
-	if alwaysWritten(f.path) {
-		return true, nil
-	}
-	return bytes.Equal(present, f.data) || slices.ContainsFunc(earlier(f), func(before []byte) bool { return bytes.Equal(before, present) }), nil
+	return slices.Contains(known, hashOf(present)) || len(known) == 0 && bytes.Equal(present, f.data), nil
 }
 
-var (
-	// newInUnits is what sandbox.tmpl has got since then, in several places.
-	newInUnits = regexp.MustCompile(`# Each connection takes one, (?s:.*?)\nLimitNOFILE=.*\n# None of these processes .*\nCapabilityBoundingSet=\n` +
-		`|# Each of these services only has (?s:.*?)\nProtectKernelLogs=yes\n` +
-		`|# Services of systemd answer everybody here (?s:.*?)\n(?:InaccessiblePaths=.*\n)+` +
-		`|# Most ways to become root (?s:.*?)\nSystemCallFilter=.*\n` +
-		`|# ProtectSystem leaves /run as it is(?s:.*?)\nReadOnlyPaths=/run\n` +
-		`|# Nothing in these is for a site, (?s:.*?)\nInaccessiblePaths=-/var/lib/php/sessions\n` +
-		`|` + swapLimit.String())
-	// gentleEnd is what fpm.service.tmpl has got since then in the place of endBefore.
-	gentleEnd = regexp.MustCompile(`# A restart, for example after an update of PHP, (?s:.*?)\nTimeoutStopSec=.*\n`)
-	jailPort  = regexp.MustCompile(`(?m)^port = .*$`)
-)
-
-const endBefore = "TimeoutStopSec=5s\n"
-
-// earlier returns what the version before there were records has written in the place of f, as
-// far as that differs. Virtual hosts of sites are the matter of withPresentLimits.
-func earlier(f file) [][]byte {
-	switch {
-	case strings.HasPrefix(f.path, unitDir+"/"):
-		return [][]byte{gentleEnd.ReplaceAllLiteral(newInUnits.ReplaceAll(f.data, nil), []byte(endBefore))}
-	}
-	return nil
-}
-
-// alwaysWritten reports whether the version before there were records wrote a file again at each
-// start of the agent, whatever was in it: all of nginx but the virtual hosts of sites, the
-// settings of the kernel and the rotation of logs.
-func alwaysWritten(path string) bool {
-	return path == PanelVhost || path == nginxDropIn || path == kernelConf || path == rotationPath || path == rotationTimer ||
-		strings.HasPrefix(path, nginxDir+"/") && !strings.HasPrefix(path, vhostDir+"/")
-}
+var jailPort = regexp.MustCompile(`(?m)^port = .*$`)
 
 // Three ways to deal with what somebody has changed, by the context of a change:
 //
@@ -350,7 +312,7 @@ func (a *Agent) mustWrite(ctx context.Context, f *file) (bool, error) {
 		return false, err
 	}
 	if wrong == "" {
-		// It may be from before there were records.
+		// Its record may be lost.
 		return false, a.recordFile(*f)
 	}
 	if !fromTemplate(f.path) {

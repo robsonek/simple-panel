@@ -237,10 +237,6 @@ func (a *Agent) renewMariaDB(ctx context.Context) error {
 	if err != nil || len(files) == 0 {
 		return err
 	}
-	// The running MariaDB has to get this as well.
-	if err := a.raiseConnections(ctx); err != nil {
-		return err
-	}
 	c, err := a.newChange(ctx, mariadbMarker, files...)
 	if err != nil || !c.pending() {
 		return err
@@ -418,9 +414,7 @@ func (a *Agent) changeNginxServer(ctx context.Context, files []file) (changed bo
 
 // staleHosts returns the virtual hosts of sites that are still those of an earlier version, as
 // they should be now. Sites that are in the middle of something are left out.
-//
-// One that somebody has changed by hand stays. Only one from before there were records gets the
-// present limits, see withPresentLimits.
+// One that somebody has changed by hand stays.
 func (a *Agent) staleHosts() ([]file, error) {
 	var files []file
 	var errs []error
@@ -444,8 +438,6 @@ func (a *Agent) staleHosts() ([]file, error) {
 		}
 		if slices.Contains(known, hashOf(present)) {
 			files = append(files, f)
-		} else if limited := withPresentLimits(present); len(known) == 0 && !bytes.Equal(limited, present) {
-			files = append(files, file{path: f.path, data: limited, mode: 0o644, byHand: true})
 		}
 	})
 	return files, errors.Join(append(errs, err)...)

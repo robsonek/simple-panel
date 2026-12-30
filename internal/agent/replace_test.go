@@ -36,7 +36,6 @@ var mayReplace = map[string]string{
 
 	// byHand: the content is his, with something changed that the panel has to change.
 	"agent.derived: byHand":       "only if the present content is not one of the panel",
-	"agent.staleHosts: byHand":    "the limits for a virtual host from before there were records",
 	"agent.startSite: byHand":     "the table of cron as somebody has left it, which a restore takes away for a while",
 	"agent.automaticFile: byHand": "the present content, which is not written",
 
