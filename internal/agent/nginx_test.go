@@ -456,7 +456,7 @@ func TestStatusWarnsBeforeNginxCannotStart(t *testing.T) {
 func TestNginxStartsOnceItsFilesAreRight(t *testing.T) {
 	for state, starts := range map[string]bool{"failed failed": true, "inactive dead": false} {
 		s := installed(t)
-		if info, err := os.Stat(s.at(customDir)); err != nil || !info.IsDir() {
+		if info, err := os.Stat(s.at(customDir + "/all")); err != nil || !info.IsDir() {
 			t.Errorf("there is no place for directives of the owner: %v", err)
 		}
 		s.outdate(nginxConf)
@@ -466,5 +466,15 @@ func TestNginxStartsOnceItsFilesAreRight(t *testing.T) {
 		if !s.RenewFiles(t.Context()) || s.running[nginxService] != starts {
 			t.Errorf("%s: it runs: %t, ran %q", state, s.running[nginxService], s.lines())
 		}
+	}
+}
+
+// The directory for all sites stands beside those of the single ones, which have the name of a domain, also one such as app.conf.
+func TestNoSiteHasTheNameOfTheDirectoryForAll(t *testing.T) {
+	if domain, err := ident.ParseDomain("all"); err == nil {
+		t.Errorf("%s is a domain", domain)
+	}
+	if conf := installed(t).read(nginxConf); !strings.Contains(conf, "include "+customDir+"/all/*.conf;") || strings.Contains(conf, "include "+customDir+"/*") {
+		t.Errorf("nginx reads other files of the owner:\n%s", conf)
 	}
 }

@@ -1,5 +1,5 @@
 # Managed by simple-panel; changes are overwritten.
-# Directives of your own belong in /etc/nginx/simple-panel.d/*.conf, and those for one site in
+# Directives of your own belong in /etc/nginx/simple-panel.d/all/*.conf, and those for one site in
 # /etc/nginx/simple-panel.d/DOMAIN/*.conf.
 user www-data;
 worker_processes auto;
@@ -143,7 +143,7 @@ http {
     }
 
     # Directives of the owner, which the panel never writes.
-    include /etc/nginx/simple-panel.d/*.conf;
+    include /etc/nginx/simple-panel.d/all/*.conf;
 
     include /etc/simple-panel/nginx/sites/*.conf;
 }
