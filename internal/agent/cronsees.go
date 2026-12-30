@@ -65,8 +65,9 @@ func (a *Agent) tellCron(path string) error {
 	return a.giveCronTimes(path)
 }
 
-// tellCronAll finds changes that were not finished, because the agent was killed: then the directory or a table has a time from the clock. Somebody else may have changed something there as
-// well. That costs cron a look at all files, and nothing else.
+// tellCronAll finds changes that were not finished, because the agent was killed: then the directory or a table has a
+// time from the clock. Somebody else may have changed something there as well. That costs cron a look at all files, and
+// nothing else.
 //
 // It also puts cronTold right if that is missing or from before, as long as the highest number can still be seen: the
 // next change could take it away, and get it again. The caller has changeLock.
