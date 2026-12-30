@@ -83,6 +83,15 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 	}
 	output(t, "/usr/sbin/ip", "-6", "route", "add", "2001:db8::/32", "dev", "sp0")
 
+	// MariaDB has room for the rights to such a name, and for one more _ it has not.
+	most := strings.Repeat("a_", 16) + strings.Repeat("a", 16)
+	for long, right := range map[string]bool{most: true, strings.Repeat("a_", 17) + strings.Repeat("a", 14): false} {
+		db := parse(t, ident.ParseDBName, long)
+		if _, err := call[api.DBSecret](t, api.OpDBCreate, api.DBCreate{Site: b.Domain, Name: db, User: db}); (err == nil) != right || err != nil && !strings.Contains(err.Error(), "too many _") {
+			t.Errorf("%s: %v", long, err)
+		}
+	}
+
 	server := allowing()
 	name := parse(t, ident.ParseDBName, "a_b")
 	request := api.DBRemote{Site: a.Domain, Name: name, ID: idOf(t, a, "a_b")}
@@ -226,20 +235,42 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 	if err := set(nil, clientIP(10)); err == nil || !strings.Contains(err.Error(), "still belongs") || !strings.Contains(err.Error(), clientIP(10)) {
 		t.Errorf("a view belongs to the network: %v", err)
 	}
+	// Without this the agent would only confirm what it has assumed.
+	if out := in(clientIP(10)); !strings.Contains(out, "locked") {
+		t.Errorf("MariaDB does not take the account of the network first: %q", out)
+	}
 	if out := client(t, a, "socket", "a_b", secrets["a_b"], "SELECT COUNT(*) FROM a_b.w;"); strings.TrimSpace(out) != "2" {
 		t.Errorf("the view of the network: %q", out)
 	}
 
-	// Only reading, and another password.
-	if err := set(func(r *api.DBRemote) { r.ReadOnly = true }, nine); err != nil {
+	// What somebody has locked on the server stays so, and the list names it.
+	letIn(nine, clientIP(20))
+	sql(t, "ALTER USER `"+user+"`@`"+clientIP(20)+"` ACCOUNT LOCK")
+	if list, err := call[api.DBList](t, api.OpDBList, api.SiteRef{Domain: a.Domain}); err != nil || len(list.Databases[0].Remote.Out) != 1 || list.Databases[0].Remote.Others {
+		t.Errorf("one was locked by hand: %+v, %v", list, err)
+	}
+	if err := set(func(r *api.DBRemote) { r.Opens = false }, nine, clientIP(20)); err != nil {
+		t.Error(err)
+	}
+	if out := in(clientIP(20)); !strings.Contains(out, "locked") {
+		t.Errorf("one that was locked by hand: %q", out)
+	}
+
+	// Only reading, but not for whom a view and a routine belong to.
+	onlyRead := func(r *api.DBRemote) { r.ReadOnly = true }
+	if err := set(onlyRead, nine); err == nil || !strings.Contains(err.Error(), `the view "v", the routine "two"`) {
+		t.Errorf("a routine needs the rights: %v", err)
+	}
+	if err := set(onlyRead, clientIP(20)); err != nil {
 		t.Fatal(err)
 	}
-	if out := in(nine); out != "1" {
+	if out := in(clientIP(20)); out != "1" {
 		t.Errorf("only reading: %q", out)
 	}
-	if out := fromAddress(t, nine, user, password, "INSERT INTO a_b.t VALUES (3)"); !strings.Contains(out, "denied") {
+	if out := fromAddress(t, clientIP(20), user, password, "INSERT INTO a_b.t VALUES (3)"); !strings.Contains(out, "denied") {
 		t.Errorf("only reading: %q", out)
 	}
+	letIn(nine)
 	hold()
 	first.Passwords = 1
 	fresh, err := ask[api.DBSecret](t, server, api.OpDBRemotePassword, first)

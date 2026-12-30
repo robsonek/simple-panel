@@ -2,21 +2,15 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
+
+	"github.com/robsonek/simple-panel/internal/ident"
 )
 
 // What becomes of the access to databases from other addresses when a database is deleted, when a restore needs it, and when
 // something was cut off.
-
-// throwOut returns the statements that end all connections of the users of a database.
-func throwOut(name string, db database) []string {
-	statements := []string{"KILL CONNECTION USER " + quoteName(db.User.String())}
-	if db.Remote != nil {
-		statements = append(statements, "KILL CONNECTION USER "+quoteName(remoteUser(name)))
-	}
-	return statements
-}
 
 // closeRemote takes the access from outside out of the record of a database that is being deleted. first locks its accounts,
 // and last deletes them once the database is gone. If the deletion breaks off, whoever keeps the database has it without that
@@ -45,39 +39,76 @@ func (a *Agent) closeRemote(ctx context.Context, dbs databases, name string) (fi
 		hosts = append(hosts, account.Host)
 	}
 	all := remoteAccountsOf(name, hosts, "")
-	return []string{"ALTER USER IF EXISTS " + all + " ACCOUNT LOCK"}, []string{"DROP USER IF EXISTS " + all}, nil
+	return []string{"ALTER USER IF EXISTS " + all + " ACCOUNT LOCK", "KILL CONNECTION USER " + quoteName(remoteUser(name))}, []string{"DROP USER IF EXISTS " + all}, nil
 }
 
-func (a *Agent) pokeRemote() {
-	select {
-	case a.remotePoke <- struct{}{}:
-	default: // somebody has already
+// holdRemote keeps everybody from other addresses out of a database whose tables a restore is about to move. The record notes
+// who was in, so reopenRemote or the repair lets them in again, whatever becomes of the restore. The caller has changeLock.
+func (a *Agent) holdRemote(ctx context.Context, dbs databases, name string) error {
+	db := dbs.Databases[name]
+	if db.Remote == nil {
+		return nil
+	}
+	accounts, err := a.remoteAccounts(ctx, name)
+	if err != nil {
+		return err
+	}
+	held := *db.Remote
+	held.Unfinished, held.Opening = true, db.Remote.opening(db.Remote, false, accounts)
+	db.Remote = &held
+	dbs.Databases[name] = db
+	if err := a.saveDatabases(dbs); err != nil {
+		return err
+	}
+	var hosts []string
+	for _, account := range accounts {
+		hosts = append(hosts, account.Host)
+	}
+	_, err = a.rootSQL(ctx, held.closing(name, hosts, accounts, true)...)
+	return err
+}
+
+// reopenRemote lets them in again once a restore has ended, one way or the other. If that fails, the agent does it later. The
+// caller has changeLock.
+func (a *Agent) reopenRemote(ctx context.Context, site ident.Domain) {
+	dbs, err := a.loadDatabases()
+	for _, name := range dbs.of(site) {
+		if r := dbs.Databases[name].Remote; r != nil && r.Unfinished {
+			_, finishErr := a.finishRemote(ctx, dbs, name, true)
+			err = errors.Join(err, finishErr)
+		}
+	}
+	if err != nil {
+		slog.Error("nobody comes in to a database from other addresses until the agent has tried again", "site", site.String(), "error", err)
 	}
 }
 
-// KeepRemote finishes what was cut off, and closes what lets in more than the record says, when the agent starts, some minutes
-// after something has failed, and now and then. Without a database that somebody has opened, it asks nobody.
+// KeepRemote finishes what was cut off, and locks what lets in more than the record says: when the agent starts, some minutes
+// after something has failed, also in another process such as a restore, and now and then. Without a database that somebody has
+// opened, it asks nobody.
 func (a *Agent) KeepRemote(ctx context.Context) {
-	done := a.repairRemote(ctx)
-	for wait := renewAgain; ; {
-		pause := wait
-		if done {
-			pause = renewSlowly
+	for looked := (time.Time{}); ; {
+		if looked.IsZero() || time.Since(looked) >= renewSlowly || a.remoteUnfinished() {
+			if looked = time.Now(); !a.repairRemote(ctx) {
+				looked = time.Time{}
+			}
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-a.remotePoke:
-			done, wait = false, renewAgain
-			continue
-		case <-time.After(pause):
-		}
-		if done = a.repairRemote(ctx); done {
-			wait = renewAgain
-		} else {
-			wait = min(2*wait, renewSlowly)
+		case <-time.After(renewAgain):
 		}
 	}
+}
+
+func (a *Agent) remoteUnfinished() bool {
+	dbs, err := a.loadDatabases()
+	for _, db := range dbs.Databases {
+		if db.Remote != nil && db.Remote.Unfinished {
+			return true
+		}
+	}
+	return err != nil
 }
 
 func (a *Agent) repairRemote(ctx context.Context) (done bool) {
@@ -119,25 +150,31 @@ func (a *Agent) repairRemoteOf(ctx context.Context, name string) error {
 	}
 	if !db.Remote.Unfinished {
 		accounts, err := a.remoteAccounts(ctx, name)
-		if err == nil {
-			accounts, err = a.bringRemote(ctx, dbs, name, db.Remote.open(accounts), false)
-		}
-		if err == nil && len(db.Remote.out(accounts)) > 0 {
-			slog.Warn("somebody has changed the accounts of a database on the server, so not everybody comes in who may", "database", name)
-		}
-		return err
-	}
-	notNow := error(nil)
-	if db.Remote.on() {
-		if notNow = a.checkSite(ctx, db.Site); notNow == nil && !a.remoteAllowed {
-			notNow = errRemoteNotYet
-		}
-	}
-	if notNow != nil { // but whoever has to go does
-		if _, err := a.bringRemote(ctx, dbs, name, nil, true); err != nil {
+		if err != nil {
 			return err
 		}
-		return notNow
+		if len(db.Remote.out(accounts)) > 0 {
+			slog.Warn("somebody has changed the accounts of a database on the server, so not everybody comes in who may", "database", name)
+		}
+		open := db.Remote.open(accounts)
+		if db.Remote.right(name, open, connectionsEach(dbs.shares(db.Site)), accounts) {
+			return nil
+		}
+		// Noted before, like everything else: this locks accounts for a moment that are to stay open.
+		mended := *db.Remote
+		mended.Unfinished, mended.Opening = true, open
+		db.Remote = &mended
+		dbs.Databases[name] = db
+		if err := a.saveDatabases(dbs); err != nil {
+			return err
+		}
+		_, err = a.finishRemote(ctx, dbs, name, false)
+		return err
+	}
+	if db.Remote.on() && (!a.remoteAllowed || a.checkSite(ctx, db.Site) != nil) {
+		// Nobody is let in while a restore moves the tables, or the site is being deleted. But whoever has to go does.
+		_, err := a.bringRemote(ctx, dbs, name, nil, true)
+		return err
 	}
 	_, err = a.finishRemote(ctx, dbs, name, true)
 	return err

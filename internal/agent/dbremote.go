@@ -434,6 +434,11 @@ func (r *remoteAccess) letting(name string, open []string, each int, accounts []
 	return statements
 }
 
+// right reports whether nothing is to be done.
+func (r *remoteAccess) right(name string, open []string, each int, accounts []remoteAccount) bool {
+	return len(r.closing(name, nil, accounts, false))+len(r.letting(name, open, each, accounts)) == 0
+}
+
 // remoteObject is something in a database that belongs to an account of its remoteUser, and does not work without its rights.
 type remoteObject struct{ Host, Kind, Name string }
 
@@ -507,7 +512,7 @@ func (a *Agent) bringRemote(ctx context.Context, dbs databases, name string, ope
 	if err := run(r.letting(name, open, each, accounts)); err != nil {
 		return nil, err
 	}
-	if len(r.closing(name, nil, accounts, false))+len(r.letting(name, open, each, accounts)) > 0 {
+	if !r.right(name, open, each, accounts) {
 		return nil, fmt.Errorf("the accounts of %s are not as MariaDB was told", remoteUser(name))
 	}
 	return accounts, nil
@@ -518,7 +523,6 @@ func (a *Agent) finishRemote(ctx context.Context, dbs databases, name string, th
 	db := dbs.Databases[name]
 	accounts, err := a.bringRemote(ctx, dbs, name, db.Remote.Opening, throwOut)
 	if err != nil {
-		a.pokeRemote()
 		return nil, err
 	}
 	done := *db.Remote
@@ -526,7 +530,6 @@ func (a *Agent) finishRemote(ctx context.Context, dbs databases, name string, th
 	db.Remote = &done
 	dbs.Databases[name] = db
 	if err := a.saveDatabases(dbs); err != nil {
-		a.pokeRemote()
 		return nil, err
 	}
 	a.shareConnections(ctx, dbs, db.Site)

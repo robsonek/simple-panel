@@ -935,7 +935,11 @@ func (a *Agent) replace(ctx context.Context, record *siteRecord, j *restoreJourn
 		}
 	}
 	j.Phase = phaseDone
-	return a.saveJournal(j)
+	if err := a.saveJournal(j); err != nil {
+		return err
+	}
+	a.reopenRemote(ctx, j.Site)
+	return nil
 }
 
 // recreateSite creates a site that is not on this server from its backup, without its
@@ -1315,7 +1319,11 @@ func (a *Agent) undo(ctx context.Context, j *restoreJournal) error {
 		}
 	}
 	j.Phase, j.Undone = phaseDone, true
-	return a.saveJournal(j)
+	if err := a.saveJournal(j); err != nil {
+		return err
+	}
+	a.reopenRemote(ctx, j.Site)
+	return nil
 }
 
 // putBack undoes replace. The caller has changeLock.
