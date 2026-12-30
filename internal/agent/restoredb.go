@@ -666,9 +666,6 @@ func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJ
 		return err
 	}
 	name := db.Name.String()
-	if err := a.raiseConnections(ctx); err != nil {
-		slog.Error("MariaDB keeps the number of connections of an earlier version", "error", err)
-	}
 	created := database{Site: j.Site, User: db.User, ID: db.CreatedID}
 	dbs.Databases[name] = created
 	if err := a.saveDatabases(dbs); err != nil {

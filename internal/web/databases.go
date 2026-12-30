@@ -107,8 +107,7 @@ func (s *server) databasesOf(ctx context.Context, site store.Site) (api.DBList, 
 	return callAgent[api.DBList](ctx, s, api.OpDBList, api.SiteRef{Domain: site.Spec.Domain})
 }
 
-// databaseKey tells a database of a site from any other one. The ID alone does not: all databases from before there were IDs
-// have the same.
+// databaseKey tells a database of a site from any other one, also from one that had its name before.
 type databaseKey struct {
 	Name ident.DBName
 	ID   string

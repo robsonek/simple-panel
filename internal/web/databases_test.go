@@ -1113,30 +1113,6 @@ func TestANewPasswordBeforeADeletionRepairsNothing(t *testing.T) {
 	wantText(t, "after it", p.get(path), "Not deleted The last deletion failed or was interrupted.")
 }
 
-// All databases from before there were IDs have the same one.
-func TestDatabasesFromBeforeThereWereIDs(t *testing.T) {
-	p := newDBPanel(t)
-	_, path, _ := p.open("a.example", "kind", "static")
-	p.has("a.example", "blog", "shop", "wiki")
-	p.agentHas(func() {
-		for i := range p.list["a.example"] {
-			p.list["a.example"][i].ID = "first"
-		}
-	})
-	remove := func(name string) {
-		p.confirm(p.post(path+"/delete", "version", p.version(), "database", name+" first", "confirm_name", name))
-	}
-	remove("shop")
-	const blog, wiki = "blog User blog_u , 48.0 KB New password : blog", "wiki User wiki_u , 48.0 KB New password : wiki"
-	wantText(t, "one waits", p.get(path), blog+" shop User shop_u , 48.0 KB Being deleted Show progress : shop "+wiki)
-	password := p.confirm(p.post(path+"/password", "version", p.version(), "name", "blog", "id", "first", "passwords", "3"))
-	wantText(t, "a new password for another one", password, "The password was changed", "Password "+dbPassword)
-	p.finish(store.JobFailed, "")
-	wantText(t, "one has failed", p.get(path), blog+" shop User shop_u , 48.0 KB Not deleted", wiki)
-	remove("wiki")
-	wantText(t, "another one waits", p.get(path), blog+" shop User shop_u , 48.0 KB Not deleted", "New password : shop wiki User wiki_u , 48.0 KB Being deleted")
-}
-
 // The panel knows its jobs, also if the agent does not answer.
 func TestADeletionIsNotQueuedTwiceWithoutTheAgent(t *testing.T) {
 	p := newDBPanel(t)

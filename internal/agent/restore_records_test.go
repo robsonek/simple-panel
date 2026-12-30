@@ -34,7 +34,7 @@ func TestARestoredDatabaseIsAnotherOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test"), Databases: true})
-	if id := s.recorded(t, "shop").ID; id == "" || id == firstID || id == drop.ID {
+	if id := s.recorded(t, "shop").ID; id == "" || id == drop.ID {
 		t.Errorf("the ID is %q, and was %q", id, drop.ID)
 	}
 	_, err := s.dropDatabase(t.Context(), drop, quiet)

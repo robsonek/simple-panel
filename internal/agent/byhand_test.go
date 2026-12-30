@@ -179,19 +179,6 @@ func TestFailedAttemptsDoNotForgetTheFileOfThePanel(t *testing.T) {
 	}
 }
 
-// The job that makes a database, or a restore, brings MariaDB the number of connections. A file
-// that somebody has changed is his.
-func TestADatabaseLeavesTheFileOfMariaDB(t *testing.T) {
-	s, _ := dbServer(t)
-	s.writeAsPanel(MariaDBConf, MariaDBOptions)
-	edited := "# Managed by simple-panel; changes are overwritten.\n[mariadbd]\nbind-address = 0.0.0.0\n"
-	s.write(MariaDBConf, edited)
-	s.createDB(t, "a.test", "shop", "shop")
-	if s.read(MariaDBConf) != edited {
-		t.Errorf("replaced:\n%s", s.read(MariaDBConf))
-	}
-}
-
 func TestLinesOfCronAreTakenOutWithoutAdoptingTheRest(t *testing.T) {
 	for _, byHand := range []bool{true, false} {
 		s := newServer(t)

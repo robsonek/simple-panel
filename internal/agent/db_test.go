@@ -447,24 +447,9 @@ func TestOldDeletionLeavesTheNewDatabaseAlone(t *testing.T) {
 		t.Errorf("a new deletion: %v", err)
 	}
 
-	// Nobody has created that one again.
 	s.createDB(t, "a.test", "shop", "clerk")
 	_, err = s.dropDatabase(t.Context(), api.DBDrop{Site: first.Site, Name: first.Name}, quiet)
-	wantCode(t, "a deletion without an ID", err, rpc.CodeConflict, "an earlier version of the panel has asked for it")
-
-	// One from before there were IDs can be deleted, and is no later one either.
-	s.createDB(t, "a.test", "old", "old")
-	s.write(databasesPath, regexp.MustCompile(` *"ID": "[^"]*",\n`).ReplaceAllString(s.read(databasesPath), ""))
-	old := s.dbDrop(t, "a.test", "old")
-	if old.ID == "" || old.ID == first.ID {
-		t.Errorf("ID %q", old.ID)
-	}
-	if _, err := s.dropDatabase(t.Context(), old, quiet); err != nil {
-		t.Fatal(err)
-	}
-	s.createDB(t, "a.test", "old", "old")
-	_, err = s.dropDatabase(t.Context(), old, quiet)
-	wantCode(t, "an old deletion of an old one", err, rpc.CodeConflict, "created again")
+	wantCode(t, "a deletion that does not say which one it means", err, rpc.CodeConflict, "nothing was deleted")
 }
 
 func TestDropDatabase(t *testing.T) {
@@ -728,8 +713,6 @@ func TestNewPasswordIsOnlyForTheOneMeant(t *testing.T) {
 	}
 }
 
-// The setup of an earlier version has written the options of MariaDB, and nobody runs it
-// again after an upgrade.
 // readOnly keeps the agent from writing records until restore is called.
 func (s *server) readOnly() (restore func()) {
 	s.t.Helper()
@@ -833,32 +816,6 @@ func TestDatabaseThatCouldNotBeRecorded(t *testing.T) {
 	s.mariadb = m.run
 	if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err != nil || len(s.databasesOf(t, "a.test")) != 0 {
 		t.Errorf("again: %v", err)
-	}
-}
-
-func TestFirstDatabaseRaisesTheConnections(t *testing.T) {
-	const earlier = "# Managed by simple-panel; changes are overwritten.\n[mariadbd]\nbind-address = 127.0.0.1\n"
-	for name, tt := range map[string]struct {
-		conf   string
-		raised bool
-	}{
-		"an earlier version": {earlier, true},
-		"this version":       {MariaDBOptions, false},
-		"a limit of his own": {earlier + "max_connections = 200\n", false},
-		"not of the panel":   {"[mariadbd]\n", false},
-		"no file":            {"", false},
-	} {
-		s, _ := dbServer(t)
-		if tt.conf != "" {
-			s.write(MariaDBConf, tt.conf)
-		}
-		s.createDB(t, "a.test", "shop", "shop")
-		if raised := strings.Contains(s.statements(), "SET GLOBAL max_connections = GREATEST(@@GLOBAL.max_connections, 400)"); raised != tt.raised {
-			t.Errorf("%s: raised %v", name, raised)
-		}
-		if tt.raised && s.read(MariaDBConf) != MariaDBOptions || !tt.raised && tt.conf != "" && s.read(MariaDBConf) != tt.conf {
-			t.Errorf("%s: %s", name, s.read(MariaDBConf))
-		}
 	}
 }
 
