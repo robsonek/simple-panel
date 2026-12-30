@@ -47,14 +47,12 @@ func (w warning) ID() string {
 // canHide reports whether a warning has the button. One without a key is only on the dashboard, and in no mail anyway.
 func (w warning) canHide() bool { return w.Key != noKey && !slices.Contains(neverHidden, w.Key) }
 
-// hideable returns the IDs for the button of a row, or nil if it has none.
-func hideable(row ...warning) (ids []string) {
-	for _, w := range row {
-		if w.canHide() {
-			ids = append(ids, w.ID())
-		}
+// Hide is what the button of a warning sends, or "" if it has none.
+func (w warning) Hide() string {
+	if !w.canHide() {
+		return ""
 	}
-	return ids
+	return w.ID()
 }
 
 // hides reports whether somebody has hidden a warning with all of its names, at its level. A new name shows all of it again.
@@ -78,7 +76,7 @@ func (s *server) chosenWarnings(r *http.Request, hidden bool) (chosen []warning,
 		return nil, err
 	}
 	for _, w := range append(h.sshTroubles(), h.Warnings...) {
-		if w.canHide() && h.hides(w) == hidden && slices.Contains(r.PostForm["problem"], w.ID()) {
+		if w.canHide() && h.hides(w) == hidden && r.PostForm.Get("problem") == w.ID() {
 			chosen = append(chosen, w)
 		}
 	}
