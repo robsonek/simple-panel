@@ -529,6 +529,7 @@ func firewallDoubts(*testing.T) map[reflect.Type]map[string]map[string]func(*fir
 			"Fixed":    nil, // see FixedPort
 			"Rules":    {"2 of your ports are not as usual.": func(p *firewallPanel) { p.state.Rules = nil }, "1 rule that is not in your list goes with the next change.": func(p *firewallPanel) { p.state.Rules = append(p.state.Rules, portRule("25", "tcp", "")) }},
 			"Others":   nil, // see FirewallOther
+			"Differs":  {"A change of these rules is only half done: ufw allow 25/tcp and ufw deny 1.": func(p *firewallPanel) { p.state.Differs = []string{"ufw allow 25/tcp", "ufw deny 1"} }},
 			"Services": nil, // see Service
 		},
 		reflect.TypeFor[api.FixedPort](): {
@@ -602,6 +603,18 @@ func TestFirewallPageTellsTheTruth(t *testing.T) {
 	}
 	p.finish(store.JobFailed, "ufw has refused a rule")
 	wantText(t, "a failed job", p.get("/firewall"), "Apply the firewall rules: this job failed", "ufw has refused a rule")
+
+	// A port of the list was closed, and the kernel still has its rule. The failure stays until that is gone.
+	p = calmFirewall(t)
+	p.agree(p.post("/firewall/port/delete", p.row("3000", "tcp")...))
+	p.finish(store.JobFailed, "ufw has ended")
+	p.state.Rules, p.state.Differs = p.job().Rules, []string{"ufw allow 3000/tcp"}
+	wantText(t, "half done", p.get("/firewall"), "this job failed", "ufw has ended", "Apply the rules again", "A change of these rules is only half done: ufw allow 3000/tcp.")
+	wantText(t, "the dashboard", p.get("/"), "The firewall is not as in the panel")
+	p.state.Differs = nil
+	if page := p.get("/firewall"); strings.Contains(page.text(), "this job failed") || strings.Contains(page.text(), "half done") || strings.Contains(page.text(), "Apply the rules again") {
+		t.Errorf("done since: %s", page.text())
+	}
 
 	p = calmFirewall(t)
 	p.state.Services = append(p.state.Services, api.Service{Port: "8080", Proto: "tcp", Program: "docker-proxy"})
@@ -774,7 +787,7 @@ func TestAJobOfTheFirewallNeedsItsQuestion(t *testing.T) {
 // The page in a language that has only files, in each state, and whatever it says about a form.
 func TestTheFirewallPageInAnotherLanguage(t *testing.T) {
 	// What the agent and the queue say stays English.
-	values := []string{"SSH", "HTTP", "IPv", "TCP", "UDP", "tcp", "udp", "node", "UTC", "Docker", "2001:db8::7", "db8", "Open port 3001/tcp to everybody", "Refused by ufw", "blog.example", "shop.example"}
+	values := []string{"SSH", "HTTP", "IPv", "TCP", "UDP", "tcp", "udp", "node", "UTC", "Docker", "2001:db8::7", "db8", "Open port 3001/tcp to everybody", "Refused by ufw", "ufw allow", "ufw deny", "blog.example", "shop.example"}
 	states := map[string]func(*firewallPanel){
 		"all is well":  func(*firewallPanel) {},
 		"without IPv6": func(p *firewallPanel) { p.state.IPv6 = false },

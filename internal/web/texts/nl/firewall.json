@@ -23,6 +23,7 @@
   "no_ipv6": "Er zijn geen regels voor IPv6, dus langs die weg komt niemand binnen.",
   "doubt_waits": "Een wijziging staat nog niet op de server.",
   "doubt_failed": "De laatste wijziging is mislukt of onderbroken.",
+  "doubt_differs": "Een wijziging van deze regels is maar half uitgevoerd: {rules}.",
   "doubt_ports": {"one": "{n} van [je poorten](ports) is niet zoals gebruikelijk.", "other": "{n} van [je poorten](ports) zijn niet zoals gebruikelijk."},
   "doubt_fixed": {"one": "{n} van de [poorten van de server](fixed) is niet zonder meer open.", "other": "{n} van de [poorten van de server](fixed) zijn niet zonder meer open."},
   "doubt_others": {"one": "{n} [regel die niet in je lijst staat](others) verdwijnt bij de volgende wijziging.", "other": "{n} [regels die niet in je lijst staan](others) verdwijnen bij de volgende wijziging."},

@@ -122,6 +122,7 @@
   "firewall.port_of_server": "{purpose} is firewall.websites_in_text or one of those next to it, or SSH.",
   "firewall.stays_fixed": "{purpose} is firewall.websites_in_text or one of those next to it, or SSH.",
   "firewall.doubt_failed": "The panel does not know which of the two: an interrupted job can have done all of its work.",
+  "firewall.doubt_differs": "The files of ufw have it already, but not the kernel, or the other way round. {rules} are rules as somebody gives them to ufw.",
   "job.waits_for": "{title} is the title of another job.",
   "job.started_by": "A label: the login of an account stands behind or below it, or job.panel.",
   "job.panel": "Who has started a job: the panel itself, in place of the login of an account.",

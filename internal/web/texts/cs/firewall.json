@@ -23,6 +23,7 @@
   "no_ipv6": "Nemá pravidla pro IPv6, takže se přes IPv6 nikdo nepřipojí.",
   "doubt_waits": "Některá změna ještě není na serveru.",
   "doubt_failed": "Poslední změna selhala nebo byla přerušena.",
+  "doubt_differs": "Změna těchto pravidel je hotová jen napůl: {rules}.",
   "doubt_ports": {"one": "{n} z [vašich portů](ports) není jako obvykle.", "few": "{n} z [vašich portů](ports) nejsou jako obvykle.", "many": "{n} z [vašich portů](ports) není jako obvykle.", "other": "{n} z [vašich portů](ports) není jako obvykle."},
   "doubt_fixed": {"one": "{n} z [portů serveru](fixed) není jednoznačně otevřený.", "few": "{n} z [portů serveru](fixed) nejsou jednoznačně otevřené.", "many": "{n} z [portů serveru](fixed) není jednoznačně otevřeno.", "other": "{n} z [portů serveru](fixed) není jednoznačně otevřených."},
   "doubt_others": {"one": "{n} [pravidlo, které není ve vašem seznamu](others), zmizí s příští změnou.", "few": "{n} [pravidla, která nejsou ve vašem seznamu](others), zmizí s příští změnou.", "many": "{n} [pravidla, které není ve vašem seznamu](others), zmizí s příští změnou.", "other": "{n} [pravidel, která nejsou ve vašem seznamu](others), zmizí s příští změnou."},

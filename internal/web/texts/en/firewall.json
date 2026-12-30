@@ -23,6 +23,7 @@
   "no_ipv6": "It has no rules for IPv6, so nobody gets in that way.",
   "doubt_waits": "A change is not on the server yet.",
   "doubt_failed": "The last change failed or was interrupted.",
+  "doubt_differs": "A change of these rules is only half done: {rules}.",
   "doubt_ports": {
     "one": "{n} of [your ports](ports) is not as usual.",
     "other": "{n} of [your ports](ports) are not as usual."

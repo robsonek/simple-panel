@@ -23,6 +23,7 @@
   "no_ipv6": "Nie ma reguł dla IPv6, więc tą drogą nikt się nie połączy.",
   "doubt_waits": "Jedna zmiana nie dotarła jeszcze na serwer.",
   "doubt_failed": "Ostatnia zmiana się nie udała albo została przerwana.",
+  "doubt_differs": "Zmiana tych reguł jest wykonana tylko w połowie: {rules}.",
   "doubt_ports": {
     "one": "Stan {n} z [Twoich portów](ports) jest inny niż zwykle.",
     "few": "Stan {n} z [Twoich portów](ports) jest inny niż zwykle.",

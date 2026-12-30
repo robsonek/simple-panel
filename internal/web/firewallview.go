@@ -188,7 +188,7 @@ type firewallView struct {
 	Ports      []portRow // of the list of the panel
 	Fixed      []portRow
 	Others     []portRow // rules that go with the next change
-	Lacking    bool      // the server lacks a rule of the list, and applying them would help
+	Lacking    bool      // the server lacks a rule of the list, or has only done half of a change, and applying them would help
 
 	Version int64
 	Form    firewallForm // for a new port
@@ -255,6 +255,8 @@ func newFirewallView(state api.FirewallStatus, problem error, list store.Firewal
 		}
 		view.Ports = append(view.Ports, row)
 	}
+	halfDone := len(state.Differs) > 0 && !waits
+	view.Lacking = view.Lacking || halfDone
 	var strange int
 	var ssh *firewallForm
 	var back bool
@@ -289,6 +291,7 @@ func newFirewallView(state api.FirewallStatus, problem error, list store.Firewal
 	}
 	doubt(waits, texts.Of("firewall.doubt_waits"))
 	doubt(view.Failed != nil, texts.Of("firewall.doubt_failed"))
+	doubt(halfDone, texts.Of("firewall.doubt_differs", "rules", asTheyAre(state.Differs)))
 	doubt(unusual > 0, texts.Of("firewall.doubt_ports", "n", unusual, "ports", "#own-title"))
 	doubt(strange > 0, texts.Of("firewall.doubt_fixed", "n", strange, "fixed", "#fixed-title"))
 	doubt(len(view.Others) > 0, texts.Of("firewall.doubt_others", "n", len(view.Others), "others", "#others-title"))

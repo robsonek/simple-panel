@@ -484,6 +484,45 @@ func TestAListForSSHThatLetsInNobody(t *testing.T) {
 	}
 }
 
+// ufw takes a rule out of its files first, and can fail before the kernel has let go of it. Then neither the list nor the files have it, and
+// the port is open.
+func TestThePageSeesWhatTheRunsSee(t *testing.T) {
+	h := newHost(t)
+	s, ssh := h.server(), []int{22}
+	before, after := Wanted{Rules: []api.FirewallRule{rule(t, "3000/tcp", "192.0.2.7/32"), rule(t, "3001/tcp", "")}}, Wanted{Rules: []api.FirewallRule{rule(t, "3001/tcp", "")}}
+	if err := s.Change(t.Context(), before, nil, ssh); err != nil {
+		t.Fatal(err)
+	}
+	look := func(when string, missing int, differs ...string) {
+		t.Helper()
+		state, err := s.Look(t.Context(), h.file(), ssh)
+		if err != nil || len(state.Missing) != missing || len(state.Own) != 1 || len(state.Others) > 0 || !slices.Equal(state.Differs, differs) || !state.Refuses {
+			t.Errorf("%s: %v, %+v", when, err, state)
+		}
+	}
+	h.Keeps = "allow tcp 3000"
+	h.Disturb = func(args []string) error {
+		if args[0] == "default" { // which would load all rules
+			return errors.New("ERROR: busy")
+		}
+		return nil
+	}
+	if err := s.Change(t.Context(), after, nil, ssh); err == nil {
+		t.Error("the run has seen nothing")
+	}
+	h.Keeps, h.Disturb = "", nil
+	if !h.LetsIn("192.0.2.7", 3000, "tcp") {
+		t.Fatal("the port is closed, so this tests nothing")
+	}
+	look("one rule too many", 0, "ufw allow from 192.0.2.7 to any port 3000 proto tcp")
+	if err := s.Keep(t.Context(), ssh); err != nil || h.LetsIn("192.0.2.7", 3000, "tcp") {
+		t.Errorf("%v, %s", err, h.Iptables(false, "ufw-user-input"))
+	}
+	look("the next run", 0)
+	h.Forget("allow tcp 3001")
+	look("one rule too few", 1, "ufw allow 3001/tcp")
+}
+
 // The kernel can let in everybody although the files of ufw say something else, for example after a run that was cut off. Nothing is noted
 // anywhere: the next run sees it.
 func TestTheKernelGetsThePolicyOfTheFiles(t *testing.T) {
@@ -760,6 +799,17 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 			t.Helper()
 			t.Errorf("%s\nwanted %+v\nfiles %q\nkernel:\n%s%s\non %v, %+v", what, w, h.Has(), h.Iptables(false, "ufw-user-input"), h.Iptables(true, "ufw-user-input"), h.On, h.file())
 		}
+		// The page is only calm if the kernel does what the files say, whatever became of a run. It names nothing if all is the same.
+		looks := func(w wish) {
+			t.Helper()
+			state, err := h.server().Look(t.Context(), h.file(), w.ssh)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if h.On && h.Agrees() != (len(state.Differs) == 0 && state.Refuses == (h.Policy == "DROP")) {
+				say(fmt.Sprintf("the page sees %+v", state), w)
+			}
+		}
 		isRight := func(w wish) {
 			t.Helper()
 			if !h.Agrees() {
@@ -889,6 +939,7 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 			if h.Disturb, h.Halfway, h.Refuses, h.Keeps = nil, false, "", ""; err == nil && h.On != was {
 				say("the firewall is turned on or off", next)
 			}
+			looks(next)
 			if ssh == nil && errors.As(err, new(*UnnamedError)) {
 				h.look = func() {}
 				continue // one in place of the rule for SSH, and nothing is changed
@@ -910,6 +961,7 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 				}
 			}
 			h.look = func() {}
+			looks(next)
 			// Nothing is noted, so what a run was to take away of somebody else is under the other rules again, and he asks once more.
 			if does != "look" && (err != nil || ssh == nil) {
 				err := h.server().Change(t.Context(), next.Wanted, h.others(h.file(), next.ssh), next.ssh)

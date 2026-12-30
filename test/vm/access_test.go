@@ -1080,7 +1080,7 @@ func TestSetupFirewallRules(t *testing.T) {
 	}
 
 	state := firewallState(t)
-	if !state.Active || !state.Refuses || len(state.Fixed) != 4 || len(state.Rules) != 3 || len(state.Others) > 0 {
+	if !state.Active || !state.Refuses || len(state.Fixed) != 4 || len(state.Rules) != 3 || len(state.Others) > 0 || len(state.Differs) > 0 {
 		t.Errorf("state %+v", state)
 	}
 	for _, f := range state.Fixed {
