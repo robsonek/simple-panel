@@ -15,10 +15,9 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
-const usage = `usage: simple-panel setup [--domain NAME] [--email ADDRESS] [--admin-key KEY] [--non-interactive]
+const usage = `usage: simple-panel setup [--domain NAME] [--admin-key KEY] [--non-interactive]
        simple-panel status [DOMAIN] [--json]
        simple-panel domain NAME
-       simple-panel email ADDRESS
        simple-panel ssh confirm
        simple-panel access allow ADDRESS|NETWORK... | --any
        simple-panel access reset | off
@@ -72,8 +71,6 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return statusCommand(context.Background(), args[1:], stdout, stderr)
 	case "domain":
 		return domainCommand(context.Background(), args[1:], stdout, stderr)
-	case "email":
-		return emailCommand(context.Background(), args[1:], stdout, stderr)
 	case "ssh":
 		return sshCommand(context.Background(), args[1:], stdout, stderr)
 	case "access":

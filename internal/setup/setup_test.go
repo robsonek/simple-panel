@@ -553,11 +553,11 @@ func TestALaterSetupInstallsNoOtherPHP(t *testing.T) {
 func TestMariaDBMustOnlyListenLocally(t *testing.T) {
 	h := newHost(t)
 	h.listen("0100007F:0CEA", "mariadbd", 70)
-	h.write("/etc/simple-panel/setup.json", `{"Email": "a@example.com", "AdminUser": "admin", "AdminKey": "`+testKey+`"}`)
+	h.write("/etc/simple-panel/setup.json", `{"AdminUser": "admin", "AdminKey": "`+testKey+`"}`)
 	h.mustSetup(answers())
 	h = newHost(t)
 	h.listen("00000000:0CEA", "mariadbd", 70)
-	h.write("/etc/simple-panel/setup.json", `{"Email": "a@example.com", "AdminUser": "admin", "AdminKey": "`+testKey+`"}`)
+	h.write("/etc/simple-panel/setup.json", `{"AdminUser": "admin", "AdminKey": "`+testKey+`"}`)
 	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "MariaDB listens") {
 		t.Errorf("error %v", err)
 	}

@@ -605,7 +605,7 @@ func TestSetupFromScratch(t *testing.T) {
 		t.Fatalf("rules %s", left)
 	}
 	key, public := newKey(t, "admin")
-	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	out := mustRun(t, "setup", "--non-interactive", "--admin-key", public)
 	t.Logf("simple-panel setup:\n%s", out)
 	link, token := out.link(t), strings.TrimPrefix(out.link(t), "/setup/")
 	refreshed(t) // PHP brings a newer library that nginx uses, so nginx starts once more
@@ -723,7 +723,7 @@ func TestSetupLooksAtSSHFirst(t *testing.T) {
 	setup := func() string {
 		t.Helper()
 		out, err := ssh(t, client, "root@"+serverIP, proof{key: rootKey},
-			"SUDO_USER=admin simple-panel setup --non-interactive --domain=panel.test --email=a@example.com --admin-key='"+key+"'")
+			"SUDO_USER=admin simple-panel setup --non-interactive --domain=panel.test --admin-key='"+key+"'")
 		if err == nil {
 			t.Fatalf("the setup went through:\n%s", out)
 		}

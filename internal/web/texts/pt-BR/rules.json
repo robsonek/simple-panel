@@ -3,7 +3,6 @@
   "invalid_schedule": "Agendamento inválido {input}: {reason}.",
   "invalid_command": "Comando inválido {input}: {reason}.",
   "invalid_database_name": "Nome de banco de dados inválido {input}: {reason}.",
-  "invalid_email": "Endereço de e-mail inválido {input}: {reason}.",
   "invalid_address": "Endereço inválido {input}: {reason}.",
   "invalid_php_version": "Versão do PHP inválida {input}: {reason}.",
   "invalid_port": "Porta inválida {input}: {reason}.",

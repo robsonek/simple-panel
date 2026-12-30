@@ -3,7 +3,6 @@
   "invalid_schedule": "Nieprawidłowy harmonogram {input}: {reason}.",
   "invalid_command": "Nieprawidłowe polecenie {input}: {reason}.",
   "invalid_database_name": "Nieprawidłowa nazwa bazy danych {input}: {reason}.",
-  "invalid_email": "Nieprawidłowy adres e-mail {input}: {reason}.",
   "invalid_address": "Nieprawidłowy adres {input}: {reason}.",
   "invalid_php_version": "Nieprawidłowa wersja PHP {input}: {reason}.",
   "invalid_port": "Nieprawidłowy port {input}: {reason}.",

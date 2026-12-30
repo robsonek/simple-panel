@@ -171,7 +171,7 @@ func TestInstallAsksFirst(t *testing.T) {
 		"something else":    {answer: "yellow\n", asks: true},
 		"no terminal":       {prepare: func(s sandbox) { os.Remove(s.terminal) }},
 		"interrupted":       {answer: "n\n", prepare: func(s sandbox) { os.WriteFile(s.source, []byte("x"), 0o600) }, goesOn: true},
-		"without questions": {answer: "n\n", args: []string{"--non-interactive", "--email", "a@example.com"}, goesOn: true},
+		"without questions": {answer: "n\n", args: []string{"--non-interactive"}, goesOn: true},
 	} {
 		s := newSandbox(t, "exit 0")
 		s.types(tt.answer)
@@ -338,7 +338,7 @@ func TestInstallTruncatedDoesNothing(t *testing.T) {
 	// it writes anything on the machine of this test.
 	s := newServer(t, "0", "debian", "13", "armhf")
 	script := renderedInstall(t)
-	if _, ran, _ := s.run(t, script, "--email", "a@example.com"); !strings.Contains(ran, "dpkg") {
+	if _, ran, _ := s.run(t, script, "--domain", "a.example.com"); !strings.Contains(ran, "dpkg") {
 		t.Fatalf("the whole script ran nothing, so this test proves nothing:\n%s", ran)
 	}
 	var cuts []int
@@ -350,7 +350,7 @@ func TestInstallTruncatedDoesNothing(t *testing.T) {
 		cuts = append(cuts, n)
 	}
 	for _, n := range cuts {
-		if out, ran, _ := s.run(t, script[:n], "--email", "a@example.com"); ran != "" {
+		if out, ran, _ := s.run(t, script[:n], "--domain", "a.example.com"); ran != "" {
 			t.Errorf("cut after %d bytes, it ran:\n%s%s\nend of the script: %q", n, ran, out, script[max(0, n-40):n])
 		}
 	}

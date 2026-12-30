@@ -272,8 +272,6 @@
   "mails_fail_text": "New problems are only here until then. If the settings are right, the next attempt comes by itself. To correct them, use `notify setup` in place of `notify test`. Run on the server:",
   "nobody_looks": "Nobody looks for problems to send a mail about",
   "nobody_looks_text": "The timer for that is off, or nothing has come of it for an hour. Until that is over, new problems are only here. To turn it on again, run on the server:",
-  "email_pending": "Let's Encrypt may still have the earlier e-mail address",
-  "email_pending_text": "The panel has {email}, but the account at Let's Encrypt has not got that yet, or it is not known. Change the address again. The last attempt says what was in the way.",
   "files_old": "Some files of the panel could not be written",
   "files_old_text": "They stay as they were, so the sites go on as before. The panel tries again by itself.",
   "files_odd": "Something about the files of the panel is not as it should be"

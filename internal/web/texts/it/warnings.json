@@ -256,8 +256,6 @@
   "mails_fail_text": "Fino ad allora i nuovi problemi compaiono solo qui. Se le impostazioni sono giuste, il prossimo tentativo avviene automaticamente. Per correggerle, usa `notify setup` al posto di `notify test`. Esegui sul server:",
   "nobody_looks": "Nessuno cerca problemi da segnalare per e-mail",
   "nobody_looks_text": "Il timer che se ne occupa è disattivato, o da un’ora non dà risultati. Finché è così, i nuovi problemi compaiono solo qui. Per riattivarlo, esegui sul server:",
-  "email_pending": "Let’s Encrypt potrebbe avere ancora l’indirizzo e-mail precedente",
-  "email_pending_text": "Il pannello ha {email}, ma l’account presso Let’s Encrypt non lo ha ancora ricevuto, o non si sa. Modifica di nuovo l’indirizzo. L’ultimo tentativo dice qual era l’ostacolo.",
   "files_old": "Non è stato possibile scrivere alcuni file del pannello",
   "files_old_text": "Restano com’erano, quindi i siti continuano come prima. Il pannello riprova da solo.",
   "files_odd": "Nei file del pannello qualcosa non è come dovrebbe essere"

@@ -67,7 +67,7 @@ func setUpWith(t *testing.T, deb, version string) *browser {
 	outsideNetwork(t)
 	startedByAdmin(t)
 	_, public := newKey(t, "admin")
-	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	out := mustRun(t, "setup", "--non-interactive", "--admin-key", public)
 	noNightlyBackup(t)
 	b := newBrowser(clientIP(2))
 	b.gate = out.gate(t)

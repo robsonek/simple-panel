@@ -256,8 +256,6 @@
   "mails_fail_text": "Bis dahin stehen neue Probleme nur hier. Falls die Einstellungen stimmen, kommt der nächste Versuch von selbst. Um sie zu korrigieren, verwenden Sie `notify setup` statt `notify test`. Führen Sie auf dem Server diesen Befehl aus:",
   "nobody_looks": "Es wird nicht nach Problemen gesucht, über die eine E-Mail zu senden wäre",
   "nobody_looks_text": "Der Timer dafür ist aus, oder seit einer Stunde ist nichts dabei herausgekommen. Bis das vorbei ist, stehen neue Probleme nur hier. Um ihn wieder einzuschalten, führen Sie auf dem Server diesen Befehl aus:",
-  "email_pending": "Let's Encrypt hat möglicherweise noch die frühere E-Mail-Adresse",
-  "email_pending_text": "Im Panel steht {email}, aber das Konto bei Let's Encrypt hat diese Adresse noch nicht, oder es ist nicht bekannt, ob es sie hat. Ändern Sie die Adresse noch einmal. Was im Weg war, steht beim letzten Versuch.",
   "files_old": "Einige Dateien des Panels konnten nicht geschrieben werden",
   "files_old_text": "Sie bleiben, wie sie waren, daher laufen die Websites weiter wie bisher. Das Panel versucht es von selbst noch einmal.",
   "files_odd": "Etwas an den Dateien des Panels ist nicht so, wie es sein sollte"

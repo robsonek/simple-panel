@@ -29,7 +29,7 @@ func TestSetupFreshAdminHandover(t *testing.T) {
 		output(t, "/usr/bin/systemctl", "restart", "ssh.service")
 		path, public := newKey(t, "firstadmin")
 		key = path
-		out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+		out := mustRun(t, "setup", "--non-interactive", "--admin-key", public)
 		refreshed(t)
 		b := newBrowser(clientIP(2))
 		if a := b.get(t, "/sites"); a.status != 303 || a.header.Get("Location") != "/login" {

@@ -16,7 +16,6 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/cloudflare"
-	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
@@ -28,7 +27,7 @@ import (
 const maxLooks = 8
 
 // serverOps are the operations that this page starts.
-var serverOps = []string{api.OpServiceRestart, api.OpUpdatesLook, api.OpUpdatesInstall, api.OpUpdatesMode, api.OpServerReboot, api.OpTLSEmail, api.OpPanelGate}
+var serverOps = []string{api.OpServiceRestart, api.OpUpdatesLook, api.OpUpdatesInstall, api.OpUpdatesMode, api.OpServerReboot, api.OpPanelGate}
 
 // serviceTitle is what the pages call a service.
 func serviceTitle(ref api.ServiceRef) string {
@@ -212,10 +211,8 @@ type machineView struct {
 	Wait       string     // see waitForServer
 	Notice     texts.Text // why what was sent was not done, or nil
 
-	Email      string // of the form
-	EmailError texts.Text
-	Gate       gateForm
-	Address    string // of the user, and for IPv6 his network, because the rest of the address changes
+	Gate    gateForm
+	Address string // of the user, and for IPv6 his network, because the rest of the address changes
 }
 
 // usualNetwork returns what belongs to one visitor: his address, or the /64 of IPv6 in which it changes. It is "" for one
@@ -256,9 +253,6 @@ func (s *server) renderMachine(w http.ResponseWriter, r *http.Request, status in
 	view.OldUnknown = h.Services != nil && h.Services.OldUnknown
 	view.Bars, view.Unknown, view.About, view.Pending = h.bars(view.Services, s.now()), h.unknownHere(), h.waiting(), h.updatesView(s.now())
 	if h.Server != nil {
-		if view.EmailError == nil {
-			view.Email = h.Server.Email
-		}
 		if !h.Server.Started.IsZero() {
 			view.Up = uptime(h.Server.Started, s.now())
 		}
@@ -449,24 +443,6 @@ func (s *server) changeUpdatesMode(w http.ResponseWriter, r *http.Request) error
 		title = texts.Of("titles.updates_on", "source", sourceInTitle(mode.Source))
 	}
 	return s.startJob(w, r, api.OpUpdatesMode, mode, title)
-}
-
-// changeEmail needs no code: nobody gets access by the address. A wrong one can keep new
-// certificates from being ordered, which the page of the certificate then says.
-func (s *server) changeEmail(w http.ResponseWriter, r *http.Request) error {
-	typed := r.PostForm.Get("email")
-	email, err := ident.ParseEmail(typed)
-	if err != nil {
-		return s.renderMachine(w, r, http.StatusUnprocessableEntity, machineView{Email: typed, EmailError: ruleText(err)})
-	}
-	pending, err := s.Store.PendingJobs(r.Context(), api.OpTLSEmail)
-	if err != nil {
-		return err
-	}
-	if len(pending) > 0 {
-		return s.renderServer(w, r, http.StatusConflict, texts.Of("server.changing_email_already"))
-	}
-	return s.startJob(w, r, api.OpTLSEmail, api.TLSEmail{Email: email}, texts.Of("titles.email", "email", email))
 }
 
 // prepareReboot checks everything about a restart of the server except the code.

@@ -131,8 +131,6 @@ sudo simple-panel notify setup
 
 It asks for a mailbox at any mail provider and for your address, and sends a test mail. From then on, you get a mail when something needs you, see [Notifications by mail](notifications.md).
 
-What Let's Encrypt has to say comes to another address, that of the whole server and not of one site: the page **Server** shows it under **More**, as **Mail for Let's Encrypt**.
-
 ## What the setup sets
 
 - **The clock:** a program sets it by the time of the internet, because nobody can sign in once it is too far off. If the dashboard says that the clock is not synchronized, run `sudo simple-panel setup`, which turns that program on again. If it still says so after ten minutes, the network of the server lets no time through: that is NTP, port 123 over UDP. Ask your provider about it.

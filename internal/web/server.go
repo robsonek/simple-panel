@@ -230,7 +230,6 @@ func newServer(d Deps) *server {
 	s.handle("POST /server/updates/install", s.installUpdates)
 	s.handle("POST /server/updates/mode", s.changeUpdatesMode, destructive("Turn off automatic updates"), prepared(s.prepareMode))
 	s.handle("POST /server/reboot", s.rebootServer, destructive("Restart the server"), prepared(s.prepareReboot))
-	s.handle("POST /server/email", s.changeEmail)
 	s.handle("POST /server/gate", s.setGate, destructive("Set the password in front of the panel"), prepared(s.prepareGate), inForm(s.askGateAgain))
 	s.handle("POST /server/gate/remove", s.removeGate, destructive("Remove the password in front of the panel"), prepared(s.prepareGateRemoval))
 	s.handle("POST /server/advice/hide", s.hideAdvice)

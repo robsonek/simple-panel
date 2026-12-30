@@ -28,7 +28,6 @@
   "all_files": "todos los archivos del panel",
   "files_not_yet": "El agente ya arrancó, pero aún no los ha mirado todos.",
   "notify": "las notificaciones por correo",
-  "email": "la dirección de correo para Let's Encrypt",
   "settings": "los ajustes del servidor",
   "clock": "si el reloj está en hora",
   "clock_soon": "El servidor acaba de arrancar, y el reloj tarda unos minutos en ponerse en hora.",

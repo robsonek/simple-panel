@@ -50,7 +50,7 @@ func newTLS(t *testing.T) *tlsServer {
 	oldPoll, oldTest, oldEnd := lockPoll, selfTestLimit, workersEnd
 	lockPoll, selfTestLimit, workersEnd = time.Millisecond, 40*time.Millisecond, time.Millisecond
 	t.Cleanup(func() { lockPoll, selfTestLimit, workersEnd = oldPoll, oldTest, oldEnd })
-	s.write(SetupPath, `{"Email": "admin@example.com"}`)
+	s.write(SetupPath, `{}`)
 	s.write(certbot, "")
 	s.now = func() time.Time { return s.time }
 	s.certbot = s.runCertbot
@@ -243,7 +243,7 @@ func TestNewSiteGetsACertificate(t *testing.T) {
 	}
 	i := slices.IndexFunc(s.Calls(), func(c sysruntest.Call) bool { return c.Path == certbot })
 	want := []string{
-		"certonly", "--non-interactive", "--agree-tos", "--email=admin@example.com", "--webroot", "--webroot-path", "/var/lib/simple-panel/acme",
+		"certonly", "--non-interactive", "--agree-tos", "--register-unsafely-without-email", "--webroot", "--webroot-path", "/var/lib/simple-panel/acme",
 		"--cert-name", "sp-a.test", "--server", "https://acme-v02.api.letsencrypt.org/directory",
 		"--keep-until-expiring", "--renew-with-new-domains", "--no-directory-hooks", "--key-type", "ecdsa", "--elliptic-curve", "secp384r1", "-d", "a.test", "-d", "www.a.test",
 	}
@@ -704,7 +704,7 @@ func TestASavedSiteOrdersOnlyForItsCertificate(t *testing.T) {
 
 	// The panel has no button for its own, so a command of root never waits.
 	s.reset()
-	s.write(SetupPath, `{"Email": "admin@example.com", "Domain": "b.test"}`)
+	s.write(SetupPath, `{"Domain": "b.test"}`)
 	for range 2 {
 		if complete, _, err := s.certifyPanel(t.Context(), quiet); complete || err != nil {
 			t.Errorf("%t, %v", complete, err)
@@ -1558,7 +1558,7 @@ func TestFilesOfTheLongestDomain(t *testing.T) {
 func TestPanelCertificate(t *testing.T) {
 	s := newTLS(t)
 	write := func(name string) {
-		s.write(SetupPath, `{"Domain": "`+name+`", "Email": "admin@example.com"}`)
+		s.write(SetupPath, `{"Domain": "`+name+`"}`)
 		data, err := SelfSigned([]string{name}, nil, time.Now())
 		if err != nil {
 			t.Fatal(err)
@@ -1613,7 +1613,7 @@ func TestPanelCertificate(t *testing.T) {
 	delete(s.fail, "nginx -t")
 
 	// No domain, no certificate.
-	s.write(SetupPath, `{"Email": "admin@example.com"}`)
+	s.write(SetupPath, `{}`)
 	if done, message, err := s.certifyPanel(t.Context(), func(string) {}); err != nil || done || message == "" {
 		t.Errorf("without a domain: %v %q %v", done, message, err)
 	}
@@ -1647,7 +1647,6 @@ func TestExplainCertbot(t *testing.T) {
 		"There were too many requests of a given type :: Error creating new order :: too many failed authorizations recently":                                                                                                 "Let's Encrypt itself refuses this for now. Its words: There were too many requests of a given type :: Error creating new order :: too many failed authorizations recently",
 		"Error creating new order :: Cannot issue for \"a.test\": Domain name does not end with a valid public suffix (TLD)":                                                                                                  "Let's Encrypt does not issue certificates for these names",
 		"requests.exceptions.ConnectionError: HTTPSConnectionPool(host='acme-v02.api.letsencrypt.org', port=443): Max retries exceeded with url: /directory":                                                                  "This server cannot reach Let's Encrypt",
-		"Unable to register an account with ACME server. contact email has invalid domain":                                                                                                                                    "e-mail address",
 		"The service is down for maintenance or had an internal error. Check https://letsencrypt.status.io/ for more details.":                                                                                                "a problem of its own",
 		"An unexpected error occurred:\nOrder included an identifier for which issuance is forbidden by policy: \"a.test\"":                                                                                                   "Let's Encrypt does not issue certificates for these names",
 		"Traceback": "journalctl -t simple-panel-certbot",

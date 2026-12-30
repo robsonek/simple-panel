@@ -747,39 +747,6 @@ func TestTheServerPageHasEachWarningInItsPlace(t *testing.T) {
 	}
 }
 
-func TestTheEmailForLetsEncryptIsChangedHere(t *testing.T) {
-	p := newServerPanel(t)
-	p.status.Email = "old@example.com"
-	if form := p.get("/server").form("/server/email"); form.Get("email") != "old@example.com" {
-		t.Errorf("form %v", form)
-	}
-	// Root can have written this one into the record.
-	p.status.Email = "-x@example.com"
-	if page := p.get("/server"); page.StatusCode != 200 || page.form("/server/email").Get("email") != "-x@example.com" {
-		t.Errorf("an address that is refused now: %d", page.StatusCode)
-	}
-	jobs := p.jobs()
-	if res := p.post("/server/email", "email", "-x@example.com"); res.StatusCode != 422 {
-		t.Errorf("an address that begins like an option: %d", res.StatusCode)
-	}
-	res := p.post("/server/email", "email", "nobody")
-	if !strings.Contains(res.body, `<details class="fold-row" open>`) {
-		t.Error("the form with the mistake is folded")
-	}
-	if form := res.form("/server/email"); res.StatusCode != 422 || form.Get("email") != "nobody" || !strings.Contains(res.text(), "Invalid e-mail address") || p.jobs() != jobs {
-		t.Errorf("a mistake: %d %v", res.StatusCode, form)
-	}
-	if res := p.post("/server/email", "email", "new@example.com"); res.StatusCode != 303 {
-		t.Fatalf("%d %s", res.StatusCode, res.text())
-	}
-	if job, payload := p.lastJob(); job.Op != api.OpTLSEmail || payload != `{"Email":"new@example.com"}` || job.Title != "Change the e-mail address for Let's Encrypt to new@example.com" {
-		t.Errorf("%+v %s", job, payload)
-	}
-	if res := p.post("/server/email", "email", "newer@example.com"); res.StatusCode != 409 {
-		t.Errorf("a second one: %d", res.StatusCode)
-	}
-}
-
 // To end dpkg in the middle of its work leaves half installed packages.
 func TestNobodyIsToldToEndDpkg(t *testing.T) {
 	p := newServerPanel(t)
@@ -867,24 +834,9 @@ func TestTheServerPageNamesOnlyWhatIsUnknownAboutIt(t *testing.T) {
 
 func TestTheServerPageSaysWhatItDoesNotKnow(t *testing.T) {
 	p := newServerPanel(t)
-	p.status.Email = "new@example.com"
 	if page := p.get("/"); !strings.Contains(page.text(), "is in order") {
 		t.Fatalf("%s", page.text())
 	}
-	p.status.EmailPending = true
-	for _, path := range []string{"/", "/server"} {
-		if page := p.get(path); strings.Contains(page.text(), "is in order") {
-			t.Errorf("%s: %s", path, page.text())
-		} else {
-			wantText(t, path, page, "Let's Encrypt may still have the earlier e-mail address", "new@example.com", "The last attempt says")
-		}
-	}
-	p.wantNothingTakenForGone(nil)
-	p.status.Email, p.status.EmailPending, p.status.EmailUnknown = "", false, true
-	for _, path := range []string{"/", "/server"} {
-		wantText(t, path, p.get(path), "could not be checked", "the e-mail address for Let's Encrypt")
-	}
-	p.status.EmailUnknown = false
 	p.files.Looking = true
 	page := p.get("/")
 	if wantText(t, "files", page, "could not be checked", "the files of the panel", "has not looked at all of them yet"); strings.Contains(page.text(), "is in order") {

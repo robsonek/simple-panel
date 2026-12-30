@@ -272,8 +272,6 @@
   "mails_fail_text": "O zamana kadar yeni sorunlar yalnızca burada görünür. Ayarlar doğruysa sonraki deneme kendiliğinden yapılır. Düzeltmek için `notify test` yerine `notify setup` kullanın. Sunucuda şunu çalıştırın:",
   "nobody_looks": "E-posta gönderilecek sorunlar aranmıyor",
   "nobody_looks_text": "Bunun zamanlayıcısı kapalı ya da bir saattir hiçbir sonuç vermedi. Bu sona erene kadar yeni sorunlar yalnızca burada görünür. Yeniden açmak için sunucuda şunu çalıştırın:",
-  "email_pending": "Let's Encrypt hâlâ önceki e-posta adresini kullanıyor olabilir",
-  "email_pending_text": "Panelde {email} adresi var, ancak Let's Encrypt hesabı bunu henüz almadı ya da alıp almadığı bilinmiyor. Adresi yeniden değiştirin. Engelin ne olduğu son denemede yazar.",
   "files_old": "Panelin bazı dosyaları yazılamadı",
   "files_old_text": "Eskisi gibi kalırlar, bu yüzden siteler önceki gibi çalışmaya devam eder. Panel kendiliğinden yeniden dener.",
   "files_odd": "Panelin dosyalarında olması gerektiği gibi olmayan bir şey var"

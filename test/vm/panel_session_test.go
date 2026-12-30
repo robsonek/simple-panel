@@ -24,7 +24,7 @@ func TestSetupTLSPanelSession(t *testing.T) {
 	roots := internet(t)
 	points(t, "panel.test", publicIP)
 	_, key := newKey(t, "admin")
-	out := mustRun(t, "setup", "--non-interactive", "--domain", "panel.test", "--email", "admin@example.com", "--admin-key", key)
+	out := mustRun(t, "setup", "--non-interactive", "--domain", "panel.test", "--admin-key", key)
 	stopDailyApt(t)
 
 	b := newBrowser(clientIP(2))

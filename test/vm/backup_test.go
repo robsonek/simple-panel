@@ -1192,7 +1192,7 @@ func TestDisasterRecovery(t *testing.T) {
 	freshInstall(t)
 	idleDailyApt(t) // setup enables the timers before the restore can stop them
 	_, public := newKey(t, "admin")
-	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	out := mustRun(t, "setup", "--non-interactive", "--admin-key", public)
 	stopAptTimers(t) // a new libc starts systemd again, and whoever asks it at that moment gets no answer
 	key := out.find(t, `^  Recovery key: +(\S+)\r?$`)
 	startS3(t)
@@ -1293,7 +1293,7 @@ func recoverServer(t *testing.T) {
 	freshInstall(t)
 	idleDailyApt(t) // setup enables the timers before the restore can stop them
 	_, public := newKey(t, "admin")
-	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	out := mustRun(t, "setup", "--non-interactive", "--admin-key", public)
 	stopAptTimers(t) // a new libc starts systemd again, and whoever asks it at that moment gets no answer
 	if out.find(t, `^  Recovery key: +(\S+)\r?$`) == want.RecoveryKey {
 		t.Fatal("this is not a new server")

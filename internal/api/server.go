@@ -66,7 +66,7 @@ var GoingOn = []string{OpServerReboot, OpUpdatesInstall}
 
 // LongRunning are the operations that can take minutes or hours, for a site or a package. The
 // agent does them next to all others, see rpc.HandleLong.
-var LongRunning = []string{OpSiteDelete, OpBackupRestore, OpSiteRestore, OpUpdatesLook, OpUpdatesInstall, OpPHPInstall, OpPHPRemove, OpPHPExtensionAdd, OpPHPExtensionRemove, OpTLSEmail, OpRedisApply, OpProgramsApply, OpDBRemote}
+var LongRunning = []string{OpSiteDelete, OpBackupRestore, OpSiteRestore, OpUpdatesLook, OpUpdatesInstall, OpPHPInstall, OpPHPRemove, OpPHPExtensionAdd, OpPHPExtensionRemove, OpRedisApply, OpProgramsApply, OpDBRemote}
 
 // FromHereHeader is in the answer of the panel to a request that comes from this server itself, which
 // it refuses. So the setup can tell that the panel has answered.
@@ -180,11 +180,6 @@ type ServerStatus struct {
 	// Panel is the domain of the panel, which no site can have. It is unset if there is none, or if
 	// it is not known.
 	Panel ident.Domain `json:",omitzero"`
-
-	// Email is the address for Let's Encrypt, "" if there is none. EmailUnknown says that nobody can
-	// tell, and EmailPending that the account at Let's Encrypt may still have the previous one.
-	Email                      string
-	EmailUnknown, EmailPending bool
 }
 
 // Unguarded is one thing that sites are not kept from.

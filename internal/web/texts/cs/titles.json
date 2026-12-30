@@ -27,7 +27,6 @@
   "updates_install": "Instalace aktualizací: {sources}",
   "updates_off": "Vypnutí automatických aktualizací: {source}",
   "updates_on": "Zapnutí automatických aktualizací: {source}",
-  "email": "Změna e-mailové adresy pro Let's Encrypt na {email}",
   "gate": "Nastavení vstupního hesla panelu s uživatelským jménem {user}",
   "gate_except": "Změna výjimek ze vstupního hesla panelu, s uživatelským jménem {user}",
   "gate_off": "Odebrání vstupního hesla panelu",

@@ -256,8 +256,6 @@
   "mails_fail_text": "Tot die tijd staan nieuwe problemen alleen hier. Zijn de instellingen juist, dan komt de volgende poging vanzelf. Gebruik `notify setup` in plaats van `notify test` om ze te verbeteren. Voer uit op de server:",
   "nobody_looks": "Niemand kijkt of er problemen zijn om over te mailen",
   "nobody_looks_text": "De timer daarvoor staat uit, of er is al een uur niets van gekomen. Zolang dat zo is, staan nieuwe problemen alleen hier. Voer deze opdracht uit op de server om hem weer in te schakelen:",
-  "email_pending": "Let's Encrypt heeft mogelijk nog het eerdere e-mailadres",
-  "email_pending_text": "In het paneel staat {email}, maar het account bij Let's Encrypt heeft dat adres nog niet, of het is niet bekend of dat zo is. Wijzig het adres opnieuw. Bij de laatste poging staat wat er in de weg stond.",
   "files_old": "Sommige bestanden van het paneel konden niet worden geschreven",
   "files_old_text": "Ze blijven zoals ze waren, dus de websites werken door zoals voorheen. Het paneel probeert het automatisch opnieuw.",
   "files_odd": "Er is iets met de bestanden van het paneel niet zoals het hoort"

@@ -256,8 +256,6 @@
   "mails_fail_text": "Do té doby uvidíte nové problémy jen tady. Pokud je nastavení správné, další pokus proběhne sám. Chcete-li ho opravit, použijte `notify setup` místo `notify test`. Spusťte na serveru:",
   "nobody_looks": "Nic nehlídá problémy, o kterých se má poslat e-mail",
   "nobody_looks_text": "Časovač, který to dělá, je vypnutý, nebo už hodinu nepřinesl žádný výsledek. Dokud to tak je, uvidíte nové problémy jen tady. Chcete-li ho znovu zapnout, spusťte na serveru:",
-  "email_pending": "Let's Encrypt možná stále má dřívější e-mailovou adresu",
-  "email_pending_text": "Panel má adresu {email}, ale účet u Let's Encrypt ji ještě nedostal, nebo to není známo. Změňte adresu znovu. Co tomu bránilo, říká poslední pokus.",
   "files_old": "Některé soubory panelu se nepodařilo zapsat",
   "files_old_text": "Zůstávají, jaké byly, takže weby běží dál jako dosud. Panel to sám zkusí znovu.",
   "files_odd": "Se soubory panelu není něco v pořádku"

@@ -44,7 +44,6 @@ func TestPlan(t *testing.T) {
 		remove   = job(api.OpPHPRemove, `{"Version":"8.5"}`)
 		imagick  = job(api.OpPHPExtensionAdd, `{"Version":"8.4","Extension":"imagick"}`)
 		soap     = job(api.OpPHPExtensionRemove, `{"Version":"8.5","Extension":"soap"}`)
-		email    = job(api.OpTLSEmail, `{"Email":"a@example.com"}`)
 		unread   = job(api.OpSiteDelete, `{"Domain":["b.test"]}`)
 		redisA   = job(api.OpRedisApply, `{"Site":"a.test","Instances":[{"Name":"main","MemoryMB":64,"Refuse":false}],"Remove":[]}`)
 		redisB   = job(api.OpRedisApply, `{"Site":"b.test","Instances":[],"Remove":["main"]}`)
@@ -92,7 +91,6 @@ func TestPlan(t *testing.T) {
 		"MariaDB is restarted to open a database":              {[]store.Job{run(open), static, drop, nginx, closing}, "r s 1 1 1"},
 		"it waits for what needs MariaDB":                      {[]store.Job{run(restoreA), open, closing}, "r 1 2"},
 		"a database is closed at any time":                     {[]store.Job{run(restoreA), nginx, closing, applyB}, "r s s s"},
-		"the last address counts":                              {[]store.Job{run(email), email, restoreA}, "r 1 s"},
 		"nobody knows what it needs, so it runs alone":         {[]store.Job{run(restoreA), unread, applyB}, "r 1 2"},
 		"nothing runs during a restart":                        {[]store.Job{run(reboot), applyA, restoreA}, "r 1 1"},
 		"one that runs already counts, although it is younger": {[]store.Job{applyA, run(restoreA)}, "2 r"},

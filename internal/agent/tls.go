@@ -533,10 +533,6 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 		return false, message, nil
 	}
 
-	setup, err := a.panelSetup()
-	if err != nil {
-		return false, "", err
-	}
 	for _, check := range r.Names {
 		if check.Warning != "" {
 			p(check.Warning)
@@ -557,7 +553,7 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 		return false, "", err
 	}
 	a.toJournal(ctx, certbotLog, fmt.Sprintf("Ordering a certificate for %s, because %s.", strings.Join(names, " "), reason))
-	err = a.runCertbot(ctx, c.domain, names, server, setup.Email, cert != nil && reason == otherServer)
+	err = a.runCertbot(ctx, c.domain, names, server, cert != nil && reason == otherServer)
 	var failure *orderError
 	switch {
 	case err == nil:

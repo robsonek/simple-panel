@@ -21,7 +21,7 @@ func TestSetupPanelFromInsideASite(t *testing.T) {
 	outsideNetwork(t)
 	const name = "panel.example.com"
 	_, public := newKey(t, "admin")
-	mustRun(t, "setup", "--non-interactive", "--domain", name, "--email", "admin@example.com", "--admin-key", public)
+	mustRun(t, "setup", "--non-interactive", "--domain", name, "--admin-key", public)
 	refreshed(t)
 
 	// Further addresses of the server: two that an interface has, and a whole network that only the kernel knows.

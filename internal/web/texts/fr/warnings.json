@@ -272,8 +272,6 @@
   "mails_fail_text": "D’ici là, les nouveaux problèmes ne figurent qu’ici. Si les paramètres sont corrects, la prochaine tentative a lieu d’elle-même. Pour les corriger, utilisez `notify setup` à la place de `notify test`. Lancez sur le serveur :",
   "nobody_looks": "Personne ne cherche de problèmes à signaler par e-mail",
   "nobody_looks_text": "La minuterie prévue pour cela est désactivée, ou n’a rien donné depuis une heure. Tant que ce n’est pas réglé, les nouveaux problèmes ne figurent qu’ici. Pour la réactiver, lancez sur le serveur :",
-  "email_pending": "Let’s Encrypt a peut-être encore l’ancienne adresse e-mail",
-  "email_pending_text": "Le panneau a {email}, mais le compte chez Let’s Encrypt ne l’a pas encore, ou on ne le sait pas. Changez de nouveau l’adresse. La dernière tentative dit ce qui faisait obstacle.",
   "files_old": "Certains fichiers du panneau n’ont pas pu être écrits",
   "files_old_text": "Ils restent tels quels, les sites continuent donc comme avant. Le panneau réessaie de lui-même.",
   "files_odd": "Quelque chose dans les fichiers du panneau n’est pas comme cela devrait être"

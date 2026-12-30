@@ -3,7 +3,6 @@
   "invalid_schedule": "Неправильний розклад {input}: {reason}.",
   "invalid_command": "Неправильна команда {input}: {reason}.",
   "invalid_database_name": "Неправильна назва бази даних {input}: {reason}.",
-  "invalid_email": "Неправильна адреса електронної пошти {input}: {reason}.",
   "invalid_address": "Неправильна адреса {input}: {reason}.",
   "invalid_php_version": "Неправильна версія PHP {input}: {reason}.",
   "invalid_port": "Неправильний порт {input}: {reason}.",

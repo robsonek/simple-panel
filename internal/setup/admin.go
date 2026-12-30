@@ -78,12 +78,6 @@ func (s *Setup) entry(path, name string, fields int) ([]string, error) {
 	return nil, nil
 }
 
-// ParseEmail checks an address for Let's Encrypt.
-func ParseEmail(address string) (string, error) {
-	email, err := ident.ParseEmail(address)
-	return email.String(), err
-}
-
 // Administrator says who the administrator of the server is: whoever has started this run, with sudo or as root, or the
 // one of the record once the setup has ended. It comes before the questions and before the first change, so that somebody
 // who has meant another one can stop. hasKey: SSH lets him in with a key already.

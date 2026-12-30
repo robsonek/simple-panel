@@ -1045,7 +1045,7 @@ func (w *walk) setUpReports() {
 func (w *walk) install() {
 	s := w.s
 	s.running[nginxService], s.running[fail2banService], s.running[mariadbService] = true, true, true
-	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
+	s.write(SetupPath, `{"Finished": true}`)
 	s.write(PanelVhost, string(PanelVhostConf(PanelHost{})))
 	s.write(MariaDBConf, s.mariadbOptions())
 	s.write(mariadbDropIn, string(MariaDBDropIn()))

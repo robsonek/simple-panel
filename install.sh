@@ -6,7 +6,7 @@
 # It adds the apt repository of SimplePanel, installs the package and runs
 # "simple-panel setup", which gets the arguments given to this script:
 #
-#   curl -fsSL https://HOST/install.sh | sudo bash -s -- --email you@example.com
+#   curl -fsSL https://HOST/install.sh | sudo bash -s -- --domain panel.example.com
 #
 # If it is interrupted, the same command goes on. Everything happens in main, which the last line
 # calls, so that a download cut short does nothing.
@@ -151,7 +151,7 @@ ask_first() {
 	local answer=
 	[[ " $* " != *' --non-interactive '* && ! -e $source_list ]] || return 0
 	{ : <"$terminal"; } 2>/dev/null ||
-		die "there is no terminal to ask a question on; to install without questions, add: -s -- --non-interactive --email you@example.com"
+		die "there is no terminal to ask a question on; to install without questions, add: -s -- --non-interactive"
 	echo 'Is this a fresh Debian 13? SimplePanel sets up this server in its own way and overwrites'
 	printf 'the settings that are there. [y/N] '
 	read -r answer <"$terminal" || true

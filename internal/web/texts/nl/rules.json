@@ -3,7 +3,6 @@
   "invalid_schedule": "Ongeldig schema {input}: {reason}.",
   "invalid_command": "Ongeldige opdracht {input}: {reason}.",
   "invalid_database_name": "Ongeldige databasenaam {input}: {reason}.",
-  "invalid_email": "Ongeldig e-mailadres {input}: {reason}.",
   "invalid_address": "Ongeldig adres {input}: {reason}.",
   "invalid_php_version": "Ongeldige PHP-versie {input}: {reason}.",
   "invalid_port": "Ongeldige poort {input}: {reason}.",

@@ -28,7 +28,6 @@
   "all_files": "alle bestanden van het paneel",
   "files_not_yet": "De agent is gestart en heeft ze nog niet allemaal bekeken.",
   "notify": "de meldingen per e-mail",
-  "email": "het e-mailadres voor Let's Encrypt",
   "settings": "de instellingen van de server",
   "clock": "of de klok gelijkloopt",
   "clock_soon": "De server is net gestart, en het duurt een paar minuten voordat de klok is gelijkgezet.",

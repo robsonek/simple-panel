@@ -166,7 +166,7 @@ func serverStatus() api.ServerStatus {
 	return api.ServerStatus{
 		SSH: api.SSHStatus{Port: 22, Passwords: true}, MemoryMB: 7940, FreeMB: 4710, Load: [3]float64{0.42, 0.36, 0.31}, CPUs: 4,
 		Disks: []api.Disk{{Path: "/", Used: 61 * gigabyte, Total: 157 * gigabyte, Percent: 41, Free: 88 * gigabyte, Files: 1_240_518, FreeFiles: 9_245_242}},
-		Boot:  "demo", Started: at(time.November, 27, 4, 2), Panel: domain(panelDomain), Email: "hostmaster@example.com",
+		Boot:  "demo", Started: at(time.November, 27, 4, 2), Panel: domain(panelDomain),
 	}
 }
 

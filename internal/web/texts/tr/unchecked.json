@@ -30,7 +30,6 @@
   "all_files": "panelin tüm dosyaları",
   "files_not_yet": "Sunucu aracısı yeni başladı ve hepsine henüz bakmadı.",
   "notify": "e-posta bildirimleri",
-  "email": "Let's Encrypt için e-posta adresi",
 
   "settings": "sunucunun ayarları",
   "clock": "saatin doğru olup olmadığı",

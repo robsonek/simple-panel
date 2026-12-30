@@ -23,7 +23,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	output(t, "/usr/sbin/ip", "link", "add", "vpn0", "type", "dummy")
 	output(t, "/usr/sbin/ufw", "allow", "22/tcp")
 	output(t, "/usr/sbin/ufw", "allow", "in", "on", "vpn0")
-	first := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	first := mustRun(t, "setup", "--non-interactive", "--admin-key", public)
 	rules := output(t, "/usr/sbin/ufw", "show", "added")
 	for _, port := range []string{"80/tcp", "443/tcp", "443/udp"} {
 		if !strings.Contains(rules, "\nufw allow "+port+" comment ") {

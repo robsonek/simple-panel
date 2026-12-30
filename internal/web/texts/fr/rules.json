@@ -3,7 +3,6 @@
   "invalid_schedule": "La planification {input} n’est pas valide : {reason}.",
   "invalid_command": "La commande {input} n’est pas valide : {reason}.",
   "invalid_database_name": "Le nom de base de données {input} n’est pas valide : {reason}.",
-  "invalid_email": "L’adresse e-mail {input} n’est pas valide : {reason}.",
   "invalid_address": "L’adresse {input} n’est pas valide : {reason}.",
   "invalid_php_version": "La version de PHP {input} n’est pas valide : {reason}.",
   "invalid_port": "Le port {input} n’est pas valide : {reason}.",

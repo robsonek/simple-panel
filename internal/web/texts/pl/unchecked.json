@@ -30,7 +30,6 @@
   "all_files": "wszystkie pliki panelu",
   "files_not_yet": "Agent dopiero się uruchomił i jeszcze nie sprawdził wszystkich.",
   "notify": "powiadomienia mailem",
-  "email": "adres e-mail dla Let's Encrypt",
 
   "settings": "ustawienia serwera",
   "clock": "czy zegar dobrze wskazuje czas",

@@ -3,7 +3,9 @@ package agent
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -211,4 +213,23 @@ func (a *Agent) gateEntries() (entries []api.BasicAuth, err error) {
 		}
 	}
 	return entries, err
+}
+
+// setupRecord returns the record of the setup with other values. The caller holds SetupLock.
+func (a *Agent) setupRecord(values map[string]any) (file, error) {
+	data, err := os.ReadFile(a.at(SetupPath))
+	if err != nil {
+		return file{}, rpc.Failed("this server is not set up yet", err)
+	}
+	var record map[string]json.RawMessage // most of it is only known to the setup
+	if err := json.Unmarshal(data, &record); err != nil {
+		return file{}, fmt.Errorf("%s: %w", SetupPath, err)
+	}
+	for name, value := range values {
+		if record[name], err = json.Marshal(value); err != nil {
+			return file{}, err
+		}
+	}
+	data, err = json.MarshalIndent(record, "", "  ")
+	return file{path: SetupPath, data: append(data, '\n'), mode: 0o600}, err
 }

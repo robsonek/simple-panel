@@ -3,7 +3,6 @@
   "invalid_schedule": "Ungültiger Zeitplan {input}: {reason}.",
   "invalid_command": "Ungültiger Befehl {input}: {reason}.",
   "invalid_database_name": "Ungültiger Datenbankname {input}: {reason}.",
-  "invalid_email": "Ungültige E-Mail-Adresse {input}: {reason}.",
   "invalid_address": "Ungültige Adresse {input}: {reason}.",
   "invalid_php_version": "Ungültige PHP-Version {input}: {reason}.",
   "invalid_port": "Ungültiger Port {input}: {reason}.",

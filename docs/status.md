@@ -194,7 +194,6 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `program-differs` | A program is missing, was not deleted, is not known to the panel, or has other settings than there |
 | `files-outdated` | Files of the panel could not be written |
 | `files-attention` | Something else about the files of the panel is not as it should be |
-| `email-pending` | Let's Encrypt may still have the earlier e-mail address |
 | `notify-failed` | No mails about problems go out |
 | `notify-stopped` | Nobody looks for problems to send a mail about |
 | `updates-unknown` | It is not known which updates are pending |

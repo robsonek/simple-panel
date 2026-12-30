@@ -272,8 +272,6 @@
   "mails_fail_text": "Dopóki to trwa, nowe problemy będą widoczne tylko tutaj. Jeśli ustawienia są dobre, następna próba zacznie się sama. Aby je poprawić, użyj `notify setup` zamiast `notify test`. Wykonaj na serwerze:",
   "nobody_looks": "Nic nie sprawdza, czy są problemy, o których trzeba wysłać maila",
   "nobody_looks_text": "Timer, który to robi, jest wyłączony albo od godziny nic nie dał. Dopóki tak jest, nowe problemy będą widoczne tylko tutaj. Aby go znowu włączyć, wykonaj na serwerze:",
-  "email_pending": "Let's Encrypt może nadal mieć poprzedni adres e-mail",
-  "email_pending_text": "Panel ma adres {email}, ale konto w Let's Encrypt jeszcze go nie dostało albo nie wiadomo, czy dostało. Zmień adres ponownie. Ostatnia próba mówi, co stało na przeszkodzie.",
   "files_old": "Niektórych plików panelu nie udało się zapisać",
   "files_old_text": "Zostają takie, jakie były, więc witryny działają dalej jak dotąd. Panel sam spróbuje ponownie.",
   "files_odd": "Z plikami panelu coś jest nie tak"

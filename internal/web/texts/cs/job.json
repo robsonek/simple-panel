@@ -25,7 +25,6 @@
   "stops_databases": "Jedna z nich potřebuje MariaDB, kterou ta druhá může zastavit.",
   "one_package_job": "Balíčky může měnit vždy jen jedna operace a žádná služba se mezitím nerestartuje.",
   "php_is_updated": "Balíčky PHP se právě aktualizují.",
-  "same_email": "Obě mění e-mailovou adresu pro Let's Encrypt.",
   "one_change": "Server provádí vždy jen jednu změnu.",
   "enough_long_ones": {"one": "Současně běží nejvýše {n} operace, která může trvat dlouho.", "few": "Současně běží nejvýše {n} operace, které mohou trvat dlouho.", "many": "Současně běží nejvýše {n} operace, které mohou trvat dlouho.", "other": "Současně běží nejvýše {n} operací, které mohou trvat dlouho."},
   "go_to_page": "Přejít na stránku {page}",

@@ -24,7 +24,7 @@ func installed(t *testing.T, sites ...api.SiteSpec) *server {
 	t.Cleanup(func() { testDelay = old })
 	s := newServer(t)
 	s.running[nginxService], s.running[fail2banService], s.running[mariadbService] = true, true, true
-	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
+	s.write(SetupPath, `{"Finished": true}`)
 	s.write(PanelVhost, string(PanelVhostConf(PanelHost{})))
 	s.write(MariaDBConf, s.mariadbOptions())
 	s.write(mariadbDropIn, string(MariaDBDropIn()))
@@ -387,7 +387,7 @@ func TestThePageSaysWhatIsNotKnownAboutTheFiles(t *testing.T) {
 	last := s.renewal
 	s.renewal = nil
 	record := s.read(SetupPath)
-	s.write(SetupPath, `{"Email": "a@example.com"}`)
+	s.write(SetupPath, `{}`)
 	s.RenewFiles(t.Context())
 	s.write(SetupPath, record)
 	if list := s.listed(); list.Looking || len(list.Problems) > 0 {

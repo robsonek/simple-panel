@@ -836,7 +836,7 @@ func setupWithRules(t *testing.T, public string) setupOutput {
 	output(t, "/usr/sbin/ufw", "deny", "log", "22")
 	added := func() string { return output(t, "/usr/sbin/ufw", "show", "added") }
 	before := added()
-	refused, err := simplePanel("setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	refused, err := simplePanel("setup", "--non-interactive", "--admin-key", public)
 	if err == nil || !strings.Contains(refused, `the firewall rule "ufw deny log 22" closes port 22/tcp`) || added() != before || exists("/usr/sbin/nginx")() {
 		t.Errorf("setup behind a deny: %v\n%s", err, refused)
 	}
@@ -855,7 +855,7 @@ func setupWithRules(t *testing.T, public string) setupOutput {
 	for _, args := range some {
 		output(t, "/usr/sbin/ufw", args...)
 	}
-	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	out := mustRun(t, "setup", "--non-interactive", "--admin-key", public)
 	stopDailyApt(t)
 	for _, port := range []int{22, 80, 443} {
 		if !reaches(clientIP(2), serverIP, port) {

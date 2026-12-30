@@ -28,7 +28,6 @@
   "all_files": "všechny soubory panelu",
   "files_not_yet": "Agent se právě spustil a ještě se na všechny nepodíval.",
   "notify": "oznámení e-mailem",
-  "email": "e-mailová adresa pro Let's Encrypt",
   "settings": "nastavení serveru",
   "clock": "zda jdou hodiny správně",
   "clock_soon": "Server se právě spustil a trvá několik minut, než se hodiny seřídí.",

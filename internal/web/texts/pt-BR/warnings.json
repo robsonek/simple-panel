@@ -280,8 +280,6 @@
   "mails_fail_text": "Até lá, novos problemas aparecem só aqui. Se as configurações estiverem certas, a próxima tentativa é feita automaticamente. Para corrigi-las, use `notify setup` no lugar de `notify test`. Execute no servidor:",
   "nobody_looks": "Ninguém procura problemas para enviar um e-mail sobre eles",
   "nobody_looks_text": "O timer para isso está desativado, ou não produz nenhum resultado há uma hora. Até isso acabar, novos problemas aparecem só aqui. Para ativá-lo novamente, execute no servidor:",
-  "email_pending": "Pode ser que o Let's Encrypt ainda tenha o endereço de e-mail anterior",
-  "email_pending_text": "O painel tem {email}, mas a conta no Let's Encrypt ainda não o recebeu, ou não se sabe se recebeu. Altere o endereço novamente. A última tentativa diz o que impediu isso.",
   "files_old": "Não foi possível gravar alguns arquivos do painel",
   "files_old_text": "Eles ficam como estavam, por isso os sites continuam como antes. O painel tenta novamente sozinho.",
   "files_odd": "Algo nos arquivos do painel não está como deveria"

@@ -22,7 +22,7 @@ func TestSetupAccountRecovery(t *testing.T) {
 	idleDailyApt(t) // setup enables the timers while the test needs stable packages
 	outsideNetwork(t)
 	_, key := newKey(t, "admin")
-	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", key)
+	out := mustRun(t, "setup", "--non-interactive", "--admin-key", key)
 	old, other, fresh := newBrowser(clientIP(2)), newBrowser(clientIP(3)), newBrowser(clientIP(4))
 	old.gate = withGate(t) // it must not get into a log either
 	other.gate, fresh.gate = old.gate, old.gate

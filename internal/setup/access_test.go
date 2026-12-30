@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/agent"
-	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -376,19 +375,6 @@ func TestResetUser(t *testing.T) {
 	}
 }
 
-func TestSetEmail(t *testing.T) {
-	h := ready(t)
-	email := must(ident.ParseEmail("new@example.com"))
-	if err := h.SetEmail(t.Context(), email); err != nil || !slices.Contains(h.lines(), "/test/email new@example.com") || !strings.Contains(h.out.String(), "is new@example.com now") || h.audited[len(h.audited)-1] != "tls.email new@example.com" {
-		t.Errorf("%v\n%s%q %q", err, h.out, h.lines(), h.audited)
-	}
-	h.fail["/test/email"] = "no"
-	audited := len(h.audited)
-	if err := h.SetEmail(t.Context(), email); err == nil || len(h.audited) != audited {
-		t.Errorf("a failure: %v %q", err, h.audited)
-	}
-}
-
 func TestAccounts(t *testing.T) {
 	h := ready(t)
 	h.accounts = []string{"bob"}
@@ -412,7 +398,6 @@ func TestCommandsNeedAFinishedSetup(t *testing.T) {
 		"access allow": h.AllowAccess(t.Context(), nil),
 		"access reset": h.ResetGate(t.Context()),
 		"user reset":   h.ResetUser(t.Context(), "bob"),
-		"email":        h.SetEmail(t.Context(), must(ident.ParseEmail("a@example.com"))),
 		"user add":     h.AddUser(t.Context(), "bob"),
 		"user delete":  h.DeleteUser(t.Context(), "bob"),
 		"user list":    h.ListUsers(t.Context()),

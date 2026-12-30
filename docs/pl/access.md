@@ -48,7 +48,7 @@ Nowy klucz dostępu zawsze wymaga hasła i kodu, a inny klucz dostępu ich nie z
 
 Klucze dostępu potrzebują trzech rzeczy:
 
-- **Domeny panelu.** Nie działają pod adresem IP ani na innym porcie niż 443, który przekazuje coś przed serwerem, a każdy działa tylko w domenie, w której powstał. Jeśli [nadasz panelowi inną domenę](#another-domain-or-e-mail-address), zaloguj się tam hasłem i kodem, dodaj nowe klucze dostępu i usuń stare.
+- **Domeny panelu.** Nie działają pod adresem IP ani na innym porcie niż 443, który przekazuje coś przed serwerem, a każdy działa tylko w domenie, w której powstał. Jeśli [nadasz panelowi inną domenę](#another-domain), zaloguj się tam hasłem i kodem, dodaj nowe klucze dostępu i usuń stare.
 - **Certyfikatu, któremu ufa przeglądarka.** Jeśli przeglądarka ostrzega przed certyfikatem, poczekaj, aż panel dostanie certyfikat z Let's Encrypt.
 - **JavaScriptu** i aktualnej przeglądarki.
 
@@ -217,14 +217,13 @@ Panel ma port 443, tak jak witryny. Odpowiada w dwóch miejscach:
 
 Nie odpowiada samemu serwerowi: ani witrynie, która na nim działa, ani tunelowi przez SSH. Ktoś, kto włamał się do witryny, nie może więc próbować logowania od środka, nawet jeśli z panelem mogą połączyć się [tylko niektóre adresy](#letting-only-some-addresses-in). Nie dotyczy to serwera, którego [publiczny adres jest u dostawcy](security.md#what-remains): nie wpuszczaj wtedy tego adresu.
 
-## Inna domena lub adres e-mail
+## Inna domena
 
 ```sh
 sudo simple-panel domain panel.example.com
-sudo simple-panel email you@example.com
 ```
 
-Pierwsze polecenie nadaje panelowi inną domenę. Jeśli prowadzi ona na ten serwer, panel dostaje dla niej certyfikat z Let's Encrypt. Panel nadal odpowiada też pod [adresem serwera](#where-the-panel-answers). [Klucze dostępu](#passkeys), które powstały w innej domenie, w nowej nie działają. Drugie polecenie zmienia adres, na który może pisać Let's Encrypt. Można to zrobić także na stronie **Serwer**.
+To polecenie nadaje panelowi inną domenę. Jeśli prowadzi ona na ten serwer, panel dostaje dla niej certyfikat z Let's Encrypt. Panel nadal odpowiada też pod [adresem serwera](#where-the-panel-answers). [Klucze dostępu](#passkeys), które powstały w innej domenie, w nowej nie działają.
 
 ## Polecenia na serwerze
 
@@ -236,7 +235,6 @@ Większość rzeczy robisz w przeglądarce. Tylko root na serwerze decyduje o no
 | `sudo simple-panel status` | mówi, co wymaga uwagi, zobacz [Stan w wierszu poleceń](status.md) |
 | `sudo simple-panel ssh confirm` | wyłącza logowanie przez SSH hasłem i jako root, chyba że administratorem jest root |
 | `sudo simple-panel domain NAME` | nadaje panelowi inną domenę |
-| `sudo simple-panel email ADDRESS` | zmienia adres dla Let's Encrypt |
 | `sudo simple-panel access reset` | tworzy nowe [hasło przed panelem](#a-password-in-front-of-the-panel), także gdy nie było żadnego; `access off` je usuwa |
 | `sudo simple-panel access allow ADDRESS` | dopuszcza do panelu tylko te adresy; `--any` znów dopuszcza wszystkie |
 | `sudo simple-panel user add LOGIN` | wypisuje link do nowego konta; także `reset`, `delete` i `list` |

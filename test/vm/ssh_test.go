@@ -1391,7 +1391,7 @@ func TestSetupSiteSSH(t *testing.T) {
 	outsideNetwork(t)
 	adminKey, adminPublic := newKey(t, "admin")
 	key, public := newKey(t, "ola")
-	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", adminPublic)
+	out := mustRun(t, "setup", "--non-interactive", "--admin-key", adminPublic)
 	admin := func(command string) string {
 		t.Helper()
 		out, err := ssh(t, clientIP(3), "admin@"+serverIP, proof{key: adminKey}, command)

@@ -47,12 +47,12 @@ func collectFrom(t *testing.T, who admin, earlier *setup.Answers, terminal func(
 }
 
 func describe(a setup.Answers) string {
-	return a.Domain.String() + "|" + a.Email + "|" + a.AdminUser + "|" + a.AdminKey.String()
+	return a.Domain.String() + "|" + a.AdminUser + "|" + a.AdminKey.String()
 }
 
 func TestSetupAsksForWhatTheFlagsLeaveOut(t *testing.T) {
-	const all = "panel.example.com|a@example.com|admin|" + adminKey
-	flags := []string{"--email", "a@example.com", "--admin-key", adminKey}
+	const all = "panel.example.com|admin|" + adminKey
+	flags := []string{"--admin-key", adminKey}
 	for _, tt := range []struct {
 		name  string
 		args  []string
@@ -60,12 +60,12 @@ func TestSetupAsksForWhatTheFlagsLeaveOut(t *testing.T) {
 		want  string
 		asked int
 	}{
-		{"all by terminal", nil, []string{"panel.example.com", "a@example.com", adminKey}, all, 3},
-		{"mistakes", nil, []string{"https://panel.example.com", "panel.example.com", "", "a@", "a@example.com", "ssh-rsa x", adminKey}, all, 7},
-		{"no domain", nil, []string{"", "a@example.com", adminKey}, "|a@example.com|admin|" + adminKey, 3},
+		{"all by terminal", nil, []string{"panel.example.com", adminKey}, all, 2},
+		{"mistakes", nil, []string{"https://panel.example.com", "panel.example.com", "ssh-rsa x", adminKey}, all, 4},
+		{"no domain", nil, []string{"", adminKey}, "|admin|" + adminKey, 2},
 		{"only the domain", flags, []string{"Panel.Example.com."}, all, 1},
 		{"all by flags", append(flags, "--domain", "panel.example.com"), nil, all, 0},
-		{"domain left out by a flag", append(flags, "--domain", ""), nil, "|a@example.com|admin|" + adminKey, 0},
+		{"domain left out by a flag", append(flags, "--domain", ""), nil, "|admin|" + adminKey, 0},
 	} {
 		term, open := typed(tt.lines...)
 		if tt.asked == 0 {
@@ -88,22 +88,12 @@ func TestSetupAsksForWhatTheFlagsLeaveOut(t *testing.T) {
 	}
 }
 
-func TestSetupWithoutQuestionsNamesTheMissingFlags(t *testing.T) {
-	for _, tt := range []struct {
-		args []string
-		want []string
-	}{
-		{nil, []string{"--email", "--admin-key"}},
-		{[]string{"--email", "a@example.com"}, []string{"--admin-key"}},
-		{[]string{"--admin-key", adminKey}, []string{"--email"}},
-	} {
-		_, err := collect(t, nil, noTerminal, append(tt.args, "--non-interactive")...)
-		if err == nil || !strings.HasSuffix(err.Error(), "missing: "+strings.Join(tt.want, ", ")) {
-			t.Errorf("%v: %v", tt.args, err)
-		}
+func TestSetupWithoutQuestionsNeedsAKey(t *testing.T) {
+	if _, err := collect(t, nil, noTerminal, "--non-interactive"); err == nil || !strings.HasPrefix(err.Error(), "the flag --admin-key is missing") {
+		t.Errorf("%v", err)
 	}
-	got, err := collect(t, nil, noTerminal, "--non-interactive", "--email", "a@example.com", "--admin-key", adminKey)
-	if err != nil || describe(got) != "|a@example.com|admin|"+adminKey {
+	got, err := collect(t, nil, noTerminal, "--non-interactive", "--admin-key", adminKey)
+	if err != nil || describe(got) != "|admin|"+adminKey {
 		t.Errorf("%s, %v", describe(got), err)
 	}
 }
@@ -111,21 +101,21 @@ func TestSetupWithoutQuestionsNamesTheMissingFlags(t *testing.T) {
 // Somebody who can log in already is not asked for his key.
 func TestSetupAsksForNoKeyThatIsThere(t *testing.T) {
 	who := admin{"eve", true}
-	got, err := collectFrom(t, who, nil, noTerminal, "--non-interactive", "--email", "a@example.com")
-	if err != nil || describe(got) != "|a@example.com|eve|" {
+	got, err := collectFrom(t, who, nil, noTerminal, "--non-interactive")
+	if err != nil || describe(got) != "|eve|" {
 		t.Errorf("%s, %v", describe(got), err)
 	}
-	term, open := typed("panel.example.com", "a@example.com")
-	if got, err := collectFrom(t, who, nil, open); err != nil || describe(got) != "panel.example.com|a@example.com|eve|" || strings.Contains(term.String(), "SSH") {
+	term, open := typed("panel.example.com")
+	if got, err := collectFrom(t, who, nil, open); err != nil || describe(got) != "panel.example.com|eve|" || strings.Contains(term.String(), "SSH") {
 		t.Errorf("%s, %v\n%s", describe(got), err, term.String())
 	}
-	if got, err := collectFrom(t, who, nil, noTerminal, "--non-interactive", "--email", "a@example.com", "--admin-key", adminKey); err != nil || got.AdminKey.String() != adminKey {
+	if got, err := collectFrom(t, who, nil, noTerminal, "--non-interactive", "--admin-key", adminKey); err != nil || got.AdminKey.String() != adminKey {
 		t.Errorf("another one: %s, %v", describe(got), err)
 	}
 }
 
 func TestSetupRemembersEarlierAnswers(t *testing.T) {
-	first, err := collect(t, nil, noTerminal, "--domain", "panel.example.com", "--email", "a@example.com", "--admin-key", adminKey)
+	first, err := collect(t, nil, noTerminal, "--domain", "panel.example.com", "--admin-key", adminKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,21 +125,21 @@ func TestSetupRemembersEarlierAnswers(t *testing.T) {
 		}
 	}
 	// His key is not that of whoever comes after him.
-	if got, err := collectFrom(t, admin{"eve", true}, &first, noTerminal, "--non-interactive"); err != nil || describe(got) != "panel.example.com|a@example.com|eve|" {
+	if got, err := collectFrom(t, admin{"eve", true}, &first, noTerminal, "--non-interactive"); err != nil || describe(got) != "panel.example.com|eve|" {
 		t.Errorf("somebody else: %s, %v", describe(got), err)
 	}
-	if _, err := collectFrom(t, admin{name: "eve"}, &first, noTerminal, "--non-interactive"); err == nil || !strings.HasSuffix(err.Error(), "missing: --admin-key") {
+	if _, err := collectFrom(t, admin{name: "eve"}, &first, noTerminal, "--non-interactive"); err == nil || !strings.HasPrefix(err.Error(), "the flag --admin-key is missing") {
 		t.Errorf("somebody else without a key: %v", err)
 	}
-	got, err := collect(t, &first, noTerminal, "--domain", "", "--email", "b@example.com")
-	if err != nil || describe(got) != "|b@example.com|admin|"+adminKey {
+	got, err := collect(t, &first, noTerminal, "--domain", "")
+	if err != nil || describe(got) != "|admin|"+adminKey {
 		t.Errorf("%s, %v", describe(got), err)
 	}
 }
 
 func TestSetupRejectsWrongFlags(t *testing.T) {
 	for _, args := range [][]string{
-		{"--domain", "https://x.example.com"}, {"--domain", "192.0.2.1"}, {"--email", "x"}, {"--email", ""}, {"--admin-key", "x"},
+		{"--domain", "https://x.example.com"}, {"--domain", "192.0.2.1"}, {"--email", "a@example.com"}, {"--admin-key", "x"},
 		{"--admin-key", "-----BEGIN OPENSSH PRIVATE KEY-----"}, {"--admin-user", "bob"}, {"--nonsense"}, {"extra"},
 	} {
 		var stderr bytes.Buffer
@@ -164,10 +154,10 @@ func TestRootCommandsRefuseOtherUsers(t *testing.T) {
 		t.Skip("runs as root")
 	}
 	for _, args := range [][]string{
-		{"setup", "--non-interactive", "--email", "a@example.com", "--admin-key", adminKey},
+		{"setup", "--non-interactive", "--admin-key", adminKey},
 		{"ssh", "confirm"}, {"access", "reset"}, {"access", "off"}, {"access", "allow", "192.0.2.1"}, {"access", "allow", "--any"}, {"user", "reset", "bob"},
 		{"user", "add", "bob"}, {"user", "delete", "bob"}, {"user", "list"},
-		{"domain", "panel.example.com"}, {"email", "a@example.com"},
+		{"domain", "panel.example.com"},
 	} {
 		var stdout, stderr bytes.Buffer
 		if code := run(args, strings.NewReader(""), &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "as root") {
@@ -181,7 +171,7 @@ func TestRootCommandsCheckTheirArguments(t *testing.T) {
 		{"ssh"}, {"ssh", "x"}, {"ssh", "confirm", "x"}, {"access"}, {"access", "x"}, {"access", "reset", "x"}, {"access", "off", "x"},
 		{"access", "allow"}, {"access", "allow", "--any", "192.0.2.1"}, {"access", "allow", "x"}, {"access", "allow", "0.0.0.0/0"},
 		{"user"}, {"user", "reset"}, {"user", "reset", ""}, {"user", "reset", "a", "b"}, {"user", "x", "a"}, {"user", "add"}, {"user", "add", ""}, {"user", "delete"}, {"user", "list", "a"}, {"setup", "x"},
-		{"email"}, {"email", "x"}, {"domain"}, {"domain", ""}, {"domain", "https://panel.example.com"}, {"domain", "192.0.2.1"}, {"domain", "a.example.com", "b.example.com"},
+		{"email", "a@example.com"}, {"domain"}, {"domain", ""}, {"domain", "https://panel.example.com"}, {"domain", "192.0.2.1"}, {"domain", "a.example.com", "b.example.com"},
 	} {
 		var stdout, stderr bytes.Buffer
 		if code := run(args, strings.NewReader(""), &stdout, &stderr); code != 2 || stderr.Len() == 0 {
