@@ -84,6 +84,8 @@ type DBOutside struct {
 	// Others are accounts that somebody has made on the server and that can sign in from other addresses once MariaDB listens for
 	// them, such as "admin@%".
 	Others []string
+	// Restart: MariaDB has to be restarted before anybody gets in from other addresses.
+	Restart bool
 }
 
 // MaxRemoteAddresses is how many addresses and networks a database can be open to. Each is a rule of the firewall.
@@ -151,6 +153,10 @@ type Database struct {
 	// Remote is about the access from other addresses. It is nil if there never was one.
 	Remote *RemoteAccess `json:",omitempty"`
 }
+
+// RemoteUser is who signs in to a database from other addresses. No database and no user of a site can have a dash in its name, so it
+// is never one of those.
+func RemoteUser(database string) string { return database + "-remote" }
 
 // RemoteAccess is the access to a database from other addresses.
 type RemoteAccess struct {

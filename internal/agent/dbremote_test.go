@@ -688,6 +688,30 @@ func TestAccountsOfOthers(t *testing.T) {
 	wantCode(t, "no answer", err, rpc.CodeFailed, "MariaDB does not say who else")
 }
 
+// The panel says before a change whether MariaDB is restarted for it.
+func TestWhetherMariaDBIsRestarted(t *testing.T) {
+	s, m := remoteServer(t)
+	want := func(when string, restart bool) {
+		t.Helper()
+		if all, err := s.outsideDatabases(t.Context(), struct{}{}, quiet); err != nil || all.Restart != restart {
+			t.Errorf("%s: %+v, %v", when, all, err)
+		}
+	}
+	want("nothing is open", true)
+	if _, err := s.remotePassword("shop"); err != nil {
+		t.Fatal(err)
+	}
+	want("a password was made", true)
+	s.mustOpen("shop", "203.0.113.9")
+	want("one is open", false)
+	if err := s.openTo("shop", false); err != nil {
+		t.Fatal(err)
+	}
+	want("off, until its next start", false)
+	m.start()
+	want("after that", true)
+}
+
 // Whatever is asked for in whatever order, and wherever the agent ends: MariaDB runs, the sites reach it, and only the account of a
 // database that is on comes in, with the rights that were asked for, and only while the firewall is on.
 func TestRandomRemoteAccess(t *testing.T) {

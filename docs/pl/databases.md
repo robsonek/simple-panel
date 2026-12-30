@@ -43,7 +43,7 @@ Oba polecenia pytają o hasło bazy danych. Plik skopiuj przez SFTP, a potem go 
 
 ## Program do baz danych na Twoim komputerze
 
-MariaDB przyjmuje połączenia tylko z samego serwera. Program na Twoim komputerze łączy się z nią przez SSH:
+Program na Twoim komputerze łączy się z MariaDB przez SSH, z dowolnego adresu i z Twoim kluczem. To najbezpieczniejszy sposób, więc [bezpośredni dostęp](#direct-access) wybierz tylko dla programu, który tego nie potrafi.
 
 1. Dodaj swój klucz na zakładce **SSH** tej witryny, jeśli jeszcze go tam nie ma.
 2. Na zakładce **Bazy danych** rozwiń **Program do baz danych** w części **Przez SSH**. Są tam wartości, o które pytają programy takie jak TablePlus, DBeaver, HeidiSQL i MySQL Workbench, a przy każdej przycisk, który ją kopiuje.
@@ -51,6 +51,27 @@ MariaDB przyjmuje połączenia tylko z samego serwera. Program na Twoim komputer
 4. Wartości pod „Baza danych” wpisz w zwykłych polach połączenia, razem z hasłem użytkownika bazy danych. Serwerem jest tam `127.0.0.1`: `localhost` zostanie odrzucony.
 
 Jeśli Twój program nie ma pól dla SSH, rozwiń **Inny program**, skopiuj polecenie, wykonaj je na swoim komputerze i nie przerywaj go. Potem połącz program z `127.0.0.1`, port `3307`, używając użytkownika i hasła bazy danych.
+
+## Bezpośredni dostęp
+
+Inny serwer albo program, który nie potrafi łączyć się przez SSH, może połączyć się z bazą danych bez niego, z podanych adresów:
+
+1. Na zakładce **Bazy danych** wybierz **Włącz** obok bazy danych w części **Bezpośredni dostęp**.
+2. Wpisz adresy. Ten, z którego teraz korzystasz, już tam jest. Adres domowego łącza często się zmienia: wtedy łącz się przez SSH.
+3. Wybierz, co wolno. **Tylko czytać** wystarczy do raportów i do przeglądania.
+4. Wybierz **Dalej**. Następna strona mówi, co się stanie, i prosi o kod. Jeśli żadna baza danych nie miała dotąd bezpośredniego dostępu, MariaDB zostanie uruchomiona ponownie i przez kilka sekund żadna witryna na serwerze nie połączy się ze swoją bazą.
+5. Od razu skopiuj hasło. Jest pokazywane tylko raz. Użytkownik to nazwa bazy danych z dopiskiem `-remote`. Użytkownik i hasło aplikacji się nie zmieniają.
+6. Wpisz wartości w programie i włącz w nim SSL, bo bez tego MariaDB odrzuca każdego. W DBeaver i HeidiSQL jest na początku wyłączone: oba mają w ustawieniach połączenia zakładkę „SSL”.
+
+Co warto wiedzieć:
+
+- **Potrzebna jest zapora.** Tylko ona nie wpuszcza innych adresów. Dopóki jest wyłączona albo wpuszcza wszystkich, bezpośredni dostęp jest zamknięty. Gdy to naprawisz, otworzy się sam w ciągu minuty.
+- **Certyfikat się zmienia.** MariaDB tworzy nowy przy każdym uruchomieniu. Program, który go zapamiętał albo chce go sprawdzić, zgłasza wtedy błąd: wyłącz w nim sprawdzanie certyfikatu, a SSL zostaw włączone.
+- **Adresy są wspólne dla wszystkich baz danych.** Zapora wie tylko, kto może połączyć się z MariaDB, a nie z którą bazą. Kto może korzystać z jednej bazy, wejdzie więc też do każdej innej z bezpośrednim dostępem, do której zna hasło. Z MariaDB łączy się też każda witryna na tym serwerze. Usunięcie adresu z listy nie wystarczy więc, jeśli ktoś ma stracić dostęp na dobre: wybierz potem **Nowe hasło**.
+- **Witryna może zobaczyć, kto się łączy.** Wyzwalacz w bazie danych może zapisać, z jakiego adresu ktoś coś zmienił. Może to zrobić także ten, kto włamie się do witryny.
+- **To, co powstało przez ten dostęp, potrzebuje jego praw.** Dotyczy to widoków, wyzwalaczy, procedur i zdarzeń. Dopóki istnieją, nie można zmienić go na **Tylko czytać**: operacja podaje ich nazwy. Najpierw utwórz je ponownie jako użytkownik aplikacji.
+
+Aby zmienić adresy, wybierz **Zmień** obok bazy danych. Są tam też **Nowe hasło** i **Wyłącz**. Jeśli ktoś coś przez to traci, wszystkie połączenia przez ten dostęp zostają przerwane, a kto nadal może, łączy się ponownie.
 
 ## Inne bazy danych
 
@@ -71,7 +92,9 @@ Rozwiń **Usuń bazę danych** pod listą, wybierz bazę, wpisz jej nazwę i wyb
 ## Gdy baza danych nie działa
 
 - **„Access denied”:** użytkownik, hasło albo nazwa w konfiguracji aplikacji są błędne.
-- **„Too many connections”:** zakładka mówi, ile połączeń może mieć naraz każdy użytkownik. Bazy danych witryny dzielą się tym, co może mieć jedna witryna, więc przy wielu bazach jest to mniej. PHP potrzebuje zwykle po jednym połączeniu na każde jednoczesne żądanie.
+- **„Can't connect” z innego adresu:** adresu nie ma na liście w części **Bezpośredni dostęp** albo się zmienił. Jeśli coś jest nie tak na serwerze, mówi o tym wiersz tej bazy danych.
+- **„Access denied” z innego adresu:** w programie wyłączone jest SSL albo użytkownik lub hasło są błędne. Użytkownik kończy się na `-remote`. Jeśli komunikat mówi, że konto jest zablokowane, wyłączony jest bezpośredni dostęp albo zapora.
+- **„Too many connections”:** zakładka mówi, ile połączeń może mieć naraz każdy użytkownik. Bazy danych witryny dzielą się tym, co może mieć jedna witryna, więc przy wielu bazach jest to mniej, a bezpośredni dostęp liczy się jako jeszcze jedna. PHP potrzebuje zwykle po jednym połączeniu na każde jednoczesne żądanie.
 - **MariaDB nie odpowiada:** strona **Serwer** mówi, czy MariaDB działa, i pozwala ją uruchomić. Jeśli działa, może być tylko zajęta: załaduj zakładkę ponownie po minucie.
 - **Baza danych jest oznaczona „Niekompletna”:** jej tworzenie zostało przerwane albo panel nie mógł zapisać, że się skończyło. **Nowe hasło** je dokończy.
 - **Baza danych jest oznaczona „Nieusunięta”:** jej ostatnie usuwanie się nie udało albo zostało przerwane. Jej użytkownika może już nie być, a wtedy programy dostają „Access denied”. Usuń ją ponownie albo ją zachowaj: **Nowe hasło** przywraca użytkownika.

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -346,10 +347,15 @@ func databases(spec api.SiteSpec) api.DBList {
 		return api.DBList{Connections: 75, NextConnections: 75}
 	}
 	db := must(ident.ParseDBName(strings.ReplaceAll(name, ".", "_")))
-	return api.DBList{
+	list := api.DBList{
 		Databases:   []api.Database{{Name: db, User: db, ID: "1", Passwords: 1, Size: size}},
 		Connections: 75, NextConnections: 75,
 	}
+	if name == blogSite {
+		from := []netip.Prefix{netip.MustParsePrefix("203.0.113.9/32"), netip.MustParsePrefix("2001:db8:1:2::/64")}
+		list.Databases[0].Remote = &api.RemoteAccess{From: from, Passwords: 1}
+	}
+	return list
 }
 
 func (a *agent) keys(site store.Site) (status api.SSHKeysStatus, err error) {

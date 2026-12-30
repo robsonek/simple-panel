@@ -2,6 +2,7 @@
   "agent_could_not_check": "O agente do servidor não conseguiu verificar isso. O motivo está no log do painel.",
   "agent_late": "O agente do servidor não respondeu a tempo.",
   "agent_not_reached": "O painel não consegue se comunicar com o agente dele, o serviço que gerencia este servidor.",
+  "addresses_unseen": "Endereços e intervalos como `192.0.2.7`, `198.51.100.0/24` ou `2001:db8::/32`, separados por espaços ou linhas. O painel não vê o seu endereço aqui, porque você chega por um proxy ou por um túnel.",
   "also_opens": "Nada foi feito ainda, porque isso também abre outra coisa, ou não se sabe se abre. Leia abaixo do que se trata.",
   "also_opens_again": "Se você também quer isso, preencha novamente o que ficou vazio, com um novo código.",
   "authentication_code": "Código de autenticação",

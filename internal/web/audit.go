@@ -73,14 +73,22 @@ func actor(account string) string {
 // leads to the page with its progress. As with jobs.Queue.Enqueue, nothing in
 // it may be secret.
 func (s *server) startJob(w http.ResponseWriter, r *http.Request, op string, payload any, title texts.Text) error {
-	session := visitOf(r).session
-	id, err := s.Queue.Enqueue(r.Context(), op, payload, titled(title), session.UserID)
+	id, err := s.addJob(r, op, payload, title)
 	if err != nil {
-		s.audit(r, session.Login, op, texts.InEnglish(title), "not queued")
 		return err
 	}
-	s.showJob(w, r, op, title, id)
+	http.Redirect(w, r, fmt.Sprintf("/jobs/%d", id), http.StatusSeeOther)
 	return nil
+}
+
+// addJob is startJob for a page that has something else to show.
+func (s *server) addJob(r *http.Request, op string, payload any, title texts.Text) (id int64, err error) {
+	session, result := visitOf(r).session, "not queued"
+	if id, err = s.Queue.Enqueue(r.Context(), op, payload, titled(title), session.UserID); err == nil {
+		result = fmt.Sprintf("queued as job %d", id)
+	}
+	s.audit(r, session.Login, op, texts.InEnglish(title), result)
+	return id, err
 }
 
 // startJobOnce is startJob, unless the same job waits or runs already. Then it leads to that one.

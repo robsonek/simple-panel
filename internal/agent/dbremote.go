@@ -15,6 +15,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sshd"
 )
 
 // A database can be open to other addresses, without SSH. It has one account more for that, for any address, which demands encryption
@@ -25,10 +26,7 @@ import (
 // when the access is turned off, because a view or a trigger that was made with it would fail in the application without it. It is
 // deleted with the database.
 
-// remoteUser is the name of that account. No database and no user of a site can have a dash in its name, so it is never one of those.
-func remoteUser(database string) string { return database + "-remote" }
-
-func remoteAccount(database string) string { return quoteName(remoteUser(database)) + "@`%`" }
+func remoteAccount(database string) string { return quoteName(api.RemoteUser(database)) + "@`%`" }
 
 // remoteAccess is the part of the record about that.
 type remoteAccess struct {
@@ -44,6 +42,16 @@ func (r *remoteAccess) on() bool { return r != nil && len(r.From) > 0 }
 func (d databases) open() bool {
 	for _, db := range d.Databases {
 		if db.Remote.on() {
+			return true
+		}
+	}
+	return false
+}
+
+// anyRemote reports whether any database has an account for other addresses, open or not.
+func (d databases) anyRemote() bool {
+	for _, db := range d.Databases {
+		if db.Remote != nil {
 			return true
 		}
 	}
@@ -74,7 +82,7 @@ func (a *Agent) remoteState(ctx context.Context, name string) (string, error) {
 	of := func(property string) string { return "COALESCE(JSON_VALUE(p.Priv, '$." + property + "'), 0)" }
 	out, err := a.runSQL(ctx, dbSetLockWait, "SELECT CONCAT_WS(' ', "+of("account_locked")+", "+of("ssl_type")+", "+of("max_user_connections")+", "+of("authentication_string")+
 		", COALESCE(CONCAT(d."+strings.Join(remoteRights, "_priv, d.")+"_priv), '')) FROM mysql.global_priv p LEFT JOIN mysql.db d ON d.User = p.User AND d.Host = p.Host AND d.Db = "+
-		sqlString(strings.Trim(grantPattern(name), "`"))+" WHERE p.User = "+sqlString(remoteUser(name))+" AND p.Host = '%'")
+		sqlString(strings.Trim(grantPattern(name), "`"))+" WHERE p.User = "+sqlString(api.RemoteUser(name))+" AND p.Host = '%'")
 	return strings.TrimSpace(out), err
 }
 
@@ -107,7 +115,7 @@ func (a *Agent) bringRemote(ctx context.Context, dbs databases, name string, ope
 	statements := []string{
 		"CREATE USER IF NOT EXISTS " + account + identified + " ACCOUNT LOCK",
 		"ALTER USER " + account + identified + " WITH MAX_USER_CONNECTIONS " + strconv.Itoa(most) + " ACCOUNT LOCK",
-		"KILL CONNECTION USER " + quoteName(remoteUser(name)), // before any right, or who only reads could change something meanwhile
+		"KILL CONNECTION USER " + quoteName(api.RemoteUser(name)), // before any right, or who only reads could change something meanwhile
 		"GRANT ALL PRIVILEGES" + on + " TO " + account,
 	}
 	if db.Remote.ReadOnly {
@@ -120,7 +128,7 @@ func (a *Agent) bringRemote(ctx context.Context, dbs databases, name string, ope
 		return err
 	}
 	if state, err = a.remoteState(ctx, name); err == nil && state != wanted {
-		err = fmt.Errorf("the account %s is not as MariaDB was told", remoteUser(name))
+		err = fmt.Errorf("the account %s is not as MariaDB was told", api.RemoteUser(name))
 	}
 	return err
 }
@@ -130,7 +138,7 @@ func (d databases) lockRemote(name string) []string {
 	if d.Databases[name].Remote == nil {
 		return nil
 	}
-	return []string{"ALTER USER IF EXISTS " + remoteAccount(name) + " ACCOUNT LOCK", "KILL CONNECTION USER " + quoteName(remoteUser(name))}
+	return []string{"ALTER USER IF EXISTS " + remoteAccount(name) + " ACCOUNT LOCK", "KILL CONNECTION USER " + quoteName(api.RemoteUser(name))}
 }
 
 // remoteObjects names what in a database was made with its account for other addresses, and needs its rights.
@@ -142,7 +150,7 @@ func (a *Agent) remoteObjects(ctx context.Context, name string) (string, error) 
 		{"view", "TABLE_NAME", "VIEWS", "TABLE_SCHEMA"}, {"trigger", "TRIGGER_NAME", "TRIGGERS", "TRIGGER_SCHEMA"},
 		{"routine", "ROUTINE_NAME", "ROUTINES", "ROUTINE_SCHEMA"}, {"event", "EVENT_NAME", "EVENTS", "EVENT_SCHEMA"},
 	} {
-		all = append(all, fmt.Sprintf("SELECT CONCAT('%s ', %s) AS what FROM information_schema.%s WHERE %s = %s AND DEFINER = %s", of.kind, of.column, of.table, of.schema, sqlString(name), sqlString(remoteUser(name)+"@%")))
+		all = append(all, fmt.Sprintf("SELECT CONCAT('%s ', %s) AS what FROM information_schema.%s WHERE %s = %s AND DEFINER = %s", of.kind, of.column, of.table, of.schema, sqlString(name), sqlString(api.RemoteUser(name)+"@%")))
 	}
 	// The number is there also without any, so an answer that is missing is no "none".
 	out, err := a.runSQL(ctx, dbSetLockWait, "SELECT CONCAT(COUNT(*), ' ', COALESCE(GROUP_CONCAT(what ORDER BY what SEPARATOR ', '), '')) FROM ("+strings.Join(all, " UNION ALL ")+") o")
@@ -332,10 +340,7 @@ func (a *Agent) KeepRemote(ctx context.Context) {
 // settleRemote brings MariaDB and its accounts for other addresses to what the record says, wherever an operation was cut off and
 // whatever somebody has changed.
 func (a *Agent) settleRemote(ctx context.Context) error {
-	needed := func(dbs databases) bool {
-		return dbs.Listen || slices.ContainsFunc(slices.Collect(maps.Values(dbs.Databases)), func(db database) bool { return db.Remote != nil })
-	}
-	if dbs, err := a.loadDatabases(); err != nil || !needed(dbs) {
+	if dbs, err := a.loadDatabases(); err != nil || !dbs.Listen && !dbs.anyRemote() {
 		return err
 	}
 	release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
@@ -410,6 +415,14 @@ func (a *Agent) outsideDatabases(ctx context.Context, _ struct{}, _ rpc.Progress
 		if name, ours := strings.CutSuffix(account, "-remote@%"); !ours || dbs.Databases[name].Remote == nil {
 			all.Others = append(all.Others, account)
 		}
+	}
+	all.Restart = true
+	if dbs.anyRemote() { // or else MariaDB never had to listen for others
+		listeners, err := sshd.Listeners(a.at("/"))
+		if err != nil {
+			return all, rpc.Failed("it cannot be told who listens at port 3306", err)
+		}
+		all.Restart = !outside(listeners)
 	}
 	return all, nil
 }
