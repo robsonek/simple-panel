@@ -38,7 +38,7 @@ Aby otworzyć port tylko dla swojego VPN, wpisz w polu **Tylko dla (opcjonalnie)
 - **Zamyka go czyjaś reguła.** Jest w części **Inne reguły**, a usuwa ją **Usuń te reguły**.
 - **Twój adres jest zablokowany.** Po błędnych hasłach do SSH z Twojego adresu przez godzinę nie można połączyć się przez SSH. Zobacz [Utracony dostęp](access.md#lost-access).
 
-Jeśli strona mówi, że serwer nie ma wszystkich Twoich portów albo że ostatnia zmiana się nie udała, wybierz **Zastosuj ponownie reguły**.
+Jeśli strona mówi, że serwer nie ma wszystkich Twoich portów, że zmiana jest wykonana tylko w połowie albo że ostatnia się nie udała, wybierz **Zastosuj ponownie reguły**.
 
 ## Reguły dodane przez `ufw`
 

@@ -70,6 +70,9 @@ type FirewallStatus struct {
 	Rules  []FirewallRule  // those of the list of the panel that are there, also if the present panel does not know them
 	Others []FirewallOther // which go with the next change
 
+	// Differs are rules that only the files of ufw have or only the kernel, after a change that has failed halfway.
+	Differs []string
+
 	Services []Service
 }
 

@@ -23,6 +23,7 @@
   "no_ipv6": "IPv6 için kuralı yok, bu yüzden o yoldan kimse giremez.",
   "doubt_waits": "Bir değişiklik henüz sunucuda değil.",
   "doubt_failed": "Son değişiklik başarısız oldu ya da kesintiye uğradı.",
+  "doubt_differs": "Bu kurallardaki bir değişiklik yarım kaldı: {rules}.",
   "doubt_ports": {
     "one": "[Portlarınızdan](ports) {n} tanesi her zamanki gibi değil.",
     "other": "[Portlarınızdan](ports) {n} tanesi her zamanki gibi değil."

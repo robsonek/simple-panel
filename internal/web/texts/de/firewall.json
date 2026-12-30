@@ -23,6 +23,7 @@
   "no_ipv6": "Sie hat keine Regeln für IPv6, auf diesem Weg kommt also niemand herein.",
   "doubt_waits": "Eine Änderung ist noch nicht auf dem Server.",
   "doubt_failed": "Die letzte Änderung ist fehlgeschlagen oder wurde unterbrochen.",
+  "doubt_differs": "Eine Änderung dieser Regeln ist nur halb ausgeführt: {rules}.",
   "doubt_ports": {"one": "{n} [Ihrer Ports](ports) ist nicht wie üblich.", "other": "{n} [Ihrer Ports](ports) sind nicht wie üblich."},
   "doubt_fixed": {"one": "{n} der [Ports des Servers](fixed) ist nicht eindeutig offen.", "other": "{n} der [Ports des Servers](fixed) sind nicht eindeutig offen."},
   "doubt_others": {"one": "{n} [Regel, die nicht in Ihrer Liste steht](others), verschwindet mit der nächsten Änderung.", "other": "{n} [Regeln, die nicht in Ihrer Liste stehen](others), verschwinden mit der nächsten Änderung."},
