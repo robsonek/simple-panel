@@ -567,3 +567,29 @@ func (s *firewallServer) reachable(address, port string, his []string) bool {
 	}
 	return true
 }
+
+// Nobody takes an answer of ufw that says neither on nor off for a firewall that is off: then the kernel would not be asked, and a job
+// would be done without anybody having looked.
+func TestAnUnclearStateOfTheFirewallIsAnError(t *testing.T) {
+	s := newFirewall(t)
+	s.server.ufw = func(args []string) (sysrun.Result, error) {
+		if slices.Contains(args, "status") {
+			return sysrun.Result{Stdout: "WARN: something else\n"}, nil
+		}
+		return s.ufw(args)
+	}
+	before := slices.Clone(s.rules)
+	if _, err := s.firewallStatus(t.Context(), struct{}{}, func(string) {}); err == nil {
+		t.Error("the status is known")
+	}
+	if on, _, err := s.firewallMode(t.Context()); err == nil || on {
+		t.Errorf("on is %v, error %v", on, err)
+	}
+	req := api.FirewallApply{Rules: []api.FirewallRule{rule(t, "3000", "tcp", "", "")}}
+	if _, err := s.applyFirewall(t.Context(), req, func(string) {}); err == nil {
+		t.Error("a change is done, and nobody has asked the kernel")
+	}
+	if !slices.Equal(s.rules, before) {
+		t.Errorf("rules: %q", s.rules)
+	}
+}

@@ -712,18 +712,24 @@ func (a *Agent) sayStillOpen(ctx context.Context, req api.FirewallApply, fixed [
 }
 
 // firewallMode reports whether the firewall is on, and what it does with incoming connections that
-// no rule is about: see api.FirewallStatus.
+// no rule is about: see api.FirewallStatus. An answer that is neither on nor off is an error: nobody asks the
+// kernel about a firewall that is off.
 func (a *Agent) firewallMode(ctx context.Context) (active bool, incoming string, err error) {
 	state, err := a.ufw(ctx, "status", "verbose")
 	if err != nil {
 		return false, "", rpc.Failed("cannot read the state of the firewall", err)
 	}
+	known := false
 	for line := range strings.Lines(state) {
 		line = strings.TrimSpace(line)
 		active = active || line == "Status: active"
+		known = known || active || line == "Status: inactive"
 		if policies, ok := strings.CutPrefix(line, "Default: "); ok {
 			incoming, _, _ = strings.Cut(policies, " (incoming)")
 		}
+	}
+	if !known {
+		return false, "", rpc.Failed("ufw does not say whether the firewall is on", fmt.Errorf("its answer: %q", state))
 	}
 	return active, incoming, nil
 }
