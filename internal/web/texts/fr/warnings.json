@@ -107,8 +107,6 @@
   "network_idle_text": "Les règles sur ce qu’ils peuvent joindre sur le réseau n’étaient pas là quand ils devaient démarrer. Les règles sont de nouveau en place, mais ces sites ne démarrent toujours pas : {sites}. Les journaux de chaque site disent pourquoi. Tous les autres sites fonctionnent comme d’habitude.",
   "network_unsure": "On ne sait pas si tous les sites attendent leurs règles",
   "network_unsure_text": "Les règles sont en place. Mais un site dont les fichiers sont endommagés pourrait démarrer sans elles après un redémarrage du serveur. Le panneau vérifie de nouveau toutes les quelques minutes.",
-  "network_loose": "Des sites au réseau fermé pourraient démarrer sans leurs règles",
-  "network_loose_text": "Quelqu’un a modifié ou supprimé un fichier `simple-panel-network.conf` de ces sites au réseau fermé : {sites}. Tant que c’est le cas, ils démarrent après un redémarrage du serveur même si les règles sur ce qu’ils peuvent joindre sur le réseau manquent. La page du site nomme le fichier. Pour le faire réécrire, réappliquez les paramètres du site.",
   "network_waited": "Des sites n’ont pas démarré avec le serveur",
   "network_waited_text": "Les règles sur ce qu’ils peuvent joindre sur le réseau n’ont alors pas pu être chargées, et sans elles aucun site ne démarre : {sites}. Le panneau les démarre dès que les règles sont là. Cela pourrait se reproduire au prochain démarrage, et ceci reste affiché jusque-là. Pour voir pourquoi, lancez sur le serveur :",
 
@@ -323,9 +321,7 @@
   "nobody_looks_text": "La minuterie prévue pour cela est désactivée, ou n’a rien donné depuis une heure. Tant que ce n’est pas réglé, les nouveaux problèmes ne figurent qu’ici. Pour la réactiver, lancez sur le serveur :",
   "email_pending": "Let’s Encrypt a peut-être encore l’ancienne adresse e-mail",
   "email_pending_text": "Le panneau a {email}, mais le compte chez Let’s Encrypt ne l’a pas encore, ou on ne le sait pas. Changez de nouveau l’adresse. La dernière tentative dit ce qui faisait obstacle.",
-  "files_old": "Certains fichiers sont encore ceux d’une version antérieure du panneau",
-  "files_old_text": "Ils n’ont pas pu être mis à jour, ce qu’ils ont de nouveau ne fonctionne donc pas encore. Le panneau réessaie de lui-même.",
-  "files_odd": "Quelque chose dans les fichiers du panneau n’est pas comme cela devrait être",
-  "files_changed": "Des fichiers du panneau ont été modifiés ou supprimés à la main",
-  "files_changed_text": "Le panneau les laisse ainsi, ses nouvelles versions ne les améliorent donc pas : {names}."
+  "files_old": "Certains fichiers du panneau n’ont pas pu être écrits",
+  "files_old_text": "Ils restent tels quels, les sites continuent donc comme avant. Le panneau réessaie de lui-même.",
+  "files_odd": "Quelque chose dans les fichiers du panneau n’est pas comme cela devrait être"
 }

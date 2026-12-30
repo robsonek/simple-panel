@@ -31,7 +31,6 @@
   "gate": "Set the password in front of the panel, with the user name {user}",
   "gate_except": "Change who is asked for the password in front of the panel, with the user name {user}",
   "gate_off": "Remove the password in front of the panel",
-  "file_write": "Write {path} again",
   "reboot": "Restart the server",
   "debian_security": "Debian (security)",
   "network_allow_port": "Allow port {port} of this server for {site}",

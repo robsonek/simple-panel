@@ -18,7 +18,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/store"
@@ -161,7 +160,6 @@ func functions(static *staticFiles, in texts.Now) template.FuncMap {
 		"status":         statusOf,
 		"siteStatus":     siteStatusOf,
 		"siteKinds":      func() []siteKind { return siteKinds },
-		"ownNginxFiles":  func(domain ident.Domain) string { return path.Join(api.OwnNginxDir, domain.String(), "*.conf") },
 		"siteTabs":       func() any { return siteTabs },
 		"kindOf":         kindOf,
 		"guideOf":        guideOf,

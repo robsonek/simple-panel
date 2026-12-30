@@ -31,7 +31,6 @@
   "gate": "Establecer la contraseña antes del panel, con el nombre de usuario {user}",
   "gate_except": "Cambiar a quién se pide la contraseña antes del panel, con el nombre de usuario {user}",
   "gate_off": "Quitar la contraseña antes del panel",
-  "file_write": "Escribir {path} de nuevo",
   "reboot": "Reiniciar el servidor",
   "debian_security": "Debian (seguridad)",
   "network_allow_port": "Permitir el puerto {port} de este servidor para {site}",

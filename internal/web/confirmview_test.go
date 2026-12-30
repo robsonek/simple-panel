@@ -232,7 +232,7 @@ func TestWhatAFormAlsoOpensIsShownAsItIsSigned(t *testing.T) {
 		p.onServer(func(access *api.AccessSpec) {
 			access.CloudflareOnly, access.BlockedIPs = true, blocking("198.51.100.0/24")
 		})
-		p.agentHas(func() { p.state.ByHand = []string{"/etc/<b>x</b>\n.conf"} })
+		p.agentHas(func() { p.applied.Access.BasicAuth = &api.BasicAuth{User: "<b>x</b>", Hash: siteHash} })
 		page := p.change(p.get(p.path), p.path+"/password", "user", "bob", "password", sitePassword, codeField, p.code())
 		itself, err := language.Question(texts.Of("sites_access.ask_password", "site", "a.example"))
 		if err != nil {

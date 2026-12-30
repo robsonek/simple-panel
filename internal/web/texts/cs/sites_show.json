@@ -53,7 +53,6 @@
   "restore": "Obnovit ze zálohy",
   "delete_here": "Smazat i z panelu",
   "recreate": "Vytvořit znovu, prázdný",
-  "by_hand_lost": "Když nastavení použijete znovu, zapíší se tyto soubory tak, jak je vytváří panel. Co někdo změnil ručně, se ztratí a žádná kopie nezůstane.",
   "apply": "Znovu použít nastavení",
   "site_changed": "Tento web se mezitím změnil, takže se nic neprovedlo. Než to zkusíte znovu, prohlédněte si jeho současný stav.",
   "site_is_there": "Tento web na serveru je, proto se znovu nevytvořil.",

@@ -55,7 +55,6 @@
   "restore": "Restore it from a backup",
   "delete_here": "Delete it from the panel as well",
   "recreate": "Create it anew, empty",
-  "by_hand_lost": "Applying the settings again writes these files as the panel makes them. What somebody has changed by hand is lost, and no copy of it is kept.",
   "apply": "Apply the settings again",
   "site_changed": "This site was changed meanwhile, so nothing was done. Look at it as it is now before you try again.",
   "site_is_there": "The server has this site, so it was not created anew.",

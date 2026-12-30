@@ -31,7 +31,6 @@
   "gate": "Panelin önündeki parolayı belirleme, kullanıcı adı: {user}",
   "gate_except": "Panelin önündeki parolanın kime sorulacağını değiştirme, kullanıcı adı: {user}",
   "gate_off": "Panelin önündeki parolayı kaldırma",
-  "file_write": "{path} dosyasını yeniden yazma",
   "reboot": "Sunucuyu yeniden başlatma",
   "debian_security": "Debian (güvenlik)",
   "network_allow_port": "{site} sitesi için bu sunucunun {port} numaralı portuna izin verme",

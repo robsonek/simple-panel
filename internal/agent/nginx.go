@@ -207,7 +207,7 @@ func (a *Agent) checkNginxVersion() error {
 	case err != nil:
 		return err
 	case slices.ContainsFunc([]string{"site_requests", "site_visitors"}, func(zone string) bool { return !bytes.Contains(conf, []byte(" zone="+zone+":")) }):
-		return rpc.Conflict("nginx still has the configuration of an earlier version of the panel. The agent updates it when it starts, so try again in a minute. If that does not help, the page Server says why, and can write it again if somebody has changed it by hand")
+		return rpc.Conflict("nginx still has the configuration of an earlier version of the panel. The agent updates it when it starts, so try again in a minute. If that does not help, the page Server says why")
 	}
 	return nil
 }
@@ -856,7 +856,6 @@ func (a *Agent) ensureBaseDirs() error {
 }
 
 func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
-	ctx = overwriting(ctx, nil) // the setup says that it does
 	if p == nil {
 		p = func(string) {}
 	}
@@ -871,7 +870,7 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	if err := a.ensureLogRotation(ctx); err != nil {
 		return err
 	}
-	if err := a.hardenKernel(ctx); err != nil {
+	if err := a.hardenKernel(); err != nil {
 		slog.Error("settings of the kernel that keep sites apart are not in place", "error", err)
 		p("Warning: could not change settings of the kernel that keep sites apart: " + err.Error())
 	}
@@ -888,7 +887,7 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	} else if len(lost) > 0 {
 		p("Warning: nginx may use no name server of /etc/resolv.conf, so the proxies to a name do not work: " + strings.Join(lost, ", "))
 	}
-	c, err := a.newChange(ctx, nginxMarker, a.nginxBaseFiles(resolvers)...)
+	c, err := a.newChange(nginxMarker, a.nginxBaseFiles(resolvers)...)
 	if err != nil {
 		return err
 	}

@@ -5,8 +5,6 @@
   "missing": "Yok",
   "not_there": "Bu site sunucuda yok, bu yüzden sertifikası da yok.",
   "unreadable": "Sertifika yok ya da okunamıyor, bu yüzden tarayıcılar siteyi reddediyor.",
-  "foreign": "Başka bir sertifika",
-  "foreign_why": "Site, birinin nginx dosyasına elle koyduğu bir sertifikayı kullanıyor. Panel bunun ne zamana kadar ve hangi adlar için geçerli olduğunu bilmiyor.",
   "self_signed": "Kendinden imzalı",
   "waits_for_order": "Henüz Let's Encrypt sertifikası yok, bu yüzden tarayıcılar https için uyarı veriyor. Bu arada site http üzerinden çalışıyor.",
   "self_signed_not_own": "Sitede sizin sertifikanız değil, sunucunun kendi oluşturduğu bir sertifika var; bu yüzden tarayıcılar https için uyarı veriyor.",

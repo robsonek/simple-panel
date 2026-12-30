@@ -747,53 +747,6 @@ func TestTheServerPageHasEachWarningInItsPlace(t *testing.T) {
 	}
 }
 
-func TestAFileThatSomebodyHasChangedIsWrittenAgain(t *testing.T) {
-	p := newServerPanel(t)
-	if page := p.get("/server"); strings.Contains(page.body, "files-title") {
-		t.Error("a section about files although there is nothing to say")
-	}
-	p.files.Changed = []api.ChangedFile{{Path: "/etc/x.conf", Hash: "1"}, {Path: "/etc/y.conf", Hash: "2"}}
-	page := p.get("/server")
-	wantText(t, "server", page, "/etc/x.conf", "/etc/y.conf", "Write again", "a new version of the panel does not improve them")
-	jobs := p.jobs()
-	question := p.panel.change(page, "/server/files/repair", "path", "/etc/y.conf", "hash", "2")
-	wantText(t, "question", question, "/etc/y.conf", "is lost")
-	if p.jobs() != jobs {
-		t.Fatal("written without a code")
-	}
-	if res := p.confirm(question); res.StatusCode != 303 {
-		t.Fatalf("with a code: %d %s", res.StatusCode, res.text())
-	}
-	if job, payload := p.lastJob(); job.Op != api.OpFilesRepair || payload != `{"Files":[{"Path":"/etc/y.conf","Hash":"2"}]}` {
-		t.Errorf("%+v %s", job, payload)
-	}
-	if res := p.post("/server/files/repair", "path", "/etc/x.conf", "hash", "1"); res.StatusCode != 409 {
-		t.Errorf("a second one: %d", res.StatusCode)
-	}
-	p.finish(store.JobSucceeded, "")
-	for _, path := range []string{"", "/etc/shadow"} {
-		if res := p.post("/server/files/repair", "path", path); res.StatusCode != 409 {
-			t.Errorf("%q: %d", path, res.StatusCode)
-		}
-	}
-	// Somebody works at the same file.
-	jobs = p.jobs()
-	question = p.panel.change(p.get("/server"), "/server/files/repair", "path", "/etc/x.conf", "hash", "1")
-	p.files.Changed[0].Hash = "3"
-	for what, res := range map[string]response{"before the question": p.post("/server/files/repair", "path", "/etc/x.conf", "hash", "1"), "before the code": p.confirm(question)} {
-		if res.StatusCode != 409 || !strings.Contains(res.text(), "/etc/x.conf was changed since") || p.jobs() != jobs {
-			t.Errorf("changed %s: %d %s", what, res.StatusCode, res.text())
-		}
-	}
-	// MariaDB reads its files when it starts.
-	p.files.Changed = append(p.files.Changed, api.ChangedFile{Path: "/etc/mysql/mariadb.conf.d/90-simple-panel.cnf", Hash: "4"})
-	wantText(t, "MariaDB", p.panel.change(p.get("/server"), "/server/files/repair", "path", "/etc/mysql/mariadb.conf.d/90-simple-panel.cnf", "hash", "4"), "next start of MariaDB")
-	p.silent[api.OpFileList] = true
-	if res := p.post("/server/files/repair", "path", "/etc/x.conf", "hash", "1"); res.StatusCode != 503 {
-		t.Errorf("without an answer: %d", res.StatusCode)
-	}
-}
-
 func TestTheEmailForLetsEncryptIsChangedHere(t *testing.T) {
 	p := newServerPanel(t)
 	p.status.Email = "old@example.com"
@@ -939,21 +892,6 @@ func TestTheServerPageSaysWhatItDoesNotKnow(t *testing.T) {
 	}
 }
 
-// The question names what the job does besides writing the file.
-func TestTheQuestionAboutAFileSaysWhatRestarts(t *testing.T) {
-	p := newServerPanel(t)
-	for path, want := range map[string]string{
-		"/etc/fail2ban/jail.d/simple-panel.conf":                "fail2ban restarts then",
-		"/etc/systemd/system/nginx.service.d/simple-panel.conf": "nginx restarts then",
-		"/etc/simple-panel/nginx/nginx.conf":                    "nginx reads it at once",
-		"/etc/sysctl.d/00-simple-panel.conf":                    "The settings count at once",
-		"/etc/modprobe.d/simple-panel.conf":                     "It counts when a program next asks",
-	} {
-		p.files.Changed = []api.ChangedFile{{Path: path, Hash: "1"}}
-		wantText(t, path, p.panel.change(p.get("/server"), "/server/files/repair", "path", path, "hash", "1"), want)
-	}
-}
-
 // The page in a language that has only files, in all the states that it has words for.
 func TestTheServerPageInAnotherLanguage(t *testing.T) {
 	p := newServerPanel(t)
@@ -987,7 +925,6 @@ func TestTheServerPageInAnotherLanguage(t *testing.T) {
 	p.nginx.Problem = "x"
 	p.status.Disks[0].Percent, p.status.UnknownDisks = 96, []string{"/x"}
 	p.notify.Failing, p.notify.Limited, p.notify.LastMail = "x", true, p.time
-	p.files.Changed = []api.ChangedFile{{Path: "/x", Hash: "1"}}
 	p.updates.Pending = []api.Update{{Name: "a", From: "1", To: "2", Source: api.SourceSecurity}, {Name: "b", From: "1", To: "2", Source: api.SourceNginx}, {Name: "c", From: "1", To: "2", Source: api.SourceMariaDB}, {Name: "d", From: "1", To: "2", Source: api.SourceSury},
 		{Name: "e", From: "1", To: "2", Source: api.SourceRedis}, {Name: "f", From: "1", To: "2", Source: api.SourcePanel}, {Name: "g", To: "2", Source: api.SourceOther}, {Name: "h", From: "1", To: "2", Source: api.SourceDebian}, {Name: "i", To: "3", Source: api.SourceDebian}}
 	p.updates.Kept, p.updates.Held, p.updates.KeptSince = []string{"1", "2", "3", "4", "5", "6", "7"}, []string{"1"}, p.time.Add(-100*time.Hour)
@@ -1016,7 +953,7 @@ func TestTheServerPageInAnotherLanguage(t *testing.T) {
 func TestARefusalOfTheServerPageIsInItsLanguage(t *testing.T) {
 	p := newServerPanel(t)
 	p.speaks(anotherLanguage(t))
-	for path, op := range map[string]string{"/server/updates/install": api.OpUpdatesList, "/server/files/repair": api.OpFileList, "/server/reboot": api.OpServerStatus} {
+	for path, op := range map[string]string{"/server/updates/install": api.OpUpdatesList, "/server/reboot": api.OpServerStatus} {
 		p.silent[op] = true
 		page := p.post(path, "finish", "yes")
 		notices := 0

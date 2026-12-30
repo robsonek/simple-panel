@@ -101,8 +101,6 @@
   "network_idle_text": "Le regole su che cosa raggiungono nella rete non c’erano quando dovevano avviarsi. Adesso le regole ci sono di nuovo, ma questi siti continuano a non avviarsi: {sites}. I log di ciascun sito dicono perché. Tutti gli altri siti funzionano come al solito.",
   "network_unsure": "Non si sa se tutti i siti aspettino le loro regole",
   "network_unsure_text": "Le regole ci sono. Ma dopo un riavvio del server, un sito con dei file danneggiati potrebbe avviarsi senza. Il pannello controlla di nuovo ogni pochi minuti.",
-  "network_loose": "Alcuni siti con la rete chiusa potrebbero avviarsi senza le loro regole",
-  "network_loose_text": "Qualcuno ha modificato o eliminato un file `simple-panel-network.conf` di questi siti con la rete chiusa: {sites}. Finché è così, dopo un riavvio del server si avviano anche se mancano le regole su che cosa raggiungono nella rete. La pagina del sito indica il file. Per farlo riscrivere, applica di nuovo le impostazioni del sito.",
   "network_waited": "Alcuni siti non si sono avviati insieme al server",
   "network_waited_text": "In quel momento non è stato possibile caricare le regole su che cosa raggiungono nella rete, e senza quelle nessun sito si avvia: {sites}. Il pannello li avvia quando le regole ci sono. Potrebbe succedere di nuovo al prossimo avvio, e fino ad allora questo avviso rimane. Per vedere il motivo, esegui sul server:",
   "guard_name": "Un sito può venire a sapere che cosa avvia questo server",
@@ -307,9 +305,7 @@
   "nobody_looks_text": "Il timer che se ne occupa è disattivato, o da un’ora non dà risultati. Finché è così, i nuovi problemi compaiono solo qui. Per riattivarlo, esegui sul server:",
   "email_pending": "Let’s Encrypt potrebbe avere ancora l’indirizzo e-mail precedente",
   "email_pending_text": "Il pannello ha {email}, ma l’account presso Let’s Encrypt non lo ha ancora ricevuto, o non si sa. Modifica di nuovo l’indirizzo. L’ultimo tentativo dice qual era l’ostacolo.",
-  "files_old": "Alcuni file sono ancora quelli di una versione precedente del pannello",
-  "files_old_text": "Non è stato possibile aggiornarli, quindi le novità che contengono non funzionano ancora. Il pannello riprova da solo.",
-  "files_odd": "Nei file del pannello qualcosa non è come dovrebbe essere",
-  "files_changed": "Alcuni file del pannello sono stati modificati o eliminati a mano",
-  "files_changed_text": "Il pannello li lascia così, quindi le sue nuove versioni non li migliorano: {names}."
+  "files_old": "Non è stato possibile scrivere alcuni file del pannello",
+  "files_old_text": "Restano com’erano, quindi i siti continuano come prima. Il pannello riprova da solo.",
+  "files_odd": "Nei file del pannello qualcosa non è come dovrebbe essere"
 }

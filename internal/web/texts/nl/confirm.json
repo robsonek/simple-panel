@@ -55,6 +55,5 @@
   "do_set_the_password_of_the_site": "Wachtwoord van de website instellen",
   "do_take_over_redis": "Redis overnemen",
   "do_turn_off_automatic_updates": "Automatische updates uitschakelen",
-  "do_upload_a_certificate": "Certificaat uploaden",
-  "do_write_the_file_again": "Bestand opnieuw schrijven"
+  "do_upload_a_certificate": "Certificaat uploaden"
 }

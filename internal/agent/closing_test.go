@@ -282,16 +282,14 @@ func TestTheFilesOfASite(t *testing.T) {
 	if state := n.status(spec); len(state.Drift) > 0 || len(state.Warnings) > 0 {
 		t.Errorf("%q, %q", state.Drift, state.Warnings)
 	}
-	path := networkDropIns(spec.User.String(), 20000)[0].path
-	n.write(path, "[Unit]\n")
+	n.write(networkDropIns(spec.User.String(), 20000)[0].path, "[Unit]\n")
 	if err := os.Remove(n.at(networkDropIns(spec.User.String(), 20000)[1].path)); err != nil {
 		t.Fatal(err)
 	}
-	n.mustEnsure() // nobody has asked for that, so it stays
-	if state := n.status(spec); len(state.Drift) != 2 || !slices.Contains(state.ByHand, path) {
-		t.Errorf("%q, by hand %q", state.Drift, state.ByHand)
+	if state := n.status(spec); len(state.Drift) != 2 {
+		t.Errorf("%q", state.Drift)
 	}
-	n.mustRequest(spec)
+	n.mustEnsure()
 	if state := n.status(spec); len(state.Drift) > 0 {
 		t.Errorf("%q", state.Drift)
 	}
@@ -368,7 +366,7 @@ func TestAChangeThatIsCancelled(t *testing.T) {
 	})
 	closed := allowing(spec, ports(t, "3000"), nil)
 	closed.Aliases = []ident.Domain{domain(t, "alias.test")}
-	if _, err := n.applySite(overwriting(ctx, quiet), closed, quiet); err == nil || ctx.Err() == nil {
+	if _, err := n.applySite(ctx, closed, quiet); err == nil || ctx.Err() == nil {
 		t.Fatalf("%v, %v", err, ctx.Err())
 	}
 	if record, err := n.loadSpec(specPath(spec.Domain)); err != nil || record.Network.Ports != nil || n.reach(20000) != "closed" || n.dropIns(spec) != 3 {
@@ -574,7 +572,7 @@ func TestAFileOfASiteThatCannotBeRead(t *testing.T) {
 	if err := errors.Join(os.Remove(path), os.Symlink(path, path)); err != nil { // reading it is an error, and it is not missing
 		t.Fatal(err)
 	}
-	if err := n.reportNetwork(); err == nil {
+	if err := n.renewNetwork(t.Context()); err == nil {
 		t.Fatal("the file can be read")
 	}
 	inPlace := func(when string) {

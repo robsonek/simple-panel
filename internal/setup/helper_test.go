@@ -429,8 +429,7 @@ func (h *host) snapshot() map[string]string {
 	h.storeRules()
 	files := map[string]string{}
 	err := filepath.WalkDir(h.root, func(path string, d fs.DirEntry, err error) error {
-		// What was about to be written is recorded before.
-		if err != nil || !d.Type().IsRegular() || filepath.Dir(path) == h.at("/var/lib/simple-panel/written") {
+		if err != nil || !d.Type().IsRegular() {
 			return err
 		}
 		info, err := d.Info()

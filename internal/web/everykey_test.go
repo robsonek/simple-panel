@@ -19,7 +19,7 @@ var notOfASite = []string{
 	"panel-stopped", "agent-stopped", "nginx-config", "service-replaced", "network-rules", "disk-full", "disk-growing", "reboot-needed", "clock", "kernel-guard",
 	"ssh-exceptions", "ssh-old-config", "ssh-config", "ssh-down", "firewall-off", "firewall-open",
 	"backup-none", "backup-unscheduled", "backup-damaged", "backup-not-expiring", "backup-no-remote",
-	"files-outdated", "files-changed", "files-attention", "email-pending", "notify-failed", "notify-stopped",
+	"files-outdated", "files-attention", "email-pending", "notify-failed", "notify-stopped",
 	"updates-unknown", "updates-off", "updates-overdue", "updates-held", "updates-failed", "updates-not-seen", "packages-broken", "packages-stuck", "repository",
 }
 

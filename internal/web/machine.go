@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -29,7 +28,7 @@ import (
 const maxLooks = 8
 
 // serverOps are the operations that this page starts.
-var serverOps = []string{api.OpServiceRestart, api.OpUpdatesLook, api.OpUpdatesInstall, api.OpUpdatesMode, api.OpServerReboot, api.OpFilesRepair, api.OpTLSEmail, api.OpPanelGate}
+var serverOps = []string{api.OpServiceRestart, api.OpUpdatesLook, api.OpUpdatesInstall, api.OpUpdatesMode, api.OpServerReboot, api.OpTLSEmail, api.OpPanelGate}
 
 // serviceTitle is what the pages call a service.
 func serviceTitle(ref api.ServiceRef) string {
@@ -468,64 +467,6 @@ func (s *server) changeEmail(w http.ResponseWriter, r *http.Request) error {
 		return s.renderServer(w, r, http.StatusConflict, texts.Of("server.changing_email_already"))
 	}
 	return s.startJob(w, r, api.OpTLSEmail, api.TLSEmail{Email: email}, texts.Of("titles.email", "email", email))
-}
-
-// writtenAgain says from when on a file counts that is written again, by a part of its path.
-var writtenAgain = []struct {
-	part   string
-	effect texts.Text
-}{
-	{"/etc/mysql/", texts.Of("server.ask_write_mariadb")},
-	{"/mariadb.service.d/", texts.Of("server.ask_write_mariadb")},
-	{"/etc/fail2ban/", texts.Of("server.ask_write_fail2ban")},
-	{"/nginx.service.d/", texts.Of("server.ask_write_nginx_service")},
-	{"/etc/simple-panel/nginx/", texts.Of("server.ask_write_nginx")},
-	{"/etc/sysctl.d/", texts.Of("server.ask_write_sysctl")},
-	{"simple-panel-network.service", texts.Of("server.ask_write_network")},
-	{"/nftables.service.d/", texts.Of("server.ask_write_nftables")},
-	{"/etc/modprobe.d/", texts.Of("server.ask_write_modules")},
-}
-
-// prepareRepair checks everything except the code, which is needed because the work of
-// somebody is lost.
-func (s *server) prepareRepair(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
-	asked := changedFile(r)
-	list, err := callAgent[api.FileList](r.Context(), s, api.OpFileList, struct{}{})
-	if err != nil {
-		return nil, false, s.renderServer(w, r, http.StatusServiceUnavailable, texts.Of("server.no_answer_nothing_written", "problem", aboutAgent(err)))
-	}
-	i := slices.IndexFunc(list.Changed, func(f api.ChangedFile) bool { return f.Path == asked.Path })
-	if i < 0 {
-		return nil, false, s.renderServer(w, r, http.StatusConflict, texts.Of("server.file_is_right"))
-	}
-	if list.Changed[i] != asked {
-		return nil, false, s.renderServer(w, r, http.StatusConflict, texts.Of("server.other_file", "path", asked.Path))
-	}
-	pending, err := s.Store.PendingJobs(r.Context(), api.OpFilesRepair)
-	if err != nil {
-		return nil, false, err
-	}
-	if len(pending) > 0 {
-		return nil, false, s.renderServer(w, r, http.StatusConflict, texts.Of("server.writing_already"))
-	}
-	lines := []texts.Text{texts.Of("server.ask_write", "path", asked.Path), texts.Of("server.ask_write_tested")}
-	for _, one := range writtenAgain {
-		if strings.Contains(asked.Path, one.part) {
-			lines = append(lines, one.effect)
-		}
-	}
-	return texts.Lines(lines...), true, nil
-}
-
-// changedFile reads which file a form is about, and which content of it somebody has seen.
-func changedFile(r *http.Request) api.ChangedFile {
-	return api.ChangedFile{Path: r.PostForm.Get("path"), Hash: r.PostForm.Get("hash")}
-}
-
-// repairFile runs after prepareRepair and with a valid code.
-func (s *server) repairFile(w http.ResponseWriter, r *http.Request) error {
-	asked := changedFile(r)
-	return s.startJob(w, r, api.OpFilesRepair, api.FilesRepair{Files: []api.ChangedFile{asked}}, texts.Of("titles.file_write", "path", asked.Path))
 }
 
 // prepareReboot checks everything about a restart of the server except the code.

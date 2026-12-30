@@ -101,8 +101,6 @@
   "network_idle_text": "Las reglas sobre a qué tienen acceso en la red no estaban cuando debían arrancar. Las reglas ya están de nuevo, pero estos sitios siguen sin arrancar: {sites}. Los registros de cada sitio dicen por qué. Todos los demás sitios funcionan como siempre.",
   "network_unsure": "No se sabe si todos los sitios esperan a sus reglas",
   "network_unsure_text": "Las reglas están. Pero un sitio con archivos dañados podría arrancar sin ellas después de un reinicio del servidor. El panel vuelve a mirar cada pocos minutos.",
-  "network_loose": "Hay sitios con la red cerrada que podrían arrancar sin sus reglas",
-  "network_loose_text": "Alguien cambió o eliminó un archivo `simple-panel-network.conf` de estos sitios con la red cerrada: {sites}. Mientras siga así, después de un reinicio del servidor arrancan aunque falten las reglas sobre a qué tienen acceso en la red. La página del sitio nombra el archivo. Para que se escriba de nuevo, aplica otra vez los ajustes del sitio.",
   "network_waited": "Hay sitios que no arrancaron con el servidor",
   "network_waited_text": "En ese momento no se pudieron cargar las reglas sobre a qué tienen acceso en la red, y sin ellas no arranca ningún sitio: {sites}. El panel los iniciará cuando estén las reglas. Podría volver a ocurrir en el próximo arranque, y esto seguirá aquí hasta entonces. Para ver por qué, ejecuta en el servidor:",
   "guard_name": "Un sitio puede enterarse de lo que inicia este servidor",
@@ -307,9 +305,7 @@
   "nobody_looks_text": "El temporizador que lo hace está desactivado, o lleva una hora sin dar resultado. Hasta que eso se resuelva, los problemas nuevos solo aparecen aquí. Para activarlo de nuevo, ejecuta en el servidor:",
   "email_pending": "Puede que Let's Encrypt aún tenga la dirección de correo anterior",
   "email_pending_text": "El panel tiene {email}, pero la cuenta en Let's Encrypt aún no la ha recibido, o no se sabe. Cambia la dirección de nuevo. El último intento dice qué lo impidió.",
-  "files_old": "Algunos archivos aún son los de una versión anterior del panel",
-  "files_old_text": "No se pudieron actualizar, así que lo nuevo que contienen aún no funciona. El panel lo intenta de nuevo por sí solo.",
-  "files_odd": "Algo en los archivos del panel no está como debería",
-  "files_changed": "Alguien cambió o eliminó a mano archivos del panel",
-  "files_changed_text": "El panel los deja así, de modo que sus versiones nuevas no los mejoran: {names}."
+  "files_old": "No se pudieron escribir algunos archivos del panel",
+  "files_old_text": "Siguen como estaban, así que los sitios funcionan como antes. El panel lo intenta de nuevo por sí solo.",
+  "files_odd": "Algo en los archivos del panel no está como debería"
 }

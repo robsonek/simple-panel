@@ -45,7 +45,7 @@
   "nothing_restored": "{why} Er is niets teruggezet.",
   "backup_gone": "Deze back-up bestaat niet meer. Kies een andere.",
   "ask_restore": "Hiermee wordt {site} teruggezet uit de back-up van {backup}. Aan het eind is de website even niet bereikbaar.",
-  "ask_replaced": "**Wordt vervangen:** alle bestanden in {path}, en de inhoud en wachtwoorden van de databases, ook van een database die sindsdien is verwijderd. Is een wachtwoord sindsdien gewijzigd omdat iemand het kende, wijzig het dan opnieuw. Ook handmatige wijzigingen in de configuratiebestanden van de website gaan verloren.",
+  "ask_replaced": "**Wordt vervangen:** alle bestanden in {path}, en de inhoud en wachtwoorden van de databases, ook van een database die sindsdien is verwijderd. Is een wachtwoord sindsdien gewijzigd omdat iemand het kende, wijzig het dan opnieuw.",
   "ask_replaced_files": "**Wordt vervangen:** alle bestanden in {path}.",
   "ask_replaced_databases": "**Wordt vervangen:** de inhoud van de databases, ook van een database die sindsdien is verwijderd. Die krijgt weer het wachtwoord van toen.",
   "ask_stays": "**Blijft:** de instellingen, cronjobs, programma’s en SSH-sleutels, en een database die niet in de back-up zit.",

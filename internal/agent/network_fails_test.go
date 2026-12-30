@@ -149,9 +149,6 @@ func (w *world) wrong() string {
 		if problem, err := w.check(f); err != nil || problem != "" {
 			add("%s %v", problem, err)
 		}
-		if byHand, err := w.handmade(f.path); err != nil || byHand {
-			add("%s counts as changed by somebody", f.path)
-		}
 	}
 	if !maps.Equal(w.read, w.units()) {
 		add("systemd has not read its files")
@@ -167,8 +164,8 @@ func (w *world) wrong() string {
 			add("the marker %s is there", marker)
 		}
 	}
-	if status := w.machine(); status.NetworkProblem != "" || status.NetworkLoose != "" || status.NetworkUnknown {
-		add("the pages say %q, %q, unknown %t", status.NetworkProblem, status.NetworkLoose, status.NetworkUnknown)
+	if status := w.machine(); status.NetworkProblem != "" || status.NetworkUnknown {
+		add("the pages say %q, unknown %t", status.NetworkProblem, status.NetworkUnknown)
 	}
 	return strings.Join(all, "\n\t")
 }
@@ -198,14 +195,7 @@ func TestEachStepOfARenewalCanFail(t *testing.T) {
 		"files of an earlier version": func(w *world) {
 			renewed(w)
 			for _, path := range []string{networkPath, nftablesDropIn, networkDropIns(a(w).User.String(), 20000)[0].path} {
-				before := []byte("[Unit]\n# of an earlier version\n")
-				if err := os.Remove(w.at(writtenPath(path))); err != nil {
-					w.t.Fatal(err)
-				}
-				w.netKernel.write(path, string(before))
-				if err := w.recordWritten(path, before); err != nil {
-					w.t.Fatal(err)
-				}
+				w.netKernel.write(path, "[Unit]\n# of an earlier version\n")
 			}
 			w.read = w.units()
 		},
@@ -318,41 +308,4 @@ func copyTree(t *testing.T, from string) (to string) {
 		t.Fatal(err)
 	}
 	return to
-}
-
-// A file whose creation was cut off was deleted by nobody, whoever writes it.
-func TestAFileThatWasNeverCreatedComes(t *testing.T) {
-	s := newServer(t)
-	for _, path := range []string{modulesConf, kernelConf} {
-		if err := errors.Join(os.Remove(s.at(path)), os.RemoveAll(s.at(writtenPath(path)))); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			t.Fatal(err)
-		}
-	}
-	full := errors.New("no space left on device")
-	s.Agent.write = func(path string, data []byte, mode fs.FileMode, uid, gid int) error {
-		if path == s.at(modulesConf) {
-			return full
-		}
-		return sysrun.WriteFile(path, data, mode, uid, gid)
-	}
-	if err := s.hardenKernel(gently(t.Context())); !errors.Is(err, full) {
-		t.Fatal(err)
-	}
-	if byHand, err := s.handmade(modulesConf); err != nil || byHand {
-		t.Errorf("somebody seems to have deleted it: %v", err)
-	}
-	s.Agent.write = sysrun.WriteFile
-	if err := s.hardenKernel(gently(t.Context())); err != nil || s.read(modulesConf) == "" {
-		t.Errorf("%v, %q", err, s.read(modulesConf))
-	}
-	// Once it was there, it is the decision of the owner.
-	if err := os.Remove(s.at(modulesConf)); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.hardenKernel(gently(t.Context())); err != nil {
-		t.Fatal(err)
-	}
-	if there, err := s.exists(modulesConf); err != nil || there {
-		t.Errorf("what somebody has deleted is back: %v", err)
-	}
 }

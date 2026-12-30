@@ -199,7 +199,6 @@ type Agent struct {
 	networkInPlace bool     // networkProblem is not about the rules, which are there
 	networkAway    string   // why repairNetwork cannot bring the table back, or ""
 	networkLooked  bool     // renewNetwork has said how the rules are
-	networkLoose   string   // the sites that could start without the rules
 	networkIdle    []string // the sites that do not start although the rules are there again
 	networkWaiting string   // the sites that were started only after the server, see startNetworkUnit
 	networkStart   string   // see startOfServer
@@ -266,7 +265,6 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.HandleRead(s, api.OpFileList, a.listFiles)
 	rpc.HandleLong(s, api.OpTLSEmail, a.changeEmail)
 	rpc.Handle(s, api.OpPanelGate, a.changeGate)
-	rpc.Handle(s, api.OpFilesRepair, a.repairFiles)
 	rpc.Handle(s, api.OpFirewallApply, exclusively(a, a.applyFirewall))
 	rpc.HandleRead(s, api.OpFirewallStatus, a.firewallStatus)
 	rpc.Handle(s, api.OpDBCreate, exclusivelyWithin(a, dbChangeWait, a.createDatabase))
@@ -385,10 +383,6 @@ type file struct {
 	data     []byte
 	mode     fs.FileMode
 	uid, gid int
-	// byHand: the content is not one of the panel, but that of somebody else with a small change.
-	byHand bool
-	// replaces is the hash of the work of somebody that this may replace, see mustWrite.
-	replaces string
 }
 
 // check returns how the file on disk differs from f, or "".
@@ -404,6 +398,13 @@ func (a *Agent) check(f file) (string, error) {
 		return f.path + " was changed", nil
 	}
 	return a.checkOwner(f.path, f.mode, f.uid, f.gid)
+}
+
+// mustWrite reports whether f has to be written. The panel owns its files: whatever somebody has changed there goes, and what he
+// has deleted comes back. For settings of his own there are other files, which the panel never writes: docs/own-settings.md.
+func (a *Agent) mustWrite(f file) (bool, error) {
+	wrong, err := a.check(f)
+	return wrong != "", err
 }
 
 // checkOwner returns what is wrong with the owner and mode of path, or "".
@@ -519,35 +520,23 @@ func (a *Agent) setOwner(path string, mode fs.FileMode, uid, gid int) error {
 
 // writeFile writes a single file outside of any transaction.
 func (a *Agent) writeFile(f file) error {
-	if err := a.recordFile(f); err != nil {
-		return err
-	}
 	uid, gid := a.owner(f.uid, f.gid)
-	err := a.write(a.at(f.path), f.data, f.mode, uid, gid)
-	if err := errors.Join(err, a.tellCron(f.path)); err != nil || f.byHand {
+	return errors.Join(a.write(a.at(f.path), f.data, f.mode, uid, gid), a.tellCron(f.path))
+}
+
+// writeDue writes f if it has to be written.
+func (a *Agent) writeDue(f file) error {
+	if due, err := a.mustWrite(f); err != nil || !due {
 		return err
 	}
-	return a.isThere(f.path)
+	return a.writeFile(f)
 }
 
 // remove deletes a file. It is not an error if there is none.
 func (a *Agent) remove(path string) error {
-	if err := a.removeAlone(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if !fromTemplate(path) {
+	if err := os.Remove(a.at(path)); errors.Is(err, fs.ErrNotExist) {
 		return nil
-	}
-	// Afterwards, or somebody would seem to have changed a file that is still there.
-	if err := os.Remove(a.at(writtenPath(path))); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return nil
-}
-
-// removeAlone deletes a file, whose record stays. So it counts as deleted by somebody.
-func (a *Agent) removeAlone(path string) error {
-	if err := os.Remove(a.at(path)); err != nil {
+	} else if err != nil {
 		return err
 	}
 	return a.tellCron(path)

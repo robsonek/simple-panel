@@ -303,10 +303,9 @@ func hookFile() file { return file{path: renewalHook, data: renewalHookScript, m
 
 // ensureRenewalHook has certbot call the panel after a renewal. The package does
 // not ship the file, because sites outlive the panel.
-func (a *Agent) ensureRenewalHook(ctx context.Context) error {
+func (a *Agent) ensureRenewalHook() error {
 	hook := hookFile()
-	// What somebody has changed stays: the loop also finds what certbot has renewed.
-	if due, err := a.mustWrite(gently(ctx), &hook); err != nil || !due {
+	if due, err := a.mustWrite(hook); err != nil || !due {
 		return err
 	}
 	if err := os.MkdirAll(a.at(filepath.Dir(renewalHook)), 0o755); err != nil {
@@ -330,7 +329,7 @@ func (a *Agent) runCertbot(ctx context.Context, domain ident.Domain, names []str
 	} else if locked {
 		return busy
 	}
-	if err := errors.Join(a.removeHalfLineage(domain), a.ensureRenewalHook(ctx)); err != nil {
+	if err := errors.Join(a.removeHalfLineage(domain), a.ensureRenewalHook()); err != nil {
 		return err
 	}
 	present, err := a.readLineage(domain)

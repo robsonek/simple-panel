@@ -51,7 +51,7 @@
   "backup_gone": "This backup does not exist any more. Choose another one.",
 
   "ask_restore": "This restores {site} from the backup of {backup}. The site is off for a moment at the end.",
-  "ask_replaced": "**Replaced:** all files in {path}, and the content and passwords of its databases, also of one that was deleted since then. If a password was changed since then because somebody knew it, change it again. Changes by hand to the files of its configuration go as well.",
+  "ask_replaced": "**Replaced:** all files in {path}, and the content and passwords of its databases, also of one that was deleted since then. If a password was changed since then because somebody knew it, change it again.",
   "ask_replaced_files": "**Replaced:** all files in {path}.",
   "ask_replaced_databases": "**Replaced:** the content of its databases, also of one that was deleted since then, which gets its password of that time again.",
   "ask_stays": "**Stays:** its settings, cron jobs, programs and SSH keys, and a database that is not in the backup.",

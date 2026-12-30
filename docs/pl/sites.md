@@ -67,7 +67,7 @@ W witrynach z PHP panel sprawdza też gniazdo, przez które nginx przekazuje ż�
 
 W sesji SSH witryny polecenie `simple-panel status` pokazuje jej stan bez panelu, zobacz [Twoja własna witryna](status.md#your-own-site).
 
-Jeśli ktoś ręcznie zmienił pliki konfiguracji witryny, panel to pokazuje i nie rusza tych plików. Ale cokolwiek zapiszesz w ustawieniach witryny, zapisuje je od nowa i wtedy te zmiany przepadają. Zmiany, które mają zostać, wpisz jako [własne dyrektywy](own-settings.md#directives-for-nginx).
+Jeśli ktoś ręcznie zmieni pliki konfiguracji witryny, panel zapisuje je od nowa w ciągu sześciu godzin. Zmiany, które mają zostać, wpisz do [własnych plików](own-settings.md).
 
 ## Zmienianie witryny
 

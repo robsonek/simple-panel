@@ -395,7 +395,7 @@ func TestWhenPeopleAreLetAlone(t *testing.T) {
 		t.Error("the rules do not have him yet")
 	}
 	n.silent = "the kernel takes no rules" // so those from before stay
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || spared() {
+	if err := n.ensureNetwork(t.Context()); err == nil || spared() {
 		t.Errorf("the rules could not be changed: %v", err)
 	}
 	n.silent = ""

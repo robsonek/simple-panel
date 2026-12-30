@@ -31,7 +31,6 @@
   "gate": "Impostazione della password davanti al pannello, con il nome utente {user}",
   "gate_except": "Modifica di chi deve inserire la password davanti al pannello, con il nome utente {user}",
   "gate_off": "Rimozione della password davanti al pannello",
-  "file_write": "Riscrittura del file {path}",
   "reboot": "Riavvio del server",
   "debian_security": "Debian (sicurezza)",
   "network_allow_port": "Nuova eccezione per il sito {site}: porta {port} di questo server",

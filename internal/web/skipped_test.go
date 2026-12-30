@@ -114,7 +114,7 @@ func (p *serverPanel) coversOf() map[string]func() {
 			p.status.SSH = api.SSHStatus{Unclear: true, Exceptions: []string{"Match User x"}, ShutOut: p.status.SSH.ShutOut}
 		},
 		"the rules for the network were not looked at": func() {
-			p.status.NetworkProblem, p.status.NetworkLoose, p.status.NetworkWaited, p.status.NetworkUnknown = "", "", "", true
+			p.status.NetworkProblem, p.status.NetworkWaited, p.status.NetworkUnknown = "", "", true
 		},
 		"the disks do not answer": func() { p.status.Disks = nil },
 		"one disk does not answer": func() {

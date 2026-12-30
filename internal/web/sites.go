@@ -606,7 +606,6 @@ type serverState struct {
 	Drift    []string
 	Warnings []string    // see api.SiteState
 	Repair   *store.Site // to apply again, nil if that would not help
-	ByHand   bool        // Repair replaces what somebody has changed
 	Next     *nextSteps  // of a site without files, else nil
 	Missing  *missingSite
 }
@@ -710,27 +709,6 @@ func (s *server) describeState(ctx context.Context, site store.Site, state api.S
 		is(texts.Of("sites_show.in_order"), green, texts.Of("sites_show.matches"))
 	}
 	return view
-}
-
-type changedFiles struct {
-	Domain  ident.Domain
-	Files   []string
-	Problem texts.Text // why they are not known
-}
-
-// changedByHand is a part of the pages whose forms apply a site. It names the files that
-// somebody has changed on the server, because each of these forms writes them again.
-func (s *server) changedByHand(w http.ResponseWriter, r *http.Request) error {
-	site, err := s.siteOf(r)
-	if err != nil {
-		return err
-	}
-	state, err := callAgent[api.SiteState](r.Context(), s, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
-	view := changedFiles{Domain: site.Spec.Domain, Files: state.ByHand}
-	if err != nil {
-		view.Problem = aboutAgent(err)
-	}
-	return s.renderBlock(w, r, "sites_show", "changed-by-hand", view)
 }
 
 func (s *server) siteSettingsPage(w http.ResponseWriter, r *http.Request) error {

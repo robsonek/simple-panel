@@ -31,7 +31,6 @@ type networkPanel struct {
 	silent   bool            // the list of all sites lacks it, for example because it is being changed
 	onAsking func(op string) // is called before each answer
 	deleting bool            // so nothing about it can be changed
-	byHand   []string        // files that somebody has changed
 	uploaded api.TLSUploaded // the answer about a certificate
 	server   api.ServerStatus
 	answer   api.SiteNetwork  // without its Applied
@@ -58,7 +57,7 @@ func newNetworkPanel(t *testing.T, fields ...string) *networkPanel {
 		switch op {
 		case api.OpSiteStatus:
 			state := p.siteState(req)
-			state.Deleting, state.ByHand = p.deleting, p.byHand
+			state.Deleting = p.deleting
 			return state, nil
 		case api.OpServerStatus:
 			return p.server, nil

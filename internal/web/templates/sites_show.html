@@ -83,12 +83,6 @@
   <form method="post" action="/sites/{{.ID}}/recreate">{{template "site-version" .}}<button class="btn">{{text "sites_show.recreate"}}</button></form>
 </div>
 {{- end}}
-{{if .ByHand -}}
-<div class="alert alert-warning mt-3 mb-0" role="status">
-  <p class="mb-0">{{text "sites_show.by_hand_lost"}}</p>
-  {{template "own-directives" .Repair.Spec.Domain}}
-</div>
-{{- end}}
 {{with .Repair -}}
 <form class="message" method="post" action="/sites/{{.ID}}/apply">{{template "site-version" .}}<button class="btn">{{text "sites_show.apply"}}</button></form>
 {{- end}}

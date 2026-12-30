@@ -55,7 +55,6 @@
   "restore": "Restaurá-lo a partir de uma cópia",
   "delete_here": "Eliminá-lo também do painel",
   "recreate": "Voltar a criá-lo, vazio",
-  "by_hand_lost": "Voltar a aplicar as definições escreve estes ficheiros tal como o painel os faz. O que alguém alterou manualmente perde-se, e não fica nenhuma cópia.",
   "apply": "Voltar a aplicar as definições",
   "site_changed": "Este site foi entretanto alterado, por isso nada foi feito. Veja como está agora antes de tentar novamente.",
   "site_is_there": "O servidor tem este site, por isso não foi criado de novo.",

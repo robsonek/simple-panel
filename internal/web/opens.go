@@ -86,13 +86,6 @@ func (s *server) opensForVisitors(ctx context.Context, site store.Site, after ap
 	if !record.Enabled {
 		lines = append(lines, opensWhenEnabled(after, slices.Concat(already, lines))...)
 	}
-	state, err := callAgentWithin[api.SiteState](ctx, s, 4*s.agentTimeout, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
-	switch {
-	case err != nil:
-		add(texts.Of("sites_access.opens_by_hand_not_known"))
-	case len(state.ByHand) > 0:
-		add(texts.Of("sites_access.opens_by_hand", "files", plain(state.ByHand)))
-	}
 	return lines, !record.Enabled || !site.Spec.Enabled
 }
 

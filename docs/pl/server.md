@@ -249,9 +249,9 @@ Aktualizacja bezpieczeństwa nie czeka więc na nową wersję panelu.
 
 ## Pliki panelu
 
-Po aktualizacji panel zapisuje swoje pliki na serwerze od nowa, ale nigdy takiego, który ktoś zmienił ręcznie. Te pliki są wymienione w części **Pliki panelu** na stronie **Serwer**. **Zapisz ponownie** zastępuje taki plik wersją panelu, a zmiana przepada. Pliki witryny są na jej zakładce **Przegląd**.
+Panel sprawdza swoje pliki na serwerze przy starcie i co sześć godzin i zapisuje od nowa każdy, który nie jest taki, jaki ma być: po aktualizacji, a także gdy ktoś go zmienił albo usunął. Każdy jest najpierw testowany, a jeśli nginx, PHP lub fail2ban go odrzuca, zostaje to, co było wcześniej, i witryny działają dalej. Strona **Serwer** mówi o tym wtedy w części **Pliki panelu**.
 
-O zmianach, które zostają, mówi strona [Własne ustawienia](own-settings.md).
+Własne ustawienia mają [własne pliki](own-settings.md), których panel nigdy nie zmienia.
 
 ## Dziennik zdarzeń
 

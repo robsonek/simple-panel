@@ -49,11 +49,6 @@
   "name_given_up": "{name} adı hâlâ {site} sitesine ait; adı o siteden alan bir değişiklik başarılı olana kadar da öyle kalır",
   "name_being_restored": "{name} sitesi bir yedekten geri yükleniyor; bu bitene kadar başka hiçbir site bu adı alamaz",
 
-  "by_hand": "Biri bu sitenin dosyalarını sunucuda elle değiştirmiş.",
-  "by_hand_lost": "Burada ne kaydederseniz kaydedin, bu dosyalar yeniden yazılır ve şu değişiklikler kaybolur:",
-  "by_hand_not_known": "{reason} Bu yüzden birinin bu sitenin dosyalarını sunucuda elle değiştirip değiştirmediği bilinmiyor. Değiştirdiyse burada ne kaydederseniz kaydedin, dosyalar yeniden yazılır.",
-  "own_directives": "Bu site için kendi nginx yönergelerinizi sunucuda `{files}` dosyalarına yazın. Panel bu dosyaları dahil eder ve asla değiştirmez. [Nasıl yazılır](more)",
-
   "what_is_it": "Bu site nedir?",
   "php_hint": "Çoğu PHP koduna uygundur.",
   "wordpress_hint": "WordPress için uygun ayarlar. WordPress’i siz yüklersiniz, panel kurmaz.",

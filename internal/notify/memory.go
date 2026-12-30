@@ -850,7 +850,7 @@ func (t *thing) names() (all []string) {
 
 // onlyInText are the warnings whose title does not say what they are about even if that is a single thing. The names of all
 // others are in the title then, or are words of the panel that say nothing to anybody.
-var onlyInText = []string{"files-changed", "ssh-exceptions"}
+var onlyInText = []string{"ssh-exceptions"}
 
 // namesAll has an entry list its names, unless it has them already: the title of a warning about several things often
 // has only their number, and its text can be too long, or is not in the mail. Most that are only about one thing

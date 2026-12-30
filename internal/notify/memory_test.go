@@ -811,11 +811,11 @@ func TestAProblemWithManyNames(t *testing.T) {
 		names = append(names, fmt.Sprint(i))
 	}
 	w := newWalk(t)
-	w.quiet(1, with(problem("files-changed", status.Danger, "", names...)))
-	if w.look(with(problem("files-changed", status.Danger, "", names...))) == "" || len(w.m.Things) != mostNames {
+	w.quiet(1, with(problem("ssh-exceptions", status.Danger, "", names...)))
+	if w.look(with(problem("ssh-exceptions", status.Danger, "", names...))) == "" || len(w.m.Things) != mostNames {
 		t.Errorf("it remembers %d things", len(w.m.Things))
 	}
-	w.quiet(20, with(problem("files-changed", status.Danger, "", names...)))
+	w.quiet(20, with(problem("ssh-exceptions", status.Danger, "", names...)))
 }
 
 // Whoever has taken over the panel can make the report as large as he likes, and another one each time. The memory stays
@@ -1019,7 +1019,7 @@ func TestLongNamesAreToldApart(t *testing.T) {
 		}
 	}
 	files := func(names ...string) status.Report {
-		p := problem("files-changed", status.Warning, "", names...)
+		p := problem("ssh-exceptions", status.Warning, "", names...)
 		p.Title = "Files were changed"
 		return with(p)
 	}
@@ -1300,8 +1300,8 @@ func TestWhatIsLeftOutIsNotSolved(t *testing.T) {
 		names = append(names, fmt.Sprintf("b%02d", i))
 	}
 	w = newWalk(t)
-	w.quiet(1, with(problem("files-changed", status.Danger, "", names...)))
-	if w.look(with(problem("files-changed", status.Danger, "", names...))) == "" {
+	w.quiet(1, with(problem("ssh-exceptions", status.Danger, "", names...)))
+	if w.look(with(problem("ssh-exceptions", status.Danger, "", names...))) == "" {
 		t.Fatal("no mail")
 	}
 	more := names
@@ -1309,7 +1309,7 @@ func TestWhatIsLeftOutIsNotSolved(t *testing.T) {
 		more = append([]string{fmt.Sprintf("a%02d", i)}, more...)
 	}
 	for range 10 {
-		w.look(with(problem("files-changed", status.Danger, "", more...)))
+		w.look(with(problem("ssh-exceptions", status.Danger, "", more...)))
 	}
 	for _, thing := range w.m.Things {
 		if !thing.Here || thing.Told == "" {
@@ -1499,7 +1499,7 @@ func TestAllNamesAreInTheMail(t *testing.T) {
 	for i := range 40 {
 		names = append(names, fmt.Sprintf("/etc/simple-panel/a/rather/long/way/to/the/file/number-%02d.conf", i))
 	}
-	p := problem("files-changed", status.Danger, "", names...)
+	p := problem("ssh-exceptions", status.Danger, "", names...)
 	p.Title, p.Text = "Files of the panel were changed", "These are: "+strings.Join(names, ", ")+"."
 	w := newWalk(t)
 	w.quiet(1, with(p))
@@ -1683,7 +1683,7 @@ func TestASingleFileIsNamed(t *testing.T) {
 		all = append(all, problem("site-damaged", status.Danger, fmt.Sprintf("s%02d.test", i)))
 	}
 	const path, line = "/etc/nginx/nginx.conf", "Match User x: PasswordAuthentication yes"
-	files := status.Problem{Key: "files-changed", Level: status.Warning, Names: []string{path}, Title: "Files of the panel were changed or deleted by hand", Text: "The panel leaves them like that: " + path + "."}
+	files := status.Problem{Key: "ssh-exceptions", Level: status.Warning, Names: []string{path}, Title: "Files of the panel were changed or deleted by hand", Text: "The panel leaves them like that: " + path + "."}
 	ssh := status.Problem{Key: "ssh-exceptions", Level: status.Warning, Names: []string{line}, Title: "SSH on this server makes exceptions", Text: "Remove these lines: " + line}
 	guard := status.Problem{Key: "kernel-guard", Level: status.Warning, Names: []string{"start"}, Title: "Sites may not have been kept from all that they should", Text: "x"}
 	w := newWalk(t)

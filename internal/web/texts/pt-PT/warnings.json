@@ -107,8 +107,6 @@
   "network_idle_text": "As regras sobre aquilo a que acedem na rede não estavam lá quando eles deviam ter arrancado. As regras já estão novamente em vigor, mas estes sites continuam sem arrancar: {sites}. Os registos de cada site dizem porquê. Todos os outros sites funcionam como de costume.",
   "network_unsure": "Não se sabe se todos os sites esperam pelas suas regras",
   "network_unsure_text": "As regras estão em vigor. Mas um site cujos ficheiros estejam danificados poderia arrancar sem elas depois de um reinício do servidor. O painel volta a verificar de poucos em poucos minutos.",
-  "network_loose": "Os sites com a rede fechada poderiam arrancar sem as suas regras",
-  "network_loose_text": "Alguém alterou ou eliminou um ficheiro `simple-panel-network.conf` destes sites com a rede fechada: {sites}. Enquanto assim for, eles arrancam depois de um reinício do servidor mesmo que faltem as regras sobre aquilo a que acedem na rede. A página do site indica o ficheiro. Para que seja novamente escrito, volte a aplicar as definições do site.",
   "network_waited": "Há sites que não arrancaram com o servidor",
   "network_waited_text": "As regras sobre aquilo a que acedem na rede não puderam ser carregadas nessa altura, e sem elas nenhum site arranca: {sites}. O painel inicia-os assim que as regras lá estiverem. Isto pode voltar a acontecer no próximo arranque, e este aviso mantém-se até lá. Para ver porquê, execute no servidor:",
 
@@ -323,9 +321,7 @@
   "nobody_looks_text": "O temporizador para isso está desativado, ou não produz nada há uma hora. Até isso acabar, os problemas novos só aparecem aqui. Para o voltar a ativar, execute no servidor:",
   "email_pending": "O Let's Encrypt pode ainda ter o endereço de e-mail anterior",
   "email_pending_text": "O painel tem {email}, mas a conta no Let's Encrypt ainda não o recebeu, ou não se sabe se o recebeu. Altere novamente o endereço. A última tentativa diz qual foi o impedimento.",
-  "files_old": "Alguns ficheiros ainda são de uma versão anterior do painel",
-  "files_old_text": "Não foi possível atualizá-los, por isso o que têm de novo ainda não funciona. O painel volta a tentar automaticamente.",
-  "files_odd": "Algo nos ficheiros do painel não está como devia",
-  "files_changed": "Ficheiros do painel foram alterados ou eliminados manualmente",
-  "files_changed_text": "O painel deixa-os assim, por isso as novas versões dele não os melhoram: {names}."
+  "files_old": "Não foi possível escrever alguns ficheiros do painel",
+  "files_old_text": "Ficam como estavam, por isso os sites continuam como antes. O painel volta a tentar automaticamente.",
+  "files_odd": "Algo nos ficheiros do painel não está como devia"
 }

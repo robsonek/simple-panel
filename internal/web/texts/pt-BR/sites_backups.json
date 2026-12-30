@@ -51,7 +51,7 @@
   "backup_gone": "Este backup não existe mais. Escolha outro.",
 
   "ask_restore": "Isso restaura o site {site} a partir do backup de {backup}. No fim, o site fica fora do ar por um momento.",
-  "ask_replaced": "**São substituídos:** todos os arquivos em {path} e o conteúdo e as senhas dos bancos de dados dele, também de um que foi excluído desde então. Se uma senha foi alterada desde então porque alguém a conhecia, altere-a novamente. As alterações manuais nos arquivos de configuração dele também se perdem.",
+  "ask_replaced": "**São substituídos:** todos os arquivos em {path} e o conteúdo e as senhas dos bancos de dados dele, também de um que foi excluído desde então. Se uma senha foi alterada desde então porque alguém a conhecia, altere-a novamente.",
   "ask_replaced_files": "**São substituídos:** todos os arquivos em {path}.",
   "ask_replaced_databases": "**É substituído:** o conteúdo dos bancos de dados dele, também de um que foi excluído desde então, que volta a ter a senha daquele momento.",
   "ask_stays": "**Permanecem:** as configurações, tarefas cron, programas e chaves SSH dele, e um banco de dados que não está no backup.",

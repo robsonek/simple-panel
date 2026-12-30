@@ -112,7 +112,7 @@ func TestTheModuleThatNoSiteNeedsIsKeptAway(t *testing.T) {
 	if got := s.read(modulesConf); got != want {
 		t.Errorf("%q", got)
 	}
-	// The setup, and whoever applies a site, put it back. Somebody who needs the module changes the file, and that stays.
+	// The setup, and whoever applies a site, put it back.
 	if err := os.Remove(s.at(modulesConf)); err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestTheModuleThatNoSiteNeedsIsKeptAway(t *testing.T) {
 		t.Errorf("%v: %q", err, s.read(modulesConf))
 	}
 	s.write(modulesConf, "# mine\n")
-	if s.apply(spec); s.read(modulesConf) != "# mine\n" {
+	if s.apply(spec); s.read(modulesConf) != want {
 		t.Errorf("%q", s.read(modulesConf))
 	}
 }

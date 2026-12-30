@@ -180,7 +180,7 @@ func (n *netKernel) forget() {
 
 func (n *netKernel) mustEnsure() {
 	n.t.Helper()
-	if err := n.ensureNetwork(gently(n.t.Context())); err != nil {
+	if err := n.ensureNetwork(n.t.Context()); err != nil {
 		n.t.Fatal(err)
 	}
 }
@@ -243,7 +243,7 @@ func TestSitesWaitForTheRules(t *testing.T) {
 	n.apply(b)
 	n.forget()
 	n.broken = "netlink: no"
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.dropIns(a) != 0 {
+	if err := n.ensureNetwork(t.Context()); err == nil || n.dropIns(a) != 0 {
 		t.Errorf("%v, %d drop-ins", err, n.dropIns(a))
 	}
 	for _, path := range []string{networkPath, nftablesDropIn, networkRules} {
@@ -285,11 +285,11 @@ func TestSitesWaitForTheRules(t *testing.T) {
 	n.allow(a, "3000")
 	n.refuse = "syntax error"
 	before := n.read(networkRules)
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.dropIns(a) != 3 || n.read(networkRules) != before {
+	if err := n.ensureNetwork(t.Context()); err == nil || n.dropIns(a) != 3 || n.read(networkRules) != before {
 		t.Errorf("%v: the rules are others: %d drop-ins", err, n.dropIns(a))
 	}
 	n.refuse, n.broken = "", "netlink: no"
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.dropIns(a) != 3 || n.read(networkRules) != before {
+	if err := n.ensureNetwork(t.Context()); err == nil || n.dropIns(a) != 3 || n.read(networkRules) != before {
 		t.Errorf("%v: the rules are others: %d drop-ins", err, n.dropIns(a))
 	}
 	n.broken = ""
@@ -315,7 +315,7 @@ func TestSystemdRefusesTheRulesOfTheNetwork(t *testing.T) {
 	n.forget()
 	for _, what := range []string{"daemon-reload", "enable " + networkUnit, "daemon-reload", "start " + networkUnit} {
 		n.fail = map[string]string{what: "Transport endpoint is not connected"}
-		if err := n.ensureNetwork(gently(t.Context())); err == nil {
+		if err := n.ensureNetwork(t.Context()); err == nil {
 			t.Fatalf("%s has failed, and nobody says so", what)
 		}
 	}
@@ -333,7 +333,7 @@ func TestARecordThatCannotBeReadKeepsTheRules(t *testing.T) {
 	n.apply(a)
 	before := n.read(networkRules)
 	n.write(specPath(domain(t, "b.test")), "{")
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.read(networkRules) != before || n.dropIns(a) != 3 {
+	if err := n.ensureNetwork(t.Context()); err == nil || n.read(networkRules) != before || n.dropIns(a) != 3 {
 		t.Errorf("%v", err)
 	}
 	if said, err := n.forgetNetwork(t.Context()); err == nil {
@@ -467,9 +467,6 @@ func TestTheNetworkIsForgotten(t *testing.T) {
 		if ok, _ := n.exists(path); ok {
 			t.Errorf("%s is still there", path)
 		}
-		if known, err := n.hashesOf(path); err != nil || len(known) > 0 {
-			t.Errorf("a new installation would take %s for deleted by somebody", path)
-		}
 	}
 	if !slices.ContainsFunc(n.lines(), func(line string) bool { return strings.HasSuffix(line, " stop "+networkUnit) }) {
 		t.Errorf("%q", n.lines())
@@ -492,7 +489,7 @@ func TestATableThatGoesDuringALoadComesBack(t *testing.T) {
 	n.apply(phpSite(t, "a.test"))
 	n.mustEnsure()
 	n.losing = 1
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || !strings.Contains(err.Error(), "does not have them") {
+	if err := n.ensureNetwork(t.Context()); err == nil || !strings.Contains(err.Error(), "does not have them") {
 		t.Errorf("nobody has looked whether the table is there: %v", err)
 	}
 	// The file is the new one nevertheless: with that from before, a site would have other exceptions.
@@ -502,7 +499,7 @@ func TestATableThatGoesDuringALoadComesBack(t *testing.T) {
 	}
 	n.allow(phpSite(t, "a.test"), "3000")
 	n.losing = 1
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || !strings.Contains(n.read(networkRules), "20000 . 3000") {
+	if err := n.ensureNetwork(t.Context()); err == nil || !strings.Contains(n.read(networkRules), "20000 . 3000") {
 		t.Errorf("%v: the site has not its exception", err)
 	}
 	n.networkStays(t.Context())
@@ -524,7 +521,7 @@ func TestATableThatGoesDuringALoadComesBack(t *testing.T) {
 	// Somebody changes the rules between the load and the first look. That must not count as right from then on.
 	n.apply(phpSite(t, "c.test"))
 	n.meddling = 1
-	if err := n.ensureNetwork(gently(t.Context())); err != nil || len(n.elements["own"]) == 0 {
+	if err := n.ensureNetwork(t.Context()); err != nil || len(n.elements["own"]) == 0 {
 		t.Errorf("%v, %q", err, n.elements["own"])
 	}
 	// Without a file there is nothing to load.
@@ -537,8 +534,7 @@ func TestATableThatGoesDuringALoadComesBack(t *testing.T) {
 	}
 }
 
-// The pages say that somebody has changed what keeps a site from starting without the rules, and that stays until he
-// asks for it.
+// What keeps a site from starting without the rules comes back if somebody has changed or deleted it.
 func TestASiteThatNeedsNoRules(t *testing.T) {
 	n := newNetKernel(t)
 	a := phpSite(t, "a.test")
@@ -549,27 +545,18 @@ func TestASiteThatNeedsNoRules(t *testing.T) {
 	if status := n.machine(); status.NetworkProblem != "" || status.NetworkUnknown {
 		t.Errorf("%+v", status)
 	}
-	path := networkDropIns(a.User.String(), 20000)[0].path
-	n.write(path, "")
-	if err := n.renewNetwork(t.Context()); err != nil || n.read(path) != "" {
-		t.Errorf("%v, %q", err, n.read(path))
-	}
-	if status := n.machine(); status.NetworkLoose != "a.test" || status.NetworkProblem != "" {
-		t.Errorf("%q, %q", status.NetworkLoose, status.NetworkProblem)
-	}
-	if state := n.status(a); !slices.Contains(state.ByHand, path) || len(state.Drift) != 1 {
-		t.Errorf("by hand %q, drift %q", state.ByHand, state.Drift)
-	}
-	// One of an earlier version is that of this one again.
-	if err := os.Remove(n.at(writtenPath(path))); err != nil {
-		t.Fatal(err)
-	}
-	n.write(path, "[Unit]\n# of an earlier version\n")
-	if err := n.recordWritten(path, []byte("[Unit]\n# of an earlier version\n")); err != nil {
-		t.Fatal(err)
-	}
-	if due, err := n.staleSite(gently(t.Context()), a.Domain); err != nil || !due {
-		t.Errorf("%t, %v", due, err)
+	dropIns := networkDropIns(a.User.String(), 20000)
+	for name, damage := range map[string]func(path string){"changed": func(path string) { n.write(path, "") }, "deleted": n.mustRemove} {
+		damage(dropIns[0].path)
+		if state := n.status(a); len(state.Drift) != 1 {
+			t.Errorf("%s: drift %q", name, state.Drift)
+		}
+		if due, err := n.staleSite(a.Domain); err != nil || !due {
+			t.Errorf("%s: %t, %v", name, due, err)
+		}
+		if err := n.renewNetwork(t.Context()); err != nil || n.read(dropIns[0].path) != string(dropIns[0].data) {
+			t.Errorf("%s: %v, %q", name, err, n.read(dropIns[0].path))
+		}
 	}
 }
 
@@ -642,7 +629,7 @@ func TestWhoHasWaitedForTheRules(t *testing.T) {
 	n.states[networkUnit] = "failed failed"
 	n.neverStarted(waits)
 	n.fail["InactiveExitTimestampMonotonic"] = "no"
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.machine().NetworkWaited != "static.test" {
+	if err := n.ensureNetwork(t.Context()); err == nil || n.machine().NetworkWaited != "static.test" {
 		t.Errorf("%v, %q have waited", err, n.machine().NetworkWaited)
 	}
 	delete(n.fail, "InactiveExitTimestampMonotonic")
@@ -745,7 +732,7 @@ func TestSitesThatWereStoppedWithTheRules(t *testing.T) {
 	}
 	delete(n.running, networkUnit)
 	n.fail["start --no-block"] = "Transport endpoint is not connected"
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || !n.running[networkUnit] {
+	if err := n.ensureNetwork(t.Context()); err == nil || !n.running[networkUnit] {
 		t.Fatalf("%v, the unit runs: %t", err, n.running[networkUnit])
 	}
 	clear(n.fail)
@@ -769,13 +756,8 @@ func TestAWaitingSiteStartsWithTheRulesThatAreThere(t *testing.T) {
 			n.refuse = "no"
 		},
 		"a file of systemd cannot be written": func(n *netKernel) {
-			if err := errors.Join(n.remove(nftablesDropIn), os.Remove(n.at(writtenPath(networkPath))), os.WriteFile(n.at(networkPath), []byte("of an earlier version"), 0o600), n.recordWritten(networkPath, []byte("of an earlier version"))); err != nil {
-				t.Fatal(err)
-			}
+			n.write(networkPath, "of an earlier version")
 			n.write(nftablesDropIn, "x")
-			if err := n.recordWritten(nftablesDropIn, []byte("x")); err != nil {
-				t.Fatal(err)
-			}
 			n.fail["daemon-reload"] = "no"
 		},
 		"the programs of another site are damaged": func(n *netKernel) {
@@ -801,7 +783,7 @@ func TestAWaitingSiteStartsWithTheRulesThatAreThere(t *testing.T) {
 			n.states[networkUnit] = "failed failed"
 			n.neverStarted(a)
 			wrong(n)
-			if err := n.ensureNetwork(gently(t.Context())); err == nil && name != "nothing can be written down" && !strings.HasSuffix(name, "damaged") { // others say that
+			if err := n.ensureNetwork(t.Context()); err == nil && name != "nothing can be written down" && !strings.HasSuffix(name, "damaged") { // others say that
 				t.Error("nobody says that something is wrong")
 			}
 			if service := fpmUnit(a.User.String()) + ".service"; !n.running[service] {
@@ -828,7 +810,7 @@ func TestTheRulesThatHaveWorkedAreWrittenBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	n.write(networkRules, string(refused.data)) // as an attempt has left it on a disk that was full
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.read(networkRules) != working {
+	if err := n.ensureNetwork(t.Context()); err == nil || n.read(networkRules) != working {
 		t.Errorf("%v: the server would start with rules that the kernel does not take", err)
 	}
 }
@@ -979,21 +961,12 @@ func TestWhoHasTheRulesMadeAgain(t *testing.T) {
 			t.Errorf("%s is not among the files of the server", path)
 		}
 	}
-	want := n.read(networkPath)
-	n.write(networkPath, "[Unit]\n")
-	seen := []api.ChangedFile{{Path: networkPath, Hash: hashOf([]byte("[Unit]\n"))}}
-	r := &renewal{}
-	n.renewServer(gently(t.Context(), seen...), r, seen)
-	if !poked() {
-		t.Error("not after a repair with a code")
-	}
-	if len(r.Problems) > 0 || n.read(networkPath) != want {
-		t.Errorf("%v, %s", r.Problems, n.read(networkPath))
+	if n.renewServer(t.Context(), &renewal{}); !poked() {
+		t.Error("not after a look at all files")
 	}
 }
 
-// Before there is a unit, a site has no files that name it: it could not start at all. After all of it was taken away
-// by hand and the panel was installed again, they come back.
+// Before there is a unit, a site has no files that name it: it could not start at all. What somebody has deleted comes back.
 func TestTheFilesOfASiteComeWithTheUnit(t *testing.T) {
 	n := newNetKernel(t)
 	a := phpSite(t, "a.test")
@@ -1017,13 +990,6 @@ func TestTheFilesOfASiteComeWithTheUnit(t *testing.T) {
 		if err := os.Remove(n.at(path)); err != nil {
 			t.Fatal(err)
 		}
-	}
-	n.mustEnsure() // the rules are still there, so somebody has deleted these alone
-	if ok, _ := n.exists(networkPath); ok || n.dropIns(a) > 0 {
-		t.Error("what somebody has deleted is back")
-	}
-	if err := os.Remove(n.at(networkRules)); err != nil {
-		t.Fatal(err)
 	}
 	n.mustEnsure()
 	for _, path := range paths {
@@ -1133,7 +1099,7 @@ func TestAFileThatSomebodyHasDamaged(t *testing.T) {
 		},
 		"deleted, and the last load has failed": func(n *netKernel) {
 			n.losing = 1
-			if err := n.ensureNetwork(gently(t.Context())); err == nil {
+			if err := n.ensureNetwork(t.Context()); err == nil {
 				t.Fatal("it has worked")
 			}
 			if err := os.Remove(n.at(networkRules)); err != nil {
@@ -1165,7 +1131,7 @@ func TestAFileThatSomebodyHasDamaged(t *testing.T) {
 		damage(n)
 		n.broken = "no"
 		n.allow(phpSite(t, "a.test"), "3000")
-		if err := n.ensureNetwork(gently(t.Context())); err == nil || n.read(networkRules) != want {
+		if err := n.ensureNetwork(t.Context()); err == nil || n.read(networkRules) != want {
 			t.Errorf("%s: %v, the server would start with %q", name, err, n.read(networkRules))
 		}
 	}

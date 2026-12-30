@@ -276,15 +276,6 @@ func (s *server) write(path, content string) {
 	}
 }
 
-// writeAsPanel writes what an earlier version of the panel has written there.
-func (s *server) writeAsPanel(path, content string) {
-	s.t.Helper()
-	if err := s.recordWritten(path, []byte(content)); err != nil {
-		s.t.Fatal(err)
-	}
-	s.write(path, content)
-}
-
 func (s *server) read(path string) string {
 	s.t.Helper()
 	data, err := os.ReadFile(s.at(path))

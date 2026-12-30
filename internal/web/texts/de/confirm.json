@@ -55,6 +55,5 @@
   "do_set_the_password_of_the_site": "Passwort der Website festlegen",
   "do_take_over_redis": "Redis übernehmen",
   "do_turn_off_automatic_updates": "Automatische Updates ausschalten",
-  "do_upload_a_certificate": "Zertifikat hochladen",
-  "do_write_the_file_again": "Datei neu schreiben"
+  "do_upload_a_certificate": "Zertifikat hochladen"
 }

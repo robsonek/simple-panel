@@ -177,7 +177,7 @@ func TestUpgradeFromTheNewestRelease(t *testing.T) {
 	checkInstalled(t, newVersion)
 	within(t, 3*time.Minute, "the agent has looked at all files", func() bool {
 		list, err := call[api.FileList](t, api.OpFileList, struct{}{})
-		return err == nil && !list.Looking && len(list.Changed)+len(list.Problems) == 0
+		return err == nil && !list.Looking && len(list.Problems) == 0
 	})
 	time.Sleep(15 * time.Second) // nothing comes later
 	for name, w := range visitors {

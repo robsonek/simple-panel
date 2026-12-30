@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"errors"
 	"maps"
 	"os"
 	"slices"
@@ -26,9 +25,10 @@ func installed(t *testing.T, sites ...api.SiteSpec) *server {
 	s := newServer(t)
 	s.running[nginxService], s.running[fail2banService], s.running[mariadbService] = true, true, true
 	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
-	s.writeAsPanel(PanelVhost, string(PanelVhostConf(PanelHost{})))
-	s.writeAsPanel(MariaDBConf, MariaDBOptions)
-	s.writeAsPanel(mariadbDropIn, string(MariaDBDropIn()))
+	s.write(PanelVhost, string(PanelVhostConf(PanelHost{})))
+	s.write(MariaDBConf, MariaDBOptions)
+	s.write(mariadbDropIn, string(MariaDBDropIn()))
+	s.write(mariadbProgram, "")
 	s.write(fail2banClient, "")
 	s.write("/etc/apt/apt.conf.d/README", "")
 	s.ssh = func(c sysruntest.Call) (res sysrun.Result, err error) {
@@ -38,7 +38,7 @@ func installed(t *testing.T, sites ...api.SiteSpec) *server {
 		return res, nil
 	}
 	for path, data := range JailFiles([]int{22, 2222}) {
-		s.writeAsPanel(path, string(data))
+		s.write(path, string(data))
 	}
 	for _, spec := range sites {
 		s.apply(spec)
@@ -50,11 +50,11 @@ func installed(t *testing.T, sites ...api.SiteSpec) *server {
 	return s
 }
 
-// outdate makes a file one that an earlier version has written.
+// outdate makes a file one that an earlier version has written, or that somebody has changed.
 func (s *server) outdate(paths ...string) {
 	s.t.Helper()
 	for _, path := range paths {
-		s.writeAsPanel(path, s.read(path)+"# earlier\n")
+		s.write(path, s.read(path)+"# earlier\n")
 	}
 }
 
@@ -80,8 +80,9 @@ func TestAnUpgradeWritesTheFilesOfASiteAgain(t *testing.T) {
 	pool := func(spec api.SiteSpec) string { return poolPath(spec.User.String()) }
 	s.outdate(vhostPath(shop.Domain), unit(shop), pool(shop), pool(blog))
 	s.write(vhostPath(blog.Domain), s.read(vhostPath(blog.Domain))+"# mine\n")
+	s.mustRemove(statusSocketPath(blog.User.String()))
 
-	if drift := s.status(shop).Drift; len(drift) != 3 || !strings.Contains(drift[0], "still that of an earlier version") {
+	if drift := s.status(shop).Drift; len(drift) != 3 || !strings.Contains(drift[0], "was changed") {
 		t.Errorf("before: %q", drift)
 	}
 	s.reset()
@@ -89,7 +90,6 @@ func TestAnUpgradeWritesTheFilesOfASiteAgain(t *testing.T) {
 		t.Errorf("not done: %+v", s.renewal)
 	}
 	got := s.snapshot()
-	want[vhostPath(blog.Domain)] += "# mine\n"
 	for path := range want {
 		if got[path] != want[path] {
 			t.Errorf("%s:\n%s", path, got[path])
@@ -102,16 +102,12 @@ func TestAnUpgradeWritesTheFilesOfASiteAgain(t *testing.T) {
 	if strings.Contains(lines, still.User.String()) || strings.Contains(lines, "restart nginx") && !strings.Contains(lines, "reload-or-restart nginx") {
 		t.Errorf("something else was restarted:\n%s", lines)
 	}
-	if drift := s.status(blog).Drift; len(drift) != 1 || strings.Contains(drift[0], "earlier version") {
+	if drift := s.status(blog).Drift; len(drift) > 0 {
 		t.Errorf("what somebody has changed: %q", drift)
 	}
 	s.reset()
 	if !s.RenewFiles(t.Context()) || len(s.acts()) > 0 {
 		t.Errorf("again: %q", s.acts())
-	}
-	// "Apply again" is the way to repair it.
-	if s.apply(blog); len(s.status(blog).Drift) > 0 {
-		t.Errorf("after an apply: %q", s.status(blog).Drift)
 	}
 }
 
@@ -132,7 +128,7 @@ func TestOneSiteThatFailsKeepsItsFiles(t *testing.T) {
 	if problems := s.listed().Problems; len(problems) != 1 || !strings.HasPrefix(problems[0], "shop.test: ") {
 		t.Errorf("problems %q", problems)
 	}
-	if drift := s.status(shop).Drift; len(drift) != 1 || !strings.Contains(drift[0], "earlier version") {
+	if drift := s.status(shop).Drift; len(drift) != 1 || !strings.Contains(drift[0], "was changed") {
 		t.Errorf("drift %q", drift)
 	}
 	clear(s.fail)
@@ -144,19 +140,12 @@ func TestOneSiteThatFailsKeepsItsFiles(t *testing.T) {
 	if !s.RenewFiles(t.Context()) || len(s.listed().Problems) > 0 || s.read(pools[0]) == before[pools[0]] {
 		t.Error("the next try")
 	}
-	// Nothing is left of the records of a deleted site.
-	if err := s.delete(shop); err != nil {
-		t.Fatal(err)
-	}
-	if known, err := s.hashesOf(pools[0]); err != nil || len(known) > 0 {
-		t.Errorf("records of a deleted file: %q, %v", known, err)
-	}
 }
 
 // sshd can still listen at the port from before, which only the setup looks at.
 func TestTheJailOfSSHKeepsItsPorts(t *testing.T) {
 	s := installed(t)
-	s.writeAsPanel(jailConf, string(JailFiles([]int{22, 222, 2222})[jailConf])+"# earlier\n")
+	s.write(jailConf, string(JailFiles([]int{22, 222, 2222})[jailConf])+"# earlier\n")
 	if !s.RenewFiles(t.Context()) || s.read(jailConf) != string(JailFiles([]int{22, 222, 2222})[jailConf]) {
 		t.Errorf("%s", s.read(jailConf))
 	}
@@ -193,13 +182,26 @@ func TestAnUpgradeWritesTheFilesOfTheServerAgain(t *testing.T) {
 	for _, path := range files {
 		want[path] = s.read(path)
 	}
+	own := map[string]string{ // the places for settings of somebody else
+		customDir + "/own.conf": "log_format own '$host';\n", customDir + "/a.test/own.conf": "# own\n", "/etc/mysql/mariadb.conf.d/99-own.cnf": "[mariadb]\n",
+		"/etc/fail2ban/jail.local": "[sshd]\n", "/etc/sysctl.d/99-own.conf": "vm.swappiness = 10\n", "/etc/systemd/system/nginx.service.d/own.conf": "[Service]\n", "/etc/cron.d/own": "# own\n",
+	}
+	for path, content := range own {
+		s.write(path, content)
+	}
 	s.outdate(files...)
 	s.write(kernelConf, "# mine\n")
+	s.mustRemove(MariaDBConf)
 	if !s.RenewFiles(t.Context()) {
 		t.Errorf("not done: %+v", s.renewal)
 	}
 	for _, path := range files {
-		if got := s.read(path); path == kernelConf && got != "# mine\n" || path != kernelConf && got != want[path] {
+		if got := s.read(path); got != want[path] {
+			t.Errorf("%s:\n%s", path, got)
+		}
+	}
+	for path, content := range own {
+		if got := s.read(path); got != content {
 			t.Errorf("%s:\n%s", path, got)
 		}
 	}
@@ -207,42 +209,12 @@ func TestAnUpgradeWritesTheFilesOfTheServerAgain(t *testing.T) {
 	if n := strings.Count(lines, "restart "+fail2banService); n != 1 || strings.Contains(lines, "restart "+mariadbService) {
 		t.Errorf("fail2ban needs one restart, and MariaDB none:\n%s", lines)
 	}
-	if list := s.listed(); !slices.Equal(changedPaths(list), []string{kernelConf}) || len(list.Problems) > 0 {
+	if list := s.listed(); len(list.Notes)+len(list.Problems) > 0 {
 		t.Errorf("%+v", list)
 	}
 	s.reset()
 	if !s.RenewFiles(t.Context()) || len(s.acts()) > 0 {
 		t.Errorf("again: %q", s.acts())
-	}
-
-	// If the records are lost, nobody knows whose a file is that is not as this version writes it. So it stays and is shown,
-	// whatever it is about, and the others get a new record.
-	if err := os.RemoveAll(s.at(writtenDir)); err != nil {
-		t.Fatal(err)
-	}
-	strange := []string{nginxDropIn, nginxConf, PanelVhost, rotationPath, MariaDBConf}
-	unknown := map[string]string{}
-	for _, path := range strange {
-		unknown[path] = s.read(path) + "# whose\n"
-		s.write(path, unknown[path])
-	}
-	s.reset()
-	if !s.RenewFiles(t.Context()) || len(s.acts()) > 0 {
-		t.Errorf("without records: %+v, ran %q", s.renewal, s.acts())
-	}
-	for _, path := range strange {
-		if s.read(path) != unknown[path] {
-			t.Errorf("without its record, %s was replaced", path)
-		}
-	}
-	if changed := changedPaths(s.listed()); !slices.Equal(slices.Sorted(slices.Values(changed)), slices.Sorted(slices.Values(append(strange, kernelConf)))) {
-		t.Errorf("changed: %q", changed)
-	}
-	if known, err := s.hashesOf(jailConf); err != nil || !slices.Equal(known, []string{hashOf([]byte(want[jailConf]))}) {
-		t.Errorf("the record of a file that is as it should be: %q, %v", known, err)
-	}
-	for _, path := range strange {
-		s.writeAsPanel(path, strings.TrimSuffix(unknown[path], "# whose\n"))
 	}
 
 	// fail2ban refuses them.
@@ -263,81 +235,7 @@ func TestAnUpgradeWritesTheFilesOfTheServerAgain(t *testing.T) {
 	}
 }
 
-func TestRepairWritesOnlyWhatWasConfirmed(t *testing.T) {
-	s := installed(t)
-	want, jails := s.read(kernelConf), s.read(jailConf)
-	s.write(kernelConf, "# mine\n")
-	s.write(PanelVhost, s.read(PanelVhost)+"# mine\n")
-	if err := os.Remove(s.at(jailConf)); err != nil {
-		t.Fatal(err)
-	}
-	if paths := changedPaths(s.listed()); !slices.Equal(slices.Sorted(slices.Values(paths)), []string{jailConf, PanelVhost, kernelConf}) {
-		t.Errorf("changed: %q", paths)
-	}
-	// as the page has shown them
-	seen := func(paths ...string) (req api.FilesRepair) {
-		for _, path := range paths {
-			hash, err := s.presentHash(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			req.Files = append(req.Files, api.ChangedFile{Path: path, Hash: hash})
-		}
-		return req
-	}
-	repair := func(req api.FilesRepair) error {
-		_, err := s.repairFiles(t.Context(), req, quiet)
-		return err
-	}
-	for _, paths := range [][]string{nil, {"/etc/shadow"}, {kernelConf, "/etc/passwd"}, {vhostPath(domain(t, "a.test"))}} {
-		if err := repair(seen(paths...)); err == nil || s.read(kernelConf) != "# mine\n" {
-			t.Errorf("%q: %v", paths, err)
-		}
-	}
-	// Somebody goes on with his work after the question.
-	stale := seen(jailConf, kernelConf)
-	s.write(kernelConf, "# mine, and more\n")
-	if err := repair(stale); err == nil || !strings.Contains(err.Error(), kernelConf+" was changed since you were asked about it") || s.read(kernelConf) != "# mine, and more\n" {
-		t.Errorf("changed since: %v", err)
-	}
-	if ok, _ := s.exists(jailConf); ok {
-		t.Error("one of the files was written nevertheless")
-	}
-	// The same if he does it while the others are being written.
-	stale = seen(kernelConf)
-	kernel := kernelFile()
-	if due, err := s.mustWrite(gently(t.Context(), stale.Files...), &kernel); !due || err != nil {
-		t.Errorf("as seen: %v, %v", due, err)
-	}
-	s.write(kernelConf, "# mine\n")
-	if due, err := s.mustWrite(gently(t.Context(), stale.Files...), &kernel); due || err == nil {
-		t.Errorf("right before it is written: %v, %v", due, err)
-	}
-	if err := repair(seen(kernelConf, jailConf)); err != nil {
-		t.Fatal(err)
-	}
-	if s.read(kernelConf) != want || s.read(jailConf) != jails || !strings.HasSuffix(s.read(PanelVhost), "# mine\n") {
-		t.Error("the wrong files were written")
-	}
-	if paths := changedPaths(s.listed()); !slices.Equal(paths, []string{PanelVhost}) {
-		t.Errorf("changed: %q", paths)
-	}
-	s.fail["nginx -t"] = "nginx: [emerg] no"
-	if err := repair(seen(PanelVhost)); err == nil || !strings.HasSuffix(s.read(PanelVhost), "# mine\n") {
-		t.Errorf("nginx refuses it: %v", err)
-	}
-}
-
-func changedPaths(list api.FileList) []string {
-	var paths []string
-	for _, f := range list.Changed {
-		paths = append(paths, f.Path)
-	}
-	return paths
-}
-
-// If the agent is killed at any moment, the next start finishes the work, and nothing counts as
-// changed by hand.
+// If the agent is killed at any moment, the next start finishes the work.
 func TestAnInterruptedRenewalIsFinished(t *testing.T) {
 	shop := phpSite(t, "shop.test")
 	s := installed(t, shop)
@@ -366,8 +264,8 @@ func TestAnInterruptedRenewalIsFinished(t *testing.T) {
 		if got := s.snapshot(); !maps.Equal(got, want) {
 			t.Fatalf("after the end at step %d: %d files, want %d", stop, len(got), len(want))
 		}
-		if drift, changed := s.status(shop).Drift, s.listed().Changed; len(drift)+len(changed) > 0 {
-			t.Fatalf("after the end at step %d: %q %q", stop, drift, changed)
+		if drift, notes := s.status(shop).Drift, s.listed().Notes; len(drift)+len(notes) > 0 {
+			t.Fatalf("after the end at step %d: %q %q", stop, drift, notes)
 		}
 	}
 
@@ -401,12 +299,6 @@ func TestASiteCannotKeepItsOldSandbox(t *testing.T) {
 // itself with the files of an earlier version.
 func TestOneUnreadableSiteHoldsUpNothingElse(t *testing.T) {
 	for name, damage := range map[string]func(s *server, spec api.SiteSpec){
-		"its hashes": func(s *server, spec api.SiteSpec) {
-			path := s.at(writtenPath(vhostPath(spec.Domain)))
-			if err := errors.Join(os.Remove(path), os.Mkdir(path, 0o700)); err != nil {
-				t.Fatal(err)
-			}
-		},
 		"its settings": func(s *server, spec api.SiteSpec) { s.write(specPath(spec.Domain), "{") },
 		"its restore":  func(s *server, spec api.SiteSpec) { s.write(journalDir(spec.Domain)+"/"+journalFile, "{") },
 	} {
@@ -477,7 +369,7 @@ func TestOthersBeginBetweenTheServerAndTheSites(t *testing.T) {
 func TestThePageSaysWhatIsNotKnownAboutTheFiles(t *testing.T) {
 	shop := phpSite(t, "shop.test")
 	s := installed(t, shop)
-	if list := s.listed(); list.Looking || len(list.Changed)+len(list.Problems) > 0 {
+	if list := s.listed(); list.Looking || len(list.Notes)+len(list.Problems) > 0 {
 		t.Fatalf("at first: %+v", list)
 	}
 	// The agent began before the setup had ended, which writes all files itself.
@@ -519,7 +411,7 @@ func TestThePageSaysWhatIsNotKnownAboutTheFiles(t *testing.T) {
 		}
 		return ssh(c)
 	}
-	if list := s.listed(); len(list.Changed)+len(list.Problems) > 0 || len(list.Notes) != 1 || !strings.Contains(list.Notes[0], jailConf) || !strings.Contains(list.Notes[0], "sudo simple-panel setup") {
+	if list := s.listed(); len(list.Problems) > 0 || len(list.Notes) != 1 || !strings.Contains(list.Notes[0], jailConf) {
 		t.Errorf("jails without the port of SSH: %+v", list)
 	}
 	if !s.RenewFiles(t.Context()) || len(s.listed().Notes) > 0 {
@@ -563,7 +455,7 @@ func TestAProblemDoesNotHideAnother(t *testing.T) {
 	if s.RenewFiles(t.Context()) || len(s.listed().Problems) != 2 {
 		t.Fatalf("%+v", s.listed())
 	}
-	s.writeAsPanel(jailConf, jails)
+	s.write(jailConf, jails)
 	if problems := s.listed().Problems; len(problems) != 1 || !strings.HasPrefix(problems[0], "nginx: ") {
 		t.Errorf("with the right jails: %q", problems)
 	}
@@ -581,61 +473,6 @@ func TestAPanicWhileFilesAreWrittenIsShown(t *testing.T) {
 	}
 	if list := s.listed(); !strings.Contains(strings.Join(list.Notes, " "), "journalctl -u simple-panel-agent") {
 		t.Errorf("%+v", list)
-	}
-}
-
-// A file that is gone was deleted by somebody if the panel has written it before.
-func TestDeletedFilesOfTheServerAreShown(t *testing.T) {
-	s := installed(t)
-	s.writeAsPanel(renewalHook, string(renewalHookScript))
-	s.write(mariadbProgram, "")
-	conf := s.read(MariaDBConf)
-	for _, path := range []string{MariaDBConf, renewalHook} {
-		if err := os.Remove(s.at(path)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if !s.RenewFiles(t.Context()) {
-		t.Errorf("%+v", s.renewal)
-	}
-	if got := changedPaths(s.listed()); !slices.Equal(slices.Sorted(slices.Values(got)), []string{renewalHook, MariaDBConf}) {
-		t.Errorf("shown: %q", got)
-	}
-	if _, err := s.repairFiles(t.Context(), api.FilesRepair{Files: []api.ChangedFile{{Path: MariaDBConf}, {Path: renewalHook}}}, quiet); err != nil {
-		t.Fatal(err)
-	}
-	if s.read(MariaDBConf) != conf || s.read(renewalHook) != string(renewalHookScript) || len(s.listed().Changed) > 0 {
-		t.Errorf("%+v", s.listed())
-	}
-	// Without MariaDB there is nothing to write.
-	for _, path := range []string{MariaDBConf, mariadbProgram} {
-		if err := os.Remove(s.at(path)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := changedPaths(s.listed()); len(got) > 0 {
-		t.Errorf("MariaDB is gone: %q", got)
-	}
-}
-
-// Somebody has confirmed one file. What the others need, such as a restart of fail2ban, is the
-// matter of the next look, and what goes wrong with them does not count here.
-func TestRepairDoesNothingElse(t *testing.T) {
-	s := installed(t)
-	want, jails := s.read(kernelConf), s.read(jailConf)
-	s.write(kernelConf, "# mine\n")
-	s.outdate(jailConf, PanelVhost)
-	s.fail["fail2ban-client --test"] = "no"
-	hash, err := s.presentHash(kernelConf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.reset()
-	if _, err := s.repairFiles(t.Context(), api.FilesRepair{Files: []api.ChangedFile{{Path: kernelConf, Hash: hash}}}, quiet); err != nil || s.read(kernelConf) != want {
-		t.Errorf("%v\n%s", err, s.read(kernelConf))
-	}
-	if s.read(jailConf) == jails || !strings.HasSuffix(s.read(PanelVhost), "# earlier\n") || strings.Contains(strings.Join(s.lines(), "\n"), "restart") {
-		t.Errorf("something else was written, or restarted: %q", s.lines())
 	}
 }
 
@@ -673,15 +510,6 @@ func TestFilesAreLookedAtAgainAndAgain(t *testing.T) {
 	})
 }
 
-// Other ports of SSH are something else than another version.
-func TestTheSentenceAboutPortsIsOnlyAboutPorts(t *testing.T) {
-	s := installed(t)
-	s.outdate(jailConf)
-	if notes := s.listed().Notes; len(notes) != 1 || strings.Contains(notes[0], "ports") || !strings.Contains(notes[0], "/etc/fail2ban/") {
-		t.Errorf("%q", notes)
-	}
-}
-
 // If a version brings another limit of the swap, sites get it at the upgrade, for PHP, cron jobs and SSH
 // sessions, and none of them is stopped or started for that.
 func TestAnUpgradeLimitsTheSwapWithoutARestart(t *testing.T) {
@@ -704,7 +532,7 @@ func TestAnUpgradeLimitsTheSwapWithoutARestart(t *testing.T) {
 		if before == s.read(path) {
 			t.Fatalf("%s has no limit:\n%s", path, before)
 		}
-		s.writeAsPanel(path, before)
+		s.write(path, before)
 		s.running[slice] = true
 		s.shown[slice] = "ControlGroup=/x/" + slice + "\nMemorySwapMax=" + limit + "\n"
 		s.write(group(slice), "max\n")

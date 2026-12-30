@@ -9,9 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
-	"os"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -69,30 +67,7 @@ func (a *Agent) cloudflare() (ranges cloudflare.Ranges) {
 	if ok, err := a.readJSON(cloudflareList, &ranges); err == nil && ok && len(ranges) > 0 {
 		return ranges
 	}
-	// If that file is lost, nginx still has the list. What somebody has written into it is not the list.
-	if same, err := a.untouched(cloudflareFiles(cloudflare.BuiltIn())[0]); err != nil || !same {
-		return cloudflare.BuiltIn()
-	}
-	data, err := os.ReadFile(a.at(cloudflareRanges))
-	if err != nil || !strings.HasPrefix(string(data), fetchedNote+"\n") {
-		return cloudflare.BuiltIn()
-	}
-	var v4, v6 []string
-	for line := range strings.Lines(string(data)) {
-		r, ok := strings.CutSuffix(strings.TrimSpace(line), " 1;")
-		switch {
-		case !ok:
-		case strings.Contains(r, ":"):
-			v6 = append(v6, r)
-		default:
-			v4 = append(v4, r)
-		}
-	}
-	ranges, err = cloudflare.Parse(strings.Join(v4, "\n"), strings.Join(v6, "\n"))
-	if err != nil {
-		return cloudflare.BuiltIn()
-	}
-	return ranges
+	return cloudflare.BuiltIn() // until the next look, which is a day away at most
 }
 
 // refreshCloudflare fetches the present list and has nginx use it, if there is
@@ -140,8 +115,7 @@ func (a *Agent) refreshCloudflare(ctx context.Context) (added, removed []netip.P
 		}
 		return nil, nil, a.writeFile(list)
 	}
-	// Gently: somebody can have added other addresses to the files of nginx.
-	if err := a.changeNginx(gently(ctx), cloudflareMarker, append(cloudflareFiles(ranges), list)...); err != nil {
+	if err := a.changeNginx(ctx, cloudflareMarker, append(cloudflareFiles(ranges), list)...); err != nil {
 		return nil, nil, err
 	}
 	return added, removed, nil
