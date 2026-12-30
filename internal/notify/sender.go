@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -182,7 +183,7 @@ func (s *Sender) Run(ctx context.Context) error {
 		err = to.login(ctx)
 	} else {
 		subject, text := tells(n, s.Name, s.address())
-		err = s.mail(ctx, to, subject, text)
+		err = s.mail(ctx, to, m.contentID(n), subject, text)
 	}
 	switch {
 	case err != nil && ctx.Err() != nil:
@@ -199,8 +200,8 @@ func (s *Sender) Run(ctx context.Context) error {
 	return s.save(m)
 }
 
-func (s *Sender) mail(ctx context.Context, to server, subject, text string) error {
-	data, err := message{ID: newID(s.From.String()), Name: s.Name, From: s.From.String(), To: s.To.String(), Subject: subject, Text: text, At: s.now()}.encode()
+func (s *Sender) mail(ctx context.Context, to server, id, subject, text string) error {
+	data, err := message{ID: idAt(id, s.From.String()), Name: s.Name, From: s.From.String(), To: s.To.String(), Subject: subject, Text: text, At: s.now()}.encode()
 	if err != nil {
 		return err
 	}
@@ -210,5 +211,5 @@ func (s *Sender) mail(ctx context.Context, to server, subject, text string) erro
 // Test sends a test mail. It remembers nothing.
 func (s *Sender) Test(ctx context.Context) error {
 	subject, text := testText(s.Name)
-	return s.mail(ctx, s.server(s.Settings, s.Name), subject, text)
+	return s.mail(ctx, s.server(s.Settings, s.Name), strings.ToLower(rand.Text()), subject, text)
 }

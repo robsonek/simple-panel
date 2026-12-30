@@ -253,6 +253,42 @@ func TestTheSenderFromLookToLook(t *testing.T) {
 	arrived(5, "[web1] Solved: service-down mariadb, and 3 more")
 }
 
+// The server takes a mail and ends the connection before it says so. The mail comes again, and with the same ID, so that a
+// mailbox shows it once. The next one has another.
+func TestAMailWhoseAnswerIsLost(t *testing.T) {
+	got, to := newMailServer(t, mailtest.How{Auth: "PLAIN", User: "me", Password: "s3cret"})
+	s := testSender(t, settings(t), to)
+	at, report := time.Hour, with(dbDown)
+	s.moment = func() (Moment, error) { at += 5 * time.Minute; return Moment{"one", at}, nil }
+	s.Look = func(context.Context) (status.Report, error) { return report, nil }
+	look := func(times int, cutOff bool) {
+		t.Helper()
+		got.Change(func(h *mailtest.How) { h.CutOff = cutOff })
+		for range times {
+			if err := s.Run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	look(2, true)
+	look(12, false)
+	report = with()
+	look(5, false)
+	report = with(dbDown)
+	look(14, false)
+	var ids []string
+	for _, m := range got.Mails() {
+		head, _, err := m.Read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, head.Get("Message-ID"))
+	}
+	if len(ids) != 4 || ids[0] != ids[1] || ids[1] == ids[2] || ids[3] == ids[2] || ids[3] == ids[1] || !strings.HasSuffix(ids[0], "@example.com>") {
+		t.Errorf("the IDs are %q", ids)
+	}
+}
+
 // A memory that is too large, whoever has made it so, does not end the mails: the next one takes its place.
 func TestAMemoryThatIsTooLarge(t *testing.T) {
 	got, to := newMailServer(t, mailtest.How{Auth: "PLAIN", User: "me", Password: "s3cret"})
