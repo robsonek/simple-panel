@@ -1059,6 +1059,23 @@ func (w *walk) programStep(ctx context.Context, name string, d ident.Domain) ste
 	}, false}
 }
 
+// handReplaced takes over that a restore which did not come to its end has replaced what somebody had changed by hand, as its question
+// says. All else is as before.
+func (w *walk) handReplaced(name string) bool {
+	site := w.sites[name]
+	if site == nil || w.same(name, site) || !w.same(name, withoutHand(site)) {
+		return false
+	}
+	w.say("  it is as before, without what somebody has changed by hand")
+	w.lost["changes by hand after a restore that was undone"]++
+	for path, content := range site.hand {
+		if data, _ := os.ReadFile(w.s.at(path)); string(data) != content {
+			delete(site.hand, path)
+		}
+	}
+	return true
+}
+
 func withoutHand(m *siteModel) *siteModel {
 	c := m.clone()
 	c.hand = nil
@@ -1363,15 +1380,7 @@ func (w *walk) oneStep() {
 	case st.either && w.same(st.site, before[st.site]):
 		w.say("  it is as before")
 		w.look()
-	case st.either && before[st.site] != nil && len(before[st.site].hand) > 0 && w.same(st.site, withoutHand(before[st.site])):
-		w.say("  it is as before, without what somebody has changed by hand")
-		w.lost["changes by hand after a restore that was cut off"]++
-		site := w.sites[st.site]
-		for path, content := range site.hand {
-			if data, _ := os.ReadFile(w.s.at(path)); string(data) != content {
-				delete(site.hand, path)
-			}
-		}
+	case st.either && w.handReplaced(st.site):
 		w.look()
 	case st.either:
 		w.say("  it is as after")
@@ -1547,6 +1556,9 @@ func (w *walk) failing(st step, before map[string]*siteModel) {
 	w.failed[strings.SplitN(st.name, " ", 2)[0]+": "+numbers.ReplaceAllString(err.Error(), "#")]++
 	w.learn(before)
 	if st.either || st.name == "apply" && before[st.site] != nil && !strings.Contains(err.Error(), "apply the settings of the site again") && !strings.Contains(err.Error(), "apply it again") || strings.HasPrefix(st.name, "back-up") {
+		if st.either {
+			w.handReplaced(st.site)
+		}
 		w.look() // as it was
 		if w.odd > 0 {
 			return

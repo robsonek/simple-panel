@@ -1097,6 +1097,35 @@ func TestThePanelSaysWhyASiteStaysOff(t *testing.T) {
 	}
 }
 
+// What somebody has changed by hand goes with a restore, as its question says and the job for each file. If the restore fails after
+// that, it stays gone, and all else is as before.
+func TestARestoreThatFailsAfterItHasReplacedAFile(t *testing.T) {
+	s, _, _ := backupServer(t)
+	spec := phpSite(t, "a.test")
+	s.backUp(t)
+	s.write("/var/www/a.test/public/index.html", "two")
+	path := reloadSocketPath(spec.User.String())
+	was := s.read(path)
+	s.write(path, was+"# mine\n")
+	s.before = func(string) {
+		if s.read(path) == was {
+			s.before = nil
+			s.failOnce, s.fail["show --property=Id,ActiveState,ControlGroup,MemorySwapMax"] = true, "no"
+		}
+	}
+	var said []string
+	err := s.Restore(t.Context(), RestoreOptions{Site: spec.Domain, Files: true, Databases: true, WithoutBackup: true}, func(line string) { said = append(said, line) })
+	if err == nil || !strings.Contains(err.Error(), "The site is as it was before") {
+		t.Fatalf("%v", err)
+	}
+	if !slices.Contains(said, "Replacing what somebody has changed by hand in "+path) || s.read(path) != was || s.read("/var/www/a.test/public/index.html") != "two" {
+		t.Errorf("said %q, it has\n%s", said, s.read(path))
+	}
+	if state := s.status(spec); len(state.Drift)+len(state.ByHand) > 0 || state.Attention != "" {
+		t.Errorf("%+v", state)
+	}
+}
+
 // If root drops "sp-new-NAME" by hand before any table has moved, the tables in the present
 // database are still the previous ones, although nothing waits in the other.
 func TestUndoingKeepsTablesThatNeverMoved(t *testing.T) {
