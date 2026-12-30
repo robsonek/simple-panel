@@ -131,7 +131,7 @@
   "filled_queue": "Formularz jest wypełniony dla workera kolejki. Dopóki tego nie potwierdzisz, nic nie zostanie dodane.",
 
   "field_name": "Nazwa",
-  "name_hint": "Małe litery od a do z, cyfry i -, na przykład queue. Później nie można jej zmienić.",
+  "name_hint": "Małe litery od a do z, cyfry i -, na przykład queue. Nazwy nie można później zmienić.",
   "field_command": "Polecenie",
   "command_hint": "Jeden wiersz, który bash wykonuje jako `{user}` w `{dir}`. `php` to PHP {php}. Polecenie ma działać bez przerwy, na pierwszym planie. Nie wpisuj haseł: widzą je wszyscy administratorzy, a logi panelu je zachowują.",
   "field_minutes": "Czas na dokończenie pracy (minuty)",

@@ -67,7 +67,7 @@
   "circle": "Elle forme une boucle : {paths}.",
   "many_blocked": {"one": "Un site peut bloquer au plus {n} adresse ou réseau.", "many": "Un site peut bloquer au plus {n} d’adresses et réseaux.", "other": "Un site peut bloquer au plus {n} adresses et réseaux."},
   "many_left_out": {"one": "Au plus {n} adresse ou réseau peut être dispensé du mot de passe.", "many": "Au plus {n} adresses et réseaux peuvent être dispensés du mot de passe.", "other": "Au plus {n} adresses et réseaux peuvent être dispensés du mot de passe."},
-  "gate_for_nobody": "Quiconque a une adresse {kind} serait dispensé. Retirez plutôt le mot de passe.",
+  "gate_for_nobody": "Le mot de passe ne serait demandé à personne ayant une adresse {kind}. Retirez-le plutôt.",
   "gate_for_itself": "{network} contient des adresses de ce serveur lui-même, `127.0.0.1` ou `::1`. Personne n’ouvre le panneau depuis là.",
   "gate_for_cloudflare": "{network} contient des adresses de Cloudflare, donc il ne serait demandé à personne qui passe par son proxy.",
   "given_twice": "{what} est indiqué deux fois.",

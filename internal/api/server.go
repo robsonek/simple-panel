@@ -123,7 +123,7 @@ func CheckGateExcept(networks []netip.Prefix) error {
 		}
 	}
 	if family := ident.CoveredFamily(networks); family != "" {
-		return ident.Rule("everybody with an %s address would be left out. Remove the password instead", family)
+		return ident.Rule("nobody with an %s address would be asked for the password. Remove the password instead", family)
 	}
 	for _, network := range networks {
 		if network.Overlaps(loopback4) || network.Overlaps(loopback6) { // from there, only sites could come

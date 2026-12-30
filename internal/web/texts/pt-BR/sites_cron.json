@@ -20,7 +20,7 @@
   "waits": "A última alteração das tarefas cron ainda não está no servidor.",
   "time": "{day}, {clock} {zone}",
   "next": "próxima em {time}",
-  "next_unless": "próxima em {time}, a não ser que a execução atual ainda não tenha terminado",
+  "next_unless": "próxima em {time}, a não ser que a execução atual ainda não tenha terminado até lá",
   "next_unknown": "próximo horário desconhecido",
   "next_uncertain": "próximo horário incerto",
   "next_never_now": "não inicia sozinha agora",

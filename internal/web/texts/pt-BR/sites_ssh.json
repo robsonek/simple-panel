@@ -79,5 +79,5 @@
   },
   "ask_ends": "**São encerradas:** todas as sessões SSH abertas do site, porque ele não tem nenhuma chave.",
   "ask_ends_maybe": "**São encerradas:** todas as sessões SSH abertas do site, se o servidor não tiver para ele nenhuma chave que o painel não conhece.",
-  "ask_goes_on": "**Sessões SSH abertas:** elas continuam. Só se ainda houver sessões abertas de uma chave removida, ou se não houver certeza de que o servidor mantém os sites separados, todas são encerradas."
+  "ask_goes_on": "**Sessões SSH abertas:** elas continuam. Todas só são encerradas se ainda houver sessões abertas de uma chave removida, ou se não houver certeza de que o servidor mantém os sites separados."
 }

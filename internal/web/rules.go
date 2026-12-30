@@ -136,13 +136,13 @@ var reasons = map[string]func(v []any) texts.Text{
 
 // brokenRules has whole sentences.
 var brokenRules = map[string]func(v []any) texts.Text{
-	`invalid proxy target: user names and passwords are not allowed`:              func(_ []any) texts.Text { return texts.Of("rules.no_password_in_target") },
-	`a site can have at most %d redirects`:                                        func(v []any) texts.Text { return texts.Of("rules.many_redirects", "n", number(v, 0)) },
-	`%s is redirected twice`:                                                      func(v []any) texts.Text { return texts.Of("rules.redirected_twice", "path", word(v, 0)) },
-	`it closes a circle: %s`:                                                      func(v []any) texts.Text { return texts.Of("rules.circle", "paths", word(v, 0)) },
-	`a site can block at most %d addresses and networks`:                          func(v []any) texts.Text { return texts.Of("rules.many_blocked", "n", number(v, 0)) },
-	`%s is given twice`:                                                           func(v []any) texts.Text { return texts.Of("rules.given_twice", "what", word(v, 0)) },
-	`everybody with an %s address would be left out. Remove the password instead`: func(v []any) texts.Text { return texts.Of("rules.gate_for_nobody", "kind", word(v, 0)) },
+	`invalid proxy target: user names and passwords are not allowed`: func(_ []any) texts.Text { return texts.Of("rules.no_password_in_target") },
+	`a site can have at most %d redirects`:                           func(v []any) texts.Text { return texts.Of("rules.many_redirects", "n", number(v, 0)) },
+	`%s is redirected twice`:                                         func(v []any) texts.Text { return texts.Of("rules.redirected_twice", "path", word(v, 0)) },
+	`it closes a circle: %s`:                                         func(v []any) texts.Text { return texts.Of("rules.circle", "paths", word(v, 0)) },
+	`a site can block at most %d addresses and networks`:             func(v []any) texts.Text { return texts.Of("rules.many_blocked", "n", number(v, 0)) },
+	`%s is given twice`:                                              func(v []any) texts.Text { return texts.Of("rules.given_twice", "what", word(v, 0)) },
+	`nobody with an %s address would be asked for the password. Remove the password instead`:            func(v []any) texts.Text { return texts.Of("rules.gate_for_nobody", "kind", word(v, 0)) },
 	`%s has addresses of this server itself in it, 127.0.0.1 or ::1. Nobody opens the panel from there`: func(v []any) texts.Text { return texts.Of("rules.gate_for_itself", "network", word(v, 0)) },
 	`%s has addresses of Cloudflare in it, so nobody who comes through its proxy would be asked`:        func(v []any) texts.Text { return texts.Of("rules.gate_for_cloudflare", "network", word(v, 0)) },
 	`at most %d addresses and networks can do without the password`:                                     func(v []any) texts.Text { return texts.Of("rules.many_left_out", "n", number(v, 0)) },

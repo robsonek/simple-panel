@@ -101,7 +101,7 @@
   "field_name": "Naam",
   "name_hint": "Kleine letters van a tot en met z, cijfers en -, bijvoorbeeld queue. De naam kan later niet worden gewijzigd.",
   "field_command": "Opdracht",
-  "command_hint": "Eén regel, door bash uitgevoerd als `{user}` in `{dir}`. `php` is PHP {php}. De opdracht moet blijven lopen, op de voorgrond. Geen wachtwoorden: alle beheerders zien de opdracht, en de logs van het paneel bewaren hem.",
+  "command_hint": "Eén regel, door bash uitgevoerd als `{user}` in `{dir}`. `php` is PHP {php}. De opdracht moet op de voorgrond blijven draaien. Geen wachtwoorden: alle beheerders zien de opdracht, en de logs van het paneel bewaren hem.",
   "field_minutes": "Tijd om het werk af te maken (minuten)",
   "minutes_hint": "Zo lang mag het programma doorgaan met wat het doet voordat het wordt herstart of gestopt. Wat dan niet klaar is, wordt afgebroken. Van 1 tot en met {most}. Bij een herstart van de server zijn het er hoogstens 10.",
   "minutes_hint_finishing": "Zo lang mag het programma doorgaan met wat het doet voordat het wordt herstart of gestopt. Wat dan niet klaar is, wordt afgebroken. Van 1 tot en met {most}. Bij een herstart van de server zijn het er hoogstens 10. Het maakt nu zijn werk af: een andere tijd geldt pas vanaf de volgende keer dat het moet stoppen.",

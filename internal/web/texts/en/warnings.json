@@ -36,7 +36,7 @@
   "service_disabled_text": "Somebody has turned it off, and it was started again since.",
   "service_missing": "{service} is not installed",
   "setup_installs": "The setup installs it again. Run on the server:",
-  "apply_installs": "Apply the settings of the site again: that puts its files back.",
+  "apply_installs": "Apply the settings of the site again: that puts the files of the service back.",
   "service_replaced": "{service} was replaced by {other}",
   "service_replaced_text": "Cron jobs of sites may run with it, but the panel cannot tell whether they do. To have the one back that it knows, run on the server:",
   "service_old": "{service} still runs the program from before an update",

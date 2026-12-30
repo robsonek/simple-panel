@@ -18,7 +18,7 @@
   "look_at": "Verifique: {tabs}.",
   "not_known_tabs": "Não se sabe: {tabs}.",
   "late_tabs": "Sem resposta a tempo: {tabs}. Recarregue esta página daqui a pouco.",
-  "checked_late": "Não foi respondido a tempo se o site está por inteiro no servidor. Recarregue esta página daqui a pouco.",
+  "checked_late": "Não foi possível descobrir a tempo se o site está por inteiro no servidor. Recarregue esta página daqui a pouco.",
   "not_checked": "Não se sabe se o site está por inteiro no servidor.",
   "not_yet": "Em curso ou ainda por fazer: {tabs}.",
   "nothing_known": "Por isso, neste momento não se sabe nada sobre este site.",

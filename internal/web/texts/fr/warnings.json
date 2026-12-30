@@ -25,8 +25,8 @@
 
   "nginx_config": "nginx ne peut pas redémarrer avec ses fichiers actuels",
   "nginx_says": "nginx dit : {problem}",
-  "nginx_config_down": "nginx ne fonctionne pas, et ne peut pas démarrer avant que cela soit corrigé : aucun site n’est donc accessible, ni ce panneau. Corrigez ce fichier, ou ce que nginx nomme d’autre, sur le serveur. Lancez ensuite ceci, qui montre aussi tout ce que dit nginx, et le démarre :",
-  "nginx_config_text": "Le nginx en marche continue avec ce qu’il a lu auparavant. Mais après le prochain démarrage du serveur, aucun site ne serait accessible, ni ce panneau. Corrigez ce fichier, ou ce que nginx nomme d’autre, sur le serveur. Lancez ensuite ceci, qui montre aussi tout ce que dit nginx :",
+  "nginx_config_down": "nginx ne fonctionne pas, et ne peut pas démarrer avant que cela soit corrigé : aucun site n’est donc accessible, ni ce panneau. Corrigez sur le serveur ce fichier, ou tout autre élément que nginx signale. Lancez ensuite ceci, qui montre aussi tout ce que dit nginx, et le démarre :",
+  "nginx_config_text": "Le nginx en marche continue avec ce qu’il a lu auparavant. Mais après le prochain démarrage du serveur, aucun site ne serait accessible, ni ce panneau. Corrigez sur le serveur ce fichier, ou tout autre élément que nginx signale. Lancez ensuite ceci, qui montre aussi tout ce que dit nginx :",
 
   "service_down": "{service} ne fonctionne pas",
   "service_hangs": "{service} n’arrive pas au bout de son démarrage",
@@ -36,7 +36,7 @@
   "service_disabled_text": "Quelqu’un l’a désactivé, et il a été redémarré depuis.",
   "service_missing": "{service} n’est pas installé",
   "setup_installs": "La commande setup l’installe de nouveau. Lancez sur le serveur :",
-  "apply_installs": "Réappliquez les paramètres du site : cela remet ses fichiers en place.",
+  "apply_installs": "Réappliquez les paramètres du site : cela remet en place les fichiers du service.",
   "service_replaced": "{service} a été remplacé par {other}",
   "service_replaced_text": "Les tâches cron des sites s’exécutent peut-être avec lui, mais le panneau ne peut pas le dire. Pour retrouver celui qu’il connaît, lancez sur le serveur :",
   "service_old": "{service} utilise encore le programme d’avant une mise à jour",
@@ -187,7 +187,7 @@
   "signed_itself": "Le serveur l’a signé lui-même.",
   "get_new_one": "Pour en obtenir un nouveau, lancez sur le serveur :",
   "renew_it": "Pour le renouveler, ou pour voir ce qui fait obstacle, lancez sur le serveur :",
-  "renew_unlisted": "S’il vient de Let’s Encrypt, il aurait déjà dû être renouvelé. Si c’est le vôtre, vous devez le remplacer vous-même.",
+  "renew_unlisted": "S’il vient de Let’s Encrypt, il aurait déjà dû être renouvelé. Si c’est votre propre certificat, vous devez le remplacer vous-même.",
   "tab_says_why": "L’onglet Certificat du site dit ce qui fait obstacle.",
   "upload_new_one": "Vous l’avez importé, le panneau ne peut donc pas le renouveler. Importez-en un nouveau d’ici là.",
   "apply_makes_new_one": "Réappliquez les paramètres du site : cela en crée un nouveau.",

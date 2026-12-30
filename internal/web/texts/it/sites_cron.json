@@ -20,7 +20,7 @@
   "waits": "L’ultima modifica dei cron job non è ancora sul server.",
   "time": "{day}, {clock} {zone}",
   "next": "prossima esecuzione: {time}",
-  "next_unless": "prossima esecuzione: {time}, a meno che quella attuale non sia ancora in corso",
+  "next_unless": "prossima esecuzione: {time}, a meno che a quell’ora quella attuale non sia ancora in corso",
   "next_unknown": "prossima esecuzione sconosciuta",
   "next_uncertain": "prossima esecuzione non certa",
   "next_never_now": "adesso non si avvia da solo",

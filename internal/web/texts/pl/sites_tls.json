@@ -62,7 +62,7 @@
   "only_here": "Jeszcze nie ma na serwerze",
   "server_differs": "{mode}. Na serwerze jest nadal: {other}",
   "change": "Zmień",
-  "unstored": "Serwer używa wgranego przez Ciebie certyfikatu. Ustawienia witryny mówią co innego, więc jej następna zmiana przywróciłaby poprzedni certyfikat. Aby zachować swój, wybierz poniżej „Twój własny certyfikat” i zapisz.",
+  "unstored": "Serwer używa wgranego przez Ciebie certyfikatu. Ustawienia witryny mówią co innego, więc jej następna zmiana przywróciłaby poprzedni certyfikat. Aby zachować swój, wybierz na zakładce Certyfikat „Twój własny certyfikat” i zapisz.",
   "own": "Twój własny certyfikat",
   "lets_encrypt_hint": "Darmowy, ufają mu wszystkie przeglądarki. Panel sam go zamawia i odnawia dla wszystkich nazw, których DNS prowadzi do tego serwera.",
   "own_hint": "Ten, który wgrasz poniżej, i ponownie, zanim się skończy.",

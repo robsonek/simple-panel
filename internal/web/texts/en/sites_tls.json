@@ -62,7 +62,7 @@
   "only_here": "Not on the server yet",
   "server_differs": "{mode}. The server still has: {other}",
   "change": "Change",
-  "unstored": "The server uses your uploaded certificate. The settings of the site say something else, so its next change would bring the previous certificate back. To keep yours, choose \"Your own certificate\" below and save.",
+  "unstored": "The server uses your uploaded certificate. The settings of the site say something else, so its next change would bring the previous certificate back. To keep yours, choose \"Your own certificate\" on the tab Certificate and save.",
   "own": "Your own certificate",
   "lets_encrypt_hint": "Free and trusted by all browsers. The panel orders and renews it by itself, for all names whose DNS leads to this server.",
   "own_hint": "One that you upload below, and again before it expires.",

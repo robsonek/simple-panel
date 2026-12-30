@@ -227,12 +227,12 @@
   "ask_reached_more": "Pode haver mais, porque a lista não está completa.",
 
   "ask_open": "Isso abre a rede do site {site}. O site, e quem o invadiu, passa a acessar tudo neste servidor e nas redes privadas dele.",
-  "ask_open_here": "**Neste servidor:** o site também acessa as aplicações por trás de outros sites, sem passar pelas senhas delas, e servidores de e-mail, SSH, contêineres, o painel e tudo o mais que espera por conexões, agora ou mais tarde.",
+  "ask_open_here": "**Neste servidor:** o site também acessa as aplicações por trás de outros sites, sem passar pelas senhas deles, e servidores de e-mail, SSH, contêineres, o painel e tudo o mais que espera por conexões, agora ou mais tarde.",
   "ask_open_networks": "**Em redes privadas:** o site acessa todos os outros servidores e dispositivos que este servidor acessa.",
   "ask_open_forgotten": "**Esquecido:** o que você permitiu um por um: {exceptions}. Se você fechar a rede novamente, ela começa sem isso.",
 
   "ask_port": "Isso permite que o site {site} acesse a porta {port} deste servidor, por TCP e UDP.",
-  "ask_port_opens": "**O que isso abre:** tudo o que espera por conexões ali, agora ou mais tarde, não importa a quem pertença. Se for a aplicação de outro site, este chega a ela sem passar pela senha dela.",
+  "ask_port_opens": "**O que isso abre:** tudo o que espera por conexões ali, agora ou mais tarde, não importa a quem pertença. Se for a aplicação de outro site, este chega a ela sem passar pela senha daquele site.",
   "ask_network": "Isso permite que o site {site} acesse tudo em {network}: todas as portas por TCP e UDP, e ping.",
   "ask_network_port": "Isso permite que o site {site} acesse {network}, por TCP e UDP.",
   "ask_network_opens": "**O que isso abre:** todos os servidores e dispositivos de {first} a {last}, agora ou mais tarde.",

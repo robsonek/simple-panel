@@ -59,7 +59,7 @@
   "only_here": "Noch nicht auf dem Server",
   "server_differs": "{mode}. Auf dem Server gilt noch: {other}",
   "change": "Ändern",
-  "unstored": "Der Server verwendet Ihr hochgeladenes Zertifikat. In den Einstellungen der Website steht etwas anderes, ihre nächste Änderung würde also das vorherige Zertifikat zurückbringen. Um Ihres zu behalten, wählen Sie unten „Ihr eigenes Zertifikat“ und speichern Sie.",
+  "unstored": "Der Server verwendet Ihr hochgeladenes Zertifikat. In den Einstellungen der Website steht etwas anderes, ihre nächste Änderung würde also das vorherige Zertifikat zurückbringen. Um Ihres zu behalten, wählen Sie auf dem Tab Zertifikat „Ihr eigenes Zertifikat“ und speichern Sie.",
   "own": "Ihr eigenes Zertifikat",
   "lets_encrypt_hint": "Kostenlos, und alle Browser vertrauen ihm. Das Panel fordert es von selbst an und erneuert es, für alle Namen, deren DNS zu diesem Server führt.",
   "own_hint": "Eines, das Sie unten hochladen, und noch einmal, bevor es abläuft.",

@@ -17,7 +17,7 @@
   "look_at": "Kijk naar: {tabs}.",
   "not_known_tabs": "Niet bekend: {tabs}.",
   "late_tabs": "Niet op tijd gemeld: {tabs}. Laad deze pagina zo meteen opnieuw.",
-  "checked_late": "Er kon niet op tijd worden nagegaan of de hele website op de server staat. Laad deze pagina zo meteen opnieuw.",
+  "checked_late": "Het kon niet op tijd worden nagegaan of de hele website op de server staat. Laad deze pagina zo meteen opnieuw.",
   "not_checked": "Het is niet bekend of de hele website op de server staat.",
   "not_yet": "Bezig of nog te doen: {tabs}.",
   "nothing_known": "Daardoor is er nu niets over deze website bekend.",

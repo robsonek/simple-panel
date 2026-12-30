@@ -106,7 +106,7 @@
   "recovery_key": "Clave de recuperación",
   "nobody_without_key": "Sin ella nadie puede leer una copia. Guárdala en otro lugar que no sea este servidor.",
   "keep_key": "El programa de configuración la mostró una vez. Si nadie la anotó, consúltala mientras este servidor funcione:",
-  "remote_key": "La ubicación remota tiene la misma, a menos que esa ubicación fuera de un servidor anterior:",
+  "remote_key": "La ubicación remota tiene la misma, a menos que un servidor anterior usara esa ubicación:",
   "how_long": "Cuánto tiempo se conservan",
   "kept_beyond": "{days}, después una de cada semana o mes: {times}",
   "days": {"one": "{n} día", "many": "{n} de días", "other": "{n} días"},

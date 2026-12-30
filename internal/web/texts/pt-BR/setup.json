@@ -8,7 +8,7 @@
   "type_key": "Se não conseguir escanear o código, digite esta chave no app:",
   "step_choose": "2. Escolha como você vai entrar",
   "login": "Login",
-  "login_hint": "São permitidos letras de a a z, dígitos e . _ @ + -",
+  "login_hint": "São permitidas letras de a a z, dígitos e . _ @ + -",
   "step_code": "3. Digite o código que o app mostra agora",
   "create": "Criar a conta",
   "reset": "Redefinir a conta",

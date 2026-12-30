@@ -33,7 +33,7 @@
   "service_disabled_text": "Iemand heeft de service uitgeschakeld, en die is sindsdien weer gestart.",
   "service_missing": "{service} is niet geïnstalleerd",
   "setup_installs": "De setup installeert dit opnieuw. Voer uit op de server:",
-  "apply_installs": "Pas de instellingen van de website opnieuw toe: dat zet de bestanden terug.",
+  "apply_installs": "Pas de instellingen van de website opnieuw toe: dat zet de bestanden van de service terug.",
   "service_replaced": "{service} is vervangen door {other}",
   "service_replaced_text": "Mogelijk worden de cronjobs van websites hiermee uitgevoerd, maar het paneel kan niet zeggen of dat zo is. Voer deze opdracht uit op de server om de service terug te krijgen die het kent:",
   "service_old": "{service} draait na een update nog in de oude versie",

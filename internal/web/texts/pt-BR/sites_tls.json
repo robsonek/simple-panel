@@ -62,7 +62,7 @@
   "only_here": "Ainda não está no servidor",
   "server_differs": "{mode}. O servidor ainda tem: {other}",
   "change": "Alterar",
-  "unstored": "O servidor usa o certificado que você enviou. As configurações do site dizem outra coisa, por isso a próxima alteração dele traria o certificado anterior de volta. Para manter o seu, escolha abaixo “Seu próprio certificado” e salve.",
+  "unstored": "O servidor usa o certificado que você enviou. As configurações do site dizem outra coisa, por isso a próxima alteração dele traria o certificado anterior de volta. Para manter o seu, escolha “Seu próprio certificado” na aba Certificado e salve.",
   "own": "Seu próprio certificado",
   "lets_encrypt_hint": "Gratuito e aceito por todos os navegadores. O painel o pede e renova automaticamente, para todos os nomes cujo DNS leva a este servidor.",
   "own_hint": "Um que você envia abaixo, e novamente antes de ele expirar.",

@@ -171,7 +171,7 @@
   "extra_closes": "Iemand heeft deze regel op de server zo gewijzigd dat hij niemand toelaat. Het paneel blijft eraf.",
   "open_without_rule": "Geen enkele regel opent de poort voor iedereen. Zou de firewall alles sluiten waarvoor geen regel geldt, dan kwam niet iedereen meer binnen: `sudo simple-panel setup` opent de poort eerst.",
   "waits_closes": "Die haalt weg: {ports}.",
-  "ask_fixed_against": "Deze server gebruikt de poort zelf ({purpose}), maar zonder deze regel kan een andere iemand buitensluiten: {rules}.",
+  "ask_fixed_against": "Deze server gebruikt de poort zelf ({purpose}), maar zonder deze regel kan een andere regel iemand buitensluiten: {rules}.",
   "ask_slower": "Sommigen kunnen daarna minder vaak verbinding maken, omdat een andere regel beperkt hoe vaak dat kan: {rules}.",
   "ask_open_limited": "Een andere regel beperkt hoe vaak je daar verbinding kunt maken: {rules}.",
   "open_to_others_too": "Ook open voor anderen"

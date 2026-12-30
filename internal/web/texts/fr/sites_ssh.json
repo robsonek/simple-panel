@@ -54,7 +54,7 @@
   "ask_delete": "Cela supprime la clé SSH {fingerprint} de {site}, donc plus personne ne peut se connecter avec elle. Son nom est {name}.",
   "ask_delete_unlisted": "Seul le serveur a la clé SSH {fingerprint} de {site}. Cela la supprime, donc plus personne ne peut se connecter avec elle. Son nom y est {name}.",
   "ask_delete_ends": "Toutes les sessions SSH ouvertes du site se ferment, peu importe qui les a ouvertes.",
-  "ask_apply": "Cela remet sur le serveur les clés SSH de {site} dans le panneau, et répare ce qui y a été modifié pour SSH.",
+  "ask_apply": "Cela remet sur le serveur les clés SSH que {site} a dans le panneau, et répare ce qui y a été modifié pour SSH.",
   "ask_missing": "**Reçoit aussi un accès :** {fingerprint}, que le panneau a et qui manque au serveur en ce moment. Son nom est {name}.",
   "ask_not_known": "**Inconnu :** quelles clés le serveur laisse entrer en ce moment. Ensuite, il laisse entrer toutes celles que le panneau a.",
   "ask_lets_in": "**A ensuite accès :** {fingerprint}. Son nom est {name}.",
@@ -63,5 +63,5 @@
   "ask_stays": {"one": "**Laisse toujours entrer quelqu’un :** {n} clé que seul le serveur a.", "many": "**Laissent toujours entrer quelqu’un :** {n} de clés que seul le serveur a.", "other": "**Laissent toujours entrer quelqu’un :** {n} clés que seul le serveur a."},
   "ask_ends": "**Se ferment :** toutes les sessions SSH ouvertes du site, car il n’a pas de clé.",
   "ask_ends_maybe": "**Se ferment :** toutes les sessions SSH ouvertes du site, si le serveur n’a pour lui aucune clé que le panneau ne connaît pas.",
-  "ask_goes_on": "**Sessions SSH ouvertes :** elles continuent. Elles se ferment toutes seulement si des sessions d’une clé supprimée sont encore ouvertes, ou s’il n’est pas certain que le serveur isole les sites les uns des autres."
+  "ask_goes_on": "**Sessions SSH ouvertes :** elles continuent. Elles ne se ferment toutes que si des sessions d’une clé supprimée sont encore ouvertes, ou s’il n’est pas certain que le serveur isole les sites les uns des autres."
 }

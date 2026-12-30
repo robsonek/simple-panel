@@ -121,7 +121,7 @@
   "filled_queue": "Form bir kuyruk işleyicisi için dolduruldu. Siz onaylamadan hiçbir şey eklenmez.",
 
   "field_name": "Ad",
-  "name_hint": "a ile z arasındaki küçük harfler, rakamlar ve -, örneğin queue. Sonradan değiştirilemez.",
+  "name_hint": "a ile z arasındaki küçük harfler, rakamlar ve -, örneğin queue. Ad sonradan değiştirilemez.",
   "field_command": "Komut",
   "command_hint": "Tek satır; bash tarafından `{dir}` dizininde `{user}` kullanıcısı olarak çalıştırılır. `php` komutu PHP {php} sürümüdür. Komut sürekli çalışmalı ve ön planda kalmalıdır. Parola yazmayın: Tüm yöneticiler bunu görür ve panelin günlüklerinde saklanır.",
   "field_minutes": "İşini bitirme süresi (dakika)",

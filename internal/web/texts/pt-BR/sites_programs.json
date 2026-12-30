@@ -134,7 +134,7 @@
   "filled_queue": "O formulário está preenchido para um worker de fila. Nada é adicionado antes de você confirmar.",
 
   "field_name": "Nome",
-  "name_hint": "Letras minúsculas de a a z, dígitos e -, por exemplo queue. Ele não pode ser alterado depois.",
+  "name_hint": "Letras minúsculas de a a z, dígitos e -, por exemplo queue. O nome não pode ser alterado depois.",
   "field_command": "Comando",
   "command_hint": "Uma linha, executada pelo bash como `{user}` em `{dir}`. `php` é o PHP {php}. O comando precisa continuar rodando, em primeiro plano. Nada de senhas: todos os administradores o veem, e os logs do painel o guardam.",
   "field_minutes": "Tempo para terminar o trabalho (minutos)",

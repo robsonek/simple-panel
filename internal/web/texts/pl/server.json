@@ -151,7 +151,7 @@
   "gate_off": "Wyłączone",
   "gate_on": "Włączone, nazwa użytkownika: {users}",
   "gate_unclear": "Nie ma pewności, czy nginx teraz to robi: ktoś zmienił jego plik albo zmiana została przerwana.",
-  "gate_then": "Logowanie będzie się pojawiać dopiero po podaniu tej nazwy użytkownika i tego hasła, z wyjątkiem adresów poniżej. Nazwy i hasła będzie potrzebować każdy inny, kto ma konto.",
+  "gate_then": "Logowanie będzie się pojawiać dopiero po podaniu tej nazwy użytkownika i tego hasła, z wyjątkiem adresów poniżej. Każdy inny, kto ma konto, będzie potrzebować i nazwy, i hasła.",
   "gate_hint": "Co najmniej 12 znaków. Później nie będzie można go wyświetlić.",
   "ask_gate": "To ustawia hasło przed panelem, z nazwą użytkownika {user}.",
   "gate_except": "Te adresy nie są o nie pytane",

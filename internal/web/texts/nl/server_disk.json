@@ -13,7 +13,7 @@
   "nothing_counted": "Het paneel meet niets van wat op deze schijf staat. Lees [hoe je uitzoekt wat de meeste ruimte inneemt](find).",
   "more_grown": {"one": "en nog {n}", "other": "en nog {n}"},
   "disable": "Weet niemand waarom een website groeit, schakel hem dan uit op het tabblad Instellingen totdat iemand het weet. Bezoekers krijgen dan een fout, de bestanden blijven, en de programma’s worden gestopt.",
-  "open": "Van sommige dingen is nog niet bekend of ze zijn gegroeid. Ze worden gemeten, en dat duurt meestal een paar uur.",
+  "open": "Van een deel is nog niet bekend of het is gegroeid. Dat wordt nog gemeten, en dat duurt meestal een paar uur.",
   "unsure": "Niet helemaal gemeten, dus niemand kan zeggen of het groeit: {names}.",
   "unsure_and_more": {"one": "Niet helemaal gemeten, dus niemand kan zeggen of het groeit: {names} en nog {n}.", "other": "Niet helemaal gemeten, dus niemand kan zeggen of het groeit: {names} en nog {n}."},
   "backups_at_once": "Wil je meteen ruimte vrijmaken, bewaar de back-ups op deze server dan korter: op de pagina [Back-ups](backups) staat de opdracht. Wat daarbij verdwijnt, is definitief weg, dus zoek eerst uit wat de schijf vult.",

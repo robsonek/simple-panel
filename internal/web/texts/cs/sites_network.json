@@ -126,7 +126,7 @@
   "allow": "Povolit",
   "part_here": "Z toho uzavřená síť povoluje jen aplikaci za webem, na {target} přes TCP.",
   "part_elsewhere": "Uzavřená síť z toho nepovoluje nic, pokud {address} není sám tento server.",
-  "never_chance": "Nelze povolit: systém tento port přiděluje libovolnému programu. Pokud web potřebuje program, který na něm je, nastavte tomu programu port nižší než 32768.",
+  "never_chance": "Nelze povolit: systém tento port přiděluje libovolnému programu. Pokud web potřebuje program za tímto portem, nastavte tomu programu port nižší než 32768.",
   "never_ping_here": "Ping na tento server nelze povolit.",
   "never_ping": "Ping povoluje jen výjimka pro celou adresu, bez portu.",
   "who_ssh": "SSH",

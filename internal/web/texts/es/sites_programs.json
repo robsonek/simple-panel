@@ -99,7 +99,7 @@
   "filled_horizon": "Se rellenó el formulario para Horizon. No se añade nada hasta que lo confirmes.",
   "filled_queue": "Se rellenó el formulario para un worker de cola. No se añade nada hasta que lo confirmes.",
   "field_name": "Nombre",
-  "name_hint": "Letras minúsculas de la a a la z, dígitos y -, por ejemplo queue. No se puede cambiar después.",
+  "name_hint": "Letras minúsculas de la a a la z, dígitos y -, por ejemplo queue. El nombre no se puede cambiar después.",
   "field_command": "Comando",
   "command_hint": "Una línea que bash ejecuta como `{user}` en `{dir}`. `php` es PHP {php}. El comando tiene que seguir en marcha, en primer plano. Sin contraseñas: cualquiera que administre el panel lo ve, y queda en los registros del panel.",
   "field_minutes": "Tiempo para terminar su trabajo (minutos)",
