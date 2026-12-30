@@ -881,6 +881,21 @@ func TestARestoredSiteHasItsRedisAgain(t *testing.T) {
 		t.Errorf("said %q", said)
 	}
 
+	// Something fails at the first one. The site is back, and saving Redis again does what is left.
+	s, spec = prepare(t)
+	s.failOnce, s.fail["Job -- "+redisUnit(spec.User.String(), redisNamed(t, "main"))] = true, "no"
+	said = nil
+	if err := s.Restore(t.Context(), RestoreOptions{Site: spec.Domain}, func(line string) { said = append(said, line) }); err != nil {
+		t.Fatal(err)
+	}
+	if text := strings.Join(said, "\n"); !strings.Contains(text, "Warning: the site is back, but its Redis is not as it was") || !strings.Contains(text, "Save it again on the tab Redis") || strings.Contains(text, "Redis is empty now") {
+		t.Errorf("said %q", said)
+	}
+	s.mustSetRedis(spec, []string{"main 900", "second 64 refuse"})
+	if state := s.status(spec); len(state.Drift) > 0 || s.redisHolds(spec, "main") != "" || s.redisHolds(spec, "second") != "" {
+		t.Errorf("saved again: %+v", state)
+	}
+
 	// Without the packages, the site comes back nevertheless.
 	s, spec = prepare(t)
 	s.dpkg = ""
