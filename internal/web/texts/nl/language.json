@@ -1,7 +1,7 @@
 {
   "name": "Nederlands",
   "direction": "ltr",
-  "finished": "no",
+  "finished": "yes",
   "months": "jan feb mrt apr mei jun jul aug sep okt nov dec",
   "day": "{day}\u00a0{month} {year}",
   "time": "{day}\u00a0{month} {year}, {clock} UTC",
