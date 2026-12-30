@@ -1034,6 +1034,7 @@ func TestLoggingRulesAreLeftAlone(t *testing.T) {
 
 	// It also closes its own old port if somebody has turned on logging for it.
 	h = newHost(t)
+	h.mkdir("/etc/simple-panel") // the package has made it
 	old := "ufw allow log 22/tcp comment 'simple-panel: SSH'\n"
 	h.rules, h.filtering = []string{old}, true
 	h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 2222\n")
