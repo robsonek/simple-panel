@@ -1,0 +1,8 @@
+{
+  "title": "Kurtarma kodlarınızı saklayın",
+  "what_for": "Hesabınız hazır. Kimlik doğrulama uygulamanızı kaybederseniz bu kodlarla girebilirsiniz: Her biri uygulamadaki kodun yerine bir kez geçerlidir.",
+  "only_now": "**Bu kodlar yalnızca şimdi gösterilir.** Bu sayfadan ayrılmadan önce bir parola yöneticisine kaydedin veya yazdırın.",
+  "copy": "Tüm kodları kopyala",
+  "next_code": "**Oturum açmadan önce:** Az önce girdiğiniz kod yeniden kullanılamaz. Uygulama sonraki kodu gösterene kadar en fazla 30 saniye bekleyin.",
+  "done": "Kodları sakladım, oturum açmaya geç"
+}

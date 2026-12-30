@@ -1,0 +1,14 @@
+{
+  "back": "Všechny úlohy cronu tohoto webu",
+  "title": "Výstup posledního běhu",
+  "not_read": "{why} Výstup se nepodařilo přečíst.",
+  "output_of_last": "Toto je výstup běhu, který začal jako poslední.",
+  "truncated": "Úloha vypsala víc. Uchovává se jen posledních 64 kB.",
+  "nothing": "Žádný výstup není zaznamenán.",
+  "perhaps_not_last": "Není známo, zda je to výstup posledního běhu.",
+  "unreadable": "Není známo, zda úloha něco vypsala: server její výstup nedokázal přečíst.",
+  "nothing_yet": "Zatím není zaznamenán žádný výstup.",
+  "refreshed": "Dokud úloha běží, výstup se průběžně obnovuje.",
+  "ended": "Běh mezitím skončil. [Načtěte seznam znovu](page) a uvidíte současný stav úlohy.",
+  "reload": "Další výstup uvidíte, když stránku načtete znovu."
+}

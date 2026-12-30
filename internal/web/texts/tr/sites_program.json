@@ -1,0 +1,29 @@
+{
+  "all": "Bu sitenin tüm programları",
+  "title": "{name} programı",
+  "title_unlisted": "{name} programı, yalnızca sunucuda",
+  "not_deleted": "Silinecekti, ancak bu işe yaramadı; bu yüzden hâlâ çalışıyor olabilir. Yeniden silin.",
+  "unlisted": "Bu program panelde listelenmiyor; örneğin panel yeniden kurulduğu için. Burada değiştirmek için aşağıdan devralın ya da silin.",
+  "differs_form": "Aşağıdakiler sunucudaki ayarlardır; kaydederseniz korunurlar. **Tüm programları yeniden uygula** panelin ayarlarını geri getirir.",
+  "restart": "Yeniden başlat",
+  "output": "Çıktı",
+  "output_file": "En yeni satır en alttadır. Sunucu son 10 ila 20 MB’ı `{file}` dosyasında saklar. Bu sitenin kullanıcısı dosyayı [SFTP](ssh) ile okuyabilir.",
+  "output_unknown": "Okunamadı.",
+  "output_none": "Bu program sunucuda olmadığı için çıktısı yok.",
+  "change": "Değiştir",
+  "change_title": "Değişiklik",
+  "settings": "Ayarlar",
+  "settings_on": {
+    "one": "Açık, işini bitirmek için {n} dakikası var",
+    "other": "Açık, işini bitirmek için {n} dakikası var"
+  },
+  "settings_off": {
+    "one": "Kapalı, işini bitirmek için {n} dakikası var",
+    "other": "Kapalı, işini bitirmek için {n} dakikası var"
+  },
+  "take_over": "Devral",
+  "save": "Kaydet",
+  "save_hint": "Bu, şu anda çalışmayan bir komutu başlatacaksa sonraki adımı bir kodla onaylarsınız.",
+  "delete": "Sil",
+  "delete_what": "Günlüğüyle birlikte"
+}

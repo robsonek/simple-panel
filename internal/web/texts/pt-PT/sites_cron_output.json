@@ -1,0 +1,14 @@
+{
+  "back": "Todas as tarefas cron deste site",
+  "title": "Saída da última execução",
+  "not_read": "{why} Não foi possível ler a saída.",
+  "output_of_last": "Esta é a saída da execução iniciada mais recentemente.",
+  "truncated": "A tarefa escreveu mais. Só são guardados os últimos 64 KB.",
+  "nothing": "Não há nenhuma saída registada.",
+  "perhaps_not_last": "Não se sabe se esta é a saída da última execução.",
+  "unreadable": "Não se sabe se a tarefa escreveu alguma coisa: o servidor não conseguiu ler a saída dela.",
+  "nothing_yet": "Ainda não há nenhuma saída registada.",
+  "refreshed": "Isto é atualizado enquanto a tarefa está em execução.",
+  "ended": "A execução terminou entretanto. [Recarregue a lista](page) para ver como está agora a tarefa.",
+  "reload": "Recarregue a página para ver mais."
+}

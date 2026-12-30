@@ -199,8 +199,21 @@ func accepted(header string, offered []string) string {
 	return ""
 }
 
+// countryOf returns the country of a tag, AO of pt-AO and of pt-Latn-AO-ao1990, or "". It stands behind the language and the
+// script, and before everything else.
+func countryOf(tag string) string {
+	parts := strings.Split(tag, "-")[1:]
+	if len(parts) > 0 && len(parts[0]) == 4 {
+		parts = parts[1:]
+	}
+	if len(parts) == 0 || len(parts[0]) != 2 {
+		return ""
+	}
+	return strings.ToUpper(parts[0])
+}
+
 // offeredFor returns the language for a tag of a browser: pl for pl-PL, zh-Hant for zh-TW, and if there is nothing nearer,
-// pt-BR for pt.
+// pt-BR for pt. Portuguese is written as in Portugal everywhere but in Brazil, so pt-AO gets pt-PT.
 func offeredFor(tag string, offered []string) string {
 	if language, _, _ := strings.Cut(tag, "-"); language == "nn" && !slices.Contains(offered, "nn") {
 		tag = "nb" // which whoever writes the other Norwegian reads as well
@@ -212,6 +225,9 @@ func offeredFor(tag string, offered []string) string {
 		}
 	}
 	language, _, _ := strings.Cut(tag, "-")
+	if country := countryOf(tag); language == "pt" && country != "" && country != "BR" && slices.Contains(offered, "pt-PT") {
+		return "pt-PT"
+	}
 	if language == "zh" {
 		return "" // whoever reads one of the two scripts may not read the other
 	}

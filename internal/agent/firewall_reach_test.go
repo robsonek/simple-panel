@@ -136,12 +136,16 @@ func TestRandomChangesOfTheFirewallDoWhatThePanelSays(t *testing.T) {
 			if !managed(r) {
 				continue
 			}
+			expected := reach.Compare(before, said, r) // with the same ranges of addresses
 			for _, span := range reach.Compare(wholeBefore, whole(), r) {
-				told := slices.ContainsFunc(reach.Compare(before, said, api.FirewallRule{Port: r.Port, Proto: r.Proto}), func(other reach.Span) bool {
-					return other.Loses() && other.First == span.First
-				})
-				if span.Loses() && !told { // the panel cannot say it, as it does not see the rule of the setup
+				was := func(is func(reach.Span) bool) bool {
+					return slices.ContainsFunc(expected, func(other reach.Span) bool { return is(other) && other.First == span.First })
+				}
+				if span.Loses() && !was(reach.Span.Loses) { // the panel cannot say it, as it does not see the rule of the setup
 					t.Errorf("port %s of the server itself is closed for %s: %03b, then %03b", r.Port, span.First, span.Before, span.After)
+				}
+				if span.Gains() && !was(reach.Span.Gains) {
+					t.Errorf("port %s of the server itself opens for %s, and nothing says it: %03b, then %03b", r.Port, span.First, span.Before, span.After)
 				}
 			}
 		}

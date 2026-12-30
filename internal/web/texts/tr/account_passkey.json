@@ -1,0 +1,5 @@
+{
+  "title": "Geçiş anahtarını oluşturun",
+  "what_happens": "Tarayıcı {name} geçiş anahtarının nerede saklanacağını sorar ve parmak izinizi, yüzünüzü veya cihazın PIN’ini ister. Bunun için on dakikanız var.",
+  "create": "Geçiş anahtarını oluştur"
+}

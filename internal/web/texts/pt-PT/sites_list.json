@@ -1,0 +1,28 @@
+{
+  "title": "Sites",
+  "add": "Adicionar site",
+  "unchecked": "Não foi possível verificar se estes sites estão completos no servidor: o agente do painel não respondeu.",
+  "table": "Sites neste servidor, por domínio",
+  "domain": "Domínio",
+  "kind": "Tipo",
+  "php": "PHP",
+  "size": "Espaço em disco",
+  "state": "Estado",
+  "requested": "{setting} (pedido)",
+  "end_of_life": "fim de vida",
+  "size_on_phone": "Disco:",
+  "size_unknown": "não se sabe",
+  "size_uncounted": "ainda não medido",
+  "size_at_least": "pelo menos {size}",
+  "size_on": "{size} em {day}",
+  "size_at_least_on": "pelo menos {size} em {day}",
+  "compare": "A página [Espaço em disco](disk) mostra de que é composto cada site, a começar pelo maior.",
+  "none": "**Ainda não há sites.**",
+  "what_it_gets": "Cada site recebe o seu próprio utilizador do sistema e diretório, e o seu próprio processo do PHP, se precisar de um.",
+  "add_first": "Adicionar o primeiro site",
+  "unlisted": {
+    "one": "O servidor tem também um site que o painel não conhece. Ele continua como antes. Normalmente, o painel adota sozinho um site assim, a não ser que ainda esteja em curso uma operação, que a última alteração do site tenha sido interrompida ou que outro site tenha um dos seus nomes. Recarregue esta página quando todas as operações tiverem terminado. Se ele ainda aqui estiver, adicione um site com o mesmo domínio: o painel diz o que isso altera antes de o fazer.",
+    "many": "O servidor tem também sites que o painel não conhece. Eles continuam como antes. Normalmente, o painel adota sozinho um site assim, a não ser que ainda esteja em curso uma operação, que a última alteração do site tenha sido interrompida ou que outro site tenha um dos seus nomes. Recarregue esta página quando todas as operações tiverem terminado. Se algum deles ainda aqui estiver, adicione um site com o seu domínio: o painel diz o que isso altera antes de o fazer.",
+    "other": "O servidor tem também sites que o painel não conhece. Eles continuam como antes. Normalmente, o painel adota sozinho um site assim, a não ser que ainda esteja em curso uma operação, que a última alteração do site tenha sido interrompida ou que outro site tenha um dos seus nomes. Recarregue esta página quando todas as operações tiverem terminado. Se algum deles ainda aqui estiver, adicione um site com o seu domínio: o painel diz o que isso altera antes de o fazer."
+  }
+}

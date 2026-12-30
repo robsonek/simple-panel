@@ -1,0 +1,21 @@
+{
+  "name": "Nederlands",
+  "direction": "ltr",
+  "finished": "yes",
+  "months": "jan feb mrt apr mei jun jul aug sep okt nov dec",
+  "day": "{day}\u00a0{month} {year}",
+  "time": "{day}\u00a0{month} {year}, {clock} UTC",
+  "lately": "{day}\u00a0{month}, {clock}",
+  "and": "{list} en {last}",
+  "comma": "{list}, {next}",
+  "semicolon": "{list}; {next}",
+  "sentences": "{sentence} {next}",
+  "thousands": ".",
+  "thousands_from": "1000",
+  "decimal": ",",
+  "size": "{number}\u00a0{unit}",
+  "size_units": "B KB MB GB TB",
+  "size_unknown": "Onbekend",
+  "percent": "{number}%",
+  "quoted": "“{words}”"
+}

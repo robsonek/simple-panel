@@ -1,0 +1,22 @@
+{
+  "title": "Auditlog",
+  "words": "Alleen regels met deze woorden",
+  "words_hint": "Bijvoorbeeld een naam, een adres, een website of een resultaat.",
+  "search": "Zoeken",
+  "caption": "Regels van het auditlog, de nieuwste eerst",
+  "when": "Wanneer",
+  "who": "Wie",
+  "what": "Wat",
+  "on_what": "Waarop",
+  "from": "Herkomst",
+  "result": "Resultaat",
+  "on_the_server": "op de server",
+  "no_match": "Er zijn geen regels die hieraan voldoen.",
+  "no_older_match": "Er zijn geen oudere regels die hieraan voldoen.",
+  "none": "Er zijn geen regels.",
+  "none_older": "Er zijn geen oudere regels.",
+  "pages": "Pagina’s van het auditlog",
+  "newest": "Nieuwste regels",
+  "older": "Oudere regels",
+  "what_is_here": "Regels blijven minstens een jaar bewaard. Wat root op de server doet zonder een opdracht van het paneel, staat hier niet."
+}

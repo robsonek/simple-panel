@@ -357,7 +357,12 @@ func (e *entry) titledAs(english *entry) error {
 
 // fits says what a translation has that the English text has not, or the other way round.
 func (e *entry) fits(english *entry) error {
-	if has, wants := e.content(), english.content(); !slices.Equal(has, wants) {
+	has, wants := e.content(), english.content()
+	if english.plural != nil && !slices.Contains(wants, "{n}") {
+		// A form can be for several numbers where the English one is for 1 alone, so it may say which it is.
+		has = slices.DeleteFunc(has, func(s string) bool { return s == "{n}" })
+	}
+	if !slices.Equal(has, wants) {
 		return fmt.Errorf("has %q, and the English text %q", has, wants)
 	}
 	if e.plural != nil && !slices.Contains(english.names, "n") {

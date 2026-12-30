@@ -1,0 +1,28 @@
+{
+  "title": "Günlükler",
+  "log": "Günlük",
+  "requests": "İstekler",
+  "nginx": "nginx hataları",
+  "php": "PHP",
+  "cron": "Cron görevleri, son çalışma",
+  "contains": "Yalnızca şu metni içeren satırlar",
+  "contains_hint": "Büyük ve küçük harf ayrımı yapılır.",
+  "too_long": {"one": "En fazla {n} karakter girin.", "other": "En fazla {n} karakter girin."},
+  "how_many": "Satır sayısı",
+  "refresh": "Yenile",
+  "older": "En yeni satır en alttadır. Eski dosyalardan burada yalnızca en yenisinde aranır. Tümü `{dir}` dizinindedir; bu sitenin kullanıcısı onlara [SFTP](ssh) ile ulaşır.",
+
+  "refreshes": "5 saniyede bir yenile",
+  "text_of_log": "Günlüğün metni",
+  "job": "Görev {number}",
+  "not_read": "{reason} Günlük okunamadı.",
+  "not_all": "Çok uzun süreceği için günlüğün tamamında aranmadı.",
+  "older_left_out": "Uzun bir günlüğün yalnızca sonu gösterildiği için eski satırlar atlandı.",
+  "unreadable": "Günlüğün tamamının okunup okunamadığı bilinmiyor, bu yüzden burada eksik olabilir.",
+  "signs": "␛ gibi işaretler, aranamayan denetim karakterlerinin yerini tutar.",
+  "lines": {"one": "{n} satır", "other": "{n} satır"},
+  "no_match": "Bu metni içeren satır yok.",
+  "no_match_there": "Aranan bölümde bu metni içeren satır yok.",
+  "empty": "Günlük boş.",
+  "nothing_there": "O bölümde hiçbir şey yok."
+}

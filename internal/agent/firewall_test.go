@@ -718,6 +718,30 @@ func TestFirewallKeepsThePortOfSSHOpen(t *testing.T) {
 	}
 }
 
+// Somebody has deleted one half of a rule of the panel, and SSH uses its port by now. The job says that the port stays open, so the
+// other half must not come back with it.
+func TestAPortOfSSHStaysOpenOnlyForWhomItIs(t *testing.T) {
+	const (
+		text   = "allow 2222/tcp comment 'simple-panel rule'"
+		made   = "allow 2222/tcp comment 'simple-panel: SSH'"
+		theirs = "allow from 192.0.2.7 to any port 2222 proto tcp"
+	)
+	mine := rule(t, "2222", "tcp", "", "")
+	for half, kind := range map[string]string{"4": "IPv4", "6": "IPv6"} {
+		for name, remove := range map[string][]api.FirewallRule{"it is closed": {mine}, "another change": {}} {
+			s := newFirewall(t)
+			s.sshPorts = "listenaddress 0.0.0.0:2222\nlistenaddress [::]:2222\n"
+			s.rules, s.halves = append(s.rules, theirs, text), map[string]string{"ufw " + text: half}
+			if _, err := s.applyFirewall(t.Context(), api.FirewallApply{Remove: remove}, func(string) {}); err != nil {
+				t.Error(err)
+			}
+			if s.wantAdded(name, theirs, made); s.halves["ufw "+made] != half {
+				t.Errorf("%s, only for %s: %q", name, kind, s.halves)
+			}
+		}
+	}
+}
+
 // A port that the setup manages for one protocol is free for the other.
 func TestFirewallTellsTheProtocolsApart(t *testing.T) {
 	s := newFirewall(t)
