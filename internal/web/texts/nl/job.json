@@ -30,7 +30,7 @@
   "enough_long_ones": {"one": "Van de bewerkingen die lang kunnen duren, loopt er hoogstens {n} tegelijk.", "other": "Van de bewerkingen die lang kunnen duren, lopen er hoogstens {n} tegelijk."},
   "go_to_page": "Naar de pagina {page}",
   "go_to_site": "Naar {domain}",
-  "go_to_tab": "Naar het tabblad {tab} van {domain}",
+  "go_to_tab": "Naar {tab} van {domain}",
   "go_to_backups": "Naar de back-ups van {domain}",
   "go_to_program": "Naar het programma {name}",
   "show_output": "Uitvoer tonen"

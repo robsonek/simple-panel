@@ -50,7 +50,7 @@
   "sites_disabled": {"one": "{n} uitgeschakeld", "other": "{n} uitgeschakeld"},
   "this_server": "Deze server",
   "load_and_disks": "Belasting, schijven",
-  "load_before": "{load} over 15 minuten",
+  "load_before": "gemiddeld {load} in 15 minuten",
   "disk_used": "{percent} van {total} gebruikt",
   "firewall": "Firewall",
   "firewall_look": "{state}, maar [niet alles is zoals gebruikelijk](firewall)",
