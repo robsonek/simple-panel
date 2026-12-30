@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>PHP bez Sury · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/php-without-sury.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/php-without-sury.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/php-without-sury.html">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../../index.html"><img src="../../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
+    <nav class="menu" id="main-menu" aria-label="Menu główne" popover>
+      <a href="../../index.html">Strona główna</a>
+      <a href="../../docs/pl/demo/index.html">Demo</a>
+      <a href="../../docs/pl/index.html" aria-current="true">Dokumentacja</a>
+    </nav>
+    <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Język: </span>Polski</summary>
+        <ul>
+          <li><a href="../../docs/php-without-sury.html" hreflang="en" lang="en">English</a></li>
+          
+        </ul>
+      </details>
+      <a href="https://github.com/robsonek/simple-panel">Kod źródłowy</a>
+      <a class="bar-button" href="../../docs/pl/installation.html">Zainstaluj</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">Wszystkie strony dokumentacji</a></p>
+<main id="main">
+<p class="about"><a href="../../docs/php-without-sury.html">Przeczytaj tę stronę po angielsku</a></p>
+<h1 id="php-without-sury">PHP bez Sury</h1>
+<p>PHP wszystkich witryn pochodzi z <a href="https://packages.sury.org/php/">packages.sury.org</a>, bo tam jest kilka wersji obok siebie. Sam Debian 13 ma tylko PHP 8.4, które dostaje aktualizacje bezpieczeństwa od Debiana. Ta strona opisuje, jak na nie przejść, jeśli Sury przestanie działać na dobre.</p>
+<p><strong>Tą drogą może pójść tylko witryna, która działa z PHP 8.4.</strong> Nowy serwer i nowa witryna zaczynają od PHP 8.5, którego Debian 13 nie ma, więc taka witryna musi najpierw wrócić do 8.4, a jej kod musi z nim działać. Jeśli to wyjście awaryjne jest dla którejś witryny ważne, wybierz dla niej 8.4 już teraz, gdy wszystko działa: zainstaluj 8.4 na stronie <strong>PHP</strong>, jeśli go tam nie ma, i wybierz je przy dodawaniu witryny albo na zakładce <strong>Ustawienia</strong>. Twórcy PHP wspierają 8.4 do końca 2028 roku, a Debian dba o swój pakiet tak długo, jak wspiera Debiana 13.</p>
+<p><strong>Przede wszystkim: nic się nie psuje, jeśli z Sury nie można się połączyć.</strong> Zainstalowane PHP działa dalej. Nie dostaje tylko aktualizacji i nie można zainstalować innej wersji. Mówi o tym strona <strong>Serwer</strong>. Zanim zrobisz cokolwiek z tego, co jest niżej, poczekaj kilka dni.</p>
+<h2 id="what-you-need-to-know-before">Co trzeba wiedzieć wcześniej <a class="anchor" href="#what-you-need-to-know-before" aria-label="Link do: Co trzeba wiedzieć wcześniej">#</a></h2>
+<ul>
+<li>Potem zostaje tylko PHP 8.4. Witryna z późniejszą wersją, na przykład 8.5 jak nowe witryny, musi do niego wrócić, a witrynę z wcześniejszą trzeba do niego przygotować. Witrynę, która nie może działać z 8.4, trzeba przenieść na inny serwer.</li>
+<li>Debian ma te same pakiety, które panel instaluje z Sury, z tymi samymi rozszerzeniami. Jeśli na stronie <strong>PHP</strong> albo na serwerze dodano więcej rozszerzeń, zobacz krok 4.</li>
+<li><strong>Nie uruchamiaj potem <code>sudo simple-panel setup</code></strong>, dopóki jakaś wersja panelu nie przestanie potrzebować Sury: instalator znów dodaje źródło Sury i kończy się błędem, jeśli ono nie odpowiada. Aktualizacje panelu, kopie zapasowe i wszystko na jego stronach działa bez tego, oprócz instalowania wersji PHP i ich rozszerzeń.</li>
+<li>Od tej pory pulpit ostrzega, że repozytorium PHP zostało zmienione, i zaleca właśnie uruchomienie instalatora. Nie rób tego: ostrzeżenie jest słuszne, ale ta zmiana jest celowa.</li>
+<li>Przywracanie witryny, która nadal istnieje, zachowuje jej obecną wersję. Witryny, której już nie ma, a która w chwili tworzenia kopii używała innej wersji niż 8.4, nie da się przywrócić: przywracanie chce zainstalować tamtą wersję z Sury i się nie udaje. Zamiast tego utwórz witrynę z PHP 8.4, a pliki i bazy danych weź z kopii, zobacz <a href="recovery.html#reading-a-backup-without-the-panel">Odczytywanie kopii bez panelu</a>.</li>
+</ul>
+<h2 id="the-change">Zmiana <a class="anchor" href="#the-change" aria-label="Link do: Zmiana">#</a></h2>
+<ol>
+<li>
+<p>Zrób kopię zapasową: <code>sudo simple-panel backup run</code></p>
+</li>
+<li>
+<p>W panelu wybierz PHP 8.4 dla każdej witryny na zakładce <strong>Ustawienia</strong> i obejrzyj każdą z nich. Strona <strong>PHP</strong> pokazuje, które witryny używają których wersji. Jeśli nie ma na niej 8.4, zainstaluj je teraz, dopóki Sury jeszcze działa; jeśli już nie działa, zobacz <a href="php-without-sury.html#if-php-84-is-not-installed">niżej</a>. Potem usuń na stronie <strong>PHP</strong> wszystkie inne wersje.</p>
+</li>
+<li>
+<p>Wyłącz źródło Sury i upewnij się, że pozostałe działają:</p>
+<pre><code class="language-sh">sudo mv /etc/apt/sources.list.d/simple-panel-sury.sources /root/
+sudo apt update
+</code></pre>
+</li>
+<li>
+<p>Sprawdź, co jest zainstalowane z Sury. Dla każdego z tych pakietów <code>apt-cache madison NAME</code>, z jego nazwą zamiast <code>NAME</code>, musi pokazywać wersję z Debiana. Jeśli nie pokazuje żadnej, usuń ten pakiet poleceniem <code>sudo apt remove NAME</code>:</p>
+<pre><code class="language-sh">sury=$(dpkg-query -W -f '${db:Status-Status} ${Package} ${Version}\n' | awk '$1 == &quot;installed&quot; &amp;&amp; /debsuryorg/ {print $2}')
+echo $sury
+</code></pre>
+</li>
+<li>
+<p>W tym samym terminalu zainstaluj w ich miejsce pakiety z Debiana. Mają niższe wersje, na co apt zgadza się tylko po pierwszym poleceniu:</p>
+<pre><code class="language-sh">printf 'Package: %s\nPin: release o=Debian\nPin-Priority: 1001\n' &quot;$(echo $sury)&quot; | sudo tee /etc/apt/preferences.d/php-from-debian.pref
+sudo apt install --allow-downgrades $sury
+sudo rm /etc/apt/preferences.d/php-from-debian.pref
+</code></pre>
+<p>Zanim potwierdzisz, przeczytaj listę: nie może niczego usuwać. Jeśli apt pyta o plik w <code>/etc/php</code>, zachowaj swoją wersję tylko wtedy, gdy ten plik jest zmieniony przez Ciebie.</p>
+</li>
+<li>
+<p>Sprawdź wynik. Pierwsze polecenie nie może nic wypisać, a drugie musi wypisać wersję z <code>deb13</code>:</p>
+<pre><code class="language-sh">dpkg-query -W -f '${db:Status-Status} ${Package} ${Version}\n' | grep '^installed.*debsuryorg'
+dpkg-query -W php8.4-fpm
+</code></pre>
+<p>Panel sam uruchamia ponownie PHP witryn w ciągu kilku minut. Potem obejrzyj każdą witrynę.</p>
+</li>
+</ol>
+<p>Jeśli coś pójdzie nie tak, przywróć źródło poleceniem <code>sudo mv /root/simple-panel-sury.sources /etc/apt/sources.list.d/</code> i wykonaj <code>sudo apt update &amp;&amp; sudo apt full-upgrade</code>. Dopóki Sury odpowiada, jego pakiety wtedy wracają.</p>
+<h2 id="if-php-84-is-not-installed">Jeśli PHP 8.4 nie jest zainstalowane <a class="anchor" href="#if-php-84-is-not-installed" aria-label="Link do: Jeśli PHP 8.4 nie jest zainstalowane">#</a></h2>
+<p>Tak jest na każdym serwerze, chyba że ktoś zainstalował je na stronie <strong>PHP</strong>. Bez Sury panel nie może go zainstalować, ale używa takiego, które zainstalujesz samodzielnie. Działa ono obok wersji, które są jeszcze z Sury, więc witryny możesz zmieniać jedna po drugiej. Najpierw wykonaj krok 3. Pierwsze polecenie sprawia, że nie uruchamia się usługa z pakietu, bo każda witryna ma własną:</p>
+<pre><code class="language-sh">sudo systemctl mask php8.4-fpm.service
+sudo apt install php8.4-fpm php8.4-cli php8.4-mbstring php8.4-xml php8.4-bcmath php8.4-curl php8.4-intl php8.4-zip php8.4-gd php8.4-redis php8.4-mysql php8.4-sqlite3
+</code></pre>
+<p>Potem przejdź do kroku 2. Kroki 4 i 5 są nadal potrzebne dla kilku pakietów wspólnych dla wszystkich wersji, takich jak <code>php-common</code>.</p>
+</main>
+<nav id="pages" aria-label="Dokumentacja">
+  <h2>Pierwsze kroki</h2>
+  <ul>
+    <li><a href="index.html">Wprowadzenie</a></li>
+    <li><a href="installation.html">Instalacja</a></li>
+    <li><a href="access.html">Logowanie i dostęp</a></li>
+    </ul>
+  <h2>Witryny</h2>
+  <ul>
+    <li><a href="sites.html">Witryny</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Bazy danych</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certyfikaty</a></li>
+    <li><a href="ssh.html">SSH i SFTP</a></li>
+    <li><a href="cron.html">Zadania crona</a></li>
+    <li><a href="programs.html">Programy, które działają cały czas</a></li>
+    <li><a href="logs.html">Logi</a></li>
+    </ul>
+  <h2>Krok po kroku</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Wdrożenia</a></li>
+    </ul>
+  <h2>Kopie zapasowe</h2>
+  <ul>
+    <li><a href="backups.html">Kopie zapasowe</a></li>
+    <li><a href="recovery.html">Odzyskiwanie</a></li>
+    </ul>
+  <h2>Serwer</h2>
+  <ul>
+    <li><a href="server.html">Serwer i aktualizacje</a></li>
+    <li><a href="notifications.html">Powiadomienia mailem</a></li>
+    <li><a href="status.html">Stan w wierszu poleceń</a></li>
+    <li><a href="firewall.html">Zapora</a></li>
+    <li><a href="own-settings.html">Własne ustawienia</a></li>
+    <li><a href="security.html">Bezpieczeństwo</a></li>
+    <li><a href="php-without-sury.html" aria-current="page">PHP bez Sury</a>
+      <ul>
+        <li><a href="#what-you-need-to-know-before">Co trzeba wiedzieć wcześniej</a></li>
+        <li><a href="#the-change">Zmiana</a></li>
+        <li><a href="#if-php-84-is-not-installed">Jeśli PHP 8.4 nie jest zainstalowane</a></li>
+        </ul></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+</div></footer>
+</body>
+</html>

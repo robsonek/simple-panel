@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Stan w wierszu poleceń · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/status.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/status.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/status.html">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../../index.html"><img src="../../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
+    <nav class="menu" id="main-menu" aria-label="Menu główne" popover>
+      <a href="../../index.html">Strona główna</a>
+      <a href="../../docs/pl/demo/index.html">Demo</a>
+      <a href="../../docs/pl/index.html" aria-current="true">Dokumentacja</a>
+    </nav>
+    <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Język: </span>Polski</summary>
+        <ul>
+          <li><a href="../../docs/status.html" hreflang="en" lang="en">English</a></li>
+          
+        </ul>
+      </details>
+      <a href="https://github.com/robsonek/simple-panel">Kod źródłowy</a>
+      <a class="bar-button" href="../../docs/pl/installation.html">Zainstaluj</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">Wszystkie strony dokumentacji</a></p>
+<main id="main">
+<p class="about"><a href="../../docs/status.html">Przeczytaj tę stronę po angielsku</a></p>
+<h1 id="status-on-the-command-line">Stan w wierszu poleceń</h1>
+<p><code>simple-panel status</code> mówi bez przeglądarki, co wymaga uwagi. Przydaje się w sesji SSH, w skryptach i w systemie, który pilnuje Twoich serwerów i daje Ci znać, gdy coś nie działa. Polecenie tylko sprawdza i niczego nie zmienia. Jeśli nie masz takiego systemu, serwer może sam <a href="notifications.html">wysyłać Ci maile</a>, ale nie wtedy, gdy nie działa. Raport jest zawsze po angielsku, więc ta strona podaje jego słowa w tym języku i wyjaśnia, co znaczą.</p>
+<h2 id="the-whole-server">Cały serwer <a class="anchor" href="#the-whole-server" aria-label="Link do: Cały serwer">#</a></h2>
+<p>Wykonaj na serwerze:</p>
+<pre><code class="language-sh">sudo simple-panel status
+</code></pre>
+<p>Na początku jest wszystko, przed czym ostrzega <strong>Pulpit</strong>, i to, czego nie udało się ustalić. To, dla czego nie warto nikogo budzić, jest tylko na pulpicie: że z kopiami zapasowymi coś jest inaczej niż zwykle, choć żadna nie skończyła się błędem (na przykład spóźnia się ich sprawdzenie), że nie udała się zmiana zapory i że reguła zapory zamyka port potrzebny samemu serwerowi. Niżej są dane serwera i po jednym wierszu na każdą witrynę.</p>
+<p>Aby dowiedzieć się więcej o jednej witrynie, dopisz jej domenę. Raport wymienia wtedy także zadania crona i kopie zapasowe tej witryny, które się nie udały, oraz to, co na serwerze jest inne, niż zostawił panel:</p>
+<pre><code class="language-sh">sudo simple-panel status example.com
+</code></pre>
+<p>Polecenie działa także wtedy, gdy interfejs WWW panelu nie działa, i mówi o tym. Mówi też, jeśli nie działa agent, czyli część panelu, która zarządza serwerem. Prawie nic innego nie da się wtedy ustalić i każda z tych rzeczy jest wymieniona.</p>
+<h2 id="your-own-site">Twoja własna witryna <a class="anchor" href="#your-own-site" aria-label="Link do: Twoja własna witryna">#</a></h2>
+<p>Użytkownik witryny ma to samo polecenie, bez <code>sudo</code> i bez domeny, w sesji SSH, w zadaniu crona, w programie i w PHP:</p>
+<pre><code class="language-sh">simple-panel status
+</code></pre>
+<p>Pokazuje ono tylko tę witrynę: PHP i jego limity, pamięć i procesy, zajęte miejsce na dysku, programy, Redisa, zadania crona, z czym może łączyć się w sieci, certyfikat, kopie zapasowe i różnice. O innych witrynach nie mówi nic. Jeśli przyczynę problemu Twojej witryny może znać tylko administrator, polecenie mówi, że problem jest, a resztę administrator widzi w panelu. Nie mówi o tym, co nie działa na całym serwerze.</p>
+<p>W ciągu dziesięciu sekund polecenie daje tylko kilka odpowiedzi, jedną po drugiej. Skrypt, który pyta bez przerwy, czeka więc coraz dłużej.</p>
+<h2 id="what-a-site-reaches">Z czym łączy się witryna <a class="anchor" href="#what-a-site-reaches" aria-label="Link do: Z czym łączy się witryna">#</a></h2>
+<p>Wiersz „Network” witryny zawiera „open” (sieć otwarta) albo „closed” (sieć zamknięta), a przy zamkniętej także wyjątki, zobacz <a href="sites.html#what-a-site-reaches">Z czym łączy się witryna</a>. Otwarta witryna to nie problem, więc nie zmienia kodu wyjścia. W raporcie o całym serwerze wszystkie otwarte witryny razem są jednym zaleceniem.</p>
+<p>„closed by its settings” („zamknięta według ustawień”) znaczy, że serwer ma zamykać sieć, ale nie ma pewności, czy reguły, które to robią, są na miejscu. Jeśli coś jest z nimi nie tak, jest to wśród problemów. Podobnie „open by its settings” („otwarta według ustawień”) to witryna, której połączenia mogą być jeszcze odrzucane, bo przy otwieraniu nie udało się zmienić reguł. Użytkownik witryny zawsze widzi „by its settings”: jak chroniony jest serwer, dowiaduje się tylko jego administrator.</p>
+<p>Jeśli coś w Twojej witrynie nie może połączyć się z jakąś usługą, ten wiersz mówi, czy sieć jest zamknięta i na co jeszcze zezwolono. Zmienia się to w panelu, zobacz <a href="sites.html#if-something-is-refused">Gdy coś jest odrzucane</a>.</p>
+<h2 id="the-exit-code">Kod wyjścia <a class="anchor" href="#the-exit-code" aria-label="Link do: Kod wyjścia">#</a></h2>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>Kod wyjścia</th>
+<th>Co znaczy</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>Wszystko w porządku</td>
+</tr>
+<tr>
+<td>1</td>
+<td>Coś wymaga uwagi: jest któryś z problemów <a href="status.html#keys-of-problems">z listy poniżej</a>, niezależnie od tego, czy wszystko inne udało się ustalić</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Żaden problem nie jest znany, ale czegoś nie udało się ustalić. Albo polecenie zostało źle użyte</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>W pierwszych minutach po starcie serwera kod może wynosić 2, bo nie wiadomo jeszcze, czy zegar jest ustawiony albo jakie aktualizacje czekają, lub dlatego, że panel wciąż sprawdza swoje pliki. Tak samo jest przy aktualizacji panelu i wtedy, gdy agent kończy pracę przed ponownym uruchomieniem. Niech więc system monitoringu zgłasza kod 2 dopiero wtedy, gdy utrzymuje się on na przykład przez dziesięć minut.</p>
+<p>Nieudane zadanie crona witryny nie jest problemem serwera, tak samo jak na pulpicie. Polecenie z domeną tej witryny kończy się wtedy kodem 1. Nieudana kopia zapasowa pojedynczej witryny jest problemem w obu przypadkach. W raporcie o serwerze <code>names</code> w <code>backup-failed</code> i <code>backup-old</code> zawiera miejsce, czyli <code>local</code> albo <code>remote</code>, lub witryny. Jeśli jest wśród nich miejsce, problem dotyczy tego miejsca: witryn wymienionych obok nie udało się tam zapisać, a w drugim miejscu mogą mieć dobrą kopię. Poziom <code>danger</code> dotyczy miejsca oraz witryn, które nie mają aktualnej kopii w żadnym miejscu. <code>last_success</code> i <code>failed</code> miejsca nie uwzględniają pojedynczych witryn. Każda witryna ma własne, a jej <code>last_success</code> liczy też kopię, w której brakuje tylko bazy danych utraconej przez MariaDB.</p>
+<p>To, co tylko trwa, też nie jest powodem do alarmu, na przykład kopia, która powstaje długo, aktualizacja, która zatrzymuje usługę na kilka minut, albo witryna, która jest właśnie zmieniana: kod pozostaje 0, jeśli nie ma innych problemów. To, o czym w tym czasie nic nie da się powiedzieć, jest tylko w <a href="status.html#for-other-programs">JSON-ie</a>, w polu <code>skipped</code>.</p>
+<h2 id="for-other-programs">Dla innych programów <a class="anchor" href="#for-other-programs" aria-label="Link do: Dla innych programów">#</a></h2>
+<p>Z <code>--json</code> to samo jest podane jako JSON:</p>
+<pre><code class="language-sh">sudo simple-panel status --json
+</code></pre>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>Pole</th>
+<th>Co zawiera</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>version</code></td>
+<td>1. Zmienia się tylko wtedy, gdy trzeba by zmienić także program, który to czyta. Nowe pola mogą dojść w każdej chwili</td>
+</tr>
+<tr>
+<td><code>about</code></td>
+<td><code>server</code> albo domena witryny</td>
+</tr>
+<tr>
+<td><code>time</code></td>
+<td>Kiedy to sprawdzono</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td><code>ok</code>, <code>attention</code> albo <code>unknown</code>, odpowiednio dla kodów wyjścia 0, 1 i 2</td>
+</tr>
+<tr>
+<td><code>problems</code></td>
+<td>To, co wymaga uwagi: stały <code>key</code> z <a href="status.html#keys-of-problems">listy poniżej</a>, poziom <code>level</code>, czyli <code>danger</code> (niebezpieczeństwo) albo <code>warning</code> (ostrzeżenie), witryna <code>site</code> albo pusty tekst, <code>names</code>, czyli czego to dotyczy, na przykład programu, dysku albo wierszy pliku, tytuł <code>title</code>, tekst <code>text</code> i polecenie <code>command</code> do wykonania na serwerze, jeśli jakieś pomaga</td>
+</tr>
+<tr>
+<td><code>unknown</code></td>
+<td>Czego (<code>what</code>) nie udało się ustalić i o której witrynie (<code>site</code>), powód <code>reason</code> oraz <code>keys</code>: problemy, które mogą istnieć, choć nikt o nich nie wie. Jeśli któryś z nich był tam wcześniej, a teraz nie ma go w <code>problems</code>, to nie znaczy, że zniknął</td>
+</tr>
+<tr>
+<td><code>skipped</code></td>
+<td>To samo dla rzeczy, których nie sprawdzono, bo odpowiedź nic by teraz nie mówiła, na przykład czy działają programy witryny, gdy jej ustawienia są właśnie zmieniane albo witryna jest wyłączona. To żaden kłopot, więc nie wpływa na <code>status</code> ani na kod wyjścia. Program, który pamięta problemy z poprzedniej odpowiedzi, musi sprawdzić także te <code>keys</code>, zanim uzna któryś za rozwiązany. Uważaj na kopie zapasowe pojedynczej witryny: tutaj podaje ją <code>site</code>, a w <code>problems</code> jest ona jedną z <code>names</code> problemu <code>backup-failed</code> albo <code>backup-lacks</code></td>
+</tr>
+<tr>
+<td><code>server</code></td>
+<td>Wersja i adres panelu, obciążenie, pamięć, dyski, usługi, aktualizacje, kopie zapasowe, wersje i zalecenia. Przy pytaniu o witrynę jest to <code>null</code></td>
+</tr>
+<tr>
+<td><code>sites</code></td>
+<td>Wszystkie witryny albo ta, o którą pytasz</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Każdy tekst jest w jednym wierszu. Czas jest w UTC, na przykład <code>2026-12-26T22:10:00Z</code>, a rozmiary w bajtach. To, czego nie wiadomo, ma wartość <code>null</code> i nigdy nie jest pominięte. Tak samo to, czego nie ma, na przykład <code>php</code> witryny statycznej. Stan witryny, <code>state</code>, to <code>active</code> (aktywna), <code>disabled</code> (wyłączona), <code>working</code>, gdy jest właśnie zmieniana i więcej pól niż zwykle może mieć <code>null</code>, albo <code>attention</code> (wymaga uwagi). <code>missing</code> znaczy, że panel ma na liście witrynę, której nie ma już na serwerze: są wtedy tylko jej ustawienia i kopie zapasowe, a reszta to <code>null</code>. <code>damaged</code> znaczy, że nie ma już jej plików albo użytkownika systemowego. <code>differences</code> ma na liście wszystkich witryn wartość <code>null</code>, bo różnice są sprawdzane tylko dla pojedynczej witryny. W pierwszych minutach po instalacji liczba czekających aktualizacji to <code>null</code>, bo serwer jeszcze ich nie szukał.</p>
+<p>Program, którego <code>state</code> to <code>unknown</code>, istnieje, ale nie da się powiedzieć, czy działa, czy jest wstrzymany.</p>
+<p><code>network</code> witryny zawiera <code>closed</code>, które przy otwartej ma wartość <code>false</code>, wyjątki <code>exceptions</code> jako teksty oraz <code>certain</code>. Są to ustawienia, które ma serwer. <code>certain</code> ma wartość <code>true</code>, jeśli sprawdzono, że tak jest naprawdę. Ma wartość <code>false</code>, jeśli potrzebnych do tego reguł nie ma na miejscu, jeśli nie wiadomo, czy są, albo jeśli pyta użytkownik witryny. Jeśli nie są znane nawet te ustawienia, na przykład gdy witryna jest właśnie zmieniana, całe <code>network</code> ma wartość <code>null</code>.</p>
+<p>Poleceń programów i zadań crona tu nie ma, bo mogą zawierać hasła. Zadanie crona ma numer, który jest w adresie jego strony w panelu. Jego <code>result</code> to wynik ostatniego zapisanego uruchomienia: <code>succeeded</code> (wykonano), <code>failed</code> (nie udało się), <code>no result</code> (brak wyniku), <code>running</code> (w toku) albo <code>never</code> (nigdy). <code>certain</code> ma wartość <code>true</code>, jeśli od tego czasu żadne uruchomienie nie zostało pominięte. Ma wartość <code>false</code>, jeśli któregoś brakuje, a także wtedy, gdy nie da się tego powiedzieć, na przykład dlatego, że cron uruchomił się albo zadania zostały zapisane dopiero po porze, o której zadanie miało ruszyć. Zakładka <strong>Cron</strong> nie pokazuje wtedy zielonego słowa, a tekst polecenia mówi „a start since then may be missing”, czyli że od tego czasu mogło zabraknąć uruchomienia.</p>
+<h3 id="how-large-a-site-is">Ile zajmuje witryna <a class="anchor" href="#how-large-a-site-is" aria-label="Link do: Ile zajmuje witryna">#</a></h3>
+<p><code>disk</code> mówi, ile witryna zajmuje na dysku: całość w <code>bytes</code>, czyli suma plików, baz danych, logów, Redisa i plików tymczasowych, oraz liczba plików w <code>files</code>. Serwer liczy to co sześć godzin, a rzadziej, jeśli dużych witryn jest wiele. <code>counted</code> mówi, kiedy to było, a <code>old</code>, że było to ponad tydzień temu. <code>at_least</code> znaczy, że czegoś nie udało się policzyć, na przykład dlatego, że witryna zamknęła dostęp do katalogu albo ostatnia próba liczenia się nie udała. Dla witryny, której jeszcze nie policzono, całe to pole ma wartość <code>null</code>.</p>
+<p><code>backup_bytes</code> to rozmiar witryny z jej bazami danych w ostatniej kopii zapasowej. Może być mniejszy, bo kopia nie zawiera logów, Redisa ani plików tymczasowych.</p>
+<p>Dyski serwera też mają liczbę plików w <code>files</code> oraz informację, ile może ich być: dysk, na którym nie zmieści się już żaden plik, jest tak samo pełny jak dysk bez wolnego miejsca. Obie wartości to <code>null</code>, jeśli system plików nie ma stałego limitu.</p>
+<h2 id="an-account-that-may-only-look">Konto, które może tylko sprawdzać <a class="anchor" href="#an-account-that-may-only-look" aria-label="Link do: Konto, które może tylko sprawdzać">#</a></h2>
+<p>System monitoringu nie potrzebuje konta ze wszystkimi prawami. Te polecenia tworzą użytkownika <code>watch</code>, który jako root może wykonać powyższe polecenie i nic więcej. Wykonaj je na serwerze. W trzecim wstaw klucz publiczny systemu monitoringu zamiast <code>ssh-ed25519 AAAA</code>:</p>
+<pre><code class="language-sh">sudo useradd --system --home-dir /var/lib/watch --shell /bin/sh watch
+sudo install -d -m 755 /var/lib/watch /var/lib/watch/.ssh
+echo 'restrict,command=&quot;sudo simple-panel status --json&quot; ssh-ed25519 AAAA' | sudo tee /var/lib/watch/.ssh/authorized_keys
+echo 'watch ALL=(root) NOPASSWD: /usr/bin/simple-panel status, /usr/bin/simple-panel status --json' | sudo tee /etc/sudoers.d/simple-panel-watch
+sudo chmod 440 /etc/sudoers.d/simple-panel-watch &amp;&amp; sudo visudo -c
+</code></pre>
+<p>Przy każdym logowaniu ten klucz dostaje JSON i nic więcej, niezależnie od tego, o co prosi druga strona. Kod wyjścia też przychodzi przez SSH:</p>
+<pre><code class="language-sh">ssh watch@ADDRESS
+</code></pre>
+<p>Jeśli Twoja zapora wpuszcza do SSH tylko niektóre adresy, dopuść też adres systemu monitoringu, na przykład przez <code>sudo ufw allow from 192.0.2.9 to any port 22 proto tcp</code>. Strona <strong>Zapora</strong> zostawia port SSH instalatorowi.</p>
+<p>Aby to cofnąć, wykonaj <code>sudo rm -r /var/lib/watch /etc/sudoers.d/simple-panel-watch &amp;&amp; sudo userdel watch</code>. Jeśli <code>userdel</code> mówi, że jakiś proces nadal używa konta, ostatnie logowanie skończyło się dopiero przed kilkoma sekundami: za chwilę wykonaj <code>sudo userdel watch</code>. To konto i tak nie może już nic zrobić.</p>
+<h3 id="nagios-and-what-works-like-it">Nagios i podobne systemy <a class="anchor" href="#nagios-and-what-works-like-it" aria-label="Link do: Nagios i podobne systemy">#</a></h3>
+<p>W tych systemach 1 to ostrzeżenie, 2 stan krytyczny, a 3 stan nieznany. Ten skrypt podaje im właśnie to: stan krytyczny, jeśli któryś z problemów ma poziom <code>danger</code>, na przykład nie działa usługa albo agent panelu, ostrzeżenie przy innych problemach i stan nieznany, jeśli czegoś nie udało się ustalić. Zapisz go w systemie monitoringu, na przykład w pliku <code>/usr/local/lib/check-panel</code>:</p>
+<pre><code class="language-sh">#!/bin/sh
+report=$(ssh watch@ADDRESS)
+case $? in
+0) echo &quot;All is well&quot;; exit 0 ;;
+1) ;;
+*) echo &quot;Something could not be found out&quot;; exit 3 ;;
+esac
+case $report in
+*'&quot;level&quot;: &quot;danger&quot;'*) echo &quot;Something is wrong, see the dashboard&quot;; exit 2 ;;
+esac
+echo &quot;Something needs attention, see the dashboard&quot;
+exit 1
+</code></pre>
+<p>Jeśli <code>ssh</code> nie może połączyć się z serwerem, to też jest stan nieznany.</p>
+<h2 id="keys-of-problems">Klucze problemów <a class="anchor" href="#keys-of-problems" aria-label="Link do: Klucze problemów">#</a></h2>
+<p>Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. <code>text</code> zależy od stanu: przy <code>disk-full</code> mówi, co przestanie działać, gdy dysk będzie pełny, zależnie od tego, co na nim jest, a przy <code>nginx-config</code>, czy witryny działają do następnego uruchomienia nginx, czy też nginx już się zatrzymał i nikt nie może ich otworzyć.</p>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>Klucz</th>
+<th>Co znaczy</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>panel-stopped</code></td>
+<td>Interfejs WWW panelu nie działa</td>
+</tr>
+<tr>
+<td><code>agent-stopped</code></td>
+<td>Agent, który zarządza serwerem, nie działa albo nie odpowiada</td>
+</tr>
+<tr>
+<td><code>nginx-config</code></td>
+<td>nginx nie może uruchomić się ponownie z obecnymi plikami</td>
+</tr>
+<tr>
+<td><code>service-down</code></td>
+<td>Usługa nie działa albo nie może dokończyć uruchamiania</td>
+</tr>
+<tr>
+<td><code>service-off</code></td>
+<td>Ktoś wyłączył usługę, już teraz albo od następnego uruchomienia serwera</td>
+</tr>
+<tr>
+<td><code>service-missing</code></td>
+<td>Usługa nie jest zainstalowana</td>
+</tr>
+<tr>
+<td><code>service-replaced</code></td>
+<td>Miejsce crona zajął inny pakiet</td>
+</tr>
+<tr>
+<td><code>service-old-program</code></td>
+<td>Usługa nadal działa w wersji sprzed aktualizacji</td>
+</tr>
+<tr>
+<td><code>network-rules</code></td>
+<td>Brakuje reguł, które określają, z czym witryny mogą łączyć się w sieci, albo są nieaktualne, witryna z zamkniętą siecią mogłaby uruchomić się bez nich albo takie witryny nie uruchomiły się przez to razem z serwerem</td>
+</tr>
+<tr>
+<td><code>disk-full</code></td>
+<td>Dysk jest prawie pełny</td>
+</tr>
+<tr>
+<td><code>disk-growing</code></td>
+<td>Dysk wkrótce się zapełni, jeśli tak dalej pójdzie</td>
+</tr>
+<tr>
+<td><code>reboot-needed</code></td>
+<td>Serwer wymaga ponownego uruchomienia z powodu aktualizacji</td>
+</tr>
+<tr>
+<td><code>clock</code></td>
+<td>Nic nie ustawia zegara serwera</td>
+</tr>
+<tr>
+<td><code>kernel-guard</code></td>
+<td>Jądro nie powstrzymuje witryn przed otwieraniem portów lub nietypowych rodzajów gniazd albo przed dostępem do gniazd innych witryn, moduł jednego z tych rodzajów jest nadal załadowany, witryna podsłuchuje, co uruchamia serwer, od startu serwera witryny działały bez tego wszystkiego albo konto człowieka ma ograniczenia przeznaczone tylko dla witryn</td>
+</tr>
+<tr>
+<td><code>ssh-exceptions</code></td>
+<td>SSH robi wyjątki dla niektórych połączeń</td>
+</tr>
+<tr>
+<td><code>ssh-old-config</code></td>
+<td>Ktoś zmienił pliki serwera SSH, a serwer jeszcze ich nie wczytał</td>
+</tr>
+<tr>
+<td><code>ssh-config</code></td>
+<td>Serwer SSH nie może odczytać swojej konfiguracji</td>
+</tr>
+<tr>
+<td><code>ssh-down</code></td>
+<td>Nie działa żaden serwer SSH</td>
+</tr>
+<tr>
+<td><code>ssh-sites</code></td>
+<td>Nikt nie może zalogować się do witryn przez SSH, bo nie ma pewności, że serwer SSH oddziela je od siebie</td>
+</tr>
+<tr>
+<td><code>firewall-off</code></td>
+<td>Nie ma zapory albo jest wyłączona</td>
+</tr>
+<tr>
+<td><code>firewall-open</code></td>
+<td>Zapora wpuszcza wszystko, czego nie dotyczy żadna reguła</td>
+</tr>
+<tr>
+<td><code>backup-none</code></td>
+<td>Serwer nie tworzy kopii zapasowych</td>
+</tr>
+<tr>
+<td><code>backup-unscheduled</code></td>
+<td>Kopie zapasowe nie są zaplanowane</td>
+</tr>
+<tr>
+<td><code>backup-old</code></td>
+<td>Ostatnia kopia zapasowa w którymś miejscu jest za stara albo nigdy żadnej nie było</td>
+</tr>
+<tr>
+<td><code>backup-failed</code></td>
+<td>Ostatnia kopia zapasowa w którymś miejscu albo kopia pojedynczych witryn się nie udała</td>
+</tr>
+<tr>
+<td><code>backup-lacks</code></td>
+<td>W kopiach zapasowych witryny brakuje bazy danych, którą utraciła MariaDB, a wszystko inne w nich jest</td>
+</tr>
+<tr>
+<td><code>backup-damaged</code></td>
+<td>Ostatnie sprawdzenie któregoś miejsca wykryło problem</td>
+</tr>
+<tr>
+<td><code>backup-not-expiring</code></td>
+<td>W którymś miejscu nie są usuwane stare kopie zapasowe</td>
+</tr>
+<tr>
+<td><code>backup-no-remote</code></td>
+<td>Kopie zapasowe są tylko na tym serwerze</td>
+</tr>
+<tr>
+<td><code>certificate-missing</code></td>
+<td>Brakuje certyfikatu albo nie można go odczytać</td>
+</tr>
+<tr>
+<td><code>certificate-expired</code></td>
+<td>Certyfikat wygasł</td>
+</tr>
+<tr>
+<td><code>certificate-ends</code></td>
+<td>Certyfikat wkrótce się kończy, a powinien był już się odnowić</td>
+</tr>
+<tr>
+<td><code>certificate-not-real</code></td>
+<td>Witryna nadal czeka na swój certyfikat z Let's Encrypt</td>
+</tr>
+<tr>
+<td><code>site-missing</code></td>
+<td>Witryny nie ma już na serwerze</td>
+</tr>
+<tr>
+<td><code>site-damaged</code></td>
+<td>Nie ma już plików albo użytkownika systemowego witryny</td>
+</tr>
+<tr>
+<td><code>site-unfinished</code></td>
+<td>Utworzenie, ostatnia zmiana, usunięcie albo przywracanie witryny zostało przerwane</td>
+</tr>
+<tr>
+<td><code>site-unknown</code></td>
+<td>Nie można odczytać zapisu o witrynie na serwerze</td>
+</tr>
+<tr>
+<td><code>site-failed</code></td>
+<td>Ostatnia zmiana witryny się nie udała albo została przerwana</td>
+</tr>
+<tr>
+<td><code>site-differs</code></td>
+<td>Witryna nie jest taka, jak zostawił ją panel</td>
+</tr>
+<tr>
+<td><code>site-attention</code></td>
+<td>Coś innego w witrynie wymaga uwagi</td>
+</tr>
+<tr>
+<td><code>php-old</code></td>
+<td>Witryna działa na wersji PHP po końcu wsparcia (End of life)</td>
+</tr>
+<tr>
+<td><code>cron-failed</code></td>
+<td>Ostatnie uruchomienie zadania crona się nie udało</td>
+</tr>
+<tr>
+<td><code>cron-stopped</code></td>
+<td>Żadne zadanie crona witryny nie uruchamia się o swojej porze, systemd zgłasza problem z którymś z nich albo któreś miało się uruchomić, a nie ma zapisu żadnego uruchomienia</td>
+</tr>
+<tr>
+<td><code>redis-down</code></td>
+<td>Redis witryny nie działa</td>
+</tr>
+<tr>
+<td><code>redis-full</code></td>
+<td>Redis witryny nie przyjmuje nowych danych</td>
+</tr>
+<tr>
+<td><code>redis-almost</code></td>
+<td>Redis witryny, który nie może niczego stracić, jest prawie pełny</td>
+</tr>
+<tr>
+<td><code>redis-differs</code></td>
+<td>Redisa witryny brakuje, nie został usunięty albo ma inne ustawienia niż w panelu</td>
+</tr>
+<tr>
+<td><code>program-broken</code></td>
+<td>Program kończy się błędem zaraz po każdym uruchomieniu albo nie daje się uruchomić</td>
+</tr>
+<tr>
+<td><code>program-stopped</code></td>
+<td>Program nie działa, choć powinien</td>
+</tr>
+<tr>
+<td><code>program-paused</code></td>
+<td>Witryna wstrzymała program</td>
+</tr>
+<tr>
+<td><code>program-differs</code></td>
+<td>Programu brakuje, nie został usunięty, panel go nie zna albo ma inne ustawienia niż w panelu</td>
+</tr>
+<tr>
+<td><code>files-outdated</code></td>
+<td>Pliki panelu nadal pochodzą z wcześniejszej wersji</td>
+</tr>
+<tr>
+<td><code>files-changed</code></td>
+<td>Ktoś zmienił ręcznie pliki panelu</td>
+</tr>
+<tr>
+<td><code>files-attention</code></td>
+<td>Coś innego jest nie tak z plikami panelu</td>
+</tr>
+<tr>
+<td><code>email-pending</code></td>
+<td>Let's Encrypt może nadal mieć poprzedni adres e-mail</td>
+</tr>
+<tr>
+<td><code>notify-failed</code></td>
+<td>Maile o problemach nie są wysyłane</td>
+</tr>
+<tr>
+<td><code>notify-stopped</code></td>
+<td>Nic nie sprawdza, czy są problemy, o których trzeba wysłać maila</td>
+</tr>
+<tr>
+<td><code>updates-unknown</code></td>
+<td>Nie wiadomo, jakie aktualizacje czekają</td>
+</tr>
+<tr>
+<td><code>updates-off</code></td>
+<td>Aktualizacje nie instalują się same</td>
+</tr>
+<tr>
+<td><code>updates-overdue</code></td>
+<td>Aktualizacje bezpieczeństwa Debiana czekają od kilku dni</td>
+</tr>
+<tr>
+<td><code>updates-held</code></td>
+<td>Są wstrzymane aktualizacje</td>
+</tr>
+<tr>
+<td><code>updates-failed</code></td>
+<td>Ostatnia instalacja aktualizacji się nie udała</td>
+</tr>
+<tr>
+<td><code>packages-broken</code></td>
+<td>Pakiety są zainstalowane tylko częściowo albo do siebie nie pasują</td>
+</tr>
+<tr>
+<td><code>packages-stuck</code></td>
+<td>Skrypt pakietu działa od dłuższego czasu</td>
+</tr>
+<tr>
+<td><code>repository</code></td>
+<td>Repozytorium zostało zmienione, nie można go odczytać albo kończy się jego klucz</td>
+</tr>
+<tr>
+<td><code>updates-not-seen</code></td>
+<td>Serwer od kilku dni nie sprawdzał, czy są aktualizacje</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Jeden klucz może wystąpić kilka razy, na przykład dla każdej witryny, której certyfikat się kończy.</p>
+</main>
+<nav id="pages" aria-label="Dokumentacja">
+  <h2>Pierwsze kroki</h2>
+  <ul>
+    <li><a href="index.html">Wprowadzenie</a></li>
+    <li><a href="installation.html">Instalacja</a></li>
+    <li><a href="access.html">Logowanie i dostęp</a></li>
+    </ul>
+  <h2>Witryny</h2>
+  <ul>
+    <li><a href="sites.html">Witryny</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Bazy danych</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certyfikaty</a></li>
+    <li><a href="ssh.html">SSH i SFTP</a></li>
+    <li><a href="cron.html">Zadania crona</a></li>
+    <li><a href="programs.html">Programy, które działają cały czas</a></li>
+    <li><a href="logs.html">Logi</a></li>
+    </ul>
+  <h2>Krok po kroku</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Wdrożenia</a></li>
+    </ul>
+  <h2>Kopie zapasowe</h2>
+  <ul>
+    <li><a href="backups.html">Kopie zapasowe</a></li>
+    <li><a href="recovery.html">Odzyskiwanie</a></li>
+    </ul>
+  <h2>Serwer</h2>
+  <ul>
+    <li><a href="server.html">Serwer i aktualizacje</a></li>
+    <li><a href="notifications.html">Powiadomienia mailem</a></li>
+    <li><a href="status.html" aria-current="page">Stan w wierszu poleceń</a>
+      <ul>
+        <li><a href="#the-whole-server">Cały serwer</a></li>
+        <li><a href="#your-own-site">Twoja własna witryna</a></li>
+        <li><a href="#what-a-site-reaches">Z czym łączy się witryna</a></li>
+        <li><a href="#the-exit-code">Kod wyjścia</a></li>
+        <li><a href="#for-other-programs">Dla innych programów</a></li>
+        <li><a href="#an-account-that-may-only-look">Konto, które może tylko sprawdzać</a></li>
+        <li><a href="#keys-of-problems">Klucze problemów</a></li>
+        </ul></li>
+    <li><a href="firewall.html">Zapora</a></li>
+    <li><a href="own-settings.html">Własne ustawienia</a></li>
+    <li><a href="security.html">Bezpieczeństwo</a></li>
+    <li><a href="php-without-sury.html">PHP bez Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+</div></footer>
+</body>
+</html>

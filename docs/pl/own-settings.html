@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Własne ustawienia · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/own-settings.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/own-settings.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/own-settings.html">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../../index.html"><img src="../../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
+    <nav class="menu" id="main-menu" aria-label="Menu główne" popover>
+      <a href="../../index.html">Strona główna</a>
+      <a href="../../docs/pl/demo/index.html">Demo</a>
+      <a href="../../docs/pl/index.html" aria-current="true">Dokumentacja</a>
+    </nav>
+    <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Język: </span>Polski</summary>
+        <ul>
+          <li><a href="../../docs/own-settings.html" hreflang="en" lang="en">English</a></li>
+          
+        </ul>
+      </details>
+      <a href="https://github.com/robsonek/simple-panel">Kod źródłowy</a>
+      <a class="bar-button" href="../../docs/pl/installation.html">Zainstaluj</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">Wszystkie strony dokumentacji</a></p>
+<main id="main">
+<p class="about"><a href="../../docs/own-settings.html">Przeczytaj tę stronę po angielsku</a></p>
+<h1 id="settings-of-your-own">Własne ustawienia</h1>
+<p>Niektórych ustawień nie ma w panelu. Możesz wprowadzić je na serwerze, w plikach, których panel nie rusza.</p>
+<h2 id="directives-for-nginx">Dyrektywy dla nginx <a class="anchor" href="#directives-for-nginx" aria-label="Link do: Dyrektywy dla nginx">#</a></h2>
+<p>Ich miejsce jest w <code>/etc/nginx/simple-panel.d/DOMAIN/*.conf</code>, z Twoją domeną zamiast <code>DOMAIN</code>. Panel dołącza te pliki do witryny i nigdy ich nie zmienia. Tego katalogu nie ma, dopóki go nie utworzysz:</p>
+<pre><code class="language-sh">sudo mkdir -p /etc/nginx/simple-panel.d/example.com
+sudo nano /etc/nginx/simple-panel.d/example.com/own.conf
+sudo simple-panel nginx reload
+</code></pre>
+<p>Ostatnie polecenie sprawdza wszystko, czego nginx używa na tym serwerze, i wczytuje to na nowo tylko wtedy, gdy jest poprawne. Zwykłe <code>sudo nginx -t</code> sprawdza inny plik, którego ten serwer nie używa, i nic nie mówi o Twoim.</p>
+<p>Ten przykład działa dla każdego rodzaju witryny. Sprawia, że inne witryny nie mogą pokazywać Twojej na swoich stronach:</p>
+<pre><code class="language-nginx">add_header Content-Security-Policy &quot;frame-ancestors 'self'&quot; always;
+</code></pre>
+<p>A ten przekierowuje cały katalog:</p>
+<pre><code class="language-nginx">location ^~ /old-shop/ {
+    return 301 https://shop.example.com$request_uri;
+}
+</code></pre>
+<p>Uważaj z <code>location</code>. To, co tam napiszesz, zastępuje to, co panel ma dla tych ścieżek: bez Twojego własnego <code>proxy_pass</code> odwrotne proxy nie przekazuje ich dalej, a witryna PHP nie wysyła ich do <code>index.php</code>. Test tego nie wykrywa, więc obejrzyj potem witrynę.</p>
+<p>Te pliki są wewnątrz bloku <code>server</code> witryny, więc własny blok <code>server</code> nie jest tam możliwy. Witryna, która jest wyłączona, ich nie używa.</p>
+<p>Kopie zapasowe zawierają te pliki, ale żadne polecenie ich nie przywraca, zobacz <a href="recovery.html#after-a-recovery">Po odzyskaniu</a>.</p>
+<h2 id="files-that-the-panel-writes">Pliki, które zapisuje panel <a class="anchor" href="#files-that-the-panel-writes" aria-label="Link do: Pliki, które zapisuje panel">#</a></h2>
+<p>Nie zmieniaj ich, na przykład tych w <code>/etc/simple-panel/nginx</code>. Aktualizacja panelu zostawia taką zmianę, a panel Ci ją pokazuje. Ale zawsze, gdy zmieniasz w panelu ustawienia witryny albo jej Redisa, zadania crona lub programy, jej pliki są zapisywane od nowa i Twoja zmiana wtedy przepada. Przy ustawieniach panel najpierw wymienia te pliki i prosi o kod, chyba że witryna jest wyłączona. Większość z nich zaczyna się od <code># Managed by simple-panel</code>.</p>
+<h2 id="how-long-wrong-passwords-block-an-address">Jak długo błędne hasła blokują adres <a class="anchor" href="#how-long-wrong-passwords-block-an-address" aria-label="Link do: Jak długo błędne hasła blokują adres">#</a></h2>
+<p>Po pięciu błędnych hasłach w ciągu dziesięciu minut adres przez godzinę nie może połączyć się z SSH. Zmienia to ten plik:</p>
+<pre><code class="language-sh">sudo nano /etc/fail2ban/jail.local
+</code></pre>
+<p>Na przykład, aby na dobę blokować każdego, kto zgaduje hasła SSH:</p>
+<pre><code class="language-ini">[sshd]
+bantime = 1d
+</code></pre>
+<p>Potem uruchom ponownie fail2ban na stronie <strong>Serwer</strong> w części <strong>Usługi</strong>.</p>
+<h2 id="rules-of-nftables">Reguły nftables <a class="anchor" href="#rules-of-nftables" aria-label="Link do: Reguły nftables">#</a></h2>
+<p>Jeśli oprócz zapory panelu używasz reguł <code>nftables</code>, umieść je we własnej tabeli. Tabela <code>simple_panel</code> należy do panelu, który zapisuje ją od nowa, gdy tylko zostanie zmieniona albo zniknie. <code>flush ruleset</code> usuwa też reguły zapory i fail2ban, a te same nie wracają: wykonaj potem <code>sudo ufw reload &amp;&amp; sudo systemctl restart fail2ban</code>. Otwiera też na chwilę witryny, których <a href="sites.html#what-a-site-reaches">sieć jest zamknięta</a>, a jeśli agent nie działa, to dopóki znów nie zacznie działać.</p>
+<p>W dwóch przypadkach Twoja własna konfiguracja może odciąć witrynę z zamkniętą siecią od czegoś więcej, niż robi to panel:</p>
+<ul>
+<li><strong>Program, który ustawia znacznik połączeń,</strong> na przykład klient VPN albo routing według Twoich własnych reguł, może odciąć witrynę od jej własnych programów pomocniczych, takich jak przeglądarka, która tworzy dla niej pliki PDF.</li>
+<li><strong>Tunel IPsec, którego drugi koniec ma adres prywatny:</strong> witryna nie może połączyć się z tym, co jest dostępne przez ten tunel.</li>
+</ul>
+<h2 id="programs-of-your-own">Własne programy <a class="anchor" href="#programs-of-your-own" aria-label="Link do: Własne programy">#</a></h2>
+<p>Możesz instalować inne pakiety przez <code>apt</code> i uruchamiać własne usługi. Daj każdej usłudze własnego użytkownika systemowego, poleceniem <code>sudo useradd --system NAME</code> z jego nazwą zamiast <code>NAME</code>, i niech nasłuchuje na <code>127.0.0.1</code>, jeśli odwiedzający łączą się z nią przez <a href="sites.html#a-reverse-proxy">odwrotne proxy</a>. Jak utworzyć konto dla człowieka, mówi część <a href="own-settings.html#accounts-for-people">Konta dla ludzi</a>.</p>
+<p>Nowa witryna nie może połączyć się z taką usługą bezpośrednio. Jeśli jej aplikacja tego potrzebuje, na przykład wyszukiwarki albo serwera poczty, <a href="sites.html#an-application-that-needs-more">zezwól na port tej usługi</a> dla tej jednej witryny.</p>
+<p>Nie instaluj drugiego serwera WWW, drugiej bazy danych ani drugiego panelu. Redis zainstalowany przez Ciebie działa dalej, ale wtedy żadna witryna nie może mieć <a href="redis.html">własnego</a>.</p>
+<h2 id="accounts-for-people">Konta dla ludzi <a class="anchor" href="#accounts-for-people" aria-label="Link do: Konta dla ludzi">#</a></h2>
+<p>Konto dla człowieka utwórz poleceniem <code>sudo adduser NAME</code>. Każde konto ma numer, a numery od 20000 do 29999 są dla witryn, które nie mogą otwierać portów i mają <a href="security.html#what-a-site-cannot-do">jeszcze inne ograniczenia</a>. <code>adduser</code> bierze niski numer. <code>useradd</code> może wziąć któryś z tych, chyba że nie pozwala mu na to <a href="server.html#the-numbers-of-accounts">ustawienie serwera</a>.</p>
+<p>Konto człowieka z takim numerem nie jest dla panelu witryną: może otwierać porty i łączyć się z siecią, żadna witryna nie dostaje jego numeru, a usunięcie witryny nie przerywa niczego, co działa na tym koncie. Przy nowym koncie może to potrwać pięć minut. Strona <strong>Serwer</strong> je wymienia. Inaczej jest w dwóch przypadkach:</p>
+<ul>
+<li>Konto, którego nazwa zaczyna się od <code>sp_</code>, oraz proces z takim numerem, ale bez konta w <code>/etc/passwd</code>, na przykład w kontenerze, liczą się jako witryna i obowiązują je te same ograniczenia. Tak samo jest z kontami z katalogu takiego jak LDAP, które mają taki numer: nadaj im tam inne. Nowa witryna bierze numer, którego żadne z nich nie ma.</li>
+<li>Konto z numerem witryny liczy się we wszystkim jako ta witryna: obowiązują je te same ograniczenia, jego sesje SSH kończą się razem z sesjami witryny, a panel usuwa i przywraca tę witrynę dopiero wtedy, gdy to się zmieni. Dzieje się tak tylko wtedy, gdy ktoś użył <code>useradd -o</code> albo ręcznie usunął użytkownika witryny. Strona <strong>Serwer</strong> wymienia także takie konto.</li>
+</ul>
+<p>Kontu możesz nadać inny numer. W tym przykładzie <code>jan</code> ma numer 20001 i dostaje 1500. Zaloguj się na inne konto, które może używać <code>sudo</code>, i najpierw sprawdź, czy 1500 jest wolne. To polecenie nie może nic wypisać:</p>
+<pre><code class="language-sh">getent passwd 1500; getent group 1500
+</code></pre>
+<p>Potem sprawdź, kto ma numer 20001. Pierwszy wiersz wymienia konta, a drugi witrynę, jeśli jakaś go ma:</p>
+<pre><code class="language-sh">getent passwd 20001; getent passwd | grep ':x:20001:'
+sudo grep -B 1 '&quot;UID&quot;: 20001$' /var/lib/simple-panel/accounts.json
+</code></pre>
+<ul>
+<li><strong>Jest tylko <code>jan</code>:</strong> wykonaj polecenia poniżej.</li>
+<li><strong>Jest <code>jan</code> i witryna, ale nie ma konta, które zaczyna się od <code>sp_</code>:</strong> ktoś usunął użytkownika witryny. Też wykonaj polecenia poniżej, a potem zastosuj ponownie ustawienia witryny albo ją usuń.</li>
+<li><strong>Jest <code>jan</code> i konto, które zaczyna się od <code>sp_</code>:</strong> oba mają ten sam numer i polecenia poniżej nie zadziałają. Usuń konto poleceniem <code>sudo userdel --force jan</code>, nawet jeśli jest zalogowane. Jego pliki zostają i nadal należą do witryny: przejrzyj je, a potem utwórz konto od nowa poleceniem <code>sudo adduser jan</code>.</li>
+</ul>
+<p>Większość kont ma grupę o tej samej nazwie i tym samym numerze. Przez <code>useradd --gid</code> <code>jan</code> może też mieć grupę o innej nazwie albo wspólną z innymi. <code>id jan</code> pokazuje ją przy <code>gid=</code>. Nie musisz nic z tym robić: polecenia poniżej zmieniają numer grupy tylko wtedy, gdy to także 20001, niezależnie od jej nazwy, a wszyscy jej członkowie w niej zostają. Ci, którzy są zalogowani, muszą się potem zalogować ponownie, aby używać plików grupy. Grupy witryny te polecenia nie ruszają.</p>
+<p>Pierwszy z tych wierszy kończy wszystko, co działa z tym numerem. Pozostałe zmieniają konto, a potem szukają innych plików, które do niego należą. Pomijają miejsca witryn, a każdy wykonuje się tylko wtedy, gdy udały się poprzednie:</p>
+<pre><code class="language-sh">sudo pkill -KILL -U 20001; sleep 1
+places='/var/(www|log/simple-panel|lib/simple-panel|backups/simple-panel)|/etc/(simple-panel|ssh/authorized_keys\.d)|.*/systemd-private-[^/]*'
+group=$(getent group 20001 1500 | grep -v '^sp_' | cut -d: -f1)
+sudo usermod --uid 1500 jan &amp;&amp;
+  sudo find / -ignore_readdir_race -xdev -regextype posix-extended -regex &quot;${places:?}&quot; -prune -o -uid 20001 -execdir chown -h 1500 {} + &amp;&amp;
+  if [ -n &quot;$group&quot; ]; then
+    sudo groupmod --gid 1500 &quot;$group&quot; &amp;&amp;
+      sudo find / -ignore_readdir_race -xdev -regextype posix-extended -regex &quot;${places:?}&quot; -prune -o -gid 20001 -execdir chgrp -h 1500 {} +
+  fi
+</code></pre>
+<p>Jeśli pojawi się komunikat, że użytkownik jest „currently used by process” (używany przez proces), coś należącego do <code>jan</code> znów się uruchomiło, na przykład zadanie crona albo usługa. Najpierw to zatrzymaj, a potem wykonaj wszystkie wiersze jeszcze raz. Zrób tak również wtedy, gdy nie uda się któryś z pozostałych, na przykład dlatego, że jakiś plik właśnie zniknął: to, co już zrobione, zostaje. Jeśli <code>/home</code> albo inny katalog jest osobnym dyskiem, wykonaj wszystkie wiersze jeszcze raz, z tym katalogiem zamiast <code>/</code> po obu <code>find</code>. Jeśli <code>jan</code> ma własne pliki w <code>/var/www</code>, zmień je samodzielnie.</p>
+</main>
+<nav id="pages" aria-label="Dokumentacja">
+  <h2>Pierwsze kroki</h2>
+  <ul>
+    <li><a href="index.html">Wprowadzenie</a></li>
+    <li><a href="installation.html">Instalacja</a></li>
+    <li><a href="access.html">Logowanie i dostęp</a></li>
+    </ul>
+  <h2>Witryny</h2>
+  <ul>
+    <li><a href="sites.html">Witryny</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Bazy danych</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certyfikaty</a></li>
+    <li><a href="ssh.html">SSH i SFTP</a></li>
+    <li><a href="cron.html">Zadania crona</a></li>
+    <li><a href="programs.html">Programy, które działają cały czas</a></li>
+    <li><a href="logs.html">Logi</a></li>
+    </ul>
+  <h2>Krok po kroku</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Wdrożenia</a></li>
+    </ul>
+  <h2>Kopie zapasowe</h2>
+  <ul>
+    <li><a href="backups.html">Kopie zapasowe</a></li>
+    <li><a href="recovery.html">Odzyskiwanie</a></li>
+    </ul>
+  <h2>Serwer</h2>
+  <ul>
+    <li><a href="server.html">Serwer i aktualizacje</a></li>
+    <li><a href="notifications.html">Powiadomienia mailem</a></li>
+    <li><a href="status.html">Stan w wierszu poleceń</a></li>
+    <li><a href="firewall.html">Zapora</a></li>
+    <li><a href="own-settings.html" aria-current="page">Własne ustawienia</a>
+      <ul>
+        <li><a href="#directives-for-nginx">Dyrektywy dla nginx</a></li>
+        <li><a href="#files-that-the-panel-writes">Pliki, które zapisuje panel</a></li>
+        <li><a href="#how-long-wrong-passwords-block-an-address">Jak długo błędne hasła blokują adres</a></li>
+        <li><a href="#rules-of-nftables">Reguły nftables</a></li>
+        <li><a href="#programs-of-your-own">Własne programy</a></li>
+        <li><a href="#accounts-for-people">Konta dla ludzi</a></li>
+        </ul></li>
+    <li><a href="security.html">Bezpieczeństwo</a></li>
+    <li><a href="php-without-sury.html">PHP bez Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+</div></footer>
+</body>
+</html>

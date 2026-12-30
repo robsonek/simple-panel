@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>SSH i SFTP · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/ssh.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/ssh.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/ssh.html">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../../index.html"><img src="../../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
+    <nav class="menu" id="main-menu" aria-label="Menu główne" popover>
+      <a href="../../index.html">Strona główna</a>
+      <a href="../../docs/pl/demo/index.html">Demo</a>
+      <a href="../../docs/pl/index.html" aria-current="true">Dokumentacja</a>
+    </nav>
+    <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Język: </span>Polski</summary>
+        <ul>
+          <li><a href="../../docs/ssh.html" hreflang="en" lang="en">English</a></li>
+          
+        </ul>
+      </details>
+      <a href="https://github.com/robsonek/simple-panel">Kod źródłowy</a>
+      <a class="bar-button" href="../../docs/pl/installation.html">Zainstaluj</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">Wszystkie strony dokumentacji</a></p>
+<main id="main">
+<p class="about"><a href="../../docs/ssh.html">Przeczytaj tę stronę po angielsku</a></p>
+<h1 id="ssh-and-sftp">SSH i SFTP</h1>
+<p>Przez SSH wykonujesz polecenia w witrynie, a przez SFTP kopiujesz jej pliki. Jedno i drugie wymaga klucza, a nigdy hasła.</p>
+<h2 id="letting-somebody-in">Dawanie komuś dostępu <a class="anchor" href="#letting-somebody-in" aria-label="Link do: Dawanie komuś dostępu">#</a></h2>
+<ol>
+<li>
+<p>Jeśli ta osoba nie ma jeszcze klucza, to polecenie tworzy parę kluczy na jej komputerze:</p>
+<pre><code class="language-sh">ssh-keygen -t ed25519
+</code></pre>
+</li>
+<li>
+<p>Otwórz witrynę i przejdź do zakładki <strong>SSH</strong>. Rozwiń <strong>Dodaj klucz</strong>, jeśli jest zwinięte, i wklej zawartość pliku <code>~/.ssh/id_ed25519.pub</code>, czyli jeden wiersz. Plik bez <code>.pub</code> to klucz prywatny i nigdy nie opuszcza komputera.</p>
+</li>
+<li>
+<p>Wpisz nazwę, aby później wiedzieć, czyj to klucz. Wybierz <strong>Dalej</strong> i potwierdź kodem.</p>
+</li>
+</ol>
+<p>W pytaniu przed podaniem kodu apostrof i niektóre inne znaki nazwy są pokazane jako kropka, na przykład „Anna·s laptop”, żeby żadna nazwa nie mogła wyglądać jak słowa panelu. Sama nazwa zostaje taka, jaką wpisujesz.</p>
+<p>Kto ma ten klucz, może zmieniać wszystkie pliki tej witryny, czytać zapisane w nich hasła i uruchamiać programy.</p>
+<h2 id="connecting">Łączenie się <a class="anchor" href="#connecting" aria-label="Link do: Łączenie się">#</a></h2>
+<p>Zakładka <strong>SSH</strong> ma gotowe polecenia w części <strong>Połączenie</strong>. Wyglądają tak:</p>
+<pre><code class="language-sh">ssh sp_example_com_0123ab@example.com
+sftp sp_example_com_0123ab@example.com
+</code></pre>
+<p>Jesteś wtedy w katalogu witryny. <code>scp</code>, <code>rsync</code> i <code>git</code> używają tego samego adresu.</p>
+<p>W programie z oknami, takim jak FileZilla albo WinSCP, wybierz protokół SFTP, a nie FTP. Wpisz serwer i nazwę użytkownika z zakładki, a zamiast hasła wybierz swój klucz prywatny.</p>
+<h2 id="what-a-session-can-do">Co można zrobić w sesji <a class="anchor" href="#what-a-session-can-do" aria-label="Link do: Co można zrobić w sesji">#</a></h2>
+<ul>
+<li><code>php</code> to wersja PHP tej witryny. Są też <code>git</code>, <code>curl</code> i <code>rsync</code>, ale domyślnie nie ma Node.js.</li>
+<li><code>simple-panel site reload</code> przeładowuje PHP witryny i uruchamia ponownie jej <a href="programs.html">programy</a>. To ostatni krok <a href="deployment.html#why-the-reload-comes-last">wdrożenia</a>.</li>
+<li><code>simple-panel program list</code> pokazuje programy witryny. Z <code>stop</code>, <code>start</code> albo <code>restart</code> i nazwą wstrzymasz program, uruchomisz go znów albo uruchomisz ponownie, zobacz <a href="programs.html#pausing-a-program-from-the-site">Wstrzymywanie programu z witryny</a>.</li>
+<li><code>simple-panel help</code> wymienia wszystko, co <code>simple-panel</code> może zrobić dla witryny. Pozostałe jego polecenia są dla administratora.</li>
+<li>Sesja widzi pliki swojej witryny i żadnej innej, a procesów spoza sesji nie widzi wcale.</li>
+<li>Programy, które uruchomisz, kończą się razem z połączeniem, także te w tle. To, co ma uruchamiać się samo, dodaj na zakładce <strong>Cron</strong>, a to, co ma działać cały czas, na zakładce <strong>Programy</strong>.</li>
+<li>Sesja ma dostęp do tego samego co witryna, zobacz <a href="sites.html#what-a-site-reaches">Z czym łączy się witryna</a>. <code>git</code>, <code>curl</code> i <code>ssh</code> łączą się z internetem. W nowej witrynie dostają „Connection refused” albo „Could not connect to server”, gdy łączą się z samym tym serwerem albo z siecią prywatną, na przykład z tamtejszym serwerem git, dopóki nie zezwolisz na to na zakładce <strong>Sieć</strong>.</li>
+<li>Sesja nie może wybrać portu, na którym chce nasłuchiwać. Jedyny tunel to ten do MariaDB, zobacz <a href="databases.html#using-a-database-program-on-your-computer">Program do baz danych na Twoim komputerze</a>.</li>
+</ul>
+<h2 id="taking-access-away">Odbieranie dostępu <a class="anchor" href="#taking-access-away" aria-label="Link do: Odbieranie dostępu">#</a></h2>
+<p>Wybierz <strong>Usuń</strong> obok klucza. Kończą się wtedy wszystkie otwarte sesje tej witryny, bez względu na to, kto je otworzył.</p>
+<p>Wyłączona witryna nadal wpuszcza swoje klucze. Usuń je, jeśli tego nie chcesz.</p>
+<p>Klucze z napisem <strong>Tylko na serwerze</strong> też pozwalają się zalogować, ale panel ich nie zna. Zdarza się to, gdy panel zainstalowano od nowa, gdy jakieś usuwanie nie dobiegło końca albo gdy ktoś dodał klucz na serwerze. Panel ich nie rusza, dopóki nie usuniesz ich tutaj. Usuń te, których nikt nie potrzebuje.</p>
+<p>Klucz z napisem <strong>Nie ma na serwerze</strong> nikogo teraz nie wpuszcza, na przykład dlatego, że ktoś go tam usunął. Sesje, które nim otwarto, trwają dalej, a następna zmiana kluczy go przywraca: mówi o tym pytanie przed nią. Jeśli nikt nie ma się nim logować, usuń go także tutaj, a to zakończy te sesje.</p>
+<h2 id="two-kinds-of-logins">Dwa rodzaje logowania <a class="anchor" href="#two-kinds-of-logins" aria-label="Link do: Dwa rodzaje logowania">#</a></h2>
+<ul>
+<li><strong>Witryna:</strong> jej nazwa użytkownika zaczyna się od <code>sp_</code>. Jej klucze są na zakładce <strong>SSH</strong> witryny. Nie może używać <code>sudo</code>.</li>
+<li><strong>Administrator serwera:</strong> użytkownik, który uruchomił instalator. Wszystkie polecenia z <code>sudo simple-panel</code> wymagają tego użytkownika. Panel nie zarządza jego kluczami, zobacz <a href="access.html#the-keys-of-the-administrator">Klucze administratora</a>.</li>
+</ul>
+<p>Pliki do witryny kopiuj jako użytkownik tej witryny. Jeśli skopiuje je administrator, należą do niewłaściwego użytkownika i witryna nie może ich zmieniać.</p>
+<h2 id="if-you-cannot-connect">Gdy nie możesz się połączyć <a class="anchor" href="#if-you-cannot-connect" aria-label="Link do: Gdy nie możesz się połączyć">#</a></h2>
+<ul>
+<li><strong>„Permission denied (publickey)”:</strong> klucza nie ma na zakładce albo Twój program używa innego. Wskaże go <code>ssh -i ~/.ssh/id_ed25519</code>, a po nim adres. Sprawdź też nazwę użytkownika.</li>
+<li><strong>„Connection refused” albo brak odpowiedzi:</strong> po pięciu nieudanych logowaniach w ciągu dziesięciu minut SSH przez godzinę nie wpuszcza nikogo z Twojego adresu. <a href="access.html#lost-access">Utracony dostęp</a> mówi, jak zakończyć to od razu.</li>
+<li><strong>Zakładka pokazuje ostrzeżenie:</strong> mówi ono, co jest nie tak. <strong>Zastosuj ponownie klucze SSH</strong> naprawia to, co zmieniono na serwerze, a najpierw mówi, co zrobi. Wymaga kodu, jeśli wpuszcza klucz, którego serwer teraz nie ma.</li>
+<li><strong>Od aktualizacji panelu nikt nie może wejść do żadnej witryny:</strong> zobacz niżej.</li>
+</ul>
+<h3 id="nobody-gets-into-any-site">Nikt nie może wejść do żadnej witryny <a class="anchor" href="#nobody-gets-into-any-site" aria-label="Link do: Nikt nie może wejść do żadnej witryny">#</a></h3>
+<p>Komunikat „The SSH server may not have read its configuration for sites” na zakładce <strong>SSH</strong> znaczy, że panel nie ma pewności, czy serwer SSH oddziela witryny od siebie. Dopóki jej nie ma, nikogo nie wpuszcza do żadnej witryny, a otwarte sesje witryn się kończą. Same witryny działają dalej, tak samo jak Twój własny dostęp jako administratora. Przez cały ten czas pulpit pokazuje „Nikt nie może zalogować się przez SSH do witryny” i jej nazwę.</p>
+<p>Panel sam każe serwerowi SSH jeszcze raz wczytać pliki, ale nie wtedy, gdy mogłoby to odciąć Ci dostęp albo gdy konfiguracja serwera SSH nie działa. Zakładka mówi wtedy, co stoi na przeszkodzie:</p>
+<ul>
+<li><strong>Plik serwera SSH został zmieniony, a serwer jeszcze go nie wczytał.</strong> Najczęściej chodzi właśnie o to. Przed aktualizacją pulpit mówi, w starej wersji po angielsku, „Somebody has changed the files of the SSH server, and it has not read them since”: jeśli załatwisz to najpierw, witryny pozostaną otwarte.</li>
+<li><strong>Jego konfiguracja nie działa.</strong> <code>sudo sshd -t</code> podaje wiersz z błędem. Popraw go.</li>
+<li><strong>Nasłuchuje na innym porcie, niż mówi jego konfiguracja.</strong> Wykonaj <code>sudo simple-panel setup</code>, które mówi, co zrobić, a nie polecenie poniżej: zapora może Cię nie wpuścić na nowym porcie.</li>
+<li><strong>Na serwerze jest Twój własny użytkownik, którego nazwa zaczyna się od <code>sp_</code>,</strong> tak jak nazwy użytkowników witryn. Zmień mu nazwę, gdy będzie to możliwe. Polecenie poniżej otwiera witryny znów także bez tego.</li>
+</ul>
+<p>Potem każ serwerowi wczytać pliki. Nie zamykaj swojej sesji, dopóki nie zalogujesz się w drugiej, bo to polecenie włącza także to, co ktoś zmienił:</p>
+<pre><code class="language-sh">sudo sshd -t &amp;&amp; sudo systemctl reload ssh
+</code></pre>
+<p>W ciągu pięciu minut witryny są znów otwarte.</p>
+</main>
+<nav id="pages" aria-label="Dokumentacja">
+  <h2>Pierwsze kroki</h2>
+  <ul>
+    <li><a href="index.html">Wprowadzenie</a></li>
+    <li><a href="installation.html">Instalacja</a></li>
+    <li><a href="access.html">Logowanie i dostęp</a></li>
+    </ul>
+  <h2>Witryny</h2>
+  <ul>
+    <li><a href="sites.html">Witryny</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Bazy danych</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certyfikaty</a></li>
+    <li><a href="ssh.html" aria-current="page">SSH i SFTP</a>
+      <ul>
+        <li><a href="#letting-somebody-in">Dawanie komuś dostępu</a></li>
+        <li><a href="#connecting">Łączenie się</a></li>
+        <li><a href="#what-a-session-can-do">Co można zrobić w sesji</a></li>
+        <li><a href="#taking-access-away">Odbieranie dostępu</a></li>
+        <li><a href="#two-kinds-of-logins">Dwa rodzaje logowania</a></li>
+        <li><a href="#if-you-cannot-connect">Gdy nie możesz się połączyć</a></li>
+        </ul></li>
+    <li><a href="cron.html">Zadania crona</a></li>
+    <li><a href="programs.html">Programy, które działają cały czas</a></li>
+    <li><a href="logs.html">Logi</a></li>
+    </ul>
+  <h2>Krok po kroku</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Wdrożenia</a></li>
+    </ul>
+  <h2>Kopie zapasowe</h2>
+  <ul>
+    <li><a href="backups.html">Kopie zapasowe</a></li>
+    <li><a href="recovery.html">Odzyskiwanie</a></li>
+    </ul>
+  <h2>Serwer</h2>
+  <ul>
+    <li><a href="server.html">Serwer i aktualizacje</a></li>
+    <li><a href="notifications.html">Powiadomienia mailem</a></li>
+    <li><a href="status.html">Stan w wierszu poleceń</a></li>
+    <li><a href="firewall.html">Zapora</a></li>
+    <li><a href="own-settings.html">Własne ustawienia</a></li>
+    <li><a href="security.html">Bezpieczeństwo</a></li>
+    <li><a href="php-without-sury.html">PHP bez Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+</div></footer>
+</body>
+</html>

@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Backups · simple-panel</title>
+<title>Backups · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/backups.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/backups.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/backups.html">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,13 +15,20 @@
 <a class="skip-link" href="#main">Skip to the content</a>
 <header>
   <div class="bar">
-    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
     <nav class="menu" id="main-menu" aria-label="Main menu" popover>
       <a href="../index.html">Home</a>
       <a href="../docs/demo/index.html">Demo</a>
       <a href="../docs/index.html" aria-current="true">Documentation</a>
     </nav>
     <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Language: </span>English</summary>
+        <ul>
+          <li><a href="../docs/pl/backups.html" hreflang="pl" lang="pl">Polski</a></li>
+          
+        </ul>
+      </details>
       <a href="https://github.com/robsonek/simple-panel">Source code</a>
       <a class="bar-button" href="../docs/installation.html">Install</a>
       <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
@@ -29,7 +39,7 @@
 <p class="jump"><a href="#pages">All pages of the documentation</a></p>
 <main id="main">
 <h1 id="backups">Backups</h1>
-<p>simple-panel backs up every site once a day from the start. This page says what is in a backup, how to keep backups outside of the server, and how to get your sites back. <strong>If something is lost right now, go to <a href="recovery.html">Recovery</a>.</strong></p>
+<p>SimplePanel backs up every site once a day from the start. This page says what is in a backup, how to keep backups outside of the server, and how to get your sites back. <strong>If something is lost right now, go to <a href="recovery.html">Recovery</a>.</strong></p>
 <p>Two things are worth doing right after the setup:</p>
 <ol>
 <li>Keep the <strong>recovery key</strong> somewhere else than on the server, for example in your password manager. The setup shows it at its end. Nobody can read a backup without it, not even you.</li>
@@ -116,7 +126,7 @@
 <li><strong>A place:</strong> nobody can reach it, none of several sites could be saved there, there was no room, even if only for one site, or something of the panel itself was not saved. This is urgent.</li>
 <li><strong>Single sites:</strong> one warning names all of them, with the place and the reason, for example a table that cannot be read. Their earlier backups stay, and the next backup of everything tries it again. To do that at once, choose <strong>Back up now</strong> on the tab <strong>Backups</strong> of the site.</li>
 <li><strong>Sites that have lost a database:</strong> MariaDB does not have a database any more that the panel lists for the site. New backups have everything else, so this is not urgent, but no other attempt ends it. Restore the databases from an earlier backup, or delete the database in the panel if it can go.</li>
-<li><strong>Sites without a recent backup in any place:</strong> this is urgent as well. What is recent depends on how often you back up, see below. If the server was off, the backup that it makes then comes first.</li>
+<li><strong>Sites that have no recent backup anywhere:</strong> this is urgent as well. What is recent depends on how often you back up, see below. If the server was off for some time, it makes a backup by itself then, and the panel waits for that before it calls this urgent, unless the site had no recent backup before that either.</li>
 </ul>
 <p>A site that is new and was not saved yet is no problem: the next backup of everything has it. The warning goes away with the next backup of the site that succeeds in the same place, whoever has started it.</p>
 <p>The panel also warns when two backups in a row are missing in one of the places: after 12, 24 or 48 hours if you back up every 6, 12 or 24 hours. If you back up every hour, it warns after 6 hours, because an upload can take that long. The <strong>Dashboard</strong> uses the same limit for how long the server has been running without a first backup in that place.</p>
@@ -143,15 +153,14 @@
 <li>What you leave out stays as it is, but the first command for a place needs <code>--days</code>. <code>--days 30</code> alone changes nothing about the weeks and months, and <code>--weeks 0 --months 0</code> ends them.</li>
 <li>The command says how many backups go in each place because of the change, and from when the oldest is. If you keep fewer weeks or months than before, it asks as well, and a script has to give <code>--yes</code>. If you only keep fewer days, it begins at once, so that you can make room quickly. But it always asks about a place that already had backups when you connected it, until you have said something about those, and also if nobody has ever said a number for a place and it cannot be reached right then.</li>
 </ul>
-<p><strong>In a script, always give <code>--yes</code>,</strong> also with <code>--days</code> alone. Since version 0.5 the command can ask, and without a terminal and without <code>--yes</code> it stops and changes nothing. Version 0.4 does not know <code>--yes</code> and stops with an error, so change your scripts after the update and not before it.</p>
+<p><strong>In a script, always give <code>--yes</code>,</strong> also with <code>--days</code> alone. The command can ask, and without a terminal and without <code>--yes</code> it stops then and changes nothing.</p>
 <p>The remote place often has more room than the server. <code>--only local</code> or <code>--only remote</code> counts for one of them, for example <code>sudo simple-panel backup retention --days 14 --months 24 --only remote</code>.</p>
-<p>A version before 0.5, to which you <a href="server.html#going-back-to-an-earlier-version">should not go back</a>, cannot read weeks, months or different times for the places. It deletes no old backup then. Do not run <code>sudo simple-panel backup retention --days N</code> there: that deletes the weekly and monthly ones.</p>
 <h3 id="when-all-backups-of-a-site-go">When all backups of a site go <a class="anchor" href="#when-all-backups-of-a-site-go" aria-label="Link to: When all backups of a site go">#</a></h3>
 <p>Only for a site that was deleted in the panel or with <code>simple-panel site delete</code>, all backups go in the end, <strong>also those of weeks and months</strong>: once the last one, which was made for the deletion, is older than the days, which are 14 unless you have changed them. Until then the rules above hold for it as well. If that last backup did not reach the remote place, for example because it was down, the older ones stay there until you remove them, see <a href="backups.html#removing-backups-by-hand">below</a>. The same is true everywhere if you delete a site with <code>--without-backup</code>, and then <code>backup restore --all</code> on a new server also brings the site back.</p>
 <p>If you use the name of a deleted site again before that, for example for another customer, the backups of the earlier site count as those of the new one and stay with them. With days alone, they are gone after about as many days with a new backup. With weeks and months, some stay for longer: with 12 months, until 12 later months have a backup, which is about a year. If they must not, <a href="backups.html#removing-backups-by-hand">remove them by hand</a> before you create the new site.</p>
 <p>Nothing expires while the clock of the server is not synchronized, or if there are backups from the future: with a wrong clock, a good backup looks old. The page <strong>Backups</strong> says so. Only what you ask for yourself with <code>sudo simple-panel backup retention</code> is deleted on the server nevertheless, because a full disk may need it, and the command says that.</p>
 <p>Backups on the server leave 5 % of its disk free (at least 1 GB and at most 10 GB). When one would need more, it stops with an error, removes what it has written so far and leaves the earlier backups alone. Remote backups go on until a fifth of that is left, because only the dumps of the databases need room on the server, and only for a moment.</p>
-<p>The panel can start backups, change how often they run and restore a site, also one that was deleted. Somebody has to confirm each restore with a new code. The panel cannot delete a backup, shorten how long they are kept or turn them off. Only root can do that on the server. Within an hour, it can start at most 4 backups and 20 restores; there is no such limit on the server. So somebody who gets into the panel, but not onto the server, cannot destroy your backups at once. But he can delete a site or ruin it, and then its backups expire as described above. That is the time you have to notice it: 14 days, or what you have set with <code>--days</code>, and never less than 3. Weeks and months give you longer for a site that he has ruined, but not for one that he has deleted. He can also bring back a deleted site that still has a backup, and read its files and databases then. If that must not be possible any more, <a href="backups.html#removing-backups-by-hand">remove its backups by hand</a>, in each place.</p>
+<p>The panel can start backups, change how often they run and restore a site, also one that was deleted. Somebody has to confirm each restore with a new code. The panel cannot delete a backup, shorten how long they are kept or turn them off. Only root can do that on the server. So somebody who gets into the panel, but not onto the server, cannot destroy your backups at once. But he can delete a site or ruin it, and then its backups expire as described above. That is the time you have to notice it: 14 days, or what you have set with <code>--days</code>, and never less than 3. Weeks and months give you longer for a site that he has ruined, but not for one that he has deleted. He can also bring back a deleted site that still has a backup, and read its files and databases then. If that must not be possible any more, <a href="backups.html#removing-backups-by-hand">remove its backups by hand</a>, in each place.</p>
 <h2 id="a-remote-place-on-s3">A remote place on S3 <a class="anchor" href="#a-remote-place-on-s3" aria-label="Link to: A remote place on S3">#</a></h2>
 <p>Any provider with an S3 interface works. You need a bucket, which must exist, and an access key that may read, write and delete in it. Use a bucket or at least a directory (prefix) of its own for each server: two servers must never share one.</p>
 <pre><code class="language-sh">sudo simple-panel backup setup
@@ -180,7 +189,7 @@ sudo simple-panel backup list
 <p>The page <strong>Backups</strong> says where the present one is. To use another place, run <code>sudo simple-panel backup setup</code> again: the new one takes the place of the present one. To have no remote place any more, run:</p>
 <pre><code class="language-sh">sudo simple-panel backup forget-remote
 </code></pre>
-<p>In both cases, nothing is deleted at the previous place, and nothing expires there any more. Keep the recovery key as long as you may need those backups, and delete them there yourself once you do not. The command says which key that is and what else is left to do, such as deleting the access key at your provider. To come back to the place, run the setup again. A script has to give <code>--yes</code>.</p>
+<p>In both cases, nothing is deleted at the previous place, and nothing expires there any more. Keep the recovery key as long as you may need those backups, and delete them there yourself once you do not. The command says which key that is and what else is left to do, such as deleting the access key at your provider. To come back to the place, run the setup again. A script has to give <code>--yes</code> to <code>backup forget-remote</code>.</p>
 <h2 id="if-somebody-takes-the-server-over">If somebody takes the server over <a class="anchor" href="#if-somebody-takes-the-server-over" aria-label="Link to: If somebody takes the server over">#</a></h2>
 <p>Whoever is root on your server has the keys to the remote place too. Then only the storage itself can protect the backups. Do one of these, best together:</p>
 <p><strong>Versioning with object lock (recommended, S3 only).</strong> Turn on versioning for the bucket, and object lock with a default retention of, for example, 30 days. A deleted or overwritten object then stays as an older version, which nobody can remove before its time, not even with your access key. The panel works as usual. Add a lifecycle rule that deletes non-current versions after the same time, or the bucket grows for ever. To use the backups after an attack, copy the bucket as it was before that into a new one, for example with <code>rclone copy --s3-version-at &quot;2026-12-20&quot; ...</code>, and recover from there.</p>
@@ -354,7 +363,7 @@ sudo simple-panel backup run
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

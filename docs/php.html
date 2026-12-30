@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>PHP · simple-panel</title>
+<title>PHP · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/php.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/php.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/php.html">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,13 +15,20 @@
 <a class="skip-link" href="#main">Skip to the content</a>
 <header>
   <div class="bar">
-    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
     <nav class="menu" id="main-menu" aria-label="Main menu" popover>
       <a href="../index.html">Home</a>
       <a href="../docs/demo/index.html">Demo</a>
       <a href="../docs/index.html" aria-current="true">Documentation</a>
     </nav>
     <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Language: </span>English</summary>
+        <ul>
+          <li><a href="../docs/pl/php.html" hreflang="pl" lang="pl">Polski</a></li>
+          
+        </ul>
+      </details>
       <a href="https://github.com/robsonek/simple-panel">Source code</a>
       <a class="bar-button" href="../docs/installation.html">Install</a>
       <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
@@ -36,9 +46,10 @@
 <li>Open the site and go to <strong>Settings</strong>. Choose the version under <strong>PHP version</strong>, and then <strong>Save and apply</strong>. The next page says that PHP of the site restarts, and needs no code.</li>
 <li>Look at the site. If it does not work, choose the previous version again.</li>
 </ol>
-<p>The page <strong>PHP</strong> and the tab <strong>PHP</strong> of a site say until when a version gets security fixes. Take the newest one that your application supports. The panel warns about a site whose version gets none any more.</p>
+<p>The page <strong>PHP</strong> and the tab <strong>PHP</strong> of a site say until when PHP itself supports a version, as <a href="https://www.php.net/supported-versions.php">php.net</a> does. After that it is at its <strong>End of life</strong>. Take the newest version that your application supports. The panel warns about a site whose version is at its end of life.</p>
+<p>The packages of such a version can still be new: their maintainer, <a href="https://packages.sury.org/php/">packages.sury.org</a>, carries security fixes over to them from newer versions, but promises nothing. The page <strong>PHP</strong> says from which day the package of each version is, if that is known. That is the day on which it was built, and a new day does not have to mean a new fix. So take a newer version as soon as your site allows it, and do not hurry because of the date alone.</p>
 <p>Cron jobs, programs and SSH sessions use the version of the site, too.</p>
-<p><strong>Remove</strong> takes a version off the server. The button is only there if no site uses the version. <strong>Not supported any more</strong> and <strong>Support ends soon</strong> stand beside versions that get no security fixes any more, or for less than three months, and older ones that nobody uses are folded at the end of <strong>Available</strong>.</p>
+<p><strong>Remove</strong> takes a version off the server. The button is only there if no site uses the version. Beside a version, &quot;End of life&quot; and a day says that PHP itself no longer supports it, and <strong>Support ends soon</strong> that it does so for less than three months. Versions at their end of life that nobody uses are folded at the end of <strong>Available</strong>.</p>
 <p>What has to be done is at the top of the page: <strong>Repair</strong> if packages of a version are missing or half installed, and <strong>Install</strong> if a site is set to a version that the server does not have, for example because somebody has removed it there. PHP of such a site cannot start without it.</p>
 <h2 id="limits-of-a-site">Limits of a site <a class="anchor" href="#limits-of-a-site" aria-label="Link to: Limits of a site">#</a></h2>
 <p>The tab <strong>PHP</strong> of a site has these limits:</p>
@@ -92,9 +103,9 @@
 </ul>
 <p><strong>On the server</strong>, at the top of the tab, says whether this is what counts. If several things are so at once, the worst comes first:</p>
 <ul>
-<li><strong>In force:</strong> PHP of the site runs with what is saved.</li>
-<li><strong>Not yet:</strong> the job that brings a change to the server has not ended. If the server still has other values until then, the tab names them.</li>
-<li><strong>Others are in force:</strong> the server has another version or other limits, and the tab names them. This happens after a restore on the server, for example. The overview of the site applies the settings of the panel again.</li>
+<li><strong>Settings in force:</strong> PHP of the site runs with what is saved.</li>
+<li><strong>Settings not in force yet:</strong> the job that brings a change to the server has not ended. If the server still has other values until then, the tab names them.</li>
+<li><strong>Other settings in force:</strong> the server has another version or other limits, and the tab names them. This happens after a restore on the server, for example. The overview of the site applies the settings of the panel again.</li>
 <li><strong>Does not run:</strong> the site shows only errors. The page <strong>Server</strong> can start its PHP.</li>
 <li><strong>Not certain:</strong> the last job has failed, somebody has changed something of the site on the server, or the site needs you. The overview says what.</li>
 </ul>
@@ -114,7 +125,6 @@
 <p>The panel has no mail server. Have each site send its mails over SMTP, with the mail server of your mail provider: WordPress needs a plugin for that, and Laravel the settings <code>MAIL_...</code> in its file <code>.env</code>.</p>
 <p>The function <code>mail()</code> of PHP, which many applications use if nothing else is set, needs a program on the server. In a site it fails at once if there is none, or if you have installed Postfix or another mail server that takes mails only from programs with more rights than a site can have. The <a href="logs.html">log of PHP</a> then has &quot;mail() has sent nothing&quot; with the reason, also if a cron job, a <a href="programs.html">program</a> or an SSH session has called it. A program that sends over SMTP by itself, such as <code>msmtp-mta</code>, works.</p>
 <ul>
-<li><strong><code>mail()</code> has kept processes of PHP busy before the update to version 0.5:</strong> restart the PHP of the site once, on the page <strong>Server</strong> under <strong>Services</strong>. That ends what still waits there. A program of the site that runs already needs a restart too. For a cron job that still runs, choose <strong>Stop</strong>: it would wait without end, and its next starts are left out meanwhile. An SSH session waits until somebody closes it.</li>
 <li><strong>An application starts <code>/usr/sbin/sendmail</code> itself,</strong> such as Laravel with <code>MAIL_MAILER=sendmail</code>: it can wait for Postfix without end. Use SMTP there as well.</li>
 <li><strong><code>mail()</code> still waits for Postfix, although you have set no <code>sendmail_path</code>:</strong> below a line with a backslash, a <code>$</code> or a text that goes on in the next line, the panel takes each mention of <code>sendmail_path</code> in the same file for a choice of yours, even the comment <code>;sendmail_path =</code> that <code>php.ini</code> comes with, and leaves <code>mail()</code> as it was. Move such a line of yours from <code>php.ini</code> into a file of its own in the directory <code>conf.d</code> beside it, such as <code>98-own.ini</code>, both below <code>/etc/php/VERSION/fpm</code> and <code>/etc/php/VERSION/cli</code>.</li>
 <li><strong>A static site or a reverse proxy has no PHP of its own.</strong> If one of its cron jobs or SSH sessions runs <code>php</code> nevertheless, <code>mail()</code> can wait for Postfix without end there.</li>
@@ -122,7 +132,13 @@
 <p>To have <code>mail()</code> start another program for all sites with this version of PHP, set <code>sendmail_path</code> yourself, for example in these two files for PHP 8.4. The first one is for websites, the second one for cron jobs, programs and SSH:</p>
 <pre><code class="language-sh">echo 'sendmail_path = &quot;/usr/bin/msmtp -t&quot;' | sudo tee /etc/php/8.4/fpm/conf.d/99-mail.ini /etc/php/8.4/cli/conf.d/99-mail.ini
 </code></pre>
-<p>The panel leaves these files alone and takes them up within six hours. Until then, the page of a site can say that files of it are still those of an earlier version. For a site that needs it now, choose <strong>Apply the settings again</strong> there. A site can start other versions of PHP on the command line than its own. So as soon as one version has another program there, in <code>/etc/php/VERSION/cli</code>, or in <code>cgi</code> or <code>phpdbg</code> beside it if you have installed that, the panel leaves <code>mail()</code> on the command line alone for all versions, and with Postfix it waits without end where nothing is set. Write the file for each version then. A path to <code>/usr/sbin/sendmail</code> with other options than <code>-t</code> and <code>-i</code> counts as another program too, and with Postfix it waits without end. A <code>sendmail_path</code> in a file that you give to PHP with <code>-c</code> or <code>PHPRC</code> does not count: write <code>php -d sendmail_path=&quot;...&quot;</code> in its place. Do the same with a PHP that is not from the packages, such as one in <code>/usr/local</code>: the panel does not know its settings.</p>
+<p>The panel leaves these files alone and takes them up within six hours. Until then, the page of a site can say that files of it are still those of an earlier version. For a site that needs it now, choose <strong>Apply the settings again</strong> there.</p>
+<ul>
+<li><strong>On the command line, one version decides for all,</strong> because a site can start other versions of PHP there than its own. As soon as one has another program in <code>/etc/php/VERSION/cli</code>, or in <code>cgi</code> or <code>phpdbg</code> beside it if you have installed that, the panel leaves <code>mail()</code> on the command line alone for all versions. Where nothing is set, it then waits for Postfix without end. So write the second file for each version.</li>
+<li><strong>Other options than <code>-t</code> and <code>-i</code> behind <code>/usr/sbin/sendmail</code> count as another program too,</strong> and with Postfix it waits without end.</li>
+<li><strong>A file that you give to PHP with <code>-c</code> or <code>PHPRC</code> does not decide:</strong> a <code>sendmail_path</code> in it does not count. Write <code>php -d sendmail_path=&quot;...&quot;</code> in its place.</li>
+<li><strong>A PHP that is not from the packages,</strong> such as one in <code>/usr/local</code>, needs the same <code>-d</code>, because the panel does not know its settings.</li>
+</ul>
 <h2 id="if-php-cannot-be-updated">If PHP cannot be updated <a class="anchor" href="#if-php-cannot-be-updated" aria-label="Link to: If PHP cannot be updated">#</a></h2>
 <p>PHP comes from <a href="https://packages.sury.org/php/">packages.sury.org</a>. If that cannot be reached, the page <strong>Server</strong> says so, and what is installed goes on working. Wait for some days first. If it ever stops for good, see <a href="php-without-sury.html">PHP without Sury</a>.</p>
 </main>
@@ -176,7 +192,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

@@ -1,0 +1,176 @@
+<!DOCTYPE html><html lang="pl"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Miejsce na dysku · SimplePanel, demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Jasny motyw" data-dark-theme="Ciemny motyw" data-copied="Skopiowano" data-not-copied="Nie udało się skopiować, zaznacz tekst" data-gate-changed="Ta strona już się nie odświeża, bo serwer nie przyjął hasła, o które pyta przed wejściem do panelu. To hasło jest nowe albo zostało zmienione. Załaduj stronę ponownie i wpisz aktualne." data-signed-out="Ta strona już się nie odświeża, bo nastąpiło wylogowanie. Dzieje się tak godzinę po otwarciu ostatniej strony. Załaduj stronę ponownie, aby się zalogować." data-log-idle="Zatrzymano, bo od pół godziny nikt nie korzystał z tej strony." data-log-paused="Wstrzymano na czas czytania. Log ruszy dalej, gdy wrócisz na koniec tekstu." data-log-signed-out="Zatrzymano, bo nastąpiło wylogowanie. Dzieje się tak godzinę po otwarciu ostatniej strony, a ten log się do tego nie liczy. Załaduj stronę ponownie, aby się zalogować." data-log-failed="Zatrzymano, bo nie udało się załadować logu." data-passkey-not-made="Klucz dostępu nie powstał: tworzenie zostało anulowane albo trwało za długo. Możesz spróbować ponownie. Jeśli przeglądarka ostrzega przed certyfikatem tej strony, klucze dostępu nie zadziałają, dopóki nie zostanie to naprawione." data-passkey-not-used="Nie użyto klucza dostępu: zostało to anulowane, trwało za długo albo nie ma tu klucza dla tego adresu. Spróbuj jeszcze raz albo użyj kodu. Jeśli przeglądarka ostrzega przed certyfikatem tej strony, klucze dostępu nie zadziałają, dopóki nie zostanie to naprawione." data-passkey-twice="To urządzenie lub ten menedżer haseł ma już klucz dostępu do Twojego konta." data-passkey-late="Ta strona jest otwarta zbyt długo. Wróć na stronę Konto i dodaj tam klucz dostępu jeszcze raz. Potrzebny będzie nowy kod." data-passkey-failed="Przeglądarka nie mogła tego zrobić. Jej komunikat: %s" data-no-answer="Panel nie odpowiedział. Spróbuj ponownie za chwilę albo użyj kodu." data-nothing-to-sign="Panel nie może teraz poprosić o klucz dostępu. Spróbuj ponownie za chwilę albo użyj kodu." data-changed="W międzyczasie coś się zmieniło, więc nic nie zrobiono." data-load-page-again="Załaduj tę stronę ponownie. Wpisane tu dane wtedy znikną, więc najpierw je skopiuj." data-sign-in-again="Nastąpiło wylogowanie. Zaloguj się ponownie w innej karcie i użyj tego przycisku jeszcze raz. Wpisane tu dane zostaną." data-months="sty lut mar kwi maj cze lip sie wrz paź lis gru" data-time="%d %m %y, %c UTC"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>SimplePanel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Menu główne">
+      <a href="index.html">Pulpit</a>
+      <a href="sites.html">Witryny</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Zapora</a>
+      <a href="backups.html">Kopie zapasowe</a>
+      <a aria-current="page" href="server.html">Serwer</a>
+      <a href="jobs.html">Operacje</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../server.html#what-takes-space-on-the-disk" rel="noopener" target="_blank">Pomoc<span class="visually-hidden"> do tej strony, w nowej karcie</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Zalogowane konto: </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Konto</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Inny motyw</button>
+          <form method="get" action="../../../index.html"><button>Wyloguj się</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+<p class="back"><a href="server.html">Serwer</a></p>
+<h1>Miejsce na dysku</h1>
+
+<section class="card form-card mb-3" aria-labelledby="disk-0">
+  <div class="card-body">
+    <h2 id="disk-0">Dysk /</h2>
+    <div class="mb-3">
+      <p class="mb-0">Zajęte <strong>61,0 z 157,0 GB</strong>, wolne 88,0 GB</p>
+      
+      
+    </div>
+    <ul class="rows">
+      <li>
+  <div class="row-line">
+    <span><a href="sites-6.html">wiki.example.com</a></span>
+    <div class="fact">
+      <strong>10,7 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">pliki 10,4 GB, logi 228,0 MB, bazy danych 116,0 MB</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">policzone <time datetime="2026-12-21T07:46:30Z">21 gru 2026, 07:46 UTC</time></span>
+      
+    </div>
+  </div>
+</li><li>
+  <div class="row-line">
+    <span><a href="sites-5.html">shop.example.com</a></span>
+    <div class="fact">
+      <strong>7,8 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">pliki 6,9 GB, bazy danych 765,0 MB, logi 190,0 MB</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">policzone <time datetime="2026-12-21T07:45:30Z">21 gru 2026, 07:45 UTC</time></span>
+      
+    </div>
+  </div>
+</li><li>
+  <div class="row-line">
+    <span><a href="sites-3.html">blog.example.com</a></span>
+    <div class="fact">
+      <strong>2,5 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">pliki 2,2 GB, bazy danych 224,6 MB, logi 114,0 MB</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">policzone <time datetime="2026-12-21T07:43:30Z">21 gru 2026, 07:43 UTC</time></span>
+      
+    </div>
+  </div>
+</li><li>
+  <div class="row-line">
+    <span><a href="sites-4.html">autumn.example.com</a></span>
+    <div class="fact">
+      <strong>1,1 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">pliki 1,0 GB, logi 76,0 MB, bazy danych 3,4 MB</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">policzone <time datetime="2026-12-21T07:42:30Z">21 gru 2026, 07:42 UTC</time></span>
+      
+    </div>
+  </div>
+</li><li>
+  <div class="row-line">
+    <span><a href="sites-1.html">example.com</a></span>
+    <div class="fact">
+      <strong>236,0 MB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">logi 152,0 MB, pliki 84,0 MB</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">policzone <time datetime="2026-12-21T07:44:30Z">21 gru 2026, 07:44 UTC</time></span>
+      
+    </div>
+  </div>
+</li><li>
+  <div class="row-line">
+    <span><a href="sites-7.html">app.example.com</a></span>
+    <div class="fact">
+      <strong>122,0 MB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">pliki 84,0 MB, logi 38,0 MB</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">policzone <time datetime="2026-12-21T07:41:30Z">21 gru 2026, 07:41 UTC</time></span>
+      
+    </div>
+  </div>
+</li>
+      <li>
+  <div class="row-line">
+    <span><a href="backups.html">Kopie zapasowe na tym serwerze</a></span>
+    <div class="fact">
+      <strong>23,0 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">policzone <time datetime="2026-12-21T07:41:30Z">21 gru 2026, 07:41 UTC</time></span>
+      
+    </div>
+  </div>
+</li><li>
+  <div class="row-line">
+    <span>MariaDB (sama)</span>
+    <div class="fact">
+      <strong>310,0 MB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">bez baz danych witryn</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">policzone <time datetime="2026-12-21T07:41:30Z">21 gru 2026, 07:41 UTC</time></span>
+      
+    </div>
+  </div>
+</li>
+      <li>
+        <div class="row-line">
+          <span>Wszystko inne</span>
+          <div class="fact"><strong>15,2 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">system, jego programy, logi i pliki tymczasowe</span></div>
+        </div>
+      </li>
+    </ul>
+  </div>
+</section>
+<section class="card form-card" aria-labelledby="room-title">
+  <div class="card-body">
+    <h2 id="room-title">Jak zwolnić miejsce</h2>
+    <ul class="rows">
+      <li>
+        <details class="fold">
+          <summary>Pliki witryny</summary>
+          <p class="mb-2">Zaloguj się przez SSH jako użytkownik witryny i wykonaj poniższe polecenie. Najwięcej zajmują zwykle stare wydania, pamięć podręczna i logi w katalogu witryny.</p>
+          <code class="cron-command" id="command-largest">du -h --max-depth=3 . | sort -h | tail -n 20 | cat -v</code>
+          <button type="button" class="btn btn-sm" data-copy="command-largest" data-js="" hidden="" aria-describedby="command-largest">Kopiuj polecenie</button>
+        </details>
+      </li>
+      <li>
+        <details class="fold">
+          <summary>Bazy danych</summary>
+          <p class="mb-0">Usuń stare wiersze, na przykład z logów albo sesji. MariaDB zwalnia miejsce dopiero po <code>OPTIMIZE TABLE</code>, a to polecenie w trakcie działania potrzebuje miejsca na kopię tabeli.</p>
+        </details>
+      </li>
+      <li>
+        <details class="fold">
+          <summary>Kopie zapasowe na tym serwerze</summary>
+          <p class="mb-0">Na stronie <a href="backups.html">Kopie zapasowe</a> jest polecenie, które skraca czas ich przechowywania. To od razu zwalnia miejsce, a usuniętych wtedy kopii nie da się odzyskać.</p>
+        </details>
+      </li>
+      <li>
+        <details class="fold">
+          <summary>Witryna, której nikt nie potrzebuje</summary>
+          <p class="mb-0">Usuń ją na jej zakładce Ustawienia. Jej kopie zapasowe, jeśli jakieś są, zostają jeszcze przez pewien czas.</p>
+        </details>
+      </li>
+    </ul>
+  </div>
+</section>
+</main>
+<footer class="site-footer">
+  <div class="container-xl">
+    <span>© 2026 SimplePanel</span>
+    <a href="../index.html">Dokumentacja</a>
+    <a href="https://github.com/robsonek/simple-panel/issues" rel="noopener noreferrer" target="_blank">Zgłoś problem<span class="visually-hidden"> w nowej karcie</span></a>
+    <a href="https://robsonek.github.io/simple-panel/" rel="noopener noreferrer" target="_blank">Strona projektu<span class="visually-hidden"> w nowej karcie</span></a>
+    
+  </div>
+</footer>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>To tylko demo, więc nic się nie dzieje. <a href="../installation.html">Zainstaluj panel</a></p><button type="button" class="btn btn-sm">Zamknij</button></div></div>
+</body></html>

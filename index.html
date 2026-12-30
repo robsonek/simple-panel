@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="description" content="A hosting control panel for Debian 13: isolated PHP sites, nginx, MariaDB, Let's Encrypt and backups, installed with one command.">
-<title>simple-panel, a hosting control panel for Debian 13</title>
+<title>SimplePanel, a hosting control panel for Debian 13</title>
 <link rel="icon" href="docs/icon.svg">
 <link rel="stylesheet" href="docs/style.css">
 </head>
@@ -13,13 +13,20 @@
 <a class="skip-link" href="#main">Skip to the content</a>
 <header>
   <div class="bar">
-    <a class="brand" href="index.html"><img src="docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <a class="brand" href="index.html"><img src="docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
     <nav class="menu" id="main-menu" aria-label="Main menu" popover>
       <a href="index.html" aria-current="page">Home</a>
       <a href="docs/demo/index.html">Demo</a>
       <a href="docs/index.html">Documentation</a>
     </nav>
     <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Language: </span>English</summary>
+        <ul>
+          <li><a href="docs/pl/index.html" hreflang="pl" lang="pl">Polski</a></li>
+          
+        </ul>
+      </details>
       <a href="https://github.com/robsonek/simple-panel">Source code</a>
       <a class="bar-button" href="docs/installation.html">Install</a>
       <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
@@ -30,7 +37,7 @@
 <section class="intro">
   <div>
     <h1>Your own server for websites, managed in the browser</h1>
-    <p>simple-panel turns a clean Debian 13 into a server for WordPress, Laravel and other PHP projects, static sites and reverse proxies. Each site is isolated from the others.</p>
+    <p>SimplePanel turns a clean Debian 13 into a server for WordPress, Laravel and other PHP projects, static sites and reverse proxies. Each site is isolated from the others.</p>
     <p><a class="button" href="docs/demo/index.html">Open the demo</a></p>
   </div>
   <div class="install">
@@ -62,7 +69,7 @@
 
 <h2>Made for the open internet</h2>
 <dl class="rows">
-  <div><dt>Three locks</dt><dd><p>A random password that nginx asks for, your own password, and a code from an authenticator app. What destroys something or gives lasting access asks for a new code.</p></dd></div>
+  <div><dt>Signing in</dt><dd><p>With your password and a code from an authenticator app, or with a passkey. If you like, nginx asks for another password before anybody sees the sign-in, or lets only your addresses reach it. What destroys something or gives lasting access asks for a new code.</p></dd></div>
   <div><dt>Two processes</dt><dd><p>The one that answers the browser has no rights on the server. It can only ask a second one for operations from a fixed list, and "run this command" is not on it.</p></dd></div>
   <div><dt>Packages that you can check</dt><dd><p>GitHub builds every version from the public code, and the maintainer signs it only if his own build is the same, byte for byte. <a href="docs/installation.html#where-a-package-comes-from">You can check that yourself</a>.</p></dd></div>
   <div><dt>Still young</dt><dd><p>Many reviews and tests on real Debian machines have gone into it, but no independent security audit yet. <a href="docs/security.html">Security</a> says what is protected, and what remains.</p></dd></div>
@@ -75,7 +82,7 @@
 </dl>
 </main>
 <footer><div>
-  <p>simple-panel 0.6.0, free and open source. This address is also its package repository.</p>
+  <p>SimplePanel 0.7.0, free and open source. This address is also its package repository.</p>
   <ul>
     <li><a href="https://github.com/robsonek/simple-panel/releases">What is new</a></li>
     <li><a href="https://github.com/robsonek/simple-panel/issues">Report a problem</a></li>

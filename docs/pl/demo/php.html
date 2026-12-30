@@ -1,0 +1,401 @@
+<!DOCTYPE html><html lang="pl"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>PHP · SimplePanel, demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Jasny motyw" data-dark-theme="Ciemny motyw" data-copied="Skopiowano" data-not-copied="Nie udało się skopiować, zaznacz tekst" data-gate-changed="Ta strona już się nie odświeża, bo serwer nie przyjął hasła, o które pyta przed wejściem do panelu. To hasło jest nowe albo zostało zmienione. Załaduj stronę ponownie i wpisz aktualne." data-signed-out="Ta strona już się nie odświeża, bo nastąpiło wylogowanie. Dzieje się tak godzinę po otwarciu ostatniej strony. Załaduj stronę ponownie, aby się zalogować." data-log-idle="Zatrzymano, bo od pół godziny nikt nie korzystał z tej strony." data-log-paused="Wstrzymano na czas czytania. Log ruszy dalej, gdy wrócisz na koniec tekstu." data-log-signed-out="Zatrzymano, bo nastąpiło wylogowanie. Dzieje się tak godzinę po otwarciu ostatniej strony, a ten log się do tego nie liczy. Załaduj stronę ponownie, aby się zalogować." data-log-failed="Zatrzymano, bo nie udało się załadować logu." data-passkey-not-made="Klucz dostępu nie powstał: tworzenie zostało anulowane albo trwało za długo. Możesz spróbować ponownie. Jeśli przeglądarka ostrzega przed certyfikatem tej strony, klucze dostępu nie zadziałają, dopóki nie zostanie to naprawione." data-passkey-not-used="Nie użyto klucza dostępu: zostało to anulowane, trwało za długo albo nie ma tu klucza dla tego adresu. Spróbuj jeszcze raz albo użyj kodu. Jeśli przeglądarka ostrzega przed certyfikatem tej strony, klucze dostępu nie zadziałają, dopóki nie zostanie to naprawione." data-passkey-twice="To urządzenie lub ten menedżer haseł ma już klucz dostępu do Twojego konta." data-passkey-late="Ta strona jest otwarta zbyt długo. Wróć na stronę Konto i dodaj tam klucz dostępu jeszcze raz. Potrzebny będzie nowy kod." data-passkey-failed="Przeglądarka nie mogła tego zrobić. Jej komunikat: %s" data-no-answer="Panel nie odpowiedział. Spróbuj ponownie za chwilę albo użyj kodu." data-nothing-to-sign="Panel nie może teraz poprosić o klucz dostępu. Spróbuj ponownie za chwilę albo użyj kodu." data-changed="W międzyczasie coś się zmieniło, więc nic nie zrobiono." data-load-page-again="Załaduj tę stronę ponownie. Wpisane tu dane wtedy znikną, więc najpierw je skopiuj." data-sign-in-again="Nastąpiło wylogowanie. Zaloguj się ponownie w innej karcie i użyj tego przycisku jeszcze raz. Wpisane tu dane zostaną." data-months="sty lut mar kwi maj cze lip sie wrz paź lis gru" data-time="%d %m %y, %c UTC"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>SimplePanel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Menu główne">
+      <a href="index.html">Pulpit</a>
+      <a href="sites.html">Witryny</a>
+      <a aria-current="page" href="php.html">PHP</a>
+      <a href="firewall.html">Zapora</a>
+      <a href="backups.html">Kopie zapasowe</a>
+      <a href="server.html">Serwer</a>
+      <a href="jobs.html">Operacje</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../php.html" rel="noopener" target="_blank">Pomoc<span class="visually-hidden"> do tej strony, w nowej karcie</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Zalogowane konto: </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Konto</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Inny motyw</button>
+          <form method="get" action="../../../index.html"><button>Wyloguj się</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+<h1>PHP</h1>
+
+<section class="card form-card mb-3" aria-labelledby="installed-title">
+  <div class="card-body">
+    <h2 id="installed-title">Zainstalowane</h2>
+    <ul class="rows"><li id="php-8.5">
+  <div class="row-line">
+    <span>PHP 8.5</span>
+    <div class="fact">
+      <span>Wsparcie bezpieczeństwa do 31 gru 2029</span><span class="visually-hidden">, </span><span class="dot"></span> <a href="sites-5.html">shop.example.com</a>
+      <div class="quiet">8.5.14, pakiet z 18 gru 2026</div>
+      
+      
+      
+    </div>
+    
+  </div>
+  <details class="fold mt-1" id="extensions-8.5">
+  <summary>13 rozszerzeń, zawsze dołączonych<span class="visually-hidden">: PHP 8.5</span></summary>
+  <h3 class="rows-title">Zainstalowane</h3>
+  
+  
+  <p class="mb-2"><strong>Zawsze dołączone</strong> do każdej wersji, tutaj nie można ich usunąć: bcmath, curl, gd, igbinary, intl, mbstring, mysql, opcache, readline, redis, sqlite3, xml i zip.</p>
+  <h3 class="rows-title mt-4">Można dodać</h3>
+  <ul class="rows mb-3">
+  <li>
+    <div class="row-line">
+      <span>apcu</span>
+      <div class="fact">
+        Trzyma w pamięci serwera dane, których witryna wciąż potrzebuje. Żadna witryna nie widzi danych innej.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Dodaj<span class="visually-hidden">: apcu, PHP 8.5</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>gmp</span>
+      <div class="fact">
+        Liczy na bardzo dużych liczbach całkowitych, na przykład przy szyfrowaniu.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Dodaj<span class="visually-hidden">: gmp, PHP 8.5</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>imagick</span>
+      <div class="fact">
+        Edytuje obrazy za pomocą ImageMagick. WordPress je zaleca, ale to samo robi przez GD, które jest zawsze dołączone. Luki w jego zabezpieczeniach są znajdowane raz po raz, więc uważaj, jeśli witryna przyjmuje pliki od odwiedzających.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Dodaj<span class="visually-hidden">: imagick, PHP 8.5</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>ldap</span>
+      <div class="fact">
+        Odpytuje katalog użytkowników, taki jak Active Directory albo OpenLDAP.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Dodaj<span class="visually-hidden">: ldap, PHP 8.5</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>mongodb</span>
+      <div class="fact">
+        Łączy się z serwerem MongoDB, którego panel nie instaluje.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Dodaj<span class="visually-hidden">: mongodb, PHP 8.5</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>pgsql</span>
+      <div class="fact">
+        Łączy się z serwerem PostgreSQL, także przez PDO. Panel go nie instaluje.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Dodaj<span class="visually-hidden">: pgsql, PHP 8.5</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>soap</span>
+      <div class="fact">
+        Łączy się z usługami sieciowymi, które używają SOAP, na przykład niektórych sklepów, kurierów i urzędów.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Dodaj<span class="visually-hidden">: soap, PHP 8.5</span></button>
+      </form>
+    </div>
+  </li>
+  </ul>
+  <p class="mb-0">Wszystkie inne można zainstalować tylko na serwerze. <a href="../php.html#extensions">Jak to zrobić</a></p>
+</details>
+</li><li id="php-8.4">
+  <div class="row-line">
+    <span>PHP 8.4</span>
+    <div class="fact">
+      <span>Wsparcie bezpieczeństwa do 31 gru 2028</span><span class="visually-hidden">, </span><span class="dot"></span> <a href="sites-4.html">autumn.example.com</a>, <a href="sites-3.html">blog.example.com</a>, <a href="sites-6.html">wiki.example.com</a>
+      <div class="quiet">8.4.15, pakiet z 20 lis 2026</div>
+      
+      
+      
+    </div>
+    
+  </div>
+  <details class="fold mt-1" id="extensions-8.4">
+  <summary>14 rozszerzeń: imagick i 13 zawsze dołączonych<span class="visually-hidden">: PHP 8.4</span></summary>
+  <h3 class="rows-title">Zainstalowane</h3>
+  <ul class="rows mb-3">
+  <li>
+    <div class="row-line">
+      <span>imagick <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Zainstalowane</span></span>
+      <div class="fact">
+        Edytuje obrazy za pomocą ImageMagick. WordPress je zaleca, ale to samo robi przez GD, które jest zawsze dołączone. Luki w jego zabezpieczeniach są znajdowane raz po raz, więc uważaj, jeśli witryna przyjmuje pliki od odwiedzających.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Usuń<span class="visually-hidden">: imagick, PHP 8.4</span></button>
+      </form>
+    </div>
+  </li>
+  </ul>
+  
+  <p class="mb-2"><strong>Zawsze dołączone</strong> do każdej wersji, tutaj nie można ich usunąć: bcmath, curl, gd, igbinary, intl, mbstring, mysql, opcache, readline, redis, sqlite3, xml i zip.</p>
+  <h3 class="rows-title mt-4">Można dodać</h3>
+  <ul class="rows mb-3">
+  <li>
+    <div class="row-line">
+      <span>apcu</span>
+      <div class="fact">
+        Trzyma w pamięci serwera dane, których witryna wciąż potrzebuje. Żadna witryna nie widzi danych innej.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Dodaj<span class="visually-hidden">: apcu, PHP 8.4</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>gmp</span>
+      <div class="fact">
+        Liczy na bardzo dużych liczbach całkowitych, na przykład przy szyfrowaniu.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Dodaj<span class="visually-hidden">: gmp, PHP 8.4</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>ldap</span>
+      <div class="fact">
+        Odpytuje katalog użytkowników, taki jak Active Directory albo OpenLDAP.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Dodaj<span class="visually-hidden">: ldap, PHP 8.4</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>mongodb</span>
+      <div class="fact">
+        Łączy się z serwerem MongoDB, którego panel nie instaluje.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Dodaj<span class="visually-hidden">: mongodb, PHP 8.4</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>pgsql</span>
+      <div class="fact">
+        Łączy się z serwerem PostgreSQL, także przez PDO. Panel go nie instaluje.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Dodaj<span class="visually-hidden">: pgsql, PHP 8.4</span></button>
+      </form>
+    </div>
+  </li>
+  <li>
+    <div class="row-line">
+      <span>soap</span>
+      <div class="fact">
+        Łączy się z usługami sieciowymi, które używają SOAP, na przykład niektórych sklepów, kurierów i urzędów.
+        
+      </div>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-sm">Dodaj<span class="visually-hidden">: soap, PHP 8.4</span></button>
+      </form>
+    </div>
+  </li>
+  </ul>
+  <p class="mb-0">Wszystkie inne można zainstalować tylko na serwerze. <a href="../php.html#extensions">Jak to zrobić</a></p>
+</details>
+</li></ul>
+  </div>
+</section>
+<section class="card form-card" aria-labelledby="available-title">
+  <div class="card-body">
+    <h2 id="available-title">Dostępne</h2>
+    <p>Nowa wersja nie ma na początku rozszerzeń, które zostały dodane do innej.</p>
+    <ul class="rows">
+      <li id="php-8.6">
+  <div class="row-line">
+    <span>PHP 8.6</span>
+    <div class="fact">
+      <span>Wsparcie bezpieczeństwa do 31 gru 2030</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">Brak witryn</span>
+      <div class="quiet">8.6.1, pakiet z 18 gru 2026</div>
+      
+      
+      
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn btn-sm">Zainstaluj<span class="visually-hidden">: PHP 8.6</span></button></form>
+  </div>
+  
+</li><li id="php-8.3">
+  <div class="row-line">
+    <span>PHP 8.3</span>
+    <div class="fact">
+      <span>Wsparcie bezpieczeństwa do 31 gru 2027</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">Brak witryn</span>
+      <div class="quiet">8.3.38, pakiet z 18 gru 2026</div>
+      
+      
+      
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn btn-sm">Zainstaluj<span class="visually-hidden">: PHP 8.3</span></button></form>
+  </div>
+  
+</li><li id="php-8.2">
+  <div class="row-line">
+    <span>PHP 8.2</span>
+    <div class="fact">
+      <span class="status status-orange"><span class="status-dot" aria-hidden="true"></span>Wkrótce koniec wsparcia</span> <span>Wsparcie bezpieczeństwa do 31 gru 2026</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">Brak witryn</span>
+      <div class="quiet">8.2.37, pakiet z 14 gru 2026</div>
+      
+      
+      
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn btn-sm">Zainstaluj<span class="visually-hidden">: PHP 8.2</span></button></form>
+  </div>
+  
+</li>
+      <li>
+        <details class="fold">
+          <summary>3 wersje po końcu wsparcia (End of life)</summary>
+          <p>Twórcy PHP już ich nie wspierają. Zainstaluj którąś tylko dla witryny, która nie działa z nowszą wersją. Opiekun pakietów wciąż przenosi do nich poprawki bezpieczeństwa z nowszych wersji, ale tego nie obiecuje. Dzień pakietu mówi, kiedy ostatnio go zbudowano.</p>
+          <ul class="rows"><li id="php-8.1">
+  <div class="row-line">
+    <span>PHP 8.1</span>
+    <div class="fact">
+      <span>Koniec wsparcia (End of life) od 31 gru 2025</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">Brak witryn</span>
+      <div class="quiet">8.1.34, pakiet z 15 gru 2026</div>
+      
+      
+      
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn btn-sm">Zainstaluj<span class="visually-hidden">: PHP 8.1</span></button></form>
+  </div>
+  
+</li><li id="php-8.0">
+  <div class="row-line">
+    <span>PHP 8.0</span>
+    <div class="fact">
+      <span>Koniec wsparcia (End of life) od 26 lis 2023</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">Brak witryn</span>
+      <div class="quiet">8.0.30, pakiet z 15 gru 2026</div>
+      
+      
+      
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn btn-sm">Zainstaluj<span class="visually-hidden">: PHP 8.0</span></button></form>
+  </div>
+  
+</li><li id="php-7.4">
+  <div class="row-line">
+    <span>PHP 7.4</span>
+    <div class="fact">
+      <span>Koniec wsparcia (End of life) od 28 lis 2022</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">Brak witryn</span>
+      <div class="quiet">7.4.33, pakiet z 15 gru 2026</div>
+      
+      
+      
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn btn-sm">Zainstaluj<span class="visually-hidden">: PHP 7.4</span></button></form>
+  </div>
+  
+</li></ul>
+        </details>
+      </li>
+    </ul>
+  </div>
+</section>
+</main>
+<footer class="site-footer">
+  <div class="container-xl">
+    <span>© 2026 SimplePanel</span>
+    <a href="../index.html">Dokumentacja</a>
+    <a href="https://github.com/robsonek/simple-panel/issues" rel="noopener noreferrer" target="_blank">Zgłoś problem<span class="visually-hidden"> w nowej karcie</span></a>
+    <a href="https://robsonek.github.io/simple-panel/" rel="noopener noreferrer" target="_blank">Strona projektu<span class="visually-hidden"> w nowej karcie</span></a>
+    
+  </div>
+</footer>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>To tylko demo, więc nic się nie dzieje. <a href="../installation.html">Zainstaluj panel</a></p><button type="button" class="btn btn-sm">Zamknij</button></div></div>
+</body></html>

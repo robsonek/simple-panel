@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Redis · simple-panel</title>
+<title>Redis · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/redis.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/redis.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/redis.html">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,13 +15,20 @@
 <a class="skip-link" href="#main">Skip to the content</a>
 <header>
   <div class="bar">
-    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
     <nav class="menu" id="main-menu" aria-label="Main menu" popover>
       <a href="../index.html">Home</a>
       <a href="../docs/demo/index.html">Demo</a>
       <a href="../docs/index.html" aria-current="true">Documentation</a>
     </nav>
     <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Language: </span>English</summary>
+        <ul>
+          <li><a href="../docs/pl/redis.html" hreflang="pl" lang="pl">Polski</a></li>
+          
+        </ul>
+      </details>
       <a href="https://github.com/robsonek/simple-panel">Source code</a>
       <a class="bar-button" href="../docs/installation.html">Install</a>
       <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
@@ -58,7 +68,7 @@
 <tr>
 <td>When it is full</td>
 <td>old entries make room for new ones</td>
-<td>it takes nothing new, and pages that add a job or use a session show an error</td>
+<td>it takes nothing new, and pages that put a job into a queue or use a session show an error</td>
 </tr>
 <tr>
 <td>If the server crashes</td>
@@ -77,7 +87,7 @@
 <ul>
 <li><strong>&quot;Running&quot;:</strong> all is well, also if a cache is full and removes old entries.</li>
 <li><strong>&quot;Almost full&quot;:</strong> see <a href="redis.html#how-much-memory">How much memory</a>.</li>
-<li><strong>&quot;Takes no new data&quot;:</strong> it is full, or cannot write to the disk. Pages that add a job or use a session show an error until that is solved. The top of the tab says what to do.</li>
+<li><strong>&quot;Takes no new data&quot;:</strong> it is full, or cannot write to the disk. Pages that put a job into a queue or use a session show an error until that is solved. The top of the tab says what to do.</li>
 <li><strong>&quot;Not in order&quot;:</strong> it runs, but the last copy of its data to the disk has failed, see <a href="redis.html#if-something-does-not-work">If something does not work</a>.</li>
 <li><strong>&quot;Other settings&quot;:</strong> it runs, but not with the settings that the panel lists, or the site has changed them itself. The line says how it is on the server.</li>
 <li><strong>&quot;Being changed&quot;, &quot;Being removed&quot; or &quot;Not known&quot;:</strong> a job is still at it, or the site was put back and its settings are not there yet. The page shows once that has ended.</li>
@@ -86,7 +96,7 @@
 <li><strong>&quot;Does not run&quot;, &quot;Not set up&quot; or &quot;Not on the server&quot;:</strong> what the site keeps in it is missing. The top of the tab says what to do.</li>
 <li><strong>&quot;Not removed&quot;:</strong> you have removed it, but that has not worked, so it is still there with its data. The next change on the tab tries that again.</li>
 </ul>
-<p>A Redis under <strong>Only on the server</strong> goes on running, but the panel does not know it, for example because it was installed again. <strong>Take over</strong> brings it into the list with its data.</p>
+<p>A Redis under <strong>Only on the server</strong> goes on running, but the panel does not know it, for example because the panel was installed again. <strong>Take over</strong> brings it into the list with its data.</p>
 <h2 id="updates">Updates <a class="anchor" href="#updates" aria-label="Link to: Updates">#</a></h2>
 <p>Redis comes from <a href="https://packages.redis.io">packages.redis.io</a>, and is updated by itself like everything else, see <a href="server.html#updates">Updates</a>. Each Redis is restarted for that, one after the other. The site does not reach it for about a second, or for longer if it has much data to read, and then it has all of it again.</p>
 <h2 id="backups-and-restores">Backups and restores <a class="anchor" href="#backups-and-restores" aria-label="Link to: Backups and restores">#</a></h2>
@@ -173,7 +183,7 @@ redis-cli -s SOCKET FLUSHALL
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

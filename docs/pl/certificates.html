@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Certyfikaty · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/certificates.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/certificates.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/certificates.html">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../../index.html"><img src="../../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
+    <nav class="menu" id="main-menu" aria-label="Menu główne" popover>
+      <a href="../../index.html">Strona główna</a>
+      <a href="../../docs/pl/demo/index.html">Demo</a>
+      <a href="../../docs/pl/index.html" aria-current="true">Dokumentacja</a>
+    </nav>
+    <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Język: </span>Polski</summary>
+        <ul>
+          <li><a href="../../docs/certificates.html" hreflang="en" lang="en">English</a></li>
+          
+        </ul>
+      </details>
+      <a href="https://github.com/robsonek/simple-panel">Kod źródłowy</a>
+      <a class="bar-button" href="../../docs/pl/installation.html">Zainstaluj</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">Wszystkie strony dokumentacji</a></p>
+<main id="main">
+<p class="about"><a href="../../docs/certificates.html">Przeczytaj tę stronę po angielsku</a></p>
+<h1 id="certificates">Certyfikaty</h1>
+<p>Dzięki certyfikatowi przeglądarki otwierają witrynę przez <code>https</code> bez ostrzeżenia. Panel zamawia go w Let's Encrypt dla każdej nowej witryny i sam go odnawia.</p>
+<h2 id="getting-a-certificate">Skąd wziąć certyfikat <a class="anchor" href="#getting-a-certificate" aria-label="Link do: Skąd wziąć certyfikat">#</a></h2>
+<p>Skieruj DNS wszystkich nazw witryny na serwer i poczekaj. Panel co 15 minut sprawdza, czy prowadzą na ten serwer, i wtedy zamawia certyfikat. <strong>Sprawdź i zamów teraz</strong> na zakładce <strong>Certyfikat</strong> robi to od razu.</p>
+<p>Do tego czasu witryna ma certyfikat, który serwer wystawił sam i przed którym przeglądarki ostrzegają. Tymczasem działa przez <code>http</code>. Gdy zaufany certyfikat obejmie wszystkie nazwy witryny, odwiedzający, którzy wchodzą przez <code>http</code>, są kierowani na <code>https</code>.</p>
+<h2 id="what-the-tab-says">Co mówi zakładka <a class="anchor" href="#what-the-tab-says" aria-label="Link do: Co mówi zakładka">#</a></h2>
+<p>Jeśli pasuje kilka naraz, są tam wszystkie, najgorszy na początku. To samo mówi zakładka Przegląd tej witryny.</p>
+<ul>
+<li><strong>Ważny:</strong> certyfikat obejmuje wszystkie nazwy witryny, a panel nie wie o niczym, co przeszkadzałoby w jego odnowieniu.</li>
+<li><strong>Samopodpisany:</strong> serwer wystawił go sam, więc przeglądarki ostrzegają. Certyfikatu z Let's Encrypt jeszcze nie ma albo tak zostało wybrane.</li>
+<li><strong>Niekompletny:</strong> niektórych nazw witryny nie ma w certyfikacie, więc przeglądarki tam ostrzegają. Zakładka mówi, których.</li>
+<li><strong>Przeglądarki ostrzegają:</strong> dotyczy certyfikatu wgranego przez Ciebie, a powód jest obok, na przykład brakuje certyfikatu jego wystawcy.</li>
+<li><strong>Zamówienie się nie udało</strong> i <strong>Nie dla wszystkich nazw:</strong> co przeszkadza, jest napisane w części <strong>Let's Encrypt</strong>.</li>
+<li><strong>Wkrótce się kończy,</strong> gdy zostało mniej niż 14 dni, i <strong>Wygasł:</strong> swój własny certyfikat wgraj ponownie. Certyfikat z Let's Encrypt powinien był się odnowić dużo wcześniej.</li>
+<li><strong>Jeszcze nieodnowiony:</strong> certyfikat z Let's Encrypt odnawia się około 30 dni przed końcem, a ten się nie odnowił. Panel sam zamawia nowy około 22 dni przed końcem, a jeśli to się nie uda, zakładka o tym mówi. Jeśli nie chcesz czekać, poszukaj powodu na serwerze: <code>sudo tail -n 50 /var/log/letsencrypt/letsencrypt.log</code>.</li>
+<li><strong>Brak:</strong> certyfikatu nie ma albo nie da się go odczytać. Naprawia to <strong>Zastosuj ponownie ustawienia</strong> na zakładce Przegląd, jeśli jest tam ten przycisk.</li>
+<li><strong>Jeszcze nieważny:</strong> certyfikat zacznie obowiązywać dopiero później albo zegar serwera chodzi źle.</li>
+<li><strong>Inny certyfikat:</strong> ktoś ręcznie zmienił plik nginx tej witryny. Panel nie zajmuje się tym certyfikatem.</li>
+<li><strong>Nie wiadomo:</strong> serwer nie odpowiada albo nie ma tej witryny.</li>
+</ul>
+<h2 id="if-no-certificate-comes">Gdy certyfikat się nie pojawia <a class="anchor" href="#if-no-certificate-comes" aria-label="Link do: Gdy certyfikat się nie pojawia">#</a></h2>
+<p>Dopóki brakuje którejś nazwy, zakładka <strong>Certyfikat</strong> wymienia każdą z nich, razem z tym, co przeszkadza i co z tym zrobić. Oto typowe powody:</p>
+<ul>
+<li><strong>Nazwa nie ma rekordu DNS.</strong> Utwórz rekord A z adresem serwera tam, gdzie zarządzasz DNS domeny. Łatwo zapomnieć o nazwie z <code>www</code>.</li>
+<li><strong>Nazwa prowadzi do innego serwera.</strong> Popraw jej rekord A, a także rekord AAAA dla IPv6, jeśli go ma.</li>
+<li><strong>Port 80 jest zamknięty,</strong> w zaporze Twojego dostawcy. Let's Encrypt go potrzebuje.</li>
+<li><strong>Nie potrzebujesz tej nazwy.</strong> Usuń ją z pola <strong>Inne nazwy (opcjonalnie)</strong> na zakładce <strong>Ustawienia</strong>.</li>
+</ul>
+<p>Po nieudanym zamówieniu panel czeka dłużej, zanim sam spróbuje ponownie. Zakładka mówi, do kiedy. Zapisanie innych ustawień witryny też niczego nie zamawia. Jeśli witryna dostanie inne nazwy, panel zamawia od razu.</p>
+<p>Let's Encrypt ma własne limity. Na dwa z nich można czasem trafić: pięć nieudanych sprawdzeń tej samej nazwy w ciągu godziny i pięć certyfikatów dla dokładnie tych samych nazw w ciągu tygodnia. Panel tego nie liczy. <strong>Sprawdź i zamów teraz</strong> za każdym razem pyta Let's Encrypt, a jeśli odmówi, widzisz jego odpowiedź i godzinę, od której przyjmie zamówienie, o ile ją poda. Do tego czasu panel sam nie zamawia niczego dla tych samych nazw.</p>
+<h2 id="another-certificate">Inny certyfikat <a class="anchor" href="#another-certificate" aria-label="Link do: Inny certyfikat">#</a></h2>
+<p>Wybierz <strong>Zmień</strong> obok <strong>Wybrany</strong>, a potem jeden z tych:</p>
+<ul>
+<li><strong>Let's Encrypt:</strong> darmowy, ufają mu wszystkie przeglądarki. Mają go nowe witryny.</li>
+<li><strong>Twój własny certyfikat:</strong> taki, który masz skądinąd. Wybierz <strong>Wgraj</strong> obok <strong>Wgraj własny certyfikat</strong>, wklej go razem z certyfikatami pośrednimi i kluczem prywatnym, wpisz kod i wybierz <strong>Wgraj i używaj</strong>. Nikt oprócz Ciebie go nie odnowi, a panel ostrzega 14 dni przed jego końcem.</li>
+<li><strong>Samopodpisany:</strong> też szyfruje, ale przeglądarki przed nim ostrzegają. Jest do testów.</li>
+</ul>
+<p>Panel nie zamawia certyfikatów wieloznacznych (wildcard), na przykład dla <code>*.example.com</code>. Jeśli taki jest Ci potrzebny, wgraj własny.</p>
+<h2 id="the-kind-of-key">Rodzaj klucza <a class="anchor" href="#the-kind-of-key" aria-label="Link do: Rodzaj klucza">#</a></h2>
+<p>Certyfikaty, które panel zamawia albo wystawia, mają klucz na krzywej eliptycznej P-384, zalecanej przez Let's Encrypt. Krzywa wybrana dla certyfikatu ręcznie w certbocie zostaje bez zmian.</p>
+<h2 id="the-certificate-of-the-panel">Certyfikat panelu <a class="anchor" href="#the-certificate-of-the-panel" aria-label="Link do: Certyfikat panelu">#</a></h2>
+<p>Panel dostaje go tak samo, jeśli ma domenę. Zobacz <a href="access.html#another-domain-or-e-mail-address">Inna domena lub adres e-mail</a>.</p>
+</main>
+<nav id="pages" aria-label="Dokumentacja">
+  <h2>Pierwsze kroki</h2>
+  <ul>
+    <li><a href="index.html">Wprowadzenie</a></li>
+    <li><a href="installation.html">Instalacja</a></li>
+    <li><a href="access.html">Logowanie i dostęp</a></li>
+    </ul>
+  <h2>Witryny</h2>
+  <ul>
+    <li><a href="sites.html">Witryny</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Bazy danych</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html" aria-current="page">Certyfikaty</a>
+      <ul>
+        <li><a href="#getting-a-certificate">Skąd wziąć certyfikat</a></li>
+        <li><a href="#what-the-tab-says">Co mówi zakładka</a></li>
+        <li><a href="#if-no-certificate-comes">Gdy certyfikat się nie pojawia</a></li>
+        <li><a href="#another-certificate">Inny certyfikat</a></li>
+        <li><a href="#the-kind-of-key">Rodzaj klucza</a></li>
+        <li><a href="#the-certificate-of-the-panel">Certyfikat panelu</a></li>
+        </ul></li>
+    <li><a href="ssh.html">SSH i SFTP</a></li>
+    <li><a href="cron.html">Zadania crona</a></li>
+    <li><a href="programs.html">Programy, które działają cały czas</a></li>
+    <li><a href="logs.html">Logi</a></li>
+    </ul>
+  <h2>Krok po kroku</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Wdrożenia</a></li>
+    </ul>
+  <h2>Kopie zapasowe</h2>
+  <ul>
+    <li><a href="backups.html">Kopie zapasowe</a></li>
+    <li><a href="recovery.html">Odzyskiwanie</a></li>
+    </ul>
+  <h2>Serwer</h2>
+  <ul>
+    <li><a href="server.html">Serwer i aktualizacje</a></li>
+    <li><a href="notifications.html">Powiadomienia mailem</a></li>
+    <li><a href="status.html">Stan w wierszu poleceń</a></li>
+    <li><a href="firewall.html">Zapora</a></li>
+    <li><a href="own-settings.html">Własne ustawienia</a></li>
+    <li><a href="security.html">Bezpieczeństwo</a></li>
+    <li><a href="php-without-sury.html">PHP bez Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+</div></footer>
+</body>
+</html>

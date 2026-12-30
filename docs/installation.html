@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Installation · simple-panel</title>
+<title>Installation · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/installation.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/installation.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/installation.html">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,13 +15,20 @@
 <a class="skip-link" href="#main">Skip to the content</a>
 <header>
   <div class="bar">
-    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
     <nav class="menu" id="main-menu" aria-label="Main menu" popover>
       <a href="../index.html">Home</a>
       <a href="../docs/demo/index.html">Demo</a>
       <a href="../docs/index.html" aria-current="true">Documentation</a>
     </nav>
     <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Language: </span>English</summary>
+        <ul>
+          <li><a href="../docs/pl/installation.html" hreflang="pl" lang="pl">Polski</a></li>
+          
+        </ul>
+      </details>
       <a href="https://github.com/robsonek/simple-panel">Source code</a>
       <a class="bar-button" href="../docs/installation.html">Install</a>
       <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
@@ -38,7 +48,7 @@
 <li><strong>Room for the sites,</strong> on the disk with <code>/var/www</code>. If that is another disk, mount it there: the panel does not accept a link in the place of <code>/var/www</code>. If you mount only a directory of a disk there, put that directory into one that only root can enter (<code>chmod 700</code>), because sites could get to each other through its other path.</li>
 <li><strong>A domain for the panel,</strong> if you have one, whose DNS leads to the server. It is only for the panel and can never be a site, so take a name such as <code>panel.example.com</code> and not <code>example.com</code>. Without a domain, the panel answers at the IP address of the server, with a certificate of its own that browsers warn about.</li>
 </ul>
-<p>If your provider has a firewall of its own, open the ports 22, 80, 443 and 8443 there for TCP, and 443 for UDP as well if you want HTTP/3.</p>
+<p>If your provider has a firewall of its own, open the ports 22, 80 and 443 there for TCP, and 443 for UDP as well if you want HTTP/3.</p>
 <h2 id="installing">Installing <a class="anchor" href="#installing" aria-label="Link to: Installing">#</a></h2>
 <p>If you are logged in as root, run this on the server:</p>
 <pre><code class="language-sh">apt update &amp;&amp; apt install -y curl
@@ -49,24 +59,25 @@ curl -fsSL https://robsonek.github.io/simple-panel/install.sh | bash
 curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
 </code></pre>
 <p>The first line installs <code>curl</code>, which a small Debian does not have. If the server says that <code>sudo</code> is not found, become root with <code>su -</code>, and take the commands for root.</p>
-<p>It asks for the domain of the panel, an e-mail address for Let's Encrypt and your public SSH key. Then it installs the web server, PHP, the database, the firewall and everything else.</p>
+<p>The user with whom you start it is the administrator of the server from then on. The setup creates no other one, and names him before it asks anything.</p>
+<p>It asks for the domain of the panel, which you leave empty if you have none, for an e-mail address for Let's Encrypt, and for your public SSH key, unless you can log in with a key already. Then it installs the web server, PHP, the database, the firewall and everything else.</p>
 <p><strong>If it is interrupted, run the last command again.</strong> It goes on and repairs what is missing.</p>
 <p>If the setup refuses the server, the message has every reason, and says what to do about it. Only the package of the panel is on the server then.</p>
 <h2 id="what-to-save-at-the-end">What to save at the end <a class="anchor" href="#what-to-save-at-the-end" aria-label="Link to: What to save at the end">#</a></h2>
 <p>The end of the setup shows these once. Copy all of them into your password manager before you close the window:</p>
 <ul>
-<li>the address of the panel, such as <code>https://panel.example.com:8443/</code>, with the user name and the password that the browser asks for first;</li>
+<li>the address of the panel, such as <code>https://panel.example.com/</code>;</li>
 <li>the link for your account in the panel, which works once, for 30 minutes. If that was too short, <code>sudo simple-panel setup</code> shows a new one;</li>
-<li>the command with which you log in over SSH as the administrator of the server, and an emergency password for the console of your provider. There is none if you have chosen a user who had a password already: that one stays;</li>
+<li>the command with which you log in over SSH as the administrator of the server, and an emergency password for the console of your provider. There is none if this user had a password already: that one stays;</li>
 <li>the recovery key of the backups. Nobody can read a backup without it, not even you. Keep it somewhere else than on the server, because you need it when the server is gone.</li>
 </ul>
 <h2 id="creating-your-account">Creating your account <a class="anchor" href="#creating-your-account" aria-label="Link to: Creating your account">#</a></h2>
 <ol>
 <li>Open the link. If the browser warns about the certificate, look at the certificate in the warning, and compare its SHA-256 fingerprint with the one that the setup has shown. Go on only if they are the same.</li>
-<li>The browser asks for a user name and a password. Enter those that the setup has shown.</li>
 <li>Scan the QR code with an authenticator app, choose a login and a password of at least 12 characters, and enter the code that the app shows.</li>
 <li>Save the ten recovery codes, which are only shown now. They let you in if you lose the app.</li>
 </ol>
+<p>Everybody on the internet can see the sign-in of the panel. If you always come from the same addresses, <a href="access.html#letting-only-some-addresses-in">let only those in</a>. You can also put <a href="access.html#a-password-in-front-of-the-panel">another password in front of it</a>.</p>
 <p><a href="access.html">Signing in and access</a> says how to sign in from then on.</p>
 <h2 id="two-steps-that-make-the-server-safe">Two steps that make the server safe <a class="anchor" href="#two-steps-that-make-the-server-safe" aria-label="Link to: Two steps that make the server safe">#</a></h2>
 <ol>
@@ -74,7 +85,7 @@ curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
 <p>Log in over SSH with your key in a new terminal, with the command that the setup has shown, and run this there:</p>
 <pre><code class="language-sh">sudo simple-panel ssh confirm
 </code></pre>
-<p>From then on, SSH accepts only keys, and root cannot log in. The command refuses to do that unless the session was opened with your key, so that you do not lock yourself out. As long as SSH accepts passwords or root, every page of the panel warns about it.</p>
+<p>From then on, SSH accepts only keys, and root cannot log in unless root is the administrator. The command refuses to do that unless the session was opened with your key, so that you do not lock yourself out.</p>
 <p>Your key is the only way in over SSH then. <a href="access.html#the-keys-of-the-administrator">Add a second one</a> now, for example of another computer.</p>
 </li>
 <li>
@@ -89,7 +100,7 @@ curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
 <p>Options for the setup come after <code>-s --</code>. With <code>--non-interactive</code>, it asks nothing:</p>
 <pre><code class="language-sh">curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash -s -- --non-interactive --domain panel.example.com --email you@example.com --admin-key &quot;ssh-ed25519 AAAA... you@laptop&quot;
 </code></pre>
-<p>As root, leave out <code>sudo</code>. Leave out <code>--domain</code> if the panel has none. <code>--admin-user NAME</code> gives the administrator of the server another name than <code>admin</code>.</p>
+<p>As root, leave out <code>sudo</code>. Leave out <code>--domain</code> if the panel has none, and <code>--admin-key</code> if you can log in with a key already.</p>
 <h2 id="checking-what-you-install">Checking what you install <a class="anchor" href="#checking-what-you-install" aria-label="Link to: Checking what you install">#</a></h2>
 <p>The installer adds the package repository of the panel to the server, and apt checks its signature. This is the fingerprint of the key:</p>
 <pre><code class="language-text">C9A0 4145 FE9E C04E 9A11  335A 3AFD 3454 5C1D 9B93
@@ -98,25 +109,25 @@ curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
 <pre><code class="language-sh">gpg --show-keys --with-fingerprint /usr/share/keyrings/simple-panel-archive-keyring.asc
 </code></pre>
 <h3 id="where-a-package-comes-from">Where a package comes from <a class="anchor" href="#where-a-package-comes-from" aria-label="Link to: Where a package comes from">#</a></h3>
-<p>You do not have to believe that a package was built from the public code. From version 0.3.0 on, GitHub builds every package as well, and attests from which code. The maintainer builds the same on another computer, and signs a version only if both are the same, byte for byte.</p>
-<p>You need git, <a href="https://cli.github.com">the program of GitHub</a>, version 2.102.0 or newer, and an account there, best on your own computer. Run this, with the version and the architecture of your server:</p>
-<pre><code class="language-sh">version=0.3.0 arch=amd64 repo=robsonek/simple-panel
+<p>You do not have to believe that a package was built from the public code. GitHub builds every package as well, and attests from which code. The maintainer builds the same on another computer, and signs a version only if both are the same, byte for byte.</p>
+<p>You need git, <a href="https://cli.github.com">the program of GitHub</a>, version 2.102.0 or newer, and an account there, best on your own computer. Run this, with the version of your server, which <code>simple-panel version</code> says there, in place of <code>VERSION</code>, and with its architecture. The site has the last three versions:</p>
+<pre><code class="language-sh">version=VERSION arch=amd64 repo=robsonek/simple-panel
 package=simple-panel_${version}_$arch.deb
 curl -fsSLO &quot;https://robsonek.github.io/simple-panel/pool/main/s/simple-panel/$package&quot;
 commit=$(git ls-remote &quot;https://github.com/$repo&quot; &quot;refs/tags/v$version&quot; &quot;refs/tags/v$version^{}&quot; | tail -n 1 | cut -f1)
 gh attestation verify &quot;$package&quot; --repo &quot;$repo&quot; --limit 1000 --signer-workflow &quot;$repo/.github/workflows/release.yml&quot; --source-ref &quot;refs/tags/v$version&quot; --source-digest &quot;${commit:?no such tag}&quot; --signer-digest &quot;$commit&quot; --deny-self-hosted-runners &amp;&amp; echo &quot;Built from https://github.com/$repo/tree/$commit&quot;
 </code></pre>
-<p>Better than the file from the site is the one that your server gets: <code>apt-get download simple-panel=0.3.0</code> puts it into the present directory, and apt checks its signature. Copy it to your computer, and leave out the line with <code>curl</code>.</p>
+<p>Better than the file from the site is the one that your server gets: <code>apt-get download simple-panel=VERSION</code> puts it into the present directory, and apt checks its signature. Copy it to your computer, and leave out the line with <code>curl</code>.</p>
 <ul>
 <li>It proves that this file was built on a computer of GitHub, by the file <code>.github/workflows/release.yml</code> of the commit that is shown, from this commit. Everybody can read both there.</li>
 <li>It does not prove that the code is good, or that the maintainer has set the tag and not somebody who got into the account. For that there is the signature, which apt checks. It says nothing about <code>install.sh</code>, and you have to trust GitHub.</li>
 </ul>
 <p>Do not leave out any of the options: without them, whatever anybody with access to the repository has had attested counts as well.</p>
 <p>You can also build the package yourself, and do without that trust. With Go, git, make and bash on Linux or macOS, this gives the same files. The last line compares one with the package from above, and says nothing if they are the same:</p>
-<pre><code class="language-sh">git clone --branch v0.3.0 https://github.com/robsonek/simple-panel
+<pre><code class="language-sh">git clone --branch &quot;v$version&quot; https://github.com/robsonek/simple-panel
 cd simple-panel
-scripts/build-packages.sh v0.3.0
-cmp dist/simple-panel_0.3.0_amd64.deb ../simple-panel_0.3.0_amd64.deb
+scripts/build-packages.sh &quot;v$version&quot;
+cmp &quot;dist/$package&quot; &quot;../$package&quot;
 </code></pre>
 <h2 id="running-the-setup-again">Running the setup again <a class="anchor" href="#running-the-setup-again" aria-label="Link to: Running the setup again">#</a></h2>
 <p>You can run <code>sudo simple-panel setup</code> at any time. It checks the whole server, repairs what is broken, and leaves what you have changed on purpose, which it names at its end. It is the first thing to try if something on the server is damaged.</p>
@@ -174,7 +185,7 @@ cmp dist/simple-panel_0.3.0_amd64.deb ../simple-panel_0.3.0_amd64.deb
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

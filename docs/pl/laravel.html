@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Laravel · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/laravel.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/laravel.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/laravel.html">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../../index.html"><img src="../../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
+    <nav class="menu" id="main-menu" aria-label="Menu główne" popover>
+      <a href="../../index.html">Strona główna</a>
+      <a href="../../docs/pl/demo/index.html">Demo</a>
+      <a href="../../docs/pl/index.html" aria-current="true">Dokumentacja</a>
+    </nav>
+    <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Język: </span>Polski</summary>
+        <ul>
+          <li><a href="../../docs/laravel.html" hreflang="en" lang="en">English</a></li>
+          
+        </ul>
+      </details>
+      <a href="https://github.com/robsonek/simple-panel">Kod źródłowy</a>
+      <a class="bar-button" href="../../docs/pl/installation.html">Zainstaluj</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">Wszystkie strony dokumentacji</a></p>
+<main id="main">
+<p class="about"><a href="../../docs/laravel.html">Przeczytaj tę stronę po angielsku</a></p>
+<h1 id="laravel">Laravel</h1>
+<p>Panel przygotowuje witrynę dla Laravela, ale go nie instaluje. Oto kroki od pustej witryny do działającej. Zamiast <code>example.com</code> wpisz swoją domenę.</p>
+<p>To krótsza droga: zmieniasz projekt bezpośrednio na serwerze. Do projektu, nad którym pracujesz, użyj <a href="deployment.html">wdrożeń</a>: jedno polecenie na Twoim komputerze przenosi wtedy nową wersję na serwer, bez przerwy dla odwiedzających, a drugie cofa zmianę. Jeśli chcesz tak od początku, zrób tutaj kroki 1 i 2, utwórz bazę danych z kroku 6, przejdź na tamtą stronę i wróć tu do kroków 7 i 8.</p>
+<p>Najpierw skieruj DNS domeny na serwer. Witryna sama dostanie wtedy certyfikat z Let's Encrypt. Do tego czasu przeglądarki ostrzegają przed certyfikatem, który wystawił serwer.</p>
+<h2 id="from-an-empty-site-to-laravel">Od pustej witryny do Laravela <a class="anchor" href="#from-an-empty-site-to-laravel" aria-label="Link do: Od pustej witryny do Laravela">#</a></h2>
+<ol>
+<li>
+<p><strong>Witryna.</strong> Otwórz <strong>Witryny</strong>, wybierz <strong>Dodaj witrynę</strong>, wpisz domenę i wybierz <strong>Laravel</strong>. Zostaw katalog publiczny <code>current/public</code>: projekt trafia do katalogu <code>current</code>, a odwiedzający widzą tylko to, co jest w jego <code>public</code>.</p>
+</li>
+<li>
+<p><strong>Twój klucz.</strong> Na zakładce <strong>SSH</strong> witryny dodaj swój publiczny klucz SSH. Strona pokaże potem polecenie, którym się logujesz.</p>
+</li>
+<li>
+<p><strong>Composer.</strong> Zaloguj się tym poleceniem. Trafiasz do katalogu witryny. Każda witryna ma własnego Composera, który używa jej wersji PHP:</p>
+<pre><code class="language-sh">curl -sS https://getcomposer.org/installer | php
+</code></pre>
+</li>
+<li>
+<p><strong>Projekt.</strong> Nowy tworzysz tak:</p>
+<pre><code class="language-sh">php composer.phar create-project laravel/laravel current
+</code></pre>
+<p>A tak pobierasz projekt, który masz w git, z jego adresem w miejsce tego poniżej. Prywatne repozytorium wymaga najpierw <a href="deployment.html#preparing-the-site">klucza witryny</a>:</p>
+<pre><code class="language-sh">git clone https://github.com/laravel/laravel.git current
+cd current
+php ../composer.phar install --no-dev
+cp .env.example .env
+php artisan key:generate
+cd ..
+</code></pre>
+<p><strong>Zaraz potem wykonaj krok 5.</strong> Do tego czasu projekt działa z ustawieniami dla programistów, a każdy błąd pokazuje odwiedzającym fragmenty jego kodu i ustawień. Jeśli nie możesz od razu przejść dalej, ustaw najpierw hasło na zakładce <strong>Dostęp</strong>.</p>
+<p>Domyślnie serwer nie ma Node.js. Zbuduj pliki dla przeglądarki na swoim komputerze i skopiuj <code>public/build</code> na serwer.</p>
+</li>
+<li>
+<p><strong>Ustawienia.</strong> Zmień te wiersze w <code>current/.env</code>. Bez tego odwiedzający widzą szczegóły każdego błędu:</p>
+<pre><code class="language-ini">APP_ENV=production
+APP_DEBUG=false
+APP_URL=https://example.com
+</code></pre>
+</li>
+<li>
+<p><strong>Baza danych.</strong> Nowy projekt używa SQLite i nie potrzebuje niczego więcej. Jeśli wolisz MariaDB, utwórz bazę na zakładce <strong>Bazy danych</strong> i zmień te wiersze w <code>current/.env</code>. Usuń znak <code>#</code> na ich początku, a na końcu trzech ostatnich wpisz nazwę bazy, jej użytkownika i jego hasło:</p>
+<pre><code class="language-ini">DB_CONNECTION=mariadb
+DB_HOST=localhost
+DB_PORT=3306
+DB_DATABASE=the name of the database
+DB_USERNAME=its user
+DB_PASSWORD=&quot;its password&quot;
+</code></pre>
+<p>Potem utwórz tabele, a jeśli projekt ma katalog na przesyłane pliki, udostępnij go publicznie:</p>
+<pre><code class="language-sh">php current/artisan migrate --force
+php current/artisan storage:link
+</code></pre>
+</li>
+<li>
+<p><strong>Scheduler.</strong> Przejdź do zakładki <strong>Cron</strong>, wybierz <strong>Wypełnij formularz dla schedulera Laravela</strong> i potwierdź zadanie kodem. Uruchamia ono co minutę poniższe polecenie, nawet gdy poprzednie uruchomienie jeszcze trwa, więc coś, co zajmuje kilka minut, nie wstrzymuje reszty:</p>
+<pre><code class="language-sh">php current/artisan schedule:run
+</code></pre>
+<p>To, co nie może działać dwa razy naraz, musi mieć w projekcie <code>withoutOverlapping()</code>.</p>
+</li>
+<li>
+<p><strong>Kolejka.</strong> Przejdź do zakładki <strong>Programy</strong>, wybierz <strong>Wypełnij formularz dla workera kolejki</strong> i potwierdź program kodem. To polecenie działa wtedy cały czas:</p>
+<pre><code class="language-sh">php current/artisan queue:work --max-time=3600
+</code></pre>
+<p>Wykonuje zadania z kolejki jedno po drugim, bez względu na to, gdzie projekt trzyma kolejkę, a co godzinę zaczyna od nowa, żeby nigdy nie potrzebować za dużo pamięci. Jeśli dwa zadania mają się wykonywać naraz, dodaj drugiego workera. Jeśli więcej, użyj <a href="laravel.html#horizon">Horizon</a>.</p>
+</li>
+</ol>
+<p>Strona o <a href="programs.html">programach</a> mówi, co się dzieje z zadaniem z kolejki, gdy zmienia się kod, i co zrobić, gdy program nie daje się uruchomić. Octane i Reverb nie działają, bo witryna nie może wybrać portu, na którym nasłuchuje.</p>
+<h3 id="if-a-cron-job-does-the-queue-so-far">Jeśli dotąd kolejkę obsługuje zadanie crona <a class="anchor" href="#if-a-cron-job-does-the-queue-so-far" aria-label="Link do: Jeśli dotąd kolejkę obsługuje zadanie crona">#</a></h3>
+<p>Może to robić także zadanie crona: <code>php current/artisan queue:work --stop-when-empty</code>. Z programem nowe zadanie z kolejki zaczyna się od razu, a nie w ciągu minuty. Aby przejść z jednego na drugie:</p>
+<ol>
+<li>Dodaj program tak jak w kroku 8 i sprawdź, czy ma stan „Działa”.</li>
+<li>Na zakładce <strong>Cron</strong> otwórz <strong>Wynik i więcej</strong> pod zadaniem crona i wybierz <strong>Wyłącz</strong>. Nie uruchomi się już więcej, ale uruchomienie, które trwa, może dokończyć pracę.</li>
+<li>Gdy się zakończy i na zakładce nie ma już przy tym zadaniu przycisku <strong>Zatrzymaj</strong>, wybierz <strong>Usuń</strong>. Nie rób tego wcześniej: usunięcie przerywa to, co zadanie crona właśnie robi.</li>
+</ol>
+<p>W tym czasie oba mogą pracować jednocześnie. Każde bierze z kolejki inne zadania, więc żadne nie wykona się dwa razy.</p>
+<h2 id="a-cache-a-queue-and-sessions-in-redis">Pamięć podręczna, kolejka i sesje w Redisie <a class="anchor" href="#a-cache-a-queue-and-sessions-in-redis" aria-label="Link do: Pamięć podręczna, kolejka i sesje w Redisie">#</a></h2>
+<p>Nowy projekt ma to wszystko w bazie danych i większości projektów to wystarcza. <a href="redis.html">Redis</a> jest szybszy i odciąża bazę danych.</p>
+<ol>
+<li>
+<p>Na zakładce <strong>Redis</strong> witryny wybierz <strong>Dodaj</strong>. Ten jest do pamięci podręcznej. Do kolejki i sesji dodaj potem drugiego: panel proponuje dla niego <strong>Odrzucaj nowe dane</strong>, żeby nie znikały ani zadania, ani sesje.</p>
+</li>
+<li>
+<p>W części <strong>Użycie w witrynie</strong> rozwiń wiersz „Laravel”. Są tam wiersze do <code>current/.env</code>. Wstaw je w miejsce tych, które mają takie same nazwy. Przy dwóch Redisach jest jeszcze jeden wiersz, do <code>config/database.php</code>.</p>
+</li>
+<li>
+<p>Jeśli projekt trzyma swoje ustawienia w pamięci podręcznej, utwórz ją od nowa:</p>
+<pre><code class="language-sh">php current/artisan config:cache
+</code></pre>
+</li>
+</ol>
+<p><strong>Jeśli masz tylko jednego Redisa, przeczytaj ostrzeżenie nad wierszami.</strong> Trafia do niego wszystko, co w <code>.env</code> jest ustawione na <code>redis</code>. Z takiego, który usuwa dane, mogą zniknąć sesje i zadania, a w takim, który odrzuca nowe dane, duża pamięć podręczna nie wpuszcza nowych zadań.</p>
+<p>Po tej zmianie odwiedzający muszą zalogować się jeszcze raz. Zadania, które czekają w bazie danych, zostają w niej, więc poczekaj najpierw, aż kolejka będzie pusta. Potem <code>php current/artisan cache:clear</code> opróżnia tylko pamięć podręczną. Worker kolejki z zakładki <strong>Programy</strong> też potrzebuje nowych ustawień: wykonaj <code>simple-panel site reload</code>.</p>
+<h3 id="without-redis-again">Z powrotem bez Redisa <a class="anchor" href="#without-redis-again" aria-label="Link do: Z powrotem bez Redisa">#</a></h3>
+<p>Poczekaj najpierw, aż kolejka będzie pusta. W <code>current/.env</code> ustaw <code>CACHE_STORE</code>, <code>SESSION_DRIVER</code> i <code>QUEUE_CONNECTION</code> z powrotem na <code>database</code> albo na to, co projekt miał wcześniej, i usuń wiersze, które zaczynają się od <code>REDIS_</code>. Wykonaj <code>php current/artisan config:cache</code>, bo inaczej witryna będzie dalej pytać o Redisa, oraz <code>simple-panel site reload</code>, żeby nie robiły tego też jej programy. Na zakładce <strong>Programy</strong> wyłącz Horizon, usuń go, gdy ma stan „Wyłączony”, i dodaj zamiast niego workera kolejki. Potem usuń Redisa na jego zakładce.</p>
+<h2 id="horizon">Horizon <a class="anchor" href="#horizon" aria-label="Link do: Horizon">#</a></h2>
+<p><a href="https://laravel.com/docs/horizon">Horizon</a> wykonuje zadania z kolejki tyloma workerami, na ile jest pracy, i ma stronę, która je pokazuje. Potrzebuje kolejki w Redisie.</p>
+<ol>
+<li>
+<p><a href="laravel.html#a-cache-a-queue-and-sessions-in-redis">Dodaj Redisa</a> do witryny. Dla kolejki potrzebny jest taki, który odrzuca nowe dane. Sprawdź też, czy w <code>.env</code> jest <code>QUEUE_CONNECTION=redis</code>.</p>
+</li>
+<li>
+<p>Dodaj Horizon do projektu. Jeśli używasz <a href="deployment.html">wdrożeń</a>, wykonaj <code>composer require laravel/horizon</code> i <code>php artisan horizon:install</code> na swoim komputerze, zatwierdź w git to, co się zmieniło, i wdróż. W przeciwnym razie wykonaj to na serwerze:</p>
+<pre><code class="language-sh">cd current
+php ../composer.phar require --update-no-dev laravel/horizon
+php artisan horizon:install
+cd ..
+</code></pre>
+</li>
+<li>
+<p>Jeśli projekt trzyma swoje ustawienia w pamięci podręcznej, utwórz ją od nowa poleceniem <code>php current/artisan config:cache</code>.</p>
+</li>
+<li>
+<p>Na zakładce <strong>Programy</strong> witryny rozwiń <strong>Dodaj program</strong>, jeśli jest zwinięte, wybierz <strong>Wypełnij formularz dla Horizon</strong> i potwierdź to kodem. To polecenie działa wtedy cały czas:</p>
+<pre><code class="language-sh">php current/artisan horizon
+</code></pre>
+</li>
+<li>
+<p>Jeśli na zakładce jest worker kolejki, jego pracę wykonuje teraz Horizon. Odznacz <strong>Włączony</strong> na stronie workera, żeby dokończył bieżące zadanie, i usuń go, gdy ma stan „Wyłączony”. Zadanie crona, które obsługuje kolejkę, usuwa się <a href="laravel.html#if-a-cron-job-does-the-queue-so-far">w taki sam sposób</a>.</p>
+</li>
+</ol>
+<p>Strona Horizon to <code>/horizon</code>. Przy <code>APP_ENV=production</code> nikt nie może jej otworzyć, nawet Ty, dopóki nie wskażesz, komu wolno: miejsce na to jest w <code>app/Providers/HorizonServiceProvider.php</code>, a wpisuje się tam adresy e-mail użytkowników, którzy mogą zalogować się do witryny.</p>
+<p>W <code>config/horizon.php</code> jest napisane, ilu ma być workerów. Każdy potrzebuje tyle pamięci co proces PHP, a wszyscy dzielą pamięć witryny.</p>
+<p>Nigdy nie potrzebujesz <code>horizon:terminate</code>: <code>simple-panel site reload</code> i <strong>Uruchom ponownie</strong> robią to samo i czekają na zadania. Nie zmieniaj <code>fast_termination</code> w <code>config/horizon.php</code>: ma być wyłączone, tak jak jest.</p>
+<h2 id="mails">Maile <a class="anchor" href="#mails" aria-label="Link do: Maile">#</a></h2>
+<p>Nowy projekt nie wysyła maili. Ma w <code>.env</code> wiersz <code>MAIL_MAILER=log</code> i zapisuje je w <code>storage/logs/laravel.log</code>, także te o zapomnianym haśle, a nikt nie widzi błędu.</p>
+<p><strong>Z dostawcą poczty:</strong> ustaw <code>MAIL_MAILER=smtp</code>, a w <code>MAIL_HOST</code>, <code>MAIL_PORT</code>, <code>MAIL_USERNAME</code> i <code>MAIL_PASSWORD</code> wpisz to, co od niego masz. Witryna łączy się z nim przez internet, więc nie trzeba na nic zezwalać.</p>
+<p><strong>Z serwerem poczty na tym serwerze,</strong> na przykład z Postfixem: wstaw te wiersze w miejsce wszystkich, które zaczynają się od <code>MAIL_</code>, oprócz <code>MAIL_FROM_ADDRESS</code> i <code>MAIL_FROM_NAME</code>:</p>
+<pre><code class="language-ini">MAIL_MAILER=smtp
+MAIL_URL=&quot;smtp://127.0.0.1:25?auto_tls=false&quot;
+</code></pre>
+<p>Bez <code>auto_tls=false</code> Laravel wymaga certyfikatu dla <code>127.0.0.1</code>, a takiego nie ma żaden serwer poczty. Nowa witryna nie ma na początku dostępu do tego portu: otwórz jej zakładkę <strong>Sieć</strong>, rozwiń <strong>Zezwól na coś jeszcze</strong>, wpisz 25 w części <strong>Port tego serwera</strong> i potwierdź to kodem. Do tego czasu w <code>storage/logs/laravel.log</code> jest „Unable to connect to 127.0.0.1:25 (Connection refused)”. Maile, które miała wtedy wysłać kolejka, się nie udały, a <code>php current/artisan queue:retry all</code> wykonuje jeszcze raz wszystkie nieudane zadania.</p>
+<p><code>MAIL_MAILER=sendmail</code> nie działa w witrynie. Po każdej zmianie w <code>.env</code> wykonaj <code>php current/artisan config:clear</code> i <code>simple-panel site reload</code>.</p>
+<h2 id="pdf-files-with-a-browser">Pliki PDF z przeglądarki <a class="anchor" href="#pdf-files-with-a-browser" aria-label="Link do: Pliki PDF z przeglądarki">#</a></h2>
+<p>Pakiet taki jak Browsershot każe Chromium wydrukować stronę. W witrynie to działa i nie trzeba na nic zezwalać w sieci. Serwer potrzebuje Chromium i Node.js, które administrator instaluje raz dla wszystkich witryn:</p>
+<pre><code class="language-sh">sudo apt-get install chromium nodejs npm
+</code></pre>
+<p>Potem zaloguj się do witryny. Pierwszy wiersz instaluje pakiet w katalogu witryny, a nie w <code>current</code>, żeby został tam przy każdym nowym wydaniu. Chromium już jest i nie pobiera się jeszcze raz. Puppeteer 24 to ostatnia wersja, która pasuje do Node.js z Debiana 13:</p>
+<pre><code class="language-sh">PUPPETEER_SKIP_DOWNLOAD=1 npm install puppeteer@24
+cd current
+php ../composer.phar require --update-no-dev spatie/browsershot
+cd ..
+</code></pre>
+<p>Jeśli używasz <a href="deployment.html">wdrożeń</a>, wykonaj tam tylko pierwszy wiersz, a <code>composer require spatie/browsershot</code> na swoim komputerze.</p>
+<p>Projekt musi wskazać, gdzie jest Chromium, i uruchamiać je bez jego własnego sandboxa, bo tutaj nie może go ono utworzyć:</p>
+<pre><code class="language-php">Browsershot::url('https://example.com/invoice/1')
+    -&gt;setChromePath('/usr/bin/chromium')
+    -&gt;noSandbox()
+    -&gt;preventUnsuccessfulResponse()
+    -&gt;save(storage_path('app/invoice.pdf'));
+</code></pre>
+<ul>
+<li><strong>Bez <code>noSandbox()</code>:</strong> pojawia się błąd „No usable sandbox!”.</li>
+<li><strong>Bez <code>preventUnsuccessfulResponse()</code>:</strong> ze strony, która pokazuje błąd, powstaje PDF z tym błędem.</li>
+<li><strong>Przeglądarka nie jest zalogowana.</strong> Zamiast strony, którą może zobaczyć tylko klient, drukuje stronę logowania. Daj jej więc gotową stronę: <code>Browsershot::html(view('invoice', ['invoice' =&gt; $invoice])-&gt;render())</code> w miejsce pierwszego wiersza.</li>
+<li><strong>Twórz pliki PDF w kolejce.</strong> Każdy uruchamia całą przeglądarkę, a PDF ze strony tej samej witryny potrzebuje drugiego procesu PHP, podczas gdy pierwszy czeka.</li>
+<li><strong>Drukuj tylko własne strony.</strong> Obca strona, która włamie się do przeglądarki, dostaje wszystko, co ma witryna.</li>
+<li><strong>Teksty po chińsku, japońsku lub koreańsku:</strong> administrator instaluje jeszcze <code>fonts-noto-cjk</code>.</li>
+</ul>
+<h2 id="jobs-that-take-long">Zadania, które trwają długo <a class="anchor" href="#jobs-that-take-long" aria-label="Link do: Zadania, które trwają długo">#</a></h2>
+<p>Laravel sam przerywa zadanie z kolejki po 60 sekundach, niezależnie od panelu. Dla dłuższego muszą do siebie pasować trzy liczby, każda większa od poprzedniej:</p>
+<ol>
+<li><strong>Czas zadania:</strong> <code>timeout</code> w <code>config/horizon.php</code> albo <code>--timeout=300</code> w poleceniu workera kolejki. Zadanie może mieć własny czas: <code>public $timeout = 300;</code> w swojej klasie. Ale Horizon, gdy ma się zakończyć, czeka tylko tyle, ile jest w <code>config/horizon.php</code>, a potem przerywa wszystko, co jeszcze trwa. Dlatego czas najdłuższego zadania wpisz tam w każdym przypadku.</li>
+<li><strong>Kiedy uznaje się je za utracone:</strong> <code>retry_after</code> w <code>config/queue.php</code> dla połączenia, którego używasz. Jeśli to mniej, niż zadanie potrzebuje, drugi worker zaczyna je, gdy pierwszy jeszcze nad nim pracuje, i wykonuje się ono dwa razy. Nowy projekt ma 90 sekund.</li>
+<li><strong>Czas na dokończenie pracy na zakładce Programy:</strong> 10 minut, jeśli go nie zmienisz. Jeśli jest za krótki, wdrożenie może przerwać zadanie.</li>
+</ol>
+<h2 id="a-new-version-of-the-project">Nowa wersja projektu <a class="anchor" href="#a-new-version-of-the-project" aria-label="Link do: Nowa wersja projektu">#</a></h2>
+<p>Zaloguj się przez SSH. Jeśli projekt pochodzi z git, te polecenia pobierają najnowszą wersję. Przez cały ten czas odwiedzający widzą stronę, która o tym mówi. Skopiuj wszystko naraz, z nawiasami i <code>set -e</code>, które zatrzymują całość przy pierwszym błędzie:</p>
+<pre><code class="language-sh">(
+set -e
+cd current
+php artisan down
+git pull
+php ../composer.phar install --no-dev
+php artisan migrate --force
+php artisan up
+simple-panel site reload
+)
+</code></pre>
+<p>Jeśli nie uda się któryś z wierszy po <code>php artisan down</code>, na przykład migracja, odwiedzający dalej widzą tę stronę, bo projekt może wtedy nie pasować do swojej bazy danych. Ostatni komunikat mówi dlaczego. Napraw to i wykonaj wszystko jeszcze raz albo <a href="backups.html#restoring-a-site">przywróć pliki i bazy danych</a> z kopii zapasowej. Jeśli nic się jeszcze nie zmieniło, <code>php current/artisan up</code> znowu wpuszcza odwiedzających.</p>
+<p><code>simple-panel site reload</code> uruchamia ponownie workera kolejki albo Horizon, gdy dokończy on bieżące zadanie, bo ma jeszcze stary kod. Jak aktualizować bez przerwy dla odwiedzających, mówi strona <a href="deployment.html#if-the-site-is-in-use-already">Wdrożenia</a>.</p>
+<p>Jeśli migracje zmieniają coś, czego potrzebuje jeszcze trwające zadanie, zatrzymaj wcześniej kolejkę: potrzebne wiersze, z Deployerem i bez niego, są w części <a href="deployment.html#a-deployment-that-has-to-stop-the-queue">Wdrożenie, które musi zatrzymać kolejkę</a>.</p>
+<h2 id="if-something-does-not-work">Gdy coś nie działa <a class="anchor" href="#if-something-does-not-work" aria-label="Link do: Gdy coś nie działa">#</a></h2>
+<ul>
+<li><strong>500 albo pusta strona.</strong> Zajrzyj do <code>storage/logs/laravel.log</code> w projekcie i na zakładkę <strong>Logi</strong>.</li>
+<li><strong>404 albo 403 od nginx.</strong> Katalog publiczny witryny jest pusty albo projekt jest w innym. Który to jest, mówi zakładka <strong>Przegląd</strong>.</li>
+<li><strong>„Connection refused” albo „Could not connect to server” z adresem tego serwera albo sieci prywatnej.</strong> Nowa witryna nie ma tam dostępu do innych usług. Zakładka <strong>Sieć</strong> wymienia takie połączenie w części <strong>Ostatnio odrzucone</strong> i tam możesz na nie zezwolić, zobacz <a href="sites.html#if-something-is-refused">Gdy coś jest odrzucane</a>. O serwerze poczty na tym serwerze mówi część <a href="laravel.html#mails">Maile</a>. Dla PostgreSQL na tym serwerze zezwól na port 5432 na zakładce <strong>Sieć</strong>. MariaDB, Redis z zakładki <strong>Redis</strong> i wszystko w internecie nie wymagają niczego.</li>
+<li><strong>Nikt nie dostaje maili, a błędu nie ma.</strong> Zobacz <a href="laravel.html#mails">Maile</a>.</li>
+<li><strong>Przesyłany plik jest za duży.</strong> Limit to <strong>Największy przesyłany plik (MB)</strong> na zakładce <strong>PHP</strong>.</li>
+<li><strong>Polecenie mówi, że brakuje rozszerzenia PHP.</strong> Zobacz <a href="php.html#extensions">Rozszerzenia</a>.</li>
+<li><strong>Ustawienie w <code>.env</code> nie działa.</strong> Wykonaj <code>php current/artisan config:clear</code>.</li>
+<li><strong>Zadania czekają w kolejce i nikt ich nie wykonuje.</strong> Zajrzyj na zakładkę <strong>Programy</strong>: worker kolejki albo Horizon musi tam mieć stan „Działa”. „Wstrzymany” oznacza, że wdrożenie go zatrzymało i nie uruchomiło znowu. Robi to <code>simple-panel program start</code> z jego nazwą. Jeśli kolejka jest w Redisie, worker innego połączenia nie widzi jej zadań, więc po każdej zmianie w <code>.env</code> wykonaj <code>simple-panel site reload</code>.</li>
+<li><strong><code>/horizon</code> pokazuje 403.</strong> Zobacz <a href="laravel.html#horizon">Horizon</a>: nikt nie dostał jeszcze pozwolenia, żeby tę stronę otworzyć.</li>
+<li><strong><code>/horizon</code> mówi, że Horizon jest nieaktywny.</strong> Jego program nie działa albo jest wstrzymany, albo używa innego Redisa niż witryna. Wykonaj <code>php current/artisan config:cache</code> i <code>simple-panel site reload</code>.</li>
+<li><strong>Błąd, który wspomina o Redisie.</strong> Zobacz <a href="redis.html#if-something-does-not-work">Gdy coś nie działa</a>.</li>
+</ul>
+</main>
+<nav id="pages" aria-label="Dokumentacja">
+  <h2>Pierwsze kroki</h2>
+  <ul>
+    <li><a href="index.html">Wprowadzenie</a></li>
+    <li><a href="installation.html">Instalacja</a></li>
+    <li><a href="access.html">Logowanie i dostęp</a></li>
+    </ul>
+  <h2>Witryny</h2>
+  <ul>
+    <li><a href="sites.html">Witryny</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Bazy danych</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certyfikaty</a></li>
+    <li><a href="ssh.html">SSH i SFTP</a></li>
+    <li><a href="cron.html">Zadania crona</a></li>
+    <li><a href="programs.html">Programy, które działają cały czas</a></li>
+    <li><a href="logs.html">Logi</a></li>
+    </ul>
+  <h2>Krok po kroku</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html" aria-current="page">Laravel</a>
+      <ul>
+        <li><a href="#from-an-empty-site-to-laravel">Od pustej witryny do Laravela</a></li>
+        <li><a href="#a-cache-a-queue-and-sessions-in-redis">Pamięć podręczna, kolejka i sesje w Redisie</a></li>
+        <li><a href="#horizon">Horizon</a></li>
+        <li><a href="#mails">Maile</a></li>
+        <li><a href="#pdf-files-with-a-browser">Pliki PDF z przeglądarki</a></li>
+        <li><a href="#jobs-that-take-long">Zadania, które trwają długo</a></li>
+        <li><a href="#a-new-version-of-the-project">Nowa wersja projektu</a></li>
+        <li><a href="#if-something-does-not-work">Gdy coś nie działa</a></li>
+        </ul></li>
+    <li><a href="deployment.html">Wdrożenia</a></li>
+    </ul>
+  <h2>Kopie zapasowe</h2>
+  <ul>
+    <li><a href="backups.html">Kopie zapasowe</a></li>
+    <li><a href="recovery.html">Odzyskiwanie</a></li>
+    </ul>
+  <h2>Serwer</h2>
+  <ul>
+    <li><a href="server.html">Serwer i aktualizacje</a></li>
+    <li><a href="notifications.html">Powiadomienia mailem</a></li>
+    <li><a href="status.html">Stan w wierszu poleceń</a></li>
+    <li><a href="firewall.html">Zapora</a></li>
+    <li><a href="own-settings.html">Własne ustawienia</a></li>
+    <li><a href="security.html">Bezpieczeństwo</a></li>
+    <li><a href="php-without-sury.html">PHP bez Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+</div></footer>
+</body>
+</html>

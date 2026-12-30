@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Security · simple-panel</title>
+<title>Security · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/security.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/security.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/security.html">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,13 +15,20 @@
 <a class="skip-link" href="#main">Skip to the content</a>
 <header>
   <div class="bar">
-    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
     <nav class="menu" id="main-menu" aria-label="Main menu" popover>
       <a href="../index.html">Home</a>
       <a href="../docs/demo/index.html">Demo</a>
       <a href="../docs/index.html" aria-current="true">Documentation</a>
     </nav>
     <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Language: </span>English</summary>
+        <ul>
+          <li><a href="../docs/pl/security.html" hreflang="pl" lang="pl">Polski</a></li>
+          
+        </ul>
+      </details>
       <a href="https://github.com/robsonek/simple-panel">Source code</a>
       <a class="bar-button" href="../docs/installation.html">Install</a>
       <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
@@ -41,16 +51,19 @@
 </ol>
 <h2 id="what-protects-the-server">What protects the server <a class="anchor" href="#what-protects-the-server" aria-label="Link to: What protects the server">#</a></h2>
 <ul>
-<li><strong>Three locks:</strong> a random password asked for by nginx, then your password, then a code from an authenticator app. Whatever gives lasting access or destroys something asks for a new code each time.</li>
-<li><strong>Passkeys:</strong> a <a href="access.html#passkeys">passkey</a> can take the place of your password and the code, but not of the password of nginx. What it confirms is exactly what the page shows, once: the signature is worth nothing for another site, another form or another session. It is made for the domain of the panel and has to check who you are each time. The panel stores nothing with which somebody could sign in.</li>
+<li><strong>Two locks, and a third one if you want:</strong> your password, then a code from an authenticator app. nginx can ask for <a href="access.html#a-password-in-front-of-the-panel">another password before that</a>. Whatever gives lasting access or destroys something asks for a new code each time.</li>
+<li><strong>Passkeys:</strong> a <a href="access.html#passkeys">passkey</a> can take the place of your password and the code, but not of the password that nginx can ask for. What it confirms is exactly what the page shows, once: the signature is worth nothing for another site, another form or another session. It is made for the domain of the panel and has to check who you are each time. The panel stores nothing with which somebody could sign in.</li>
 <li><strong>Two processes:</strong> the one that answers the browser has no rights on the server. It can only ask a second one, which runs as root, for an operation from a fixed list. There is no operation such as &quot;run this command&quot; or &quot;write this file&quot;.</li>
 <li><strong>Mails without rights:</strong> if you have <a href="notifications.html">notifications</a>, a program with a user of its own sends them. It has the password of the mail server, and sees neither the sites nor the backups nor the database of the panel. The panel in turn does not have that password.</li>
+<li><strong>A panel that no site reaches:</strong> it has the port of the websites, but refuses whatever comes from the server itself before it makes a page, also through a <a href="sites.html#a-reverse-proxy">reverse proxy</a>. No site can get its name. If the <a href="security.html#what-remains">public address of the server is at your provider</a>, a site reaches the sign-in there like everybody else.</li>
 <li><strong>Isolated sites:</strong> each site has its own user, its own PHP process and its own sandbox for PHP, cron jobs, programs and SSH. The only thing that a site can have root do is to reload its own PHP and restart its own programs, and it can say nothing about how. It can also ask how it is itself, which changes nothing and tells nothing about the server or other sites.</li>
 <li><strong>Careful changes:</strong> configuration is tested before it is used, and the previous one comes back if something fails.</li>
 <li><strong>Updates:</strong> they are installed every day, and do not wait for a new version of the panel.</li>
 <li><strong>Packages that you can check:</strong> those of the panel are signed with a key that is not at GitHub, and <a href="installation.html#where-a-package-comes-from">everybody can check</a> that they were built from the public code.</li>
 <li><strong>No reports without your consent:</strong> PHP would report its version to the author of its packages at every start, and the panel keeps that on the server until you allow it, see <a href="access.html#what-php-reports">What PHP reports</a>.</li>
-<li><strong>Blocked addresses:</strong> whoever enters five wrong passwords for SSH or the panel within ten minutes is kept out for an hour.</li>
+<li><strong>Blocked addresses:</strong> whoever enters five wrong passwords for SSH within ten minutes is kept out of it for an hour. At the panel, he waits 15 minutes, and everybody else behind his address keeps the websites.</li>
+<li><strong>A sign-in that anybody may see:</strong> without an account, somebody can only ask for the sign-in, a link for a new account, which nobody can guess, and the files of these pages. All of that has limits for each address, and what is sent there is small and ends after ten seconds. Whoever is signed in goes on while others guess.</li>
+<li><strong>Guesses of others do not count for a browser that you have used:</strong> one with which you have signed in is known for 90 days, until your next new password, and has five attempts of its own every 15 minutes. It proves that with a cookie that opens nothing: whoever steals it can try as many passwords, and still needs yours and a code. A passkey has no such limit, because nobody can guess one. Strangers who guess can keep a new device waiting, and <a href="access.html#lost-access">this helps against it</a>.</li>
 </ul>
 <h2 id="what-a-site-cannot-do">What a site cannot do <a class="anchor" href="#what-a-site-cannot-do" aria-label="Link to: What a site cannot do">#</a></h2>
 <p>A program that builds a sandbox of its own does not work as a site, for example Chrome without <code>--no-sandbox</code> or containers without root, and neither do programs of 32 bits. A site cannot choose a port to listen on.</p>
@@ -62,7 +75,7 @@
 <h3 id="its-redis">Its Redis <a class="anchor" href="#its-redis" aria-label="Link to: Its Redis">#</a></h3>
 <p>Only the site itself reaches its <a href="redis.html">Redis</a>, and whoever runs programs in the site: it has no password and listens on no port, and no other site can open its socket or its files. Somebody who has taken over the site can read, change and delete everything in it, including the sessions of visitors. He can also keep it busy, and lift the limit of its memory: then only the limit for the whole site holds, which is 75 % of the memory of the server for its PHP, cron jobs, programs and Redis together. It runs as the user of the site in a sandbox that is stricter than that of PHP and has no network, so he gets no further with it than with the site.</p>
 <h2 id="what-remains">What remains <a class="anchor" href="#what-remains" aria-label="Link to: What remains">#</a></h2>
-<p>The network of a new site is closed. A site from before version 0.5, or one that somebody has opened, can connect to services on the server and in its private networks: <a href="sites.html#closing-the-network">close the network</a> of each that does not need that. The application behind a reverse proxy is never restricted by that. Require authentication even when a service listens only on localhost. Give each site its own credentials and grant them access only to that site's data.</p>
+<p>The network of a new site is closed. A site that somebody has opened can connect to services on the server and in its private networks: <a href="sites.html#closing-the-network">close the network</a> of each that does not need that. The application behind a reverse proxy is never restricted by that. Require authentication even when a service listens only on localhost. Give each site its own credentials and grant them access only to that site's data.</p>
 <p>A site whose <a href="sites.html#what-a-site-reaches">network is closed</a> still reaches this:</p>
 <ul>
 <li><strong>Name servers:</strong> port 53 of this server and of the addresses in private networks, over UDP and TCP. If you run a name server there that takes changes or hands out whole zones without a key, give it one.</li>
@@ -85,7 +98,7 @@
 <li>Give each database a <a href="databases.html#a-lost-password">new password</a>, and change all other passwords that were in the files of the site.</li>
 <li>Update the application and its plugins before you turn the site on again. Otherwise it happens again.</li>
 </ol>
-<p>If the site has Redis, restore the databases and not only the files: that empties it. Sessions of the time before the break-in end with that.</p>
+<p>If the site has Redis, restore the databases as well and not only the files: only a restore of the databases empties Redis. Sessions of the time before the break-in end with that.</p>
 <p>Other sites cannot be read from there. But if one of them has the same hole or the same passwords, look at it as well.</p>
 <h2 id="reporting-a-security-problem">Reporting a security problem <a class="anchor" href="#reporting-a-security-problem" aria-label="Link to: Reporting a security problem">#</a></h2>
 <p>Use <a href="https://github.com/robsonek/simple-panel/security/advisories/new">a private report</a> and not a public issue. For everything else, <a href="https://github.com/robsonek/simple-panel/issues">open an issue</a>.</p>
@@ -141,7 +154,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

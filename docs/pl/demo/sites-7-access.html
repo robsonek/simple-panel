@@ -1,0 +1,204 @@
+<!DOCTYPE html><html lang="pl"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Dostęp · app.example.com · SimplePanel, demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Jasny motyw" data-dark-theme="Ciemny motyw" data-copied="Skopiowano" data-not-copied="Nie udało się skopiować, zaznacz tekst" data-gate-changed="Ta strona już się nie odświeża, bo serwer nie przyjął hasła, o które pyta przed wejściem do panelu. To hasło jest nowe albo zostało zmienione. Załaduj stronę ponownie i wpisz aktualne." data-signed-out="Ta strona już się nie odświeża, bo nastąpiło wylogowanie. Dzieje się tak godzinę po otwarciu ostatniej strony. Załaduj stronę ponownie, aby się zalogować." data-log-idle="Zatrzymano, bo od pół godziny nikt nie korzystał z tej strony." data-log-paused="Wstrzymano na czas czytania. Log ruszy dalej, gdy wrócisz na koniec tekstu." data-log-signed-out="Zatrzymano, bo nastąpiło wylogowanie. Dzieje się tak godzinę po otwarciu ostatniej strony, a ten log się do tego nie liczy. Załaduj stronę ponownie, aby się zalogować." data-log-failed="Zatrzymano, bo nie udało się załadować logu." data-passkey-not-made="Klucz dostępu nie powstał: tworzenie zostało anulowane albo trwało za długo. Możesz spróbować ponownie. Jeśli przeglądarka ostrzega przed certyfikatem tej strony, klucze dostępu nie zadziałają, dopóki nie zostanie to naprawione." data-passkey-not-used="Nie użyto klucza dostępu: zostało to anulowane, trwało za długo albo nie ma tu klucza dla tego adresu. Spróbuj jeszcze raz albo użyj kodu. Jeśli przeglądarka ostrzega przed certyfikatem tej strony, klucze dostępu nie zadziałają, dopóki nie zostanie to naprawione." data-passkey-twice="To urządzenie lub ten menedżer haseł ma już klucz dostępu do Twojego konta." data-passkey-late="Ta strona jest otwarta zbyt długo. Wróć na stronę Konto i dodaj tam klucz dostępu jeszcze raz. Potrzebny będzie nowy kod." data-passkey-failed="Przeglądarka nie mogła tego zrobić. Jej komunikat: %s" data-no-answer="Panel nie odpowiedział. Spróbuj ponownie za chwilę albo użyj kodu." data-nothing-to-sign="Panel nie może teraz poprosić o klucz dostępu. Spróbuj ponownie za chwilę albo użyj kodu." data-changed="W międzyczasie coś się zmieniło, więc nic nie zrobiono." data-load-page-again="Załaduj tę stronę ponownie. Wpisane tu dane wtedy znikną, więc najpierw je skopiuj." data-sign-in-again="Nastąpiło wylogowanie. Zaloguj się ponownie w innej karcie i użyj tego przycisku jeszcze raz. Wpisane tu dane zostaną." data-months="sty lut mar kwi maj cze lip sie wrz paź lis gru" data-time="%d %m %y, %c UTC"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>SimplePanel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Menu główne">
+      <a href="index.html">Pulpit</a>
+      <a aria-current="page" href="sites.html">Witryny</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Zapora</a>
+      <a href="backups.html">Kopie zapasowe</a>
+      <a href="server.html">Serwer</a>
+      <a href="jobs.html">Operacje</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../sites.html#who-can-open-a-site" rel="noopener" target="_blank">Pomoc<span class="visually-hidden"> do tej strony, w nowej karcie</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Zalogowane konto: </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Konto</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Inny motyw</button>
+          <form method="get" action="../../../index.html"><button>Wyloguj się</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+<p class="back"><a href="sites.html">Wszystkie witryny</a></p>
+<div class="page-head">
+  <h1>app.example.com</h1>
+  <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Aktywna</span>
+</div>
+<nav class="tabs" aria-label="Strony tej witryny">
+  <details><summary>Dostęp <span class="quiet">4 z 10 zakładek</span></summary></details>
+  <a href="sites-7.html">Przegląd</a>
+  <a href="sites-7-settings.html">Ustawienia</a>
+  
+  <a href="sites-7-tls.html">Certyfikat</a>
+  <a aria-current="page" href="sites-7-access.html">Dostęp</a>
+  <a href="sites-7-databases.html">Bazy danych</a>
+  
+  <a href="sites-7-cron.html">Cron</a>
+  
+  <a href="sites-7-ssh.html">SSH</a>
+  <a href="sites-7-network.html">Sieć</a>
+  <a href="sites-7-backups.html">Kopie zapasowe</a>
+  <a href="sites-7-logs.html">Logi</a>
+  </nav>
+
+
+
+
+<section class="card form-card mb-3" aria-labelledby="now-title">
+  <div class="card-body">
+    <h2 id="now-title">Kto może otworzyć witrynę</h2>
+    <div aria-live="polite">
+
+
+
+
+<span class="status status-blue"><span class="status-dot" aria-hidden="true"></span>Otwarta dla wszystkich</span>
+<p class="message mb-0">Witrynę może otworzyć każdy w internecie, chyba że Twoje własne dyrektywy nginx kogoś nie wpuszczają.</p>
+
+
+</div>
+  </div>
+</section>
+<section class="card form-card mb-3" id="password-of-the-site" aria-labelledby="password-title">
+  <div class="card-body">
+    <h2 id="password-title">Hasło</h2>
+    <div>
+      
+      <details class="fold">
+        <summary>Wymagaj hasła</summary>
+        <form method="get" action="nothing.html" autocomplete="off" data-demo="" novalidate="">
+        <fieldset>
+          
+          
+          <p>Nikt nie otworzy wtedy witryny app.example.com bez tej nazwy użytkownika i tego hasła, ale przekierowania będą działać bez nich. Kto zna te dane, może otworzyć witrynę.</p>
+          
+          <div class="mb-3">
+  <label class="form-label" for="user">Nazwa użytkownika</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="user" autocomplete="off" maxlength="64" required=""/>
+  
+  
+</div>
+          <div class="mb-3">
+  <label class="form-label" for="password">Hasło</label>
+  <input class="form-control" type="password" id="password" autocomplete="new-password" maxlength="128" required="" aria-describedby="password-hint"/>
+  
+  <p class="form-hint" id="password-hint">Co najmniej 8 znaków. Później nie będzie można go wyświetlić.</p>
+</div>
+          <div class="mb-3">
+  <label class="form-label" for="confirm_code">Kod uwierzytelniający</label>
+  <input class="form-control code-input" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="confirm_code" autocomplete="one-time-code" required="" aria-describedby="confirm_code-hint"/>
+  
+  <p class="form-hint" id="confirm_code-hint">Z aplikacji uwierzytelniającej albo jeden z Twoich kodów odzyskiwania. Każdy kod działa raz, a nowy pojawia się co 30 sekund.</p>
+</div>
+          <div><button class="btn btn-primary">Wymagaj hasła</button></div>
+          
+        </fieldset>
+        </form>
+      </details>
+    </div>
+  </div>
+</section>
+<form class="card form-card" method="get" action="nothing.html" data-demo="" novalidate="">
+<fieldset>
+  
+  <section class="card-body">
+    <h2>Zablokowane adresy</h2>
+    <details class="fold">
+      <summary>Brak</summary>
+      <div class="mb-3">
+  <label class="form-label" for="blocked">Z tych adresów nie można otworzyć witryny</label>
+  <textarea class="form-control" rows="4" autocapitalize="none" autocorrect="off" spellcheck="false" id="blocked" aria-describedby="blocked-hint"></textarea>
+  
+  <p class="form-hint" id="blocked-hint">Adresy i zakresy, na przykład <code>192.0.2.7</code>, <code>198.51.100.0/24</code> lub <code>2001:db8::/32</code>, oddzielone spacjami albo w osobnych wierszach. Twój obecny adres to 192.0.2.17.</p>
+</div>
+    </details>
+  </section>
+  <section class="card-body">
+    <h2>Cloudflare</h2>
+    <div>
+      <div class="mb-3">
+  <label class="form-check" for="cloudflare_only">
+    <input class="form-check-input" type="checkbox" value="on" id="cloudflare_only" aria-describedby="cloudflare_only-hint"/>
+    <span class="form-check-label">Odpowiadaj tylko odwiedzającym, którzy wchodzą przez Cloudflare</span>
+  </label>
+  
+  <p class="form-hint" id="cloudflare_only-hint">Zamyka każde inne połączenie. Wszystkie nazwy witryny muszą mieć w Cloudflare włączone proxy. <a href="../sites.html#cloudflare">Czego to nie zatrzymuje</a></p>
+</div>
+      <div aria-live="polite"><p class="form-hint">Poczekaj z tym, aż wszystkie nazwy witryny będą prowadzić do Cloudflare. Nazwa app.example.com prowadzi do 203.0.113.5 i 2001:db8:5::5, a to nie są adresy Cloudflare. </p></div>
+    </div>
+  </section>
+  <section class="card-body">
+    <h2>Przekierowania</h2>
+    <div>
+      <details class="fold mb-3">
+        <summary>Brak pojedynczych ścieżek</summary>
+        <div class="mb-3">
+  <label class="form-label" for="redirects">Pojedyncze ścieżki</label>
+  <textarea class="form-control" rows="5" autocapitalize="none" autocorrect="off" spellcheck="false" id="redirects" aria-describedby="redirects-hint"></textarea>
+  
+  <p class="form-hint" id="redirects-hint">Po jednej w wierszu, na przykład <code>/old /new</code> albo <code>/shop https://shop.example.com/</code>. Jeśli przekierowanie nie jest na stałe, dopisz na końcu <code>302</code>. <a href="../sites.html#redirects">Więcej o przekierowaniach</a></p>
+</div>
+      </details>
+      <div class="mb-3">
+  <label class="form-check" for="main_domain_only">
+    <input class="form-check-input" type="checkbox" value="on" id="main_domain_only" aria-describedby="main_domain_only-hint"/>
+    <span class="form-check-label">Przekierowuj wszystkie inne nazwy na app.example.com</span>
+  </label>
+  
+  <p class="form-hint" id="main_domain_only-hint">Odwiedzający trafiają tam na tę samą podstronę. Ta witryna nie ma jeszcze innych nazw.</p>
+</div>
+    </div>
+  </section>
+  <section class="card-body">
+    <h2>HTTP/3</h2>
+    <div class="mb-3">
+  <label class="form-check" for="http3">
+    <input class="form-check-input" type="checkbox" value="on" id="http3" aria-describedby="http3-hint"/>
+    <span class="form-check-label">Udostępniaj przez HTTP/3</span>
+  </label>
+  
+  <p class="form-hint" id="http3-hint">Szybsze przy słabym połączeniu, o ile witryna ma certyfikat, któremu ufają przeglądarki.</p>
+</div>
+  </section>
+  <section class="card-body">
+    
+    
+    <div><button class="btn btn-primary">Zapisz i zastosuj</button></div>
+  </section>
+</fieldset>
+</form>
+</main>
+<footer class="site-footer">
+  <div class="container-xl">
+    <span>© 2026 SimplePanel</span>
+    <a href="../index.html">Dokumentacja</a>
+    <a href="https://github.com/robsonek/simple-panel/issues" rel="noopener noreferrer" target="_blank">Zgłoś problem<span class="visually-hidden"> w nowej karcie</span></a>
+    <a href="https://robsonek.github.io/simple-panel/" rel="noopener noreferrer" target="_blank">Strona projektu<span class="visually-hidden"> w nowej karcie</span></a>
+    
+  </div>
+</footer>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>To tylko demo, więc nic się nie dzieje. <a href="../installation.html">Zainstaluj panel</a></p><button type="button" class="btn btn-sm">Zamknij</button></div></div>
+</body></html>

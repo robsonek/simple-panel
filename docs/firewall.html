@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Firewall · simple-panel</title>
+<title>Firewall · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/firewall.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/firewall.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/firewall.html">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,13 +15,20 @@
 <a class="skip-link" href="#main">Skip to the content</a>
 <header>
   <div class="bar">
-    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
     <nav class="menu" id="main-menu" aria-label="Main menu" popover>
       <a href="../index.html">Home</a>
       <a href="../docs/demo/index.html">Demo</a>
       <a href="../docs/index.html" aria-current="true">Documentation</a>
     </nav>
     <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Language: </span>English</summary>
+        <ul>
+          <li><a href="../docs/pl/firewall.html" hreflang="pl" lang="pl">Polski</a></li>
+          
+        </ul>
+      </details>
       <a href="https://github.com/robsonek/simple-panel">Source code</a>
       <a class="bar-button" href="../docs/installation.html">Install</a>
       <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
@@ -47,15 +57,11 @@
 </tr>
 <tr>
 <td>80/tcp and 443/tcp</td>
-<td>websites</td>
+<td>websites, and the panel at 443</td>
 </tr>
 <tr>
 <td>443/udp</td>
 <td>websites with HTTP/3</td>
-</tr>
-<tr>
-<td>8443/tcp</td>
-<td>the panel</td>
 </tr>
 </tbody>
 </table>
@@ -78,7 +84,7 @@
 <li><strong>Nothing listens on it.</strong> The page <strong>Firewall</strong> says so beside the port. Start the program first. It has to listen at the address of the server, and not only at <code>127.0.0.1</code>.</li>
 <li><strong>Your provider has a firewall as well.</strong> Open the port there, too.</li>
 <li><strong>Another rule keeps it closed.</strong> The page names it.</li>
-<li><strong>Your address is blocked.</strong> After wrong passwords, your address cannot reach the panel, or neither the panel nor SSH, for an hour. See <a href="access.html#lost-access">Lost access</a>.</li>
+<li><strong>Your address is blocked.</strong> After wrong passwords for SSH, your address cannot reach SSH for an hour. See <a href="access.html#lost-access">Lost access</a>.</li>
 </ul>
 <p>If the page says that the server does not have all of your ports, or that the last change has failed, choose <strong>Apply the rules again</strong>. It says first what it opens and closes.</p>
 <h2 id="a-code-when-something-opens">A code when something opens <a class="anchor" href="#a-code-when-something-opens" aria-label="Link to: A code when something opens">#</a></h2>
@@ -89,7 +95,7 @@
 <h2 id="ports-that-are-not-in-your-list">Ports that are not in your list <a class="anchor" href="#ports-that-are-not-in-your-list" aria-label="Link to: Ports that are not in your list">#</a></h2>
 <p>The panel has opened those under <strong>Not in your list</strong>, but does not know them any more, for example because it was installed again. They stay open until you decide: open the same port again to have it in your list, or choose <strong>Delete</strong> if nobody needs it.</p>
 <h2 id="rules-that-the-panel-has-not-made">Rules that the panel has not made <a class="anchor" href="#rules-that-the-panel-has-not-made" aria-label="Link to: Rules that the panel has not made">#</a></h2>
-<p>If you have used <code>ufw</code> on the server, these rules are under <strong>Other rules</strong>. The panel leaves them alone. Each one that lets somebody in is there with who gets in. Do not use another firewall next to it, such as firewalld or a file of nftables: they remove the rules of each other.</p>
+<p>If you have used <code>ufw</code> on the server, these rules are under <strong>Other rules</strong>. The panel leaves them alone. Each one that lets somebody in is there with who gets in. Do not use another firewall next to <code>ufw</code>, such as firewalld or a file of nftables: they remove the rules of each other.</p>
 <p>The panel looks at the rules of <code>ufw</code> for connections to this server. It does not see:</p>
 <ul>
 <li>ports of containers and virtual machines, such as those of Docker, Podman or libvirt, which usually go past these rules,</li>
@@ -154,7 +160,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

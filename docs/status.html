@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Status on the command line · simple-panel</title>
+<title>Status on the command line · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/status.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/status.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/status.html">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,13 +15,20 @@
 <a class="skip-link" href="#main">Skip to the content</a>
 <header>
   <div class="bar">
-    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
     <nav class="menu" id="main-menu" aria-label="Main menu" popover>
       <a href="../index.html">Home</a>
       <a href="../docs/demo/index.html">Demo</a>
       <a href="../docs/index.html" aria-current="true">Documentation</a>
     </nav>
     <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Language: </span>English</summary>
+        <ul>
+          <li><a href="../docs/pl/status.html" hreflang="pl" lang="pl">Polski</a></li>
+          
+        </ul>
+      </details>
       <a href="https://github.com/robsonek/simple-panel">Source code</a>
       <a class="bar-button" href="../docs/installation.html">Install</a>
       <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
@@ -116,7 +126,7 @@
 </tr>
 <tr>
 <td><code>skipped</code></td>
-<td>The same for what was not looked at because the answer would say nothing right now, such as whether the programs of a site run while its settings are being changed, or while the site is turned off. That is no trouble, so it does not count for <code>status</code> and the exit code. A program that remembers problems from one answer to the next has to look at these <code>keys</code> as well before it takes one for gone. If the backup of a single site was left out, the <code>site</code> is here, and in <code>problems</code> it is among the <code>names</code> of <code>backup-failed</code></td>
+<td>The same for what was not looked at because the answer would say nothing right now, such as whether the programs of a site run while its settings are being changed, or while the site is turned off. That is no trouble, so it does not count for <code>status</code> and the exit code. A program that remembers problems from one answer to the next has to look at these <code>keys</code> as well before it takes one for gone. The backups of a single site need care: here the <code>site</code> says which one it is, but among the <code>problems</code> it is one of the <code>names</code> of <code>backup-failed</code> or <code>backup-lacks</code></td>
 </tr>
 <tr>
 <td><code>server</code></td>
@@ -131,7 +141,7 @@
 </div>
 <p>Each text is on one line. Times are in UTC, such as <code>2026-12-26T22:10:00Z</code>, and sizes in bytes. What is not known is <code>null</code> and never missing, and so is what there is not, such as <code>php</code> for a static site. The <code>state</code> of a site is <code>active</code>, <code>disabled</code>, <code>working</code> while it is being changed, when more than usual can be <code>null</code>, or <code>attention</code>. It is <code>missing</code> if the panel lists a site that the server does not have any more: then only its settings and its backups are there, and the rest is <code>null</code>. It is <code>damaged</code> if its files or its system user are gone. <code>differences</code> is <code>null</code> in the list of all sites, because it is only looked at for a single one. In the first minutes after the setup, the number of pending updates is <code>null</code>, because the server has not looked for any yet.</p>
 <p>A program whose <code>state</code> is <code>unknown</code> is there, but it cannot be told whether it works or is paused.</p>
-<p><code>network</code> of a site has <code>closed</code>, which is <code>false</code> for an open one, its <code>exceptions</code> as texts, and <code>certain</code>. That is <code>true</code> if the site was seen to be like that, and <code>false</code> if the rules are not in place, if nobody knows, or if the user of the site asks. The field is <code>null</code> if that is not known, such as while the site is being changed.</p>
+<p><code>network</code> of a site has <code>closed</code>, which is <code>false</code> for an open one, its <code>exceptions</code> as texts, and <code>certain</code>. These are the settings that the server has. <code>certain</code> is <code>true</code> if the site was seen to be like that. It is <code>false</code> if the rules for that are not in place, if it is not known whether they are, or if the user of the site asks. If not even the settings are known, such as while the site is being changed, all of <code>network</code> is <code>null</code>.</p>
 <p>The commands of programs and cron jobs are not in it, because they can have passwords in them. A cron job has the number that is in the address of its page in the panel. Its <code>result</code> is that of the last run that is recorded: <code>succeeded</code>, <code>failed</code>, <code>no result</code>, <code>running</code> or <code>never</code>. <code>certain</code> is <code>true</code> if it has missed no start since then. It is <code>false</code> if one is missing, and if nobody can tell, for example because cron was started or the jobs were written after the job was due. The tab <strong>Cron</strong> shows no green word then, and the text of the command says that a start may be missing.</p>
 <h3 id="how-large-a-site-is">How large a site is <a class="anchor" href="#how-large-a-site-is" aria-label="Link to: How large a site is">#</a></h3>
 <p><code>disk</code> says what a site takes of the disk: all of it in <code>bytes</code>, which is the sum of the files, databases, logs, Redis and temporary files, and the number of <code>files</code>. The server counts that every six hours, and more seldom if there are many large sites. <code>counted</code> says when that was, and <code>old</code> that it was more than a week ago. With <code>at_least</code>, something could not be counted, for example because the site has closed a directory, or the last attempt to count it has failed. It is <code>null</code> for a site that was not counted yet.</p>
@@ -211,7 +221,7 @@ exit 1
 </tr>
 <tr>
 <td><code>network-rules</code></td>
-<td>The rules for what sites reach in the network are missing or out of date, a closed site could start without them, or closed sites did not start with the server because of them</td>
+<td>The rules for what sites reach in the network are missing or out of date, a site with a closed network could start without them, or such sites did not start with the server because of them</td>
 </tr>
 <tr>
 <td><code>disk-full</code></td>
@@ -232,10 +242,6 @@ exit 1
 <tr>
 <td><code>kernel-guard</code></td>
 <td>The kernel does not keep sites from opening ports or unusual kinds of sockets, or from the sockets of each other, the module for one of these kinds is still loaded, a site hears what the server starts, sites ran without all this since the server has started, or an account of a person is kept from what only sites should be</td>
-</tr>
-<tr>
-<td><code>ssh-open</code></td>
-<td>SSH accepts passwords, or logins of root</td>
 </tr>
 <tr>
 <td><code>ssh-exceptions</code></td>
@@ -331,7 +337,7 @@ exit 1
 </tr>
 <tr>
 <td><code>site-failed</code></td>
-<td>The last change of a site did not succeed</td>
+<td>The last change of a site failed or was interrupted</td>
 </tr>
 <tr>
 <td><code>site-differs</code></td>
@@ -343,7 +349,7 @@ exit 1
 </tr>
 <tr>
 <td><code>php-old</code></td>
-<td>A site runs a version of PHP that gets no security updates any more</td>
+<td>A site runs a version of PHP that is at its end of life</td>
 </tr>
 <tr>
 <td><code>cron-failed</code></td>
@@ -502,7 +508,7 @@ exit 1
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

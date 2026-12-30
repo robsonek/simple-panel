@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>PHP without Sury · simple-panel</title>
+<title>PHP without Sury · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/php-without-sury.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/php-without-sury.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/php-without-sury.html">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,13 +15,20 @@
 <a class="skip-link" href="#main">Skip to the content</a>
 <header>
   <div class="bar">
-    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
     <nav class="menu" id="main-menu" aria-label="Main menu" popover>
       <a href="../index.html">Home</a>
       <a href="../docs/demo/index.html">Demo</a>
       <a href="../docs/index.html" aria-current="true">Documentation</a>
     </nav>
     <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Language: </span>English</summary>
+        <ul>
+          <li><a href="../docs/pl/php-without-sury.html" hreflang="pl" lang="pl">Polski</a></li>
+          
+        </ul>
+      </details>
       <a href="https://github.com/robsonek/simple-panel">Source code</a>
       <a class="bar-button" href="../docs/installation.html">Install</a>
       <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
@@ -30,7 +40,7 @@
 <main id="main">
 <h1 id="php-without-sury">PHP without Sury</h1>
 <p>The PHP of all sites comes from <a href="https://packages.sury.org/php/">packages.sury.org</a>, because that has several versions next to each other. Debian 13 itself has only PHP 8.4, which gets security updates from Debian. This page describes how to change to that one if Sury stops working for good.</p>
-<p><strong>Only a site that runs with PHP 8.4 can take this way.</strong> A new server and a new site begin with PHP 8.5, which Debian 13 does not have, so such a site has to go back to 8.4 first, and its code has to work with that. If this way out matters to you for a site, choose 8.4 for it now, while everything works: install 8.4 on the page <strong>PHP</strong> if it is not there, and choose it when you add the site, or under <strong>Settings</strong>. PHP 8.4 gets fixes until the end of 2028.</p>
+<p><strong>Only a site that runs with PHP 8.4 can take this way.</strong> A new server and a new site begin with PHP 8.5, which Debian 13 does not have, so such a site has to go back to 8.4 first, and its code has to work with that. If this way out matters to you for a site, choose 8.4 for it now, while everything works: install 8.4 on the page <strong>PHP</strong> if it is not there, and choose it when you add the site, or under <strong>Settings</strong>. PHP itself supports 8.4 until the end of 2028, and Debian takes care of its own package for as long as it supports Debian 13.</p>
 <p><strong>First of all: nothing breaks if Sury cannot be reached.</strong> The PHP that is installed goes on working. It only gets no updates, and no other version can be installed. The page <strong>Server</strong> says so. Wait for some days before you do any of this.</p>
 <h2 id="what-you-need-to-know-before">What you need to know before <a class="anchor" href="#what-you-need-to-know-before" aria-label="Link to: What you need to know before">#</a></h2>
 <ul>
@@ -78,7 +88,7 @@ dpkg-query -W php8.4-fpm
 </ol>
 <p>If something goes wrong, put the source back with <code>sudo mv /root/simple-panel-sury.sources /etc/apt/sources.list.d/</code> and run <code>sudo apt update &amp;&amp; sudo apt full-upgrade</code>. As long as Sury answers, that brings its packages back.</p>
 <h2 id="if-php-84-is-not-installed">If PHP 8.4 is not installed <a class="anchor" href="#if-php-84-is-not-installed" aria-label="Link to: If PHP 8.4 is not installed">#</a></h2>
-<p>That is so on every server that was set up with version 0.1.1 or later, unless somebody has installed it on the page <strong>PHP</strong>. The panel cannot install it without Sury, but it uses one that you install yourself. It works next to the versions that are still there from Sury, so you can change the sites one after the other. Do step 3 first. The first command here keeps the service of the package from starting, because each site has one of its own:</p>
+<p>That is so on every server, unless somebody has installed it on the page <strong>PHP</strong>. The panel cannot install it without Sury, but it uses one that you install yourself. It works next to the versions that are still there from Sury, so you can change the sites one after the other. Do step 3 first. The first command here keeps the service of the package from starting, because each site has one of its own:</p>
 <pre><code class="language-sh">sudo systemctl mask php8.4-fpm.service
 sudo apt install php8.4-fpm php8.4-cli php8.4-mbstring php8.4-xml php8.4-bcmath php8.4-curl php8.4-intl php8.4-zip php8.4-gd php8.4-redis php8.4-mysql php8.4-sqlite3
 </code></pre>
@@ -132,7 +142,7 @@ sudo apt install php8.4-fpm php8.4-cli php8.4-mbstring php8.4-xml php8.4-bcmath 
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

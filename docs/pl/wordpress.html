@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>WordPress · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/wordpress.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/wordpress.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/wordpress.html">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../../index.html"><img src="../../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
+    <nav class="menu" id="main-menu" aria-label="Menu główne" popover>
+      <a href="../../index.html">Strona główna</a>
+      <a href="../../docs/pl/demo/index.html">Demo</a>
+      <a href="../../docs/pl/index.html" aria-current="true">Dokumentacja</a>
+    </nav>
+    <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Język: </span>Polski</summary>
+        <ul>
+          <li><a href="../../docs/wordpress.html" hreflang="en" lang="en">English</a></li>
+          
+        </ul>
+      </details>
+      <a href="https://github.com/robsonek/simple-panel">Kod źródłowy</a>
+      <a class="bar-button" href="../../docs/pl/installation.html">Zainstaluj</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">Wszystkie strony dokumentacji</a></p>
+<main id="main">
+<p class="about"><a href="../../docs/wordpress.html">Przeczytaj tę stronę po angielsku</a></p>
+<h1 id="wordpress">WordPress</h1>
+<p>Panel przygotowuje witrynę dla WordPressa, ale go nie instaluje. Oto kroki od pustej witryny do działającej. Zamiast <code>example.com</code> wpisz swoją domenę.</p>
+<p>Najpierw skieruj DNS domeny na serwer. Witryna sama dostanie wtedy certyfikat z Let's Encrypt. Do tego czasu przeglądarki ostrzegają przed certyfikatem, który wystawił serwer.</p>
+<p>Jeśli witryna ma inny katalog publiczny niż <code>public</code>, użyj go w poleceniach.</p>
+<h2 id="from-an-empty-site-to-wordpress">Od pustej witryny do WordPressa <a class="anchor" href="#from-an-empty-site-to-wordpress" aria-label="Link do: Od pustej witryny do WordPressa">#</a></h2>
+<ol>
+<li>
+<p><strong>Witryna.</strong> Otwórz <strong>Witryny</strong>, wybierz <strong>Dodaj witrynę</strong>, wpisz domenę i wybierz <strong>WordPress</strong>.</p>
+</li>
+<li>
+<p><strong>Twój klucz.</strong> Na zakładce <strong>SSH</strong> tej witryny dodaj swój publiczny klucz SSH. Strona pokaże potem polecenie, którym się logujesz.</p>
+</li>
+<li>
+<p><strong>Baza danych.</strong> Utwórz ją na zakładce <strong>Bazy danych</strong>. Zanotuj jej nazwę, użytkownika i hasło, które jest pokazywane tylko raz.</p>
+</li>
+<li>
+<p><strong>Pliki.</strong> Zaloguj się poleceniem z zakładki <strong>SSH</strong>. Jesteś w katalogu witryny. To polecenie pobiera WordPressa do jej katalogu publicznego:</p>
+<pre><code class="language-sh">curl -sS https://wordpress.org/latest.tar.gz | tar xz --strip-components=1 -C public
+</code></pre>
+<p>Możesz też skopiować pliki do <code>public</code> przez SFTP, na przykład pliki witryny, którą tu przenosisz.</p>
+<p><strong>Zaraz potem wykonaj krok 5.</strong> Do tego czasu każdy, kto otworzy witrynę, może zainstalować WordPressa dla siebie i uruchamiać w niej własne programy, a są roboty, które właśnie po to szukają nowych domen. Jeśli nie możesz od razu przejść dalej, ustaw hasło na zakładce <strong>Dostęp</strong>, zanim skopiujesz pliki. To samo dotyczy plików innej witryny bez jej <code>wp-config.php</code>.</p>
+</li>
+<li>
+<p><strong>Instalacja.</strong> Otwórz <code>https://example.com/</code>. WordPress pyta o bazę danych: wpisz to, co masz zanotowane, a jako host zostaw <code>localhost</code>. Wtyczki, motywy i aktualizacje działają potem bez FTP, bo pliki należą do użytkownika witryny.</p>
+</li>
+<li>
+<p><strong>WP-Cron.</strong> WordPress wykonuje swoje zaplanowane czynności, takie jak publikacja wpisów o ustalonej porze, tylko wtedy, gdy ktoś otworzy stronę. Aby wykonywały się na czas, wstaw ten wiersz do <code>public/wp-config.php</code>, nad komentarzem, który mówi, żeby dalej już nic nie zmieniać („stop editing”):</p>
+<pre><code class="language-php">define('DISABLE_WP_CRON', true);
+</code></pre>
+<p>Potem przejdź do zakładki <strong>Cron</strong>, wybierz <strong>Wypełnij formularz dla crona WordPressa</strong> i potwierdź zadanie kodem. Co 5 minut wykonuje ono to polecenie:</p>
+<pre><code class="language-sh">php public/wp-cron.php
+</code></pre>
+</li>
+</ol>
+<h2 id="moving-a-site-that-exists">Przenoszenie istniejącej witryny <a class="anchor" href="#moving-a-site-that-exists" aria-label="Link do: Przenoszenie istniejącej witryny">#</a></h2>
+<ol>
+<li>
+<p>Wykonaj kroki 1–3 opisane wyżej. Jeśli baza danych będzie mieć tę samą nazwę co wcześniej, później będzie mniej do zmiany.</p>
+</li>
+<li>
+<p>Wyeksportuj bazę danych u poprzedniego dostawcy, na przykład w phpMyAdminie.</p>
+</li>
+<li>
+<p>Ustaw hasło na zakładce <strong>Dostęp</strong>, zanim cokolwiek skopiujesz.</p>
+</li>
+<li>
+<p>Skopiuj pliki do <code>public</code> przez SFTP, wszystkie oprócz <code>wp-config.php</code>. W kopii tego pliku wpisz nazwę, użytkownika i hasło nowej bazy danych, z hostem <code>localhost</code>, i skopiuj ją na końcu.</p>
+</li>
+<li>
+<p>Skopiuj eksport do katalogu witryny, nie do <code>public</code>. Zaloguj się przez SSH i wczytaj go poniższym poleceniem, które usuwa plik, jeśli wczytał się cały. Zamiast <code>USER</code> wpisz użytkownika bazy danych, a zamiast <code>DATABASE</code> jej nazwę. Polecenie pyta o hasło bazy danych:</p>
+<pre><code class="language-sh">mariadb -u USER -p DATABASE &lt; dump.sql &amp;&amp; rm dump.sql
+</code></pre>
+</li>
+<li>
+<p>Obejrzyj witrynę, a potem usuń hasło na zakładce <strong>Dostęp</strong>.</p>
+</li>
+</ol>
+<p>Aby obejrzeć witrynę przed zmianą DNS, dodaj jej nazwę do pliku <code>hosts</code> na swoim komputerze, z adresem nowego serwera.</p>
+<h2 id="mails">Maile <a class="anchor" href="#mails" aria-label="Link do: Maile">#</a></h2>
+<p><strong>WordPress potrzebuje tutaj wtyczki do wysyłania maili.</strong> Sam przekazuje je programowi serwera, <code>sendmail</code>, który w witrynie nie działa, niezależnie od tego, z czym witryna może łączyć się w sieci. Zwykle zauważa to najpierw ktoś, kto zapomniał hasła. WordPress mówi wtedy, że maila nie udało się wysłać: „The email could not be sent. Your site may not be correctly configured to send emails.” W <a href="logs.html">logu PHP</a> jest wtedy „mail() has sent nothing”, także jeśli na serwerze jest zainstalowany serwer poczty taki jak Postfix, zobacz <a href="php.html#mails">Maile</a>.</p>
+<p>Zainstaluj wtyczkę, która wysyła maile przez SMTP, i wyślij z niej testowego maila:</p>
+<ul>
+<li><strong>Z dostawcą poczty:</strong> wpisz serwer, port, użytkownika i hasło, które od niego masz. Witryna łączy się z nim przez internet, więc nie trzeba na nic zezwalać.</li>
+<li><strong>Z serwerem poczty na tym serwerze:</strong> wpisz <code>127.0.0.1</code> i port 25, bez szyfrowania, i wyłącz to, co wtyczka nazywa „Auto TLS” albo podobnie. Nowa witryna na początku nie może połączyć się z tym portem, zobacz <a href="sites.html#what-a-site-reaches">Z czym łączy się witryna</a>: otwórz zakładkę <strong>Sieć</strong> tej witryny, rozwiń <strong>Zezwól na coś jeszcze</strong>, wpisz 25 jako <strong>Port tego serwera</strong> i potwierdź to kodem.</li>
+</ul>
+<p>Jeśli wtyczka mówi „Could not connect to SMTP host. Failed to connect to server”, port nie jest jeszcze dozwolony albo nie nasłuchuje na nim żaden serwer poczty. Jeśli mówi coś o certyfikacie albo o <code>stream_socket_enable_crypto</code>, „Auto TLS” jest nadal włączone.</p>
+<h2 id="a-faster-site-with-redis">Szybsza witryna dzięki Redisowi <a class="anchor" href="#a-faster-site-with-redis" aria-label="Link do: Szybsza witryna dzięki Redisowi">#</a></h2>
+<p>WordPress na każdej stronie pyta bazę danych o to samo. Z <a href="redis.html">Redisem</a> trzyma odpowiedzi w pamięci. Najbardziej pomaga to tam, gdzie stron nie można przechowywać w całości, na przykład w sklepie albo dla zalogowanych odwiedzających.</p>
+<ol>
+<li>Na zakładce <strong>Redis</strong> tej witryny wybierz <strong>Dodaj</strong>. Proponowane ustawienia pasują do WordPressa, a potrzebuje on tylko jednego Redisa.</li>
+<li>W części <strong>Użycie w witrynie</strong> rozwiń <strong>WordPress</strong> i skopiuj pokazane wiersze do <code>public/wp-config.php</code>, nad komentarz, który mówi, żeby dalej już nic nie zmieniać („stop editing”).</li>
+<li>Zainstaluj w WordPressie wtyczkę <strong>Redis Object Cache</strong> i wybierz „Enable Object Cache” w jej ustawieniach.</li>
+</ol>
+<p>Wtyczka mówi wtedy, że jest połączona. „Flush Cache” opróżnia w niej pamięć podręczną tej witryny i żadnej innej. Zanim usuniesz Redisa z witryny, wyłącz pamięć podręczną we wtyczce i usuń te wiersze.</p>
+<p>Redis trzyma odpowiedzi bazy danych. Pamięć podręczna stron trzyma całe, gotowe strony, więc dla większości odwiedzających WordPress nawet się nie uruchamia, i sam ją zaleca w Site Health („Stan witryny”). Wtyczka Cache Enabler działa tu obok Redisa, bez żadnych ustawień na serwerze. W sklepie wpisz w jej ustawieniach ciasteczka koszyka, pod „Cache Exclusions” i „Cookies”, bo inaczej odwiedzający mogliby zobaczyć cudzy koszyk:</p>
+<pre><code class="language-text">/^(wp-postpass|wordpress_logged_in|comment_author|woocommerce_items_in_cart|wp_woocommerce_session)_?/
+</code></pre>
+<h2 id="images-and-pdf-files">Obrazy i pliki PDF <a class="anchor" href="#images-and-pdf-files" aria-label="Link do: Obrazy i pliki PDF">#</a></h2>
+<p>WordPress zaleca rozszerzenie imagick, które nie jest zainstalowane, ale działa bez niego. Aby je dodać, otwórz stronę <strong>PHP</strong>, rozwiń wiersz z liczbą rozszerzeń pod swoją wersją PHP i wybierz <strong>Dodaj</strong> obok imagick. Dostaną je wszystkie witryny z tą wersją. Pytanie przed dodaniem mówi, co to oznacza dla witryny, która przyjmuje pliki od odwiedzających. Rozszerzenie jest bez Ghostscripta: nie powstają wtedy podglądy plików PDF, a na obrazy to nie wpływa.</p>
+<h2 id="if-something-does-not-work">Gdy coś nie działa <a class="anchor" href="#if-something-does-not-work" aria-label="Link do: Gdy coś nie działa">#</a></h2>
+<ul>
+<li><strong>WordPress pyta o dane FTP.</strong> Pliki należą do innego użytkownika niż użytkownik witryny. Kopiuj je loginem z zakładki <strong>SSH</strong>, a nie jako administrator serwera.</li>
+<li><strong>Przesyłany plik jest za duży.</strong> Limit to <strong>Największy przesyłany plik (MB)</strong> na zakładce <strong>PHP</strong>.</li>
+<li><strong>404 albo 403 od nginx.</strong> Katalog publiczny witryny jest pusty albo pliki są w innym, na przykład w <code>public/wordpress</code>.</li>
+<li><strong>Maile nie dochodzą.</strong> Zobacz <a href="wordpress.html#mails">Maile</a>.</li>
+<li><strong>„cURL error 7: Failed to connect to ... port ...: Could not connect to server”.</strong> Wtyczka potrzebuje innej usługi na tym serwerze albo w sieci prywatnej, a nowa witryna nie może się z nią połączyć. Zakładka <strong>Sieć</strong> pokazuje ją w części <strong>Ostatnio odrzucone</strong> i tam możesz na nią zezwolić, zobacz <a href="sites.html#if-something-is-refused">Gdy coś jest odrzucane</a>. Sam WordPress niczego tam nie potrzebuje: aktualizacje, wtyczki i testy w Site Health działają bez zmian.</li>
+<li><strong>Wtyczka chce zmienić <code>.htaccess</code>.</strong> Taki plik nie ma tu żadnego działania. Jeśli wtyczka proponuje dyrektywy dla nginx, zobacz <a href="own-settings.html#directives-for-nginx">Dyrektywy dla nginx</a>.</li>
+<li>Wszystko inne jest w logu, zobacz <a href="logs.html">Logi</a>.</li>
+</ul>
+</main>
+<nav id="pages" aria-label="Dokumentacja">
+  <h2>Pierwsze kroki</h2>
+  <ul>
+    <li><a href="index.html">Wprowadzenie</a></li>
+    <li><a href="installation.html">Instalacja</a></li>
+    <li><a href="access.html">Logowanie i dostęp</a></li>
+    </ul>
+  <h2>Witryny</h2>
+  <ul>
+    <li><a href="sites.html">Witryny</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Bazy danych</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certyfikaty</a></li>
+    <li><a href="ssh.html">SSH i SFTP</a></li>
+    <li><a href="cron.html">Zadania crona</a></li>
+    <li><a href="programs.html">Programy, które działają cały czas</a></li>
+    <li><a href="logs.html">Logi</a></li>
+    </ul>
+  <h2>Krok po kroku</h2>
+  <ul>
+    <li><a href="wordpress.html" aria-current="page">WordPress</a>
+      <ul>
+        <li><a href="#from-an-empty-site-to-wordpress">Od pustej witryny do WordPressa</a></li>
+        <li><a href="#moving-a-site-that-exists">Przenoszenie istniejącej witryny</a></li>
+        <li><a href="#mails">Maile</a></li>
+        <li><a href="#a-faster-site-with-redis">Szybsza witryna dzięki Redisowi</a></li>
+        <li><a href="#images-and-pdf-files">Obrazy i pliki PDF</a></li>
+        <li><a href="#if-something-does-not-work">Gdy coś nie działa</a></li>
+        </ul></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Wdrożenia</a></li>
+    </ul>
+  <h2>Kopie zapasowe</h2>
+  <ul>
+    <li><a href="backups.html">Kopie zapasowe</a></li>
+    <li><a href="recovery.html">Odzyskiwanie</a></li>
+    </ul>
+  <h2>Serwer</h2>
+  <ul>
+    <li><a href="server.html">Serwer i aktualizacje</a></li>
+    <li><a href="notifications.html">Powiadomienia mailem</a></li>
+    <li><a href="status.html">Stan w wierszu poleceń</a></li>
+    <li><a href="firewall.html">Zapora</a></li>
+    <li><a href="own-settings.html">Własne ustawienia</a></li>
+    <li><a href="security.html">Bezpieczeństwo</a></li>
+    <li><a href="php-without-sury.html">PHP bez Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+</div></footer>
+</body>
+</html>

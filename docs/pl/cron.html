@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Zadania crona · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/cron.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/cron.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/cron.html">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../../index.html"><img src="../../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
+    <nav class="menu" id="main-menu" aria-label="Menu główne" popover>
+      <a href="../../index.html">Strona główna</a>
+      <a href="../../docs/pl/demo/index.html">Demo</a>
+      <a href="../../docs/pl/index.html" aria-current="true">Dokumentacja</a>
+    </nav>
+    <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Język: </span>Polski</summary>
+        <ul>
+          <li><a href="../../docs/cron.html" hreflang="en" lang="en">English</a></li>
+          
+        </ul>
+      </details>
+      <a href="https://github.com/robsonek/simple-panel">Kod źródłowy</a>
+      <a class="bar-button" href="../../docs/pl/installation.html">Zainstaluj</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">Wszystkie strony dokumentacji</a></p>
+<main id="main">
+<p class="about"><a href="../../docs/cron.html">Przeczytaj tę stronę po angielsku</a></p>
+<h1 id="cron-jobs">Zadania crona</h1>
+<p>Zadanie crona to polecenie, które serwer sam wykonuje dla witryny, na przykład co pięć minut albo co noc. Do czegoś, co ma działać cały czas, na przykład workera kolejki, użyj <a href="programs.html">programu</a>.</p>
+<h2 id="adding-a-cron-job">Dodawanie zadania crona <a class="anchor" href="#adding-a-cron-job" aria-label="Link do: Dodawanie zadania crona">#</a></h2>
+<ol>
+<li>Otwórz witrynę i przejdź do zakładki <strong>Cron</strong>.</li>
+<li>Otwórz <strong>Dodaj zadanie crona</strong>. Wybierz jeden z harmonogramów w polu <strong>Typowe harmonogramy</strong> albo wpisz własny, zobacz <a href="cron.html#writing-a-schedule">Jak zapisać harmonogram</a>.</li>
+<li>Wpisz polecenie, wybierz <strong>Dalej</strong> i potwierdź to kodem.</li>
+<li>Wybierz <strong>Uruchom teraz</strong> obok zadania, co wymaga nowego kodu, a potem otwórz pod nim <strong>Wynik i więcej</strong>, aby zobaczyć, czy działa.</li>
+</ol>
+<p>Polecenie to jeden wiersz, który <code>bash</code> wykonuje jako użytkownik witryny, w katalogu witryny. <code>php</code> to wersja PHP tej witryny. Dla witryny z WordPressem albo Laravelem zakładka ma link, który wypełnia formularz zadaniem, jakiego potrzebują, dopóki tego zadania nie ma na liście. Sam link niczego nie zmienia: sprawdzasz zadanie i potwierdzasz je jak każde inne.</p>
+<p>Nie wpisuj do polecenia haseł. Widzą je wszyscy administratorzy i zostaje ono w logach panelu. Miejsce haseł jest w pliku witryny, poza katalogiem publicznym.</p>
+<h2 id="writing-a-schedule">Jak zapisać harmonogram <a class="anchor" href="#writing-a-schedule" aria-label="Link do: Jak zapisać harmonogram">#</a></h2>
+<p>Harmonogram ma pięć pól: minuta, godzina, dzień miesiąca, miesiąc i dzień tygodnia. <code>*</code> oznacza każdą wartość.</p>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>Harmonogram</th>
+<th>Kiedy się uruchamia</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>*/10 * * * *</code></td>
+<td>co 10 minut</td>
+</tr>
+<tr>
+<td><code>30 2 * * *</code></td>
+<td>codziennie o 02:30</td>
+</tr>
+<tr>
+<td><code>0 8 * * 1</code></td>
+<td>w każdy poniedziałek o 08:00</td>
+</tr>
+<tr>
+<td><code>0 6-18 * * *</code></td>
+<td>co godzinę od 06:00 do 18:00</td>
+</tr>
+<tr>
+<td><code>0 0 1 * *</code></td>
+<td>pierwszego dnia każdego miesiąca</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Godziny są w strefie czasowej serwera, którą podaje zakładka.</p>
+<h2 id="what-happened">Co się wydarzyło <a class="anchor" href="#what-happened" aria-label="Link do: Co się wydarzyło">#</a></h2>
+<p>Każde zadanie ma wiersz: kiedy się uruchamia, kiedy ruszy następnym razem i jak skończyło się ostatnie uruchomienie. Pod nim, w <strong>Wynik i więcej</strong>, jest to, co wypisało ostatnie uruchomienie, najwyżej ostatnie 64 KB, i przyciski do zmian. Gdy zadanie działa, wynik wciąż ładuje się na nowo, dopóki jest rozwinięty. Sam wiersz pozostaje taki, jaki był przy ładowaniu strony.</p>
+<ul>
+<li><strong>Zadanie, które jeszcze działa, nie uruchamia się drugi raz</strong>, chyba że na to pozwolisz, zobacz niżej. Jeśli zadanie na każdą minutę potrzebuje trzech minut, uruchomienia pomiędzy nimi są pomijane.</li>
+<li><strong>„Nie dało się uruchomić”:</strong> polecenie w ogóle nie ruszyło. To, co jest po słowach „W zapisie jest”, pochodzi z pliku, do którego może pisać sama witryna, więc nie wykonuj żadnych próśb, które się tam znajdą.</li>
+<li><strong>„Nie udało się, kod wyjścia 127”:</strong> nie znaleziono polecenia. Sprawdź, jak jest zapisane.</li>
+<li><strong>„Przerwane przez SIGKILL”:</strong> zadanie zajęło za dużo pamięci albo ktoś je zatrzymał.</li>
+<li><strong>„Nie wiadomo, jak się skończyło”:</strong> serwer uruchomił się ponownie w trakcie zadania albo ktoś je zatrzymał.</li>
+<li><strong>„Nie ma pewności”:</strong> ostatnie zapisane uruchomienie się powiodło, ale późniejszego nie dało się wykonać albo zapisać. Wiersz poniżej mówi, co wie o tym serwer.</li>
+<li><strong>„Miało się uruchomić ..., brak zapisu”:</strong> zadanie miało ruszyć o tej porze i od tego czasu co najmniej raz jeszcze, a nie zostawiło żadnego śladu. Zobacz <a href="cron.html#if-a-job-does-not-start">Gdy zadanie się nie uruchamia</a>. Liczy się to od chwili, gdy cron został włączony albo zadania witryny zostały ostatnio zapisane, na przykład przy zmianie na zakładce albo w ustawieniach. Dlatego przy rzadkim zadaniu, na przykład raz w miesiącu, wychodzi to na jaw późno, a jeśli serwer jest uruchamiany ponownie częściej, to nigdy.</li>
+<li><strong>„Wykonano”, które nie jest zielone:</strong> po tym uruchomieniu zadanie miało ruszyć ponownie i nie ma zapisu takiego uruchomienia, ale od tego czasu cron został włączony albo zadania zostały zapisane na nowo. Sprawdź ponownie po następnym uruchomieniu.</li>
+<li><strong>„Brak zapisanych uruchomień”:</strong> zadanie jeszcze się nie uruchamiało albo jego zapisu już nie ma. Zapisy trzyma sama witryna, w <code>.sp/cron</code>, więc program witryny może je usunąć albo uszkodzić.</li>
+<li><strong>„następne uruchomienie: nie wiadomo”:</strong> serwer nie odpowiada, nie wiadomo, jaką ma strefę czasową, żaden dzień nie pasuje do harmonogramu albo w następnym pasującym dniu zmienia się czas. W tym ostatnim przypadku zadanie uruchomi się tego dnia, ale panel nie przewiduje, o której.</li>
+</ul>
+<p>Uruchomienie może trwać dowolnie długo. <strong>Zatrzymaj</strong> kończy takie, które się zawiesiło.</p>
+<h2 id="if-a-job-does-not-start">Gdy zadanie się nie uruchamia <a class="anchor" href="#if-a-job-does-not-start" aria-label="Link do: Gdy zadanie się nie uruchamia">#</a></h2>
+<p>Gdy na godzinach, które pokazuje zakładka, nie można polegać, jest to na niej napisane:</p>
+<ul>
+<li><strong>„Witryna jest nadal wyłączona na serwerze”:</strong> włączono ją w panelu, ale to się nie udało albo jeszcze czeka. Dopóki to się nie wykona, nie uruchamia się żadne zadanie witryny. Na górze strony jest operacja, która tego dotyczy, a jeśli się nie udała, także <strong>Spróbuj ponownie</strong>. Odwrotnie też bywa: witryna wyłączona tylko w panelu może nadal uruchamiać swoje zadania i zakładka mówi także o tym.</li>
+<li><strong>„The cron daemon is not running”:</strong> cron nie działa, więc żadne zadanie żadnej witryny nie uruchamia się samo. Uruchom crona na stronie <strong>Serwer</strong> w części <strong>Usługi</strong>.</li>
+<li><strong>„To nie jest już takie, jak zostawił to panel”:</strong> ktoś zmienił albo usunął na serwerze pliki zadań, na przykład tabelę w <code>/etc/cron.d</code>. Zadania mogą się wtedy uruchamiać o innych porach albo wcale. <strong>Zastosuj ponownie zadania crona</strong> zapisuje te pliki od nowa, tak samo jak każda zmiana zadania na zakładce. Ręczne zmiany wtedy przepadają: wprowadź je zamiast tego do zadań na zakładce.</li>
+<li><strong>„Niektóre zadania crona są na serwerze inne niż w panelu albo ich tam nie ma”:</strong> jakaś zmiana tam nie dotarła. Wiersz zadania mówi, co ma serwer. <strong>Zastosuj ponownie zadania crona</strong> wprowadza listę na serwer.</li>
+</ul>
+<p>Jeśli zakładka nie wymienia niczego z tej listy, a zadanie mimo to nie uruchomiło się o swojej porze, zajrzyj do logu crona na serwerze: <code>sudo journalctl -u cron --since today</code>. Po <code>sudo systemctl restart cron</code> cron czyta wszystkie tabele od nowa. Możliwe też, że zapis uruchomienia usunął program witryny, zobacz wyżej.</p>
+<h2 id="runs-that-overlap">Uruchomienia, które się nakładają <a class="anchor" href="#runs-that-overlap" aria-label="Link do: Uruchomienia, które się nakładają">#</a></h2>
+<p>Z opcją <strong>Uruchamiaj, nawet gdy poprzednie uruchomienie jeszcze trwa</strong> zadanie rusza o każdej swojej porze, niezależnie od tego, co robią wcześniejsze uruchomienia. Ta opcja pasuje do zadania, które tylko sprawdza, co jest do zrobienia, na przykład schedulera Laravela. Nie nadaje się do takiego, które zrobiłoby tę samą pracę dwa razy, na przykład importu.</p>
+<p>Jednocześnie może trwać najwyżej 10 uruchomień. Jeśli wszystkie jeszcze trwają, następne jest pomijane, a wiersz zadania mówi, kiedy to było. Zwykle znaczy to, że zadanie się zawiesza. Wszystkie uruchomienia dzielą pamięć witryny z jej PHP.</p>
+<p>Wiersz i wynik dotyczą uruchomienia, które zaczęło się jako ostatnie. Wiersz mówi też, ile ich trwa.</p>
+<h2 id="changing-and-stopping-jobs">Zmienianie i zatrzymywanie zadań <a class="anchor" href="#changing-and-stopping-jobs" aria-label="Link do: Zmienianie i zatrzymywanie zadań">#</a></h2>
+<p><strong>Zatrzymaj</strong> jest obok zadania, w miejscu <strong>Uruchom teraz</strong>, i tylko wtedy, gdy zadanie działa. Pozostałe przyciski są w <strong>Wynik i więcej</strong>. <strong>Zatrzymaj</strong> i <strong>Wyłącz</strong> nie wymagają kodu, a wszystko inne tak.</p>
+<ul>
+<li><strong>Zatrzymaj</strong> kończy uruchomienie, które trwa, a <strong>Zatrzymaj wszystkie</strong> każde z nich.</li>
+<li><strong>Wyłącz</strong> zachowuje zadanie, ale harmonogram już go nie uruchamia. Uruchomienie, które trwa, nie jest zatrzymywane.</li>
+<li><strong>Edytuj</strong> nie zatrzymuje uruchomienia, które trwa, chyba że zmieniasz to, czy uruchomienia mogą się nakładać.</li>
+<li><strong>Usuń</strong> zatrzymuje je i usuwa zadanie.</li>
+</ul>
+<p>Jeśli witryna jest wyłączona, jej zadania się nie uruchamiają. Witryna może mieć 50 zadań.</p>
+<p>Na serwerze pliki tych zadań w <code>/etc/cron.d</code> mają daty liczone od 2000 roku, tak samo jak ten katalog. To celowe: cron porównuje tylko te daty, aby ustalić, co się zmieniło, i dzięki temu niczego nie przeoczy. Daty, które agent tam zastaje i zastępuje, zapisuje w swoim logu: <code>sudo journalctl -u simple-panel-agent</code>.</p>
+<p>Zadania w części <strong>Tylko na serwerze</strong> zostają bez zmian, ale panel ich nie zna. Dzieje się tak, jeśli panel został zainstalowany od nowa albo usuwanie się nie udało: takie zadanie znika przy następnej zmianie dowolnego zadania, a pytanie przed nią je wymienia. Aby zmienić takie zadanie, dodaj je od nowa i usuń to z serwera.</p>
+</main>
+<nav id="pages" aria-label="Dokumentacja">
+  <h2>Pierwsze kroki</h2>
+  <ul>
+    <li><a href="index.html">Wprowadzenie</a></li>
+    <li><a href="installation.html">Instalacja</a></li>
+    <li><a href="access.html">Logowanie i dostęp</a></li>
+    </ul>
+  <h2>Witryny</h2>
+  <ul>
+    <li><a href="sites.html">Witryny</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Bazy danych</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certyfikaty</a></li>
+    <li><a href="ssh.html">SSH i SFTP</a></li>
+    <li><a href="cron.html" aria-current="page">Zadania crona</a>
+      <ul>
+        <li><a href="#adding-a-cron-job">Dodawanie zadania crona</a></li>
+        <li><a href="#writing-a-schedule">Jak zapisać harmonogram</a></li>
+        <li><a href="#what-happened">Co się wydarzyło</a></li>
+        <li><a href="#if-a-job-does-not-start">Gdy zadanie się nie uruchamia</a></li>
+        <li><a href="#runs-that-overlap">Uruchomienia, które się nakładają</a></li>
+        <li><a href="#changing-and-stopping-jobs">Zmienianie i zatrzymywanie zadań</a></li>
+        </ul></li>
+    <li><a href="programs.html">Programy, które działają cały czas</a></li>
+    <li><a href="logs.html">Logi</a></li>
+    </ul>
+  <h2>Krok po kroku</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Wdrożenia</a></li>
+    </ul>
+  <h2>Kopie zapasowe</h2>
+  <ul>
+    <li><a href="backups.html">Kopie zapasowe</a></li>
+    <li><a href="recovery.html">Odzyskiwanie</a></li>
+    </ul>
+  <h2>Serwer</h2>
+  <ul>
+    <li><a href="server.html">Serwer i aktualizacje</a></li>
+    <li><a href="notifications.html">Powiadomienia mailem</a></li>
+    <li><a href="status.html">Stan w wierszu poleceń</a></li>
+    <li><a href="firewall.html">Zapora</a></li>
+    <li><a href="own-settings.html">Własne ustawienia</a></li>
+    <li><a href="security.html">Bezpieczeństwo</a></li>
+    <li><a href="php-without-sury.html">PHP bez Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+</div></footer>
+</body>
+</html>

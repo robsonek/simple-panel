@@ -1,0 +1,186 @@
+<!DOCTYPE html><html lang="pl"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Nowa witryna · SimplePanel, demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Jasny motyw" data-dark-theme="Ciemny motyw" data-copied="Skopiowano" data-not-copied="Nie udało się skopiować, zaznacz tekst" data-gate-changed="Ta strona już się nie odświeża, bo serwer nie przyjął hasła, o które pyta przed wejściem do panelu. To hasło jest nowe albo zostało zmienione. Załaduj stronę ponownie i wpisz aktualne." data-signed-out="Ta strona już się nie odświeża, bo nastąpiło wylogowanie. Dzieje się tak godzinę po otwarciu ostatniej strony. Załaduj stronę ponownie, aby się zalogować." data-log-idle="Zatrzymano, bo od pół godziny nikt nie korzystał z tej strony." data-log-paused="Wstrzymano na czas czytania. Log ruszy dalej, gdy wrócisz na koniec tekstu." data-log-signed-out="Zatrzymano, bo nastąpiło wylogowanie. Dzieje się tak godzinę po otwarciu ostatniej strony, a ten log się do tego nie liczy. Załaduj stronę ponownie, aby się zalogować." data-log-failed="Zatrzymano, bo nie udało się załadować logu." data-passkey-not-made="Klucz dostępu nie powstał: tworzenie zostało anulowane albo trwało za długo. Możesz spróbować ponownie. Jeśli przeglądarka ostrzega przed certyfikatem tej strony, klucze dostępu nie zadziałają, dopóki nie zostanie to naprawione." data-passkey-not-used="Nie użyto klucza dostępu: zostało to anulowane, trwało za długo albo nie ma tu klucza dla tego adresu. Spróbuj jeszcze raz albo użyj kodu. Jeśli przeglądarka ostrzega przed certyfikatem tej strony, klucze dostępu nie zadziałają, dopóki nie zostanie to naprawione." data-passkey-twice="To urządzenie lub ten menedżer haseł ma już klucz dostępu do Twojego konta." data-passkey-late="Ta strona jest otwarta zbyt długo. Wróć na stronę Konto i dodaj tam klucz dostępu jeszcze raz. Potrzebny będzie nowy kod." data-passkey-failed="Przeglądarka nie mogła tego zrobić. Jej komunikat: %s" data-no-answer="Panel nie odpowiedział. Spróbuj ponownie za chwilę albo użyj kodu." data-nothing-to-sign="Panel nie może teraz poprosić o klucz dostępu. Spróbuj ponownie za chwilę albo użyj kodu." data-changed="W międzyczasie coś się zmieniło, więc nic nie zrobiono." data-load-page-again="Załaduj tę stronę ponownie. Wpisane tu dane wtedy znikną, więc najpierw je skopiuj." data-sign-in-again="Nastąpiło wylogowanie. Zaloguj się ponownie w innej karcie i użyj tego przycisku jeszcze raz. Wpisane tu dane zostaną." data-months="sty lut mar kwi maj cze lip sie wrz paź lis gru" data-time="%d %m %y, %c UTC"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>SimplePanel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Menu główne">
+      <a href="index.html">Pulpit</a>
+      <a aria-current="page" href="sites.html">Witryny</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Zapora</a>
+      <a href="backups.html">Kopie zapasowe</a>
+      <a href="server.html">Serwer</a>
+      <a href="jobs.html">Operacje</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../sites.html#adding-a-site" rel="noopener" target="_blank">Pomoc<span class="visually-hidden"> do tej strony, w nowej karcie</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Zalogowane konto: </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Konto</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Inny motyw</button>
+          <form method="get" action="../../../index.html"><button>Wyloguj się</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+<p class="back"><a href="sites.html">Wszystkie witryny</a></p>
+<h1>Nowa witryna</h1>
+
+<form class="card form-card" method="get" action="nothing.html" data-demo="" novalidate="">
+  <section class="card-body">
+    <h2>Nazwy</h2>
+    <div>
+      <div class="mb-3">
+  <label class="form-label" for="domain">Domena</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="domain" required="" autofocus="" aria-describedby="domain-hint"/>
+  
+  <p class="form-hint" id="domain-hint">Bez http://. Przykłady: example.com, shop.example.com</p>
+</div>
+      <div id="site-www">
+        <div class="mb-3">
+  <label class="form-check" for="www">
+    <input class="form-check-input" type="checkbox" value="on" checked="" id="www" aria-describedby="www-hint"/>
+    <span class="form-check-label">Odpowiadaj też pod nazwą z www.</span>
+  </label>
+  
+  <p class="form-hint" id="www-hint">Tylko dla domeny takiej jak example.com, nie dla subdomeny.</p>
+</div>
+      </div>
+      <details class="fold" data-as-loaded="">
+        <summary>Inne nazwy (opcjonalnie)</summary>
+        <div class="mb-3">
+  <label class="form-label" for="aliases">Inne nazwy (opcjonalnie)</label>
+  <textarea class="form-control" rows="2" autocapitalize="none" autocorrect="off" spellcheck="false" id="aliases" aria-describedby="aliases-hint"></textarea>
+  
+  <p class="form-hint" id="aliases-hint">Kolejne domeny, pod którymi widać tę samą witrynę, rozdzielone spacjami albo w osobnych wierszach.</p>
+</div>
+      </details>
+    </div>
+  </section>
+  <section class="card-body">
+    <h2>Zawartość</h2>
+    <div>
+      <fieldset class="mb-3 choices">
+  <legend class="form-label">Czym jest ta witryna?</legend>
+  <label class="form-check" for="kind-php">
+    <input class="form-check-input" type="radio" id="kind-php" name="kind" value="php" checked=""/>
+    <span class="form-check-label">Aplikacja PHP</span>
+    <span class="form-check-description">Pasuje do większości aplikacji PHP.</span>
+  </label>
+  <label class="form-check" for="kind-wordpress">
+    <input class="form-check-input" type="radio" id="kind-wordpress" name="kind" value="wordpress"/>
+    <span class="form-check-label">WordPress</span>
+    <span class="form-check-description">Ustawienia dopasowane do WordPressa. Wgrywasz go samodzielnie: panel go nie instaluje.</span>
+  </label>
+  <label class="form-check" for="kind-laravel">
+    <input class="form-check-input" type="radio" id="kind-laravel" name="kind" value="laravel"/>
+    <span class="form-check-label">Laravel</span>
+    <span class="form-check-description">PHP, które działa tylko przez index.php.</span>
+  </label>
+  <label class="form-check" for="kind-static">
+    <input class="form-check-input" type="radio" id="kind-static" name="kind" value="static"/>
+    <span class="form-check-label">Pliki statyczne</span>
+    <span class="form-check-description">HTML, obrazy i inne pliki. Nic nie jest wykonywane.</span>
+  </label>
+  <label class="form-check" for="kind-proxy">
+    <input class="form-check-input" type="radio" id="kind-proxy" name="kind" value="proxy"/>
+    <span class="form-check-label">Odwrotne proxy</span>
+    <span class="form-check-description">Przekazuje żądania do programu albo do innego serwera.</span>
+  </label>
+  
+</fieldset>
+      <fieldset data-kinds="proxy">
+  <div class="mb-3">
+  <label class="form-label" for="proxy">Przekazuj żądania do</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="proxy" aria-describedby="proxy-hint"/>
+  
+  <p class="form-hint" id="proxy-hint">Protokół, host i port, na przykład <code>http://127.0.0.1:3000</code>. Aplikacja na tym serwerze musi działać jako osobna usługa, na porcie poniżej 32768. <a href="../sites.html#a-reverse-proxy">Czego potrzebuje</a></p>
+</div>
+  <div class="mb-3">
+  <label class="form-check" for="any_certificate">
+    <input class="form-check-input" type="checkbox" value="on" id="any_certificate" aria-describedby="any_certificate-hint"/>
+    <span class="form-check-label">Akceptuj każdy certyfikat</span>
+  </label>
+  
+  <p class="form-hint" id="any_certificate-hint">Tylko dla celu z <code>https</code>, któremu ufasz, a który nie ma ważnego certyfikatu, na przykład ma samopodpisany.</p>
+</div>
+</fieldset>
+      <fieldset data-kinds="php wordpress laravel static">
+      <details class="fold" data-as-loaded="">
+        <summary><span data-kinds="php wordpress">PHP 8.5, a odwiedzający widzą katalog <code>public</code></span><span data-kinds="laravel" hidden="">PHP 8.5, a odwiedzający widzą katalog <code>current/public</code></span><span data-kinds="static" hidden="">Odwiedzający widzą katalog <code>public</code></span></summary>
+        <fieldset data-kinds="php wordpress laravel">
+  
+  <div class="mb-3">
+  <label class="form-label" for="php">Wersja PHP</label>
+  <select class="form-select" id="php">
+    <option value="8.4">8.4</option>
+    <option value="8.5" selected="">8.5</option>
+    </select>
+  
+  
+</div>
+</fieldset>
+<fieldset data-kinds="php wordpress static">
+  <div class="mb-3">
+  <label class="form-label" for="public_dir">Katalog publiczny</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="public" id="public_dir" aria-describedby="public_dir-hint"/>
+  
+  <p class="form-hint" id="public_dir-hint">Ta część katalogu witryny, którą widzą odwiedzający. Zostaw puste, aby udostępnić cały katalog.</p>
+</div>
+</fieldset>
+<fieldset data-kinds="laravel">
+  <div class="mb-3">
+  <label class="form-label" for="laravel_dir">Katalog publiczny Laravela</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="current/public" id="laravel_dir" aria-describedby="laravel_dir-hint"/>
+  
+  <p class="form-hint" id="laravel_dir-hint">Narzędzia do wdrożeń, takie jak Deployer, trzymają działające wydanie w <code>current</code>. Wpisz <code>public</code>, jeśli wgrywasz projekt bez nich.</p>
+</div>
+</fieldset>
+      </details>
+      </fieldset>
+    </div>
+  </section>
+  <section class="card-body">
+    <h2>Co dostaje</h2>
+    <div>
+      <p>Witryna dostaje certyfikat samopodpisany, przed którym przeglądarki ostrzegają, a gdy tylko jej rekordy DNS wskażą na ten serwer, sama dostanie certyfikat z Let&#39;s Encrypt.</p>
+      <p>Jej sieć jest zamknięta: witryna łączy się z internetem, ze swoimi bazami danych i z witrynami na tym serwerze, a na resztę, której tu potrzebuje, zezwalasz na jej zakładce Sieć. <a href="../sites.html#what-a-site-reaches">Więcej na ten temat</a></p>
+      <fieldset data-kinds="proxy"><p>Aplikacja, do której odwrotne proxy przekazuje żądania, nie jest częścią witryny, więc to jej nie ogranicza.</p></fieldset>
+      <div class="btn-list">
+        <button class="btn btn-primary">Utwórz witrynę</button>
+        <a class="btn" href="sites.html">Anuluj</a>
+      </div>
+    </div>
+  </section>
+</form>
+</main>
+<footer class="site-footer">
+  <div class="container-xl">
+    <span>© 2026 SimplePanel</span>
+    <a href="../index.html">Dokumentacja</a>
+    <a href="https://github.com/robsonek/simple-panel/issues" rel="noopener noreferrer" target="_blank">Zgłoś problem<span class="visually-hidden"> w nowej karcie</span></a>
+    <a href="https://robsonek.github.io/simple-panel/" rel="noopener noreferrer" target="_blank">Strona projektu<span class="visually-hidden"> w nowej karcie</span></a>
+    
+  </div>
+</footer>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>To tylko demo, więc nic się nie dzieje. <a href="../installation.html">Zainstaluj panel</a></p><button type="button" class="btn btn-sm">Zamknij</button></div></div>
+</body></html>

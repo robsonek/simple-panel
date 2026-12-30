@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Powiadomienia mailem · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/notifications.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/notifications.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/notifications.html">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../../index.html"><img src="../../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
+    <nav class="menu" id="main-menu" aria-label="Menu główne" popover>
+      <a href="../../index.html">Strona główna</a>
+      <a href="../../docs/pl/demo/index.html">Demo</a>
+      <a href="../../docs/pl/index.html" aria-current="true">Dokumentacja</a>
+    </nav>
+    <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Język: </span>Polski</summary>
+        <ul>
+          <li><a href="../../docs/notifications.html" hreflang="en" lang="en">English</a></li>
+          
+        </ul>
+      </details>
+      <a href="https://github.com/robsonek/simple-panel">Kod źródłowy</a>
+      <a class="bar-button" href="../../docs/pl/installation.html">Zainstaluj</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">Wszystkie strony dokumentacji</a></p>
+<main id="main">
+<p class="about"><a href="../../docs/notifications.html">Przeczytaj tę stronę po angielsku</a></p>
+<h1 id="notifications-by-mail">Powiadomienia mailem</h1>
+<p><strong>Pulpit</strong> wie, co wymaga Twojej uwagi, ale tylko wtedy, gdy na niego zajrzysz. Wystarczy jedno polecenie, a serwer będzie też wysyłać Ci maila, gdy coś nie działa, i kolejnego, gdy to minie. Te maile są po angielsku.</p>
+<h2 id="setting-them-up">Włączanie powiadomień <a class="anchor" href="#setting-them-up" aria-label="Link do: Włączanie powiadomień">#</a></h2>
+<p>Potrzebujesz skrzynki u dowolnego dostawcy poczty i danych, których programy używają do wysyłania z niej maili: nazwy serwera poczty (SMTP), użytkownika i hasła. Dostawca podaje je w swojej pomocy, często pod nazwą „SMTP” lub „ustawienia programów pocztowych”. Wielu dostawców wymaga osobnego hasła dla każdego programu, czyli „hasła aplikacji”, i odrzuca to, którym logujesz się na ich stronie.</p>
+<p>Wykonaj na serwerze:</p>
+<pre><code class="language-sh">sudo simple-panel notify setup
+</code></pre>
+<p>Polecenie pyta o to wszystko i o Twój adres, a potem wysyła testowy mail. Jeśli serwer poczty go nie przyjmie, polecenie mówi dlaczego i nic nie zostaje zapisane. Poszukaj testowego maila także w spamie.</p>
+<p>Niech maile trafiają do skrzynki, która nie zależy od tego serwera. Jeśli jej domenę obsługuje ten serwer, mail o jego awarii może do Ciebie nie dotrzeć.</p>
+<h3 id="from-a-script">W skrypcie <a class="anchor" href="#from-a-script" aria-label="Link do: W skrypcie">#</a></h3>
+<p>Hasło pochodzi z pliku albo ze standardowego wejścia, nigdy z argumentu, bo argumenty widzi każdy użytkownik serwera:</p>
+<pre><code class="language-sh">echo &quot;$PASSWORD&quot; | sudo simple-panel notify setup --non-interactive \
+  --smtp-host smtp.example.com --smtp-user panel@example.com --password-file - --to you@example.com
+</code></pre>
+<p>Port to 587, chyba że podasz inny przez <code>--smtp-port</code>. Nadawcą maili jest użytkownik serwera poczty. Jeśli nie jest on adresem albo maile mają przychodzić z innego adresu, dodaj <code>--from</code>. Gdy później zmienisz ustawienia, nadawca zostaje ten sam, dopóki nie podasz innego użytkownika albo innego nadawcy.</p>
+<h2 id="what-you-get">Co dostajesz <a class="anchor" href="#what-you-get" aria-label="Link do: Co dostajesz">#</a></h2>
+<p>Mail wymienia to, co nowe, i podaje polecenie, które pomaga, jeśli takie jest. Program, który wysyła maile, sam zna te polecenia i od nikogo innego ich nie przyjmuje. Jeśli jakiegoś nie zna, mail mówi, że jest ono na pulpicie. Niżej jest to, co minęło, a potem to, co było już we wcześniejszym mailu i nadal trwa.</p>
+<ul>
+<li><strong>O pilnym problemie mail przychodzi po pięciu do dziesięciu minut,</strong> na przykład gdy nie działa MariaDB. Na pulpicie takie problemy są czerwone. To, co trwa tylko chwilę, na przykład gdy aktualizacja uruchamia ponownie usługę, nie wywołuje maila.</li>
+<li><strong>O ostrzeżeniu mail przychodzi po pół godzinie.</strong> Na pulpicie ostrzeżenia są pod nagłówkiem <strong>Może poczekać</strong>. To na przykład aktualizacja, która wymaga ponownego uruchomienia serwera.</li>
+<li><strong>O tym, co minęło, mail przychodzi po kwadransie,</strong> w którym problem się nie pojawił. Jeśli do tego czasu z tą samą rzeczą dzieje się coś innego, na przykład usługa nie działała, a teraz jest wyłączona, mail o obu mówi dopiero wtedy, gdy oba miną.</li>
+<li><strong>O problemie, który trwa, dostajesz jeden mail,</strong> i jeszcze jeden, jeśli się pogorszy. Nie ma przypomnień.</li>
+<li><strong>O tym, co wraca, dostajesz nowy mail.</strong> Za trzecim razem w ciągu doby mail mówi, że problem pojawia się i znika. Potem dostaniesz już tylko jeden, gdy problemu nie będzie przez sześć godzin.</li>
+<li><strong>To, co zdarza się w tym samym czasie, jest w jednym mailu,</strong> a w ciągu doby wychodzi najwyżej 20 maili. Dwa rodzaje się do tego nie liczą: pilne i pierwszy w ciągu doby o każdej witrynie. Reszta czeka i przychodzi później, jeśli nadal jest aktualna. Jeśli naraz pojawi się lub minie ponad 200 rzeczy, mail mówi, ile zostało, a następne maile je zawierają.</li>
+<li><strong>Jedna witryna nie może zużyć wszystkich Twoich maili.</strong> Z powodu jednej witryny wychodzą najwyżej cztery na dobę, a sześć, jeśli część z nich jest pilna. Potem nic, co dotyczy tej witryny, nie wywołuje maila, dopóki od pierwszych nie minie doba. Mówi o tym ostatni mail, a reszta jest na pulpicie. To, co pilne dla serwera albo dla innej witryny, zawsze przychodzi w zwykłym czasie, cokolwiek robi witryna, do której ktoś się włamał. Jeśli w ciągu doby wyjdzie ponad trzydzieści maili o pilnych sprawach serwera, następne są zbierane, każdy przez pół godziny. Tylko gdy naraz przejętych jest ponad piętnaście witryn, pilne wiadomości o pozostałych mogą musieć poczekać. Te o serwerze nadal przychodzą.</li>
+</ul>
+<p>To, czego nie udało się sprawdzić, nie liczy się ani jako problem, ani jako rozwiązane. Dopóki więc witryna jest zmieniana albo wyłączona, żaden mail nie mówi, że jej zepsuty program znów działa: przyjdzie dopiero wtedy, gdy uda się to sprawdzić. To, co tylko trwa, też nie wywołuje maila: kopia zapasowa, która zajmuje pół nocy, aktualizacja, która zatrzymuje usługę na kilka minut, przywracanie albo zamawianie certyfikatu. Jeśli czegoś nie da się ustalić przez sześć godzin, przychodzi o tym osobny mail.</p>
+<p>W mailach jest też nieudana kopia zapasowa pojedynczej witryny. Jeśli witryna nie ma aktualnej kopii w żadnym miejscu, jest to pilne, zobacz <a href="backups.html#when-a-backup-fails">Gdy kopia się nie uda</a>.</p>
+<p>Niektóre rzeczy są tylko na pulpicie i w żadnym mailu, na przykład nieudana lub przerwana zmiana zapory, zobacz <a href="status.html#the-whole-server">Cały serwer</a>. Nieudanego zadania crona nie ma na pulpicie, więc nie ma go też w mailu. Pokazują je strony witryny, a także <a href="status.html#the-whole-server"><code>simple-panel status</code></a> z jej domeną.</p>
+<h2 id="if-the-server-is-down">Gdy serwer nie działa <a class="anchor" href="#if-the-server-is-down" aria-label="Link do: Gdy serwer nie działa">#</a></h2>
+<p>Serwer, który jest wyłączony, nie ma połączenia z siecią albo ma zepsuty dysk, nie może niczego wysłać. Brak maila nie znaczy, że wszystko jest w porządku.</p>
+<p>Jeśli musisz wiedzieć także o tym, niech serwera pilnuje coś z zewnątrz: usługa monitoringu, która co minutę otwiera jedną z Twoich witryn, albo Twój własny system, który wykonuje przez SSH <a href="status.html#an-account-that-may-only-look"><code>simple-panel status</code></a>.</p>
+<h2 id="looking-testing-and-changing">Sprawdzanie, testowanie i zmiany <a class="anchor" href="#looking-testing-and-changing" aria-label="Link do: Sprawdzanie, testowanie i zmiany">#</a></h2>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>Polecenie</th>
+<th>Co robi</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sudo simple-panel notify show</code></td>
+<td>Mówi, dokąd idą maile, kiedy wyszedł ostatni i czy coś jest nie tak</td>
+</tr>
+<tr>
+<td><code>sudo simple-panel notify test</code></td>
+<td>Wysyła testowy mail z obecnymi ustawieniami</td>
+</tr>
+<tr>
+<td><code>sudo simple-panel notify setup</code></td>
+<td>Zmienia ustawienia. Zostaw odpowiedź pustą, aby zachować to, co jest</td>
+</tr>
+<tr>
+<td><code>sudo simple-panel notify off</code></td>
+<td>Wyłącza maile i usuwa hasło</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Strona <strong>Serwer</strong> pokazuje to samo w części <strong>Więcej</strong>, w wierszu <strong>Powiadomienia</strong>. W panelu nikt nie może tego zmienić, więc ten, kto przejmie konto w panelu, nie skieruje maili gdzie indziej ani nie odczyta hasła.</p>
+<p>Jeśli podasz inny adres, pierwszy mail na ten adres wymienia wszystkie problemy, które są w tej chwili.</p>
+<h2 id="if-no-mail-comes">Gdy maile nie przychodzą <a class="anchor" href="#if-no-mail-comes" aria-label="Link do: Gdy maile nie przychodzą">#</a></h2>
+<p>Gdy przez kwadrans nie udaje się nic wysłać, pulpit ostrzega o tym i podaje, co odpowiedział serwer poczty. Serwer sam próbuje dalej: najpierw po pięciu minutach, potem coraz rzadziej, a w końcu co godzinę. Jeśli przez dobę nie ma żadnego maila, loguje się na serwerze poczty i zaraz się rozłącza, więc o zmienionym haśle dowiesz się, zanim mail będzie Ci potrzebny.</p>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>Co podaje</th>
+<th>Co pomaga</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>„does not accept the user with this password”: serwer poczty nie przyjmuje użytkownika z tym hasłem</td>
+<td>Wielu dostawców wymaga hasła aplikacji. Utwórz je u dostawcy i wykonaj ponownie <code>sudo simple-panel notify setup</code></td>
+</tr>
+<tr>
+<td>„does not take mails from”: nie przyjmuje maili z podanego adresu</td>
+<td>Nadawcą musi być adres skrzynki albo taki, o którym dostawca wie, że jest Twój</td>
+</tr>
+<tr>
+<td>„cannot be reached”: nie można się z nim połączyć, albo „it did not answer in time”: nie odpowiedział na czas</td>
+<td>Niektórzy dostawcy hostingu blokują porty do wysyłania maili. Spróbuj drugiego z portów 465 i 587 albo zapytaj dostawcę hostingu</td>
+</tr>
+<tr>
+<td>„offers no encryption (STARTTLS) at this port”: na tym porcie nie oferuje szyfrowania</td>
+<td>Użyj 465 albo 587. Bez szyfrowania serwer niczego nie wysyła</td>
+</tr>
+<tr>
+<td>„it answers with more than any mail server has to say”: odpowiada więcej, niż ma do powiedzenia jakikolwiek serwer poczty, albo „the program that sends the mails has ended in the middle of an attempt”: program, który wysyła maile, zakończył się w połowie próby</td>
+<td>Pod tym adresem jest coś innego niż serwer poczty albo coś stoi po drodze. Sprawdź nazwę i port</td>
+</tr>
+<tr>
+<td>„does not offer an encryption that can be trusted”: nie oferuje szyfrowania, któremu można zaufać</td>
+<td>Nazwa serwera poczty musi być tą z jego certyfikatu. Zwykle jest to nazwa, którą dostawca podaje w swojej pomocy</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Jeśli polecenie mówi, że testowy mail został przyjęty, ale nie możesz go znaleźć, jest w spamie albo później odrzucił go dostawca odbiorcy. Wiadomość o tym przychodzi wtedy mailem do nadawcy.</p>
+<h2 id="what-is-in-a-mail">Co jest w mailu <a class="anchor" href="#what-is-in-a-mail" aria-label="Link do: Co jest w mailu">#</a></h2>
+<p>Nazwy Twoich witryn i to, co jest z nimi nie tak, więc dostawca poczty może to przeczytać. Nie ma w nim haseł, poleceń programów i zadań crona ani linków, które kogokolwiek wpuszczają. Fragmenty tekstu mogą pochodzić z witryny, na przykład błąd jej programu: adres, który zaczyna się tam od <code>http://</code> lub <code>https://</code>, jest zapisany tak, żeby programy pocztowe nie zrobiły z niego linku. Wiele z nich robi go jednak nawet z samej nazwy, takiej jak <code>example.com</code>.</p>
+<p>Maile wysyła osobny program z własnym użytkownikiem, <code>simple-panel-notify</code>. Ma on hasło do serwera poczty i dostęp do sieci, ale nie widzi ani witryn, ani bazy danych panelu, ani kopii zapasowych. Hasło jest w pliku <code>/etc/simple-panel/notify.json</code>, który może odczytać tylko root.</p>
+<p>Tego pliku nie ma w kopiach zapasowych panelu. Po <a href="recovery.html#after-a-recovery">odzyskaniu witryn</a> na innym serwerze wykonaj tam <code>sudo simple-panel notify setup</code>.</p>
+<p>Maile, które wysyłają Twoje witryny, nie mają z tym nic wspólnego.</p>
+</main>
+<nav id="pages" aria-label="Dokumentacja">
+  <h2>Pierwsze kroki</h2>
+  <ul>
+    <li><a href="index.html">Wprowadzenie</a></li>
+    <li><a href="installation.html">Instalacja</a></li>
+    <li><a href="access.html">Logowanie i dostęp</a></li>
+    </ul>
+  <h2>Witryny</h2>
+  <ul>
+    <li><a href="sites.html">Witryny</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Bazy danych</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certyfikaty</a></li>
+    <li><a href="ssh.html">SSH i SFTP</a></li>
+    <li><a href="cron.html">Zadania crona</a></li>
+    <li><a href="programs.html">Programy, które działają cały czas</a></li>
+    <li><a href="logs.html">Logi</a></li>
+    </ul>
+  <h2>Krok po kroku</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Wdrożenia</a></li>
+    </ul>
+  <h2>Kopie zapasowe</h2>
+  <ul>
+    <li><a href="backups.html">Kopie zapasowe</a></li>
+    <li><a href="recovery.html">Odzyskiwanie</a></li>
+    </ul>
+  <h2>Serwer</h2>
+  <ul>
+    <li><a href="server.html">Serwer i aktualizacje</a></li>
+    <li><a href="notifications.html" aria-current="page">Powiadomienia mailem</a>
+      <ul>
+        <li><a href="#setting-them-up">Włączanie powiadomień</a></li>
+        <li><a href="#what-you-get">Co dostajesz</a></li>
+        <li><a href="#if-the-server-is-down">Gdy serwer nie działa</a></li>
+        <li><a href="#looking-testing-and-changing">Sprawdzanie, testowanie i zmiany</a></li>
+        <li><a href="#if-no-mail-comes">Gdy maile nie przychodzą</a></li>
+        <li><a href="#what-is-in-a-mail">Co jest w mailu</a></li>
+        </ul></li>
+    <li><a href="status.html">Stan w wierszu poleceń</a></li>
+    <li><a href="firewall.html">Zapora</a></li>
+    <li><a href="own-settings.html">Własne ustawienia</a></li>
+    <li><a href="security.html">Bezpieczeństwo</a></li>
+    <li><a href="php-without-sury.html">PHP bez Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+</div></footer>
+</body>
+</html>

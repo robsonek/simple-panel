@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Recovery · simple-panel</title>
+<title>Recovery · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/recovery.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/recovery.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/recovery.html">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,13 +15,20 @@
 <a class="skip-link" href="#main">Skip to the content</a>
 <header>
   <div class="bar">
-    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
     <nav class="menu" id="main-menu" aria-label="Main menu" popover>
       <a href="../index.html">Home</a>
       <a href="../docs/demo/index.html">Demo</a>
       <a href="../docs/index.html" aria-current="true">Documentation</a>
     </nav>
     <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Language: </span>English</summary>
+        <ul>
+          <li><a href="../docs/pl/recovery.html" hreflang="pl" lang="pl">Polski</a></li>
+          
+        </ul>
+      </details>
       <a href="https://github.com/robsonek/simple-panel">Source code</a>
       <a class="bar-button" href="../docs/installation.html">Install</a>
       <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
@@ -29,7 +39,7 @@
 <p class="jump"><a href="#pages">All pages of the documentation</a></p>
 <main id="main">
 <h1 id="recovery">Recovery</h1>
-<p>Stay calm: a restore deletes no backup, and you can repeat every command here. Which of these do you have?</p>
+<p>Stay calm: a restore deletes no backup, and you can repeat every command here, unless its step says otherwise. Which of these do you have?</p>
 <ul>
 <li><strong><a href="recovery.html#only-the-remote-storage">Only the remote storage and the recovery key</a></strong> — the server is gone.</li>
 <li><strong><a href="recovery.html#only-the-old-disk">Only the old disk, or a copy of <code>/var/backups/simple-panel</code></a></strong> — the server is gone, and there was no remote place.</li>
@@ -51,7 +61,7 @@
 <ul>
 <li>It asks for the recovery key: enter that of the <strong>lost</strong> server. Capitals, spaces and dashes do not matter.</li>
 <li>It asks whether to create a new repository: <strong>stop with Ctrl-C.</strong> The place is mistyped, because there are no backups. Run the command again with the right one.</li>
-<li>It says that a server has left a lock there: the old one was lost during a backup. Look whether that is the name of the old server, and enter <code>yes</code>.</li>
+<li>It says that a server has left a lock there, and names it. If that is the old server, it was lost during a backup: enter <code>yes</code>. If it is another one, stop with Ctrl-C: either the place is mistyped, or that server uses it as well. Two servers must never share a place, so turn the backups of the other one off first, and then run the command again. If the lock is damaged and names nobody, enter <code>yes</code> only if no other server uses this place.</li>
 <li>For SFTP, it shows a new public key. Add it on the other side.</li>
 </ul>
 <p>At the end, it lists the sites that it has found, with the time of their last backups.</p>
@@ -130,7 +140,7 @@ sudo simple-panel backup restore --site shop.example.com --snapshot 0123abcd
 <p>Point the DNS of the domains to the new server. The certificates from the backup work until they expire. The panel orders new ones by itself as soon as the domains lead there.</p>
 </li>
 <li>
-<p>Open your own ports under <strong>Firewall</strong> again. If you had nginx directives of your own in <code>/etc/nginx/simple-panel.d</code>, take them from a backup of the panel itself, see <a href="recovery.html#reading-a-backup-without-the-panel">below</a>. Choose one of the lost server by its date: the newest one may be from the new server, which does not have them.</p>
+<p>Open your own ports under <strong>Firewall</strong> again. If you had nginx directives of your own in <code>/etc/nginx/simple-panel.d</code>, take them from a backup of the panel itself, see <a href="recovery.html#reading-a-backup-without-the-panel">below</a>. Choose one of the lost server by its date: the newest one may be from the new server, which does not have them. If only some addresses could reach the panel, or if it had a password in front of it, <a href="access.html#a-password-in-front-of-the-panel">set that up</a> again: the new server has neither.</p>
 </li>
 <li>
 <p><strong>Keep the old recovery key.</strong> The place that you have connected goes on with it, for good. If you came from the remote storage, you have two keys now: the old one for the remote place and the new one for the backups on the server.</p>
@@ -231,7 +241,7 @@ restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY restore ID --target /tmp/panel
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

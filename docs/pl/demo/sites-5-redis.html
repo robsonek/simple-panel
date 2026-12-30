@@ -1,0 +1,241 @@
+<!DOCTYPE html><html lang="pl"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Redis · shop.example.com · SimplePanel, demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Jasny motyw" data-dark-theme="Ciemny motyw" data-copied="Skopiowano" data-not-copied="Nie udało się skopiować, zaznacz tekst" data-gate-changed="Ta strona już się nie odświeża, bo serwer nie przyjął hasła, o które pyta przed wejściem do panelu. To hasło jest nowe albo zostało zmienione. Załaduj stronę ponownie i wpisz aktualne." data-signed-out="Ta strona już się nie odświeża, bo nastąpiło wylogowanie. Dzieje się tak godzinę po otwarciu ostatniej strony. Załaduj stronę ponownie, aby się zalogować." data-log-idle="Zatrzymano, bo od pół godziny nikt nie korzystał z tej strony." data-log-paused="Wstrzymano na czas czytania. Log ruszy dalej, gdy wrócisz na koniec tekstu." data-log-signed-out="Zatrzymano, bo nastąpiło wylogowanie. Dzieje się tak godzinę po otwarciu ostatniej strony, a ten log się do tego nie liczy. Załaduj stronę ponownie, aby się zalogować." data-log-failed="Zatrzymano, bo nie udało się załadować logu." data-passkey-not-made="Klucz dostępu nie powstał: tworzenie zostało anulowane albo trwało za długo. Możesz spróbować ponownie. Jeśli przeglądarka ostrzega przed certyfikatem tej strony, klucze dostępu nie zadziałają, dopóki nie zostanie to naprawione." data-passkey-not-used="Nie użyto klucza dostępu: zostało to anulowane, trwało za długo albo nie ma tu klucza dla tego adresu. Spróbuj jeszcze raz albo użyj kodu. Jeśli przeglądarka ostrzega przed certyfikatem tej strony, klucze dostępu nie zadziałają, dopóki nie zostanie to naprawione." data-passkey-twice="To urządzenie lub ten menedżer haseł ma już klucz dostępu do Twojego konta." data-passkey-late="Ta strona jest otwarta zbyt długo. Wróć na stronę Konto i dodaj tam klucz dostępu jeszcze raz. Potrzebny będzie nowy kod." data-passkey-failed="Przeglądarka nie mogła tego zrobić. Jej komunikat: %s" data-no-answer="Panel nie odpowiedział. Spróbuj ponownie za chwilę albo użyj kodu." data-nothing-to-sign="Panel nie może teraz poprosić o klucz dostępu. Spróbuj ponownie za chwilę albo użyj kodu." data-changed="W międzyczasie coś się zmieniło, więc nic nie zrobiono." data-load-page-again="Załaduj tę stronę ponownie. Wpisane tu dane wtedy znikną, więc najpierw je skopiuj." data-sign-in-again="Nastąpiło wylogowanie. Zaloguj się ponownie w innej karcie i użyj tego przycisku jeszcze raz. Wpisane tu dane zostaną." data-months="sty lut mar kwi maj cze lip sie wrz paź lis gru" data-time="%d %m %y, %c UTC"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>SimplePanel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Menu główne">
+      <a href="index.html">Pulpit</a>
+      <a aria-current="page" href="sites.html">Witryny</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Zapora</a>
+      <a href="backups.html">Kopie zapasowe</a>
+      <a href="server.html">Serwer</a>
+      <a href="jobs.html">Operacje</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../redis.html" rel="noopener" target="_blank">Pomoc<span class="visually-hidden"> do tej strony, w nowej karcie</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Zalogowane konto: </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Konto</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Inny motyw</button>
+          <form method="get" action="../../../index.html"><button>Wyloguj się</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+<p class="back"><a href="sites.html">Wszystkie witryny</a></p>
+<div class="page-head">
+  <h1>shop.example.com</h1>
+  <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Aktywna</span>
+</div>
+<nav class="tabs" aria-label="Strony tej witryny">
+  <details><summary>Redis <span class="quiet">7 z 13 zakładek</span></summary></details>
+  <a href="sites-5.html">Przegląd</a>
+  <a href="sites-5-settings.html">Ustawienia</a>
+  <a href="sites-5-php.html">PHP</a>
+  <a href="sites-5-tls.html">Certyfikat</a>
+  <a href="sites-5-access.html">Dostęp</a>
+  <a href="sites-5-databases.html">Bazy danych</a>
+  <a aria-current="page" href="sites-5-redis.html">Redis</a>
+  <a href="sites-5-cron.html">Cron</a>
+  <a href="sites-5-programs.html">Programy</a>
+  <a href="sites-5-ssh.html">SSH</a>
+  <a href="sites-5-network.html">Sieć</a>
+  <a href="sites-5-backups.html">Kopie zapasowe</a>
+  <a href="sites-5-logs.html">Logi</a>
+  </nav>
+
+
+
+
+
+
+
+
+
+<section class="card form-card mb-3" aria-labelledby="redis-title">
+  <div class="card-body">
+    <h2 id="redis-title">Redis</h2>
+    <ul class="rows">
+      <li id="redis-main">
+  <div class="row-line">
+    <span>main</span>
+    <div class="fact">
+      <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Działa</span><span class="visually-hidden">, </span>
+      <span>zajęte 253,4 MB z 256,0 MB (98%)</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">nie ma go w żadnej kopii zapasowej</span>
+      
+      <div class="quiet">Od ostatniego uruchomienia Redis usunął 18 264 wpisy z braku miejsca.</div>
+      
+      <details class="fold mt-2" id="settings-main">
+        <summary>Ustawienia: 256 MB, po zapełnieniu usuwa dane najdawniej używane<span class="visually-hidden">: Redis main</span></summary>
+        <form method="get" action="nothing.html" data-demo="" novalidate="">
+          <fieldset>
+            
+            
+            <div class="mb-3">
+  <label class="form-label" for="memory-main">Pamięć (MB)</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="256" inputmode="numeric" id="memory-main" autocomplete="off" maxlength="7" required="" aria-describedby="memory-main-hint"/>
+  
+  <p class="form-hint" id="memory-main-hint">Od 16 do 3970 MB. Redis zajmuje tylko tyle, ile potrzebują jego dane.</p>
+</div>
+<fieldset class="mb-3 choices">
+  <legend class="form-label">Gdy się zapełni</legend>
+  <label class="form-check" for="full-main-remove">
+    <input class="form-check-input" type="radio" id="full-main-remove" name="full" value="remove" checked=""/>
+    <span class="form-check-label">Usuwaj dane najdawniej używane</span>
+    <span class="form-check-description">Do pamięci podręcznej. Po awarii serwera może brakować danych z ostatnich minut.</span>
+  </label>
+  <label class="form-check" for="full-main-refuse">
+    <input class="form-check-input" type="radio" id="full-main-refuse" name="full" value="refuse"/>
+    <span class="form-check-label">Odrzucaj nowe dane</span>
+    <span class="form-check-description">Do kolejki i sesji. Nie traci niczego, co ma, nawet po awarii serwera, poza ostatnią sekundą.</span>
+  </label>
+  
+</fieldset>
+            <button class="btn btn-primary">Zapisz<span class="visually-hidden">: Redis main</span></button>
+          </fieldset>
+        </form>
+      </details>
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate="">
+      <fieldset>
+        
+        <button class="btn btn-sm">Usuń<span class="visually-hidden">: Redis main</span></button>
+      </fieldset>
+    </form>
+  </div>
+</li>
+      <li id="redis-second">
+  <div class="row-line">
+    <span>second</span>
+    <div class="fact">
+      <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Działa</span><span class="visually-hidden">, </span>
+      <span>zajęte 20,4 MB z 128,0 MB (15%)</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">nie ma go w żadnej kopii zapasowej</span>
+      
+      
+      
+      <details class="fold mt-2" id="settings-second">
+        <summary>Ustawienia: 128 MB, po zapełnieniu odrzuca nowe dane<span class="visually-hidden">: Redis second</span></summary>
+        <form method="get" action="nothing.html" data-demo="" novalidate="">
+          <fieldset>
+            
+            
+            <div class="mb-3">
+  <label class="form-label" for="memory-second">Pamięć (MB)</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="128" inputmode="numeric" id="memory-second" autocomplete="off" maxlength="7" required="" aria-describedby="memory-second-hint"/>
+  
+  <p class="form-hint" id="memory-second-hint">Od 16 do 3970 MB. Redis zajmuje tylko tyle, ile potrzebują jego dane.</p>
+</div>
+<fieldset class="mb-3 choices">
+  <legend class="form-label">Gdy się zapełni</legend>
+  <label class="form-check" for="full-second-remove">
+    <input class="form-check-input" type="radio" id="full-second-remove" name="full" value="remove"/>
+    <span class="form-check-label">Usuwaj dane najdawniej używane</span>
+    <span class="form-check-description">Do pamięci podręcznej. Po awarii serwera może brakować danych z ostatnich minut.</span>
+  </label>
+  <label class="form-check" for="full-second-refuse">
+    <input class="form-check-input" type="radio" id="full-second-refuse" name="full" value="refuse" checked=""/>
+    <span class="form-check-label">Odrzucaj nowe dane</span>
+    <span class="form-check-description">Do kolejki i sesji. Nie traci niczego, co ma, nawet po awarii serwera, poza ostatnią sekundą.</span>
+  </label>
+  
+</fieldset>
+            <button class="btn btn-primary">Zapisz<span class="visually-hidden">: Redis second</span></button>
+          </fieldset>
+        </form>
+      </details>
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate="">
+      <fieldset>
+        
+        <button class="btn btn-sm">Usuń<span class="visually-hidden">: Redis second</span></button>
+      </fieldset>
+    </form>
+  </div>
+</li>
+      </ul>
+    
+  </div>
+</section>
+
+<section class="card form-card mb-3" aria-labelledby="ready-title">
+  <div class="card-body">
+    <h2 id="ready-title">Użycie w witrynie</h2>
+    <ul class="rows">
+      <li>
+        <details class="fold" id="for-laravel">
+          <summary>Laravel: pamięć podręczna, kolejka i sesje</summary>
+          
+          <div class="ready-lines">
+            <p>Wstaw te wiersze do <code>.env</code> w miejsce tych, które mają tam takie same nazwy:</p>
+            <pre class="commands" id="lines-env">REDIS_CLIENT=phpredis
+REDIS_HOST=/var/lib/simple-panel/redis/sp_shop_example_com_951623-second/redis.sock
+REDIS_PORT=0
+REDIS_PASSWORD=null
+REDIS_CACHE_HOST=/var/lib/simple-panel/redis/sp_shop_example_com_951623-main/redis.sock
+CACHE_STORE=redis
+SESSION_DRIVER=redis
+QUEUE_CONNECTION=redis</pre>
+            <button type="button" class="btn btn-sm" data-copy="lines-env" data-js="" hidden="">Kopiuj<span class="visually-hidden">: wiersze do .env</span></button>
+          </div>
+          <div class="ready-lines">
+            <p>Pamięć podręczna ma osobnego Redisa, a Laravel potrzebuje do tego jeszcze jednego wiersza. W pliku <code>config/database.php</code> wstaw go w miejsce <code>&#39;host&#39;</code> w sekcji <code>&#39;cache&#39;</code> pod <code>&#39;redis&#39;</code>:</p>
+            <pre class="commands" id="lines-config">&#39;host&#39; =&gt; env(&#39;REDIS_CACHE_HOST&#39;, env(&#39;REDIS_HOST&#39;, &#39;127.0.0.1&#39;)),</pre>
+            <button type="button" class="btn btn-sm" data-copy="lines-config" data-js="" hidden="">Kopiuj<span class="visually-hidden">: wiersze do config/database.php</span></button>
+          </div>
+          <p>Jeśli w <code>.env</code> jest wiersz <code>REDIS_URL</code>, usuń go: prowadzi gdzie indziej.</p>
+          <p>Po tej zmianie odwiedzający muszą zalogować się jeszcze raz. Zadania, które czekają w obecnej kolejce, zostają w niej, więc poczekaj najpierw, aż będzie pusta.</p>
+          <p>Jeśli projekt trzyma swoją konfigurację w pamięci podręcznej, wykonaj potem <code>php artisan config:cache</code>. Do Laravela 10 włącznie <code>CACHE_STORE</code> nazywa się <code>CACHE_DRIVER</code>.</p>
+          </details>
+      </li>
+      <li>
+        <details class="fold" id="for-php">
+          <summary>Dowolny inny program: gniazdo</summary>
+          
+          <div class="mb-3"><div class="socket"><span>Gniazdo Redisa main</span> <code id="socket-main">/var/lib/simple-panel/redis/sp_shop_example_com_951623-main/redis.sock</code> <button type="button" class="btn btn-sm" data-copy="socket-main" data-js="" hidden="">Kopiuj<span class="visually-hidden">: Gniazdo Redisa main</span></button></div></div>
+          <div class="mb-3"><div class="socket"><span>Gniazdo Redisa second</span> <code id="socket-second">/var/lib/simple-panel/redis/sp_shop_example_com_951623-second/redis.sock</code> <button type="button" class="btn btn-sm" data-copy="socket-second" data-js="" hidden="">Kopiuj<span class="visually-hidden">: Gniazdo Redisa second</span></button></div></div>
+          <div class="ready-lines">
+            <p>Tak program łączy się z nim w PHP:</p>
+            <pre class="commands" id="lines-php">$redis = new Redis();
+$redis-&gt;connect(&#39;/var/lib/simple-panel/redis/sp_shop_example_com_951623-main/redis.sock&#39;);</pre>
+            <button type="button" class="btn btn-sm" data-copy="lines-php" data-js="" hidden="">Kopiuj<span class="visually-hidden">: wiersze</span></button>
+          </div>
+          <p>Jeśli program pyta o host i port, wpisz gniazdo jako host, a 0 jako port. Hasła nie ma.</p>
+          <p>Każdy Redis ma swoje gniazdo. Te wiersze są dla Redisa main.</p>
+          </details>
+      </li>
+      </ul>
+  </div>
+</section>
+
+</main>
+<footer class="site-footer">
+  <div class="container-xl">
+    <span>© 2026 SimplePanel</span>
+    <a href="../index.html">Dokumentacja</a>
+    <a href="https://github.com/robsonek/simple-panel/issues" rel="noopener noreferrer" target="_blank">Zgłoś problem<span class="visually-hidden"> w nowej karcie</span></a>
+    <a href="https://robsonek.github.io/simple-panel/" rel="noopener noreferrer" target="_blank">Strona projektu<span class="visually-hidden"> w nowej karcie</span></a>
+    
+  </div>
+</footer>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>To tylko demo, więc nic się nie dzieje. <a href="../installation.html">Zainstaluj panel</a></p><button type="button" class="btn btn-sm">Zamknij</button></div></div>
+</body></html>

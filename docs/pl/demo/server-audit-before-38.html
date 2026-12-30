@@ -1,0 +1,378 @@
+<!DOCTYPE html><html lang="pl"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Dziennik zdarzeń · SimplePanel, demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Jasny motyw" data-dark-theme="Ciemny motyw" data-copied="Skopiowano" data-not-copied="Nie udało się skopiować, zaznacz tekst" data-gate-changed="Ta strona już się nie odświeża, bo serwer nie przyjął hasła, o które pyta przed wejściem do panelu. To hasło jest nowe albo zostało zmienione. Załaduj stronę ponownie i wpisz aktualne." data-signed-out="Ta strona już się nie odświeża, bo nastąpiło wylogowanie. Dzieje się tak godzinę po otwarciu ostatniej strony. Załaduj stronę ponownie, aby się zalogować." data-log-idle="Zatrzymano, bo od pół godziny nikt nie korzystał z tej strony." data-log-paused="Wstrzymano na czas czytania. Log ruszy dalej, gdy wrócisz na koniec tekstu." data-log-signed-out="Zatrzymano, bo nastąpiło wylogowanie. Dzieje się tak godzinę po otwarciu ostatniej strony, a ten log się do tego nie liczy. Załaduj stronę ponownie, aby się zalogować." data-log-failed="Zatrzymano, bo nie udało się załadować logu." data-passkey-not-made="Klucz dostępu nie powstał: tworzenie zostało anulowane albo trwało za długo. Możesz spróbować ponownie. Jeśli przeglądarka ostrzega przed certyfikatem tej strony, klucze dostępu nie zadziałają, dopóki nie zostanie to naprawione." data-passkey-not-used="Nie użyto klucza dostępu: zostało to anulowane, trwało za długo albo nie ma tu klucza dla tego adresu. Spróbuj jeszcze raz albo użyj kodu. Jeśli przeglądarka ostrzega przed certyfikatem tej strony, klucze dostępu nie zadziałają, dopóki nie zostanie to naprawione." data-passkey-twice="To urządzenie lub ten menedżer haseł ma już klucz dostępu do Twojego konta." data-passkey-late="Ta strona jest otwarta zbyt długo. Wróć na stronę Konto i dodaj tam klucz dostępu jeszcze raz. Potrzebny będzie nowy kod." data-passkey-failed="Przeglądarka nie mogła tego zrobić. Jej komunikat: %s" data-no-answer="Panel nie odpowiedział. Spróbuj ponownie za chwilę albo użyj kodu." data-nothing-to-sign="Panel nie może teraz poprosić o klucz dostępu. Spróbuj ponownie za chwilę albo użyj kodu." data-changed="W międzyczasie coś się zmieniło, więc nic nie zrobiono." data-load-page-again="Załaduj tę stronę ponownie. Wpisane tu dane wtedy znikną, więc najpierw je skopiuj." data-sign-in-again="Nastąpiło wylogowanie. Zaloguj się ponownie w innej karcie i użyj tego przycisku jeszcze raz. Wpisane tu dane zostaną." data-months="sty lut mar kwi maj cze lip sie wrz paź lis gru" data-time="%d %m %y, %c UTC"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>SimplePanel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Menu główne">
+      <a href="index.html">Pulpit</a>
+      <a href="sites.html">Witryny</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Zapora</a>
+      <a href="backups.html">Kopie zapasowe</a>
+      <a aria-current="page" href="server.html">Serwer</a>
+      <a href="jobs.html">Operacje</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../server.html#the-audit-log" rel="noopener" target="_blank">Pomoc<span class="visually-hidden"> do tej strony, w nowej karcie</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Zalogowane konto: </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Konto</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Inny motyw</button>
+          <form method="get" action="../../../index.html"><button>Wyloguj się</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+<p class="back"><a href="server.html">Serwer</a></p>
+<h1>Dziennik zdarzeń</h1>
+<form class="card card-body mb-3" method="get" action="nothing.html" data-demo="" novalidate="">
+  <div class="search-form">
+    <div class="mb-3">
+  <label class="form-label" for="q">Tylko wpisy z tymi słowami</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="q" autocomplete="off" maxlength="200" aria-describedby="q-hint"/>
+  
+  <p class="form-hint" id="q-hint">Na przykład nazwa, adres, witryna albo wynik.</p>
+</div>
+    <div class="mb-3"><button class="btn btn-primary">Szukaj</button></div>
+  </div>
+</form>
+<div class="card">
+  <table class="table table-vcenter card-table list-table audit-table">
+    <caption class="visually-hidden">Wpisy dziennika zdarzeń, od najnowszego</caption>
+    <thead><tr><th scope="col">Kiedy</th><th scope="col">Kto</th><th scope="col">Co</th><th scope="col">Czego dotyczy</th><th scope="col">Skąd</th><th scope="col">Wynik</th></tr></thead>
+    <tbody>
+    <tr>
+      <td><time datetime="2026-10-06T12:02:00Z">6 paź 2026, 12:02 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td lang="en"><code>redis.apply</code></td>
+      <td>shop.example.com Redis main added: 256 MB, removes data when it is full</td>
+      <td>2001:db8:51:7::24</td>
+      <td lang="en"><a href="jobs-16.html">queued as job 16</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-06T11:47:04Z">6 paź 2026, 11:47 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td lang="en"><code>site.apply</code></td>
+      <td>Change the PHP limits of shop.example.com</td>
+      <td></td>
+      <td lang="en"><a href="jobs-15.html">job 15 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-06T11:47:00Z">6 paź 2026, 11:47 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td lang="en"><code>site.apply</code></td>
+      <td>Change the PHP limits of shop.example.com</td>
+      <td>2001:db8:51:7::24</td>
+      <td lang="en"><a href="jobs-15.html">queued as job 15</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-02T10:24:02Z">2 paź 2026, 10:24 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td lang="en"><code>cron.apply</code></td>
+      <td>Change the cron jobs of shop.example.com</td>
+      <td></td>
+      <td lang="en"><a href="jobs-14.html">job 14 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-02T10:24:00Z">2 paź 2026, 10:24 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td lang="en"><code>cron.apply</code></td>
+      <td>shop.example.com job 1790936640 added: php current/artisan report:sales --yesterday</td>
+      <td>2001:db8:51:7::24</td>
+      <td lang="en"><a href="jobs-14.html">queued as job 14</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-02T10:21:02Z">2 paź 2026, 10:21 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td lang="en"><code>cron.apply</code></td>
+      <td>Change the cron jobs of shop.example.com</td>
+      <td></td>
+      <td lang="en"><a href="jobs-13.html">job 13 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-02T10:21:00Z">2 paź 2026, 10:21 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td lang="en"><code>cron.apply</code></td>
+      <td>shop.example.com job 1790936460 added: php current/artisan schedule:run</td>
+      <td>2001:db8:51:7::24</td>
+      <td lang="en"><a href="jobs-13.html">queued as job 13</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-02T10:06:02Z">2 paź 2026, 10:06 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td lang="en"><code>sshkeys.apply</code></td>
+      <td>Change the SSH keys of shop.example.com</td>
+      <td></td>
+      <td lang="en"><a href="jobs-12.html">job 12 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-02T10:06:00Z">2 paź 2026, 10:06 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td lang="en"><code>sshkeys.apply</code></td>
+      <td>shop.example.com SSH key added: Deployment (SHA256:/TeXZTBXP0Cn4Bd/gBQ4n+PYMQEpvOCJU3g3EJ+gp5E)</td>
+      <td>2001:db8:51:7::24</td>
+      <td lang="en"><a href="jobs-12.html">queued as job 12</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-02T10:04:00Z">2 paź 2026, 10:04 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td lang="en"><code>db.create</code></td>
+      <td>shop.example.com shop_example_com</td>
+      <td>2001:db8:51:7::24</td>
+      <td lang="en">ok</td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-02T10:02:14Z">2 paź 2026, 10:02 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td lang="en"><code>site.apply</code></td>
+      <td>Create shop.example.com</td>
+      <td></td>
+      <td lang="en"><a href="jobs-11.html">job 11 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-02T10:02:00Z">2 paź 2026, 10:02 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td lang="en"><code>site.apply</code></td>
+      <td>Create shop.example.com</td>
+      <td>2001:db8:51:7::24</td>
+      <td lang="en"><a href="jobs-11.html">queued as job 11</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-02T09:50:00Z">2 paź 2026, 09:50 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td lang="en"><code>account.create</code></td>
+      <td>support</td>
+      <td>2001:db8:51:7::24</td>
+      <td lang="en">ok</td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-02T09:45:00Z">2 paź 2026, 09:45 UTC</time></td>
+      <td class="audit-who">root</td>
+      <td lang="en"><code>account.link</code></td>
+      <td>support</td>
+      <td>na serwerze</td>
+      <td lang="en">ok</td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-21T07:58:01Z">21 wrz 2026, 07:58 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>backup.schedule</code></td>
+      <td>Back up every 6 hours</td>
+      <td></td>
+      <td lang="en"><a href="jobs-10.html">job 10 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-21T07:58:00Z">21 wrz 2026, 07:58 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>backup.schedule</code></td>
+      <td>Back up every 6 hours</td>
+      <td>192.0.2.17</td>
+      <td lang="en"><a href="jobs-10.html">queued as job 10</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-18T13:05:14Z">18 wrz 2026, 13:05 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>site.apply</code></td>
+      <td>Create autumn.example.com</td>
+      <td></td>
+      <td lang="en"><a href="jobs-9.html">job 9 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-18T13:05:00Z">18 wrz 2026, 13:05 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>site.apply</code></td>
+      <td>Create autumn.example.com</td>
+      <td>192.0.2.17</td>
+      <td lang="en"><a href="jobs-9.html">queued as job 9</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-15T08:40:31Z">15 wrz 2026, 08:40 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>php.extension-add</code></td>
+      <td>Add the extension imagick to PHP 8.4</td>
+      <td></td>
+      <td lang="en"><a href="jobs-8.html">job 8 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-15T08:40:00Z">15 wrz 2026, 08:40 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>php.extension-add</code></td>
+      <td>Add the extension imagick to PHP 8.4</td>
+      <td>192.0.2.17</td>
+      <td lang="en"><a href="jobs-8.html">queued as job 8</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-15T08:31:02Z">15 wrz 2026, 08:31 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>cron.apply</code></td>
+      <td>Change the cron jobs of blog.example.com</td>
+      <td></td>
+      <td lang="en"><a href="jobs-7.html">job 7 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-15T08:31:00Z">15 wrz 2026, 08:31 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>cron.apply</code></td>
+      <td>blog.example.com job 1789461060 added: php public/wp-cron.php</td>
+      <td>192.0.2.17</td>
+      <td lang="en"><a href="jobs-7.html">queued as job 7</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-15T08:16:02Z">15 wrz 2026, 08:16 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>sshkeys.apply</code></td>
+      <td>Change the SSH keys of blog.example.com</td>
+      <td></td>
+      <td lang="en"><a href="jobs-6.html">job 6 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-15T08:16:00Z">15 wrz 2026, 08:16 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>sshkeys.apply</code></td>
+      <td>blog.example.com SSH key added: Office computer (SHA256:BsbDOR3cnEkl4BIsuB46Dy4eDFfdOGJWiKyp1AhHHSE)</td>
+      <td>192.0.2.17</td>
+      <td lang="en"><a href="jobs-6.html">queued as job 6</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-15T08:14:00Z">15 wrz 2026, 08:14 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>db.create</code></td>
+      <td>blog.example.com blog_example_com</td>
+      <td>192.0.2.17</td>
+      <td lang="en">ok</td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-15T08:12:14Z">15 wrz 2026, 08:12 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>site.apply</code></td>
+      <td>Create blog.example.com</td>
+      <td></td>
+      <td lang="en"><a href="jobs-5.html">job 5 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-15T08:12:00Z">15 wrz 2026, 08:12 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>site.apply</code></td>
+      <td>Create blog.example.com</td>
+      <td>192.0.2.17</td>
+      <td lang="en"><a href="jobs-5.html">queued as job 5</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-14T09:48:14Z">14 wrz 2026, 09:48 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>site.apply</code></td>
+      <td>Create old.example.com</td>
+      <td></td>
+      <td lang="en"><a href="jobs-4.html">job 4 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-14T09:48:00Z">14 wrz 2026, 09:48 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>site.apply</code></td>
+      <td>Create old.example.com</td>
+      <td>192.0.2.17</td>
+      <td lang="en"><a href="jobs-4.html">queued as job 4</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-14T09:36:02Z">14 wrz 2026, 09:36 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>sshkeys.apply</code></td>
+      <td>Change the SSH keys of example.com</td>
+      <td></td>
+      <td lang="en"><a href="jobs-3.html">job 3 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-14T09:36:00Z">14 wrz 2026, 09:36 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>sshkeys.apply</code></td>
+      <td>example.com SSH key added: Office computer (SHA256:BsbDOR3cnEkl4BIsuB46Dy4eDFfdOGJWiKyp1AhHHSE)</td>
+      <td>192.0.2.17</td>
+      <td lang="en"><a href="jobs-3.html">queued as job 3</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-14T09:31:14Z">14 wrz 2026, 09:31 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>site.apply</code></td>
+      <td>Create example.com</td>
+      <td></td>
+      <td lang="en"><a href="jobs-2.html">job 2 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-14T09:31:00Z">14 wrz 2026, 09:31 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>site.apply</code></td>
+      <td>Create example.com</td>
+      <td>192.0.2.17</td>
+      <td lang="en"><a href="jobs-2.html">queued as job 2</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-14T09:21:36Z">14 wrz 2026, 09:21 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>php.install</code></td>
+      <td>Install PHP 8.4</td>
+      <td></td>
+      <td lang="en"><a href="jobs-1.html">job 1 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-14T09:20:00Z">14 wrz 2026, 09:20 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>php.install</code></td>
+      <td>Install PHP 8.4</td>
+      <td>192.0.2.17</td>
+      <td lang="en"><a href="jobs-1.html">queued as job 1</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-14T09:12:00Z">14 wrz 2026, 09:12 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td lang="en"><code>account.create</code></td>
+      <td>admin</td>
+      <td>192.0.2.17</td>
+      <td lang="en">ok</td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-14T09:07:00Z">14 wrz 2026, 09:07 UTC</time></td>
+      <td class="audit-who">root</td>
+      <td lang="en"><code>account.link</code></td>
+      <td>admin</td>
+      <td>na serwerze</td>
+      <td lang="en">ok</td>
+    </tr>
+    </tbody>
+  </table>
+</div>
+<nav class="btn-list mt-3" aria-label="Strony dziennika zdarzeń">
+  <a class="btn" href="server-audit.html">Najnowsze wpisy</a>
+  
+</nav>
+<p class="note">Wpisy zostają co najmniej rok. Nie ma tu tego, co root robi na serwerze bez polecenia panelu.</p>
+</main>
+<footer class="site-footer">
+  <div class="container-xl">
+    <span>© 2026 SimplePanel</span>
+    <a href="../index.html">Dokumentacja</a>
+    <a href="https://github.com/robsonek/simple-panel/issues" rel="noopener noreferrer" target="_blank">Zgłoś problem<span class="visually-hidden"> w nowej karcie</span></a>
+    <a href="https://robsonek.github.io/simple-panel/" rel="noopener noreferrer" target="_blank">Strona projektu<span class="visually-hidden"> w nowej karcie</span></a>
+    
+  </div>
+</footer>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>To tylko demo, więc nic się nie dzieje. <a href="../installation.html">Zainstaluj panel</a></p><button type="button" class="btn btn-sm">Zamknij</button></div></div>
+</body></html>

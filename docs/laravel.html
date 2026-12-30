@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Laravel · simple-panel</title>
+<title>Laravel · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/laravel.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/laravel.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/laravel.html">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,13 +15,20 @@
 <a class="skip-link" href="#main">Skip to the content</a>
 <header>
   <div class="bar">
-    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
     <nav class="menu" id="main-menu" aria-label="Main menu" popover>
       <a href="../index.html">Home</a>
       <a href="../docs/demo/index.html">Demo</a>
       <a href="../docs/index.html" aria-current="true">Documentation</a>
     </nav>
     <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Language: </span>English</summary>
+        <ul>
+          <li><a href="../docs/pl/laravel.html" hreflang="pl" lang="pl">Polski</a></li>
+          
+        </ul>
+      </details>
       <a href="https://github.com/robsonek/simple-panel">Source code</a>
       <a class="bar-button" href="../docs/installation.html">Install</a>
       <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
@@ -96,7 +106,7 @@ php current/artisan storage:link
 </ol>
 <p>The page about <a href="programs.html">programs</a> says what happens to a job when the code changes, and what to do if a program is broken. Octane and Reverb do not work, because a site cannot choose a port to listen on.</p>
 <h3 id="if-a-cron-job-does-the-queue-so-far">If a cron job does the queue so far <a class="anchor" href="#if-a-cron-job-does-the-queue-so-far" aria-label="Link to: If a cron job does the queue so far">#</a></h3>
-<p>Before version 0.3, a cron job had to do that: <code>php current/artisan queue:work --stop-when-empty</code>. It goes on working. With the program, a new job begins at once and not within a minute. To change from one to the other:</p>
+<p>A cron job can do that as well: <code>php current/artisan queue:work --stop-when-empty</code>. With the program, a new job begins at once and not within a minute. To change from one to the other:</p>
 <ol>
 <li>Add the program as in step 8, and see that it is &quot;Running&quot;.</li>
 <li>On the tab <strong>Cron</strong>, open <strong>Output and more</strong> below the job, and choose <strong>Disable</strong>. It starts no more, but a run that is going on may finish its work.</li>
@@ -277,7 +287,7 @@ simple-panel site reload
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Databases · simple-panel</title>
+<title>Databases · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/databases.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/databases.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/databases.html">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,13 +15,20 @@
 <a class="skip-link" href="#main">Skip to the content</a>
 <header>
   <div class="bar">
-    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
     <nav class="menu" id="main-menu" aria-label="Main menu" popover>
       <a href="../index.html">Home</a>
       <a href="../docs/demo/index.html">Demo</a>
       <a href="../docs/index.html" aria-current="true">Documentation</a>
     </nav>
     <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Language: </span>English</summary>
+        <ul>
+          <li><a href="../docs/pl/databases.html" hreflang="pl" lang="pl">Polski</a></li>
+          
+        </ul>
+      </details>
       <a href="https://github.com/robsonek/simple-panel">Source code</a>
       <a class="bar-button" href="../docs/installation.html">Install</a>
       <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
@@ -101,7 +111,7 @@
 <li><strong>&quot;Too many connections&quot;:</strong> the tab says how many connections each user can have at once. The databases of a site share what one site can have, so it is less with many databases. PHP usually needs one for each request at the same time.</li>
 <li><strong>MariaDB does not answer:</strong> the page <strong>Server</strong> says whether it runs, and can start it. If it runs, it may only be busy: load the tab again after a minute.</li>
 <li><strong>The database has the mark &quot;Not complete&quot;:</strong> its creation was cut off, or the panel could not note that it was done. <strong>New password</strong> finishes it.</li>
-<li><strong>The database has the mark &quot;Not deleted&quot;:</strong> its last deletion has not succeeded. Its user can be gone already, and then programs get &quot;Access denied&quot;. Delete it again, or keep it: <strong>New password</strong> brings the user back.</li>
+<li><strong>The database has the mark &quot;Not deleted&quot;:</strong> its last deletion failed or was interrupted. Its user can be gone already, and then programs get &quot;Access denied&quot;. Delete it again, or keep it: <strong>New password</strong> brings the user back.</li>
 <li><strong>The database has the mark &quot;Missing&quot;:</strong> MariaDB does not have it any more, for example because the site has deleted it. Its data comes back from a backup. <strong>New password</strong> creates it again, but empty.</li>
 </ul>
 </main>
@@ -157,7 +167,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

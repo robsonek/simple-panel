@@ -1,0 +1,207 @@
+<!DOCTYPE html><html lang="pl"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Konto · SimplePanel, demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Jasny motyw" data-dark-theme="Ciemny motyw" data-copied="Skopiowano" data-not-copied="Nie udało się skopiować, zaznacz tekst" data-gate-changed="Ta strona już się nie odświeża, bo serwer nie przyjął hasła, o które pyta przed wejściem do panelu. To hasło jest nowe albo zostało zmienione. Załaduj stronę ponownie i wpisz aktualne." data-signed-out="Ta strona już się nie odświeża, bo nastąpiło wylogowanie. Dzieje się tak godzinę po otwarciu ostatniej strony. Załaduj stronę ponownie, aby się zalogować." data-log-idle="Zatrzymano, bo od pół godziny nikt nie korzystał z tej strony." data-log-paused="Wstrzymano na czas czytania. Log ruszy dalej, gdy wrócisz na koniec tekstu." data-log-signed-out="Zatrzymano, bo nastąpiło wylogowanie. Dzieje się tak godzinę po otwarciu ostatniej strony, a ten log się do tego nie liczy. Załaduj stronę ponownie, aby się zalogować." data-log-failed="Zatrzymano, bo nie udało się załadować logu." data-passkey-not-made="Klucz dostępu nie powstał: tworzenie zostało anulowane albo trwało za długo. Możesz spróbować ponownie. Jeśli przeglądarka ostrzega przed certyfikatem tej strony, klucze dostępu nie zadziałają, dopóki nie zostanie to naprawione." data-passkey-not-used="Nie użyto klucza dostępu: zostało to anulowane, trwało za długo albo nie ma tu klucza dla tego adresu. Spróbuj jeszcze raz albo użyj kodu. Jeśli przeglądarka ostrzega przed certyfikatem tej strony, klucze dostępu nie zadziałają, dopóki nie zostanie to naprawione." data-passkey-twice="To urządzenie lub ten menedżer haseł ma już klucz dostępu do Twojego konta." data-passkey-late="Ta strona jest otwarta zbyt długo. Wróć na stronę Konto i dodaj tam klucz dostępu jeszcze raz. Potrzebny będzie nowy kod." data-passkey-failed="Przeglądarka nie mogła tego zrobić. Jej komunikat: %s" data-no-answer="Panel nie odpowiedział. Spróbuj ponownie za chwilę albo użyj kodu." data-nothing-to-sign="Panel nie może teraz poprosić o klucz dostępu. Spróbuj ponownie za chwilę albo użyj kodu." data-changed="W międzyczasie coś się zmieniło, więc nic nie zrobiono." data-load-page-again="Załaduj tę stronę ponownie. Wpisane tu dane wtedy znikną, więc najpierw je skopiuj." data-sign-in-again="Nastąpiło wylogowanie. Zaloguj się ponownie w innej karcie i użyj tego przycisku jeszcze raz. Wpisane tu dane zostaną." data-months="sty lut mar kwi maj cze lip sie wrz paź lis gru" data-time="%d %m %y, %c UTC"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>SimplePanel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Menu główne">
+      <a href="index.html">Pulpit</a>
+      <a href="sites.html">Witryny</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Zapora</a>
+      <a href="backups.html">Kopie zapasowe</a>
+      <a href="server.html">Serwer</a>
+      <a href="jobs.html">Operacje</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../access.html#your-account" rel="noopener" target="_blank">Pomoc<span class="visually-hidden"> do tej strony, w nowej karcie</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Zalogowane konto: </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a aria-current="page" href="account.html">Konto</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Inny motyw</button>
+          <form method="get" action="../../../index.html"><button>Wyloguj się</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+<h1>Konto</h1>
+
+
+<section class="card form-card mb-3" aria-labelledby="you-title">
+  <div class="card-body">
+    <h2 id="you-title">Twoje konto</h2>
+    <ul class="rows">
+      <li>
+        <div class="row-line">
+          <span>Login</span>
+          <div class="fact">admin</div>
+          <form method="get" action="../../../index.html"><button class="btn btn-sm">Wyloguj się</button></form>
+        </div>
+      </li>
+      <li>
+        <div class="row-line">
+          <span>Inne sesje</span>
+          <div class="fact">Teraz brak</div>
+        </div>
+      </li>
+      <li>
+        <div class="row-line">
+          <span>Kody odzyskiwania</span>
+          <div class="fact"><span>Pozostało 10</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">każdy działa raz, zamiast kodu z aplikacji</span></div>
+        </div>
+      </li>
+      <li id="change-password">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>Hasło</span> <span class="fact quiet">Nowe hasło kończy Twoje inne sesje. Klucze dostępu zostają.</span> <span class="btn btn-sm">Zmień</span></span></summary>
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            
+            <input type="text" value="admin" autocomplete="username" readonly="" hidden=""/>
+            <div class="mb-3">
+  <label class="form-label" for="current">Obecne hasło</label>
+  <input class="form-control" type="password" id="current" autocomplete="current-password" required=""/>
+  
+  
+</div>
+            <div class="mb-3">
+  <label class="form-label" for="password">Nowe hasło</label>
+  <input class="form-control" type="password" id="password" autocomplete="new-password" maxlength="1024" minlength="12" required="" aria-describedby="password-hint"/>
+  
+  <p class="form-hint" id="password-hint">Co najmniej 12 znaków.</p>
+</div>
+<div class="mb-3">
+  <label class="form-label" for="password2">Powtórz nowe hasło</label>
+  <input class="form-control" type="password" id="password2" autocomplete="new-password" required=""/>
+  
+  
+</div>
+            <div class="mb-3">
+  <label class="form-label" for="code">Kod uwierzytelniający</label>
+  <input class="form-control code-input" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="code" autocomplete="one-time-code" required="" aria-describedby="code-hint"/>
+  
+  <p class="form-hint" id="code-hint">Z aplikacji uwierzytelniającej albo jeden z Twoich kodów odzyskiwania. Każdy kod działa raz, a nowy pojawia się co 30 sekund.</p>
+</div>
+            <button class="btn btn-primary">Zmień hasło</button>
+            
+          </form>
+        </details>
+      </li>
+      <li id="change-language">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>Język</span> <span class="fact">Jak w przeglądarce</span> <span class="btn btn-sm">Zmień</span></span></summary>
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            <div class="mb-3">
+  <label class="form-label" for="language">Język</label>
+  <select class="form-select" id="language" aria-describedby="language-hint">
+    <option value="" selected="">Jak w przeglądarce</option>
+    <option value="en">English</option>
+    <option value="de">Deutsch</option>
+    <option value="es">Español</option>
+    <option value="fr">Français</option>
+    <option value="it">Italiano</option>
+    <option value="pl">Polski</option>
+    <option value="pt-BR">Português (Brasil)</option>
+    </select>
+  
+  <p class="form-hint" id="language-hint">Komunikaty serwera, logi operacji i maile pozostają po angielsku.</p>
+</div>
+            <button class="btn btn-primary">Zapisz</button>
+          </form>
+        </details>
+      </li>
+    </ul>
+  </div>
+</section>
+<section class="card form-card mb-3" aria-labelledby="passkeys-title">
+  <div class="card-body">
+    <h2 id="passkeys-title">Twoje klucze dostępu</h2>
+    <p>Jeszcze brak. Dzięki takiemu kluczowi logujesz się odciskiem palca, twarzą albo kodem PIN urządzenia, zamiast loginem, hasłem i kodem. <a href="../access.html#passkeys">Więcej o kluczach dostępu</a></p>
+    <details class="fold below" id="add-passkey">
+      <summary>Dodaj klucz dostępu</summary>
+      <p class="mb-0" data-no-passkeys="">Ta przeglądarka nie może tworzyć kluczy dostępu. Potrzebny jest JavaScript i aktualna przeglądarka.</p>
+      <form method="get" action="nothing.html" data-passkeys="" hidden="" data-demo="" novalidate="">
+        
+        <p>Kto może odblokować urządzenie albo menedżer haseł z tym kluczem dostępu, zaloguje się bez Twojego hasła i potwierdzi prawie wszystko bez kodu, dopóki klucz nie zostanie usunięty. Dlatego potrzebne są tu i hasło, i kod, a inny klucz dostępu ich nie zastąpi.</p>
+        <div class="mb-3">
+  <label class="form-label" for="name">Nazwa</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="name" autocomplete="off" maxlength="40" required="" aria-describedby="name-hint"/>
+  
+  <p class="form-hint" id="name-hint">Taka, po której go poznasz, na przykład urządzenie albo menedżer haseł, w którym będzie zapisany.</p>
+</div>
+        <div class="mb-3">
+  <label class="form-label" for="passkey-current">Obecne hasło</label>
+  <input class="form-control" type="password" id="passkey-current" autocomplete="current-password" required=""/>
+  
+  
+</div>
+        <div class="mb-3">
+  <label class="form-label" for="passkey-code">Kod uwierzytelniający</label>
+  <input class="form-control code-input" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="passkey-code" autocomplete="one-time-code" required="" aria-describedby="passkey-code-hint"/>
+  
+  <p class="form-hint" id="passkey-code-hint">Z aplikacji uwierzytelniającej albo jeden z Twoich kodów odzyskiwania. Każdy kod działa raz, a nowy pojawia się co 30 sekund.</p>
+</div>
+        <button class="btn btn-primary">Dodaj klucz dostępu</button>
+      </form>
+    </details>
+  </div>
+</section>
+<section class="card form-card" aria-labelledby="accounts-title">
+  <div class="card-body">
+    <h2 id="accounts-title">Wszystkie konta tego panelu</h2>
+    <p>Każdy z tej listy może zrobić w panelu wszystko.</p>
+    <ul class="rows">
+      <li>
+        <div class="row-line">
+          <span>admin <span class="quiet">(Ty)</span></span>
+          <div class="fact">
+            <span>Zalogowane, ostatnia aktywność <time datetime="2026-12-21T09:41:30Z">21 gru 2026, 09:41 UTC</time></span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">utworzone <time datetime="2026-09-14T09:12:00Z">14 wrz 2026, 09:12 UTC</time></span>
+          </div>
+        </div>
+      </li>
+      <li>
+        <div class="row-line">
+          <span>support</span>
+          <div class="fact">
+            <span>Zalogowane, ostatnia aktywność <time datetime="2026-12-21T09:14:00Z">21 gru 2026, 09:14 UTC</time></span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">utworzone <time datetime="2026-10-02T09:50:00Z">2 paź 2026, 09:50 UTC</time></span>
+          </div>
+        </div>
+      </li>
+      </ul>
+    <details class="fold below">
+      <summary>Konta dodaje, resetuje i usuwa tylko root, na serwerze</summary>
+      <pre class="commands mb-0">sudo simple-panel user add LOGIN
+sudo simple-panel user reset LOGIN
+sudo simple-panel user delete LOGIN</pre>
+    </details>
+  </div>
+</section>
+</main>
+<footer class="site-footer">
+  <div class="container-xl">
+    <span>© 2026 SimplePanel</span>
+    <a href="../index.html">Dokumentacja</a>
+    <a href="https://github.com/robsonek/simple-panel/issues" rel="noopener noreferrer" target="_blank">Zgłoś problem<span class="visually-hidden"> w nowej karcie</span></a>
+    <a href="https://robsonek.github.io/simple-panel/" rel="noopener noreferrer" target="_blank">Strona projektu<span class="visually-hidden"> w nowej karcie</span></a>
+    
+  </div>
+</footer>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>To tylko demo, więc nic się nie dzieje. <a href="../installation.html">Zainstaluj panel</a></p><button type="button" class="btn btn-sm">Zamknij</button></div></div>
+</body></html>

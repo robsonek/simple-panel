@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Certificates · simple-panel</title>
+<title>Certificates · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/certificates.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/certificates.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/certificates.html">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,13 +15,20 @@
 <a class="skip-link" href="#main">Skip to the content</a>
 <header>
   <div class="bar">
-    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
     <nav class="menu" id="main-menu" aria-label="Main menu" popover>
       <a href="../index.html">Home</a>
       <a href="../docs/demo/index.html">Demo</a>
       <a href="../docs/index.html" aria-current="true">Documentation</a>
     </nav>
     <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Language: </span>English</summary>
+        <ul>
+          <li><a href="../docs/pl/certificates.html" hreflang="pl" lang="pl">Polski</a></li>
+          
+        </ul>
+      </details>
       <a href="https://github.com/robsonek/simple-panel">Source code</a>
       <a class="bar-button" href="../docs/installation.html">Install</a>
       <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
@@ -56,7 +66,8 @@
 <li><strong>Port 80 is closed,</strong> in a firewall of your provider. Let's Encrypt needs it.</li>
 <li><strong>You do not need the name.</strong> Take it out of <strong>Other names (optional)</strong> on the tab <strong>Settings</strong>.</li>
 </ul>
-<p>After a failed order, the panel waits longer before it tries again. The tab says until when.</p>
+<p>After a failed order, the panel waits longer before it tries again by itself. The tab says until when. Saving other settings of the site does not order either. If the site gets other names, the panel orders at once.</p>
+<p>Let's Encrypt has limits of its own. Two of them are met now and then: five failed checks of the same name within an hour, and five certificates for exactly the same names within a week. The panel does not count that. <strong>Check and order now</strong> asks Let's Encrypt each time, and if it refuses, you read its answer, with the time from which it goes on if it names one. Until then, the panel orders nothing by itself for the same names.</p>
 <h2 id="another-certificate">Another certificate <a class="anchor" href="#another-certificate" aria-label="Link to: Another certificate">#</a></h2>
 <p>Choose <strong>Change</strong> beside <strong>Chosen</strong>, and then one of these:</p>
 <ul>
@@ -66,7 +77,7 @@
 </ul>
 <p>The panel orders no wildcard certificates, such as one for <code>*.example.com</code>. Upload one of your own if you need it.</p>
 <h2 id="the-kind-of-key">The kind of key <a class="anchor" href="#the-kind-of-key" aria-label="Link to: The kind of key">#</a></h2>
-<p>The certificates that the panel orders or makes have a key on the elliptic curve P-384, which Let's Encrypt recommends. Those from before version 0.1.3 have one on P-256, and get the new kind when they are renewed, without anything for you to do. If you have chosen a curve for a certificate with certbot yourself, it stays.</p>
+<p>The certificates that the panel orders or makes have a key on the elliptic curve P-384, which Let's Encrypt recommends. If you have chosen a curve for a certificate with certbot yourself, it stays.</p>
 <h2 id="the-certificate-of-the-panel">The certificate of the panel <a class="anchor" href="#the-certificate-of-the-panel" aria-label="Link to: The certificate of the panel">#</a></h2>
 <p>It comes in the same way, if the panel has a domain. See <a href="access.html#another-domain-or-e-mail-address">Another domain or e-mail address</a>.</p>
 </main>
@@ -121,7 +132,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

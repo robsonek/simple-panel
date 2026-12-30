@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>PHP · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/php.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/php.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/php.html">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../../index.html"><img src="../../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
+    <nav class="menu" id="main-menu" aria-label="Menu główne" popover>
+      <a href="../../index.html">Strona główna</a>
+      <a href="../../docs/pl/demo/index.html">Demo</a>
+      <a href="../../docs/pl/index.html" aria-current="true">Dokumentacja</a>
+    </nav>
+    <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Język: </span>Polski</summary>
+        <ul>
+          <li><a href="../../docs/php.html" hreflang="en" lang="en">English</a></li>
+          
+        </ul>
+      </details>
+      <a href="https://github.com/robsonek/simple-panel">Kod źródłowy</a>
+      <a class="bar-button" href="../../docs/pl/installation.html">Zainstaluj</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">Wszystkie strony dokumentacji</a></p>
+<main id="main">
+<p class="about"><a href="../../docs/php.html">Przeczytaj tę stronę po angielsku</a></p>
+<h1 id="php">PHP</h1>
+<p>Obok siebie może być zainstalowanych kilka wersji PHP, a każda witryna używa jednej z nich.</p>
+<h2 id="changing-the-version-of-a-site">Zmiana wersji witryny <a class="anchor" href="#changing-the-version-of-a-site" aria-label="Link do: Zmiana wersji witryny">#</a></h2>
+<ol>
+<li>Otwórz stronę <strong>PHP</strong>. Jeśli wersja jest w części <strong>Dostępne</strong>, wybierz <strong>Zainstaluj</strong> obok niej. Na początku nie ma ona rozszerzeń dodanych do innej wersji, więc dodaj je teraz, zobacz <a href="php.html#extensions">Rozszerzenia</a>.</li>
+<li>Otwórz witrynę i przejdź do zakładki <strong>Ustawienia</strong>. Wybierz wersję w polu <strong>Wersja PHP</strong>, a potem <strong>Zapisz i zastosuj</strong>. Następna strona mówi, że PHP witryny uruchomi się ponownie, i nie wymaga kodu.</li>
+<li>Obejrzyj witrynę. Jeśli nie działa, wybierz z powrotem poprzednią wersję.</li>
+</ol>
+<p>Strona <strong>PHP</strong> i zakładka <strong>PHP</strong> witryny mówią, do kiedy twórcy PHP wspierają wersję, tak jak <a href="https://www.php.net/supported-versions.php">php.net</a>. Potem jest to <strong>Koniec wsparcia (End of life)</strong>. Wybierz najnowszą wersję, którą obsługuje Twoja aplikacja. Panel ostrzega przed witryną, której wersja jest już po końcu wsparcia.</p>
+<p>Pakiety takiej wersji mogą być mimo to nowe: ich opiekun, <a href="https://packages.sury.org/php/">packages.sury.org</a>, przenosi do nich poprawki bezpieczeństwa z nowszych wersji, ale niczego nie obiecuje. Strona <strong>PHP</strong> mówi, z którego dnia jest pakiet każdej wersji, jeśli to wiadomo. To dzień, w którym pakiet zbudowano, a nowy dzień nie musi oznaczać nowej poprawki. Zmień więc wersję na nowszą, gdy tylko witryna na to pozwoli, ale nie spiesz się z powodu samej daty.</p>
+<p>Zadania crona, programy i sesje SSH też używają wersji tej witryny.</p>
+<p><strong>Usuń</strong> usuwa wersję z serwera. Ten przycisk jest tylko wtedy, gdy wersji nie używa żadna witryna. Napis &quot;Koniec wsparcia (End of life)&quot; z dniem przy wersji mówi, że twórcy PHP już jej nie wspierają, a <strong>Wkrótce koniec wsparcia</strong>, że będą to robić krócej niż trzy miesiące. Wersje po końcu wsparcia, których nikt nie używa, są zwinięte na końcu listy <strong>Dostępne</strong>.</p>
+<p>To, co trzeba zrobić, jest na górze strony: <strong>Napraw</strong>, jeśli pakietów wersji brakuje albo są zainstalowane tylko częściowo, i <strong>Zainstaluj</strong>, jeśli witryna ma używać wersji, której serwer nie ma, na przykład dlatego, że ktoś ją tam usunął. Bez niej PHP takiej witryny nie może się uruchomić.</p>
+<h2 id="limits-of-a-site">Limity witryny <a class="anchor" href="#limits-of-a-site" aria-label="Link do: Limity witryny">#</a></h2>
+<p>Zakładka <strong>PHP</strong> witryny ma te limity:</p>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>Limit</th>
+<th>Nowa witryna</th>
+<th>Możliwe</th>
+<th>Co oznacza</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Limit pamięci (MB)</strong></td>
+<td>256</td>
+<td>od 64 do 4096</td>
+<td>Ile pamięci może najwyżej zająć jedno żądanie.</td>
+</tr>
+<tr>
+<td><strong>Największy przesyłany plik (MB)</strong></td>
+<td>64</td>
+<td>od 1 do 2048</td>
+<td>Jak duży plik może najwyżej przesłać odwiedzający.</td>
+</tr>
+<tr>
+<td><strong>Czas wykonywania (sekundy)</strong></td>
+<td>60</td>
+<td>od 10 do 3600</td>
+<td>Jak długo może działać skrypt, zanim PHP go zatrzyma.</td>
+</tr>
+<tr>
+<td><strong>Zmienne wejściowe</strong></td>
+<td>3000</td>
+<td>od 1000 do 100000</td>
+<td>Ile pól formularza PHP najwyżej odczyta z jednego żądania.</td>
+</tr>
+<tr>
+<td><strong>Procesy</strong></td>
+<td>5</td>
+<td>od 1 do 200</td>
+<td>Ile żądań PHP obsługuje jednocześnie, pozostałe czekają.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li><strong>„Allowed memory size exhausted” w logu:</strong> zwiększ <strong>Limit pamięci (MB)</strong>.</li>
+<li><strong>Witryna jest wolna, gdy odwiedza ją wiele osób:</strong> zwiększ <strong>Procesy</strong>. PHP, zadania crona, <a href="programs.html">programy</a> i <a href="redis.html">Redis</a> witryny mogą razem zająć 75% pamięci serwera, a panel ostrzega, jeśli same procesy PHP mogą zająć więcej.</li>
+</ul>
+<p><strong>Na serwerze</strong>, na górze zakładki, mówi, czy to właśnie obowiązuje. Jeśli pasuje kilka naraz, najgorszy jest na początku:</p>
+<ul>
+<li><strong>Ustawienia obowiązują:</strong> PHP witryny działa z tym, co jest zapisane.</li>
+<li><strong>Ustawienia jeszcze nie obowiązują:</strong> operacja, która wprowadza zmianę na serwer, jeszcze się nie zakończyła. Jeśli do tego czasu serwer ma inne wartości, zakładka je wymienia.</li>
+<li><strong>Obowiązują inne ustawienia:</strong> serwer ma inną wersję albo inne limity, a zakładka je wymienia. Dzieje się tak na przykład po przywróceniu na serwerze. Ustawienia z panelu można ponownie zastosować na zakładce Przegląd tej witryny.</li>
+<li><strong>Nie działa:</strong> witryna pokazuje tylko błędy. Jej PHP można uruchomić na stronie <strong>Serwer</strong>.</li>
+<li><strong>Nie ma pewności:</strong> ostatnia operacja się nie udała, ktoś zmienił coś w tej witrynie na serwerze albo witryna wymaga Twojej uwagi. Co to jest, mówi zakładka Przegląd.</li>
+</ul>
+<p>Po zmianie limitów żądania, na które PHP właśnie odpowiada, mają do 10 sekund na dokończenie, a nowe przez ten czas czekają. To, co trwa dłużej, jest przerywane, więc zmieniaj limity o spokojnej porze.</p>
+<h2 id="extensions">Rozszerzenia <a class="anchor" href="#extensions" aria-label="Link do: Rozszerzenia">#</a></h2>
+<p>Każda wersja ma to, czego potrzebują WordPress i Laravel. Na stronie <strong>PHP</strong> wiersz pod wersją mówi, ile ma ona rozszerzeń i które z nich zostały dodane. Można go rozwinąć: najpierw jest to, co jest zainstalowane, razem z tym, co jest dołączone do każdej wersji, a potem to, co można dodać, z opisem, do czego służy. Wybierz <strong>Dodaj</strong> obok rozszerzenia. Dostaną je wszystkie witryny z tą wersją, także w swoich zadaniach crona, programach i sesjach SSH, a ich PHP uruchomi się w tym celu ponownie. Tego, co PHP ma zawsze, na przykład JSON, OpenSSL i PDO, nie ma na liście. Wersja zainstalowana później nie ma na początku tego, co zostało dodane do innej.</p>
+<p>Zastanów się dwa razy nad imagick, jeśli witryna przyjmuje pliki od odwiedzających: czyta setki formatów, a luki bezpieczeństwa znajduje się w nim raz po raz. Gorzej jest, jeśli na serwerze jest Ghostscript, bo ImageMagick uruchamia go dla plików PDF. Wiersz ma pomarańczową kropkę, jeśli wersja ma imagick, a na serwerze jest Ghostscript albo nie wiadomo, czy jest.</p>
+<p>Jeśli strona mówi, że nie wszystkie witryny używają już rozszerzeń swojej wersji, uruchom ponownie PHP tych, które wymienia, na stronie <strong>Serwer</strong> w części <strong>Usługi</strong>.</p>
+<p>Inne rozszerzenia można zainstalować tylko na serwerze. To polecenie pokazuje wszystkie, które są dla PHP 8.5:</p>
+<pre><code class="language-sh">apt-cache search --names-only '^php8.5-'
+</code></pre>
+<p>A to instaluje dla niego YAML:</p>
+<pre><code class="language-sh">sudo apt install php8.5-yaml
+</code></pre>
+<p>Potem uruchom ponownie PHP witryn, które go potrzebują, na stronie <strong>Serwer</strong> w części <strong>Usługi</strong>. Takie rozszerzenie aktualizuje się razem z PHP.</p>
+<h2 id="mails">Maile <a class="anchor" href="#mails" aria-label="Link do: Maile">#</a></h2>
+<p>Panel nie ma serwera poczty. Niech każda witryna wysyła maile przez SMTP, przez serwer Twojego dostawcy poczty: WordPress potrzebuje do tego wtyczki, a Laravel ustawień <code>MAIL_...</code> w swoim pliku <code>.env</code>.</p>
+<p>Funkcja <code>mail()</code> w PHP, której wiele aplikacji używa, jeśli nie ustawiono nic innego, potrzebuje programu na serwerze. W witrynie od razu kończy się błędem, jeśli takiego programu nie ma albo jeśli jest zainstalowany Postfix lub inny serwer poczty, który przyjmuje maile tylko od programów z większymi uprawnieniami, niż może mieć witryna. W <a href="logs.html">logu PHP</a> jest wtedy „mail() has sent nothing” z powodem, także jeśli wywołało ją zadanie crona, <a href="programs.html">program</a> albo sesja SSH. Działa program, który sam wysyła przez SMTP, taki jak <code>msmtp-mta</code>.</p>
+<ul>
+<li><strong>Aplikacja sama uruchamia <code>/usr/sbin/sendmail</code>,</strong> na przykład Laravel z <code>MAIL_MAILER=sendmail</code>: może czekać na Postfiksa bez końca. Tu też użyj SMTP.</li>
+<li><strong><code>mail()</code> nadal czeka na Postfiksa, chociaż <code>sendmail_path</code> nie jest nigdzie ustawione:</strong> poniżej wiersza z ukośnikiem odwrotnym, znakiem <code>$</code> albo tekstem, który ciągnie się w następnym wierszu, panel uznaje każdą wzmiankę o <code>sendmail_path</code> w tym samym pliku za Twój wybór, nawet komentarz <code>;sendmail_path =</code>, z którym <code>php.ini</code> jest dostarczany, i zostawia <code>mail()</code> bez zmian. Przenieś taki swój wiersz z <code>php.ini</code> do osobnego pliku w katalogu <code>conf.d</code> obok, na przykład <code>98-own.ini</code>, zarówno w <code>/etc/php/VERSION/fpm</code>, jak i w <code>/etc/php/VERSION/cli</code>, z numerem wersji zamiast <code>VERSION</code>.</li>
+<li><strong>Witryna statyczna i odwrotne proxy nie mają własnego PHP.</strong> Jeśli mimo to jedno z ich zadań crona albo sesja SSH uruchamia <code>php</code>, <code>mail()</code> może tam czekać na Postfiksa bez końca.</li>
+</ul>
+<p>Aby <code>mail()</code> uruchamiało inny program dla wszystkich witryn z tą wersją PHP, ustaw <code>sendmail_path</code> samodzielnie, na przykład w tych dwóch plikach dla PHP 8.4. Pierwszy jest dla witryn, drugi dla zadań crona, programów i SSH:</p>
+<pre><code class="language-sh">echo 'sendmail_path = &quot;/usr/bin/msmtp -t&quot;' | sudo tee /etc/php/8.4/fpm/conf.d/99-mail.ini /etc/php/8.4/cli/conf.d/99-mail.ini
+</code></pre>
+<p>Panel nie rusza tych plików i uwzględnia je w ciągu sześciu godzin. Do tego czasu strona witryny może mówić, że niektóre jej pliki pochodzą jeszcze z wcześniejszej wersji. Dla witryny, która potrzebuje tego już teraz, wybierz tam <strong>Zastosuj ponownie ustawienia</strong>.</p>
+<ul>
+<li><strong>W wierszu poleceń jedna wersja decyduje o wszystkich,</strong> bo witryna może tam uruchamiać też inne wersje PHP niż własna. Gdy tylko jedna z nich ma inny program w <code>/etc/php/VERSION/cli</code> albo w katalogu <code>cgi</code> lub <code>phpdbg</code> obok, jeśli jest zainstalowany, panel nie rusza <code>mail()</code> w wierszu poleceń w żadnej wersji. Tam, gdzie nic nie jest ustawione, <code>mail()</code> czeka wtedy na Postfiksa bez końca. Zapisz więc drugi z tych plików dla każdej wersji.</li>
+<li><strong>Inne opcje niż <code>-t</code> i <code>-i</code> po <code>/usr/sbin/sendmail</code> też liczą się jako inny program,</strong> a przy Postfiksie <code>mail()</code> czeka wtedy bez końca.</li>
+<li><strong>Plik, który podajesz PHP przez <code>-c</code> albo <code>PHPRC</code>, o niczym nie decyduje:</strong> <code>sendmail_path</code> w nim się nie liczy. Zamiast tego napisz <code>php -d sendmail_path=&quot;...&quot;</code>.</li>
+<li><strong>PHP, które nie pochodzi z pakietów,</strong> na przykład w <code>/usr/local</code>, wymaga tego samego <code>-d</code>, bo panel nie zna jego ustawień.</li>
+</ul>
+<h2 id="if-php-cannot-be-updated">Gdy nie można zaktualizować PHP <a class="anchor" href="#if-php-cannot-be-updated" aria-label="Link do: Gdy nie można zaktualizować PHP">#</a></h2>
+<p>PHP pochodzi z <a href="https://packages.sury.org/php/">packages.sury.org</a>. Jeśli nie można się tam połączyć, mówi o tym strona <strong>Serwer</strong>, a to, co jest zainstalowane, działa dalej. Najpierw poczekaj kilka dni. Jeśli to źródło kiedyś przestanie działać na dobre, zobacz <a href="php-without-sury.html">PHP bez Sury</a>.</p>
+</main>
+<nav id="pages" aria-label="Dokumentacja">
+  <h2>Pierwsze kroki</h2>
+  <ul>
+    <li><a href="index.html">Wprowadzenie</a></li>
+    <li><a href="installation.html">Instalacja</a></li>
+    <li><a href="access.html">Logowanie i dostęp</a></li>
+    </ul>
+  <h2>Witryny</h2>
+  <ul>
+    <li><a href="sites.html">Witryny</a></li>
+    <li><a href="php.html" aria-current="page">PHP</a>
+      <ul>
+        <li><a href="#changing-the-version-of-a-site">Zmiana wersji witryny</a></li>
+        <li><a href="#limits-of-a-site">Limity witryny</a></li>
+        <li><a href="#extensions">Rozszerzenia</a></li>
+        <li><a href="#mails">Maile</a></li>
+        <li><a href="#if-php-cannot-be-updated">Gdy nie można zaktualizować PHP</a></li>
+        </ul></li>
+    <li><a href="databases.html">Bazy danych</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certyfikaty</a></li>
+    <li><a href="ssh.html">SSH i SFTP</a></li>
+    <li><a href="cron.html">Zadania crona</a></li>
+    <li><a href="programs.html">Programy, które działają cały czas</a></li>
+    <li><a href="logs.html">Logi</a></li>
+    </ul>
+  <h2>Krok po kroku</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Wdrożenia</a></li>
+    </ul>
+  <h2>Kopie zapasowe</h2>
+  <ul>
+    <li><a href="backups.html">Kopie zapasowe</a></li>
+    <li><a href="recovery.html">Odzyskiwanie</a></li>
+    </ul>
+  <h2>Serwer</h2>
+  <ul>
+    <li><a href="server.html">Serwer i aktualizacje</a></li>
+    <li><a href="notifications.html">Powiadomienia mailem</a></li>
+    <li><a href="status.html">Stan w wierszu poleceń</a></li>
+    <li><a href="firewall.html">Zapora</a></li>
+    <li><a href="own-settings.html">Własne ustawienia</a></li>
+    <li><a href="security.html">Bezpieczeństwo</a></li>
+    <li><a href="php-without-sury.html">PHP bez Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+</div></footer>
+</body>
+</html>

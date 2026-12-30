@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Bezpieczeństwo · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/security.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/security.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/security.html">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../../index.html"><img src="../../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
+    <nav class="menu" id="main-menu" aria-label="Menu główne" popover>
+      <a href="../../index.html">Strona główna</a>
+      <a href="../../docs/pl/demo/index.html">Demo</a>
+      <a href="../../docs/pl/index.html" aria-current="true">Dokumentacja</a>
+    </nav>
+    <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Język: </span>Polski</summary>
+        <ul>
+          <li><a href="../../docs/security.html" hreflang="en" lang="en">English</a></li>
+          
+        </ul>
+      </details>
+      <a href="https://github.com/robsonek/simple-panel">Kod źródłowy</a>
+      <a class="bar-button" href="../../docs/pl/installation.html">Zainstaluj</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">Wszystkie strony dokumentacji</a></p>
+<main id="main">
+<p class="about"><a href="../../docs/security.html">Przeczytaj tę stronę po angielsku</a></p>
+<h1 id="security">Bezpieczeństwo</h1>
+<p>Panel jest zrobiony tak, aby można było łączyć się z nim z internetu, bez VPN. Ta strona mówi, co chroni serwer, co go nie chroni i co należy do Ciebie.</p>
+<h2 id="what-is-up-to-you">Co należy do Ciebie <a class="anchor" href="#what-is-up-to-you" aria-label="Link do: Co należy do Ciebie">#</a></h2>
+<ol>
+<li>Wykonaj <a href="installation.html#two-steps-that-make-the-server-safe"><code>sudo simple-panel ssh confirm</code></a>, aby SSH przyjmowało tylko klucze.</li>
+<li>Miej <a href="backups.html#a-remote-place-on-s3">kopie zapasowe poza serwerem</a>, najlepiej w miejscu, <a href="backups.html#if-somebody-takes-the-server-over">w którym niczego nie można usunąć</a>.</li>
+<li>Trzymaj klucz odzyskiwania gdzie indziej niż na serwerze.</li>
+<li>Aktualizuj to, co jest w witrynach: WordPressa, jego wtyczki i pakiety swoich projektów. Panel tego nie robi.</li>
+<li>Od czasu do czasu zaglądaj na <strong>Pulpit</strong>.</li>
+<li>Jeśli zawsze łączysz się z tych samych adresów, <a href="access.html#letting-only-some-addresses-in">wpuszczaj tylko je</a>.</li>
+</ol>
+<h2 id="what-protects-the-server">Co chroni serwer <a class="anchor" href="#what-protects-the-server" aria-label="Link do: Co chroni serwer">#</a></h2>
+<ul>
+<li><strong>Dwa zabezpieczenia, a jeśli chcesz, trzecie:</strong> Twoje hasło, a potem kod z aplikacji uwierzytelniającej. nginx może przed nimi pytać o <a href="access.html#a-password-in-front-of-the-panel">jeszcze jedno hasło</a>. Wszystko, co daje trwały dostęp albo coś niszczy, za każdym razem wymaga nowego kodu.</li>
+<li><strong>Klucze dostępu:</strong> <a href="access.html#passkeys">klucz dostępu</a> może zastąpić Twoje hasło i kod, ale nie hasło, o które może pytać nginx. Potwierdza dokładnie to, co pokazuje strona, i tylko raz: jego podpis nie nadaje się do innej witryny, innego formularza ani innej sesji. Powstaje dla domeny panelu i za każdym razem musi sprawdzić, kim jesteś. Panel nie przechowuje przy tym niczego, czym ktoś mógłby się zalogować.</li>
+<li><strong>Dwa procesy:</strong> ten, który odpowiada przeglądarce, nie ma na serwerze żadnych uprawnień. Może tylko poprosić drugi, który działa jako root, o operację ze stałej listy. Nie ma na niej operacji takiej jak „wykonaj to polecenie” albo „zapisz ten plik”.</li>
+<li><strong>Maile bez uprawnień:</strong> jeśli masz <a href="notifications.html">powiadomienia</a>, wysyła je program, który ma własnego użytkownika. Ma hasło do serwera poczty, a nie widzi ani witryn, ani kopii zapasowych, ani bazy danych panelu. Panel z kolei nie ma tego hasła.</li>
+<li><strong>Panel, do którego nie sięga żadna witryna:</strong> ma port witryn, ale odrzuca wszystko, co przychodzi z samego serwera, zanim zbuduje stronę, także przez <a href="sites.html#a-reverse-proxy">odwrotne proxy</a>. Żadna witryna nie może dostać jego nazwy. Jeśli <a href="security.html#what-remains">publiczny adres serwera jest u dostawcy</a>, witryna trafia tam na logowanie jak wszyscy inni.</li>
+<li><strong>Odizolowane witryny:</strong> każda witryna ma własnego użytkownika, własny proces PHP i własny sandbox dla PHP, zadań crona, programów i SSH. Jedyne, co witryna może zlecić rootowi, to przeładowanie własnego PHP i ponowne uruchomienie własnych programów, a na to, jak to się odbywa, nie ma żadnego wpływu. Może też zapytać o własny stan, co niczego nie zmienia i nic nie mówi o serwerze ani o innych witrynach.</li>
+<li><strong>Ostrożne zmiany:</strong> konfiguracja jest testowana, zanim zacznie działać, a jeśli coś się nie uda, wraca poprzednia.</li>
+<li><strong>Aktualizacje:</strong> są instalowane codziennie i nie czekają na nową wersję panelu.</li>
+<li><strong>Pakiety, które możesz sprawdzić:</strong> pakiety panelu są podpisane kluczem, którego nie ma na GitHubie, a <a href="installation.html#where-a-package-comes-from">każdy może sprawdzić</a>, że zbudowano je z publicznego kodu.</li>
+<li><strong>Żadnych zgłoszeń bez Twojej zgody:</strong> PHP przy każdym uruchomieniu zgłaszałoby swoją wersję autorowi swoich pakietów, a panel zatrzymuje to na serwerze, dopóki na to nie zezwolisz, zobacz <a href="access.html#what-php-reports">Co zgłasza PHP</a>.</li>
+<li><strong>Zablokowane adresy:</strong> kto w ciągu dziesięciu minut poda pięć błędnych haseł do SSH, przez godzinę się z nim nie połączy. W panelu czeka 15 minut, a wszyscy inni spod jego adresu zachowują witryny.</li>
+<li><strong>Logowanie, które może widzieć każdy:</strong> bez konta można otworzyć tylko logowanie, link do nowego konta, którego nikt nie zgadnie, i pliki tych stron. Wszystko to ma ograniczenia dla każdego adresu, a to, co ktoś tam wysyła, jest małe i kończy się po dziesięciu sekundach. Kto jest zalogowany, pracuje dalej, gdy inni zgadują.</li>
+<li><strong>Zgadywanie przez innych nie liczy się dla przeglądarki, której używasz:</strong> ta, z której udało się zalogować, jest znana przez 90 dni, do następnej zmiany hasła, i ma własne pięć prób co 15 minut. Dowodzi tego plikiem cookie, który niczego nie otwiera: kto go ukradnie, może sprawdzić tyle samo haseł i dalej potrzebuje Twojego hasła i kodu. Klucz dostępu nie ma takiego ograniczenia, bo nikt go nie zgadnie. Obcy, którzy zgadują, mogą kazać czekać nowemu urządzeniu, i <a href="access.html#lost-access">na to jest sposób</a>.</li>
+</ul>
+<h2 id="what-a-site-cannot-do">Czego witryna nie może <a class="anchor" href="#what-a-site-cannot-do" aria-label="Link do: Czego witryna nie może">#</a></h2>
+<p>Program, który buduje własny sandbox, nie działa w witrynie, na przykład Chrome bez <code>--no-sandbox</code> albo kontenery bez roota. Nie działają też programy 32-bitowe. Witryna nie może wybrać portu, na którym chce nasłuchiwać.</p>
+<p>W sieci witryna może używać TCP, UDP i pinga, a niczego więcej strony internetowe i ich narzędzia nie potrzebują. Inne protokoły, takie jak SCTP, są odrzucane, bo prawie nikt ich nie używa i błędy w nich mogłyby latami pozostać niezauważone. Program, który woli MPTCP, gdy może go użyć, jak wiele programów w Go, sam przechodzi na TCP. Dotyczy to użytkowników witryn, którzy mają numery od 20000 do 29999, a nie innych programów na serwerze.</p>
+<p>Programy witryny mogą rozmawiać ze sobą przez gniazdo, które jest plikiem w jej katalogu. Witryna nie może połączyć się z gniazdem o nazwie abstrakcyjnej, którą zapisuje się jako <code>@name</code> i która nie jest plikiem, nawet z własnym. Nadal może na takim gnieździe nasłuchiwać, a inni użytkownicy serwera mogą się z nim tam połączyć, więc niech program nasłuchuje na pliku.</p>
+<p>Ta blokada działa, zanim uruchomi się pierwszy program witryny. Po aktualizacji, która to wprowadza, gniazdo otwarte już wcześniej zostaje, dopóki jego program się nie zakończy.</p>
+<h3 id="its-programs">Jej programy <a class="anchor" href="#its-programs" aria-label="Link do: Jej programy">#</a></h3>
+<p><a href="programs.html">Program, który działa cały czas</a>, może tyle co zadanie crona tej witryny i nic więcej: działa jako ten sam użytkownik w tym samym sandboxie. Kto przejął witrynę, nie może dodać programu, bo do tego potrzebny jest panel i kod. Może jednak zmienić pliki, które program uruchamia, a wtedy jego kod działa cały czas. Może też wstrzymać programy tej witryny poleceniem <code>simple-panel program</code>, co panel pokazuje, ale nie programy innej witryny. Wyłączenie witryny zatrzymuje program w ciągu 30 sekund.</p>
+<h3 id="its-redis">Jej Redis <a class="anchor" href="#its-redis" aria-label="Link do: Jej Redis">#</a></h3>
+<p>Do <a href="redis.html">Redisa</a> witryny ma dostęp tylko ona sama i każdy, kto uruchamia w niej programy: Redis nie ma hasła i nie nasłuchuje na żadnym porcie, a żadna inna witryna nie może otworzyć jego gniazda ani plików. Ktoś, kto przejął witrynę, może wszystko w nim czytać, zmieniać i usuwać, także sesje odwiedzających. Może go też stale obciążać i znieść limit jego pamięci: wtedy obowiązuje już tylko limit całej witryny, czyli 75% pamięci serwera łącznie dla jej PHP, zadań crona, programów i Redisa. Redis działa jako użytkownik witryny, w sandboxie ostrzejszym niż ten dla PHP i bez sieci, więc nikt nie dostanie się przez niego dalej niż przez samą witrynę.</p>
+<h2 id="what-remains">Co pozostaje <a class="anchor" href="#what-remains" aria-label="Link do: Co pozostaje">#</a></h2>
+<p>Sieć nowej witryny jest zamknięta. Witryna, którą ktoś otworzył, może łączyć się z usługami na serwerze i w jego sieciach prywatnych: <a href="sites.html#closing-the-network">zamknij sieć</a> każdej, która tego nie potrzebuje. Aplikacji za odwrotnym proxy nigdy to nie ogranicza. Wymagaj uwierzytelniania także wtedy, gdy usługa nasłuchuje tylko na localhost. Daj każdej witrynie osobne dane logowania, z dostępem tylko do danych tej witryny.</p>
+<p>Witryna, której <a href="sites.html#what-a-site-reaches">sieć jest zamknięta</a>, nadal może łączyć się z tym:</p>
+<ul>
+<li><strong>Serwery nazw:</strong> port 53 tego serwera i adresów w sieciach prywatnych, przez UDP i TCP. Jeśli masz tam serwer nazw, który bez klucza przyjmuje zmiany albo wydaje całe strefy, ustaw w nim klucz.</li>
+<li><strong>Cały internet.</strong> Jeśli publiczny adres tego serwera nie jest na samym serwerze, tylko u Twojego dostawcy, jak w AWS, Google Cloud i Oracle Cloud, należy on do internetu: witryna ma tam wtedy dostęp do tego, do czego mają wszyscy, na przykład do SSH i panelu, o ile pozwalają na to zapory.</li>
+<li><strong>Serwer nazw Azure pod adresem 168.63.129.16.</strong> Na każdym innym porcie tego adresu, gdzie Azure mówi swoim serwerom, co mają robić, połączenia witryny są odrzucane. Adresy, pod którymi chmury wydają tajne dane serwera, są zamknięte na wszystkich portach, także wtedy, gdy zezwolisz na sieć, w której leżą.</li>
+<li><strong>Sieć prywatna za prefiksem NAT64 Twojego dostawcy.</strong> Panel zna tylko zwykłe prefiksy, <code>64:ff9b::/96</code> i <code>64:ff9b:1::/48</code>.</li>
+<li><strong>To, z czym łączy się MariaDB,</strong> jeśli włączony jest w niej silnik taki jak FEDERATED, zobacz <a href="databases.html#other-databases">Inne bazy danych</a>.</li>
+</ul>
+<p>Jądro systemu ma jedną listę połączeń wszystkich programów razem. Witryna może ją zapełnić, a wtedy nowe połączenia nie udają się nikomu, dopóki znów nie będzie na niej miejsca. <code>sudo journalctl -k</code> pokazuje wtedy „nf_conntrack: table full, dropping packet”.</p>
+<p>Witryna może się dowiedzieć, jakie inne witryny są na serwerze, a często też, co w nich działa: lista użytkowników i lista wszystkich otwartych gniazd są dostępne dla każdego programu na serwerze, a nazwy witryn są na obu. To, w jaki sposób nie udaje się połączenie, mówi jej to samo o porcie: czy ktoś na nim nasłuchuje. Nie może czytać plików, baz danych ani żądań innych witryn.</p>
+<p>Nie dawaj witrynie nazwy, która jest subdomeną domeny panelu, takiej jak <code>shop.panel.example.com</code>. Przeglądarki pozwalają takiej witrynie prosić o klucze dostępu do panelu. Tym, co dostanie, nie zaloguje się do panelu, bo przeglądarka podpisuje także adres strony. Jeśli jednak zgodzisz się na jej prośbę, może zastąpić Twój klucz dostępu takim, którego panel nie zna. Zaloguj się wtedy hasłem i kodem i dodaj nowy.</p>
+<p>Witryny korzystają ze wspólnego miejsca na dysku. Panel nie ogranicza ani miejsca, ani liczby plików, które może zająć witryna. Ostrzega, gdy dysk jest prawie pełny, a <a href="server.html#a-disk-that-fills">gdy szybko się zapełnia, jeszcze wcześniej</a>, i pokazuje, ile zajmuje każda witryna. Dotyczy to zarówno miejsca, jak i liczby plików. Mimo to przejęta witryna może zapełnić dysk w ciągu kilku minut.</p>
+<p>Ktoś, kto przejmie proces panelu odpowiadający przeglądarce, nie może stać się rootem, ale może zmieniać i usuwać witryny. Może też odzyskać usuniętą witrynę, dopóki jest jej kopia zapasowa, a potem czytać jej pliki i bazy danych. Jeśli nikt nie ma już mieć do nich dostępu, <a href="backups.html#removing-backups-by-hand">usuń jej kopie zapasowe</a> na serwerze i w zdalnym miejscu. Kopii zapasowej usunąć nie może, ale kopie usuniętej witryny znikają po dwóch tygodniach, chyba że ustawiono inny czas. Przed kimś, kto jest rootem, chroni tylko zdalne miejsce, które odmawia usuwania, zobacz <a href="backups.html#if-somebody-takes-the-server-over">Jeśli ktoś przejmie serwer</a>.</p>
+<p>Projekt jest młody. Wiele razy był przeglądany i testowany na prawdziwych maszynach z Debianem, ale nie było jeszcze niezależnego audytu bezpieczeństwa.</p>
+<h2 id="if-somebody-has-broken-into-a-site">Jeśli ktoś włamał się do witryny <a class="anchor" href="#if-somebody-has-broken-into-a-site" aria-label="Link do: Jeśli ktoś włamał się do witryny">#</a></h2>
+<ol>
+<li><a href="sites.html#turning-a-site-off">Wyłącz witrynę</a> i usuń jej klucze SSH. To zatrzymuje jej PHP, zadania crona i programy oraz kończy jej sesje SSH.</li>
+<li>Przejrzyj zakładki <strong>Cron</strong> i <strong>Programy</strong> i usuń to, czego nie znasz.</li>
+<li>Przywróć pliki i bazy danych z kopii zapasowej sprzed włamania, zobacz <a href="recovery.html#one-site-is-broken">Jedna witryna jest zepsuta</a>.</li>
+<li>Ustaw każdej bazie danych <a href="databases.html#a-lost-password">nowe hasło</a> i zmień wszystkie inne hasła, które były w plikach witryny.</li>
+<li>Zaktualizuj aplikację i jej wtyczki, zanim znów włączysz witrynę. Inaczej włamanie się powtórzy.</li>
+</ol>
+<p>Jeśli witryna ma Redisa, przywróć nie tylko pliki, ale też bazy danych: tylko przywrócenie baz danych opróżnia Redisa. Kończą się wtedy sesje sprzed włamania.</p>
+<p>Z tej witryny nie można czytać innych. Jeśli jednak któraś z nich ma tę samą lukę albo te same hasła, sprawdź ją także.</p>
+<h2 id="reporting-a-security-problem">Zgłaszanie problemu z bezpieczeństwem <a class="anchor" href="#reporting-a-security-problem" aria-label="Link do: Zgłaszanie problemu z bezpieczeństwem">#</a></h2>
+<p>Użyj <a href="https://github.com/robsonek/simple-panel/security/advisories/new">prywatnego zgłoszenia</a>, a nie publicznego. We wszystkich innych sprawach <a href="https://github.com/robsonek/simple-panel/issues">otwórz zgłoszenie</a>.</p>
+</main>
+<nav id="pages" aria-label="Dokumentacja">
+  <h2>Pierwsze kroki</h2>
+  <ul>
+    <li><a href="index.html">Wprowadzenie</a></li>
+    <li><a href="installation.html">Instalacja</a></li>
+    <li><a href="access.html">Logowanie i dostęp</a></li>
+    </ul>
+  <h2>Witryny</h2>
+  <ul>
+    <li><a href="sites.html">Witryny</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Bazy danych</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certyfikaty</a></li>
+    <li><a href="ssh.html">SSH i SFTP</a></li>
+    <li><a href="cron.html">Zadania crona</a></li>
+    <li><a href="programs.html">Programy, które działają cały czas</a></li>
+    <li><a href="logs.html">Logi</a></li>
+    </ul>
+  <h2>Krok po kroku</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Wdrożenia</a></li>
+    </ul>
+  <h2>Kopie zapasowe</h2>
+  <ul>
+    <li><a href="backups.html">Kopie zapasowe</a></li>
+    <li><a href="recovery.html">Odzyskiwanie</a></li>
+    </ul>
+  <h2>Serwer</h2>
+  <ul>
+    <li><a href="server.html">Serwer i aktualizacje</a></li>
+    <li><a href="notifications.html">Powiadomienia mailem</a></li>
+    <li><a href="status.html">Stan w wierszu poleceń</a></li>
+    <li><a href="firewall.html">Zapora</a></li>
+    <li><a href="own-settings.html">Własne ustawienia</a></li>
+    <li><a href="security.html" aria-current="page">Bezpieczeństwo</a>
+      <ul>
+        <li><a href="#what-is-up-to-you">Co należy do Ciebie</a></li>
+        <li><a href="#what-protects-the-server">Co chroni serwer</a></li>
+        <li><a href="#what-a-site-cannot-do">Czego witryna nie może</a></li>
+        <li><a href="#what-remains">Co pozostaje</a></li>
+        <li><a href="#if-somebody-has-broken-into-a-site">Jeśli ktoś włamał się do witryny</a></li>
+        <li><a href="#reporting-a-security-problem">Zgłaszanie problemu z bezpieczeństwem</a></li>
+        </ul></li>
+    <li><a href="php-without-sury.html">PHP bez Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+</div></footer>
+</body>
+</html>

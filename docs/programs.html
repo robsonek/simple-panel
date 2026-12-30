@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Programs that run all the time · simple-panel</title>
+<title>Programs that run all the time · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/programs.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/programs.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/programs.html">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,13 +15,20 @@
 <a class="skip-link" href="#main">Skip to the content</a>
 <header>
   <div class="bar">
-    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
     <nav class="menu" id="main-menu" aria-label="Main menu" popover>
       <a href="../index.html">Home</a>
       <a href="../docs/demo/index.html">Demo</a>
       <a href="../docs/index.html" aria-current="true">Documentation</a>
     </nav>
     <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Language: </span>English</summary>
+        <ul>
+          <li><a href="../docs/pl/programs.html" hreflang="pl" lang="pl">Polski</a></li>
+          
+        </ul>
+      </details>
       <a href="https://github.com/robsonek/simple-panel">Source code</a>
       <a class="bar-button" href="../docs/installation.html">Install</a>
       <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
@@ -73,9 +83,8 @@ simple-panel program restart queue
 <li><strong>The panel shows it:</strong> the program is &quot;Paused&quot;, with a warning on the dashboard and on the overview of the site. <strong>Restart</strong> on its page ends the pause and starts the program. That needs a code, because a deployment may still be at work.</li>
 <li><strong>What you switch on in the panel is not paused,</strong> even if it was before you have switched it off.</li>
 </ul>
-<p>If one of these commands says that a program was started before the panel was updated, run <code>simple-panel site reload</code> once. That is so for programs that have run since a version before 0.4.</p>
 <h2 id="finishing-the-work">Finishing the work <a class="anchor" href="#finishing-the-work" aria-label="Link to: Finishing the work">#</a></h2>
-<p>None of this cuts a job off. The program is asked to end, may finish what it is doing, and then starts again with the new files. Meanwhile, the panel says &quot;Finishing its work&quot;, and until when at the latest. Nothing waits for it: a deployment ends at once, and several of them in a row lead to one start with the newest code.</p>
+<p>A restart cuts no job off at once. The program is asked to end, may finish what it is doing, and then starts again with the new files. Meanwhile, the panel says &quot;Finishing its work&quot;, and until when at the latest. Nothing waits for it: a deployment ends at once, and several of them in a row lead to one start with the newest code.</p>
 <p>How long that may take is <strong>Time to finish its work (minutes)</strong>, which is 10 unless you change it, and 180 at most. Enter more than your longest job needs. What is not done by then is cut off. A program that is finishing its work already keeps the time that it has: another one that you save meanwhile counts only from the next time on. So do that before you deploy or restart.</p>
 <p>What happens decides how much time there is:</p>
 <div class="table-box">
@@ -111,6 +120,7 @@ simple-panel program restart queue
 <h3 id="which-commands-can-do-that">Which commands can do that <a class="anchor" href="#which-commands-can-do-that" aria-label="Link to: Which commands can do that">#</a></h3>
 <p>The program has to end properly when it gets the signal <code>SIGTERM</code>. <code>queue:work</code> and Horizon do. One that does nothing with the signal is ended at once, in the middle of its work.</p>
 <p>How the command starts the program does not matter. After <code>cd current &amp;&amp;</code>, with more commands behind it, in a loop, in a pipe or with <code>flock</code>, the signal still goes to the program and not to the shell around it. What would come after it in the command is not run then. Only a command with a <code>trap</code> for <code>TERM</code> of its own has to pass the signal on to the program itself, or the program works on until its time is over, and is then cut off.</p>
+<p>If your program is a <code>bash</code> script with such a <code>trap</code>, leave the <code>trap</code> out and start the real program in its last line with <code>exec</code>, or have the script run by <code>sh</code> instead of <code>bash</code>, if it needs nothing that only <code>bash</code> has. <code>bash</code> itself can lose the signal if it comes right before a <code>$(...)</code>, and then the script works on until its time is over.</p>
 <h2 id="what-the-states-mean">What the states mean <a class="anchor" href="#what-the-states-mean" aria-label="Link to: What the states mean">#</a></h2>
 <p>If several things are true, the worst comes first, and how the program runs stands beside it, for example &quot;Other settings, Running&quot;.</p>
 <ul>
@@ -222,7 +232,7 @@ simple-panel program restart queue
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

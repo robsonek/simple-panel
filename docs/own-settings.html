@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Settings of your own · simple-panel</title>
+<title>Settings of your own · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/own-settings.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/own-settings.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/own-settings.html">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,13 +15,20 @@
 <a class="skip-link" href="#main">Skip to the content</a>
 <header>
   <div class="bar">
-    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
     <nav class="menu" id="main-menu" aria-label="Main menu" popover>
       <a href="../index.html">Home</a>
       <a href="../docs/demo/index.html">Demo</a>
       <a href="../docs/index.html" aria-current="true">Documentation</a>
     </nav>
     <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Language: </span>English</summary>
+        <ul>
+          <li><a href="../docs/pl/own-settings.html" hreflang="pl" lang="pl">Polski</a></li>
+          
+        </ul>
+      </details>
       <a href="https://github.com/robsonek/simple-panel">Source code</a>
       <a class="bar-button" href="../docs/installation.html">Install</a>
       <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
@@ -49,19 +59,19 @@ sudo simple-panel nginx reload
 <p>The files are within the <code>server</code> block of the site, so a <code>server</code> block of your own is not possible there. A site that is disabled does not use them.</p>
 <p>Backups have these files, but no command brings them back, see <a href="recovery.html#after-a-recovery">After a recovery</a>.</p>
 <h2 id="files-that-the-panel-writes">Files that the panel writes <a class="anchor" href="#files-that-the-panel-writes" aria-label="Link to: Files that the panel writes">#</a></h2>
-<p>Do not change those, such as the ones in <code>/etc/simple-panel/nginx</code>. An update of the panel leaves such a change alone, and the panel shows it to you. But whenever you change the settings of the site in the panel, or its Redis, cron jobs or programs, that writes files of it again, and then your change is lost. For the settings, the panel names these files first and asks for a code, unless the site is disabled. Most of them say at their beginning that simple-panel manages them.</p>
+<p>Do not change those, such as the ones in <code>/etc/simple-panel/nginx</code>. An update of the panel leaves such a change alone, and the panel shows it to you. But whenever you change the settings of the site in the panel, or its Redis, cron jobs or programs, that writes files of it again, and then your change is lost. For the settings, the panel names these files first and asks for a code, unless the site is disabled. Most of them begin with <code># Managed by simple-panel</code>.</p>
 <h2 id="how-long-wrong-passwords-block-an-address">How long wrong passwords block an address <a class="anchor" href="#how-long-wrong-passwords-block-an-address" aria-label="Link to: How long wrong passwords block an address">#</a></h2>
-<p>An address is blocked for an hour after five wrong passwords within ten minutes. This file changes that:</p>
+<p>An address cannot reach SSH for an hour after five wrong passwords within ten minutes. This file changes that:</p>
 <pre><code class="language-sh">sudo nano /etc/fail2ban/jail.local
 </code></pre>
-<p>For example, to block for a day whoever guesses passwords of SSH:</p>
+<p>For example, to block it for a day:</p>
 <pre><code class="language-ini">[sshd]
 bantime = 1d
 </code></pre>
 <p>Then restart fail2ban on the page <strong>Server</strong> under <strong>Services</strong>.</p>
 <h2 id="rules-of-nftables">Rules of nftables <a class="anchor" href="#rules-of-nftables" aria-label="Link to: Rules of nftables">#</a></h2>
 <p>If you use rules of <code>nftables</code> besides the firewall of the panel, put them into a table of your own. The table <code>simple_panel</code> belongs to the panel, which writes it again whenever it is changed or gone. <code>flush ruleset</code> also removes the rules of the firewall and of fail2ban, and those do not come back by themselves: after that, run <code>sudo ufw reload &amp;&amp; sudo systemctl restart fail2ban</code>. It also opens the sites whose <a href="sites.html#what-a-site-reaches">network is closed</a> for a moment, and until the agent runs again if it does not.</p>
-<p>Two things of your own can keep a closed site from more than the panel does:</p>
+<p>Two things of your own can keep a site with a closed network from more than the panel does:</p>
 <ul>
 <li><strong>A program that sets the mark of connections,</strong> such as a VPN client or a routing by rules of your own, can cut a site off from its own helpers, such as the browser that makes PDF files for it.</li>
 <li><strong>A tunnel with IPsec whose other end has a private address:</strong> the site does not reach what goes through the tunnel.</li>
@@ -154,7 +164,7 @@ sudo usermod --uid 1500 jan &amp;&amp;
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

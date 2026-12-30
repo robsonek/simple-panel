@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Server and updates · simple-panel</title>
+<title>Server and updates · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/server.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/server.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/server.html">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,13 +15,20 @@
 <a class="skip-link" href="#main">Skip to the content</a>
 <header>
   <div class="bar">
-    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
     <nav class="menu" id="main-menu" aria-label="Main menu" popover>
       <a href="../index.html">Home</a>
       <a href="../docs/demo/index.html">Demo</a>
       <a href="../docs/index.html" aria-current="true">Documentation</a>
     </nav>
     <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Language: </span>English</summary>
+        <ul>
+          <li><a href="../docs/pl/server.html" hreflang="pl" lang="pl">Polski</a></li>
+          
+        </ul>
+      </details>
       <a href="https://github.com/robsonek/simple-panel">Source code</a>
       <a class="bar-button" href="../docs/installation.html">Install</a>
       <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
@@ -105,7 +115,7 @@
 <p>Every change of the server runs as a job. After you have saved something, the page of its job shows the progress and the result. You can leave this page: the job goes on. The page <strong>Jobs</strong> lists the last 50.</p>
 <ul>
 <li><strong>Failed:</strong> the message says why. Most changes are taken back then, and you can try again once the reason is gone.</li>
-<li><strong>Interrupted:</strong> the panel was restarted meanwhile. Look at the result before you start the job again.</li>
+<li><strong>Interrupted:</strong> the panel was restarted or has lost contact with its agent during the job. The change may be complete, partial or missing, so look at the result before you start the job again.</li>
 <li><strong>Queued:</strong> the job has not begun. Another one has to end first, and the page says which and why, or the panel cannot reach its agent, the service that makes the changes: <code>sudo systemctl status simple-panel-agent</code> on the server says how that is.</li>
 </ul>
 <p>Nobody can stop a job in the panel, also not one that waits. Without JavaScript, reload the page to see how it goes on.</p>
@@ -117,7 +127,6 @@
 <h2 id="restarting-the-server">Restarting the server <a class="anchor" href="#restarting-the-server" aria-label="Link to: Restarting the server">#</a></h2>
 <p>Some updates only take effect after a restart of the server. The dashboard says when that is so. Open the page <strong>Server</strong>, choose <strong>Restart the server</strong> and enter a code. For a minute or two, neither the sites nor the panel can be reached.</p>
 <p>If a site has <a href="programs.html">programs</a> that are at work, it can take up to ten minutes longer: they may finish their job first, and until then their databases and Redis stay. Do not cut the power meanwhile. Many providers do just that if you restart the server on their page.</p>
-<p>The panel can do that only once the server has run for 15 minutes, so that there is always time to log in over SSH. On the server, <code>sudo systemctl reboot</code> works at any time.</p>
 <h2 id="recommendations">Recommendations <a class="anchor" href="#recommendations" aria-label="Link to: Recommendations">#</a></h2>
 <p>Some settings of the server are not those of the panel, but the sites depend on them. If one is wrong, the page <strong>Server</strong> says so under <strong>Recommendations</strong>. Each line unfolds, with what it leads to and one command that corrects it. The panel does not change these settings by itself. Only <a href="server.html#sites-that-reach-everything">the one about open sites</a> is followed in the panel and has no command.</p>
 <ol>
@@ -139,6 +148,10 @@
 <p>If you hide it, it stays hidden, also for further sites, until no site is open any more. It is not there while the rules below cannot be loaded, because no site can be closed then.</p>
 <h3 id="the-rules-for-the-network">The rules for the network <a class="anchor" href="#the-rules-for-the-network" aria-label="Link to: The rules for the network">#</a></h3>
 <p>The panel notes in a table of nftables what the sites on this server reach. On a server whose system knows no such rules, for example some containers, that is not possible, and there is nothing to correct: hide it. All sites run as usual there, but <a href="sites.html#what-a-site-reaches">no network of a site can be closed</a>: a new site is open there, and takes a code. On any other server, the panel tries to load them again every few minutes.</p>
+<h3 id="passwords-over-ssh">Passwords over SSH <a class="anchor" href="#passwords-over-ssh" aria-label="Link to: Passwords over SSH">#</a></h3>
+<pre><code class="language-sh">sudo simple-panel ssh confirm
+</code></pre>
+<p>As long as SSH accepts passwords, whoever can reach it can try to guess one. Log in with your key and run the command in that session: from then on, SSH accepts only keys, and root cannot log in unless root is the administrator. In a session that was opened in another way, it changes nothing and says why, so that you do not lock yourself out. If you need passwords, hide the recommendation. Nothing else warns of them, and nobody gets a mail about it.</p>
 <h3 id="the-clock">The clock <a class="anchor" href="#the-clock" aria-label="Link to: The clock">#</a></h3>
 <pre><code class="language-sh">sudo simple-panel server clock
 </code></pre>
@@ -178,19 +191,14 @@
 <p>The panel itself shows times in the time zone of your browser, except for those of cron jobs.</p>
 <h2 id="updates">Updates <a class="anchor" href="#updates" aria-label="Link to: Updates">#</a></h2>
 <p>Updates are installed by themselves every day, also those of the panel. You do not have to do anything.</p>
-<p>During an update of the panel, its pages are away for some seconds. The websites go on. If a new version changes the settings of PHP, as 0.5 did, PHP reads them again: requests that it is answering have up to 10 seconds to end, and new ones wait for that long.</p>
+<p>During an update of the panel, its pages are away for some seconds. The websites go on. If a new version changes the settings of PHP, PHP reads them again: requests that it is answering have up to 10 seconds to end, and new ones wait for that long.</p>
 <p>The server looks for updates every 6 hours, and before an installation. Under <strong>Updates</strong>, the page <strong>Server</strong> shows what waits, and <strong>Install</strong> installs that at once. Your own changes to configuration files stay, and nothing is ever removed. Services that use a replaced file are restarted by themselves shortly afterwards: nginx is away for a moment, which cuts off downloads, and PHP lets requests that it is answering end for up to 10 seconds. If a service cannot be restarted, its line under <strong>Services</strong> says why, and the server tries it again. How an installation went is on the page <strong>Jobs</strong>.</p>
 <p>A package that is held back is not installed: somebody holds it with <code>apt-mark hold</code>, or others would have to be removed for it. The page names it.</p>
-<p>If you want to choose the moment, for example because an update of MariaDB stops the databases for some seconds, unfold <strong>Automatic updates</strong> and choose <strong>Turn off</strong> beside this source. Its security updates wait then as well, until you install them on this page. Those of Debian itself cannot be turned off in the panel.</p>
-<p>If you have added a repository of your own, for example that of Docker, the panel does not have its packages updated by themselves. The page names it as &quot;other repositories&quot; once something from there is pending, and <strong>Install</strong> installs it.</p>
+<p>If you want to choose the moment, for example because an update of MariaDB stops the databases for some seconds, unfold <strong>Automatic updates</strong> and choose <strong>Turn off</strong> beside the source from which the update comes, here MariaDB. Security updates from there wait then as well, until you install them on this page. Those of Debian itself cannot be turned off in the panel.</p>
+<p>If you have added a repository of your own, for example that of Docker, the panel does not have its packages updated by themselves. Once something from there is pending, the page lists it as &quot;Other repositories&quot;, and <strong>Install</strong> installs it.</p>
 <p>If an installation was cut off, the page offers <strong>Finish the installation</strong> at its top.</p>
 <h3 id="going-back-to-an-earlier-version">Going back to an earlier version <a class="anchor" href="#going-back-to-an-earlier-version" aria-label="Link to: Going back to an earlier version">#</a></h3>
-<p><strong>Do not install an earlier version over a later one.</strong> The panel does not start with a database that a later version has changed, and no command puts one from before in its place. The websites go on. That is so from 0.6 to 0.5, and from 0.5 to 0.4. If you go back to 0.4, this is so as well:</p>
-<ul>
-<li>A site whose network is closed stays closed, also after a restart of the server. But nothing allows it anything more, and if something else removes the rules, nothing brings them back before the next restart, and the site is open until then.</li>
-<li>Backups that 0.5 or a later version has made of a closed site cannot be restored. Those of open sites can, but as long as any site on the server is closed, a site that you bring back is closed as well, until the later version is there again.</li>
-<li>If you have set <a href="backups.html#keeping-backups-for-longer">weeks or months</a> for backups, no old backup is deleted, and the disk fills in the end.</li>
-</ul>
+<p><strong>Do not install an earlier version over a later one.</strong> The panel does not start with a database that a later version has changed, and no command puts one from before in its place. The websites go on.</p>
 <p>If it has happened, install the later version again. It goes on where it was:</p>
 <pre><code class="language-sh">sudo apt-mark unhold simple-panel
 sudo apt-get update &amp;&amp; sudo apt-get install simple-panel
@@ -320,7 +328,7 @@ sudo journalctl --no-pager -u simple-panel -u simple-panel-agent -n 50
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

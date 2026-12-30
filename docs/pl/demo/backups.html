@@ -1,0 +1,192 @@
+<!DOCTYPE html><html lang="pl"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Kopie zapasowe · SimplePanel, demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Jasny motyw" data-dark-theme="Ciemny motyw" data-copied="Skopiowano" data-not-copied="Nie udało się skopiować, zaznacz tekst" data-gate-changed="Ta strona już się nie odświeża, bo serwer nie przyjął hasła, o które pyta przed wejściem do panelu. To hasło jest nowe albo zostało zmienione. Załaduj stronę ponownie i wpisz aktualne." data-signed-out="Ta strona już się nie odświeża, bo nastąpiło wylogowanie. Dzieje się tak godzinę po otwarciu ostatniej strony. Załaduj stronę ponownie, aby się zalogować." data-log-idle="Zatrzymano, bo od pół godziny nikt nie korzystał z tej strony." data-log-paused="Wstrzymano na czas czytania. Log ruszy dalej, gdy wrócisz na koniec tekstu." data-log-signed-out="Zatrzymano, bo nastąpiło wylogowanie. Dzieje się tak godzinę po otwarciu ostatniej strony, a ten log się do tego nie liczy. Załaduj stronę ponownie, aby się zalogować." data-log-failed="Zatrzymano, bo nie udało się załadować logu." data-passkey-not-made="Klucz dostępu nie powstał: tworzenie zostało anulowane albo trwało za długo. Możesz spróbować ponownie. Jeśli przeglądarka ostrzega przed certyfikatem tej strony, klucze dostępu nie zadziałają, dopóki nie zostanie to naprawione." data-passkey-not-used="Nie użyto klucza dostępu: zostało to anulowane, trwało za długo albo nie ma tu klucza dla tego adresu. Spróbuj jeszcze raz albo użyj kodu. Jeśli przeglądarka ostrzega przed certyfikatem tej strony, klucze dostępu nie zadziałają, dopóki nie zostanie to naprawione." data-passkey-twice="To urządzenie lub ten menedżer haseł ma już klucz dostępu do Twojego konta." data-passkey-late="Ta strona jest otwarta zbyt długo. Wróć na stronę Konto i dodaj tam klucz dostępu jeszcze raz. Potrzebny będzie nowy kod." data-passkey-failed="Przeglądarka nie mogła tego zrobić. Jej komunikat: %s" data-no-answer="Panel nie odpowiedział. Spróbuj ponownie za chwilę albo użyj kodu." data-nothing-to-sign="Panel nie może teraz poprosić o klucz dostępu. Spróbuj ponownie za chwilę albo użyj kodu." data-changed="W międzyczasie coś się zmieniło, więc nic nie zrobiono." data-load-page-again="Załaduj tę stronę ponownie. Wpisane tu dane wtedy znikną, więc najpierw je skopiuj." data-sign-in-again="Nastąpiło wylogowanie. Zaloguj się ponownie w innej karcie i użyj tego przycisku jeszcze raz. Wpisane tu dane zostaną." data-months="sty lut mar kwi maj cze lip sie wrz paź lis gru" data-time="%d %m %y, %c UTC"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>SimplePanel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Menu główne">
+      <a href="index.html">Pulpit</a>
+      <a href="sites.html">Witryny</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Zapora</a>
+      <a aria-current="page" href="backups.html">Kopie zapasowe</a>
+      <a href="server.html">Serwer</a>
+      <a href="jobs.html">Operacje</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../backups.html" rel="noopener" target="_blank">Pomoc<span class="visually-hidden"> do tej strony, w nowej karcie</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Zalogowane konto: </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Konto</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Inny motyw</button>
+          <form method="get" action="../../../index.html"><button>Wyloguj się</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+<h1>Kopie zapasowe</h1>
+
+
+<section class="card form-card mb-3" aria-labelledby="state-title">
+  <div class="card-body">
+    <h2 id="state-title">Stan</h2>
+    <ul class="rows">
+      <li id="place-local">
+        
+        <details class="fold-row">
+          <summary><span class="row-line"><span>Na tym serwerze</span> <span class="fact"><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>W porządku</span> <span class="quiet">ostatnia pełna kopia: <time datetime="2026-12-21T06:00:52Z">21 gru 2026, 06:00 UTC</time></span></span> <span class="btn btn-sm">Pokaż</span></span></summary>
+          <dl class="facts mb-0">
+            <div><dt>Adres</dt><dd><code>/var/backups/simple-panel</code></dd></div>
+            <div><dt>Ostatnia kopia całości</dt><dd><time datetime="2026-12-21T06:00:52Z">21 gru 2026, 06:00 UTC</time></dd></div>
+            <div><dt>Ostatnie sprawdzenie</dt><dd><time datetime="2026-12-20T00:09:00Z">20 gru 2026, 00:09 UTC</time></dd></div>
+          </dl>
+        </details>
+        
+        
+      </li>
+      <li id="place-remote">
+        
+        <details class="fold-row">
+          <summary><span class="row-line"><span>Zdalna</span> <span class="fact"><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>W porządku</span> <span class="quiet">ostatnia pełna kopia: <time datetime="2026-12-21T06:03:00Z">21 gru 2026, 06:03 UTC</time></span></span> <span class="btn btn-sm">Pokaż</span></span></summary>
+          <dl class="facts mb-0">
+            <div><dt>Adres</dt><dd><code>s3:https://s3.example.com/backups/panel.example.com</code></dd></div>
+            <div><dt>Ostatnia kopia całości</dt><dd><time datetime="2026-12-21T06:03:00Z">21 gru 2026, 06:03 UTC</time></dd></div>
+            <div><dt>Ostatnie sprawdzenie</dt><dd><time datetime="2026-12-20T00:09:00Z">20 gru 2026, 00:09 UTC</time></dd></div>
+          </dl>
+        </details>
+        
+        
+      </li>
+      
+      <li id="next-backup">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>Następna kopia</span> <span class="fact"><time datetime="2026-12-21T12:00:00Z">21 gru 2026, 12:00 UTC</time>, co 6 godzin</span> <span class="btn btn-sm">Zmień</span></span></summary>
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            <div class="mb-3">
+  <label class="form-label" for="hours">Kopia całości</label>
+  <select class="form-select" id="hours" required="">
+    <option value="1">co godzinę</option>
+    <option value="6" selected="">co 6 godzin</option>
+    <option value="12">co 12 godzin</option>
+    <option value="24">codziennie</option>
+    </select>
+  
+  
+</div>
+            <button class="btn">Zapisz</button>
+          </form>
+        </details>
+      </li>
+    </ul>
+    <form class="below" method="get" action="nothing.html" data-demo="" novalidate="">
+      <button class="btn">Zrób teraz kopię całości</button>
+    </form>
+  </div>
+</section>
+
+<section class="card form-card mb-3" aria-labelledby="deleted-title">
+  <div class="card-body">
+    <h2 id="deleted-title">Nie ma na tym serwerze</h2>
+    <p>Te witryny zostały usunięte albo pochodzą z wcześniejszego serwera. Wybierz <strong>Przywróć</strong>, a witryna wróci ze wszystkim, także z ustawieniami, zadaniami crona, programami i kluczami SSH.</p>
+    <ul class="rows">
+      <li>
+  <div class="row-line">
+    <span>old.example.com</span>
+    <span class="fact">ostatnia kopia: <time datetime="2026-12-11T16:30:00Z">11 gru 2026, 16:30 UTC</time>, przechowywana do 10 sty 2027</span>
+    <a class="btn btn-sm" href="backups-restore-old.example.com.html">Przywróć<span class="visually-hidden">: old.example.com</span></a>
+  </div>
+</li>
+      
+    </ul>
+  </div>
+</section>
+<section class="card form-card" aria-labelledby="root-title">
+  <div class="card-body">
+    <h2 id="root-title">Tylko na serwerze</h2>
+    <p>Wykonaj te polecenia na serwerze przez SSH. Panel tego nie potrafi, żeby nikt, kto się do niego włamie, nie mógł zaszkodzić kopiom.</p>
+    <ul class="rows">
+      <li id="recovery-key">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>Klucz odzyskiwania</span> <span class="fact">Bez niego nikt nie odczyta kopii. Przechowuj go gdzie indziej niż na tym serwerze.</span> <span class="btn btn-sm">Pokaż</span></span></summary>
+          <p class="mb-2">Instalator pokazał go tylko raz. Jeśli nikt go nie zapisał, sprawdź go, dopóki ten serwer działa:</p>
+          <code class="cron-command" id="command-local-key">sudo cat /etc/simple-panel/backup/local.key</code>
+          <button type="button" class="btn btn-sm" data-copy="command-local-key" data-js="" hidden="" aria-describedby="command-local-key">Kopiuj polecenie</button>
+          <p class="mb-2 mt-3">Zdalne miejsce ma ten sam klucz, chyba że należało do wcześniejszego serwera:</p>
+          <code class="cron-command" id="command-remote-key">sudo cat /etc/simple-panel/backup/remote.key</code>
+          <button type="button" class="btn btn-sm" data-copy="command-remote-key" data-js="" hidden="" aria-describedby="command-remote-key">Kopiuj polecenie</button>
+        </details>
+      </li>
+      <li id="how-long">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>Jak długo są przechowywane</span> <span class="fact">30 dni</span> <span class="btn btn-sm">Zmień</span></span></summary>
+          <p class="mb-2">Najpierw sprawdź, ile miejsca zajęłyby kopie z większej liczby dni, tygodni i miesięcy:</p>
+          <code class="cron-command" id="command-retention">sudo simple-panel backup retention</code>
+          <button type="button" class="btn btn-sm" data-copy="command-retention" data-js="" hidden="" aria-describedby="command-retention">Kopiuj polecenie</button>
+          <p class="mb-2 mt-3">Potem podaj, przez ile dni zostają wszystkie kopie, co najmniej 3. Aby zostawała też najnowsza kopia z każdego z ostatnich 8 tygodni i 12 miesięcy, w których jakaś jest, dodaj <code>--weeks 8 --months 12</code>. Aby zmienić to tylko w jednym miejscu, dodaj <code>--only local</code> albo <code>--only remote</code>:</p>
+          <code class="cron-command" id="command-retention-days">sudo simple-panel backup retention --days 30</code>
+          <button type="button" class="btn btn-sm" data-copy="command-retention-days" data-js="" hidden="" aria-describedby="command-retention-days">Kopiuj polecenie</button>
+          <p class="mb-0 mt-3">Starsze kopie znikają na zawsze: z tego serwera od razu, ze zdalnego miejsca przy następnej kopii. To, czego nie podasz, zostaje bez zmian, ale pierwsze polecenie dla danego miejsca musi zawierać liczbę dni. <a href="../backups.html#keeping-backups-for-longer" rel="noopener" target="_blank">Więcej<span class="visually-hidden">: Jak długo są przechowywane, w nowej karcie</span></a></p>
+        </details>
+      </li>
+      <li id="other-remote">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>Zdalne miejsce</span> <span class="fact">Zmiana miejsca albo rezygnacja</span> <span class="btn btn-sm">Zmień</span></span></summary>
+          <p class="mb-2">Aby używać innego miejsca albo zmienić klucze do obecnego:</p>
+          <code class="cron-command" id="command-remote">sudo simple-panel backup setup</code>
+          <button type="button" class="btn btn-sm" data-copy="command-remote" data-js="" hidden="" aria-describedby="command-remote">Kopiuj polecenie</button>
+          <p class="mb-2 mt-3">Aby zrezygnować ze zdalnego miejsca. To, co w nim jest, zostaje:</p>
+          <code class="cron-command" id="command-forget-remote">sudo simple-panel backup forget-remote</code>
+          <button type="button" class="btn btn-sm" data-copy="command-forget-remote" data-js="" hidden="" aria-describedby="command-forget-remote">Kopiuj polecenie</button>
+        </details>
+      </li>
+      <li id="all-backups">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>Wszystkie kopie</span> <span class="fact">Lista z identyfikatorami</span> <span class="btn btn-sm">Pokaż</span></span></summary>
+          <code class="cron-command" id="command-list">sudo simple-panel backup list</code>
+          <button type="button" class="btn btn-sm" data-copy="command-list" data-js="" hidden="" aria-describedby="command-list">Kopiuj polecenie</button>
+        </details>
+      </li>
+      <li id="new-server">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>Wszystkie witryny na nowy serwer</span> <span class="fact">Potrzebny jest klucz odzyskiwania</span> <span class="btn btn-sm">Pokaż</span></span></summary>
+          <p class="mb-2">Wykonaj te polecenia na nowym serwerze, jedno po drugim. Pierwsze pyta o klucz odzyskiwania:</p>
+          <code class="cron-command" id="command-new-server-setup">sudo simple-panel backup setup</code>
+          <button type="button" class="btn btn-sm" data-copy="command-new-server-setup" data-js="" hidden="" aria-describedby="command-new-server-setup">Kopiuj polecenie</button>
+          <code class="cron-command mt-3" id="command-new-server-restore">sudo simple-panel backup restore --all</code>
+          <button type="button" class="btn btn-sm" data-copy="command-new-server-restore" data-js="" hidden="" aria-describedby="command-new-server-restore">Kopiuj polecenie</button>
+          <p class="mb-0 mt-3">Nowy serwer nie usuwa żadnej ze starych kopii, dopóki nie podasz, jak długo je przechowywać. <a href="../recovery.html" rel="noopener" target="_blank">Więcej<span class="visually-hidden">: Wszystkie witryny na nowy serwer, w nowej karcie</span></a></p>
+        </details>
+      </li>
+    </ul>
+  </div>
+</section>
+</main>
+<footer class="site-footer">
+  <div class="container-xl">
+    <span>© 2026 SimplePanel</span>
+    <a href="../index.html">Dokumentacja</a>
+    <a href="https://github.com/robsonek/simple-panel/issues" rel="noopener noreferrer" target="_blank">Zgłoś problem<span class="visually-hidden"> w nowej karcie</span></a>
+    <a href="https://robsonek.github.io/simple-panel/" rel="noopener noreferrer" target="_blank">Strona projektu<span class="visually-hidden"> w nowej karcie</span></a>
+    
+  </div>
+</footer>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>To tylko demo, więc nic się nie dzieje. <a href="../installation.html">Zainstaluj panel</a></p><button type="button" class="btn btn-sm">Zamknij</button></div></div>
+</body></html>

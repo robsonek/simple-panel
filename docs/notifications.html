@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Notifications by mail · simple-panel</title>
+<title>Notifications by mail · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/notifications.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/notifications.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/notifications.html">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,13 +15,20 @@
 <a class="skip-link" href="#main">Skip to the content</a>
 <header>
   <div class="bar">
-    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
     <nav class="menu" id="main-menu" aria-label="Main menu" popover>
       <a href="../index.html">Home</a>
       <a href="../docs/demo/index.html">Demo</a>
       <a href="../docs/index.html" aria-current="true">Documentation</a>
     </nav>
     <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Language: </span>English</summary>
+        <ul>
+          <li><a href="../docs/pl/notifications.html" hreflang="pl" lang="pl">Polski</a></li>
+          
+        </ul>
+      </details>
       <a href="https://github.com/robsonek/simple-panel">Source code</a>
       <a class="bar-button" href="../docs/installation.html">Install</a>
       <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
@@ -56,7 +66,7 @@
 </ul>
 <p>What could not be looked at counts neither as a problem nor as solved. So while a site is being changed or is turned off, no mail says that its broken program works again: that only comes once it was looked at. What is only under way makes no mail either: a backup that takes half the night, an update that stops a service for some minutes, a restore, or a certificate that is being ordered. If something cannot be found out for six hours, that is a mail of its own.</p>
 <p>A backup of a single site that has failed is in the mails as well. If the site has no recent backup in any place, that is urgent, see <a href="backups.html#when-a-backup-fails">When a backup fails</a>.</p>
-<p>Some things are only on the dashboard and in no mail, such as a change of the firewall that did not succeed, see <a href="status.html#the-whole-server">The whole server</a>. A cron job that has failed is not on the dashboard, and so not in a mail either. The pages of the site show that, and so does <a href="status.html#the-whole-server"><code>simple-panel status</code></a> with its domain.</p>
+<p>Some things are only on the dashboard and in no mail, such as a change of the firewall that failed or was interrupted, see <a href="status.html#the-whole-server">The whole server</a>. A cron job that has failed is not on the dashboard, and so not in a mail either. The pages of the site show that, and so does <a href="status.html#the-whole-server"><code>simple-panel status</code></a> with its domain.</p>
 <h2 id="if-the-server-is-down">If the server is down <a class="anchor" href="#if-the-server-is-down" aria-label="Link to: If the server is down">#</a></h2>
 <p>A server that is off, that cannot reach the network or whose disk is broken cannot send anything. No mail does not mean that all is well.</p>
 <p>If you have to know about that as well, let something outside look at it: a monitoring service that opens one of your websites every minute, or a system of your own that runs <a href="status.html#an-account-that-may-only-look"><code>simple-panel status</code></a> over SSH.</p>
@@ -187,7 +197,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

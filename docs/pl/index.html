@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Wprowadzenie · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/index.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/index.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/index.html">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../../index.html"><img src="../../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
+    <nav class="menu" id="main-menu" aria-label="Menu główne" popover>
+      <a href="../../index.html">Strona główna</a>
+      <a href="../../docs/pl/demo/index.html">Demo</a>
+      <a href="../../docs/pl/index.html" aria-current="page">Dokumentacja</a>
+    </nav>
+    <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Język: </span>Polski</summary>
+        <ul>
+          <li><a href="../../docs/index.html" hreflang="en" lang="en">English</a></li>
+          
+        </ul>
+      </details>
+      <a href="https://github.com/robsonek/simple-panel">Kod źródłowy</a>
+      <a class="bar-button" href="../../docs/pl/installation.html">Zainstaluj</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">Wszystkie strony dokumentacji</a></p>
+<main id="main">
+<p class="about"><a href="../../docs/index.html">Przeczytaj tę stronę po angielsku</a></p>
+<h1 id="overview">Wprowadzenie</h1>
+<p>SimplePanel zamienia czystego Debiana 13 w serwer witryn, którym zarządzasz w przeglądarce. Obsługuje witryny w PHP, witryny statyczne i odwrotne proxy, a każda z nich jest odizolowana od pozostałych.</p>
+<p>Te strony mówią, jak to robić. Na końcu każdej strony panelu są: <strong>Dokumentacja</strong>, czyli te same strony dla zainstalowanej wersji, <strong>Zgłoś problem</strong>, <strong>Strona projektu</strong> i sama wersja. Prawie każda strona ma też na górze link <strong>Pomoc</strong> do części, która jej dotyczy.</p>
+<h2 id="where-to-begin">Od czego zacząć <a class="anchor" href="#where-to-begin" aria-label="Link do: Od czego zacząć">#</a></h2>
+<ol>
+<li><a href="installation.html">Zainstaluj panel</a> i utwórz swoje konto.</li>
+<li>Wykonaj <a href="installation.html#two-steps-that-make-the-server-safe">dwa kroki, które zabezpieczają serwer</a>.</li>
+<li><a href="sites.html#adding-a-site">Dodaj witrynę</a>. <a href="wordpress.html">WordPress</a> i <a href="laravel.html">Laravel</a> mają strony, które opisują każdy krok, a <a href="deployment.html">Wdrożenia</a> mówią, jak jednym poleceniem przenieść na serwer nową wersję projektu. Witryna, która potrzebuje pamięci podręcznej albo kolejki, może mieć własnego <a href="redis.html">Redisa</a> i <a href="programs.html">programy, które działają cały czas</a>, na przykład workera kolejki.</li>
+<li>Zajrzyj do <a href="backups.html">kopii zapasowych</a>, żeby wiedzieć, co masz, gdy będą potrzebne.</li>
+<li>Ustaw, żeby serwer <a href="notifications.html">wysyłał Ci maila</a>, gdy coś wymaga Twojej uwagi.</li>
+</ol>
+<h2 id="if-something-is-wrong-now">Gdy coś teraz nie działa <a class="anchor" href="#if-something-is-wrong-now" aria-label="Link do: Gdy coś teraz nie działa">#</a></h2>
+<ul>
+<li><strong>Serwera już nie ma albo witryna jest uszkodzona:</strong> przejdź do strony <a href="recovery.html">Odzyskiwanie</a>.</li>
+<li><strong>Nie możesz się zalogować:</strong> zobacz <a href="access.html#lost-access">Utracony dostęp</a>.</li>
+<li><strong>Witryna pokazuje błąd:</strong> zobacz <a href="sites.html#if-a-site-does-not-work">Gdy witryna nie działa</a>.</li>
+<li><strong>Dysk jest pełny:</strong> zobacz <a href="backups.html#the-disk-is-full">Pełny dysk</a>.</li>
+</ul>
+<h2 id="what-the-panel-does-not-do">Czego panel nie robi <a class="anchor" href="#what-the-panel-does-not-do" aria-label="Link do: Czego panel nie robi">#</a></h2>
+<p>Nie ma serwera poczty, serwera DNS, menedżera plików, phpMyAdmina ani kont dla klientów. Każdy, kto może zalogować się do panelu, jest administratorem całego panelu. Panel jest po angielsku, francusku, hiszpańsku, niemiecku, polsku, włosku i portugalsku (w odmianie brazylijskiej), a te strony są po angielsku i po polsku. Natomiast instalator, polecenia na serwerze i komunikaty samego serwera są tylko po angielsku.</p>
+<h2 id="words-that-these-pages-use">Słowa używane na tych stronach <a class="anchor" href="#words-that-these-pages-use" aria-label="Link do: Słowa używane na tych stronach">#</a></h2>
+<ul>
+<li><strong>Na serwerze:</strong> w sesji SSH jako administrator, który może używać <code>sudo</code>. To inne logowanie niż do witryny, zobacz <a href="ssh.html#two-kinds-of-logins">Dwa rodzaje logowania</a>.</li>
+<li><strong>Katalog witryny:</strong> <code>/var/www/example.com</code>. Wszędzie zamiast <code>example.com</code> wpisz swoją domenę, a zamiast słów pisanych wielkimi literami, takich jak <code>ADDRESS</code> (adres), to, co oznaczają.</li>
+<li><strong><code>nano</code>:</strong> prosty edytor plików na serwerze. Zmień tekst, potem naciśnij Ctrl-O i Enter, aby go zapisać, i Ctrl-X, aby wyjść.</li>
+<li><strong>Jeśli polecenie pokazuje długi tekst i się nie kończy,</strong> naciśnij <code>q</code>.</li>
+</ul>
+</main>
+<nav id="pages" aria-label="Dokumentacja">
+  <h2>Pierwsze kroki</h2>
+  <ul>
+    <li><a href="index.html" aria-current="page">Wprowadzenie</a>
+      <ul>
+        <li><a href="#where-to-begin">Od czego zacząć</a></li>
+        <li><a href="#if-something-is-wrong-now">Gdy coś teraz nie działa</a></li>
+        <li><a href="#what-the-panel-does-not-do">Czego panel nie robi</a></li>
+        <li><a href="#words-that-these-pages-use">Słowa używane na tych stronach</a></li>
+        </ul></li>
+    <li><a href="installation.html">Instalacja</a></li>
+    <li><a href="access.html">Logowanie i dostęp</a></li>
+    </ul>
+  <h2>Witryny</h2>
+  <ul>
+    <li><a href="sites.html">Witryny</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Bazy danych</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certyfikaty</a></li>
+    <li><a href="ssh.html">SSH i SFTP</a></li>
+    <li><a href="cron.html">Zadania crona</a></li>
+    <li><a href="programs.html">Programy, które działają cały czas</a></li>
+    <li><a href="logs.html">Logi</a></li>
+    </ul>
+  <h2>Krok po kroku</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Wdrożenia</a></li>
+    </ul>
+  <h2>Kopie zapasowe</h2>
+  <ul>
+    <li><a href="backups.html">Kopie zapasowe</a></li>
+    <li><a href="recovery.html">Odzyskiwanie</a></li>
+    </ul>
+  <h2>Serwer</h2>
+  <ul>
+    <li><a href="server.html">Serwer i aktualizacje</a></li>
+    <li><a href="notifications.html">Powiadomienia mailem</a></li>
+    <li><a href="status.html">Stan w wierszu poleceń</a></li>
+    <li><a href="firewall.html">Zapora</a></li>
+    <li><a href="own-settings.html">Własne ustawienia</a></li>
+    <li><a href="security.html">Bezpieczeństwo</a></li>
+    <li><a href="php-without-sury.html">PHP bez Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+</div></footer>
+</body>
+</html>

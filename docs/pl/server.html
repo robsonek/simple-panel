@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Serwer i aktualizacje · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/server.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/server.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/server.html">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../../index.html"><img src="../../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
+    <nav class="menu" id="main-menu" aria-label="Menu główne" popover>
+      <a href="../../index.html">Strona główna</a>
+      <a href="../../docs/pl/demo/index.html">Demo</a>
+      <a href="../../docs/pl/index.html" aria-current="true">Dokumentacja</a>
+    </nav>
+    <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Język: </span>Polski</summary>
+        <ul>
+          <li><a href="../../docs/server.html" hreflang="en" lang="en">English</a></li>
+          
+        </ul>
+      </details>
+      <a href="https://github.com/robsonek/simple-panel">Kod źródłowy</a>
+      <a class="bar-button" href="../../docs/pl/installation.html">Zainstaluj</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">Wszystkie strony dokumentacji</a></p>
+<main id="main">
+<p class="about"><a href="../../docs/server.html">Przeczytaj tę stronę po angielsku</a></p>
+<h1 id="server-and-updates">Serwer i aktualizacje</h1>
+<p>Serwer w większości radzi sobie sam. To, co wymaga Twojej uwagi, jest na stronie <strong>Pulpit</strong>, z linkiem do miejsca, w którym to rozwiążesz.</p>
+<h2 id="the-dashboard">Pulpit <a class="anchor" href="#the-dashboard" aria-label="Link do: Pulpit">#</a></h2>
+<p>Na stronie <strong>Pulpit</strong> patrz najpierw na samą górę:</p>
+<ul>
+<li><strong>To, co niebezpieczne, jest czerwone,</strong> od najgorszego, z przyciskiem, który to rozwiązuje, albo z linkiem do strony, na której to zrobisz. Jeśli ten sam problem dotyczy kilku witryn, jest z tego jeden pasek z ich nazwami, a każda nazwa prowadzi do właściwego miejsca.</li>
+<li><strong>To, co nie wpuszcza odwiedzających albo Ciebie,</strong> ale nie zagraża serwerowi, jest pomarańczowe i stoi niżej. To na przykład reguła zapory, która zamyka port Twoich witryn. Port otwarty tylko dla niektórych sieci albo zamknięty dla HTTP/3 ma jedynie kropkę przy pozycji <strong>Zapora</strong>.</li>
+<li><strong>To, czego nie udało się sprawdzić,</strong> wraz z powodem, jest w jednym wierszu pod spodem. Jeśli panel nie mógł czegoś sprawdzić, nigdy nie podaje, że jest w porządku.</li>
+<li><strong>Może poczekać</strong> ma po jednym wierszu na każdą rzecz, która nie jest niebezpieczna. Wiersz ze strzałką mówi o niej więcej.</li>
+<li><strong>Wszystko w porządku:</strong> mówi o tym zielony wiersz, jeśli nie ma nic z powyższych. „Wszystko, co sprawdza panel, jest w porządku” pojawia się tylko wtedy, gdy naprawdę wszystko udało się sprawdzić. „Teraz nic nie wymaga Twojej uwagi” znaczy, że jest coś jeszcze, ale nikt nie musi się tym zajmować: <a href="server.html#recommendations">zalecenie</a>, witryna, która jest wyłączona albo właśnie zmieniana, lub zapora, która do SSH wpuszcza tylko Ciebie. Nieudanego zadania crona nigdy nie ma na pulpicie: mówią o nim strony jego witryny.</li>
+</ul>
+<p>Rozwiązany problem znika. Niżej są: liczba zaleceń, Twoje witryny według stanu, obciążenie, pamięć i dyski serwera, aktualizacje, zapora, ostatnia kopia zapasowa i ostatnie operacje. Pomarańczowa lub czerwona kropka stoi przed tym, czego dotyczy któreś z ostrzeżeń. „Bez własnych problemów” to witryny, które byłyby w porządku, gdyby nie coś, co nie działa na całym serwerze.</p>
+<p>Zaglądaj tam na przykład raz w tygodniu, a serwer niech <a href="notifications.html">wysyła Ci maila</a>, gdy pojawi się coś nowego. Na serwerze to samo mówi <code>sudo simple-panel status</code>. System monitoringu może wykonywać to polecenie za Ciebie, zobacz <a href="status.html">Stan w wierszu poleceń</a>.</p>
+<h2 id="the-page-of-the-server">Strona Serwer <a class="anchor" href="#the-page-of-the-server" aria-label="Link do: Strona Serwer">#</a></h2>
+<p>Strona <strong>Serwer</strong> jest krótka, dopóki wszystko jest w porządku. To, co nie działa, jest u góry na czerwono, z przyciskiem, który to rozwiązuje, albo z opisem, co zrobić. To, co może poczekać, ma pomarańczową kropkę w części, której dotyczy. Wiersz ze strzałką się rozwija i sam mówi, jeśli coś w środku jest inaczej niż zwykle: „Automatyczne aktualizacje: włączone, wyjątki: MariaDB”. To, czego panel nie mógł teraz ustalić, jest wymienione u góry, więc brak informacji nigdy nie wygląda jak porządek. „Wszystko aktualne” i „włączone dla wszystkiego z tej listy” pojawiają się tylko wtedy, gdy to wszystko jest wiadome.</p>
+<h2 id="a-disk-that-fills">Dysk, który się zapełnia <a class="anchor" href="#a-disk-that-fills" aria-label="Link do: Dysk, który się zapełnia">#</a></h2>
+<p>Panel sprawdza dyski co dziesięć minut i ostrzega, zanim któryś się zapełni: „Dysk z katalogiem / zapełni się za mniej więcej 5 godzin”. Robi to, jeśli zajętość dysku wciąż rosła i w tym tempie wkrótce zabraknie miejsca:</p>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>Rośnie od</th>
+<th>Zapełni się w ciągu</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>półtorej godziny</td>
+<td>2 godzin</td>
+</tr>
+<tr>
+<td>8–10 godzin</td>
+<td>doby</td>
+</tr>
+<tr>
+<td>4–5 dni</td>
+<td>2 tygodni</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Przesyłanie plików albo wdrożenie nowej wersji witryny kończy się wcześniej, więc nie wywołuje ostrzeżenia. Nocna kopia zapasowa, która jest potem usuwana, nie wywołuje go od drugiej nocy. Duża kopia, która powstaje tylko raz w tygodniu, może je wywołać za każdym razem. W przypadku z ostatniego wiersza tabeli panel liczy od tego, ile miejsca zostało w najgorszym momencie ostatniej doby, bo właśnie o tej porze miejsca zabraknie najwcześniej. Ostrzeżenie podaje, ile go było.</p>
+<p>Nie wszystko da się przewidzieć. W tych przypadkach pojawi się tylko ostrzeżenie o pełnym dysku, od 85% zajętości:</p>
+<ul>
+<li>witryna zapełnia dysk w ciągu godziny lub dwóch albo w kilku dużych krokach. Kroki, między którymi mijają ponad trzy godziny, liczą się dopiero po czterech dniach,</li>
+<li>dysk zapełnia się o tej samej godzinie, o której dzień wcześniej tyle samo miejsca zajęła kopia zapasowa,</li>
+<li>coś rośnie tylko w jeden dzień tygodnia, na przykład cotygodniowa kopia, która zostaje. O tym, co rośnie tylko w dni robocze, panel może ostrzec późno, a przez weekend ostrzeżenie może zniknąć.</li>
+</ul>
+<p>Co zrobić:</p>
+<ol>
+<li>Sprawdź witrynę, którą wymienia ostrzeżenie: może to być log, którego nikt nie opróżnia, pamięć podręczna albo pliki przesyłane przez odwiedzających. Ostrzeżenie wymienia witrynę dopiero wtedy, gdy jest pewne, o ile urosła, a to zwykle trwa kilka godzin. Do tego czasu strona <strong>Miejsce na dysku</strong> pokazuje, co jest duże.</li>
+<li>Usuń to, co niepotrzebne, albo postaraj się o większy dysk. Strona <strong>Miejsce na dysku</strong> mówi, jak zwolnić miejsce. Jeśli znów jest go dość, ostrzeżenie znika w ciągu dziesięciu minut. W przeciwnym razie znika, gdy zajętość dysku przez pewien czas nie rośnie: po 40 minutach, 4 godzinach lub dwóch dniach, odpowiednio dla trzech wierszy tabeli.</li>
+<li>Jeśli nikt nie wie, dlaczego witryna rośnie, <a href="sites.html#turning-a-site-off">wyłącz ją</a>: ktoś mógł się do niej włamać.</li>
+<li>Jeśli dysk jest już pełny, zobacz <a href="backups.html#the-disk-is-full">Pełny dysk</a>.</li>
+</ol>
+<p>Witryna może sprawić, że jej pliki nie zostaną policzone, na przykład w katalogu, do którego zamknęła dostęp. Ostrzeżenie podaje, że takich witryn nie policzono w całości.</p>
+<h2 id="what-takes-space-on-the-disk">Co zajmuje miejsce na dysku <a class="anchor" href="#what-takes-space-on-the-disk" aria-label="Link do: Co zajmuje miejsce na dysku">#</a></h2>
+<p>Strona <strong>Miejsce na dysku</strong> pokazuje, ile zajmuje każda witryna, od największej, a pod nimi kopie zapasowe na tym serwerze, samą MariaDB i wszystko inne. Witryny od jedenastej w górę są w jednym wierszu, który się rozwija. Podaje on, ile zajmują razem, i ma pomarańczową kropkę, jeśli któraś z tych liczb jest stara albo niepełna lub jeśli niektórych brakuje. Jeśli dyskowi bliżej do limitu liczby plików niż do limitu miejsca, na początku stoją te liczby i witryny z największą liczbą plików. Gdy dysk jest pełny albo się zapełnia, góra strony mówi, jakiej części zajętego miejsca lista nie wyjaśnia, co urosło, o ile to wiadomo, i co od razu zwolni miejsce. Jeśli nie urosło nic z tego, co jest liczone, sprawdź <strong>Wszystko inne</strong>: poniższe polecenia pokażą, co się na to składa. Do tej strony prowadzą <strong>Pulpit</strong>, <strong>Serwer</strong> i <strong>Witryny</strong>. Zakładka <strong>Przegląd</strong> pokazuje te dane dla jednej witryny.</p>
+<ul>
+<li><strong>Pliki:</strong> wszystko w katalogu witryny, razem z sesjami i plikami tymczasowymi PHP. Pliki tymczasowe, które usługi witryny trzymają gdzie indziej, są podane osobno.</li>
+<li><strong>Bazy danych:</strong> pliki MariaDB. Po usunięciu wierszy nie maleją, więc zakładka <strong>Bazy danych</strong> może pokazywać mniej.</li>
+<li><strong>Logi:</strong> logi serwera WWW i PHP.</li>
+<li><strong>Co najmniej:</strong> czegoś nie udało się policzyć, na przykład dlatego, że witryna zamknęła dostęp do katalogu, że wszystkiego było za dużo, by to przejrzeć, albo że ostatnie liczenie się nie udało. Strona mówi, czego brakuje. To, czego jeszcze nie policzono albo o czym nic nie wiadomo, ma własny wiersz bez liczby. Jeśli w katalogu witryny jest zamontowany osobny dysk, jej pliki nie są na tej stronie liczone i strona o tym mówi.</li>
+<li><strong>Wszystko inne:</strong> to, co według dysku jest zajęte, bez wszystkiego powyżej. To system ze swoimi programami, logami i plikami tymczasowymi oraz to, nad czym pracuje przywracanie kopii. Jeśli coś powyżej nie jest pewne, przy tej liczbie stoi „Najwyżej”. Dysk jest pytany w tej chwili, a witryny policzono kilka godzin temu, więc liczba nie jest dokładna. Jeśli jest duża, sprawdź to na serwerze.</li>
+</ul>
+<p>To polecenie pokazuje największe katalogi witryny, gdy zalogujesz się przez SSH jako jej użytkownik. <code>cat -v</code> na końcu zapisuje nietypowe znaki w nazwach jako litery, żeby żadna nazwa nie mogła zrobić nic z Twoim terminalem:</p>
+<pre><code class="language-sh">du -h --max-depth=3 . | sort -h | tail -n 20 | cat -v
+</code></pre>
+<p>A to pokazuje największe katalogi całego serwera:</p>
+<pre><code class="language-sh">sudo du -xh --max-depth=3 / | sort -h | tail -n 20 | cat -v
+</code></pre>
+<p>Jeśli i to nie pokazuje, gdzie podziało się miejsce, jakiś program zapisuje do pliku, który został usunięty. Miejsce zwolni się po ponownym uruchomieniu tego programu albo serwera.</p>
+<p>Witryny są liczone co sześć godzin, a wcześniej, gdy zajętość dysku mocno się zmieniła albo dysk zapełni się w ciągu doby. Liczenie celowo jest powolne, żeby odwiedzający go nie odczuli: dla wszystkich witryn razem zajmuje najwyżej jedną dwudziestą czasu, a w tych dwóch przypadkach najwyżej jedną dziesiątą. Od razu odbywa się tylko pierwsze liczenie witryny. Przy wielu witrynach, z których każda ma setki tysięcy plików, liczba może więc mieć kilka dni, a nawet tygodni. Strona pokazuje, kiedy policzono każdą z nich, i zaznacza, jeśli było to ponad tydzień temu. Nowa witryna jest liczona w ciągu kilku minut albo gdy tylko skończy się liczenie innej. Kopie zapasowe na tym serwerze są liczone równolegle z witrynami, najwyżej przez pół godziny. W czasie tworzenia kopii, przywracania albo usuwania witryny jej liczenie czeka. Na dysku z XFS lub Btrfs kopie pliku mogą dzielić to samo miejsce, a tutaj każda z nich liczy się w całości.</p>
+<h2 id="jobs">Operacje <a class="anchor" href="#jobs" aria-label="Link do: Operacje">#</a></h2>
+<p>Każda zmiana na serwerze odbywa się jako operacja. Gdy coś zapiszesz, strona operacji pokazuje postęp i wynik. Możesz opuścić tę stronę: operacja trwa dalej. Strona <strong>Operacje</strong> pokazuje 50 ostatnich.</p>
+<ul>
+<li><strong>Nie udało się:</strong> komunikat podaje powód. Większość zmian jest wtedy cofana. Gdy usuniesz przyczynę, możesz spróbować ponownie.</li>
+<li><strong>Przerwano:</strong> w trakcie operacji panel uruchomił się ponownie albo stracił kontakt ze swoim agentem. Zmiana mogła się wykonać w całości, częściowo albo wcale, więc sprawdź wynik, zanim rozpoczniesz operację jeszcze raz.</li>
+<li><strong>W kolejce:</strong> operacja jeszcze się nie zaczęła. Albo najpierw musi się skończyć inna, a strona mówi, która i dlaczego, albo panel nie może połączyć się ze swoim agentem, czyli usługą, która wprowadza zmiany. Jej stan pokaże na serwerze <code>sudo systemctl status simple-panel-agent</code>.</li>
+</ul>
+<p>W panelu nikt nie może zatrzymać operacji, nawet takiej, która czeka. Bez JavaScriptu załaduj stronę ponownie, aby zobaczyć postęp.</p>
+<h2 id="restarting-services">Ponowne uruchamianie usług <a class="anchor" href="#restarting-services" aria-label="Link do: Ponowne uruchamianie usług">#</a></h2>
+<p>Strona <strong>Serwer</strong> pokazuje w części <strong>Usługi</strong> serwer WWW, bazę danych, PHP każdej witryny i inne usługi. PHP wszystkich witryn, w których działa jak zwykle, jest w jednym wierszu, który się rozwija.</p>
+<p><strong>Uruchom ponownie</strong> najpierw mówi, co zostanie przerwane, i zaczyna dopiero po Twoim potwierdzeniu. Potem sprawdza, czy usługa może wystartować z obecnymi plikami, a jeśli nie, zostawia ją działającą. Tylko dla crona nie ma takiego sprawdzenia. Przy usłudze, która nie działa, przycisk nazywa się <strong>Uruchom</strong>. Niczego to nie przerywa, więc zaczyna się od razu. Jeśli usługa sama wróci, zanim operacja się zacznie, zostanie uruchomiona ponownie.</p>
+<p>Ponowne uruchomienie nginx przerywa na chwilę działanie wszystkich witryn i panelu oraz zrywa trwające pobierania. Przy ponownym uruchomieniu PHP żądania tej witryny, na które właśnie odpowiada, mają do 10 sekund na dokończenie, a nowe przez ten czas czekają. Po wdrożeniu nowej wersji projektu nie jest to potrzebne: witryna ma do tego <a href="deployment.html#why-the-reload-comes-last">własne polecenie</a>. Ponowne uruchomienie MariaDB odbiera witrynom bazy danych na kilka sekund. Nie czeka na programy witryn, więc zadanie, które właśnie pracuje, musi sobie z tym poradzić.</p>
+<p><a href="redis.html">Redis</a> i <a href="programs.html">programy</a> witryny są na jej zakładkach, a nie na tej liście. Nie ma na niej też SSH ani zapory, bo pomyłka przy nich odcięłaby Ci dostęp.</p>
+<h2 id="restarting-the-server">Ponowne uruchamianie serwera <a class="anchor" href="#restarting-the-server" aria-label="Link do: Ponowne uruchamianie serwera">#</a></h2>
+<p>Niektóre aktualizacje zaczynają działać dopiero po ponownym uruchomieniu serwera. Pulpit mówi, kiedy tak jest. Otwórz stronę <strong>Serwer</strong>, wybierz <strong>Uruchom ponownie serwer</strong> i wpisz kod. Przez minutę lub dwie nie będą dostępne ani witryny, ani panel.</p>
+<p>Jeśli witryna ma <a href="programs.html">programy</a>, które właśnie pracują, może to potrwać nawet dziesięć minut dłużej: mogą najpierw dokończyć swoją pracę, a do tego czasu ich bazy danych i Redis działają. Nie odcinaj w tym czasie zasilania. Wielu dostawców robi właśnie to, gdy uruchamiasz serwer ponownie na ich stronie.</p>
+<h2 id="recommendations">Zalecenia <a class="anchor" href="#recommendations" aria-label="Link do: Zalecenia">#</a></h2>
+<p>Niektóre ustawienia serwera nie należą do panelu, ale witryny od nich zależą. Jeśli któreś jest złe, strona <strong>Serwer</strong> mówi o tym w części <strong>Zalecenia</strong>. Każdy wiersz się rozwija i pokazuje, do czego to prowadzi, oraz jedno polecenie, które to poprawia. Panel nie zmienia tych ustawień sam. Tylko <a href="server.html#sites-that-reach-everything">zalecenie o otwartych witrynach</a> realizuje się w panelu i nie ma ono polecenia.</p>
+<ol>
+<li>Wybierz <strong>Kopiuj polecenie</strong>.</li>
+<li>Zaloguj się na serwer przez SSH jako jego administrator, wklej polecenie i naciśnij Enter. Mówi ono, co robi, a na końcu, co się zmieniło.</li>
+<li>Załaduj stronę ponownie. Gdy ustawienie jest już dobre, zalecenia nie ma.</li>
+</ol>
+<p>Każde z tych poleceń możesz wykonać ponownie w dowolnej chwili. Jeśli coś się nie uda albo naciśniesz Ctrl-C, polecenie cofa to, co zrobiło, i mówi dlaczego. Tylko program ustawiający zegar, raz włączony, pozostaje włączony.</p>
+<p>Zły czas jest też ostrzeżeniem na pulpicie, bo gdy zegar odbiega za bardzo, nikt nie może się zalogować. W pierwszych minutach po starcie serwera nie wiadomo jeszcze, czy coś ten zegar ustawia.</p>
+<p><strong>Ukryj</strong> przenosi zalecenie, z którego nie chcesz skorzystać, pod pozostałe, a <strong>Pokaż znowu</strong> je przywraca. Wraca ono też samo, gdy panel zalecałby już coś innego, na przykład dlatego, że MariaDB potrzebuje teraz dwa razy tyle, albo gdy to samo zepsuje się znowu po tym, jak było w porządku.</p>
+<p>To, czego panel nie może ustalić, na przykład dlatego, że MariaDB nie działa, jest wymienione u góry strony. Nie liczy się jako coś, co jest w porządku.</p>
+<h3 id="sites-that-reach-everything">Witryny, które mogą łączyć się ze wszystkim <a class="anchor" href="#sites-that-reach-everything" aria-label="Link do: Witryny, które mogą łączyć się ze wszystkim">#</a></h3>
+<p>„3 witryny mogą łączyć się ze wszystkim na tym serwerze” wymienia witryny, których <a href="sites.html#what-a-site-reaches">sieć jest otwarta</a>. Mogą też łączyć się ze wszystkim w sieci prywatnej serwera. Kto włamie się do jednej z nich, dostanie się stamtąd do Twoich innych aplikacji i serwerów. To zalecenie, a nie ostrzeżenie: nic nie jest zepsute i nikt nie dostaje o tym maila.</p>
+<ol>
+<li>Wybierz pierwszą witrynę: otworzy się jej zakładka <strong>Sieć</strong>. Tam wybierz <strong>Zamknij sieć</strong>. Zakładka i pytanie mówią, co przestanie działać.</li>
+<li>Wypróbuj witrynę. Jeśli jakieś połączenie jest odrzucane, <a href="sites.html#if-something-is-refused">zezwól tylko na nie</a>.</li>
+<li>Gdy masz pewność, że pierwsza działa, przejdź do następnej.</li>
+</ol>
+<p>Jeśli ukryjesz to zalecenie, pozostanie ukryte, także dla kolejnych witryn, dopóki choć jedna witryna jest otwarta. Nie ma go, gdy nie da się wczytać opisanych niżej reguł, bo wtedy żadnej witryny nie można zamknąć.</p>
+<h3 id="the-rules-for-the-network">Reguły sieciowe <a class="anchor" href="#the-rules-for-the-network" aria-label="Link do: Reguły sieciowe">#</a></h3>
+<p>Panel zapisuje w tabeli nftables, z czym mogą łączyć się witryny na tym serwerze. Na serwerze, którego system nie zna takich reguł, na przykład w niektórych kontenerach, nie jest to możliwe i nie ma czego naprawiać: ukryj to zalecenie. Wszystkie witryny działają tam jak zwykle, ale <a href="sites.html#what-a-site-reaches">nie można zamknąć sieci żadnej z nich</a>: nowa witryna jest tam otwarta, a jej utworzenie wymaga kodu. Na każdym innym serwerze panel co kilka minut próbuje wczytać je ponownie.</p>
+<h3 id="passwords-over-ssh">Hasła przez SSH <a class="anchor" href="#passwords-over-ssh" aria-label="Link do: Hasła przez SSH">#</a></h3>
+<pre><code class="language-sh">sudo simple-panel ssh confirm
+</code></pre>
+<p>Dopóki SSH przyjmuje hasła, każdy, kto ma do niego dostęp, może próbować zgadnąć któreś z nich. Zaloguj się swoim kluczem i wykonaj polecenie w tej sesji: od tej chwili SSH przyjmuje tylko klucze, a root nie może się logować, chyba że to on jest administratorem. W sesji otwartej w inny sposób polecenie niczego nie zmienia i mówi dlaczego, żeby nie odciąć Ci dostępu. Jeśli potrzebujesz haseł, ukryj to zalecenie. Nic innego przed nimi nie ostrzega i nikt nie dostaje o tym maila.</p>
+<h3 id="the-clock">Zegar <a class="anchor" href="#the-clock" aria-label="Link do: Zegar">#</a></h3>
+<pre><code class="language-sh">sudo simple-panel server clock
+</code></pre>
+<p>Włącza program, który ustawia zegar, a jeśli żadnego nie ma, instaluje <code>systemd-timesyncd</code>. Trwa to najwyżej dwie minuty. Jeśli zegar nadal nie jest ustawiony, sieć serwera nie przepuszcza czasu: chodzi o NTP, port 123 przez UDP. Zapytaj o to swojego dostawcę.</p>
+<h3 id="swap">Pamięć wymiany (swap) <a class="anchor" href="#swap" aria-label="Link do: Pamięć wymiany (swap)">#</a></h3>
+<pre><code class="language-sh">sudo simple-panel server swap
+</code></pre>
+<p>Tworzy plik <code>/swapfile</code> o wielkości 2 GB, który jest używany także po ponownym uruchomieniu serwera. Jeśli taki plik już jest, używa go. Jeśli to niemożliwe albo plik mógł otworzyć ktoś inny niż root, tworzy nowy, a poprzedni usuwa. Potrzebuje 4 GB wolnego miejsca, a strona zaleca to od 6 GB wolnego. <a href="backups.html#the-disk-is-full">Pełny dysk</a> mówi, jak zwolnić miejsce.</p>
+<p>Każda witryna może użyć najwyżej 512 MB pamięci wymiany na swoje PHP, zadania crona, programy i Redisa razem i drugie tyle na swoje sesje SSH. Witryna, która chce za dużo pamięci, nie może więc zapełnić jej wszystkim innym.</p>
+<h3 id="the-memory-of-mariadb">Pamięć dla MariaDB <a class="anchor" href="#the-memory-of-mariadb" aria-label="Link do: Pamięć dla MariaDB">#</a></h3>
+<pre><code class="language-sh">sudo simple-panel server mariadb-memory 1152M
+</code></pre>
+<p>Na stronie jest rozmiar odpowiedni dla Twojego serwera: tyle, ile zajmują dane, i jedna czwarta więcej, ale najwyżej jedna czwarta pamięci. Strona zaleca więcej, gdy danych jest o połowę więcej, niż MariaDB może trzymać w pamięci, a mniej, gdy MariaDB może zająć ponad 60% pamięci i na wszystko inne zostaje mniej niż 8 GB.</p>
+<p>MariaDB uruchamia się przy tym ponownie, więc przez kilka sekund witryny nie mają bazy danych: wybierz spokojną chwilę. Polecenie najpierw sprawdza konfigurację MariaDB, czeka na tworzenie kopii lub przywracanie, które jej potrzebuje, i wraca do poprzedniego rozmiaru, jeśli MariaDB nie wystartuje z nowym.</p>
+<p>Rozmiar jest w pliku <code>/etc/mysql/mariadb.conf.d/95-buffer-pool.cnf</code>. Ten plik należy do Ciebie: nie zmienia go ani panel, ani aktualizacja. Aby cofnąć zmianę, usuń go i uruchom ponownie MariaDB na stronie <strong>Serwer</strong>. Jeśli rozmiar ustawia też inny plik o nazwie późniejszej w kolejności, polecenie go wymienia i niczego nie zmienia.</p>
+<h3 id="memory-for-redis">Pamięć dla Redisa <a class="anchor" href="#memory-for-redis" aria-label="Link do: Pamięć dla Redisa">#</a></h3>
+<pre><code class="language-sh">sudo simple-panel server overcommit
+</code></pre>
+<p>Strona zaleca to tylko wtedy, gdy któraś witryna ma <a href="redis.html">Redisa</a>. Gdy Redis zapisuje dane na dysk, robi to drugi proces, który dzieli pamięć z pierwszym. Bez tego ustawienia Linux może odmówić jego uruchomienia, choć ten proces prawie nie potrzebuje własnej pamięci. Wtedy dane nie są zapisywane: awaria oznacza utratę wszystkiego od ostatniego zapisu albo pliki Redisa stale rosną. Polecenie niczego nie przerywa.</p>
+<p>Ustawienie to <code>vm.overcommit_memory = 1</code> w pliku <code>/etc/sysctl.d/95-overcommit.conf</code> i dotyczy wszystkich programów na serwerze. Ten plik należy do Ciebie: nie zmienia go ani panel, ani aktualizacja. Aby cofnąć zmianę, usuń go i uruchom ponownie serwer. Jeśli inny plik ma już to ustawienie, zostaje on, a nowy nie powstaje. Jeśli plik o nazwie późniejszej w kolejności ma inną wartość, polecenie go wymienia i niczego nie zmienia.</p>
+<h3 id="the-numbers-of-accounts">Numery kont <a class="anchor" href="#the-numbers-of-accounts" aria-label="Link do: Numery kont">#</a></h3>
+<pre><code class="language-sh">sudo simple-panel server user-numbers
+</code></pre>
+<p>Każde konto na serwerze ma numer, a te od 20000 do 29999 są przeznaczone dla witryn. <code>useradd</code> daje nowemu kontu numer o jeden wyższy od najwyższego, więc po utworzeniu pierwszej witryny konto człowieka dostaje jeden z nich. Polecenie ustawia <code>UID_MAX</code> i <code>GID_MAX</code> w <code>/etc/login.defs</code> na 19999, dzięki czemu nowe konta znów dostają niższe numery. Na nowym serwerze instalator robi to samo. Na serwerze, który ma już panel, instalator nic w tym nie zmienia i podaje to polecenie. Istniejące konta zachowują swój numer i nic nie jest przerywane. <code>adduser</code> liczy od dołu i niczego nie potrzebuje.</p>
+<p>Ten plik należy do Ciebie. Polecenie obniża to, co jest wyższe niż 19999, a niższy limit ustawiony przez Ciebie zostawia. Jeśli przy przejściu na następną wersję Debian zapyta, co zrobić z tym plikiem, zachowaj swój albo wykonaj potem polecenie jeszcze raz.</p>
+<p>Jeśli konto człowieka ma już taki numer, strona je wymienia. Nadal może ono robić wszystko to, co wcześniej, i możesz to zalecenie ukryć. Strona wymienia też konto, które ma dokładnie ten sam numer co witryna: liczy się ono jako ta witryna. Jak dać mu inny numer, mówi część <a href="own-settings.html#accounts-for-people">Konta dla ludzi</a>.</p>
+<h3 id="notifications-by-mail">Powiadomienia mailem <a class="anchor" href="#notifications-by-mail" aria-label="Link do: Powiadomienia mailem">#</a></h3>
+<pre><code class="language-sh">sudo simple-panel notify setup
+</code></pre>
+<p>Pyta o skrzynkę u dowolnego dostawcy poczty i o Twój adres, po czym wysyła testowy mail. Od tej chwili dostajesz maila, gdy coś wymaga Twojej uwagi, zobacz <a href="notifications.html">Powiadomienia mailem</a>.</p>
+<p>To, co ma do powiedzenia Let's Encrypt, przychodzi na inny adres, wspólny dla całego serwera, a nie dla jednej witryny: strona <strong>Serwer</strong> pokazuje go w części <strong>Więcej</strong> jako <strong>E-mail dla Let's Encrypt</strong>.</p>
+<h2 id="the-time-zone">Strefa czasowa <a class="anchor" href="#the-time-zone" aria-label="Link do: Strefa czasowa">#</a></h2>
+<p>Harmonogramy <a href="cron.html">zadań crona</a> są w strefie czasowej serwera. Strona <strong>Serwer</strong> pokazuje ją w części <strong>Stan</strong>. Aby ją zmienić, wykonaj na serwerze to polecenie, z nazwą taką jak <code>Europe/Warsaw</code> zamiast <code>Area/City</code>:</p>
+<pre><code class="language-sh">sudo timedatectl set-timezone Area/City &amp;&amp; sudo systemctl restart cron
+</code></pre>
+<p><code>timedatectl list-timezones</code> wypisuje wszystkie nazwy. Bez ponownego uruchomienia cron działa dalej w poprzedniej strefie. MariaDB przyjmie nową, gdy następnym razem się uruchomi.</p>
+<p>Sam panel pokazuje czas w strefie Twojej przeglądarki, z wyjątkiem czasów zadań crona.</p>
+<h2 id="updates">Aktualizacje <a class="anchor" href="#updates" aria-label="Link do: Aktualizacje">#</a></h2>
+<p>Aktualizacje instalują się same, codziennie, także aktualizacje panelu. Nie musisz nic robić.</p>
+<p>Podczas aktualizacji panelu jego strony są przez kilka sekund niedostępne. Witryny działają dalej. Jeśli nowa wersja zmienia ustawienia PHP, PHP wczytuje je ponownie: żądania, na które właśnie odpowiada, mają do 10 sekund na dokończenie, a nowe przez ten czas czekają.</p>
+<p>Serwer sprawdza co 6 godzin i przed każdą instalacją, czy są aktualizacje. Strona <strong>Serwer</strong> pokazuje w części <strong>Aktualizacje</strong>, co czeka, a <strong>Zainstaluj</strong> instaluje to od razu. Twoje własne zmiany w plikach konfiguracyjnych zostają i nic nigdy nie jest usuwane. Usługi, które używają podmienionego pliku, krótko potem same uruchamiają się ponownie: nginx jest przez chwilę niedostępny, co zrywa pobierania, a PHP daje żądaniom, na które właśnie odpowiada, do 10 sekund na dokończenie. Jeśli usługi nie da się uruchomić ponownie, jej wiersz w części <strong>Usługi</strong> podaje powód, a serwer próbuje jeszcze raz. Jak przebiegła instalacja, mówi strona <strong>Operacje</strong>.</p>
+<p>Wstrzymany pakiet nie jest instalowany: ktoś zablokował go przez <code>apt-mark hold</code> albo trzeba by dla niego usunąć inne. Strona go wymienia.</p>
+<p>Jeśli chcesz wybrać moment, na przykład dlatego, że aktualizacja MariaDB zatrzymuje bazy danych na kilka sekund, rozwiń <strong>Automatyczne aktualizacje</strong> i wybierz <strong>Wyłącz</strong> obok źródła, z którego pochodzi aktualizacja, tutaj MariaDB. Czekają wtedy także aktualizacje bezpieczeństwa z tego źródła, dopóki nie zainstalujesz ich na tej stronie. Aktualizacji bezpieczeństwa samego Debiana nie można w panelu wyłączyć.</p>
+<p>Jeśli na serwerze jest repozytorium dodane przez Ciebie, na przykład Dockera, panel nie aktualizuje jego pakietów automatycznie. Gdy coś z niego czeka, strona pokazuje to jako „Inne repozytoria”, a <strong>Zainstaluj</strong> to instaluje.</p>
+<p>Jeśli instalacja została przerwana, strona pokazuje u góry <strong>Dokończ instalację</strong>.</p>
+<h3 id="going-back-to-an-earlier-version">Powrót do wcześniejszej wersji <a class="anchor" href="#going-back-to-an-earlier-version" aria-label="Link do: Powrót do wcześniejszej wersji">#</a></h3>
+<p><strong>Nie instaluj wcześniejszej wersji na późniejszej.</strong> Panel nie uruchamia się z bazą danych zmienioną przez późniejszą wersję i żadne polecenie nie wstawia na jej miejsce wcześniejszej bazy. Witryny działają dalej.</p>
+<p>Jeśli już do tego doszło, zainstaluj ponownie późniejszą wersję. Będzie działać dalej od miejsca, w którym skończyła:</p>
+<pre><code class="language-sh">sudo apt-mark unhold simple-panel
+sudo apt-get update &amp;&amp; sudo apt-get install simple-panel
+</code></pre>
+<p>To nie zadziała, jeśli używasz pakietu zbudowanego samodzielnie, bo wtedy żadne repozytorium nie ma panelu: zbuduj późniejszą wersję i zainstaluj ten plik przez <code>sudo apt install ./simple-panel_VERSION_amd64.deb</code>.</p>
+<p>Jeśli nowa wersja ma błąd, zostaw ją zainstalowaną: witryny nie potrzebują panelu. <a href="https://github.com/robsonek/simple-panel/issues">Zgłoś błąd</a>, żeby naprawiła go następna wersja.</p>
+<h3 id="where-packages-come-from">Skąd pochodzą pakiety <a class="anchor" href="#where-packages-come-from" aria-label="Link do: Skąd pochodzą pakiety">#</a></h3>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>Co</th>
+<th>Skąd</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PHP</td>
+<td><a href="https://packages.sury.org/php/">packages.sury.org</a></td>
+</tr>
+<tr>
+<td>nginx</td>
+<td><a href="https://nginx.org">nginx.org</a></td>
+</tr>
+<tr>
+<td>MariaDB</td>
+<td><a href="https://mariadb.org">mariadb.org</a></td>
+</tr>
+<tr>
+<td>Redis, gdy ma go któraś witryna</td>
+<td><a href="https://packages.redis.io">packages.redis.io</a></td>
+</tr>
+<tr>
+<td>Panel</td>
+<td>własne repozytorium, zobacz <a href="installation.html#checking-what-you-install">Sprawdzanie, co instalujesz</a></td>
+</tr>
+<tr>
+<td>Wszystko inne</td>
+<td>Debian</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Aktualizacja bezpieczeństwa nie czeka więc na nową wersję panelu.</p>
+<h2 id="files-of-the-panel">Pliki panelu <a class="anchor" href="#files-of-the-panel" aria-label="Link do: Pliki panelu">#</a></h2>
+<p>Po aktualizacji panel zapisuje swoje pliki na serwerze od nowa, ale nigdy takiego, który ktoś zmienił ręcznie. Te pliki są wymienione w części <strong>Pliki panelu</strong> na stronie <strong>Serwer</strong>. <strong>Zapisz ponownie</strong> zastępuje taki plik wersją panelu, a zmiana przepada. Pliki witryny są na jej zakładce <strong>Przegląd</strong>.</p>
+<p>O zmianach, które zostają, mówi strona <a href="own-settings.html">Własne ustawienia</a>.</p>
+<h2 id="the-audit-log">Dziennik zdarzeń <a class="anchor" href="#the-audit-log" aria-label="Link do: Dziennik zdarzeń">#</a></h2>
+<p>Mówi, kto co zrobił, z jakiego adresu i z jakim wynikiem, w panelu i poleceniami panelu na serwerze. Otwórz go przyciskiem <strong>Pokaż</strong> obok pozycji <strong>Dziennik zdarzeń</strong> na końcu strony <strong>Serwer</strong>. Wpisy zostają co najmniej rok. Nie ma w nim tego, co root robi na serwerze poza tym. To, co ktoś wpisze w niewłaściwe pole, na przykład hasło zamiast nazwy, nigdy do niego nie trafia.</p>
+<h2 id="if-the-panel-does-not-open">Gdy panel się nie otwiera <a class="anchor" href="#if-the-panel-does-not-open" aria-label="Link do: Gdy panel się nie otwiera">#</a></h2>
+<p>Witryny nie potrzebują panelu i działają bez niego dalej. Zaloguj się przez SSH i spróbuj po kolei:</p>
+<ol>
+<li>
+<p>Sprawdź, czy działają usługi panelu i co podają:</p>
+<pre><code class="language-sh">sudo systemctl status --no-pager simple-panel simple-panel-agent nginx
+sudo journalctl --no-pager -u simple-panel -u simple-panel-agent -n 50
+</code></pre>
+</li>
+<li>
+<p>Sprawdź, czy dysk jest pełny. Jeśli tak, zobacz <a href="backups.html#the-disk-is-full">Pełny dysk</a>:</p>
+<pre><code class="language-sh">df -h
+</code></pre>
+</li>
+<li>
+<p>Niech instalator sprawdzi i naprawi serwer:</p>
+<pre><code class="language-sh">sudo simple-panel setup
+</code></pre>
+</li>
+</ol>
+<p>Jeśli tylko Ty nie możesz go otworzyć, zobacz <a href="access.html#lost-access">Utracony dostęp</a>.</p>
+</main>
+<nav id="pages" aria-label="Dokumentacja">
+  <h2>Pierwsze kroki</h2>
+  <ul>
+    <li><a href="index.html">Wprowadzenie</a></li>
+    <li><a href="installation.html">Instalacja</a></li>
+    <li><a href="access.html">Logowanie i dostęp</a></li>
+    </ul>
+  <h2>Witryny</h2>
+  <ul>
+    <li><a href="sites.html">Witryny</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Bazy danych</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certyfikaty</a></li>
+    <li><a href="ssh.html">SSH i SFTP</a></li>
+    <li><a href="cron.html">Zadania crona</a></li>
+    <li><a href="programs.html">Programy, które działają cały czas</a></li>
+    <li><a href="logs.html">Logi</a></li>
+    </ul>
+  <h2>Krok po kroku</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Wdrożenia</a></li>
+    </ul>
+  <h2>Kopie zapasowe</h2>
+  <ul>
+    <li><a href="backups.html">Kopie zapasowe</a></li>
+    <li><a href="recovery.html">Odzyskiwanie</a></li>
+    </ul>
+  <h2>Serwer</h2>
+  <ul>
+    <li><a href="server.html" aria-current="page">Serwer i aktualizacje</a>
+      <ul>
+        <li><a href="#the-dashboard">Pulpit</a></li>
+        <li><a href="#the-page-of-the-server">Strona Serwer</a></li>
+        <li><a href="#a-disk-that-fills">Dysk, który się zapełnia</a></li>
+        <li><a href="#what-takes-space-on-the-disk">Co zajmuje miejsce na dysku</a></li>
+        <li><a href="#jobs">Operacje</a></li>
+        <li><a href="#restarting-services">Ponowne uruchamianie usług</a></li>
+        <li><a href="#restarting-the-server">Ponowne uruchamianie serwera</a></li>
+        <li><a href="#recommendations">Zalecenia</a></li>
+        <li><a href="#the-time-zone">Strefa czasowa</a></li>
+        <li><a href="#updates">Aktualizacje</a></li>
+        <li><a href="#files-of-the-panel">Pliki panelu</a></li>
+        <li><a href="#the-audit-log">Dziennik zdarzeń</a></li>
+        <li><a href="#if-the-panel-does-not-open">Gdy panel się nie otwiera</a></li>
+        </ul></li>
+    <li><a href="notifications.html">Powiadomienia mailem</a></li>
+    <li><a href="status.html">Stan w wierszu poleceń</a></li>
+    <li><a href="firewall.html">Zapora</a></li>
+    <li><a href="own-settings.html">Własne ustawienia</a></li>
+    <li><a href="security.html">Bezpieczeństwo</a></li>
+    <li><a href="php-without-sury.html">PHP bez Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+</div></footer>
+</body>
+</html>

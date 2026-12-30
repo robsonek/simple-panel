@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Wdrożenia · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/deployment.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/deployment.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/deployment.html">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../../index.html"><img src="../../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
+    <nav class="menu" id="main-menu" aria-label="Menu główne" popover>
+      <a href="../../index.html">Strona główna</a>
+      <a href="../../docs/pl/demo/index.html">Demo</a>
+      <a href="../../docs/pl/index.html" aria-current="true">Dokumentacja</a>
+    </nav>
+    <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Język: </span>Polski</summary>
+        <ul>
+          <li><a href="../../docs/deployment.html" hreflang="en" lang="en">English</a></li>
+          
+        </ul>
+      </details>
+      <a href="https://github.com/robsonek/simple-panel">Kod źródłowy</a>
+      <a class="bar-button" href="../../docs/pl/installation.html">Zainstaluj</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">Wszystkie strony dokumentacji</a></p>
+<main id="main">
+<p class="about"><a href="../../docs/deployment.html">Przeczytaj tę stronę po angielsku</a></p>
+<h1 id="deployments">Wdrożenia</h1>
+<p>Wdrożenie przenosi nową wersję Twojego projektu na serwer. Ta strona pokazuje, jak to robić jednym poleceniem i bez przerwy dla odwiedzających. Używa do tego <a href="https://deployer.org">Deployera</a>, darmowego programu, który działa na Twoim komputerze i nadaje się do każdego projektu PHP. <a href="deployment.html#a-complete-example-for-laravel">Pełny przykład dla Laravela</a> jest na końcu. Zamiast <code>example.com</code> wpisz swoją domenę.</p>
+<p>Deployer umieszcza każdą wersję, zwaną wydaniem, w osobnym katalogu. <code>current</code> to link do wydania, które widzą odwiedzający:</p>
+<pre><code class="language-text">/var/www/example.com/
+    current -&gt; releases/2
+    releases/1
+    releases/2
+    shared/
+</code></pre>
+<p>To, co ma przetrwać wdrożenie, na przykład ustawienia i przesłane pliki, jest w <code>shared</code>. Jeśli wdrożenie nie uda się w połowie, odwiedzający dalej widzą poprzednie wydanie.</p>
+<h2 id="preparing-the-site">Przygotowanie witryny <a class="anchor" href="#preparing-the-site" aria-label="Link do: Przygotowanie witryny">#</a></h2>
+<ol>
+<li>
+<p><strong>Witryna.</strong> <a href="sites.html#adding-a-site">Dodaj ją</a> i wybierz jej rodzaj. Dla Laravela zostaw katalog publiczny <code>current/public</code>. Dla innego projektu wpisz <code>current</code>, a za nim katalog, który mają widzieć odwiedzający, na przykład <code>current/public</code> albo <code>current/web</code>. Jeśli witryna już istnieje, zmień to na zakładce <strong>Ustawienia</strong>.</p>
+</li>
+<li>
+<p><strong>Twój klucz.</strong> Na zakładce <strong>SSH</strong> dodaj swój publiczny klucz SSH i zaloguj się raz poleceniem, które strona potem pokaże. Wszystkie polecenia z następnych kroków są dla tej sesji.</p>
+</li>
+<li>
+<p><strong>Klucz do repozytorium.</strong> Serwer sam pobiera kod z prywatnego repozytorium i potrzebuje do tego klucza. Utwórz go, przy każdym pytaniu naciśnij Enter, i wyświetl jego publiczną część:</p>
+<pre><code class="language-sh">ssh-keygen -t ed25519
+cat ~/.ssh/id_ed25519.pub
+</code></pre>
+<p>Dodaj ten wiersz w repozytorium jako klucz wdrożeniowy (deploy key) tylko do odczytu. Na GitHubie robi się to w „Settings”, „Deploy keys”, bez zaznaczania „Allow write access”. Kto włamie się do witryny, może nim czytać repozytorium, więc utwórz osobny klucz dla każdej witryny i nigdy nie używaj własnego.</p>
+<p>Sprawdź potem, czy to działa, z adresem swojego repozytorium. Za pierwszym razem pojawi się pytanie, czy ufasz serwerowi repozytorium:</p>
+<pre><code class="language-sh">git ls-remote git@github.com:you/shop.git
+</code></pre>
+<p>„Connection refused” przy serwerze git na tym serwerze albo w sieci prywatnej oznacza, że witryna nie ma do niego jeszcze dostępu. Przez HTTPS jest to „Could not connect to server”. Na zakładce <strong>Sieć</strong> zezwól na port 22 tego serwera albo na adres serwera git z portem 22, a dla HTTPS na port 443, zobacz <a href="sites.html#what-a-site-reaches">Z czym łączy się witryna</a>.</p>
+</li>
+<li>
+<p><strong>Ustawienia projektu.</strong> Umieść je w <code>shared</code> przed pierwszym wdrożeniem. O projekcie innym niż Laravel mówi część <a href="deployment.html#for-another-project">niżej</a>. Dla Laravela jest to plik <code>.env</code>. Bez niego Deployer bierze <code>.env.example</code>, w którym włączony jest tryb debugowania, a każdy błąd pokazuje odwiedzającym fragmenty Twojego kodu i ustawień:</p>
+<pre><code class="language-sh">mkdir -p shared
+nano shared/.env
+</code></pre>
+<p>Nowemu projektowi z bazą danych z zakładki <strong>Bazy danych</strong> wystarczy to poniżej. Na końcu trzech ostatnich wierszy wpisz nazwę bazy, jej użytkownika i jego hasło. Wartość dla <code>APP_KEY</code> wypisze na Twoim komputerze <code>php artisan key:generate --show</code>:</p>
+<pre><code class="language-ini">APP_NAME=Shop
+APP_ENV=production
+APP_KEY=base64:...
+APP_DEBUG=false
+APP_URL=https://example.com
+
+DB_CONNECTION=mariadb
+DB_HOST=localhost
+DB_DATABASE=the name of the database
+DB_USERNAME=its user
+DB_PASSWORD=&quot;its password&quot;
+</code></pre>
+<p>Użyj MariaDB, a nie SQLite: baza danych w katalogu wydania zostaje w nim, gdy pojawia się następne. Jeśli witryna ma <a href="laravel.html#a-cache-a-queue-and-sessions-in-redis">Redisa</a>, jego wiersze też należą do tego pliku, a Redis działa dalej przy każdym wydaniu. Tak samo <a href="programs.html">programy</a> witryny, na przykład Horizon albo worker kolejki, które po każdym wdrożeniu uruchamiają się ponownie z nowym kodem.</p>
+</li>
+</ol>
+<h3 id="if-the-site-is-in-use-already">Jeśli witryna jest już używana <a class="anchor" href="#if-the-site-is-in-use-already" aria-label="Link do: Jeśli witryna jest już używana">#</a></h3>
+<p>Deployer zatrzymuje się, jeśli <code>current</code> jest katalogiem. Zrób z niego link i zachowaj ustawienia oraz przesłane pliki. Te wiersze są dla Laravela, a odwiedzający niczego nie zauważą:</p>
+<pre><code class="language-sh">mkdir -p shared &amp;&amp;
+cp current/.env shared/.env &amp;&amp;
+cp -a current/storage shared/storage &amp;&amp;
+ln -s previous previous &amp;&amp; mv --exchange -T previous current
+</code></pre>
+<p>Jeśli któryś z nich się nie uda, następne się nie wykonają i dla odwiedzających nic się nie zmieni. Ostatni wiersz tworzy link i w jednym kroku zamienia go miejscami z katalogiem, więc <code>current</code> istnieje przez cały czas. Pliki przesłane między trzecim wierszem a pierwszym wdrożeniem są tylko w <code>previous/storage</code>. Usuń <code>previous</code>, gdy nowe wydania już działają.</p>
+<h2 id="preparing-the-project">Przygotowanie projektu <a class="anchor" href="#preparing-the-project" aria-label="Link do: Przygotowanie projektu">#</a></h2>
+<ol>
+<li>
+<p>Dodaj Deployera do projektu na swoim komputerze:</p>
+<pre><code class="language-sh">composer require --dev deployer/deployer
+</code></pre>
+</li>
+<li>
+<p>Umieść plik <code>deploy.php</code> obok <code>composer.json</code>. Weź <a href="deployment.html#a-complete-example-for-laravel">przykład</a> i zmień w nim cztery rzeczy: adres repozytorium, serwer, użytkownika i ścieżkę. Serwer i użytkownik są w poleceniu na zakładce <strong>SSH</strong>: użytkownik przed <code>@</code>, a serwer za nim.</p>
+</li>
+<li>
+<p>Domyślnie serwer nie ma Node.js, więc przykład buduje pliki dla przeglądarki na Twoim komputerze i wysyła je na serwer. Potrzebne są do tego na Twoim komputerze <code>npm</code> i <code>rsync</code>, a w projekcie plik <code>package-lock.json</code>, który tworzy <code>npm install</code>. Jeśli projekt nie ma takich plików dla przeglądarki, usuń zadanie <code>build</code> i wiersz z <code>after</code> pod nim.</p>
+</li>
+<li>
+<p>Zatwierdź to wszystko w git i wypchnij do repozytorium.</p>
+</li>
+</ol>
+<h2 id="deploying">Wdrażanie <a class="anchor" href="#deploying" aria-label="Link do: Wdrażanie">#</a></h2>
+<p>Najpierw wypchnij swoje zmiany, bo serwer bierze kod z repozytorium. Potem wykonaj w katalogu projektu:</p>
+<pre><code class="language-sh">vendor/bin/dep deploy
+</code></pre>
+<p>Pliki dla przeglądarki pochodzą z Twojego komputera, więc miej na nim tę samą wersję. Jeśli zmiana jest ryzykowna dla bazy danych, wybierz przedtem <strong>Zrób kopię teraz</strong> na zakładce <strong>Kopie zapasowe</strong> witryny.</p>
+<h3 id="going-back">Cofanie <a class="anchor" href="#going-back" aria-label="Link do: Cofanie">#</a></h3>
+<p>To polecenie w kilka sekund przywraca wydanie sprzed obecnego:</p>
+<pre><code class="language-sh">vendor/bin/dep rollback
+</code></pre>
+<p><code>vendor/bin/dep releases</code> pokazuje listę wydań. Tak wracasz do wybranego, tutaj do trzeciego:</p>
+<pre><code class="language-sh">vendor/bin/dep rollback -o rollback_candidate=3
+</code></pre>
+<p>Cofnięcie wydania nie cofa tego, co wdrożenie zmieniło w bazie danych. Jeśli stary kod nie może z tym działać, <a href="backups.html#restoring-a-site">przywróć też bazy danych</a> z kopii zapasowej. Przepada wtedy to, co odwiedzający zrobili od utworzenia tej kopii.</p>
+<h2 id="why-the-reload-comes-last">Dlaczego przeładowanie jest na końcu <a class="anchor" href="#why-the-reload-comes-last" aria-label="Link do: Dlaczego przeładowanie jest na końcu">#</a></h2>
+<p><code>simple-panel site reload</code> to polecenie, które może wykonać użytkownik każdej witryny z PHP. Przeładowuje ono PHP tej witryny i wypisuje <code>PHP of this site has been reloaded.</code> Jeśli witryna ma <a href="programs.html">programy</a>, uruchamia je też ponownie i wymienia w drugim wierszu: <code>Programs that start again with the new files, each once it has finished what it is doing: queue.</code> Przykład wykonuje je po każdym wdrożeniu i każdym cofnięciu. Możesz je też wykonać w sesji SSH albo w zadaniu crona.</p>
+<p>PHP trzyma kod każdego pliku w pamięci. Każde wydanie ma nowe pliki, a te z wcześniejszych zostają w niej, dopóki PHP nie zostanie przeładowane. Po wielu wdrożeniach pamięć jest pełna i witryna zwalnia bez żadnego komunikatu. Odwiedzający widzą nowe wydanie także bez <code>simple-panel site reload</code>, ale wtedy każde wdrożenie przybliża ten moment.</p>
+<ul>
+<li><strong>Żądania, na które PHP właśnie odpowiada, mają najwyżej 10 sekund na zakończenie.</strong> Nowe czekają do tego czasu. To, co trwa dłużej, zostaje przerwane.</li>
+<li><strong>Te żądania używają jeszcze poprzedniego wydania.</strong> Zachowuj więc co najmniej dwa wydania. Przykład zachowuje pięć.</li>
+<li><strong>Witryna z dużym ruchem może na niektóre żądania odpowiedzieć błędem.</strong> Czekać może 128 żądań. Przy ponad około 13 na sekundę do PHP to nie wystarczy, jeśli akurat wtedy jedno żądanie potrzebuje pełnych 10 sekund.</li>
+<li><strong>Jeśli ktoś ręcznie zmienił konfigurację PHP tej witryny,</strong> trwające żądania mogą zostać przerwane od razu. Czy tak jest, mówi zakładka <strong>Przegląd</strong>, a <strong>Zastosuj ponownie ustawienia</strong> to kończy. Ręczne zmiany wtedy przepadają i nie zostaje żadna ich kopia.</li>
+<li><strong>Programy najpierw kończą swoje zadanie.</strong> Wdrożenie na to nie czeka. Worker, który pracuje nad dziesięciominutowym zadaniem, kończy je z poprzednim wydaniem, a potem uruchamia się ponownie z najnowszym, także po trzech wdrożeniach w tym czasie. Jeśli Twoje zadania trwają tak długo, zachowuj dość wydań, żeby nie zniknęło to, którego worker jeszcze używa.</li>
+<li><strong>Niektóre programy mogą działać dalej.</strong> Program, który nie ma zaznaczonego <strong>Uruchamiaj ponownie, gdy pojawi się nowy kod</strong>, <a href="programs.html#a-program-that-deployments-leave-alone">nie ma nic wspólnego z projektem</a> i <code>simple-panel site reload</code> go nie rusza. Program <a href="deployment.html#a-deployment-that-has-to-stop-the-queue">wstrzymany</a> pozostaje wstrzymany, a <code>simple-panel site reload</code> wymienia go w osobnym wierszu.</li>
+<li><strong>Dotyczy to tylko PHP i programów.</strong> Polecenie nie czyści pamięci podręcznej projektu i nie kończy zadań crona.</li>
+</ul>
+<p>Bez Deployera, na przykład gdy zastępujesz pliki przez <code>git pull</code> albo SFTP, nie potrzebujesz tego: PHP zauważa zmieniony plik w ciągu kilku sekund. Jeśli wydania tworzy inne narzędzie, niech robi na końcu to samo co Deployer:</p>
+<pre><code class="language-sh">ln -s releases/2 next &amp;&amp; mv -T next current &amp;&amp; simple-panel site reload
+</code></pre>
+<h2 id="a-complete-example-for-laravel">Pełny przykład dla Laravela <a class="anchor" href="#a-complete-example-for-laravel" aria-label="Link do: Pełny przykład dla Laravela">#</a></h2>
+<pre><code class="language-php">&lt;?php
+
+namespace Deployer;
+
+require 'recipe/laravel.php';
+
+// With PHP 8.6 on this computer, Deployer 8.0.5 would stop at the upload without this line.
+error_reporting(E_ALL &amp; ~E_DEPRECATED);
+
+set('repository', 'git@github.com:you/shop.git');
+
+host('example.com')
+    -&gt;set('remote_user', 'sp_example_com_0123ab')
+    -&gt;set('deploy_path', '/var/www/example.com');
+
+// How many releases stay on the server. Never fewer than 2.
+set('keep_releases', 5);
+
+// PHP runs as the user of the site, so nobody else has to write there.
+set('writable_mode', 'chmod');
+
+desc('Builds the files for the browser on this computer, and uploads them');
+task('build', function () {
+    runLocally('npm ci');
+    runLocally('npm run build');
+    upload('public/build/', '{{release_path}}/public/build/');
+});
+after('deploy:update_code', 'build');
+
+// Laravel would also end Horizon, but cannot reach it from here. simple-panel site reload restarts it.
+task('artisan:reload', artisan('reload --except=horizon:terminate', ['min' =&gt; '12.41']));
+
+desc('Reloads the PHP of the site, and restarts its programs');
+task('site:reload', function () {
+    run('simple-panel site reload');
+});
+after('deploy', 'site:reload');
+after('rollback', 'site:reload');
+
+// A deployment that has failed is not in the way of the next one, and a rollback leaves its release out.
+desc('Marks the release of a deployment that has failed');
+task('deploy:mark_failed', function () {
+    run('cd {{deploy_path}} &amp;&amp; if [ -h release ]; then touch release/BAD_RELEASE; fi');
+});
+after('deploy:failed', 'deploy:mark_failed');
+after('deploy:failed', 'deploy:unlock');
+</code></pre>
+<p>Po pierwszym wdrożeniu dodaj zadanie crona dla schedulera i program dla kolejki, zobacz <a href="laravel.html#from-an-empty-site-to-laravel">dwa ostatnie kroki dla Laravela</a>, albo <a href="laravel.html#horizon">Horizon</a>.</p>
+<h3 id="a-deployment-that-has-to-stop-the-queue">Wdrożenie, które musi zatrzymać kolejkę <a class="anchor" href="#a-deployment-that-has-to-stop-the-queue" aria-label="Link do: Wdrożenie, które musi zatrzymać kolejkę">#</a></h3>
+<p>Potrzebujesz tego tylko wtedy, gdy migracja zmienia bazę danych tak, że poprzedni kod nie może z nią działać, na przykład zmienia nazwę kolumny. Bez tego zadanie z kolejki, które trwa podczas migracji, może się nie udać albo zapisać coś błędnie, bo jego kod pochodzi z poprzedniego wydania. Nowy kod trafia do kolejki dopiero na końcu, a samo <code>php artisan down</code> nie czeka na zadanie, które już się zaczęło.</p>
+<p>Dodaj to do <code>deploy.php</code>. Jeśli Twój program nie nazywa się na zakładce <strong>Programy</strong> <code>queue</code>, na przykład dlatego, że to Horizon, zmień pierwszy wiersz:</p>
+<pre><code class="language-php">set('queue_program', 'queue');
+set('pause', false);
+
+desc('Has the queue finish its present job and stop, and shows visitors that the site is being changed');
+task('site:pause', function () {
+    if (get('pause')) {
+        // The present job may take an hour. Deployer would give up after five minutes.
+        run('simple-panel program stop {{queue_program}}', timeout: 3600);
+        invoke('artisan:down');
+    }
+});
+before('artisan:migrate', 'site:pause');
+
+desc('Starts the queue again, and lets visitors in');
+task('site:resume', function () {
+    // After an ordinary deployment there is nothing to start, and this does nothing.
+    run('simple-panel program start --if-paused {{queue_program}}');
+    invoke('artisan:up');
+});
+after('site:reload', 'site:resume');
+</code></pre>
+<p>Dla zwykłego wdrożenia nic się nie zmienia. Wdrożenie z taką migracją uruchamiasz tak:</p>
+<pre><code class="language-sh">vendor/bin/dep deploy -o pause=yes
+</code></pre>
+<p>Dzieje się wtedy po kolei: kolejka kończy bieżące zadanie i zatrzymuje się, odwiedzający dostają stronę z napisem „Service Unavailable”, wykonują się migracje, nowe wydanie zajmuje miejsce starego, kolejka uruchamia się z nowym kodem, a odwiedzający znowu są wpuszczani. Nowe zadania czekają w tym czasie w kolejce i żadne nie przepada.</p>
+<p><strong>Jeśli wdrożenie nie uda się po drodze, kolejka pozostaje wstrzymana, a strona zostaje,</strong> bo nie wiadomo, czy poprzedni kod może działać z bazą danych w takim stanie. O wstrzymanym programie mówią zakładka <strong>Programy</strong> i pulpit. Wybierz jedno z dwojga:</p>
+<ul>
+<li>
+<p><strong>Napraw błąd i wdróż jeszcze raz,</strong> z <code>-o pause=yes</code> albo bez. Na końcu wszystko znowu działa.</p>
+</li>
+<li>
+<p><strong>Wróć do tego, co było.</strong> <a href="backups.html#restoring-a-site">Przywróć bazy danych</a>, jeśli migracja już coś zmieniła. Potem to polecenie znowu uruchamia kolejkę i wpuszcza odwiedzających, z poprzednim wydaniem:</p>
+<pre><code class="language-sh">vendor/bin/dep site:resume
+</code></pre>
+</li>
+</ul>
+<p>Bez Deployera są to wiersze dla sesji na serwerze, tutaj dla projektu, którego pliki zastępujesz na miejscu. Przedtem wybierz <strong>Zrób kopię teraz</strong> na zakładce <strong>Kopie zapasowe</strong> witryny. Skopiuj wszystko naraz, z nawiasami i <code>set -e</code>: dzięki nim wszystko zatrzymuje się przy pierwszym błędzie. Inaczej po nieudanej migracji wróciliby odwiedzający i ruszyłyby zadania z kolejki.</p>
+<pre><code class="language-sh">(
+set -e
+simple-panel program stop queue
+cd current
+php artisan down
+git pull
+php ../composer.phar install --no-dev
+php artisan migrate --force
+simple-panel site reload
+simple-panel program start queue
+php artisan up
+)
+</code></pre>
+<p>Jeśli któryś z wierszy się nie uda, następne się nie wykonają, a ostatni komunikat mówi dlaczego. Jeśli jest to wiersz po <code>php artisan down</code>, kolejka pozostaje wstrzymana, a odwiedzający dalej widzą stronę z komunikatem. Jeśli wcześniejszy, odwiedzający niczego nie zauważą, ale kolejka może już być wstrzymana. Wybierz wtedy jedno z dwojga:</p>
+<ul>
+<li><strong>Napraw błąd i wykonaj wszystko jeszcze raz.</strong> To, co jest już wstrzymane albo zamknięte, nie powoduje błędu.</li>
+<li><strong>Wróć do tego, co było.</strong> <a href="backups.html#restoring-a-site">Przywróć pliki i bazy danych</a> z kopii zapasowej, żeby jedno pasowało do drugiego. Kolejka pozostaje wtedy wstrzymana, więc uruchom ją przez <code>simple-panel program start queue</code>. Jeśli odwiedzający nadal widzą stronę z komunikatem, wykonaj <code>php current/artisan up</code>.</li>
+</ul>
+<h3 id="for-another-project">Dla innego projektu <a class="anchor" href="#for-another-project" aria-label="Link do: Dla innego projektu">#</a></h3>
+<p>Zastąp <code>recipe/laravel.php</code> przez <code>recipe/composer.php</code> albo przez <code>recipe/common.php</code>, jeśli serwer nie musi niczego instalować Composerem. Usuń wiersz z <code>artisan</code> i ten nad nim, a także <code>build</code>, jeśli go nie potrzebujesz. Potem podaj pliki i katalogi, które mają przetrwać wdrożenie, na przykład:</p>
+<pre><code class="language-php">set('shared_files', ['config.php']);
+set('shared_dirs', ['public/uploads']);
+</code></pre>
+<p>Są w <code>shared</code> pod tymi samymi nazwami. Umieść tam pliki przed pierwszym wdrożeniem, tutaj <code>shared/config.php</code>.</p>
+<h2 id="if-a-deployment-does-not-work">Gdy wdrożenie nie działa <a class="anchor" href="#if-a-deployment-does-not-work" aria-label="Link do: Gdy wdrożenie nie działa">#</a></h2>
+<p>Wdrożenie, które zatrzymało się przed końcem, nic nie zmieniło dla odwiedzających, może z wyjątkiem bazy danych. <code>vendor/bin/dep deploy -v</code> pokazuje każde polecenie i to, co ono wypisuje.</p>
+<ul>
+<li><strong>„Deploy locked by”:</strong> trwa inne wdrożenie albo jakieś zostało przerwane, na przykład dlatego, że Twój komputer stracił połączenie. Jeśli masz pewność, że żadne nie trwa, <code>vendor/bin/dep deploy:unlock</code> usuwa blokadę.</li>
+<li><strong>„There is a directory (not symlink) at”:</strong> zobacz <a href="deployment.html#if-the-site-is-in-use-already">Jeśli witryna jest już używana</a>.</li>
+<li><strong>„Can't detect http user name”:</strong> w <code>deploy.php</code> brakuje wiersza z <code>writable_mode</code>.</li>
+<li><strong>„Permission denied (publickey)”:</strong> jeśli mówi to <code>git</code>, repozytorium nie zna klucza witryny. Wypróbuj polecenie z <code>git ls-remote</code> powyżej. W przeciwnym razie na zakładce <strong>SSH</strong> nie ma Twojego własnego klucza.</li>
+<li><strong>Ostrzeżenie o <code>unzip</code>:</strong> nie szkodzi.</li>
+<li><strong>Nie udało się tylko <code>site:reload</code>:</strong> nowe wydanie już jest. Komunikat mówi dlaczego, a <code>vendor/bin/dep site:reload</code> próbuje jeszcze raz.</li>
+<li><strong>Zmiana w <code>shared/.env</code> nie działa:</strong> wdrożenie trzyma w wydaniu kopię ustawień. Wykonaj <code>php current/artisan config:cache</code>.</li>
+<li><strong>Błąd, który wspomina o Redisie, odkąd go masz:</strong> wiersze z zakładki <strong>Redis</strong> należą do <code>shared/.env</code>, a ten do <code>config/database.php</code> do projektu, który potem wdrażasz.</li>
+<li><strong>Kolejka nadal robi to, co stary kod:</strong> jej worker ma długie zadanie albo wdrożenie nie doszło do <code>site:reload</code>. Które z dwojga, mówi zakładka <strong>Programy</strong>.</li>
+<li><strong>Odwiedzający widzą „Service Unavailable” albo kolejka ma stan „Wstrzymany”:</strong> nie udało się wdrożenie ze wstrzymaniem. Zobacz <a href="deployment.html#a-deployment-that-has-to-stop-the-queue">Wdrożenie, które musi zatrzymać kolejkę</a>.</li>
+<li><strong>Odwiedzający widzą błąd od czasu wdrożenia:</strong> wróć przez <code>vendor/bin/dep rollback</code> i zajrzyj na zakładkę <strong>Logi</strong>.</li>
+</ul>
+</main>
+<nav id="pages" aria-label="Dokumentacja">
+  <h2>Pierwsze kroki</h2>
+  <ul>
+    <li><a href="index.html">Wprowadzenie</a></li>
+    <li><a href="installation.html">Instalacja</a></li>
+    <li><a href="access.html">Logowanie i dostęp</a></li>
+    </ul>
+  <h2>Witryny</h2>
+  <ul>
+    <li><a href="sites.html">Witryny</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Bazy danych</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certyfikaty</a></li>
+    <li><a href="ssh.html">SSH i SFTP</a></li>
+    <li><a href="cron.html">Zadania crona</a></li>
+    <li><a href="programs.html">Programy, które działają cały czas</a></li>
+    <li><a href="logs.html">Logi</a></li>
+    </ul>
+  <h2>Krok po kroku</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html" aria-current="page">Wdrożenia</a>
+      <ul>
+        <li><a href="#preparing-the-site">Przygotowanie witryny</a></li>
+        <li><a href="#preparing-the-project">Przygotowanie projektu</a></li>
+        <li><a href="#deploying">Wdrażanie</a></li>
+        <li><a href="#why-the-reload-comes-last">Dlaczego przeładowanie jest na końcu</a></li>
+        <li><a href="#a-complete-example-for-laravel">Pełny przykład dla Laravela</a></li>
+        <li><a href="#if-a-deployment-does-not-work">Gdy wdrożenie nie działa</a></li>
+        </ul></li>
+    </ul>
+  <h2>Kopie zapasowe</h2>
+  <ul>
+    <li><a href="backups.html">Kopie zapasowe</a></li>
+    <li><a href="recovery.html">Odzyskiwanie</a></li>
+    </ul>
+  <h2>Serwer</h2>
+  <ul>
+    <li><a href="server.html">Serwer i aktualizacje</a></li>
+    <li><a href="notifications.html">Powiadomienia mailem</a></li>
+    <li><a href="status.html">Stan w wierszu poleceń</a></li>
+    <li><a href="firewall.html">Zapora</a></li>
+    <li><a href="own-settings.html">Własne ustawienia</a></li>
+    <li><a href="security.html">Bezpieczeństwo</a></li>
+    <li><a href="php-without-sury.html">PHP bez Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+</div></footer>
+</body>
+</html>

@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Odzyskiwanie · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/recovery.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/recovery.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/recovery.html">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../../index.html"><img src="../../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
+    <nav class="menu" id="main-menu" aria-label="Menu główne" popover>
+      <a href="../../index.html">Strona główna</a>
+      <a href="../../docs/pl/demo/index.html">Demo</a>
+      <a href="../../docs/pl/index.html" aria-current="true">Dokumentacja</a>
+    </nav>
+    <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Język: </span>Polski</summary>
+        <ul>
+          <li><a href="../../docs/recovery.html" hreflang="en" lang="en">English</a></li>
+          
+        </ul>
+      </details>
+      <a href="https://github.com/robsonek/simple-panel">Kod źródłowy</a>
+      <a class="bar-button" href="../../docs/pl/installation.html">Zainstaluj</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">Wszystkie strony dokumentacji</a></p>
+<main id="main">
+<p class="about"><a href="../../docs/recovery.html">Przeczytaj tę stronę po angielsku</a></p>
+<h1 id="recovery">Odzyskiwanie</h1>
+<p>Spokojnie: przywracanie nie usuwa żadnej kopii, a polecenia z tej strony możesz powtarzać, chyba że przy którymś jest napisane inaczej. Co masz do dyspozycji?</p>
+<ul>
+<li><strong><a href="recovery.html#only-the-remote-storage">Tylko zdalny magazyn i klucz odzyskiwania</a></strong> — serwera już nie ma.</li>
+<li><strong><a href="recovery.html#only-the-old-disk">Tylko stary dysk albo kopię katalogu <code>/var/backups/simple-panel</code></a></strong> — serwera już nie ma, a zdalnego miejsca nie było.</li>
+<li><strong><a href="recovery.html#one-site-is-broken">Serwer nadal działa, ale jedna witryna jest zepsuta</a></strong></li>
+</ul>
+<h2 id="only-the-remote-storage">Tylko zdalny magazyn <a class="anchor" href="#only-the-remote-storage" aria-label="Link do: Tylko zdalny magazyn">#</a></h2>
+<p>Potrzebujesz klucza odzyskiwania utraconego serwera i danych swojego magazynu: dla S3 są to endpoint, bucket, katalog i klucze, dla SFTP konto.</p>
+<ol>
+<li>
+<p>Jeśli stary serwer może jeszcze działać, wyłącz go. Dwa serwery nigdy nie mogą używać tego samego miejsca.</p>
+</li>
+<li>
+<p>Przygotuj czysty serwer z Debianem 13 i miejscem na wszystkie witryny, a potem zainstaluj panel tak jak za pierwszym razem. Instalator pokaże nowy klucz odzyskiwania, który służy tylko do kopii na nowym serwerze.</p>
+</li>
+<li>
+<p>Podłącz magazyn, podając to samo miejsce co na utraconym serwerze:</p>
+<pre><code class="language-sh">sudo simple-panel backup setup
+</code></pre>
+<ul>
+<li>Polecenie pyta o klucz odzyskiwania (recovery key): wpisz klucz <strong>utraconego</strong> serwera. Wielkość liter, spacje i myślniki nie mają znaczenia.</li>
+<li>Polecenie pyta, czy utworzyć nowe repozytorium (new repository): <strong>przerwij, naciskając Ctrl-C.</strong> Nie ma tam żadnych kopii, więc w adresie miejsca jest błąd. Wykonaj polecenie ponownie z właściwym miejscem.</li>
+<li>Polecenie informuje, że jakiś serwer zostawił tam blokadę (lock), i podaje jego nazwę. Jeśli to stary serwer, przepadł on w trakcie tworzenia kopii: wpisz <code>yes</code>. Jeśli to inny, przerwij, naciskając Ctrl-C: albo w adresie miejsca jest błąd, albo tamten serwer też go używa. Dwa serwery nigdy nie mogą dzielić jednego miejsca, więc najpierw wyłącz kopie na tamtym, a potem wykonaj polecenie ponownie. Jeśli blokada jest uszkodzona i nie zawiera nazwy, wpisz <code>yes</code> tylko wtedy, gdy żaden inny serwer nie używa tego miejsca.</li>
+<li>Przy SFTP polecenie pokazuje nowy klucz publiczny. Dodaj go po drugiej stronie.</li>
+</ul>
+<p>Na końcu wypisuje znalezione witryny z czasem ich ostatnich kopii.</p>
+<p>Nowy serwer nie usuwa żadnej z tych kopii, dopóki nie podasz, jak długo je przechowywać, zobacz <a href="recovery.html#after-a-recovery">Po odzyskaniu</a>. Jeśli utracony serwer miał niczego tam nie usuwać, uruchom powyższą konfigurację jeszcze raz z <code>--append-only</code>.</p>
+</li>
+<li>
+<p>Przywróć wszystkie witryny:</p>
+<pre><code class="language-sh">sudo simple-panel backup restore --all
+</code></pre>
+<p>Jeśli jednej witryny nie uda się przywrócić, polecenie przechodzi do pozostałych. Ostatnie wiersze mówią, której to dotyczy i dlaczego. Usuń przyczynę i wykonaj polecenie ponownie.</p>
+</li>
+<li>
+<p>Przejdź do części <a href="recovery.html#after-a-recovery">Po odzyskaniu</a>.</p>
+</li>
+</ol>
+<h2 id="only-the-old-disk">Tylko stary dysk <a class="anchor" href="#only-the-old-disk" aria-label="Link do: Tylko stary dysk">#</a></h2>
+<p>Potrzebujesz katalogu <code>/var/backups/simple-panel</code> ze starego serwera i jego klucza odzyskiwania. Jeśli masz cały dysk, klucz jest na nim.</p>
+<ol>
+<li>
+<p>Przygotuj czysty serwer z Debianem 13 i miejscem na kopie oraz wszystkie witryny, a potem zainstaluj panel tak jak za pierwszym razem.</p>
+</li>
+<li>
+<p>Zamontuj na nim stary dysk albo skopiuj z niego katalog, tak żeby kopie były w <code>/mnt/var/backups/simple-panel</code>. Potem umieść je w miejscu nowych, pustych:</p>
+<pre><code class="language-sh">sudo systemctl stop simple-panel-backup.timer
+sudo mv -T /var/backups/simple-panel /var/backups/simple-panel.new
+sudo cp -aT /mnt/var/backups/simple-panel /var/backups/simple-panel
+sudo chown -R root:root /var/backups/simple-panel
+</code></pre>
+<p>Jeśli kopiowanie zostanie przerwane, wykonaj ponownie polecenie kopiowania, a po nim ostatnie polecenie. Niczego nie przenoś drugi raz.</p>
+</li>
+<li>
+<p>Kopie potrzebują swojego starego klucza odzyskiwania. Jeśli masz cały dysk, skopiuj go:</p>
+<pre><code class="language-sh">sudo cp /mnt/etc/simple-panel/backup/local.key /etc/simple-panel/backup/local.key
+</code></pre>
+<p>W przeciwnym razie wpisz go do tego pliku zamiast klucza, który w nim jest. Wielkość liter, spacje i myślniki nie mają znaczenia:</p>
+<pre><code class="language-sh">sudo nano /etc/simple-panel/backup/local.key
+</code></pre>
+<p>W <code>nano</code> plik zapisują Ctrl-O i Enter, a Ctrl-X zamyka edytor.</p>
+</li>
+<li>
+<p>Niech instalator sprawdzi jedno i drugie. Poinformuje, jeśli klucz nie pasuje, i włączy kopie z powrotem:</p>
+<pre><code class="language-sh">sudo simple-panel setup
+</code></pre>
+<p>Nie usuwa żadnej ze starych kopii, dopóki nie podasz, jak długo je przechowywać, zobacz <a href="recovery.html#after-a-recovery">Po odzyskaniu</a>.</p>
+</li>
+<li>
+<p>Przywróć wszystkie witryny:</p>
+<pre><code class="language-sh">sudo simple-panel backup restore --all --from local
+</code></pre>
+</li>
+<li>
+<p>Gdy witryny już działają, usuń katalog odłożony na bok i dodaj zdalne miejsce:</p>
+<pre><code class="language-sh">sudo rm -r /var/backups/simple-panel.new
+sudo simple-panel backup setup
+</code></pre>
+</li>
+<li>
+<p>Przejdź do części <a href="recovery.html#after-a-recovery">Po odzyskaniu</a>.</p>
+</li>
+</ol>
+<h2 id="one-site-is-broken">Jedna witryna jest zepsuta <a class="anchor" href="#one-site-is-broken" aria-label="Link do: Jedna witryna jest zepsuta">#</a></h2>
+<p>W panelu otwórz witrynę, potem <strong>Kopie zapasowe</strong>, i przywróć kopię sprzed uszkodzenia. Jeśli panel nie działa, zrób to samo na serwerze. Najpierw sprawdź czasy, bo najnowsza kopia może już zawierać uszkodzenie:</p>
+<pre><code class="language-sh">sudo simple-panel backup list --site shop.example.com
+sudo simple-panel backup restore --site shop.example.com --snapshot 0123abcd
+</code></pre>
+<p>Jeśli zniknął cały katalog witryny w <code>/var/www</code>, nie działa ani jedno, ani drugie, a komunikat mówi, co zrobić. Najpierw upewnij się, że dysk z tym katalogiem jest zamontowany (<code>findmnt</code>). Jeśli pliki naprawdę przepadły, utwórz pusty katalog, zastosuj ponownie ustawienia witryny w panelu (<strong>Przegląd</strong>), a dopiero potem ją przywróć:</p>
+<pre><code class="language-sh">sudo mkdir /var/www/shop.example.com
+</code></pre>
+<p>Najpierw zapisywany jest obecny stan, więc możesz do niego wrócić. Jeśli to się nie uda, bo dysk jest pełny, a obecny stan nie jest potrzebny, dodaj <code>--no-safety-backup</code>. Jeśli witryna została usunięta, drugie polecenie przywraca ją ze wszystkim. W panelu to samo robi strona <strong>Kopie zapasowe</strong>, zobacz <a href="backups.html#a-site-that-was-deleted">Usunięta witryna</a>.</p>
+<h2 id="after-a-recovery">Po odzyskaniu <a class="anchor" href="#after-a-recovery" aria-label="Link do: Po odzyskaniu">#</a></h2>
+<ol>
+<li>
+<p>Otwórz <strong>Witryny</strong> w panelu. Są tam wszystkie. Aby obejrzeć witrynę przed zmianą DNS, dopisz ją do pliku <code>hosts</code> na swoim komputerze z adresem nowego serwera.</p>
+</li>
+<li>
+<p>Skieruj DNS domen na nowy serwer. Certyfikaty z kopii działają, dopóki nie wygasną. Panel sam zamawia nowe, gdy tylko domeny prowadzą na ten serwer.</p>
+</li>
+<li>
+<p>Otwórz ponownie swoje porty na stronie <strong>Zapora</strong>. Jeśli w <code>/etc/nginx/simple-panel.d</code> były Twoje własne dyrektywy nginx, weź je z kopii samego panelu, zobacz <a href="recovery.html#reading-a-backup-without-the-panel">niżej</a>. Wybierz po dacie kopię utraconego serwera: najnowsza może pochodzić z nowego, który ich nie ma. Jeśli z panelem mogły połączyć się tylko niektóre adresy albo miał on przed sobą hasło, <a href="access.html#a-password-in-front-of-the-panel">ustaw to</a> ponownie: nowy serwer nie ma ani jednego, ani drugiego.</p>
+</li>
+<li>
+<p><strong>Zachowaj stary klucz odzyskiwania.</strong> Podłączone miejsce używa go nadal, na stałe. Jeśli dane pochodzą ze zdalnego magazynu, masz teraz dwa klucze: stary do zdalnego miejsca i nowy do kopii na serwerze.</p>
+</li>
+<li>
+<p>Jeśli utracony serwer wysyłał Ci maile o problemach, <a href="notifications.html#setting-them-up">skonfiguruj to</a> także na nowym: hasła do serwera poczty nie ma w żadnej kopii.</p>
+</li>
+<li>
+<p>Wkrótce obejrzyj każdą witrynę.</p>
+</li>
+<li>
+<p>Gdy wszystkie witryny wróciły i działają, podaj, jak długo przechowywać kopie. Nowy serwer nie zna liczby z utraconego i do tego czasu niczego nie usuwa w miejscu ze starymi kopiami. <strong>Starsze kopie są wtedy usuwane na zawsze</strong>, na serwerze od razu, a w zdalnym miejscu przy następnej kopii, a później każdy dzień z nową kopią zajmuje miejsce jednego starego dnia, zobacz <a href="backups.html#where-backups-are-and-for-how-long">Gdzie są kopie i jak długo</a>. Jeśli nie masz pewności, podaj dużą liczbę; możesz ją zmniejszyć w każdej chwili. Jeśli masz cały stary dysk, liczby z utraconego serwera są w <code>/mnt/etc/simple-panel/backup/retention</code>; tego pliku nie ma, jeśli było to 14 dni. Jeśli utracony serwer przechowywał kopie tygodniowe lub miesięczne, podaj to tutaj w tym samym poleceniu przez <code>--weeks</code> i <code>--months</code>: inaczej zostaną usunięte razem ze starszymi. Polecenie podaje, ile kopii zniknie w każdym miejscu i z kiedy jest najstarsza, i pyta, zanim cokolwiek zmieni. Skrypt musi podać <code>--yes</code>.</p>
+<pre><code class="language-sh">sudo simple-panel backup retention --days 60
+</code></pre>
+</li>
+</ol>
+<h2 id="good-to-know">Warto wiedzieć <a class="anchor" href="#good-to-know" aria-label="Link do: Warto wiedzieć">#</a></h2>
+<ul>
+<li>Przywracanie tworzy każdą witrynę z jej użytkownikiem, wersją PHP (jeśli jej brakuje, zostaje zainstalowana), certyfikatem, plikami, bazami danych, zadaniami crona, programami i kluczami SSH. Witryna, która miała <a href="redis.html#backups-and-restores">Redisa</a>, znów go ma, ale pustego, a pierwsza taka witryna go instaluje. Jeśli to niemożliwe, witryna wraca bez niego, a polecenie o tym informuje. Jeśli żadna inna witryna nie używa jeszcze tej wersji PHP, dodawane są też rozszerzenia ze strony <strong>PHP</strong>, które miała w chwili tworzenia kopii. W innym razie, a także gdy rozszerzenia były zainstalowane bezpośrednio na serwerze, polecenie wymienia te, których brakuje.</li>
+<li>Witryny usunięte celowo są pomijane, o ile ich ostatnia kopia jest w tym miejscu. Jeśli była tylko na utraconym serwerze albo jeśli witryna została usunięta z opcją <code>--without-backup</code>, wraca, a Ty możesz ją usunąć jeszcze raz. Dla pojedynczej witryny użyj <code>--site DOMAIN</code> zamiast <code>--all</code> albo strony <strong>Kopie zapasowe</strong> w panelu.</li>
+<li>Możesz bezpiecznie poczekać: kopie witryny, która nie została jeszcze przywrócona, zostają. Gdy podasz, jak długo przechowywać kopie, znikają tylko te, które są starsze niż podana liczba dni przed jej ostatnią kopią, chyba że zostają jako tygodniowe lub miesięczne, oraz kopie witryny, która była usunięta. Nie twórz jednak najpierw pustej witryny ręcznie i nie zostawiaj jej tak: panel robi wtedy kopie pustej witryny i po około dwóch tygodniach zajmują one miejsce prawdziwych, z wyjątkiem tygodniowych i miesięcznych, jeśli takie przechowujesz. Panel pyta, zanim utworzy witrynę, której kopie już istnieją.</li>
+<li><strong>Jeśli witryna została już utworzona ręcznie</strong>, usuń ją i przywróć prawdziwą ze starszej kopii, bo najnowsze to kopie pustej witryny. W panelu strona <strong>Kopie zapasowe</strong> pokazuje ją potem na liście <strong>Nie ma na tym serwerze</strong>, a kopię wybierasz po dacie. Na serwerze <code>sudo simple-panel backup list --site DOMAIN</code> pokazuje wszystkie z datami i rozmiarami, a <code>sudo simple-panel backup restore --site DOMAIN --snapshot ID</code> przywraca jedną, z jej ustawieniami, zadaniami crona i kluczami SSH. Nie zwlekaj z tym. Jeśli pusta witryna została usunięta w panelu, powstała przy tym jej ostatnia kopia, a 14 dni później, albo po innej podanej przez Ciebie liczbie dni, znikają wszystkie kopie pod tą nazwą, także te z utraconego serwera. <code>backup restore --all</code> też nie przywraca prawdziwej: pomija usuniętą witrynę albo bierze najnowszą kopię.</li>
+<li>Nowy serwer potrzebuje też serwera SSH przygotowanego dla witryn, tak jak po instalacji. Inaczej klucze witryny są zapisane, ale nikt nie może się nimi do niej zalogować, dopóki to nie zostanie rozwiązane, a komunikat mówi, co zrobić.</li>
+<li>Witryna, która jest proxy do nazwy, a nie do adresu, potrzebuje na nowym serwerze serwera nazw, którego może używać nginx. Bez niego nie zostaje przywrócona, a komunikat mówi, co zrobić.</li>
+<li>Jeśli wersji PHP ze starej kopii nie da się już zainstalować, witryny nie można przywrócić takiej, jaka była. Utwórz ją ręcznie z nowszą wersją i weź pliki oraz bazy danych z kopii, zobacz niżej. Ustawienia, zadania crona, programy i klucze SSH trzeba wpisać od nowa; są w pliku <code>site.json</code> w kopii.</li>
+</ul>
+<h2 id="reading-a-backup-without-the-panel">Odczytywanie kopii bez panelu <a class="anchor" href="#reading-a-backup-without-the-panel" aria-label="Link do: Odczytywanie kopii bez panelu">#</a></h2>
+<p>Repozytoria to zwykłe repozytoria programu <a href="https://restic.net">restic</a>. Mając restic i klucz odzyskiwania, możesz je odczytać na dowolnym komputerze:</p>
+<pre><code class="language-sh">export RESTIC_PASSWORD='ABCDE-FGHIJ-...'
+export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...
+restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY snapshots
+restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY restore latest --host shop.example.com --target /tmp/shop
+restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY snapshots --host simple-panel
+restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY restore ID --target /tmp/panel
+</code></pre>
+<p>Wpisz klucz dokładnie tak, jak pokazał go instalator: wielkimi literami i z myślnikami. Dla SFTP miejsce ma postać <code>sftp:USER@HOST:DIRECTORY</code>:</p>
+<pre><code class="language-sh">restic -r sftp:USER@HOST:DIRECTORY snapshots
+</code></pre>
+<p>Host snapshotu to domena witryny albo <code>simple-panel</code> w przypadku samego panelu. Witryna ma <code>/files</code>, <code>/databases/NAME.sql</code> i <code>/site.json</code>, a panel <code>/panel</code>, <code>/config</code> i <code>/nginx</code>. W <code>site.json</code> i <code>/config</code> są klucze prywatne, więc uważaj, gdzie je umieszczasz.</p>
+<p>Snapshot, w którym brakuje plików, bo nie dało się ich odczytać, jest oznaczony przez inny, z hostem <code>simple-panel-incomplete</code> i z ID tego wadliwego w tagu. Panel nigdy nie używa takiego wadliwego snapshotu. Jeśli przywracasz ręcznie, najpierw sprawdź tagi.</p>
+<p>W plikach <code>/databases/NAME.sql</code> jest to, co zapisała witryna. <strong>Wczytuj taki plik tylko jako użytkownik jej własnej bazy danych, a nigdy jako root MariaDB</strong>: ktoś, kto włamał się do witryny, może ukryć w nim instrukcje, które wykonałyby się wtedy z pełnymi uprawnieniami. Ręcznie robi się to tak, jak zrobiłby to panel:</p>
+<pre><code class="language-sh">sudo cat /tmp/shop/databases/shop.sql | mariadb --sandbox --binary-mode --skip-local-infile --user=shop --password shop
+</code></pre>
+<p>Dopóki serwer działa, możesz sprawdzić na nim klucz: <code>sudo cat /etc/simple-panel/backup/local.key</code> dla kopii na serwerze i <code>/etc/simple-panel/backup/remote.key</code> dla zdalnych. Różnią się tylko na serwerze, który przejął starsze repozytorium.</p>
+<h2 id="what-has-been-tried">Co zostało sprawdzone <a class="anchor" href="#what-has-been-tried" aria-label="Link do: Co zostało sprawdzone">#</a></h2>
+<p>Odzyskiwanie na nowym serwerze to test automatyczny (<code>TestDisasterRecovery</code>): jedna maszyna wirtualna jest konfigurowana, jej kopie trafiają na S3, a ona sama zostaje usunięta; kopie są zmieniane tak, żeby wyglądały na sprzed 60 dni; druga dostaje tylko dane serwera S3 i klucz odzyskiwania i wykonuje kroki opisane wyżej, z wyjątkiem DNS, a przed przywracaniem powstają na niej dwie kopie według harmonogramu; stary serwer przepada w trakcie usuwania zbędnych danych z repozytorium (prune), więc jego blokada nadal tam jest. Inny test robi to samo, mając tylko kopię katalogu <code>/var/backups/simple-panel</code>, a jeszcze inny odzyskuje serwer, którego dysk jest prawie pełny. Te testy biorą polecenia z tej strony. Testy przywracają też przez SFTP, usuwają witrynę i ją odzyskują, zapełniają dysk, psują magazyn, przerywają na siłę przywracanie w kilku miejscach i uruchamiają agenta ponownie w jego trakcie.</p>
+<p>Serwerem S3 w testach jest <a href="https://github.com/versity/versitygw">versitygw</a>, a serwerem SFTP jest OpenSSH. Nie sprawdzono żadnego komercyjnego dostawcy ani blokady obiektów, wersjonowania i klucza tylko do dopisywania.</p>
+</main>
+<nav id="pages" aria-label="Dokumentacja">
+  <h2>Pierwsze kroki</h2>
+  <ul>
+    <li><a href="index.html">Wprowadzenie</a></li>
+    <li><a href="installation.html">Instalacja</a></li>
+    <li><a href="access.html">Logowanie i dostęp</a></li>
+    </ul>
+  <h2>Witryny</h2>
+  <ul>
+    <li><a href="sites.html">Witryny</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Bazy danych</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certyfikaty</a></li>
+    <li><a href="ssh.html">SSH i SFTP</a></li>
+    <li><a href="cron.html">Zadania crona</a></li>
+    <li><a href="programs.html">Programy, które działają cały czas</a></li>
+    <li><a href="logs.html">Logi</a></li>
+    </ul>
+  <h2>Krok po kroku</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Wdrożenia</a></li>
+    </ul>
+  <h2>Kopie zapasowe</h2>
+  <ul>
+    <li><a href="backups.html">Kopie zapasowe</a></li>
+    <li><a href="recovery.html" aria-current="page">Odzyskiwanie</a>
+      <ul>
+        <li><a href="#only-the-remote-storage">Tylko zdalny magazyn</a></li>
+        <li><a href="#only-the-old-disk">Tylko stary dysk</a></li>
+        <li><a href="#one-site-is-broken">Jedna witryna jest zepsuta</a></li>
+        <li><a href="#after-a-recovery">Po odzyskaniu</a></li>
+        <li><a href="#good-to-know">Warto wiedzieć</a></li>
+        <li><a href="#reading-a-backup-without-the-panel">Odczytywanie kopii bez panelu</a></li>
+        <li><a href="#what-has-been-tried">Co zostało sprawdzone</a></li>
+        </ul></li>
+    </ul>
+  <h2>Serwer</h2>
+  <ul>
+    <li><a href="server.html">Serwer i aktualizacje</a></li>
+    <li><a href="notifications.html">Powiadomienia mailem</a></li>
+    <li><a href="status.html">Stan w wierszu poleceń</a></li>
+    <li><a href="firewall.html">Zapora</a></li>
+    <li><a href="own-settings.html">Własne ustawienia</a></li>
+    <li><a href="security.html">Bezpieczeństwo</a></li>
+    <li><a href="php-without-sury.html">PHP bez Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+</div></footer>
+</body>
+</html>

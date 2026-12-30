@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Instalacja · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/installation.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/installation.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/installation.html">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../../index.html"><img src="../../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
+    <nav class="menu" id="main-menu" aria-label="Menu główne" popover>
+      <a href="../../index.html">Strona główna</a>
+      <a href="../../docs/pl/demo/index.html">Demo</a>
+      <a href="../../docs/pl/index.html" aria-current="true">Dokumentacja</a>
+    </nav>
+    <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Język: </span>Polski</summary>
+        <ul>
+          <li><a href="../../docs/installation.html" hreflang="en" lang="en">English</a></li>
+          
+        </ul>
+      </details>
+      <a href="https://github.com/robsonek/simple-panel">Kod źródłowy</a>
+      <a class="bar-button" href="../../docs/pl/installation.html">Zainstaluj</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">Wszystkie strony dokumentacji</a></p>
+<main id="main">
+<p class="about"><a href="../../docs/installation.html">Przeczytaj tę stronę po angielsku</a></p>
+<h1 id="installation">Instalacja</h1>
+<p>Instalacja trwa kilka minut. Na jej końcu dostajesz adres panelu i link, pod którym utworzysz swoje konto. Instalator mówi po angielsku, ale wszystko, na co trzeba mu odpowiedzieć, i wszystko, co trzeba zapisać, jest opisane na tej stronie.</p>
+<h2 id="what-you-need">Czego potrzebujesz <a class="anchor" href="#what-you-need" aria-label="Link do: Czego potrzebujesz">#</a></h2>
+<ul>
+<li><strong>Czysty Debian 13,</strong> na maszynie wirtualnej lub fizycznej, amd64 albo arm64, z co najmniej 2 GB pamięci. W kontenerze to nie działa, a instalator odmawia, jeśli na serwerze jest już zainstalowany serwer WWW, baza danych albo inny panel.</li>
+<li><strong>Dostęp przez SSH,</strong> jako root albo jako użytkownik z <code>sudo</code>.</li>
+<li><strong>Twój publiczny klucz SSH.</strong> To wiersz w pliku takim jak <code>~/.ssh/id_ed25519.pub</code> na Twoim komputerze. Jeśli go nie masz, utworzy go tam polecenie <code>ssh-keygen -t ed25519</code>.</li>
+<li><strong>Miejsce na witryny,</strong> na dysku, na którym jest <code>/var/www</code>. Jeśli ma to być inny dysk, zamontuj go właśnie tam: panel nie przyjmuje dowiązania w miejscu <code>/var/www</code>. Jeśli montujesz tam tylko katalog z jakiegoś dysku, umieść ten katalog w takim, do którego wejdzie tylko root (<code>chmod 700</code>), bo przez jego drugą ścieżkę witryny mogłyby dostać się do siebie nawzajem.</li>
+<li><strong>Domena dla panelu,</strong> jeśli ją masz. Jej DNS musi prowadzić do serwera. Jest tylko dla panelu i nigdy nie może być witryną, więc wybierz nazwę taką jak <code>panel.example.com</code>, a nie <code>example.com</code>. Bez domeny panel działa pod adresem IP serwera, z własnym certyfikatem, przed którym przeglądarki ostrzegają.</li>
+</ul>
+<p>Jeśli Twój dostawca ma własną zaporę, otwórz w niej porty 22, 80 i 443 dla TCP, a jeśli chcesz mieć HTTP/3, to także 443 dla UDP.</p>
+<h2 id="installing">Instalowanie <a class="anchor" href="#installing" aria-label="Link do: Instalowanie">#</a></h2>
+<p>Jeśli logujesz się jako root, wykonaj na serwerze:</p>
+<pre><code class="language-sh">apt update &amp;&amp; apt install -y curl
+curl -fsSL https://robsonek.github.io/simple-panel/install.sh | bash
+</code></pre>
+<p>Jeśli masz innego użytkownika, który może używać <code>sudo</code>, wykonaj:</p>
+<pre><code class="language-sh">sudo apt update &amp;&amp; sudo apt install -y curl
+curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
+</code></pre>
+<p>Pierwszy wiersz instaluje <code>curl</code>, którego nie ma w minimalnej instalacji Debiana. Jeśli serwer odpowiada, że nie znalazł <code>sudo</code> („sudo: command not found”), przełącz się na roota poleceniem <code>su -</code> i użyj poleceń dla roota.</p>
+<p>Użytkownik, który uruchamia instalator, jest od tej pory administratorem serwera. Instalator nie tworzy żadnego innego i podaje jego nazwę, zanim o cokolwiek zapyta.</p>
+<p>Instalator zadaje dwa pytania, a jeśli nie możesz się jeszcze zalogować kluczem, trzy. Odpowiedź wpisujesz po znaku <code>&gt;</code> i zatwierdzasz klawiszem Enter. Jeśli odpowiedź jest niepoprawna, instalator podaje powód i czeka na następną.</p>
+<ul>
+<li><strong>„Domain of the panel, for example panel.example.com. No site can have this domain, so do not enter one that is to have a site, such as example.com. Leave it empty to use the address of the server.”:</strong> pytanie o domenę panelu. Wpisz nazwę taką jak <code>panel.example.com</code>, ale nie domenę, pod którą ma działać witryna. Jeśli nie masz domeny dla panelu, naciśnij tylko Enter: panel będzie działać pod adresem IP serwera.</li>
+<li><strong>„E-mail address, for messages of Let's Encrypt about certificates.”:</strong> wpisz swój adres e-mail. Jest dla Let's Encrypt, na maile o certyfikatach.</li>
+<li><strong>„Your public SSH key, the line in a file such as ~/.ssh/id_ed25519.pub on your computer.”:</strong> wklej swój publiczny klucz SSH, cały wiersz z pliku na swoim komputerze. Musi to być plik z końcówką <code>.pub</code>: swojego prywatnego klucza SSH nie wklejaj nigdzie.</li>
+</ul>
+<p>Potem instalator sam instaluje serwer WWW, PHP, bazę danych, zaporę i całą resztę.</p>
+<p><strong>Jeśli instalacja się przerwie, wykonaj ostatnie polecenie jeszcze raz.</strong> Instalator dokończy pracę i uzupełni to, czego brakuje.</p>
+<p>Jeśli ten serwer się nie nadaje, instalator odmawia, podaje wszystkie powody i mówi, co z nimi zrobić. Na serwerze jest wtedy tylko pakiet panelu.</p>
+<h2 id="what-to-save-at-the-end">Co zapisać na końcu <a class="anchor" href="#what-to-save-at-the-end" aria-label="Link do: Co zapisać na końcu">#</a></h2>
+<p>Na końcu instalator pokazuje te dane, tylko raz. Zanim zamkniesz okno, skopiuj wszystkie do swojego menedżera haseł:</p>
+<ul>
+<li>adres panelu („Address”), na przykład <code>https://panel.example.com/</code>;</li>
+<li>link do utworzenia Twojego konta w panelu („First account”). Działa raz, przez 30 minut. Jeśli to za krótko, <code>sudo simple-panel setup</code> pokaże nowy;</li>
+<li>polecenie, którym logujesz się przez SSH jako administrator serwera („Administrator”), i hasło awaryjne do konsoli Twojego dostawcy („Emergency password”). Tego hasła nie ma, jeśli ten użytkownik miał już swoje: wtedy tamto zostaje;</li>
+<li>klucz odzyskiwania kopii zapasowych („Recovery key”). Bez niego nikt nie odczyta kopii, nawet Ty. Trzymaj go w innym miejscu niż serwer, bo potrzebujesz go wtedy, gdy serwera już nie ma.</li>
+</ul>
+<h2 id="creating-your-account">Tworzenie konta <a class="anchor" href="#creating-your-account" aria-label="Link do: Tworzenie konta">#</a></h2>
+<ol>
+<li>Otwórz link. Jeśli przeglądarka ostrzega przed certyfikatem, obejrzyj go w tym ostrzeżeniu i porównaj jego odcisk SHA-256 z tym, który pokazał instalator (pod „Certificate”). Przejdź dalej tylko wtedy, gdy są takie same.</li>
+<li>Zeskanuj kod QR aplikacją uwierzytelniającą, wybierz login i hasło, które ma co najmniej 12 znaków, i wpisz kod, który pokazuje aplikacja.</li>
+<li>Zapisz dziesięć kodów odzyskiwania, które są pokazywane tylko teraz. Wpuszczą Cię, jeśli stracisz aplikację.</li>
+</ol>
+<p>Logowanie do panelu widzi każdy w internecie. Jeśli zawsze łączysz się z tych samych adresów, <a href="access.html#letting-only-some-addresses-in">wpuść tylko je</a>. Możesz też postawić przed nim <a href="access.html#a-password-in-front-of-the-panel">jeszcze jedno hasło</a>.</p>
+<p>Jak logować się od tej pory, mówi strona <a href="access.html">Logowanie i dostęp</a>.</p>
+<h2 id="two-steps-that-make-the-server-safe">Dwa kroki, które zabezpieczają serwer <a class="anchor" href="#two-steps-that-make-the-server-safe" aria-label="Link do: Dwa kroki, które zabezpieczają serwer">#</a></h2>
+<ol>
+<li>
+<p>Zaloguj się przez SSH swoim kluczem w nowym terminalu, poleceniem, które pokazał instalator, i wykonaj tam:</p>
+<pre><code class="language-sh">sudo simple-panel ssh confirm
+</code></pre>
+<p>Od tej pory SSH przyjmuje tylko klucze, a root nie może się logować, chyba że to on jest administratorem. Żeby nie odciąć Ci dostępu, polecenie odmawia, jeśli ta sesja nie została otwarta Twoim kluczem.</p>
+<p>Przez SSH wejdziesz wtedy tylko swoim kluczem. <a href="access.html#the-keys-of-the-administrator">Dodaj drugi</a> już teraz, na przykład z innego komputera.</p>
+</li>
+<li>
+<p>Dodaj miejsce na kopie zapasowe poza serwerem. Kopie na samym serwerze przepadają razem z nim. Potrzebujesz bucketa u dostawcy S3 albo konta na innym serwerze:</p>
+<pre><code class="language-sh">sudo simple-panel backup setup
+</code></pre>
+<p>Zobacz <a href="backups.html#a-remote-place-on-s3">Zdalne miejsce na S3</a> albo <a href="backups.html#a-remote-place-over-sftp">Zdalne miejsce przez SFTP</a>.</p>
+</li>
+</ol>
+<p>Potem ustaw, żeby serwer <a href="notifications.html">wysyłał Ci maila</a>, gdy coś wymaga Twojej uwagi. Dowiesz się o tym wtedy bez zaglądania do panelu.</p>
+<h2 id="installing-from-a-script">Instalowanie ze skryptu <a class="anchor" href="#installing-from-a-script" aria-label="Link do: Instalowanie ze skryptu">#</a></h2>
+<p>Opcje instalatora podaje się po <code>-s --</code>. Z opcją <code>--non-interactive</code> o nic nie pyta:</p>
+<pre><code class="language-sh">curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash -s -- --non-interactive --domain panel.example.com --email you@example.com --admin-key &quot;ssh-ed25519 AAAA... you@laptop&quot;
+</code></pre>
+<p>Jako root pomiń <code>sudo</code>. Pomiń <code>--domain</code>, jeśli panel nie ma domeny, a <code>--admin-key</code>, jeśli możesz się już zalogować kluczem.</p>
+<h2 id="checking-what-you-install">Sprawdzanie, co instalujesz <a class="anchor" href="#checking-what-you-install" aria-label="Link do: Sprawdzanie, co instalujesz">#</a></h2>
+<p>Instalator dodaje do serwera repozytorium pakietów panelu, a apt sprawdza jego podpis. Oto odcisk klucza:</p>
+<pre><code class="language-text">C9A0 4145 FE9E C04E 9A11  335A 3AFD 3454 5C1D 9B93
+</code></pre>
+<p>To polecenie pokazuje odcisk klucza, który ma Twój serwer:</p>
+<pre><code class="language-sh">gpg --show-keys --with-fingerprint /usr/share/keyrings/simple-panel-archive-keyring.asc
+</code></pre>
+<h3 id="where-a-package-comes-from">Skąd pochodzi pakiet <a class="anchor" href="#where-a-package-comes-from" aria-label="Link do: Skąd pochodzi pakiet">#</a></h3>
+<p>Nie musisz wierzyć na słowo, że pakiet powstał z publicznego kodu. Każdy pakiet buduje także GitHub i poświadcza, z jakiego kodu. Opiekun projektu buduje to samo na innym komputerze i podpisuje wersję tylko wtedy, gdy oba pakiety są identyczne co do bajta.</p>
+<p>Potrzebujesz programu git, <a href="https://cli.github.com">programu GitHuba</a> w wersji 2.102.0 lub nowszej i konta na GitHubie, najlepiej na własnym komputerze. Wykonaj to: zamiast <code>VERSION</code> wpisz wersję ze swojego serwera, którą pokazuje tam <code>simple-panel version</code>, i podaj jego architekturę. Na stronie są trzy ostatnie wersje:</p>
+<pre><code class="language-sh">version=VERSION arch=amd64 repo=robsonek/simple-panel
+package=simple-panel_${version}_$arch.deb
+curl -fsSLO &quot;https://robsonek.github.io/simple-panel/pool/main/s/simple-panel/$package&quot;
+commit=$(git ls-remote &quot;https://github.com/$repo&quot; &quot;refs/tags/v$version&quot; &quot;refs/tags/v$version^{}&quot; | tail -n 1 | cut -f1)
+gh attestation verify &quot;$package&quot; --repo &quot;$repo&quot; --limit 1000 --signer-workflow &quot;$repo/.github/workflows/release.yml&quot; --source-ref &quot;refs/tags/v$version&quot; --source-digest &quot;${commit:?no such tag}&quot; --signer-digest &quot;$commit&quot; --deny-self-hosted-runners &amp;&amp; echo &quot;Built from https://github.com/$repo/tree/$commit&quot;
+</code></pre>
+<p>Lepszy niż plik ze strony jest ten, który dostaje Twój serwer: <code>apt-get download simple-panel=VERSION</code> zapisuje go w bieżącym katalogu, a apt sprawdza jego podpis. Skopiuj go na swój komputer i pomiń wiersz z <code>curl</code>.</p>
+<ul>
+<li>To dowodzi, że ten plik zbudował komputer GitHuba, według pliku <code>.github/workflows/release.yml</code> z pokazanego commita i z jego kodu. Jedno i drugie każdy może tam przeczytać.</li>
+<li>Nie dowodzi, że kod jest dobry ani że tag ustawił opiekun projektu, a nie ktoś, kto włamał się na jego konto. Od tego jest podpis, który sprawdza apt. Nie mówi to też nic o <code>install.sh</code>, a GitHubowi trzeba zaufać.</li>
+</ul>
+<p>Nie pomijaj żadnej z opcji: bez nich liczy się też wszystko, co dał poświadczyć ktokolwiek z dostępem do repozytorium.</p>
+<p>Możesz też zbudować pakiet samodzielnie i obyć się bez tego zaufania. Z programami Go, git, make i bash na Linuksie albo macOS powstają te same pliki. Ostatni wiersz porównuje jeden z nich z pakietem pobranym wyżej i nic nie mówi, jeśli są identyczne:</p>
+<pre><code class="language-sh">git clone --branch &quot;v$version&quot; https://github.com/robsonek/simple-panel
+cd simple-panel
+scripts/build-packages.sh &quot;v$version&quot;
+cmp &quot;dist/$package&quot; &quot;../$package&quot;
+</code></pre>
+<h2 id="running-the-setup-again">Ponowne uruchomienie instalatora <a class="anchor" href="#running-the-setup-again" aria-label="Link do: Ponowne uruchomienie instalatora">#</a></h2>
+<p><code>sudo simple-panel setup</code> możesz wykonać w każdej chwili. Instalator sprawdza cały serwer, naprawia to, co jest zepsute, a to, co zostało zmienione celowo, zostawia i wymienia na końcu. Spróbuj tego najpierw, jeśli coś na serwerze jest uszkodzone.</p>
+</main>
+<nav id="pages" aria-label="Dokumentacja">
+  <h2>Pierwsze kroki</h2>
+  <ul>
+    <li><a href="index.html">Wprowadzenie</a></li>
+    <li><a href="installation.html" aria-current="page">Instalacja</a>
+      <ul>
+        <li><a href="#what-you-need">Czego potrzebujesz</a></li>
+        <li><a href="#installing">Instalowanie</a></li>
+        <li><a href="#what-to-save-at-the-end">Co zapisać na końcu</a></li>
+        <li><a href="#creating-your-account">Tworzenie konta</a></li>
+        <li><a href="#two-steps-that-make-the-server-safe">Dwa kroki, które zabezpieczają serwer</a></li>
+        <li><a href="#installing-from-a-script">Instalowanie ze skryptu</a></li>
+        <li><a href="#checking-what-you-install">Sprawdzanie, co instalujesz</a></li>
+        <li><a href="#running-the-setup-again">Ponowne uruchomienie instalatora</a></li>
+        </ul></li>
+    <li><a href="access.html">Logowanie i dostęp</a></li>
+    </ul>
+  <h2>Witryny</h2>
+  <ul>
+    <li><a href="sites.html">Witryny</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Bazy danych</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certyfikaty</a></li>
+    <li><a href="ssh.html">SSH i SFTP</a></li>
+    <li><a href="cron.html">Zadania crona</a></li>
+    <li><a href="programs.html">Programy, które działają cały czas</a></li>
+    <li><a href="logs.html">Logi</a></li>
+    </ul>
+  <h2>Krok po kroku</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Wdrożenia</a></li>
+    </ul>
+  <h2>Kopie zapasowe</h2>
+  <ul>
+    <li><a href="backups.html">Kopie zapasowe</a></li>
+    <li><a href="recovery.html">Odzyskiwanie</a></li>
+    </ul>
+  <h2>Serwer</h2>
+  <ul>
+    <li><a href="server.html">Serwer i aktualizacje</a></li>
+    <li><a href="notifications.html">Powiadomienia mailem</a></li>
+    <li><a href="status.html">Stan w wierszu poleceń</a></li>
+    <li><a href="firewall.html">Zapora</a></li>
+    <li><a href="own-settings.html">Własne ustawienia</a></li>
+    <li><a href="security.html">Bezpieczeństwo</a></li>
+    <li><a href="php-without-sury.html">PHP bez Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+</div></footer>
+</body>
+</html>

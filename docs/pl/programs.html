@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Programy, które działają cały czas · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/programs.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/programs.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/programs.html">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../../index.html"><img src="../../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
+    <nav class="menu" id="main-menu" aria-label="Menu główne" popover>
+      <a href="../../index.html">Strona główna</a>
+      <a href="../../docs/pl/demo/index.html">Demo</a>
+      <a href="../../docs/pl/index.html" aria-current="true">Dokumentacja</a>
+    </nav>
+    <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Język: </span>Polski</summary>
+        <ul>
+          <li><a href="../../docs/programs.html" hreflang="en" lang="en">English</a></li>
+          
+        </ul>
+      </details>
+      <a href="https://github.com/robsonek/simple-panel">Kod źródłowy</a>
+      <a class="bar-button" href="../../docs/pl/installation.html">Zainstaluj</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">Wszystkie strony dokumentacji</a></p>
+<main id="main">
+<p class="about"><a href="../../docs/programs.html">Przeczytaj tę stronę po angielsku</a></p>
+<h1 id="programs-that-run-all-the-time">Programy, które działają cały czas</h1>
+<p>Witryna z PHP może mieć programy, które działają cały czas, na przykład workera, który wykonuje zadania z kolejki. Serwer je uruchamia, uruchamia ponownie, gdy się zakończą, i daje im nowy kod po wdrożeniu. Polecenie, które ma działać tylko co jakiś czas, to <a href="cron.html">zadanie crona</a>.</p>
+<p>Program działa jako użytkownik witryny i może to samo, co jej zadanie crona. Nie może wybrać portu, na którym nasłuchuje, więc nie może być osobnym serwerem WWW. Jeśli ma udostępniać coś PHP tej witryny, niech nasłuchuje na gnieździe, które jest plikiem w katalogu witryny.</p>
+<h2 id="adding-a-program">Dodawanie programu <a class="anchor" href="#adding-a-program" aria-label="Link do: Dodawanie programu">#</a></h2>
+<ol>
+<li>Otwórz witrynę i przejdź do zakładki <strong>Programy</strong>.</li>
+<li>Rozwiń <strong>Dodaj program</strong>. Dla Laravela wybierz <strong>Wypełnij formularz dla Horizon</strong> albo <strong>Wypełnij formularz dla workera kolejki</strong>. Dla wszystkiego innego wpisz nazwę i polecenie.</li>
+<li>Wybierz <strong>Dalej</strong> i potwierdź to kodem uwierzytelniającym.</li>
+<li>Wróć do zakładki. Po chwili program ma stan „Działa”. <strong>Pokaż</strong> prowadzi do jego strony, na której jest to, co wypisuje, i jego ustawienia.</li>
+</ol>
+<p>Przycisk tylko wypełnia formularz. Program możesz obejrzeć, w razie potrzeby zmienić, i potwierdzasz go tak jak każdy inny.</p>
+<p>Polecenie to jeden wiersz, który <code>bash</code> wykonuje w katalogu witryny. <code>php</code> to wersja PHP tej witryny. Polecenie musi działać bez przerwy: program, który przenosi się w tło, wygląda tak, jakby się zakończył. Nie wpisuj w nim haseł, bo widzą je wszyscy administratorzy, a logi panelu je zachowują.</p>
+<p>Witryna może mieć 10 programów. Dzielą one jej pamięć z PHP, zadaniami crona i <a href="redis.html">Redisem</a>.</p>
+<h2 id="new-code">Nowy kod <a class="anchor" href="#new-code" aria-label="Link do: Nowy kod">#</a></h2>
+<p>Program czyta swój kod raz, przy uruchomieniu. Po zmianie kodu musi uruchomić się ponownie:</p>
+<ul>
+<li><strong>Po wdrożeniu:</strong> na końcu wykonuje się <code>simple-panel site reload</code>, które uruchamia ponownie także programy witryny, zobacz <a href="deployment.html#why-the-reload-comes-last">Wdrożenia</a>.</li>
+<li><strong>Ręcznie:</strong> wykonaj <code>simple-panel site reload</code> w sesji SSH albo <code>simple-panel program restart</code> z nazwą, jeśli chodzi o jeden program, albo wybierz <strong>Uruchom ponownie</strong> na stronie programu. Jeśli program właśnie pracuje, panel najpierw pyta i mówi, ile czasu ma on na dokończenie.</li>
+</ul>
+<p>Aktualizacja PHP i zmiana wersji PHP witryny też uruchamiają programy ponownie.</p>
+<p>Aktualizacja panelu nie rusza działających programów. Jeśli zmienia sandbox, w którym działają programy, nowe ograniczenia obowiązują program od jego następnego uruchomienia. Aby obowiązywały od razu, wybierz <strong>Uruchom ponownie</strong> na stronie programu: najpierw dokończy on bieżące zadanie.</p>
+<h3 id="a-program-that-deployments-leave-alone">Program, którego wdrożenia nie ruszają <a class="anchor" href="#a-program-that-deployments-leave-alone" aria-label="Link do: Program, którego wdrożenia nie ruszają">#</a></h3>
+<p>Ta część dotyczy programu, który nie ma nic wspólnego z kodem Twojego projektu, na przykład takiego, który utrzymuje połączenie z komunikatorem. Odznacz <strong>Uruchamiaj ponownie, gdy pojawi się nowy kod</strong> w formularzu nowego programu albo w części <strong>Ustawienia</strong> na stronie istniejącego. Wtedy ani <code>simple-panel site reload</code>, ani aktualizacja PHP, ani zmiana wersji PHP nie uruchamia programu ponownie. Odznaczenie nie wymaga kodu uwierzytelniającego, a program działa w tym czasie dalej.</p>
+<p>Program używa potem tego, co wczytał, dopóki ktoś nie uruchomi go ponownie, także wtedy, gdy aktualizacja PHP albo serwera załatała w tym lukę bezpieczeństwa. Dlatego co jakiś czas uruchom go ponownie na jego stronie albo poleceniem <code>simple-panel program restart</code>. Uruchamia się on też ponownie razem z serwerem, po awarii i po zmianie polecenia. Dla Horizon i workera kolejki zostaw to pole zaznaczone, bo inaczej będą pracować ze starym kodem.</p>
+<h2 id="pausing-a-program-from-the-site">Wstrzymywanie programu z witryny <a class="anchor" href="#pausing-a-program-from-the-site" aria-label="Link do: Wstrzymywanie programu z witryny">#</a></h2>
+<p>Ta część dotyczy wdrożeń i skryptów Twojego projektu, podczas których program nie może pracować, na przykład dlatego, że zmieniają tabele, których on używa. Użytkownik witryny może to zrobić sam: w sesji SSH, w zadaniu crona, w PHP albo w innym programie:</p>
+<pre><code class="language-sh">simple-panel program list
+simple-panel program stop queue
+simple-panel program start queue
+simple-panel program restart queue
+</code></pre>
+<ul>
+<li><strong><code>list</code></strong> pokazuje programy witryny i ich stan.</li>
+<li><strong><code>stop</code></strong> każe programowi dokończyć to, co robi, czeka na to i kończy się, gdy program się zakończy.</li>
+<li><strong><code>start</code></strong> uruchamia go znowu, z plikami, które są wtedy na miejscu. W skrypcie, który nie wie, czy program jest wstrzymany, napisz <code>simple-panel program start --if-paused queue</code>: jeśli program nie jest wstrzymany, jest wyłączony albo nie istnieje, polecenie nic nie robi i nie zgłasza błędu.</li>
+<li><strong><code>restart</code></strong> robi jedno i drugie, dla jednego programu. Działa też dla takiego, którego wdrożenia nie ruszają.</li>
+</ul>
+<p>Pełny przykład to <a href="deployment.html#a-deployment-that-has-to-stop-the-queue">Wdrożenie, które musi zatrzymać kolejkę</a>. Jako administrator dodaj na początku <code>sudo</code>, a przed nazwą programu domenę, na przykład <code>sudo simple-panel program stop example.com queue</code>.</p>
+<p>Co warto o tym wiedzieć:</p>
+<ul>
+<li><strong>Praca nie ma limitu czasu.</strong> <code>stop</code> i <code>restart</code> czekają tak długo, jak trzeba, i mówią o tym. Jeśli przerwiesz je przez Ctrl-C, program i tak dokończy pracę. Po <code>stop</code> nie będzie potem działać, a po <code>restart</code> uruchomi się ponownie. Tylko jeśli przerwiesz <code>restart</code> w ciągu pierwszych dwóch sekund, może się jeszcze nie zacząć i wtedy nic się nie stanie.</li>
+<li><strong>Wstrzymanie trwa, dopóki ktoś go nie zakończy,</strong> także mimo <code>simple-panel site reload</code>, zmiany polecenia, ponownego uruchomienia serwera i aktualizacji panelu. Skrypt, który je zaczyna, musi więc je też zakończyć, również wtedy, gdy coś po drodze się nie uda.</li>
+<li><strong>Panel to pokazuje:</strong> program ma stan „Wstrzymany”, a na pulpicie i na zakładce Przegląd witryny jest ostrzeżenie. <strong>Uruchom ponownie</strong> na jego stronie kończy wstrzymanie i uruchamia program. To wymaga kodu, bo wdrożenie może jeszcze trwać.</li>
+<li><strong>To, co włączasz w panelu, nie jest wstrzymane,</strong> nawet jeśli było wstrzymane przed wyłączeniem.</li>
+</ul>
+<h2 id="finishing-the-work">Kończenie pracy <a class="anchor" href="#finishing-the-work" aria-label="Link do: Kończenie pracy">#</a></h2>
+<p>Ponowne uruchomienie nie przerywa od razu żadnego zadania z kolejki. Program dostaje polecenie, żeby się zakończyć, ale może dokończyć to, co robi, a potem uruchamia się ponownie z nowymi plikami. W tym czasie panel pokazuje „Kończy pracę” i do kiedy najpóźniej to potrwa. Nic na to nie czeka: wdrożenie kończy się od razu, a po kilku wdrożeniach z rzędu program uruchamia się raz, z najnowszym kodem.</p>
+<p>Ile to może potrwać, określa pole <strong>Czas na dokończenie pracy (minuty)</strong>. Domyślnie jest to 10, a najwyżej 180. Wpisz więcej, niż potrzebuje Twoje najdłuższe zadanie. To, czego program do tego czasu nie skończy, zostanie przerwane. Program, który już kończy pracę, zachowuje czas, który ma: inny, zapisany w tym momencie, obowiązuje dopiero od następnego razu. Zmień go więc przed wdrożeniem albo ponownym uruchomieniem.</p>
+<p>Ile czasu ma program, zależy od tego, co się dzieje:</p>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>Co się dzieje</th>
+<th>Czas na bieżącą pracę</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Uruchom ponownie</strong>, <code>simple-panel site reload</code>, zmiana polecenia, wyłączenie</td>
+<td>czas ustawiony dla programu</td>
+</tr>
+<tr>
+<td>Serwer uruchamia się ponownie</td>
+<td>najwyżej 10 minut</td>
+</tr>
+<tr>
+<td>Program jest usuwany albo witryna jest wyłączana, przywracana lub usuwana</td>
+<td>30 sekund</td>
+</tr>
+<tr>
+<td><code>simple-panel program stop</code> lub <code>restart</code></td>
+<td>bez limitu, dopóki nie zdarzy się coś z powyższych</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Jeśli więc chcesz usunąć program, który pracuje, najpierw go wyłącz, a usuń dopiero wtedy, gdy ma stan „Wyłączony”.</p>
+<p>W trakcie zadania może jednak zniknąć połączenie z bazą danych: aktualizacja MariaDB uruchamia ją ponownie, co trwa kilka sekund. Zadanie musi sobie z tym radzić, na przykład przez ponowienie próby.</p>
+<h3 id="which-commands-can-do-that">Które polecenia to potrafią <a class="anchor" href="#which-commands-can-do-that" aria-label="Link do: Które polecenia to potrafią">#</a></h3>
+<p>Program musi się prawidłowo zakończyć, gdy dostanie sygnał <code>SIGTERM</code>. <code>queue:work</code> i Horizon to robią. Program, który nie reaguje na ten sygnał w żaden sposób, kończy się od razu, w środku pracy.</p>
+<p>Nie ma znaczenia, jak polecenie uruchamia program. Po <code>cd current &amp;&amp;</code>, gdy za nim są dalsze polecenia, w pętli, w potoku albo z <code>flock</code>, sygnał i tak trafia do programu, a nie do powłoki wokół niego. To, co w poleceniu jest dalej, już się wtedy nie wykona. Tylko polecenie z własnym <code>trap</code> dla <code>TERM</code> musi samo przekazać sygnał programowi. Inaczej program pracuje dalej, aż skończy się jego czas, i zostaje przerwany.</p>
+<p>Jeśli Twój program to skrypt <code>bash</code> z takim <code>trap</code>, usuń ten <code>trap</code> i uruchom właściwy program w ostatnim wierszu skryptu przez <code>exec</code> albo uruchamiaj skrypt przez <code>sh</code> zamiast <code>bash</code>, o ile nie potrzebuje niczego, co ma tylko <code>bash</code>. Sam <code>bash</code> może zgubić sygnał, który przyjdzie tuż przed <code>$(...)</code>, a wtedy skrypt pracuje dalej, aż skończy się jego czas.</p>
+<h2 id="what-the-states-mean">Co oznaczają stany <a class="anchor" href="#what-the-states-mean" aria-label="Link do: Co oznaczają stany">#</a></h2>
+<p>Jeśli pasuje kilka naraz, najgorszy jest pierwszy, a obok niego jest to, jak program działa, na przykład „Inne ustawienia, Działa”.</p>
+<ul>
+<li><strong>„Działa”:</strong> wszystko jest w porządku. Wiersz poniżej mówi, czy program zakończył się sam albo z błędem, licząc od uruchomienia serwera albo od chwili, gdy ktoś uruchomił go w panelu ponownie lub zmienił.</li>
+<li><strong>„Uruchomiony ponownie”:</strong> przed chwilą sam się zakończył i znowu działa. Zobacz „Za chwilę uruchomi się ponownie”.</li>
+<li><strong>„Działa znowu po błędzie” albo „Kończył się błędem”:</strong> w ciągu ostatniej godziny zakończył się błędem raz albo ma na koncie kilka błędów, które mogą być równie świeże: serwer wie tylko, kiedy program zakończył się ostatnio, także jeśli było to bez błędu. Jeśli ta liczba rośnie, sprawdź, co program wypisał: prowadzi do tego <strong>Pokaż</strong>.</li>
+<li><strong>„Kończy pracę”:</strong> zobacz wyżej.</li>
+<li><strong>„Za chwilę uruchomi się ponownie”:</strong> zakończył się. Program, który co jakiś czas sam się kończy, na przykład <code>queue:work --max-time=3600</code>, ma ten stan przez sekundę. Jeśli kończy się zaraz po każdym uruchomieniu, przerwy wydłużają się do minuty: nie ma wtedy nic do zrobienia albo nie jest programem, który działa cały czas.</li>
+<li><strong>„Nie daje się uruchomić”:</strong> co najmniej trzy razy z rzędu zakończył się błędem zaraz po uruchomieniu albo serwer w ogóle nie może go uruchomić. Mówią o tym też zakładka Przegląd i pulpit. Serwer próbuje dalej raz na minutę, więc program wróci sam, gdy zniknie przyczyna.</li>
+<li><strong>„Wstrzymany”:</strong> witryna zatrzymała go poleceniem <code>simple-panel program stop</code>, zobacz <a href="programs.html#pausing-a-program-from-the-site">Wstrzymywanie programu z witryny</a>. Jeśli nie trwa żadne wdrożenie, ktoś zapomniał uruchomić go znowu i jego praca stoi. <strong>Uruchom ponownie</strong> to kończy.</li>
+<li><strong>„Teraz nie wiadomo”:</strong> program jest, ale panel nie może stwierdzić, czy pracuje, czy jest wstrzymany, bo nie da się odczytać tego, co witryna o tym zapisała. Zwykle mija to po chwili. Jeśli nie minie, wybierz <strong>Uruchom ponownie</strong>.</li>
+<li><strong>„Wyłączony”:</strong> program jest wyłączony w panelu albo wyłączona jest cała witryna.</li>
+<li><strong>„Nie działa”:</strong> ktoś zatrzymał go na serwerze. <strong>Uruchom ponownie</strong> przywraca go do działania.</li>
+<li><strong>„Zatrzymany na czas przywracania”:</strong> witryna jest właśnie <a href="backups.html#restoring-a-site">przywracana</a> albo jej przywracanie zostało przerwane. Program uruchomi się znowu sam, gdy to się zakończy albo zostanie cofnięte.</li>
+<li><strong>„Nieusunięty”:</strong> miał zostać usunięty, ale to się nie udało i może nadal działać. Usuń go ponownie.</li>
+<li><strong>„Zmiana w toku”, „Usuwanie” albo „Nie wiadomo”:</strong> operacja jeszcze trwa albo witryna została przywrócona i jej ustawień jeszcze nie ma.</li>
+<li><strong>„Inne ustawienia”, „Zmiana niedokończona” albo „Nie ma na serwerze”:</strong> zobacz <a href="programs.html#if-the-panel-and-the-server-differ">Gdy panel i serwer się różnią</a>.</li>
+</ul>
+<h2 id="the-output">Co wypisał program <a class="anchor" href="#the-output" aria-label="Link do: Co wypisał program">#</a></h2>
+<p>Część <strong>Co wypisał program</strong> na jego stronie pokazuje koniec tego, co wypisał, i odświeża się co 5 sekund. Serwer trzyma ostatnie 10–20 MB w pliku, który podaje ta strona. Możesz go przeczytać przez <a href="ssh.html">SFTP</a>, także wcześniejszą część, której nazwa kończy się na <code>.1</code>. Nie ma go w kopiach zapasowych.</p>
+<h2 id="changing-and-deleting">Zmienianie i usuwanie <a class="anchor" href="#changing-and-deleting" aria-label="Link do: Zmienianie i usuwanie">#</a></h2>
+<ul>
+<li><strong>Zmiana polecenia:</strong> potrzebny jest kod uwierzytelniający, tak jak do wszystkiego innego tutaj, co uruchamia polecenie, które teraz nie działa. Program, który teraz działa, najpierw dokończy pracę. Gdy program działa, <strong>Uruchom ponownie</strong> tylko pyta, czy na pewno. Gdy nie daje się uruchomić, zaraz się uruchomi albo już kończy pracę, dzieje się to od razu.</li>
+<li><strong>Zmiana czasu na dokończenie pracy:</strong> kod nie jest potrzebny, a program nie uruchamia się ponownie. Jeśli program właśnie kończy pracę, nowy czas obowiązuje dopiero od następnego razu.</li>
+<li><strong>Zmiana pola Uruchamiaj ponownie, gdy pojawi się nowy kod:</strong> kod też nie jest potrzebny, a program działa dalej.</li>
+<li><strong>Gdy odznaczysz Włączony,</strong> program dokończy pracę i pozostanie wyłączony.</li>
+<li><strong>Usuń</strong> zatrzymuje program i usuwa go razem z logiem. To też wymaga kodu.</li>
+</ul>
+<p>Jest jeden wyjątek. To, co stosuje ustawienia całej witryny, na przykład <strong>Zastosuj ponownie ustawienia</strong> na zakładce Przegląd albo zmiana na zakładce <strong>PHP</strong>, nie pyta o kod z powodu programów. Uruchamia jednak także program, który ktoś zatrzymał na serwerze, i dokańcza przerwaną zmianę programu. Zawsze jest to polecenie, które zostało już wcześniej potwierdzone.</p>
+<p>Nazwy nie można zmienić. Dodaj program pod inną nazwą i usuń poprzedni.</p>
+<h2 id="if-the-panel-and-the-server-differ">Gdy panel i serwer się różnią <a class="anchor" href="#if-the-panel-and-the-server-differ" aria-label="Link do: Gdy panel i serwer się różnią">#</a></h2>
+<p>Zmiana może się nie udać, a ktoś może przywrócić na serwerze starszą kopię zapasową. Zakładka mówi wtedy, czym programy na serwerze się różnią, a ich ustawienia nie zmieniają się same. Działa to, co jest na serwerze. <strong>Zastosuj ponownie wszystkie programy</strong> ustawia na serwerze to, co jest w panelu, a pytanie przed tym mówi, co się zmieni i które polecenia się uruchomią. To, co zapisujesz na stronie jednego programu, dotyczy tylko jego. Ale usunięcie, które się nie udało, jest ponawiane przy każdej zmianie.</p>
+<p>Inaczej jest ze zmianą albo usunięciem, które serwer zaczął i które zostało przerwane, na przykład przez brak prądu: serwer dokończy je sam, przy następnym uruchomieniu albo w ciągu sześciu godzin.</p>
+<p>Programy w części <strong>Tylko na serwerze</strong> działają dalej, ale panel ich nie zna, na przykład dlatego, że zainstalowano go od nowa. Na stronie każdego z nich jest przycisk <strong>Przejmij</strong> i można go tam usunąć.</p>
+<h2 id="backups">Kopie zapasowe <a class="anchor" href="#backups" aria-label="Link do: Kopie zapasowe">#</a></h2>
+<p>Programy są w <a href="backups.html">kopiach zapasowych</a> witryny razem z poleceniami. Po przywróceniu usuniętej witryny znowu działają. Witryny z programami nie można zmienić w taką bez PHP, dopóki ich nie usuniesz.</p>
+<h2 id="on-the-server">Na serwerze <a class="anchor" href="#on-the-server" aria-label="Link do: Na serwerze">#</a></h2>
+<p>Każdy program to usługa systemd o nazwie <code>sp-program-USER-NAME.service</code>, gdzie <code>USER</code> to użytkownik witryny, a <code>NAME</code> to nazwa programu. Nie potrzebuje panelu: działa dalej, gdy panel jest zatrzymany, aktualizowany albo usunięty. Aby obejrzeć te usługi jako administrator:</p>
+<pre><code class="language-sh">systemctl list-units 'sp-program-*'
+</code></pre>
+<p>Jeśli uruchamiasz tam program ponownie samodzielnie, użyj tej opcji. Bez niej aktualizacja MariaDB musi czekać, aż program dokończy pracę:</p>
+<pre><code class="language-sh">sudo systemctl restart --no-block --job-mode=ignore-dependencies sp-program-USER-NAME.service
+</code></pre>
+<h2 id="if-something-does-not-work">Gdy coś nie działa <a class="anchor" href="#if-something-does-not-work" aria-label="Link do: Gdy coś nie działa">#</a></h2>
+<ul>
+<li><strong>„Nie daje się uruchomić” i „z kodem wyjścia 127”:</strong> nie znaleziono polecenia. Sprawdź, czy jest dobrze zapisane.</li>
+<li><strong>„Nie daje się uruchomić”, a program wypisał nazwę pliku, którego nie ma:</strong> polecenie wykonuje się w katalogu witryny, a nie projektu. W Laravelu <code>artisan</code> jest w <code>current</code>.</li>
+<li><strong>„Nie daje się uruchomić”, z uwagą, że serwer nie może go uruchomić:</strong> witryna wyczerpała swój limit procesów albo pamięci. Program zadziała znowu, gdy będzie ich dość.</li>
+<li><strong>„sygnałem SIGKILL”:</strong> program zajął za dużo pamięci. Dzielą ją wszystkie programy, PHP, zadania crona i Redis witryny.</li>
+<li><strong>Nadal robi to, co stary kod:</strong> jeszcze nie uruchomił się ponownie. Jego strona mówi, od kiedy działa. Wykonaj <code>simple-panel site reload</code>. Jeśli to polecenie go nie wymienia, na jego stronie nie jest zaznaczone <strong>Uruchamiaj ponownie, gdy pojawi się nowy kod</strong>.</li>
+<li><strong>Nic nie robi, a panel nie pokazuje błędu:</strong> być może witryna go wstrzymała. Mówi o tym jego strona, a także <code>simple-panel program list</code> w sesji SSH.</li>
+<li><strong>Zadanie z kolejki wykonuje się dwa razy albo zostaje przerwane po minucie:</strong> to ustawienie projektu, zobacz <a href="laravel.html#jobs-that-take-long">Zadania, które trwają długo</a>.</li>
+<li><strong>Program i zadanie crona robią to samo:</strong> zakładka mówi o tym, jeśli oba obsługują kolejkę Laravela. Gdy program już działa, <a href="laravel.html#if-a-cron-job-does-the-queue-so-far">wyłącz zadanie crona i usuń je, gdy skończy</a>.</li>
+</ul>
+</main>
+<nav id="pages" aria-label="Dokumentacja">
+  <h2>Pierwsze kroki</h2>
+  <ul>
+    <li><a href="index.html">Wprowadzenie</a></li>
+    <li><a href="installation.html">Instalacja</a></li>
+    <li><a href="access.html">Logowanie i dostęp</a></li>
+    </ul>
+  <h2>Witryny</h2>
+  <ul>
+    <li><a href="sites.html">Witryny</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Bazy danych</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certyfikaty</a></li>
+    <li><a href="ssh.html">SSH i SFTP</a></li>
+    <li><a href="cron.html">Zadania crona</a></li>
+    <li><a href="programs.html" aria-current="page">Programy, które działają cały czas</a>
+      <ul>
+        <li><a href="#adding-a-program">Dodawanie programu</a></li>
+        <li><a href="#new-code">Nowy kod</a></li>
+        <li><a href="#pausing-a-program-from-the-site">Wstrzymywanie programu z witryny</a></li>
+        <li><a href="#finishing-the-work">Kończenie pracy</a></li>
+        <li><a href="#what-the-states-mean">Co oznaczają stany</a></li>
+        <li><a href="#the-output">Co wypisał program</a></li>
+        <li><a href="#changing-and-deleting">Zmienianie i usuwanie</a></li>
+        <li><a href="#if-the-panel-and-the-server-differ">Gdy panel i serwer się różnią</a></li>
+        <li><a href="#backups">Kopie zapasowe</a></li>
+        <li><a href="#on-the-server">Na serwerze</a></li>
+        <li><a href="#if-something-does-not-work">Gdy coś nie działa</a></li>
+        </ul></li>
+    <li><a href="logs.html">Logi</a></li>
+    </ul>
+  <h2>Krok po kroku</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Wdrożenia</a></li>
+    </ul>
+  <h2>Kopie zapasowe</h2>
+  <ul>
+    <li><a href="backups.html">Kopie zapasowe</a></li>
+    <li><a href="recovery.html">Odzyskiwanie</a></li>
+    </ul>
+  <h2>Serwer</h2>
+  <ul>
+    <li><a href="server.html">Serwer i aktualizacje</a></li>
+    <li><a href="notifications.html">Powiadomienia mailem</a></li>
+    <li><a href="status.html">Stan w wierszu poleceń</a></li>
+    <li><a href="firewall.html">Zapora</a></li>
+    <li><a href="own-settings.html">Własne ustawienia</a></li>
+    <li><a href="security.html">Bezpieczeństwo</a></li>
+    <li><a href="php-without-sury.html">PHP bez Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+</div></footer>
+</body>
+</html>

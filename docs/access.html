@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Signing in and access · simple-panel</title>
+<title>Signing in and access · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/access.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/access.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/access.html">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,13 +15,20 @@
 <a class="skip-link" href="#main">Skip to the content</a>
 <header>
   <div class="bar">
-    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
     <nav class="menu" id="main-menu" aria-label="Main menu" popover>
       <a href="../index.html">Home</a>
       <a href="../docs/demo/index.html">Demo</a>
       <a href="../docs/index.html" aria-current="true">Documentation</a>
     </nav>
     <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Language: </span>English</summary>
+        <ul>
+          <li><a href="../docs/pl/access.html" hreflang="pl" lang="pl">Polski</a></li>
+          
+        </ul>
+      </details>
       <a href="https://github.com/robsonek/simple-panel">Source code</a>
       <a class="bar-button" href="../docs/installation.html">Install</a>
       <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
@@ -29,11 +39,10 @@
 <p class="jump"><a href="#pages">All pages of the documentation</a></p>
 <main id="main">
 <h1 id="signing-in-and-access">Signing in and access</h1>
-<p>The panel has three locks, one behind the other: a password that the browser asks for, your own password, and a code from your authenticator app. A <a href="access.html#passkeys">passkey</a> can take the place of the last two.</p>
+<p>The panel has two locks: your own password, and a code from your authenticator app. A <a href="access.html#passkeys">passkey</a> can take the place of both. You can put a third lock in front, see <a href="access.html#a-password-in-front-of-the-panel">A password in front of the panel</a>.</p>
 <h2 id="signing-in">Signing in <a class="anchor" href="#signing-in" aria-label="Link to: Signing in">#</a></h2>
 <ol>
-<li>Open the address of the panel, such as <code>https://panel.example.com:8443/</code>.</li>
-<li>The browser asks for a user name and a password. They come from the end of the setup and are the same for everybody. The user name is <code>panel</code>.</li>
+<li>Open the address of the panel, such as <code>https://panel.example.com/</code>.</li>
 <li>Enter your login, your password and the code that the app shows now, and choose <strong>Sign in</strong>.</li>
 </ol>
 <p>A session ends after one hour in which you do nothing, and after 12 hours in any case. To end it yourself, choose your name at the top of any page, and then <strong>Sign out</strong>.</p>
@@ -63,13 +72,13 @@
 <li>Choose <strong>Add a passkey</strong> below your passkeys. Enter a name by which you know it again, such as <code>iPhone</code>, your password and a new code, and choose the button <strong>Add a passkey</strong>.</li>
 <li>Choose <strong>Create the passkey</strong>, and do what the browser asks for.</li>
 </ol>
-<p>From then on, the page for the sign-in has the button <strong>Sign in with a passkey</strong>. The browser still asks for the password in front of the panel first.</p>
+<p>From then on, the page for the sign-in has the button <strong>Sign in with a passkey</strong>. If there is a <a href="access.html#a-password-in-front-of-the-panel">password in front of the panel</a>, the browser still asks for that first.</p>
 <p>Wherever the panel asks for a code, there is also the button <strong>Confirm with a passkey</strong>. It confirms exactly what the page says, with what you have entered there, and nothing else. You have five minutes for that. If the page does not say yet what happens, that comes first, and you choose the button once more. A new password for your account needs the present one as well. Only a new passkey takes no other passkey for its confirmation, see below.</p>
 <p>Your password, the codes and the recovery codes go on working, so keep them: they are the way in if the passkey is lost.</p>
 <p>A new passkey always takes the password and a code, and never another passkey, because it is a way in that stays: nobody can add one of his own at a computer that you have left open.</p>
 <p>Passkeys need three things:</p>
 <ul>
-<li><strong>The domain of the panel.</strong> They do not work at the IP address, nor if something in front of the server passes another port on to 8443, and each one only works at the domain at which it was made. If you <a href="access.html#another-domain-or-e-mail-address">give the panel another domain</a>, sign in there with your password and a code, add new passkeys and remove the old ones.</li>
+<li><strong>The domain of the panel.</strong> They do not work at the IP address, nor at another port than 443 that something in front of the server passes on, and each one only works at the domain at which it was made. If you <a href="access.html#another-domain-or-e-mail-address">give the panel another domain</a>, sign in there with your password and a code, add new passkeys and remove the old ones.</li>
 <li><strong>A certificate that the browser trusts.</strong> If the browser warns of the certificate, wait until the panel has one from Let's Encrypt.</li>
 <li><strong>JavaScript</strong> and a recent browser.</li>
 </ul>
@@ -88,26 +97,28 @@
 <ol>
 <li>Have root run <code>sudo simple-panel user reset LOGIN</code> on the server, open the link at once and go through to the end. Only then are all passkeys of the account and all its sessions gone, and you get a new password, a new secret for the app and new recovery codes. Changing only the password leaves the passkeys.</li>
 <li>Look into the audit log on the page <strong>Server</strong> for <code>passkey.add</code>, and for <code>with the passkey</code> and its name: that is what was done with it, and from which address.</li>
-<li>Change the password in front of the panel with <code>sudo simple-panel access reset</code>.</li>
+<li>If there is a <a href="access.html#a-password-in-front-of-the-panel">password in front of the panel</a>, change it as well.</li>
 </ol>
 <p>If you bring back a backup of the panel itself, passkeys that were removed after it are there again. Look at the list then.</p>
 <h2 id="your-account">Your account <a class="anchor" href="#your-account" aria-label="Link to: Your account">#</a></h2>
 <p>The page <strong>Account</strong>, behind your name at the top, says how many recovery codes you have left and how many other sessions of yours are open, for example on another computer. It changes your password, has your passkeys and lists all accounts. Everybody in this list can do everything in the panel.</p>
 <p>To change the password, choose <strong>Change</strong> beside it. Your other sessions are signed out then, and your passkeys stay.</p>
+<p>The panel is in English, Brazilian Portuguese, French, German, Italian, Polish and Spanish: in the one that your browser asks for, and in English if it asks for none of them. Its documentation is in English and Polish, and in the other languages you get the English pages. To always have the same one with your account, choose <strong>Change</strong> beside <strong>Language</strong>. The page for the sign-in goes by the browser in any case, and messages of the server, logs of jobs and mails are always in English.</p>
 <p>A new password also ends a copy of the session that you are in. A browser that was closed without signing out counts as another session for up to an hour. If there is one that you cannot explain, somebody may have been signed in as you, who had your password and a code, or one of your passkeys. A new password ends his session but takes no passkey away, so do what <a href="access.html#a-passkey-that-you-do-not-know">A passkey that you do not know</a> says.</p>
 <p>Only root can add, reset or delete an account, on the server. Otherwise somebody who has taken over a session could give himself an account that stays.</p>
 <pre><code class="language-sh">sudo simple-panel user list
 sudo simple-panel user add LOGIN
 sudo simple-panel user delete LOGIN
 </code></pre>
-<p><code>user add</code> prints a link that works once, for 30 minutes. Give it only to the person it is for, together with the user name and password that the browser asks for first.</p>
-<p>When you delete an account, its owner still knows some things: the password in front of the panel, and passwords of databases and sites that he has seen. SSH keys that he has added stay as well. Change or delete them.</p>
+<p><code>user add</code> prints a link that works once, for 30 minutes. Give it only to the person it is for. If there is a password in front of the panel, he needs that as well.</p>
+<p>When you delete an account, its owner still knows some things: the password in front of the panel, if there is one, and passwords of databases and sites that he has seen. SSH keys that he has added stay as well. Change or delete them.</p>
 <h2 id="lost-access">Lost access <a class="anchor" href="#lost-access" aria-label="Link to: Lost access">#</a></h2>
 <p>Run these commands on the server, in an SSH session as its administrator.</p>
 <ul>
 <li>
-<p><strong>The password that the browser asks for is lost.</strong> This makes a new one, which everybody needs from then on:</p>
+<p><strong>The password in front of the panel is lost.</strong> The first command makes a new one, which everybody needs from then on. The second one has the server ask for none any more:</p>
 <pre><code class="language-sh">sudo simple-panel access reset
+sudo simple-panel access off
 </code></pre>
 </li>
 <li>
@@ -119,15 +130,24 @@ sudo simple-panel user delete LOGIN
 <p><strong>Only the phone is lost.</strong> Sign in with a recovery code. If the phone had a passkey, <a href="access.html#a-lost-device">remove it</a>. To connect another phone, run the command above, which also gives you new recovery codes.</p>
 </li>
 <li>
-<p><strong>The browser shows &quot;403 Forbidden&quot;, and asks for no password.</strong> Only some addresses can reach the panel, and yours has changed. This lets everybody in to the password again, and you can then <a href="access.html#letting-only-some-addresses-in">allow the new address</a>:</p>
+<p><strong>The domain of the panel leads nowhere any more.</strong> Open the <a href="access.html#where-the-panel-answers">address of the server</a> instead, such as <code>https://192.0.2.7/</code>. A passkey does not work there, your password with a code does.</p>
+</li>
+<li>
+<p><strong>The browser shows &quot;403 Forbidden&quot;.</strong> Only some addresses can reach the panel, and yours has changed. This lets everybody reach the sign-in again, and you can then <a href="access.html#letting-only-some-addresses-in">allow the new address</a>:</p>
 <pre><code class="language-sh">sudo simple-panel access allow --any
 </code></pre>
 </li>
 <li>
-<p><strong>The panel does not answer after wrong passwords.</strong> After five wrong ones within ten minutes, it cannot be reached from your address for an hour. After five failed logins over SSH, neither SSH nor the panel can be. Wait, or log in over SSH from another network, for example over your phone. The first command lists the blocked addresses, and the second one ends that for yours:</p>
+<p><strong>The panel wants you to wait after wrong passwords.</strong> After five wrong ones, nobody can sign in with a password for 15 minutes, neither from your address nor from anywhere to your account. A browser with which you have signed in during the last 90 days and since your last new password has five attempts of its own, and a <a href="access.html#passkeys">passkey</a> goes on working.</p>
+</li>
+<li>
+<p><strong>SSH does not answer after wrong passwords.</strong> After five failed logins within ten minutes, it cannot be reached from your address for an hour. The websites and the panel can. Wait, or log in over SSH from another network, for example over your phone. The first command lists the blocked addresses, and the second one ends that for yours:</p>
 <pre><code class="language-sh">sudo fail2ban-client banned
 sudo fail2ban-client unban ADDRESS
 </code></pre>
+</li>
+<li>
+<p><strong>The panel says that too many attempts have failed, but you have made none.</strong> Somebody else guesses passwords for your login, and nobody can sign in to it with a password for 15 minutes, which he can repeat. That does not count for a browser with which you have signed in during the last 90 days and since your last new password, and not for a <a href="access.html#passkeys">passkey</a>. If you have neither, for example on a new device, run <code>sudo simple-panel user reset LOGIN</code> on the server: the browser in which you open that link is known at once. A <a href="access.html#a-password-in-front-of-the-panel">password in front of the panel</a> ends it for good, or another one if he knows the present one, and so does <a href="access.html#letting-only-some-addresses-in">letting only some addresses in</a>.</p>
 </li>
 <li>
 <p><strong>SSH does not let you in, because the key is lost.</strong> See <a href="access.html#a-lost-key">A lost key</a>.</p>
@@ -141,8 +161,8 @@ sudo fail2ban-client unban ADDRESS
 <p>Use <code>&gt;&gt;</code> and not <code>&gt;</code>, which would remove the first key. Try the new key in another terminal before you close this one.</p>
 <p>To take a key away, delete its line with <code>nano ~/.ssh/authorized_keys</code>.</p>
 <h3 id="another-emergency-password">Another emergency password <a class="anchor" href="#another-emergency-password" aria-label="Link to: Another emergency password">#</a></h3>
-<p>It only counts at the console of your provider, once SSH accepts no passwords. As long as you can log in, this sets a new one, for the user <code>admin</code>:</p>
-<pre><code class="language-sh">sudo passwd admin
+<p>It only counts at the console of your provider, once SSH accepts no passwords. As long as you can log in, this sets a new one for you:</p>
+<pre><code class="language-sh">sudo passwd &quot;$USER&quot;
 </code></pre>
 <h3 id="a-lost-key">A lost key <a class="anchor" href="#a-lost-key" aria-label="Link to: A lost key">#</a></h3>
 <ol>
@@ -150,7 +170,7 @@ sudo fail2ban-client unban ADDRESS
 <p>On your computer, make a new pair of keys with <code>ssh-keygen -t ed25519</code>.</p>
 </li>
 <li>
-<p>Open the console of the server at your provider, and log in as the administrator with the emergency password. If you do not have it, use what your provider offers to set a password for root or to start a rescue system. As root, <code>passwd admin</code> then sets a new one for the administrator.</p>
+<p>Open the console of the server at your provider, and log in as the administrator with the emergency password. If you do not have it, use what your provider offers to set a password for root or to start a rescue system. As root, <code>passwd NAME</code> then sets a new one for the administrator, whose name goes in the place of <code>NAME</code>.</p>
 </li>
 <li>
 <p>If the console can paste, add the new public key as above, and go on with step 5.</p>
@@ -165,20 +185,46 @@ sudo fail2ban-client unban ADDRESS
 <p>Log in over SSH with the new key. Then delete the line of the lost one from <code>~/.ssh/authorized_keys</code>, so that nobody who finds it can use it, and delete it on the tab <strong>SSH</strong> of your sites as well.</p>
 </li>
 </ol>
+<h2 id="a-password-in-front-of-the-panel">A password in front of the panel <a class="anchor" href="#a-password-in-front-of-the-panel" aria-label="Link to: A password in front of the panel">#</a></h2>
+<p>A new server shows the sign-in to everybody who can reach the panel. You can have nginx ask for a user name and a password before that. Then nobody sees anything of the panel without them, and a mistake in the sign-in itself could only be used by somebody who knows them. They are the same for all accounts.</p>
+<ol>
+<li>Open the page <strong>Server</strong>, and choose <strong>Change</strong> beside <strong>Password in front of the panel</strong>.</li>
+<li>Enter a user name, a password of at least 12 characters and a code, and choose <strong>Ask for a password</strong>. Save both in your password manager: the password cannot be shown later.</li>
+<li>The browser asks for them within seconds. Reload the pages of the panel that are open elsewhere, or they go on sending what they had.</li>
+</ol>
+<p>To change them, do the same again. If you leave <strong>New password</strong> empty, the present one stays. To take the password away, choose <strong>Remove the password</strong> there. The list of <a href="access.html#addresses-that-are-not-asked-for-it">addresses that are not asked for it</a> goes with it. On the server, <code>sudo simple-panel access reset</code> makes a new password for the user name <code>panel</code>, also if there was none, and <code>sudo simple-panel access off</code> takes it away.</p>
+<p>If somebody has changed the file of nginx for the panel by hand, the panel changes nothing here and says so. The two commands write that file again, and name it.</p>
+<h3 id="addresses-that-are-not-asked-for-it">Addresses that are not asked for it <a class="anchor" href="#addresses-that-are-not-asked-for-it" aria-label="Link to: Addresses that are not asked for it">#</a></h3>
+<p>If you often come from the same addresses, for example at home and in the office, enter them under <strong>These addresses are not asked for it</strong>, in the same form. From there you get straight to the sign-in of the panel, and everybody else is asked for the password in front of it first. Your own password and the code are asked for everywhere.</p>
+<ul>
+<li>You can enter several addresses and ranges, such as <code>192.0.2.7</code>, <code>198.51.100.0/24</code> or <code>2001:db8:1:2::/64</code>. The form says which one you are using. For IPv6 that is the range of your connection, because the rest of the address changes.</li>
+<li>Whoever shares an address with you is not asked either. Do not enter those of public networks.</li>
+<li>If you add an address later, the form says so before it takes your code.</li>
+</ul>
+<p>This list has nothing to do with <code>sudo simple-panel access allow</code>, which lets only some addresses reach the panel at all.</p>
+<p>If the name of the panel is at Cloudflare, leave its proxy off (&quot;DNS only&quot;): the panel only sees the addresses of Cloudflare behind it, so neither works, and the wrong passwords of strangers can block you.</p>
+<p>If you always come from the same addresses, let only those in, as the next part says. That keeps strangers out better than another password, and you can have both.</p>
 <h2 id="letting-only-some-addresses-in">Letting only some addresses in <a class="anchor" href="#letting-only-some-addresses-in" aria-label="Link to: Letting only some addresses in">#</a></h2>
 <p>If you always come from the same addresses, nobody else has to reach the panel. Give all of them in one command, because it replaces the list from before:</p>
 <pre><code class="language-sh">sudo simple-panel access allow 192.0.2.7 2001:db8::/32
 </code></pre>
-<p>Everybody else gets an error, before any password is asked for. This lets everybody in again:</p>
+<p>Everybody else gets an error, before anything is asked for. This lets everybody in again:</p>
 <pre><code class="language-sh">sudo simple-panel access allow --any
 </code></pre>
+<h2 id="where-the-panel-answers">Where the panel answers <a class="anchor" href="#where-the-panel-answers" aria-label="Link to: Where the panel answers">#</a></h2>
+<p>The panel has port 443, like the websites. It answers in two places:</p>
+<ul>
+<li><strong>At its domain,</strong> such as <code>https://panel.example.com/</code>. No site can have this name.</li>
+<li><strong>At the address of the server,</strong> such as <code>https://192.0.2.7/</code>. So you still get in when something is wrong with the DNS. The browser warns there, because the certificate is not for the address.</li>
+</ul>
+<p>It does not answer the server itself, neither a site on it nor a tunnel over SSH. So somebody who has broken into a site cannot try the sign-in from inside, not even if <a href="access.html#letting-only-some-addresses-in">only some addresses</a> can reach the panel. That does not hold if the <a href="security.html#what-remains">public address of the server is at your provider</a>: do not let that address in then.</p>
 <h2 id="another-domain-or-e-mail-address">Another domain or e-mail address <a class="anchor" href="#another-domain-or-e-mail-address" aria-label="Link to: Another domain or e-mail address">#</a></h2>
 <pre><code class="language-sh">sudo simple-panel domain panel.example.com
 sudo simple-panel email you@example.com
 </code></pre>
-<p>The first one gives the panel another domain. If it leads to this server, the panel gets a certificate from Let's Encrypt for it. The panel also goes on answering at the IP address. <a href="access.html#passkeys">Passkeys</a> that were made at another domain do not work at the new one. The second one changes the address to which Let's Encrypt can write, which is possible on the page <strong>Server</strong> as well.</p>
+<p>The first one gives the panel another domain. If it leads to this server, the panel gets a certificate from Let's Encrypt for it. The panel also goes on answering at the <a href="access.html#where-the-panel-answers">address of the server</a>. <a href="access.html#passkeys">Passkeys</a> that were made at another domain do not work at the new one. The second one changes the address to which Let's Encrypt can write, which is possible on the page <strong>Server</strong> as well.</p>
 <h2 id="commands-on-the-server">Commands on the server <a class="anchor" href="#commands-on-the-server" aria-label="Link to: Commands on the server">#</a></h2>
-<p>Most things happen in the browser. New accounts, the password in front of the panel, SSH of the server itself, the mails about problems, and where backups are and how long they are kept are only in the hands of root:</p>
+<p>Most things happen in the browser. New accounts, which addresses can reach the panel, SSH of the server itself, the mails about problems, and where backups are and how long they are kept are only in the hands of root:</p>
 <div class="table-box">
 <table class="table">
 <thead>
@@ -198,7 +244,7 @@ sudo simple-panel email you@example.com
 </tr>
 <tr>
 <td><code>sudo simple-panel ssh confirm</code></td>
-<td>turns off SSH logins with a password and as root</td>
+<td>turns off SSH logins with a password, and as root unless root is the administrator</td>
 </tr>
 <tr>
 <td><code>sudo simple-panel domain NAME</code></td>
@@ -210,7 +256,7 @@ sudo simple-panel email you@example.com
 </tr>
 <tr>
 <td><code>sudo simple-panel access reset</code></td>
-<td>makes a new password for the door in front of the panel</td>
+<td>makes a new <a href="access.html#a-password-in-front-of-the-panel">password in front of the panel</a>, also if there was none; <code>access off</code> takes it away</td>
 </tr>
 <tr>
 <td><code>sudo simple-panel access allow ADDRESS</code></td>
@@ -305,7 +351,9 @@ sudo simple-panel telemetry block
         <li><a href="#your-account">Your account</a></li>
         <li><a href="#lost-access">Lost access</a></li>
         <li><a href="#the-keys-of-the-administrator">The keys of the administrator</a></li>
+        <li><a href="#a-password-in-front-of-the-panel">A password in front of the panel</a></li>
         <li><a href="#letting-only-some-addresses-in">Letting only some addresses in</a></li>
+        <li><a href="#where-the-panel-answers">Where the panel answers</a></li>
         <li><a href="#another-domain-or-e-mail-address">Another domain or e-mail address</a></li>
         <li><a href="#commands-on-the-server">Commands on the server</a></li>
         <li><a href="#what-php-reports">What PHP reports</a></li>
@@ -347,7 +395,7 @@ sudo simple-panel telemetry block
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.6.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

@@ -42,16 +42,29 @@ h2 {
 	color: var(--tblr-body-color);
 }
 
+/* In a page that is written from right to left, commands and paths go from left to right. */
+[dir="rtl"] :is(code, pre) {
+	direction: ltr;
+	unicode-bidi: isolate;
+}
+
 /* Layout */
 
 body {
+	display: flex;
+	flex-direction: column;
 	min-height: 100vh;
+	min-height: 100dvh;
+}
+
+main {
+	flex: 1 0 auto;
 }
 
 .skip-link {
 	position: absolute;
 	top: 0.5rem;
-	left: 0.5rem;
+	inset-inline-start: 0.5rem;
 	z-index: 10;
 	padding: 0.5rem 0.75rem;
 	background: var(--tblr-bg-surface);
@@ -112,12 +125,12 @@ body {
 	display: flex;
 	align-items: center;
 	gap: 0.75rem;
-	margin-left: auto;
+	margin-inline-start: auto;
 	min-width: 0;
 }
 
 .header-help {
-	margin-right: 0.25rem;
+	margin-inline-end: 0.25rem;
 	color: var(--tblr-secondary);
 }
 
@@ -159,7 +172,7 @@ body {
 	position: absolute;
 	z-index: 1000;
 	top: calc(100% + 0.5rem);
-	right: 0;
+	inset-inline-end: 0;
 	min-width: 10rem;
 	padding: 0.25rem 0;
 	border: 1px solid var(--tblr-border-color);
@@ -176,7 +189,7 @@ body {
 	border: 0;
 	background: none;
 	color: var(--tblr-body-color);
-	text-align: left;
+	text-align: start;
 	text-decoration: none;
 }
 
@@ -215,8 +228,7 @@ body {
 
 	[data-script] .menu-button {
 		display: inline-flex;
-		padding-right: 0.625rem;
-		padding-left: 0.625rem;
+		padding-inline: 0.625rem;
 	}
 
 	.main-menu {
@@ -250,6 +262,47 @@ body {
 
 .content-narrow {
 	padding-top: 3rem;
+}
+
+/* The end of the page. */
+.site-footer {
+	border-top: 1px solid var(--tblr-border-color);
+	background: var(--tblr-bg-surface);
+	color: var(--tblr-secondary);
+	font-size: 0.8125rem;
+
+	> div {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem 1.25rem;
+		padding-block: 0.5rem;
+	}
+
+	a {
+		color: inherit;
+	}
+
+	a:hover {
+		color: var(--tblr-body-color);
+	}
+
+	/* The version. */
+	span:last-child:not(.visually-hidden) {
+		margin-inline-start: auto;
+	}
+}
+
+/* Where there is room for it, it stays in view, but for paper, where it would cover lines. What has the focus, or is the target of a link, comes to stand above it. */
+@media screen and (min-width: 768px) and (min-height: 30rem) {
+	html {
+		scroll-padding-bottom: 3.5rem;
+	}
+
+	.site-footer {
+		position: sticky;
+		z-index: 5;
+		bottom: 0;
+	}
 }
 
 /* On a wide screen the heading of a section stands on the left, and what
@@ -418,6 +471,87 @@ p.question,
 	color: var(--tblr-body-color);
 }
 
+.tabs > details {
+	display: none;
+}
+
+/* On a phone, a list in two columns that is folded. */
+@media (max-width: 767.98px) {
+	.tabs {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		border: 1px solid var(--tblr-border-color);
+		border-radius: var(--tblr-border-radius);
+		background: var(--tblr-bg-surface);
+	}
+
+	.tabs > details {
+		display: block;
+		grid-column: 1 / -1;
+	}
+
+	.tabs > details[open] {
+		margin-bottom: 0.375rem;
+		border-bottom: 1px solid var(--tblr-border-color);
+	}
+
+	.tabs > details:not([open]) ~ a {
+		display: none;
+	}
+
+	.tabs summary {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		padding: 0.75rem 0.875rem;
+		font-weight: 600;
+		list-style: none;
+	}
+
+	.tabs summary::-webkit-details-marker {
+		display: none;
+	}
+
+	.tabs summary::after {
+		content: "";
+		width: 0.5rem;
+		height: 0.5rem;
+		margin: -0.25rem 0.25rem 0;
+		margin-inline-start: auto;
+		border: solid currentcolor;
+		border-width: 0 2px 2px 0;
+		transform: rotate(45deg);
+	}
+
+	.tabs > details[open] > summary::after {
+		margin-top: 0.25rem;
+		transform: rotate(225deg);
+	}
+
+	.tabs .quiet {
+		font-weight: 400;
+	}
+
+	.tabs a {
+		margin: 0 0.375rem;
+		padding: 0.75rem 0.5rem;
+		border: 0;
+		border-radius: var(--tblr-border-radius);
+		color: var(--tblr-body-color);
+		overflow-wrap: anywhere;
+	}
+
+	.tabs a:last-child {
+		margin-bottom: 0.375rem;
+	}
+
+	.tabs a[aria-current] {
+		background: var(--tblr-primary-lt);
+		color: var(--tblr-link-color);
+		font-weight: 600;
+	}
+}
+
 .alert .message {
 	margin: 0 0 1rem;
 }
@@ -462,7 +596,7 @@ p.question,
 
 .drift {
 	margin: 0.5rem 0 0;
-	padding-left: 1.25rem;
+	padding-inline-start: 1.25rem;
 	overflow-wrap: anywhere;
 }
 
@@ -650,6 +784,13 @@ p.question,
 	}
 }
 
+/* The title of a job is a sentence. Its state, time and account need one line. */
+@media (min-width: 768px) {
+	.job-rows .row-line {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 22rem);
+	}
+}
+
 /* What is good to know and asks for nothing. */
 .quiet {
 	color: var(--tblr-secondary);
@@ -763,8 +904,7 @@ p.question,
 }
 
 .card-body > .entries > li {
-	padding-right: 0;
-	padding-left: 0;
+	padding-inline: 0;
 }
 
 /* Right below the heading of its card there is nothing to separate. */
@@ -831,12 +971,20 @@ p.question,
 /* Outcomes in words can take two lines. */
 .entries .status,
 .row-line .status,
+.list-state .status,
 .cron-result .status {
 	height: auto;
 	padding-top: 0.125rem;
 	padding-bottom: 0.125rem;
 	line-height: 1.4;
 	white-space: normal;
+}
+
+/* A table takes the width of a label from its longest word, although there is room beside it. */
+@media (min-width: 992px) {
+	.list-state .status {
+		white-space: nowrap;
+	}
 }
 
 /* As long as it is: a box that scrolls would jump to its top at every refresh. */
@@ -1145,6 +1293,26 @@ p.question,
 	overflow-x: auto;
 }
 
+/* It stays in view, and a link to a heading leads to the place below it. */
+.docs-behind {
+	position: sticky;
+	z-index: 1;
+	top: 0;
+	padding-block: 0.5rem;
+	background: color-mix(in srgb, var(--tblr-warning) 12%, var(--tblr-bg-surface));
+
+	/* Enough for a line more than English has, which other languages need. */
+	~ article [id] {
+		scroll-margin-top: 6rem;
+	}
+}
+
+@media (max-width: 575.98px) {
+	.docs-behind ~ article [id] {
+		scroll-margin-top: 10rem;
+	}
+}
+
 .docs-pages {
 	margin-top: 1rem;
 
@@ -1161,7 +1329,7 @@ p.question,
 	}
 
 	ul ul {
-		margin-left: 0.75rem;
+		margin-inline-start: 0.75rem;
 		font-size: 0.8125rem;
 	}
 
@@ -1193,7 +1361,7 @@ p.question,
 		display: none;
 	}
 
-	.docs > article {
+	.docs > .docs-page {
 		grid-column: 2;
 	}
 

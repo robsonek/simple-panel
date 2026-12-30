@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Bazy danych · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/databases.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/databases.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/databases.html">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../../index.html"><img src="../../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
+    <nav class="menu" id="main-menu" aria-label="Menu główne" popover>
+      <a href="../../index.html">Strona główna</a>
+      <a href="../../docs/pl/demo/index.html">Demo</a>
+      <a href="../../docs/pl/index.html" aria-current="true">Dokumentacja</a>
+    </nav>
+    <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Język: </span>Polski</summary>
+        <ul>
+          <li><a href="../../docs/databases.html" hreflang="en" lang="en">English</a></li>
+          
+        </ul>
+      </details>
+      <a href="https://github.com/robsonek/simple-panel">Kod źródłowy</a>
+      <a class="bar-button" href="../../docs/pl/installation.html">Zainstaluj</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">Wszystkie strony dokumentacji</a></p>
+<main id="main">
+<p class="about"><a href="../../docs/databases.html">Przeczytaj tę stronę po angielsku</a></p>
+<h1 id="databases">Bazy danych</h1>
+<p>Bazy danych to MariaDB. Każda należy do witryny i ma własnego użytkownika. Kopie zapasowe, przywracanie i usuwanie obejmują ją razem z witryną.</p>
+<h2 id="creating-a-database">Tworzenie bazy danych <a class="anchor" href="#creating-a-database" aria-label="Link do: Tworzenie bazy danych">#</a></h2>
+<ol>
+<li>Otwórz witrynę i przejdź do zakładki <strong>Bazy danych</strong>.</li>
+<li>Rozwiń <strong>Dodaj bazę danych</strong>, jeśli jest zwinięte, wpisz nazwę i użytkownika i wybierz <strong>Utwórz</strong>. Dozwolone są małe litery, cyfry i <code>_</code>, a na początku musi być litera.</li>
+<li>Od razu skopiuj hasło. Panel go nie przechowuje i pokazuje je tylko na tej stronie.</li>
+</ol>
+<p>Twoja aplikacja potrzebuje tych danych:</p>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>Ustawienie</th>
+<th>Wartość</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Host</td>
+<td><code>localhost</code></td>
+</tr>
+<tr>
+<td>Port</td>
+<td><code>3306</code></td>
+</tr>
+<tr>
+<td>Gniazdo (socket), tylko jeśli aplikacja o nie pyta</td>
+<td><code>/run/mysqld/mysqld.sock</code></td>
+</tr>
+<tr>
+<td>Baza danych, użytkownik i hasło</td>
+<td>takie, jak pokazała strona</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Zakładka <strong>Bazy danych</strong> pokazuje host, port i gniazdo pod listą. Nazwa i użytkownik są w wierszu bazy danych.</p>
+<p>Użytkownik może w tej bazie wszystko, a poza nią nic. Witryna może mieć 20 baz danych.</p>
+<h2 id="a-lost-password">Utracone hasło <a class="anchor" href="#a-lost-password" aria-label="Link do: Utracone hasło">#</a></h2>
+<p>Wybierz <strong>Nowe hasło</strong> obok bazy danych. Programy ze starym hasłem od razu tracą połączenie, więc zaraz potem wpisz nowe w ich konfiguracji.</p>
+<h2 id="copying-data">Kopiowanie danych <a class="anchor" href="#copying-data" aria-label="Link do: Kopiowanie danych">#</a></h2>
+<p>Zaloguj się poleceniem z zakładki <strong>SSH</strong> tej witryny. W poleceniach poniżej wpisz użytkownika bazy danych zamiast <code>USER</code>, a jej nazwę zamiast <code>DATABASE</code>. To polecenie zapisuje bazę danych do pliku:</p>
+<pre><code class="language-sh">mariadb-dump --single-transaction --routines --events -u USER -p DATABASE &gt; dump.sql
+</code></pre>
+<p>A to wczytuje taki plik, na przykład z witryny, którą tu przenosisz:</p>
+<pre><code class="language-sh">mariadb -u USER -p DATABASE &lt; dump.sql
+</code></pre>
+<p>Oba polecenia pytają o hasło bazy danych. Plik skopiuj przez SFTP, a potem go usuń. Nigdy nie umieszczaj go w katalogu publicznym.</p>
+<h2 id="using-a-database-program-on-your-computer">Program do baz danych na Twoim komputerze <a class="anchor" href="#using-a-database-program-on-your-computer" aria-label="Link do: Program do baz danych na Twoim komputerze">#</a></h2>
+<p>MariaDB przyjmuje połączenia tylko z samego serwera. Program na Twoim komputerze łączy się z nią przez SSH:</p>
+<ol>
+<li>Dodaj swój klucz na zakładce <strong>SSH</strong> tej witryny, jeśli jeszcze go tam nie ma.</li>
+<li>Na zakładce <strong>Bazy danych</strong> rozwiń <strong>Program do baz danych</strong> w części <strong>Z Twojego komputera</strong> i skopiuj polecenie. Wykonaj je na swoim komputerze i nie przerywaj go.</li>
+<li>Połącz program z <code>127.0.0.1</code>, port <code>3307</code>, używając użytkownika i hasła bazy danych.</li>
+</ol>
+<h2 id="other-databases">Inne bazy danych <a class="anchor" href="#other-databases" aria-label="Link do: Inne bazy danych">#</a></h2>
+<p>Panel zarządza tylko MariaDB. Aplikacja może jednak używać innej bazy danych, na przykład PostgreSQL, który instalujesz na tym serwerze, albo bazy na osobnym serwerze. Nowa witryna na początku nie może się z nią połączyć i dostaje „Connection refused”, zobacz <a href="sites.html#what-a-site-reaches">Z czym łączy się witryna</a>. Przy PostgreSQL pojawia się wtedy pytanie „Is the server running on that host and accepting TCP/IP connections?”, chociaż serwer bazy działa. Zezwól na to połączenie na zakładce <strong>Sieć</strong> tej witryny:</p>
+<ul>
+<li><strong>Na tym serwerze:</strong> port tej bazy, na przykład 5432.</li>
+<li><strong>W kontenerze na tym serwerze:</strong> port, który publikuje kontener, a w aplikacji <code>127.0.0.1</code> jako host. Publiczny adres serwera do tego nie działa.</li>
+<li><strong>Na innym serwerze w sieci prywatnej:</strong> jego adres i port. Adresy Tailscale, z <code>100.64.0.0/10</code>, też liczą się jako sieć prywatna.</li>
+</ul>
+<p>Baza danych w internecie niczego nie wymaga.</p>
+<p>Jeśli włączysz silnik MariaDB, który łączy się z innymi serwerami, taki jak FEDERATED, CONNECT albo SPIDER, każda witryna z bazą danych może przez niego połączyć się ze wszystkim, z czym łączy się MariaDB, także gdy jej sieć jest zamknięta. Te silniki są wyłączone, dopóki ich nie włączysz.</p>
+<h2 id="deleting-a-database">Usuwanie bazy danych <a class="anchor" href="#deleting-a-database" aria-label="Link do: Usuwanie bazy danych">#</a></h2>
+<p>Rozwiń <strong>Usuń bazę danych</strong> pod listą, wybierz bazę, wpisz jej nazwę i wybierz <strong>Dalej</strong>. Następna strona mówi, co przepadnie, i prosi o kod. To usuwa bazę danych ze wszystkimi danymi i jej użytkownika. Wszystko, co nadal jej używa, pokazuje od tej pory błędy, więc najpierw usuń ją z konfiguracji aplikacji. To, co było w niej przy ostatniej kopii zapasowej witryny, można <a href="backups.html#restoring-a-site">przywrócić</a>, dopóki ta kopia jest przechowywana.</p>
+<h2 id="if-a-database-does-not-work">Gdy baza danych nie działa <a class="anchor" href="#if-a-database-does-not-work" aria-label="Link do: Gdy baza danych nie działa">#</a></h2>
+<ul>
+<li><strong>„Access denied”:</strong> użytkownik, hasło albo nazwa w konfiguracji aplikacji są błędne.</li>
+<li><strong>„Too many connections”:</strong> zakładka mówi, ile połączeń może mieć naraz każdy użytkownik. Bazy danych witryny dzielą się tym, co może mieć jedna witryna, więc przy wielu bazach jest to mniej. PHP potrzebuje zwykle po jednym połączeniu na każde jednoczesne żądanie.</li>
+<li><strong>MariaDB nie odpowiada:</strong> strona <strong>Serwer</strong> mówi, czy MariaDB działa, i pozwala ją uruchomić. Jeśli działa, może być tylko zajęta: załaduj zakładkę ponownie po minucie.</li>
+<li><strong>Baza danych jest oznaczona „Niekompletna”:</strong> jej tworzenie zostało przerwane albo panel nie mógł zapisać, że się skończyło. <strong>Nowe hasło</strong> je dokończy.</li>
+<li><strong>Baza danych jest oznaczona „Nieusunięta”:</strong> jej ostatnie usuwanie się nie udało albo zostało przerwane. Jej użytkownika może już nie być, a wtedy programy dostają „Access denied”. Usuń ją ponownie albo ją zachowaj: <strong>Nowe hasło</strong> przywraca użytkownika.</li>
+<li><strong>Baza danych jest oznaczona „Brak”:</strong> MariaDB już jej nie ma, na przykład dlatego, że usunęła ją witryna. Jej dane wracają z kopii zapasowej. <strong>Nowe hasło</strong> utworzy ją od nowa, ale pustą.</li>
+</ul>
+</main>
+<nav id="pages" aria-label="Dokumentacja">
+  <h2>Pierwsze kroki</h2>
+  <ul>
+    <li><a href="index.html">Wprowadzenie</a></li>
+    <li><a href="installation.html">Instalacja</a></li>
+    <li><a href="access.html">Logowanie i dostęp</a></li>
+    </ul>
+  <h2>Witryny</h2>
+  <ul>
+    <li><a href="sites.html">Witryny</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html" aria-current="page">Bazy danych</a>
+      <ul>
+        <li><a href="#creating-a-database">Tworzenie bazy danych</a></li>
+        <li><a href="#a-lost-password">Utracone hasło</a></li>
+        <li><a href="#copying-data">Kopiowanie danych</a></li>
+        <li><a href="#using-a-database-program-on-your-computer">Program do baz danych na Twoim komputerze</a></li>
+        <li><a href="#other-databases">Inne bazy danych</a></li>
+        <li><a href="#deleting-a-database">Usuwanie bazy danych</a></li>
+        <li><a href="#if-a-database-does-not-work">Gdy baza danych nie działa</a></li>
+        </ul></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certyfikaty</a></li>
+    <li><a href="ssh.html">SSH i SFTP</a></li>
+    <li><a href="cron.html">Zadania crona</a></li>
+    <li><a href="programs.html">Programy, które działają cały czas</a></li>
+    <li><a href="logs.html">Logi</a></li>
+    </ul>
+  <h2>Krok po kroku</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Wdrożenia</a></li>
+    </ul>
+  <h2>Kopie zapasowe</h2>
+  <ul>
+    <li><a href="backups.html">Kopie zapasowe</a></li>
+    <li><a href="recovery.html">Odzyskiwanie</a></li>
+    </ul>
+  <h2>Serwer</h2>
+  <ul>
+    <li><a href="server.html">Serwer i aktualizacje</a></li>
+    <li><a href="notifications.html">Powiadomienia mailem</a></li>
+    <li><a href="status.html">Stan w wierszu poleceń</a></li>
+    <li><a href="firewall.html">Zapora</a></li>
+    <li><a href="own-settings.html">Własne ustawienia</a></li>
+    <li><a href="security.html">Bezpieczeństwo</a></li>
+    <li><a href="php-without-sury.html">PHP bez Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+</div></footer>
+</body>
+</html>

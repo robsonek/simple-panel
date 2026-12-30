@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Zapora · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/firewall.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/firewall.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/firewall.html">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../../index.html"><img src="../../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
+    <nav class="menu" id="main-menu" aria-label="Menu główne" popover>
+      <a href="../../index.html">Strona główna</a>
+      <a href="../../docs/pl/demo/index.html">Demo</a>
+      <a href="../../docs/pl/index.html" aria-current="true">Dokumentacja</a>
+    </nav>
+    <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Język: </span>Polski</summary>
+        <ul>
+          <li><a href="../../docs/firewall.html" hreflang="en" lang="en">English</a></li>
+          
+        </ul>
+      </details>
+      <a href="https://github.com/robsonek/simple-panel">Kod źródłowy</a>
+      <a class="bar-button" href="../../docs/pl/installation.html">Zainstaluj</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">Wszystkie strony dokumentacji</a></p>
+<main id="main">
+<p class="about"><a href="../../docs/firewall.html">Przeczytaj tę stronę po angielsku</a></p>
+<h1 id="firewall">Zapora</h1>
+<p>Zapora wpuszcza tylko to, czego potrzebuje serwer. Dla witryn nie musisz niczego zmieniać.</p>
+<p><strong>Stan</strong> na stronie <strong>Zapora</strong> mówi, czy jest włączona. Jeśli jest tam napisane, że wpuszcza tylko to, co jest poniżej, żadna reguła <code>ufw</code> dla tego serwera nie otwiera niczego więcej. W przeciwnym razie wymienia to, co trzeba sprawdzić.</p>
+<h2 id="ports-that-are-open">Porty, które są otwarte <a class="anchor" href="#ports-that-are-open" aria-label="Link do: Porty, które są otwarte">#</a></h2>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>Port</th>
+<th>Do czego</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>22/tcp albo ten, który został ustawiony dla SSH</td>
+<td>SSH i SFTP</td>
+</tr>
+<tr>
+<td>80/tcp i 443/tcp</td>
+<td>witryny, a na 443 także panel</td>
+</tr>
+<tr>
+<td>443/udp</td>
+<td>witryny przez HTTP/3</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Są w części <strong>Porty serwera</strong> i panel nie może ich zamknąć. Jeśli któryś z nich nie jest <strong>Otwarty</strong>, wiersz pod nim mówi dlaczego i co z tym zrobić.</p>
+<h2 id="opening-a-port">Otwieranie portu <a class="anchor" href="#opening-a-port" aria-label="Link do: Otwieranie portu">#</a></h2>
+<p>Potrzebujesz tego tylko dla własnego programu, z którym inni mają łączyć się bezpośrednio. Program za <a href="sites.html#a-reverse-proxy">odwrotnym proxy</a> nie potrzebuje portu, podobnie jak baza danych, z którą <a href="databases.html#using-a-database-program-on-your-computer">łączysz się przez SSH</a>.</p>
+<ol>
+<li>Wybierz <strong>Otwórz port</strong> na stronie <strong>Zapora</strong> i wpisz port oraz protokół. Większość programów używa TCP.</li>
+<li>Jeśli nie każdy ma móc się łączyć, wpisz w polu <strong>Tylko dla (opcjonalnie)</strong> adres albo zakres adresów, na przykład <code>192.0.2.7</code>. Jeśli to pole jest puste, połączyć może się każdy w internecie.</li>
+<li>W polu <strong>Notatka (opcjonalnie)</strong> wpisz, do czego jest ten port.</li>
+<li>Wybierz <strong>Dalej</strong> i potwierdź to kodem.</li>
+</ol>
+<p>Lista mówi potem przy każdym porcie, kto ma dostęp i co tam nasłuchuje. Zielone <strong>Otwarty</strong> oznacza, że jest tak, jak ma być. Pomarańczowy kolor oznacza, że coś jest inaczej, na przykład inna reguła <code>ufw</code> zamyka port albo wpuszcza też innych. Czerwony oznacza, że dostęp ma więcej osób, niż wynika z Twojej reguły, bo zapora wpuszcza wszystko, czego nie dotyczy żadna reguła.</p>
+<p>Obcy znajdują otwarte porty w ciągu kilku minut. Jeśli połączyć może się każdy, program, który tam działa, musi sam dbać o to, aby nie wpuszczać obcych.</p>
+<p><strong>Usuń</strong> obok portu znów go zamyka. Wcześniej panel mówi, co tam nasłuchuje i kto nadal ma dostęp z powodu innej reguły. O kod pyta tylko wtedy, gdy ta sama zmiana otwiera coś innego albo znosi ograniczenie, zobacz <a href="firewall.html#a-code-when-something-opens">niżej</a>. Kto jest już połączony, może działać dalej do końca tego połączenia.</p>
+<p>Jeśli masz dostęp do serwera tylko przez port otwarty przez Ciebie, na przykład port VPN, nie zamykaj go: odetnie Ci to dostęp.</p>
+<h2 id="if-a-port-cannot-be-reached">Gdy z portem nie można się połączyć <a class="anchor" href="#if-a-port-cannot-be-reached" aria-label="Link do: Gdy z portem nie można się połączyć">#</a></h2>
+<ul>
+<li><strong>Nic na nim nie nasłuchuje.</strong> Strona <strong>Zapora</strong> mówi to przy tym porcie. Najpierw uruchom program. Musi nasłuchiwać na adresie serwera, a nie tylko na <code>127.0.0.1</code>.</li>
+<li><strong>Twój dostawca też ma zaporę.</strong> Otwórz port także w niej.</li>
+<li><strong>Zamyka go inna reguła.</strong> Strona ją wymienia.</li>
+<li><strong>Twój adres jest zablokowany.</strong> Po błędnych hasłach do SSH z Twojego adresu przez godzinę nie można połączyć się przez SSH. Zobacz <a href="access.html#lost-access">Utracony dostęp</a>.</li>
+</ul>
+<p>Jeśli strona mówi, że serwer nie ma wszystkich Twoich portów albo że ostatnia zmiana się nie udała, wybierz <strong>Zastosuj ponownie reguły</strong>. Najpierw zobaczysz, co to otwiera i zamyka.</p>
+<h2 id="a-code-when-something-opens">Kod, gdy coś się otwiera <a class="anchor" href="#a-code-when-something-opens" aria-label="Link do: Kod, gdy coś się otwiera">#</a></h2>
+<p>Każda zmiana wprowadza na serwer całą listę. Dlatego zamknięcie portu albo <strong>Zastosuj ponownie reguły</strong> może przywrócić inną regułę, którą ktoś usunął, zmienił albo ograniczył tam przez <code>ufw</code>. Pytanie ją wymienia, a panel prosi wtedy o kod, tak jak przy otwieraniu portu, także jeśli te same adresy wpuszcza w tej chwili inna reguła. Prosi o niego również wtedy, gdy nie może tego ustalić, na przykład dlatego, że serwer nie odpowiada.</p>
+<p>Zamknięcie portu wymaga kodu także wtedy, gdy ktoś ograniczył jego regułę przez <code>ufw limit</code>, a po usunięciu tej reguły inni mają dostęp bez tego ograniczenia, na przykład z powodu szerszej reguły. Pytanie o tym mówi. We wszystkich innych przypadkach zamknięcie portu nie wymaga kodu, jeśli serwer ma resztę Twojej listy bez zmian.</p>
+<p>Jeśli nie masz pod ręką kodu, a port trzeba zamknąć od razu, zrób to przez SSH, na przykład poleceniem <code>sudo ufw delete allow 3000/tcp</code>. Strona mówi potem, że serwer nie ma wszystkich Twoich portów.</p>
+<p>Jeśli ktoś zamknie port przez <code>ufw</code>, gdy jakaś zmiana jeszcze czeka, port zostaje zamknięty, a zmiana o tym mówi. Tak samo zostaje reguła, którą ktoś w tym czasie ograniczył, jeśli bez niej port byłby otwarty bez ograniczenia.</p>
+<h2 id="ports-that-are-not-in-your-list">Porty, których nie ma na Twojej liście <a class="anchor" href="#ports-that-are-not-in-your-list" aria-label="Link do: Porty, których nie ma na Twojej liście">#</a></h2>
+<p>Porty w części <strong>Spoza Twojej listy</strong> otworzył panel, ale już ich nie zna, na przykład dlatego, że zainstalowano go od nowa. Pozostają otwarte, dopóki nie zdecydujesz: otwórz ten sam port ponownie, aby mieć go na swojej liście, albo wybierz <strong>Usuń</strong>, jeśli nikt go nie potrzebuje.</p>
+<h2 id="rules-that-the-panel-has-not-made">Reguły spoza panelu <a class="anchor" href="#rules-that-the-panel-has-not-made" aria-label="Link do: Reguły spoza panelu">#</a></h2>
+<p>Jeśli na serwerze było używane <code>ufw</code>, te reguły są w części <strong>Inne reguły</strong>. Panel ich nie rusza. Każda, która kogoś wpuszcza, jest tam razem z tym, kto ma dostęp. Nie używaj obok <code>ufw</code> drugiej zapory, takiej jak firewalld albo plik nftables: takie zapory usuwają sobie nawzajem reguły.</p>
+<p>Panel sprawdza reguły <code>ufw</code> dla połączeń z tym serwerem. Nie widzi:</p>
+<ul>
+<li>portów kontenerów i maszyn wirtualnych, na przykład z Dockera, Podmana albo libvirt, które zwykle omijają te reguły,</li>
+<li>reguł dla ruchu, który serwer tylko przekazuje dalej (<code>ufw route</code>),</li>
+<li>tego, co ktoś wpisał ręcznie do plików <code>ufw</code>, takich jak <code>/etc/ufw/before.rules</code>, albo do nftables,</li>
+<li>tego, czy inny program opróżnił reguły w jądrze, odkąd <code>ufw</code> je wczytało.</li>
+</ul>
+<p>Jeśli otwarty jest port Dockera, który panel zauważy, <strong>Stan</strong> go wymienia. Aby nie wpuszczać innych, opublikuj port tylko dla tego serwera, na przykład <code>127.0.0.1:8080:80</code> zamiast <code>8080:80</code>, i użyj <a href="sites.html#a-reverse-proxy">odwrotnego proxy</a>.</p>
+<p>Panel ma w nftables własną tabelę, <code>simple_panel</code>. Dotyczy ona tego, z czym mogą łączyć się witryny na tym serwerze, a nie tego, kto ma dostęp do serwera. Odmawia czegoś tylko witrynom, których <a href="sites.html#what-a-site-reaches">sieć jest zamknięta</a>, i notuje, z czym łączą się pozostałe. Dla innych programów niczego nie zmienia i nie zależy od niej żadna inna reguła. Jeśli coś ją usunie, panel ją przywróci.</p>
+<p>Jeśli strona mówi, że zapora jest wyłączona, włączy ją to polecenie:</p>
+<pre><code class="language-sh">sudo simple-panel setup
+</code></pre>
+</main>
+<nav id="pages" aria-label="Dokumentacja">
+  <h2>Pierwsze kroki</h2>
+  <ul>
+    <li><a href="index.html">Wprowadzenie</a></li>
+    <li><a href="installation.html">Instalacja</a></li>
+    <li><a href="access.html">Logowanie i dostęp</a></li>
+    </ul>
+  <h2>Witryny</h2>
+  <ul>
+    <li><a href="sites.html">Witryny</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Bazy danych</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certyfikaty</a></li>
+    <li><a href="ssh.html">SSH i SFTP</a></li>
+    <li><a href="cron.html">Zadania crona</a></li>
+    <li><a href="programs.html">Programy, które działają cały czas</a></li>
+    <li><a href="logs.html">Logi</a></li>
+    </ul>
+  <h2>Krok po kroku</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Wdrożenia</a></li>
+    </ul>
+  <h2>Kopie zapasowe</h2>
+  <ul>
+    <li><a href="backups.html">Kopie zapasowe</a></li>
+    <li><a href="recovery.html">Odzyskiwanie</a></li>
+    </ul>
+  <h2>Serwer</h2>
+  <ul>
+    <li><a href="server.html">Serwer i aktualizacje</a></li>
+    <li><a href="notifications.html">Powiadomienia mailem</a></li>
+    <li><a href="status.html">Stan w wierszu poleceń</a></li>
+    <li><a href="firewall.html" aria-current="page">Zapora</a>
+      <ul>
+        <li><a href="#ports-that-are-open">Porty, które są otwarte</a></li>
+        <li><a href="#opening-a-port">Otwieranie portu</a></li>
+        <li><a href="#if-a-port-cannot-be-reached">Gdy z portem nie można się połączyć</a></li>
+        <li><a href="#a-code-when-something-opens">Kod, gdy coś się otwiera</a></li>
+        <li><a href="#ports-that-are-not-in-your-list">Porty, których nie ma na Twojej liście</a></li>
+        <li><a href="#rules-that-the-panel-has-not-made">Reguły spoza panelu</a></li>
+        </ul></li>
+    <li><a href="own-settings.html">Własne ustawienia</a></li>
+    <li><a href="security.html">Bezpieczeństwo</a></li>
+    <li><a href="php-without-sury.html">PHP bez Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+</div></footer>
+</body>
+</html>

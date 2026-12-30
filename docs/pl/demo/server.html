@@ -1,0 +1,483 @@
+<!DOCTYPE html><html lang="pl"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Serwer · SimplePanel, demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js" data-light-theme="Jasny motyw" data-dark-theme="Ciemny motyw" data-copied="Skopiowano" data-not-copied="Nie udało się skopiować, zaznacz tekst" data-gate-changed="Ta strona już się nie odświeża, bo serwer nie przyjął hasła, o które pyta przed wejściem do panelu. To hasło jest nowe albo zostało zmienione. Załaduj stronę ponownie i wpisz aktualne." data-signed-out="Ta strona już się nie odświeża, bo nastąpiło wylogowanie. Dzieje się tak godzinę po otwarciu ostatniej strony. Załaduj stronę ponownie, aby się zalogować." data-log-idle="Zatrzymano, bo od pół godziny nikt nie korzystał z tej strony." data-log-paused="Wstrzymano na czas czytania. Log ruszy dalej, gdy wrócisz na koniec tekstu." data-log-signed-out="Zatrzymano, bo nastąpiło wylogowanie. Dzieje się tak godzinę po otwarciu ostatniej strony, a ten log się do tego nie liczy. Załaduj stronę ponownie, aby się zalogować." data-log-failed="Zatrzymano, bo nie udało się załadować logu." data-passkey-not-made="Klucz dostępu nie powstał: tworzenie zostało anulowane albo trwało za długo. Możesz spróbować ponownie. Jeśli przeglądarka ostrzega przed certyfikatem tej strony, klucze dostępu nie zadziałają, dopóki nie zostanie to naprawione." data-passkey-not-used="Nie użyto klucza dostępu: zostało to anulowane, trwało za długo albo nie ma tu klucza dla tego adresu. Spróbuj jeszcze raz albo użyj kodu. Jeśli przeglądarka ostrzega przed certyfikatem tej strony, klucze dostępu nie zadziałają, dopóki nie zostanie to naprawione." data-passkey-twice="To urządzenie lub ten menedżer haseł ma już klucz dostępu do Twojego konta." data-passkey-late="Ta strona jest otwarta zbyt długo. Wróć na stronę Konto i dodaj tam klucz dostępu jeszcze raz. Potrzebny będzie nowy kod." data-passkey-failed="Przeglądarka nie mogła tego zrobić. Jej komunikat: %s" data-no-answer="Panel nie odpowiedział. Spróbuj ponownie za chwilę albo użyj kodu." data-nothing-to-sign="Panel nie może teraz poprosić o klucz dostępu. Spróbuj ponownie za chwilę albo użyj kodu." data-changed="W międzyczasie coś się zmieniło, więc nic nie zrobiono." data-load-page-again="Załaduj tę stronę ponownie. Wpisane tu dane wtedy znikną, więc najpierw je skopiuj." data-sign-in-again="Nastąpiło wylogowanie. Zaloguj się ponownie w innej karcie i użyj tego przycisku jeszcze raz. Wpisane tu dane zostaną." data-months="sty lut mar kwi maj cze lip sie wrz paź lis gru" data-time="%d %m %y, %c UTC"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>SimplePanel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Menu główne">
+      <a href="index.html">Pulpit</a>
+      <a href="sites.html">Witryny</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Zapora</a>
+      <a href="backups.html">Kopie zapasowe</a>
+      <a aria-current="page" href="server.html">Serwer</a>
+      <a href="jobs.html">Operacje</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../server.html#the-page-of-the-server" rel="noopener" target="_blank">Pomoc<span class="visually-hidden"> do tej strony, w nowej karcie</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Zalogowane konto: </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Konto</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Inny motyw</button>
+          <form method="get" action="../../../index.html"><button>Wyloguj się</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+<h1>Serwer</h1>
+
+
+
+
+<section class="card form-card mb-3" aria-labelledby="advice-title">
+  <div class="card-body">
+    <h2 id="advice-title">Zalecenia</h2>
+    <ul class="rows">
+      <li id="advice-of-buffer-pool">
+        <details class="fold fold-title">
+          <summary>MariaDB ma za mało pamięci na swoje dane</summary>
+          <p class="mb-2">Może trzymać w pamięci 128,0 MB danych, a ma ich 885,0 MB, co spowalnia witryny. Polecenie daje jej 1,1 GB i uruchamia ją ponownie: przez kilka sekund witryny nie mają bazy danych.</p>
+          <code class="cron-command" id="command-buffer-pool">sudo simple-panel server mariadb-memory 1152M</code>
+          <div class="entry-actions mt-0">
+            <button type="button" class="btn btn-sm" data-copy="command-buffer-pool" data-js="" hidden="">Kopiuj polecenie</button>
+            <form method="get" action="nothing.html" data-demo="" novalidate="">
+              
+              
+              <button class="btn btn-sm">Ukryj<span class="visually-hidden">: MariaDB ma za mało pamięci na swoje dane</span></button>
+            </form>
+          </div>
+        </details>
+      </li>
+      </ul>
+    
+  </div>
+</section>
+<section class="card form-card mb-3" aria-labelledby="state-title">
+  <div class="card-body">
+    <h2 id="state-title">Stan</h2>
+    
+    <dl class="facts facts-wide mb-3">
+      <div><dt>Obciążenie</dt><dd>0,42 na 4 procesory</dd></div>
+      <div><dt>Czas działania</dt><dd>24 dni</dd></div>
+      <div><dt>Pamięć</dt><dd>3,2 z 7,8 GB</dd></div>
+      <div><dt>Strefa czasowa</dt><dd>UTC (<a href="../server.html#the-time-zone" rel="noopener" target="_blank">zmień<span class="visually-hidden">, jak to zrobić, w nowej karcie</span></a>)</dd></div>
+      <div><dt>Dysk /</dt><dd>61,0 z 157,0 GB (<a href="server-disk.html">co na nim jest<span class="visually-hidden">, Dysk /</span></a>)</dd></div>
+      </dl>
+    <form method="get" action="nothing.html" data-demo="" novalidate="">
+      
+      <button class="btn">Uruchom ponownie serwer</button>
+    </form>
+  </div>
+</section>
+<section class="card form-card mb-3" aria-labelledby="services-title">
+  <div class="card-body">
+    <h2 id="services-title">Usługi</h2>
+    <ul class="rows">
+      <li>
+  <div class="row-line">
+    <span>nginx</span>
+    <div class="fact">
+      <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Działa</span>
+      <span class="quiet">od <time datetime="2026-12-09T06:24:00Z">9 gru 2026, 06:24 UTC</time></span>
+      
+      
+      
+      
+      
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate="">
+  
+  
+  <button class="btn btn-sm">Uruchom ponownie<span class="visually-hidden">: nginx</span></button>
+</form>
+  </div>
+</li>
+<li>
+  <div class="row-line">
+    <span>MariaDB</span>
+    <div class="fact">
+      <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Działa</span>
+      <span class="quiet">od <time datetime="2026-12-15T07:35:00Z">15 gru 2026, 07:35 UTC</time></span>
+      
+      
+      
+      
+      
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate="">
+  
+  
+  <button class="btn btn-sm">Uruchom ponownie<span class="visually-hidden">: MariaDB</span></button>
+</form>
+  </div>
+</li>
+<li>
+  <div class="row-line">
+    <span>fail2ban</span>
+    <div class="fact">
+      <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Działa</span>
+      <span class="quiet">od <time datetime="2026-11-27T04:02:00Z">27 lis 2026, 04:02 UTC</time></span>
+      
+      
+      
+      
+      
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate="">
+  
+  
+  <button class="btn btn-sm">Uruchom ponownie<span class="visually-hidden">: fail2ban</span></button>
+</form>
+  </div>
+</li>
+<li>
+  <div class="row-line">
+    <span>cron</span>
+    <div class="fact">
+      <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Działa</span>
+      <span class="quiet">od <time datetime="2026-11-27T04:02:00Z">27 lis 2026, 04:02 UTC</time></span>
+      
+      
+      
+      
+      
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate="">
+  
+  
+  <button class="btn btn-sm">Uruchom ponownie<span class="visually-hidden">: cron</span></button>
+</form>
+  </div>
+</li>
+
+      <li id="php-of-sites">
+        <details class="fold">
+          <summary>PHP w 3 witrynach: wszędzie działa</summary>
+          <ul class="rows"><li>
+  <div class="row-line">
+    <span>blog.example.com</span>
+    <div class="fact">
+      <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Działa</span>
+      <span class="quiet">od <time datetime="2026-12-12T06:31:00Z">12 gru 2026, 06:31 UTC</time></span>
+      
+      
+      
+      
+      
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate="">
+  
+  
+  <button class="btn btn-sm">Uruchom ponownie<span class="visually-hidden">: blog.example.com</span></button>
+</form>
+  </div>
+</li>
+<li>
+  <div class="row-line">
+    <span>shop.example.com</span>
+    <div class="fact">
+      <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Działa</span>
+      <span class="quiet">od <time datetime="2026-12-21T09:17:00Z">21 gru 2026, 09:17 UTC</time></span>
+      
+      
+      
+      
+      
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate="">
+  
+  
+  <button class="btn btn-sm">Uruchom ponownie<span class="visually-hidden">: shop.example.com</span></button>
+</form>
+  </div>
+</li>
+<li>
+  <div class="row-line">
+    <span>wiki.example.com</span>
+    <div class="fact">
+      <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Działa</span>
+      <span class="quiet">od <time datetime="2026-12-12T06:31:00Z">12 gru 2026, 06:31 UTC</time></span>
+      
+      
+      
+      
+      
+    </div>
+    <form method="get" action="nothing.html" data-demo="" novalidate="">
+  
+  
+  <button class="btn btn-sm">Uruchom ponownie<span class="visually-hidden">: wiki.example.com</span></button>
+</form>
+  </div>
+</li>
+</ul>
+        </details>
+      </li>
+    </ul>
+  </div>
+</section>
+<section class="card form-card mb-3" aria-labelledby="updates-title">
+  <div class="card-body">
+    <h2 id="updates-title">Aktualizacje</h2>
+    
+    
+    <ul class="rows">
+      <li>
+        <div class="row-line">
+          <span>Debian, bezpieczeństwo</span>
+          <div class="fact">
+            <details class="fold">
+              <summary>2 pakiety</summary>
+              <ul class="drift mt-0"><li>libssl3t64: 3.5.4-1~deb13u1 → 3.5.4-1~deb13u2</li><li>openssl: 3.5.4-1~deb13u1 → 3.5.4-1~deb13u2</li></ul>
+            </details>
+            
+          </div>
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            
+            <button class="btn btn-sm">Zainstaluj<span class="visually-hidden">: Debian, bezpieczeństwo</span></button>
+          </form>
+        </div>
+      </li>
+      <li>
+        <div class="row-line">
+          <span>nginx</span>
+          <div class="fact">
+            1.29.4-1~trixie → 1.29.5-1~trixie <span class="quiet">Witryny i ten panel będą przez chwilę niedostępne.</span>
+            
+          </div>
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            
+            <button class="btn btn-sm">Zainstaluj<span class="visually-hidden">: nginx</span></button>
+          </form>
+        </div>
+      </li>
+      <li>
+        <div class="row-line">
+          <span>PHP</span>
+          <div class="fact">
+            <details class="fold">
+              <summary>8.4.15-1+0~20261120.42+debian13~1.gbp1a2b3c → 8.4.16-1+0~20261218.43+debian13~1.gbp4d5e6f <span class="quiet">PHP witryn uruchomi się ponownie.</span></summary>
+              <ul class="drift mt-0"><li>php8.4-cli: 8.4.15-1+0~20261120.42+debian13~1.gbp1a2b3c → 8.4.16-1+0~20261218.43+debian13~1.gbp4d5e6f</li><li>php8.4-common: 8.4.15-1+0~20261120.42+debian13~1.gbp1a2b3c → 8.4.16-1+0~20261218.43+debian13~1.gbp4d5e6f</li><li>php8.4-fpm: 8.4.15-1+0~20261120.42+debian13~1.gbp1a2b3c → 8.4.16-1+0~20261218.43+debian13~1.gbp4d5e6f</li></ul>
+            </details>
+            
+          </div>
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            
+            <button class="btn btn-sm">Zainstaluj<span class="visually-hidden">: PHP</span></button>
+          </form>
+        </div>
+      </li>
+      </ul>
+    <div class="entry-actions">
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <button class="btn btn-primary">Zainstaluj wszystkie</button>
+      </form>
+      <form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn">Sprawdź ponownie</button></form>
+    </div>
+    
+    <div class="below" id="automatic-title">
+    
+    <details class="fold">
+      <summary>Automatyczne aktualizacje: włączone dla wszystkiego z tej listy</summary>
+      <ul class="rows">
+        <li>
+          <div class="row-line">
+            <span>Debian, bezpieczeństwo</span>
+            <span class="fact">
+              
+              <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Automatyczne</span>
+              <span class="quiet">Zawsze włączone</span>
+            </span>
+          </div>
+        </li>
+        <li>
+          <div class="row-line">
+            <span>nginx</span>
+            <span class="fact">
+              <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Automatyczne</span>
+              <span class="quiet">nginx.org</span>
+            </span>
+            <form method="get" action="nothing.html" data-demo="" novalidate="">
+              
+              
+              <button class="btn btn-sm">Wyłącz<span class="visually-hidden">: nginx</span></button>
+            </form>
+          </div>
+        </li>
+        <li>
+          <div class="row-line">
+            <span>PHP</span>
+            <span class="fact">
+              <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Automatyczne</span>
+              <span class="quiet">packages.sury.org</span>
+            </span>
+            <form method="get" action="nothing.html" data-demo="" novalidate="">
+              
+              
+              <button class="btn btn-sm">Wyłącz<span class="visually-hidden">: PHP</span></button>
+            </form>
+          </div>
+        </li>
+        <li>
+          <div class="row-line">
+            <span>MariaDB</span>
+            <span class="fact">
+              <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Automatyczne</span>
+              <span class="quiet">dlm.mariadb.com</span>
+            </span>
+            <form method="get" action="nothing.html" data-demo="" novalidate="">
+              
+              
+              <button class="btn btn-sm">Wyłącz<span class="visually-hidden">: MariaDB</span></button>
+            </form>
+          </div>
+        </li>
+        <li>
+          <div class="row-line">
+            <span>Redis</span>
+            <span class="fact">
+              <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Automatyczne</span>
+              <span class="quiet">packages.redis.io</span>
+            </span>
+            <form method="get" action="nothing.html" data-demo="" novalidate="">
+              
+              
+              <button class="btn btn-sm">Wyłącz<span class="visually-hidden">: Redis</span></button>
+            </form>
+          </div>
+        </li>
+        <li>
+          <div class="row-line">
+            <span>Ten panel</span>
+            <span class="fact">
+              <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Automatyczne</span>
+              <span class="quiet">robsonek.github.io</span>
+            </span>
+            <form method="get" action="nothing.html" data-demo="" novalidate="">
+              
+              
+              <button class="btn btn-sm">Wyłącz<span class="visually-hidden">: Ten panel</span></button>
+            </form>
+          </div>
+        </li>
+        </ul>
+      
+      
+      
+    </details>
+    </div>
+  </div>
+</section>
+
+
+<section class="card form-card" aria-labelledby="more-title">
+  <div class="card-body">
+    <h2 id="more-title">Więcej</h2>
+    <ul class="rows">
+      <li id="email-title">
+        
+        <details class="fold-row">
+          <summary><span class="row-line"><span>E-mail dla Let&#39;s Encrypt</span> <span class="fact">hostmaster@example.com</span> <span class="btn btn-sm">Zmień</span></span></summary>
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            <div class="mb-3">
+  <label class="form-label" for="email">Adres e-mail</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="hostmaster@example.com" id="email" autocomplete="email" maxlength="254" required="" aria-describedby="email-hint"/>
+  
+  <p class="form-hint" id="email-hint">Let&#39;s Encrypt może tam pisać o certyfikatach wszystkich witryn i tego panelu.</p>
+</div>
+            <button class="btn">Zmień adres</button>
+          </form>
+        </details>
+      </li>
+      <li id="gate-title">
+        <details class="fold-row">
+          <summary><span class="row-line"><span>Hasło przed panelem</span> <span class="fact">Wyłączone</span> <span class="btn btn-sm">Zmień</span></span></summary>
+          
+          <form method="get" action="nothing.html" autocomplete="off" data-demo="" novalidate="">
+            
+            <p>Logowanie pojawi się wtedy dopiero po podaniu tej nazwy użytkownika i tego hasła, z wyjątkiem adresów poniżej. Potrzebuje ich każdy inny, kto ma konto.</p>
+            
+            
+            <div class="mb-3">
+  <label class="form-label" for="user">Nazwa użytkownika</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="panel" id="user" autocomplete="off" maxlength="64" required=""/>
+  
+  
+</div>
+            <div class="mb-3">
+  <label class="form-label" for="password">Hasło</label>
+  <input class="form-control" type="password" id="password" autocomplete="new-password" maxlength="128" required="" aria-describedby="password-hint"/>
+  
+  <p class="form-hint" id="password-hint">Co najmniej 12 znaków. Później nie będzie można go wyświetlić.</p>
+</div>
+            <div class="mb-3">
+  <label class="form-label" for="except">Te adresy nie są o nie pytane</label>
+  <textarea class="form-control" rows="3" autocapitalize="none" autocorrect="off" spellcheck="false" id="except" aria-describedby="except-hint"></textarea>
+  
+  <p class="form-hint" id="except-hint">Adresy i zakresy, na przykład <code>192.0.2.7</code>, <code>198.51.100.0/24</code> lub <code>2001:db8::/32</code>, oddzielone spacjami albo w osobnych wierszach. Twój obecny adres to 192.0.2.17.</p>
+</div>
+            <div class="mb-3">
+  <label class="form-label" for="confirm_code">Kod uwierzytelniający</label>
+  <input class="form-control code-input" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="confirm_code" autocomplete="one-time-code" required="" aria-describedby="confirm_code-hint"/>
+  
+  <p class="form-hint" id="confirm_code-hint">Z aplikacji uwierzytelniającej albo jeden z Twoich kodów odzyskiwania. Każdy kod działa raz, a nowy pojawia się co 30 sekund.</p>
+</div>
+            <button class="btn btn-primary">Wymagaj hasła</button>
+            
+          </form>
+        </details>
+      </li>
+      <li id="notify-title">
+        
+        <details class="fold-row">
+          <summary><span class="row-line"><span>Powiadomienia</span> <span class="fact">you@example.com</span> <span class="btn btn-sm">Pokaż</span></span></summary>
+          <dl class="facts mb-3">
+            <div><dt>Od</dt><dd>panel@example.com</dd></div>
+            <div><dt>Serwer poczty</dt><dd>smtp.example.com:587</dd></div>
+            <div><dt>Ostatni mail</dt><dd><time datetime="2026-12-19T07:41:30Z">19 gru 2026, 07:41 UTC</time></dd></div>
+            
+          </dl>
+          <p class="mb-0">Tylko root może to zmienić. Na serwerze <code>sudo simple-panel notify setup</code> zmienia te ustawienia, <code>notify test</code> wysyła testowy mail, a <code>notify off</code> wyłącza maile.</p>
+        </details>
+      </li>
+      <li id="audit-title">
+        <div class="row-line"><span>Dziennik zdarzeń</span> <span class="fact">Kto co zrobił</span> <a class="btn btn-sm" href="server-audit.html">Pokaż<span class="visually-hidden">: Dziennik zdarzeń</span></a></div>
+      </li>
+    </ul>
+  </div>
+</section>
+</main>
+<footer class="site-footer">
+  <div class="container-xl">
+    <span>© 2026 SimplePanel</span>
+    <a href="../index.html">Dokumentacja</a>
+    <a href="https://github.com/robsonek/simple-panel/issues" rel="noopener noreferrer" target="_blank">Zgłoś problem<span class="visually-hidden"> w nowej karcie</span></a>
+    <a href="https://robsonek.github.io/simple-panel/" rel="noopener noreferrer" target="_blank">Strona projektu<span class="visually-hidden"> w nowej karcie</span></a>
+    
+  </div>
+</footer>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>To tylko demo, więc nic się nie dzieje. <a href="../installation.html">Zainstaluj panel</a></p><button type="button" class="btn btn-sm">Zamknij</button></div></div>
+</body></html>

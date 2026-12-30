@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Logi · SimplePanel</title>
+<link rel="alternate" hreflang="en" href="https://robsonek.github.io/simple-panel/docs/logs.html">
+<link rel="alternate" hreflang="x-default" href="https://robsonek.github.io/simple-panel/docs/logs.html">
+<link rel="alternate" hreflang="pl" href="https://robsonek.github.io/simple-panel/docs/pl/logs.html">
+<link rel="icon" href="../icon.svg">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Przejdź do treści</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../../index.html"><img src="../../docs/icon.svg" alt="" width="24" height="24">SimplePanel</a>
+    <nav class="menu" id="main-menu" aria-label="Menu główne" popover>
+      <a href="../../index.html">Strona główna</a>
+      <a href="../../docs/pl/demo/index.html">Demo</a>
+      <a href="../../docs/pl/index.html" aria-current="true">Dokumentacja</a>
+    </nav>
+    <div class="bar-end">
+      <details class="languages">
+        <summary class="bar-button"><span class="hidden">Język: </span>Polski</summary>
+        <ul>
+          <li><a href="../../docs/logs.html" hreflang="en" lang="en">English</a></li>
+          
+        </ul>
+      </details>
+      <a href="https://github.com/robsonek/simple-panel">Kod źródłowy</a>
+      <a class="bar-button" href="../../docs/pl/installation.html">Zainstaluj</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">Wszystkie strony dokumentacji</a></p>
+<main id="main">
+<p class="about"><a href="../../docs/logs.html">Przeczytaj tę stronę po angielsku</a></p>
+<h1 id="logs">Logi</h1>
+<p>Zakładka <strong>Logi</strong> witryny pokazuje, co się w niej wydarzyło. Zajrzyj tam najpierw, gdy strona pokazuje błąd.</p>
+<h2 id="finding-the-reason-of-an-error">Szukanie przyczyny błędu <a class="anchor" href="#finding-the-reason-of-an-error" aria-label="Link do: Szukanie przyczyny błędu">#</a></h2>
+<ol>
+<li>Otwórz witrynę i przejdź do zakładki <strong>Logi</strong>.</li>
+<li>Wybierz <strong>PHP</strong> w polu <strong>Log</strong>. Jeśli strona jest pusta albo pokazuje 500, przyczyna jest zwykle tam.</li>
+<li>Otwórz stronę, która nie działa, jeszcze raz w innym oknie. Log ładuje się na nowo co 5 sekund, a najnowszy wiersz jest na końcu.</li>
+</ol>
+<p>Jeśli nic tam nie ma, zajrzyj do logu <strong>Błędy nginx</strong> i do logu samej aplikacji. Laravel ma go w <code>storage/logs</code> projektu.</p>
+<h2 id="the-logs-of-a-site">Logi witryny <a class="anchor" href="#the-logs-of-a-site" aria-label="Link do: Logi witryny">#</a></h2>
+<ul>
+<li><strong>Żądania:</strong> każda strona i każdy plik, o które ktoś poprosił, z jego adresem i statusem odpowiedzi. 200 to sukces, 404 to nie znaleziono, a 500 i więcej to błędy.</li>
+<li><strong>Błędy nginx:</strong> to, czego serwer WWW nie mógł zrobić.</li>
+<li><strong>PHP:</strong> błędy i ostrzeżenia PHP.</li>
+<li><strong>Zadania crona, ostatnie uruchomienie:</strong> to, co wypisało ostatnie uruchomienie każdego zadania crona.</li>
+</ul>
+<p>To, co wypisuje <a href="programs.html#the-output">program, który działa cały czas</a>, jest na jego własnej stronie, do której prowadzi zakładka <strong>Programy</strong>.</p>
+<p><strong>Tylko wiersze z tym tekstem</strong> pokazuje na przykład wiersze z danym adresem albo ścieżką. Wielkość liter ma znaczenie. Znaki takie jak ␛ zastępują znaki sterujące, których nie da się wyszukać.</p>
+<p>Pod treścią logu strona mówi, jeśli przeszukana została tylko część długiego logu, jeśli starsze wiersze zostały pominięte i jeśli czegoś nie dało się odczytać. Wynik zadania crona należy do witryny, która może sprawić, że nie da się go odczytać. „Log jest pusty” i „Żaden wiersz nie zawiera tego tekstu” pojawiają się tylko wtedy, gdy nic takiego nie zaszło. Ze starszych plików przeszukiwany jest tylko najnowszy.</p>
+<h2 id="older-logs">Starsze logi <a class="anchor" href="#older-logs" aria-label="Link do: Starsze logi">#</a></h2>
+<p>Serwer przechowuje 14 starszych plików każdego logu, po jednym na każdy dzień. Log, który szybko rośnie, dostaje nowy plik wcześniej: po 100 MB, a log PHP po 25 MB. Czytaj je przez <a href="ssh.html">SSH albo SFTP</a> jako użytkownik witryny, w katalogu, który podaje zakładka. Starsze logi nginx są skompresowane, a logi PHP nie:</p>
+<pre><code class="language-sh">ls /var/log/simple-panel/sites/example.com
+zcat /var/log/simple-panel/sites/example.com/access.log.2.gz | tail
+tail /var/log/simple-panel/sites/example.com/php.log.2
+</code></pre>
+<p>Logi PHP skompresowane przez wersję sprzed 0.3 zostają przez 14 dni, a potem są usuwane.</p>
+<p>Logów nie ma w kopiach zapasowych.</p>
+</main>
+<nav id="pages" aria-label="Dokumentacja">
+  <h2>Pierwsze kroki</h2>
+  <ul>
+    <li><a href="index.html">Wprowadzenie</a></li>
+    <li><a href="installation.html">Instalacja</a></li>
+    <li><a href="access.html">Logowanie i dostęp</a></li>
+    </ul>
+  <h2>Witryny</h2>
+  <ul>
+    <li><a href="sites.html">Witryny</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Bazy danych</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certyfikaty</a></li>
+    <li><a href="ssh.html">SSH i SFTP</a></li>
+    <li><a href="cron.html">Zadania crona</a></li>
+    <li><a href="programs.html">Programy, które działają cały czas</a></li>
+    <li><a href="logs.html" aria-current="page">Logi</a>
+      <ul>
+        <li><a href="#finding-the-reason-of-an-error">Szukanie przyczyny błędu</a></li>
+        <li><a href="#the-logs-of-a-site">Logi witryny</a></li>
+        <li><a href="#older-logs">Starsze logi</a></li>
+        </ul></li>
+    </ul>
+  <h2>Krok po kroku</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Wdrożenia</a></li>
+    </ul>
+  <h2>Kopie zapasowe</h2>
+  <ul>
+    <li><a href="backups.html">Kopie zapasowe</a></li>
+    <li><a href="recovery.html">Odzyskiwanie</a></li>
+    </ul>
+  <h2>Serwer</h2>
+  <ul>
+    <li><a href="server.html">Serwer i aktualizacje</a></li>
+    <li><a href="notifications.html">Powiadomienia mailem</a></li>
+    <li><a href="status.html">Stan w wierszu poleceń</a></li>
+    <li><a href="firewall.html">Zapora</a></li>
+    <li><a href="own-settings.html">Własne ustawienia</a></li>
+    <li><a href="security.html">Bezpieczeństwo</a></li>
+    <li><a href="php-without-sury.html">PHP bez Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+</div></footer>
+</body>
+</html>
