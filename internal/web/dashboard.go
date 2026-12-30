@@ -78,6 +78,7 @@ type health struct {
 	Certificates *api.TLSList
 	Files        *api.FileList
 	Check        *api.SiteCheck
+	recent       map[string]bool        // the sites that have a recent backup somewhere, see failureKind
 	troubles     map[int64]*siteTrouble // of the sites, see troublesOf; aboutSites fills it in
 	pending      []store.Job            // those that wait or run and explain a warning, see underWay
 	Nginx        *api.NginxCheck
@@ -618,9 +619,9 @@ func (h *health) aboutBackups(s *server) {
 		}
 		switch {
 		case state.MakesUp:
-			h.skip("", "whether the backups are too old", "The server was off for some time, and makes one now.", "backup-old", "backup-failed")
-		case len(state.Troubles) == 0 && itself(p).LastSuccess.IsZero():
-			h.skip("", "whether the backups are too old", "None has ended yet in a place, and none is overdue.", "backup-old")
+			h.skip("", "whether the backups are too old", "The server was off for some time, and makes one now.", "backup-old")
+		case !state.Old && itself(p).LastSuccess.IsZero():
+			h.skip("", "whether the backups are too old", "None has succeeded yet in a place.", "backup-old")
 		}
 		if state.NotKnown != nil {
 			h.cannotCheck(texts.Of("unchecked.backups"), state.NotKnown, "backup-old", "backup-failed", "backup-damaged")
@@ -664,13 +665,11 @@ func (h *health) aboutFailedSites(now time.Time) {
 	}
 	var failed []*failedSite
 	for _, p := range h.Backups.Places {
-		if itself(p).Whole { // the warning about the place names its sites, see aboutBackups
-			for _, one := range p.Failing {
-				h.skip(one.Domain.String(), "whether its own backup would succeed", "Nothing at all could be saved in a place.", "backup-failed")
-			}
-			continue
+		sites, ofPlace := h.unsavedIn(p, now)
+		for _, one := range ofPlace { // which the place says, see aboutBackups
+			h.skip(one.Domain.String(), "whether its own backup would succeed", "There is no recent backup of anything in a place, or nothing could be saved there.", "backup-failed")
 		}
-		for _, one := range h.unsavedIn(p, now) {
+		for _, one := range sites {
 			name := one.Domain.String()
 			if h.hasNothingToSave(one.Domain) {
 				continue // see skipSites
@@ -706,16 +705,18 @@ func (h *health) hasNothingToSave(domain ident.Domain) bool {
 // failureKind is danger if a site has no recent backup anywhere. Otherwise there is something to go back to, and the next
 // attempt comes by itself.
 func (h *health) failureKind(site string, now time.Time) string {
-	for _, p := range h.Backups.Places {
-		sites := slices.Concat(p.Sites, p.Failing)
-		if p.Site != nil {
-			sites = append(sites, *p.Site)
+	if h.recent == nil {
+		h.recent = map[string]bool{}
+		for _, p := range h.Backups.Places {
+			for _, one := range sitesOf(p) {
+				if !lastSaved(one).IsZero() && !h.isOld(one, now) {
+					h.recent[one.Domain.String()] = true
+				}
+			}
 		}
-		if slices.ContainsFunc(sites, func(one api.BackupSite) bool {
-			return one.Domain.String() == site && !lastSaved(one).IsZero() && !h.isOld(one, now)
-		}) {
-			return "warning"
-		}
+	}
+	if h.recent[site] {
+		return "warning"
 	}
 	return "danger"
 }

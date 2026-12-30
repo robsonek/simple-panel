@@ -165,7 +165,7 @@ func (h *health) backupBars(troubled []troubledSite, now time.Time) []backupBar 
 
 func (h *health) describePlace(p api.BackupPlace, now time.Time) backupPlace {
 	place, last := backupPlace{BackupPlace: p, Title: placeTitle(p.Name), Label: h.stateOf(p, now).statusLabel}, itself(p).LastSuccess
-	if place.Label.Class == "status-green" && len(h.unsavedIn(p, now)) > 0 {
+	if sites, _ := h.unsavedIn(p, now); place.Label.Class == "status-green" && len(sites) > 0 {
 		place.Label = statusLabel{texts.Of("backups.failed"), "status-orange"} // for these, which are listed below
 	}
 	switch {
@@ -188,10 +188,12 @@ func (h *health) describePlace(p api.BackupPlace, now time.Time) backupPlace {
 // troubledSites returns a row for each site of which not everything is saved in some place, those without a recent backup first.
 func (h *health) troubledSites(now time.Time) (rows []troubledSite) {
 	for _, p := range h.Backups.Places {
-		for _, one := range h.unsavedIn(p, now) {
+		place := h.stateOf(p, now)
+		sites, _ := h.unsavedIn(p, now)
+		for _, one := range sites {
 			name := one.Domain.String()
 			i := slices.IndexFunc(rows, func(row troubledSite) bool { return row.Name == name })
-			label, says := h.siteState(p, one, one.Newest, now)
+			label, says := h.siteState(p, place, one, one.Newest, now)
 			if i < 0 {
 				row := troubledSite{Name: name, statusLabel: label, Danger: h.failureKind(name, now) == "danger"}
 				if row.Danger {
