@@ -25,6 +25,7 @@ TestCronOverlapInABackup 87
 TestCronOverlapIsSwitchedWhileItStarts 161
 TestCronReboot 94
 TestCronSeesEveryJob 713
+TestDatabaseFromOtherAddresses 60
 TestDatabaseGrantsAfterRestore 70
 TestDatabases 76
 TestDeleteRemovesEverything 198

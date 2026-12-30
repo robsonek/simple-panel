@@ -389,6 +389,7 @@ func remoteAccountsOf(name string, hosts []string, suffix string) string {
 func (a *Agent) finishRemote(ctx context.Context, dbs databases, name string, mayOpen, after bool) ([]remoteAccount, error) {
 	accounts, err := a.bringRemote(ctx, dbs, name, mayOpen, after)
 	if err != nil {
+		a.pokeRemote()
 		return nil, err
 	}
 	db := dbs.Databases[name]
@@ -397,6 +398,7 @@ func (a *Agent) finishRemote(ctx context.Context, dbs databases, name string, ma
 	db.Remote = &done
 	dbs.Databases[name] = db
 	if err := a.saveDatabases(dbs); err != nil {
+		a.pokeRemote()
 		return nil, err
 	}
 	a.shareConnections(ctx, dbs, db.Site)
@@ -535,7 +537,7 @@ func (a *Agent) setRemote(ctx context.Context, req api.DBRemote, p rpc.Progress)
 		return none, rpc.Failed("the panel cannot write its record of the databases, so nothing was changed", err)
 	}
 	if accounts, err = a.finishRemote(ctx, dbs, name, true, before); err != nil {
-		return none, rpc.Failed(fmt.Sprintf("MariaDB did not finish, so it is not certain who gets in to the database %s from other addresses. Ask for it again", name), err)
+		return none, rpc.Failed(fmt.Sprintf("MariaDB did not finish, so it is not certain who gets in to the database %s from other addresses. The panel goes on with it by itself in a few minutes", name), err)
 	}
 	if out := next.out(accounts); len(out) > 0 {
 		// Only somebody who has a view, a trigger or a routine made with a wider network than now can have that.

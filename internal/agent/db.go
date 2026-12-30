@@ -648,12 +648,15 @@ func (a *Agent) removeDatabase(ctx context.Context, dbs databases, name string) 
 	ctx, cancel := context.WithTimeout(ctx, dbDropTimeout)
 	defer cancel()
 	before := dbs.shares(dbs.Databases[name].Site)
+	statements, last, err := a.closeRemote(ctx, dbs, name)
+	if err != nil {
+		return err
+	}
 	db := dbs.Databases[name]
-	if _, err := a.runSQL(ctx, dbDropLockWait,
-		"DROP USER IF EXISTS "+accountsOf(db.User, ""),
-		"KILL CONNECTION USER "+quoteName(db.User.String()),
-		"DROP DATABASE IF EXISTS "+quoteName(name),
-	); err != nil {
+	statements = append(statements, "DROP USER IF EXISTS "+accountsOf(db.User, ""))
+	statements = append(append(statements, throwOut(name, db)...), "DROP DATABASE IF EXISTS "+quoteName(name))
+	if _, err := a.runSQL(ctx, dbDropLockWait, append(statements, last...)...); err != nil {
+		a.pokeRemote()
 		if held := a.heldBack(ctx, name, err); held != err { //nolint:errorlint // heldBack returns this very one if nothing holds it back
 			return rpc.Failed("the deletion did not finish: "+plain(held), err)
 		}

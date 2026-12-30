@@ -571,7 +571,7 @@ func (a *Agent) replaceDatabase(ctx context.Context, j *restoreJournal, db *rest
 		if err := a.saveJournal(j); err != nil {
 			return err
 		}
-		if _, err := a.rootSQL(ctx, "KILL CONNECTION USER "+quoteName(db.User.String())); err != nil {
+		if _, err := a.rootSQL(ctx, throwOut(name, dbs.Databases[name])...); err != nil {
 			return err
 		}
 	}
@@ -814,12 +814,12 @@ func (a *Agent) putBackDatabase(ctx context.Context, j *restoreJournal, db *rest
 	if db.PasswordOnly {
 		return a.putBackPassword(ctx, db)
 	}
-	if _, err := a.rootSQL(ctx,
-		"KILL CONNECTION USER "+quoteName(db.User.String()),
+	of.User = db.User // also if it is not in the record any more
+	if _, err := a.rootSQL(ctx, append(throwOut(name, of),
 		// Its user may even have dropped it.
 		"CREATE DATABASE IF NOT EXISTS "+quoteName(name),
 		"CREATE DATABASE IF NOT EXISTS "+quoteName(db.temporary()),
-	); err != nil {
+	)...); err != nil {
 		return err
 	}
 	// A table with triggers cannot move, and a view can be in the way.
