@@ -295,7 +295,7 @@ func TestAReloadThatLeavesTheFirewallOffIsAnError(t *testing.T) {
 	h.refuses, h.offAfter = "from 198.51.100.9", true
 	for try := range 3 {
 		err := h.setup(answers())
-		if err == nil || h.filtering || !strings.Contains(err.Error(), "the firewall is off, because ufw cannot load its rules") || !strings.Contains(err.Error(), "run: ufw enable") {
+		if err == nil || h.filtering || !strings.Contains(err.Error(), "the firewall is off, and ufw has not turned it on again") || !strings.Contains(err.Error(), "run: ufw enable") {
 			t.Errorf("try %d: on: %v, %v", try, h.filtering, err)
 		}
 		if !slices.Contains(h.rules, bad) || !slices.Contains(h.rules, listed4) {

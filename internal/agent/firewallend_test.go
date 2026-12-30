@@ -279,7 +279,7 @@ func TestAFailedChangeDoesNotSayThatTheFirewallIsOff(t *testing.T) {
 		s := newFirewall(t)
 		s.refuses, s.offAfter = "from 192.0.2.7 ", true
 		err := change(s)
-		if err == nil || !s.active || strings.Contains(err.Error(), "is off") || strings.Contains(err.Error(), "does not turn on") || !strings.Contains(err.Error(), "these were taken out again") {
+		if err == nil || !s.active || strings.Contains(err.Error(), "is off") || strings.Contains(err.Error(), "does not turn on") || !strings.Contains(err.Error(), "those that the kernel does not have were taken out again") {
 			t.Errorf("%s: on: %v, %v", name, s.active, err)
 		}
 	}

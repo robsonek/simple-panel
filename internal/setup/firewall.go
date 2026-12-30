@@ -259,11 +259,11 @@ func (s *Setup) turnOnAgain(ctx context.Context) (loaded bool, err error) {
 	return !on, s.done(firewallReloadPart)
 }
 
-// errOff means that ufw has turned the firewall off to load its rules, and does not turn it on again.
+// errOff means that ufw has turned the firewall off to load its rules, and has not turned it on again: it was busy, or cannot load them.
 type errOff struct{ error }
 
 func (e errOff) Error() string {
-	return "the firewall is off, because ufw cannot load its rules. Most likely the kernel refuses one of them: look for it with \"ufw show added\", delete it with \"ufw delete\" and the rest of its line, and run: ufw enable. ufw says: " + e.error.Error()
+	return "the firewall is off, and ufw has not turned it on again. Run \"simple-panel setup\" once more. If that does not help, the kernel most likely refuses one of the rules: look for it with \"ufw show added\", delete it with \"ufw delete\" and the rest of its line, and run: ufw enable. ufw says: " + e.error.Error()
 }
 
 func (e errOff) Unwrap() error { return e.error }

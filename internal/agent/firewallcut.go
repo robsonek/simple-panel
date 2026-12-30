@@ -150,7 +150,7 @@ func (a *Agent) onceFirewall(ctx context.Context, change firewallChange, p rpc.P
 		if unknown != nil {
 			slog.Error("a change of the firewall was not taken back", "error", unknown)
 		} else if errors.Is(failed, errFirewallOff) { // it is on again
-			failed = rpc.Failed("ufw could not load the rules with the new ones, so these were taken out again", failed)
+			failed = rpc.Failed("ufw could not load the rules with the new ones, and those that the kernel does not have were taken out again", failed)
 		}
 		if change.failed != nil {
 			failed = change.failed(end, failed)
