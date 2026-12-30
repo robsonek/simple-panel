@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"golang.org/x/net/html"
@@ -360,8 +361,11 @@ func TestMarkup(t *testing.T) {
 	pages["failed site, settings"] = p.get(site + "/settings")
 	pages["not deleted"] = p.post(site+"/delete", "version", p.version())
 	pages["job of a site"] = p.get(fmt.Sprintf("/jobs/%d", p.site().Job.ID))
+	var firewallOn atomic.Bool
 	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
 		switch op {
+		case api.OpFirewallStatus:
+			return api.FirewallStatus{Installed: true, Active: firewallOn.Load(), Refuses: true}, nil
 		case api.OpDBList:
 			return api.DBList{Databases: []api.Database{{Name: dbName("shop"), User: dbName("shop"), ID: "1"}, {Name: dbName("blog"), User: dbName("blog"), ID: "2"}}}, nil
 		case api.OpCronStatus:
@@ -377,7 +381,12 @@ func TestMarkup(t *testing.T) {
 	pages["databases, bad name"] = p.post(site+"/databases", "version", p.version(), "new_name", "!", "new_user", "!")
 	pages["databases, question"] = p.post(site+"/databases/password", "version", p.version(), "name", "shop", "id", "1", "passwords", "0")
 	pages["databases, password"] = p.confirm(pages["databases, question"])
-	pages["direct access, question"] = p.post(site+"/databases/direct", "version", p.version(), "name", "shop", "id", "1", "passwords", "0", "addresses", "203.0.113.9")
+	open := func() response {
+		return p.post(site+"/databases/direct", "version", p.version(), "name", "shop", "id", "1", "passwords", "0", "addresses", "203.0.113.9")
+	}
+	pages["direct access, no firewall"] = open()
+	firewallOn.Store(true)
+	pages["direct access, question"] = open()
 	pages["databases, not deleted"] = p.post(site+"/databases/delete", "version", p.version(), "database", "shop 1")
 	access := site + "/access"
 	pages["access"] = p.get(access)
