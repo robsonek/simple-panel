@@ -20,7 +20,7 @@
       "names": [],
       "title": "The clock of this server is not synchronized",
       "text": "Once it is wrong, nobody can sign in. Run on the server:",
-      "command": "sudo simple-panel server clock"
+      "command": "sudo simple-panel setup"
     }
   ],
   "unknown": [
@@ -97,13 +97,13 @@
     },
     "recommendations": [
       {
-        "key": "swap",
+        "key": "ssh-passwords",
         "level": "",
         "site": "",
         "names": [],
-        "title": "This server has no swap",
+        "title": "SSH accepts passwords",
         "text": "",
-        "command": "sudo simple-panel server swap"
+        "command": "sudo simple-panel ssh confirm"
       },
       {
         "key": "open-sites",

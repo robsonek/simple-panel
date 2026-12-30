@@ -83,19 +83,17 @@ Jeśli witryna ma [programy](programs.md), które właśnie pracują, może to p
 
 ## Zalecenia
 
-Niektóre ustawienia serwera nie należą do panelu, ale witryny od nich zależą. Jeśli któreś jest złe, strona **Serwer** mówi o tym w części **Zalecenia**. Każdy wiersz się rozwija i pokazuje, do czego to prowadzi, oraz jedno polecenie, które to poprawia. Panel nie zmienia tych ustawień sam. Tylko [zalecenie o otwartych witrynach](#sites-that-reach-everything) realizuje się w panelu i nie ma ono polecenia.
+O niektórych rzeczach decydujesz Ty, na przykład o tym, czy SSH przyjmuje hasła. Strona **Serwer** wymienia je w części **Zalecenia**. Każdy wiersz się rozwija i pokazuje, do czego to prowadzi, oraz jedno polecenie. Panel sam niczego z tego nie zmienia. Tylko [zalecenie o otwartych witrynach](#sites-that-reach-everything) realizuje się w panelu i nie ma ono polecenia.
 
 1. Wybierz **Kopiuj polecenie**.
 2. Zaloguj się na serwer przez SSH jako jego administrator, wklej polecenie i naciśnij Enter. Mówi ono, co robi, a na końcu, co się zmieniło.
 3. Załaduj stronę ponownie. Gdy ustawienie jest już dobre, zalecenia nie ma.
 
-Każde z tych poleceń możesz wykonać ponownie w dowolnej chwili. Jeśli coś się nie uda albo naciśniesz Ctrl-C, polecenie cofa to, co zrobiło, i mówi dlaczego. Tylko program ustawiający zegar, raz włączony, pozostaje włączony.
+Każde z tych poleceń możesz wykonać ponownie w dowolnej chwili.
 
-Zły czas jest też ostrzeżeniem na pulpicie, bo gdy zegar odbiega za bardzo, nikt nie może się zalogować. W pierwszych minutach po starcie serwera nie wiadomo jeszcze, czy coś ten zegar ustawia.
+**Ukryj** przenosi zalecenie, z którego nie chcesz skorzystać, pod pozostałe, a **Pokaż znowu** je przywraca. Wraca ono też samo, gdy to samo zepsuje się znowu po tym, jak było w porządku.
 
-**Ukryj** przenosi zalecenie, z którego nie chcesz skorzystać, pod pozostałe, a **Pokaż znowu** je przywraca. Wraca ono też samo, gdy panel zalecałby już coś innego, na przykład dlatego, że MariaDB potrzebuje teraz dwa razy tyle, albo gdy to samo zepsuje się znowu po tym, jak było w porządku.
-
-To, czego panel nie może ustalić, na przykład dlatego, że MariaDB nie działa, jest wymienione u góry strony. Nie liczy się jako coś, co jest w porządku.
+To, czego panel nie może ustalić, jest wymienione u góry strony. Nie liczy się jako coś, co jest w porządku.
 
 ### Witryny, które mogą łączyć się ze wszystkim
 
@@ -119,46 +117,6 @@ sudo simple-panel ssh confirm
 
 Dopóki SSH przyjmuje hasła, każdy, kto ma do niego dostęp, może próbować zgadnąć któreś z nich. Zaloguj się swoim kluczem i wykonaj polecenie w tej sesji: od tej chwili SSH przyjmuje tylko klucze, a root nie może się logować, chyba że to on jest administratorem. W sesji otwartej w inny sposób polecenie niczego nie zmienia i mówi dlaczego, żeby nie odciąć Ci dostępu. Jeśli potrzebujesz haseł, ukryj to zalecenie. Nic innego przed nimi nie ostrzega i nikt nie dostaje o tym maila.
 
-### Zegar
-
-```sh
-sudo simple-panel server clock
-```
-
-Włącza program, który ustawia zegar, a jeśli żadnego nie ma, instaluje `systemd-timesyncd`. Trwa to najwyżej dwie minuty. Jeśli zegar nadal nie jest ustawiony, sieć serwera nie przepuszcza czasu: chodzi o NTP, port 123 przez UDP. Zapytaj o to swojego dostawcę.
-
-### Pamięć wymiany (swap)
-
-```sh
-sudo simple-panel server swap
-```
-
-Tworzy plik `/swapfile` o wielkości 2 GB, który jest używany także po ponownym uruchomieniu serwera. Jeśli taki plik już jest, używa go. Jeśli to niemożliwe albo plik mógł otworzyć ktoś inny niż root, tworzy nowy, a poprzedni usuwa. Potrzebuje 4 GB wolnego miejsca, a strona zaleca to od 6 GB wolnego. [Pełny dysk](backups.md#the-disk-is-full) mówi, jak zwolnić miejsce.
-
-Każda witryna może użyć najwyżej 512 MB pamięci wymiany na swoje PHP, zadania crona, programy i Redisa razem i drugie tyle na swoje sesje SSH. Witryna, która chce za dużo pamięci, nie może więc zapełnić jej wszystkim innym.
-
-### Pamięć dla MariaDB
-
-```sh
-sudo simple-panel server mariadb-memory 1152M
-```
-
-Na stronie jest rozmiar odpowiedni dla Twojego serwera: tyle, ile zajmują dane, i jedna czwarta więcej, ale najwyżej jedna czwarta pamięci. Strona zaleca więcej, gdy danych jest o połowę więcej, niż MariaDB może trzymać w pamięci, a mniej, gdy MariaDB może zająć ponad 60% pamięci i na wszystko inne zostaje mniej niż 8 GB.
-
-MariaDB uruchamia się przy tym ponownie, więc przez kilka sekund witryny nie mają bazy danych: wybierz spokojną chwilę. Polecenie najpierw sprawdza konfigurację MariaDB, czeka na tworzenie kopii lub przywracanie, które jej potrzebuje, i wraca do poprzedniego rozmiaru, jeśli MariaDB nie wystartuje z nowym.
-
-Rozmiar jest w pliku `/etc/mysql/mariadb.conf.d/95-buffer-pool.cnf`. Ten plik należy do Ciebie: nie zmienia go ani panel, ani aktualizacja. Aby cofnąć zmianę, usuń go i uruchom ponownie MariaDB na stronie **Serwer**. Jeśli rozmiar ustawia też inny plik o nazwie późniejszej w kolejności, polecenie go wymienia i niczego nie zmienia.
-
-### Pamięć dla Redisa
-
-```sh
-sudo simple-panel server overcommit
-```
-
-Strona zaleca to tylko wtedy, gdy któraś witryna ma [Redisa](redis.md). Gdy Redis zapisuje dane na dysk, robi to drugi proces, który dzieli pamięć z pierwszym. Bez tego ustawienia Linux może odmówić jego uruchomienia, choć ten proces prawie nie potrzebuje własnej pamięci. Wtedy dane nie są zapisywane: awaria oznacza utratę wszystkiego od ostatniego zapisu albo pliki Redisa stale rosną. Polecenie niczego nie przerywa.
-
-Ustawienie to `vm.overcommit_memory = 1` w pliku `/etc/sysctl.d/95-overcommit.conf` i dotyczy wszystkich programów na serwerze. Ten plik należy do Ciebie: nie zmienia go ani panel, ani aktualizacja. Aby cofnąć zmianę, usuń go i uruchom ponownie serwer. Jeśli inny plik ma już to ustawienie, zostaje on, a nowy nie powstaje. Jeśli plik o nazwie późniejszej w kolejności ma inną wartość, polecenie go wymienia i niczego nie zmienia.
-
 ### Numery kont
 
 ```sh
@@ -180,6 +138,20 @@ sudo simple-panel notify setup
 Pyta o skrzynkę u dowolnego dostawcy poczty i o Twój adres, po czym wysyła testowy mail. Od tej chwili dostajesz maila, gdy coś wymaga Twojej uwagi, zobacz [Powiadomienia mailem](notifications.md).
 
 To, co ma do powiedzenia Let's Encrypt, przychodzi na inny adres, wspólny dla całego serwera, a nie dla jednej witryny: strona **Serwer** pokazuje go w części **Więcej** jako **E-mail dla Let's Encrypt**.
+
+## Co ustawia instalator
+
+- **Zegar:** program ustawia go według czasu z internetu, bo gdy zegar odbiega za bardzo, nikt nie może się zalogować. Jeśli pulpit mówi, że zegar nie jest synchronizowany, wykonaj `sudo simple-panel setup`: to polecenie znów włącza ten program. Jeśli po dziesięciu minutach nadal tak jest, sieć serwera nie przepuszcza czasu: chodzi o NTP, port 123 przez UDP. Zapytaj o to swojego dostawcę.
+- **Pamięć wymiany (swap):** plik `/swapfile` o wielkości 2 GB pomaga, gdy pamięć się zapełni. Na dysku, na którym zostało mniej niż 6 GB, nie powstaje. Wtedy [zwolnij miejsce](backups.md#the-disk-is-full) i uruchom instalator ponownie. Każda witryna może użyć najwyżej 512 MB pamięci wymiany na swoje PHP, zadania crona, programy i Redisa razem i drugie tyle na swoje sesje SSH. Witryna, która chce za dużo pamięci, nie może więc zapełnić jej wszystkim innym.
+- **Pamięć dla MariaDB:** jedna czwarta pamięci serwera jest na jej dane. Jeśli serwer dostanie więcej pamięci, uruchom potem ponownie MariaDB na stronie **Serwer**.
+- **Pamięć dla Redisa:** gdy [Redis](redis.md) zapisuje dane na dysk, robi to drugi proces, który dzieli pamięć z pierwszym. Dzięki ustawieniu `vm.overcommit_memory = 1` Linux nigdy nie odmawia jego uruchomienia.
+
+Jeśli MariaDB ma mieć inny rozmiar, wpisz go do własnego pliku `/etc/mysql/mariadb.conf.d/95-mine.cnf` i uruchom ponownie MariaDB na stronie **Serwer**. Panel nigdy nie zmienia tego pliku:
+
+```ini
+[mariadbd]
+innodb_buffer_pool_size = 2G
+```
 
 ## Strefa czasowa
 

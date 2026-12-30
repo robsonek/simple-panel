@@ -208,32 +208,16 @@ const (
 	UnguardedStart  = "start"  // the unit that does all this first has not done its work
 )
 
-// ServerSettings has what the panel gives advice about: settings of the server that it does not
-// change by itself. It says how they are, and the panel whether that is good.
+// ServerSettings has settings of the server that the pages say something about.
 type ServerSettings struct {
-	MemoryMB int // RAM of the server, 0 if it is not known
-	SwapMB   int // 0 if there is none, below 0 if that is not known
-	FreeMB   int // of the disk with /, what programs can still have, below 0 if it is not known
-
-	SwapFile bool // there is a /swapfile, whether it is used or not
-
 	// ClockSynced: the clock is set by the internet. Nobody can tell unless ClockKnown. ClockSoon says
 	// that this is not known because the server has only just started.
 	ClockSynced, ClockKnown, ClockSoon bool
 
 	Zone string // in which cron jobs run, "" if it is not known
 
-	// Database is nil if nothing is known about it, and DatabaseUnknown then says why, in sentences.
-	Database        *DatabaseMemory
-	DatabaseUnknown string
-
 	// Access is what stands in front of the sign-in of the panel, nil if it is not known.
 	Access *PanelAccess
-
-	// Redis: a site has an instance of it, or that is not known. Overcommit then is vm.overcommit_memory
-	// of the kernel, or below 0 if one of the two is not known.
-	Redis      bool
-	Overcommit int
 
 	// People are accounts that are no sites and have a number of the range for sites.
 	People []Person
@@ -258,12 +242,6 @@ type Person struct {
 type SharedNumber struct {
 	Person
 	Site ident.Domain
-}
-
-// DatabaseMemory is what MariaDB keeps in the memory, and what of.
-type DatabaseMemory struct {
-	PoolMB int // size of the buffer pool of InnoDB
-	DataMB int // all tables of InnoDB with their indexes
 }
 
 // ServerVersions has the versions of what the sites run on, by its name: "debian", "kernel", which is the one that

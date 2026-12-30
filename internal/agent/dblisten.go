@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 
 	"github.com/robsonek/simple-panel/internal/rpc"
@@ -30,21 +31,23 @@ bind-address = *
 )
 
 // MariaDBConfig returns what belongs into MariaDBConf.
-func MariaDBConfig(root string) []byte { return mariadbConfig(DatabasesListen(root)) }
+func MariaDBConfig(root string) ([]byte, error) {
+	limits, err := mariadbLimits(filepath.Join(root, "/proc/meminfo"))
+	if err != nil {
+		return nil, err
+	}
+	listens := mariadbLocal
+	if DatabasesListen(root) {
+		listens = mariadbOutside
+	}
+	return []byte("# Managed by simple-panel; changes are overwritten.\n" + listens + limits), nil
+}
 
 // DatabasesListen reports whether MariaDB is to listen for other addresses, by the record of the databases below root. If nobody can read
 // that, it is not to: then nobody can change an access either.
 func DatabasesListen(root string) bool {
 	dbs, err := (&Agent{root: root}).loadDatabases()
 	return err == nil && dbs.open()
-}
-
-func mariadbConfig(outside bool) []byte {
-	listens := mariadbLocal
-	if outside {
-		listens = mariadbOutside
-	}
-	return []byte("# Managed by simple-panel; changes are overwritten.\n" + listens + mariadbLimits)
 }
 
 // listensOutside reports whether MariaDB listens for other addresses, and refuses if it cannot be restarted for that. confirmed says that
@@ -121,4 +124,13 @@ func (a *Agent) noteRemote(ctx context.Context, change func(databases)) error {
 		return err
 	}
 	return a.renewMariaDB(ctx)
+}
+
+// startDatabaseAgain restarts MariaDB and makes sure that it stays up. systemd counts how often a
+// service is started, and would leave it stopped after five times within ten seconds.
+func (a *Agent) startDatabaseAgain(ctx context.Context) error {
+	if err := a.systemctl(ctx, "reset-failed", mariadbService); err != nil {
+		return err
+	}
+	return a.restartUnit(ctx, mariadbService, databaseRestart, func(string) {})
 }
