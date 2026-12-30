@@ -248,7 +248,12 @@ func (s *Setup) resultSSH(ctx context.Context) ([]string, error) {
 	} else if stale, err := sshd.Stale(ctx, s.run, s.at("/"), s.changedAt); err != nil {
 		return nil, err
 	} else if stale {
-		problems = append(problems, "somebody has changed the files of the SSH server after it has read them. "+s.readAgain(ctx))
+		text := "somebody has changed the files of the SSH server after it has read them. " + s.readAgain(ctx)
+		if _, err := s.adminCanLogIn(ctx); err != nil { // after the next start of the server
+			problems = append(problems, text)
+		} else { // packages and cloud images do that too
+			s.note("Note: " + text)
+		}
 	}
 	return problems, nil
 }
