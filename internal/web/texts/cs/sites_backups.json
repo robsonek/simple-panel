@@ -47,7 +47,7 @@
   "ask_restore": "Tím se web {site} obnoví ze zálohy: {backup}. Na konci bude web chvíli vypnutý.",
   "ask_replaced": "**Nahradí se:** všechny soubory v {path} a obsah a hesla databází webu, i databáze, která byla od té doby smazána. Pokud bylo od té doby některé heslo změněno, protože ho někdo znal, změňte ho znovu. Zmizí i ruční změny v souborech jeho konfigurace.",
   "ask_replaced_files": "**Nahradí se:** všechny soubory v {path}.",
-  "ask_replaced_databases": "**Nahradí se:** obsah databází webu, i databáze, která byla od té doby smazána a znovu dostane své tehdejší heslo.",
+  "ask_replaced_databases": "**Nahradí se:** obsah databází webu, i databáze, která byla od té doby smazána. Ta znovu dostane své tehdejší heslo.",
   "ask_stays": "**Zůstane:** nastavení webu, úlohy cronu, programy a klíče SSH a databáze, která v záloze není.",
   "ask_stays_files": "**Zůstane:** nastavení webu, úlohy cronu, programy, klíče SSH a databáze. Databáze ale dostanou hesla, která měly tehdy, protože právě ta jsou v souborech.",
   "ask_stays_databases": "**Zůstane:** soubory webu, nastavení, úlohy cronu, programy a klíče SSH a databáze, která v záloze není.",
@@ -56,5 +56,5 @@
   "ask_any_redis_emptied": "**Vyprázdní se:** Redis webu, pokud nějaký má, i s úlohami a relacemi, které v něm jsou. Nejsou v žádné záloze.",
   "ask_cut_off": "**Přeruší se:** to, co programy webu nedokončí do 30 sekund.",
   "ask_lost": "**Může se ztratit:** to, co se na webu mezitím změní, například nová objednávka. U velkého webu to může trvat hodinu. Pokud na tom záleží, web nejdřív na kartě Nastavení vypněte a potom ho znovu zapněte.",
-  "ask_way_back": "**Cesta zpět:** záloha současného stavu, která se vytvoří nejdřív. Pokud se nezdaří, nic se neobnoví."
+  "ask_way_back": "**Cesta zpět:** záloha současného stavu, která se vytvoří nejdřív. Pokud selže, nic se neobnoví."
 }

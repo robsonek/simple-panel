@@ -30,7 +30,7 @@
   "not_there": "Web na serveru neexistuje.",
   "backups_not_known": "Není známo, zda existují jeho zálohy, ze kterých by se dal obnovit: {reason}",
   "no_backup": "Neexistuje žádná jeho záloha, takže ho nelze obnovit.",
-  "some_backups": "Existují jeho zálohy, poslední ze dne {time}. Jedna z nich ho vrátí i se soubory, databázemi, nastavením, úlohami cronu, programy a klíči SSH.",
+  "some_backups": "Existují jeho zálohy, poslední ze dne {time}. Kterákoli z nich ho vrátí i se soubory, databázemi, nastavením, úlohami cronu, programy a klíči SSH.",
   "not_taken": "Není převzatý",
   "restored": "Obnovený",
   "changed": "Změněný",

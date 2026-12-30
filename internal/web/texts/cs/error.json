@@ -30,7 +30,7 @@
   "program_unknown": "Panel tento program nezná a serveru se na něj nepodařilo zeptat. Nic se neprovedlo. Zkuste to za chvíli znovu.",
   "redis_unknown": "Panel tento Redis nezná a serveru se na něj nepodařilo zeptat. Nic se neodebralo. Zkuste to za chvíli znovu.",
   "keys_unknown": "Serveru se nepodařilo zeptat na jeho klíče SSH, takže se nic nesmazalo. Zkuste to za chvíli znovu.",
-  "key_gone": "Tento klíč SSH už na serveru není, nebo ho panel mezitím zná. Nic se nesmazalo. Načtěte stránku s klíči znovu.",
+  "key_gone": "Tento klíč SSH už na serveru není, nebo už ho panel zná. Nic se nesmazalo. Načtěte stránku s klíči znovu.",
   "site_busy": "Jiná změna tohoto webu ještě neskončila.",
   "site_changed_not_restored": "Web se mezitím změnil. Nic se neobnovilo. Otevřete ho znovu.",
   "failed": "Panel to nedokázal provést. Důvod je v jeho logu na serveru.",

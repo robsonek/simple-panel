@@ -4,13 +4,13 @@
   "passkey_added": "Přístupový klíč je přidaný. Vyzkoušejte ho: odhlaste se a přihlaste se s ním.",
   "passkey_removed": "Přístupový klíč je odebraný. Kdo s ním byl přihlášen jinde, je odhlášen. Smažte ho i ve správci hesel, jinak ho bude dál nabízet. Pokud jste o zařízení přišli, [změňte si i heslo](password): tím skončí relace otevřené kódem.",
   "copied": "**Možná existuje kopie vašeho přístupového klíče {name}.** Při podpisu dne {time} se jeho počítadlo nezvýšilo. Odeberte ho a přidejte jiný s novým klíčem.",
-  "no_codes": "**Nemáte už žádné obnovovací kódy.** Pokud přijdete i o ověřovací aplikaci, může vás dovnitř znovu pustit jen root, ledaže máte přístupový klíč. Nové kódy získáte, když na serveru spustíte tento příkaz a otevřete odkaz: `sudo simple-panel user reset {login}`. Nahradí se tím i vaše heslo a záznam v aplikaci, odeberou se vaše přístupové klíče a budete všude odhlášeni.",
+  "no_codes": "**Nemáte už žádné obnovovací kódy.** Pokud přijdete i o ověřovací aplikaci, může vás dovnitř znovu pustit jen root, ledaže máte přístupový klíč. Nové kódy získáte, když na serveru spustíte tento příkaz a otevřete odkaz: `sudo simple-panel user reset {login}`. Nahradí se tím i vaše heslo a záznam v aplikaci, odeberou se vaše přístupové klíče a všude vás to odhlásí.",
   "you": "Váš účet",
   "login": "Přihlašovací jméno",
   "sign_out": "Odhlásit se",
   "other_sessions": "Ostatní relace",
   "no_sessions": "Teď žádné",
-  "sessions_open": {"one": "Otevřená je ještě **{n}**. [Změňte heslo](password) a ukončíte ji.", "few": "Otevřené jsou ještě **{n}**. [Změňte heslo](password) a ukončíte je.", "many": "Otevřené je ještě **{n}**. [Změňte heslo](password) a ukončíte je.", "other": "Otevřených je ještě **{n}**. [Změňte heslo](password) a ukončíte je."},
+  "sessions_open": {"one": "Otevřená je ještě **{n}**. [Změňte heslo](password) a tím ji ukončíte.", "few": "Otevřené jsou ještě **{n}**. [Změňte heslo](password) a tím je ukončíte.", "many": "Otevřené je ještě **{n}**. [Změňte heslo](password) a tím je ukončíte.", "other": "Otevřených je ještě **{n}**. [Změňte heslo](password) a tím je ukončíte."},
   "recovery_codes": "Obnovovací kódy",
   "codes_left": {"one": "Zbývá {n}", "few": "Zbývají {n}", "many": "Zbývá {n}", "other": "Zbývá {n}"},
   "codes_few": {"one": "Zbývá jen {n}", "few": "Zbývají jen {n}", "many": "Zbývá jen {n}", "other": "Zbývá jen {n}"},
@@ -54,7 +54,7 @@
   "too_many_at_once": "Právě se používá příliš mnoho přístupových klíčů, takže se nic neprovedlo a váš kód stále platí. Zkuste to znovu za pět minut.",
   "wrong_for_passkey": "Nesprávné heslo nebo kód. Každý kód platí jen jednou, takže pokud jste ho právě použili, počkejte na nový.",
   "not_added": "Přístupový klíč se nepřidal. {reason} Ve vašem zařízení mohl přesto zůstat. Nahradí ho další, který přidáte, nebo ho tam smažte.",
-  "ask_remove": "Tím se z vašeho účtu odebere přístupový klíč {name}, přidaný dne {time}. Nikdo se s ním už nepřihlásí a všechny ostatní relace, které jím byly otevřeny, skončí. Nadále se můžete přihlašovat heslem a kódem.",
+  "ask_remove": "Tím se z vašeho účtu odebere přístupový klíč {name}, přidaný dne {time}. Nikdo se s ním už nepřihlásí a všechny ostatní relace, které s ním byly otevřeny, skončí. Nadále se můžete přihlašovat heslem a kódem.",
   "all_accounts": "Všechny účty tohoto panelu",
   "everybody": "Každý z tohoto seznamu může v panelu dělat všechno.",
   "this_is_you": "(vy)",
@@ -63,5 +63,5 @@
   "passkeys_of": {"one": "{n} přístupový klíč", "few": "{n} přístupové klíče", "many": "{n} přístupového klíče", "other": "{n} přístupových klíčů"},
   "created": "vytvořen {time}",
   "link_until": "Ještě není vytvořen. Odkaz k jeho vytvoření platí do {time}.",
-  "only_root": "Účty může přidávat, obnovovat a mazat jen root, na serveru"
+  "only_root": "Účty může přidávat, resetovat a mazat jen root, na serveru"
 }

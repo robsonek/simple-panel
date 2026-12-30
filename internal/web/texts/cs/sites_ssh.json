@@ -58,5 +58,5 @@
   "ask_stays": {"one": "**Dál pouští dovnitř:** jeden klíč, který je jen na serveru.", "few": "**Dál pouštějí dovnitř:** {n} klíče, které jsou jen na serveru.", "many": "**Dál pouští dovnitř:** {n} klíče, které jsou jen na serveru.", "other": "**Dál pouští dovnitř:** {n} klíčů, které jsou jen na serveru."},
   "ask_ends": "**Skončí:** všechny otevřené relace SSH webu, protože nemá žádný klíč.",
   "ask_ends_maybe": "**Skončí:** všechny otevřené relace SSH webu, pokud pro něj server nemá klíč, který panel nezná.",
-  "ask_goes_on": "**Otevřené relace SSH:** pokračují, pokud ještě nejsou otevřené relace odebraného klíče a pokud je jisté, že server weby navzájem odděluje."
+  "ask_goes_on": "**Otevřené relace SSH:** pokračují, ledaže jsou ještě otevřené relace odebraného klíče nebo není jisté, že server weby navzájem odděluje."
 }
