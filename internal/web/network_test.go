@@ -532,7 +532,7 @@ func TestWhatCannotBeAllowed(t *testing.T) {
 		t.Errorf("twice: %q", res.errorAt("network"))
 	}
 	// As the list shows it in several languages, or a log.
-	for _, typed := range []string{"10.0.0.5 port 5432", "Port 5432 auf 10.0.0.5", "10.0.0.5:5432"} {
+	for _, typed := range []string{"10.0.0.5 port 5432", "Port 5432 auf 10.0.0.5", "10.0.0.5:5432", "10.0.0.5 port 5432 first on 25 Dec 2026, 19:02 UTC"} {
 		res := p.change(p.get(p.path), p.path+"/allow-network", "network", typed)
 		if form := res.form(p.path + "/allow-network"); res.errorAt("network") != "10.0.0.5 port 5432 is allowed already." || form.Get("network") != "10.0.0.5" || form.Get("network_port") != "5432" {
 			t.Errorf("%q: %q, %v", typed, res.errorAt("network"), form)

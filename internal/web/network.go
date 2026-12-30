@@ -579,15 +579,15 @@ func (s *server) allowNetwork(_ context.Context, site store.Site, tab *networkTa
 }
 
 // addressAndPort takes apart what stands together in the list of the tab, in any language, and in most logs, such as
-// "10.0.0.5 port 5432" and "10.0.0.5:5432". Anything else is returned as it is, without a port.
+// "10.0.0.5 port 5432" and "10.0.0.5:5432", also with the time behind it. Anything else is returned as it is, without a port.
 func addressAndPort(typed string) (network, port string) {
 	if both, err := netip.ParseAddrPort(typed); err == nil {
 		return both.Addr().String(), strconv.Itoa(int(both.Port()))
 	}
 	for _, word := range strings.Fields(typed) {
-		if _, err := strconv.Atoi(word); err == nil {
+		if _, err := strconv.Atoi(word); err == nil && port == "" {
 			port = word
-		} else if _, err := ident.ParseNetwork(word); err == nil {
+		} else if _, err := ident.ParseNetwork(word); err == nil && network == "" {
 			network = word
 		}
 	}

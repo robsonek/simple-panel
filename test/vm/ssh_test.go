@@ -508,9 +508,15 @@ func checkTransfers(t *testing.T, ola visitorOf) {
 	if out, code := ola.run("git -C repo.git log --format=%s main"); code != 0 || out != "first\n" {
 		t.Errorf("git: exit %d %q", code, out)
 	}
-	if out, _ := ola.run("ssh -o BatchMode=yes -o StrictHostKeyChecking=no nobody@127.0.0.1"); !strings.Contains(out, "Permission denied") {
+	const toServer = "ssh -o BatchMode=yes -o StrictHostKeyChecking=no nobody@127.0.0.1"
+	if out, _ := ola.run(toServer); !strings.Contains(out, "Connection refused") {
+		t.Errorf("ssh from a session gets to this server without an exception: %s", out)
+	}
+	mustApply(t, allowing(t, ola.spec, "22"))
+	if out, _ := ola.run(toServer); !strings.Contains(out, "Permission denied") {
 		t.Errorf("ssh from a session does not get to a server: %s", out)
 	}
+	mustApply(t, ola.spec)
 
 	// /tmp is that of the site, the same in every session.
 	if err := os.WriteFile("/tmp/of-the-server", []byte("SECRET"), 0o644); err != nil {

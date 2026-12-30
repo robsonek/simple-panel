@@ -846,7 +846,7 @@ func TestRedisIsInstalledOnlyFromItsRepository(t *testing.T) {
 	}
 }
 
-// unguardRedis starts the service of the package, which every site reaches.
+// unguardRedis starts the service of the package.
 func unguardRedis(t *testing.T) {
 	t.Helper()
 	output(t, "/usr/bin/systemctl", "unmask", apt.RedisService)
