@@ -42,11 +42,7 @@ func (s *server) networkOpens(ctx context.Context, site store.Site, after api.Si
 	if opens := s.opensInNetwork(ctx, site, after); len(opens) > 0 {
 		return []texts.Text{texts.Sentences(opens...)}
 	}
-	switch names := exceptionNames(after.Network); {
-	case !enabled:
-	case !after.Network.Closed:
-		return []texts.Text{texts.Of("sites_access.then_network_open")}
-	case len(names) > 0:
+	if names := exceptionNames(after.Network); enabled && len(names) > 0 {
 		return []texts.Text{texts.Of("sites_access.then_network", "exceptions", names)}
 	}
 	return nil
@@ -89,13 +85,6 @@ func (s *server) opensForVisitors(ctx context.Context, site store.Site, after ap
 	}
 	if !record.Enabled {
 		lines = append(lines, opensWhenEnabled(after, slices.Concat(already, lines))...)
-	}
-	state, err := callAgentWithin[api.SiteState](ctx, s, 4*s.agentTimeout, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
-	switch {
-	case err != nil:
-		add(texts.Of("sites_access.opens_by_hand_not_known"))
-	case len(state.ByHand) > 0:
-		add(texts.Of("sites_access.opens_by_hand", "files", plain(state.ByHand)))
 	}
 	return lines, !record.Enabled || !site.Spec.Enabled
 }

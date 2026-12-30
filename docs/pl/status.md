@@ -34,11 +34,11 @@ W ciągu dziesięciu sekund polecenie daje tylko kilka odpowiedzi, jedną po dru
 
 ## Z czym łączy się witryna
 
-Wiersz „Network” witryny zawiera „open” (sieć otwarta) albo „closed” (sieć zamknięta), a przy zamkniętej także wyjątki, zobacz [Z czym łączy się witryna](sites.md#what-a-site-reaches). Otwarta witryna to nie problem, więc nie zmienia kodu wyjścia. W raporcie o całym serwerze wszystkie otwarte witryny razem są jednym zaleceniem.
+Wiersz „Network” witryny zawiera „closed” (sieć zamknięta) i jej wyjątki, zobacz [Z czym łączy się witryna](sites.md#what-a-site-reaches).
 
-„closed by its settings” („zamknięta według ustawień”) znaczy, że serwer ma zamykać sieć, ale nie ma pewności, czy reguły, które to robią, są na miejscu. Jeśli coś jest z nimi nie tak, jest to wśród problemów. Podobnie „open by its settings” („otwarta według ustawień”) to witryna, której połączenia mogą być jeszcze odrzucane, bo przy otwieraniu nie udało się zmienić reguł. Użytkownik witryny zawsze widzi „by its settings”: jak chroniony jest serwer, dowiaduje się tylko jego administrator.
+„closed by its settings” („zamknięta według ustawień”) znaczy, że nie ma pewności, czy reguły, które zamykają sieć, są na miejscu. Jeśli coś jest z nimi nie tak, jest to wśród problemów. Użytkownik witryny zawsze widzi „by its settings”: jak chroniony jest serwer, dowiaduje się tylko jego administrator.
 
-Jeśli coś w Twojej witrynie nie może połączyć się z jakąś usługą, ten wiersz mówi, czy sieć jest zamknięta i na co jeszcze zezwolono. Zmienia się to w panelu, zobacz [Gdy coś jest odrzucane](sites.md#if-something-is-refused).
+Jeśli coś w Twojej witrynie nie może połączyć się z jakąś usługą, ten wiersz mówi, na co zezwolono. Zmienia się to w panelu, zobacz [Gdy coś jest odrzucane](sites.md#if-something-is-refused).
 
 ## Kod wyjścia
 
@@ -78,7 +78,7 @@ Każdy tekst jest w jednym wierszu. Czas jest w UTC, na przykład `2026-12-26T22
 
 Program, którego `state` to `unknown`, istnieje, ale nie da się powiedzieć, czy działa, czy jest wstrzymany.
 
-`network` witryny zawiera `closed`, które przy otwartej ma wartość `false`, wyjątki `exceptions` jako teksty oraz `certain`. Są to ustawienia, które ma serwer. `certain` ma wartość `true`, jeśli sprawdzono, że tak jest naprawdę. Ma wartość `false`, jeśli potrzebnych do tego reguł nie ma na miejscu, jeśli nie wiadomo, czy są, albo jeśli pyta użytkownik witryny. Jeśli nie są znane nawet te ustawienia, na przykład gdy witryna jest właśnie zmieniana, całe `network` ma wartość `null`.
+`network` witryny zawiera wyjątki `exceptions` jako teksty, takie, jakie ma serwer, oraz `certain`. Ma ono wartość `true`, jeśli reguły, które odgradzają witrynę od całej reszty, są na miejscu. Ma wartość `false`, jeśli ich nie ma, jeśli nie wiadomo, czy są, albo jeśli pyta użytkownik witryny. Jeśli nie są znane nawet te ustawienia, na przykład gdy witryna jest właśnie zmieniana, całe `network` ma wartość `null`.
 
 Poleceń programów i zadań crona tu nie ma, bo mogą zawierać hasła. Zadanie crona ma numer, który jest w adresie jego strony w panelu. Jego `result` to wynik ostatniego zapisanego uruchomienia: `succeeded` (wykonano), `failed` (nie udało się), `no result` (brak wyniku), `running` (w toku) albo `never` (nigdy). `certain` ma wartość `true`, jeśli od tego czasu żadne uruchomienie nie zostało pominięte. Ma wartość `false`, jeśli któregoś brakuje, a także wtedy, gdy nie da się tego powiedzieć, na przykład dlatego, że cron uruchomił się albo zadania zostały zapisane dopiero po porze, o której zadanie miało ruszyć. Zakładka **Cron** nie pokazuje wtedy zielonego słowa, a tekst polecenia mówi „a start since then may be missing”, czyli że od tego czasu mogło zabraknąć uruchomienia.
 
@@ -148,10 +148,9 @@ Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text
 | `service-missing` | Usługa nie jest zainstalowana |
 | `service-replaced` | Miejsce crona zajął inny pakiet |
 | `service-old-program` | Usługa nadal działa w wersji sprzed aktualizacji |
-| `network-rules` | Brakuje reguł, które określają, z czym witryny mogą łączyć się w sieci, są nieaktualne albo nie wiadomo, czy zamknięte witryny na nie czekają |
-| `network-idle` | Witryny z zamkniętą siecią nie uruchamiają się |
-| `network-loose` | Witryny z zamkniętą siecią mogłyby uruchomić się bez tych reguł |
-| `network-waited` | Witryny z zamkniętą siecią nie uruchomiły się razem z serwerem |
+| `network-rules` | Brakuje reguł, które określają, z czym witryny mogą łączyć się w sieci, są nieaktualne albo nie wiadomo, czy wszystkie witryny na nie czekają |
+| `network-idle` | Witryny nie uruchamiają się z powodu reguł sieciowych |
+| `network-waited` | Witryny nie uruchomiły się razem z serwerem z powodu reguł sieciowych |
 | `disk-full` | Dysk jest prawie pełny |
 | `reboot-needed` | Serwer wymaga ponownego uruchomienia z powodu aktualizacji |
 | `clock` | Nic nie ustawia zegara serwera |
@@ -193,8 +192,7 @@ Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text
 | `program-stopped` | Program nie działa, choć powinien |
 | `program-paused` | Witryna wstrzymała program |
 | `program-differs` | Programu brakuje, nie został usunięty, panel go nie zna albo ma inne ustawienia niż w panelu |
-| `files-outdated` | Pliki panelu nadal pochodzą z wcześniejszej wersji |
-| `files-changed` | Ktoś zmienił ręcznie pliki panelu |
+| `files-outdated` | Nie udało się zapisać plików panelu |
 | `files-attention` | Coś innego jest nie tak z plikami panelu |
 | `email-pending` | Let's Encrypt może nadal mieć poprzedni adres e-mail |
 | `notify-failed` | Maile o problemach nie są wysyłane |

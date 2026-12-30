@@ -91,8 +91,6 @@
   "site_user": "The user name must have 1 to 64 letters from a to z or A to Z, digits, . _ @ or -.",
   "password_length": "The password must have {least} to {most} characters.",
   "password_letters": "The password can only have the letters a to z, digits, spaces and the usual symbols.",
-  "open_has_no_exceptions": "A site whose network is open reaches everything, so it has no exceptions.",
-  "open_has_application": "A site whose network is open reaches everything, so also its application.",
   "many_exceptions": {"one": "The network of a site can have at most {n} exception.", "other": "The network of a site can have at most {n} exceptions."},
   "port_twice": "Port {port} of this server is given twice.",
   "itself": "{network} is this server itself: allow a port of this server instead.",

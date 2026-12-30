@@ -28,7 +28,6 @@
   "do_change_the_program": "Cambiar el programa",
   "do_change_the_schedule_of_the_backups": "Cambiar la frecuencia de las copias",
   "do_change_the_site": "Cambiar el sitio",
-  "do_close_the_network": "Cerrar la red",
   "do_close_the_port": "Cerrar el puerto",
   "do_create_the_site": "Crear el sitio",
   "do_create_the_site_anew": "Crear el sitio desde cero",
@@ -39,7 +38,6 @@
   "do_delete_the_site": "Eliminar el sitio",
   "do_enable_the_cron_job": "Activar la tarea de cron",
   "do_hide_the_warning": "Ocultar el aviso",
-  "do_let_this_site_reach_everything": "Dar a este sitio acceso a todo",
   "do_open_the_port": "Abrir el puerto",
   "do_remove_php": "Quitar PHP",
   "do_remove_redis": "Quitar Redis",
@@ -58,6 +56,5 @@
   "do_set_the_password_of_the_site": "Establecer la contraseña del sitio",
   "do_take_over_redis": "Incorporar Redis",
   "do_turn_off_automatic_updates": "Desactivar las actualizaciones automáticas",
-  "do_upload_a_certificate": "Subir un certificado",
-  "do_write_the_file_again": "Escribir el archivo de nuevo"
+  "do_upload_a_certificate": "Subir un certificado"
 }

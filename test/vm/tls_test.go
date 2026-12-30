@@ -704,8 +704,7 @@ func TestSetupTLSDomain(t *testing.T) {
 	}
 }
 
-// checkEditedHost: the first certificate goes into a virtual host that somebody has changed, and the
-// next start of the agent, as after an upgrade, leaves his work alone.
+// checkEditedHost: the first certificate brings the virtual host of the panel with it, whatever somebody has changed there.
 func checkEditedHost(t *testing.T, roots *x509.CertPool) {
 	t.Helper()
 	const path, mine = "/etc/simple-panel/nginx/sites/edited.test.conf", "    deny 192.0.2.66; # mine\n"
@@ -730,18 +729,10 @@ func checkEditedHost(t *testing.T, roots *x509.CertPool) {
 		t.Fatal(err)
 	}
 	eventually(t, "a browser trusts the edited site", func() bool { return trusts(roots, "edited.test", "443") })
-	stays := func(when string) {
-		t.Helper()
-		if now, err := os.ReadFile(path); err != nil || !strings.Contains(string(now), mine) {
-			t.Errorf("%s the line of somebody is gone: %v\n%s", when, err, now)
-		}
+	if now, err := os.ReadFile(path); err != nil || strings.Contains(string(now), mine) {
+		t.Errorf("the line of somebody is still there: %v\n%s", err, now)
 	}
-	stays("after the certificate")
-	output(t, "/usr/bin/systemctl", "restart", agentUnit)
-	time.Sleep(10 * time.Second) // the renewal of all files takes a few
-	stays("after a start of the agent")
-	state, err := call[api.SiteState](t, api.OpSiteStatus, api.SiteRef{Domain: spec.Domain})
-	if err != nil || len(state.Drift) != 1 || strings.Contains(state.Drift[0], "earlier version") {
+	if state, err := call[api.SiteState](t, api.OpSiteStatus, api.SiteRef{Domain: spec.Domain}); err != nil || len(state.Drift) > 0 {
 		t.Errorf("the page says %q, %v", state.Drift, err)
 	}
 	mustDelete(t, spec)
@@ -832,7 +823,7 @@ func checkNginxUpdate(t *testing.T) {
 		if earlier == string(present) {
 			t.Fatalf("nothing to change in %s", edit.path)
 		}
-		writtenByThePanel(t, edit.path, earlier)
+		write(t, edit.path, earlier)
 	}
 	output(t, "/usr/bin/systemctl", "restart", "nginx.service")
 	eventually(t, "the site asks for its password", func() bool { return get(t, "http://guarded.test/").status == 401 })
@@ -893,7 +884,7 @@ func checkNginxUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writtenByThePanel(t, unit, regexp.MustCompile(`(?m)^IPAddressDeny=.*\n`).ReplaceAllString(string(present), ""))
+	write(t, unit, regexp.MustCompile(`(?m)^IPAddressDeny=.*\n`).ReplaceAllString(string(present), ""))
 	output(t, "/usr/bin/systemctl", "daemon-reload")
 	output(t, "/usr/bin/systemctl", "restart", "nginx.service")
 	if denied := property(t, "nginx.service", "IPAddressDeny"); denied != "" {

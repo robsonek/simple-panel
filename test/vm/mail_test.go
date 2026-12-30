@@ -38,8 +38,7 @@ func TestMailWithPostfix(t *testing.T) {
 	outsideNetwork(t)
 	key, public := newKey(t, "ola")
 
-	open, closed := phpSpec(t, "open.test", "8.4"), phpSpec(t, "closed.test", "8.4")
-	open.Network.Closed, closed.Network.Closed = false, true
+	open, closed := allowing(t, phpSpec(t, "open.test", "8.4"), "25"), phpSpec(t, "closed.test", "8.4")
 	type way struct {
 		name string
 		run  func() string

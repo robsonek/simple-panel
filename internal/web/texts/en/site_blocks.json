@@ -49,11 +49,6 @@
   "name_given_up": "{name} still belongs to the site {site}, until a change that takes the name away from it has succeeded",
   "name_being_restored": "{name} is being restored from a backup, so no other site can have this name until that has ended",
 
-  "by_hand": "Somebody has changed files of this site on the server by hand.",
-  "by_hand_lost": "Whatever you save here writes them again, and these changes are lost:",
-  "by_hand_not_known": "{reason} It is therefore not known whether somebody has changed files of this site on the server by hand. If so, whatever you save here writes them again.",
-  "own_directives": "nginx directives of your own for this site belong in `{files}` on the server. The panel includes these files and never changes them. [How to write them](more)",
-
   "what_is_it": "What is the site?",
   "php_hint": "Suits most PHP code.",
   "wordpress_hint": "Settings that suit WordPress. You upload it yourself: the panel does not install it.",

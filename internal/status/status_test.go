@@ -29,7 +29,7 @@ func full() Report {
 			Disks: []Disk{{"/", 40 << 30, 100 << 30, 41, new(uint64(300_000)), new(uint64(6_500_000))}}, Services: []Service{{"nginx", "running"}, {"mariadb", "running"}}, Updates: &Updates{Pending: new(3), Security: new(1), Looked: before(2)}, RebootNeeded: new(true),
 			Backups:         &Backups{Next: new(at.Add(4 * time.Hour)), Places: []Place{{"local", before(20), false}, {"remote", nil, true}}},
 			Versions:        map[string]string{"nginx": "1.28.0", "debian": "13.2", "php8.4": "8.4.15"},
-			Recommendations: []Problem{{Key: "ssh-passwords", Title: "SSH accepts passwords", Command: "sudo simple-panel ssh confirm"}, {Key: "open-sites", Names: []string{"blog.test"}, Title: "1 site reaches everything", Text: "Close it on its tab Network."}},
+			Recommendations: []Problem{{Key: "ssh-passwords", Title: "SSH accepts passwords", Command: "sudo simple-panel ssh confirm"}},
 		},
 		Sites: []Site{
 			{Domain: "blog.test", Kind: "static", State: "disabled", MemoryBytes: new(int64(0)), Redis: []Redis{}, CronJobs: []CronJob{}, Network: &Network{Certain: true}, Backups: []Place{{Name: "local"}}},
@@ -39,7 +39,7 @@ func full() Report {
 				Redis:    []Redis{{"main", "running", new(int64(10 << 20)), new(int64(256 << 20)), true}},
 				CronJobs: []CronJob{{ID: 7, Schedule: "*/5 * * * *", Enabled: true, Result: CronFailed, Started: before(1), Ended: before(1), ExitCode: new(3), Certain: true}, {ID: 9, Schedule: "@daily", Result: CronNever, Certain: true},
 					{ID: 10, Schedule: "@daily", Enabled: true, Result: CronSucceeded, Started: before(90)}, {ID: 11, Schedule: "@daily", Enabled: true, Result: CronSucceeded, Started: before(9), Certain: true}},
-				Network:     &Network{true, []string{"port 25 of this server", "10.0.0.5 port 5432"}, true},
+				Network:     &Network{[]string{"port 25 of this server", "10.0.0.5 port 5432"}, true},
 				Certificate: &Certificate{before(1), true}, Backups: []Place{{"local", before(20), false}, {"remote", nil, true}}, BackupBytes: new(int64(5 << 20)), Disk: &SiteDisk{at.Add(-2 * time.Hour), 17 << 20, true, 6 << 20, 8 << 20, 1 << 20, 2 << 20}, Differences: []string{"php.log is missing"},
 			},
 		},
@@ -223,12 +223,11 @@ func TestTheNetworkInWords(t *testing.T) {
 	one := []string{"port 25 of this server"}
 	for want, network := range map[string]*Network{
 		"not known":                           nil,
-		"open":                                {Certain: true},
-		"open by its settings":                {},
-		"closed":                              {Closed: true, Certain: true},
-		"closed, 1 exception":                 {Closed: true, Certain: true, Exceptions: one},
-		"closed, 2 exceptions":                {Closed: true, Certain: true, Exceptions: append(one, "10.0.0.5")},
-		"closed by its settings, 1 exception": {Closed: true, Exceptions: one},
+		"closed by its settings":              {},
+		"closed":                              {Certain: true},
+		"closed, 1 exception":                 {Certain: true, Exceptions: one},
+		"closed, 2 exceptions":                {Certain: true, Exceptions: append(one, "10.0.0.5")},
+		"closed by its settings, 1 exception": {Exceptions: one},
 	} {
 		if got := network.text(); got != want {
 			t.Errorf("%+v is %q, want %q", network, got, want)

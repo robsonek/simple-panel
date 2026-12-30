@@ -21,7 +21,6 @@ Jeśli pasuje kilka naraz, są tam wszystkie, najgorszy na początku. To samo m�
 - **Jeszcze nieodnowiony:** certyfikat z Let's Encrypt odnawia się około 30 dni przed końcem, a ten się nie odnowił. Panel sam zamawia nowy około 22 dni przed końcem, a jeśli to się nie uda, zakładka o tym mówi. Jeśli nie chcesz czekać, poszukaj powodu na serwerze: `sudo tail -n 50 /var/log/letsencrypt/letsencrypt.log`.
 - **Brak:** certyfikatu nie ma albo nie da się go odczytać. Naprawia to **Zastosuj ponownie ustawienia** na zakładce Przegląd, jeśli jest tam ten przycisk.
 - **Jeszcze nieważny:** certyfikat zacznie obowiązywać dopiero później albo zegar serwera chodzi źle.
-- **Inny certyfikat:** ktoś ręcznie zmienił plik nginx tej witryny. Panel nie zajmuje się tym certyfikatem.
 - **Nie wiadomo:** serwer nie odpowiada albo nie ma tej witryny.
 
 ## Gdy certyfikat się nie pojawia

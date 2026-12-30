@@ -49,11 +49,6 @@
   "name_given_up": "{name} nadal należy do witryny {site}, dopóki nie powiedzie się zmiana, która zabierze jej tę nazwę",
   "name_being_restored": "{name} jest w trakcie przywracania z kopii zapasowej, więc dopóki ono trwa, żadna inna witryna nie może mieć tej nazwy",
 
-  "by_hand": "Ktoś ręcznie zmienił pliki tej witryny na serwerze.",
-  "by_hand_lost": "Cokolwiek tu zapiszesz, nadpisze te pliki i te zmiany przepadną:",
-  "by_hand_not_known": "{reason} Nie wiadomo więc, czy ktoś ręcznie zmienił pliki tej witryny na serwerze. Jeśli tak, cokolwiek tu zapiszesz, nadpisze te pliki.",
-  "own_directives": "Własne dyrektywy nginx dla tej witryny umieść na serwerze w `{files}`. Panel dołącza te pliki i nigdy ich nie zmienia. [Jak je pisać](more)",
-
   "what_is_it": "Czym jest ta witryna?",
   "php_hint": "Pasuje do większości aplikacji PHP.",
   "wordpress_hint": "Ustawienia dopasowane do WordPressa. Wgrywasz go samodzielnie: panel go nie instaluje.",

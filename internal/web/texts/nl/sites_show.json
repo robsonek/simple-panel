@@ -53,7 +53,6 @@
   "restore": "Terugzetten uit een back-up",
   "delete_here": "Ook uit het paneel verwijderen",
   "recreate": "Opnieuw aanmaken, leeg",
-  "by_hand_lost": "Als je de instellingen opnieuw toepast, worden deze bestanden geschreven zoals het paneel ze maakt. Wat iemand handmatig heeft gewijzigd, gaat verloren, en er wordt geen kopie van bewaard.",
   "apply": "Instellingen opnieuw toepassen",
   "site_changed": "Deze website is intussen gewijzigd, dus er is niets gedaan. Bekijk hoe hij nu is voordat je het opnieuw probeert.",
   "site_is_there": "De server heeft deze website, dus hij is niet opnieuw aangemaakt.",

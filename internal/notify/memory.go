@@ -366,7 +366,7 @@ type news struct {
 }
 
 // onlyInText are the warnings whose title does not say what they are about even if that is a single thing.
-var onlyInText = []string{"files-changed", "ssh-exceptions"}
+var onlyInText = []string{"ssh-exceptions"}
 
 // newsOf returns what is to be told after a look at a report, and whether there is a reason for a mail.
 func (m *Memory) newsOf(r status.Report) (n news, due bool) {

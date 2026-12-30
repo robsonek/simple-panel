@@ -383,6 +383,9 @@ func (s *server) newSite(w http.ResponseWriter, r *http.Request) (form siteForm,
 	form.New, form.CannotClose = true, notClosable(server)
 	s.offerPHP(r.Context(), &form)
 	spec = api.SiteSpec{Enabled: true, TLS: api.TLSSpec{Mode: api.TLSLetsEncrypt}}
+	if form.CannotClose != nil {
+		return form, spec, false, s.renderNewSite(w, r, http.StatusConflict, form)
+	}
 	if !form.fill(&spec) || !acceptNames(server, &form, spec) || !s.acceptTarget(r.Context(), &form, spec, nil) || !s.acceptTakeover(r.Context(), &form, spec) {
 		return form, spec, false, s.renderNewSite(w, r, http.StatusUnprocessableEntity, form)
 	}
@@ -400,16 +403,16 @@ func (s *server) newSite(w http.ResponseWriter, r *http.Request) (form siteForm,
 }
 
 // prepareCreation checks everything about a new site except the code. That is needed for a
-// proxy, which can lead to what nobody reaches from outside, to take over a site that the
-// server has already, and for one whose network the server cannot close.
+// proxy, which can lead to what nobody reaches from outside, and to take over a site that the
+// server has already.
 func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
-	form, spec, ok, err := s.newSite(w, r)
+	_, spec, ok, err := s.newSite(w, r)
 	if !ok {
 		return nil, false, err
 	}
 	var does []texts.Text
 	add := func(sentences ...texts.Text) { does = append(does, texts.Sentences(sentences...)) }
-	network, kept := api.NetworkSpec{Closed: form.CannotClose == nil}, false
+	kept := false
 	state, err := callAgent[api.SiteState](r.Context(), s, api.OpSiteStatus, api.SiteRef{Domain: spec.Domain})
 	switch {
 	case err != nil:
@@ -419,7 +422,7 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 		visitOf(r).takesOver = true
 		does = append(does, s.takeover(r.Context(), spec)...)
 		if present, err := s.recordOf(r.Context(), store.Site{Spec: spec}); err == nil && present != nil {
-			network, kept = present.Network, true
+			visitOf(r).network, kept = present.Network, true
 			does = append(does, differences(*present, spec)...)
 			does = append(does, s.programsRestart(r.Context(), *present, spec)...)
 			opens, _ := s.opensForVisitors(r.Context(), store.Site{Spec: spec}, spec, does, func(*api.SiteSpec) {})
@@ -434,22 +437,14 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 		does = append(does, proxyQuestion(spec))
 	}
 	note := applicationNote(spec)
-	switch takesOver := visitOf(r).takesOver; {
+	switch {
 	case kept:
-		add(texts.Of("sites_new.ask_network_stays", "network", networkNamed(network)), note)
-		if network.Closed && form.CannotClose != nil {
-			add(texts.Of("sites_new.ask_not_closable", "why", form.CannotClose))
-		}
-	case !network.Closed && takesOver:
-		add(form.CannotClose, texts.Of("sites_new.ask_open_also", "site", spec.Domain), note)
-	case !network.Closed:
-		add(form.CannotClose, texts.Of("sites_new.ask_open", "site", spec.Domain), note)
-	case takesOver:
+		add(texts.Of("sites_new.ask_network_stays", "network", networkNamed(visitOf(r).network)), note)
+	case visitOf(r).takesOver:
 		add(texts.Of("sites_new.ask_network_not_known"), note)
 	case spec.Proxy != nil:
-		add(texts.Of("sites_new.ask_closed"), note)
+		add(note)
 	}
-	visitOf(r).network = &network
 	if len(does) == 0 {
 		return nil, true, nil
 	}
@@ -503,10 +498,7 @@ func (s *server) takeover(ctx context.Context, spec api.SiteSpec) []texts.Text {
 
 // networkNamed says what a site has, for a question that does not change it.
 func networkNamed(network api.NetworkSpec) texts.Text {
-	if network.Closed {
-		return texts.Of("sites_new.network_closed", "network", networkSettings(network))
-	}
-	return texts.Of("sites_new.network_open", "network", networkSettings(network))
+	return texts.Of("sites_new.network_closed", "network", networkSettings(network))
 }
 
 // serverNow asks the agent how the server is, and returns nil without an answer.
@@ -518,13 +510,13 @@ func (s *server) serverNow(ctx context.Context) *api.ServerStatus {
 	return &server
 }
 
-// notClosable says why the network of a site cannot be closed, or returns nil. If that is not known, it is closed: then the agent
-// refuses the site if it cannot do that.
+// notClosable says why the server cannot take a new site, because it could not keep it from everything else, or returns nil. If
+// that is not known, the agent refuses the site if it cannot do that.
 func notClosable(server *api.ServerStatus) texts.Text {
 	if server == nil || networkBroken(*server) == "" {
 		return nil
 	}
-	return cannotClose(networkBroken(*server))
+	return texts.Of("sites_network.cannot_close", "problem", sentenceEnd(networkBroken(*server)), "command", networkCommand)
 }
 
 // belongings returns how many cron jobs and SSH keys a site has on the server, which can be
@@ -573,10 +565,7 @@ func (s *server) createSite(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	// Only an open network that was asked about: the rules can have come to harm since a moment ago.
-	if spec.Network.Closed = true; visitOf(r).network != nil {
-		spec.Network = *visitOf(r).network
-	}
+	spec.Network = visitOf(r).network
 	title := texts.Of("titles.site_create", "site", spec.Domain)
 	create := s.Store.CreateSite
 	if visitOf(r).takesOver {
@@ -623,7 +612,6 @@ type serverState struct {
 	Drift    []string
 	Warnings []string    // see api.SiteState
 	Repair   *store.Site // to apply again, nil if that would not help
-	ByHand   bool        // Repair replaces what somebody has changed
 	Next     *nextSteps  // of a site without files, else nil
 	Missing  *missingSite
 }
@@ -659,7 +647,6 @@ type nextSteps struct {
 	Dir       string // for the files, or for the project of Laravel
 	Laravel   bool
 	Databases bool // it can use some
-	Closed    bool // what it uses besides them, somebody has to allow
 }
 
 // siteSettled reports whether the last job of a site has succeeded.
@@ -668,7 +655,7 @@ func siteSettled(site store.Site) bool {
 }
 
 func nextStepsOf(site store.Site) *nextSteps {
-	next := &nextSteps{Site: site, Dir: path.Join(api.WebDir, site.Spec.Domain.String(), site.Spec.PublicDir.String()), Databases: site.Spec.PHP != nil, Closed: site.Spec.Network.Closed && site.Spec.PHP != nil}
+	next := &nextSteps{Site: site, Dir: path.Join(api.WebDir, site.Spec.Domain.String(), site.Spec.PublicDir.String()), Databases: site.Spec.PHP != nil}
 	if next.Laravel = site.Spec.PHP != nil && site.Spec.PHP.Preset == api.PresetLaravel && site.Spec.PublicDir.String() != ""; next.Laravel {
 		next.Dir = path.Dir(next.Dir)
 	}
@@ -728,27 +715,6 @@ func (s *server) describeState(ctx context.Context, site store.Site, state api.S
 		is(texts.Of("sites_show.in_order"), green, texts.Of("sites_show.matches"))
 	}
 	return view
-}
-
-type changedFiles struct {
-	Domain  ident.Domain
-	Files   []string
-	Problem texts.Text // why they are not known
-}
-
-// changedByHand is a part of the pages whose forms apply a site. It names the files that
-// somebody has changed on the server, because each of these forms writes them again.
-func (s *server) changedByHand(w http.ResponseWriter, r *http.Request) error {
-	site, err := s.siteOf(r)
-	if err != nil {
-		return err
-	}
-	state, err := callAgent[api.SiteState](r.Context(), s, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
-	view := changedFiles{Domain: site.Spec.Domain, Files: state.ByHand}
-	if err != nil {
-		view.Problem = aboutAgent(err)
-	}
-	return s.renderBlock(w, r, "sites_show", "changed-by-hand", view)
 }
 
 func (s *server) siteSettingsPage(w http.ResponseWriter, r *http.Request) error {
@@ -1139,7 +1105,7 @@ func (s *server) prepareRecreation(w http.ResponseWriter, r *http.Request) (desc
 		listed = append(listed, texts.Of("sites_settings.listed_programs"))
 	}
 	network := []texts.Text{texts.Of("sites_settings.ask_recreate_network", "network", networkNamed(site.Spec.Network)), applicationNote(site.Spec)}
-	if why := notClosable(s.serverNow(r.Context())); why != nil && site.Spec.Network.Closed {
+	if why := notClosable(s.serverNow(r.Context())); why != nil {
 		network = append(network, texts.Of("sites_settings.ask_not_closable", "why", why))
 	}
 	return texts.Lines(texts.Of("sites_settings.ask_recreate", "site", site.Spec.Domain, "listed", listed), texts.Sentences(network...), s.earlierBackups(r.Context(), site.Spec.Domain)), true, nil

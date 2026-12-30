@@ -168,8 +168,6 @@ var brokenRules = map[string]func(v []any) texts.Text{
 		return texts.Of("rules.password_length", "least", number(v, 0), "most", number(v, 1))
 	},
 	`the password can only have the letters a to z, digits, spaces and the usual symbols`:                                  func(_ []any) texts.Text { return texts.Of("rules.password_letters") },
-	`a site whose network is open reaches everything, so it has no exceptions`:                                             func(_ []any) texts.Text { return texts.Of("rules.open_has_no_exceptions") },
-	`a site whose network is open reaches everything, so also its application`:                                             func(_ []any) texts.Text { return texts.Of("rules.open_has_application") },
 	`the network of a site can have at most %d exceptions`:                                                                 func(v []any) texts.Text { return texts.Of("rules.many_exceptions", "n", number(v, 0)) },
 	`port %s of this server is given twice`:                                                                                func(v []any) texts.Text { return texts.Of("rules.port_twice", "port", word(v, 0)) },
 	`%s is this server itself: allow a port of this server instead`:                                                        func(v []any) texts.Text { return texts.Of("rules.itself", "network", word(v, 0)) },

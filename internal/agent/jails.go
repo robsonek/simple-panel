@@ -41,16 +41,8 @@ func JailFiles(sshPorts []int) map[string][]byte {
 	}
 }
 
-// jailFiles returns them for the present ports of SSH, or nothing if the setup has not made
-// any: whether this server has fail2ban is its matter.
+// jailFiles returns them for the present ports of SSH, or nothing if somebody has removed fail2ban.
 func (a *Agent) jailFiles(ctx context.Context) ([]file, error) {
-	known, err := a.hashesOf(jailConf)
-	if err != nil {
-		return nil, err
-	}
-	if ok, err := a.exists(jailConf); err != nil || !ok && len(known) == 0 {
-		return nil, err
-	}
 	if ok, err := a.exists(fail2banClient); err != nil || !ok {
 		return nil, err
 	}
@@ -88,7 +80,7 @@ func (a *Agent) renewJails(ctx context.Context, p rpc.Progress) error {
 	if err != nil || len(files) == 0 {
 		return err
 	}
-	c, err := a.newChange(ctx, jailsMarker, files...)
+	c, err := a.newChange(jailsMarker, files...)
 	if err != nil || !c.pending() {
 		return err
 	}

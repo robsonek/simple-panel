@@ -848,7 +848,7 @@ func TestAgentPreparesSSHWhenItStarts(t *testing.T) {
 	s.apply(spec)
 	limits := unitDir + "/user-20000.slice.d/simple-panel.conf"
 	for _, path := range []string{siteDropIn, limits, sshSession} {
-		s.writeAsPanel(path, "# of an earlier version\n")
+		s.write(path, "# of an earlier version\n")
 	}
 	s.readSSH()
 	s.UpdateSSH(t.Context())

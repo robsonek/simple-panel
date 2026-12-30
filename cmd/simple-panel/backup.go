@@ -27,16 +27,13 @@ import (
 const backupUsage = `usage: simple-panel backup setup [FLAGS]            add or change the remote repository
        simple-panel backup forget-remote [--yes]   give up the remote repository; nothing in
                                                    it is deleted
-       simple-panel backup retention               show for how long backups are kept, and
-                                                   how much space more of them may need
-       simple-panel backup retention [--days N] [--weeks N] [--months N]
-                                     [--only local|remote] [--yes]
+       simple-panel backup retention               show for how long backups are kept
+       simple-panel backup retention [--days N] [--weeks N] [--months N] [--yes]
                                                    keep all of the last N days, at least 3,
                                                    and one of each of the last N weeks and
-                                                   months that have one; what you leave out
-                                                   stays as it is, but the first time, say
-                                                   the days. Older ones go from this server
-                                                   now
+                                                   months that have one, in every place;
+                                                   what you leave out stays as it is.
+                                                   Older ones go from this server now
        simple-panel backup limit --hours N         give the backup of each site N hours in
                                                    each place, 6 unless you change it
        simple-panel backup unlock [--from local|remote] [--force]
@@ -221,22 +218,15 @@ func backupRetention(args []string, stdout io.Writer, flags *flag.FlagSet) (func
 	flags.Func("days", "", number(&change.Days))
 	flags.Func("weeks", "", number(&change.Weeks))
 	flags.Func("months", "", number(&change.Months))
-	flags.Func("only", "", func(s string) error {
-		if s != api.BackupLocal && s != api.BackupRemote {
-			return errors.New("must be local or remote")
-		}
-		change.Only = s
-		return nil
-	})
 	sure := flags.Bool("yes", false, "")
 	if err := parseFlags(flags, args); err != nil {
 		return nil, err
 	}
 	if change.Days == nil && change.Weeks == nil && change.Months == nil {
 		return func(ctx context.Context) error {
-			places, err := operations.New(sysrun.Exec{}).PlanRetention(ctx, change)
-			for _, place := range places {
-				fmt.Fprintln(stdout, strings.Join(place.Describe(), "\n"))
+			plan, err := operations.New(sysrun.Exec{}).PlanRetention(ctx, change)
+			if err == nil {
+				fmt.Fprintln(stdout, strings.Join(plan.Describe(), "\n"))
 			}
 			return err
 		}, nil
@@ -261,36 +251,26 @@ func backupRetention(args []string, stdout io.Writer, flags *flag.FlagSet) (func
 
 // keeper is what decides for how long backups are kept.
 type keeper interface {
-	PlanRetention(context.Context, operations.RetentionChange) ([]operations.RetentionPlace, error)
+	PlanRetention(context.Context, operations.RetentionChange) (operations.RetentionPlan, error)
 	SetRetention(context.Context, operations.RetentionChange, rpc.Progress) error
 }
 
-// changeRetention says what a change means in each place, has it confirmed where that is needed, and makes it.
+// changeRetention says how many backups a change deletes, has that confirmed, and makes it.
 func changeRetention(ctx context.Context, a keeper, change operations.RetentionChange, sure bool, confirm func(question string) error, stdout io.Writer) error {
 	confirmed := ""
 	for {
-		places, err := a.PlanRetention(ctx, change)
+		plan, err := a.PlanRetention(ctx, change)
 		if err != nil {
 			return err
 		}
-		var questions, facts []string
-		for _, place := range places {
-			facts = append(facts, place.More()...)
-			if place.NeedsAnswer() {
-				questions = append(questions, place.Question())
-			} else if going := place.Going(); going != "" {
-				facts = append(facts, going)
-			}
-		}
-		question := strings.Join(questions, "\n")
-		// It can be another one after the answer, because a backup has ended meanwhile: then more go than was
+		// It can be another question after the answer, because a backup has ended meanwhile: then more go than was
 		// confirmed.
-		if question == "" || question != confirmed {
-			for _, line := range append(facts, questions...) {
-				fmt.Fprintln(stdout, line)
-			}
+		question := plan.Question()
+		if question == "" || question == confirmed {
+			break
 		}
-		if sure || question == confirmed || question == "" {
+		fmt.Fprintln(stdout, question)
+		if sure {
 			break
 		}
 		if err := confirm("Is that right? Enter yes."); err != nil {
@@ -312,11 +292,7 @@ func said(change operations.RetentionChange) string {
 			all = append(all, fmt.Sprintf("%d %s", *unit.n, unit.name))
 		}
 	}
-	text := strings.Join(all, ", ")
-	if change.Only != "" {
-		text += ", only " + change.Only
-	}
-	return text
+	return strings.Join(all, ", ")
 }
 
 func backupLimit(args []string, stdout io.Writer, flags *flag.FlagSet) (func(context.Context) error, error) {

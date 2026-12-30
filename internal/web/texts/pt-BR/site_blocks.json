@@ -49,11 +49,6 @@
   "name_given_up": "{name} ainda pertence ao site {site}, até que seja concluída uma alteração que retire o nome daquele site",
   "name_being_restored": "{name} está sendo restaurado de um backup, por isso nenhum outro site pode ter este nome até isso terminar",
 
-  "by_hand": "Alguém alterou manualmente arquivos deste site no servidor.",
-  "by_hand_lost": "Qualquer coisa que você salvar aqui grava esses arquivos novamente, e estas alterações se perdem:",
-  "by_hand_not_known": "{reason} Por isso, não se sabe se alguém alterou manualmente arquivos deste site no servidor. Se for o caso, qualquer coisa que você salvar aqui grava esses arquivos novamente.",
-  "own_directives": "Suas próprias diretivas do nginx para este site ficam em `{files}` no servidor. O painel inclui esses arquivos e nunca os altera. [Como escrevê-las](more)",
-
   "what_is_it": "O que é o site?",
   "php_hint": "Serve para a maior parte do código PHP.",
   "wordpress_hint": "Configurações adequadas ao WordPress. É você quem o envia: o painel não o instala.",

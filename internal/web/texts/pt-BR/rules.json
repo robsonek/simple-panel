@@ -107,8 +107,6 @@
   "site_user": "O nome de usuário deve ter de 1 a 64 caracteres: letras de a a z ou de A a Z, dígitos, . _ @ ou -.",
   "password_length": "A senha deve ter de {least} a {most} caracteres.",
   "password_letters": "A senha só pode ter as letras a–z, dígitos, espaços e os símbolos comuns.",
-  "open_has_no_exceptions": "Um site com a rede aberta acessa tudo, por isso não tem exceções.",
-  "open_has_application": "Um site com a rede aberta acessa tudo, portanto também a aplicação dele.",
   "many_exceptions": {
     "one": "A rede de um site pode ter no máximo {n} exceção.",
     "many": "A rede de um site pode ter no máximo {n} de exceções.",

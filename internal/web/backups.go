@@ -56,42 +56,9 @@ func (s *server) backupsOf(ctx context.Context, domain ident.Domain) (api.Backup
 	return callAgent[api.BackupList](ctx, s, api.OpBackupList, api.BackupQuery{Site: &domain})
 }
 
-// keptFor returns for how many days backups of a site are kept, and whether that is only the least that is known, or 0 if nobody
-// knows. That is about each of them, so it says nothing of those that stay for longer, see keptBeyond.
-func keptFor(list api.BackupList) (days int, atLeast bool) {
-	expires := func(p api.BackupPlace) bool { return !p.KeepsAll && !p.AsksRetention }
-	places := slices.DeleteFunc(slices.Clone(list.Places), func(p api.BackupPlace) bool { return !expires(p) })
-	if len(places) == 0 {
-		places = list.Places
-	}
-	if len(places) == 0 {
-		return 0, false
-	}
-	compare := func(a, b api.BackupPlace) int { return a.Keep.Days - b.Keep.Days }
-	least := slices.MinFunc(places, compare).Keep.Days
-	return least, least != slices.MaxFunc(places, compare).Keep.Days || !expires(places[0]) || len(places) < len(list.Places)
-}
-
-// keptBeyond says which backups of a site that is on the server stay for longer than that, or returns nil.
-func keptBeyond(list api.BackupList) texts.Text {
-	var here, remote texts.Text
-	for _, p := range list.Places {
-		newest := newestOf(p.Keep)
-		switch {
-		case newest == nil || p.KeepsAll || p.AsksRetention:
-		case p.Name == api.BackupLocal:
-			here = texts.Of("sites_databases.newest_here", "newest", newest)
-		default:
-			remote = texts.Of("sites_databases.newest_remote", "newest", newest)
-		}
-	}
-	if here != nil && remote != nil {
-		return texts.Of("sites_databases.newest_in_both", "here", here, "remote", remote)
-	}
-	if here != nil {
-		return here
-	}
-	return remote
+// staysSomewhere reports whether nothing is deleted in some place, whatever is kept in the others.
+func staysSomewhere(list api.BackupList) bool {
+	return slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.KeepsAll || p.AsksRetention })
 }
 
 // newestOf says which backups stay for longer than the days, or returns nil if none do. It is api.BackupKeep.Beyond for a page.
@@ -134,7 +101,7 @@ func describeDeleted(list api.BackupList, d api.DeletedSite) deletedSite {
 				last = d.Newest[i].Time
 			}
 			for _, p := range list.Places {
-				if until := last.AddDate(0, 0, p.Keep.Days); p.Name == name && until.After(site.Until) {
+				if until := last.AddDate(0, 0, list.Keep.Days); p.Name == name && until.After(site.Until) {
 					site.Until = until
 				}
 			}
@@ -381,7 +348,7 @@ func (s *server) askBackups(ctx context.Context, site store.Site, tab *backupsTa
 		tab.Unknown = texts.Of("sites_backups.not_listed", "why", aboutAgent(err))
 	}
 	tab.List, tab.Restored = list, describeRestore(list)
-	tab.Kept, _ = keptWhere(list.Places)
+	tab.Kept = keptWhere(list)
 	tab.NoNext, tab.Next = timetable(list)
 	for _, p := range list.Places {
 		tab.Places = append(tab.Places, h.siteInPlace(p, s.now()))
@@ -550,16 +517,11 @@ func (s *server) afterDeletion(ctx context.Context, site store.Site) texts.Text 
 		return texts.Of("sites_settings.no_last_backup")
 	}
 	var kept, nothing texts.Text
-	switch days, atLeast := keptFor(list); {
-	case days == 0 && !atLeast:
-		kept = texts.Of("sites_settings.last_kept_unsaid")
-	case atLeast:
-		kept = texts.Of("sites_settings.last_kept_at_least", "n", days)
-	default:
-		kept = texts.Of("sites_settings.last_kept", "n", days)
+	if kept = texts.Of("sites_settings.last_kept", "n", list.Keep.Days); staysSomewhere(list) {
+		kept = texts.Of("sites_settings.last_kept_at_least", "n", list.Keep.Days)
 	}
 	earlier := texts.Of("sites_settings.earlier_go", "site", site.Spec.Domain)
-	if keptBeyond(list) != nil {
+	if list.Keep.Beyond() != "" {
 		earlier = texts.Of("sites_settings.earlier_go_beyond", "site", site.Spec.Domain)
 	}
 	if slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.KeepsAll }) {
@@ -577,16 +539,11 @@ func (s *server) databaseAfterDeletion(ctx context.Context, site store.Site) tex
 	case len(list.Snapshots) == 0:
 		return texts.Of("sites_databases.no_backup")
 	}
-	var kept texts.Text
-	switch days, atLeast := keptFor(list); {
-	case days == 0 && !atLeast:
-		kept = texts.Of("sites_databases.kept_not_known")
-	case atLeast:
-		kept = texts.Of("sites_databases.kept_at_least", "n", days)
-	default:
-		kept = texts.Of("sites_databases.kept_days", "n", days)
+	kept := texts.Of("sites_databases.kept_days", "n", list.Keep.Days)
+	if staysSomewhere(list) {
+		kept = texts.Of("sites_databases.kept_at_least", "n", list.Keep.Days)
 	}
-	if newest := keptBeyond(list); newest != nil {
+	if newest := newestOf(list.Keep); newest != nil {
 		kept = texts.Of("sites_databases.kept_and_longer", "days", kept, "newest", newest)
 	}
 	return texts.Of("sites_databases.last_backup", "time", list.Snapshots[0].Time, "kept", kept)

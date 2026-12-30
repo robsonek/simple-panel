@@ -21,7 +21,7 @@
       <li id="advice-of-{{.Key}}">
         <details class="fold fold-title">
           <summary>{{say .Title}}</summary>
-          <p class="mb-2">{{say .Why}}{{range $i, $site := .Sites}}{{if $i}}{{comma}}{{else}} {{end}}<a href="{{$site.Path}}">{{$site.Name}}</a>{{end}}</p>
+          <p class="mb-2">{{say .Why}}</p>
           {{with .Command}}<code class="cron-command" id="command-{{$advice.Key}}">{{.}}</code>{{end}}
           <div class="entry-actions mt-0">
             {{if .Command}}<button type="button" class="btn btn-sm" data-copy="command-{{.Key}}" data-js hidden>{{text "common.copy_command"}}</button>{{end}}
@@ -105,31 +105,14 @@
 </section>
 {{- end}}
 {{with .Pending}}{{template "updates" (args "updates" . "about" $view.About)}}{{end}}
-{{with .Files}}{{if or .Changed .Problems .Notes -}}
+{{with index .About "files-title" -}}
 <section class="card form-card mb-3" aria-labelledby="files-title">
   <div class="card-body">
     <h2 id="files-title">{{text "server.files"}}</h2>
-    {{with index $view.About "files-title"}}<ul class="rows mb-3">{{template "folded-warnings" .}}</ul>{{end}}
-    {{with .Changed -}}
-    <p>{{text "server.files_stay"}}</p>
-    <ul class="rows">
-      {{range . -}}
-      <li>
-        <div class="spread">
-          <code>{{.Path}}</code>
-          <form method="post" action="/server/files/repair">
-            <input type="hidden" name="path" value="{{.Path}}">
-            <input type="hidden" name="hash" value="{{.Hash}}">
-            <button class="btn btn-sm">{{text "server.write_again"}}<span class="visually-hidden">: {{.Path}}</span></button>
-          </form>
-        </div>
-      </li>
-      {{end -}}
-    </ul>
-    {{- end}}
+    <ul class="rows">{{template "folded-warnings" .}}</ul>
   </div>
 </section>
-{{- end}}{{end}}
+{{- end}}
 <section class="card form-card" aria-labelledby="more-title">
   <div class="card-body">
     <h2 id="more-title">{{text "server.more"}}</h2>

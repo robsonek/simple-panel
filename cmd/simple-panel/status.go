@@ -276,8 +276,6 @@ func noReport(err error) string {
 	switch {
 	case errors.Is(err, web.ErrNotListed):
 		return capitalized(err.Error()) + "."
-	case errors.As(err, new(*store.OtherVersionError)):
-		return "The database of the panel is that of another version. Usually the panel was just updated and has not started since."
 	case errors.Is(err, fs.ErrNotExist):
 		return "The panel has no database yet."
 	case errors.Is(err, context.DeadlineExceeded):

@@ -55,7 +55,6 @@
   "restore": "Przywróć ją z kopii zapasowej",
   "delete_here": "Usuń ją także z panelu",
   "recreate": "Utwórz ją od nowa, pustą",
-  "by_hand_lost": "Ponowne zastosowanie ustawień zapisuje te pliki tak, jak tworzy je panel. Ręczne zmiany przepadną i nie zostanie ich kopia.",
   "apply": "Zastosuj ponownie ustawienia",
   "site_changed": "Ta witryna została w międzyczasie zmieniona, więc nic nie zrobiono. Zanim spróbujesz ponownie, zobacz jej obecny stan.",
   "site_is_there": "Ta witryna jest na serwerze, więc nie utworzono jej od nowa.",

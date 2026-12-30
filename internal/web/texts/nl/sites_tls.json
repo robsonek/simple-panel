@@ -5,8 +5,6 @@
   "missing": "Ontbreekt",
   "not_there": "De website bestaat niet op de server, dus hij heeft geen certificaat.",
   "unreadable": "Het certificaat ontbreekt of kan niet worden gelezen, dus browsers weigeren de website.",
-  "foreign": "Ander certificaat",
-  "foreign_why": "De website gebruikt een certificaat dat iemand handmatig in het nginx-bestand ervan heeft gezet. Het paneel weet niet tot wanneer het geldig is, of voor welke namen.",
   "self_signed": "Zelfondertekend",
   "waits_for_order": "Er is nog geen certificaat van Let's Encrypt, dus browsers waarschuwen bij https. Intussen werkt de website via http.",
   "self_signed_not_own": "De website heeft niet jouw certificaat, maar een dat de server zelf heeft gemaakt, dus browsers waarschuwen bij https.",

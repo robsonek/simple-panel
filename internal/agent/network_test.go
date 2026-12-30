@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -30,9 +29,8 @@ type netKernel struct {
 	refuse   string // what "nft -c" says about any file
 	broken   string // what "nft -f" says, although -c was fine
 	silent   string // what "nft list" says
-	chains   string // what "nft list chains" says about those of others
 	losing   int    // how many loads somebody undoes at once
-	meddling int    // how often somebody takes the open sites out right after a load
+	meddling int    // how often somebody takes the sites out right after a load
 
 	changed  func()              // what hearNetwork calls
 	elements map[string][]string // of the sets that a load has filled
@@ -74,7 +72,7 @@ func (n *netKernel) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error
 		n.table, n.loads = string(data), n.loads+1
 		if n.meddling > 0 {
 			n.meddling--
-			delete(n.elements, "open")
+			delete(n.elements, "own")
 		}
 		if n.losing > 0 {
 			n.losing--
@@ -100,9 +98,6 @@ func (n *netKernel) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error
 		said.WriteString("\t}\n}\n")
 		defer n.mu.Unlock()
 		return sysrun.Result{Stdout: said.String()}, nil
-	case args == "list chains":
-		defer n.mu.Unlock()
-		return sysrun.Result{Stdout: "table inet simple_panel {\n\tchain output {\n\t\ttype filter hook output priority filter; policy accept;\n\t}\n}\n" + n.chains}, nil
 	case args == "--terse list table inet "+networkTable:
 		if n.table == "" {
 			return fail("Error: No such file or directory\nlist table inet simple_panel")
@@ -137,12 +132,11 @@ func (n *netKernel) loaded() (table string, loads int) {
 
 func newNetKernel(t *testing.T) *netKernel {
 	t.Helper()
-	n := &netKernel{server: newServer(t)}
+	n := &netKernel{server: newFreshServer(t)}
 	n.write(nftProgram, "")
 	n.write(portRange, "32768\t60999\n")
 	n.write(SetupPath, `{"Finished": true}`)
 	n.run = n
-	n.bridges = func() ([]netip.Prefix, error) { return nil, nil }
 	n.hearNetwork = func(ctx context.Context, changed func()) error {
 		n.mu.Lock()
 		n.changed = changed
@@ -154,10 +148,10 @@ func newNetKernel(t *testing.T) *netKernel {
 	return n
 }
 
-// close makes the network of a site closed or open in its record alone, as if a change was cut off right after that.
-func (n *netKernel) close(spec api.SiteSpec, closed bool) {
+// allow gives a site these ports in its record alone, as if a change was cut off right after that.
+func (n *netKernel) allow(spec api.SiteSpec, texts ...string) {
 	n.t.Helper()
-	spec.Network.Closed = closed
+	spec.Network.Ports = ports(n.t, texts...)
 	f, err := specFile(spec)
 	if err != nil {
 		n.t.Fatal(err)
@@ -165,9 +159,28 @@ func (n *netKernel) close(spec api.SiteSpec, closed bool) {
 	n.write(f.path, string(f.data))
 }
 
+// forget has a server as if no site was ever bound to the rules, which it has not either.
+func (n *netKernel) forget() {
+	n.t.Helper()
+	sites, err := n.networkSites(nil)
+	if err != nil {
+		n.t.Fatal(err)
+	}
+	errs := []error{n.remove(networkRules), n.remove(networkPath), n.remove(nftablesDropIn), n.remove(markerPath(networkMarker))}
+	for _, site := range sites.all {
+		errs = append(errs, n.removeNetworkDropIns(site.spec.User.String(), site.uid))
+	}
+	if err := errors.Join(errs...); err != nil {
+		n.t.Fatal(err)
+	}
+	n.table, n.elements, n.networkContent, n.networkGiven, n.networkSeen, n.networkTable = "", nil, "", "", "", ""
+	delete(n.running, networkUnit)
+	delete(n.enabled, networkUnit)
+}
+
 func (n *netKernel) mustEnsure() {
 	n.t.Helper()
-	if err := n.ensureNetwork(gently(n.t.Context())); err != nil {
+	if err := n.ensureNetwork(n.t.Context()); err != nil {
 		n.t.Fatal(err)
 	}
 }
@@ -175,17 +188,12 @@ func (n *netKernel) mustEnsure() {
 func TestTheRulesOfTheNetwork(t *testing.T) {
 	n := newNetKernel(t)
 	a, b := phpSite(t, "a.test"), staticSite(t, "b.test")
-	n.apply(a)
 	n.apply(b)
-	n.mustEnsure()
-	open := n.read(networkRules)
-	golden(t, "network-open.nft", []byte(open))
+	n.apply(a)
+	rules := n.read(networkRules)
+	golden(t, "network.nft", []byte(rules))
 	golden(t, "network.service", []byte(n.read(networkPath)))
 	golden(t, "nftables.service.conf", []byte(n.read(nftablesDropIn)))
-	n.close(a, true)
-	n.mustEnsure()
-	closed := n.read(networkRules)
-	golden(t, "network-closed.nft", []byte(closed))
 	for _, f := range networkDropIns(a.User.String(), 20001) {
 		name := "network-site.conf"
 		if strings.Contains(f.path, ".socket.d/") {
@@ -194,27 +202,18 @@ func TestTheRulesOfTheNetwork(t *testing.T) {
 		golden(t, name, f.data)
 	}
 
-	// While all are open, nothing is refused, and the kernel follows no connections for it.
-	withoutComments := regexp.MustCompile(`#.*`).ReplaceAllString(open, "")
-	for _, word := range []string{"reject", "drop", "ct ", "mark", "20000-29999"} {
-		if strings.Contains(withoutComments, word) {
-			t.Errorf("the rules for open sites have %q", word)
-		}
-	}
 	// No line is about anything but our table, whatever somebody else has.
 	depth := 0
-	for _, rules := range []string{open, closed} {
-		for line := range strings.Lines(rules) {
-			line, _, _ = strings.Cut(line, "#")
-			line = strings.TrimSpace(line)
-			if depth == 0 && line != "" && !strings.Contains(line, "inet simple_panel") {
-				t.Errorf("a command about something else: %s", line)
-			}
-			if depth == 0 && (strings.HasPrefix(line, "delete") || strings.HasPrefix(line, "destroy")) {
-				t.Errorf("what was noted would be gone: %s", line)
-			}
-			depth += strings.Count(line, "{") - strings.Count(line, "}")
+	for line := range strings.Lines(rules) {
+		line, _, _ = strings.Cut(line, "#")
+		line = strings.TrimSpace(line)
+		if depth == 0 && line != "" && !strings.Contains(line, "inet simple_panel") {
+			t.Errorf("a command about something else: %s", line)
 		}
+		if depth == 0 && (strings.HasPrefix(line, "delete") || strings.HasPrefix(line, "destroy")) {
+			t.Errorf("what was noted would be gone: %s", line)
+		}
+		depth += strings.Count(line, "{") - strings.Count(line, "}")
 	}
 	if info, err := os.Stat(n.at(networkRules)); err != nil || info.Mode() != 0o600 {
 		t.Errorf("%v, %v: a site could read which others there are and what they may do", info.Mode(), err)
@@ -236,15 +235,15 @@ func (n *netKernel) dropIns(spec api.SiteSpec) (count int) {
 	return count
 }
 
-// Only a closed site depends on the rules, and only once they were seen to work.
-func TestOnlyClosedSitesWaitForTheRules(t *testing.T) {
+// A site depends on the rules only once they were seen to work.
+func TestSitesWaitForTheRules(t *testing.T) {
 	n := newNetKernel(t)
 	a, b := phpSite(t, "a.test"), phpSite(t, "b.test")
 	n.apply(a)
 	n.apply(b)
-	n.close(a, true)
+	n.forget()
 	n.broken = "netlink: no"
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.dropIns(a) != 0 {
+	if err := n.ensureNetwork(t.Context()); err == nil || n.dropIns(a) != 0 {
 		t.Errorf("%v, %d drop-ins", err, n.dropIns(a))
 	}
 	for _, path := range []string{networkPath, nftablesDropIn, networkRules} {
@@ -256,11 +255,11 @@ func TestOnlyClosedSitesWaitForTheRules(t *testing.T) {
 	n.reset()
 	n.run = n
 	n.mustEnsure()
-	if n.dropIns(a) != 3 || n.dropIns(b) != 0 {
+	if n.dropIns(a) != 3 || n.dropIns(b) != 3 {
 		t.Errorf("%d and %d drop-ins", n.dropIns(a), n.dropIns(b))
 	}
 	all := strings.Join(n.lines(), "\n")
-	if !strings.Contains(all, "start "+networkUnit) || !strings.Contains(all, "enable "+networkUnit) || strings.Contains(all, "--no-block") || strings.Contains(all, b.User.String()) || strings.Contains(all, "restart") {
+	if !strings.Contains(all, "start "+networkUnit) || !strings.Contains(all, "enable "+networkUnit) || strings.Contains(all, "--no-block") || strings.Contains(all, "restart") {
 		t.Errorf("%s", all)
 	}
 	if waited := n.machine().NetworkWaited; waited != "" {
@@ -282,72 +281,59 @@ func TestOnlyClosedSitesWaitForTheRules(t *testing.T) {
 	if waited := n.machine().NetworkWaited; waited != "a.test" {
 		t.Errorf("%q has waited", waited)
 	}
-	// It is freed before the rules change.
-	n.close(a, false)
+	// Rules that nobody takes change nothing.
+	n.allow(a, "3000")
 	n.refuse = "syntax error"
 	before := n.read(networkRules)
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.dropIns(a) != 0 || n.read(networkRules) != before {
-		t.Errorf("%v: an open site must never wait for rules that are wrong, and the others stay: %d drop-ins", err, n.dropIns(a))
+	if err := n.ensureNetwork(t.Context()); err == nil || n.dropIns(a) != 3 || n.read(networkRules) != before {
+		t.Errorf("%v: the rules are others: %d drop-ins", err, n.dropIns(a))
 	}
 	n.refuse, n.broken = "", "netlink: no"
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.dropIns(a) != 0 || !strings.Contains(n.read(networkRules), "20000 . 20000") {
-		t.Errorf("%v: it is open, but its rules are those from before: %d drop-ins", err, n.dropIns(a))
+	if err := n.ensureNetwork(t.Context()); err == nil || n.dropIns(a) != 3 || n.read(networkRules) != before {
+		t.Errorf("%v: the rules are others: %d drop-ins", err, n.dropIns(a))
 	}
 	n.broken = ""
-	if n.mustEnsure(); strings.Contains(n.read(networkRules), "chain refuse") {
-		t.Error("the last closed site has left its rules")
-	}
-	// A deletion takes everything of a closed site away.
-	n.close(b, true)
-	n.mustEnsure()
+	// A deletion takes everything of a site away, and its number stays closed.
 	if err := n.removeSite(t.Context(), b.Domain, quiet); err != nil {
 		t.Fatal(err)
 	}
+	n.mustEnsure()
 	if left, err := filepath.Glob(n.at(unitDir) + "/*" + b.User.String() + "*.d"); err != nil || len(left) > 0 {
 		t.Errorf("%v, %v", left, err)
 	}
+	if n.reach(20001) != "closed" || strings.Contains(n.read(networkRules), "20001 . ") {
+		t.Errorf("the number of a deleted site is %s", n.reach(20001))
+	}
 }
 
-// Whatever systemd refuses is done with the next attempt, and a closed site depends on the rules although their unit does not
+// Whatever systemd refuses is done with the next attempt, and a site depends on the rules although their unit does not
 // start.
 func TestSystemdRefusesTheRulesOfTheNetwork(t *testing.T) {
 	n := newNetKernel(t)
 	a := phpSite(t, "a.test")
 	n.apply(a)
-	n.close(a, true)
+	n.forget()
 	for _, what := range []string{"daemon-reload", "enable " + networkUnit, "daemon-reload", "start " + networkUnit} {
 		n.fail = map[string]string{what: "Transport endpoint is not connected"}
-		if err := n.ensureNetwork(gently(t.Context())); err == nil {
+		if err := n.ensureNetwork(t.Context()); err == nil {
 			t.Fatalf("%s has failed, and nobody says so", what)
 		}
 	}
 	if n.dropIns(a) != 3 {
 		t.Errorf("%d drop-ins", n.dropIns(a))
 	}
-	n.fail = map[string]string{"daemon-reload": "Transport endpoint is not connected"}
-	n.close(a, false)
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.dropIns(a) != 0 {
-		t.Errorf("%v, %d drop-ins", err, n.dropIns(a))
-	}
 	n.fail = map[string]string{}
-	n.reset()
-	n.run = n
 	n.mustEnsure()
-	if all := strings.Join(n.lines(), "\n"); !strings.Contains(all, "daemon-reload") {
-		t.Errorf("systemd still has the files of the closed site: %s", all)
-	}
 }
 
-// Without an answer about each site there are no new rules: one would be cut off, or open.
+// Without an answer about each site there are no new rules: one would be cut off from what it needs.
 func TestARecordThatCannotBeReadKeepsTheRules(t *testing.T) {
 	n := newNetKernel(t)
 	a := phpSite(t, "a.test")
 	n.apply(a)
-	n.close(a, true)
-	n.mustEnsure()
 	before := n.read(networkRules)
 	n.write(specPath(domain(t, "b.test")), "{")
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.read(networkRules) != before || n.dropIns(a) != 3 {
+	if err := n.ensureNetwork(t.Context()); err == nil || n.read(networkRules) != before || n.dropIns(a) != 3 {
 		t.Errorf("%v", err)
 	}
 	if said, err := n.forgetNetwork(t.Context()); err == nil {
@@ -365,6 +351,7 @@ func TestTheRulesComeBack(t *testing.T) {
 	n := newNetKernel(t)
 	n.now = time.Now
 	n.apply(phpSite(t, "a.test"))
+	n.forget()
 	n.refuse = "Could not process rule: Operation not supported"
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -396,11 +383,11 @@ func TestTheRulesComeBack(t *testing.T) {
 	n.table += "\tand something else\n"
 	n.mu.Unlock()
 	wait("a changed one as well", func() bool { now, _ := n.loaded(); return now == table })
-	// Who is open is in a set, and what somebody takes out of it counts as closed.
+	// So are the sets.
 	n.mu.Lock()
-	n.elements["open"] = nil
+	n.elements["own"] = nil
 	n.mu.Unlock()
-	wait("the site is open again", func() bool { n.mu.Lock(); defer n.mu.Unlock(); return len(n.elements["open"]) == 1 })
+	wait("the site is there again", func() bool { n.mu.Lock(); defer n.mu.Unlock(); return len(n.elements["own"]) == 1 })
 
 	// Something else fails, for example systemd. A table that is removed comes back nevertheless.
 	n.failing.Lock()
@@ -417,15 +404,15 @@ func TestTheRulesComeBack(t *testing.T) {
 
 	// Another range of ports, and another site.
 	// The site first: nobody says that its record has changed, so whoever sees the new range has to see it as well.
-	n.close(phpSite(t, "a.test"), true)
+	n.allow(phpSite(t, "a.test"), "500")
 	n.write(portRange, "1024 65535\n")
-	wait("the rules have the new range", func() bool { now, _ := n.loaded(); return strings.Contains(now, "tcp dport 1024-65535") })
-	n.close(phpSite(t, "a.test"), false)
-	n.networkChanged()
-	wait("a change of a site is followed", func() bool {
+	wait("the rules have the new range", func() bool {
 		now, _ := n.loaded()
-		return !strings.Contains(now, "goto ask") && strings.Contains(now, "1024-65535")
+		return strings.Contains(now, "tcp dport 1024-65535") && strings.Contains(now, "20000 . 500 }")
 	})
+	n.allow(phpSite(t, "a.test"))
+	n.networkChanged()
+	wait("a change of a site is followed", func() bool { now, _ := n.loaded(); return !strings.Contains(now, "20000 . 500 }") })
 }
 
 // What the kernel says is enough: nobody waits for the next look.
@@ -453,24 +440,23 @@ func TestARemovalIsHeard(t *testing.T) {
 	}
 }
 
-// After a removal nothing is left, unless a site is closed.
+// After a removal nothing is left, unless there is a site.
 func TestTheNetworkIsForgotten(t *testing.T) {
 	n := newNetKernel(t)
 	a := phpSite(t, "a.test")
 	n.apply(a)
 	n.write(unitDir+"/nftables.service.d/mine.conf", "")
-	n.close(a, true)
-	n.mustEnsure()
 	n.running[networkUnit] = true
 	said, err := n.forgetNetwork(t.Context())
 	if err != nil || !strings.Contains(said, "a.test") || !strings.Contains(said, "nft delete table inet simple_panel") {
 		t.Errorf("%q, %v", said, err)
 	}
 	if table, _ := n.loaded(); table == "" || n.dropIns(a) != 3 {
-		t.Error("a closed site was opened")
+		t.Error("the site was opened")
 	}
-	n.close(a, false)
-	n.mustEnsure()
+	if err := n.delete(a); err != nil {
+		t.Fatal(err)
+	}
 	if said, err := n.forgetNetwork(t.Context()); err != nil || said != "" {
 		t.Errorf("%q, %v", said, err)
 	}
@@ -480,9 +466,6 @@ func TestTheNetworkIsForgotten(t *testing.T) {
 	for _, path := range []string{networkPath, nftablesDropIn, networkRules} {
 		if ok, _ := n.exists(path); ok {
 			t.Errorf("%s is still there", path)
-		}
-		if known, err := n.hashesOf(path); err != nil || len(known) > 0 {
-			t.Errorf("a new installation would take %s for deleted by somebody", path)
 		}
 	}
 	if !slices.ContainsFunc(n.lines(), func(line string) bool { return strings.HasSuffix(line, " stop "+networkUnit) }) {
@@ -506,18 +489,18 @@ func TestATableThatGoesDuringALoadComesBack(t *testing.T) {
 	n.apply(phpSite(t, "a.test"))
 	n.mustEnsure()
 	n.losing = 1
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || !strings.Contains(err.Error(), "does not have them") {
+	if err := n.ensureNetwork(t.Context()); err == nil || !strings.Contains(err.Error(), "does not have them") {
 		t.Errorf("nobody has looked whether the table is there: %v", err)
 	}
-	// The file is the new one nevertheless: one that was closed since would be open with that from before.
+	// The file is the new one nevertheless: with that from before, a site would have other exceptions.
 	n.networkStays(t.Context())
 	if table, _ := n.loaded(); table == "" {
 		t.Error("the table is still away")
 	}
-	n.close(phpSite(t, "a.test"), true)
+	n.allow(phpSite(t, "a.test"), "3000")
 	n.losing = 1
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || !strings.Contains(n.read(networkRules), "20000 . 20000") {
-		t.Errorf("%v: the closed site is open", err)
+	if err := n.ensureNetwork(t.Context()); err == nil || !strings.Contains(n.read(networkRules), "20000 . 3000") {
+		t.Errorf("%v: the site has not its exception", err)
 	}
 	n.networkStays(t.Context())
 	// The kernel does not answer. That is no table that is missing.
@@ -538,8 +521,8 @@ func TestATableThatGoesDuringALoadComesBack(t *testing.T) {
 	// Somebody changes the rules between the load and the first look. That must not count as right from then on.
 	n.apply(phpSite(t, "c.test"))
 	n.meddling = 1
-	if err := n.ensureNetwork(gently(t.Context())); err != nil || len(n.elements["open"]) == 0 {
-		t.Errorf("%v, %q", err, n.elements["open"])
+	if err := n.ensureNetwork(t.Context()); err != nil || len(n.elements["own"]) == 0 {
+		t.Errorf("%v, %q", err, n.elements["own"])
 	}
 	// Without a file there is nothing to load.
 	n = newNetKernel(t)
@@ -551,45 +534,33 @@ func TestATableThatGoesDuringALoadComesBack(t *testing.T) {
 	}
 }
 
-// The pages say that somebody has changed what keeps a closed site from starting without the rules, and that stays until he
-// asks for it.
-func TestAClosedSiteThatNeedsNoRules(t *testing.T) {
+// What keeps a site from starting without the rules comes back if somebody has changed or deleted it.
+func TestASiteThatNeedsNoRules(t *testing.T) {
 	n := newNetKernel(t)
 	a := phpSite(t, "a.test")
 	n.apply(a)
-	n.close(a, true)
 	if err := n.renewNetwork(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if status := n.machine(); status.NetworkProblem != "" || status.NetworkUnknown || !status.NetworkClosed {
+	if status := n.machine(); status.NetworkProblem != "" || status.NetworkUnknown {
 		t.Errorf("%+v", status)
 	}
-	path := networkDropIns(a.User.String(), 20000)[0].path
-	n.write(path, "")
-	if err := n.renewNetwork(t.Context()); err != nil || n.read(path) != "" {
-		t.Errorf("%v, %q", err, n.read(path))
-	}
-	if status := n.machine(); status.NetworkLoose != "a.test" || status.NetworkProblem != "" {
-		t.Errorf("%q, %q", status.NetworkLoose, status.NetworkProblem)
-	}
-	a.Network.Closed = true
-	if state := n.status(a); !slices.Contains(state.ByHand, path) || len(state.Drift) != 1 {
-		t.Errorf("by hand %q, drift %q", state.ByHand, state.Drift)
-	}
-	// One of an earlier version is that of this one again.
-	if err := os.Remove(n.at(writtenPath(path))); err != nil {
-		t.Fatal(err)
-	}
-	n.write(path, "[Unit]\n# of an earlier version\n")
-	if err := n.recordWritten(path, []byte("[Unit]\n# of an earlier version\n")); err != nil {
-		t.Fatal(err)
-	}
-	if due, err := n.staleSite(gently(t.Context()), a.Domain); err != nil || !due {
-		t.Errorf("%t, %v", due, err)
+	dropIns := networkDropIns(a.User.String(), 20000)
+	for name, damage := range map[string]func(path string){"changed": func(path string) { n.write(path, "") }, "deleted": n.mustRemove} {
+		damage(dropIns[0].path)
+		if state := n.status(a); len(state.Drift) != 1 {
+			t.Errorf("%s: drift %q", name, state.Drift)
+		}
+		if due, err := n.staleSite(a.Domain); err != nil || !due {
+			t.Errorf("%s: %t, %v", name, due, err)
+		}
+		if err := n.renewNetwork(t.Context()); err != nil || n.read(dropIns[0].path) != string(dropIns[0].data) {
+			t.Errorf("%s: %v, %q", name, err, n.read(dropIns[0].path))
+		}
 	}
 }
 
-// neverStarted is a closed site after a start of the server without the rules.
+// neverStarted is a site after a start of the server without the rules.
 func (n *netKernel) neverStarted(spec api.SiteSpec) {
 	n.t.Helper()
 	programs, _, err := n.loadPrograms(spec.User.String())
@@ -616,7 +587,6 @@ func TestWhoHasWaitedForTheRules(t *testing.T) {
 	off.Enabled = false
 	for _, spec := range []api.SiteSpec{runs, waits, off, static} {
 		n.apply(spec)
-		n.close(spec, true)
 	}
 	n.mustEnsure()
 	down := func(state string) string {
@@ -659,7 +629,7 @@ func TestWhoHasWaitedForTheRules(t *testing.T) {
 	n.states[networkUnit] = "failed failed"
 	n.neverStarted(waits)
 	n.fail["InactiveExitTimestampMonotonic"] = "no"
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.machine().NetworkWaited != "static.test" {
+	if err := n.ensureNetwork(t.Context()); err == nil || n.machine().NetworkWaited != "static.test" {
 		t.Errorf("%v, %q have waited", err, n.machine().NetworkWaited)
 	}
 	delete(n.fail, "InactiveExitTimestampMonotonic")
@@ -716,7 +686,6 @@ func TestSitesThatHaveWaitedStartInTheEnd(t *testing.T) {
 	n := newNetKernel(t)
 	a := phpSite(t, "a.test")
 	n.apply(a)
-	n.close(a, true)
 	n.mustEnsure()
 	n.states[networkUnit] = "failed failed"
 	n.neverStarted(a)
@@ -755,7 +724,6 @@ func TestSitesThatWereStoppedWithTheRules(t *testing.T) {
 	n := newNetKernel(t)
 	a := phpSite(t, "a.test")
 	n.apply(a)
-	n.close(a, true)
 	n.mustEnsure()
 	service := fpmUnit(a.User.String()) + ".service"
 	delete(n.running, service)
@@ -764,7 +732,7 @@ func TestSitesThatWereStoppedWithTheRules(t *testing.T) {
 	}
 	delete(n.running, networkUnit)
 	n.fail["start --no-block"] = "Transport endpoint is not connected"
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || !n.running[networkUnit] {
+	if err := n.ensureNetwork(t.Context()); err == nil || !n.running[networkUnit] {
 		t.Fatalf("%v, the unit runs: %t", err, n.running[networkUnit])
 	}
 	clear(n.fail)
@@ -788,19 +756,13 @@ func TestAWaitingSiteStartsWithTheRulesThatAreThere(t *testing.T) {
 			n.refuse = "no"
 		},
 		"a file of systemd cannot be written": func(n *netKernel) {
-			if err := errors.Join(n.remove(nftablesDropIn), os.Remove(n.at(writtenPath(networkPath))), os.WriteFile(n.at(networkPath), []byte("of an earlier version"), 0o600), n.recordWritten(networkPath, []byte("of an earlier version"))); err != nil {
-				t.Fatal(err)
-			}
+			n.write(networkPath, "of an earlier version")
 			n.write(nftablesDropIn, "x")
-			if err := n.recordWritten(nftablesDropIn, []byte("x")); err != nil {
-				t.Fatal(err)
-			}
 			n.fail["daemon-reload"] = "no"
 		},
-		"the programs of another closed site are damaged": func(n *netKernel) {
+		"the programs of another site are damaged": func(n *netKernel) {
 			b := phpSite(t, "b.test")
 			n.apply(b)
-			n.close(b, true)
 			n.write(programRecords(b.User.String())+"/work.json", "{")
 		},
 		"the Redis of the site itself is damaged": func(n *netKernel) {
@@ -817,12 +779,11 @@ func TestAWaitingSiteStartsWithTheRulesThatAreThere(t *testing.T) {
 			n.t = t
 			a := phpSite(t, "a.test")
 			n.apply(a)
-			n.close(a, true)
 			n.mustEnsure()
 			n.states[networkUnit] = "failed failed"
 			n.neverStarted(a)
 			wrong(n)
-			if err := n.ensureNetwork(gently(t.Context())); err == nil && name != "nothing can be written down" && !strings.HasSuffix(name, "damaged") { // others say that
+			if err := n.ensureNetwork(t.Context()); err == nil && name != "nothing can be written down" && !strings.HasSuffix(name, "damaged") { // others say that
 				t.Error("nobody says that something is wrong")
 			}
 			if service := fpmUnit(a.User.String()) + ".service"; !n.running[service] {
@@ -838,7 +799,7 @@ func TestTheRulesThatHaveWorkedAreWrittenBack(t *testing.T) {
 	n.apply(phpSite(t, "a.test"))
 	n.mustEnsure()
 	working := n.read(networkRules)
-	n.apply(phpSite(t, "b.test"))
+	n.allow(phpSite(t, "a.test"), "3000")
 	n.broken = "no"
 	sites, err := n.networkSites(nil)
 	if err != nil {
@@ -849,7 +810,7 @@ func TestTheRulesThatHaveWorkedAreWrittenBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	n.write(networkRules, string(refused.data)) // as an attempt has left it on a disk that was full
-	if err := n.ensureNetwork(gently(t.Context())); err == nil || n.read(networkRules) != working {
+	if err := n.ensureNetwork(t.Context()); err == nil || n.read(networkRules) != working {
 		t.Errorf("%v: the server would start with rules that the kernel does not take", err)
 	}
 }
@@ -934,90 +895,15 @@ func TestThePagesDoNotWaitForSystemd(t *testing.T) {
 	}
 }
 
-// What a closed site is refused is noted for an open one, or the owner would close it without knowing what that breaks.
-func TestWhatIsNotedIsWhatClosingRefuses(t *testing.T) {
-	n := newNetKernel(t)
-	a, b := phpSite(t, "a.test"), phpSite(t, "b.test")
-	n.apply(a)
-	n.apply(b)
-	n.close(a, true)
-	n.mustEnsure()
-	rules := n.read(networkRules)
-	chain := func(name string) (lines []string) {
-		t.Helper()
-		_, body, ok := strings.Cut(rules, "\tchain "+name+" {\n")
-		if !ok {
-			t.Fatalf("there is no chain %s", name)
-		}
-		body, _, _ = strings.Cut(body, "\n\t}\n")
-		for line := range strings.Lines(body) {
-			if line = strings.TrimSpace(line); !strings.HasPrefix(line, "#") {
-				lines = append(lines, line)
-			}
-		}
-		return lines
-	}
-	// These are the exceptions, about the way in which a site reaches its own helpers, and about answers. A closed site is refused all
-	// others of these ports, which is why they are noted as well, in a list of their own.
-	apart := map[string][]string{
-		"site": {"ct direction reply oif lo jump answer", "tcp flags & (fin | syn | rst | ack) != syn accept",
-			"meta skuid . ip daddr . tcp dport @targets4 accept", "meta skuid . ip6 daddr . tcp dport @targets6 accept"},
-		"away": {"meta skuid . ip daddr @nets4 accept", "meta skuid . ip6 daddr @nets6 accept",
-			"meta l4proto { tcp, udp } meta skuid . ip daddr . th dport @netports4 accept", "meta l4proto { tcp, udp } meta skuid . ip6 daddr . th dport @netports6 accept"},
-		"here": {"meta l4proto { tcp, udp } meta skuid . th dport @ports accept",
-			"tcp dport 32768-60999 tcp flags & (syn | ack | rst | fin) == syn goto ask", "tcp dport 32768-60999 meta skuid . ct mark @own accept", "meta l4proto { tcp, udp } th dport 32768-60999 goto note_helper"},
-	}
-	seen := 0
-	for _, name := range []string{"site", "here", "away"} {
-		lines := func(name, prefix string, verdicts ...string) (all []string) {
-			for _, line := range chain(prefix + name) {
-				if slices.Contains(apart[name], line) {
-					seen++
-					continue
-				}
-				all = append(all, strings.NewReplacer(verdicts...).Replace(line))
-			}
-			return all
-		}
-		closed, open := lines(name, "", "goto rest", "REFUSED", "goto refuse", "REFUSED"), lines(name, "open_", "goto note", "REFUSED", "goto open_", "goto ")
-		if !slices.Equal(closed, open) {
-			t.Errorf("chain %s\nclosed: %s\nopen:   %s", name, strings.Join(closed, "\n        "), strings.Join(open, "\n        "))
-		}
-		if !slices.ContainsFunc(closed, func(line string) bool { return strings.Contains(line, "REFUSED") }) {
-			t.Errorf("chain %s refuses nothing", name)
-		}
-	}
-	if seen != 12 {
-		t.Errorf("%d of the lines apart are there", seen)
-	}
-	if !strings.Contains(rules, translated) || strings.Count(rules, translated) != 2 {
-		t.Error("the translated networks are not in both")
-	}
-}
-
-// Nothing is made before the setup has come to its end, for a user that is no site, or again and again while it fails.
+// Nothing is made before the setup has come to its end, or again and again while it fails.
 func TestWhenTheRulesAreMade(t *testing.T) {
 	n := newNetKernel(t)
-	n.apply(phpSite(t, "a.test"))
 	n.write(SetupPath, `{}`)
 	if err := n.renewNetwork(t.Context()); !errors.Is(err, errNotSetUp) || n.machine().NetworkProblem != "" {
 		t.Errorf("%v, %q", err, n.machine().NetworkProblem)
 	}
 	if ok, _ := n.exists(networkRules); ok {
 		t.Error("there are rules")
-	}
-	n.write(SetupPath, `{"Finished": true}`)
-	accts, err := n.loadAccounts()
-	if err != nil {
-		t.Fatal(err)
-	}
-	clear(accts.Users)
-	if err := n.saveAccounts(accts); err != nil {
-		t.Fatal(err)
-	}
-	n.mustEnsure()
-	if rules := n.read(networkRules); strings.Contains(rules, "simple_panel open { ") {
-		t.Errorf("a site without a user is among them: %s", rules)
 	}
 
 	every := networkEvery
@@ -1075,27 +961,17 @@ func TestWhoHasTheRulesMadeAgain(t *testing.T) {
 			t.Errorf("%s is not among the files of the server", path)
 		}
 	}
-	want := n.read(networkPath)
-	n.write(networkPath, "[Unit]\n")
-	seen := []api.ChangedFile{{Path: networkPath, Hash: hashOf([]byte("[Unit]\n"))}}
-	r := &renewal{}
-	n.renewServer(gently(t.Context(), seen...), r, seen)
-	if !poked() {
-		t.Error("not after a repair with a code")
-	}
-	if len(r.Problems) > 0 || n.read(networkPath) != want {
-		t.Errorf("%v, %s", r.Problems, n.read(networkPath))
+	if n.renewServer(t.Context(), &renewal{}); !poked() {
+		t.Error("not after a look at all files")
 	}
 }
 
-// Before there is a unit, a closed site has no files that name it: it could not start at all. After all of it was taken away
-// by hand and the panel was installed again, they come back.
-func TestTheFilesOfAClosedSiteComeWithTheUnit(t *testing.T) {
+// Before there is a unit, a site has no files that name it: it could not start at all. What somebody has deleted comes back.
+func TestTheFilesOfASiteComeWithTheUnit(t *testing.T) {
 	n := newNetKernel(t)
 	a := phpSite(t, "a.test")
 	n.apply(a)
-	n.close(a, true)
-	a.Network.Closed = true
+	n.forget()
 	if files, err := n.networkFilesOf(a, 20000); err != nil || len(files) > 0 {
 		t.Errorf("%v, %v", files, err)
 	}
@@ -1114,13 +990,6 @@ func TestTheFilesOfAClosedSiteComeWithTheUnit(t *testing.T) {
 		if err := os.Remove(n.at(path)); err != nil {
 			t.Fatal(err)
 		}
-	}
-	n.mustEnsure() // the rules are still there, so somebody has deleted these alone
-	if ok, _ := n.exists(networkPath); ok || n.dropIns(a) > 0 {
-		t.Error("what somebody has deleted is back")
-	}
-	if err := os.Remove(n.at(networkRules)); err != nil {
-		t.Fatal(err)
 	}
 	n.mustEnsure()
 	for _, path := range paths {
@@ -1230,7 +1099,7 @@ func TestAFileThatSomebodyHasDamaged(t *testing.T) {
 		},
 		"deleted, and the last load has failed": func(n *netKernel) {
 			n.losing = 1
-			if err := n.ensureNetwork(gently(t.Context())); err == nil {
+			if err := n.ensureNetwork(t.Context()); err == nil {
 				t.Fatal("it has worked")
 			}
 			if err := os.Remove(n.at(networkRules)); err != nil {
@@ -1261,21 +1130,20 @@ func TestAFileThatSomebodyHasDamaged(t *testing.T) {
 		// Rules that the kernel does not take leave the last good ones there.
 		damage(n)
 		n.broken = "no"
-		n.apply(phpSite(t, "b.test"))
-		if err := n.ensureNetwork(gently(t.Context())); err == nil || n.read(networkRules) != want {
+		n.allow(phpSite(t, "a.test"), "3000")
+		if err := n.ensureNetwork(t.Context()); err == nil || n.read(networkRules) != want {
 			t.Errorf("%s: %v, the server would start with %q", name, err, n.read(networkRules))
 		}
 	}
 }
 
-// Without the numbers of the users nobody knows which rules there have to be. A closed site stays closed, and who waits is not
+// Without the numbers of the users nobody knows which rules there have to be. The sites keep their exceptions, and who waits is not
 // forgotten.
 func TestWithoutTheNumbersOfTheUsers(t *testing.T) {
 	for name, content := range map[string]string{"missing": "", "damaged": "{"} {
 		n := newNetKernel(t)
 		a := phpSite(t, "a.test")
 		n.apply(a)
-		n.close(a, true)
 		if err := n.renewNetwork(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -1290,9 +1158,9 @@ func TestWithoutTheNumbersOfTheUsers(t *testing.T) {
 		}
 		damage()
 		if err := n.renewNetwork(t.Context()); err == nil || n.read(networkRules) != rules {
-			t.Errorf("%s: %v, the closed site is open", name, err)
+			t.Errorf("%s: %v, the rules are others", name, err)
 		}
-		if status := n.machine(); status.NetworkProblem == "" || !status.NetworkClosed || status.NetworkInPlace {
+		if status := n.machine(); status.NetworkProblem == "" || status.NetworkInPlace {
 			t.Errorf("%s: %+v", name, status)
 		}
 		if _, err := n.forgetNetwork(t.Context()); err == nil || n.read(networkRules) != rules || !strings.Contains(err.Error(), "nft delete table") {

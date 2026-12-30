@@ -936,7 +936,7 @@ func TestRedisFilesOfAnEarlierVersion(t *testing.T) {
 	}
 	renew := func(what string, want [2]int) {
 		t.Helper()
-		if err := s.renewSite(gently(t.Context()), spec.Domain); err != nil {
+		if err := s.renewSite(t.Context(), spec.Domain); err != nil {
 			t.Fatal(err)
 		}
 		for _, f := range redisFilesOf(spec, 0, []api.RedisInstance{redisInstance(t, "main 256"), redisInstance(t, "second 64 refuse")}) {
@@ -950,7 +950,7 @@ func TestRedisFilesOfAnEarlierVersion(t *testing.T) {
 	}
 	s.outdate(redisConfPath(user, main), redisConfPath(user, second))
 	renew("a comment", [2]int{1, 1})
-	s.writeAsPanel(redisConfPath(user, main), s.read(redisConfPath(user, main))+"maxclients 10\n")
+	s.write(redisConfPath(user, main), s.read(redisConfPath(user, main))+"maxclients 10\n")
 	renew("a setting", [2]int{2, 1})
 	s.outdate(redisUnitPath(user, second))
 	renew("a unit", [2]int{2, 2})
@@ -958,7 +958,7 @@ func TestRedisFilesOfAnEarlierVersion(t *testing.T) {
 	// If it does not restart, that is tried again, although its files are right by then.
 	s.outdate(redisUnitPath(user, second))
 	s.fail["restart --no-block "+redisUnit(user, second)] = "no"
-	if err := s.renewSite(gently(t.Context()), spec.Domain); err == nil {
+	if err := s.renewSite(t.Context(), spec.Domain); err == nil {
 		t.Error("an instance does not restart, and nobody says so")
 	}
 	delete(s.fail, "restart --no-block "+redisUnit(user, second))
@@ -966,24 +966,9 @@ func TestRedisFilesOfAnEarlierVersion(t *testing.T) {
 	if state := s.status(spec); len(state.Drift) > 0 {
 		t.Errorf("drift %q", state.Drift)
 	}
-
-	// What somebody has changed by hand stays, until somebody saves the instance again.
-	mine := s.read(redisConfPath(user, main)) + "maxclients 11\n"
-	s.write(redisConfPath(user, main), mine)
-	if err := s.renewSite(gently(t.Context()), spec.Domain); err != nil || s.read(redisConfPath(user, main)) != mine {
-		t.Errorf("%v, it is now\n%s", err, s.read(redisConfPath(user, main)))
-	}
-	if state := s.status(spec); !slices.Contains(state.ByHand, redisConfPath(user, main)) {
-		t.Errorf("%+v", state)
-	}
-	s.mustSetRedis(spec, []string{"main 256"})
-	if strings.Contains(s.read(redisConfPath(user, main)), "maxclients") || starts()[0] != 3 {
-		t.Errorf("after %v starts:\n%s", starts(), s.read(redisConfPath(user, main)))
-	}
 }
 
-// Somebody has given an instance the other way to keep its data by hand. As long as his file stays, nothing
-// that it needs may be deleted.
+// Somebody has given an instance the other way to keep its data by hand. The panel takes that back, and nothing is lost.
 func TestAWayChosenByHandLosesNothing(t *testing.T) {
 	s, spec := redisSite(t, "main 256")
 	user, main := spec.User.String(), redisNamed(t, "main")
@@ -995,18 +980,23 @@ func TestAWayChosenByHandLosesNothing(t *testing.T) {
 	if err := s.mark(redisMarker(user, main), markApply); err != nil { // the worst moment
 		t.Fatal(err)
 	}
-	if err := s.followRedis(gently(t.Context()), spec, 20000); err != nil {
+	if err := s.followRedis(t.Context(), spec, 20000); err != nil {
 		t.Fatal(err)
 	}
 	s.crashRedis(spec, "main")
 	if data := s.redisHolds(spec, "main"); data != "jobs" {
 		t.Errorf("it has %q", data)
 	}
-	// Saved again, it is as the panel wants it, with its data.
-	s.mustSetRedis(spec, []string{"main 256"})
+	s.running[nginxService] = true
+	r := &renewal{Sites: map[ident.Domain]string{}}
+	s.renewSites(t.Context(), r)
+	s.turnRedis(t.Context(), r)
 	s.crashRedis(spec, "main")
-	if data := s.redisHolds(spec, "main"); data != "jobs" || keepsLog([]byte(s.read(redisConfPath(user, main)))) {
-		t.Errorf("it has %q", data)
+	if data := s.redisHolds(spec, "main"); data != "jobs" || len(r.Sites) > 0 {
+		t.Errorf("after the renewal it has %q, %v", data, r.Sites)
+	}
+	if keepsLog([]byte(s.read(redisConfPath(user, main)))) {
+		t.Error("it still has the way of somebody")
 	}
 }
 
@@ -1089,7 +1079,7 @@ func TestASiteCanBeAppliedWhateverItsRedisDoes(t *testing.T) {
 		s, spec := redisSite(t, "main 256")
 		s.redis.says = says
 		conf := redisConfPath(spec.User.String(), redisNamed(t, "main"))
-		s.writeAsPanel(conf, strings.Replace(s.read(conf), "maxmemory 256mb", "maxmemory 64mb", 1)) // so it is to be told something
+		s.write(conf, strings.Replace(s.read(conf), "maxmemory 256mb", "maxmemory 64mb", 1)) // so it is to be told something
 		s.mustDo(s.mark(redisMarker(spec.User.String(), redisNamed(t, "main")), markApply))
 		var said []string
 		if _, err := s.applyCertified(t.Context(), spec, func(line string) { said = append(said, line) }); err != nil {
@@ -1192,7 +1182,7 @@ func TestNobodyWaitsForAnInstanceWithTheLockOfTheServer(t *testing.T) {
 					t.Errorf("while the site is applied, others wait for %s", worst)
 				}
 				s, spec = begin()
-				if worst := s.worstWait(func() { _ = s.renewSite(gently(t.Context()), spec.Domain) }); worst > most {
+				if worst := s.worstWait(func() { _ = s.renewSite(t.Context(), spec.Domain) }); worst > most {
 					t.Errorf("while its files are renewed, others wait for %s", worst)
 				}
 				for _, to := range []string{evil.from, "main 300", "main 300 refuse"} {
@@ -1277,11 +1267,11 @@ func TestTheRenewalFinishesAChangeOfRedis(t *testing.T) {
 	delete(s.fail, restart)
 	// But not while the last change of the site itself is unfinished: somebody has to apply that first.
 	s.mustDo(s.mark(spec.Domain.String(), markApply))
-	if due, err := s.staleSite(gently(t.Context()), spec.Domain); due || err != nil {
+	if due, err := s.staleSite(spec.Domain); due || err != nil {
 		t.Errorf("due %v, %v", due, err)
 	}
 	s.mustDo(s.remove(markerPath(spec.Domain.String())))
-	if err := s.renewSite(gently(t.Context()), spec.Domain); err != nil {
+	if err := s.renewSite(t.Context(), spec.Domain); err != nil {
 		t.Fatal(err)
 	}
 	if state := s.status(spec); len(state.Drift) > 0 {

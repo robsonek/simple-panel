@@ -77,7 +77,6 @@
   "no_last_backup": "Na tomto serveru ještě nejsou zálohy a bez poslední zálohy panel web nesmaže. Zálohování nastavíte tímto příkazem na serveru: `sudo simple-panel setup`",
   "last_backup": "Nejdřív se vytvoří poslední záloha. Pokud selže, nic se nesmaže. Co web zapíše od začátku této zálohy do svého zastavení, v ní být nemusí.",
   "last_kept_not_known": "Jak dlouho se tato záloha uchová, teď není známo.",
-  "last_kept_unsaid": "Není známo, na jak dlouho se záloha uchová.",
   "last_kept": {"one": "Záloha se uchová {n} den.", "few": "Záloha se uchová {n} dny.", "many": "Záloha se uchová {n} dne.", "other": "Záloha se uchová {n} dní."},
   "last_kept_at_least": {"one": "Záloha se uchová nejméně {n} den.", "few": "Záloha se uchová nejméně {n} dny.", "many": "Záloha se uchová nejméně {n} dne.", "other": "Záloha se uchová nejméně {n} dní."},
   "earlier_go": "Až tato doba uplyne, smaže se spolu se všemi dřívějšími zálohami webu {site}, i těmi ze ztraceného serveru.",

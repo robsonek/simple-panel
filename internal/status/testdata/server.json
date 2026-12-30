@@ -117,18 +117,6 @@
         "text": "",
         "command": "sudo simple-panel ssh confirm",
         "hidden": false
-      },
-      {
-        "key": "open-sites",
-        "level": "",
-        "site": "",
-        "names": [
-          "blog.test"
-        ],
-        "title": "1 site reaches everything",
-        "text": "Close it on its tab Network.",
-        "command": "",
-        "hidden": false
       }
     ]
   },
@@ -146,7 +134,6 @@
       "redis": [],
       "cron_jobs": [],
       "network": {
-        "closed": false,
         "exceptions": [],
         "certain": true
       },
@@ -251,7 +238,6 @@
         }
       ],
       "network": {
-        "closed": true,
         "exceptions": [
           "port 25 of this server",
           "10.0.0.5 port 5432"

@@ -7,23 +7,19 @@
 #   run.sh dev       run the panel in the clone sp-test-dev, for a browser on this
 #                    machine; if it exists, only replace the program and restart
 #   run.sh dev-stop  delete that clone with all its data
-#   run.sh newest    print the newest release before this commit, by the tags; nothing if there is none
 #
 # RUN   space-separated test names, each passed to -test.run
 # BASE  what the clones are made from: clean (default) or web
 # JOBS  how many clones to run at once: 1 (default) or 2
 # PORT  where dev makes the panel available on localhost: 18080 by default
 # SP_VM_OUT  the directory for the logs, an absolute path: dist/vm by default
-# SP_VM_NEWEST  the release that the tests of an upgrade begin with, for example 0.7.0: that of
-#               "run.sh newest" by default. With "none" they are left out, for a first release
 # SP_VM_RESULTS  a file that gets a line for each test: its name, ok or FAIL, and its seconds. With it, all
 #                tests run, also after a failure: the VM leaves its journal next to the log and is deleted. What
 #                belongs to a test that has passed is deleted as well
 #
 # The clone gets cmd/simple-panel as /usr/bin/simple-panel; tests run as root.
 # For tests of the package and of the setup, see needs_packages, it also gets two
-# versions of the .deb in /tmp; for tests of the upgrade from the newest release, see
-# needs_released, also the one of that; for tests of install.sh, see needs_repos, signed
+# versions of the .deb in /tmp; for tests of install.sh, see needs_repos, signed
 # package repositories, which takes Docker and gpg on this machine; for tests of
 # certificates, see needs_pebble, the ACME server Pebble, which is kept in
 # dist/pebble; for tests of backups, see needs_s3, the S3 server versitygw, which is
@@ -210,43 +206,6 @@ build_packages() {
 	done
 }
 
-# needs_released TESTS tells whether these tests begin with the newest release.
-needs_released() {
-	case $1 in
-	*FromTheNewestRelease*) ;;
-	*) return 1 ;;
-	esac
-}
-
-# newest_release prints the highest version that has a tag before this commit, or nothing.
-newest_release() {
-	local tags
-	tags=$(git -C "$root" tag --list 'v[0-9]*' --merged HEAD --no-contains HEAD --sort=-version:refname) || return
-	awk '!/-/ && !found++ {print substr($0, 2)}' <<<"$tags"
-}
-
-# released prints the version that these tests begin with.
-released() {
-	local newest=${SP_VM_NEWEST:-}
-	[ -n "$newest" ] || newest=$(newest_release) || return
-	[ -n "$newest" ] || die "there is no tag of an earlier release here; get them with: git fetch --tags. If this is the first release, leave out the upgrade with SP_VM_NEWEST=none"
-	echo "$newest"
-}
-
-# build_released DIR VERSION puts the package of that version into DIR. It is made from its tag, in a
-# clone outside of this repository, by the script that has made the release.
-build_released() (
-	released=$2
-	arch=$(guest_arch)
-	work=$(mktemp -d /tmp/sp-released.XXXXXX) || exit
-	trap 'rm -rf "$work"' EXIT
-	git clone --quiet --shared --no-checkout "$root" "$work/src" || exit
-	git -C "$work/src" checkout --quiet --detach "v$released" ||
-		die "there is no tag v$released here; get it with: git fetch --tags"
-	ARCH=$arch VERSION=$released OUT=$work "$work/src/scripts/build-deb.sh" &&
-		mv "$work/simple-panel_${released}_$arch.deb" "$1/simple-panel_released-$released.deb"
-)
-
 # needs_repos TESTS tells whether these tests install from a repository.
 needs_repos() {
 	case $1 in
@@ -387,12 +346,9 @@ send_files() {
 	# The units are for tests of backups that do not install the package, and the documentation
 	# has the commands that some tests try.
 	local files=("$2/vm.test" "$2/simple-panel" "$root/packaging/simple-panel-backup.service" "$root/packaging/simple-panel-backup.timer") more
-	for more in backups recovery php-without-sury laravel deployment wordpress status own-settings; do
+	for more in backups recovery php-without-sury laravel deployment wordpress status own-settings server; do
 		files+=("$root/docs/$more.md")
 	done
-	while IFS= read -r more; do
-		files+=("$more")
-	done < <(find "$2" -maxdepth 1 -name 'simple-panel_released-*.deb')
 	for more in simple-panel_old.deb simple-panel_new.deb repos.tar pebble pebble-challtestsrv versitygw; do
 		[ ! -f "$2/$more" ] || files+=("$2/$more")
 	done
@@ -606,32 +562,15 @@ run_tests() {
 	# shellcheck disable=SC2086 # splitting RUN into test names is intended
 	set -- ${RUN:-}
 	[ $# -gt 0 ] || die "nothing to run; use: make vm-test RUN=TestName"
-	if [ "${SP_VM_NEWEST:-}" = none ]; then
-		local test kept=
-		for test; do
-			case $test in
-			*FromTheNewestRelease | *'FromTheNewestRelease$') echo "LEFT OUT: $test, because there is no earlier release" ;;
-			*) kept="$kept $test" ;;
-			esac
-		done
-		# shellcheck disable=SC2086 # as above
-		set -- $kept
-		[ $# -gt 0 ] || return 0
-	fi
-
 	ensure_vm "$source"
 
-	local id build tests version
+	local id build tests
 	id=$(date +%H%M%S)-$$
 	build=${SP_VM_OUT:-$root/dist/vm}/$id
 	mkdir -p "$build"
 	build_binaries "$build"
 	tests=$(selected "$@")
 	! needs_packages "$tests" || build_packages "$build"
-	if needs_released "$tests"; then
-		version=$(released)
-		build_released "$build" "$version"
-	fi
 	! needs_repos "$tests" || build_repos "$build"
 	! needs_pebble "$tests" || get_pebble "$build"
 	! needs_s3 "$tests" || get_s3 "$build"
@@ -731,6 +670,5 @@ base-web) ensure_vm "$web_base" ;;
 test) run_tests ;;
 dev) run_dev ;;
 dev-stop) stop_dev ;;
-newest) newest_release ;;
-*) die "usage: run.sh base|base-web|test|dev|dev-stop|newest" ;;
+*) die "usage: run.sh base|base-web|test|dev|dev-stop" ;;
 esac

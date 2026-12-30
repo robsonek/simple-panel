@@ -45,8 +45,6 @@ func TestNoFormOpensWhatTheServerKeepsClosed(t *testing.T) {
 		"/apply": {}, "/php": {}, "/settings": {}, "/access": {}, "/tls/mode": {fields: []string{"mode", api.TLSSelfSigned}},
 		"/access/password": {[]string{"user", "bob", "password", sitePassword}, true}, "/access/password/delete": {},
 		"/tls/upload":            {[]string{"certificate", "x", "key", "x"}, true},
-		"/network/close":         {},
-		"/network/open":          {},
 		"/network/allow-port":    {fields: []string{"port", "9999"}},
 		"/network/allow-network": {fields: []string{"network", "10.0.0.5"}},
 		"/network/remove":        {fields: []string{"exception", "port 25 of this server"}},
@@ -54,9 +52,7 @@ func TestNoFormOpensWhatTheServerKeepsClosed(t *testing.T) {
 	closed := closedExcept([]string{"25"})
 	newPanel := func(action string) *networkPanel {
 		p := newNetworkPanel(t, "kind", "php")
-		if action != "/network/close" { // each of them has something to do
-			p.set(closed)
-		}
+		p.set(closed)
 		if action == "/access/password/delete" {
 			if _, err := p.Store.UpdateSite(t.Context(), p.site().ID, p.site().Version(), func(spec *api.SiteSpec) { spec.Access = withPassword("bob") }, "x", 0, p.time); err != nil {
 				t.Fatal(err)
@@ -89,9 +85,7 @@ func TestNoFormOpensWhatTheServerKeepsClosed(t *testing.T) {
 		"a password":      {func(p *networkPanel) { p.applied.Access = withPassword("eve") }, "with the user name eve"},
 		"only Cloudflare": {func(p *networkPanel) { p.applied.Access.CloudflareOnly = true }, "Everybody can reach the site directly, past Cloudflare"},
 		"disabled":        {func(p *networkPanel) { p.applied.Enabled = false }, "It is enabled: visitors reach it again"},
-		"by hand":         {func(p *networkPanel) { p.byHand = []string{"/etc/x.conf"} }, "and this writes them again: /etc/x.conf. If something was closed there by hand, this opens it."},
 		"not known":       {func(p *networkPanel) { p.fails[api.OpSiteList] = errors.New("hang up") }, "So it is not known who can open the site now."},
-		"files not known": {func(p *networkPanel) { p.fails[api.OpSiteStatus] = errors.New("hang up") }, "It is not known whether somebody has changed files of this site"},
 	}
 	for name, tt := range strict {
 		for action, form := range forms {
@@ -117,8 +111,7 @@ func TestNoFormOpensWhatTheServerKeepsClosed(t *testing.T) {
 	}
 	// Whoever turns the site off is in a hurry, and nobody sees anything of it afterwards: that asks nothing.
 	for name, tt := range strict {
-		p := newPanel("/network/close")
-		p.set(api.NetworkSpec{Closed: true})
+		p := newPanel("/network/remove")
 		p.agentHas(func() { tt.change(p) })
 		settings := sitePath(p.site()) + "/settings"
 		if res := p.panel.change(p.panel.get(settings), settings, "enabled", "-"); res.StatusCode != 303 || p.site().Spec.Enabled {
@@ -341,7 +334,7 @@ func TestAnUploadSaysWhatElseItOpens(t *testing.T) {
 // A site that the panel does not know gets the settings of the form for a new one.
 func TestTakingASiteOverSaysWhatThatOpens(t *testing.T) {
 	p := sitesPanel(t)
-	there := api.SiteSpec{Domain: domain("old.example"), User: ident.DeriveSiteUser(domain("old.example")), Kind: api.KindStatic, Access: withPassword("eve"), Network: api.NetworkSpec{Closed: true}}
+	there := api.SiteSpec{Domain: domain("old.example"), User: ident.DeriveSiteUser(domain("old.example")), Kind: api.KindStatic, Access: withPassword("eve")}
 	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
 		switch op {
 		case api.OpSiteStatus:
@@ -358,7 +351,7 @@ func TestTakingASiteOverSaysWhatThatOpens(t *testing.T) {
 // What the server had is forgotten once the site is off. So whoever enables it reads all that it opens, however it came to that.
 func TestAStricterServerIsNotForgottenWhenTheSiteWasDisabled(t *testing.T) {
 	p := newNetworkPanel(t, "kind", "php")
-	p.set(api.NetworkSpec{Closed: true})
+	p.set(api.NetworkSpec{})
 	p.agentHas(func() {
 		p.applied.Access = withPassword("eve")
 		p.applied.Access.BlockedIPs = blocking("198.51.100.0/24")

@@ -291,7 +291,7 @@ func TestBackupOnANearlyFullDisk(t *testing.T) {
 	}
 
 	before := free()
-	out = mustDocumented(t, "sudo simple-panel backup retention --days 7 --only local")
+	out = mustDocumented(t, "sudo simple-panel backup retention --days 7", "--days 7", "--days 7 --weeks 0 --months 0 --yes")
 	if after := free(); after < before+350 || !strings.Contains(out, "That has freed") {
 		t.Errorf("%d MB were free, and now %d", before, after)
 	}
@@ -378,7 +378,9 @@ func TestBackupPruneOnASmallDisk(t *testing.T) {
 
 	before := free()
 	var out setupOutput
-	least := lowest(func() { out = mustRun(t, "backup", "retention", "--days", "3") })
+	least := lowest(func() {
+		out = mustRun(t, "backup", "retention", "--days", "3", "--weeks", "0", "--months", "0", "--yes")
+	})
 	t.Logf("%d MB were free, at least %d MB meanwhile, and now %d MB; the reserve is %d MB\n%s", before, least, free(), reserve, out)
 	if least+10 < reserve {
 		t.Errorf("only %d MB were free meanwhile, and %d MB have to stay", least, reserve)

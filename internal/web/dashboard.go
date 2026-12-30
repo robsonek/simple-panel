@@ -191,10 +191,10 @@ func (s *server) askAboutSites(ctx context.Context, all *sync.WaitGroup, questio
 var (
 	aboutServices     = []string{"service-down", "service-off", "service-disabled", "service-missing", "service-replaced", "service-old-program"}
 	aboutUpdates      = []string{"updates-unknown", "updates-off", "updates-overdue", "updates-held", "updates-failed", "updates-not-seen", "packages-broken", "packages-stuck", "repository", "repository-changed", "repository-key"}
-	aboutNetwork      = []string{"network-rules", "network-idle", "network-loose", "network-waited"}
+	aboutNetwork      = []string{"network-rules", "network-idle", "network-waited"}
 	aboutBackups      = []string{"backup-none", "backup-unscheduled", "backup-old", "backup-failed", "backup-damaged", "backup-not-expiring", "backup-no-remote"}
 	aboutCertificates = []string{"certificate-missing", "certificate-expired", "certificate-ends", "certificate-not-real"}
-	aboutFiles        = []string{"files-outdated", "files-changed", "files-attention"}
+	aboutFiles        = []string{"files-outdated", "files-attention"}
 	aboutSites        = []string{"site-missing", "site-damaged", "site-unfinished", "site-unknown", "site-failed", "program-differs", "redis-differs"}
 	aboutSSH          = []string{"ssh-exceptions", "ssh-old-config", "ssh-other-port", "ssh-config", "ssh-down"}
 	aboutRedis        = []string{"redis-down", "redis-full", "redis-almost", "redis-differs"}
@@ -215,7 +215,7 @@ var dashboardQuestions = []struct {
 	keys []string
 }{
 	// It also says since when the server runs, without which nobody can tell whether something is overdue.
-	{texts.Of("unchecked.disks"), []string{"disk-full", "reboot-needed", "kernel-guard", "network-rules", "network-idle", "network-loose", "network-waited", "email-pending", "backup-old", "updates-not-seen"}},
+	{texts.Of("unchecked.disks"), []string{"disk-full", "reboot-needed", "kernel-guard", "network-rules", "network-idle", "network-waited", "email-pending", "backup-old", "updates-not-seen"}},
 	{texts.Of("unchecked.services"), aboutServices},
 	{texts.Of("unchecked.updates"), aboutUpdates},
 	{texts.Of("unchecked.backups"), aboutBackups},
@@ -525,13 +525,8 @@ func (h *health) aboutServer() {
 		about("network-idle", h.Server.NetworkIdle, texts.Of("warnings.network_idle"), texts.Of("warnings.network_idle_text", "sites", h.Server.NetworkIdle), "")
 	case h.Server.NetworkInPlace:
 		about("network-rules", networkUnsure, texts.Of("warnings.network_unsure"), texts.Sentences(problem, texts.Of("warnings.network_unsure_text")), "")
-	case !h.Server.NetworkClosed: // a kernel that has none for such rules can only be left as it is, and nothing is lost
-		about("network-rules", networkUnused, texts.Of("warnings.network_missing"), texts.Of("advice.network", "problem", sentenceEnd(capital(h.Server.NetworkProblem))), networkCommand)
 	default:
 		about("network-rules", networkMissing, texts.Of("warnings.network_missing"), texts.Sentences(problem, texts.Of("warnings.network_missing_text")), networkCommand)
-	}
-	if h.Server.NetworkLoose != "" {
-		about("network-loose", h.Server.NetworkLoose, texts.Of("warnings.network_loose"), texts.Of("warnings.network_loose_text", "sites", h.Server.NetworkLoose), "")
 	}
 	if h.Server.NetworkWaited != "" {
 		about("network-waited", h.Server.NetworkWaited, texts.Of("warnings.network_waited"), texts.Of("warnings.network_waited_text", "sites", h.Server.NetworkWaited), "sudo journalctl --boot --unit=simple-panel-network")
@@ -1122,14 +1117,6 @@ func (h *health) aboutFiles() {
 			text = append(text, sentenceEnd(note))
 		}
 		h.warn(warning{Key: "files-attention", Names: untilThe(". ", h.Files.Notes), Kind: "warning", Path: "/server", Section: filesSection, Title: texts.Of("warnings.files_odd"), Text: texts.OnlyEnglish(strings.Join(text, " "))})
-	}
-	if len(h.Files.Changed) > 0 {
-		var paths []string
-		for _, f := range h.Files.Changed {
-			paths = append(paths, f.Path)
-		}
-		h.warn(warning{Key: "files-changed", Names: paths, Kind: "warning", Path: "/server", Section: filesSection, Listed: true, Title: texts.Of("warnings.files_changed"),
-			Text: texts.Of("warnings.files_changed_text", "names", texts.Commas(asTheyAre(paths)))})
 	}
 }
 

@@ -29,7 +29,6 @@
   "do_change_the_program": "Zmień ustawienia programu",
   "do_change_the_schedule_of_the_backups": "Zmień harmonogram kopii zapasowych",
   "do_change_the_site": "Zmień ustawienia witryny",
-  "do_close_the_network": "Zamknij sieć",
   "do_close_the_port": "Zamknij port",
   "do_create_the_site": "Utwórz witrynę",
   "do_create_the_site_anew": "Utwórz witrynę od nowa",
@@ -40,7 +39,6 @@
   "do_delete_the_site": "Usuń witrynę",
   "do_enable_the_cron_job": "Włącz zadanie crona",
   "do_hide_the_warning": "Ukryj ostrzeżenie",
-  "do_let_this_site_reach_everything": "Pozwól tej witrynie łączyć się ze wszystkim",
   "do_open_the_port": "Otwórz port",
   "do_remove_php": "Usuń PHP",
   "do_remove_redis": "Usuń Redisa",
@@ -59,6 +57,5 @@
   "do_set_the_password_of_the_site": "Ustaw hasło witryny",
   "do_take_over_redis": "Przejmij Redisa",
   "do_turn_off_automatic_updates": "Wyłącz automatyczne aktualizacje",
-  "do_upload_a_certificate": "Wgraj certyfikat",
-  "do_write_the_file_again": "Zapisz plik ponownie"
+  "do_upload_a_certificate": "Wgraj certyfikat"
 }

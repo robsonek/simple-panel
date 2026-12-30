@@ -15,7 +15,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
-// world is a server with sites, of which a.test is to be closed at the end: the disk, the kernel, and systemd with what it has
+// world is a server with sites: the disk, the kernel, and systemd with what it has
 // read. All of it can be kept at a moment, to go on from there with another agent.
 type world struct {
 	*netKernel
@@ -119,12 +119,14 @@ func newWorld(t *testing.T, prepare func(w *world)) *world {
 	for _, name := range []string{"a.test", "b.test"} {
 		w.apply(phpSite(t, name))
 	}
+	w.forget()
+	w.read = w.units()
 	prepare(w)
 	return w
 }
 
 // wrong says what is not in order in the end, or "".
-func (w *world) wrong(closed bool) string {
+func (w *world) wrong() string {
 	w.t.Helper()
 	var all []string
 	add := func(format string, args ...any) { all = append(all, fmt.Sprintf(format, args...)) }
@@ -143,18 +145,9 @@ func (w *world) wrong(closed bool) string {
 		add("the kernel has other rules")
 	}
 	a := phpSite(w.t, "a.test")
-	files := []file{networkUnitFile(), nftablesFile()}
-	if closed {
-		files = append(files, networkDropIns(a.User.String(), 20000)...)
-	} else if n := w.dropIns(a); n > 0 {
-		add("the open site has %d files", n)
-	}
-	for _, f := range files {
+	for _, f := range append(networkDropIns(a.User.String(), 20000), networkUnitFile(), nftablesFile()) {
 		if problem, err := w.check(f); err != nil || problem != "" {
 			add("%s %v", problem, err)
-		}
-		if byHand, err := w.handmade(f.path); err != nil || byHand {
-			add("%s counts as changed by somebody", f.path)
 		}
 	}
 	if !maps.Equal(w.read, w.units()) {
@@ -171,8 +164,8 @@ func (w *world) wrong(closed bool) string {
 			add("the marker %s is there", marker)
 		}
 	}
-	if status := w.machine(); status.NetworkProblem != "" || status.NetworkLoose != "" || status.NetworkUnknown || status.NetworkClosed != closed {
-		add("the pages say %q, %q, unknown %t, closed %t", status.NetworkProblem, status.NetworkLoose, status.NetworkUnknown, status.NetworkClosed)
+	if status := w.machine(); status.NetworkProblem != "" || status.NetworkUnknown {
+		add("the pages say %q, unknown %t", status.NetworkProblem, status.NetworkUnknown)
 	}
 	return strings.Join(all, "\n\t")
 }
@@ -187,51 +180,37 @@ func TestEachStepOfARenewalCanFail(t *testing.T) {
 			w.t.Fatal(err)
 		}
 	}
-	for name, c := range map[string]struct {
-		prepare func(w *world)
-		closed  bool
-	}{
-		"the first renewal":                     {func(*world) {}, false},
-		"the first renewal, with a closed site": {func(w *world) { w.close(a(w), true) }, true},
-		"a site is closed":                      {func(w *world) { renewed(w); w.close(a(w), true) }, true},
-		"a site is opened":                      {func(w *world) { w.close(a(w), true); renewed(w); w.close(a(w), false) }, false},
-		"the rules did not load when the server started": {func(w *world) {
-			w.close(a(w), true)
+	for name, prepare := range map[string]func(w *world){
+		"the first renewal":           func(*world) {},
+		"a site gets an exception":    func(w *world) { renewed(w); w.allow(a(w), "3000") },
+		"a site loses its exceptions": func(w *world) { w.allow(a(w), "3000"); renewed(w); w.allow(a(w)) },
+		"the rules did not load when the server started": func(w *world) {
 			renewed(w)
 			w.netKernel.write(networkRules, "nonsense")
 			w.table, w.elements = "", nil
 			w.states[networkUnit] = "failed failed"
 			w.neverStarted(a(w))
 			w.networkTable, w.networkContent, w.networkStart = "", "", ""
-		}, true},
-		"files of an earlier version": {func(w *world) {
-			w.close(a(w), true)
+		},
+		"files of an earlier version": func(w *world) {
 			renewed(w)
 			for _, path := range []string{networkPath, nftablesDropIn, networkDropIns(a(w).User.String(), 20000)[0].path} {
-				before := []byte("[Unit]\n# of an earlier version\n")
-				if err := os.Remove(w.at(writtenPath(path))); err != nil {
-					w.t.Fatal(err)
-				}
-				w.netKernel.write(path, string(before))
-				if err := w.recordWritten(path, before); err != nil {
-					w.t.Fatal(err)
-				}
+				w.netKernel.write(path, "[Unit]\n# of an earlier version\n")
 			}
 			w.read = w.units()
-		}, true},
-		"somebody has removed the table and the file": {func(w *world) {
-			w.close(a(w), true)
+		},
+		"somebody has removed the table and the file": func(w *world) {
 			renewed(w)
 			w.flush()
 			if err := os.Remove(w.at(networkRules)); err != nil {
 				w.t.Fatal(err)
 			}
-		}, true},
+		},
 	} {
 		// A step fails, from it on all fail for one round, as with a full disk or a systemd that is away, or the agent ends there.
 		for _, how := range []string{"one fails", "all fail", "the agent ends"} {
 			t.Run(name+", "+how, func(t *testing.T) {
-				w := newWorld(t, c.prepare)
+				w := newWorld(t, prepare)
 				begin := w.keep()
 				stride := strideOf(1)
 				if how == "all fail" {
@@ -289,7 +268,7 @@ func TestEachStepOfARenewalCanFail(t *testing.T) {
 					for range 4 { // a site that is started is looked at once more
 						round()
 					}
-					if wrong := w.wrong(c.closed); wrong != "" {
+					if wrong := w.wrong(); wrong != "" {
 						t.Fatalf("step %d, %s:\n\t%s", at, what, wrong)
 					}
 				}
@@ -329,41 +308,4 @@ func copyTree(t *testing.T, from string) (to string) {
 		t.Fatal(err)
 	}
 	return to
-}
-
-// A file whose creation was cut off was deleted by nobody, whoever writes it.
-func TestAFileThatWasNeverCreatedComes(t *testing.T) {
-	s := newServer(t)
-	for _, path := range []string{modulesConf, kernelConf} {
-		if err := errors.Join(os.Remove(s.at(path)), os.RemoveAll(s.at(writtenPath(path)))); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			t.Fatal(err)
-		}
-	}
-	full := errors.New("no space left on device")
-	s.Agent.write = func(path string, data []byte, mode fs.FileMode, uid, gid int) error {
-		if path == s.at(modulesConf) {
-			return full
-		}
-		return sysrun.WriteFile(path, data, mode, uid, gid)
-	}
-	if err := s.hardenKernel(gently(t.Context())); !errors.Is(err, full) {
-		t.Fatal(err)
-	}
-	if byHand, err := s.handmade(modulesConf); err != nil || byHand {
-		t.Errorf("somebody seems to have deleted it: %v", err)
-	}
-	s.Agent.write = sysrun.WriteFile
-	if err := s.hardenKernel(gently(t.Context())); err != nil || s.read(modulesConf) == "" {
-		t.Errorf("%v, %q", err, s.read(modulesConf))
-	}
-	// Once it was there, it is the decision of the owner.
-	if err := os.Remove(s.at(modulesConf)); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.hardenKernel(gently(t.Context())); err != nil {
-		t.Fatal(err)
-	}
-	if there, err := s.exists(modulesConf); err != nil || there {
-		t.Errorf("what somebody has deleted is back: %v", err)
-	}
 }

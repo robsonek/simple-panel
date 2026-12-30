@@ -63,7 +63,7 @@ var inserted = []struct{ data, fields, why string }{
 	{"vhostData", "Proxy ProxyHost", "an ident.ProxyTarget and its host"},
 	{"vhostRedirect", "From To", "api.AccessSpec.Check only lets through what means nothing to nginx, see redirectFrom and redirectTo"},
 
-	{"networkReach", "Private4 Private6 Translated Secret4 Secret6 Platform", constant},
+	{"networkData", "Private4 Private6 Translated Secret4 Secret6 Platform", constant},
 	{"networkData", "Names", "the domains of the sites, each an ident.Domain, in a comment"},
 
 	{"fpmData", "User Unit Socket Pool Slice Bin", ofAccount},
