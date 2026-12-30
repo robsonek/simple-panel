@@ -209,6 +209,13 @@ func limited(t *testing.T, rules ...string) *host {
 	return h
 }
 
+// begun gives the first setup its record, for a test of one step alone.
+func (h *host) begun() {
+	h.t.Helper()
+	h.mkdir("/etc/simple-panel")
+	h.record = new(record)
+}
+
 func (h *host) sshRules() (rules []string) {
 	return slices.DeleteFunc(slices.Clone(h.rules), func(r string) bool { return !strings.Contains(r, "'simple-panel: SSH'") })
 }
@@ -372,7 +379,7 @@ func TestSSHKeepsItsOldRulesUntilTheKernelHasTheNewOnes(t *testing.T) {
 func TestAHalfCopiedListOfTheOwnerIsFinished(t *testing.T) {
 	t.Parallel()
 	h := limited(t, officeRule, "ufw allow from 198.51.100.9 to any port 22 proto tcp\n")
-	h.mustSetup(answers()) // so that the jail knows the port
+	h.mustSetup(answers())
 	h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 2222\n")
 	h.systemctl([]string{"reload", sshService})
 	h.refuses = "from 192.0.2.0/24 to any port 2222"
@@ -744,7 +751,7 @@ func TestRulesOfTheFirewallAndThePresentSession(t *testing.T) {
 				continue
 			}
 			// Only the step of the firewall matters here.
-			h.record = new(record)
+			h.begun()
 			if err := h.firewall(t.Context()); err != nil || !h.filtering || h.allows {
 				t.Errorf("%s: %v, on %v, lets everybody in %v", name, err, h.filtering, h.allows)
 			}
@@ -821,7 +828,7 @@ func TestSetupOverIPv6WithoutRulesForIt(t *testing.T) {
 			t.Errorf("%s: %v", client, err)
 		}
 		if goesOn {
-			h.record = new(record)
+			h.begun()
 			if err := h.firewall(t.Context()); err != nil || !slices.Contains(h.rules, "ufw allow 22/tcp\n") {
 				t.Errorf("%v, rules %q", err, h.rules)
 			}
@@ -870,7 +877,7 @@ func TestHalvesOfTheOwnerAreNeverReplaced(t *testing.T) {
 				t.Errorf("%s: no %q in %v", name, want, err)
 			}
 			// Also if the rule comes while the setup runs.
-			h.record = new(record)
+			h.begun()
 			if err := h.firewall(t.Context()); err == nil || !strings.Contains(err.Error(), want) || h.filtering {
 				t.Errorf("%s, later: %v, on %v", name, err, h.filtering)
 			}
@@ -885,7 +892,7 @@ func TestHalvesOfTheOwnerAreNeverReplaced(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 			continue
 		}
-		h.record = new(record)
+		h.begun()
 		if err := h.firewall(t.Context()); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -906,7 +913,7 @@ func TestMissingHalvesAreOpened(t *testing.T) {
 		h.rules = append(h.rules, "ufw allow "+port+"\n")
 		h.halves["ufw allow "+port] = half
 	}
-	h.record = new(record)
+	h.begun()
 	if err := h.firewall(t.Context()); err != nil || len(h.halves) > 0 {
 		t.Errorf("%v, only half: %v", err, h.halves)
 	}

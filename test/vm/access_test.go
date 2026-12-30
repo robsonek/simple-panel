@@ -1160,6 +1160,41 @@ func checkHalvesOfRules(t *testing.T, rules ...api.FirewallRule) {
 			t.Error(err)
 		}
 		output(t, "/usr/sbin/ufw", "allow", "9103/tcp")
+
+		// One half is of the owner, and the panel deletes its own one. That names the kind of address, as in "from ::/0", and the other
+		// half stays, in the files and in the kernel.
+		kernel := func(kind string) string {
+			t.Helper()
+			program := map[string][]string{"IPv4": {"/usr/sbin/iptables", "ufw-user-input"}, "IPv6": {"/usr/sbin/ip6tables", "ufw6-user-input"}}[kind]
+			var at []string
+			for line := range strings.Lines(output(t, program[0], "-S", program[1])) {
+				if strings.Contains(line, "--dport 9100 ") {
+					at = append(at, strings.TrimSpace(line))
+				}
+			}
+			return strings.Join(at, "\n")
+		}
+		for action, target := range map[string]string{"deny": "-j DROP", "allow": "-j ACCEPT"} {
+			output(t, "/usr/sbin/ufw", "--force", "delete", number("9100/tcp", kind))
+			output(t, "/usr/sbin/ufw", action, "proto", "tcp", "from", all, "to", "any", "port", "9100")
+			if own := entry(firewallState(t), "ufw allow 9100/tcp"); action == "deny" && own.Only != left || kernel(left) == "" {
+				t.Errorf("before the half for %s is deleted: %+v, in the kernel %q", left, own, kernel(left))
+			}
+			if err := applyFirewall(t, rules[1:]...); err != nil {
+				t.Error(err)
+			}
+			his := entry(firewallState(t), "ufw "+action+" 9100/tcp")
+			if his.Only != kind || his.Own || !strings.Contains(kernel(kind), target) || kernel(left) != "" {
+				t.Errorf("the half for %s is deleted: of the other one the files have %+v and the kernel %q, and of this one the kernel has %q", left, his, kernel(kind), kernel(left))
+			}
+			output(t, "/usr/sbin/ufw", "delete", action, "9100/tcp")
+			if err := applyFirewall(t, rules...); err != nil {
+				t.Error(err)
+			}
+			if own := entry(firewallState(t), "ufw allow 9100/tcp"); own.Only != "" || !own.Own {
+				t.Errorf("the panel opens the port again: %+v", own)
+			}
+		}
 	}
 }
 

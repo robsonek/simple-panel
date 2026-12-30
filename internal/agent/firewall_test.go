@@ -245,6 +245,22 @@ func TestFirewallDeletesBesideAHalfOfTheOwner(t *testing.T) {
 		t.Error(err)
 	}
 	s.wantAdded("one is left", his, mine)
+
+	// And the other way round: the panel deletes its own half, and his stays.
+	for _, his := range []string{"deny 3000/tcp", "allow 3000/tcp"} {
+		for half, other := range map[string]string{"4": "6", "6": "4"} {
+			s := newFirewall(t)
+			s.rules = append(s.rules, his, mine)
+			s.halves = map[string]string{"ufw " + mine: half, "ufw " + his: other}
+			if _, err := s.applyRules(); err != nil {
+				t.Error(err)
+			}
+			s.wantAdded("only his is left", his)
+			if s.halves["ufw "+his] != other || s.letsIn(map[string]string{"4": "192.0.2.7", "6": "2001:db8::9"}[half], "3000") {
+				t.Errorf("%s for IPv%s: %q %v", his, other, s.rules, s.halves)
+			}
+		}
+	}
 }
 
 // Whoever may connect before a change and afterwards is never kept out in between, not even if the change breaks off.

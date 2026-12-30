@@ -467,31 +467,21 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 			change.mine = append(change.mine, *u.Rule)
 		}
 	}
-	missing, err := a.notInKernel(ctx, change.mine)
-	if err != nil {
-		return struct{}{}, err
-	}
-	if err := ctx.Err(); err != nil {
-		return struct{}{}, err
-	}
-	ctx = context.WithoutCancel(ctx) // from here on it goes on to the end
-	a.changingFirewall.Store(true)
-	defer a.changingFirewall.Store(false)
-	err = a.onceFirewall(len(change.steps)+len(change.going)+len(missing) > 0, applyPart(&req), func(interrupted bool) (firewallEnd, error) {
-		if err := a.changeRules(ctx, change, interrupted, p); err != nil {
-			return a.dropNew(ctx, change, p), err
-		}
-		// ufw also ends without an error if there was nothing to do for it.
+	change.part = applyPart(&req)
+	// ufw also ends without an error if there was nothing to do for it.
+	change.left = func(ctx context.Context) error {
 		present, err := a.ufwRules(ctx)
 		if err != nil {
-			return firewallBroken, rpc.Failed("cannot read the rules of the firewall", err)
+			return rpc.Failed("cannot read the rules of the firewall", err)
 		}
 		markLeft(present, fixed)
 		if left, _ := planFirewall(present, req, fixed, limited, func(string) {}); len(left.steps)+len(left.going) > 0 {
-			return firewallBroken, rpc.Failed("the firewall does not have the rules that it was given", fmt.Errorf("left to do: %+v", left))
+			return rpc.Failed("the firewall does not have the rules that it was given", fmt.Errorf("left to do: %+v", left))
 		}
-		return firewallDone, nil
-	})
+		return nil
+	}
+	change.back = func(ctx context.Context) error { return a.dropNew(ctx, change, p) }
+	err = a.onceFirewall(ctx, change, p)
 	if err == nil {
 		a.sayStillOpen(ctx, req, fixed, p)
 	}
@@ -521,44 +511,58 @@ func (a *Agent) firewallToChange(ctx context.Context) (present firewall.Rules, f
 	return present, fixed, nil
 }
 
-// firewallChange is a change of the rules, whoever plans it.
-type firewallChange struct {
-	steps  []firewallStep
-	going  []firewall.Rule
-	wanted []api.FirewallRule // by which rules somebody is to get in afterwards at the ports of going, see firewall.Server.Remove
-	mine   []api.FirewallRule // all that this is about
-}
-
-// changeRules makes the steps and then deletes the rest, and goes on to the end whoever has left. If an earlier change was cut off, the
-// files of ufw may have rules that the kernel does not have, and the other way round.
-func (a *Agent) changeRules(ctx context.Context, change firewallChange, interrupted bool, p rpc.Progress) error {
-	ctx = context.WithoutCancel(ctx)
-	// Without a firewall the kernel cannot be asked. If somebody has turned it off, that is his decision, and everybody gets in. But if
-	// it could not load its rules, it comes back, and then with what is changed now.
-	if off, err := a.unfinished(firewallReload); err != nil {
-		return err
-	} else if off != "" {
-		if _, err := a.turnOnAgain(ctx); err != nil {
-			return err
-		}
-	}
-	if interrupted {
+// changeRules makes the steps and then deletes the rest. If an earlier change was cut off or has failed, the files of ufw may have rules
+// that the kernel does not have, and the other way round, so all are loaded before. loaded says that this was not necessary or is done.
+//
+// Without a firewall the kernel cannot be asked. If somebody has turned it off, that is his decision, and everybody gets in. If it could
+// not load its rules, one of those that are to go may be the reason. So they go before it is tried again, but for those at a port that
+// gets a new rule now.
+func (a *Agent) changeRules(ctx context.Context, change firewallChange, earlier bool, p rpc.Progress) (loaded bool, err error) {
+	if loaded = !earlier; earlier {
 		p("Loading all rules again")
-		if err := a.reloadFirewall(ctx); err != nil {
-			return err
+		if err := a.loadFirewall(ctx); err != nil {
+			if off, unknown := a.unfinished(firewallReload); unknown != nil || off == "" {
+				return false, err
+			}
+		} else {
+			loaded = true
 		}
 	}
 	for _, step := range change.steps {
 		p(step.progress)
 		if err := a.changeUfw(ctx, step.args...); err != nil {
-			return err
+			return loaded, err
 		}
 	}
-	server := a.firewallServer(p)
-	if err := server.Remove(ctx, change.going, change.wanted); err != nil {
-		return kernelProblem(err)
+	server, going := a.firewallServer(p), change.going
+	if !loaded {
+		var alone []firewall.Rule
+		alone, going = change.apart()
+		if err := server.Remove(ctx, alone, nil); err != nil {
+			return false, kernelProblem(err)
+		}
+		if err := a.loadFirewall(ctx); err != nil {
+			return false, err
+		}
 	}
-	return kernelProblem(server.Settle(ctx, change.mine))
+	if err := server.Remove(ctx, going, change.wanted); err != nil {
+		return true, kernelProblem(err)
+	}
+	return true, kernelProblem(server.Settle(ctx, change.mine))
+}
+
+// apart returns the rules that are to go at ports that get no new one, and the others.
+func (c firewallChange) apart() (alone, others []firewall.Rule) {
+	for _, u := range c.going {
+		if slices.ContainsFunc(c.steps, func(step firewallStep) bool {
+			return step.adds != nil && u.Covers(api.FirewallRule{Port: step.adds.Port, Proto: step.adds.Proto, From: u.Match.From})
+		}) {
+			others = append(others, u)
+		} else {
+			alone = append(alone, u)
+		}
+	}
+	return alone, others
 }
 
 // changeUfw runs ufw for a change, but for no deletion.
@@ -611,49 +615,41 @@ func (a *Agent) notInKernel(ctx context.Context, rules []api.FirewallRule) ([]st
 }
 
 // dropNew takes the rules back that a change has added and the kernel has not taken, once it has failed: a rule that is only in the files
-// would count as there the next time, and could keep ufw from loading any rule when the server starts. It returns how the change has
-// ended. Whoever got in before still does, because nothing goes before the new rules are in the kernel.
-func (a *Agent) dropNew(ctx context.Context, change firewallChange, p rpc.Progress) firewallEnd {
-	ctx = context.WithoutCancel(ctx)
-	var added []api.FirewallRule
-	for _, step := range change.steps {
-		if step.adds != nil {
-			added = append(added, *step.adds)
+// would count as there the next time, and could keep ufw from loading any rule when the server starts. What the kernel has taken stays,
+// because the rule from before may be gone already. Only if the firewall does not turn on with them, all of them go.
+func (a *Agent) dropNew(ctx context.Context, change firewallChange, p rpc.Progress) error {
+	off, err := a.unfinished(firewallReload)
+	if err != nil {
+		return err
+	}
+	if off != "" {
+		if _, err := a.turnOnAgain(ctx); err == nil {
+			off = ""
 		}
 	}
-	drop := func(lacks func(api.FirewallRule) bool) error {
-		present, err := a.ufwRules(ctx)
-		if err != nil {
-			return err
+	present, err := a.ufwRules(ctx)
+	if err != nil {
+		return err
+	}
+	var going []firewall.Rule
+	for _, u := range present.All {
+		if !u.Own || u.Action != "allow" || u.Rule == nil || !slices.ContainsFunc(change.steps, func(step firewallStep) bool { return step.adds != nil && u.Is(*step.adds) }) {
+			continue
 		}
-		var going []firewall.Rule
-		for _, u := range present.All {
-			if u.Own && u.Action == "allow" && u.Rule != nil && slices.ContainsFunc(added, u.Is) && lacks(*u.Rule) {
-				going = append(going, u)
+		if off == "" {
+			if differ, err := a.notInKernel(ctx, []api.FirewallRule{*u.Rule}); err != nil {
+				return err
+			} else if len(differ) == 0 {
+				continue
 			}
 		}
-		return a.firewallServer(p).Remove(ctx, going, nil)
+		going = append(going, u)
 	}
-	off, err := a.unfinished(firewallReload) // the firewall has not come back from loading its rules, perhaps because of a new one
-	if err == nil && off != "" {
-		if err = drop(func(api.FirewallRule) bool { return true }); err == nil {
-			_, err = a.turnOnAgain(ctx)
-		}
-	} else if err == nil {
-		err = drop(func(r api.FirewallRule) bool {
-			differ, err := a.notInKernel(ctx, []api.FirewallRule{r})
-			return err == nil && len(differ) > 0
-		})
+	if err := a.firewallServer(p).Remove(ctx, going, nil); err != nil || off == "" {
+		return err
 	}
-	var differ []string
-	if err == nil {
-		differ, err = a.notInKernel(ctx, change.mine)
-	}
-	if err != nil || len(differ) > 0 {
-		slog.Error("the new rules of the firewall were not taken back", "error", err, "differ", differ)
-		return firewallBroken
-	}
-	return firewallAsWas
+	_, err = a.turnOnAgain(ctx)
+	return err
 }
 
 // stillLimited returns the rules that are to be deleted and stay because of a limit, see reach.StillLimited.

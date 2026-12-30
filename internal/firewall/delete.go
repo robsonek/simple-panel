@@ -49,6 +49,9 @@ func (e *DifferError) Error() string {
 // Differ returns those of the rules about which the kernel and the files do not agree. If the firewall is off, the kernel has none, and
 // everybody gets in.
 func (s Server) Differ(ctx context.Context, rules []api.FirewallRule) ([]string, error) {
+	if len(rules) == 0 {
+		return nil, nil
+	}
 	if on, err := s.On(ctx); err != nil || !on {
 		return nil, err
 	}

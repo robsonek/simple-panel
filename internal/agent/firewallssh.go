@@ -1,11 +1,9 @@
 package agent
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"slices"
 	"strings"
 
@@ -141,55 +139,45 @@ func (a *Agent) firewallSSH(ctx context.Context, req api.FirewallSSH, p rpc.Prog
 	if err := change.refused(req); err != nil {
 		return struct{}{}, err
 	}
-	if err := ctx.Err(); err != nil {
-		return struct{}{}, err
+	todo := change.change()
+	todo.part = sshNotePart(&req)
+	todo.left = func(ctx context.Context) error {
+		now, err := a.planSSH(ctx, req)
+		if err != nil {
+			return err
+		}
+		if left := len(now.plan.Adds) + len(now.plan.Goes); left > 0 {
+			return rpc.Failed("the firewall does not have the rules that it was given", fmt.Errorf("%d are left to do", left))
+		}
+		return nil
 	}
-	ctx = context.WithoutCancel(ctx) // from here on it goes on to the end
-	a.changingFirewall.Store(true)
-	defer a.changingFirewall.Store(false)
-	todo, part := change.change(), sshNotePart(&req)
-	err = a.onceFirewall(len(todo.steps)+len(todo.going) > 0, part, func(interrupted bool) (firewallEnd, error) {
-		failed := a.changeSSHRules(ctx, req, todo, interrupted, p)
-		if failed == nil {
-			return firewallDone, nil
-		}
-		// Now already, or it would be made again if this is cut off.
-		if err := a.closeFirewallNote(part, firewallBroken); err != nil {
-			slog.Error("the note about a change of the firewall stays", "error", err)
-		}
+	todo.back = func(ctx context.Context) error {
 		p("This has failed, so SSH gets the rules from before again")
-		if err := a.takeBackSSH(ctx, change, req, p); err != nil {
-			slog.Error("the rules for SSH were not put back", "error", err)
-			return firewallBroken, rpc.Failed("The change has failed, and the firewall may not have the rules for SSH from before either. The page Firewall says who can reach it now", failed)
+		return a.takeBackSSH(ctx, change, p)
+	}
+	todo.asBefore = func(ctx context.Context) error {
+		now, err := a.planSSH(ctx, req)
+		if err != nil {
+			return err
+		}
+		return change.sameAs(now)
+	}
+	todo.failed = func(end firewallEnd, failed error) error {
+		if end != firewallAsWas {
+			return rpc.Failed("The change has failed, and the firewall may not have the rules for SSH from before either. The page Firewall says who can reach it now", failed)
 		}
 		message := "The change has failed, and the same ones can reach SSH as before"
 		if known := (*rpc.Error)(nil); errors.As(failed, &known) {
 			message += ": " + known.Message
 		}
-		return firewallAsWas, rpc.Failed(message, failed)
-	})
-	return struct{}{}, err
+		return rpc.Failed(message, failed)
+	}
+	return struct{}{}, a.onceFirewall(ctx, todo, p)
 }
 
-// changeSSHRules makes the steps and looks whether ufw has done all of them.
-func (a *Agent) changeSSHRules(ctx context.Context, req api.FirewallSSH, change firewallChange, interrupted bool, p rpc.Progress) error {
-	if err := a.changeRules(ctx, change, interrupted, p); err != nil {
-		return err
-	}
-	now, err := a.planSSH(ctx, req)
-	if err != nil {
-		return err
-	}
-	if left := len(now.plan.Adds) + len(now.plan.Goes); left > 0 {
-		return rpc.Failed("the firewall does not have the rules that it was given", fmt.Errorf("%d are left to do", left))
-	}
-	return nil
-}
-
-// takeBackSSH undoes a change: first what was deleted comes back, and then what was added goes, also what is only in the files. It fails
-// unless the same ones reach SSH as before for certain. A rule that comes back is the last one, which can make a difference if another
-// one closes something.
-func (a *Agent) takeBackSSH(ctx context.Context, change sshChange, req api.FirewallSSH, p rpc.Progress) error {
+// takeBackSSH undoes a change: first what was deleted comes back, and then what was added goes, also what is only in the files. A rule
+// that comes back is the last one, which can make a difference if another one closes something, see sameAs.
+func (a *Agent) takeBackSSH(ctx context.Context, change sshChange, p rpc.Progress) error {
 	for _, step := range change.back() {
 		p(step.progress)
 		if err := a.changeUfw(ctx, step.args...); err != nil {
@@ -209,22 +197,17 @@ func (a *Agent) takeBackSSH(ctx context.Context, change sshChange, req api.Firew
 	if err := a.firewallServer(p).Remove(ctx, added, nil); err != nil {
 		return err
 	}
-	if off, err := a.unfinished(firewallReload); err != nil {
-		return err
-	} else if off != "" { // the firewall has not come back from loading the rules, perhaps because of a new one
-		if _, err := a.turnOnAgain(ctx); err != nil {
-			return err
-		}
-	}
-	if differ, err := a.notInKernel(ctx, change.about()); err != nil || len(differ) > 0 {
-		return cmp.Or(err, error(&firewall.DifferError{Rules: differ}))
-	}
-	now, err := a.planSSH(ctx, req)
-	if err != nil {
+	if off, err := a.unfinished(firewallReload); err != nil || off == "" {
 		return err
 	}
-	for _, port := range change.ports() {
-		for _, span := range reach.Compare(change.plan.Before, now.plan.Before, port) {
+	_, err = a.turnOnAgain(ctx) // it has not come back from loading the rules, perhaps because of a new one
+	return err
+}
+
+// sameAs says who does not reach SSH as before, by the files.
+func (c sshChange) sameAs(now sshChange) error {
+	for _, port := range c.ports() {
+		for _, span := range reach.Compare(c.plan.Before, now.plan.Before, port) {
 			if span.Before != span.After {
 				return fmt.Errorf("port %s is not as before for %s", port.Port, span.First)
 			}

@@ -30,8 +30,8 @@ const (
 // sshJailPorts finds the ports of the jail of SSH, which is the first one.
 var sshJailPorts = regexp.MustCompile(`(?m)^port = ([0-9,]+)$`)
 
-// JailPorts returns the ports of SSH in the file of the jails: those of the last setup, and those that sshd has got since.
-func JailPorts(jails []byte) (ports []int) {
+// jailPorts returns the ports of SSH in the file of the jails: those of the last setup, and those that sshd has got since.
+func jailPorts(jails []byte) (ports []int) {
 	if m := sshJailPorts.FindSubmatch(jails); m != nil {
 		for port := range strings.SplitSeq(string(m[1]), ",") {
 			if n, err := strconv.Atoi(port); err == nil {
@@ -77,7 +77,7 @@ func (a *Agent) jailFiles(ctx context.Context) ([]file, error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	ports = append(ports, JailPorts(present)...)
+	ports = append(ports, jailPorts(present)...)
 	slices.Sort(ports)
 	var files []file
 	contents := JailFiles(slices.Compact(ports))

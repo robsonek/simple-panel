@@ -114,13 +114,15 @@ type host struct {
 	owned map[string]string // sites by their names
 	auto  []string          // packages that apt would remove once nothing needs them
 
-	unloaded  map[string]bool // rules that are only in the files of ufw
-	deadRules bool            // the kernel takes no more rules
-	refuses   string          // the kernel never takes a rule that has this in it
-	kept      []string        // rules that only the kernel has, until all are loaded again
-	keeps     string          // the kernel goes on with a deleted rule that has this in it
-	noNetwork string          // what agent.EnsureNetwork says about a kernel that does not take its rules
-	sshRead   time.Time       // when sshd has read its files, if not just now
+	unloaded  map[string]bool           // rules that are only in the files of ufw
+	deadRules bool                      // the kernel takes no more rules
+	offAfter  bool                      // ufw leaves the firewall off if it is to load a rule that the kernel refuses
+	disturb   func(args []string) error // before ufw changes something
+	refuses   string                    // the kernel never takes a rule that has this in it
+	kept      []string                  // rules that only the kernel has, until all are loaded again
+	keeps     string                    // the kernel goes on with a deleted rule that has this in it
+	noNetwork string                    // what agent.EnsureNetwork says about a kernel that does not take its rules
+	sshRead   time.Time                 // when sshd has read its files, if not just now
 
 	inodes    int      // of sockets so far
 	jails     []string // of fail2ban that are missing until it starts again
@@ -935,6 +937,16 @@ func (h *host) sshdConfigIn(root string, of map[string]string) string {
 
 func (h *host) ufw(args []string) (sysrun.Result, error) {
 	defer h.storeRules()
+	if h.disturb != nil && args[0] != "show" && args[0] != "status" {
+		if err := h.disturb(args); err != nil {
+			return sysrun.Result{}, err
+		}
+	}
+	if (args[0] == "reload" || args[0] == "--force") && h.offAfter && h.refuses != "" && strings.Contains(strings.Join(h.rules, ""), h.refuses) {
+		h.filtering = false
+		h.write("/etc/ufw/ufw.conf", "ENABLED=no\n")
+		return sysrun.Result{}, &sysrun.ExitError{Cmd: ufw, Code: 1, Stderr: "ERROR: problem running"}
+	}
 	switch line := strings.Join(args, " "); {
 	case line == "show added":
 		return sysrun.Result{Stdout: "Added user rules (see 'ufw status' for running firewall):\n" + strings.Join(h.rules, "")}, nil
@@ -969,7 +981,10 @@ func (h *host) ufw(args []string) (sysrun.Result, error) {
 		h.allows = false
 	case line == "--force enable":
 		h.write("/etc/ufw/ufw.conf", "ENABLED=yes\n")
-		h.filtering = true
+		h.filtering, h.kept = true, nil
+		if !h.deadRules {
+			h.unloaded = nil
+		}
 	}
 	return sysrun.Result{}, nil
 }

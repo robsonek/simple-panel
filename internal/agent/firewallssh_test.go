@@ -569,6 +569,25 @@ func TestAChangeThatWasCutOffStaysInTheNoteUntilItIsFinished(t *testing.T) {
 	}
 }
 
+// onlyInFiles changes the rules, and the kernel hears nothing of it.
+func (s *firewallServer) onlyInFiles(change func()) {
+	was := slices.Clone(s.rules)
+	change()
+	for _, r := range was {
+		if s.active && !slices.Contains(s.rules, r) {
+			s.kept = append(s.kept, r)
+		}
+	}
+	for _, r := range s.rules {
+		if text, _, _ := strings.Cut("ufw "+r, " comment "); !slices.Contains(was, r) {
+			if s.unloaded == nil {
+				s.unloaded = map[string]bool{}
+			}
+			s.unloaded[text] = true
+		}
+	}
+}
+
 // Whatever ends the agent and whatever it cannot find out or do in between: a change is finished in the end, nobody of the list is
 // kept out on the way, and until then the status says that something is left.
 func TestRandomCutOffsOfTheFirewall(t *testing.T) {
@@ -641,23 +660,7 @@ func TestRandomCutOffsOfTheFirewall(t *testing.T) {
 			}
 			if halfway { // it has written its files and told the kernel nothing
 				halfway = false
-				was := slices.Clone(s.rules)
-				_, _ = ufw(args)
-				if args[0] == "delete" && s.active {
-					for _, r := range was {
-						if !slices.Contains(s.rules, r) {
-							s.kept = append(s.kept, r)
-						}
-					}
-				}
-				for _, r := range s.rules {
-					if text, _, _ := strings.Cut("ufw "+r, " comment "); !slices.Contains(was, r) {
-						if s.unloaded == nil {
-							s.unloaded = map[string]bool{}
-						}
-						s.unloaded[text] = true
-					}
-				}
+				s.onlyInFiles(func() { _, _ = ufw(args) })
 				panic(killed{})
 			}
 			return ufw(args)
