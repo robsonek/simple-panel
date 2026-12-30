@@ -8,7 +8,8 @@
 <div class="alert alert-warning" role="status">{{text "sites_list.unchecked"}}</div>
 {{- end}}
 {{if .Data.Sites -}}
-<div class="card">
+<div class="card" id="sizes">
+  {{if .Data.Measuring}}{{template "sizes-again" "/sites/sizes"}}{{end}}
   <table class="table table-vcenter card-table list-table">
     <caption class="visually-hidden">{{text "sites_list.table"}}</caption>
     <thead><tr><th scope="col">{{text "sites_list.domain"}}</th><th scope="col">{{text "sites_list.kind"}}</th><th scope="col">{{text "sites_list.php"}}</th><th scope="col">{{text "sites_list.size"}}</th><th scope="col">{{text "sites_list.state"}}</th></tr></thead>
@@ -17,7 +18,7 @@
     {{/* The server may still use earlier settings. */ -}}
     {{$requested := eq .Status "attention" -}}
     <tr>
-      <td class="list-title"><a href="/sites/{{.ID}}">{{.Spec.Domain}}</a></td>
+      <td class="list-title"><a id="site-{{.ID}}" href="/sites/{{.ID}}">{{.Spec.Domain}}</a></td>
       <td>{{$kind := (kindOf .Spec).Label}}{{if $requested}}{{text "sites_list.requested" "setting" $kind}}{{else}}{{say $kind}}{{end}}</td>
       <td>{{with .Spec.PHP}}<span class="phone-only">{{text "sites_list.php"}} </span>{{if $requested}}{{text "sites_list.requested" "setting" .Version}}{{else}}{{.Version}}{{end}}{{if index $.Data.Unsupported .Version.String}} <strong class="support-warning">{{text "sites_list.end_of_life"}}</strong>{{end}}{{end}}</td>
       <td><span class="phone-only">{{text "sites_list.size_on_phone"}} </span>{{say (index $.Data.Sizes .ID)}}</td>

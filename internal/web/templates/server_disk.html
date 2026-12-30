@@ -4,18 +4,7 @@
 {{with .Data -}}
 {{range .Bars -}}
 <div class="alert alert-{{.Kind}} notice" role="{{if eq .Kind "danger"}}alert{{else}}status{{end}}">
-  <div class="notice-text">
-    <p class="mb-0"><strong>{{text "common.title" "what" .Title}}</strong>{{with .Text}} {{say .}}{{end}}</p>
-    {{if .Grown}}<p class="mb-0 mt-2"><strong>{{text "server_disk.growing"}}</strong>{{range $i, $one := .Grown}}{{if $i}}{{comma}}{{else}} {{end}}{{if .Path}}<a href="{{.Path}}">{{say .Name}}</a>{{else}}{{say .Name}}{{end}} ({{say .By}}){{end}}{{with .MoreGrown}} {{text "server_disk.more_grown" "n" .}}{{end}}{{text "common.title" "what" ""}}{{if .Disable}} {{text "server_disk.disable"}}{{end}}</p>{{end}}
-    {{with .NotGrown}}<p class="mb-0 mt-2">{{say .}}</p>{{end}}
-    {{if .Open}}<p class="mb-0 mt-2">{{text "server_disk.open"}}</p>{{end}}
-    {{if .Unsure}}<p class="mb-0 mt-2">{{if .MoreUnsure}}{{text "server_disk.unsure_and_more" "names" .Unsure "n" .MoreUnsure}}{{else}}{{text "server_disk.unsure" "names" .Unsure}}{{end}}</p>{{end}}
-    {{if .BackupsHere}}<p class="mb-0 mt-2">{{text "server_disk.backups_at_once" "backups" "/backups"}}</p>{{end}}
-    <details class="fold mt-2">
-      <summary>{{text "server_disk.in_full"}}<span class="visually-hidden">: {{say .Title}}</span></summary>
-      <p class="mb-0 multiline">{{say .More}}</p>
-    </details>
-  </div>
+  <p class="notice-text mb-0"><strong>{{text "common.title" "what" .Title}}</strong> {{say .Text}}</p>
 </div>
 {{end -}}
 {{template "unknown" .Unknown}}
@@ -23,47 +12,30 @@
 <section class="card form-card mb-3" aria-labelledby="disk-{{$i}}">
   <div class="card-body">
     <h2 id="disk-{{$i}}">{{text "server_disk.disk" "path" .Path}}</h2>
-    {{if .Silent -}}
-    <p>{{template "status-label" (args "Label" (text "server_disk.not_known") "Class" "status-orange")}} {{text "server_disk.silent"}}</p>
-    {{- else -}}
-    <div{{if .Mapped}} class="mb-3"{{end}}>
-      <p class="mb-0">{{if .Looked.IsZero}}{{text "server_disk.used" "used" (usedOf .Used .Total) "free" (bytes .Free)}}{{else}}{{text "server_disk.used_then" "used" (usedOf .Used .Total) "free" (bytes .Free) "time" .Looked}}{{end}}</p>
-      {{if and .ByFiles .MostFiles}}<p class="mb-0">{{text "server_disk.files" "files" (number .Files) "n" .MostFiles}}</p>{{end}}
-      {{if not .Mapped}}<p class="mb-0">{{if .Asked}}{{text "server_disk.not_looked"}}{{else}}{{text "server_disk.nobody_knows"}}{{end}}</p>{{end}}
+    <div>
+      <p class="mb-0">{{text "server_disk.used" "used" (usedOf .Used .Total) "free" (bytes .Free)}}</p>
+      {{if nearerToFiles .}}<p class="mb-0">{{text "server_disk.files" "files" (number .Files) "n" (mostFiles .)}}</p>{{end}}
     </div>
-    {{if .Mapped -}}
-    <ul class="rows">
-      {{range .Rows}}{{template "disk-row" .}}{{end}}
-      {{- if .More -}}
-      <li>
-        <details class="fold">
-          <summary>{{if or .Doubt .Missing}}{{template "warning-dot"}} {{end}}{{text "server_disk.more_sites" "n" (len .More)}}{{with .Together}}{{template "dot"}}<strong>{{say .}}</strong>{{end}}{{with .Missing}}{{template "dot"}}<span>{{text "server_disk.without_number" "n" .}}</span>{{end}}{{if .Doubt}}{{template "dot"}}<span class="quiet">{{text "server_disk.more_doubt"}}</span>{{end}}</summary>
-          <ul class="rows">{{range .More}}{{template "disk-row" .}}{{end}}</ul>
-        </details>
-      </li>
-      {{- end}}
-      {{range .Besides}}{{template "disk-row" .}}{{end}}
-      {{- with .Lost -}}
-      <li>
-        <div class="row-line">
-          <span>{{text "server_disk.perhaps"}}</span>
-          <span class="fact">{{text "server_disk.lost" "names" .}}</span>
-        </div>
-      </li>
-      {{- end}}
-      <li>
-        <div class="row-line">
-          <span>{{text "server_disk.rest"}}</span>
-          <div class="fact"><strong>{{if .RestAtMost}}{{text "server_disk.at_most" "size" (size .Rest)}}{{else}}{{size .Rest}}{{end}}</strong>{{template "dot"}}<span class="quiet">{{if .RestAtMost}}{{text "server_disk.rest_and_more"}}{{else}}{{text "server_disk.rest_is"}}{{end}}</span></div>
-        </div>
-      </li>
-    </ul>
-    {{- end}}
-    {{- end}}
   </div>
 </section>
 {{end -}}
-{{if .Disks -}}
+{{range $i, $path := .Silent -}}
+<section class="card form-card mb-3" aria-labelledby="silent-{{$i}}">
+  <div class="card-body">
+    <h2 id="silent-{{$i}}">{{text "server_disk.disk" "path" .}}</h2>
+    <p>{{template "status-label" (args "Label" (text "server_disk.not_known") "Class" "status-orange")}} {{text "server_disk.silent"}}</p>
+  </div>
+</section>
+{{end -}}
+{{if .Rows -}}
+<section class="card form-card mb-3" id="sizes" aria-labelledby="sizes-title">
+  {{if .Measuring}}{{template "sizes-again" "/server/disk/sizes"}}{{end}}
+  <div class="card-body">
+    <h2 id="sizes-title">{{text "server_disk.takes"}}</h2>
+    <ul class="rows">{{range .Rows}}{{template "disk-row" .}}{{end}}</ul>
+  </div>
+</section>
+{{end -}}
 <section class="card form-card" aria-labelledby="room-title">
   <div class="card-body">
     <h2 id="room-title">{{text "server_disk.making_room"}}</h2>
@@ -99,7 +71,6 @@
 </section>
 {{- end}}
 {{- end}}
-{{- end}}
 
 {{/* Something that takes room. Argument: a diskRow. */}}
 {{define "disk-row" -}}
@@ -108,9 +79,9 @@
     <span>{{if .Path}}<a href="{{.Path}}">{{say .Name}}</a>{{else}}{{say .Name}}{{end}}</span>
     <div class="fact">
       {{if .Known}}<strong>{{say .Amount}}</strong>{{else}}{{say .Amount}}{{end}}
-      {{- with .About}}{{template "dot"}}<span class="quiet">{{say .}}</span>{{end}}
-      {{- if .Parts}}{{template "dot"}}<span class="quiet">{{range $i, $part := .Parts}}{{if $i}}{{comma}}{{end}}{{say $part}}{{end}}</span>{{end}}
-      {{- if not .Counted.IsZero}}{{template "dot"}}<span class="quiet">{{text "server_disk.counted" "time" .Counted}}</span>{{end}}
+      {{- with .Grown}}{{template "dot"}}<span>{{say .}}</span>{{end}}
+      {{- if .About}}{{template "dot"}}<span class="quiet">{{range $i, $part := .About}}{{if $i}}{{comma}}{{end}}{{say $part}}{{end}}</span>{{end}}
+      {{- if not .Time.IsZero}}{{template "dot"}}<span class="quiet">{{text "server_disk.counted" "time" .Time}}</span>{{end}}
       {{range .Notes}}<p class="mb-0 mt-1">{{say .}}</p>{{end}}
     </div>
   </div>

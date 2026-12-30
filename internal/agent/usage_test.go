@@ -1,12 +1,11 @@
 package agent
 
 import (
-	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
-	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -16,7 +15,6 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
-	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -24,23 +22,19 @@ import (
 type usageServer struct {
 	*server
 	clock  time.Time
-	counts int
-	// says is what the service says about each directory, "done" by default at the end.
-	files, end string
-	during     func(context.Context)
-	fails      error
+	counts []string // the user of each
+	files  int64    // that the service says, below 0 if the site has closed its directory
+	part   bool     // it could not look at everything
+	during func(context.Context)
+	fails  error
 }
 
 func newUsageServer(t *testing.T, sites ...string) *usageServer {
 	t.Helper()
-	u := &usageServer{server: newServer(t), clock: time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC), files: "5000 7 0", end: "done"}
+	u := &usageServer{server: newServer(t), clock: time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC), files: 5000}
 	u.now = func() time.Time { return u.clock }
-	u.space = func(string) (uint64, uint64, error) { return 1 << 30, 1 << 40, nil }
 	for _, site := range append([]string{"a.test"}, sites...) {
 		u.apply(phpSite(t, site))
-	}
-	if err := os.MkdirAll(u.at("/proc/1/root/var/tmp"), 0o755); err != nil {
-		t.Fatal(err)
 	}
 	u.reset()
 	u.run = u
@@ -57,315 +51,228 @@ func (u *usageServer) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, err
 	if _, err := u.Fake.Run(ctx, c); err != nil {
 		return sysrun.Result{}, err
 	}
-	u.counts++
+	u.counts = append(u.counts, c.Args[slices.IndexFunc(c.Args, func(arg string) bool { return strings.HasPrefix(arg, "--property=User=") })])
 	if u.during != nil {
 		u.during(ctx)
 	}
-	if ctx.Err() != nil {
-		return sysrun.Result{}, ctx.Err()
+	if err := errors.Join(ctx.Err(), u.fails); err != nil {
+		return sysrun.Result{}, err
 	}
-	if u.fails != nil {
-		return sysrun.Result{}, u.fails
-	}
-	var out strings.Builder
-	at := slices.Index(c.Args, usageSandbox)
-	for _, name := range c.Args[at+3:] {
-		says := "100 1 0"
-		if name == api.UseFiles {
-			says = u.files
+	found := api.CountedUsage{Bytes: map[string]int64{}, AtLeast: u.part || u.files < 0}
+	for _, name := range c.Args[slices.Index(c.Args, usageSandbox)+3:] {
+		if found.Bytes[name] = 100; name == api.UseFiles {
+			found.Bytes[name] = u.files
 		}
-		fmt.Fprintf(&out, "%s %s\n", name, says)
 	}
-	return sysrun.Result{Stdout: out.String() + u.end + "\n"}, nil
+	if u.files < 0 {
+		delete(found.Bytes, api.UseFiles)
+	}
+	out, err := json.Marshal(found)
+	return sysrun.Result{Stdout: string(out)}, err
 }
 
-func (u *usageServer) site(name string) api.SiteUse {
+// says returns what a page gets, by name.
+func (u *usageServer) says(req api.DiskUsageQuery) (map[string]api.DiskUse, bool) {
 	u.t.Helper()
-	usage, err := u.diskUsage(u.t.Context(), api.DiskUsageQuery{}, nil)
+	usage, err := u.diskUsage(u.t.Context(), req, nil)
 	if err != nil {
 		u.t.Fatal(err)
 	}
-	for _, site := range usage.Sites {
-		if site.Domain.String() == name {
-			return site
-		}
+	all := map[string]api.DiskUse{}
+	for _, use := range usage.Uses {
+		all[use.Name] = use
 	}
-	u.t.Fatalf("%s is missing in %+v", name, usage)
-	return api.SiteUse{}
+	return all, usage.Measuring
 }
 
-func (u *usageServer) count() {
+func (u *usageServer) site(name string) api.DiskUse {
 	u.t.Helper()
-	if err := u.countSites(u.t.Context()); err != nil {
-		u.t.Fatal(err)
+	all, _ := u.says(api.DiskUsageQuery{})
+	return all[name]
+}
+
+// work measures all that waits.
+func (u *usageServer) work() {
+	for name := u.usage.next(); name != ""; name = u.usage.next() {
+		u.measure(u.t.Context(), name)
 	}
 }
 
-func TestASiteIsCounted(t *testing.T) {
+// day has everything measured that is due once a day, a day after the last time.
+func (u *usageServer) day() {
+	u.clock = u.clock.Add(24 * time.Hour)
+	for _, r := range u.usage.records {
+		r.tried = time.Time{}
+	}
+	u.askForTheDay()
+	u.work()
+}
+
+func TestEverythingIsMeasured(t *testing.T) {
 	u := newUsageServer(t)
 	user := phpSite(t, "a.test").User.String()
-	if site := u.site("a.test"); site.Last != nil || site.Failed != "" {
-		t.Errorf("before the first count: %+v", site)
+	all, measuring := u.says(api.DiskUsageQuery{})
+	if got := slices.Sorted(maps.Keys(all)); !slices.Equal(got, []string{"a.test", api.UseBackups, api.UseMariaDB}) || measuring || !all["a.test"].Time.IsZero() {
+		t.Errorf("at first: %+v, %v", all, measuring)
 	}
 	u.write(redisDataDir+"/"+user+"-cache/dump.rdb", "x")
-	u.private("/var/tmp", "sp-fpm-"+user+".service")
-	u.private("/var/tmp", "sp-fpm-sp_b_test_012345.service")
-	u.private("/tmp", "sp-cron-"+user+"-7.service")
+	u.write(redisDataDir+"/sp_b_test_012345-cache/dump.rdb", "x")
 	u.write(siteLogDir+"/a.test/php.log", strings.Repeat("x", 9000))
 	u.write(databasesPath, `{"Databases": {"shop": {"ID": "id-shop", "Site": "a.test", "User": "shop", "Complete": true}, "gone": {"ID": "id-gone", "Site": "a.test", "User": "gone", "Complete": true}, "other": {"ID": "id-other", "Site": "b.test", "User": "other", "Complete": true}}}`)
-	u.write(mariadbDir+"/shop/a.ibd", strings.Repeat("x", 20000))
-	u.write(mariadbDir+"/other/a.ibd", strings.Repeat("x", 20000))
+	u.write(mariadbDir+"/shop/a.ibd", strings.Repeat("x", 200_000))
+	u.write(mariadbDir+"/other/a.ibd", strings.Repeat("x", 200_000))
+	u.write(mariadbDir+"/mysql/db.frm", strings.Repeat("x", 20_000))
+	u.write(localRepository+"/data/00/0011", strings.Repeat("x", 9000))
 
-	u.count()
-	last := u.site("a.test").Last
-	if last == nil {
-		t.Fatal("nothing was counted")
+	if _, measuring := u.says(api.DiskUsageQuery{Measure: true}); !measuring {
+		t.Error("nothing is measured")
 	}
-	if last.Files != (api.Amount{Bytes: 5000, Files: 7}) || last.Redis != (api.Amount{Bytes: 100, Files: 1}) || last.Temporary != (api.Amount{Bytes: 200, Files: 2}) || !last.Time.Equal(u.clock) {
-		t.Errorf("%+v", last)
+	u.work()
+	all, measuring = u.says(api.DiskUsageQuery{})
+	parts := all["a.test"].Parts
+	if measuring || parts[api.UseFiles] != 5000 || parts[api.UseRedis] != 100 || parts[api.UseLogs] < 9000 || parts[api.UseDatabases] < 200_000 || parts[api.UseDatabases] > 300_000 || all["a.test"].AtLeast || !all["a.test"].Time.Equal(u.clock) {
+		t.Errorf("%+v", all["a.test"])
 	}
-	if last.Logs.Bytes < 9000 || !slices.Equal(last.Unknown, []string{api.UseDatabases}) || !last.AtLeast() {
-		t.Errorf("without the directory of MariaDB: %+v", last)
+	// Its own files and databases, but not what is in that of a site.
+	if own := all[api.UseMariaDB].Bytes(); own < 20_000 || own > 100_000 {
+		t.Errorf("MariaDB: %+v", all[api.UseMariaDB])
 	}
-	args := strings.Join(u.Calls()[len(u.Calls())-1].Args, "\n") + "\n"
+	if all[api.UseBackups].Bytes() < 9000 {
+		t.Errorf("the backups: %+v", all[api.UseBackups])
+	}
+	args := ""
+	for _, c := range u.Calls() {
+		if c.Path == systemdRun {
+			args = strings.Join(c.Args, "\n") + "\n"
+		}
+	}
 	uid := fmt.Sprint(u.uidOf(t, user))
-	if strings.Count(args, "\n"+"--property=User="+uid+"\n") != 1 {
+	if strings.Count(args, "\n--property=User="+uid+"\n") != 1 {
 		t.Errorf("not as the user %s of the site:\n%s", uid, args)
 	}
 	golden(t, "usage.args", []byte(strings.NewReplacer("="+uid+"\n", "=UID\n").Replace(args)))
 
-	u.write(mariadbDir+"/mysql/db.frm", "x")
-	u.clock = u.clock.Add(usageEvery)
-	if err := os.Rename(u.at("/proc/1/root/var/tmp"), u.at("/away")); err != nil {
-		t.Fatal(err)
-	}
-	u.tried = map[ident.Domain]attempt{}
-	if u.count(); !slices.Equal(u.site("a.test").Last.Unknown, []string{api.UseTemporary}) {
-		t.Errorf("temporary files that nobody can see: %+v", u.site("a.test").Last)
-	}
-	if err := os.Rename(u.at("/away"), u.at("/proc/1/root/var/tmp")); err != nil {
-		t.Fatal(err)
-	}
-	u.clock = u.clock.Add(usageEvery)
-	u.tried = map[ident.Domain]attempt{}
-	u.count()
-	last = u.site("a.test").Last
-	if len(last.Databases) != 2 || last.Databases[1].Name.String() != "shop" || last.Databases[1].Bytes < 20000 || last.Databases[0].Bytes != 0 || last.AtLeast() {
-		t.Errorf("%+v", last)
-	}
-	if total := last.Total(); total.Bytes != 5300+last.Logs.Bytes+last.Databases[1].Bytes {
-		t.Errorf("total %+v of %+v", total, last)
+	// An agent that starts knows it.
+	known := map[string]*usageRecord{}
+	if _, err := u.readJSON(usagePath, &known); err != nil || !slices.Equal(slices.Sorted(maps.Keys(known)), []string{"a.test", api.UseBackups, api.UseMariaDB}) {
+		t.Errorf("%+v, %v", known, err)
 	}
 }
 
-const bootOfTest = "0123456789abcdef0123456789abcdef"
-
-// private makes a directory for the temporary files of a unit as systemd does, and returns its path.
-func (u *usageServer) private(in, unit string) string {
-	u.t.Helper()
-	dir := hostRoot + in + "/systemd-private-" + bootOfTest + "-" + unit + "-AbCdEf"
-	u.write(dir+"/tmp/x", "x")
-	for path, mode := range map[string]fs.FileMode{dir: 0o700, dir + "/tmp": fs.ModeSticky | 0o777} {
-		if err := errors.Join(os.Chown(u.at(path), -1, os.Getgid()), os.Chmod(u.at(path), mode)); err != nil {
-			u.t.Fatal(err)
-		}
+// Whoever loads a page again and again brings one measurement a minute.
+func TestNothingIsMeasuredTwiceWithinAMinute(t *testing.T) {
+	u := newUsageServer(t, "b.test")
+	a := domain(t, "a.test")
+	for range 3 {
+		u.says(api.DiskUsageQuery{Measure: true})
 	}
-	return dir
+	u.work()
+	if len(u.counts) != 2 {
+		t.Errorf("counted: %q", u.counts)
+	}
+	if _, measuring := u.says(api.DiskUsageQuery{Measure: true}); measuring {
+		t.Error("the page asks for ever")
+	}
+	u.usage.records["a.test"].tried = time.Now().Add(-usagePause)
+	if all, measuring := u.says(api.DiskUsageQuery{Site: &a, Measure: true}); len(all) != 1 || !measuring {
+		t.Errorf("after a minute: %+v, %v", all, measuring)
+	}
+	b := domain(t, "b.test")
+	if _, measuring := u.says(api.DiskUsageQuery{Site: &b}); measuring {
+		t.Error("b.test is not measured")
+	}
+	if u.work(); len(u.counts) != 3 {
+		t.Errorf("counted: %q", u.counts)
+	}
+	// What a page asks for comes before what is due at night.
+	u.usage.records["b.test"].tried = time.Time{}
+	u.clock = u.clock.Add(24 * time.Hour)
+	for _, r := range u.usage.records {
+		r.tried = time.Time{}
+	}
+	u.askForTheDay()
+	if u.says(api.DiskUsageQuery{Site: &b, Measure: true}); u.usage.queue[0] != "b.test" || len(u.usage.queue) != 4 {
+		t.Errorf("the queue is %q", u.usage.queue)
+	}
 }
 
-// Every account of the server can make names in /var/tmp, and root mounts what the agent finds there.
-func TestOnlyTemporaryDirectoriesOfSystemdCount(t *testing.T) {
+// One number of each day is kept, for a week.
+func TestHowMuchSomethingHasGrown(t *testing.T) {
 	u := newUsageServer(t)
-	user := phpSite(t, "a.test").User.String()
-	var want []string
-	for _, unit := range []string{"sp-fpm-" + user + ".service", "sp-cron-" + user + "-7.service", "sp-cron-" + user + "-7@1.service", "sp-program-" + user + "-queue.service", "sp-redis-" + user + "-main.service"} {
-		want = append(want, filepath.Base(u.private("/var/tmp", unit))+"/tmp")
-	}
-	slices.Sort(want)
-	// These are of others, or of services that do not run as the site, and nobody has to hear about them.
-	for _, unit := range []string{"sp-fpm-" + user + "0.service", "sp-fpm-sp_b_test_012345.service", "nginx.service"} {
-		u.private("/var/tmp", unit)
-	}
-	odd := 0
-	change := func(unit string, change func(dir string) error) {
-		odd++
-		if err := change(u.at(u.private("/var/tmp", unit))); err != nil {
-			t.Fatal(err)
-		}
-	}
-	nothing := func(string) error { return nil }
-	change("sp-x-"+user+".a /tmp", nothing)
-	change("sp-fpm-"+user+".service:/", nothing)
-	change("sp-status-"+user+"@1.service", nothing)
-	change("sp-fpm-"+user+".other", func(dir string) error { return os.Chmod(dir, 0o755) })
-	change("sp-fpm-"+user+".link", func(dir string) error {
-		return errors.Join(os.RemoveAll(dir+"/tmp"), os.Symlink("/etc", dir+"/tmp"))
-	})
-	change("sp-fpm-"+user+".file", func(dir string) error { return errors.Join(os.RemoveAll(dir), os.Symlink("/etc", dir)) })
-	got, others, err := u.privateDirs(t.Context(), hostRoot+"/var/tmp", user)
-	if err != nil || !slices.Equal(got, want) || others != odd {
-		t.Errorf("%q and %d others, want %q and %d; %v", got, others, want, odd, err)
-	}
-	// What belongs to somebody else.
-	u.owner = func(int, int) (int, int) { return os.Getuid() + 1, os.Getgid() }
-	if got, _, err := u.privateDirs(t.Context(), hostRoot+"/var/tmp", user); err != nil || len(got) > 0 {
-		t.Errorf("those of another account: %q, %v", got, err)
-	}
-	u.owner = func(int, int) (int, int) { return os.Getuid(), os.Getgid() }
-	u.count()
-	if last := u.site("a.test").Last; last == nil || last.Unseen != int64(odd) || last.Temporary.Files != int64(len(want)) {
-		t.Errorf("%+v", last)
-	}
-
-	// More than there can be are not forgotten.
-	for i := range maxOfPart {
-		u.private("/var/tmp", fmt.Sprintf("sp-cron-%s-%d.service", user, 100+i))
-	}
-	u.clock, u.tried = u.clock.Add(usageEvery), map[ident.Domain]attempt{}
-	u.count()
-	if last := u.site("a.test").Last; last.Temporary.Files != maxOfPart || last.Unseen != int64(odd+len(want)) {
-		t.Errorf("%+v", last)
-	}
-}
-
-// Everybody can fill /var/tmp, and a site makes as many tables as it likes. Root looks at so many names and no more, and
-// what it has not seen is not known.
-func TestRootReadsNoMoreThanItsLimit(t *testing.T) {
-	u := newUsageServer(t)
-	user := phpSite(t, "a.test").User.String()
-	u.private("/var/tmp", "sp-fpm-"+user+".service")
-	u.write(siteLogDir+"/a.test/access.log", "x")
-	u.write(databasesPath, `{"Databases": {"shop": {"ID": "id-shop", "Site": "a.test", "User": "shop", "Complete": true}}}`)
-	for _, path := range []string{"/mysql/db.frm", "/shop/a.ibd", "/shop/b.ibd"} {
-		u.write(mariadbDir+path, "x")
-	}
-	oldNames, oldDatabases := maxNames, maxDatabases
-	t.Cleanup(func() { maxNames, maxDatabases = oldNames, oldDatabases })
-	again := func() *api.SiteCount {
-		t.Helper()
-		u.clock, u.tried = u.clock.Add(usageEvery), map[ident.Domain]attempt{}
-		u.count()
+	for day := range 10 {
+		u.files = int64(day+1) * 1_000_000
+		u.day()
 		site := u.site("a.test")
-		if site.Failed != "" || site.Last == nil || !site.Last.Time.Equal(u.clock) {
-			t.Fatalf("%+v", site)
+		if want := min(day, usageDays); site.Days != want || site.Grown != int64(want)*1_000_000 {
+			t.Fatalf("on day %d: %+v", day, site)
 		}
-		return site.Last
 	}
-	const names = 1200 // more than are read at once
-	maxNames = names
-	for i := range names - 1 {
-		u.write(fmt.Sprintf(hostRoot+"/var/tmp/%0200d", i), "")
+	counts := len(u.counts)
+	for _, r := range u.usage.records {
+		r.tried = time.Time{}
 	}
-	if last := again(); last.AtLeast() || last.Temporary.Files != 1 {
-		t.Errorf("as many as there may be: %+v", last)
+	u.askForTheDay()
+	if u.work(); len(u.counts) != counts {
+		t.Error("it is counted twice on the same day")
 	}
-	u.write(hostRoot+"/var/tmp/one-more", "")
-	if last := again(); !slices.Equal(last.Unknown, []string{api.UseTemporary}) || last.Temporary != (api.Amount{}) || last.Files.Files == 0 || last.Logs.Files == 0 {
-		t.Errorf("one more: %+v", last)
+	// A number that is not a whole one is compared with nothing, now or later.
+	u.part = true
+	u.day()
+	if site := u.site("a.test"); !site.AtLeast || site.Days != 0 || site.Grown != 0 {
+		t.Errorf("%+v", site)
 	}
-	// Those in /tmp are temporary files as well, and it is said once.
-	for i := range names + 1 {
-		u.write(fmt.Sprintf(hostRoot+"/tmp/%d", i), "")
+	u.part, u.files = false, 4_000_000
+	for range 3 {
+		u.day()
 	}
-	if last := again(); !slices.Equal(last.Unknown, []string{api.UseTemporary}) {
-		t.Errorf("both directories: %+v", last)
+	if site := u.site("a.test"); site.Days != 7 || site.Grown != -3_000_000 {
+		t.Errorf("%+v", site)
 	}
-	if err := os.Remove(u.at(hostRoot + "/var/tmp/one-more")); err != nil {
+	for range 4 { // seven days after that number
+		u.day()
+	}
+	if site := u.site("a.test"); site.Days != 6 || site.Grown != 0 {
+		t.Errorf("it is compared with a number that was not a whole one: %+v", site)
+	}
+}
+
+// What cannot be counted is said, and the last number stays.
+func TestAFailedCount(t *testing.T) {
+	u := newUsageServer(t)
+	u.day()
+	before := u.site("a.test")
+	u.files = -1
+	u.day()
+	if site := u.site("a.test"); !strings.Contains(site.Failed, "closed its own directory") || !site.Time.Equal(before.Time) || site.Bytes() != before.Bytes() {
+		t.Errorf("%+v", site)
+	}
+	u.files, u.fails = 5000, errors.New("no memory")
+	u.day()
+	if site := u.site("a.test"); site.Failed == "" || strings.Contains(site.Failed, "closed") {
+		t.Errorf("%+v", site)
+	}
+	if last := u.Calls()[len(u.Calls())-1]; !slices.Equal(last.Args, []string{"stop", usageUnit}) {
+		t.Errorf("its service can go on: %+v", last)
+	}
+	u.fails = nil
+	u.day()
+	if site := u.site("a.test"); site.Failed != "" || site.Time.Equal(before.Time) {
+		t.Errorf("%+v", site)
+	}
+	// The files are known, and the logs not.
+	if os.Getuid() == 0 {
+		return
+	}
+	dir := u.at(mariadbDir)
+	u.write(mariadbDir+"/shop/a.ibd", "x")
+	u.write(databasesPath, `{"Databases": {"shop": {"ID": "id-shop", "Site": "a.test", "User": "shop", "Complete": true}}}`)
+	if err := os.Chmod(filepath.Join(dir, "shop"), 0); err != nil {
 		t.Fatal(err)
 	}
-	if last := again(); !slices.Equal(last.Unknown, []string{api.UseTemporary}) || last.Temporary.Files != 1 {
-		t.Errorf("only /tmp: %+v", last)
-	}
-	u.write(hostRoot+"/var/tmp/one-more", "")
-	seen := 0
-	if err := u.eachName(t.Context(), hostRoot+"/var/tmp", func(string) error { seen++; return nil }); err == nil || seen != names {
-		t.Errorf("%d names, %v", seen, err)
-	}
-
-	// It ends at once if something else needs the site, and with the first error.
-	ctx, cancel := context.WithCancel(t.Context())
-	seen = 0
-	if err := u.eachName(ctx, hostRoot+"/var/tmp", func(string) error { seen++; cancel(); return nil }); !errors.Is(err, context.Canceled) || seen != 1 {
-		t.Errorf("%d names after the end, %v", seen, err)
-	}
-	seen = 0
-	if err := u.eachName(t.Context(), hostRoot+"/var/tmp", func(string) error { seen++; return fs.ErrPermission }); !errors.Is(err, fs.ErrPermission) || seen != 1 {
-		t.Errorf("%d names after an error, %v", seen, err)
-	}
-
-	// Databases: too many files of one, and too many of them.
-	if err := errors.Join(os.RemoveAll(u.at(hostRoot+"/var/tmp")), os.RemoveAll(u.at(hostRoot+"/tmp"))); err != nil {
-		t.Fatal(err)
-	}
-	u.private("/var/tmp", "sp-fpm-"+user+".service")
-	if last := again(); last.AtLeast() || len(last.Databases) == 0 {
-		t.Fatalf("all is well again: %+v", last)
-	}
-	maxDatabases = 0
-	if last := again(); !slices.Equal(last.Unknown, []string{api.UseDatabases}) || last.Databases != nil || last.Logs.Files == 0 {
-		t.Errorf("too many databases: %+v", last)
-	}
-	maxDatabases = oldDatabases
-	maxNames = 1
-	if last := again(); !slices.Contains(last.Unknown, api.UseDatabases) {
-		t.Errorf("too many files in one: %+v", last)
-	}
-}
-
-// Whoever makes many directories that look like those of a site must not fill the log as well.
-func TestManyOddDirectoriesAreOneLine(t *testing.T) {
-	u := newUsageServer(t)
-	user := phpSite(t, "a.test").User.String()
-	for i := range 40 {
-		u.write(fmt.Sprintf(hostRoot+"/var/tmp/systemd-private-%d-sp-fpm-%s.service", i, user), "")
-	}
-	var log bytes.Buffer
-	old := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
-	_, odd, err := u.privateDirs(t.Context(), hostRoot+"/var/tmp", user)
-	slog.SetDefault(old)
-	if err != nil || odd != 40 || strings.Count(log.String(), "\n") != 1 || !strings.Contains(log.String(), "number=40") {
-		t.Errorf("%d, %v, %s", odd, err, log.String())
-	}
-}
-
-func TestCountInRefusesOddPaths(t *testing.T) {
-	u := newUsageServer(t)
-	for _, path := range []string{"/var/tmp/a b", "/var/tmp/a:b", `/var/tmp/a\x20`, `/var/tmp/"a"`, "/var/tmp/%h", "var/tmp", "/var//tmp", "/var/tmp\n", ""} {
-		if _, err := u.countIn(t.Context(), 1000, map[string]countedDir{api.UseFiles: {path, webDir}}); err == nil || u.counts > 0 {
-			t.Errorf("%q was mounted: %v", path, err)
-		}
-	}
-	if _, err := u.countIn(t.Context(), 1000, map[string]countedDir{api.UseFiles: {"/var/www/xn--a.test", webDir}}); err != nil {
-		t.Error(err)
-	}
-}
-
-// Each part is compared with its own disk. One that cannot be true takes nothing from the others.
-func TestAPartOnALargerDisk(t *testing.T) {
-	u := newUsageServer(t)
-	user := phpSite(t, "a.test").User.String()
-	u.write(redisDataDir+"/"+user+"-main/dump.rdb", "x")
-	u.space = func(path string) (uint64, uint64, error) {
-		if strings.HasSuffix(path, redisDataDir) {
-			return 0, 50, nil
-		}
-		return 0, 1 << 40, nil
-	}
-	u.count()
-	if site := u.site("a.test"); site.Failed != "" || site.Last.Files.Bytes != 5000 || site.Last.Redis.Bytes != 0 || !slices.Equal(site.Last.Unknown, []string{api.UseRedis}) || !site.AtLeast() {
-		t.Errorf("%+v, %+v", site, site.Last)
-	}
-	u.space = func(path string) (uint64, uint64, error) {
-		if strings.HasSuffix(path, webDir) {
-			return 0, 2000, nil
-		}
-		return 0, 1 << 40, nil
-	}
-	u.clock, u.tried = u.clock.Add(usageEvery), map[ident.Domain]attempt{}
-	u.count()
-	if site := u.site("a.test"); site.Failed != "" || site.Last.Redis.Bytes != 100 || !slices.Equal(site.Last.Unknown, []string{api.UseFiles}) {
-		t.Errorf("%+v, %+v", site, site.Last)
+	t.Cleanup(func() { os.Chmod(filepath.Join(dir, "shop"), 0o755) })
+	u.day()
+	if site := u.site("a.test"); !site.AtLeast || site.Failed != "" || site.Parts[api.UseFiles] != 5000 {
+		t.Errorf("without its database: %+v", site)
 	}
 }
 
@@ -376,21 +283,31 @@ func TestFlatSizeOpensNothing(t *testing.T) {
 	if err := errors.Join(os.Chmod(u.at("/var/log/x/closed"), 0), os.Symlink("/dev/zero", u.at("/var/log/x/link"))); err != nil {
 		t.Fatal(err)
 	}
-	got, err := u.flatSize(t.Context(), "/var/log/x")
-	if err != nil || got.Files != 3 || got.Bytes < 9000 || got.Bytes > 50000 {
-		t.Errorf("%+v, %v", got, err)
+	if got, err := u.flatSize(t.Context(), "/var/log/x"); err != nil || got < 9000 || got > 50000 {
+		t.Errorf("%d, %v", got, err)
 	}
 	if _, err := u.flatSize(t.Context(), "/var/log/x/link"); err == nil {
 		t.Error("a link in the place of the directory")
 	}
-	old := flatLimit
+	if got, err := u.flatSize(t.Context(), "/var/log/none"); err != nil || got != 0 {
+		t.Errorf("nothing: %d, %v", got, err)
+	}
+
+	// Root reads no more than its limits, and what it has found until then counts.
+	oldLimit, oldNames := flatLimit, maxNames
+	t.Cleanup(func() { flatLimit, maxNames = oldLimit, oldNames })
 	flatLimit = 0
-	_, err = u.flatSize(t.Context(), "/var/log/x")
-	if flatLimit = old; !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := u.flatSize(t.Context(), "/var/log/x"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("without time: %v", err)
 	}
-	if got, err := u.flatSize(t.Context(), "/var/log/none"); err != nil || got != (api.Amount{}) {
-		t.Errorf("nothing: %+v, %v", got, err)
+	flatLimit, maxNames = oldLimit, 1
+	got, err := u.flatSize(t.Context(), "/var/log/x")
+	if found, err := wholeOf("x")(got, err); err != nil || !found.AtLeast {
+		t.Errorf("too many names: %+v, %v", found, err)
+	}
+	seen := 0
+	if err := u.eachName(t.Context(), "/var/log/x", func(string) error { seen++; return fs.ErrPermission }); !errors.Is(err, fs.ErrPermission) || seen != 1 {
+		t.Errorf("%d names after an error, %v", seen, err)
 	}
 }
 
@@ -413,13 +330,7 @@ func TestACountGivesWay(t *testing.T) {
 		}
 		return release
 	}
-	release := hold()
-	u.count()
-	if u.counts != 0 {
-		t.Error("a site was counted during its backup")
-	}
-	release()
-
+	var release func()
 	u.during = func(ctx context.Context) {
 		release = hold()
 		select {
@@ -428,448 +339,53 @@ func TestACountGivesWay(t *testing.T) {
 			t.Error("the count goes on")
 		}
 	}
-	u.count()
+	u.day()
 	release()
-	if site := u.site("a.test"); u.counts != 1 || site.Last != nil || site.Failed != "" {
-		t.Errorf("after %d counts next to a backup: %+v", u.counts, site)
+	if site := u.site("a.test"); !site.Time.IsZero() || site.Failed != "" {
+		t.Errorf("next to a backup: %+v", site)
 	}
-	// It is tried again after a pause.
-	u.during, u.tried = nil, map[ident.Domain]attempt{}
-	u.count()
-	if u.site("a.test").Last == nil {
+	u.during = nil
+	u.day()
+	if u.site("a.test").Time.IsZero() {
 		t.Error("it was not counted afterwards")
 	}
 }
 
-func TestAFailedCount(t *testing.T) {
-	u := newUsageServer(t)
-	u.count()
-	first := u.site("a.test").Last
-	next := func(after time.Duration) {
-		u.clock = u.clock.Add(after)
-		u.tried = map[ident.Domain]attempt{}
-		u.count()
-	}
-	u.fails = &sysrun.ExitError{Cmd: systemdRun, Code: 1, Stderr: "no memory"}
-	next(usageEvery)
-	site := u.site("a.test")
-	if site.Last == nil || !site.Last.Time.Equal(first.Time) || !strings.Contains(site.Failed, "no memory") || !site.Tried.Equal(u.clock) {
-		t.Errorf("the last number with the reason is missing: %+v", site)
-	}
-	if !slices.ContainsFunc(u.lines(), func(line string) bool { return line == systemctl+" stop "+usageUnit }) {
-		t.Error("the service was not stopped")
-	}
-	next(usageLook)
-	if u.counts != 2 {
-		t.Error("it was tried again at once")
-	}
-	u.fails = nil
-	for _, says := range []string{"5000 7", "-5 7 0", "5000 7 x", "0 0 1", "-"} {
-		u.files = says
-		next(usageSoon)
-		if site := u.site("a.test"); site.Failed == "" || !site.Last.Time.Equal(first.Time) {
-			t.Errorf("%q was believed: %+v", says, site)
-		}
-	}
-	u.files, u.end = "6000 7 2", "late"
-	next(usageSoon)
-	if site := u.site("a.test"); site.Failed != "" || site.Last.Files.Bytes != 6000 || !site.Last.Late || site.Last.Unseen != 2 || !site.Last.AtLeast() {
-		t.Errorf("%+v", site)
-	}
-
-	// Nothing can be recorded: that must not make it count all the time.
-	counts := u.counts
-	u.Agent.write = func(string, []byte, fs.FileMode, int, int) error { return errors.New("no space left on device") }
-	u.clock = u.clock.Add(usageEvery)
-	u.tried = map[ident.Domain]attempt{}
-	u.count()
-	u.count()
-	if u.counts != counts+1 {
-		t.Errorf("%d counts on a full disk", u.counts-counts)
-	}
-}
-
-func TestWhenASiteIsDue(t *testing.T) {
-	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
-	counted := func(ago time.Duration) *usageRecord {
-		return &usageRecord{Counts: []api.SiteCount{{Time: now.Add(-ago)}}}
-	}
-	ended := func(ago time.Duration) attempt { return attempt{ended: time.Now().Add(-ago)} }
-	for name, tt := range map[string]struct {
-		r    *usageRecord
-		t    attempt
-		rest time.Duration
-		want bool
-	}{
-		"a new site":                        {&usageRecord{}, attempt{}, usageEvery, true},
-		"too early":                         {counted(5 * time.Hour), attempt{}, usageEvery, false},
-		"long enough":                       {counted(6 * time.Hour), attempt{}, usageEvery, true},
-		"a large one":                       {counted(40 * time.Hour), attempt{}, 50 * time.Hour, false},
-		"a clock that was ahead":            {counted(-time.Hour), attempt{}, usageEvery, true},
-		"nothing recorded, but tried":       {&usageRecord{}, ended(time.Hour), usageEvery, false},
-		"tried, and the clock has jumped":   {counted(-time.Hour), ended(time.Hour), usageEvery, false},
-		"tried long ago":                    {counted(6 * time.Hour), ended(6 * time.Hour), usageEvery, true},
-		"failed before the agent restarted": {&usageRecord{Failed: "x", Tried: now.Add(-usageSoon / 2)}, attempt{}, usageEvery, false},
-		"the same, an hour ago":             {&usageRecord{Failed: "x", Tried: now.Add(-usageSoon)}, attempt{}, usageEvery, true},
-	} {
-		if got := tt.r.due(tt.t, tt.rest, now); got != tt.want {
-			t.Errorf("%s: %t", name, got)
-		}
-	}
-}
-
-// Whatever the sites are like, all of them together never take more than their part of the time.
-func TestAllSitesShareTheirPartOfTheTime(t *testing.T) {
-	sites := func(took ...time.Duration) map[ident.Domain]load {
-		loads := map[ident.Domain]load{}
-		for i, d := range took {
-			loads[domain(t, fmt.Sprintf("s%03d.test", i))] = load{d, usageEvery}
-		}
-		return loads
-	}
-	hundred := func(d time.Duration, more ...time.Duration) map[ident.Domain]load {
-		return sites(append(slices.Repeat([]time.Duration{d}, 100), more...)...)
-	}
-	for name, tt := range map[string]struct {
-		loads       map[ident.Domain]load
-		first, last time.Duration
-	}{
-		"none":                          {sites(), 0, 0},
-		"one small":                     {sites(time.Second), usageEvery, usageEvery},
-		"one large":                     {sites(30 * time.Minute), 10 * time.Hour, 10 * time.Hour},
-		"never counted":                 {sites(0, 0), usageEvery, usageEvery},
-		"a hundred small":               {hundred(time.Second), usageEvery, usageEvery},
-		"a hundred of 216 s":            {hundred(216 * time.Second), 120 * time.Hour, 120 * time.Hour},
-		"small ones do not wait for it": {hundred(time.Second, 30*time.Minute), usageEvery, 11 * time.Hour},
-		"two large ones share":          {sites(30*time.Minute, 30*time.Minute), 20 * time.Hour, 20 * time.Hour},
-	} {
-		rest := share(tt.loads, usageShare)
-		all, first, last := 0.0, time.Duration(0), time.Duration(0)
-		for i, d := range slices.SortedFunc(maps.Keys(rest), func(a, b ident.Domain) int { return strings.Compare(a.String(), b.String()) }) {
-			all += float64(tt.loads[d].took) / float64(rest[d])
-			if last = rest[d]; i == 0 {
-				first = last
-			}
-		}
-		if len(rest) != len(tt.loads) || all > usageShare*1.0001 || first.Round(time.Hour) != tt.first || last.Round(time.Hour) != tt.last {
-			t.Errorf("%s: %.4f of the time, the first every %s and the last every %s", name, all, first, last)
-		}
-	}
-}
-
-// A site that is disturbed each time, or fails, is tried after longer and longer pauses.
-func TestPausesGrow(t *testing.T) {
-	r := &usageRecord{}
-	for row, want := range []time.Duration{usageEvery, usagePause, 2 * usagePause, 4 * usagePause, 8 * usagePause, 16 * usagePause, 32 * usagePause, usageEvery, usageEvery} {
-		if l := loadOf(r, attempt{row: row, pause: usagePause, took: time.Second}, usageEvery); l.every != want || l.took != time.Second {
-			t.Errorf("after %d: %+v, want %s", row, l, want)
-		}
-	}
-	if l := loadOf(r, attempt{row: 500, pause: usagePause}, usageHurry); l.every != usageEvery {
-		t.Errorf("after many: %+v", l)
-	}
-	r.Counts = []api.SiteCount{{Took: time.Hour}}
-	for took, want := range map[time.Duration]time.Duration{time.Second: time.Hour, 2 * time.Hour: 2 * time.Hour} {
-		if l := loadOf(r, attempt{took: took}, usageEvery); l.took != want {
-			t.Errorf("the longer one counts: %+v, want %s", l, want)
-		}
-	}
-
-	u := newUsageServer(t)
-	a := domain(t, "a.test")
-	u.during = func(ctx context.Context) {
-		release, err := u.acquire(t.Context(), siteLock(a))
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		<-ctx.Done()
-		release()
-	}
-	for want := 1; want <= 2; want++ {
-		u.count()
-		if tried := u.tried[a]; u.counts != want || tried.row != want || tried.pause != usagePause || tried.ended.IsZero() {
-			t.Errorf("after %d counts: %+v", u.counts, tried)
-		}
-		u.count() // not at once
-		tried := u.tried[a]
-		tried.ended = tried.ended.Add(-usageEvery)
-		u.tried[a] = tried
-	}
-	u.during, u.fails = nil, errors.New("no")
-	u.count()
-	if tried := u.tried[a]; tried.row != 3 || tried.pause != usageSoon {
-		t.Errorf("after a failure: %+v", tried)
-	}
-	u.fails = nil
-	u.tried = map[ident.Domain]attempt{a: {row: 3, pause: usageSoon, seen: u.clock, uid: u.uidOf(t, phpSite(t, "a.test").User.String())}}
-	u.clock = u.clock.Add(usageSoon)
-	u.count()
-	if tried := u.tried[a]; tried.row != 0 || u.site("a.test").Last == nil {
-		t.Errorf("after a success: %+v", tried)
-	}
-}
-
-func TestTheOneThatWaitsTheLongestComesFirst(t *testing.T) {
-	u := newUsageServer(t, "b.test", "c.test")
-	for i, name := range []string{"b.test", "c.test", "a.test"} { // in this order
-		if err := u.CountSite(t.Context(), domain(t, name)); err != nil {
-			t.Fatal(err)
-		}
-		u.clock = u.clock.Add(time.Duration(i+1) * time.Minute)
-	}
-	u.reset()
-	u.run = u
-	u.clock = u.clock.Add(usageEvery)
-	u.count()
-	var order []string
-	for _, c := range u.Calls() {
-		for _, arg := range c.Args {
-			if site, ok := strings.CutSuffix(arg, ":"+usageSandbox+"/files"); ok {
-				order = append(order, filepath.Base(site))
-			}
-		}
-	}
-	if !slices.Equal(order, []string{"b.test", "c.test", "a.test"}) {
-		t.Errorf("%q", order)
-	}
-}
-
-// A count that should have come long ago is said, also if nobody has ever counted the site.
-func TestAnOverdueCount(t *testing.T) {
+func TestADeletedSiteLeavesNoNumber(t *testing.T) {
 	u := newUsageServer(t, "b.test")
-	release, err := u.acquire(t.Context(), siteLock(domain(t, "a.test")))
-	if err != nil {
+	u.day()
+	if err := u.forgetUsage(domain(t, "a.test")); err != nil {
 		t.Fatal(err)
 	}
-	u.count()
-	overdue := func() [2]bool { return [2]bool{u.site("a.test").Overdue, u.site("b.test").Overdue} }
-	u.clock = u.clock.Add(usageLate)
-	if got := overdue(); got != [2]bool{} {
-		t.Errorf("too early: %v", got)
+	if u.usage.records["a.test"] != nil || u.usage.records["b.test"] == nil || strings.Contains(u.read(usagePath), "a.test") {
+		t.Errorf("%+v", u.usage.records)
 	}
-	u.clock = u.clock.Add(time.Minute)
-	if got := overdue(); got != [2]bool{true, false} {
-		t.Errorf("a.test was never counted: %v", got)
-	}
-	u.clock = u.clock.Add(usageEvery)
-	if got := overdue(); got != [2]bool{true, true} {
-		t.Errorf("nobody has counted since: %v", got)
-	}
-	release()
-	u.tried = map[ident.Domain]attempt{}
-	u.count()
-	if got := overdue(); got != [2]bool{} {
-		t.Errorf("after a count: %v", got)
+	// Also if that was cut off: the regular look finds it.
+	u.usage.records["gone.test"] = &usageRecord{}
+	u.day()
+	if u.usage.records["gone.test"] != nil {
+		t.Error("it is still there")
 	}
 }
 
-// The site of that name was deleted and created again while it was counted.
-func TestACountOfAnEarlierSiteIsForgotten(t *testing.T) {
+// The agent measures by itself, begins with what it knows, and ends with its context.
+func TestTheAgentMeasuresByItself(t *testing.T) {
 	u := newUsageServer(t)
-	accts, err := u.loadAccounts()
-	if err != nil {
-		t.Fatal(err)
-	}
-	u.during = func(context.Context) {
-		if u.counts > 1 {
-			return
-		}
-		user := phpSite(t, "a.test").User.String()
-		acct := accts.Users[user]
-		acct.UID++
-		accts.Users[user] = acct
-		if err := u.saveAccounts(accts); err != nil {
-			t.Error(err)
+	old := usageFirst
+	usageFirst = 0
+	t.Cleanup(func() { usageFirst = old })
+	u.write(usagePath, `{"b.test": null}`) // which nobody can use
+	ctx, cancel := context.WithCancel(t.Context())
+	ended := make(chan struct{})
+	go func() { defer close(ended); u.KeepUsage(ctx) }()
+	for deadline := time.Now().Add(time.Minute); u.site(api.UseBackups).Time.IsZero(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("nothing is measured")
 		}
 	}
-	u.count()
-	// The new one is counted right after that, with a number of its own.
-	if tried := u.tried[domain(t, "a.test")]; u.counts != 2 || tried.uid != u.uidOf(t, phpSite(t, "a.test").User.String()) || tried.row != 0 || len(u.record("a.test").Counts) != 1 {
-		t.Errorf("%d counts, %+v, %+v", u.counts, tried, u.site("a.test"))
+	if u.site("a.test").Time.IsZero() {
+		t.Error("the site comes after the backups")
 	}
-}
-
-func (u *usageServer) record(name string) *usageRecord {
-	u.t.Helper()
-	r, err := u.loadUsage(domain(u.t, name))
-	if err != nil {
-		u.t.Fatal(err)
-	}
-	return r
-}
-
-// A small site is counted again in a long round, as soon as it is due.
-func TestALongRoundKeepsNoSmallSiteWaiting(t *testing.T) {
-	u := newUsageServer(t, "b.test", "c.test")
-	u.during = func(context.Context) { // each count takes long enough for the next one of a.test
-		u.clock = u.clock.Add(usageEvery / 2)
-		a := domain(t, "a.test")
-		if tried := u.tried[a]; !tried.ended.IsZero() {
-			tried.ended = tried.ended.Add(-usageEvery / 2)
-			u.tried[a] = tried
-		}
-		if u.counts == 6 {
-			u.during = func(context.Context) {}
-		}
-	}
-	u.count()
-	if n := len(u.record("a.test").Counts); n < 2 {
-		t.Errorf("a.test was counted %d times in %d counts", n, u.counts)
-	}
-}
-
-func TestCountsAreKeptForAMonth(t *testing.T) {
-	r, now := &usageRecord{}, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	for range 24 * 60 {
-		now = now.Add(time.Hour)
-		r.keep(api.SiteCount{Time: now})
-	}
-	if n := len(r.Counts); n < 40 || n > 46 || !r.last().Time.Equal(now) {
-		t.Errorf("%d counts, the last at %s", n, r.last().Time)
-	}
-	for _, age := range []time.Duration{time.Hour, 6 * time.Hour, 24 * time.Hour, 72 * time.Hour, 29 * 24 * time.Hour} {
-		if !slices.ContainsFunc(r.Counts, func(c api.SiteCount) bool { a := now.Sub(c.Time); return a >= age && a <= 2*age }) {
-			t.Errorf("none from about %s ago: %v", age, r.Counts)
-		}
-	}
-	// The last one is always there, also with a third one on the same day, and before one that is much later.
-	r = &usageRecord{}
-	for _, ago := range []int{200, 48, 30, 29, 28} { // the hours of three days, of which each keeps its first one
-		r.keep(api.SiteCount{Time: now.Add(-time.Duration(ago) * time.Hour)})
-		if n := len(r.Counts); ago < 200 && (n < 2 || r.Counts[n-1].Time.Sub(r.Counts[n-2].Time) > 152*time.Hour) {
-			t.Errorf("%d hours ago: %v", ago, r.Counts)
-		}
-	}
-	r.keep(api.SiteCount{Time: now})
-	if n := len(r.Counts); !r.Counts[n-2].Time.Equal(now.Add(-28 * time.Hour)) {
-		t.Errorf("the one before is gone: %v", r.Counts)
-	}
-	r.keep(api.SiteCount{Time: now.Add(90 * 24 * time.Hour)})
-	if len(r.Counts) != 2 || !r.Counts[0].Time.Equal(now) {
-		t.Errorf("after 90 days: %v", r.Counts)
-	}
-	r.keep(api.SiteCount{Time: now.Add(-24 * time.Hour)})
-	for _, c := range r.Counts {
-		if c.Time.After(now.Add(-24 * time.Hour)) {
-			t.Error("one from the future stays")
-		}
-	}
-}
-
-// What share says holds for real: with recorded counts, after one that was never recorded, and with the length that a
-// count really had.
-func TestTheLimitOfTimeHolds(t *testing.T) {
-	u := newUsageServer(t, "b.test")
-	a, b := domain(t, "a.test"), domain(t, "b.test")
-	for _, d := range []ident.Domain{a, b} {
-		if err := errors.Join(os.MkdirAll(u.at(usageDir), 0o700), u.writeJSON(usagePath(d), usageRecord{Counts: []api.SiteCount{{Time: u.clock, Took: 30 * time.Minute}}})); err != nil {
-			t.Fatal(err)
-		}
-	}
-	begin := u.clock
-	for want, after := range []time.Duration{0: 19 * time.Hour, 2: 20 * time.Hour} { // each has half of 5 %
-		if after == 0 {
-			continue
-		}
-		u.clock, u.counts, u.tried = begin.Add(after), 0, map[ident.Domain]attempt{}
-		if u.count(); u.counts != want {
-			t.Errorf("%d counts after %s, want %d", u.counts, after, want)
-		}
-	}
-
-	// A count that takes long and fails is remembered with its length.
-	u.tried, u.fails = map[ident.Domain]attempt{}, errors.New("no")
-	u.during = func(context.Context) { time.Sleep(30 * time.Millisecond) }
-	u.clock = u.clock.Add(1000 * time.Hour)
-	u.count()
-	if tried := u.tried[a]; tried.took < 30*time.Millisecond || tried.row != 1 {
-		t.Errorf("%+v", tried)
-	}
-	u.fails, u.tried = nil, map[ident.Domain]attempt{}
-	u.clock = u.clock.Add(1000 * time.Hour)
-	u.count()
-	if last := u.site("a.test").Last; last.Took < 30*time.Millisecond || last.Took > time.Minute {
-		t.Errorf("it took %s", last.Took)
-	}
-}
-
-// While many sites are counted, one that is added has its turn next, and one that was created again begins anew.
-func TestANewSiteDoesNotWaitForAllOthers(t *testing.T) {
-	u := newUsageServer(t, "b.test", "c.test")
-	u.count()
-	u.clock, u.tried = u.clock.Add(usageEvery), map[ident.Domain]attempt{}
-	u.reset()
-	u.run = u
-	added := false
-	u.during = func(context.Context) {
-		if !added {
-			added = true
-			run := u.run
-			u.run = u.server
-			u.apply(phpSite(t, "z.test"))
-			u.run = run
-		}
-	}
-	u.count()
-	var order []string
-	for _, c := range u.Calls() {
-		for _, arg := range c.Args {
-			if site, ok := strings.CutSuffix(arg, ":"+usageSandbox+"/files"); ok {
-				order = append(order, filepath.Base(site))
-			}
-		}
-	}
-	if !slices.Equal(order, []string{"a.test", "z.test", "b.test", "c.test"}) {
-		t.Errorf("%q", order)
-	}
-
-	a := domain(t, "a.test")
-	u.tried[a] = attempt{seen: u.clock, uid: u.tried[a].uid + 1, ended: time.Now(), took: time.Hour, row: 5}
-	if err := u.remove(usagePath(a)); err != nil {
-		t.Fatal(err)
-	}
-	before := u.counts
-	if u.count(); u.counts != before+1 || u.site("a.test").Last == nil || u.tried[a].took >= time.Hour {
-		t.Errorf("%d counts of a site that was created again; %+v", u.counts-before, u.tried[a])
-	}
-}
-
-// The next site with the same name begins without the past of this one.
-func TestADeletedSiteLeavesNoCount(t *testing.T) {
-	u := newUsageServer(t, "b.test")
-	u.count()
-	if err := u.DeleteSite(t.Context(), domain(t, "a.test"), DeleteOptions{WithoutBackup: true}, func(string) {}); err != nil {
-		t.Fatal(err)
-	}
-	if ok, err := u.exists(usagePath(domain(t, "a.test"))); ok || err != nil {
-		t.Errorf("the record is still there: %v", err)
-	}
-	// One that was left behind, for example by a power cut.
-	u.write(usageDir+"/old.test.json", "{}")
-	u.count()
-	files, err := filepath.Glob(u.at(usageDir + "/*"))
-	if err != nil || len(files) != 1 || filepath.Base(files[0]) != "b.test.json" {
-		t.Errorf("%q, %v", files, err)
-	}
-	b := domain(t, "b.test")
-	if usage, err := u.diskUsage(t.Context(), api.DiskUsageQuery{Site: &b}, nil); err != nil || len(usage.Sites) != 1 || usage.Sites[0].Domain != b || usage.Disks != nil {
-		t.Errorf("about one site: %+v, %v", usage, err)
-	}
-	for path, mode := range map[string]fs.FileMode{usageDir: fs.ModeDir | 0o700, usagePath(domain(t, "b.test")): 0o600} {
-		if info, err := os.Stat(u.at(path)); err != nil || info.Mode() != mode {
-			t.Errorf("%s: %v, %v", path, info.Mode(), err)
-		}
-	}
-	for _, record := range []string{"damaged", `{"Counts": [{"Files": {"Bytes": 5}, "Databases": [{"Bytes": 5}]}]}`, `{"Counts": [{"Files": {"Bytes": -5}}]}`} {
-		u.write(usagePath(domain(t, "b.test")), record)
-		if site := u.site("b.test"); site.Last != nil || site.Failed == "" || !site.AtLeast() {
-			t.Errorf("a damaged record: %+v", site)
-		}
-	}
-	u.tried = map[ident.Domain]attempt{}
-	u.count()
-	if site := u.site("b.test"); site.Last == nil || site.Failed != "" {
-		t.Errorf("it does not begin anew: %+v", site)
-	}
+	cancel()
+	<-ended
 }

@@ -235,15 +235,17 @@ func (s *server) sites(w http.ResponseWriter, r *http.Request) error {
 	for _, v := range ident.PHPVersions() {
 		old[v.String()] = unsupported(v, s.now())
 	}
+	sizes, measuring := s.sizesOf(r.Context(), sites)
 	troubles, err := s.siteTroubles(r.Context(), sites...)
 	return s.render(w, r, http.StatusOK, "sites_list", texts.Of("sites_list.title"), struct {
 		Sites       []store.Site
 		Sizes       map[int64]texts.Text
+		Measuring   bool
 		Wait        string
 		Unsupported map[string]bool
 		Troubles    map[int64]*siteTrouble
 		Unchecked   bool
-	}{sites, s.sizesOf(r.Context(), sites), waitURL(sites...), old, troubles, err != nil && len(sites) > 0})
+	}{sites, sizes, measuring, waitURL(sites...), old, troubles, err != nil && len(sites) > 0})
 }
 
 // siteTrouble is what an owner has to know at once about a site on the server.

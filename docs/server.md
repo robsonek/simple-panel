@@ -20,42 +20,26 @@ Look at it once a week, for example, and have the server [send you a mail](notif
 
 The page **Server** is short as long as all is well. What does not work is in red at its top, with the button that solves it, or with what to do. What can wait has an orange dot in the section that it is about. A line with an arrow unfolds, and says itself if something in it is not as usual: "Automatic updates: on, but not for MariaDB". What the panel could not find out just now is named at the top, so nothing is well only because it is missing. "Up to date" and "on for everything listed here" are only there if all of that is known.
 
-## A disk that fills
+## A disk that is almost full
 
-The panel looks at the disks every ten minutes and warns before one is full: "The disk with / will be full in about 5 hours". It does that if a disk has grown again and again, and at this pace would be full soon:
+From 90 % on, the panel warns, and from 95 % on in red. That goes for the number of files as well, if the disk has a limit for it. The warning names the site that has grown the most within the last week, if one has grown much.
 
-| It has grown for | Full within |
-|---|---|
-| an hour and a half | 2 hours |
-| 8 to 10 hours | a day |
-| 4 to 5 days | 2 weeks |
-
-An upload or a new version of a site is over before that, and is no warning. A nightly backup that is deleted again is none from the second night on; a large one that comes only once a week can bring a warning each time. For the last line, the panel counts with the room that was left at the fullest moment of the last day, because that is when the disk will be full first. The warning then says how much that was.
-
-It cannot see everything coming. Only the warning about a full disk comes, from 85 % on, if:
-
-- a site fills the disk within an hour or two, or in a few large steps. Steps that are more than three hours apart only count after four days,
-- the disk is filled at an hour at which a backup had filled it as much the day before,
-- something grows only on one day of a week, such as a weekly backup that stays. What grows only on working days can be told late, and the warning can go away over the weekend.
-
-What to do:
-
-1. Look at the site that is named: a log that nobody empties, a cache, or files that visitors upload. The warning only names one once it is certain how much it grew, which usually takes some hours. Until then, the page **Disk space** shows what is large.
-2. Delete what is not needed, or get a larger disk. The page **Disk space** says how to make room. If there is enough again, the warning goes away within ten minutes. Otherwise it goes once the disk has not grown for a while: after 40 minutes, 4 hours or two days, for the three lines above.
+1. Look at that site first: a log that nobody empties, a cache, or files that visitors upload. The page **Disk space** shows what takes the most, and says how to make room.
+2. Delete what is not needed, or get a larger disk. The warning goes away as soon as there is enough room.
 3. If nobody knows why a site grows, [disable it](sites.md#turning-a-site-off): somebody may have broken into it.
 4. If the disk is full already, go to [The disk is full](backups.md#the-disk-is-full).
 
-A site can keep files from being counted, for example in a directory that it has closed. The warning names such sites as not counted as a whole.
-
 ## What takes space on the disk
 
-The page **Disk space** lists the sites with what each takes, the largest first, and below them the backups on this server, MariaDB itself and everything else. From the eleventh site on they are in one line that unfolds. It says how much they take together, and has an orange dot if one of these numbers is old or not complete, or if some of them have none. A disk that is nearer to its largest number of files than to its size shows these numbers first, and those with the most files. If a disk is full or fills, the top of the page says how much of what is used the list does not explain, who has grown as far as that is known, and what makes room at once. If nothing that is counted has grown, look at **Everything else**: the commands below find what is in it. **Dashboard**, **Server** and **Sites** lead there. The tab **Overview** of a site shows it for that site.
+The page **Disk space** says how full each disk is right now, and lists the sites with what each takes, the largest first. Below them are MariaDB itself, the backups on this server and everything else. **Dashboard**, **Server** and **Sites** lead there. The tab **Overview** of a site shows it for that site.
 
-- **Files:** everything in the directory of the site, with sessions and temporary files of PHP. Temporary files that its services have elsewhere are named apart.
+Each time that you open or reload one of these pages, the sizes are measured anew, but not again within a minute. Until that is done, the last number stands there with its time, and the new one takes its place by itself. That takes some seconds, and with hundreds of thousands of files some minutes, because the panel works slowly on purpose, so that visitors do not notice it. Once a night everything is measured without you. So a number also says how much it has changed: "+1.2 GB in 7 days".
+
+- **Files:** everything in the directory of the site, with sessions and temporary files of PHP.
 - **Databases:** the files of MariaDB. They stay as large as they were when rows are deleted, so the tab **Databases** can show less.
 - **Logs:** those of the web server and of PHP.
-- **At least:** something could not be counted, for example because the site has closed a directory, it was too much to look at all of it, or the last count has failed. The page says what is missing. What was not counted yet, or is not known, has a line of its own without a number. If you have mounted a disk of its own at the directory of a site, its files are not counted on this page, and the page says so.
-- **Everything else:** what the disk says is used, without all of the above. That is the system with its programs, logs and temporary files, and what a restore is working on. If something above is not certain, it is "at most" so much. The disk is asked right now and the sites were counted some hours ago, so this is no exact number. If it is large, look on the server.
+- **At least:** something could not be counted, for example because the site has closed a directory, or because it took more than ten minutes.
+- **Everything else:** what the disk says is used, without all of the above. That is the system with its programs, logs and temporary files, and what a restore is working on. If it is large, look on the server.
 
 This shows the largest directories of a site, if you are logged in over SSH as its user. `cat -v` at the end writes odd characters in names as letters, so that no name can do anything to your terminal:
 
@@ -70,8 +54,6 @@ sudo du -xh --max-depth=3 / | sort -h | tail -n 20 | cat -v
 ```
 
 If even that does not show where the space is, a program writes to a file that was deleted. A restart of this program, or of the server, frees it.
-
-The sites are counted every six hours, and earlier once a disk has changed a lot, or will be full within a day. The count works slowly on purpose, so that visitors do not notice it: for all sites together at most one twentieth of the time, and at most one tenth in these two cases. Only the first count of a site comes at once. With many sites that have hundreds of thousands of files each, a number can therefore be days or even weeks old. The page shows when each one was counted, and says so if it was more than a week ago. A new site is counted within some minutes, or as soon as the count of another one is through. The backups on this server are counted beside the sites, for half an hour at most. During a backup, a restore or a deletion of a site, the count of this site waits. On a disk with XFS or Btrfs, copies of a file can share their space, and each of them counts as a whole here.
 
 ## Jobs
 
