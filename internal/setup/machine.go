@@ -6,6 +6,9 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/agent"
 )
 
 // What the sites depend on and Debian leaves open: something that sets the clock, and swap for a moment in which the
@@ -16,9 +19,9 @@ const (
 	timedatectl = "/usr/bin/timedatectl"
 	mkswap      = "/usr/sbin/mkswap"
 
-	swapFile = "/swapfile"
-	swapUnit = "swapfile.swap" // systemd wants the name of the file
-	swapRoom = 6 << 30         // on the disk with /, of which the file takes 2 GB
+	swapFile = agent.SwapFile
+	swapUnit = agent.SwapUnit
+	swapRoom = 6 << 30 // on the disk with /, of which the file takes 2 GB
 )
 
 func (s *Setup) machine(ctx context.Context) error {
@@ -81,7 +84,7 @@ func (s *Setup) swap(ctx context.Context) error {
 			return errors.Join(err, os.RemoveAll(s.at(swapFile)))
 		}
 	}
-	changed, err := s.ensure("/etc/systemd/system/"+swapUnit, render(swapUnit, nil), 0o644, 0)
+	changed, err := s.ensure(agent.SwapPath, agent.SwapConf(), 0o644, 0)
 	if err != nil || on && !changed && state.file == "enabled" {
 		return err
 	}
@@ -89,9 +92,14 @@ func (s *Setup) swap(ctx context.Context) error {
 		return err
 	}
 	_, err = s.command(ctx, systemctl, "enable", "--now", swapUnit)
-	if err != nil && !on {
-		_, undo := s.command(ctx, systemctl, "disable", swapUnit) // or each start of the server would look for the file
-		return errors.Join(err, undo, os.RemoveAll(s.at(swapFile)))
+	if err == nil || on {
+		return err
 	}
-	return err
+	// Or each start of the server would look for the file. The end of ctx may be the reason for the failure.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	if _, undo := s.command(ctx, systemctl, "disable", "--now", swapUnit); undo != nil {
+		return errors.Join(err, undo) // the kernel may use it
+	}
+	return errors.Join(err, os.RemoveAll(s.at(swapFile)))
 }
