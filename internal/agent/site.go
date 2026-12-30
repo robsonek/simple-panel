@@ -477,7 +477,7 @@ func joinReported(err, second error) error {
 
 // finishSite brings what a site has besides its own files to its new settings. before is what it had, or nil.
 func (a *Agent) finishSite(ctx context.Context, spec api.SiteSpec, before *api.SiteSpec, uid int) error {
-	// Only a target from before can need it, see refuseTarget. Those of the other sites are the
+	// Only a target that the site had already can need it, see refuseTarget. Those of the other sites are the
 	// work of ReserveTargets: to look up their names takes too long while everything waits.
 	if spec.Proxy != nil && before != nil && before.Proxy != nil && *before.Proxy == *spec.Proxy {
 		if err := a.reserveTarget(ctx, *spec.Proxy); err != nil {

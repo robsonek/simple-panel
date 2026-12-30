@@ -162,7 +162,8 @@ func (a *Agent) refuseTarget(ctx context.Context, spec api.SiteSpec, present *ap
 	return err
 }
 
-// looseTarget warns about the target of a site from before those were refused, or returns "".
+// looseTarget warns about the target of a site that would be refused now, because somebody has changed the range of ports
+// since, or returns "".
 func (a *Agent) looseTarget(ctx context.Context, spec api.SiteSpec) (string, error) {
 	if spec.Proxy == nil {
 		return "", nil

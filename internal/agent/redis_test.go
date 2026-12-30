@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -901,12 +900,7 @@ func TestARestoredSiteHasItsRedisAgain(t *testing.T) {
 	}
 }
 
-// A version before 0.3 refuses a record with a field that it does not know.
-func TestARecordWithoutRedisIsAsBefore(t *testing.T) {
-	data, err := json.Marshal(siteRecord{SiteRecord: api.SiteRecord{Spec: phpSite(t, "a.test")}})
-	if err != nil || strings.Contains(string(data), "Redis") {
-		t.Errorf("%s, %v", data, err)
-	}
+func TestWhichRecordsOfRedisAreRight(t *testing.T) {
 	s := newServer(t)
 	record := &siteRecord{Version: recordVersion, SiteRecord: api.SiteRecord{Spec: phpSite(t, "a.test"), Redis: []api.RedisInstance{redisInstance(t, "main 256")}}}
 	if err := s.checkRecord(record, record.Spec.Domain); err != nil {

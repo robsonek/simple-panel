@@ -450,7 +450,7 @@ func hurryPath(unit string) string { return filepath.Join(programEndsDir, unit+"
 func untilPath(unit string) string { return filepath.Join(programEndsDir, unit+".until") }
 
 // readUntil returns when a program is cut off that is finishing its work, or zero if that is not known: right
-// after it was asked to end, or if a script from before this file existed waits for it.
+// after it was asked to end.
 func (a *Agent) readUntil(unit, pid string) time.Time {
 	data, err := os.ReadFile(a.at(untilPath(unit)))
 	if err != nil {
@@ -1060,8 +1060,8 @@ func (a *Agent) readPauses(ctx context.Context, domain ident.Domain, uid int, pr
 	defer cancel()
 	logs, err := sysrun.NewSiteFS(a.run, siteLogs(domain), sysrun.Cred{UID: uint32(uid), GID: uint32(uid)})
 	var texts [][]byte
-	// A state can be about to be written. If it makes no sense after a moment either, the script is one from before
-	// there were pauses, which writes none and heeds none, or the site has put something there itself.
+	// A state can be about to be written. If it makes no sense after a moment either, the site has put something there
+	// itself.
 	for try := 0; err == nil && try < 4 && (try == 0 || oddState(texts)); try++ {
 		if try > 0 {
 			time.Sleep(programPoll / 4)

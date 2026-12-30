@@ -39,7 +39,7 @@ func TestCronSeesEveryJob(t *testing.T) {
 	home := "/var/www/a.test/"
 	looks(1)
 
-	// A version from before, or an agent that was killed in the middle: the directory has the time that cron has noted, and a new table.
+	// An agent that was killed in the middle: the directory has the time that cron has noted, and a new table.
 	noted := time.Now().Truncate(time.Second)
 	timesAre(noted, dir)
 	looks(1)

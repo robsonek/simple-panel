@@ -256,7 +256,7 @@ func TestNginxReadsTheHostsOfAnUpgradeOnce(t *testing.T) {
 	}
 }
 
-// Earlier versions gave nginx link-local name servers, which it cannot use now.
+// nginx cannot use link-local name servers, so none that is in its files stays there.
 func TestUpdateReplacesNameServersThatAreOutOfReach(t *testing.T) {
 	for resolv, want := range map[string]string{
 		"nameserver 192.0.2.1\n":       "192.0.2.1",

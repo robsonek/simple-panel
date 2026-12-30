@@ -800,7 +800,7 @@ func TestTheEmailForLetsEncryptIsChangedHere(t *testing.T) {
 	if form := p.get("/server").form("/server/email"); form.Get("email") != "old@example.com" {
 		t.Errorf("form %v", form)
 	}
-	// An earlier version has accepted this one.
+	// Root can have written this one into the record.
 	p.status.Email = "-x@example.com"
 	if page := p.get("/server"); page.StatusCode != 200 || page.form("/server/email").Get("email") != "-x@example.com" {
 		t.Errorf("an address that is refused now: %d", page.StatusCode)

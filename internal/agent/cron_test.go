@@ -301,7 +301,7 @@ func TestCronDeletionThatWasCutOff(t *testing.T) {
 	}
 }
 
-// Earlier versions deleted the record first.
+// Somebody can have deleted the record and left the rest.
 func TestCronFilesWithoutARecordAreFound(t *testing.T) {
 	for _, jobs := range [][]api.CronJob{nil, {cronJob(t, 4, "@daily", "true", true)}} {
 		s := cronServer(t)
@@ -905,7 +905,7 @@ func TestSiteSliceHoldsPHPAndJobs(t *testing.T) {
 		t.Error("the jobs of a static site have no slice")
 	}
 
-	// A site from before moves into it when it is applied, with one restart.
+	// If somebody has taken it away, applying the site brings it back, with one restart.
 	s.write(service, strings.Replace(s.read(service), "Slice=sp-site-"+user+".slice\n", "", 1))
 	if err := os.Remove(s.at(slice)); err != nil {
 		t.Fatal(err)

@@ -597,7 +597,7 @@ func checkNothingFromSury(t *testing.T) {
 	}
 }
 
-// Sury has stopped working for good, on a server as version 0.1.0 has set it up: with PHP 8.4.
+// Sury has stopped working for good, on a server with a site that has PHP 8.4.
 func TestPHPUpgradeToDebianWithoutSury(t *testing.T) {
 	panelWithWeb(t)
 	run := withoutSury(t)

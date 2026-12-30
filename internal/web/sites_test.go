@@ -166,7 +166,7 @@ func TestNewSiteDefaults(t *testing.T) {
 	}
 	wantText(t, "form", page, "self-signed certificate", "does not install")
 
-	// Such as a server that was set up by version 0.1.0. Only what is installed is offered.
+	// Only what is installed is offered.
 	for want, versions := range map[string][]string{"8.4": {"8.4"}, "8.3": {"8.2", "8.3"}, "8.5": {"8.4", "8.5", "8.6"}} {
 		p.hasPHP(versions...)
 		if got := p.get("/sites/new").form("/sites").Get("php"); got != want {

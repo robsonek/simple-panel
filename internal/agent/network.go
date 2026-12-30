@@ -201,7 +201,7 @@ func reachableTarget(spec api.SiteSpec) (addresses []netip.Addr, port ident.Port
 		switch address = address.Unmap(); {
 		case address.IsUnspecified(): // it leads to the server itself
 			return here, port, nil
-		case slices.Contains(ident.Metadata, address), address == ident.AzurePlatform: // from before the panel refused it
+		case slices.Contains(ident.Metadata, address), address == ident.AzurePlatform: // refuseTarget refuses it as well
 		case !slices.ContainsFunc(strings.Split(translated, ", "), func(network string) bool { return netip.MustParsePrefix(network).Contains(address) }):
 			return []netip.Addr{address}, port, nil
 		}
