@@ -65,7 +65,7 @@ func TestFailedLogin(t *testing.T) {
 		if res.StatusCode != 422 || !strings.Contains(res.text(), "Wrong login, password or code") || p.cookie != nil {
 			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
 		}
-		wantText(t, name, res, "After five failures", "for an hour", "SSH stays open")
+		wantText(t, name, res, "After five failures, the panel makes you wait 15 minutes.")
 		if got := res.inputs(); got.Get("login") != strings.ReplaceAll(tt.login, "\n", "") && got.Get("login") != tt.login || got.Get("password") != "" || got.Get("code") != "" {
 			t.Errorf("%s: fields %v", name, got)
 		}
@@ -89,7 +89,7 @@ func TestTooManyLogins(t *testing.T) {
 	if res.StatusCode != http.StatusTooManyRequests {
 		t.Errorf("%d %s", res.StatusCode, res.text())
 	}
-	wantText(t, "too many", res, "was not checked", "15 minutes", "within an hour")
+	wantText(t, "too many", res, "was not checked", "15 minutes")
 	p.wantAudit("admin | login | admin | " + clientIP + " | too many attempts")
 	// The sixth was not checked, so it says nothing about who sent it.
 	if n := strings.Count(p.failures.String(), "\n"); n != 5 {
@@ -110,6 +110,9 @@ func TestRepeatedRefusalsShareAnEntry(t *testing.T) {
 	}
 	for range 50 {
 		from("203.0.113.1", "admin", tooLong, "000000")
+	}
+	if p.failures.String() != "" { // or they would fill the log
+		t.Errorf("failed logins logged that were not checked: %q", p.failures)
 	}
 	first := "admin | login | admin | 203.0.113.1 | invalid credentials"
 	if got := p.audited(); len(got) != sameRefusals || got[len(got)-1] != first {

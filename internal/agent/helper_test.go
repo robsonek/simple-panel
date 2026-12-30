@@ -421,7 +421,7 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		return sysrun.Result{Stdout: s.dpkg}, nil
 	case fail2banClient:
 		if name == "status" {
-			return sysrun.Result{Stdout: "Status\n|- Number of jail:\t2\n`- Jail list:\t" + GateJail + ", " + LoginJail + "\n"}, nil
+			return sysrun.Result{Stdout: "Status\n|- Number of jail:\t1\n`- Jail list:\tsshd\n"}, nil
 		}
 	case certbot:
 		return s.certbot(c)

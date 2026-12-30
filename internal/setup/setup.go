@@ -65,6 +65,8 @@ type record struct {
 	// NoGate: nginx asks for no password in front of the panel. The agent changes this as well, with
 	// SetupLock. Records of earlier versions do not have it, and their servers keep the password.
 	NoGate bool
+	// Ungated are the addresses that are not asked for it. The agent changes this as well.
+	Ungated agent.Ungated `json:",omitempty"`
 	// Finished: every step was done and the secrets were shown.
 	Finished bool
 	// Unfinished are parts whose files a later run has changed, but whose services may
@@ -175,7 +177,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 	s.steps = []step{
 		{"Adding the package repositories of PHP, nginx and MariaDB", s.repositories},
 		{"Installing the firewall, fail2ban and other tools", s.tools},
-		{"Closing all ports except those of SSH, the websites and the panel", s.firewall},
+		{"Closing all ports except those of SSH and the websites", s.firewall},
 		{"Preparing the administrator account", s.admin},
 		{"Letting SSH sessions tell how they were opened", s.sshSessions},
 		{"Turning on automatic security updates", s.updates},
@@ -183,7 +185,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		{"Installing PHP", s.php}, // on a later run it may be another version than ident.DefaultPHP
 		{"Installing MariaDB, for programs on this server only", s.mariadb},
 		{"Turning on daily backups", s.backups},
-		{"Making the panel answer on port 8443", s.panel},
+		{"Making the panel answer", s.panel},
 		{"Blocking addresses that guess passwords", s.fail2ban},
 		{"Checking that the panel answers", s.finish},
 	}
@@ -279,7 +281,7 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 	}
 	next := record{Answers: answers, NoGate: !hasPassword}
 	if old != nil {
-		next.NoGate = old.NoGate
+		next.NoGate, next.Ungated = old.NoGate, old.Ungated
 	}
 	if old != nil {
 		next.ShownKey = old.ShownKey

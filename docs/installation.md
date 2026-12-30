@@ -10,7 +10,7 @@ The installation takes some minutes. At its end you have the address of the pane
 - **Room for the sites,** on the disk with `/var/www`. If that is another disk, mount it there: the panel does not accept a link in the place of `/var/www`. If you mount only a directory of a disk there, put that directory into one that only root can enter (`chmod 700`), because sites could get to each other through its other path.
 - **A domain for the panel,** if you have one, whose DNS leads to the server. It is only for the panel and can never be a site, so take a name such as `panel.example.com` and not `example.com`. Without a domain, the panel answers at the IP address of the server, with a certificate of its own that browsers warn about.
 
-If your provider has a firewall of its own, open the ports 22, 80, 443 and 8443 there for TCP, and 443 for UDP as well if you want HTTP/3.
+If your provider has a firewall of its own, open the ports 22, 80 and 443 there for TCP, and 443 for UDP as well if you want HTTP/3.
 
 ## Installing
 
@@ -40,7 +40,7 @@ If the setup refuses the server, the message has every reason, and says what to 
 
 The end of the setup shows these once. Copy all of them into your password manager before you close the window:
 
-- the address of the panel, such as `https://panel.example.com:8443/`;
+- the address of the panel, such as `https://panel.example.com/`;
 - the link for your account in the panel, which works once, for 30 minutes. If that was too short, `sudo simple-panel setup` shows a new one;
 - the command with which you log in over SSH as the administrator of the server, and an emergency password for the console of your provider. There is none if you have chosen a user who had a password already: that one stays;
 - the recovery key of the backups. Nobody can read a backup without it, not even you. Keep it somewhere else than on the server, because you need it when the server is gone.
@@ -105,17 +105,17 @@ gpg --show-keys --with-fingerprint /usr/share/keyrings/simple-panel-archive-keyr
 
 You do not have to believe that a package was built from the public code. From version 0.3.0 on, GitHub builds every package as well, and attests from which code. The maintainer builds the same on another computer, and signs a version only if both are the same, byte for byte.
 
-You need git, [the program of GitHub](https://cli.github.com), version 2.102.0 or newer, and an account there, best on your own computer. Run this, with the version and the architecture of your server:
+You need git, [the program of GitHub](https://cli.github.com), version 2.102.0 or newer, and an account there, best on your own computer. Run this, with the version of your server, which `simple-panel version` says there, in place of `VERSION`, and with its architecture. The site has the last three versions:
 
 ```sh
-version=0.3.0 arch=amd64 repo=robsonek/simple-panel
+version=VERSION arch=amd64 repo=robsonek/simple-panel
 package=simple-panel_${version}_$arch.deb
 curl -fsSLO "https://robsonek.github.io/simple-panel/pool/main/s/simple-panel/$package"
 commit=$(git ls-remote "https://github.com/$repo" "refs/tags/v$version" "refs/tags/v$version^{}" | tail -n 1 | cut -f1)
 gh attestation verify "$package" --repo "$repo" --limit 1000 --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/v$version" --source-digest "${commit:?no such tag}" --signer-digest "$commit" --deny-self-hosted-runners && echo "Built from https://github.com/$repo/tree/$commit"
 ```
 
-Better than the file from the site is the one that your server gets: `apt-get download simple-panel=0.3.0` puts it into the present directory, and apt checks its signature. Copy it to your computer, and leave out the line with `curl`.
+Better than the file from the site is the one that your server gets: `apt-get download simple-panel=VERSION` puts it into the present directory, and apt checks its signature. Copy it to your computer, and leave out the line with `curl`.
 
 - It proves that this file was built on a computer of GitHub, by the file `.github/workflows/release.yml` of the commit that is shown, from this commit. Everybody can read both there.
 - It does not prove that the code is good, or that the maintainer has set the tag and not somebody who got into the account. For that there is the signature, which apt checks. It says nothing about `install.sh`, and you have to trust GitHub.
@@ -125,10 +125,10 @@ Do not leave out any of the options: without them, whatever anybody with access 
 You can also build the package yourself, and do without that trust. With Go, git, make and bash on Linux or macOS, this gives the same files. The last line compares one with the package from above, and says nothing if they are the same:
 
 ```sh
-git clone --branch v0.3.0 https://github.com/robsonek/simple-panel
+git clone --branch "v$version" https://github.com/robsonek/simple-panel
 cd simple-panel
-scripts/build-packages.sh v0.3.0
-cmp dist/simple-panel_0.3.0_amd64.deb ../simple-panel_0.3.0_amd64.deb
+scripts/build-packages.sh "v$version"
+cmp "dist/$package" "../$package"
 ```
 
 ## Running the setup again

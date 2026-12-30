@@ -61,6 +61,7 @@ type server struct {
 	Deps
 	failedLogins *log.Logger
 	refusals     *refusals
+	ownAddresses ownNetworks   // see fromHere
 	said         saidOnce      // what the next page of a session says, see sayOnce
 	authTimeout  time.Duration // for a request that checks or sets a password
 	agentTimeout time.Duration // for a page that asks the agent something

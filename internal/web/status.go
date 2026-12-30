@@ -201,7 +201,7 @@ func atLeastZero(n int64) *int64 {
 func (h *health) fillServer(to *status.Server) {
 	if s := h.Server; s != nil {
 		if s.Panel != (ident.Domain{}) {
-			to.Address = "https://" + s.Panel.String() + ":8443"
+			to.Address = "https://" + s.Panel.String()
 		}
 		to.Started, to.CPUs, to.RebootNeeded = known(s.Started), &s.CPUs, new(s.Reboot != nil)
 		if s.Load[0] >= 0 {

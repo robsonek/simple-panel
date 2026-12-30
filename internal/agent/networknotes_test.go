@@ -214,7 +214,7 @@ func TestWhatASiteHasTried(t *testing.T) {
 		"4500": `{"Listeners":[{"Program":"node"}],"Bridge":true}`,
 		"4600": `{"Listeners":[{}],"Bridge":true,"OtherSite":true}`, // of a site that is being created or deleted
 		"25":   `{"Listeners":[{"Service":"postfix","Program":"master"}],"Bridge":true}`,
-		"8443": `{"Panel":true,"Bridge":true}`, "22": `{"SSH":true,"Bridge":true}`, "2222": `{"SSH":true,"Bridge":true}`, "40123": `{"Bridge":true}`,
+		"8443": `{"Bridge":true}`, "22": `{"SSH":true,"Bridge":true}`, "2222": `{"SSH":true,"Bridge":true}`, "40123": `{"Bridge":true}`,
 	} {
 		if uses[port] != want {
 			t.Errorf("port %s: %s, want %s", port, uses[port], want)

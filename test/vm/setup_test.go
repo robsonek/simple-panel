@@ -127,9 +127,9 @@ type browser struct {
 
 func newBrowser(from string) *browser {
 	jar, _ := cookiejar.New(nil)
-	b := &browser{base: "https://" + serverIP + ":8443", from: from}
+	b := &browser{base: "https://" + serverIP, from: from}
 	if strings.Contains(from, ":") {
-		b.base = "https://[" + serverIPv6 + "]:8443"
+		b.base = "https://[" + serverIPv6 + "]"
 	}
 	b.Client = &http.Client{
 		Timeout: 20 * time.Second,
@@ -142,7 +142,10 @@ func newBrowser(from string) *browser {
 				return nil
 			}},
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				_, port, _ := net.SplitHostPort(addr)
+				name, port, _ := net.SplitHostPort(addr)
+				if base := strings.TrimPrefix(b.base, "https://"); port == "443" && strings.Trim(base, "[]") == name && panelOfAnEarlierVersion() {
+					port = "8443"
+				}
 				host := serverIP
 				if strings.Contains(from, ":") {
 					host = serverIPv6
@@ -153,6 +156,12 @@ func newBrowser(from string) *browser {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return b
+}
+
+// panelOfAnEarlierVersion reports whether the panel has a port of its own, as before version 0.7.
+func panelOfAnEarlierVersion() bool {
+	conf, err := os.ReadFile("/etc/simple-panel/nginx/sites/panel.conf")
+	return err == nil && strings.Contains(string(conf), "listen 8443 ")
 }
 
 func fingerprintOf(der []byte) string {
@@ -192,22 +201,30 @@ func (b *browser) try(method, path string, form url.Values, headers ...string) (
 	return answer{res.StatusCode, string(data), res.Header}, err
 }
 
-func (b *browser) get(t *testing.T, path string, headers ...string) answer {
+// send repeats a request once if nginx has closed its new connection without an answer. That has been seen once, and why is
+// not known, nor whether the panel had the request. So the log says it. A code counts only once, so with one, a request that
+// the panel had is refused the second time.
+func (b *browser) send(t *testing.T, method, path string, form url.Values, headers ...string) answer {
 	t.Helper()
-	a, err := b.try("GET", path, nil, headers...)
+	a, err := b.try(method, path, form, headers...)
+	if err != nil && (strings.Contains(err.Error(), "server sent GOAWAY") || strings.Contains(err.Error(), "client conn could not be established")) {
+		t.Logf("%s %s is sent again: %v", method, path, err)
+		a, err = b.try(method, path, form, headers...)
+	}
 	if err != nil {
-		t.Fatalf("GET %s: %v", path, err)
+		t.Fatalf("%s %s: %v", method, path, err)
 	}
 	return a
 }
 
+func (b *browser) get(t *testing.T, path string, headers ...string) answer {
+	t.Helper()
+	return b.send(t, "GET", path, nil, headers...)
+}
+
 func (b *browser) post(t *testing.T, path string, form url.Values, headers ...string) answer {
 	t.Helper()
-	a, err := b.try("POST", path, form, headers...)
-	if err != nil {
-		t.Fatalf("POST %s: %v", path, err)
-	}
-	return a
+	return b.send(t, "POST", path, form, headers...)
 }
 
 const accountPassword = "correct horse battery"
@@ -469,7 +486,7 @@ func checkOpen(t *testing.T, from string) {
 func checkGateSwitch(t *testing.T, b *browser) {
 	t.Helper()
 	const password = "in front of the panel 7"
-	a := b.post(t, "/server/gate", url.Values{"user": {"team"}, "password": {password}, "confirm_code": {b.freshCode(t)}})
+	a := b.post(t, "/server/gate", url.Values{"user": {"team"}, "password": {password}, "except": {clientIP(11) + " 2001:db8::/32"}, "confirm_code": {b.freshCode(t)}})
 	if a.status != 303 {
 		t.Fatalf("turn the password on: %d %s", a.status, a.body)
 	}
@@ -487,6 +504,7 @@ func checkGateSwitch(t *testing.T, b *browser) {
 	if a := visitor.get(t, "/login"); a.status != 401 {
 		t.Errorf("after another setup: %d", a.status)
 	}
+	checkGateExcept(t, b)
 	a = b.confirm(t, "/server/gate/remove", b.post(t, "/server/gate/remove", url.Values{}), "removes the password in front of the panel")
 	eventually(t, "nginx asks for no password", func() bool { return visitor.get(t, "/login").status == 200 })
 	b.gate = ""
@@ -497,6 +515,44 @@ func checkGateSwitch(t *testing.T, b *browser) {
 	checkOpen(t, clientIP(9))
 	mustRun(t, "setup", "--non-interactive") // the agent and the setup write the same record in another order
 	checkOpen(t, clientIP(9))
+}
+
+// checkGateExcept looks from which addresses nginx asks for the password in front of the panel. One is on the list already.
+func checkGateExcept(t *testing.T, b *browser) {
+	t.Helper()
+	first, second, other, other6 := newBrowser(clientIP(11)), newBrowser(clientIP(13)), newBrowser(clientIP(14)), newBrowser("fd00:5::2")
+	look := func(when string, want map[*browser]int) {
+		t.Helper()
+		for visitor, status := range want {
+			eventually(t, fmt.Sprintf("%s: %s gets the status %d", when, visitor.from, status), func() bool {
+				a, err := visitor.try("GET", "/login", nil)
+				return err == nil && a.status == status && (status == 401) == (a.header.Get("WWW-Authenticate") != "")
+			})
+		}
+	}
+	look("one address", map[*browser]int{first: 200, second: 401, other: 401, other6: 401})
+	if a := first.get(t, "/server"); a.status != 303 || a.header.Get("Location") != "/login" {
+		t.Errorf("without the password in front of it, the panel asks for no sign-in: %d", a.status)
+	}
+	form := url.Values{"user": {"team"}, "except": {clientIP(11) + " " + clientIP(13) + " fd00:5::/64"}}
+	question := b.post(t, "/server/gate", form)
+	read := regexp.MustCompile(`name="confirm_read" value="([^"]+)"`).FindStringSubmatch(question.body)
+	if question.status != 409 || read == nil || !strings.Contains(question.body, clientIP(13)+" and fd00:5::/64") {
+		t.Fatalf("the form does not say which addresses are new: %d", question.status)
+	}
+	form.Set("confirm_read", read[1])
+	form.Set("confirm_code", b.freshCode(t))
+	a := b.post(t, "/server/gate", form)
+	look("two addresses", map[*browser]int{first: 200, second: 200, other: 401, other6: 200})
+	b.jobSucceeds(t, "more addresses", a) // whose password still counts
+	// Only the connection counts, whatever somebody says about himself.
+	for _, header := range []string{"CF-Connecting-IP", "X-Real-IP", "X-Forwarded-For"} {
+		if a := other.get(t, "/login", header, clientIP(11)); a.status != 401 {
+			t.Errorf("with a %s of somebody who is not asked: %d", header, a.status)
+		}
+	}
+	other.gate = b.gate
+	look("with the password", map[*browser]int{other: 200})
 }
 
 // setupState is what the test needs again after the reboot.
@@ -556,7 +612,7 @@ func TestSetupFromScratch(t *testing.T) {
 
 	checkTLSVersions(t)
 	checkOpenPorts(t)
-	checkPanelNames(t, "", "")
+	checkPanelNames(t, "")
 	if rules := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(rules, logged) {
 		t.Errorf("the setup has replaced a rule of the owner:\n%s", rules)
 	}
@@ -621,7 +677,7 @@ func afterReboot(t *testing.T, state setupState) {
 	checkLoginOverSSH(t, state.Key)
 	eventually(t, "fail2ban has all jails", func() bool {
 		out, _ := exec.Command("/usr/bin/fail2ban-client", "status").Output()
-		return strings.Contains(string(out), "simple-panel-gate, simple-panel-login, sshd")
+		return strings.Contains(string(out), "Jail list:\tsshd\n")
 	})
 	if state := property(t, stockFPM, "ActiveState"); state != "inactive" {
 		t.Errorf("the stock PHP service is %s", state)
@@ -776,33 +832,37 @@ func TestSetupLooksAtSSHFirst(t *testing.T) {
 }
 
 // checkPanelNames makes sure that the panel answers at its addresses and at its domain, if
-// it has one. With any other name, for example that of a site, it does not even ask for a
-// password: the site would get the cookie of the session.
-func checkPanelNames(t *testing.T, gate, domain string) {
+// it has one. For any other name, for example that of a site, nginx does not even show the certificate
+// of the panel: the site would get the cookie of the session.
+func checkPanelNames(t *testing.T, domain string) {
 	t.Helper()
 	b := newBrowser(clientIP(6))
-	b.gate = gate
-	names := map[string]int{
-		serverIP: 200, "[" + serverIPv6 + "]": 200, "192.0.2.77": 200, // behind NAT it does not know its own
-		"shop.example.com": 421, "localhost": 421, "1.2.3.4.example.com": 421, "panel-test": 421,
+	names := map[string]bool{
+		serverIP: true, "[" + serverIPv6 + "]": true, "192.0.2.77": true, // behind NAT it does not know its own
+		"shop.example.com": false, "SHOP.example.com": false, "shop.example.com.": false, "localhost": false, "1.2.3.4.example.com": false, "panel-test": false,
 	}
 	if domain != "" {
-		names[domain], names[strings.ToUpper(domain)] = 200, 200
-		names["x"+domain], names[domain+".example.com"], names[strings.Replace(domain, ".", "-", 1)] = 421, 421, 421
+		names[domain], names[strings.ToUpper(domain)], names[domain+"."] = true, true, true
+		names["x"+domain], names[domain+".example.com"], names[strings.Replace(domain, ".", "-", 1)] = false, false, false
 	}
-	for name, want := range names {
-		a, err := b.try("GET", "https://"+name+":8443/login", nil)
-		if err != nil || a.status != want || want == 421 && (strings.Contains(a.body, "<form") || len(a.header["Set-Cookie"]) > 0 || !strings.Contains(a.body, "not the address of the panel")) {
-			t.Errorf("the panel as %s: %d, %v, want %d\n%.200s", name, a.status, err, want, a.body)
+	for name, answers := range names {
+		a, err := b.try("GET", "https://"+name+"/login", nil)
+		if answers && (err != nil || a.status != 200) || !answers && !isUnknownName(err) {
+			t.Errorf("the panel as %s: %d, %v, want an answer: %v\n%.200s", name, a.status, err, answers, a.body)
 		}
 		time.Sleep(150 * time.Millisecond) // nginx limits the rate
 	}
 }
 
+// isUnknownName reports whether nginx has ended a connection because it has no server with the name.
+func isUnknownName(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "unrecognized name")
+}
+
 func checkTLSVersions(t *testing.T) {
 	t.Helper()
 	for version, want := range map[uint16]bool{tls.VersionTLS10: false, tls.VersionTLS11: false, tls.VersionTLS12: true, tls.VersionTLS13: true} {
-		conn, err := dialOutside(t.Context(), clientIP(2), "tcp", serverIP+":8443")
+		conn, err := dialOutside(t.Context(), clientIP(2), "tcp", serverIP+":443")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -828,7 +888,7 @@ func checkOpenPorts(t *testing.T) {
 		if host == serverIPv6 {
 			from = "fd00:5::2"
 		}
-		for port, want := range map[int]bool{22: true, 80: true, 443: true, 8443: true, 3306: false, tcpProbe: false} {
+		for port, want := range map[int]bool{22: true, 80: true, 443: true, 3306: false, tcpProbe: false} {
 			if got := reaches(from, host, port); got != want {
 				t.Errorf("port %d of %s can be reached from outside: %v, want %v", port, host, got, want)
 			}
@@ -841,8 +901,8 @@ func checkOpenPorts(t *testing.T) {
 		}
 	}
 	rules := output(t, "/usr/sbin/ufw", "show", "added")
-	if n := strings.Count(rules, "\nufw "); n != 5 {
-		t.Errorf("%d firewall rules, want 5:\n%s", n, rules)
+	if n := strings.Count(rules, "\nufw "); n != 4 {
+		t.Errorf("%d firewall rules, want 4:\n%s", n, rules)
 	}
 	if n := sql(t, "SELECT @@max_connections"); n != "400" {
 		t.Errorf("max_connections = %s", n)
@@ -1000,11 +1060,11 @@ func checkRequests(t *testing.T, b *browser) {
 	if strings.Contains(journalOf(t, serveUnit), "8.8.") {
 		t.Error("the panel believed the client")
 	}
-	// Its own origin includes the port; the check of the panel compares both.
+	// The check of the panel compares the name and the port.
 	if a := stranger.post(t, "/login", form, "Origin", stranger.base); a.status != 422 {
 		t.Errorf("form from the panel: %d", a.status)
 	}
-	for _, origin := range []string{"https://" + serverIP, "https://evil.example:8443"} {
+	for _, origin := range []string{"https://" + serverIP + ":8443", "https://evil.example"} {
 		if a := stranger.post(t, "/login", form, "Origin", origin); a.status != 403 {
 			t.Errorf("form from %s: %d", origin, a.status)
 		}

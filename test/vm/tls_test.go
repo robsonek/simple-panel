@@ -654,11 +654,11 @@ func TestSetupTLSDomain(t *testing.T) {
 	if !strings.Contains(string(out), "The certificate of Let's Encrypt covers panel.test.") || strings.Contains(string(out), "self-signed, so") {
 		t.Error("the setup did not get a certificate")
 	}
-	if !trusts(roots, "panel.test", "8443") {
+	if !trusts(roots, "panel.test", "443") {
 		t.Error("nobody trusts the panel")
 	}
 	checkDomain(t)
-	checkPanelNames(t, out.gate(t), "panel.test")
+	checkPanelNames(t, "panel.test")
 	before := etc(t)
 	mustRun(t, "setup", "--non-interactive")
 	if changed := different(before, etc(t)); len(changed) > 0 {
@@ -669,9 +669,9 @@ func TestSetupTLSDomain(t *testing.T) {
 	checkEditedHost(t, roots)
 
 	// Renewed like those of the sites, by the hook.
-	old := served(t, "panel.test", "8443")
+	old := served(t, "panel.test", "443")
 	output(t, "/usr/bin/certbot", "renew", "--cert-name", "sp-panel.test", "--force-renewal", "--no-random-sleep-on-renew")
-	eventually(t, "the panel has the renewed certificate", func() bool { return !served(t, "panel.test", "8443").Equal(old) })
+	eventually(t, "the panel has the renewed certificate", func() bool { return !served(t, "panel.test", "443").Equal(old) })
 
 	// A domain of a site.
 	site := phpSpec(t, "shop.test", setupPHP)
@@ -688,21 +688,24 @@ func TestSetupTLSDomain(t *testing.T) {
 	points(t, "new.test", elsewhere)
 	out = mustRun(t, "domain", "new.test")
 	t.Logf("simple-panel domain:\n%s", out)
-	for _, want := range []string{"new.test points to 203.0.113.5, this server is 198.51.100.7", "https://new.test:8443/", "Warning"} {
+	for _, want := range []string{"new.test points to 203.0.113.5, this server is 198.51.100.7", "https://new.test/", "Warning"} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("no %q", want)
 		}
 	}
 	b := newBrowser(clientIP(8))
-	for name, want := range map[string]int{"new.test": 303, serverIP: 303, "panel.test": 421} {
-		if a := b.get(t, "https://"+name+":8443/"); a.status != want {
-			t.Errorf("https://%s:8443/: %d, want %d", name, a.status, want)
+	for _, name := range []string{serverIP, "new.test"} { // the last one is that whose certificate is looked at below
+		if a := b.get(t, "https://"+name+"/"); a.status != 303 {
+			t.Errorf("https://%s/: %d", name, a.status)
 		}
+	}
+	if a, err := newBrowser(clientIP(8)).try("GET", "https://panel.test/", nil); !isUnknownName(err) {
+		t.Errorf("the former domain: %d, %v", a.status, err)
 	}
 	if want := out.find(t, `^ +((?:[0-9A-F]{2}:){31}[0-9A-F]{2})$`); b.peer != want {
 		t.Errorf("the certificate has the fingerprint %s, the command shows %s", b.peer, want)
 	}
-	if a := b.get(t, "http://new.test/"); a.status != 302 || a.header.Get("Location") != "https://new.test:8443/" {
+	if a := b.get(t, "http://new.test/"); a.status != 302 || a.header.Get("Location") != "https://new.test/" {
 		t.Errorf("port 80: %d %s", a.status, a.header.Get("Location"))
 	}
 	points(t, "new.test", publicIP)
@@ -710,7 +713,7 @@ func TestSetupTLSDomain(t *testing.T) {
 		t.Errorf("with the right DNS:\n%s", out)
 	}
 	// The workers of nginx from before the reload still answer for a moment.
-	eventually(t, "a browser trusts the panel at its new domain", func() bool { return trusts(roots, "new.test", "8443") })
+	eventually(t, "a browser trusts the panel at its new domain", func() bool { return trusts(roots, "new.test", "443") })
 	// The address goes to the account that certbot has now.
 	mustRun(t, "email", "new-address@example.com")
 	if out := output(t, "/usr/bin/certbot", "show_account", "--server", pebbleURL); !strings.Contains(out, "new-address@example.com") {

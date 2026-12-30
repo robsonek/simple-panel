@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
@@ -20,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/rpc/rpctest"
 	"github.com/robsonek/simple-panel/internal/store"
@@ -147,9 +149,19 @@ func (s *served) do(method, path string, form url.Values, header ...string) (*ht
 	return res, string(body)
 }
 
+// agentWithAddresses is an agent that only says which addresses this server has. Without that, the panel answers nobody.
+func agentWithAddresses(t *testing.T) (socket string) {
+	return rpctest.Start(t, func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		if op != api.OpServerAddresses {
+			return nil, rpc.Failed("not in this test", nil)
+		}
+		return api.ServerAddresses{Own: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}, nil
+	})
+}
+
 func TestServeOnAUnixSocket(t *testing.T) {
 	t.Setenv(unfinishedLanguages, "en xx")
-	s := startServe(t, filepath.Join(t.TempDir(), "panel.db"), "/nonexistent")
+	s := startServe(t, filepath.Join(t.TempDir(), "panel.db"), agentWithAddresses(t))
 	if st := lstat(t, s.socket); fs.FileMode(st.Mode)&0o777 != 0o660 || st.Gid != uint32(os.Getgid()) {
 		t.Errorf("socket mode %o, group %d", st.Mode, st.Gid)
 	}

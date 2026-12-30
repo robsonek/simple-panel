@@ -209,14 +209,11 @@ func ofAnotherSite(use api.NetworkUse, site ident.Domain) bool {
 
 // ofSomebodyElse reports whether something at a port is known that is not of the site.
 func ofSomebodyElse(use api.NetworkUse, site ident.Domain) bool {
-	return use.Panel || use.SSH || use.OtherSite || ofAnotherSite(use, site) || slices.ContainsFunc(use.Listeners, func(l api.NetworkListener) bool { return l.Site == nil })
+	return use.SSH || use.OtherSite || ofAnotherSite(use, site) || slices.ContainsFunc(use.Listeners, func(l api.NetworkListener) bool { return l.Site == nil })
 }
 
 // portToday says what a port of this server is there for, for a question.
 func portToday(use api.NetworkUse, site ident.Domain) (says []texts.Text) {
-	if use.Panel {
-		says = append(says, texts.Of("sites_network.today_panel"))
-	}
 	if use.SSH {
 		says = append(says, texts.Of("sites_network.today_ssh"))
 	}
@@ -267,9 +264,6 @@ func listenerName(l api.NetworkListener) string {
 // is allowed has all of it, see portToday. mail: the agent is certain that only the mail server is there.
 func portInShort(use api.NetworkUse, site ident.Domain, mail bool) []texts.Text {
 	var there []texts.Text
-	if use.Panel {
-		there = append(there, texts.Of("sites_network.who_panel"))
-	}
 	if use.SSH {
 		there = append(there, texts.Of("sites_network.who_ssh"))
 	}
@@ -285,7 +279,7 @@ func portInShort(use api.NetworkUse, site ident.Domain, mail bool) []texts.Text 
 			there = append(there, texts.Of("sites_network.who_site", "site", l.Site))
 		case l.Container:
 			there = append(there, texts.Of("sites_network.who_container"))
-		case use.Panel && l.Service == "nginx" || use.SSH && l.Service == "ssh": // is named already
+		case use.SSH && l.Service == "ssh": // is named already
 		case name == "":
 			there = append(there, texts.Of("sites_network.who_nameless"))
 		case mail:

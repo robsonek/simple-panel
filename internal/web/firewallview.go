@@ -354,8 +354,8 @@ func purposeOf(port api.FixedPort) texts.Text {
 		return texts.Of("firewall.websites")
 	case "Websites with HTTP/3":
 		return texts.Of("firewall.websites_http3")
-	case "The panel":
-		return texts.Of("firewall.the_panel")
+	case "Websites and the panel":
+		return texts.Of("firewall.websites_and_panel")
 	}
 	return texts.Verbatim(port.Purpose) // SSH
 }
@@ -367,8 +367,8 @@ func purposeInText(port api.FixedPort) texts.Text {
 		return texts.Of("firewall.websites_in_text")
 	case "Websites with HTTP/3":
 		return texts.Of("firewall.websites_http3_in_text")
-	case "The panel":
-		return texts.Of("firewall.the_panel_in_text")
+	case "Websites and the panel":
+		return texts.Of("firewall.websites_and_panel_in_text")
 	}
 	return purposeOf(port)
 }

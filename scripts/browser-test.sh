@@ -27,7 +27,7 @@ mkfifo "$dir/to" "$dir/from"
 port=${PORT:-18443}
 # Opened for both directions, neither end waits for the other one.
 "$browser" --headless=new --remote-debugging-pipe --user-data-dir="$dir/profile" --no-first-run --no-default-browser-check \
-	--disable-background-networking --ignore-certificate-errors --host-resolver-rules="MAP *.example.com:8443 127.0.0.1:$port" \
+	--disable-background-networking --ignore-certificate-errors --host-resolver-rules="MAP *.example.com:443 127.0.0.1:$port" \
 	about:blank 3<>"$dir/to" 4<>"$dir/from" >"$dir/log" 2>&1 &
 pid=$!
 

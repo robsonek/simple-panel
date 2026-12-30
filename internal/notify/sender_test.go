@@ -329,7 +329,7 @@ func TestTheTextOfAMail(t *testing.T) {
 		Unknown: []Entry{{Title: "nginx does not run"}},
 		last:    []string{"shop.test"},
 	}
-	subject, text := tells(n, "web1.example.com", "https://panel.example.com:8443", true)
+	subject, text := tells(n, "web1.example.com", "https://panel.example.com", true)
 	m := message{ID: "abc@example.com", Name: "web1.example.com", From: "panel@example.com", To: "ola@example.com", Subject: subject, Text: text, At: time.Date(2026, 12, 27, 9, 30, 0, 0, time.UTC)}
 	data, err := m.encode()
 	if err != nil {
@@ -578,7 +578,7 @@ func TestOnlyWhatIsOfThePanel(t *testing.T) {
 	}
 	// The address is the one that root has set, whatever the report says.
 	got, to := newMailServer(t, mailtest.How{Auth: "PLAIN", User: "me", Password: "s3cret"})
-	for i, tt := range []struct{ panel, want string }{{"panel.example.com", "says more: https://panel.example.com:8443\n"}, {"", "says more.\n"}} {
+	for i, tt := range []struct{ panel, want string }{{"panel.example.com", "says more: https://panel.example.com\n"}, {"", "says more.\n"}} {
 		set := settings(t)
 		if tt.panel != "" {
 			domain, err := ident.ParseDomain(tt.panel)
@@ -599,7 +599,7 @@ func TestOnlyWhatIsOfThePanel(t *testing.T) {
 		s.moment = func() (Moment, error) { at += 5 * time.Minute; return Moment{"one", at}, nil }
 		s.Look = func(context.Context) (status.Report, error) {
 			r := with(dbDown)
-			r.Server = &status.Server{Address: "https://evil.example:8443"}
+			r.Server = &status.Server{Address: "https://evil.example"}
 			return r, nil
 		}
 		for range 2 {

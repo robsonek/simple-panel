@@ -136,7 +136,6 @@
   "never_ping_here": "Un ping vers ce serveur ne peut pas être autorisé.",
   "never_ping": "Seule une exception pour toute l’adresse, sans port, autorise un ping.",
 
-  "who_panel": "Le panneau lui-même",
   "who_ssh": "SSH",
   "who_own_application": "L’application de ce site",
   "who_application": "L’application de {site}, pour autant que le panneau puisse en juger, en contournant son mot de passe",
@@ -270,7 +269,6 @@
   "today_not_found": "impossible de le savoir.",
   "today_not_certain": "**Incertain :** {reason}",
   "today_elsewhere": "**Incertain :** ce serveur a des conteneurs, ou des règles qui transfèrent des connexions. Derrière un port, il peut donc y avoir autre chose que ce qui y écoute, même une partie d’un autre site.",
-  "today_panel": "Le panneau lui-même.",
   "today_ssh": "SSH.",
   "today_own_application": "L’application de ce site.",
   "today_application": "L’application de {site}, pour autant que le panneau puisse en juger, qui est jointe ici en contournant son mot de passe.",

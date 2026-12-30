@@ -29,6 +29,7 @@
   "updates_on": "Attivazione degli aggiornamenti automatici: {source}",
   "email": "Modifica dell’indirizzo e-mail per Let’s Encrypt: {email}",
   "gate": "Impostazione della password davanti al pannello, con il nome utente {user}",
+  "gate_except": "Modifica di chi deve inserire la password davanti al pannello, con il nome utente {user}",
   "gate_off": "Rimozione della password davanti al pannello",
   "file_write": "Riscrittura del file {path}",
   "reboot": "Riavvio del server",

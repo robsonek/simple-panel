@@ -40,13 +40,14 @@ func (a *Agent) changeGate(ctx context.Context, req api.PanelGate, p rpc.Progres
 	if err != nil {
 		return struct{}{}, rpc.Failed("another command is changing this server, try again in a moment", err)
 	}
-	return struct{}{}, a.setGate(telling(ctx, p), req.Auth, p)
+	return struct{}{}, a.setGate(telling(ctx, p), req, p)
 }
 
-// setGate gives the gate a user name and a password, or takes it away with nil. The password comes
+// setGate gives the gate a user name and a password, or takes it away without them. The password comes
 // before the virtual host that asks for it and goes after it, and the record before both: whatever
 // is cut off here, the agent makes the virtual host from the record when it starts.
-func (a *Agent) setGate(ctx context.Context, auth *api.BasicAuth, p rpc.Progress) error {
+func (a *Agent) setGate(ctx context.Context, req api.PanelGate, p rpc.Progress) error {
+	auth := req.Auth
 	setup, err := a.panelSetup()
 	if err != nil {
 		return err
@@ -54,18 +55,27 @@ func (a *Agent) setGate(ctx context.Context, auth *api.BasicAuth, p rpc.Progress
 	if !setup.Finished {
 		return rpc.Conflict("this server is not set up yet")
 	}
-	setup.NoGate = auth == nil
+	was := setup
+	setup.NoGate, setup.Ungated = req.Off, req.Except
 	host := panelVhostFile(setup)
 	if byHand, err := a.handmade(PanelVhost); err != nil {
 		return err
 	} else if byHand { // whatever it asks for, it need not be this password
 		return rpc.Conflict("somebody has changed " + PanelVhost + ", so the password in front of the panel was not changed. The page Server can write the file again")
 	}
-	record, err := a.setupRecord("NoGate", setup.NoGate)
+	record, err := a.setupRecord(map[string]any{"NoGate": setup.NoGate, "Ungated": setup.Ungated})
 	if err != nil {
 		return err
 	}
 	files := []file{record, host}
+	if auth != nil && auth.Hash == "" {
+		if was.NoGate {
+			return rpc.Invalid("there is no password yet that could stay")
+		}
+		if auth, err = a.presentGate(auth.User); err != nil {
+			return err
+		}
+	}
 	if auth != nil {
 		webGID, err := a.webGID()
 		if err != nil {
@@ -111,10 +121,24 @@ func (a *Agent) setGate(ctx context.Context, auth *api.BasicAuth, p rpc.Progress
 		p("This is saved, but nginx does not run now, so nobody can reach the panel")
 	case auth == nil:
 		p("nginx asks for no password in front of the panel any more")
+	case req.Auth.Hash == "":
+		p("nginx does this now. The password is still the one from before")
 	default:
 		p("nginx asks for the new password now, also in pages that are open")
 	}
 	return nil
+}
+
+// presentGate returns the present password for a user name, which can be another one.
+func (a *Agent) presentGate(user string) (*api.BasicAuth, error) {
+	entries, err := a.gateEntries()
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) != 1 {
+		return nil, rpc.Conflict("the present password cannot stay, because there is none or more than one. Enter a new one")
+	}
+	return &api.BasicAuth{User: user, Hash: entries[0].Hash}, nil
 }
 
 // errNotReadYet leaves the marker of a change of nginx, so that the next look of the agent, or its next
@@ -159,9 +183,14 @@ func (a *Agent) panelAccess() (api.PanelAccess, error) {
 	}
 	access := api.PanelAccess{Gate: !setup.NoGate}
 	if access.Gate {
-		if access.Users, err = a.gateUsers(); err != nil {
+		entries, err := a.gateEntries()
+		if err != nil {
 			return access, err
 		}
+		for _, entry := range entries {
+			access.Users = append(access.Users, entry.User)
+		}
+		access.Except = setup.Ungated
 	}
 	wrong, err := a.check(panelVhostFile(setup))
 	if err != nil {
@@ -175,16 +204,16 @@ func (a *Agent) panelAccess() (api.PanelAccess, error) {
 	return access, nil
 }
 
-// gateUsers returns the names that the gate takes. Root may have added others by hand.
-func (a *Agent) gateUsers() (names []string, err error) {
+// gateEntries returns the names and passwords that the gate takes. Root may have added others by hand.
+func (a *Agent) gateEntries() (entries []api.BasicAuth, err error) {
 	data, err := os.ReadFile(a.at(PanelPasswords))
 	if os.IsNotExist(err) {
 		return nil, nil // nobody gets in then
 	}
 	for line := range bytes.Lines(data) {
 		if name, hash, ok := strings.Cut(strings.TrimSpace(string(line)), ":"); ok && name != "" && hash != "" && !strings.HasPrefix(name, "#") {
-			names = append(names, name)
+			entries = append(entries, api.BasicAuth{User: name, Hash: hash})
 		}
 	}
-	return names, err
+	return entries, err
 }

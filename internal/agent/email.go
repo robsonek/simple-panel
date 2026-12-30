@@ -49,7 +49,7 @@ func SetEmail(ctx context.Context, r sysrun.Runner, email ident.Email, p rpc.Pro
 // certbot, if there is one. The second part is done also if the record has the address already,
 // because an earlier attempt may have got no further.
 func (a *Agent) setEmail(ctx context.Context, email ident.Email, p rpc.Progress) error {
-	record, err := a.setupRecord("Email", email)
+	record, err := a.setupRecord(map[string]any{"Email": email})
 	if err != nil {
 		return err
 	}
@@ -69,8 +69,8 @@ func (a *Agent) setEmail(ctx context.Context, email ident.Email, p rpc.Progress)
 	return a.remove(markerPath(emailMarker))
 }
 
-// setupRecord returns the record of the setup with another value. The caller holds SetupLock.
-func (a *Agent) setupRecord(name string, value any) (file, error) {
+// setupRecord returns the record of the setup with other values. The caller holds SetupLock.
+func (a *Agent) setupRecord(values map[string]any) (file, error) {
 	data, err := os.ReadFile(a.at(SetupPath))
 	if err != nil {
 		return file{}, rpc.Failed("this server is not set up yet", err)
@@ -79,8 +79,10 @@ func (a *Agent) setupRecord(name string, value any) (file, error) {
 	if err := json.Unmarshal(data, &record); err != nil {
 		return file{}, fmt.Errorf("%s: %w", SetupPath, err)
 	}
-	if record[name], err = json.Marshal(value); err != nil {
-		return file{}, err
+	for name, value := range values {
+		if record[name], err = json.Marshal(value); err != nil {
+			return file{}, err
+		}
 	}
 	data, err = json.MarshalIndent(record, "", "  ")
 	return file{path: SetupPath, data: append(data, '\n'), mode: 0o600}, err

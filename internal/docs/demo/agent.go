@@ -383,14 +383,13 @@ func (a *agent) firewall() (api.FirewallStatus, error) {
 		Fixed: []api.FixedPort{
 			{Port: "22", Proto: "tcp", Purpose: "SSH", Open: true},
 			{Port: "80", Proto: "tcp", Purpose: "Websites", Open: true},
-			{Port: "443", Proto: "tcp", Purpose: "Websites", Open: true},
+			{Port: "443", Proto: "tcp", Purpose: "Websites and the panel", Open: true},
 			{Port: "443", Proto: "udp", Purpose: "Websites with HTTP/3", Open: true},
-			{Port: "8443", Proto: "tcp", Purpose: "The panel", Open: true},
 		},
 		Services: []api.Service{
 			{Port: "22", Proto: "tcp", Program: "sshd"}, {Port: "80", Proto: "tcp", Program: "nginx"}, {Port: "443", Proto: "tcp", Program: "nginx"},
 			{Port: "443", Proto: "udp", Program: "nginx"}, {Port: "3000", Proto: "tcp", Program: "node", Local: true}, {Port: "3306", Proto: "tcp", Program: "mariadbd", Local: true},
-			{Port: "8025", Proto: "tcp", Program: "mailpit"}, {Port: "8443", Proto: "tcp", Program: "nginx"}, {Port: "9100", Proto: "tcp", Program: "node_exporter"},
+			{Port: "8025", Proto: "tcp", Program: "mailpit"}, {Port: "9100", Proto: "tcp", Program: "node_exporter"},
 		},
 	}
 	for i, rule := range list.Rules {

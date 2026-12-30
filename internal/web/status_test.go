@@ -886,7 +886,7 @@ func TestReportOfTheServer(t *testing.T) {
 		t.Errorf("%+v", r)
 	}
 	s := r.Server
-	if s.Agent != status.Running || s.Panel != testVersion || s.Address != "https://panel.example:8443" || *s.MemoryBytes != 4000<<20 || *s.MemoryFree != 1000<<20 || len(s.Disks) != 1 || len(s.Services) != 4 || *s.Updates.Pending != 2 || *s.Updates.Security != 1 ||
+	if s.Agent != status.Running || s.Panel != testVersion || s.Address != "https://panel.example" || *s.MemoryBytes != 4000<<20 || *s.MemoryFree != 1000<<20 || len(s.Disks) != 1 || len(s.Services) != 4 || *s.Updates.Pending != 2 || *s.Updates.Security != 1 ||
 		*s.RebootNeeded || len(s.Backups.Places) != 2 || s.Versions["nginx"] != "1.28.0" || len(s.Recommendations) != 1 || s.Recommendations[0].Key != "swap" {
 		t.Errorf("%+v", s)
 	}

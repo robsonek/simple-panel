@@ -181,7 +181,7 @@ func TestFirewallFormErrors(t *testing.T) {
 		{[]string{"port", "70000"}, "port", `Invalid port "70000"`},
 		{[]string{"port", "22"}, "port", "Port 22/tcp is used by this server itself (SSH). The setup manages it, so it needs no rule here."},
 		{[]string{"port", "443"}, "port", "Port 443/tcp is used by this server itself"},
-		{[]string{"port", "8443"}, "port", "Port 8443/tcp is used by this server itself"},
+		{[]string{"port", "443"}, "port", "Port 443/tcp is used by this server itself"},
 		{[]string{"port", "443", "proto", "udp"}, "port", "Port 443/udp is used by this server itself"},
 		{[]string{"port", "3000"}, "port", "There is such a rule already."},
 		{[]string{"port", "3005"}, "port", "The firewall has a rule about this already, which the panel has not made and leaves alone: ufw deny 3005/tcp"},

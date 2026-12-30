@@ -3,12 +3,18 @@
 #
 #   SP_REPO_URL=https://HOST SP_SIGNING_KEY=FINGERPRINT scripts/release.sh 1.2.0
 #
-# It builds the package for amd64 and arm64, compares both with what GitHub has built
-# from the tag, runs the checks and adds the packages to the signed repository, see
-# build-repo.sh, whose variables apply. It also builds the documentation of this
-# version. It uploads and pushes nothing; it says what to do.
+# It signs nothing unless GitHub has tested just this commit, see github-tests.sh. It builds the
+# package for amd64 and arm64, compares both with what GitHub has built from the tag, and adds them
+# to the signed repository, see build-repo.sh, whose variables apply. It also builds the
+# documentation of this version. It uploads and pushes nothing; it says what to do.
 #
-# --without-github, before the version, leaves out the comparison
+# Options, before the version:
+#
+# --check           only says whether this commit could become this version, before there is a tag,
+#                   which nobody can take back: nothing is built, signed or changed
+# --tests-here      runs "make check" and the tests on virtual machines on this computer, and does
+#                   not ask GitHub for its tests
+# --without-github  asks GitHub nothing: no comparison, and the tests run here
 # SP_GITHUB_REPO    see github-build.sh
 #
 # All of that happens in a clone that has nothing but that commit, so it makes no
@@ -24,12 +30,17 @@ die() {
 	exit 1
 }
 
-usage="usage: release.sh [--without-github] VERSION, for example 1.2.0 or 1.2.0-rc1"
-github=yes
-if [ "${1:-}" = --without-github ]; then
-	github=
+usage="usage: release.sh [--check] [--tests-here | --without-github] VERSION, for example 1.2.0 or 1.2.0-rc1"
+github=yes only_check='' here=''
+while [ $# -gt 0 ]; do
+	case $1 in
+	--check) only_check=yes ;;
+	--tests-here) here=yes ;;
+	--without-github) github='' here=yes ;;
+	*) break ;;
+	esac
 	shift
-fi
+done
 [ $# -eq 1 ] || die "$usage"
 version=$1
 [[ $version != -* ]] || die "$usage"
@@ -39,14 +50,20 @@ tag=v$version
 debian=$(echo "$version" | tr - '~')
 [[ ${SP_REPO_URL:-} == https://* ]] || die "set SP_REPO_URL to the https address where the repository is served"
 
-# What the checks before the signature need as well, which come after the build.
+# What is needed only after the build.
 gpg --version >/dev/null 2>&1 || die "GnuPG is missing: brew install gnupg"
 docker info >/dev/null 2>&1 || die "Docker does not run. Start it, and try again"
-limactl --version >/dev/null 2>&1 || die "Lima is missing: brew install lima"
+[ -z "$here" ] || limactl --version >/dev/null 2>&1 || die "Lima is missing: brew install lima"
 
 cd "$(dirname "$0")/.."
 # shellcheck source=scripts/lock.sh
 source scripts/lock.sh
+
+# A language that is not finished is never published, also if whoever releases has looked at one here: make takes its
+# variables from the environment.
+export UNFINISHED=
+# With "-i", make would find that all is well.
+unset MAKEFLAGS MFLAGS GNUMAKEFLAGS GOFLAGS
 out=${SP_REPO_DIR:-dist/repo}
 [[ $out == /* ]] || out=$PWD/$out
 out=${out%/}
@@ -56,14 +73,18 @@ changes=$(git status --porcelain)
 $changes"
 work=
 trap 'rm -rf "$work"; unlock_repository' EXIT
-# Until the end, so that what is found out about the published versions stays true.
-lock_repository "$out"
+# Until the end, so that what is found out about the published versions stays true. A question keeps nobody from an upload.
+[ -n "$only_check" ] || lock_repository "$out"
 for deb in "$out"/pool/main/s/simple-panel/simple-panel_"$debian"_*.deb; do
 	[ ! -e "$deb" ] || die "$version is already in the repository; publish a higher version"
 done
-tagged=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || die "a release begins with its tag:
-  git tag -a $tag -m \"simple-panel $version\" $(git rev-parse --short "$head")
+how="  git tag -a $tag -m \"simple-panel $version\" $(git rev-parse --short "$head")
   git push origin $tag"
+if ! tagged=$(git rev-parse -q --verify "refs/tags/$tag^{commit}"); then
+	[ -n "$only_check" ] || die "a release begins with its tag. Before that, ask whether everything else is there, because a tag cannot be taken back: release.sh --check $version. Then:
+$how"
+	tagged=$head
+fi
 [ "$tagged" = "$head" ] || die "$tag is another commit than the one that is checked out: $tagged. Tags of others arrive with git pull as well, so find out who has made it before you check it out."
 checkout=$PWD
 packages=$checkout/dist/release/$version
@@ -147,11 +168,28 @@ if [ -z "$newest" ]; then
 	echo "WARNING: there is no earlier release here, so no upgrade is tried. If there is one, stop (Ctrl-C) and get its tag first: git fetch --tags" >&2
 fi
 
-# What earlier runs have downloaded for the tests is kept. run.sh compares its digest.
-mkdir -p "$checkout/dist/versitygw" dist
-ln -s "$checkout/dist/versitygw" dist/versitygw
-# This makes the machines that the tests clone, if they are missing.
-guests vm-base-web || die "the virtual machines for the checks before the signature are not ready. What to do is above. Nothing was built or signed."
+if [ -z "$here" ]; then
+	scripts/github-tests.sh "$head" "$newest" "$version" || die "nothing was built or signed"
+fi
+# The tests can be some days old, and this list changes every day.
+make vulncheck || die "make vulncheck failed. Nothing was built or signed."
+if [ -n "$only_check" ]; then
+	echo
+	echo "$(git rev-parse --short "$head") could become $version. Nothing was built or signed."
+	[ -z "$here" ] || echo "The tests on this computer were not run: that is for the release itself, or before the tag:
+  make check && make vm-release-security JOBS=2"
+	git rev-parse -q --verify "refs/tags/$tag" >/dev/null || echo "The tag is next, which cannot be taken back:
+$how"
+	exit 0
+fi
+
+if [ -n "$here" ]; then
+	# What earlier runs have downloaded for the tests is kept. run.sh compares its digest.
+	mkdir -p "$checkout/dist/versitygw" dist
+	ln -s "$checkout/dist/versitygw" dist/versitygw
+	# This makes the machines that the tests clone, if they are missing.
+	guests vm-base-web || die "the virtual machines for the checks before the signature are not ready. What to do is above. Nothing was built or signed."
+fi
 
 [ -z "$github" ] || scripts/github-build.sh "$tag" "$head" "$work/github" || die "nothing was built or signed"
 
@@ -171,14 +209,16 @@ if [ -n "$github" ]; then
 	done
 	echo "The packages are the same as those that GitHub has built in $repo."
 fi
-make check || die "make check failed"
-guests vm-release-security JOBS=2 || {
-	logs=
-	[ ! -d "$packages/vm" ] || logs=" The logs are in $packages/vm until this version is built again."
-	die "make vm-release-security failed. Nothing was signed.$logs See \"Security checks before signing\" in docs/releasing.md."
-}
-rmdir "$packages/vm" 2>/dev/null || true
-make docs "VERSION=$version" "OUT=$packages/docs" DEMO_LANGUAGE=en
+if [ -n "$here" ]; then
+	make check || die "make check failed"
+	guests vm-release-security JOBS=2 || {
+		logs=
+		[ ! -d "$packages/vm" ] || logs=" The logs are in $packages/vm until this version is built again."
+		die "make vm-release-security failed. Nothing was signed.$logs See \"Running the tests on your computer\" in docs/releasing.md."
+	}
+	rmdir "$packages/vm" 2>/dev/null || true
+fi
+make docs "VERSION=$version" "OUT=$packages/docs"
 SP_REPO_LOCKED=$repository_lock SP_KEYRING=$keyring SP_REPO_DIR=$out scripts/build-repo.sh "$packages"/simple-panel_"$debian"_*.deb
 
 cat <<MSG

@@ -125,12 +125,14 @@ func (a *Agent) loadSpec(path string) (*api.SiteSpec, error) {
 // checkNames refuses a domain or alias that another site or the panel has.
 func (a *Agent) checkNames(spec api.SiteSpec) error {
 	names := siteNames(spec)
-	panel, err := a.panelSetup()
+	panel, err := a.panelNames()
 	if err != nil {
 		return err
 	}
-	if slices.Contains(names, panel.Domain.String()) {
-		return rpc.Conflict(panel.Domain.String() + " is the address of the panel, so no site can have it")
+	for _, name := range panel {
+		if slices.Contains(names, name) {
+			return rpc.Conflict(name + " is the address of the panel, so no site can have it")
+		}
 	}
 	owner, conflict, err := a.ownerOf(names, spec.Domain)
 	if err != nil || owner == (ident.Domain{}) {

@@ -21,14 +21,8 @@ import (
 // The jails of fail2ban. The setup writes them, and the agent brings them up to date after an
 // upgrade.
 const (
-	GateJail  = "simple-panel-gate"
-	LoginJail = "simple-panel-login"
-
 	// jailConf: the last file wins, so this name has to sort after defaults-debian.conf.
-	jailConf  = "/etc/fail2ban/jail.d/simple-panel.conf"
-	filterDir = "/etc/fail2ban/filter.d"
-
-	PanelPort = "8443"
+	jailConf = "/etc/fail2ban/jail.d/simple-panel.conf"
 
 	jailsMarker = "fail2ban"
 )
@@ -43,11 +37,7 @@ func JailFiles(sshPorts []int) map[string][]byte {
 		ports = append(ports, strconv.Itoa(port))
 	}
 	return map[string][]byte{
-		filterDir + "/" + GateJail + ".conf":  render("fail2ban-gate.conf", nil),
-		filterDir + "/" + LoginJail + ".conf": render("fail2ban-login.conf", nil),
-		jailConf: render("fail2ban-jails.conf", map[string]any{
-			"AllPorts": strings.Join(append(ports, PanelPort), ","), "PanelPort": PanelPort, "GateLog": PanelGateLog,
-		}),
+		jailConf: render("fail2ban-jails.conf", map[string]any{"Ports": strings.Join(ports, ",")}),
 	}
 }
 
@@ -77,7 +67,7 @@ func (a *Agent) jailFiles(ctx context.Context) ([]file, error) {
 	}
 	if m := sshJailPorts.FindSubmatch(present); m != nil {
 		for port := range strings.SplitSeq(string(m[1]), ",") {
-			if n, err := strconv.Atoi(port); err == nil && port != PanelPort {
+			if n, err := strconv.Atoi(port); err == nil {
 				ports = append(ports, n)
 			}
 		}
@@ -111,6 +101,8 @@ func (a *Agent) renewJails(ctx context.Context, p rpc.Progress) error {
 		if before, err = a.runningJails(ctx); err != nil {
 			return fmt.Errorf("fail2ban does not say what it does: %w", err)
 		}
+		// Those of version 0.6, for the panel, which are not in the files any more. Waiting for them would fail every update.
+		before = slices.DeleteFunc(before, func(jail string) bool { return jail == "simple-panel-gate" || jail == "simple-panel-login" })
 	}
 	restart := func(ctx context.Context) error {
 		if unit.stopped() {

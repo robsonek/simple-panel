@@ -23,8 +23,7 @@ import (
 )
 
 const (
-	panelPort = agent.PanelPort
-	gateUser  = "panel"
+	gateUser = "panel"
 
 	panelConf = agent.PanelVhost
 
@@ -34,7 +33,6 @@ const (
 
 	gatePasswords = agent.PanelPasswords
 	allowList     = agent.PanelAllowList
-	gateLog       = agent.PanelGateLog
 
 	// panelSocket is where the panel answers nginx.
 	panelSocket = "/run/simple-panel-web/web.sock"
@@ -43,7 +41,7 @@ const (
 	panelPart = "panel"
 )
 
-// panel makes nginx answer on port 8443. If it has to ask for a password, it lets nobody in until
+// panel makes nginx answer for the panel, on port 443 like the websites. If it has to ask for a password, it lets nobody in until
 // there is a file with one.
 func (s *Setup) panel(ctx context.Context) error {
 	timer, err := s.mails()
@@ -90,7 +88,7 @@ func (s *Setup) panel(ctx context.Context) error {
 }
 
 func (s *Setup) panelHost() []byte {
-	return agent.PanelVhostConf(agent.PanelHost{Domain: s.record.Domain, NoGate: s.record.NoGate})
+	return agent.PanelVhostConf(agent.PanelHost{Domain: s.record.Domain, NoGate: s.record.NoGate, Ungated: s.record.Ungated})
 }
 
 // repairPanelHost puts the virtual host of the panel and its certificate back, if an
@@ -242,7 +240,7 @@ func serverAddress() (netip.Addr, error) {
 }
 
 // proxyAdvice says that the name of the panel must not lead to the proxy of Cloudflare,
-// which can also pass on port 8443, or returns "" if it has no name.
+// or returns "" if it has no name.
 func (s *Setup) proxyAdvice(ctx context.Context) string {
 	domain := s.record.Domain.String()
 	if domain == "" {
@@ -261,17 +259,29 @@ func (s *Setup) proxyAdvice(ctx context.Context) string {
 // unknownAddress stands for the address of a server that has no default route now.
 const unknownAddress = "ADDRESS"
 
+// hosts returns the names of this server, the best one first. There is always one.
+func (s *Setup) hosts() []string {
+	var hosts []string
+	if domain := s.record.Domain.String(); domain != "" {
+		hosts = append(hosts, domain)
+	}
+	if address, err := s.address(); err == nil {
+		hosts = append(hosts, address.String())
+	}
+	if len(hosts) == 0 {
+		hosts = []string{unknownAddress}
+	}
+	return hosts
+}
+
 // panelURLs returns the addresses of the panel, the best one first. There is always one.
 func (s *Setup) panelURLs() []string {
 	var urls []string
-	if domain := s.record.Domain.String(); domain != "" {
-		urls = append(urls, "https://"+domain+":"+panelPort)
-	}
-	if address, err := s.address(); err == nil {
-		urls = append(urls, "https://"+net.JoinHostPort(address.String(), panelPort))
-	}
-	if len(urls) == 0 {
-		urls = []string{"https://" + unknownAddress + ":" + panelPort}
+	for _, host := range s.hosts() {
+		if strings.Contains(host, ":") {
+			host = "[" + host + "]"
+		}
+		urls = append(urls, "https://"+host)
 	}
 	return urls
 }
@@ -299,7 +309,8 @@ func (s *Setup) requestPanel(ctx context.Context, password string) (int, error) 
 		Transport: &http.Transport{
 			DisableKeepAlives: true,
 			TLSClientConfig: &tls.Config{
-				InsecureSkipVerify: true, //nolint:gosec // it has to be exactly this certificate instead
+				ServerName:         s.record.Domain.String(), // without it, nginx may not know who is meant
+				InsecureSkipVerify: true,                     //nolint:gosec // it has to be exactly this certificate instead
 				VerifyConnection: func(state tls.ConnectionState) error {
 					if !state.PeerCertificates[0].Equal(pair.Leaf) {
 						return errors.New("the panel has another certificate")
@@ -309,13 +320,13 @@ func (s *Setup) requestPanel(ctx context.Context, password string) (int, error) 
 			},
 		},
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://127.0.0.1:"+panelPort+"/login", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://127.0.0.1/login", nil)
 	if err != nil {
 		return 0, err
 	}
 	// Under the name that everybody uses, if there is one: nginx refuses all others.
 	if domain := s.record.Domain.String(); domain != "" {
-		req.Host = domain + ":" + panelPort
+		req.Host = domain
 	}
 	if password != "" {
 		req.SetBasicAuth(gateUser, password)
@@ -325,7 +336,16 @@ func (s *Setup) requestPanel(ctx context.Context, password string) (int, error) 
 		return 0, err
 	}
 	res.Body.Close()
-	return res.StatusCode, nil
+	return panelStatus(res), nil
+}
+
+// panelStatus is the status of an answer to requestPanel. If the panel itself refuses this server, nginx has let the request
+// through, which is all that can be seen from here.
+func panelStatus(res *http.Response) int {
+	if res.StatusCode == http.StatusForbidden && res.Header.Get(api.FromHereHeader) != "" {
+		return http.StatusOK
+	}
+	return res.StatusCode
 }
 
 // requestSocket asks the panel itself for its login page, in the way of nginx, and returns
@@ -337,11 +357,11 @@ func (s *Setup) requestSocket(ctx context.Context) (int, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", panelSocket)
 		},
 	}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:"+panelPort+"/login", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1/login", nil)
 	if err != nil {
 		return 0, err
 	}
-	req.Header.Set("X-Real-IP", "127.0.0.1")
+	req.Header.Set("X-Real-IP", "192.0.2.1") // it answers nobody on this server
 	res, err := client.Do(req)
 	if err != nil {
 		return 0, err

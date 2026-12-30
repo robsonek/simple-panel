@@ -176,7 +176,6 @@ func (a *Agent) usesOf(ctx context.Context, place serverPlace, asked ...networkA
 		unknown("It is not known whether rules of this server send connections to its ports somewhere else.", err)
 	}
 	for port, use := range uses.ports {
-		use.Panel = port.String() == PanelPort
 		use.SSH = slices.ContainsFunc(fixed, func(f api.FixedPort) bool { return f.Purpose == sshPurpose && f.Port == port.String() })
 	}
 	if err := a.findListeners(ctx, uses); err != nil {
@@ -222,7 +221,7 @@ func (u networkUses) offers(port ident.Port, site ident.Domain) bool {
 	return len(u.unknown) == 0 && // every question had its answer
 		!u.ofOtherSite(port, site) && // in whatever way that is found out
 		len(u.place.bridges) == 0 && !u.forwards && // who connects to an address gets to who listens there
-		!known.Panel && !known.SSH && // also before they listen
+		!known.SSH && // also before it listens
 		len(u.targetsAt(port.String(), u.place.isHere)) == 0 && // no site has its application there, running or not
 		known.mail && !known.others // at every address, for TCP and UDP, only the mail server listens
 }

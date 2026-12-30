@@ -9,6 +9,7 @@
 #
 # TESTS   the names of the tests, or all
 # SHARES  how many computers there are, and SHARE which of them this is
+# NEWEST  the release to upgrade from, if that is not the one with the highest tag before this commit
 set -euo pipefail
 
 die() {
@@ -26,10 +27,13 @@ prepare() {
 	[ -e /dev/kvm ] || die "this computer has no KVM"
 	sudo chmod 0666 /dev/kvm
 	# Ubuntu signs its packages, and keeps only the newest ones, so no version can be named here.
-	sudo apt-get -qq update
-	sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf >/dev/null
+	echo "Updating package lists"
+	sudo apt-get -qq -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update
+	echo "Installing QEMU"
+	sudo DEBIAN_FRONTEND=noninteractive apt-get -qq -o Acquire::Retries=3 -o Acquire::http::Timeout=30 install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf >/dev/null
+	echo "Downloading Lima"
 	dir=$(mktemp -d)
-	curl -fsSL --retry 5 -o "$dir/$file" "https://github.com/lima-vm/lima/releases/download/v$lima_version/$file"
+	curl -fsSL --retry 3 --connect-timeout 20 --max-time 120 -o "$dir/$file" "https://github.com/lima-vm/lima/releases/download/v$lima_version/$file"
 	echo "$lima_digest  $dir/$file" | sha256sum --check --quiet
 	sudo tar -xzf "$dir/$file" -C /usr/local
 	rm -r "$dir"
@@ -54,8 +58,12 @@ unpack() {
 }
 
 run() {
-	local plan base names ended status=0 args=()
+	local plan base names ended newest status=0 args=()
 	mkdir -p "$1"
+	newest=${NEWEST:-$(test/vm/run.sh newest)}
+	# scripts/github-tests.sh compares it with the one that servers have, and with the commit that its tag has there.
+	echo "$newest $(git rev-parse -q --verify "refs/tags/v$newest^{commit}")" >"$1/upgraded-from-$SHARE.txt"
+	export SP_VM_NEWEST=$newest
 	[ "${TESTS:-all}" = all ] || read -r -a args <<<"$TESTS"
 	plan=$(go run ./test/vm/shares -of "$SHARES" -number "$SHARE" ${args[@]+"${args[@]}"})
 	echo "$plan"

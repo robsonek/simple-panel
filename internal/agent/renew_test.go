@@ -188,8 +188,7 @@ func TestSitesInTheMiddleOfSomethingAreLeftAlone(t *testing.T) {
 
 func TestAnUpgradeWritesTheFilesOfTheServerAgain(t *testing.T) {
 	s := installed(t)
-	jails := filterDir + "/" + GateJail + ".conf"
-	files := []string{nginxConf, PanelVhost, jailConf, jails, kernelConf, modulesConf, rotationPath, rotationTimer, MariaDBConf, mariadbDropIn}
+	files := []string{nginxConf, PanelVhost, jailConf, kernelConf, modulesConf, rotationPath, rotationTimer, MariaDBConf, mariadbDropIn}
 	want := map[string]string{}
 	for _, path := range files {
 		want[path] = s.read(path)
@@ -216,21 +215,7 @@ func TestAnUpgradeWritesTheFilesOfTheServerAgain(t *testing.T) {
 		t.Errorf("again: %q", s.acts())
 	}
 
-	// The jails of a version that did not record anything.
-	earlierJails := strings.Replace(want[jailConf], "# These two leave SSH open. With it, somebody who has mistyped his own password can get\n# back in: \"simple-panel access reset\", \"simple-panel user reset\" or \"fail2ban-client unban\".\n", "", 1)
-	earlierJails = strings.ReplaceAll(earlierJails, "port = 8443\n", "port = 22,2222,8443\n")
-	if strings.Count(earlierJails, "port = 22,2222,8443\n") != 3 {
-		t.Fatal(earlierJails)
-	}
-	if err := os.RemoveAll(s.at(writtenDir)); err != nil {
-		t.Fatal(err)
-	}
-	s.write(jailConf, earlierJails)
-	if !s.RenewFiles(t.Context()) || s.read(jailConf) != want[jailConf] {
-		t.Errorf("without records:\n%s", s.read(jailConf))
-	}
-
-	// Nor for what that version wrote again at each start, whatever was in it.
+	// A version that did not record anything wrote these again at each start, whatever was in them.
 	if err := os.RemoveAll(s.at(writtenDir)); err != nil {
 		t.Fatal(err)
 	}
@@ -675,23 +660,12 @@ func TestFilesAreLookedAtAgainAndAgain(t *testing.T) {
 	})
 }
 
-// Only the jail has ports. What is wrong with another file of fail2ban is something else.
+// Other ports of SSH are something else than another version.
 func TestTheSentenceAboutPortsIsOnlyAboutPorts(t *testing.T) {
-	filter := filterDir + "/" + GateJail + ".conf"
-	for name, change := range map[string]func(s *server){
-		"a filter of an earlier version": func(s *server) { s.outdate(filter) },
-		"the mode of a filter": func(s *server) {
-			if err := os.Chmod(s.at(filter), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		},
-		"a jail with something else": func(s *server) { s.outdate(jailConf) },
-	} {
-		s := installed(t)
-		change(s)
-		if notes := s.listed().Notes; len(notes) != 1 || strings.Contains(notes[0], "ports") || !strings.Contains(notes[0], "/etc/fail2ban/") {
-			t.Errorf("%s: %q", name, notes)
-		}
+	s := installed(t)
+	s.outdate(jailConf)
+	if notes := s.listed().Notes; len(notes) != 1 || strings.Contains(notes[0], "ports") || !strings.Contains(notes[0], "/etc/fail2ban/") {
+		t.Errorf("%q", notes)
 	}
 }
 

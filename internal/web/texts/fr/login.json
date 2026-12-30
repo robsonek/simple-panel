@@ -9,6 +9,6 @@
 
   "wrong": "Identifiant, mot de passe ou code incorrect.",
   "passkey_refused": "Le panneau n’accepte pas cette clé d’accès. Si elle a été supprimée de votre compte, supprimez-la aussi dans votre gestionnaire de mots de passe.",
-  "refused": "{reason} Après cinq échecs en dix minutes, le serveur peut fermer le panneau à votre adresse pendant une heure. SSH reste ouvert.",
-  "too_many": "Rien n’a été vérifié, car trop de tentatives ont échoué auparavant. Réessayez dans 15 minutes. Si le panneau ne vous répond plus, il répondra de nouveau à votre adresse dans l’heure."
+  "refused": "{reason} Après cinq échecs, le panneau vous fait attendre 15 minutes.",
+  "too_many": "Rien n’a été vérifié, car trop de tentatives ont échoué auparavant. Réessayez dans 15 minutes."
 }

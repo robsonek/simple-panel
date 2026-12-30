@@ -58,7 +58,7 @@ func TestTheListOfRefusals(t *testing.T) {
 	page := p.get(p.path)
 	wantText(t, "the tab", page,
 		"Refused lately This list was full at some time, so something may be missing. 12 entries between the newest and the oldest are not shown. Somebody may be looking around in the site. Nothing has to be allowed here, unless something of the site does not work. The list also has what an intruder tries: allow above only what you know that the site needs. Port 25 of this server",
-		"Port 25 of this server Mail server (postfix) , first on 26 Dec 2026, 18:02 UTC Allow : Port 25 of this server 10.0.0.9 port 3000 The application of api.example.com, as far as the panel can tell, past the password of that site , Not known who is there , first on 26 Dec 2026, 18:00 UTC Port 8443 of this server The panel itself , first on 26 Dec 2026, 17:59 UTC Port 6379 of this server redis-server , first on 26 Dec 2026, 17:59 UTC",
+		"Port 25 of this server Mail server (postfix) , first on 26 Dec 2026, 18:02 UTC Allow : Port 25 of this server 10.0.0.9 port 3000 The application of api.example.com, as far as the panel can tell, past the password of that site , Not known who is there , first on 26 Dec 2026, 18:00 UTC Port 8443 of this server nginx , first on 26 Dec 2026, 17:59 UTC Port 6379 of this server redis-server , first on 26 Dec 2026, 17:59 UTC",
 		"Port 40123 of this server A program of the site shop.example.com , first on 26 Dec 2026, 17:58 UTC Cannot be allowed: the system gives this port to any program. If the site needs it, let that program use a port below 32768.",
 		"10.0.0.7 port 5432 Not known who is there , first on 25 Dec 2026, 07:00 UTC",
 		"224.0.0.251 port 5353 only over UDP , first on 25 Dec 2026, 06:00 UTC 224.0.0.251 is an address of many receivers at once (multicast). No exception opens it.",
@@ -362,7 +362,7 @@ func TestWhoIsThereInShort(t *testing.T) {
 		{listening(api.NetworkListener{Program: "exim4"}), true, "Mail server (exim4)", ""},
 		{api.NetworkUse{SSH: true, Listeners: []api.NetworkListener{{Service: "ssh", Program: "sshd"}}}, false, "SSH", ""},
 		{api.NetworkUse{SSH: true, Listeners: []api.NetworkListener{{Program: "sshd"}}}, false, "SSH|Program sshd", ""}, // only its unit is certain
-		{api.NetworkUse{Panel: true, Listeners: []api.NetworkListener{{Service: "nginx"}, {Program: "node"}}}, false, "The panel itself|Program node", ""},
+		{api.NetworkUse{SSH: true, Listeners: []api.NetworkListener{{Service: "ssh"}, {Program: "node"}}}, false, "SSH|Program node", ""},
 		{listening(api.NetworkListener{Service: "nginx"}), false, "nginx", ""},
 		{api.NetworkUse{More: true, Listeners: []api.NetworkListener{{Site: &site}, {Container: true}, {}}}, false, "A program of this site|A container|A program without a known name|Perhaps others", ""},
 		{api.NetworkUse{OtherSite: true}, false, "A program of another site|Nobody seen there today", "Something of another site|Not known who is there"},
@@ -385,7 +385,7 @@ func TestWhoIsThereInShort(t *testing.T) {
 // The tab in a language that has only files, in every state that has words of its own.
 func TestTheTabNetworkInAnotherLanguage(t *testing.T) {
 	other := domain("b.example")
-	busy := api.NetworkUse{Panel: true, SSH: true, Bridge: true, OtherSite: true, More: true, TargetOf: []ident.Domain{other},
+	busy := api.NetworkUse{SSH: true, Bridge: true, OtherSite: true, More: true, TargetOf: []ident.Domain{other},
 		Listeners: []api.NetworkListener{{Site: &other}, {Container: true}, {}, {Program: "postfix"}}}
 	here := domain("a.example")
 	mine := api.NetworkUse{TargetOf: []ident.Domain{here}, OtherSite: true, Bridge: true, Listeners: []api.NetworkListener{{Site: &here}}}

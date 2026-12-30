@@ -3,9 +3,11 @@ package api
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/cloudflare"
 	"github.com/robsonek/simple-panel/internal/ident"
 )
 
@@ -44,6 +46,9 @@ const (
 	// OpServerSettings takes an empty object and returns a ServerSettings.
 	OpServerSettings = "server.settings"
 
+	// OpServerAddresses takes an empty object and returns a ServerAddresses.
+	OpServerAddresses = "server.addresses"
+
 	// OpServerVersions takes an empty object and returns a ServerVersions.
 	OpServerVersions = "server.versions"
 
@@ -66,11 +71,23 @@ var GoingOn = []string{OpServerReboot, OpUpdatesInstall}
 // agent does them next to all others, see rpc.HandleLong.
 var LongRunning = []string{OpSiteDelete, OpBackupRestore, OpSiteRestore, OpUpdatesLook, OpUpdatesInstall, OpPHPInstall, OpPHPRemove, OpPHPExtensionAdd, OpPHPExtensionRemove, OpTLSEmail, OpRedisApply, OpProgramsApply}
 
+// FromHereHeader is in the answer of the panel to a request that comes from this server itself, which
+// it refuses. So the setup can tell that the panel has answered.
+const FromHereHeader = "X-From-This-Server"
+
+// ServerAddresses are those of this server.
+type ServerAddresses struct {
+	// Own are all from which a program on this server can connect, with 127.0.0.0/8 and ::1.
+	Own []netip.Prefix
+}
+
 // PanelGate is the user name and password that nginx asks for in front of the panel. That it asks
 // for none is said with Off: a request that lacks something must never open the sign-in.
 type PanelGate struct {
-	Auth *BasicAuth `json:",omitempty"`
+	Auth *BasicAuth `json:",omitempty"` // without a Hash, the present password stays
 	Off  bool       `json:",omitempty"`
+	// Except are the addresses that are not asked for it, at most MaxBlockedIPs.
+	Except []netip.Prefix `json:",omitempty"`
 }
 
 // Check returns what is wrong with it, or nil.
@@ -78,16 +95,53 @@ func (g PanelGate) Check() error {
 	if g.Off != (g.Auth == nil) {
 		return errors.New("say either the password in front of the panel, or that there is none")
 	}
-	if g.Off {
-		return nil
+	if g.Off && len(g.Except) > 0 {
+		return errors.New("there is no password that some addresses are not asked for")
 	}
-	return g.Auth.check()
+	if g.Auth != nil && g.Auth.Hash == "" {
+		if err := CheckSiteUser(g.Auth.User); err != nil {
+			return err
+		}
+	} else if g.Auth != nil {
+		if err := g.Auth.check(); err != nil {
+			return err
+		}
+	}
+	return CheckGateExcept(g.Except)
+}
+
+var loopback4, loopback6 = netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128")
+
+// CheckGateExcept checks the addresses that are not asked for the password in front of the panel.
+func CheckGateExcept(networks []netip.Prefix) error {
+	if len(networks) > MaxBlockedIPs {
+		return ident.Rule("at most %d addresses and networks can be left out", MaxBlockedIPs)
+	}
+	for _, network := range networks {
+		if err := ident.CheckNetwork(network); err != nil && !errors.Is(err, ident.ErrEverybody) {
+			return err
+		}
+	}
+	if family := ident.CoveredFamily(networks); family != "" {
+		return ident.Rule("everybody with an %s address would be left out. Remove the password instead", family)
+	}
+	for _, network := range networks {
+		if network.Overlaps(loopback4) || network.Overlaps(loopback6) { // from there, only sites could come
+			return ident.Rule("%s has addresses of this server itself in it, 127.0.0.1 or ::1. Nobody opens the panel from there", network)
+		}
+		if slices.ContainsFunc(cloudflare.BuiltIn(), network.Overlaps) {
+			return ident.Rule("%s has addresses of Cloudflare in it, so nobody who comes through its proxy would be asked", network)
+		}
+	}
+	return nil
 }
 
 // PanelAccess says whether nginx asks for a password before anybody sees the sign-in of the panel.
 type PanelAccess struct {
 	Gate  bool     // it does
 	Users []string // the names that it takes, usually one
+	// Except are the addresses that are not asked for it.
+	Except []netip.Prefix
 	// Unclear: nginx may do something else, because it has not read its files yet or somebody has changed them.
 	Unclear bool
 }

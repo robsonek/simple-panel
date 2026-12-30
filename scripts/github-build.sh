@@ -24,18 +24,11 @@ die() {
 tag=$1
 commit=$2
 out=$3
-repo=${SP_GITHUB_REPO:-robsonek/simple-panel}
-[[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "SP_GITHUB_REPO must be OWNER/REPOSITORY, not $repo"
 [[ $commit =~ ^[0-9a-f]{40}$ ]] || die "not a full commit: $commit"
 version=$(echo "${tag#v}" | tr - '~')
 workflow=release.yml
-export GH_HOST=github.com
-command -v gh >/dev/null || die "gh is not installed (brew install gh)"
-# Older ones take release.yml.x.yml for release.yml, and some succeed without an attestation.
-have=$(gh --version | awk 'NR == 1 {print $3}')
-if ! [[ $have =~ ^([0-9]+)\.([0-9]+)\. ]] || ((BASH_REMATCH[1] * 1000 + BASH_REMATCH[2] < 2102)); then
-	die "gh must be 2.102.0 or newer, and is ${have:-unknown} (brew upgrade gh)"
-fi
+# shellcheck source=scripts/github.sh
+source "$(dirname "$0")/github.sh"
 without="If this release has to do without GitHub: release.sh --without-github, see docs/releasing.md."
 
 # Not commits/tags/..., which GitHub does not find for a tag with a message.

@@ -40,7 +40,7 @@ Nie zmieniaj ich, na przykład tych w `/etc/simple-panel/nginx`. Aktualizacja pa
 
 ## Jak długo błędne hasła blokują adres
 
-Po pięciu błędnych hasłach w ciągu dziesięciu minut adres jest zablokowany na godzinę. Zmienia to ten plik:
+Po pięciu błędnych hasłach w ciągu dziesięciu minut adres przez godzinę nie może połączyć się z SSH. Zmienia to ten plik:
 
 ```sh
 sudo nano /etc/fail2ban/jail.local

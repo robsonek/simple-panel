@@ -95,7 +95,12 @@ func TestHowTheMailsGo(t *testing.T) {
 	}
 	// What the sender refuses is not shown as if all were well.
 	settings := s.read(notify.SettingsPath)
-	for _, broken := range []string{"{", strings.Replace(settings, "465", "0", 1), strings.Replace(settings, mailSecret, "", 1)} {
+	port := `"Port": 465`
+	if !strings.Contains(settings, port) {
+		t.Fatalf("the settings have no %s: %s", port, settings)
+	}
+	// The key belongs to it, because the ID before it is random and can have the same digits.
+	for _, broken := range []string{"{", strings.Replace(settings, port, `"Port": 0`, 1), strings.Replace(settings, mailSecret, "", 1)} {
 		s.write(notify.SettingsPath, broken)
 		if got := s.mails(); got != (api.NotifyStatus{On: true, Broken: true}) {
 			t.Errorf("%+v", got)

@@ -61,11 +61,11 @@ func TestReleaseRefuses(t *testing.T) {
 		"not HTTPS":     {func(c *checkout) { c.env["SP_REPO_URL"] = "http://packages.example.com" }, []string{"1.2.0"}, "https"},
 		"no docker":     {func(c *checkout) { c.fail("docker", "info") }, []string{"1.2.0"}, "Docker"},
 		"no GnuPG":      {func(c *checkout) { c.fail("gpg", "--version") }, []string{"1.2.0"}, "brew install gnupg"},
-		"no Lima":       {func(c *checkout) { c.fail("limactl", "--version") }, []string{"1.2.0"}, "brew install lima"},
+		"no Lima":       {func(c *checkout) { c.fail("limactl", "--version") }, []string{"--tests-here", "1.2.0"}, "brew install lima"},
 		"no tag of the newest release": {func(c *checkout) {
 			c.write("dist/repo/pool/main/s/simple-panel/simple-panel_1.1.0_amd64.deb", "x", 0o644)
 		}, []string{"1.2.0"}, "its tag v1.1.0 is not here"},
-		"no machines":        {func(c *checkout) { c.fail("make", "vm-base-web") }, []string{"1.2.0"}, "virtual machines"},
+		"no machines":        {func(c *checkout) { c.fail("make", "vm-base-web") }, []string{"--without-github", "1.2.0"}, "virtual machines"},
 		"a key by name":      {func(c *checkout) { c.env["SP_SIGNING_KEY"] = "releases@example.com" }, []string{"1.2.0"}, "fingerprint"},
 		"an empty extra key": {func(c *checkout) { c.env["SP_EXTRA_KEYS"] = "" }, []string{"1.2.0"}, "SP_EXTRA_KEYS"},
 	} {
@@ -97,7 +97,9 @@ func TestReleaseIsMadeOfOneCommit(t *testing.T) {
 	c.write(".gitignore", "/dist/\n", 0o644)
 	c.write("code", "the release", 0o644)
 	// Every run of make sees the code and then changes it, with and without a commit.
-	c.program("make", stub+`cat code >>"$dir/seen"
+	c.program("make", stub+`[ -z "$MAKEFLAGS$GOFLAGS" ] || { echo "make $1 gets the flags $MAKEFLAGS $GOFLAGS"; exit 1; }
+[ "${UNFINISHED-not set}" = "" ] || { echo "make $1 gets the language ${UNFINISHED-not set}"; exit 1; }
+cat code >>"$dir/seen"
 echo >>"$dir/seen"
 echo "after $1" >'`+c.dir+`/code'
 /usr/bin/git -C '`+c.dir+`' -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c maintenance.auto=false -c gc.auto=0 commit -qam "$1"
@@ -110,13 +112,15 @@ for arg; do case $arg in ARCH=*) a=${arg#*=} ;; VERSION=*) v=${arg#*=} ;; OUT=*)
 	c.git("add", "-A")
 	c.git("commit", "-qm", "x")
 	c.git("tag", "v1.2.0")
+	c.env["UNFINISHED"] = "de" // as for somebody who translates
+	c.env["MAKEFLAGS"], c.env["GOFLAGS"] = "-i", "-mod=mod"
 	out, err := c.run("release.sh", "--without-github", "1.2.0")
 	if err != nil || !strings.Contains(out, "SP_DOCS_DIR="+filepath.Join(c.dir, "dist/release/1.2.0/docs")+" scripts/upload-docs.sh ") {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	seen, err := os.ReadFile(filepath.Join(c.bin, "seen"))
-	if want := strings.Repeat("the release\n", 6); err != nil || string(seen) != want {
-		t.Errorf("the machines, the checks and the three builds saw %q, %v, want %q", seen, err, want)
+	if want := strings.Repeat("the release\n", 7); err != nil || string(seen) != want {
+		t.Errorf("the vulnerabilities, the machines, the checks and the three builds saw %q, %v, want %q", seen, err, want)
 	}
 	if files := c.files("dist"); files["/dist/repo/dists/stable/InRelease"] == "" || files["/dist/release/1.2.0/simple-panel_1.2.0_arm64.deb"] == "" || files["/dist/release/1.2.0/docs/index.html"] != "1.2.0\n" {
 		t.Errorf("the repository, a package or the documentation is not where it belongs: %v", slices.Sorted(maps.Keys(files)))
@@ -217,11 +221,11 @@ func TestReleaseTriesTheUpgradeFromThePublishedVersion(t *testing.T) {
 
 // Before anything is signed, all checks have passed.
 func TestReleaseSignsNothingAfterAFailedCheck(t *testing.T) {
-	for name, target := range map[string]string{"host": "check", "guests": "vm-release-security"} {
+	for name, target := range map[string]string{"host": " check ", "guests": " vm-release-security "} {
 		t.Run(name, func(t *testing.T) {
 			c, _ := tagged(t)
 			c.fail("make", target)
-			if out, err := c.run("release.sh", "--without-github", "1.2.0"); err == nil || !strings.Contains(out, "make "+target+" failed") || c.signed() {
+			if out, err := c.run("release.sh", "--without-github", "1.2.0"); err == nil || !strings.Contains(out, "make"+target+"failed") || c.signed() {
 				t.Errorf("%v\n%s", err, out)
 			}
 		})

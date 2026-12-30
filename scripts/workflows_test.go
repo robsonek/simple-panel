@@ -35,7 +35,7 @@ var workflows = map[string]struct {
 		map[string]string{"all": "{}\n", "build": "attestations: write\ncontents: read\nid-token: write\n"},
 	},
 	"vm.yml": {
-		"push:\n    branches:\n        - vm/**\nworkflow_dispatch:\n    inputs:\n        tests:\n            default: all\n            description: Names of tests, separated by spaces, or all\n",
+		"push:\n    branches:\n        - vm/**\nworkflow_dispatch:\n    inputs:\n        newest:\n            default: \"\"\n            description: The release to upgrade from, such as 1.2.0, if it is not the one with the highest tag before this commit\n        tests:\n            default: all\n            description: Names of tests, separated by spaces, or all\n",
 		map[string]string{"all": "contents: read\n"},
 	},
 }
@@ -106,7 +106,7 @@ type workflowStep struct {
 var (
 	// Those of GitHub itself; the repository allows no others.
 	pinnedAction = regexp.MustCompile(`^actions/[\w./-]+@[0-9a-f]{40}$`)
-	hostedRunner = regexp.MustCompile(`^ubuntu-(latest|\d\d\.\d\d)$`)
+	hostedRunner = regexp.MustCompile(`^ubuntu-(latest|\d\d\.\d\d(-arm)?)$`)
 	usesLine     = regexp.MustCompile(`(?m)^\s*(?:- )?uses: \S+ # v\d+\.\d+\.\d+$`)
 	secret       = regexp.MustCompile(`\bsecrets\b`)
 )
@@ -306,6 +306,7 @@ func TestWorkflowFaultsAreFound(t *testing.T) {
 		"the tag as code":                {`"$GITHUB_REF_NAME"`, "${{ github.ref_name }}", "code"},
 		"a container":                    {"    timeout-minutes: 30\n", "    timeout-minutes: 30\n    container: x\n", "container"},
 		"another computer":               {"ubuntu-24.04", "self-hosted", "runs on"},
+		"another processor":              {"ubuntu-24.04", "ubuntu-24.04-arm", "releaseWorkflow"},
 		"a second job":                   {"jobs:\n", "jobs:\n  other:\n    runs-on: ubuntu-24.04\n    permissions: {}\n", "not the only one"},
 		"files from elsewhere":           {"actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2", "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2", "not built"},
 		"an action of somebody else":     {"actions/attest@", "somebody/attest@", "no action of GitHub"},
@@ -342,12 +343,23 @@ func TestCIRunsEveryPartOfTheRaceTests(t *testing.T) {
 		t.Fatal(err)
 	}
 	var w struct {
+		Env  map[string]string
 		Jobs map[string]struct {
+			Limit    int `yaml:"timeout-minutes"`
 			Strategy struct{ Matrix struct{ Part []string } }
 		}
 	}
 	if err := yaml.Unmarshal(ci, &w); err != nil {
 		t.Fatal(err)
+	}
+	// A release relies on these results, and other runs can fill the cache.
+	if w.Env["GOFLAGS"] != "-count=1" {
+		t.Errorf("CI takes results from the cache: %q", w.Env)
+	}
+	for id, job := range w.Jobs {
+		if job.Limit == 0 {
+			t.Errorf("%s has no limit for its time", id)
+		}
 	}
 	var parts []string
 	for _, match := range regexp.MustCompile(`(?m)^RACE_(\S+) =`).FindAllStringSubmatch(string(makefile), -1) {

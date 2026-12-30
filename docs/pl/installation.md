@@ -10,7 +10,7 @@ Instalacja trwa kilka minut. Na jej końcu dostajesz adres panelu i link, pod kt
 - **Miejsce na witryny,** na dysku, na którym jest `/var/www`. Jeśli ma to być inny dysk, zamontuj go właśnie tam: panel nie przyjmuje dowiązania w miejscu `/var/www`. Jeśli montujesz tam tylko katalog z jakiegoś dysku, umieść ten katalog w takim, do którego wejdzie tylko root (`chmod 700`), bo przez jego drugą ścieżkę witryny mogłyby dostać się do siebie nawzajem.
 - **Domena dla panelu,** jeśli ją masz. Jej DNS musi prowadzić do serwera. Jest tylko dla panelu i nigdy nie może być witryną, więc wybierz nazwę taką jak `panel.example.com`, a nie `example.com`. Bez domeny panel działa pod adresem IP serwera, z własnym certyfikatem, przed którym przeglądarki ostrzegają.
 
-Jeśli Twój dostawca ma własną zaporę, otwórz w niej porty 22, 80, 443 i 8443 dla TCP, a jeśli chcesz mieć HTTP/3, to także 443 dla UDP.
+Jeśli Twój dostawca ma własną zaporę, otwórz w niej porty 22, 80 i 443 dla TCP, a jeśli chcesz mieć HTTP/3, to także 443 dla UDP.
 
 ## Instalowanie
 
@@ -46,7 +46,7 @@ Jeśli ten serwer się nie nadaje, instalator odmawia, podaje wszystkie powody i
 
 Na końcu instalator pokazuje te dane, tylko raz. Zanim zamkniesz okno, skopiuj wszystkie do swojego menedżera haseł:
 
-- adres panelu („Address”), na przykład `https://panel.example.com:8443/`;
+- adres panelu („Address”), na przykład `https://panel.example.com/`;
 - link do utworzenia Twojego konta w panelu („First account”). Działa raz, przez 30 minut. Jeśli to za krótko, `sudo simple-panel setup` pokaże nowy;
 - polecenie, którym logujesz się przez SSH jako administrator serwera („Administrator”), i hasło awaryjne do konsoli Twojego dostawcy („Emergency password”). Tego hasła nie ma, jeśli administratorem jest użytkownik, który miał już swoje: wtedy tamto zostaje;
 - klucz odzyskiwania kopii zapasowych („Recovery key”). Bez niego nikt nie odczyta kopii, nawet Ty. Trzymaj go w innym miejscu niż serwer, bo potrzebujesz go wtedy, gdy serwera już nie ma.
@@ -111,17 +111,17 @@ gpg --show-keys --with-fingerprint /usr/share/keyrings/simple-panel-archive-keyr
 
 Nie musisz wierzyć na słowo, że pakiet powstał z publicznego kodu. Od wersji 0.3.0 każdy pakiet buduje także GitHub i poświadcza, z jakiego kodu. Opiekun projektu buduje to samo na innym komputerze i podpisuje wersję tylko wtedy, gdy oba pakiety są identyczne co do bajta.
 
-Potrzebujesz programu git, [programu GitHuba](https://cli.github.com) w wersji 2.102.0 lub nowszej i konta na GitHubie, najlepiej na własnym komputerze. Wykonaj to, z wersją i architekturą swojego serwera:
+Potrzebujesz programu git, [programu GitHuba](https://cli.github.com) w wersji 2.102.0 lub nowszej i konta na GitHubie, najlepiej na własnym komputerze. Wykonaj to: zamiast `VERSION` wpisz wersję ze swojego serwera, którą pokazuje tam `simple-panel version`, i podaj jego architekturę. Na stronie są trzy ostatnie wersje:
 
 ```sh
-version=0.3.0 arch=amd64 repo=robsonek/simple-panel
+version=VERSION arch=amd64 repo=robsonek/simple-panel
 package=simple-panel_${version}_$arch.deb
 curl -fsSLO "https://robsonek.github.io/simple-panel/pool/main/s/simple-panel/$package"
 commit=$(git ls-remote "https://github.com/$repo" "refs/tags/v$version" "refs/tags/v$version^{}" | tail -n 1 | cut -f1)
 gh attestation verify "$package" --repo "$repo" --limit 1000 --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/v$version" --source-digest "${commit:?no such tag}" --signer-digest "$commit" --deny-self-hosted-runners && echo "Built from https://github.com/$repo/tree/$commit"
 ```
 
-Lepszy niż plik ze strony jest ten, który dostaje Twój serwer: `apt-get download simple-panel=0.3.0` zapisuje go w bieżącym katalogu, a apt sprawdza jego podpis. Skopiuj go na swój komputer i pomiń wiersz z `curl`.
+Lepszy niż plik ze strony jest ten, który dostaje Twój serwer: `apt-get download simple-panel=VERSION` zapisuje go w bieżącym katalogu, a apt sprawdza jego podpis. Skopiuj go na swój komputer i pomiń wiersz z `curl`.
 
 - To dowodzi, że ten plik zbudował komputer GitHuba, według pliku `.github/workflows/release.yml` z pokazanego commita i z jego kodu. Jedno i drugie każdy może tam przeczytać.
 - Nie dowodzi, że kod jest dobry ani że tag ustawił opiekun projektu, a nie ktoś, kto włamał się na jego konto. Od tego jest podpis, który sprawdza apt. Nie mówi to też nic o `install.sh`, a GitHubowi trzeba zaufać.
@@ -131,10 +131,10 @@ Nie pomijaj żadnej z opcji: bez nich liczy się też wszystko, co dał poświad
 Możesz też zbudować pakiet samodzielnie i obyć się bez tego zaufania. Z programami Go, git, make i bash na Linuksie albo macOS powstają te same pliki. Ostatni wiersz porównuje jeden z nich z pakietem pobranym wyżej i nic nie mówi, jeśli są identyczne:
 
 ```sh
-git clone --branch v0.3.0 https://github.com/robsonek/simple-panel
+git clone --branch "v$version" https://github.com/robsonek/simple-panel
 cd simple-panel
-scripts/build-packages.sh v0.3.0
-cmp dist/simple-panel_0.3.0_amd64.deb ../simple-panel_0.3.0_amd64.deb
+scripts/build-packages.sh "v$version"
+cmp "dist/$package" "../$package"
 ```
 
 ## Ponowne uruchomienie instalatora

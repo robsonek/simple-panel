@@ -232,7 +232,7 @@ func (h *host) start(root string) {
 		return "", nil
 	}
 	h.nginxBase = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress) error {
-		if h.strict && (!strings.Contains(h.read(panelConf), "listen 8443") || h.optional(panelCertificate) == "") {
+		if h.strict && (!strings.Contains(h.read(panelConf), "listen 443 ssl") || h.optional(panelCertificate) == "") {
 			return errors.New("nginx rejected the configuration")
 		}
 		h.mkdir("/etc/simple-panel/nginx/sites")
@@ -587,7 +587,7 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		if h.active("fail2ban.service") != "active" {
 			return exit(255, "", "ERROR   Failed to access socket path: /var/run/fail2ban/fail2ban.sock. Is fail2ban running?")
 		}
-		running := slices.DeleteFunc([]string{"simple-panel-gate", "simple-panel-login", "sshd"}, func(jail string) bool {
+		running := slices.DeleteFunc(slices.Clone(jails), func(jail string) bool {
 			return slices.Contains(h.jails, jail) || slices.Contains(h.jailsOff, jail)
 		})
 		if name == "status" {

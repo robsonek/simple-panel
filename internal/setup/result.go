@@ -217,7 +217,7 @@ func (s *Setup) resultFirewall(ctx context.Context) ([]string, error) {
 			problems = append(problems, fmt.Sprintf("the firewall does not let in port %s of SSH", name))
 		}
 	}
-	for _, port := range []string{"80/tcp", "443/tcp", "443/udp", panelPort + "/tcp"} {
+	for _, port := range []string{"80/tcp", "443/tcp", "443/udp"} {
 		if !present.Has(false, port) && (present.Port(port).Closing == "" || !s.finished()) {
 			problems = append(problems, fmt.Sprintf("the firewall does not let in port %s", port))
 		}
@@ -303,7 +303,7 @@ func (s *Setup) resultWeb(ctx context.Context) ([]string, error) {
 			return err
 		}
 		closed = nil
-		for _, port := range []int{80, 443, 8443} {
+		for _, port := range []int{80, 443} {
 			if !slices.ContainsFunc(sockets, func(l sshd.Listener) bool { return l.Port == port && l.Program == "nginx" }) {
 				closed = append(closed, fmt.Sprintf("nginx does not listen on port %d", port))
 			}
@@ -392,10 +392,16 @@ func (s *Setup) resultPanel(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if status, err := s.behindGate(ctx); err != nil {
-		problems = append(problems, "the panel does not answer nginx: "+err.Error())
-	} else if status != 200 {
-		problems = append(problems, fmt.Sprintf("the panel answers nginx with status %d instead of 200; look at \"journalctl -u simple-panel\"", status))
+	// Right after its start it may still wait for the agent.
+	if err := poll(ctx, func() error {
+		if status, err := s.behindGate(ctx); err != nil {
+			return fmt.Errorf("the panel does not answer nginx: %w", err)
+		} else if status != 200 {
+			return fmt.Errorf("the panel answers nginx with status %d instead of 200; look at \"journalctl -u simple-panel\"", status)
+		}
+		return nil
+	}); err != nil {
+		problems = append(problems, err.Error())
 	}
 	if err := poll(ctx, func() error { return s.askAgent(ctx) }); err != nil {
 		problems = append(problems, "the agent does not answer the panel, which can therefore change nothing; look at \"journalctl -u simple-panel-agent\": "+err.Error())

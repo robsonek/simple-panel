@@ -44,7 +44,6 @@ var setupRules = []string{
 	"allow 80/tcp comment 'simple-panel: websites'",
 	"allow 443/tcp comment 'simple-panel: websites'",
 	"allow 443/udp comment 'simple-panel: websites'",
-	"allow 8443/tcp comment 'simple-panel: panel'",
 }
 
 // newFirewallPorts is what sshd -T prints about the ports of a new server.
@@ -216,7 +215,7 @@ func TestFirewallHasExactlyTheRulesOfThePanel(t *testing.T) {
 func TestFirewallRefusesManagedPorts(t *testing.T) {
 	s := newFirewall(t)
 	s.sshPorts = "listenaddress 0.0.0.0:2222\nlistenaddress 0.0.0.0:2223\n"
-	for _, port := range []string{"80", "443", "8443", "2222", "2223"} {
+	for _, port := range []string{"80", "443", "2222", "2223"} {
 		refused := []api.FirewallRule{rule(t, port, "tcp", "", ""), rule(t, port, "tcp", "192.0.2.0/24", "")}
 		if port == "443" {
 			refused = append(refused, rule(t, port, "udp", "", ""))
@@ -631,7 +630,7 @@ func TestFirewallStatusWithHalvesOfRules(t *testing.T) {
 	s.rules = append(s.rules, "deny 443/udp")
 	s.halves = map[string]string{"ufw allow 22/tcp": "4", "ufw allow 80/tcp": "6", "ufw allow 443/udp": "4", "ufw deny 443/udp": "6"}
 	status := s.present()
-	want := map[string]string{"22/tcp": "IPv4", "80/tcp": "IPv6", "443/tcp": "", "443/udp": "IPv4", "8443/tcp": ""}
+	want := map[string]string{"22/tcp": "IPv4", "80/tcp": "IPv6", "443/tcp": "", "443/udp": "IPv4"}
 	for _, f := range status.Fixed {
 		port := f.Port + "/" + f.Proto
 		if f.Only != want[port] || f.Open != (want[port] == "") {
@@ -935,7 +934,7 @@ func TestFirewallStatus(t *testing.T) {
 			fixed = append(fixed, f.Port+"/"+f.Proto)
 		}
 	}
-	if !slices.Equal(fixed, []string{"22/tcp", "80/tcp", "443/tcp", "443/udp", "8443/tcp"}) || len(got.Fixed) != 5 {
+	if !slices.Equal(fixed, []string{"22/tcp", "80/tcp", "443/tcp", "443/udp"}) || len(got.Fixed) != 4 {
 		t.Errorf("fixed %+v", got.Fixed)
 	}
 	if len(got.Rules) != 5 || !got.Rules[0].Own || !got.Rules[0].Rule.Same(rule(t, "3000", "tcp", "", "")) || !got.Rules[1].Own || got.Rules[1].Rule.From.String() != "192.0.2.0/24" ||
@@ -957,7 +956,7 @@ func TestFirewallStatus(t *testing.T) {
 
 	// What was changed by hand is told as it is.
 	s.active = false
-	s.rules = []string{"allow 80", "limit log 22/tcp", "allow from 192.0.2.0/24 to any port 8443 proto tcp"}
+	s.rules = []string{"allow 80", "limit log 22/tcp", "allow from 192.0.2.0/24 to any port 443 proto tcp"}
 	got = state()
 	if got.Active || got.Incoming != "" {
 		t.Errorf("%+v", got)
@@ -972,9 +971,9 @@ func TestFirewallStatus(t *testing.T) {
 // The page says about the ports of the server what the setup would say, and nothing that the
 // panel starts opens more than the owner wants.
 func TestLimitedPortsOfTheServer(t *testing.T) {
-	const web, panel = "allow from 192.0.2.0/24 to any port 443 proto tcp", "allow in on tailscale0 to any port 8443 proto tcp"
+	const web = "allow from 192.0.2.0/24 to any port 443 proto tcp"
 	s := newFirewall(t)
-	s.rules = []string{setupRules[0], setupRules[1], web, panel}
+	s.rules = []string{setupRules[0], setupRules[1], web}
 	fixed := map[string]api.FixedPort{}
 	look := func() {
 		t.Helper()
@@ -984,9 +983,8 @@ func TestLimitedPortsOfTheServer(t *testing.T) {
 	}
 	look()
 	for port, want := range map[string]string{
-		"443/tcp":  "Only some addresses can reach the websites at port 443, because of your firewall rules: \"ufw " + web + "\"",
-		"443/udp":  "Only some addresses can reach the websites at port 443, because of your firewall rules: \"ufw " + web + "\"",
-		"8443/tcp": "The firewall opens port 8443 only under conditions, because of your firewall rules: \"ufw " + panel + "\"",
+		"443/tcp": "Only some addresses can reach the websites and the panel at port 443, because of your firewall rules: \"ufw " + web + "\"",
+		"443/udp": "Only some addresses can reach the websites at port 443, because of your firewall rules: \"ufw " + web + "\"",
 	} {
 		if f := fixed[port]; f.Open || f.Limited != want {
 			t.Errorf("%s: %+v", port, f)
@@ -1000,8 +998,8 @@ func TestLimitedPortsOfTheServer(t *testing.T) {
 		t.Errorf("a rule for everybody: %v, rules %q", err, s.rules)
 	}
 
-	// SSH for some, a rule that closes the websites, and one that may do that for the panel.
-	s.rules = append([]string{"allow from 192.0.2.0/24 to any port 22 proto tcp", "deny 80", "deny in on eth0 to any port 8443"}, setupRules[1:]...)
+	// SSH for some, a rule that closes the websites, and one that may do that for the panel and them.
+	s.rules = append([]string{"allow from 192.0.2.0/24 to any port 22 proto tcp", "deny 80", "deny in on eth0 to any port 443"}, setupRules[1:]...)
 	look()
 	if f := fixed["22/tcp"]; f.Open || !strings.Contains(f.Limited, "can reach SSH at port 22") {
 		t.Errorf("%+v", f)
@@ -1009,13 +1007,13 @@ func TestLimitedPortsOfTheServer(t *testing.T) {
 	if f := fixed["80/tcp"]; f.Open || f.Closed != "ufw deny 80" || f.Limited != "" {
 		t.Errorf("%+v", f)
 	}
-	if f := fixed["8443/tcp"]; !f.Open || f.Unclear != "ufw deny in on eth0 to any port 8443" {
+	if f := fixed["443/tcp"]; !f.Open || f.Unclear != "ufw deny in on eth0 to any port 443" {
 		t.Errorf("%+v", f)
 	}
 	// Whom a rule names is kept out, and the others are not.
 	s.rules = append([]string{"deny from 192.0.2.9"}, setupRules...)
 	look()
-	if f := fixed["8443/tcp"]; !f.Open || f.Unclear != "" {
+	if f := fixed["443/tcp"]; !f.Open || f.Unclear != "" {
 		t.Errorf("%+v", f)
 	}
 }
@@ -1196,7 +1194,7 @@ func TestARepeatedClosingLeavesThePortsOfTheServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := strings.Join(s.rules, "\n")
-	for _, port := range []string{"3000/tcp", "22/tcp", "443/tcp", "8443/tcp"} {
+	for _, port := range []string{"3000/tcp", "22/tcp", "443/tcp"} {
 		if !strings.Contains(all, "allow "+port) {
 			t.Errorf("port %s is closed:\n%s", port, all)
 		}

@@ -9,9 +9,8 @@ Zapora wpuszcza tylko to, czego potrzebuje serwer. Dla witryn nie musisz niczego
 | Port | Do czego |
 |---|---|
 | 22/tcp albo ten, który został ustawiony dla SSH | SSH i SFTP |
-| 80/tcp i 443/tcp | witryny |
+| 80/tcp i 443/tcp | witryny, a na 443 także panel |
 | 443/udp | witryny przez HTTP/3 |
-| 8443/tcp | panel |
 
 Są w części **Porty serwera** i panel nie może ich zamknąć. Jeśli któryś z nich nie jest **Otwarty**, wiersz pod nim mówi dlaczego i co z tym zrobić.
 
@@ -37,7 +36,7 @@ Jeśli masz dostęp do serwera tylko przez port otwarty przez Ciebie, na przykł
 - **Nic na nim nie nasłuchuje.** Strona **Zapora** mówi to przy tym porcie. Najpierw uruchom program. Musi nasłuchiwać na adresie serwera, a nie tylko na `127.0.0.1`.
 - **Twój dostawca też ma zaporę.** Otwórz port także w niej.
 - **Zamyka go inna reguła.** Strona ją wymienia.
-- **Twój adres jest zablokowany.** Po błędnych hasłach z Twojego adresu przez godzinę nie można połączyć się z panelem albo ani z panelem, ani przez SSH. Zobacz [Utracony dostęp](access.md#lost-access).
+- **Twój adres jest zablokowany.** Po błędnych hasłach do SSH z Twojego adresu przez godzinę nie można połączyć się przez SSH. Zobacz [Utracony dostęp](access.md#lost-access).
 
 Jeśli strona mówi, że serwer nie ma wszystkich Twoich portów albo że ostatnia zmiana się nie udała, wybierz **Zastosuj ponownie reguły**. Najpierw zobaczysz, co to otwiera i zamyka.
 
