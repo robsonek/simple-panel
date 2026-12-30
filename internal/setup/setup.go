@@ -118,6 +118,7 @@ type Setup struct {
 	addresses   func(ctx context.Context, name string) ([]netip.Addr, error)
 	greeting    func(ctx context.Context, address string) (string, error)
 	changedAt   func(path string) (time.Time, error) // sshd.Changed, whose time tests cannot set
+	room        func(path string) (free uint64, err error)
 	getenv      func(string) string
 	self        int // the PID of this process
 	backupsOn   func(context.Context, sysrun.Runner, rpc.Progress) (agent.LocalBackups, error)
@@ -151,6 +152,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		},
 		greeting:  sshd.Greeting,
 		changedAt: sshd.Changed,
+		room:      agent.SpaceLeft,
 		getenv:    os.Getenv,
 		self:      os.Getpid(),
 		backupsOn: func(ctx context.Context, r sysrun.Runner, p rpc.Progress) (agent.LocalBackups, error) {
@@ -162,6 +164,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 	s.steps = []step{
 		{"Adding the package repositories of PHP, nginx and MariaDB", s.repositories},
 		{"Installing the firewall, fail2ban and other tools", s.tools},
+		{"Setting the clock, and making swap", s.machine},
 		{"Closing all ports except those of SSH and the websites", s.firewall},
 		{"Preparing the administrator account", s.admin},
 		{"Letting SSH sessions tell how they were opened", s.sshSessions},

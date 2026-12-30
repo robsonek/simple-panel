@@ -67,7 +67,10 @@ func fromAddress(t *testing.T, address, user, password, statements string, optio
 // mariadbAsSetup writes the file of MariaDB as the setup does, for what the record says now.
 func mariadbAsSetup(t *testing.T) {
 	t.Helper()
-	data := agent.MariaDBConfig("/")
+	data, err := agent.MariaDBConfig("/")
+	if err != nil {
+		t.Fatal(err)
+	}
 	record := func() {
 		t.Helper()
 		if err := agent.RecordWritten("/", func(uid, gid int) (int, int) { return uid, gid }, agent.MariaDBConf, data); err != nil {

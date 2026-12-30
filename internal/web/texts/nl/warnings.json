@@ -56,6 +56,7 @@
   "reboot": "De server moet worden herstart",
   "reboot_text": "Geïnstalleerde updates werken pas daarna.",
   "reboot_for": "Deze updates zijn geïnstalleerd, maar werken pas daarna: {names}.",
+  "clock": "De klok van deze server wordt niet gesynchroniseerd",
   "clock_text": "Zodra de klok verkeerd loopt, kan niemand meer inloggen op dit paneel. Voer deze opdracht uit op de server om een programma de klok gelijk te laten zetten:",
   "network_missing": "De regels voor wat websites in het netwerk bereiken, ontbreken of zijn verouderd",
   "network_missing_text": "Websites met een open netwerk werken gewoon. Het paneel probeert het om de paar minuten opnieuw. Voer deze opdracht uit op de server om meer te zien:",

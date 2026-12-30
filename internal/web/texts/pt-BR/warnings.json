@@ -61,6 +61,7 @@
   "reboot": "O servidor precisa ser reiniciado",
   "reboot_text": "As atualizações instaladas só têm efeito depois disso.",
   "reboot_for": "Estas atualizações estão instaladas, mas só têm efeito depois disso: {names}.",
+  "clock": "O relógio deste servidor não está sincronizado",
   "clock_text": "Quando ele fica errado, ninguém mais consegue entrar neste painel. Para que um programa o acerte, execute no servidor:",
 
   "network_missing": "As regras do que os sites acessam na rede estão ausentes ou desatualizadas",

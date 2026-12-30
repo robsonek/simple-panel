@@ -11,7 +11,7 @@ New on web1.example.com:
 * The clock of this server is not synchronized
   Nothing sets it. Run on the server:
 
-      sudo simple-panel server clock
+      sudo simple-panel setup
 
 Not a problem any more on web1.example.com:
 

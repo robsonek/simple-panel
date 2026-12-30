@@ -482,6 +482,7 @@ var writtenAgain = []struct {
 	{"/etc/simple-panel/nginx/", texts.Of("server.ask_write_nginx")},
 	{"/etc/sysctl.d/", texts.Of("server.ask_write_sysctl")},
 	{"simple-panel-network.service", texts.Of("server.ask_write_network")},
+	{"/swapfile.swap", texts.Of("server.ask_write_network")},
 	{"/nftables.service.d/", texts.Of("server.ask_write_nftables")},
 	{"/etc/modprobe.d/", texts.Of("server.ask_write_modules")},
 }

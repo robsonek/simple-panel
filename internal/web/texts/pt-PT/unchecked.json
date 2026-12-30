@@ -37,11 +37,6 @@
   "settings": "as definições do servidor",
   "clock": "se o relógio está certo",
   "clock_soon": "O servidor acabou de arrancar, e são precisos alguns minutos até o relógio estar acertado.",
-  "swap": "a swap",
-  "free": "quanto espaço livre tem o disco com /",
-  "memory": "quanta memória tem o servidor",
-  "mariadb_memory": "a memória do MariaDB",
-  "redis_memory": "se o Redis recebe a memória necessária para gravar os seus dados",
   "people": "se a conta de alguma pessoa tem um número destinado a sites",
 
   "sites": "os sites",

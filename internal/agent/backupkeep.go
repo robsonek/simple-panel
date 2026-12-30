@@ -246,7 +246,7 @@ func (a *Agent) checkClock(ctx context.Context, r *repository, snaps []snapshot,
 	if certain, err := a.clockCertain(ctx); err != nil {
 		return err
 	} else if !certain {
-		return &notExpiring{fmt.Sprintf("the clock of this server is not synchronized with the internet, so its time (%s) may be wrong. Until that is solved, no old backup is deleted by itself. This solves it: sudo simple-panel server clock", backupTime(a.now()))}
+		return &notExpiring{fmt.Sprintf("the clock of this server is not synchronized with the internet, so its time (%s) may be wrong. Until that is solved, no old backup is deleted by itself. To have a program set it, run: sudo simple-panel setup", backupTime(a.now()))}
 	}
 	keep, err := a.retention()
 	if err != nil {
