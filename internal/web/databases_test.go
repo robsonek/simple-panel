@@ -1105,7 +1105,7 @@ func TestTheValuesForADatabaseProgram(t *testing.T) {
 	if strings.Count(page.body, `id="name-shop"`) != 1 || strings.Count(page.body, `data-copy="user-blog"`) != 1 {
 		t.Error("the buttons do not tell the databases apart")
 	}
-	wantText(t, "rows", page, "A database program TablePlus, DBeaver, HeidiSQL, MySQL Workbench Show", "Key The file on your computer, without .pub",
+	wantText(t, "rows", page, "A database program TablePlus, DBeaver, HeidiSQL, MySQL Workbench Show", "Key Your private key: the file without .pub",
 		"Another program Through a command that keeps running Show", "Export or import As a file, on the server Show")
 
 	for name, change := range map[string]func(*api.Database){
@@ -1119,10 +1119,33 @@ func TestTheValuesForADatabaseProgram(t *testing.T) {
 		}
 	}
 	p.change(func(db *api.Database) { db.Missing, db.Unfinished = false, false })
+	const noneUsable = "No database of this site can be used right now. The list above says why."
+	if text := p.get(path).text(); strings.Contains(text, noneUsable) {
+		t.Error("no database can be used, although two can")
+	}
 	p.confirm(p.post(path+"/delete", "version", p.version(), "database", "shop id-shop", "confirm_name", "shop"))
 	page = p.get(path)
 	if got := of(page); !slices.Equal(got, []string{"blog", "blog_u"}) {
 		t.Errorf("being deleted: %q", got)
+	}
+	p.confirm(p.post(path+"/delete", "version", p.version(), "database", "blog id-blog", "confirm_name", "blog"))
+	page = p.get(path)
+	if got := of(page); len(got) != 0 || strings.Contains(page.text(), "This site has no database") {
+		t.Errorf("both are being deleted: %q", got)
+	}
+	wantText(t, "both are being deleted", page, noneUsable)
+
+	// Without JavaScript, a button would do nothing.
+	buttons := 0
+	for n := range page.nodes() {
+		if has(n, "data-copy") {
+			if buttons++; !has(n, "hidden") || !has(n, "data-js") {
+				t.Errorf("without JavaScript, a button is there that copies %s", attr(n, "data-copy"))
+			}
+		}
+	}
+	if buttons != 6 {
+		t.Errorf("%d buttons", buttons)
 	}
 
 	// Nobody says that there is no database if the server has not answered.

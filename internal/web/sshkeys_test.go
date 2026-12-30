@@ -167,15 +167,16 @@ func TestDatabasesTabTellsHowToGetIn(t *testing.T) {
 	site, path := p.open("a.example")
 	const (
 		noKey   = "This site has no SSH key yet."
-		withKey = "With a key from the tab SSH ."
-		unknown = "It is not known right now whether SSH lets anybody in to this site."
-		problem = "SSH of this site has a problem. The tab SSH says which."
+		withKey = "Sign in with one of the keys on the tab SSH ."
+		unknown = "It is not known right now whether anybody can log in to this site through SSH."
+		problem = "There is a problem with SSH for this site. The tab SSH says what it is."
+		bench   = "MySQL Workbench takes the port after the server: server:port ."
 		noPort  = "It is not known at which port SSH can be reached now. If that is not 22, enter the right one."
 	)
 	says := func(name string, want ...string) {
 		t.Helper()
 		page := p.get(sitePath(site) + "/databases")
-		for _, sentence := range []string{noKey, withKey, unknown, problem, noPort} {
+		for _, sentence := range []string{noKey, withKey, unknown, problem, noPort, bench} {
 			if got := strings.Contains(page.text(), sentence); got != slices.Contains(want, sentence) {
 				t.Errorf("%s: %q is there: %t", name, sentence, got)
 			}
@@ -183,7 +184,7 @@ func TestDatabasesTabTellsHowToGetIn(t *testing.T) {
 		if !slices.Contains(want, unknown) && !belowHeader(t, page).hasLink(path) {
 			t.Errorf("%s: no way to the tab SSH", name)
 		}
-		wantText(t, name, page, "ssh -N -L 3307:127.0.0.1:3306 "+site.Spec.User.String()+"@example.com")
+		wantText(t, name, page, "-N -L 3307:127.0.0.1:3306 "+site.Spec.User.String()+"@example.com")
 	}
 	says("without a key", noKey)
 	p.onServer(func() { p.keysErr = rpc.Failed("no", nil) })
@@ -204,7 +205,9 @@ func TestDatabasesTabTellsHowToGetIn(t *testing.T) {
 		p.keysState.Keys = []api.PresentKey{{ID: printOla, Name: "Ola"}}
 		p.ssh.OtherPort = true
 	})
-	says("it may be at another port", withKey, noPort)
+	says("it may be at another port", withKey, noPort, bench)
+	p.onServer(func() { p.ssh.OtherPort, p.port = false, 2222 })
+	says("at another port", withKey, bench)
 }
 
 func TestAddAnSSHKey(t *testing.T) {

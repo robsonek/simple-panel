@@ -141,8 +141,9 @@
             {{template "value" (args "label" (text "sites_databases.user") "id" "user" "of" .Name "value" .User)}}
             {{end -}}
           </dl>
-          {{if not (or $tab.Rows $tab.Unlisted)}}<p>{{text "sites_databases.none"}}</p>{{end}}
-          <p class="quiet mb-0">{{text "sites_databases.where"}}</p>
+          {{if $tab.Rows}}{{if not $tab.Usable}}<p>{{text "sites_databases.none_usable"}}</p>{{end}}
+          {{- else if not $tab.Unlisted}}<p>{{text "sites_databases.none"}}</p>{{end}}
+          <p class="quiet mb-0">{{text "sites_databases.where"}}{{if $tab.Target.OtherPort}} {{text "sites_databases.workbench_port"}}{{end}}</p>
         </details>
       </li>
       <li>
