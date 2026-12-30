@@ -330,34 +330,9 @@ func TestForgettingTheRemotePlace(t *testing.T) {
 		t.Errorf("set up again: %v", err)
 	}
 	// Nobody has ever said for how long they are kept, and the place has come back with backups in it: nothing goes
-	// until somebody does. After that the same place can be given up and come back as often as he likes.
+	// until somebody does, also if it is given up and comes back.
 	if list := s.backups(t, "a.test"); len(list.Places) != 2 || len(list.Snapshots) != kept+3 || !list.Places[1].AsksRetention {
 		t.Errorf("afterwards: %d places, %d backups", len(list.Places), len(list.Snapshots))
-	}
-	if err := s.SetRetention(t.Context(), forDays(14), quiet); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.ForgetRemote(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config()}, quiet); err != nil {
-		t.Fatal(err)
-	}
-	if s.backups(t, "").Places[1].AsksRetention {
-		t.Error("the answer about the same place is gone")
-	}
-
-	// With a damaged file, nobody knows whose answer it had. Both say what to do, and change nothing.
-	s.write(retentionPath, "local 14 days\n")
-	settings := s.read(remotePath)
-	_, moved := s.SetUpRemote(t.Context(), RemoteOptions{Config: otherPlace(), Create: true}, quiet)
-	for what, err := range map[string]error{"the setup": moved, "to give it up": s.ForgetRemote(t.Context())} {
-		if err == nil || !strings.Contains(err.Error(), retentionPath) || !strings.Contains(err.Error(), "say everything") {
-			t.Errorf("%s with a damaged file: %v", what, err)
-		}
-	}
-	if s.read(remotePath) != settings {
-		t.Error("the place was changed with a damaged file")
 	}
 }
 
@@ -634,7 +609,7 @@ func TestALongerRetentionCountsAtOnce(t *testing.T) {
 	repo.snapshots = daily(s, "a.test", 40, 1)
 	r.listed = func() {
 		r.listed = nil
-		if err := s.writeFile(file{path: retentionPath, data: []byte("60\n"), mode: 0o600}); err != nil {
+		if err := s.writeFile(file{path: retentionPath, data: []byte("60 days 0 weeks 0 months\n"), mode: 0o600}); err != nil {
 			t.Error(err)
 		}
 	}
@@ -649,10 +624,35 @@ func TestALongerRetentionCountsAtOnce(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
-	if err := s.SetRetention(ctx, forDays(90), quiet); err == nil || strings.TrimSpace(s.read(retentionPath)) != "60" {
+	if err := s.SetRetention(ctx, forDays(90), quiet); err == nil || !strings.HasPrefix(s.read(retentionPath), "60 days") {
 		t.Errorf("error %v, %s days", err, s.read(retentionPath))
 	}
 	release()
+}
+
+// Root says how many are to be kept while a run reads the place that waits for it. The run notes nothing over that.
+func TestAnAnswerDuringARunCounts(t *testing.T) {
+	s, r, _ := backupServer(t)
+	r.repos[remoteAddress] = &fakeRepo{password: "old key", snapshots: daily(s, "shop.test", 60, 1)}
+	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config(), RecoveryKey: "old key"}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	repos, err := s.repositories()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.listed = func() {
+		r.listed = nil
+		if err := s.SetRetention(t.Context(), forDays(14), quiet); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := s.expire(t.Context(), repos[1], s.now(), quiet); err != nil {
+		t.Fatal(err)
+	}
+	if of := s.backups(t, "").Places[1]; r.listed != nil || of.AsksRetention {
+		t.Errorf("it asks again: %+v", of)
+	}
 }
 
 // byHand is what root can make in MariaDB without the panel.

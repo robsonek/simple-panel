@@ -82,7 +82,6 @@
   "no_last_backup": "Ainda não há cópias de segurança neste servidor, e sem uma última o painel não elimina um site. Para as configurar, execute no servidor: `sudo simple-panel setup`",
   "last_backup": "Primeiro é feita uma última cópia de segurança. Se ela falhar, nada é eliminado. O que o site escrever depois de essa cópia ter começado, até o site ser parado, pode não estar nela.",
   "last_kept_not_known": "Neste momento não se sabe durante quanto tempo essa cópia fica guardada.",
-  "last_kept_unsaid": "A cópia fica guardada durante um tempo que não se conhece.",
   "last_kept": {"one": "A cópia fica guardada durante {n} dia.", "many": "A cópia fica guardada durante {n} de dias.", "other": "A cópia fica guardada durante {n} dias."},
   "last_kept_at_least": {"one": "A cópia fica guardada durante, pelo menos, {n} dia.", "many": "A cópia fica guardada durante, pelo menos, {n} de dias.", "other": "A cópia fica guardada durante, pelo menos, {n} dias."},
   "earlier_go": "Quando esse tempo acabar, ela é eliminada juntamente com todas as cópias anteriores do site {site}, também as de um servidor que se perdeu.",
