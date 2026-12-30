@@ -327,7 +327,7 @@ func TestChangeWhoReachesAPort(t *testing.T) {
 		question := p.post("/firewall/port", p.row("9100", "tcp", append(tt.fields, "note", "Office")...)...)
 		says, title := tt.says[:len(tt.says)-1], tt.says[len(tt.says)-1]
 		wantText(t, name, question, append([]string{"Change who reaches the port"}, says...)...)
-		if question.inputs().Has(codeField) != tt.code || strings.Contains(question.text(), lockout) != slices.Contains(says, lockout) || strings.Contains(question.text(), "New: ") && !tt.code {
+		if question.inputs().Has(codeField) != tt.code || strings.Contains(question.text(), lockout) != slices.Contains(says, lockout) || strings.Contains(question.text(), "New: ") && !tt.code || name == "everybody" && strings.Contains(question.text(), "No longer: ") {
 			t.Errorf("%s: %s", name, question.text())
 			continue
 		}
