@@ -150,20 +150,14 @@ type BackupPlace struct {
 	// Since is when this server began to use the place, or zero if that was not recorded.
 	Since   time.Time `json:",omitzero"`
 	LastRun time.Time // of everything
-	// LastBegan is when that run had begun, or zero if that was not recorded. A site whose last backup is older was left out,
-	// because something else was at work with it.
-	LastBegan time.Time `json:",omitzero"`
-	// CutOff is when a later run had begun that has not come to its end, for example because the server was restarted. It is
-	// zero while one goes on.
-	CutOff time.Time `json:",omitzero"`
-	// CutOffUnknown: nobody can tell whether such a run goes on.
-	CutOffUnknown bool      `json:",omitempty"`
-	LastSuccess   time.Time // the last run in which everything was saved
-	Error         string    // why the last run was no success
-	Checked       time.Time
-	CheckError    string // what the last check found
-	ExpiryError   string // why no old backup was deleted in the last run
-	KeepsAll      bool   // this server never deletes anything there
+	// NotKnown: nobody can tell whether a later run goes on or was cut off.
+	NotKnown    bool      `json:",omitempty"`
+	LastSuccess time.Time // the last run in which everything was saved
+	Error       string    // why the last run was no success, or that a later one was cut off
+	Checked     time.Time
+	CheckError  string // what the last check found
+	ExpiryError string // why no old backup was deleted in the last run
+	KeepsAll    bool   // this server never deletes anything there
 	// Keep says which backups stay there. It means nothing if KeepsAll or AsksRetention is set.
 	Keep BackupKeep
 	// AsksRetention: nothing expires there until root says for how long to keep backups.
@@ -231,13 +225,8 @@ type BackupSite struct {
 	Domain      ident.Domain
 	LastSuccess time.Time
 	Error       string // of the last one
-	Note        string // what the last one had to leave out
-	// LastSaved is LastSuccess, or later if a backup has everything but databases that MariaDB has lost. Lacks has these
-	// if the last one was like that.
+	// LastSaved is LastSuccess, or later if a backup has everything that could be saved, and Error says what it lacks.
 	LastSaved time.Time `json:",omitzero"`
-	Lacks     []string  `json:",omitempty"`
-	// OfRun: a run of everything has come to the site and has ended. Before that, nobody could expect a backup.
-	OfRun bool `json:",omitempty"`
 	// Newest is the newest snapshot of the site in the place, or nil. Only BackupPlace.Sites has it.
 	Newest *BackupSnapshot `json:",omitempty"`
 }

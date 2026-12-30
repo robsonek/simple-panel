@@ -9,11 +9,6 @@
 
   "firewall_differs": "Güvenlik duvarı paneldeki gibi değil",
   "firewall_differs_text": "Kurallarının son değişikliği başarısız oldu ya da kesintiye uğradı veya portlarınızın bir kısmı sunucuda yok.",
-  "backups_odd": "Yedeklerde olağan dışı bir durum var",
-  "place_odd": "{place}: {words}.",
-  "site_odd": "{site}: {places}.",
-  "place_of_site": "{words} ({place})",
-  "more_sites_odd": {"one": "Yedekler sayfasında {n} site daha var.", "other": "Yedekler sayfasında {n} site daha var."},
   "ports_closed": {"one": "Bu sunucunun ihtiyaç duyduğu bir port kapalı", "other": "Bu sunucunun ihtiyaç duyduğu {n} port kapalı"},
   "ports_partly": {"one": "Bu sunucunun ihtiyaç duyduğu bir port herkese açık değil", "other": "Bu sunucunun ihtiyaç duyduğu {n} port herkese açık değil"},
   "port_closed": "{port}, {purpose}: {state}.",

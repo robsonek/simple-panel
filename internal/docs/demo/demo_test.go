@@ -263,7 +263,7 @@ func TestTwoRunsMakeTheSameFiles(t *testing.T) {
 var shown = map[string][2]string{
 	"account":           {"account.html", "All accounts of this panel"},
 	"audit":             {"server-audit.html", "Entries stay for a year at least."},
-	"backups":           {"backups.html", "Remote In order last complete backup"},
+	"backups":           {"backups.html", "Remote In order last backup"},
 	"backups_restore":   {"backups-restore-old.example.com.html", "The server does not have this site. A backup brings all of it back"},
 	"dashboard":         {"index.html", "Last jobs"},
 	"firewall":          {"firewall.html", "Ports of the server"},

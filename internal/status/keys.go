@@ -30,7 +30,6 @@ var Keys = map[string]string{
 	"backup-unscheduled":   "no backup is scheduled",
 	"backup-old":           "the last backup in a place is too old, or there never was one",
 	"backup-failed":        "the last backup in a place, or of single sites, did not succeed",
-	"backup-lacks":         "the backups of a site lack a database that MariaDB has lost, and have everything else",
 	"backup-damaged":       "the last check of a place has found a problem",
 	"backup-not-expiring":  "no old backup is deleted in a place",
 	"backup-no-remote":     "the backups are only on this server",

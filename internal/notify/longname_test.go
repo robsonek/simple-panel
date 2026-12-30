@@ -66,7 +66,7 @@ func TestASiteWithTheLongestName(t *testing.T) {
 		case api.OpBackupList: // it leaves out a site that it does not have
 			list := api.BackupList{Ready: true, Hours: 24, Next: hours(-10)}
 			for _, place := range []string{api.BackupLocal, api.BackupRemote} {
-				at := api.BackupPlace{Name: place, LastRun: hours(8), LastSuccess: hours(8), Own: &api.PlaceItself{LastSuccess: hours(8)}}
+				at := api.BackupPlace{Name: place, Address: "/x", Checked: hours(8), LastRun: hours(8), LastSuccess: hours(8), Own: &api.PlaceItself{LastSuccess: hours(8)}}
 				if there {
 					one := api.BackupSite{Domain: domain, LastSuccess: hours(32)}
 					if fails {

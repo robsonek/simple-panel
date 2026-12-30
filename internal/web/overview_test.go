@@ -174,7 +174,7 @@ func troublesOfTabs() map[string]func(p *calmSite) {
 		"backups, no timer":     func(p *calmSite) { p.backups.Next = time.Time{} },
 		"backups, next unknown": func(p *calmSite) { p.backups.NextUnknown = true },
 		"backups, damaged":      place(func(_ *calmSite, place *api.BackupPlace) { place.CheckError = "x" }),
-		"backups, cut off":      place(func(p *calmSite, place *api.BackupPlace) { place.CutOff = p.time.Add(-time.Hour) }),
+		"backups, not known":    place(func(_ *calmSite, place *api.BackupPlace) { place.NotKnown = true }),
 		"backups, failed":       func(p *calmSite) { p.place.Error = "x" },
 		"backups, old":          func(p *calmSite) { p.place.LastSuccess = p.time.Add(-100 * time.Hour) },
 		"backups, whole place":  place(func(_ *calmSite, place *api.BackupPlace) { place.Own = &api.PlaceItself{Error: "x", Whole: true} }),
@@ -602,10 +602,6 @@ func TestTheRowsOfTheOverviewSayWhy(t *testing.T) {
 		}, "Backups", []string{"Failed The last restore began on 23 Dec 2026,", "the disk is <full>."}},
 		"a restore that was cut off": {func(p *calmSite) { p.backups.LastRestore = &api.BackupRestored{Began: p.time} }, "Backups", []string{"Cut off The last restore began on"}},
 		"a backup that runs":         {func(p *calmSite) { p.backups.Running = true }, "Backups", []string{"A backup or a restore is running."}},
-		"another site in the place": {func(p *calmSite) {
-			p.backups.Places[0].Own = &api.PlaceItself{LastSuccess: p.time.Add(-time.Hour), Error: "x of another site"}
-		}, "Backups",
-			[]string{"The last backup of everything had another problem there: "}},
 	} {
 		p := newCalmSite(t)
 		tt.change(p)

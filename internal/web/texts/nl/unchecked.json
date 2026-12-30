@@ -8,7 +8,6 @@
   "on_disks": "wat er op de schijven staat",
   "usage": "hoeveel schijfruimte de websites innemen",
   "load_and_memory": "de belasting, het geheugen, en of de server moet worden herstart",
-  "since_when": "sinds wanneer de server draait",
   "services": "de services",
   "service": "hoe {service} draait",
   "service_strange": "De agent geeft een antwoord dat het paneel niet kent.",

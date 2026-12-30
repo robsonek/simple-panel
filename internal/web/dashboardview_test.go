@@ -93,12 +93,6 @@ func TestTheDashboardIsNeverCalmerThanAPage(t *testing.T) {
 			}
 		}
 	}
-	n := 0
-	eachBackupState(t, func(state backupState, p *serverPanel) {
-		if n++; n%7 == 0 { // there are hundreds
-			compare(fmt.Sprint(state), p.panel, "/backups")
-		}
-	})
 	firewall := func(name string, bad func(*firewallPanel)) {
 		p := firewallOfAServer(t)
 		if is, what := howBadOn(p.get("/")); is > 0 {
@@ -121,25 +115,16 @@ func TestTheDashboardIsNeverCalmerThanAPage(t *testing.T) {
 	}
 }
 
-// What is only on the page Firewall or Backups is on the dashboard, but not in the report: nobody has to be woken up for it.
+// What is only on the page Firewall is on the dashboard, but not in the report: nobody has to be woken up for it.
 func TestTheNotesOfTheDashboard(t *testing.T) {
 	p := calmBackups(t)
 	wantText(t, "all is well", p.get("/"), "Everything that the panel checks is in order.", "Firewall On")
-	p.backups.Places[1].Checked = p.time.Add(-30 * day)
-	p.backups.Places[1].CutOff = p.time.Add(-2 * time.Hour)
+	// What cannot be told about the backups is never in order.
+	p.backups.Places[1].NotKnown = true
 	home := p.get("/")
-	wantText(t, "a place", home, "Can wait Warning: Something about the backups is not as usual Remote: Cut off and Not checked. Go to the backups", "Last backup Warning: 23 Dec 2026")
-	if strings.Contains(home.text(), "is in order") || p.serverReport().ExitCode() != 0 {
-		t.Errorf("%s, %+v", home.text(), p.serverReport().Problems)
-	}
-	// If the place has failed as well, both are there, and the failure is on top.
-	p.backups.Places[1].Own.Error = "no route"
-	wantText(t, "failed", p.get("/"), "Dashboard Remote: the last backup did not succeed. No route.", "Can wait Warning: Something about the backups is not as usual Remote: Cut off and Not checked.")
-	// A site of which files are missing is one thing, and that nobody gets into it over SSH is another.
-	p = calmBackups(t)
-	p.backups.Places[1].Sites[0].Note, p.status.SSH.ShutOut = "2 files", []ident.Domain{domain("a.example")}
-	if got := shownOn(p.get("/")); !slices.Equal(got, []string{"warning Nobody can log in to a.example over SSH", "warning Something about the backups is not as usual"}) {
-		t.Errorf("%q", got)
+	wantText(t, "a place", home, "the backups. The reason is in the log of the agent.", "Last backup Warning: 23 Dec 2026")
+	if strings.Contains(home.text(), "is in order") || p.serverReport().ExitCode() != 2 {
+		t.Errorf("%s, %+v", home.text(), p.serverReport().Unknown)
 	}
 	// A new backup that is on its way needs nobody.
 	p = calmBackups(t)
@@ -150,80 +135,25 @@ func TestTheNotesOfTheDashboard(t *testing.T) {
 	if home := p.get("/"); len(shownOn(home)) > 0 || !strings.Contains(home.text(), "Nothing needs you right now.") {
 		t.Errorf("the server was off: %s", home.text())
 	}
-
-	// A site that has failed has a row that says more than "Not complete".
-	p = calmBackups(t)
-	failing := api.BackupSite{Domain: domain("a.example"), LastSuccess: p.time.Add(-8 * time.Hour), Error: "x", OfRun: true}
-	p.backups.Places[1].Sites, p.backups.Places[1].Failing = []api.BackupSite{failing}, []api.BackupSite{failing}
-	if got := shownOn(p.get("/")); !slices.Equal(got, []string{"warning The last backup of a.example did not succeed"}) {
-		t.Errorf("a site has failed: %q", got)
-	}
 	// Two things that are wrong with a place are two bars.
+	p = calmBackups(t)
 	p.backups.Places[1].Own.Error, p.backups.Places[1].CheckError = "no route", "bad pack"
 	if got := shownOn(p.get("/")); !slices.Contains(got, "danger Remote: the last backup did not succeed") || !slices.Contains(got, "danger Remote: backups may be damaged") {
 		t.Errorf("failed and damaged: %q", got)
 	}
-
-	// Each site is named with what is wrong with it, also beside another one that has failed, and none of them is green.
+	// A site of which no place has a recent backup, although none has failed, is as bad as a failure, and has its name.
 	p, sites := sitesWith(t, 3)
 	for i := range p.backups.Places {
 		at := &p.backups.Places[i]
 		at.Own = &api.PlaceItself{LastSuccess: at.LastSuccess}
 		for _, site := range sites {
-			at.Sites = append(at.Sites, api.BackupSite{Domain: site.Spec.Domain, LastSuccess: at.LastSuccess, OfRun: true})
+			at.Sites = append(at.Sites, api.BackupSite{Domain: site.Spec.Domain, LastSuccess: at.LastSuccess})
 		}
-	}
-	at := &p.backups.Places[1]
-	at.Sites[0].Note = "2 files"
-	at.Sites[1].Error, at.Failing = "x", []api.BackupSite{at.Sites[1]}
-	home = p.get("/")
-	wantText(t, "two sites", home, "Something about the backups is not as usual s00.example: Lacks files (Remote). Go to", "Sites 2 to look at 1 active")
-	if got := shownOn(home); !slices.Equal(got, []string{"warning The last backup of s01.example did not succeed", "warning Something about the backups is not as usual"}) {
-		t.Errorf("two sites: %q", got)
-	}
-	// Many are five, and how many more there are. None of them is green.
-	at.Failing = nil
-	for i := range 8 {
-		name := domain(fmt.Sprintf("x%d.example", i))
-		at.Sites = append(at.Sites, api.BackupSite{Domain: name, LastSuccess: at.LastSuccess, OfRun: true, Note: "2 files"})
-	}
-	wantText(t, "many", p.get("/"), "x2.example: Lacks files (Remote). The page Backups names 5 other sites. Go to")
-	at.Sites = at.Sites[:3]
-	// A failure that the agent only has in the list of the sites is in no warning.
-	at.Failing = nil
-	wantText(t, "in one list", p.get("/"), "s00.example: Lacks files (Remote). s01.example: Failed (Remote). Go to")
-	// Nor is one of which no place has a recent backup, although none has failed. That is as bad as a failure.
-	at.Sites[0].Note, at.Sites[1].Error, at.Failing = "", "", nil
-	for i := range p.backups.Places {
-		p.backups.Places[i].Sites[2].LastSuccess = p.time.Add(-300 * time.Hour)
+		at.Sites[2].LastSuccess = p.time.Add(-300 * time.Hour)
 	}
 	home = p.get("/")
-	if wantText(t, "an old one", home, "s02.example has no recent backup. New changes are saved nowhere.", "s02.example: Too old (On this server); Too old (Remote).", "Sites 1 with a problem 2 active"); !strings.Contains(p.get("/backups").text(), "s02.example has no recent backup") {
+	if wantText(t, "an old one", home, "s02.example has no recent backup", "Sites 1 with a problem 2 active"); !strings.Contains(p.get("/backups").text(), "s02.example has no recent backup") {
 		t.Error("the page Backups does not say it")
-	}
-
-	// Whatever else is wrong takes that away only if it says the same.
-	const unsaved = "danger s02.example has no recent backup"
-	for name, change := range map[string]func(){
-		"its certificate ends": func() { p.certs.Certificates[3].NotAfter = p.time.Add(day) },
-		"its PHP has stopped":  func() { p.services.Services[6].State = api.ServiceFailed },
-		"another one has failed": func() {
-			p.backups.Places[1].Failing = []api.BackupSite{{Domain: sites[0].Spec.Domain, LastSuccess: p.time.Add(-time.Hour), Error: "x", OfRun: true}}
-		},
-		"the place has failed": func() {
-			p.backups.Places[1].Own.Error, p.backups.Places[1].Own.Whole = "no route", true
-			p.backups.Places[1].Failing = []api.BackupSite{{Domain: sites[2].Spec.Domain, LastSuccess: p.time.Add(-300 * time.Hour), Error: "no route", OfRun: true}}
-		},
-	} {
-		was, certs, services := p.backups, slices.Clone(p.certs.Certificates), slices.Clone(p.services.Services)
-		p.backups.Places = slices.Clone(was.Places)
-		own := *was.Places[1].Own
-		p.backups.Places[1].Own = &own
-		change()
-		if got := shownOn(p.get("/")); !slices.Contains(got, unsaved) || len(got) < 3 {
-			t.Errorf("%s: %q", name, got)
-		}
-		p.backups, p.certs.Certificates, p.services.Services = was, certs, services
 	}
 	p.backups.Places[1].Sites[2].Error = "x"
 	p.backups.Places[1].Failing = []api.BackupSite{p.backups.Places[1].Sites[2]}
@@ -286,40 +216,6 @@ func TestTheNotesOfTheDashboard(t *testing.T) {
 	if wantText(t, "a port for some", home, "Firewall Warning: On, but not all is as usual", "Nothing needs you right now."); len(shownOn(home)) > 0 {
 		t.Errorf("%q", shownOn(home))
 	}
-}
-
-// Whatever is wrong with a place or a site comes with everything else that is: nothing hides another thing.
-func TestTheDashboardSaysEverythingAboutAPlace(t *testing.T) {
-	eachPair(t, func(p *serverPanel, a, b placeTrouble) {
-		at := &p.backups.Places[1]
-		at.Failing = slices.DeleteFunc(slices.Clone(at.Sites), func(one api.BackupSite) bool { return one.Error == "" }) // as the agent does
-		text := strings.ToLower(p.get("/").text())
-		for _, one := range []placeTrouble{a, b} {
-			// These are said in other words, or are nothing on the page Backups either.
-			want := map[string]string{
-				"failed": "access denied", "nothing saved": "no route", "old": "remote: no recent backup", "none has ended": "remote: no complete backup", "damaged": "remote: backups may be damaged",
-				"nothing expires": "no old one is deleted", "nothing recorded about the site": "", "the site has failed": "the last backup of a.example did not succeed", "the site lacks a database": "the backups of a.example lack a database",
-				"the site is old": "too old", "the site was left out": "left out", "the site has a time to come": "time not certain", "the site lacks files": "lacks files",
-			}
-			words, other := want[one.name]
-			if !other {
-				words = strings.ToLower(one.word)
-			}
-			if a.name == "nothing saved" || b.name == "nothing saved" { // then every site has failed there, which the place says
-				words = strings.NewReplacer("the last backup of a.example did not succeed", "no route", "the backups of a.example lack a database", "no route").Replace(words)
-			}
-			if !strings.Contains(text, words) {
-				t.Errorf("%s, and %s: no %q: %s", a.name, b.name, words, text)
-			}
-		}
-		if strings.Contains(text, "in order") || strings.Contains(text, "nothing needs you") {
-			t.Errorf("%s, and %s: %s", a.name, b.name, text)
-		}
-		if about := a.about + b.about; (strings.Contains(about, "site") || strings.Contains(about, "note") || strings.Contains(about, "began")) && strings.Contains(text, "sites 1 active") &&
-			a.name != "nothing recorded about the site" && b.name != "nothing recorded about the site" {
-			t.Errorf("%s, and %s: the site is well: %s", a.name, b.name, text)
-		}
-	})
 }
 
 // sitesWith returns a panel with so many sites with PHP, of which nothing is wrong.
@@ -401,7 +297,7 @@ func TestTheSameTroubleOfManySitesIsSaidOnce(t *testing.T) {
 // Each kind of trouble that several sites can have has words for that.
 func TestWordsForTheSameTroubleOfMany(t *testing.T) {
 	// The reports about single sites have these alone, and one warning is about all sites with the others.
-	alone := []string{"", "site-differs", "site-attention", "cron-failed", "cron-stopped", "ssh-sites", "backup-old", "backup-failed", "backup-lacks"}
+	alone := []string{"", "site-differs", "site-attention", "cron-failed", "cron-stopped", "ssh-sites", "backup-failed"}
 	for key := range causes() {
 		h := &health{Warnings: []warning{{Key: key, Site: "a.example"}, {Key: key, Site: "b.example"}, {Key: key, Site: "b.example", Kind: "danger"}, {Key: key}}}
 		if many := h.alike(h.Warnings[0]); (len(many) == 2) == slices.Contains(alone, key) {
@@ -535,12 +431,8 @@ func TestTheSitesAtAGlance(t *testing.T) {
 		}, "Sites 2 to look at 1 active Show"},
 		"no backup of one": {func(p *serverPanel, sites []store.Site) {
 			p.backups.Places[1].Own = &api.PlaceItself{LastSuccess: p.time.Add(-time.Hour)}
-			p.backups.Places[1].Failing = []api.BackupSite{{Domain: sites[0].Spec.Domain, Error: "x", OfRun: true}}
+			p.backups.Places[1].Failing = []api.BackupSite{{Domain: sites[0].Spec.Domain, Error: "x"}}
 		}, "Sites 1 with a problem 2 active Show"},
-		"a lost database": {func(p *serverPanel, sites []store.Site) {
-			p.backups.Places[1].Own = &api.PlaceItself{LastSuccess: p.time.Add(-time.Hour)}
-			p.backups.Places[1].Failing = []api.BackupSite{{Domain: sites[0].Spec.Domain, Error: "x", Lacks: []string{"shop"}, LastSaved: p.time.Add(-time.Hour), OfRun: true}}
-		}, "Sites 1 to look at 2 active Show"},
 		"no answer about backups":  {func(p *serverPanel, _ []store.Site) { p.silent[api.OpBackupList] = true }, "Sites 3 not checked Show"},
 		"nobody knows who gets in": {func(p *serverPanel, _ []store.Site) { p.status.SSH.ShutOutUnknown = true }, "Sites 3 not checked Show"},
 		"closed ones": {func(p *serverPanel, sites []store.Site) {
