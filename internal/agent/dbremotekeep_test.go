@@ -301,6 +301,23 @@ func (m *outsideMaria) belongs(r remoteModel) bool {
 	})
 }
 
+// wouldComeIn reports whether somebody who is locked out would come in if the accounts for next were there in place of those for was:
+// MariaDB takes the account for 192.0.96.0/20 before a locked one for 192.0.100.5, but not that for 192.0.0.0/16.
+func (m *outsideMaria) wouldComeIn(user string, was, next remoteModel) bool {
+	then := outsideMaria{t: m.t, accounts: map[string]map[string]*outsideAccount{user: maps.Clone(m.accounts[user])}}
+	for _, host := range (&remoteAccess{From: was.from}).hosts() {
+		delete(then.accounts[user], host)
+	}
+	for _, host := range (&remoteAccess{From: next.from}).hosts() {
+		if then.accounts[user][host] == nil {
+			then.accounts[user][host] = &outsideAccount{}
+		}
+	}
+	return slices.ContainsFunc(triedAddresses, func(address string) bool {
+		return next.lets(address) && was.out[address] && then.signIn(address, user, anyPassword, true) != nil
+	})
+}
+
 // narrower returns some of the tried networks that are within others.
 func narrower(random *rand.Rand, from []netip.Prefix) (parts []netip.Prefix) {
 	of := remoteAccess{From: from}
@@ -519,6 +536,11 @@ func TestRandomRemoteAccess(t *testing.T) {
 			}
 			reported, _ := errors.AsType[*rpc.Error](err)
 			switch {
+			case reported != nil && strings.Contains(reported.Message, "somebody has locked on the server and nobody has confirmed"):
+				if confirmed || !m.wouldComeIn(user, was, wanted) || m.fits(name, was, known) != "" {
+					t.Fatalf("%s: a needless question", at)
+				}
+				what += ", locked"
 			case reported != nil && strings.Contains(reported.Message, "nobody has confirmed") && (confirmed || !wanted.opens(was)):
 				t.Fatalf("%s: a needless question", at)
 			case reported != nil && strings.Contains(reported.Message, "cannot be made to only read"):
@@ -531,11 +553,6 @@ func TestRandomRemoteAccess(t *testing.T) {
 					t.Fatalf("%s: %q", at, m.objects)
 				}
 				what += ", belongs to somebody"
-			case reported != nil && strings.Contains(reported.Message, "somebody has locked on the server and nobody has confirmed"):
-				if confirmed || !slices.ContainsFunc(triedAddresses, func(address string) bool { return wanted.lets(address) && was.out[address] }) || m.fits(name, was, known) != "" {
-					t.Fatalf("%s: a needless question", at)
-				}
-				what += ", locked"
 			case err == nil:
 				if now = wanted; m.fits(name, now, known) != "" {
 					t.Fatalf("%s: %s", at, m.fits(name, now, known))
