@@ -174,10 +174,6 @@ func TestHidingHidesNothingElse(t *testing.T) {
 			func(p *serverPanel) { p.files.Notes = []string{"One thing", "Another"} }, "files"},
 		"the service does not run any more": {func(p *serverPanel) { p.services.Services[1].Disabled = true },
 			func(p *serverPanel) { p.services.Services[1].State = api.ServiceOff }, "MariaDB"},
-		"the kernel lacks more": {func(p *serverPanel) { p.status.Unguarded = []api.Unguarded{{About: api.UnguardedKernel, What: "one"}} },
-			func(p *serverPanel) {
-				p.status.Unguarded = append(p.status.Unguarded, api.Unguarded{About: api.UnguardedKernel, What: "two"})
-			}, "kernel"},
 		"SSH listens elsewhere": {func(p *serverPanel) { p.status.SSH.Stale = true },
 			func(p *serverPanel) { p.status.SSH.OtherPort = true }, "SSH server"},
 		"the disk is full": {func(p *serverPanel) { p.status.Disks[0].Percent = 96 },
@@ -321,10 +317,11 @@ func TestWhatCannotBeHidden(t *testing.T) {
 	p := newServerPanel(t)
 	p.notify.Stopped = true
 	p.backups.Places[0].CheckError = "no answer"
-	if page := p.get("/"); len(shownOn(page)) != 2 || strings.Contains(page.body, "/warnings/hide") {
-		t.Errorf("mails that do not go out, or a place that may be damaged, can be hidden: %s", page.text())
+	p.status.Unguarded, p.status.NetworkProblem = []api.Unguarded{{About: api.UnguardedKernel, What: "one"}}, "no nft"
+	if page := p.get("/"); len(shownOn(page)) != 4 || strings.Contains(page.body, "/warnings/hide") {
+		t.Errorf("mails that do not go out, a place that may be damaged, or sites that may not be kept from each other can be hidden: %s", page.text())
 	}
-	p.backups.Places[0].CheckError = ""
+	p.status.Unguarded, p.status.NetworkProblem = nil, ""
 	p.notify.Stopped, p.backups = false, api.BackupList{}
 	p.confirm(p.hide("makes no backups"))
 	db, err := sql.Open("sqlite", p.path)
