@@ -19,7 +19,7 @@
   "do_apply_the_cron_jobs_again": "Znovu nastavit úlohy cronu",
   "do_apply_the_rules_again": "Znovu použít pravidla",
   "do_apply_the_settings_again": "Znovu použít nastavení",
-  "do_bring_the_site_back": "Vrátit web",
+  "do_bring_the_site_back": "Vrátit web na server",
   "do_change_redis": "Změnit Redis",
   "do_change_the_access_settings": "Změnit nastavení přístupu",
   "do_change_the_certificate": "Změnit certifikát",

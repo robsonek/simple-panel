@@ -58,7 +58,7 @@
   "last_backup": "Poslední záloha",
   "no_backups": "Zálohy se nevytvářejí",
   "no_backup_yet": "Zatím žádná",
-  "not_everywhere": "{time}, ale zatím ne na všech místech",
+  "not_everywhere": "{time}, ale zatím ne ve všech úložištích",
   "last_jobs": "Poslední operace",
   "all_jobs": "Všechny operace"
 }

@@ -2,7 +2,7 @@
   "access_change": "Změna nastavení přístupu k webu {site}",
   "access_password": "Nastavení hesla k webu {site}",
   "access_password_remove": "Odebrání hesla k webu {site}",
-  "backup_all": "Zálohování všeho",
+  "backup_all": "Celková záloha",
   "backup_site": "Zálohování webu {site}",
   "take_over_restored": "Převzetí nastavení webu {site} z jeho zálohy",
   "take_over_settings": "Převzetí nastavení webu {site}, který už na serveru byl",
