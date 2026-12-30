@@ -680,18 +680,6 @@ func TestHiddenAdviceIsNotSolved(t *testing.T) {
 	if r := p.serverReport(); r.ExitCode() != 0 || !r.CanHave("clock", "") {
 		t.Errorf("%+v, %+v", r.Problems, r.Skipped)
 	}
-	// The same for the rules for the network, until a site is closed.
-	p.status.NetworkProblem = "the kernel has none"
-	if err := p.Store.HideAdvice(t.Context(), networkAdvice, "all-open"); err != nil {
-		t.Fatal(err)
-	}
-	if r := p.serverReport(); r.ExitCode() != 0 || !r.CanHave("network-rules", "") {
-		t.Errorf("%+v, %+v", r.Problems, r.Skipped)
-	}
-	p.status.NetworkClosed = true
-	if r := p.serverReport(); len(r.Problems) != 1 || r.Problems[0].Key != "network-rules" {
-		t.Errorf("%+v", r.Problems)
-	}
 }
 
 // Every warning about a site is one of aboutOneSite, or does not depend on what the server has of it.

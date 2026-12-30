@@ -180,7 +180,7 @@ func TestThePasswordOfASiteIsNotCertainWithADoubt(t *testing.T) {
 	fields["no answer"] = doubt{func(p *accessServer) { p.fails[api.OpSiteStatus] = errors.New("no") }, unknown, "So it is not known who can open this site right now."}
 	fields["no record"] = doubt{func(p *accessServer) { p.applied = nil }, unknown, "The agent does not tell at present what the server has for this site."}
 	fields["no list"] = doubt{func(p *accessServer) { p.fails[api.OpSiteList] = rpc.Failed("no", nil) }, unknown, "So it is not known who can open this site right now."}
-	fields["a job waits"] = doubt{func(p *accessServer) { p.requestNetwork(api.NetworkSpec{Closed: true}) }, uncertain, "A job of this site has not ended yet"}
+	fields["a job waits"] = doubt{func(p *accessServer) { p.requestNetwork(api.NetworkSpec{}) }, uncertain, "A job of this site has not ended yet"}
 	for name, one := range fields {
 		if one.happens == nil {
 			continue
@@ -221,7 +221,7 @@ func TestTheServerHasOtherAccessSettings(t *testing.T) {
 			t.Errorf("%s is the same: %q", field.Name, inEnglish(got))
 		}
 	}
-	p.requestNetwork(api.NetworkSpec{Closed: true})
+	p.requestNetwork(api.NetworkSpec{})
 	wantText(t, "a job waits", p.get(p.path+"/now"), "A job is about to bring the server to the settings of the panel, which are below.")
 }
 
@@ -344,7 +344,7 @@ func TestTheTabAccessInAnotherLanguage(t *testing.T) {
 		"no answer":   {full, func(p *accessServer) { p.fails[api.OpSiteStatus] = errors.New("no") }},
 		"no list":     {full, func(p *accessServer) { p.fails[api.OpSiteList] = rpc.Failed("no", nil) }},
 		"no hash":     {api.AccessSpec{}, func(p *accessServer) { p.fails[api.OpSiteHashPassword] = errors.New("no") }},
-		"a job waits": {full, func(p *accessServer) { p.requestNetwork(api.NetworkSpec{Closed: true}); p.applied.Access.HTTP3 = false }},
+		"a job waits": {full, func(p *accessServer) { p.requestNetwork(api.NetworkSpec{}); p.applied.Access.HTTP3 = false }},
 		"no names":    {full, func(p *accessServer) { p.fails[api.OpSiteCloudflare] = errors.New("no") }},
 		"elsewhere": {full, func(p *accessServer) {
 			one := netip.MustParseAddr("203.0.113.6")
@@ -489,7 +489,7 @@ func TestTheFormsOfTheTabAccess(t *testing.T) {
 		if !strings.Contains(page.body, `/access/cloudflare"`) {
 			t.Error("nobody asks where the names lead")
 		}
-		p.requestNetwork(api.NetworkSpec{Closed: true})
+		p.requestNetwork(api.NetworkSpec{})
 		disabled("a job runs", p.get(p.path))
 		if strings.Contains(p.get(p.path).body, `/access/cloudflare"`) { // the page is loaded again anyway
 			t.Error("a question while a job runs")
@@ -615,7 +615,7 @@ func TestWhoCanOpenASiteThatAJobWorksOn(t *testing.T) {
 	}
 	const about = "A job is about to bring the server to the settings of the panel"
 	p.agentHas(func() { p.state, p.applied.Access.BasicAuth = api.SiteState{Exists: true}, nil })
-	p.requestNetwork(api.NetworkSpec{Closed: true})
+	p.requestNetwork(api.NetworkSpec{})
 	wantText(t, "a change", p.get(p.path+"/now"), about)
 	p.finish(store.JobSucceeded, "")
 	if _, err := p.Store.DeleteSite(t.Context(), p.site().ID, p.site().Version(), "Delete", 0, p.time); err != nil {

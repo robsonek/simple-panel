@@ -34,8 +34,6 @@
   "file_write": "{path} opnieuw schrijven",
   "reboot": "Server herstarten",
   "debian_security": "Debian (beveiliging)",
-  "network_close": "Netwerk van {site} sluiten",
-  "network_open": "Netwerk van {site} openen",
   "network_allow_port": "Poort {port} van deze server toestaan voor {site}",
   "network_allow": "{network} toestaan voor {site}",
   "network_remove": "{exception} niet meer toestaan voor {site}",

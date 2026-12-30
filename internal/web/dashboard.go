@@ -519,13 +519,13 @@ func (h *health) aboutServer(now time.Time) {
 		h.warn(warning{Key: "network-rules", Names: []string{names}, Kind: "warning", Path: "/server", Section: stateSection, Title: title, Text: text, Command: command})
 	}
 	switch problem := texts.OnlyEnglish(sentenceEnd(capital(h.Server.NetworkProblem))); {
-	case h.Server.NetworkProblem == "" || !h.Server.NetworkClosed && !h.Server.NetworkInPlace: // see adviceAboutNetwork
+	case h.Server.NetworkProblem == "":
 	case h.Server.NetworkIdle != "":
 		about(networkIdle, texts.Of("warnings.network_idle"), texts.Of("warnings.network_idle_text", "sites", h.Server.NetworkIdle), "")
 	case h.Server.NetworkInPlace:
 		about(networkFiles, texts.Of("warnings.network_unsure"), texts.Sentences(problem, texts.Of("warnings.network_unsure_text")), "")
 	default:
-		about(networkMissing, networkTitle, texts.Sentences(problem, texts.Of("warnings.network_missing_text")), networkCommand)
+		about(networkMissing, texts.Of("warnings.network_missing"), texts.Sentences(problem, texts.Of("warnings.network_missing_text")), networkCommand)
 	}
 	if h.Server.NetworkLoose != "" {
 		about(networkFiles, texts.Of("warnings.network_loose"), texts.Of("warnings.network_loose_text", "sites", h.Server.NetworkLoose), "")

@@ -191,7 +191,7 @@ func TestSiteSSH(t *testing.T) {
 	defer open.Process.Kill()
 	eventually(t, "the administrator is logged in", func() bool { return strings.Contains(openOut.String(), "ready") })
 
-	a, b, s := openSpec(t, "a.test", "8.3"), phpSpec(t, "b.test", "8.4"), phpSpec(t, "s.test", "8.4")
+	a, b, s := phpSpec(t, "a.test", "8.3"), phpSpec(t, "b.test", "8.4"), phpSpec(t, "s.test", "8.4")
 	s.Kind, s.PHP = api.KindStatic, nil
 	for _, spec := range []api.SiteSpec{a, b, s} {
 		mustApply(t, spec)

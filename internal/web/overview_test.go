@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -13,7 +14,6 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/robsonek/simple-panel/internal/api"
-	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
 )
@@ -47,7 +47,7 @@ func newCalmSite(t *testing.T) *calmSite {
 	}
 	p.finish(store.JobSucceeded, "")
 	p.keys = api.SSHKeysStatus{Keys: []api.PresentKey{{ID: key.Key.Fingerprint(), Name: key.Name}}}
-	p.network = api.SiteNetwork{Rules: api.NetworkRulesLoaded, Network: api.NetworkSpec{Closed: true}, Since: p.time.Add(-time.Hour)}
+	p.network = api.SiteNetwork{Rules: api.NetworkRulesLoaded, Since: p.time.Add(-time.Hour)}
 	p.uses = api.DiskUsage{Sites: []api.SiteUse{{Domain: d, Last: &api.SiteCount{Time: p.time.Add(-time.Hour), Files: api.Amount{Bytes: 3 << 30, Files: 1200}}}}}
 	p.cron.Jobs[0].Schedule = "*/5 * * * *"
 	list, err := p.Store.CronJobs(t.Context(), p.site.ID)
@@ -89,7 +89,15 @@ func newCalmSite(t *testing.T) *calmSite {
 		case api.OpSSHKeysStatus:
 			return p.keys, nil
 		case api.OpSiteNetwork:
-			return p.network, nil
+			answer := p.network
+			sites, err := p.Store.Sites(context.Background()) // an answer can come after the end of a test
+			for _, site := range sites {
+				if site.ID == p.site.ID { // the server has what the panel has
+					answer.Applied = site.Spec
+					answer.Applied.Network = p.network.Applied.Network
+				}
+			}
+			return answer, err
 		case api.OpDiskUsage:
 			return p.uses, nil
 		}
@@ -165,7 +173,6 @@ func troublesOfTabs() map[string]func(p *calmSite) {
 		"SSH, problem":          func(p *calmSite) { p.keys.Problem = "nobody can log in" },
 		"SSH, missing":          func(p *calmSite) { p.keys.Keys = nil },
 		"SSH, only there":       func(p *calmSite) { p.keys.Keys = append(p.keys.Keys, api.PresentKey{ID: "SHA256:x", Name: "robot"}) },
-		"network, open":         func(p *calmSite) { p.network.Network.Closed = false },
 		"network, no rules":     func(p *calmSite) { p.inPlace(api.NetworkRulesMissing, "x") },
 		"network, not certain":  func(p *calmSite) { p.inPlace(api.NetworkRulesUnknown, "x") },
 		"network, not known":    func(p *calmSite) { p.inPlace(api.NetworkRulesUnknown, "") },
@@ -473,7 +480,7 @@ func TestTheOverviewInAnotherLanguage(t *testing.T) {
 	troubles["size not there"] = func(p *calmSite) { p.uses.Sites = nil }
 	troubles["size not known"] = func(p *calmSite) { p.silence[api.OpDiskUsage] = rpc.Failed("no", nil) }
 	troubles["refused"] = func(p *calmSite) {
-		p.network.Refused.Here = []api.NetworkNote{{Port: new(must(ident.ParsePort("25"))), First: p.time}}
+		p.network.Refused = []api.NetworkNote{{Port: port("25"), First: p.time}}
 	}
 	for _, status := range []store.JobStatus{store.JobRunning, store.JobFailed, store.JobInterrupted} {
 		troubles["a job, "+string(status)] = func(p *calmSite) {
@@ -595,7 +602,7 @@ func TestTheRowsOfTheOverviewSayWhy(t *testing.T) {
 			_, err := p.Store.UpdateSite(t.Context(), site.ID, site.Version(), func(spec *api.SiteSpec) { spec.Network = closedExcept([]string{"25"}) }, "x", 0, p.time)
 			must(err)
 			p.finish(store.JobSucceeded, "")
-			p.network.Network = closedExcept([]string{"25"})
+			p.network.Applied.Network = closedExcept([]string{"25"})
 		}, "Network", []string{"Closed With 1 exception."}},
 		"a restore that has failed": {func(p *calmSite) {
 			p.backups.LastRestore = &api.BackupRestored{Began: p.time.Add(-time.Hour), Ended: p.time, Error: "the disk is <full>"}

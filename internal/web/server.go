@@ -95,7 +95,7 @@ func newServer(d Deps) *server {
 		databaseTimeout: api.DBSecretTimeout,
 		networkTimeout:  api.SiteNetworkWait + 2*time.Second,
 		overviewLimits:  map[string]time.Duration{api.OpSiteStatus: 8 * time.Second, api.OpSiteNetwork: 4 * time.Second},
-		backupTimeout:   api.BackupNetworkAnswer + 2*time.Second,
+		backupTimeout:   api.BackupNetworkWait + 5*time.Second,
 		now:             time.Now,
 		static:          loadStatic(),
 		mux:             http.NewServeMux(),
@@ -192,8 +192,6 @@ func newServer(d Deps) *server {
 	s.handle("POST /sites/{id}/ssh/unlisted/delete", s.deleteUnlistedKey, destructive("Delete the SSH key"), prepared(s.prepareUnlistedKeyDeletion))
 	s.handle("GET /sites/{id}/network", s.siteNetworkPage)
 	s.handle("GET /sites/{id}/network/now", s.siteNetworkNow)
-	s.handle("POST /sites/{id}/network/close", s.changeNetwork(s.closeNetwork), asks("Close the network"), prepared(s.prepareNetwork(s.closeNetwork)))
-	s.handle("POST /sites/{id}/network/open", s.changeNetwork(s.openNetwork), destructive("Let this site reach everything"), prepared(s.prepareNetwork(s.openNetwork)))
 	s.handle("POST /sites/{id}/network/allow-port", s.changeNetwork(s.allowPort), destructive("Allow this port"), prepared(s.prepareNetwork(s.allowPort)))
 	s.handle("POST /sites/{id}/network/allow-network", s.changeNetwork(s.allowNetwork), destructive("Allow this network"), prepared(s.prepareNetwork(s.allowNetwork)))
 	s.handle("POST /sites/{id}/network/remove", s.changeNetwork(s.removeException), asks("Remove the exception"), prepared(s.prepareNetwork(s.removeException)))

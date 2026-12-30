@@ -332,10 +332,9 @@ func (a *Agent) applyCertified(ctx context.Context, spec api.SiteSpec, p rpc.Pro
 	}
 	// The page of the site shows what somebody has changed, and offers this.
 	_, err := exclusively(a, a.applySite)(overwriting(ctx, p), spec, p)
-	if _, applied := errors.AsType[notOpened](err); err != nil && !applied {
-		return struct{}{}, err
+	if err == nil {
+		a.certifyApplied(ctx, spec, when, p)
 	}
-	a.certifyApplied(ctx, spec, when, p)
 	return struct{}{}, err
 }
 
@@ -438,15 +437,7 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 		return struct{}{}, err
 	}
 	configured = true
-	// Whatever is wrong with the rules, the rest of the site gets its new settings.
-	openErr := a.openNetwork(ctx, spec, uid, present, p)
-	if err := a.finishSite(ctx, spec, before, uid); err != nil {
-		return struct{}{}, joinReported(err, openErr)
-	}
-	if openErr != nil {
-		return struct{}{}, notOpened{openErr}
-	}
-	return struct{}{}, nil
+	return struct{}{}, a.finishSite(ctx, spec, before, uid)
 }
 
 // saidFull has an error of a site that was not changed say that the disk is full, if that is the reason and nobody has said it.
@@ -455,24 +446,6 @@ func saidFull(err error) error {
 		return rpc.Failed("the disk of the server is full, so the site was not changed", err)
 	}
 	return err
-}
-
-// notOpened is the error of applySite if only the rules for the network are missing: a site that is to be open may still be
-// closed, and everything else is done.
-type notOpened struct{ error }
-
-func (e notOpened) Unwrap() error { return e.error }
-
-// joinReported adds a second reason to an error for the panel.
-func joinReported(err, second error) error {
-	if second == nil {
-		return err
-	}
-	message := "the site could not be changed completely"
-	if isReported(err) {
-		message = plain(err)
-	}
-	return rpc.Failed(message+". Besides, "+plain(second), errors.Join(err, second))
 }
 
 // finishSite brings what a site has besides its own files to its new settings. before is what it had, or nil.
@@ -1031,11 +1004,11 @@ func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
 	}
 	if _, uid, err := a.createdSite(spec.Domain); err == nil { // drift says what is wrong with the user
 		files = append(files, sshLimits(uid))
-		closed, err := a.networkFilesOf(spec, uid)
+		network, err := a.networkFilesOf(spec, uid)
 		if err != nil {
 			return nil, err
 		}
-		files = append(files, closed...)
+		files = append(files, network...)
 	}
 	jobs, err := a.loadCronJobs(spec.User.String())
 	if err != nil {
@@ -1206,11 +1179,11 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) (drift, ofServer [
 	if err := a.sshDrift(ctx, user, uid, add, addServer); err != nil {
 		return nil, nil, err
 	}
-	closed, err := a.networkFilesOf(spec, uid)
+	network, err := a.networkFilesOf(spec, uid)
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, f := range closed {
+	for _, f := range network {
 		if err := add(a.checkWritten(f)); err != nil {
 			return nil, nil, err
 		}

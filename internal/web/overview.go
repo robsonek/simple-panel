@@ -663,7 +663,7 @@ func (s *server) networkRow(r *http.Request, site store.Site, row *overviewRow) 
 	how, says := howBadIs(now.Class, isUnknown), []texts.Text(nil)
 	if how != isCalm {
 		says = append(says, now.Text)
-	} else if n := len(now.Network.Texts()); n > 0 {
+	} else if n := len(now.Applied.Network.Texts()); n > 0 {
 		says = append(says, texts.Of("sites_show.exceptions", "n", n))
 	}
 	row.labelled = true
@@ -679,7 +679,7 @@ func (s *server) networkRow(r *http.Request, site store.Site, row *overviewRow) 
 		row.add(!now.Waits && !site.Spec.Enabled, isOdd, texts.Of("sites_network.differs_off"))
 	}
 	if refused := newestRefusal(answer); refused != nil {
-		row.add(true, isCalm, texts.Of("sites_show.refused", "what", refused.Name, "time", refused.First))
+		row.add(true, isCalm, texts.Of("sites_show.refused", "what", noteName(*refused), "time", refused.First))
 	}
 	return nil
 }

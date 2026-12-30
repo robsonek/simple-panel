@@ -634,9 +634,9 @@ func (h *health) concerns(w warning, site store.Site) bool {
 	switch {
 	case w.Site != "":
 		return w.Site == name
-	case w.Key == "network-rules": // which only says in its text which closed sites these are
+	case w.Key == "network-rules": // which only says in its text which sites these are
 		return h.Check != nil && slices.ContainsFunc(h.Check.Sites, func(one api.CheckedSite) bool {
-			return one.Domain == site.Spec.Domain && one.Network != nil && one.Network.Closed
+			return one.Domain == site.Spec.Domain
 		})
 	}
 	return h.namesSites(w) && slices.Contains(w.Names, name)

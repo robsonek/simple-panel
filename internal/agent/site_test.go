@@ -174,6 +174,7 @@ func TestApplyCreatesASite(t *testing.T) {
 	want := []string{
 		"/usr/sbin/groupadd --gid 20000 " + user,
 		"/usr/sbin/useradd --uid 20000 --gid 20000 --no-user-group --home-dir /var/www/a.test --no-create-home --shell /usr/sbin/nologin --expiredate 2 --inactive -1 --key PASS_MAX_DAYS=-1 --key SUB_UID_COUNT=0 --key SUB_GID_COUNT=0 " + user,
+		"/usr/bin/systemctl daemon-reload", // for the files that bind it to the rules for the network
 		"/usr/bin/systemctl daemon-reload", // for the limits of its SSH sessions
 		"/usr/bin/simple-panel fsop mkdir-all /var/www/a.test .sp/sessions 0700",
 		"/usr/bin/simple-panel fsop mkdir-all /var/www/a.test .sp/tmp 0700",
@@ -1190,7 +1191,7 @@ func TestPHPRunsUntilTheOldWorkersHaveEnded(t *testing.T) {
 		spec.Kind, spec.PHP = api.KindStatic, nil
 		s.reset()
 		s.apply(spec)
-		if len(s.running) != 3 { // nginx.service and nginx.socket of the imitation, and the socket for the status
+		if len(s.running) != 5 { // services and sockets of the imitation for nginx and the rules for the network, and the socket for the status
 			t.Errorf("%s: still running: %v", name, s.running)
 		}
 	}
@@ -1425,18 +1426,18 @@ func TestSitesAreCheckedAtOnce(t *testing.T) {
 		var all []string
 		for _, site := range got.Sites {
 			if site.Network != nil {
-				all = append(all, fmt.Sprintf("%s: %t %q", site.Domain, site.Network.Closed, site.Network.Texts()))
+				all = append(all, fmt.Sprintf("%s: %q", site.Domain, site.Network.Texts()))
 			}
 		}
 		slices.Sort(all)
 		return strings.Join(all, ", ")
 	}
-	record, err := specFile(closedSpec(phpSite(t, "files.test"), ports(t, "25"), nil))
+	record, err := specFile(allowing(phpSite(t, "files.test"), ports(t, "25"), nil))
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.write(record.path, string(record.data))
-	if got, want := reached(), `files.test: true ["port 25 of this server"], fine.test: false [], user.test: false []`; got != want {
+	if got, want := reached(), `files.test: ["port 25 of this server"], fine.test: [], user.test: []`; got != want {
 		t.Errorf("they reach %s, want %s", got, want)
 	}
 	const want = "cut.test: cut off, deleted.test: deletion, files.test: no files, fine.test: , record.test: incomplete, restore.test: restoring, unread.test: unknown, user.test: no user"

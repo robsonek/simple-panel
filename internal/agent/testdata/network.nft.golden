@@ -15,47 +15,14 @@ table inet simple_panel {
 		flags dynamic,timeout
 		timeout 3650d
 	}
-	# Users of the sites that somebody has opened, which reach everything. What they reach is only noted.
-	set open {
-		type uid
-	}
-	# What they have reached, for the day on which somebody wants to close one. A set that is full only ends
-	# the rule that adds to it.
-	set seen4 {
-		type uid . ipv4_addr . inet_proto . inet_service
-		size 16384
-		flags dynamic,timeout
-		timeout 30d
-	}
-	set seen6 {
-		type uid . ipv6_addr . inet_proto . inet_service
-		size 16384
-		flags dynamic,timeout
-		timeout 30d
-	}
-	# The users about whom something was not noted because one of these sets had no room.
+	# The users about whom something was not noted because one of the sets below had no room.
 	set lost {
 		type uid
 		size 10000
 		flags dynamic,timeout
-		timeout 30d
+		timeout 7d
 	}
-	# How many of those a site can have at once, for this server and for networks: a scan must not fill it all.
-	set limitseen {
-		type uid . fib_addrtype
-		size 20000
-		flags dynamic,timeout
-		timeout 30d
-	}
-	# The same for ports of this server that the kernel gives to programs which ask for any. Most of them are helpers
-	# of the site itself, each time at another port, and must not take the place of what matters.
-	set limithelpers {
-		type uid
-		size 10000
-		flags dynamic,timeout
-		timeout 30d
-	}
-	# What closed sites were refused, in the same way.
+	# What sites were refused. A set that is full only ends the rule that adds to it.
 	set refused4 {
 		type uid . ipv4_addr . inet_proto . inet_service
 		size 16384
@@ -68,6 +35,7 @@ table inet simple_panel {
 		flags dynamic,timeout
 		timeout 7d
 	}
+	# How many of those a site can have at once, for this server and for networks: a scan must not fill it all.
 	set limitrefused {
 		type uid . fib_addrtype
 		size 20000
@@ -78,7 +46,7 @@ table inet simple_panel {
 	set people {
 		type uid
 	}
-	# Each closed site with its own number as a mark, see the chain here.
+	# Each site with its own number as a mark, see the chain here.
 	set own {
 		type uid . mark
 	}
@@ -112,12 +80,6 @@ table inet simple_panel {
 	chain output {
 		type filter hook output priority filter; policy accept;
 	}
-	chain open_site { }
-	chain open_here { }
-	chain open_away { }
-	chain note { }
-	chain note_helper { }
-	chain note_other { }
 	chain site { }
 	chain answer { }
 	chain here { }
@@ -127,7 +89,6 @@ table inet simple_panel {
 	chain refuse { }
 }
 flush table inet simple_panel
-flush set inet simple_panel open
 flush set inet simple_panel people
 flush set inet simple_panel own
 flush set inet simple_panel ports
@@ -139,79 +100,11 @@ flush set inet simple_panel targets4
 flush set inet simple_panel targets6
 table inet simple_panel {
 	chain output {
-		meta skuid @open goto open_site
 		# Also a number of the range that belongs to nobody, such as that of a site that is only being created or deleted.
 		meta skuid 20000-29999 meta skuid != @people goto site
 	}
 
-	# Every way through these ends with "accept", which leaves the rest to other tables. What is noted is what a closed
-	# site is refused, so these chains are the same as for one.
-	chain open_site {
-		# Only what begins something is noted.
-		tcp flags & (fin | syn | rst | ack) != syn accept
-		fib daddr type { broadcast, multicast, anycast } goto note
-		fib daddr type local goto open_here
-		# There, Azure tells the server what to do. For everybody else it is an address of the internet like any other.
-		ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3, 168.63.129.16 } goto open_away
-		ip6 daddr { ::/96, fc00::/7, fe80::/10, fec0::/10, ff00::/8 } goto open_away
-		# The same networks as NAT64 and 6to4 write them.
-		ip6 daddr { 64:ff9b::/104, 64:ff9b::a00:0/104, 64:ff9b::6440:0/106, 64:ff9b::7f00:0/104, 64:ff9b::a83f:8110/128, 64:ff9b::a9fe:0/112, 64:ff9b::ac10:0/108, 64:ff9b::c0a8:0/112, 64:ff9b::e000:0/99, 64:ff9b:1::/48, 2002:a00::/24, 2002:6440::/26, 2002:7f00::/24, 2002:a83f:8110::/48, 2002:a9fe::/32, 2002:ac10::/28, 2002:c0a8::/32 } goto note
-		accept
-	}
-	# This server: the database, the websites, names, the exceptions, and listeners of the site itself at ports that
-	# the kernel has chosen.
-	chain open_here {
-		ip daddr 127.0.0.1 tcp dport 3306 accept
-		tcp dport { 80, 443 } accept
-		meta l4proto { tcp, udp } th dport 32768-60999 goto note_helper
-		meta l4proto { tcp, udp } th dport 53 accept
-		goto note
-	}
-	# Private networks: names, and the exceptions. Never the addresses at which clouds hand out secrets, also if a network
-	# with one of them is an exception.
-	chain open_away {
-		ip daddr { 169.254.0.0/16, 100.100.100.200 } goto note
-		ip6 daddr { fe80::/10, fd00:ec2::254, fd20:ce::254, fd00:c1::a9fe:a9fe, fd00:42::42, fd00:a9fe:a9fe::1 } goto note
-		meta l4proto { tcp, udp } th dport 53 accept
-		goto note
-	}
-	chain note {
-		meta l4proto != { tcp, udp } goto note_other
-		meta skuid . ip daddr . meta l4proto . th dport @seen4 accept
-		meta skuid . ip6 daddr . meta l4proto . th dport @seen6 accept
-		add @limitseen { meta skuid . fib daddr type limit rate over 1/hour burst 20 packets } accept
-		add @seen4 { meta skuid . ip daddr . meta l4proto . th dport }
-		add @seen6 { meta skuid . ip6 daddr . meta l4proto . th dport }
-		meta skuid . ip daddr . meta l4proto . th dport @seen4 accept
-		meta skuid . ip6 daddr . meta l4proto . th dport @seen6 accept
-		add @lost { meta skuid }
-		accept
-	}
-	chain note_helper {
-		meta skuid . ip daddr . meta l4proto . th dport @seen4 accept
-		meta skuid . ip6 daddr . meta l4proto . th dport @seen6 accept
-		add @limithelpers { meta skuid limit rate over 1/hour burst 5 packets } accept
-		add @seen4 { meta skuid . ip daddr . meta l4proto . th dport }
-		add @seen6 { meta skuid . ip6 daddr . meta l4proto . th dport }
-		meta skuid . ip daddr . meta l4proto . th dport @seen4 accept
-		meta skuid . ip6 daddr . meta l4proto . th dport @seen6 accept
-		add @lost { meta skuid }
-		accept
-	}
-	# A ping has no port.
-	chain note_other {
-		meta skuid . ip daddr . meta l4proto . 0 @seen4 accept
-		meta skuid . ip6 daddr . meta l4proto . 0 @seen6 accept
-		add @limitseen { meta skuid . fib daddr type limit rate over 1/hour burst 20 packets } accept
-		add @seen4 { meta skuid . ip daddr . meta l4proto . 0 }
-		add @seen6 { meta skuid . ip6 daddr . meta l4proto . 0 }
-		meta skuid . ip daddr . meta l4proto . 0 @seen4 accept
-		meta skuid . ip6 daddr . meta l4proto . 0 @seen6 accept
-		add @lost { meta skuid }
-		accept
-	}
-
-	# A closed site.
+	# Every way through these that is not refused ends with "accept", which leaves the rest to other tables.
 	chain site {
 		# Not only the first packet is looked at, so a connection from before ends as well.
 		ct direction reply oif lo jump answer
@@ -284,5 +177,5 @@ table inet simple_panel {
 	}
 }
 add element inet simple_panel started { 1 }
-add element inet simple_panel open { 20001 } # b.test
-add element inet simple_panel own { 20000 . 20000 } # a.test
+add element inet simple_panel own { 20000 . 20000 } # b.test
+add element inet simple_panel own { 20001 . 20001 } # a.test

@@ -22,7 +22,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/notify/mailtest"
 )
 
-// These checks go through real applications in sites as the panel makes them, whose network is closed and has no exceptions:
+// These checks go through real applications in sites as the panel makes them, without exceptions for the network:
 // what they need works, and what is refused looks as the documentation says and works after the button that it names.
 
 // panelWithRules is signedInPanel on a server whose setup has come to its end: only then does the agent keep the rules, and say
@@ -113,24 +113,20 @@ func allowPort(t *testing.T, b *browser, name, port string) {
 func wasRefused(t *testing.T, spec api.SiteSpec, want ...string) {
 	t.Helper()
 	network := networkOf(t, spec)
-	if !network.Network.Closed || network.Rules != api.NetworkRulesLoaded || network.Problem != "" || network.Since.IsZero() {
+	if network.Rules != api.NetworkRulesLoaded || network.Problem != "" || network.Since.IsZero() {
 		t.Errorf("nobody can tell what %s was refused: %+v", spec.Domain, network)
 	}
-	refused := network.Refused
 	var got []string
-	for _, note := range slices.Concat(refused.Here, refused.Away, refused.Helpers) {
+	for _, note := range network.Refused {
 		var words []string
 		if note.Address != nil {
 			words = append(words, note.Address.String())
 		}
-		if note.Port != nil {
-			words = append(words, note.Port.String())
-		}
-		got = append(got, strings.Join(words, " "))
+		got = append(got, strings.Join(append(words, note.Port.String()), " "))
 	}
 	slices.Sort(got)
-	if got = slices.Compact(got); !slices.Equal(got, want) || refused.HereFull || refused.AwayFull || refused.HelpersFull || refused.More > 0 {
-		t.Errorf("%s was refused %q, want %q: %+v", spec.Domain, got, want, refused)
+	if got = slices.Compact(got); !slices.Equal(got, want) || network.More {
+		t.Errorf("%s was refused %q, want %q: %+v", spec.Domain, got, want, network)
 	}
 }
 
@@ -415,9 +411,9 @@ func TestNodeOnAClosedSite(t *testing.T) {
 	aptGet(t, "install", "nodejs", "npm")
 	job(t, b, b.post(t, "/sites", url.Values{"domain": {"shop.test"}, "kind": {"php"}, "php": {"8.4"}, "public_dir": {"public"}}), "Succeeded")
 	question := b.post(t, "/sites", url.Values{"domain": {"app.test"}, "kind": {"proxy"}, "proxy": {"http://127.0.0.1:3000"}})
-	job(t, b, b.confirm(t, "/sites", question, "The network of the site is closed."), "Succeeded")
+	job(t, b, b.confirm(t, "/sites", question, "That is about the SSH sessions and cron jobs of the site."), "Succeeded")
 	in := func(name string) func(string) (string, int) {
-		visitor := reloadVisitor(t, openSpec(t, name, "8.4"), "owner-of-"+name)
+		visitor := reloadVisitor(t, phpSpec(t, name, "8.4"), "owner-of-"+name)
 		appendTo(t, "/etc/hosts", serverIP+" "+name+"\n"+serverIPv6+" "+name+"\n")
 		return func(command string) (string, int) {
 			began := time.Now()
@@ -486,15 +482,15 @@ func TestNodeOnAClosedSite(t *testing.T) {
 			t.Errorf("%s says %s, and the documentation %q", command, out, want)
 		}
 	}
-	wasRefused(t, openSpec(t, "app.test", "8.4")) // which is worth something only if a refusal is seen there:
+	wasRefused(t, phpSpec(t, "app.test", "8.4")) // which is worth something only if a refusal is seen there:
 	app("curl -sS http://127.0.0.1:22/")
-	wasRefused(t, openSpec(t, "app.test", "8.4"), "22")
-	wasRefused(t, openSpec(t, "shop.test", "8.4"), "10.0.0.5 22", "10.0.0.5 3306", "10.0.0.5 443", "10.0.0.5 514", "22", "3000", "6379")
+	wasRefused(t, phpSpec(t, "app.test", "8.4"), "22")
+	wasRefused(t, phpSpec(t, "shop.test", "8.4"), "10.0.0.5 22", "10.0.0.5 3306", "10.0.0.5 443", "10.0.0.5 514", "22", "3000", "6379")
 	allowPort(t, b, "shop.test", "3000")
 	if out, _ := shop(status + "http://127.0.0.1:3000/"); out != "200\n" {
 		t.Errorf("after its port was allowed: %s", out)
 	}
 	for _, name := range []string{"app.test", "shop.test"} {
-		checkHealthy(t, openSpec(t, name, "8.4"))
+		checkHealthy(t, phpSpec(t, name, "8.4"))
 	}
 }

@@ -280,7 +280,7 @@ var shown = map[string][2]string{
 	"sites_databases":   {"sites-3-databases.html", "Delete a database"},
 	"sites_list":        {"sites.html", "Sites on this server, by domain"},
 	"sites_logs":        {"sites-1-logs.html", "Only lines with this text"},
-	"sites_network":     {"sites-5-network.html", "Mail server (postfix)"},
+	"sites_network":     {"sites-5-network.html", "Port 25 of this server"},
 	"sites_new":         {"sites-new.html", "What it gets"},
 	"sites_php":         {"sites-3-php.html", "Memory"},
 	"sites_program":     {"sites-5-program-horizon.html", "Horizon started successfully."},

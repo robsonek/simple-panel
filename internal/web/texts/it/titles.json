@@ -34,8 +34,6 @@
   "file_write": "Riscrittura del file {path}",
   "reboot": "Riavvio del server",
   "debian_security": "Debian (sicurezza)",
-  "network_close": "Chiusura della rete del sito {site}",
-  "network_open": "Apertura della rete del sito {site}",
   "network_allow_port": "Nuova eccezione per il sito {site}: porta {port} di questo server",
   "network_allow": "Nuova eccezione per il sito {site}: {network}",
   "network_remove": "Rimozione di un’eccezione del sito {site}: {exception}",

@@ -22,8 +22,6 @@
   "nginx": "la configuration de nginx",
   "network": "les règles sur ce que les sites peuvent joindre sur le réseau",
   "network_not_yet": "L’agent a démarré et ne les a pas encore vérifiées.",
-  "network_of": "ce que {names} peuvent joindre sur le réseau",
-  "network_of_not_said": "Le serveur ne le dit pas pendant qu’un site est modifié, ou après une modification interrompue.",
   "firewall": "le pare-feu",
   "firewall_rest": "ce que le pare-feu fait des connexions qu’aucune règle ne concerne",
   "firewall_strange": "Il donne une réponse que le panneau ne connaît pas. Regardez la sortie de `ufw status verbose` sur le serveur.",

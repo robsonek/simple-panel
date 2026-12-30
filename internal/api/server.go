@@ -169,16 +169,16 @@ type ServerStatus struct {
 	Unguarded []Unguarded
 
 	// NetworkProblem says why the rules for what sites reach in the network are not in place, or "". NetworkUnknown: the
-	// agent has only just started and has not looked yet. NetworkClosed: a site is closed, or could be, so the rules matter.
-	NetworkProblem                string
-	NetworkUnknown, NetworkClosed bool
-	// NetworkInPlace: there is a NetworkProblem, but the rules are in place and can be changed. It is about closed sites that do
-	// not start nevertheless, which NetworkIdle names, or about something that cannot be found out about closed sites.
+	// agent has only just started and has not looked yet.
+	NetworkProblem string
+	NetworkUnknown bool
+	// NetworkInPlace: there is a NetworkProblem, but the rules are in place and can be changed. It is about sites that do
+	// not start nevertheless, which NetworkIdle names, or about something that cannot be found out about sites.
 	NetworkInPlace bool
 	NetworkIdle    string
-	// NetworkLoose names the closed sites that could start without the rules, because somebody has changed their files.
+	// NetworkLoose names the sites that could start without the rules, because somebody has changed their files.
 	NetworkLoose string
-	// NetworkWaited names the closed sites that did not start with the server, because the rules were not there. That was
+	// NetworkWaited names the sites that did not start with the server, because the rules were not there. That was
 	// repaired since, unless NetworkProblem says something.
 	NetworkWaited string
 

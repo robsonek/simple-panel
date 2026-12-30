@@ -11,7 +11,7 @@ var Keys = map[string]string{
 	"service-missing":     "a service is not installed",
 	"service-replaced":    "another package has taken the place of cron",
 	"service-old-program": "a service still runs the program from before an update",
-	"network-rules":       "the rules for what sites reach in the network are missing or out of date, a site with a closed network could start without them, or such sites did not start with the server because of them",
+	"network-rules":       "the rules for what sites reach in the network are missing or out of date, a site could start without them, or sites did not start with the server because of them",
 	"disk-full":           "a disk is almost full",
 	"disk-growing":        "a disk will be full soon if it goes on like this",
 	"reboot-needed":       "the server has to be restarted for an update",

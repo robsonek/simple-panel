@@ -40,10 +40,10 @@ func TestRestoreOfADeletedSiteInThePanel(t *testing.T) {
 	key, public := newKey(t, "ola")
 	applyKeys(t, spec, public)
 	mustSetRedis(t, spec, []string{"second 64 refuse"})
-	// Its network is closed, with exceptions, which no page shows yet.
+	// It has exceptions for its network.
 	aptGet(t, "install", "nftables")
 	database := parse(t, ident.ParsePort, "5432")
-	spec.Network = api.NetworkSpec{Closed: true, Ports: []ident.Port{parse(t, ident.ParsePort, "3000")}, Networks: []api.NetworkAccess{{Network: netip.MustParsePrefix("10.0.0.5/32"), Port: &database}}}
+	spec.Network = api.NetworkSpec{Ports: []ident.Port{parse(t, ident.ParsePort, "3000")}, Networks: []api.NetworkAccess{{Network: netip.MustParsePrefix("10.0.0.5/32"), Port: &database}}}
 	mustApply(t, spec)
 	const restoreForm = "/backups/restore/shop.test"
 	path := func() string {

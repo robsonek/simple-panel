@@ -117,7 +117,6 @@
   "opens_by_hand_not_known": "No se sabe si alguien cambió a mano archivos de este sitio en el servidor. Esto los escribe de nuevo, y si se cerró algo allí a mano, esto lo abre.",
   "then_is": "Qué será el sitio cuando se active: {kind}. Sus visitantes verán lo que hay en {dir}.",
   "then_names": "Nombres que tendrá cuando se active: {names}.",
-  "then_network_open": "En la red tiene entonces acceso a todo en este servidor y en sus redes privadas, igual que quien logre entrar en él.",
   "then_network": "En la red tiene entonces acceso también a lo siguiente: {exceptions}.",
   "then_everybody": "Todos en internet pueden abrir entonces el sitio. No se le pide una contraseña a nadie.",
   "then_cloudflare": "Todos los que lleguen a través de Cloudflare pueden abrir entonces el sitio. No se le pide una contraseña a nadie.",

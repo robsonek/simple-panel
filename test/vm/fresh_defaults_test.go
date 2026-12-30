@@ -39,17 +39,16 @@ func TestSetupFreshSiteDefaults(t *testing.T) {
 			}
 			start := b.post(t, "/sites", form)
 			if kind == "proxy" {
-				start = b.confirm(t, "/sites", start, "The network of the site is closed.")
+				start = b.confirm(t, "/sites", start, "That is about the SSH sessions and cron jobs of the site.")
 			}
 			b.jobSucceeds(t, domain, start)
-			got := networkOf(t, openSpec(t, domain, setupPHP))
-			if got.Applied == nil || got.Applied.Domain.String() != domain {
+			got := networkOf(t, phpSpec(t, domain, setupPHP))
+			if got.Applied.Domain.String() != domain {
 				t.Fatal("missing applied site record")
 			}
-			spec := *got.Applied
-			if got.Rules != api.NetworkRulesLoaded || got.Problem != "" || !got.Network.Closed ||
-				len(got.Network.Ports) != 0 || len(got.Network.Networks) != 0 {
-				t.Errorf("expected a closed site with no network exceptions, got %s", got.Rules)
+			spec := got.Applied
+			if got.Rules != api.NetworkRulesLoaded || got.Problem != "" || len(spec.Network.Texts()) != 0 {
+				t.Errorf("expected a site with no network exceptions, got %s", got.Rules)
 			}
 			if !spec.Enabled || spec.AnyCertificate {
 				t.Error("expected an enabled site without a TLS verification exception")

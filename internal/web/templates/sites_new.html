@@ -35,12 +35,10 @@
     <h2>{{text "sites_new.gets"}}</h2>
     <div>
       <p>{{text "sites_new.what_it_gets"}}</p>
-      {{if not .CannotClose -}}
       <p>{{text "sites_new.closed" "more" (docs "sites.md#what-a-site-reaches")}}</p>
       <fieldset data-kinds="proxy"><p>{{text "sites_new.closed_proxy"}}</p></fieldset>
-      {{- end}}
       <div class="btn-list">
-        <button class="btn btn-primary">{{text "sites_new.create"}}</button>
+        <button class="btn btn-primary"{{if .CannotClose}} disabled{{end}}>{{text "sites_new.create"}}</button>
         <a class="btn" href="/sites">{{text "sites_new.cancel"}}</a>
       </div>
     </div>

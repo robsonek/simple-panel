@@ -118,8 +118,7 @@ const (
 
 // sandboxProbes has what no process of site a may do, with b as the other site, and
 // what each must be able to do. helper is a process that runs as a outside of its
-// sandbox. The network of a has to be open: the rules for a closed one refuse some of
-// this as well, and then it would prove nothing about the sandbox.
+// sandbox. Some of this the rules for the network refuse as well, see aboutRules.
 func sandboxProbes(b api.SiteSpec, helper int) (forbidden, allowed []string) {
 	home := "/var/www/" + b.Domain.String()
 	return []string{
@@ -149,6 +148,9 @@ func sandboxProbes(b api.SiteSpec, helper int) (forbidden, allowed []string) {
 func aboutGuards(probe string) bool {
 	return strings.HasPrefix(probe, "bind ") || strings.HasPrefix(probe, "choose ") || strings.HasPrefix(probe, "protocol ")
 }
+
+// aboutRules reports whether the rules for the network forbid it, for all that runs as the user of a site.
+func aboutRules(probe string) bool { return strings.Contains(probe, metadata) }
 
 // prepareProbes puts in place what the probes look for. The other site has opened its
 // directory to everybody and shares memory, without any sandbox.
@@ -222,7 +224,7 @@ func checkProbes(t *testing.T, where string, a, b api.SiteSpec, helper int, run 
 		answer := out[2+i]
 		// In an SSH session there is /dev/null in the place of a socket.
 		hidden := strings.HasPrefix(p, "reach /run/systemd/") && strings.Contains(answer, "refused: ECONNREFUSED ")
-		if !refused.MatchString(answer) && !hidden {
+		if !refused.MatchString(answer) && !hidden && !(aboutRules(p) && strings.Contains(answer, "refused: ECONNREFUSED ")) {
 			t.Errorf("%s: %s: %s", where, p, answer)
 		}
 	}
@@ -336,7 +338,7 @@ func TestProcessesOfASiteStayInTheirSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	a, b := openSpec(t, "a.test", "8.4"), phpSpec(t, "b.test", "8.4")
+	a, b := phpSpec(t, "a.test", "8.4"), phpSpec(t, "b.test", "8.4")
 	mustApply(t, a)
 	mustApply(t, b)
 	put(t, a, "public/shell.php", shell)
@@ -347,7 +349,7 @@ func TestProcessesOfASiteStayInTheirSandbox(t *testing.T) {
 	forbidden, allowed := sandboxProbes(b, helper)
 	outside := func(p string) string { return asSite(t, a, "python3 "+probePath+" "+p) }
 	for _, p := range append(forbidden, allowed...) {
-		if out := outside(p); !strings.Contains(out, "done") && (!aboutGuards(p) || slices.Contains(allowed, p)) {
+		if out := outside(p); !strings.Contains(out, "done") && (!aboutGuards(p) && !aboutRules(p) || slices.Contains(allowed, p)) {
 			t.Errorf("outside of a sandbox: %s: %s", p, out)
 		}
 	}

@@ -32,7 +32,7 @@ The web server never hands out hidden files such as `.env`, or the source code o
 
 Enter under **Forward requests to** where the requests go: scheme, host and port, for example `http://127.0.0.1:3000`. WebSockets work as well, and an upload can have up to 100 MB.
 
-An application on this server has to run as a service of its own, which you set up as root. PHP, cron jobs, programs and SSH sessions of a site cannot choose a port to listen on: `npm start` or `npm run dev` ends there with `listen EPERM`. Let the application listen at `127.0.0.1`, at a port below 32768, because the system usually gives those above to any program that asks for one. A site here whose [network is open](#what-a-site-reaches) can connect to it directly, past the password of its site.
+An application on this server has to run as a service of its own, which you set up as root. PHP, cron jobs, programs and SSH sessions of a site cannot choose a port to listen on: `npm start` or `npm run dev` ends there with `listen EPERM`. Let the application listen at `127.0.0.1`, at a port below 32768, because the system usually gives those above to any program that asks for one. Another site here only reaches it directly, past the password of its site, if you [allow that port](#what-a-site-reaches) for it.
 
 The target cannot be an address at which a cloud hands out the secrets of the server, such as `169.254.169.254`: visitors of the site could read them there. It cannot be `168.63.129.16` either, where Azure tells its servers what to do. A name as the target is not checked for that, because its owner can change where it leads at any time, also to an address inside of this server or its network. So use only names that you trust.
 
@@ -79,7 +79,7 @@ Take away the tick at **The site is enabled** and choose **Save and apply**. If 
 
 Its SSH keys still let people in. If somebody has broken into the site, delete the keys on the tab **SSH** as well.
 
-The server can keep the [network](#what-a-site-reaches) of a site more closed than the panel says, for example because somebody has closed it on the server. Turning the site off does not open it then, and neither does a change of other settings while it is off. The same counts for the application behind a [reverse proxy](#a-reverse-proxy), if the panel has another one than the server. The tab **Network** shows the difference. **Apply the settings again** on the overview, and turning the site on, bring the network of the panel as well: they say what that opens, and need a code.
+The server can refuse a site more of the [network](#what-a-site-reaches) than the panel says, for example because somebody has restored it on the server. Turning the site off does not open it then, and neither does a change of other settings while it is off. The same counts for the application behind a [reverse proxy](#a-reverse-proxy), if the panel has another one than the server. The tab **Network** shows the difference. **Apply the settings again** on the overview, and turning the site on, bring the network of the panel as well: they say what that opens, and need a code.
 
 Turning the site on again needs a code. The page that asks for it says what the site is, which names it has, who can open it, and what it reaches in the network.
 
@@ -123,7 +123,7 @@ These get past the password:
 
 - The redirects, also those from other names to the domain of the site.
 - What [directives of your own](own-settings.md) for nginx open, for example with `auth_basic off`.
-- For a reverse proxy, whoever reaches the application behind it directly. That can be another site on this server whose network is open, see [What a site reaches](#what-a-site-reaches).
+- For a reverse proxy, whoever reaches the application behind it directly. That can be another site on this server for which you have allowed its port, see [What a site reaches](#what-a-site-reaches).
 
 Without a trusted certificate for all names, the site also answers over http, and others can read the password on the way. The tab says so.
 
@@ -145,28 +145,26 @@ At Cloudflare, choose "Full (strict)" for SSL/TLS. With "Flexible", visitors onl
 
 ## What a site reaches
 
-The programs of a site can connect to other servers and to services on this one. The network of a new site is closed: it reaches what nearly every site needs, and nothing else on this server or in its private networks. Then somebody who has broken into the site cannot go on from there to your other applications and servers. The tab **Network** shows what a site reaches and changes it.
+The network of every site is closed: its programs reach what nearly every site needs, and nothing else on this server or in its private networks. Then somebody who has broken into the site cannot go on from there to your other applications and servers. What a site needs besides, you allow on its tab **Network**, by its port or address.
 
-A site that somebody has opened stays so until you [close it](#closing-the-network): it reaches everything on this server and in its private networks, also the application behind another site, past the password there. That is no fault, and no site is closed by an update. The page **Server** [recommends](server.md#sites-that-reach-everything) to close those that are open.
-
-A closed site reaches only this:
+Without that, a site reaches only this:
 
 - the internet
 - its databases, at `127.0.0.1`
-- the websites on this server, also its own, over TCP: a program that insists on HTTP/3, which uses UDP, needs an exception for port 443
+- the websites on this server, also its own, over TCP and so not over HTTP/3
 - name servers, also those in a private network
 - what its own programs open for each other at a port that the system has chosen, as a browser for PDF files does
 - for a reverse proxy, the application behind it, if **Forward requests to** has an address or `localhost` and no name
 
 Everything else on this server is refused, such as a mail server, SSH, the panel, containers, a Redis that you have set up yourself and the applications behind other sites. So is everything in private networks: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, which Tailscale uses, and their like for IPv6. That holds for PHP, cron jobs, programs and SSH sessions of the site, and also while the site is disabled. A socket that is a file is no matter of the network, such as that of PostgreSQL below `/run/postgresql`: who may open it, its permissions say.
 
-**The application behind a reverse proxy is not restricted.** It is no part of the site, and nothing here closes its network: on this server it is a service of its own, which reaches what it reached before. For such a site, the closed network only counts for its SSH sessions and cron jobs. If somebody breaks into the application, this does not hold him up: restrict its service yourself if you need that.
+**The application behind a reverse proxy is not restricted.** It is no part of the site: on this server it is a service of its own, which reaches what it reached before. For such a site, the closed network only counts for its SSH sessions and cron jobs. If somebody breaks into the application, this does not hold him up: restrict its service yourself if you need that.
 
-On a server that [knows no such rules](server.md#the-rules-for-the-network), no site can be closed. A new one is open there, the page says so before you begin, and it takes a code.
+If the server cannot [load the rules for that](server.md#the-rules-for-the-network), no site starts without them, and none can be created until that is repaired.
 
 ### An application that needs more
 
-An application that you move here may use a service that you run on this server yourself. In a new site it is refused there at first, see [how that looks](#if-something-is-refused). So allow what it needs right after you have created the site, on its tab **Network**:
+An application that you move here may use a service that you run on this server yourself. It is refused there at first, see [how that looks](#if-something-is-refused). So allow what it needs right after you have created the site, on its tab **Network**:
 
 | What it uses | What to allow |
 |---|---|
@@ -180,24 +178,13 @@ An application that you move here may use a service that you run on this server 
 
 The settings of the application have these addresses, often in `.env`, `wp-config.php` or `config.php`. The first thing that is missed is mostly a mail about a lost password, so try that one. The tab lists what was refused, see [If something is refused](#if-something-is-refused).
 
-### Closing the network
-
-The tab **Network** of a site that is open has the section **Close the network**. It lists what stops then: what the site has connected to within the last 30 days, or since the server was started, and what a closed network refuses. Choose the button and read the question, which also says since when the panel has notes. The site then reaches only what every closed one does. Connections that the site has at that moment to what it does not reach any more end. Visitors notice nothing, unless the site needs one of these itself.
-
-If the site needs something from the list, allow it on the same tab as soon as the network is closed, see [If something is refused](#if-something-is-refused). The list stays there: unfold **Used while the network was open**. Only the mail server of Debian on this server can have the box **Keep**, if the panel is certain that nobody else can be at its port. If you tick that, mails go on without a break. If somebody else can be there by the time you close the network, the tab says so and keeps your tick.
-
-Everything that runs in the site gets into this list, also what somebody does who has broken into it. So an entry does not mean that the site needs it. A job that runs once a month may be missing, above all soon after a restart of the server. If the list was full at some time, or is too long to be shown, the tab says so: then somebody may be looking around in the site.
-
-If you are not sure what a site uses, close its network when you can try everything afterwards: have it send a mail, such as one for a lost password, and open the pages that need another service.
-
 ### If something is refused
 
-The tab lists it for seven days, or until the server is restarted, under **Refused lately**. Each line says what the site has tried to reach, who is there today as far as the panel knows, and when it was refused first. As long as everything of the site works, there is nothing to do. Otherwise:
+The tab lists it for seven days, or until the server is restarted, under **Refused lately**. Each line says what the site has tried to reach, and when it was refused first. As long as everything of the site works, there is nothing to do.
 
-1. Read who is there. It can be the application of another site, the panel, SSH or a container, and the panel cannot always tell. That nobody listens at a port says little: something can be there tomorrow.
-2. If you know that the site needs it, unfold **Allow something else** at the top of the tab, enter the port or the address of the line into one of the two forms, and confirm it with a code.
+If you know that the site needs it, unfold **Allow something else** at the top of the tab, enter the port or the address of the line into one of the two forms, and confirm it with a code. Think of who is there: at a port of this server it can be the application of another site, the panel, SSH or a container.
 
-There is no button for that, because whoever has broken into the site can bring any line into the list. Only the mail server of Debian on this server can have **Allow** beside it, if the panel is certain that nobody else can be at its port. A server that has containers, or rules that forward connections, has no such button at all: something else than what listens at a port can be behind it there, and the tab says so.
+There is no button beside a line, because whoever has broken into the site can bring any line into the list. If many different things were refused, the tab says that something may be missing: then somebody may be looking around in the site.
 
 Two things are refused and never listed: pings, and addresses at which clouds hand out the secrets of a server, such as `169.254.169.254`.
 
@@ -223,14 +210,13 @@ The application behind another site needs no exception if you call it by the dom
 
 A site can have 20 exceptions. The panel asks for a code before it allows something, because that also helps whoever has broken into the site. **Remove** takes an exception away again without a code. A port that the system gives to any program that asks for one, mostly those from 32768 on, cannot be allowed: let the application use a lower one.
 
-**Let this site reach everything** opens the network again and forgets the exceptions.
+A site reaches the ports 53, 80, 443 and 3306 of this server without an exception, so they cannot be allowed.
 
 ### What the tab says
 
-- **Closed:** the settings on the server close the network, and the rules for that are in place.
-- **Open:** the site reaches everything.
-- **Open for now:** the network should be closed, but the rules for that are missing. The panel brings them back by itself, mostly within seconds. If that stays, look at the [dashboard](server.md#the-dashboard).
-- **Not certain:** the network should be closed, or was to be opened, but something is wrong with the rules. The [dashboard](server.md#the-dashboard) says what to do.
+- **Closed:** the rules are in place, and the site reaches only what is said there.
+- **Open for now:** the rules are missing, so the site reaches everything. The panel brings them back by itself, mostly within seconds. If that stays, look at the [dashboard](server.md#the-dashboard).
+- **Not certain:** something is wrong with the rules. The [dashboard](server.md#the-dashboard) says what to do.
 - **Not known:** the panel could not find it out. Load the page again in a moment.
 
 If the server has other settings than the panel for the network, for the application behind a reverse proxy or for whether the site is enabled, for example because a change waits for its turn or has failed, the tab says so at the top and shows both. What the server has counts. An exception that only one of them has says so, and the forms have what the panel has. Whatever you change on this tab brings all settings of the site to the server, so the question before it also names what else that changes. If the settings of the panel would open something that the server refuses now, the panel asks for a code before it applies them, also if you change something else, such as the limits of PHP. It does the same if it cannot find out at that moment what the server has.
@@ -241,7 +227,7 @@ If the server has other settings than the panel for the network, for the applica
 - **500, or an empty page.** The tab **Logs** has the errors of PHP, see [Logs](logs.md).
 - **502 Bad Gateway.** PHP, or the program behind a reverse proxy, does not answer. The page **Server** shows whether the PHP of the site runs.
 - **503.** The site is disabled, or it gets too many requests at the same moment.
-- **Its log has "Connection refused" or "Could not connect to server".** If its network is closed, see [If something is refused](#if-something-is-refused). Otherwise the service that it needs does not run.
+- **Its log has "Connection refused" or "Could not connect to server".** The site is not allowed to reach the service, see [If something is refused](#if-something-is-refused), or the service does not run.
 - **The browser warns about the certificate.** See [If no certificate comes](certificates.md#if-no-certificate-comes).
 - **An upload is too large.** The limit is on the tab **PHP**.
 - **It has become slow after many deployments.** Each one has to end with `simple-panel site reload`, see [Deployments](deployment.md#why-the-reload-comes-last).

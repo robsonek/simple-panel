@@ -890,7 +890,6 @@ func TestUpToDateIsOnlySaidIfItIsKnown(t *testing.T) {
 func TestTheServerPageNamesOnlyWhatIsUnknownAboutIt(t *testing.T) {
 	p := newServerPanel(t)
 	p.activeSite("a.example")
-	p.networks = map[string]*api.NetworkSpec{"a.example": {Closed: true}}
 	for _, op := range []string{api.OpBackupList, api.OpTLSList, api.OpFirewallStatus} {
 		p.silent[op] = true
 	}
@@ -985,7 +984,6 @@ func TestTheServerPageInAnotherLanguage(t *testing.T) {
 	p.services.Services[0].OldSince, p.services.Services[0].OldReason, p.services.Services[1].Disabled = p.time, "x", true
 	p.services.Services[3].State, p.services.Services[3].Instead = api.ServiceMissing, "cronie"
 	p.settings = api.ServerSettings{SwapMB: 0, FreeMB: 1000, MemoryMB: 8000, NumbersOfSites: true, People: []api.Person{{Name: "d.example", UID: 20001}}, Shared: []api.SharedNumber{{Name: "a.example", Site: domain("b.example")}}, Database: &api.DatabaseMemory{PoolMB: 128, DataMB: 3000}, Redis: true}
-	p.networks = map[string]*api.NetworkSpec{"a.example": {}}
 	p.nginx.Problem = "x"
 	p.status.Disks[0].Percent, p.status.UnknownDisks = 96, []string{"/x"}
 	p.notify.Failing, p.notify.Limited, p.notify.LastMail = "x", true, p.time

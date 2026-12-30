@@ -47,9 +47,9 @@ Do [Redisa](redis.md) witryny ma dostęp tylko ona sama i każdy, kto uruchamia 
 
 ## Co pozostaje
 
-Sieć nowej witryny jest zamknięta. Witryna, którą ktoś otworzył, może łączyć się z usługami na serwerze i w jego sieciach prywatnych: [zamknij sieć](sites.md#closing-the-network) każdej, która tego nie potrzebuje. Aplikacji za odwrotnym proxy nigdy to nie ogranicza. Wymagaj uwierzytelniania także wtedy, gdy usługa nasłuchuje tylko na localhost. Daj każdej witrynie osobne dane logowania, z dostępem tylko do danych tej witryny.
+Witryna łączy się z usługami na serwerze i w jego sieciach prywatnych tylko wtedy, gdy [na to zezwolisz](sites.md#what-a-site-reaches). Aplikacji za odwrotnym proxy to nie ogranicza. Wymagaj uwierzytelniania także wtedy, gdy usługa nasłuchuje tylko na localhost. Daj każdej witrynie osobne dane logowania, z dostępem tylko do danych tej witryny.
 
-Witryna, której [sieć jest zamknięta](sites.md#what-a-site-reaches), nadal może łączyć się z tym:
+Bez żadnego wyjątku witryna nadal może łączyć się z tym:
 
 - **Serwery nazw:** port 53 tego serwera i adresów w sieciach prywatnych, przez UDP i TCP. Jeśli masz tam serwer nazw, który bez klucza przyjmuje zmiany albo wydaje całe strefy, ustaw w nim klucz.
 - **Cały internet.** Jeśli publiczny adres tego serwera nie jest na samym serwerze, tylko u Twojego dostawcy, jak w AWS, Google Cloud i Oracle Cloud, należy on do internetu: witryna ma tam wtedy dostęp do tego, do czego mają wszyscy, na przykład do SSH i panelu, o ile pozwalają na to zapory.

@@ -71,7 +71,7 @@
   <li>{{text "sites_show.next_key" "ssh" (printf "/sites/%d/ssh" .ID)}}</li>
   <li>{{if .Laravel}}{{text "sites_show.next_project" "dir" .Dir}}{{else}}{{text "sites_show.next_files" "dir" .Dir}}{{end}}</li>
   {{if .Databases}}<li>{{text "sites_show.next_database" "databases" (printf "/sites/%d/databases" .ID)}}</li>{{end}}
-  {{if .Closed}}<li>{{text "sites_show.next_network" "network" (printf "/sites/%d/network" .ID)}}</li>{{end}}
+  {{if .Databases}}<li>{{text "sites_show.next_network" "network" (printf "/sites/%d/network" .ID)}}</li>{{end}}
 </ol>
 {{with guideOf .Spec}}<p><a href="{{docs .Page}}" target="_blank" rel="noopener">{{text "sites_show.step_by_step" "name" .Title}}<span class="visually-hidden">, {{text "sites_show.new_tab"}}</span></a></p>{{end}}
 {{- end}}

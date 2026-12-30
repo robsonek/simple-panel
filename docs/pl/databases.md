@@ -62,7 +62,7 @@ Panel zarządza tylko MariaDB. Aplikacja może jednak używać innej bazy danych
 
 Baza danych w internecie niczego nie wymaga.
 
-Jeśli włączysz silnik MariaDB, który łączy się z innymi serwerami, taki jak FEDERATED, CONNECT albo SPIDER, każda witryna z bazą danych może przez niego połączyć się ze wszystkim, z czym łączy się MariaDB, także gdy jej sieć jest zamknięta. Te silniki są wyłączone, dopóki ich nie włączysz.
+Jeśli włączysz silnik MariaDB, który łączy się z innymi serwerami, taki jak FEDERATED, CONNECT albo SPIDER, każda witryna z bazą danych może przez niego połączyć się ze wszystkim, z czym łączy się MariaDB. Te silniki są wyłączone, dopóki ich nie włączysz.
 
 ## Usuwanie bazy danych
 

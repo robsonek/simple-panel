@@ -13,7 +13,7 @@
   "what_it_gets": "Witryna dostaje certyfikat samopodpisany, przed którym przeglądarki ostrzegają, a gdy tylko jej rekordy DNS wskażą na ten serwer, sama dostanie certyfikat z Let's Encrypt.",
   "closed": "Jej sieć jest zamknięta: witryna łączy się z internetem, ze swoimi bazami danych i z witrynami na tym serwerze, a na resztę, której tu potrzebuje, zezwalasz na jej zakładce Sieć. [Więcej na ten temat](more)",
   "closed_proxy": "Aplikacja, do której odwrotne proxy przekazuje żądania, nie jest częścią witryny, więc to jej nie ogranicza.",
-  "cannot_close": "{why} Nowa witryna jest więc otwarta: może łączyć się ze wszystkim na tym serwerze i w jego sieciach prywatnych, tak samo jak każdy, kto się do niej włamie. To wymaga kodu. Aby od początku była zamknięta, najpierw trzeba to naprawić. Panel sam sprawdza to ponownie co kilka minut, więc po naprawie poczekaj chwilę i załaduj tę stronę ponownie.",
+  "cannot_close": "{why} Dopóki to nie zostanie naprawione, witryny nie można utworzyć.",
   "create": "Utwórz witrynę",
   "cancel": "Anuluj",
 
@@ -32,11 +32,6 @@
   "ask_backups": "Są kopie zapasowe witryny {site}, której nie ma już na tym serwerze, ostatnia z {time}. To tworzy nową witrynę bez plików i baz danych tamtej, a kopie nowej witryny dzień po dniu zajmą miejsce starych.",
   "ask_backups_instead": "Aby odzyskać starą witrynę, nie twórz jej tutaj, tylko przywróć ją na stronie Kopie zapasowe.",
   "ask_network_stays": "To, z czym może łączyć się w sieci, zostaje bez zmian: {network}",
-  "ask_not_closable": "{why} Dopóki to nie zostanie naprawione, witryny nie można przejąć.",
-  "ask_open": "Sieć witryny {site} jest więc otwarta: witryna i każdy, kto się do niej włamie, mogą łączyć się ze wszystkim na tym serwerze i w jego sieciach prywatnych, także z aplikacjami innych witryn, z pominięciem ich haseł.",
-  "ask_open_also": "Sieć witryny {site} będzie więc potem otwarta, także jeśli była zamknięta: witryna i każdy, kto się do niej włamie, mogą łączyć się ze wszystkim na tym serwerze i w jego sieciach prywatnych, także z aplikacjami innych witryn, z pominięciem ich haseł.",
   "ask_network_not_known": "Nie wiadomo, z czym może teraz łączyć się w sieci. Potem jej sieć będzie zamknięta: na to, czego poza swoimi bazami danych i witrynami potrzebuje na tym serwerze albo w sieci prywatnej, zezwalasz na jej zakładce Sieć.",
-  "ask_closed": "Sieć witryny jest zamknięta.",
-  "network_closed": "jej sieć jest {network}.",
-  "network_open": "jej sieć jest {network}, więc witryna i każdy, kto się do niej włamie, mogą łączyć się ze wszystkim na tym serwerze i w jego sieciach prywatnych, także z aplikacjami innych witryn, z pominięciem ich haseł. Możesz ją potem zamknąć na jej zakładce Sieć."
+  "network_closed": "jej sieć jest {network}."
 }

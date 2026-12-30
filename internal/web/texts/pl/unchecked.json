@@ -22,8 +22,6 @@
   "nginx": "konfiguracja nginx",
   "network": "reguły sieciowe witryn",
   "network_not_yet": "Agent dopiero się uruchomił i jeszcze ich nie sprawdził.",
-  "network_of": "do czego w sieci mają dostęp: {names}",
-  "network_of_not_said": "Serwer nie podaje tego w trakcie zmiany witryny ani po zmianie, która została przerwana.",
   "firewall": "zapora",
   "firewall_rest": "co zapora robi z połączeniami, których nie dotyczy żadna reguła",
   "firewall_strange": "Zapora podaje odpowiedź, której panel nie zna. Sprawdź na serwerze, co wypisuje `ufw status verbose`.",

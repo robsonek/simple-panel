@@ -117,7 +117,6 @@
   "opens_by_hand_not_known": "Není známo, zda někdo na serveru ručně změnil soubory tohoto webu. Tento krok je zapíše znovu, a pokud v nich bylo něco ručně uzavřeno, otevře se to.",
   "then_is": "Druh webu po zapnutí: {kind}. Jeho návštěvníci uvidí, co je v adresáři {dir}.",
   "then_names": "Názvy webu po zapnutí: {names}.",
-  "then_network_open": "V síti se pak dostane na všechno na tomto serveru a v jeho soukromých sítích, a stejně tak každý, kdo do něj pronikne.",
   "then_network": "V síti pak bude mít přístup i sem: {exceptions}.",
   "then_everybody": "Web pak může otevřít každý na internetu. Na heslo se nikoho neptá.",
   "then_cloudflare": "Web pak může otevřít každý, kdo přijde přes Cloudflare. Na heslo se nikoho neptá.",

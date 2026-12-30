@@ -124,7 +124,6 @@
   "opens_by_hand_not_known": "It is not known whether somebody has changed files of this site on the server by hand. This writes them again, and if something was closed there by hand, this opens it.",
   "then_is": "What the site is once it is enabled: {kind}. Its visitors see what is in {dir}.",
   "then_names": "Its names once it is enabled: {names}.",
-  "then_network_open": "In the network, it reaches everything on this server and in its private networks then, and so does whoever breaks into it.",
   "then_network": "In the network, it also reaches {exceptions} then.",
   "then_everybody": "Everybody on the internet can open the site then. Nobody is asked for a password.",
   "then_cloudflare": "Everybody who comes through Cloudflare can open the site then. Nobody is asked for a password.",

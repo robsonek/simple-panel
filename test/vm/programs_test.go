@@ -555,7 +555,7 @@ func TestProgramsBelongToTheirSite(t *testing.T) {
 	webServer(t)
 	needSandbox(t)
 	needCron(t)
-	a, b := openSpec(t, "a.test", "8.4"), phpSpec(t, "b.test", "8.4")
+	a, b := phpSpec(t, "a.test", "8.4"), phpSpec(t, "b.test", "8.4")
 	mustApply(t, a)
 	mustApply(t, b)
 	put(t, a, "public/shell.php", shell)

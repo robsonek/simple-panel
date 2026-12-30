@@ -21,7 +21,7 @@
       <li id="advice-of-{{.Key}}">
         <details class="fold fold-title">
           <summary>{{say .Title}}</summary>
-          <p class="mb-2">{{say .Why}}{{range $i, $site := .Sites}}{{if $i}}{{comma}}{{else}} {{end}}<a href="{{$site.Path}}">{{$site.Name}}</a>{{end}}</p>
+          <p class="mb-2">{{say .Why}}</p>
           {{with .Command}}<code class="cron-command" id="command-{{$advice.Key}}">{{.}}</code>{{end}}
           <div class="entry-actions mt-0">
             {{if .Command}}<button type="button" class="btn btn-sm" data-copy="command-{{.Key}}" data-js hidden>{{text "common.copy_command"}}</button>{{end}}

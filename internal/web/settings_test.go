@@ -218,21 +218,19 @@ func TestNothingKeepsASiteFromBeingTurnedOff(t *testing.T) {
 		last  string                // the operation of the last job, which has failed
 		hangs bool
 	}{
-		"in order":                      {wants: api.NetworkSpec{Closed: true}},
-		"silent":                        {wants: api.NetworkSpec{Closed: true}, there: fail},
-		"hanging":                       {wants: api.NetworkSpec{Closed: true}, hangs: true},
-		"an open network":               {},
-		"exceptions":                    {wants: network},
-		"open here, closed there":       {there: func(p *networkPanel) { p.applied.Network = api.NetworkSpec{Closed: true} }},
-		"exceptions here, closed there": {wants: network, there: func(p *networkPanel) { p.applied.Network = api.NetworkSpec{Closed: true} }},
-		"a password there":              {wants: network, there: func(p *networkPanel) { p.applied.Access = withPassword("eve") }},
-		"by hand":                       {wants: network, there: func(p *networkPanel) { p.byHand = []string{"/etc/x.conf"} }},
-		"the last job failed":           {wants: network, last: api.OpSiteApply},
-		"the last job failed, silent":   {wants: network, last: api.OpSiteApply, there: fail},
-		"the last job failed, hanging":  {wants: network, last: api.OpSiteApply, hangs: true},
-		"the deletion failed":           {wants: network, last: api.OpSiteDelete},
-		"the deletion failed, silent":   {wants: network, last: api.OpSiteDelete, there: fail},
-		"the deletion failed, hanging":  {wants: network, last: api.OpSiteDelete, hangs: true},
+		"in order":                     {wants: api.NetworkSpec{}},
+		"silent":                       {wants: api.NetworkSpec{}, there: fail},
+		"hanging":                      {wants: api.NetworkSpec{}, hangs: true},
+		"exceptions":                   {wants: network},
+		"exceptions here, none there":  {wants: network, there: func(p *networkPanel) { p.applied.Network = api.NetworkSpec{} }},
+		"a password there":             {wants: network, there: func(p *networkPanel) { p.applied.Access = withPassword("eve") }},
+		"by hand":                      {wants: network, there: func(p *networkPanel) { p.byHand = []string{"/etc/x.conf"} }},
+		"the last job failed":          {wants: network, last: api.OpSiteApply},
+		"the last job failed, silent":  {wants: network, last: api.OpSiteApply, there: fail},
+		"the last job failed, hanging": {wants: network, last: api.OpSiteApply, hangs: true},
+		"the deletion failed":          {wants: network, last: api.OpSiteDelete},
+		"the deletion failed, silent":  {wants: network, last: api.OpSiteDelete, there: fail},
+		"the deletion failed, hanging": {wants: network, last: api.OpSiteDelete, hangs: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newNetworkPanel(t, "kind", "php")
@@ -273,12 +271,13 @@ func TestNothingKeepsASiteFromBeingTurnedOff(t *testing.T) {
 // With something else in the form there is a question, but the network is no reason for a code in it.
 func TestTheNetworkIsNoReasonForACodeToTurnASiteOff(t *testing.T) {
 	for name, there := range map[string]func(p *networkPanel){
-		"closed there": func(p *networkPanel) { p.applied.Network = api.NetworkSpec{Closed: true} },
+		"refused there": func(p *networkPanel) { p.applied.Network = api.NetworkSpec{} },
 		"not known": func(p *networkPanel) {
 			p.fails[api.OpSiteNetwork], p.fails[api.OpSiteList] = errors.New("hang up"), errors.New("hang up")
 		},
 	} {
 		p := newNetworkPanel(t, "kind", "php")
+		p.set(closedExcept([]string{"25"}))
 		p.agentHas(func() { there(p) })
 		settings := sitePath(p.site()) + "/settings"
 		if on := p.change(p.panel.get(settings), settings, "aliases", ""); !on.inputs().Has(codeField) {
@@ -293,8 +292,9 @@ func TestTheNetworkIsNoReasonForACodeToTurnASiteOff(t *testing.T) {
 // Nobody was asked about the network when a site is turned off, so what the server refuses it stays refused until somebody
 // enables the site, or says that he means the network.
 func TestNothingOpensTheNetworkOfASiteThatIsOffWithoutAWord(t *testing.T) {
-	p := newNetworkPanel(t, "kind", "php") // open in the panel
-	p.agentHas(func() { p.applied.Network = api.NetworkSpec{Closed: true} })
+	p := newNetworkPanel(t, "kind", "php")
+	p.set(closedExcept([]string{"25"}))
+	p.agentHas(func() { p.applied.Network = api.NetworkSpec{} })
 	path := sitePath(p.site())
 	off := func(when string, res response) {
 		t.Helper()
@@ -310,34 +310,28 @@ func TestNothingOpensTheNetworkOfASiteThatIsOffWithoutAWord(t *testing.T) {
 	p.done()
 	off("the access", p.panel.change(p.panel.get(path+"/access"), path+"/access", "http3", "on"))
 	p.done()
-	if !p.applied.Network.Closed {
+	if p.applied.Network.Ports != nil {
 		t.Fatal("the server has opened it")
 	}
-	wantText(t, "the tab", p.get(p.path), "On the server: closed, without exceptions.", "In the panel: open.")
+	wantText(t, "the tab", p.get(p.path), "On the server: closed, without exceptions.", "In the panel: closed, except for port 25 of this server.")
 
-	// All settings, on purpose. This says what it opens.
-	const says = "On the server, the network of the site is closed, without exceptions. This opens it"
+	// All settings, on purpose.
 	if res := p.confirm(p.post(path+"/apply", "version", p.version())); res.StatusCode != 303 || p.noWider() {
 		t.Errorf("applied again: %d, no wider network: %t", res.StatusCode, p.noWider())
 	}
 	p.done()
-	if p.applied.Network.Closed {
-		t.Error("it is still closed")
+	if p.applied.Network.Ports == nil {
+		t.Error("it is still refused")
 	}
 	// The tab is about nothing else.
-	p.set(api.NetworkSpec{Closed: true})
+	p.set(api.NetworkSpec{})
 	if res := p.confirm(p.change(p.panel.get(p.path), p.path+"/allow-port", "port", "3000")); res.StatusCode != 303 || p.noWider() {
 		t.Errorf("a port: %d, no wider network: %t", res.StatusCode, p.noWider())
 	}
 	p.done()
-	if res := p.confirm(p.post(p.path+"/open", "version", p.version())); res.StatusCode != 303 || p.noWider() {
-		t.Errorf("everything: %d, no wider network: %t", res.StatusCode, p.noWider())
-	}
-	p.done()
-
-	p.agentHas(func() { p.applied.Network = api.NetworkSpec{Closed: true} })
+	p.agentHas(func() { p.applied.Network = api.NetworkSpec{} })
 	question := p.panel.change(p.panel.get(path+"/settings"), path+"/settings", "enabled", "on")
-	wantText(t, "enabled", question, says)
+	wantText(t, "enabled", question, "The server refuses the site now what the settings of the panel allow: port 3000 of this server.")
 	if res := p.confirm(question); res.StatusCode != 303 || p.noWider() {
 		t.Errorf("enabled: %d, no wider network: %t", res.StatusCode, p.noWider())
 	}
@@ -372,7 +366,7 @@ func TestWhenASiteCannotBeTurnedOff(t *testing.T) {
 			lastJobFailed(t, p.panel, api.OpSiteDelete)
 			p.agentHas(func() { p.deleting = true })
 		}, "delet"},
-		"a job is on its way": {func(p *networkPanel) { p.requestNetwork(api.NetworkSpec{Closed: true}) }, ""},
+		"a job is on its way": {func(p *networkPanel) { p.requestNetwork(api.NetworkSpec{}) }, ""},
 	} {
 		p := newNetworkPanel(t, "kind", "php")
 		settings := sitePath(p.site()) + "/settings"
@@ -394,9 +388,9 @@ func TestWhatASiteIsOnceItIsEnabled(t *testing.T) {
 		network api.NetworkSpec
 		says    []string
 	}{
-		"PHP": {[]string{"kind", "php", "public_dir", "web"}, api.NetworkSpec{Closed: true}, []string{"What the site is once it is enabled: PHP application. Its visitors see what is in /var/www/a.example/web.", "Its names once it is enabled: a.example and www.a.example."}},
-		"a proxy with an open network": {[]string{"kind", "proxy", "proxy", "http://127.0.0.1:3000"}, api.NetworkSpec{},
-			[]string{"are passed on to http://127.0.0.1:3000", "Its names once it is enabled: a.example and www.a.example.", "it reaches everything on this server and in its private networks then"}},
+		"PHP": {[]string{"kind", "php", "public_dir", "web"}, api.NetworkSpec{}, []string{"What the site is once it is enabled: PHP application. Its visitors see what is in /var/www/a.example/web.", "Its names once it is enabled: a.example and www.a.example."}},
+		"a proxy": {[]string{"kind", "proxy", "proxy", "http://127.0.0.1:3000"}, api.NetworkSpec{},
+			[]string{"are passed on to http://127.0.0.1:3000", "Its names once it is enabled: a.example and www.a.example."}},
 		"exceptions": {[]string{"kind", "static"}, closedExcept([]string{"25"}), []string{"What the site is once it is enabled: Static files.", "it also reaches port 25 of this server then."}},
 	} {
 		p := newNetworkPanel(t, tt.fields...)
@@ -408,24 +402,17 @@ func TestWhatASiteIsOnceItIsEnabled(t *testing.T) {
 		p.done()
 		question := p.change(p.panel.get(settings), settings, "enabled", "on")
 		wantText(t, name, question, append(tt.says, "It is enabled: visitors reach it again", "enter a new code")...)
-		if tt.network.Closed && strings.Contains(question.text(), "it reaches everything") {
-			t.Errorf("%s: %s", name, question.text())
-		}
 		if strings.Count(question.text(), "are passed on to") > 1 {
 			t.Errorf("%s says it twice: %s", name, question.text())
 		}
-		// The server alone has it off, and it keeps the network closed.
+		// The server alone has it off, and it refuses what the panel allows.
 		if res := p.confirm(question); res.StatusCode != 303 {
 			t.Fatalf("%s: %d %s", name, res.StatusCode, res.text())
 		}
 		p.done()
-		p.agentHas(func() { p.applied.Enabled, p.applied.Network = false, api.NetworkSpec{Closed: true} })
+		p.agentHas(func() { p.applied.Enabled, p.applied.Network = false, api.NetworkSpec{} })
 		if again := p.post(sitePath(p.site())+"/apply", "version", p.version()); !again.inputs().Has(codeField) || !strings.Contains(again.text(), "Its names once it is enabled: a.example and www.a.example.") {
 			t.Errorf("%s, off on the server: %s", name, again.text())
-		}
-		p.agentHas(func() { p.applied.Network = tt.network })
-		if again := p.post(sitePath(p.site())+"/apply", "version", p.version()); strings.Contains(again.text(), "it reaches everything on this server") == tt.network.Closed {
-			t.Errorf("%s, off on the server, with the same network: %s", name, again.text())
 		}
 	}
 }
@@ -433,7 +420,7 @@ func TestWhatASiteIsOnceItIsEnabled(t *testing.T) {
 // The server can have other settings than the panel, which the form then brings as well.
 func TestAChangeSaysWhatItInterruptsOnTheServer(t *testing.T) {
 	p := newNetworkPanel(t, "kind", "php") // PHP 8.4 in the panel
-	p.set(api.NetworkSpec{Closed: true})
+	p.set(api.NetworkSpec{})
 	settings := sitePath(p.site()) + "/settings"
 	ask := func(fields ...string) response { return p.change(p.panel.get(settings), settings, fields...) }
 	const also = "The server has other settings than the panel now, so this also happens:"
@@ -464,7 +451,7 @@ func TestAChangeSaysWhatItInterruptsOnTheServer(t *testing.T) {
 // What a site that was turned off does not reach any more is named before it is enabled, and the panel never asks for less.
 func TestAnApplicationThatTheServerKeepsClosed(t *testing.T) {
 	p := newNetworkPanel(t, "kind", "proxy", "proxy", "http://127.0.0.1:3000")
-	p.set(api.NetworkSpec{Closed: true})
+	p.set(api.NetworkSpec{})
 	settings := sitePath(p.site()) + "/settings"
 	if res := p.panel.change(p.panel.get(settings), settings, "enabled", "-"); res.StatusCode != 303 {
 		t.Fatal(res.StatusCode, res.text())
@@ -485,7 +472,7 @@ func TestAnotherVersionOnTheServerRestartsPrograms(t *testing.T) {
 		p.applied.PHP.Version = version("8.3")
 		p.fails[api.OpProgramsStatus] = errors.New("hang up")
 	})
-	wantText(t, "to close the network", p.post(p.path+"/close", "version", p.version()), "PHP of the site restarts.", says)
+	wantText(t, "to allow something", p.post(p.path+"/allow-port", "version", p.version(), "port", "25"), "PHP of the site restarts.", says)
 
 	taken := sitesPanel(t)
 	there := api.SiteSpec{Domain: domain("old.example"), User: ident.DeriveSiteUser(domain("old.example")), Kind: api.KindPHP, PHP: new(defaultLimits), Enabled: true}

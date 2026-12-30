@@ -26,21 +26,6 @@ type advice struct {
 	Title, Why texts.Text
 
 	Command string // for the server, "" if something has to be done first, or in the panel
-
-	Sites []adviceSite // that it is about, if it is about some
-}
-
-type adviceSite struct {
-	Name string
-	Path string // of the tab on which it is followed
-}
-
-// Names are those of the sites.
-func (a advice) Names() (names []string) {
-	for _, site := range a.Sites {
-		names = append(names, site.Name)
-	}
-	return names
 }
 
 const (
@@ -48,8 +33,6 @@ const (
 	swapAdvice    = "swap"
 	poolAdvice    = "buffer-pool"
 	redisAdvice   = "overcommit"
-	networkAdvice = "network-rules"
-	openAdvice    = "open-sites"
 	numbersAdvice = "user-numbers"
 	peopleAdvice  = "people"
 	sharedAdvice  = "shared-numbers"
@@ -58,8 +41,7 @@ const (
 )
 
 // adviceTopics are the keys that there are, and what the audit log calls them.
-var adviceTopics = map[string]string{clockAdvice: "the clock", swapAdvice: "the swap", poolAdvice: "the memory of MariaDB", redisAdvice: "the memory for Redis", networkAdvice: "the rules for the network", openAdvice: "the network of sites",
-	numbersAdvice: "the numbers of new accounts", peopleAdvice: "accounts with a number for sites", sharedAdvice: "accounts with the number of a site", mailAdvice: "the notifications", sshAdvice: "passwords over SSH"}
+var adviceTopics = map[string]string{clockAdvice: "the clock", swapAdvice: "the swap", poolAdvice: "the memory of MariaDB", redisAdvice: "the memory for Redis", numbersAdvice: "the numbers of new accounts", peopleAdvice: "accounts with a number for sites", sharedAdvice: "accounts with the number of a site", mailAdvice: "the notifications", sshAdvice: "passwords over SSH"}
 
 // maxAdviceState is how long the state in a form can be.
 const maxAdviceState = 64
@@ -144,46 +126,8 @@ const (
 	networkIdle    = "idle"
 )
 
-var networkTitle = texts.Of("warnings.network_missing")
-
-// adviceAboutNetwork is about rules that cannot be loaded while no site is closed. A server whose kernel has none for such
-// rules can only be left as it is, and nothing is lost there. As soon as a site is closed, this is a warning that stays.
-func adviceAboutNetwork(s api.ServerStatus) (a advice, ok bool) {
-	if networkBroken(s) == "" || s.NetworkClosed {
-		return advice{}, false
-	}
-	return advice{Key: networkAdvice, State: "all-open", Title: networkTitle, Command: networkCommand,
-		Why: texts.Of("advice.network", "problem", sentenceEnd(capital(s.NetworkProblem)))}, true
-}
-
-// adviceAboutOpenSites is about all sites that reach everything on the server, as they are there and not as the panel wants
-// them. known is false if there can be others, or if nobody can close one at present: then there is no advice that anybody
-// could follow, see adviceAboutNetwork.
-func (h *health) adviceAboutOpenSites() (a advice, ok, known bool) {
-	if h.Server == nil || h.Check == nil || h.Server.NetworkUnknown || networkBroken(*h.Server) != "" {
-		return a, false, false
-	}
-	known = true
-	for _, checked := range h.Check.Sites {
-		site := h.site(checked.Domain)
-		switch {
-		case checked.Network == nil:
-			known = false
-		case site != nil && !checked.Network.Closed:
-			a.Sites = append(a.Sites, adviceSite{checked.Domain.String(), fmt.Sprintf("/sites/%d/network", site.ID)})
-		}
-	}
-	if len(a.Sites) == 0 {
-		return a, false, known
-	}
-	slices.SortFunc(a.Sites, func(x, y adviceSite) int { return strings.Compare(x.Name, y.Name) })
-	a.Key, a.State = openAdvice, "open"
-	a.Title, a.Why = texts.Of("advice.open_title", "n", len(a.Sites)), texts.Of("advice.open", "n", len(a.Sites))
-	return a, true, known
-}
-
 // warns reports whether the advice is a warning as well, until somebody hides it.
-func (a advice) warns() bool { return a.Key == clockAdvice || a.Key == networkAdvice }
+func (a advice) warns() bool { return a.Key == clockAdvice }
 
 var (
 	adviceAboutClock   = advice{Key: clockAdvice, State: "unsynchronized", Title: texts.Of("advice.clock_title"), Why: texts.Of("advice.clock"), Command: "sudo simple-panel server clock"}
@@ -305,9 +249,6 @@ func (a advice) hiddenBy(state string) bool {
 func (h *health) aboutSettings(hidden map[string]string) {
 	var all []advice
 	if h.Server != nil {
-		if a, ok := adviceAboutNetwork(*h.Server); ok {
-			all = append(all, a)
-		}
 		if h.Server.SSH.Passwords {
 			all = append(all, adviceAboutSSH)
 		}
@@ -315,9 +256,6 @@ func (h *health) aboutSettings(hidden map[string]string) {
 	if h.Settings != nil {
 		h.NotKnown = unknownSettings(*h.Settings)
 		all = append(all, adviceOf(*h.Settings)...)
-	}
-	if a, ok, _ := h.adviceAboutOpenSites(); ok {
-		all = append(all, a)
 	}
 	if h.Notify != nil && !h.Notify.On {
 		all = append(all, adviceAboutMails)
@@ -331,10 +269,7 @@ func (h *health) aboutSettings(hidden map[string]string) {
 			continue
 		}
 		h.Advice = append(h.Advice, a)
-		switch a.Key { // the others can wait
-		case networkAdvice:
-			h.warn(warning{Key: networkAdvice, Names: []string{networkMissing}, Kind: "warning", Path: "/server", Section: adviceSection, Title: a.Title, Command: a.Command, Text: a.Why})
-		case clockAdvice:
+		if a.Key == clockAdvice { // the others can wait
 			h.warn(warning{Key: "clock", Kind: "warning", Path: "/server", Section: adviceSection, Title: a.Title, Command: a.Command, Text: texts.Of("warnings.clock_text")})
 		}
 	}
@@ -343,8 +278,7 @@ func (h *health) aboutSettings(hidden map[string]string) {
 // forgetSolved ends the hiding of advice that nobody would get any more, so that it is there again if
 // the same goes wrong another time. What is not known may still be wrong.
 func (s *server) forgetSolved(ctx context.Context, h *health, hidden map[string]string) {
-	known := map[string]bool{networkAdvice: h.Server != nil && !h.Server.NetworkUnknown, mailAdvice: h.Notify != nil, sshAdvice: h.Server != nil && !h.Server.SSH.Broken}
-	_, _, known[openAdvice] = h.adviceAboutOpenSites()
+	known := map[string]bool{mailAdvice: h.Notify != nil, sshAdvice: h.Server != nil && !h.Server.SSH.Broken}
 	if h.Settings != nil {
 		maps.Copy(known, knownTopics(*h.Settings))
 	}
