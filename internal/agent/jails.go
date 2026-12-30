@@ -101,9 +101,6 @@ func (a *Agent) renewJails(ctx context.Context, p rpc.Progress) error {
 		if before, err = a.runningJails(ctx); err != nil {
 			return fmt.Errorf("fail2ban does not say what it does: %w", err)
 		}
-		// Those of version 0.6, for the panel, which are not in the files any more. Waiting for them would fail every update. To
-		// be deleted after 0.7.0.
-		before = slices.DeleteFunc(before, func(jail string) bool { return jail == "simple-panel-gate" || jail == "simple-panel-login" })
 	}
 	restart := func(ctx context.Context) error {
 		if unit.stopped() {

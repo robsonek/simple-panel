@@ -62,7 +62,7 @@ type certificateRecord struct {
 
 	// What follows is about the last order, if it failed or if nobody has seen its end.
 	Tried    time.Time
-	For      []string  // the names that the certificate was to have in the end. Without them, it was for the present ones
+	For      []string  // the names that the certificate was to have in the end
 	Failures int       // in a row. Those of orders that somebody asked for are at most one of them
 	Error    string    // "" if it did not fail
 	Until    time.Time // Let's Encrypt refuses orders until then, if it has said so
@@ -125,7 +125,7 @@ func (r *certificateRecord) succeeded() {
 // isFor reports whether the last failure is about these names. A save that changes them orders anyway. This is for the
 // loop, if that order had to wait for the DNS or for certbot.
 func (r *certificateRecord) isFor(names []string) bool {
-	return len(r.For) == 0 || sameNames(r.For, names)
+	return sameNames(r.For, names)
 }
 
 // sameNames reports whether these are the same names, in any order.

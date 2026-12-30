@@ -128,7 +128,7 @@ func noNightlyBackup(t *testing.T) {
 // TestUpgradeFromTheNewestRelease runs before each release is signed: a server of the newest one before it, which run.sh finds by
 // its tag, gets this version while people visit its sites. Nobody may notice, and each site has to stay on its own.
 //
-// The release changes with time, so this only does what every version since 0.5.0 can. No test is for
+// The release changes with time, so this only does what every version since 0.7.0 can. No test is for
 // what one release in particular has.
 func TestUpgradeFromTheNewestRelease(t *testing.T) {
 	version := newestReleased(t)

@@ -3,7 +3,6 @@
 package vm
 
 import (
-	_ "embed"
 	"fmt"
 	"io/fs"
 	"net/url"
@@ -362,11 +361,6 @@ func checkLogSizes(t *testing.T) {
 	}
 }
 
-// rotationOf02 is the configuration of version 0.2, see TestNoSiteHoldsUpTheRotation.
-//
-//go:embed logrotate-0.2.conf
-var rotationOf02 string
-
 const rotationConf = "/etc/logrotate.d/simple-panel"
 
 // rotateWith runs logrotate with this configuration, and ends it after limit.
@@ -409,15 +403,20 @@ func TestNoSiteHoldsUpTheRotation(t *testing.T) {
 	}
 	dir := "/var/log/simple-panel/sites/a.test/"
 	present := string(readOptional(rotationConf))
+	const stays = "\tnocompress\n"
+	if strings.Count(present, stays) != 1 {
+		t.Fatalf("the configuration does not have %q once", stays)
+	}
+	compressing := strings.Replace(present, stays, "\tcompress\n\tdelaycompress\n", 1)
 
-	// A file with holes. The first rotation of 0.2 only renames it, and the second one compresses it.
+	// A file with holes, if root compressed the logs of PHP. The first rotation only renames it, and the second one compresses it.
 	huge := "cd " + dir + " && for f in php.log*; do truncate -s 10T $f; done; echo mine >>php.log"
 	asSite(t, evil, huge)
-	rotateWith(t, rotationOf02, 20*time.Second)
+	rotateWith(t, compressing, 20*time.Second)
 	asSite(t, evil, "echo more >>"+dir+"php.log")
 	moved := lineIn(t, other, "before")
-	if lasted, _, ended := rotateWith(t, rotationOf02, 20*time.Second); ended || moved() {
-		t.Errorf("the configuration of 0.2 is through with a file of 10 TB after %s, so this proves nothing", lasted)
+	if lasted, _, ended := rotateWith(t, compressing, 20*time.Second); ended || moved() {
+		t.Errorf("a configuration that compresses is through with a file of 10 TB after %s, so this proves nothing", lasted)
 	}
 	if err := os.Remove(dir + "php.log.1.gz"); err != nil {
 		t.Error(err) // half of it
@@ -521,9 +520,8 @@ $m = str_repeat('nonsense', 200); for ($end = microtime(true) + 14; microtime(tr
 	<-done
 }
 
-// Each day of the log of PHP is there for two weeks, in the order of the days, and so are those that version
-// 0.2 has compressed.
-func TestOldLogsOfPHP(t *testing.T) {
+// Each day of the log of PHP is there for two weeks, in the order of the days.
+func TestLogsOfPHPStayForTwoWeeks(t *testing.T) {
 	webServer(t)
 	needSandbox(t)
 	outsideNetwork(t)
@@ -536,7 +534,7 @@ func TestOldLogsOfPHP(t *testing.T) {
 	dir := "/var/log/simple-panel/sites/a.test/"
 	conf := string(readOptional(rotationConf))
 	day := 0
-	next := func(conf string) {
+	next := func() {
 		t.Helper()
 		day++
 		get(t, fmt.Sprintf("http://a.test/?day=%d", day))
@@ -557,42 +555,8 @@ func TestOldLogsOfPHP(t *testing.T) {
 		}
 		return strings.Join(all, " ")
 	}
-	for range 4 {
-		next(rotationOf02)
-	}
-	if !exists(dir + "php.log.4.gz")() {
-		t.Fatal("0.2 has not compressed anything")
-	}
-	next(conf)
-	if got := days(); !sameDays(got, 1, 5) {
-		t.Errorf("after the change to this configuration there are the days %s", got)
-	}
-	// Their time is over after two weeks, as before.
-	old := time.Now().Add(-16 * 24 * time.Hour)
-	for _, name := range []string{"php.log.3.gz", "php.log.4.gz"} {
-		if err := os.Chtimes(dir+name, old, old); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// Also if no PHP writes anything, and so none of its logs is rotated.
-	if err := os.Truncate(dir+"php.log", 0); err != nil {
-		t.Fatal(err)
-	}
-	if _, said, ended := rotateWith(t, conf, time.Minute); !ended || said != "" {
-		t.Errorf("%v, %s", ended, said)
-	}
-	if got := days(); !sameDays(got, 3, 5) || exists(dir+"php.log.3.gz")() || exists(dir+"php.log.4.gz")() {
-		t.Errorf("without a rotation of the logs of PHP there are the days %s", got)
-	}
-	next(conf)
-	if got := days(); !sameDays(got, 3, 6) || !exists(dir+"php.log.2.gz")() {
-		t.Errorf("there are the days %s", got)
-	}
-	for range 14 {
-		next(conf)
-	}
-	if err := os.Remove(dir + "php.log.2.gz"); err != nil {
-		t.Fatal(err)
+	for range 20 {
+		next()
 	}
 	if got := days(); !sameDays(got, 7, 20) {
 		t.Errorf("after two weeks there are the days %s", got)

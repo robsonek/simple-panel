@@ -14,7 +14,7 @@
 # JOBS  how many clones to run at once: 1 (default) or 2
 # PORT  where dev makes the panel available on localhost: 18080 by default
 # SP_VM_OUT  the directory for the logs, an absolute path: dist/vm by default
-# SP_VM_NEWEST  the release that the tests of an upgrade begin with, for example 0.5.0: that of
+# SP_VM_NEWEST  the release that the tests of an upgrade begin with, for example 0.7.0: that of
 #               "run.sh newest" by default. With "none" they are left out, for a first release
 # SP_VM_RESULTS  a file that gets a line for each test: its name, ok or FAIL, and its seconds. With it, all
 #                tests run, also after a failure: the VM leaves its journal next to the log and is deleted. What

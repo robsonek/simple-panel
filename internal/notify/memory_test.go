@@ -1037,23 +1037,6 @@ func TestLongNamesAreToldApart(t *testing.T) {
 	}
 }
 
-// A memory from before names were kept whole has them shortened to 200 bytes. Such a problem is told once more, as over and
-// as new, and then never again.
-func TestAShortenedNameFromBefore(t *testing.T) {
-	path := "/etc/nginx/" + strings.Repeat("x", 220)
-	r := with(problem("files-changed", status.Warning, "", path))
-	w := newWalk(t)
-	w.m.Things = []thing{{Key: "files-changed", Name: within(path, 200), With: []string{mark(within(path, 200))}, Title: "x", Level: status.Warning, Told: status.Warning, Open: true, Here: true, There: time.Hour, Calm: time.Hour, Rounds: 1}}
-	fresh, over := w.mails(r)
-	for range 20 {
-		again, ended := w.mails(r)
-		fresh, over = fresh+again, over+ended
-	}
-	if fresh != 1 || over != 1 || len(w.m.Things) != 2 {
-		t.Errorf("%d new, %d over, %d things", fresh, over, len(w.m.Things))
-	}
-}
-
 func TestWithin(t *testing.T) {
 	for text, want := range map[string]string{"": "", "abcdefghij": "abcdefghij", "abcdefghijk": "abcdefg…", "żżżżżż": "żżż…", strings.Repeat("\U0001f600", 3): "\U0001f600…"} {
 		if got := within(text, 10); got != want || len(got) > 10 {
