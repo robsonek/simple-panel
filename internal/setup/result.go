@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/sshd"
-	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 // Replaced by tests.
@@ -234,27 +233,8 @@ func (s *Setup) resultAdmin(ctx context.Context) ([]string, error) {
 	if user == nil {
 		return s.changed("admin", fmt.Sprintf("the administrator %s does not exist any more. The panel does not need him; make sure that somebody else can log in and use sudo", name)), nil
 	}
-	out, err := s.command(ctx, "/usr/bin/sudo", "-n", "-l", "-U", name)
-	var exit *sysrun.ExitError
-	if err != nil && !errors.As(err, &exit) {
-		return nil, err
-	}
-	// The last rule about a command counts, wherever it is.
-	last := ""
-	for line := range strings.Lines(out) {
-		if m := sudoRule.FindStringSubmatch(strings.TrimRight(line, "\n")); m != nil {
-			last = m[1]
-		}
-	}
-	if err == nil && strings.Contains(last, "NOPASSWD:") {
-		return nil, nil
-	}
-	return s.changed("sudo", fmt.Sprintf("the administrator %s cannot use sudo for everything without a password, because of what is in /etc/sudoers and /etc/sudoers.d. "+
-		"If you want that back: echo '%s ALL=(ALL:ALL) NOPASSWD: ALL' >%s && chmod 440 %s", name, name, sudoersPath, sudoersPath)), nil
+	return nil, nil
 }
-
-// sudoRule is a rule in the output of "sudo -l" that is about all commands of all users.
-var sudoRule = regexp.MustCompile(`^\s+\(ALL(?: : ALL)?\) ((?:[A-Z_]+: )*)ALL$`)
 
 func (s *Setup) resultSSH(ctx context.Context) ([]string, error) {
 	conf, err := sshd.Effective(ctx, s.run)

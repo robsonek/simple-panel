@@ -44,8 +44,8 @@ const (
 type Answers struct {
 	Domain    ident.Domain `json:",omitzero"` // of the panel; unset if it only has an address
 	Email     string       // for Let's Encrypt
-	AdminUser string
-	AdminKey  ident.SSHKey
+	AdminUser string       // who has started the first run, see Administrator
+	AdminKey  ident.SSHKey `json:",omitzero"` // that he has given; unset if he had one
 }
 
 // record is the content of agent.SetupPath. It has no secrets.
@@ -54,13 +54,7 @@ type record struct {
 	// EmergencyPassword: the administrator had no password, so the setup gives
 	// him one at its end.
 	EmergencyPassword bool
-	// AdminCreated: the administrator is a user that the setup has created or was
-	// about to.
-	AdminCreated bool
-	// Replaced are the administrators and keys of earlier runs that did not get to the
-	// end. Whoever has such a key must not get in for ever because of a mistake.
-	Replaced []replacedKey `json:",omitempty"`
-	// SSHConfirmed: ConfirmSSH has turned off passwords and logins of root.
+	// SSHConfirmed: ConfirmSSH has turned off passwords, and logins of root unless he is the administrator.
 	SSHConfirmed bool
 	// NoGate: nginx asks for no password in front of the panel. The agent changes this as well, with
 	// SetupLock. Records of earlier versions do not have it, and their servers keep the password.
@@ -75,15 +69,6 @@ type record struct {
 	// ShownKey tells which recovery key somebody has seen, see keyID. A run that has made
 	// one can fail before it shows it, and then a later one has to.
 	ShownKey string `json:",omitempty"`
-}
-
-// replacedKey is a key that an earlier run has let in, or was about to.
-type replacedKey struct {
-	User string
-	Key  ident.SSHKey
-	// Created: the user is there because of the setup, so nobody else can have put the
-	// key there.
-	Created bool
 }
 
 // Setup prepares the server it runs on.
@@ -268,9 +253,16 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 		if answers == old.Answers {
 			return nil
 		}
-		return errors.New("the setup of this server has finished with other values. To change the domain, run: sudo simple-panel domain NAME. To change the e-mail address, run: sudo simple-panel email ADDRESS. The administrator cannot change afterwards. Run the setup without these flags to check the server")
+		return errors.New("the setup of this server has finished with other values. To change the domain, run: sudo simple-panel domain NAME. To change the e-mail address, run: sudo simple-panel email ADDRESS. Run the setup without these flags to check the server")
 	}
-	if err := s.checkAdmin(ctx, answers.AdminUser, answers.AdminKey); err != nil {
+	if err := s.suitable(answers.AdminUser); err != nil {
+		return err
+	}
+	key, err := s.adminKey(ctx, answers)
+	if err != nil {
+		return err
+	}
+	if err := s.admits(ctx, answers.AdminUser, key); err != nil {
 		return err
 	}
 	// A new server asks for no password in front of the panel. If one has a password, or a record that does not say
@@ -287,13 +279,10 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 		next.ShownKey = old.ShownKey
 	}
 	if old != nil && old.AdminUser == answers.AdminUser {
-		next.EmergencyPassword, next.AdminCreated = old.EmergencyPassword, old.AdminCreated
+		next.EmergencyPassword = old.EmergencyPassword
 	}
-	if old != nil {
-		next.Replaced = append(slices.Clone(old.Replaced), replacedKey{old.AdminUser, old.AdminKey, old.AdminCreated})
-		next.Replaced = slices.DeleteFunc(next.Replaced, func(r replacedKey) bool {
-			return r.User == answers.AdminUser && isKey(r.Key.String(), answers.AdminKey)
-		})
+	if old != nil && old.AdminKey != (ident.SSHKey{}) && !isKey(old.AdminKey.String(), answers.AdminKey) {
+		s.note(fmt.Sprintf("The SSH key %s of the earlier run may let somebody in as %s. If you do not want that, remove it from %s of his home directory", old.AdminKey, old.AdminUser, authorizedKeys))
 	}
 	if err := os.MkdirAll(s.at(configDir), 0o711); err != nil {
 		return err

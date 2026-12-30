@@ -26,21 +26,127 @@ func (h *host) addUser(line, shadow string) {
 	h.mkdir("/home/" + name)
 }
 
-func TestAdministratorIsCreated(t *testing.T) {
+func TestTheSetupCreatesNobody(t *testing.T) {
 	h := newHost(t)
+	before := h.read("/etc/passwd")
 	h.mustSetup(answers())
-	if got := h.read("/home/admin/.ssh/authorized_keys"); got != testKey+"\n" {
-		t.Errorf("keys: %q", got)
-	}
-	if i := h.ran("/usr/sbin/useradd --create-home --user-group --shell /bin/bash --comment Administrator admin"); i < 0 {
-		t.Errorf("no user: %v", h.lines())
+	if got := h.read("/home/admin/.ssh/authorized_keys"); got != testKey+"\n" || h.read("/etc/passwd") != before {
+		t.Errorf("keys: %q, users: %q", got, h.read("/etc/passwd"))
 	}
 	if h.passwords["admin"] == "" {
 		t.Error("no emergency password")
 	}
+	if rules := h.read(sudoersPath); strings.Contains(rules, "ALL") || !strings.Contains(rules, "SSH_USER_AUTH") {
+		t.Errorf("sudo: %q", rules)
+	}
 	i := slices.IndexFunc(h.Calls(), func(c sysruntest.Call) bool { return c.Path == "/usr/sbin/visudo" })
 	if i < 0 || h.Calls()[i].Stdin != h.read(sudoersPath) {
 		t.Error("visudo did not check the file")
+	}
+}
+
+// Whoever has started the first run is the administrator, and stays it. That is said before the first change.
+func TestWhoTheAdministratorIs(t *testing.T) {
+	const eve = "eve:x:1000:1000:Eve:/home/eve:/bin/bash"
+	who := func(h *host, sudoUser string) (string, bool, error) {
+		h.start(h.root)
+		h.getenv = func(name string) string { return map[string]string{"SUDO_USER": sudoUser}[name] }
+		if err := h.Check(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return h.Administrator(t.Context())
+	}
+	h := newHost(t)
+	h.addUser(eve, "$y$hash")
+	h.write("/home/eve/.ssh/authorized_keys", "# mine\ncommand=\"date\" "+testKey+"\n"+otherKey+"\n")
+	h.write("/root/.ssh/authorized_keys", "no-pty,command=\"echo use another name\" "+testKey+"\n")
+	before := h.snapshot()
+	for _, tt := range []struct {
+		sudo, want, why string
+		hasKey          bool
+	}{
+		{"eve", "eve", "who has started this with sudo", true},
+		{"admin", "admin", "who has started this with sudo", false},
+		{"", "root", "because nobody has started this with sudo", false},
+		{"root", "root", "because nobody has started this with sudo", false},
+	} {
+		name, hasKey, err := who(h, tt.sudo)
+		if err != nil || name != tt.want || hasKey != tt.hasKey || !strings.Contains(h.out.String(), "The administrator of this server is "+tt.want+", "+tt.why) || !strings.Contains(h.out.String(), "Ctrl-C") {
+			t.Errorf("%q: %s, %v, %v\n%s", tt.sudo, name, hasKey, err, h.out)
+		}
+	}
+	if !maps.Equal(h.snapshot(), before) {
+		t.Error("something was changed")
+	}
+
+	// Another one starts the next run, before the first has ended and afterwards.
+	a := Answers{Email: "a@example.com", AdminUser: "eve"}
+	h.fail["/test/install nginx"] = "no network"
+	if err := h.setup(a); err == nil {
+		t.Fatal("no error")
+	}
+	clear(h.fail)
+	for _, sudo := range []string{"admin", ""} {
+		if name, hasKey, err := who(h, sudo); err != nil || name != "eve" || !hasKey || !strings.Contains(h.out.String(), "is eve, as in the earlier run") {
+			t.Errorf("after an unfinished run, %q: %s, %v, %v\n%s", sudo, name, hasKey, err, h.out)
+		}
+	}
+	h.mustSetup(*h.Earlier())
+	if !strings.Contains(h.out.String(), "ssh eve@203.0.113.7") {
+		t.Errorf("the end names somebody else:\n%s", h.out)
+	}
+	for _, sudo := range []string{"admin", ""} {
+		if name, hasKey, err := who(h, sudo); err != nil || name != "eve" || !hasKey {
+			t.Errorf("later, %q: %s, %v, %v", sudo, name, hasKey, err)
+		}
+	}
+	if keys := h.read("/home/eve/.ssh/authorized_keys"); strings.Count(keys, "ssh-") != 2 || h.record.AdminKey != (ident.SSHKey{}) || h.passwords["eve"] != "" {
+		t.Errorf("he had all, and got something: %q, %+v, %q", keys, h.record, h.passwords)
+	}
+}
+
+// Without a key he could not log in once SSH accepts nothing else.
+func TestAnAdministratorNeedsAKey(t *testing.T) {
+	h := newHost(t)
+	a := answers()
+	a.AdminKey = ident.SSHKey{}
+	for name, keys := range map[string]string{
+		"no file": "", "a comment": "# none\n", "a command": "command=\"date\" " + testKey + "\n", "another type": "ssh-dss AAAAB3NzaC1kc3M= x\n",
+	} {
+		h.write("/home/admin/.ssh/authorized_keys", keys)
+		before := h.snapshot()
+		if err := h.setup(a); err == nil || !strings.Contains(err.Error(), "no key of admin") || !maps.Equal(h.snapshot(), before) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// sshd accepts shorter ones than the setup takes from somebody, unless it says something else.
+	h.write("/home/admin/.ssh/authorized_keys", rsaKey(t, 2048)+"\n")
+	h.write("/etc/ssh/sshd_config.d/70-rsa.conf", "RequiredRSASize 3072\n")
+	if err := h.setup(a); err == nil || !strings.Contains(err.Error(), "no key of admin") {
+		t.Errorf("a key that is too short for sshd: %v", err)
+	}
+	h.remove("/etc/ssh/sshd_config.d/70-rsa.conf")
+	h.mustSetup(a)
+}
+
+func TestRootAsTheAdministrator(t *testing.T) {
+	h := newHost(t)
+	const file = "/root/.ssh/authorized_keys"
+	const hint = "command=\"echo use another name\" " + otherKey + "\n"
+	h.write(file, hint)
+	a := answers()
+	a.AdminUser = "root"
+	h.mustSetup(a)
+	if got := h.read(file); got != hint+testKey+"\n" || h.passwords["root"] == "" || !strings.Contains(h.out.String(), "ssh root@panel.example.com") {
+		t.Errorf("%q, %q\n%s", got, h.passwords, h.out)
+	}
+	for _, value := range []string{"no", "forced-commands-only"} {
+		h := newHost(t)
+		h.write("/etc/ssh/sshd_config.d/70-root.conf", "PermitRootLogin "+value+"\n")
+		before := h.snapshot()
+		if err := h.setup(a); err == nil || !strings.Contains(err.Error(), "SSH does not let root log in (PermitRootLogin "+value+"). Start this with sudo") || !maps.Equal(h.snapshot(), before) {
+			t.Errorf("%s: %v", value, err)
+		}
 	}
 }
 
@@ -71,41 +177,6 @@ func TestExistingAdministratorKeepsWhatHeHas(t *testing.T) {
 		}
 		if usable := strings.HasPrefix(tt.shadow, "$"); (h.passwords["eve"] == "") != usable {
 			t.Errorf("%s: emergency password %q", tt.name, h.passwords["eve"])
-		}
-		for _, line := range h.lines() {
-			if strings.Contains(line, "useradd") {
-				t.Errorf("%s: %s", tt.name, line)
-			}
-		}
-	}
-}
-
-func TestHomeOfAHalfCreatedAdministrator(t *testing.T) {
-	for _, partly := range []bool{false, true} {
-		h := newHost(t)
-		h.half = true
-		func() {
-			defer func() {
-				if recover() != (killed{}) {
-					t.Fatal("useradd was not killed")
-				}
-			}()
-			h.setup(answers())
-		}()
-		h.half = false
-		if partly {
-			h.mkdir("/home/admin")
-		}
-		h.mustSetup(answers())
-		if got := h.read("/home/admin/.ssh/authorized_keys"); got != testKey+"\n" {
-			t.Errorf("keys: %q", got)
-		}
-		info, err := os.Stat(h.at("/home/admin"))
-		if err != nil || info.Mode().Perm() != 0o700 && partly {
-			t.Errorf("home: %v %v", info, err)
-		}
-		if h.passwords["admin"] == "" {
-			t.Error("no emergency password")
 		}
 	}
 }
@@ -181,7 +252,6 @@ func TestAdministratorThatAMatchBlockRefuses(t *testing.T) {
 		unknown bool     // the setup does not run in an SSH session
 		want    []string // parts of the reason; nil if accepted
 		limit   string   // the warning, if accepted
-		later   string   // the warning before a user is created who is refused then
 	}{
 		"denied":                    {conf: "Match User %s\nDenyUsers %s\n", want: []string{file, `"DenyUsers %s" below "Match User %s"`, "delete it", "systemctl reload ssh"}},
 		"denied group":              {conf: "Match User %s\nDenyGroups %s x\n", want: []string{`"DenyGroups %s x" below "Match User %s"`, `"DenyGroups x"`}},
@@ -191,7 +261,7 @@ func TestAdministratorThatAMatchBlockRefuses(t *testing.T) {
 		"the general does not help": {conf: "AllowUsers %s\nMatch User %s\nAllowUsers bob\n", want: []string{`"AllowUsers bob" below`}},
 		"other lists add up":        {conf: "AllowGroups wheel\nMatch User %s\nAllowUsers %s\n", want: []string{`"AllowGroups wheel". Change`}},
 		"somebody else":             {conf: "Match User bob\nDenyUsers %s\n"},
-		"his group":                 {conf: "Match Group %s\nDenyUsers %s\n", want: []string{`"DenyUsers %s" below "Match Group %s"`}, later: "SSH may refuse the user %s as soon as he exists"},
+		"his group":                 {conf: "Match Group %s\nDenyUsers %s\n", want: []string{`"DenyUsers %s" below "Match Group %s"`}},
 		"another group":             {conf: "Match Group wheel\nDenyUsers %s\n"},
 
 		"his address":                   {conf: "Match Address 192.0.2.0/24\nDenyUsers %s\n", want: []string{`"DenyUsers %s" below "Match Address 192.0.2.0/24"`}},
@@ -202,7 +272,7 @@ func TestAdministratorThatAMatchBlockRefuses(t *testing.T) {
 		"some address and himself":      {conf: "Match Address 0.0.0.0/0\nDenyUsers %s\nMatch User %s\nDenyUsers %s\n", unknown: true, want: []string{`below "Match User %s"`}},
 		"for him, from another address": {conf: "Match User %s Address 10.0.0.0/8\nAllowGroups wheel\n", limit: some},
 	} {
-		for _, user := range []string{"admin", "eve"} { // eve exists
+		for _, user := range []string{"admin", "eve"} {
 			name := name + ", " + user
 			fill := func(text string) string { return strings.ReplaceAll(text, "%s", user) }
 			h := newHost(t)
@@ -230,14 +300,7 @@ func TestAdministratorThatAMatchBlockRefuses(t *testing.T) {
 					t.Errorf("%s: no %s in: %v", name, fill(want), err)
 				}
 			}
-			if tt.later != "" && user == "admin" {
-				if !strings.Contains(h.out.String(), fill(tt.later)) {
-					t.Errorf("%s: no warning:\n%s", name, h.out)
-				}
-				if _, err := os.Stat(h.at(sudoersPath)); err == nil {
-					t.Errorf("%s: he can use sudo already", name)
-				}
-			} else if !maps.Equal(h.snapshot(), before) {
+			if !maps.Equal(h.snapshot(), before) {
 				t.Errorf("%s: something was changed", name)
 			}
 		}
@@ -270,7 +333,7 @@ func TestKeyThatSSHWouldNotRead(t *testing.T) {
 		"from another":          {"Match Address 10.0.0.0/8\nPubkeyAuthentication no\n", "some"},
 		"another way there":     {"Match Address 10.0.0.0/8\nAuthenticationMethods publickey,password\n", "some"},
 		"another file there":    {"Match Address 10.0.0.0/8\nAuthorizedKeysFile none\n", "some"},
-		"for his group":         {"Match Group admin\nPubkeyAuthentication no\n", "later"},
+		"for his group":         {"Match Group admin\nPubkeyAuthentication no\n", "accepts no keys"},
 		"another type":          {"PubkeyAcceptedAlgorithms rsa-sha2-512,ecdsa-*\n", `keys of the type ssh-ed25519 (` + file + ` has the line "PubkeyAcceptedAlgorithms rsa-sha2-512,ecdsa-*"). Add ssh-ed25519 to that line`},
 		"without this type":     {"PubkeyAcceptedAlgorithms -ssh-ed*\n", "keys of the type ssh-ed25519"},
 		"with this type":        {"PubkeyAcceptedAlgorithms rsa-sha2-512,ssh-ed25519\n", ""},
@@ -292,11 +355,6 @@ func TestKeyThatSSHWouldNotRead(t *testing.T) {
 		case "", "some":
 			if err != nil {
 				t.Errorf("%s: %v", name, err)
-			}
-			continue
-		case "later": // sshd does not know the groups of a user before he exists
-			if err == nil || !strings.Contains(err.Error(), "accepts no keys") || !strings.Contains(h.out.String(), "SSH may not accept the key of admin as soon as he exists") {
-				t.Errorf("%s: %v\n%s", name, err, h.out)
 			}
 			continue
 		}
@@ -336,7 +394,7 @@ func TestKeyThatSSHWouldNotRead(t *testing.T) {
 
 func TestAlgorithmsOfRSA(t *testing.T) {
 	// This is a key of 3072 bits.
-	key := rsaKey(t)
+	key := must(ident.ParseSSHKey(rsaKey(t, 3072)))
 	for list, want := range map[string]bool{"rsa-sha2-512": true, "rsa-sha2-256,ssh-ed25519": true, "ssh-rsa": false, "ssh-ed25519": false, "-rsa-sha2-512": true, "-rsa-*": false, "^ssh-ed25519": true} {
 		if algorithmAccepted(list, key) != want {
 			t.Errorf("%s: %v", list, !want)
@@ -347,9 +405,9 @@ func TestAlgorithmsOfRSA(t *testing.T) {
 	}
 }
 
-func rsaKey(t *testing.T) ident.SSHKey {
+func rsaKey(t *testing.T, bits int) string {
 	t.Helper()
-	private, err := rsa.GenerateKey(rand.Reader, 3072)
+	private, err := rsa.GenerateKey(rand.Reader, bits)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,84 +415,33 @@ func rsaKey(t *testing.T) ident.SSHKey {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return must(ident.ParseSSHKey(string(ssh.MarshalAuthorizedKey(public))))
+	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(public)))
 }
 
-// The first run got wrong answers and stopped. What it has let in must not stay.
-func TestAKeyOfAnUnfinishedRunIsTakenAway(t *testing.T) {
-	const file = "/.ssh/authorized_keys"
-	stopped := func(t *testing.T, prepare func(h *host)) *host {
-		t.Helper()
-		h := newHost(t)
-		if prepare != nil {
-			prepare(h)
-		}
-		wrong := answers()
-		wrong.AdminKey = must(ident.ParseSSHKey(otherKey + " wrong"))
-		h.fail["/test/install nginx"] = "no network"
-		if err := h.setup(wrong); err == nil || !strings.Contains(h.read("/home/admin"+file), otherKey) {
-			t.Fatalf("%v, keys %q", err, h.read("/home/admin"+file))
-		}
-		clear(h.fail)
-		return h
-	}
-
-	h := stopped(t, nil)
-	h.write("/home/admin"+file, "# mine\n"+h.read("/home/admin"+file))
-	h.mustSetup(answers())
-	if got := h.read("/home/admin" + file); got != "# mine\n"+testKey+"\n" {
-		t.Errorf("keys: %q", got)
-	}
-	if !strings.Contains(h.out.String(), "Removing the SSH key "+otherKey) || len(h.record.Replaced) > 0 {
-		t.Errorf("%+v\n%s", h.record.Replaced, h.out)
-	}
-
-	// The same key again is no mistake.
-	h = stopped(t, nil)
-	right := answers()
-	right.AdminKey = must(ident.ParseSSHKey(otherKey))
-	h.mustSetup(right)
-	if got := h.read("/home/admin" + file); strings.TrimSpace(got) != otherKey+" wrong" {
-		t.Errorf("keys: %q", got)
-	}
-
-	// Another administrator.
-	h = stopped(t, nil)
-	other := answers()
-	other.AdminUser = "boss"
-	h.mustSetup(other)
-	if got := h.read("/home/admin" + file); strings.TrimSpace(got) != "" || !strings.Contains(h.out.String(), "userdel --remove admin") {
-		t.Errorf("keys of the first administrator: %q\n%s", got, h.out)
-	}
-
-	// The first run did not get as far as the administrator.
-	h = newHost(t)
-	h.write("/etc/passwd", h.read("/etc/passwd")+"admin:x:1000:1000:Administrator:/home/admin:/bin/bash\n")
-	h.write("/etc/group", h.read("/etc/group")+"admin:x:1000:\n")
-	h.write("/etc/shadow", h.read("/etc/shadow")+"admin:$6$x:20000:0:99999:7:::\n")
-	h.mkdir("/home/admin")
+// The first run got a wrong key and stopped. The key can be his nevertheless, so it stays, and he learns of it.
+func TestAKeyOfAnUnfinishedRunIsNamed(t *testing.T) {
+	const file = "/home/admin/.ssh/authorized_keys"
+	h := newHost(t)
 	wrong := answers()
-	wrong.AdminKey = must(ident.ParseSSHKey(otherKey))
-	h.fail["/test/install ufw"] = "no network"
+	wrong.AdminKey = must(ident.ParseSSHKey(otherKey + " wrong"))
+	h.fail["/test/install nginx"] = "no network"
+	if err := h.setup(wrong); err == nil || !strings.Contains(h.read(file), otherKey) {
+		t.Fatalf("%v, keys %q", err, h.read(file))
+	}
+	clear(h.fail)
+	h.mustSetup(wrong) // once more is no mistake
+	if strings.Contains(h.out.String(), "of the earlier run") {
+		t.Errorf("%s", h.out)
+	}
+	h = newHost(t)
+	h.fail["/test/install nginx"] = "no network"
 	if err := h.setup(wrong); err == nil {
 		t.Fatal("no error")
 	}
 	clear(h.fail)
 	h.mustSetup(answers())
-	if strings.Contains(h.out.String(), "may still let somebody in") {
-		t.Errorf("warns about a key that was never there:\n%s", h.out)
-	}
-
-	// The user was there before, and maybe the key as well.
-	h = stopped(t, func(h *host) {
-		h.write("/etc/passwd", h.read("/etc/passwd")+"admin:x:1000:1000:Administrator:/home/admin:/bin/bash\n")
-		h.write("/etc/group", h.read("/etc/group")+"admin:x:1000:\n")
-		h.write("/etc/shadow", h.read("/etc/shadow")+"admin:$6$x:20000:0:99999:7:::\n")
-		h.mkdir("/home/admin")
-	})
-	h.mustSetup(answers())
-	if got := h.read("/home/admin" + file); !strings.Contains(got, otherKey) || !strings.Contains(h.out.String(), "may still let somebody in as admin") {
-		t.Errorf("keys of a user from before: %q\n%s", got, h.out)
+	if got := h.read(file); got != otherKey+" wrong\n"+testKey+"\n" || !strings.Contains(h.out.String(), "The SSH key "+otherKey+" wrong of the earlier run may let somebody in as admin") {
+		t.Errorf("keys: %q\n%s", got, h.out)
 	}
 }
 
@@ -454,16 +461,14 @@ func TestUnsuitableAdministratorIsRefusedBeforeAnyChange(t *testing.T) {
 		prepare func(*host)
 		want    string
 	}{
-		"root":             {"root", nil, "account of the system"},
-		"system user":      {"www-data", nil, "account of the system"},
-		"group exists":     {"staff", nil, "a group with this name"},
-		"directory exists": {"bob", func(h *host) { h.mkdir("/home/bob") }, "/home/bob exists"},
-		"no shell":         {"bob", func(h *host) { h.addUser("bob:x:1000:1000::/home/bob:/usr/sbin/nologin", "*") }, "/usr/sbin/nologin"},
+		"a program":            {"www-data", nil, "/usr/sbin/nologin"},
+		"nobody has this name": {"bob", nil, "no such user"},
+		"no shell":             {"bob", func(h *host) { h.addUser("bob:x:1000:1000::/home/bob:/usr/sbin/nologin", "*") }, "/usr/sbin/nologin"},
 		"no home": {"bob", func(h *host) {
 			h.addUser("bob:x:1000:1000::/srv/bob:/bin/bash", "*")
 		}, "/srv/bob does not exist"},
-		"group of root": {"bob", func(h *host) { h.addUser("bob:x:1000:0::/home/bob:/bin/bash", "*") }, "account of the system"},
-		"bad name":      {"Bob;", nil, "invalid user name"},
+		"group of root": {"bob", func(h *host) { h.addUser("bob:x:1000:0::/home/bob:/bin/bash", "*") }, "number of root, or his group"},
+		"another root":  {"bob", func(h *host) { h.addUser("bob:x:0:0::/home/bob:/bin/bash", "*") }, "number of root, or his group"},
 	} {
 		h := newHost(t)
 		if tt.prepare != nil {
@@ -481,16 +486,7 @@ func TestUnsuitableAdministratorIsRefusedBeforeAnyChange(t *testing.T) {
 	}
 }
 
-func TestParseUserNameAndEmail(t *testing.T) {
-	for name, ok := range map[string]bool{
-		"admin": true, "a": true, "bob-2": true, "web_admin": true, strings.Repeat("a", 32): true,
-		"": false, "Admin": false, "1a": false, "-a": false, "a-": false, "a b": false, "a\nb": false, "a.b": false, "ALL": false, "zażółć": false,
-		strings.Repeat("a", 33): false, "mysql": false, "nginx": false, "sp_example_com_123456": false,
-	} {
-		if _, err := ParseUserName(name); (err == nil) != ok {
-			t.Errorf("user %q: %v", name, err)
-		}
-	}
+func TestParseEmail(t *testing.T) {
 	for address, want := range map[string]string{
 		"a@example.com": "a@example.com", " A.b+c@Mail.Example.com\n": "A.b+c@Mail.Example.com",
 		"": "", "a": "", "a@": "", "@example.com": "", "a@localhost": "", "a b@example.com": "", "a@b@example.com": "", "a@example.com\nx": "",

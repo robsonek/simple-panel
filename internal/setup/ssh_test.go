@@ -786,7 +786,7 @@ func TestLaterSetupChangesSSHAlsoIfTheOwnerClosedIt(t *testing.T) {
 		}, "the SSH server does not let the user admin in"},
 		"the administrator is gone": {func(h *host) {
 			h.write("/etc/ssh/sshd_config.d/70-users.conf", "AllowUsers bob\n")
-			h.write("/etc/passwd", strings.Replace(h.read("/etc/passwd"), "admin:x:1000", "bob:x:1000", 1))
+			h.write("/etc/passwd", strings.Replace(h.read("/etc/passwd"), "admin:x:1001", "bob:x:1000", 1))
 			h.sshRead = time.Now().Add(-time.Hour)
 		}, "the administrator admin does not exist any more"},
 		"in the firewall": {func(h *host) {

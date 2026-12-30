@@ -1,4 +1,3 @@
 # Managed by simple-panel; changes are overwritten.
-admin ALL=(ALL:ALL) NOPASSWD: ALL
 # How the SSH session was opened, for "simple-panel ssh confirm".
 Defaults env_keep += "SSH_USER_AUTH"

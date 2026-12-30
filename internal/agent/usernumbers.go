@@ -164,19 +164,3 @@ func (a *Agent) wasSetUp() (bool, error) {
 	}
 	return false, err
 }
-
-// NumbersForPeople are arguments for useradd with which an account gets no number of a site, if it could get one otherwise.
-func NumbersForPeople(root string) (args []string, err error) {
-	a := New(nil)
-	a.root = root
-	_, users, groups, err := a.userNumbers()
-	if err != nil {
-		return nil, err
-	}
-	for i, limits := range []numberLimits{users, groups} {
-		if prefix := []string{"UID", "GID"}[i]; limits.ofSites() {
-			args = append(args, "--key", fmt.Sprintf("%s_MIN=%d", prefix, min(limits.first, debianMinID)), "--key", fmt.Sprintf("%s_MAX=%d", prefix, minUID-1))
-		}
-	}
-	return args, nil
-}
