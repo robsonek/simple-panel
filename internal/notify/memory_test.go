@@ -296,6 +296,15 @@ func TestNoMailAboutWhatIsHidden(t *testing.T) {
 	w.wants("new: service-down mariadb+nginx", with(both))
 }
 
+func TestHowLongSomethingHasBeenThere(t *testing.T) {
+	since := time.Date(2026, 12, 27, 1, 0, 0, 0, time.UTC)
+	for hours, want := range map[float64]string{0.4: "", 1.2: "", 4: " after 4 hours", 47: " after 47 hours", 48: " after 2 days", 49.1: " after 2 days and 1 hour", 52: " after 2 days and 4 hours", 320: " after 13 days and 8 hours"} {
+		if got := after(Entry{Since: since}, since.Add(time.Duration(hours*float64(time.Hour)))); got != want {
+			t.Errorf("%v hours: %q, want %q", hours, got, want)
+		}
+	}
+}
+
 func TestSeveralNamesInOneWarning(t *testing.T) {
 	programs := func(names ...string) status.Problem {
 		return problem("program-broken", status.Danger, "shop.test", names...)

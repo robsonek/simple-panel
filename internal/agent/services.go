@@ -210,6 +210,11 @@ func (a *Agent) restartSitePHP(ctx context.Context, ref api.SiteRef, p rpc.Progr
 
 // restartMariaDB does not take changeLock, which nobody may hold for minutes.
 func (a *Agent) restartMariaDB(ctx context.Context, p rpc.Progress) error {
+	return a.sparingMariaDB(ctx, func() error { return a.restartTested(ctx, p) })
+}
+
+// sparingMariaDB restarts MariaDB, unless something needs it right now. restart has databaseLock.
+func (a *Agent) sparingMariaDB(ctx context.Context, restart func() error) error {
 	release, what, err := a.holdMariaDB(ctx)
 	if release != nil {
 		defer release()
@@ -224,6 +229,10 @@ func (a *Agent) restartMariaDB(ctx context.Context, p rpc.Progress) error {
 	} else if what != "" {
 		return rpc.Conflict("MariaDB was not restarted, because " + what + ". Try again once that has ended")
 	}
+	return restart()
+}
+
+func (a *Agent) restartTested(ctx context.Context, p rpc.Progress) error {
 	p("Testing the configuration of MariaDB")
 	if err := a.testMariaDB(ctx); err != nil {
 		return rpc.Failed("MariaDB was not restarted and goes on as before, because it would not start again: "+complaint(err), err)

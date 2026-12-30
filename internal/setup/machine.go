@@ -5,10 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"slices"
 	"strings"
-
-	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 // What the sites depend on and Debian leaves open: something that sets the clock, and swap for a moment in which the
@@ -18,12 +15,10 @@ import (
 const (
 	timedatectl = "/usr/bin/timedatectl"
 	mkswap      = "/usr/sbin/mkswap"
-	swapon      = "/usr/sbin/swapon"
-	fstab       = "/etc/fstab"
 
 	swapFile = "/swapfile"
-	swapLine = "\n" + swapFile + " none swap nofail 0 0\n" // the server also starts without it
-	swapRoom = 6 << 30                                     // on the disk with /, of which the file takes 2 GB
+	swapUnit = "swapfile.swap" // systemd wants the name of the file
+	swapRoom = 6 << 30         // on the disk with /, of which the file takes 2 GB
 )
 
 func (s *Setup) machine(ctx context.Context) error {
@@ -58,13 +53,22 @@ func (s *Setup) clock(ctx context.Context) error {
 	return turnOn()
 }
 
-// swap makes a file with 2 GB, unless the server has swap already or too little room.
+// swap makes a file with 2 GB, unless the server has other swap or too little room.
 func (s *Setup) swap(ctx context.Context) error {
-	active, err := os.ReadFile(s.at("/proc/swaps"))
+	state, err := s.unitState(ctx, swapUnit)
 	if err != nil {
 		return err
 	}
-	if strings.Count(strings.TrimSpace(string(active)), "\n") == 0 { // the first line is a title
+	on := state.active == "active"
+	if !on {
+		present, err := os.ReadFile(s.at("/proc/swaps"))
+		if err != nil || strings.Count(strings.TrimSpace(string(present)), "\n") > 0 { // the first line is a title
+			return err
+		}
+		// Of a run that was cut off. It would count as room that is gone.
+		if err := os.Remove(s.at(swapFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 		free, err := s.room(s.at("/"))
 		if err != nil {
 			return err
@@ -73,25 +77,21 @@ func (s *Setup) swap(ctx context.Context) error {
 			s.note("There is no swap, because the disk with / has less than 6 GB left. When there is more, run the setup again: with a full memory, the system ends programs of sites")
 			return nil
 		}
-		if err := os.Remove(s.at(swapFile)); err != nil && !errors.Is(err, fs.ErrNotExist) { // of a run that was cut off
-			return err
-		}
 		if _, err := s.command(ctx, mkswap, "--size", "2G", "--file", swapFile); err != nil {
 			return errors.Join(err, os.RemoveAll(s.at(swapFile)))
 		}
-		if _, err := s.command(ctx, swapon, swapFile); err != nil {
-			return errors.Join(err, os.RemoveAll(s.at(swapFile)))
-		}
-	} else if !strings.Contains(string(active), swapFile) {
-		return nil
 	}
-	table, err := os.ReadFile(s.at(fstab))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	changed, err := s.ensure("/etc/systemd/system/"+swapUnit, render(swapUnit, nil), 0o644, 0)
+	if err != nil || on && !changed && state.file == "enabled" {
 		return err
 	}
-	if slices.ContainsFunc(strings.Split(string(table), "\n"), func(line string) bool { return strings.HasPrefix(line, swapFile+" ") }) {
-		return nil
+	if _, err := s.command(ctx, systemctl, "daemon-reload"); err != nil {
+		return err
 	}
-	uid, gid := s.owner(0, 0)
-	return sysrun.WriteFile(s.at(fstab), append(table, swapLine...), 0o644, uid, gid)
+	_, err = s.command(ctx, systemctl, "enable", "--now", swapUnit)
+	if err != nil && !on {
+		_, undo := s.command(ctx, systemctl, "disable", swapUnit) // or each start of the server would look for the file
+		return errors.Join(err, undo, os.RemoveAll(s.at(swapFile)))
+	}
+	return err
 }

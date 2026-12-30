@@ -76,7 +76,7 @@ func (s *server) listed() api.FileList {
 func (s *server) mariadbOptions() string {
 	s.t.Helper()
 	s.write("/proc/meminfo", "MemTotal: 2000000 kB\n")
-	data, err := MariaDBOptions(s.at("/proc/meminfo"))
+	data, err := MariaDBConfig(s.root)
 	if err != nil {
 		s.t.Fatal(err)
 	}
