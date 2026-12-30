@@ -222,21 +222,40 @@ func hostMatches(host, address string) bool {
 // anyPassword is the right one, for whoever does not know it.
 const anyPassword = ""
 
-// signIn returns the account with which somebody gets in, or nil.
+// signIn returns the account with which somebody gets in, or nil. Its rights are those that he has then: MariaDB looks them up by the
+// user and the address, whichever account it has taken, and any of the rows that are equally exact can come first.
 func (m *outsideMaria) signIn(address, user, password string, ssl bool) *outsideAccount {
-	for _, host := range slices.SortedFunc(maps.Keys(m.accounts[user]), func(a, b string) int {
-		// The exact ones first, also those with a mask, from the end of the alphabet on. Then the narrowest pattern.
+	exact := func(a, b string) int { // the exact ones first, also those with a mask, then the narrowest pattern
 		wild := strings.Count(a, "%")
-		return cmp.Or(wild-strings.Count(b, "%"), wild*(len(b)-len(a)), cmp.Compare(b, a))
-	}) {
-		if account := m.accounts[user][host]; hostMatches(host, address) {
-			if account.locked || account.ssl && !ssl || password != anyPassword && account.hash != nativeHash(password) {
-				return nil // MariaDB does not look for another one
-			}
-			return account
+		return cmp.Or(wild-strings.Count(b, "%"), wild*(len(b)-len(a)))
+	}
+	var hosts []string
+	for host := range m.accounts[user] {
+		if hostMatches(host, address) {
+			hosts = append(hosts, host)
 		}
 	}
-	return nil
+	slices.SortFunc(hosts, func(a, b string) int { return cmp.Or(exact(a, b), cmp.Compare(b, a)) }) // from the end of the alphabet on
+	if len(hosts) == 0 {
+		return nil
+	}
+	account := *m.accounts[user][hosts[0]]
+	if account.locked || account.ssl && !ssl || password != anyPassword && account.hash != nativeHash(password) {
+		return nil // MariaDB does not look for another one
+	}
+	account.rights = map[string]string{}
+	first := map[string]string{} // the host of the first row, by the pattern of the databases
+	for _, host := range hosts {
+		for pattern, rights := range m.accounts[user][host].rights {
+			switch before, ok := first[pattern]; {
+			case !ok:
+				first[pattern], account.rights[pattern] = host, rights
+			case exact(before, host) == 0 && account.rights[pattern] != rights:
+				account.rights[pattern] = "r or rw, by chance"
+			}
+		}
+	}
+	return &account
 }
 
 func remoteServer(t *testing.T) (*server, *outsideMaria) {
@@ -444,78 +463,208 @@ func TestRequestsForAnAccessThatAreRefused(t *testing.T) {
 	}
 }
 
-// MariaDB takes the account for 192.0.96.0/19 for somebody at 192.0.100.5 also if that is locked and he has one of his own.
-func TestAnAccountThatIsInTheWay(t *testing.T) {
+// No two accounts are for the same address, and none that is left has other rights than the rest.
+func TestAccountsThatWouldOverlap(t *testing.T) {
 	s, m := remoteServer(t)
 	s.createDB(t, "a.test", "shop", "shop")
-	s.letIn("shop", "192.0.96.0/19")
-	password := s.letIn("shop", "192.0.100.5")
-	if m.signIn("192.0.100.5", "shop-remote", password, true) == nil || m.signIn("192.0.97.1", "shop-remote", password, true) != nil {
-		t.Errorf("from a network to an address of it: %+v", m.accounts)
+	accounts := func(want ...string) {
+		t.Helper()
+		if got := slices.Sorted(maps.Keys(m.accounts["shop-remote"])); !slices.Equal(got, want) {
+			t.Errorf("the accounts: %q, want %q", got, want)
+		}
 	}
-	s.letIn("shop", "192.0.96.0/19")
-	m.objects = []remoteObject{{"192.0.96.0/255.255.224.0", "view", "sales"}}
-	_, err := s.setRemote(t.Context(), s.remoteRequest("shop", theseNetworks("192.0.100.5", "203.0.113.9")...), quiet)
-	wantCode(t, "with a view", err, rpc.CodeConflict, `192.0.100.5 does not: MariaDB takes him for a network whose access has ended, but to which something still belongs: the view "sales"`)
-	if got := s.databasesOf(t, "a.test")[0].Remote; !slices.Equal(got.Out, theseNetworks("192.0.100.5")) || got.Others || len(m.accounts["shop-remote"]) != 3 {
-		t.Errorf("with a view: %+v", got)
+	const network = "192.0.96.0/255.255.224.0"
+	s.letIn("shop", "192.0.100.5", "192.0.96.0/19", "2001:db8:1:2::/64", "2001:db8:1::/48", "2001:db8:1:ff00::/56")
+	accounts(network, "2001:db8:1:%")
+	s.letIn("shop", "192.0.96.0/19", "203.0.113.9")
+	accounts(network, "203.0.113.9")
+	password := s.letIn("shop", "192.0.100.5")
+	accounts("192.0.100.5")
+	if m.signIn("192.0.100.5", "shop-remote", password, true) == nil {
+		t.Error("from a network to an address of it")
+	}
+	password = s.letIn("shop", "192.0.96.0/19")
+
+	// Something belongs to the account of the network, so nobody comes in by another one.
+	m.objects = []remoteObject{{network, "view", "sales"}}
+	record := s.read(databasesPath)
+	for name, change := range map[string]func(*api.DBRemote){
+		"a part":     func(*api.DBRemote) {},
+		"not opened": func(r *api.DBRemote) { r.Opens, r.From = false, r.From[:1] },
+	} {
+		req := s.remoteRequest("shop", theseNetworks("192.0.100.5", "203.0.113.9")...)
+		change(&req)
+		_, err := s.setRemote(t.Context(), req, quiet)
+		wantCode(t, name, err, rpc.CodeConflict, `would stop working: the view "sales". Delete that or create it again as the user of the application first, or turn off`)
+	}
+	if accounts(network); s.read(databasesPath) != record || m.signIn("192.0.97.1", "shop-remote", password, true) == nil {
+		t.Error("something was changed")
+	}
+	s.letIn("shop", "203.0.113.9") // elsewhere, so the old one only stays locked
+	accounts(network, "203.0.113.9")
+	if m.signIn("192.0.97.1", "shop-remote", anyPassword, true) != nil {
+		t.Error("the network still comes in")
+	}
+	if _, err := s.setRemote(t.Context(), s.remoteRequest("shop"), quiet); err != nil {
+		t.Errorf("to turn it off always works: %v", err)
+	}
+	accounts(network, "203.0.113.9")
+	_, err := s.setRemote(t.Context(), s.remoteRequest("shop", theseNetworks("192.0.100.5")...), quiet)
+	wantCode(t, "on again", err, rpc.CodeConflict, "would stop working")
+	m.objects = nil
+	s.letIn("shop", "192.0.100.5")
+	accounts("192.0.100.5")
+}
+
+// Somebody on the server has made accounts with these hosts. MariaDB takes only some of them for whoever the panel lets in.
+func TestAccountsInFrontOfOthers(t *testing.T) {
+	random := rand.New(rand.NewPCG(3, 4))
+	m := &outsideMaria{t: t}
+	for host, want := range map[string]bool{"localhost": false, "db.example.com": true, "192.0.2.%": true, "192.0.3.%": true, "192.0.2.0/255.0.255.0": true, "2001:db8:%": false, "%": true} {
+		if overlap(host, "192.0.2.0/255.255.255.0") != want || overlap("192.0.2.0/255.255.255.0", host) != want {
+			t.Errorf("%s overlaps with 192.0.2.0/24: %t", host, !want)
+		}
+	}
+	// Not 2001:db8:1::% alone, which is for a part of a network that has no name. The list then has the whole network.
+	hosts := []string{"%", "192.0.%", "2001:%", "2001:db8:1:2:a::1", "2001:db8:1:2:%", "2001:db8:1::9", "localhost", "10.0.0.0/255.0.0.0"}
+	for _, bits := range []int{16, 19, 20, 24, 25, 31, 32} {
+		hosts = append(hosts, remoteHosts(netip.PrefixFrom(netip.MustParseAddr("192.0.100.5"), bits).Masked())[0], remoteHosts(netip.PrefixFrom(netip.MustParseAddr("192.0.97.200"), bits).Masked())[0])
+	}
+	addresses := []string{"192.0.100.5", "192.0.100.4", "192.0.97.200", "192.0.97.1", "192.0.1.1", "10.1.2.3", "2001:db8:1:2:a::1", "2001:db8:1:2:b::1", "2001:db8:1::9", "2001:db8:1:0:7:7:7:7", "2001:db8:1:f::1", "2001:db9::1"}
+	for range 3000 {
+		r := &remoteAccess{From: theseNetworks([][]string{
+			{"192.0.100.5", "2001:db8:1::/48"}, {"192.0.96.0/19", "2001:db8:1:2::/64"}, {"192.0.100.0/24", "192.0.97.200", "2001:db8:1::/64"}, {"192.0.0.0/16", "2001:db8:1:2:a::1"},
+		}[random.IntN(4)]...)}
+		m.accounts = map[string]map[string]*outsideAccount{"x": {}}
+		for _, host := range r.hosts() {
+			m.accounts["x"][host] = &outsideAccount{rights: map[string]string{"x": "rw"}}
+		}
+		if host := hosts[random.IntN(len(hosts))]; m.accounts["x"][host] == nil || random.IntN(4) == 0 {
+			m.accounts["x"][host] = &outsideAccount{locked: true, rights: map[string]string{"x": "rw"}}
+		}
+		var accounts []remoteAccount
+		for host, account := range m.accounts["x"] {
+			accounts = append(accounts, remoteAccount{Host: host, Locked: account.locked, Reads: true, Writes: true})
+		}
+		out := r.out(accounts)
+		for _, address := range addresses {
+			within := func(networks []netip.Prefix) bool {
+				return slices.ContainsFunc(networks, func(n netip.Prefix) bool { return n.Contains(netip.MustParseAddr(address)) })
+			}
+			if in := m.signIn(address, "x", anyPassword, true) != nil; within(r.From) && in == within(out) {
+				t.Fatalf("%s comes in: %t, but of %v these do not: %v, with %+v", address, in, r.From, out, accounts)
+			}
+		}
 	}
 }
 
-// An account that somebody has locked on the server stays so, whatever else is asked for, until somebody confirms that it is
-// opened. The list names it, also if it is only a part of a network.
+// What somebody has locked on the server stays so, whatever else is asked for, until somebody confirms that it is opened. The list
+// names it. That can be an account of the panel, or one that somebody has made to keep out a part of a network.
 func TestWhatWasLockedOnTheServerStaysLocked(t *testing.T) {
-	const part, network = "198.51.100.24", "198.51.100.0/255.255.255.0"
+	const network = "198.51.100.0/255.255.255.0"
 	s, m := remoteServer(t)
 	s.createDB(t, "a.test", "shop", "shop")
-	s.letIn("shop", part, "203.0.113.9")
-	m.objects = []remoteObject{{part, "view", "sales"}} // so its account stays when the network comes in
 	password := s.letIn("shop", "198.51.100.0/24", "203.0.113.9")
 	accounts := m.accounts["shop-remote"]
-	if accounts[part] == nil || accounts[part].locked || accounts[part].most+accounts[network].most+accounts["203.0.113.9"].most > maxDBConnections {
-		t.Fatalf("%+v", accounts)
-	}
-	accounts[part].locked = true
-	stays := func(step string) {
+	in := func(address string) bool { return m.signIn(address, "shop-remote", password, true) != nil }
+	stays := func(step, out string) {
 		t.Helper()
-		if got := s.databasesOf(t, "a.test")[0].Remote; !slices.Equal(got.Out, theseNetworks(part)) || got.Others || got.Unfinished {
+		if got := s.databasesOf(t, "a.test")[0].Remote; !slices.Equal(got.Out, theseNetworks(out)) || got.Others || got.Unfinished {
 			t.Errorf("%s: the list says %+v", step, got)
 		}
-		if m.signIn(part, "shop-remote", password, true) != nil || m.signIn("198.51.100.7", "shop-remote", password, true) == nil {
-			t.Errorf("%s: %+v", step, accounts[part])
+		if in("198.51.100.24") {
+			t.Errorf("%s: %+v", step, accounts)
 		}
 	}
-	stays("locked by hand")
-	secret, err := s.resetRemotePassword(t.Context(), s.remotePasswordOf("shop"), quiet)
-	if password = secret.Password; err != nil {
-		t.Fatal(err)
-	}
-	stays("a new password")
-	for cut := range 14 { // it is finished afterwards, but opens no more by that
-		m.cut = cut + 1
-		_, _ = s.resetRemotePassword(t.Context(), s.remotePasswordOf("shop"), quiet)
-		m.cut = 0
-		if secret, err = s.resetRemotePassword(t.Context(), s.remotePasswordOf("shop"), quiet); err != nil {
-			t.Fatal(err)
-		}
-		password = secret.Password
-		stays(fmt.Sprintf("a new password, cut off after %d statements", cut))
-	}
+	var said string
 	ask := func(opens bool, from ...string) error {
 		req := s.remoteRequest("shop", theseNetworks(from...)...)
-		req.Opens = opens
-		_, err := s.setRemote(t.Context(), req, quiet)
+		req.Opens, said = opens, ""
+		_, err := s.setRemote(t.Context(), req, func(line string) { said += line + "\n" })
 		return err
 	}
-	if err := ask(false, "198.51.100.0/24"); err != nil {
-		t.Errorf("narrower needs no confirmation: %v", err)
+
+	accounts["198.51.100.24"] = &outsideAccount{locked: true, rights: map[string]string{"shop": "r"}}
+	stays("a part", "198.51.100.24")
+	for cut := range 14 { // it is finished afterwards, but opens no more by that
+		m.cut = cut
+		_, _ = s.resetRemotePassword(t.Context(), s.remotePasswordOf("shop"), quiet)
+		m.cut = 0
+		secret, err := s.resetRemotePassword(t.Context(), s.remotePasswordOf("shop"), quiet)
+		if password = secret.Password; err != nil {
+			t.Fatal(err)
+		}
+		stays(fmt.Sprintf("a new password, cut off after %d statements", cut), "198.51.100.24")
+		if account := m.signIn("198.51.100.7", "shop-remote", password, true); account == nil || account.rights["shop"] != "rw" {
+			t.Errorf("the others: %+v", account)
+		}
 	}
-	stays("another address less")
-	if err := ask(false, part); err != nil || m.signIn(part, "shop-remote", password, true) != nil {
-		t.Errorf("only the locked one, without a confirmation: %v", err)
+	if err := ask(false, "198.51.100.0/25"); err != nil || !in("198.51.100.7") || !strings.Contains(said, "Somebody has locked these on the server, so they do not come in to the database shop: 198.51.100.24") {
+		t.Errorf("a part of the network: %v, %s", err, said)
 	}
-	if err := ask(true, part); err != nil || m.signIn(part, "shop-remote", password, true) == nil {
+	stays("a part of the network", "198.51.100.24")
+	if err := ask(false, "198.51.100.24"); err != nil {
+		t.Error(err)
+	}
+	stays("only the locked one", "198.51.100.24")
+	accounts["198.51.100.24"].rights = map[string]string{} // somebody has gone further
+	stays("without rights", "198.51.100.24")
+	if err := ask(true, "198.51.100.0/24"); err != nil || !in("198.51.100.24") || len(s.databasesOf(t, "a.test")[0].Remote.Out) > 0 {
 		t.Errorf("confirmed: %v", err)
+	}
+
+	accounts[network].locked = true
+	stays("the whole network", "198.51.100.0/24")
+	if err := ask(false, "198.51.100.24"); err != nil || !strings.Contains(said, "198.51.100.24") {
+		t.Errorf("only a part of what is locked: %v, %s", err, said)
+	}
+	stays("only a part of what is locked", "198.51.100.24")
+	if err := ask(true, "198.51.100.24"); err != nil || !in("198.51.100.24") || said == "" || strings.Contains(said, "locked") {
+		t.Errorf("confirmed: %v, %s", err, said)
+	}
+
+	// MariaDB takes 192.0.100.5 before the account for 192.0.0.0/16, but not before that for 192.0.96.0/19.
+	password = s.letIn("shop", "192.0.0.0/16")
+	accounts["192.0.100.5"] = &outsideAccount{locked: true, rights: map[string]string{}}
+	record := s.read(databasesPath)
+	wantCode(t, "a part that would come in", ask(false, "192.0.96.0/19"), rpc.CodeConflict, "this would let in 192.0.100.5 to the database shop, which somebody has locked on the server and nobody has confirmed")
+	if in("192.0.100.5") || s.read(databasesPath) != record {
+		t.Error("something was changed")
+	}
+	if err := ask(true, "192.0.96.0/19"); err != nil || !in("192.0.100.5") {
+		t.Errorf("confirmed: %v", err)
+	}
+}
+
+// Whoever was to come in by a request that was cut off comes in if somebody narrows it before the agent goes on.
+func TestANarrowerRequestAfterACut(t *testing.T) {
+	for _, wider := range []bool{false, true} {
+		for cut := 1; ; cut++ {
+			s, m := remoteServer(t)
+			s.createDB(t, "a.test", "shop", "shop")
+			password := s.letIn("shop", map[bool]string{true: "198.51.100.7", false: "198.51.100.0/24"}[wider])
+			m.cut = cut
+			var err error
+			if wider {
+				_, err = s.setRemote(t.Context(), s.remoteRequest("shop", theseNetworks("198.51.100.0/24")...), quiet)
+			} else {
+				var secret api.DBSecret
+				secret, err = s.resetRemotePassword(t.Context(), s.remotePasswordOf("shop"), quiet)
+				password = cmp.Or(secret.Password, anyPassword)
+			}
+			if err == nil {
+				break
+			}
+			m.cut = 0
+			req := s.remoteRequest("shop", theseNetworks("198.51.100.7")...)
+			req.Opens = false
+			if _, err := s.setRemote(t.Context(), req, quiet); err != nil {
+				t.Fatal(err)
+			}
+			if m.signIn("198.51.100.7", "shop-remote", password, true) == nil || m.signIn("198.51.100.9", "shop-remote", password, true) != nil || len(m.accounts["shop-remote"]) != 1 {
+				t.Errorf("wider %t, cut %d: %+v", wider, cut, m.accounts)
+			}
+		}
 	}
 }
 
@@ -529,10 +678,17 @@ func TestOnlyReadingBreaksNothing(t *testing.T) {
 	m.objects = []remoteObject{{"203.0.113.9", "trigger", "count_it"}, {"203.0.113.9", "view", "a"}, {"203.0.113.9", "view", "b"}, {"203.0.113.9", "event", "c"}, {"192.0.2.1", "routine", "of_one_that_is_gone"}}
 	record := s.read(databasesPath)
 	_, err := s.setRemote(t.Context(), req, quiet)
-	wantCode(t, "a trigger", err, rpc.CodeConflict, `needs his rights: the view "a", the view "b", the trigger "count_it", and 1 more. Create that again`)
+	wantCode(t, "a trigger", err, rpc.CodeConflict, `needs the other rights: the view "a", the view "b", the trigger "count_it", and 1 more. Delete that`)
 	if s.read(databasesPath) != record || m.signIn("203.0.113.9", "shop-remote", password, true).rights["shop"] != "rw" {
 		t.Error("something was changed")
 	}
+	// Also if the address is gone: the rights of its account could count for the others.
+	s.letIn("shop", "198.51.100.24")
+	req.From = req.From[1:]
+	_, err = s.setRemote(t.Context(), req, quiet)
+	wantCode(t, "one that is gone", err, rpc.CodeConflict, "needs the other rights")
+	password = s.letIn("shop", "203.0.113.9", "198.51.100.24")
+	req.From = theseNetworks("203.0.113.9", "198.51.100.24")
 	m.objects = m.objects[4:]
 	if _, err := s.setRemote(t.Context(), req, quiet); err != nil || m.signIn("203.0.113.9", "shop-remote", password, true).rights["shop"] != "r" {
 		t.Errorf("without one: %v", err)
