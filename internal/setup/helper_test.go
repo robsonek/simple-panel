@@ -158,7 +158,6 @@ func newHost(t *testing.T) *host {
 		"/etc/os-release":    "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"13\"\nID=debian\n",
 		"/proc/meminfo":      "MemTotal:        2024380 kB\nMemFree:          100000 kB\n",
 		"/proc/swaps":        "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n",
-		"/etc/fstab":         "UUID=1 / ext4 rw 0 1", // without an end of the line
 		"/proc/net/tcp":      procHeader,
 		"/proc/net/tcp6":     procHeader,
 		"/proc/net/if_inet6": "",
@@ -174,7 +173,7 @@ func newHost(t *testing.T) *host {
 	} {
 		h.write(path, content)
 	}
-	for _, dir := range []string{"/run/systemd/system", "/etc/sudoers.d", "/etc/ssh/sshd_config.d", "/etc/apt/apt.conf.d", "/root", "/home/admin", "/var/log", "/var/lib"} {
+	for _, dir := range []string{"/run/systemd/system", "/etc/systemd/system", "/etc/sudoers.d", "/etc/ssh/sshd_config.d", "/etc/apt/apt.conf.d", "/root", "/home/admin", "/var/log", "/var/lib"} {
 		h.mkdir(dir)
 	}
 	h.sshdListens(650, 0, "/usr/sbin/sshd", 22)
@@ -225,7 +224,12 @@ func (h *host) start(root string) {
 		return withStderr(err)
 	}
 	h.minimal = h.install
-	h.room = func(string) (uint64, error) { return cmp.Or(h.free, swapRoom), nil }
+	h.room = func(string) (uint64, error) {
+		if h.optional(swapFile) != "" { // which takes some of it
+			return 0, nil
+		}
+		return cmp.Or(h.free, swapRoom), nil
+	}
 	h.addresses = func(_ context.Context, name string) ([]netip.Addr, error) { return h.dns[name], nil }
 	h.self, h.getenv = 700, func(string) string { return "" }
 	h.network = func(ctx context.Context, r sysrun.Runner) (string, error) {
@@ -516,8 +520,6 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 			return exit(1, "", "cannot create it: File exists")
 		}
 		h.write(swapFile, "swap")
-	case swapon:
-		h.write("/proc/swaps", h.read("/proc/swaps")+swapFile+" file 2097148 0 -2\n")
 	case "/test/install":
 		for _, name := range c.Args {
 			h.packages[name] = "installed"
@@ -719,6 +721,12 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 			load = file
 		}
 		active, sub, restarts := h.active(unit), "running", 0
+		if unit == swapUnit && !strings.Contains(h.read("/proc/swaps"), swapFile+" ") {
+			active, sub = "inactive", "dead"
+		}
+		if unit == swapUnit && h.optional("/etc/systemd/system/"+swapUnit) == "" {
+			file = ""
+		}
 		if unit == h.crashing { // systemd starts it again each time
 			h.crashes++
 			active, sub, restarts = []string{"active", "activating"}[h.crashes%2], []string{"running", "auto-restart"}[h.crashes%2], h.crashes
@@ -726,6 +734,11 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 		return sysrun.Result{Stdout: fmt.Sprintf("LoadState=%s\nActiveState=%s\nSubState=%s\nUnitFileState=%s\nNRestarts=%d\n", load, active, sub, file, restarts)}, nil
 	case "enable":
 		delete(h.enabled, unit)
+		if unit == swapUnit {
+			h.write("/proc/swaps", "Filename\n"+swapFile+" file 2097148 0 -2\n")
+		}
+	case "disable":
+		h.enabled[unit] = "disabled"
 	case "unmask":
 		h.enabled[unit] = "disabled"
 	case "mask":

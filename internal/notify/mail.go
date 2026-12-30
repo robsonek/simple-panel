@@ -188,8 +188,12 @@ func subjectOf(n news, name string) string {
 // after says how long something has been there.
 func after(e Entry, now time.Time) string {
 	switch hours := int(now.Sub(e.Since).Round(time.Hour) / time.Hour); {
-	case hours >= 48:
+	case hours >= 48 && hours%24 == 0:
 		return fmt.Sprintf(" after %d days", hours/24)
+	case hours >= 48 && hours%24 == 1:
+		return fmt.Sprintf(" after %d days and 1 hour", hours/24)
+	case hours >= 48: // or several in a row would have the same subject
+		return fmt.Sprintf(" after %d days and %d hours", hours/24, hours%24)
 	case hours > 1:
 		return fmt.Sprintf(" after %d hours", hours)
 	}

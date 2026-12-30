@@ -196,15 +196,11 @@ func checkClockWarning(t *testing.T, b *browser) {
 // wantSetUpMachine looks at what the setup sets for the sites besides its files.
 func wantSetUpMachine(t *testing.T, when string) {
 	t.Helper()
-	const swapLine = "/swapfile none swap nofail 0 0\n"
 	if fields := strings.Fields(output(t, "/usr/sbin/swapon", "--show=NAME,SIZE", "--noheadings", "--bytes")); len(fields) != 2 || fields[0] != "/swapfile" || fields[1] != "2147479552" {
 		t.Errorf("%s: swap %q", when, fields)
 	}
-	if table := string(readOptional("/etc/fstab")); strings.Count(table, swapLine) != 1 {
-		t.Errorf("%s: fstab %q", when, table)
-	}
-	if out, err := exec.Command("/usr/bin/findmnt", "--verify").CombinedOutput(); err != nil {
-		t.Errorf("%s: %v\n%s", when, err, out)
+	if state := output(t, "/usr/bin/systemctl", "show", "--property=ActiveState,UnitFileState,Result", "swapfile.swap"); !strings.Contains(state, "ActiveState=active\n") || !strings.Contains(state, "UnitFileState=enabled") || !strings.Contains(state, "Result=success") {
+		t.Errorf("%s: %s", when, state)
 	}
 	if info, err := os.Stat("/swapfile"); err != nil || info.Mode() != 0o600 || info.Sys().(*syscall.Stat_t).Uid != 0 {
 		t.Errorf("%s: %v, %v", when, info, err)
