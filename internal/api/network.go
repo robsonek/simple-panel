@@ -37,8 +37,7 @@ const NetworkDropIn = "simple-panel-network.conf"
 // MaxNetworkExceptions is how many exceptions the network of a site can have, of both kinds together.
 const MaxNetworkExceptions = 20
 
-// NetworkSpec is what a site reaches besides the internet. One from before there was a choice has none of it, and is open:
-// it reaches everything.
+// NetworkSpec is what a site reaches besides the internet. Without any of it, the site is open: it reaches everything.
 type NetworkSpec struct {
 	// Closed: of this server the site only reaches its database, the websites and names, and nothing of private networks but
 	// names. What follows are the exceptions, which an open site does not have.

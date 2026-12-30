@@ -11,7 +11,7 @@ import (
 // failedDeletion is the condition for a job of the table jobs that was to delete a database and has not succeeded, as long as
 // that matters: the database can be without its user since. It does not any more after another attempt, once the database has
 // got a new password, which brings the user back, or once it or its site is gone or was created again. A database is told
-// from others by its name and its ID: those from before there were IDs all have the same one, see api.Database.
+// from others by its name and its ID.
 //
 // Every lookup in here has an index of migration 013, and SQLite only takes it for conditions that are written as there.
 const failedDeletion = `jobs.op = '` + api.OpDBDrop + `' AND jobs.status IN ('failed', 'interrupted')
