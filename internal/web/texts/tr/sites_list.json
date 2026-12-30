@@ -1,0 +1,27 @@
+{
+  "title": "Siteler",
+  "add": "Site ekle",
+  "unchecked": "Bu sitelerin sunucuda eksiksiz olup olmadığı kontrol edilemedi: Sunucu aracısı yanıt vermedi.",
+  "table": "Bu sunucudaki siteler, alan adına göre",
+  "domain": "Alan adı",
+  "kind": "Tür",
+  "php": "PHP",
+  "size": "Disk alanı",
+  "state": "Durum",
+  "requested": "{setting} (istendi)",
+  "end_of_life": "desteği bitti",
+  "size_on_phone": "Disk:",
+  "size_unknown": "bilinmiyor",
+  "size_uncounted": "henüz sayılmadı",
+  "size_at_least": "en az {size}",
+  "size_on": "{size}, sayım: {day}",
+  "size_at_least_on": "en az {size}, sayım: {day}",
+  "compare": "[Disk alanı](disk) sayfası, en büyüğünden başlayarak her sitenin nelerden oluştuğunu gösterir.",
+  "none": "**Henüz site yok.**",
+  "what_it_gets": "Her sitenin kendi sistem kullanıcısı ve dizini, gerekiyorsa kendi PHP süreci olur.",
+  "add_first": "İlk siteyi ekle",
+  "unlisted": {
+    "one": "Sunucuda panelin tanımadığı bir site de var. Önceki gibi çalışmaya devam ediyor. Panel böyle bir siteyi genellikle kendiliğinden devralır; bir işlem hâlâ sürüyorsa, sitenin son değişikliği kesintiye uğradıysa veya adlarından biri başka bir siteye aitse devralmaz. Tüm işlemler bitince bu sayfayı yeniden yükleyin. Site hâlâ buradaysa aynı alan adıyla bir site ekleyin: Panel, yapmadan önce bunun neyi değiştireceğini söyler.",
+    "other": "Sunucuda panelin tanımadığı siteler de var. Önceki gibi çalışmaya devam ediyorlar. Panel böyle siteleri genellikle kendiliğinden devralır; bir işlem hâlâ sürüyorsa, sitenin son değişikliği kesintiye uğradıysa veya adlarından biri başka bir siteye aitse devralmaz. Tüm işlemler bitince bu sayfayı yeniden yükleyin. Bunlardan biri hâlâ buradaysa onun alan adıyla bir site ekleyin: Panel, yapmadan önce bunun neyi değiştireceğini söyler."
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "all_pages": "Belgelerin tüm sayfaları",
+  "documentation": "Belgeler",
+  "not_translated": "Bu sayfanın güncel bir çevirisi yok, bu yüzden İngilizce.",
+  "in_english": "[Bu sayfayı İngilizce okuyun](english)",
+  "english_pages": "Bunlar İngilizce sayfalar. [Kendi dilinize dönün](page)",
+  "behind": "Bu çeviri yapıldıktan sonra İngilizce sayfa değişti; bu yüzden burada bazı adımlar eksik veya yanlış olabilir. [İngilizce sayfayı okuyun](english)",
+  "for_version": "SimplePanel {version} için",
+  "link_to": "Şuraya bağlantı: {heading}",
+
+  "site_home": "Ana sayfa",
+  "site_demo": "Demo",
+  "site_source": "Kaynak kodu",
+  "site_install": "Kurulum",
+  "site_language": "Dil:",
+  "site_version": "Bu belgeler SimplePanel {version} içindir. Sunucunuzdaki panelde kendi sürümünün sayfaları bulunur: Panel sayfalarının altındaki Belgeler bağlantısını seçin.",
+  "site_no_version": "Bu belgeler, SimplePanel uygulamasının henüz yayımlanmamış bir sürümü içindir.",
+
+  "demo_title": "{title} demosu",
+  "demo_message": "Bu bir demo, bu yüzden hiçbir şey olmaz. [Paneli kurun](installation)",
+  "demo_close": "Kapat",
+  "demo_notice": "Burada hiçbir şey olmaz",
+  "demo_nothing": "Bu bir demo, bu yüzden hiçbir şey olmaz.",
+  "demo_made_up": "Buradaki tüm siteler, adlar ve sayılar uydurmadır; arkalarında bir sunucu yoktur.",
+  "demo_install": "Kendi sunucunuz için panel tek bir komutla kurulur, bkz. [Kurulum](installation).",
+  "demo_dashboard": "Gösterge paneline dön",
+  "demo_home": "Ana sayfa",
+
+  "chapter_first_steps": "İlk adımlar",
+  "chapter_sites": "Siteler",
+  "chapter_step_by_step": "Adım adım",
+  "chapter_backups": "Yedekler",
+  "chapter_server": "Sunucu"
+}

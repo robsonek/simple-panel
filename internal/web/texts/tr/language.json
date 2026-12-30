@@ -1,0 +1,21 @@
+{
+  "name": "Türkçe",
+  "direction": "ltr",
+  "finished": "yes",
+  "months": "Oca Şub Mar Nis May Haz Tem Ağu Eyl Eki Kas Ara",
+  "day": "{day} {month} {year}",
+  "time": "{day} {month} {year}, {clock} UTC",
+  "lately": "{day} {month}, {clock}",
+  "and": "{list} ve {last}",
+  "comma": "{list}, {next}",
+  "semicolon": "{list}; {next}",
+  "sentences": "{sentence} {next}",
+  "thousands": ".",
+  "thousands_from": "1000",
+  "decimal": ",",
+  "size": "{number}\u00a0{unit}",
+  "size_units": "B KB MB GB TB",
+  "size_unknown": "Bilinmiyor",
+  "percent": "%{number}",
+  "quoted": "“{words}”"
+}

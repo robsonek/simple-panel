@@ -846,3 +846,35 @@ func TestStoredTexts(t *testing.T) {
 		}
 	}
 }
+
+// In Ukrainian, the form for 1 is that for 21 as well, so it can say the number also where English has no need to.
+func TestATranslationMayShowTheNumber(t *testing.T) {
+	const english = `{"a": {"one": "A site of {who}", "other": "Sites of {who}"}, "b": "Sites"}`
+	files := with(map[string]string{"en": english})
+	files["uk/language.json"] = &fstest.MapFile{Data: []byte(strings.Replace(polishTexts, "Polski", "Українська", 1))}
+	look := func(page string) (*Language, error) {
+		files["uk/p.json"] = &fstest.MapFile{Data: []byte(page)}
+		delete(files, "uk/"+notesFile)
+		note(files, "uk")
+		return Open(files, "uk")
+	}
+	uk, err := look(`{"a": {"one": "{n} сайт {who}", "few": "{n} сайти {who}", "many": "{n} сайтів {who}", "other": "{n} сайту {who}"}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n, want := range map[int]string{1: "1 сайт x", 21: "21 сайт x", 22: "22 сайти x", 25: "25 сайтів x"} {
+		if got, err := uk.Plain(Of("p.a", "n", n, "who", "x")); got != want || err != nil {
+			t.Errorf("%d: %q, %v, want %q", n, got, err, want)
+		}
+	}
+	for page, want := range map[string]string{
+		`{"a": {"one": "сайт {who}", "few": "{n} сайти {who}", "many": "{n} сайтів {who}", "other": "{n} сайту {who}"}}`: "the form one is for several numbers",
+		`{"a": {"one": "{n} сайт", "few": "{n} сайти", "many": "{n} сайтів", "other": "{n} сайту"}}`:                     "p.a has",
+		`{"b": {"one": "{n} сайт", "few": "{n} сайти", "many": "{n} сайтів", "other": "{n} сайту"}}`:                     "p.b has",
+		`{"b": {"one": "сайт", "few": "сайти", "many": "сайтів", "other": "сайту"}}`:                                     "the English text gets none",
+	} {
+		if _, err := look(page); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", page, err, want)
+		}
+	}
+}

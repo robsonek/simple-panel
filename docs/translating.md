@@ -13,7 +13,7 @@ This page is for people who want to have the panel in another language. You need
 7. Look at the pages, see [Looking at the result](#looking-at-the-result).
 8. Send what you have as a pull request. That is the only way in: every translation is read before it becomes part of the program. A part of a language is welcome as well, because nobody sees it as long as `finished` is `no`.
 
-The tag is that of [BCP 47](https://www.w3.org/International/questions/qa-choosing-language-tags): `de`, or `pt-BR` if the language of one country is meant, and `zh-Hans`, `zh-Hant`, `sr-Latn` or `sr-Cyrl` if it is written in two scripts. A browser that asks for `de-AT` gets `de`, and one that asks for `zh-TW` gets `zh-Hant`. If browsers ask for your language by another tag than the one that you give, `make language` names the right one.
+The tag is that of [BCP 47](https://www.w3.org/International/questions/qa-choosing-language-tags): `de`, or `pt-BR` if the language of one country is meant, and `zh-Hans`, `zh-Hant`, `sr-Latn` or `sr-Cyrl` if it is written in two scripts. A browser that asks for `de-AT` gets `de`, one that asks for `zh-TW` gets `zh-Hant`, and one that asks for `pt-AO` gets `pt-PT`. If browsers ask for your language by another tag than the one that you give, `make language` names the right one.
 
 ## What a text can have
 
@@ -46,7 +46,7 @@ Your language can have others, by the [rules of Unicode](https://www.unicode.org
 "backups": {"one": "{n} kopia", "few": "{n} kopie", "many": "{n} kopii", "other": "{n} kopii"}
 ```
 
-Write all of them, also one that is only for fractions, and one that looks like another. `{n}` may be missing in a form for one single number ("a backup"), or in all forms.
+Write all of them, also one that is only for fractions, and one that looks like another. `{n}` may be missing in a form for one single number ("a backup"), or in all forms. It may stand in every form, also where the English text does not have it: in Ukrainian, `one` is for 21 and 31 as well, so "a site" would be wrong there.
 
 The rules are in `internal/web/texts/plurals.go`. If yours is not there, add it, with the examples of the same release of Unicode's rules in `plurals_test.go`, or ask for it in an issue.
 

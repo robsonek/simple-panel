@@ -1,0 +1,28 @@
+{
+  "title": "Registos",
+  "log": "Registo",
+  "requests": "Pedidos",
+  "nginx": "Erros do nginx",
+  "php": "PHP",
+  "cron": "Tarefas cron, última execução",
+  "contains": "Só linhas com este texto",
+  "contains_hint": "As maiúsculas e as minúsculas são distinguidas.",
+  "too_long": {"one": "Introduza, no máximo, {n} carácter.", "many": "Introduza, no máximo, {n} de caracteres.", "other": "Introduza, no máximo, {n} caracteres."},
+  "how_many": "Linhas",
+  "refresh": "Atualizar",
+  "older": "A linha mais recente é a última. Dos ficheiros mais antigos, só o mais recente é aqui pesquisado. Estão todos em `{dir}`, acessíveis ao utilizador deste site por [SFTP](ssh).",
+
+  "refreshes": "Atualizar a cada 5 segundos",
+  "text_of_log": "Texto do registo",
+  "job": "Tarefa {number}",
+  "not_read": "{reason} Não foi possível ler o registo.",
+  "not_all": "O registo não foi pesquisado por inteiro, porque isso demoraria demasiado tempo.",
+  "older_left_out": "As linhas mais antigas ficaram de fora, porque de um registo longo só é mostrado o fim.",
+  "unreadable": "Não se sabe se foi possível ler o registo inteiro, por isso pode não estar aqui todo.",
+  "signs": "Sinais como ␛ representam caracteres de controlo, que não podem ser pesquisados.",
+  "lines": {"one": "{n} linha", "many": "{n} de linhas", "other": "{n} linhas"},
+  "no_match": "Nenhuma linha contém este texto.",
+  "no_match_there": "Nenhuma linha da parte pesquisada contém este texto.",
+  "empty": "O registo está vazio.",
+  "nothing_there": "Não há nada nessa parte."
+}

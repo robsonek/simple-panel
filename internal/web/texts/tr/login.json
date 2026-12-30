@@ -1,0 +1,14 @@
+{
+  "title": "Oturum aç",
+  "with_passkey": "Geçiş anahtarıyla oturum aç",
+  "login": "Kullanıcı adı",
+  "password": "Parola",
+  "code_hint": "Kimlik doğrulama uygulamanızdaki kod veya kurtarma kodlarınızdan biri.",
+  "sign_in": "Oturum aç",
+  "passkeys_elsewhere": "Geçiş anahtarları yalnızca oluşturuldukları panel alan adında çalışır, burada çalışmaz.",
+
+  "wrong": "Kullanıcı adı, parola veya kod yanlış.",
+  "passkey_refused": "Panel bu geçiş anahtarını kabul etmiyor. Hesabınızdan kaldırıldıysa parola yöneticinizden de silin.",
+  "refused": "{reason} Beş başarısız denemeden sonra panel sizi 15 dakika bekletir.",
+  "too_many": "Öncesinde çok fazla başarısız deneme olduğu için bu kontrol edilmedi. 15 dakika sonra yeniden deneyin."
+}

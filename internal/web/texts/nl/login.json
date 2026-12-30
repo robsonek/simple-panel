@@ -1,0 +1,13 @@
+{
+  "title": "Inloggen",
+  "with_passkey": "Inloggen met een passkey",
+  "login": "Gebruikersnaam",
+  "password": "Wachtwoord",
+  "code_hint": "Uit je authenticatie-app, of een van je herstelcodes.",
+  "sign_in": "Inloggen",
+  "passkeys_elsewhere": "Passkeys werken alleen op het domein van het paneel waarop ze zijn gemaakt, en niet hier.",
+  "wrong": "Onjuiste gebruikersnaam, onjuist wachtwoord of onjuiste code.",
+  "passkey_refused": "Het paneel accepteert deze passkey niet. Is hij uit je account verwijderd, verwijder hem dan ook uit je wachtwoordmanager.",
+  "refused": "{reason} Na vijf mislukte pogingen laat het paneel je 15 minuten wachten.",
+  "too_many": "Dit is niet gecontroleerd, omdat er al te veel pogingen zijn mislukt. Probeer het over 15 minuten opnieuw."
+}
