@@ -68,7 +68,7 @@ func checkFilesAreRenewed(t *testing.T) {
 	write(t, calmLimit, "max\n")
 	write(t, unit(blog), read(unit(blog))+"# mine\n")
 	// Settings of the owner, for nginx as a whole. The panel leaves them alone.
-	const own, ownContent = "/etc/nginx/simple-panel.d/own.conf", "server {\n    listen 80;\n    server_name own.test;\n    return 200 \"mine\";\n}\n"
+	const own, ownContent = "/etc/nginx/simple-panel.d/all/own.conf", "server {\n    listen 80;\n    server_name own.test;\n    return 200 \"mine\";\n}\n"
 	if err := os.MkdirAll(filepath.Dir(own), 0o755); err != nil {
 		t.Fatal(err)
 	}
