@@ -33,8 +33,7 @@ type Store struct {
 	path string
 }
 
-// Open opens the database at path, creates it if necessary and brings its
-// schema up to date. It refuses a database written by a newer program.
+// Open opens the database at path, and creates it if there is none. It refuses that of another version.
 func Open(path string) (*Store, error) {
 	s, err := open(path)
 	if err = orFull(err, path); err != nil {
@@ -43,8 +42,11 @@ func Open(path string) (*Store, error) {
 			err = orFull(err, path)
 		}
 	}
-	if err != nil {
+	if errors.As(err, new(*FullError)) {
 		return nil, fmt.Errorf("open database %s: %w", path, err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the panel cannot use its database %s: %w. The sites go on without it. What to do now is in the documentation, on the page \"Server and updates\" under \"The database of the panel\"", path, err)
 	}
 	return s, nil
 }

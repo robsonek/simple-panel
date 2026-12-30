@@ -156,7 +156,7 @@ export SP_REPO_URL=https://packages.example.com
 export SP_SIGNING_KEY="$FPR"
 ```
 
-1. Commit and push everything you want in the release. Look at what is new since the last one, `git log -p v0.9.0..HEAD`: whatever is in this commit gets onto the servers, no matter who has written it. Have it [tested](#the-tests-before-a-release), and ask whether everything is there:
+1. Commit and push everything you want in the release. Look at what is new since the last one, `git log -p v0.9.0..HEAD`: whatever is in this commit gets onto the servers, no matter who has written it. **If `internal/store/schema.sql` has changed,** no panel opens after this update until somebody has given it [a new database](server.md#the-database-of-the-panel), and servers install the update by themselves: say so to the owners, in the notes of the release, before you publish it. Have it [tested](#the-tests-before-a-release), and ask whether everything is there:
 
 ```sh
 git push origin HEAD:refs/heads/vm/1.0.0
