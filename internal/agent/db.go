@@ -72,7 +72,11 @@ const (
 )
 
 // databases is the record of the databases of all sites, by name.
-type databases struct{ Databases map[string]database }
+type databases struct {
+	Databases map[string]database
+	// Listen: MariaDB is told to listen for other addresses.
+	Listen bool
+}
 
 type database struct {
 	Site ident.Domain
@@ -86,6 +90,8 @@ type database struct {
 	// Passwords is how many were asked for. It is written before MariaDB gets a new one, so
 	// no request, which names it, can ever run twice.
 	Passwords int
+	// Remote is about the access from other addresses, or nil if there never was one.
+	Remote *remoteAccess
 }
 
 func (a *Agent) loadDatabases() (databases, error) {
@@ -305,7 +311,7 @@ func (a *Agent) provision(ctx context.Context, dbs databases, name string) (api.
 	_, err = a.runSQL(ctx, dbSetLockWait,
 		// With the password from the start: without one, anybody could log in.
 		"CREATE USER IF NOT EXISTS "+accountsOf(db.User, identified),
-		"ALTER USER "+accountsOf(db.User, identified)+" WITH MAX_USER_CONNECTIONS "+strconv.Itoa(connectionsEach(len(dbs.of(db.Site)))),
+		"ALTER USER "+accountsOf(db.User, identified)+" WITH MAX_USER_CONNECTIONS "+strconv.Itoa(connectionsEach(dbs.users(db.Site))),
 		"GRANT ALL PRIVILEGES ON "+grantPattern(name)+".* TO "+accountsOf(db.User, ""),
 		"KILL CONNECTION USER "+quoteName(db.User.String()),
 	)
@@ -325,7 +331,7 @@ func (a *Agent) provision(ctx context.Context, dbs databases, name string) (api.
 			return api.DBSecret{}, rpc.Failed("the database is there, but the panel cannot write its record of the databases, a new password finishes that", err)
 		}
 	}
-	if len(dbs.of(db.Site)) > fullShares {
+	if dbs.users(db.Site) > fullShares {
 		a.shareConnections(ctx, dbs, db.Site)
 	}
 	return api.DBSecret{Password: password}, nil
@@ -351,8 +357,11 @@ func (a *Agent) shareConnections(ctx context.Context, dbs databases, site ident.
 	var accounts []string
 	for _, name := range names {
 		accounts = append(accounts, accountsOf(dbs.Databases[name].User, ""))
+		if dbs.Databases[name].Remote != nil {
+			accounts = append(accounts, remoteAccount(name))
+		}
 	}
-	_, err := a.runSQL(ctx, dbSetLockWait, "ALTER USER IF EXISTS "+strings.Join(accounts, ", ")+" WITH MAX_USER_CONNECTIONS "+strconv.Itoa(connectionsEach(len(names))))
+	_, err := a.runSQL(ctx, dbSetLockWait, "ALTER USER IF EXISTS "+strings.Join(accounts, ", ")+" WITH MAX_USER_CONNECTIONS "+strconv.Itoa(connectionsEach(dbs.users(site))))
 	if err != nil {
 		slog.Error("the databases of a site can use more connections than one site should", "site", site.String(), "error", err)
 	}
@@ -392,21 +401,16 @@ func (a *Agent) manyDatabases() ([]ident.Domain, error) {
 	}
 	count := map[ident.Domain]int{}
 	for _, db := range dbs.Databases {
-		count[db.Site]++
+		count[db.Site] = dbs.users(db.Site)
 	}
 	maps.DeleteFunc(count, func(_ ident.Domain, n int) bool { return n <= fullShares })
 	return slices.Collect(maps.Keys(count)), nil
 }
 
-// MariaDBConf is the configuration of MariaDB, which the setup writes, and MariaDBOptions
-// what is in it.
+// MariaDBConf is the configuration of MariaDB, which the setup writes: see MariaDBConfig.
 const (
-	MariaDBConf    = "/etc/mysql/mariadb.conf.d/90-simple-panel.cnf"
-	MariaDBOptions = `# Managed by simple-panel; changes are overwritten.
-# Sites use the socket or 127.0.0.1; people come through an SSH tunnel.
-[mariadbd]
-bind-address = 127.0.0.1
-# Each database user of a site may have 75 at once. With the 151 of MariaDB, two
+	MariaDBConf   = "/etc/mysql/mariadb.conf.d/90-simple-panel.cnf"
+	mariadbLimits = `# Each database user of a site may have 75 at once. With the 151 of MariaDB, two
 # busy sites would leave none for the others.
 max_connections = 400
 `
@@ -625,24 +629,33 @@ func (a *Agent) dropDatabase(ctx context.Context, req api.DBDrop, p rpc.Progress
 func (a *Agent) removeDatabase(ctx context.Context, dbs databases, name string) error {
 	ctx, cancel := context.WithTimeout(ctx, dbDropTimeout)
 	defer cancel()
-	user := dbs.Databases[name].User
-	if _, err := a.runSQL(ctx, dbDropLockWait,
-		"DROP USER IF EXISTS "+accountsOf(user, ""),
-		"KILL CONNECTION USER "+quoteName(user.String()),
+	db, before := dbs.Databases[name], dbs.users(dbs.Databases[name].Site)
+	statements := dbs.lockRemote(name)
+	if len(statements) > 0 { // noted first, so that nothing opens it again if this breaks off
+		statements = append(statements, "DROP USER IF EXISTS "+remoteAccount(name))
+		off := *db.Remote
+		off.From, db.Remote = nil, &off
+		dbs.Databases[name] = db
+		if err := a.saveDatabases(dbs); err != nil {
+			return err
+		}
+	}
+	if _, err := a.runSQL(ctx, dbDropLockWait, append(statements,
+		"DROP USER IF EXISTS "+accountsOf(db.User, ""),
+		"KILL CONNECTION USER "+quoteName(db.User.String()),
 		"DROP DATABASE IF EXISTS "+quoteName(name),
-	); err != nil {
+	)...); err != nil {
 		if held := a.heldBack(ctx, name, err); held != err { //nolint:errorlint // heldBack returns this very one if nothing holds it back
 			return rpc.Failed("the deletion did not finish: "+plain(held), err)
 		}
 		return err
 	}
-	site := dbs.Databases[name].Site
 	delete(dbs.Databases, name)
 	if err := a.saveDatabases(dbs); err != nil {
 		return err
 	}
-	if len(dbs.of(site)) >= fullShares { // the others get what this one had
-		a.shareConnections(ctx, dbs, site)
+	if before > fullShares { // the others get what this one had
+		a.shareConnections(ctx, dbs, db.Site)
 	}
 	return nil
 }
@@ -678,7 +691,7 @@ func (a *Agent) listDatabases(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 		list.Databases = append(list.Databases, api.Database{Name: n, User: db.User, ID: db.ID, Passwords: db.Passwords, Unfinished: !db.Complete})
 		literals = append(literals, sqlString(name))
 	}
-	list.Connections, list.NextConnections = connectionsEach(len(list.Databases)), connectionsEach(len(list.Databases)+1)
+	list.Connections, list.NextConnections = connectionsEach(dbs.users(ref.Domain)), connectionsEach(dbs.users(ref.Domain)+1)
 	if len(literals) == 0 {
 		return list, nil
 	}
@@ -696,6 +709,7 @@ func (a *Agent) listDatabases(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 		name, size, _ := strings.Cut(strings.TrimSpace(line), "\t")
 		sizes[name], _ = strconv.ParseInt(size, 10, 64)
 	}
+	trouble := a.remoteTrouble(ctx, dbs)
 	for i := range list.Databases {
 		db := &list.Databases[i]
 		size, there := sizes[db.Name.String()]
@@ -703,6 +717,14 @@ func (a *Agent) listDatabases(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 			db.Size = -1
 		}
 		db.Missing = err == nil && !there && !db.Unfinished
+		db.Remote = dbs.Databases[db.Name.String()].Remote.describe(trouble)
+	}
+	if list.Silent {
+		return list, nil
+	}
+	if list.Others, err = a.otherAccounts(ctx, dbs); err != nil {
+		slog.Warn("cannot tell who else can sign in to MariaDB from other addresses", "error", err)
+		list.OthersUnknown = true
 	}
 	return list, nil
 }

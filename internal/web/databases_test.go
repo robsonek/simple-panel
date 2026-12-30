@@ -615,9 +615,11 @@ func TestWhatIsWrongWithADatabaseIsSaid(t *testing.T) {
 			"Silent":          {func(p *dbPanel) { p.silent = true }, "MariaDB does not answer, so it is not known"},
 			"Connections":     {func(p *dbPanel) { p.connections = 1 }, "Each user can have 1 connection at once."},
 			"NextConnections": {func(p *dbPanel) { p.connections, p.next = 2, 1 }, "can only have 1 connection at once. Now it is 2."},
+			"Others":          {}, // nobody can open a database to other addresses yet
+			"OthersUnknown":   {},
 		},
 		reflect.TypeFor[api.Database](): {
-			"Name": {}, "User": {}, "ID": {}, "Passwords": {},
+			"Name": {}, "User": {}, "ID": {}, "Passwords": {}, "Remote": {}, // the same
 			"Size":       db(func(db *api.Database) { db.Size = -1 }, "size not known"),
 			"Missing":    db(func(db *api.Database) { db.Missing = true }, "Missing MariaDB does not have it any more."),
 			"Unfinished": db(func(db *api.Database) { db.Unfinished = true }, "Not complete Its creation did not come to its end."),

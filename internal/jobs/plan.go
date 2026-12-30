@@ -48,6 +48,8 @@ func needs(job store.Job) []need {
 	switch job.Op {
 	case api.OpBackupRestore, api.OpSiteRestore, api.OpSiteDelete, api.OpDBDrop:
 		list = append(list, need{needDatabases, false})
+	case api.OpDBRemote: // which can restart MariaDB
+		list = append(list, need{needDatabases, true})
 	case api.OpServiceRestart:
 		list = append(list, need{needPackages, true})
 		if req.Name == api.ServiceMariaDB {
