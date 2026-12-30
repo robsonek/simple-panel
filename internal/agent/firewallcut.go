@@ -74,22 +74,28 @@ func (a *Agent) reloadFirewall(ctx context.Context) error {
 		return err
 	}
 	if _, err := a.ufw(ctx, "reload"); err != nil {
-		return a.turnOnAgain(ctx, rpc.Failed("the firewall does not load its rules again", err))
+		failed := rpc.Failed("the firewall does not load its rules again", err) // for example because another ufw runs
+		if loaded, err := a.turnOnAgain(ctx); err != nil || loaded {
+			return err
+		}
+		return failed
 	}
 	return a.remove(markerPath(firewallReload))
 }
 
-// turnOnAgain turns the firewall on that ufw has turned off to load its rules, and returns failed if it cannot.
-func (a *Agent) turnOnAgain(ctx context.Context, failed error) error {
-	if active, _, err := a.firewallMode(ctx); err != nil {
-		return err
-	} else if !active {
+// turnOnAgain turns the firewall on if ufw has turned it off to load its rules. That loads them as well. If it is on, nobody knows
+// whether the kernel has got them, and loaded is false.
+func (a *Agent) turnOnAgain(ctx context.Context) (loaded bool, err error) {
+	active, _, err := a.firewallMode(ctx)
+	if err != nil {
+		return false, err
+	}
+	if !active {
 		if _, err := a.ufw(ctx, "--force", "enable"); err != nil {
-			slog.Error("the firewall is off, because it could not load its rules", "error", err)
-			return failed
+			return false, rpc.Failed("the firewall is off, because it could not load its rules, and does not turn on again", err)
 		}
 	}
-	return a.remove(markerPath(firewallReload))
+	return !active, a.remove(markerPath(firewallReload))
 }
 
 // finishFirewall finishes what was cut off, or loads the rules again if that cannot be done any more. The agent does it at its
@@ -107,7 +113,7 @@ func (a *Agent) finishFirewall(ctx context.Context) error {
 		return err
 	} else if text != "" {
 		slog.Warn("the firewall was loading its rules when the agent or the server was ended")
-		if err := a.turnOnAgain(ctx, rpc.Failed("the firewall is off and does not turn on", nil)); err != nil {
+		if _, err := a.turnOnAgain(ctx); err != nil {
 			return err
 		}
 	}

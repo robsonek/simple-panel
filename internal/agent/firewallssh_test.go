@@ -372,6 +372,33 @@ func TestAChangeOfTheFirewallThatWasCutOffIsFinished(t *testing.T) {
 	}
 }
 
+// The agent finishes it when it starts, and tries again as long as it cannot.
+func TestTheAgentFinishesAChangeOfTheFirewallWhenItStarts(t *testing.T) {
+	s := newFirewall(t)
+	s.write(SetupPath, `{"Finished": true}`)
+	s.write("/etc/apt/apt.conf.d/README", "")
+	if !s.RenewFiles(t.Context()) {
+		t.Fatal("something else is not up to date")
+	}
+	req := s.sshFor(home, phone)
+	s.mustDo(s.noteFirewallCut(firewallCut{SSH: &req}))
+	ufw, busy := s.server.ufw, true
+	s.server.ufw = func(args []string) (sysrun.Result, error) {
+		if busy && (args[0] == "reload" || args[0] == "allow") {
+			return sysrun.Result{}, &sysrun.ExitError{Code: 1, Stderr: "ERROR: broken"}
+		}
+		return ufw(args)
+	}
+	if s.RenewFiles(t.Context()) || !s.present().Unfinished {
+		t.Error("it counts as done, so nobody tries again")
+	}
+	busy = false
+	s.mustDo(s.noteFirewallCut(firewallCut{SSH: &req}))
+	if !s.RenewFiles(t.Context()) || len(s.present().SSH) != 2 || s.present().Unfinished {
+		t.Errorf("%q", s.rules)
+	}
+}
+
 // Somebody has read that it has failed. It must not come by itself later.
 func TestAChangeOfTheFirewallThatHasFailedIsNotRepeated(t *testing.T) {
 	s := newFirewall(t)
@@ -381,6 +408,61 @@ func TestAChangeOfTheFirewallThatHasFailedIsNotRepeated(t *testing.T) {
 	}
 	if err := s.finishFirewall(t.Context()); err != nil || len(s.added()) > 0 || s.present().Unfinished {
 		t.Errorf("%v, %q", err, s.added())
+	}
+}
+
+// The way back is cut off as well. The agent must not make the change then that has failed, and only loads the rules.
+func TestAChangeOfSSHIsNotRepeatedIfItsWayBackWasCutOff(t *testing.T) {
+	type killed struct{}
+	s := newFirewall(t)
+	ufw, n := s.server.ufw, 0
+	s.server.ufw = func(args []string) (sysrun.Result, error) {
+		if args[0] == "allow" || args[0] == "delete" {
+			switch n++; n {
+			case 2:
+				return sysrun.Result{}, &sysrun.ExitError{Code: 1, Stderr: "ERROR: broken"}
+			case 4:
+				panic(killed{})
+			}
+		}
+		return ufw(args)
+	}
+	func() {
+		defer func() {
+			if recover() != (killed{}) {
+				t.Fatal("it was not killed")
+			}
+		}()
+		_, _ = s.changeSSH(s.sshFor(home, phone))
+	}()
+	s.server.ufw = ufw
+	before := slices.Clone(s.rules)
+	s.reset()
+	if err := s.finishFirewall(t.Context()); err != nil || !slices.Equal(s.changesOfUfw(), []string{"reload"}) || !slices.Equal(s.rules, before) || s.present().Unfinished {
+		t.Errorf("%v, ran %q, %q", err, s.changesOfUfw(), s.rules)
+	}
+}
+
+// ufw does not load the rules, for example because somebody uses it at the same time, and leaves the firewall on. Nobody may take the
+// rules in the files for those of the kernel then, and the agent tries again.
+func TestAReloadThatFailsIsNotTakenForDone(t *testing.T) {
+	s := newFirewall(t)
+	s.rules = append(s.rules, "allow 3000/tcp comment 'simple-panel rule'")
+	s.kept = []string{"allow 4000/tcp"}
+	s.mustDo(s.noteFirewallCut(firewallCut{}))
+	ufw, busy := s.server.ufw, true
+	s.server.ufw = func(args []string) (sysrun.Result, error) {
+		if busy && args[0] == "reload" {
+			return sysrun.Result{}, &sysrun.ExitError{Code: 1, Stderr: "ERROR: Another app is currently holding the xtables lock"}
+		}
+		return ufw(args)
+	}
+	if err := s.finishFirewall(t.Context()); err == nil || !s.present().Unfinished {
+		t.Errorf("%v, and the status is calm: %v", err, !s.present().Unfinished)
+	}
+	busy = false
+	if err := s.finishFirewall(t.Context()); err != nil || s.present().Unfinished || len(s.kept) > 0 {
+		t.Errorf("later: %v", err)
 	}
 }
 
@@ -425,6 +507,7 @@ func TestAPortIsClosedAlthoughTheKernelLacksAnotherRule(t *testing.T) {
 	if _, err := s.applyRules(rule(t, "3000", "tcp", home, ""), other); err == nil || !strings.Contains(err.Error(), "port 4000/tcp") {
 		t.Errorf("%v", err)
 	}
+	s.wantAdded("closed at once", "allow 4000/tcp comment 'simple-panel rule'", "allow from 192.0.2.7 to any port 3000 proto tcp comment 'simple-panel rule'")
 	s.unloaded, s.broken = nil, false
 	if log, err := s.applyRules(rule(t, "3000", "tcp", phone, ""), other); err != nil || strings.Contains(log, "can still be reached") { // only by whom the list has
 		t.Errorf("%v\n%s", err, log)
