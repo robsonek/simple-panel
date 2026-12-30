@@ -177,8 +177,11 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, err := ask[api.DBList](t, here, api.OpDBList, api.SiteRef{Domain: a.Domain})
-	if err != nil || len(list.Others) != 1 || list.Others[0] != "admin@%" || list.Databases[0].Remote == nil || list.Databases[0].Remote.Trouble != "" {
+	if err != nil || list.Databases[0].Remote == nil || list.Databases[0].Remote.Trouble != "" {
 		t.Errorf("the list: %+v, %v", list, err)
+	}
+	if outside, err := ask[api.DBOutside](t, here, api.OpDBOutside, struct{}{}); err != nil || len(outside.Others) != 1 || outside.Others[0] != "admin@%" {
+		t.Errorf("accounts of others: %+v, %v", outside, err)
 	}
 	for statement, want := range map[string]string{
 		"SELECT COUNT(*) FROM a_b.t": "1", "SELECT * FROM axb.t": "denied", "SELECT User FROM mysql.global_priv": "denied", "CREATE DATABASE more": "denied",

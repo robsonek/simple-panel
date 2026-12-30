@@ -278,6 +278,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpDBDrop, exclusively(a, a.dropDatabase))
 	rpc.Handle(s, api.OpDBResetPassword, exclusivelyWithin(a, dbChangeWait, a.resetDatabasePassword))
 	rpc.HandleRead(s, api.OpDBList, a.listDatabases)
+	rpc.HandleRead(s, api.OpDBOutside, a.outsideDatabases)
 	rpc.Handle(s, api.OpDBRemote, exclusively(a, a.setRemote))
 	rpc.Handle(s, api.OpDBRemotePassword, exclusivelyWithin(a, dbChangeWait, a.resetRemotePassword))
 	rpc.Handle(s, api.OpCronApply, exclusively(a, a.applyCron))

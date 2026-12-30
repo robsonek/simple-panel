@@ -39,6 +39,9 @@ const (
 	// yet, or if the firewall is off.
 	OpDBRemote = "db.remote"
 
+	// OpDBOutside takes nothing and returns a DBOutside.
+	OpDBOutside = "db.outside"
+
 	// OpDBRemotePassword takes a DBReset, whose Passwords are those of the RemoteAccess, and returns a DBSecret: the password for
 	// whoever comes from other addresses. The first one is asked for before OpDBRemote opens the database, and opens nothing by
 	// itself. Like OpDBResetPassword it must never go through the job queue.
@@ -74,6 +77,13 @@ type DBDrop struct {
 	Site ident.Domain
 	Name ident.DBName
 	ID   string // Database.ID
+}
+
+// DBOutside is what somebody has to know before a database is opened to other addresses.
+type DBOutside struct {
+	// Others are accounts that somebody has made on the server and that can sign in from other addresses once MariaDB listens for
+	// them, such as "admin@%".
+	Others []string
 }
 
 // MaxRemoteAddresses is how many addresses and networks a database can be open to. Each is a rule of the firewall.
@@ -124,10 +134,6 @@ type DBList struct {
 	// Connections is how many connections each user of these databases can have at once, and
 	// NextConnections how many each could have if there was one more database.
 	Connections, NextConnections int
-	// Others are accounts that somebody has made on the server and that can sign in from other addresses once MariaDB listens for
-	// them, such as "admin@%". OthersUnknown: MariaDB has not said it.
-	Others        []string `json:",omitempty"`
-	OthersUnknown bool     `json:",omitempty"`
 }
 
 // Database is a database of a site.

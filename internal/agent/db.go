@@ -74,7 +74,8 @@ const (
 // databases is the record of the databases of all sites, by name.
 type databases struct {
 	Databases map[string]database
-	// Listen: MariaDB is told to listen for other addresses.
+	// Listen: MariaDB is told to listen for other addresses. The file of MariaDB alone cannot say that: once that is local again,
+	// nobody would know that MariaDB may still have to be started.
 	Listen bool
 }
 
@@ -350,6 +351,8 @@ func connectionsEach(n int) int {
 // changes neither passwords nor what is connected. If it fails, the site has its databases
 // nevertheless, and the next change or start of the agent tries again.
 func (a *Agent) shareConnections(ctx context.Context, dbs databases, site ident.Domain) {
+	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
+	defer cancel()
 	names := dbs.of(site)
 	if len(names) == 0 {
 		return
@@ -718,13 +721,6 @@ func (a *Agent) listDatabases(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 		}
 		db.Missing = err == nil && !there && !db.Unfinished
 		db.Remote = dbs.Databases[db.Name.String()].Remote.describe(trouble)
-	}
-	if list.Silent {
-		return list, nil
-	}
-	if list.Others, err = a.otherAccounts(ctx, dbs); err != nil {
-		slog.Warn("cannot tell who else can sign in to MariaDB from other addresses", "error", err)
-		list.OthersUnknown = true
 	}
 	return list, nil
 }

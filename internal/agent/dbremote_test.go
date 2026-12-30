@@ -34,6 +34,7 @@ type outsideMaria struct {
 	objects  map[string][]string        // what was made with them, by database: "trigger spy"
 	others   string                     // accounts of somebody else
 	kills    int
+	slipped  bool   // somebody who was connected had all rights for a moment, although he is to have less
 	ignores  string // it does nothing for a statement that has this, and says no word
 	cut      int    // MariaDB is gone at the statement with this number, or never
 
@@ -42,10 +43,12 @@ type outsideMaria struct {
 	dead               bool   // it does not start at all
 	starts, sinceReset int
 	firewall           string // "active", "inactive", or "" if it gives no answer
+	policy             string // what the firewall does with whom no rule is about
 }
 
 type outsideAccount struct {
 	locked, ssl bool
+	connected   bool
 	hash        string
 	most        int
 	rights      map[string]string // by the pattern of the databases, as remoteState has them
@@ -71,7 +74,7 @@ func outsideOf(t *testing.T, s *server, rest func(string) (string, error)) *outs
 	old := testDelay
 	testDelay = 0
 	t.Cleanup(func() { testDelay = old })
-	m := &outsideMaria{s: s, rest: rest, accounts: map[string]*outsideAccount{}, objects: map[string][]string{}, firewall: "active"}
+	m := &outsideMaria{s: s, rest: rest, accounts: map[string]*outsideAccount{}, objects: map[string][]string{}, firewall: "active", policy: "deny"}
 	s.mariadb = m.run
 	s.LetIntoDatabases()
 	s.write(ufwProgram, "")
@@ -79,7 +82,7 @@ func outsideOf(t *testing.T, s *server, rest func(string) (string, error)) *outs
 		if m.firewall == "" {
 			return sysrun.Result{}, errors.New("no answer")
 		}
-		return sysrun.Result{Stdout: "Status: " + m.firewall + "\nDefault: deny (incoming)\n"}, nil
+		return sysrun.Result{Stdout: "Status: " + m.firewall + "\nDefault: " + m.policy + " (incoming)\n"}, nil
 	}
 	s.write(mariadbProgram, "")
 	s.write("/etc/mysql/mariadb.conf.d/50-server.cnf", "[mariadbd]\nbind-address = 127.0.0.1\n")
@@ -185,6 +188,9 @@ func (m *outsideMaria) one(statement string) (string, error) {
 		return m.rest(statement + ";\n")
 	case strings.HasPrefix(statement, "KILL CONNECTION USER "):
 		m.kills++
+		if account := m.accounts[strings.Trim(strings.TrimPrefix(statement, "KILL CONNECTION USER "), "`")]; account != nil {
+			account.connected = false
+		}
 		return "", nil
 	case strings.HasPrefix(statement, "SELECT CONCAT_WS"):
 		of := stateQuery.FindStringSubmatch(statement)
@@ -204,6 +210,7 @@ func (m *outsideMaria) one(statement string) (string, error) {
 			case grant[1] == "REVOKE":
 				delete(account.rights, grant[3])
 			case grant[2] == "ALL PRIVILEGES":
+				m.slipped = m.slipped || account.connected
 				account.rights[grant[3]] = strings.Repeat("Y", len(remoteRights))
 			default:
 				account.rights[grant[3]] = "YY" + strings.Repeat("N", len(remoteRights)-2)
@@ -230,6 +237,7 @@ func (m *outsideMaria) one(statement string) (string, error) {
 		}
 		account.ssl = account.ssl || strings.Contains(statement, " REQUIRE SSL")
 		account.locked = (account.locked || strings.HasSuffix(statement, " ACCOUNT LOCK")) && !strings.HasSuffix(statement, " ACCOUNT UNLOCK")
+		account.connected = account.connected || !account.locked // his program connects at once
 	}
 	if strings.Contains(statement, "`localhost`") { // the limits of all users of a site
 		return m.rest(remoteName.ReplaceAllString(statement, "`nobody`@`%`") + ";\n")
@@ -312,7 +320,12 @@ func (s *server) trouble(name string) string {
 func TestADatabaseForOtherAddresses(t *testing.T) {
 	s, m := remoteServer(t)
 	s.createDB(t, "a.test", "a_b", "a_b")
-	s.createDB(t, "a.test", "axb", "axb") // the _ in a GRANT would let the first one into this
+	s.createDB(t, "a.test", "axb", "axb")                   // the _ in a GRANT would let the first one into this
+	s.context = func(ctx context.Context, cmd sysrun.Cmd) { // each of these holds up all other changes
+		if _, limited := ctx.Deadline(); !limited && strings.HasSuffix(cmd.Path, "/mariadb") {
+			t.Errorf("no limit for %v", cmd.Args)
+		}
+	}
 	wantCode(t, "without a password", s.openTo("a_b", false, "203.0.113.9"), rpc.CodeConflict, "there is no password yet")
 	password, err := s.remotePassword("a_b")
 	if err != nil || len(password) < 32 || m.comesIn("a_b", password, true) != "" || m.starts > 0 {
@@ -426,12 +439,22 @@ func TestDatabasesOnlyOpenWithTheFirewall(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, step := range []struct{ firewall, can, trouble string }{
-		{"inactive", "", api.RemoteNoFirewall}, {"", "", api.RemoteUnknown}, {"active", "shop: changes", ""}, {"", "shop: changes", api.RemoteUnknown},
+		{"inactive", "", api.RemoteNoFirewall}, {"", "", api.RemoteUnknown}, {"active", "shop: changes", ""}, {"", "", api.RemoteUnknown}, {"active", "shop: changes", ""},
 	} {
 		m.firewall = step.firewall
 		if err := s.settleRemote(t.Context()); (err != nil) != (step.firewall == "") || m.comesIn("shop", password, true) != step.can || s.trouble("shop") != step.trouble {
 			t.Errorf("the firewall is %q: %v, he %q, trouble %q", step.firewall, err, m.comesIn("shop", password, true), s.trouble("shop"))
 		}
+	}
+	for _, policy := range []string{"allow", "", "deny"} { // one that lets everybody in is as good as none
+		m.policy = policy
+		if err := s.settleRemote(t.Context()); err != nil || (m.comesIn("shop", password, true) != "") != (policy == "deny") {
+			t.Errorf("the firewall does %q by itself: %v, he %q", policy, err, m.comesIn("shop", password, true))
+		}
+	}
+	m.firewall = ""
+	if fresh, err := s.remotePassword("shop"); err != nil || m.comesIn("shop", fresh, true) != "" || m.comesIn("shop", password, true) != "" {
+		t.Errorf("a new password while the firewall is not known: %v", err)
 	}
 	m.firewall = "inactive"
 	if fresh, err := s.remotePassword("shop"); err != nil || m.comesIn("shop", fresh, true) != "" {
@@ -656,10 +679,13 @@ func TestAccountsOfOthers(t *testing.T) {
 	s, m := remoteServer(t)
 	s.mustOpen("shop", "203.0.113.9")
 	m.others = "admin@%\ngone-remote@%\n"
-	list, err := s.listDatabases(t.Context(), api.SiteRef{Domain: domain(t, "a.test")}, quiet)
-	if err != nil || !slices.Equal(list.Others, []string{"admin@%", "gone-remote@%"}) || list.OthersUnknown {
-		t.Errorf("%+v, %v", list, err)
+	all, err := s.outsideDatabases(t.Context(), struct{}{}, quiet)
+	if err != nil || !slices.Equal(all.Others, []string{"admin@%", "gone-remote@%"}) {
+		t.Errorf("%+v, %v", all, err)
 	}
+	m.bound = ""
+	_, err = s.outsideDatabases(t.Context(), struct{}{}, quiet)
+	wantCode(t, "no answer", err, rpc.CodeFailed, "MariaDB does not say who else")
 }
 
 // Whatever is asked for in whatever order, and wherever the agent ends: MariaDB runs, the sites reach it, and only the account of a
@@ -785,8 +811,8 @@ func TestRandomRemoteAccess(t *testing.T) {
 			if out, err := m.run("SELECT 1;\n"); m.bound == "" || err != nil {
 				t.Fatalf("%s: the sites do not reach MariaDB: %q, %v", at, out, err)
 			}
-			if told := strings.Contains(s.read(MariaDBConf), "= *"); told != dbs.Listen || dbs.Listen && !dbs.open() || dbs.Listen && m.bound != "*" {
-				t.Fatalf("%s: the file listens: %t, the record %t, open %t, it does at %q", at, told, dbs.Listen, dbs.open(), m.bound)
+			if told := strings.Contains(s.read(MariaDBConf), "= *"); told != dbs.Listen || dbs.Listen && !dbs.open() || dbs.Listen && m.bound != "*" || m.slipped {
+				t.Fatalf("%s: the file listens: %t, the record %t, open %t, it does at %q, somebody had more rights: %t", at, told, dbs.Listen, dbs.open(), m.bound, m.slipped)
 			}
 			if err != nil {
 				what += ", failed"

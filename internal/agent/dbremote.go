@@ -93,6 +93,8 @@ func (r *remoteAccess) wanted(open bool, most int) string {
 // bringRemote makes the account of a database what the record says, open or locked, and looks whether it is. If anything has to be
 // changed, or throwOut is set, all of its connections are ended.
 func (a *Agent) bringRemote(ctx context.Context, dbs databases, name string, open, throwOut bool) error {
+	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout) // the caller has changeLock
+	defer cancel()
 	db := dbs.Databases[name]
 	most := connectionsEach(dbs.users(db.Site))
 	wanted, account := db.Remote.wanted(open, most), remoteAccount(name)
@@ -105,8 +107,8 @@ func (a *Agent) bringRemote(ctx context.Context, dbs databases, name string, ope
 	statements := []string{
 		"CREATE USER IF NOT EXISTS " + account + identified + " ACCOUNT LOCK",
 		"ALTER USER " + account + identified + " WITH MAX_USER_CONNECTIONS " + strconv.Itoa(most) + " ACCOUNT LOCK",
+		"KILL CONNECTION USER " + quoteName(remoteUser(name)), // before any right, or who only reads could change something meanwhile
 		"GRANT ALL PRIVILEGES" + on + " TO " + account,
-		"KILL CONNECTION USER " + quoteName(remoteUser(name)),
 	}
 	if db.Remote.ReadOnly {
 		statements = append(statements, "REVOKE ALL PRIVILEGES"+on+" FROM "+account, "GRANT SELECT, SHOW VIEW"+on+" TO "+account)
@@ -133,6 +135,8 @@ func (d databases) lockRemote(name string) []string {
 
 // remoteObjects names what in a database was made with its account for other addresses, and needs its rights.
 func (a *Agent) remoteObjects(ctx context.Context, name string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
+	defer cancel()
 	var all []string
 	for _, of := range []struct{ kind, column, table, schema string }{
 		{"view", "TABLE_NAME", "VIEWS", "TABLE_SCHEMA"}, {"trigger", "TRIGGER_NAME", "TRIGGERS", "TRIGGER_SCHEMA"},
@@ -204,12 +208,11 @@ func (a *Agent) resetRemotePassword(ctx context.Context, req api.DBReset, p rpc.
 	}
 	open := a.mayBeOpen(ctx, db)
 	if open {
-		open, err = a.firewallOn(ctx)
+		if open, err = a.firewallOn(ctx); err != nil {
+			slog.Warn("cannot tell whether the firewall is on, so nobody gets in to a database for now", "error", err)
+		}
 	}
-	if err == nil {
-		err = a.bringRemote(ctx, dbs, name, open, true)
-	}
-	if err != nil {
+	if err := a.bringRemote(ctx, dbs, name, open, true); err != nil {
 		return none, rpc.Failed("MariaDB did not finish, so the old password may no longer work, ask for a new one again", err)
 	}
 	return api.DBSecret{Password: password}, nil
@@ -221,12 +224,13 @@ func (a *Agent) mayBeOpen(ctx context.Context, db database) bool {
 	return db.Remote.on() && a.remoteAllowed && a.checkSite(ctx, db.Site) == nil
 }
 
+// firewallOn reports whether the firewall keeps out whom no rule lets in. With an error it is not known, which counts as no.
 func (a *Agent) firewallOn(ctx context.Context) (bool, error) {
 	if ok, err := a.exists(ufwProgram); err != nil || !ok {
 		return false, err
 	}
-	on, _, err := a.firewallMode(ctx)
-	return on, err
+	on, incoming, err := a.firewallMode(ctx)
+	return on && (incoming == "deny" || incoming == "reject"), err
 }
 
 // setRemote implements api.OpDBRemote.
@@ -272,9 +276,7 @@ func (a *Agent) setRemote(ctx context.Context, req api.DBRemote, p rpc.Progress)
 	if err := a.bringRemote(ctx, dbs, name, !req.Off, narrower); err != nil {
 		return none, rpc.Failed(fmt.Sprintf("MariaDB did not finish, so it is not certain who can reach the database %s from other addresses. The panel goes on with it by itself within a minute", name), err)
 	}
-	if before.on() != next.on() {
-		a.shareConnections(ctx, dbs, db.Site)
-	}
+	a.shareConnections(ctx, dbs, db.Site)
 	if !dbs.open() {
 		return none, a.listenLocally(ctx, &dbs, false)
 	}
@@ -295,7 +297,7 @@ func (a *Agent) checkRemote(ctx context.Context, db database, req api.DBRemote) 
 	if on, err := a.firewallOn(ctx); err != nil {
 		return rpc.Failed("it cannot be told whether the firewall is on, so nothing was changed", err)
 	} else if !on {
-		return rpc.Conflict("the firewall is off, and without it everybody could reach MariaDB, so nothing was changed. Turn it on first")
+		return rpc.Conflict("the firewall is off or lets everybody in, so everybody could reach MariaDB, and nothing was changed. \"sudo simple-panel setup\" turns it on")
 	}
 	if !req.ReadOnly || db.Remote.ReadOnly {
 		return nil
@@ -349,12 +351,10 @@ func (a *Agent) settleRemote(ctx context.Context) error {
 		return err
 	}
 	on := false
-	if dbs.open() {
-		if on, err = a.firewallOn(ctx); err != nil {
-			return err
-		}
-	}
 	var failed error
+	if dbs.open() {
+		on, failed = a.firewallOn(ctx) // if that is not known, nobody gets in
+	}
 	for _, name := range slices.Sorted(maps.Keys(dbs.Databases)) {
 		if db := dbs.Databases[name]; db.Remote != nil {
 			failed = errors.Join(failed, a.bringRemote(ctx, dbs, name, on && a.mayBeOpen(ctx, db), false))
@@ -392,19 +392,24 @@ func (r *remoteAccess) describe(trouble string) *api.RemoteAccess {
 	return said
 }
 
-// otherAccounts returns the accounts that somebody has made on the server and that can sign in from other addresses once MariaDB
-// listens for them.
-func (a *Agent) otherAccounts(ctx context.Context, dbs databases) ([]string, error) {
+// outsideDatabases implements api.OpDBOutside.
+func (a *Agent) outsideDatabases(ctx context.Context, _ struct{}, _ rpc.Progress) (api.DBOutside, error) {
+	var all api.DBOutside
+	dbs, err := a.loadDatabases()
+	if err != nil {
+		return all, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
+	defer cancel()
 	out, err := a.runSQL(ctx, dbSetLockWait, "SELECT CONCAT(User, '@', Host) FROM mysql.global_priv WHERE Host NOT IN ('', 'localhost', '127.0.0.1', '::1') AND COALESCE(JSON_VALUE(Priv, '$.account_locked'), 0) = 0 ORDER BY User, Host")
 	if err != nil {
-		return nil, err
+		return all, rpc.Failed("MariaDB does not say who else can sign in from other addresses", err)
 	}
-	var others []string
 	for line := range strings.Lines(out) {
 		account := strings.TrimSuffix(line, "\n")
 		if name, ours := strings.CutSuffix(account, "-remote@%"); !ours || dbs.Databases[name].Remote == nil {
-			others = append(others, account)
+			all.Others = append(all.Others, account)
 		}
 	}
-	return others, nil
+	return all, nil
 }
