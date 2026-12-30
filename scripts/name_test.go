@@ -7,13 +7,14 @@ import (
 	"go/token"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 // SimplePanel is the name of the product, wherever a person reads it. simple-panel is what a computer knows it by: the command, the
@@ -220,11 +221,18 @@ func prose(page string) string {
 // tracked returns the files of the repository.
 func tracked(t *testing.T) (paths []string) {
 	t.Helper()
-	out, err := exec.CommandContext(t.Context(), "git", "-C", "..", "ls-files", "--cached", "--others", "--exclude-standard").Output()
+	root, err := filepath.Abs("..") // sysrun starts nothing in the directory of the test
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name := range strings.FieldsSeq(string(out)) {
+	list, err := sysrun.Exec{}.Run(t.Context(), sysrun.Cmd{
+		Path: "/usr/bin/env", Args: []string{"git", "-C", root, "ls-files", "--cached", "--others", "--exclude-standard"},
+		Env: []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name := range strings.FieldsSeq(list.Stdout) {
 		if _, err := os.Stat("../" + name); err == nil { // it can have been deleted since the last commit
 			paths = append(paths, "../"+name)
 		}
