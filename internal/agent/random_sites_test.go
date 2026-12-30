@@ -1501,29 +1501,39 @@ func (w *walk) mixing(st step, before map[string]*siteModel) {
 	w.mixed[key(st, err)+" / "+key(other, otherErr)]++
 	first, second := cloneAll(before), cloneAll(before)
 	middle, after := cloneAll(before), cloneAll(before)
-	if otherErr == nil {
+	can := func(st step, sites map[string]*siteModel) bool {
+		return sites[st.site] != nil || st.site == "everything" || st.name == "apply" || st.either
+	}
+	onlySecond := otherErr == nil && !can(other, before) // the site is there only since this step
+	if otherErr == nil && !onlySecond {
 		other.effect(first)
 		other.effect(middle)
 	}
 	if err == nil {
-		if first[st.site] != nil || st.name == "apply" || st.either {
+		if can(st, first) {
 			st.effect(first)
 		}
 		st.effect(second)
 		st.effect(after)
 	}
-	if otherErr == nil && (second[other.site] != nil || other.name == "apply" || other.either) {
+	if otherErr == nil && can(other, second) {
 		other.effect(second)
 	}
 	w.learn(before, middle, after)
-	problems := w.problems(first)
-	if len(problems) == 0 {
-		w.sites = first
-		return
+	orders := []map[string]*siteModel{first, second}
+	if onlySecond {
+		orders = orders[1:]
 	}
-	if len(w.problems(second)) == 0 {
-		w.sites = second
-		return
+	var problems []string
+	for _, sites := range orders {
+		found := w.problems(sites)
+		if len(found) == 0 {
+			w.sites = sites
+			return
+		}
+		if problems == nil {
+			problems = found
+		}
 	}
 	for _, problem := range problems {
 		w.wrong("%s", problem)
