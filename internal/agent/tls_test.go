@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -760,37 +759,6 @@ func TestTheTimeOfLetsEncryptIsKept(t *testing.T) {
 	}
 }
 
-// The record of 0.6 has other fields for the time of an order.
-func TestARecordOfOrdersFromBefore(t *testing.T) {
-	s := newTLS(t)
-	s.records["a.test"] = ownAddress
-	s.refuse = "no"
-	spec := leSite(t, "a.test")
-	s.apply(spec)
-	at := s.time.UTC().Format(time.RFC3339)
-	s.write(recordPath(spec.Domain), `{"Checked": "`+at+`", "Names": null, "Attempts": ["`+at+`"], "Failures": 6, "Error": "no"}`)
-	s.reset()
-	for range 4 {
-		s.time = s.time.Add(checkEvery)
-		s.tendCertificates(t.Context())
-	}
-	s.wantOrders("the pause goes on")
-	s.time = s.time.Add(8 * time.Hour)
-	s.tendCertificates(t.Context())
-	s.wantOrders("it is over", "a.test")
-
-	// It does not say for which names it was. Whoever saves others has asked for a certificate all the same.
-	s.write(recordPath(spec.Domain), `{"Checked": "`+s.time.UTC().Format(time.RFC3339)+`", "Names": null, "Failures": 6, "Error": "no"}`)
-	s.reset()
-	spec.Access.HTTP3 = !spec.Access.HTTP3
-	s.apply(spec)
-	s.wantOrders("something else")
-	s.records["b.test"] = ownAddress
-	spec.Aliases = append(spec.Aliases, domain(t, "b.test"))
-	s.apply(spec)
-	s.wantOrders("other names", "a.test b.test")
-}
-
 // What the agent remembers about a site goes with it.
 func TestTheRecordOfADeletedSiteGoes(t *testing.T) {
 	s := newTLS(t)
@@ -1533,66 +1501,11 @@ func TestUploadedKeyStaysSecret(t *testing.T) {
 	}
 }
 
-// Certificates from before the agent asked for a curve get the present one with their next
-// renewal. certbot reads it from its configuration.
-func TestOldCertificatesGetStrongerKeysLater(t *testing.T) {
-	s := newTLS(t)
-	s.records["a.test"] = ownAddress
-	spec := leSite(t, "a.test")
-	s.apply(spec)
-	conf := renewalConf(spec.Domain)
-	base := s.read(conf)
-	const curve = "elliptic_curve = secp384r1\n"
-	for what, tt := range map[string]struct{ before, after string }{
-		"ordered by an earlier version": {base + "key_type = ecdsa\n", base + "key_type = ecdsa\n" + curve},
-		"in the middle of the file": {
-			strings.Replace(base, "server =", "key_type = ecdsa\nserver =", 1),
-			strings.Replace(base, "server =", "key_type = ecdsa\n"+curve+"server =", 1),
-		},
-		"another curve":    {base + "key_type = ecdsa\nelliptic_curve = secp256r1\n", ""},
-		"the curve first":  {base + "elliptic_curve = secp256r1\nkey_type = ecdsa\n", ""},
-		"RSA":              {base + "key_type = rsa\n", ""},
-		"no key type":      {base, ""},
-		"not of the panel": {strings.ReplaceAll(base, acmeDir, "/srv/web") + "key_type = ecdsa\n", ""},
-	} {
-		s.write(conf, tt.before)
-		orders := len(s.orders())
-		for range 2 { // the second time has nothing to do
-			if err := s.strengthenKeys(t.Context(), []ident.Domain{spec.Domain}); err != nil {
-				t.Errorf("%s: %v", what, err)
-			}
-			if got, want := s.read(conf), cmp.Or(tt.after, tt.before); got != want {
-				t.Errorf("%s: %q, want %q", what, got, want)
-			}
-		}
-		if n := len(s.orders()); n != orders {
-			t.Errorf("%s: a certificate was ordered", what)
-		}
-	}
-
-	// certbot may be about to write the file itself.
-	old := base + "key_type = ecdsa\n"
-	s.write(conf, old)
-	release, err := s.acquire(t.Context(), certbotLock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.tendCertificates(t.Context())
-	if got := s.read(conf); got != old {
-		t.Errorf("changed while certbot works: %q", got)
-	}
-	release()
-	s.tendCertificates(t.Context())
-	if got := s.read(conf); !strings.HasSuffix(got, curve) {
-		t.Errorf("not changed by the loop: %q", got)
-	}
-}
-
 // Another name needs a new certificate. The kind of key that somebody has chosen stays.
 func TestANewNameKeepsTheKindOfKey(t *testing.T) {
 	for what, tt := range map[string]struct{ conf, want string }{
 		"nothing chosen":          {"", "--key-type ecdsa --elliptic-curve secp384r1"},
-		"of an earlier version":   {"key_type = ecdsa\n", "--key-type ecdsa --elliptic-curve secp384r1"},
+		"a kind without a curve":  {"key_type = ecdsa\n", "--key-type ecdsa --elliptic-curve secp384r1"},
 		"another curve":           {"key_type = ecdsa\nelliptic_curve = secp256r1\n", "--key-type ecdsa --elliptic-curve secp256r1"},
 		"RSA":                     {"key_type = rsa\n", "--key-type rsa"},
 		"RSA of a certain length": {"key_type = rsa\nrsa_key_size = 4096\n", "--key-type rsa --rsa-key-size 4096"},
@@ -1610,44 +1523,6 @@ func TestANewNameKeepsTheKindOfKey(t *testing.T) {
 				t.Errorf("%s: certbot %s", what, args)
 			}
 		}
-	}
-}
-
-// certbot and the agent must not write the file at the same time.
-func TestTheLockOfCertbot(t *testing.T) {
-	s := newTLS(t)
-	path := s.at(letsencryptDir + certbotOwnLock)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	release, err := s.lockCertbot()
-	if err != nil || release == nil {
-		t.Fatalf("free: %v", err)
-	}
-	if again, err := s.lockCertbot(); err != nil || again != nil {
-		t.Errorf("taken: %v, %v", again != nil, err)
-	}
-	release()
-	if ok, _ := s.exists(letsencryptDir + certbotOwnLock); ok {
-		t.Error("certbot deletes the file, and the agent leaves it")
-	}
-
-	// certbot is at work: the settings stay for now.
-	s.records["a.test"] = ownAddress
-	spec := leSite(t, "a.test")
-	s.apply(spec)
-	conf := renewalConf(spec.Domain)
-	old := s.read(conf) + "key_type = ecdsa\n"
-	s.write(conf, old)
-	if release, err = s.lockCertbot(); err != nil || release == nil {
-		t.Fatalf("free again: %v", err)
-	}
-	if err := s.strengthenKeys(t.Context(), []ident.Domain{spec.Domain}); err != nil || s.read(conf) != old {
-		t.Errorf("certbot is at work: %v, %q", err, s.read(conf))
-	}
-	release()
-	if err := s.strengthenKeys(t.Context(), []ident.Domain{spec.Domain}); err != nil || s.read(conf) == old {
-		t.Errorf("certbot has ended: %v, %q", err, s.read(conf))
 	}
 }
 

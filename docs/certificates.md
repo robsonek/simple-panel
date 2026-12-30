@@ -49,7 +49,7 @@ The panel orders no wildcard certificates, such as one for `*.example.com`. Uplo
 
 ## The kind of key
 
-The certificates that the panel orders or makes have a key on the elliptic curve P-384, which Let's Encrypt recommends. Those from before version 0.1.3 have one on P-256, and get the new kind when they are renewed, without anything for you to do. If you have chosen a curve for a certificate with certbot yourself, it stays.
+The certificates that the panel orders or makes have a key on the elliptic curve P-384, which Let's Encrypt recommends. If you have chosen a curve for a certificate with certbot yourself, it stays.
 
 ## The certificate of the panel
 

@@ -49,7 +49,7 @@ Panel nie zamawia certyfikatów wieloznacznych (wildcard), na przykład dla `*.e
 
 ## Rodzaj klucza
 
-Certyfikaty, które panel zamawia albo wystawia, mają klucz na krzywej eliptycznej P-384, zalecanej przez Let's Encrypt. Certyfikaty sprzed wersji 0.1.3 mają klucz na P-256 i dostają nowy rodzaj przy odnowieniu, bez Twojego udziału. Krzywa wybrana dla certyfikatu ręcznie w certbocie zostaje bez zmian.
+Certyfikaty, które panel zamawia albo wystawia, mają klucz na krzywej eliptycznej P-384, zalecanej przez Let's Encrypt. Krzywa wybrana dla certyfikatu ręcznie w certbocie zostaje bez zmian.
 
 ## Certyfikat panelu
 
