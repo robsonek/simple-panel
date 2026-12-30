@@ -162,8 +162,13 @@ func TestRootAsTheAdministrator(t *testing.T) {
 	h = newHost(t)
 	h.write(file, "# of the provider\n"+strings.Replace(hint, otherKey, testKey, 1))
 	before := h.snapshot()
-	if err := h.setup(a); err == nil || !strings.Contains(err.Error(), "line 2 of /root/.ssh/authorized_keys has it already, and there it only runs a command") || !strings.Contains(err.Error(), "Start this with sudo") || !maps.Equal(h.snapshot(), before) {
+	if err := h.setup(a); err == nil || !strings.Contains(err.Error(), "line 2 of /root/.ssh/authorized_keys has it already, and there it only runs a command") || !strings.Contains(err.Error(), "or start this with sudo") || !maps.Equal(h.snapshot(), before) {
 		t.Errorf("the key of the provider: %v", err)
+	}
+	h = newHost(t)
+	h.write("/home/admin/.ssh/authorized_keys", strings.Replace(hint, otherKey, testKey, 1))
+	if err := h.setup(answers()); err == nil || !strings.HasSuffix(err.Error(), "Remove that line") {
+		t.Errorf("somebody has started it with sudo already: %v", err)
 	}
 	for _, value := range []string{"no", "forced-commands-only"} {
 		h := newHost(t)

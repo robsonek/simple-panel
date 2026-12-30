@@ -142,8 +142,9 @@ type authorizedKey struct {
 	limited bool   // to some addresses
 }
 
-// authorizedLines reads such a file. sshd takes the first line that has a key, so a second one with the same key changes nothing
-// and is left out. So is what is no key that sshd knows.
+// authorizedLines reads such a file, each key once. sshd takes the first line that has the key and fits the connection: it
+// only goes on to another one after a from= that does not fit. So limited can be a warning too many if the same key
+// follows without it. What is no key that sshd knows is left out.
 func authorizedLines(present []byte) (lines []authorizedKey) {
 	number := 0
 	for text := range strings.Lines(string(present)) {
@@ -227,6 +228,10 @@ func (s *Setup) adminKey(ctx context.Context, answers Answers) (key ident.SSHKey
 		}
 		return fmt.Sprintf("The key in line %d of %s lets %s in from some addresses only. Make sure that yours is one of them", line.number, file, name)
 	}
+	another := "" // is only for root, whom somebody else can have become
+	if name == "root" {
+		another = ", or start this with sudo as the user with whom you log in"
+	}
 	if answers.AdminKey == (ident.SSHKey{}) {
 		lines, err := s.presentKeys(ctx, name)
 		if err != nil {
@@ -246,7 +251,7 @@ func (s *Setup) adminKey(ctx context.Context, answers Answers) (key ident.SSHKey
 			continue
 		}
 		if line.hinders != "" {
-			return key, "", fmt.Errorf("%s could not log in with this key: line %d of %s has it already, and there it %s. Start this with sudo as the user with whom you log in, or remove that line", name, line.number, file, line.hinders)
+			return key, "", fmt.Errorf("%s could not log in with this key: line %d of %s has it already, and there it %s. Remove that line%s", name, line.number, file, line.hinders, another)
 		}
 		limited = about(line)
 	}
