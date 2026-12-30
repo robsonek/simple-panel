@@ -282,7 +282,7 @@ func (b BasicAuth) check() error {
 // CheckSiteUser checks the user name that goes with the password of a site.
 func CheckSiteUser(user string) error {
 	if !basicUser.MatchString(user) {
-		return ident.Rule("the user name must have 1 to 64 letters from a to z, digits, . _ @ or -")
+		return ident.Rule("the user name must have 1 to 64 letters from a to z or A to Z, digits, . _ @ or -")
 	}
 	return nil
 }
