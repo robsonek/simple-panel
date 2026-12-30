@@ -368,6 +368,16 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 		return local, err
 	}
 	local.Key = repo.password
+	// The list for the panel is there since the first setup has made the repository.
+	if before, err := a.exists(snapshotsPath(api.BackupLocal)); err != nil {
+		return local, err
+	} else if said, err := a.exists(retentionPath); err != nil {
+		return local, err
+	} else if !before && !said {
+		if err := a.saveRetention(usualRetention); err != nil {
+			return local, err
+		}
+	}
 	// Somebody may have typed it. restic by hand gets this file and takes it as it is.
 	if data, err := os.ReadFile(a.at(localKeyPath)); err != nil {
 		return local, err

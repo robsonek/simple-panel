@@ -630,6 +630,31 @@ func TestALongerRetentionCountsAtOnce(t *testing.T) {
 	release()
 }
 
+// Root says how many are to be kept while a run reads the place that waits for it. The run notes nothing over that.
+func TestAnAnswerDuringARunCounts(t *testing.T) {
+	s, r, _ := backupServer(t)
+	r.repos[remoteAddress] = &fakeRepo{password: "old key", snapshots: daily(s, "shop.test", 60, 1)}
+	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config(), RecoveryKey: "old key"}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	repos, err := s.repositories()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.listed = func() {
+		r.listed = nil
+		if err := s.SetRetention(t.Context(), forDays(14), quiet); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := s.expire(t.Context(), repos[1], s.now(), quiet); err != nil {
+		t.Fatal(err)
+	}
+	if of := s.backups(t, "").Places[1]; r.listed != nil || of.AsksRetention {
+		t.Errorf("it asks again: %+v", of)
+	}
+}
+
 // byHand is what root can make in MariaDB without the panel.
 var byHand = map[string]func(*mariaServer){
 	"a database with a table": func(m *mariaServer) {

@@ -520,8 +520,7 @@ func wantErr(t *testing.T, err error, code string) {
 }
 
 func TestRetention(t *testing.T) {
-	s, _, _ := backupServer(t)
-	s.mustDo(os.Remove(s.at(retentionPath)))
+	s, _, _ := emptyServer(t)
 	if keep := s.backups(t, "").Keep; keep != usualRetention || keep.Days < minRetention {
 		t.Errorf("nobody has said anything, and %v are kept", keep)
 	}
@@ -551,7 +550,7 @@ func TestTheFileWithTheRetention(t *testing.T) {
 			t.Errorf("%q: %v, %v", text, got, err)
 		}
 	}
-	wrong := []string{"\n", "14\n", "14 days\n", "14 8 12\n", "2 days 8 weeks 12 months\n", "14 days -8 weeks 12 months\n", "14 days 12 months 8 weeks\n", "local " + whole, whole + whole,
+	wrong := []string{"", "\n", "14\n", "14 days\n", "14 8 12\n", "2 days 8 weeks 12 months\n", "14 days -8 weeks 12 months\n", "14 days 12 months 8 weeks\n", "local " + whole, whole + whole,
 		"99999999999999999999 days 8 weeks 12 months\n", "14 days 99999999999999999999 weeks 12 months\n"}
 	for end := range len(whole) { // it was cut off
 		wrong = append(wrong, whole[:end])
@@ -561,6 +560,40 @@ func TestTheFileWithTheRetention(t *testing.T) {
 		if got, err := s.retention(); err == nil || got != (keeping{}) {
 			t.Errorf("%q was read as %v", text, got)
 		}
+	}
+}
+
+// Somebody has deleted the file. Nobody knows then what root has said, so nothing goes, and another setup does not make it up.
+func TestAMissingFileWithTheRetentionDeletesNothing(t *testing.T) {
+	s, r, _ := backupServer(t)
+	repo := r.repos[localAddress]
+	repo.snapshots = daily(s, "a.test", 400, 1)
+	if err := s.SetRetention(t.Context(), forDays(3000), quiet); err != nil {
+		t.Fatal(err)
+	}
+	s.mustDo(os.Remove(s.at(retentionPath)))
+	const says = "backup retention --days N --weeks N --months N"
+	for range 2 {
+		s.setClock(r, s.now().AddDate(0, 0, 1))
+		s.backUp(t)
+		if state, err := s.loadBackupState(); err != nil || !strings.Contains(state.place(api.BackupLocal).ExpiryError, says) {
+			t.Errorf("the run says %q, %v", state.place(api.BackupLocal).ExpiryError, err)
+		}
+		if _, err := s.SetUpBackups(t.Context(), quiet); err == nil || !strings.Contains(err.Error(), says) {
+			t.Errorf("the setup says %v", err)
+		}
+	}
+	if n := count(repo, "a.test"); n != 402 {
+		t.Errorf("%d of 402 are left", n)
+	}
+	if err := s.SetRetention(t.Context(), RetentionChange{Days: times(14)}, quiet); err == nil || !strings.Contains(err.Error(), says) {
+		t.Errorf("days alone: %v", err)
+	}
+	if err := s.SetRetention(t.Context(), forDays(14), quiet); err != nil {
+		t.Error(err)
+	}
+	if n := count(repo, "a.test"); n > 16 {
+		t.Errorf("with an answer: %d of 402 are left", n)
 	}
 }
 
