@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -30,9 +29,10 @@ var everyPart = []string{api.UseFiles, api.UseDatabases, api.UseLogs, api.UseRed
 
 var partNames = map[string]texts.Text{api.UseFiles: texts.Of("server_disk.part_files"), api.UseDatabases: texts.Of("server_disk.part_databases"), api.UseLogs: texts.Of("server_disk.part_logs"), api.UseRedis: texts.Of("server_disk.part_redis")}
 
-// diskUse asks what one site takes, or everything if site is nil, and has it measured.
-func (s *server) diskUse(ctx context.Context, site *ident.Domain) (api.DiskUsage, error) {
-	return callAgent[api.DiskUsage](ctx, s, api.OpDiskUsage, api.DiskUsageQuery{Site: site, Measure: true})
+// opened reports whether somebody has opened or loaded a page. Only then the sizes are measured: an open page that asks
+// for a part of itself again would otherwise order the next measurement before all sites have had their turn.
+func opened(r *http.Request) bool {
+	return !strings.HasSuffix(r.URL.Path, "/sizes") && !strings.HasSuffix(r.URL.Path, "/size")
 }
 
 func useOf(usage *api.DiskUsage, name string) *api.DiskUse {
@@ -111,24 +111,30 @@ func (h *health) diskOf(domain ident.Domain) *status.SiteDisk {
 		FileBytes: u.Parts[api.UseFiles], DatabaseBytes: u.Parts[api.UseDatabases], LogBytes: u.Parts[api.UseLogs], RedisBytes: u.Parts[api.UseRedis]}
 }
 
-// sizesOf returns what the list says about the size of each site, and whether that is being measured.
-func (s *server) sizesOf(ctx context.Context, sites []store.Site) (sizes map[int64]texts.Text, measuring bool) {
-	sizes = map[int64]texts.Text{}
-	usage, err := s.diskUse(ctx, nil)
-	for _, site := range sites {
-		u := useOf(&usage, site.Spec.Domain.String())
-		if err != nil || u == nil { // or the server does not have it
-			sizes[site.ID] = texts.Of("sites_list.size_unknown")
-			continue
-		}
-		sizes[site.ID] = sizeInList(*u, s.now())
-	}
-	return sizes, usage.Measuring()
+// siteSizes is what the list says about the size of each site.
+type siteSizes struct {
+	Of        map[int64]texts.Text
+	Counted   time.Time // see lastCount
+	Measuring bool
 }
 
-// sizeInList is sizeOf for the list of sites, with the day if that is not a recent one.
-func sizeInList(u api.DiskUse, now time.Time) texts.Text {
-	size, on, old := texts.Size(u.Bytes()), texts.Day(u.Time), now.Sub(u.Time) > day
+func (s *server) sizesOf(r *http.Request, sites []store.Site) (sizes siteSizes, err error) {
+	usage, err := callAgent[api.DiskUsage](r.Context(), s, api.OpDiskUsage, api.DiskUsageQuery{Measure: opened(r)})
+	usage.Uses = slices.DeleteFunc(usage.Uses, func(u api.DiskUse) bool { return !u.IsSite() })
+	sizes = siteSizes{Of: map[int64]texts.Text{}, Counted: lastCount(usage.Uses), Measuring: usage.Measuring()}
+	for _, site := range sites {
+		if u := useOf(&usage, site.Spec.Domain.String()); u != nil {
+			sizes.Of[site.ID] = sizeInList(*u, sizes.Counted)
+		} else { // the agent is silent, or the server does not have it
+			sizes.Of[site.ID] = texts.Of("sites_list.size_unknown")
+		}
+	}
+	return sizes, err
+}
+
+// sizeInList is sizeOf for the list of sites, with the day if it was counted earlier than the others.
+func sizeInList(u api.DiskUse, counted time.Time) texts.Text {
+	size, on, old := texts.Size(u.Bytes()), texts.Day(u.Time), u.Time.Before(counted)
 	switch {
 	case u.Time.IsZero() && u.Failed != "":
 		return texts.Of("sites_list.size_unknown")
@@ -145,8 +151,8 @@ func sizeInList(u api.DiskUse, now time.Time) texts.Text {
 }
 
 // sizeLine is what the overview says about it.
-func (s *server) sizeLine(ctx context.Context, site store.Site) overviewLine {
-	usage, err := s.diskUse(ctx, &site.Spec.Domain)
+func (s *server) sizeLine(r *http.Request, site store.Site) (overviewLine, error) {
+	usage, err := callAgent[api.DiskUsage](r.Context(), s, api.OpDiskUsage, api.DiskUsageQuery{Site: &site.Spec.Domain, Measure: opened(r)})
 	line, u := overviewLine{}, useOf(&usage, site.Spec.Domain.String())
 	switch {
 	case err != nil:
@@ -168,14 +174,19 @@ func (s *server) sizeLine(ctx context.Context, site store.Site) overviewLine {
 	if usage.Measuring() {
 		line.Again = sitePathOf(site) + "/size"
 	}
-	return line
+	return line, err
 }
 
-// siteSize is the same as a part of the page, once more.
+// siteSize is the same as a part of the page, once more. If the agent is silent, what the page has stays, and it asks again.
 func (s *server) siteSize(w http.ResponseWriter, r *http.Request) error {
 	site, err := s.siteOf(r)
 	if err != nil {
 		return err
 	}
-	return s.renderBlock(w, r, "sites_show", "overview-line", s.sizeLine(r.Context(), site))
+	line, err := s.sizeLine(r, site)
+	if err != nil {
+		w.WriteHeader(http.StatusNoContent)
+		return nil //nolint:nilerr // see above
+	}
+	return s.renderBlock(w, r, "sites_show", "overview-line", line)
 }

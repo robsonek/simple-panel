@@ -18,7 +18,6 @@
   "part_redis": "Redis",
   "counted": "counted {time}",
   "counting": "counting …",
-  "counted_all": "Counted {time}.",
   "grown": {"one": "+{size} in {n} day", "other": "+{size} in {n} days"},
   "shrunk": {"one": "−{size} in {n} day", "other": "−{size} in {n} days"},
   "not_all": "Not everything could be counted, for example because the site has closed a directory.",

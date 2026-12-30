@@ -16,7 +16,6 @@
   "part_redis": "Redis",
   "counted": "erfasst am {time}",
   "counting": "wird erfasst …",
-  "counted_all": "Erfasst am {time}.",
   "grown": {"one": "+{size} in {n} Tag", "other": "+{size} in {n} Tagen"},
   "shrunk": {"one": "−{size} in {n} Tag", "other": "−{size} in {n} Tagen"},
   "not_all": "Nicht alles konnte erfasst werden, zum Beispiel weil die Website ein Verzeichnis gesperrt hat.",

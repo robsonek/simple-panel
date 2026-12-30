@@ -16,7 +16,6 @@
   "part_redis": "Redis",
   "counted": "підраховано {time}",
   "counting": "триває підрахунок…",
-  "counted_all": "Підраховано {time}.",
   "grown": {"one": "+{size} за {n} день", "few": "+{size} за {n} дні", "many": "+{size} за {n} днів", "other": "+{size} за {n} дня"},
   "shrunk": {"one": "−{size} за {n} день", "few": "−{size} за {n} дні", "many": "−{size} за {n} днів", "other": "−{size} за {n} дня"},
   "not_all": "Не вдалося підрахувати все, наприклад тому, що сайт закрив якийсь каталог.",

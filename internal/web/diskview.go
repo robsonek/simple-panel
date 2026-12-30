@@ -27,6 +27,7 @@ type diskView struct {
 
 // diskRow is something that takes room.
 type diskRow struct {
+	ID     string // keeps the place of the keyboard in a list that is replaced
 	Name   texts.Text
 	Path   string // where it leads, or ""
 	Known  bool   // there is a number
@@ -65,7 +66,7 @@ func lastCount(uses []api.DiskUse) (at time.Time) {
 }
 
 func (h *health) diskRowOf(u api.DiskUse, counted time.Time) diskRow {
-	row := diskRow{Known: !u.Time.IsZero(), Amount: sizeOf(u), Grown: grownBy(u), Counts: u.Measuring}
+	row := diskRow{ID: u.Name, Known: !u.Time.IsZero(), Amount: sizeOf(u), Grown: grownBy(u), Counts: u.Measuring}
 	if u.Time.Before(counted) {
 		row.Time = u.Time
 	}
@@ -132,8 +133,12 @@ func (s *server) diskPage(w http.ResponseWriter, r *http.Request) error {
 	var all sync.WaitGroup
 	var statusErr, usageErr error
 	ask(r.Context(), s, &all, api.OpServerStatus, struct{}{}, &h.Server, &statusErr)
-	ask(r.Context(), s, &all, api.OpDiskUsage, api.DiskUsageQuery{Measure: true}, &h.Usage, &usageErr)
+	ask(r.Context(), s, &all, api.OpDiskUsage, api.DiskUsageQuery{Measure: opened(r)}, &h.Usage, &usageErr)
 	all.Wait()
+	if !opened(r) && (statusErr != nil || usageErr != nil) { // what the page has stays, and it asks again
+		w.WriteHeader(http.StatusNoContent)
+		return nil //nolint:nilerr // see above
+	}
 	view := diskView{}
 	switch {
 	case statusErr != nil:

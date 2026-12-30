@@ -385,7 +385,8 @@ func (s *server) overviewRows(r *http.Request, site store.Site) ([]overviewRow, 
 	}
 	rows[len(siteTabs)] = overviewRow{Name: texts.Of("sites_show.disk"), Path: diskPath}
 	start(len(siteTabs), "disk", func(r *http.Request, site store.Site, row *overviewRow) error {
-		row.Lines = []overviewLine{s.sizeLine(r.Context(), site)}
+		line, _ := s.sizeLine(r, site) // which says why it is not known
+		row.Lines = []overviewLine{line}
 		return nil
 	})
 	all.Wait()

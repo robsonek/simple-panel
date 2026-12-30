@@ -33,7 +33,7 @@
   <div class="card-body">
     <h2 id="sizes-title">{{text "server_disk.takes"}}</h2>
     <div>
-      {{if not .Counted.IsZero}}<p class="quiet mb-2">{{text "server_disk.counted_all" "time" .Counted}}</p>{{end}}
+      {{if not .Counted.IsZero}}<p class="quiet mb-2">{{text "common.counted" "time" .Counted}}</p>{{end}}
       <ul class="rows">{{range .Rows}}{{template "disk-row" .}}{{end}}</ul>
     </div>
   </div>
@@ -79,7 +79,7 @@
 {{define "disk-row" -}}
 <li>
   <div class="row-line">
-    <span>{{if .Path}}<a href="{{.Path}}">{{say .Name}}</a>{{else}}{{say .Name}}{{end}}</span>
+    <span>{{if .Path}}<a id="use-{{.ID}}" href="{{.Path}}">{{say .Name}}</a>{{else}}{{say .Name}}{{end}}</span>
     <div class="fact">
       {{if .Known}}<strong>{{say .Amount}}</strong>{{else}}{{say .Amount}}{{end}}
       {{- with .Grown}}{{template "dot"}}<span>{{say .}}</span>{{end}}

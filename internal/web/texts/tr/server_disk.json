@@ -18,7 +18,6 @@
   "part_redis": "Redis",
   "counted": "sayım: {time}",
   "counting": "sayılıyor…",
-  "counted_all": "Sayım: {time}.",
   "grown": {"one": "{n} günde +{size}", "other": "{n} günde +{size}"},
   "shrunk": {"one": "{n} günde −{size}", "other": "{n} günde −{size}"},
   "not_all": "Her şey sayılamadı; örneğin site bir dizini kapatmış olabilir.",

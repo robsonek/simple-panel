@@ -259,7 +259,7 @@ id="{{or .id .name}}" name="{{.name}}"
 
 {{/* What has the numbers of what is being measured, #sizes, asks for itself again until it is. Argument: the address of the page for
      that, which does not count as somebody being there. */}}
-{{define "sizes-again"}}<div hx-get="{{.}}" hx-trigger="load delay:3s" hx-select="#sizes" hx-target="#sizes" hx-swap="outerHTML" data-watch></div>{{end}}
+{{define "sizes-again"}}<div hx-get="{{.}}" hx-trigger="every 3s" hx-select="#sizes" hx-target="#sizes" hx-swap="outerHTML" data-watch></div>{{end}}
 
 {{/* The end of every page. Before the sign-in it says nothing about this server, such as the version. Argument: a page. */}}
 {{define "footer" -}}

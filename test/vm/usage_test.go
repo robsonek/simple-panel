@@ -141,10 +141,13 @@ func TestWhatSitesTakeOfTheDisk(t *testing.T) {
 	// A backup, a restore or a deletion does not wait for it.
 	running()
 	release := lockSite(t, a)
+	locked := time.Now()
 	within(t, 5*time.Second, "the end of the count", func() bool { return property(t, usageUnit, "ActiveState") != "active" })
+	time.Sleep(3 * time.Second)
 	release()
 	asSite(t, a, "rm /var/www/a.test/holes") // the last backup would read all of it
-	if now := asksFor(t, a).Uses[0]; !now.Time.Equal(before.Time) || now.Failed != "" {
+	// The agent looks at the lock once a second. A count that ends before that is a right one.
+	if now := asksFor(t, a).Uses[0]; now.Time.After(locked.Add(2*time.Second)) || now.Failed != "" {
 		t.Errorf("something was recorded: %+v", now)
 	}
 	running()

@@ -18,7 +18,6 @@
   "part_redis": "Redis",
   "counted": "policzone {time}",
   "counting": "trwa liczenie …",
-  "counted_all": "Policzone {time}.",
   "grown": {"one": "+{size} w {n} dzień", "few": "+{size} w {n} dni", "many": "+{size} w {n} dni", "other": "+{size} w {n} dnia"},
   "shrunk": {"one": "−{size} w {n} dzień", "few": "−{size} w {n} dni", "many": "−{size} w {n} dni", "other": "−{size} w {n} dnia"},
   "not_all": "Nie wszystko udało się policzyć, na przykład dlatego, że witryna zamknęła jakiś katalog.",

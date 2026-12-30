@@ -18,7 +18,6 @@
   "part_redis": "Redis",
   "counted": "comptage du {time}",
   "counting": "comptage en cours…",
-  "counted_all": "Comptage du {time}.",
   "grown": {"one": "+{size} en {n} jour", "many": "+{size} en {n} de jours", "other": "+{size} en {n} jours"},
   "shrunk": {"one": "−{size} en {n} jour", "many": "−{size} en {n} de jours", "other": "−{size} en {n} jours"},
   "not_all": "Tout n’a pas pu être compté, par exemple parce que le site a fermé un répertoire.",
