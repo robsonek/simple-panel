@@ -150,16 +150,16 @@ To take a key away, delete its line with `nano ~/.ssh/authorized_keys`.
 
 ### Another emergency password
 
-It only counts at the console of your provider, once SSH accepts no passwords. As long as you can log in, this sets a new one, for the user `admin`:
+It only counts at the console of your provider, once SSH accepts no passwords. As long as you can log in, this sets a new one for you:
 
 ```sh
-sudo passwd admin
+sudo passwd "$USER"
 ```
 
 ### A lost key
 
 1. On your computer, make a new pair of keys with `ssh-keygen -t ed25519`.
-2. Open the console of the server at your provider, and log in as the administrator with the emergency password. If you do not have it, use what your provider offers to set a password for root or to start a rescue system. As root, `passwd admin` then sets a new one for the administrator.
+2. Open the console of the server at your provider, and log in as the administrator with the emergency password. If you do not have it, use what your provider offers to set a password for root or to start a rescue system. As root, `passwd NAME` then sets a new one for the administrator, whose name goes in the place of `NAME`.
 3. If the console can paste, add the new public key as above, and go on with step 5.
 4. If it cannot, let the panel bring the key to the server. Add it to any site on the tab **SSH**, with the name `newkey`. Then type this at the console, which copies it from there:
 

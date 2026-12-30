@@ -5,7 +5,7 @@
     "links": "access.md#lost-access backups.md backups.md#the-disk-is-full deployment.md installation.md installation.md#two-steps-that-make-the-server-safe laravel.md notifications.md programs.md recovery.md redis.md sites.md#adding-a-site sites.md#if-a-site-does-not-work ssh.md#two-kinds-of-logins wordpress.md"
   },
   "access.md": {
-    "english": "ddd2b6be105db5bb54d995a16e93f65b3d8d4163",
+    "english": "0687a36789f6ef78aa2c49524933c7d14738176b",
     "anchors": "signing-in-and-access signing-in authentication-codes new-recovery-codes passkeys a-lost-device a-passkey-that-you-do-not-know your-account lost-access the-keys-of-the-administrator another-emergency-password a-lost-key a-password-in-front-of-the-panel addresses-that-are-not-asked-for-it letting-only-some-addresses-in where-the-panel-answers another-domain-or-e-mail-address commands-on-the-server what-php-reports",
     "links": "#a-lost-device #a-lost-key #a-passkey-that-you-do-not-know #a-password-in-front-of-the-panel #addresses-that-are-not-asked-for-it #another-domain-or-e-mail-address #letting-only-some-addresses-in #passkeys #what-php-reports #where-the-panel-answers backups.md deployment.md#why-the-reload-comes-last notifications.md own-settings.md programs.md recovery.md#after-a-recovery security.md#what-remains server.md#recommendations status.md"
   },
@@ -40,7 +40,7 @@
     "links": "#a-code-when-something-opens access.md#lost-access databases.md#using-a-database-program-on-your-computer sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
   "installation.md": {
-    "english": "56bee819cf0cf00e351632f26546bd3255dc566d",
+    "english": "166e9d02231661076989d61cd00825a40ab531f8",
     "anchors": "installation what-you-need installing what-to-save-at-the-end creating-your-account two-steps-that-make-the-server-safe installing-from-a-script checking-what-you-install where-a-package-comes-from running-the-setup-again",
     "links": "access.md access.md#a-password-in-front-of-the-panel access.md#letting-only-some-addresses-in access.md#the-keys-of-the-administrator backups.md#a-remote-place-on-s3 backups.md#a-remote-place-over-sftp notifications.md"
   },
@@ -105,7 +105,7 @@
     "links": "#a-reverse-proxy #an-application-that-needs-more #closing-the-network #if-something-is-refused #what-a-site-reaches backups.md#a-site-that-was-deleted certificates.md#if-no-certificate-comes deployment.md#why-the-reload-comes-last laravel.md laravel.md#mails logs.md own-settings.md own-settings.md#directives-for-nginx php.md#mails programs.md recovery.md#one-site-is-broken redis.md server.md#sites-that-reach-everything server.md#the-dashboard server.md#the-rules-for-the-network server.md#what-takes-space-on-the-disk status.md#your-own-site wordpress.md wordpress.md#mails"
   },
   "ssh.md": {
-    "english": "0ed05eca113079fd4459031f30f80365dc5aa261",
+    "english": "49ec22d71e19fbaded54c5caaf56c285dd30527a",
     "anchors": "ssh-and-sftp letting-somebody-in connecting what-a-session-can-do taking-access-away two-kinds-of-logins if-you-cannot-connect nobody-gets-into-any-site",
     "links": "access.md#lost-access access.md#the-keys-of-the-administrator databases.md#using-a-database-program-on-your-computer deployment.md#why-the-reload-comes-last programs.md programs.md#pausing-a-program-from-the-site sites.md#what-a-site-reaches"
   },

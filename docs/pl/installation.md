@@ -30,7 +30,9 @@ curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
 
 Pierwszy wiersz instaluje `curl`, którego nie ma w minimalnej instalacji Debiana. Jeśli serwer odpowiada, że nie znalazł `sudo` („sudo: command not found”), przełącz się na roota poleceniem `su -` i użyj poleceń dla roota.
 
-Instalator zadaje trzy pytania. Odpowiedź wpisujesz po znaku `>` i zatwierdzasz klawiszem Enter. Jeśli odpowiedź jest niepoprawna, instalator podaje powód i czeka na następną.
+Użytkownik, który uruchamia instalator, jest od tej pory administratorem serwera. Instalator nie tworzy żadnego innego i podaje jego nazwę, zanim o cokolwiek zapyta.
+
+Instalator zadaje dwa pytania, a jeśli nie możesz się jeszcze zalogować kluczem, trzy. Odpowiedź wpisujesz po znaku `>` i zatwierdzasz klawiszem Enter. Jeśli odpowiedź jest niepoprawna, instalator podaje powód i czeka na następną.
 
 - **„Domain of the panel, for example panel.example.com. No site can have this domain, so do not enter one that is to have a site, such as example.com. Leave it empty to use the address of the server.”:** pytanie o domenę panelu. Wpisz nazwę taką jak `panel.example.com`, ale nie domenę, pod którą ma działać witryna. Jeśli nie masz domeny dla panelu, naciśnij tylko Enter: panel będzie działać pod adresem IP serwera.
 - **„E-mail address, for messages of Let's Encrypt about certificates.”:** wpisz swój adres e-mail. Jest dla Let's Encrypt, na maile o certyfikatach.
@@ -48,7 +50,7 @@ Na końcu instalator pokazuje te dane, tylko raz. Zanim zamkniesz okno, skopiuj 
 
 - adres panelu („Address”), na przykład `https://panel.example.com/`;
 - link do utworzenia Twojego konta w panelu („First account”). Działa raz, przez 30 minut. Jeśli to za krótko, `sudo simple-panel setup` pokaże nowy;
-- polecenie, którym logujesz się przez SSH jako administrator serwera („Administrator”), i hasło awaryjne do konsoli Twojego dostawcy („Emergency password”). Tego hasła nie ma, jeśli administratorem jest użytkownik, który miał już swoje: wtedy tamto zostaje;
+- polecenie, którym logujesz się przez SSH jako administrator serwera („Administrator”), i hasło awaryjne do konsoli Twojego dostawcy („Emergency password”). Tego hasła nie ma, jeśli ten użytkownik miał już swoje: wtedy tamto zostaje;
 - klucz odzyskiwania kopii zapasowych („Recovery key”). Bez niego nikt nie odczyta kopii, nawet Ty. Trzymaj go w innym miejscu niż serwer, bo potrzebujesz go wtedy, gdy serwera już nie ma.
 
 ## Tworzenie konta
@@ -69,7 +71,7 @@ Jak logować się od tej pory, mówi strona [Logowanie i dostęp](access.md).
    sudo simple-panel ssh confirm
    ```
 
-   Od tej pory SSH przyjmuje tylko klucze, a root nie może się logować. Żeby nie odciąć Ci dostępu, polecenie odmawia, jeśli ta sesja nie została otwarta Twoim kluczem. Dopóki SSH przyjmuje hasła albo roota, ostrzega o tym każda strona panelu.
+   Od tej pory SSH przyjmuje tylko klucze, a root nie może się logować, chyba że to on jest administratorem. Żeby nie odciąć Ci dostępu, polecenie odmawia, jeśli ta sesja nie została otwarta Twoim kluczem. Dopóki SSH przyjmuje hasła albo roota, ostrzega o tym każda strona panelu.
 
    Przez SSH wejdziesz wtedy tylko swoim kluczem. [Dodaj drugi](access.md#the-keys-of-the-administrator) już teraz, na przykład z innego komputera.
 
@@ -91,7 +93,7 @@ Opcje instalatora podaje się po `-s --`. Z opcją `--non-interactive` o nic nie
 curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash -s -- --non-interactive --domain panel.example.com --email you@example.com --admin-key "ssh-ed25519 AAAA... you@laptop"
 ```
 
-Jako root pomiń `sudo`. Pomiń `--domain`, jeśli panel nie ma domeny. `--admin-user NAME` nadaje administratorowi serwera inną nazwę niż `admin`: wpisz ją zamiast `NAME`.
+Jako root pomiń `sudo`. Pomiń `--domain`, jeśli panel nie ma domeny, a `--admin-key`, jeśli możesz się już zalogować kluczem.
 
 ## Sprawdzanie, co instalujesz
 

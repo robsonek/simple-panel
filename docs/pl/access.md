@@ -150,16 +150,16 @@ Aby odebrać dostęp któremuś kluczowi, otwórz plik poleceniem `nano ~/.ssh/a
 
 ### Inne hasło awaryjne
 
-Gdy SSH nie przyjmuje już haseł, to hasło działa tylko w konsoli u Twojego dostawcy. Dopóki możesz się zalogować, to polecenie ustawia nowe, dla użytkownika `admin`:
+Gdy SSH nie przyjmuje już haseł, to hasło działa tylko w konsoli u Twojego dostawcy. Dopóki możesz się zalogować, to polecenie ustawia Ci nowe:
 
 ```sh
-sudo passwd admin
+sudo passwd "$USER"
 ```
 
 ### Utracony klucz
 
 1. Na swoim komputerze utwórz nową parę kluczy poleceniem `ssh-keygen -t ed25519`.
-2. Otwórz konsolę serwera u swojego dostawcy i zaloguj się jako administrator hasłem awaryjnym. Jeśli go nie masz, skorzystaj z tego, co dostawca oferuje do ustawienia hasła roota albo uruchomienia systemu ratunkowego. Potem, jako root, poleceniem `passwd admin` ustawisz nowe hasło administratora.
+2. Otwórz konsolę serwera u swojego dostawcy i zaloguj się jako administrator hasłem awaryjnym. Jeśli go nie masz, skorzystaj z tego, co dostawca oferuje do ustawienia hasła roota albo uruchomienia systemu ratunkowego. Potem, jako root, poleceniem `passwd NAME` ustawisz nowe hasło administratora: wpisz jego nazwę zamiast `NAME`.
 3. Jeśli w konsoli można wklejać, dodaj nowy klucz publiczny tak jak wyżej i przejdź do kroku 5.
 4. Jeśli nie można, niech klucz przeniesie na serwer panel. Dodaj go do dowolnej witryny na zakładce **SSH**, pod nazwą `newkey`. Potem wpisz w konsoli to polecenie, które go stamtąd kopiuje:
 
