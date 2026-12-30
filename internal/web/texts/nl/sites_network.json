@@ -86,6 +86,7 @@
   "ask_network_stays": "**Blijft gesloten:** elk adres van deze server zelf, ook een adres in dat netwerk. Daarvoor moet je een poort van deze server toestaan.",
   "ask_network_secrets": "**Blijft ook gesloten:** {addresses}, omdat cloudproviders daar de geheimen van een server verstrekken.",
   "ask_remove": "Voortaan is {exception} niet meer bereikbaar voor {site}, behalve voor zover daar geen uitzondering voor nodig is.",
+  "ask_remove_covered": "{exception} blijft bereikbaar voor {site}, en daar eindigt niets: het valt onder {other}, en dat blijft toegestaan.",
   "ask_remove_left": "**Nog steeds afzonderlijk toegestaan:** {exceptions}.",
   "ask_remove_none_left": "**Nog steeds afzonderlijk toegestaan:** niets anders.",
   "ask_also_forgotten": "**Wordt vergeten:** wat de server nog toestaat, {exceptions}.",
