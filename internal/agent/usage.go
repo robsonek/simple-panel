@@ -102,6 +102,10 @@ func (r *usageRecord) use(name string) api.DiskUse {
 
 // usageKeeper has it in the memory: on a full disk nothing can be stored, and just then it is needed.
 type usageKeeper struct {
+	// storing is held while the records are changed and written, which a slow disk can make last. Pages wait only for mu,
+	// which comes after it.
+	storing sync.Mutex
+
 	mu      sync.Mutex
 	records map[string]*usageRecord
 	queue   []string // what is to be measured
@@ -136,10 +140,17 @@ func (k *usageKeeper) next() string {
 
 // change changes the records and stores them.
 func (a *Agent) changeUsage(change func(records map[string]*usageRecord)) error {
-	a.usage.mu.Lock()
-	defer a.usage.mu.Unlock()
-	change(a.usage.records)
-	return a.writeJSON(usagePath, a.usage.records)
+	k := &a.usage
+	k.storing.Lock()
+	defer k.storing.Unlock()
+	k.mu.Lock()
+	change(k.records)
+	data, err := json.Marshal(k.records)
+	k.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return a.writeJSON(usagePath, json.RawMessage(data))
 }
 
 // usedNames are those of all that is measured, in this order.

@@ -127,7 +127,7 @@ var doubtsAboutBackups = map[reflect.Type]map[string][]doubt{
 			one.LastSuccess, one.LastSaved = timeOfTests.Add(-49*time.Hour), time.Time{}
 		}, "a.example Too old Remote: Its last backup there is from 21 Dec 2026, 09:01 UTC .")},
 		"Error":     {inSavedSite(func(one *api.BackupSite) { one.Error = "a table\ncannot be read" }, "a.example Failed Remote: a table. cannot be read. Its "+siteSaved)},
-		"LastSaved": {inSavedSite(func(one *api.BackupSite) { one.LastSaved, one.Error = timeOfTests.Add(-time.Hour), "shop is gone" }, "a.example Failed Remote: shop is gone. Its last backup there is from 23 Dec 2026, 09:01 UTC .")},
+		"LastSaved": {inSavedSite(func(one *api.BackupSite) { one.LastSaved = timeOfTests.Add(time.Hour) }, notKnown), inSavedSite(func(one *api.BackupSite) { one.LastSaved, one.Error = timeOfTests.Add(-time.Hour), "shop is gone" }, "a.example Failed Remote: shop is gone. Its last backup there is from 23 Dec 2026, 09:01 UTC .")},
 		"Newest": {inSavedSite(func(one *api.BackupSite) {
 			one.Error, one.LastSuccess, one.LastSaved, one.Newest = "a table", time.Time{}, time.Time{}, &api.BackupSnapshot{Time: timeOfTests.Add(-72 * time.Hour)}
 		}, "a.example Failed Remote: a table. There is an earlier backup of it there, from 20 Dec 2026, 10:01 UTC .")},
@@ -425,6 +425,60 @@ func TestAPlaceThatIsNew(t *testing.T) {
 		warns := slices.ContainsFunc(h.Warnings, func(w warning) bool { return w.Key == "backup-old" })
 		if red := strings.Contains(page.body, "alert-danger"); red != tt.danger || warns != tt.danger {
 			t.Errorf("%s: red on the page: %t, on the dashboard: %t", name, red, warns)
+		}
+	}
+}
+
+// What a place has told does not go away because something else is wrong as well, or a mail says that it is solved.
+func TestNoBackupWarningGoesAwayUnsolved(t *testing.T) {
+	p := calmBackups(t)
+	was, ago := p.backups.Places[1], p.time.Add(-300*time.Hour)
+	states := map[string]func(at *api.BackupPlace){
+		"old": func(at *api.BackupPlace) { at.Own.LastSuccess, at.LastSuccess = ago, ago },
+		"never": func(at *api.BackupPlace) {
+			*at = api.BackupPlace{Name: at.Name, Address: at.Address, Own: &api.PlaceItself{}}
+		},
+		"a site is old": func(at *api.BackupPlace) { at.Sites[0].LastSuccess, at.Sites[0].LastSaved = ago, ago },
+		"a site failed": func(at *api.BackupPlace) { at.Sites[0].Error = "a table"; at.Failing = at.Sites },
+	}
+	more := map[string]func(at *api.BackupPlace){
+		"the run fails": func(at *api.BackupPlace) { at.LastRun, at.Own.Error = p.time.Add(-time.Hour), "access denied" },
+		"nothing is saved": func(at *api.BackupPlace) {
+			at.LastRun, at.Own.Error, at.Own.Whole = p.time.Add(-time.Hour), "no route", true
+		},
+		"a check fails":        func(at *api.BackupPlace) { at.CheckError, at.Checked = "pack 1", time.Time{} },
+		"it gets old":          func(at *api.BackupPlace) { at.Own.LastSuccess = ago },
+		"one runs":             func(*api.BackupPlace) { p.backups.Running = true },
+		"the server was off":   func(*api.BackupPlace) { p.backups.Running, p.status.Started = true, p.time.Add(-time.Minute) },
+		"a time is wrong":      func(at *api.BackupPlace) { at.Since = p.time.Add(time.Hour) },
+		"the server is silent": func(*api.BackupPlace) { p.silent[api.OpServerStatus] = true },
+	}
+	started := p.status.Started
+	for state, bad := range states {
+		for what, change := range more {
+			own := *was.Own
+			p.backups.Places[1] = was
+			at := &p.backups.Places[1]
+			at.Own, at.Sites = &own, slices.Clone(was.Sites)
+			p.backups.Running, p.status.Started = false, started
+			clear(p.silent)
+			bad(at)
+			before := p.serverReport()
+			change(at)
+			after := p.serverReport()
+			for _, problem := range before.Problems {
+				for _, name := range problem.Names {
+					there := slices.ContainsFunc(after.Problems, func(q status.Problem) bool { return q.Key == problem.Key && slices.Contains(q.Names, name) })
+					if site := ""; !there {
+						if strings.Contains(name, ".") {
+							site = name
+						}
+						if !after.CanHave(problem.Key, site) {
+							t.Errorf("%s, and %s: %s of %s is taken for solved: %+v", state, what, problem.Key, name, after.Problems)
+						}
+					}
+				}
+			}
 		}
 	}
 }

@@ -756,9 +756,13 @@ func (h *health) aboutSiteBackups(site store.Site, now time.Time) {
 		if p.Site == nil {
 			continue // it is new
 		}
+		place := h.stateOf(p, now)
+		if place.NotKnown != nil {
+			h.cannotCheckAt(name, texts.Of("unchecked.backups"), place.NotKnown, "backup-failed")
+		}
 		if p.Site.Error == "" { // whatever the reason is, such as a place that nobody can reach
 			switch old := kind == "danger" && h.isOld(*p.Site, now); {
-			case old && h.stateOf(p, now).MakesUp:
+			case old && place.MakesUp:
 				h.skip(name, "whether "+name+" has a recent backup", "The server was off for some time, and makes one now.", "backup-failed")
 			case old:
 				h.warn(warning{Key: "backup-failed", Site: name, Names: []string{p.Name}, Kind: kind, Title: inReport("Backups: " + placeNames[p.Name] + ": no recent one of " + name), Text: texts.Of("backups.saved_nowhere")})

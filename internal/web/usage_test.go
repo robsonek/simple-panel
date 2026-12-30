@@ -81,6 +81,10 @@ func TestThePageAboutTheDisk(t *testing.T) {
 		u.Uses[2].AtLeast = true
 	}
 	wantText(t, "older numbers in the list", p.get("/sites"), "Disk: 3.0 GB on 20 Dec 2026", "Disk: at least 3.0 GB on 20 Dec 2026")
+	p.usage = func(u *api.DiskUsage) { u.Uses[1].Failed = "no memory" }
+	wantText(t, "an old number after a count that has failed", p.get("/server/disk"), "b.example At least 3.0 GB ,", "The last count did not succeed: no memory.", "Everything else At most")
+	wantText(t, "the same in the list", p.get("/sites"), "Disk: at least 3.0 GB")
+	p.wantRow(large, "Disk space", "At least 3.0 GB, counted on")
 	p.usage = func(u *api.DiskUsage) { u.Uses[2] = api.DiskUse{Name: "c.example", Failed: "x"} }
 	wantText(t, "one without a number", p.get("/sites"), "Disk: not known")
 	p.wantRow(fresh, "Disk space", "Not known, because it could not be counted.")
