@@ -28,7 +28,8 @@ import (
 //
 // MariaDB takes one account for each connection, and does not look for another if that is locked. The rights for the database it
 // looks up again, by the user and the address, and takes any row that fits: also one of an account that is locked, or was taken
-// for nobody. So the accounts of such a user never overlap, and all of them have the same rights: see hosts, going and letting.
+// for nobody. So no two accounts that the panel makes for such a user overlap, and all that are for anybody who is let in have the
+// same rights, also one that somebody has made on the server: see hosts, going and letting.
 //
 // A view or a trigger that somebody has made with an account belongs to it, and would fail in the application of the site
 // without it. So the account of an address that goes stays, locked, if something belongs to it. If it is in the way of somebody
@@ -267,7 +268,7 @@ func (r *remoteAccess) wants(host string) bool { return slices.Contains(r.hosts(
 // tooMuch reports whether an account lets somebody in to whom r does not allow that, or not in this way.
 func (r *remoteAccess) tooMuch(account remoteAccount) bool {
 	// The rights of one that is locked can count for somebody who comes in by another one.
-	return r.on() && r.ReadOnly && account.Writes || !account.Locked && (!r.wants(account.Host) || !account.SSL || account.Hash != r.Hash)
+	return r.ReadOnly && account.Writes && account.overlaps(r.hosts()) || !account.Locked && (!r.wants(account.Host) || !account.SSL || account.Hash != r.Hash)
 }
 
 // may reports whether an account has the rights for what whoever comes in is to do, and no others.
@@ -369,7 +370,7 @@ func (r *remoteAccess) going(next *remoteAccess, opens bool, accounts []remoteAc
 	for _, account := range accounts {
 		switch {
 		case next.wants(account.Host):
-		case opens || !r.foreign(account) || !account.overlaps(next.hosts()):
+		case opens || !r.foreign(account):
 			hosts = append(hosts, account.Host)
 		case slices.ContainsFunc(next.Opening, func(host string) bool {
 			return overlap(account.Host, host) && !inFront(account.Host, host) &&
@@ -383,6 +384,17 @@ func (r *remoteAccess) going(next *remoteAccess, opens bool, accounts []remoteAc
 
 func (account remoteAccount) overlaps(hosts []string) bool {
 	return slices.ContainsFunc(hosts, func(host string) bool { return overlap(account.Host, host) })
+}
+
+// withoutRights returns the hosts of the accounts that are open and do not let anybody in for want of rights. Somebody has kept him
+// out in this way, so before they get the rights that all have, they are locked, like others that somebody has locked.
+func (r *remoteAccess) withoutRights(accounts []remoteAccount) (hosts []string) {
+	for _, account := range accounts {
+		if r.wants(account.Host) && !account.Locked && !account.works(r.ReadOnly) {
+			hosts = append(hosts, account.Host)
+		}
+	}
+	return hosts
 }
 
 // remoteAccountsOf writes the accounts of a remoteUser with these hosts for SQL. suffix follows each.
@@ -412,8 +424,8 @@ func (r *remoteAccess) closing(name string, also []string, accounts []remoteAcco
 	return statements
 }
 
-// letting returns the statements that let in by the accounts in open, and nobody else, and give all accounts the same rights. An
-// account is locked until it has everything that it is to have.
+// letting returns the statements that let in by the accounts in open, and nobody else, and give the same rights to all accounts that
+// are for anybody who is let in. An account is locked until it has everything that it is to have.
 func (r *remoteAccess) letting(name string, open []string, each int, accounts []remoteAccount) (statements []string) {
 	var create, unlock, rights []string
 	for _, host := range open {
@@ -426,7 +438,7 @@ func (r *remoteAccess) letting(name string, open []string, each int, accounts []
 		if slices.Contains(open, account.Host) && (account.Locked || r.tooMuch(account)) {
 			unlock = append(unlock, account.Host)
 		}
-		if r.on() && !account.may(r.ReadOnly) {
+		if !account.may(r.ReadOnly) && account.overlaps(r.hosts()) {
 			rights = append(rights, account.Host)
 		}
 	}
@@ -529,7 +541,7 @@ func (a *Agent) bringRemote(ctx context.Context, dbs databases, name string, ope
 		accounts, err = a.remoteAccounts(ctx, name)
 		return err
 	}
-	if err := run(r.closing(name, going, accounts, throwOut)); err != nil {
+	if err := run(r.closing(name, r.withoutRights(accounts), accounts, throwOut)); err != nil {
 		return nil, err
 	}
 	// By now they are locked and nobody is connected with them, so nothing new can belong to them.
@@ -746,7 +758,10 @@ const remoteGoesOn = "Ask for it again"
 func (a *Agent) breaksNothing(ctx context.Context, name string, next *remoteAccess, accounts []remoteAccount) error {
 	var going, loses []string
 	for _, account := range accounts {
-		if slices.Contains(next.Going, account.Host) && account.overlaps(next.hosts()) {
+		if !account.overlaps(next.hosts()) {
+			continue // it goes on as it is
+		}
+		if slices.Contains(next.Going, account.Host) {
 			going = append(going, account.Host)
 		}
 		if next.ReadOnly && account.Writes {
@@ -763,14 +778,29 @@ func (a *Agent) breaksNothing(ctx context.Context, name string, next *remoteAcce
 	of := func(hosts []string) string {
 		return objectNames(slices.DeleteFunc(slices.Clone(objects), func(o remoteObject) bool { return !slices.Contains(hosts, o.Host) }))
 	}
-	const instead = "Delete that or create it again as the user of the application first, or turn off the access from other addresses. Nothing was changed"
+	const instead = "Delete that or create it again as the user of the application first, or leave the access from other addresses turned off. Nothing was changed"
 	if names := of(loses); names != "" {
 		return rpc.Conflict(fmt.Sprintf("whoever comes in cannot be made to only read, because something in the database %s that was made from outside needs the other rights: %s. %s", name, names, instead))
 	}
 	if names := of(going); names != "" {
-		return rpc.Conflict(fmt.Sprintf("something in the database %s was made from an address that would come in in another way now, and would stop working: %s. %s", name, names, instead))
+		return rpc.Conflict(fmt.Sprintf("the account for %s would be replaced by one for other addresses. What was made with it in the database %s would stop working: %s. %s", addressesOf(going, objects), name, names, instead))
 	}
 	return nil
+}
+
+// addressesOf says for which addresses those of the accounts are to which something belongs.
+func addressesOf(hosts []string, objects []remoteObject) string {
+	var names []string
+	for _, host := range hosts {
+		if !slices.ContainsFunc(objects, func(o remoteObject) bool { return o.Host == host }) {
+			continue
+		}
+		if part, ok := hostPart(host); ok {
+			host = shortNetwork(part)
+		}
+		names = append(names, host)
+	}
+	return strings.Join(names, " and ")
 }
 
 // objectNames names some of them. Whoever comes in has chosen the names.

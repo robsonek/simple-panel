@@ -495,7 +495,7 @@ func TestAccountsThatWouldOverlap(t *testing.T) {
 		req := s.remoteRequest("shop", theseNetworks("192.0.100.5", "203.0.113.9")...)
 		change(&req)
 		_, err := s.setRemote(t.Context(), req, quiet)
-		wantCode(t, name, err, rpc.CodeConflict, `would stop working: the view "sales". Delete that or create it again as the user of the application first, or turn off`)
+		wantCode(t, name, err, rpc.CodeConflict, `the account for 192.0.96.0/19 would be replaced by one for other addresses. What was made with it in the database shop would stop working: the view "sales". Delete that or create it again as the user of the application first, or leave the access`)
 	}
 	if accounts(network); s.read(databasesPath) != record || m.signIn("192.0.97.1", "shop-remote", password, true) == nil {
 		t.Error("something was changed")
@@ -619,6 +619,20 @@ func TestWhatWasLockedOnTheServerStaysLocked(t *testing.T) {
 		t.Errorf("only a part of what is locked: %v, %s", err, said)
 	}
 	stays("only a part of what is locked", "198.51.100.24")
+	// Somebody can also take the rights away.
+	if err := ask(true, "198.51.100.24"); err != nil || !in("198.51.100.24") {
+		t.Fatal(err)
+	}
+	for _, rights := range []map[string]string{{}, {"shop": "r"}} {
+		accounts["198.51.100.24"].locked, accounts["198.51.100.24"].rights = false, rights
+		if got := s.databasesOf(t, "a.test")[0].Remote; !slices.Equal(got.Out, theseNetworks("198.51.100.24")) {
+			t.Errorf("with the rights %v: the list says %+v", rights, got)
+		}
+		if err := ask(false, "198.51.100.24"); err != nil || !strings.Contains(said, "198.51.100.24") {
+			t.Errorf("with the rights %v: %v, %s", rights, err, said)
+		}
+		stays(fmt.Sprintf("with the rights %v", rights), "198.51.100.24")
+	}
 	if err := ask(true, "198.51.100.24"); err != nil || !in("198.51.100.24") || said == "" || strings.Contains(said, "locked") {
 		t.Errorf("confirmed: %v, %s", err, said)
 	}
@@ -633,6 +647,39 @@ func TestWhatWasLockedOnTheServerStaysLocked(t *testing.T) {
 	}
 	if err := ask(true, "192.0.96.0/19"); err != nil || !in("192.0.100.5") {
 		t.Errorf("confirmed: %v", err)
+	}
+}
+
+// Whoever has to go is not connected any more once a second try has ended well, wherever the first one was cut off.
+func TestASecondTryEndsConnections(t *testing.T) {
+	for name, try := range map[string]func(*server) error{
+		"narrower": func(s *server) error {
+			_, err := s.setRemote(s.t.Context(), s.remoteRequest("shop", theseNetworks("198.51.100.24")...), quiet)
+			return err
+		},
+		"a password": func(s *server) error {
+			_, err := s.resetRemotePassword(s.t.Context(), s.remotePasswordOf("shop"), quiet)
+			return err
+		},
+	} {
+		for _, done := range []bool{false, true} {
+			for cut := 1; ; cut++ {
+				s, m := remoteServer(t)
+				s.createDB(t, "a.test", "shop", "shop")
+				password := s.letIn("shop", "203.0.113.9", "198.51.100.24")
+				m.connect("203.0.113.9", "shop-remote", password)
+				m.cut, m.done = cut, done
+				if err := try(s); err == nil {
+					break
+				} else if m.cut > 0 {
+					t.Fatal(err)
+				}
+				m.cut = 0
+				if err := try(s); err != nil || len(m.open) > 0 {
+					t.Errorf("%s, cut %d, done %t: %v, still connected: %+v", name, cut, done, err, m.open)
+				}
+			}
+		}
 	}
 }
 
@@ -682,11 +729,16 @@ func TestOnlyReadingBreaksNothing(t *testing.T) {
 	if s.read(databasesPath) != record || m.signIn("203.0.113.9", "shop-remote", password, true).rights["shop"] != "rw" {
 		t.Error("something was changed")
 	}
-	// Also if the address is gone: the rights of its account could count for the others.
+	// One whose address is gone goes on as it is: his rights count for nobody else.
 	s.letIn("shop", "198.51.100.24")
-	req.From = req.From[1:]
+	req.From = theseNetworks("198.51.100.24")
+	if _, err = s.setRemote(t.Context(), req, quiet); err != nil || m.accounts["shop-remote"]["203.0.113.9"].rights["shop"] != "rw" {
+		t.Errorf("one that is gone: %v, %+v", err, m.accounts)
+	}
+	// But not once somebody else comes in from there.
+	req.From = theseNetworks("203.0.113.0/24")
 	_, err = s.setRemote(t.Context(), req, quiet)
-	wantCode(t, "one that is gone", err, rpc.CodeConflict, "needs the other rights")
+	wantCode(t, "his network", err, rpc.CodeConflict, "needs the other rights")
 	password = s.letIn("shop", "203.0.113.9", "198.51.100.24")
 	req.From = theseNetworks("203.0.113.9", "198.51.100.24")
 	m.objects = m.objects[4:]
