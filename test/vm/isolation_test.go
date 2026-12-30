@@ -520,7 +520,7 @@ print(*sorted(s.getsockname()[1] for s in held))
 `
 
 // The kernel gives ports of a range to whoever asks for any, also to a site. A proxy must not
-// lead to such a port, and one from before has it reserved.
+// lead to such a port, and one that comes into the range later has it reserved.
 func TestProxyTargetsThatAnotherSiteCouldTake(t *testing.T) {
 	const kernelRange, reserved = "/proc/sys/net/ipv4/ip_local_port_range", "/proc/sys/net/ipv4/ip_local_reserved_ports"
 	set := func(path, value string) {
@@ -570,7 +570,7 @@ func TestProxyTargetsThatAnotherSiteCouldTake(t *testing.T) {
 		t.Error("the refused site left something")
 	}
 
-	// From before there was a check, on a server whose owner has reserved something himself.
+	// The range is changed afterwards, on a server whose owner has reserved something himself.
 	set(kernelRange, "50000 50010")
 	set(reserved, "7000-7003")
 	old, other := proxy("old.test", "http://127.0.0.1:40005"), phpSpec(t, "other.test", "8.4")

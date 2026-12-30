@@ -142,10 +142,7 @@ func newBrowser(from string) *browser {
 				return nil
 			}},
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				name, port, _ := net.SplitHostPort(addr)
-				if base := strings.TrimPrefix(b.base, "https://"); port == "443" && strings.Trim(base, "[]") == name && panelOfAnEarlierVersion() {
-					port = "8443"
-				}
+				_, port, _ := net.SplitHostPort(addr)
 				host := serverIP
 				if strings.Contains(from, ":") {
 					host = serverIPv6
@@ -156,12 +153,6 @@ func newBrowser(from string) *browser {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return b
-}
-
-// panelOfAnEarlierVersion reports whether the panel has a port of its own, as before version 0.7. To be deleted after 0.7.0.
-func panelOfAnEarlierVersion() bool {
-	conf, err := os.ReadFile("/etc/simple-panel/nginx/sites/panel.conf")
-	return err == nil && strings.Contains(string(conf), "listen 8443 ")
 }
 
 func fingerprintOf(der []byte) string {
@@ -324,8 +315,7 @@ func (o setupOutput) find(t *testing.T, pattern string) string {
 	return m[1]
 }
 
-// gate returns what nginx asks for in front of the panel, or "" if it asks for nothing: a server that an earlier version has
-// set up has a password there.
+// gate returns what nginx asks for in front of the panel, or "" if it asks for nothing.
 func (o setupOutput) gate(t *testing.T) string {
 	if !strings.Contains(string(o), "\n  User name: ") {
 		return ""

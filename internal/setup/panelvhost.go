@@ -71,7 +71,7 @@ func (s *Setup) panel(ctx context.Context) error {
 		if err := s.certificate(); err != nil {
 			return err
 		}
-		byHand, err := agent.ChangedByHand(s.root, panelConf)
+		byHand, err := agent.ChangedByHand(s.root, panelConf, conf)
 		if err != nil {
 			return err
 		}
@@ -110,7 +110,7 @@ func (s *Setup) repairPanelHost() error {
 	if err := s.certificate(); err != nil {
 		return err
 	}
-	byHand, err := agent.ChangedByHand(s.root, panelConf)
+	byHand, err := agent.ChangedByHand(s.root, panelConf, conf)
 	if err != nil {
 		return err
 	}

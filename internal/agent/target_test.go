@@ -67,7 +67,7 @@ func TestNoTargetAtAPortThatAnybodyGets(t *testing.T) {
 	}
 }
 
-// Everybody who opens the site would read them. A site that has such a target from before stays changeable.
+// Everybody who opens the site would read them.
 func TestNoTargetWhereCloudsKeepSecrets(t *testing.T) {
 	addresses := append(slices.Clone(ident.Metadata[1:]), netip.MustParseAddr("::ffff:100.100.100.200"), ident.AzurePlatform) // the first one, no target can have
 	for _, address := range addresses {
@@ -76,15 +76,6 @@ func TestNoTargetWhereCloudsKeepSecrets(t *testing.T) {
 		if _, err := s.applySite(t.Context(), spec, quiet); err == nil || !strings.Contains(err.Error(), map[bool]string{true: "Azure", false: "secrets"}[address == ident.AzurePlatform]) {
 			t.Errorf("%s: %v", address, err)
 		}
-		record := spec
-		record.Aliases = []ident.Domain{domain(t, "alias.test")}
-		s.apply(proxySite(t, "a.test", "http://127.0.0.1:3000"))
-		f, err := specFile(spec)
-		if err != nil {
-			t.Fatal(err)
-		}
-		s.write(f.path, string(f.data))
-		s.apply(record)
 	}
 }
 

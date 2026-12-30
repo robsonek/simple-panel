@@ -54,8 +54,7 @@ func modeName(mode string) texts.Text {
 	return texts.Verbatim(mode) // of an agent that knows more
 }
 
-// modeOf returns the mode of a site. An empty one is that of sites from before
-// there was a choice.
+// modeOf returns the mode of a site, see api.TLSSpec.
 func modeOf(spec api.SiteSpec) string {
 	if spec.TLS.Mode == "" {
 		return api.TLSSelfSigned

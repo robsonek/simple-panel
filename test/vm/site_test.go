@@ -175,7 +175,7 @@ func needRules(t *testing.T) {
 	}
 }
 
-// openSpec is a site from before there was a choice.
+// openSpec is a site whose network is open.
 func openSpec(t *testing.T, name, version string) api.SiteSpec {
 	t.Helper()
 	d := parse(t, ident.ParseDomain, name)

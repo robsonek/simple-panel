@@ -158,6 +158,8 @@ type server struct {
 	restic func(sysruntest.Call) (sysrun.Result, error)
 	// synchronized is what timedatectl says about the clock, "yes" if empty.
 	synchronized string
+	// jails returns those that fail2ban says it has loaded, if they are not just that of sshd.
+	jails func() string
 	// ssh does what sshd, its client and its service do.
 	ssh func(sysruntest.Call) (sysrun.Result, error)
 	// shells are those that usermod has set, by user.
@@ -421,7 +423,11 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		return sysrun.Result{Stdout: s.dpkg}, nil
 	case fail2banClient:
 		if name == "status" {
-			return sysrun.Result{Stdout: "Status\n|- Number of jail:\t1\n`- Jail list:\tsshd\n"}, nil
+			jails := "sshd"
+			if s.jails != nil {
+				jails = s.jails()
+			}
+			return sysrun.Result{Stdout: "Status\n|- Number of jail:\t1\n`- Jail list:\t" + jails + "\n"}, nil
 		}
 	case certbot:
 		return s.certbot(c)

@@ -177,7 +177,7 @@ func TestSiteReloadCommand(t *testing.T) {
 	if code := server.report(t.Context(), &o, &e); code != 0 || o.String() != "PHP of this site has been reloaded.\n" || e.Len() > 0 {
 		t.Errorf("success: %d %q %q", code, o.String(), e.String())
 	}
-	// With programs, it says what becomes of them. A unit from before this version does not name them.
+	// With programs, it says what becomes of them.
 	for answer, want := range map[string]string{
 		"active\nok\n":                         "",
 		"active\nprograms horizon queue\nok\n": "Programs that start again with the new files, each once it has finished what it is doing: horizon, queue.\n",

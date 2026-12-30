@@ -88,8 +88,8 @@ func TestTheGateCanBeTurnedOnAndOff(t *testing.T) {
 	}
 }
 
-// A server from before there was a choice has no word about it in its record.
-func TestAnEarlierServerKeepsItsGate(t *testing.T) {
+// A record without a word about it is no reason to take a password away.
+func TestAGateStaysWithoutAWordInTheRecord(t *testing.T) {
 	s := installed(t)
 	s.write(PanelPasswords, "panel:x\n# somebody:y\nbob:z\n")
 	s.wantGate("after an update", "panel", "bob")

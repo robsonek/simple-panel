@@ -516,8 +516,8 @@ func TestPHPReportsNothingFromTheFirstPackageOn(t *testing.T) {
 	}
 }
 
-// Version 0.1.0 has installed PHP 8.4, and this one begins with a later one. A server from then keeps
-// what it has, or what the owner has made of it, and nobody reads that another one is installed.
+// The setup only installs PHP on a new server. Later the server keeps what the owner has made of it, such as the
+// PHP 8.4 of Debian alone, and nobody reads that another one is installed.
 func TestALaterSetupInstallsNoOtherPHP(t *testing.T) {
 	for name, versions := range map[string][]string{"8.4 only": {"8.4"}, "others": {"8.2", "8.6"}, "none": nil} {
 		h := newHost(t)

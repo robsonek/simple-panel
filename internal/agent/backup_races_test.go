@@ -110,7 +110,7 @@ func TestARestoreReservesItsDatabases(t *testing.T) {
 }
 
 // takeOver gives a database to another site behind the back of a restore, as somebody could
-// who edits the record or uses an earlier version of the panel.
+// who edits the record.
 func (s *server) takeOver(m *mariaServer, name, site string) {
 	dbs, err := s.loadDatabases()
 	if err != nil {

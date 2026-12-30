@@ -33,6 +33,4 @@ zcat /var/log/simple-panel/sites/example.com/access.log.2.gz | tail
 tail /var/log/simple-panel/sites/example.com/php.log.2
 ```
 
-Logi PHP skompresowane przez wersję sprzed 0.3 zostają przez 14 dni, a potem są usuwane.
-
 Logów nie ma w kopiach zapasowych.

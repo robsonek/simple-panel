@@ -147,9 +147,7 @@ func (s *Service) RedeemSetupToken(ctx context.Context, token, login, password, 
 func reservedLogin(login string) bool { return login == "root" || login == "panel" }
 
 func (s *Service) redeem(ctx context.Context, t store.SetupToken, login, password, code string) ([]string, error) {
-	// An account from before can have one of these and goes on.
-	reserved := t.UserID == 0 && reservedLogin(login)
-	if login == "" || reserved || (t.UserID != 0 || t.Login != "") && login != t.Login {
+	if login == "" || reservedLogin(login) || (t.UserID != 0 || t.Login != "") && login != t.Login {
 		return nil, ErrInvalidLogin
 	}
 	step, ok := TOTP{t.TOTPSecret}.Verify(normalizeCode(code), s.now(), 0)

@@ -45,8 +45,7 @@ const (
 // TLSSpec selects the certificate. As long as there is none of the kind, the site
 // uses a self-signed one.
 type TLSSpec struct {
-	// Mode is one of the constants above. An empty one, which sites from before
-	// there was a choice have, is TLSSelfSigned.
+	// Mode is one of the constants above. An empty one is TLSSelfSigned.
 	Mode string
 }
 

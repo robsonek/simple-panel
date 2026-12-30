@@ -48,7 +48,7 @@ TestNoRedisHoldsUpTheServer 162
 TestNoSiteHoldsUpTheRotation 83
 TestNodeOnAClosedSite 178
 TestNothingOfAnotherSiteIsInReach 80
-TestOldLogsOfPHP 59
+TestLogsOfPHPStayForTwoWeeks 59
 TestOneVisitorCannotTakeAllConnections 44
 TestOnlyPorts 28
 TestOpenSitesAndEverybodyElseGoOnWithTheRules 142

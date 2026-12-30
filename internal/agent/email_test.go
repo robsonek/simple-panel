@@ -71,7 +71,7 @@ func TestTheEmailForLetsEncryptCanChange(t *testing.T) {
 	if got := s.machine().Email; got != "newer@example.com" {
 		t.Errorf("the page shows %q", got)
 	}
-	// An earlier version has accepted what this one refuses. The page still opens, certificates
+	// Root can have written into the record what the panel refuses. The page still opens, certificates
 	// are still ordered, and somebody can correct it.
 	s.write(SetupPath, `{"Email": "-x@example.com", "Finished": true}`)
 	if got := s.machine().Email; got != "-x@example.com" {

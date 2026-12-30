@@ -315,7 +315,8 @@ func TestWhereTheKernelWrites(t *testing.T) {
 	}
 }
 
-// Without people, the programs have to stay those of version 0.4, or those that are left of it are not known by their tag.
+// Without the map of people, the programs have to stay as they are, or those that another version has left are not known by
+// their tag.
 func TestGuardsWithoutPeopleAreThoseOfBefore(t *testing.T) {
 	const last = maxUID
 	plain := guarded{first: minUID, last: last, people: -1}
@@ -340,8 +341,8 @@ func TestWhichProgramsAreGuardsOfBefore(t *testing.T) {
 	}{
 		"attached by another process": {programInfo{2, present, "bind42", []uint32{7}}, true, isPresent},
 		"with a map that is gone":     {programInfo{2, present, "bind42", []uint32{6}}, true, isBefore},
-		"of version 0.4":              {programInfo{2, old, "bind4", nil}, true, isBefore},
-		"maybe of version 0.4":        {programInfo{2, old, "bind4", nil}, false, isUnknown},
+		"without the map":             {programInfo{2, old, "bind4", nil}, true, isBefore},
+		"maybe without the map":       {programInfo{2, old, "bind4", nil}, false, isUnknown},
 		"only called the same":        {programInfo{2, other, "bind4", nil}, true, isForeign},
 		"with the same tag":           {programInfo{2, present, "stranger", []uint32{6}}, true, isForeign},
 		"something else":              {programInfo{2, other, "", nil}, false, isForeign},

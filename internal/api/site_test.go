@@ -43,7 +43,7 @@ func TestFingerprint(t *testing.T) {
 	}
 }
 
-// The fields that the records of 0.4.0 have. Each other one has to be left out while it is empty, or all sites would show
+// The fields that every record of a site has. Each other one has to be left out while it is empty, or all sites would show
 // their record as changed by hand after an update.
 func TestTheRecordOfASiteStaysAsItIs(t *testing.T) {
 	domain, err := ident.ParseDomain("a.example")

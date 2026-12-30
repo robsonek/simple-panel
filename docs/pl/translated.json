@@ -50,7 +50,7 @@
     "links": "#a-cache-a-queue-and-sessions-in-redis #horizon #if-a-cron-job-does-the-queue-so-far #mails backups.md#restoring-a-site deployment.md deployment.md#a-deployment-that-has-to-stop-the-queue deployment.md#if-the-site-is-in-use-already deployment.md#preparing-the-site php.md#extensions programs.md redis.md redis.md#if-something-does-not-work sites.md#if-something-is-refused"
   },
   "logs.md": {
-    "english": "0786d827a932cc60ad1822d5b3fcc9917992eb2c",
+    "english": "12965720a5d86d437b1a16f88697e9a5be3910cd",
     "anchors": "logs finding-the-reason-of-an-error the-logs-of-a-site older-logs",
     "links": "programs.md#the-output ssh.md"
   },

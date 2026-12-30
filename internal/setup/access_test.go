@@ -3,6 +3,7 @@ package setup
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -263,6 +264,37 @@ func TestRootRepairsWhatNginxAsksFor(t *testing.T) {
 	}
 }
 
+// Without the records of what the panel has written, only a file that is just as it should be is certainly not the work of somebody.
+func TestRootNamesWhatItReplacesWithoutARecord(t *testing.T) {
+	for what, do := range map[string]func(*host) error{
+		"the setup":  func(h *host) error { return h.setup(answers()) },
+		"the domain": func(h *host) error { return h.SetDomain(t.Context(), must(ident.ParseDomain("other.example.com"))) },
+		"the gate":   func(h *host) error { return h.ResetGate(t.Context()) },
+	} {
+		for file, c := range map[string]struct {
+			change func(h *host)
+			named  bool
+		}{
+			"changed": {func(h *host) { h.write(panelConf, h.read(panelConf)+"# mine\n") }, true},
+			"right":   {func(*host) {}, false},
+			"gone":    {func(h *host) { h.remove(panelConf) }, false},
+		} {
+			h := ready(t)
+			c.change(h)
+			if err := os.RemoveAll(h.at("/var/lib/simple-panel/written")); err != nil {
+				t.Fatal(err)
+			}
+			h.out.Reset()
+			if err := do(h); err != nil {
+				t.Errorf("%s, %s: %v", what, file, err)
+			}
+			if named := strings.Contains(h.out.String(), "Somebody had changed "+panelConf+" by hand"); named != c.named || strings.Contains(h.read(panelConf), "# mine") {
+				t.Errorf("%s, %s: it names the file: %v\n%s", what, file, named, h.out)
+			}
+		}
+	}
+}
+
 // The password is only shown once, so it is shown even if nginx does not ask for it, and then without a promise.
 func TestResetGateSaysOnlyWhatIsSo(t *testing.T) {
 	h := ready(t)
@@ -281,9 +313,10 @@ func TestASetupThatNeverEndedKeepsTheGate(t *testing.T) {
 		record, passwords string
 		gate              bool
 	}{
-		"with a password":             {"", "panel:x\n", true}, // of an earlier version, whose record has no word about it
-		"with an empty file":          {"", "", true},
-		"before there was one":        {"", none, true},
+		"with a password":             {`"NoGate": false,`, "panel:x\n", true},
+		"with an empty file":          {`"NoGate": false,`, "", true},
+		"without a word about it":     {"", "panel:x\n", true},
+		"without a word and a file":   {"", none, true},
 		"turned on":                   {`"NoGate": false,`, none, true},
 		"without one":                 {`"NoGate": true,`, none, false},
 		"without one, a file is left": {`"NoGate": true,`, "panel:x\n", false},
