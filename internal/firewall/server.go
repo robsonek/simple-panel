@@ -160,11 +160,14 @@ func (s Server) Clean(ctx context.Context, want Wanted, ssh []int) error {
 	if err != nil {
 		return err
 	}
-	if _, err := want.checked(ssh, f.ipv6); err != nil {
+	lines, err := want.checked(ssh, f.ipv6)
+	if err != nil {
 		return err
 	}
-	want.Due, want.Going = true, nil
-	for _, l := range f.lines {
+	// It is only due if something is to go or to be loaded, so that a setup on a server that is as it should be changes no file.
+	want.Due, want.Going = want.Due || !f.refuses, nil
+	for _, l := range adopt(f.lines, lines) {
+		want.Due = want.Due || !slices.Contains(lines, l)
 		if name := l.String(); !l.isOurs() && !slices.Contains(want.Going, name) {
 			want.Going = append(want.Going, name)
 		}

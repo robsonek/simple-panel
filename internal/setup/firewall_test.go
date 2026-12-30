@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/firewall/firewalltest"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -152,6 +153,19 @@ func TestALaterSetupTurnsTheFirewallOnWithoutRulesOfOthers(t *testing.T) {
 		if h.mustSetup(answers()); !h.fw.On || !h.fw.Enabled || !h.fw.LetsIn(stranger, 22, "tcp") || strings.Count(h.out.String(), "Removing a rule of the firewall: ufw "+rule+"\n") != 1 {
 			t.Errorf("%q: on %v, %q\n%s", rule, h.fw.On, h.rules(), h.out)
 		}
+	}
+}
+
+func TestASecondSetupDoesNotTouchTheFileOfTheFirewall(t *testing.T) {
+	t.Parallel()
+	h := ready(t)
+	path, old := h.at("/etc/simple-panel/firewall.json"), time.Now().Add(-time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	h.mustSetup(answers())
+	if info, err := os.Stat(path); err != nil || !info.ModTime().Equal(old) {
+		t.Errorf("%v, written at %v", err, info.ModTime())
 	}
 }
 

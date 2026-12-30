@@ -231,6 +231,38 @@ func TestTheLookLeavesHalvesOfRulesAlone(t *testing.T) {
 	}
 }
 
+// A setup on a server that is as it should be changes nothing, also if a rule by hand is in the place of one of the panel.
+func TestASecondCleanChangesNothing(t *testing.T) {
+	h := newHost(t, "allow 25/tcp")
+	s, ssh := h.server(), []int{22}
+	want := Wanted{Rules: []api.FirewallRule{rule(t, "3000/tcp", "")}}
+	if err := s.Clean(t.Context(), want, ssh); err != nil || h.LetsIn("192.0.2.7", 25, "tcp") {
+		t.Fatalf("%v, %q", err, h.Has())
+	}
+	path := filepath.Join(h.root, Path)
+	was, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := s.Write
+	s.Write = func(path string, data []byte) error {
+		if string(data) != string(was) {
+			t.Errorf("it writes %s", data)
+		}
+		return write(path, data)
+	}
+	for _, by := range []string{"", "allow 22/tcp"} {
+		if by != "" {
+			h.Do(by)
+			h.Write(t, h.root)
+		}
+		h.said = nil
+		if err := s.Clean(t.Context(), h.file(), ssh); err != nil || len(h.said) > 0 {
+			t.Errorf("after %q: %v, %q", by, err, h.said)
+		}
+	}
+}
+
 // Without rules for IPv6, a list with only such addresses lets in nobody.
 func TestAListForSSHThatLetsInNobody(t *testing.T) {
 	h := newHost(t)
