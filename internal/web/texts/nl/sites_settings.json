@@ -77,7 +77,6 @@
   "no_last_backup": "Er zijn nog geen back-ups op deze server, en zonder een laatste back-up verwijdert het paneel geen website. Voer deze opdracht uit op de server om ze in te stellen: `sudo simple-panel setup`",
   "last_backup": "Eerst wordt een laatste back-up gemaakt. Mislukt dat, dan wordt er niets verwijderd. Wat de website na het begin van die back-up nog schrijft, totdat hij wordt gestopt, staat er mogelijk niet in.",
   "last_kept_not_known": "Het is nu niet bekend hoelang die back-up wordt bewaard.",
-  "last_kept_unsaid": "De back-up wordt bewaard voor een tijd die niet bekend is.",
   "last_kept": {"one": "De back-up wordt {n} dag bewaard.", "other": "De back-up wordt {n} dagen bewaard."},
   "last_kept_at_least": {"one": "De back-up wordt minstens {n} dag bewaard.", "other": "De back-up wordt minstens {n} dagen bewaard."},
   "earlier_go": "Als die tijd voorbij is, wordt deze back-up verwijderd, samen met alle eerdere back-ups van {site}, ook die van een verloren server.",

@@ -165,7 +165,7 @@ type walk struct {
 	mixed    map[string]int
 	lost     map[string]int
 	cron     *debianCron
-	keeps    []retentions // what could be said about the backups at some moment of this step
+	keeps    []keeping // what could be said about the backups at some moment of this step
 }
 
 // setClock gives the server and restic the time of the walk. It goes on by a nanosecond whenever somebody looks at it,
@@ -835,15 +835,12 @@ func (w *walk) pick() step {
 		o := DeleteOptions{WithoutBackup: w.rnd.IntN(2) == 0}
 		return step{fmt.Sprintf("delete %+v", o), name, func() error { return w.s.DeleteSite(ctx, d, o, quiet) }, func(sites map[string]*siteModel) { delete(sites, name) }, false}
 	case k == 14:
-		change := forDays(minRetention + w.rnd.IntN(12))
+		change := RetentionChange{Days: times(minRetention + w.rnd.IntN(12))}
 		if w.rnd.IntN(2) == 0 {
 			change.Weeks = times(w.rnd.IntN(9))
 		}
 		if w.rnd.IntN(2) == 0 {
 			change.Months = times(w.rnd.IntN(4))
-		}
-		if w.rnd.IntN(3) == 0 {
-			change.Only = api.BackupLocal
 		}
 		for _, before := range w.keeps { // of two at the same time, each can be the first
 			if after, err := change.after(before); err == nil {
@@ -1135,16 +1132,16 @@ func firstOf(r any) string {
 
 // step does something, and looks that no backup has gone that is to be kept.
 func (w *walk) step() {
-	keeps, err := w.s.retentions()
+	keeps, err := w.s.retention()
 	if err != nil {
 		w.wrong("%v", err)
 	}
-	w.keeps = []retentions{keeps}
+	w.keeps = []keeping{keeps}
 	good := w.good()
 	here := maps.Clone(w.sites)
 	w.oneStep()
 	w.cronLooks() // also after steps that end without look, or the next one could repair what cron has missed
-	if keeps, err = w.s.retentions(); err != nil || !slices.ContainsFunc(w.keeps, func(k retentions) bool { return maps.Equal(k, keeps) }) {
+	if keeps, err = w.s.retention(); err != nil || !slices.Contains(w.keeps, keeps) {
 		w.wrong("backups are kept for %v now, error %v, want one of %v", keeps, err, w.keeps)
 	}
 	left := map[string]bool{}
@@ -1178,7 +1175,7 @@ func (w *walk) step() {
 		w.lost["backups that have expired"]++
 		like := slices.DeleteFunc(slices.Clone(all), func(s snapshot) bool { return s.Host != snap.Host || s.Server != snap.Server })
 		present := snap.Host == panelHost || here[snap.Host] != nil && w.sites[snap.Host] != nil
-		if !slices.ContainsFunc(w.keeps, func(k retentions) bool { return !stays(snap, like, present, now, k.of(api.BackupLocal)) }) {
+		if !slices.ContainsFunc(w.keeps, func(k keeping) bool { return !stays(snap, like, present, now, k) }) {
 			w.wrong("a backup of %s from %s has gone, which is to be kept by each of %v at %s", snap.Host, backupTime(snap.Time), w.keeps, backupTime(now))
 		}
 	}
