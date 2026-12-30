@@ -215,6 +215,36 @@ func TestFail2banIsNotRestartedWithRulesThatItRefuses(t *testing.T) {
 	}
 }
 
+// fail2ban loads its jails one after the other once it has started. One that does not come back keeps nobody out any more.
+func TestTheJailsComeBackAfterARestart(t *testing.T) {
+	instantChecks(t)
+	delay, wait := sshDelay, sshWait
+	t.Cleanup(func() { sshDelay, sshWait = delay, wait })
+	for comes, wait := range map[bool]time.Duration{true: time.Minute, false: 20 * time.Millisecond} {
+		sshDelay, sshWait = time.Millisecond, wait
+		s := installed(t)
+		s.outdate(jailConf)
+		earlier, asked := s.read(jailConf), 0
+		s.jails = func() string {
+			if s.restarted(fail2banService) == 0 || s.read(jailConf) == earlier {
+				return "sshd, of-the-owner"
+			}
+			if asked++; comes && asked > 2 {
+				return "of-the-owner, sshd"
+			}
+			return "sshd"
+		}
+		s.reset()
+		err := s.renewJails(t.Context(), quiet)
+		if comes && (err != nil || asked != 3 || s.read(jailConf) == earlier || s.restarted(fail2banService) != 1) {
+			t.Errorf("it comes back: %v, asked %d times, ran %q", err, asked, s.lines())
+		}
+		if !comes && (err == nil || !strings.Contains(err.Error(), "without the jail of-the-owner") || s.read(jailConf) != earlier || s.restarted(fail2banService) != 2) {
+			t.Errorf("it does not come back: %v, ran %q", err, s.lines())
+		}
+	}
+}
+
 // The fix that an upgrade has brought is not in force, and nothing else would tell.
 func TestARefusedRestartIsShownAndRepeated(t *testing.T) {
 	s := upgraded(t)

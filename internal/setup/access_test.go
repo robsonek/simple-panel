@@ -315,7 +315,8 @@ func TestASetupThatNeverEndedKeepsTheGate(t *testing.T) {
 	}{
 		"with a password":             {`"NoGate": false,`, "panel:x\n", true},
 		"with an empty file":          {`"NoGate": false,`, "", true},
-		"without a word about it":     {"", none, true},
+		"without a word about it":     {"", "panel:x\n", true},
+		"without a word and a file":   {"", none, true},
 		"turned on":                   {`"NoGate": false,`, none, true},
 		"without one":                 {`"NoGate": true,`, none, false},
 		"without one, a file is left": {`"NoGate": true,`, "panel:x\n", false},

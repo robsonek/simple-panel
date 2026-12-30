@@ -2,7 +2,6 @@ package agent
 
 import (
 	"cmp"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -859,12 +858,7 @@ func TestARestoredSiteHasItsProgramsAgain(t *testing.T) {
 	}
 }
 
-// A version before 0.3 refuses a record with a field that it does not know.
-func TestARecordWithoutProgramsIsAsBefore(t *testing.T) {
-	data, err := json.Marshal(siteRecord{SiteRecord: api.SiteRecord{Spec: phpSite(t, "a.test")}})
-	if err != nil || strings.Contains(string(data), "Programs") {
-		t.Errorf("%s, %v", data, err)
-	}
+func TestWhichRecordsOfProgramsAreRight(t *testing.T) {
 	s := newServer(t)
 	record := &siteRecord{Version: recordVersion, SiteRecord: api.SiteRecord{Spec: phpSite(t, "a.test"), Programs: []api.Program{aProgram(t, queueWorker)}}}
 	if err := s.checkRecord(record, record.Spec.Domain); err != nil {

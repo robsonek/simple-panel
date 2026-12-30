@@ -1913,11 +1913,11 @@ func TestADropInThatCameWhileSSHStarted(t *testing.T) {
 	}
 }
 
-// An earlier version has written that this sshd knows the rules, also if the drop-in had come back while it was starting. Only
-// the times can tell, once: nobody has asked that before.
-func TestTheRecordOfAnEarlierVersion(t *testing.T) {
+// A record that is not settled can be about an sshd that was starting while the drop-in came back. Only the times can tell
+// whether it knows the rules, once: after that the record is settled.
+func TestARecordOfSSHThatIsNotSettled(t *testing.T) {
 	const other = "/etc/ssh/sshd_config.d/50-provider.conf"
-	type record struct { // of version 0.4.0
+	type record struct { // without Settled
 		File  string
 		Inode uint64
 		Read  time.Time
@@ -2020,7 +2020,7 @@ func TestTheRecordOfAnEarlierVersion(t *testing.T) {
 				check("after a reload by the owner", true)
 				continue
 			}
-			// The version before can read what this one has written.
+			// It is settled now, and says the same about sshd.
 			var seen seenSSH
 			var before record
 			data := []byte(s.read(seenSSHPath))
