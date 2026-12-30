@@ -50,7 +50,7 @@
   "sites_unknown": {"one": "{n} kontrol edilmedi", "other": "{n} kontrol edilmedi"},
   "sites_working": {"one": "{n} değiştiriliyor", "other": "{n} değiştiriliyor"},
   "sites_active": {"one": "{n} etkin", "other": "{n} etkin"},
-  "sites_not_alone": {"one": "{n} kendi sorunu olmayan", "other": "{n} kendi sorunu olmayan"},
+  "sites_not_alone": {"one": "{n} sitenin kendi sorunu yok", "other": "{n} sitenin kendi sorunu yok"},
   "sites_disabled": {"one": "{n} devre dışı", "other": "{n} devre dışı"},
 
   "this_server": "Bu sunucu",
