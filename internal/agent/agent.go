@@ -579,6 +579,20 @@ func complaint(err error) string {
 	return tail(exit.Stderr)
 }
 
+// why is the reason for an error in words for root, who may see all of it.
+func why(err error) string {
+	if errors.Is(err, context.Canceled) {
+		return "interrupted"
+	}
+	if reported, ok := errors.AsType[*rpc.Error](err); ok {
+		return reported.Message
+	}
+	if text := complaint(err); text != "" {
+		return text
+	}
+	return err.Error()
+}
+
 // counted writes a number of things: "1 site" or "2 sites".
 func counted(n int, what string) string {
 	if n == 1 {

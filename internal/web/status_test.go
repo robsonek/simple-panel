@@ -866,7 +866,7 @@ func TestAReportEnds(t *testing.T) {
 
 func TestReportOfTheServer(t *testing.T) {
 	p := newFullSitePanel(t)
-	p.settings.SwapMB, p.status.Panel = 0, domain("panel.example")
+	p.status.SSH.Passwords, p.status.Panel = true, domain("panel.example")
 	p.updates.Pending = []api.Update{{Name: "a", Source: api.SourceSecurity}, {Name: "b", Source: api.SourceNginx}}
 	r := p.serverReport()
 	if r.Status != status.OK || r.About != status.AboutServer || !r.Time.Equal(p.time) || len(r.Sites) != 2 {
@@ -874,7 +874,7 @@ func TestReportOfTheServer(t *testing.T) {
 	}
 	s := r.Server
 	if s.Agent != status.Running || s.Panel != testVersion || s.Address != "https://panel.example" || *s.MemoryBytes != 4000<<20 || *s.MemoryFree != 1000<<20 || len(s.Disks) != 1 || len(s.Services) != 4 || *s.Updates.Pending != 2 || *s.Updates.Security != 1 ||
-		*s.RebootNeeded || len(s.Backups.Places) != 2 || s.Versions["nginx"] != "1.28.0" || len(s.Recommendations) != 1 || s.Recommendations[0].Key != "swap" {
+		*s.RebootNeeded || len(s.Backups.Places) != 2 || s.Versions["nginx"] != "1.28.0" || len(s.Recommendations) != 1 || s.Recommendations[0].Key != sshAdvice {
 		t.Errorf("%+v", s)
 	}
 	for _, site := range r.Sites {
@@ -887,15 +887,15 @@ func TestReportOfTheServer(t *testing.T) {
 		}
 	}
 	// What somebody has hidden is not here either. The command forgets nothing.
-	if err := p.Store.HideAdvice(t.Context(), "swap", "make"); err != nil {
+	if err := p.Store.HideAdvice(t.Context(), sshAdvice, "accepted"); err != nil {
 		t.Fatal(err)
 	}
 	if r := p.serverReport(); len(r.Server.Recommendations) != 0 {
 		t.Errorf("hidden: %+v", r.Server.Recommendations)
 	}
-	p.settings.SwapMB = 2048
+	p.status.SSH.Passwords = false
 	p.serverReport()
-	if hidden, err := p.Store.HiddenAdvice(t.Context()); err != nil || hidden["swap"] == "" {
+	if hidden, err := p.Store.HiddenAdvice(t.Context()); err != nil || hidden[sshAdvice] == "" {
 		t.Errorf("the command has changed something: %v, %v", hidden, err)
 	}
 }
@@ -973,14 +973,11 @@ func TestReportWithoutTheAgent(t *testing.T) {
 
 // notInMails are the commands that a mail leaves out, with the reason.
 var notInMails = map[string]string{
-	"sudo kill ":                                  "it has the number of a process, and whoever has taken over the panel could write that of another one",
-	"sudo systemctl enable ":                      "only a page has it, or it is about the mails",
-	"sudo simple-panel notify setup":              "no mail is about the mails",
-	"sudo simple-panel notify test":               "no mail is about the mails",
-	"sudo simple-panel server swap":               "it is advice",
-	"sudo simple-panel server overcommit":         "it is advice",
-	"sudo simple-panel server mariadb-memory %dM": "it is advice",
-	"sudo simple-panel ssh confirm":               "it is advice",
+	"sudo kill ":                     "it has the number of a process, and whoever has taken over the panel could write that of another one",
+	"sudo systemctl enable ":         "only a page has it, or it is about the mails",
+	"sudo simple-panel notify setup": "no mail is about the mails",
+	"sudo simple-panel notify test":  "no mail is about the mails",
+	"sudo simple-panel ssh confirm":  "it is advice",
 }
 
 // Each command that the panel shows is one that a mail has, too, or somebody has decided that it does not. That it has

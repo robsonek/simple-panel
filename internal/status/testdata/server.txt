@@ -6,7 +6,7 @@ This server, 26 Dec 2026, 22:10 UTC
 
   warning: The clock of this server is not synchronized [clock]
     Once it is wrong, nobody can sign in. Run on the server:
-      sudo simple-panel server clock
+      sudo simple-panel setup
 
 This could not be found out, so it may need you:
   - the programs of blog.test: The server did not answer in time.
@@ -25,8 +25,8 @@ Server
   Versions        debian 13.2, nginx 1.28.0, php8.4 8.4.15
 
 Recommendations, which are no problems
-  - This server has no swap
-      sudo simple-panel server swap
+  - SSH accepts passwords
+      sudo simple-panel ssh confirm
   - 1 site reaches everything
       blog.test
       Close it on its tab Network.

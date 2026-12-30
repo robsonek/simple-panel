@@ -34,8 +34,11 @@ A mail names what is new, mostly in the same words as the dashboard, with the co
 - **Urgent problems come after five to ten minutes,** such as MariaDB that does not run. These are red on the dashboard. Something that lasts only a moment, as when an update restarts a service, makes no mail.
 - **Warnings come after half an hour.** On the dashboard, these are below **Can wait**, such as an update for which the server has to be restarted.
 - **What is over comes after a quarter of an hour** without the problem.
-- **A problem that stays comes once,** and once more if it gets worse. There are no reminders.
-- **At most one mail comes within an hour,** and it has everything new. So a second problem can wait for up to an hour, and what is over again before that is in no mail. What comes and goes is told again each time, which can bring up to 24 mails a day. Of more than 50 new things a mail names the first 50, the urgent ones before the others, and the dashboard has the rest.
+- **A problem that stays comes once,** and once more if it gets worse. Each mail also lists what is still there, and since when.
+- **Reminders:** if the last mail is four hours old and something urgent is still there, another one comes, and after a day also for everything else. What nobody can look at brings no reminder, such as a program of a site that is turned off by now.
+- **Nothing waits for another mail.** The server looks every five minutes, and whatever is due then is in one mail. There is no limit on how many come. What was over and comes back is told again, each time.
+- **What ends sooner than that,** such as an outage of a minute, is in no mail.
+- **A mail names 50 things of each kind at most,** the urgent ones first, and says how many more there are. The dashboard has them all.
 
 What could not be looked at counts neither as a problem nor as solved. So while a site is being changed or is turned off, no mail says that its broken program works again: that only comes once it was looked at. What is only under way makes no mail either: a backup that takes half the night, an update that stops a service for some minutes, a restore, or a certificate that is being ordered. If something cannot be found out for six hours, that is a mail of its own.
 
@@ -64,7 +67,7 @@ If you enter another address, the first mail to it names everything that is ther
 
 ## If no mail comes
 
-Once nothing could be sent for a quarter of an hour, the dashboard warns of it and says what the mail server has answered. The server tries again by itself: at first after five minutes, then less and less often, and in the end every hour. Without any mail for a day it signs in at the mail server and leaves again, so you learn of a password that was changed before you need a mail.
+Once nothing could be sent for a quarter of an hour, the dashboard warns of it and says what the mail server has answered. The server tries again by itself: at first after five minutes, then after ten, and then every quarter of an hour. Without any mail for a day it signs in at the mail server and leaves again, so you learn of a password that was changed before you need a mail.
 
 | What it says | What helps |
 |---|---|

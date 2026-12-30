@@ -83,19 +83,17 @@ If a site has [programs](programs.md) that are at work, it can take up to ten mi
 
 ## Recommendations
 
-Some settings of the server are not those of the panel, but the sites depend on them. If one is wrong, the page **Server** says so under **Recommendations**. Each line unfolds, with what it leads to and one command that corrects it. The panel does not change these settings by itself. Only [the one about open sites](#sites-that-reach-everything) is followed in the panel and has no command.
+Some things are up to you, such as whether SSH accepts passwords. The page **Server** names them under **Recommendations**. Each line unfolds, with what it leads to and one command. The panel changes none of this by itself. Only [the one about open sites](#sites-that-reach-everything) is followed in the panel and has no command.
 
 1. Choose **Copy the command**.
 2. Log in to the server over SSH as its administrator, paste the command and press Enter. It says what it does, and at its end what has changed.
 3. Load the page again. The recommendation is gone once the setting is right.
 
-You can run each command again at any time. If something fails, or if you press Ctrl-C, it takes back what it has done and says why. Only a program for the clock stays on once it is.
+You can run each command again at any time.
 
-A wrong clock is also a warning on the dashboard, because nobody can sign in once it is too far off. In the first minutes after a start of the server, nobody knows yet whether something sets it.
+**Hide** puts a recommendation that you do not want to follow below the others, and **Show again** brings it back. It also comes back by itself if the same goes wrong again after it was right.
 
-**Hide** puts a recommendation that you do not want to follow below the others, and **Show again** brings it back. It also comes back by itself once the panel would recommend something else, for example because MariaDB needs twice as much by then, or if the same goes wrong again after it was right.
-
-What the panel cannot find out, for example because MariaDB does not run, is named at the top of the page. It does not count as in order.
+What the panel cannot find out is named at the top of the page. It does not count as in order.
 
 ### Sites that reach everything
 
@@ -119,46 +117,6 @@ sudo simple-panel ssh confirm
 
 As long as SSH accepts passwords, whoever can reach it can try to guess one. Log in with your key and run the command in that session: from then on, SSH accepts only keys, and root cannot log in unless root is the administrator. In a session that was opened in another way, it changes nothing and says why, so that you do not lock yourself out. If you need passwords, hide the recommendation. Nothing else warns of them, and nobody gets a mail about it.
 
-### The clock
-
-```sh
-sudo simple-panel server clock
-```
-
-It turns on the program that sets the clock, or installs `systemd-timesyncd` if there is none. That takes up to two minutes. If the clock is still not set after that, the network of the server lets no time through: that is NTP, port 123 over UDP. Ask your provider about it.
-
-### Swap
-
-```sh
-sudo simple-panel server swap
-```
-
-It makes the file `/swapfile` with 2 GB, which is also used after a restart of the server. If there is such a file already, it uses that. If that is not possible, or if others than root could have opened the file, it makes a new one and deletes the previous one. It needs 4 GB of free space, and the page recommends it from 6 GB on; [The disk is full](backups.md#the-disk-is-full) says how to make room.
-
-Each site can use at most 512 MB of the swap for its PHP, cron jobs, programs and Redis together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.
-
-### The memory of MariaDB
-
-```sh
-sudo simple-panel server mariadb-memory 1152M
-```
-
-The page has the size that fits your server: the data and a quarter more, but at most a quarter of the memory. It recommends more once the data is half as much again as MariaDB can keep in the memory, and less if MariaDB may take more than 60 % of it and less than 8 GB are left for everything else.
-
-MariaDB restarts for this, so for some seconds sites have no database: choose a quiet moment. The command tests the configuration of MariaDB before that, waits for a backup or a restore that needs it, and goes back to the previous size if MariaDB does not start with the new one.
-
-The size is in the file `/etc/mysql/mariadb.conf.d/95-buffer-pool.cnf`. It is yours: neither the panel nor an update changes it. To go back, delete it and restart MariaDB on the page **Server**. If another file with a later name sets the size as well, the command names it and changes nothing.
-
-### Memory for Redis
-
-```sh
-sudo simple-panel server overcommit
-```
-
-The page recommends this only if a site has [Redis](redis.md). When Redis writes its data to the disk, a second process does that, which shares the memory of the first one. Without this setting, Linux can refuse to start it although it needs hardly any memory of its own, and then the data is not written: a crash loses what came since the last time, or the files of Redis grow and grow. Nothing is interrupted.
-
-The setting is `vm.overcommit_memory = 1` in the file `/etc/sysctl.d/95-overcommit.conf`, and counts for all programs of the server. The file is yours: neither the panel nor an update changes it. To go back, delete it and restart the server. If another file has the setting already, that one stays and no new one is made. If a file with a later name has another value, the command names it and changes nothing.
-
 ### Notifications by mail
 
 ```sh
@@ -168,6 +126,20 @@ sudo simple-panel notify setup
 It asks for a mailbox at any mail provider and for your address, and sends a test mail. From then on, you get a mail when something needs you, see [Notifications by mail](notifications.md).
 
 What Let's Encrypt has to say comes to another address, that of the whole server and not of one site: the page **Server** shows it under **More**, as **Mail for Let's Encrypt**.
+
+## What the setup sets
+
+- **The clock:** a program sets it by the time of the internet, because nobody can sign in once it is too far off. If the dashboard says that the clock is not synchronized, run `sudo simple-panel setup`, which turns that program on again. If it still says so after ten minutes, the network of the server lets no time through: that is NTP, port 123 over UDP. Ask your provider about it.
+- **Swap:** the file `/swapfile` with 2 GB helps out when the memory is full. A disk with less than 6 GB left gets none. Then [make room](backups.md#the-disk-is-full) and run the setup again. Each site can use at most 512 MB of the swap for its PHP, cron jobs, programs and Redis together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.
+- **The memory of MariaDB:** a quarter of the memory of the server is for its data. If the server gets more memory, restart MariaDB on the page **Server** afterwards.
+- **Memory for Redis:** when [Redis](redis.md) writes its data to the disk, a second process does that, which shares the memory of the first one. With `vm.overcommit_memory = 1`, Linux never refuses to start it.
+
+If MariaDB is to have another size, write it into a file of your own, `/etc/mysql/mariadb.conf.d/95-mine.cnf`, and restart MariaDB on the page **Server**. The panel never changes this file:
+
+```ini
+[mariadbd]
+innodb_buffer_pool_size = 2G
+```
 
 ## The time zone
 

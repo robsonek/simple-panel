@@ -82,6 +82,14 @@ func (e Entry) title() string {
 	return title
 }
 
+// sinceWhen is what stands behind the title of what is still there.
+func (e Entry) sinceWhen() string {
+	if e.Since.IsZero() {
+		return ""
+	}
+	return ", since " + e.Since.UTC().Format("2 Jan 2006, 15:04 UTC")
+}
+
 // details are what a mail says about something new below its title.
 func (e Entry) details() string {
 	var b strings.Builder
@@ -102,7 +110,15 @@ func (e Entry) names() string {
 	if len(e.Names) == 0 {
 		return ""
 	}
-	return "  It is about: " + harmless(strings.Join(e.Names, ", "), mostText) + "\n"
+	list := harmless(e.Names[0], mostText)
+	for i, name := range e.Names[1:] {
+		if name = harmless(name, mostText); len(list)+len(name) > mostText {
+			list += fmt.Sprintf(" and %d more", len(e.Names)-1-i)
+			break
+		}
+		list += ", " + name
+	}
+	return "  It is about: " + list + "\n"
 }
 
 // commands are those that can be in a mail, by the key of the problem. Whoever has taken over the panel writes the
@@ -113,7 +129,7 @@ var commands = map[string][]string{
 	"certificate-ends":    {setupCommand},
 	"certificate-expired": {setupCommand},
 	"certificate-missing": {setupCommand},
-	"clock":               {"sudo simple-panel server clock"},
+	"clock":               {setupCommand},
 	"kernel-guard":        {"sudo systemctl restart simple-panel-agent", "sudo systemctl status simple-panel-guard"},
 	"network-rules":       {"sudo systemctl status simple-panel-network", "sudo journalctl --boot --unit=simple-panel-network"},
 	"nginx-config":        {"sudo simple-panel nginx reload"},
@@ -135,21 +151,53 @@ func CommandFor(key, command string) string {
 	return ""
 }
 
-// subjectOf says what a mail is about, the most important first.
+// subjectOf says what a mail is about, the most important first. One that only reminds says for how long something has been
+// there, so that no two have the same subject: many mail programs would show them as one.
 func subjectOf(n news, name string) string {
-	what, list := "Solved: ", n.Gone
-	if len(n.New) > 0 {
-		what, list = "Warning: ", n.New
+	what, list, urgent := "Solved: ", n.Gone, 0
+	for _, e := range n.Still {
+		if e.Urgent {
+			urgent++
+		}
+	}
+	switch {
+	case len(n.New) > 0:
+		what, list, urgent = "Warning: ", n.New, 0
 		if n.New[0].Urgent {
 			what = "Urgent: "
 		}
+	case len(n.Gone) > 0:
+	default:
+		what, list, urgent = "Still there", n.Still, 0
+		if list[0].Urgent {
+			what = "Still urgent"
+		}
+		what += after(list[0], n.at) + ": "
 	}
 	more := ""
 	if left := len(list) - 1; left > 0 {
 		more = fmt.Sprintf(", and %d more", left)
 	}
+	if urgent > 0 {
+		more += fmt.Sprintf(". Still urgent: %d", urgent)
+	}
 	head := bracketed(name) + what
 	return head + Cut(list[0].title(), mostSubject-len([]rune(head+more))) + more
+}
+
+// after says how long something has been there.
+func after(e Entry, now time.Time) string {
+	switch hours := int(now.Sub(e.Since).Round(time.Hour) / time.Hour); {
+	case hours >= 48 && hours%24 == 0:
+		return fmt.Sprintf(" after %d days", hours/24)
+	case hours >= 48 && hours%24 == 1:
+		return fmt.Sprintf(" after %d days and 1 hour", hours/24)
+	case hours >= 48: // or several in a row would have the same subject
+		return fmt.Sprintf(" after %d days and %d hours", hours/24, hours%24)
+	case hours > 1:
+		return fmt.Sprintf(" after %d hours", hours)
+	}
+	return ""
 }
 
 // bracketed is how the subject of each mail begins.
@@ -168,7 +216,7 @@ func tells(n news, name, address string) (subject, text string) {
 			if e.Urgent {
 				urgent = "Urgent: "
 			}
-			fmt.Fprintf(&b, "* %s%s\n%s", urgent, e.title(), details(e))
+			fmt.Fprintf(&b, "* %s%s%s\n%s", urgent, e.title(), e.sinceWhen(), details(e))
 		}
 		if left := len(entries) - mostEntries; left > 0 {
 			fmt.Fprintf(&b, "* and %d more\n", left)
@@ -197,6 +245,7 @@ func testText(name string) (subject, text string) {
 	return bracketed(name) + "Test of the notifications",
 		"This server can send you mails: " + name + "\n\n" +
 			"You get one when something needs you, and one when that is over. What there is already comes within half an hour, in one mail.\n\n" +
+			"While something is still there, another one reminds you: after four hours without a mail if it is urgent, and otherwise after a day.\n\n" +
 			"If the whole server is down, no mail comes. To notice that, have another computer look at it.\n\n" +
 			"To end these mails, run on the server: sudo simple-panel notify off\n"
 }

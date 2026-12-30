@@ -56,6 +56,7 @@
   "reboot": "Il server deve essere riavviato",
   "reboot_text": "Solo dopo hanno effetto gli aggiornamenti installati.",
   "reboot_for": "Questi aggiornamenti sono installati, ma hanno effetto solo dopo: {names}.",
+  "clock": "L’orologio di questo server non è sincronizzato",
   "clock_text": "Se l’ora non è più esatta, nessuno può più accedere a questo pannello. Per affidare la regolazione a un programma, esegui sul server:",
   "network_missing": "Le regole su che cosa raggiungono i siti nella rete mancano o non sono aggiornate",
   "network_missing_text": "I siti con la rete aperta funzionano come al solito. Il pannello riprova ogni pochi minuti. Per vedere di più, esegui sul server:",

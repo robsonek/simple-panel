@@ -48,6 +48,7 @@ const (
 	nginxPart   = "nginx"
 	jailPart    = "fail2ban"
 	mariadbPart = "MariaDB"
+	swapPart    = "the swap"
 	updatesPart = "automatic updates"
 	hookPart    = "the hook of certbot"
 	networkPart = "the rules for what sites reach in the network"
@@ -74,6 +75,8 @@ func partOf(path string) string {
 		return jailPart
 	case path == MariaDBConf || path == mariadbDropIn:
 		return mariadbPart
+	case path == SwapPath:
+		return swapPart
 	case path == apt.AutomaticConf:
 		return updatesPart
 	case path == renewalHook:
@@ -212,6 +215,7 @@ func (a *Agent) renewServer(ctx context.Context, r *renewal, only []api.ChangedF
 	})
 	part(jailPart, func() error { return a.renewJails(ctx, func(m string) { slog.Info(m) }) })
 	part(mariadbPart, func() error { return a.renewMariaDB(ctx) })
+	part(swapPart, func() error { return a.renewSwap(ctx) })
 	part(updatesPart, func() error { return a.renewAutomatic(ctx) })
 	part(hookPart, func() error { return a.renewHook(ctx) })
 	part(networkPart, func() error {
@@ -262,7 +266,11 @@ func (a *Agent) mariadbFiles() ([]file, error) {
 			return nil, err
 		}
 	}
-	return []file{{path: MariaDBConf, data: MariaDBConfig(a.root), mode: 0o644}, {path: mariadbDropIn, data: MariaDBDropIn(), mode: 0o644}}, nil
+	config, err := MariaDBConfig(a.root)
+	if err != nil {
+		return nil, err
+	}
+	return []file{{path: MariaDBConf, data: config, mode: 0o644}, {path: mariadbDropIn, data: MariaDBDropIn(), mode: 0o644}}, nil
 }
 
 func (a *Agent) automaticFile() (file, error) {
@@ -674,11 +682,15 @@ func (a *Agent) serverFiles(ctx context.Context) ([]file, error) {
 	if err != nil {
 		return nil, err
 	}
+	swap, err := a.swapFiles()
+	if err != nil {
+		return nil, err
+	}
 	automatic, err := a.automaticFile()
 	if err != nil {
 		return nil, err
 	}
-	files = append(slices.Concat(files, nginx, jails, mariadb), automatic)
+	files = append(slices.Concat(files, nginx, jails, mariadb, swap), automatic)
 	// They are only there once the kernel has taken the rules.
 	if known, err := a.hashesOf(networkPath); err != nil {
 		return nil, err
@@ -707,7 +719,7 @@ func (a *Agent) compareServer(ctx context.Context) (now comparison, err error) {
 	if err != nil {
 		return now, rpc.Failed("the files of the panel cannot be compared: "+plain(err), err)
 	}
-	for marker, part := range map[string]string{nginxMarker: nginxPart, jailsMarker: jailPart, mariadbMarker: mariadbPart, rotationMarker: logPart} {
+	for marker, part := range map[string]string{nginxMarker: nginxPart, jailsMarker: jailPart, mariadbMarker: mariadbPart, swapMarker: swapPart, rotationMarker: logPart} {
 		if kind, err := a.unfinished(marker); err != nil {
 			return now, err
 		} else if kind != "" {

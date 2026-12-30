@@ -3,24 +3,21 @@ package web
 import (
 	"context"
 	"fmt"
-	"maps"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
-// Some settings of the server are not those of the panel, but decide how well everything runs. The
-// panel says what is wrong with them and what that leads to, and names the command of root that corrects
-// it. It changes none of them by itself: see ownsettings.go of the agent.
+// Some settings of the server are up to its owner. The panel says what they lead to, and names the command of root that
+// changes them. It changes none of them by itself.
 
 // advice is about one of these settings.
 type advice struct {
 	Key   string // one of adviceTopics
-	State string // what it advises, see hiddenBy
+	State string // what it advises. One that is hidden comes back with another one
 
 	Title, Why texts.Text
 
@@ -43,10 +40,6 @@ func (a advice) Names() (names []string) {
 }
 
 const (
-	clockAdvice   = "clock"
-	swapAdvice    = "swap"
-	poolAdvice    = "buffer-pool"
-	redisAdvice   = "overcommit"
 	networkAdvice = "network-rules"
 	openAdvice    = "open-sites"
 	mailAdvice    = "notifications"
@@ -54,40 +47,13 @@ const (
 )
 
 // adviceTopics are the keys that there are, and what the audit log calls them.
-var adviceTopics = map[string]string{clockAdvice: "the clock", swapAdvice: "the swap", poolAdvice: "the memory of MariaDB", redisAdvice: "the memory for Redis", networkAdvice: "the rules for the network", openAdvice: "the network of sites",
+var adviceTopics = map[string]string{networkAdvice: "the rules for the network", openAdvice: "the network of sites",
 	mailAdvice: "the notifications", sshAdvice: "passwords over SSH"}
 
 // maxAdviceState is how long the state in a form can be.
 const maxAdviceState = 64
 
-// adviceOf returns what should be changed, the most important first. What is not known is left out:
-// unknownSettings has that.
-func adviceOf(s api.ServerSettings) []advice {
-	var all []advice
-	if s.ClockKnown && !s.ClockSynced {
-		all = append(all, adviceAboutClock)
-	}
-	if s.SwapMB == 0 {
-		all = append(all, adviceAboutSwap(s.FreeMB, s.SwapFile))
-	}
-	if s.Database != nil && s.MemoryMB > 0 {
-		if a, ok := adviceAboutPool(s.MemoryMB, *s.Database); ok {
-			all = append(all, a)
-		}
-	}
-	if s.Redis && s.Overcommit == 0 {
-		all = append(all, adviceAboutRedis)
-	}
-	return all
-}
-
-// knownTopics are the keys about which adviceOf knows enough to say that nothing is to be changed.
-func knownTopics(s api.ServerSettings) map[string]bool {
-	return map[string]bool{clockAdvice: s.ClockKnown, swapAdvice: s.SwapMB >= 0, poolAdvice: s.Database != nil && s.MemoryMB > 0,
-		redisAdvice: !s.Redis || s.Overcommit >= 0}
-}
-
-// unknownSettings names what adviceOf would have to know.
+// unknownSettings names what the page would have to know.
 func unknownSettings(s api.ServerSettings) []unchecked {
 	h := new(health) // only for its list
 	switch {
@@ -95,25 +61,6 @@ func unknownSettings(s api.ServerSettings) []unchecked {
 		h.cannotCheck(texts.Of("unchecked.clock"), texts.Of("unchecked.clock_soon"), "clock")
 	case !s.ClockKnown:
 		h.cannotCheck(texts.Of("unchecked.clock"), inAgentLog, "clock")
-	}
-	if s.SwapMB < 0 {
-		h.cannotCheck(texts.Of("unchecked.swap"), inAgentLog)
-	}
-	if s.SwapMB == 0 && s.FreeMB < 0 {
-		h.cannotCheck(texts.Of("unchecked.free"), inAgentLog)
-	}
-	if s.MemoryMB == 0 {
-		h.cannotCheck(texts.Of("unchecked.memory"), inAgentLog)
-	}
-	if s.Database == nil {
-		reason := inAgentLog
-		if s.DatabaseUnknown != "" {
-			reason = texts.OnlyEnglish(s.DatabaseUnknown)
-		}
-		h.cannotCheck(texts.Of("unchecked.mariadb_memory"), reason)
-	}
-	if s.Redis && s.Overcommit < 0 {
-		h.cannotCheck(texts.Of("unchecked.redis_memory"), inAgentLog)
 	}
 	return h.Unchecked
 }
@@ -167,88 +114,12 @@ func (h *health) adviceAboutOpenSites() (a advice, ok, known bool) {
 }
 
 // warns reports whether the advice is a warning as well, until somebody hides it.
-func (a advice) warns() bool { return a.Key == clockAdvice || a.Key == networkAdvice }
+func (a advice) warns() bool { return a.Key == networkAdvice }
 
 var (
-	adviceAboutClock = advice{Key: clockAdvice, State: "unsynchronized", Title: texts.Of("advice.clock_title"), Why: texts.Of("advice.clock"), Command: "sudo simple-panel server clock"}
-	adviceAboutRedis = advice{Key: redisAdvice, State: "guess", Title: texts.Of("advice.redis_title"), Why: texts.Of("advice.redis"), Command: "sudo simple-panel server overcommit"}
 	adviceAboutSSH   = advice{Key: sshAdvice, State: "accepted", Title: texts.Of("advice.ssh_title"), Why: texts.Of("advice.ssh"), Command: "sudo simple-panel ssh confirm"}
 	adviceAboutMails = advice{Key: mailAdvice, State: "none", Title: texts.Of("advice.mails_title"), Why: texts.Of("advice.mails"), Command: "sudo simple-panel notify setup"}
 )
-
-// swapRoom is what has to be free on the disk, in MB, so that enough is left after the 2 GB.
-const swapRoom = 3 * 2048
-
-func adviceAboutSwap(freeMB int, file bool) advice {
-	a := advice{Key: swapAdvice, Title: texts.Of("advice.swap_title")}
-	switch {
-	case freeMB >= swapRoom || file:
-		a.State, a.Command, a.Why = "make", "sudo simple-panel server swap", texts.Of("advice.swap")
-	case freeMB < 0:
-		a.State, a.Why = "unknown-room", texts.Of("advice.swap_unknown_room")
-	default:
-		a.State, a.Why = "no-room", texts.Of("advice.swap_no_room", "free", texts.Size(int64(freeMB)<<20))
-	}
-	return a
-}
-
-const (
-	poolStep  = 128  // MB, the smallest one; that is also what MariaDB has by default
-	poolLarge = 60   // percent of the memory, from which on there may be too little for the rest
-	poolRest  = 8192 // MB that are enough for the rest, whatever the share of MariaDB is
-)
-
-// poolSteps returns the size of the steps in which the pool is advised around a size: between a
-// sixteenth and an eighth of it, so that a larger one does not change with everything that is added.
-func poolSteps(size int) int {
-	step := poolStep
-	for step*16 <= size {
-		step *= 2
-	}
-	return step
-}
-
-// adviceAboutPool compares the memory of MariaDB with its data. The size that it advises is never more
-// than a quarter of the memory, because the PHP of all sites needs the rest.
-//
-// It is the data and a quarter, but more is only advised once there is half as much data again as the
-// pool can hold. So whoever follows it has peace until the data has almost doubled.
-func adviceAboutPool(memoryMB int, db api.DatabaseMemory) (a advice, ok bool) {
-	roomy, most := (db.DataMB*5+3)/4, memoryMB/4
-	step := poolSteps(roomy)
-	size := max(poolStep, min((roomy+step-1)/step*step, most/poolSteps(most)*poolSteps(most)))
-	megabytes := func(n int) texts.Text { return texts.Size(int64(n) << 20) }
-	a.Key = poolAdvice
-	switch {
-	case db.DataMB*2 > db.PoolMB*3 && size*4 >= db.PoolMB*5:
-		a.State, a.Title = fmt.Sprintf("%s%d", poolRaise, size), texts.Of("advice.pool_small_title")
-		a.Why = texts.Of("advice.pool_small", "now", megabytes(db.PoolMB), "data", megabytes(db.DataMB), "size", megabytes(size))
-	case db.PoolMB*100 > memoryMB*poolLarge && memoryMB-db.PoolMB < poolRest && db.PoolMB > size:
-		a.State, a.Title = fmt.Sprintf("%s%d", poolLower, size), texts.Of("advice.pool_large_title")
-		a.Why = texts.Of("advice.pool_large", "now", megabytes(db.PoolMB), "memory", megabytes(memoryMB), "size", megabytes(size))
-	default:
-		return advice{}, false
-	}
-	a.Command = fmt.Sprintf("sudo simple-panel server mariadb-memory %dM", size)
-	return a, true
-}
-
-// How the state of the advice about the pool begins, before the size.
-const poolRaise, poolLower = "raise-", "lower-"
-
-// hiddenBy reports whether somebody has hidden this advice, or one that is nearly the same, when it was
-// in this state. Data that grows a little every day must not bring it back every week.
-func (a advice) hiddenBy(state string) bool {
-	if a.Key != poolAdvice {
-		return state == a.State
-	}
-	if before, ok := strings.CutPrefix(state, poolRaise); ok {
-		then, err := strconv.Atoi(before)
-		now, nowErr := strconv.Atoi(strings.TrimPrefix(a.State, poolRaise))
-		return err == nil && nowErr == nil && now < 2*then
-	}
-	return strings.HasPrefix(state, poolLower) && strings.HasPrefix(a.State, poolLower)
-}
 
 // aboutSettings sorts the advice. hidden has the state in which somebody has hidden it, by key.
 func (h *health) aboutSettings(hidden map[string]string) {
@@ -263,7 +134,9 @@ func (h *health) aboutSettings(hidden map[string]string) {
 	}
 	if h.Settings != nil {
 		h.NotKnown = unknownSettings(*h.Settings)
-		all = append(all, adviceOf(*h.Settings)...)
+		if h.Settings.ClockKnown && !h.Settings.ClockSynced {
+			h.warn(warning{Key: "clock", Kind: "warning", Path: "/server", Section: stateSection, Title: texts.Of("warnings.clock"), Command: "sudo simple-panel setup", Text: texts.Of("warnings.clock_text")})
+		}
 	}
 	if a, ok, _ := h.adviceAboutOpenSites(); ok {
 		all = append(all, a)
@@ -272,7 +145,7 @@ func (h *health) aboutSettings(hidden map[string]string) {
 		all = append(all, adviceAboutMails)
 	}
 	for _, a := range all {
-		if state, ok := hidden[a.Key]; ok && a.hiddenBy(state) {
+		if state, ok := hidden[a.Key]; ok && state == a.State {
 			h.Hidden = append(h.Hidden, a)
 			if a.warns() {
 				h.skip("", adviceTopics[a.Key], "Somebody has hidden that on the page Server.", a.Key)
@@ -280,11 +153,8 @@ func (h *health) aboutSettings(hidden map[string]string) {
 			continue
 		}
 		h.Advice = append(h.Advice, a)
-		switch a.Key { // the others can wait
-		case networkAdvice:
+		if a.Key == networkAdvice { // the others can wait
 			h.warn(warning{Key: networkAdvice, Names: []string{networkMissing}, Kind: "warning", Path: "/server", Section: adviceSection, Title: a.Title, Command: a.Command, Text: a.Why})
-		case clockAdvice:
-			h.warn(warning{Key: "clock", Kind: "warning", Path: "/server", Section: adviceSection, Title: a.Title, Command: a.Command, Text: texts.Of("warnings.clock_text")})
 		}
 	}
 }
@@ -294,9 +164,6 @@ func (h *health) aboutSettings(hidden map[string]string) {
 func (s *server) forgetSolved(ctx context.Context, h *health, hidden map[string]string) {
 	known := map[string]bool{networkAdvice: h.Server != nil && !h.Server.NetworkUnknown, mailAdvice: h.Notify != nil, sshAdvice: h.Server != nil && !h.Server.SSH.Broken}
 	_, _, known[openAdvice] = h.adviceAboutOpenSites()
-	if h.Settings != nil {
-		maps.Copy(known, knownTopics(*h.Settings))
-	}
 	for key := range hidden {
 		about := func(a advice) bool { return a.Key == key }
 		if !known[key] || slices.ContainsFunc(h.Advice, about) || slices.ContainsFunc(h.Hidden, about) {
