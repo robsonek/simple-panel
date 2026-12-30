@@ -26,11 +26,7 @@ type programsPage struct {
 
 func programsPageOf(t *testing.T, b *browser, spec api.SiteSpec) programsPage {
 	t.Helper()
-	m := regexp.MustCompile(`<a href="(/sites/\d+)">` + regexp.QuoteMeta(spec.Domain.String()) + `</a>`).FindStringSubmatch(b.get(t, "/sites").body)
-	if m == nil {
-		t.Fatalf("the panel does not list %s", spec.Domain)
-	}
-	return programsPage{b, m[1]}
+	return programsPage{b, siteOnPage(t, b, spec.Domain.String())}
 }
 
 func (p programsPage) path() string           { return p.site + "/programs" }
