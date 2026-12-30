@@ -198,6 +198,7 @@ func TestInstallFromLocalRepo(t *testing.T) {
 	}
 	server := servePackages(t)
 	outsideNetwork(t)
+	startedByAdmin(t)
 	_, public := newKey(t, "admin")
 	flags := []string{"--non-interactive", "--email", "admin@example.com", "--admin-key", public}
 
