@@ -129,9 +129,22 @@ func (s *server) refusesWithoutRecord(when string, spec, other api.SiteSpec) {
 // Whoever took a missing record for an empty one would forget the sites that are there. It counts as a damaged one.
 func TestWithoutTheRecordOfTheSites(t *testing.T) {
 	spec, other := phpSite(t, "a.test"), phpSite(t, "b.test")
-	for name, content := range map[string]string{"missing": "", "empty": "\n", "cut off": `{"NextUID": 200`, "without a number": "{}", "with a senseless one": `{"NextUID": 7}`} {
+	for name, content := range map[string]string{"missing": "", "empty": "\n", "cut off": `{"NextUID": 200`, "without a number": "{}", "with a senseless one": `{"NextUID": 7}`, "with one that is too high": `{"NextUID": 30000}`,
+		"a site without a number":     `{"NextUID": 20001, "Users": {"sp_a_test_52dcf5": {"Domain": "a.test"}}}`,
+		"a site with that of root":    `{"NextUID": 20001, "Users": {"sp_a_test_52dcf5": {"Domain": "a.test", "UID": 0}}}`,
+		"a site below the range":      `{"NextUID": 20001, "Users": {"sp_a_test_52dcf5": {"Domain": "a.test", "UID": 19999}}}`,
+		"a site with the last number": `{"NextUID": 29999, "Users": {"sp_a_test_52dcf5": {"Domain": "a.test", "UID": 29999}}}`,
+		"a site above the range":      `{"NextUID": 29999, "Users": {"sp_a_test_52dcf5": {"Domain": "a.test", "UID": 30000}}}`,
+		"a negative one":              `{"NextUID": 20001, "Users": {"sp_a_test_52dcf5": {"Domain": "a.test", "UID": -1}}}`,
+		"a number that comes next":    `{"NextUID": 20000, "Users": {"sp_a_test_52dcf5": {"Domain": "a.test", "UID": 20000}}}`,
+		"two with the same":           `{"NextUID": 20001, "Users": {"sp_a_test_52dcf5": {"Domain": "a.test", "UID": 20000}, "sp_b_test_ae869e": {"Domain": "b.test", "UID": 20000}}}`,
+		"the user of another site":    `{"NextUID": 20001, "Users": {"sp_a_test_52dcf5": {"Domain": "b.test", "UID": 20000}}}`,
+		"root as the user":            `{"NextUID": 20001, "Users": {"root": {"Domain": "a.test", "UID": 20000}}}`,
+		"no domain":                   `{"NextUID": 20001, "Users": {"": {"UID": 20000}}}`,
+		"a domain that is none":       `{"NextUID": 20001, "Users": {"sp_a_test_52dcf5": {"Domain": "../../etc", "UID": 20000}}}`} {
 		s := newServer(t)
 		s.apply(spec)
+		s.write("/proc/700/status", "Name:\tx\nState:\tS\nUid:\t0\t0\t0\t0\n") // of root
 		record, files := s.read(accountsPath), s.files("/etc")
 		s.mustDo(s.remove(accountsPath))
 		if content != "" {
@@ -150,6 +163,22 @@ func TestWithoutTheRecordOfTheSites(t *testing.T) {
 		s.write(accountsPath, record)
 		if err := s.delete(spec); err != nil {
 			t.Errorf("%s, with the copy: %v", name, err)
+		}
+	}
+}
+
+// Whoever ends something by a number asks first whether it is that of a site, also if the record was not.
+func TestNothingIsEndedByAnotherNumber(t *testing.T) {
+	for _, uid := range []int{-1, 0, 1000, minUID - 1, maxUID, maxUID + 1} {
+		s := newServer(t)
+		s.write("/proc/700/status", fmt.Sprintf("Name:\tx\nState:\tS\nUid:\t%d\t%d\t%d\t%d\n", uid, uid, uid, uid))
+		for what, err := range map[string]error{"all": s.killAll(t.Context(), uid), "the sessions": s.endSSHSessions(t.Context(), "root", uid)} {
+			if err == nil || !strings.Contains(err.Error(), "is not the number of a site") {
+				t.Errorf("%s of %d: %v", what, uid, err)
+			}
+		}
+		if lines := s.lines(); len(lines) > 0 {
+			t.Errorf("%d: %q", uid, lines)
 		}
 	}
 }
@@ -188,7 +217,7 @@ func TestTheExampleOfTheRecordOfTheSites(t *testing.T) {
 		s := newServer(t)
 		s.write(accountsPath, example)
 		accts, err := s.loadAccounts()
-		if err != nil || accts.Users[spec.User.String()] != (account{spec.Domain, 20000}) || accts.NextUID != 20100 {
+		if err != nil || accts.Users[spec.User.String()] != (account{spec.Domain, 20000}) || accts.NextUID != 20001 {
 			t.Errorf("%s: %+v, %v", page, accts, err)
 		}
 	}

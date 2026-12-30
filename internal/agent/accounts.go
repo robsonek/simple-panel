@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -54,8 +53,8 @@ func (a *Agent) loadAccounts() (accounts, error) {
 	if err == nil {
 		err = json.Unmarshal(data, &accts)
 	}
-	if err == nil && accts.NextUID < minUID {
-		err = errors.New("it does not say which number is next")
+	if err == nil {
+		err = accts.check()
 	}
 	if err != nil {
 		return accounts{}, rpc.Failed(accountsPath+" is missing or damaged: the sites go on, but the panel can neither change their settings nor create or delete one until you put back the copy that each backup of the panel has, see \"When something goes wrong\" on the page Backups of the documentation", err)
@@ -65,6 +64,31 @@ func (a *Agent) loadAccounts() (accounts, error) {
 	}
 	return accts, nil
 }
+
+// check refuses the whole record for one entry that cannot be true: root ends processes, gives files away and deletes
+// directories by what it says, and somebody may have written it by hand.
+func (accts accounts) check() error {
+	if accts.NextUID < minUID || accts.NextUID > maxUID {
+		return fmt.Errorf("NextUID is %d", accts.NextUID)
+	}
+	of := map[int]string{}
+	for name, acct := range accts.Users {
+		switch other, twice := of[acct.UID]; {
+		case acct.Domain == ident.Domain{} || ident.DeriveSiteUser(acct.Domain).String() != name:
+			return fmt.Errorf("%q is not the user of the site %q", name, acct.Domain)
+		case !isSite(acct.UID) || acct.UID >= accts.NextUID:
+			return fmt.Errorf("%s has the number %d, and NextUID is %d", name, acct.UID, accts.NextUID)
+		case twice:
+			return fmt.Errorf("%s and %s have the number %d", name, other, acct.UID)
+		}
+		of[acct.UID] = name
+	}
+	return nil
+}
+
+// isSite reports whether a number can be that of a site. Whoever ends something by a number asks this first: "kill -1" with 0
+// ends the whole server.
+func isSite(uid int) bool { return uid >= minUID && uid < maxUID }
 
 // notInRecord is the error for a site that is on this server and not in the record: somebody has put back a copy from before it was
 // created.

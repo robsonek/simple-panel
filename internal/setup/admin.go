@@ -18,6 +18,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
@@ -429,7 +430,11 @@ func (s *Setup) admin(ctx context.Context) error {
 		if !s.finished() {
 			return err
 		}
-		s.named["accounts"] = err.Error() // the sites go on, and so do the other steps
+		text := err.Error()
+		if reported, ok := errors.AsType[*rpc.Error](err); ok {
+			text = strings.TrimSpace(reported.Message + ". The reason: " + fmt.Sprint(errors.Unwrap(reported)))
+		}
+		s.named["accounts"] = text // the sites go on, and so do the other steps
 	}
 	if s.record.Finished {
 		return s.sudo(ctx)

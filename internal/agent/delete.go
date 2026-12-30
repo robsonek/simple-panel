@@ -315,6 +315,9 @@ func (a *Agent) removeVhost(ctx context.Context, domain ident.Domain) error {
 
 // killAll kills every process of the user of a site, so that none can still change files.
 func (a *Agent) killAll(ctx context.Context, uid int) error {
+	if !isSite(uid) {
+		return fmt.Errorf("%d is not the number of a site, so nothing of it is ended", uid)
+	}
 	for range 50 {
 		pids, err := a.processes(uid)
 		if err != nil || len(pids) == 0 {

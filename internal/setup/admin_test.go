@@ -555,6 +555,10 @@ func TestNewAccountsGetNoNumberOfASite(t *testing.T) {
 		"#UID_MAX 5\nUID_MIN\t\t\t 1000\nUID_MAX\t\t\t60000\nSUB_UID_MAX\t\t600100000\nGID_MAX\t\t\t60000\nUMASK 022\n": "#UID_MAX 5\nUID_MIN\t\t\t 1000\nUID_MAX\t\t\t19999\nSUB_UID_MAX\t\t600100000\nGID_MAX\t\t\t19999\nUMASK 022\n",
 		"UID_MAX 9999\nGID_MAX \"60000\"\n": "UID_MAX 9999\nGID_MAX\t\t\t19999\n",
 		"UMASK 022\n":                       "UMASK 022\n" + both,
+		// A lowest number above those of the sites, which a limit below it would leave without any.
+		"UID_MIN 30000\nUID_MAX 60000\n":                "UID_MIN 30000\nUID_MAX 60000\n",
+		"GID_MIN\t20000\nUID_MAX 60000\n":               "GID_MIN\t20000\nUID_MAX 60000\n",
+		"UID_MIN 19999\nUID_MAX 60000\nGID_MAX 60000\n": "UID_MIN 19999\nUID_MAX\t\t\t19999\nGID_MAX\t\t\t19999\n",
 	} {
 		h := newHost(t)
 		for range 2 {
@@ -562,6 +566,9 @@ func TestNewAccountsGetNoNumberOfASite(t *testing.T) {
 			h.mustSetup(answers())
 			if now := h.read(loginDefs); now != after {
 				t.Errorf("%q has become %q, want %q", before, now, after)
+			}
+			if says, left := strings.Contains(h.out.String(), "so the setup leaves that file as it is"), before == after; says != left {
+				t.Errorf("%q: it says that it leaves the file: %t", before, says)
 			}
 		}
 		h.mustSetup(answers())

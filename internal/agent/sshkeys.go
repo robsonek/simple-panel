@@ -1050,6 +1050,9 @@ func (a *Agent) removeSSHLimits(ctx context.Context, uid int) error {
 // use a removed key. They must not count, because anybody can keep opening some that
 // only name the user.
 func (a *Agent) endSSHSessions(ctx context.Context, user string, uid int) error {
+	if !isSite(uid) {
+		return fmt.Errorf("%d is not the number of a site, so nothing of it is ended", uid)
+	}
 	changed, err := a.uptime()
 	if err != nil {
 		return err

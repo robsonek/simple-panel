@@ -142,6 +142,9 @@ func ensurePanelUser() error {
 			return fmt.Errorf("useradd: %w\n%s", err, out)
 		}
 	}
+	if err := os.MkdirAll("/var/lib/simple-panel", 0o711); err != nil { // which the package makes
+		return err
+	}
 	return agent.New(sysrun.Exec{}).SetUpAccounts(true)
 }
 

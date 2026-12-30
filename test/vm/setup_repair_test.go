@@ -94,6 +94,24 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		t.Errorf("without the record of the sites: %v\n%s", err, out)
 	}
 	mustDocumented(t, "sudo env RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/backups/simple-panel restore latest --host simple-panel --target /root/panel-backup")
+	// A site that was deleted since the backup has left a file, and something of another one runs.
+	left := t.TempDir() + "/left"
+	write(t, left, "x")
+	if err := os.Chown(left, 0, 20777); err != nil {
+		t.Fatal(err)
+	}
+	nextNumber := func() string { // after what find says of files that have just gone
+		lines := strings.Fields(mustDocumented(t, `sudo sh -c 'find / \( -path /proc -o -path /sys \) -prune -o -printf "%U\n%G\n"; cut -d: -f3 /etc/passwd /etc/group; ps -eo uid=,ruid=,suid=,gid=; grep -oE "\"(Next)?UID\": *[0-9]+" /root/panel-backup/panel/accounts.json' | grep -oE '[0-9]+' | awk '$1 >= 20000 && $1 < 29999 && $1 > n { n = $1 } END { print n ? n + 1 : 20000 }'`))
+		return lines[len(lines)-1]
+	}
+	if next := nextNumber(); next != "20778" {
+		t.Errorf("the next number is %q", next)
+	}
+	output(t, "/usr/bin/setpriv", "--reuid=20800", "--regid=20800", "--clear-groups", "/usr/bin/sh", "-c", "sleep 600 >/dev/null 2>&1 &")
+	if next := nextNumber(); next != "20801" {
+		t.Errorf("with a process: the next number is %q", next)
+	}
+	output(t, "/usr/bin/pkill", "--uid", "20800")
 	mustDocumented(t, "sudo install -m 600 /root/panel-backup/panel/accounts.json "+sites)
 	mustDocumented(t, "sudo rm -r /root/panel-backup")
 	if now := output(t, "/usr/bin/cat", sites); now != record {
