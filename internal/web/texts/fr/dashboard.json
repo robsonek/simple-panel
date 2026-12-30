@@ -9,11 +9,6 @@
 
   "firewall_differs": "Le pare-feu n’est pas comme dans le panneau",
   "firewall_differs_text": "La dernière modification de ses règles a échoué ou a été interrompue, ou il manque certains de vos ports sur le serveur.",
-  "backups_odd": "Quelque chose est inhabituel dans les sauvegardes",
-  "place_odd": "{place} : {words}.",
-  "site_odd": "{site} : {places}.",
-  "place_of_site": "{words} ({place})",
-  "more_sites_odd": {"one": "La page Sauvegardes nomme {n} autre site.", "many": "La page Sauvegardes nomme {n} autres sites.", "other": "La page Sauvegardes nomme {n} autres sites."},
   "ports_closed": {"one": "{n} port dont ce serveur a besoin est fermé", "many": "{n} de ports dont ce serveur a besoin sont fermés", "other": "{n} ports dont ce serveur a besoin sont fermés"},
   "ports_partly": {"one": "{n} port dont ce serveur a besoin n’est pas ouvert à tout le monde", "many": "{n} de ports dont ce serveur a besoin ne sont pas ouverts à tout le monde", "other": "{n} ports dont ce serveur a besoin ne sont pas ouverts à tout le monde"},
   "port_closed": "{port}, {purpose} : {state}.",

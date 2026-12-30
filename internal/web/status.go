@@ -270,11 +270,7 @@ func backupsIn(places []api.BackupPlace, domain ident.Domain) []status.Place {
 			of = &p.Sites[i]
 		}
 		if of != nil && of.Domain == domain {
-			last := of.LastSuccess
-			if of.LastSaved.After(last) { // but for a database that MariaDB has lost, which is a problem of its own
-				last = of.LastSaved
-			}
-			place.LastSuccess, place.Failed = known(last), of.Error != ""
+			place.LastSuccess, place.Failed = known(lastSaved(*of)), of.Error != ""
 		}
 		all = append(all, place)
 	}
@@ -612,7 +608,7 @@ func (s *server) healthOf(ctx context.Context, site store.Site) (*health, oneSit
 	for i, about := range []struct {
 		what texts.Text
 		keys []string
-	}{{texts.Of("unchecked.php_runs"), aboutServices}, {texts.Of("unchecked.backups"), []string{"backup-failed", "backup-lacks"}}, {texts.Of("unchecked.certificate"), aboutCertificates}, {texts.Of("unchecked.site"), aboutSites},
+	}{{texts.Of("unchecked.php_runs"), aboutServices}, {texts.Of("unchecked.backups"), []string{"backup-failed"}}, {texts.Of("unchecked.certificate"), aboutCertificates}, {texts.Of("unchecked.site"), aboutSites},
 		{texts.Of("unchecked.memory_of_site"), nil}, {texts.Of("unchecked.disk_of_site"), nil}} {
 		if problems[i] != nil {
 			h.cannotCheckAt(name, about.what, aboutAgent(problems[i]), about.keys...)
@@ -753,19 +749,27 @@ func (h *health) aboutSiteBackups(site store.Site, now time.Time) {
 	}
 	name := site.Spec.Domain.String()
 	kind := h.failureKind(name, now)
+	if h.Backups.NextUnknown {
+		h.cannotCheckAt(name, texts.Of("unchecked.next_backup"), inAgentLog)
+	}
 	for _, p := range h.Backups.Places {
-		if p.Site == nil || p.Site.Error == "" {
+		place := h.stateOf(p, now)
+		if place.NotKnown != nil { // also if the place has nothing about the site
+			h.cannotCheckAt(name, texts.Of("unchecked.backups"), place.NotKnown, "backup-failed")
+		}
+		if p.Site == nil || h.hasNothingToSave(site.Spec.Domain) {
+			continue // it is new, or see skipSites
+		}
+		if p.Site.Error == "" { // whatever the reason is, such as a place that nobody can reach
+			switch old := kind == "danger" && h.isOld(*p.Site, now); {
+			case old && place.MakesUp:
+				h.skip(name, "whether "+name+" has a recent backup", "The server was off for some time, and makes one now.", "backup-failed")
+			case old:
+				h.warn(warning{Key: "backup-failed", Site: name, Names: []string{p.Name}, Kind: kind, Title: inReport("Backups: " + placeNames[p.Name] + ": no recent one of " + name), Text: texts.Of("backups.saved_nowhere")})
+			}
 			continue
 		}
-		if h.hasNothingToSave(site.Spec.Domain) {
-			return // see skipSites
-		}
-		w := warning{Key: "backup-failed", Site: name, Names: []string{p.Name}, Kind: kind, Title: inReport("Backups: " + placeNames[p.Name] + ": the last one of " + name + " did not succeed"), Text: texts.Verbatim(sentenceEnd(p.Site.Error))}
-		if len(p.Site.Lacks) > 0 && kind != "danger" {
-			w.Key, w.Title = "backup-lacks", inReport("Backups: "+placeNames[p.Name]+": the last one of "+name+" lacks a database")
-			w.Text = texts.Sentences(whatToDoAboutLoss, texts.Of("warnings.about_databases", "databases", someLost(p.Site.Lacks)))
-		}
-		h.warn(w)
+		h.warn(warning{Key: "backup-failed", Site: name, Names: []string{p.Name}, Kind: kind, Title: inReport("Backups: " + placeNames[p.Name] + ": the last one of " + name + " did not succeed"), Text: texts.Verbatim(sentenceEnd(p.Site.Error))})
 	}
 }
 
@@ -776,7 +780,7 @@ const seeAdministrator = "The administrator of the server sees more about it in 
 // instead. It can name files of nginx that belong to another site, where the backups go, or commands of root.
 var withheld = map[string]string{
 	"site-attention": seeAdministrator, "site-unfinished": seeAdministrator, "site-unknown": seeAdministrator, "service-old-program": seeAdministrator,
-	"backup-failed": seeAdministrator, "backup-lacks": seeAdministrator, "cron-stopped": seeAdministrator,
+	"backup-failed": seeAdministrator, "cron-stopped": seeAdministrator,
 	"redis-down": "What the site keeps in it is missing, and its pages may show errors. " + seeAdministrator,
 	"redis-full": "Pages of the site that put a job into its queue or use a session show an error. " + seeAdministrator,
 }

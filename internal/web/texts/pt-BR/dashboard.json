@@ -9,11 +9,6 @@
 
   "firewall_differs": "O firewall não está como no painel",
   "firewall_differs_text": "A última alteração das regras falhou ou foi interrompida, ou o servidor não tem todas as suas portas.",
-  "backups_odd": "Algo nos backups não está como de costume",
-  "place_odd": "{place}: {words}.",
-  "site_odd": "{site}: {places}.",
-  "place_of_site": "{words} ({place})",
-  "more_sites_odd": {"one": "A página Backups menciona {n} outro site.", "many": "A página Backups menciona {n} de outros sites.", "other": "A página Backups menciona {n} outros sites."},
   "ports_closed": {
     "one": "{n} porta de que este servidor precisa está fechada",
     "many": "{n} de portas de que este servidor precisa estão fechadas",
