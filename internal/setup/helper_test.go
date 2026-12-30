@@ -793,6 +793,12 @@ func (h *host) touchSSH(at time.Time) {
 	}
 }
 
+// ownPorts are those of the programs that listen in the end.
+var ownPorts = []struct {
+	port    int
+	program string
+}{{80, "nginx"}, {443, "nginx"}, {3306, "mariadbd"}}
+
 func (h *host) active(unit string) string { return cmp.Or(h.units[unit], "active") }
 
 // serve makes a service run and listen.

@@ -10,7 +10,7 @@
     "links": "#a-lost-device #a-lost-key #a-passkey-that-you-do-not-know #a-password-in-front-of-the-panel #addresses-that-are-not-asked-for-it #another-domain-or-e-mail-address #letting-only-some-addresses-in #passkeys #what-php-reports #where-the-panel-answers backups.md deployment.md#why-the-reload-comes-last notifications.md own-settings.md programs.md recovery.md#after-a-recovery security.md#what-remains status.md"
   },
   "backups.md": {
-    "english": "fde8e0e2eb40b4185945a4dc56be9f88cdf2cbff",
+    "english": "34c89d78b75f0fdbaabf7cbd019abbdc04df4363",
     "anchors": "backups what-is-in-a-backup what-is-not-in-a-backup where-backups-are-and-for-how-long what-the-page-backups-says when-a-backup-fails keeping-backups-for-longer when-all-backups-of-a-site-go if-you-want-no-backups a-remote-place-on-s3 a-remote-place-over-sftp changing-or-giving-up-the-remote-place if-somebody-takes-the-server-over a-copy-of-the-server restoring-a-site a-site-that-was-deleted removing-backups-by-hand when-something-goes-wrong the-disk-is-full",
     "links": "#removing-backups-by-hand #the-disk-is-full #when-a-backup-fails notifications.md programs.md programs.md#pausing-a-program-from-the-site recovery.md recovery.md#reading-a-backup-without-the-panel redis.md#backups-and-restores server.md#the-rules-for-the-network sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
@@ -40,9 +40,9 @@
     "links": "#a-code-when-something-opens access.md#lost-access databases.md#using-a-database-program-on-your-computer sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
   "installation.md": {
-    "english": "5862846713b75235ff0d1cb8c08114ec0106b413",
+    "english": "8481c1957304c8c630110cb6d8f1402393ca62ed",
     "anchors": "installation what-you-need installing what-to-save-at-the-end creating-your-account two-steps-that-make-the-server-safe installing-from-a-script checking-what-you-install where-a-package-comes-from running-the-setup-again",
-    "links": "access.md access.md#a-password-in-front-of-the-panel access.md#letting-only-some-addresses-in access.md#the-keys-of-the-administrator backups.md#a-remote-place-on-s3 backups.md#a-remote-place-over-sftp notifications.md"
+    "links": "access.md#letting-only-some-addresses-in access.md#the-keys-of-the-administrator backups.md#a-remote-place-on-s3 backups.md#a-remote-place-over-sftp backups.md#if-you-want-no-backups notifications.md"
   },
   "laravel.md": {
     "english": "f1f63d73f41fb1cd8ebe0b72912e1e36160e77f3",

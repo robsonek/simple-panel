@@ -649,6 +649,20 @@ func TestLockLastsAsLongAsTheProcess(t *testing.T) {
 	}
 }
 
+// The first setup turns the backups on. Whoever turns them off afterwards has said so, and they stay off.
+func TestOnlyBackupsStayOff(t *testing.T) {
+	const timer = "simple-panel-backup.timer"
+	h := newHost(t)
+	h.enabled[timer] = "disabled"
+	if h.mustSetup(answers()); h.enabled[timer] != "" {
+		t.Error("the first setup leaves them off")
+	}
+	h.enabled[timer], h.enabled["cron.service"] = "disabled", "disabled"
+	if h.mustSetup(answers()); h.enabled[timer] != "disabled" || h.enabled["cron.service"] != "" || strings.Contains(h.out.String(), timer) {
+		t.Errorf("a later one: %v\n%s", h.enabled, h.out)
+	}
+}
+
 // The setup is also the way to check and repair a server that works. No step may rely on
 // its files being right: the services can have stopped, and others can have changed what
 // the files do.
@@ -676,20 +690,7 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 			}
 		}
 	}
-	left := func(unit string, parts ...string) func(*testing.T, *host, error) {
-		return func(t *testing.T, h *host, err error) {
-			if err != nil || h.enabled[unit] == "" || !strings.Contains(h.out.String(), except) {
-				t.Errorf("error %v, state %q\n%s", err, h.enabled[unit], h.out)
-			}
-			for _, part := range parts {
-				if !strings.Contains(h.out.String(), part) {
-					t.Errorf("no %q in\n%s", part, h.out)
-				}
-			}
-		}
-	}
-	// kept is for what the owner has changed: it stays, the other steps still come, and the
-	// end names it.
+	// kept is for a rule of the firewall that the owner has made: it stays, the other steps still come, and the end names it.
 	kept := func(ok func(h *host) bool, parts ...string) func(*testing.T, *host, error) {
 		return func(t *testing.T, h *host, err error) {
 			if err != nil || !ok(h) || !strings.Contains(h.out.String(), except) {
@@ -712,11 +713,11 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		check  func(t *testing.T, h *host, err error)
 	}{
 		// Repositories and packages.
-		"a repository is gone":   {func(h *host) { h.lostRepos = []string{"mariadb"} }, named("apt does not use the repository of mariadb")},
-		"a tool was removed":     {func(h *host) { h.packages["restic"] = "config-files" }, repaired(func(h *host) bool { return h.packages["restic"] == "installed" })},
-		"a tool is half there":   {func(h *host) { h.packages["certbot"] = "half-configured" }, repaired(func(h *host) bool { return h.packages["certbot"] == "installed" })},
-		"cron does not run":      {func(h *host) { h.stop("cron.service") }, runs("cron.service")},
-		"cron is off on purpose": {off("cron.service", "disabled"), left("cron.service", "no cron job runs", "systemctl enable --now cron.service")},
+		"a repository is gone": {func(h *host) { h.lostRepos = []string{"mariadb"} }, named("apt does not use the repository of mariadb")},
+		"a tool was removed":   {func(h *host) { h.packages["restic"] = "config-files" }, repaired(func(h *host) bool { return h.packages["restic"] == "installed" })},
+		"a tool is half there": {func(h *host) { h.packages["certbot"] = "half-configured" }, repaired(func(h *host) bool { return h.packages["certbot"] == "installed" })},
+		"cron does not run":    {func(h *host) { h.stop("cron.service") }, runs("cron.service")},
+		"cron is turned off":   {off("cron.service", "disabled"), runs("cron.service")},
 
 		// The firewall.
 		"the firewall is off":        {func(h *host) { h.filtering = false }, repaired(func(h *host) bool { return h.filtering })},
@@ -729,7 +730,6 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		}, kept(func(h *host) bool {
 			return h.rules[0] == "ufw deny 80/tcp\n" && h.active("simple-panel.service") == "active"
 		}, `the firewall rule "ufw deny 80/tcp" closes port 80/tcp`)},
-		"the server has less memory": {func(h *host) { h.write("/proc/meminfo", "MemTotal: 1015000 kB\n") }, kept(func(*host) bool { return true }, "2 GB of memory")},
 		"a rule is missing": {func(h *host) {
 			h.rules = slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, " 443/tcp") })
 		}, repaired(func(h *host) bool {
@@ -737,7 +737,7 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		})},
 		"a rule is only in the file": {func(h *host) { h.unloaded = map[string]bool{"ufw allow 443/tcp": true} }, repaired(func(h *host) bool { return len(h.unloaded) == 0 })},
 		"the kernel refuses a rule":  {func(h *host) { h.unloaded, h.deadRules = map[string]bool{"ufw allow 443/tcp": true}, true }, named("port 443/tcp is open in the files of the firewall and closed in the kernel for IPv4")},
-		"ufw.service is disabled":    {func(h *host) { h.enabled["ufw.service"] = "disabled" }, left("ufw.service", "every port is open after the next start")},
+		"ufw.service is disabled":    {func(h *host) { h.enabled["ufw.service"] = "disabled" }, runs("ufw.service")},
 
 		// The administrator.
 		"the file for sudo is gone": {func(h *host) { h.remove(sudoersPath) }, repaired(func(h *host) bool { return strings.Contains(h.read(sudoersPath), "SSH_USER_AUTH") })},
@@ -751,7 +751,9 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		"his account is gone": {func(h *host) {
 			h.write("/etc/passwd", strings.Replace(h.read("/etc/passwd"), "admin:x:1001", "other:x:1001", 1))
 			h.stop("simple-panel.service")
-		}, kept(func(h *host) bool { return h.active("simple-panel.service") == "active" }, "the administrator admin does not exist any more")},
+		}, repaired(func(h *host) bool {
+			return h.active("simple-panel.service") == "active" && strings.Contains(h.out.String(), "the administrator admin does not exist any more")
+		})},
 
 		// SSH.
 		"sshd has older files": {func(h *host) { h.sshRead = time.Now().Add(-time.Hour) }, repaired(func(h *host) bool { return h.sshRead.IsZero() })},
@@ -760,26 +762,25 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 			tomorrow := time.Now().Add(24 * time.Hour)
 			h.touchSSH(tomorrow)
 		}, repaired(func(h *host) bool { return !h.sshRead.IsZero() })},
-		"no ExposeAuthInfo":       {func(h *host) { h.write("/etc/ssh/sshd_config.d/00-a.conf", "ExposeAuthInfo no\n") }, kept(func(*host) bool { return true }, "turns ExposeAuthInfo off")},
-		"ssh.service is disabled": {func(h *host) { h.enabled[sshService] = "disabled" }, left(sshService, "nobody can log in over SSH after the next start")},
+		"no ExposeAuthInfo":       {func(h *host) { h.write("/etc/ssh/sshd_config.d/00-a.conf", "ExposeAuthInfo no\n") }, named("sshd does not use ExposeAuthInfo")},
+		"ssh.service is disabled": {func(h *host) { h.enabled[sshService] = "disabled" }, runs(sshService)},
 
 		// Updates.
 		"a timer does not run":       {func(h *host) { h.stop("apt-daily-upgrade.timer") }, runs("apt-daily-upgrade.timer")},
-		"a timer is off on purpose":  {off("apt-daily.timer", "masked"), left("apt-daily.timer", "does not look for security updates", "systemctl unmask apt-daily.timer && systemctl enable --now apt-daily.timer")},
-		"another file stops updates": {func(h *host) { h.upgrades = "0" }, kept(func(*host) bool { return true }, "there are no automatic security updates", "APT::Periodic::Unattended-Upgrade")},
+		"a timer is turned off":      {off("apt-daily.timer", "masked"), runs("apt-daily.timer")},
+		"another file stops updates": {func(h *host) { h.upgrades = "0" }, named("there are no automatic security updates", "APT::Periodic::Unattended-Upgrade")},
 		"updates every second day":   {func(h *host) { h.upgrades = "2" }, repaired(func(*host) bool { return true })},
 		"updates always":             {func(h *host) { h.upgrades = "always" }, repaired(func(*host) bool { return true })},
 		"security updates are left out": {func(h *host) { h.noDebian = true },
-			kept(func(*host) bool { return true }, "the security updates of Debian are not installed by themselves", "Origins-Pattern")},
+			named("the security updates of Debian are not installed by themselves", "Origins-Pattern")},
 		"updates wait for somebody": {func(h *host) { h.write(apt.ManualPath, string(apt.RenderManual([]string{"nginx"}))) },
-			kept(func(h *host) bool {
+			repaired(func(h *host) bool {
 				return !strings.Contains(h.read(apt.AutomaticConf), "origin=nginx") && strings.Contains(h.read(apt.AutomaticConf), "origin=MariaDB")
-			},
-				"automatic updates from the repositories of nginx are turned off, so security updates wait as well, until somebody installs them", "on the page Server")},
+			})},
 		"another file has updates installed nevertheless": {func(h *host) {
 			h.write(apt.ManualPath, string(apt.RenderManual([]string{"nginx"})))
 			h.write("/etc/apt/apt.conf.d/99mine", "Unattended-Upgrade::Origins-Pattern {\n\"origin=nginx\";\n};\n")
-		}, kept(func(h *host) bool { return h.read("/etc/apt/apt.conf.d/99mine") != "" }, "automatic updates from the repositories of nginx are turned off in the panel, but go on", "origin=nginx")},
+		}, named("automatic updates from the repositories of nginx are turned off in the panel, but go on", "origin=nginx")},
 
 		"a site has Redis": {func(h *host) { h.write(apt.RedisSource, "x\n") }, repaired(func(h *host) bool {
 			asked := slices.ContainsFunc(h.Calls(), func(c sysruntest.Call) bool {
@@ -804,14 +805,17 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		"PHP of the package is allowed": {func(h *host) { h.enabled["php8.5-fpm.service"] = "enabled"; delete(h.units, "php8.5-fpm.service") }, repaired(func(h *host) bool { return h.enabled["php8.5-fpm.service"] == "masked" })},
 		"PHP is half there":             {func(h *host) { h.packages["php8.5-gd"] = "unpacked" }, repaired(func(h *host) bool { return h.packages["php8.5-gd"] == "installed" })},
 		"MariaDB does not run":          {func(h *host) { h.stop("mariadb.service") }, runs("mariadb.service")},
-		"MariaDB is off on purpose":     {off("mariadb.service", "masked"), left("mariadb.service", "sites have no database")},
+		"MariaDB is turned off":         {off("mariadb.service", "masked"), runs("mariadb.service")},
 		"MariaDB listens everywhere": {func(h *host) {
 			h.listen("00000000:0CEA", "mariadbd", 900)
 			h.stop("simple-panel.service")
 			h.stop("fail2ban.service")
-		}, kept(func(h *host) bool {
-			return h.active("simple-panel.service") == "active" && h.active("fail2ban.service") == "active"
-		}, "MariaDB listens at more than 127.0.0.1")},
+		}, func(t *testing.T, h *host, err error) {
+			named("MariaDB listens at more than 127.0.0.1")(t, h, err)
+			if h.active("simple-panel.service") != "active" || h.active("fail2ban.service") != "active" {
+				t.Error("the steps after it did not come")
+			}
+		}},
 		"MariaDB does not start": {func(h *host) {
 			h.stop("mariadb.service")
 			h.fail["restart mariadb"] = "disk full"
@@ -824,10 +828,13 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		}},
 
 		// Backups.
-		"no backups by themselves":   {func(h *host) { h.stop("simple-panel-backup.timer") }, runs("simple-panel-backup.timer")},
-		"backups are off on purpose": {off("simple-panel-backup.timer", "disabled"), left("simple-panel-backup.timer", "no site is backed up by itself", "systemctl enable --now simple-panel-backup.timer")},
-		"the backups are gone": {func(h *host) { h.remove(backupConfig) }, kept(func(h *host) bool { return h.read(backupConfig) == "a repository" },
-			"there were no backups any more in /var/backups/simple-panel", "a disk that is not mounted")},
+		"no backups by themselves": {func(h *host) { h.stop("simple-panel-backup.timer") }, runs("simple-panel-backup.timer")},
+		"backups are turned off": {off("simple-panel-backup.timer", "disabled"), repaired(func(h *host) bool {
+			return h.enabled["simple-panel-backup.timer"] == "disabled" && h.active("simple-panel-backup.timer") != "active"
+		})},
+		"the backups are gone": {func(h *host) { h.remove(backupConfig) }, repaired(func(h *host) bool {
+			return h.read(backupConfig) == "a repository" && strings.Contains(h.out.String(), "Warning: there were no backups any more in /var/backups/simple-panel")
+		})},
 		"the backups are damaged": {func(h *host) { h.write(backupConfig, "x"); h.stop("simple-panel.service") }, func(t *testing.T, h *host, err error) {
 			named("the backups on this server cannot be used", "the config file is damaged")(t, h, err)
 			if h.active("simple-panel.service") != "active" {
@@ -837,8 +844,8 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 
 		// The notifications, which only some servers have.
 		"no mails": {func(h *host) { h.write(notify.SettingsPath, "{}"); h.stop(notify.Timer) }, runs(notify.Timer)},
-		"mails are off on purpose": {func(h *host) { h.write(notify.SettingsPath, "{}"); off(notify.Timer, "disabled")(h) },
-			left(notify.Timer, "no mail comes about problems", "systemctl enable --now "+notify.Timer)},
+		"mails are turned off": {func(h *host) { h.write(notify.SettingsPath, "{}"); off(notify.Timer, "disabled")(h) },
+			runs(notify.Timer)},
 		"nobody wants mails": {func(h *host) { h.stop(notify.Timer) }, func(t *testing.T, h *host, err error) {
 			if err != nil || h.active(notify.Timer) == "active" || strings.Contains(h.out.String(), notify.Timer) {
 				t.Errorf("%v\n%s", err, h.out)
@@ -852,13 +859,11 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 			h.noNetwork = "the rules for what sites reach in the network could not be brought up to date: no"
 			h.stop("simple-panel-network.service") // which is no news then
 		}, func(t *testing.T, h *host, err error) {
-			if err != nil || !strings.Contains(h.out.String(), except) || !strings.Contains(h.out.String(), "could not be brought up to date: no") || strings.Contains(h.out.String(), "simple-panel-network") {
-				t.Errorf("%v\n%s", err, h.out)
-			}
+			named("could not be brought up to date: no")(t, h, err)
 		}},
 		"the rules are not loaded":     {func(h *host) { h.stop("simple-panel-network.service") }, runs("simple-panel-network.service")},
 		"the guard has not run":        {func(h *host) { h.stop("simple-panel-guard.service") }, runs("simple-panel-guard.service")},
-		"the guard is off on purpose":  {off("simple-panel-guard.service", "masked"), left("simple-panel-guard.service", "sites run for a moment", "systemctl unmask simple-panel-guard.service && systemctl enable --now simple-panel-guard.service")},
+		"the guard is turned off":      {off("simple-panel-guard.service", "masked"), runs("simple-panel-guard.service")},
 		"the agent does not run":       {func(h *host) { h.stop("simple-panel-agent.service") }, runs("simple-panel-agent.service")},
 		"the agent is masked":          {off("simple-panel-agent.service", "masked"), runs("simple-panel-agent.service")},
 		"the panel fails all the time": {func(h *host) { h.broken = "simple-panel.service" }, named("the panel answers nginx with status 502 instead of 200")},
@@ -870,10 +875,10 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 			if err := os.Symlink(h.at("/etc/ssl/mine.pem"), h.at(panelCertificate)); err != nil {
 				h.t.Fatal(err)
 			}
-		}, kept(func(h *host) bool {
+		}, repaired(func(h *host) bool {
 			info, err := os.Lstat(h.at(panelCertificate))
 			return err == nil && !info.Mode().IsRegular()
-		}, "is not a file of the setup but a link")},
+		})},
 		"another kind of password": {func(h *host) {
 			h.withGate()
 			h.write(gatePasswords, "bob:$2y$05$x\n"+h.read(gatePasswords))
@@ -893,10 +898,10 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		}},
 
 		// fail2ban.
-		"fail2ban does not run":      {func(h *host) { h.stop("fail2ban.service") }, runs("fail2ban.service")},
-		"a jail is missing":          {func(h *host) { h.jails = []string{"sshd"} }, repaired(func(h *host) bool { return h.jails == nil })},
-		"a jail is off on purpose":   {func(h *host) { h.jailsOff = []string{"sshd"}; h.stop("fail2ban.service") }, kept(func(h *host) bool { return h.active("fail2ban.service") == "active" }, "the jail sshd of fail2ban is turned off", "jail.local")},
-		"fail2ban is off on purpose": {off("fail2ban.service", "disabled"), left("fail2ban.service", "nobody is blocked who guesses passwords", "systemctl enable --now fail2ban.service")},
+		"fail2ban does not run":  {func(h *host) { h.stop("fail2ban.service") }, runs("fail2ban.service")},
+		"a jail is missing":      {func(h *host) { h.jails = []string{"sshd"} }, repaired(func(h *host) bool { return h.jails == nil })},
+		"a jail is turned off":   {func(h *host) { h.jailsOff = []string{"sshd"}; h.stop("fail2ban.service") }, named("fail2ban runs without the jail sshd")},
+		"fail2ban is turned off": {off("fail2ban.service", "disabled"), runs("fail2ban.service")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -932,21 +937,6 @@ func TestSetupWaitsForAServiceThatIsBeingRestarted(t *testing.T) {
 	}
 }
 
-// apt can bring these back at any time, and then the rules of ufw are gone at the next
-// start or stop of the service.
-func TestAnotherFirewallStopsALaterSetup(t *testing.T) {
-	h := newHost(t)
-	h.mustSetup(answers())
-	h.units["nftables.service"], h.enabled["nftables.service"] = "active", "enabled"
-	before := h.snapshot()
-	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "systemctl disable --now nftables.service && ufw reload") {
-		t.Errorf("%v", err)
-	}
-	if !maps.Equal(before, h.snapshot()) {
-		t.Error("something was changed")
-	}
-}
-
 // ufw writes a rule to its files and then gives it to the kernel. A setup that is ended in
 // between must not make the next one believe that the port is open.
 func TestInterruptedRuleOfTheFirewall(t *testing.T) {
@@ -972,12 +962,12 @@ func TestInterruptedRuleOfTheFirewall(t *testing.T) {
 	h.before = nil
 	// It refuses, because sshd still listens at port 22 only, and says what to do.
 	err := h.setup(answers())
-	if err == nil || !strings.Contains(err.Error(), "All these ports are open in the firewall") || len(h.unloaded) > 0 {
+	if err == nil || !strings.Contains(err.Error(), "run: systemctl reload ssh") || len(h.unloaded) > 0 {
 		t.Errorf("%v, only in the files: %v", err, h.unloaded)
 	}
 	// Without the reload it would be a lie.
 	h.unloaded, h.deadRules = map[string]bool{text: true}, true
-	if err := h.setup(answers()); err == nil || strings.Contains(err.Error(), "All these ports are open") || !strings.Contains(err.Error(), "port 2222/tcp is open in the files of the firewall and closed in the kernel") {
+	if err := h.setup(answers()); err == nil || strings.Contains(err.Error(), "systemctl reload ssh") || !strings.Contains(err.Error(), "port 2222/tcp is open in the files of the firewall and closed in the kernel") {
 		t.Errorf("%v", err)
 	}
 }
@@ -1251,21 +1241,6 @@ func TestEveryChangeOfTheOwnerIsNamedOnce(t *testing.T) {
 	}
 }
 
-func TestRefusalOfALaterSetupTellsReasonsFromChanges(t *testing.T) {
-	h := newHost(t)
-	h.mustSetup(answers())
-	h.write("/proc/meminfo", "MemTotal: 1015000 kB\n")
-	h.units["nftables.service"] = "active"
-	err := h.setup(answers())
-	if err == nil {
-		t.Fatal("it goes on")
-	}
-	reasons, changes, _ := strings.Cut(err.Error(), "\nSomebody has also changed this, which the setup leaves as it is:\n")
-	if !strings.Contains(reasons, "nftables.service loads") || strings.Contains(reasons, "2 GB") || !strings.Contains(changes, "2 GB of memory") || strings.Contains(changes, "nftables") {
-		t.Errorf("%v", err)
-	}
-}
-
 // The last step makes a new one only if everything else is right.
 func TestMissingPasswordIsNamedBesidesOtherProblems(t *testing.T) {
 	h := newHost(t)
@@ -1280,78 +1255,7 @@ func TestMissingPasswordIsNamedBesidesOtherProblems(t *testing.T) {
 	}
 }
 
-// Only what these change about SSH is left alone then. The rest of the server is still
-// checked and repaired.
-func TestLaterSetupLeavesAnSSHServerAloneThatItDoesNotKnow(t *testing.T) {
-	const except = "\nThe server is ready, except for:\n"
-	for name, tt := range map[string]struct {
-		change func(h *host)
-		says   []string
-	}{
-		"options": {func(h *host) { h.write("/etc/default/ssh", "SSHD_OPTS=\"-p 2200\"\n") }, []string{"starts sshd with the options"}},
-		"a second sshd": {func(h *host) {
-			h.sshdListens(812, 0, "/usr/sbin/sshd", 2300)
-		}, []string{"another SSH server (PID 812", "port 2300 is not open in the firewall", "Do not reload"}},
-		"a socket": {func(h *host) {
-			h.units["ssh.socket"], h.enabled[sshService] = "active", "disabled"
-			h.sshdListens(650, 0, "/usr/sbin/sshd")
-		}, []string{"systemd listens for SSH (ssh.socket)"}},
-		"no Include": {func(h *host) {
-			h.write("/etc/ssh/sshd_config", "KbdInteractiveAuthentication no\nPasswordAuthentication yes\n")
-		}, []string{"does not read the files in /etc/ssh/sshd_config.d"}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			start := func() *host {
-				h := ready(t)
-				h.accounts = []string{"admin"}
-				tt.change(h)
-				h.remove(sshDropIn)                                                           // a change that the setup would take back
-				h.rules = append(h.rules, "ufw allow 2022/tcp comment 'simple-panel: SSH'\n") // and a rule that it would delete
-				h.stop("simple-panel.service")
-				return h
-			}
-			untouched := func(h *host, calls int) bool {
-				return h.optional(sshDropIn) == "" && !slices.ContainsFunc(h.lines()[calls:], func(l string) bool {
-					return strings.HasSuffix(l, " ssh.service") && !strings.Contains(l, " show ") || strings.HasPrefix(l, ufw) && strings.Contains(l, "SSH")
-				})
-			}
-			h := start()
-			rules, calls := slices.Clone(h.rules), len(h.Calls())
-			err := h.setup(answers())
-			_, changes, _ := strings.Cut(h.out.String(), except)
-			for _, want := range tt.says {
-				if err != nil || !strings.Contains(changes, want) {
-					t.Errorf("%s: %v, no %q in\n%s", name, err, want, h.out)
-				}
-			}
-			if !untouched(h, calls) || !slices.Equal(rules, h.rules) || h.active("simple-panel.service") != "active" {
-				t.Errorf("%s: SSH was changed, or the other steps did not come: %q", name, h.lines()[calls:])
-			}
-
-			// Nobody knows which ports the firewall would close.
-			for _, off := range []bool{true, false} {
-				h = start()
-				h.filtering, h.allows = !off, !off
-				h.write("/etc/ufw/ufw.conf", map[bool]string{true: "ENABLED=no\n", false: "ENABLED=yes\n"}[off])
-				calls = len(h.Calls())
-				if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), tt.says[0]) || h.filtering == off || h.allows == off || !untouched(h, calls) {
-					t.Errorf("%s, the firewall is off %v: %v, on %v, lets everybody in %v", name, off, err, h.filtering, h.allows)
-				}
-				if h.active("simple-panel.service") != "active" {
-					t.Errorf("%s: the other steps did not come", name)
-				}
-			}
-
-			// What cannot be right is still an error.
-			h = start()
-			h.fail["sshd -T"] = "Bad configuration option"
-			if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "the configuration of the SSH server does not work") {
-				t.Errorf("%s: %v", name, err)
-			}
-		})
-	}
-
+func TestLaterSetupNoticesThatSSHIsOpenAgain(t *testing.T) {
 	// Without the Include, what the command has turned off is on again.
 	h := ready(t)
 	if err := h.ConfirmSSH(t.Context(), session()); err != nil {
@@ -1361,33 +1265,6 @@ func TestLaterSetupLeavesAnSSHServerAloneThatItDoesNotKnow(t *testing.T) {
 	h.write("/etc/ssh/sshd_config.d/00-a.conf", "PasswordAuthentication yes\n") // the imitation reads this without it
 	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), `although "simple-panel ssh confirm" has turned that off`) {
 		t.Errorf("%v", err)
-	}
-}
-
-// The packages that provide a cron daemon exclude each other, and the pages of the panel
-// look at the service of the package cron.
-func TestAnotherCronDaemon(t *testing.T) {
-	t.Parallel()
-	for _, name := range []string{"cronie", "systemd-cron", "bcron"} {
-		want := "the package " + name + " is installed instead"
-		h := newHost(t)
-		h.packages[name] = "installed"
-		before := h.snapshot()
-		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "apt-get install cron") || !maps.Equal(before, h.snapshot()) {
-			t.Errorf("%s, first setup: %v", name, err)
-		}
-		h = newHost(t)
-		h.mustSetup(answers())
-		h.accounts = []string{"admin"}
-		h.packages["cron"], h.packages[name] = "config-files", "installed"
-		h.stop("cron.service")
-		calls := len(h.Calls())
-		if err := h.setup(answers()); err != nil || !strings.Contains(h.out.String(), "except for:") || !strings.Contains(h.out.String(), want) || h.packages["cron"] == "installed" {
-			t.Errorf("%s, later setup: %v\n%s", name, err, h.out)
-		}
-		if slices.ContainsFunc(h.lines()[calls:], func(l string) bool { return strings.Contains(l, "restart cron") || strings.Contains(l, "enable cron") }) {
-			t.Errorf("%s: %q", name, h.lines()[calls:])
-		}
 	}
 }
 

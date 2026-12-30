@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -93,25 +94,19 @@ var toolPackages = []string{"ufw", "fail2ban", "nftables", "python3-pyinotify", 
 	"libbpf1"} // systemd needs it for SocketBindDeny, and ignores that without it
 
 func (s *Setup) tools(ctx context.Context) error {
-	names, cron, err := s.toolNames(ctx)
-	if err != nil {
-		return err
-	}
 	run, err := s.forPackages(ctx, s.run)
 	if err != nil {
 		return err
 	}
-	if err := s.minimal(ctx, run, s.note, names...); err != nil {
+	if err := s.minimal(ctx, run, s.note, toolPackages...); err != nil {
 		return err
 	}
-	if cron {
-		if _, err := s.keep(ctx, cronUnit); err != nil {
-			return err
-		}
+	if err := s.keep(ctx, cronUnit); err != nil {
+		return err
 	}
 	// Some are here because the package of the panel needs them. Sites do too, for
 	// SSH and for their logs, so they must stay when that is removed.
-	auto, err := s.command(ctx, aptMark, append([]string{"showauto"}, names...)...)
+	auto, err := s.command(ctx, aptMark, append([]string{"showauto"}, toolPackages...)...)
 	if err != nil || strings.TrimSpace(auto) == "" {
 		return err
 	}
@@ -119,22 +114,12 @@ func (s *Setup) tools(ctx context.Context) error {
 	return err
 }
 
-// toolNames returns toolPackages, without cron if somebody has replaced it after the setup.
-// Check names that.
-func (s *Setup) toolNames(ctx context.Context) (names []string, cron bool, err error) {
-	other, err := s.anotherCron(ctx)
-	if err != nil || other == "" || !s.finished() {
-		return toolPackages, true, err
-	}
-	return slices.DeleteFunc(slices.Clone(toolPackages), func(name string) bool { return name == "cron" }), false, nil
-}
-
 func (s *Setup) nginx(ctx context.Context) error {
 	if err := s.packages(ctx, "nginx"); err != nil {
 		return err
 	}
 	// nginxBase starts it, with the right configuration.
-	if _, err := s.wanted(ctx, nginxUnit); err != nil {
+	if err := s.wanted(ctx, nginxUnit); err != nil {
 		return err
 	}
 	return s.exclusively(ctx, s.run, func() error {
@@ -144,10 +129,9 @@ func (s *Setup) nginx(ctx context.Context) error {
 		if err := s.nginxBase(ctx, s.run, s.note); err != nil {
 			return err
 		}
-		// A kernel that does not take these rules is no reason to stop: no site is worse off than before there were any.
 		problem, err := s.network(ctx, s.run)
-		if problem != "" {
-			s.named[networkRules] = problem
+		if err == nil && problem != "" { // for example in a container, whose kernel does not take these rules
+			err = errors.New(problem)
 		}
 		return err
 	})
@@ -228,16 +212,13 @@ func (s *Setup) mariadb(ctx context.Context) error {
 	if err := s.packages(ctx, "mariadb-server"); err != nil {
 		return err
 	}
-	on, err := s.keep(ctx, mariadbUnit)
-	if err != nil {
+	if err := s.keep(ctx, mariadbUnit); err != nil {
 		return err
 	}
 	if due {
 		if _, err := s.command(ctx, systemctl, "daemon-reload"); err != nil {
 			return err
 		}
-	}
-	if on && due {
 		if err := s.spareMariaDB(ctx, s.run, func() error {
 			if err := agent.TestMariaDB(ctx, s.run); err != nil {
 				return fmt.Errorf("MariaDB was not restarted and goes on as before, because it would not start again: %w", err)
@@ -247,10 +228,8 @@ func (s *Setup) mariadb(ctx context.Context) error {
 			return err
 		}
 	}
-	if on {
-		if err := s.askMariaDB(ctx); err != nil {
-			return err
-		}
+	if err := s.askMariaDB(ctx); err != nil {
+		return err
 	}
 	return s.done("mariadb")
 }
@@ -290,11 +269,20 @@ func (s *Setup) backups(ctx context.Context) error {
 		s.note(local.Elsewhere)
 	}
 	if local.Lost && s.finished() {
-		s.named["backups lost"] = "there were no backups any more in /var/backups/simple-panel, so the setup has made a new, empty place for them there, with the same recovery key. " +
-			"If the earlier ones are on a disk that is not mounted, mount it and run the setup again. Remote backups are not affected"
+		s.note("Warning: there were no backups any more in /var/backups/simple-panel, so the setup has made a new, empty place for them there, with the same recovery key. " +
+			"If the earlier ones are on a disk that is not mounted, mount it and run the setup again. Remote backups are not affected")
 	}
-	_, err = s.keep(ctx, backupTimer)
-	return err
+	if off, err := s.withoutBackups(ctx); off || err != nil {
+		return err
+	}
+	return s.keep(ctx, backupTimer)
+}
+
+// withoutBackups reports whether somebody has turned the backups off, as docs/backups.md says. This is the one thing that a
+// later run does not turn on again. The dashboard warns of it.
+func (s *Setup) withoutBackups(ctx context.Context) (bool, error) {
+	state, err := s.unitState(ctx, backupTimer.unit)
+	return s.finished() && state.disabled(), err
 }
 
 // keyID tells one recovery key from another. Nobody can find the key from it: that has 200

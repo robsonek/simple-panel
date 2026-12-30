@@ -128,7 +128,7 @@ Keep them if there is room, also beside a copy of the whole machine that your pr
 sudo systemctl disable --now simple-panel-backup.timer
 ```
 
-Later runs of the setup leave that as it is, and `sudo systemctl enable --now simple-panel-backup.timer` turns them on again. Backups that are there already stay until you [remove them](#removing-backups-by-hand). The dashboard then warns that no backup is planned, and some days later that the last one is old. Choose **Hide** beside each of these warnings, and no mail reminds you of it. The same helps if backups on this server are enough for you, and the dashboard misses those in a remote place. The panel itself cannot turn backups off, on purpose: whoever gets into it must not be able to do that.
+Later runs of the setup leave that as it is, as the only thing that they do not turn on again, and `sudo systemctl enable --now simple-panel-backup.timer` turns them on again. Backups that are there already stay until you [remove them](#removing-backups-by-hand). The dashboard then warns that no backup is planned, and some days later that the last one is old. Choose **Hide** beside each of these warnings, and no mail reminds you of it. The same helps if backups on this server are enough for you, and the dashboard misses those in a remote place. The panel itself cannot turn backups off, on purpose: whoever gets into it must not be able to do that.
 
 ## A remote place on S3
 

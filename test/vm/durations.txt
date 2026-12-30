@@ -132,7 +132,6 @@ TestSetupFromScratch 277
 TestSetupInterrupted 262
 TestSetupLooksAtSSHFirst 52
 TestSetupMails 495
-TestSetupRefusesAnotherFirewall 58
 TestSetupRepairsAFinishedServer 704
 TestSetupSiteSSH 252
 TestSetupTLSDomain 229

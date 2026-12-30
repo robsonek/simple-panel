@@ -64,7 +64,7 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.wanted(ctx, ufwUnit); err != nil {
+	if err := s.wanted(ctx, ufwUnit); err != nil {
 		return err
 	}
 	closes := strings.Contains(state, "\nDefault: deny (incoming)") || strings.Contains(state, "\nDefault: reject (incoming)")
@@ -353,24 +353,6 @@ func (s *Setup) checkSSHOpen(ctx context.Context) error {
 	return byRule
 }
 
-// sshAdvice is what a refusal can tell the owner to do: the advice, if every port
-// of SSH is open, and otherwise not to touch SSH yet. Whoever follows the advice
-// must be able to log in afterwards.
-func (s *Setup) sshAdvice(ctx context.Context, advice string) (string, error) {
-	if err := s.checkSSHOpen(ctx); err != nil {
-		return fmt.Sprintf("Do not reload or stop any SSH server and do not restart this machine yet, or you may lock yourself out: %v. Then run this command again", err), nil
-	}
-	on, err := s.firewallOn(ctx)
-	if !on || err != nil {
-		return advice, err
-	}
-	limits, err := s.sshLimits(ctx)
-	if limits != "" {
-		return limits + ". Make sure that you are one of them. " + advice, err
-	}
-	return "All these ports are open in the firewall. " + advice, err
-}
-
 // closeOldSSH removes the rules that openSSH made for ports that sshd neither
 // listens on nor is configured for, and those that the agent has handed over: they
 // may be for some addresses only.
@@ -451,36 +433,6 @@ func (e errClosed) Error() string { return string(e) }
 func closedBy(state firewall.PortState, port string) errClosed {
 	return errClosed(fmt.Sprintf("the firewall rule %q closes port %s for %s, which this server needs; to remove it, run: ufw delete %s",
 		state.Closing, port, state.Kind, strings.TrimPrefix(state.Closing, "ufw ")))
-}
-
-// checkFirewall looks for such rules before anything is changed.
-func (s *Setup) checkFirewall(ctx context.Context) ([]string, error) {
-	if ok, err := s.exists(ufw); err != nil || !ok {
-		return nil, err
-	}
-	present, err := s.rules(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var reasons []string
-	look := func(purpose, port string) {
-		if state := present.Port(port); state.Closing != "" && !present.Has(purpose == sshPurpose, port) {
-			reasons = append(reasons, closedBy(state, port).Error())
-		}
-	}
-	// checkSSH reports what is wrong with sshd itself.
-	ports, _ := s.runningSSH()
-	if conf, err := sshd.Effective(ctx, s.run); err == nil {
-		ports = append(ports, conf.Ports()...)
-	}
-	slices.Sort(ports)
-	for _, port := range slices.Compact(ports) {
-		look(sshPurpose, fmt.Sprintf("%d/tcp", port))
-	}
-	for _, port := range []string{"80/tcp", "443/tcp", "443/udp"} {
-		look("", port)
-	}
-	return reasons, nil
 }
 
 // open adds those rules that are missing. A port that a rule of the owner closes stays as

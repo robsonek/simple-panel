@@ -14,17 +14,13 @@ type service struct {
 	unit    string
 	without string // what is missing without it, for "..., so ..."
 
-	// needed: the panel cannot work without it. Any other one that somebody has disabled
-	// or masked after the setup stays as it is, and the setup names it.
-	needed bool
-
 	// once: it only does something at the start of the system, or whether it runs is
 	// looked at in another way.
 	once bool
 }
 
 var (
-	nginxUnit    = service{unit: "nginx.service", without: "nobody can reach the panel or a site", needed: true}
+	nginxUnit    = service{unit: "nginx.service", without: "nobody can reach the panel or a site"}
 	mariadbUnit  = service{unit: "mariadb.service", without: "sites have no database"}
 	fail2banUnit = service{unit: "fail2ban.service", without: "nobody is blocked who guesses passwords"}
 	cronUnit     = service{unit: "cron.service", without: "no cron job runs"}
@@ -48,10 +44,10 @@ var (
 	// start.
 	panelUnits = []service{
 		{unit: "simple-panel-guard.service", without: "sites run for a moment after each start of the server without all that the kernel keeps them from"},
-		{unit: "simple-panel-agent.socket", without: "the panel cannot change anything", needed: true},
-		{unit: "simple-panel.socket", without: "the panel does not answer", needed: true},
-		{unit: "simple-panel-agent.service", without: "the panel cannot change anything", needed: true},
-		{unit: "simple-panel.service", without: "the panel does not answer", needed: true},
+		{unit: "simple-panel-agent.socket", without: "the panel cannot change anything"},
+		{unit: "simple-panel.socket", without: "the panel does not answer"},
+		{unit: "simple-panel-agent.service", without: "the panel cannot change anything"},
+		{unit: "simple-panel.service", without: "the panel does not answer"},
 	}
 )
 
@@ -86,54 +82,35 @@ func (s *Setup) unitState(ctx context.Context, unit string) (unitState, error) {
 	return unitState{values["LoadState"], values["ActiveState"], values["SubState"], values["UnitFileState"], values["NRestarts"]}, nil
 }
 
-// wanted makes a unit start with the system. on is false if somebody has turned it off
-// after the setup and the panel can do without. Then it stays like that, and the end of
-// the setup names it.
-func (s *Setup) wanted(ctx context.Context, u service) (on bool, err error) {
+// wanted makes a unit start with the system, also if somebody has turned it off.
+func (s *Setup) wanted(ctx context.Context, u service) error {
 	state, err := s.unitState(ctx, u.unit)
 	if err != nil || !state.disabled() {
-		return err == nil, err
-	}
-	if s.leaveOff(u, state) {
-		return false, nil
+		return err
 	}
 	if s.finished() {
 		s.note(fmt.Sprintf("Turning %s on again: without it %s", u.unit, u.without))
 	}
 	if state.masked() {
 		if _, err := s.command(ctx, systemctl, "unmask", u.unit); err != nil {
-			return false, err
+			return err
 		}
 	}
 	_, err = s.command(ctx, systemctl, "enable", u.unit)
-	return err == nil, err
-}
-
-// leaveOff reports whether somebody has turned a unit off after the setup, which the panel
-// can do without, and notes that for the end of the setup.
-func (s *Setup) leaveOff(u service, state unitState) bool {
-	if !state.disabled() || !s.finished() || u.needed {
-		return false
-	}
-	is, turnOn := "disabled", "systemctl enable --now "+u.unit
-	if state.masked() {
-		is, turnOn = "masked", "systemctl unmask "+u.unit+" && "+turnOn
-	}
-	s.named[u.unit] = fmt.Sprintf("%s is %s, so %s. To turn it on, run: %s", u.unit, is, u.without, turnOn)
-	return true
+	return err
 }
 
 // keep is wanted, and starts the unit if it does not run.
-func (s *Setup) keep(ctx context.Context, u service) (on bool, err error) {
-	if on, err = s.wanted(ctx, u); err != nil || !on {
-		return on, err
+func (s *Setup) keep(ctx context.Context, u service) error {
+	if err := s.wanted(ctx, u); err != nil {
+		return err
 	}
 	state, err := s.unitState(ctx, u.unit)
 	if err != nil || state.running() {
-		return err == nil, err
+		return err
 	}
 	s.note("Starting " + u.unit + ", which does not run")
-	return true, s.restart(ctx, u)
+	return s.restart(ctx, u)
 }
 
 // lostSystemd is what systemctl says if systemd starts itself again meanwhile. The daily

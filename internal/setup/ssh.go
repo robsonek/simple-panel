@@ -72,9 +72,6 @@ func (s *Setup) rootLine(present string, conf sshd.Config, confirmed bool) strin
 // stays as it is, until ConfirmSSH: what is turned off already, by whomever, is
 // never turned on again.
 func (s *Setup) sshSessions(ctx context.Context) error {
-	if len(s.sshAlone) > 0 {
-		return nil
-	}
 	present, err := os.ReadFile(s.at(sshDropIn))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -115,7 +112,7 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 		}
 		return err
 	}
-	if _, err := s.wanted(ctx, sshUnit); err != nil {
+	if err := s.wanted(ctx, sshUnit); err != nil {
 		return err
 	}
 	if string(present) == string(render("sshd.conf", keep)) && conf.ExposesAuthInfo {
@@ -133,10 +130,6 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 			return err
 		}
 		return s.done(sshPart)
-	}
-	if s.finished() && !conf.ExposesAuthInfo && string(present) == string(render("sshd.conf", keep)) {
-		s.named["ssh ExposeAuthInfo"] = "another file in /etc/ssh turns ExposeAuthInfo off, so \"simple-panel ssh confirm\" cannot tell how a session was opened"
-		return nil
 	}
 	again := ""
 	err = s.changeSSH(ctx, keep, admitted, func(now sshd.Config) error {
@@ -181,7 +174,7 @@ func (s *Setup) changeSSH(ctx context.Context, off closed, check func() error, e
 	if err != nil {
 		return err
 	}
-	if reason, err := s.checkSSHPorts(ctx, conf); err != nil {
+	if reason, err := s.sshMoves(ctx, conf); err != nil {
 		return err
 	} else if reason != "" {
 		return errors.New(reason)

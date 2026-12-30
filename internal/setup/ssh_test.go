@@ -528,7 +528,7 @@ func TestMovingSSHLocksNobodyOut(t *testing.T) {
 		h := ready(t)
 		h.write(move, "Port 2222\n")
 		err := command(h)
-		for _, want := range []string{"PID 650", "port 22,", "port 2222", "open in the firewall", "systemctl reload ssh"} {
+		for _, want := range []string{"port 22,", "port 2222", "systemctl reload ssh"} {
 			if err == nil || !strings.Contains(err.Error(), want) {
 				t.Errorf("%s: no %q in: %v", name, want, err)
 			}
@@ -552,114 +552,23 @@ func TestMovingSSHLocksNobodyOut(t *testing.T) {
 			t.Errorf("%s: confirm afterwards: %v", name, err)
 		}
 	}
-
-	// Another reason to refuse, and even a configuration that does not work.
-	h := ready(t)
-	h.packages["apache2"] = "installed"
-	h.write(move, "Port 2222\n")
-	if err := h.setup(answers()); err == nil || !slices.Contains(h.rules, rule("2222")) {
-		t.Errorf("Apache: %v, rules %v", err, h.rules)
-	}
-	h = ready(t)
-	h.sshdListens(650, 0, "/usr/sbin/sshd", 2200)
-	h.fail["/usr/sbin/sshd -T"] = "bad line"
-	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "bad line") || !slices.Contains(h.rules, rule("2200")) {
-		t.Errorf("broken configuration: %v, rules %v", err, h.rules)
-	}
-
-	// Not before the server is ours.
-	h = newHost(t)
-	h.filtering = true
-	h.write(ufw, "")
-	h.write(move, "Port 2222\n")
-	if err := h.setup(answers()); err == nil || len(h.rules) > 0 || strings.Contains(err.Error(), "open in the firewall") {
-		t.Errorf("a server that is not set up: %v, rules %v", err, h.rules)
-	}
 }
 
-// Whoever is told to reload sshd must be able to log in afterwards.
-func TestRefusalDoesNotPromiseAnOpenPort(t *testing.T) {
-	t.Parallel()
-	const move = "/etc/ssh/sshd_config.d/10-port.conf"
-	reload := []string{"run: systemctl reload ssh", "are open in the firewall", "systemctl enable --now ssh.service", "Stop it"}
+// What the setup does not understand about SSH ends it before it changes anything about it.
+func TestStrangeSSHIsLeftAlone(t *testing.T) {
 	for name, tt := range map[string]struct {
-		prepare func(*host)
-		want    []string
+		change func(h *host)
+		says   string
 	}{
-		"ufw fails": {func(h *host) {
-			h.write(move, "Port 2222\n")
-			h.fail[ufw+" allow 2222/tcp"] = "ERROR: could not write rules"
-		}, []string{"ERROR: could not write rules", "port 2222 is not open in the firewall", "Do not reload"}},
-		"ufw loses the rule": {func(h *host) {
-			h.write(move, "Port 2222\n")
-			h.lost = "2222/tcp"
-		}, []string{"port 2222 is not open in the firewall", "Do not reload"}},
-		"another reason": {func(h *host) {
-			h.write(move, "Port 2222\n")
-			h.sshdListens(650, 0, "/usr/sbin/sshd", 2222)
-			h.packages["apache2"] = "installed"
-			h.fail[ufw+" allow 2222/tcp"] = "ERROR: could not write rules"
-		}, []string{"apache2", "ERROR: could not write rules"}},
-		"no other reason": {func(h *host) {
-			h.write(move, "Port 2222\n")
-			h.sshdListens(650, 0, "/usr/sbin/sshd", 2222)
-			h.fail[ufw+" allow 2222/tcp"] = "ERROR: could not write rules"
-		}, []string{"ERROR: could not write rules"}},
+		"broken files":  {func(h *host) { h.fail["/usr/sbin/sshd -T"] = "line 1: Bad configuration option: Prot" }, "Bad configuration option: Prot"},
+		"another port":  {func(h *host) { h.sshdListens(650, 0, "/usr/sbin/sshd", 2200) }, "SSH listens on port 2200, and its files in /etc/ssh say port 22."},
+		"a second sshd": {func(h *host) { h.sshdListens(812, 0, "/usr/sbin/sshd", 2300) }, "SSH listens on port 22, 2300, and"},
 	} {
-		h := ready(t)
-		tt.prepare(h)
-		err := h.setup(answers())
-		if err == nil {
-			t.Errorf("%s: accepted", name)
-			continue
+		h := newHost(t)
+		tt.change(h)
+		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), tt.says) || h.optional(sshDropIn) != "" || h.loaded[sshService] != "" {
+			t.Errorf("%s: %v", name, err)
 		}
-		for _, want := range tt.want {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("%s: no %q in: %v", name, want, err)
-			}
-		}
-		for _, unwanted := range reload {
-			if strings.Contains(err.Error(), unwanted) {
-				t.Errorf("%s: says %q: %v", name, unwanted, err)
-			}
-		}
-	}
-
-	h := ready(t)
-	h.write(move, "Port 2222\n")
-	h.lost = "2222/tcp"
-	if err := h.ConfirmSSH(t.Context(), session()); err == nil || !strings.Contains(err.Error(), "Do not reload") || strings.Contains(err.Error(), "are open") {
-		t.Errorf("ssh confirm: %v", err)
-	}
-}
-
-func TestBrokenSSHConfigurationIsNotToBeReloaded(t *testing.T) {
-	h := ready(t)
-	h.fail["/usr/sbin/sshd -T"] = "line 1: Bad configuration option: Prot"
-	err := h.setup(answers())
-	if err == nil || strings.Count(err.Error(), "Prot") != 1 || !strings.Contains(err.Error(), "Correct it and run this command again before you reload sshd") {
-		t.Errorf("error %v", err)
-	}
-	h = newHost(t)
-	h.fail["/usr/sbin/sshd -T"] = "line 1: Bad configuration option: Prot"
-	if err := h.setup(answers()); err == nil || strings.Contains(err.Error(), "firewall") {
-		t.Errorf("before the first setup: %v", err)
-	}
-}
-
-func TestOnlySSHServerIsNotToBeStopped(t *testing.T) {
-	h := newHost(t)
-	h.mainPID = "0"
-	h.sshdListens(650, 0, "/usr/sbin/sshd")
-	h.sshdListens(812, 0, "/usr/sbin/sshd", 2200)
-	err := h.setup(answers())
-	for _, want := range []string{"ssh.service does not run", "PID 812", "port 2200", "systemctl enable --now ssh.service", "Only when you can log in at port 22"} {
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("no %q in: %v", want, err)
-		}
-	}
-	if strings.Contains(err.Error(), "Stop it") {
-		t.Errorf("leaves the server without SSH: %v", err)
 	}
 }
 
@@ -759,19 +668,6 @@ func TestARefusedChangeOfSSHKeepsTheNoteOfAnEarlierRun(t *testing.T) {
 	}
 	if err := h.load(); err != nil || !slices.Contains(h.record.Unfinished, sshPart) {
 		t.Errorf("%v, unfinished %q", err, h.record.Unfinished)
-	}
-}
-
-// "All these ports are open" is not true for somebody whom a rule leaves out.
-func TestTheAdviceTellsAboutLimitedPorts(t *testing.T) {
-	h := ready(t)
-	h.rules = []string{officeRule}
-	if err := h.load(); err != nil {
-		t.Fatal(err)
-	}
-	advice, err := h.sshAdvice(t.Context(), "Do this.")
-	if err != nil || strings.Contains(advice, "All these ports are open") || !strings.HasPrefix(advice, "Only some addresses can reach SSH at port 22") || !strings.HasSuffix(advice, "Do this.") {
-		t.Errorf("%v %q", err, advice)
 	}
 }
 

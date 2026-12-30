@@ -4,14 +4,9 @@ package vm
 
 import (
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/robsonek/simple-panel/internal/apt"
-	"github.com/robsonek/simple-panel/internal/sysrun"
-	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 // The server works, and then something in every part of it breaks. Running the setup again
@@ -140,7 +135,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := simplePanel("setup", "--non-interactive")
-	if err != nil || !strings.Contains(out, except) || !strings.Contains(out, "there were no backups any more in "+localRepo) || strings.Contains(out, strings.TrimSpace(key)) {
+	if err != nil || !strings.Contains(out, ready) || !strings.Contains(out, "Warning: there were no backups any more in "+localRepo) || strings.Contains(out, strings.TrimSpace(key)) {
 		t.Errorf("without the repository: %v\n%s", err, out)
 	}
 	if !exists(localRepo+"/config")() || output(t, "/usr/bin/cat", localKey) != key {
@@ -234,7 +229,8 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	}
 	again("without AllowUsers")
 
-	// What the owner has changed stays, and is named. The steps after it still come.
+	// What somebody has turned off comes on again, but for the backups. What the setup cannot change, because it is in a file of
+	// the owner, is an error, and the steps after it still come.
 	write := func(path, content string) {
 		t.Helper()
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
@@ -250,21 +246,19 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	ctl("stop", "fail2ban.service", serveSock, serveUnit)
 	began := time.Now()
 	out, err = simplePanel("setup", "--non-interactive")
-	if err != nil || !strings.Contains(out, except) {
-		t.Errorf("changes of the owner: %v\n%s", err, out)
+	if err == nil {
+		t.Errorf("changes of the owner:\n%s", out)
 	}
 	t.Logf("simple-panel setup after changes of the owner, in %v:\n%s", time.Since(began), out)
 	for _, want := range []string{
-		"MariaDB listens at more than 127.0.0.1", "the jail sshd of fail2ban is turned off", "APT::Periodic::Unattended-Upgrade off",
-		"systemctl enable --now cron.service",
-		"no site is backed up by itself", "systemctl enable --now " + backupTimer,
+		"MariaDB listens at more than 127.0.0.1", "fail2ban runs without the jail sshd", "APT::Periodic::Unattended-Upgrade off", "Turning cron.service on again",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the setup does not name %q", want)
 		}
 	}
-	if property(t, "cron.service", "ActiveState") == "active" || property(t, backupTimer, "ActiveState") == "active" {
-		t.Error("the setup has taken something back")
+	if property(t, "cron.service", "ActiveState") != "active" || property(t, backupTimer, "ActiveState") == "active" || strings.Contains(out, backupTimer) {
+		t.Errorf("cron is off, or the backups are on again or named:\n%s", out)
 	}
 	for _, unit := range []string{"fail2ban.service", serveSock, serveUnit} {
 		if property(t, unit, "ActiveState") != "active" {
@@ -277,7 +271,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		}
 	}
 	ctl("restart", "mariadb.service", "fail2ban.service")
-	ctl("enable", "--now", "cron.service", backupTimer)
+	ctl("enable", "--now", backupTimer)
 	again("the changes are taken back")
 
 	// He has locked himself out, and turned the firewall off to get in again.
@@ -341,30 +335,6 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		t.Errorf("the ports were not opened again:\n%s", now)
 	}
 
-	// The setup does not know what these options do. The other steps still come.
-	const options = "/etc/default/ssh"
-	before, err := os.ReadFile(options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(options, "SSHD_OPTS=-4\n")
-	ctl("stop", "fail2ban.service")
-	out, err = simplePanel("setup", "--non-interactive")
-	if err != nil || !strings.Contains(out, except) || !strings.Contains(out, "starts sshd with the options -4") || property(t, "fail2ban.service", "ActiveState") != "active" {
-		t.Errorf("options for sshd: %v\n%s", err, out)
-	}
-	write(options, string(before))
-	again("without options for sshd")
-
-	// Another cron daemon stays, and apt is not asked to replace it.
-	aptGet(t, "install", "systemd-cron")
-	out, err = simplePanel("setup", "--non-interactive")
-	if err != nil || !strings.Contains(out, except) || !strings.Contains(out, "the package systemd-cron is installed instead") || version(t, "systemd-cron") == "" {
-		t.Errorf("another cron daemon: %v\n%s", err, out)
-	}
-	aptGet(t, "install", "cron")
-	again("with cron")
-
 	// What it cannot repair is an error. These units fail at every start, and systemd starts
 	// them again each time.
 	for unit, want := range map[string]string{serveUnit: "the panel does not answer", agentUnit: "the agent does not answer the panel"} {
@@ -387,55 +357,4 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	}
 	again("everything is repaired")
 	checkFilesAreRenewed(t)
-}
-
-// Two firewalls work against each other, and apt removes one for the other.
-func TestSetupRefusesAnotherFirewall(t *testing.T) {
-	freshInstall(t)
-	aptGet(t, "update")
-	_, public := newKey(t, "admin")
-	refused := func(name string, wants ...string) {
-		t.Helper()
-		before := etc(t)
-		out, err := simplePanel("setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
-		if err == nil || !strings.Contains(out, "Nothing was changed") {
-			t.Errorf("%s: %v\n%s", name, err, out)
-		}
-		for _, want := range wants {
-			if !strings.Contains(out, want) {
-				t.Errorf("%s: no %q in\n%s", name, want, out)
-			}
-		}
-		if changed := different(before, etc(t)); len(changed) > 0 {
-			t.Errorf("%s: changed %v", name, changed)
-		}
-	}
-	const rules = "#!/usr/sbin/nft -f\nflush ruleset\ntable inet mine {\n\tchain input {\n\t\ttype filter hook input priority 0; policy accept;\n\t\ttcp dport 9999 drop\n\t}\n}\n"
-	aptGet(t, "install", "nftables")
-	if err := sysruntest.WriteProgram("/etc/nftables.conf", []byte(rules), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	output(t, "/usr/bin/systemctl", "enable", "--now", "nftables.service")
-	refused("nftables", "nftables.service loads /etc/nftables.conf", "systemctl disable --now nftables.service")
-	if out := output(t, "/usr/sbin/nft", "list", "ruleset"); !strings.Contains(out, "tcp dport 9999 drop") {
-		t.Errorf("the rules of the owner are gone:\n%s", out)
-	}
-	output(t, "/usr/bin/systemctl", "disable", "--now", "nftables.service")
-
-	aptGet(t, "install", "iptables-persistent")
-	refused("iptables-persistent", "the package iptables-persistent is installed", "apt-get remove iptables-persistent netfilter-persistent")
-	// Nor does any other installation remove a package.
-	err := apt.InstallMinimal(t.Context(), sysruntest.Changer{Runner: sysrun.Exec{}}, nil, "ufw")
-	if err == nil || !strings.Contains(err.Error(), "apt would remove ") || !strings.Contains(err.Error(), "iptables-persistent") {
-		t.Errorf("installing ufw: %v", err)
-	}
-	if version(t, "iptables-persistent") == "" || version(t, "ufw") != "" {
-		t.Error("apt has changed the packages")
-	}
-	// The advice leads on. From there a normal setup begins.
-	aptGet(t, "remove", "iptables-persistent", "netfilter-persistent")
-	aptGet(t, "install", "ufw")
-	if out, _ := exec.Command("/usr/bin/simple-panel", "setup", "--non-interactive", "--email", "x").CombinedOutput(); strings.Contains(string(out), "firewall of its own") {
-		t.Errorf("after the advice:\n%s", out)
-	}
 }

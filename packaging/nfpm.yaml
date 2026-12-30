@@ -16,7 +16,8 @@ description: |
 # What the program runs, apart from the essential packages (util-linux for
 # setpriv, coreutils, init-system-helpers). kill is in procps, useradd in passwd.
 # SSH sessions of sites and backups run in a sandbox of bubblewrap, and the sessions
-# outside of ssh.service because of libpam-systemd.
+# outside of ssh.service because of libpam-systemd. A Debian that was installed without
+# an SSH server gets one.
 depends:
   - apt
   - bubblewrap
@@ -24,6 +25,7 @@ depends:
   - gpg
   - libpam-systemd
   - logrotate
+  - openssh-server
   - passwd
   - procps
   - sudo

@@ -80,14 +80,13 @@ type Setup struct {
 	stepNow int
 	steps   []step
 
-	named       map[string]string // what the owner has changed, by a key: see Run
+	named       map[string]string // rules of the firewall that the owner has made, which stay
 	failed      []string          // steps of a later run that ended with an error
 	rulesLoaded bool              // the kernel has the rules of the firewall since this run
 
 	firewallLeftOff bool // see leftOff
 
-	// sshAlone are the reasons for which a later run changes nothing about SSH and its ports
-	// in the firewall: the owner runs it in a way that the setup does not understand.
+	// sshAlone are the reasons for which the firewall leaves the ports of SSH alone. There are none any more.
 	sshAlone []string
 
 	// Tests replace these.
@@ -211,22 +210,10 @@ func (s *Setup) Earlier() *Answers {
 // Run does everything that remains to be done after Check. If it fails or is
 // interrupted, another run continues.
 //
-// The first run is strict: it ends at the first error, and only a server on which
-// everything is as it should be is ready. On a server where the setup has finished, a run
-// checks and repairs, and every step has to follow this:
-//
-//   - Look at what really runs, not only at files, and repair what is broken: a service
-//     that has stopped, a file that is damaged or gone, a rule that the kernel lacks.
-//   - Respect what the owner has changed on purpose, such as a service that is disabled or
-//     a setting in a file of his own. Do not change it back, but put it into s.named with
-//     what it means and how to undo it. Never take a right or a key as broken that he may
-//     have taken away.
-//   - Do not end at the first deviation. Whatever a step cannot do goes on the list, and
-//     the other steps still come: they may repair what is more urgent.
-//
-// Such a run ends with "ready, except for" what is in s.named. It ends with an error if
-// something stays broken, if the panel cannot work, or if the server is not protected as
-// the setup has promised.
+// The first run ends at the first error. On a server where the setup has finished, a run brings everything back to what the
+// panel wants. It looks at what really runs and not only at files, repairs what is broken, and turns on what somebody has
+// turned off, but for the backups (withoutBackups) and what "ssh confirm" has closed. A key or a user that is gone does not come
+// back. If a step fails, the others still come, because they may repair what is more urgent, and the run ends with an error.
 func (s *Setup) Run(ctx context.Context, answers Answers) error {
 	if err := s.accept(ctx, answers); err != nil {
 		return err
@@ -271,18 +258,9 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 	if err := s.admits(ctx, answers.AdminUser, key); err != nil {
 		return err
 	}
-	// A new server asks for no password in front of the panel. If one has a password and no record, nobody has said
-	// that everybody may see the sign-in now.
-	hasPassword, err := s.exists(gatePasswords)
-	if err != nil {
-		return err
-	}
-	next := record{Answers: answers, NoGate: !hasPassword}
+	next := record{Answers: answers, NoGate: true} // a new server asks for no password in front of the panel
 	if old != nil {
-		next.NoGate, next.Ungated = old.NoGate, old.Ungated
-	}
-	if old != nil {
-		next.ShownKey = old.ShownKey
+		next.NoGate, next.Ungated, next.ShownKey = old.NoGate, old.Ungated, old.ShownKey
 	}
 	if old != nil && old.AdminUser == answers.AdminUser {
 		next.EmergencyPassword = old.EmergencyPassword

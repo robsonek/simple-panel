@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -190,6 +191,63 @@ func checkVersion(t *testing.T, want string) {
 		t.Errorf("simple-panel version says %s, want %s", got, want)
 	}
 }
+
+// firstCommand is that of docs/installation.md on a server on which nobody has done anything yet, typed by root, or by another
+// user with sudo. A no changes nothing.
+func firstCommand(t *testing.T, name string) {
+	t.Helper()
+	exec.Command("cloud-init", "status", "--wait").Run()
+	if err := os.Remove("/usr/bin/simple-panel"); err != nil {
+		t.Fatal(err)
+	}
+	servePackages(t)
+	startedByAdmin(t)
+	_, public := newKey(t, name)
+	root, sudo := []string{}, "sudo "
+	if name == "root" {
+		startedBy(t, "")
+		sudo = ""
+	} else {
+		root = []string{"/usr/sbin/runuser", "-u", name, "--"}
+	}
+	page, err := os.ReadFile("/tmp/installation.md") // run.sh puts it there
+	if err != nil {
+		t.Fatal(err)
+	}
+	const url = "https://robsonek.github.io/simple-panel"
+	line := sudo + "apt update && " + sudo + "apt install -y curl && curl -fsSL " + url + "/install.sh | " + sudo + "bash"
+	if !strings.Contains(string(page), "\n"+line+"\n") {
+		t.Fatalf("docs/installation.md does not have the line %s", line)
+	}
+	line = strings.ReplaceAll(line, url, repoURL) + " -s -- --admin-key '" + public + "'"
+	types := func(answers string) (string, error) {
+		args := append(slices.Clone(root), "/usr/bin/script", "--quiet", "--return", "--command", line, "/dev/null") // which gives it a terminal
+		cmd := exec.Command(args[0], args[1:]...)
+		cmd.Dir, cmd.Stdin = "/", strings.NewReader(answers)
+		out, err := cmd.CombinedOutput()
+		return strings.ReplaceAll(string(out), "\r", ""), err
+	}
+	before := etc(t)
+	out, err := types("n\n")
+	if err == nil || !strings.Contains(out, "Is this a fresh Debian 13?") || !strings.Contains(out, "nothing was changed") {
+		t.Fatalf("no: %v\n%s", err, out)
+	}
+	if changed := different(before, etc(t)); len(changed) > 0 || version(t, "simple-panel") != "" {
+		t.Errorf("no has changed %v", changed)
+	}
+	out, err = types("y\n\nadmin@example.com\n") // no domain
+	t.Logf("the first command of %s:\n%s", name, out)
+	if err != nil || !strings.Contains(out, "\nThe server is ready.\n") || !strings.Contains(out, " ssh "+name+"@") {
+		t.Errorf("yes: %v", err)
+	}
+	// The same command later asks nothing any more.
+	if out, err := types(""); err != nil || strings.Contains(out, "fresh Debian") || !strings.Contains(out, "\nThe server is ready.\n") {
+		t.Errorf("again: %v\n%s", err, out)
+	}
+}
+
+func TestInstallFromNothingAsRoot(t *testing.T) { firstCommand(t, "root") }
+func TestInstallFromNothingBySudo(t *testing.T) { firstCommand(t, "admin") }
 
 func TestInstallFromLocalRepo(t *testing.T) {
 	exec.Command("cloud-init", "status", "--wait").Run()

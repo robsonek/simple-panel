@@ -62,7 +62,6 @@ var maySeeSites = map[string]string{
 	"agent.mayBeOfSite: names":  "compares paths",
 	"agent.outsideSites: names": "leaves out files for nginx that are in there",
 	"agent.otherWay: names":     "compares it with what is mounted",
-	"setup.checkLinks: names":   "whether the directory of all sites is a link",
 
 	// The disk.
 	"agent.needForRestore: names":                "its free space",

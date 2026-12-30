@@ -457,33 +457,13 @@ func (s *Setup) admin(ctx context.Context) error {
 	return s.sudo(ctx)
 }
 
-// sudo lets "simple-panel ssh confirm" see how the session was opened. What somebody has added to the file stays, if sudo
-// can read it.
+// sudo lets "simple-panel ssh confirm" see how the session was opened.
 func (s *Setup) sudo(ctx context.Context) error {
-	check := func(rules []byte) error {
-		_, err := s.run.Run(ctx, sysrun.Cmd{Path: "/usr/sbin/visudo", Args: []string{"--check", "--file=-"}, Stdin: strings.NewReader(string(rules))})
-		return err
-	}
 	rules := render("sudoers", nil)
-	present, err := os.ReadFile(s.at(sudoersPath))
-	var exit *sysrun.ExitError
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-	case err != nil:
-		return err
-	default:
-		if err := check(present); err == nil {
-			rules = present
-		} else if errors.As(err, &exit) {
-			s.note(sudoersPath + " is damaged, so sudo does not read it. Writing it again")
-		} else {
-			return err
-		}
-	}
-	if err := check(rules); err != nil {
+	if _, err := s.run.Run(ctx, sysrun.Cmd{Path: "/usr/sbin/visudo", Args: []string{"--check", "--file=-"}, Stdin: strings.NewReader(string(rules))}); err != nil {
 		return withStderr(err)
 	}
-	_, err = s.ensure(sudoersPath, rules, 0o440, 0)
+	_, err := s.ensure(sudoersPath, rules, 0o440, 0)
 	return err
 }
 

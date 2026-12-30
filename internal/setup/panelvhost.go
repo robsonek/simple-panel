@@ -49,7 +49,7 @@ func (s *Setup) panel(ctx context.Context) error {
 		return err
 	}
 	for _, u := range append(timer, panelUnits...) {
-		if _, err := s.keep(ctx, u); err != nil {
+		if err := s.keep(ctx, u); err != nil {
 			return err
 		}
 	}
@@ -139,7 +139,6 @@ func (s *Setup) panelFiles() error {
 			return err
 		}
 		if !info.Mode().IsRegular() { // for example a link to a certificate that the owner renews
-			s.named["file "+path] = path + " is not a file of the setup but a link, so its owner and mode are not looked at"
 			continue
 		}
 		data, err := os.ReadFile(s.at(path))
