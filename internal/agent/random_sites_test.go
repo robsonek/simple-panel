@@ -1118,7 +1118,7 @@ func (w *walk) install() {
 	s.running[nginxService], s.running[fail2banService], s.running[mariadbService] = true, true, true
 	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
 	s.writeAsPanel(PanelVhost, string(PanelVhostConf(PanelHost{})))
-	s.writeAsPanel(MariaDBConf, MariaDBOptions)
+	s.writeAsPanel(MariaDBConf, string(mariadbConfig(false)))
 	s.writeAsPanel(mariadbDropIn, string(MariaDBDropIn()))
 	s.write(fail2banClient, "")
 	s.write("/etc/apt/apt.conf.d/README", "")

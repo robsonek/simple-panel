@@ -228,6 +228,20 @@ func (s Server) LetsIn(want Wanted, address netip.Addr) (bool, error) {
 	return (address.Is4() || f.ipv6) && (len(want.SSH) == 0 || slices.ContainsFunc(want.SSH, func(n netip.Prefix) bool { return n.Contains(address) })), err
 }
 
+// Closes reports whether the firewall is on and refuses whatever no rule is about, in its files and in the kernel.
+func (s Server) Closes(ctx context.Context) (bool, error) {
+	f, err := readFiles(s.Root)
+	if err != nil {
+		return false, err
+	}
+	on, err := s.On(ctx)
+	if err != nil || !on || !f.refuses {
+		return false, err
+	}
+	_, refuses, err := s.kernel(ctx, f.ipv6)
+	return refuses, err
+}
+
 // run says what bring may do besides adding what is missing.
 type run struct {
 	going   []string // rules of somebody else that go

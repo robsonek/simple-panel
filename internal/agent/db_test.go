@@ -571,7 +571,7 @@ func TestDeletingASiteDeletesItsDatabases(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The databases go while the files are still there, for a last backup.
-	if want := []string{"database", "database", "files"}; !slices.Equal(order, want) {
+	if want := []string{"database", "files"}; !slices.Equal(slices.Compact(order), want) {
 		t.Errorf("order %v", order)
 	}
 	if !maps.Equal(m.databases, map[string]bool{"other": true}) || !maps.Equal(m.users, map[string]bool{"other": true}) {

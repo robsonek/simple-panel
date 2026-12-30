@@ -749,16 +749,16 @@ func (h *health) aboutSiteBackups(site store.Site, now time.Time) {
 	}
 	name := site.Spec.Domain.String()
 	kind := h.failureKind(name, now)
+	if h.Backups.NextUnknown {
+		h.cannotCheckAt(name, texts.Of("unchecked.next_backup"), inAgentLog)
+	}
 	for _, p := range h.Backups.Places {
-		if h.hasNothingToSave(site.Spec.Domain) {
-			return // see skipSites
-		}
-		if p.Site == nil {
-			continue // it is new
-		}
 		place := h.stateOf(p, now)
-		if place.NotKnown != nil {
+		if place.NotKnown != nil { // also if the place has nothing about the site
 			h.cannotCheckAt(name, texts.Of("unchecked.backups"), place.NotKnown, "backup-failed")
+		}
+		if p.Site == nil || h.hasNothingToSave(site.Spec.Domain) {
+			continue // it is new, or see skipSites
 		}
 		if p.Site.Error == "" { // whatever the reason is, such as a place that nobody can reach
 			switch old := kind == "danger" && h.isOld(*p.Site, now); {
