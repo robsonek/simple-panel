@@ -22,6 +22,8 @@
   "shared_title": "An account has the same number as a site",
   "shared": "For the system, these accounts are the site: they can do what it can and no more, and own its files. As long as that is so, the site can neither be deleted nor restored: {names}. How to change it is in the documentation, under Settings of your own.",
   "and_more": {"one": "{names} and {n} more", "other": "{names} and {n} more"},
+  "ssh_title": "SSH accepts passwords",
+  "ssh": "Whoever can reach SSH can try to guess one. Log in with your key and run the command there: from then on, SSH accepts only keys.",
   "mails_title": "You get no mail when something goes wrong",
   "mails": "Then you learn of a full disk or a missing backup only on the dashboard. The command asks for a mailbox and sends a test mail."
 }

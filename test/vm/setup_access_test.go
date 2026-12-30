@@ -157,7 +157,7 @@ func TestSSHConfirm(t *testing.T) {
 		{"admin with a password", "admin", proof{password: emergency}},
 	}
 
-	// Before: everything works as it did, and the panel warns.
+	// Before: everything works as it did, and the panel recommends to change that.
 	for _, a := range attempts {
 		if out, err := login(a.user, a.by, "true"); err != nil {
 			t.Errorf("before: %s: %v %s", a.name, err, out)
@@ -167,9 +167,9 @@ func TestSSHConfirm(t *testing.T) {
 	b.gate = out.gate(t)
 	totp := b.createAccount(t, out.link(t), "admin")
 	b.signIn(t, "admin", totp)
-	const warning = "sudo simple-panel ssh confirm"
-	if page := b.get(t, "/sites"); !strings.Contains(page.body, warning) {
-		t.Errorf("no warning in the panel: %d", page.status)
+	const command = "sudo simple-panel ssh confirm"
+	if page := b.get(t, "/server"); !strings.Contains(page.body, command) {
+		t.Errorf("no recommendation in the panel: %d", page.status)
 	}
 	checkDomain(t)
 
@@ -251,15 +251,15 @@ func TestSSHConfirm(t *testing.T) {
 			t.Errorf("after: %s: %v %s", a.name, err, out)
 		}
 	}
-	if page := b.get(t, "/sites"); page.status != 200 || strings.Contains(page.body, warning) {
-		t.Errorf("the panel still warns: %d", page.status)
+	if page := b.get(t, "/server"); page.status != 200 || strings.Contains(page.body, command) {
+		t.Errorf("the panel still recommends it: %d", page.status)
 	}
 	if screen := console(t, "admin", emergency, "sudo id"); !strings.Contains(screen, "uid=0(root)") {
 		t.Errorf("the emergency password at the console:\n%s", screen)
 	}
 	again := mustRun(t, "setup", "--non-interactive")
 	checkSSHClosed(t, true)
-	if strings.Contains(string(again), warning) {
+	if strings.Contains(string(again), command) {
 		t.Errorf("the setup asks for the confirmation again:\n%s", again)
 	}
 	// The file was edited, and the setup writes it anew.

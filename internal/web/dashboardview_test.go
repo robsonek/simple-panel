@@ -427,7 +427,7 @@ func TestTheWorstComesFirst(t *testing.T) {
 	home := p.get("/")
 	if got, want := shownOn(home), []string{"danger MariaDB does not run", "danger nginx cannot start again with its present files", "danger The disk with /srv is 97% full", "danger The firewall is off", "danger No SSH server runs",
 		"danger Packages are only half installed", "danger The certificate of s00.example has expired", "danger Remote: the last backup did not succeed",
-		"warning The disk with / is 85% full", "warning SSH on this server still accepts passwords and logins of root", "warning The server has to be restarted"}; !slices.Equal(got, want) {
+		"warning The disk with / is 85% full", "warning Somebody has changed the files of the SSH server, and it has not read them since", "warning The server has to be restarted"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 	// What has no page has its text and its command in sight.
