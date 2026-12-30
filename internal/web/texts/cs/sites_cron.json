@@ -20,7 +20,7 @@
   "waits": "Poslední změna úloh cronu ještě není na serveru.",
   "time": "{day} {clock} {zone}",
   "next": "příště {time}",
-  "next_unless": "příště {time}, pokud do té doby předchozí běh skončí",
+  "next_unless": "příště {time}, pokud do té doby současný běh skončí",
   "next_unknown": "příští spuštění není známo",
   "next_uncertain": "příští spuštění není jisté",
   "next_never_now": "teď se sama nespouští",

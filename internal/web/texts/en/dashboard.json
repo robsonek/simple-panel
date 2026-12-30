@@ -18,7 +18,7 @@
   "ports_partly": {"one": "A port that this server needs is not open to everybody", "other": "{n} ports that this server needs are not open to everybody"},
   "port_closed": "{port}, {purpose}: {state}.",
 
-  "many_service_off": {"one": "PHP of {n} site is turned off, or will be after the next restart", "other": "PHP of {n} sites is turned off, or will be after the next restart"},
+  "many_service_off": {"one": "PHP of {n} site is turned off, or will be after the next restart of the server", "other": "PHP of {n} sites is turned off, or will be after the next restart of the server"},
   "many_service_missing": {"one": "PHP of {n} site is not installed", "other": "PHP of {n} sites is not installed"},
   "many_service_old": {"one": "PHP of {n} site still runs the program from before an update", "other": "PHP of {n} sites still runs the program from before an update"},
   "many_certificate_missing": {"one": "There is no certificate for {n} site", "other": "There is no certificate for {n} sites"},

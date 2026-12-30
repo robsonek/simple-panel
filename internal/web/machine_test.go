@@ -341,7 +341,7 @@ func TestTheListOfServicesFoldsOnlyWhatIsAsUsual(t *testing.T) {
 		"off":         {func(s *api.ServiceState) { s.State = api.ServiceOff }, "Turned off The site shows only errors until it runs again. Start", false},
 		"starting":    {func(s *api.ServiceState) { s.State = api.ServiceStarting }, "Starting Restart", false},
 		"missing":     {func(s *api.ServiceState) { s.State = api.ServiceMissing }, "Not installed", true},
-		"disabled":    {func(s *api.ServiceState) { s.Disabled = true }, "Running, but turned off It does not start again with the server: after the next restart, the site shows only errors. Restart", false},
+		"disabled":    {func(s *api.ServiceState) { s.Disabled = true }, "Running, but turned off After the next restart of the server, it does not run, and the site shows only errors. Restart", false},
 		"old program": {func(s *api.ServiceState) { s.OldSince, s.OldReason = p.time, "it is <b>" }, "Running in the old version It was not restarted after an update", false},
 	} {
 		was := *a

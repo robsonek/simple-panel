@@ -169,7 +169,7 @@ func TestQuestionsAboutKeysNameWhatComesAlong(t *testing.T) {
 	all := append(slices.Clone(p.keysState.Keys), unlisted)
 	p.onServer(func() { p.keysState.Keys = all })
 	ask("all is well", nil)
-	wantText(t, "stays", questions["apply"](), "Goes on letting somebody in: a key that only the server has.", "Open SSH sessions: they go on, unless")
+	wantText(t, "stays", questions["apply"](), "Goes on letting somebody in: a key that only the server has.", "Open SSH sessions: they go on. Only if")
 	p.onServer(func() { p.keysState.Keys = all[1:] })
 	ask("one was removed there", map[string]string{"": brings})
 	delete(questions, "only on server") // which needs the answer of the server
@@ -282,7 +282,7 @@ func TestNamesOfKeysAreWords(t *testing.T) {
 	form := page.form(path + "/unlisted/delete")
 	form.Set("key", "SHA256:1")
 	question := p.submit(path+"/unlisted/delete", form)
-	wantText(t, "the question", question, `deletes the SSH key SHA256:1 of a.example, which only the server has, so nobody can log in with it any more. Its name there is "<b>x</b> **y** [z](how)·U+202E·".`)
+	wantText(t, "the question", question, `Only the server has the SSH key SHA256:1 of a.example. This deletes it, so nobody can log in with it any more. Its name there is "<b>x</b> **y** [z](how)·U+202E·".`)
 }
 
 // The tab in a language that has only files, in every state that has words of its own, and what it says about each form.

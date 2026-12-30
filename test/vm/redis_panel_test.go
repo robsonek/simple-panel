@@ -141,7 +141,7 @@ func TestRedisInThePanel(t *testing.T) {
 		}
 		wantPage(t, "other settings, "+place, b.get(t, address), difference)
 	}
-	again := b.agree(t, path+"/apply", b.post(t, path+"/apply", form(url.Values{})), "Redis second gets 64 MB and refuses new data when it is full. Until now it has 32 MB and refuses new data when it is full.")
+	again := b.agree(t, path+"/apply", b.post(t, path+"/apply", form(url.Values{})), "Redis second gets 64 MB and refuses new data when it is full. At present it has 32 MB and refuses new data when it is full.")
 	job(t, b, again, "Succeeded")
 	for place, address := range places {
 		if page := b.get(t, address); page.status != 200 || strings.Contains(page.body, "ther settings") {

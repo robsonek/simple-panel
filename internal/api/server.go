@@ -115,7 +115,7 @@ var loopback4, loopback6 = netip.MustParsePrefix("127.0.0.0/8"), netip.MustParse
 // CheckGateExcept checks the addresses that are not asked for the password in front of the panel.
 func CheckGateExcept(networks []netip.Prefix) error {
 	if len(networks) > MaxBlockedIPs {
-		return ident.Rule("at most %d addresses and networks can be left out", MaxBlockedIPs)
+		return ident.Rule("at most %d addresses and networks can do without the password", MaxBlockedIPs)
 	}
 	for _, network := range networks {
 		if err := ident.CheckNetwork(network); err != nil && !errors.Is(err, ident.ErrEverybody) {
@@ -123,7 +123,7 @@ func CheckGateExcept(networks []netip.Prefix) error {
 		}
 	}
 	if family := ident.CoveredFamily(networks); family != "" {
-		return ident.Rule("everybody with an %s address would be left out. Remove the password instead", family)
+		return ident.Rule("nobody with an %s address would be asked for the password. Remove the password instead", family)
 	}
 	for _, network := range networks {
 		if network.Overlaps(loopback4) || network.Overlaps(loopback6) { // from there, only sites could come

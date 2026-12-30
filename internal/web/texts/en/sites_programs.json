@@ -121,9 +121,9 @@
   "filled_queue": "The form is filled for a queue worker. Nothing is added before you confirm it.",
 
   "field_name": "Name",
-  "name_hint": "Lower-case letters, digits and -, for example queue. It cannot be changed later.",
+  "name_hint": "Lower-case letters from a to z, digits and -, for example queue. The name cannot be changed later.",
   "field_command": "Command",
-  "command_hint": "One line, run by bash as `{user}` in `{dir}`. `php` is PHP {php}. It has to go on by itself, and not in the background. No passwords: all administrators see it, and the logs of the panel keep it.",
+  "command_hint": "One line, run by bash as `{user}` in `{dir}`. `php` is PHP {php}. The command has to keep running, in the foreground. No passwords: all administrators see it, and the logs of the panel keep it.",
   "field_minutes": "Time to finish its work (minutes)",
   "minutes_hint": "As long as this, the program may go on with what it is doing before it is restarted or stopped. What is not done by then is cut off. From 1 to {most}. When the server restarts, it has at most 10.",
   "minutes_hint_finishing": "As long as this, the program may go on with what it is doing before it is restarted or stopped. What is not done by then is cut off. From 1 to {most}. When the server restarts, it has at most 10. It is finishing its work right now: another time only counts from the next time on that it has to end.",
@@ -133,7 +133,7 @@
   "newcode_hint": "A program of your project has to start again after a deployment and after an update of PHP. Take the tick away only for one that has nothing to do with the project: it goes on over that, and gets nothing of what is new before somebody restarts it.",
 
   "no_name": "Enter a name.",
-  "bad_name": "Use up to 31 lower-case letters, digits or -. Begin with a letter, and do not end with -.",
+  "bad_name": "Use up to 31 lower-case letters from a to z, digits or -. Begin with a letter, and do not end with -.",
   "name_goes": "The program with this name was to be deleted, but that has not worked so far. Delete it again first, or choose another name.",
   "name_half_gone": "The deletion of the program with this name was not finished. Apply all programs again first, or choose another name.",
   "name_taken": "This site has a program with this name already.",
@@ -153,8 +153,8 @@
   "ask_runs_both": "Once it is switched on and the site is enabled, it runs all the time as the user {user}.",
 
   "ask_change": "This changes the program {name} of {site}.",
-  "ask_take_over": "This takes over the program {name} of {site}, which only the server has, and changes it.",
-  "ask_set_up": "This sets up the program {name} of {site}, which the server does not have.",
+  "ask_take_over": "Only the server has the program {name} of {site}. This takes it over and changes it.",
+  "ask_set_up": "This sets up the program {name} of {site} on the server, where it is missing.",
   "ask_switch_on": "This switches the program {name} of {site} on.",
   "ask_finish": "This finishes the last change of the program {name} of {site}.",
   "ask_start_again": "This starts the program {name} of {site} again.",
@@ -174,7 +174,7 @@
   "ask_pausing": "It is being paused with the command \"simple-panel program stop\". The present one may first finish what it is doing, but no longer without a limit: what is not done within its time is cut off. The new one starts only once the site ends the pause, or once somebody restarts it here.",
 
   "ask_delete": "This deletes the program {name} of {site}. Its log goes as well.",
-  "ask_delete_unlisted": "This deletes the program {name} of {site} that only the server has. The panel cannot bring it back. Its log goes as well.",
+  "ask_delete_unlisted": "Only the server has the program {name} of {site}. This deletes it, and the panel cannot bring it back. Its log goes as well.",
   "ask_cut_off_soon": "It still finishes its work, and is cut off in a moment in any case, because the site is disabled.",
   "ask_finishing": {"one": "It still finishes its work. A deletion cuts that off after {n} second.", "other": "It still finishes its work. A deletion cuts that off after {n} seconds."},
   "ask_finishing_until": {"one": "It still finishes its work, for which it has time until {until}. A deletion cuts that off after {n} second.", "other": "It still finishes its work, for which it has time until {until}. A deletion cuts that off after {n} seconds."},

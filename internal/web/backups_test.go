@@ -442,7 +442,7 @@ func TestAMissingSiteIsNotCreatedByTheWay(t *testing.T) {
 	form := p.get(path + "/settings").form(path + "/settings")
 	p.change(func() { p.state, p.check = api.SiteState{}, &api.SiteCheck{Sites: []api.CheckedSite{}} })
 	overview := p.get(path + "/server")
-	wantText(t, "without backups", overview, "does not exist on the server", "There is no backup of it, so it cannot be restored", "Delete it here as well", "Create it anew")
+	wantText(t, "without backups", overview, "does not exist on the server", "There is no backup of it, so it cannot be restored", "Delete it from the panel as well", "Create it anew")
 	if strings.Contains(overview.text(), "Apply the settings again") || strings.Contains(overview.body, path+"/backups") {
 		t.Errorf("%s", overview.text())
 	}
@@ -450,7 +450,7 @@ func TestAMissingSiteIsNotCreatedByTheWay(t *testing.T) {
 		p.list.Deleted = []api.DeletedSite{{Domain: domain("a.example"), Last: p.time.Add(-time.Hour), Places: []string{"local"}}}
 	})
 	overview = p.get(path + "/server")
-	wantText(t, "with backups", overview, "the last one from "+backupTime(p.time.Add(-time.Hour)), "Restore it from a backup Delete it here as well Create it anew, empty")
+	wantText(t, "with backups", overview, "the last one from "+backupTime(p.time.Add(-time.Hour)), "Restore it from a backup Delete it from the panel as well Create it anew, empty")
 	if !strings.Contains(overview.body, `href="`+path+`/backups"`) || strings.Contains(overview.text(), "sudo") {
 		t.Errorf("no way to the restore: %s", overview.body)
 	}

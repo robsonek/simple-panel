@@ -101,7 +101,7 @@ func (a *Agent) testHere(ctx context.Context, check *nameCheck, file, content st
 // silentHere notes that this server is the problem, whatever the DNS says.
 func (check *nameCheck) silentHere() {
 	check.Problem = "the web server of this server does not answer for " + check.Name + " on port 80"
-	check.Advice = "Apply the site again. If you have directives of your own in " + customDir + ", look at them as well."
+	check.Advice = "Apply the settings of the site again. If you have directives of your own in " + customDir + ", look at them as well."
 	check.Unsure = true
 }
 

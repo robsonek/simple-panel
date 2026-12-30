@@ -13,7 +13,7 @@
   "nothing_counted": "Das Panel erfasst nichts, was auf dieser Festplatte liegt. Lesen Sie, [wie Sie herausfinden, was den meisten Platz belegt](find).",
   "more_grown": {"one": "und noch {n}", "other": "und {n} weitere"},
   "disable": "Wenn niemand weiß, warum eine Website wächst, deaktivieren Sie sie auf ihrem Tab Einstellungen, bis jemand es weiß. Wer sie besucht, sieht dann einen Fehler, ihre Dateien bleiben, und ihre Programme werden beendet.",
-  "open": "Noch ist nicht von allem bekannt, ob es gewachsen ist. Die Erfassung läuft und dauert meist einige Stunden.",
+  "open": "Bei manchem ist noch nicht bekannt, ob es gewachsen ist. Die Erfassung läuft und dauert meist einige Stunden.",
   "unsure": "Nicht vollständig erfasst, deshalb kann niemand sagen, ob es wächst: {names}.",
   "unsure_and_more": {"one": "Nicht vollständig erfasst, deshalb kann niemand sagen, ob es wächst: {names} und noch {n}.", "other": "Nicht vollständig erfasst, deshalb kann niemand sagen, ob es wächst: {names} und {n} weitere."},
   "backups_at_once": "Um sofort Platz zu schaffen, bewahren Sie die Backups auf diesem Server kürzer auf: Der Befehl dafür steht auf der Seite [Backups](backups). Was dabei gelöscht wird, ist endgültig weg. Finden Sie also zuerst heraus, was die Festplatte füllt.",

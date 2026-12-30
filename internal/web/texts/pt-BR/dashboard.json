@@ -27,9 +27,9 @@
   "port_closed": "{port}, {purpose}: {state}.",
 
   "many_service_off": {
-    "one": "O PHP de {n} site está desativado ou ficará assim depois do próximo reinício",
-    "many": "O PHP de {n} de sites está desativado ou ficará assim depois do próximo reinício",
-    "other": "O PHP de {n} sites está desativado ou ficará assim depois do próximo reinício"
+    "one": "O PHP de {n} site está desativado ou ficará assim depois do próximo reinício do servidor",
+    "many": "O PHP de {n} de sites está desativado ou ficará assim depois do próximo reinício do servidor",
+    "other": "O PHP de {n} sites está desativado ou ficará assim depois do próximo reinício do servidor"
   },
   "many_service_missing": {"one": "O PHP de {n} site não está instalado", "many": "O PHP de {n} de sites não está instalado", "other": "O PHP de {n} sites não está instalado"},
   "many_service_old": {

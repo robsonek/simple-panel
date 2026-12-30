@@ -520,8 +520,8 @@ func (a *Agent) filesGone(domain ident.Domain) (string, error) {
 	if created, err := a.exists(specPath(domain)); err != nil || !created {
 		return "", err
 	}
-	return fmt.Sprintf("the directory %[1]s with all files of the site is gone, and nothing was changed. Is the disk with it not mounted? See what \"findmnt\" says on the server, mount it and apply the site again. "+
-		"If the files are really lost, run on the server: sudo mkdir %[1]s, apply the site again, and then restore its files from a backup", home), nil
+	return fmt.Sprintf("the directory %[1]s with all files of the site is gone, and nothing was changed. Is the disk with it not mounted? See what \"findmnt\" says on the server, mount it and apply the settings of the site again. "+
+		"If the files are really lost, run on the server: sudo mkdir %[1]s, apply the settings of the site again, and then restore its files from a backup", home), nil
 }
 
 // ensureSiteDirs creates the directories of a site that are in places of root.
@@ -749,7 +749,7 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 			return nil
 		}
 		if err := a.removeFPM(ctx, user); err != nil {
-			return rpc.Failed("cannot stop PHP-FPM, apply the site again", err)
+			return rpc.Failed("cannot stop PHP-FPM, apply the settings of the site again", err)
 		}
 		return nil
 	}, func(ctx context.Context, restore func() error) error {
@@ -932,9 +932,9 @@ func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.Site
 	}
 	switch kind {
 	case markApply:
-		state.Attention = "The last change was interrupted. Apply the site again."
+		state.Attention = "The last change was interrupted. Apply the settings of the site again."
 		if reason, err := os.ReadFile(a.at(repairPath(domain))); err == nil {
-			state.Attention = "After a restore that failed, " + string(reason) + ". Apply the site again."
+			state.Attention = "After a restore that failed, " + string(reason) + ". Apply the settings of the site again."
 		}
 	case markDelete:
 		state.Deleting = true

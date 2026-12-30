@@ -8,13 +8,13 @@
   "type_key": "Wenn Sie ihn nicht scannen können, geben Sie diesen Schlüssel in die App ein:",
   "step_choose": "2. Legen Sie fest, wie Sie sich anmelden",
   "login": "Benutzername",
-  "login_hint": "Erlaubt sind Buchstaben, Ziffern und . _ @ + -",
+  "login_hint": "Erlaubt sind die Buchstaben a bis z, Ziffern und . _ @ + -",
   "step_code": "3. Geben Sie den Code ein, den die App jetzt zeigt",
   "create": "Konto erstellen",
   "reset": "Konto zurücksetzen",
   "link_until": "Dieser Link gilt einmal und läuft am {time} ab.",
   "link_gone": "Dieser Link ist nicht mehr gültig. Ein Link gilt einmal und 30 Minuten lang. Erstellen Sie auf dem Server einen neuen.",
-  "login_rule": "Der Benutzername muss 1 bis 64 Zeichen lang sein, nur aus Buchstaben, Ziffern und . _ @ + - bestehen und mit einem Buchstaben oder einer Ziffer beginnen. Er darf nicht root oder panel lauten, denn diese Namen stehen im Audit-Log für andere.",
+  "login_rule": "Der Benutzername muss 1 bis 64 Zeichen lang sein, nur aus den Buchstaben a bis z, Ziffern und . _ @ + - bestehen und mit einem Buchstaben oder einer Ziffer beginnen. Er darf nicht root oder panel lauten, denn diese Namen stehen im Audit-Log für andere.",
   "login_taken": "Dieser Benutzername ist bereits vergeben.",
   "code_wrong": "Der Code stimmt nicht. Prüfen Sie die Uhr Ihres Geräts."
 }

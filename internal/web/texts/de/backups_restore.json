@@ -16,7 +16,7 @@
   "earlier_one": "Diese Website ist noch nicht auf dem Server, aber es gibt Backups einer früheren mit diesem Namen. Ein solches Backup bringt alles zurück: ihre Dateien und Datenbanken, ihre Einstellungen, ihre Cronjobs, ihre Programme und ihre SSH-Schlüssel. Das alles tritt an die Stelle dessen, was das Panel für die neue aufführt.",
   "not_created": "Diese Website ist noch nicht auf dem Server, es gibt also nichts zu sichern oder wiederherzustellen.",
   "lost": "Diese Website ist nicht mehr auf dem Server. Ein Backup bringt alles zurück: ihre Dateien und Datenbanken, ihre Einstellungen, ihre Cronjobs, ihre Programme und ihre SSH-Schlüssel. Das alles tritt an die Stelle dessen, was das Panel noch für sie aufführt.",
-  "lost_no_backup": "Diese Website ist nicht mehr auf dem Server, und es gibt kein Backup von ihr, sie lässt sich also nicht wiederherstellen. Unter Einstellungen können Sie sie auch hier löschen.",
+  "lost_no_backup": "Diese Website ist nicht mehr auf dem Server, und es gibt kein Backup von ihr, sie lässt sich also nicht wiederherstellen. Unter Einstellungen können Sie sie auch aus dem Panel löschen.",
   "job_runs": "Ein Vorgang dieser Website ist noch nicht beendet.",
   "restore_runs": "Eine Wiederherstellung dieser Website läuft. Diese Seite zeigt, wann sie beendet ist.",
   "restore_not_ended": "Eine Wiederherstellung dieser Website ist noch nicht beendet.",

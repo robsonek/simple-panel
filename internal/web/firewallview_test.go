@@ -182,7 +182,7 @@ func TestTheQuestionBeforeAPortIsClosed(t *testing.T) {
 		"a rule closes it": {func(p *firewallPanel) {
 			p.state.Rules = inOrder(append([]api.FirewallEntry{serverRule(t, "ufw deny 3000", false)}, append(p.state.Rules, range3000)...)...)
 		}, []string{deletes + " Another rule already keeps the port closed to those whom this one is for: ufw deny 3000."}},
-		"gone already": {func(p *firewallPanel) { p.state.Rules = p.state.Rules[1:] }, []string{deletes + " The server does not have it now, so the port stays as it is."}},
+		"gone already": {func(p *firewallPanel) { p.state.Rules = p.state.Rules[1:] }, []string{deletes + " The server does not have this rule now, so the port stays as it is."}},
 		"another is gone": {func(p *firewallPanel) { p.state.Rules = p.state.Rules[:1] },
 			[]string{closes, lockout, "The server does not have these rules of your list as they should be, and gets them as well: 9100/tcp to 192.0.2.7."}},
 	} {
@@ -208,14 +208,14 @@ func TestTheQuestionsAboutPortsSayWhatElseTheyChange(t *testing.T) {
 	p.state.Rules = p.state.Rules[:1] // that of port 9100 is gone
 	const opens = "The server does not have these rules of your list as they should be, and gets them as well: 9100/tcp to 192.0.2.7."
 	const lockout = "you lock yourself out."
-	const mayCome = "If the server lacks rules of your list, they come with it. Whether it lacks any is not known now."
+	const mayCome = "If the server lacks rules of your list, this adds them as well. Whether it lacks any is not known now."
 	const closes = "An earlier change was to delete these rules, and this does it as well: 3000/tcp to everybody."
 	open := func() response {
 		return p.change(p.get("/firewall"), "/firewall", "port", "3001", "source", "192.0.2.8")
 	}
 	again := func() response { return p.change(p.get("/firewall"), "/firewall/apply") }
 	wantText(t, "opening", open(), "This opens port 3001/tcp to 192.0.2.8 and nobody else.", opens, closes, lockout)
-	wantText(t, "applying", again(), "This brings the server to the rules of your list again. Other rules stay as they are.", opens, closes, lockout)
+	wantText(t, "applying", again(), "This puts the rules of your list on the server again. Other rules stay as they are.", opens, closes, lockout)
 	was := p.state
 	p.state, p.stateErr = api.FirewallStatus{}, errors.New("no")
 	wantText(t, "without an answer", again(), "So it is not known what the firewall lets in now.", mayCome, closes, lockout)
@@ -465,8 +465,8 @@ func TestWhatIsWrongWithTheFirewallHidesNothingElse(t *testing.T) {
 		message string
 	}{
 		"": {}, "The last change of the rules is not on the server yet. It takes away: 3000/tcp to everybody. Show progress": {store.JobQueued, ""},
-		"Close port 3000/tcp to everybody: this job failed. The firewall may still have earlier rules than the ones below. Refused by ufw The next change of the firewall, whatever it is about, also closes: 3000/tcp to everybody. Apply the rules again": {store.JobFailed, "Refused by ufw"},
-		"Close port 3000/tcp to everybody: this job was cut off. The firewall may still have earlier rules than the ones below. The next change of the firewall, whatever it is about, also closes: 3000/tcp to everybody. Apply the rules again":           {store.JobInterrupted, ""},
+		"Close port 3000/tcp to everybody: this job failed. The firewall may still have the rules as they were before, not the ones below. Refused by ufw The next change of the firewall, whatever it is about, also closes: 3000/tcp to everybody. Apply the rules again": {store.JobFailed, "Refused by ufw"},
+		"Close port 3000/tcp to everybody: this job was cut off. The firewall may still have the rules as they were before, not the ones below. The next change of the firewall, whatever it is about, also closes: 3000/tcp to everybody. Apply the rules again":           {store.JobInterrupted, ""},
 	}
 	// Each thing that is wrong with the ports, and what the page says about it in some state at least.
 	things := map[string]struct {

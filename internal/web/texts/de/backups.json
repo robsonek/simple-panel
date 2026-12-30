@@ -92,7 +92,7 @@
   "site_earlier": "Dort gibt es ein früheres Backup dieser Website, vom {time}.",
   "site_last": "Dort ist das letzte Backup dieser Website vom {time}.",
   "site_last_but": "Dort ist das letzte Backup dieser Website, das alles andere enthält, vom {time}.",
-  "failed_there": {"one": "{place}: {n} Website fehlgeschlagen", "other": "{place}: {n} Websites fehlgeschlagen"},
+  "failed_there": {"one": "{place}: Backup von {n} Website fehlgeschlagen", "other": "{place}: Backups von {n} Websites fehlgeschlagen"},
   "open": "Öffnen",
   "not_here": "Nicht auf diesem Server",
   "what_comes_back": "Diese Websites wurden gelöscht oder stammen von einem früheren Server. **Wiederherstellen** bringt eine Website mit allem zurück, auch mit ihren Einstellungen, Cronjobs, Programmen und SSH-Schlüsseln.",

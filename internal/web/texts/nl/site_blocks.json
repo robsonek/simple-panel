@@ -32,7 +32,7 @@
   "restore_earlier": "Eerdere website terugzetten",
   "try_again": "Opnieuw proberen",
   "show_job": "Bewerking tonen",
-  "locked_missing": "De server heeft deze website niet meer, dus er kan niets aan worden gewijzigd. [Het overzicht](overview) zegt hoe je hem terugkrijgt. Je kunt hem ook hier verwijderen, of opnieuw en leeg aanmaken.",
+  "locked_missing": "De server heeft deze website niet meer, dus er kan niets aan worden gewijzigd. [Het overzicht](overview) zegt hoe je hem terugkrijgt. Je kunt hem ook uit het paneel verwijderen, of opnieuw en leeg aanmaken.",
   "locked_deleting": "Het verwijderen van deze website is begonnen, dus de instellingen kunnen niet meer worden gewijzigd. Verwijder hem opnieuw om dat af te ronden.",
   "locked_not_known": "{reason} Het is niet bekend of het verwijderen is begonnen, dus de instellingen kunnen nu niet worden gewijzigd.",
   "locked_deleted": "De website wordt verwijderd, dus er kan niets meer aan worden gewijzigd.",

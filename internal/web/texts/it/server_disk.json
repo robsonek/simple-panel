@@ -13,7 +13,7 @@
   "nothing_counted": "Il pannello non misura nulla di quello che è su questo disco. Leggi [come scoprire che cosa occupa più spazio](find).",
   "more_grown": {"one": "e {n} altro", "many": "e altri {n}", "other": "e altri {n}"},
   "disable": "Se nessuno sa perché un sito cresce, disattivalo nella sua scheda Impostazioni finché qualcuno non lo scopre. I visitatori vedranno un errore, i suoi file rimangono, e i suoi programmi terminano.",
-  "open": "Non si sa ancora per tutto se sia cresciuto. La misurazione è in corso, e di solito richiede alcune ore.",
+  "open": "Di alcune cose non si sa ancora se siano cresciute. La misurazione è in corso, e di solito richiede alcune ore.",
   "unsure": "Non misurato per intero, quindi nessuno può dire se cresca: {names}.",
   "unsure_and_more": {"one": "Non misurato per intero, quindi nessuno può dire se cresca: {names} e {n} altro.", "many": "Non misurato per intero, quindi nessuno può dire se cresca: {names} e altri {n}.", "other": "Non misurato per intero, quindi nessuno può dire se cresca: {names} e altri {n}."},
   "backups_at_once": "Per liberare spazio subito, conserva i backup su questo server per meno tempo: il comando è nella pagina [Backup](backups). Quelli eliminati sono persi per sempre, quindi prima scopri che cosa riempie il disco.",

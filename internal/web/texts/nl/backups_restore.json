@@ -16,7 +16,7 @@
   "earlier_one": "De server heeft deze website nog niet, maar er zijn back-ups van een eerdere website met deze naam. Zo’n back-up brengt alles daarvan terug: de bestanden en databases, de instellingen, de cronjobs, de programma’s en de SSH-sleutels. Die komen in de plaats van wat het paneel voor de nieuwe website in zijn lijsten heeft.",
   "not_created": "De server heeft deze website nog niet, dus er valt nog geen back-up te maken of terug te zetten.",
   "lost": "De server heeft deze website niet meer. Een back-up brengt alles terug: de bestanden en databases, de instellingen, de cronjobs, de programma’s en de SSH-sleutels. Die komen in de plaats van wat het paneel nog voor deze website in zijn lijsten heeft.",
-  "lost_no_backup": "De server heeft deze website niet meer en er is geen back-up van, dus terugzetten is niet mogelijk. Onder Instellingen kun je hem ook hier verwijderen.",
+  "lost_no_backup": "De server heeft deze website niet meer en er is geen back-up van, dus terugzetten is niet mogelijk. Onder Instellingen kun je hem ook uit het paneel verwijderen.",
   "job_runs": "Een bewerking van deze website is nog niet afgelopen.",
   "restore_runs": "Deze website wordt teruggezet. Deze pagina toont wanneer dat is afgelopen.",
   "restore_not_ended": "Het terugzetten van deze website is nog niet afgelopen.",

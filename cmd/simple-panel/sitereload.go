@@ -120,7 +120,7 @@ func (c reloadClient) ask(ctx context.Context) ([]ident.ProgramName, error) {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, errors.New("this site is disabled or has no PHP, so there is nothing to reload; its page in the panel shows which of both")
 	case errors.Is(err, fs.ErrPermission):
-		return nil, fmt.Errorf("the socket %s belongs to somebody else; apply the site again in the panel", c.socket)
+		return nil, fmt.Errorf("the socket %s belongs to somebody else; apply the settings of the site again in the panel", c.socket)
 	case err != nil:
 		return nil, err
 	}
@@ -144,7 +144,7 @@ func (c reloadClient) ask(ctx context.Context) ([]ident.ProgramName, error) {
 	case "activating":
 		return nil, passing{errors.New("PHP of this site does not start; its log in the panel says why")}
 	default:
-		return nil, errors.New("PHP of this site is not running, so there is nothing to reload; if the panel is not just restoring the site, apply the site again in the panel")
+		return nil, errors.New("PHP of this site is not running, so there is nothing to reload; if the panel is not just restoring the site, apply the settings of the site again in the panel")
 	}
 	if last == "ok" {
 		return programsIn(lines[len(lines)-2]), nil
@@ -161,7 +161,7 @@ func (c reloadClient) ask(ctx context.Context) ([]ident.ProgramName, error) {
 	}
 	switch {
 	case refused != "":
-		return nil, fmt.Errorf("PHP cannot read its configuration and goes on with what it has read before: %s; apply the site again in the panel", refused)
+		return nil, fmt.Errorf("PHP cannot read its configuration and goes on with what it has read before: %s; apply the settings of the site again in the panel", refused)
 	case failed != "":
 		return nil, passing{fmt.Errorf("PHP of this site could not be reloaded: %s", failed)}
 	}

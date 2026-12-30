@@ -403,7 +403,7 @@ func TestSomeAddressesAreNotAskedForThePassword(t *testing.T) {
 	for name, except := range map[string][]string{
 		"everybody": {"0.0.0.0/0"}, "two halves": {"::/1", "8000::/1"}, "all of IPv4": {"192.0.2.7/32", "0.0.0.0/1", "128.0.0.0/1"},
 	} {
-		if err := change(keep, except...); err == nil || !strings.Contains(err.Error(), "would be left out") || s.read(PanelVhost) != before {
+		if err := change(keep, except...); err == nil || !strings.Contains(err.Error(), "would be asked for the password") || s.read(PanelVhost) != before {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

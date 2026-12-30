@@ -8,13 +8,13 @@
   "type_key": "Lukt scannen niet, typ dan deze sleutel in de app:",
   "step_choose": "2. Kies hoe je inlogt",
   "login": "Gebruikersnaam",
-  "login_hint": "Letters, cijfers en . _ @ + - zijn toegestaan.",
+  "login_hint": "Letters van a tot en met z, cijfers en . _ @ + - zijn toegestaan.",
   "step_code": "3. Voer de code in die de app nu toont",
   "create": "Account aanmaken",
   "reset": "Account resetten",
   "link_until": "Deze link werkt één keer en verloopt op {time}.",
   "link_gone": "Deze link is niet meer geldig. Een link werkt één keer en 30 minuten lang. Maak op de server een nieuwe aan.",
-  "login_rule": "De gebruikersnaam moet 1 tot 64 tekens lang zijn, alleen uit letters, cijfers of . _ @ + - bestaan en met een letter of cijfer beginnen. De namen root en panel kunnen niet: die staan in het auditlog voor iets anders.",
+  "login_rule": "De gebruikersnaam moet 1 tot 64 tekens lang zijn, alleen uit letters van a tot en met z, cijfers of . _ @ + - bestaan en met een letter of cijfer beginnen. De namen root en panel kunnen niet: die staan in het auditlog voor iets anders.",
   "login_taken": "Deze gebruikersnaam is al bezet.",
   "code_wrong": "De code klopt niet. Controleer de klok van je apparaat."
 }

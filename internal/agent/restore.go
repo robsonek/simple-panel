@@ -719,7 +719,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 	case undoErr != nil:
 		return rpc.Failed(fmt.Sprintf("%s. The site could not be put back completely; the server tries that again all the time: %s", plain(err), plain(undoErr)), errors.Join(err, undoErr))
 	case missing != "":
-		return rpc.Failed(fmt.Sprintf("%s. The files and tables of the site are as they were before, but %s. Apply the site again in the panel once that is solved", plain(err), missing), err)
+		return rpc.Failed(fmt.Sprintf("%s. The files and tables of the site are as they were before, but %s. Apply the settings of the site again in the panel once that is solved", plain(err), missing), err)
 	case created:
 		return rpc.Failed(plain(err)+". Nothing of the site stays on this server, so you can try again", err)
 	case !exists:

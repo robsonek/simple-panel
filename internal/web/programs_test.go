@@ -472,7 +472,7 @@ func TestProgramFormErrors(t *testing.T) {
 	site, path := p.open()
 	p.add(site, "queue", "php worker.php")
 	own, jobs := pageOf(site, "queue"), p.jobs()
-	const badName, badMinutes = "Use up to 31 lower-case letters, digits or -. Begin with a letter, and do not end with -.", "Enter a whole number from 1 to 180."
+	const badName, badMinutes = "Use up to 31 lower-case letters from a to z, digits or -. Begin with a letter, and do not end with -.", "Enter a whole number from 1 to 180."
 	for _, tt := range []struct{ action, name, command, minutes, field, want string }{
 		{path, "", "x", "10", "name", "Enter a name."},
 		{path, "Queue", "x", "10", "name", badName},
@@ -739,7 +739,7 @@ func TestProgramsThatOnlyTheServerHas(t *testing.T) {
 		t.Errorf("the form has %v", form)
 	}
 	question := p.change(page, own, "command", "php other.php")
-	wantText(t, "taken over and changed", question, "This takes over the program queue of a.example, which only the server has, and changes it.", "Until now: Command: php found.php")
+	wantText(t, "taken over and changed", question, "Only the server has the program queue of a.example. This takes it over and changes it.", "Until now: Command: php found.php")
 
 	// As it is, it runs already, so nobody gets anything by it.
 	if res := p.change(page, own); res.StatusCode != 303 {
@@ -759,7 +759,7 @@ func TestProgramsThatOnlyTheServerHas(t *testing.T) {
 	p.wantRow(site, "Programs", "Only on the server : bot")
 	own = pageOf(site, "bot")
 	question = p.change(p.get(own), own+"/delete")
-	wantText(t, "the question", question, "This deletes the program bot of a.example that only the server has. The panel cannot bring it back.")
+	wantText(t, "the question", question, "Only the server has the program bot of a.example. This deletes it, and the panel cannot bring it back.")
 	if res := p.confirm(question); res.StatusCode != 303 {
 		t.Fatal(res.StatusCode)
 	}

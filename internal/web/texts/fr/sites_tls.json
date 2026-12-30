@@ -62,7 +62,7 @@
   "only_here": "Pas encore sur le serveur",
   "server_differs": "{mode}. Le serveur a encore : {other}",
   "change": "Modifier",
-  "unstored": "Le serveur utilise le certificat que vous avez importé. Les paramètres du site disent autre chose, sa prochaine modification rétablirait donc le certificat précédent. Enregistrez pour garder le vôtre.",
+  "unstored": "Le serveur utilise le certificat que vous avez importé. Les paramètres du site disent autre chose, sa prochaine modification rétablirait donc le certificat précédent. Pour garder le vôtre, choisissez « Votre propre certificat » dans l’onglet Certificat et enregistrez.",
   "own": "Votre propre certificat",
   "lets_encrypt_hint": "Gratuit et reconnu par tous les navigateurs. Le panneau le demande et le renouvelle lui-même, pour tous les noms dont le DNS mène à ce serveur.",
   "own_hint": "Un certificat que vous importez ci-dessous, puis de nouveau avant qu’il expire.",

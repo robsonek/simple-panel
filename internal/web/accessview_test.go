@@ -116,7 +116,7 @@ func TestWhoCanOpenASite(t *testing.T) {
 			not: "does not ask for the password"},
 		"an application": {access: withPassword("bob"), fields: []string{"kind", "proxy", "proxy", "http://127.0.0.1:3000"},
 			wants: []string{goesOn, "The application behind the site, at http://127.0.0.1:3000, does not ask for the password. Whoever reaches it there directly gets in without it."}},
-		"Cloudflare":     {access: api.AccessSpec{CloudflareOnly: true}, wants: []string{"Only through Cloudflare Everybody can open this site, but only through Cloudflare, and unless directives of your own for nginx keep somebody out."}},
+		"Cloudflare":     {access: api.AccessSpec{CloudflareOnly: true}, wants: []string{"Only through Cloudflare Everybody can open this site, but only through Cloudflare. Directives of your own for nginx may keep somebody out."}},
 		"some addresses": {access: api.AccessSpec{BlockedIPs: blocking("198.51.100.0/24")}, wants: []string{"Open to everybody", "1 address or range is blocked."}, not: "among them"},
 		"your address":   {access: api.AccessSpec{BlockedIPs: blocking("198.51.100.0/24", "192.0.2.0/24")}, wants: []string{"2 addresses and ranges are blocked. Yours, " + clientIP + ", is among them."}},
 		"disabled": {access: withPassword("bob"), change: func(p *accessServer) {
@@ -265,7 +265,7 @@ func TestAFormOpensNothingThatTheServerKeepsClosed(t *testing.T) {
 	p.onServer(func(access *api.AccessSpec) {
 		access.CloudflareOnly, access.BasicAuth = false, &api.BasicAuth{User: "eve", Hash: siteHash}
 	})
-	wantText(t, "another password", p.save(p.get(p.path), "http3", "on"), "Another user name or password than now lets visitors in, with the user name bob.")
+	wantText(t, "another password", p.save(p.get(p.path), "http3", "on"), "Visitors will get in with another user name or password than now. The user name will be bob.")
 	p.agentHas(func() { p.fails[api.OpSiteList] = errors.New("hang up") })
 	wantText(t, "not known", p.save(p.get(p.path), "http3", "on"), "So it is not known who can open the site now. If the server is stricter than the settings of the panel, this opens what they allow.")
 	p.agentHas(func() { delete(p.fails, api.OpSiteList); p.applied = nil })
@@ -469,7 +469,7 @@ func TestWhoCanOpenASiteWithSeveralTroubles(t *testing.T) {
 
 // What the tab says of itself: what a new password does, from where you come, and that nothing can be sent now.
 func TestTheFormsOfTheTabAccess(t *testing.T) {
-	const only, nobody = "a.example only accepts this user name and, if you enter one, this password. Whoever still uses what you change here is kept out.", "nobody opens a.example without this user name and password, but the redirects go on without them."
+	const only, nobody = "a.example will only accept this user name and, if you enter one, this password. Whoever still uses what you change here will be kept out.", "Nobody will open a.example without this user name and password, but the redirects go on without them."
 	for _, tt := range []struct {
 		access    api.AccessSpec
 		says, not string

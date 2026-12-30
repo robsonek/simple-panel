@@ -103,7 +103,7 @@
   "site_earlier": "Há um backup anterior dele ali, de {time}.",
   "site_last": "O último backup dele ali é de {time}.",
   "site_last_but": "O último backup dele ali, que tem todo o resto, é de {time}.",
-  "failed_there": {"one": "{place}: {n} site falhou", "many": "{place}: {n} de sites falharam", "other": "{place}: {n} sites falharam"},
+  "failed_there": {"one": "{place}: o backup de {n} site falhou", "many": "{place}: os backups de {n} de sites falharam", "other": "{place}: os backups de {n} sites falharam"},
   "open": "Abrir",
 
   "not_here": "Não estão neste servidor",

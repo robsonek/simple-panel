@@ -782,7 +782,7 @@ func TestACreationDoesNotChangeARestoredSite(t *testing.T) {
 	}
 }
 
-// "Delete it here as well" says that the server does not have the site and that no backup is made.
+// "Delete it from the panel as well" says that the server does not have the site and that no backup is made.
 func TestADeletionDoesNotDeleteWhatHasComeSince(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		for name, o := range map[string]DeleteOptions{"panel": {}, "root": {WithoutBackup: true}} {

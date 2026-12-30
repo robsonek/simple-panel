@@ -34,7 +34,7 @@
   "try_again": "Tentar novamente",
   "show_job": "Mostrar a operação",
 
-  "locked_missing": "O servidor já não tem este site, por isso nada nele pode ser alterado. [O resumo](overview) explica como o recuperar. Também pode eliminá-lo aqui, ou voltar a criá-lo, vazio.",
+  "locked_missing": "O servidor já não tem este site, por isso nada nele pode ser alterado. [O resumo](overview) explica como o recuperar. Também pode eliminá-lo do painel, ou voltar a criá-lo, vazio.",
   "locked_deleting": "A eliminação deste site já começou, por isso as definições já não podem ser alteradas. Volte a eliminá-lo para a concluir.",
   "locked_not_known": "{reason} Não se sabe se a eliminação já começou, por isso as definições não podem ser alteradas agora.",
   "locked_deleted": "O site está a ser eliminado, por isso já nada nele pode ser alterado.",

@@ -16,7 +16,7 @@
   "ports_closed": {"one": "Una porta necessaria a questo server è chiusa", "many": "{n} porte necessarie a questo server sono chiuse", "other": "{n} porte necessarie a questo server sono chiuse"},
   "ports_partly": {"one": "Una porta necessaria a questo server non è aperta a tutti", "many": "{n} porte necessarie a questo server non sono aperte a tutti", "other": "{n} porte necessarie a questo server non sono aperte a tutti"},
   "port_closed": "{port}, {purpose}: {state}.",
-  "many_service_off": {"one": "Il PHP di {n} sito è disattivato, o lo sarà dopo il prossimo riavvio", "many": "Il PHP di {n} siti è disattivato, o lo sarà dopo il prossimo riavvio", "other": "Il PHP di {n} siti è disattivato, o lo sarà dopo il prossimo riavvio"},
+  "many_service_off": {"one": "Il PHP di {n} sito è disattivato, o lo sarà dopo il prossimo riavvio del server", "many": "Il PHP di {n} siti è disattivato, o lo sarà dopo il prossimo riavvio del server", "other": "Il PHP di {n} siti è disattivato, o lo sarà dopo il prossimo riavvio del server"},
   "many_service_missing": {"one": "Il PHP di {n} sito non è installato", "many": "Il PHP di {n} siti non è installato", "other": "Il PHP di {n} siti non è installato"},
   "many_service_old": {"one": "Il PHP di {n} sito usa ancora la versione precedente a un aggiornamento", "many": "Il PHP di {n} siti usa ancora la versione precedente a un aggiornamento", "other": "Il PHP di {n} siti usa ancora la versione precedente a un aggiornamento"},
   "many_certificate_missing": {"one": "Manca il certificato di {n} sito", "many": "Mancano i certificati di {n} siti", "other": "Mancano i certificati di {n} siti"},

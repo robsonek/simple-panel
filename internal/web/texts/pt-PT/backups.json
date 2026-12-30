@@ -95,7 +95,7 @@
   "site_earlier": "Há aí uma cópia anterior deste site, de {time}.",
   "site_last": "A última cópia deste site que aí está é de {time}.",
   "site_last_but": "A última cópia deste site que aí está, com tudo o resto, é de {time}.",
-  "failed_there": {"one": "{place}: {n} site falhou", "many": "{place}: {n} de sites falharam", "other": "{place}: {n} sites falharam"},
+  "failed_there": {"one": "{place}: a cópia de segurança de {n} site falhou", "many": "{place}: as cópias de segurança de {n} de sites falharam", "other": "{place}: as cópias de segurança de {n} sites falharam"},
   "open": "Abrir",
 
   "not_here": "Já não estão neste servidor",
@@ -111,7 +111,7 @@
   "recovery_key": "Chave de recuperação",
   "nobody_without_key": "Sem ela, ninguém consegue ler uma cópia. Guarde-a noutro sítio que não este servidor.",
   "keep_key": "Foi mostrada uma vez durante a configuração. Se ninguém a anotou, consulte-a enquanto este servidor funcionar:",
-  "remote_key": "A localização remota tem a mesma, a não ser que essa localização seja a de um servidor anterior:",
+  "remote_key": "A localização remota tem a mesma, a não ser que essa localização tenha sido usada por um servidor anterior:",
   "how_long": "Durante quanto tempo são guardadas",
   "kept_beyond": "{days}, depois uma de cada semana ou mês: {times}",
   "days": {"one": "{n} dia", "many": "{n} de dias", "other": "{n} dias"},

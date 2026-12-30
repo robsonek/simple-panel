@@ -95,7 +95,7 @@
   "site_earlier": "There is an earlier backup of it there, from {time}.",
   "site_last": "Its last backup there is from {time}.",
   "site_last_but": "Its last backup there, which has everything else, is from {time}.",
-  "failed_there": {"one": "{place}: {n} site has failed", "other": "{place}: {n} sites have failed"},
+  "failed_there": {"one": "{place}: the backup of {n} site has failed", "other": "{place}: the backups of {n} sites have failed"},
   "open": "Open",
 
   "not_here": "Not on this server",
@@ -111,7 +111,7 @@
   "recovery_key": "Recovery key",
   "nobody_without_key": "Nobody can read a backup without it. Keep it somewhere else than on this server.",
   "keep_key": "The setup has shown it once. If nobody has written it down, look it up as long as this server works:",
-  "remote_key": "The remote place has the same one, unless it was that of an earlier server:",
+  "remote_key": "The remote place has the same one, unless an earlier server used that place:",
   "how_long": "How long they are kept",
   "kept_beyond": "{days}, then one of each week or month: {times}",
   "days": {"one": "{n} day", "other": "{n} days"},

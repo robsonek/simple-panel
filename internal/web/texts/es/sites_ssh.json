@@ -47,7 +47,7 @@
   "ask_add_until": "Cambiar la contraseña del panel no pone fin a eso.",
   "ask_add_disabled": "El sitio está desactivado. Eso no impide que la clave entre.",
   "ask_delete": "Esto elimina la clave SSH {fingerprint} de {site}, así que nadie podrá volver a entrar con ella. Su nombre es {name}.",
-  "ask_delete_unlisted": "Esto elimina la clave SSH {fingerprint} de {site}, que solo tiene el servidor, así que nadie podrá volver a entrar con ella. Su nombre allí es {name}.",
+  "ask_delete_unlisted": "La clave SSH {fingerprint} de {site} solo está en el servidor. Esto la elimina, así que nadie podrá volver a entrar con ella. Su nombre allí es {name}.",
   "ask_delete_ends": "Terminan todas las sesiones SSH abiertas del sitio, las haya abierto quien las haya abierto.",
   "ask_apply": "Esto pone de nuevo en el servidor las claves SSH de {site} que hay en el panel, y repara lo que se haya cambiado allí para SSH.",
   "ask_missing": "**También podrá entrar:** {fingerprint}, que está en el panel y ahora le falta al servidor. Su nombre es {name}.",
@@ -58,5 +58,5 @@
   "ask_stays": {"one": "**Sigue permitiendo la entrada:** una clave que solo tiene el servidor.", "many": "**Siguen permitiendo la entrada:** {n} de claves que solo tiene el servidor.", "other": "**Siguen permitiendo la entrada:** {n} claves que solo tiene el servidor."},
   "ask_ends": "**Terminan:** todas las sesiones SSH abiertas del sitio, porque no tiene ninguna clave.",
   "ask_ends_maybe": "**Terminan:** todas las sesiones SSH abiertas del sitio, si el servidor no tiene para él ninguna clave que el panel no conozca.",
-  "ask_goes_on": "**Sesiones SSH abiertas:** continúan, a menos que siga abierta alguna de una clave ya eliminada, o que no haya certeza de que el servidor mantenga separados los sitios."
+  "ask_goes_on": "**Sesiones SSH abiertas:** continúan. Solo si sigue abierta alguna de una clave ya eliminada, o si no hay certeza de que el servidor mantenga separados los sitios, terminan todas."
 }

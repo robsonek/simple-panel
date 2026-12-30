@@ -140,7 +140,7 @@ var doubts = map[reflect.Type]map[string][]doubt{
 			inPHP(func(s *api.ServiceState) { s.State = "something new" }, "PHP of a.example Not known"),
 		},
 		"Since":    noDoubt("a row without it only says less"),
-		"Disabled": {inPHP(func(s *api.ServiceState) { s.Disabled = true }, "Running, but turned off It does not start again with the server: after the next restart, the site shows only errors.")},
+		"Disabled": {inPHP(func(s *api.ServiceState) { s.Disabled = true }, "Running, but turned off After the next restart of the server, it does not run, and the site shows only errors.")},
 		"OldSince": {inPHP(func(s *api.ServiceState) { s.OldSince = time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC) }, "Running in the old version")},
 		"OldReason": {inPHP(func(s *api.ServiceState) {
 			s.OldSince, s.OldReason = time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC), "no room"

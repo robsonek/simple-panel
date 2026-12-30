@@ -34,7 +34,7 @@
   "try_again": "Yeniden dene",
   "show_job": "İşlemi göster",
 
-  "locked_missing": "Bu site artık sunucuda yok, bu yüzden onunla ilgili hiçbir şey değiştirilemez. Nasıl geri alınacağı [Genel bakış](overview) sekmesinde yazar. Siteyi buradan da silebilir ya da yeni baştan, boş olarak oluşturabilirsiniz.",
+  "locked_missing": "Bu site artık sunucuda yok, bu yüzden onunla ilgili hiçbir şey değiştirilemez. Nasıl geri alınacağı [Genel bakış](overview) sekmesinde yazar. Siteyi panelden de silebilir ya da yeni baştan, boş olarak oluşturabilirsiniz.",
   "locked_deleting": "Bu sitenin silinmesi başladı, bu yüzden ayarları artık değiştirilemez. Silmeyi tamamlamak için siteyi yeniden silin.",
   "locked_not_known": "{reason} Silmenin başlayıp başlamadığı bilinmiyor, bu yüzden ayarlar şu anda değiştirilemez.",
   "locked_deleted": "Site siliniyor, bu yüzden onunla ilgili hiçbir şey artık değiştirilemez.",

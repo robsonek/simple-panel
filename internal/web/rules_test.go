@@ -17,7 +17,7 @@ import (
 // notOnPages are the rules that nobody can break in a form: the panel makes these values, or the form has its own words.
 var notOnPages = []string{
 	"the panel can add %s", // the page offers those, and refuses others itself
-	"use up to 31 lower-case letters, digits or -, starting with a letter and not ending with -", // sites_programs.bad_name
+	"use up to 31 lower-case letters from a to z, digits or -, starting with a letter and not ending with -", // sites_programs.bad_name
 	"expected %s",                            // Redis has two names to choose from
 	"expected the form sp_name_1a2b3c",       // made of the domain
 	"the password is not hashed as expected", // by the agent

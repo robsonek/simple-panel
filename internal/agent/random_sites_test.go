@@ -1533,7 +1533,7 @@ func (w *walk) failing(st step, before map[string]*siteModel) {
 	}
 	w.failed[strings.SplitN(st.name, " ", 2)[0]+": "+numbers.ReplaceAllString(err.Error(), "#")]++
 	w.learn(before)
-	if st.either || st.name == "apply" && before[st.site] != nil && !strings.Contains(err.Error(), "apply the site again") && !strings.Contains(err.Error(), "apply it again") || strings.HasPrefix(st.name, "back-up") {
+	if st.either || st.name == "apply" && before[st.site] != nil && !strings.Contains(err.Error(), "apply the settings of the site again") && !strings.Contains(err.Error(), "apply it again") || strings.HasPrefix(st.name, "back-up") {
 		w.look() // as it was
 		if w.odd > 0 {
 			return

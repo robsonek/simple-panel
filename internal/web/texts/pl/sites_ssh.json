@@ -59,7 +59,7 @@
   "ask_delete": "To usuwa klucz SSH {fingerprint} witryny {site}, więc nikt już się nim nie zaloguje. Nazwa klucza to {name}.",
   "ask_delete_unlisted": "To usuwa klucz SSH {fingerprint} witryny {site}, który ma tylko serwer, więc nikt już się nim nie zaloguje. Nazwa klucza na serwerze to {name}.",
   "ask_delete_ends": "Wszystkie otwarte sesje SSH tej witryny kończą się, bez względu na to, kto je otworzył.",
-  "ask_apply": "To jeszcze raz przenosi na serwer klucze SSH witryny {site} z panelu i naprawia to, co zmieniono tam w SSH.",
+  "ask_apply": "To ponownie wprowadza na serwer klucze SSH, które witryna {site} ma w panelu, i naprawia to, co zmieniono tam w SSH.",
   "ask_missing": "**Wpuszczany także:** {fingerprint}, który ma panel, a którego teraz brakuje na serwerze. Nazwa klucza to {name}.",
   "ask_not_known": "**Nie wiadomo:** które klucze serwer teraz wpuszcza. Potem wpuszcza wszystkie, które ma panel.",
   "ask_lets_in": "**Potem wpuszczany:** {fingerprint}. Nazwa klucza to {name}.",
@@ -73,5 +73,5 @@
   },
   "ask_ends": "**Kończą się:** wszystkie otwarte sesje SSH witryny, bo nie ma ona żadnego klucza.",
   "ask_ends_maybe": "**Kończą się:** wszystkie otwarte sesje SSH witryny, jeśli serwer nie ma dla niej klucza, którego panel nie zna.",
-  "ask_goes_on": "**Otwarte sesje SSH:** trwają dalej, chyba że zostały jeszcze sesje usuniętego klucza albo nie ma pewności, że serwer oddziela witryny od siebie."
+  "ask_goes_on": "**Otwarte sesje SSH:** trwają dalej. Wszystkie kończą się tylko wtedy, gdy są jeszcze otwarte sesje usuniętego klucza albo nie ma pewności, że serwer oddziela witryny od siebie."
 }

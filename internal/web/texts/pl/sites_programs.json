@@ -131,9 +131,9 @@
   "filled_queue": "Formularz jest wypełniony dla workera kolejki. Dopóki tego nie potwierdzisz, nic nie zostanie dodane.",
 
   "field_name": "Nazwa",
-  "name_hint": "Małe litery, cyfry i -, na przykład queue. Później nie można jej zmienić.",
+  "name_hint": "Małe litery od a do z, cyfry i -, na przykład queue. Nazwy nie można później zmienić.",
   "field_command": "Polecenie",
-  "command_hint": "Jeden wiersz, który bash wykonuje jako `{user}` w `{dir}`. `php` to PHP {php}. Program ma działać bez przerwy i nie w tle. Nie wpisuj haseł: widzą je wszyscy administratorzy, a logi panelu je zachowują.",
+  "command_hint": "Jeden wiersz, który bash wykonuje jako `{user}` w `{dir}`. `php` to PHP {php}. Polecenie ma działać bez przerwy, na pierwszym planie. Nie wpisuj haseł: widzą je wszyscy administratorzy, a logi panelu je zachowują.",
   "field_minutes": "Czas na dokończenie pracy (minuty)",
   "minutes_hint": "Tyle czasu program ma najwyżej na dokończenie tego, co robi, zanim zostanie zatrzymany albo uruchomiony ponownie. To, czego do tego czasu nie skończy, zostanie przerwane. Od 1 do {most}. Gdy serwer uruchamia się ponownie, ma najwyżej 10.",
   "minutes_hint_finishing": "Tyle czasu program ma najwyżej na dokończenie tego, co robi, zanim zostanie zatrzymany albo uruchomiony ponownie. To, czego do tego czasu nie skończy, zostanie przerwane. Od 1 do {most}. Gdy serwer uruchamia się ponownie, ma najwyżej 10. Program właśnie kończy pracę: inny czas będzie obowiązywać dopiero następnym razem, gdy będzie musiał się zakończyć.",
@@ -143,7 +143,7 @@
   "newcode_hint": "Program z Twojego projektu musi się uruchomić ponownie po wdrożeniu i po aktualizacji PHP. Odznacz to tylko dla programu, który nie ma nic wspólnego z projektem: będzie działać dalej bez przerwy i nie dostanie niczego nowego, dopóki ktoś nie uruchomi go ponownie.",
 
   "no_name": "Wpisz nazwę.",
-  "bad_name": "Użyj najwyżej 31 małych liter, cyfr lub -. Zacznij od litery i nie kończ znakiem -.",
+  "bad_name": "Użyj najwyżej 31 małych liter od a do z, cyfr lub -. Zacznij od litery i nie kończ znakiem -.",
   "name_goes": "Program o tej nazwie miał zostać usunięty, ale to się dotąd nie udało. Najpierw usuń go ponownie albo wybierz inną nazwę.",
   "name_half_gone": "Usuwanie programu o tej nazwie nie zostało dokończone. Najpierw zastosuj ponownie wszystkie programy albo wybierz inną nazwę.",
   "name_taken": "Ta witryna ma już program o tej nazwie.",

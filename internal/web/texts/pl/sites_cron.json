@@ -20,7 +20,7 @@
   "waits": "Ostatniej zmiany zadań crona nie ma jeszcze na serwerze.",
   "time": "{day}, {clock} {zone}",
   "next": "następne uruchomienie {time}",
-  "next_unless": "następne uruchomienie {time}, chyba że poprzednie będzie jeszcze trwać",
+  "next_unless": "następne uruchomienie {time}, chyba że obecne będzie jeszcze trwać",
   "next_unknown": "następne uruchomienie: nie wiadomo",
   "next_uncertain": "następne uruchomienie: nie ma pewności",
   "next_never_now": "teraz nie uruchamia się samo",

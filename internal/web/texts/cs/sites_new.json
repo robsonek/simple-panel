@@ -37,5 +37,5 @@
   "ask_network_not_known": "Není známo, kam se teď v síti dostane. Jeho síť pak bude uzavřená: co na tomto serveru nebo v soukromé síti potřebuje kromě svých databází a webů, povolíte na jeho kartě Síť.",
   "ask_closed": "Síť webu je uzavřená.",
   "network_closed": "jeho síť je {network}.",
-  "network_open": "jeho síť je {network}: web i každý, kdo do něj pronikne, se dostane na všechno na tomto serveru a v jeho soukromých sítích, i k aplikacím za jinými weby, a to bez jejich hesel. Potom ji můžete uzavřít na jeho kartě Síť."
+  "network_open": "jeho síť je {network}, takže web i každý, kdo do něj pronikne, se dostane na všechno na tomto serveru a v jeho soukromých sítích, i k aplikacím za jinými weby, a to bez jejich hesel. Potom ji můžete uzavřít na jeho kartě Síť."
 }

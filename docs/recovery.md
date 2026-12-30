@@ -102,7 +102,7 @@ sudo simple-panel backup list --site shop.example.com
 sudo simple-panel backup restore --site shop.example.com --snapshot 0123abcd
 ```
 
-If the whole directory of a site in `/var/www` is gone, neither works, and the message says what to do. First make sure that the disk with it is mounted (`findmnt`). If the files are really lost, make an empty directory, apply the site in the panel (**Overview**), and then restore it:
+If the whole directory of a site in `/var/www` is gone, neither works, and the message says what to do. First make sure that the disk with it is mounted (`findmnt`). If the files are really lost, make an empty directory, apply the settings of the site again in the panel (**Overview**), and then restore it:
 
 ```sh
 sudo mkdir /var/www/shop.example.com

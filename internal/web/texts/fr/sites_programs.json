@@ -106,9 +106,9 @@
   "filled_queue": "Le formulaire est rempli pour un worker de file d’attente. Rien n’est ajouté avant votre confirmation.",
 
   "field_name": "Nom",
-  "name_hint": "Lettres minuscules, chiffres et -, par exemple queue. Il ne pourra plus être changé.",
+  "name_hint": "Lettres minuscules de a à z, chiffres et -, par exemple queue. Le nom ne pourra plus être changé ensuite.",
   "field_command": "Commande",
-  "command_hint": "Une seule ligne, exécutée par bash en tant que `{user}` dans `{dir}`. `php` est PHP {php}. Elle doit continuer de tourner d’elle-même, et pas en arrière-plan. Pas de mots de passe : tous les administrateurs la voient, et les journaux du panneau la conservent.",
+  "command_hint": "Une seule ligne, exécutée par bash en tant que `{user}` dans `{dir}`. `php` est PHP {php}. La commande doit continuer de tourner, au premier plan. Pas de mots de passe : tous les administrateurs la voient, et les journaux du panneau la conservent.",
   "field_minutes": "Temps pour finir son travail (minutes)",
   "minutes_hint": "Pendant ce temps au plus, le programme peut poursuivre ce qu’il fait avant d’être redémarré ou arrêté. Ce qui n’est pas fini d’ici là est interrompu. De 1 à {most}. Au redémarrage du serveur, il a au plus 10 minutes.",
   "minutes_hint_finishing": "Pendant ce temps au plus, le programme peut poursuivre ce qu’il fait avant d’être redémarré ou arrêté. Ce qui n’est pas fini d’ici là est interrompu. De 1 à {most}. Au redémarrage du serveur, il a au plus 10 minutes. Il est en train de finir son travail : un autre temps ne vaudra qu’à partir de la prochaine fois qu’il doit se terminer.",
@@ -118,7 +118,7 @@
   "newcode_hint": "Un programme de votre projet doit redémarrer après un déploiement et après une mise à jour de PHP. Ne décochez la case que pour un programme sans rapport avec le projet : il continue alors sans interruption, et ne reçoit rien de ce qui est nouveau avant que quelqu’un le redémarre.",
 
   "no_name": "Saisissez un nom.",
-  "bad_name": "Utilisez au plus 31 lettres minuscules, chiffres ou -. Commencez par une lettre, et ne terminez pas par -.",
+  "bad_name": "Utilisez au plus 31 lettres minuscules de a à z, chiffres ou -. Commencez par une lettre, et ne terminez pas par -.",
   "name_goes": "Le programme de ce nom devait être supprimé, mais cela n’a pas fonctionné jusqu’ici. Supprimez-le d’abord de nouveau, ou choisissez un autre nom.",
   "name_half_gone": "La suppression du programme de ce nom n’a pas été terminée. Réappliquez d’abord tous les programmes, ou choisissez un autre nom.",
   "name_taken": "Ce site a déjà un programme de ce nom.",
@@ -138,8 +138,8 @@
   "ask_runs_both": "Une fois le programme et le site activés, il tourne en permanence en tant qu’utilisateur {user}.",
 
   "ask_change": "Cela modifie le programme {name} de {site}.",
-  "ask_take_over": "Cela reprend le programme {name} de {site}, que seul le serveur a, et le modifie.",
-  "ask_set_up": "Cela met en place le programme {name} de {site}, que le serveur n’a pas.",
+  "ask_take_over": "Seul le serveur a le programme {name} de {site}. Cela le reprend et le modifie.",
+  "ask_set_up": "Cela met en place le programme {name} de {site} sur le serveur, où il manque.",
   "ask_switch_on": "Cela active le programme {name} de {site}.",
   "ask_finish": "Cela termine la dernière modification du programme {name} de {site}.",
   "ask_start_again": "Cela redémarre le programme {name} de {site}.",
@@ -156,7 +156,7 @@
   "ask_pausing": "Il est en train d’être mis en pause avec la commande « simple-panel program stop ». Le programme actuel peut d’abord finir ce qu’il fait, mais plus sans limite : ce qui n’est pas fini dans le temps prévu est interrompu. Le nouveau ne démarre que quand le site met fin à la pause, ou quand quelqu’un le redémarre ici.",
 
   "ask_delete": "Cela supprime le programme {name} de {site}. Son journal disparaît aussi.",
-  "ask_delete_unlisted": "Cela supprime le programme {name} de {site} que seul le serveur a. Le panneau ne peut pas le rétablir. Son journal disparaît aussi.",
+  "ask_delete_unlisted": "Seul le serveur a le programme {name} de {site}. Cela le supprime, et le panneau ne peut pas le rétablir. Son journal disparaît aussi.",
   "ask_cut_off_soon": "Il finit encore son travail, et sera interrompu dans un instant de toute façon, car le site est désactivé.",
   "ask_finishing": {"one": "Il finit encore son travail. Une suppression l’interrompt après {n} seconde.", "many": "Il finit encore son travail. Une suppression l’interrompt après {n} de secondes.", "other": "Il finit encore son travail. Une suppression l’interrompt après {n} secondes."},
   "ask_finishing_until": {"one": "Il finit encore son travail, et a pour cela jusqu’au {until}. Une suppression l’interrompt après {n} seconde.", "many": "Il finit encore son travail, et a pour cela jusqu’au {until}. Une suppression l’interrompt après {n} de secondes.", "other": "Il finit encore son travail, et a pour cela jusqu’au {until}. Une suppression l’interrompt après {n} secondes."},

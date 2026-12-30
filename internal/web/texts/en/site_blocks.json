@@ -34,7 +34,7 @@
   "try_again": "Try again",
   "show_job": "Show the job",
 
-  "locked_missing": "The server does not have this site any more, so nothing about it can be changed. [Its overview](overview) says how to have it back. You can also delete it here as well, or create it anew and empty.",
+  "locked_missing": "The server does not have this site any more, so nothing about it can be changed. [Its overview](overview) says how to have it back. You can also delete it from the panel, or create it anew and empty.",
   "locked_deleting": "The deletion of this site has begun, so its settings cannot be changed any more. Delete it again to finish that.",
   "locked_not_known": "{reason} It is not known whether the deletion has begun, so the settings cannot be changed now.",
   "locked_deleted": "The site is being deleted, so nothing about it can be changed any more.",

@@ -347,7 +347,7 @@ func TestSSHTabComparesWithTheServer(t *testing.T) {
 	}
 	unlisted := path + "/unlisted/delete"
 	question := p.submit(unlisted, more.form(unlisted))
-	wantText(t, "the question", question, "deletes the SSH key SHA256:other of a.example, which only the server has, so nobody can log in with it any more. Its name there is \"robot\".", "sessions of the site end")
+	wantText(t, "the question", question, "Only the server has the SSH key SHA256:other of a.example. This deletes it, so nobody can log in with it any more. Its name there is \"robot\".", "sessions of the site end")
 	if res := p.confirm(question); res.StatusCode != 303 {
 		t.Fatalf("delete: %d %s", res.StatusCode, res.text())
 	}

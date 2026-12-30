@@ -17,7 +17,7 @@
   "earlier_one": "Bu site henüz sunucuda yok, ancak aynı adı taşıyan önceki bir sitenin yedekleri var. Böyle bir yedek o sitenin her şeyini geri getirir: dosyalarını ve veritabanlarını, ayarlarını, cron görevlerini, programlarını ve SSH anahtarlarını. Bunlar, panelde yeni site için listelenenlerin yerini alır.",
   "not_created": "Bu site henüz sunucuda yok, bu yüzden yedeklenecek veya geri yüklenecek bir şey de yok.",
   "lost": "Bu site artık sunucuda yok. Bir yedek her şeyini geri getirir: dosyalarını ve veritabanlarını, ayarlarını, cron görevlerini, programlarını ve SSH anahtarlarını. Bunlar, panelde bu site için hâlâ listelenenlerin yerini alır.",
-  "lost_no_backup": "Bu site artık sunucuda yok ve yedeği de bulunmuyor, bu yüzden geri yüklenemez. Ayarlar sekmesinden siteyi buradan da silebilirsiniz.",
+  "lost_no_backup": "Bu site artık sunucuda yok ve yedeği de bulunmuyor, bu yüzden geri yüklenemez. Ayarlar sekmesinde siteyi panelden de silebilirsiniz.",
   "job_runs": "Bu sitenin bir işlemi henüz bitmedi.",
   "restore_runs": "Bu site şu anda geri yükleniyor. Bitince bu sayfada görünür.",
   "restore_not_ended": "Bu sitenin geri yüklenmesi henüz bitmedi.",

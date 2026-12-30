@@ -8,14 +8,14 @@
   "type_key": "Se não conseguir escanear o código, digite esta chave no app:",
   "step_choose": "2. Escolha como você vai entrar",
   "login": "Login",
-  "login_hint": "São permitidos letras, dígitos e . _ @ + -",
+  "login_hint": "São permitidas letras de a a z, dígitos e . _ @ + -",
   "step_code": "3. Digite o código que o app mostra agora",
   "create": "Criar a conta",
   "reset": "Redefinir a conta",
   "link_until": "Este link funciona uma única vez e expira em {time}.",
 
   "link_gone": "Este link não é mais válido. Um link funciona uma única vez, por 30 minutos. Crie um novo no servidor.",
-  "login_rule": "O login deve ter de 1 a 64 letras, dígitos ou . _ @ + - e começar com uma letra ou um dígito. Ele não pode ser root nem panel, que têm outro significado no log de auditoria.",
+  "login_rule": "O login deve ter de 1 a 64 letras de a a z, dígitos ou . _ @ + - e começar com uma letra ou um dígito. Ele não pode ser root nem panel, que têm outro significado no log de auditoria.",
   "login_taken": "Este login já está em uso.",
   "code_wrong": "O código não confere; verifique o relógio do seu dispositivo."
 }

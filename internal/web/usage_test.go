@@ -129,7 +129,7 @@ func TestADiskThatFills(t *testing.T) {
 		not   string
 	}{
 		{api.Growing{Span: 2 * time.Hour, Pace: 2 * gb, Room: 93 * gb, Left: 9*time.Hour + 20*time.Minute, By: []api.Grown{{Name: "a.example", More: 5 * gb, From: from, To: p.time}, {Name: api.UseBackups, More: gb, From: from, To: p.time}}}, "warning",
-			[]string{"The disk with / will be full in about 9 hours. Make room before that, or get a larger disk: the page Disk space says what takes the most, and how to make room.", "It grows by about 2.0 GB every 2 hours. This has grown: a.example by 5.0 GB from 23 Dec, 07:01 to 23 Dec, 10:01 UTC; the backups on this server by 1.0 GB from", "If nobody knows why a site grows, disable it"}, "not known"},
+			[]string{"The disk with / will be full in about 9 hours. Make room before that, or get a larger disk: the page Disk space says what takes the most, and how to make room.", "It fills by about 2.0 GB every 2 hours. This has grown: a.example by 5.0 GB from 23 Dec, 07:01 to 23 Dec, 10:01 UTC; the backups on this server by 1.0 GB from", "If nobody knows why a site grows, disable it"}, "not known"},
 		{api.Growing{Span: 20 * time.Minute, Pace: 2 * gb, Room: 93 * gb, Left: 38 * time.Minute, Open: 3}, "danger",
 			[]string{"will be full in about 40 minutes", "every 20 minutes. It is not known yet how much 3 sites grew: that is being counted, which usually takes some hours."}, "disable"},
 		{api.Growing{Span: 24 * time.Hour, Pace: 2 * gb, Room: 93 * gb, Left: 9 * day, By: []api.Grown{{Name: "a.example", More: gb, From: from, To: p.time}}, MoreBy: 1, Open: 1, OpenOthers: []string{api.UseBackups, api.UseMariaDB}, Unsure: []string{"b.example", "c.example", "d.example"}, MoreUnsure: 4}, "warning",

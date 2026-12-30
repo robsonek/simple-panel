@@ -34,7 +34,7 @@
   "try_again": "Réessayer",
   "show_job": "Afficher l’opération",
 
-  "locked_missing": "Le serveur n’a plus ce site, donc rien ne peut y être modifié. [Sa vue d’ensemble](overview) dit comment le retrouver. Vous pouvez aussi le supprimer ici, ou le recréer vide.",
+  "locked_missing": "Le serveur n’a plus ce site, donc rien ne peut y être modifié. [Sa vue d’ensemble](overview) dit comment le retrouver. Vous pouvez aussi le supprimer du panneau, ou le recréer vide.",
   "locked_deleting": "La suppression de ce site a commencé, ses paramètres ne peuvent donc plus être modifiés. Supprimez-le de nouveau pour la terminer.",
   "locked_not_known": "{reason} On ne sait pas si la suppression a commencé, les paramètres ne peuvent donc pas être modifiés maintenant.",
   "locked_deleted": "Le site est en cours de suppression, donc rien ne peut plus y être modifié.",

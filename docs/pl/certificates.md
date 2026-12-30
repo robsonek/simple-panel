@@ -16,7 +16,7 @@ Jeśli pasuje kilka naraz, są tam wszystkie, najgorszy na początku. To samo m�
 - **Samopodpisany:** serwer wystawił go sam, więc przeglądarki ostrzegają. Certyfikatu z Let's Encrypt jeszcze nie ma albo tak zostało wybrane.
 - **Niekompletny:** niektórych nazw witryny nie ma w certyfikacie, więc przeglądarki tam ostrzegają. Zakładka mówi, których.
 - **Przeglądarki ostrzegają:** dotyczy certyfikatu wgranego przez Ciebie, a powód jest obok, na przykład brakuje certyfikatu jego wystawcy.
-- **Zamówienie się nie udało** i **Nie dla wszystkich nazw:** co przeszkadza, jest napisane w części **Let's Encrypt**.
+- **Zamówienie się nie udało** i **Niemożliwe dla niektórych nazw:** co przeszkadza, jest napisane w części **Let's Encrypt**.
 - **Wkrótce się kończy,** gdy zostało mniej niż 14 dni, i **Wygasł:** swój własny certyfikat wgraj ponownie. Certyfikat z Let's Encrypt powinien był się odnowić dużo wcześniej.
 - **Jeszcze nieodnowiony:** certyfikat z Let's Encrypt odnawia się około 30 dni przed końcem, a ten się nie odnowił. Panel sam zamawia nowy około 22 dni przed końcem, a jeśli to się nie uda, zakładka o tym mówi. Jeśli nie chcesz czekać, poszukaj powodu na serwerze: `sudo tail -n 50 /var/log/letsencrypt/letsencrypt.log`.
 - **Brak:** certyfikatu nie ma albo nie da się go odczytać. Naprawia to **Zastosuj ponownie ustawienia** na zakładce Przegląd, jeśli jest tam ten przycisk.

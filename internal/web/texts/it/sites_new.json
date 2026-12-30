@@ -37,5 +37,5 @@
   "ask_network_not_known": "Non si sa che cosa raggiunga adesso nella rete. In seguito la sua rete sarà chiusa: ciò che gli serve su questo server o in una rete privata, oltre ai suoi database e ai siti web, lo consenti nella sua scheda Rete.",
   "ask_closed": "La rete del sito è chiusa.",
   "network_closed": "la sua rete è {network}.",
-  "network_open": "la sua rete è {network}: il sito, e chi riesce a violarlo, raggiunge tutto su questo server e nelle sue reti private, anche le applicazioni dietro altri siti, aggirando le loro password. Poi puoi chiuderla nella sua scheda Rete."
+  "network_open": "la sua rete è {network}, quindi il sito, e chi riesce a violarlo, raggiunge tutto su questo server e nelle sue reti private, anche le applicazioni dietro altri siti, aggirando le loro password. Poi puoi chiuderla nella sua scheda Rete."
 }

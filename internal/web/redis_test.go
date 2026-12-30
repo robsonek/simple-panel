@@ -1724,7 +1724,7 @@ func TestApplyingAgainSaysWhatItChanges(t *testing.T) {
 	p.onServer(running(mainRedis, 128, false, 1))
 	question := p.send(p.get(path), path+"/apply")
 	wantText(t, "a difference and one that is missing", question,
-		"Redis main gets 256 MB and refuses new data when it is full. Until now it has 128 MB and removes data when it is full.",
+		"Redis main gets 256 MB and refuses new data when it is full. At present it has 128 MB and removes data when it is full.",
 		"Redis second is set up, without any data.")
 	if strings.Contains(question.text(), "can be lost") {
 		t.Errorf("nothing is lost: %s", question.text())

@@ -121,9 +121,9 @@
   "filled_queue": "Form bir kuyruk işleyicisi için dolduruldu. Siz onaylamadan hiçbir şey eklenmez.",
 
   "field_name": "Ad",
-  "name_hint": "Küçük harfler, rakamlar ve -, örneğin queue. Sonradan değiştirilemez.",
+  "name_hint": "a ile z arasındaki küçük harfler, rakamlar ve -, örneğin queue. Ad sonradan değiştirilemez.",
   "field_command": "Komut",
-  "command_hint": "Tek satır; bash tarafından `{dir}` dizininde `{user}` kullanıcısı olarak çalıştırılır. `php` komutu PHP {php} sürümüdür. Komut kendiliğinden sürmeli ve arka plana geçmemelidir. Parola yazmayın: Tüm yöneticiler bunu görür ve panelin günlüklerinde saklanır.",
+  "command_hint": "Tek satır; bash tarafından `{dir}` dizininde `{user}` kullanıcısı olarak çalıştırılır. `php` komutu PHP {php} sürümüdür. Komut sürekli çalışmalı ve ön planda kalmalıdır. Parola yazmayın: Tüm yöneticiler bunu görür ve panelin günlüklerinde saklanır.",
   "field_minutes": "İşini bitirme süresi (dakika)",
   "minutes_hint": "Program, yeniden başlatılmadan veya durdurulmadan önce elindeki işe en fazla bu kadar devam edebilir. O zamana kadar bitmeyen iş yarıda kesilir. 1 ile {most} arasında. Sunucu yeniden başlarken en fazla 10 dakikası vardır.",
   "minutes_hint_finishing": "Program, yeniden başlatılmadan veya durdurulmadan önce elindeki işe en fazla bu kadar devam edebilir. O zamana kadar bitmeyen iş yarıda kesilir. 1 ile {most} arasında. Sunucu yeniden başlarken en fazla 10 dakikası vardır. Şu anda işini bitiriyor: Yeni bir süre yalnızca bir sonraki sonlandırılışından itibaren geçerli olur.",
@@ -133,7 +133,7 @@
   "newcode_hint": "Projenizin bir programı, dağıtımdan ve PHP güncellemesinden sonra yeniden başlamalıdır. İşareti yalnızca projeyle ilgisi olmayan bir program için kaldırın: O program bunlar sırasında çalışmaya devam eder ve biri onu yeniden başlatana kadar yeniliklerden hiçbirini almaz.",
 
   "no_name": "Bir ad girin.",
-  "bad_name": "En fazla 31 küçük harf, rakam veya - kullanın. Harfle başlayın ve - ile bitirmeyin.",
+  "bad_name": "En fazla 31 karakter kullanın: a ile z arasındaki küçük harfler, rakamlar veya -. Harfle başlayın ve - ile bitirmeyin.",
   "name_goes": "Bu addaki program silinecekti, ancak bu şimdiye kadar işe yaramadı. Önce onu yeniden silin ya da başka bir ad seçin.",
   "name_half_gone": "Bu addaki programın silinmesi tamamlanmadı. Önce tüm programları yeniden uygulayın ya da başka bir ad seçin.",
   "name_taken": "Bu sitede bu adda bir program zaten var.",

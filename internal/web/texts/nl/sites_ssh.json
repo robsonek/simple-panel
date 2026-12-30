@@ -47,7 +47,7 @@
   "ask_add_until": "Een ander wachtwoord voor het paneel verandert daar niets aan.",
   "ask_add_disabled": "De website is uitgeschakeld. De sleutel geeft toch toegang.",
   "ask_delete": "Hiermee wordt de SSH-sleutel {fingerprint} van {site} verwijderd, dus niemand kan er nog mee inloggen. De naam van de sleutel is {name}.",
-  "ask_delete_unlisted": "Hiermee wordt de SSH-sleutel {fingerprint} van {site} verwijderd, die alleen op de server staat. Niemand kan er dan nog mee inloggen. De naam van de sleutel daar is {name}.",
+  "ask_delete_unlisted": "De SSH-sleutel {fingerprint} van {site} staat alleen op de server. Hiermee wordt die verwijderd, dus niemand kan er nog mee inloggen. De naam van de sleutel daar is {name}.",
   "ask_delete_ends": "Alle open SSH-sessies van de website worden beëindigd, wie ze ook heeft geopend.",
   "ask_apply": "Hiermee worden de SSH-sleutels die {site} in het paneel heeft, opnieuw op de server gezet, en wordt gerepareerd wat daar voor SSH is gewijzigd.",
   "ask_missing": "**Krijgt ook toegang:** {fingerprint}, een sleutel die het paneel heeft en die nu op de server ontbreekt. De naam ervan is {name}.",
@@ -58,5 +58,5 @@
   "ask_stays": {"one": "**Blijft toegang geven:** een sleutel die alleen op de server staat.", "other": "**Blijven toegang geven:** {n} sleutels die alleen op de server staan."},
   "ask_ends": "**Wordt beëindigd:** alle open SSH-sessies van de website, omdat die geen sleutel heeft.",
   "ask_ends_maybe": "**Wordt beëindigd:** alle open SSH-sessies van de website, als de server er geen sleutel voor heeft die het paneel niet kent.",
-  "ask_goes_on": "**Open SSH-sessies:** die lopen door, tenzij er nog sessies van een verwijderde sleutel open zijn, of het niet zeker is dat de server de websites van elkaar gescheiden houdt."
+  "ask_goes_on": "**Open SSH-sessies:** die lopen door. Alleen als er nog sessies van een verwijderde sleutel open zijn, of als het niet zeker is dat de server de websites van elkaar gescheiden houdt, worden ze allemaal beëindigd."
 }

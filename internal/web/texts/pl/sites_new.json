@@ -38,5 +38,5 @@
   "ask_network_not_known": "Nie wiadomo, z czym może teraz łączyć się w sieci. Potem jej sieć będzie zamknięta: na to, czego poza swoimi bazami danych i witrynami potrzebuje na tym serwerze albo w sieci prywatnej, zezwalasz na jej zakładce Sieć.",
   "ask_closed": "Sieć witryny jest zamknięta.",
   "network_closed": "jej sieć jest {network}.",
-  "network_open": "jej sieć jest {network}: witryna i każdy, kto się do niej włamie, mogą łączyć się ze wszystkim na tym serwerze i w jego sieciach prywatnych, także z aplikacjami innych witryn, z pominięciem ich haseł. Możesz ją potem zamknąć na jej zakładce Sieć."
+  "network_open": "jej sieć jest {network}, więc witryna i każdy, kto się do niej włamie, mogą łączyć się ze wszystkim na tym serwerze i w jego sieciach prywatnych, także z aplikacjami innych witryn, z pominięciem ich haseł. Możesz ją potem zamknąć na jej zakładce Sieć."
 }

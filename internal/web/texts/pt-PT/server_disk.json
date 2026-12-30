@@ -13,7 +13,7 @@
   "nothing_counted": "O painel não mede nada do que está neste disco. Leia [como descobrir o que ocupa mais espaço](find).",
   "more_grown": {"one": "e mais {n}", "many": "e mais {n}", "other": "e mais {n}"},
   "disable": "Se ninguém souber por que motivo um site cresce, desative-o no separador Definições até alguém descobrir. Os visitantes veem então um erro, os ficheiros mantêm-se e os programas do site terminam.",
-  "open": "Ainda não se sabe de tudo se cresceu. Isso está a ser medido, o que normalmente demora algumas horas.",
+  "open": "De algumas coisas ainda não se sabe se cresceram. Estão a ser medidas, o que normalmente demora algumas horas.",
   "unsure": "Não medidos por inteiro, por isso ninguém pode dizer se crescem: {names}.",
   "unsure_and_more": {"one": "Não medidos por inteiro, por isso ninguém pode dizer se crescem: {names} e mais {n}.", "many": "Não medidos por inteiro, por isso ninguém pode dizer se crescem: {names} e mais {n}.", "other": "Não medidos por inteiro, por isso ninguém pode dizer se crescem: {names} e mais {n}."},
   "backups_at_once": "Para libertar espaço de imediato, guarde as cópias de segurança neste servidor durante menos tempo: a página [Cópias de segurança](backups) tem o comando. As que forem eliminadas perdem-se definitivamente, por isso descubra primeiro o que está a encher o disco.",

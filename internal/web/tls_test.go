@@ -590,7 +590,7 @@ func TestAValidCertificateHasNoDoubt(t *testing.T) {
 		reflect.TypeFor[api.TLSName](): {
 			"Name":    none,
 			"Covered": about("Incomplete", func(_ *tlsPanel, state *api.TLSState) { state.Names[1].Covered = false }),
-			"Problem": about("Not possible for each name Something is in the way", func(_ *tlsPanel, state *api.TLSState) { state.Names[1].Problem = "www.a.example leads away" }),
+			"Problem": about("Not possible for some names Something is in the way", func(_ *tlsPanel, state *api.TLSState) { state.Names[1].Problem = "www.a.example leads away" }),
 			"Advice":  none, "Warning": none,
 		},
 		reflect.TypeFor[api.Certificate](): {
@@ -783,7 +783,7 @@ const (
 	tlsEnds       = "Expires soon The certificate expires on %s and was not renewed yet, although it should have been."
 	tlsLate       = "Not renewed yet The certificate expires on %s and was not renewed yet, although it should have been."
 	tlsFailed     = "Order failed The last order from Let's Encrypt has failed."
-	tlsInTheWay   = "Not possible for each name Something is in the way of a name, so it gets no new certificate from Let's Encrypt at present."
+	tlsInTheWay   = "Not possible for some names Something is in the way of a name, so it gets no new certificate from Let's Encrypt at present."
 	tlsOwnUntil   = "It is valid until %s, and nobody renews it but you."
 	tlsUntil      = "It is valid until %s."
 	tlsOwnValid   = "Valid Your certificate covers all names of the site and is valid until %s. Nobody renews it but you."

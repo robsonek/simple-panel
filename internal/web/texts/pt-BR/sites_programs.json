@@ -134,9 +134,9 @@
   "filled_queue": "O formulário está preenchido para um worker de fila. Nada é adicionado antes de você confirmar.",
 
   "field_name": "Nome",
-  "name_hint": "Letras minúsculas, dígitos e -, por exemplo queue. Ele não pode ser alterado depois.",
+  "name_hint": "Letras minúsculas de a a z, dígitos e -, por exemplo queue. O nome não pode ser alterado depois.",
   "field_command": "Comando",
-  "command_hint": "Uma linha, executada pelo bash como `{user}` em `{dir}`. `php` é o PHP {php}. O comando precisa continuar rodando por si só, e não em segundo plano. Nada de senhas: todos os administradores o veem, e os logs do painel o guardam.",
+  "command_hint": "Uma linha, executada pelo bash como `{user}` em `{dir}`. `php` é o PHP {php}. O comando precisa continuar rodando, em primeiro plano. Nada de senhas: todos os administradores o veem, e os logs do painel o guardam.",
   "field_minutes": "Tempo para terminar o trabalho (minutos)",
   "minutes_hint": "Durante esse tempo, o programa pode continuar o que está fazendo antes de ser reiniciado ou parado. O que não estiver pronto até lá é interrompido. De 1 a {most}. Quando o servidor reinicia, ele tem no máximo 10.",
   "minutes_hint_finishing": "Durante esse tempo, o programa pode continuar o que está fazendo antes de ser reiniciado ou parado. O que não estiver pronto até lá é interrompido. De 1 a {most}. Quando o servidor reinicia, ele tem no máximo 10. Ele está terminando o trabalho neste momento: outro tempo só vale a partir da próxima vez que ele precisar terminar.",
@@ -146,7 +146,7 @@
   "newcode_hint": "Um programa do seu projeto precisa iniciar de novo depois de um deploy e depois de uma atualização do PHP. Só retire a marca para um que não tem nada a ver com o projeto: ele continua durante isso e não recebe nada do que é novo até alguém reiniciá-lo.",
 
   "no_name": "Digite um nome.",
-  "bad_name": "Use até 31 letras minúsculas, dígitos ou -. Comece com uma letra e não termine com -.",
+  "bad_name": "Use até 31 letras minúsculas de a a z, dígitos ou -. Comece com uma letra e não termine com -.",
   "name_goes": "O programa com este nome deveria ter sido excluído, mas isso não funcionou até agora. Exclua-o antes novamente ou escolha outro nome.",
   "name_half_gone": "A exclusão do programa com este nome não foi concluída. Aplique antes todos os programas novamente ou escolha outro nome.",
   "name_taken": "Este site já tem um programa com este nome.",
@@ -170,8 +170,8 @@
   "ask_runs_both": "Quando o programa e o site estiverem ativados, ele fica sempre em execução como o usuário {user}.",
 
   "ask_change": "Isso altera o programa {name} do site {site}.",
-  "ask_take_over": "Isso adota o programa {name} do site {site}, que só o servidor tem, e o altera.",
-  "ask_set_up": "Isso configura o programa {name} do site {site}, que o servidor não tem.",
+  "ask_take_over": "O programa {name} do site {site} só existe no servidor. Isso o adota e o altera.",
+  "ask_set_up": "Isso configura o programa {name} do site {site} no servidor, onde ele falta.",
   "ask_switch_on": "Isso ativa o programa {name} do site {site}.",
   "ask_finish": "Isso conclui a última alteração do programa {name} do site {site}.",
   "ask_start_again": "Isso inicia novamente o programa {name} do site {site}.",
@@ -196,7 +196,7 @@
   "ask_pausing": "Ele está sendo colocado em pausa pelo comando “simple-panel program stop”. O atual pode antes terminar o que está fazendo, mas não mais sem limite: o que não estiver pronto dentro do tempo dele é interrompido. O novo só inicia quando o site acabar com a pausa ou quando alguém o reiniciar aqui.",
 
   "ask_delete": "Isso exclui o programa {name} do site {site}. O log dele também é excluído.",
-  "ask_delete_unlisted": "Isso exclui o programa {name} do site {site} que só o servidor tem. O painel não pode trazê-lo de volta. O log dele também é excluído.",
+  "ask_delete_unlisted": "O programa {name} do site {site} só existe no servidor. Isso o exclui, e o painel não pode trazê-lo de volta. O log dele também é excluído.",
   "ask_cut_off_soon": "Ele ainda está terminando o trabalho e será interrompido em instantes de qualquer forma, porque o site está desativado.",
   "ask_finishing": {
     "one": "Ele ainda está terminando o trabalho. Uma exclusão o interrompe depois de {n} segundo.",

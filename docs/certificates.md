@@ -16,7 +16,7 @@ If several things are so at once, all of them stand there, the worst first. The 
 - **Self-signed:** the server has made it itself, so browsers warn. The one from Let's Encrypt has not come yet, or you have chosen it like that.
 - **Incomplete:** some names of the site are not in the certificate, so browsers warn there. The tab says which.
 - **Browsers warn:** this is about a certificate that you have uploaded, and the reason stands beside it, for example that the certificate of its issuer is missing.
-- **Order failed** and **Not possible for each name:** what is in the way stands below **Let's Encrypt**.
+- **Order failed** and **Not possible for some names:** what is in the way stands below **Let's Encrypt**.
 - **Expires soon,** with less than 14 days left, and **Expired:** upload a certificate of your own again. One from Let's Encrypt should have been renewed long before.
 - **Not renewed yet:** a certificate from Let's Encrypt is renewed about 30 days before its end, and this one was not. The panel orders a new one itself about 22 days before the end, and then the tab says if that fails. If you do not want to wait, look for the reason on the server: `sudo tail -n 50 /var/log/letsencrypt/letsencrypt.log`.
 - **Missing:** the certificate is not there or cannot be read. **Apply the settings again** on the overview, if it is there, repairs that.

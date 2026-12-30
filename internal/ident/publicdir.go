@@ -30,7 +30,7 @@ func ParsePublicDir(s string) (PublicDir, error) {
 		return fail("the path is too long")
 	}
 	if !publicDirPattern.MatchString(s) {
-		return fail("use a relative path such as public or current/public, with letters, digits, . _ -")
+		return fail("use a relative path such as public or current/public, with letters from a to z or A to Z, digits, . _ -")
 	}
 	if strings.Contains(s, "..") {
 		return fail(".. is not allowed")
