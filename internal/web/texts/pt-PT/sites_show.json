@@ -51,7 +51,7 @@
   "next_network": "Se ele usar mais alguma coisa neste servidor ou numa rede privada, como um servidor de e-mail em `127.0.0.1`, o PostgreSQL ou um Redis próprio, [permita-o](network). Até lá, recebe aí «Connection refused» ou «Could not connect to server».",
   "step_by_step": "{name} passo a passo",
   "new_tab": "num novo separador",
-  "can_go": "Se já não precisar dele, elimine-o também aqui. Um novo começo volta a criá-lo, vazio.",
+  "can_go": "Se já não precisar dele, elimine-o também aqui. Para começar de novo, volte a criá-lo, vazio.",
   "restore": "Restaurá-lo a partir de uma cópia",
   "delete_here": "Eliminá-lo também aqui",
   "recreate": "Voltar a criá-lo, vazio",

@@ -3,7 +3,7 @@
   "title": "Programa {name}",
   "title_unlisted": "Programa {name}, só no servidor",
   "not_deleted": "Devia ter sido eliminado, mas isso não resultou, por isso pode continuar a funcionar. Volte a eliminá-lo.",
-  "unlisted": "O painel não lista este programa, por exemplo porque o painel foi instalado novamente. Adote-o abaixo para o alterar aqui, ou elimine-o.",
+  "unlisted": "Este programa não está na lista do painel, por exemplo porque o painel foi instalado novamente. Adote-o abaixo para o alterar aqui, ou elimine-o.",
   "differs_form": "As definições abaixo são as do servidor, e guardar mantém-nas. **Voltar a aplicar todos os programas** repõe as do painel.",
   "restart": "Reiniciar",
   "output": "Saída",

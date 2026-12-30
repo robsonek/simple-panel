@@ -37,7 +37,7 @@
   "passkey_not_used": "Não foi usada nenhuma chave de acesso: houve um cancelamento, demorou demasiado tempo ou não existe nenhuma para este endereço. Tente mais uma vez, ou use um código. Se o navegador avisar sobre o certificado desta página, as chaves de acesso não funcionam até isso ficar resolvido.",
   "passkey_twice": "Este dispositivo ou gestor de palavras-passe já tem uma chave de acesso da sua conta.",
   "passkey_late": "Esta página esteve aberta demasiado tempo. Volte à página Conta e adicione aí novamente a chave de acesso. Para isso é preciso um código novo.",
-  "passkey_failed": "O navegador não conseguiu fazer isto. A mensagem dele: {message}",
+  "passkey_failed": "O navegador não conseguiu fazer isto. Mensagem do navegador: {message}",
   "no_answer": "O painel não respondeu. Tente novamente daqui a pouco, ou use um código.",
   "nothing_to_sign": "O painel não consegue pedir uma chave de acesso neste momento. Tente novamente daqui a pouco, ou use um código.",
   "changed": "Houve entretanto uma alteração, por isso nada foi feito.",

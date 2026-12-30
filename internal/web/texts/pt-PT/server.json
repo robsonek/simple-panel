@@ -17,7 +17,7 @@
   "cut_off_and_over": "Começou em {time}. Não ficou nada dela por concluir, e não há nada pendente. Este aviso mantém-se até uma instalação ter êxito.",
   "finish": "Concluir a instalação",
   "repair_installs": {"one": "Instala {n} pacote e mais nada", "many": "Instala {n} de pacotes e mais nada", "other": "Instala {n} pacotes e mais nada"},
-  "repair_unknown": "Conclui o que não precisa de nenhuma atualização. Não se sabe o que mais é preciso: {reason}",
+  "repair_unknown": "Conclui o que não precisa de nenhuma atualização. Não se sabe que mais é preciso: {reason}",
   "repair_only": "Não instala nenhuma atualização.",
 
   "recommendations": "Recomendações",
@@ -145,7 +145,7 @@
   "change": "Alterar",
   "email": "E-mail para o Let's Encrypt",
   "email_address": "Endereço de e-mail",
-  "email_hint": "O Let's Encrypt pode escrever para lá sobre os certificados de todos os sites e deste painel.",
+  "email_hint": "O Let's Encrypt pode escrever para este endereço sobre os certificados de todos os sites e deste painel.",
   "change_address": "Alterar o endereço",
   "gate": "Palavra-passe à entrada do painel",
   "gate_off": "Desativada",
@@ -154,7 +154,7 @@
   "gate_then": "A partir daí, o início de sessão só é mostrado depois deste nome de utilizador e desta palavra-passe, exceto aos endereços abaixo. Todas as outras pessoas com conta precisam deles.",
   "gate_hint": "Pelo menos 12 caracteres. Não pode ser mostrada mais tarde.",
   "ask_gate": "Isto define a palavra-passe à entrada do painel, com o nome de utilizador {user}.",
-  "gate_except": "Endereços a que ela não é pedida",
+  "gate_except": "A estes endereços não é pedida a palavra-passe",
   "gate_except_unseen": "Endereços e intervalos como `192.0.2.7`, `198.51.100.0/24` ou `2001:db8::/32`, separados por espaços ou por linhas. O painel não vê o seu endereço por trás do proxy da Cloudflare nem através de um túnel, por isso isto não funciona nesses casos.",
   "gate_not_asked": {"one": "Não é pedida a {n} endereço ou intervalo.", "many": "Não é pedida a {n} de endereços e intervalos.", "other": "Não é pedida a {n} endereços e intervalos."},
   "gate_keep_hint": "Pelo menos 12 caracteres. Deixe em branco para manter a atual, que não pode ser mostrada.",
@@ -208,5 +208,5 @@
   "ask_write_modules": "Aplica-se da próxima vez que um programa pedir um destes módulos. Um que já esteja carregado mantém-se até o servidor ser reiniciado.",
   "ask_reboot": "Isto reinicia o servidor. Durante um ou dois minutos, não é possível aceder a nenhum site, às suas bases de dados nem a este painel. As tarefas cron e as sessões SSH em curso são interrompidas.",
   "ask_reboot_waits": "As operações do painel que estão em espera são feitas primeiro. Se houver pacotes a ser instalados ou só meio instalados, ou se estiver em curso uma cópia de segurança ou um restauro, o servidor não é reiniciado.",
-  "ask_reboot_programs": {"one": "Os programas dos sites que estão sempre a funcionar podem primeiro acabar o que estão a fazer, durante até {n} minuto. O reinício pode demorar esse tempo a mais.", "many": "Os programas dos sites que estão sempre a funcionar podem primeiro acabar o que estão a fazer, durante até {n} de minutos. O reinício pode demorar esse tempo a mais.", "other": "Os programas dos sites que estão sempre a funcionar podem primeiro acabar o que estão a fazer, durante até {n} minutos. O reinício pode demorar esse tempo a mais."}
+  "ask_reboot_programs": {"one": "Os programas dos sites que estão sempre a funcionar podem primeiro acabar o que estão a fazer, no máximo durante {n} minuto. O reinício pode demorar esse tempo a mais.", "many": "Os programas dos sites que estão sempre a funcionar podem primeiro acabar o que estão a fazer, no máximo durante {n} de minutos. O reinício pode demorar esse tempo a mais.", "other": "Os programas dos sites que estão sempre a funcionar podem primeiro acabar o que estão a fazer, no máximo durante {n} minutos. O reinício pode demorar esse tempo a mais."}
 }

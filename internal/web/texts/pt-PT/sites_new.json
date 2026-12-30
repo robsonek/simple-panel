@@ -11,7 +11,7 @@
   "files_static": "Os visitantes veem o diretório `{dir}`",
   "gets": "O que recebe",
   "what_it_gets": "O site recebe um certificado autoassinado, com o qual os navegadores mostram um aviso, e, automaticamente, um do Let's Encrypt assim que os seus registos DNS apontarem para este servidor.",
-  "closed": "A rede do site está fechada: ele acede à internet, às suas bases de dados e aos sites deste servidor, e o que mais precisar aqui tem de ser permitido no separador Rede. [Mais sobre isto](more)",
+  "closed": "A rede do site está fechada: ele acede à internet, às suas bases de dados e aos sites deste servidor, e tudo o resto de que precisar aqui tem de ser permitido no separador Rede. [Mais sobre isto](more)",
   "closed_proxy": "A aplicação por trás de um proxy inverso não faz parte do site, por isso isto não a restringe.",
   "cannot_close": "{why} Por isso, a rede de um site novo fica aberta: ele acede a tudo neste servidor e nas suas redes privadas, tal como quem o invadir. Isso exige um código. Para a ter fechada desde o início, isso tem de ser reparado primeiro. O painel volta a tentar sozinho de poucos em poucos minutos, por isso espere um pouco depois da reparação e recarregue esta página.",
   "create": "Criar site",
@@ -35,7 +35,7 @@
   "ask_not_closable": "{why} Até isso ser reparado, o site não pode ser adotado.",
   "ask_open": "Por isso, a rede do site {site} fica aberta: o site, e quem o invadir, acede a tudo neste servidor e nas suas redes privadas, incluindo as aplicações por trás de outros sites, sem passar pelas palavras-passe deles.",
   "ask_open_also": "Por isso, a rede do site {site} fica então aberta, mesmo que estivesse fechada: o site, e quem o invadir, acede a tudo neste servidor e nas suas redes privadas, incluindo as aplicações por trás de outros sites, sem passar pelas palavras-passe deles.",
-  "ask_network_not_known": "Não se sabe a que é que ele acede agora na rede. A rede fica então fechada: o que precisar neste servidor ou numa rede privada, além das suas bases de dados e dos sites, tem de ser permitido no separador Rede.",
+  "ask_network_not_known": "Não se sabe a que é que ele acede agora na rede. A rede fica então fechada: aquilo de que precisar neste servidor ou numa rede privada, além das suas bases de dados e dos sites, tem de ser permitido no separador Rede.",
   "ask_closed": "A rede do site está fechada.",
   "network_closed": "a rede dele está {network}.",
   "network_open": "a rede dele está {network}: o site, e quem o invadir, acede a tudo neste servidor e nas suas redes privadas, incluindo as aplicações por trás de outros sites, sem passar pelas palavras-passe deles. Pode fechá-la depois no separador Rede."

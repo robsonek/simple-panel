@@ -21,7 +21,7 @@
   "not_complete": "Incompleta",
   "why_not_complete": "A criação dela não chegou ao fim. **Nova palavra-passe** conclui-a.",
   "missing": "Em falta",
-  "why_missing": "O MariaDB já não a tem. **Nova palavra-passe** volta a criá-la, vazia. Com os seus dados, só volta a partir de uma [cópia de segurança](backups).",
+  "why_missing": "O MariaDB já não a tem. **Nova palavra-passe** volta a criá-la, vazia. Com os dados, só pode ser recuperada a partir de uma [cópia de segurança](backups).",
   "not_deleted": "Não eliminada",
   "why_not_deleted": "[A última eliminação](job) falhou ou foi interrompida. O utilizador dela pode já não existir, e então os programas são recusados. Volte a eliminá-la, ou escolha **Nova palavra-passe** para a manter.",
   "new_password": "Nova palavra-passe",

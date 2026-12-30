@@ -1,7 +1,7 @@
 {
   "enter_code": "Para confirmar, introduza um código novo.",
-  "changed": "O efeito desta ação mudou desde que o leu. Leia o que ela faz agora e depois confirme.",
-  "changed_code_unused": "O efeito desta ação mudou desde que o leu. Leia-o novamente e depois confirme. O seu código não foi usado.",
+  "changed": "O que esta ação faz mudou desde que leu a página. Leia o que faz agora e depois confirme.",
+  "changed_code_unused": "O que esta ação faz mudou desde que leu a página. Leia-a novamente e depois confirme. O seu código não foi usado.",
   "other_language": "O painel está agora num idioma diferente do da página que leu. Leia-a novamente e depois confirme.",
   "other_language_code_unused": "O painel está agora num idioma diferente do da página que leu. Leia-a novamente e depois confirme. O seu código não foi usado.",
   "passkey_refused": "O painel não aceita aqui esta chave de acesso. Tente mais uma vez, ou introduza um código.",

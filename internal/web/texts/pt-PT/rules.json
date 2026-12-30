@@ -96,7 +96,7 @@
   "many_exceptions": {"one": "A rede de um site pode ter, no máximo, {n} exceção.", "many": "A rede de um site pode ter, no máximo, {n} de exceções.", "other": "A rede de um site pode ter, no máximo, {n} exceções."},
   "port_twice": "A porta {port} deste servidor está indicada duas vezes.",
   "itself": "{network} é este próprio servidor: em vez disso, permita uma porta deste servidor.",
-  "metadata": "{network} não pode ser permitido: em endereços como este, os fornecedores de cloud entregam os segredos do servidor.",
+  "metadata": "Não é possível permitir {network}: em endereços destes, os fornecedores de cloud entregam os segredos do servidor.",
   "azure": "{address} não pode ser permitido: é aí que o Azure diz a este servidor o que fazer. Neste endereço, um site só acede ao servidor de nomes.",
   "not_private": "{network} não está dentro de uma rede privada, como 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 ou fc00::/7. Ao que está na internet, um site acede sem exceção."
 }

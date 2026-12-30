@@ -38,7 +38,7 @@
   "limits": "Limites",
   "memory_mb": "Limite de memória (MB)",
   "memory_mb_hint": "A memória máxima que um pedido pode usar. De {min} a {max}.",
-  "upload_mb": "Maior ficheiro carregado (MB)",
+  "upload_mb": "Tamanho máximo de ficheiro (MB)",
   "upload_mb_hint": "O maior ficheiro que um visitante pode carregar. De {min} a {max}.",
   "max_exec": "Tempo de execução (segundos)",
   "max_exec_hint": "Durante quanto tempo um script pode ser executado antes de o PHP o parar. De {min} a {max}.",
@@ -50,7 +50,7 @@
   "save": "Guardar e aplicar",
   "save_anyway": "Guardar mesmo assim",
 
-  "memory_unknown": "Não foi possível verificar a memória deste servidor, por isso não se sabe se estes limites são adequados.",
+  "memory_unknown": "Não foi possível verificar a memória deste servidor, por isso não se sabe se ela chega para estes limites.",
   "too_large": {"one": "{n} processo de {size} MB pode usar {need} MB, mais do que os {most} MB que um site pode ter ({percent} da memória deste servidor). Se isso acontecer, há pedidos que falham.", "many": "{n} de processos de {size} MB cada um podem usar {need} MB, mais do que os {most} MB que um site pode ter ({percent} da memória deste servidor). Se isso acontecer, há pedidos que falham.", "other": "{n} processos de {size} MB cada um podem usar {need} MB, mais do que os {most} MB que um site pode ter ({percent} da memória deste servidor). Se isso acontecer, há pedidos que falham."},
 
   "wrong_number": "Introduza um número inteiro entre {min} e {max}.",

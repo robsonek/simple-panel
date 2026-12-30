@@ -9,7 +9,7 @@
   "job_failed": "**{title}: esta operação falhou.** O servidor pode ter ainda definições diferentes das que estão abaixo.",
   "job_cut_off_all": "**{title}: esta operação foi interrompida.** O servidor tem tudo o que está aqui listado. Voltar a aplicá-lo só conclui o que foi interrompido.",
   "job_failed_all": "**{title}: esta operação falhou.** O servidor tem tudo o que está aqui listado. Voltar a aplicá-lo só conclui o que foi interrompido.",
-  "not_as_listed": "O Redis no servidor não está como o painel o lista.",
+  "not_as_listed": "O Redis no servidor não está como na lista do painel.",
   "apply": "Voltar a aplicá-lo",
 
   "changed": "O Redis deste site foi entretanto alterado, por isso nada foi feito.",
@@ -51,7 +51,7 @@
   "server_refuses": "No servidor, tem {memory} MB e recusa dados novos quando está cheio.",
   "not_yet": "As novas definições ainda não se aplicam.",
   "still_there": "Devia ter sido removido, mas isso não resultou, por isso ainda lá está com os seus dados. A próxima alteração aqui volta a tentá-lo.",
-  "unlisted": "O painel não conhece este, por exemplo porque o painel foi instalado novamente. Adote-o para o alterar aqui. Ele mantém os seus dados.",
+  "unlisted": "O painel não conhece este, por exemplo porque foi instalado novamente. Adote-o para o alterar aqui. Ele mantém os seus dados.",
 
   "down": "O Redis {name} não está a funcionar",
   "down_text": "Enquanto assim for, falta o que o site guarda nele, e as páginas podem mostrar erros.",
@@ -127,7 +127,7 @@
   "asks_loses": "O Redis {name} do site {site} mantém tudo o que tem agora. A partir daí, quando estiver cheio, remove o que não é usado há mais tempo: podem perder-se trabalhos que lá estejam à espera e sessões.",
   "asks_loses_now": "O Redis {name} do site {site} passa a ter menos espaço: {memory} MB. O que tiver em uso para além disso é removido de imediato, a começar pelo que não é usado há mais tempo: podem perder-se trabalhos que lá estejam à espera e sessões. O separador Redis diz quanto tem em uso. Depois disso, continua a remover dessa forma quando estiver cheio.",
   "asks_loses_unknown": "Neste momento, o servidor não diz o que tem o Redis {name} do site {site}. O que não couber em {memory} MB é removido de imediato. A partir daí, quando estiver cheio, remove o que não é usado há mais tempo: podem perder-se trabalhos que lá estejam à espera e sessões.",
-  "asks_apply": "Isto dá ao servidor o Redis do site {site} tal como o painel o lista.",
+  "asks_apply": "Isto põe no servidor o Redis do site {site} tal como está na lista do painel.",
   "asks_new": "O Redis {name} é configurado, sem quaisquer dados.",
   "asks_gets_removes": "O Redis {name} recebe {memory} MB e remove dados quando está cheio.",
   "asks_gets_refuses": "O Redis {name} recebe {memory} MB e recusa dados novos quando está cheio.",

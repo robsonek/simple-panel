@@ -70,7 +70,7 @@
   "all_lose_it": "Todos os sites com esta versão deixam de a ter, e as páginas, as tarefas cron e os programas que precisam dela mostram erros a partir daí: {sites}.",
   "none_loses_it": "Nenhum site usa o PHP {version} neste momento. As definições da extensão mantêm-se.",
   "restarts": "O PHP deles é reiniciado, um após outro, e cada um só se conseguir voltar a arrancar. O que um site estiver a responder nesse momento tem até 10 segundos para terminar. Os programas destes sites podem primeiro acabar o que estão a fazer.",
-  "imagick_risk": "O ImageMagick lê centenas de formatos, e são repetidamente encontradas falhas de segurança nele. Um site que aceita ficheiros carregados por visitantes entrega-lhos, por isso adicione-a só se um site precisar dela.",
+  "imagick_risk": "O ImageMagick lê centenas de formatos, e são repetidamente encontradas falhas de segurança nele. Um site que aceita ficheiros carregados por visitantes passa-os ao ImageMagick, por isso adicione a extensão só se um site precisar dela.",
   "holes": "São repetidamente encontradas falhas de segurança nela, por isso tenha cuidado se um site aceitar ficheiros carregados por visitantes.",
   "pdf_unknown": "Não se sabe se o Ghostscript está neste servidor. Se estiver, o ImageMagick executa-o para os ficheiros PDF que os visitantes carregam, e é mais um programa com um historial de falhas de segurança.",
   "reads_pdf": "O Ghostscript está instalado neste servidor, e o ImageMagick executa-o para os ficheiros PDF que os visitantes carregam. É mais um programa com um historial de falhas de segurança. Se mais nada precisar dele, remova-o no servidor: `sudo apt remove ghostscript`",

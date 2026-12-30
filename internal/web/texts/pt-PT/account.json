@@ -40,7 +40,7 @@
 
   "passkeys": "As suas chaves de acesso",
   "no_passkey": "Ainda nenhuma. Com uma, inicia sessão com a impressão digital, o rosto ou o PIN do dispositivo, em vez do nome de utilizador, da palavra-passe e do código. [Mais sobre chaves de acesso](more)",
-  "unknown_passkey": "Se não reconhecer alguma, remova-a e [leia o que mais deve fazer](what). Uma nova palavra-passe não remove as chaves de acesso.",
+  "unknown_passkey": "Se não reconhecer alguma, remova-a e [leia que mais deve fazer](what). Uma nova palavra-passe não remove as chaves de acesso.",
   "maybe_copy": "Pode existir uma cópia",
   "not_here": "Não funciona aqui",
   "only_at": "só em {domain}",

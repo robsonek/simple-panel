@@ -44,9 +44,9 @@
   "without_number": {"one": "{n} deles sem número", "many": "{n} deles sem número", "other": "{n} deles sem número"},
   "more_doubt": "alguns destes números são antigos ou incompletos",
 
-  "elsewhere": "O diretório dele está num disco próprio, por isso os seus ficheiros não são aqui contados. O painel não verifica se esse disco está cheio.",
+  "elsewhere": "O diretório dele está num disco próprio, por isso os seus ficheiros não são aqui contados. O painel não verifica quanto espaço está ocupado nesse disco.",
   "unseen": {"one": "Não foi possível verificar {n} diretório ou ficheiro: o acesso está vedado, foi entretanto movido, está noutro disco ou a demasiada profundidade.", "many": "Não foi possível verificar {n} de diretórios ou ficheiros: o acesso está vedado, foram entretanto movidos, estão noutro disco ou a demasiada profundidade.", "other": "Não foi possível verificar {n} diretórios ou ficheiros: o acesso está vedado, foram entretanto movidos, estão noutro disco ou a demasiada profundidade."},
-  "late": "A medição demorou demasiado tempo e foi terminada.",
+  "late": "A medição demorou demasiado tempo e foi interrompida.",
   "cut": "Não medido por inteiro: {names}.",
   "unknown_parts": "Não se sabe: {names}.",
   "failed": "A última medição não teve êxito: {reason}",

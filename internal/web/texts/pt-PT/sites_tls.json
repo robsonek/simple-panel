@@ -30,7 +30,7 @@
   "incomplete": "Incompleto",
   "valid": "Válido",
   "own_valid": "O certificado que carregou abrange todos os nomes do site e é válido até {time}. Tem de ser renovado por si.",
-  "order_valid": "O certificado do Let's Encrypt abrange todos os nomes do site e é válido até {time}. Deve ser renovado automaticamente cerca de um mês antes.",
+  "order_valid": "O certificado do Let's Encrypt abrange todos os nomes do site e é válido até {time}. Está previsto que seja renovado automaticamente cerca de um mês antes.",
 
   "new_in_use": "O site usa o novo certificado.",
   "names": "Nomes",
