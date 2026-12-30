@@ -1,0 +1,22 @@
+{
+  "title": "Auditní log",
+  "words": "Jen záznamy s těmito slovy",
+  "words_hint": "Například název, adresa, web nebo výsledek.",
+  "search": "Hledat",
+  "caption": "Záznamy auditního logu, nejnovější první",
+  "when": "Kdy",
+  "who": "Kdo",
+  "what": "Co",
+  "on_what": "Čeho se týká",
+  "from": "Odkud",
+  "result": "Výsledek",
+  "on_the_server": "na serveru",
+  "no_match": "Žádný záznam to neobsahuje.",
+  "no_older_match": "Žádný starší záznam to neobsahuje.",
+  "none": "Nejsou tu žádné záznamy.",
+  "none_older": "Starší záznamy nejsou.",
+  "pages": "Stránky auditního logu",
+  "newest": "Nejnovější záznamy",
+  "older": "Starší záznamy",
+  "what_is_here": "Záznamy zůstávají nejméně rok. Co dělá root na serveru bez příkazu panelu, tu není."
+}

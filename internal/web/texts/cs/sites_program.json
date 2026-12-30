@@ -1,0 +1,23 @@
+{
+  "all": "Všechny programy tohoto webu",
+  "title": "Program {name}",
+  "title_unlisted": "Program {name}, jen na serveru",
+  "not_deleted": "Měl být smazán, ale nepodařilo se to, takže možná stále běží. Smažte ho znovu.",
+  "unlisted": "Panel tento program v seznamu nemá, například proto, že byl nainstalován znovu. Níže program převezměte, abyste ho mohli měnit tady, nebo ho smažte.",
+  "differs_form": "Nastavení níže jsou ta ze serveru a uložením se zachovají. Tlačítko **Znovu nastavit všechny programy** vrátí ta z panelu.",
+  "restart": "Restartovat",
+  "output": "Výstup",
+  "output_file": "Nejnovější řádek je poslední. Server uchovává posledních 10 až 20 MB v souboru `{file}`. Uživatel tohoto webu ho může číst přes [SFTP](ssh).",
+  "output_unknown": "Nepodařilo se ho přečíst.",
+  "output_none": "Žádný není, protože tento program na serveru není.",
+  "change": "Změnit",
+  "change_title": "Změna nastavení",
+  "settings": "Nastavení",
+  "settings_on": {"one": "Zapnutý, na dokončení práce má {n} minutu", "few": "Zapnutý, na dokončení práce má {n} minuty", "many": "Zapnutý, na dokončení práce má {n} minuty", "other": "Zapnutý, na dokončení práce má {n} minut"},
+  "settings_off": {"one": "Vypnutý, na dokončení práce má {n} minutu", "few": "Vypnutý, na dokončení práce má {n} minuty", "many": "Vypnutý, na dokončení práce má {n} minuty", "other": "Vypnutý, na dokončení práce má {n} minut"},
+  "take_over": "Převzít",
+  "save": "Uložit",
+  "save_hint": "Pokud se tím spustí příkaz, který teď neběží, potvrdíte další krok kódem.",
+  "delete": "Smazat",
+  "delete_what": "I s jeho logem"
+}

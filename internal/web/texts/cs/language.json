@@ -1,0 +1,21 @@
+{
+  "name": "Čeština",
+  "direction": "ltr",
+  "finished": "yes",
+  "months": "1 2 3 4 5 6 7 8 9 10 11 12",
+  "day": "{day}.\u00a0{month}.\u00a0{year}",
+  "time": "{day}.\u00a0{month}.\u00a0{year} {clock} UTC",
+  "lately": "{day}.\u00a0{month}. {clock}",
+  "and": "{list} a {last}",
+  "comma": "{list}, {next}",
+  "semicolon": "{list}; {next}",
+  "sentences": "{sentence} {next}",
+  "thousands": "\u00a0",
+  "thousands_from": "1000",
+  "decimal": ",",
+  "size": "{number}\u00a0{unit}",
+  "size_units": "B kB MB GB TB",
+  "size_unknown": "Není známo",
+  "percent": "{number}\u00a0%",
+  "quoted": "„{words}“"
+}
