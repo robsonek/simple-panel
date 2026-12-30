@@ -128,9 +128,19 @@ func (s Server) Change(ctx context.Context, want Wanted, ssh []int) error {
 	if err != nil {
 		return err
 	}
+	before, _, err := s.Read()
+	if err != nil {
+		return err
+	}
+	// One by hand in place of a rule of the panel is not named to anybody, see Look. If the list does not have that rule any more, it goes.
+	known := adopt(f.lines, slices.Concat(lines, before.lines(ssh, f.ipv6)))
 	var unnamed []string
-	for _, l := range adopt(f.lines, lines) {
-		if name := l.String(); !l.isOurs() && !slices.Contains(want.Going, name) && !slices.Contains(unnamed, name) {
+	for i, l := range f.lines {
+		switch name := l.String(); {
+		case l.isOurs() || slices.Contains(want.Going, name) || slices.Contains(unnamed, name):
+		case known[i].isOurs():
+			want.Going = append(want.Going, name)
+		default:
 			unnamed = append(unnamed, name)
 		}
 	}
@@ -153,12 +163,14 @@ func (s Server) Clean(ctx context.Context, want Wanted, ssh []int) error {
 	if _, err := want.checked(ssh, f.ipv6); err != nil {
 		return err
 	}
-	want.Going = nil
+	want.Due, want.Going = true, nil
+	for _, l := range f.lines {
+		if name := l.String(); !l.isOurs() && !slices.Contains(want.Going, name) {
+			want.Going = append(want.Going, name)
+		}
+	}
 	if err := s.save(want); err != nil {
 		return err
-	}
-	for _, l := range f.lines {
-		want.Going = append(want.Going, l.String())
 	}
 	return s.bring(ctx, want, ssh, true)
 }
@@ -208,8 +220,8 @@ func (s Server) bring(ctx context.Context, want Wanted, ssh []int, deletes bool)
 		}
 	}
 	for _, l := range lines {
-		if !deletes && slices.ContainsFunc(adopted, func(there line) bool { return !there.isOurs() && there.about() == l.about() }) {
-			continue // see Keep
+		if !deletes && slices.ContainsFunc(adopted, func(there line) bool { return !there.isOurs() && there.aboutBoth() == l.aboutBoth() }) {
+			continue // see Keep. ufw would change the halves for IPv4 and IPv6 together
 		}
 		needed = append(needed, l)
 		args := append(l.words(false), "comment", l.comment)
@@ -235,12 +247,19 @@ func (s Server) bring(ctx context.Context, want Wanted, ssh []int, deletes bool)
 	}
 	if deletes && !f.refuses {
 		s.Say("The firewall let in whatever no rule was about. Closing that")
+		on, err := s.On(ctx)
+		if err != nil {
+			return err
+		}
+		if want.Loading = on; on { // once ufw has the policy in its files, nothing else tells that the kernel lacks it
+			if err := s.save(want); err != nil {
+				return err
+			}
+		}
 		if _, err := s.ufw(ctx, "default", "deny", "incoming"); err != nil {
 			return err
 		}
-		if on, err := s.On(ctx); err != nil {
-			return err
-		} else if on {
+		if on {
 			if err := s.load(ctx, &want); err != nil {
 				return err
 			}

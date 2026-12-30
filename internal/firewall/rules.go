@@ -47,6 +47,13 @@ func (l line) about() line {
 	return l
 }
 
+// aboutBoth is about, for IPv4 and IPv6 alike.
+func (l line) aboutBoth() line {
+	l = l.about()
+	l.ipv6 = false
+	return l
+}
+
 // adopt returns rules where one that somebody has made by hand counts as that of the panel for the same connections, if it lets them in as
 // well. ufw has only one for these, so just the comment differs.
 func adopt(there, wanted []line) []line {
