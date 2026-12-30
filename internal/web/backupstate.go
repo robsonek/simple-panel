@@ -48,7 +48,7 @@ func (h *health) stateOf(p api.BackupPlace, now time.Time) (state placeState) {
 	trouble := func(key string, title, text texts.Text) {
 		state.Troubles = append(state.Troubles, placeTrouble{key, title, text})
 	}
-	if own.Error != "" || own.Whole { // it can have no words for it
+	if own.Error != "" || own.Whole || !p.LastRun.IsZero() && own.LastSuccess.IsZero() { // it can have no words for it
 		trouble("backup-failed", texts.Of("backups.bar_failed", "place", title), oneReason(capital(own.Error)))
 	}
 	if p.CheckError != "" {
