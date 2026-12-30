@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 
@@ -44,8 +43,8 @@ func (s *Setup) closePorts(ctx context.Context) error {
 		return err
 	}
 	if len(s.sshAlone) > 0 {
-		err = server.Keep(ctx, want, nil)
-	} else {
+		err = server.Open(ctx, nil)
+	} else if err = s.letsMeIn(server, want); err == nil {
 		err = server.Clean(ctx, want, ports)
 	}
 	if err != nil {
@@ -55,14 +54,10 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	staysOn, err := s.firewallStaysOn()
-	if err != nil {
-		return err
-	}
 	if _, err := s.wanted(ctx, ufwUnit); err != nil {
 		return err
 	}
-	if state.On && staysOn && state.Refuses {
+	if state.On && state.StaysOn && state.Refuses {
 		return nil
 	}
 	if len(s.sshAlone) > 0 {
@@ -83,29 +78,25 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	} else if !slices.Equal(now, ports) { // minutes can have passed since the start of the setup
 		return s.closePorts(ctx)
 	}
-	if want, _, err = s.firewallServer().Read(); err != nil {
-		return err
-	}
-	return server.Enable(ctx, want)
+	return server.Enable(ctx, want, ports)
 }
 
-// firewallStaysOn reports whether ufw turns the firewall on when the system starts. Its
-// output only says if it is on now.
-func (s *Setup) firewallStaysOn() (bool, error) {
-	data, err := os.ReadFile(s.at("/etc/ufw/ufw.conf"))
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
+// letsMeIn returns an error if the firewall would not let in whoever runs this over SSH. He may have let himself in with a rule by hand, on
+// the console, or have turned the firewall off.
+func (s *Setup) letsMeIn(server firewall.Server, want firewall.Wanted) error {
+	clients, own, err := s.sshClients()
+	if err != nil || !own {
+		return err
 	}
-	if err != nil {
-		return false, err
+	if in, err := server.LetsIn(want, clients[0]); in || err != nil {
+		return err
 	}
-	on := false
-	for line := range strings.Lines(string(data)) {
-		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "ENABLED="); ok {
-			on = strings.EqualFold(strings.Trim(value, `"'`), "yes")
-		}
+	s.firewallLeftOff = true
+	way := "Put this address on the list for SSH first, on the page Firewall"
+	if len(want.SSH) == 0 {
+		way = "The firewall has no rules for IPv6: set IPV6=yes in /etc/default/ufw"
 	}
-	return on, nil
+	return fmt.Errorf("the firewall stays as it is, because you come from %s, and it would not let you in at your next login. %s, or run this command on the console of the server", clients[0], way)
 }
 
 // firewallOn reports whether the firewall works and an earlier run may have
@@ -132,11 +123,7 @@ func (s *Setup) keepSSHOpen(ctx context.Context) (firewalls, ssh error) {
 	ports := append(running, conf.Ports()...)
 	slices.Sort(ports)
 	return s.exclusively(ctx, s.run, func() error {
-		want, _, err := s.firewallServer().Read()
-		if err != nil {
-			return err
-		}
-		return s.firewallServer().Keep(ctx, want, slices.Compact(ports))
+		return s.firewallServer().Open(ctx, slices.Compact(ports))
 	}), errors.Join(runningErr, confErr)
 }
 

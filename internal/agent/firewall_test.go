@@ -46,7 +46,7 @@ func withFirewall(t *testing.T, on *server) *firewallServer {
 		}
 		return sysrun.Result{Stdout: out}, nil
 	}
-	s.iptables = func(ipv6 bool) string { return s.fw.Iptables(ipv6) }
+	s.iptables = func(ipv6 bool, chain string) string { return s.fw.Iptables(ipv6, chain) }
 	s.ssh = func(c sysruntest.Call) (sysrun.Result, error) {
 		if c.Path == systemctl {
 			return sysrun.Result{Stdout: s.socket}, nil
@@ -109,7 +109,7 @@ func TestTheFirewallGetsTheListOfThePanel(t *testing.T) {
 	if !s.fw.LetsIn("203.0.113.9", 3000, "tcp") || !s.fw.LetsIn("192.0.2.7", 3001, "udp") || s.fw.LetsIn("203.0.113.9", 3001, "udp") {
 		t.Errorf("%q", s.fw.Has())
 	}
-	if now := s.present(); len(now.Rules) != 2 || len(now.Others) > 0 || now.Unfinished || slices.ContainsFunc(now.Fixed, func(f api.FixedPort) bool { return !f.Open }) || len(now.Fixed) != 4 {
+	if now := s.present(); len(now.Rules) != 2 || len(now.Others) > 0 || slices.ContainsFunc(now.Fixed, func(f api.FixedPort) bool { return !f.Open }) || len(now.Fixed) != 4 {
 		t.Errorf("%+v", now)
 	}
 	if _, err := s.apply(nil, rule(t, "3001", "udp", "192.0.2.0/24", "")); err != nil || s.fw.LetsIn("203.0.113.9", 3000, "tcp") || !s.fw.LetsIn("203.0.113.9", 22, "tcp") || !s.fw.LetsIn("203.0.113.9", 443, "udp") {
@@ -162,18 +162,27 @@ func TestTheAgentKeepsTheFirewall(t *testing.T) {
 	if err := s.keep(); err != nil || len(s.present().Rules) != 1 || !s.fw.LetsIn("203.0.113.9", 3000, "tcp") {
 		t.Errorf("%v, %+v", err, s.present())
 	}
-	// The kernel refuses a rule, so the change fails. The next look finishes it, also what it was to close.
+	// The kernel refuses a rule, so the change fails. The next look adds what is wanted. The rules of somebody else are asked about again, and
+	// until then what the list had before stays beside them.
 	others := []string{"ufw allow from 198.51.100.9", "ufw deny 80/tcp"}
 	s.fw.Refuses = "allow tcp 4000"
-	if _, err := s.apply(others, rule(t, "4000", "tcp", "", "")); err == nil || !s.fw.LetsIn("203.0.113.9", 3000, "tcp") && s.fw.On || !s.present().Unfinished {
+	if _, err := s.apply(others, rule(t, "4000", "tcp", "", "")); err == nil || !s.fw.LetsIn("203.0.113.9", 3000, "tcp") && s.fw.On {
 		t.Errorf("%v, %+v", err, s.present())
 	}
 	if _, err := s.apply(others, rule(t, "4000", "tcp", "", "")); err == nil || !strings.Contains(err.Error(), "the firewall is off, because it cannot load its rules") {
 		t.Errorf("the reader does not learn why: %v", err)
 	}
 	s.fw.Refuses = ""
-	if err := s.keep(); err != nil || !s.fw.On || s.fw.LetsIn("203.0.113.9", 3000, "tcp") || !s.fw.LetsIn("203.0.113.9", 4000, "tcp") || !s.fw.LetsIn("203.0.113.9", 80, "tcp") || s.present().Unfinished {
+	if err := s.keep(); err != nil || !s.fw.On || !s.fw.LetsIn("203.0.113.9", 4000, "tcp") || s.fw.LetsIn("203.0.113.9", 80, "tcp") || len(s.present().Others) != 2 {
 		t.Errorf("%v, %q, %+v", err, s.fw.Has(), s.present())
+	}
+	if _, err := s.apply(others, rule(t, "4000", "tcp", "", "")); err != nil || s.fw.LetsIn("203.0.113.9", 3000, "tcp") || !s.fw.LetsIn("203.0.113.9", 80, "tcp") || len(s.present().Others) > 0 {
+		t.Errorf("%v, %q, %+v", err, s.fw.Has(), s.present())
+	}
+	// SSH has left a port. That rule goes by itself.
+	s.somebody("allow 2200/tcp comment 'simple-panel: SSH'")
+	if err := s.keep(); err != nil || s.fw.LetsIn("203.0.113.9", 2200, "tcp") {
+		t.Errorf("%v, %q", err, s.fw.Has())
 	}
 	// The owner has turned it off.
 	s.somebody("disable")
@@ -232,7 +241,7 @@ func TestWhatIsNotKnownAboutTheFirewallIsAnError(t *testing.T) {
 				return ufw(args)
 			}
 		},
-		"the rules in the kernel": func(s *firewallServer) { s.iptables = func(bool) string { return "" } },
+		"the rules in the kernel": func(s *firewallServer) { s.iptables = func(bool, string) string { return "" } },
 	} {
 		s := newFirewall(t)
 		s.somebody("allow 25/tcp")

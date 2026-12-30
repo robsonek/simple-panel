@@ -70,8 +70,7 @@ type FirewallStatus struct {
 	Rules  []FirewallRule  // those of the list of the panel that are there, also if the present panel does not know them
 	Others []FirewallOther // which go with the next change
 
-	Unfinished bool // the last change has begun and has not come to its end
-	Services   []Service
+	Services []Service
 }
 
 // SSHPurpose is that of a FixedPort of the SSH server.

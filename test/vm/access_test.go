@@ -844,6 +844,30 @@ func checkRulesOfOthers(t *testing.T, app api.FirewallRule, check func(what stri
 	ufw("route delete allow 9999")
 	ufw("delete " + outgoing)
 
+	// ufw is ended while it loads the rules: it is to be on, and the kernel has none. The agent sees that when it starts. A firewall that
+	// somebody has turned off stays off.
+	output(t, "/lib/ufw/ufw-init", "force-stop")
+	check("without rules in the kernel", map[string]bool{clientIP(2) + " 9103": true})
+	if state := firewallState(t); state.Active {
+		t.Errorf("without rules in the kernel: %+v", state)
+	}
+	output(t, "/usr/bin/systemctl", "restart", agentUnit)
+	within(t, time.Minute, "the agent loads the rules", func() bool { return firewallState(t).Active })
+	check("after the agent has started", map[string]bool{clientIP(2) + " 9103": false, clientIP(2) + " 9100": true, clientIP(2) + " 22": true, clientIP(2) + " 443": true})
+	output(t, "/usr/sbin/iptables", "-P", "INPUT", "ACCEPT")
+	if state := firewallState(t); !state.Active || state.Refuses {
+		t.Errorf("the kernel lets in everybody: %+v", state)
+	}
+	output(t, "/usr/bin/systemctl", "restart", agentUnit)
+	within(t, time.Minute, "the agent sets the policy", func() bool { return firewallState(t).Refuses })
+	ufw("disable")
+	output(t, "/usr/bin/systemctl", "restart", agentUnit)
+	time.Sleep(20 * time.Second)
+	if firewallState(t).Active {
+		t.Error("the agent has turned on a firewall that somebody has turned off")
+	}
+	ufw("--force enable")
+
 	// The kernel has lost rules, as if it had refused them.
 	for client, args := range map[string][]string{
 		clientIP(2): {"/usr/sbin/iptables", "-D", "ufw-user-input"},
@@ -1148,7 +1172,11 @@ func TestSetupFirewallRules(t *testing.T) {
 		output(t, "/usr/bin/systemctl", "kill", "--kill-whom=all", "--signal=KILL", agentUnit)
 		<-done
 		waitActive(t, agentUnit)
-		within(t, time.Minute, "the agent finishes the change by itself", func() bool { return !firewallState(t).Unfinished })
+		// It adds what is missing by itself, whenever it was killed. That may have been before it had the list.
+		within(t, time.Minute, "the agent finishes the change by itself", func() bool {
+			state := firewallState(t)
+			return state.Active && state.Refuses && !slices.ContainsFunc(state.Fixed, func(f api.FixedPort) bool { return !f.Open }) && (len(state.Rules) == 0 || len(state.Rules) == 3)
+		})
 	}
 	eventually(t, "the rules are applied again", func() bool { return applyFirewall(t, app, some, game) == nil })
 	check("after interruptions", open)

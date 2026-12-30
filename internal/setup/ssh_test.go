@@ -173,7 +173,7 @@ func TestConfirmSSHRefusesOtherSessions(t *testing.T) {
 		h.write(authFile, tt.auth)
 		before := h.snapshot()
 		calls := len(h.Calls())
-		asks := regexp.MustCompile(`^/usr/sbin/sshd -T$|^/usr/sbin/ufw status$|^/usr/sbin/ip6?tables -S ufw6?-user-input$`)
+		asks := regexp.MustCompile(`^/usr/sbin/sshd -T$|^/usr/sbin/ufw status$|^/usr/sbin/ip6?tables -S (ufw6?-user-input|INPUT)$`)
 		err := h.ConfirmSSH(t.Context(), tt.env)
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: %v", name, err)

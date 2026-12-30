@@ -378,7 +378,7 @@ func (a *Agent) databasePort(ctx context.Context, dbs databases, p rpc.Progress)
 		return err
 	}
 	networks := dbs.networks()
-	if !want.Due && slices.Equal(want.Databases, networks) {
+	if slices.Equal(want.Databases, networks) {
 		return nil
 	}
 	ssh, err := a.sshPorts(ctx)
@@ -442,7 +442,7 @@ func (a *Agent) settlePort(ctx context.Context, p rpc.Progress) error {
 		return err
 	}
 	want, _, err := a.firewall(p).Read()
-	if err != nil || !want.Due && slices.Equal(want.Databases, dbs.networks()) {
+	if err != nil || slices.Equal(want.Databases, dbs.networks()) {
 		return err
 	}
 	release, err := a.acquireWithin(ctx, changeLock, changeLockWait)

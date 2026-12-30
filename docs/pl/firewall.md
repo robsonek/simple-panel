@@ -69,3 +69,5 @@ To polecenie włącza ją z regułami panelu:
 ```sh
 sudo simple-panel setup
 ```
+
+Aby ją wyłączyć, uruchom `sudo ufw disable`. Wtedy z każdym portem serwera można się połączyć. Zapora zatrzymana tylko przez `systemctl` wraca w ciągu sześciu godzin.

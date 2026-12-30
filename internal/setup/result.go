@@ -191,9 +191,7 @@ func (s *Setup) resultFirewall(ctx context.Context) ([]string, error) {
 	case isOn && !state.Refuses:
 		problems = append(problems, "the firewall lets in whatever no rule is about")
 	}
-	if on, err := s.firewallStaysOn(); err != nil {
-		return nil, err
-	} else if !on && !s.firewallLeftOff {
+	if isOn && !state.StaysOn && !s.firewallLeftOff {
 		problems = append(problems, "the firewall is off after the next start of the system")
 	}
 	if closed := closedPorts(state, true); len(closed) > 0 && len(s.sshAlone) == 0 {

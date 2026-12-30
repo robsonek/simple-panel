@@ -248,7 +248,7 @@ func newFirewallView(state api.FirewallStatus, problem error, list store.Firewal
 		view.Others = append(view.Others, row)
 	}
 
-	if isFirewallOn(state) && !state.Unfinished && !view.Lacking && strange == 0 && len(view.Others) == 0 {
+	if isFirewallOn(state) && !view.Lacking && strange == 0 && len(view.Others) == 0 {
 		view.Failed = nil // the agent has finished it since
 	}
 
@@ -261,7 +261,7 @@ func newFirewallView(state api.FirewallStatus, problem error, list store.Firewal
 		view.Containers = texts.Of("firewall.doubt_containers", "ports", containers)
 	}
 	doubt(waits, texts.Of("firewall.doubt_waits"))
-	doubt(view.Failed != nil || state.Unfinished && !waits, texts.Of("firewall.doubt_failed"))
+	doubt(view.Failed != nil, texts.Of("firewall.doubt_failed"))
 	doubt(unusual > 0, texts.Of("firewall.doubt_ports", "n", unusual, "ports", "#own-title"))
 	doubt(strange > 0, texts.Of("firewall.doubt_fixed", "n", strange, "fixed", "#fixed-title"))
 	doubt(len(view.Others) > 0, texts.Of("firewall.doubt_others", "n", len(view.Others), "others", "#others-title"))

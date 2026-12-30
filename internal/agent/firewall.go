@@ -60,16 +60,16 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 	if err != nil {
 		return struct{}{}, err
 	}
-	want.Rules, want.Going = req.Rules, req.Others
+	want.Rules = req.Rules
 	if err := ctx.Err(); err != nil {
 		return struct{}{}, err
 	}
-	err = server.Change(ctx, want, ssh)
+	err = server.Change(ctx, want, req.Others, ssh)
 	if unnamed := (*firewall.UnnamedError)(nil); errors.As(err, &unnamed) {
 		return struct{}{}, rpc.Conflict("Somebody has added a rule to the firewall since this was asked for, which would go, and nobody has confirmed that: " + strings.Join(unnamed.Rules, ", ") + ". Nothing was changed. Look at the page Firewall again")
 	}
 	if err != nil {
-		return struct{}{}, rpc.Failed("the firewall does not have all of this yet: "+err.Error()+". The panel tries again when it starts and every six hours, or with the next change", err)
+		return struct{}{}, rpc.Failed("the firewall does not have all of this yet: "+err.Error()+". The panel adds what is missing when it starts and every six hours. Rules that are still below \"Other rules\" on the page Firewall go with the next change", err)
 	}
 	if on, err := server.On(ctx); err == nil && !on {
 		p("The firewall is off, so every port can be reached, whatever its rules say. To turn it on, run on the server: sudo simple-panel setup")
@@ -95,8 +95,8 @@ func checkFirewallRules(rules []api.FirewallRule) error {
 	return nil
 }
 
-// keepFirewall adds what the firewall lacks, and finishes a change that was cut off or has failed. Nothing else goes: somebody may have made
-// a rule in an emergency.
+// keepFirewall adds what the firewall lacks, and removes what is left of the panel. Rules of somebody else stay: he may have made them in an
+// emergency.
 func (a *Agent) keepFirewall(ctx context.Context) error {
 	if ok, err := a.exists(firewall.Program); err != nil || !ok {
 		return err
@@ -107,15 +107,14 @@ func (a *Agent) keepFirewall(ctx context.Context) error {
 	}
 	defer release()
 	server := a.firewall(func(text string) { slog.Info("the firewall gets what it is to have", "progress", text) })
-	want, err := wantedFirewall(server)
-	if err != nil {
+	if _, err := wantedFirewall(server); err != nil {
 		return err
 	}
 	ssh, err := a.sshPorts(ctx)
 	if err != nil {
 		return err
 	}
-	return server.Keep(ctx, want, ssh)
+	return server.Keep(ctx, ssh)
 }
 
 // firewallStatus implements api.OpFirewallStatus.
@@ -139,7 +138,7 @@ func (a *Agent) firewallStatus(ctx context.Context, _ struct{}, p rpc.Progress) 
 		return status, rpc.Failed("cannot read the rules of the firewall", err)
 	}
 	status.Active, status.Refuses, status.IPv6 = state.On, state.Refuses, state.IPv6
-	status.SSH, status.Others, status.Unfinished = want.SSH, state.Others, want.Due || want.Loading
+	status.SSH, status.Others = want.SSH, state.Others
 	isMissing := func(r api.FirewallRule) bool { return slices.ContainsFunc(state.Missing, r.Same) } // the kernel may not have it
 	status.Rules = slices.DeleteFunc(state.Own, isMissing)
 	fixed := []api.FixedPort{{Port: "80", Proto: "tcp", Purpose: "Websites"}, {Port: "443", Proto: "tcp", Purpose: "Websites and the panel"}, {Port: "443", Proto: "udp", Purpose: "Websites with HTTP/3"}}
