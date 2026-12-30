@@ -1,0 +1,22 @@
+{
+  "title": "Registo de auditoria",
+  "words": "Só entradas com estas palavras",
+  "words_hint": "Por exemplo, um nome, um endereço, um site ou um resultado.",
+  "search": "Pesquisar",
+  "caption": "Entradas do registo de auditoria, a começar pela mais recente",
+  "when": "Quando",
+  "who": "Quem",
+  "what": "O quê",
+  "on_what": "Em quê",
+  "from": "De onde",
+  "result": "Resultado",
+  "on_the_server": "no servidor",
+  "no_match": "Nenhuma entrada contém isto.",
+  "no_older_match": "Nenhuma entrada mais antiga contém isto.",
+  "none": "Não há entradas.",
+  "none_older": "Não há entradas mais antigas.",
+  "pages": "Páginas do registo de auditoria",
+  "newest": "Entradas mais recentes",
+  "older": "Entradas mais antigas",
+  "what_is_here": "As entradas ficam guardadas durante um ano, pelo menos. O que root faz no servidor sem um comando do painel não aparece aqui."
+}

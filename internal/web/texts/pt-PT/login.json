@@ -1,0 +1,14 @@
+{
+  "title": "Iniciar sessão",
+  "with_passkey": "Iniciar sessão com uma chave de acesso",
+  "login": "Nome de utilizador",
+  "password": "Palavra-passe",
+  "code_hint": "Da aplicação de autenticação, ou um dos códigos de recuperação.",
+  "sign_in": "Iniciar sessão",
+  "passkeys_elsewhere": "As chaves de acesso só funcionam no domínio do painel em que foram criadas, e não aqui.",
+
+  "wrong": "Nome de utilizador, palavra-passe ou código errado.",
+  "passkey_refused": "O painel não aceita esta chave de acesso. Se foi removida da sua conta, elimine-a também no gestor de palavras-passe.",
+  "refused": "{reason} Depois de cinco falhas, o painel obriga a esperar 15 minutos.",
+  "too_many": "Isto não foi verificado, porque houve antes demasiadas tentativas falhadas. Tente novamente dentro de 15 minutos."
+}
