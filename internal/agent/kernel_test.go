@@ -143,13 +143,13 @@ func TestMariaDBGetsAQuarterOfTheMemory(t *testing.T) {
 	s := newServer(t)
 	for kB, want := range map[string]string{"400000": "128M", "2024380": "384M", "4028416": "896M", "65600000": "16000M"} {
 		s.write("/proc/meminfo", "MemTotal: "+kB+" kB\n")
-		data, err := MariaDBOptions(s.at("/proc/meminfo"))
+		data, err := MariaDBConfig(s.root)
 		if err != nil || !strings.Contains(string(data), "\ninnodb_buffer_pool_size = "+want+"\n") || !strings.Contains(string(data), "\nmax_connections = 400\n") {
 			t.Errorf("%s kB: %v\n%s", kB, err, data)
 		}
 	}
 	s.write("/proc/meminfo", "")
-	if _, err := MariaDBOptions(s.at("/proc/meminfo")); err == nil {
+	if _, err := MariaDBConfig(s.root); err == nil {
 		t.Error("the size of the memory is not known")
 	}
 }

@@ -215,12 +215,14 @@ func (s *Setup) mariadb(ctx context.Context) error {
 	if err := os.MkdirAll(s.at(filepath.Dir(mariadbDropIn)), 0o755); err != nil {
 		return err
 	}
-	options, err := agent.MariaDBOptions(s.at("/proc/meminfo"))
-	if err != nil {
+	var due bool
+	if err := s.exclusively(ctx, s.run, func() error { // the agent can have it listen for others at any moment
+		config, err := agent.MariaDBConfig(s.root)
+		if err == nil {
+			due, err = s.put("mariadb", map[string][]byte{mariadbConf: config, mariadbDropIn: agent.MariaDBDropIn()})
+		}
 		return err
-	}
-	due, err := s.put("mariadb", map[string][]byte{mariadbConf: options, mariadbDropIn: agent.MariaDBDropIn()})
-	if err != nil {
+	}); err != nil {
 		return err
 	}
 	if err := s.packages(ctx, "mariadb-server"); err != nil {
@@ -260,6 +262,9 @@ func (s *Setup) askMariaDB(ctx context.Context) error {
 }
 
 func (s *Setup) onlyLocalMariaDB() error {
+	if agent.DatabasesListen(s.root) { // somebody has opened one
+		return nil
+	}
 	sockets, err := sshd.Listeners(s.root)
 	if err != nil {
 		return err
