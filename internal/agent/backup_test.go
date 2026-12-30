@@ -417,7 +417,7 @@ func TestNoOperationEndangersBackups(t *testing.T) {
 	want := []string{
 		"backup.list", "backup.network", "backup.restore", "backup.run", "backup.schedule",
 		"cron.apply", "cron.output", "cron.run", "cron.status", "cron.stop",
-		"db.create", "db.drop", "db.list", "db.reset_password", "disk.usage",
+		"db.create", "db.drop", "db.list", "db.outside", "db.remote", "db.remote_password", "db.reset_password", "disk.usage",
 		"files.list", "files.repair", "firewall.apply", "firewall.status", "logs.tail", "nginx.check", "notify.status", "panel.gate",
 		"php.extension-add", "php.extension-remove", "php.install", "php.list", "php.remove", "programs.apply", "programs.output", "programs.restart", "programs.status", "redis.apply", "redis.status", "server.addresses", "server.reboot", "server.settings", "server.status", "server.versions", "service.list", "service.restart",
 		"site.apply", "site.check", "site.check-target", "site.cloudflare", "site.delete", "site.hash-password", "site.list", "site.network", "site.restore", "site.status", "site.usage",
@@ -579,8 +579,14 @@ func TestAMissingFileWithTheRetentionDeletesNothing(t *testing.T) {
 		if state, err := s.loadBackupState(); err != nil || !strings.Contains(state.place(api.BackupLocal).ExpiryError, says) {
 			t.Errorf("the run says %q, %v", state.place(api.BackupLocal).ExpiryError, err)
 		}
-		if _, err := s.SetUpBackups(t.Context(), quiet); err == nil || !strings.Contains(err.Error(), says) {
-			t.Errorf("the setup says %v", err)
+		for _, text := range []string{"", "14 days 8 wee"} { // the setup goes on, and says it
+			if text != "" {
+				s.write(retentionPath, text)
+			}
+			if local, err := s.SetUpBackups(t.Context(), quiet); err != nil || !strings.Contains(local.Elsewhere, says) || strings.Contains(local.Kept, "14") {
+				t.Errorf("%q: the setup says %+v, %v", text, local, err)
+			}
+			s.mustDo(os.RemoveAll(s.at(retentionPath)))
 		}
 	}
 	if n := count(repo, "a.test"); n != 402 {
