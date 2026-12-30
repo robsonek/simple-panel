@@ -86,6 +86,7 @@ func freshInstall(t *testing.T) {
 	for _, unit := range panelUnits {
 		waitActive(t, unit)
 	}
+	startedByAdmin(t)
 }
 
 func waitActive(t *testing.T, unit string) {

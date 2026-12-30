@@ -67,7 +67,7 @@
   "differences": "en qué se diferencia el servidor del panel",
   "ssh": "quién puede entrar por SSH",
   "ssh_of_sites": "si se puede entrar en los sitios por SSH",
-  "ssh_no_agent": "No se sabe el estado de SSH: el agente del servidor no responde, así que el panel no puede saber si SSH aún acepta contraseñas o inicios de sesión de root.",
+  "ssh_no_agent": "No se sabe el estado de SSH: el agente del servidor no responde, así que el panel no puede saber si SSH acepta contraseñas.",
   "ssh_broken": "No se sabe el estado de SSH: el servidor SSH no puede leer su configuración. Sigue con la anterior, pero no volverá a arrancar, así que nadie podría entrar después de un reinicio. Para ver el motivo, ejecuta como root: `sshd -t`",
   "ssh_unclear": "El panel no puede saber si SSH deja entrar a algunas personas con contraseña o como root: no pudo leer todos los archivos del servidor SSH, o no pudo averiguar si el servidor los ha leído. El motivo está en el registro del agente.",
   "ssh_shut_out": "El panel no puede saber si se puede entrar en los sitios por SSH. El motivo está en el registro del agente."

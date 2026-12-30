@@ -24,7 +24,6 @@ const SessionProgram = "/usr/lib/openssh/sshd-session"
 type Config struct {
 	User            string     // for whom Match blocks were applied, "" if for nobody
 	From            netip.Addr // from where, unset if that is not known
-	Missing         bool       // the user does not exist yet, so sshd ignores Match blocks for his groups
 	Listen          []netip.AddrPort
 	Password        bool // PasswordAuthentication
 	Keyboard        bool // KbdInteractiveAuthentication, which also asks for passwords

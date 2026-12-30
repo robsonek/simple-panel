@@ -23,7 +23,6 @@ import (
 type setupOptions struct {
 	domain         *ident.Domain // unset for no domain
 	email          *string
-	adminUser      *string
 	adminKey       *ident.SSHKey
 	nonInteractive bool
 }
@@ -58,8 +57,7 @@ func parseSetup(args []string, stderr io.Writer) (setupOptions, error) {
 	flags.SetOutput(stderr)
 	flags.Func("domain", "the panel answers at `NAME`, or only at the address of the server if empty", given(&o.domain, parsePanelDomain))
 	flags.Func("email", "`address` for messages of Let's Encrypt", given(&o.email, setup.ParseEmail))
-	flags.Func("admin-key", "public SSH `key` of the administrator, as in a .pub file", given(&o.adminKey, ident.ParseSSHKey))
-	flags.Func("admin-user", "`name` of the administrator's account on the server (default admin)", given(&o.adminUser, setup.ParseUserName))
+	flags.Func("admin-key", "public SSH `key` for whoever starts this, as in a .pub file, if he has none on the server yet", given(&o.adminKey, ident.ParseSSHKey))
 	flags.BoolVar(&o.nonInteractive, "non-interactive", false, "do not ask for missing values")
 	if err := flags.Parse(args); err != nil {
 		return o, err
@@ -72,10 +70,16 @@ func parseSetup(args []string, stderr io.Writer) (setupOptions, error) {
 	return o, nil
 }
 
+// admin is who the administrator is, and whether SSH lets him in with a key already.
+type admin struct {
+	name   string
+	hasKey bool
+}
+
 // answers completes the flags with those of an earlier run, which may be nil, and
 // with what the user types.
-func (o setupOptions) answers(ctx context.Context, earlier *setup.Answers, terminal func() (io.ReadWriteCloser, error)) (setup.Answers, error) {
-	return untilStopped(ctx, func() (setup.Answers, error) { return o.ask(earlier, terminal) })
+func (o setupOptions) answers(ctx context.Context, earlier *setup.Answers, who admin, terminal func() (io.ReadWriteCloser, error)) (setup.Answers, error) {
+	return untilStopped(ctx, func() (setup.Answers, error) { return o.ask(earlier, who, terminal) })
 }
 
 // untilStopped waits for what somebody types, or for the end of ctx. Reading from the terminal
@@ -99,19 +103,19 @@ func untilStopped[T any](ctx context.Context, read func() (T, error)) (T, error)
 	}
 }
 
-func (o setupOptions) ask(earlier *setup.Answers, terminal func() (io.ReadWriteCloser, error)) (setup.Answers, error) {
-	a := setup.Answers{AdminUser: "admin"}
+func (o setupOptions) ask(earlier *setup.Answers, who admin, terminal func() (io.ReadWriteCloser, error)) (setup.Answers, error) {
+	a := setup.Answers{AdminUser: who.name}
 	if earlier != nil {
 		a = *earlier
+		if a.AdminUser != who.name {
+			a.AdminUser, a.AdminKey = who.name, ident.SSHKey{}
+		}
 	}
 	if o.domain != nil {
 		a.Domain = *o.domain
 	}
 	if o.email != nil {
 		a.Email = *o.email
-	}
-	if o.adminUser != nil {
-		a.AdminUser = *o.adminUser
 	}
 	if o.adminKey != nil {
 		a.AdminKey = *o.adminKey
@@ -121,7 +125,8 @@ func (o setupOptions) ask(earlier *setup.Answers, terminal func() (io.ReadWriteC
 	if a.Email == "" {
 		missing = append(missing, "--email")
 	}
-	if a.AdminKey == (ident.SSHKey{}) {
+	needsKey := a.AdminKey == (ident.SSHKey{}) && !who.hasKey
+	if needsKey {
 		missing = append(missing, "--admin-key")
 	}
 	if o.nonInteractive {
@@ -151,8 +156,8 @@ func (o setupOptions) ask(earlier *setup.Answers, terminal func() (io.ReadWriteC
 			return a, err
 		}
 	}
-	if a.AdminKey == (ident.SSHKey{}) {
-		a.AdminKey, err = ask(in, tty, "Your public SSH key, the line in a file such as ~/.ssh/id_ed25519.pub on your computer.", ident.ParseSSHKey)
+	if needsKey {
+		a.AdminKey, err = ask(in, tty, "Your public SSH key, the line in a file such as ~/.ssh/id_ed25519.pub on your computer. SSH has none yet with which "+who.name+" can log in.", ident.ParseSSHKey)
 	}
 	return a, err
 }
@@ -188,7 +193,11 @@ func setupServer(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		if err := s.Check(ctx); err != nil {
 			return err
 		}
-		answers, err := o.answers(ctx, s.Earlier(), openTerminal)
+		name, hasKey, err := s.Administrator(ctx)
+		if err != nil {
+			return err
+		}
+		answers, err := o.answers(ctx, s.Earlier(), admin{name, hasKey}, openTerminal)
 		if err != nil {
 			return err
 		}

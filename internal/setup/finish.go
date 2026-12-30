@@ -184,6 +184,11 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	if emergency != "" {
 		line("  Emergency password of %s, for the console of your provider:", s.record.AdminUser)
 		line("                 %s", emergency)
+		if own, err := s.sshConfig(ctx, s.record.AdminUser); err != nil {
+			return "", err
+		} else if own.Passwords() && (s.record.AdminUser != "root" || own.Setting("permitrootlogin") == "yes") {
+			line("                 It also works over SSH, until you have run: sudo simple-panel ssh confirm")
+		}
 	}
 	showsKey := keyID(s.recoveryKey) != s.record.ShownKey // also if a run that made it has failed
 	if showsKey {
@@ -212,11 +217,15 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 		}
 		line("\nSave this now, it is only shown once: %s.", last)
 	}
-	if conf.Passwords() || conf.Root {
-		line("\nNEXT STEP")
-		line("  SSH still accepts what it did before. Log in with your key in a new terminal, with the command above, and run:")
+	if conf.Passwords() {
+		what := "This turns off passwords for SSH"
+		if s.record.AdminUser != "root" {
+			what += ", and logins of root"
+		}
+		line("\nYOU CAN ALSO")
+		line("  have SSH accept only keys, so that nobody gets in who guesses a password. Log in with your key in a new terminal, with the command above, and run:")
 		line("                 sudo simple-panel ssh confirm")
-		line("  This turns off passwords and logins of root for SSH.")
+		line("  %s.", what)
 	}
 	return b.String(), nil
 }

@@ -122,6 +122,7 @@ func setUpWith(t *testing.T, deb, version string) *browser {
 	installDeb(t, deb)
 	checkInstalled(t, version)
 	outsideNetwork(t)
+	startedByAdmin(t)
 	_, public := newKey(t, "admin")
 	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
 	noNightlyBackup(t)

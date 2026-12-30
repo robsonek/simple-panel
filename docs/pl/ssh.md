@@ -54,7 +54,7 @@ Klucz z napisem **Nie ma na serwerze** nikogo teraz nie wpuszcza, na przykład d
 ## Dwa rodzaje logowania
 
 - **Witryna:** jej nazwa użytkownika zaczyna się od `sp_`. Jej klucze są na zakładce **SSH** witryny. Nie może używać `sudo`.
-- **Administrator serwera:** nazwa użytkownika to `admin`, chyba że podczas instalacji została wybrana inna. Wszystkie polecenia z `sudo simple-panel` wymagają tego użytkownika. Panel nie zarządza jego kluczami, zobacz [Klucze administratora](access.md#the-keys-of-the-administrator).
+- **Administrator serwera:** użytkownik, który uruchomił instalator. Wszystkie polecenia z `sudo simple-panel` wymagają tego użytkownika. Panel nie zarządza jego kluczami, zobacz [Klucze administratora](access.md#the-keys-of-the-administrator).
 
 Pliki do witryny kopiuj jako użytkownik tej witryny. Jeśli skopiuje je administrator, należą do niewłaściwego użytkownika i witryna nie może ich zmieniać.
 

@@ -126,6 +126,7 @@ func TestServerInstallFromRepo(t *testing.T) {
 	}
 	repo := servePackages(t)
 	outsideNetwork(t)
+	startedByAdmin(t)
 	_, public := newKey(t, "admin")
 	out, err := oneLine(t, "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
 	if err != nil {

@@ -98,7 +98,7 @@ func TestSSHConfirm(t *testing.T) {
 	}
 	output(t, "/usr/bin/systemctl", "restart", "ssh.service")
 
-	// sshd does not know the groups of a user who does not exist: the setup stops once he does.
+	// What sshd does with the groups of the administrator counts as well.
 	const blocks = "/etc/ssh/sshd_config.d/70-blocks.conf"
 	block := func(conf string) {
 		t.Helper()
@@ -108,7 +108,7 @@ func TestSSHConfirm(t *testing.T) {
 	}
 	answers := []string{"setup", "--non-interactive", "--domain", "panel.test", "--email", "admin@example.com", "--admin-key", public}
 	block("Match Group admin\nAllowGroups wheel\n")
-	if text, err := simplePanel(answers...); err == nil || !strings.Contains(text, "SSH may refuse the user admin as soon as he exists") || !strings.Contains(text, `does not let the user admin in: `+blocks+` has the line "AllowGroups wheel" below "Match Group admin"`) {
+	if text, err := simplePanel(answers...); err == nil || !strings.Contains(text, `does not let the user admin in: `+blocks+` has the line "AllowGroups wheel" below "Match Group admin"`) {
 		t.Errorf("a block for the group of the administrator: %v\n%s", err, text)
 	}
 	// It cannot know from where he will come.
@@ -488,10 +488,8 @@ func TestFail2ban(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, public := newKey(t, "admin")
-	// An earlier run was killed when useradd had written /etc/passwd but not made
-	// the home directory.
-	output(t, "/usr/sbin/useradd", "--no-create-home", "--user-group", "--shell", "/bin/bash", "admin")
-	record := fmt.Sprintf(`{"Email": "admin@example.com", "AdminUser": "admin", "AdminKey": %q, "AdminCreated": true, "EmergencyPassword": true, "NoGate": true}`, public)
+	// An earlier run was killed before it got to the administrator.
+	record := fmt.Sprintf(`{"Email": "admin@example.com", "AdminUser": "admin", "AdminKey": %q, "EmergencyPassword": true, "NoGate": true}`, public)
 	if err := os.WriteFile("/etc/simple-panel/setup.json", []byte(record), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -501,8 +499,6 @@ func TestFail2ban(t *testing.T) {
 	}
 	gate := withGate(t)
 	admin := credential(t, "admin")
-	checkOwner(t, "/home/admin", admin.Uid, admin.Gid, fs.ModeDir|0o700)
-	checkOwner(t, "/home/admin/.bashrc", admin.Uid, admin.Gid, 0o600)
 	checkOwner(t, "/home/admin/.ssh/authorized_keys", admin.Uid, admin.Gid, 0o600)
 
 	for jail, want := range map[string]string{"sshd": "_SYSTEMD_UNIT=ssh.service"} {
@@ -702,7 +698,7 @@ func TestSetupInterrupted(t *testing.T) {
 		t.Fatal(err)
 	}
 	shadow := output(t, "/usr/bin/getent", "shadow", "eve")
-	const oldKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE3dLtrRaUJ/1hTAKl/OxpQ9Tx5N4eBYBnnNYRP2ztWT old"
+	const oldKey = `command="echo a hint" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE3dLtrRaUJ/1hTAKl/OxpQ9Tx5N4eBYBnnNYRP2ztWT old`
 	output(t, "/usr/bin/install", "-d", "-o", "eve", "-g", "eve", "-m", "0700", "/home/eve/.ssh")
 	if err := os.WriteFile("/home/eve/.ssh/authorized_keys", []byte(oldKey), 0o600); err != nil {
 		t.Fatal(err)
@@ -711,7 +707,8 @@ func TestSetupInterrupted(t *testing.T) {
 
 	// The first run asks its questions on the terminal, although stdin is
 	// something else, as in "curl ... | bash".
-	first := startOnTerminal(t, "simple-panel setup --admin-user eve </dev/null")
+	startedBy(t, "eve")
+	first := startOnTerminal(t, "simple-panel setup </dev/null")
 	first.answer("Domain of the panel", "panel..test")
 	first.answer("invalid domain", "panel.test")
 	first.answer("E-mail address", "eve@example.com")
@@ -749,7 +746,7 @@ func TestSetupInterrupted(t *testing.T) {
 		t.Errorf("keys of the administrator: %v %q", err, keys)
 	}
 	outsideNetwork(t)
-	checkGate(t, clientIP(2))
+	checkOpen(t, clientIP(2))
 	b := newBrowser(clientIP(2))
 	b.gate = out.gate(t)
 	b.signIn(t, "eve", b.createAccount(t, out.link(t), "eve"))

@@ -318,11 +318,7 @@ func (l Line) Uncertain(known Config) bool {
 		switch strings.ToLower(criteria[i]) {
 		case "all", "invalid-user":
 			continue
-		case "user":
-		case "group":
-			if known.Missing {
-				return true
-			}
+		case "user", "group":
 		case "address":
 			if !known.From.IsValid() {
 				return true
@@ -336,7 +332,7 @@ func (l Line) Uncertain(known Config) bool {
 }
 
 // Anywhere is what is known if the connection may come from anywhere.
-func (c Config) Anywhere() Config { return Config{Missing: c.Missing} }
+func (c Config) Anywhere() Config { return Config{} }
 
 // addList adds the line to the lists of who can log in, if it is one of them.
 func (c *Config) addList(l Line) {
@@ -371,17 +367,14 @@ func keptOutBySome(lines []Line, conf Config, name string, groups []string) stri
 	for _, line := range lines {
 		if c := some[block{line.File, line.Match}]; c != nil {
 			if where, directive := c.Access(name, groups); where != Always && strings.EqualFold(line.Keyword, directive) {
-				return keptOutSometimes(line, conf, name)
+				return keptOutSometimes(line, name)
 			}
 		}
 	}
 	return ""
 }
 
-func keptOutSometimes(line Line, conf Config, name string) string {
-	if conf.Missing && !line.Uncertain(Config{}) {
-		return fmt.Sprintf("SSH may refuse the user %s as soon as he exists, because %s.", name, line.Where())
-	}
+func keptOutSometimes(line Line, name string) string {
 	return fmt.Sprintf("SSH does not let %s in on some connections, because %s.", name, line.Where())
 }
 
@@ -429,7 +422,7 @@ func Admits(root string, conf Config, name string, groups []string, pattern, gro
 		found := line.Where()
 		if where == Never && line.Uncertain(conf) {
 			if limit == "" {
-				limit = keptOutSometimes(line, conf, name)
+				limit = keptOutSometimes(line, name)
 			}
 			continue // another line may do it on all connections
 		}

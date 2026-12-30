@@ -26,6 +26,7 @@ depends:
   - logrotate
   - passwd
   - procps
+  - sudo
   - systemd
 scripts:
   postinstall: packaging/postinst

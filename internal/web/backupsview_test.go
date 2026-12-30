@@ -726,7 +726,7 @@ func TestTheBackupsPageInAnotherLanguage(t *testing.T) {
 	look := func(state string, page response) {
 		t.Helper()
 		values := []string{"a.example", "b.example", "c.example", "gone.example", "unlisted.example", "UTC", "agent says", "Agent says",
-			"SSH state unknown: the server agent does not answer, so the panel cannot tell whether SSH still accepts passwords or logins of root."}
+			"SSH state unknown: the server agent does not answer, so the panel cannot tell whether SSH accepts passwords."}
 		if found := englishOn(page, values...); len(found) > 0 || page.StatusCode != 200 && page.StatusCode != 422 {
 			t.Errorf("%s: %d, in English: %q", state, page.StatusCode, found)
 		}

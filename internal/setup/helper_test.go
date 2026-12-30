@@ -108,7 +108,6 @@ type host struct {
 	mainPID    string // of ssh.service; 650 if empty
 	lost       string // a rule that ufw says it has added, but has not
 	deaf       bool   // sshd does not read its configuration again when it is reloaded
-	half       bool   // useradd is killed before it creates the home directory
 	// trust is what Let's Encrypt says about the domain of the panel: "" if it
 	// issues a certificate.
 	trust string
@@ -164,14 +163,14 @@ func newHost(t *testing.T) *host {
 		"/etc/default/ssh":   "# Options to pass to sshd\nSSHD_OPTS=\n",
 		"/etc/ssh/sshd_config": "# comment\nInclude /etc/ssh/sshd_config.d/*.conf\n" +
 			"KbdInteractiveAuthentication no\nUsePAM yes\n",
-		"/etc/passwd":     "root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33::/var/www:/usr/sbin/nologin\nsimple-panel:x:990:990::/var/lib/simple-panel/panel:/usr/sbin/nologin\n",
-		"/etc/group":      "root:x:0:\nwww-data:x:33:\nstaff:x:50:\nsimple-panel:x:990:\n",
+		"/etc/passwd":     "root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33::/var/www:/usr/sbin/nologin\nsimple-panel:x:990:990::/var/lib/simple-panel/panel:/usr/sbin/nologin\nadmin:x:1001:1001::/home/admin:/bin/bash\n",
+		"/etc/group":      "root:x:0:\nwww-data:x:33:\nstaff:x:50:\nsimple-panel:x:990:\nadmin:x:1001:\n",
 		"/etc/login.defs": "UID_MIN\t\t\t 1000\nUID_MAX\t\t\t60000\nGID_MIN\t\t\t 1000\nGID_MAX\t\t\t60000\n",
-		"/etc/shadow":     "root:*:20000:0:99999:7:::\nwww-data:*:20000:0:99999:7:::\n",
+		"/etc/shadow":     "root:*:20000:0:99999:7:::\nwww-data:*:20000:0:99999:7:::\nadmin:!:20000:0:99999:7:::\n", // as a cloud provider makes him
 	} {
 		h.write(path, content)
 	}
-	for _, dir := range []string{"/run/systemd/system", "/etc/sudoers.d", "/etc/ssh/sshd_config.d", "/etc/apt/apt.conf.d", "/home", "/var/log", "/var/lib"} {
+	for _, dir := range []string{"/run/systemd/system", "/etc/sudoers.d", "/etc/ssh/sshd_config.d", "/etc/apt/apt.conf.d", "/root", "/home/admin", "/var/log", "/var/lib"} {
 		h.mkdir(dir)
 	}
 	h.sshdListens(650, 0, "/usr/sbin/sshd", 22)
@@ -351,6 +350,16 @@ func (h *host) setup(a Answers) error {
 	h.t.Helper()
 	h.start(h.root)
 	if err := h.Check(h.t.Context()); err != nil {
+		return err
+	}
+	getenv := h.getenv
+	h.getenv = func(name string) string {
+		if name == "SUDO_USER" {
+			return a.AdminUser
+		}
+		return getenv(name)
+	}
+	if _, _, err := h.Administrator(h.t.Context()); err != nil {
 		return err
 	}
 	return h.Setup.Run(h.t.Context(), a)
@@ -554,18 +563,8 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		return h.ufw(c.Args)
 	case "/usr/sbin/iptables", "/usr/sbin/ip6tables":
 		return ok(h.kernel(c.Path == "/usr/sbin/ip6tables"))
-	case "/usr/sbin/useradd":
-		h.write("/etc/passwd", h.read("/etc/passwd")+name+":x:1000:1000:Administrator:/home/"+name+":/bin/bash\n")
-		h.write("/etc/group", h.read("/etc/group")+name+":x:1000:\n")
-		h.write("/etc/shadow", h.read("/etc/shadow")+name+":!:20000:0:99999:7:::\n")
-		if h.half {
-			panic(killed{})
-		}
-		h.mkdir("/home/" + name)
 	case "/usr/bin/dpkg":
 		return ok(h.arch + "\n")
-	case "/usr/sbin/mkhomedir_helper":
-		h.mkdir("/home/" + c.Args[0])
 	case "/usr/sbin/chpasswd":
 		user, password, _ := strings.Cut(strings.TrimSuffix(c.Stdin, "\n"), ":")
 		h.passwords[user] = password
@@ -630,16 +629,6 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 			conf = strings.Replace(conf, `Unattended-Upgrade "1"`, `Unattended-Upgrade "`+h.upgrades+`"`, 1)
 		}
 		return ok(conf)
-	case "/usr/bin/sudo":
-		// It reads all files, and leaves out a damaged one.
-		var b strings.Builder
-		fmt.Fprintf(&b, "Matching Defaults entries for %[1]s on server:\n    env_reset, mail_badpass\n\nUser %[1]s may run the following commands on server:\n", name)
-		for _, file := range []string{sudoersPath, "/etc/sudoers.d/zz-mine"} {
-			for _, m := range regexp.MustCompile(`(?m)^`+name+` ALL=(\(.*)$`).FindAllStringSubmatch(h.optional(file), -1) {
-				fmt.Fprintf(&b, "    %s\n", strings.Replace(strings.Replace(m[1], "(ALL:ALL)", "(ALL : ALL)", 1), "NOPASSWD:ALL", "NOPASSWD: ALL", 1))
-			}
-		}
-		return ok(b.String())
 	case "/usr/sbin/visudo":
 		if strings.Contains(c.Stdin, "damaged") {
 			return exit(1, "", "stdin:1:9: syntax error")

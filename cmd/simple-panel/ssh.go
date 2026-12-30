@@ -13,8 +13,9 @@ import (
 
 const sshUsage = `usage: simple-panel ssh confirm
 
-Turns off passwords and logins of root for SSH. Run it with sudo in an SSH
-session that you have opened with your key.`
+Turns off passwords for SSH, and logins of root unless root is the administrator.
+Run it with sudo, or as root if he is, in an SSH session that was opened with
+your key.`
 
 func sshCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if !slices.Equal(args, []string{"confirm"}) {

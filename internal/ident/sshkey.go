@@ -20,7 +20,13 @@ const (
 // comment, without options. It is rebuilt from the parsed key.
 type SSHKey struct{ line string }
 
-func ParseSSHKey(s string) (SSHKey, error) {
+func ParseSSHKey(s string) (SSHKey, error) { return parseSSHKey(s, minRSABits) }
+
+// ParsePresentSSHKey is ParseSSHKey for a key with which somebody logs in already. How long it has to be is up to the SSH
+// server.
+func ParsePresentSSHKey(s string) (SSHKey, error) { return parseSSHKey(s, 0) }
+
+func parseSSHKey(s string, minRSA int) (SSHKey, error) {
 	fail := func(reason string, values ...any) (SSHKey, error) {
 		return SSHKey{}, invalid("SSH key", s, reason, values...)
 	}
@@ -49,7 +55,7 @@ func ParseSSHKey(s string) (SSHKey, error) {
 			return fail("not a usable RSA key")
 		}
 		public, ok := wrapped.CryptoPublicKey().(*rsa.PublicKey)
-		if !ok || public.N.BitLen() < minRSABits {
+		if !ok || public.N.BitLen() < minRSA {
 			return fail("RSA keys need at least 3072 bits; prefer ssh-ed25519")
 		}
 	default:

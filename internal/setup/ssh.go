@@ -29,7 +29,44 @@ const (
 )
 
 // closed is what the drop-in turns off.
-type closed struct{ Password, Keyboard, Root bool }
+type closed struct {
+	Password, Keyboard bool
+	Root               string // the value of PermitRootLogin, "" to leave it as it is
+}
+
+// moreOpen reports whether SSH lets more people in now than before, or root with more.
+func moreOpen(before, now sshd.Config) bool {
+	return now.Password && !before.Password || now.Keyboard && !before.Keyboard || sshd.RootNow(now) > sshd.RootNow(before)
+}
+
+// rootLine returns the value of PermitRootLogin for the drop-in, or "" for no line. present is the drop-in as it is, and conf
+// what sshd makes of all files. It is never more open than either of them. confirmed says that ConfirmSSH closes SSH, or has
+// done so: then only an administrator who is root himself gets in, with a key.
+func (s *Setup) rootLine(present string, conf sshd.Config, confirmed bool) string {
+	open, needed := len(sshd.RootLogins)-1, false
+	limit := func(to int) {
+		open, needed = min(open, to), true
+	}
+	for _, line := range sshd.Parse(sshDropIn, present) {
+		if line.Match == "" && strings.EqualFold(line.Keyword, "PermitRootLogin") && len(line.Args) > 0 {
+			limit(sshd.RootOpen(line.Args[0]))
+			break // the first one counts
+		}
+	}
+	switch {
+	case confirmed && s.record.AdminUser == "root":
+		limit(sshd.RootOpen(sshd.RootWithKey))
+	case confirmed:
+		limit(sshd.RootOpen(sshd.NoRoot))
+	}
+	if needed || !conf.Root {
+		limit(sshd.RootOpen(conf.Setting("permitrootlogin")))
+	}
+	if !needed || sshd.RootLogins[open] == "yes" {
+		return "" // as it is without the drop-in
+	}
+	return sshd.RootLogins[open]
+}
 
 // sshSessions makes sshd tell every session how it was opened. Who can log in
 // stays as it is, until ConfirmSSH: what is turned off already, by whomever, is
@@ -47,7 +84,8 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 		return err
 	}
 	confirmed := s.record.SSHConfirmed
-	keep := closed{confirmed || !conf.Password, confirmed || !conf.Keyboard, confirmed || !conf.Root}
+	keep := closed{Password: confirmed || !conf.Password, Keyboard: confirmed || !conf.Keyboard}
+	keep.Root = s.rootLine(string(present), conf, confirmed)
 	for _, line := range sshd.Parse(sshDropIn, string(present)) {
 		if line.Match != "" || len(line.Args) == 0 || !strings.EqualFold(line.Args[0], "no") {
 			continue
@@ -57,8 +95,6 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 			keep.Password = true
 		case "kbdinteractiveauthentication":
 			keep.Keyboard = true
-		case "permitrootlogin":
-			keep.Root = true
 		}
 	}
 	// sshd may have read older files than those that count after the reload. If it certainly
@@ -107,7 +143,7 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 		switch {
 		case !now.ExposesAuthInfo:
 			return errors.New("sshd does not use ExposeAuthInfo from " + sshDropIn + "; another file in /etc/ssh sets it")
-		case now.Password && !conf.Password, now.Keyboard && !conf.Keyboard, now.Root && !conf.Root:
+		case moreOpen(conf, now):
 			return errors.New("SSH would accept more than before")
 		}
 		again = turnedOff(conf, now)
@@ -279,9 +315,9 @@ func (s *Setup) clientName(ctx context.Context, conf sshd.Config, address netip.
 	return address.String()
 }
 
-// ConfirmSSH turns off passwords and logins of root for SSH. It has to run in a
-// session that shows that the administrator can do without: opened with a key,
-// by a user who can use sudo. getenv is os.Getenv.
+// ConfirmSSH turns off passwords for SSH, and logins of root unless he is the administrator. It has to
+// run in a session that shows that the administrator can do without: opened with a key, by a user who
+// can use sudo, or by root. getenv is os.Getenv.
 func (s *Setup) ConfirmSSH(ctx context.Context, getenv func(string) string) error {
 	if err := s.loadFinished(); err != nil {
 		return err
@@ -290,7 +326,16 @@ func (s *Setup) ConfirmSSH(ctx context.Context, getenv func(string) string) erro
 	if err := errors.Join(s.keepSSHOpen(ctx)); err != nil {
 		return err
 	}
-	if err := s.checkMatchBlocks(); err != nil {
+	before, err := sshd.Effective(ctx, s.run)
+	if err != nil {
+		return err
+	}
+	present, err := os.ReadFile(s.at(sshDropIn))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	root := s.rootLine(string(present), before, true)
+	if err := s.checkMatchBlocks(root); err != nil {
 		return fmt.Errorf("%w\nSSH was not changed", err)
 	}
 	user, used, err := s.keySession(getenv)
@@ -304,15 +349,11 @@ func (s *Setup) ConfirmSSH(ctx context.Context, getenv func(string) string) erro
 		key = s.record.AdminKey
 	}
 	admitted := func() error { return s.admits(ctx, user, key) }
-	before, err := sshd.Effective(ctx, s.run)
-	if err != nil {
-		return err
-	}
-	err = s.changeSSH(ctx, closed{true, true, true}, admitted, func(conf sshd.Config) error {
-		if conf.Passwords() || conf.Root {
+	err = s.changeSSH(ctx, closed{true, true, root}, admitted, func(conf sshd.Config) error {
+		if conf.Passwords() || sshd.RootNow(conf) > sshd.RootOpen(root) {
 			return errors.New("SSH would still accept passwords or logins of root: a file in /etc/ssh/sshd_config.d that sorts before " + filepath.Base(sshDropIn) + ", or /etc/ssh/sshd_config itself, allows them")
 		}
-		return s.checkUsers(ctx, conf)
+		return s.checkUsers(ctx, conf, root)
 	})
 	if err != nil {
 		return err
@@ -321,21 +362,30 @@ func (s *Setup) ConfirmSSH(ctx context.Context, getenv func(string) string) erro
 		return err
 	}
 	s.audit(ctx, "ssh.confirm", user)
-	fmt.Fprintf(s.out, "Done. SSH accepts only keys now, and root cannot log in over SSH.\n"+
-		"This session stays open. Before you close it, check in another terminal that you can log in as %s.\n", user)
-	if before.Setting("permitrootlogin") == "forced-commands-only" {
+	what := map[string]string{
+		sshd.NoRoot:       "SSH accepts only keys now, and root cannot log in over SSH",
+		sshd.RootCommands: "SSH accepts only keys now, and those of root can only run fixed commands, as before",
+		sshd.RootWithKey:  "SSH accepts only keys now, also from root",
+	}[root]
+	fmt.Fprintf(s.out, "Done. %s.\n"+
+		"This session stays open. Before you close it, check in another terminal that you can log in as %s.\n", what, user)
+	if before.Setting("permitrootlogin") == sshd.RootCommands && root == sshd.NoRoot {
 		fmt.Fprintln(s.out, "Until now, keys of root could run fixed commands (PermitRootLogin forced-commands-only). They cannot any more. If something uses them, such as a backup from another server, give it a user of its own.")
 	}
 	return nil
 }
 
 // keySession makes sure that this process belongs to an SSH session that was
-// opened with a key and nothing else, by the user who called sudo, and returns
-// his name and the key.
+// opened with a key and nothing else, by the user who called sudo, or by root if
+// he is the administrator, and returns his name and the key. The file about the session
+// belongs to whoever has opened it, so nobody who became root with su counts as root.
 func (s *Setup) keySession(getenv func(string) string) (user string, keys []string, err error) {
 	user = getenv("SUDO_USER")
 	uid, err := strconv.Atoi(getenv("SUDO_UID"))
 	if user == "" || err != nil || uid == 0 {
+		user, uid = "root", 0
+	}
+	if user == "root" && s.record.AdminUser != "root" {
 		return "", nil, fmt.Errorf("run this as the administrator with sudo, not as root: ssh %s@SERVER, then: sudo simple-panel ssh confirm", s.record.AdminUser)
 	}
 	again := fmt.Sprintf("Open a new SSH session with your key (ssh %s@SERVER) and run it there", user)
@@ -408,8 +458,8 @@ func (s *Setup) recordConfirmation() error {
 }
 
 // checkUsers asks sshd whether root, the administrator or a site could still log
-// in with a password, or root at all, because of a Match block.
-func (s *Setup) checkUsers(ctx context.Context, conf sshd.Config) error {
+// in with a password, or root with more than root, a value of PermitRootLogin, because of a Match block.
+func (s *Setup) checkUsers(ctx context.Context, conf sshd.Config, root string) error {
 	users := []string{"root", s.record.AdminUser}
 	passwd, err := os.ReadFile(s.at("/etc/passwd"))
 	if err != nil {
@@ -427,7 +477,7 @@ func (s *Setup) checkUsers(ctx context.Context, conf sshd.Config) error {
 		if err != nil {
 			return err
 		}
-		if own.Passwords() || user == "root" && own.Root {
+		if own.Passwords() || user == "root" && sshd.RootNow(own) > sshd.RootOpen(root) {
 			return fmt.Errorf("a Match block of the SSH server would still let the user %s in with a password or as root; remove that first", user)
 		}
 	}
@@ -437,12 +487,12 @@ func (s *Setup) checkUsers(ctx context.Context, conf sshd.Config) error {
 // checkMatchBlocks refuses a configuration whose Match blocks would still let
 // somebody in with a password or as root, because "sshd -T" leaves them out. It
 // also finds those for certain addresses, which checkUsers does not.
-func (s *Setup) checkMatchBlocks() error {
+func (s *Setup) checkMatchBlocks(root string) error {
 	lines, err := sshd.Lines(s.root)
 	if err != nil {
 		return err
 	}
-	if found := sshd.Exceptions(lines); len(found) > 0 {
+	if found := sshd.Exceptions(lines, root); len(found) > 0 {
 		return fmt.Errorf("%s; remove that first", found[0].InBlock())
 	}
 	return nil

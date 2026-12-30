@@ -54,7 +54,7 @@ A key with the label **Not on the server** lets nobody in at present, for exampl
 ## Two kinds of logins
 
 - **A site:** its user name begins with `sp_`. Its keys are on the tab **SSH** of the site. It cannot use `sudo`.
-- **The administrator of the server:** the user name is `admin`, unless you have chosen another one in the setup. All commands with `sudo simple-panel` need this one. The panel does not manage its keys, see [The keys of the administrator](access.md#the-keys-of-the-administrator).
+- **The administrator of the server:** the user with whom you have started the setup. All commands with `sudo simple-panel` need this one. The panel does not manage its keys, see [The keys of the administrator](access.md#the-keys-of-the-administrator).
 
 Copy files into a site with the login of the site. If the administrator has copied them, they belong to the wrong user, and the site cannot change them.
 

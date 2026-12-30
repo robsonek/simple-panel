@@ -34,11 +34,16 @@ func noTerminal() (io.ReadWriteCloser, error) { return nil, errors.New("no such 
 
 func collect(t *testing.T, earlier *setup.Answers, terminal func() (io.ReadWriteCloser, error), args ...string) (setup.Answers, error) {
 	t.Helper()
+	return collectFrom(t, admin{name: "admin"}, earlier, terminal, args...)
+}
+
+func collectFrom(t *testing.T, who admin, earlier *setup.Answers, terminal func() (io.ReadWriteCloser, error), args ...string) (setup.Answers, error) {
+	t.Helper()
 	o, err := parseSetup(args, io.Discard)
 	if err != nil {
 		t.Fatalf("%v: %v", args, err)
 	}
-	return o.answers(t.Context(), earlier, terminal)
+	return o.answers(t.Context(), earlier, who, terminal)
 }
 
 func describe(a setup.Answers) string {
@@ -59,7 +64,7 @@ func TestSetupAsksForWhatTheFlagsLeaveOut(t *testing.T) {
 		{"mistakes", nil, []string{"https://panel.example.com", "panel.example.com", "", "a@", "a@example.com", "ssh-rsa x", adminKey}, all, 7},
 		{"no domain", nil, []string{"", "a@example.com", adminKey}, "|a@example.com|admin|" + adminKey, 3},
 		{"only the domain", flags, []string{"Panel.Example.com."}, all, 1},
-		{"all by flags", append(flags, "--domain", "panel.example.com", "--admin-user", "bob"), nil, strings.Replace(all, "|admin|", "|bob|", 1), 0},
+		{"all by flags", append(flags, "--domain", "panel.example.com"), nil, all, 0},
 		{"domain left out by a flag", append(flags, "--domain", ""), nil, "|a@example.com|admin|" + adminKey, 0},
 	} {
 		term, open := typed(tt.lines...)
@@ -103,8 +108,24 @@ func TestSetupWithoutQuestionsNamesTheMissingFlags(t *testing.T) {
 	}
 }
 
+// Somebody who can log in already is not asked for his key.
+func TestSetupAsksForNoKeyThatIsThere(t *testing.T) {
+	who := admin{"eve", true}
+	got, err := collectFrom(t, who, nil, noTerminal, "--non-interactive", "--email", "a@example.com")
+	if err != nil || describe(got) != "|a@example.com|eve|" {
+		t.Errorf("%s, %v", describe(got), err)
+	}
+	term, open := typed("panel.example.com", "a@example.com")
+	if got, err := collectFrom(t, who, nil, open); err != nil || describe(got) != "panel.example.com|a@example.com|eve|" || strings.Contains(term.String(), "SSH") {
+		t.Errorf("%s, %v\n%s", describe(got), err, term.String())
+	}
+	if got, err := collectFrom(t, who, nil, noTerminal, "--non-interactive", "--email", "a@example.com", "--admin-key", adminKey); err != nil || got.AdminKey.String() != adminKey {
+		t.Errorf("another one: %s, %v", describe(got), err)
+	}
+}
+
 func TestSetupRemembersEarlierAnswers(t *testing.T) {
-	first, err := collect(t, nil, noTerminal, "--domain", "panel.example.com", "--email", "a@example.com", "--admin-key", adminKey, "--admin-user", "bob")
+	first, err := collect(t, nil, noTerminal, "--domain", "panel.example.com", "--email", "a@example.com", "--admin-key", adminKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,8 +134,15 @@ func TestSetupRemembersEarlierAnswers(t *testing.T) {
 			t.Errorf("%v: %s, %v", args, describe(got), err)
 		}
 	}
+	// His key is not that of whoever comes after him.
+	if got, err := collectFrom(t, admin{"eve", true}, &first, noTerminal, "--non-interactive"); err != nil || describe(got) != "panel.example.com|a@example.com|eve|" {
+		t.Errorf("somebody else: %s, %v", describe(got), err)
+	}
+	if _, err := collectFrom(t, admin{name: "eve"}, &first, noTerminal, "--non-interactive"); err == nil || !strings.HasSuffix(err.Error(), "missing: --admin-key") {
+		t.Errorf("somebody else without a key: %v", err)
+	}
 	got, err := collect(t, &first, noTerminal, "--domain", "", "--email", "b@example.com")
-	if err != nil || describe(got) != "|b@example.com|bob|"+adminKey {
+	if err != nil || describe(got) != "|b@example.com|admin|"+adminKey {
 		t.Errorf("%s, %v", describe(got), err)
 	}
 }
@@ -122,7 +150,7 @@ func TestSetupRemembersEarlierAnswers(t *testing.T) {
 func TestSetupRejectsWrongFlags(t *testing.T) {
 	for _, args := range [][]string{
 		{"--domain", "https://x.example.com"}, {"--domain", "192.0.2.1"}, {"--email", "x"}, {"--email", ""}, {"--admin-key", "x"},
-		{"--admin-key", "-----BEGIN OPENSSH PRIVATE KEY-----"}, {"--admin-user", "Root!"}, {"--nonsense"}, {"extra"},
+		{"--admin-key", "-----BEGIN OPENSSH PRIVATE KEY-----"}, {"--admin-user", "bob"}, {"--nonsense"}, {"extra"},
 	} {
 		var stderr bytes.Buffer
 		if _, err := parseSetup(args, &stderr); err == nil {
@@ -174,7 +202,7 @@ func TestSetupStopsAtAQuestion(t *testing.T) {
 	asked := make(chan struct{})
 	tty := &silentTerminal{Reader: r, asked: asked}
 	go func() { <-asked; cancel() }()
-	if _, err := o.answers(ctx, nil, func() (io.ReadWriteCloser, error) { return tty, nil }); !errors.Is(err, context.Canceled) {
+	if _, err := o.answers(ctx, nil, admin{name: "admin"}, func() (io.ReadWriteCloser, error) { return tty, nil }); !errors.Is(err, context.Canceled) {
 		t.Errorf("%v", err)
 	}
 }
