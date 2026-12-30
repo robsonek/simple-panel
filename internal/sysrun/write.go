@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"github.com/robsonek/simple-panel/internal/sysrun/internal/disk"
@@ -70,7 +71,20 @@ func openParent(path string) (dir *os.Root, name string, err error) {
 // temporary file in dir gets the content, owner and mode, is synced and then
 // renamed to name, which must not contain a slash. A uid or gid of -1 keeps
 // what the system assigns to a new file.
-func WriteIn(dir *os.Root, name string, data []byte, mode fs.FileMode, uid, gid int) (err error) {
+func WriteIn(dir *os.Root, name string, data []byte, mode fs.FileMode, uid, gid int) error {
+	tmp := ".simple-panel-" + rand.Text() + ".tmp"
+	err := writeIn(dir, tmp, name, data, mode, uid, gid)
+	// The random name says nothing to anybody, and would make the same error another one each time.
+	if of, ok := errors.AsType[*fs.PathError](err); ok {
+		of.Path = strings.Replace(of.Path, tmp, name, 1)
+	}
+	if of, ok := errors.AsType[*os.LinkError](err); ok {
+		of.Old = strings.Replace(of.Old, tmp, name, 1)
+	}
+	return err
+}
+
+func writeIn(dir *os.Root, tmp, name string, data []byte, mode fs.FileMode, uid, gid int) (err error) {
 	switch info, err := dir.Lstat(name); {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
@@ -79,7 +93,6 @@ func WriteIn(dir *os.Root, name string, data []byte, mode fs.FileMode, uid, gid 
 		return ErrNotRegular
 	}
 
-	tmp := ".simple-panel-" + rand.Text() + ".tmp"
 	f, err := dir.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err

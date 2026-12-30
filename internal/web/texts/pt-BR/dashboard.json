@@ -6,6 +6,10 @@
   "more_bars": {"one": "E mais {n}: {titles}.", "many": "E mais {n}: {titles}.", "other": "E mais {n}: {titles}."},
   "can_wait": "Pode esperar",
   "show_each": "Mostrar cada um",
+  "hidden": "Ocultos: {count}",
+  "ask_hide": "Isto oculta o aviso: {title}.",
+  "ask_hide_until": "Você não receberá e-mails sobre isso até que passe e volte, ou piore. O problema em si continua.",
+
   "firewall_differs": "O firewall não está como no painel",
   "firewall_differs_text": "A última alteração das regras falhou ou foi interrompida, ou o servidor não tem todas as suas portas.",
   "ports_closed": {

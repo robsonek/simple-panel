@@ -6,6 +6,10 @@
   "more_bars": {"one": "I jeszcze {n}: {titles}.", "few": "I jeszcze {n}: {titles}.", "many": "I jeszcze {n}: {titles}.", "other": "I jeszcze {n}: {titles}."},
   "can_wait": "Może poczekać",
   "show_each": "Pokaż każdą z osobna",
+  "hidden": "Ukryte: {count}",
+  "ask_hide": "To ukryje ostrzeżenie: {title}.",
+  "ask_hide_until": "Nie dostaniesz o tym maila, dopóki to nie minie i nie wróci albo się nie pogorszy. Sam problem zostaje.",
+
   "firewall_differs": "Zapora nie jest taka jak w panelu",
   "firewall_differs_text": "Ostatnia zmiana jej reguł się nie udała lub została przerwana albo serwer nie ma wszystkich Twoich portów.",
   "ports_closed": {"one": "Port potrzebny temu serwerowi jest zamknięty", "few": "{n} porty potrzebne temu serwerowi są zamknięte", "many": "{n} portów potrzebnych temu serwerowi jest zamkniętych", "other": "{n} portu potrzebnego temu serwerowi jest zamknięte"},

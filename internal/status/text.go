@@ -56,21 +56,34 @@ func (r Report) print(w io.Writer) {
 }
 
 func (r Report) verdict() string {
+	open := 0
+	for _, p := range r.Problems {
+		if !p.Hidden {
+			open++
+		}
+	}
 	switch {
-	case len(r.Problems) == 1:
+	case open == 1:
 		return "One thing needs attention:"
-	case len(r.Problems) > 1:
-		return fmt.Sprintf("%d things need attention:", len(r.Problems))
+	case open > 1:
+		return fmt.Sprintf("%d things need attention:", open)
 	case r.Server == nil && len(r.Sites) == 0:
 		return "Nothing could be found out."
 	case r.Status == Unknown:
 		return "No problem is known, but not all could be looked at."
 	}
+	if len(r.Problems) > 0 {
+		return "Nothing needs attention but what somebody has hidden:"
+	}
 	return "Everything that is looked at is in order."
 }
 
 func (p Problem) print(w io.Writer) {
-	fmt.Fprintf(w, "\n  %s: %s [%s]\n", p.Level, p.Title, p.Key)
+	hidden := ""
+	if p.Hidden {
+		hidden = ", hidden on the dashboard"
+	}
+	fmt.Fprintf(w, "\n  %s: %s [%s%s]\n", p.Level, p.Title, p.Key, hidden)
 	if p.Text != "" {
 		fmt.Fprintf(w, "    %s\n", p.Text)
 	}
