@@ -5,6 +5,7 @@ package vm
 import (
 	"fmt"
 	"html"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -75,9 +76,14 @@ func TestRedisInThePanel(t *testing.T) {
 	if keys, _ := b.advised(t); slices.Contains(keys, "overcommit") {
 		t.Error("advice about Redis on a server without it")
 	}
+	units := []string{"nginx.service", "mariadb.service", fpmUnit(spec) + ".service"}
+	pids, reloads := mainPIDs(t, units...), reloadsOf(spec)
 	log := strings.Join(b.does(t, "the first one", path, settings("main", "64", "remove")), "\n")
 	if !strings.Contains(log, "Installing Redis") {
 		t.Errorf("the job says %s", log)
+	}
+	if now := mainPIDs(t, units...); !maps.Equal(now, pids) || reloadsOf(spec) != reloads {
+		t.Errorf("the installation of Redis has restarted something, or reloaded PHP: %v, and before %v", now, pids)
 	}
 	b.does(t, "the second one", path, settings("second", "16", "refuse"))
 	page := b.get(t, path)
