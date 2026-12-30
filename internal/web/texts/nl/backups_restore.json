@@ -20,7 +20,7 @@
   "job_runs": "Een bewerking van deze website is nog niet afgelopen.",
   "restore_runs": "Deze website wordt teruggezet. Deze pagina toont wanneer dat is afgelopen.",
   "restore_not_ended": "Het terugzetten van deze website is nog niet afgelopen.",
-  "newer_given_up": "Er is een nieuwere, maar die bevat een toestand die bij het terugzetten is vervangen, of heeft een tijd in de toekomst.",
+  "newer_given_up": "Er is een nieuwere, maar die bevat een toestand die bij een eerdere keer terugzetten is vervangen, of heeft een tijd in de toekomst.",
   "choose_earlier": "De nieuwste is gemaakt toen de website werd verwijderd. Was de website toen leeg of kapot, kies dan een eerdere.",
   "backup": "Back-up",
   "takes_time": "Staat de back-up op de externe locatie, dan kan de volgende pagina anderhalve minuut op zich laten wachten.",

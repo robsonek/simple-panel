@@ -49,7 +49,7 @@
   "failed_127": "Mislukt met afsluitcode 127 (opdracht niet gevonden)",
   "succeeded": "Geslaagd",
   "ran": "{time}, duurde {took}",
-  "ran_until": "geëindigd {time}",
+  "ran_until": "geëindigd op {time}",
   "took_less": "minder dan een seconde",
   "took_seconds": "{s} s",
   "took_minutes": "{m} min {s} s",

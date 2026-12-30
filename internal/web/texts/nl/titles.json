@@ -15,7 +15,7 @@
   "cron_stop": "Cronjob van {site} stoppen",
   "cron_change": "Cronjobs van {site} wijzigen",
   "database_delete": "Database {name} van {site} verwijderen",
-  "firewall_apply": "Firewallregels toepassen",
+  "firewall_apply": "Firewallregels opnieuw toepassen",
   "port_open": "Poort {port} openen voor iedereen",
   "port_open_to": "Poort {port} openen voor {from}",
   "port_close": "Poort {port} sluiten voor iedereen",

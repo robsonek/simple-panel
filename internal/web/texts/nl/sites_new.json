@@ -13,7 +13,7 @@
   "what_it_gets": "De website krijgt een zelfondertekend certificaat, waar browsers voor waarschuwen, en vanzelf een certificaat van Let's Encrypt zodra de DNS-records naar deze server wijzen.",
   "closed": "Het netwerk van de website is gesloten: de website bereikt het internet, zijn eigen databases en de websites op deze server. Wat hier verder nodig is, sta je toe op het tabblad Netwerk. [Meer hierover](more)",
   "closed_proxy": "De applicatie achter een reverse proxy hoort niet bij de website, dus hiermee wordt die niet beperkt.",
-  "cannot_close": "{why} Daarom krijgt een nieuwe website een open netwerk: die bereikt alles op deze server en in de privénetwerken ervan, en wie erin inbreekt ook. Daarvoor is een code nodig. Laat dat eerst repareren als het netwerk vanaf het begin gesloten moet zijn. Het paneel probeert het om de paar minuten vanzelf opnieuw. Wacht na een reparatie dus even en laad deze pagina opnieuw.",
+  "cannot_close": "{why} Daarom krijgt een nieuwe website een open netwerk: die bereikt alles op deze server en in de privénetwerken ervan, en wie erin inbreekt ook. Daarvoor is een code nodig. Laat dat eerst repareren als het netwerk vanaf het begin gesloten moet zijn. Het paneel probeert het om de paar minuten automatisch opnieuw. Wacht na een reparatie dus even en laad deze pagina opnieuw.",
   "create": "Website aanmaken",
   "cancel": "Annuleren",
   "there_with_redis": "Deze website staat al op de server, met Redis, en dat kunnen alleen websites met PHP hebben. Kies een soort met PHP. Daarna kun je Redis verwijderen en de soort wijzigen.",

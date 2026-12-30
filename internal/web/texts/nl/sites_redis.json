@@ -126,5 +126,5 @@
   "asks_remove_cache": "Bij een cache betekent dit dat de website hem opnieuw vult.",
   "asks_remove_jobs": "Jobs die er nog in wachten, worden nooit uitgevoerd, en wie er een sessie in heeft, moet opnieuw inloggen.",
   "asks_remove_unknown": "De server zegt nu niet waar deze Redis voor is. Wachten er nog jobs in, dan worden die nooit uitgevoerd. Zitten er sessies in, dan moet iedereen met zo’n sessie opnieuw inloggen.",
-  "asks_remove_lines": "Alles van de website dat deze Redis nog gebruikt, geeft vanaf dat moment fouten. Haal dus eerst de regels ervoor uit de instellingen van de website."
+  "asks_remove_lines": "Alles van de website wat deze Redis nog gebruikt, geeft vanaf dat moment fouten. Haal dus eerst de regels ervoor uit de instellingen van de website."
 }

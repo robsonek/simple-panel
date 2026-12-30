@@ -120,7 +120,7 @@
   "listens_local_program": "Op deze poort luistert een programma met de naam {program}, maar alleen voor programma’s op deze server. Voor dat programma verandert de regel dus niets.",
   "listens_local": "Op deze poort luistert een programma, maar alleen voor programma’s op deze server. Voor dat programma verandert de regel dus niets.",
   "ask_open_to": "Hiermee wordt poort {port} geopend voor {from} en voor niemand anders.",
-  "ask_open_to_all": "Hiermee wordt poort {port} geopend voor iedereen op internet. Open poorten worden binnen enkele minuten gevonden, dus het programma erachter moet vreemden zelf buiten houden.",
+  "ask_open_to_all": "Hiermee wordt poort {port} geopend voor iedereen op internet. Open poorten worden binnen enkele minuten gevonden, dus het programma erachter moet vreemden zelf buitenhouden.",
   "ask_without_ipv6": "De firewall van deze server heeft geen regels voor IPv6, dus via IPv6 komt niemand binnen.",
   "ask_left": "SSH heeft deze poort eerder gebruikt, en hij staat nog open. Met deze regel sluit de volgende setup hem niet.",
   "ask_maybe_closed": "Het is niet zeker of een andere regel de poort gesloten houdt: {rules}.",

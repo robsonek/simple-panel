@@ -49,7 +49,7 @@
   "by_hand": "Iemand heeft op de server bestanden van deze website handmatig gewijzigd.",
   "by_hand_lost": "Zodra je hier iets opslaat, worden ze opnieuw geschreven en gaan deze wijzigingen verloren:",
   "by_hand_not_known": "{reason} Daarom is niet bekend of iemand op de server bestanden van deze website handmatig heeft gewijzigd. Is dat zo, dan worden ze opnieuw geschreven zodra je hier iets opslaat.",
-  "own_directives": "Eigen nginx-directives voor deze website horen in `{files}` op de server. Het paneel voegt deze bestanden in en wijzigt ze nooit. [Hoe je ze schrijft](more)",
+  "own_directives": "Eigen nginx-directives voor deze website horen in `{files}` op de server. Het paneel neemt deze bestanden op in de configuratie en wijzigt ze nooit. [Hoe je ze schrijft](more)",
   "what_is_it": "Wat voor website is het?",
   "php_hint": "Geschikt voor de meeste PHP-code.",
   "wordpress_hint": "Instellingen die bij WordPress passen. Je uploadt het zelf: het paneel installeert het niet.",

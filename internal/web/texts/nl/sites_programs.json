@@ -83,7 +83,7 @@
   "setting_on": "Het is ingeschakeld.",
   "setting_off": "Het is uitgeschakeld.",
   "none": "Deze website heeft geen programma’s.",
-  "none_what": "Een programma draait voortdurend, bijvoorbeeld een worker van een wachtrij. De server start het, en start het opnieuw telkens als het is geëindigd.",
+  "none_what": "Een programma draait voortdurend, bijvoorbeeld een worker van een wachtrij. De server start het, en start het telkens opnieuw als het is geëindigd.",
   "none_unknown": "Het paneel kent geen programma’s van deze website.",
   "show": "Tonen",
   "only_on_server": "Alleen op de server",
