@@ -3,7 +3,7 @@
 #
 #   curl -fsSL https://HOST/install.sh | sudo bash
 #
-# It adds the apt repository of simple-panel, installs the package and runs
+# It adds the apt repository of SimplePanel, installs the package and runs
 # "simple-panel setup", which gets the arguments given to this script:
 #
 #   curl -fsSL https://HOST/install.sh | sudo bash -s -- --email you@example.com

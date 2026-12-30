@@ -36,7 +36,7 @@ Kopie zapasowe zawierają te pliki, ale żadne polecenie ich nie przywraca, zoba
 
 ## Pliki, które zapisuje panel
 
-Nie zmieniaj ich, na przykład tych w `/etc/simple-panel/nginx`. Aktualizacja panelu zostawia taką zmianę, a panel Ci ją pokazuje. Ale zawsze, gdy zmieniasz w panelu ustawienia witryny albo jej Redisa, zadania crona lub programy, jej pliki są zapisywane od nowa i Twoja zmiana wtedy przepada. Przy ustawieniach panel najpierw wymienia te pliki i prosi o kod, chyba że witryna jest wyłączona. Większość z nich ma na początku informację, że zarządza nimi SimplePanel.
+Nie zmieniaj ich, na przykład tych w `/etc/simple-panel/nginx`. Aktualizacja panelu zostawia taką zmianę, a panel Ci ją pokazuje. Ale zawsze, gdy zmieniasz w panelu ustawienia witryny albo jej Redisa, zadania crona lub programy, jej pliki są zapisywane od nowa i Twoja zmiana wtedy przepada. Przy ustawieniach panel najpierw wymienia te pliki i prosi o kod, chyba że witryna jest wyłączona. Większość z nich zaczyna się od `# Managed by simple-panel`.
 
 ## Jak długo błędne hasła blokują adres
 
