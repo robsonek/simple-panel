@@ -522,6 +522,9 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 			return exit(1, "", "cannot create it: File exists")
 		}
 		h.write(swapFile, "swap")
+		if err := os.Chmod(h.at(swapFile), 0o600); err != nil {
+			h.t.Fatal(err)
+		}
 	case "/test/install":
 		for _, name := range c.Args {
 			h.packages[name] = "installed"

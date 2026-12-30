@@ -2,6 +2,7 @@ package setup
 
 import (
 	"context"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -52,20 +53,27 @@ func TestSetupGoesOnWithSwap(t *testing.T) {
 	}
 }
 
-// Somebody has turned the swap off until the next start of the server, and the disk has filled up since. The file stays, and if it cannot be
-// used, no unit is left that looks for it.
+// Somebody has turned the swap off until the next start of the server, and the disk has filled up since. The file stays. If it cannot be
+// used, or others could read it, no unit is left that looks for it.
 func TestSetupKeepsTheFileOfTheSwap(t *testing.T) {
-	for _, usable := range []bool{true, false} {
+	for name, tt := range map[string]struct {
+		change func(h *host) error
+		stays  bool
+	}{
+		"as it was":             {func(*host) error { return nil }, true},
+		"half a file":           {func(h *host) error { h.write(swapFile, "half"); return nil }, false},
+		"readable by everybody": {func(h *host) error { return os.Chmod(h.at(swapFile), 0o644) }, false},
+	} {
 		h := newHost(t)
 		h.mustSetup(answers())
 		h.write("/proc/swaps", "Filename\n")
 		h.free = 1 << 30
-		if !usable {
-			h.write(swapFile, "half")
+		if err := tt.change(h); err != nil {
+			t.Fatal(err)
 		}
 		h.mustSetup(answers())
-		if usable != h.hasSwap() || usable != (h.optional(swapFile) == "swap") || usable == (h.enabled[swapUnit] == "disabled") {
-			t.Errorf("usable %v: %q, %q, the unit is %q", usable, h.read("/proc/swaps"), h.optional(swapFile), h.enabled[swapUnit])
+		if tt.stays != h.hasSwap() || tt.stays != (h.optional(swapFile) == "swap") || tt.stays == (h.enabled[swapUnit] == "disabled") {
+			t.Errorf("%s: %q, %q, the unit is %q", name, h.read("/proc/swaps"), h.optional(swapFile), h.enabled[swapUnit])
 		}
 	}
 }
