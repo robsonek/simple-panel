@@ -38,6 +38,7 @@
   "do_delete_the_program": "Elimina il programma",
   "do_delete_the_site": "Elimina il sito",
   "do_enable_the_cron_job": "Attiva il cron job",
+  "do_hide_the_warning": "Nascondi l’avviso",
   "do_let_this_site_reach_everything": "Consenti al sito di raggiungere tutto",
   "do_open_the_port": "Apri la porta",
   "do_remove_php": "Rimuovi PHP",

@@ -21,6 +21,7 @@ func full() Report {
 		Problems: []Problem{
 			{Key: "certificate-expired", Level: Danger, Site: "shop.test", Title: "The certificate of shop.test has expired", Text: "Browsers warn everybody who opens it."},
 			{Key: "clock", Level: Warning, Title: "The clock of this server is not synchronized", Text: "Once it is wrong, nobody can sign in.\nRun on the server:", Command: "sudo simple-panel setup"},
+			{Key: "backup-no-remote", Level: Warning, Title: "The backups are only on this server", Hidden: true},
 		},
 		Unknown: []Missing{{Site: "blog.test", What: "the programs of blog.test", Reason: "The server did not answer in time.", Keys: []string{"program-broken", "program-stopped"}}},
 		Server: &Server{
@@ -79,6 +80,7 @@ func TestGolden(t *testing.T) {
 
 func TestExitCodes(t *testing.T) {
 	problem, missing := []Problem{{Key: "clock"}}, []Missing{{What: "x"}}
+	hidden := []Problem{{Key: "x", Hidden: true}}
 	for _, tt := range []struct {
 		r      Report
 		status string
@@ -87,6 +89,9 @@ func TestExitCodes(t *testing.T) {
 		{Report{Server: &Server{}}, OK, 0},
 		{Report{Sites: []Site{{}}}, OK, 0},
 		{Report{Server: &Server{}, Problems: problem}, Attention, 1},
+		{Report{Server: &Server{}, Problems: hidden}, OK, 0},
+		{Report{Server: &Server{}, Problems: hidden, Unknown: missing}, Unknown, 2},
+		{Report{Server: &Server{}, Problems: append(hidden, problem...)}, Attention, 1},
 		{Report{Server: &Server{}, Unknown: missing}, Unknown, 2},
 		{Report{Sites: []Site{{}}, Unknown: missing}, Unknown, 2},
 		{Report{Server: &Server{}, Problems: problem, Unknown: missing}, Attention, 1},

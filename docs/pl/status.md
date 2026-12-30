@@ -44,7 +44,7 @@ Jeśli coś w Twojej witrynie nie może połączyć się z jakąś usługą, ten
 
 | Kod wyjścia | Co znaczy |
 |---|---|
-| 0 | Wszystko w porządku |
+| 0 | Wszystko w porządku albo to, co nie działa, jest ukryte na pulpicie |
 | 1 | Coś wymaga uwagi: jest któryś z problemów [z listy poniżej](#keys-of-problems), niezależnie od tego, czy wszystko inne udało się ustalić |
 | 2 | Żaden problem nie jest znany, ale czegoś nie udało się ustalić. Albo polecenie zostało źle użyte |
 
@@ -68,7 +68,7 @@ sudo simple-panel status --json
 | `about` | `server` albo domena witryny |
 | `time` | Kiedy to sprawdzono |
 | `status` | `ok`, `attention` albo `unknown`, odpowiednio dla kodów wyjścia 0, 1 i 2 |
-| `problems` | To, co wymaga uwagi: stały `key` z [listy poniżej](#keys-of-problems), poziom `level`, czyli `danger` (niebezpieczeństwo) albo `warning` (ostrzeżenie), witryna `site` albo pusty tekst, `names`, czyli czego to dotyczy, na przykład programu, dysku albo wierszy pliku, tytuł `title`, tekst `text` i polecenie `command` do wykonania na serwerze, jeśli jakieś pomaga |
+| `problems` | To, co wymaga uwagi: stały `key` z [listy poniżej](#keys-of-problems), poziom `level`, czyli `danger` (niebezpieczeństwo) albo `warning` (ostrzeżenie), witryna `site` albo pusty tekst, `names`, czyli czego to dotyczy, na przykład programu, dysku albo wierszy pliku, tytuł `title`, tekst `text`, polecenie `command` do wykonania na serwerze, jeśli jakieś pomaga, i `hidden`, czyli `true`, jeśli ktoś ukrył problem na [pulpicie](server.md#the-dashboard). Ukryty nie wpływa na `status` ani na kod wyjścia |
 | `unknown` | Czego (`what`) nie udało się ustalić i o której witrynie (`site`), powód `reason` oraz `keys`: problemy, które mogą istnieć, choć nikt o nich nie wie. Jeśli któryś z nich był tam wcześniej, a teraz nie ma go w `problems`, to nie znaczy, że zniknął |
 | `skipped` | To samo dla rzeczy, których nie sprawdzono, bo odpowiedź nic by teraz nie mówiła, na przykład czy działają programy witryny, gdy jej ustawienia są właśnie zmieniane albo witryna jest wyłączona. To żaden kłopot, więc nie wpływa na `status` ani na kod wyjścia. Program, który pamięta problemy z poprzedniej odpowiedzi, musi sprawdzić także te `keys`, zanim uzna któryś za rozwiązany. Uważaj na kopie zapasowe pojedynczej witryny: tutaj podaje ją `site`, a w `problems` jest ona jedną z `names` problemu `backup-failed` albo `backup-lacks` |
 | `server` | Wersja i adres panelu, obciążenie, pamięć, dyski, usługi, aktualizacje, kopie zapasowe, wersje i zalecenia. Przy pytaniu o witrynę jest to `null` |
@@ -131,7 +131,7 @@ echo "Something needs attention, see the dashboard"
 exit 1
 ```
 
-Jeśli `ssh` nie może połączyć się z serwerem, to też jest stan nieznany.
+Jeśli `ssh` nie może połączyć się z serwerem, to też jest stan nieznany. Problem ukryty na pulpicie sam nie wywołuje alarmu, ale jeśli jest jeszcze inny, ukryty `danger` daje tu stan krytyczny.
 
 ## Klucze problemów
 

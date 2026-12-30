@@ -126,6 +126,16 @@ Kopie na serwerze zostawiają 5% jego dysku wolne (co najmniej 1 GB i najwyżej 
 
 Panel może zaczynać kopie, zmieniać ich częstotliwość i przywracać witryny, także usunięte. Każde przywrócenie ktoś musi potwierdzić nowym kodem. Panel nie może usunąć kopii, skrócić czasu ich przechowywania ani ich wyłączyć. Może to zrobić tylko root na serwerze. Ktoś, kto włamie się do panelu, ale nie na serwer, nie może więc od razu zniszczyć Twoich kopii. Może jednak usunąć witrynę albo ją zepsuć, a wtedy jej kopie znikają z czasem w sposób opisany wyżej. Tyle masz czasu, żeby to zauważyć: 14 dni albo tyle, ile ustawiono przez `--days`, a nigdy mniej niż 3. Tygodnie i miesiące dają Ci więcej czasu przy witrynie, którą zepsuł, ale nie przy tej, którą usunął. Może też przywrócić usuniętą witrynę, która ma jeszcze kopię, a potem odczytać jej pliki i bazy danych. Jeśli ma to już nie być możliwe, [usuń jej kopie ręcznie](#removing-backups-by-hand), w każdym miejscu.
 
+### Gdy nie chcesz kopii
+
+Jeśli masz na nie miejsce, zostaw je, nawet gdy dostawca robi kopię całej maszyny: z niej trudno odzyskać jedną witrynę albo usuniętą bazę danych, a tutaj wystarczy kilka kliknięć. Jeśli mimo to nie chcesz żadnych kopii, wyłącz je na serwerze:
+
+```sh
+sudo systemctl disable --now simple-panel-backup.timer
+```
+
+Kolejne uruchomienia instalatora tego nie zmieniają, a `sudo systemctl enable --now simple-panel-backup.timer` włącza kopie z powrotem. Kopie, które już są, zostają, dopóki ich [nie usuniesz](#removing-backups-by-hand). Pulpit ostrzega wtedy, że żadna kopia nie jest zaplanowana, a po kilku dniach, że ostatnia jest stara. Wybierz **Ukryj** obok każdego z tych ostrzeżeń, a żaden mail nie będzie o nich przypominać. Tak samo możesz zrobić, jeśli wystarczą Ci kopie na tym serwerze, a pulpit upomina się o te w zdalnym miejscu. Sam panel celowo nie może wyłączyć kopii: ktoś, kto się do niego włamie, nie może mieć takiej możliwości.
+
 ## Zdalne miejsce na S3
 
 Nadaje się każdy dostawca z interfejsem S3. Potrzebny jest bucket, który musi już istnieć, i klucz dostępu do S3, który pozwala w nim czytać, zapisywać i usuwać. Dla każdego serwera użyj osobnego bucketu albo przynajmniej osobnego katalogu (prefiksu): dwa serwery nigdy nie mogą korzystać z tego samego.

@@ -150,7 +150,9 @@ func (h *health) addTo(r *status.Report) {
 	}
 	slices.SortStableFunc(warnings, func(x, y warning) int { return severity(x) - severity(y) })
 	for _, w := range warnings {
-		r.Problems = append(r.Problems, status.Problem{Key: w.Key, Level: w.Kind, Site: w.Site, Names: w.Names, Title: texts.InEnglish(w.Title), Text: texts.InEnglish(w.Text), Command: w.Command})
+		p := w.problem()
+		p.Hidden = h.hides(w)
+		r.Problems = append(r.Problems, p)
 	}
 	r.Skipped = h.Skipped
 	for _, unknown := range h.Unchecked {
@@ -537,6 +539,7 @@ func SiteReport(ctx context.Context, d Deps, domain ident.Domain, owner bool) (s
 		return status.Report{}, err
 	}
 	if !owner {
+		h.hidden = s.loadHidden(ctx)
 		h.withoutAgent(s.agentState(ctx, h))
 		if server, err := callAgent[api.ServerStatus](ctx, s, api.OpServerStatus, struct{}{}); err == nil {
 			f.server = &server

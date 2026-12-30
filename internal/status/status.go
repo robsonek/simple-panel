@@ -56,6 +56,7 @@ type Problem struct {
 	Title   string   `json:"title"`
 	Text    string   `json:"text"`
 	Command string   `json:"command"` // of root that helps, or ""
+	Hidden  bool     `json:"hidden"`  // on the dashboard, by somebody. It does not count for Status, and no mail is about it
 }
 
 // Missing is what could not be found out, or was not looked at.
@@ -264,7 +265,7 @@ func (r *Report) Finish() {
 	}
 	eachText(reflect.ValueOf(r).Elem(), Line)
 	switch {
-	case len(r.Problems) > 0:
+	case slices.ContainsFunc(r.Problems, func(p Problem) bool { return !p.Hidden }):
 		r.Status = Attention
 	case len(r.Unknown) > 0, r.Server == nil && len(r.Sites) == 0:
 		r.Status = Unknown

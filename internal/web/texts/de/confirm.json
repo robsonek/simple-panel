@@ -38,6 +38,7 @@
   "do_delete_the_program": "Programm löschen",
   "do_delete_the_site": "Website löschen",
   "do_enable_the_cron_job": "Cronjob aktivieren",
+  "do_hide_the_warning": "Warnung ausblenden",
   "do_let_this_site_reach_everything": "Diese Website alles erreichen lassen",
   "do_open_the_port": "Port öffnen",
   "do_remove_php": "PHP entfernen",

@@ -89,6 +89,8 @@ type health struct {
 	Redis        []siteRedis    // of the sites that have any
 	Programs     []sitePrograms // the same
 
+	hidden map[store.HiddenProblem]string // see hides
+
 	Advice, Hidden []advice    // see adviceOf; Hidden is what somebody does not want to see
 	NotKnown       []unchecked // of Settings
 }
@@ -240,6 +242,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	if err != nil {
 		return nil, err
 	}
+	h.hidden = s.loadHidden(ctx)
 	redis, err := s.Store.SitesWithRedis(ctx)
 	if err != nil {
 		return nil, err

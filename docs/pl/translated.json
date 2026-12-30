@@ -10,8 +10,8 @@
     "links": "#a-lost-device #a-lost-key #a-passkey-that-you-do-not-know #a-password-in-front-of-the-panel #addresses-that-are-not-asked-for-it #another-domain-or-e-mail-address #letting-only-some-addresses-in #passkeys #what-php-reports #where-the-panel-answers backups.md deployment.md#why-the-reload-comes-last notifications.md own-settings.md programs.md recovery.md#after-a-recovery security.md#what-remains status.md"
   },
   "backups.md": {
-    "english": "59bc1c430e5f589532a9ee8ecd2032e585cc1161",
-    "anchors": "backups what-is-in-a-backup what-is-not-in-a-backup where-backups-are-and-for-how-long what-the-page-backups-says when-a-backup-fails keeping-backups-for-longer when-all-backups-of-a-site-go a-remote-place-on-s3 a-remote-place-over-sftp changing-or-giving-up-the-remote-place if-somebody-takes-the-server-over a-copy-of-the-server restoring-a-site a-site-that-was-deleted removing-backups-by-hand when-something-goes-wrong the-disk-is-full",
+    "english": "0195e52fc35a8fe51378353602a3162e3422dee7",
+    "anchors": "backups what-is-in-a-backup what-is-not-in-a-backup where-backups-are-and-for-how-long what-the-page-backups-says when-a-backup-fails keeping-backups-for-longer when-all-backups-of-a-site-go if-you-want-no-backups a-remote-place-on-s3 a-remote-place-over-sftp changing-or-giving-up-the-remote-place if-somebody-takes-the-server-over a-copy-of-the-server restoring-a-site a-site-that-was-deleted removing-backups-by-hand when-something-goes-wrong the-disk-is-full",
     "links": "#removing-backups-by-hand #the-disk-is-full #when-a-backup-fails #when-something-goes-wrong notifications.md programs.md programs.md#pausing-a-program-from-the-site recovery.md recovery.md#reading-a-backup-without-the-panel redis.md#backups-and-restores server.md#the-rules-for-the-network sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
   "certificates.md": {
@@ -55,7 +55,7 @@
     "links": "programs.md#the-output ssh.md"
   },
   "notifications.md": {
-    "english": "6530717297a714b3021e3c338aa1838da2f16659",
+    "english": "2d655162b3f4191f8c4fe24b1f17efed93cbe897",
     "anchors": "notifications-by-mail setting-them-up from-a-script what-you-get if-the-server-is-down looking-testing-and-changing if-no-mail-comes what-is-in-a-mail",
     "links": "backups.md#when-a-backup-fails recovery.md#after-a-recovery status.md#an-account-that-may-only-look status.md#the-whole-server"
   },
@@ -95,7 +95,7 @@
     "links": "#what-remains access.md#a-password-in-front-of-the-panel access.md#letting-only-some-addresses-in access.md#lost-access access.md#passkeys access.md#what-php-reports backups.md#a-remote-place-on-s3 backups.md#if-somebody-takes-the-server-over backups.md#removing-backups-by-hand databases.md#a-lost-password databases.md#other-databases installation.md#two-steps-that-make-the-server-safe installation.md#where-a-package-comes-from notifications.md programs.md recovery.md#one-site-is-broken redis.md server.md#a-disk-that-is-almost-full sites.md#a-reverse-proxy sites.md#closing-the-network sites.md#turning-a-site-off sites.md#what-a-site-reaches"
   },
   "server.md": {
-    "english": "7138c0ad237f4cedf7c7aeffca6b09648560302d",
+    "english": "00564d5173c1d43b5483dd96663d63a0531b7f9c",
     "anchors": "server-and-updates the-dashboard the-page-of-the-server a-disk-that-is-almost-full what-takes-space-on-the-disk jobs restarting-services restarting-the-server recommendations sites-that-reach-everything the-rules-for-the-network passwords-over-ssh the-numbers-of-accounts notifications-by-mail what-the-setup-sets the-time-zone updates going-back-to-an-earlier-version where-packages-come-from files-of-the-panel the-audit-log if-the-panel-does-not-open",
     "links": "#recommendations #sites-that-reach-everything access.md#lost-access backups.md#the-disk-is-full cron.md deployment.md#why-the-reload-comes-last installation.md#checking-what-you-install notifications.md own-settings.md own-settings.md#accounts-for-people programs.md redis.md sites.md#if-something-is-refused sites.md#turning-a-site-off sites.md#what-a-site-reaches status.md"
   },
@@ -110,9 +110,9 @@
     "links": "access.md#lost-access access.md#the-keys-of-the-administrator databases.md#using-a-database-program-on-your-computer deployment.md#why-the-reload-comes-last programs.md programs.md#pausing-a-program-from-the-site sites.md#what-a-site-reaches"
   },
   "status.md": {
-    "english": "1849c1f569306690b36373b46553077f1cb5f66a",
+    "english": "a2a7372d6faee88d3bcfb95ef1206957fd28491c",
     "anchors": "status-on-the-command-line the-whole-server your-own-site what-a-site-reaches the-exit-code for-other-programs how-large-a-site-is an-account-that-may-only-look nagios-and-what-works-like-it keys-of-problems",
-    "links": "#for-other-programs #keys-of-problems notifications.md sites.md#if-something-is-refused sites.md#what-a-site-reaches"
+    "links": "#for-other-programs #keys-of-problems notifications.md server.md#the-dashboard sites.md#if-something-is-refused sites.md#what-a-site-reaches"
   },
   "wordpress.md": {
     "english": "0834f8f40d84227e0afd12f114a38f2d9546a121",

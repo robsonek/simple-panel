@@ -38,6 +38,7 @@
   "do_delete_the_program": "Видалити програму",
   "do_delete_the_site": "Видалити сайт",
   "do_enable_the_cron_job": "Увімкнути завдання cron",
+  "do_hide_the_warning": "Приховати попередження",
   "do_let_this_site_reach_everything": "Дозволити цьому сайту доступ до всього",
   "do_open_the_port": "Відкрити порт",
   "do_remove_php": "Видалити PHP",

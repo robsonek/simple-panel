@@ -8,6 +8,8 @@ This server, 26 Dec 2026, 22:10 UTC
     Once it is wrong, nobody can sign in. Run on the server:
       sudo simple-panel setup
 
+  warning: The backups are only on this server [backup-no-remote, hidden on the dashboard]
+
 This could not be found out, so it may need you:
   - the programs of blog.test: The server did not answer in time.
 

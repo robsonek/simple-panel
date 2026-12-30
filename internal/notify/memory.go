@@ -122,9 +122,9 @@ func within(text string, most int) string {
 	return text[:end] + "…"
 }
 
-// namesOf returns the names of a problem that are told apart. If a place for backups is among them, it is about that
+// NamesOf returns the names of a problem that are told apart. If a place for backups is among them, it is about that
 // alone: that a site could not be saved there says nothing about the site.
-func namesOf(p status.Problem) []string {
+func NamesOf(p status.Problem) []string {
 	names := slices.Clone(p.Names)
 	if strings.HasPrefix(p.Key, aboutBackups) && slices.ContainsFunc(names, isPlace) {
 		names = slices.DeleteFunc(names, func(name string) bool { return !isPlace(name) })
@@ -167,7 +167,7 @@ func (t *thing) id() id { return id{t.Key, t.Site, cmp.Or(t.Hash, t.Name)} }
 func idsIn(problems []status.Problem) map[id]bool {
 	all := map[id]bool{}
 	for _, p := range problems {
-		for _, name := range append(namesOf(p), p.Names...) {
+		for _, name := range append(NamesOf(p), p.Names...) {
 			all[idOf(p.Key, p.Site, name)] = true
 		}
 	}
@@ -200,7 +200,7 @@ func problemsOf(r status.Report) []status.Problem {
 	var all []status.Problem
 	silent := false // if the agent does not run, that is the reason for all that is not known
 	for _, p := range r.Problems {
-		if p.Key == KeyFailed || p.Key == KeyStopped || status.Keys[p.Key] == "" || !isSite(p.Site) {
+		if p.Hidden || p.Key == KeyFailed || p.Key == KeyStopped || status.Keys[p.Key] == "" || !isSite(p.Site) {
 			continue
 		}
 		silent = silent || p.Key == "agent-stopped"
@@ -288,13 +288,15 @@ func isUrgent(e Entry) bool { return e.Urgent }
 
 // looks takes in what a report says. elapsed has passed since the one before.
 func (m *Memory) looks(r status.Report, elapsed time.Duration, now time.Time) {
+	hidden := idsIn(slices.DeleteFunc(slices.Clone(r.Problems), func(p status.Problem) bool { return !p.Hidden }))
+	m.Things = slices.DeleteFunc(m.Things, func(t thing) bool { return hidden[t.id()] }) // or they would be told as over
 	at, seen := map[id]int{}, map[id]bool{}
 	for i := range m.Things {
 		at[m.Things[i].id()] = i
 	}
 	problems := problemsOf(r)
 	for _, p := range problems {
-		names := namesOf(p)
+		names := NamesOf(p)
 		for _, name := range names {
 			one := newThing(p, name)
 			one.Since = now
@@ -374,7 +376,7 @@ func (m *Memory) newsOf(r status.Report) (n news, due bool) {
 	}
 	problems := problemsOf(r)
 	for _, p := range problems {
-		names := namesOf(p)
+		names := NamesOf(p)
 		var things []*thing
 		for _, name := range names {
 			if t := at[idOf(p.Key, p.Site, name)]; t != nil {

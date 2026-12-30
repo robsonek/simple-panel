@@ -198,8 +198,14 @@ id="{{or .id .name}}" name="{{.name}}"
   </form>
   {{- end}}
   {{if .Path}}<a class="btn" href="{{.Path}}">{{say .Link}}<span class="visually-hidden">: {{say .Title}}</span></a>{{end}}
+  {{if .Hide}}{{template "hide" .}}{{end}}
 </div>
 {{end -}}
+{{- end}}
+
+{{/* The button that hides a row of the dashboard. Argument: a bar or a waitingRow. */}}
+{{define "hide" -}}
+<form class="hide-form" method="post" action="/warnings/hide">{{range .Hide}}<input type="hidden" name="problem" value="{{.}}">{{end}}<button class="btn btn-sm">{{text "server.hide"}}<span class="visually-hidden">: {{say .Title}}</span></button></form>
 {{- end}}
 
 {{/* The sites with the same trouble, each with the way there, and below it each for itself. Argument: a sameTrouble. */}}

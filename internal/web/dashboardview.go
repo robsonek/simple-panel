@@ -19,19 +19,21 @@ import (
 // has the warnings of health, which are also those of "simple-panel status" and of the mails.
 
 type dashboard struct {
-	Bars      []bar
-	Look      []bar        // of kindLook, orange
-	MoreBars  []bar        // those beyond mostBars, folded into one that names each of them
-	MoreNames texts.Text   // their titles
-	Pending   *updatesView // for the bar that finishes an installation
-	Unknown   []unchecked
-	Silent    bool       // the agent has answered nothing at all, which is one of the bars
-	Calm      texts.Text // if there is nothing of all that, and nothing that can wait
-	Waiting   []waitingRow
-	Advice    *adviceLine
-	Server    serverFacts
-	Sites     sitesFacts
-	Jobs      []store.Job
+	Bars       []bar
+	Look       []bar        // of kindLook, orange
+	MoreBars   []bar        // those beyond mostBars, folded into one that names each of them
+	MoreNames  texts.Text   // their titles
+	Pending    *updatesView // for the bar that finishes an installation
+	Unknown    []unchecked
+	Silent     bool       // the agent has answered nothing at all, which is one of the bars
+	Calm       texts.Text // if there is nothing of all that, and nothing that can wait
+	Waiting    []waitingRow
+	Hidden     []warning  // by somebody
+	HiddenLine texts.Text // how many these are
+	Advice     *adviceLine
+	Server     serverFacts
+	Sites      sitesFacts
+	Jobs       []store.Job
 }
 
 const (
@@ -51,6 +53,7 @@ type waitingRow struct {
 	Path        string // where it is solved, or "". Then the row is unfolded, because the text is all there is
 	Link        texts.Text
 	Many        *sameTrouble // in place of Text, Command and Path
+	Hide        []string     // see hideable
 }
 
 // sameTrouble is one kind of trouble of several sites, or of several sources of updates.
@@ -127,8 +130,16 @@ func (s *server) dashboardOf(ctx context.Context, h *health, rules store.Firewal
 	for i := range h.Warnings {
 		h.leadsSomewhere(&h.Warnings[i])
 	}
+	var hidden []warning
+	h.Warnings = slices.DeleteFunc(h.Warnings, func(w warning) bool {
+		if h.hides(w) {
+			hidden = append(hidden, w)
+			return true
+		}
+		return false
+	})
 
-	view := dashboard{Pending: h.updatesView(now), Unknown: h.Unchecked, Silent: h.silent()}
+	view := dashboard{Hidden: hidden, HiddenLine: texts.Of("dashboard.hidden", "count", texts.Count(int64(len(hidden)))), Pending: h.updatesView(now), Unknown: h.Unchecked, Silent: h.silent()}
 	rows, _ := h.serviceRows()
 	said := map[string]bool{}
 	for _, w := range h.Warnings {
@@ -146,9 +157,10 @@ func (s *server) dashboardOf(ctx context.Context, h *health, rules store.Firewal
 		case w.Kind != "danger":
 			view.Waiting = append(view.Waiting, waitingRowOf(w, many))
 		case len(many) > 0:
-			view.Bars = append(view.Bars, bar{Title: titleOfMany(w.Key, many), Many: sameTroubleOf(many)})
+			view.Bars = append(view.Bars, bar{Title: titleOfMany(w.Key, many), Many: sameTroubleOf(many), Hide: hideable(many...)})
 		default:
 			if one, ok := h.barOf(w, rows, now); ok {
+				one.Hide = hideable(w)
 				view.Bars = append(view.Bars, one.fromElsewhere())
 			}
 		}
@@ -166,7 +178,7 @@ func (s *server) dashboardOf(ctx context.Context, h *health, rules store.Firewal
 	view.Server.Firewall = firewall
 	switch {
 	case len(h.Warnings) > 0 || len(h.Unchecked) > 0 || h.Server == nil:
-	case view.Advice != nil || len(h.Hidden) > 0 || len(h.Skipped) > 0 || view.Server.odd() || len(h.doubtsAboutAdvice()) > 0: // or something was not looked at, such as a site that is being changed
+	case view.Advice != nil || len(hidden) > 0 || len(h.Hidden) > 0 || len(h.Skipped) > 0 || view.Server.odd() || len(h.doubtsAboutAdvice()) > 0: // or something was not looked at, such as a site that is being changed
 		view.Calm = texts.Of("dashboard.nothing_now")
 	default:
 		view.Calm = texts.Of("dashboard.in_order")
@@ -300,9 +312,9 @@ func (h *health) leadsSomewhere(w *warning) {
 
 // waitingRowOf returns the row of a warning, or that of all that are alike.
 func waitingRowOf(w warning, many []warning) waitingRow {
-	row := waitingRow{Title: w.Title, Text: w.Text, Command: w.Command, Path: w.Path, Link: w.Link}
+	row := waitingRow{Title: w.Title, Text: w.Text, Command: w.Command, Path: w.Path, Link: w.Link, Hide: hideable(w)}
 	if len(many) > 0 {
-		row = waitingRow{Title: titleOfMany(w.Key, many), Many: sameTroubleOf(many)}
+		row = waitingRow{Title: titleOfMany(w.Key, many), Many: sameTroubleOf(many), Hide: hideable(many...)}
 		if len(row.Many.Names) == 0 { // there is one place for all of them
 			row.Path, row.Link = w.Path, w.Link
 		}

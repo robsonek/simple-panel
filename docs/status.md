@@ -44,7 +44,7 @@ If something of your site cannot connect to a service, this line says whether th
 
 | Exit code | What it means |
 |---|---|
-| 0 | All is well |
+| 0 | All is well, or what is wrong is hidden on the dashboard |
 | 1 | Something needs attention: one of the problems [below](#keys-of-problems), whether everything else could be found out or not |
 | 2 | No problem is known, but something could not be found out. Or the command was used in a wrong way |
 
@@ -68,7 +68,7 @@ sudo simple-panel status --json
 | `about` | `server`, or the domain of the site |
 | `time` | When this was looked at |
 | `status` | `ok`, `attention` or `unknown`, for the exit codes 0, 1 and 2 |
-| `problems` | What needs attention: a fixed `key` from [the list below](#keys-of-problems), the `level`, which is `danger` or `warning`, the `site` or an empty text, `names` of what it is about, such as a program, a disk or the lines of a file, a `title`, a `text`, and a `command` for the server if one helps |
+| `problems` | What needs attention: a fixed `key` from [the list below](#keys-of-problems), the `level`, which is `danger` or `warning`, the `site` or an empty text, `names` of what it is about, such as a program, a disk or the lines of a file, a `title`, a `text`, a `command` for the server if one helps, and `hidden`, which is `true` if somebody has hidden it on the [dashboard](server.md#the-dashboard). A hidden one does not count for `status` and the exit code |
 | `unknown` | `what` could not be found out about which `site`, the `reason`, and `keys`: the problems that there could be without anybody knowing. If one of them was there before and is not among the `problems` now, that does not mean that it is gone |
 | `skipped` | The same for what was not looked at because the answer would say nothing right now, such as whether the programs of a site run while its settings are being changed, or while the site is turned off. That is no trouble, so it does not count for `status` and the exit code. A program that remembers problems from one answer to the next has to look at these `keys` as well before it takes one for gone. The backups of a single site need care: here the `site` says which one it is, but among the `problems` it is one of the `names` of `backup-failed` or `backup-lacks` |
 | `server` | The version and the address of the panel, load, memory, disks, services, updates, backups, versions and recommendations. It is `null` if you ask about a site |
@@ -131,7 +131,7 @@ echo "Something needs attention, see the dashboard"
 exit 1
 ```
 
-If `ssh` does not reach the server, that is unknown as well.
+If `ssh` does not reach the server, that is unknown as well. A problem that is hidden on the dashboard brings no alarm by itself, but if there is another one, a hidden `danger` makes it critical here.
 
 ## Keys of problems
 

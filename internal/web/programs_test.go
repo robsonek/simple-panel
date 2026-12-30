@@ -2342,7 +2342,7 @@ func TestProgramsOfASiteWithoutAnyInThePanel(t *testing.T) {
 	names = programNames("bot", "queue")
 	p.onServer(p.aProgram("bot", "y"), p.aProgram("queue", "x"))
 	home = p.get("/")
-	if n := strings.Count(home.text(), "The program queue is only on the server"); n != 2 || strings.Contains(home.text(), "programs are only on the server") { // the title is also in the link
+	if n := strings.Count(home.text(), "The program queue is only on the server"); n != 3 || strings.Contains(home.text(), "programs are only on the server") { // the title is also in the link and in the button
 		t.Errorf("said %d times: %s", n, home.text())
 	}
 	if _, err := p.Store.UpdateSite(t.Context(), site.ID, site.Version(), nil, "x", 0, p.time); err != nil {

@@ -11,7 +11,8 @@
       "names": [],
       "title": "The certificate of shop.test has expired",
       "text": "Browsers warn everybody who opens it.",
-      "command": ""
+      "command": "",
+      "hidden": false
     },
     {
       "key": "clock",
@@ -20,7 +21,18 @@
       "names": [],
       "title": "The clock of this server is not synchronized",
       "text": "Once it is wrong, nobody can sign in. Run on the server:",
-      "command": "sudo simple-panel setup"
+      "command": "sudo simple-panel setup",
+      "hidden": false
+    },
+    {
+      "key": "backup-no-remote",
+      "level": "warning",
+      "site": "",
+      "names": [],
+      "title": "The backups are only on this server",
+      "text": "",
+      "command": "",
+      "hidden": true
     }
   ],
   "unknown": [
@@ -103,7 +115,8 @@
         "names": [],
         "title": "SSH accepts passwords",
         "text": "",
-        "command": "sudo simple-panel ssh confirm"
+        "command": "sudo simple-panel ssh confirm",
+        "hidden": false
       },
       {
         "key": "open-sites",
@@ -114,7 +127,8 @@
         ],
         "title": "1 site reaches everything",
         "text": "Close it on its tab Network.",
-        "command": ""
+        "command": "",
+        "hidden": false
       }
     ]
   },
