@@ -402,7 +402,8 @@ func etc(t *testing.T) map[string]string {
 			if errors.Is(err, fs.ErrNotExist) || path == panelDir || path == agentDir+"/updates" || path == agentDir+"/usage" {
 				return fs.SkipDir
 			}
-			if path == agentDir+"/usage.json" { // the agent counts the disks whenever it is time
+			// The agent counts the disks and fetches the list of Cloudflare whenever it is time.
+			if path == agentDir+"/usage.json" || path == agentDir+"/cloudflare.json" {
 				return nil
 			}
 			if err != nil {
@@ -637,6 +638,7 @@ func TestSetupFromScratch(t *testing.T) {
 	checkRequests(t, b)
 	checkInstalledServices(t)
 	checkOwnedByPanel(t)
+	wantSetUpMachine(t, "after the setup")
 	checkGateSwitch(t, b)
 
 	before, active := etc(t), activations(t)
@@ -648,6 +650,7 @@ func TestSetupFromScratch(t *testing.T) {
 	if changed := different(active, activations(t)); len(changed) > 0 {
 		t.Errorf("the second setup restarted %v", changed)
 	}
+	wantSetUpMachine(t, "after the second one")
 	if strings.Contains(string(again), "/setup/") || strings.Contains(string(again), "Emergency") {
 		t.Errorf("the second setup shows secrets:\n%s", again)
 	}
@@ -690,6 +693,7 @@ func afterReboot(t *testing.T, state setupState) {
 	}
 	checkOpenPorts(t)
 	checkLoginOverSSH(t, state.Key)
+	wantSetUpMachine(t, "after the restart")
 	eventually(t, "fail2ban has all jails", func() bool {
 		out, _ := exec.Command("/usr/bin/fail2ban-client", "status").Output()
 		return strings.Contains(string(out), "Jail list:\tsshd\n")

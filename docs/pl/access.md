@@ -247,10 +247,6 @@ Większość rzeczy robisz w przeglądarce. Tylko root na serwerze decyduje o no
 | `sudo simple-panel program list DOMAIN` | pokazuje [programy](programs.md) witryny; także `stop`, `start` i `restart` z domeną i nazwą programu |
 | `sudo simple-panel nginx reload` | testuje konfigurację nginx, także [Twoje własne dyrektywy](own-settings.md), i sprawia, że nginx jej używa |
 | `sudo simple-panel telemetry` | mówi, czy PHP może zgłaszać swoją wersję; `allow` i `block` to zmieniają, zobacz [niżej](#what-php-reports) |
-| `sudo simple-panel server clock` | włącza program, który ustawia zegar, zobacz [Zalecenia](server.md#recommendations) |
-| `sudo simple-panel server swap` | tworzy plik wymiany (swap) |
-| `sudo simple-panel server mariadb-memory SIZE` | daje MariaDB tyle pamięci na dane, na przykład `1152M`, i uruchamia ją ponownie |
-| `sudo simple-panel server overcommit` | pozwala Redisowi zawsze zapisać dane na dysku |
 | `sudo simple-panel server user-numbers` | sprawia, że nowe konta nie dostają numerów przeznaczonych dla witryn |
 | `sudo simple-panel notify ...` | `setup`, `show`, `test` i `off`, zobacz [Powiadomienia mailem](notifications.md) |
 | `sudo simple-panel backup ...` | `setup`, `forget-remote`, `run`, `list`, `restore`, `retention`, `limit` i `unlock`, zobacz [Kopie zapasowe](backups.md) |
