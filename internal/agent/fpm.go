@@ -36,9 +36,6 @@ func reloadServicePath(user string) string {
 	return filepath.Join(unitDir, reloadUnit(user)+"@.service")
 }
 
-// formerCommandPath is the command that a site had before version 0.4 in place of "simple-panel site reload".
-func formerCommandPath(user string) string { return filepath.Join(siteBin(user), "site-reload") }
-
 // sliceName is the slice of everything that runs as the user of a site.
 func sliceName(user string) string { return "sp-site-" + user + ".slice" }
 func slicePath(user string) string { return filepath.Join(unitDir, sliceName(user)) }
@@ -130,41 +127,6 @@ func reloadFiles(spec api.SiteSpec, programs []api.Program) (socket, service fil
 	}
 	return file{path: reloadSocketPath(user), data: render("reload.socket", data), mode: 0o644},
 		file{path: reloadServicePath(user), data: render("reload.service", data), mode: 0o644}
-}
-
-// formerCommand says what is left of the command from before version 0.4. due is that it can go without asking
-// anybody, and byHand that somebody has changed it.
-func (a *Agent) formerCommand(user string) (due, byHand bool, err error) {
-	path := formerCommandPath(user)
-	known, err := a.hashesOf(path)
-	if err != nil {
-		return false, false, err
-	}
-	there, err := a.exists(path)
-	if err != nil || !there && len(known) == 0 {
-		return false, false, err
-	}
-	edit, err := a.edited(path)
-	return edit == "", edit != "", err
-}
-
-// dropFormerCommand deletes the command from before version 0.4. What somebody has changed by hand only goes with a
-// context of overwriting, which says so.
-func (a *Agent) dropFormerCommand(ctx context.Context, user string) error {
-	due, byHand, err := a.formerCommand(user)
-	if err != nil {
-		return err
-	}
-	path := formerCommandPath(user)
-	if say, overwrites := ctx.Value(overwriteKey{}).(rpc.Progress); byHand && overwrites && ctx.Value(gentleKey{}) == nil {
-		if due = true; say != nil {
-			say("Deleting what somebody has changed by hand in " + path + ": the command is \"simple-panel site reload\" now")
-		}
-	}
-	if !due {
-		return nil
-	}
-	return a.remove(path)
 }
 
 // swapLimit is what sandbox.tmpl says about the swap.

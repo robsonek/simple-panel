@@ -105,7 +105,7 @@ gpg --show-keys --with-fingerprint /usr/share/keyrings/simple-panel-archive-keyr
 
 ### Where a package comes from
 
-You do not have to believe that a package was built from the public code. From version 0.3.0 on, GitHub builds every package as well, and attests from which code. The maintainer builds the same on another computer, and signs a version only if both are the same, byte for byte.
+You do not have to believe that a package was built from the public code. GitHub builds every package as well, and attests from which code. The maintainer builds the same on another computer, and signs a version only if both are the same, byte for byte.
 
 You need git, [the program of GitHub](https://cli.github.com), version 2.102.0 or newer, and an account there, best on your own computer. Run this, with the version of your server, which `simple-panel version` says there, in place of `VERSION`, and with its architecture. The site has the last three versions:
 

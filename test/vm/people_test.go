@@ -4,8 +4,6 @@ package vm
 
 import (
 	"errors"
-	"fmt"
-	"net/url"
 	"os"
 	"os/exec"
 	"strconv"
@@ -429,65 +427,4 @@ func siteCredential(t *testing.T, spec api.SiteSpec) *syscall.Credential {
 	t.Helper()
 	as := siteUser(t, spec)
 	return &as
-}
-
-// A person with such a number loses nothing with the update, not even for a moment, can log in, and the owner hears of it.
-func TestUpgradeFrom040WithAPerson(t *testing.T) {
-	b := setUpBy(t, "0.4.0")
-	b.jobSucceeds(t, "site", b.post(t, "/sites", url.Values{"domain": {"shop.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
-	jan := newPerson(t, "jan", ofSites)
-	key, public := newKey(t, "jan")
-	output(t, "/usr/bin/install", "-d", "-o", "jan", "-g", "jan", "-m", "0700", "/home/jan/.ssh")
-	write(t, "/home/jan/.ssh/authorized_keys", public+"\n")
-	output(t, "/usr/bin/chown", "jan:jan", "/home/jan/.ssh/authorized_keys")
-	logsIn := func(when string) {
-		t.Helper()
-		if out, err := ssh(t, clientIP(7), "jan@"+serverIP, proof{key: key}, "python3 "+personPath); err != nil || !strings.HasSuffix(out, "app end\n") {
-			t.Errorf("%s, over SSH: %v %s", when, err, out)
-		}
-	}
-	personScripts(t)
-	logsIn("before the update")
-	const before = "mptcp name send app end\n" // that release keeps him from ports
-	if got := can(jan); got != before {
-		t.Fatalf("before the update he can: %q", got)
-	}
-	runs := exec.Command("/bin/bash", "-s")
-	runs.Stdin = strings.NewReader("while :; do python3 " + personPath + "; sleep 0.1; done")
-	runs.SysProcAttr = &syscall.SysProcAttr{Credential: &jan}
-	all := &lockedBuffer{}
-	runs.Stdout = all
-	if err := runs.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer runs.Process.Kill()
-
-	// The file of one of the old guards is gone, so only the kernel knows that it is there.
-	if err := os.Remove("/sys/fs/bpf/simple_panel_bind4"); err != nil {
-		t.Fatal(err)
-	}
-	installDeb(t, newDeb)
-	within(t, time.Minute, "the guard is there", exists(guardPin))
-	within(t, time.Minute, "the rules for the network are there", tableLoaded)
-	// The range begins to count with the first closed site.
-	closed := phpSpec(t, "new.test", setupPHP)
-	closed.Network.Closed = true
-	mustApply(t, closed)
-	if got := can(*siteCredential(t, closed)); got != "end\n" {
-		t.Errorf("a closed site can: %q", got)
-	}
-	if got := can(jan); got != allOfIt {
-		t.Errorf("after the update he can: %q", got)
-	}
-	logsIn("after the update")
-	runs.Process.Kill()
-	for i, line := range strings.SplitAfter(all.String(), "\n") {
-		if line != "" && strings.HasSuffix(line, "\n") && !strings.HasSuffix(line, before) {
-			t.Errorf("in round %d he could only: %q", i, line)
-		}
-	}
-	wantPage(t, "the page", b.get(t, "/server"), fmt.Sprintf("The account jan (%d) is no site", jan.Uid), "A new account can get a number that is meant for sites", "sudo simple-panel server user-numbers")
-	if got := unguarded(t); len(got) > 0 {
-		t.Errorf("the guards: %q", got)
-	}
 }

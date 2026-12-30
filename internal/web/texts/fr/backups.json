@@ -86,7 +86,6 @@
   "lacks_database": "Il manque une base de données",
   "lacks_files": "Il manque des fichiers",
   "left_out": "Laissé de côté",
-  "run_failed": "La dernière sauvegarde générale y a échoué : {reason}",
   "nothing_saved": "La dernière sauvegarde générale n’a rien pu y enregistrer : {reason}",
   "cut_off_before": "La sauvegarde générale commencée le {time} a été interrompue avant que ce site soit sauvegardé.",
   "was_left_out": "La dernière sauvegarde générale l’a laissé de côté, très probablement parce qu’autre chose était en cours sur ce site.",

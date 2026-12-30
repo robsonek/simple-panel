@@ -598,7 +598,9 @@ func TestPackageUpgrade(t *testing.T) {
 		}
 	}
 	output(t, "/usr/bin/systemctl", "unmask", agentSock, agentUnit)
-	output(t, "/usr/bin/systemctl", "restart", agentUnit)
+	// systemd listens at a socket that was masked only once that has started anew. Without that, whoever asks the agent before
+	// it listens itself is refused, and the panel answers nobody.
+	output(t, "/usr/bin/systemctl", "restart", agentSock, agentUnit)
 	for _, unit := range panelUnits {
 		waitActive(t, unit)
 	}

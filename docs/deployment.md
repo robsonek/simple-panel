@@ -188,8 +188,6 @@ after('deploy:failed', 'deploy:unlock');
 
 After the first deployment, add the cron job for the scheduler and the program for the queue, see [the last two steps for Laravel](laravel.md#from-an-empty-site-to-laravel), or [Horizon](laravel.md#horizon).
 
-If you have a `deploy.php` from an earlier version of this page, change its last step: the command `site-reload` is called `simple-panel site reload` now, and the earlier one is gone. It may also have two lines with `artisan:queue:restart`. They are only needed as long as a [cron job does the queue](laravel.md#if-a-cron-job-does-the-queue-so-far), and do no harm otherwise.
-
 ### A deployment that has to stop the queue
 
 You only need this if a migration changes the database in a way that the code from before cannot work with, for example if it renames a column. Without it, a job that is at work during the migration can fail or write something wrong, because its code is that of the release from before. The new code only comes to the queue at the end, and `php artisan down` alone does not wait for a job that has begun.
@@ -283,6 +281,4 @@ A deployment that stops before the end has changed nothing for visitors, except 
 - **An error that names Redis since you have added it:** the lines from the tab **Redis** belong into `shared/.env`, and the one for `config/database.php` into the project, which you then deploy.
 - **The queue still does what the old code did:** its worker has a long job, or the deployment has not come to `site:reload`. The tab **Programs** says which.
 - **Visitors get "Service Unavailable", or the queue is "Paused":** a deployment with a pause has failed. See [A deployment that has to stop the queue](#a-deployment-that-has-to-stop-the-queue).
-- **`simple-panel program stop` says that the program was started before the panel was updated:** run `simple-panel site reload` in an SSH session once, and deploy again.
-- **`site-reload: command not found`:** the command is called `simple-panel site reload` now. Change it in `deploy.php`. The new release is there already, so run the new command once in an SSH session.
 - **Visitors get an error since the deployment:** go back with `vendor/bin/dep rollback`, and look at the tab **Logs**.

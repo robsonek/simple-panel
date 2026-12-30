@@ -78,7 +78,7 @@ type Program struct {
 	Enabled     bool
 	// Apart: it has nothing to do with the code of the site. So what gives the others new code leaves it alone:
 	// "simple-panel site reload", an update or an extension of PHP, and another version of PHP. It is left out if it
-	// is false, because the backups of a site have this, and a version before 0.4 refuses what it does not know.
+	// is false.
 	Apart bool `json:",omitempty"`
 }
 

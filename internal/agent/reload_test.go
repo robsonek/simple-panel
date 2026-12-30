@@ -114,7 +114,7 @@ func TestDriftOfSiteReload(t *testing.T) {
 	}
 }
 
-// beforeSiteReload makes a site one that version 0.1.2 has written.
+// beforeSiteReload makes a site one from a version that does not know these files yet: an example of what a new one brings.
 func (s *server) beforeSiteReload(spec api.SiteSpec) {
 	s.t.Helper()
 	user := spec.User.String()
@@ -436,80 +436,6 @@ func TestSiteReloadTestsThePool(t *testing.T) {
 	}
 	if lines := strings.Join(s.lines(), "\n"); strings.Contains(lines, "sp-reload-") || !strings.Contains(lines, "daemon-reload") {
 		t.Errorf("the socket goes on:\n%s", lines)
-	}
-}
-
-// Before version 0.4, each site with PHP had a command of its own. It goes with the update, whatever the site is, and
-// only what somebody has made of it stays until he has the site applied again.
-func TestTheFormerCommandGoes(t *testing.T) {
-	const script = "#!/bin/sh\nexec /usr/bin/simple-panel site-reload \"$@\"\n"
-	shop, off, mine := phpSite(t, "shop.test"), phpSite(t, "off.test"), phpSite(t, "mine.test")
-	off.Enabled = false
-	s := installed(t, shop, off, mine)
-	path := func(spec api.SiteSpec) string { return formerCommandPath(spec.User.String()) }
-	gone := func(when string, spec api.SiteSpec) {
-		t.Helper()
-		there, err := s.exists(path(spec))
-		if known, knownErr := s.hashesOf(path(spec)); there || len(known) > 0 || err != nil || knownErr != nil {
-			t.Errorf("%s: %s is there: %v, its records: %q, %v, %v", when, path(spec), there, known, err, knownErr)
-		}
-		if state := s.status(spec); len(state.Drift) > 0 || len(state.ByHand) > 0 {
-			t.Errorf("%s: drift %q, by hand %q", when, state.Drift, state.ByHand)
-		}
-	}
-	for _, spec := range []api.SiteSpec{shop, off, mine} {
-		gone("a new site", spec)
-		s.writeAsPanel(path(spec), script)
-	}
-	if drift := s.status(shop).Drift; len(drift) != 1 || !strings.Contains(drift[0], "site-reload is still there from an earlier version of the panel") {
-		t.Errorf("drift %q", drift)
-	}
-	const theirs = script + "echo done\n"
-	s.write(path(mine), theirs)
-	s.reset()
-	if !s.RenewFiles(t.Context()) {
-		t.Fatalf("not done: %+v", s.renewal)
-	}
-	gone("after the update", shop)
-	gone("after the update, disabled", off)
-	if lines := strings.Join(s.acts(), "\n"); strings.Contains(lines, "sp-fpm-") || strings.Contains(lines, nginxService) {
-		t.Errorf("PHP and nginx have nothing to do with it:\n%s", lines)
-	}
-	s.reset()
-	if !s.RenewFiles(t.Context()) || len(s.acts()) > 0 {
-		t.Errorf("again: %q", s.acts())
-	}
-
-	// What somebody has changed stays, and is shown. Applying the site says that it goes.
-	if state := s.status(mine); s.read(path(mine)) != theirs || !slices.Equal(state.ByHand, []string{path(mine)}) || len(state.Drift) != 1 {
-		t.Errorf("by hand %q, drift %q", state.ByHand, state.Drift)
-	}
-	said := ""
-	if _, err := s.applyCertified(t.Context(), mine, func(line string) { said += line + "\n" }); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(said, "Deleting what somebody has changed by hand in "+path(mine)+": the command is \"simple-panel site reload\" now\n") {
-		t.Errorf("said %q", said)
-	}
-	gone("applied again", mine)
-
-	// Its record can be all that is left.
-	s.writeAsPanel(path(shop), script)
-	s.mustDo(os.Remove(s.at(path(shop))))
-	if !s.RenewFiles(t.Context()) {
-		t.Errorf("not done: %+v", s.renewal)
-	}
-	gone("deleted by hand", shop)
-	// A site can get another kind, or go, before the update has got to it.
-	s.writeAsPanel(path(shop), script)
-	s.apply(staticSite(t, "shop.test"))
-	gone("a static site", staticSite(t, "shop.test"))
-	s.writeAsPanel(path(off), script)
-	if err := s.delete(off); err != nil {
-		t.Fatal(err)
-	}
-	if known, err := s.hashesOf(path(off)); err != nil || len(known) > 0 {
-		t.Errorf("a deleted site leaves %q, %v", known, err)
 	}
 }
 

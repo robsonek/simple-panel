@@ -842,13 +842,11 @@ func checkNginxUpdate(t *testing.T) {
 	}
 
 	for _, edit := range []struct{ path, pattern, with string }{
-		{conf, `(?m)^    limit_conn_zone \$limited_(?:site|visitor) .*\n`, ""},
+		{conf, `\bzone=site_(requests|visitors)\b`, "zone=earlier_$1"},
 		{conf, `(?ms)^    # Requests with a password\..*^    limit_req_status 429;\n`, ""},
 		{guardedVhost, `(?m)^(?:    # .*\n)+    limit_req .*\n`, ""},
-		{vhost, `limit_conn site_requests `, "limit_conn sites "},
-		{vhost, `limit_conn site_visitors `, "limit_conn visitors "},
-		{guardedVhost, `limit_conn site_requests `, "limit_conn sites "},
-		{guardedVhost, `limit_conn site_visitors `, "limit_conn visitors "},
+		{vhost, `limit_conn site_(requests|visitors) `, "limit_conn earlier_$1 "},
+		{guardedVhost, `limit_conn site_(requests|visitors) `, "limit_conn earlier_$1 "},
 		{panel, `(?m)^(limit_\w+_zone) \$client_network `, "$1 $$binary_remote_addr "},
 		{panel, `\bpanel_rate\b`, "panel_requests"},
 		{panel, `\bpanel_visitors\b`, "panel_connections"},
@@ -862,13 +860,7 @@ func checkNginxUpdate(t *testing.T) {
 		if earlier == string(present) {
 			t.Fatalf("nothing to change in %s", edit.path)
 		}
-		if err := os.WriteFile(edit.path, []byte(earlier), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// That version kept no records of what it wrote.
-	if err := os.RemoveAll("/var/lib/simple-panel/written"); err != nil {
-		t.Fatal(err)
+		writtenByThePanel(t, edit.path, earlier)
 	}
 	output(t, "/usr/bin/systemctl", "restart", "nginx.service")
 	eventually(t, "the site asks for its password", func() bool { return get(t, "http://guarded.test/").status == 401 })
@@ -894,7 +886,7 @@ func checkNginxUpdate(t *testing.T) {
 	}
 	pid := property(t, "nginx.service", "MainPID")
 	output(t, "/usr/bin/systemctl", "restart", agentUnit)
-	eventually(t, "nginx has the configuration of this version", inFile(conf, "limit_conn_zone $limited_site "))
+	eventually(t, "nginx has the configuration of this version", inFile(conf, "zone=site_requests:"))
 	eventually(t, "so has the panel", inFile(panel, "proxy_request_buffering "))
 	updated(1)
 	if now := property(t, "nginx.service", "MainPID"); now != pid {
@@ -929,12 +921,7 @@ func checkNginxUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(unit, regexp.MustCompile(`(?m)^IPAddressDeny=.*\n`).ReplaceAll(present, nil), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.RemoveAll("/var/lib/simple-panel/written"); err != nil {
-		t.Fatal(err)
-	}
+	writtenByThePanel(t, unit, regexp.MustCompile(`(?m)^IPAddressDeny=.*\n`).ReplaceAllString(string(present), ""))
 	output(t, "/usr/bin/systemctl", "daemon-reload")
 	output(t, "/usr/bin/systemctl", "restart", "nginx.service")
 	if denied := property(t, "nginx.service", "IPAddressDeny"); denied != "" {

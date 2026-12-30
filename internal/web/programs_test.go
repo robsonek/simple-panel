@@ -413,36 +413,6 @@ func TestAProgramThatIsApart(t *testing.T) {
 	}
 }
 
-// A page that somebody has open while the panel is updated to 0.4 has a form that does not ask whether the program
-// is restarted for new code. That it says nothing is no answer, and the page comes back with the tick.
-func TestAFormFromBeforeProgramsCouldBeApart(t *testing.T) {
-	p := newProgramsPanel(t)
-	site, path := p.open()
-	refused := func(action string, res response) {
-		t.Helper()
-		if form := res.form(action); res.StatusCode != 409 || !strings.Contains(res.text(), "What you typed is still in the form.") || form.Get("command") != "a" || form.Get("newcode") != "on" {
-			t.Errorf("%s: %d, the form has %v", action, res.StatusCode, form)
-		}
-	}
-	jobs := p.jobs()
-	// A site without programs has the same version before and after the update.
-	refused(path, p.post(path, "programs_version", p.programsVersion(site), "name", "queue", "command", "a", "minutes", "10", "enabled", "on"))
-	if p.jobs() != jobs {
-		t.Error("it was added")
-	}
-	p.add(site, "queue", "a")
-	jobs = p.jobs()
-	own := pageOf(site, "queue")
-	refused(own, p.post(own, "programs_version", p.programsVersion(site), "command", "a", "minutes", "11", "enabled", "on"))
-	if p.jobs() != jobs {
-		t.Error("it was changed")
-	}
-	// The other forms ask for nothing like that.
-	if res := p.agree(p.post(own+"/restart", "programs_version", p.programsVersion(site))); res.StatusCode != 303 {
-		t.Errorf("a restart: %d", res.StatusCode)
-	}
-}
-
 // What is decided about a program that the site has paused says what comes of the pause.
 func TestQuestionsAboutAPausedProgram(t *testing.T) {
 	p := newProgramsPanel(t)
@@ -1718,7 +1688,7 @@ func TestThePagesOfProgramsInAnotherLanguage(t *testing.T) {
 		for _, version := range []string{"99", now} {
 			for _, form := range [][]string{{path, "name", ""}, {path, "name", "Q", "command", "x\ty"}, {path, "name", "queue", "command", "x", "minutes", "1"}, {path, "name", "p0", "command", "x", "minutes", "1"}, {own, "command", ""},
 				{own, "command", "x", "minutes", "1"}, {own + "/restart"}, {own + "/delete"}, {path + "/apply"}} {
-				res := p.post(form[0], append(slices.Clone(form[1:]), "programs_version", version, "asks_newcode", "on")...)
+				res := p.post(form[0], append(slices.Clone(form[1:]), "programs_version", version)...)
 				if res.StatusCode == 409 || res.StatusCode == 422 {
 					refused++
 					pages = append(pages, res)

@@ -69,7 +69,7 @@ Copy files into a site with the login of the site. If the administrator has copi
 
 "The SSH server may not have read its configuration for sites" on the tab **SSH** means that the panel is not certain whether the SSH server keeps the sites apart. Until it is, it lets nobody into a site, and the open sessions of sites end. The websites go on, and so does your own access as the administrator. The dashboard says "Nobody can log in to" and the site for as long as that is so.
 
-This can happen with the update from version 0.4 or an earlier one, because those did not look closely enough. If the panel is not certain then, it has the SSH server read its files once more. It leaves that out if it could lock you out, or if the configuration of the SSH server does not work. The tab then says what is in the way:
+The panel has the SSH server read its files once more by itself, but not if that could lock you out, or if the configuration of the SSH server does not work. The tab then says what is in the way:
 
 - **A file of the SSH server was changed, and it has not read it yet.** Mostly it is this one. Before the update, the dashboard says "Somebody has changed the files of the SSH server, and it has not read them since": if you settle that first, the sites stay open.
 - **Its configuration does not work.** `sudo sshd -t` names the line. Correct it.

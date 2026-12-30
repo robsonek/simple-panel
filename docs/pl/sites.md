@@ -147,7 +147,7 @@ W Cloudflare wybierz dla SSL/TLS „Full (strict)”. Przy „Flexible” odwied
 
 Programy witryny mogą łączyć się z innymi serwerami i z usługami na tym serwerze. Sieć nowej witryny jest zamknięta: witryna ma dostęp do tego, czego potrzebuje prawie każda, i do niczego więcej na tym serwerze ani w jego sieciach prywatnych. Dzięki temu ktoś, kto się do niej włamał, nie przejdzie z niej dalej do Twoich innych aplikacji i serwerów. Zakładka **Sieć** pokazuje, z czym witryna może się łączyć, i pozwala to zmienić.
 
-Witryna sprzed wersji 0.5 jest otwarta i taka zostaje, dopóki jej [nie zamkniesz](#closing-the-network): może łączyć się ze wszystkim na tym serwerze i w jego sieciach prywatnych, także z aplikacją za inną witryną, z pominięciem jej hasła. To nie jest usterka i żadna aktualizacja nie zamyka witryn. Strona **Serwer** [zaleca](server.md#sites-that-reach-everything) zamknąć te, które są otwarte.
+Witryna, którą ktoś otworzył, zostaje otwarta, dopóki jej [nie zamkniesz](#closing-the-network): może łączyć się ze wszystkim na tym serwerze i w jego sieciach prywatnych, także z aplikacją za inną witryną, z pominięciem jej hasła. To nie jest usterka i żadna aktualizacja nie zamyka witryn. Strona **Serwer** [zaleca](server.md#sites-that-reach-everything) zamknąć te, które są otwarte.
 
 Zamknięta witryna ma dostęp tylko do:
 

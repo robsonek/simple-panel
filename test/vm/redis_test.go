@@ -961,20 +961,22 @@ func TestRedisAndRestore(t *testing.T) {
 	needCron(t)
 	needBackups(t)
 	spec, password := shop(t, "shop.test", "8.4", "shop")
+	newest := func() string { return siteBackups(t, spec).Snapshots[0].ID }
+	mustRun(t, "backup", "run")
+	without := newest() // from before the site had any Redis
 	mustSetRedis(t, spec, []string{"main 64", "second 64 refuse"})
 	mustRun(t, "backup", "run")
+	with := newest()
 	both := func(value string) {
 		t.Helper()
 		for _, name := range []string{"main", "second"} {
 			wantInRedis(t, "before", spec, name, "OK", "SET", "x", value)
 		}
 	}
-	restore := func(files, databases bool) {
+	restore := func(snapshot string, files, databases bool) {
 		t.Helper()
-		list := siteBackups(t, spec)
-		slices.Reverse(list.Snapshots) // the oldest one
 		began := time.Now()
-		if _, err := call[struct{}](t, api.OpBackupRestore, api.BackupRestore{Site: spec.Domain, Place: api.BackupLocal, Snapshot: list.Snapshots[0].ID, Files: files, Databases: databases}); err != nil {
+		if _, err := call[struct{}](t, api.OpBackupRestore, api.BackupRestore{Site: spec.Domain, Place: api.BackupLocal, Snapshot: snapshot, Files: files, Databases: databases}); err != nil {
 			t.Fatalf("restore: %v", err)
 		}
 		if took := time.Since(began); took > 100*time.Second {
@@ -989,7 +991,7 @@ func TestRedisAndRestore(t *testing.T) {
 
 	both("since the backup")
 	changeShop(t, spec, "shop", password)
-	restore(true, false)
+	restore(with, true, false)
 	checkShop(t, spec, "apple,pear one")
 	wantInRedis(t, "after a restore of the files", spec, "main", "since the backup", "GET", "x")
 	wantInRedis(t, "after a restore of the files", spec, "second", "since the backup", "GET", "x")
@@ -1001,15 +1003,21 @@ func TestRedisAndRestore(t *testing.T) {
 	eventually(t, "both are busy", func() bool {
 		return redisStatus(t, spec, "main").Problem != "" && redisStatus(t, spec, "second").Problem != ""
 	})
-	restore(false, true)
+	restore(with, false, true)
 	checkShop(t, spec, "apple one")
 	wantInRedis(t, "after a restore of the databases", spec, "main", "0", "DBSIZE")
 	wantInRedis(t, "after a restore of the databases", spec, "second", "0", "DBSIZE")
 
 	both("once more")
-	restore(true, true)
+	restore(with, true, true)
 	wantInRedis(t, "after a restore of everything", spec, "main", "0", "DBSIZE")
 	wantInRedis(t, "after a restore of everything", spec, "second", "0", "DBSIZE")
+
+	// A backup that knows nothing of them leaves them there, empty.
+	both("and again")
+	restore(without, true, true)
+	wantInRedis(t, "after a restore of a backup without Redis", spec, "main", "0", "DBSIZE")
+	wantInRedis(t, "after a restore of a backup without Redis", spec, "second", "0", "DBSIZE")
 
 	// A site that is deleted while an instance is busy, and that comes back.
 	both("before the deletion")
@@ -1049,4 +1057,10 @@ func TestRedisAndRestore(t *testing.T) {
 	}
 	checkHealthy(t, spec)
 	checkShop(t, spec, "apple one")
+	// It needs none for a backup from before there was one.
+	mustDelete(t, spec)
+	if out := string(mustRun(t, "backup", "restore", "--site", "shop.test", "--snapshot", without, "--from", api.BackupLocal)); strings.Contains(out, "Redis") {
+		t.Errorf("the restore of a backup without Redis says:\n%s", out)
+	}
+	checkHealthy(t, spec)
 }

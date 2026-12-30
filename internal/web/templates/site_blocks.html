@@ -330,6 +330,5 @@
 {{template "field" (args "name" "command" "label" (text "sites_programs.field_command") "value" .Command "maxlength" 4096 "autocomplete" "off" "error" .Errors.command "hint" .CommandHint)}}
 {{template "field" (args "name" "minutes" "label" (text "sites_programs.field_minutes") "value" .Minutes "numeric" true "maxlength" 3 "autocomplete" "off" "error" .Errors.minutes "hint" .MinutesHint)}}
 {{template "checkbox" (args "name" "enabled" "label" (text "sites_programs.runs") "checked" .Enabled "optional" true "hint" (text "sites_programs.runs_hint"))}}
-<input type="hidden" name="asks_newcode" value="on">
 {{template "checkbox" (args "name" "newcode" "label" (text "sites_programs.newcode") "checked" .NewCode "optional" true "hint" (text "sites_programs.newcode_hint"))}}
 {{- end}}

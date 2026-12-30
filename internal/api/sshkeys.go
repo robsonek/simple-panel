@@ -31,7 +31,7 @@ type SSHKeysApply struct {
 	User ident.SiteUser // ident.DeriveSiteUser(Site)
 	Keys []SSHKey       // at most MaxSSHKeys, each only once
 	// Remove has the PresentKey.ID of keys that go, if they are there. It must be there even if
-	// it is empty: a request of an earlier version has none, and meant that all others go.
+	// it is empty: a request without it is refused, because it could mean that all others go.
 	Remove []string
 }
 

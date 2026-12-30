@@ -85,7 +85,7 @@ The page about [programs](programs.md) says what happens to a job when the code 
 
 ### If a cron job does the queue so far
 
-Before version 0.3, a cron job had to do that: `php current/artisan queue:work --stop-when-empty`. It goes on working. With the program, a new job begins at once and not within a minute. To change from one to the other:
+A cron job can do that as well: `php current/artisan queue:work --stop-when-empty`. With the program, a new job begins at once and not within a minute. To change from one to the other:
 
 1. Add the program as in step 8, and see that it is "Running".
 2. On the tab **Cron**, open **Output and more** below the job, and choose **Disable**. It starts no more, but a run that is going on may finish its work.

@@ -16,6 +16,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/cloudflare"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
 )
 
 // Some files are written again with their present content and one thing changed. That must not
@@ -101,6 +102,72 @@ func TestTheUpdatesFileOfSomebodyIsNotAdopted(t *testing.T) {
 	}
 }
 
+// Without the records nobody knows whose a file is that is not as this version writes it. Whoever refuses to replace the work of
+// somebody refuses then as well, and the page of a site names it. A file that is right needs no record for that.
+func TestAFileWithoutARecordIsNotReplacedWithoutAWord(t *testing.T) {
+	shop, blog := phpSite(t, "shop.test"), phpSite(t, "blog.test")
+	s := installed(t, shop, blog)
+	s.write(apt.PanelSource, "Types: deb\nURIs: https://panel.example/deb\nSuites: trixie\nComponents: main\n")
+	if !s.RenewFiles(t.Context()) {
+		t.Fatalf("%+v", s.renewal)
+	}
+	lose := func() { s.mustDo(os.RemoveAll(s.at(writtenDir))) }
+	lose()
+	if changed := s.status(shop).ByHand; len(changed) > 0 {
+		t.Errorf("all files are right, but the page names %q", changed)
+	}
+	mine := map[string]string{}
+	for _, path := range []string{PanelVhost, apt.AutomaticConf, poolPath(shop.User.String())} {
+		mine[path] = s.read(path) + "# whose\n"
+		s.write(path, mine[path])
+	}
+	lose()
+	wantError(t, s.gate(&api.BasicAuth{User: "ola", Hash: someHash}), rpc.CodeConflict, "somebody has changed "+PanelVhost)
+	_, err := s.setUpdatesMode(t.Context(), api.UpdatesMode{Source: api.SourceNginx}, quiet)
+	wantError(t, err, rpc.CodeConflict, "Somebody has changed "+apt.AutomaticConf)
+	if changed := s.status(shop).ByHand; !slices.Equal(changed, []string{poolPath(shop.User.String())}) {
+		t.Errorf("the page names %q", changed)
+	}
+	if changed := s.status(blog).ByHand; len(changed) > 0 {
+		t.Errorf("the page of another site names %q", changed)
+	}
+	for path, content := range mine {
+		if s.read(path) != content {
+			t.Errorf("%s was replaced", path)
+		}
+	}
+	// Such a list could let in anybody as Cloudflare.
+	s.write(cloudflareRanges, string(cloudflareFiles(testRanges("198.51.100.0/24"))[0].data))
+	lose()
+	s.mustDo(os.RemoveAll(s.at(cloudflareList)))
+	if ranges := s.cloudflare(); !slices.Equal(ranges, cloudflare.BuiltIn()) {
+		t.Errorf("the list of nobody is believed: %v", ranges)
+	}
+}
+
+// A file that is gone is named as missing and not as changed, and one that leaves mail() to the server is right as it is.
+func TestThePageNamesNothingThatNobodyHasChanged(t *testing.T) {
+	shop := phpSite(t, "shop.test")
+	user := shop.User.String()
+	s := newServer(t)
+	for _, program := range []string{"fpm", "cli"} {
+		s.write("/etc/php/8.3/"+program+"/php.ini", "sendmail_path = /usr/bin/msmtp -t\n")
+	}
+	s.apply(shop)
+	if strings.Contains(s.read(poolPath(user)), mailProgram(user)) {
+		t.Fatal("the site does not use the mail of the server")
+	}
+	s.mustDo(os.RemoveAll(s.at(writtenDir)))
+	if changed := s.status(shop).ByHand; len(changed) > 0 {
+		t.Errorf("without the records it names %q", changed)
+	}
+	s.apply(shop)
+	s.mustDo(os.Remove(s.at(poolPath(user))))
+	if state := s.status(shop); len(state.ByHand) > 0 || len(state.Drift) == 0 {
+		t.Errorf("of a file that is gone it says: by hand %q, drift %q", state.ByHand, state.Drift)
+	}
+}
+
 func TestApplyingASiteLeavesTheFilesOfTheServer(t *testing.T) {
 	shop := phpSite(t, "shop.test")
 	s := installed(t, shop)
@@ -176,19 +243,6 @@ func TestFailedAttemptsDoNotForgetTheFileOfThePanel(t *testing.T) {
 		if known, err := s.hashesOf(path); err != nil || len(known) > keptHashes {
 			t.Errorf("%d hashes, %v", len(known), err)
 		}
-	}
-}
-
-// The job that makes a database, or a restore, brings MariaDB the number of connections. A file
-// that somebody has changed is his.
-func TestADatabaseLeavesTheFileOfMariaDB(t *testing.T) {
-	s, _ := dbServer(t)
-	s.writeAsPanel(MariaDBConf, MariaDBOptions)
-	edited := "# Managed by simple-panel; changes are overwritten.\n[mariadbd]\nbind-address = 0.0.0.0\n"
-	s.write(MariaDBConf, edited)
-	s.createDB(t, "a.test", "shop", "shop")
-	if s.read(MariaDBConf) != edited {
-		t.Errorf("replaced:\n%s", s.read(MariaDBConf))
 	}
 }
 
@@ -271,17 +325,11 @@ func TestCronJobsLeaveTheUnitOfPHP(t *testing.T) {
 	s.apply(spec)
 	user := spec.User.String()
 	unit, path := fpmUnit(user)+".service", servicePath(user)
-	s.shown[unit] = "ControlGroup=/system.slice/" + unit + "\n"
-	apply := func() error { return s.applyCron(spec, cronJob(t, 1, "* * * * *", "true", true)) }
 	edited := s.read(path) + "# mine\n"
 	s.write(path, edited)
-	if err := apply(); err != nil || s.read(path) != edited || !slices.Contains(s.lines(), systemctl+" restart "+unit) {
+	s.reset()
+	if err := s.applyCron(spec, cronJob(t, 1, "* * * * *", "true", true)); err != nil || s.read(path) != edited || slices.Contains(s.lines(), systemctl+" restart "+unit) {
 		t.Errorf("%v, ran %q\n%s", err, s.lines(), s.read(path))
-	}
-	edited = strings.Replace(edited, "Slice="+sliceName(user)+"\n", "", 1)
-	s.write(path, edited)
-	if err := apply(); err == nil || !strings.Contains(err.Error(), "Apply the site first") || s.read(path) != edited {
-		t.Errorf("without the slice: %v\n%s", err, s.read(path))
 	}
 }
 

@@ -6,12 +6,8 @@ import (
 	"fmt"
 	"html"
 	"io"
-	"maps"
 	"net/http"
 	"net/url"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -44,15 +40,15 @@ func redisPageOf(t *testing.T, b *browser, spec api.SiteSpec) redisPage {
 }
 
 // set sends one of the two forms with settings.
-func (p redisPage) set(t *testing.T, action, name, memory, full string) (log []string) {
+func (p redisPage) set(t *testing.T, action, name, memory, full string) {
 	t.Helper()
 	form := url.Values{"redis_version": {p.b.fieldOf(t, p.path, "redis_version")}, "name": {name}, "memory": {memory}, "full": {full}}
-	return p.b.does(t, name+" "+memory+" "+full, action, form)
+	p.b.does(t, name+" "+memory+" "+full, action, form)
 }
 
-func (p redisPage) add(t *testing.T, name, memory, full string) []string {
+func (p redisPage) add(t *testing.T, name, memory, full string) {
 	t.Helper()
-	return p.set(t, p.path, name, memory, full)
+	p.set(t, p.path, name, memory, full)
 }
 
 func (p redisPage) change(t *testing.T, name, memory, full string) {
@@ -513,145 +509,5 @@ func TestRedisWithARealWordPress(t *testing.T) {
 	for _, blog := range blogs {
 		open(blog)
 		checkHealthy(t, blog.spec)
-	}
-}
-
-// A server that 0.2.0 has set up gets nothing of Redis with the upgrade, and can then have it.
-func TestUpgradeFrom020(t *testing.T) {
-	b := setUpBy(t, "0.2.0")
-	shop, blog := openSpec(t, "shop.test", setupPHP), openSpec(t, "blog.test", setupPHP)
-	for _, form := range []url.Values{
-		{"domain": {"shop.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}},
-		{"domain": {"blog.test"}, "kind": {"wordpress"}, "php": {setupPHP}, "public_dir": {"public"}},
-	} {
-		b.jobSucceeds(t, "site", b.post(t, "/sites", form))
-	}
-	put(t, shop, "public/index.php", slowly)
-	put(t, shop, "public/redis.php", redisApp)
-	put(t, blog, "public/index.php", blogApp)
-	// Its queue is the work of a cron job, because there were no programs.
-	queue := openSpec(t, "queue.test", setupPHP)
-	b.jobSucceeds(t, "site", b.post(t, "/sites", url.Values{"domain": {"queue.test"}, "kind": {"laravel"}, "php": {setupPHP}, "laravel_dir": {"current/public"}}))
-	put(t, queue, "current/artisan", artisanLike)
-	put(t, queue, "release", "one")
-	put(t, queue, "jobs/none", "")
-	queueJob := b.addCronJob(t, "/sites/3", "* * * * *", "php current/artisan queue:work --stop-when-empty")
-	mustRun(t, "backup", "run")
-	backups := siteBackups(t, shop).Snapshots
-	if len(backups) != 1 {
-		t.Fatalf("the backup of the release: %+v", backups)
-	}
-
-	visitors := map[string]*traffic{
-		"shop": startTraffic("shop.test", func(n int) string {
-			if n%10 == 0 {
-				return "/?s=3"
-			}
-			return "/"
-		}, says("done ")),
-		"blog": startTraffic("blog.test", func(n int) string { return fmt.Sprintf("/2026/12/post-%d/", n) }, says("post")),
-	}
-	time.Sleep(2 * time.Second)
-	before := activations(t)
-	units := []string{"nginx.service", "mariadb.service", fpmUnit(shop) + ".service", fpmUnit(blog) + ".service"}
-	pids := mainPIDs(t, units...)
-	t.Logf("%s", installDeb(t, newDeb))
-	// The agent restarts the PHP of the sites meanwhile, which is looked at below.
-	// Their sockets for a reload start again as well, because their units name the command, which is another one now.
-	maps.DeleteFunc(before, func(unit, _ string) bool {
-		return strings.HasPrefix(unit, "sp-fpm-") || strings.HasPrefix(unit, "sp-reload-")
-	})
-	checkRestarted(t, before, newVersion)
-	time.Sleep(20 * time.Second) // the agent renews its files after its start
-	// Only PHP is restarted, once and because its sandbox has changed since that release. Its visitors do not
-	// notice, see below.
-	for unit, pid := range mainPIDs(t, units...) {
-		if php := strings.HasPrefix(unit, "sp-fpm-"); (pid != pids[unit]) != php {
-			t.Errorf("%s: process %s before, and %s after", unit, pids[unit], pid)
-		}
-		if n := property(t, unit, "NRestarts"); n != "0" {
-			t.Errorf("%s has ended by itself %s times", unit, n)
-		}
-	}
-	// A reload keeps the main process, but ends requests that take long.
-	for _, spec := range []api.SiteSpec{shop, blog} {
-		if n := reloadsOf(spec); n != 0 {
-			t.Errorf("the upgrade has reloaded the PHP of %s %d times", spec.Domain, n)
-		}
-	}
-	for name, w := range visitors {
-		if wrong := w.ends(t, name); len(wrong) > 0 {
-			t.Errorf("visitors of %s noticed the upgrade: %q", name, wrong)
-		}
-	}
-	for _, spec := range []api.SiteSpec{shop, blog} {
-		checkHealthy(t, spec)
-		checkFormerCommandIsGone(t, spec)
-	}
-	checkQueueBecomesAProgram(t, b, queue, queueJob)
-	nothing := func(when string) {
-		t.Helper()
-		for _, path := range []string{apt.RedisSource, redisData, "/etc/simple-panel/redis", "/var/lib/simple-panel/redis-installed", apt.RedisPreferences, overcommitFile, "/etc/systemd/system/" + apt.RedisService} {
-			if exists(path)() {
-				t.Errorf("%s: %s is there", when, path)
-			}
-		}
-		if units, err := filepath.Glob("/etc/systemd/system/*redis*"); err != nil || len(units) > 0 {
-			t.Errorf("%s: units %q, %v", when, units, err)
-		}
-		for _, name := range apt.RedisPackages() {
-			if v := version(t, name); v != "" {
-				t.Errorf("%s: %s %s is installed", when, name, v)
-			}
-		}
-		// grep fails if it finds nothing.
-		if found, err := exec.Command("/usr/bin/grep", "-rl", "packages.redis.io", "/etc/apt").Output(); err == nil {
-			t.Errorf("%s: the repository of Redis is in %s", when, found)
-		}
-	}
-	nothing("after the upgrade")
-	if keys, _ := b.advised(t); slices.Contains(keys, "overcommit") {
-		t.Error("advice about Redis on a server without it")
-	}
-	tab := redisPageOf(t, b, shop)
-	wantPage(t, "the tab", b.get(t, tab.path), "This server has no Redis yet, so the first one also installs it")
-	mustRun(t, "setup")
-	nothing("after another setup")
-
-	// Now one of the sites wants it. The others do not notice.
-	pids = mainPIDs(t, units...)
-	reloads := reloadsOf(shop) + reloadsOf(blog)
-	log := strings.Join(tab.add(t, "main", "64", "remove"), "\n")
-	if !strings.Contains(log, "Installing Redis") {
-		t.Errorf("the job says %s", log)
-	}
-	refreshed(t)
-	for unit, pid := range mainPIDs(t, units...) {
-		if pid != pids[unit] {
-			t.Errorf("%s was restarted for Redis", unit)
-		}
-	}
-	if reloadsOf(shop)+reloadsOf(blog) != reloads {
-		t.Error("PHP was reloaded for Redis")
-	}
-	wantPage(t, "the tab", b.get(t, tab.path), ">Running</span>")
-	if got := get(t, "http://shop.test/redis.php?"+url.Values{"socket": {tab.copied(t, "socket-main")}, "value": {"new"}}.Encode()).body; got != "+OK $3 new" {
-		t.Errorf("PHP gets %q", got)
-	}
-	// A backup of the release knows nothing of Redis, and its restore leaves the instance, but for the data.
-	backup := backups[0]
-	mustRun(t, "backup", "restore", "--site", "shop.test", "--snapshot", backup.ID, "--from", backup.Place)
-	afterRestoreBackup(t)
-	wantInRedis(t, "after a restore of an old backup", shop, "main", "0", "DBSIZE")
-	mustRun(t, "site", "delete", "shop.test", "--yes", "--without-backup")
-	mustRun(t, "backup", "restore", "--site", "shop.test", "--snapshot", backup.ID, "--from", backup.Place)
-	if left, _ := os.ReadDir(redisData); len(left) > 0 {
-		t.Errorf("a site from an old backup has %v", left)
-	}
-	for _, spec := range []api.SiteSpec{shop, blog} {
-		checkHealthy(t, spec)
-	}
-	if failed := output(t, "/usr/bin/systemctl", "list-units", "--state=failed", "--plain", "--no-legend"); failed != "" {
-		t.Errorf("failed units:\n%s", failed)
 	}
 }

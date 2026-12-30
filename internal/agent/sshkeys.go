@@ -402,8 +402,7 @@ type seenSSH struct {
 	Read  time.Time // when it wrote that file
 	Ports []int
 	// Settled: the drop-in did not come while this sshd was starting, or it was reloaded since. Without it, this is an sshd that
-	// was to be reloaded for that and maybe was not, or the record of an earlier version, which has never asked: see
-	// sshRecalled.
+	// was to be reloaded for that and maybe was not: see sshRecalled.
 	Settled bool `json:",omitempty"`
 }
 
@@ -878,9 +877,8 @@ func (a *Agent) unsandboxed(uid int) (bool, error) {
 	return false, nil
 }
 
-// UpdateSSH gives sites that an earlier version of the panel has created what
-// SSH needs in this one, and finishes what was interrupted. The agent calls it when
-// it starts.
+// UpdateSSH gives all sites what SSH needs in this version, and finishes what was
+// interrupted. The agent calls it when it starts.
 func (a *Agent) UpdateSSH(ctx context.Context) {
 	if err := a.updateSSH(ctx); err != nil && ctx.Err() == nil {
 		slog.Error("SSH for sites could not be brought up to date", "error", err)
@@ -1343,7 +1341,7 @@ func (a *Agent) applySSHKeys(ctx context.Context, req api.SSHKeysApply, p rpc.Pr
 		return struct{}{}, err
 	}
 	if req.Remove == nil {
-		return struct{}{}, beforeRemove("SSH", "that key still lets people in")
+		return struct{}{}, rpc.Invalid("it is missing which SSH keys are to go")
 	}
 	defer a.begin(req.Site)()
 	spec, uid, err := a.changingSite(ctx, req.Site)

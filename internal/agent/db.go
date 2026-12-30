@@ -71,10 +71,6 @@ const (
 	dbChangeWait = 5 * time.Second
 )
 
-// firstID is the ID of a database from before there were any. A later one of the same
-// name has another.
-const firstID = "first"
-
 // databases is the record of the databases of all sites, by name.
 type databases struct{ Databases map[string]database }
 
@@ -107,9 +103,8 @@ func (a *Agent) loadDatabases() (databases, error) {
 		dbs.Databases = map[string]database{}
 	}
 	for name, db := range dbs.Databases {
-		if db.ID == "" {
-			db.ID = firstID
-			dbs.Databases[name] = db
+		if db.ID == "" { // it would be the same as any other one that has none
+			return databases{Databases: map[string]database{}}, fmt.Errorf("%s is damaged: the database %s has no ID", databasesPath, name)
 		}
 	}
 	return dbs, err
@@ -418,26 +413,6 @@ max_connections = 400
 	maxConnections = 400
 )
 
-// raiseConnections gives a server that was set up before there were databases the number
-// of connections for them, now and after the next start of MariaDB. That needs no restart.
-func (a *Agent) raiseConnections(ctx context.Context) error {
-	data, err := os.ReadFile(a.at(MariaDBConf))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil // the owner has it his way
-	}
-	if err != nil || strings.Contains(string(data), "max_connections") || !strings.HasPrefix(string(data), "# Managed by simple-panel") {
-		return err
-	}
-	// Only a file from before there were records can lack it without somebody having taken it out.
-	if byHand, err := a.handmade(MariaDBConf); err != nil || byHand {
-		return err
-	}
-	if _, err := a.runSQL(ctx, dbSetLockWait, fmt.Sprintf("SET GLOBAL max_connections = GREATEST(@@GLOBAL.max_connections, %d)", maxConnections)); err != nil {
-		return err
-	}
-	return a.writeFile(file{path: MariaDBConf, mode: 0o644, data: []byte(MariaDBOptions)})
-}
-
 // databaseMemory asks MariaDB how much of its data fits into its memory. unknown says why that is not
 // known, in sentences.
 //
@@ -550,9 +525,6 @@ func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Prog
 		case strings.Contains(there, "user"):
 			return none, exists("user", req.User)
 		}
-		if err := a.raiseConnections(ctx); err != nil {
-			slog.Error("MariaDB keeps the number of connections of an earlier version", "error", err)
-		}
 		dbs.Databases[name] = database{Site: req.Site, User: req.User, ID: rand.Text()}
 		if err := a.saveDatabases(dbs); err != nil {
 			return none, err
@@ -571,6 +543,9 @@ func (a *Agent) resetDatabasePassword(ctx context.Context, req api.DBReset, p rp
 	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
 	defer cancel()
 	var none api.DBSecret
+	if req.ID == "" {
+		return none, withoutID(req.Name)
+	}
 	if err := a.checkSite(ctx, req.Site); err != nil {
 		return none, err
 	}
@@ -590,6 +565,10 @@ func (a *Agent) resetDatabasePassword(ctx context.Context, req api.DBReset, p rp
 	return a.provision(ctx, dbs, name)
 }
 
+func withoutID(name ident.DBName) error {
+	return rpc.Invalid(fmt.Sprintf("the ID is missing that says which database %s is meant, so nothing was changed", name))
+}
+
 func noDatabase(site ident.Domain, name ident.DBName) error {
 	return rpc.Conflict(fmt.Sprintf("the site %s has no database %s", site, name))
 }
@@ -597,6 +576,9 @@ func noDatabase(site ident.Domain, name ident.DBName) error {
 // dropDatabase implements api.OpDBDrop.
 func (a *Agent) dropDatabase(ctx context.Context, req api.DBDrop, p rpc.Progress) (struct{}, error) {
 	var none struct{}
+	if req.ID == "" {
+		return none, withoutID(req.Name)
+	}
 	// Undoing a restore needs the database and its user.
 	if err := a.checkRestored(ctx, req.Site); err != nil {
 		return none, err
@@ -620,9 +602,6 @@ func (a *Agent) dropDatabase(ctx context.Context, req api.DBDrop, p rpc.Progress
 		return none, nil // gone already
 	case db.Site != req.Site:
 		return none, noDatabase(req.Site, req.Name)
-	case req.ID == "":
-		// It has waited since before a deletion named the ID.
-		return none, rpc.Conflict(fmt.Sprintf("this deletion does not say which database called %s it is about, because an earlier version of the panel has asked for it, so nothing was deleted. Delete the database again", req.Name))
 	case db.ID != req.ID:
 		return none, rpc.Conflict(fmt.Sprintf("the database %s was deleted and created again since this deletion was asked for, so nothing was deleted", req.Name))
 	}

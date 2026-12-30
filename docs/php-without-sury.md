@@ -57,7 +57,7 @@ If something goes wrong, put the source back with `sudo mv /root/simple-panel-su
 
 ## If PHP 8.4 is not installed
 
-That is so on every server that was set up with version 0.1.1 or later, unless somebody has installed it on the page **PHP**. The panel cannot install it without Sury, but it uses one that you install yourself. It works next to the versions that are still there from Sury, so you can change the sites one after the other. Do step 3 first. The first command here keeps the service of the package from starting, because each site has one of its own:
+That is so on every server, unless somebody has installed it on the page **PHP**. The panel cannot install it without Sury, but it uses one that you install yourself. It works next to the versions that are still there from Sury, so you can change the sites one after the other. Do step 3 first. The first command here keeps the service of the package from starting, because each site has one of its own:
 
 ```sh
 sudo systemctl mask php8.4-fpm.service

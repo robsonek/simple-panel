@@ -57,7 +57,7 @@ Jeśli coś pójdzie nie tak, przywróć źródło poleceniem `sudo mv /root/sim
 
 ## Jeśli PHP 8.4 nie jest zainstalowane
 
-Tak jest na każdym serwerze zainstalowanym z wersją 0.1.1 lub późniejszą, chyba że ktoś zainstalował je na stronie **PHP**. Bez Sury panel nie może go zainstalować, ale używa takiego, które zainstalujesz samodzielnie. Działa ono obok wersji, które są jeszcze z Sury, więc witryny możesz zmieniać jedna po drugiej. Najpierw wykonaj krok 3. Pierwsze polecenie sprawia, że nie uruchamia się usługa z pakietu, bo każda witryna ma własną:
+Tak jest na każdym serwerze, chyba że ktoś zainstalował je na stronie **PHP**. Bez Sury panel nie może go zainstalować, ale używa takiego, które zainstalujesz samodzielnie. Działa ono obok wersji, które są jeszcze z Sury, więc witryny możesz zmieniać jedna po drugiej. Najpierw wykonaj krok 3. Pierwsze polecenie sprawia, że nie uruchamia się usługa z pakietu, bo każda witryna ma własną:
 
 ```sh
 sudo systemctl mask php8.4-fpm.service

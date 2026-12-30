@@ -199,7 +199,7 @@ type siteBackupState struct {
 	LastDeletion time.Time `json:",omitzero"`
 	Error, Note  string
 	// UID is that of the site when this was recorded. Another site of the same name has another one, and none of this is
-	// about that. It is 0 in the records of an earlier version.
+	// about that. It is 0 if that number was not known.
 	UID int `json:",omitempty"`
 	// LastSaved is LastSuccess, or later if a backup has everything but the databases that MariaDB has lost. Read is when
 	// that one began to read the site, and Lacks has the databases if the last one was like that.

@@ -459,8 +459,7 @@ func planFirewall(present firewall.Rules, req api.FirewallApply, fixed []api.Fix
 // applyFirewall implements api.OpFirewallApply.
 func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.Progress) (struct{}, error) {
 	if req.Remove == nil {
-		// To do a part of it would say that a port is closed which is not.
-		return struct{}{}, rpc.Conflict("The panel was updated since this was asked for. Nothing was changed; ask for it again. If this was to close a port, that is still open: the page Firewall has it below \"Not in your list\", where you can close it.")
+		return struct{}{}, rpc.Invalid("it is missing which rules are to go")
 	}
 	for _, rules := range [][]api.FirewallRule{req.Rules, req.Remove} {
 		if err := checkFirewallRules(rules, api.MaxFirewallRules); err != nil {

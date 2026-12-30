@@ -992,40 +992,6 @@ func (a *Agent) commitNginxBase(ctx context.Context, c *change, active bool, rer
 	})
 }
 
-// The lines of a virtual host that count its requests, as earlier versions wrote them and
-// as this one does.
-var (
-	visitorComment = "    # The same for one visitor, at all sites together. A browser asks for up to 128 files\n" +
-		"    # at once over HTTP/2.\n"
-	oldLimit  = fmt.Appendf(nil, "\n    limit_conn sites %d;\n", siteConnections)
-	oldLimits = fmt.Appendf(nil, "%s%s    limit_conn visitors %d;\n", oldLimit, visitorComment, visitorConnections)
-	newLimit  = fmt.Appendf(nil, "\n    limit_conn site_requests %d;\n%s    limit_conn site_visitors %d;\n",
-		siteConnections, visitorComment, visitorConnections)
-
-	// passwordLine is followed by passwordLimit since there is one.
-	passwordLine    = regexp.MustCompile(`(?m)^    auth_basic_user_file ` + regexp.QuoteMeta(passwordDir) + `/[^/;\s]+;\n`)
-	passwordComment = "    # Requests of one visitor with a password. nginx answers 200 at once and then 50 a second,\n" +
-		"    # which is what bounds the time that it spends on guesses. Up to 1000 more wait, and the\n" +
-		"    # rest gets status 429. That is enough for ten people behind one address who open a page\n" +
-		"    # with 100 files at the same moment: the last of these files comes after 16 seconds. It\n" +
-		"    # costs up to 1000 of the 16384 connections of a worker for as long as somebody goes on.\n"
-	passwordLimit = passwordComment + "    limit_req zone=site_passwords burst=1200 delay=200;\n"
-)
-
-// withPresentLimits returns a virtual host with the limits of this version in the place of
-// those of earlier ones, from before there were records of what was written. The zone is also in
-// a line that somebody has commented out or changed, which stays. Only a proxy to https is not
-// like one of this version then: since that, it checks the certificate of its target. That is not
-// turned on here, because a target with a self-signed one would be gone. The page of the site
-// shows the difference, and applying the site turns it on.
-func withPresentLimits(vhost []byte) []byte {
-	vhost = bytes.ReplaceAll(bytes.ReplaceAll(vhost, oldLimits, newLimit), oldLimit, newLimit)
-	if !bytes.Contains(vhost, []byte("site_passwords")) {
-		vhost = passwordLine.ReplaceAllFunc(vhost, func(line []byte) []byte { return append(slices.Clone(line), passwordLimit...) })
-	}
-	return vhost
-}
-
 // resolvers returns the name servers of the system in the notation of nginx,
 // without those that it cannot reach.
 func (a *Agent) resolvers() ([]string, error) {

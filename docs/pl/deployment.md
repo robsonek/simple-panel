@@ -188,8 +188,6 @@ after('deploy:failed', 'deploy:unlock');
 
 Po pierwszym wdrożeniu dodaj zadanie crona dla schedulera i program dla kolejki, zobacz [dwa ostatnie kroki dla Laravela](laravel.md#from-an-empty-site-to-laravel), albo [Horizon](laravel.md#horizon).
 
-Jeśli masz `deploy.php` z wcześniejszej wersji tej strony, zmień jego ostatni krok: polecenie `site-reload` nazywa się teraz `simple-panel site reload`, a dawnego już nie ma. Mogą w nim też być dwa wiersze z `artisan:queue:restart`. Są potrzebne tylko dopóty, dopóki [kolejkę obsługuje zadanie crona](laravel.md#if-a-cron-job-does-the-queue-so-far), a poza tym nie szkodzą.
-
 ### Wdrożenie, które musi zatrzymać kolejkę
 
 Potrzebujesz tego tylko wtedy, gdy migracja zmienia bazę danych tak, że poprzedni kod nie może z nią działać, na przykład zmienia nazwę kolumny. Bez tego zadanie z kolejki, które trwa podczas migracji, może się nie udać albo zapisać coś błędnie, bo jego kod pochodzi z poprzedniego wydania. Nowy kod trafia do kolejki dopiero na końcu, a samo `php artisan down` nie czeka na zadanie, które już się zaczęło.
@@ -283,6 +281,4 @@ Wdrożenie, które zatrzymało się przed końcem, nic nie zmieniło dla odwiedz
 - **Błąd, który wspomina o Redisie, odkąd go masz:** wiersze z zakładki **Redis** należą do `shared/.env`, a ten do `config/database.php` do projektu, który potem wdrażasz.
 - **Kolejka nadal robi to, co stary kod:** jej worker ma długie zadanie albo wdrożenie nie doszło do `site:reload`. Które z dwojga, mówi zakładka **Programy**.
 - **Odwiedzający widzą „Service Unavailable” albo kolejka ma stan „Wstrzymany”:** nie udało się wdrożenie ze wstrzymaniem. Zobacz [Wdrożenie, które musi zatrzymać kolejkę](#a-deployment-that-has-to-stop-the-queue).
-- **`simple-panel program stop` mówi, że program został uruchomiony przed aktualizacją panelu:** wykonaj raz `simple-panel site reload` w sesji SSH i wdróż jeszcze raz.
-- **`site-reload: command not found`:** polecenie nazywa się teraz `simple-panel site reload`. Zmień je w `deploy.php`. Nowe wydanie już jest, więc wykonaj nowe polecenie raz w sesji SSH.
 - **Odwiedzający widzą błąd od czasu wdrożenia:** wróć przez `vendor/bin/dep rollback` i zajrzyj na zakładkę **Logi**.

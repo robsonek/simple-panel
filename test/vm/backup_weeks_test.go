@@ -13,10 +13,10 @@ import (
 	"time"
 )
 
-// A server that has kept its backups for long is updated, and keeps exactly what it had. Then it keeps some
-// for weeks and months, with the commands of the documentation. A version from before must not delete those.
-func TestUpgradeFrom040KeepsTheBackups(t *testing.T) {
-	b := setUpBy(t, "0.4.0")
+// A server that has kept its backups for long keeps some for weeks and months from now on, with the commands of the
+// documentation. What restic itself finds by the same numbers is the same.
+func TestPackageBackupsOfWeeksAndMonths(t *testing.T) {
+	b := setUpWith(t, newDeb, newVersion)
 	waitForClock(t)
 	// The panel counts days, weeks and months in UTC, and restic in the time zone in which a backup was made. The panel
 	// makes its own in UTC, whatever the zone of the server is, so both come to the same.
@@ -62,13 +62,9 @@ func TestUpgradeFrom040KeepsTheBackups(t *testing.T) {
 	mustRun(t, "backup", "retention", "--days", "200")
 	before := backups()
 
-	installDeb(t, newDeb)
-	if got := string(readOptional("/etc/simple-panel/backup/retention")); got != "200\n" {
-		t.Errorf("the update has changed the file: %q", got)
-	}
 	mustRun(t, "backup", "run")
 	if gone, added := since(before); gone != 0 || added != 1 {
-		t.Errorf("after the update %d backups have gone and %d are new", gone, added)
+		t.Errorf("with 200 days %d backups have gone and %d are new", gone, added)
 	}
 
 	before = backups()
@@ -121,16 +117,6 @@ func TestUpgradeFrom040KeepsTheBackups(t *testing.T) {
 		t.Errorf("%d backups have gone without an answer", gone)
 	}
 
-	// Back to the version from before: it deletes nothing, says so, and goes on with new ones.
-	installDeb(t, releasedDeb("0.4.0"))
-	out = string(mustRun(t, "backup", "run"))
-	if !strings.Contains(out, "no old backup was deleted") || !strings.Contains(out, "does not have a number of days") {
-		t.Errorf("the version from before says:\n%s", out)
-	}
-	if gone, added := since(left); gone != 0 || added != 1 {
-		t.Errorf("the version from before has deleted %d backups and made %d", gone, added)
-	}
-	installDeb(t, newDeb)
 	mustRun(t, "backup", "run")
 	if gone, _ := since(left); gone > 1 { // the last one of the week, unless a new day has begun
 		t.Errorf("after that, %d backups have gone", gone)

@@ -169,7 +169,7 @@ type BackupPlace struct {
 	// AsksRetention: nothing expires there until root says for how long to keep backups.
 	AsksRetention bool
 	// Own is how the place does itself, which a single site cannot change. It is nil before the first run of
-	// everything after an update from a version that did not tell the two apart.
+	// everything has ended.
 	Own     *PlaceItself
 	Site    *BackupSite
 	Failing []BackupSite // whose last backup failed
@@ -281,9 +281,8 @@ type SiteRecord struct {
 	Spec     SiteSpec
 	CronJobs []CronJob
 	SSHKeys  []SSHKey
-	// Redis has the instances, without their data. Without any it is left out: versions before 0.3
-	// refuse a record with a field that they do not know.
-	Redis []RedisInstance `json:",omitempty"`
-	// Programs are left out without any, for the same reason.
-	Programs []Program `json:",omitempty"`
+	// Redis has the instances, without their data. It is left out without any, and so are the programs: a backup has
+	// this, and lacks what the site does not have.
+	Redis    []RedisInstance `json:",omitempty"`
+	Programs []Program       `json:",omitempty"`
 }

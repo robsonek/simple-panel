@@ -77,20 +77,18 @@ type programClient struct {
 	commands string // the directory with a file for each program of the site
 	logs     string
 	wanted   string // the links of systemd to what starts with the server
-	running  string // the links of systemd to what runs now
 
 	poll time.Duration
-	// young is how long a script may take to write something for the first time. One from before version 0.4 never
-	// does. late is how long a program may take to start: systemd waits for at most a minute before it starts one
+	// late is how long a program may take to start: systemd waits for at most a minute before it starts one
 	// again that has ended with an error.
-	young, late time.Duration
-	turn        time.Duration // how long one waits for another command, which only needs a moment
+	late time.Duration
+	turn time.Duration // how long one waits for another command, which only needs a moment
 }
 
 func newProgramClient(site siteAccount, root bool) programClient {
 	return programClient{siteAccount: site, root: root,
-		commands: filepath.Join(api.ProgramDir, site.user), logs: filepath.Join(api.SiteLogDir, site.domain.String()), wanted: "/etc/systemd/system/multi-user.target.wants", running: "/run/systemd/units",
-		poll: 500 * time.Millisecond, young: 5 * time.Second, late: 90 * time.Second, turn: 5 * time.Second}
+		commands: filepath.Join(api.ProgramDir, site.user), logs: filepath.Join(api.SiteLogDir, site.domain.String()), wanted: "/etc/systemd/system/multi-user.target.wants",
+		poll: 500 * time.Millisecond, late: 90 * time.Second, turn: 5 * time.Second}
 }
 
 // ownProgram is one of the programs, by its files.
@@ -110,17 +108,6 @@ func (p ownProgram) says() string {
 func (p ownProgram) isWanted() bool {
 	_, err := os.Lstat(filepath.Join(p.wanted, p.unit()))
 	return err == nil
-}
-
-// isUp reports whether systemd has it running, whether or not its script says anything. The user of a site sees no
-// process of another part of his site. But systemd keeps a link for each unit from its start to its end, which everybody
-// can see. known is false if those links are not where they should be.
-func (p ownProgram) isUp() (up, known bool) {
-	if _, err := os.Lstat(filepath.Join(p.running, "invocation:"+p.unit())); err == nil {
-		return true, true
-	}
-	_, err := os.Lstat(p.running)
-	return false, err == nil
 }
 
 func (p ownProgram) unit() string { return p.unitOf(p.name) }
@@ -196,16 +183,6 @@ func (p ownProgram) describe() string {
 	switch {
 	case !p.isWanted():
 		return "off"
-	case !works && said == "":
-		// Its script is one from before version 0.4, which says nothing and knows no pause. After its next start it is
-		// that of this version.
-		switch up, known := p.isUp(); {
-		case up:
-			return "running"
-		case known:
-			return "does not run"
-		}
-		return "not known right now"
 	case said == "":
 		return "not known right now"
 	case !works || said == saysBegins:
@@ -441,40 +418,14 @@ func (p ownProgram) until(ctx context.Context, is func() (bool, error)) error {
 	}
 }
 
-// earlier returns an error if the program was started by a script from before there was a pause. That says nothing,
-// also after some time. mine is the pause that whoever asks has begun, or "": it is taken back.
-func (p ownProgram) earlier(ctx context.Context, mine string) error {
-	began := time.Now()
-	return p.until(ctx, func() (bool, error) {
-		if said, _ := p.state(); said != "" {
-			return true, nil
-		}
-		if time.Since(began) < p.young {
-			return false, nil
-		}
-		if mine != "" {
-			if err := p.takeBack(mine); err != nil && !errors.Is(err, errPausedAgain) { // whoever has does it himself
-				return false, err
-			}
-		}
-		return false, fmt.Errorf("%s was started before the panel was updated, and cannot be paused until it has started once more. Have it do that with \"%s\" or in the panel, and then try this again", p.name, p.how("site reload"))
-	})
-}
-
 // errStarted is for a pause that somebody has ended while it was waited for.
 var errStarted = errors.New("not paused any more")
 
 // noticed waits until the script has seen the pause, or until the command has ended as well.
-func (p ownProgram) noticed(ctx context.Context, mine string, ended bool, stdout io.Writer) error {
+func (p ownProgram) noticed(ctx context.Context, ended bool, stdout io.Writer) error {
 	waits := false
 	return p.until(ctx, func() (bool, error) {
 		said, works := p.state()
-		if !works && said == "" {
-			if err := p.earlier(ctx, mine); err != nil {
-				return false, err
-			}
-			return false, nil
-		}
 		// If the script does not run, nothing does, and it looks for a pause before it starts anything.
 		seen := !works || said == saysPaused || said == saysEnds && !ended
 		// The pause is looked at last: what the script says can be from before somebody has ended it.
@@ -506,10 +457,6 @@ func (p ownProgram) begun(ctx context.Context, ended bool) (finishing bool, err 
 				return true, nil
 			}
 			since = time.Now()
-		case !works && said == "":
-			if err := p.earlier(ctx, ""); err != nil {
-				return false, err
-			}
 		}
 		pause := readStart(p.pause()) // once, because it can end at any moment
 		switch {
@@ -527,11 +474,10 @@ func (p ownProgram) stop(ctx context.Context, stdout io.Writer) error {
 	if !p.isWanted() {
 		return p.off()
 	}
-	mine, err := p.beginPause()
-	if err != nil {
+	if _, err := p.beginPause(); err != nil {
 		return err
 	}
-	if err := p.noticed(ctx, mine, true, stdout); err != nil {
+	if err := p.noticed(ctx, true, stdout); err != nil {
 		if ctx.Err() != nil {
 			return fmt.Errorf("nobody waits any more. %s goes on finishing its work, and is paused after that. To have it run again: %s", p.name, p.how("program start", p.name))
 		}
@@ -614,7 +560,7 @@ func (p ownProgram) askAgain(ctx context.Context, stdout io.Writer) error {
 	}); err != nil {
 		return err
 	}
-	err := p.noticed(ctx, line, false, stdout)
+	err := p.noticed(ctx, false, stdout)
 	if err != nil && !own {
 		return err // it belongs to somebody else, for whom it stays
 	}

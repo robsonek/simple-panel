@@ -110,11 +110,9 @@ Oprócz dni zostaje wtedy dla każdej witryny najnowsza kopia z każdego z ostat
 - To, czego nie podasz, zostaje bez zmian, ale pierwsze polecenie dla danego miejsca musi zawierać `--days`. Samo `--days 30` nie zmienia niczego w tygodniach i miesiącach, a `--weeks 0 --months 0` je wyłącza.
 - Polecenie podaje, ile kopii zniknie w każdym miejscu z powodu tej zmiany i z kiedy jest najstarsza. Jeśli zostawiasz mniej tygodni lub miesięcy niż dotąd, także pyta o zgodę, a skrypt musi podać `--yes`. Jeśli skracasz tylko liczbę dni, zaczyna od razu, żeby można było szybko zwolnić miejsce. Zawsze pyta jednak o miejsce, w którym w chwili podłączenia były już kopie, dopóki nie podasz, jak długo je przechowywać, a także wtedy, gdy dla jakiegoś miejsca nikt nigdy nie podał liczby i akurat nie da się z nim połączyć.
 
-**W skrypcie zawsze podawaj `--yes`,** także z samym `--days`. Od wersji 0.5 polecenie może zadać pytanie, a bez terminala i bez `--yes` zatrzymuje się i niczego nie zmienia. Wersja 0.4 nie zna `--yes` i kończy się błędem, więc zmień skrypty po aktualizacji, a nie przed nią.
+**W skrypcie zawsze podawaj `--yes`,** także z samym `--days`. Polecenie może zadać pytanie, a bez terminala i bez `--yes` zatrzymuje się wtedy i niczego nie zmienia.
 
 W zdalnym miejscu często jest więcej przestrzeni niż na serwerze. `--only local` lub `--only remote` dotyczy tylko jednego z nich, na przykład `sudo simple-panel backup retention --days 14 --months 24 --only remote`.
-
-Wersja starsza niż 0.5, do której [nie należy wracać](server.md#going-back-to-an-earlier-version), nie potrafi odczytać tygodni, miesięcy ani różnych czasów dla poszczególnych miejsc. Nie usuwa wtedy żadnej starej kopii. Nie wykonuj w niej `sudo simple-panel backup retention --days N`: to usuwa kopie tygodniowe i miesięczne.
 
 ### Kiedy znikają wszystkie kopie witryny
 

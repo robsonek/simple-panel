@@ -16,14 +16,23 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 )
 
-// checkFilesAreRenewed puts the files of the version before there were records in place, as they
-// are after an upgrade of the package, and starts the agent, as the package does.
+// writtenByThePanel makes a file one that another version of the panel has written, and recorded.
+func writtenByThePanel(t *testing.T, path, content string) {
+	t.Helper()
+	name := sha256.Sum256([]byte(path))
+	write(t, path, content)
+	if err := os.WriteFile("/var/lib/simple-panel/written/"+hex.EncodeToString(name[:16]), fmt.Appendf(nil, "%x\n", sha256.Sum256([]byte(content))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// checkFilesAreRenewed puts the files of another version in place, as they are after an upgrade of the package, and starts the
+// agent, as the package does.
 func checkFilesAreRenewed(t *testing.T) {
 	t.Helper()
 	const (
-		records = "/var/lib/simple-panel/written"
-		nginx   = "/etc/simple-panel/nginx/nginx.conf"
-		kernel  = "/etc/sysctl.d/00-simple-panel.conf"
+		nginx  = "/etc/simple-panel/nginx/nginx.conf"
+		kernel = "/etc/sysctl.d/00-simple-panel.conf"
 	)
 	read := func(path string) string {
 		t.Helper()
@@ -64,16 +73,11 @@ func checkFilesAreRenewed(t *testing.T) {
 		if old == want[path] {
 			t.Fatalf("%s has nothing like %s", path, pattern)
 		}
-		write(path, old)
+		writtenByThePanel(t, path, old)
 	}
 	outdate(nginx, `(?s)    # Requests with a password\..*?limit_req_status 429;\n\n`, "")
 	for _, spec := range []api.SiteSpec{shop, blog} {
-		outdate(unit(spec), `# Each connection takes one, (?s:.*?)\nLimitNOFILE=.*\n# None of these processes .*\nCapabilityBoundingSet=\n`+
-			`|# Each of these services only has (?s:.*?)\nProtectKernelLogs=yes\n`+
-			`|# Services of systemd answer everybody here (?s:.*?)\n(?:InaccessiblePaths=.*\n)+`+
-			`|# Most ways to become root (?s:.*?)\nSystemCallFilter=.*\n`+
-			`|# ProtectSystem leaves /run as it is(?s:.*?)\nInaccessiblePaths=-/var/lib/php/sessions\n`, "")
-		write(unit(spec), regexp.MustCompile(`# A restart, for example after an update of PHP, (?s:.*?)\nTimeoutStopSec=.*\n`).ReplaceAllString(read(unit(spec)), "TimeoutStopSec=5s\n"))
+		outdate(unit(spec), `(?m)^LimitNOFILE=.*\n`, "")
 	}
 	for _, path := range []string{calmFile, calmSSH} {
 		outdate(path, `(?s)# A site gets no more of the swap .*?\nMemorySwapMax=.*?\n`, "")
@@ -81,9 +85,6 @@ func checkFilesAreRenewed(t *testing.T) {
 	write(calmLimit, "max\n")
 	write(unit(blog), read(unit(blog))+"# mine\n")
 	mine := read(unit(blog))
-	if err := os.RemoveAll(records); err != nil {
-		t.Fatal(err)
-	}
 	output(t, "/usr/bin/systemctl", "daemon-reload")
 	output(t, "/usr/bin/systemctl", "restart", "simple-panel-agent.service")
 
@@ -187,14 +188,7 @@ func checkAMistakeInNginx(t *testing.T, spec api.SiteSpec) {
 		t.Fatal(err)
 	}
 	// As the previous version has written and recorded it.
-	earlier := append(slices.Clone(right), "# of an earlier version\n"...)
-	if err := os.WriteFile(dropIn, earlier, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	name := sha256.Sum256([]byte(dropIn))
-	if err := os.WriteFile("/var/lib/simple-panel/written/"+hex.EncodeToString(name[:16]), fmt.Appendf(nil, "%x\n", sha256.Sum256(earlier)), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writtenByThePanel(t, dropIn, string(right)+"# of an earlier version\n")
 	installDeb(t, newDeb)
 	within(t, time.Minute, "the agent has tried to write the unit of nginx", func() bool {
 		list, err := call[api.FileList](t, api.OpFileList, struct{}{})

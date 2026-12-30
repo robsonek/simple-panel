@@ -228,8 +228,6 @@ func (h *health) siteStates(p api.BackupPlace, one api.BackupSite, now time.Time
 	next(one.Error != "" && len(one.Lacks) == 0, texts.Of("backups.failed"), oneReason(one.Error), false)
 	mark(func(s *siteState) { s.Failed = true })
 	add(p.Own != nil && own.Whole && alsoOfPlace, "status-red", texts.Of("backups.failed"), texts.Of("backups.nothing_saved", "reason", oneReason(own.Error)), true)
-	// A version before 0.5 did not tell whether the place had failed or other sites in it.
-	next(p.Own == nil && own.Error != "" && alsoOfPlace, texts.Of("backups.state_not_known"), texts.Of("backups.run_failed", "reason", oneReason(own.Error)), true)
 	add(p.CheckError != "", "status-red", texts.Of("backups.damaged"), texts.Of("backups.check_failed", "reason", oneReason(p.CheckError)), true)
 	next(len(one.Lacks) > 0, texts.Of("backups.lacks_database"), oneReason(one.Error), false)
 	mark(func(s *siteState) { s.Failed = len(one.Lacks) > 0 })

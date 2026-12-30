@@ -94,7 +94,6 @@
   "lacks_database": "Falta um banco de dados",
   "lacks_files": "Faltam arquivos",
   "left_out": "Deixado de fora",
-  "run_failed": "O último backup de tudo falhou ali: {reason}",
   "nothing_saved": "O último backup de tudo não conseguiu salvar nada ali: {reason}",
   "cut_off_before": "O backup de tudo que começou em {time} foi interrompido antes de este site ser salvo.",
   "was_left_out": "O último backup de tudo o deixou de fora, muito provavelmente porque outra coisa estava mexendo nele.",

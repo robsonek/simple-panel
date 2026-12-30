@@ -304,10 +304,10 @@ func TestSiteSSH(t *testing.T) {
 	if status := keysStatus(t, a); len(status.Keys) != 2 || status.Problem != "" {
 		t.Errorf("status %+v", status)
 	}
-	// A request that waited in the queue while the panel was updated does not say what goes.
-	stored := map[string]any{"Site": a.Domain, "User": a.User, "Keys": siteKeys(t, public)}
-	if _, err := call[struct{}](t, api.OpSSHKeysApply, stored); err == nil || !strings.Contains(err.Error(), "The panel was updated since this was asked for") || len(keysStatus(t, a).Keys) != 2 {
-		t.Errorf("a stored request of the version before: %v", err)
+	// A request that does not say what goes could mean that all others do.
+	incomplete := map[string]any{"Site": a.Domain, "User": a.User, "Keys": siteKeys(t, public)}
+	if _, err := call[struct{}](t, api.OpSSHKeysApply, incomplete); err == nil || !strings.Contains(err.Error(), "it is missing which SSH keys are to go") || len(keysStatus(t, a).Keys) != 2 {
+		t.Errorf("a request without what goes: %v", err)
 	}
 	applyKeys(t, a, public)
 	ended := make(chan error, 1)

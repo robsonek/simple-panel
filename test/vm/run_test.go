@@ -328,8 +328,7 @@ func TestRunScriptBuildsPackagesForThoseWhoNeedThem(t *testing.T) {
 
 func TestRunScriptBuildsTheReleaseForThoseWhoNeedIt(t *testing.T) {
 	for pattern, want := range map[string]string{
-		"^TestUpgradeFrom.*$":              "0.1.3 0.2.0 0.3.0 0.9.0",
-		"TestUpgradeFrom020":               "0.2.0",
+		"FromTheNewestRelease$":            "0.9.0",
 		"TestUpgradeFromTheNewestRelease$": "0.9.0",
 		"TestPackageUpgrade":               "",
 		"TestSmokeIsCleanDebian13":         "",
@@ -361,8 +360,8 @@ func TestRunScriptTakesTheReleaseThatItIsTold(t *testing.T) {
 		t.Errorf("status %d, output:\n%s\n%s", status, out, calls)
 	}
 	// Before the first release there is nothing to upgrade from. The others run nevertheless.
-	out, status, calls = runScript(t, "2", "TestSmokeIsCleanDebian13 "+upgrade+" TestPackageInstall", false, "SP_VM_NEWEST=none")
-	if status != 0 || !strings.Contains(out, "LEFT OUT: "+upgrade) || strings.Contains(calls, "released") || strings.Count(calls, "-test.run=") != 2 {
+	out, status, calls = runScript(t, "2", "TestSmokeIsCleanDebian13 "+upgrade+" ^TestUpgradeUnderLoadFromTheNewestRelease$ TestPackageInstall", false, "SP_VM_NEWEST=none")
+	if status != 0 || strings.Count(out, "LEFT OUT: ") != 2 || strings.Contains(calls, "released") || strings.Count(calls, "-test.run=") != 2 {
 		t.Errorf("status %d, output:\n%s\n%s", status, out, calls)
 	}
 }

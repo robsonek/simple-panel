@@ -545,7 +545,7 @@ func TestTheFileWithTheRetention(t *testing.T) {
 	}
 	id := strings.Repeat("0a", 32)
 	for text, want := range map[string]answers{
-		"14\n":     both(keeping{Days: 14}), // of all versions up to 0.4
+		"14\n":     both(keeping{Days: 14}), // if there is nothing else to say
 		" 100000 ": both(keeping{Days: 100000}),
 		"local 14 days 8 weeks\nremote 14 days 8 weeks\n":               both(keeping{Days: 14, Weeks: 8}),
 		"local 7 days\nremote not said\n":                               {api.BackupLocal: said(keeping{Days: 7}), api.BackupRemote: {}},
@@ -582,11 +582,7 @@ func TestTheFileWithTheRetention(t *testing.T) {
 		}
 	}
 	if got := string(both(keeping{Days: 14}).format()); got != "14\n" {
-		t.Errorf("days alone are written as %q, which an earlier version cannot read", got)
-	}
-	// An earlier version takes only a number, and deletes nothing without one.
-	if _, err := strconv.Atoi(strings.TrimSpace(string(both(keeping{Days: 14, Weeks: 1}).format()))); err == nil {
-		t.Error("an earlier version would read the days and delete the weekly backups")
+		t.Errorf("days alone are written as %q", got)
 	}
 }
 
@@ -1880,17 +1876,6 @@ func TestAPlaceApartFromItsSites(t *testing.T) {
 	s.mustRemove(PanelDatabase)
 	s.mustDo(s.mark("a.test", markDelete))
 	run("every site", true, api.PlaceItself{LastSuccess: at(3), Error: "a.test: ", Whole: true}, api.PlaceItself{LastSuccess: at(2), Error: "b.test: ", Whole: true})
-
-	// What a version before has written does not tell the two apart. The next run does.
-	s.mustDo(s.changeBackupState(func(state *backupState) error {
-		place := state.place(api.BackupLocal)
-		place.Own, place.LastSuccess = nil, at(1)
-		return nil
-	}))
-	if own := s.backups(t, "").Places[0].Own; own != nil {
-		t.Errorf("%+v", own)
-	}
-	run("after an update", true, api.PlaceItself{LastSuccess: at(1), Error: "a.test: ", Whole: true}, api.PlaceItself{LastSuccess: at(2), Error: "a.test: ", Whole: true})
 }
 
 // If a server has one site alone, that one fails for its own reasons, unless there was no room.
@@ -2153,7 +2138,7 @@ func TestAnotherSiteOfTheSameNameHasNoFailures(t *testing.T) {
 	if got := of(); got == nil || got.Error != "no" || !got.LastSuccess.IsZero() || got.OfRun {
 		t.Errorf("%+v", got)
 	}
-	// A record of an earlier version has no UID, and is about the site that is there.
+	// One without a UID is about the site that is there.
 	s.mustDo(s.changeBackupState(func(state *backupState) error {
 		state.place(api.BackupLocal).Sites["b.test"] = siteBackupState{Error: "old"}
 		return nil
@@ -2459,19 +2444,6 @@ func TestManualBackups(t *testing.T) {
 	other := domain(t, "other.test")
 	_, err := s.runBackup(t.Context(), api.BackupRun{Site: &other}, quiet)
 	wantErr(t, err, rpc.CodeConflict)
-}
-
-// Until 0.6, the record had the times of the backups that somebody had started in the panel.
-func TestARecordOfBackupsWithTheirStartsIsRead(t *testing.T) {
-	s, _, _ := backupServer(t)
-	s.write(backupStatePath, `{"Places":{"local":{"LastRun":"2026-12-24T02:00:00Z"}},"Manual":["2026-12-24T10:00:00Z"]}`)
-	if err := s.changeBackupState(func(*backupState) error { return nil }); err != nil {
-		t.Fatal(err)
-	}
-	state, err := s.loadBackupState()
-	if err != nil || state.Places[api.BackupLocal] == nil || state.Places[api.BackupLocal].LastRun.IsZero() || strings.Contains(s.read(backupStatePath), "Manual") {
-		t.Errorf("%+v, %v: %s", state, err, s.read(backupStatePath))
-	}
 }
 
 // A server without sites has backups too, those of the panel.

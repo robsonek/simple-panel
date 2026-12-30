@@ -98,8 +98,6 @@ func (a *Agent) loadRecord(domain ident.Domain) (*certificateRecord, error) {
 	now := a.now()
 	if now.Before(r.Tried) {
 		r.Tried = time.Time{}
-	} else if r.Tried.IsZero() && r.Failures > 0 {
-		r.Tried = r.Checked // a record from before 0.7 does not say it like this
 	}
 	maps.DeleteFunc(r.Refused, func(_ string, refused refusedName) bool { return now.Before(refused.At) })
 	if now.Before(r.Checked) {
@@ -239,101 +237,6 @@ const certbotOwnLock = "/.certbot.lock"
 // curveOption is the line with which certbot remembers the curve of a certificate. It only
 // writes it if somebody has asked for one.
 const curveOption = "elliptic_curve"
-
-// strengthenKeys has certbot use certificateCurve from the next renewal on for certificates that
-// were ordered before the agent asked for it. Nothing is renewed for this. Where a curve is named
-// already, or the key is not an elliptic one, somebody wanted it that way.
-func (a *Agent) strengthenKeys(ctx context.Context, domains []ident.Domain) error {
-	var errs []error
-	for _, domain := range domains {
-		if data, err := a.withCurve(domain); err != nil || data == nil {
-			errs = append(errs, err)
-			continue
-		}
-		if err := a.strengthenKey(ctx, domain); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", domain, err))
-		}
-	}
-	return errors.Join(errs...)
-}
-
-func (a *Agent) strengthenKey(ctx context.Context, domain ident.Domain) error {
-	release, err := a.acquireWithin(ctx, certbotLock, time.Second)
-	if err != nil {
-		return nil // the next round does it
-	}
-	defer release()
-	// Its timer runs it without our lock, and would write the file as it was before.
-	unlock, err := a.lockCertbot()
-	if err != nil || unlock == nil {
-		return err // or the next round does it
-	}
-	defer unlock()
-	data, err := a.withCurve(domain)
-	if err != nil || data == nil {
-		return err
-	}
-	return a.writeFile(file{path: renewalConf(domain), data: data, mode: 0o644})
-}
-
-// lockCertbot keeps certbot from working until release is called, in the way of certbot itself. It
-// returns nil if certbot is at work.
-func (a *Agent) lockCertbot() (release func(), err error) {
-	path := a.at(letsencryptDir + certbotOwnLock)
-	f, err := lockOpenFile(path, 0o600)
-	if err != nil || f == nil {
-		return nil, err
-	}
-	// Whoever gives the lock back deletes the file before. So the one that was opened may be gone,
-	// and then its lock keeps nobody out.
-	mine, err := f.Stat()
-	if err == nil {
-		var there os.FileInfo
-		if there, err = os.Stat(path); err == nil && os.SameFile(mine, there) {
-			return func() {
-				_ = os.Remove(path) // an empty file that is left does no harm
-				f.Close()
-			}, nil
-		}
-	}
-	f.Close()
-	if errors.Is(err, fs.ErrNotExist) {
-		err = nil
-	}
-	return nil, err
-}
-
-// withCurve returns the configuration for the renewals of a certificate with certificateCurve in
-// it, or nil if it is to stay as it is.
-func (a *Agent) withCurve(domain ident.Domain) ([]byte, error) {
-	if own, err := a.ownLineage(domain); err != nil || !own {
-		return nil, err
-	}
-	conf, err := os.ReadFile(a.at(renewalConf(domain)))
-	if err != nil {
-		return nil, err
-	}
-	var out strings.Builder
-	added := false
-	for line := range strings.Lines(string(conf)) {
-		out.WriteString(line)
-		key, value, _ := strings.Cut(line, "=")
-		switch strings.TrimSpace(key) {
-		case curveOption:
-			return nil, nil
-		case "key_type":
-			if strings.TrimSpace(value) != "ecdsa" || !strings.HasSuffix(line, "\n") {
-				return nil, nil
-			}
-			out.WriteString(curveOption + " = " + certificateCurve + "\n")
-			added = true
-		}
-	}
-	if !added {
-		return nil, nil
-	}
-	return []byte(out.String()), nil
-}
 
 // keyOptions are the options of certbot for the key of a certificate. What somebody has chosen for
 // it with certbot stays when the panel orders it anew, for example with another name.

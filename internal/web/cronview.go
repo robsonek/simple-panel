@@ -234,7 +234,7 @@ type cronTab struct {
 	Rests    bool       // it is disabled on the server for certain, and nothing of it runs
 	None     bool       // neither the panel nor the server has a job
 	settled  bool       // no change of the jobs waits, so a difference is one
-	done     bool       // the last job about the site has succeeded, so an old answer without SiteEnabled is as the panel has it
+	done     bool       // the last job about the site has succeeded, so without the site on the server it is as the panel has it
 	enabled  bool       // the site is, in the panel
 	OffThere bool       // it is disabled on the server
 	differs  bool       // files of the jobs do, also if that is only a matter of time

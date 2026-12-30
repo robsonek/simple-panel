@@ -306,7 +306,7 @@ func (a *Agent) ensureSiteBin(user string, uid int) error {
 }
 
 func (a *Agent) removeSiteBin(user string) error {
-	for _, path := range []string{formerCommandPath(user), mailProgram(user), mailINI(user)} { // with their records
+	for _, path := range []string{mailProgram(user), mailINI(user)} { // with their records
 		if err := a.remove(path); err != nil {
 			return err
 		}
@@ -846,13 +846,6 @@ func (a *Agent) changingSite(ctx context.Context, domain ident.Domain) (api.Site
 	return a.createdSite(domain)
 }
 
-// beforeRemove refuses a request that waited in the queue of the panel while that was updated,
-// see api.CronApply.Remove. To do a part of it would say that something is gone which is not.
-func beforeRemove(tab, rest string) error {
-	return rpc.Conflict(fmt.Sprintf("The panel was updated since this was asked for. Nothing was changed; ask for it again. "+
-		"If this was to delete something, %s: the %s tab of the site has it below \"Only on the server\", where you can delete it.", rest, tab))
-}
-
 func validateCron(req api.CronApply) error {
 	if req.User != ident.DeriveSiteUser(req.Site) {
 		return rpc.Invalid(fmt.Sprintf("the user of %s must be %s", req.Site, ident.DeriveSiteUser(req.Site)))
@@ -879,7 +872,7 @@ func (a *Agent) applyCron(ctx context.Context, req api.CronApply, p rpc.Progress
 		return struct{}{}, err
 	}
 	if req.Remove == nil {
-		return struct{}{}, beforeRemove("Cron", "it still runs")
+		return struct{}{}, rpc.Invalid("it is missing which cron jobs are to go")
 	}
 	defer a.begin(req.Site)()
 	spec, uid, err := a.changingSite(ctx, req.Site)
@@ -906,11 +899,8 @@ func (a *Agent) applyCron(ctx context.Context, req api.CronApply, p rpc.Progress
 		p(fmt.Sprintf("Keeping %d more that the server has and the panel does not know; the Cron tab of the site shows them", n))
 	}
 	jobs := slices.SortedFunc(slices.Values(append(unknown, req.Jobs...)), func(a, b api.CronJob) int { return cmp.Compare(a.ID, b.ID) })
-	// The jobs of a site that was applied by an earlier version lack its php.
+	// A change of the site that was cut off, or has failed on its way, can have left the php of the version before.
 	err = a.ensureSitePHP(spec, uid)
-	if err == nil && len(jobs) > 0 {
-		err = a.joinSlice(ctx, spec, uid, p) // before the first job can start
-	}
 	if err == nil {
 		err = a.syncCron(ctx, overwriting(ctx, p), spec, uid, jobs) // somebody has just chosen them
 	}
@@ -925,65 +915,6 @@ func (a *Agent) applyCron(ctx context.Context, req api.CronApply, p rpc.Progress
 		return struct{}{}, rpc.Failed("cannot set up the cron jobs, apply them again", err)
 	}
 	return struct{}{}, nil
-}
-
-// joinSlice puts the PHP of a site that was applied by an earlier version into the
-// slice that its jobs share with it. Outside of it, PHP and the jobs would each have
-// all of the memory and processes that the site may have in total.
-func (a *Agent) joinSlice(ctx context.Context, spec api.SiteSpec, uid int, p rpc.Progress) error {
-	if !runsPHP(spec) {
-		return nil
-	}
-	user := spec.User.String()
-	unit := fpmUnit(user) + ".service"
-	present, err := os.ReadFile(a.at(servicePath(user)))
-	if err != nil {
-		return err
-	}
-	shown, err := a.showUnits(ctx, "Id,ControlGroup", []string{unit})
-	if err != nil {
-		return err
-	}
-	// The process stays where it was started, whatever its file says since.
-	group := shown[unit]["ControlGroup"] // empty if it does not run
-	inSlice := bytes.Contains(present, []byte("\nSlice="+sliceName(user)+"\n"))
-	if inSlice && (group == "" || strings.Contains(group, "/"+sliceName(user)+"/")) {
-		return nil
-	}
-	if kind, err := a.unfinished(spec.Domain.String()); err != nil || kind != "" {
-		return errors.Join(err, rpc.Conflict(errInterrupted.Error()))
-	}
-	byHand, err := a.handmade(servicePath(user))
-	if err != nil {
-		return err
-	}
-	if byHand && !inSlice {
-		return rpc.Conflict(fmt.Sprintf("somebody has changed %s, so PHP does not share the limits of the site with its cron jobs, and nothing was changed. Apply the site first, which writes that file again", servicePath(user)))
-	}
-	p("Restarting PHP, which shares the limits of the site with the jobs from now on")
-	// The site may have changed the mode of its log, and then PHP does not start.
-	if err := a.ensureSiteDirs(spec, uid); err != nil {
-		return err
-	}
-	_, service, _ := fpmFiles(spec, uid, ownMail{})
-	c, err := a.newChange(ctx, spec.Domain.String(), sliceFile(spec.Domain, user), service)
-	if err != nil {
-		return err
-	}
-	started := false
-	return c.commit(func() error {
-		if err := a.testPool(ctx, spec, uid); err != nil {
-			return err
-		}
-		started = true
-		return a.startFPM(ctx, user, fpmChanges{service: true})
-	}, func() error { return nil }, func(ctx context.Context, restore func() error) error {
-		err := restore()
-		if started {
-			err = errors.Join(err, a.undoFPM(ctx, user, uid, fpmChanges{service: true}))
-		}
-		return err
-	})
 }
 
 // runCron implements api.OpCronRun.

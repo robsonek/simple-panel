@@ -31,7 +31,7 @@ type FirewallApply struct {
 	Rules []FirewallRule
 
 	// Remove has rules that go, if they are there. It must be there even if it is empty: a
-	// request without it is from before the panel was updated.
+	// request without it is refused.
 	Remove []FirewallRule
 
 	// Kept has those of Rules that the server had when somebody asked for this, or that it refuses. Nobody has confirmed that

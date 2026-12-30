@@ -111,7 +111,7 @@ gpg --show-keys --with-fingerprint /usr/share/keyrings/simple-panel-archive-keyr
 
 ### Skąd pochodzi pakiet
 
-Nie musisz wierzyć na słowo, że pakiet powstał z publicznego kodu. Od wersji 0.3.0 każdy pakiet buduje także GitHub i poświadcza, z jakiego kodu. Opiekun projektu buduje to samo na innym komputerze i podpisuje wersję tylko wtedy, gdy oba pakiety są identyczne co do bajta.
+Nie musisz wierzyć na słowo, że pakiet powstał z publicznego kodu. Każdy pakiet buduje także GitHub i poświadcza, z jakiego kodu. Opiekun projektu buduje to samo na innym komputerze i podpisuje wersję tylko wtedy, gdy oba pakiety są identyczne co do bajta.
 
 Potrzebujesz programu git, [programu GitHuba](https://cli.github.com) w wersji 2.102.0 lub nowszej i konta na GitHubie, najlepiej na własnym komputerze. Wykonaj to: zamiast `VERSION` wpisz wersję ze swojego serwera, którą pokazuje tam `simple-panel version`, i podaj jego architekturę. Na stronie są trzy ostatnie wersje:
 

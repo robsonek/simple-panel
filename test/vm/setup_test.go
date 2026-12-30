@@ -158,7 +158,7 @@ func newBrowser(from string) *browser {
 	return b
 }
 
-// panelOfAnEarlierVersion reports whether the panel has a port of its own, as before version 0.7.
+// panelOfAnEarlierVersion reports whether the panel has a port of its own, as before version 0.7. To be deleted after 0.7.0.
 func panelOfAnEarlierVersion() bool {
 	conf, err := os.ReadFile("/etc/simple-panel/nginx/sites/panel.conf")
 	return err == nil && strings.Contains(string(conf), "listen 8443 ")
@@ -201,9 +201,10 @@ func (b *browser) try(method, path string, form url.Values, headers ...string) (
 	return answer{res.StatusCode, string(data), res.Header}, err
 }
 
-// send repeats a request once if nginx has closed its new connection without an answer. That has been seen once, and why is
-// not known, nor whether the panel had the request. So the log says it. A code counts only once, so with one, a request that
-// the panel had is refused the second time.
+// send repeats a request once if nginx has closed its new connection without an answer. That happens if simple-panel-refresh
+// restarts nginx, half a minute after an installation of packages that brings a newer library which nginx uses. Whether the
+// panel had the request is not known then, so the log says it. A code counts only once, so with one, a request that the panel
+// had is refused the second time.
 func (b *browser) send(t *testing.T, method, path string, form url.Values, headers ...string) answer {
 	t.Helper()
 	a, err := b.try(method, path, form, headers...)
@@ -238,6 +239,7 @@ func (b *browser) createAccount(t *testing.T, link, login string) auth.TOTP {
 
 func (b *browser) redeemAccountLink(t *testing.T, link, login, password string) (auth.TOTP, answer) {
 	t.Helper()
+	refreshed(t) // the setup installs packages, and nginx can restart half a minute later, which cuts off a request
 	page := b.get(t, link)
 	m := regexp.MustCompile(`id="secret">([A-Z2-7 ]+)<`).FindStringSubmatch(page.body)
 	if page.status != 200 || m == nil {

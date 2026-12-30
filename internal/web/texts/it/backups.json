@@ -83,7 +83,6 @@
   "lacks_database": "Manca un database",
   "lacks_files": "Mancano dei file",
   "left_out": "Saltato",
-  "run_failed": "Lì l’ultimo backup di tutto non è riuscito: {reason}",
   "nothing_saved": "Lì l’ultimo backup di tutto non ha potuto salvare nulla: {reason}",
   "cut_off_before": "Il backup di tutto iniziato il giorno {time} è stato interrotto prima di salvare questo sito.",
   "was_left_out": "L’ultimo backup di tutto lo ha saltato, molto probabilmente perché nel frattempo qualcos’altro ci stava lavorando.",

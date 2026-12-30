@@ -47,7 +47,7 @@ Only the site itself reaches its [Redis](redis.md), and whoever runs programs in
 
 ## What remains
 
-The network of a new site is closed. A site from before version 0.5, or one that somebody has opened, can connect to services on the server and in its private networks: [close the network](sites.md#closing-the-network) of each that does not need that. The application behind a reverse proxy is never restricted by that. Require authentication even when a service listens only on localhost. Give each site its own credentials and grant them access only to that site's data.
+The network of a new site is closed. A site that somebody has opened can connect to services on the server and in its private networks: [close the network](sites.md#closing-the-network) of each that does not need that. The application behind a reverse proxy is never restricted by that. Require authentication even when a service listens only on localhost. Give each site its own credentials and grant them access only to that site's data.
 
 A site whose [network is closed](sites.md#what-a-site-reaches) still reaches this:
 

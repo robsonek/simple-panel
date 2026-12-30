@@ -59,8 +59,6 @@ Co warto o tym wiedzieć:
 - **Panel to pokazuje:** program ma stan „Wstrzymany”, a na pulpicie i na zakładce Przegląd witryny jest ostrzeżenie. **Uruchom ponownie** na jego stronie kończy wstrzymanie i uruchamia program. To wymaga kodu, bo wdrożenie może jeszcze trwać.
 - **To, co włączasz w panelu, nie jest wstrzymane,** nawet jeśli było wstrzymane przed wyłączeniem.
 
-Jeśli któreś z tych poleceń mówi, że program został uruchomiony przed aktualizacją panelu, wykonaj raz `simple-panel site reload`. Dotyczy to programów, które działają nieprzerwanie od wersji panelu starszej niż 0.4.
-
 ## Kończenie pracy
 
 Ponowne uruchomienie nie przerywa od razu żadnego zadania z kolejki. Program dostaje polecenie, żeby się zakończyć, ale może dokończyć to, co robi, a potem uruchamia się ponownie z nowymi plikami. W tym czasie panel pokazuje „Kończy pracę” i do kiedy najpóźniej to potrwa. Nic na to nie czeka: wdrożenie kończy się od razu, a po kilku wdrożeniach z rzędu program uruchamia się raz, z najnowszym kodem.

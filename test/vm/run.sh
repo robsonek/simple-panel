@@ -14,16 +14,16 @@
 # JOBS  how many clones to run at once: 1 (default) or 2
 # PORT  where dev makes the panel available on localhost: 18080 by default
 # SP_VM_OUT  the directory for the logs, an absolute path: dist/vm by default
-# SP_VM_NEWEST  the release that TestUpgradeFromTheNewestRelease begins with, for example 0.5.0: that of
-#               "run.sh newest" by default. With "none" that test is left out, for a first release
+# SP_VM_NEWEST  the release that the tests of an upgrade begin with, for example 0.5.0: that of
+#               "run.sh newest" by default. With "none" they are left out, for a first release
 # SP_VM_RESULTS  a file that gets a line for each test: its name, ok or FAIL, and its seconds. With it, all
 #                tests run, also after a failure: the VM leaves its journal next to the log and is deleted. What
 #                belongs to a test that has passed is deleted as well
 #
 # The clone gets cmd/simple-panel as /usr/bin/simple-panel; tests run as root.
 # For tests of the package and of the setup, see needs_packages, it also gets two
-# versions of the .deb in /tmp; for tests of the upgrade from a release, see
-# needs_released and released_by, also the one of that; for tests of install.sh, see needs_repos, signed
+# versions of the .deb in /tmp; for tests of the upgrade from the newest release, see
+# needs_released, also the one of that; for tests of install.sh, see needs_repos, signed
 # package repositories, which takes Docker and gpg on this machine; for tests of
 # certificates, see needs_pebble, the ACME server Pebble, which is kept in
 # dist/pebble; for tests of backups, see needs_s3, the S3 server versitygw, which is
@@ -210,10 +210,10 @@ build_packages() {
 	done
 }
 
-# needs_released TESTS tells whether these tests begin with a version that was released.
+# needs_released TESTS tells whether these tests begin with the newest release.
 needs_released() {
 	case $1 in
-	*UpgradeFrom*) ;;
+	*FromTheNewestRelease*) ;;
 	*) return 1 ;;
 	esac
 }
@@ -225,21 +225,12 @@ newest_release() {
 	awk '!/-/ && !found++ {print substr($0, 2)}' <<<"$tags"
 }
 
-# released_by TESTS prints the versions that these tests begin with: 0.1.3 for TestUpgradeFrom013,
-# and for TestUpgradeFromTheNewestRelease that one.
-released_by() {
-	local newest=
-	case $1 in
-	*UpgradeFromTheNewestRelease*)
-		newest=${SP_VM_NEWEST:-}
-		[ -n "$newest" ] || newest=$(newest_release) || return
-		[ -n "$newest" ] || die "there is no tag of an earlier release here; get them with: git fetch --tags. If this is the first release, leave out the upgrade with SP_VM_NEWEST=none"
-		;;
-	esac
-	{
-		grep -oE 'UpgradeFrom[0-9]{3}' <<<"$1" | sed -E 's/.*(.)(.)(.)$/\1.\2.\3/' || true
-		[ -z "$newest" ] || echo "$newest"
-	} | sort -u
+# released prints the version that these tests begin with.
+released() {
+	local newest=${SP_VM_NEWEST:-}
+	[ -n "$newest" ] || newest=$(newest_release) || return
+	[ -n "$newest" ] || die "there is no tag of an earlier release here; get them with: git fetch --tags. If this is the first release, leave out the upgrade with SP_VM_NEWEST=none"
+	echo "$newest"
 }
 
 # build_released DIR VERSION puts the package of that version into DIR. It is made from its tag, in a
@@ -619,7 +610,7 @@ run_tests() {
 		local test kept=
 		for test; do
 			case $test in
-			TestUpgradeFromTheNewestRelease) echo "LEFT OUT: $test, because there is no earlier release" ;;
+			*FromTheNewestRelease | *'FromTheNewestRelease$') echo "LEFT OUT: $test, because there is no earlier release" ;;
 			*) kept="$kept $test" ;;
 			esac
 		done
@@ -630,7 +621,7 @@ run_tests() {
 
 	ensure_vm "$source"
 
-	local id build tests version versions
+	local id build tests version
 	id=$(date +%H%M%S)-$$
 	build=${SP_VM_OUT:-$root/dist/vm}/$id
 	mkdir -p "$build"
@@ -638,10 +629,8 @@ run_tests() {
 	tests=$(selected "$@")
 	! needs_packages "$tests" || build_packages "$build"
 	if needs_released "$tests"; then
-		versions=$(released_by "$tests")
-		for version in $versions; do
-			build_released "$build" "$version"
-		done
+		version=$(released)
+		build_released "$build" "$version"
 	fi
 	! needs_repos "$tests" || build_repos "$build"
 	! needs_pebble "$tests" || get_pebble "$build"

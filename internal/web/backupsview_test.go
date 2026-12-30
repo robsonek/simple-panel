@@ -153,7 +153,7 @@ func calmBackups(t *testing.T) *serverPanel {
 	for i := range p.backups.Places {
 		at := &p.backups.Places[i]
 		at.Address, at.Checked, at.Keep = "/somewhere", p.time.Add(-50*time.Hour), api.BackupKeep{Days: 14}
-		at.Own = &api.PlaceItself{LastSuccess: at.LastSuccess.Add(100 * time.Nanosecond)} // as versions before 0.6 have recorded it
+		at.Own = &api.PlaceItself{LastSuccess: at.LastSuccess.Add(100 * time.Nanosecond)} // the two need not be the same to the nanosecond
 		at.Sites = []api.BackupSite{{Domain: domain("a.example"), LastSuccess: at.LastSuccess, LastSaved: at.LastSuccess, OfRun: true}}
 	}
 	return p
@@ -809,8 +809,7 @@ func TestASiteIsNotSavedBecauseSomethingIsMissing(t *testing.T) {
 		"CutOffUnknown":              {func(at *api.BackupPlace) { at.CutOffUnknown = true }, "Remote Not known Whether the last backup of everything was cut off is not known."},
 		"cut off, at a time to come": {func(at *api.BackupPlace) { at.CutOff = timeOfTests.Add(time.Hour) }, "Remote Time not certain The backup of everything that began at 23 Dec 2026, 11:01 UTC was cut off, for example because the server was restarted. Its last backup there is from 23 Dec 2026, 02:01 UTC . How long"},
 		"created later":              {func(at *api.BackupPlace) { at.Site, at.CutOff = nil, timeOfTests.Add(-time.Hour) }, "Remote No backup yet The backup of everything that began at 23 Dec 2026, 09:01 UTC was cut off, for example"},
-		"before 0.5":                 {func(at *api.BackupPlace) { at.Error = "no route" }, "Remote Not known The last backup of everything did not succeed there: no route. Its last backup"},
-		"closed, before 0.5":         {func(at *api.BackupPlace) { at.Error, at.Site.Error = "a.example: a table", "a table" }, "Remote Failed a table. Its last backup"},
+		"closed":                     {func(at *api.BackupPlace) { at.Error, at.Site.Error = "a.example: a table", "a table" }, "Remote Failed a table. Its last backup"},
 		"cut off":                    {func(at *api.BackupPlace) { at.CutOff = timeOfTests.Add(-time.Hour) }, "Remote Cut off The backup of everything that began at 23 Dec 2026, 09:01 UTC was cut off before this site was saved. Its last"},
 		"a check":                    {func(at *api.BackupPlace) { at.CheckError = "x" }, "Remote Maybe damaged"},
 	}

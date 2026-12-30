@@ -493,9 +493,6 @@ func (a *Agent) finishSite(ctx context.Context, spec api.SiteSpec, before *api.S
 	if err := a.followCron(ctx, spec, uid); err != nil {
 		return rpc.Failed("cannot set up the cron jobs of the site, apply it again", err)
 	}
-	if err := a.dropFormerCommand(ctx, spec.User.String()); err != nil {
-		return rpc.Failed("cannot delete a command of an earlier version of the panel, apply the site again", err)
-	}
 	// After the php of the site, which they start with.
 	if err := a.followPrograms(ctx, spec, uid); err != nil {
 		return rpc.Failed("cannot set up the programs of the site, apply it again", err)
@@ -545,8 +542,8 @@ func (a *Agent) ensureSiteDirs(spec api.SiteSpec, uid int) error {
 	if err := a.ensureDir(filepath.Dir(certificatePath(spec.Domain)), 0o700, 0, 0); err != nil {
 		return err
 	}
-	// The setup of an earlier version did not make this one. The agent does when it
-	// starts, but a site must not depend on whether that has worked.
+	// The setup makes this one, and so does the agent when it starts, but a site must not depend on whether that
+	// has worked.
 	if spec.Access.BasicAuth != nil {
 		if err := a.ensureDir(passwordDir, 0o711, 0, 0); err != nil {
 			return err
@@ -1024,7 +1021,11 @@ func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
 	if err != nil {
 		return nil, err
 	}
-	files, err := siteFiles(spec, 0, 0, a.chooseCertificate(spec), programs, ownMail{}) // only the names matter
+	use, ok := a.usedCertificate(spec)
+	if !ok {
+		use = a.chooseCertificate(spec)
+	}
+	files, err := siteFiles(spec, 0, 0, use, programs, a.ownMailOf(spec)) // whose they are makes no difference
 	if err != nil {
 		return nil, err
 	}
@@ -1049,18 +1050,18 @@ func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
 		return nil, err
 	}
 	for _, f := range slices.Concat(files, redisFilesOf(spec, 0, instances), units, []file{table}, programFilesOf(spec, programs), statusFiles(spec)) {
-		edit, err := a.edited(f.path)
+		there, err := a.exists(f.path)
 		if err != nil {
 			return nil, err
 		}
-		if edit != "" && !slices.Contains(changed, f.path) {
+		if !there || !fromTemplate(f.path) || slices.Contains(changed, f.path) {
+			continue
+		}
+		if same, err := a.untouched(f); err != nil {
+			return nil, err
+		} else if !same {
 			changed = append(changed, f.path)
 		}
-	}
-	if _, byHand, err := a.formerCommand(spec.User.String()); err != nil {
-		return nil, err
-	} else if byHand {
-		changed = append(changed, formerCommandPath(spec.User.String()))
 	}
 	return changed, nil
 }
@@ -1153,11 +1154,6 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) (drift, ofServer [
 	programs, _, err := a.loadPrograms(user)
 	if err != nil {
 		return nil, nil, err
-	}
-	if there, err := a.exists(formerCommandPath(user)); err != nil {
-		return nil, nil, err
-	} else if there {
-		drift = append(drift, formerCommandPath(user)+" is still there from an earlier version of the panel. The command is \"simple-panel site reload\" now")
 	}
 	files, err := siteFiles(spec, uid, groups[webUser], use, programs, a.ownMailOf(spec))
 	if err != nil {

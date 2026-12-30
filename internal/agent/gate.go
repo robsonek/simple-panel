@@ -58,9 +58,9 @@ func (a *Agent) setGate(ctx context.Context, req api.PanelGate, p rpc.Progress) 
 	was := setup
 	setup.NoGate, setup.Ungated = req.Off, req.Except
 	host := panelVhostFile(setup)
-	if byHand, err := a.handmade(PanelVhost); err != nil {
+	if same, err := a.untouched(panelVhostFile(was)); err != nil {
 		return err
-	} else if byHand { // whatever it asks for, it need not be this password
+	} else if !same { // whatever it asks for, it need not be this password
 		return rpc.Conflict("somebody has changed " + PanelVhost + ", so the password in front of the panel was not changed. The page Server can write the file again")
 	}
 	record, err := a.setupRecord(map[string]any{"NoGate": setup.NoGate, "Ungated": setup.Ungated})

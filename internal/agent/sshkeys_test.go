@@ -476,6 +476,7 @@ func TestSSHKeysRefusals(t *testing.T) {
 		"the same key twice":   {api.SSHKeysApply{Site: spec.Domain, User: spec.User, Keys: []api.SSHKey{ola, siteKey(t, "x", keyOfOla+" x")}}, rpc.CodeInvalid},
 		"a name with a line":   {api.SSHKeysApply{Site: spec.Domain, User: spec.User, Keys: []api.SSHKey{{Name: "a\n" + keyOfJan, Key: ola.Key}}}, rpc.CodeInvalid},
 	} {
+		tt.req.Remove = []string{} // or it would be refused for that
 		s.reset()
 		before := s.snapshot()
 		_, err := s.applySSHKeys(t.Context(), tt.req, func(string) {})
