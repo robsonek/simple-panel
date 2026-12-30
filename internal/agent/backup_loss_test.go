@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -231,7 +230,7 @@ func TestNothingExpiresWithAClockThatIsWrong(t *testing.T) {
 	if made, _ := night(clock.AddDate(1, 0, 0)); made != 1 {
 		t.Errorf("a year ahead for one run: %d more", made)
 	}
-	if made, place := night(clock.Add(24 * time.Hour)); made != 1 || !strings.Contains(place.ExpiryError, "in the future") || !strings.Contains(place.ExpiryError, "backup retention --days N, where") {
+	if made, place := night(clock.Add(24 * time.Hour)); made != 1 || !strings.Contains(place.ExpiryError, "in the future") || !strings.Contains(place.ExpiryError, "backup retention --days 14") {
 		t.Errorf("after that: %d more, %+v", made, place)
 	}
 	if n := count(repo, "a.test"); n != before+3 {
@@ -259,14 +258,14 @@ func TestFewerDaysWithAClockThatIsNotCertain(t *testing.T) {
 		r.repos[address].snapshots = daily(s, "a.test", 13, 0)
 	}
 	s.synchronized = "no"
-	places, err := s.PlanRetention(t.Context(), forDays(5))
+	plan, err := s.PlanRetention(t.Context(), forDays(5))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if text := places[0].Going(); !strings.Contains(text, "backups on this server") || !strings.Contains(text, "at once") || !strings.HasSuffix(text, "It is not certain that the clock of this server is right, and they are deleted nevertheless") {
+	if text := plan.Places[0].going(); !strings.Contains(text, "backups on this server") || !strings.HasSuffix(text, "at once, although it is not certain that the clock of this server is right.") {
 		t.Errorf("before, about this server: %s", text)
 	}
-	if text := places[1].Going(); !strings.Contains(text, "with the next backup of everything that succeeds once the clock of this server is synchronized") || strings.Contains(text, "nevertheless") {
+	if text := plan.Places[1].going(); !strings.Contains(text, "with the next backup of everything that succeeds once the clock of this server is synchronized") || strings.Contains(text, "although") {
 		t.Errorf("before, about the remote place: %s", text)
 	}
 	var said []string
@@ -296,7 +295,7 @@ func TestFewerDaysWithAClockThatIsNotCertain(t *testing.T) {
 			t.Errorf("that is not true: %s", line)
 		}
 	}
-	if n := count(r.repos[localAddress], "a.test"); n != places[0].Count-places[0].Gone {
+	if n := count(r.repos[localAddress], "a.test"); n != plan.Places[0].Count-plan.Places[0].Gone {
 		t.Errorf("%d are left on this server", n)
 	}
 	s.setClock(r, s.now().AddDate(0, 0, 1))
@@ -499,15 +498,17 @@ func TestANearlyFullDiskStopsOnlyWhatNeedsIt(t *testing.T) {
 	}
 }
 
-// Shortening the time by hand never takes the last backup of a site, also of a deleted one.
+// Shortening the time by hand never takes the last backup of a site that is on the server or was lost, and all of one that was
+// deleted longer ago than that.
 func TestRetentionKeepsTheLastBackupOfEverySite(t *testing.T) {
 	s, r, _ := backupServer(t)
-	r.repos[localAddress].snapshots = append(daily(s, "gone.test", 40, 31), madeAt("gone.test", api.BackupBeforeDeletion, s.now().AddDate(0, 0, -30)))
-	if err := s.SetRetention(t.Context(), forDays(7), quiet); err != nil {
+	repo := r.repos[localAddress]
+	repo.snapshots = slices.Concat(daily(s, "a.test", 40, 35), daily(s, "lost.test", 40, 35), daily(s, "gone.test", 40, 31), []fakeSnapshot{madeAt("gone.test", api.BackupBeforeDeletion, s.now().AddDate(0, 0, -30))})
+	if err := s.SetRetention(t.Context(), forDays(3), quiet); err != nil {
 		t.Fatal(err)
 	}
-	if got := hosts(r.repos[localAddress]); !slices.Equal(got, []string{"gone.test"}) {
-		t.Errorf("left: %q", got)
+	if a, lost, gone := count(repo, "a.test"), count(repo, "lost.test"), count(repo, "gone.test"); a == 0 || lost == 0 || gone != 0 {
+		t.Errorf("%d of the site, %d of the lost one and %d of the deleted one are left", a, lost, gone)
 	}
 }
 
@@ -719,7 +720,7 @@ func TestTheBackupsOfAnotherServerWaitForTheNumberOfDays(t *testing.T) {
 	panel.tags = []string{serverTag + "another"}
 	r.repos[remote] = &fakeRepo{password: "old key", snapshots: append(daily(s, "shop.test", 60, 1), panel)}
 	result, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config(), RecoveryKey: "old key"}, quiet)
-	if err != nil || !strings.Contains(result.Elsewhere, "Nothing is deleted until you say so") {
+	if err != nil || !strings.Contains(result.Elsewhere, "Nothing is deleted there until you say") {
 		t.Fatalf("%+v, %v", result, err)
 	}
 	for range 2 {
@@ -791,7 +792,6 @@ func TestAPlaceThatWasHalfConnectedWaits(t *testing.T) {
 	r.repos[remote] = &fakeRepo{password: "old key", snapshots: daily(s, "shop.test", 60, 1)}
 	config := s3Config()
 	config.S3.Prefix = "server2"
-	settings := s.read(remotePath)
 	if err := os.Remove(s.at(remotePath)); err != nil {
 		t.Fatal(err)
 	}
@@ -805,13 +805,6 @@ func TestAPlaceThatWasHalfConnectedWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Now they are there, and what comes after them was never recorded.
-	var before RemoteConfig
-	if err := json.Unmarshal([]byte(settings), &before); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := s.read(retentionPath), "local 7 days\nremote 7 days for "+before.Repository+"\n"; got != want {
-		t.Errorf("the file has %q, want %q", got, want)
-	}
 	config.Repository = r.repos[remote].identity()
 	if err := s.writeJSON(remotePath, config); err != nil {
 		t.Fatal(err)
@@ -878,7 +871,7 @@ func TestAnAnswerBelongsToItsRepository(t *testing.T) {
 	}
 	waits := func(when string, s *server, want bool, text string) {
 		t.Helper()
-		if got := s.backups(t, "").Places[1].AsksRetention; got != want || strings.Contains(text, "Nothing is deleted until you say so") != want {
+		if got := s.backups(t, "").Places[1].AsksRetention; got != want || strings.Contains(text, "Nothing is deleted there until you say") != want {
 			t.Errorf("%s: it waits: %v, and the setup says %q", when, got, text)
 		}
 	}
@@ -887,25 +880,14 @@ func TestAnAnswerBelongsToItsRepository(t *testing.T) {
 	s, connect, _ := start(13)
 	waits("the own one once more", s, false, connect("server1"))
 
-	// An answer for this server alone, and then back.
+	// What is said about the lost one is no answer about the own one, which was not there then.
 	s, connect, nights := start(150)
-	set(s, RetentionChange{Days: times(200), Months: times(12)})
+	set(s, RetentionChange{Days: times(200)})
 	waits("the lost one", s, true, connect("server2"))
-	set(s, RetentionChange{Days: times(7), Only: api.BackupLocal})
 	nights("the lost one", 144, 60)
-	waits("back", s, false, connect("server1"))
+	set(s, forDays(9))
+	waits("back", s, true, connect("server1"))
 	nights("back", 144, 60)
-	if keep := s.backups(t, "").Places; keep[1].Keep != (keeping{Days: 200, Months: 12}) || keep[0].Keep != (keeping{Days: 7, Months: 12}) {
-		t.Errorf("kept %+v and %+v", keep[0].Keep, keep[1].Keep)
-	}
-
-	// An answer for the place of the lost one, and then back.
-	s, connect, nights = start(150)
-	set(s, RetentionChange{Days: times(200), Months: times(12)})
-	connect("server2")
-	set(s, RetentionChange{Days: times(9), Only: api.BackupRemote})
-	waits("back after an answer about the other one", s, true, connect("server1"))
-	nights("back after an answer about the other one", 144, 60)
 	waits("the same place once more", s, true, connect("server1"))
 
 	// The place is given up, something is said while there is none, and it comes back.
@@ -918,53 +900,14 @@ func TestAnAnswerBelongsToItsRepository(t *testing.T) {
 	waits("connected again", s, true, connect("server2"))
 	nights("connected again", 144, 60)
 
-	// The own one is given up and comes back, with nothing in between.
+	// The own one is given up and comes back.
 	s, connect, nights = start(150)
-	set(s, forDays(200))
+	set(s, forDays(7))
 	if err := s.ForgetRemote(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	waits("the own one given up", s, false, connect("server1"))
+	waits("the own one given up", s, true, connect("server1"))
 	nights("the own one given up", 144, 60)
-}
-
-// The file with the state is damaged, so it is not known which repository is in the place, and the answer in the
-// file is about a certain one. Whoever says the days alone must not lose the months by that.
-func TestAnAnswerWhoseRepositoryIsNotKnown(t *testing.T) {
-	const months = "local 14 days 12 months for %s\nremote not said\n"
-	start := func() (*server, string) {
-		t.Helper()
-		s, r, _ := backupServer(t)
-		s.backUp(t)
-		text := fmt.Sprintf(months, r.repos[localAddress].identity())
-		s.write(retentionPath, text)
-		s.write(backupStatePath, "{damaged")
-		return s, text
-	}
-	s, text := start()
-	if err := s.SetRetention(t.Context(), forDays(14), quiet); err == nil || !strings.Contains(err.Error(), "sudo simple-panel setup") || s.read(retentionPath) != text {
-		t.Errorf("error %v, the file has %q", err, s.read(retentionPath))
-	}
-	// The command that the message names is enough.
-	made, err := s.SetUpBackups(t.Context(), quiet)
-	if err != nil || !strings.Contains(made.Kept, "14 days, and the newest one of each of the last 12 months that have one") || s.read(retentionPath) != text {
-		t.Errorf("%+v, %v, %q", made, err, s.read(retentionPath))
-	}
-	if err := s.SetRetention(t.Context(), forDays(20), quiet); err != nil {
-		t.Fatal(err)
-	}
-	if got := s.read(retentionPath); got != "local 20 days 12 months\nremote 20 days\n" {
-		t.Errorf("the file has %q", got)
-	}
-	// Everything at once would lose nothing in silence, but nobody could say what goes.
-	s, text = start()
-	everything := RetentionChange{Days: times(14), Weeks: times(0), Months: times(3)}
-	_, planned := s.PlanRetention(t.Context(), everything)
-	for what, err := range map[string]error{"the question": planned, "the change": s.SetRetention(t.Context(), everything, quiet)} {
-		if err == nil || !strings.Contains(err.Error(), "sudo simple-panel setup") || s.read(retentionPath) != text {
-			t.Errorf("%s: %v, %q", what, err, s.read(retentionPath))
-		}
-	}
 }
 
 // What the pages say about a place that waits is what is so now, and not what the last run has said.
@@ -1001,10 +944,6 @@ func TestThePagesKnowWhetherAPlaceWaits(t *testing.T) {
 	if err := s.SetRetention(t.Context(), forDays(14), quiet); err != nil {
 		t.Fatal(err)
 	}
-	state, err := s.loadBackupState()
-	if err != nil || !waitsForRetention(state.place(api.BackupRemote).ExpiryError) {
-		t.Fatalf("%v: the last run has said %q", err, state.place(api.BackupRemote).ExpiryError)
-	}
 	shows("after the answer", false, false, "")
 }
 
@@ -1030,7 +969,7 @@ func TestBackupsThatWereThereBefore(t *testing.T) {
 	// Its panel was never saved.
 	s, r, _ := backupServer(t)
 	r.repos[remote] = &fakeRepo{password: "old key", snapshots: daily(s, "shop.test", 60, 1)}
-	if text := connect(s, s3Config()); !strings.Contains(text, "Nothing is deleted until you say so") {
+	if text := connect(s, s3Config()); !strings.Contains(text, "Nothing is deleted there until you say") {
 		t.Errorf("setup says %q", text)
 	}
 	if of := s.backups(t, "").Places[1]; !of.AsksRetention || of.ExpiryError == "" {
@@ -1053,10 +992,10 @@ func TestBackupsThatWereThereBefore(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.repos[remote] = &fakeRepo{password: "old key", snapshots: daily(s, "shop.test", 60, 1)}
-	// That is about its own backups. It is no answer for these, and neither is one for this server alone.
+	// That is about its own backups, and no answer for these.
 	waits := func(when, text string) {
 		t.Helper()
-		if !strings.Contains(text, "Nothing is deleted until you say so") {
+		if !strings.Contains(text, "Nothing is deleted there until you say") {
 			t.Errorf("%s: the setup says %q", when, text)
 		}
 		nights(s, r)
@@ -1068,30 +1007,21 @@ func TestBackupsThatWereThereBefore(t *testing.T) {
 		}
 	}
 	waits("with a number", connect(s, s3Config()))
-	if err := s.SetRetention(t.Context(), RetentionChange{Days: times(5), Only: api.BackupLocal}, quiet); err != nil {
-		t.Fatal(err)
-	}
-	waits("with a number for this server alone", connect(s, s3Config()))
+	waits("connected once more", connect(s, s3Config()))
 	// The server has lost power after the settings were changed and before the rest was recorded.
 	if err := s.changeBackupState(func(state *backupState) error { delete(state.Places, api.BackupRemote); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	waits("after a power cut", noRetention)
-	if err := s.SetRetention(t.Context(), RetentionChange{Weeks: times(8)}, quiet); err == nil {
-		t.Error("weeks alone were taken for an answer")
-	}
-	if err := s.SetRetention(t.Context(), RetentionChange{Days: times(9), Only: api.BackupRemote}, quiet); err != nil {
+	if err := s.SetRetention(t.Context(), forDays(9), quiet); err != nil {
 		t.Fatal(err)
 	}
-	if text := connect(s, s3Config()); !strings.Contains(text, "keeps backups for 9 days, which counts for them as well") {
+	if text := connect(s, s3Config()); text != "" {
 		t.Errorf("with an answer: %q", text)
 	}
 	nights(s, r)
 	if n := count(r.repos[remote], "shop.test"); n > 10 {
 		t.Errorf("with an answer: %d of 60 are left", n)
-	}
-	if keep := s.backups(t, "").Places[0].Keep.Days; keep != 5 {
-		t.Errorf("this server keeps %d days, want 5", keep)
 	}
 
 	// The directory of an old disk, with the same machine ID and the old key.
@@ -1100,7 +1030,7 @@ func TestBackupsThatWereThereBefore(t *testing.T) {
 	old := r.repos[localAddress]
 	r.repos[localAddress] = &fakeRepo{password: old.password, snapshots: append(daily(s, "shop.test", 60, 1), old.snapshots...)}
 	made, err := s.SetUpBackups(t.Context(), quiet)
-	if err != nil || !strings.Contains(made.Elsewhere, "Nothing is deleted") || made.Kept != "until you say for how long" {
+	if err != nil || !strings.Contains(made.Elsewhere, "Nothing is deleted") || made.Kept != "until you say how many are to be kept" {
 		t.Fatalf("%+v, %v", made, err)
 	}
 	nights(s, r)

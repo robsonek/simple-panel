@@ -10,7 +10,7 @@
     "links": "#a-lost-device #a-lost-key #a-passkey-that-you-do-not-know #a-password-in-front-of-the-panel #addresses-that-are-not-asked-for-it #another-domain-or-e-mail-address #letting-only-some-addresses-in #passkeys #what-php-reports #where-the-panel-answers backups.md deployment.md#why-the-reload-comes-last notifications.md own-settings.md programs.md recovery.md#after-a-recovery security.md#what-remains status.md"
   },
   "backups.md": {
-    "english": "39574f702a9f53bef5f4d0b847c0d990c9d986ef",
+    "english": "1543dd1cfaa7103a84c4c8d313e7bf3afd91a567",
     "anchors": "backups what-is-in-a-backup what-is-not-in-a-backup where-backups-are-and-for-how-long what-the-page-backups-says when-a-backup-fails keeping-backups-for-longer when-all-backups-of-a-site-go a-remote-place-on-s3 a-remote-place-over-sftp changing-or-giving-up-the-remote-place if-somebody-takes-the-server-over a-copy-of-the-server restoring-a-site a-site-that-was-deleted removing-backups-by-hand when-something-goes-wrong the-disk-is-full",
     "links": "#removing-backups-by-hand #the-disk-is-full #when-a-backup-fails notifications.md programs.md programs.md#pausing-a-program-from-the-site recovery.md recovery.md#reading-a-backup-without-the-panel redis.md#backups-and-restores server.md#the-rules-for-the-network sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
@@ -80,7 +80,7 @@
     "links": "#if-the-panel-and-the-server-differ #pausing-a-program-from-the-site backups.md backups.md#restoring-a-site cron.md deployment.md#a-deployment-that-has-to-stop-the-queue deployment.md#why-the-reload-comes-last laravel.md#if-a-cron-job-does-the-queue-so-far laravel.md#jobs-that-take-long redis.md ssh.md"
   },
   "recovery.md": {
-    "english": "b0c3fdb289b5234109dbe0a7e36cf3201845f40b",
+    "english": "6c152a746d0d182d2c6f8ae9dfc3eb8d66ebcdfa",
     "anchors": "recovery only-the-remote-storage only-the-old-disk one-site-is-broken after-a-recovery good-to-know reading-a-backup-without-the-panel what-has-been-tried",
     "links": "#after-a-recovery #one-site-is-broken #only-the-old-disk #only-the-remote-storage #reading-a-backup-without-the-panel access.md#a-password-in-front-of-the-panel backups.md#a-site-that-was-deleted backups.md#where-backups-are-and-for-how-long notifications.md#setting-them-up redis.md#backups-and-restores"
   },

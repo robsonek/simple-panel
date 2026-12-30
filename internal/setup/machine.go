@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/agent"
@@ -63,6 +64,17 @@ func (s *Setup) swap(ctx context.Context) error {
 		return err
 	}
 	on := state.active == "active"
+	if !on && state.file == "enabled" { // somebody has turned it off until the next start of the server
+		if s.onlyForRoot(swapFile) { // whoever else could read it would read what programs had in their memory
+			_, err := s.command(ctx, systemctl, "start", swapUnit)
+			on = err == nil
+		}
+		if !on { // or the unit would look for a file that is gone below
+			if _, err := s.command(ctx, systemctl, "disable", swapUnit); err != nil {
+				return err
+			}
+		}
+	}
 	if !on {
 		present, err := os.ReadFile(s.at("/proc/swaps"))
 		if err != nil || strings.Count(strings.TrimSpace(string(present)), "\n") > 0 { // the first line is a title
@@ -102,4 +114,14 @@ func (s *Setup) swap(ctx context.Context) error {
 		return errors.Join(err, undo) // the kernel may use it
 	}
 	return errors.Join(err, os.RemoveAll(s.at(swapFile)))
+}
+
+// onlyForRoot reports whether a path is a file that belongs to root and that nobody else can open.
+func (s *Setup) onlyForRoot(path string) bool {
+	info, err := os.Lstat(s.at(path))
+	if err != nil {
+		return false
+	}
+	owner, ok := info.Sys().(*syscall.Stat_t)
+	return ok && info.Mode() == 0o600 && int(owner.Uid) == os.Geteuid()
 }

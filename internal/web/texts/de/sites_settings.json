@@ -77,7 +77,6 @@
   "no_last_backup": "Auf diesem Server gibt es noch keine Backups, und ohne ein letztes löscht das Panel keine Website. Um Backups einzurichten, führen Sie auf dem Server diesen Befehl aus: `sudo simple-panel setup`",
   "last_backup": "Zuerst wird ein letztes Backup gemacht. Falls das fehlschlägt, wird nichts gelöscht. Was die Website nach dem Beginn dieses Backups noch schreibt, bis sie gestoppt wird, ist möglicherweise nicht darin.",
   "last_kept_not_known": "Wie lange dieses Backup aufbewahrt wird, ist im Moment nicht bekannt.",
-  "last_kept_unsaid": "Wie lange das Backup aufbewahrt wird, ist nicht bekannt.",
   "last_kept": {"one": "Das Backup wird {n} Tag lang aufbewahrt.", "other": "Das Backup wird {n} Tage lang aufbewahrt."},
   "last_kept_at_least": {"one": "Das Backup wird mindestens {n} Tag lang aufbewahrt.", "other": "Das Backup wird mindestens {n} Tage lang aufbewahrt."},
   "earlier_go": "Wenn diese Zeit vorbei ist, wird dieses Backup zusammen mit allen früheren Backups von {site} gelöscht, auch mit denen eines verlorenen Servers.",

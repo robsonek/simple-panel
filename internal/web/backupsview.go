@@ -25,23 +25,22 @@ const (
 
 // backupsView is the data of the page about all backups.
 type backupsView struct {
-	NotKnown   texts.Text   // why nothing is, or nil
-	Unsure     int          // the places of which something is not known, so nobody can say that they are in order
-	WhyUnsure  []texts.Text // each reason once
-	List       api.BackupList
-	Bars       []backupBar
-	Places     []backupPlace
-	NoRemote   bool
-	NoNext     statusLabel // see timetable
-	Next       texts.Text
-	Troubled   []troubledSite // what is worst first
-	MoreSites  []troubledSite // the ones after the first
-	Deleted    []deletedSite
-	More       []deletedSite // the ones after the first
-	Kept       []keptIn
-	KeepNumber string // the days of all places, for the command that changes them, or N
-	Intervals  []option
-	Error      texts.Text // about the interval
+	NotKnown  texts.Text   // why nothing is, or nil
+	Unsure    int          // the places of which something is not known, so nobody can say that they are in order
+	WhyUnsure []texts.Text // each reason once
+	List      api.BackupList
+	Bars      []backupBar
+	Places    []backupPlace
+	NoRemote  bool
+	NoNext    statusLabel // see timetable
+	Next      texts.Text
+	Troubled  []troubledSite // what is worst first
+	MoreSites []troubledSite // the ones after the first
+	Deleted   []deletedSite
+	More      []deletedSite // the ones after the first
+	Kept      []keptIn
+	Intervals []option
+	Error     texts.Text // about the interval
 }
 
 // backupBar is something dangerous, on top of the page.
@@ -64,7 +63,7 @@ type backupPlace struct {
 
 // keptIn says how long backups are kept.
 type keptIn struct {
-	Place texts.Text // nil if it is the same in all of them
+	Place texts.Text // nil for all that have no line of their own
 	For   texts.Text
 	Asks  bool // nobody has said it yet
 	All   bool // nothing is ever deleted
@@ -139,7 +138,7 @@ func (h *health) describeBackups(view *backupsView, now time.Time) {
 	}
 	first = min(len(view.Deleted), firstDeleted)
 	view.Deleted, view.More = view.Deleted[:first], view.Deleted[first:]
-	view.Kept, view.KeepNumber = keptWhere(list.Places)
+	view.Kept = keptWhere(list)
 }
 
 // backupBars returns what is dangerous. The dashboard has the same about the places, but not what helps.
@@ -218,35 +217,26 @@ func (h *health) troubledSites(now time.Time) (rows []troubledSite) {
 	return rows
 }
 
-// keptWhere says for how long backups are kept, once if that is the same everywhere, and which number of days the command
-// that changes it can begin with.
-func keptWhere(places []api.BackupPlace) (kept []keptIn, number string) {
-	number = "N"
-	same := !slices.ContainsFunc(places, func(p api.BackupPlace) bool {
-		return p.AsksRetention || p.KeepsAll || p.Keep != places[0].Keep
-	})
-	if len(places) > 0 && !slices.ContainsFunc(places, func(p api.BackupPlace) bool { return p.AsksRetention || p.Keep.Days != places[0].Keep.Days }) {
-		number = strconv.Itoa(places[0].Keep.Days)
+// keptWhere says for how long backups are kept, and has a line for each place in which nothing is deleted.
+func keptWhere(list api.BackupList) []keptIn {
+	days := texts.Of("backups.days", "n", list.Keep.Days)
+	var beyond []texts.Text
+	if list.Keep.Weeks > 0 {
+		beyond = append(beyond, texts.Of("backups.weeks", "n", list.Keep.Weeks))
 	}
-	for _, p := range places {
-		one := keptIn{Place: placeTitle(p.Name), For: texts.Of("backups.days", "n", p.Keep.Days), Asks: p.AsksRetention, All: p.KeepsAll}
-		var beyond []texts.Text
-		if p.Keep.Weeks > 0 {
-			beyond = append(beyond, texts.Of("backups.weeks", "n", p.Keep.Weeks))
-		}
-		if p.Keep.Months > 0 {
-			beyond = append(beyond, texts.Of("backups.months", "n", p.Keep.Months))
-		}
-		if len(beyond) > 0 {
-			one.For = texts.Of("backups.kept_beyond", "days", one.For, "times", beyond)
-		}
-		if same {
-			one.Place = nil
-			return []keptIn{one}, number
-		}
-		kept = append(kept, one)
+	if list.Keep.Months > 0 {
+		beyond = append(beyond, texts.Of("backups.months", "n", list.Keep.Months))
 	}
-	return kept, number
+	if len(beyond) > 0 {
+		days = texts.Of("backups.kept_beyond", "days", days, "times", beyond)
+	}
+	kept := []keptIn{{For: days}}
+	for _, p := range list.Places {
+		if p.KeepsAll || p.AsksRetention {
+			kept = append(kept, keptIn{Place: placeTitle(p.Name), Asks: p.AsksRetention, All: p.KeepsAll})
+		}
+	}
+	return kept
 }
 
 func intervals(now int) []option {
