@@ -223,7 +223,7 @@ func (a *Agent) followPrograms(ctx context.Context, spec api.SiteSpec, uid int) 
 	if err := a.removePrograms(ctx, spec.Domain, gone); err != nil {
 		return err
 	}
-	if err := a.syncPrograms(ctx, ctx, spec, uid, programs); err != nil {
+	if err := a.syncPrograms(ctx, spec, uid, programs); err != nil {
 		return err
 	}
 	if err := a.followReload(ctx, spec); err != nil { // also if there is none left
@@ -238,7 +238,7 @@ func (a *Agent) followPrograms(ctx context.Context, spec api.SiteSpec, uid int) 
 // and ctx that for what others use as well. The caller has changeLock.
 //
 // It can be repeated after an interruption at any point.
-func (a *Agent) syncPrograms(ctx, own context.Context, spec api.SiteSpec, uid int, programs []api.Program) error {
+func (a *Agent) syncPrograms(ctx context.Context, spec api.SiteSpec, uid int, programs []api.Program) error {
 	if len(programs) == 0 || spec.PHP == nil { // see checkState for the latter
 		return nil
 	}
@@ -250,18 +250,13 @@ func (a *Agent) syncPrograms(ctx, own context.Context, spec api.SiteSpec, uid in
 		return err
 	}
 	for _, f := range append(programScripts(), sliceFile(spec.Domain, user)) {
-		if due, err := a.mustWrite(ctx, &f); err != nil {
-			return err
-		} else if !due {
-			continue
-		}
-		if err := a.writeFile(f); err != nil {
+		if err := a.writeDue(f); err != nil {
 			return err
 		}
 	}
 	restart := map[string]bool{}
 	for _, program := range programs {
-		again, err := a.writeProgram(own, spec, uid, program)
+		again, err := a.writeProgram(spec, uid, program)
 		if err != nil {
 			return err
 		}
@@ -311,14 +306,9 @@ func (a *Agent) followReload(ctx context.Context, spec api.SiteSpec) error {
 		return err
 	}
 	_, unit := reloadFiles(spec, programs)
-	due, err := a.mustWrite(ctx, &unit)
+	due, err := a.mustWrite(unit)
 	if err != nil {
 		return err
-	}
-	if wrong, err := a.check(unit); err != nil {
-		return err
-	} else if wrong != "" && !due {
-		tell(ctx, "Somebody has changed "+unit.path+" by hand. So \"simple-panel site reload\" goes on to restart the programs that are named there")
 	}
 	return a.once(marker, due, func() error {
 		if due {
@@ -332,7 +322,7 @@ func (a *Agent) followReload(ctx context.Context, spec api.SiteSpec) error {
 
 // writeProgram writes the files of a program. again reports whether it has to start again because of that.
 // Then, and if it is new, its marker stays until runProgram.
-func (a *Agent) writeProgram(ctx context.Context, spec api.SiteSpec, uid int, program api.Program) (again bool, err error) {
+func (a *Agent) writeProgram(spec api.SiteSpec, uid int, program api.Program) (again bool, err error) {
 	user, name := spec.User.String(), program.Name.String()
 	before, err := a.loadProgramRecord(user, name)
 	if err != nil {
@@ -355,7 +345,7 @@ func (a *Agent) writeProgram(ctx context.Context, spec api.SiteSpec, uid int, pr
 	}
 	record := programRecord{Program: program, PHP: spec.PHP.Version.String()}
 	command, unit := programCommandFile(spec, uid, program), programUnitFile(spec, program)
-	other, err := a.mustWrite(ctx, &command)
+	other, err := a.mustWrite(command)
 	if err != nil {
 		return false, err
 	}
@@ -375,11 +365,7 @@ func (a *Agent) writeProgram(ctx context.Context, spec api.SiteSpec, uid int, pr
 			return false, err
 		}
 	}
-	due, err := a.mustWrite(ctx, &unit)
-	if err == nil && due {
-		err = a.writeFile(unit)
-	}
-	return again, err
+	return again, a.writeDue(unit)
 }
 
 // runProgram has systemd start or stop a program, as it is to be, and does not wait for that.
@@ -392,10 +378,6 @@ func (a *Agent) runProgram(ctx context.Context, spec api.SiteSpec, program api.P
 	}
 	wanted := spec.Enabled && program.Enabled
 	if wanted != state.enabled {
-		// Somebody can have deleted the file, which nobody repairs without being asked, see gently.
-		if there, err := a.exists(programUnitPath(user, name)); err != nil || !there {
-			return err
-		}
 		if err := a.systemctl(ctx, map[bool]string{true: "enable", false: "disable"}[wanted], unit); err != nil {
 			return err
 		}
@@ -718,7 +700,7 @@ func (a *Agent) programDrift(ctx context.Context, spec api.SiteSpec, uid int, ad
 		if runsPHP(spec) && f.path == slicePath(user) {
 			continue // checked with the other files of PHP
 		}
-		if err := add(a.checkWritten(f)); err != nil {
+		if err := add(a.check(f)); err != nil {
 			return err
 		}
 	}
@@ -872,7 +854,7 @@ func (a *Agent) setPrograms(ctx context.Context, req api.ProgramsApply, p rpc.Pr
 		err = a.removePrograms(ctx, req.Site, before)
 	}
 	if err == nil {
-		err = a.syncPrograms(ctx, overwriting(ctx, p), spec, uid, req.Programs) // somebody has just chosen them
+		err = a.syncPrograms(ctx, spec, uid, req.Programs)
 	}
 	if err == nil {
 		if leaving, err = a.retirePrograms(ctx, user, going); err == nil && len(going) > 0 {

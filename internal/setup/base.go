@@ -216,8 +216,11 @@ func (s *Setup) mariadb(ctx context.Context) error {
 		return err
 	}
 	var due bool
-	if err := s.exclusively(ctx, s.run, func() (err error) { // the agent can have it listen for others at any moment
-		due, err = s.put("mariadb", map[string][]byte{mariadbConf: agent.MariaDBConfig(s.root), mariadbDropIn: agent.MariaDBDropIn()})
+	if err := s.exclusively(ctx, s.run, func() error { // the agent can have it listen for others at any moment
+		config, err := agent.MariaDBConfig(s.root)
+		if err == nil {
+			due, err = s.put("mariadb", map[string][]byte{mariadbConf: config, mariadbDropIn: agent.MariaDBDropIn()})
+		}
 		return err
 	}); err != nil {
 		return err
@@ -284,7 +287,7 @@ func (s *Setup) backups(ctx context.Context) error {
 		return err
 	}
 	if local.Elsewhere != "" {
-		s.note(local.Elsewhere)
+		s.named["backups kept"] = local.Elsewhere
 	}
 	if local.Lost && s.finished() {
 		s.named["backups lost"] = "there were no backups any more in /var/backups/simple-panel, so the setup has made a new, empty place for them there, with the same recovery key. " +

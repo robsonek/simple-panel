@@ -55,7 +55,6 @@ var actionTexts = map[string]texts.Text{
 	"Change the program":                        texts.Of("confirm.do_change_the_program"),
 	"Change the schedule of the backups":        texts.Of("confirm.do_change_the_schedule_of_the_backups"),
 	"Change the site":                           texts.Of("confirm.do_change_the_site"),
-	"Close the network":                         texts.Of("confirm.do_close_the_network"),
 	"Close the port":                            texts.Of("confirm.do_close_the_port"),
 	"Create the site":                           texts.Of("confirm.do_create_the_site"),
 	"Create the site anew":                      texts.Of("confirm.do_create_the_site_anew"),
@@ -65,7 +64,6 @@ var actionTexts = map[string]texts.Text{
 	"Delete the program":                        texts.Of("confirm.do_delete_the_program"),
 	"Delete the site":                           texts.Of("confirm.do_delete_the_site"),
 	"Enable the cron job":                       texts.Of("confirm.do_enable_the_cron_job"),
-	"Let this site reach everything":            texts.Of("confirm.do_let_this_site_reach_everything"),
 	"Open the port":                             texts.Of("confirm.do_open_the_port"),
 	"Remove PHP":                                texts.Of("confirm.do_remove_php"),
 	"Remove Redis":                              texts.Of("confirm.do_remove_redis"),
@@ -85,7 +83,6 @@ var actionTexts = map[string]texts.Text{
 	"Take over Redis":                           texts.Of("confirm.do_take_over_redis"),
 	"Turn off automatic updates":                texts.Of("confirm.do_turn_off_automatic_updates"),
 	"Upload a certificate":                      texts.Of("confirm.do_upload_a_certificate"),
-	"Write the file again":                      texts.Of("confirm.do_write_the_file_again"),
 }
 
 // actionTitle returns the title for the name of an action.

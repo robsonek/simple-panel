@@ -148,11 +148,7 @@ var doubts = map[reflect.Type]map[string][]doubt{
 		"Instead": {inPHP(func(s *api.ServiceState) { s.State, s.Instead = api.ServiceMissing, "x" }, "Replaced by x")},
 	},
 	reflect.TypeFor[api.ServerSettings](): {
-		"MemoryMB":    {inSettings(func(s *api.ServerSettings) { s.MemoryMB = 0 }, "could not be checked: how much memory the server has")},
-		"SwapMB":      {inSettings(func(s *api.ServerSettings) { s.SwapMB = -1 }, "could not be checked: the swap"), inSettings(func(s *api.ServerSettings) { s.SwapMB = 0 }, "This server has no swap")},
-		"FreeMB":      {inSettings(func(s *api.ServerSettings) { s.SwapMB, s.FreeMB = 0, -1 }, "could not be checked: how much of the disk with / is free")},
-		"SwapFile":    noDoubt("it only counts without a swap"),
-		"ClockSynced": {inSettings(func(s *api.ServerSettings) { s.ClockSynced = false }, "The clock of this server is not synchronized")},
+		"ClockSynced": {{func(p *serverPanel) { p.settings.ClockSynced = false }, stays, "The clock of this server is not synchronized"}},
 		"ClockKnown":  {inSettings(func(s *api.ServerSettings) { s.ClockKnown = false }, "could not be checked: whether the clock is right")},
 		"ClockSoon":   {inSettings(func(s *api.ServerSettings) { s.ClockKnown, s.ClockSoon = false, true }, "it takes some minutes until the clock is set")},
 		"Zone":        noDoubt("the section State says it"),
@@ -160,11 +156,7 @@ var doubts = map[reflect.Type]map[string][]doubt{
 			{func(p *serverPanel) { p.settings.Access = nil }, stays, "Password in front of the panel Not known"},
 			{func(p *serverPanel) { p.settings.Access = &api.PanelAccess{Unclear: true} }, stays, "It is not certain that nginx does this now"},
 		},
-		"Database":        {inSettings(func(s *api.ServerSettings) { s.Database = nil }, "could not be checked: the memory of MariaDB"), inSettings(func(s *api.ServerSettings) { s.Database.PoolMB = 128 }, "MariaDB has too little memory")},
-		"DatabaseUnknown": {inSettings(func(s *api.ServerSettings) { s.Database, s.DatabaseUnknown = nil, "It hangs." }, "the memory of MariaDB. It hangs.")},
-		"Redis":           {inSettings(func(s *api.ServerSettings) { s.Redis = true }, "Redis may be unable to write its data")},
-		"Overcommit":      {inSettings(func(s *api.ServerSettings) { s.Redis, s.Overcommit = true, -1 }, "could not be checked: whether Redis gets the memory")},
-		"People":          {inSettings(func(s *api.ServerSettings) { s.People = []api.Person{{Name: "ola", UID: 20001}} }, "The account ola (20001) is no site")},
+		"People": {inSettings(func(s *api.ServerSettings) { s.People = []api.Person{{Name: "ola", UID: 20001}} }, "The account ola (20001) is no site")},
 		"PeopleDoubt": {inSettings(func(s *api.ServerSettings) {
 			s.People, s.PeopleDoubt = []api.Person{{Name: "ola", UID: 20001}}, "a guard is away"
 		}, "closed there: a guard is away.")},
@@ -173,18 +165,15 @@ var doubts = map[reflect.Type]map[string][]doubt{
 		"PeopleUnknown":  {inSettings(func(s *api.ServerSettings) { s.PeopleUnknown = true }, "could not be checked: whether an account of a person")},
 	},
 	reflect.TypeFor[api.SiteCheck](): {
-		"Sites": noDoubt("see CheckedSite, and one that the server does not have reaches nothing"),
+		"Sites": noDoubt("see CheckedSite"),
 	},
 	reflect.TypeFor[api.CheckedSite](): {
 		"Domain":          noDoubt("it only says which one it is"),
-		"State":           noDoubt("the dashboard and the page of the site say it, and Network is nil while it is not certain"),
+		"State":           noDoubt("the dashboard and the page of the site say it"),
 		"Text":            noDoubt("the same"),
 		"Programs":        noDoubt("the tab Programs is about them"),
 		"ProgramsUnknown": noDoubt("the same"),
-		"Network": {
-			{func(p *serverPanel) { p.networks["a.example"] = nil }, calmAdvice, "could not be checked: what a.example can reach in the network"},
-			{func(p *serverPanel) { p.networks["a.example"] = &api.NetworkSpec{} }, calmAdvice, "1 site reaches everything on this server"},
-		},
+		"Network":         noDoubt("the tab Network is about it"),
 	},
 	reflect.TypeFor[api.NotifyStatus](): {
 		"On":       {inMails(func(n *api.NotifyStatus) { n.On = false }, calmAdvice, "You get no mail when something goes wrong")},
@@ -200,27 +189,22 @@ var doubts = map[reflect.Type]map[string][]doubt{
 		"Long":     {inMails(func(n *api.NotifyStatus) { n.Failing, n.Long = "no", true }, stays, "No mails about problems go out")},
 	},
 	reflect.TypeFor[api.ServerStatus](): {
-		"SSH":          noDoubt("every page has a bar about it"),
-		"MemoryMB":     {inStatus(func(s *api.ServerStatus) { s.MemoryMB = 0 }, stays, "Memory Not known")},
-		"FreeMB":       noDoubt("it is not known if MemoryMB is not"),
-		"Load":         {inStatus(func(s *api.ServerStatus) { s.Load[0] = -1 }, stays, "Load Not known")},
-		"CPUs":         noDoubt("the agent always has it"),
-		"Disks":        {inStatus(func(s *api.ServerStatus) { s.Disks = nil }, stays, "could not be checked: the disks"), inStatus(func(s *api.ServerStatus) { s.Disks[0].Percent = 96 }, stays, "The disk with / is 96% full.")},
-		"UnknownDisks": {inStatus(func(s *api.ServerStatus) { s.UnknownDisks = []string{"/x"} }, stays, "Disk with /x Not known")},
-		"Boot":         {inStatus(func(s *api.ServerStatus) { s.Boot = "" }, stays, "The server cannot be restarted here at present.")},
-		"Started":      {inStatus(func(s *api.ServerStatus) { s.Started = time.Time{} }, stays, "Running for Not known")},
-		"Reboot":       {inStatus(func(s *api.ServerStatus) { s.Reboot = &api.RebootNeeded{} }, stays, "The server has to be restarted")},
-		"Unguarded":    {inStatus(func(s *api.ServerStatus) { s.Unguarded = []api.Unguarded{{About: api.UnguardedStart, What: "x"}} }, stays, "Sites may not have been kept from all that they should")},
-		"NetworkProblem": {
-			inStatus(func(s *api.ServerStatus) { s.NetworkProblem = "no nft" }, calmAdvice, "The rules for what sites reach in the network are missing"),
-			inStatus(func(s *api.ServerStatus) { s.NetworkProblem, s.NetworkClosed = "no nft", true }, stays, "The rules for what sites reach in the network are missing"),
-		},
-		"NetworkUnknown": {inStatus(func(s *api.ServerStatus) { s.NetworkUnknown = true }, calmAdvice, "could not be checked: the rules for what sites reach in the network")},
-		"NetworkClosed":  noDoubt("it only counts with NetworkProblem"),
-		"NetworkInPlace": {inStatus(func(s *api.ServerStatus) { s.NetworkProblem, s.NetworkInPlace = "x", true }, stays, "It is not known whether sites with a closed network wait for their rules")},
-		"NetworkIdle":    {inStatus(func(s *api.ServerStatus) { s.NetworkProblem, s.NetworkInPlace, s.NetworkIdle = "x", true, "a.example" }, stays, "Sites with a closed network do not start")},
-		"NetworkLoose":   {inStatus(func(s *api.ServerStatus) { s.NetworkLoose = "a.example" }, stays, "Sites with a closed network could start without their rules")},
-		"NetworkWaited":  {inStatus(func(s *api.ServerStatus) { s.NetworkWaited = "a.example" }, stays, "Sites with a closed network did not start with the server")},
+		"SSH":            noDoubt("every page has a bar about it"),
+		"MemoryMB":       {inStatus(func(s *api.ServerStatus) { s.MemoryMB = 0 }, stays, "Memory Not known")},
+		"FreeMB":         noDoubt("it is not known if MemoryMB is not"),
+		"Load":           {inStatus(func(s *api.ServerStatus) { s.Load[0] = -1 }, stays, "Load Not known")},
+		"CPUs":           noDoubt("the agent always has it"),
+		"Disks":          {inStatus(func(s *api.ServerStatus) { s.Disks = nil }, stays, "could not be checked: the disks"), inStatus(func(s *api.ServerStatus) { s.Disks[0].Percent = 96 }, stays, "The disk with / is 96% full.")},
+		"UnknownDisks":   {inStatus(func(s *api.ServerStatus) { s.UnknownDisks = []string{"/x"} }, stays, "Disk with /x Not known")},
+		"Boot":           {inStatus(func(s *api.ServerStatus) { s.Boot = "" }, stays, "The server cannot be restarted here at present.")},
+		"Started":        {inStatus(func(s *api.ServerStatus) { s.Started = time.Time{} }, stays, "Running for Not known")},
+		"Reboot":         {inStatus(func(s *api.ServerStatus) { s.Reboot = &api.RebootNeeded{} }, stays, "The server has to be restarted")},
+		"Unguarded":      {inStatus(func(s *api.ServerStatus) { s.Unguarded = []api.Unguarded{{About: api.UnguardedStart, What: "x"}} }, stays, "Sites may not have been kept from all that they should")},
+		"NetworkProblem": {inStatus(func(s *api.ServerStatus) { s.NetworkProblem = "no nft" }, stays, "The rules for what sites reach in the network are missing")},
+		"NetworkUnknown": {inStatus(func(s *api.ServerStatus) { s.NetworkUnknown = true }, stays, "could not be checked: the rules for what sites reach in the network")},
+		"NetworkInPlace": {inStatus(func(s *api.ServerStatus) { s.NetworkProblem, s.NetworkInPlace = "x", true }, stays, "It is not known whether all sites wait for their rules")},
+		"NetworkIdle":    {inStatus(func(s *api.ServerStatus) { s.NetworkProblem, s.NetworkInPlace, s.NetworkIdle = "x", true, "a.example" }, stays, "Sites do not start")},
+		"NetworkWaited":  {inStatus(func(s *api.ServerStatus) { s.NetworkWaited = "a.example" }, stays, "Sites did not start with the server")},
 		"Panel":          noDoubt("nothing on this page shows it"),
 		"Email":          {inStatus(func(s *api.ServerStatus) { s.Email = "" }, stays, "Mail for Let's Encrypt None yet")},
 		"EmailUnknown":   {inStatus(func(s *api.ServerStatus) { s.EmailUnknown = true }, stays, "Mail for Let's Encrypt Not known")},
@@ -232,7 +216,6 @@ var doubts = map[reflect.Type]map[string][]doubt{
 var doubtsElsewhere = map[string]doubt{
 	"settings": {func(p *serverPanel) { p.silent[api.OpServerSettings] = true }, calmAdvice, "could not be checked: the settings of the server"},
 	"mails":    {func(p *serverPanel) { p.silent[api.OpNotifyStatus] = true }, calmAdvice, "could not be checked: the notifications by mail"},
-	"sites":    {func(p *serverPanel) { p.silent[api.OpSiteCheck] = true }, calmAdvice, "could not be checked: the sites"},
 	"services": {func(p *serverPanel) { p.silent[api.OpServiceList] = true }, calmPHP, "could not be checked: the services"},
 	"updates":  {func(p *serverPanel) { p.silent[api.OpUpdatesList] = true }, calmLists, "could not be checked: the updates"},
 	"state": {func(p *serverPanel) { p.silent[api.OpServerStatus] = true }, calmAdvice,
@@ -243,7 +226,6 @@ func calmServer(t *testing.T) *serverPanel {
 	t.Helper()
 	p := newServerPanel(t)
 	site := p.activeSite("a.example")
-	p.networks = map[string]*api.NetworkSpec{"a.example": {Closed: true}}
 	p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: api.ServiceRuns})
 	return p
 }
@@ -265,8 +247,8 @@ func TestNothingIsWellBecauseSomethingIsMissing(t *testing.T) {
 				t.Errorf("%s: %q is there: %t: %s", name, word, there, page.text())
 			}
 		}
-		if one.takes == calmAdvice && p.settings.SwapMB > 0 { // no recommendation hides what is not known about others
-			p.settings.SwapMB, p.settings.FreeMB = 0, 20000
+		if one.takes == calmAdvice && !p.settings.NumbersOfSites { // no recommendation hides what is not known about others
+			p.settings.NumbersOfSites = true
 			wantText(t, name+", with a recommendation", p.get("/server"), one.says)
 		}
 	}
@@ -289,14 +271,4 @@ func TestNothingIsWellBecauseSomethingIsMissing(t *testing.T) {
 	for name, one := range doubtsElsewhere {
 		check(name, one)
 	}
-}
-
-// Without the rules nobody can close a site. Whoever has hidden that must not read for ever that something is not known.
-func TestHiddenAdviceAboutTheRulesLeavesNoDoubt(t *testing.T) {
-	p := calmServer(t)
-	p.networks["a.example"], p.status.NetworkProblem = &api.NetworkSpec{}, "no nft"
-	if err := p.Store.HideAdvice(t.Context(), networkAdvice, "all-open"); err != nil {
-		t.Fatal(err)
-	}
-	wantText(t, "hidden", p.get("/server"), calmAdvice+" 1 hidden recommendation")
 }

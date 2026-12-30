@@ -9,7 +9,6 @@
 #
 # TESTS   the names of the tests, or all
 # SHARES  how many computers there are, and SHARE which of them this is
-# NEWEST  the release to upgrade from, if that is not the one with the highest tag before this commit
 set -euo pipefail
 
 die() {
@@ -58,12 +57,8 @@ unpack() {
 }
 
 run() {
-	local plan base names ended newest status=0 args=()
+	local plan base names ended status=0 args=()
 	mkdir -p "$1"
-	newest=${NEWEST:-$(test/vm/run.sh newest)}
-	# scripts/github-tests.sh compares it with the one that servers have, and with the commit that its tag has there.
-	echo "$newest $(git rev-parse -q --verify "refs/tags/v$newest^{commit}")" >"$1/upgraded-from-$SHARE.txt"
-	export SP_VM_NEWEST=$newest
 	[ "${TESTS:-all}" = all ] || read -r -a args <<<"$TESTS"
 	plan=$(go run ./test/vm/shares -of "$SHARES" -number "$SHARE" ${args[@]+"${args[@]}"})
 	echo "$plan"

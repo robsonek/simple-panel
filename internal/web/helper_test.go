@@ -801,3 +801,11 @@ func inQuestion(sentences ...texts.Text) string {
 }
 
 func networkInShort(spec api.NetworkSpec) string { return inQuestion(networkSettings(spec)) }
+
+func inEnglish(list []texts.Text) string {
+	words := make([]string, len(list))
+	for i, one := range list {
+		words[i] = texts.InEnglish(one)
+	}
+	return strings.Join(words, "|")
+}

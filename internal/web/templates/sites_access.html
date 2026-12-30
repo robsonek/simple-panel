@@ -108,7 +108,6 @@
 
 {{/* Who can open the site as the server has it. Argument: an accessNow. */}}
 {{define "access-now" -}}
-{{if .Files.Files}}{{template "changed-by-hand" .Files}}{{end}}
 {{range .Doubts}}<div class="alert alert-warning" role="status">{{say .}}</div>{{end}}
 {{range .Warnings}}<div class="alert alert-warning" role="status">{{say .}}</div>{{end}}
 {{range .Unsure}}<div class="alert alert-warning" role="status">{{say .}}</div>{{end}}

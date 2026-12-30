@@ -1108,11 +1108,6 @@ func (a *Agent) setUpdatesMode(ctx context.Context, req api.UpdatesMode, p rpc.P
 	if i < 0 {
 		return none, rpc.Conflict("this server does not have the repository " + req.Source)
 	}
-	if same, err := a.untouched(file{path: apt.AutomaticConf, data: apt.RenderAutomatic(repos, manual)}); err != nil {
-		return none, err
-	} else if !same {
-		return none, rpc.Conflict("Somebody has changed " + apt.AutomaticConf + ", which this setting would replace, so nothing was changed. Write the file again on the page Server first")
-	}
 	manual = slices.DeleteFunc(manual, func(name string) bool { return name == req.Source })
 	if !req.Auto {
 		manual = append(manual, req.Source)
@@ -1120,9 +1115,6 @@ func (a *Agent) setUpdatesMode(ctx context.Context, req api.UpdatesMode, p rpc.P
 	slices.Sort(manual)
 	var txn sysrun.Txn
 	// The record first: the setup writes the other one from it.
-	if err := a.recordFile(file{path: apt.AutomaticConf, data: apt.RenderAutomatic(repos, manual)}); err != nil {
-		return none, err
-	}
 	err = errors.Join(txn.Write(a.at(apt.ManualPath), apt.RenderManual(manual), 0o644), txn.Write(a.at(apt.AutomaticConf), apt.RenderAutomatic(repos, manual), 0o644))
 	var automatic apt.Automatic
 	if err == nil {
@@ -1130,9 +1122,6 @@ func (a *Agent) setUpdatesMode(ctx context.Context, req api.UpdatesMode, p rpc.P
 	}
 	if err != nil {
 		return none, rpc.Failed("the setting was not changed", errors.Join(err, txn.Rollback()))
-	}
-	if err := a.isThere(apt.AutomaticConf); err != nil {
-		return none, err
 	}
 	pattern := automatic.Covers(repos[i])
 	switch {

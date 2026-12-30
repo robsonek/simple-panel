@@ -226,7 +226,7 @@ func sitesWith(t *testing.T, n int) (*serverPanel, []store.Site) {
 	var sites []store.Site
 	for i := range n {
 		site := p.activeSite(fmt.Sprintf("s%02d.example", i), "kind", "php")
-		sites, p.networks[site.Spec.Domain.String()] = append(sites, site), &api.NetworkSpec{Closed: true}
+		sites, p.networks[site.Spec.Domain.String()] = append(sites, site), &api.NetworkSpec{}
 		p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: api.ServiceRuns})
 		p.certs.Certificates = append(p.certs.Certificates, api.UsedCertificate{Site: &site.Spec.Domain, NotAfter: p.time.Add(60 * day)})
 	}
@@ -435,10 +435,9 @@ func TestTheSitesAtAGlance(t *testing.T) {
 		}, "Sites 1 with a problem 2 active Show"},
 		"no answer about backups":  {func(p *serverPanel, _ []store.Site) { p.silent[api.OpBackupList] = true }, "Sites 3 not checked Show"},
 		"nobody knows who gets in": {func(p *serverPanel, _ []store.Site) { p.status.SSH.ShutOutUnknown = true }, "Sites 3 not checked Show"},
-		"closed ones": {func(p *serverPanel, sites []store.Site) {
-			p.networks[sites[0].Spec.Domain.String()] = &api.NetworkSpec{}
-			p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkInPlace, p.status.NetworkIdle = "x", true, true, sites[1].Spec.Domain.String()
-		}, "Sites 2 to look at 1 active Show"},
+		"rules for the network": {func(p *serverPanel, sites []store.Site) {
+			p.status.NetworkProblem, p.status.NetworkInPlace, p.status.NetworkIdle = "x", true, sites[1].Spec.Domain.String()
+		}, "Sites 3 to look at Show"},
 		"no answer":        {func(p *serverPanel, _ []store.Site) { p.silent[api.OpServiceList] = true }, "Sites 3 not checked Show"},
 		"another answer":   {func(p *serverPanel, _ []store.Site) { p.silent[api.OpNginxCheck] = true }, three},
 		"a strange answer": {func(p *serverPanel, _ []store.Site) { p.services.Services[4].State = "something new" }, "Sites 1 not checked 2 active Show"},
@@ -572,7 +571,7 @@ func TestTheWaysFromTheDashboard(t *testing.T) {
 	}}
 	for _, tt := range append(serverTroubles(), cutOff) {
 		p := newServerPanel(t)
-		p.settings.SwapMB, p.settings.FreeMB = 0, 20000
+		p.settings.NumbersOfSites = true
 		tt.change(p, p.activeSite("a.example"))
 		for n := range p.get("/").nodes() {
 			path, id, some := strings.Cut(attr(n, "href"), "#")
@@ -635,7 +634,7 @@ func TestTheDashboardInAnotherLanguage(t *testing.T) {
 		look(key, p.serverPanel, "shop.example", "other.example", "main", "queue", "php artisan", "Create shop.example", "Create other.example", "shop", "x")
 	}
 	p := newServerPanel(t)
-	p.settings.SwapMB = 0
+	p.settings.NumbersOfSites = true
 	look("a recommendation", p)
 	for _, op := range slices.Sorted(maps.Keys(map[string]bool{api.OpServerStatus: true, api.OpUpdatesList: true, api.OpBackupList: true, api.OpFirewallStatus: true, api.OpSiteCheck: true})) {
 		p := newServerPanel(t)

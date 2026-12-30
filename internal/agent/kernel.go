@@ -1,12 +1,12 @@
 package agent
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -41,6 +41,10 @@ var kernelSettings = []kernelSetting{
 	{"fs.protected_symlinks", "/proc/sys/fs/protected_symlinks", "a site can lead programs of others astray with links in shared directories such as /tmp"},
 }
 
+// overcommit decides whether the kernel lets a program have more memory than there is: 0 is a guess of the kernel, 1 always,
+// and 2 never. It has nothing to do with keeping sites apart, so it is no weakness if somebody has chosen another value.
+var overcommit = kernelSetting{name: "vm.overcommit_memory", path: "/proc/sys/vm/overcommit_memory"}
+
 func kernelFile() file {
 	return file{path: kernelConf, mode: 0o644, data: []byte("# Managed by simple-panel; changes are overwritten.\n" +
 		"# To set a higher value, use a file whose name comes later.\n" +
@@ -51,27 +55,26 @@ func kernelFile() file {
 		"# Nobody can make a hard link to a file that he may not change, or lead others astray with\n" +
 		"# a link in /tmp. Otherwise nginx would show files of other sites. Debian has the same.\n" +
 		"fs.protected_hardlinks = 1\n" +
-		"fs.protected_symlinks = 1\n")}
+		"fs.protected_symlinks = 1\n" +
+		"# Redis writes its data to the disk with a second process that shares the memory of the first one.\n" +
+		"# Otherwise Linux can refuse to start that one, and a crash loses data.\n" +
+		overcommit.name + " = 1\n")}
 }
 
 // modulesFile keeps a module away that the kernel would load as soon as a site asks for it. GuardSites says why.
 // This counts from the first moment after a start of the server, and also without the panel. "blacklist" would not
 // be enough: another module that needs this one could still bring it along.
 func modulesFile() file {
-	return file{path: modulesConf, mode: 0o644, data: []byte("# Managed by simple-panel. To allow this module, put a # in front of the last line: the panel then\n" +
-		"# shows the file as changed by hand, and leaves it.\n" +
+	return file{path: modulesConf, mode: 0o644, data: []byte("# Managed by simple-panel; changes are overwritten.\n" +
 		"#\n" +
 		"# SMC is a protocol for the network cards of mainframes. The kernel would load it for any site that\n" +
 		"# asks for it, and open connections that no rule of the firewall about the user of the site sees.\n" +
 		"install smc /bin/false\n")}
 }
 
-// moduleProblem says that the module was there before the file, or returns "". Whoever has changed the file wants it.
+// moduleProblem says that the module was there before the file, or returns "".
 func (a *Agent) moduleProblem() (string, error) {
 	if loaded, err := a.exists("/sys/module/smc"); err != nil || !loaded {
-		return "", err
-	}
-	if wanted, err := a.handmade(modulesConf); err != nil || wanted {
 		return "", err
 	}
 	return "the kernel has the module smc, which was loaded before the panel kept it away", nil
@@ -94,12 +97,12 @@ func (a *Agent) kernelValue(s kernelSetting) (value int, ok bool, err error) {
 
 // hardenKernel makes sure of the settings, now and after a start of the system. One that
 // somebody has made stricter stays.
-func (a *Agent) hardenKernel(ctx context.Context) error {
+func (a *Agent) hardenKernel() error {
 	for _, f := range []file{kernelFile(), modulesFile()} {
 		if err := a.ensureDir(filepath.Dir(f.path), 0o755, 0, 0); err != nil {
 			return err
 		}
-		if due, err := a.mustWrite(ctx, &f); err != nil {
+		if due, err := a.mustWrite(f); err != nil {
 			return err
 		} else if due {
 			if err := a.writeFile(f); err != nil {
@@ -108,7 +111,7 @@ func (a *Agent) hardenKernel(ctx context.Context) error {
 		}
 	}
 	var errs []error
-	for _, s := range kernelSettings {
+	for _, s := range append(slices.Clone(kernelSettings), overcommit) {
 		value, ok, err := a.kernelValue(s)
 		if err == nil && ok && value <= 0 {
 			err = os.WriteFile(a.at(s.path), []byte("1\n"), 0o644)

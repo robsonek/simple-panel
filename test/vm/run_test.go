@@ -66,16 +66,6 @@ exec /usr/bin/shasum "$@"
 [ "$1" != -xzf ] || exit 0
 exec /usr/bin/tar "$@"
 `
-
-	// fakeGit has the clone of a release bring the script that makes its package.
-	fakeGit = `#!/bin/sh
-echo "git $*" >>"$FAKE_DIR/calls"
-[ "$1" != clone ] || {
-	for work in "$@"; do :; done
-	mkdir -p "$work/scripts" && cp "$FAKE_DIR/repo/scripts/build-deb.sh" "$work/scripts/"
-}
-case "$*" in *" tag --list "*) printf 'v0.10.0-rc1\nv0.9.0\nv0.8.0\n' ;; esac
-`
 )
 
 // runScript runs a copy of run.sh with a fake limactl, a fake compiler and packages
@@ -119,7 +109,7 @@ func runScriptIn(t *testing.T, dir, jobs, run string, undeletable bool, env ...s
 	write("bin/shasum", fakeShasum)
 	write("bin/curl", fakeCurl)
 	write("bin/tar", fakeTar)
-	write("bin/git", fakeGit)
+	write("bin/git", "#!/bin/sh\n")
 	write("bin/gpg", fakeGPG)
 	write("bin/gpgconf", fakeGPG)
 	write("repo/scripts/build-deb.sh", fakeBuildDeb)
@@ -261,13 +251,10 @@ func TestAShareEndsIfAVMIsLeft(t *testing.T) {
 		}
 		write("repo/test/vm/github.sh", string(script))
 		write("repo/test/vm/run.sh", `#!/bin/sh
-[ "$1" != newest ] || { echo 1.1.0; exit; }
 printf '%s ' "$BASE" >>"$FAKE_DIR/bases"
-printf '%s ' "$SP_VM_NEWEST" >>"$FAKE_DIR/newest"
 mkdir -p "$SP_VM_OUT/1" && echo why >"$SP_VM_OUT/1/$BASE.log" && echo large >"$SP_VM_OUT/1/vm.test"
 exit "$STATUS"
 `)
-		write("bin/git", "#!/bin/sh\n[ \"$*\" = 'rev-parse -q --verify refs/tags/v1.1.0^{commit}' ] && echo its commit\n")
 		write("bin/go", "#!/bin/sh\nprintf 'clean ^TestA$\\nweb ^TestB$\\n'\n")
 		out := filepath.Join(dir, "out")
 		cmd := exec.Command(filepath.Join(dir, "repo/test/vm/github.sh"), "run", out)
@@ -281,13 +268,6 @@ exit "$STATUS"
 		}
 		if _, err := os.Stat(filepath.Join(out, "1/clean.log")); err != nil {
 			t.Error(err)
-		}
-		// What the tests upgrade from is what scripts/github-tests.sh reads.
-		if data, err := os.ReadFile(filepath.Join(out, "upgraded-from-1.txt")); err != nil || string(data) != "1.1.0 its commit\n" {
-			t.Errorf("upgraded from %q, %v", data, err)
-		}
-		if data, err := os.ReadFile(filepath.Join(dir, "newest")); err != nil || strings.Trim(string(data), "1.0 ") != "" || !strings.HasPrefix(string(data), "1.1.0 ") {
-			t.Errorf("run.sh was told to upgrade from %q, %v", data, err)
 		}
 		if _, err := os.Stat(filepath.Join(out, "1/vm.test")); err == nil {
 			t.Error("the program stays")
@@ -323,46 +303,6 @@ func TestRunScriptBuildsPackagesForThoseWhoNeedThem(t *testing.T) {
 		if got := strings.Contains(calls, "simple-panel_old.deb") && strings.Contains(calls, "simple-panel_new.deb"); got != want {
 			t.Errorf("%s: packages were built = %v, want %v", pattern, got, want)
 		}
-	}
-}
-
-func TestRunScriptBuildsTheReleaseForThoseWhoNeedIt(t *testing.T) {
-	for pattern, want := range map[string]string{
-		"FromTheNewestRelease$":            "0.9.0",
-		"TestUpgradeFromTheNewestRelease$": "0.9.0",
-		"TestPackageUpgrade":               "",
-		"TestSmokeIsCleanDebian13":         "",
-	} {
-		out, status, calls := runScript(t, "1", pattern, false)
-		if status != 0 {
-			t.Fatalf("%s: status %d, output:\n%s", pattern, status, out)
-		}
-		var built []string
-		for _, version := range []string{"0.1.3", "0.2.0", "0.3.0", "0.8.0", "0.9.0", "0.10.0-rc1"} {
-			made, sent := strings.Contains(calls, "checkout --quiet --detach v"+version+"\n"), strings.Contains(calls, "/simple-panel_released-"+version+".deb ")
-			if made != sent {
-				t.Errorf("%s: %s was built: %t, and sent: %t", pattern, version, made, sent)
-			}
-			if sent {
-				built = append(built, version)
-			}
-		}
-		if got := strings.Join(built, " "); got != want {
-			t.Errorf("%s: built %q, want %q:\n%s", pattern, got, want, calls)
-		}
-	}
-}
-
-func TestRunScriptTakesTheReleaseThatItIsTold(t *testing.T) {
-	const upgrade = "TestUpgradeFromTheNewestRelease"
-	out, status, calls := runScript(t, "1", upgrade, false, "SP_VM_NEWEST=0.8.0")
-	if status != 0 || !strings.Contains(calls, "/simple-panel_released-0.8.0.deb ") || strings.Contains(calls, "released-0.9.0") {
-		t.Errorf("status %d, output:\n%s\n%s", status, out, calls)
-	}
-	// Before the first release there is nothing to upgrade from. The others run nevertheless.
-	out, status, calls = runScript(t, "2", "TestSmokeIsCleanDebian13 "+upgrade+" ^TestUpgradeUnderLoadFromTheNewestRelease$ TestPackageInstall", false, "SP_VM_NEWEST=none")
-	if status != 0 || strings.Count(out, "LEFT OUT: ") != 2 || strings.Contains(calls, "released") || strings.Count(calls, "-test.run=") != 2 {
-		t.Errorf("status %d, output:\n%s\n%s", status, out, calls)
 	}
 }
 

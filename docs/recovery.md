@@ -124,10 +124,10 @@ The present state is saved first, so you can go back. If that fails because the 
 
 6. Look at each site soon.
 
-7. Once all sites are back and work, say for how long backups are to be kept. The new server does not know the number of the lost one, and until then it deletes nothing in the place with the old backups. **Older ones are then deleted for good**, on the server at once and in the remote place with the next backup, and later each day with a new one takes the place of one old day, see [Where backups are, and for how long](backups.md#where-backups-are-and-for-how-long). So take a large number if you are not sure; you can lower it at any time. If you have the whole old disk, the numbers of the lost server are in `/mnt/etc/simple-panel/backup/retention`; there is no such file if it was 14 days. If the lost server kept weekly or monthly backups, say that here in the same command, with `--weeks` and `--months`: otherwise they are deleted with the older ones. The command says how many backups go in each place and from when the oldest is, and asks before it changes anything. A script has to give `--yes`.
+7. Once all sites are back and work, say how many backups are to be kept. The new server does not know the numbers of the lost one, and until then it deletes nothing in the place with the old backups. **The others are then deleted for good**, on the server at once and in the remote place with the next backup, and later each day with a new one takes the place of one old day, see [Where backups are, and for how long](backups.md#where-backups-are-and-for-how-long). So take large numbers if you are not sure; you can lower them at any time. If you have the whole old disk, the numbers of the lost server are in `/mnt/etc/simple-panel/backup/retention`. The command says how many backups go in each place and from when the oldest is, and asks before it changes anything. A script has to give `--yes`.
 
    ```sh
-   sudo simple-panel backup retention --days 60
+   sudo simple-panel backup retention --days 60 --weeks 8 --months 12
    ```
 
 ## Good to know

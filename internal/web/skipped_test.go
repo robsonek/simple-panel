@@ -113,7 +113,7 @@ func (p *serverPanel) coversOf() map[string]func() {
 			p.status.SSH = api.SSHStatus{Unclear: true, Exceptions: []string{"Match User x"}, ShutOut: p.status.SSH.ShutOut}
 		},
 		"the rules for the network were not looked at": func() {
-			p.status.NetworkProblem, p.status.NetworkLoose, p.status.NetworkWaited, p.status.NetworkUnknown = "", "", "", true
+			p.status.NetworkProblem, p.status.NetworkWaited, p.status.NetworkUnknown = "", "", true
 		},
 		"the disks do not answer": func() { p.status.Disks = nil },
 		"one disk does not answer": func() {
@@ -670,33 +670,6 @@ func (p *panel) latest(id int64) store.Site {
 		p.t.Fatal(err)
 	}
 	return site
-}
-
-// A clock that nobody sets is not better because somebody has hidden the advice.
-func TestHiddenAdviceIsNotSolved(t *testing.T) {
-	p := newServerPanel(t)
-	p.settings.ClockSynced = false
-	if r := p.serverReport(); !slices.Equal(problemsOf(r), []string{"clock warning " + r.Problems[0].Title}) {
-		t.Fatalf("%q", problemsOf(r))
-	}
-	if err := p.Store.HideAdvice(t.Context(), clockAdvice, adviceAboutClock.State); err != nil {
-		t.Fatal(err)
-	}
-	if r := p.serverReport(); r.ExitCode() != 0 || !r.CanHave("clock", "") {
-		t.Errorf("%+v, %+v", r.Problems, r.Skipped)
-	}
-	// The same for the rules for the network, until a site is closed.
-	p.status.NetworkProblem = "the kernel has none"
-	if err := p.Store.HideAdvice(t.Context(), networkAdvice, "all-open"); err != nil {
-		t.Fatal(err)
-	}
-	if r := p.serverReport(); r.ExitCode() != 0 || !r.CanHave("network-rules", "") {
-		t.Errorf("%+v, %+v", r.Problems, r.Skipped)
-	}
-	p.status.NetworkClosed = true
-	if r := p.serverReport(); len(r.Problems) != 1 || r.Problems[0].Key != "network-rules" {
-		t.Errorf("%+v", r.Problems)
-	}
 }
 
 // Every warning about a site is one of aboutOneSite, or does not depend on what the server has of it.

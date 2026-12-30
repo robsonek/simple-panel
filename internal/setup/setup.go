@@ -118,6 +118,7 @@ type Setup struct {
 	addresses   func(ctx context.Context, name string) ([]netip.Addr, error)
 	greeting    func(ctx context.Context, address string) (string, error)
 	changedAt   func(path string) (time.Time, error) // sshd.Changed, whose time tests cannot set
+	room        func(path string) (free uint64, err error)
 	getenv      func(string) string
 	self        int // the PID of this process
 	backupsOn   func(context.Context, sysrun.Runner, rpc.Progress) (agent.LocalBackups, error)
@@ -151,6 +152,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		},
 		greeting:  sshd.Greeting,
 		changedAt: sshd.Changed,
+		room:      agent.SpaceLeft,
 		getenv:    os.Getenv,
 		self:      os.Getpid(),
 		backupsOn: func(ctx context.Context, r sysrun.Runner, p rpc.Progress) (agent.LocalBackups, error) {
@@ -162,6 +164,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 	s.steps = []step{
 		{"Adding the package repositories of PHP, nginx and MariaDB", s.repositories},
 		{"Installing the firewall, fail2ban and other tools", s.tools},
+		{"Setting the clock, and making swap", s.machine},
 		{"Closing all ports except those of SSH and the websites", s.firewall},
 		{"Preparing the administrator account", s.admin},
 		{"Letting SSH sessions tell how they were opened", s.sshSessions},
@@ -375,20 +378,8 @@ func (s *Setup) ensure(path string, data []byte, mode fs.FileMode, gid int) (cha
 	if changed, err = s.differs(path, data, mode, gid); err != nil || !changed {
 		return false, err
 	}
-	if err := s.wrote(path, data); err != nil {
-		return false, err
-	}
 	uid, gid := s.owner(0, gid)
-	if err := sysrun.WriteFile(s.at(path), data, mode, uid, gid); err != nil {
-		return true, err
-	}
-	return true, s.wrote(path, data)
-}
-
-// wrote records what is about to be written, and that it is there, so that the agent can tell after an upgrade whether
-// somebody has changed it since.
-func (s *Setup) wrote(path string, data []byte) error {
-	return agent.RecordWritten(s.root, s.owner, path, data)
+	return true, sysrun.WriteFile(s.at(path), data, mode, uid, gid)
 }
 
 // differs reports whether ensure has to write a file.

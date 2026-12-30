@@ -20,7 +20,7 @@
       "names": [],
       "title": "The clock of this server is not synchronized",
       "text": "Once it is wrong, nobody can sign in. Run on the server:",
-      "command": "sudo simple-panel server clock"
+      "command": "sudo simple-panel setup"
     }
   ],
   "unknown": [
@@ -97,24 +97,13 @@
     },
     "recommendations": [
       {
-        "key": "swap",
+        "key": "ssh-passwords",
         "level": "",
         "site": "",
         "names": [],
-        "title": "This server has no swap",
+        "title": "SSH accepts passwords",
         "text": "",
-        "command": "sudo simple-panel server swap"
-      },
-      {
-        "key": "open-sites",
-        "level": "",
-        "site": "",
-        "names": [
-          "blog.test"
-        ],
-        "title": "1 site reaches everything",
-        "text": "Close it on its tab Network.",
-        "command": ""
+        "command": "sudo simple-panel ssh confirm"
       }
     ]
   },
@@ -132,7 +121,6 @@
       "redis": [],
       "cron_jobs": [],
       "network": {
-        "closed": false,
         "exceptions": [],
         "certain": true
       },
@@ -237,7 +225,6 @@
         }
       ],
       "network": {
-        "closed": true,
         "exceptions": [
           "port 25 of this server",
           "10.0.0.5 port 5432"

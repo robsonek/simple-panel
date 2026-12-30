@@ -161,7 +161,6 @@ func functions(static *staticFiles, in texts.Now) template.FuncMap {
 		"status":         statusOf,
 		"siteStatus":     siteStatusOf,
 		"siteKinds":      func() []siteKind { return siteKinds },
-		"ownNginxFiles":  func(domain ident.Domain) string { return path.Join(api.OwnNginxDir, domain.String(), "*.conf") },
 		"siteTabs":       func() any { return siteTabs },
 		"kindOf":         kindOf,
 		"guideOf":        guideOf,

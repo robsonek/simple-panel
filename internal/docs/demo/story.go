@@ -160,7 +160,7 @@ const selfSignedYet = "There is no certificate from Let's Encrypt yet, so the si
 
 // created adds a site.
 func (s *story) created(when time.Time, who string, spec api.SiteSpec) {
-	spec.User, spec.Enabled, spec.Network.Closed = ident.DeriveSiteUser(spec.Domain), true, true
+	spec.User, spec.Enabled = ident.DeriveSiteUser(spec.Domain), true
 	name := spec.Domain.String()
 	log := []string{"Preparing the user and the directories of the site", "Closing the network of the site", "Testing the configuration"}
 	if spec.PHP != nil {

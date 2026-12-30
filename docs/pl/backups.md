@@ -39,7 +39,7 @@ To, co zmienia się w trakcie tworzenia kopii, trafia do niej w stanie z chwili,
 | Miejsce | `/var/backups/simple-panel` | S3 lub SFTP, dodane przez Ciebie |
 | Konfiguracja | robi ją instalator | `sudo simple-panel backup setup` |
 | Jak często | codziennie około godziny 2; co 1, 6, 12 lub 24 godziny po wybraniu **Zmień** obok **Następna kopia** | razem z lokalną |
-| Jak długo | 14 dni, dłużej na Twoje życzenie | tyle samo albo inaczej, według Twojego wyboru, chyba że używasz `--append-only` |
+| Jak długo | 14 dni, a potem po jednej z każdego z ostatnich 8 tygodni i 12 miesięcy, chyba że podasz co innego | tyle samo, chyba że używasz `--append-only` |
 
 Jeśli jedno miejsce zawiedzie, drugie działa dalej. Strony **Pulpit** i **Kopie zapasowe** pokazują, które miejsce zawiodło, ostrzegają, gdy nie ma zdalnego miejsca, i informują o uszkodzeniach, które wykryło cotygodniowe sprawdzenie.
 
@@ -51,7 +51,7 @@ W części **Stan** przy każdym miejscu jest jedno słowo, które mówi, jak si
 - **Nie udało się**: ostatnia kopia całości się nie udała albo została przerwana, cotygodniowe sprawdzenie wykryło problem albo nie udało się zapisać jakiejś witryny. Powód jest na górze strony, a jeśli chodzi o pojedyncze witryny, na liście **Witryny z problemem**. **Otwórz** prowadzi do zakładki **Kopie zapasowe** witryny, gdzie możesz zrobić jej kopię albo przywrócić wcześniejszą.
 - **Za stara**: ostatnia udana jest zbyt dawna albo żadna się jeszcze nie zakończyła, choć serwer używa tego miejsca już wystarczająco długo. Jeśli serwer był przez jakiś czas wyłączony, nowa kopia zaczyna się sama.
 - **Jeszcze bez kopii**: pierwsza kopia całości dopiero powstanie.
-- **Nie wiadomo**: serwer nie potrafi podać wszystkiego, co jest do tego potrzebne, na przykład dlatego, że jego zegar chodzi albo chodził źle, że od trzech tygodni nie było sprawdzenia albo że nie da się odczytać ustawień zdalnego miejsca. Informuje o tym także góra strony. `sudo simple-panel server clock` ustawia zegar, a `sudo simple-panel backup setup` tworzy nowe ustawienia zdalnego miejsca.
+- **Nie wiadomo**: serwer nie potrafi podać wszystkiego, co jest do tego potrzebne, na przykład dlatego, że jego zegar chodzi albo chodził źle, że od trzech tygodni nie było sprawdzenia albo że nie da się odczytać ustawień zdalnego miejsca. Informuje o tym także góra strony. `sudo simple-panel setup` ustawia zegar, a `sudo simple-panel backup setup` tworzy nowe ustawienia zdalnego miejsca.
 
 Jeśli w którymś miejscu żadna stara kopia nie jest usuwana, ostrzeżenie nad jego nazwą podaje powód.
 
@@ -76,43 +76,40 @@ Miejsca są używane jedno po drugim: najpierw każda witryna jest zapisywana na
 Dla każdej witryny z osobna zostają:
 
 - wszystkie kopie z 14 dni przed jej najnowszą kopią oraz
-- najnowsza kopia z każdego z ostatnich 14 dni, w których jakaś jest.
+- najnowsza kopia z każdego z ostatnich 14 dni, 8 tygodni i 12 miesięcy, w których jakaś jest.
 
-Jeśli więc kopie witryny przestaną powstawać albo stracisz cały serwer, stare kopie zostają bez względu na wiek. Gdy po długiej przerwie albo na nowym serwerze kopie znów zaczną powstawać, pierwsza nowa nie wypiera starych: każdy dzień z nową kopią zajmuje miejsce jednego starego dnia. Jeśli z nowymi kopiami jest coś nie tak, trzeba to zauważyć w ciągu około dwóch tygodni. Kopia poprzedniego stanu, która powstała przy przywracaniu, liczy się dla danego dnia tylko wtedy, gdy nie ma z niego innej.
+Jeśli więc kopie witryny przestaną powstawać albo stracisz cały serwer, stare kopie zostają bez względu na wiek. Gdy po długiej przerwie albo na nowym serwerze kopie znów zaczną powstawać, pierwsza nowa nie wypiera starych: każdy dzień z nową kopią zajmuje miejsce jednego starego dnia. Kopia poprzedniego stanu, która powstała przy przywracaniu, liczy się dla danego dnia tylko wtedy, gdy nie ma z niego innej.
 
 ### Dłuższe przechowywanie kopii
 
-Aby przechowywać kopie przez inny czas, co najmniej 3 dni, wykonaj `sudo simple-panel backup retention --days 30`. To także usuwa kopie, które są wtedy za stare: z serwera od razu, a ze zdalnego miejsca przy następnej kopii całości. Najnowsza kopia każdej witryny zawsze zostaje.
+Podaj, ile chcesz dni, tygodni i miesięcy, na przykład więcej dni:
 
-Uszkodzenie może pozostać niezauważone dłużej niż kilka tygodni. Dlatego możesz dodatkowo zostawiać po jednej kopii z każdego tygodnia i miesiąca, co zajmuje znacznie mniej miejsca niż tyle samo dni. Najpierw sprawdź, ile by to było:
+```sh
+sudo simple-panel backup retention --days 30 --weeks 8 --months 12
+```
+
+Dotyczy to tak samo serwera i zdalnego miejsca:
+
+- To, czego nie podasz, zostaje bez zmian, więc samo `--days 30` nie zmienia niczego w tygodniach i miesiącach. `--weeks 0 --months 0` je wyłącza. Dni są co najmniej 3.
+- Zanim jakakolwiek kopia zniknie, polecenie podaje, ile ich zniknie w każdym miejscu i z kiedy jest najstarsza, i pyta o zgodę. Te z serwera znikają od razu, a te ze zdalnego miejsca przy następnej kopii całości. Najnowsza kopia każdej witryny, która jest na serwerze, zawsze zostaje.
+- Zawsze pyta o miejsce, w którym w chwili podłączenia były już kopie. Dopóki nie podasz, ile kopii przechowywać, nic nie jest tam usuwane.
+- Bieżący tydzień i miesiąc liczą się, gdy tylko mają kopię: jeśli kopia jest w każdym miesiącu, 12 miesięcy sięga w grudniu do ostatniej kopii ze stycznia. Tydzień zaczyna się w poniedziałek, a wszystkie czasy są w UTC.
+- Dzień, tydzień lub miesiąc bez żadnej kopii się nie liczy. Stare kopie zostają więc także wtedy, gdy serwer był długo wyłączony albo przepadł.
+- To, co już usunięto, nie wraca: tygodnie i miesiące zapełniają się od teraz.
+
+**W skrypcie zawsze podawaj `--yes`.** Bez terminala i bez `--yes` polecenie zatrzymuje się na pytaniu i niczego nie zmienia.
+
+Aby tylko zobaczyć, jak długo kopie są przechowywane, ile ich jest w każdym miejscu i z kiedy jest najstarsza, wykonaj to polecenie. Niczego nie zmienia:
 
 ```sh
 sudo simple-panel backup retention
 ```
 
-Dla każdego miejsca to polecenie podaje, jak długo kopie są przechowywane, z kiedy jest najstarsza i ile miejsca zajmie najwyżej każdy kolejny tydzień, miesiąc i dzień, sądząc po ostatnich kopiach. Dla serwera podaje też, ile dysku kopie mogą jeszcze zająć. Niczego nie zmienia. Potem podaj, czego chcesz, na przykład:
-
-```sh
-sudo simple-panel backup retention --days 14 --weeks 8 --months 12
-```
-
-Oprócz dni zostaje wtedy dla każdej witryny najnowsza kopia z każdego z ostatnich 8 tygodni i z każdego z ostatnich 12 miesięcy, w których jakaś jest:
-
-- Bieżący tydzień i miesiąc liczą się, gdy tylko mają kopię: jeśli kopia jest w każdym miesiącu, 12 miesięcy sięga w grudniu do ostatniej kopii ze stycznia. Tydzień zaczyna się w poniedziałek, a wszystkie czasy są w UTC.
-- Tydzień lub miesiąc bez żadnej kopii się nie liczy. Te kopie zostają więc także wtedy, gdy serwer był długo wyłączony albo przepadł, a każdy nowy tydzień lub miesiąc zajmuje miejsce jednego starego.
-- To, co już usunięto, nie wraca: tygodnie i miesiące zapełniają się od teraz.
-- To, czego nie podasz, zostaje bez zmian, ale pierwsze polecenie dla danego miejsca musi zawierać `--days`. Samo `--days 30` nie zmienia niczego w tygodniach i miesiącach, a `--weeks 0 --months 0` je wyłącza.
-- Polecenie podaje, ile kopii zniknie w każdym miejscu z powodu tej zmiany i z kiedy jest najstarsza. Jeśli zostawiasz mniej tygodni lub miesięcy niż dotąd, także pyta o zgodę, a skrypt musi podać `--yes`. Jeśli skracasz tylko liczbę dni, zaczyna od razu, żeby można było szybko zwolnić miejsce. Zawsze pyta jednak o miejsce, w którym w chwili podłączenia były już kopie, dopóki nie podasz, jak długo je przechowywać, a także wtedy, gdy dla jakiegoś miejsca nikt nigdy nie podał liczby i akurat nie da się z nim połączyć.
-
-**W skrypcie zawsze podawaj `--yes`,** także z samym `--days`. Polecenie może zadać pytanie, a bez terminala i bez `--yes` zatrzymuje się wtedy i niczego nie zmienia.
-
-W zdalnym miejscu często jest więcej przestrzeni niż na serwerze. `--only local` lub `--only remote` dotyczy tylko jednego z nich, na przykład `sudo simple-panel backup retention --days 14 --months 24 --only remote`.
-
 ### Kiedy znikają wszystkie kopie witryny
 
 Tylko w przypadku witryny usuniętej w panelu albo poleceniem `simple-panel site delete` znikają z czasem wszystkie kopie, **także te z tygodni i miesięcy**: gdy ostatnia, zrobiona przy usuwaniu, jest starsza niż ustawiona liczba dni, czyli 14, jeśli nikt jej nie zmienił. Do tego czasu także tej witryny dotyczą zasady opisane wyżej. Jeśli ostatnia kopia nie dotarła do zdalnego miejsca, na przykład dlatego, że nie działało, starsze zostają tam, dopóki ich nie usuniesz, zobacz [niżej](#removing-backups-by-hand). Tak samo jest wszędzie, jeśli usuniesz witrynę z opcją `--without-backup`, a wtedy `backup restore --all` na nowym serwerze przywraca także tę witrynę.
 
-Jeśli użyjesz nazwy usuniętej witryny ponownie, zanim to nastąpi, na przykład dla innego klienta, kopie poprzedniej witryny liczą się jako kopie nowej i zostają razem z nimi. Przy samych dniach znikają po mniej więcej tylu dniach z nową kopią. Przy tygodniach i miesiącach niektóre zostają dłużej: przy 12 miesiącach do chwili, gdy kopię ma 12 późniejszych miesięcy, czyli około roku. Jeśli nie mogą zostać, [usuń je ręcznie](#removing-backups-by-hand), zanim utworzysz nową witrynę.
+Jeśli użyjesz nazwy usuniętej witryny ponownie, zanim to nastąpi, na przykład dla innego klienta, kopie poprzedniej witryny liczą się jako kopie nowej i zostają razem z nimi. Przy 12 miesiącach niektóre z nich zostają do chwili, gdy kopię ma 12 późniejszych miesięcy, czyli około roku. Jeśli nie mogą zostać, [usuń je ręcznie](#removing-backups-by-hand), zanim utworzysz nową witrynę.
 
 Nic nie jest usuwane ze względu na wiek, dopóki zegar serwera nie jest zsynchronizowany albo są kopie z przyszłości: przy złym zegarze dobra kopia wygląda na starą. Strona **Kopie zapasowe** o tym informuje. Tylko Twoje własne polecenie `sudo simple-panel backup retention` mimo to usuwa kopie z serwera, bo może to być potrzebne przy pełnym dysku. Informuje wtedy o tym.
 
@@ -177,7 +174,7 @@ Kto jest rootem na Twoim serwerze, ma też klucze do zdalnego miejsca. Kopie mo�
 
 **Wersjonowanie z blokadą obiektów (zalecane, tylko S3).** Włącz dla bucketu wersjonowanie i blokadę obiektów (object lock) z domyślnym czasem ochrony, na przykład 30 dni. Usunięty lub nadpisany obiekt zostaje wtedy jako starsza wersja, której nikt nie usunie przed czasem, nawet z Twoim kluczem do magazynu. Panel działa jak zwykle. Dodaj regułę cyklu życia (lifecycle), która po tym samym czasie usuwa nieaktualne wersje, bo inaczej bucket będzie rósł bez końca. Aby użyć kopii po ataku, skopiuj bucket w stanie sprzed ataku do nowego, na przykład poleceniem `rclone copy --s3-version-at "2026-12-20" ...`, i odzyskaj dane z niego.
 
-**Klucz tylko do dopisywania (S3).** Daj serwerowi klucz, który nie może usuwać kopii, i uruchom konfigurację z `--append-only`. Serwer nigdy wtedy niczego tam nie usuwa i tak zostaje, dopóki nie uruchomisz konfiguracji z `--append-only=false` albo nie podłączysz tego miejsca do innego serwera, któremu trzeba to podać od nowa. Klucz potrzebuje `s3:ListBucket` i `s3:GetBucketLocation` dla bucketu, `s3:GetObject` i `s3:PutObject` dla wszystkiego w katalogu, a `s3:DeleteObject` tylko dla `locks/*` w tym katalogu. `s3:PutObject` nadal pozwala nadpisywać obiekty, więc wersjonowanie jest potrzebne także tutaj. Nic nie jest wtedy usuwane samo. Od czasu do czasu usuwaj stare kopie z własnego komputera, kluczem, który na to pozwala. Najpierw poszukaj kopii, w których brakuje plików:
+**Klucz tylko do dopisywania (S3).** Daj serwerowi klucz, który nie może usuwać kopii, i uruchom konfigurację z `--append-only`. Serwer nigdy wtedy niczego tam nie usuwa i tak zostaje, dopóki nie uruchomisz konfiguracji z `--append-only=false` albo nie podłączysz tego miejsca do innego serwera, któremu trzeba to podać od nowa. Nawet wtedy niczego tam nie usuwa, dopóki nie podasz, ile kopii zostawiać: `sudo simple-panel backup retention`. Klucz potrzebuje `s3:ListBucket` i `s3:GetBucketLocation` dla bucketu, `s3:GetObject` i `s3:PutObject` dla wszystkiego w katalogu, a `s3:DeleteObject` tylko dla `locks/*` w tym katalogu. `s3:PutObject` nadal pozwala nadpisywać obiekty, więc wersjonowanie jest potrzebne także tutaj. Nic nie jest wtedy usuwane samo. Od czasu do czasu usuwaj stare kopie z własnego komputera, kluczem, który na to pozwala. Najpierw poszukaj kopii, w których brakuje plików:
 
 ```sh
 restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY snapshots --host simple-panel-incomplete
@@ -254,7 +251,7 @@ Witryna wraca w całości, taka jak w tej kopii: pliki, bazy danych z hasłami, 
 
 - Jej Redis, jeśli go miała, wraca pusty.
 - Jej programy i włączone zadania crona znów działają, na przykład wysyłają pocztę, także program, który był wstrzymany.
-- Jeśli jej sieć była zamknięta, znów jest zamknięta, z ówczesnymi wyjątkami. Pytanie przed przywróceniem je wymienia i podaje, co jest dziś na tych portach. W przypadku [odwrotnego proxy](sites.md#a-reverse-proxy) podaje też ówczesną aplikację, do której znów trafiają żądania. Panel czyta w tym celu kopię, co może potrwać półtorej minuty, jeśli jest ona w zdalnym miejscu. Jeśli nie da się jej odczytać, pytanie o tym mówi, a witrynę i tak możesz odzyskać. Jeśli to inny serwer niż wtedy, sprawdź potem zakładkę **Sieć**: port 3000 albo `10.0.0.5` może tu być czymś innym. Jeśli sieć była wtedy otwarta, znów jest otwarta. Serwer, który [nie może załadować reguł](server.md#the-rules-for-the-network) potrzebnych do zamknięcia sieci, nie odzyska witryny, której sieć była zamknięta.
+- Znów ma ówczesne wyjątki w [sieci](sites.md#what-a-site-reaches). Pytanie przed przywróceniem je wymienia. W przypadku [odwrotnego proxy](sites.md#a-reverse-proxy) podaje też ówczesną aplikację, do której znów trafiają żądania. Panel czyta w tym celu kopię, co może potrwać półtorej minuty, jeśli jest ona w zdalnym miejscu. Jeśli nie da się jej odczytać, pytanie o tym mówi, a witrynę i tak możesz odzyskać. Jeśli to inny serwer niż wtedy, sprawdź potem zakładkę **Sieć**: port 3000 albo `10.0.0.5` może tu być czymś innym. Serwer, który [nie może wczytać reguł](server.md#the-rules-for-the-network) dla sieci, nie odzyska witryny.
 - Ówczesne klucze SSH znów pozwalają się zalogować, także klucz, który od tamtej pory został usunięty. Sprawdź potem zakładkę **SSH**.
 - Bazy danych mają ówczesne hasła, także jeśli od tamtej pory zostały zmienione, bo znał je ktoś inny. W takim razie wybierz potem **Nowe hasło** na zakładce **Bazy danych** i wpisz nowe do konfiguracji aplikacji.
 - Jeśli ktoś włamał się do witryny, wybierz kopię sprzed włamania.
@@ -304,7 +301,7 @@ Komunikaty serwera są po angielsku, więc podajemy je tu tak, jak je zobaczysz.
 - **„No answer within 1m”**: ze zdalnym miejscem nie da się połączyć albo odrzuca ono klucze. Reszta komunikatu mówi, co jest przyczyną. Aby zmienić klucze, uruchom ponownie `sudo simple-panel backup setup`.
 - **„... is locked by others”**: program, który używa tego miejsca, zostawił tam blokadę, najpewniej dlatego, że został nagle przerwany. Panel sam usuwa własne blokady, ale nie cudze, bo ich właściciele mogą jeszcze pracować. Komunikat podaje nazwę drugiego serwera i to, kiedy ostatnio tam był. Jeśli tego serwera już nie ma, wykonaj `sudo simple-panel backup unlock`. To samo polecenie usuwa uszkodzoną blokadę. Jeśli tamten serwer nadal działa, nie może używać tego miejsca: najpierw wyłącz na nim kopie. Przy ręcznym użyciu restica to samo robi `restic unlock`.
 - **„The backup got no further for 30 minutes” lub „was not done after 6 hours”**: tworzenie kopii tej witryny zostało przerwane, żeby przyszła kolej na inne, a następnym razem będzie ona ostatnia. Być może coś w plikach witryny każe resticowi czekać, na przykład potok nazwany podstawiony w miejsce pliku, albo są tam pliki z dziurami, mające wiele terabajtów; znajdują je `sudo find /var/www/DOMAIN -type p` i `sudo find /var/www/DOMAIN -size +100G`. Usuń je przez SFTP lub SSH jako użytkownik witryny i nie wklejaj ich nazw do powłoki roota: wybrała je witryna. Jeśli witryna jest naprawdę tak duża albo Twoje łącze tak wolne, daj więcej czasu poleceniem `sudo simple-panel backup limit --hours 24`. Ceną jest to, że dopóki trwa ta kopia, nie zaczyna się żadna inna, także na serwerze. Po dużym pierwszym wysyłaniu przywróć więc limit: `sudo simple-panel backup limit --hours 6`.
-- **„The clock of this server is not synchronized”** lub **„have a time in the future”**: zegar serwera nie jest synchronizowany (w panelu: „Zegar tego serwera nie jest synchronizowany”) albo jakieś kopie mają czas z przyszłości. Nowe kopie powstają, ale żadna nie jest usuwana ze względu na wiek, więc dysk powoli się zapełnia. `sudo simple-panel server clock` ustawia zegar. Jeśli zegar chodzi dobrze i tylko niektóre kopie mają zły czas, komunikat zawiera polecenie, które mówi o tym panelowi.
+- **„The clock of this server is not synchronized”** lub **„have a time in the future”**: zegar serwera nie jest synchronizowany (w panelu: „Zegar tego serwera nie jest synchronizowany”) albo jakieś kopie mają czas z przyszłości. Nowe kopie powstają, ale żadna nie jest usuwana ze względu na wiek, więc dysk powoli się zapełnia. `sudo simple-panel setup` włącza program, który ustawia zegar. Jeśli zegar chodzi dobrze i tylko niektóre kopie mają zły czas, komunikat zawiera polecenie, które mówi o tym panelowi.
 - **„A backup, a restore or another setup is running on this server”**: `sudo simple-panel backup setup` zmienia zdalne miejsce tylko wtedy, gdy nic go nie używa, a teraz trwa tworzenie kopii, przywracanie albo inna konfiguracja. Uruchom to polecenie ponownie, gdy się zakończy; pokazuje to strona **Kopie zapasowe**.
 - **„There is another one now than the one that was set up”**: ktoś podstawił inne kopie w miejsce tych, które zna panel, na przykład ze starego dysku. Komunikat zawiera polecenie, po którym panel będzie ich używać.
 - **„A restore of ... needs the database ...”**: przywracanie rezerwuje nazwy swoich baz danych i ich użytkowników, dopóki się nie zakończy. Poczekaj na to albo wybierz inną nazwę.
@@ -325,13 +322,13 @@ Komunikaty serwera są po angielsku, więc podajemy je tu tak, jak je zobaczysz.
 
 Panel też potrzebuje trochę miejsca, żeby ktoś mógł się zalogować i zacząć operację. Trzyma na to 8 MB, które zwalnia, gdy nic już nie da się zapisać: spróbuj wtedy jeszcze raz i wyłącz albo usuń witrynę, która zapełnia dysk. Gdy i to miejsce się skończy, zalogowana osoba może czytać strony jeszcze przez najwyżej godzinę, ale nikt nie może się zalogować, a po ponownym uruchomieniu panel pokazuje tylko stronę, która o tym mówi. Wszystko, co jest tu opisane, działa przez SSH, także wtedy. Gdy miejsce się znajdzie, panel uruchamia się sam.
 
-1. Skróć czas przechowywania kopii. To działa także na pełnym dysku, od razu usuwa starsze kopie i podaje, ile miejsca to zwolniło. Najnowsza kopia każdej witryny zostaje, a dzięki `--only local` zdalne miejsce zachowuje to, co ma. Jeśli na dysku są też kopie utraconego serwera, które ten serwer przejął, liczba dotyczy także ich, więc podaj taką, która dla nich wystarczy:
+1. Przechowuj mniej kopii. To działa także na pełnym dysku. Polecenie podaje, ile kopii zniknie w każdym miejscu, i pyta o zgodę, a potem od razu usuwa te z serwera i podaje, ile miejsca to zwolniło. Najnowsza kopia każdej witryny, która jest na serwerze, zostaje:
 
    ```sh
-   sudo simple-panel backup retention --days 7 --only local
+   sudo simple-panel backup retention --days 7
    ```
 
-   Jeśli przechowujesz kopie tygodniowe lub miesięczne, zostają. `sudo simple-panel backup retention --weeks 0 --months 0 --only local` usuwa z serwera także je, na zawsze, i wcześniej o to pyta.
+   Kopie z tygodni i miesięcy zostają. `sudo simple-panel backup retention --weeks 0 --months 0` usuwa także je, na zawsze.
 
 2. Jeśli to nie wystarczy, sprawdź, co zajmuje miejsce. Usuń duże pliki, których nikt nie potrzebuje, albo całe witryny:
 
@@ -345,7 +342,7 @@ Panel też potrzebuje trochę miejsca, żeby ktoś mógł się zalogować i zacz
 3. Gdy miejsce już jest, przywróć liczbę dni i zrób nową kopię. Pierwsze polecenie podało, jaka była wcześniej; jeśli nikt jej nie zmieniał, to 14.
 
    ```sh
-   sudo simple-panel backup retention --days 14 --only local
+   sudo simple-panel backup retention --days 14
    sudo simple-panel backup run
    ```
 

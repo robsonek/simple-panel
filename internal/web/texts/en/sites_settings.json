@@ -82,7 +82,6 @@
   "no_last_backup": "There are no backups on this server yet, and without a last one the panel does not delete a site. To set them up, run on the server: `sudo simple-panel setup`",
   "last_backup": "A last backup is made first. If that fails, nothing is deleted. What the site writes after that backup has begun, until the site is stopped, may not be in it.",
   "last_kept_not_known": "How long that backup is kept is not known right now.",
-  "last_kept_unsaid": "The backup is kept for a time that is not known.",
   "last_kept": {"one": "The backup is kept for {n} day.", "other": "The backup is kept for {n} days."},
   "last_kept_at_least": {"one": "The backup is kept for at least {n} day.", "other": "The backup is kept for at least {n} days."},
   "earlier_go": "When that time is over, it is deleted together with all earlier backups of {site}, also those of a server that was lost.",

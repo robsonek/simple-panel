@@ -263,19 +263,6 @@ func TestThePasswordStaysUntilNginxHasReadItsFiles(t *testing.T) {
 	s.wantGate("with new workers")
 }
 
-func TestTheGateLeavesTheWorkOfSomebodyAlone(t *testing.T) {
-	s := installed(t)
-	s.write(PanelPasswords, "panel:x\n")
-	mine := strings.Replace(s.read(PanelVhost), asksForPassword, "\n", 1) // as somebody did it before there was a switch
-	s.write(PanelVhost, mine)
-	for name, auth := range map[string]*api.BasicAuth{"none": nil, "another": gateAuth("team", "a")} {
-		wantError(t, s.gate(auth), rpc.CodeConflict, "somebody has changed "+PanelVhost)
-		if s.read(PanelVhost) != mine || s.read(PanelPasswords) != "panel:x\n" || !s.gateNow().Gate || !s.gateNow().Unclear {
-			t.Errorf("%s: something was changed: %+v", name, s.gateNow())
-		}
-	}
-}
-
 func TestWhatTheGateSaysAtTheEnd(t *testing.T) {
 	s := installed(t)
 	said := func(auth *api.BasicAuth) string {
@@ -338,11 +325,11 @@ func TestNoSiteGetsANameOfThePanel(t *testing.T) {
 		return err
 	}
 	s.write(SetupPath, `{"Domain": "panel.example", "Finished": true}`)
-	s.writeAsPanel(PanelVhost, string(PanelVhostConf(PanelHost{Domain: former})))
+	s.write(PanelVhost, string(PanelVhostConf(PanelHost{Domain: former})))
 	for name, aliases := range map[string][]string{"panel.example": nil, "former.example": nil, "a.example": {"panel.example"}, "b.example": {"former.example"}} {
 		wantError(t, apply(name, aliases...), rpc.CodeConflict, "is the address of the panel")
 	}
-	s.writeAsPanel(PanelVhost, string(PanelVhostConf(PanelHost{Domain: d})))
+	s.write(PanelVhost, string(PanelVhostConf(PanelHost{Domain: d})))
 	if err := os.Remove(s.at(SetupPath)); err != nil {
 		t.Fatal(err)
 	}

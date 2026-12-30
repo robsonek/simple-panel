@@ -82,7 +82,6 @@
   "no_last_backup": "Ainda não há backups neste servidor, e sem um último backup o painel não exclui um site. Para configurá-los, execute no servidor: `sudo simple-panel setup`",
   "last_backup": "Antes é feito um último backup. Se ele falhar, nada é excluído. O que o site gravar depois do começo desse backup, até o site ser parado, pode não estar nele.",
   "last_kept_not_known": "Neste momento, não se sabe por quanto tempo esse backup é mantido.",
-  "last_kept_unsaid": "O backup é mantido por um tempo desconhecido.",
   "last_kept": {"one": "O backup é mantido por {n} dia.", "many": "O backup é mantido por {n} de dias.", "other": "O backup é mantido por {n} dias."},
   "last_kept_at_least": {"one": "O backup é mantido por pelo menos {n} dia.", "many": "O backup é mantido por pelo menos {n} de dias.", "other": "O backup é mantido por pelo menos {n} dias."},
   "earlier_go": "Quando esse prazo terminar, ele é excluído junto com todos os backups anteriores do site {site}, também os de um servidor que foi perdido.",

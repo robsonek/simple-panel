@@ -23,7 +23,7 @@ type Memory struct {
 	To         string
 
 	Things []thing
-	Rest   time.Duration // until the next mail may go out
+	Quiet  time.Duration // since the last mail
 	Idle   time.Duration // since the mail server has taken a mail or a login
 
 	LastMail time.Time // only shown
@@ -64,6 +64,7 @@ type thing struct {
 	Title string // of the warning when it was last there
 	Among bool   // which was about others as well
 	Level string
+	Since time.Time // when it was there for the first time, only shown
 
 	There  time.Duration // it has been there, with breaks shorter than goneAfter
 	Danger time.Duration // the same as a danger
@@ -243,7 +244,7 @@ func (m *Memory) passes(now Moment) time.Duration {
 	elapsed, _ := now.Since(m.Moment)
 	m.Moment = now
 	m.Idle += elapsed
-	m.Rest = max(0, m.Rest-elapsed)
+	m.Quiet += elapsed
 	if f := m.Failing; f != nil {
 		f.For += elapsed
 		f.Wait -= elapsed
@@ -257,7 +258,7 @@ func (m *Memory) uses(s Settings) {
 		m.SettingsID, m.Failing = s.ID, nil
 	}
 	if m.To != s.To.String() {
-		m.To, m.Rest = s.To.String(), 0
+		m.To = s.To.String()
 		for i := range m.Things {
 			m.Things[i].Told = ""
 		}
@@ -265,20 +266,28 @@ func (m *Memory) uses(s Settings) {
 }
 
 // next takes in a report, and says whether a mail is to go out now, or only a login to see whether one could.
-func (m *Memory) next(r status.Report, elapsed time.Duration) (n news, due, check bool) {
-	m.looks(r, elapsed)
+func (m *Memory) next(r status.Report, elapsed time.Duration, now time.Time) (n news, due, check bool) {
+	m.looks(r, elapsed, now)
 	if m.Failing != nil && m.Failing.Wait > 0 {
 		return news{}, false, false
 	}
 	n, due = m.newsOf(r)
-	due = due && m.Rest == 0
+	n.at, due = now, due || m.reminds(n)
 	// After an error it goes on trying although nothing is due any more, or the panel would say for up to a day that no
 	// mails go out. That the server lets it in does not show that it takes a mail: if not, the next one finds that out.
 	return n, due, !due && (m.Idle >= checkAfter || m.Failing != nil)
 }
 
+// reminds reports whether it is time to say once more what is still there. What nobody can tell brings no mail by itself:
+// nobody would ever find out about a site that is turned off. An agent that is silent is a problem of its own.
+func (m *Memory) reminds(n news) bool {
+	return len(n.Still) > 0 && m.Quiet >= remindAll || slices.ContainsFunc(n.Still, isUrgent) && m.Quiet >= remindUrgent
+}
+
+func isUrgent(e Entry) bool { return e.Urgent }
+
 // looks takes in what a report says. elapsed has passed since the one before.
-func (m *Memory) looks(r status.Report, elapsed time.Duration) {
+func (m *Memory) looks(r status.Report, elapsed time.Duration, now time.Time) {
 	at, seen := map[id]int{}, map[id]bool{}
 	for i := range m.Things {
 		at[m.Things[i].id()] = i
@@ -288,6 +297,7 @@ func (m *Memory) looks(r status.Report, elapsed time.Duration) {
 		names := namesOf(p)
 		for _, name := range names {
 			one := newThing(p, name)
+			one.Since = now
 			if seen[one.id()] { // two warnings about the same, the more urgent one first
 				continue
 			}
@@ -339,9 +349,10 @@ type Entry struct {
 	Urgent      bool
 	Site        string
 	Title, Text string
-	Command     string   // one of commands, and not from the report
-	HasCommand  bool     // the report has one, which the dashboard shows
-	Names       []string // what it is about, if the title does not say that
+	Command     string    // one of commands, and not from the report
+	HasCommand  bool      // the report has one, which the dashboard shows
+	Names       []string  // what it is about, if the title does not say that
+	Since       time.Time // of what is still there
 }
 
 // news is what is due for a mail.
@@ -349,10 +360,11 @@ type news struct {
 	New, Gone, Still, Unknown []Entry
 
 	told, gone []*thing
+	at         time.Time
 }
 
 // onlyInText are the warnings whose title does not say what they are about even if that is a single thing.
-var onlyInText = []string{"files-changed", "ssh-exceptions"}
+var onlyInText = []string{"ssh-exceptions"}
 
 // newsOf returns what is to be told after a look at a report, and whether there is a reason for a mail.
 func (m *Memory) newsOf(r status.Report) (n news, due bool) {
@@ -380,6 +392,11 @@ func (m *Memory) newsOf(r status.Report) (n news, due bool) {
 			due = due || slices.ContainsFunc(things, (*thing).due)
 			n.New, n.told = append(n.New, e), append(n.told, things...)
 		case slices.ContainsFunc(things, (*thing).told):
+			for _, t := range things {
+				if e.Since.IsZero() || t.told() && t.Since.Before(e.Since) {
+					e.Since = t.Since
+				}
+			}
 			n.Still = append(n.Still, e)
 		}
 	}
@@ -387,19 +404,25 @@ func (m *Memory) newsOf(r status.Report) (n news, due bool) {
 	for i := range m.Things {
 		switch t := &m.Things[i]; {
 		case !t.told(), there[t.id()]:
-		case cannotTell(r, t): // also if it was gone already, and the mail about that has to wait
-			n.Unknown = t.addTo(n.Unknown)
+		case cannotTell(r, t): // also if it was gone already, and the mail server has not taken the mail about that
+			n.Unknown = t.addTo(n.Unknown, Entry{Urgent: t.Level == status.Danger, Since: t.Since})
 		case t.isGone():
-			due, n.gone, n.Gone = true, append(n.gone, t), t.addTo(n.Gone)
+			due, n.gone, n.Gone = true, append(n.gone, t), t.addTo(n.Gone, Entry{})
 		}
 	}
+	slices.SortStableFunc(n.Unknown, func(x, y Entry) int { // the others have an order already, see problemsOf
+		if x.Urgent == y.Urgent {
+			return 0
+		}
+		return map[bool]int{true: -1, false: 1}[x.Urgent]
+	})
 	return n, due
 }
 
 // addTo adds a thing that the report does not have. The title of a warning about several things can be about the others,
 // so what the key means takes its place, once for all of them.
-func (t *thing) addTo(all []Entry) []Entry {
-	e := Entry{Site: t.Site, Title: t.Title}
+func (t *thing) addTo(all []Entry, e Entry) []Entry {
+	e.Site, e.Title = t.Site, t.Title
 	if meaning := status.Keys[t.Key]; t.Among && meaning != "" {
 		e.Title = strings.ToUpper(meaning[:1]) + meaning[1:]
 	}
@@ -407,7 +430,7 @@ func (t *thing) addTo(all []Entry) []Entry {
 		e.Names = []string{t.Name}
 	}
 	if i := slices.IndexFunc(all, func(other Entry) bool { return other.Site == e.Site && other.Title == e.Title }); i >= 0 {
-		all[i].Names = append(all[i].Names, e.Names...)
+		all[i].Names, all[i].Urgent = append(all[i].Names, e.Names...), all[i].Urgent || e.Urgent
 		return all
 	}
 	return append(all, e)
@@ -435,7 +458,7 @@ func (m *Memory) arrived(n news, at time.Time) {
 		t.Told = ""
 	}
 	m.forgets()
-	m.LastMail, m.Rest = at, mailAfter
+	m.LastMail, m.Quiet = at, 0
 	m.works()
 }
 

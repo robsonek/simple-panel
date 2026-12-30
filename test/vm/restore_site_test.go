@@ -40,10 +40,10 @@ func TestRestoreOfADeletedSiteInThePanel(t *testing.T) {
 	key, public := newKey(t, "ola")
 	applyKeys(t, spec, public)
 	mustSetRedis(t, spec, []string{"second 64 refuse"})
-	// Its network is closed, with exceptions, which no page shows yet.
+	// It has exceptions for its network.
 	aptGet(t, "install", "nftables")
 	database := parse(t, ident.ParsePort, "5432")
-	spec.Network = api.NetworkSpec{Closed: true, Ports: []ident.Port{parse(t, ident.ParsePort, "3000")}, Networks: []api.NetworkAccess{{Network: netip.MustParsePrefix("10.0.0.5/32"), Port: &database}}}
+	spec.Network = api.NetworkSpec{Ports: []ident.Port{parse(t, ident.ParsePort, "3000")}, Networks: []api.NetworkAccess{{Network: netip.MustParsePrefix("10.0.0.5/32"), Port: &database}}}
 	mustApply(t, spec)
 	const restoreForm = "/backups/restore/shop.test"
 	path := func() string {
@@ -71,7 +71,7 @@ func TestRestoreOfADeletedSiteInThePanel(t *testing.T) {
 		}
 		form := url.Values{"version": {versionOn(t, page)}, "backup": {good.Place + " " + good.ID}}
 		question := b.post(t, restoreForm, form)
-		if !strings.Contains(question.body, "Allowed again:</strong> port 3000 of this server and 10.0.0.5 port 5432.") || !strings.Contains(question.body, "At port 3000:</strong>") {
+		if !strings.Contains(question.body, "Allowed again:</strong> port 3000 of this server and 10.0.0.5 port 5432.") {
 			t.Errorf("the question does not name the exceptions of the backup: %s", question.body)
 		}
 		return b.confirm(t, restoreForm, question, "This brings shop.test back from the backup of "+good.Time.UTC().Format("2 Jan 2006, 15:04:05 UTC"))

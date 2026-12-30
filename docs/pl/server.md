@@ -81,35 +81,25 @@ Niektóre aktualizacje zaczynają działać dopiero po ponownym uruchomieniu ser
 
 Jeśli witryna ma [programy](programs.md), które właśnie pracują, może to potrwać nawet dziesięć minut dłużej: mogą najpierw dokończyć swoją pracę, a do tego czasu ich bazy danych i Redis działają. Nie odcinaj w tym czasie zasilania. Wielu dostawców robi właśnie to, gdy uruchamiasz serwer ponownie na ich stronie.
 
+## Reguły sieciowe
+
+Tabela nftables odgradza każdą witrynę od reszty tego serwera i od sieci prywatnych, zobacz [Z czym łączy się witryna](sites.md#what-a-site-reaches). Wczytuje się przy starcie serwera, przed każdą witryną, a jeśli coś ją usunie, panel przywraca ją w ciągu kilku sekund.
+
+Jeśli nie da się jej wczytać, pulpit o tym mówi i podaje polecenie, które pokazuje przyczynę. Panel próbuje ponownie co kilka minut. Dopóki to nie zostanie naprawione, nie można utworzyć witryny, a po ponownym uruchomieniu serwera żadna witryna się nie uruchamia.
+
 ## Zalecenia
 
-Niektóre ustawienia serwera nie należą do panelu, ale witryny od nich zależą. Jeśli któreś jest złe, strona **Serwer** mówi o tym w części **Zalecenia**. Każdy wiersz się rozwija i pokazuje, do czego to prowadzi, oraz jedno polecenie, które to poprawia. Panel nie zmienia tych ustawień sam. Tylko [zalecenie o otwartych witrynach](#sites-that-reach-everything) realizuje się w panelu i nie ma ono polecenia.
+O niektórych rzeczach decydujesz Ty, na przykład o tym, czy SSH przyjmuje hasła. Strona **Serwer** wymienia je w części **Zalecenia**. Każdy wiersz się rozwija i pokazuje, do czego to prowadzi, oraz jedno polecenie. Panel sam niczego z tego nie zmienia.
 
 1. Wybierz **Kopiuj polecenie**.
 2. Zaloguj się na serwer przez SSH jako jego administrator, wklej polecenie i naciśnij Enter. Mówi ono, co robi, a na końcu, co się zmieniło.
 3. Załaduj stronę ponownie. Gdy ustawienie jest już dobre, zalecenia nie ma.
 
-Każde z tych poleceń możesz wykonać ponownie w dowolnej chwili. Jeśli coś się nie uda albo naciśniesz Ctrl-C, polecenie cofa to, co zrobiło, i mówi dlaczego. Tylko program ustawiający zegar, raz włączony, pozostaje włączony.
+Każde z tych poleceń możesz wykonać ponownie w dowolnej chwili.
 
-Zły czas jest też ostrzeżeniem na pulpicie, bo gdy zegar odbiega za bardzo, nikt nie może się zalogować. W pierwszych minutach po starcie serwera nie wiadomo jeszcze, czy coś ten zegar ustawia.
+**Ukryj** przenosi zalecenie, z którego nie chcesz skorzystać, pod pozostałe, a **Pokaż znowu** je przywraca. Wraca ono też samo, gdy to samo zepsuje się znowu po tym, jak było w porządku.
 
-**Ukryj** przenosi zalecenie, z którego nie chcesz skorzystać, pod pozostałe, a **Pokaż znowu** je przywraca. Wraca ono też samo, gdy panel zalecałby już coś innego, na przykład dlatego, że MariaDB potrzebuje teraz dwa razy tyle, albo gdy to samo zepsuje się znowu po tym, jak było w porządku.
-
-To, czego panel nie może ustalić, na przykład dlatego, że MariaDB nie działa, jest wymienione u góry strony. Nie liczy się jako coś, co jest w porządku.
-
-### Witryny, które mogą łączyć się ze wszystkim
-
-„3 witryny mogą łączyć się ze wszystkim na tym serwerze” wymienia witryny, których [sieć jest otwarta](sites.md#what-a-site-reaches). Mogą też łączyć się ze wszystkim w sieci prywatnej serwera. Kto włamie się do jednej z nich, dostanie się stamtąd do Twoich innych aplikacji i serwerów. To zalecenie, a nie ostrzeżenie: nic nie jest zepsute i nikt nie dostaje o tym maila.
-
-1. Wybierz pierwszą witrynę: otworzy się jej zakładka **Sieć**. Tam wybierz **Zamknij sieć**. Zakładka i pytanie mówią, co przestanie działać.
-2. Wypróbuj witrynę. Jeśli jakieś połączenie jest odrzucane, [zezwól tylko na nie](sites.md#if-something-is-refused).
-3. Gdy masz pewność, że pierwsza działa, przejdź do następnej.
-
-Jeśli ukryjesz to zalecenie, pozostanie ukryte, także dla kolejnych witryn, dopóki choć jedna witryna jest otwarta. Nie ma go, gdy nie da się wczytać opisanych niżej reguł, bo wtedy żadnej witryny nie można zamknąć.
-
-### Reguły sieciowe
-
-Panel zapisuje w tabeli nftables, z czym mogą łączyć się witryny na tym serwerze. Na serwerze, którego system nie zna takich reguł, na przykład w niektórych kontenerach, nie jest to możliwe i nie ma czego naprawiać: ukryj to zalecenie. Wszystkie witryny działają tam jak zwykle, ale [nie można zamknąć sieci żadnej z nich](sites.md#what-a-site-reaches): nowa witryna jest tam otwarta, a jej utworzenie wymaga kodu. Na każdym innym serwerze panel co kilka minut próbuje wczytać je ponownie.
+To, czego panel nie może ustalić, jest wymienione u góry strony. Nie liczy się jako coś, co jest w porządku.
 
 ### Hasła przez SSH
 
@@ -118,46 +108,6 @@ sudo simple-panel ssh confirm
 ```
 
 Dopóki SSH przyjmuje hasła, każdy, kto ma do niego dostęp, może próbować zgadnąć któreś z nich. Zaloguj się swoim kluczem i wykonaj polecenie w tej sesji: od tej chwili SSH przyjmuje tylko klucze, a root nie może się logować, chyba że to on jest administratorem. W sesji otwartej w inny sposób polecenie niczego nie zmienia i mówi dlaczego, żeby nie odciąć Ci dostępu. Jeśli potrzebujesz haseł, ukryj to zalecenie. Nic innego przed nimi nie ostrzega i nikt nie dostaje o tym maila.
-
-### Zegar
-
-```sh
-sudo simple-panel server clock
-```
-
-Włącza program, który ustawia zegar, a jeśli żadnego nie ma, instaluje `systemd-timesyncd`. Trwa to najwyżej dwie minuty. Jeśli zegar nadal nie jest ustawiony, sieć serwera nie przepuszcza czasu: chodzi o NTP, port 123 przez UDP. Zapytaj o to swojego dostawcę.
-
-### Pamięć wymiany (swap)
-
-```sh
-sudo simple-panel server swap
-```
-
-Tworzy plik `/swapfile` o wielkości 2 GB, który jest używany także po ponownym uruchomieniu serwera. Jeśli taki plik już jest, używa go. Jeśli to niemożliwe albo plik mógł otworzyć ktoś inny niż root, tworzy nowy, a poprzedni usuwa. Potrzebuje 4 GB wolnego miejsca, a strona zaleca to od 6 GB wolnego. [Pełny dysk](backups.md#the-disk-is-full) mówi, jak zwolnić miejsce.
-
-Każda witryna może użyć najwyżej 512 MB pamięci wymiany na swoje PHP, zadania crona, programy i Redisa razem i drugie tyle na swoje sesje SSH. Witryna, która chce za dużo pamięci, nie może więc zapełnić jej wszystkim innym.
-
-### Pamięć dla MariaDB
-
-```sh
-sudo simple-panel server mariadb-memory 1152M
-```
-
-Na stronie jest rozmiar odpowiedni dla Twojego serwera: tyle, ile zajmują dane, i jedna czwarta więcej, ale najwyżej jedna czwarta pamięci. Strona zaleca więcej, gdy danych jest o połowę więcej, niż MariaDB może trzymać w pamięci, a mniej, gdy MariaDB może zająć ponad 60% pamięci i na wszystko inne zostaje mniej niż 8 GB.
-
-MariaDB uruchamia się przy tym ponownie, więc przez kilka sekund witryny nie mają bazy danych: wybierz spokojną chwilę. Polecenie najpierw sprawdza konfigurację MariaDB, czeka na tworzenie kopii lub przywracanie, które jej potrzebuje, i wraca do poprzedniego rozmiaru, jeśli MariaDB nie wystartuje z nowym.
-
-Rozmiar jest w pliku `/etc/mysql/mariadb.conf.d/95-buffer-pool.cnf`. Ten plik należy do Ciebie: nie zmienia go ani panel, ani aktualizacja. Aby cofnąć zmianę, usuń go i uruchom ponownie MariaDB na stronie **Serwer**. Jeśli rozmiar ustawia też inny plik o nazwie późniejszej w kolejności, polecenie go wymienia i niczego nie zmienia.
-
-### Pamięć dla Redisa
-
-```sh
-sudo simple-panel server overcommit
-```
-
-Strona zaleca to tylko wtedy, gdy któraś witryna ma [Redisa](redis.md). Gdy Redis zapisuje dane na dysk, robi to drugi proces, który dzieli pamięć z pierwszym. Bez tego ustawienia Linux może odmówić jego uruchomienia, choć ten proces prawie nie potrzebuje własnej pamięci. Wtedy dane nie są zapisywane: awaria oznacza utratę wszystkiego od ostatniego zapisu albo pliki Redisa stale rosną. Polecenie niczego nie przerywa.
-
-Ustawienie to `vm.overcommit_memory = 1` w pliku `/etc/sysctl.d/95-overcommit.conf` i dotyczy wszystkich programów na serwerze. Ten plik należy do Ciebie: nie zmienia go ani panel, ani aktualizacja. Aby cofnąć zmianę, usuń go i uruchom ponownie serwer. Jeśli inny plik ma już to ustawienie, zostaje on, a nowy nie powstaje. Jeśli plik o nazwie późniejszej w kolejności ma inną wartość, polecenie go wymienia i niczego nie zmienia.
 
 ### Numery kont
 
@@ -180,6 +130,20 @@ sudo simple-panel notify setup
 Pyta o skrzynkę u dowolnego dostawcy poczty i o Twój adres, po czym wysyła testowy mail. Od tej chwili dostajesz maila, gdy coś wymaga Twojej uwagi, zobacz [Powiadomienia mailem](notifications.md).
 
 To, co ma do powiedzenia Let's Encrypt, przychodzi na inny adres, wspólny dla całego serwera, a nie dla jednej witryny: strona **Serwer** pokazuje go w części **Więcej** jako **E-mail dla Let's Encrypt**.
+
+## Co ustawia instalator
+
+- **Zegar:** program ustawia go według czasu z internetu, bo gdy zegar odbiega za bardzo, nikt nie może się zalogować. Jeśli pulpit mówi, że zegar nie jest synchronizowany, wykonaj `sudo simple-panel setup`: to polecenie znów włącza ten program. Jeśli po dziesięciu minutach nadal tak jest, sieć serwera nie przepuszcza czasu: chodzi o NTP, port 123 przez UDP. Zapytaj o to swojego dostawcę.
+- **Pamięć wymiany (swap):** plik `/swapfile` o wielkości 2 GB pomaga, gdy pamięć się zapełni. Na dysku, na którym zostało mniej niż 6 GB, nie powstaje. Wtedy [zwolnij miejsce](backups.md#the-disk-is-full) i uruchom instalator ponownie. Każda witryna może użyć najwyżej 512 MB pamięci wymiany na swoje PHP, zadania crona, programy i Redisa razem i drugie tyle na swoje sesje SSH. Witryna, która chce za dużo pamięci, nie może więc zapełnić jej wszystkim innym.
+- **Pamięć dla MariaDB:** jedna czwarta pamięci serwera jest na jej dane. Jeśli serwer dostanie więcej pamięci, uruchom potem ponownie MariaDB na stronie **Serwer**.
+- **Pamięć dla Redisa:** gdy [Redis](redis.md) zapisuje dane na dysk, robi to drugi proces, który dzieli pamięć z pierwszym. Dzięki ustawieniu `vm.overcommit_memory = 1` Linux nigdy nie odmawia jego uruchomienia.
+
+Jeśli MariaDB ma mieć inny rozmiar, wpisz go do własnego pliku `/etc/mysql/mariadb.conf.d/95-mine.cnf` i uruchom ponownie MariaDB na stronie **Serwer**. Panel nigdy nie zmienia tego pliku:
+
+```ini
+[mariadbd]
+innodb_buffer_pool_size = 2G
+```
 
 ## Strefa czasowa
 
@@ -239,9 +203,9 @@ Aktualizacja bezpieczeństwa nie czeka więc na nową wersję panelu.
 
 ## Pliki panelu
 
-Po aktualizacji panel zapisuje swoje pliki na serwerze od nowa, ale nigdy takiego, który ktoś zmienił ręcznie. Te pliki są wymienione w części **Pliki panelu** na stronie **Serwer**. **Zapisz ponownie** zastępuje taki plik wersją panelu, a zmiana przepada. Pliki witryny są na jej zakładce **Przegląd**.
+Panel sprawdza swoje pliki na serwerze przy starcie i co sześć godzin i zapisuje od nowa każdy, który nie jest taki, jaki ma być: po aktualizacji, a także gdy ktoś go zmienił albo usunął. Każdy jest najpierw testowany, a jeśli nginx, PHP lub fail2ban go odrzuca, zostaje to, co było wcześniej, i witryny działają dalej. Strona **Serwer** mówi o tym wtedy w części **Pliki panelu**.
 
-O zmianach, które zostają, mówi strona [Własne ustawienia](own-settings.md).
+Własne ustawienia mają [własne pliki](own-settings.md), których panel nigdy nie zmienia.
 
 ## Dziennik zdarzeń
 
@@ -271,3 +235,27 @@ Witryny nie potrzebują panelu i działają bez niego dalej. Zaloguj się przez 
    ```
 
 Jeśli tylko Ty nie możesz go otworzyć, zobacz [Utracony dostęp](access.md#lost-access).
+
+### Baza danych panelu
+
+Panel trzyma swoje konta, listy witryn, zadań crona, kluczy i otwartych portów, historię operacji i dziennik zdarzeń we własnym pliku, `/var/lib/simple-panel/panel/panel.db`. Jeśli jego log mówi, że tej bazy danych nie da się użyć, plik jest uszkodzony albo utworzyła go inna wersja panelu. Witryny go nie potrzebują i nic z nich nie przepada.
+
+Jeśli właśnie zainstalowano wcześniejszą wersję, zainstaluj z powrotem późniejszą, zobacz [wyżej](#going-back-to-an-earlier-version). W innym wypadku najpierw odłóż ten plik na bok:
+
+```sh
+sudo systemctl stop simple-panel.socket simple-panel.service
+sudo mkdir -m 700 /root/panel-database
+sudo sh -c 'mv /var/lib/simple-panel/panel/panel.db* /root/panel-database/'
+```
+
+Potem są dwie drogi:
+
+- **Weź plik z ostatniej kopii zapasowej panelu.** Wszystko jest wtedy tak jak w chwili jej utworzenia. Działa to, jeśli panel miał wtedy tę samą wersję:
+
+  ```sh
+  sudo env RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/backups/simple-panel restore latest --host simple-panel --target /root/panel-backup
+  sudo install -o simple-panel -g simple-panel -m 600 /root/panel-backup/panel/panel.db /var/lib/simple-panel/panel/panel.db
+  sudo systemctl start simple-panel.socket simple-panel.service
+  ```
+
+- **Zacznij od nowej.** `sudo simple-panel setup` wypisuje link do pierwszego konta. Panel przejmuje potem witryny, które są na serwerze, z ich zadaniami crona, kluczami, Redisem i programami. Własne porty otwórz ponownie w części **Zapora**. Pozostałe konta, klucze dostępu, historia i dziennik zdarzeń przepadają.

@@ -1097,35 +1097,6 @@ func TestThePanelSaysWhyASiteStaysOff(t *testing.T) {
 	}
 }
 
-// What somebody has changed by hand goes with a restore, as its question says and the job for each file. If the restore fails after
-// that, it stays gone, and all else is as before.
-func TestARestoreThatFailsAfterItHasReplacedAFile(t *testing.T) {
-	s, _, _ := backupServer(t)
-	spec := phpSite(t, "a.test")
-	s.backUp(t)
-	s.write("/var/www/a.test/public/index.html", "two")
-	path := reloadSocketPath(spec.User.String())
-	was := s.read(path)
-	s.write(path, was+"# mine\n")
-	s.before = func(line string) {
-		if strings.HasSuffix(line, "sp-status-"+spec.User.String()+".socket") && s.read(path) == was { // after the files of the site
-			s.before = nil
-			s.failOnce, s.fail["sp-status-"+spec.User.String()+".socket"] = true, "no"
-		}
-	}
-	var said []string
-	err := s.Restore(t.Context(), RestoreOptions{Site: spec.Domain, Files: true, Databases: true, WithoutBackup: true}, func(line string) { said = append(said, line) })
-	if err == nil || !strings.Contains(err.Error(), "The site is as it was before") {
-		t.Fatalf("%v", err)
-	}
-	if !slices.Contains(said, "Replacing what somebody has changed by hand in "+path) || s.read(path) != was || s.read("/var/www/a.test/public/index.html") != "two" {
-		t.Errorf("said %q, it has\n%s", said, s.read(path))
-	}
-	if state := s.status(spec); len(state.Drift)+len(state.ByHand) > 0 || state.Attention != "" {
-		t.Errorf("%+v", state)
-	}
-}
-
 // If root drops "sp-new-NAME" by hand before any table has moved, the tables in the present
 // database are still the previous ones, although nothing waits in the other.
 func TestUndoingKeepsTablesThatNeverMoved(t *testing.T) {
@@ -1629,6 +1600,30 @@ func TestRestoreAllWithWhatIsNew(t *testing.T) {
 	for _, spec := range []api.SiteSpec{locked, named} {
 		if state := s.status(spec); !state.Exists || len(state.Drift) > 0 || state.Attention != "" {
 			t.Errorf("%s: %+v", spec.Domain, state)
+		}
+	}
+}
+
+// Nor is a journal without a site no journal.
+func TestADamagedJournalIsNoEndOfARestore(t *testing.T) {
+	s, _, _ := backupServer(t)
+	site := domain(t, "a.test")
+	for _, journal := range []string{"{}", "null", `{"Site":"b.test","Phase":"done"}`, "", `{"Site":"a.te`, `{"Site":7}`} {
+		path := journalDir(site) + "/" + journalFile
+		s.write(path, journal)
+		_, loading := s.loadJournal(site)
+		shop, err := ident.ParseDBName("shop")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, reserving := s.reservedFor("shop", shop, nil)
+		for name, err := range map[string]error{"the site": loading, "the agent": s.finishRestores(t.Context()), "the databases": reserving} {
+			if err == nil || !strings.Contains(err.Error(), path+" is damaged") || !strings.Contains(err.Error(), "delete it if none is") {
+				t.Errorf("%q, %s: %v", journal, name, err)
+			}
+		}
+		if _, err := s.applyCertified(t.Context(), phpSite(t, "a.test"), quiet); err == nil {
+			t.Errorf("%s: the site was applied", journal)
 		}
 	}
 }

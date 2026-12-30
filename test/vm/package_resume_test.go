@@ -44,8 +44,7 @@ func TestPackageResumeAfterUnpack(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Reconstruct only the identity, without installing anything on this boot.
-	spec := openSpec(t, domain, setupPHP)
-	spec.Network.Closed = true
+	spec := phpSpec(t, domain, setupPHP)
 	checkUnpacked(t)
 	checkUpgradeIsolation(t, spec, uint32(uid))
 	before := mainPIDs(t, agentUnit, serveUnit, "nginx.service", fpmUnit(spec)+".service")
@@ -94,9 +93,8 @@ func checkUpgradeIsolation(t *testing.T, spec api.SiteSpec, uid uint32) {
 		t.Error("the site changed identity")
 	}
 	state := networkOf(t, spec)
-	if state.Applied == nil || state.Rules != api.NetworkRulesLoaded || !state.Network.Closed ||
-		state.Problem != "" || len(state.Network.Ports) != 0 || len(state.Network.Networks) != 0 {
-		t.Error("expected a closed site with its network rules loaded and no exceptions")
+	if state.Rules != api.NetworkRulesLoaded || state.Problem != "" || len(state.Applied.Network.Texts()) != 0 {
+		t.Error("expected a site with its network rules loaded and no exceptions")
 	}
 	if page := newBrowser(clientIP(2)).get(t, "/sites"); page.status != 303 {
 		t.Errorf("panel without a session: HTTP %d, and not to the sign-in", page.status)

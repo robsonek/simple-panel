@@ -125,20 +125,15 @@ func (a *Agent) machine() api.ServerStatus {
 	s.Unguarded = a.guardProblems()
 	a.mu.Lock()
 	s.Unguarded = append(s.Unguarded, a.ofUnit...)
-	s.NetworkClosed, s.NetworkLoose = a.networkClosed, a.networkLoose
-	still := a.networkStill
 	a.mu.Unlock()
 	problem, inPlace, idle, unknown := a.networkTrouble()
 	if problem == "" && len(idle) > 0 {
 		inPlace, s.NetworkIdle = true, strings.Join(idle, ", ")
-		problem = "the rules for what sites reach in the network are there again, but these closed sites do not start: " + strings.Join(idle, ", ")
-	}
-	if problem != "" && len(still) > 0 {
-		problem += ". These open sites may still be refused what a closed one is refused: " + strings.Join(still, ", ")
+		problem = "the rules for what sites reach in the network are there again, but these sites do not start: " + strings.Join(idle, ", ")
 	}
 	s.NetworkProblem, s.NetworkInPlace, s.NetworkUnknown = problem, inPlace, unknown
 	if waited, known, err := a.networkWaited(); err != nil {
-		slog.Warn("cannot tell whether closed sites have waited at the start of the server", "error", err)
+		slog.Warn("cannot tell whether sites have waited at the start of the server", "error", err)
 		s.NetworkWaited = "it is not known which"
 	} else {
 		s.NetworkWaited, s.NetworkUnknown = waited, s.NetworkUnknown || !known
@@ -259,8 +254,10 @@ func (a *Agent) memoryMB() (total, free int) {
 }
 
 // memory is what the kernel says about it, in kB. What cannot be read is missing.
-func (a *Agent) memory() map[string]int {
-	data, err := os.ReadFile(a.at("/proc/meminfo"))
+func (a *Agent) memory() map[string]int { return memoryIn(a.at("/proc/meminfo")) }
+
+func memoryIn(meminfo string) map[string]int {
+	data, err := os.ReadFile(meminfo)
 	if err != nil {
 		return nil
 	}

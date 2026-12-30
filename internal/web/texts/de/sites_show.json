@@ -53,7 +53,6 @@
   "restore": "Aus einem Backup wiederherstellen",
   "delete_here": "Auch aus dem Panel löschen",
   "recreate": "Neu und leer erstellen",
-  "by_hand_lost": "Wenn Sie die Einstellungen erneut anwenden, werden diese Dateien so geschrieben, wie das Panel sie erstellt. Was jemand von Hand geändert hat, geht verloren, und davon wird keine Kopie aufbewahrt.",
   "apply": "Einstellungen erneut anwenden",
   "site_changed": "Diese Website wurde inzwischen geändert, deshalb ist nichts geschehen. Sehen Sie sich ihren jetzigen Stand an, bevor Sie es noch einmal versuchen.",
   "site_is_there": "Diese Website ist auf dem Server, deshalb wurde sie nicht neu erstellt.",

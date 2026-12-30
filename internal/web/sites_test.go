@@ -235,7 +235,7 @@ func TestCreateASiteOfEachKind(t *testing.T) {
 			want := api.SiteSpec{
 				Domain: domain("a.example"), User: ident.DeriveSiteUser(domain("a.example")), Kind: tt.kind,
 				Aliases: []ident.Domain{domain("www.a.example")}, PublicDir: dir, Enabled: true, PHP: tt.php, Proxy: tt.proxy,
-				TLS: api.TLSSpec{Mode: api.TLSLetsEncrypt}, Network: api.NetworkSpec{Closed: true},
+				TLS: api.TLSSpec{Mode: api.TLSLetsEncrypt},
 			}
 			if !reflect.DeepEqual(site.Spec, want) {
 				t.Errorf("spec %+v\nwant %+v", site.Spec, want)
@@ -604,13 +604,6 @@ func TestASiteWithoutFilesSaysWhatToDoNext(t *testing.T) {
 	if !strings.Contains(page.body, `href="`+sitePath(site)+`/ssh"`) || !strings.Contains(page.body, `href="`+sitePath(site)+`/databases"`) {
 		t.Errorf("no way there: %s", page.body)
 	}
-	if _, err := p.Store.UpdateSite(t.Context(), site.ID, site.Version(), func(spec *api.SiteSpec) { spec.Network = api.NetworkSpec{} }, "Open it", 0, p.time); err != nil {
-		t.Fatal(err)
-	}
-	p.finish(store.JobSucceeded, "")
-	if page := p.get(sitePath(site) + "/server"); !strings.Contains(page.text(), "no files yet") || strings.Contains(page.text(), "allow that") {
-		t.Errorf("an open site needs nothing to be allowed: %s", page.text())
-	}
 	if page := p.get(sitePath(static) + "/server"); !strings.Contains(page.text(), "no files yet") || strings.Contains(page.text(), "database") || strings.Contains(page.text(), "mail server") {
 		t.Errorf("static files: %s", page.text())
 	}
@@ -635,42 +628,6 @@ func TestASiteWithoutFilesSaysWhatToDoNext(t *testing.T) {
 	if page := p.get(sitePath(site) + "/server"); strings.Contains(page.text(), "no files yet") {
 		t.Errorf("it has files: %s", page.text())
 	}
-}
-
-// Whoever has changed a file by hand has to know that the button takes that back, and where it
-// would stay.
-func TestTheButtonSaysThatItReplacesWhatWasChanged(t *testing.T) {
-	p := sitesPanel(t)
-	site := p.activeSite("a.example")
-	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) {
-		return api.SiteState{Exists: true, Drift: []string{"/etc/x.conf was changed"}, ByHand: []string{"/etc/x.conf"}}, nil
-	})
-	wantText(t, "overview", p.get(sitePath(site)+"/server"), "Apply the settings again", "changed by hand is lost", "/etc/nginx/simple-panel.d/a.example/*.conf")
-	wantText(t, "forms", p.get(sitePath(site)+"/changed-by-hand"), "/etc/nginx/simple-panel.d/a.example/*.conf")
-}
-
-func TestFormsNameWhatTheyReplace(t *testing.T) {
-	p := sitesPanel(t)
-	site := p.activeSite("a.example")
-	path := sitePath(site) + "/changed-by-hand"
-	for _, tab := range []string{"settings", "php", "tls", "access", "network"} {
-		asks := path
-		if tab == "access" { // which says it with what else is there, see TestThePasswordOfASiteIsNotCertainWithADoubt
-			asks = sitePath(site) + "/access/now"
-		}
-		if page := p.get(sitePath(site) + "/" + tab); !strings.Contains(page.body, `hx-get="`+asks+`"`) {
-			t.Errorf("%s does not ask", tab)
-		}
-	}
-	state := api.SiteState{Exists: true}
-	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, rpc.Failed("no", nil) })
-	wantText(t, "not known", p.get(path, "HX-Request", "true"), "not known whether somebody has changed files")
-	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return state, nil })
-	if res := p.get(path, "HX-Request", "true"); res.StatusCode != 200 || res.text() != "" {
-		t.Errorf("nothing was changed: %d %s", res.StatusCode, res.text())
-	}
-	state.ByHand = []string{"/etc/x/<b>.conf"}
-	wantText(t, "changed", p.get(path, "HX-Request", "true"), "these changes are lost", "/etc/x/<b>.conf")
 }
 
 // The agent compares the server with what it applied last, which is not what the
@@ -1384,7 +1341,7 @@ func TestAFailedSiteCanBeRepeatedWithoutTheAgent(t *testing.T) {
 		t.Errorf("closed: %d %s", res.StatusCode, res.text())
 	}
 	p.finish(store.JobFailed, "message")
-	p.requestNetwork(api.NetworkSpec{})
+	p.requestNetwork(closedExcept([]string{"25"}))
 	p.finish(store.JobFailed, "message")
 	// Nobody can say that the server has nothing of it, so it takes a code.
 	if res := p.confirm(p.change(p.get(path), path+"/apply")); res.StatusCode != 303 {

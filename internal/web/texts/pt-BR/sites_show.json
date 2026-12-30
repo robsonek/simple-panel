@@ -55,7 +55,6 @@
   "restore": "Restaurar de um backup",
   "delete_here": "Excluir também do painel",
   "recreate": "Recriar vazio",
-  "by_hand_lost": "Aplicar as configurações novamente grava estes arquivos como o painel os cria. O que alguém alterou manualmente se perde, e nenhuma cópia é guardada.",
   "apply": "Aplicar as configurações novamente",
   "site_changed": "Este site foi alterado nesse meio-tempo, por isso nada foi feito. Veja como ele está agora antes de tentar novamente.",
   "site_is_there": "O servidor tem este site, por isso ele não foi recriado.",

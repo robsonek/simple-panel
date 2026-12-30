@@ -81,35 +81,25 @@ Some updates only take effect after a restart of the server. The dashboard says 
 
 If a site has [programs](programs.md) that are at work, it can take up to ten minutes longer: they may finish their job first, and until then their databases and Redis stay. Do not cut the power meanwhile. Many providers do just that if you restart the server on their page.
 
+## The rules for the network
+
+A table of nftables keeps every site from the rest of this server and from private networks, see [What a site reaches](sites.md#what-a-site-reaches). It is loaded when the server starts, before any site, and the panel brings it back within seconds if something removes it.
+
+If it cannot be loaded, the dashboard says so with a command that shows why. The panel tries it again every few minutes. Until that is repaired, no site can be created, and after a restart of the server no site starts.
+
 ## Recommendations
 
-Some settings of the server are not those of the panel, but the sites depend on them. If one is wrong, the page **Server** says so under **Recommendations**. Each line unfolds, with what it leads to and one command that corrects it. The panel does not change these settings by itself. Only [the one about open sites](#sites-that-reach-everything) is followed in the panel and has no command.
+Some things are up to you, such as whether SSH accepts passwords. The page **Server** names them under **Recommendations**. Each line unfolds, with what it leads to and one command. The panel changes none of this by itself.
 
 1. Choose **Copy the command**.
 2. Log in to the server over SSH as its administrator, paste the command and press Enter. It says what it does, and at its end what has changed.
 3. Load the page again. The recommendation is gone once the setting is right.
 
-You can run each command again at any time. If something fails, or if you press Ctrl-C, it takes back what it has done and says why. Only a program for the clock stays on once it is.
+You can run each command again at any time.
 
-A wrong clock is also a warning on the dashboard, because nobody can sign in once it is too far off. In the first minutes after a start of the server, nobody knows yet whether something sets it.
+**Hide** puts a recommendation that you do not want to follow below the others, and **Show again** brings it back. It also comes back by itself if the same goes wrong again after it was right.
 
-**Hide** puts a recommendation that you do not want to follow below the others, and **Show again** brings it back. It also comes back by itself once the panel would recommend something else, for example because MariaDB needs twice as much by then, or if the same goes wrong again after it was right.
-
-What the panel cannot find out, for example because MariaDB does not run, is named at the top of the page. It does not count as in order.
-
-### Sites that reach everything
-
-"3 sites reach everything on this server" names the sites whose [network is open](sites.md#what-a-site-reaches). They also reach everything in its private network. Whoever breaks into one of them gets to your other applications and servers from there. This is a recommendation and no warning: nothing is broken, and nobody gets a mail about it.
-
-1. Choose the first site, which leads to its tab **Network**, and then **Close the network**. The tab and the question say what stops working.
-2. Try the site. If something is refused, [allow just that](sites.md#if-something-is-refused).
-3. Go on with the next one, as soon as you know that the first one works.
-
-If you hide it, it stays hidden, also for further sites, until no site is open any more. It is not there while the rules below cannot be loaded, because no site can be closed then.
-
-### The rules for the network
-
-The panel notes in a table of nftables what the sites on this server reach. On a server whose system knows no such rules, for example some containers, that is not possible, and there is nothing to correct: hide it. All sites run as usual there, but [no network of a site can be closed](sites.md#what-a-site-reaches): a new site is open there, and takes a code. On any other server, the panel tries to load them again every few minutes.
+What the panel cannot find out is named at the top of the page. It does not count as in order.
 
 ### Passwords over SSH
 
@@ -118,46 +108,6 @@ sudo simple-panel ssh confirm
 ```
 
 As long as SSH accepts passwords, whoever can reach it can try to guess one. Log in with your key and run the command in that session: from then on, SSH accepts only keys, and root cannot log in unless root is the administrator. In a session that was opened in another way, it changes nothing and says why, so that you do not lock yourself out. If you need passwords, hide the recommendation. Nothing else warns of them, and nobody gets a mail about it.
-
-### The clock
-
-```sh
-sudo simple-panel server clock
-```
-
-It turns on the program that sets the clock, or installs `systemd-timesyncd` if there is none. That takes up to two minutes. If the clock is still not set after that, the network of the server lets no time through: that is NTP, port 123 over UDP. Ask your provider about it.
-
-### Swap
-
-```sh
-sudo simple-panel server swap
-```
-
-It makes the file `/swapfile` with 2 GB, which is also used after a restart of the server. If there is such a file already, it uses that. If that is not possible, or if others than root could have opened the file, it makes a new one and deletes the previous one. It needs 4 GB of free space, and the page recommends it from 6 GB on; [The disk is full](backups.md#the-disk-is-full) says how to make room.
-
-Each site can use at most 512 MB of the swap for its PHP, cron jobs, programs and Redis together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.
-
-### The memory of MariaDB
-
-```sh
-sudo simple-panel server mariadb-memory 1152M
-```
-
-The page has the size that fits your server: the data and a quarter more, but at most a quarter of the memory. It recommends more once the data is half as much again as MariaDB can keep in the memory, and less if MariaDB may take more than 60 % of it and less than 8 GB are left for everything else.
-
-MariaDB restarts for this, so for some seconds sites have no database: choose a quiet moment. The command tests the configuration of MariaDB before that, waits for a backup or a restore that needs it, and goes back to the previous size if MariaDB does not start with the new one.
-
-The size is in the file `/etc/mysql/mariadb.conf.d/95-buffer-pool.cnf`. It is yours: neither the panel nor an update changes it. To go back, delete it and restart MariaDB on the page **Server**. If another file with a later name sets the size as well, the command names it and changes nothing.
-
-### Memory for Redis
-
-```sh
-sudo simple-panel server overcommit
-```
-
-The page recommends this only if a site has [Redis](redis.md). When Redis writes its data to the disk, a second process does that, which shares the memory of the first one. Without this setting, Linux can refuse to start it although it needs hardly any memory of its own, and then the data is not written: a crash loses what came since the last time, or the files of Redis grow and grow. Nothing is interrupted.
-
-The setting is `vm.overcommit_memory = 1` in the file `/etc/sysctl.d/95-overcommit.conf`, and counts for all programs of the server. The file is yours: neither the panel nor an update changes it. To go back, delete it and restart the server. If another file has the setting already, that one stays and no new one is made. If a file with a later name has another value, the command names it and changes nothing.
 
 ### The numbers of accounts
 
@@ -180,6 +130,20 @@ sudo simple-panel notify setup
 It asks for a mailbox at any mail provider and for your address, and sends a test mail. From then on, you get a mail when something needs you, see [Notifications by mail](notifications.md).
 
 What Let's Encrypt has to say comes to another address, that of the whole server and not of one site: the page **Server** shows it under **More**, as **Mail for Let's Encrypt**.
+
+## What the setup sets
+
+- **The clock:** a program sets it by the time of the internet, because nobody can sign in once it is too far off. If the dashboard says that the clock is not synchronized, run `sudo simple-panel setup`, which turns that program on again. If it still says so after ten minutes, the network of the server lets no time through: that is NTP, port 123 over UDP. Ask your provider about it.
+- **Swap:** the file `/swapfile` with 2 GB helps out when the memory is full. A disk with less than 6 GB left gets none. Then [make room](backups.md#the-disk-is-full) and run the setup again. Each site can use at most 512 MB of the swap for its PHP, cron jobs, programs and Redis together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.
+- **The memory of MariaDB:** a quarter of the memory of the server is for its data. If the server gets more memory, restart MariaDB on the page **Server** afterwards.
+- **Memory for Redis:** when [Redis](redis.md) writes its data to the disk, a second process does that, which shares the memory of the first one. With `vm.overcommit_memory = 1`, Linux never refuses to start it.
+
+If MariaDB is to have another size, write it into a file of your own, `/etc/mysql/mariadb.conf.d/95-mine.cnf`, and restart MariaDB on the page **Server**. The panel never changes this file:
+
+```ini
+[mariadbd]
+innodb_buffer_pool_size = 2G
+```
 
 ## The time zone
 
@@ -239,9 +203,9 @@ So a security update does not wait for a new version of the panel.
 
 ## Files of the panel
 
-After an update, the panel writes its files on the server again, but never one that somebody has changed by hand. Such files are listed under **Files of the panel** on the page **Server**. **Write again** replaces one with that of the panel, and the change is lost. Those of a site are on the tab **Overview** of the site.
+The panel looks at its files on the server when it starts and every six hours, and writes each one again that is not as it should be: after an update, and also if somebody has changed or deleted it. Each is tested first, and if nginx, PHP or fail2ban refuses it, what was there before stays and the sites go on. The page **Server** says so then, under **Files of the panel**.
 
-See [Settings of your own](own-settings.md) for changes that stay.
+Settings of your own have [files of their own](own-settings.md), which the panel never changes.
 
 ## The audit log
 
@@ -271,3 +235,27 @@ The sites do not need the panel, and go on without it. Log in over SSH and try t
    ```
 
 If only you cannot open it, see [Lost access](access.md#lost-access).
+
+### The database of the panel
+
+The panel keeps its accounts, its lists of sites, cron jobs, keys and open ports, the history of its jobs and the audit log in a file of its own, `/var/lib/simple-panel/panel/panel.db`. If its log says that this database cannot be used, the file is damaged, or another version of the panel has made it. The sites do not need it, and nothing of theirs is lost.
+
+If you have just installed an earlier version, install the later one again, see [above](#going-back-to-an-earlier-version). Otherwise put the file away first:
+
+```sh
+sudo systemctl stop simple-panel.socket simple-panel.service
+sudo mkdir -m 700 /root/panel-database
+sudo sh -c 'mv /var/lib/simple-panel/panel/panel.db* /root/panel-database/'
+```
+
+Then there are two ways:
+
+- **Take the file from the last backup of the panel.** Everything is as it was then. That works if the panel had the same version at that time:
+
+  ```sh
+  sudo env RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/backups/simple-panel restore latest --host simple-panel --target /root/panel-backup
+  sudo install -o simple-panel -g simple-panel -m 600 /root/panel-backup/panel/panel.db /var/lib/simple-panel/panel/panel.db
+  sudo systemctl start simple-panel.socket simple-panel.service
+  ```
+
+- **Begin with a new one.** `sudo simple-panel setup` prints a link for the first account. The panel then takes over the sites that the server has, with their cron jobs, keys, Redis and programs. Open ports of your own under **Firewall** again. Other accounts, passkeys, the history and the audit log are gone.

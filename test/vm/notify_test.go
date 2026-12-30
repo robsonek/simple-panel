@@ -95,7 +95,7 @@ func ageMails(t *testing.T, passed time.Duration) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		m["At"], m["Rest"] = at-passed.Nanoseconds(), 0 // and no mail has to wait for the hour after the one before
+		m["At"] = at - passed.Nanoseconds()
 		if data, err = json.Marshal(m); err != nil {
 			t.Fatal(err)
 		}
@@ -163,7 +163,7 @@ func TestSetupMails(t *testing.T) {
 		return
 	}
 	b := setUpWith(t, newDeb, newVersion)
-	spec := openSpec(t, "shop.test", setupPHP)
+	spec := phpSpec(t, "shop.test", setupPHP)
 	b.jobSucceeds(t, "site", b.post(t, "/sites", map[string][]string{"domain": {"shop.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
 	for _, unit := range []string{notify.Timer, "simple-panel-look.socket", notify.Service} {
 		if state := property(t, unit, "ActiveState"); state != "inactive" {

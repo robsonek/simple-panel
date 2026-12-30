@@ -364,7 +364,7 @@ func newFullSitePanel(t *testing.T) *fullSitePanel {
 	d := p.site.Spec.Domain
 	hour := func(n int) time.Time { return p.time.Add(time.Duration(n) * time.Hour) }
 	p.state = api.SiteState{Exists: true, Applied: p.site.Spec.Fingerprint()}
-	p.networks = map[string]*api.NetworkSpec{"shop.example": new(closedExcept([]string{"25"}, "10.0.0.5/32 5432")), "other.example": {Closed: true}}
+	p.networks = map[string]*api.NetworkSpec{"shop.example": new(closedExcept([]string{"25"}, "10.0.0.5/32 5432")), "other.example": {}}
 	queue := api.Program{Name: programName("queue"), Command: "php artisan --token=" + canary, StopMinutes: 10, Enabled: true}
 	p.programs = []api.ProgramStatus{{Program: queue, State: api.ProgramRuns, Since: hour(-3), MemoryBytes: 40 << 20}}
 	main := api.RedisInstance{Name: ident.RedisNames()[0], MemoryMB: 256}
@@ -480,7 +480,7 @@ func TestReportOfASite(t *testing.T) {
 			`"programs":[{"name":"queue","state":"running","since":"2026-12-23T07:01:00Z","memory_bytes":41943040,"crashes":0}],` +
 			fmt.Sprintf(`"redis":[{"name":"%s","state":"running","used_bytes":10485760,"limit_bytes":268435456,"refusing":false}],`, ident.RedisNames()[0]) +
 			fmt.Sprintf(`"cron_jobs":[{"id":%d,"schedule":"*/5 * * * *","enabled":true,"result":"succeeded","started":"2026-12-23T09:01:00Z","ended":"2026-12-23T09:01:03Z","exit_code":0,"next":"2026-12-23T11:01:00Z","certain":true}],`, p.cron.Jobs[0].ID) +
-			fmt.Sprintf(`"network":{"closed":true,"exceptions":["port 25 of this server","10.0.0.5 port 5432"],"certain":%t},`, !owner) +
+			fmt.Sprintf(`"network":{"exceptions":["port 25 of this server","10.0.0.5 port 5432"],"certain":%t},`, !owner) +
 			`"certificate":{"ends":"2027-02-21T10:01:00Z","trusted":true},` +
 			`"backups":[{"name":"local","last_success":"2026-12-23T02:01:00Z","failed":false},{"name":"remote","last_success":"2026-12-23T02:01:00Z","failed":false}],` +
 			`"disk":{"counted":"2026-12-23T08:01:00Z","bytes":3221225472,"at_least":false,"file_bytes":2147483648,"database_bytes":1073741824,"log_bytes":0,"redis_bytes":0},` +
@@ -714,7 +714,7 @@ func TestTheUserOfASiteLearnsNothingAboutOthers(t *testing.T) {
 	// As the agent writes them, see TestWhatIsAboutTheServerIsNamed there. The first ones are about files of the site and
 	// its units, whose names follow from its own.
 	user := p.site.Spec.User.String()
-	mine := []string{"/etc/systemd/system/sp-fpm-" + user + ".service was changed", "/etc/simple-panel/nginx/sites/shop.example.conf is still that of an earlier version of the panel",
+	mine := []string{"/etc/systemd/system/sp-fpm-" + user + ".service was changed", "/etc/simple-panel/nginx/sites/shop.example.conf was changed",
 		"sp-reload-" + user + ".socket is not running, so the site cannot reload its PHP", "/var/log/simple-panel/sites/shop.example/php.log is missing", "/run/sp-fpm-" + user + "/fpm.sock is missing"}
 	p.state.OfServer = []string{leak, "fs.protected_symlinks is 0, so a site can lead programs of others astray with links in shared directories such as /tmp", agent.LinkProblem(api.SiteLogDir),
 		"/etc/ssh/sshd_config.d/01-simple-panel-sites.conf was changed", "the account " + user + " is open, although a key of the site itself could let somebody in: /etc/ssh/sshd_config.d/01-simple-panel-sites.conf was changed"}
@@ -786,9 +786,9 @@ func TestTheUserOfASiteLearnsNothingAboutOthers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	only.status.NetworkProblem, only.status.NetworkClosed = "the rules could not be loaded", true
-	// The agent says it about the site as well, see TestAClosedSiteSaysWhatIsWrongWithTheRules there.
-	only.state.Warnings = []string{"The network of this site is closed, but the rules could not be loaded."}
+	only.status.NetworkProblem = "the rules could not be loaded"
+	// The agent says it about the site as well, see TestTheFilesOfASite there.
+	only.state.Warnings = []string{"It is not certain what this site reaches in the network, because the rules could not be loaded."}
 	only.state.OfServer = only.state.Warnings
 	if after, err := json.Marshal(only.siteReport(p.site.Spec.Domain, true)); err != nil || string(after) != string(before) {
 		t.Errorf("he learns that the rules are missing: %s, %v, before: %s", after, err, before)
@@ -866,7 +866,7 @@ func TestAReportEnds(t *testing.T) {
 
 func TestReportOfTheServer(t *testing.T) {
 	p := newFullSitePanel(t)
-	p.settings.SwapMB, p.status.Panel = 0, domain("panel.example")
+	p.settings.NumbersOfSites, p.status.Panel = true, domain("panel.example")
 	p.updates.Pending = []api.Update{{Name: "a", Source: api.SourceSecurity}, {Name: "b", Source: api.SourceNginx}}
 	r := p.serverReport()
 	if r.Status != status.OK || r.About != status.AboutServer || !r.Time.Equal(p.time) || len(r.Sites) != 2 {
@@ -874,7 +874,7 @@ func TestReportOfTheServer(t *testing.T) {
 	}
 	s := r.Server
 	if s.Agent != status.Running || s.Panel != testVersion || s.Address != "https://panel.example" || *s.MemoryBytes != 4000<<20 || *s.MemoryFree != 1000<<20 || len(s.Disks) != 1 || len(s.Services) != 4 || *s.Updates.Pending != 2 || *s.Updates.Security != 1 ||
-		*s.RebootNeeded || len(s.Backups.Places) != 2 || s.Versions["nginx"] != "1.28.0" || len(s.Recommendations) != 1 || s.Recommendations[0].Key != "swap" {
+		*s.RebootNeeded || len(s.Backups.Places) != 2 || s.Versions["nginx"] != "1.28.0" || len(s.Recommendations) != 1 || s.Recommendations[0].Key != numbersAdvice {
 		t.Errorf("%+v", s)
 	}
 	for _, site := range r.Sites {
@@ -887,15 +887,15 @@ func TestReportOfTheServer(t *testing.T) {
 		}
 	}
 	// What somebody has hidden is not here either. The command forgets nothing.
-	if err := p.Store.HideAdvice(t.Context(), "swap", "make"); err != nil {
+	if err := p.Store.HideAdvice(t.Context(), numbersAdvice, "sites"); err != nil {
 		t.Fatal(err)
 	}
 	if r := p.serverReport(); len(r.Server.Recommendations) != 0 {
 		t.Errorf("hidden: %+v", r.Server.Recommendations)
 	}
-	p.settings.SwapMB = 2048
+	p.settings.NumbersOfSites = false
 	p.serverReport()
-	if hidden, err := p.Store.HiddenAdvice(t.Context()); err != nil || hidden["swap"] == "" {
+	if hidden, err := p.Store.HiddenAdvice(t.Context()); err != nil || hidden[numbersAdvice] == "" {
 		t.Errorf("the command has changed something: %v, %v", hidden, err)
 	}
 }
@@ -973,15 +973,12 @@ func TestReportWithoutTheAgent(t *testing.T) {
 
 // notInMails are the commands that a mail leaves out, with the reason.
 var notInMails = map[string]string{
-	"sudo kill ":                                  "it has the number of a process, and whoever has taken over the panel could write that of another one",
-	"sudo systemctl enable ":                      "only a page has it, or it is about the mails",
-	"sudo simple-panel notify setup":              "no mail is about the mails",
-	"sudo simple-panel notify test":               "no mail is about the mails",
-	"sudo simple-panel server swap":               "it is advice",
-	"sudo simple-panel server overcommit":         "it is advice",
-	"sudo simple-panel server user-numbers":       "it is advice",
-	"sudo simple-panel server mariadb-memory %dM": "it is advice",
-	"sudo simple-panel ssh confirm":               "it is advice",
+	"sudo kill ":                            "it has the number of a process, and whoever has taken over the panel could write that of another one",
+	"sudo systemctl enable ":                "only a page has it, or it is about the mails",
+	"sudo simple-panel notify setup":        "no mail is about the mails",
+	"sudo simple-panel notify test":         "no mail is about the mails",
+	"sudo simple-panel server user-numbers": "it is advice",
+	"sudo simple-panel ssh confirm":         "it is advice",
 }
 
 // Each command that the panel shows is one that a mail has, too, or somebody has decided that it does not. That it has
@@ -1029,18 +1026,18 @@ func TestTroublesWithTheSameKeyHaveNames(t *testing.T) {
 	for _, about := range []string{api.UnguardedKernel, api.UnguardedPorts, api.UnguardedModule, api.UnguardedName, api.UnguardedPeople, api.UnguardedStart} {
 		p.status.Unguarded = append(p.status.Unguarded, api.Unguarded{About: about, What: "x"})
 	}
-	p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkLoose, p.status.NetworkWaited = "no", true, "a.example", "a.example"
+	p.status.NetworkProblem, p.status.NetworkWaited = "no", "a.example"
 	var got []string
 	for _, problem := range p.serverReport().Problems {
 		got = append(got, problem.Key+" "+strings.Join(problem.Names, "+"))
 	}
 	slices.Sort(got)
-	if want := []string{"kernel-guard kernel", "kernel-guard module", "kernel-guard name", "kernel-guard people", "kernel-guard start", "network-rules files", "network-rules rules", "network-rules start", "ssh-exceptions one+two"}; !slices.Equal(got, want) {
+	if want := []string{"kernel-guard kernel", "kernel-guard module", "kernel-guard name", "kernel-guard people", "kernel-guard start", "network-rules rules", "network-rules start", "ssh-exceptions one+two"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 }
 
-// What a site reaches is in the report, and being open is no trouble there.
+// What a site reaches is in the report.
 func TestTheNetworkInTheReport(t *testing.T) {
 	p := newFullSitePanel(t)
 	name := p.site.Spec.Domain
@@ -1054,7 +1051,6 @@ func TestTheNetworkInTheReport(t *testing.T) {
 		}
 		return m[1]
 	}
-	open := &api.NetworkSpec{}
 	closed := p.networks[name.String()]
 	for _, c := range []struct {
 		when       string
@@ -1064,11 +1060,9 @@ func TestTheNetworkInTheReport(t *testing.T) {
 		root, user string
 	}{
 		{"all is well", closed, api.ServerStatus{}, false, "closed, 2 exceptions", "closed by its settings, 2 exceptions"},
-		{"it is open", open, api.ServerStatus{}, false, "open", "open by its settings"},
-		{"the rules are missing", closed, api.ServerStatus{NetworkProblem: "no nft", NetworkClosed: true}, false, "closed by its settings, 2 exceptions", "closed by its settings, 2 exceptions"},
-		{"the rules are missing for an open one", open, api.ServerStatus{NetworkProblem: "no nft"}, false, "open", "open by its settings"},
-		{"an open one is still refused", open, api.ServerStatus{NetworkProblem: "no nft. These open sites may still be refused what a closed one is refused: " + name.String()}, false, "open by its settings", "open by its settings"},
-		{"another site does not start", closed, api.ServerStatus{NetworkProblem: "these closed sites do not start: other.example", NetworkClosed: true, NetworkInPlace: true, NetworkIdle: "other.example"}, false, "closed, 2 exceptions", "closed by its settings, 2 exceptions"},
+		{"no exceptions", &api.NetworkSpec{}, api.ServerStatus{}, false, "closed", "closed by its settings"},
+		{"the rules are missing", closed, api.ServerStatus{NetworkProblem: "no nft"}, false, "closed by its settings, 2 exceptions", "closed by its settings, 2 exceptions"},
+		{"another site does not start", closed, api.ServerStatus{NetworkProblem: "these sites do not start: other.example", NetworkInPlace: true, NetworkIdle: "other.example"}, false, "closed, 2 exceptions", "closed by its settings, 2 exceptions"},
 		{"nobody has looked", closed, api.ServerStatus{NetworkUnknown: true}, false, "closed by its settings, 2 exceptions", "closed by its settings, 2 exceptions"},
 		{"no answer about the rules", closed, api.ServerStatus{}, true, "closed by its settings, 2 exceptions", "closed by its settings, 2 exceptions"},
 		{"the site is being changed", nil, api.ServerStatus{}, false, "not known", "not known"},

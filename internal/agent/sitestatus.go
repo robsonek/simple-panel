@@ -49,7 +49,7 @@ func (a *Agent) followStatus(ctx context.Context, spec api.SiteSpec) error {
 	user := spec.User.String()
 	var due []file
 	for _, f := range statusFiles(spec) {
-		if must, err := a.mustWrite(ctx, &f); err != nil {
+		if must, err := a.mustWrite(f); err != nil {
 			return err
 		} else if must {
 			due = append(due, f)
@@ -75,10 +75,6 @@ func (a *Agent) followStatus(ctx context.Context, spec api.SiteSpec) error {
 		if err := a.systemctl(ctx, "daemon-reload"); err != nil {
 			return err
 		}
-		// Somebody can have deleted it, which nobody repairs without being asked, see gently.
-		if there, err := a.exists(statusSocketPath(user)); err != nil || !there {
-			return err
-		}
 		if err := a.systemctl(ctx, "enable", socket); err != nil {
 			return err
 		}
@@ -88,7 +84,7 @@ func (a *Agent) followStatus(ctx context.Context, spec api.SiteSpec) error {
 
 func (a *Agent) statusDrift(ctx context.Context, spec api.SiteSpec, add func(string, error) error) error {
 	for _, f := range statusFiles(spec) {
-		if err := add(a.checkWritten(f)); err != nil {
+		if err := add(a.check(f)); err != nil {
 			return err
 		}
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/rpc"
-	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
@@ -56,16 +54,8 @@ func TestTheNetworkInABackup(t *testing.T) {
 	n.run = n
 	n.write(nftProgram, "")
 	n.write(portRange, "32768\t60999\n")
-	n.write("/proc/net/tcp", "")
-	n.write("/proc/net/udp", "")
-	n.ssh = func(c sysruntest.Call) (sysrun.Result, error) {
-		if c.Path == systemctl {
-			return sysrun.Result{Stdout: "ActiveState=inactive\n"}, nil
-		}
-		return sysrun.Result{Stdout: "listenaddress 0.0.0.0:22\n"}, nil
-	}
 	n.write(SetupPath, `{"Finished": true}`)
-	spec := closedSpec(phpSite(t, "a.test"), ports(t, "4000", "300"), networks(t, "10.0.0.5 5432"))
+	spec := allowing(phpSite(t, "a.test"), ports(t, "4000", "300"), networks(t, "10.0.0.5 5432"))
 	s.backUp(t)
 	n.mustRequest(spec)
 	s.backUp(t)
@@ -88,14 +78,8 @@ func TestTheNetworkInABackup(t *testing.T) {
 	s.reset()
 	runs := readingServer(s)
 	got, err := s.backupNetwork(t.Context(), siteRestore(t, ids[1]), quiet)
-	if err != nil || !slices.Equal(got.Network.Texts(), spec.Network.Texts()) || !got.Network.Closed || len(got.Unknown) != 0 {
+	if err != nil || !slices.Equal(got.Network.Texts(), spec.Network.Texts()) || got.Target != nil {
 		t.Errorf("%+v, %v", got, err)
-	}
-	if text, want := useOf(t, got.Ports), `[{"Port":"300","Use":{}},{"Port":"4000","Use":{"TargetOf":["app.test"],"OtherSite":true}}]`; text != want {
-		t.Errorf("%s, want %s", text, want)
-	}
-	if text, want := useOf(t, got.Networks), `[{"Network":{"Network":"10.0.0.5/32","Port":"5432"},"Use":{}}]`; text != want || got.Target != nil {
-		t.Errorf("%s, want %s, target %v", text, want, got.Target)
 	}
 	i := slices.IndexFunc(s.lines(), func(line string) bool { return strings.HasPrefix(line, systemdRun) })
 	golden(t, "backup-network.args", []byte(strings.ReplaceAll(strings.ReplaceAll(s.lines()[i], ids[1], "ID"), " --", "\n--")+"\n"))
@@ -103,16 +87,13 @@ func TestTheNetworkInABackup(t *testing.T) {
 	if got, err := s.backupNetwork(t.Context(), app, quiet); err != nil || got.Target == nil || got.Target.String() != "http://127.0.0.1:4000" {
 		t.Errorf("a proxy site: %+v, %v", got, err)
 	}
-	// The first one is from before the site was closed.
-	if got, err := s.backupNetwork(t.Context(), siteRestore(t, ids[0]), quiet); err != nil || got.Network.Closed || got.Ports == nil {
+	// The first one is from before the site got its exceptions.
+	if got, err := s.backupNetwork(t.Context(), siteRestore(t, ids[0]), quiet); err != nil || len(got.Network.Texts()) != 0 {
 		t.Errorf("%+v, %v", got, err)
 	}
-	// A backup does not change, so nobody reads it twice. What is at the ports can be something else by now.
-	if err := s.delete(proxySite(t, "app.test", "http://127.0.0.1:4000")); err != nil {
-		t.Fatal(err)
-	}
+	// A backup does not change, so nobody reads it twice.
 	*runs = 0
-	if got, err := s.backupNetwork(t.Context(), siteRestore(t, ids[1]), quiet); err != nil || *runs != 0 || len(got.Ports) != 2 || got.Ports[1].Use.TargetOf != nil {
+	if got, err := s.backupNetwork(t.Context(), siteRestore(t, ids[1]), quiet); err != nil || *runs != 0 || len(got.Network.Ports) != 2 {
 		t.Errorf("%+v, %v, %d runs", got, err, *runs)
 	}
 
@@ -155,12 +136,12 @@ func TestWhatIsNoAnswerAboutABackup(t *testing.T) {
 	s, _, _ := backupServer(t)
 	answer := ""
 	runs, _ := readBackup(s, func(context.Context) (string, error) { return answer, nil })
-	for _, answer = range []string{"", "{", "{}", `{"Closed":false}`, `{"Network":{"Closed":false,"Ports":["80"]}}`, `{"Network":{"Closed":true,"Ports":["0"]}}`} {
+	for _, answer = range []string{"", "{", "{}", `{"Closed":false}`, `{"Network":{"Ports":["0"]}}`} {
 		if got, err := s.backupNetwork(t.Context(), siteRestore(t, snapshotOf(0)), quiet); err == nil {
 			t.Errorf("%q was taken for %+v", answer, got)
 		}
 	}
-	answer = `{"Network":{"Closed":false}}`
+	answer = `{"Network":{}}`
 	// What was read before is not read again, and the memory for it has an end.
 	*runs = 0
 	for range 2 {
@@ -184,9 +165,9 @@ func TestAReadingThatIsLeftBehind(t *testing.T) {
 			first = false
 			return "", &sysrun.ExitError{Cmd: systemdRun, Code: 1, Stderr: "Failed to start transient service unit: Unit " + readingUnit + " was already loaded or has a fragment file."}
 		}
-		return `{"Network":{"Closed":true}}`, nil
+		return `{"Network":{}}`, nil
 	})
-	if got, err := s.backupNetwork(t.Context(), siteRestore(t, snapshotOf(1)), quiet); err != nil || !got.Network.Closed || *runs != 2 || *stops != 1 {
+	if got, err := s.backupNetwork(t.Context(), siteRestore(t, snapshotOf(1)), quiet); err != nil || *runs != 2 || *stops != 1 {
 		t.Errorf("%+v, %v, %d runs, %d stops", got, err, *runs, *stops)
 	}
 }
@@ -235,7 +216,7 @@ func TestWhoeverHasLeftWantsNoAnswer(t *testing.T) {
 				<-ctx.Done()
 				return "", ctx.Err()
 			}
-			return `{"Network":{"Closed":true}}`, nil
+			return `{"Network":{}}`, nil
 		})
 		ctx, cancel := context.WithCancel(t.Context())
 		time.AfterFunc(3*time.Second, func() { quick.Store(true); cancel() })
@@ -243,7 +224,7 @@ func TestWhoeverHasLeftWantsNoAnswer(t *testing.T) {
 		if _, err := s.backupNetwork(ctx, siteRestore(t, snapshotOf(1)), quiet); err == nil {
 			t.Error("there is an answer")
 		}
-		if got, err := s.backupNetwork(t.Context(), siteRestore(t, snapshotOf(2)), quiet); err != nil || !got.Network.Closed || time.Since(began) != 3*time.Second || *runs != 2 || *stops != 1 {
+		if got, err := s.backupNetwork(t.Context(), siteRestore(t, snapshotOf(2)), quiet); err != nil || time.Since(began) != 3*time.Second || *runs != 2 || *stops != 1 {
 			t.Errorf("%+v, %v after %s, %d runs, %d stops", got, err, time.Since(began), *runs, *stops)
 		}
 	})
@@ -255,7 +236,7 @@ func TestTheSameBackupIsReadOnce(t *testing.T) {
 		s, _, _ := backupServer(t)
 		runs, _ := readBackup(s, func(context.Context) (string, error) {
 			time.Sleep(time.Second)
-			return `{"Network":{"Closed":true}}`, nil
+			return `{"Network":{}}`, nil
 		})
 		var all sync.WaitGroup
 		for range 5 {
@@ -268,36 +249,6 @@ func TestTheSameBackupIsReadOnce(t *testing.T) {
 		all.Wait()
 		if *runs != 1 {
 			t.Errorf("%d runs", *runs)
-		}
-	})
-}
-
-// Who is at the ports is found out after a backup was read, however long that has taken, and this has an end as well.
-func TestWhoIsThereHasItsOwnTime(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		s, _, _ := backupServer(t)
-		s.apply(proxySite(t, "app.test", "http://app.internal:3000"))
-		s.write("/proc/net/tcp", "")
-		s.write("/proc/net/udp", "")
-		s.lookup = func(ctx context.Context, _ string) ([]netip.Addr, error) {
-			<-ctx.Done()
-			return nil, ctx.Err()
-		}
-		s.run = sysrunFunc(func(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
-			switch c.Path {
-			case systemdRun:
-				time.Sleep(api.BackupNetworkWait - time.Second)
-				return sysrun.Result{Stdout: `{"Network":{"Closed":true,"Ports":["3000"]}}`}, nil
-			case sshd.Program:
-				<-ctx.Done()
-				return sysrun.Result{}, ctx.Err()
-			}
-			return s.Run(ctx, c)
-		})
-		began := time.Now()
-		got, err := s.backupNetwork(t.Context(), siteRestore(t, snapshotOf(1)), quiet)
-		if took := time.Since(began); err != nil || took > api.BackupNetworkAnswer || took < api.BackupNetworkWait || len(got.Unknown) != 1 || len(got.Ports) != 1 || len(got.Ports[0].Use.TargetOf) != 1 {
-			t.Errorf("%+v, %v after %s", got, err, took)
 		}
 	})
 }

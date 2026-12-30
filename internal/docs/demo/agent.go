@@ -67,7 +67,7 @@ func (a *agent) result(op string, req json.RawMessage) (any, error) {
 	case api.OpServerStatus:
 		return serverStatus(), nil
 	case api.OpServerSettings:
-		return settings(sites), nil
+		return settings(), nil
 	case api.OpDiskUsage:
 		return diskUsage(sites), nil
 	case api.OpServiceList:
@@ -164,7 +164,7 @@ const gigabyte = 1 << 30
 
 func serverStatus() api.ServerStatus {
 	return api.ServerStatus{
-		SSH: api.SSHStatus{Port: 22}, MemoryMB: 7940, FreeMB: 4710, Load: [3]float64{0.42, 0.36, 0.31}, CPUs: 4,
+		SSH: api.SSHStatus{Port: 22, Passwords: true}, MemoryMB: 7940, FreeMB: 4710, Load: [3]float64{0.42, 0.36, 0.31}, CPUs: 4,
 		Disks: []api.Disk{{Path: "/", Used: 61 * gigabyte, Total: 157 * gigabyte, Percent: 41, Free: 88 * gigabyte, Files: 1_240_518, FreeFiles: 9_245_242}},
 		Boot:  "demo", Started: at(time.November, 27, 4, 2), Panel: domain(panelDomain), Email: "hostmaster@example.com",
 	}
@@ -189,31 +189,15 @@ func diskUsage(sites []store.Site) api.DiskUsage {
 		api.DiskUse{Name: api.UseMariaDB, Time: now, Parts: map[string]int64{api.UseMariaDB: 310 * megabyte}})}
 }
 
-// settings are in order but for one: MariaDB has the memory that it comes with, and the sites have
-// more data by now.
-func settings(sites []store.Site) api.ServerSettings {
-	memory := api.DatabaseMemory{PoolMB: 128}
-	for _, site := range sites {
-		for _, db := range databases(site.Spec).Databases {
-			memory.DataMB += int(db.Size >> 20)
-		}
-	}
-	status := serverStatus()
-	disk := status.Disks[0]
-	return api.ServerSettings{MemoryMB: status.MemoryMB, SwapMB: 2048, FreeMB: int((disk.Total - disk.Used) >> 20), ClockSynced: true, ClockKnown: true, Zone: zone, Access: &api.PanelAccess{}, Database: &memory, Redis: true, Overcommit: 1}
+func settings() api.ServerSettings {
+	return api.ServerSettings{ClockSynced: true, ClockKnown: true, Zone: zone, Access: &api.PanelAccess{}}
 }
 
-// network says what a site has reached. The shop has tried to send a mail through a mail server on this server.
+// network says what a site was refused. The shop has tried to send a mail through a mail server on this server.
 func network(spec api.SiteSpec) api.SiteNetwork {
-	answer := api.SiteNetwork{Network: spec.Network, Applied: &spec, Rules: api.NetworkRulesLoaded, Since: at(time.November, 27, 4, 2)}
-	mail := must(ident.ParsePort("25"))
-	note := api.NetworkNote{First: at(time.December, 20, 18, 2), Port: &mail, Protocols: []string{"tcp"}, Offer: true,
-		Use: &api.NetworkUse{Listeners: []api.NetworkListener{{Service: "postfix", Program: "master"}}}}
-	switch spec.Domain.String() {
-	case shopSite:
-		answer.Refused.Here = []api.NetworkNote{note}
-	case blogSite:
-		answer.Reached.Here = []api.NetworkNote{note}
+	answer := api.SiteNetwork{Applied: spec, Rules: api.NetworkRulesLoaded, Since: at(time.November, 27, 4, 2)}
+	if spec.Domain.String() == shopSite {
+		answer.Refused = []api.NetworkNote{{First: at(time.December, 20, 18, 2), Port: must(ident.ParsePort("25")), Protocols: []string{"tcp"}}}
 	}
 	return answer
 }
@@ -420,9 +404,9 @@ var restoredFrom = snapshot(blogSite, api.BackupLocal, at(time.December, 3, 12, 
 // backups is what is known about all backups, or also about those of one site.
 func backups(name string) api.BackupList {
 	place := func(name, address string, took time.Duration) api.BackupPlace {
-		return api.BackupPlace{Name: name, Keep: api.BackupKeep{Days: keptDays}, Address: address, LastRun: lastBackup.Add(took), LastSuccess: lastBackup.Add(took), Checked: at(time.December, 20, 0, 9)}
+		return api.BackupPlace{Name: name, Address: address, LastRun: lastBackup.Add(took), LastSuccess: lastBackup.Add(took), Checked: at(time.December, 20, 0, 9)}
 	}
-	list := api.BackupList{Ready: true, Hours: 6, Next: lastBackup.Add(6 * time.Hour),
+	list := api.BackupList{Ready: true, Keep: api.BackupKeep{Days: keptDays, Weeks: 8, Months: 12}, Hours: 6, Next: lastBackup.Add(6 * time.Hour),
 		Places: []api.BackupPlace{place(api.BackupLocal, localBackups, 52*time.Second), place(api.BackupRemote, remoteBackups, 3*time.Minute)},
 		Deleted: []api.DeletedSite{{Domain: domain(goneSite), Last: at(time.December, 11, 16, 30),
 			Places: []string{api.BackupLocal, api.BackupRemote}, Expires: true}},

@@ -5,6 +5,7 @@ package vm
 import (
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -106,7 +107,7 @@ echo file_exists(__DIR__.'/../finished') ? strlen($data) : 'nobody has ended thi
 		t.Error("did not observe both workers in their site's slice")
 	}
 	for range 6 {
-		if wrong := visits(t.Context(), "http://other.test/", "other", nil); wrong != "" {
+		if wrong := visits("http://other.test/", "other"); wrong != "" {
 			t.Errorf("the other site: %s", wrong)
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -124,4 +125,21 @@ echo file_exists(__DIR__.'/../finished') ? strlen($data) : 'nobody has ended thi
 		t.Error("the other PHP pool restarted")
 	}
 	checkHealthy(t, other)
+}
+
+// patient waits for an answer that takes its time.
+var patient = func() *http.Client { c := *httpClient; c.Timeout = 90 * time.Second; return &c }()
+
+// visits asks for a page and says what is wrong with the answer.
+func visits(address, want string) string {
+	res, err := patient.Get(address)
+	if err != nil {
+		return err.Error()
+	}
+	defer res.Body.Close()
+	got, err := io.ReadAll(res.Body)
+	if err != nil || res.StatusCode != http.StatusOK || !strings.HasPrefix(string(got), want) {
+		return fmt.Sprintf("%d %.80q %v", res.StatusCode, got, err)
+	}
+	return ""
 }

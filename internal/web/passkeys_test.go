@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth/passkeytest"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
@@ -979,14 +978,12 @@ func TestAPasskeyAtTheTabNetwork(t *testing.T) {
 		unchanged(what)
 		does(what, p.agree(question))
 	}
-	onlyRead("close", p.change(p.get(p.path), p.path+"/close"), p.path+"/close")
-
 	for _, c := range []struct {
 		what, route string
 		fields      []string
 		spoil, with string // a field that must not become another one
 	}{
-		{"allow a port", "/allow-port", []string{"port", "25"}, "port", "3306"},
+		{"allow a port", "/allow-port", []string{"port", "25"}, "port", "3307"},
 		{"allow another port", "/allow-port", []string{"port", "26"}, "port", "22"},
 		{"allow a network", "/allow-network", []string{"network", "10.0.0.5", "network_port", "5432"}, "network", "10.0.0.0/8"},
 	} {
@@ -1037,40 +1034,8 @@ func TestAPasskeyAtTheTabNetwork(t *testing.T) {
 
 	onlyRead("remove", p.submit(remove, p.get(p.path).form(remove)), remove)
 
-	action, form = p.signQuestion(b, p.change(p.get(p.path), p.path+"/open"))
-	does("open", p.submit(action, form))
-
-	// To close the network with ticks takes a code if the server is stricter already. The signature is for the ticks, and
-	// for what the question has said about the list.
-	closed = p.site().Spec
-	closed.Network = api.NetworkSpec{Closed: true}
-	p.agentHas(func() { p.applied = &closed })
-	ticked := url.Values{"version": {p.version()}, "keep": {"25", "587"}}
-	question := p.submit(p.path+"/close", ticked)
-	action, form = p.signQuestion(b, question)
-	form["keep"] = []string{"25", "465"}
-	if res := p.submit(action, form); res.StatusCode == http.StatusSeeOther {
-		t.Error("the signature counts for another tick")
-	}
-	unchanged("other ticks")
-	action, form = p.signQuestion(b, question)
-	form.Set(reachedField, "en Not known: something else")
-	if res := p.submit(action, form); res.StatusCode == http.StatusSeeOther {
-		t.Error("the signature counts for another question")
-	}
-	unchanged("another question")
-	action, form = p.signQuestion(b, question)
-	does("close with ticks", p.submit(action, form))
-	if got := networkInShort(p.site().Spec.Network); got != "closed, except for port 25 of this server and port 587 of this server" {
-		t.Error(got)
-	}
-	action, form = p.signQuestion(b, p.change(p.get(p.path), p.path+"/open"))
-	does("open once more", p.submit(action, form))
-	if p.site().Spec.Network.Closed {
-		t.Error("the network is not open")
-	}
 	p.wantAudit("admin | site.apply | " + p.site().Job.Title + " | " + clientIP + " | queued as job " + fmt.Sprint(p.site().Job.ID))
-	if lines := strings.Join(p.audited(), "\n"); !strings.Contains(lines, "admin | confirm | Let this site reach everything | "+clientIP+" | ok, with the passkey Laptop") ||
+	if lines := strings.Join(p.audited(), "\n"); !strings.Contains(lines, "admin | confirm | Allow this port | "+clientIP+" | ok, with the passkey Laptop") ||
 		!strings.Contains(lines, "admin | confirm | Remove the exception | "+clientIP+" | ok, with the passkey Laptop") {
 		t.Errorf("audit log:\n%s", lines)
 	}

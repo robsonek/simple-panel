@@ -1,6 +1,6 @@
 # How many seconds run.sh takes for each test on a computer of GitHub, to share them among several: see plan/plan.go. A new test
 # works without a line here. The last job of the workflow "VM tests" prints the numbers of its run.
-TestAFullDiskWhileASiteIsClosed 51
+TestAFullDiskWhileANetworkIsChanged 51
 TestAPersonWithANumberOfASite 91
 TestASiteCannotFillTheSwap 62
 TestAgentRejectsOtherUsers 29
@@ -38,7 +38,6 @@ TestInstallFromLocalRepo 181
 TestInterruptedApplyRecovers 112
 TestLiveSiteChangesKind 75
 TestMailWithPostfix 126
-TestNetworkButtonForTheMailServer 72
 TestNetworkInThePanel 236
 TestNetworkNotesAndABackup 84
 TestNewPasswordThatWasGivenUp 44
@@ -51,7 +50,6 @@ TestNothingOfAnotherSiteIsInReach 80
 TestLogsOfPHPStayForTwoWeeks 59
 TestOneVisitorCannotTakeAllConnections 44
 TestOnlyPorts 28
-TestOpenSitesAndEverybodyElseGoOnWithTheRules 142
 TestPHPCrashLeavesTheOtherSiteRunning 44
 TestPHPExtensions 190
 TestPHPInstallAndRemove 138
@@ -81,7 +79,7 @@ TestPackageGuardWithPlymouth 106
 TestPackageHonoursThePolicyForServices 49
 TestPackageInstall 48
 TestPackageMailsAboutTheBackupOfASite 318
-TestPackageNetworkOfAClosedSite 206
+TestPackageNetworkOfASite 206
 TestPackageOnAFullDisk 68
 TestPackageReboot 62
 TestPackageRemoveAndPurge 124
@@ -159,8 +157,6 @@ TestSysrunOwnership 18
 TestTLSForSites 138
 TestTheAgentCountsSitesByItself 216
 TestTwoSitesTwoPHPVersions 66
-TestUpgradeFromTheNewestRelease 299
-TestUpgradeUnderLoadFromTheNewestRelease 539
 TestUpgradeWithAMistakeInNginx 978
-TestWhatAClosedSiteReaches 156
+TestWhatASiteReaches 156
 TestWhatSitesTakeOfTheDisk 70

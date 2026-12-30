@@ -45,8 +45,8 @@ const (
 	pruneEvery        = 20 * time.Hour // every day, whatever the schedule
 	checkTimeout      = 12 * time.Hour
 
-	// recordVersion changes only if another version of the panel could misread a record. Backups
-	// since 0.7.0 are read by every later version for as long as somebody keeps them. So never take
+	// recordVersion changes only if another version of the panel could misread a record. From version
+	// 1.0 on, backups are read by every later version for as long as somebody keeps them. So never take
 	// a field out of siteRecord or of what is in it: readRecord refuses fields that it does not
 	// know, and would then tell the owner to update a panel that is too new. And if a rule of
 	// validate gets stricter, readRecord has to bring the old value into line first, or the

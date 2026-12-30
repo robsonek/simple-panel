@@ -37,12 +37,8 @@ import (
 //   - A restore of the databases alone keeps the present password, because the files with it stay.
 //   - A new backup has to be compared with all of the model, also with the settings, the cron jobs and
 //     the passwords, or a change in the middle of it is put down to the wrong moment.
-//   - A slice that was changed by hand stays when the site needs none any more, and counts again when
-//     it does. So nobody here changes one.
 //   - An upgrade that another process disturbs is finished when the agent looks again.
 //   - A database whose creation was cut off at its end needs a new password.
-//   - A restore that is cut off while it writes the files of the site leaves it as before, but without
-//     what somebody has changed by hand in them.
 //   - A run of a cron job that was stopped stays listed as failed if systemd refuses to forget it. The
 //     agent logs that, and nothing else depends on it.
 //   - After an error with "apply it again", the new settings are in force although the step has failed.
@@ -65,7 +61,6 @@ type siteModel struct {
 	cron  []api.CronJob
 	redis map[string]redisModel // by the name of the instance
 	progs map[string]api.Program
-	hand  map[string]string // what somebody has changed by hand, by path
 }
 
 type redisModel struct {
@@ -138,7 +133,7 @@ func (m *siteModel) clone() *siteModel {
 		return nil
 	}
 	c := *m
-	c.dbs, c.cron, c.hand, c.redis, c.progs = maps.Clone(m.dbs), slices.Clone(m.cron), maps.Clone(m.hand), maps.Clone(m.redis), maps.Clone(m.progs)
+	c.dbs, c.cron, c.redis, c.progs = maps.Clone(m.dbs), slices.Clone(m.cron), maps.Clone(m.redis), maps.Clone(m.progs)
 	return &c
 }
 
@@ -159,7 +154,7 @@ type walk struct {
 	cronID  int64
 
 	// Without these, there are only power cuts.
-	byHand bool // somebody changes files of the panel by hand, and the package is upgraded
+	byHand bool // somebody changes files of the panel by hand, or the package is upgraded, and the panel writes them again
 	fails  bool // in some steps one program fails
 	mixes  bool // in some steps a second process does something else in the middle
 
@@ -170,7 +165,7 @@ type walk struct {
 	mixed    map[string]int
 	lost     map[string]int
 	cron     *debianCron
-	keeps    []retentions // what could be said about the backups at some moment of this step
+	keeps    []keeping // what could be said about the backups at some moment of this step
 }
 
 // setClock gives the server and restic the time of the walk. It goes on by a nanosecond whenever somebody looks at it,
@@ -214,13 +209,7 @@ func (w *walk) cronLooks() {
 	if w.cron == nil || w.cron.s != w.s { // it starts with the server
 		w.cron = &debianCron{s: w.s}
 	}
-	byHand := map[string]bool{} // somebody has written these without our times
-	for _, site := range w.sites {
-		for path := range site.hand {
-			byHand[filepath.Base(path)] = true
-		}
-	}
-	for _, problem := range w.cron.wrong(byHand) {
+	for _, problem := range w.cron.wrong(nil) {
 		w.wrong("cron: %s", problem)
 	}
 }
@@ -264,16 +253,8 @@ func (w *walk) problems(sites map[string]*siteModel) (found []string) {
 			wrong("%s has the file %q and not %q (%v)", name, data, site.index, err)
 		}
 		state := w.s.status(site.spec)
-		if !state.Exists || len(state.Drift) > 0 && len(site.hand) == 0 || state.Attention != "" || state.Deleting || state.Busy {
+		if !state.Exists || len(state.Drift) > 0 || state.Attention != "" || state.Deleting || state.Busy {
 			wrong("%s: %+v", name, state)
-		}
-		if got, want := slices.Sorted(slices.Values(state.ByHand)), slices.Sorted(maps.Keys(site.hand)); fmt.Sprint(got) != fmt.Sprint(want) {
-			wrong("%s says that these were changed by hand: %q, and not %q", name, got, want)
-		}
-		for path, content := range site.hand {
-			if data, err := os.ReadFile(w.s.at(path)); err != nil || string(data) != content {
-				wrong("%s has lost what somebody has changed in %s (%v)", name, path, err)
-			}
 		}
 		if state.Applied != site.spec.Fingerprint() {
 			wrong("%s has other settings than those that were applied last", name)
@@ -284,7 +265,7 @@ func (w *walk) problems(sites map[string]*siteModel) (found []string) {
 		}
 		table, _ := os.ReadFile(w.s.at(cronTablePath(user)))
 		for _, job := range site.cron {
-			if runs := strings.Contains(string(table), fmt.Sprint(job.ID)); site.hand[cronTablePath(user)] == "" && runs != (job.Enabled && site.spec.Enabled) {
+			if runs := strings.Contains(string(table), fmt.Sprint(job.ID)); runs != (job.Enabled && site.spec.Enabled) {
 				wrong("%s: the cron job %d is in the table: %v, enabled: %v, of an enabled site: %v\n%s", name, job.ID, runs, job.Enabled, site.spec.Enabled, table)
 			}
 		}
@@ -389,11 +370,10 @@ func (w *walk) phpProblems(name string, site *siteModel) (found []string) {
 			wanted = append(wanted, programUnit(user, one))
 		}
 	}
-	if err == nil && site.hand[reloadServicePath(user)] == "" && !slices.Equal(programs, wanted) {
+	if err == nil && !slices.Equal(programs, wanted) {
 		found = append(found, fmt.Sprintf("simple-panel site reload of %s restarts %q and not %q", name, programs, wanted))
 	}
-	// Somebody who changes the pool by hand does not have PHP read it.
-	if pool := string(readOrNothing(w.s, poolPath(user))); site.hand[poolPath(user)] == "" && w.s.loaded[service] != pool {
+	if pool := string(readOrNothing(w.s, poolPath(user))); w.s.loaded[service] != pool {
 		found = append(found, fmt.Sprintf("the PHP of %s has not read its present pool:\n%s\nbut\n%s", name, pool, w.s.loaded[service]))
 	}
 	return found
@@ -424,8 +404,8 @@ func (w *walk) redisProblems(name string, site *siteModel) (found []string) {
 		if runs.data != wanted.data {
 			wrong("Redis %s has %q and not %q", one, runs.data, wanted.data)
 		}
-		if site.hand[redisConfPath(user, one)] == "" && (runs.keepsLog() != wanted.Refuse || (runs.settings["save"] == "") != wanted.Refuse ||
-			(runs.settings["maxmemory-policy"] == "noeviction") != wanted.Refuse || runs.settings["maxmemory"] != fmt.Sprint(wanted.MemoryMB<<20)) {
+		if runs.keepsLog() != wanted.Refuse || (runs.settings["save"] == "") != wanted.Refuse ||
+			(runs.settings["maxmemory-policy"] == "noeviction") != wanted.Refuse || runs.settings["maxmemory"] != fmt.Sprint(wanted.MemoryMB<<20) {
 			wrong("Redis %s is to be %+v, and has the settings %v", one, wanted.RedisInstance, runs.settings)
 		}
 	}
@@ -630,7 +610,6 @@ func (w *walk) learn(moments ...map[string]*siteModel) {
 			}
 			if problem == "" {
 				w.snaps[snap.ID] = site.clone()
-				w.snaps[snap.ID].hand = nil
 				break
 			}
 			why = append(why, problem)
@@ -682,7 +661,7 @@ func (w *walk) pick() step {
 	nothing := func(map[string]*siteModel) {}
 	kinds := 30
 	if w.byHand {
-		kinds = 36
+		kinds = 33
 	}
 	switch k := w.rnd.IntN(kinds) - 6; {
 	case k < -3:
@@ -711,28 +690,12 @@ func (w *walk) pick() step {
 		return step{"telemetry " + decision, "everything", func() error { return do(ctx, quiet) }, func(sites map[string]*siteModel) {
 			sites[theReports] = &siteModel{index: decision}
 		}, false}
-	case k >= 27:
-		// Somebody changes a file of the panel by hand.
-		paths := w.filesOf(name)
-		if len(paths) == 0 {
-			return step{"nothing", name, func() error { return nil }, nothing, false}
-		}
-		path := paths[w.rnd.IntN(len(paths))]
-		return step{"write", name + " by hand in " + path, func() error { return nil }, func(sites map[string]*siteModel) {
-			w.n++
-			content := w.s.read(path) + fmt.Sprintf("# mine %d\n", w.n)
-			w.s.write(path, content)
-			if sites[name].hand == nil {
-				sites[name].hand = map[string]string{}
-			}
-			sites[name].hand[path] = content
-		}, false}
 	case k >= 24:
-		// The package is upgraded: these files are of the version before.
+		// The package is upgraded, or somebody changes files by hand or deletes them: the panel writes them again.
 		var old []string
 		for _, one := range walkSites {
 			for _, path := range w.filesOf(one) {
-				if w.sites[one].hand[path] == "" && w.rnd.IntN(4) == 0 {
+				if w.rnd.IntN(4) == 0 {
 					old = append(old, path)
 				}
 			}
@@ -795,26 +758,18 @@ func (w *walk) pick() step {
 			return err
 		}, func(sites map[string]*siteModel) {
 			site := sites[name]
-			_, before, _ := cronFiles(site.spec, 0, site.cron)
-			units, _, _ := cronFiles(site.spec, 0, site.cron)
 			site.cron = slices.Clone(jobs)
-			now, _, _ := cronFiles(site.spec, 0, site.cron)
-			for _, f := range slices.Concat(units, now, []file{before}) { // somebody has just chosen them
-				if f.path != sliceFile(d, site.spec.User.String()).path {
-					delete(site.hand, f.path)
-				}
-			}
 		}, false}
 	case k < 3 || !there && k < 6:
 		spec := w.randomSpec(name)
 		return step{"apply", name, func() error {
-			_, err := exclusively(w.s.Agent, w.s.applySite)(overwriting(ctx, quiet), spec, quiet)
+			_, err := exclusively(w.s.Agent, w.s.applySite)(ctx, spec, quiet)
 			return err
 		}, func(sites map[string]*siteModel) {
 			if sites[name] == nil {
 				sites[name] = &siteModel{dbs: map[string]dbModel{}}
 			}
-			sites[name].spec, sites[name].hand = spec, nil
+			sites[name].spec = spec
 		}, false}
 	case k < 6:
 		// The site works.
@@ -880,15 +835,12 @@ func (w *walk) pick() step {
 		o := DeleteOptions{WithoutBackup: w.rnd.IntN(2) == 0}
 		return step{fmt.Sprintf("delete %+v", o), name, func() error { return w.s.DeleteSite(ctx, d, o, quiet) }, func(sites map[string]*siteModel) { delete(sites, name) }, false}
 	case k == 14:
-		change := forDays(minRetention + w.rnd.IntN(12))
+		change := RetentionChange{Days: times(minRetention + w.rnd.IntN(12))}
 		if w.rnd.IntN(2) == 0 {
 			change.Weeks = times(w.rnd.IntN(9))
 		}
 		if w.rnd.IntN(2) == 0 {
 			change.Months = times(w.rnd.IntN(4))
-		}
-		if w.rnd.IntN(3) == 0 {
-			change.Only = api.BackupLocal
 		}
 		for _, before := range w.keeps { // of two at the same time, each can be the first
 			if after, err := change.after(before); err == nil {
@@ -951,9 +903,6 @@ func (w *walk) pick() step {
 				if files {
 					site.index = had.index
 				}
-				if files && databases { // as if it was applied
-					site.hand = nil
-				}
 				for db, of := range had.dbs {
 					now, ok := site.dbs[db]
 					switch {
@@ -1003,13 +952,6 @@ func (w *walk) redisStep(ctx context.Context, name string, d ident.Domain) step 
 			}
 			had.RedisInstance = instance.RedisInstance
 			now[one] = had
-			conf, unit := redisFiles(site.spec, 0, instance.RedisInstance)
-			delete(site.hand, conf.path) // somebody has just chosen them
-			delete(site.hand, unit.path)
-		}
-		for _, one := range req.Remove {
-			delete(site.hand, redisConfPath(site.spec.User.String(), one))
-			delete(site.hand, redisUnitPath(site.spec.User.String(), one))
 		}
 		site.redis = now
 	}, false}
@@ -1029,7 +971,6 @@ func (w *walk) programStep(ctx context.Context, name string, d ident.Domain) ste
 	}
 	req := api.ProgramsApply{Site: d, User: ident.DeriveSiteUser(d), Remove: []ident.ProgramName{}}
 	wanted := map[string]api.Program{}
-	var asked []string
 	for _, one := range []string{"queue", "horizon", "bot"} {
 		program := api.Program{Name: programNamed(w.t, one), Command: "run " + one, StopMinutes: 10, Enabled: w.rnd.IntN(4) > 0}
 		if site != nil {
@@ -1045,7 +986,6 @@ func (w *walk) programStep(ctx context.Context, name string, d ident.Domain) ste
 			program.StopMinutes, program.Apart = 1+w.rnd.IntN(api.MaxStopMinutes), !program.Apart
 		case 2:
 			req.Remove = append(req.Remove, program.Name)
-			asked = append(asked, one)
 			continue
 		}
 		if w.rnd.IntN(4) == 0 { // the request is not about this one
@@ -1057,42 +997,14 @@ func (w *walk) programStep(ctx context.Context, name string, d ident.Domain) ste
 			continue
 		}
 		req.Programs = append(req.Programs, program)
-		asked = append(asked, one)
 		wanted[one] = program
 	}
 	return step{"programs " + showPrograms(wanted), name, func() error {
 		_, err := w.s.applyPrograms(ctx, req, quiet)
 		return err
 	}, func(sites map[string]*siteModel) {
-		user := sites[name].spec.User.String()
 		sites[name].progs = maps.Clone(wanted)
-		for _, one := range asked { // somebody has just chosen them
-			delete(sites[name].hand, programUnitPath(user, one))
-		}
 	}, false}
-}
-
-// handReplaced takes over that a restore which did not come to its end has replaced what somebody had changed by hand, as its question
-// says. All else is as before.
-func (w *walk) handReplaced(name string) bool {
-	site := w.sites[name]
-	if site == nil || w.same(name, site) || !w.same(name, withoutHand(site)) {
-		return false
-	}
-	w.say("  it is as before, without what somebody has changed by hand")
-	w.lost["changes by hand after a restore that was undone"]++
-	for path, content := range site.hand {
-		if data, _ := os.ReadFile(w.s.at(path)); string(data) != content {
-			delete(site.hand, path)
-		}
-	}
-	return true
-}
-
-func withoutHand(m *siteModel) *siteModel {
-	c := m.clone()
-	c.hand = nil
-	return c
 }
 
 // filesOf returns the files of a site that come from templates.
@@ -1118,7 +1030,7 @@ func (w *walk) filesOf(name string) (paths []string) {
 		programs = append(programs, site.progs[one])
 	}
 	for _, f := range slices.Concat(files, redisFilesOf(site.spec, 0, instances), units, []file{table}, programFilesOf(site.spec, programs)) {
-		if ok, _ := w.s.exists(f.path); ok && fromTemplate(f.path) && f.path != programScript && f.path != programEnd && f.path != cronScript && f.path != cronStarter && !strings.HasSuffix(f.path, ".slice") && !slices.Contains(paths, f.path) {
+		if ok, _ := w.s.exists(f.path); ok && !strings.HasSuffix(f.path, ".json") && !strings.HasSuffix(f.path, ".command") && f.path != programScript && f.path != programEnd && f.path != cronScript && f.path != cronStarter && !strings.HasSuffix(f.path, ".slice") && !slices.Contains(paths, f.path) {
 			paths = append(paths, f.path)
 		}
 	}
@@ -1147,14 +1059,15 @@ func (w *walk) install() {
 	s := w.s
 	s.running[nginxService], s.running[fail2banService], s.running[mariadbService] = true, true, true
 	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
-	s.writeAsPanel(PanelVhost, string(PanelVhostConf(PanelHost{})))
-	s.writeAsPanel(MariaDBConf, string(mariadbConfig(false)))
-	s.writeAsPanel(mariadbDropIn, string(MariaDBDropIn()))
+	s.write(PanelVhost, string(PanelVhostConf(PanelHost{})))
+	s.write(MariaDBConf, s.mariadbOptions())
+	s.write(mariadbDropIn, string(MariaDBDropIn()))
+	s.write(mariadbProgram, "")
 	s.write(fail2banClient, "")
 	s.write("/etc/apt/apt.conf.d/README", "")
 	w.equip()
 	for path, data := range JailFiles([]int{22}) {
-		s.writeAsPanel(path, string(data))
+		s.write(path, string(data))
 	}
 	if !s.RenewFiles(w.t.Context()) {
 		w.t.Fatalf("a new server: %+v", s.renewal)
@@ -1170,11 +1083,6 @@ func (w *walk) same(name string, site *siteModel) bool {
 	data, _ := os.ReadFile(w.s.at("/var/www/" + name + "/public/index.html"))
 	if string(data) != site.index {
 		return false
-	}
-	for path, content := range site.hand {
-		if data, _ := os.ReadFile(w.s.at(path)); string(data) != content {
-			return false
-		}
 	}
 	dbs, _ := w.s.loadDatabases()
 	if fmt.Sprint(slices.Sorted(slices.Values(dbs.of(domain(w.t, name))))) != fmt.Sprint(slices.Sorted(maps.Keys(site.dbs))) {
@@ -1237,16 +1145,16 @@ func firstOf(r any) string {
 
 // step does something, and looks that no backup has gone that is to be kept.
 func (w *walk) step() {
-	keeps, err := w.s.retentions()
+	keeps, err := w.s.retention()
 	if err != nil {
 		w.wrong("%v", err)
 	}
-	w.keeps = []retentions{keeps}
+	w.keeps = []keeping{keeps}
 	good := w.good()
 	here := maps.Clone(w.sites)
 	w.oneStep()
 	w.cronLooks() // also after steps that end without look, or the next one could repair what cron has missed
-	if keeps, err = w.s.retentions(); err != nil || !slices.ContainsFunc(w.keeps, func(k retentions) bool { return maps.Equal(k, keeps) }) {
+	if keeps, err = w.s.retention(); err != nil || !slices.Contains(w.keeps, keeps) {
 		w.wrong("backups are kept for %v now, error %v, want one of %v", keeps, err, w.keeps)
 	}
 	left := map[string]bool{}
@@ -1280,7 +1188,7 @@ func (w *walk) step() {
 		w.lost["backups that have expired"]++
 		like := slices.DeleteFunc(slices.Clone(all), func(s snapshot) bool { return s.Host != snap.Host || s.Server != snap.Server })
 		present := snap.Host == panelHost || here[snap.Host] != nil && w.sites[snap.Host] != nil
-		if !slices.ContainsFunc(w.keeps, func(k retentions) bool { return !stays(snap, like, present, now, k.of(api.BackupLocal)) }) {
+		if !slices.ContainsFunc(w.keeps, func(k keeping) bool { return !stays(snap, like, present, now, k) }) {
 			w.wrong("a backup of %s from %s has gone, which is to be kept by each of %v at %s", snap.Host, backupTime(snap.Time), w.keeps, backupTime(now))
 		}
 	}
@@ -1392,8 +1300,6 @@ func (w *walk) oneStep() {
 		w.look()
 	case st.either && w.same(st.site, before[st.site]):
 		w.say("  it is as before")
-		w.look()
-	case st.either && w.handReplaced(st.site):
 		w.look()
 	case st.either:
 		w.say("  it is as after")
@@ -1579,9 +1485,6 @@ func (w *walk) failing(st step, before map[string]*siteModel) {
 	w.failed[strings.SplitN(st.name, " ", 2)[0]+": "+numbers.ReplaceAllString(err.Error(), "#")]++
 	w.learn(before)
 	if st.either || st.name == "apply" && before[st.site] != nil && !strings.Contains(err.Error(), "apply the settings of the site again") && !strings.Contains(err.Error(), "apply it again") || strings.HasPrefix(st.name, "back-up") {
-		if st.either {
-			w.handReplaced(st.site)
-		}
 		w.look() // as it was
 		if w.odd > 0 {
 			return

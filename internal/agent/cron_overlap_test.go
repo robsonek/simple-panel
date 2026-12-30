@@ -85,11 +85,6 @@ func TestCronOverlapUnits(t *testing.T) {
 			t.Errorf("%s differs after applying again", path)
 		}
 	}
-	// It is a file from a template like the others, so the page says that somebody has changed it.
-	s.write(cronStarter, "#!/bin/sh\n# mine\n")
-	if state := s.status(spec); !slices.Contains(state.ByHand, cronStarter) {
-		t.Errorf("a changed starter: %+v", state)
-	}
 }
 
 // switchScene is a site with a job of one kind with runs and results, and a second job that nobody
@@ -260,7 +255,7 @@ func TestDeletionOfAJobWithBothUnits(t *testing.T) {
 		s := newSwitchScene(t, overlap)
 		user := s.spec.User.String()
 		second := jobUnit{5, !overlap}
-		s.writeAsPanel(second.path(user), "[Service]\n")
+		s.write(second.path(user), "[Service]\n")
 		run := cronUnit(user, 5)
 		if !overlap {
 			run = cronSlot(user, 5, 7)

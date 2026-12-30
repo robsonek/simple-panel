@@ -147,7 +147,7 @@ vm-data-security:
 
 # Before signing a release, check the candidate in disposable guests. Run the
 # batches in order so JOBS bounds the number of guests even under make -j.
-VM_RELEASE_CLEAN := TestUpgradeFromTheNewestRelease TestDisasterRecovery TestInstallFromLocalRepo \
+VM_RELEASE_CLEAN := TestDisasterRecovery TestInstallFromLocalRepo \
 	TestPackageResumeAfterUnpack TestSetupFreshSiteDefaults TestSetupFreshAdminHandover TestSetupAccountRecovery
 VM_RELEASE_WEB := TestNothingOfAnotherSiteIsInReach TestSitesAreIsolated \
 	TestPackageInstall TestPHPSiteLimits TestRedisIsolationAfterACrash \

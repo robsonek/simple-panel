@@ -63,7 +63,7 @@ func (a *Agent) ensureLogRotation(ctx context.Context) error {
 		return a.writeFile(f)
 	}
 	files := rotationFiles()
-	due, err := a.mustWrite(ctx, &files[0])
+	due, err := a.mustWrite(files[0])
 	if err == nil && due {
 		err = write(files[0])
 	}
@@ -71,7 +71,7 @@ func (a *Agent) ensureLogRotation(ctx context.Context) error {
 		return err
 	}
 	timer := files[1]
-	if due, err = a.mustWrite(ctx, &timer); err != nil {
+	if due, err = a.mustWrite(timer); err != nil {
 		return err
 	}
 	return a.once(rotationMarker, due, func() error {

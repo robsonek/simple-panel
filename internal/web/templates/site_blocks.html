@@ -25,26 +25,6 @@
 {{- end}}
 {{- end}}
 
-{{/* For the pages whose forms apply a site. Argument: a siteView. */}}
-{{define "ask-changed-by-hand" -}}
-{{if ne .Status "working"}}<div class="form-card" hx-get="/sites/{{.ID}}/changed-by-hand" hx-trigger="load" aria-live="polite"></div>{{end}}
-{{- end}}
-
-{{/* Argument: changedFiles. */}}
-{{define "changed-by-hand" -}}
-{{with .Problem}}<div class="alert alert-warning" role="status">{{text "site_blocks.by_hand_not_known" "reason" .}}</div>{{end}}
-{{with .Files -}}
-<div class="alert alert-warning" role="status">
-  <p class="mb-1">{{text "site_blocks.by_hand"}} {{text "site_blocks.by_hand_lost"}}</p>
-  <ul class="mb-0">
-    {{range .}}<li><code>{{.}}</code></li>
-    {{end -}}
-  </ul>
-  {{template "own-directives" $.Domain}}
-</div>
-{{- end}}
-{{- end}}
-
 {{/* The card that brings a site back which the server does not have. Argument: a missingRestore. */}}
 {{define "restore-missing" -}}
 <form class="card form-card mb-3" id="restore" method="post" action="{{.Path}}">
@@ -108,11 +88,6 @@
     {{- end}}
   </div>
 </section>
-{{- end}}
-
-{{/* Where a change by hand stays. Argument: the domain of the site. */}}
-{{define "own-directives" -}}
-<p class="mb-0 mt-2">{{text "site_blocks.own_directives" "files" (ownNginxFiles .) "more" (docs "own-settings.md#directives-for-nginx")}}</p>
 {{- end}}
 
 {{/* The top of every page of a site. Argument: a siteView. */}}

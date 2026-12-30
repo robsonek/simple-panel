@@ -112,7 +112,7 @@ func TestTheModuleThatNoSiteNeedsIsKeptAway(t *testing.T) {
 	if got := s.read(modulesConf); got != want {
 		t.Errorf("%q", got)
 	}
-	// The setup, and whoever applies a site, put it back. Somebody who needs the module changes the file, and that stays.
+	// The setup, and whoever applies a site, put it back.
 	if err := os.Remove(s.at(modulesConf)); err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,36 @@ func TestTheModuleThatNoSiteNeedsIsKeptAway(t *testing.T) {
 		t.Errorf("%v: %q", err, s.read(modulesConf))
 	}
 	s.write(modulesConf, "# mine\n")
-	if s.apply(spec); s.read(modulesConf) != "# mine\n" {
+	if s.apply(spec); s.read(modulesConf) != want {
 		t.Errorf("%q", s.read(modulesConf))
+	}
+}
+
+// Redis can write its data, unless somebody has chosen another value on purpose.
+func TestTheKernelLetsRedisWriteItsData(t *testing.T) {
+	for before, want := range map[string]string{"0\n": "1\n", "1\n": "1\n", "2\n": "2\n"} {
+		s := newServer(t)
+		s.write(overcommit.path, before)
+		if err := s.ensureNginxBase(t.Context(), nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.read(overcommit.path); got != want || !strings.Contains(s.read(kernelConf), "\nvm.overcommit_memory = 1\n") {
+			t.Errorf("%q became %q", before, got)
+		}
+	}
+}
+
+func TestMariaDBGetsAQuarterOfTheMemory(t *testing.T) {
+	s := newServer(t)
+	for kB, want := range map[string]string{"400000": "128M", "2024380": "384M", "4028416": "896M", "65600000": "16000M"} {
+		s.write("/proc/meminfo", "MemTotal: "+kB+" kB\n")
+		data, err := MariaDBConfig(s.root)
+		if err != nil || !strings.Contains(string(data), "\ninnodb_buffer_pool_size = "+want+"\n") || !strings.Contains(string(data), "\nmax_connections = 400\n") {
+			t.Errorf("%s kB: %v\n%s", kB, err, data)
+		}
+	}
+	s.write("/proc/meminfo", "")
+	if _, err := MariaDBConfig(s.root); err == nil {
+		t.Error("the size of the memory is not known")
 	}
 }

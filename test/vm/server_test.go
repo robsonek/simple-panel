@@ -167,11 +167,11 @@ func TestServerInstallFromRepo(t *testing.T) {
 func checkServices(t *testing.T, b *browser) {
 	t.Helper()
 	wantPage(t, "server page", b.get(t, "/server"), "nginx", "MariaDB", "fail2ban", "cron", "Running for")
-	// The agent can find out all of this in its own unit. TestEveryRecommendationCanBeFollowed has the rest.
-	if s, err := call[api.ServerSettings](t, api.OpServerSettings, struct{}{}); err != nil || !s.ClockKnown || s.Database == nil || s.MemoryMB == 0 || s.SwapMB != 0 || s.FreeMB <= 0 || s.Zone == "" {
+	// The agent can find out all of this in its own unit.
+	if s, err := call[api.ServerSettings](t, api.OpServerSettings, struct{}{}); err != nil || !s.ClockKnown || s.Zone == "" {
 		t.Errorf("the settings of the server: %+v, %v", s, err)
 	}
-	wantPage(t, "server page", b.get(t, "/server"), "Recommendations", "This server has no swap")
+	wantPage(t, "server page", b.get(t, "/server"), "Recommendations", "You get no mail when something goes wrong")
 	if log := b.does(t, "look for updates", "/server/updates/look", nil); len(log) == 0 {
 		t.Error("the search for updates says nothing")
 	}
@@ -599,9 +599,7 @@ func checkDrift(t *testing.T, b *browser) {
 	fmt.Fprintln(f, "# changed by hand")
 	f.Close()
 	wantPage(t, "the site", b.get(t, m[1]+"/server"), vhost+" was changed", m[1]+"/apply")
-	// Whoever has changed it may have closed something, so this takes a code.
-	question := b.post(t, m[1]+"/apply", url.Values{"version": {versionOn(t, b.get(t, m[1]+"/settings"))}})
-	b.jobSucceeds(t, "apply the site again", b.confirm(t, m[1]+"/apply", question, "Somebody has changed files of this site on the server by hand, and this writes them again: "+vhost))
+	b.jobSucceeds(t, "apply the site again", b.post(t, m[1]+"/apply", url.Values{"version": {versionOn(t, b.get(t, m[1]+"/settings"))}}))
 	if page := b.get(t, m[1]+"/server"); strings.Contains(page.body, "was changed") {
 		t.Errorf("still changed: %s", page.body)
 	}

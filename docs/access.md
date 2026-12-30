@@ -180,8 +180,6 @@ A new server shows the sign-in to everybody who can reach the panel. You can hav
 
 To change them, do the same again. If you leave **New password** empty, the present one stays. To take the password away, choose **Remove the password** there. The list of [addresses that are not asked for it](#addresses-that-are-not-asked-for-it) goes with it. On the server, `sudo simple-panel access reset` makes a new password for the user name `panel`, also if there was none, and `sudo simple-panel access off` takes it away.
 
-If somebody has changed the file of nginx for the panel by hand, the panel changes nothing here and says so. The two commands write that file again, and name it.
-
 ### Addresses that are not asked for it
 
 If you often come from the same addresses, for example at home and in the office, enter them under **These addresses are not asked for it**, in the same form. From there you get straight to the sign-in of the panel, and everybody else is asked for the password in front of it first. Your own password and the code are asked for everywhere.
@@ -247,10 +245,6 @@ Most things happen in the browser. New accounts, which addresses can reach the p
 | `sudo simple-panel program list DOMAIN` | shows the [programs](programs.md) of a site; also `stop`, `start` and `restart` with the domain and the name of one |
 | `sudo simple-panel nginx reload` | tests the configuration of nginx, also [your own directives](own-settings.md), and has nginx use it |
 | `sudo simple-panel telemetry` | says whether PHP may report its version; `allow` and `block` change that, see [below](#what-php-reports) |
-| `sudo simple-panel server clock` | has a program set the clock, see [Recommendations](server.md#recommendations) |
-| `sudo simple-panel server swap` | makes a file for swap |
-| `sudo simple-panel server mariadb-memory SIZE` | gives MariaDB so much memory for its data, for example `1152M`, and restarts it |
-| `sudo simple-panel server overcommit` | lets Redis always write its data to the disk |
 | `sudo simple-panel server user-numbers` | keeps new accounts from getting a number that is meant for sites |
 | `sudo simple-panel notify ...` | `setup`, `show`, `test` and `off`, see [Notifications by mail](notifications.md) |
 | `sudo simple-panel backup ...` | `setup`, `forget-remote`, `run`, `list`, `restore`, `retention`, `limit` and `unlock`, see [Backups](backups.md) |

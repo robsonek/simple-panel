@@ -14,17 +14,17 @@ import (
 
 // fakeKeeper has one place, and one more backup goes at each look but the first ones.
 type fakeKeeper struct {
-	place   operations.RetentionPlace
+	plan    operations.RetentionPlan
 	grows   int // at this look
 	looks   int
 	changed bool
 }
 
-func (k *fakeKeeper) PlanRetention(context.Context, operations.RetentionChange) ([]operations.RetentionPlace, error) {
+func (k *fakeKeeper) PlanRetention(context.Context, operations.RetentionChange) (operations.RetentionPlan, error) {
 	if k.looks++; k.looks == k.grows {
-		k.place.Gone++
+		k.plan.Places[0].Gone++
 	}
-	return []operations.RetentionPlace{k.place}, nil
+	return k.plan, nil
 }
 
 func (k *fakeKeeper) SetRetention(context.Context, operations.RetentionChange, rpc.Progress) error {
@@ -32,36 +32,40 @@ func (k *fakeKeeper) SetRetention(context.Context, operations.RetentionChange, r
 	return nil
 }
 
-// Backups go for good, so the command asks whenever weekly or monthly ones may go, or those of another server.
+// Backups go for good, so the command says how many and asks, whenever some go that were to be kept.
 func TestRetentionAsks(t *testing.T) {
 	keep := func(days, weeks, months int) api.BackupKeep {
 		return api.BackupKeep{Days: days, Weeks: weeks, Months: months}
 	}
 	oldest := time.Date(2026, 1, 31, 2, 0, 0, 0, time.UTC)
-	refused := errors.New("no")
+	refused, away := errors.New("no"), errors.New("no route")
 	for name, test := range map[string]struct {
-		place   operations.RetentionPlace
-		sure    bool
-		answer  error
-		grows   int
-		asked   int
-		changed bool
-		said    string
+		now, then api.BackupKeep
+		place     operations.RetentionPlace
+		sure      bool
+		answer    error
+		grows     int
+		asked     int
+		changed   bool
+		said      string
 	}{
-		"fewer weeks":              {place: operations.RetentionPlace{Now: keep(14, 8, 0), Then: keep(14, 2, 0), Gone: 6}, asked: 1, changed: true, said: "6 backups"},
-		"fewer months, more weeks": {place: operations.RetentionPlace{Now: keep(14, 0, 12), Then: keep(14, 50, 2), Gone: 9}, asked: 1, changed: true, said: "9 backups"},
-		"refused":                  {place: operations.RetentionPlace{Now: keep(14, 8, 0), Then: keep(14, 2, 0), Gone: 6}, answer: refused, asked: 1, said: "6 backups"},
-		"another server":           {place: operations.RetentionPlace{Now: keep(14, 0, 0), Then: keep(14, 0, 0), Asks: true, Gone: 380}, answer: refused, asked: 1, said: "380 backups"},
-		"another server, more":     {place: operations.RetentionPlace{Now: keep(14, 0, 0), Then: keep(90, 8, 12), Asks: true, Gone: 300}, asked: 1, changed: true, said: "300 backups"},
-		"a damaged file":           {place: operations.RetentionPlace{Then: keep(14, 8, 12), Gone: 1}, asked: 1, changed: true, said: "1 backup"},
-		"with --yes":               {place: operations.RetentionPlace{Now: keep(14, 8, 0), Then: keep(14, 2, 0), Gone: 6}, sure: true, changed: true, said: "6 backups"},
-		"more go after the answer": {place: operations.RetentionPlace{Now: keep(14, 8, 0), Then: keep(14, 2, 0), Gone: 6}, grows: 2, asked: 2, changed: true, said: "7 backups"},
-		"fewer days":               {place: operations.RetentionPlace{Now: keep(14, 0, 0), Then: keep(7, 0, 0), Gone: 7}, changed: true, said: "7 backups"},
-		"more weeks":               {place: operations.RetentionPlace{Now: keep(14, 0, 0), Then: keep(14, 8, 0)}, changed: true, said: "not known yet"},
-		"append-only":              {place: operations.RetentionPlace{Now: keep(14, 8, 0), Then: keep(14, 0, 0), KeepsAll: true}, changed: true},
+		"fewer weeks":                 {now: keep(14, 8, 0), then: keep(14, 2, 0), place: operations.RetentionPlace{Gone: 6}, asked: 1, changed: true, said: "6 backups"},
+		"fewer months, more weeks":    {now: keep(14, 0, 12), then: keep(14, 50, 2), place: operations.RetentionPlace{Gone: 9}, asked: 1, changed: true, said: "9 backups"},
+		"fewer days":                  {now: keep(14, 0, 0), then: keep(7, 0, 0), place: operations.RetentionPlace{Gone: 7}, asked: 1, changed: true, said: "7 backups"},
+		"refused":                     {now: keep(14, 8, 0), then: keep(14, 2, 0), place: operations.RetentionPlace{Gone: 6}, answer: refused, asked: 1, said: "6 backups"},
+		"another server":              {now: keep(14, 0, 0), then: keep(14, 0, 0), place: operations.RetentionPlace{Asks: true, Gone: 380}, answer: refused, asked: 1, said: "380 backups"},
+		"another server, more":        {now: keep(14, 0, 0), then: keep(90, 8, 12), place: operations.RetentionPlace{Asks: true, Gone: 300}, asked: 1, changed: true, said: "300 backups"},
+		"a damaged file":              {then: keep(14, 8, 12), place: operations.RetentionPlace{Gone: 1}, asked: 1, changed: true, said: "1 backup"},
+		"with --yes":                  {now: keep(14, 8, 0), then: keep(14, 2, 0), place: operations.RetentionPlace{Gone: 6}, sure: true, changed: true, said: "6 backups"},
+		"more go after the answer":    {now: keep(14, 8, 0), then: keep(14, 2, 0), place: operations.RetentionPlace{Gone: 6}, grows: 2, asked: 2, changed: true, said: "7 backups"},
+		"fewer, and no answer":        {now: keep(14, 8, 0), then: keep(14, 2, 0), place: operations.RetentionPlace{Err: away}, asked: 1, changed: true, said: "is not known: no route"},
+		"fewer, and there is nothing": {now: keep(14, 8, 0), then: keep(14, 2, 0), changed: true},
+		"more, and some go":           {now: keep(14, 0, 0), then: keep(14, 8, 0), place: operations.RetentionPlace{Gone: 3}, asked: 1, changed: true, said: "3 backups"},
+		"more, and no answer":         {now: keep(14, 0, 0), then: keep(14, 8, 0), place: operations.RetentionPlace{Err: away}, asked: 1, changed: true, said: "is not known: no route"},
+		"append-only":                 {now: keep(14, 8, 0), then: keep(14, 0, 0), place: operations.RetentionPlace{KeepsAll: true}, changed: true},
 	} {
 		test.place.Name, test.place.GoneOldest = api.BackupLocal, oldest
-		k := &fakeKeeper{place: test.place, grows: test.grows}
+		k := &fakeKeeper{plan: operations.RetentionPlan{Now: test.now, Then: test.then, Places: []operations.RetentionPlace{test.place}}, grows: test.grows}
 		var out strings.Builder
 		asked := 0
 		confirm := func(string) error {
@@ -75,7 +79,7 @@ func TestRetentionAsks(t *testing.T) {
 		if !errors.Is(err, test.answer) || asked != test.asked || k.changed != test.changed || !strings.Contains(out.String(), test.said) {
 			t.Errorf("%s: error %v, asked %d times, changed %v:\n%s", name, err, asked, k.changed, out.String())
 		}
-		if test.place.Gone > 0 && !strings.Contains(out.String(), "the oldest from 31 Jan 2026") {
+		if test.asked > 0 && test.place.Gone > 0 && !strings.Contains(out.String(), "the oldest from 31 Jan 2026") {
 			t.Errorf("%s: from when they are is missing:\n%s", name, out.String())
 		}
 	}

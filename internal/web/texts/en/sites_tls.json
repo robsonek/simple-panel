@@ -5,8 +5,6 @@
   "missing": "Missing",
   "not_there": "The site does not exist on the server, so it has no certificate.",
   "unreadable": "The certificate is missing or cannot be read, so browsers refuse the site.",
-  "foreign": "Another certificate",
-  "foreign_why": "The site uses a certificate that somebody has put into its nginx file by hand. The panel does not know until when it is valid, or for which names.",
   "self_signed": "Self-signed",
   "waits_for_order": "No certificate from Let's Encrypt yet, so browsers warn about https. The site works over http meanwhile.",
   "self_signed_not_own": "The site does not have your certificate, but one that the server has made itself, so browsers warn about https.",

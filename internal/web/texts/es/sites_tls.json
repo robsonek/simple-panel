@@ -5,8 +5,6 @@
   "missing": "Falta",
   "not_there": "El sitio no existe en el servidor, así que no tiene certificado.",
   "unreadable": "El certificado falta o no se puede leer, así que los navegadores rechazan el sitio.",
-  "foreign": "Otro certificado",
-  "foreign_why": "El sitio usa un certificado que alguien puso a mano en su archivo de nginx. El panel no sabe hasta cuándo es válido ni para qué nombres.",
   "self_signed": "Autofirmado",
   "waits_for_order": "Aún no hay certificado de Let's Encrypt, así que los navegadores advierten sobre https. Mientras tanto, el sitio funciona por http.",
   "self_signed_not_own": "El sitio no tiene tu certificado, sino uno que generó el propio servidor, así que los navegadores advierten sobre https.",

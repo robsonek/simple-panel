@@ -57,9 +57,6 @@ const (
 
 	// OpFileList takes an empty object and returns a FileList.
 	OpFileList = "files.list"
-
-	// OpFilesRepair takes a FilesRepair.
-	OpFilesRepair = "files.repair"
 )
 
 // GoingOn are the operations that go on if the agent or the panel is restarted. The same
@@ -169,16 +166,14 @@ type ServerStatus struct {
 	Unguarded []Unguarded
 
 	// NetworkProblem says why the rules for what sites reach in the network are not in place, or "". NetworkUnknown: the
-	// agent has only just started and has not looked yet. NetworkClosed: a site is closed, or could be, so the rules matter.
-	NetworkProblem                string
-	NetworkUnknown, NetworkClosed bool
-	// NetworkInPlace: there is a NetworkProblem, but the rules are in place and can be changed. It is about closed sites that do
-	// not start nevertheless, which NetworkIdle names, or about something that cannot be found out about closed sites.
+	// agent has only just started and has not looked yet.
+	NetworkProblem string
+	NetworkUnknown bool
+	// NetworkInPlace: there is a NetworkProblem, but the rules are in place and can be changed. It is about sites that do
+	// not start nevertheless, which NetworkIdle names, or about something that cannot be found out about sites.
 	NetworkInPlace bool
 	NetworkIdle    string
-	// NetworkLoose names the closed sites that could start without the rules, because somebody has changed their files.
-	NetworkLoose string
-	// NetworkWaited names the closed sites that did not start with the server, because the rules were not there. That was
+	// NetworkWaited names the sites that did not start with the server, because the rules were not there. That was
 	// repaired since, unless NetworkProblem says something.
 	NetworkWaited string
 
@@ -208,32 +203,16 @@ const (
 	UnguardedStart  = "start"  // the unit that does all this first has not done its work
 )
 
-// ServerSettings has what the panel gives advice about: settings of the server that it does not
-// change by itself. It says how they are, and the panel whether that is good.
+// ServerSettings has settings of the server that the pages say something about.
 type ServerSettings struct {
-	MemoryMB int // RAM of the server, 0 if it is not known
-	SwapMB   int // 0 if there is none, below 0 if that is not known
-	FreeMB   int // of the disk with /, what programs can still have, below 0 if it is not known
-
-	SwapFile bool // there is a /swapfile, whether it is used or not
-
 	// ClockSynced: the clock is set by the internet. Nobody can tell unless ClockKnown. ClockSoon says
 	// that this is not known because the server has only just started.
 	ClockSynced, ClockKnown, ClockSoon bool
 
 	Zone string // in which cron jobs run, "" if it is not known
 
-	// Database is nil if nothing is known about it, and DatabaseUnknown then says why, in sentences.
-	Database        *DatabaseMemory
-	DatabaseUnknown string
-
 	// Access is what stands in front of the sign-in of the panel, nil if it is not known.
 	Access *PanelAccess
-
-	// Redis: a site has an instance of it, or that is not known. Overcommit then is vm.overcommit_memory
-	// of the kernel, or below 0 if one of the two is not known.
-	Redis      bool
-	Overcommit int
 
 	// People are accounts that are no sites and have a number of the range for sites.
 	People []Person
@@ -258,12 +237,6 @@ type Person struct {
 type SharedNumber struct {
 	Person
 	Site ident.Domain
-}
-
-// DatabaseMemory is what MariaDB keeps in the memory, and what of.
-type DatabaseMemory struct {
-	PoolMB int // size of the buffer pool of InnoDB
-	DataMB int // all tables of InnoDB with their indexes
 }
 
 // ServerVersions has the versions of what the sites run on, by its name: "debian", "kernel", which is the one that
@@ -388,11 +361,7 @@ var ManualSources = []string{SourceSury, SourceNginx, SourceMariaDB, SourceRedis
 // FileList is about the files of the panel that no single site has, such as the main
 // configuration of nginx.
 type FileList struct {
-	// Changed are those that somebody has changed or deleted. They stay like that, also after an
-	// upgrade.
-	Changed []ChangedFile
-	// Problems say why files of an earlier version are still in use, those of sites included.
-	// The agent tries again by itself.
+	// Problems say why files could not be written again, those of sites included. The agent tries again by itself.
 	Problems []string
 	// Notes are other things about these files that somebody should know, sentences without a full
 	// stop at the end.
@@ -402,16 +371,6 @@ type FileList struct {
 	// Unclear: there can be more Problems or Notes, but nobody can tell.
 	Unclear bool `json:",omitempty"`
 }
-
-// ChangedFile is a file of the panel as somebody has left it.
-type ChangedFile struct {
-	Path string
-	Hash string // of its content, "" if it is gone
-}
-
-// FilesRepair has files of FileList.Changed written again. What somebody has changed in them is
-// lost, and that is what somebody has seen: one with another content by now stays.
-type FilesRepair struct{ Files []ChangedFile }
 
 // Update is a package with a newer version.
 type Update struct {

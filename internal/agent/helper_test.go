@@ -172,11 +172,26 @@ type server struct {
 	installs func(id string) error
 	redis    redisFake
 	programs programFake
+	rules    string // that nft has loaded, see netKernel for more
 	// context sees the context of every call before it is made.
 	context func(ctx context.Context, c sysrun.Cmd)
 }
 
+// newServer is a server on which the rules for what sites reach in the network are in place.
 func newServer(t *testing.T) *server {
+	t.Helper()
+	s := newFreshServer(t)
+	s.write(nftProgram, "")
+	if err := s.ensureNetwork(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s.networkLooked = true
+	s.reset()
+	return s
+}
+
+// newFreshServer is one that nobody has asked for these rules yet, and that has no nft.
+func newFreshServer(t *testing.T) *server {
 	t.Helper()
 	old := accountDelay
 	accountDelay = time.Millisecond
@@ -211,7 +226,7 @@ func newServer(t *testing.T) *server {
 	} {
 		s.write(path, content)
 	}
-	for _, dir := range []string{"/run", "/var/lib", "/var/log", unitDir} {
+	for _, dir := range []string{"/run", "/var/lib", "/var/log", "/etc/nginx", unitDir} {
 		if err := os.MkdirAll(s.at(dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -223,11 +238,10 @@ func newServer(t *testing.T) *server {
 	return s
 }
 
-// alone has a server ask nothing of the machine on which the tests run: its kernel, its bridges and its name servers.
+// alone has a server ask nothing of the machine on which the tests run: its kernel and its name servers.
 func (s *server) alone() {
 	s.guard = func(people func() []int) (sparedPeople, error) { return sparedPeople{uids: people()}, nil }
 	s.nameLook = func() (nameState, error) { return nameState{}, nil }
-	s.bridges = func() ([]netip.Prefix, error) { return nil, nil }
 	s.changed = func(path string) (time.Time, error) { // the time that a test can set
 		info, err := os.Stat(path)
 		if err != nil {
@@ -260,15 +274,6 @@ func (s *server) write(path, content string) {
 	if err := os.WriteFile(s.at(path), []byte(content), 0o644); err != nil {
 		s.t.Fatal(err)
 	}
-}
-
-// writeAsPanel writes what an earlier version of the panel has written there.
-func (s *server) writeAsPanel(path, content string) {
-	s.t.Helper()
-	if err := s.recordWritten(path, []byte(content)); err != nil {
-		s.t.Fatal(err)
-	}
-	s.write(path, content)
 }
 
 func (s *server) read(path string) string {
@@ -311,7 +316,7 @@ func (s *server) lines() []string {
 	var lines []string
 	for _, c := range s.Calls() {
 		line := strings.TrimSpace(c.Path + " " + strings.Join(c.Args, " "))
-		if !strings.Contains(line, "systemctl show") && !strings.Contains(line, "list-timers") && c.Path != journalctl && c.Path != "/usr/bin/dpkg-query" {
+		if !strings.Contains(line, "systemctl show") && !strings.Contains(line, "list-timers") && c.Path != journalctl && c.Path != nftProgram && c.Path != "/usr/bin/dpkg-query" {
 			lines = append(lines, line)
 		}
 	}
@@ -407,6 +412,8 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		}
 	case nginxProgram:
 		return sysrun.Result{Stderr: s.warning}, nil
+	case nftProgram:
+		return s.nftCall(c), nil
 	case ufwProgram:
 		return s.ufw(c.Args)
 	case "/usr/sbin/iptables", "/usr/sbin/ip6tables":
@@ -436,10 +443,6 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 			return sysrun.Result{Stdout: s.plugins}, nil
 		}
 		return s.sql(c)
-	case mariadbProgram:
-		if c.Args[0] == "--print-defaults" {
-			return sysrun.Result{Stdout: "mariadbd would have been started with the following arguments:\n--socket=/run/mysqld/mysqld.sock " + s.databaseOptions() + "\n"}, nil
-		}
 	case mariadbDump:
 		out, err := s.mariadbDump(c.Args)
 		if err != nil {
@@ -464,6 +467,21 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		return s.systemctlCall(c.Args), nil
 	}
 	return sysrun.Result{}, nil
+}
+
+// nft loads rules, and lists the table without any element of a set.
+func (s *server) nftCall(c sysruntest.Call) sysrun.Result {
+	switch c.Args[0] {
+	case "-f":
+		if s.rules = c.Stdin; c.Args[1] != "-" {
+			s.rules = s.read(strings.TrimPrefix(c.Args[1], s.root))
+		}
+	case "--terse":
+		return sysrun.Result{Stdout: addedElement.ReplaceAllString(s.rules, "")}
+	case "list":
+		return sysrun.Result{Stdout: "table inet simple_panel {\n\tset " + c.Args[len(c.Args)-1] + " {\n\t}\n}\n"}
+	}
+	return sysrun.Result{}
 }
 
 // sql has the client of MariaDB read its input.
@@ -524,22 +542,6 @@ func (s *server) fsop(c sysruntest.Call) (sysrun.Result, error) {
 		}
 	}
 	return sysrun.Result{}, nil
-}
-
-// databaseOptions are the sizes of the pool in the files of MariaDB, in the order in which it reads them.
-func (s *server) databaseOptions() string {
-	paths, err := filepath.Glob(s.at("/etc/mysql/mariadb.conf.d/*.cnf"))
-	if err != nil {
-		s.t.Error(err)
-	}
-	var options []string
-	for _, path := range paths {
-		for _, line := range poolSetting.FindAllString(s.read(strings.TrimPrefix(path, s.root)), -1) {
-			name, value, _ := strings.Cut(line, "=")
-			options = append(options, "--"+strings.TrimSpace(name)+"="+strings.TrimSpace(value))
-		}
-	}
-	return strings.Join(options, " ")
 }
 
 func (s *server) dropLine(path, name string) {
@@ -745,13 +747,13 @@ func (s *server) status(spec api.SiteSpec) api.SiteState {
 }
 
 // snapshot returns the content of every file below the directories that hold
-// configuration, by path.
+// configuration, by path. The rules for the network are not among them: KeepNetwork makes them again.
 func (s *server) snapshot() map[string]string {
 	s.t.Helper()
 	files := map[string]string{}
 	for _, dir := range []string{configDir, unitDir, unfinishedDir} {
 		err := filepath.WalkDir(s.at(dir), func(path string, d os.DirEntry, err error) error {
-			if err != nil || !d.Type().IsRegular() {
+			if err != nil || !d.Type().IsRegular() || path == s.at(networkRules) {
 				return err
 			}
 			data, err := os.ReadFile(path)
