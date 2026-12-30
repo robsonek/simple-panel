@@ -1128,12 +1128,17 @@ func TestTheValuesForADatabaseProgram(t *testing.T) {
 	if got := of(page); !slices.Equal(got, []string{"blog", "blog_u"}) {
 		t.Errorf("being deleted: %q", got)
 	}
+	p.finish(store.JobFailed, "")
+	page = p.get(path)
+	if got := of(page); !slices.Equal(got, []string{"blog", "blog_u"}) {
+		t.Errorf("not deleted, perhaps without its user: %q", got)
+	}
 	p.confirm(p.post(path+"/delete", "version", p.version(), "database", "blog id-blog", "confirm_name", "blog"))
 	page = p.get(path)
 	if got := of(page); len(got) != 0 || strings.Contains(page.text(), "This site has no database") {
-		t.Errorf("both are being deleted: %q", got)
+		t.Errorf("none can be used: %q", got)
 	}
-	wantText(t, "both are being deleted", page, noneUsable)
+	wantText(t, "none can be used", page, noneUsable)
 
 	// Without JavaScript, a button would do nothing.
 	buttons := 0

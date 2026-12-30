@@ -72,10 +72,11 @@ func (t databasesTab) NoKey() bool { return t.Way.NeedsKey && t.Way.Unknown == n
 // WayTrouble reports whether the tab SSH shows a problem, or a key that the server does not have.
 func (t databasesTab) WayTrouble() bool { return t.Way.Problem != "" || t.Way.Missing }
 
-// Usable returns the databases whose user can sign in, as far as MariaDB has answered.
+// Usable returns the databases whose user can sign in, as far as MariaDB has answered. A deletion takes the user first, so one that has
+// not succeeded can have left the database without him, until he gets a new password.
 func (t databasesTab) Usable() (rows []databaseRow) {
 	for _, row := range t.Rows {
-		if !row.Unfinished && !row.Missing && row.Deletion == 0 {
+		if !row.Unfinished && !row.Missing && row.Deletion == 0 && row.NotFinished == 0 {
 			rows = append(rows, row)
 		}
 	}
