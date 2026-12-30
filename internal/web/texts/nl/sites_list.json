@@ -2,7 +2,7 @@
   "title": "Websites",
   "add": "Website toevoegen",
   "unchecked": "Het paneel kon niet controleren of deze websites volledig op de server staan: zijn agent heeft niet geantwoord.",
-  "table": "Websites op deze server, op domein",
+  "table": "Websites op deze server, gesorteerd op domein",
   "domain": "Domein",
   "kind": "Soort",
   "php": "PHP",

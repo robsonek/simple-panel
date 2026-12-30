@@ -23,7 +23,7 @@
   "not_known": "Onbekend",
   "used": "**{used}** gebruikt, {free} vrij",
   "used_then": "**{used}** gebruikt, {free} vrij op {time}. Hoe vol de schijf nu is, is niet bekend.",
-  "files": {"one": "**{files} van {n} bestand** dat mogelijk is. De bestanden zijn dichter bij hun grens dan de ruimte.", "other": "**{files} van {n} bestanden** die mogelijk zijn. De bestanden zijn dichter bij hun grens dan de ruimte."},
+  "files": {"one": "**{files} van {n} bestand** dat mogelijk is. Het aantal bestanden zit dichter bij de limiet dan de ruimte.", "other": "**{files} van {n} bestanden** die mogelijk zijn. Het aantal bestanden zit dichter bij de limiet dan de ruimte."},
   "not_looked": "Wat erop staat, is nog niet bekend. Het paneel kijkt elke tien minuten.",
   "nobody_knows": "Wat erop staat, is niet bekend.",
   "at_least": "Minstens {size}",

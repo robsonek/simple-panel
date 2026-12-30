@@ -27,7 +27,7 @@
   "now_down": "PHP van deze website draait niet, dus de website toont alleen fouten. Op de pagina [Server](server) kun je het starten.",
   "now_not_running": "De server zegt niet dat PHP van deze website draait.",
   "off": "Uitgeschakeld",
-  "now_off": "De website is uitgeschakeld, dus PHP ervan draait niet.",
+  "now_off": "De website is uitgeschakeld, dus PHP draait niet.",
   "not_certain": "Niet zeker",
   "now_failed": "De laatste bewerking van deze website is mislukt of onderbroken.",
   "now_changed_above": "Iets van deze website is niet zoals het paneel het heeft achtergelaten, of vraagt je aandacht, zie hierboven.",

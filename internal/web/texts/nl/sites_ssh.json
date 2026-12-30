@@ -47,7 +47,7 @@
   "ask_add_until": "Een ander wachtwoord voor het paneel verandert daar niets aan.",
   "ask_add_disabled": "De website is uitgeschakeld. De sleutel geeft toch toegang.",
   "ask_delete": "Hiermee wordt de SSH-sleutel {fingerprint} van {site} verwijderd, dus niemand kan er nog mee inloggen. De naam van de sleutel is {name}.",
-  "ask_delete_unlisted": "Hiermee wordt de SSH-sleutel {fingerprint} van {site} verwijderd, die alleen op de server staat, dus niemand kan er nog mee inloggen. De naam daar is {name}.",
+  "ask_delete_unlisted": "Hiermee wordt de SSH-sleutel {fingerprint} van {site}, een sleutel die alleen op de server staat, verwijderd, dus niemand kan er nog mee inloggen. De naam daar is {name}.",
   "ask_delete_ends": "Alle open SSH-sessies van de website worden beëindigd, wie ze ook heeft geopend.",
   "ask_apply": "Hiermee worden de SSH-sleutels die {site} in het paneel heeft, opnieuw op de server gezet, en wordt gerepareerd wat daar voor SSH is gewijzigd.",
   "ask_missing": "**Krijgt ook toegang:** {fingerprint}, een sleutel die het paneel heeft en die nu op de server ontbreekt. De naam ervan is {name}.",

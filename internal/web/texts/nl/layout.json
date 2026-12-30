@@ -32,7 +32,7 @@
   "log_signed_out": "Gestopt, omdat je bent uitgelogd. Dat gebeurt een uur nadat de laatste pagina is geopend, en dit log telt daarbij niet mee. Laad de pagina opnieuw om weer in te loggen.",
   "log_failed": "Gestopt, omdat het log niet kon worden geladen.",
   "passkey_not_made": "Er is geen passkey gemaakt: het is geannuleerd of het duurde te lang. Je kunt het opnieuw proberen. Waarschuwt de browser voor het certificaat van deze pagina, dan werken passkeys pas als dat is opgelost.",
-  "passkey_not_used": "Er is geen passkey gebruikt: het is geannuleerd, het duurde te lang, of er is er hier geen voor dit adres. Probeer het nog een keer of gebruik een code. Waarschuwt de browser voor het certificaat van deze pagina, dan werken passkeys pas als dat is opgelost.",
+  "passkey_not_used": "Er is geen passkey gebruikt: het is geannuleerd, het duurde te lang, of er is hier geen passkey voor dit adres. Probeer het nog een keer of gebruik een code. Waarschuwt de browser voor het certificaat van deze pagina, dan werken passkeys pas als dat is opgelost.",
   "passkey_twice": "Dit apparaat of deze wachtwoordmanager heeft al een passkey van je account.",
   "passkey_late": "Deze pagina heeft te lang opengestaan. Ga terug naar de pagina Account en voeg de passkey daar opnieuw toe. Daarvoor is een nieuwe code nodig.",
   "passkey_failed": "De browser kon dit niet doen. De melding is: {message}",
