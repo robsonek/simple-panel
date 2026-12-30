@@ -21,8 +21,9 @@ import (
 // known to be over, so that it is there again when it comes back. If the table cannot be read, nothing is hidden.
 
 // neverHidden are the problems that would hide others: without the agent hardly anything is known, without mails nobody hears of
-// anything, and a check that has failed for whatever reason may find next time that backups are lost.
-var neverHidden = []string{"agent-stopped", notify.KeyFailed, notify.KeyStopped, "backup-damaged"}
+// anything, and a check that has failed for whatever reason may find next time that backups are lost. The last two say that it
+// is not certain that sites are kept from each other.
+var neverHidden = []string{"agent-stopped", notify.KeyFailed, notify.KeyStopped, "backup-damaged", "kernel-guard", "network-rules"}
 
 // hiddenLook is how often KeepHidden looks, which is as often as the sender of the mails does.
 const hiddenLook = 5 * time.Minute
