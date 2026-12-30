@@ -102,6 +102,8 @@ func TestTheLanguageOfABrowser(t *testing.T) {
 	for tag, want := range map[string][3]string{
 		"pt": {"pt-BR", "pt-BR", "pt-PT"}, "pt-BR": {"pt-BR", "pt-BR", "pt-PT"}, "pt-PT": {"pt-PT", "pt-BR", "pt-PT"}, "pt-AO": {"pt-PT", "pt-BR", "pt-PT"},
 		"pt-mz": {"pt-PT", "pt-BR", "pt-PT"}, "pt_CV": {"pt-PT", "pt-BR", "pt-PT"}, "pt-419": {"pt-BR", "pt-BR", "pt-PT"}, "pt-Latn-BR": {"pt-BR", "pt-BR", "pt-PT"},
+		"pt-AO-ao1990": {"pt-PT", "pt-BR", "pt-PT"}, "pt-Latn-MZ-ao1990": {"pt-PT", "pt-BR", "pt-PT"}, "pt-BR-ao1990": {"pt-BR", "pt-BR", "pt-PT"},
+		"pt-ao1990": {"pt-BR", "pt-BR", "pt-PT"}, "pt-u-ca-gregory": {"pt-BR", "pt-BR", "pt-PT"}, "pt-AO-u-ca-gregory": {"pt-PT", "pt-BR", "pt-PT"},
 		"pl-AO": {}, "es-419": {}, "pt-AO;q=0,pt": {"pt-BR", "pt-BR", "pt-PT"},
 	} {
 		for i, offered := range [][]string{{"en", "pt-BR", "pt-PT"}, {"en", "pt-BR"}, {"en", "pt-PT"}} {
