@@ -129,10 +129,6 @@ table inet simple_panel {
 		flags dynamic,timeout
 		timeout 7d
 	}
-	# Accounts of people with a number of the range for sites, which useradd can give them. Nothing here is about them.
-	set people {
-		type uid
-	}
 	# Each closed site with its own number as a mark, see the chain here.
 	set own {
 		type uid . mark
@@ -187,7 +183,6 @@ table inet simple_panel {
 flush table inet simple_panel
 flush set inet simple_panel open
 {{- if .Closed}}
-flush set inet simple_panel people
 flush set inet simple_panel own
 flush set inet simple_panel ports
 flush set inet simple_panel nets4
@@ -202,7 +197,7 @@ table inet simple_panel {
 		meta skuid @open goto open_site
 {{- if .Closed}}
 		# Also a number of the range that belongs to nobody, such as that of a site that is only being created or deleted.
-		meta skuid {{.FirstUID}}-{{.LastUID}} meta skuid != @people goto site
+		meta skuid {{.FirstUID}}-{{.LastUID}} goto site
 {{- end}}
 	}
 
@@ -286,9 +281,6 @@ add element inet simple_panel started { 1 }
 {{- range .Open}}
 add element inet simple_panel open { {{.}} } # {{index $.Names .}}
 {{- end}}
-{{- if .Closed}}{{range .People}}
-add element inet simple_panel people { {{.}} }
-{{- end}}{{end}}
 {{- range .Closed}}
 add element inet simple_panel own { {{.UID}} . {{.UID}} } # {{index $.Names .UID}}
 {{- range .Ports}}

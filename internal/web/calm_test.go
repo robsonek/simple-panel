@@ -164,13 +164,6 @@ var doubts = map[reflect.Type]map[string][]doubt{
 		"DatabaseUnknown": {inSettings(func(s *api.ServerSettings) { s.Database, s.DatabaseUnknown = nil, "It hangs." }, "the memory of MariaDB. It hangs.")},
 		"Redis":           {inSettings(func(s *api.ServerSettings) { s.Redis = true }, "Redis may be unable to write its data")},
 		"Overcommit":      {inSettings(func(s *api.ServerSettings) { s.Redis, s.Overcommit = true, -1 }, "could not be checked: whether Redis gets the memory")},
-		"People":          {inSettings(func(s *api.ServerSettings) { s.People = []api.Person{{Name: "ola", UID: 20001}} }, "The account ola (20001) is no site")},
-		"PeopleDoubt": {inSettings(func(s *api.ServerSettings) {
-			s.People, s.PeopleDoubt = []api.Person{{Name: "ola", UID: 20001}}, "a guard is away"
-		}, "closed there: a guard is away.")},
-		"Shared":         {inSettings(func(s *api.ServerSettings) { s.Shared = []api.SharedNumber{{Site: domain("a.example")}} }, "An account has the same number as a site")},
-		"NumbersOfSites": {inSettings(func(s *api.ServerSettings) { s.NumbersOfSites = true }, "A new account can get a number")},
-		"PeopleUnknown":  {inSettings(func(s *api.ServerSettings) { s.PeopleUnknown = true }, "could not be checked: whether an account of a person")},
 	},
 	reflect.TypeFor[api.SiteCheck](): {
 		"Sites": noDoubt("see CheckedSite, and one that the server does not have reaches nothing"),

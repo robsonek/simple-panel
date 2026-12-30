@@ -251,7 +251,6 @@ Most things happen in the browser. New accounts, which addresses can reach the p
 | `sudo simple-panel server swap` | makes a file for swap |
 | `sudo simple-panel server mariadb-memory SIZE` | gives MariaDB so much memory for its data, for example `1152M`, and restarts it |
 | `sudo simple-panel server overcommit` | lets Redis always write its data to the disk |
-| `sudo simple-panel server user-numbers` | keeps new accounts from getting a number that is meant for sites |
 | `sudo simple-panel notify ...` | `setup`, `show`, `test` and `off`, see [Notifications by mail](notifications.md) |
 | `sudo simple-panel backup ...` | `setup`, `forget-remote`, `run`, `list`, `restore`, `retention`, `limit` and `unlock`, see [Backups](backups.md) |
 | `sudo simple-panel version` | shows the version of the panel |

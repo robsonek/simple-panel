@@ -74,10 +74,6 @@ table inet simple_panel {
 		flags dynamic,timeout
 		timeout 7d
 	}
-	# Accounts of people with a number of the range for sites, which useradd can give them. Nothing here is about them.
-	set people {
-		type uid
-	}
 	# Each closed site with its own number as a mark, see the chain here.
 	set own {
 		type uid . mark
@@ -128,7 +124,6 @@ table inet simple_panel {
 }
 flush table inet simple_panel
 flush set inet simple_panel open
-flush set inet simple_panel people
 flush set inet simple_panel own
 flush set inet simple_panel ports
 flush set inet simple_panel nets4
@@ -141,7 +136,7 @@ table inet simple_panel {
 	chain output {
 		meta skuid @open goto open_site
 		# Also a number of the range that belongs to nobody, such as that of a site that is only being created or deleted.
-		meta skuid 20000-29999 meta skuid != @people goto site
+		meta skuid 20000-29999 goto site
 	}
 
 	# Every way through these ends with "accept", which leaves the rest to other tables. What is noted is what a closed

@@ -730,9 +730,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 
 // checkRestorable refuses to replace anything of a site that is in between two states.
 func (a *Agent) checkRestorable(ctx context.Context, domain ident.Domain) error {
-	if spec, uid, err := a.changingSite(ctx, domain); err != nil {
-		return err
-	} else if err := a.refuseOthers(spec.User.String(), uid); err != nil {
+	if _, _, err := a.changingSite(ctx, domain); err != nil {
 		return err
 	}
 	kind, err := a.unfinished(domain.String())
@@ -1189,7 +1187,7 @@ func (a *Agent) stopSite(ctx context.Context, spec api.SiteSpec, uid int) error 
 	if err := a.endSSHSessions(ctx, user, uid); err != nil {
 		slog.Warn("the SSH sessions of a site did not end", "user", user, "error", err)
 	}
-	return a.killAll(ctx, user, uid)
+	return a.killAll(ctx, uid)
 }
 
 // startSite is the opposite of stopSite. table is what handmadeTableOf has returned before that.

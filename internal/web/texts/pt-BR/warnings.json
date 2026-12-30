@@ -78,8 +78,6 @@
   "guard_name_text": "A única coisa que ele pode fazer com isso é obter informações. Para acabar com isso, desative esse site no painel. Os programas dele terminam em até meio minuto, e logo depois o painel assume o nome, e então esta linha desaparece. Depois ative o site novamente. Um reinício do servidor também acaba com isso.",
   "guard_module": "O kernel tem um módulo de que nenhum site precisa",
   "guard_module_text": "Ele desaparece quando o servidor é reiniciado, por isso nada precisa ser feito antes do próximo reinício.",
-  "guard_people": "Uma conta pode estar sujeita a restrições que só deveriam valer para sites",
-  "guard_people_text": "Não está aberto nada que não deveria estar. Um reinício do servidor geralmente corrige isso. A página Servidor informa as contas.",
   "guard_start": "Pode ser que nem todas as restrições para os sites estivessem em vigor",
   "guard_start_text": "O painel compensa isso até onde consegue, mas, se um site abriu algo antes disso, isso permanece até o site o encerrar. Um reinício do servidor corrige isso, se o serviço simple-panel-guard funcionar novamente. Para ver como ele está, execute no servidor:",
   "guard_kernel": "O kernel não aplica aos sites todas as restrições que deveria",

@@ -225,7 +225,7 @@ func newServer(t *testing.T) *server {
 
 // alone has a server ask nothing of the machine on which the tests run: its kernel, its bridges and its name servers.
 func (s *server) alone() {
-	s.guard = func(people func() []int) (sparedPeople, error) { return sparedPeople{uids: people()}, nil }
+	s.guard = func() error { return nil }
 	s.nameLook = func() (nameState, error) { return nameState{}, nil }
 	s.bridges = func() ([]netip.Prefix, error) { return nil, nil }
 	s.changed = func(path string) (time.Time, error) { // the time that a test can set
@@ -352,11 +352,7 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		s.before(line)
 	}
 	if stderr, fails := s.failureOf(line); fails {
-		code := 1
-		if strings.HasSuffix(stderr, "is not unique") { // from useradd and groupadd
-			code = numberInUse
-		}
-		return sysrun.Result{Stderr: stderr}, &sysrun.ExitError{Cmd: c.Path, Code: code, Stderr: stderr}
+		return sysrun.Result{Stderr: stderr}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: stderr}
 	}
 	name := ""
 	if len(c.Args) > 0 {

@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -54,17 +53,6 @@ func (a *Agent) serverSettings(ctx context.Context, _ struct{}, _ rpc.Progress) 
 		slog.Warn("cannot tell whether nginx asks for a password in front of the panel", "error", err)
 	} else {
 		s.Access = &access
-	}
-	people, err := a.people()
-	_, users, _, numbersErr := a.userNumbers()
-	shared, sharedErr := a.sharedNumbers()
-	s.People, s.Shared, s.NumbersOfSites = people, shared, users.ofSites()
-	if len(people) > 0 {
-		s.PeopleDoubt = a.peopleSpared(ctx, people)
-	}
-	if err := errors.Join(err, sharedErr, numbersErr); err != nil {
-		slog.Warn("cannot tell which numbers accounts have and get", "error", err)
-		s.PeopleUnknown = true
 	}
 	all.Wait()
 	return s, nil

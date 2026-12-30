@@ -203,9 +203,6 @@ func (a *Agent) deletable(domain ident.Domain) (bool, error) {
 	if !ok || acct.Domain != domain {
 		return false, nil
 	}
-	if err := a.refuseOthers(ident.DeriveSiteUser(domain).String(), acct.UID); err != nil {
-		return true, err
-	}
 	mounts, err := a.mountsIn(siteHome(domain))
 	if err == nil && len(mounts) > 0 {
 		err = rpc.Conflict(fmt.Sprintf("%s is a mount point, unmount it first", mounts[0]))
@@ -228,20 +225,13 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 		return err
 	}
 	if !known {
-		// Whatever has these names is not from the panel, except for the markers of
-		// a deletion that was interrupted at its very end. If the record of all sites is lost, they can be all that still
-		// says a number or that there was a site, so they stay until that is written down.
-		for _, name := range []string{endedMarker(domain), domain.String()} {
-			if there, err := a.exists(markerPath(name)); err != nil {
-				return err
-			} else if there {
-				if err := a.beforeRemoval(domain); err != nil {
-					return err
-				}
-				break
-			}
+		// Whatever has these names is not from the panel, except for the marker of
+		// a deletion that was interrupted at its very end. If the record of all sites is lost, it can be all that still
+		// says that there was a site, so it stays until that is written down.
+		if there, err := a.exists(markerPath(domain.String())); err != nil || !there {
+			return err
 		}
-		if err := a.remove(markerPath(endedMarker(domain))); err != nil {
+		if err := a.beforeRemoval(domain); err != nil {
 			return err
 		}
 		return a.remove(markerPath(domain.String()))
@@ -274,13 +264,7 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 		{"", func() error { return a.removeRedis(ctx, user, ident.RedisNames()) }},
 		{"Removing the cron jobs", func() error { return a.removeCron(ctx, domain) }},
 		{"Ending the SSH access of the site", func() error { return a.removeSSH(ctx, user, acct.UID) }},
-		{"Ending the processes of the site", func() error {
-			if gone, err := a.gone(user, acct.UID); err == nil && gone {
-				p("Its number belongs to somebody else by now, so nothing is ended by it. An earlier attempt has done that")
-			}
-			return a.killAll(ctx, user, acct.UID)
-		}},
-		{"", func() error { return a.mark(endedMarker(domain), strconv.Itoa(acct.UID)) }},
+		{"Ending the processes of the site", func() error { return a.killAll(ctx, acct.UID) }},
 		{"Deleting the databases of the site", func() error { return a.dropSiteDatabases(ctx, domain) }},
 		{"Deleting the files of the site", func() error { return a.removeTree(ctx, home) }},
 		{"Deleting the system user", func() error { return a.removeAccount(ctx, user) }},
@@ -306,8 +290,6 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 			delete(accts.Users, user)
 			return a.saveAccounts(accts)
 		}},
-		// Only now: as long as the record is there, this proves that its number may be somebody else's.
-		{"", func() error { return a.remove(markerPath(endedMarker(domain))) }},
 		// A marker without a record is harmless, while a record without a marker
 		// would look like a site that was not completely created.
 		{"", func() error { return a.remove(markerPath(domain.String())) }},
@@ -347,10 +329,7 @@ func (a *Agent) removeVhost(ctx context.Context, domain ident.Domain) error {
 }
 
 // killAll kills every process of the user of a site, so that none can still change files.
-func (a *Agent) killAll(ctx context.Context, user string, uid int) error {
-	if gone, err := a.gone(user, uid); err != nil || gone {
-		return err
-	}
+func (a *Agent) killAll(ctx context.Context, uid int) error {
 	for range 50 {
 		pids, err := a.processes(uid)
 		if err != nil || len(pids) == 0 {

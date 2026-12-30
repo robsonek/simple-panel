@@ -39,7 +39,6 @@
   "memory": "quanta memoria ha il server",
   "mariadb_memory": "la memoria di MariaDB",
   "redis_memory": "se Redis ottiene la memoria per scrivere i suoi dati",
-  "people": "se l’account di una persona ha un numero destinato ai siti",
   "sites": "i siti",
   "memory_of_sites": "quanta memoria usano i siti",
   "memory_of": "quanta memoria usa il sito {site}",

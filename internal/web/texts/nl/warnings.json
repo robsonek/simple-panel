@@ -71,8 +71,6 @@
   "guard_name_text": "Meer dan te weten komen kan de website daar niet mee. Schakel die website in het paneel uit om dit te beëindigen. De programma’s ervan stoppen binnen een halve minuut, en meteen daarna neemt het paneel de naam over, zodat deze melding verdwijnt. Schakel de website daarna weer in. Ook een herstart van de server beëindigt dit.",
   "guard_module": "De kernel heeft een module die geen enkele website nodig heeft",
   "guard_module_text": "Die verdwijnt als de server herstart, dus vóór de volgende herstart hoeft er niets te gebeuren.",
-  "guard_people": "Voor een account kan iets afgesloten zijn wat alleen voor websites afgesloten hoort te zijn",
-  "guard_people_text": "Er is niets open wat dat niet hoort te zijn. Een herstart van de server lost het meestal op. De pagina Server noemt de accounts.",
   "guard_start": "Voor websites was mogelijk niet alles afgesloten wat dat had moeten zijn",
   "guard_start_text": "Het paneel haalt dat in voor zover het kan, maar heeft een website vóór die tijd al iets geopend, dan blijft dat totdat de website het beëindigt. Een herstart van de server lost het op, als de service simple-panel-guard weer werkt. Voer deze opdracht uit op de server om te zien hoe het ermee staat:",
   "guard_kernel": "De kernel sluit voor websites niet alles af wat afgesloten hoort te zijn",

@@ -71,8 +71,6 @@
   "guard_name_text": "Mehr als das kann sie damit nicht tun. Um das zu beenden, deaktivieren Sie diese Website im Panel. Die Programme der Website enden innerhalb einer halben Minute, und gleich danach übernimmt das Panel den Namen, sodass diese Meldung verschwindet. Aktivieren Sie die Website dann wieder. Auch ein Neustart des Servers beendet es.",
   "guard_module": "Der Kernel hat ein Modul, das keine Website braucht",
   "guard_module_text": "Es verschwindet, wenn der Server neu startet, vor dem nächsten Neustart ist also nichts zu tun.",
-  "guard_people": "Für ein Benutzerkonto kann gesperrt sein, was nur für Websites gesperrt sein sollte",
-  "guard_people_text": "Es ist nichts offen, was nicht offen sein sollte. Ein Neustart des Servers behebt es meistens. Die Seite Server nennt die Konten.",
   "guard_start": "Möglicherweise war für Websites nicht alles gesperrt, was gesperrt sein sollte",
   "guard_start_text": "Das Panel holt das nach, soweit es kann, aber falls eine Website vorher etwas geöffnet hat, bleibt das, bis sie es beendet. Ein Neustart des Servers behebt es, falls der Dienst simple-panel-guard wieder funktioniert. Um zu sehen, wie es um ihn steht, führen Sie auf dem Server diesen Befehl aus:",
   "guard_kernel": "Der Kernel sperrt für Websites nicht alles, was er sperren sollte",

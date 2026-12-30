@@ -548,19 +548,25 @@ func TestParseEmail(t *testing.T) {
 	}
 }
 
-// The setup of a new server keeps new accounts out of the numbers of sites. Later the file is only the owner's, also if he has
-// put the numbers of Debian back.
-func TestOnlyTheFirstSetupChangesTheNumbersOfNewAccounts(t *testing.T) {
-	const file = "/etc/login.defs"
-	h := newHost(t)
-	debian := h.read(file)
-	h.mustSetup(answers())
-	if now := h.read(file); !strings.Contains(now, "UID_MAX\t\t\t19999\n") || !strings.Contains(now, "GID_MAX\t\t\t19999\n") {
-		t.Errorf("after the first one: %q", now)
-	}
-	h.write(file, debian)
-	h.mustSetup(answers())
-	if now := h.read(file); now != debian || !strings.Contains(h.out.String(), "sudo simple-panel server user-numbers") {
-		t.Errorf("after the second one: %q", now)
+// Each setup keeps new accounts out of the numbers of sites, and changes nothing else in the file.
+func TestNewAccountsGetNoNumberOfASite(t *testing.T) {
+	const both = "\nUID_MAX\t\t\t19999\n\nGID_MAX\t\t\t19999\n"
+	for before, after := range map[string]string{
+		"#UID_MAX 5\nUID_MIN\t\t\t 1000\nUID_MAX\t\t\t60000\nSUB_UID_MAX\t\t600100000\nGID_MAX\t\t\t60000\nUMASK 022\n": "#UID_MAX 5\nUID_MIN\t\t\t 1000\nUID_MAX\t\t\t19999\nSUB_UID_MAX\t\t600100000\nGID_MAX\t\t\t19999\nUMASK 022\n",
+		"UID_MAX 9999\nGID_MAX \"60000\"\n": "UID_MAX 9999\nGID_MAX\t\t\t19999\n",
+		"UMASK 022\n":                       "UMASK 022\n" + both,
+	} {
+		h := newHost(t)
+		for range 2 {
+			h.write(loginDefs, before)
+			h.mustSetup(answers())
+			if now := h.read(loginDefs); now != after {
+				t.Errorf("%q has become %q, want %q", before, now, after)
+			}
+		}
+		h.mustSetup(answers())
+		if now := h.read(loginDefs); now != after {
+			t.Errorf("once more: %q", now)
+		}
 	}
 }

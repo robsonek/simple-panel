@@ -39,7 +39,6 @@
   "memory": "hoeveel geheugen de server heeft",
   "mariadb_memory": "het geheugen van MariaDB",
   "redis_memory": "of Redis het geheugen krijgt om zijn gegevens weg te schrijven",
-  "people": "of een account van een persoon een nummer heeft dat voor websites is bedoeld",
   "sites": "de websites",
   "memory_of_sites": "hoeveel geheugen de websites gebruiken",
   "memory_of": "hoeveel geheugen {site} gebruikt",

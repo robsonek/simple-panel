@@ -220,14 +220,6 @@ func TestWhatASiteHasTried(t *testing.T) {
 			t.Errorf("port %s: %s, want %s", port, uses[port], want)
 		}
 	}
-	// Unless a person has that number.
-	n.person("jan", 20777)
-	for _, note := range n.ask(a.Domain).Refused.Here {
-		if use := useOf(t, note.Use); note.Port.String() == "4600" && use != `{"Listeners":[{"Program":"evil"}],"Bridge":true}` {
-			t.Errorf("the program of a person: %s", use)
-		}
-	}
-	n.dropLine("/etc/passwd", "jan")
 	for i, want := range []string{"null", "null", "null", "null", `{"TargetOf":["container.test"],"Bridge":true,"OtherSite":true}`, `{"TargetOf":["far.test"],"OtherSite":true}`,
 		`{"TargetOf":["byname.test"],"OtherSite":true}`, `{"TargetOf":["named.test"],"OtherSite":true}`, `{"Bridge":true}`, "null"} {
 		note := got.Refused.Away[i]

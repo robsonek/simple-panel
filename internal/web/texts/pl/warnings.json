@@ -78,8 +78,6 @@
   "guard_name_text": "Może się w ten sposób tylko czegoś dowiedzieć, nic więcej. Aby to zakończyć, wyłącz tę witrynę w panelu. Jej programy zakończą się w ciągu pół minuty, a zaraz potem panel zajmie tę nazwę i to ostrzeżenie zniknie. Wtedy włącz witrynę z powrotem. Ponowne uruchomienie serwera też to kończy.",
   "guard_module": "Jądro ma moduł, którego nie potrzebuje żadna witryna",
   "guard_module_text": "Zniknie po ponownym uruchomieniu serwera, więc do tego czasu nie trzeba nic robić.",
-  "guard_people": "Konto może mieć ograniczenia przeznaczone tylko dla witryn",
-  "guard_people_text": "Nie jest otwarte nic, co nie powinno być otwarte. Ponowne uruchomienie serwera zwykle to naprawia. Te konta są wymienione na stronie Serwer.",
   "guard_start": "Witryny mogły nie mieć wszystkich ograniczeń",
   "guard_start_text": "Panel nadrabia to na tyle, na ile może, ale jeśli jakaś witryna coś wcześniej otworzyła, zostaje to, dopóki sama tego nie zakończy. Naprawi to ponowne uruchomienie serwera, o ile usługa simple-panel-guard znowu działa. Aby sprawdzić jej stan, wykonaj na serwerze:",
   "guard_kernel": "Jądro nie narzuca witrynom wszystkich ograniczeń, które powinno",

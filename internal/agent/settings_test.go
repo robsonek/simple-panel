@@ -22,7 +22,6 @@ func settingsServer(t *testing.T) *server {
 	if err := os.Symlink("/usr/share/zoneinfo/Europe/Warsaw", s.at("/etc/localtime")); err != nil {
 		t.Fatal(err)
 	}
-	s.write(loginDefs, "UID_MAX 19999\nGID_MAX 19999\n")
 	s.space = func(path string) (free, total uint64, err error) {
 		if path != s.at("/") {
 			t.Errorf("asked for the space of %s", path)

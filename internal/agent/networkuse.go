@@ -482,7 +482,6 @@ func (a *Agent) findListeners(ctx context.Context, uses networkUses) error {
 	for _, acct := range accts.Users {
 		sites[acct.UID] = acct.Domain
 	}
-	people := a.peopleUIDs()
 	numbers := map[int]*portUse{}
 	for port, use := range uses.ports {
 		numbers[portNumber(port)] = use
@@ -506,7 +505,7 @@ func (a *Agent) findListeners(ctx context.Context, uses networkUses) error {
 			if !slices.Contains(use.sites, domain) {
 				use.sites = append(use.sites, domain)
 			}
-		} else if socket.UID < 0 || socket.UID >= minUID && socket.UID <= maxUID && !slices.Contains(people, socket.UID) {
+		} else if socket.UID < 0 || socket.UID >= minUID && socket.UID <= maxUID {
 			use.foreign = true // of a site that is being created or deleted, or nobody knows
 		} else {
 			listener.Program = tail(socket.Program)

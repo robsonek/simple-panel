@@ -39,7 +39,6 @@
   "memory": "wie viel Arbeitsspeicher der Server hat",
   "mariadb_memory": "der Arbeitsspeicher von MariaDB",
   "redis_memory": "ob Redis den Arbeitsspeicher bekommt, um seine Daten zu schreiben",
-  "people": "ob das Benutzerkonto einer Person eine Nummer hat, die für Websites gedacht ist",
   "sites": "die Websites",
   "memory_of_sites": "wie viel Arbeitsspeicher die Websites belegen",
   "memory_of": "wie viel Arbeitsspeicher {site} belegt",

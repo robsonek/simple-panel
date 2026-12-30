@@ -42,7 +42,6 @@
   "memory": "sunucunun ne kadar belleği olduğu",
   "mariadb_memory": "MariaDB’nin belleği",
   "redis_memory": "Redis’in verilerini yazmak için bellek alıp alamadığı",
-  "people": "bir kişinin hesabının siteler için ayrılmış bir numarası olup olmadığı",
 
   "sites": "siteler",
   "memory_of_sites": "sitelerin ne kadar bellek kullandığı",

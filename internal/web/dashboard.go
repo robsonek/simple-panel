@@ -542,8 +542,6 @@ func (h *health) aboutGuards() {
 			add(one.About, texts.Of("warnings.guard_name"), texts.Sentences(what, texts.Of("warnings.guard_name_text")), "")
 		case api.UnguardedModule:
 			add(one.About, texts.Of("warnings.guard_module"), texts.Sentences(what, texts.Of("warnings.guard_module_text")), "")
-		case api.UnguardedPeople:
-			add(one.About, texts.Of("warnings.guard_people"), texts.Sentences(what, texts.Of("warnings.guard_people_text")), "")
 		case api.UnguardedStart:
 			add(one.About, texts.Of("warnings.guard_start"), texts.Sentences(what, texts.Of("warnings.guard_start_text")), "sudo systemctl status simple-panel-guard")
 		default:

@@ -251,7 +251,6 @@ Większość rzeczy robisz w przeglądarce. Tylko root na serwerze decyduje o no
 | `sudo simple-panel server swap` | tworzy plik wymiany (swap) |
 | `sudo simple-panel server mariadb-memory SIZE` | daje MariaDB tyle pamięci na dane, na przykład `1152M`, i uruchamia ją ponownie |
 | `sudo simple-panel server overcommit` | pozwala Redisowi zawsze zapisać dane na dysku |
-| `sudo simple-panel server user-numbers` | sprawia, że nowe konta nie dostają numerów przeznaczonych dla witryn |
 | `sudo simple-panel notify ...` | `setup`, `show`, `test` i `off`, zobacz [Powiadomienia mailem](notifications.md) |
 | `sudo simple-panel backup ...` | `setup`, `forget-remote`, `run`, `list`, `restore`, `retention`, `limit` i `unlock`, zobacz [Kopie zapasowe](backups.md) |
 | `sudo simple-panel version` | pokazuje wersję panelu |

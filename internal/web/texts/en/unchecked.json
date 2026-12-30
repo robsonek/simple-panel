@@ -42,7 +42,6 @@
   "memory": "how much memory the server has",
   "mariadb_memory": "the memory of MariaDB",
   "redis_memory": "whether Redis gets the memory to write its data",
-  "people": "whether an account of a person has a number that is meant for sites",
 
   "sites": "the sites",
   "memory_of_sites": "how much memory the sites use",

@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"maps"
 	"net/http"
@@ -50,16 +49,13 @@ const (
 	redisAdvice   = "overcommit"
 	networkAdvice = "network-rules"
 	openAdvice    = "open-sites"
-	numbersAdvice = "user-numbers"
-	peopleAdvice  = "people"
-	sharedAdvice  = "shared-numbers"
 	mailAdvice    = "notifications"
 	sshAdvice     = "ssh-passwords"
 )
 
 // adviceTopics are the keys that there are, and what the audit log calls them.
 var adviceTopics = map[string]string{clockAdvice: "the clock", swapAdvice: "the swap", poolAdvice: "the memory of MariaDB", redisAdvice: "the memory for Redis", networkAdvice: "the rules for the network", openAdvice: "the network of sites",
-	numbersAdvice: "the numbers of new accounts", peopleAdvice: "accounts with a number for sites", sharedAdvice: "accounts with the number of a site", mailAdvice: "the notifications", sshAdvice: "passwords over SSH"}
+	mailAdvice: "the notifications", sshAdvice: "passwords over SSH"}
 
 // maxAdviceState is how long the state in a form can be.
 const maxAdviceState = 64
@@ -82,22 +78,13 @@ func adviceOf(s api.ServerSettings) []advice {
 	if s.Redis && s.Overcommit == 0 {
 		all = append(all, adviceAboutRedis)
 	}
-	if !s.PeopleUnknown && s.NumbersOfSites {
-		all = append(all, adviceAboutNumbers)
-	}
-	if !s.PeopleUnknown && len(s.People) > 0 {
-		all = append(all, adviceAboutPeople(s.People, s.PeopleDoubt))
-	}
-	if !s.PeopleUnknown && len(s.Shared) > 0 {
-		all = append(all, adviceAboutShared(s.Shared))
-	}
 	return all
 }
 
 // knownTopics are the keys about which adviceOf knows enough to say that nothing is to be changed.
 func knownTopics(s api.ServerSettings) map[string]bool {
 	return map[string]bool{clockAdvice: s.ClockKnown, swapAdvice: s.SwapMB >= 0, poolAdvice: s.Database != nil && s.MemoryMB > 0,
-		redisAdvice: !s.Redis || s.Overcommit >= 0, numbersAdvice: !s.PeopleUnknown, peopleAdvice: !s.PeopleUnknown, sharedAdvice: !s.PeopleUnknown}
+		redisAdvice: !s.Redis || s.Overcommit >= 0}
 }
 
 // unknownSettings names what adviceOf would have to know.
@@ -127,9 +114,6 @@ func unknownSettings(s api.ServerSettings) []unchecked {
 	}
 	if s.Redis && s.Overcommit < 0 {
 		h.cannotCheck(texts.Of("unchecked.redis_memory"), inAgentLog)
-	}
-	if s.PeopleUnknown {
-		h.cannotCheck(texts.Of("unchecked.people"), inAgentLog)
 	}
 	return h.Unchecked
 }
@@ -186,46 +170,11 @@ func (h *health) adviceAboutOpenSites() (a advice, ok, known bool) {
 func (a advice) warns() bool { return a.Key == clockAdvice || a.Key == networkAdvice }
 
 var (
-	adviceAboutClock   = advice{Key: clockAdvice, State: "unsynchronized", Title: texts.Of("advice.clock_title"), Why: texts.Of("advice.clock"), Command: "sudo simple-panel server clock"}
-	adviceAboutRedis   = advice{Key: redisAdvice, State: "guess", Title: texts.Of("advice.redis_title"), Why: texts.Of("advice.redis"), Command: "sudo simple-panel server overcommit"}
-	adviceAboutNumbers = advice{Key: numbersAdvice, State: "sites", Title: texts.Of("advice.numbers_title"), Why: texts.Of("advice.numbers"), Command: "sudo simple-panel server user-numbers"}
-	adviceAboutSSH     = advice{Key: sshAdvice, State: "accepted", Title: texts.Of("advice.ssh_title"), Why: texts.Of("advice.ssh"), Command: "sudo simple-panel ssh confirm"}
-	adviceAboutMails   = advice{Key: mailAdvice, State: "none", Title: texts.Of("advice.mails_title"), Why: texts.Of("advice.mails"), Command: "sudo simple-panel notify setup"}
+	adviceAboutClock = advice{Key: clockAdvice, State: "unsynchronized", Title: texts.Of("advice.clock_title"), Why: texts.Of("advice.clock"), Command: "sudo simple-panel server clock"}
+	adviceAboutRedis = advice{Key: redisAdvice, State: "guess", Title: texts.Of("advice.redis_title"), Why: texts.Of("advice.redis"), Command: "sudo simple-panel server overcommit"}
+	adviceAboutSSH   = advice{Key: sshAdvice, State: "accepted", Title: texts.Of("advice.ssh_title"), Why: texts.Of("advice.ssh"), Command: "sudo simple-panel ssh confirm"}
+	adviceAboutMails = advice{Key: mailAdvice, State: "none", Title: texts.Of("advice.mails_title"), Why: texts.Of("advice.mails"), Command: "sudo simple-panel notify setup"}
 )
-
-// accountsIn names accounts, some at most, and returns a state that changes with each of them.
-func accountsIn(names []string) (list texts.Text, state string) {
-	const most = 10
-	state = fmt.Sprintf("%.16x", sha256.Sum256([]byte(strings.Join(names, ", "))))
-	if more := len(names) - most; more > 0 {
-		return texts.Of("advice.and_more", "names", texts.Commas(asTheyAre(names[:most])), "n", more), state
-	}
-	return texts.Commas(asTheyAre(names)), state
-}
-
-// adviceAboutPeople has no command: whose files belong to an account, only its owner knows. doubt says why it is
-// not certain that everything lets them alone.
-func adviceAboutPeople(people []api.Person, doubt string) advice {
-	var names []string
-	for _, person := range people {
-		names = append(names, fmt.Sprintf("%s (%d)", person.Name, person.UID))
-	}
-	list, state := accountsIn(names)
-	a := advice{Key: peopleAdvice, State: state, Title: texts.Of("advice.people_title", "n", len(names)), Why: texts.Of("advice.people", "n", len(names), "names", list)}
-	if doubt != "" {
-		a.State, a.Why = a.State+"-closed", texts.Of("advice.people_doubt", "n", len(names), "names", list, "doubt", doubt)
-	}
-	return a
-}
-
-func adviceAboutShared(shared []api.SharedNumber) advice {
-	var names []string
-	for _, s := range shared {
-		names = append(names, fmt.Sprintf("%s (%s)", s.Name, s.Site))
-	}
-	list, state := accountsIn(names)
-	return advice{Key: sharedAdvice, State: state, Title: texts.Of("advice.shared_title"), Why: texts.Of("advice.shared", "names", list)}
-}
 
 // swapRoom is what has to be free on the disk, in MB, so that enough is left after the 2 GB.
 const swapRoom = 3 * 2048

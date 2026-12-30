@@ -71,8 +71,6 @@
   "guard_name_text": "Může to jen zjistit, nic víc. Ukončíte to tak, že tento web v panelu vypnete. Jeho programy do půl minuty skončí a hned potom panel tento název obsadí, takže tento řádek zmizí. Pak web znovu zapněte. Ukončí to i restart serveru.",
   "guard_module": "Jádro má modul, který žádný web nepotřebuje",
   "guard_module_text": "Zmizí při restartu serveru, takže do té doby není potřeba nic dělat.",
-  "guard_people": "Pro některý účet může platit omezení, které má platit jen pro weby",
-  "guard_people_text": "Není otevřeno nic, co by být nemělo. Většinou to napraví restart serveru. Účty uvádí stránka Server.",
   "guard_start": "Weby možná neměly všechna omezení, která mají mít",
   "guard_start_text": "Panel to dohání, jak jen může, ale pokud některý web něco otevřel předtím, zůstane to, dokud to sám neukončí. Napraví to restart serveru, pokud služba simple-panel-guard znovu funguje. Její stav zjistíte, když na serveru spustíte:",
   "guard_kernel": "Jádro neuplatňuje na weby všechna omezení, která by mělo",

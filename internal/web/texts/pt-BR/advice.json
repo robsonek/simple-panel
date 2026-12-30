@@ -18,21 +18,6 @@
     "many": "Eles também acessam tudo nas redes privadas deste servidor, e quem invadir um deles também. Feche a rede de cada um na aba Rede do site, um após o outro.",
     "other": "Eles também acessam tudo nas redes privadas deste servidor, e quem invadir um deles também. Feche a rede de cada um na aba Rede do site, um após o outro."
   },
-  "numbers_title": "Uma nova conta pode receber um número destinado a sites",
-  "numbers": "O comando mantém as novas contas abaixo desses números e não altera nenhuma das que já existem.",
-  "people_title": {"one": "Uma conta tem um número destinado a sites", "many": "Algumas contas têm um número destinado a sites", "other": "Algumas contas têm um número destinado a sites"},
-  "people": {
-    "one": "A conta {names} não é um site, mas tem um número de 20000 a 29999. Não há nada de errado: o painel abre uma exceção para ela, e você pode ocultar esta recomendação. Como alterar o número está na documentação, na página sobre configurações próprias.",
-    "many": "Estas contas não são sites, mas têm um número de 20000 a 29999: {names}. Não há nada de errado: o painel abre uma exceção para elas, e você pode ocultar esta recomendação. Como alterar os números está na documentação, na página sobre configurações próprias.",
-    "other": "Estas contas não são sites, mas têm um número de 20000 a 29999: {names}. Não há nada de errado: o painel abre uma exceção para elas, e você pode ocultar esta recomendação. Como alterar os números está na documentação, na página sobre configurações próprias."
-  },
-  "people_doubt": {
-    "one": "A conta {names} não é um site, mas tem um número de 20000 a 29999. O painel abre uma exceção para ela, mas neste momento não há certeza de que isso funcione em todos os lugares, por isso portas dela ou serviços deste servidor podem estar fechados para ela: {doubt}. Se isso não for problema para você, oculte esta recomendação. Como alterar o número está na documentação, na página sobre configurações próprias.",
-    "many": "Estas contas não são sites, mas têm um número de 20000 a 29999: {names}. O painel abre uma exceção para elas, mas neste momento não há certeza de que isso funcione em todos os lugares, por isso portas delas ou serviços deste servidor podem estar fechados para elas: {doubt}. Se isso não for problema para você, oculte esta recomendação. Como alterar os números está na documentação, na página sobre configurações próprias.",
-    "other": "Estas contas não são sites, mas têm um número de 20000 a 29999: {names}. O painel abre uma exceção para elas, mas neste momento não há certeza de que isso funcione em todos os lugares, por isso portas delas ou serviços deste servidor podem estar fechados para elas: {doubt}. Se isso não for problema para você, oculte esta recomendação. Como alterar os números está na documentação, na página sobre configurações próprias."
-  },
-  "shared_title": "Uma conta tem o mesmo número de um site",
-  "shared": "Para o sistema, estas contas são o site: elas podem fazer o que ele pode, e nada mais, e os arquivos dele pertencem a elas. Enquanto for assim, o site não pode ser excluído nem restaurado: {names}. Como alterar isso está na documentação, na página sobre configurações próprias.",
   "and_more": {"one": "{names} e mais {n}", "many": "{names} e mais {n}", "other": "{names} e mais {n}"},
   "ssh_title": "O SSH aceita senhas",
   "ssh": "Quem consegue acessar o SSH pode tentar adivinar uma. Entre com sua chave e execute o comando ali: a partir de então, o SSH só aceita chaves.",

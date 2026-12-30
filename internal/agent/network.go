@@ -67,7 +67,6 @@ type networkData struct {
 	Names  map[int]ident.Domain // by user
 
 	FirstUID, LastUID  int
-	People             []int // the users among them who are no sites
 	ForOpen, ForClosed networkReach
 }
 
@@ -297,7 +296,7 @@ func (a *Agent) networkFile(sites networkSites) (file, error) {
 		}
 		*secrets += ", " + address.String()
 	}
-	data := networkData{Names: map[int]ident.Domain{}, FirstUID: minUID, LastUID: maxUID, People: a.peopleUIDs(), ForOpen: reach, ForClosed: reach}
+	data := networkData{Names: map[int]ident.Domain{}, FirstUID: minUID, LastUID: maxUID, ForOpen: reach, ForClosed: reach}
 	data.ForOpen.Open = true
 	for _, site := range sites.open {
 		data.Open = append(data.Open, site.uid)
@@ -345,7 +344,6 @@ func (a *Agent) ensureNetwork(ctx context.Context) error { return a.ensureNetwor
 func (a *Agent) ensureNetworkWith(ctx context.Context, with *api.SiteSpec) error {
 	ctx, cancel := context.WithTimeout(ctx, networkRenewal) // the caller has changeLock
 	defer cancel()
-	defer a.rememberPeople()() // the rules are made anew for each new one of them
 	sites, err := a.networkSites(with)
 	if err != nil {
 		sites.incomplete = true
@@ -513,9 +511,6 @@ func (a *Agent) listNetwork(ctx context.Context) (string, error) {
 		return nftComment.ReplaceAllString(res.Stdout, ""), withStderr(err)
 	}
 	table, err := list("--terse", "list", "table", "inet", networkTable)
-	if err == nil && table == "" {
-		a.sawRules(table)
-	}
 	if err != nil || table == "" {
 		return "", err
 	}
@@ -538,16 +533,7 @@ func (a *Agent) listNetwork(ctx context.Context) (string, error) {
 		slices.Sort(all) // the kernel may keep them in any order
 		table += set[1] + ": " + strings.Join(all, ", ") + "\n"
 	}
-	a.sawRules(table)
 	return table, nil
-}
-
-// sawRules is for lookAtRules: whoever has read the table writes down what the page needs of it.
-func (a *Agent) sawRules(table string) {
-	seen := rulesIn(table)
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.seenRules = seen
 }
 
 // notSeen is why it is not known whether rules are there that nft has loaded. So nothing is wrong with the file.
@@ -612,9 +598,6 @@ func (a *Agent) loadRules(ctx context.Context, content string, load sysrun.Cmd) 
 			}
 			return withStderr(err)
 		}
-		a.mu.Lock()
-		a.rulesGiven = true
-		a.mu.Unlock()
 		table, err := a.listNetwork(ctx)
 		if err == nil && !strings.Contains(table, "hook output") {
 			err = errGoneAgain
@@ -1429,14 +1412,13 @@ func (a *Agent) networkStays(ctx context.Context) (stays bool, err error) {
 	return known && whole && err == nil && a.networkFacts() == basis, err
 }
 
-// networkFacts is what the rules have from the server and not from the sites, in words: the range of ports and the numbers of
-// people.
+// networkFacts is what the rules have from the server and not from the sites, in words: the range of ports.
 func (a *Agent) networkFacts() string {
 	data, err := os.ReadFile(a.at(portRange))
 	if err != nil {
 		data = nil
 	}
-	return strings.Join(strings.Fields(string(data)), "-") + fmt.Sprint(a.peopleUIDs())
+	return strings.Join(strings.Fields(string(data)), "-")
 }
 
 // errSitesWait: closed sites were only just started that could not start with the server. The next attempt sees whether

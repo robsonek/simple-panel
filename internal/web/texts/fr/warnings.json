@@ -78,8 +78,6 @@
   "guard_name_text": "Il ne peut rien en faire, sinon en tirer des informations. Pour y mettre fin, désactivez ce site dans le panneau. Ses programmes se terminent en une demi-minute, et juste après le panneau prend le nom : cette ligne disparaît donc. Réactivez ensuite le site. Un redémarrage du serveur y met fin aussi.",
   "guard_module": "Le noyau a un module dont aucun site n’a besoin",
   "guard_module_text": "Il disparaît au redémarrage du serveur, il n’y a donc rien à faire avant le prochain redémarrage.",
-  "guard_people": "Un compte peut subir des restrictions réservées aux sites",
-  "guard_people_text": "Rien n’est ouvert qui ne devrait pas l’être. Un redémarrage du serveur y remédie le plus souvent. La page Serveur nomme les comptes.",
   "guard_start": "Certaines restrictions n’ont peut-être pas été appliquées aux sites",
   "guard_start_text": "Le panneau compense autant qu’il le peut, mais si un site a ouvert quelque chose auparavant, cela reste jusqu’à ce que le site y mette fin. Un redémarrage du serveur y remédie, si le service simple-panel-guard fonctionne de nouveau. Pour voir son état, lancez sur le serveur :",
   "guard_kernel": "Le noyau n’applique pas aux sites toutes les restrictions prévues",

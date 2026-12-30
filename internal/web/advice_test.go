@@ -84,20 +84,6 @@ func TestAdviceOf(t *testing.T) {
 		{"Redis may not be able to", func(s *api.ServerSettings) { s.Redis = true }, "overcommit guess"},
 		{"somebody has chosen that", func(s *api.ServerSettings) { s.Redis, s.Overcommit = true, 2 }, ""},
 		{"it is not known whether it can", func(s *api.ServerSettings) { s.Redis, s.Overcommit = true, -1 }, ""},
-		{"new accounts get numbers of sites", func(s *api.ServerSettings) { s.NumbersOfSites = true }, "user-numbers sites"},
-		{"a person has one, and it is not certain that he is let alone", func(s *api.ServerSettings) {
-			s.People, s.PeopleDoubt = []api.Person{{Name: "jan", UID: 20001}}, "of this"
-		}, "people 0ab344aa59fd1970fb85e2463984bf1e-closed!"},
-		{"he was seen to be let alone", func(s *api.ServerSettings) {
-			s.People = []api.Person{{Name: "jan", UID: 20001}}
-		}, "people 0ab344aa59fd1970fb85e2463984bf1e!"},
-		{"somebody shares that of a site", func(s *api.ServerSettings) {
-			s.Shared = []api.SharedNumber{{Person: api.Person{Name: "alias", UID: 20000}, Site: domain("a.test")}}
-		}, "shared-numbers 25cb7f2ffda13f11a32fe97534903577!"},
-		{"it is not known who has which", func(s *api.ServerSettings) {
-			s.PeopleUnknown, s.NumbersOfSites, s.People = true, true, []api.Person{{Name: "jan", UID: 20001}}
-		}, ""},
-
 		{"all at once", func(s *api.ServerSettings) {
 			s.ClockSynced, s.SwapMB, s.Database.PoolMB, s.Redis = false, 0, 128, true
 		}, "clock unsynchronized, swap make, buffer-pool raise-896, overcommit guess"},
@@ -539,31 +525,6 @@ func TestAServerWithoutRulesForTheNetwork(t *testing.T) {
 	p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkUnknown = "", false, true
 	if page := p.get("/"); !strings.Contains(page.body, "the rules for what sites reach in the network") {
 		t.Error("nobody says that it is not known")
-	}
-}
-
-// Hidden advice about accounts comes back with another account, and names no endless list.
-func TestAdviceAboutPeople(t *testing.T) {
-	var people []api.Person
-	var before advice
-	for i := range 12 {
-		people = append(people, api.Person{Name: fmt.Sprintf("person%d", i), UID: 20001 + i})
-		a := adviceAboutPeople(people, "")
-		if a.hiddenBy(before.State) || !a.hiddenBy(adviceAboutPeople(people, "").State) || len(a.State) > maxAdviceState {
-			t.Errorf("%d people: the state %q after %q", i+1, a.State, before.State)
-		}
-		if named := strings.Count(texts.InEnglish(a.Why), "person"); named != min(i+1, 10) || strings.Contains(texts.InEnglish(a.Why), "2 more") != (i == 11) {
-			t.Errorf("%d people: %s", i+1, texts.InEnglish(a.Why))
-		}
-		before = a
-	}
-}
-
-// "Nothing is wrong" is only said if that is so.
-func TestAdviceAboutPeopleWhileAGuardFails(t *testing.T) {
-	people := []api.Person{{Name: "jan", UID: 20001}}
-	if a := adviceAboutPeople(people, "the program x is there"); strings.Contains(texts.InEnglish(a.Why), "Nothing is wrong") || !strings.Contains(texts.InEnglish(a.Why), "there: the program x is there. If this is all right for you, hide it.") || a.hiddenBy(adviceAboutPeople(people, "").State) {
-		t.Errorf("%+v", a)
 	}
 }
 

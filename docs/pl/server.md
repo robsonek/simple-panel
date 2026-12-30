@@ -159,18 +159,6 @@ Strona zaleca to tylko wtedy, gdy któraś witryna ma [Redisa](redis.md). Gdy Re
 
 Ustawienie to `vm.overcommit_memory = 1` w pliku `/etc/sysctl.d/95-overcommit.conf` i dotyczy wszystkich programów na serwerze. Ten plik należy do Ciebie: nie zmienia go ani panel, ani aktualizacja. Aby cofnąć zmianę, usuń go i uruchom ponownie serwer. Jeśli inny plik ma już to ustawienie, zostaje on, a nowy nie powstaje. Jeśli plik o nazwie późniejszej w kolejności ma inną wartość, polecenie go wymienia i niczego nie zmienia.
 
-### Numery kont
-
-```sh
-sudo simple-panel server user-numbers
-```
-
-Każde konto na serwerze ma numer, a te od 20000 do 29999 są przeznaczone dla witryn. `useradd` daje nowemu kontu numer o jeden wyższy od najwyższego, więc po utworzeniu pierwszej witryny konto człowieka dostaje jeden z nich. Polecenie ustawia `UID_MAX` i `GID_MAX` w `/etc/login.defs` na 19999, dzięki czemu nowe konta znów dostają niższe numery. Na nowym serwerze instalator robi to samo. Na serwerze, który ma już panel, instalator nic w tym nie zmienia i podaje to polecenie. Istniejące konta zachowują swój numer i nic nie jest przerywane. `adduser` liczy od dołu i niczego nie potrzebuje.
-
-Ten plik należy do Ciebie. Polecenie obniża to, co jest wyższe niż 19999, a niższy limit ustawiony przez Ciebie zostawia. Jeśli przy przejściu na następną wersję Debian zapyta, co zrobić z tym plikiem, zachowaj swój albo wykonaj potem polecenie jeszcze raz.
-
-Jeśli konto człowieka ma już taki numer, strona je wymienia. Nadal może ono robić wszystko to, co wcześniej, i możesz to zalecenie ukryć. Strona wymienia też konto, które ma dokładnie ten sam numer co witryna: liczy się ono jako ta witryna. Jak dać mu inny numer, mówi część [Konta dla ludzi](own-settings.md#accounts-for-people).
-
 ### Powiadomienia mailem
 
 ```sh

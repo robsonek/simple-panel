@@ -39,7 +39,6 @@
   "memory": "kolik má server paměti",
   "mariadb_memory": "paměť pro MariaDB",
   "redis_memory": "zda Redis dostane paměť k zapsání svých dat",
-  "people": "zda má účet některé osoby číslo určené pro weby",
   "sites": "weby",
   "memory_of_sites": "kolik paměti weby používají",
   "memory_of": "kolik paměti používá web {site}",
