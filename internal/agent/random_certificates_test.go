@@ -121,12 +121,14 @@ func (w *tlsWalk) pass(d time.Duration) {
 // tend has the agent look after all certificates. It places no order sooner than checkEvery after the last one of a site that has
 // failed, or than Let's Encrypt has said, as long as that failure is not over and the site has the same names.
 func (w *tlsWalk) tend() {
+	// A failure is over with a certificate, and with its site: one that is created anew knows nothing of it.
+	w.failed = slices.DeleteFunc(w.failed, func(order tlsOrder) bool {
+		r, err := w.s.loadRecord(domain(w.t, order.domain))
+		_, there := w.sites[order.domain]
+		return err != nil || r.Failures == 0 || !there
+	})
 	wait := map[string]time.Time{}
 	for _, order := range w.failed {
-		if r, err := w.s.loadRecord(domain(w.t, order.domain)); err != nil || r.Failures == 0 {
-			delete(wait, order.domain)
-			continue
-		}
 		if spec, err := w.s.loadSpec(specPath(domain(w.t, order.domain))); err != nil || spec == nil || !(&certificateRecord{For: order.names}).isFor(siteNames(*spec)) {
 			delete(wait, order.domain)
 			continue
@@ -338,8 +340,8 @@ func (w *tlsWalk) step() {
 		srv, _, _ := point.start(w.t)
 		w.wire(srv)
 		for i := known; i < len(w.failed); i++ {
-			// The power may have failed before the agent could write down what it was told.
-			if r, err := w.s.loadRecord(domain(w.t, w.failed[i].domain)); err == nil && r.Until.IsZero() {
+			// The power may have failed before the agent could write down what it was told. Then it has nothing, or what it was told before.
+			if r, err := w.s.loadRecord(domain(w.t, w.failed[i].domain)); err == nil && !r.Until.Equal(w.failed[i].until) {
 				w.failed[i].until = time.Time{}
 			}
 		}
