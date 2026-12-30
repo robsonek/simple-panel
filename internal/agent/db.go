@@ -72,12 +72,7 @@ const (
 )
 
 // databases is the record of the databases of all sites, by name.
-type databases struct {
-	Databases map[string]database
-	// Listen: MariaDB is told to listen for other addresses. The file of MariaDB alone cannot say that: once that is local again,
-	// nobody would know that MariaDB may still have to be started.
-	Listen bool
-}
+type databases struct{ Databases map[string]database }
 
 type database struct {
 	Site ident.Domain
@@ -656,6 +651,9 @@ func (a *Agent) removeDatabase(ctx context.Context, dbs databases, name string) 
 	}
 	if before > fullShares { // the others get what this one had
 		a.shareConnections(ctx, dbs, db.Site)
+	}
+	if db.Remote != nil {
+		return a.renewMariaDB(ctx) // nobody can be left to listen for
 	}
 	return nil
 }

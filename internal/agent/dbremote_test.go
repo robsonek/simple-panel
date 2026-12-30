@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -319,7 +320,7 @@ func (s *server) mustOpen(name string, from ...string) (password string) {
 }
 
 // look is what KeepRemote does every minute.
-func (s *server) look() error { return s.settleDatabases(s.t.Context()) }
+func (s *server) look() error { return s.settleRemote(s.t.Context()) }
 
 func (s *server) trouble(name string) string {
 	s.t.Helper()
@@ -552,66 +553,46 @@ func TestARestoreKeepsOtherAddressesOut(t *testing.T) {
 	}
 }
 
-// While MariaDB is restarted, which can take minutes, everything else can be changed.
+// While MariaDB is restarted, which can take minutes, everything else can be changed, but nothing else can need MariaDB.
 func TestNobodyWaitsForARestartOfMariaDB(t *testing.T) {
 	s, m := remoteServer(t)
-	restart, seen, asked := s.before, 0, 0
+	restart, seen := s.before, 0
 	s.before = func(line string) {
 		if strings.HasSuffix(line, "systemctl restart "+mariadbService) {
-			if held, err := s.isHeld(changeLock); err != nil || held {
-				t.Errorf("changeLock is held: %t, %v", held, err)
+			for path, want := range map[string]bool{changeLock: false, databaseLock: true} {
+				if held, err := s.isHeld(path); err != nil || held != want {
+					t.Errorf("restart %d: %s is held: %t, %v", seen, path, held, err)
+				}
 			}
 			seen++
-		} else if strings.HasSuffix(line, "--property=Id,ActiveState -- "+mariadbService) { // or it would be of before somebody has opened one
-			if held, err := s.isHeld(changeLock); err != nil || !held {
-				t.Errorf("the service is asked without changeLock: %v", err)
-			}
-			asked++
 		}
 		restart(line)
 	}
-	if _, err := s.remotePassword("shop"); err != nil {
-		t.Fatal(err)
-	}
-	of, _ := s.remoteOfNow("shop")
-	looked := false
-	_, err := s.changeRemote(t.Context(), api.DBRemote{Site: of.Site, Name: of.Name, ID: of.ID, From: theseNetworks("203.0.113.9"), Restart: true}, func(text string) {
-		if text == "Restarting "+mariadbService { // the regular look leaves alone what is just being done
-			looked = true
-			if err := errors.Join(s.openTo("shop", false), s.look()); err != nil || !DatabasesListen(s.root) { // and so does another operation
-				t.Errorf("the look meanwhile: %v", err)
+	for _, m.taken = range []bool{true, false} { // the first time it goes back
+		if _, err := s.remotePassword("shop"); err != nil {
+			t.Fatal(err)
+		}
+		of, _ := s.remoteOfNow("shop")
+		_, err := s.changeRemote(t.Context(), api.DBRemote{Site: of.Site, Name: of.Name, ID: of.ID, From: theseNetworks("203.0.113.9"), Restart: true}, func(text string) {
+			if text == "Restarting "+mariadbService {
+				if err := s.look(); err != nil {
+					t.Errorf("the look meanwhile: %v", err)
+				}
 			}
-		}
-	})
-	if err != nil || !looked || m.bound != "*" {
-		t.Errorf("%v, looked: %t, it listens at %q", err, looked, m.bound)
-	}
-	m.taken = true
-	m.start()
-	for range 2 {
-		if err := s.look(); err != nil && m.bound == "" {
-			t.Error(err)
+		})
+		if (err != nil) != m.taken || m.bound != map[bool]string{true: "127.0.0.1", false: "*"}[m.taken] {
+			t.Errorf("taken: %t: %v, it listens at %q", m.taken, err, m.bound)
 		}
 	}
-	if seen != 2 || asked == 0 || m.bound != "127.0.0.1" {
-		t.Errorf("%d restarts, %d questions, it listens at %q", seen, asked, m.bound)
+	if seen != 3 {
+		t.Errorf("%d restarts", seen)
 	}
 }
 
-// The service does not say how it is, or MariaDB not what an account can do. It is locked nevertheless.
-func TestTheAccountsComeFirst(t *testing.T) {
+// MariaDB does not say what an account can do. It is locked nevertheless.
+func TestAnAccountOfWhichNothingIsKnown(t *testing.T) {
 	s, m := remoteServer(t)
 	password := s.mustOpen("shop", "203.0.113.9")
-	m.firewall = "inactive"
-	s.fail["systemctl show"] = "Failed to connect to bus"
-	if err := s.look(); err == nil || m.comesIn("shop", password, true) != "" {
-		t.Errorf("%v, he %q", err, m.comesIn("shop", password, true))
-	}
-	delete(s.fail, "systemctl show")
-	m.firewall = "active"
-	if err := s.look(); err != nil || m.comesIn("shop", password, true) == "" {
-		t.Fatalf("%v, he %q", err, m.comesIn("shop", password, true))
-	}
 	m.firewall = "inactive"
 	s.mariadb = func(input string) (string, error) {
 		if strings.Contains(input, "SHOW GRANTS") {
@@ -620,23 +601,42 @@ func TestTheAccountsComeFirst(t *testing.T) {
 		return m.run(input)
 	}
 	if err := s.look(); err == nil || m.comesIn("shop", password, true) != "" {
-		t.Errorf("no answer: %v, he %q", err, m.comesIn("shop", password, true))
+		t.Errorf("%v, he %q", err, m.comesIn("shop", password, true))
 	}
 }
 
-// MariaDB runs, but does not listen as the record says: the agent has ended before it has restarted it.
+// An account that somebody has made himself stays as it is.
+func TestAnAccountOfTheOwner(t *testing.T) {
+	s, m := remoteServer(t)
+	m.accounts["shop-remote"] = &outsideAccount{hash: nativeHash("mine"), rights: map[string]string{"*.*": "ALL PRIVILEGES"}}
+	_, err := s.remotePassword("shop")
+	wantCode(t, "his account", err, rpc.CodeConflict, "somebody has made an account shop-remote@% in MariaDB")
+	if _, r := s.remoteOfNow("shop"); r != nil || m.comesIn("shop", "mine", false) == "" {
+		t.Errorf("it was changed, or noted: %+v", r)
+	}
+	delete(m.accounts, "shop-remote")
+	m.bound = ""
+	_, err = s.remotePassword("shop")
+	wantCode(t, "no answer", err, rpc.CodeFailed, "MariaDB does not say which accounts it has")
+}
+
+// The agent has ended before it has restarted MariaDB. Nobody gets in, which the list says, and the same request goes on with it.
 func TestMariaDBThatWasNotRestarted(t *testing.T) {
 	s, m := remoteServer(t)
-	s.mustOpen("shop", "203.0.113.9")
-	m.listen("127.0.0.1")
-	if err := s.look(); err != nil || DatabasesListen(s.root) || s.trouble("shop") != api.RemoteNotListening || m.starts != 1 {
-		t.Errorf("%v, trouble %q, %d starts", err, s.trouble("shop"), m.starts)
+	password, err := s.remotePassword("shop")
+	if err != nil {
+		t.Fatal(err)
 	}
-	s.mustOpen("shop", "203.0.113.9")
-	s.states[mariadbService], s.running[mariadbService] = "inactive dead", false // somebody has stopped it for a while
-	m.ports()
-	if err := s.look(); err != nil || !DatabasesListen(s.root) {
-		t.Errorf("%v: it does not come back as it was", err)
+	if err := s.noteRemote(t.Context(), func(dbs databases) {
+		dbs.Databases["shop"] = dbs.Databases["shop"].openTo(theseNetworks("203.0.113.9"), false)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.look(); err != nil || m.bound != "127.0.0.1" || m.starts > 0 || s.trouble("shop") != api.RemoteNotListening {
+		t.Errorf("%v, it listens at %q, trouble %q", err, m.bound, s.trouble("shop"))
+	}
+	if err := s.openTo("shop", false, "203.0.113.9"); err != nil || m.bound != "*" || m.comesIn("shop", password, true) == "" || s.trouble("shop") != "" {
+		t.Errorf("once more: %v, it listens at %q, trouble %q", err, m.bound, s.trouble("shop"))
 	}
 }
 
@@ -671,7 +671,7 @@ func TestMariaDBThatCannotListen(t *testing.T) {
 		starts int
 	}{
 		"another program":      {func(_ *server, m *outsideMaria) { m.ports(sshd.Loopback+" mariadbd 700", "0500000A mysqld 900") }, `another program listens at port 3306 of this server, which MariaDB needs at all addresses: "mysqld"`, 0},
-		"one that nobody sees": {func(_ *server, m *outsideMaria) { m.taken = true }, "It runs as before, and the database was not opened", 2},
+		"one that nobody sees": {func(_ *server, m *outsideMaria) { m.taken = true }, "MariaDB runs as before", 2},
 		"another file": {func(s *server, _ *outsideMaria) {
 			s.write("/etc/mysql/mariadb.conf.d/99-mine.cnf", "[mariadbd]\nbind-address = 127.0.0.1\n")
 		}, "Another file below /etc/mysql may have a line with bind-address", 1},
@@ -688,67 +688,40 @@ func TestMariaDBThatCannotListen(t *testing.T) {
 			t.Errorf("%s: it says %v", name, err)
 		}
 		dbs, err := s.loadDatabases()
-		if m.bound != "127.0.0.1" || m.starts != test.starts || err != nil || dbs.Listen || dbs.open() || strings.Contains(s.read(MariaDBConf), "= *") || m.comesIn("shop", password, true) != "" {
+		if m.bound != "127.0.0.1" || m.starts != test.starts || err != nil || dbs.open() || strings.Contains(s.read(MariaDBConf), "= *") || m.comesIn("shop", password, true) != "" {
 			t.Errorf("%s: it listens at %q after %d starts, %+v, %v", name, m.bound, m.starts, dbs, err)
 		}
 	}
 }
 
-// An access is on, MariaDB was down for a moment, and does not start any more. The sites come first, and it is tried only once.
-func TestMariaDBThatNoLongerStarts(t *testing.T) {
+// The regular look never starts MariaDB, whatever it was stopped by: the page Server has a button for that.
+func TestTheLookDoesNotStartMariaDB(t *testing.T) {
 	s, m := remoteServer(t)
 	password := s.mustOpen("shop", "203.0.113.9")
 	m.taken = true
 	m.start()
-	s.states[mariadbService] = "activating auto-restart"
-	if err := s.look(); err == nil || m.starts != 2 {
-		t.Errorf("systemd is still at it: %v, %d starts", err, m.starts)
-	}
-	s.states[mariadbService] = "failed failed"
-	if err := s.look(); err == nil || m.bound != "127.0.0.1" { // for the accounts it did not run yet
-		t.Errorf("%v, it listens at %q", err, m.bound)
-	}
-	if err := s.look(); err != nil || m.bound != "127.0.0.1" || s.trouble("shop") != api.RemoteNotListening {
-		t.Errorf("%v, it listens at %q, trouble %q", err, m.bound, s.trouble("shop"))
+	for range 3 {
+		if err := s.look(); err == nil || m.starts != 2 {
+			t.Errorf("%v, %d starts", err, m.starts)
+		}
 	}
 	m.taken = false
-	if err := s.openTo("shop", false, "203.0.113.9"); err != nil || m.bound != "*" || m.comesIn("shop", password, true) == "" || s.trouble("shop") != "" {
-		t.Errorf("on again: %v, it listens at %q", err, m.bound)
-	}
-	// The agent has ended while it restarted MariaDB for the first access.
-	if err := s.openTo("shop", false); err != nil {
-		t.Fatal(err)
-	}
-	if dbs, err := s.loadDatabases(); err != nil {
-		t.Fatal(err)
-	} else if _, err := s.noteListening(t.Context(), dbs); err != nil {
-		t.Fatal(err)
-	}
-	m.taken = true
 	m.start()
-	for _, state := range []string{"activating start", "failed failed"} {
-		s.states[mariadbService] = state
-		if err := s.look(); err == nil {
-			t.Error("nothing is wrong")
-		}
+	if err := s.look(); err != nil || m.bound != "*" || m.comesIn("shop", password, true) == "" || s.trouble("shop") != "" {
+		t.Errorf("it runs again: %v, it listens at %q", err, m.bound)
 	}
-	if err := s.look(); err != nil {
-		t.Error(err)
+}
+
+// MariaDB does not come back at all. The message says so, and the record that no database is open.
+func TestMariaDBThatDoesNotComeBack(t *testing.T) {
+	s, m := remoteServer(t)
+	if _, err := s.remotePassword("shop"); err != nil {
+		t.Fatal(err)
 	}
-	if m.taken = false; m.bound != "127.0.0.1" {
-		t.Errorf("after a cut it listens at %q", m.bound)
-	}
-	s.mustOpen("shop", "203.0.113.9")
 	m.dead = true
-	m.start()
-	before := m.starts
-	for range 5 {
-		if err := s.look(); err == nil {
-			t.Error("nothing is wrong")
-		}
-	}
-	if m.starts != before+1 {
-		t.Errorf("%d attempts", m.starts-before)
+	wantCode(t, "dead", s.openTo("shop", false, "203.0.113.9"), rpc.CodeFailed, "It is not certain that MariaDB runs as before")
+	if _, r := s.remoteOfNow("shop"); r.on() || m.starts != 2 || strings.Contains(s.read(MariaDBConf), "= *") {
+		t.Errorf("%+v after %d starts", r, m.starts)
 	}
 }
 
@@ -763,12 +736,9 @@ func TestAServerWithoutAnyAccess(t *testing.T) {
 	if got := file; !strings.Contains(got, "\nbind-address = 127.0.0.1\n") || !strings.Contains(got, "\nmax_connections = 400\n") {
 		t.Errorf("the file is\n%s", got)
 	}
-	// If nobody can read the record, what is there stays.
 	s.write(databasesPath, "{")
-	for present, want := range map[string]string{file: file, string(mariadbConfig(true)): string(mariadbConfig(true)), "x": file} {
-		if s.write(MariaDBConf, present); string(MariaDBConfig(s.root)) != want {
-			t.Errorf("with %q: %q", present, MariaDBConfig(s.root))
-		}
+	if got := string(MariaDBConfig(s.root)); got != file {
+		t.Errorf("if nobody can read the record: %s", got)
 	}
 }
 
@@ -800,8 +770,8 @@ func TestAccountsOfOthers(t *testing.T) {
 	wantCode(t, "no answer", err, rpc.CodeFailed, "MariaDB does not say who else")
 }
 
-// Whatever is asked for in whatever order, and wherever the agent ends: MariaDB runs, the sites reach it, and only the account of a
-// database that is on comes in, with the rights that were asked for, and only while the firewall is on.
+// Whatever is asked for in whatever order, and wherever the agent ends: MariaDB runs, but for one place, the sites reach it, and only the
+// account of a database that is on comes in, with the rights that were asked for, and only while the firewall is on.
 func TestRandomRemoteAccess(t *testing.T) {
 	done := map[string]int{}
 	randomtest.Each(t, 40, 6, func(t *testing.T, seed uint64) {
@@ -813,9 +783,9 @@ func TestRandomRemoteAccess(t *testing.T) {
 		there := map[string]bool{"shop": true, "blog": true}
 		passwords := map[string]string{}
 		// The agent ends before the program that it starts next, or the file that it writes next.
-		left := 0
+		var left atomic.Int64 // a restore runs several programs at once
 		end := func() {
-			if left--; left == 0 {
+			if left.Add(-1) == 0 {
 				runtime.Goexit()
 			}
 		}
@@ -865,10 +835,10 @@ func TestRandomRemoteAccess(t *testing.T) {
 				}
 				return s.look()
 			}
-			if left, m.cut = 0, 0; what == "restore" { // several processes at once, none of which ends the agent
+			if left.Store(0); what == "restore" { // several processes at once, none of which ends the agent
 				m.cut = random.IntN(120) - 60
 			} else if random.IntN(3) == 0 && what != "firewall" && what != "port" && what != "restart" && what != "hand" {
-				left = 1 + random.IntN(50)
+				left.Store(int64(1 + random.IntN(50)))
 			}
 			var err error
 			ended, finished := true, make(chan struct{})
@@ -878,15 +848,32 @@ func TestRandomRemoteAccess(t *testing.T) {
 				ended = false
 			}()
 			<-finished
-			left, m.cut = 0, 0
+			left.Store(0)
+			m.cut = 0
 			at := fmt.Sprintf("seed %d, step %d, %s %s, ended %t: %v", seed, step, what, name, ended, err)
-			for _, again := range []bool{false, true} { // the next agent, for whom MariaDB may not run yet, and a minute later
-				if err := errors.Join(s.finishRestores(t.Context()), s.look()); err != nil && again {
+			dbs, loadErr := s.loadDatabases()
+			if loadErr != nil {
+				t.Fatal(loadErr)
+			}
+			// The one way in which MariaDB can stay down: another program has the port, and the agent has ended before it has started MariaDB
+			// again after a restart that did not work, or before that restart, and somebody else has restarted it. The owner reads that it does
+			// not run.
+			if m.bound == "" && m.taken && (ended || dbs.open()) {
+				m.taken = false
+				m.start()
+				done["down until somebody starts it"]++
+			}
+			if ended { // the next agent writes the files that differ
+				if err := s.renewMariaDB(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for range 2 { // and a minute later
+				if err := errors.Join(s.finishRestores(t.Context()), s.look()); err != nil {
 					t.Fatalf("%s: afterwards: %v", at, err)
 				}
 			}
-			dbs, loadErr := s.loadDatabases()
-			if loadErr != nil {
+			if dbs, loadErr = s.loadDatabases(); loadErr != nil {
 				t.Fatal(loadErr)
 			}
 			if there[name] = there[name] || what == "restore"; what == "restore" && err == nil && !ended {
@@ -923,8 +910,8 @@ func TestRandomRemoteAccess(t *testing.T) {
 			if out, err := m.run("SELECT 1;\n"); m.bound == "" || err != nil {
 				t.Fatalf("%s: the sites do not reach MariaDB: %q, %v", at, out, err)
 			}
-			if told := strings.Contains(s.read(MariaDBConf), "= *"); told != dbs.Listen || dbs.Listen && !dbs.open() || dbs.Listen && m.bound != "*" || m.slipped {
-				t.Fatalf("%s: the file listens: %t, the record %t, open %t, it does at %q, somebody had more rights: %t", at, told, dbs.Listen, dbs.open(), m.bound, m.slipped)
+			if told := strings.Contains(s.read(MariaDBConf), "= *"); told != dbs.open() || what == "on" && err == nil && !ended && m.bound != "*" || m.slipped {
+				t.Fatalf("%s: the file listens: %t, open %t, it does at %q, somebody had more rights: %t", at, told, dbs.open(), m.bound, m.slipped)
 			}
 			if err != nil {
 				what += ", failed"

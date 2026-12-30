@@ -163,7 +163,7 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 	// MariaDB cannot have the port at one address. It runs as before, however often.
 	leave := squat(t)
 	for range 4 {
-		if err := set(on); err == nil || !strings.Contains(err.Error(), "It runs as before") {
+		if err := set(on); err == nil || !strings.Contains(err.Error(), "MariaDB runs as before") {
 			t.Errorf("another program at the port: %v", err)
 		}
 		if sql(t, "SELECT 1") != "1" || in("SELECT 1") == "1" {
@@ -232,21 +232,16 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 		t.Error("the old password counts, or the new one does not")
 	}
 
-	// MariaDB was down for a moment, and another program has its port now. The sites come first.
+	// MariaDB was down for a moment, and another program had its port. Once somebody starts it again, all is as before.
 	output(t, "/usr/bin/systemctl", "stop", mariadbUnit)
 	leave = squat(t)
 	if out, err := exec.Command("/usr/bin/systemctl", "start", mariadbUnit).CombinedOutput(); err == nil {
 		t.Fatalf("MariaDB starts beside another program: %s", out)
 	}
-	within(t, 90*time.Second, "MariaDB runs for this server", func() bool {
-		return exec.Command("/usr/bin/mariadb", "-e", "SELECT 1").Run() == nil
-	})
 	leave()
-	if out := client(t, b, "socket", "axb", secrets["axb"], "SELECT COUNT(*) FROM axb.t;"); strings.TrimSpace(out) != "0" {
-		t.Errorf("another site: %q", out)
-	}
-	if err := set(on); err != nil || in("SELECT 1") != "1" {
-		t.Errorf("on again: %v, %q", err, in("SELECT 1"))
+	output(t, "/usr/bin/systemctl", "start", mariadbUnit)
+	if out := client(t, b, "socket", "axb", secrets["axb"], "SELECT COUNT(*) FROM axb.t;"); strings.TrimSpace(out) != "0" || in("SELECT 1") != "1" {
+		t.Errorf("another site: %q, from outside: %q", out, in("SELECT 1"))
 	}
 
 	// Off, without a restart. After the next start MariaDB listens only here.
