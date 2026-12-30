@@ -185,10 +185,10 @@ func TestWithoutKnowingNothingGoes(t *testing.T) {
 	}
 	// The ports of sshd are not known: its rules stay.
 	h := newHost(t)
-	if err := h.server().Keep(t.Context(), Wanted{}, []int{22}, Ours); err != nil {
+	if err := h.server().Keep(t.Context(), Wanted{}, []int{22}, All); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.server().Keep(t.Context(), Wanted{}, nil, Ours); err != nil || !h.LetsIn("192.0.2.7", 22, "tcp") {
+	if err := h.server().Keep(t.Context(), Wanted{}, nil, All); err != nil || !h.LetsIn("192.0.2.7", 22, "tcp") {
 		t.Errorf("%v, %q", err, h.Has())
 	}
 }

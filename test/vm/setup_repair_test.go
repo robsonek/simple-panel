@@ -31,16 +31,15 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		t.Errorf("the first setup:\n%s", first)
 	}
 	idleDailyApt(t) // the timers are part of the test
-	// What is missing comes back. A rule of somebody else stays, and is named.
+	// What is missing comes back, and a rule of somebody else goes.
 	output(t, "/usr/sbin/ufw", "allow", "in", "on", "vpn0")
 	output(t, "/usr/sbin/ufw", "delete", "allow", "80/tcp")
-	if out := mustRun(t, "setup", "--non-interactive"); !strings.Contains(string(out), "the firewall has a rule that is not from the panel: ufw allow in on vpn0.") {
+	if out := mustRun(t, "setup", "--non-interactive"); strings.Count(string(out), "Removing a rule of the firewall: ufw allow in on vpn0\n") != 1 {
 		t.Errorf("a later setup does not name the rule:\n%s", out)
 	}
-	if rules := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(rules, "ufw allow 80/tcp ") || !strings.Contains(rules, "ufw allow in on vpn0\n") {
+	if rules := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(rules, "ufw allow 80/tcp ") || strings.Contains(rules, "vpn0") {
 		t.Errorf("after a later setup:\n%s", rules)
 	}
-	output(t, "/usr/sbin/ufw", "delete", "allow", "in", "on", "vpn0")
 	withGate(t) // which has a file that can be damaged
 	mustRun(t, "setup", "--non-interactive")
 	const ready, except = "\nThe server is ready.\n", "\nThe server is ready, except for:\n"
@@ -274,23 +273,15 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	ctl("enable", "--now", "cron.service", backupTimer)
 	again("the changes are taken back")
 
-	// He has locked himself out, and turned the firewall off to get in again.
+	// He has locked himself out with a rule, and turned the firewall off to get in again.
 	output(t, "/usr/sbin/ufw", "disable")
-	output(t, "/usr/sbin/ufw", "deny", "22/tcp")
-	ctl("stop", "fail2ban.service")
-	out, err = simplePanel("setup", "--non-interactive")
-	if err == nil || !strings.Contains(out, "the firewall is off, and the setup leaves that so") || !strings.Contains(out, "run: sudo ufw delete deny 22/tcp") {
-		t.Errorf("a rule that closes SSH: %v\n%s", err, out)
+	output(t, "/usr/sbin/ufw", "deny", "OpenSSH")
+	if out := again("a rule that closed SSH"); !strings.Contains(out, "Removing a rule of the firewall: ufw deny OpenSSH\n") {
+		t.Errorf("a rule that closed SSH:\n%s", out)
 	}
-	t.Logf("simple-panel setup with a rule that closes SSH:\n%s", out)
-	if status := output(t, "/usr/sbin/ufw", "status"); !strings.Contains(status, "Status: inactive") {
-		t.Errorf("the setup has closed SSH: %s", status)
+	if rules := output(t, "/usr/sbin/ufw", "show", "added"); strings.Contains(rules, "OpenSSH") || !strings.Contains(rules, "ufw allow 22/tcp ") {
+		t.Errorf("after a rule that closed SSH:\n%s", rules)
 	}
-	if property(t, "fail2ban.service", "ActiveState") != "active" {
-		t.Error("the steps after the firewall did not come")
-	}
-	output(t, "/usr/sbin/ufw", "delete", "deny", "22/tcp")
-	again("without the rule that closed SSH")
 
 	// The setup does not know what these options do. The other steps still come.
 	const options = "/etc/default/ssh"

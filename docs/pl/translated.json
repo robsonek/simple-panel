@@ -35,7 +35,7 @@
     "links": "#a-complete-example-for-laravel #a-deployment-that-has-to-stop-the-queue #for-another-project #if-the-site-is-in-use-already backups.md#restoring-a-site laravel.md#a-cache-a-queue-and-sessions-in-redis laravel.md#from-an-empty-site-to-laravel laravel.md#horizon programs.md programs.md#a-program-that-deployments-leave-alone sites.md#adding-a-site sites.md#what-a-site-reaches"
   },
   "firewall.md": {
-    "english": "8fc3759ea9e70cd54ffa10943c8162b0044519d7",
+    "english": "5cd60c622411b0163523b5a692b0120d9648731d",
     "anchors": "firewall ports-that-are-open opening-a-port if-a-port-cannot-be-reached rules-made-with-ufw if-the-firewall-is-off",
     "links": "access.md#lost-access databases.md#using-a-database-program-on-your-computer sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },

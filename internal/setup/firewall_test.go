@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/robsonek/simple-panel/internal/firewall"
 	"github.com/robsonek/simple-panel/internal/firewall/firewalltest"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -31,17 +30,19 @@ func TestTheFirstSetupTurnsTheFirewallOn(t *testing.T) {
 	}
 }
 
-// Nothing of somebody else goes. It is named, once, with what removes it.
-func TestALaterSetupLeavesAndNamesRulesOfOthers(t *testing.T) {
+// Whatever somebody else has made goes, and is named once, also if ufw replaces it.
+func TestALaterSetupRemovesRulesOfOthers(t *testing.T) {
 	t.Parallel()
 	h := ready(t)
-	h.somebody("allow from 198.51.100.9", "delete allow 443/udp", "allow 2022/tcp comment 'simple-panel: SSH'", "default allow incoming")
+	h.somebody("allow from 198.51.100.9", "deny 80/tcp", "limit 22/tcp", "delete allow 443/udp", "allow 2022/tcp comment 'simple-panel: SSH'", "default allow incoming")
 	h.mustSetup(answers())
-	if !strings.Contains(h.rules(), "198.51.100.9") || !h.fw.LetsIn(stranger, 443, "udp") || h.fw.LetsIn(stranger, 2022, "tcp") || h.fw.LetsIn(stranger, 25, "tcp") {
+	if strings.Contains(h.rules(), "198.51.100.9") || strings.Contains(h.rules(), "limit") || !h.fw.LetsIn(stranger, 80, "tcp") || !h.fw.LetsIn(stranger, 443, "udp") || h.fw.LetsIn(stranger, 2022, "tcp") || h.fw.LetsIn(stranger, 25, "tcp") {
 		t.Errorf("%q", h.rules())
 	}
-	if n := strings.Count(h.out.String(), "sudo ufw delete allow from 198.51.100.9"); n != 1 {
-		t.Errorf("named %d times in\n%s", n, h.out)
+	for _, name := range []string{"ufw allow from 198.51.100.9", "ufw deny 80/tcp", "ufw limit 22/tcp"} {
+		if n := strings.Count(h.out.String(), "Removing a rule of the firewall: "+name+"\n"); n != 1 {
+			t.Errorf("%q is named %d times in\n%s", name, n, h.out)
+		}
 	}
 	// The list of the panel, and who reaches SSH.
 	want, _, err := h.firewallServer().Read()
@@ -49,7 +50,7 @@ func TestALaterSetupLeavesAndNamesRulesOfOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	want.SSH = must(ParseNetworks([]string{"192.0.2.0/24"}))
-	if err := h.firewallServer().Change(t.Context(), func() firewall.Wanted { want.Going = []string{"ufw allow from 198.51.100.9"}; return want }(), []int{22}); err != nil {
+	if err := h.firewallServer().Change(t.Context(), want, []int{22}); err != nil {
 		t.Fatal(err)
 	}
 	h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 2222\n")
@@ -123,22 +124,14 @@ func TestMovingSSHLocksNobodyOut(t *testing.T) {
 	}
 }
 
-// Leaving SSH closed is the decision of the owner only while the firewall is on. If it is off, he may have turned it off to get in again.
-func TestALaterSetupTurnsOnNoFirewallThatKeepsSomebodyOut(t *testing.T) {
+// Somebody has locked himself out with a rule, and has turned the firewall off to get in again. The setup turns it on without that rule.
+func TestALaterSetupTurnsTheFirewallOnWithoutRulesOfOthers(t *testing.T) {
 	t.Parallel()
 	for _, rule := range []string{"deny 22/tcp", "deny from 203.0.113.0/24", "reject in on eth0"} {
 		h := ready(t)
-		h.accounts = []string{"admin"}
-		h.somebody(rule)
-		h.mustSetup(answers()) // while it is on, that is only named
-		h.somebody("disable")
-		h.stop("simple-panel.service")
-		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "the firewall is off, and the setup leaves that so, because this rule keeps somebody out: ufw "+rule) || h.fw.On || h.active("simple-panel.service") != "active" {
-			t.Errorf("%q: %v, on %v", rule, err, h.fw.On)
-		}
-		h.somebody("delete " + rule)
-		if h.mustSetup(answers()); !h.fw.On || !h.fw.Enabled || !h.fw.LetsIn(stranger, 22, "tcp") {
-			t.Errorf("%q: %q", rule, h.rules())
+		h.somebody(rule, "disable")
+		if h.mustSetup(answers()); !h.fw.On || !h.fw.Enabled || !h.fw.LetsIn(stranger, 22, "tcp") || strings.Count(h.out.String(), "Removing a rule of the firewall: ufw "+rule+"\n") != 1 {
+			t.Errorf("%q: on %v, %q\n%s", rule, h.fw.On, h.rules(), h.out)
 		}
 	}
 }

@@ -23,8 +23,8 @@ func (s *Setup) firewallServer() firewall.Server {
 	}}
 }
 
-// firewall lets in SSH and the websites, which the panel shares a port with, and what is in the list of the panel. A rule of somebody else
-// stays until a change on the page Firewall, which asks about it.
+// firewall lets in SSH and the websites, which the panel shares a port with, and what is in the list of the panel. All
+// other rules go, and are named.
 //
 // The page can change the rules at the same time, and ufw only locks its single commands, so this holds the lock of the agent.
 func (s *Setup) firewall(ctx context.Context) error {
@@ -41,7 +41,7 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	known, going := ports, firewall.Ours
+	known, going := ports, firewall.All
 	if len(s.sshAlone) > 0 {
 		known, going = nil, firewall.Nothing
 	}
@@ -51,13 +51,6 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	state, err := server.Look(ctx, want, ports)
 	if err != nil {
 		return err
-	}
-	closing := ""
-	for _, other := range state.Others {
-		s.named[other.Text] = fmt.Sprintf("the firewall has a rule that is not from the panel: %s. It goes with the next change on the page Firewall, which asks about it. To remove it now, run: sudo ufw delete %s", other.Text, strings.TrimPrefix(other.Text, "ufw "))
-		if other.Closes {
-			closing = other.Text
-		}
 	}
 	staysOn, err := s.firewallStaysOn()
 	if err != nil {
@@ -69,12 +62,13 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	if state.On && staysOn && state.Refuses {
 		return nil
 	}
-	// To close what no rule is about can shut somebody out. The owner may have turned the firewall off to get in again.
-	switch {
-	case len(s.sshAlone) > 0:
-		return s.leftOff(state.On, "it does not know for certain at which ports SSH has to stay open: "+strings.Join(s.sshAlone, "; "))
-	case closing != "":
-		return s.leftOff(state.On, "this rule keeps somebody out: "+closing+". If that is not you, run: sudo ufw --force enable. If it is, run: sudo ufw delete "+strings.TrimPrefix(closing, "ufw "))
+	if len(s.sshAlone) > 0 {
+		s.firewallLeftOff = true
+		off := "off"
+		if state.On {
+			off = "off after the next start of the system, or lets in whatever no rule is about"
+		}
+		return fmt.Errorf("the firewall is %s, and the setup leaves that so, because it does not know for certain at which ports SSH has to stay open: %s", off, strings.Join(s.sshAlone, "; "))
 	}
 	if reason, err := s.shutsOutIPv6(state.IPv6); err != nil {
 		return err
@@ -95,16 +89,6 @@ func (s *Setup) closePorts(ctx context.Context) error {
 		return err
 	}
 	return server.Enable(ctx, want)
-}
-
-// leftOff is the error of a later run that does not turn the firewall on.
-func (s *Setup) leftOff(active bool, because string) error {
-	s.firewallLeftOff = true
-	off := "off"
-	if active {
-		off = "off after the next start of the system, or lets in whatever no rule is about"
-	}
-	return fmt.Errorf("the firewall is %s, and the setup leaves that so, because %s", off, strings.TrimSuffix(because, "."))
 }
 
 // shutsOutIPv6 returns why turning the firewall on would shut out somebody who is connected over IPv6, or "". SSH is open for everybody then,
@@ -171,7 +155,7 @@ func (s *Setup) keepSSHOpen(ctx context.Context) (firewalls, ssh error) {
 		if err != nil {
 			return err
 		}
-		return s.firewallServer().Keep(ctx, want, slices.Compact(ports), firewall.Nothing)
+		return s.firewallServer().Keep(ctx, want, slices.Compact(ports), firewall.Adding)
 	}), errors.Join(runningErr, confErr)
 }
 
@@ -189,11 +173,6 @@ func (s *Setup) lookAtFirewall(ctx context.Context) (state firewall.State, want 
 	}
 	state, err = s.firewallServer().Look(ctx, want, ports)
 	return state, want, on, err
-}
-
-// closesSomething reports whether somebody has made a rule that keeps somebody out.
-func closesSomething(state firewall.State) bool {
-	return slices.ContainsFunc(state.Others, func(other api.FirewallOther) bool { return other.Closes })
 }
 
 // closedPorts names the ports that lack a rule: those of SSH alone, or of the websites as well.
@@ -227,12 +206,10 @@ func (s *Setup) sshAdvice(ctx context.Context, advice string) (string, error) {
 	if err := s.checkSSHOpen(ctx); err != nil {
 		return fmt.Sprintf("Do not reload or stop any SSH server and do not restart this machine yet, or you may lock yourself out: %v. Then run this command again", err), nil
 	}
-	state, want, on, err := s.lookAtFirewall(ctx)
+	_, want, on, err := s.lookAtFirewall(ctx)
 	switch {
 	case !on || err != nil:
 		return advice, err
-	case closesSomething(state):
-		return "The firewall has a rule that is not from the panel and keeps somebody out. Make sure with \"sudo ufw show added\" that this is not you. " + advice, nil
 	case len(want.SSH) > 0:
 		return sshLimit(want) + ". Make sure that you are one of them. " + advice, nil
 	}

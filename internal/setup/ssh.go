@@ -242,9 +242,6 @@ func (s *Setup) reloadSSH(ctx context.Context, expect func(sshd.Config) error) e
 	if err := poll(ctx, func() error { return s.sshAnswers(ctx, conf) }); err != nil {
 		return err
 	}
-	if state, _, _, err := s.lookAtFirewall(ctx); err != nil || closesSomething(state) {
-		return err // whoever has made that rule may have closed SSH on purpose
-	}
 	return s.checkSSHOpen(ctx)
 }
 

@@ -46,6 +46,7 @@ The panel uses `ufw`, and its rules belong to the panel. Make yours on the page 
 
 - **You add a rule with `ufw`.** It counts at once, but is under **Other rules**. It goes with the next change on the page, and the question before that names it. If you need what it opens, open that port in the panel first.
 - **You delete a rule of the panel with `ufw`.** It comes back within six hours. Use **Delete** on the page.
+- **You run `sudo simple-panel setup` again.** It takes away everything that is not from the panel, and names each rule.
 
 **Remove these rules** takes away everything under **Other rules** at once. If one of them keeps somebody out, the panel asks for a code, because he gets in afterwards.
 

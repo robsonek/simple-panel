@@ -46,6 +46,7 @@ Panel korzysta z `ufw`, a jego reguły należą do panelu. Swoje dodawaj na stro
 
 - **Dodajesz regułę przez `ufw`.** Działa od razu, ale jest w części **Inne reguły**. Znika przy następnej zmianie na tej stronie, a pytanie przed zmianą ją wymienia. Jeśli potrzebujesz tego, co otwiera, najpierw otwórz ten port w panelu.
 - **Usuwasz regułę panelu przez `ufw`.** Wraca w ciągu sześciu godzin. Użyj **Usuń** na tej stronie.
+- **Uruchamiasz ponownie `sudo simple-panel setup`.** Polecenie usuwa wszystko, co nie pochodzi z panelu, i wymienia każdą regułę.
 
 **Usuń te reguły** od razu usuwa wszystko z części **Inne reguły**. Jeśli któraś z nich kogoś nie wpuszcza, panel prosi o kod, bo potem ta osoba ma dostęp.
 

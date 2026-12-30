@@ -804,9 +804,6 @@ func TestLaterSetupChangesSSHAlsoIfTheOwnerClosedIt(t *testing.T) {
 			h.write("/etc/passwd", strings.Replace(h.read("/etc/passwd"), "admin:x:1001", "bob:x:1000", 1))
 			h.sshRead = time.Now().Add(-time.Hour)
 		}, "the administrator admin does not exist any more"},
-		"in the firewall": {func(h *host) {
-			h.somebody("deny 22/tcp")
-		}, "run: sudo ufw delete deny 22/tcp"},
 	} {
 		h := ready(t)
 		h.write("/etc/ssh/sshd_config.d/50-cloud-init.conf", "PasswordAuthentication no\n")

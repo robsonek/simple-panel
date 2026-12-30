@@ -118,10 +118,12 @@ const (
 	// Nothing goes. Whatever is missing is added, unless somebody has made another rule about the same connections: that one was made
 	// on purpose, perhaps over SSH in an emergency.
 	Nothing Going = iota
-	// Ours are those that the panel has made before, such as for a port that SSH has left.
-	Ours
-	// Named are these and those in Wanted.Going.
+	// Adding deletes nothing either, for the commands of root that need SSH to be open. A rule about the same connections is replaced.
+	Adding
+	// Named are those that the panel has made before, such as for a port that SSH has left, and those in Wanted.Going.
 	Named
+	// All is for the setup.
+	All
 )
 
 // UnnamedError says that there is a rule of somebody else that nobody was asked about.
@@ -166,7 +168,7 @@ func (s Server) Keep(ctx context.Context, want Wanted, ssh []int, going Going) e
 			return err
 		}
 	}
-	if want.Due && going < Named {
+	if want.Due && going == Nothing {
 		going = Named
 	}
 	if want.Loading {
@@ -181,8 +183,14 @@ func (s Server) Keep(ctx context.Context, want Wanted, ssh []int, going Going) e
 	lines := want.lines(ssh, f.ipv6)
 	var needed []line // which the firewall must have before anything goes
 	var made []string
+	goingAway := func(l line) {
+		if name := l.String(); !slices.Contains(made, name) { // it can have a second half
+			made = append(made, name)
+			s.Say("Removing a rule of the firewall: " + name)
+		}
+	}
 	for _, l := range lines {
-		if going < Named && slices.ContainsFunc(f.lines, func(there line) bool { return !there.isOurs() && there.about() == l.about() }) {
+		if going == Nothing && slices.ContainsFunc(f.lines, func(there line) bool { return !there.isOurs() && there.about() == l.about() }) {
 			continue // see Nothing
 		}
 		needed = append(needed, l)
@@ -192,6 +200,11 @@ func (s Server) Keep(ctx context.Context, want Wanted, ssh []int, going Going) e
 		} else {
 			made = append(made, call)
 		}
+		for _, other := range f.lines {
+			if !other.isOurs() && other.about() == l.about() { // ufw replaces it
+				goingAway(other)
+			}
+		}
 		s.Say("Opening port " + l.port + "/" + l.proto + " for " + cmp.Or(l.from, "everybody"))
 		if _, err := s.ufw(ctx, args...); err != nil {
 			return err
@@ -200,7 +213,7 @@ func (s Server) Keep(ctx context.Context, want Wanted, ssh []int, going Going) e
 	if f, err = s.loaded(ctx, &want, needed); err != nil {
 		return err
 	}
-	if going >= Ours && !f.refuses {
+	if going >= Named && !f.refuses {
 		s.Say("The firewall let in whatever no rule was about. Closing that")
 		if _, err := s.ufw(ctx, "default", "deny", "incoming"); err != nil {
 			return err
@@ -217,10 +230,9 @@ func (s Server) Keep(ctx context.Context, want Wanted, ssh []int, going Going) e
 		if slices.Contains(lines, l) || len(ssh) == 0 && l.comment == sshComment {
 			return false
 		}
-		return going >= Ours && l.isOurs() || going == Named && slices.Contains(want.Going, l.String())
+		return going == All || going == Named && (l.isOurs() || slices.Contains(want.Going, l.String()))
 	}
 	// What keeps somebody out goes first, or he would be out for a moment if a rule before it lets him in.
-	made = nil
 	for _, closes := range []bool{true, false} {
 		for _, l := range f.lines {
 			call := strings.Join(l.words(true), " ")
@@ -231,10 +243,7 @@ func (s Server) Keep(ctx context.Context, want Wanted, ssh []int, going Going) e
 			if _, err := s.loaded(ctx, &want, needed); err != nil {
 				return err
 			}
-			if name := l.String(); !slices.Contains(made, name) { // it can have a second half
-				made = append(made, name)
-				s.Say("Removing a rule of the firewall: " + name)
-			}
+			goingAway(l)
 			if _, err := s.ufw(ctx, append([]string{"delete"}, l.words(true)...)...); err != nil {
 				return err
 			}

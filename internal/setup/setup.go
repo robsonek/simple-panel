@@ -83,7 +83,7 @@ type Setup struct {
 	named  map[string]string // what the owner has changed, by a key: see Run
 	failed []string          // steps of a later run that ended with an error
 
-	firewallLeftOff bool // see leftOff
+	firewallLeftOff bool // see closePorts
 
 	// sshAlone are the reasons for which a later run changes nothing about SSH and its ports
 	// in the firewall: the owner runs it in a way that the setup does not understand.
@@ -215,7 +215,7 @@ func (s *Setup) Earlier() *Answers {
 //     that has stopped, a file that is damaged or gone, a rule that the kernel lacks.
 //   - Respect what the owner has changed on purpose, such as a service that is disabled or
 //     a setting in a file of his own. Do not change it back, but put it into s.named with
-//     what it means and how to undo it. Never take a right or a key as broken that he may
+//     what it means and how to undo it. Only the firewall belongs to the panel. Never take a right or a key as broken that he may
 //     have taken away.
 //   - Do not end at the first deviation. Whatever a step cannot do goes on the list, and
 //     the other steps still come: they may repair what is more urgent.

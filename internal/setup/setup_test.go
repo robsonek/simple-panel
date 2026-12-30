@@ -715,9 +715,7 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		"it is off after a restart":  {func(h *host) { h.fw.Enabled = false; h.somebody() }, repaired(func(h *host) bool { return h.fw.Enabled })},
 		"it lets everybody in":       {func(h *host) { h.somebody("default allow incoming") }, repaired(func(h *host) bool { return !h.fw.LetsIn(stranger, 25, "tcp") })},
 		"the owner refuses the rest": {func(h *host) { h.fw.Policy = "REJECT"; h.fw.Load(); h.somebody() }, repaired(func(h *host) bool { return h.fw.Policy == "REJECT" })},
-		"the owner closes a port": {func(h *host) { h.somebody("deny 80/tcp"); h.stop("simple-panel.service") }, kept(func(h *host) bool {
-			return !h.fw.LetsIn(stranger, 80, "tcp") && h.active("simple-panel.service") == "active"
-		}, "the firewall has a rule that is not from the panel: ufw deny 80/tcp")},
+		"the owner closes a port":    {func(h *host) { h.somebody("deny 80/tcp") }, repaired(func(h *host) bool { return h.fw.LetsIn(stranger, 80, "tcp") })},
 		"the server has less memory": {func(h *host) { h.write("/proc/meminfo", "MemTotal: 1015000 kB\n") }, kept(func(*host) bool { return true }, "2 GB of memory")},
 		"a rule is missing":          {func(h *host) { h.somebody("delete allow 443/tcp") }, repaired(func(h *host) bool { return h.fw.LetsIn(stranger, 443, "tcp") })},
 		"a rule is only in the file": {func(h *host) { h.fw.Forget("allow tcp 443") }, repaired(func(h *host) bool { return h.fw.Agrees() })},
