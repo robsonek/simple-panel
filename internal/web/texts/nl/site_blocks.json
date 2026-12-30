@@ -57,7 +57,7 @@
   "static_hint": "HTML, afbeeldingen en andere bestanden. Er wordt niets uitgevoerd.",
   "proxy_hint": "Stuurt verzoeken door naar een programma of een andere server.",
   "field_aliases": "Andere namen (optioneel)",
-  "aliases_hint": "Meer domeinen die dezelfde website tonen, gescheiden door spaties of regels.",
+  "aliases_hint": "Meer domeinen die dezelfde website tonen, gescheiden door spaties of regeleinden.",
   "field_php": "PHP-versie",
   "field_public_dir": "Openbare map",
   "public_dir_hint": "Het deel van de map van de website dat bezoekers kunnen zien. Laat dit leeg om de hele map openbaar te maken.",

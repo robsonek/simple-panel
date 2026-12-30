@@ -10,8 +10,8 @@
   "site_maybe_disabled": "De website is uitgeschakeld in het paneel, maar mogelijk voert de server de cronjobs nog uit.",
   "runs_unknown": "{why} Daarom is niet bekend hoe de cronjobs verlopen.",
   "about_cron": "De pagina [Server](server) zegt wat je kunt doen.",
-  "job_failed": "**{title}: deze bewerking is mislukt.** Mogelijk heeft de server nog eerdere cronjobs dan die hieronder.",
-  "job_cut_off": "**{title}: deze bewerking is afgebroken.** Mogelijk heeft de server nog eerdere cronjobs dan die hieronder.",
+  "job_failed": "**{title}: deze bewerking is mislukt.** Mogelijk heeft de server nog een oudere versie van de cronjobs dan hieronder staat.",
+  "job_cut_off": "**{title}: deze bewerking is afgebroken.** Mogelijk heeft de server nog een oudere versie van de cronjobs dan hieronder staat.",
   "lacking": "Sommige cronjobs staan niet op de server zoals ze in het paneel staan.",
   "drift": "Dit is niet zoals het paneel het heeft achtergelaten, dus een cronjob start mogelijk op andere tijden dan het paneel zegt, of helemaal niet. Bij elke wijziging van een cronjob wordt het opnieuw geschreven.",
   "drift_shared": "De cronjobs hebben dit nodig, en het is niet zoals het paneel het heeft achtergelaten, dus mogelijk lopen ze niet.",
@@ -90,7 +90,7 @@
   "filled_laravel": "Het formulier is ingevuld voor de Laravel-scheduler. Er wordt niets toegevoegd voordat je het bevestigt.",
   "filled_wordpress": "Het formulier is ingevuld voor de WordPress-cron. Er wordt niets toegevoegd voordat je het bevestigt.",
   "about_laravel": "De scheduler van Laravel kijkt elke minuut welke taken van het project aan de beurt zijn. Voor een taak die niet twee keer tegelijk mag lopen, geef je dat aan in het project, met `withoutOverlapping()`.",
-  "about_wordpress": "WordPress doet wat aan de beurt is alleen als iemand een pagina opent. Wil je dat alleen deze cronjob dat doet, en op tijd, zet dan de regel `define('DISABLE_WP_CRON', true);` in `wp-config.php`, boven het commentaar dat zegt dat je daar moet stoppen met wijzigen.",
+  "about_wordpress": "WordPress voert zijn geplande taken alleen uit als iemand een pagina opent. Wil je dat alleen deze cronjob dat doet, en op tijd, zet dan de regel `define('DISABLE_WP_CRON', true);` in `wp-config.php`, boven het commentaar dat zegt dat je daar moet stoppen met wijzigen.",
   "field_preset": "Veelgebruikte schema’s",
   "field_schedule": "Schema",
   "schedule_hint": "Minuut, uur, dag van de maand, maand en dag van de week, in de tijdzone van de server. `30 2 * * *` is elke dag om 02:30.",
@@ -153,7 +153,7 @@
   "ask_site_still_enabled": "De website is uitgeschakeld in het paneel, maar niet op de server, die de cronjobs nog uitvoert.",
   "ask_site_still_disabled": "De website is op de server nog uitgeschakeld, dus geen van de cronjobs loopt voordat de website ook daar is ingeschakeld.",
   "ask_lacks": "Deze cronjobs van de lijst ontbreken op de server en komen er ook bij: {commands}.",
-  "ask_differs": "Deze cronjobs zijn op de server anders en worden zoals ze in de lijst staan: {commands}.",
+  "ask_differs": "Deze cronjobs zijn op de server anders dan in de lijst en worden aan de lijst aangepast: {commands}.",
   "ask_differs_stops": "Als deze cronjobs bezig zijn, worden ze gestopt: {commands}.",
   "ask_drift": "Dit wordt in orde gebracht, en wat iemand daar handmatig heeft gewijzigd, gaat verloren: {files}."
 }

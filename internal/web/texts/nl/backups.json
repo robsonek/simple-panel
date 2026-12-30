@@ -51,7 +51,7 @@
   "nothing_expires": "Oude back-ups worden daar niet verwijderd",
   "needs_more_space": "Totdat dat is opgelost, nemen de back-ups daar steeds meer ruimte in.",
   "needs_more_space_why": "Totdat dat is opgelost, nemen de back-ups daar steeds meer ruimte in. De reden: {why}",
-  "time_ahead": "Een tijd daar ligt in de toekomst",
+  "time_ahead": "Een van de tijden daar ligt in de toekomst",
   "clock_wrong": "De klok van deze server loopt nu verkeerd, of liep toen verkeerd. Totdat dat duidelijk is, kan niemand zeggen hoe oud deze back-ups zijn. Hiermee zet je de klok gelijk:",
   "show": "Tonen",
   "change": "Wijzigen",

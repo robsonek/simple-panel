@@ -36,7 +36,7 @@
   "rest_there": "Op de server gelden nu andere instellingen dan in het paneel, dus dit gebeurt ook:",
   "rest_not_known": "**Niet bekend:** wat er nu op de server geldt. {reason} Is dat iets anders dan in het paneel, dan kan er meer worden onderbroken dan hier staat.",
   "rest_names": "**Niet langer namen van deze website:** {names}. Wie een van deze namen opent, krijgt deze website niet meer.",
-  "rest_php": "**PHP {now} in plaats van {before}:** PHP van de website wordt herstart. Verzoeken die op dat moment worden beantwoord, hebben tot 10 seconden om klaar te komen.",
+  "rest_php": "**PHP {now} in plaats van {before}:** PHP van de website wordt herstart. Verzoeken die op dat moment worden beantwoord, krijgen nog hoogstens 10 seconden om te worden afgerond.",
   "rest_php_off": "**PHP:** {now} in plaats van {before}.",
   "rest_php_stops": "**PHP van de website stopt:** verzoeken die op dat moment worden beantwoord, kunnen worden afgebroken.",
   "rest_programs": "**Ook de programma’s van de website worden herstart:** {programs}, elk zodra het klaar is met wat het doet, of na de tijd die het daarvoor heeft.",

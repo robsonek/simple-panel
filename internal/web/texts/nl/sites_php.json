@@ -44,7 +44,7 @@
   "input_vars_hint": "Het grootste aantal formuliervelden dat PHP uit één verzoek leest. Van {min} tot en met {max}.",
   "max_children": "Processen",
   "max_children_hint": "Hoeveel verzoeken PHP tegelijk verwerkt, terwijl andere wachten. Van {min} tot en met {max}.",
-  "restarts": "Hiermee wordt PHP van de website herstart. Verzoeken die op dat moment worden beantwoord, hebben tot 10 seconden om klaar te komen.",
+  "restarts": "Hiermee wordt PHP van de website herstart. Verzoeken die op dat moment worden beantwoord, krijgen nog hoogstens 10 seconden om te worden afgerond.",
   "save": "Opslaan en toepassen",
   "save_anyway": "Toch opslaan",
   "memory_unknown": "Het geheugen van deze server kon niet worden gecontroleerd, dus het is niet bekend of deze limieten passen.",

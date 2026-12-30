@@ -66,7 +66,7 @@
   "ssh_keys": {"one": "{n} sleutel", "other": "{n} sleutels"},
   "exceptions": {"one": "Met {n} uitzondering.", "other": "Met {n} uitzonderingen."},
   "refused": "Nieuw op de lijst met weigeringen: {what}, sinds {time}.",
-  "last_restore": "Het laatste terugzetten is begonnen op {time}.",
+  "last_restore": "De laatste keer terugzetten begon op {time}.",
   "disk": "Schijfruimte",
   "size": "{size}, gemeten op {time}",
   "size_at_least": "Minstens {size}, gemeten op {time}",

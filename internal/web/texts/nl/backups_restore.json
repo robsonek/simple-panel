@@ -33,7 +33,7 @@
   "ask": "Hiermee wordt {site} teruggehaald uit de back-up van {backup}.",
   "ask_comes_back": "**Komt terug:** de bestanden, de databases met hun wachtwoorden, de instellingen en de certificaten, zoals ze toen waren.",
   "ask_redis": "**Komt leeg terug:** Redis van de website, als die er toen was. De gegevens ervan staan in geen enkele back-up.",
-  "ask_runs": "**Draait weer:** de programma’s en ingeschakelde cronjobs van de website, bijvoorbeeld om e-mails te versturen, en bezoekers bereiken de website. Was de website toen uitgeschakeld, dan blijft hij uit.",
+  "ask_runs": "**Draait weer:** de programma’s en ingeschakelde cronjobs van de website, bijvoorbeeld om e-mails te versturen, en bezoekers kunnen de website bereiken. Was de website toen uitgeschakeld, dan blijft hij uit.",
   "ask_gets_in": "**Heeft weer toegang:** wie een van de SSH-sleutels van toen heeft, ook als iemand de sleutel sindsdien heeft verwijderd.",
   "ask_in_the_way_if": "**Staat in de weg, als het netwerk van de website gesloten was:** {why} Het terugzetten mislukt dan zolang dat niet is gerepareerd.",
   "ask_in_the_way": "**Staat in de weg:** {why} Het terugzetten mislukt zolang dat niet is gerepareerd.",

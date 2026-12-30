@@ -113,7 +113,7 @@
   "note_host": "Vraagt een programma om een host en een poort, voer dan de socket in als host en 0 als poort. Er is geen wachtwoord.",
   "note_which": "Elke Redis heeft een eigen socket. Deze regels zijn voor Redis {name}.",
   "asks_loses": "Redis {name} van {site} houdt alles wat er nu in zit. Zodra Redis vol is, wordt voortaan verwijderd wat het langst niet is gebruikt: jobs die erin wachten en sessies kunnen verloren gaan.",
-  "asks_loses_now": "Redis {name} van {site} heeft voortaan minder ruimte: {memory} MB. Wat er meer in gebruik is, wordt meteen verwijderd, eerst wat het langst niet is gebruikt: jobs die erin wachten en sessies kunnen verloren gaan. Op het tabblad Redis staat hoeveel er in gebruik is. Daarna blijft Redis zo gegevens verwijderen zodra het vol is.",
+  "asks_loses_now": "Redis {name} van {site} heeft voortaan minder ruimte: {memory} MB. Is er meer in gebruik, dan wordt het teveel meteen verwijderd, eerst wat het langst niet is gebruikt: jobs die erin wachten en sessies kunnen verloren gaan. Op het tabblad Redis staat hoeveel er in gebruik is. Daarna blijft Redis zo gegevens verwijderen zodra het vol is.",
   "asks_loses_unknown": "De server zegt nu niet wat er in Redis {name} van {site} zit. Wat niet in {memory} MB past, wordt meteen verwijderd. Zodra Redis vol is, wordt voortaan verwijderd wat het langst niet is gebruikt: jobs die erin wachten en sessies kunnen verloren gaan.",
   "asks_apply": "Hiermee krijgt de server Redis van {site} zoals het in het paneel staat.",
   "asks_new": "Redis {name} wordt ingesteld, zonder gegevens.",

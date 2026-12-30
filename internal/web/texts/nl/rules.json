@@ -96,7 +96,7 @@
   "many_exceptions": {"one": "Het netwerk van een website kan hoogstens {n} uitzondering hebben.", "other": "Het netwerk van een website kan hoogstens {n} uitzonderingen hebben."},
   "port_twice": "Poort {port} van deze server is twee keer opgegeven.",
   "itself": "{network} is deze server zelf: sta in plaats daarvan een poort van deze server toe.",
-  "metadata": "{network} kan niet worden toegestaan: op zulke adressen geven clouds de geheimen van de server prijs.",
+  "metadata": "{network} kan niet worden toegestaan: op zulke adressen verstrekken cloudproviders de geheimen van de server.",
   "azure": "{address} kan niet worden toegestaan: daar zegt Azure tegen deze server wat hij moet doen. Een website bereikt op dit adres alleen de nameserver.",
   "not_private": "{network} ligt niet in een privénetwerk, zoals 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 of fc00::/7. Wat op internet staat, bereikt een website ook zonder uitzondering."
 }

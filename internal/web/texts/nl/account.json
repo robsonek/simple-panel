@@ -45,7 +45,7 @@
   "remove": "Verwijderen",
   "add_passkey": "Passkey toevoegen",
   "browser_cannot": "Deze browser kan geen passkeys maken. Daarvoor zijn JavaScript en een recente browser nodig.",
-  "passkey_gives": "Wie het apparaat of de wachtwoordmanager met de passkey kan ontgrendelen, kan zonder je wachtwoord inloggen en bijna alles zonder code bevestigen, totdat je hem verwijdert. Daarom zijn hier je wachtwoord en een code nodig. Een andere passkey kan die niet vervangen.",
+  "passkey_gives": "Wie het apparaat of de wachtwoordmanager met de passkey kan ontgrendelen, kan zonder je wachtwoord inloggen en bijna alles zonder code bevestigen, totdat je de passkey verwijdert. Daarom zijn hier je wachtwoord en een code nodig. Een andere passkey kan die niet vervangen.",
   "passkey_name": "Naam",
   "passkey_name_hint": "Zodat je hem later herkent, bijvoorbeeld het apparaat of de wachtwoordmanager waarin hij komt te staan.",
   "at_address": "Passkeys horen bij een domein, en je hebt het paneel geopend via zijn IP-adres. Open het via zijn domein. Heeft het er nog geen, [geef het er dan een](domain).",
