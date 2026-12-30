@@ -24,8 +24,6 @@
   "network_of": "was {names} im Netzwerk erreichen kann",
   "network_of_not_said": "Der Server sagt das nicht, während eine Website geändert wird oder nachdem eine Änderung abgebrochen wurde.",
   "firewall": "die Firewall",
-  "firewall_rest": "was die Firewall mit Verbindungen macht, für die keine Regel gilt",
-  "firewall_strange": "Sie gibt eine Antwort, die das Panel nicht kennt. Sehen Sie sich auf dem Server die Ausgabe von `ufw status verbose` an.",
   "updates": "die Updates",
   "pending_updates": "die ausstehenden Updates",
   "versions": "welche Versionen installiert sind",

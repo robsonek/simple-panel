@@ -24,8 +24,6 @@
   "network_of": "kam se v síti dostanou weby: {names}",
   "network_of_not_said": "Server to neuvádí, když se web právě mění, ani po změně, která byla přerušena.",
   "firewall": "firewall",
-  "firewall_rest": "co firewall dělá se spojeními, kterých se netýká žádné pravidlo",
-  "firewall_strange": "Dává odpověď, kterou panel nezná. Podívejte se na serveru na výstup příkazu `ufw status verbose`.",
   "updates": "aktualizace",
   "pending_updates": "čekající aktualizace",
   "versions": "které verze jsou nainstalované",

@@ -24,8 +24,6 @@
   "network_of": "a qué se puede acceder en la red desde {names}",
   "network_of_not_said": "El servidor no lo dice mientras se cambia un sitio, ni después de un cambio que se interrumpió.",
   "firewall": "el firewall",
-  "firewall_rest": "qué hace el firewall con las conexiones para las que no hay ninguna regla",
-  "firewall_strange": "Da una respuesta que el panel no conoce. Mira la salida de `ufw status verbose` en el servidor.",
   "updates": "las actualizaciones",
   "pending_updates": "las actualizaciones pendientes",
   "versions": "qué versiones están instaladas",

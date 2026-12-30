@@ -6,7 +6,6 @@
   "more_bars": {"one": "I jeszcze {n}: {titles}.", "few": "I jeszcze {n}: {titles}.", "many": "I jeszcze {n}: {titles}.", "other": "I jeszcze {n}: {titles}."},
   "can_wait": "Może poczekać",
   "show_each": "Pokaż każdą z osobna",
-
   "firewall_differs": "Zapora nie jest taka jak w panelu",
   "firewall_differs_text": "Ostatnia zmiana jej reguł się nie udała lub została przerwana albo serwer nie ma wszystkich Twoich portów.",
   "backups_odd": "Z kopiami zapasowymi coś jest inaczej niż zwykle",
@@ -15,9 +14,7 @@
   "place_of_site": "{words} ({place})",
   "more_sites_odd": {"one": "Strona Kopie zapasowe wymienia jeszcze {n} witrynę.", "few": "Strona Kopie zapasowe wymienia jeszcze {n} witryny.", "many": "Strona Kopie zapasowe wymienia jeszcze {n} witryn.", "other": "Strona Kopie zapasowe wymienia jeszcze {n} witryny."},
   "ports_closed": {"one": "Port potrzebny temu serwerowi jest zamknięty", "few": "{n} porty potrzebne temu serwerowi są zamknięte", "many": "{n} portów potrzebnych temu serwerowi jest zamkniętych", "other": "{n} portu potrzebnego temu serwerowi jest zamknięte"},
-  "ports_partly": {"one": "Port potrzebny temu serwerowi nie jest otwarty dla wszystkich", "few": "{n} porty potrzebne temu serwerowi nie są otwarte dla wszystkich", "many": "{n} portów potrzebnych temu serwerowi nie jest otwartych dla wszystkich", "other": "{n} portu potrzebnego temu serwerowi nie jest otwarte dla wszystkich"},
-  "port_closed": "{port}, {purpose}: {state}.",
-
+  "port_closed": "Brakuje reguły dla portu {port} ({purpose}).",
   "many_service_off": {"one": "W {n} witrynie PHP jest wyłączone albo będzie po następnym restarcie serwera", "few": "W {n} witrynach PHP jest wyłączone albo będzie po następnym restarcie serwera", "many": "W {n} witrynach PHP jest wyłączone albo będzie po następnym restarcie serwera", "other": "W {n} witryny PHP jest wyłączone albo będzie po następnym restarcie serwera"},
   "many_service_missing": {"one": "W {n} witrynie PHP nie jest zainstalowane", "few": "W {n} witrynach PHP nie jest zainstalowane", "many": "W {n} witrynach PHP nie jest zainstalowane", "other": "W {n} witryny PHP nie jest zainstalowane"},
   "many_service_old": {"one": "W {n} witrynie PHP nadal działa w wersji sprzed aktualizacji", "few": "W {n} witrynach PHP nadal działa w wersji sprzed aktualizacji", "many": "W {n} witrynach PHP nadal działa w wersji sprzed aktualizacji", "other": "W {n} witryny PHP nadal działa w wersji sprzed aktualizacji"},
@@ -41,9 +38,7 @@
   "many_program_differ": {"one": "W {n} witrynie są programy inne niż w panelu", "few": "W {n} witrynach są programy inne niż w panelu", "many": "W {n} witrynach są programy inne niż w panelu", "other": "W {n} witryny są programy inne niż w panelu"},
   "many_updates_off": "Automatyczne aktualizacje działają inaczej niż zwykle: {names}",
   "many_repository": "Coś jest nie tak z repozytoriami: {names}",
-
   "advice": {"one": "**{n} zalecenie:** {first}", "few": "**{n} zalecenia,** pierwsze z nich: {first}", "many": "**{n} zaleceń,** pierwsze z nich: {first}", "other": "**{n} zalecenia,** pierwsze z nich: {first}"},
-
   "all_sites": {"one": "Pokaż witrynę", "few": "Pokaż wszystkie witryny ({n})", "many": "Pokaż wszystkie witryny ({n})", "other": "Pokaż wszystkie witryny ({n})"},
   "sites_bad": {"one": "{n} z problemem", "few": "{n} z problemem", "many": "{n} z problemem", "other": "{n} z problemem"},
   "sites_odd": {"one": "{n} do sprawdzenia", "few": "{n} do sprawdzenia", "many": "{n} do sprawdzenia", "other": "{n} do sprawdzenia"},
@@ -52,7 +47,6 @@
   "sites_active": {"one": "{n} aktywna", "few": "{n} aktywne", "many": "{n} aktywnych", "other": "{n} aktywnej"},
   "sites_not_alone": {"one": "{n} bez własnych problemów", "few": "{n} bez własnych problemów", "many": "{n} bez własnych problemów", "other": "{n} bez własnych problemów"},
   "sites_disabled": {"one": "{n} wyłączona", "few": "{n} wyłączone", "many": "{n} wyłączonych", "other": "{n} wyłączonej"},
-
   "this_server": "Ten serwer",
   "load_and_disks": "Obciążenie, dyski",
   "load_before": "{load} w ciągu 15 minut",
@@ -64,7 +58,6 @@
   "no_backups": "Kopie nie są tworzone",
   "no_backup_yet": "Jeszcze brak",
   "not_everywhere": "{time}, ale jeszcze nie w każdym miejscu",
-
   "last_jobs": "Ostatnie operacje",
   "all_jobs": "Wszystkie operacje"
 }

@@ -83,7 +83,7 @@ func TestASiteWithTheLongestName(t *testing.T) {
 		case api.OpFileList:
 			return api.FileList{}, nil
 		case api.OpFirewallStatus:
-			return api.FirewallStatus{Installed: true, Active: true, Incoming: "deny"}, nil
+			return api.FirewallStatus{Installed: true, Active: true, Refuses: true}, nil
 		case api.OpSiteCheck:
 			check := api.SiteCheck{Sites: []api.CheckedSite{}}
 			if there {

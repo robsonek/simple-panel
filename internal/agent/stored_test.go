@@ -32,7 +32,7 @@ const (
 	storedNoCron   = `{"Site":"a.test","User":"sp_a_test_52dcf5","Jobs":null,"Remove":[1]}`
 	storedKeys     = `{"Site":"a.test","User":"sp_a_test_52dcf5","Keys":[{"Name":"Jan","Key":"` + keyOfJan + `"}],"Remove":[]}`
 	storedNoKeys   = `{"Site":"a.test","User":"sp_a_test_52dcf5","Keys":null,"Remove":["%s"]}`
-	storedFirewall = `{"Rules":[{"Port":"3000","Proto":"tcp","From":null,"Note":""}],"Remove":[],"Kept":null}`
+	storedFirewall = `{"Rules":[{"Port":"3000","Proto":"tcp","From":null,"Note":""}],"Others":[]}`
 	storedPHP      = `{"Version":"8.3"}`
 	storedSoap     = `{"Version":"8.3","Extension":"soap"}`
 )
@@ -142,13 +142,13 @@ func TestStoredRequests(t *testing.T) {
 		}},
 		api.OpFirewallApply: {"": func(t *testing.T) {
 			s := newFirewall(t)
-			before := len(s.rules)
-			err := s.ask(api.OpFirewallApply, withoutRemove.ReplaceAllString(storedFirewall, "}"))
-			if reported, ok := errors.AsType[*rpc.Error](err); !ok || reported.Code != rpc.CodeInvalid || reported.Message != "it is missing which rules are to go" || len(s.rules) != before {
-				t.Errorf("%v, rules %q", err, s.rules)
+			before := s.fw.Has()
+			err := s.ask(api.OpFirewallApply, strings.Replace(storedFirewall, `,"Others":[]`, "", 1))
+			if reported, ok := errors.AsType[*rpc.Error](err); !ok || reported.Code != rpc.CodeInvalid || reported.Message != "it is missing which rules of somebody else are to go" || !slices.Equal(s.fw.Has(), before) {
+				t.Errorf("%v, rules %q", err, s.fw.Has())
 			}
-			if err := s.ask(api.OpFirewallApply, storedFirewall); err != nil || !strings.Contains(strings.Join(s.rules, "\n"), "allow 3000/tcp") {
-				t.Errorf("%v, rules %q", err, s.rules)
+			if err := s.ask(api.OpFirewallApply, storedFirewall); err != nil || !s.fw.LetsIn("203.0.113.9", 3000, "tcp") {
+				t.Errorf("%v, rules %q", err, s.fw.Has())
 			}
 		}},
 		api.OpPHPInstall: {"": func(t *testing.T) {

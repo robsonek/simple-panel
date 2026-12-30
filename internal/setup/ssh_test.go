@@ -173,7 +173,7 @@ func TestConfirmSSHRefusesOtherSessions(t *testing.T) {
 		h.write(authFile, tt.auth)
 		before := h.snapshot()
 		calls := len(h.Calls())
-		asks := regexp.MustCompile(`^/usr/sbin/sshd -T$|^/usr/sbin/ufw (show added|status verbose)$`)
+		asks := regexp.MustCompile(`^/usr/sbin/sshd -T$|^/usr/sbin/ufw status$|^/usr/sbin/ip6?tables -S ufw6?-user-input$`)
 		err := h.ConfirmSSH(t.Context(), tt.env)
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: %v", name, err)
@@ -201,10 +201,10 @@ func TestConfirmSSHRollsBack(t *testing.T) {
 		"the firewall closes the port": {func(h *host) {
 			h.before = func(line string) {
 				if line == systemctl+" reload ssh.service" {
-					h.rules = nil
+					h.somebody("delete allow 22/tcp")
 				}
 			}
-		}, "port 22 is not open in the firewall"},
+		}, "port 22/tcp is not open in the firewall"},
 		"another file is first": {func(h *host) { h.write("/etc/ssh/sshd_config.d/00-a.conf", "PasswordAuthentication yes\n") }, "would still accept"},
 		"root by another file":  {func(h *host) { h.write("/etc/ssh/sshd_config.d/00-a.conf", "PermitRootLogin yes\n") }, "would still accept"},
 		"sshd does not come back": {func(h *host) {
@@ -516,67 +516,6 @@ func TestConfirmSSHChecksWhoIsLetInBeforeTheReload(t *testing.T) {
 	}
 }
 
-// The owner moves SSH to another port on a server that is set up.
-func TestMovingSSHLocksNobodyOut(t *testing.T) {
-	t.Parallel()
-	const move = "/etc/ssh/sshd_config.d/10-port.conf"
-	rule := func(port string) string { return "ufw allow " + port + "/tcp comment 'simple-panel: SSH'\n" }
-	for name, command := range map[string]func(*host) error{
-		"setup":       func(h *host) error { return h.setup(answers()) },
-		"ssh confirm": func(h *host) error { return h.ConfirmSSH(h.t.Context(), session()) },
-	} {
-		h := ready(t)
-		h.write(move, "Port 2222\n")
-		err := command(h)
-		for _, want := range []string{"PID 650", "port 22,", "port 2222", "open in the firewall", "systemctl reload ssh"} {
-			if err == nil || !strings.Contains(err.Error(), want) {
-				t.Errorf("%s: no %q in: %v", name, want, err)
-			}
-		}
-		if !slices.Contains(h.rules, rule("22")) || !slices.Contains(h.rules, rule("2222")) {
-			t.Fatalf("%s: rules %v", name, h.rules)
-		}
-		if strings.Contains(h.loaded[sshService], "2222") {
-			t.Errorf("%s: sshd was reloaded", name)
-		}
-		h.systemctl([]string{"reload", sshService})
-		h.mustSetup(answers())
-		if slices.Contains(h.rules, rule("22")) || !slices.Contains(h.rules, rule("2222")) {
-			t.Errorf("%s: rules afterwards %v", name, h.rules)
-		}
-		if strings.Count(h.read(jailConf), "port = 2222\n") != 1 { // the jail of SSH
-			t.Errorf("%s: jails\n%s", name, h.read(jailConf))
-		}
-		h.start(h.root)
-		if err := h.ConfirmSSH(t.Context(), session()); err != nil {
-			t.Errorf("%s: confirm afterwards: %v", name, err)
-		}
-	}
-
-	// Another reason to refuse, and even a configuration that does not work.
-	h := ready(t)
-	h.packages["apache2"] = "installed"
-	h.write(move, "Port 2222\n")
-	if err := h.setup(answers()); err == nil || !slices.Contains(h.rules, rule("2222")) {
-		t.Errorf("Apache: %v, rules %v", err, h.rules)
-	}
-	h = ready(t)
-	h.sshdListens(650, 0, "/usr/sbin/sshd", 2200)
-	h.fail["/usr/sbin/sshd -T"] = "bad line"
-	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "bad line") || !slices.Contains(h.rules, rule("2200")) {
-		t.Errorf("broken configuration: %v, rules %v", err, h.rules)
-	}
-
-	// Not before the server is ours.
-	h = newHost(t)
-	h.filtering = true
-	h.write(ufw, "")
-	h.write(move, "Port 2222\n")
-	if err := h.setup(answers()); err == nil || len(h.rules) > 0 || strings.Contains(err.Error(), "open in the firewall") {
-		t.Errorf("a server that is not set up: %v, rules %v", err, h.rules)
-	}
-}
-
 // Whoever is told to reload sshd must be able to log in afterwards.
 func TestRefusalDoesNotPromiseAnOpenPort(t *testing.T) {
 	t.Parallel()
@@ -589,11 +528,11 @@ func TestRefusalDoesNotPromiseAnOpenPort(t *testing.T) {
 		"ufw fails": {func(h *host) {
 			h.write(move, "Port 2222\n")
 			h.fail[ufw+" allow 2222/tcp"] = "ERROR: could not write rules"
-		}, []string{"ERROR: could not write rules", "port 2222 is not open in the firewall", "Do not reload"}},
+		}, []string{"ERROR: could not write rules", "port 2222/tcp is not open in the firewall", "Do not reload"}},
 		"ufw loses the rule": {func(h *host) {
 			h.write(move, "Port 2222\n")
 			h.lost = "2222/tcp"
-		}, []string{"port 2222 is not open in the firewall", "Do not reload"}},
+		}, []string{"port 2222/tcp is not open in the firewall", "Do not reload"}},
 		"another reason": {func(h *host) {
 			h.write(move, "Port 2222\n")
 			h.sshdListens(650, 0, "/usr/sbin/sshd", 2222)
@@ -628,7 +567,7 @@ func TestRefusalDoesNotPromiseAnOpenPort(t *testing.T) {
 	h := ready(t)
 	h.write(move, "Port 2222\n")
 	h.lost = "2222/tcp"
-	if err := h.ConfirmSSH(t.Context(), session()); err == nil || !strings.Contains(err.Error(), "Do not reload") || strings.Contains(err.Error(), "are open") {
+	if err := h.ConfirmSSH(t.Context(), session()); err == nil || !strings.Contains(err.Error(), "the firewall does not have what it should have") || strings.Contains(err.Error(), "are open") || strings.Contains(err.Error(), "systemctl") {
 		t.Errorf("ssh confirm: %v", err)
 	}
 }
@@ -663,73 +602,6 @@ func TestOnlySSHServerIsNotToBeStopped(t *testing.T) {
 	}
 }
 
-func TestLimitedSSHPortIsLeftAlone(t *testing.T) {
-	t.Parallel()
-	for _, limit := range []string{"ufw limit 22/tcp\n", "ufw limit 22/tcp comment 'mine'\n", "ufw limit 22\n"} {
-		h := newHost(t)
-		h.rules, h.filtering = []string{limit}, true
-		h.mustSetup(answers())
-		h.write(authFile, "publickey x\n")
-		h.start(h.root)
-		if err := h.ConfirmSSH(t.Context(), session()); err != nil {
-			t.Errorf("%q: %v", limit, err)
-		}
-		check := func(when string) {
-			if !slices.Contains(h.rules, limit) || slices.ContainsFunc(h.rules, func(r string) bool { return strings.HasPrefix(r, "ufw allow 22/tcp") }) {
-				t.Errorf("%q %s: rules %v", limit, when, h.rules)
-			}
-		}
-		check("after the setup")
-		// It is not removed either when SSH has moved.
-		h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 2222\n")
-		h.setup(answers())
-		h.systemctl([]string{"reload", sshService})
-		h.mustSetup(answers())
-		check("after a change of the port")
-	}
-	// The same for the other ports: ufw would replace the rule.
-	h := newHost(t)
-	mine := []string{"ufw limit 443/tcp\n", "ufw limit log 80\n"}
-	h.rules, h.filtering = slices.Clone(mine), true
-	h.mustSetup(answers())
-	for _, rule := range mine {
-		if !slices.Contains(h.rules, rule) {
-			t.Errorf("%q is gone: %q", rule, h.rules)
-		}
-	}
-}
-
-func TestOldSSHPortIsClosedOnlyWhenUnused(t *testing.T) {
-	const old, mine = "ufw allow 22/tcp comment 'simple-panel: SSH'\n", "ufw allow 23/tcp comment 'mine'\n"
-	// One that the agent has handed over, see planFirewall.
-	const some = "ufw allow log from 192.0.2.0/24 to any port 22 proto tcp comment 'simple-panel: SSH'\n"
-	for name, tt := range map[string]struct {
-		conf    string
-		running []int
-		kept    bool
-	}{
-		"unused":           {"Port 2222\n", []int{2222}, false},
-		"still configured": {"Port 22\nPort 2222\n", []int{2222}, true},
-		"still listening":  {"Port 2222\n", []int{22, 2222}, true},
-		"sshd stopped":     {"Port 2222\n", nil, true},
-	} {
-		h := newHost(t)
-		h.rules, h.filtering = []string{old, some, mine}, true
-		h.write("/etc/ssh/sshd_config.d/10-port.conf", tt.conf)
-		h.sshdListens(650, 0, "/usr/sbin/sshd", tt.running...)
-		if err := h.firewall(t.Context()); err != nil {
-			t.Errorf("%s: %v", name, err)
-		}
-		const advice = "Run \"sudo simple-panel setup\" before you reload SSH with another port"
-		if strings.Contains(h.out.String(), advice) == tt.kept {
-			t.Errorf("%s: output %s", name, h.out)
-		}
-		if slices.Contains(h.rules, old) != tt.kept || slices.Contains(h.rules, some) != tt.kept || !slices.Contains(h.rules, mine) {
-			t.Errorf("%s: rules %v", name, h.rules)
-		}
-	}
-}
-
 func TestSetupReportsAnotherFileThatHidesTheSession(t *testing.T) {
 	h := newHost(t)
 	h.write("/etc/ssh/sshd_config.d/00-a.conf", "ExposeAuthInfo no\n")
@@ -759,19 +631,6 @@ func TestARefusedChangeOfSSHKeepsTheNoteOfAnEarlierRun(t *testing.T) {
 	}
 	if err := h.load(); err != nil || !slices.Contains(h.record.Unfinished, sshPart) {
 		t.Errorf("%v, unfinished %q", err, h.record.Unfinished)
-	}
-}
-
-// "All these ports are open" is not true for somebody whom a rule leaves out.
-func TestTheAdviceTellsAboutLimitedPorts(t *testing.T) {
-	h := ready(t)
-	h.rules = []string{officeRule}
-	if err := h.load(); err != nil {
-		t.Fatal(err)
-	}
-	advice, err := h.sshAdvice(t.Context(), "Do this.")
-	if err != nil || strings.Contains(advice, "All these ports are open") || !strings.HasPrefix(advice, "Only some addresses can reach SSH at port 22") || !strings.HasSuffix(advice, "Do this.") {
-		t.Errorf("%v %q", err, advice)
 	}
 }
 
@@ -932,7 +791,6 @@ func TestSSHIsComparedWithWhatItsFilesSayAboutTheConnection(t *testing.T) {
 // The drop-in has to be written again whenever the owner turns something off for
 // everybody. Whom he lets in, and from where, is up to him.
 func TestLaterSetupChangesSSHAlsoIfTheOwnerClosedIt(t *testing.T) {
-	const deny = "ufw deny 22/tcp\n"
 	for name, tt := range map[string]struct {
 		change func(h *host)
 		says   string
@@ -946,9 +804,6 @@ func TestLaterSetupChangesSSHAlsoIfTheOwnerClosedIt(t *testing.T) {
 			h.write("/etc/passwd", strings.Replace(h.read("/etc/passwd"), "admin:x:1001", "bob:x:1000", 1))
 			h.sshRead = time.Now().Add(-time.Hour)
 		}, "the administrator admin does not exist any more"},
-		"in the firewall": {func(h *host) {
-			h.rules = append([]string{deny}, slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, " 22/tcp") })...)
-		}, "to remove it, run: ufw delete deny 22/tcp"},
 	} {
 		h := ready(t)
 		h.write("/etc/ssh/sshd_config.d/50-cloud-init.conf", "PasswordAuthentication no\n")
@@ -958,24 +813,6 @@ func TestLaterSetupChangesSSHAlsoIfTheOwnerClosedIt(t *testing.T) {
 		}
 		if h.read(sshDropIn) != string(render("sshd.conf", closed{Password: true, Keyboard: true})) || !strings.Contains(h.loaded[sshService], "passwordauthentication no") {
 			t.Errorf("%s: the drop-in was not written, or sshd has not read it:\n%s", name, h.read(sshDropIn))
-		}
-	}
-}
-
-// Nothing changes about who gets in if the firewall is on, whoever is still connected.
-func TestLaterSetupGoesOnForSomebodyWhomTheRulesKeepOut(t *testing.T) {
-	for _, rules := range [][]string{{officeRule}, {"ufw deny from " + home + "\n", "ufw allow 22/tcp\n"}} {
-		h := ready(t)
-		h.rules = append(rules, slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, " 22/tcp") })...)
-		h.inSession(home, 22)
-		before := slices.Clone(h.rules)
-		if err := h.setup(answers()); err != nil || !slices.Equal(h.rules, before) {
-			t.Errorf("%q: %v, rules %q", rules, err, h.rules)
-		}
-		// The firewall lets in everybody, and closing that would keep him out.
-		h.allows = true
-		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "you could lock yourself out") || !h.allows {
-			t.Errorf("%q: %v, lets everybody in %v", rules, err, h.allows)
 		}
 	}
 }
@@ -1016,28 +853,5 @@ func TestLaterSetupDoesNotTrustTheTimesOfTheFiles(t *testing.T) {
 		if slices.ContainsFunc(h.lines()[calls:], func(l string) bool { return strings.Contains(l, "reload") }) {
 			t.Errorf("%s: sshd was reloaded", name)
 		}
-	}
-}
-
-// ufw would replace the rule, and with it the logging that the owner wants.
-func TestLoggingRulesAreLeftAlone(t *testing.T) {
-	h := newHost(t)
-	mine := []string{"ufw allow log 443/tcp\n", "ufw allow log-all 80/tcp comment 'mine'\n"}
-	h.rules, h.filtering = slices.Clone(mine), true
-	h.mustSetup(answers())
-	for _, port := range []string{"443/tcp", "80/tcp"} {
-		if slices.ContainsFunc(h.rules, func(r string) bool { return strings.HasPrefix(r, "ufw allow "+port) }) {
-			t.Errorf("rules %v", h.rules)
-		}
-	}
-
-	// It also closes its own old port if somebody has turned on logging for it.
-	h = newHost(t)
-	old := "ufw allow log 22/tcp comment 'simple-panel: SSH'\n"
-	h.rules, h.filtering = []string{old}, true
-	h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 2222\n")
-	h.sshdListens(650, 0, "/usr/sbin/sshd", 2222)
-	if err := h.firewall(t.Context()); err != nil || slices.Contains(h.rules, old) {
-		t.Errorf("%v, rules %v", err, h.rules)
 	}
 }

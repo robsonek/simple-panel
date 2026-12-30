@@ -258,11 +258,11 @@ func TestDirectAccessThatIsRefused(t *testing.T) {
 				t.Errorf("%q: the form does not come back", typed)
 			}
 		}
-		p.agentHas(func() { p.incoming = "allow" })
+		p.agentHas(func() { p.lets = true })
 		if res := p.wants(path, "192.0.2.7"); res.StatusCode != 409 {
 			t.Errorf("a firewall that lets everybody in: %d %s", res.StatusCode, res.text())
 		}
-		p.agentHas(func() { p.firewallOff, p.incoming = true, "" })
+		p.agentHas(func() { p.firewallOff, p.lets = true, false })
 		if res := p.wants(path, "192.0.2.7"); res.StatusCode != 409 || !strings.Contains(res.text(), "The firewall is off or lets everybody in, so everybody could reach MariaDB. Nothing was changed.") || !strings.Contains(res.body, ">192.0.2.7</textarea>") {
 			t.Errorf("without the firewall: %d %s", res.StatusCode, res.text())
 		}

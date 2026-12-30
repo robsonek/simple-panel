@@ -7,7 +7,6 @@ import (
 	"os"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -183,15 +182,13 @@ func (s *Setup) resultFirewall(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	state, err := s.command(ctx, ufw, "status", "verbose")
-	if err != nil {
+	state, _, isOn, err := s.lookAtFirewall(ctx)
+	switch {
+	case err != nil:
 		return nil, err
-	}
-	if !strings.Contains(state, "Status: active\n") {
-		if !s.firewallLeftOff { // the step has told it, with the reason
-			problems = append(problems, "the firewall is off")
-		}
-	} else if !strings.Contains(state, "\nDefault: deny (incoming)") && !strings.Contains(state, "\nDefault: reject (incoming)") {
+	case !isOn && !s.firewallLeftOff: // the step has told it, with the reason
+		problems = append(problems, "the firewall is off")
+	case isOn && !state.Refuses:
 		problems = append(problems, "the firewall lets in whatever no rule is about")
 	}
 	if on, err := s.firewallStaysOn(); err != nil {
@@ -199,27 +196,8 @@ func (s *Setup) resultFirewall(ctx context.Context) ([]string, error) {
 	} else if !on && !s.firewallLeftOff {
 		problems = append(problems, "the firewall is off after the next start of the system")
 	}
-	present, err := s.rules(ctx)
-	if err != nil {
-		return nil, err
-	}
-	ports, err := s.sshPorts(ctx)
-	if err != nil {
-		return nil, err
-	}
-	// A rule of the owner that closes a port is named by the step.
-	for _, port := range ports {
-		if len(s.sshAlone) > 0 {
-			break
-		}
-		if name := strconv.Itoa(port) + "/tcp"; !present.Has(true, name) && (present.Port(name).Closing == "" || !s.finished()) {
-			problems = append(problems, fmt.Sprintf("the firewall does not let in port %s of SSH", name))
-		}
-	}
-	for _, port := range []string{"80/tcp", "443/tcp", "443/udp"} {
-		if !present.Has(false, port) && (present.Port(port).Closing == "" || !s.finished()) {
-			problems = append(problems, fmt.Sprintf("the firewall does not let in port %s", port))
-		}
+	if closed := closedPorts(state, true); len(closed) > 0 && len(s.sshAlone) == 0 {
+		problems = append(problems, "the firewall does not let in port "+strings.Join(closed, " and "))
 	}
 	return problems, nil
 }

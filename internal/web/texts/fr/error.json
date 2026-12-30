@@ -22,7 +22,6 @@
   "no_redis": "Ce site n’a pas ce Redis. Il a peut-être été retiré.",
   "no_php": "Ce site n’utilise pas PHP.",
   "no_recommendation": "Le panneau n’a pas cette recommandation.",
-  "no_rule": "Ce n’est pas une règle du pare-feu.",
   "no_service": "Le panneau ne peut pas redémarrer cela.",
   "no_updates": "Le panneau ne sait pas ce qu’il faut mettre à jour.",
   "no_update_mode": "Ces mises à jour ne peuvent pas être modifiées.",

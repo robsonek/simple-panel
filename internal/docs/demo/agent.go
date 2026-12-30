@@ -385,9 +385,9 @@ func (a *agent) redis(site store.Site) (api.RedisStatus, error) {
 
 func (a *agent) firewall() (api.FirewallStatus, error) {
 	list, err := a.db.Firewall(context.Background())
-	status := api.FirewallStatus{Installed: true, Active: true, Incoming: "deny", IPv6: true,
+	status := api.FirewallStatus{Installed: true, Active: true, Refuses: true, IPv6: true,
 		Fixed: []api.FixedPort{
-			{Port: "22", Proto: "tcp", Purpose: "SSH", Open: true},
+			{Port: "22", Proto: "tcp", Purpose: api.SSHPurpose, Open: true},
 			{Port: "80", Proto: "tcp", Purpose: "Websites", Open: true},
 			{Port: "443", Proto: "tcp", Purpose: "Websites and the panel", Open: true},
 			{Port: "443", Proto: "udp", Purpose: "Websites with HTTP/3", Open: true},
@@ -398,9 +398,8 @@ func (a *agent) firewall() (api.FirewallStatus, error) {
 			{Port: "8025", Proto: "tcp", Program: "mailpit"}, {Port: "9100", Proto: "tcp", Program: "node_exporter"},
 		},
 	}
-	for i, rule := range list.Rules {
-		text := fmt.Sprintf("ufw allow from %s to any port %s proto %s", rule.From, rule.Port, rule.Proto)
-		status.Rules = append(status.Rules, api.FirewallEntry{Text: text, Own: true, Action: "allow", IPv4: i + 1, Rule: &rule.FirewallRule})
+	for _, rule := range list.Rules {
+		status.Rules = append(status.Rules, rule.FirewallRule)
 	}
 	return status, err
 }

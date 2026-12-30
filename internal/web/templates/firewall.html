@@ -30,7 +30,6 @@
     {{with .Failed -}}
     <p class="mb-0">{{if eq .Status "interrupted"}}{{text "firewall.job_cut_off" "title" (jobTitle .NewJob)}}{{else}}{{text "firewall.job_failed" "title" (jobTitle .NewJob)}}{{end}}</p>
     {{with .Message}}<p class="mb-0 multiline">{{say (english .)}}</p>{{end}}
-    {{with $view.Closing}}<p class="mb-0">{{text "firewall.next_also_closes" "ports" .}}</p>{{end}}
     {{- else -}}
     <p class="mb-0">{{text "firewall.ports_lacking"}}</p>
     {{- end}}
@@ -43,7 +42,7 @@
 {{- end}}
 {{with .Pending -}}
 <div class="alert alert-info notice" role="status">
-  <p class="notice-text mb-0">{{text "firewall.waits"}}{{with $view.Closing}} {{text "firewall.waits_closes" "ports" .}}{{end}}</p>
+  <p class="notice-text mb-0">{{text "firewall.waits"}}</p>
   <a class="btn" href="/jobs/{{.ID}}">{{text "common.show_progress"}}</a>
 </div>
 {{- end}}
@@ -84,15 +83,6 @@
     {{- end}}
   </div>
 </section>
-{{with .Extra -}}
-<section class="card form-card mb-3" aria-labelledby="extra-title">
-  <div class="card-body">
-    <h2 id="extra-title">{{text "firewall.not_in_list"}}</h2>
-    <p>{{text "firewall.extra_what"}}</p>
-    {{template "ports" (args "rows" . "version" $view.Version)}}
-  </div>
-</section>
-{{- end}}
 {{with .Fixed -}}
 <section class="card form-card mb-3" aria-labelledby="fixed-title">
   <div class="card-body">
@@ -103,18 +93,16 @@
   </div>
 </section>
 {{- end}}
-{{if or .Opening .Rest -}}
+{{with .Others -}}
 <section class="card form-card" aria-labelledby="others-title">
   <div class="card-body">
     <h2 id="others-title">{{text "firewall.other_rules"}}</h2>
     <p>{{text "firewall.others_what"}}</p>
-    {{with .Opening}}<div class="mb-3">{{template "ports" (args "rows" .)}}</div>{{end}}
-    {{with .Rest -}}
-    <details class="fold">
-      <summary>{{text "firewall.rest" "n" (len .)}}</summary>
-      <ul class="drift mt-0">{{range .}}<li><code>{{say .}}</code></li>{{end}}</ul>
-    </details>
-    {{- end}}
+    {{template "ports" (args "rows" .)}}
+    <form method="post" action="/firewall/apply" class="mt-3">
+      <input type="hidden" name="firewall_version" value="{{$view.Version}}">
+      <button class="btn">{{text "firewall.others_remove"}}</button>
+    </form>
   </div>
 </section>
 {{- end}}
@@ -138,14 +126,6 @@
       {{if .Rule -}}
       <form method="post" action="/firewall/{{.Rule}}/delete">
         <input type="hidden" name="firewall_version" value="{{$version}}">
-        <button class="btn btn-sm">{{text "firewall.delete"}}<span class="visually-hidden">: {{say .Title}}</span></button>
-      </form>
-      {{- else if .Delete -}}
-      <form method="post" action="/firewall/unlisted/delete">
-        <input type="hidden" name="firewall_version" value="{{$version}}">
-        <input type="hidden" name="port" value="{{.Delete.Port}}">
-        <input type="hidden" name="proto" value="{{.Delete.Proto}}">
-        <input type="hidden" name="source" value="{{.Delete.Source}}">
         <button class="btn btn-sm">{{text "firewall.delete"}}<span class="visually-hidden">: {{say .Title}}</span></button>
       </form>
       {{- end}}

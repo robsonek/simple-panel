@@ -22,7 +22,6 @@
   "no_redis": "This site has no such Redis. It may have been removed.",
   "no_php": "This site does not run PHP.",
   "no_recommendation": "The panel has no such recommendation.",
-  "no_rule": "This is no rule of the firewall.",
   "no_service": "The panel cannot restart this.",
   "no_updates": "The panel does not know what is to be updated.",
   "no_update_mode": "These updates cannot be changed.",

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/firewall"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/redis"
 	"github.com/robsonek/simple-panel/internal/sshd"
@@ -407,7 +408,7 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		}
 	case nginxProgram:
 		return sysrun.Result{Stderr: s.warning}, nil
-	case ufwProgram:
+	case firewall.Program:
 		return s.ufw(c.Args)
 	case "/usr/sbin/iptables", "/usr/sbin/ip6tables":
 		return sysrun.Result{Stdout: s.iptables(c.Path == "/usr/sbin/ip6tables")}, nil

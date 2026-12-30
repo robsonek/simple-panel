@@ -364,17 +364,6 @@ func moveSSH(t *testing.T, key string, from, to int) {
 		t.Errorf("fail2ban does not know the new port: %v\n%s", err, jails)
 	}
 
-	// The owner limits the connections. That is his rule now.
-	limit := fmt.Sprintf("ufw limit %d/tcp", to)
-	output(t, "/usr/sbin/ufw", "limit", fmt.Sprintf("%d/tcp", to))
-	mustRun(t, "setup", "--non-interactive")
-	if out, err := login(to, "sudo simple-panel ssh confirm"); err != nil {
-		t.Errorf("confirm with a limited port: %v\n%s", err, out)
-	}
-	if rules := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(rules, limit) || strings.Contains(rules, fmt.Sprintf("allow %d/tcp", to)) {
-		t.Errorf("the rule of the owner was replaced:\n%s", rules)
-	}
-
 	// A second SSH server that somebody has started on purpose. A later run respects that: it
 	// leaves SSH and its ports alone, does everything else, and names it.
 	second := exec.Command("/usr/sbin/sshd", "-D", "-p", "2300", "-o", "PidFile=none")
@@ -388,7 +377,7 @@ func moveSSH(t *testing.T, key string, from, to int) {
 			t.Errorf("a second sshd: no %q: %v\n%s", want, err, text)
 		}
 	}
-	if rules := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(rules, limit) || strings.Contains(rules, "2300") {
+	if rules := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(rules, fmt.Sprintf("allow %d/tcp", to)) || strings.Contains(rules, "2300") {
 		t.Errorf("rules after a run with a second sshd:\n%s", rules)
 	}
 	second.Process.Kill()

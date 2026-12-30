@@ -24,8 +24,6 @@
   "network_of": "wat in het netwerk bereikbaar is voor {names}",
   "network_of_not_said": "De server zegt dat niet terwijl een website wordt gewijzigd, of na een afgebroken wijziging.",
   "firewall": "de firewall",
-  "firewall_rest": "wat de firewall doet met verbindingen waarvoor geen regel geldt",
-  "firewall_strange": "De firewall geeft een antwoord dat het paneel niet kent. Bekijk op de server de uitvoer van `ufw status verbose`.",
   "updates": "de updates",
   "pending_updates": "welke updates er klaarstaan",
   "versions": "welke versies zijn geïnstalleerd",

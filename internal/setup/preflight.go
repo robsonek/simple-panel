@@ -34,7 +34,6 @@ func (s *Setup) Check(ctx context.Context) error {
 	}
 	var reasons []string
 	// checkSSH reports what is wrong with sshd itself.
-	// checkFirewall reports rules that keep the setup from that.
 	if s.finished() {
 		var err error
 		if s.sshAlone, _, err = s.sshProblems(ctx); err != nil {
@@ -46,7 +45,7 @@ func (s *Setup) Check(ctx context.Context) error {
 	}
 	if len(s.sshAlone) > 0 {
 		s.note("Leaving SSH and its ports in the firewall alone")
-	} else if err, _ := s.keepSSHOpen(ctx); err != nil && !errors.As(err, new(errClosed)) {
+	} else if err, _ := s.keepSSHOpen(ctx); err != nil {
 		reasons = append(reasons, "the firewall could not be told to let in every port of SSH: "+err.Error())
 	}
 	for _, check := range []struct {
@@ -57,8 +56,8 @@ func (s *Setup) Check(ctx context.Context) error {
 		always bool
 	}{
 		{s.checkArchitecture, true}, {s.checkSystem, true}, {s.checkMemory, false}, {s.checkPanels, false}, {s.checkPackages, false},
-		{s.checkPorts, false}, {s.checkOtherFirewalls, true}, {s.checkFirewall, false}, {s.checkIPv6, false}, {s.checkNameServers, false}, {s.checkLinks, false},
-		{s.checkSSH, true}, {s.checkWhoIsConnected, true},
+		{s.checkPorts, false}, {s.checkOtherFirewalls, true}, {s.checkIPv6, false}, {s.checkNameServers, false}, {s.checkLinks, false},
+		{s.checkSSH, true},
 	} {
 		found, err := check.look(ctx)
 		if err != nil {
@@ -69,7 +68,7 @@ func (s *Setup) Check(ctx context.Context) error {
 			continue
 		}
 		for _, reason := range found {
-			s.named[reason] = reason // the same key as in nameClosed
+			s.named[reason] = reason
 		}
 	}
 	if len(reasons) == 0 {
@@ -407,24 +406,6 @@ func (s *Setup) sshPorts(ctx context.Context) ([]int, error) {
 	ports = append(ports, conf.Ports()...)
 	slices.Sort(ports)
 	return slices.Compact(ports), nil
-}
-
-// checkWhoIsConnected is checkSSHLimits for Check. A later run mostly changes nothing about
-// who gets in. If it is going to, the step of the firewall looks again, and the others can
-// come.
-func (s *Setup) checkWhoIsConnected(ctx context.Context) ([]string, error) {
-	if s.finished() {
-		return nil, nil
-	}
-	conf, err := sshd.Effective(ctx, s.run)
-	if err != nil {
-		return nil, nil //nolint:nilerr // checkSSH reports it, and the step of the firewall looks again
-	}
-	reason, err := s.checkSSHLimits(ctx, conf)
-	if err != nil || reason == "" {
-		return nil, err
-	}
-	return []string{reason}, nil
 }
 
 // checkSSH makes sure that "sshd -T" tells the truth about the ports, because

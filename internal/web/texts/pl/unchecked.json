@@ -2,7 +2,6 @@
   "in_agent_log": "Powód jest w logu agenta.",
   "late": "Serwer nie odpowiedział na czas.",
   "not_told": "Agent tego nie podał.",
-
   "disks": "dyski",
   "disk_with": "dysk z katalogiem {paths}",
   "how_full": "jak pełne są teraz dyski",
@@ -25,9 +24,6 @@
   "network_of": "do czego w sieci mają dostęp: {names}",
   "network_of_not_said": "Serwer nie podaje tego w trakcie zmiany witryny ani po zmianie, która została przerwana.",
   "firewall": "zapora",
-  "firewall_rest": "co zapora robi z połączeniami, których nie dotyczy żadna reguła",
-  "firewall_strange": "Zapora podaje odpowiedź, której panel nie zna. Sprawdź na serwerze, co wypisuje `ufw status verbose`.",
-
   "updates": "aktualizacje",
   "pending_updates": "oczekujące aktualizacje",
   "versions": "jakie wersje są zainstalowane",
@@ -39,7 +35,6 @@
   "files_not_yet": "Agent dopiero się uruchomił i jeszcze nie sprawdził wszystkich.",
   "notify": "powiadomienia mailem",
   "email": "adres e-mail dla Let's Encrypt",
-
   "settings": "ustawienia serwera",
   "clock": "czy zegar dobrze wskazuje czas",
   "clock_soon": "Serwer dopiero się uruchomił, a ustawienie zegara trwa kilka minut.",
@@ -49,7 +44,6 @@
   "mariadb_memory": "pamięć MariaDB",
   "redis_memory": "czy Redis dostaje pamięć potrzebną do zapisania danych",
   "people": "czy konto jakiejś osoby ma numer przeznaczony dla witryn",
-
   "sites": "witryny",
   "memory_of_sites": "ile pamięci zużywają witryny",
   "memory_of": "ile pamięci zużywa witryna {site}",
@@ -62,7 +56,6 @@
   "programs_of": "programy witryny {site}",
   "program_paused": "czy program {name} witryny {site} jest wstrzymany",
   "program_no_sense": "Tego, co witryna o nim zapisała, nie można odczytać albo nie ma to sensu.",
-
   "php_runs": "czy PHP działa",
   "certificate": "certyfikat",
   "site": "witryna",
@@ -70,7 +63,6 @@
   "disk_of_site": "ile miejsca na dysku zajmuje witryna",
   "cron": "jak przebiegły zadania crona",
   "differences": "czym serwer różni się od panelu",
-
   "ssh": "kto może zalogować się przez SSH",
   "ssh_of_sites": "czy do witryn można zalogować się przez SSH",
   "ssh_no_agent": "Stan SSH nieznany: agent serwera nie odpowiada, więc panel nie wie, czy SSH przyjmuje hasła.",

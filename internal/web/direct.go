@@ -192,7 +192,7 @@ func (s *server) directChangeOf(w http.ResponseWriter, r *http.Request, on bool)
 	}
 	if err != nil {
 		return req, false, s.renderDatabases(w, r, http.StatusServiceUnavailable, req.site, texts.Of("sites_databases.no_answer_nothing_changed", "reason", aboutAgent(err)), databasesTab{DirectForm: form})
-	} else if !state.Installed || !state.Active || state.Incoming != "deny" && state.Incoming != "reject" {
+	} else if !state.Installed || !state.Active || !state.Refuses {
 		return req, false, s.renderDatabases(w, r, http.StatusConflict, req.site, texts.Of("sites_databases.direct_needs_firewall", "firewall", "/firewall"), databasesTab{DirectForm: form})
 	}
 	return req, true, nil

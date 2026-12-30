@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/firewall/firewalltest"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/randomtest"
 	"github.com/robsonek/simple-panel/internal/rpc"
@@ -43,7 +44,7 @@ type outsideMaria struct {
 	dead               bool   // it does not start at all
 	starts, sinceReset int
 	firewall           string // "active", "inactive", or "" if it gives no answer
-	policy             string // what the firewall does with whom no rule is about
+	fw                 *firewalltest.Ufw
 }
 
 type outsideAccount struct {
@@ -74,15 +75,16 @@ func outsideOf(t *testing.T, s *server, rest func(string) (string, error)) *outs
 	old := testDelay
 	testDelay = 0
 	t.Cleanup(func() { testDelay = old })
-	m := &outsideMaria{s: s, rest: rest, accounts: map[string]*outsideAccount{}, objects: map[string][]string{}, firewall: "active", policy: "deny"}
+	m := &outsideMaria{s: s, rest: rest, accounts: map[string]*outsideAccount{}, objects: map[string][]string{}, firewall: "active"}
 	s.mariadb = m.run
 	s.LetIntoDatabases()
-	s.write(ufwProgram, "")
+	m.fw = withFirewall(t, s).fw
+	ufw := s.ufw
 	s.ufw = func(args []string) (sysrun.Result, error) {
 		if m.firewall == "" {
 			return sysrun.Result{}, errors.New("no answer")
 		}
-		return sysrun.Result{Stdout: "Status: " + m.firewall + "\nDefault: " + m.policy + " (incoming)\n"}, nil
+		return ufw(args)
 	}
 	s.write(mariadbProgram, "")
 	s.write("/etc/mysql/mariadb.conf.d/50-server.cnf", "[mariadbd]\nbind-address = 127.0.0.1\n")
@@ -135,6 +137,13 @@ func (m *outsideMaria) listen(bind string) {
 	}
 	delete(m.s.states, mariadbService)
 	m.ports(map[string]string{"127.0.0.1": sshd.Loopback, "*": "00000000"}[bind] + " mariadbd 700")
+}
+
+// turn has the firewall be on or off, or give no answer.
+func (m *outsideMaria) turn(firewall string) {
+	if m.firewall = firewall; firewall != "" {
+		m.fw.On = firewall == "active"
+	}
 }
 
 // ports makes these listen at port 3306: "ADDRESS PROGRAM PID".
@@ -430,33 +439,34 @@ func TestDatabasesOnlyOpenWithTheFirewall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.firewall = "inactive"
+	m.turn("inactive")
 	wantCode(t, "off", s.openTo("shop", false, "203.0.113.9"), rpc.CodeConflict, "the firewall is off")
-	m.firewall = ""
+	m.turn("")
 	wantCode(t, "not known", s.openTo("shop", false, "203.0.113.9"), rpc.CodeFailed, "it cannot be told whether the firewall is on")
-	m.firewall = "active"
+	m.turn("active")
 	if err := s.openTo("shop", false, "203.0.113.9"); err != nil {
 		t.Fatal(err)
 	}
 	for _, step := range []struct{ firewall, can, trouble string }{
 		{"inactive", "", api.RemoteNoFirewall}, {"", "", api.RemoteUnknown}, {"active", "shop: changes", ""}, {"", "", api.RemoteUnknown}, {"active", "shop: changes", ""},
 	} {
-		m.firewall = step.firewall
+		m.turn(step.firewall)
 		if err := s.settleRemote(t.Context()); (err != nil) != (step.firewall == "") || m.comesIn("shop", password, true) != step.can || s.trouble("shop") != step.trouble {
 			t.Errorf("the firewall is %q: %v, he %q, trouble %q", step.firewall, err, m.comesIn("shop", password, true), s.trouble("shop"))
 		}
 	}
-	for _, policy := range []string{"allow", "", "deny"} { // one that lets everybody in is as good as none
-		m.policy = policy
-		if err := s.settleRemote(t.Context()); err != nil || (m.comesIn("shop", password, true) != "") != (policy == "deny") {
+	for _, policy := range []string{"ACCEPT", "", "DROP"} { // one that lets everybody in is as good as none
+		m.fw.Policy = policy
+		m.fw.Write(t, s.root)
+		if err := s.settleRemote(t.Context()); err != nil || (m.comesIn("shop", password, true) != "") != (policy == "DROP") {
 			t.Errorf("the firewall does %q by itself: %v, he %q", policy, err, m.comesIn("shop", password, true))
 		}
 	}
-	m.firewall = ""
+	m.turn("")
 	if fresh, err := s.remotePassword("shop"); err != nil || m.comesIn("shop", fresh, true) != "" || m.comesIn("shop", password, true) != "" {
 		t.Errorf("a new password while the firewall is not known: %v", err)
 	}
-	m.firewall = "inactive"
+	m.turn("inactive")
 	if fresh, err := s.remotePassword("shop"); err != nil || m.comesIn("shop", fresh, true) != "" {
 		t.Errorf("a new password opens it: %v", err)
 	}
@@ -765,7 +775,7 @@ func TestRandomRemoteAccess(t *testing.T) {
 				case "restore":
 					return s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), Databases: true}, quiet)
 				case "firewall":
-					m.firewall = map[string]string{"active": "inactive", "inactive": "active"}[m.firewall]
+					m.turn(map[string]string{"active": "inactive", "inactive": "active"}[m.firewall])
 				case "port":
 					m.taken = !m.taken && m.bound != "*"
 				case "restart":

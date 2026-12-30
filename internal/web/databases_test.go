@@ -1,7 +1,6 @@
 package web
 
 import (
-	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -30,7 +29,7 @@ type dbPanel struct {
 	connections, next int // see api.DBList
 	// The same about direct access.
 	restart, firewallOff bool
-	incoming             string // see api.FirewallStatus, "deny" if it is empty
+	lets                 bool // the firewall lets in whatever no rule is about
 	others               []string
 	outside              func() // what happens before the agent answers about that
 	*panel
@@ -62,7 +61,7 @@ func newDBPanel(t *testing.T) *dbPanel {
 			p.outside()
 		}
 		outside := api.DBOutside{Restart: p.restart, Others: p.others}
-		firewall := api.FirewallStatus{Installed: true, Active: !p.firewallOff, Incoming: cmp.Or(p.incoming, "deny")}
+		firewall := api.FirewallStatus{Installed: true, Active: !p.firewallOff, Refuses: !p.lets}
 		if op == api.OpDBRemotePassword || op == api.OpDBCreate || op == api.OpDBResetPassword || op == api.OpDBDrop {
 			p.requests = append(p.requests, op+" "+string(req))
 		}

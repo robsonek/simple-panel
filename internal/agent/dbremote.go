@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/firewall"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sshd"
@@ -234,11 +235,10 @@ func (a *Agent) mayBeOpen(ctx context.Context, db database) bool {
 
 // firewallOn reports whether the firewall keeps out whom no rule lets in. With an error it is not known, which counts as no.
 func (a *Agent) firewallOn(ctx context.Context) (bool, error) {
-	if ok, err := a.exists(ufwProgram); err != nil || !ok {
+	if ok, err := a.exists(firewall.Program); err != nil || !ok {
 		return false, err
 	}
-	on, incoming, err := a.firewallMode(ctx)
-	return on && (incoming == "deny" || incoming == "reject"), err
+	return a.firewall(func(string) {}).KeepsOut(ctx)
 }
 
 // setRemote implements api.OpDBRemote.

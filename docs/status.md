@@ -10,7 +10,7 @@ Run this on the server:
 sudo simple-panel status
 ```
 
-It begins with everything that the **Dashboard** warns about, mostly in the same words, and with what it could not find out. What nobody has to be woken up for is only on the dashboard: that something about the backups is not as usual although none has failed, such as a check that is overdue, that a change of the firewall did not succeed, and that a rule of the firewall closes a port that the server itself needs. Below that are the server, and one line for each site.
+It begins with everything that the **Dashboard** warns about, mostly in the same words, and with what it could not find out. What nobody has to be woken up for is only on the dashboard: that something about the backups is not as usual although none has failed, such as a check that is overdue, that a change of the firewall did not succeed, and that the firewall lacks the rule for a port that the server itself needs. Below that are the server, and one line for each site.
 
 For more about one site, put its domain behind it. That also names cron jobs and backups of this site that have failed, and how the server is not as the panel has left it:
 
@@ -107,8 +107,6 @@ The key gets the JSON at each login, and nothing else, whatever the other side a
 ```sh
 ssh watch@ADDRESS
 ```
-
-If your firewall lets only some addresses reach SSH, let that of the monitoring system in as well, for example with `sudo ufw allow from 192.0.2.9 to any port 22 proto tcp`. The page **Firewall** leaves the port of SSH to the setup.
 
 To take it back, run `sudo rm -r /var/lib/watch /etc/sudoers.d/simple-panel-watch && sudo userdel watch`. If `userdel` says that a process still uses the account, its last login has ended only seconds ago: run `sudo userdel watch` a moment later. It can do nothing any more by then.
 

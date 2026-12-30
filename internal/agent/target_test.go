@@ -425,8 +425,11 @@ func TestPortsOfTheServerAreReserved(t *testing.T) {
 	s := newFirewall(t)
 	s.write(portRange, "32768\t60999\n")
 	s.write(reservedPorts, "\n")
-	s.sshPorts = "listenaddress 0.0.0.0:22\nlistenaddress 0.0.0.0:50022\n"
-	s.rules = append(s.rules, "allow 51820/udp comment 'simple-panel rule: VPN'", "allow 45000/tcp comment 'mine'")
+	s.sshd = "listenaddress 0.0.0.0:22\nlistenaddress 0.0.0.0:50022\n"
+	s.somebody("allow 45000/tcp comment 'mine'")
+	if _, err := s.apply([]string{"ufw allow 45000/tcp"}, rule(t, "51820", "udp", "", "VPN")); err != nil {
+		t.Fatal(err)
+	}
 	for range 2 {
 		if err := s.reserveOwn(t.Context()); err != nil {
 			t.Fatal(err)
