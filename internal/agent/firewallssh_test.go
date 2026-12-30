@@ -62,16 +62,34 @@ func (s *firewallServer) changesOfUfw() (calls []string) {
 // letsIn asks the kernel, and nothing that the files of ufw say, whether somebody gets in.
 func (s *firewallServer) letsIn(address, port string) bool {
 	s.t.Helper()
+	return s.connects(s.iptables, address, "eth9", port)
+}
+
+// connects reports whether somebody gets in over an interface with these rules in the kernel.
+func (s *firewallServer) connects(kernel func(ipv6 bool) string, address, on, port string) bool {
+	s.t.Helper()
 	from := netip.MustParseAddr(address)
 	number, err := strconv.Atoi(port)
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	if !s.active {
-		return true
-	}
-	return !(from.Is6() && s.noIPv6) && firewalltest.LetsIn(s.iptables(from.Is6()), from, number, "tcp") || s.incoming == "allow"
+	return !s.active || !(from.Is6() && s.noIPv6) && firewalltest.Connects(kernel(from.Is6()), s.incoming, from, on, number, "tcp")
 }
+
+// everywhere tells who gets in at a port, from which address over which interface.
+func (s *firewallServer) everywhere(kernel func(ipv6 bool) string, port string) map[string]bool {
+	s.t.Helper()
+	in := map[string]bool{}
+	for _, address := range samples {
+		for _, on := range []string{"eth0", "wg0", "eth9"} {
+			in[address+" over "+on] = s.connects(kernel, address, on, port)
+		}
+	}
+	return in
+}
+
+// loaded is the kernel once it has all that the files have, and nothing else.
+func (s *firewallServer) loaded(ipv6 bool) string { return s.stored().Kernel(ipv6, nil) }
 
 // The kernel never takes the rule for one address of the list. However often somebody tries, or the agent by itself, nobody who gets in
 // now is shut out by that: the rule for everybody only goes once the kernel has all of the others.
@@ -981,7 +999,7 @@ func TestRandomChangesOfSSHDoWhatThePlanSays(t *testing.T) {
 		// Whoever is in the list and got in gets in, whatever has happened, and that is so for the kernel.
 		for _, port := range ports {
 			for address, in := range s.kernelSays(port) {
-				if before[port][address] && !in && isListed(address, networks) && plan.Closing == "" && (len(networks) > 0 || err != nil) {
+				if before[port][address] && !in && isListed(address, networks) && plan.Closing == "" && !plan.Policy && (len(networks) > 0 || err != nil) {
 					t.Errorf("%s got in at port %s and is shut out: %v", address, port, err)
 				}
 				if refusing && in != before[port][address] {
@@ -999,7 +1017,7 @@ func TestRandomChangesOfSSHDoWhatThePlanSays(t *testing.T) {
 			return
 		}
 		want, cut := plan.After, s.cutAt > 0 && s.changes >= s.cutAt
-		if refused := plan.Wide != "" || plan.Closing != ""; refused || cut {
+		if refused := plan.Wide != "" || plan.Closing != "" || plan.Policy; refused || cut {
 			want = plan.Before
 			if err == nil {
 				t.Errorf("no error, refused: %v", refused)

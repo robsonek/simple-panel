@@ -66,6 +66,9 @@ func (c sshChange) refused(req api.FirewallSSH) error {
 	if c.plan.Wide != "" {
 		return rpc.Conflict("Another rule of the firewall lets everybody reach SSH and is about more than that, so the panel leaves it alone: " + c.plan.Wide + ". Nothing was changed")
 	}
+	if c.plan.Policy {
+		return rpc.Conflict("The firewall does not refuse every connection that no rule is about, so a list of addresses would keep nobody out of SSH. To change that, run on the server: sudo simple-panel setup. Nothing was changed")
+	}
 	for _, rule := range c.plan.Others {
 		if !slices.Contains(req.Others, rule) {
 			return rpc.Conflict("Somebody has added a rule about SSH, which would go, and nobody has confirmed that: " + rule + ". Nothing was changed")
@@ -148,6 +151,9 @@ func (a *Agent) firewallSSH(ctx context.Context, req api.FirewallSSH, p rpc.Prog
 		}
 		if left := len(now.plan.Adds) + len(now.plan.Goes); left > 0 {
 			return rpc.Failed("the firewall does not have the rules that it was given", fmt.Errorf("%d are left to do", left))
+		}
+		if now.plan.Wide+now.plan.Closing != "" || now.plan.Policy { // somebody has changed it meanwhile
+			return rpc.Failed("somebody has changed the firewall meanwhile, so it is not certain that only these addresses reach SSH", nil)
 		}
 		return nil
 	}

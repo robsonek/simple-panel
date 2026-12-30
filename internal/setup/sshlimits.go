@@ -21,6 +21,10 @@ import (
 // sshLimits describes the ports of SSH that the firewall only opens for some people, or
 // returns "".
 func (s *Setup) sshLimits(ctx context.Context) (string, error) {
+	state, on, err := s.ufwState(ctx)
+	if err != nil || !on || !refusesRest(state) { // otherwise a rule for some keeps nobody else out
+		return "", err
+	}
 	ports, err := s.sshPorts(ctx)
 	if err != nil {
 		return "", err

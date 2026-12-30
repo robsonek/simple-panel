@@ -2,6 +2,7 @@ package firewall
 
 import (
 	"net/netip"
+	"slices"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -74,6 +75,31 @@ func TestKernelLacksARuleOfAnotherForm(t *testing.T) {
 	} {
 		if got := (Kernel{map[string]string{"IPv4": line}}).Differs(files, []api.FirewallRule{r, r}); len(got) != want || want > 0 && got[0] != "22/tcp for 192.0.2.7" {
 			t.Errorf("%q: %q", line, got)
+		}
+	}
+}
+
+// What ufw has in its files for a rule, and what "iptables -S" prints of it, as seen on a server.
+func TestTheKernelIsComparedWithTheFiles(t *testing.T) {
+	for tuple, printed := range map[string]string{
+		"allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 in":                         "-A ufw-user-input -p tcp -m tcp --dport 22 -j ACCEPT",
+		"allow_log any 22 0.0.0.0/0 any 192.0.2.7 in comment=6d":          "-A ufw-user-input -s 192.0.2.7/32 -p tcp -m tcp --dport 22 -j ACCEPT\n-A ufw-user-input -s 192.0.2.7/32 -p udp -m udp --dport 22 -j ACCEPT",
+		"allow any any 0.0.0.0/0 any 192.0.2.7/24 in":                     "-A ufw-user-input -s 192.0.2.0/24 -j ACCEPT",
+		"limit tcp 20:25 0.0.0.0/0 any 0.0.0.0/0 in":                      "-A ufw-user-input -p tcp -m multiport --dports 20:25 -m conntrack --ctstate NEW -m recent --set --name DEFAULT --mask 255.255.255.255 --rsource\n-A ufw-user-input -p tcp -m multiport --dports 20:25 -m conntrack --ctstate NEW -m recent --update --seconds 30 --hitcount 6 --name DEFAULT --mask 255.255.255.255 --rsource -j ufw-user-limit\n-A ufw-user-input -p tcp -m multiport --dports 20:25 -j ufw-user-limit-accept",
+		"deny any any 0.0.0.0/0 any 0.0.0.0/0 in_wg0":                     "-A ufw-user-input -i wg0 -j DROP",
+		"reject tcp 22 0.0.0.0/0 any 0.0.0.0/0 in":                        "-A ufw-user-input -p tcp -m tcp --dport 22 -j REJECT --reject-with tcp-reset",
+		"allow tcp 22 0.0.0.0/0 any 192.0.2.7 OpenSSH - in":               "-A ufw-user-input -s 192.0.2.7/32 -p tcp -m tcp --dport 22 -m comment --comment \"\\'dapp_OpenSSH\\'\" -j ACCEPT",
+		"allow tcp 80,443 0.0.0.0/0 any 0.0.0.0/0 Nginx%20Full - in_eth0": "-A ufw-user-input -i eth0 -p tcp -m multiport --dports 80,443 -m comment --comment \"\\'dapp_Nginx%20Full\\'\" -j ACCEPT",
+	} {
+		wanted, odd := linesOf(tuple)
+		there := kernelLines("-N ufw-user-input\n" + printed + "\n")
+		if odd || len(wanted) == 0 || !slices.Equal(wanted, there) {
+			t.Errorf("%s: %+v, odd %v, want %+v", tuple, wanted, odd, there)
+		}
+	}
+	for _, tuple := range []string{"allow tcp 22 198.51.100.1 any 0.0.0.0/0 in", "allow udp any 0.0.0.0/0 53 0.0.0.0/0 in", "allow esp any 0.0.0.0/0 any 0.0.0.0/0 in", "x"} {
+		if _, odd := linesOf(tuple); !odd {
+			t.Errorf("%s: nobody has seen this one", tuple)
 		}
 	}
 }

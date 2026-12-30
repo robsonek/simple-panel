@@ -43,33 +43,64 @@ func IsDeletion(args []string) bool {
 type DifferError struct{ Rules []string }
 
 func (e *DifferError) Error() string {
-	return "the kernel does not have what the files of the firewall say about port " + strings.Join(e.Rules, ", port ")
+	var about []string
+	for _, name := range e.Rules {
+		if !strings.HasPrefix(name, "ufw ") {
+			name = "port " + name
+		}
+		about = append(about, name)
+	}
+	return "the kernel does not have what the files of the firewall say about " + strings.Join(about, ", ")
 }
 
-// Differ returns those of the rules about which the kernel and the files do not agree. If the firewall is off, the kernel has none, and
-// everybody gets in.
+// Differ says where the kernel and the files do not agree about the ports of these rules: about the rules themselves, whether they are to be
+// there or not, and about each other rule in the files by which somebody gets in there or is kept out, also one that names no port. If the
+// firewall is off, the kernel has none, and everybody gets in.
 func (s Server) Differ(ctx context.Context, rules []api.FirewallRule) ([]string, error) {
-	if len(rules) == 0 {
-		return nil, nil
+	differ, _, err := s.differ(ctx, rules, nil, nil)
+	return differ, err
+}
+
+// differ is Differ for these rules, and besides for all others at some ports but for those that are about to go. odd are rules of which
+// nobody can tell, see Kernel.LacksAt.
+func (s Server) differ(ctx context.Context, rules, ports []api.FirewallRule, going []Rule) (differ, odd []string, err error) {
+	if len(rules)+len(ports) == 0 {
+		return nil, nil, nil
 	}
 	if on, err := s.On(ctx); err != nil || !on {
-		return nil, err
+		return nil, nil, err
 	}
 	present, err := s.Rules(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	kernel, err := ReadKernel(ctx, s.Run, present.IPv6)
 	if err != nil {
-		return nil, fmt.Errorf("cannot read the rules of the firewall in the kernel: %w", err)
+		return nil, nil, fmt.Errorf("cannot read the rules of the firewall in the kernel: %w", err)
 	}
-	return kernel.Differs(present, rules), nil
+	differ = kernel.Differs(present, rules)
+	lacks, odd := kernel.LacksAt(present, slices.Concat(rules, ports), slices.DeleteFunc(slices.Clone(present.All), func(r Rule) bool {
+		return !slices.ContainsFunc(going, r.isThe) && (r.Rule == nil || !slices.ContainsFunc(rules, r.Is)) // kernel.Differs has told of these
+	}))
+	return append(differ, lacks...), odd, nil
 }
 
-// Settle makes sure that the kernel has what the files say about these rules. Only if it does not, all rules are loaded again: for a
-// moment, that refuses every new connection. If that does not help, it is a DifferError.
+// mayBeAbout reports whether there can be connections to the ports of some rules that this one is about as well, whoever they come from.
+func (r Rule) mayBeAbout(rules []api.FirewallRule) bool {
+	return slices.ContainsFunc(rules, func(port api.FirewallRule) bool {
+		port.From = nil
+		return r.Overlaps(port)
+	})
+}
+
+// Settle makes sure that the kernel has what the files say, see Differ. Only if it does not, all rules are loaded again: for a moment, that
+// refuses every new connection. If that does not help, it is a DifferError.
 func (s Server) Settle(ctx context.Context, rules []api.FirewallRule) error {
-	differ, err := s.Differ(ctx, rules)
+	return s.settle(ctx, rules, nil, nil)
+}
+
+func (s Server) settle(ctx context.Context, rules, ports []api.FirewallRule, going []Rule) error {
+	differ, _, err := s.differ(ctx, rules, ports, going)
 	if err != nil || len(differ) == 0 {
 		return err
 	}
@@ -77,7 +108,7 @@ func (s Server) Settle(ctx context.Context, rules []api.FirewallRule) error {
 	if err := s.Reload(ctx); err != nil {
 		return err
 	}
-	if differ, err = s.Differ(ctx, rules); err != nil || len(differ) == 0 {
+	if differ, _, err = s.differ(ctx, rules, ports, going); err != nil || len(differ) == 0 {
 		return err
 	}
 	return &DifferError{differ}
@@ -89,6 +120,9 @@ var ErrNotThere = errors.New("a rule that is to let somebody in is not there")
 // Remove deletes rules, and nothing else does. Before the first one it asks the kernel, in every case, whether everybody gets in who is
 // to get in afterwards at the ports of these rules: by the rules that stay there, whoever has made them, and by those in wanted, which
 // have to be in the files as well. Afterwards it asks whether the kernel has let go of what was deleted.
+//
+// If nobody can tell of a rule of the owner whether the kernel has it, all are loaded once. That is as certain as it gets: ufw loads all
+// rules of its files or none, and he can have such a rule for good.
 func (s Server) Remove(ctx context.Context, going []Rule, wanted []api.FirewallRule) error {
 	if len(going) == 0 {
 		return nil
@@ -111,7 +145,15 @@ func (s Server) Remove(ctx context.Context, going []Rule, wanted []api.FirewallR
 		}
 	}
 	stay := slices.Concat(wanted, rulesAt(ports, lets))
-	if err := s.Settle(ctx, stay); err != nil {
+	if _, odd, err := s.differ(ctx, stay, ports, going); err != nil {
+		return err
+	} else if len(odd) > 0 {
+		s.Say("Loading all rules of the firewall again, because it is not certain that the kernel has this one: " + strings.Join(odd, ", "))
+		if err := s.Reload(ctx); err != nil {
+			return err
+		}
+	}
+	if err := s.settle(ctx, stay, ports, going); err != nil {
 		return err
 	}
 	for _, r := range going {

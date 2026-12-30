@@ -22,6 +22,8 @@ type Stored struct {
 	byText, byComment [2]map[string]int
 
 	ports map[string][]string
+
+	tuples [2][]string // the rules as the files have them, by their places
 }
 
 // ReadStored reads the files of ufw below root, which is / except in tests.
@@ -61,6 +63,7 @@ func ReadStored(root string) (Stored, error) {
 			}
 			f := strings.Fields(tuple)
 			s.ports[text] = append(s.ports[text], f[2]+"/"+f[1])
+			s.tuples[i] = append(s.tuples[i], tuple)
 			for places, key := range map[*map[string]int]string{&s.byText[i]: text, &s.byComment[i]: withComment(text, commentOf(tuple))} {
 				if _, known := (*places)[key]; !known {
 					(*places)[key] = count

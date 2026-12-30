@@ -327,6 +327,52 @@ func TestAnotherPortOfSSHHasTheSameList(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 
+	// SSH has two ports, and he has one rule for both of them together. The setup has made the other one.
+	for _, managed := range []string{listed6, strings.Replace(listed6, "port 22 ", "port 2222 ", 1)} {
+		h = limited(t, "ufw allow from 192.0.2.0/24 to any port 22,2222 proto tcp\n", managed)
+		h.write(move, "Port 22\nPort 2222\n")
+		h.systemctl([]string{"reload", sshService})
+		h.mustSetup(answers())
+		h.write(move, "Port 3333\n")
+		h.systemctl([]string{"reload", sshService})
+		h.mustSetup(answers())
+		if !h.letsIn("192.0.2.7", 3333) || !h.letsIn("2001:db8::9", 3333) || h.letsIn("203.0.113.9", 3333) {
+			t.Errorf("%q", h.rules)
+		}
+	}
+
+	// SSH comes to a port that the panel has opened to somebody else before, and the agent has handed that rule over. That is not the list.
+	h = limited(t, officeRule, "ufw allow from 2001:db8::/64 to any port 22 proto tcp\n")
+	h.mustSetup(answers())
+	h.rules = append(h.rules, "ufw allow from 198.51.100.9 to any port 2200 proto tcp comment 'simple-panel: SSH'\n")
+	h.write(move, "Port 2200\n")
+	h.systemctl([]string{"reload", sshService})
+	h.mustSetup(answers())
+	if !h.letsIn("192.0.2.7", 2200) || !h.letsIn("2001:db8::9", 2200) || !h.letsIn("198.51.100.9", 2200) || h.letsIn("203.0.113.9", 2200) {
+		t.Errorf("%q", h.rules)
+	}
+
+	// Somebody chooses another list in the panel while SSH is at a port that the setup has not seen, and SSH comes back. A rule of the owner
+	// that is still at the port from before is not that list.
+	h = limited(t, listed4, "ufw allow from 198.51.100.9 to any port 22 proto tcp\n")
+	h.mustSetup(answers())
+	h.without(listed4)
+	h.rules = append(h.rules, strings.Replace(listed6, "port 22 ", "port 2222 ", 1))
+	h.write(move, "Port 22\nPort 2222\n")
+	h.systemctl([]string{"reload", sshService})
+	h.mustSetup(answers())
+	h.write(move, "Port 22\n")
+	h.systemctl([]string{"reload", sshService})
+	h.mustSetup(answers())
+	if !h.letsIn("2001:db8::9", 22) || h.letsIn("192.0.2.7", 22) || h.letsIn("203.0.113.9", 22) {
+		t.Errorf("%q", h.rules)
+	}
+	// Without a firewall that refuses the rest, nobody says that only some reach SSH.
+	h.allows = true
+	if limits, err := h.sshLimits(t.Context()); err != nil || limits != "" {
+		t.Errorf("%q, %v", limits, err)
+	}
+
 	// A rule for a VPN is no reason to leave the list out, and neither is one of the owner for the new port.
 	for mine, want := range map[string]int{"ufw allow in on wg0\n": 2, "ufw allow from 203.0.113.7 to any port 2222 proto tcp\n": 2} {
 		h = limited(t, listed4, listed6, mine)

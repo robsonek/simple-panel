@@ -11,10 +11,12 @@ import (
 	"net/netip"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/firewall/firewalltest"
 	"github.com/robsonek/simple-panel/internal/randomtest"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -293,6 +295,97 @@ func TestAFailedChangeDoesNotSayThatTheFirewallIsOff(t *testing.T) {
 	}
 }
 
+// A list keeps nobody out if the firewall lets in whatever no rule is about, or if nobody knows what it does. Everybody can be chosen.
+func TestAListNeedsAFirewallThatRefusesTheRest(t *testing.T) {
+	for incoming, refused := range map[string]bool{"deny": false, "reject": false, "allow": true, "": true, "something": true} {
+		s := newFirewall(t)
+		s.incoming = incoming
+		before := slices.Clone(s.rules)
+		s.reset()
+		_, err := s.changeSSH(s.sshFor(home))
+		if (err != nil) != refused || refused && (!strings.Contains(err.Error(), "does not refuse every connection that no rule is about") || !strings.Contains(err.Error(), "sudo simple-panel setup") || !slices.Equal(s.rules, before) || len(s.changesOfUfw()) > 0) {
+			t.Errorf("%q: %v, %q", incoming, err, s.rules)
+		}
+		if _, err := s.changeSSH(s.sshFor()); err != nil {
+			t.Errorf("%q, everybody: %v", incoming, err)
+		}
+	}
+	// While it is off, the list is only prepared.
+	s := newFirewall(t)
+	s.active, s.incoming = false, "allow"
+	if _, err := s.changeSSH(s.sshFor(home)); err != nil {
+		t.Error(err)
+	}
+	// Somebody closes the port to all by a rule behind the list. Then the list is all there is, whatever happens without one.
+	s = newFirewall(t)
+	s.incoming = "allow"
+	s.rules = []string{"allow from 192.0.2.7 to any port 22 proto tcp", "deny 22"}
+	if _, err := s.changeSSH(s.sshFor(home)); err != nil || s.letsIn("203.0.113.9", "22") || !s.letsIn("192.0.2.7", "22") {
+		t.Errorf("%v, %q", err, s.rules)
+	}
+}
+
+// Somebody opens the firewall for the rest while the list is made. Then the job is not green.
+func TestAPolicyThatChangesMeanwhileIsNoticed(t *testing.T) {
+	s := newFirewall(t)
+	ufw := s.server.ufw
+	s.server.ufw = func(args []string) (sysrun.Result, error) {
+		if args[0] == "allow" {
+			s.incoming = "allow"
+		}
+		return ufw(args)
+	}
+	if _, err := s.changeSSH(s.sshFor(home)); err == nil || !strings.Contains(err.Error(), "somebody has changed the firewall meanwhile") {
+		t.Errorf("%v, %q", err, s.rules)
+	}
+}
+
+// He gets in by a rule that names no port, and the kernel does not have that one. Before the working rule goes, all are loaded again, or
+// nothing goes.
+func TestTheKernelIsAskedAboutEveryRuleThatStays(t *testing.T) {
+	const wide = "allow 22/tcp comment 'simple-panel: SSH'"
+	for his, who := range map[string][2]string{ // address and interface
+		"allow from 192.0.2.7":                                    {"192.0.2.7", "eth9"},
+		"limit from 192.0.2.0/24":                                 {"192.0.2.7", "eth9"},
+		"allow from 2001:db9::/32":                                {"2001:db9::1", "eth9"},
+		"allow in on wg0":                                         {"203.0.113.9", "wg0"},
+		"allow in on wg0 to any port 22":                          {"203.0.113.9", "wg0"},
+		"allow in on wg0 from 192.0.2.7 to any port 22 proto tcp": {"192.0.2.7", "wg0"},
+		"allow from 192.0.2.7 to any port 20:25 proto tcp":        {"192.0.2.7", "eth9"},
+	} {
+		for _, broken := range []bool{false, true} {
+			s := newFirewall(t)
+			s.rules = append([]string{his}, s.rules...)
+			s.unloaded, s.broken = map[string]bool{"ufw " + his: true}, broken
+			_, err := s.changeSSH(s.sshFor("198.51.100.0/24"))
+			if (err != nil) != broken || broken && !slices.Contains(s.rules, wide) {
+				t.Errorf("%q, broken %v: %v, %q", his, broken, err, s.rules)
+			}
+			if !s.connects(s.iptables, who[0], who[1], "22") {
+				t.Errorf("%q, broken %v: %s over %s is shut out: %q", his, broken, who[0], who[1], s.rules)
+			}
+			if !broken && s.letsIn("203.0.113.9", "22") {
+				t.Errorf("%q: a stranger gets in", his)
+			}
+		}
+		// The kernel has it. Then nothing is loaded again for it.
+		s := newFirewall(t)
+		s.rules = append([]string{his}, s.rules...)
+		s.reset()
+		if _, err := s.changeSSH(s.sshFor("198.51.100.0/24")); err != nil || slices.Contains(s.changesOfUfw(), "reload") {
+			t.Errorf("%q: %v, ran %q", his, err, s.changesOfUfw())
+		}
+	}
+	// Nobody has seen how the kernel prints this one, so all are loaded once, and he is not refused for ever.
+	s := newFirewall(t)
+	const odd = "allow from 192.0.2.7 port 1024 to 198.51.100.1 port 22 proto tcp"
+	s.rules, s.unloaded, s.broken = append([]string{odd}, s.rules...), map[string]bool{"ufw " + odd: true}, true
+	s.reset()
+	if _, err := s.changeSSH(s.sshFor("198.51.100.0/24")); err != nil || strings.Count(strings.Join(s.changesOfUfw(), "\n"), "reload") != 1 || slices.Contains(s.rules, wide) {
+		t.Errorf("%v, ran %q", err, s.changesOfUfw())
+	}
+}
+
 // ufw has one rule for the same connections, so a new one would take the place of one that somebody else has made, whatever that does.
 func TestNoRuleOfSomebodyElseIsReplaced(t *testing.T) {
 	try := func(port, his, half, beside string) {
@@ -355,7 +448,10 @@ func TestRandomJobsOfTheFirewallSayWhatIsSo(t *testing.T) {
 		var his []string
 		for range random.IntN(4) {
 			r := one("deny from 192.0.2.200 to any port 22 proto tcp", "deny from 198.51.100.1 to any port 3000 proto tcp", "deny from 192.0.2.7 to any port 3000 proto tcp", "allow 2999:3001/tcp",
-				"allow from 10.0.0.0/8 to any port 22", "allow from 10.0.0.0/8 to any port 3000 proto tcp comment 'mine'", "limit from 203.0.113.0/24 to any port 3000 proto tcp", "reject 4000/tcp")
+				"allow from 10.0.0.0/8 to any port 22", "allow from 10.0.0.0/8 to any port 3000 proto tcp comment 'mine'", "limit from 203.0.113.0/24 to any port 3000 proto tcp", "reject 4000/tcp",
+				// Every other reason for which somebody gets in or does not.
+				"allow from 192.0.2.200", "limit from 2001:db9::/32", "deny from 203.0.113.0/24", "allow in on wg0", "allow in on eth0 to any port 22", "reject in on eth0 to any port 3000", "allow OpenSSH", "allow from 192.0.2.9 to any app OpenSSH",
+				"allow from 192.0.2.9 to any port 22,2222 proto tcp", "allow 21:22/tcp", "limit 3000")
 			if !slices.Contains(his, r) {
 				his = append(his, r)
 			}
@@ -363,6 +459,12 @@ func TestRandomJobsOfTheFirewallSayWhatIsSo(t *testing.T) {
 		if s.rules = append(s.rules, his...); random.IntN(2) == 0 {
 			s.rules = slices.Concat(his, s.rules[:len(s.rules)-len(his)])
 		}
+		for _, r := range his { // somebody has deleted one half
+			if !strings.Contains(r, " from ") && random.IntN(5) == 0 {
+				s.halves = map[string]string{"ufw " + r: one("4", "6")}
+			}
+		}
+		s.incoming = one("deny", "deny", "deny", "reject", "allow")
 		some := func() (networks []string) {
 			for _, network := range []string{home, phone, "198.51.100.0/24"} {
 				if random.IntN(2) == 0 {
@@ -410,12 +512,8 @@ func TestRandomJobsOfTheFirewallSayWhatIsSo(t *testing.T) {
 				if !s.active {
 					return
 				}
-				state := s.present()
 				for _, port := range []string{"22", "3000", "4000"} {
-					kernel := s.kernelSays(port)
-					if slices.ContainsFunc(samples, func(address string) bool {
-						return reachesByFiles(state, address, rule(t, port, "tcp", "", "")) != kernel[address]
-					}) {
+					if !maps.Equal(s.everywhere(s.iptables, port), s.everywhere(s.loaded, port)) {
 						ports = append(ports, port)
 					}
 				}
@@ -446,13 +544,14 @@ func TestRandomJobsOfTheFirewallSayWhatIsSo(t *testing.T) {
 					lost["22"], lost["3000"] = true, true
 				}
 			case 3:
-				if r := one(s.rules...); s.active && strings.Contains(r, "'simple-panel") {
+				if r := one(s.rules...); s.active { // whoever has made it
 					text, _, _ := strings.Cut("ufw "+r, " comment ")
 					s.unloaded = map[string]bool{text: true}
 					lost["22"], lost["3000"], lost["4000"] = true, true, true
 				}
 			}
 			networks, port := some(), one("22", "3000")
+			got := map[string]map[string]bool{"22": s.everywhere(s.iptables, "22"), "3000": s.everywhere(s.iptables, "3000")}
 			before := inBefore(port) // who gets in, by the files as well
 			undisturbed(func() {
 				already := strings.Contains(strings.Join(s.rules, "\n"), cmp.Or(s.refuses, "none")) // the kernel can lose it at each reload
@@ -520,6 +619,24 @@ func TestRandomJobsOfTheFirewallSayWhatIsSo(t *testing.T) {
 					}
 				}
 			}
+			// Whoever got in, and still does by the files, was never shut out for a rule that the kernel lacks. That is so however it ended.
+			for at, before := range got {
+				if !s.active || s.refuses != "" && strings.Contains(strings.Join(s.rules, "\n"), s.refuses) {
+					continue
+				}
+				now, files := s.everywhere(s.iptables, at), s.everywhere(s.loaded, at)
+				for who, in := range before {
+					address, _, _ := strings.Cut(who, " ")
+					going := err != nil && at == port && !isListed(address, networks) // his rule was to go, and its deletion has failed
+					if in && files[who] && !now[who] && alive && !going {
+						t.Fatalf("%q: %s got in at port %s and does by the files, and the kernel lacks %v: %q", walk, who, at, s.unloaded, s.rules)
+					}
+				}
+			}
+			// A list that is done keeps out whoever has no other rule. No policy lets him in.
+			if alive && err == nil && port == "22" && len(networks) > 0 && s.active && s.incoming == "allow" {
+				t.Fatalf("%q: green, and the firewall lets in whatever no rule is about: %q", walk, s.rules)
+			}
 			if port != "" && s.active {
 				kernel := inBefore(port)
 				asBefore := alive && err != nil && strings.Contains(err.Error(), "the same ones can reach SSH as before")
@@ -556,16 +673,15 @@ func TestRandomJobsOfTheFirewallSayWhatIsSo(t *testing.T) {
 
 // reachable reports whether no rule of the owner closes a port to an address.
 func (s *firewallServer) reachable(address, port string, his []string) bool {
+	var closing []string
 	for _, r := range his {
-		words := strings.Fields(r)
-		if words[0] != "deny" && words[0] != "reject" || len(words) < 7 || words[6] != port {
-			continue
-		}
-		if text := words[2]; text == address || strings.Contains(text, "/") && netip.MustParsePrefix(text).Contains(netip.MustParseAddr(address)) {
-			return false
+		if strings.HasPrefix(r, "deny") || strings.HasPrefix(r, "reject") {
+			closing = append(closing, "ufw "+r)
 		}
 	}
-	return true
+	from := netip.MustParseAddr(address)
+	number, _ := strconv.Atoi(port)
+	return firewalltest.Connects((&firewalltest.Ufw{Rules: closing}).Kernel(from.Is6(), nil), "allow", from, "eth9", number, "tcp")
 }
 
 // Nobody takes an answer of ufw that says neither on nor off for a firewall that is off: then the kernel would not be asked, and a job

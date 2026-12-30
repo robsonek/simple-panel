@@ -25,8 +25,10 @@ type SSHPlan struct {
 	Opens bool // somebody may get in more freely than now, or would once a rule about more than SSH is gone
 
 	// Wide is a rule that is not only about SSH, and lets in everybody whatever this does. Closing is one because of
-	// which some do not get in whom this is to let in, see KeptOut. With either, nothing can be done.
+	// which some do not get in whom this is to let in, see KeptOut. Policy says that the firewall lets others in without any rule, or that
+	// nobody knows whether it does. With each of these, nothing can be done.
 	Wide, Closing string
+	Policy        bool
 }
 
 // SSHRule is one that is added.
@@ -136,6 +138,7 @@ func PlanSSH(state api.FirewallStatus, from []netip.Prefix) SSHPlan {
 		if len(from) > 0 && plan.Wide == "" {
 			plan.Wide = wideRule(plan.After, port, from, ports)
 		}
+		plan.Policy = plan.Policy || len(from) > 0 && letsOthersIn(plan.After, port, from)
 	}
 	return plan
 }
@@ -156,11 +159,12 @@ func OnlySSH(e api.FirewallEntry, ports []api.FirewallRule) bool {
 	return true
 }
 
-// SSHList returns the rules that let only some addresses reach SSH at these ports, one for each address. If one of them is for
-// everybody, or there are none, it returns nothing.
+// SSHList returns the rules that let only some addresses reach SSH at these ports, one for each address, also if a rule is about other
+// ports besides: whoever has reached SSH by it still is to once SSH moves. One that names no port lets in somebody at each one. If a rule is
+// for everybody, or there are none, it returns nothing.
 func SSHList(rules []api.FirewallEntry, ports []api.FirewallRule) (list []api.FirewallEntry) {
 	for _, e := range rules {
-		if !OnlySSH(e, ports) {
+		if !e.Opens() || e.Match == nil || len(e.Match.Ports) == 0 || !slices.ContainsFunc(ports, e.Overlaps) {
 			continue
 		}
 		if e.Match.From == nil {
@@ -211,6 +215,17 @@ func KeptOut(before, after api.FirewallStatus, port api.FirewallRule, from []net
 	return ""
 }
 
+// MayKeepOut returns a rule because of which it is not certain that all of these get in at a port, or "".
+func MayKeepOut(state api.FirewallStatus, port api.FirewallRule, from []netip.Prefix) string {
+	state.Active, state.Incoming = true, "deny"
+	for _, span := range Compare(state, state, port) {
+		if !span.GetsIn() && len(span.Against) > 0 && !(span.IPv6 && !state.IPv6) && slices.ContainsFunc(from, func(network netip.Prefix) bool { return network.Contains(span.First) }) {
+			return state.Rules[span.Against[0]].Text
+		}
+	}
+	return ""
+}
+
 // isWanted reports whether a rule for these is one of those that somebody has chosen.
 func isWanted(who *netip.Prefix, from []netip.Prefix) bool {
 	if who == nil {
@@ -233,6 +248,19 @@ func lacks(state api.FirewallStatus, r api.FirewallRule, ports []api.FirewallRul
 			}
 			return r.From == nil && e.Match.From == nil || r.From != nil && e.Match.From != nil && *r.From == *e.Match.From
 		})
+	})
+}
+
+// letsOthersIn reports whether somebody whom a list does not have gets in at a port only because no rule is about him, or whether that is
+// not certain. A firewall that is off lets in everybody, which is no reason: the list counts once it is on.
+func letsOthersIn(state api.FirewallStatus, port api.FirewallRule, from []netip.Prefix) bool {
+	if !state.Active {
+		return false
+	}
+	closed := state
+	closed.Incoming = "deny"
+	return slices.ContainsFunc(Compare(closed, state, port), func(span Span) bool {
+		return span.Before != span.After && !slices.ContainsFunc(from, func(network netip.Prefix) bool { return network.Contains(span.First) })
 	})
 }
 

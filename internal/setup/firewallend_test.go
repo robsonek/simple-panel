@@ -23,8 +23,13 @@ func (h *host) movesTo(port string) {
 }
 
 func (h *host) letsIn(address string, port int) bool {
+	return h.connects(h.kernel, address, "eth9", port)
+}
+
+// connects reports whether somebody gets in over an interface with these rules in the kernel.
+func (h *host) connects(kernel func(ipv6 bool) string, address, on string, port int) bool {
 	from := netip.MustParseAddr(address)
-	return !h.filtering || firewalltest.LetsIn(h.kernel(from.Is6()), from, port, "tcp")
+	return !h.filtering || firewalltest.Connects(kernel(from.Is6()), map[bool]string{true: "allow", false: "deny"}[h.allows], from, on, port, "tcp")
 }
 
 func (h *host) without(rule string) {
@@ -327,6 +332,37 @@ func TestAReloadThatLeavesTheFirewallOffIsAnError(t *testing.T) {
 	}
 }
 
+// The firewall is on and lets in whatever no rule is about. To close that loads all rules, as a reload does, and can leave it off as well.
+func TestClosingTheRestThatLeavesTheFirewallOffIsAnError(t *testing.T) {
+	t.Parallel()
+	h := limited(t, listed4, "ufw allow from 198.51.100.9 to any port 3000 proto tcp\n")
+	h.allows, h.refuses, h.offAfter = true, "from 198.51.100.9", true
+	for try := range 2 {
+		h.out.Reset()
+		err := h.setup(answers())
+		if err == nil || h.filtering || !strings.Contains(err.Error(), "the firewall is off, and ufw has not turned it on again") || strings.Contains(h.out.String()+err.Error(), "Only these addresses") {
+			t.Errorf("try %d: on: %v, %v\n%s", try, h.filtering, err, h.out)
+		}
+	}
+	h.refuses = ""
+	h.out.Reset()
+	h.mustSetup(answers())
+	if !h.filtering || h.allows || h.letsIn("203.0.113.9", 22) || !strings.Contains(h.out.String(), "Only these addresses can reach SSH at port 22: 192.0.2.0/24") {
+		t.Errorf("on: %v, lets in the rest: %v\n%s", h.filtering, h.allows, h.out)
+	}
+}
+
+// A rule for an interface closes the new port as well, if somebody comes that way. The setup says it, although it is not certain.
+func TestARuleThatMayKeepOutSomebodyOfTheListIsNamed(t *testing.T) {
+	t.Parallel()
+	h := limited(t, "ufw reject in on eth0 to any port 2222\n", listed4)
+	h.movesTo("2222")
+	h.mustSetup(answers())
+	if want := `the firewall rule "ufw reject in on eth0 to any port 2222" may keep some out of SSH at port 2222/tcp who are to reach it`; !strings.Contains(h.out.String(), want) {
+		t.Errorf("no %q in\n%s", want, h.out)
+	}
+}
+
 // SSH moves again and again. The owner has rules of his own there, the kernel refuses one, ufw is busy or leaves the firewall off, and the
 // setup is killed. Whenever it is content, the kernel has what the files say, and all of the list get in or it has named the rule that
 // keeps them out. A stranger never does.
@@ -346,13 +382,25 @@ func TestRandomSetupsSayWhatIsSo(t *testing.T) {
 			rules = []string{"ufw allow 22/tcp comment 'simple-panel: SSH'\n"}
 		}
 		h := limited(t, rules...)
+		if len(list) > 0 && random.IntN(3) == 0 { // SSH has two ports, and he has a rule for both of them together
+			h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 22\nPort 2222\n")
+			h.systemctl([]string{"reload", sshService})
+			h.without(rules[0])
+			h.rules = append(h.rules, fmt.Sprintf("ufw allow from %s to any port 22,2222 proto tcp\n", list[0]))
+			for _, network := range list[1:] {
+				h.rules = append(h.rules, fmt.Sprintf("ufw allow from %s to any port 2222 proto tcp%s\n", network, mark))
+			}
+			rules = slices.Clone(h.rules)
+		}
 		h.mustSetup(answers())
 		var his []string
-		for range random.IntN(3) {
+		for range random.IntN(4) {
 			r := []string{
 				"ufw deny 2222/tcp\n", "ufw deny from 192.0.2.0/24 to any port 2222 proto tcp\n", "ufw reject from 2001:db8::/64 to any port 3333 proto tcp comment 'no'\n",
 				"ufw allow from 10.0.0.0/8 to any port 3333 proto tcp\n", "ufw deny from 192.0.2.128/25 to any port 3333 proto tcp\n", "ufw deny from 203.0.113.0/24\n",
-			}[random.IntN(6)]
+				// Others who get in for every other reason.
+				"ufw allow from 10.0.0.0/8\n", "ufw limit from 10.0.0.0/8\n", "ufw allow from 10.0.0.0/8 to any port 2000:4000 proto tcp\n", "ufw allow from 10.0.0.0/8 to any app OpenSSH\n", "ufw allow in on wg0\n", "ufw allow in on wg0 to any port 2222\n",
+			}[random.IntN(12)]
 			if !slices.Contains(his, r) && !(strings.HasPrefix(r, "ufw allow") && len(list) == 0) { // or SSH would only be for some there
 				his = append(his, r)
 			}
@@ -375,6 +423,16 @@ func TestRandomSetupsSayWhatIsSo(t *testing.T) {
 			h.movesTo(port)
 			h.refuses, h.offAfter, h.disturb = "", false, nil
 			n, halfway, what := random.IntN(4), random.IntN(2) == 0, ""
+			if random.IntN(4) == 0 { // somebody has changed what happens to connections that no rule is about
+				h.allows = true
+				walk = append(walk, "everybody gets in without a rule")
+			}
+			if random.IntN(4) == 0 { // the kernel has lost a rule, whoever has made it
+				text, _, _ := strings.Cut(strings.TrimSpace(h.rules[random.IntN(len(h.rules))]), " comment ")
+				h.unloaded = map[string]bool{text: true}
+				walk = append(walk, "without "+text)
+			}
+			h.out.Reset()
 			switch random.IntN(6) {
 			case 5:
 				what = "sshd does not start"
@@ -427,13 +485,19 @@ func TestRandomSetupsSayWhatIsSo(t *testing.T) {
 				return h.setup(answers())
 			}()
 			walk = append(walk, strings.TrimSpace(fmt.Sprint(port, " ", what, " ", err)))
+			said := h.out.String() + fmt.Sprint(err)
+			named = named || strings.Contains(said, "ufw delete deny") || strings.Contains(said, "ufw delete reject")
 			if len(h.fail) > 0 {
 				if h.sshdStarts(); err == nil {
 					t.Fatalf("%q: content, although sshd does not start", walk)
 				}
 			}
 			number, _ := strconv.Atoi(port)
-			if h.filtering && len(list) > 0 && h.letsIn(stranger, number) {
+			const says = "Only these addresses can reach SSH at port "
+			if strings.Contains(h.out.String(), says+port+":") && (!h.filtering || h.letsIn(stranger, number)) {
+				t.Fatalf("%q: it says that only some get in, and everybody does", walk)
+			}
+			if h.filtering && !h.allows && len(list) > 0 && h.letsIn(stranger, number) {
 				t.Fatalf("%q: a stranger gets in: %q", walk, h.rules)
 			}
 			for _, r := range his {
@@ -448,23 +512,34 @@ func TestRandomSetupsSayWhatIsSo(t *testing.T) {
 				t.Fatalf("%q: content, and the firewall is off", walk)
 			}
 			for _, address := range samples {
-				named = named || strings.Contains(h.out.String(), "ufw delete deny") || strings.Contains(h.out.String(), "ufw delete reject")
 				if reached(address) && !h.letsIn(address, number) && !named && (len(list) > 0 || len(his) == 0) {
 					t.Fatalf("%q: content, and %s does not get in at port %s: %q", walk, address, port, h.rules)
 				}
 			}
-			if len(h.kept) > 0 || len(h.unloaded) > 0 {
-				t.Fatalf("%q: content, and the kernel lacks %v and still has %q", walk, h.unloaded, h.kept)
+			if h.allows {
+				t.Fatalf("%q: content, and the firewall lets in whatever no rule is about", walk)
+			}
+			loaded := func(ipv6 bool) string { return h.stored().Kernel(ipv6, nil) } // the kernel once it has all that the files have
+			for _, at := range []int{number, 80, 443} {
+				for _, address := range append(samples, "10.0.0.1") {
+					for _, on := range []string{"eth0", "wg0", "eth9"} {
+						if in, files := h.connects(h.kernel, address, on, at), h.connects(loaded, address, on, at); in != files {
+							t.Fatalf("%q: content, and %s over %s gets in at port %d: %t, by the files: %t; the kernel lacks %v and still has %q", walk, address, on, at, in, files, h.unloaded, h.kept)
+						}
+					}
+				}
 			}
 		}
 		// The owner deletes what is in the way.
-		h.refuses, h.disturb = "", nil
+		h.refuses, h.disturb, h.unloaded = "", nil, nil
 		for _, r := range his {
 			if !strings.HasPrefix(r, "ufw allow") {
 				h.without(r)
 			}
 		}
-		h.mustSetup(answers())
+		if err := h.setup(answers()); err != nil {
+			t.Fatalf("%q: from %q and %q: nothing is in the way any more, and still: %v", walk, rules, his, err)
+		}
 		number, _ := strconv.Atoi(port)
 		for _, address := range samples {
 			if in := h.letsIn(address, number); in != reached(address) {

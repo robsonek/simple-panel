@@ -349,9 +349,14 @@ func Tuple(text string) (tuple, families string) {
 	return tuple + " " + direction, families
 }
 
-// LetsIn tells whether rules as "iptables -S" prints them let in a client, by the first one that is about him. It knows nothing of the
-// files of ufw and nothing of how the program reads these rules. A rule for an interface is about nobody here.
+// LetsIn is Connects for a client whose interface no rule names, if the firewall refuses what no rule is about.
 func LetsIn(kernel string, from netip.Addr, port int, proto string) bool {
+	return Connects(kernel, "deny", from, "eth9", port, proto)
+}
+
+// Connects is the kernel: it tells whether a client gets in over an interface, by the first of the rules, as "iptables -S" prints them,
+// that is about him, and by the policy if none is. It knows nothing of the files of ufw and nothing of how the program reads these rules.
+func Connects(kernel, policy string, from netip.Addr, on string, port int, proto string) bool {
 	for line := range strings.Lines(kernel) {
 		words := strings.Fields(line)
 		if len(words) < 3 || words[0] != "-A" {
@@ -363,6 +368,8 @@ func LetsIn(kernel string, from netip.Addr, port int, proto string) bool {
 			case "-s":
 				network, err := netip.ParsePrefix(value)
 				about = about && err == nil && network.Contains(from)
+			case "-i":
+				about = about && value == on
 			case "-p":
 				about = about && value == proto
 			case "-m":
@@ -380,7 +387,7 @@ func LetsIn(kernel string, from netip.Addr, port int, proto string) bool {
 				about = about && has
 			case "-j":
 				target = value
-			default: // an interface, an address of the server or a port of the sender
+			default: // an address of the server or a port of the sender
 				about = false
 			}
 		}
@@ -388,5 +395,5 @@ func LetsIn(kernel string, from netip.Addr, port int, proto string) bool {
 			return target != "DROP" && target != "REJECT"
 		}
 	}
-	return false
+	return policy == "allow"
 }

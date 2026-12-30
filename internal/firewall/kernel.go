@@ -65,6 +65,117 @@ func (k Kernel) Differs(present Rules, rules []api.FirewallRule) (differ []strin
 	return differ
 }
 
+// line is what a rule says about connections to this server, by the files of ufw or in the kernel. Whatever it does not name is "".
+type line struct{ action, proto, port, to, fromPort, from, network string }
+
+// linesOf returns what ufw makes in the kernel of a rule in its files, such as "allow_log tcp 22 0.0.0.0/0 any 192.0.2.7 in_eth0": two if it
+// has a port and no protocol. odd is true if nobody has seen how the kernel prints such a rule: for an address or a port of this server's
+// side or the sender's, or another protocol. None of these is one of the panel.
+func linesOf(tuple string) (lines []line, odd bool) {
+	tuple, _, _ = strings.Cut(tuple, " comment=")
+	f := strings.Fields(tuple)
+	if len(f) != 7 && len(f) != 9 {
+		return nil, true
+	}
+	named := func(text string) string {
+		if text == "any" || text == "0.0.0.0/0" || text == "::/0" {
+			return ""
+		}
+		return text
+	}
+	address := func(text string) string {
+		if text = named(text); text == "" {
+			return ""
+		}
+		network, err := parseNetwork(text)
+		if err != nil {
+			odd = true
+			return text
+		}
+		return network.Masked().String()
+	}
+	action, _, _ := strings.Cut(f[0], "_")
+	_, network, _ := strings.Cut(f[len(f)-1], "_")
+	l := line{action, named(f[1]), named(f[2]), address(f[3]), named(f[4]), address(f[5]), network}
+	odd = odd || l.to+l.fromPort != "" || l.proto != "" && l.proto != "tcp" && l.proto != "udp"
+	if l.proto == "" && l.port+l.fromPort != "" {
+		udp := l
+		l.proto, udp.proto = "tcp", "udp"
+		return []line{l, udp}, odd
+	}
+	return []line{l}, odd
+}
+
+// kernelLines reads what "iptables -S" prints. A rule for the log, or for how often somebody connects, decides nothing.
+func kernelLines(rules string) (lines []line) {
+	for text := range strings.Lines(rules) {
+		words := strings.Fields(text)
+		after := func(options ...string) string {
+			for i, word := range words[:max(len(words)-1, 0)] {
+				if slices.Contains(options, word) {
+					return words[i+1]
+				}
+			}
+			return ""
+		}
+		address := func(option string) string {
+			network, err := netip.ParsePrefix(after(option))
+			if err != nil {
+				return after(option)
+			}
+			return network.String()
+		}
+		l := line{"", after("-p"), after("--dport", "--dports"), address("-d"), after("--sport", "--sports"), address("-s"), after("-i")}
+		switch target := after("-j"); target {
+		case "ACCEPT":
+			l.action = "allow"
+		case "ufw-user-limit-accept", "ufw6-user-limit-accept":
+			l.action = "limit"
+		case "DROP":
+			l.action = "deny"
+		case "REJECT":
+			l.action = "reject"
+		default:
+			continue
+		}
+		lines = append(lines, l)
+	}
+	return lines
+}
+
+// LacksAt returns those of the rules in the files that can be about connections to some ports and that the kernel does not have, whether
+// they let somebody in or keep somebody out, and whatever they are about besides. Apart from them it returns the odd ones, see linesOf:
+// with these it can also be that the kernel prints them in another way. except are rules that do not matter.
+func (k Kernel) LacksAt(present Rules, ports []api.FirewallRule, except []Rule) (lacks, odd []string) {
+	for _, r := range present.All {
+		if !r.mayBeAbout(ports) || slices.ContainsFunc(except, r.isThe) {
+			continue
+		}
+		missing, strange := false, r.IPv4 == 0 && r.IPv6 == 0 // no file has it, so nobody can tell
+		for i, place := range []int{r.IPv4, r.IPv6} {
+			if place == 0 || i == 1 && !present.IPv6 {
+				continue
+			}
+			if place > len(present.stored.tuples[i]) {
+				strange = true
+				continue
+			}
+			wanted, isOdd := linesOf(present.stored.tuples[i][place-1])
+			there := kernelLines(k.rules[api.AddressKind(i == 1)])
+			if slices.ContainsFunc(wanted, func(l line) bool { return !slices.Contains(there, l) }) {
+				missing, strange = true, strange || isOdd
+			}
+		}
+		switch {
+		case strange:
+			odd = append(odd, r.Text)
+		case missing:
+			lacks = append(lacks, r.Text)
+		}
+	}
+	return lacks, odd
+}
+
 // Describe returns, for example, "3000/tcp for everybody".
 func Describe(r api.FirewallRule) string {
 	who := "everybody"
