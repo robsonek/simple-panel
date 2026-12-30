@@ -572,15 +572,14 @@ func (m UpdatesMode) Check() error {
 	return nil
 }
 
-// SSHStatus says where the SSH server is and who can log in apart from users with
-// a key. Both are possible until "simple-panel ssh confirm" has turned them off.
+// SSHStatus says where the SSH server is, how it goes, and whether anybody can log in without a key. That is possible until
+// "simple-panel ssh confirm" has turned it off.
 type SSHStatus struct {
 	Passwords bool // whoever knows the password of a user
-	Root      bool // root, in whatever way
 	Port      int  // the lowest one, if there are several
 
-	// Exceptions are settings that allow one of these for some connections, although
-	// Passwords and Root only tell what holds for all others. Nobody can say for whom
+	// Exceptions are settings that allow passwords or root for some connections, although
+	// Passwords only tells what holds for all others. Nobody can say for whom
 	// they count: that can depend on the address of the client.
 	Exceptions []string
 	// Unclear means that the agent cannot tell whether there are Exceptions, or whether the server

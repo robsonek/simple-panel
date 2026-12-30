@@ -128,11 +128,6 @@
   "firewall_open": "Zapora wpuszcza wszystko, czego nie dotyczy żadna reguła",
   "firewall_text": "Z zewnątrz można się wtedy połączyć z każdym programem, który nasłuchuje na jakimś porcie tego serwera, także z programami witryn.",
 
-  "ssh_passwords": "SSH na tym serwerze nadal przyjmuje hasła",
-  "ssh_root": "SSH na tym serwerze nadal pozwala logować się jako root",
-  "ssh_passwords_and_root": "SSH na tym serwerze nadal przyjmuje hasła i pozwala logować się jako root",
-  "ssh_open_text": "Aby to wyłączyć, otwórz nową sesję SSH ze swoim kluczem jako administrator serwera i wykonaj poniższe polecenie:",
-  "ssh_root_hint": "Na serwerze od dostawcy chmury logowanie jako root może tylko wypisać wskazówkę, aby użyć innej nazwy. Ta wskazówka dotyczy jednego klucza w plikach roota: samo SSH nadal wpuszcza roota z kluczem.",
   "ssh_exceptions": "SSH na tym serwerze ma wyjątki, które wpuszczają niektórych z hasłem lub jako root",
   "ssh_exceptions_text": "Panel nie wie, kogo. Jeśli tego nie chcesz, usuń te wiersze:",
   "ssh_stale": "Ktoś zmienił pliki serwera SSH, a serwer jeszcze ich nie wczytał",

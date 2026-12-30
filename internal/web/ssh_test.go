@@ -17,45 +17,56 @@ import (
 	"github.com/robsonek/simple-panel/internal/status"
 )
 
-const confirmCommand = "sudo simple-panel ssh confirm"
+// Passwords are a recommendation that somebody can hide, and nothing that a page, the command or a mail warns of. Root may go on
+// logging in with a key.
+func TestPasswordsOverSSHAreARecommendation(t *testing.T) {
+	const title, command = "SSH accepts passwords", "sudo simple-panel ssh confirm"
+	p := newServerPanel(t)
+	wantNoWarning := func(when string, recommended int) {
+		t.Helper()
+		for _, path := range []string{"/", "/sites", "/jobs", "/account", "/no-such-page"} {
+			page := p.get(path)
+			said := strings.Contains(page.text(), title) && path != "/" // where the only recommendation has its title in the line that counts them
+			if said || strings.Contains(page.body, command) || strings.Contains(page.text(), "SSH state unknown") || path == "/" && len(shownOn(page)) > 0 {
+				t.Errorf("%s, %s warns: %s", when, path, page.text())
+			}
+		}
+		r := p.serverReport()
+		if r.ExitCode() != 0 || len(r.Problems) > 0 || len(r.Unknown) > 0 || len(r.Server.Recommendations) != recommended {
+			t.Errorf("%s: %+v, %+v, %+v", when, r.Problems, r.Unknown, r.Server.Recommendations)
+		} else if recommended == 1 && (r.Server.Recommendations[0].Key != sshAdvice || r.Server.Recommendations[0].Command != command) {
+			t.Errorf("%s: %+v", when, r.Server.Recommendations)
+		}
+	}
+	p.wantAdvice("only keys", nil, nil)
+	wantNoWarning("only keys", 0)
 
-func TestOpenSSHIsReportedOnEveryPage(t *testing.T) {
-	p := signedIn(t)
-	open := api.SSHStatus{Passwords: true, Root: true}
-	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
-		if op == api.OpServerStatus {
-			return api.ServerStatus{SSH: open}, nil
-		}
-		return nil, nil
-	})
-	for _, path := range []string{"/sites", "/sites/new", "/jobs", "/account", "/no-such-page"} {
-		if res := p.get(path); !strings.Contains(res.body, confirmCommand) {
-			t.Errorf("%s has no warning", path)
-		}
-	}
-	for want, ssh := range map[string]api.SSHStatus{
-		"accepts passwords and logins of root": {Passwords: true, Root: true},
-		"accepts passwords To":                 {Passwords: true},
-		"accepts logins of root To":            {Root: true},
-	} {
-		open = ssh
-		if res := p.get("/jobs"); !strings.Contains(res.text(), want) {
-			t.Errorf("%+v: no %q in %s", ssh, want, res.text())
-		}
-	}
-	// The next page after the confirmation no longer has it.
-	open = api.SSHStatus{}
-	if res := p.get("/jobs"); strings.Contains(res.body, confirmCommand) {
-		t.Error("the warning stays")
-	}
-	if res := p.get("/jobs"); strings.Contains(res.text(), "SSH state unknown") {
-		t.Error("the state is known")
-	}
-	// Whoever has not signed in is not told.
-	open = api.SSHStatus{Passwords: true}
+	p.status.SSH.Passwords = true
+	page := p.wantAdvice("passwords", []string{sshAdvice}, nil)
+	wantText(t, "passwords", page, title, command)
+	wantNoWarning("passwords", 1)
+	wantText(t, "the dashboard", p.get("/"), "1 recommendation", "Nothing needs you right now")
+
+	p.submit("/server/advice/hide", page.form("/server/advice/hide"))
+	p.wantAudit("admin | advice.hide | passwords over SSH | " + clientIP + " | ok")
+	p.wantAdvice("hidden", nil, []string{sshAdvice})
+	wantNoWarning("hidden", 0)
+
+	// As long as nobody knows, it stays hidden, and the pages say that they do not know.
+	p.status.SSH = api.SSHStatus{Broken: true}
+	wantText(t, "broken", p.wantAdvice("broken", nil, nil), "SSH state unknown")
+	p.status.SSH = api.SSHStatus{Port: 22, Passwords: true}
+	p.wantAdvice("known again", nil, []string{sshAdvice})
+
+	// Once it is right, it is there again if SSH accepts passwords another time.
+	p.status.SSH.Passwords = false
+	p.wantAdvice("confirmed", nil, nil)
+	p.status.SSH.Passwords = true
+	p.wantAdvice("passwords again", []string{sshAdvice}, nil)
+
 	p.cookie = nil
-	if res := p.get("/login"); strings.Contains(res.body, confirmCommand) {
-		t.Error("the login page tells how SSH is configured")
+	if text := p.get("/login").text(); strings.Contains(text, "SSH") {
+		t.Errorf("the login page tells how SSH is configured: %s", text)
 	}
 }
 
@@ -199,7 +210,7 @@ func TestAgentThatHangsDelaysOnlyOnePage(t *testing.T) {
 		return nil, errors.New("died")
 	})
 	for range 3 {
-		if res := p.get("/jobs"); res.StatusCode != http.StatusOK || strings.Contains(res.body, confirmCommand) || !strings.Contains(res.text(), "SSH state unknown") {
+		if res := p.get("/jobs"); res.StatusCode != http.StatusOK || !strings.Contains(res.text(), "SSH state unknown") {
 			t.Errorf("status %d: %s", res.StatusCode, res.text())
 		}
 	}

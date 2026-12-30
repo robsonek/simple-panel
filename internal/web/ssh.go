@@ -27,32 +27,14 @@ var (
 	shutOutUnknown = texts.Of("unchecked.ssh_shut_out")
 )
 
-// sshWarnings are on every page, and so not among those of health.
+// sshWarnings are on every page, and so not among those of health. That SSH accepts passwords is only a recommendation, see
+// adviceAboutSSH.
 func sshWarnings(ssh api.SSHStatus) (warnings []warning) {
 	if ssh.Broken { // the caller says that
 		return aboutShutOut(ssh.ShutOut)
 	}
 	add := func(key, kind string, title, text texts.Text, command string) {
 		warnings = append(warnings, warning{Key: key, Kind: kind, Title: title, Text: text, Command: command})
-	}
-	var what []string // for whoever compares two reports
-	if ssh.Passwords || ssh.Root {
-		text := texts.Of("warnings.ssh_open_text")
-		title := texts.Of("warnings.ssh_passwords")
-		if ssh.Passwords {
-			what = append(what, "passwords")
-		}
-		if ssh.Root {
-			what = append(what, "logins of root")
-			text = texts.Lines(text, texts.Of("warnings.ssh_root_hint"))
-			if title = texts.Of("warnings.ssh_root"); ssh.Passwords {
-				title = texts.Of("warnings.ssh_passwords_and_root")
-			}
-		}
-		add("ssh-open", "warning", title, text, "sudo simple-panel ssh confirm")
-	}
-	if ssh.Passwords || ssh.Root {
-		warnings[0].Names = what
 	}
 	if len(ssh.Exceptions) > 0 {
 		add("ssh-exceptions", "warning", texts.Of("warnings.ssh_exceptions"),

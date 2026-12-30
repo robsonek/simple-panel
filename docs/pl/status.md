@@ -153,7 +153,6 @@ Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text
 | `reboot-needed` | Serwer wymaga ponownego uruchomienia z powodu aktualizacji |
 | `clock` | Nic nie ustawia zegara serwera |
 | `kernel-guard` | Jądro nie powstrzymuje witryn przed otwieraniem portów lub nietypowych rodzajów gniazd albo przed dostępem do gniazd innych witryn, moduł jednego z tych rodzajów jest nadal załadowany, witryna podsłuchuje, co uruchamia serwer, od startu serwera witryny działały bez tego wszystkiego albo konto człowieka ma ograniczenia przeznaczone tylko dla witryn |
-| `ssh-open` | SSH przyjmuje hasła albo pozwala logować się jako root |
 | `ssh-exceptions` | SSH robi wyjątki dla niektórych połączeń |
 | `ssh-old-config` | Ktoś zmienił pliki serwera SSH, a serwer jeszcze ich nie wczytał |
 | `ssh-config` | Serwer SSH nie może odczytać swojej konfiguracji |

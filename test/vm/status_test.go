@@ -37,6 +37,17 @@ func (a statusAsked) keys() (keys []string) {
 	return keys
 }
 
+// recommended are the keys of the recommendations for the server.
+func (a statusAsked) recommended() (keys []string) {
+	if a.Server == nil {
+		return nil
+	}
+	for _, p := range a.Server.Recommendations {
+		keys = append(keys, p.Key)
+	}
+	return keys
+}
+
 // readStatus reads what a command has printed, whose exit code has to fit.
 func readStatus(t *testing.T, who, out string, code int) statusAsked {
 	t.Helper()
@@ -131,11 +142,12 @@ func TestPackageStatusWithBackups(t *testing.T) {
 	job := b.addCronJob(t, pages.site, "0 0 1 1 *", `test ! -e fail || exit 3; : canary`)
 	runNow(t, shop, job)
 
-	// What a new server still lacks.
+	// What a new server still lacks, if its provider has SSH accept passwords. The image of these machines does not.
+	sshAccepts(t, "yes")
 	first := asksAsRoot(t)
 	t.Logf("a new server: exit code %d, %q\n%s", first.code, first.keys(), first.out)
-	if !slices.Contains(first.keys(), "backup-no-remote") || !slices.Contains(first.keys(), "ssh-open") {
-		t.Errorf("a new server: %q", first.keys())
+	if !slices.Contains(first.keys(), "backup-no-remote") || !slices.Contains(first.recommended(), "ssh-passwords") {
+		t.Errorf("a new server: %q, recommended %q", first.keys(), first.recommended())
 	}
 	mustRun(t, s3Setup()...)
 	mustRun(t, "backup", "run")
@@ -268,7 +280,6 @@ func checkStatusTroubles(t *testing.T, b *browser, shop api.SiteSpec, job int64)
 	}{
 		{"a stopped service", systemctl("stop", "fail2ban"), systemctl("start", "fail2ban"), []string{"service-down"}, nil},
 		{"a restart is needed", func() { write(t, "/run/reboot-required", "") }, func() { os.Remove("/run/reboot-required") }, []string{"reboot-needed"}, nil},
-		{"SSH that accepts passwords", func() { sshAccepts(t, "yes") }, func() { sshAccepts(t, "no") }, []string{"ssh-open"}, nil},
 		{"the PHP of the site", systemctl("stop", fpmUnit(shop)+".socket", fpmUnit(shop)+".service"), systemctl("start", fpmUnit(shop)+".socket", fpmUnit(shop)+".service"),
 			[]string{"service-down"}, []string{"service-down", "site-differs"}},
 		{"a pause", func() { asSite(t, shop, programCommand+"stop bot") }, func() { asSite(t, shop, programCommand+"start bot") }, []string{"program-paused"}, []string{"program-paused"}},
@@ -293,6 +304,13 @@ func checkStatusTroubles(t *testing.T, b *browser, shop api.SiteSpec, job int64)
 		wantStatus(t, "after "+tt.what+", the server", time.Minute, server)
 		wantStatus(t, "after "+tt.what+", the site", time.Minute, owner)
 	}
+	// Passwords over SSH are no trouble, and the report recommends to turn them off.
+	advised := func() bool { return slices.Contains(server().recommended(), "ssh-passwords") }
+	sshAccepts(t, "yes")
+	within(t, 30*time.Second, "passwords over SSH are among the recommendations", advised)
+	wantStatus(t, "SSH that accepts passwords", 30*time.Second, server)
+	sshAccepts(t, "no")
+	within(t, 30*time.Second, "the recommendation about SSH goes", func() bool { return !advised() })
 	// Root does the same with a program as the site.
 	mustRun(t, "program", "stop", "shop.test", "bot")
 	wantStatus(t, "root has paused a program", 30*time.Second, server, "program-paused")

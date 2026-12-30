@@ -153,7 +153,6 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `reboot-needed` | The server has to be restarted for an update |
 | `clock` | Nothing sets the clock of the server |
 | `kernel-guard` | The kernel does not keep sites from opening ports or unusual kinds of sockets, or from the sockets of each other, the module for one of these kinds is still loaded, a site hears what the server starts, sites ran without all this since the server has started, or an account of a person is kept from what only sites should be |
-| `ssh-open` | SSH accepts passwords, or logins of root |
 | `ssh-exceptions` | SSH makes exceptions for some connections |
 | `ssh-old-config` | The SSH server has not read its files since somebody has changed them |
 | `ssh-config` | The SSH server cannot read its configuration |
