@@ -1,0 +1,16 @@
+name: A proposal
+description: Something that the panel should do, or do differently, or a language that you want to translate it into
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you need, and what for?
+      description: If you begin with a translation, the name of the language is enough.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work?
+      description: Leave this empty if you have no idea yet.

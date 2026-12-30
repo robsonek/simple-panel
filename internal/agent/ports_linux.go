@@ -632,8 +632,9 @@ type guardProgram struct {
 // load has the kernel take the program, which does nothing until it is attached.
 func (g guardProgram) load(name string) (fd int, err error) {
 	var log [4096]byte
-	// These few instructions may also be used under the GNU General Public License, version 2, as the README says:
-	// the kernel lets only such programs read its memory. Everything else is under the MIT licence alone.
+	// The small programs for the kernel in this file may also be used under the GNU General Public License, version 2
+	// (https://www.gnu.org/licenses/old-licenses/gpl-2.0.html), because the kernel gives some of its functions, such as
+	// reading its memory, only to programs with a licence that fits its own. Everything else is under the MIT licence alone.
 	license := [13]byte([]byte("Dual MIT/GPL\x00"))
 	load := bpfLoad{
 		kind: g.kind, attachType: g.at, count: uint32(len(g.insns)),
