@@ -196,6 +196,25 @@ func TestTheSetupLetsInWhoeverRunsIt(t *testing.T) {
 	}
 }
 
+// In tmux, for example, nobody can tell which connection is his. The setup goes on, and says so.
+func TestTheSetupDoesNotKnowWhoRunsIt(t *testing.T) {
+	t.Parallel()
+	const says = "Only these addresses can reach SSH: 192.0.2.0/24. It is not known from which address you come"
+	for list, want := range map[string]bool{"192.0.2.0/24": true, "": false} {
+		h := ready(t)
+		if list != "" {
+			if err := h.firewallServer().Change(t.Context(), firewall.Wanted{SSH: must(ParseNetworks([]string{list}))}, nil, []int{22}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.connect(stranger, 22, 690)
+		h.connect(office, 22, 691)
+		if h.mustSetup(answers()); strings.Contains(strings.Join(strings.Fields(h.out.String()), " "), says) != want {
+			t.Errorf("%q:\n%s", list, h.out)
+		}
+	}
+}
+
 func TestASecondSetupDoesNotTouchTheFileOfTheFirewall(t *testing.T) {
 	t.Parallel()
 	h := ready(t)

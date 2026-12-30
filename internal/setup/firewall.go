@@ -68,10 +68,8 @@ func (s *Setup) closePorts(ctx context.Context) error {
 		}
 		return fmt.Errorf("the firewall is %s, and the setup leaves that so, because it does not know for certain at which ports SSH has to stay open: %s", off, strings.Join(s.sshAlone, "; "))
 	}
-	if s.finished() && !state.On {
+	if s.finished() {
 		s.note("Turning on the firewall, which was off")
-	} else if s.finished() {
-		s.note("Turning on the firewall for the next start of the system as well")
 	}
 	if now, err := s.sshPorts(ctx); err != nil {
 		return err
@@ -85,8 +83,13 @@ func (s *Setup) closePorts(ctx context.Context) error {
 // the console, or have turned the firewall off.
 func (s *Setup) letsMeIn(server firewall.Server, want firewall.Wanted) error {
 	clients, own, err := s.sshClients()
-	if err != nil || !own {
+	if err != nil {
 		return err
+	} else if !own {
+		if len(clients) > 0 && len(want.SSH) > 0 { // in tmux, for example
+			s.note(sshLimit(want) + ". It is not known from which address you come: make sure that it is one of them")
+		}
+		return nil
 	}
 	if in, err := server.LetsIn(want, clients[0]); in || err != nil {
 		return err

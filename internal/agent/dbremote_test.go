@@ -147,6 +147,7 @@ func (m *outsideMaria) turn(firewall string) {
 	} else if firewall == "inactive" {
 		m.fw.Do("disable")
 	}
+	m.fw.Write(m.s.t, m.s.root)
 }
 
 // ports makes these listen at port 3306: "ADDRESS PROGRAM PID".
@@ -468,7 +469,7 @@ func TestDatabasesOnlyOpenWithTheFirewall(t *testing.T) {
 	for _, policy := range []string{"ACCEPT", "", "DROP"} { // one that lets everybody in is as good as none
 		m.fw.Policy = policy
 		m.fw.Write(t, s.root)
-		if err := s.look(); err != nil || (m.comesIn("shop", password, true) != "") != (policy == "DROP") {
+		if err := s.look(); (err == nil) != (policy == "DROP") || (m.comesIn("shop", password, true) != "") != (policy == "DROP") {
 			t.Errorf("the firewall does %q by itself: %v, he %q", policy, err, m.comesIn("shop", password, true))
 		}
 	}
