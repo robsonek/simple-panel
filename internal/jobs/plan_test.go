@@ -51,6 +51,8 @@ func TestPlan(t *testing.T) {
 		programA = job(api.OpProgramsApply, `{"Site":"a.test","Programs":[{"Name":"queue","Command":"x","StopMinutes":10,"Enabled":true}],"Remove":[]}`)
 		restart  = job(api.OpProgramRestart, `{"Site":"b.test","Name":"queue"}`)
 		drop     = job(api.OpDBDrop, `{"Site":"d.test","Name":"shop","ID":"x"}`)
+		open     = job(api.OpDBRemote, `{"Site":"e.test","Name":"shop","ID":"x","From":["192.0.2.7/32"],"Restart":true}`)
+		closing  = job(api.OpDBRemote, `{"Site":"f.test","Name":"shop","ID":"x","Off":true}`)
 	)
 	seen := map[Reason]bool{}
 	for name, tt := range map[string]struct {
@@ -87,6 +89,9 @@ func TestPlan(t *testing.T) {
 		"no site changes while PHP is removed":                 {[]store.Job{run(remove), applyA, firewall, deleteB}, "r 1 1 s"},
 		"the removal of PHP waits for a change":                {[]store.Job{run(applyA), remove}, "r 1"},
 		"a database is not deleted during its updates":         {[]store.Job{run(database), drop, static}, "r 1 s"},
+		"MariaDB is restarted to open a database":              {[]store.Job{run(open), static, drop, nginx, closing}, "r s 1 1 1"},
+		"it waits for what needs MariaDB":                      {[]store.Job{run(restoreA), open, closing}, "r 1 2"},
+		"a database is closed at any time":                     {[]store.Job{run(restoreA), nginx, closing, applyB}, "r s s s"},
 		"the last address counts":                              {[]store.Job{run(email), email, restoreA}, "r 1 s"},
 		"nobody knows what it needs, so it runs alone":         {[]store.Job{run(restoreA), unread, applyB}, "r 1 2"},
 		"nothing runs during a restart":                        {[]store.Job{run(reboot), applyA, restoreA}, "r 1 1"},
