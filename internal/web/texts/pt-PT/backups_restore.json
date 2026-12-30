@@ -34,9 +34,9 @@
   "name_being_restored": "{name} está a ser restaurado a partir de uma cópia de segurança, por isso nenhum outro site pode ter este nome até isso terminar. Nada foi restaurado.",
 
   "ask": "Isto recupera o site {site} a partir da cópia de segurança de {backup}.",
-  "ask_comes_back": "**Volta:** os ficheiros, as bases de dados com as suas palavras-passe, as definições e os certificados, como estavam nessa altura.",
+  "ask_comes_back": "**Voltam:** os ficheiros, as bases de dados com as suas palavras-passe, as definições e os certificados, como estavam nessa altura.",
   "ask_redis": "**Volta vazio:** o Redis do site, se nessa altura tinha algum. Nenhuma cópia contém os seus dados.",
-  "ask_runs": "**Volta a funcionar:** os programas e as tarefas cron ativas, por exemplo para enviar e-mails, e os visitantes conseguem aceder ao site. Se nessa altura o site estava desativado, continua desativado.",
+  "ask_runs": "**Voltam a funcionar:** os programas e as tarefas cron ativas, por exemplo para enviar e-mails, e os visitantes conseguem aceder ao site. Se nessa altura o site estava desativado, continua desativado.",
   "ask_gets_in": "**Volta a ter acesso:** quem tiver uma das chaves SSH dessa altura, mesmo que alguém tenha eliminado a chave desde então.",
   "ask_in_the_way_if": "**Impedimento, se a rede do site estava fechada:** {why} Nesse caso, o restauro falha até isso ser reparado.",
   "ask_in_the_way": "**Impedimento:** {why} O restauro falha até isso ser reparado.",
@@ -46,7 +46,7 @@
   "ask_open": "**Acesso na rede:** tudo neste servidor e nas suas redes privadas. Nessa altura, a rede estava aberta.",
   "ask_closed": "**Acesso na rede:** a internet, as bases de dados do site, os sites deste servidor (não por HTTP/3) e os servidores de nomes. Nessa altura, a rede estava fechada.",
   "ask_closed_proxy": "**Acesso na rede:** a internet, as bases de dados do site, os sites deste servidor (não por HTTP/3), os servidores de nomes e {application}. Nessa altura, a rede estava fechada.",
-  "ask_allowed_again": "**Permitido novamente:** {exceptions}. Estas exceções aplicam-se de imediato, mesmo que hoje lá esteja outra coisa, por exemplo porque este é outro servidor.",
-  "ask_replaced": "**Substituído:** as definições, as tarefas cron, os programas, as chaves SSH e o Redis que o painel ainda tem na lista para ele.",
-  "ask_end": "Se alguém tinha conseguido entrar no site, escolha uma cópia de antes disso. Se o restauro falhar, nada do site fica no servidor."
+  "ask_allowed_again": "**Volta a ser permitido:** {exceptions}. Estas exceções aplicam-se de imediato, mesmo que hoje lá esteja outra coisa, por exemplo porque este é outro servidor.",
+  "ask_replaced": "**São substituídos:** as definições, as tarefas cron, os programas, as chaves SSH e o Redis que o painel ainda tem na lista para ele.",
+  "ask_end": "Se alguém tinha invadido o site, escolha uma cópia de antes disso. Se o restauro falhar, nada do site fica no servidor."
 }

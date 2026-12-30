@@ -107,7 +107,7 @@
   "more_sites": {"one": "Mais {n} site", "many": "Mais {n} de sites", "other": "Mais {n} sites"},
 
   "only_root": "Só no servidor",
-  "why_only_root": "Execute estes comandos no servidor, por SSH. O painel não o pode fazer, para que quem conseguir entrar nele não possa danificar as cópias.",
+  "why_only_root": "Execute estes comandos no servidor, por SSH. O painel não o pode fazer, para que quem o invadir não possa danificar as cópias.",
   "recovery_key": "Chave de recuperação",
   "nobody_without_key": "Sem ela, ninguém consegue ler uma cópia. Guarde-a noutro sítio que não este servidor.",
   "keep_key": "Foi mostrada uma vez durante a configuração. Se ninguém a anotou, consulte-a enquanto este servidor funciona:",
