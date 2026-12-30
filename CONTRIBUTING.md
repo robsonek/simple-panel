@@ -22,7 +22,7 @@ make docs     # the documentation as a site with a demo of the panel, in dist/do
 make vm-dev   # the panel in a virtual machine, for a browser at localhost:18080
 ```
 
-`make check` has to pass. GitHub runs it for every pull request, and next to it the tests with the race detector (`make race`).
+`make check` has to pass. GitHub runs it for every pull request, and next to it the tests on arm64 and those with the race detector (`make race`).
 
 What changes a server is tested on a real Debian 13 in virtual machines with [Lima](https://lima-vm.io):
 
@@ -33,9 +33,9 @@ make vm-test RUN=TestSitesAreIsolated BASE=web  # one test
 
 The machines have the processor of your computer: arm64 on a Mac, amd64 or arm64 (not tried) on Linux. On Linux, Lima needs QEMU and KVM: on Debian the packages `qemu-system-x86` (`qemu-system-arm` on arm64), `qemu-utils` and `ovmf` (`qemu-efi-aarch64`), and your user in the group `kvm`.
 
-Without Lima, push to a branch `vm/NAME` in your fork: GitHub then runs all of these tests, which takes about half an hour. Nothing runs them for a pull request, so say in yours which ones you have run.
+Without Lima, push to a branch `vm/NAME` in your fork: GitHub then runs all of these tests, which takes half an hour to an hour. Nothing runs them for a pull request, so say in yours which ones you have run.
 
-`make vm-security`, `make vm-panel-security` and `make vm-data-security` are lists of them about the isolation of sites, the access to the panel, and restores and secrets. The second one also needs Docker and GnuPG. [Releasing](docs/releasing.md#security-checks-before-signing) has the list that every release has to pass.
+`make vm-release-security` runs the most important ones on your computer. `make vm-security`, `make vm-panel-security` and `make vm-data-security` go deeper into the isolation of sites, the access to the panel, and restores and secrets. The first and the third of these four also need Docker and GnuPG. A release is only signed if all tests are green at GitHub for its commit, see [the tests before a release](docs/releasing.md#the-tests-before-a-release).
 
 ## The rules that matter most
 
@@ -43,7 +43,8 @@ Without Lima, push to a branch `vm/NAME` in your fork: GitHub then runs all of t
 - **Only typed operations.** The part that runs as root answers a fixed list of operations and checks every request again. There is none such as "run this command" or "write this file", and none will be added.
 - **No shell.** Programs are started by `internal/sysrun`, with an absolute path and a list of arguments.
 - **Root opens no path inside the directory of a site,** because the site could put a link there.
-- **An update breaks no server.** Configuration is tested before it is used, and the previous one comes back if something fails.
+- **A mistake breaks no server.** Configuration is tested before it is used, and the previous one comes back if something fails.
+- **Nothing only for earlier versions.** Until version 1.0, there is no code, documentation or test just for servers with an earlier version of the panel. If an update needs a step by hand, say so in the pull request, so that it gets into the release notes.
 
 [CLAUDE.md](CLAUDE.md) has the architecture and all other rules, with their reasons. It is written for people and for programs that write code.
 
