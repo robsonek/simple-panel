@@ -10,9 +10,8 @@ import (
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
-// How a place does, and how a site is saved in it. The pages say it only with these words. Each function returns
-// everything that is known, what is worst first and with its reason, so that nothing that is also true hides a failure. A
-// calm word is what is left if there is nothing.
+// How a place does, and how a site is saved in it: in order, failed, too old, or there is none yet. What the agent cannot
+// tell is "Not known", and never looks like "in order".
 
 // checksAreOld is the age of the last check of a place from which on nobody can say that it is in order. The agent
 // checks each one every week.
@@ -29,167 +28,85 @@ func itself(p api.BackupPlace) api.PlaceItself {
 	return api.PlaceItself{LastSuccess: p.LastSuccess, Error: p.Error, Whole: p.Error != ""}
 }
 
-// placeCondition is how the runs of everything went in a place. The dashboard goes by it as well.
-type placeCondition int
-
-const (
-	placeWell          placeCondition = iota
-	placeNew                          // none has ended there, but none is overdue: it is new, or the first one runs
-	placeNotKnown                     // none has ended there, and nobody can tell whether one is overdue
-	placeCatchesUp                    // the last one is old, but nothing has failed, and a new one runs or is about to
-	placeOld                          // the last one that succeeded is old
-	placeNeverComplete                // none has succeeded
-	placeNeverUsed                    // none has ended, although the server has been running for long enough
-	placeFailed                       // the last one, and the one that succeeded before it is not old
-)
-
-func (h *health) conditionOf(p api.BackupPlace, now time.Time) placeCondition {
-	own, limit := itself(p), backupAgeLimit(h.Backups.Hours)
-	failed, old := own.Error != "" || own.Whole, !own.LastSuccess.IsZero() && now.Sub(own.LastSuccess) > limit
-	switch {
-	case old && !failed && h.makesUp(p, now):
-		return placeCatchesUp
-	case old && p.LastRun.Sub(own.LastSuccess) <= limit && h.makesUp(p, now):
-		return placeFailed // it was not old yet when that happened, and the server was off since
-	case old:
-		return placeOld
-	case !p.LastRun.IsZero() && own.LastSuccess.IsZero():
-		return placeNeverComplete
-	case failed:
-		return placeFailed
-	case !p.LastRun.IsZero():
-		return placeWell
-	case h.Backups.Running, !p.Since.IsZero() && !fromTheFuture(now, p.Since) && now.Sub(p.Since) <= limit: // the first one can take many hours
-		return placeNew
-	case h.Server == nil || h.Server.Started.IsZero():
-		return placeNotKnown
-	case now.Sub(h.Server.Started) > limit:
-		return placeNeverUsed
-	}
-	return placeNew
-}
-
-// whatIsWrong says it for those that need somebody, or returns nil.
-func (c placeCondition) whatIsWrong(limit time.Duration) texts.Text {
-	switch c {
-	case placeOld:
-		return texts.Of("backups.older_than", "n", int(limit/time.Hour))
-	case placeNeverComplete:
-		return texts.Of("backups.never_complete")
-	case placeNeverUsed:
-		return texts.Of("backups.never_made", "n", int(limit/time.Hour))
-	}
-	return nil
-}
-
-// placeState is something that is not as it should be in a place. The page writes the word of each of them.
+// placeState is how a place does, apart from single sites. Its word is about the last run of everything and the last check.
 type placeState struct {
 	statusLabel
-	Bar    texts.Text   // its title on top of the page if it is dangerous, or nil
-	Says   []texts.Text // sentences, if the word is not enough
-	Damage bool         // it is about what is there, and not about new backups
-
-	ByItself bool // it is over soon, because a new backup runs or is about to
-	OfSites  bool // it is about single sites, which have words of their own
-	Expiry   bool // old backups are not deleted
+	Troubles []placeTrouble // each of them is a warning, and a bar on the page Backups
+	Old      bool           // there is no recent backup of everything, although one was due
+	MakesUp  bool           // that is so because the server was off, and a new one runs or is about to
+	NotKnown texts.Text     // why something about the place is not, whatever its word says, or nil
 }
 
-// placeStates returns why it is not certain that all is saved in a place and can be had back. "In order" is only true
-// without any.
-func (h *health) placeStates(p api.BackupPlace, now time.Time) (states []placeState) {
-	own, condition, title := itself(p), h.conditionOf(p, now), placeTitle(p.Name)
-	limit := backupAgeLimit(h.Backups.Hours)
-	add := func(is bool, state placeState) {
-		if is {
-			states = append(states, state)
-		}
-	}
-
-	last := placeState{statusLabel: statusLabel{texts.Of("backups.failed"), "status-red"}}
-	switch condition {
-	case placeOld:
-		last.Bar = texts.Of("backups.bar_old", "place", title)
-		if own.Error == "" && !own.Whole {
-			last.Label = texts.Of("backups.too_old")
-		}
-	case placeNeverComplete:
-		last.Bar = texts.Of("backups.bar_none", "place", title)
-	case placeNeverUsed:
-		last.Bar, last.Label = texts.Of("backups.bar_none", "place", title), texts.Of("backups.overdue")
-	case placeFailed:
-		last.Bar = texts.Of("backups.bar_failed", "place", title)
-	case placeWell, placeNew, placeNotKnown, placeCatchesUp:
-	}
-	if says := condition.whatIsWrong(limit); says != nil {
-		last.Says = append(last.Says, says)
-	}
-	if own.Error != "" && len(last.Says) > 0 {
-		last.Says = append(last.Says, texts.Of("backups.last_attempt_failed", "reason", oneReason(own.Error)))
-	} else if own.Error != "" {
-		last.Says = append(last.Says, oneReason(capital(own.Error)))
-	}
-	add(last.Bar != nil, last)
-
-	add(p.CheckError != "", placeState{statusLabel: statusLabel{texts.Of("backups.damaged"), "status-red"}, Bar: texts.Of("backups.bar_damaged", "place", title),
-		Says: []texts.Text{texts.Of("backups.check_failed", "reason", oneReason(p.CheckError))}, Damage: true})
-	soon := texts.Of("backups.new_one_soon")
-	if h.Backups.Running {
-		soon = texts.Of("backups.new_one_runs")
-	}
-	add(condition == placeCatchesUp, placeState{statusLabel: statusLabel{texts.Of("backups.too_old"), "status-orange"}, Says: []texts.Text{soon}, ByItself: true})
-	add(!p.CutOff.IsZero(), placeState{statusLabel: statusLabel{texts.Of("backups.cut_off"), "status-orange"}, Says: []texts.Text{texts.Of("backups.was_cut_off", "time", p.CutOff)}})
-	add(p.CutOffUnknown, placeState{statusLabel: statusLabel{texts.Of("backups.state_not_known"), "status-orange"}, Says: []texts.Text{texts.Of("backups.cut_off_not_known")}})
-	add(condition == placeNotKnown, placeState{statusLabel: statusLabel{texts.Of("backups.state_not_known"), "status-orange"}, Says: []texts.Text{texts.Of("backups.overdue_not_known")}})
-	waits := texts.Of("backups.not_used_yet")
-	if len(knownSites(p)) > 0 || slices.ContainsFunc(h.Backups.Deleted, func(d api.DeletedSite) bool { return slices.Contains(d.Places, p.Name) }) {
-		waits = texts.Of("backups.no_new_yet") // it has some of an earlier server, or of single sites
-	}
-	first := placeState{statusLabel: statusLabel{waits, "status-secondary"}}
-	if h.Backups.Running {
-		first.Says = []texts.Text{texts.Of("backups.new_one_runs")}
-	}
-	add(condition == placeNew, first)
-	// p.Error can still name a site that was saved by itself since the last run, so only the sites count.
-	add(h.someTroubled(p, now), placeState{statusLabel: statusLabel{texts.Of("backups.not_complete"), "status-orange"}, OfSites: true})
-	add(clockIsWrong(p, now), placeState{statusLabel: statusLabel{texts.Of("backups.not_certain"), "status-orange"}})
-	add(p.Address == "", placeState{statusLabel: statusLabel{texts.Of("backups.address_not_known"), "status-orange"}})
-	add(p.ExpiryError != "" || p.AsksRetention, placeState{statusLabel: statusLabel{texts.Of("backups.old_ones_stay"), "status-orange"}, Expiry: true})
-	add(!p.LastRun.IsZero() && now.Sub(p.Checked) > checksAreOld, placeState{statusLabel: statusLabel{texts.Of("backups.not_checked"), "status-orange"}})
-	add(len(h.neverSaved(p)) > 0, placeState{statusLabel: statusLabel{texts.Of("backups.not_all_yet"), "status-secondary"}})
-	return states
+// placeTrouble is something that needs somebody.
+type placeTrouble struct {
+	Key         string // of the warning
+	Title, Text texts.Text
 }
 
-// knownSites returns all sites about which a place says something, by their names.
-func knownSites(p api.BackupPlace) []api.BackupSite {
-	sites := slices.Clone(p.Sites)
-	for _, one := range p.Failing {
-		if !slices.ContainsFunc(sites, func(other api.BackupSite) bool { return other.Domain == one.Domain }) {
-			sites = append(sites, one)
-		}
+func (h *health) stateOf(p api.BackupPlace, now time.Time) (state placeState) {
+	own, limit, title := itself(p), backupAgeLimit(h.Backups.Hours), placeTitle(p.Name)
+	trouble := func(key string, title, text texts.Text) {
+		state.Troubles = append(state.Troubles, placeTrouble{key, title, text})
 	}
-	slices.SortFunc(sites, func(a, b api.BackupSite) int { return strings.Compare(a.Domain.String(), b.Domain.String()) })
+	if own.Error != "" || own.Whole || !p.LastRun.IsZero() && own.LastSuccess.IsZero() { // it can have no words for it
+		trouble("backup-failed", texts.Of("backups.bar_failed", "place", title), oneReason(capital(own.Error)))
+	}
+	if p.CheckError != "" {
+		trouble("backup-damaged", texts.Of("backups.bar_damaged", "place", title), texts.Of("backups.check_failed", "reason", oneReason(p.CheckError)))
+	}
+	times := []time.Time{p.Since, p.LastRun, own.LastSuccess, p.Checked}
+	for _, one := range sitesOf(p) {
+		times = append(times, lastSaved(one))
+	}
+	if fromTheFuture(now, times...) {
+		state.NotKnown = texts.Of("backups.clock_wrong")
+	} else if p.NotKnown || p.Address == "" || len(state.Troubles) == 0 && !p.LastRun.IsZero() && now.Sub(p.Checked) > checksAreOld {
+		state.NotKnown = inAgentLog
+	}
+	// Each trouble is found by itself, and only then comes the one word, or a warning would go away because of another one.
+	failed := len(state.Troubles) > 0
+	switch {
+	case !own.LastSuccess.IsZero():
+		if state.Old = now.Sub(own.LastSuccess) > limit; !state.Old {
+			break
+		}
+		if state.MakesUp = h.makesUp(p, now); !state.MakesUp {
+			trouble("backup-old", texts.Of("backups.bar_old", "place", title), texts.Of("backups.older_than", "n", int(limit/time.Hour)))
+		}
+	case !p.LastRun.IsZero() || h.Backups.Running || now.Sub(p.Since) <= limit: // the first one can take many hours
+	case h.Server == nil || h.Server.Started.IsZero():
+		state.NotKnown = inAgentLog
+	case now.Sub(h.Server.Started) > limit:
+		state.Old = true
+		trouble("backup-old", texts.Of("backups.bar_none", "place", title), texts.Of("backups.never_made", "n", int(limit/time.Hour)))
+	}
+	switch {
+	case failed:
+		state.statusLabel = statusLabel{texts.Of("backups.failed"), "status-red"}
+	case state.MakesUp:
+		state.statusLabel = statusLabel{texts.Of("backups.too_old"), "status-orange"}
+	case state.Old:
+		state.statusLabel = statusLabel{texts.Of("backups.too_old"), "status-red"}
+	case state.NotKnown != nil:
+		state.statusLabel = statusLabel{texts.Of("backups.state_not_known"), "status-orange"}
+	case own.LastSuccess.IsZero():
+		state.statusLabel = statusLabel{texts.Of("sites_backups.none_yet"), "status-secondary"}
+	default:
+		state.statusLabel = statusLabel{texts.Of("backups.in_order"), "status-green"}
+	}
+	return state
+}
+
+// sitesOf returns all that a place says about single sites. One that has failed can be there twice.
+func sitesOf(p api.BackupPlace) []api.BackupSite {
+	sites := slices.Concat(p.Sites, p.Failing)
+	if p.Site != nil {
+		sites = append(sites, *p.Site)
+	}
 	return sites
 }
 
-// neverSaved returns the sites that the panel lists and of which a place has recorded nothing, although others are saved
-// there: they were created or brought back since the last run. One that the server certainly does not have is not among
-// them, nor one whose creation has failed: no backup will have them, and their own pages say how they are.
-func (h *health) neverSaved(p api.BackupPlace) (names []texts.Text) {
-	if p.LastRun.IsZero() || itself(p).Whole {
-		return nil
-	}
-	known := knownSites(p)
-	for _, site := range h.Sites {
-		domain := site.Spec.Domain
-		if !site.New() && !h.lacks(domain) && !slices.ContainsFunc(known, func(one api.BackupSite) bool { return one.Domain == domain }) &&
-			!slices.ContainsFunc(h.Backups.Deleted, func(d api.DeletedSite) bool { return d.Domain == domain }) {
-			names = append(names, texts.Verbatim(domain.String()))
-		}
-	}
-	return names
-}
-
-// lastSaved returns when a site was last saved, but for databases that MariaDB has lost.
+// lastSaved returns when a site was last saved, with everything or without what could not be saved.
 func lastSaved(one api.BackupSite) time.Time {
 	if one.LastSaved.After(one.LastSuccess) {
 		return one.LastSaved
@@ -197,75 +114,61 @@ func lastSaved(one api.BackupSite) time.Time {
 	return one.LastSuccess
 }
 
-// siteState is why it is not certain that all of a site is saved in a place.
-type siteState struct {
-	statusLabel
-	Rank    int        // the lowest is the worst, also of those of several places
-	Says    texts.Text // what it means. Only the worst one has its word on the pages, so each has a sentence
-	OfPlace bool       // it is so for all sites there, and the word of the place says it, so a list of sites does not
-	Failed  bool       // it was not saved, or not a database that MariaDB has lost
-	CutOff  bool       // the run was cut off before it came to the site
+// isOld reports whether there are backups of a site, but no recent one.
+func (h *health) isOld(one api.BackupSite, now time.Time) bool {
+	last := lastSaved(one)
+	return !last.IsZero() && now.Sub(last) > backupAgeLimit(h.Backups.Hours)
 }
 
-// siteStates returns all of them. A site is only saved without any: the last run of everything has saved it there, or
-// somebody has since then.
-func (h *health) siteStates(p api.BackupPlace, one api.BackupSite, now time.Time) (states []siteState) {
-	own, condition, last := itself(p), h.conditionOf(p, now), lastSaved(one)
-	rank := 0
-	add := func(is bool, class string, label, says texts.Text, ofPlace bool) {
-		if rank++; is {
-			states = append(states, siteState{statusLabel: statusLabel{label, class}, Rank: rank, Says: says, OfPlace: ofPlace})
+// siteState is how a site is saved in a place, which is as stateOf says. newest is its newest backup there, or nil if there is none: it can be of a time
+// that the place has recorded nothing about, for example from before the site was brought back.
+func (h *health) siteState(p api.BackupPlace, place placeState, one api.BackupSite, newest *api.BackupSnapshot, now time.Time) (label statusLabel, says []texts.Text) {
+	last := lastSaved(one)
+	switch {
+	case one.Error != "":
+		label, says = statusLabel{texts.Of("backups.failed"), "status-orange"}, []texts.Text{oneReason(one.Error)}
+	case p.CheckError != "" || itself(p).Whole:
+		label = place.statusLabel
+		for _, trouble := range place.Troubles {
+			says = append(says, trouble.Text)
 		}
+	case h.isOld(one, now):
+		label = statusLabel{texts.Of("backups.too_old"), "status-orange"}
+	case place.NotKnown != nil:
+		label = statusLabel{texts.Of("backups.state_not_known"), "status-orange"}
+	case last.IsZero():
+		label = statusLabel{texts.Of("sites_backups.none_yet"), "status-secondary"}
+	default:
+		label = statusLabel{texts.Of("sites_backups.saved"), "status-green"}
 	}
-	next := func(is bool, label, says texts.Text, ofPlace bool) { add(is, "status-orange", label, says, ofPlace) }
-	// mark is about the state right before it, if that is there.
-	mark := func(set func(*siteState)) {
-		if last := len(states) - 1; last >= 0 && states[last].Rank == rank {
-			set(&states[last])
-		}
-	}
-	alsoOfPlace := one.Error == "" || !strings.Contains(own.Error, one.Error)
-	next(one.Error != "" && len(one.Lacks) == 0, texts.Of("backups.failed"), oneReason(one.Error), false)
-	mark(func(s *siteState) { s.Failed = true })
-	add(p.Own != nil && own.Whole && alsoOfPlace, "status-red", texts.Of("backups.failed"), texts.Of("backups.nothing_saved", "reason", oneReason(own.Error)), true)
-	add(p.CheckError != "", "status-red", texts.Of("backups.damaged"), texts.Of("backups.check_failed", "reason", oneReason(p.CheckError)), true)
-	next(len(one.Lacks) > 0, texts.Of("backups.lacks_database"), oneReason(one.Error), false)
-	mark(func(s *siteState) { s.Failed = len(one.Lacks) > 0 })
-	next(!last.IsZero() && one.Error == "" && now.Sub(last) > backupAgeLimit(h.Backups.Hours), texts.Of("backups.too_old"), texts.Of("backups.site_too_old"),
-		(condition == placeOld || condition == placeCatchesUp) && own.LastSuccess.Sub(last) <= backupAgeLimit(h.Backups.Hours))
-	next(!p.CutOff.IsZero() && !last.IsZero() && last.Before(p.CutOff) && !p.CutOff.After(now), texts.Of("backups.cut_off"), texts.Of("backups.cut_off_before", "time", p.CutOff), false)
-	mark(func(s *siteState) { s.CutOff = true })
-	next(p.CutOffUnknown, texts.Of("backups.state_not_known"), texts.Of("backups.cut_off_not_known"), true)
-	// If the clock was put back during the run, nobody can compare the two.
-	next(!last.IsZero() && one.Error == "" && !own.Whole && last.Before(p.LastBegan) && !p.LastBegan.After(p.LastRun), texts.Of("backups.left_out"), texts.Of("backups.was_left_out"), false)
-	next(fromTheFuture(now, one.LastSuccess, one.LastSaved), texts.Of("backups.not_certain"), texts.Of("backups.site_time_ahead"), false)
-	next(p.CutOff.After(now), texts.Of("backups.not_certain"), texts.Of("backups.was_cut_off", "time", p.CutOff), true)
-	next(one.Note != "", texts.Of("backups.lacks_files"), oneReason(one.Note), false)
-	return states
-}
-
-// lastOfSite says when a site was last saved in a place. newest is its newest backup there, or nil if there is none: it
-// can be of a time that the place has recorded nothing about, for example from before the site was brought back.
-func lastOfSite(one api.BackupSite, newest *api.BackupSnapshot) texts.Text {
-	switch last := lastSaved(one); {
-	case !last.IsZero() && len(one.Lacks) > 0:
-		return texts.Of("backups.site_last_but", "time", last)
+	switch {
 	case !last.IsZero():
-		return texts.Of("backups.site_last", "time", last)
+		says = append(says, texts.Of("backups.site_last", "time", last))
 	case newest != nil:
-		return texts.Of("backups.site_earlier", "time", newest.Time)
+		says = append(says, texts.Of("backups.site_earlier", "time", newest.Time))
+	case one.Error != "":
+		says = append(says, texts.Of("backups.site_none"))
 	}
-	return texts.Of("backups.site_none")
+	return label, says
 }
 
-// ownStates are those of a site alone.
-func (h *health) ownStates(p api.BackupPlace, one api.BackupSite, now time.Time) []siteState {
-	return slices.DeleteFunc(h.siteStates(p, one, now), func(s siteState) bool { return s.OfPlace })
-}
-
-// someTroubled reports whether not everything of some site is saved in a place, apart from what is so for the whole place.
-func (h *health) someTroubled(p api.BackupPlace, now time.Time) bool {
-	return slices.ContainsFunc(knownSites(p), func(one api.BackupSite) bool { return len(h.ownStates(p, one, now)) > 0 })
+// unsavedIn returns the sites that a place could not save, or not all of them, or of which it has no recent backup. If that is
+// so for the whole place, it says so itself, and they are in ofPlace.
+func (h *health) unsavedIn(p api.BackupPlace, now time.Time) (sites, ofPlace []api.BackupSite) {
+	whole := itself(p).Whole
+	if sites = slices.Clone(p.Failing); whole {
+		sites, ofPlace = nil, sites
+	}
+	recent := !itself(p).LastSuccess.IsZero() && now.Sub(itself(p).LastSuccess) <= backupAgeLimit(h.Backups.Hours)
+	for _, one := range p.Sites {
+		switch old := one.Error == "" && h.isOld(one, now); {
+		case old && recent && !whole:
+			sites = append(sites, one)
+		case old:
+			ofPlace = append(ofPlace, one)
+		}
+	}
+	return sites, ofPlace
 }
 
 // timetable says when the next backup of everything begins, and how often that is. The label is for what needs somebody.
@@ -281,11 +184,7 @@ func timetable(list api.BackupList) (label statusLabel, says texts.Text) {
 	return statusLabel{}, texts.Of("backups.next_at", "time", list.Next, "every", intervalName(list.Hours))
 }
 
-// clockIsWrong reports whether something about a place has a time that is still to come.
-func clockIsWrong(p api.BackupPlace, now time.Time) bool {
-	return fromTheFuture(now, p.Since, p.LastBegan, p.CutOff, p.LastRun, itself(p).LastSuccess, p.Checked)
-}
-
+// fromTheFuture reports whether one of these times is still to come, so that nobody can say how old anything is.
 func fromTheFuture(now time.Time, times ...time.Time) bool {
 	return slices.ContainsFunc(times, func(t time.Time) bool { return t.After(now.Add(clockSkew)) })
 }

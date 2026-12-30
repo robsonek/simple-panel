@@ -8,7 +8,6 @@
   "on_disks": "co je na discích",
   "usage": "kolik místa na discích zabírají weby",
   "load_and_memory": "zátěž, paměť a to, zda je potřeba server restartovat",
-  "since_when": "od kdy server běží",
   "services": "služby",
   "service": "jak běží služba {service}",
   "service_strange": "Agent dává odpověď, kterou panel nezná.",

@@ -5,7 +5,6 @@
 
   "state": "Estado",
   "saved": "Guardada",
-  "other_problem": "A última cópia de tudo teve aí outro problema: {reason}",
   "none_yet": "Ainda sem cópia",
   "how_long": "Durante quanto tempo são guardadas",
   "with_all": "A cópia de segurança de todos os sites é feita em conjunto, veja [Cópias de segurança](backups).",

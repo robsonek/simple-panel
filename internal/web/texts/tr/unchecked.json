@@ -9,7 +9,6 @@
   "on_disks": "disklerde ne olduğu",
   "usage": "sitelerin disklerde ne kadar yer kapladığı",
   "load_and_memory": "yük, bellek ve sunucunun yeniden başlatılmasının gerekip gerekmediği",
-  "since_when": "sunucunun ne zamandan beri çalıştığı",
   "services": "hizmetler",
   "service": "{service} hizmetinin nasıl çalıştığı",
   "service_strange": "Sunucu aracısı, panelin tanımadığı bir yanıt veriyor.",

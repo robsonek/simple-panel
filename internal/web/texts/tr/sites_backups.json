@@ -5,7 +5,6 @@
 
   "state": "Durum",
   "saved": "Kaydedildi",
-  "other_problem": "Her şeyin son yedeklemesinde orada başka bir sorun çıktı: {reason}",
   "none_yet": "Henüz yedek yok",
   "how_long": "Saklama süresi",
   "with_all": "Tüm siteler birlikte yedeklenir, bkz. [Yedekler](backups).",

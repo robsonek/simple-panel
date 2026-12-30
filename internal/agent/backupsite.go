@@ -429,11 +429,8 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 	if reason != "" {
 		tags = append(tags, reasonTag+reason)
 	}
-	var lacks error
 	if len(missing) > 0 {
 		tags = append(tags, lackingTag)
-		lacks = &lackingError{missing}
-		p("Warning: " + lacks.Error())
 	}
 	for _, r := range roomy {
 		err := staged
@@ -449,21 +446,17 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 		if ctx.Err() != nil {
 			return failed, ctx.Err()
 		}
-		note := ""
-		if err == nil {
-			if saved.LeftOut > 0 {
-				left := fmt.Sprintf("The backup lacks directories or files whose paths are too long for any program to open: %d.", saved.LeftOut)
-				p(left)
-				note = left
-			}
-			snap := snapshot{ID: saved.ID, Host: domain.String(), Time: a.now().UTC(), Size: saved.Size, Reason: reason, Lacking: lacks != nil}
+		saves := err == nil
+		if saves {
+			snap := snapshot{ID: saved.ID, Host: domain.String(), Time: a.now().UTC(), Size: saved.Size, Reason: reason, Lacking: len(missing) > 0}
 			if err := a.addSnapshot(r, snap); err != nil {
 				slog.Error("the panel does not show a backup yet", "site", domain.String(), "error", err)
 			}
-			err = lacks
+			if err = incomplete(missing, saved.LeftOut); err != nil {
+				p("Warning: " + err.Error())
+			}
 		}
-		saves := err == nil || err == lacks //nolint:errorlint // it is this very one
-		err = a.recordSiteBackup(r, domain, siteOutcome{err: err, note: note, reason: reason, read: read}, p)
+		err = a.recordSiteBackup(r, domain, siteOutcome{err: err, reason: reason, read: read}, p)
 		if saves && reason != "" {
 			err = nil // before a deletion or a restore it is as good as it can be, and what comes next only needs that
 		}
@@ -474,11 +467,24 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 	return failed, staged
 }
 
-// lackingError is why a backup is no success although it has everything that there is.
-type lackingError struct{ databases []string }
+// incompleteError is why a backup is no success although it has everything that could be saved.
+type incompleteError struct{ text string }
 
-func (e *lackingError) Error() string {
-	return fmt.Sprintf("MariaDB does not have the database %s any more, so it is not in the new backup, which has everything else. Restore the databases from an earlier one, or delete this one in the panel if it can go", strings.Join(e.databases, ", "))
+func (e *incompleteError) Error() string { return e.text }
+
+// incomplete says what a backup lacks: databases that MariaDB has lost, and files. It returns nil if it has everything.
+func incomplete(databases []string, files int) error {
+	var lacks []string
+	if len(databases) > 0 {
+		lacks = append(lacks, fmt.Sprintf("Restore the databases of the site from an earlier backup, or delete what can go in the panel, because the new one has everything but that: MariaDB does not have the database %s any more", strings.Join(databases, ", ")))
+	}
+	if files > 0 {
+		lacks = append(lacks, fmt.Sprintf("the new backup lacks directories or files whose paths are too long for any program to open: %d", files))
+	}
+	if len(lacks) == 0 {
+		return nil
+	}
+	return &incompleteError{strings.Join(lacks, "\n")}
 }
 
 // unrecorded is what became of a backup that the panel does not get to know. err is why the backup failed, or nil.
@@ -501,10 +507,10 @@ func (e *unrecorded) Unwrap() []error {
 
 // siteOutcome is what became of a backup of a site.
 type siteOutcome struct {
-	err          error
-	note, reason string
-	read         time.Time // when it began to read the site
-	busy         bool      // nobody has tried, because something else was at work with the site
+	err    error
+	reason string
+	read   time.Time // when it began to read the site
+	busy   bool      // nobody has tried, because something else was at work with the site
 }
 
 // recordSiteBackup notes for the panel what became of a backup of a site, and returns why it failed. That is nil also if
@@ -526,12 +532,9 @@ func (a *Agent) recordSiteBackup(r *repository, domain ident.Domain, outcome sit
 			}
 			_, slow := errors.AsType[*slowError](err)
 			saved := a.now()
-			of.Error, of.Note, of.Slow, of.Lacks = "", outcome.note, slow, nil
+			of.Error, of.Slow = "", slow
 			of.UID = cmp.Or(uid, of.UID)
-			lacking, lacks := errors.AsType[*lackingError](err)
-			if lacks {
-				of.Lacks = lacking.databases
-			}
+			_, lacks := errors.AsType[*incompleteError](err)
 			if err != nil {
 				of.Error = plain(err)
 			} else {
@@ -717,6 +720,9 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 	}
 	for _, r := range repos {
 		if err := a.changePlace(r, func(_ *backupState, place *placeState) error {
+			if !place.Began.IsZero() {
+				place.cutOff() // until this run has ended
+			}
 			place.Began = began
 			return nil
 		}); err != nil { // nobody gets to know then if this run is cut off
@@ -741,7 +747,7 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 				return ctx.Err()
 			}
 			if tried {
-				run.sites = append(run.sites, domain.String())
+				run.sites++
 			}
 			if err != nil {
 				problems[r.place] = append(problems[r.place], domain.String()+": "+plain(err))
@@ -782,19 +788,13 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 			if place.Own != nil {
 				before = place.Own.LastSuccess
 			}
-			place.LastBegan, place.Began = began, time.Time{}
+			place.Began = time.Time{}
 			// One time for all of it, so that whoever compares them sees that they are of the same run.
 			ended := a.now()
 			place.LastRun, place.Error, place.Own = ended, problem, own[r.place].result(problem, before, ended)
 			maps.DeleteFunc(place.Sites, func(host string, _ siteBackupState) bool {
 				return !slices.ContainsFunc(present, func(d ident.Domain) bool { return d.String() == host })
 			})
-			for _, host := range own[r.place].sites {
-				if of, ok := place.Sites[host]; ok {
-					of.OfRun = true
-					place.Sites[host] = of
-				}
-			}
 			if problem == "" {
 				place.LastSuccess = place.LastRun
 			}
@@ -809,7 +809,7 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 type placeRun struct {
 	closed   bool     // nobody could save anything there
 	problems []string // that no site has to do with
-	sites    []string // to which it has come
+	sites    int      // to which it has come
 	failed   int      // of these
 	full     string   // the first of them that had no room, and why; the others can be smaller
 }
@@ -821,7 +821,7 @@ func (r *placeRun) missed(domain ident.Domain, err error) {
 			return
 		}
 	}
-	if _, lacks := errors.AsType[*lackingError](err); lacks {
+	if _, lacks := errors.AsType[*incompleteError](err); lacks {
 		return // there is a backup
 	}
 	r.failed++
@@ -840,7 +840,7 @@ func (r *placeRun) result(all string, before, now time.Time) *api.PlaceItself {
 		problems = append([]string{"there is not enough room for every site: " + r.full}, problems...)
 	}
 	itself := &api.PlaceItself{LastSuccess: before, Error: summarize(problems)}
-	if r.closed || r.failed > 0 && r.failed == len(r.sites) && (len(r.sites) > 1 || r.full != "") {
+	if r.closed || r.failed > 0 && r.failed == r.sites && (r.sites > 1 || r.full != "") {
 		itself.Error, itself.Whole = all, true
 	}
 	if itself.Error == "" {

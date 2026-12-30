@@ -9,7 +9,6 @@
   "on_disks": "o que está nos discos",
   "usage": "o que os sites ocupam nos discos",
   "load_and_memory": "a carga, a memória e se o servidor tem de ser reiniciado",
-  "since_when": "desde quando o servidor está ligado",
   "services": "os serviços",
   "service": "o estado do serviço {service}",
   "service_strange": "O agente dá uma resposta que o painel não conhece.",

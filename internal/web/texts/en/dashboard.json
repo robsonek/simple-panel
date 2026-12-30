@@ -12,11 +12,6 @@
 
   "firewall_differs": "The firewall is not as in the panel",
   "firewall_differs_text": "The last change of its rules failed or was interrupted, or the server does not have all of your ports.",
-  "backups_odd": "Something about the backups is not as usual",
-  "place_odd": "{place}: {words}.",
-  "site_odd": "{site}: {places}.",
-  "place_of_site": "{words} ({place})",
-  "more_sites_odd": {"one": "The page Backups names {n} other site.", "other": "The page Backups names {n} other sites."},
   "ports_closed": {"one": "A port that this server needs is closed", "other": "{n} ports that this server needs are closed"},
   "ports_partly": {"one": "A port that this server needs is not open to everybody", "other": "{n} ports that this server needs are not open to everybody"},
   "port_closed": "{port}, {purpose}: {state}.",

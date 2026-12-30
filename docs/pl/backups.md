@@ -45,37 +45,31 @@ Jeśli jedno miejsce zawiedzie, drugie działa dalej. Strony **Pulpit** i **Kopi
 
 ### Co mówi strona Kopie zapasowe
 
-W części **Stan** przy każdym miejscu jest słowo, które mówi, jak się ono ma. Jeśli pasuje kilka, widać wszystkie, najgorsze na początku. **W porządku** oznacza, że ostatnia kopia całości się udała i jest aktualna, że każda witryna jest zapisana ze wszystkim, co do niej należy, że ostatnie sprawdzenie niczego nie wykryło i że stare kopie są usuwane. W innym razie zobaczysz coś z tej listy:
+W części **Stan** przy każdym miejscu jest jedno słowo, które mówi, jak się ono ma:
 
-- **Nie udało się**: ostatnia kopia całości się nie udała albo nie objęła wszystkiego. Powód jest na górze strony.
-- **Za stara** lub **Spóźniona**: ostatnia udana jest zbyt dawna albo żadna się jeszcze nie zakończyła, choć serwer używa tego miejsca już wystarczająco długo. Jeśli serwer był przez jakiś czas wyłączony, nowa kopia zaczyna się sama, a strona o tym informuje.
-- **Przerwano**: kopia całości nie dobiegła końca, na przykład przez ponowne uruchomienie serwera. To, do czego nie doszła, ma tylko wcześniejsze kopie, a lista **Witryny z problemem** wymienia te witryny. Aby to nadrobić, wybierz **Zrób teraz kopię całości**.
-- **Może uszkodzone**: cotygodniowe sprawdzenie wykryło problem. **Co zrobić** prowadzi do [odpowiednich kroków](#when-something-goes-wrong).
-- **Niekompletna**: nie udało się zapisać jakiejś witryny, czegoś w jej kopii brakuje albo coś innego właśnie na niej pracowało, więc ostatnia kopia całości ją pominęła. Lista **Witryny z problemem** mówi, o którą chodzi i dlaczego. **Otwórz** prowadzi do jej zakładki **Kopie zapasowe**, gdzie możesz zrobić jej kopię albo przywrócić wcześniejszą.
-- **Jeszcze nie wszystkie witryny**: od ostatniej kopii całości jakaś witryna została utworzona albo odzyskana.
-- **Stare zostają**: żadna stara kopia nie jest usuwana, więc kopie zajmują coraz więcej miejsca. Powód jest nad nazwą miejsca.
-- **Niesprawdzone**: ostatnie sprawdzenie było ponad trzy tygodnie temu albo jeszcze żadnego nie było.
-- **Czas niepewny**: coś ma tam czas z przyszłości, więc zegar serwera chodzi źle teraz albo chodził źle wtedy. Dopóki się to nie wyjaśni, nie da się powiedzieć, z kiedy są kopie.
-- **Adres nieznany**: nie da się odczytać ustawień zdalnego miejsca. `sudo simple-panel backup setup` tworzy nowe.
-- **Jeszcze nieużywane** lub **Nowej jeszcze nie ma**: pierwsza kopia całości dopiero powstanie.
-- **Nie wiadomo**: serwer nie podaje, czy ostatnia kopia całości została przerwana albo od kiedy działa, więc nie da się powiedzieć, czy któraś jest spóźniona.
+- **W porządku**: ostatnia kopia całości się udała i jest aktualna, a ostatnie sprawdzenie niczego nie wykryło.
+- **Nie udało się**: ostatnia kopia całości się nie udała albo została przerwana, cotygodniowe sprawdzenie wykryło problem albo nie udało się zapisać jakiejś witryny. Powód jest na górze strony, a jeśli chodzi o pojedyncze witryny, na liście **Witryny z problemem**. **Otwórz** prowadzi do zakładki **Kopie zapasowe** witryny, gdzie możesz zrobić jej kopię albo przywrócić wcześniejszą.
+- **Za stara**: ostatnia udana jest zbyt dawna albo żadna się jeszcze nie zakończyła, choć serwer używa tego miejsca już wystarczająco długo. Jeśli serwer był przez jakiś czas wyłączony, nowa kopia zaczyna się sama.
+- **Jeszcze bez kopii**: pierwsza kopia całości dopiero powstanie.
+- **Nie wiadomo**: serwer nie potrafi podać wszystkiego, co jest do tego potrzebne, na przykład dlatego, że jego zegar chodzi albo chodził źle, że od trzech tygodni nie było sprawdzenia albo że nie da się odczytać ustawień zdalnego miejsca. Informuje o tym także góra strony. `sudo simple-panel setup` ustawia zegar, a `sudo simple-panel backup setup` tworzy nowe ustawienia zdalnego miejsca.
+
+Jeśli w którymś miejscu żadna stara kopia nie jest usuwana, ostrzeżenie nad jego nazwą podaje powód.
 
 Niżej, pod nazwą **Klucz odzyskiwania**, jest polecenie, które pokazuje ten klucz, dopóki serwer działa, na wypadek gdyby nikt go nie zapisał.
 
-Zakładka **Kopie zapasowe** witryny mówi to samo o tej jednej witrynie: **Zapisana** oznacza, że jej ostatnia kopia w danym miejscu ma wszystko i jest aktualna oraz że ostatnia kopia całości jej nie pominęła.
+Zakładka **Kopie zapasowe** witryny mówi to samo o tej jednej witrynie: **Zapisana** oznacza, że jej ostatnia kopia w danym miejscu ma wszystko i jest aktualna.
 
 ### Gdy kopia się nie uda
 
 **Pulpit** odróżnia awarię całego miejsca od kłopotów z pojedynczymi witrynami, tak samo jak [maile](notifications.md):
 
 - **Miejsce:** nie da się z nim połączyć, nie udało się tam zapisać żadnej z kilku witryn, zabrakło miejsca, choćby tylko dla jednej witryny, albo nie zapisało się coś z samego panelu. To jest pilne.
-- **Pojedyncze witryny:** jedno ostrzeżenie wymienia je wszystkie, z miejscem i powodem, na przykład tabelą, której nie da się odczytać. Ich wcześniejsze kopie zostają, a następna kopia całości próbuje ponownie. Aby spróbować od razu, wybierz **Zrób kopię teraz** na zakładce **Kopie zapasowe** witryny.
-- **Witryny, które straciły bazę danych:** w MariaDB nie ma już bazy danych, którą panel ma na liście tej witryny. Nowe kopie zawierają wszystko inne, więc to nie jest pilne, ale kolejna próba tego nie naprawi. Przywróć bazy danych z wcześniejszej kopii albo usuń tę bazę w panelu, jeśli nie jest potrzebna.
-- **Witryny, które nigdzie nie mają aktualnej kopii:** to też jest pilne. To, jaka kopia jest aktualna, zależy od tego, jak często powstają kopie, zobacz niżej. Jeśli serwer był przez jakiś czas wyłączony, sam robi potem kopię, a panel czeka na nią, zanim uzna to za pilne, chyba że witryna już wcześniej nie miała aktualnej kopii.
+- **Pojedyncze witryny:** jedno ostrzeżenie wymienia je wszystkie, z miejscem i powodem, na przykład tabelą, której nie da się odczytać, albo bazą danych, której nie ma już w MariaDB. Ich wcześniejsze kopie zostają, a następna kopia całości próbuje ponownie. Aby spróbować od razu, wybierz **Zrób kopię teraz** na zakładce **Kopie zapasowe** witryny.
+- **Witryny, które nigdzie nie mają aktualnej kopii:** to też jest pilne. To, jaka kopia jest aktualna, zależy od tego, jak często powstają kopie, zobacz niżej.
 
 Nowa witryna, która nie ma jeszcze kopii, to nie problem: obejmie ją następna kopia całości. Ostrzeżenie znika, gdy w tym samym miejscu uda się następna kopia witryny, bez względu na to, kto ją zaczął.
 
-Panel ostrzega też, gdy w jednym z miejsc brakuje dwóch kopii z rzędu: po 12, 24 lub 48 godzinach, jeśli kopie powstają co 6, 12 lub 24 godziny. Przy kopiach co godzinę ostrzega po 6 godzinach, bo tyle może trwać wysyłanie. Tę samą granicę **Pulpit** stosuje do czasu, przez jaki serwer działa bez pierwszej kopii w danym miejscu.
+Jeśli serwer był przez jakiś czas wyłączony, sam robi potem kopię, a panel nie nazywa miejsca zbyt starym, zanim się ona nie zakończy. W innych przypadkach ostrzega, gdy w jednym z miejsc brakuje dwóch kopii z rzędu: po 12, 24 lub 48 godzinach, jeśli kopie powstają co 6, 12 lub 24 godziny. Przy kopiach co godzinę ostrzega po 6 godzinach, bo tyle może trwać wysyłanie. Tę samą granicę **Pulpit** stosuje do czasu, przez jaki serwer działa bez pierwszej kopii w danym miejscu.
 
 Miejsca są używane jedno po drugim: najpierw każda witryna jest zapisywana na serwerze, a potem każda w zdalnym miejscu. Dzięki temu żadna witryna nie czeka z zapisaniem na serwerze, aż inna zostanie wysłana. Nowa kopia całości zaczyna się jednak dopiero po zakończeniu poprzedniej: dopóki trwa zdalna, nie zaczyna się nowa lokalna. Wolne wysyłanie do zdalnego miejsca opóźnia więc następną kopię każdej witryny, także tę na serwerze: jeśli wysyłanie trwa u Ciebie godzinami, lokalnych kopii jest mniej, niż wynika z ustawień.
 
@@ -328,6 +322,7 @@ Komunikaty serwera są po angielsku, więc podajemy je tu tak, jak je zobaczysz.
 - **„MariaDB does not have the database ... any more”**: tej bazy danych już nie ma, bo usunęła ją sama witryna. Jej użytkownik bazy danych może to zrobić. Nowe kopie zawierają wszystko inne. Ostatnia, w której ta baza jest, zostaje, dopóki nie zdecydujesz: przywróć z niej bazy danych witryny albo usuń tę bazę w panelu, jeśli nie jest potrzebna.
 - **Wyłączony harmonogram albo brak repozytorium**: `sudo simple-panel setup` możesz uruchomić w każdej chwili. Włącza kopie z powrotem, chyba że ktoś je wyłączył, tworzy nowe repozytorium, jeśli go nie ma, i o tym informuje.
 - **Sprawdzenie wykryło błąd**: coś w repozytorium jest uszkodzone. Przenieś katalog `/var/backups/simple-panel` w inne miejsce i uruchom `sudo simple-panel setup`, a w przypadku zdalnego miejsca użyj innego katalogu, żeby nowe kopie były dobre. Zachowaj stare repozytorium: większość nadal da się odczytać.
+- **Tworzenie kopii zostało przerwane**, na przykład przez ponowne uruchomienie serwera: to, do czego nie doszło, ma tylko wcześniejsze kopie. Nadrobi to następna kopia całości. Aby zrobić ją od razu, wybierz **Zrób teraz kopię całości** na stronie **Kopie zapasowe**.
 - **Przywracanie zostało przerwane**, na przykład przez ponowne uruchomienie serwera: w ciągu minuty od startu panel przywraca witrynę do poprzedniego stanu.
 - **„... could not all be created again”** po nieudanym przywracaniu: tabele i pliki są takie jak przedtem, ale MariaDB odrzuciła któryś z widoków, wyzwalaczy, procedur lub funkcji, zwykle dlatego, że utworzył go root, a użytkownikowi witryny tego nie wolno. Komunikat podaje nazwę pliku, w którym są wszystkie, i polecenie, które wczytuje go jako użytkownik bazy danych, na przykład `sudo cat /var/lib/simple-panel/backup/kept/shop-20261223-100000.sql | mariadb --sandbox --binary-mode --skip-local-infile --force --user=shop --password shop`. Pyta ono o hasło tego użytkownika, które jest w konfiguracji witryny, i tworzy wszystko, co wolno mu utworzyć. **Nigdy nie wczytuj tego pliku jako root MariaDB**, także przez `sudo mariadb`: jego zawartość napisała witryna, a ktoś, kto się do niej włamał, może ukryć tam instrukcje, które wykonałyby się wtedy z pełnymi uprawnieniami. Przeczytaj plik i utwórz ręcznie to, co utworzył root. Potem zastosuj ponownie ustawienia witryny w panelu.
 - **„Something still holds a lock on the database ...”**: transakcja, która została przygotowana (`XA PREPARE`) i porzucona, trzyma swoje blokady bez żadnego połączenia, a przywracanie lub usuwanie czeka na nią na próżno. Zwykłe aplikacje takich nie używają, więc może to być dzieło kogoś, kto włamał się do witryny. Komunikat podaje, ile ich jest, i zawiera gotowe polecenie, które je kończy; MariaDB nie mówi, do której witryny należą. Użyj tylko tego polecenia. **Nie wklejaj do powłoki ID, które wypisuje `XA RECOVER`**: wybrała je witryna i może ono zawierać polecenie.
