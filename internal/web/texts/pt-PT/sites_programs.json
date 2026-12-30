@@ -126,9 +126,9 @@
   "filled_queue": "O formulário está preenchido para um worker da fila. Nada é adicionado antes de o confirmar.",
 
   "field_name": "Nome",
-  "name_hint": "Letras minúsculas, algarismos e -, por exemplo queue. Não pode ser alterado mais tarde.",
+  "name_hint": "Letras minúsculas de a a z, algarismos e -, por exemplo queue. Não pode ser alterado mais tarde.",
   "field_command": "Comando",
-  "command_hint": "Uma linha, executada pelo bash como `{user}` em `{dir}`. `php` é o PHP {php}. Tem de se manter em execução, e não em segundo plano. Sem palavras-passe: todos os administradores o veem, e ele fica nos registos do painel.",
+  "command_hint": "Uma linha, executada pelo bash como `{user}` em `{dir}`. `php` é o PHP {php}. O comando tem de se manter em execução, em primeiro plano. Sem palavras-passe: todos os administradores o veem, e ele fica nos registos do painel.",
   "field_minutes": "Tempo para acabar o trabalho (minutos)",
   "minutes_hint": "Durante este tempo, o programa pode continuar o que está a fazer antes de ser reiniciado ou parado. O que não estiver feito até lá é interrompido. De 1 a {most}. Quando o servidor é reiniciado, tem no máximo 10.",
   "minutes_hint_finishing": "Durante este tempo, o programa pode continuar o que está a fazer antes de ser reiniciado ou parado. O que não estiver feito até lá é interrompido. De 1 a {most}. Quando o servidor é reiniciado, tem no máximo 10. Neste momento está a acabar o trabalho: um tempo diferente só se aplica da próxima vez que tiver de terminar.",
@@ -138,7 +138,7 @@
   "newcode_hint": "Um programa do seu projeto tem de voltar a arrancar depois da publicação de uma nova versão e depois de uma atualização do PHP. Desmarque a opção só para um que não tenha nada a ver com o projeto: ele continua a funcionar durante essas alterações, e não recebe nada do que é novo antes de alguém o reiniciar.",
 
   "no_name": "Introduza um nome.",
-  "bad_name": "Use, no máximo, 31 letras minúsculas, algarismos ou -. Comece por uma letra e não termine em -.",
+  "bad_name": "Use, no máximo, 31 letras minúsculas de a a z, algarismos ou -. Comece por uma letra e não termine em -.",
   "name_goes": "O programa com este nome devia ter sido eliminado, mas até agora isso não resultou. Volte primeiro a eliminá-lo, ou escolha outro nome.",
   "name_half_gone": "A eliminação do programa com este nome não foi concluída. Volte primeiro a aplicar todos os programas, ou escolha outro nome.",
   "name_taken": "Este site já tem um programa com este nome.",

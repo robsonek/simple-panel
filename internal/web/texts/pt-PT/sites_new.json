@@ -38,5 +38,5 @@
   "ask_network_not_known": "Não se sabe a que é que ele acede agora na rede. A rede fica então fechada: aquilo de que precisar neste servidor ou numa rede privada, além das suas bases de dados e dos sites, tem de ser permitido no separador Rede.",
   "ask_closed": "A rede do site está fechada.",
   "network_closed": "a rede dele está {network}.",
-  "network_open": "a rede dele está {network}: o site, e quem o invadir, acede a tudo neste servidor e nas suas redes privadas, incluindo as aplicações por trás de outros sites, sem passar pelas palavras-passe deles. Pode fechá-la depois no separador Rede."
+  "network_open": "a rede dele está {network}, por isso o site, e quem o invadir, acede a tudo neste servidor e nas suas redes privadas, incluindo as aplicações por trás de outros sites, sem passar pelas palavras-passe deles. Pode fechá-la depois no separador Rede."
 }

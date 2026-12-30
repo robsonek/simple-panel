@@ -95,7 +95,7 @@
   "site_earlier": "Há aí uma cópia anterior deste site, de {time}.",
   "site_last": "A última cópia deste site que aí está é de {time}.",
   "site_last_but": "A última cópia deste site que aí está, com tudo o resto, é de {time}.",
-  "failed_there": {"one": "{place}: {n} site falhou", "many": "{place}: {n} de sites falharam", "other": "{place}: {n} sites falharam"},
+  "failed_there": {"one": "{place}: a cópia de segurança de {n} site falhou", "many": "{place}: as cópias de segurança de {n} de sites falharam", "other": "{place}: as cópias de segurança de {n} sites falharam"},
   "open": "Abrir",
 
   "not_here": "Já não estão neste servidor",

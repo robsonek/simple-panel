@@ -928,7 +928,7 @@ func TestUndoingGoesAsFarAsItCan(t *testing.T) {
 		if after != before {
 			t.Errorf("%s: before\n%s\nafter\n%s", name, before, after)
 		}
-		if state := s.status(phpSite(t, "a.test")); !strings.Contains(state.Attention, test.reason) || !strings.Contains(state.Attention, "Apply the site again") {
+		if state := s.status(phpSite(t, "a.test")); !strings.Contains(state.Attention, test.reason) || !strings.Contains(state.Attention, "Apply the settings of the site again") {
 			t.Errorf("%s: attention %q", name, state.Attention)
 		}
 		clear(s.fail)
@@ -1076,7 +1076,7 @@ func TestThePanelSaysWhyASiteStaysOff(t *testing.T) {
 			t.Errorf("%q is missing in %q", want, state.Attention)
 		}
 	}
-	if strings.Contains(state.Attention, "Apply the site again") || !state.Exists {
+	if strings.Contains(state.Attention, "Apply the settings of the site again") || !state.Exists {
 		t.Errorf("state %+v", state)
 	}
 	// A deletion that has begun is the thing to finish.

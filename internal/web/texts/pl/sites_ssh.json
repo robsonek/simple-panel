@@ -73,5 +73,5 @@
   },
   "ask_ends": "**Kończą się:** wszystkie otwarte sesje SSH witryny, bo nie ma ona żadnego klucza.",
   "ask_ends_maybe": "**Kończą się:** wszystkie otwarte sesje SSH witryny, jeśli serwer nie ma dla niej klucza, którego panel nie zna.",
-  "ask_goes_on": "**Otwarte sesje SSH:** trwają dalej, chyba że zostały jeszcze sesje usuniętego klucza albo nie ma pewności, że serwer oddziela witryny od siebie."
+  "ask_goes_on": "**Otwarte sesje SSH:** trwają dalej. Tylko jeśli zostały jeszcze sesje usuniętego klucza albo nie ma pewności, że serwer oddziela witryny od siebie, kończą się wszystkie."
 }

@@ -13,7 +13,7 @@
   "nothing_counted": "Le panneau ne compte rien de ce qui est sur ce disque. Lisez [comment découvrir ce qui prend le plus de place](find).",
   "more_grown": {"one": "et {n} autre", "many": "et {n} autres", "other": "et {n} autres"},
   "disable": "Si personne ne sait pourquoi un site grossit, désactivez-le dans son onglet Paramètres jusqu’à ce que quelqu’un le sache. Ses visiteurs voient alors une erreur, ses fichiers restent, et ses programmes s’arrêtent.",
-  "open": "On ne sait pas encore pour tout si cela a grossi. Le comptage est en cours et prend en général quelques heures.",
+  "open": "Pour certaines choses, on ne sait pas encore si elles ont grossi. Le comptage est en cours et prend en général quelques heures.",
   "unsure": "Pas compté en entier, donc personne ne peut dire si cela grossit : {names}.",
   "unsure_and_more": {"one": "Pas compté en entier, donc personne ne peut dire si cela grossit : {names} et {n} autre.", "many": "Pas compté en entier, donc personne ne peut dire si cela grossit : {names} et {n} autres.", "other": "Pas compté en entier, donc personne ne peut dire si cela grossit : {names} et {n} autres."},
   "backups_at_once": "Pour libérer de la place tout de suite, gardez moins longtemps les sauvegardes sur ce serveur : la page [Sauvegardes](backups) donne la commande. Celles qui disparaissent sont perdues pour de bon : cherchez donc d’abord ce qui remplit le disque.",

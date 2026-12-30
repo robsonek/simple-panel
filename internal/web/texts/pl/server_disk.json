@@ -13,7 +13,7 @@
   "nothing_counted": "Panel nie liczy niczego, co jest na tym dysku. Przeczytaj, [jak ustalić, co zajmuje najwięcej](find).",
   "more_grown": {"one": "i jeszcze {n}", "few": "i jeszcze {n}", "many": "i jeszcze {n}", "other": "i jeszcze {n}"},
   "disable": "Jeśli nikt nie wie, dlaczego któraś witryna rośnie, wyłącz ją na jej zakładce Ustawienia, dopóki ktoś tego nie ustali. Odwiedzający zobaczą wtedy błąd, jej pliki zostaną, a jej programy się zakończą.",
-  "open": "Nie o wszystkim jeszcze wiadomo, czy urosło. Trwa liczenie, które zwykle zajmuje kilka godzin.",
+  "open": "O niektórych rzeczach jeszcze nie wiadomo, czy urosły. Trwa liczenie, które zwykle zajmuje kilka godzin.",
   "unsure": "Nie policzono w całości, więc nie da się powiedzieć, czy rośnie: {names}.",
   "unsure_and_more": {"one": "Nie policzono w całości, więc nie da się powiedzieć, czy rośnie: {names} i jeszcze {n}.", "few": "Nie policzono w całości, więc nie da się powiedzieć, czy rośnie: {names} i jeszcze {n}.", "many": "Nie policzono w całości, więc nie da się powiedzieć, czy rośnie: {names} i jeszcze {n}.", "other": "Nie policzono w całości, więc nie da się powiedzieć, czy rośnie: {names} i jeszcze {n}."},
   "backups_at_once": "Aby od razu zwolnić miejsce, przechowuj kopie na tym serwerze krócej: polecenie jest na stronie [Kopie zapasowe](backups). Usuniętych w ten sposób kopii nie da się odzyskać, więc najpierw ustal, co zapełnia dysk.",

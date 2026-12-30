@@ -13,7 +13,7 @@
   "now_public": "Tento web může otevřít každý na internetu, pokud někoho neblokují vaše vlastní direktivy nginx.",
   "now_password": "Návštěvníci musí zadat uživatelské jméno **{user}** a heslo.",
   "now_password_cloudflare": "Návštěvníci musí zadat uživatelské jméno **{user}** a heslo a dostanou se sem jen přes Cloudflare.",
-  "now_cloudflare": "Tento web může otevřít každý, ale jen přes Cloudflare a pokud někoho neblokují vaše vlastní direktivy nginx.",
+  "now_cloudflare": "Tento web může otevřít každý, ale jen přes Cloudflare. Vaše vlastní direktivy nginx mohou někomu přístup zakázat.",
   "now_disabled": "Web je vypnutý, takže návštěvníci vidí jen chybu. Dokud nebude znovu zapnutý, působí z těchto nastavení jen ta pro Cloudflare a pro blokované adresy.",
   "now_no_answer": "{reason} Proto není známo, kdo teď může tento web otevřít.",
   "files_not_known": "Pokud někdo na serveru ručně změnil soubory tohoto webu, jakékoli uložení na této stránce je zapíše znovu.",

@@ -273,7 +273,7 @@ func serverTroubles() []serverTrouble {
 		}, "/server", []string{"cron was replaced by cronie", "cannot tell whether they do", "sudo apt-get install cron"}},
 		{"a missing PHP of a site", func(p *serverPanel, site store.Site) {
 			p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: api.ServiceMissing})
-		}, "/sites/%d/server", []string{"PHP of a.example is not installed", "Apply the site again"}},
+		}, "/sites/%d/server", []string{"PHP of a.example is not installed", "Apply the settings of the site again"}},
 		{"a service that never ends its start", func(p *serverPanel, _ store.Site) {
 			p.services.Services[1].State, p.services.Services[1].Since = api.ServiceStarting, p.time.Add(-11*time.Minute)
 		}, "/server", []string{"MariaDB does not come to the end of its start"}},
@@ -483,8 +483,8 @@ func TestTheWarningAboutACertificateSaysWhereItIsFrom(t *testing.T) {
 		{api.TLSLetsEncrypt, false, ordered},
 		{api.TLSCustom, false, uploaded},
 		{api.TLSCustom, true, uploaded}, // of an authority of somebody's own
-		{api.TLSSelfSigned, true, "The server has signed it itself. Apply the site again"},
-		{"", true, "The server has signed it itself. Apply the site again"},
+		{api.TLSSelfSigned, true, "The server has signed it itself. Apply the settings of the site again"},
+		{"", true, "The server has signed it itself. Apply the settings of the site again"},
 	} {
 		stored, err := p.Store.SiteByID(t.Context(), site.ID)
 		if err != nil {
@@ -509,7 +509,7 @@ func TestTheWarningAboutACertificateSaysWhereItIsFrom(t *testing.T) {
 	}
 	gone := domain("gone.example") // which the panel does not have
 	p.certs.Certificates = []api.UsedCertificate{{Site: &gone, NotAfter: p.time.Add(9 * day)}}
-	wantText(t, "a site that the panel does not know", p.get("/"), "One from Let's Encrypt should", "One that you have uploaded")
+	wantText(t, "a site that the panel does not know", p.get("/"), "If it is from Let's Encrypt, it should have been renewed by now.", "If it is your own, you have to replace it yourself.")
 }
 
 // fresh moves everything that depends on the time to the present one.

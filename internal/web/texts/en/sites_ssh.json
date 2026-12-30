@@ -55,9 +55,9 @@
   "ask_add_until": "Another password for the panel does not end that.",
   "ask_add_disabled": "The site is disabled. That does not keep the key out.",
   "ask_delete": "This deletes the SSH key {fingerprint} of {site}, so nobody can log in with it any more. Its name is {name}.",
-  "ask_delete_unlisted": "This deletes the SSH key {fingerprint} of {site}, which only the server has, so nobody can log in with it any more. Its name there is {name}.",
+  "ask_delete_unlisted": "Only the server has the SSH key {fingerprint} of {site}. This deletes it, so nobody can log in with it any more. Its name there is {name}.",
   "ask_delete_ends": "All open SSH sessions of the site end, whoever has opened them.",
-  "ask_apply": "This brings the SSH keys of {site} in the panel to the server once more, and repairs what was changed there for SSH.",
+  "ask_apply": "This puts the SSH keys that {site} has in the panel on the server again, and repairs what was changed there for SSH.",
   "ask_missing": "**Let in as well:** {fingerprint}, which the panel has and the server lacks at present. Its name is {name}.",
   "ask_not_known": "**Not known:** which keys the server lets in at present. Afterwards it lets in all that the panel has.",
   "ask_lets_in": "**Let in then:** {fingerprint}. Its name is {name}.",
@@ -69,5 +69,5 @@
   },
   "ask_ends": "**Ends:** all open SSH sessions of the site, because it has no key.",
   "ask_ends_maybe": "**Ends:** all open SSH sessions of the site, if the server has no key for it that the panel does not know.",
-  "ask_goes_on": "**Open SSH sessions:** they go on, unless sessions of a removed key are still open, or it is not certain that the server keeps the sites apart."
+  "ask_goes_on": "**Open SSH sessions:** they go on. Only if sessions of a removed key are still open, or it is not certain that the server keeps the sites apart, all of them end."
 }

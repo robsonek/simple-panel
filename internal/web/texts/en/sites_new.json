@@ -38,5 +38,5 @@
   "ask_network_not_known": "It is not known what it reaches in the network now. Its network is closed then: what it needs on this server or in a private network besides its databases and the websites, you allow on its tab Network.",
   "ask_closed": "The network of the site is closed.",
   "network_closed": "its network is {network}.",
-  "network_open": "its network is {network}: the site, and whoever breaks into it, reaches everything on this server and in its private networks, also the applications behind other sites, past their passwords. You can close it on its tab Network afterwards."
+  "network_open": "its network is {network}, so the site, and whoever breaks into it, reaches everything on this server and in its private networks, also the applications behind other sites, past their passwords. You can close it on its tab Network afterwards."
 }

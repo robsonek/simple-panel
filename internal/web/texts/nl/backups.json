@@ -106,7 +106,7 @@
   "recovery_key": "Herstelsleutel",
   "nobody_without_key": "Zonder deze sleutel kan niemand een back-up lezen. Bewaar hem ergens anders dan op deze server.",
   "keep_key": "De setup heeft hem één keer getoond. Heeft niemand hem opgeschreven, zoek hem dan op zolang deze server nog werkt:",
-  "remote_key": "De externe locatie heeft dezelfde, tenzij het die van een eerdere server was:",
+  "remote_key": "De externe locatie heeft dezelfde, tenzij die locatie van een eerdere server was:",
   "how_long": "Hoelang ze worden bewaard",
   "kept_beyond": "{days}, daarna een van elke week of maand: {times}",
   "days": {"one": "{n} dag", "other": "{n} dagen"},

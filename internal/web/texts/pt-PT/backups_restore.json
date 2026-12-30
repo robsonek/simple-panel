@@ -17,7 +17,7 @@
   "earlier_one": "O servidor ainda não tem este site, mas há cópias de segurança de um site anterior com este nome. Uma dessas cópias recupera-o por inteiro: os ficheiros e as bases de dados, as definições, as tarefas cron, os programas e as chaves SSH. Tudo isso substitui o que o painel tem na lista para o novo.",
   "not_created": "O servidor ainda não tem este site, por isso não há nada para copiar nem para restaurar.",
   "lost": "O servidor já não tem este site. Uma cópia de segurança recupera-o por inteiro: os ficheiros e as bases de dados, as definições, as tarefas cron, os programas e as chaves SSH. Tudo isso substitui o que o painel ainda tem na lista para ele.",
-  "lost_no_backup": "O servidor já não tem este site, e não há nenhuma cópia de segurança dele, por isso não pode ser restaurado. Em Definições, pode eliminá-lo também aqui.",
+  "lost_no_backup": "O servidor já não tem este site, e não há nenhuma cópia de segurança dele, por isso não pode ser restaurado. Em Definições, pode eliminá-lo também do painel.",
   "job_runs": "Uma operação deste site ainda não terminou.",
   "restore_runs": "Está em curso um restauro deste site. Esta página avisa quando terminar.",
   "restore_not_ended": "Um restauro deste site ainda não terminou.",

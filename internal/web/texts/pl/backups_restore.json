@@ -17,7 +17,7 @@
   "earlier_one": "Tej witryny nie ma jeszcze na serwerze, ale są kopie zapasowe wcześniejszej witryny o tej nazwie. Taka kopia przywraca tamtą w całości: pliki i bazy danych, ustawienia, zadania crona, programy i klucze SSH. Zastąpią one to, co panel ma na liście dla nowej.",
   "not_created": "Tej witryny nie ma jeszcze na serwerze, więc nie ma czego kopiować ani przywracać.",
   "lost": "Tej witryny nie ma już na serwerze. Kopia zapasowa przywraca ją w całości: pliki i bazy danych, ustawienia, zadania crona, programy i klucze SSH. Zastąpią one to, co panel wciąż ma dla niej na liście.",
-  "lost_no_backup": "Tej witryny nie ma już na serwerze i nie ma żadnej jej kopii zapasowej, więc nie da się jej przywrócić. Na zakładce Ustawienia możesz ją usunąć także tutaj.",
+  "lost_no_backup": "Tej witryny nie ma już na serwerze i nie ma żadnej jej kopii zapasowej, więc nie da się jej przywrócić. Na zakładce Ustawienia możesz ją usunąć także z panelu.",
   "job_runs": "Operacja tej witryny jeszcze się nie zakończyła.",
   "restore_runs": "Trwa przywracanie tej witryny. Ta strona pokaże, kiedy się zakończy.",
   "restore_not_ended": "Przywracanie tej witryny jeszcze się nie zakończyło.",

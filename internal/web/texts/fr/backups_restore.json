@@ -17,7 +17,7 @@
   "earlier_one": "Le serveur n’a pas encore ce site, mais il existe des sauvegardes d’un site antérieur du même nom. Une telle sauvegarde le remet entièrement en place : ses fichiers et bases de données, ses paramètres, ses tâches cron, ses programmes et ses clés SSH. Ils remplacent ce que le panneau indique pour le nouveau.",
   "not_created": "Le serveur n’a pas encore ce site, il n’y a donc rien à sauvegarder ni à restaurer.",
   "lost": "Le serveur n’a plus ce site. Une sauvegarde le remet entièrement en place : ses fichiers et bases de données, ses paramètres, ses tâches cron, ses programmes et ses clés SSH. Ils remplacent ce que le panneau indique encore pour lui.",
-  "lost_no_backup": "Le serveur n’a plus ce site, et il n’en existe aucune sauvegarde : il ne peut donc pas être restauré. Sous Paramètres, vous pouvez le supprimer ici aussi.",
+  "lost_no_backup": "Le serveur n’a plus ce site, et il n’en existe aucune sauvegarde : il ne peut donc pas être restauré. Sous Paramètres, vous pouvez le supprimer aussi du panneau.",
   "job_runs": "Une opération de ce site n’est pas encore terminée.",
   "restore_runs": "Une restauration de ce site est en cours. Cette page indiquera quand elle sera terminée.",
   "restore_not_ended": "Une restauration de ce site n’est pas encore terminée.",

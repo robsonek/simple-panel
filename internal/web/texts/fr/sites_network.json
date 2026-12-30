@@ -132,7 +132,7 @@
   "allow": "Autoriser",
   "part_here": "Parmi ceci, un réseau fermé n’autorise que l’application derrière le site, à l’adresse {target} par TCP.",
   "part_elsewhere": "Un réseau fermé n’autorise rien de ceci, sauf si {address} est ce serveur lui-même.",
-  "never_chance": "Ne peut pas être autorisé : le système donne ce port à n’importe quel programme. Si le site en a besoin, faites utiliser à ce programme un port inférieur à 32768.",
+  "never_chance": "Ne peut pas être autorisé : le système donne ce port à n’importe quel programme. Si le site a besoin du programme qui l’utilise, faites utiliser à ce programme un port inférieur à 32768.",
   "never_ping_here": "Un ping vers ce serveur ne peut pas être autorisé.",
   "never_ping": "Seule une exception pour toute l’adresse, sans port, autorise un ping.",
 
@@ -207,8 +207,8 @@
   "ask_reached_more": "Il peut y en avoir davantage, car la liste est incomplète.",
 
   "ask_open": "Cela ouvre le réseau de {site}. Le site, et quiconque l’a piraté, a alors accès à tout sur ce serveur et dans ses réseaux privés.",
-  "ask_open_here": "**Sur ce serveur :** aussi les applications derrière d’autres sites, sans passer par leurs mots de passe, et les serveurs de messagerie, SSH, les conteneurs, le panneau et tout ce qui attend des connexions, maintenant ou plus tard.",
-  "ask_open_networks": "**Dans les réseaux privés :** tous les autres serveurs et appareils que ce serveur peut joindre.",
+  "ask_open_here": "**Sur ce serveur :** le site a aussi accès aux applications derrière d’autres sites, sans passer par leurs mots de passe, et aux serveurs de messagerie, à SSH, aux conteneurs, au panneau et à tout ce qui attend des connexions, maintenant ou plus tard.",
+  "ask_open_networks": "**Dans les réseaux privés :** le site a accès à tous les autres serveurs et appareils que ce serveur peut joindre.",
   "ask_open_forgotten": "**Oublié :** ce que vous avez autorisé un par un, {exceptions}. Si vous refermez le réseau, il commence sans cela.",
 
   "ask_port": "Cela permet à {site} de joindre le port {port} de ce serveur, par TCP et UDP.",
@@ -280,7 +280,7 @@
   "today_listeners_not_known": "On ne sait pas qui y écoute aujourd’hui.",
   "today_containers": "Certaines de ces adresses sont derrière un pont réseau de ce serveur : il y a donc très probablement des conteneurs, qui peuvent aussi faire partie d’un autre site.",
   "today_container": "L’adresse est derrière un pont réseau de ce serveur : c’est donc très probablement un conteneur, qui peut aussi faire partie d’un autre site.",
-  "today_addresses_not_known": "Le panneau ne sait pas qui se trouve à toutes ces adresses.",
+  "today_addresses_not_known": "Le panneau ne sait pas exactement qui se trouve à ces adresses.",
   "today_address_not_known": "Le panneau ne sait pas qui se trouve à cette adresse.",
   "listener_own": "un programme de ce site",
   "listener_site": "un programme du site {site}",

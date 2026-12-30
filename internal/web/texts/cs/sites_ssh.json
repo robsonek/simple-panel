@@ -47,7 +47,7 @@
   "ask_add_until": "Změna hesla k panelu to neukončí.",
   "ask_add_disabled": "Web je vypnutý. Klíči to v přístupu nebrání.",
   "ask_delete": "Tím se smaže klíč SSH {fingerprint} webu {site}, takže se s ním už nikdo nepřihlásí. Jeho název je {name}.",
-  "ask_delete_unlisted": "Tím se smaže klíč SSH {fingerprint} webu {site}, který je jen na serveru, takže se s ním už nikdo nepřihlásí. Jeho název je tam {name}.",
+  "ask_delete_unlisted": "Klíč SSH {fingerprint} webu {site} je jen na serveru. Tímto se smaže, takže se s ním už nikdo nepřihlásí. Jeho název je tam {name}.",
   "ask_delete_ends": "Všechny otevřené relace SSH webu skončí, ať je otevřel kdokoli.",
   "ask_apply": "Tím se na server ještě jednou přenesou klíče SSH webu {site} z panelu a opraví se, co se tam v SSH změnilo.",
   "ask_missing": "**Přístup získá také:** {fingerprint}, který panel má a který teď na serveru chybí. Jeho název je {name}.",
@@ -58,5 +58,5 @@
   "ask_stays": {"one": "**Dál pouští dovnitř:** jeden klíč, který je jen na serveru.", "few": "**Dál pouštějí dovnitř:** {n} klíče, které jsou jen na serveru.", "many": "**Dál pouští dovnitř:** {n} klíče, které jsou jen na serveru.", "other": "**Dál pouští dovnitř:** {n} klíčů, které jsou jen na serveru."},
   "ask_ends": "**Skončí:** všechny otevřené relace SSH webu, protože nemá žádný klíč.",
   "ask_ends_maybe": "**Skončí:** všechny otevřené relace SSH webu, pokud pro něj server nemá klíč, který panel nezná.",
-  "ask_goes_on": "**Otevřené relace SSH:** pokračují, ledaže jsou ještě otevřené relace odebraného klíče nebo není jisté, že server weby navzájem odděluje."
+  "ask_goes_on": "**Otevřené relace SSH:** pokračují. Jen pokud jsou ještě otevřené relace odebraného klíče nebo není jisté, že server weby navzájem odděluje, všechny skončí."
 }

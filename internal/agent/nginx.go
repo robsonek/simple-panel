@@ -748,7 +748,7 @@ func (a *Agent) nginxProblem(ctx context.Context) (string, error) {
 	if err != nil || !unit.stopped() {
 		return "", err
 	}
-	return "nginx does not run, so nobody can reach this site or any other one on this server. Apply the site again to start it", nil
+	return "nginx does not run, so nobody can reach this site or any other one on this server. Apply the settings of the site again to start it", nil
 }
 
 // brokenNginx warns if the nginx that runs could not start again with its present files, or

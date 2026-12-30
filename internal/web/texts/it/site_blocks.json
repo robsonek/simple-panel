@@ -32,7 +32,7 @@
   "restore_earlier": "Ripristina il sito precedente",
   "try_again": "Riprova",
   "show_job": "Mostra l’operazione",
-  "locked_missing": "Il server non ha più questo sito, quindi non se ne può modificare nulla. [La sua panoramica](overview) dice come riaverlo. Puoi eliminarlo anche qui, oppure crearlo di nuovo, vuoto.",
+  "locked_missing": "Il server non ha più questo sito, quindi non se ne può modificare nulla. [La sua panoramica](overview) dice come riaverlo. Puoi eliminarlo anche dal pannello, oppure crearlo di nuovo, vuoto.",
   "locked_deleting": "L’eliminazione di questo sito è iniziata, quindi le sue impostazioni non si possono più modificare. Eliminalo di nuovo per completarla.",
   "locked_not_known": "{reason} Non si sa se l’eliminazione sia iniziata, quindi adesso le impostazioni non si possono modificare.",
   "locked_deleted": "È in corso l’eliminazione del sito, quindi non se ne può più modificare nulla.",

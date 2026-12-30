@@ -95,7 +95,7 @@
   "site_earlier": "Il existe une sauvegarde antérieure de ce site à cet endroit, du {time}.",
   "site_last": "Sa dernière sauvegarde à cet endroit date du {time}.",
   "site_last_but": "Sa dernière sauvegarde à cet endroit, qui a tout le reste, date du {time}.",
-  "failed_there": {"one": "{place} : échec pour {n} site", "many": "{place} : échec pour {n} de sites", "other": "{place} : échec pour {n} sites"},
+  "failed_there": {"one": "{place} : échec de la sauvegarde de {n} site", "many": "{place} : échec de la sauvegarde de {n} de sites", "other": "{place} : échec de la sauvegarde de {n} sites"},
   "open": "Ouvrir",
 
   "not_here": "Absents de ce serveur",
@@ -111,7 +111,7 @@
   "recovery_key": "Clé de récupération",
   "nobody_without_key": "Sans elle, personne ne peut lire une sauvegarde. Gardez-la ailleurs que sur ce serveur.",
   "keep_key": "La commande setup l’a affichée une seule fois. Si personne ne l’a notée, consultez-la tant que ce serveur fonctionne :",
-  "remote_key": "L’emplacement distant a la même, sauf s’il était celui d’un ancien serveur :",
+  "remote_key": "L’emplacement distant a la même, sauf si cet emplacement était celui d’un ancien serveur :",
   "how_long": "Durée de conservation",
   "kept_beyond": "{days}, puis une par semaine ou par mois : {times}",
   "days": {"one": "{n} jour", "many": "{n} de jours", "other": "{n} jours"},

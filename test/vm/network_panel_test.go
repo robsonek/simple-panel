@@ -86,11 +86,11 @@ func TestNetworkInThePanel(t *testing.T) {
 	says("open", tab+"/now", "Open This site reaches everything")
 	says("open", site+"/server", "Network Open This site reaches everything")
 	reaches("open", true)
-	says("what it has reached", tab+"/now", "it has also used this, which stops:", "The list also has what an intruder tries. What the site needs, you can allow later.", "Port 3000 of this server "+strings.TrimSuffix(appUnit, ".service")+" (python3)")
+	says("what it has reached", tab+"/now", "the site has also used this, which stops:", "The list also has what an intruder tries. What the site needs, you can allow later.", "Port 3000 of this server "+strings.TrimSuffix(appUnit, ".service")+" (python3)")
 	if page := b.get(t, tab+"/now"); strings.Contains(page.body, `name="keep"`) {
 		t.Errorf("a box for a program of which nobody knows whose it is: %s", page.body)
 	}
-	if ticked := send("/close", "keep", "3000"); ticked.status != http.StatusConflict || !strings.Contains(html.UnescapeString(ticked.body), "This cannot stay allowed with a tick") {
+	if ticked := send("/close", "keep", "3000"); ticked.status != http.StatusConflict || !strings.Contains(html.UnescapeString(ticked.body), "A tick cannot keep this allowed any more") {
 		t.Errorf("a tick that no box has: %d %s", ticked.status, ticked.body)
 	}
 
@@ -116,7 +116,7 @@ func TestNetworkInThePanel(t *testing.T) {
 	reaches("an exception", true)
 	job(t, b, b.confirm(t, tab+"/allow-network", send("/allow-network", "network", "10.1.2.3/24", "network_port", "5432"), "10.1.2.0/24 port 5432"), "Succeeded")
 
-	agree("/remove", send("/remove", "exception", "port 3000 of this server"), "does not reach port 3000 of this server any more")
+	agree("/remove", send("/remove", "exception", "port 3000 of this server"), "will not reach port 3000 of this server any more")
 	says("taken back", tab+"/now", "Closed This site reaches", "and what you allow here: 10.1.2.0/24 port 5432 Not known who is there Remove")
 	reaches("taken back", false)
 

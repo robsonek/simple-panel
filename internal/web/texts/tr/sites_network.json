@@ -132,7 +132,7 @@
   "allow": "İzin ver",
   "part_here": "Kapalı bir ağ bunlardan yalnızca sitenin arkasındaki {target} adresli uygulamaya, TCP üzerinden izin verir.",
   "part_elsewhere": "{address} bu sunucunun kendisi değilse kapalı bir ağ bunların hiçbirine izin vermez.",
-  "never_chance": "İzin verilemez: Sistem bu portu herhangi bir programa verir. Siteye gerekiyorsa o programın 32768’in altındaki bir portu kullanmasını sağlayın.",
+  "never_chance": "İzin verilemez: Sistem bu portu herhangi bir programa verir. Siteye bu portu kullanan program gerekiyorsa o programın 32768’in altındaki bir portu kullanmasını sağlayın.",
   "never_ping_here": "Bu sunucuya ping için izin verilemez.",
   "never_ping": "Ping’e yalnızca adresin tamamı için, port belirtilmeyen bir istisna izin verir.",
 
@@ -207,8 +207,8 @@
   "ask_reached_more": "Liste eksik olduğu için daha fazlası da olabilir.",
 
   "ask_open": "{site} sitesinin ağı açılacak. O zaman site ve siteye sızmış biri, bu sunucudaki ve sunucunun özel ağlarındaki her şeye erişir.",
-  "ask_open_here": "**Bu sunucuda:** parolaları atlanarak diğer sitelerin arkasındaki uygulamalar ile e-posta sunucuları, SSH, konteynerler, panel ve şimdi veya sonradan bağlantı bekleyen diğer her şey.",
-  "ask_open_networks": "**Özel ağlarda:** bu sunucunun eriştiği diğer tüm sunucular ve cihazlar.",
+  "ask_open_here": "**Bu sunucuda:** Site, parolalarını atlayarak diğer sitelerin arkasındaki uygulamalara, ayrıca e-posta sunucularına, SSH’ye, konteynerlere, panele ve şimdi veya sonradan bağlantı bekleyen diğer her şeye erişir.",
+  "ask_open_networks": "**Özel ağlarda:** Site, bu sunucunun eriştiği diğer tüm sunuculara ve cihazlara erişir.",
   "ask_open_forgotten": "**Unutulacaklar:** tek tek izin verdikleriniz: {exceptions}. Ağı yeniden kapatırsanız bunlar olmadan başlar.",
 
   "ask_port": "{site} sitesinin, bu sunucunun {port} numaralı portuna TCP ve UDP üzerinden erişmesine izin verilecek.",

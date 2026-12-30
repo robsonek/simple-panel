@@ -32,7 +32,7 @@
   "restore_earlier": "Restaurar el sitio anterior",
   "try_again": "Volver a intentarlo",
   "show_job": "Ver la operación",
-  "locked_missing": "El servidor ya no tiene este sitio, así que no se puede cambiar nada de él. [Su resumen](overview) dice cómo recuperarlo. También puedes eliminarlo aquí, o crearlo desde cero, vacío.",
+  "locked_missing": "El servidor ya no tiene este sitio, así que no se puede cambiar nada de él. [Su resumen](overview) dice cómo recuperarlo. También puedes eliminarlo del panel, o crearlo desde cero, vacío.",
   "locked_deleting": "La eliminación de este sitio ya empezó, así que sus ajustes ya no se pueden cambiar. Elimínalo de nuevo para terminarla.",
   "locked_not_known": "{reason} No se sabe si la eliminación ya empezó, así que ahora no se pueden cambiar los ajustes.",
   "locked_deleted": "El sitio se está eliminando, así que ya no se puede cambiar nada de él.",

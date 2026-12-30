@@ -37,5 +37,5 @@
   "ask_network_not_known": "Het is niet bekend wat de website nu in het netwerk bereikt. Daarna is het netwerk gesloten: wat de website op deze server of in een privénetwerk nodig heeft naast de eigen databases en de websites, sta je toe op het tabblad Netwerk.",
   "ask_closed": "Het netwerk van de website is gesloten.",
   "network_closed": "het netwerk is {network}.",
-  "network_open": "het netwerk is {network}: de website, en wie erin inbreekt, bereikt alles op deze server en in de privénetwerken ervan, ook de applicaties achter andere websites, buiten hun wachtwoorden om. Daarna kun je het sluiten op het tabblad Netwerk."
+  "network_open": "het netwerk is {network}, dus de website, en wie erin inbreekt, bereikt alles op deze server en in de privénetwerken ervan, ook de applicaties achter andere websites, buiten hun wachtwoorden om. Daarna kun je het sluiten op het tabblad Netwerk."
 }

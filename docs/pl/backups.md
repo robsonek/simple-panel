@@ -330,7 +330,7 @@ Komunikaty serwera są po angielsku, więc podajemy je tu tak, jak je zobaczysz.
 
 Panel też potrzebuje trochę miejsca, żeby ktoś mógł się zalogować i zacząć operację. Trzyma na to 8 MB, które zwalnia, gdy nic już nie da się zapisać: spróbuj wtedy jeszcze raz i wyłącz albo usuń witrynę, która zapełnia dysk. Gdy i to miejsce się skończy, zalogowana osoba może czytać strony jeszcze przez najwyżej godzinę, ale nikt nie może się zalogować, a po ponownym uruchomieniu panel pokazuje tylko stronę, która o tym mówi. Wszystko, co jest tu opisane, działa przez SSH, także wtedy. Gdy miejsce się znajdzie, panel uruchamia się sam.
 
-1. Skróć czas przechowywania kopii. To działa także na pełnym dysku, od razu usuwa starsze kopie i podaje, ile miejsca to zwolniło. Najnowsza kopia każdej witryny zostaje, a dzięki `--only local` zdalne miejsce zachowuje to, co ma. Jeśli ten serwer przejął na swój dysk kopie utraconego serwera, liczba dotyczy także ich, więc podaj taką, która dla nich wystarczy:
+1. Skróć czas przechowywania kopii. To działa także na pełnym dysku, od razu usuwa starsze kopie i podaje, ile miejsca to zwolniło. Najnowsza kopia każdej witryny zostaje, a dzięki `--only local` zdalne miejsce zachowuje to, co ma. Jeśli na dysku są też kopie utraconego serwera, które ten serwer przejął, liczba dotyczy także ich, więc podaj taką, która dla nich wystarczy:
 
    ```sh
    sudo simple-panel backup retention --days 7 --only local

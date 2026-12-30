@@ -38,5 +38,5 @@
   "ask_network_not_known": "On ne sait pas à quoi il a accès sur le réseau maintenant. Son réseau est alors fermé : ce dont il a besoin sur ce serveur ou dans un réseau privé, en plus de ses bases de données et des sites web, vous l’autorisez dans son onglet Réseau.",
   "ask_closed": "Le réseau du site est fermé.",
   "network_closed": "son réseau est {network}.",
-  "network_open": "son réseau est {network} : le site, et quiconque le pirate, a accès à tout sur ce serveur et dans ses réseaux privés, y compris aux applications derrière d’autres sites, sans passer par leurs mots de passe. Vous pourrez ensuite le fermer dans son onglet Réseau."
+  "network_open": "son réseau est {network}, donc le site, et quiconque le pirate, a accès à tout sur ce serveur et dans ses réseaux privés, y compris aux applications derrière d’autres sites, sans passer par leurs mots de passe. Vous pourrez ensuite le fermer dans son onglet Réseau."
 }

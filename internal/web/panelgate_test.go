@@ -126,7 +126,7 @@ func TestAddressesThatAreNotAskedForThePassword(t *testing.T) {
 		"Cloudflare":      {"104.16.0.1", "104.16.0.1/32 has addresses of Cloudflare in it, so nobody who comes through its proxy would be asked."},
 		"more than that":  {"192.0.2.7 2606::/16", "2606::/16 has addresses of Cloudflare in it"},
 		"two halves":      {"::/1, 8000::/1", "Everybody with an IPv6 address would be left out."},
-		"far too many":    {manyAddresses(501), "At most 500 addresses and networks can be left out."},
+		"far too many":    {manyAddresses(501), "At most 500 addresses and networks can do without the password."},
 		"a line of nginx": {"192.0.2.7;}", "Invalid address"},
 	} {
 		res := set("password", gatePassword, "except", c[0], codeField, p.code())

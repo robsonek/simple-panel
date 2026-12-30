@@ -364,7 +364,7 @@ func TestAddACronJob(t *testing.T) {
 	failed := p.get(path)
 	wantText(t, "failed", failed, "failed", "cron is not installed")
 	question := p.submit(path+"/apply", failed.form(path+"/apply"))
-	wantText(t, "apply again", question, "This brings the server to the cron jobs of this list again. Jobs that only the server has stay. The server lacks these jobs of the list and gets them as well: "+command+".")
+	wantText(t, "apply again", question, "This puts the cron jobs of this list on the server again. Jobs that only the server has stay. The server lacks these jobs of the list and gets them as well: "+command+".")
 	if res := p.agree(question); res.StatusCode != 303 {
 		t.Fatalf("apply again: %d %s", res.StatusCode, res.text())
 	}
@@ -798,7 +798,7 @@ func TestCronJobsThatOnlyTheServerHas(t *testing.T) {
 
 	action := path + "/7/delete"
 	res := p.submit(action, p.get(path).form(action))
-	wantText(t, "the question", res, "that only the server has", "backup <all>", "@daily")
+	wantText(t, "the question", res, "Only the server has this cron job", "backup <all>", "@daily")
 	// Another job may have got the number meanwhile, as far as anybody can tell.
 	form := res.form(action)
 	p.onServer(func() { p.cronState.Jobs[0].Command = "something else" })

@@ -37,5 +37,5 @@
   "ask_network_not_known": "Es ist nicht bekannt, was sie jetzt im Netzwerk erreicht. Danach ist ihr Netzwerk geschlossen: Was sie außer ihren Datenbanken und den Websites auf diesem Server oder in einem privaten Netzwerk braucht, erlauben Sie auf ihrem Tab Netzwerk.",
   "ask_closed": "Das Netzwerk der Website ist geschlossen.",
   "network_closed": "Das Netzwerk der Website ist {network}.",
-  "network_open": "Das Netzwerk der Website ist {network}: Die Website, und wer in sie einbricht, erreicht alles auf diesem Server und in seinen privaten Netzwerken, auch die Anwendungen hinter anderen Websites, an deren Passwörtern vorbei. Sie können es danach auf ihrem Tab Netzwerk schließen."
+  "network_open": "Das Netzwerk der Website ist {network}. Die Website, und wer in sie einbricht, erreicht also alles auf diesem Server und in seinen privaten Netzwerken, auch die Anwendungen hinter anderen Websites, an deren Passwörtern vorbei. Sie können es danach auf ihrem Tab Netzwerk schließen."
 }

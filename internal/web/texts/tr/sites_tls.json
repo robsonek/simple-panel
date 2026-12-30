@@ -62,7 +62,7 @@
   "only_here": "Henüz sunucuda değil",
   "server_differs": "{mode}. Sunucuda hâlâ: {other}",
   "change": "Değiştir",
-  "unstored": "Sunucu yüklediğiniz sertifikayı kullanıyor. Sitenin ayarlarında ise başka bir şey yazıyor; bu yüzden sitedeki bir sonraki değişiklik önceki sertifikayı geri getirir. Kendi sertifikanızı korumak için kaydedin.",
+  "unstored": "Sunucu yüklediğiniz sertifikayı kullanıyor. Sitenin ayarlarında ise başka bir şey yazıyor; bu yüzden sitedeki bir sonraki değişiklik önceki sertifikayı geri getirir. Kendi sertifikanızı korumak için aşağıda “Kendi sertifikanız” seçeneğini seçip kaydedin.",
   "own": "Kendi sertifikanız",
   "lets_encrypt_hint": "Ücretsizdir ve tüm tarayıcılar ona güvenir. Panel, DNS kaydı bu sunucuyu gösteren tüm adlar için sertifikayı kendiliğinden talep eder ve yeniler.",
   "own_hint": "Aşağıdan yüklediğiniz ve süresi dolmadan yeniden yükleyeceğiniz bir sertifika.",

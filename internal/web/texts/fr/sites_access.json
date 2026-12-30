@@ -14,7 +14,7 @@
   "now_public": "Tout le monde sur internet peut accéder à ce site, sauf si vos propres directives nginx bloquent quelqu’un.",
   "now_password": "Les visiteurs doivent saisir le nom d’utilisateur **{user}** et le mot de passe.",
   "now_password_cloudflare": "Les visiteurs doivent saisir le nom d’utilisateur **{user}** et le mot de passe, et n’arrivent ici que via Cloudflare.",
-  "now_cloudflare": "Tout le monde peut accéder à ce site, mais seulement via Cloudflare, et sauf si vos propres directives nginx bloquent quelqu’un.",
+  "now_cloudflare": "Tout le monde peut accéder à ce site, mais seulement via Cloudflare. Vos propres directives nginx bloquent peut-être quelqu’un.",
   "now_disabled": "Le site est désactivé, les visiteurs ne voient donc qu’une erreur. Tant qu’il n’est pas réactivé, seuls les paramètres de Cloudflare et des adresses bloquées ont un effet ici.",
   "now_no_answer": "{reason} On ne sait donc pas qui peut accéder à ce site en ce moment.",
   "files_not_known": "Si quelqu’un a modifié à la main des fichiers de ce site sur le serveur, tout ce que vous enregistrez ici les réécrit.",

@@ -16,7 +16,7 @@
   "earlier_one": "El servidor aún no tiene este sitio, pero hay copias de uno anterior con este nombre. Una de esas copias lo recupera todo: sus archivos y bases de datos, sus ajustes, sus tareas de cron, sus programas y sus claves SSH. Todo eso ocupa el lugar de lo que el panel tiene anotado para el nuevo.",
   "not_created": "El servidor aún no tiene este sitio, así que no hay nada que copiar ni que restaurar.",
   "lost": "El servidor ya no tiene este sitio. Una copia lo recupera todo: sus archivos y bases de datos, sus ajustes, sus tareas de cron, sus programas y sus claves SSH. Todo eso ocupa el lugar de lo que el panel aún tiene anotado para él.",
-  "lost_no_backup": "El servidor ya no tiene este sitio, y no hay ninguna copia de él, así que no se puede restaurar. En Ajustes puedes eliminarlo también aquí.",
+  "lost_no_backup": "El servidor ya no tiene este sitio, y no hay ninguna copia de él, así que no se puede restaurar. En Ajustes puedes eliminarlo también del panel.",
   "job_runs": "Una operación de este sitio aún no ha terminado.",
   "restore_runs": "Hay una restauración de este sitio en curso. Esta página muestra cuándo termina.",
   "restore_not_ended": "Una restauración de este sitio aún no ha terminado.",

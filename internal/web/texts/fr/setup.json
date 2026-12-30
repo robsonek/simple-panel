@@ -8,14 +8,14 @@
   "type_key": "Si vous ne pouvez pas le scanner, saisissez cette clé dans l’application :",
   "step_choose": "2. Choisissez comment vous connecter",
   "login": "Identifiant",
-  "login_hint": "Les lettres, les chiffres et . _ @ + - sont permis.",
+  "login_hint": "Les lettres de a à z, les chiffres et . _ @ + - sont permis.",
   "step_code": "3. Saisissez le code que l’application affiche maintenant",
   "create": "Créer le compte",
   "reset": "Réinitialiser le compte",
   "link_until": "Ce lien fonctionne une seule fois et expire le {time}.",
 
   "link_gone": "Ce lien n’est plus valable. Un lien fonctionne une seule fois, pendant 30 minutes. Créez-en un nouveau sur le serveur.",
-  "login_rule": "L’identifiant doit avoir de 1 à 64 lettres, chiffres ou . _ @ + - et commencer par une lettre ou un chiffre. Il ne peut pas être root ou panel, qui désignent autre chose dans le journal d’audit.",
+  "login_rule": "L’identifiant doit avoir de 1 à 64 lettres de a à z, chiffres ou . _ @ + - et commencer par une lettre ou un chiffre. Il ne peut pas être root ou panel, qui désignent autre chose dans le journal d’audit.",
   "login_taken": "Cet identifiant est déjà pris.",
   "code_wrong": "Le code ne correspond pas ; vérifiez l’horloge de votre appareil."
 }

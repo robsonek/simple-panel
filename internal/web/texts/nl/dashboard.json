@@ -16,7 +16,7 @@
   "ports_closed": {"one": "Een poort die deze server nodig heeft, is gesloten", "other": "{n} poorten die deze server nodig heeft, zijn gesloten"},
   "ports_partly": {"one": "Een poort die deze server nodig heeft, staat niet voor iedereen open", "other": "{n} poorten die deze server nodig heeft, staan niet voor iedereen open"},
   "port_closed": "{port}, {purpose}: {state}.",
-  "many_service_off": {"one": "PHP van {n} website is uitgeschakeld, of is dat na de volgende herstart", "other": "PHP van {n} websites is uitgeschakeld, of is dat na de volgende herstart"},
+  "many_service_off": {"one": "PHP van {n} website is uitgeschakeld, of is dat na de volgende herstart van de server", "other": "PHP van {n} websites is uitgeschakeld, of is dat na de volgende herstart van de server"},
   "many_service_missing": {"one": "PHP van {n} website is niet geïnstalleerd", "other": "PHP van {n} websites is niet geïnstalleerd"},
   "many_service_old": {"one": "PHP van {n} website draait na een update nog in de oude versie", "other": "PHP van {n} websites draait na een update nog in de oude versie"},
   "many_certificate_missing": {"one": "Voor {n} website is er geen certificaat", "other": "Voor {n} websites is er geen certificaat"},

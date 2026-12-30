@@ -17,7 +17,7 @@
   "earlier_one": "The server does not have this site yet, but there are backups of an earlier one with this name. Such a backup brings all of it back: its files and databases, its settings, its cron jobs, its programs and its SSH keys. They take the place of what the panel lists for the new one.",
   "not_created": "The server does not have this site yet, so there is nothing to back up or to restore.",
   "lost": "The server does not have this site any more. A backup brings all of it back: its files and databases, its settings, its cron jobs, its programs and its SSH keys. They take the place of what the panel still lists for it.",
-  "lost_no_backup": "The server does not have this site any more, and there is no backup of it, so it cannot be restored. Under Settings you can delete it here as well.",
+  "lost_no_backup": "The server does not have this site any more, and there is no backup of it, so it cannot be restored. Under Settings you can delete it from the panel as well.",
   "job_runs": "A job of this site has not ended yet.",
   "restore_runs": "A restore of this site is running. This page shows when it has ended.",
   "restore_not_ended": "A restore of this site has not ended yet.",

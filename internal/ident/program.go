@@ -12,7 +12,7 @@ type ProgramName struct{ name string }
 
 func ParseProgramName(s string) (ProgramName, error) {
 	if !programNamePattern.MatchString(s) || strings.HasSuffix(s, "-") {
-		return ProgramName{}, invalid("name of a program", s, "use up to 31 lower-case letters, digits or -, starting with a letter and not ending with -")
+		return ProgramName{}, invalid("name of a program", s, "use up to 31 lower-case letters from a to z, digits or -, starting with a letter and not ending with -")
 	}
 	return ProgramName{s}, nil
 }

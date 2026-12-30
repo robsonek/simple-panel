@@ -182,11 +182,11 @@ func TestTheBarsAboutDisks(t *testing.T) {
 		t.Fatalf("%q, %q", red, orange)
 	}
 	// Of the new one nobody knows what is on it.
-	if !strings.HasPrefix(red[0], "The disk with /new is 96% full. Read below how to make room .") || !strings.HasPrefix(orange[0], "The disk with / is 86% full. The list below does not explain 73.0 GB of the 86.0 GB in use. Read how to find the rest and how to make room .") {
+	if !strings.HasPrefix(red[0], "The disk with /new is 96% full. Read below how to make room .") || !strings.HasPrefix(orange[0], "The disk with / is 86% full. In use: 86.0 GB. The list below does not explain 73.0 GB of that. Read how to find the rest and how to make room .") {
 		t.Errorf("%q, %q", red, orange)
 	}
 	p.usage = func(u *api.DiskUsage) { u.Sites[0].Last, u.Others = nil, nil }
-	if orange := p.get("/server/disk").alerts("warning"); len(orange) != 1 || !strings.HasPrefix(orange[0], "The disk with / is 86% full. The list below does not explain 86.0 GB of the 86.0 GB in use.") {
+	if orange := p.get("/server/disk").alerts("warning"); len(orange) != 1 || !strings.HasPrefix(orange[0], "The disk with / is 86% full. In use: 86.0 GB. The list below does not explain 86.0 GB of that.") {
 		t.Errorf("nothing is counted yet: %q", orange)
 	}
 	p.usage = nil
@@ -208,22 +208,22 @@ func TestWhatTheListOfADiskExplains(t *testing.T) {
 	}{
 		"nearly all": {[2]uint64{}, func(*api.DiskUsage) {}, most},
 		"half":       {[2]uint64{}, func(u *api.DiskUsage) { u.Sites[0].Last.Files.Bytes = 34 * gb }, most},
-		"less":       {[2]uint64{}, func(u *api.DiskUsage) { u.Sites[0].Last.Files.Bytes = 33 * gb }, "does not explain 49.0 GB of the 96.0 GB in use."},
+		"less":       {[2]uint64{}, func(u *api.DiskUsage) { u.Sites[0].Last.Files.Bytes = 33 * gb }, "In use: 96.0 GB. The list below does not explain 49.0 GB of that."},
 		"only the backups": {[2]uint64{}, func(u *api.DiskUsage) {
 			u.Others[0].Bytes, u.Sites[0].Last, u.Sites[0].Failed, u.Sites[1].Last, u.Sites[1].Failed = 60*gb, nil, "x", nil, "x"
-		}, "does not explain 35.0 GB of the 96.0 GB in use."},
+		}, "In use: 96.0 GB. The list below does not explain 35.0 GB of that."},
 		"only the backups, and all is known": {[2]uint64{}, func(u *api.DiskUsage) { u.Others[0].Bytes, u.Sites = 60*gb, nil }, most},
-		"one site has no number":             {[2]uint64{}, func(u *api.DiskUsage) { u.Sites[1].Last = nil }, "does not explain 6.0 GB of the 96.0 GB in use."},
-		"one is at least":                    {[2]uint64{}, func(u *api.DiskUsage) { u.Sites[1].Last.Unseen = 1 }, "does not explain 3.0 GB of the 96.0 GB in use."},
+		"one site has no number":             {[2]uint64{}, func(u *api.DiskUsage) { u.Sites[1].Last = nil }, "In use: 96.0 GB. The list below does not explain 6.0 GB of that."},
+		"one is at least":                    {[2]uint64{}, func(u *api.DiskUsage) { u.Sites[1].Last.Unseen = 1 }, "In use: 96.0 GB. The list below does not explain 3.0 GB of that."},
 		"old": {[2]uint64{}, func(u *api.DiskUsage) { u.Sites[1].Last.Time = u.Looked.Add(-9 * day) },
-			"The list below does not explain 3.0 GB of the 96.0 GB in use. It may be more, because some numbers there are old. Read how to find the rest and how to make room ."},
+			"In use: 96.0 GB. The list below does not explain 3.0 GB of that. It may be more, because some numbers there are old. Read how to find the rest and how to make room ."},
 		"overdue":                     {[2]uint64{}, func(u *api.DiskUsage) { u.Sites[1].Overdue = true }, "It may be more, because some"},
 		"failed":                      {[2]uint64{}, func(u *api.DiskUsage) { u.Sites[1].Failed = "x" }, "It may be more, because some"},
 		"old backups":                 {[2]uint64{}, func(u *api.DiskUsage) { u.Others[0].Time = u.Looked.Add(-40 * time.Hour) }, "It may be more, because some"},
 		"old, and more than there is": {[2]uint64{}, func(u *api.DiskUsage) { u.Sites[1].Overdue, u.Sites[1].Last.Files.Bytes = true, 20*gb }, doubt},
-		"a disk that was silent":      {[2]uint64{}, func(u *api.DiskUsage) { u.UnknownDisks, u.Disks[0].Holds = []string{"/x"}, everyPart }, "does not explain 13.0 GB of the 96.0 GB in use."},
+		"a disk that was silent":      {[2]uint64{}, func(u *api.DiskUsage) { u.UnknownDisks, u.Disks[0].Holds = []string{"/x"}, everyPart }, "In use: 96.0 GB. The list below does not explain 13.0 GB of that."},
 		"files":                       {[2]uint64{2_500, 10}, func(*api.DiskUsage) {}, most},
-		"files of nobody":             {[2]uint64{900_000, 1000}, func(*api.DiskUsage) {}, "does not explain 897,880 files of the 900,000 files in use."},
+		"files of nobody":             {[2]uint64{900_000, 1000}, func(*api.DiskUsage) {}, "In use: 900,000 files. The list below does not explain 897,880 files of that."},
 		"nobody has looked":           {[2]uint64{}, func(u *api.DiskUsage) { u.Disks = nil }, "Read below how to make room ."},
 	} {
 		p := newServerPanel(t)
@@ -248,7 +248,7 @@ func TestWhoFillsADiskIsNeverFolded(t *testing.T) {
 		p.activeSite(string(rune('a'+i)) + ".example")
 	}
 	p.status.Disks = []api.Disk{{Path: "/", Used: 96 * gb, Total: 100 * gb, Free: 4 * gb}}
-	const disable, atOnce, open = "If nobody knows why a site grows, disable it on its tab Settings until somebody does.", "To make room at once, keep the backups on this server for a shorter time: the page Backups has the command. Those that go are gone for good, so find out first what fills the disk.", "It is not known yet of everything whether it has grown."
+	const disable, atOnce, open = "If nobody knows why a site grows, disable it on its tab Settings until somebody does.", "To make room at once, keep the backups on this server for a shorter time: the page Backups has the command. Those that go are gone for good, so find out first what fills the disk.", "It is not known yet whether some things have grown."
 	const nowhere = "Nothing that was counted here has grown much, so look at Everything else below, and read how to find out what is in it ."
 	for name, tt := range map[string]struct {
 		g         api.Growing

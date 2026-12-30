@@ -8,14 +8,14 @@
   "type_key": "Kodu okutamıyorsanız uygulamaya şu anahtarı yazın:",
   "step_choose": "2. Oturum açma bilgilerinizi seçin",
   "login": "Kullanıcı adı",
-  "login_hint": "Harfler, rakamlar ve . _ @ + - kullanılabilir.",
+  "login_hint": "a ile z arasındaki harfler, rakamlar ve . _ @ + - kullanılabilir.",
   "step_code": "3. Uygulamanın şimdi gösterdiği kodu girin",
   "create": "Hesap oluştur",
   "reset": "Hesabı sıfırla",
   "link_until": "Bu bağlantı bir kez kullanılabilir ve {time} tarihinde sona erer.",
 
   "link_gone": "Bu bağlantı artık geçerli değil. Bağlantılar 30 dakika boyunca ve yalnızca bir kez kullanılabilir. Sunucuda yeni bir bağlantı oluşturun.",
-  "login_rule": "Kullanıcı adı harf, rakam veya . _ @ + - işaretlerinden oluşan 1 ila 64 karakter olmalı ve harf ya da rakamla başlamalıdır. root veya panel olamaz; denetim günlüğünde bunlar başkalarını gösterir.",
+  "login_rule": "Kullanıcı adı a ile z arasındaki harflerden, rakamlardan veya . _ @ + - işaretlerinden oluşan 1 ila 64 karakter olmalı ve harf ya da rakamla başlamalıdır. root veya panel olamaz; denetim günlüğünde bunlar başkalarını gösterir.",
   "login_taken": "Bu kullanıcı adı zaten alınmış.",
   "code_wrong": "Kod eşleşmiyor; cihazınızın saatini kontrol edin."
 }

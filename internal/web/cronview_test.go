@@ -57,7 +57,7 @@ func cronDoubts() (next, run map[reflect.Type]map[string]map[string]func(*cronPa
 		},
 		reflect.TypeFor[api.CronJobStatus](): {
 			"ID":       {"Only on the server": job(func(s *api.CronJobStatus) { s.ID++ })},
-			"Running":  {"unless it still runs then": job(func(s *api.CronJobStatus) { s.Running, s.Runs, s.Last.End = true, 1, time.Time{} })},
+			"Running":  {"unless the present run is still going then": job(func(s *api.CronJobStatus) { s.Running, s.Runs, s.Last.End = true, 1, time.Time{} })},
 			"Next":     {"next time not known": job(func(s *api.CronJobStatus) { s.Next = time.Time{} })},
 			"Schedule": {lacking: job(func(s *api.CronJobStatus) { s.Schedule = "@hourly" }), another + "Every hour. Command: work": job(func(s *api.CronJobStatus) { s.Schedule = "@hourly" }), another + "1 2 3 4 5. Command: work": job(func(s *api.CronJobStatus) { s.Schedule = "1 2 3 4 5" })},
 			"Command":  {another + "Every day at 02:30. Command: rm <x>": job(func(s *api.CronJobStatus) { s.Command = "rm <x>" })},
@@ -578,7 +578,7 @@ func TestWhatACronJobOffers(t *testing.T) {
 	p.finish(store.JobInterrupted, "")
 	p.cronState.Jobs[0].Overlap = true
 	page = offers("one that may overlap", "run stop enable delete")
-	wantText(t, "cut off", page, "Change the cron jobs of a.example: this job was cut off.", "Starts even if the previous run is still going.")
+	wantText(t, "cut off", page, "Change the cron jobs of a.example: this was cut off.", "Starts even if the previous run is still going.")
 
 	settings := sitePath(p.site()) + "/settings"
 	p.change(p.get(settings), settings, "enabled", "-")
@@ -623,7 +623,7 @@ func TestDetailsOfTheTabCron(t *testing.T) {
 	if run := describeRun(api.CronJobStatus{Problem: "one\ntwo"}, "x", time.UTC); texts.InEnglish(run.Now[0].Text) != "One two." {
 		t.Errorf("a problem on two lines: %+v", run.Now)
 	}
-	for overlap, want := range map[bool]string{false: "next 23 Dec 2026, 09:00 UTC, unless it still runs then", true: "next 23 Dec 2026, 09:00 UTC"} {
+	for overlap, want := range map[bool]string{false: "next 23 Dec 2026, 09:00 UTC, unless the present run is still going then", true: "next 23 Dec 2026, 09:00 UTC"} {
 		row, tab := rowOf(api.CronJob{Overlap: overlap, Enabled: true}), cronTab{Known: true}
 		if tab.starts(&row, &api.CronJobStatus{Overlap: overlap, Enabled: true, Running: true, Runs: 1, Next: at}, time.UTC); texts.InEnglish(row.Next) != want {
 			t.Errorf("overlap %v: %s", overlap, texts.InEnglish(row.Next))

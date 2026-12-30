@@ -64,7 +64,7 @@
   "ask_add_until": "Mudar a senha do painel não acaba com isso.",
   "ask_add_disabled": "O site está desativado. Isso não impede a chave de entrar.",
   "ask_delete": "Isso exclui a chave SSH {fingerprint} do site {site}, e ninguém mais pode entrar com ela. O nome dela é {name}.",
-  "ask_delete_unlisted": "Isso exclui a chave SSH {fingerprint} do site {site}, que só o servidor tem, e ninguém mais pode entrar com ela. O nome dela lá é {name}.",
+  "ask_delete_unlisted": "A chave SSH {fingerprint} do site {site} só existe no servidor. Isso a exclui, e ninguém mais pode entrar com ela. O nome dela lá é {name}.",
   "ask_delete_ends": "Todas as sessões SSH abertas do site são encerradas, não importa quem as abriu.",
   "ask_apply": "Isso aplica mais uma vez ao servidor as chaves SSH do site {site} que estão no painel e repara o que foi alterado lá para o SSH.",
   "ask_missing": "**Também pode entrar:** {fingerprint}, que o painel tem e que falta no servidor no momento. O nome dela é {name}.",
@@ -79,5 +79,5 @@
   },
   "ask_ends": "**São encerradas:** todas as sessões SSH abertas do site, porque ele não tem nenhuma chave.",
   "ask_ends_maybe": "**São encerradas:** todas as sessões SSH abertas do site, se o servidor não tiver para ele nenhuma chave que o painel não conhece.",
-  "ask_goes_on": "**Sessões SSH abertas:** elas continuam, a não ser que ainda haja sessões abertas de uma chave removida ou que não haja certeza de que o servidor mantém os sites separados."
+  "ask_goes_on": "**Sessões SSH abertas:** elas continuam. Só se ainda houver sessões abertas de uma chave removida, ou se não houver certeza de que o servidor mantém os sites separados, todas são encerradas."
 }

@@ -18,7 +18,7 @@
   "ports_partly": {"one": "Uma porta de que este servidor precisa não está aberta a todos", "many": "{n} de portas de que este servidor precisa não estão abertas a todos", "other": "{n} portas de que este servidor precisa não estão abertas a todos"},
   "port_closed": "{port}, {purpose}: {state}.",
 
-  "many_service_off": {"one": "O PHP de {n} site está desativado, ou vai estar depois do próximo reinício", "many": "O PHP de {n} de sites está desativado, ou vai estar depois do próximo reinício", "other": "O PHP de {n} sites está desativado, ou vai estar depois do próximo reinício"},
+  "many_service_off": {"one": "O PHP de {n} site está desativado, ou vai estar depois do próximo reinício do servidor", "many": "O PHP de {n} de sites está desativado, ou vai estar depois do próximo reinício do servidor", "other": "O PHP de {n} sites está desativado, ou vai estar depois do próximo reinício do servidor"},
   "many_service_missing": {"one": "O PHP de {n} site não está instalado", "many": "O PHP de {n} de sites não está instalado", "other": "O PHP de {n} sites não está instalado"},
   "many_service_old": {"one": "O PHP de {n} site ainda usa o programa anterior a uma atualização", "many": "O PHP de {n} de sites ainda usa o programa anterior a uma atualização", "other": "O PHP de {n} sites ainda usa o programa anterior a uma atualização"},
   "many_certificate_missing": {"one": "Não há certificado para {n} site", "many": "Não há certificado para {n} de sites", "other": "Não há certificado para {n} sites"},

@@ -32,7 +32,7 @@
   "restore_earlier": "Frühere Website wiederherstellen",
   "try_again": "Noch einmal versuchen",
   "show_job": "Vorgang anzeigen",
-  "locked_missing": "Diese Website ist nicht mehr auf dem Server, deshalb lässt sich an ihr nichts ändern. [Die Übersicht](overview) sagt, wie Sie sie zurückbekommen. Sie können sie auch hier löschen oder neu und leer erstellen.",
+  "locked_missing": "Diese Website ist nicht mehr auf dem Server, deshalb lässt sich an ihr nichts ändern. [Die Übersicht](overview) sagt, wie Sie sie zurückbekommen. Sie können sie auch aus dem Panel löschen oder neu und leer erstellen.",
   "locked_deleting": "Die Löschung dieser Website hat begonnen, deshalb lassen sich ihre Einstellungen nicht mehr ändern. Löschen Sie sie noch einmal, um das abzuschließen.",
   "locked_not_known": "{reason} Es ist nicht bekannt, ob die Löschung begonnen hat, deshalb lassen sich die Einstellungen jetzt nicht ändern.",
   "locked_deleted": "Die Website wird gerade gelöscht, deshalb lässt sich an ihr nichts mehr ändern.",

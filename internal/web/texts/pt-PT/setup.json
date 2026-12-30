@@ -8,14 +8,14 @@
   "type_key": "Se não conseguir lê-lo, introduza esta chave na aplicação:",
   "step_choose": "2. Escolha como vai iniciar sessão",
   "login": "Nome de utilizador",
-  "login_hint": "São permitidos letras, algarismos e . _ @ + -",
+  "login_hint": "São permitidos letras de a a z, algarismos e . _ @ + -",
   "step_code": "3. Introduza o código que a aplicação mostra agora",
   "create": "Criar conta",
   "reset": "Repor conta",
   "link_until": "Este link funciona uma vez e expira em {time}.",
 
   "link_gone": "Este link já não é válido. Um link funciona uma vez, durante 30 minutos. Crie um novo no servidor.",
-  "login_rule": "O nome de utilizador tem de ter entre 1 e 64 letras, algarismos ou . _ @ + - e começar por uma letra ou um algarismo. Não pode ser root nem panel, que têm outro significado no registo de auditoria.",
+  "login_rule": "O nome de utilizador tem de ter entre 1 e 64 letras de a a z, algarismos ou . _ @ + - e começar por uma letra ou um algarismo. Não pode ser root nem panel, que têm outro significado no registo de auditoria.",
   "login_taken": "Este nome de utilizador já está a ser usado.",
   "code_wrong": "O código não está certo; verifique o relógio do seu dispositivo."
 }

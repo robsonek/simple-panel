@@ -157,7 +157,7 @@ func TestATakeoverKeepsTheNetwork(t *testing.T) {
 		says   string
 		want   string
 	}{
-		"open":                      {exists, nil, record(api.NetworkSpec{}), api.ServerStatus{}, "What it reaches in the network stays: its network is open: the site, and whoever breaks into it, reaches everything on this server and in its private networks, also the applications behind other sites, past their passwords. You can close it on its tab Network afterwards.", "open"},
+		"open":                      {exists, nil, record(api.NetworkSpec{}), api.ServerStatus{}, "What it reaches in the network stays: its network is open, so the site, and whoever breaks into it, reaches everything on this server and in its private networks, also the applications behind other sites, past their passwords. You can close it on its tab Network afterwards.", "open"},
 		"closed":                    {exists, nil, record(closedExcept([]string{"25"})), api.ServerStatus{}, "its network is closed, except for port 25 of this server.", "closed, except for port 25 of this server"},
 		"closed, without the rules": {exists, nil, record(closedExcept([]string{"25"})), broken, "at present: no nft. To find out more, run on the server: sudo systemctl status simple-panel-network. Until that is repaired, the site cannot be taken over.", "closed, except for port 25 of this server"},
 		"cut off":                   {exists, nil, nil, api.ServerStatus{}, unknown, "closed, without exceptions"},
@@ -224,7 +224,7 @@ func TestQuestionsAboutSitesNameTheNetwork(t *testing.T) {
 	// An open one can be created nevertheless, and the question says what that is.
 	p.requestNetwork(api.NetworkSpec{})
 	p.finish(store.JobSucceeded, "")
-	if got := recreate(); strings.Contains(got, "cannot be created") || !strings.Contains(got, "its network is open: the site, and whoever breaks into it, reaches everything") || !strings.Contains(got, "You can close it on its tab Network afterwards.") {
+	if got := recreate(); strings.Contains(got, "cannot be created") || !strings.Contains(got, "its network is open, so the site, and whoever breaks into it, reaches everything") || !strings.Contains(got, "You can close it on its tab Network afterwards.") {
 		t.Errorf("anew and open: %s", got)
 	}
 }

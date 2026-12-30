@@ -8,13 +8,13 @@
   "type_key": "Pokud ho nemůžete naskenovat, zadejte do aplikace tento klíč:",
   "step_choose": "2. Zvolte si přihlašovací údaje",
   "login": "Přihlašovací jméno",
-  "login_hint": "Povolena jsou písmena, číslice a znaky . _ @ + -",
+  "login_hint": "Povolena jsou písmena a až z, číslice a znaky . _ @ + -",
   "step_code": "3. Zadejte kód, který aplikace právě ukazuje",
   "create": "Vytvořit účet",
   "reset": "Resetovat účet",
   "link_until": "Tento odkaz funguje jen jednou a jeho platnost končí {time}.",
   "link_gone": "Tento odkaz už neplatí. Odkaz funguje jen jednou, po dobu 30 minut. Vytvořte na serveru nový.",
-  "login_rule": "Přihlašovací jméno musí mít 1 až 64 písmen, číslic nebo znaků . _ @ + - a začínat písmenem nebo číslicí. Nemůže to být root ani panel, protože tato jména v auditním logu označují někoho jiného.",
+  "login_rule": "Přihlašovací jméno musí mít 1 až 64 znaků: písmena a až z, číslice nebo . _ @ + -, a začínat písmenem nebo číslicí. Nemůže to být root ani panel, protože tato jména v auditním logu označují někoho jiného.",
   "login_taken": "Toto přihlašovací jméno je už obsazené.",
   "code_wrong": "Kód nesouhlasí. Zkontrolujte hodiny ve svém zařízení."
 }

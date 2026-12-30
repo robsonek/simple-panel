@@ -74,11 +74,11 @@
   "stops_closed_already": "Enquanto a rede dele estava aberta, ele também usou isto:",
   "stops_not_known": "No momento, não é possível ler o que mais ele usou recentemente, por isso não se sabe aqui o que para de funcionar.",
   "stops_empty": "A lista do que mais ele usou está vazia agora.",
-  "stops_none_since": "O painel não registrou mais nada que ele tenha usado desde {time}.",
+  "stops_none_since": "O painel não registrou mais nada que o site tenha usado desde {time}.",
   "stops_none_days": {
-    "one": "O painel não registrou mais nada que ele tenha usado de {n} dia para cá.",
-    "many": "O painel não registrou mais nada que ele tenha usado nos últimos {n} de dias.",
-    "other": "O painel não registrou mais nada que ele tenha usado nos últimos {n} dias."
+    "one": "O painel não registrou mais nada que o site tenha usado de {n} dia para cá.",
+    "many": "O painel não registrou mais nada que o site tenha usado nos últimos {n} de dias.",
+    "other": "O painel não registrou mais nada que o site tenha usado nos últimos {n} dias."
   },
   "stops_changed": "As configurações deste site foram alteradas nesse meio-tempo. Recarregue esta página.",
   "keep": "Manter",
@@ -152,7 +152,7 @@
   "allow": "Permitir",
   "part_here": "Disto, uma rede fechada permite só a aplicação por trás do site, em {target}, por TCP.",
   "part_elsewhere": "Uma rede fechada não permite nada disto, a não ser que {address} seja este próprio servidor.",
-  "never_chance": "Não pode ser permitido: o sistema dá esta porta a qualquer programa. Se o site precisa dela, faça esse programa usar uma porta abaixo de 32768.",
+  "never_chance": "Não pode ser permitido: o sistema dá esta porta a qualquer programa. Se o site precisa do programa que a usa, faça esse programa usar uma porta abaixo de 32768.",
   "never_ping_here": "Um ping para este servidor não pode ser permitido.",
   "never_ping": "Só uma exceção para o endereço inteiro, sem porta, permite um ping.",
 
@@ -227,8 +227,8 @@
   "ask_reached_more": "Pode haver mais, porque a lista não está completa.",
 
   "ask_open": "Isso abre a rede do site {site}. O site, e quem o invadiu, passa a acessar tudo neste servidor e nas redes privadas dele.",
-  "ask_open_here": "**Neste servidor:** também as aplicações por trás de outros sites, sem passar pelas senhas delas, e servidores de e-mail, SSH, contêineres, o painel e tudo o mais que espera por conexões, agora ou mais tarde.",
-  "ask_open_networks": "**Em redes privadas:** todos os outros servidores e dispositivos que este servidor acessa.",
+  "ask_open_here": "**Neste servidor:** o site também acessa as aplicações por trás de outros sites, sem passar pelas senhas delas, e servidores de e-mail, SSH, contêineres, o painel e tudo o mais que espera por conexões, agora ou mais tarde.",
+  "ask_open_networks": "**Em redes privadas:** o site acessa todos os outros servidores e dispositivos que este servidor acessa.",
   "ask_open_forgotten": "**Esquecido:** o que você permitiu um por um: {exceptions}. Se você fechar a rede novamente, ela começa sem isso.",
 
   "ask_port": "Isso permite que o site {site} acesse a porta {port} deste servidor, por TCP e UDP.",
@@ -244,8 +244,8 @@
   "ask_not_needed": "**Desnecessário para:** {what}. O site acessa isso sem exceção.",
   "ask_new": "**O que é novo:** {what}.",
 
-  "ask_remove": "A partir de então, o site {site} não acessa mais {exception}.",
-  "ask_remove_but": "A partir de então, o site {site} não acessa mais {exception}, a não ser o que não precisa de exceção.",
+  "ask_remove": "O site {site} não acessará mais {exception}.",
+  "ask_remove_but": "O site {site} não acessará mais {exception}, a não ser o que não precisa de exceção.",
   "ask_remove_nothing": "Isso remove esta exceção: {exception}. Isso não muda nada agora: o site continua acessando {what}.",
   "ask_remove_covered": "Isso remove esta exceção: {exception}. Isso não muda nada agora: o site continua acessando tudo o que ela abre, porque isto também está permitido: {other}.",
   "ask_remove_stays": "**Continua sem exceção:** {what}.",
@@ -300,7 +300,7 @@
   "today_listeners_not_known": "Não se sabe quem escuta ali hoje.",
   "today_containers": "Alguns destes endereços estão por trás de uma bridge deste servidor, por isso muito provavelmente há contêineres, que também podem ser parte de outro site.",
   "today_container": "Ele está por trás de uma bridge deste servidor, por isso muito provavelmente é um contêiner, que também pode ser parte de outro site.",
-  "today_addresses_not_known": "O painel não sabe quem está em todos estes endereços.",
+  "today_addresses_not_known": "O painel não sabe exatamente quem está nestes endereços.",
   "today_address_not_known": "O painel não sabe quem está neste endereço.",
   "listener_own": "um programa deste site",
   "listener_site": "um programa do site {site}",

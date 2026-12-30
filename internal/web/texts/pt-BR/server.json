@@ -70,7 +70,7 @@
   "cron_replaced": "O painel não consegue dizer se as tarefas cron são executadas com ele. Para ter de volta o que o painel conhece, execute no servidor: `{command}`",
   "old_program": "Não foi reiniciado depois de uma atualização",
   "php_of": "PHP do site {site}",
-  "php_only_until": "Ele não inicia novamente com o servidor: depois do próximo reinício, o site mostra só erros.",
+  "php_only_until": "Depois do próximo reinício do servidor, ele não estará em execução, e o site mostrará só erros.",
   "not_listed": "Este site não está na lista do painel.",
   "php_runs_old_unknown": {
     "one": "PHP de {n} site, em execução, mas não se sabe se está atualizado",
@@ -155,7 +155,7 @@
   "gate_off": "Desativada",
   "gate_on": "Ativada, nome de usuário: {users}",
   "gate_unclear": "Não há certeza de que o nginx faça isso agora: alguém alterou o arquivo dele ou uma alteração foi interrompida.",
-  "gate_then": "A partir de então, a página para entrar só aparece depois deste nome de usuário e desta senha, exceto para os endereços abaixo. Todos os outros que têm uma conta precisam deles.",
+  "gate_then": "A página para entrar só aparecerá depois deste nome de usuário e desta senha, exceto para os endereços abaixo. Todos os outros que têm uma conta precisarão de ambos.",
   "gate_hint": "Pelo menos 12 caracteres. Ela não pode ser mostrada depois.",
   "ask_gate": "Isso define a senha antes do painel, com o nome de usuário {user}.",
   "gate_except": "Ela não é pedida a estes endereços",

@@ -132,7 +132,7 @@
   "allow": "Zezwól",
   "part_here": "Zamknięta sieć pozwala z tego tylko na połączenie przez TCP z aplikacją, do której witryna przekazuje żądania ({target}).",
   "part_elsewhere": "Zamknięta sieć nie pozwala na nic z tego, chyba że {address} to adres tego serwera.",
-  "never_chance": "Nie można na to zezwolić: system daje ten port dowolnemu programowi. Jeśli witryna go potrzebuje, ustaw w tamtym programie port poniżej 32768.",
+  "never_chance": "Nie można na to zezwolić: system daje ten port dowolnemu programowi. Jeśli witryna potrzebuje programu, który z niego korzysta, ustaw w nim port poniżej 32768.",
   "never_ping_here": "Nie można zezwolić na ping do tego serwera.",
   "never_ping": "Na ping pozwala tylko wyjątek dla całego adresu, bez portu.",
 
@@ -207,8 +207,8 @@
   "ask_reached_more": "Może być tego więcej, bo lista nie jest pełna.",
 
   "ask_open": "To otwiera sieć witryny {site}. Witryna i każdy, kto się do niej włamał, będą mogli wtedy łączyć się ze wszystkim na tym serwerze i w jego sieciach prywatnych.",
-  "ask_open_here": "**Na tym serwerze:** także z aplikacjami innych witryn, z pominięciem ich haseł, oraz z serwerami poczty, SSH, kontenerami, panelem i wszystkim innym, co czeka na połączenia, teraz lub później.",
-  "ask_open_networks": "**W sieciach prywatnych:** z każdym innym serwerem i urządzeniem, z którym może się połączyć ten serwer.",
+  "ask_open_here": "**Na tym serwerze:** witryna może łączyć się także z aplikacjami innych witryn, z pominięciem ich haseł, oraz z serwerami poczty, SSH, kontenerami, panelem i wszystkim innym, co czeka na połączenia, teraz lub później.",
+  "ask_open_networks": "**W sieciach prywatnych:** witryna może łączyć się z każdym innym serwerem i urządzeniem, z którym może się połączyć ten serwer.",
   "ask_open_forgotten": "**Panel zapomni:** wyjątki, na które zezwalasz pojedynczo: {exceptions}. Jeśli znów zamkniesz sieć, na początku ich nie będzie.",
 
   "ask_port": "To pozwala witrynie {site} łączyć się z portem {port} tego serwera, przez TCP i UDP.",
@@ -280,7 +280,7 @@
   "today_listeners_not_known": "Nie wiadomo, co tam dziś nasłuchuje.",
   "today_containers": "Niektóre z tych adresów są za mostkiem sieciowym tego serwera, więc najpewniej są tam kontenery, a one mogą też być częścią innej witryny.",
   "today_container": "Ten adres jest za mostkiem sieciowym tego serwera, więc to najpewniej kontener, a on może też być częścią innej witryny.",
-  "today_addresses_not_known": "Panel nie wie, co jest pod wszystkimi tymi adresami.",
+  "today_addresses_not_known": "Panel nie wie dokładnie, co jest pod tymi adresami.",
   "today_address_not_known": "Panel nie wie, co jest pod tym adresem.",
   "listener_own": "program tej witryny",
   "listener_site": "program witryny {site}",

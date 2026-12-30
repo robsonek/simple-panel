@@ -88,7 +88,7 @@ func TestTheQuestionsAboutCronJobsSayWhatElseTheyChange(t *testing.T) {
 		wantText(t, name, questions["change"], runs)
 		wantText(t, name, questions["enable"], runs)
 		again := p.post(path+"/apply", cronVersionField, version)
-		wantText(t, name+", apply", again, append(tt.wants, "This brings the server to the cron jobs of this list again. Jobs that only the server has stay.")...)
+		wantText(t, name+", apply", again, append(tt.wants, "This puts the cron jobs of this list on the server again. Jobs that only the server has stay.")...)
 		if strings.Contains(again.text(), "the server has all of them already") != (len(tt.wants) == 0 || strings.Contains(name, "site")) {
 			t.Errorf("%s, apply: %s", name, again.text())
 		}
@@ -102,7 +102,7 @@ func TestTheQuestionsAboutCronJobsSayWhatElseTheyChange(t *testing.T) {
 func TestTheQuestionsAboutCronJobsWhileAnotherJobWaits(t *testing.T) {
 	facts := []string{"Runs of the job that are going on are stopped.", "The server lacks these jobs of the list and gets them as well: other.", "This is put right, and what somebody has changed there by hand is lost: x was changed."}
 	for says, wait := range map[string]func(p *cronPanel, path string){
-		"This job of the site has not ended yet, and can change what is said here: Change a.example.": func(p *cronPanel, _ string) {
+		"This is still going on for the site, and can change what is said here: Change a.example.": func(p *cronPanel, _ string) {
 			settings := sitePath(p.site()) + "/settings"
 			if res := p.confirmed(p.get(settings), settings, "public_dir", "web"); res.StatusCode != http.StatusSeeOther {
 				t.Fatal(res.StatusCode, res.text())

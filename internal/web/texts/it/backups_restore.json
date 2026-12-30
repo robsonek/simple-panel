@@ -16,7 +16,7 @@
   "earlier_one": "Il server non ha ancora questo sito, ma ci sono backup di uno precedente con questo nome. Un backup del genere lo recupera per intero: file e database, impostazioni, cron job, programmi e chiavi SSH. Prendono il posto di quello che il pannello elenca per il nuovo sito.",
   "not_created": "Il server non ha ancora questo sito, quindi non c’è nulla di cui fare il backup o da ripristinare.",
   "lost": "Il server non ha più questo sito. Un backup lo recupera per intero: file e database, impostazioni, cron job, programmi e chiavi SSH. Prendono il posto di quello che il pannello elenca ancora per questo sito.",
-  "lost_no_backup": "Il server non ha più questo sito, e non ce n’è alcun backup, quindi non si può ripristinare. In Impostazioni puoi eliminarlo anche qui.",
+  "lost_no_backup": "Il server non ha più questo sito, e non ce n’è alcun backup, quindi non si può ripristinare. In Impostazioni puoi eliminarlo anche dal pannello.",
   "job_runs": "Un’operazione di questo sito non è ancora terminata.",
   "restore_runs": "È in corso un ripristino di questo sito. Questa pagina mostra quando è terminato.",
   "restore_not_ended": "Un ripristino di questo sito non è ancora terminato.",

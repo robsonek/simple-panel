@@ -20,7 +20,7 @@ var (
 	ErrSetupCode = errors.New("the code does not match; check the clock of your device")
 
 	// ErrInvalidLogin means that an account cannot have the login.
-	ErrInvalidLogin = errors.New("the login must have 1 to 64 letters, digits or . _ @ + - and start with a letter or digit. It cannot be root or panel, which are others in the audit log")
+	ErrInvalidLogin = errors.New("the login must have 1 to 64 letters from a to z, digits or . _ @ + - and start with a letter or digit. It cannot be root or panel, which are others in the audit log")
 
 	// ErrLoginTaken means that another account has the login.
 	ErrLoginTaken = store.ErrLoginTaken

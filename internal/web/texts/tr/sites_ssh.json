@@ -69,5 +69,5 @@
   },
   "ask_ends": "**Sona erecek:** sitenin tüm açık SSH oturumları, çünkü sitenin anahtarı yok.",
   "ask_ends_maybe": "**Sona erecek:** sunucuda site için panelin tanımadığı bir anahtar yoksa sitenin tüm açık SSH oturumları.",
-  "ask_goes_on": "**Açık SSH oturumları:** Devam eder; kaldırılmış bir anahtarın oturumları hâlâ açıksa ya da sunucunun siteleri birbirinden ayrı tuttuğu kesin değilse devam etmez."
+  "ask_goes_on": "**Açık SSH oturumları:** Devam eder. Yalnızca kaldırılmış bir anahtarın oturumları hâlâ açıksa ya da sunucunun siteleri birbirinden ayrı tuttuğu kesin değilse hepsi sona erer."
 }

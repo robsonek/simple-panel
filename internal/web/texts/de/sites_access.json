@@ -13,7 +13,7 @@
   "now_public": "Alle im Internet können diese Website öffnen, sofern nicht eigene nginx-Direktiven von Ihnen jemanden aussperren.",
   "now_password": "Besucher müssen den Benutzernamen **{user}** und das Passwort eingeben.",
   "now_password_cloudflare": "Besucher müssen den Benutzernamen **{user}** und das Passwort eingeben und erreichen die Website nur über Cloudflare.",
-  "now_cloudflare": "Alle können diese Website öffnen, aber nur über Cloudflare und sofern nicht eigene nginx-Direktiven von Ihnen jemanden aussperren.",
+  "now_cloudflare": "Alle können diese Website öffnen, aber nur über Cloudflare. Eigene nginx-Direktiven von Ihnen sperren möglicherweise jemanden aus.",
   "now_disabled": "Die Website ist deaktiviert, deshalb sehen Besucher nur einen Fehler. Bis sie wieder aktiviert ist, wirken von diesen Einstellungen nur die für Cloudflare und die für gesperrte Adressen.",
   "now_no_answer": "{reason} Deshalb ist nicht bekannt, wer diese Website im Moment öffnen kann.",
   "files_not_known": "Falls jemand auf dem Server Dateien dieser Website von Hand geändert hat, werden sie neu geschrieben, sobald Sie hier etwas speichern.",

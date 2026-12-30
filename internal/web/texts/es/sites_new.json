@@ -37,5 +37,5 @@
   "ask_network_not_known": "No se sabe a qué tiene acceso ahora en la red. Su red queda entonces cerrada: lo que necesite en este servidor o en una red privada, además de sus bases de datos y los sitios web, lo permites en su pestaña Red.",
   "ask_closed": "La red del sitio está cerrada.",
   "network_closed": "su red está {network}.",
-  "network_open": "su red está {network}: el sitio, y quien logre entrar en él, tiene acceso a todo en este servidor y en sus redes privadas, también a las aplicaciones que hay detrás de otros sitios, sin pasar por sus contraseñas. Puedes cerrarla después en su pestaña Red."
+  "network_open": "su red está {network}, así que el sitio, y quien logre entrar en él, tiene acceso a todo en este servidor y en sus redes privadas, también a las aplicaciones que hay detrás de otros sitios, sin pasar por sus contraseñas. Puedes cerrarla después en su pestaña Red."
 }

@@ -38,5 +38,5 @@
   "ask_network_not_known": "Não se sabe o que ele acessa na rede agora. A rede dele fica então fechada: o que for necessário neste servidor ou em uma rede privada, além dos bancos de dados dele e dos sites, você permite na aba Rede dele.",
   "ask_closed": "A rede do site fica fechada.",
   "network_closed": "a rede dele está {network}.",
-  "network_open": "a rede dele está {network}: o site, e quem o invadir, acessa tudo neste servidor e nas redes privadas dele, também as aplicações por trás de outros sites, sem passar pelas senhas delas. Você pode fechá-la depois na aba Rede dele."
+  "network_open": "a rede dele está {network}, por isso o site, e quem o invadir, acessa tudo neste servidor e nas redes privadas dele, também as aplicações por trás de outros sites, sem passar pelas senhas delas. Você pode fechá-la depois na aba Rede dele."
 }

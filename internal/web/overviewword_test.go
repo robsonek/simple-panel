@@ -92,9 +92,9 @@ func TestTheWordOnTopOfTheOverview(t *testing.T) {
 		"a password, not known":      {[]func(p *calmSite){password, fails(api.OpTLSStatus)}, "Not certain The server matches the settings. Not known: Certificate and Access. PHP"},
 		"a password, also over http": {[]func(p *calmSite){password, func(p *calmSite) { p.tls.Redirect = false }}, "Needs a look The server matches the settings. Look at: Access. PHP"},
 		// The header is not green either then.
-		"all sites, late":          {[]func(p *calmSite){late(api.OpSiteCheck)}, "Not all was told in time The server matches the settings. Not told in time: whether the site is on the server as a whole."},
-		"all sites, not known":     {[]func(p *calmSite){fails(api.OpSiteCheck)}, "Not certain The server matches the settings. Not known: whether the site is on the server as a whole. PHP"},
-		"all sites, late, and odd": {[]func(p *calmSite){late(api.OpSiteCheck), ends}, "Needs a look The server matches the settings. Not told in time: whether the site is on the server as a whole. Load this page again in a moment. Look at: Certificate."},
+		"all sites, late":          {[]func(p *calmSite){late(api.OpSiteCheck)}, "Not all was told in time The server matches the settings. It could not be found out in time whether the whole site is on the server."},
+		"all sites, not known":     {[]func(p *calmSite){fails(api.OpSiteCheck)}, "Not certain The server matches the settings. It is not known whether the whole site is on the server. PHP"},
+		"all sites, late, and odd": {[]func(p *calmSite){late(api.OpSiteCheck), ends}, "Needs a look The server matches the settings. It could not be found out in time whether the whole site is on the server. Load this page again in a moment. Look at: Certificate."},
 		"the disk, late":           {[]func(p *calmSite){late(api.OpDiskUsage)}, "In order The server matches the settings. PHP"},
 		// What the row PHP repeats does not hide what is not known there.
 		"a file is missing, PHP late":      {[]func(p *calmSite){missing, late(api.OpServiceList)}, "Changed This is no longer as the panel left it: php.log is missing Not told in time: PHP. Load"},

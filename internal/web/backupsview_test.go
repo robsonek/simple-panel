@@ -125,7 +125,7 @@ var doubtsAboutBackups = map[reflect.Type]map[string][]doubt{
 		"Whole": {inRemote(func(at *api.BackupPlace) {
 			at.Own.Whole, at.Own.Error, at.Sites[0].Error = true, "no answer", "no answer"
 			at.Failing = at.Sites
-		}, "Remote: 1 site has failed a.example Failed")},
+		}, "Remote: the backup of 1 site has failed a.example Failed")},
 	},
 	reflect.TypeFor[api.BackupSite](): {
 		"Domain": noDoubt("it only says which one it is"),
