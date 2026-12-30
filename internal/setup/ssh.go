@@ -34,21 +34,38 @@ type closed struct {
 	Root               string // the value of PermitRootLogin, "" to leave it as it is
 }
 
-const (
-	noRoot       = "no"
-	rootWithKey  = "prohibit-password"
-	rootCommands = "forced-commands-only"
-)
+// moreOpen reports whether SSH lets more people in now than before, or root with more.
+func moreOpen(before, now sshd.Config) bool {
+	return now.Password && !before.Password || now.Keyboard && !before.Keyboard || sshd.RootNow(now) > sshd.RootNow(before)
+}
 
-// rootAfter is what ConfirmSSH leaves of the logins of root, never more than what conf has now.
-func (s *Setup) rootAfter(conf sshd.Config) string {
-	switch {
-	case s.record.AdminUser != "root" || !conf.Root:
-		return noRoot
-	case conf.Setting("permitrootlogin") == rootCommands:
-		return rootCommands
+// rootLine returns the value of PermitRootLogin for the drop-in, or "" for no line. present is the drop-in as it is, and conf
+// what sshd makes of all files. It is never more open than either of them. confirmed says that ConfirmSSH closes SSH, or has
+// done so: then only an administrator who is root himself gets in, with a key.
+func (s *Setup) rootLine(present string, conf sshd.Config, confirmed bool) string {
+	open, needed := len(sshd.RootLogins)-1, false
+	limit := func(to int) {
+		open, needed = min(open, to), true
 	}
-	return rootWithKey
+	for _, line := range sshd.Parse(sshDropIn, present) {
+		if line.Match == "" && strings.EqualFold(line.Keyword, "PermitRootLogin") && len(line.Args) > 0 {
+			limit(sshd.RootOpen(line.Args[0]))
+			break // the first one counts
+		}
+	}
+	switch {
+	case confirmed && s.record.AdminUser == "root":
+		limit(sshd.RootOpen(sshd.RootWithKey))
+	case confirmed:
+		limit(sshd.RootOpen(sshd.NoRoot))
+	}
+	if needed || !conf.Root {
+		limit(sshd.RootOpen(conf.Setting("permitrootlogin")))
+	}
+	if !needed || sshd.RootLogins[open] == "yes" {
+		return "" // as it is without the drop-in
+	}
+	return sshd.RootLogins[open]
 }
 
 // sshSessions makes sshd tell every session how it was opened. Who can log in
@@ -68,28 +85,17 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 	}
 	confirmed := s.record.SSHConfirmed
 	keep := closed{Password: confirmed || !conf.Password, Keyboard: confirmed || !conf.Keyboard}
-	if confirmed {
-		keep.Root = s.rootAfter(conf)
-	}
+	keep.Root = s.rootLine(string(present), conf, confirmed)
 	for _, line := range sshd.Parse(sshDropIn, string(present)) {
-		if line.Match != "" || len(line.Args) == 0 {
+		if line.Match != "" || len(line.Args) == 0 || !strings.EqualFold(line.Args[0], "no") {
 			continue
 		}
-		off := strings.EqualFold(line.Args[0], "no")
-		switch keyword := strings.ToLower(line.Keyword); {
-		case keyword == "permitrootlogin" && !off && keep.Root == "" && (strings.EqualFold(line.Args[0], rootWithKey) || strings.EqualFold(line.Args[0], "without-password")):
-			keep.Root = rootWithKey
-		case !off:
-		case keyword == "passwordauthentication":
+		switch strings.ToLower(line.Keyword) {
+		case "passwordauthentication":
 			keep.Password = true
-		case keyword == "kbdinteractiveauthentication":
+		case "kbdinteractiveauthentication":
 			keep.Keyboard = true
-		case keyword == "permitrootlogin":
-			keep.Root = noRoot
 		}
-	}
-	if !conf.Root {
-		keep.Root = noRoot
 	}
 	// sshd may have read older files than those that count after the reload. If it certainly
 	// has not, or there is no administrator any more, the reload changes nothing for him.
@@ -137,7 +143,7 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 		switch {
 		case !now.ExposesAuthInfo:
 			return errors.New("sshd does not use ExposeAuthInfo from " + sshDropIn + "; another file in /etc/ssh sets it")
-		case now.Password && !conf.Password, now.Keyboard && !conf.Keyboard, now.Root && !conf.Root:
+		case moreOpen(conf, now):
 			return errors.New("SSH would accept more than before")
 		}
 		again = turnedOff(conf, now)
@@ -324,8 +330,12 @@ func (s *Setup) ConfirmSSH(ctx context.Context, getenv func(string) string) erro
 	if err != nil {
 		return err
 	}
-	root := s.rootAfter(before)
-	if err := s.checkMatchBlocks(root == noRoot); err != nil {
+	present, err := os.ReadFile(s.at(sshDropIn))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	root := s.rootLine(string(present), before, true)
+	if err := s.checkMatchBlocks(root); err != nil {
 		return fmt.Errorf("%w\nSSH was not changed", err)
 	}
 	user, used, err := s.keySession(getenv)
@@ -340,10 +350,10 @@ func (s *Setup) ConfirmSSH(ctx context.Context, getenv func(string) string) erro
 	}
 	admitted := func() error { return s.admits(ctx, user, key) }
 	err = s.changeSSH(ctx, closed{true, true, root}, admitted, func(conf sshd.Config) error {
-		if conf.Passwords() || conf.Root && root == noRoot {
+		if conf.Passwords() || sshd.RootNow(conf) > sshd.RootOpen(root) {
 			return errors.New("SSH would still accept passwords or logins of root: a file in /etc/ssh/sshd_config.d that sorts before " + filepath.Base(sshDropIn) + ", or /etc/ssh/sshd_config itself, allows them")
 		}
-		return s.checkUsers(ctx, conf, root == noRoot)
+		return s.checkUsers(ctx, conf, root)
 	})
 	if err != nil {
 		return err
@@ -353,13 +363,13 @@ func (s *Setup) ConfirmSSH(ctx context.Context, getenv func(string) string) erro
 	}
 	s.audit(ctx, "ssh.confirm", user)
 	what := map[string]string{
-		noRoot:       "SSH accepts only keys now, and root cannot log in over SSH",
-		rootCommands: "SSH accepts only keys now, and those of root can only run fixed commands, as before",
-		rootWithKey:  "SSH accepts only keys now, also from root",
+		sshd.NoRoot:       "SSH accepts only keys now, and root cannot log in over SSH",
+		sshd.RootCommands: "SSH accepts only keys now, and those of root can only run fixed commands, as before",
+		sshd.RootWithKey:  "SSH accepts only keys now, also from root",
 	}[root]
 	fmt.Fprintf(s.out, "Done. %s.\n"+
 		"This session stays open. Before you close it, check in another terminal that you can log in as %s.\n", what, user)
-	if before.Setting("permitrootlogin") == rootCommands && root == noRoot {
+	if before.Setting("permitrootlogin") == sshd.RootCommands && root == sshd.NoRoot {
 		fmt.Fprintln(s.out, "Until now, keys of root could run fixed commands (PermitRootLogin forced-commands-only). They cannot any more. If something uses them, such as a backup from another server, give it a user of its own.")
 	}
 	return nil
@@ -448,8 +458,8 @@ func (s *Setup) recordConfirmation() error {
 }
 
 // checkUsers asks sshd whether root, the administrator or a site could still log
-// in with a password, or root at all unless he is the administrator, because of a Match block.
-func (s *Setup) checkUsers(ctx context.Context, conf sshd.Config, rootOff bool) error {
+// in with a password, or root with more than root, a value of PermitRootLogin, because of a Match block.
+func (s *Setup) checkUsers(ctx context.Context, conf sshd.Config, root string) error {
 	users := []string{"root", s.record.AdminUser}
 	passwd, err := os.ReadFile(s.at("/etc/passwd"))
 	if err != nil {
@@ -467,7 +477,7 @@ func (s *Setup) checkUsers(ctx context.Context, conf sshd.Config, rootOff bool) 
 		if err != nil {
 			return err
 		}
-		if own.Passwords() || user == "root" && own.Root && rootOff {
+		if own.Passwords() || user == "root" && sshd.RootNow(own) > sshd.RootOpen(root) {
 			return fmt.Errorf("a Match block of the SSH server would still let the user %s in with a password or as root; remove that first", user)
 		}
 	}
@@ -477,12 +487,12 @@ func (s *Setup) checkUsers(ctx context.Context, conf sshd.Config, rootOff bool) 
 // checkMatchBlocks refuses a configuration whose Match blocks would still let
 // somebody in with a password or as root, because "sshd -T" leaves them out. It
 // also finds those for certain addresses, which checkUsers does not.
-func (s *Setup) checkMatchBlocks(rootOff bool) error {
+func (s *Setup) checkMatchBlocks(root string) error {
 	lines, err := sshd.Lines(s.root)
 	if err != nil {
 		return err
 	}
-	if found := sshd.Exceptions(lines, rootOff); len(found) > 0 {
+	if found := sshd.Exceptions(lines, root); len(found) > 0 {
 		return fmt.Errorf("%s; remove that first", found[0].InBlock())
 	}
 	return nil

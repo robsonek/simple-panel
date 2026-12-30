@@ -3,6 +3,7 @@ package setup
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"regexp"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
@@ -121,7 +123,7 @@ func TestConfirmSSHOfRoot(t *testing.T) {
 	// A user with sudo and a key can do it as well. Root keeps what he had, and gets nothing back.
 	for value, want := range map[string][2]string{
 		"yes": {"prohibit-password", "also from root"}, "without-password": {"prohibit-password", "also from root"},
-		"no": {"no", "root cannot log in over SSH"}, rootCommands: {rootCommands, "those of root can only run fixed commands, as before"},
+		"no": {"no", "root cannot log in over SSH"}, sshd.RootCommands: {sshd.RootCommands, "those of root can only run fixed commands, as before"},
 	} {
 		h = server()
 		h.write("/etc/ssh/sshd_config.d/50-cloud-init.conf", "PasswordAuthentication yes\nPermitRootLogin "+value+"\n")
@@ -381,6 +383,89 @@ func TestSetupNeverLoosensSSH(t *testing.T) {
 	h.mustSetup(answers())
 	if conf := h.sshdConfig(); !strings.Contains(conf, "passwordauthentication no") || !strings.Contains(conf, "permitrootlogin without-password") {
 		t.Errorf("partly closed:\n%s", conf)
+	}
+}
+
+func TestWhatIsMoreOpenThanBefore(t *testing.T) {
+	conf := func(password bool, root string) sshd.Config {
+		return sshd.Config{Password: password, Settings: map[string][]string{"permitrootlogin": {root}}}
+	}
+	order := []string{"no", "forced-commands-only", "without-password", "yes"}
+	for i, before := range order {
+		for j, now := range order {
+			if got := moreOpen(conf(true, before), conf(true, now)); got != (j > i) {
+				t.Errorf("%s, then %s: %v", before, now, got)
+			}
+			// Without passwords, the last two are the same.
+			if got := moreOpen(conf(false, before), conf(false, now)); got != (min(j, 2) > min(i, 2)) {
+				t.Errorf("without passwords, %s, then %s: %v", before, now, got)
+			}
+		}
+	}
+	if !moreOpen(conf(false, "no"), conf(true, "no")) || moreOpen(conf(true, "no"), conf(false, "no")) || !moreOpen(sshd.Config{}, sshd.Config{Keyboard: true}) {
+		t.Error("passwords do not count")
+	}
+}
+
+// Whatever the drop-in and a file after it say about root, he never gets in with more than before, neither after a setup nor
+// after the confirmation.
+func TestRootIsNeverLetInWithMore(t *testing.T) {
+	t.Parallel()
+	values := []string{"", "no", "forced-commands-only", "prohibit-password", "yes"}
+	line := func(value string) string {
+		if value == "" {
+			return ""
+		}
+		return "PermitRootLogin " + value + "\n"
+	}
+	open := func(h *host) int {
+		t.Helper()
+		conf, err := sshd.Effective(t.Context(), h.run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sshd.RootNow(conf)
+	}
+	for _, administrator := range []string{"admin", "root"} {
+		a := answers()
+		a.AdminUser = administrator
+		for _, present := range values {
+			for _, other := range append(values, "without-password") { // its old name
+				for _, confirm := range []bool{false, true} {
+					name := fmt.Sprintf("%s, the drop-in %q, another file %q, confirm %v", administrator, present, other, confirm)
+					h := newHost(t)
+					h.write("/etc/ssh/sshd_config.d/50-cloud-init.conf", "PasswordAuthentication yes\n")
+					h.mustSetup(a)
+					h.write(authFile, "publickey "+testKey+"\n")
+					h.write("/etc/ssh/sshd_config.d/60-provider.conf", line(other))
+					h.write(sshDropIn, "ExposeAuthInfo yes\n"+line(present))
+					h.start(h.root)
+					before := open(h)
+					limit := before
+					if confirm {
+						if err := h.ConfirmSSH(t.Context(), session()); err != nil {
+							t.Errorf("%s: %v", name, err)
+						}
+						if limit = min(limit, sshd.RootOpen(sshd.RootWithKey)); administrator != "root" {
+							limit = 0
+						}
+					} else {
+						_ = h.setup(a) // it can end with an error, because root as the administrator needs a login
+					}
+					// The setup takes a "yes" out of its own file, which only counts there.
+					if now := open(h); now > limit || now < limit && (confirm || present != "yes") {
+						t.Errorf("%s: %q before, and now %q, want %q\n%s", name, sshd.RootLogins[before], sshd.RootLogins[now], sshd.RootLogins[limit], h.read(sshDropIn))
+					}
+					// Nor if the setup runs once more, and what the other file says is gone.
+					h.write("/etc/ssh/sshd_config.d/60-provider.conf", "PermitRootLogin yes\n")
+					was := open(h)
+					_ = h.setup(a) // as above
+					if now := open(h); now > was || confirm && now > limit {
+						t.Errorf("%s, and another file opens it: %q\n%s", name, sshd.RootLogins[now], h.read(sshDropIn))
+					}
+				}
+			}
+		}
 	}
 }
 
