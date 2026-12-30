@@ -166,6 +166,9 @@ func TestTheAgentKeepsTheFirewall(t *testing.T) {
 	if _, err := s.apply(others, rule(t, "4000", "tcp", "", "")); err == nil || !s.fw.LetsIn("203.0.113.9", 3000, "tcp") && s.fw.On || !s.present().Unfinished {
 		t.Errorf("%v, %+v", err, s.present())
 	}
+	if _, err := s.apply(others, rule(t, "4000", "tcp", "", "")); err == nil || !strings.Contains(err.Error(), "the firewall is off, because it cannot load its rules") {
+		t.Errorf("the reader does not learn why: %v", err)
+	}
 	s.fw.Refuses = ""
 	if err := s.keep(); err != nil || !s.fw.On || s.fw.LetsIn("203.0.113.9", 3000, "tcp") || !s.fw.LetsIn("203.0.113.9", 4000, "tcp") || !s.fw.LetsIn("203.0.113.9", 80, "tcp") || s.present().Unfinished {
 		t.Errorf("%v, %q, %+v", err, s.fw.Has(), s.present())

@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -134,7 +135,7 @@ func TestTheRegularLookTakesNothingAway(t *testing.T) {
 	h.Do("delete allow from 192.0.2.0/24 to any port 3001 proto tcp")
 	h.Do("delete allow 443/udp")
 	h.Write(t, h.root)
-	if err := s.Keep(t.Context(), h.file(), []int{22, 2222}, Nothing); err != nil {
+	if err := s.Keep(t.Context(), h.file(), []int{22, 2222}); err != nil {
 		t.Fatal(err)
 	}
 	text := strings.Join(h.Has(), "\n")
@@ -156,6 +157,78 @@ func TestTheRegularLookTakesNothingAway(t *testing.T) {
 	}
 	next.Going = append(next.Going, "ufw allow from 198.51.100.9")
 	if err := s.Change(t.Context(), next, []int{2222}); err != nil || h.LetsIn("192.0.2.7", 22, "tcp") || !h.LetsIn("192.0.2.7", 2222, "tcp") || h.LetsIn("198.51.100.9", 25, "tcp") || h.file().Due || len(h.file().Going) > 0 {
+		t.Errorf("%v, %q", err, h.Has())
+	}
+}
+
+// Somebody makes a rule by hand that the panel has already. ufw has only one for these connections, so it takes the place of that one.
+func TestARuleByHandInPlaceOfOneOfThePanel(t *testing.T) {
+	h := newHost(t)
+	s, ssh := h.server(), []int{22, 2222}
+	if err := s.Change(t.Context(), Wanted{Rules: []api.FirewallRule{rule(t, "3000/tcp", ""), rule(t, "3001/tcp", "")}}, ssh); err != nil {
+		t.Fatal(err)
+	}
+	was := h.Has()
+	for _, args := range []string{"allow 22/tcp", "allow 3000/tcp", "allow log 80/tcp comment 'mine'", "limit 2222/tcp", "limit 3001/tcp", "allow 8080/tcp"} {
+		h.Do(args)
+	}
+	h.Write(t, h.root)
+	look := func() State {
+		t.Helper()
+		state, err := s.Look(t.Context(), h.file(), ssh)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	others := []api.FirewallOther{{Text: "ufw limit 2222/tcp", Closes: true}, {Text: "ufw limit 3001/tcp", Closes: true}, {Text: "ufw allow 8080/tcp"}}
+	for _, when := range []string{"before", "after a look"} {
+		if state := look(); len(state.Missing) > 0 || len(state.Own) != 2 || !slices.Equal(state.Others, others) {
+			t.Errorf("%s: %+v", when, state)
+		}
+		h.said = nil
+		if err := s.Keep(t.Context(), h.file(), ssh); err != nil || len(h.said) > 0 {
+			t.Errorf("%s: %v, %q", when, err, h.said)
+		}
+	}
+	text := strings.Join(h.Has(), "\n")
+	for _, there := range []string{"allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 in # simple-panel: SSH", "allow tcp 80 0.0.0.0/0 any 0.0.0.0/0 in # simple-panel: websites", "allow tcp 3000 0.0.0.0/0 any 0.0.0.0/0 in # simple-panel rule", "limit tcp 2222 ", "limit tcp 3001 "} {
+		if !strings.Contains(text, there) {
+			t.Errorf("no %q in\n%s", there, text)
+		}
+	}
+	next := h.file()
+	next.Going = []string{"ufw limit 2222/tcp", "ufw limit 3001/tcp"}
+	h.Do("delete allow 8080/tcp")
+	h.Do("allow 443/tcp") // since the question, and nothing goes by that
+	h.Write(t, h.root)
+	if err := s.Change(t.Context(), next, ssh); err != nil || !slices.Equal(slices.Sorted(slices.Values(h.Has())), slices.Sorted(slices.Values(was))) {
+		t.Errorf("%v, %q", err, h.Has())
+	}
+}
+
+// Without rules for IPv6, a list with only such addresses lets in nobody.
+func TestAListForSSHThatLetsInNobody(t *testing.T) {
+	h := newHost(t)
+	h.NoIPv6 = true
+	h.Write(t, h.root)
+	s := h.server()
+	if err := s.Clean(t.Context(), Wanted{}, []int{22}); err != nil {
+		t.Fatal(err)
+	}
+	was, file := h.Has(), h.file()
+	want := Wanted{SSH: []netip.Prefix{netip.MustParsePrefix("2001:db8::/64")}}
+	for name, bring := range map[string]func() error{
+		"change": func() error { return s.Change(t.Context(), want, []int{22}) },
+		"keep":   func() error { return s.Keep(t.Context(), want, []int{22}) },
+		"setup":  func() error { return s.Clean(t.Context(), want, []int{22}) },
+	} {
+		if err := bring(); err == nil || !strings.Contains(err.Error(), "IPV6=yes") || !slices.Equal(h.Has(), was) || !reflect.DeepEqual(h.file(), file) {
+			t.Errorf("%s: %v, %q, %+v", name, err, h.Has(), h.file())
+		}
+	}
+	want.SSH = append(want.SSH, netip.MustParsePrefix("192.0.2.7/32"))
+	if err := s.Change(t.Context(), want, []int{22}); err != nil || !h.LetsIn("192.0.2.7", 22, "tcp") || h.LetsIn("192.0.2.8", 22, "tcp") {
 		t.Errorf("%v, %q", err, h.Has())
 	}
 }
@@ -185,10 +258,10 @@ func TestWithoutKnowingNothingGoes(t *testing.T) {
 	}
 	// The ports of sshd are not known: its rules stay.
 	h := newHost(t)
-	if err := h.server().Keep(t.Context(), Wanted{}, []int{22}, All); err != nil {
+	if err := h.server().Clean(t.Context(), Wanted{}, []int{22}); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.server().Keep(t.Context(), Wanted{}, nil, All); err != nil || !h.LetsIn("192.0.2.7", 22, "tcp") {
+	if err := h.server().Keep(t.Context(), Wanted{}, nil); err != nil || !h.LetsIn("192.0.2.7", 22, "tcp") {
 		t.Errorf("%v, %q", err, h.Has())
 	}
 }
@@ -218,7 +291,7 @@ func TestTheKernelIsAskedBeforeEachDeletion(t *testing.T) {
 		t.Errorf("%d deletions, %+v", deletions, h.file())
 	}
 	h.look = func() {}
-	if err := h.server().Keep(t.Context(), h.file(), []int{22}, Nothing); err != nil || deletions < 3 || !h.LetsIn("192.0.2.7", 3000, "tcp") || h.LetsIn("192.0.2.7", 27, "tcp") {
+	if err := h.server().Keep(t.Context(), h.file(), []int{22}); err != nil || deletions < 3 || !h.LetsIn("192.0.2.7", 3000, "tcp") || h.LetsIn("192.0.2.7", 27, "tcp") {
 		t.Errorf("%v, %d deletions, %q", err, deletions, h.Has())
 	}
 }
@@ -242,6 +315,7 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 			}
 			return few
 		}
+		noIPv6 := random.IntN(6) == 0
 		type wish struct {
 			Wanted
 			ssh []int
@@ -251,6 +325,9 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 			if random.IntN(2) == 0 {
 				for _, network := range some("192.0.2.0/24", "198.51.100.9/32", "2001:db8::/32") {
 					w.SSH = append(w.SSH, netip.MustParsePrefix(network))
+				}
+				if noIPv6 && len(w.SSH) == 1 && w.SSH[0].Addr().Is6() { // see TestAListForSSHThatLetsInNobody
+					w.SSH = nil
 				}
 			}
 			for _, port := range some("3000/tcp", "3000/udp", "3001/tcp", "2222/tcp", "443/udp") {
@@ -279,7 +356,7 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 			})
 		}
 		h := newHost(t)
-		h.NoIPv6 = random.IntN(6) == 0
+		h.NoIPv6 = noIPv6
 		if random.IntN(4) == 0 {
 			h.Policy = "ACCEPT"
 			h.Load()
@@ -408,7 +485,7 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 				say("the firewall is turned on or off", next)
 			}
 			if err != nil {
-				if err := h.server().Keep(t.Context(), h.file(), next.ssh, Nothing); err != nil {
+				if err := h.server().Keep(t.Context(), h.file(), next.ssh); err != nil {
 					say("the next run fails: "+err.Error(), next)
 				}
 				if h.On != was {

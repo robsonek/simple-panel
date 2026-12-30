@@ -47,6 +47,18 @@ func (l line) about() line {
 	return l
 }
 
+// adopt returns rules where one that somebody has made by hand counts as that of the panel for the same connections, if it lets them in as
+// well. ufw has only one for these, so just the comment differs.
+func adopt(there, wanted []line) []line {
+	there = slices.Clone(there)
+	for i, l := range there {
+		if at := slices.IndexFunc(wanted, func(w line) bool { return w.about() == l.about() }); at >= 0 && l.action == "allow" {
+			there[i] = wanted[at]
+		}
+	}
+	return there
+}
+
 func (l line) isOurs() bool {
 	return l.comment == sshComment || l.comment == webComment || l.comment == ownComment || strings.HasPrefix(l.comment, ownComment+": ")
 }
