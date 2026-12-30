@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -50,34 +51,38 @@ func TestFirewallRulesAreStoredWithTheJobThatAppliesThem(t *testing.T) {
 	if got := list(); len(got.Rules) > 0 || got.Version() != 0 || got.Apply != nil {
 		t.Errorf("%+v", got)
 	}
-	app, db := firewallRule(t, "3000", "tcp", "", "App"), firewallRule(t, "3306", "tcp", "2001:db8::/32", "")
-	id, err := s.AddFirewallRule(t.Context(), 0, app, nil, "x", 0, testTime)
+	app, db, office := firewallRule(t, "3000", "tcp", "", "App"), firewallRule(t, "3306", "tcp", "2001:db8::/32", "DB"), firewallRule(t, "3306", "tcp", "192.0.2.0/24", "DB")
+	change := func(version int64, port api.FirewallRule, rules ...api.FirewallRule) (int64, error) {
+		return s.ChangePort(t.Context(), version, port.Port, port.Proto, rules, nil, "x", 0, testTime)
+	}
+	id, err := change(0, db, db, office)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rules := applied(id); len(rules) != 1 || rules[0] != app || list().Version() != id {
+	if rules := applied(id); len(rules) != 2 || !rules[0].Same(db) || !rules[1].Same(office) || rules[1].Note != "DB" || list().Version() != id {
 		t.Errorf("%+v", rules)
 	}
-	if _, err := s.AddFirewallRule(t.Context(), 0, db, nil, "x", 0, testTime); !errors.Is(err, ErrFirewallChanged) {
+	if _, err := change(0, app, app); !errors.Is(err, ErrFirewallChanged) {
 		t.Errorf("an old version: %v", err)
 	}
-	if _, err := s.AddFirewallRule(t.Context(), id, firewallRule(t, "3000", "tcp", "", "Again"), nil, "x", 0, testTime); !errors.Is(err, ErrFirewallRuleExists) {
-		t.Errorf("the same rule: %v", err)
-	}
-	if id, err = s.AddFirewallRule(t.Context(), id, db, nil, "x", 0, testTime); err != nil {
+	if id, err = change(id, app, app); err != nil {
 		t.Fatal(err)
 	}
-	got := list()
-	if len(got.Rules) != 2 || !got.Rules[1].Same(db) || !got.Rules[1].AddedAt.Equal(testTime) || len(applied(id)) != 2 {
+	// By port, whatever was there first.
+	if got := list(); len(got.Rules) != 3 || !got.Rules[0].Same(app) || !got.Rules[1].Same(db) || len(applied(id)) != 3 {
 		t.Errorf("%+v", got)
 	}
-	if _, err := s.DeleteFirewallRule(t.Context(), id, 999, nil, "x", 0, testTime); !errors.Is(err, ErrNotFound) {
-		t.Errorf("no such rule: %v", err)
+	// Another protocol is another port.
+	if id, err = change(id, firewallRule(t, "3306", "udp", "", "")); err != nil || len(applied(id)) != 3 {
+		t.Errorf("%v %+v", err, list())
 	}
-	if id, err = s.DeleteFirewallRule(t.Context(), id, got.Rules[0].ID, nil, "x", 0, testTime); err != nil {
+	if id, err = change(id, db, office); err != nil || len(applied(id)) != 2 || !list().Rules[1].Same(office) {
+		t.Errorf("%v %+v", err, list())
+	}
+	if id, err = change(id, app); err != nil {
 		t.Fatal(err)
 	}
-	if rules := applied(id); len(rules) != 1 || !rules[0].Same(db) {
+	if rules := applied(id); len(rules) != 1 || !rules[0].Same(office) {
 		t.Errorf("%+v", rules)
 	}
 	if _, err := s.StartJob(t.Context(), id, testTime); err != nil {
@@ -87,12 +92,16 @@ func TestFirewallRulesAreStoredWithTheJobThatAppliesThem(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, others := range [][]string{nil, {"ufw allow 8080/tcp"}} {
-		if id, err = s.ApplyFirewall(t.Context(), id, others, "x", 0, testTime); err != nil || len(applied(id)) != 1 || list().Version() != id {
+		var ssh *api.FirewallSSH
+		if len(others) > 0 {
+			ssh = &api.FirewallSSH{From: []netip.Prefix{netip.MustParsePrefix("192.0.2.7/32")}}
+		}
+		if id, err = s.ApplyFirewall(t.Context(), id, ssh, others, "x", 0, testTime); err != nil || len(applied(id)) != 1 || list().Version() != id {
 			t.Errorf("%v %+v", err, list())
 		}
 		var req api.FirewallApply
-		if err := json.Unmarshal(list().Apply.Payload, &req); err != nil || req.Others == nil || !slices.Equal(req.Others, others) {
-			t.Errorf("the job names %#v, %v", req.Others, err)
+		if err := json.Unmarshal(list().Apply.Payload, &req); err != nil || req.Others == nil || !slices.Equal(req.Others, others) || !reflect.DeepEqual(req.SSH, ssh) {
+			t.Errorf("the job has %+v, %v", req, err)
 		}
 	}
 }
@@ -105,7 +114,8 @@ func TestAtMostAHundredFirewallRules(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		id, err := s.AddFirewallRule(t.Context(), version, api.FirewallRule{Port: port, Proto: "udp"}, nil, "x", 0, testTime)
+		rule := api.FirewallRule{Port: port, Proto: "udp"}
+		id, err := s.ChangePort(t.Context(), version, port, "udp", []api.FirewallRule{rule}, nil, "x", 0, testTime)
 		if i < api.MaxFirewallRules && err != nil || i == api.MaxFirewallRules && !errors.Is(err, ErrTooManyFirewallRules) {
 			t.Fatalf("rule %d: %v", i+1, err)
 		}

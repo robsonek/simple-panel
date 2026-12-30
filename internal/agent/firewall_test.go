@@ -2,6 +2,7 @@ package agent
 
 import (
 	"errors"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -112,6 +113,41 @@ func TestTheFirewallGetsTheListOfThePanel(t *testing.T) {
 	}
 	if _, err := s.apply(nil, rule(t, "3001", "udp", "192.0.2.0/24", "")); err != nil || s.fw.LetsIn("203.0.113.9", 3000, "tcp") || !s.fw.LetsIn("203.0.113.9", 22, "tcp") || !s.fw.LetsIn("203.0.113.9", 443, "udp") {
 		t.Errorf("%v, %q", err, s.fw.Has())
+	}
+}
+
+// Who reaches SSH stays as it is until a change names it.
+func TestWhoReachesSSHChangesOnlyIfItIsAsked(t *testing.T) {
+	s := newFirewall(t)
+	office := []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("2001:db8::/64")}
+	change := func(ssh *api.FirewallSSH) error {
+		t.Helper()
+		_, err := s.applyFirewall(t.Context(), api.FirewallApply{Rules: []api.FirewallRule{rule(t, "3000", "tcp", "", "")}, SSH: ssh, Others: []string{}}, func(string) {})
+		return err
+	}
+	for _, ssh := range []*api.FirewallSSH{{From: office}, nil} {
+		if err := change(ssh); err != nil || !slices.Equal(s.present().SSH, office) || !s.fw.LetsIn("192.0.2.7", 22, "tcp") || s.fw.LetsIn("203.0.113.9", 22, "tcp") || !s.fw.LetsIn("203.0.113.9", 3000, "tcp") {
+			t.Errorf("%+v: %v, %q", ssh, err, s.fw.Has())
+		}
+	}
+	for name, ssh := range map[string]api.FirewallSSH{
+		"nothing said":  {},
+		"everybody":     {From: []netip.Prefix{netip.MustParsePrefix("0.0.0.0/1"), netip.MustParsePrefix("128.0.0.0/1")}},
+		"twice":         {From: []netip.Prefix{office[0], office[0]}},
+		"no network":    {From: []netip.Prefix{{}}},
+		"more than 100": {From: slices.Repeat(office, api.MaxFirewallRules)},
+	} {
+		if err := change(&ssh); err == nil || !slices.Equal(s.present().SSH, office) {
+			t.Errorf("%s: %v, %+v", name, err, s.present())
+		}
+	}
+	s.fw.NoIPv6 = true
+	s.fw.Write(t, s.root)
+	if err := change(&api.FirewallSSH{From: office[1:]}); !isConflict(err) || strings.Contains(err.Error(), "tries again") || !slices.Equal(s.present().SSH, office) {
+		t.Errorf("only IPv6, without rules for that: %v, %+v", err, s.present())
+	}
+	if err := change(&api.FirewallSSH{From: []netip.Prefix{}}); err != nil || len(s.present().SSH) > 0 || !s.fw.LetsIn("203.0.113.9", 22, "tcp") {
+		t.Errorf("everybody again: %v, %q", err, s.fw.Has())
 	}
 }
 

@@ -1,6 +1,8 @@
 package web
 
 import (
+	"encoding/json"
+	"net/netip"
 	"slices"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -20,14 +22,13 @@ type portRow struct {
 	Note  string       // of the owner
 	Says  []texts.Text // what is not as usual, a line for each
 
-	Title texts.Text // the rule for whom hears the button, if there is one
-	Rule  int64      // to delete it from the list of the panel, or 0
+	Form *firewallForm // that changes who gets in, or nil
+	Open bool          // it has come back
 }
 
 var (
 	portOpen      = statusLabel{texts.Of("firewall.open"), "status-green"}
 	portOpenToAll = statusLabel{texts.Of("firewall.open_to_all"), "status-red"}
-	portUncertain = statusLabel{texts.Of("firewall.not_certain"), "status-orange"}
 	portMissing   = statusLabel{texts.Of("firewall.not_on_server"), "status-orange"}
 	portWaits     = statusLabel{texts.Of("firewall.not_there_yet"), "status-blue"}
 	portNotNeeded = statusLabel{texts.Of("firewall.not_needed"), "status-orange"}
@@ -48,7 +49,6 @@ func letsInAll(state api.FirewallStatus) bool {
 
 // stateOf says what becomes of a port that is to be open. there is true if the server has its rules.
 func stateOf(state api.FirewallStatus, there, waits bool) statusLabel {
-	_, closing := othersOf(state)
 	switch {
 	case letsInAll(state):
 		return portOpenToAll
@@ -56,17 +56,12 @@ func stateOf(state api.FirewallStatus, there, waits bool) statusLabel {
 		return portWaits
 	case !there:
 		return portMissing
-	case len(closing) > 0: // nobody looks at whom these keep out: they go with the next change
-		return portUncertain
 	}
 	return portOpen
 }
 
-func whoGetsIn(from ...string) texts.Text {
-	if len(from) == 0 {
-		return texts.Of("firewall.everybody")
-	}
-	return texts.Of("firewall.only", "from", asTheyAre(from))
+func whoGetsIn(from []netip.Prefix) texts.Text {
+	return byWhom(from, texts.Of("firewall.everybody"), texts.Of("firewall.only", "from", aFew(from)))
 }
 
 // portTo names a rule within a sentence.
@@ -77,9 +72,9 @@ func portTo(rule api.FirewallRule) texts.Text {
 	return texts.Of("firewall.port_to", "port", portName(rule), "from", networkName(*rule.From))
 }
 
-// listener returns what listens on the port of a rule.
-func listener(state api.FirewallStatus, rule api.FirewallRule) (service api.Service, listens bool) {
-	i := slices.IndexFunc(state.Services, func(s api.Service) bool { return s.Port == rule.Port.String() && s.Proto == rule.Proto })
+// listener returns what listens on a port.
+func listener(state api.FirewallStatus, port portAccess) (service api.Service, listens bool) {
+	i := slices.IndexFunc(state.Services, func(s api.Service) bool { return s.Port+"/"+s.Proto == port.name() })
 	if i < 0 {
 		return api.Service{}, false
 	}
@@ -89,8 +84,8 @@ func listener(state api.FirewallStatus, rule api.FirewallRule) (service api.Serv
 }
 
 // listensInShort is serviceOn for a row.
-func listensInShort(state api.FirewallStatus, known bool, rule api.FirewallRule) texts.Text {
-	service, listens := listener(state, rule)
+func listensInShort(state api.FirewallStatus, known bool, port portAccess) texts.Text {
+	service, listens := listener(state, port)
 	switch {
 	case !known || !state.Installed: // without a firewall, the agent looks no further
 		return texts.Of("firewall.row_listener_unknown")
@@ -106,9 +101,9 @@ func listensInShort(state api.FirewallStatus, known bool, rule api.FirewallRule)
 	return texts.Of("firewall.row_listens", "program", service.Program)
 }
 
-// fixedPortOf returns the port of the server itself that a rule is about.
-func fixedPortOf(state api.FirewallStatus, rule api.FirewallRule) (port api.FixedPort, ok bool) {
-	if i := slices.IndexFunc(state.Fixed, func(f api.FixedPort) bool { return f.Is(rule) }); i >= 0 {
+// fixedPortOf returns the port of the server itself that is the same as one of the list.
+func fixedPortOf(state api.FirewallStatus, port portAccess) (fixed api.FixedPort, ok bool) {
+	if i := slices.IndexFunc(state.Fixed, func(f api.FixedPort) bool { return f.Port+"/"+f.Proto == port.name() }); i >= 0 {
 		return state.Fixed[i], true
 	}
 	return api.FixedPort{}, false
@@ -150,26 +145,23 @@ func containerPorts(state api.FirewallStatus) (ports []string) {
 	return ports
 }
 
-// fixedRows are the ports of the server itself. Those for the same purpose that are open share a row.
-func fixedRows(state api.FirewallStatus, waits bool) (rows []portRow, unusual int) {
-	at, names := map[string]int{}, map[string][]string{} // the row of a purpose
-	for _, port := range state.Fixed {
-		name := port.Port + "/" + port.Proto
-		row := portRow{Name: texts.Verbatim(name), State: stateOf(state, port.Open, waits), Facts: []texts.Text{purposeOf(port), whoGetsIn()}}
-		if port.Purpose == api.SSHPurpose {
-			row.Facts[1] = whoGetsIn(blockedNames(state.SSH)...)
+// fixedRows are the ports of the server itself, a row for each purpose. ssh is the form for who reaches SSH, and back whether it has come
+// back.
+func fixedRows(state api.FirewallStatus, waits bool, ssh firewallForm, back bool) (rows []portRow, unusual int) {
+	for i := 0; i < len(state.Fixed); {
+		var names []string
+		port, there := state.Fixed[i], true
+		for ; i < len(state.Fixed) && state.Fixed[i].Purpose == port.Purpose; i++ {
+			names, there = append(names, state.Fixed[i].Port+"/"+state.Fixed[i].Proto), there && state.Fixed[i].Open
 		}
-		if row.State.isUsual() {
-			names[port.Purpose] = append(names[port.Purpose], name)
-			if len(names[port.Purpose]) > 1 {
-				rows[at[port.Purpose]].Name = texts.Of("firewall.ports", "names", names[port.Purpose])
-				continue
-			}
-			at[port.Purpose] = len(rows)
-		} else if isFirewallOn(state) && row.State != portWaits {
+		row := portRow{Name: texts.Of("firewall.ports", "names", names), State: stateOf(state, there, waits), Facts: []texts.Text{purposeOf(port), whoGetsIn(nil)}}
+		if port.Purpose == api.SSHPurpose {
+			row.Facts[1], row.Form, row.Open = whoGetsIn(state.SSH), &ssh, back
+		}
+		if isFirewallOn(state) && !row.State.isUsual() && row.State != portWaits {
 			unusual++
 		}
-		if !port.Open && isFirewallOn(state) && !waits {
+		if !there && isFirewallOn(state) && !waits {
 			row.Says = []texts.Text{texts.Of("firewall.no_rule_opens")}
 		}
 		rows = append(rows, row)
@@ -192,7 +184,8 @@ type firewallView struct {
 	Lacking    bool      // the server lacks a rule of the list, and applying them would help
 
 	Version int64
-	Form    firewallForm
+	Form    firewallForm // for a new port
+	Open    bool         // it has come back
 	Notice  texts.Text
 	Full    bool       // no more rules can be added
 	Pending *store.Job // that applies the rules and has not ended
@@ -200,16 +193,24 @@ type firewallView struct {
 	Wait    string     // to poll while Pending
 }
 
-// Unfolded reports whether the form is to be seen at once: it has come back.
-func (v firewallView) Unfolded() bool { return v.Form.typed() || len(v.Form.Errors) > 0 }
-
 // On reports whether the firewall refuses what no rule is about.
 func (v firewallView) On() bool { return v.Unknown == nil && isFirewallOn(v.State) }
 
 // Off reports whether a bar on top says that the firewall closes nothing, or that there is none.
 func (v firewallView) Off() bool { return v.Unknown == nil && !isFirewallOn(v.State) }
 
-func newFirewallView(state api.FirewallStatus, problem error, list store.FirewallRules) firewallView {
+// hasSSHOf reports whether SSH is open for those for whom a job was to open it, or whether the job was not about that.
+func hasSSHOf(job *store.Job, state api.FirewallStatus) bool {
+	var req api.FirewallApply
+	if job == nil {
+		return true
+	}
+	err := json.Unmarshal(job.Payload, &req)
+	return err == nil && (req.SSH == nil || slices.Equal(req.SSH.From, state.SSH))
+}
+
+// newFirewallView makes the page. sent is a form that has come back, or empty, and address that of the user.
+func newFirewallView(state api.FirewallStatus, problem error, list store.FirewallRules, sent firewallForm, address string) firewallView {
 	view := firewallView{State: state, Version: list.Version(), Full: len(list.Rules) >= api.MaxFirewallRules}
 	view.Pending, view.Failed = splitApply(list.Applied)
 	known, waits := problem == nil, view.Pending != nil
@@ -217,14 +218,24 @@ func newFirewallView(state api.FirewallStatus, problem error, list store.Firewal
 		view.State, state = api.FirewallStatus{}, api.FirewallStatus{}
 		view.Unknown = texts.Of("firewall.unknown", "problem", aboutAgent(problem))
 	}
-	unusual := 0 // ports of the list
-	for _, rule := range list.Rules {
-		row := portRow{Name: texts.Verbatim(portName(rule.FirewallRule)), Note: rule.Note, Title: portTo(rule.FirewallRule), Rule: rule.ID, Facts: []texts.Text{whoGetsIn(), listensInShort(state, known, rule.FirewallRule)}}
-		if rule.From != nil {
-			row.Facts[0] = whoGetsIn(networkName(*rule.From))
+	// formFor returns the form for a port, as it was sent if it has come back.
+	formFor := func(kind formKind, port portAccess) (form firewallForm, back bool) {
+		form = firewallFormOf(kind, port, address)
+		if back = sent.Errors != nil && sent.ID() == form.ID(); back {
+			form = sent
 		}
-		there := slices.ContainsFunc(state.Rules, rule.Same)
-		if fixed, isFixed := fixedPortOf(state, rule.FirewallRule); isFixed {
+		form.Address = address
+		return form, back
+	}
+	if view.Form, view.Open = formFor(formNew, portAccess{}); !view.Open {
+		view.Form.Port, view.Form.Who = "", whoSome
+	}
+	unusual := 0 // ports of the list
+	for _, port := range portsOf(list) {
+		form, back := formFor(formPort, port)
+		row := portRow{Name: texts.Verbatim(port.name()), Note: port.Note, Facts: []texts.Text{whoGetsIn(port.From), listensInShort(state, known, port)}, Form: &form, Open: back}
+		there := !slices.ContainsFunc(port.rules(), func(rule api.FirewallRule) bool { return !slices.ContainsFunc(state.Rules, rule.Same) })
+		if fixed, isFixed := fixedPortOf(state, port); isFixed {
 			row.State, row.Says = portNotNeeded, []texts.Text{texts.Of("firewall.used_by_server", "purpose", purposeInText(fixed))}
 		} else if state.Installed {
 			row.State = stateOf(state, there, waits)
@@ -236,7 +247,8 @@ func newFirewallView(state api.FirewallStatus, problem error, list store.Firewal
 		view.Ports = append(view.Ports, row)
 	}
 	var strange int
-	view.Fixed, strange = fixedRows(state, waits)
+	ssh, back := formFor(formSSH, portAccess{From: state.SSH})
+	view.Fixed, strange = fixedRows(state, waits, ssh, back)
 	for _, rule := range extraRules(state, list, nil) {
 		view.Others = append(view.Others, portRow{Name: portTo(rule), Facts: []texts.Text{texts.Of("firewall.extra_what")}})
 	}
@@ -248,7 +260,7 @@ func newFirewallView(state api.FirewallStatus, problem error, list store.Firewal
 		view.Others = append(view.Others, row)
 	}
 
-	if isFirewallOn(state) && !view.Lacking && strange == 0 && len(view.Others) == 0 {
+	if isFirewallOn(state) && !view.Lacking && strange == 0 && len(view.Others) == 0 && hasSSHOf(view.Failed, state) {
 		view.Failed = nil // the agent has finished it since
 	}
 

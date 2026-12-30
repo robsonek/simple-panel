@@ -7,7 +7,6 @@
   "apply": "Réappliquer les clés SSH",
   "applying": "Les clés SSH sont en cours de modification sur le serveur. Tant que ce n’est pas terminé, une clé que vous avez supprimée peut encore laisser entrer quelqu’un.",
   "disabled": "Le site est désactivé, mais ses clés SSH comptent encore : elles donnent accès, et les sessions et tunnels vers MariaDB déjà ouverts continuent. Pour y mettre fin, supprimez les clés.",
-
   "connect": "Se connecter",
   "needs_key": "Il faut pour cela une clé. [Ajoutez-en une ci-dessous](form).",
   "log_in": "Ouvrir une session",
@@ -19,7 +18,6 @@
   "deploy": "Comment déployer une nouvelle version",
   "guide": "{name} pas à pas",
   "new_tab": "dans un nouvel onglet",
-
   "keys": "Clés SSH",
   "nobody": "Ce site n’a pas de clé SSH, donc personne ne peut se connecter en tant qu’utilisateur `{user}`.",
   "no_key": "Le panneau n’a aucune clé SSH de ce site.",
@@ -32,21 +30,18 @@
   "no_name": "Sans nom",
   "added": "ajoutée le {time}",
   "delete": "Supprimer",
-
   "full": {"one": "Ce site a {n} clé, le maximum possible. Supprimez-en une pour en ajouter une autre.", "many": "Ce site a {n} de clés, le maximum possible. Supprimez-en une pour en ajouter une autre.", "other": "Ce site a {n} clés, le maximum possible. Supprimez-en une pour en ajouter une autre."},
   "add": "Ajouter une clé",
   "public_key": "Clé publique",
   "public_key_hint": "La ligne d’un fichier comme `~/.ssh/id_ed25519.pub` sur l’ordinateur de la personne qui doit avoir accès. [Comment en créer une](how)",
   "name": "Nom",
   "name_hint": "À qui est la clé, ou de quel ordinateur elle vient. Si ce champ est vide, le commentaire à la fin de la clé est utilisé.",
-
   "changed_meanwhile": "Les clés SSH de ce site ont été modifiées entre-temps, donc rien n’a été fait. Votre saisie est encore dans le formulaire.",
   "no_more": {"one": "Ce site a {n} clé, le maximum possible, donc rien n’a été ajouté.", "many": "Ce site a {n} de clés, le maximum possible, donc rien n’a été ajouté.", "other": "Ce site a {n} clés, le maximum possible, donc rien n’a été ajouté."},
   "private_key": "C’était une clé privée. Elle ne doit jamais quitter votre ordinateur : quiconque l’a peut se connecter à votre place. Collez la clé publique, celle du fichier qui se termine par .pub.",
   "key_missing": "Collez une clé publique.",
   "key_twice": "Le site a déjà cette clé, sous le nom {name}.",
   "name_missing": "Saisissez un nom. Cette clé n’a pas de commentaire qui puisse en servir.",
-
   "ask_add": "Cela donne à la clé SSH {fingerprint} ({kind}) accès à {site} en tant qu’utilisateur {user}. Son nom est {name}.",
   "ask_add_can": "Quiconque l’a peut modifier tous les fichiers du site, lire les mots de passe qu’ils contiennent et lancer des programmes, jusqu’à ce que la clé soit supprimée ici.",
   "ask_add_until": "Changer le mot de passe du panneau n’y met pas fin.",
@@ -63,5 +58,6 @@
   "ask_stays": {"one": "**Laisse toujours entrer quelqu’un :** {n} clé que seul le serveur a.", "many": "**Laissent toujours entrer quelqu’un :** {n} de clés que seul le serveur a.", "other": "**Laissent toujours entrer quelqu’un :** {n} clés que seul le serveur a."},
   "ask_ends": "**Se ferment :** toutes les sessions SSH ouvertes du site, car il n’a pas de clé.",
   "ask_ends_maybe": "**Se ferment :** toutes les sessions SSH ouvertes du site, si le serveur n’a pour lui aucune clé que le panneau ne connaît pas.",
-  "ask_goes_on": "**Sessions SSH ouvertes :** elles continuent. Elles ne se ferment toutes que si des sessions d’une clé supprimée sont encore ouvertes, ou s’il n’est pas certain que le serveur isole les sites les uns des autres."
+  "ask_goes_on": "**Sessions SSH ouvertes :** elles continuent. Elles ne se ferment toutes que si des sessions d’une clé supprimée sont encore ouvertes, ou s’il n’est pas certain que le serveur isole les sites les uns des autres.",
+  "only_some": "Seules certaines adresses peuvent joindre SSH sur ce serveur. La page [Pare-feu](firewall) indique lesquelles."
 }

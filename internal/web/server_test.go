@@ -742,7 +742,9 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /php/extensions/remove":             always,
 		"POST /firewall":                          always,
 		"POST /firewall/apply":                    sometimes, // if a rule of somebody else goes that keeps somebody out
-		"POST /firewall/{rule}/delete":            sometimes, // the same
+		"POST /firewall/port":                     sometimes, // if somebody gets in who does not now
+		"POST /firewall/port/delete":              sometimes, // as for "apply"
+		"POST /firewall/ssh":                      sometimes, // as for a port
 		"POST /account/password":                  never,     // asks for the password and a code itself
 		"POST /account/language":                  never,     // the same words in another language
 		"POST /account/passkeys":                  never,     // asks for the password and a code itself, and never takes a passkey

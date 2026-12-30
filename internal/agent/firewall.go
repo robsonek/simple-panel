@@ -46,6 +46,11 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 	if err := checkFirewallRules(req.Rules); err != nil {
 		return struct{}{}, err
 	}
+	if req.SSH != nil {
+		if err := req.SSH.Check(); err != nil {
+			return struct{}{}, rpc.Invalid(err.Error())
+		}
+	}
 	if ok, err := a.exists(firewall.Program); err != nil {
 		return struct{}{}, err
 	} else if !ok {
@@ -60,13 +65,18 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 	if err != nil {
 		return struct{}{}, err
 	}
-	want.Rules = req.Rules
+	if want.Rules = req.Rules; req.SSH != nil {
+		want.SSH = req.SSH.From
+	}
 	if err := ctx.Err(); err != nil {
 		return struct{}{}, err
 	}
 	err = server.Change(ctx, want, req.Others, ssh)
 	if unnamed := (*firewall.UnnamedError)(nil); errors.As(err, &unnamed) {
 		return struct{}{}, rpc.Conflict("Somebody has added a rule to the firewall since this was asked for, which would go, and nobody has confirmed that: " + strings.Join(unnamed.Rules, ", ") + ". Nothing was changed. Look at the page Firewall again")
+	}
+	if errors.Is(err, firewall.ErrNobodyInSSH) {
+		return struct{}{}, rpc.Conflict(err.Error())
 	}
 	if err != nil {
 		return struct{}{}, rpc.Failed("the firewall does not have all of this yet: "+err.Error()+". The panel adds what is missing when it starts and every six hours. Rules that are still below \"Other rules\" on the page Firewall go with the next change", err)

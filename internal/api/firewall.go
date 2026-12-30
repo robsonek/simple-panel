@@ -2,7 +2,9 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/netip"
+	"slices"
 
 	"github.com/robsonek/simple-panel/internal/ident"
 )
@@ -24,9 +26,45 @@ const (
 type FirewallApply struct {
 	Rules []FirewallRule
 
+	// SSH is who reaches it afterwards, or nil to leave that as it is: only the server knows it, so a panel that was installed again
+	// does not open it to everybody.
+	SSH *FirewallSSH
+
 	// Others are the rules of somebody else that go, as FirewallStatus names them. If there is another one by then, nothing is done: nobody
 	// was asked about it. It must be there even if it is empty.
 	Others []string
+}
+
+// FirewallSSH says who reaches SSH, at each port of the SSH server.
+type FirewallSSH struct {
+	From []netip.Prefix // or everybody, if it is empty. It must be there
+}
+
+// Check returns what is wrong with it, or nil.
+func (s FirewallSSH) Check() error {
+	if s.From == nil {
+		return errors.New("it is missing who reaches SSH")
+	}
+	return CheckFirewallNetworks(s.From)
+}
+
+// CheckFirewallNetworks returns what is wrong with a list of addresses that reach a port, or nil.
+func CheckFirewallNetworks(networks []netip.Prefix) error {
+	if len(networks) > MaxFirewallRules {
+		return fmt.Errorf("a port can be open to at most %d addresses and networks", MaxFirewallRules)
+	}
+	for i, network := range networks {
+		if err := ident.CheckNetwork(network); err != nil {
+			return err
+		}
+		if slices.Contains(networks[:i], network) {
+			return fmt.Errorf("%s is given twice", network)
+		}
+	}
+	if ident.CoveredFamily(networks) != "" {
+		return ident.ErrEverybody
+	}
+	return nil
 }
 
 // FirewallRule lets connections in.

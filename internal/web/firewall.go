@@ -1,9 +1,11 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -16,42 +18,137 @@ import (
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
-// The rules of the panel are in its store, and every change goes to the agent with
-// all of them, as a job of the queue. What the firewall really does is asked for
-// every time, because others can change it as well.
+// The ports of the panel are in its store, and every change goes to the agent with
+// all of them, as a job of the queue. What the firewall really has, and who reaches
+// SSH, is asked for every time.
 
 const firewallVersionField = "firewall_version" // see store.Applied.Version
 
 var firewallChanged = texts.Of("firewall.changed")
 
-// firewallForm is the form for a rule.
-type firewallForm struct {
-	Port, Proto, Source, Note string
-	Errors                    map[string]texts.Text
+// portAccess is who reaches a port of the list.
+type portAccess struct {
+	Port  ident.Port
+	Proto string
+	From  []netip.Prefix // or everybody, if there is none
+	Note  string
 }
 
-func readFirewallForm(values url.Values) firewallForm {
+func (p portAccess) name() string { return p.Port.String() + "/" + p.Proto }
+
+// rules returns one for each address, as the firewall has them.
+func (p portAccess) rules() (rules []api.FirewallRule) {
+	if len(p.From) == 0 {
+		return []api.FirewallRule{{Port: p.Port, Proto: p.Proto, Note: p.Note}}
+	}
+	for _, network := range p.From {
+		rules = append(rules, api.FirewallRule{Port: p.Port, Proto: p.Proto, From: &network, Note: p.Note})
+	}
+	return rules
+}
+
+func portsOf(list store.FirewallRules) (ports []portAccess) {
+	for _, rule := range list.Rules {
+		if last := len(ports) - 1; last >= 0 && ports[last].name() == portName(rule) && rule.From != nil {
+			ports[last].From = append(ports[last].From, *rule.From)
+			continue
+		}
+		port := portAccess{Port: rule.Port, Proto: rule.Proto, Note: rule.Note}
+		if rule.From != nil {
+			port.From = []netip.Prefix{*rule.From}
+		}
+		ports = append(ports, port)
+	}
+	return ports
+}
+
+// firewallForm is the form for who reaches a port.
+type firewallForm struct {
+	Kind              formKind
+	Port, Proto, Note string
+	Who               string // whoAll or whoSome
+	Source            string // the addresses, as typed
+	Errors            map[string]texts.Text
+
+	Address string // from which somebody uses the panel, or "" if it does not see that
+}
+
+// formKind says what a form is about.
+type formKind string
+
+const (
+	formNew  formKind = ""     // a port that is not in the list
+	formPort formKind = "port" // one of the list
+	formSSH  formKind = "ssh"
+
+	whoAll, whoSome = "all", "some"
+)
+
+func readFirewallForm(kind formKind, values url.Values) firewallForm {
 	return firewallForm{
-		Port: strings.TrimSpace(values.Get("port")), Proto: values.Get("proto"),
-		Source: strings.TrimSpace(values.Get("source")), Note: strings.TrimSpace(values.Get("note")),
+		Kind: kind, Port: strings.TrimSpace(values.Get("port")), Proto: values.Get("proto"), Who: values.Get("who"),
+		Source: values.Get("source"), Note: strings.TrimSpace(values.Get("note")),
 	}
 }
 
-// typed reports whether somebody has filled in something.
-func (f firewallForm) typed() bool { return f.Port != "" || f.Source != "" || f.Note != "" }
+// firewallFormOf is the form that changes who reaches a port. The address of the user is a proposal if it is open to everybody.
+func firewallFormOf(kind formKind, port portAccess, address string) firewallForm {
+	form := firewallForm{Kind: kind, Port: port.Port.String(), Proto: port.Proto, Note: port.Note, Who: whoSome, Source: strings.Join(blockedNames(port.From), "\n")}
+	if len(port.From) == 0 {
+		form.Who, form.Source = whoAll, address
+	}
+	return form
+}
+
+// ID ends the IDs of its fields. That for a new port has none: whatever is typed there must not make it another one.
+func (f firewallForm) ID() string {
+	switch f.Kind {
+	case formNew:
+		return ""
+	case formSSH:
+		return "-ssh"
+	}
+	return "-" + f.Port + "-" + f.Proto
+}
+
+func (f firewallForm) SourceID() string { return "source" + f.ID() }
+func (f firewallForm) NoteID() string   { return "note" + f.ID() }
+
+// ForSSH reports whether it changes who reaches SSH.
+func (f firewallForm) ForSSH() bool { return f.Kind == formSSH }
 
 // Protocols returns the choices.
 func (f firewallForm) Protocols() []option {
 	return []option{{"tcp", "TCP", f.Proto != "udp"}, {"udp", "UDP", f.Proto == "udp"}}
 }
 
-// parse returns the rule of the form. ok is false if the form says at its fields
-// what is wrong.
-func (f *firewallForm) parse() (rule api.FirewallRule, ok bool) {
-	f.Errors = map[string]texts.Text{}
+// networks returns who gets in, or nobody if that is everybody or if the form says at its field what is wrong.
+func (f *firewallForm) networks(ipv6 bool) []netip.Prefix {
+	if f.Who == whoAll {
+		return nil
+	}
+	networks, _, err := parseNetworks(f.Source)
+	if err == nil {
+		err = api.CheckFirewallNetworks(networks)
+	}
+	switch {
+	case errors.Is(err, ident.ErrEverybody):
+		f.Errors["source"] = texts.Of("firewall.source_all")
+	case err != nil:
+		f.Errors["source"] = ruleText(err)
+	case f.Who != whoSome || len(networks) == 0: // a form that lacks something must not open a port to everybody
+		f.Errors["source"] = texts.Of("firewall.who_missing")
+	case !ipv6 && slices.ContainsFunc(networks, func(network netip.Prefix) bool { return network.Addr().Is6() }):
+		f.Errors["source"] = texts.Of("firewall.source_without_ipv6")
+	}
+	return networks
+}
+
+// access returns what the form about a port wants, if it says at none of its fields what is wrong.
+func (f *firewallForm) access(ipv6 bool) (port portAccess) {
+	port = portAccess{Proto: f.Proto, From: f.networks(ipv6), Note: f.Note}
 	var err error
-	rule.Proto, rule.Note = f.Proto, f.Note
-	if rule.Port, err = ident.ParsePort(f.Port); f.Port == "" {
+	if port.Port, err = ident.ParsePort(f.Port); f.Port == "" {
 		f.Errors["port"] = texts.Of("firewall.port_missing")
 	} else if err != nil {
 		f.Errors["port"] = ruleText(err)
@@ -59,43 +156,31 @@ func (f *firewallForm) parse() (rule api.FirewallRule, ok bool) {
 	if f.Proto != "tcp" && f.Proto != "udp" {
 		f.Errors["proto"] = texts.Of("firewall.proto_missing")
 	}
-	if f.Source != "" {
-		network, err := ident.ParseNetwork(f.Source)
-		switch {
-		case errors.Is(err, ident.ErrEverybody):
-			f.Errors["source"] = texts.Of("firewall.source_all")
-		case err != nil:
-			f.Errors["source"] = ruleText(err)
-		default:
-			rule.From = &network
-		}
-	}
 	if err := ident.CheckLine("note", f.Note, api.MaxFirewallNote); err != nil {
 		f.Errors["note"] = ruleText(err)
 	}
-	return rule, len(f.Errors) == 0
+	return port
 }
 
 // portName returns, for example, "3000/tcp".
 func portName(rule api.FirewallRule) string { return rule.Port.String() + "/" + rule.Proto }
 
-func openTitle(rule api.FirewallRule) texts.Text {
-	if rule.From == nil {
-		return texts.Of("titles.port_open", "port", portName(rule))
+// byWhom returns all if everybody gets in, and else some.
+func byWhom(from []netip.Prefix, all, some texts.Text) texts.Text {
+	if len(from) == 0 {
+		return all
 	}
-	return texts.Of("titles.port_open_to", "port", portName(rule), "from", networkName(*rule.From))
+	return some
 }
 
-func closeTitle(rule api.FirewallRule) texts.Text {
-	if rule.From == nil {
-		return texts.Of("titles.port_close", "port", portName(rule))
-	}
-	return texts.Of("titles.port_close_to", "port", portName(rule), "from", networkName(*rule.From))
-}
+// aFew names the first of some networks, for a line.
+func aFew(from []netip.Prefix) []texts.Text { return atMostOf(networkTexts(from), 3) }
 
-// serviceOn says in a question what listens on the port of a rule.
-func serviceOn(state api.FirewallStatus, known bool, rule api.FirewallRule) texts.Text {
-	service, listens := listener(state, rule)
+func networkTexts(networks []netip.Prefix) []texts.Text { return asTheyAre(blockedNames(networks)) }
+
+// serviceOn says in a question what listens on a port.
+func serviceOn(state api.FirewallStatus, known bool, port portAccess) texts.Text {
+	service, listens := listener(state, port)
 	switch {
 	case !known || !state.Installed: // without a firewall, the agent looks no further
 		return texts.Of("firewall.listener_unknown")
@@ -117,8 +202,8 @@ func (s *server) firewallState(r *http.Request) (api.FirewallStatus, error) {
 
 func (s *server) renderFirewall(w http.ResponseWriter, r *http.Request, status int, list store.FirewallRules, notice texts.Text, form firewallForm) error {
 	state, err := s.firewallState(r)
-	view := newFirewallView(state, err, list)
-	view.Form, view.Notice = form, notice
+	view := newFirewallView(state, err, list, form, usualNetwork(visitOf(r).addr))
+	view.Notice = notice
 	if view.Pending != nil && r.Method == http.MethodGet {
 		view.Wait = fmt.Sprintf("/firewall/wait?job=%d", view.Pending.ID)
 	}
@@ -133,176 +218,204 @@ func (s *server) firewallPage(w http.ResponseWriter, r *http.Request) error {
 	return s.renderFirewall(w, r, http.StatusOK, list, nil, firewallForm{})
 }
 
-// firewallToChange returns the rules, if the form of a request was made from their
-// present version. Otherwise it has answered.
-func (s *server) firewallToChange(w http.ResponseWriter, r *http.Request) (list store.FirewallRules, ok bool, err error) {
-	if list, err = s.Store.Firewall(r.Context()); err != nil {
-		return list, false, err
-	}
-	version, err := strconv.ParseInt(r.PostForm.Get(firewallVersionField), 10, 64)
-	if err != nil || version != list.Version() {
-		return list, false, s.renderFirewall(w, r, http.StatusConflict, list, firewallChanged, readFirewallForm(r.PostForm))
-	}
-	return list, true, nil
+// firewallRequest is a form about the firewall, and what it is about.
+type firewallRequest struct {
+	list    store.FirewallRules
+	form    firewallForm
+	state   api.FirewallStatus
+	problem error // of the agent, which could not tell the state
+
+	refuse func(status int, notice texts.Text) (texts.Text, bool, error) // with the page, which has the form again
 }
 
-// prepareOpening checks everything about a new rule except the code. The agent
+// firewallToChange reads a form, if it was made from the present version of the rules. Otherwise it has answered.
+func (s *server) firewallToChange(w http.ResponseWriter, r *http.Request, kind formKind) (req firewallRequest, ok bool, err error) {
+	if req.list, err = s.Store.Firewall(r.Context()); err != nil {
+		return req, false, err
+	}
+	req.form = readFirewallForm(kind, r.PostForm)
+	req.form.Errors = map[string]texts.Text{}
+	version, err := strconv.ParseInt(r.PostForm.Get(firewallVersionField), 10, 64)
+	if err != nil || version != req.list.Version() {
+		return req, false, s.renderFirewall(w, r, http.StatusConflict, req.list, firewallChanged, req.form)
+	}
+	req.state, req.problem = s.firewallState(r)
+	req.refuse = func(status int, notice texts.Text) (texts.Text, bool, error) {
+		return nil, false, s.renderFirewall(w, r, status, req.list, notice, req.form)
+	}
+	return req, true, nil
+}
+
+// ipv6 reports whether the firewall can let somebody in over IPv6. If nobody knows, the agent does.
+func (req firewallRequest) ipv6() bool {
+	return req.problem != nil || !req.state.Installed || req.state.IPv6
+}
+
+// firewallJob is what a question about the firewall was about. After it was confirmed, this is done and nothing else, and not what the
+// server has come to in between.
+type firewallJob struct {
+	title   texts.Text
+	enqueue func(ctx context.Context, others []string, title store.Title, actorID int64) (int64, error)
+	others  []string // the rules of somebody else that go, which the question names
+	form    firewallForm
+}
+
+// ask notes what the answer to a question does. It takes a code if somebody gets in who does not now: opens says that of the change
+// itself, and a rule of somebody else that keeps somebody out does it by going.
+func (req firewallRequest) ask(r *http.Request, opens bool, question texts.Text, job firewallJob) (texts.Text, bool, error) {
+	v := visitOf(r)
+	others, closing := othersOf(req.state)
+	job.others, job.form = others, req.form
+	v.needsCode, v.firewall = opens || len(closing) > 0, &job
+	return question, true, nil
+}
+
+// changePort is the job that has a port of the list be open to others, or to nobody if there is no rule.
+func (s *server) changePort(req firewallRequest, port portAccess, rules []api.FirewallRule, title texts.Text) firewallJob {
+	return firewallJob{title: title, enqueue: func(ctx context.Context, others []string, title store.Title, actorID int64) (int64, error) {
+		return s.Store.ChangePort(ctx, req.list.Version(), port.Port, port.Proto, rules, others, title, actorID, time.Now())
+	}}
+}
+
+// applyJob brings the list to the server again, and changes who reaches SSH if that is not nil.
+func (s *server) applyJob(req firewallRequest, ssh *api.FirewallSSH, title texts.Text) firewallJob {
+	return firewallJob{title: title, enqueue: func(ctx context.Context, others []string, title store.Title, actorID int64) (int64, error) {
+		return s.Store.ApplyFirewall(ctx, req.list.Version(), ssh, others, title, actorID, time.Now())
+	}}
+}
+
+// prepareOpening checks everything about a new port except the code. The agent
 // checks it again.
-func (s *server) prepareOpening(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
-	list, ok, err := s.firewallToChange(w, r)
+func (s *server) prepareOpening(w http.ResponseWriter, r *http.Request) (question texts.Text, ok bool, err error) {
+	req, ok, err := s.firewallToChange(w, r, formNew)
 	if !ok {
 		return nil, false, err
 	}
-	form := readFirewallForm(r.PostForm)
-	if len(list.Rules) >= api.MaxFirewallRules {
-		return nil, false, s.renderFirewall(w, r, http.StatusConflict, list, texts.Of("firewall.no_more"), form)
+	port := req.form.access(req.ipv6())
+	if problem := portProblem(req.state, req.list, port); problem != nil && req.form.Errors["port"] == nil {
+		req.form.Errors["port"] = problem
 	}
-	rule, ok := form.parse()
-	state, stateErr := s.firewallState(r)
-	withoutIPv6 := stateErr == nil && state.Installed && !state.IPv6
-	if ok {
-		if problem := portProblem(state, list, rule); problem != nil {
-			form.Errors["port"], ok = problem, false
-		}
-		if withoutIPv6 && rule.From != nil && rule.From.Addr().Is6() {
-			form.Errors["source"], ok = texts.Of("firewall.source_without_ipv6"), false
-		}
+	switch {
+	case len(req.list.Rules)+len(port.rules()) > api.MaxFirewallRules:
+		return req.refuse(http.StatusConflict, texts.Of("firewall.no_more"))
+	case len(req.form.Errors) > 0:
+		return req.refuse(http.StatusUnprocessableEntity, nil)
 	}
-	if !ok {
-		return nil, false, s.renderFirewall(w, r, http.StatusUnprocessableEntity, list, nil, form)
-	}
-	return askedAbout(r, state, openingQuestion(state, stateErr, list, rule)), true, nil
+	title := byWhom(port.From, texts.Of("titles.port_open", "port", port.name()), texts.Of("titles.port_open_to", "port", port.name(), "from", aFew(port.From)))
+	return req.ask(r, true, req.openingQuestion(port), s.changePort(req, port, port.rules(), title))
 }
 
-// portProblem says why a rule cannot be added, or returns nil.
-func portProblem(state api.FirewallStatus, list store.FirewallRules, rule api.FirewallRule) texts.Text {
-	if slices.ContainsFunc(list.Rules, func(present store.FirewallRule) bool { return present.Same(rule) }) {
-		return texts.Of("firewall.rule_exists")
+// portProblem says why a port cannot be added, or returns nil.
+func portProblem(state api.FirewallStatus, list store.FirewallRules, port portAccess) texts.Text {
+	if slices.ContainsFunc(list.Rules, func(rule api.FirewallRule) bool { return portName(rule) == port.name() }) {
+		return texts.Of("firewall.port_in_list")
 	}
 	// Those that never change, in case that the agent does not answer.
 	state.Fixed = append(slices.Clone(state.Fixed),
 		api.FixedPort{Port: "80", Proto: "tcp", Purpose: "Websites"}, api.FixedPort{Port: "443", Proto: "tcp", Purpose: "Websites and the panel"},
 		api.FixedPort{Port: "443", Proto: "udp", Purpose: "Websites"})
-	if fixed, ok := fixedPortOf(state, rule); ok {
-		return texts.Of("firewall.port_of_server", "port", portName(rule), "purpose", purposeInText(fixed))
+	if fixed, ok := fixedPortOf(state, port); ok {
+		return texts.Of("firewall.port_of_server", "port", port.name(), "purpose", purposeInText(fixed))
 	}
 	return nil
 }
 
-// openPort runs after prepareOpening and with a valid code.
-func (s *server) openPort(w http.ResponseWriter, r *http.Request) error {
-	list, ok, err := s.firewallToChange(w, r)
-	if !ok {
-		return err
-	}
-	form := readFirewallForm(r.PostForm)
-	rule, ok := form.parse()
-	if !ok {
-		return s.renderFirewall(w, r, http.StatusUnprocessableEntity, list, nil, form)
-	}
-	others, ok, err := s.confirmedFirewall(w, r, list)
-	if !ok {
-		return err
-	}
-	title := openTitle(rule)
-	id, err := s.Store.AddFirewallRule(r.Context(), list.Version(), rule, others, titled(title), visitOf(r).session.UserID, time.Now())
-	return s.firewallQueued(w, r, title, id, err)
-}
-
-// askedAbout notes what the answer to a question about the firewall does. Opening a port always takes a code. Anything else does if a rule
-// of somebody else goes that keeps somebody out.
-func askedAbout(r *http.Request, state api.FirewallStatus, question texts.Text) texts.Text {
-	v := visitOf(r)
-	others, closing := othersOf(state)
-	v.needsCode, v.others = len(closing) > 0, append([]string{}, others...)
-	return question
-}
-
-// confirmedFirewall returns which rules of somebody else go, if somebody was asked about it. Otherwise it has answered. So what is done is
-// what the question has named, and not what the server has come to in between.
-func (s *server) confirmedFirewall(w http.ResponseWriter, r *http.Request, list store.FirewallRules) (others []string, ok bool, err error) {
-	if v := visitOf(r); v.others != nil {
-		return v.others, true, nil
-	}
-	return nil, false, s.renderFirewall(w, r, http.StatusConflict, list, firewallChanged, readFirewallForm(r.PostForm))
-}
-
-// ruleToClose returns the rule of the list that a request is about, if its form was made from the present list. Otherwise
-// it has answered, or returns an error.
-func (s *server) ruleToClose(w http.ResponseWriter, r *http.Request) (list store.FirewallRules, rule store.FirewallRule, ok bool, err error) {
-	missing := &statusError{http.StatusNotFound, texts.Of("error.no_firewall_rule")}
-	id, err := strconv.ParseInt(r.PathValue("rule"), 10, 64)
-	if err != nil {
-		return list, rule, false, missing
-	}
-	if list, ok, err = s.firewallToChange(w, r); !ok {
-		return list, rule, false, err
-	}
-	i := slices.IndexFunc(list.Rules, func(rule store.FirewallRule) bool { return rule.ID == id })
+// ofList returns the port of the list that the form is about.
+func (req firewallRequest) ofList() (port portAccess, ok bool) {
+	ports := portsOf(req.list)
+	i := slices.IndexFunc(ports, func(port portAccess) bool { return port.name() == req.form.Port+"/"+req.form.Proto })
 	if i < 0 {
-		return list, rule, false, missing
+		return port, false
 	}
-	return list, list.Rules[i], true, nil
+	return ports[i], true
 }
 
-// prepareClosing only needs a code if somebody gets in by it, see askedAbout. It takes nothing that cannot be had again. But somebody may
-// need the port, or have no other way to the server.
-func (s *server) prepareClosing(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
-	list, rule, ok, err := s.ruleToClose(w, r)
+var noSuchPort = &statusError{http.StatusNotFound, texts.Of("error.no_firewall_rule")}
+
+// preparePortChange only takes a code if somebody gets in who does not now, see ask. To let in fewer takes nothing that cannot be had
+// again.
+func (s *server) preparePortChange(w http.ResponseWriter, r *http.Request) (question texts.Text, ok bool, err error) {
+	req, ok, err := s.firewallToChange(w, r, formPort)
 	if !ok {
 		return nil, false, err
 	}
-	state, err := s.firewallState(r)
-	return askedAbout(r, state, closingQuestion(state, err, list, rule.FirewallRule)), true, nil
+	before, ok := req.ofList()
+	if !ok {
+		return nil, false, noSuchPort
+	}
+	port := req.form.access(req.ipv6())
+	switch {
+	case len(req.list.Rules)-len(before.rules())+len(port.rules()) > api.MaxFirewallRules:
+		return req.refuse(http.StatusConflict, texts.Of("firewall.no_more"))
+	case len(req.form.Errors) > 0:
+		return req.refuse(http.StatusUnprocessableEntity, nil)
+	}
+	title := byWhom(port.From, texts.Of("titles.port_change", "port", port.name()), texts.Of("titles.port_change_to", "port", port.name(), "from", aFew(port.From)))
+	return req.ask(r, opens(before.From, port.From), req.changeQuestion(before, port), s.changePort(req, port, port.rules(), title))
 }
 
-func (s *server) closePort(w http.ResponseWriter, r *http.Request) error {
-	list, rule, ok, err := s.ruleToClose(w, r)
-	if !ok {
-		return err
-	}
-	others, ok, err := s.confirmedFirewall(w, r, list)
-	if !ok {
-		return err
-	}
-	title := closeTitle(rule.FirewallRule)
-	job, err := s.Store.DeleteFirewallRule(r.Context(), list.Version(), rule.ID, others, titled(title), visitOf(r).session.UserID, time.Now())
-	return s.firewallQueued(w, r, title, job, err)
-}
-
-// prepareFirewall says what a repetition changes. See askedAbout.
-func (s *server) prepareFirewall(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
-	list, ok, err := s.firewallToChange(w, r)
+func (s *server) prepareClosing(w http.ResponseWriter, r *http.Request) (question texts.Text, ok bool, err error) {
+	req, ok, err := s.firewallToChange(w, r, formPort)
 	if !ok {
 		return nil, false, err
 	}
-	state, err := s.firewallState(r)
-	return askedAbout(r, state, applyQuestion(state, err, list)), true, nil
+	port, ok := req.ofList()
+	if !ok {
+		return nil, false, noSuchPort
+	}
+	title := byWhom(port.From, texts.Of("titles.port_close", "port", port.name()), texts.Of("titles.port_close_to", "port", port.name(), "from", aFew(port.From)))
+	return req.ask(r, false, req.closingQuestion(port), s.changePort(req, port, nil, title))
 }
 
-func (s *server) applyFirewall(w http.ResponseWriter, r *http.Request) error {
-	list, ok, err := s.firewallToChange(w, r)
+// prepareSSHChange takes a code as preparePortChange does. Whoever locks himself out can change it here again.
+func (s *server) prepareSSHChange(w http.ResponseWriter, r *http.Request) (question texts.Text, ok bool, err error) {
+	req, ok, err := s.firewallToChange(w, r, formSSH)
 	if !ok {
-		return err
+		return nil, false, err
 	}
-	others, ok, err := s.confirmedFirewall(w, r, list)
-	if !ok {
-		return err
+	from := req.form.networks(req.ipv6())
+	switch {
+	case req.problem != nil: // only the server knows who reaches it now
+		return req.refuse(http.StatusServiceUnavailable, texts.Of("firewall.nothing_changed", "problem", aboutAgent(req.problem)))
+	case len(req.form.Errors) > 0:
+		return req.refuse(http.StatusUnprocessableEntity, nil)
 	}
-	title := texts.Of("titles.firewall_apply")
-	id, err := s.Store.ApplyFirewall(r.Context(), list.Version(), others, titled(title), visitOf(r).session.UserID, time.Now())
-	return s.firewallQueued(w, r, title, id, err)
+	sites, err := s.Store.SitesWithSSHKeys(r.Context())
+	if err != nil {
+		return nil, false, err
+	}
+	ssh := &api.FirewallSSH{From: append([]netip.Prefix{}, from...)} // it must not be missing
+	title := byWhom(from, texts.Of("titles.ssh_reach"), texts.Of("titles.ssh_reach_to", "from", aFew(from)))
+	return req.ask(r, opens(req.state.SSH, from), req.sshQuestion(from, visitOf(r).addr, sites), s.applyJob(req, ssh, title))
 }
 
-// firewallQueued finishes a request that was to change the rules, with what the
-// store returned.
-func (s *server) firewallQueued(w http.ResponseWriter, r *http.Request, title texts.Text, id int64, err error) error {
-	if errors.Is(err, store.ErrFirewallChanged) || errors.Is(err, store.ErrFirewallRuleExists) || errors.Is(err, store.ErrTooManyFirewallRules) {
-		list, err := s.Store.Firewall(r.Context())
-		if err != nil {
-			return err
+// prepareFirewall says what a repetition changes.
+func (s *server) prepareFirewall(w http.ResponseWriter, r *http.Request) (question texts.Text, ok bool, err error) {
+	req, ok, err := s.firewallToChange(w, r, formNew)
+	if !ok {
+		return nil, false, err
+	}
+	return req.ask(r, false, req.question(req.list.Rules, false, texts.Of("firewall.ask_apply")), s.applyJob(req, nil, texts.Of("titles.firewall_apply")))
+}
+
+// changeFirewall does what was confirmed, for each of the forms.
+func (s *server) changeFirewall(w http.ResponseWriter, r *http.Request) error {
+	v := visitOf(r)
+	var form firewallForm
+	err := store.ErrFirewallChanged // nobody was asked
+	var id int64
+	if job := v.firewall; job != nil {
+		form = job.form
+		if id, err = job.enqueue(r.Context(), job.others, titled(job.title), v.session.UserID); err == nil {
+			return s.listQueued(w, r, api.OpFirewallApply, texts.InEnglish(job.title), id, nil)
 		}
-		return s.renderFirewall(w, r, http.StatusConflict, list, firewallChanged, readFirewallForm(r.PostForm))
 	}
-	return s.listQueued(w, r, api.OpFirewallApply, texts.InEnglish(title), id, err)
+	if !errors.Is(err, store.ErrFirewallChanged) && !errors.Is(err, store.ErrTooManyFirewallRules) {
+		return err
+	}
+	list, err := s.Store.Firewall(r.Context())
+	if err != nil {
+		return err
+	}
+	return s.renderFirewall(w, r, http.StatusConflict, list, firewallChanged, form)
 }

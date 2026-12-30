@@ -7,7 +7,6 @@
   "apply": "Aplicar as chaves SSH novamente",
   "applying": "As chaves SSH estão sendo alteradas no servidor. Até isso terminar, uma chave que você excluiu ainda pode deixar alguém entrar.",
   "disabled": "O site está desativado, mas as chaves SSH dele ainda valem: elas permitem que pessoas entrem, e as sessões e os túneis abertos para o MariaDB continuam. Para acabar com isso, exclua as chaves.",
-
   "connect": "Conectar",
   "needs_key": "Isso exige uma chave. [Adicione uma abaixo](form).",
   "log_in": "Entrar",
@@ -19,7 +18,6 @@
   "deploy": "Como fazer o deploy de uma nova versão",
   "guide": "{name} passo a passo",
   "new_tab": "em uma nova aba",
-
   "keys": "Chaves SSH",
   "nobody": "Este site não tem nenhuma chave SSH, por isso ninguém pode entrar como o usuário `{user}` dele.",
   "no_key": "O painel não tem nenhuma chave SSH deste site.",
@@ -36,7 +34,6 @@
   "no_name": "Sem nome",
   "added": "adicionada em {time}",
   "delete": "Excluir",
-
   "full": {
     "one": "Este site tem {n} chave, o máximo que pode ter. Exclua uma para adicionar outra.",
     "many": "Este site tem {n} de chaves, o máximo que pode ter. Exclua uma para adicionar outra.",
@@ -47,7 +44,6 @@
   "public_key_hint": "A linha de um arquivo como `~/.ssh/id_ed25519.pub` no computador de quem deve ter acesso. [Como criar uma](how)",
   "name": "Nome",
   "name_hint": "De quem é a chave ou de qual computador. Se ficar vazio, é usado o comentário no fim da chave.",
-
   "changed_meanwhile": "As chaves SSH deste site foram alteradas nesse meio-tempo, por isso nada foi feito. O que você digitou ainda está no formulário.",
   "no_more": {
     "one": "Este site tem {n} chave, o máximo que pode ter, por isso nada foi adicionado.",
@@ -58,7 +54,6 @@
   "key_missing": "Cole uma chave pública.",
   "key_twice": "O site já tem esta chave, com o nome {name}.",
   "name_missing": "Digite um nome. Esta chave não tem um comentário que pudesse servir de nome.",
-
   "ask_add": "Isso deixa a chave SSH {fingerprint} ({kind}) entrar no site {site} como o usuário {user}. O nome dela é {name}.",
   "ask_add_can": "Quem a tiver pode alterar todos os arquivos do site, ler as senhas que estão neles e executar programas, até a chave ser excluída aqui.",
   "ask_add_until": "Mudar a senha do painel não acaba com isso.",
@@ -79,5 +74,6 @@
   },
   "ask_ends": "**São encerradas:** todas as sessões SSH abertas do site, porque ele não tem nenhuma chave.",
   "ask_ends_maybe": "**São encerradas:** todas as sessões SSH abertas do site, se o servidor não tiver para ele nenhuma chave que o painel não conhece.",
-  "ask_goes_on": "**Sessões SSH abertas:** elas continuam. Todas só são encerradas se ainda houver sessões abertas de uma chave removida, ou se não houver certeza de que o servidor mantém os sites separados."
+  "ask_goes_on": "**Sessões SSH abertas:** elas continuam. Todas só são encerradas se ainda houver sessões abertas de uma chave removida, ou se não houver certeza de que o servidor mantém os sites separados.",
+  "only_some": "Só alguns endereços acessam o SSH deste servidor. A página [Firewall](firewall) mostra quais."
 }

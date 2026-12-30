@@ -111,6 +111,9 @@ func (e *UnnamedError) Error() string {
 	return "somebody has added a rule to the firewall since: " + strings.Join(e.Rules, ", ")
 }
 
+// ErrNobodyInSSH says that a list for SSH would let in nobody.
+var ErrNobodyInSSH = errors.New("only addresses of IPv6 are to reach SSH, and the firewall has no rules for IPv6, so nobody would. Nothing was changed. Let in an address of IPv4 as well, or set IPV6=yes in /etc/default/ufw")
+
 // Change has the firewall get something else. going are the rules of somebody else that go. Nothing is noted: if a change is cut off, the
 // next Keep finds the new list, and the rules in going are still those of somebody else.
 func (s Server) Change(ctx context.Context, want Wanted, going []string, ssh []int) error {
@@ -218,7 +221,7 @@ func (s Server) Open(ctx context.Context, ssh []int) error {
 func (w Wanted) checked(ssh []int, ipv6 bool) ([]line, error) {
 	lines := w.lines(ssh, ipv6)
 	if len(ssh) > 0 && !slices.ContainsFunc(lines, func(l line) bool { return l.comment == sshComment }) {
-		return nil, errors.New("only addresses of IPv6 are to reach SSH, and the firewall has no rules for IPv6, so nobody would. Nothing was changed. Let in an address of IPv4 as well, or set IPV6=yes in /etc/default/ufw")
+		return nil, ErrNobodyInSSH
 	}
 	return lines, nil
 }

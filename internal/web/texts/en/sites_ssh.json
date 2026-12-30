@@ -7,7 +7,6 @@
   "apply": "Apply the SSH keys again",
   "applying": "The SSH keys are being changed on the server. Until that has ended, a key that you have deleted can still let somebody in.",
   "disabled": "The site is disabled, but its SSH keys still count: they let people in, and open sessions and tunnels to MariaDB go on. To end that, delete the keys.",
-
   "connect": "Connect",
   "needs_key": "This needs a key. [Add one below](form).",
   "log_in": "Log in",
@@ -19,7 +18,6 @@
   "deploy": "How to deploy a new version",
   "guide": "{name} step by step",
   "new_tab": "in a new tab",
-
   "keys": "SSH keys",
   "nobody": "This site has no SSH key, so nobody can log in as its user `{user}`.",
   "no_key": "The panel has no SSH key of this site.",
@@ -35,21 +33,18 @@
   "no_name": "No name",
   "added": "added {time}",
   "delete": "Delete",
-
   "full": {"one": "This site has {n} key, the most it can have. Delete one to add another.", "other": "This site has {n} keys, the most it can have. Delete one to add another."},
   "add": "Add a key",
   "public_key": "Public key",
   "public_key_hint": "The line from a file such as `~/.ssh/id_ed25519.pub` on the computer of whoever is to get in. [How to make one](how)",
   "name": "Name",
   "name_hint": "Whose key it is, or of which computer. If this is empty, the comment at the end of the key is used.",
-
   "changed_meanwhile": "The SSH keys of this site were changed meanwhile, so nothing was done. What you typed is still in the form.",
   "no_more": {"one": "This site has {n} key, the most it can have, so nothing was added.", "other": "This site has {n} keys, the most it can have, so nothing was added."},
   "private_key": "This was a private key. It must never leave your computer: anybody who has it can log in as you. Paste the public key, from the file that ends in .pub.",
   "key_missing": "Paste a public key.",
   "key_twice": "The site has this key already, with the name {name}.",
   "name_missing": "Enter a name. This key has no comment that could be one.",
-
   "ask_add": "This lets the SSH key {fingerprint} ({kind}) in to {site} as the user {user}. Its name is {name}.",
   "ask_add_can": "Whoever has it can change all files of the site, read the passwords in them and run programs, until the key is deleted here.",
   "ask_add_until": "Another password for the panel does not end that.",
@@ -69,5 +64,6 @@
   },
   "ask_ends": "**Ends:** all open SSH sessions of the site, because it has no key.",
   "ask_ends_maybe": "**Ends:** all open SSH sessions of the site, if the server has no key for it that the panel does not know.",
-  "ask_goes_on": "**Open SSH sessions:** they go on. Only if sessions of a removed key are still open, or it is not certain that the server keeps the sites apart, all of them end."
+  "ask_goes_on": "**Open SSH sessions:** they go on. Only if sessions of a removed key are still open, or it is not certain that the server keeps the sites apart, all of them end.",
+  "only_some": "Only some addresses reach SSH on this server. The page [Firewall](firewall) says which."
 }

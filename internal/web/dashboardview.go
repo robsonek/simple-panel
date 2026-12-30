@@ -392,7 +392,7 @@ func (h *health) firewallFact(rules store.FirewallRules) firewallFact {
 	if h.Firewall == nil {
 		return firewallFact{State: texts.Of("server.not_known")}
 	}
-	view := newFirewallView(*h.Firewall, nil, rules)
+	view := newFirewallView(*h.Firewall, nil, rules, firewallForm{}, "")
 	var closed []texts.Text
 	if view.On() && view.Pending == nil {
 		for _, port := range h.Firewall.Fixed {

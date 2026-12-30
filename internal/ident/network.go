@@ -46,6 +46,13 @@ func CheckNetwork(network netip.Prefix) error {
 	return nil
 }
 
+// Covers reports whether one of some networks has all addresses of another one.
+func Covers(networks []netip.Prefix, other netip.Prefix) bool {
+	return slices.ContainsFunc(networks, func(network netip.Prefix) bool {
+		return network.Bits() <= other.Bits() && network.Contains(other.Addr())
+	})
+}
+
 // CoveredFamily returns "IPv4" or "IPv6" if networks together cover every address
 // of that kind, and "" otherwise.
 func CoveredFamily(networks []netip.Prefix) string {

@@ -2,6 +2,7 @@
   "agent_could_not_check": "Agent serwera nie mógł tego sprawdzić. Powód jest w logu panelu.",
   "agent_late": "Agent serwera nie odpowiedział na czas.",
   "agent_not_reached": "Panel nie może połączyć się ze swoim agentem, czyli usługą, która zarządza tym serwerem.",
+  "addresses_unseen": "Adresy i zakresy, na przykład `192.0.2.7`, `198.51.100.0/24` lub `2001:db8::/32`, oddzielone spacjami albo w osobnych wierszach. Twojego adresu panel tu nie widzi, bo łączysz się przez proxy albo tunel.",
   "also_opens": "Nic jeszcze nie zrobiono, bo to otwiera także coś innego albo nie wiadomo, czy tak jest. Poniżej przeczytasz, co to jest.",
   "also_opens_again": "Jeśli tego też chcesz, wypełnij ponownie puste pola i wpisz nowy kod.",
   "authentication_code": "Kod uwierzytelniający",

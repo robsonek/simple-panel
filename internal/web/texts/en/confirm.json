@@ -7,7 +7,6 @@
   "passkey_refused": "The panel does not accept this passkey here. Try it once more, or enter a code.",
   "wrong_code": "Wrong code. Each code works once, so wait for a new one if you have just used it.",
   "needs_none": "Something has changed, so this needs no confirmation any more. Go back to where you have come from, and do it once more.",
-
   "do_add_the_ssh_key": "Add the SSH key",
   "do_add_the_cron_job": "Add the cron job",
   "do_add_the_extension": "Add the extension",
@@ -29,6 +28,8 @@
   "do_change_the_program": "Change the program",
   "do_change_the_schedule_of_the_backups": "Change the schedule of the backups",
   "do_change_the_site": "Change the site",
+  "do_change_who_reaches_ssh": "Change who reaches SSH",
+  "do_change_who_reaches_the_port": "Change who reaches the port",
   "do_close_the_port": "Close the port",
   "do_create_the_site": "Create the site",
   "do_create_the_site_anew": "Create the site anew",

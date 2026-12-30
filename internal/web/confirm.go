@@ -55,6 +55,8 @@ var actionTexts = map[string]texts.Text{
 	"Change the program":                        texts.Of("confirm.do_change_the_program"),
 	"Change the schedule of the backups":        texts.Of("confirm.do_change_the_schedule_of_the_backups"),
 	"Change the site":                           texts.Of("confirm.do_change_the_site"),
+	"Change who reaches SSH":                    texts.Of("confirm.do_change_who_reaches_ssh"),
+	"Change who reaches the port":               texts.Of("confirm.do_change_who_reaches_the_port"),
 	"Close the port":                            texts.Of("confirm.do_close_the_port"),
 	"Create the site":                           texts.Of("confirm.do_create_the_site"),
 	"Create the site anew":                      texts.Of("confirm.do_create_the_site_anew"),

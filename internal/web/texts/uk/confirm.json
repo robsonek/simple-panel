@@ -28,6 +28,8 @@
   "do_change_the_program": "Змінити програму",
   "do_change_the_schedule_of_the_backups": "Змінити розклад резервного копіювання",
   "do_change_the_site": "Змінити сайт",
+  "do_change_who_reaches_ssh": "Змінити, хто має доступ до SSH",
+  "do_change_who_reaches_the_port": "Змінити, хто має доступ до порту",
   "do_close_the_port": "Закрити порт",
   "do_create_the_site": "Створити сайт",
   "do_create_the_site_anew": "Створити сайт заново",
