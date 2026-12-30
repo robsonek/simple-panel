@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -13,7 +14,6 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/robsonek/simple-panel/internal/api"
-	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
 )
@@ -47,7 +47,7 @@ func newCalmSite(t *testing.T) *calmSite {
 	}
 	p.finish(store.JobSucceeded, "")
 	p.keys = api.SSHKeysStatus{Keys: []api.PresentKey{{ID: key.Key.Fingerprint(), Name: key.Name}}}
-	p.network = api.SiteNetwork{Rules: api.NetworkRulesLoaded, Network: api.NetworkSpec{Closed: true}, Since: p.time.Add(-time.Hour)}
+	p.network = api.SiteNetwork{Rules: api.NetworkRulesLoaded, Since: p.time.Add(-time.Hour)}
 	p.uses = api.DiskUsage{Uses: []api.DiskUse{{Name: d.String(), Time: p.time.Add(-time.Hour), Parts: map[string]int64{api.UseFiles: 3 << 30}}}}
 	p.cron.Jobs[0].Schedule = "*/5 * * * *"
 	list, err := p.Store.CronJobs(t.Context(), p.site.ID)
@@ -89,7 +89,15 @@ func newCalmSite(t *testing.T) *calmSite {
 		case api.OpSSHKeysStatus:
 			return p.keys, nil
 		case api.OpSiteNetwork:
-			return p.network, nil
+			answer := p.network
+			sites, err := p.Store.Sites(context.Background()) // an answer can come after the end of a test
+			for _, site := range sites {
+				if site.ID == p.site.ID { // the server has what the panel has
+					answer.Applied = site.Spec
+					answer.Applied.Network = p.network.Applied.Network
+				}
+			}
+			return answer, err
 		case api.OpDiskUsage:
 			return p.uses, nil
 		}
@@ -118,13 +126,12 @@ func troublesOfTabs() map[string]func(p *calmSite) {
 		"certificate, name":      func(p *calmSite) { p.tls.Names[1].Covered, p.tls.Names[1].Problem = false, "x" },
 		"certificate, none":      func(p *calmSite) { p.tls.Certificate = nil },
 		"certificate, not told":  func(p *calmSite) { p.tls = api.TLSState{} },
-		"certificate, foreign":   func(p *calmSite) { p.tls.Foreign = true },
 		"certificate, unstored":  func(p *calmSite) { p.tls.Mode, p.tls.Certificate.Source = api.TLSCustom, api.TLSCustom },
 		"certificate, stalled":   func(p *calmSite) { p.tls.Names[1].Covered, p.tls.Checked = false, p.time.Add(-5*time.Hour) },
 		"PHP, down":              func(p *calmSite) { p.services.Services[4].State = api.ServiceFailed },
 		"PHP, not told":          func(p *calmSite) { p.services.Services = nil },
 		"PHP, over":              func(p *calmSite) { p.time = time.Date(2029, 1, 2, 0, 0, 0, 0, time.UTC); p.signIn() },
-		"changed by hand":        func(p *calmSite) { p.state.Drift, p.state.ByHand = []string{"/etc/x was changed"}, []string{"/etc/x"} },
+		"changed by hand":        func(p *calmSite) { p.state.Drift = []string{"/etc/x was changed"} },
 		"turned off":             (*calmSite).turnedOff,
 		"no key, not certain":    func(p *calmSite) { p.withoutKeys(); p.keys.Closed = false },
 		"changed":                func(p *calmSite) { p.state.Drift = []string{"php.log is missing"} },
@@ -165,7 +172,6 @@ func troublesOfTabs() map[string]func(p *calmSite) {
 		"SSH, problem":          func(p *calmSite) { p.keys.Problem = "nobody can log in" },
 		"SSH, missing":          func(p *calmSite) { p.keys.Keys = nil },
 		"SSH, only there":       func(p *calmSite) { p.keys.Keys = append(p.keys.Keys, api.PresentKey{ID: "SHA256:x", Name: "robot"}) },
-		"network, open":         func(p *calmSite) { p.network.Network.Closed = false },
 		"network, no rules":     func(p *calmSite) { p.inPlace(api.NetworkRulesMissing, "x") },
 		"network, not certain":  func(p *calmSite) { p.inPlace(api.NetworkRulesUnknown, "x") },
 		"network, not known":    func(p *calmSite) { p.inPlace(api.NetworkRulesUnknown, "") },
@@ -372,7 +378,6 @@ func TestInOrderIsOnlyWithoutADoubt(t *testing.T) {
 		"Deleting":  {func(s *api.SiteState) { s.Deleting = true; s.Attention = "The deletion was cut off." }, "Needs attention The deletion was cut off."},
 		"Drift":     {func(s *api.SiteState) { s.Drift = []string{"<b>x</b> was changed"} }, "Changed This is no longer as the panel left it: <b>x</b> was changed"},
 		"OfServer":  {nil, ""}, // is among Drift or Warnings
-		"ByHand":    {func(s *api.SiteState) { s.ByHand, s.Drift = []string{"/x"}, []string{"/x was changed"} }, "What somebody has changed by hand is lost, and no copy of it is kept."},
 		"Applied":   {func(s *api.SiteState) { s.Applied = "other" }, "Changed The server has other settings for this site than the panel"},
 		"Attention": {func(s *api.SiteState) { s.Attention = "Look at <it>." }, "Needs attention Look at <it>."},
 		"Empty":     {func(s *api.SiteState) { s.Empty = true }, "The site has no files yet, so visitors get an error."},
@@ -473,7 +478,7 @@ func TestTheOverviewInAnotherLanguage(t *testing.T) {
 	troubles["size not there"] = func(p *calmSite) { p.uses.Uses = nil }
 	troubles["size not known"] = func(p *calmSite) { p.silence[api.OpDiskUsage] = rpc.Failed("no", nil) }
 	troubles["refused"] = func(p *calmSite) {
-		p.network.Refused.Here = []api.NetworkNote{{Port: new(must(ident.ParsePort("25"))), First: p.time}}
+		p.network.Refused = []api.NetworkNote{{Port: port("25"), First: p.time}}
 	}
 	for _, status := range []store.JobStatus{store.JobRunning, store.JobFailed, store.JobInterrupted} {
 		troubles["a job, "+string(status)] = func(p *calmSite) {
@@ -582,8 +587,8 @@ func TestTheRowsOfTheOverviewSayWhy(t *testing.T) {
 			must(err)
 			p.finish(store.JobFailed, "no")
 		}, "SSH", []string{"Error: Add it: this job failed.", "Error: The server does not have all SSH keys that the panel lists.", "Not on the server : key 1"}},
-		"files changed by hand": {func(p *calmSite) { p.state.Drift, p.state.ByHand = []string{"/etc/x was changed"}, []string{"/etc/x"} }, "Access",
-			[]string{"Not certain Everybody on the internet can open this site", "Warning: Somebody has changed files of this site on the server by hand."}},
+		"files changed by hand": {func(p *calmSite) { p.state.Drift = []string{"/etc/x was changed"} }, "Access",
+			[]string{"Not certain Everybody on the internet can open this site"}},
 		"a site that is off, cron":     {(*calmSite).turnedOff, "Cron", []string{"The site is disabled, so its jobs do not run.", "1 cron job"}},
 		"a site that is off, programs": {(*calmSite).turnedOff, "Programs", []string{"The site is disabled, so its programs do not run.", "Off : queue"}},
 		"nobody can log in":            {(*calmSite).withoutKeys, "SSH", []string{"This site has no SSH key, so nobody can log in"}},
@@ -595,7 +600,7 @@ func TestTheRowsOfTheOverviewSayWhy(t *testing.T) {
 			_, err := p.Store.UpdateSite(t.Context(), site.ID, site.Version(), func(spec *api.SiteSpec) { spec.Network = closedExcept([]string{"25"}) }, "x", 0, p.time)
 			must(err)
 			p.finish(store.JobSucceeded, "")
-			p.network.Network = closedExcept([]string{"25"})
+			p.network.Applied.Network = closedExcept([]string{"25"})
 		}, "Network", []string{"Closed With 1 exception."}},
 		"a restore that has failed": {func(p *calmSite) {
 			p.backups.LastRestore = &api.BackupRestored{Began: p.time.Add(-time.Hour), Ended: p.time, Error: "the disk is <full>"}

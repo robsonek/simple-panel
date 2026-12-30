@@ -1,7 +1,6 @@
 package sshd
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -58,29 +57,5 @@ func TestWhoListens(t *testing.T) {
 	}
 	if want := "25 0 master 812\n80 0 nginx 1200\n22 0 systemd 1\n81 -1  \n82 20001  \n83 0 child 701\n84 0 systemd 1\n53 990 resolver 900\n"; got != want {
 		t.Errorf("%s\nwant\n%s", got, want)
-	}
-
-	// Both kinds at once, and only what is asked for.
-	some, err := ListenersAt(t.Context(), root, func(port int) bool { return port == 25 || port == 53 || port == 9999 })
-	if err != nil || len(some) != 2 || some[0].Program != "master" || some[1].Program != "resolver" {
-		t.Errorf("%+v, %v", some, err)
-	}
-	ended, cancel := context.WithCancel(t.Context())
-	cancel()
-	if _, err := ListenersAt(ended, root, func(int) bool { return true }); !errors.Is(err, context.Canceled) {
-		t.Errorf("nobody waits any more: %v", err)
-	}
-	// It also ends within one process, which can have any number of files.
-	for i := range 2500 {
-		write(fmt.Sprintf("/proc/2000/fd/%d", i), "")
-	}
-	seen := 0
-	ending, cancel := context.WithCancel(t.Context())
-	if err := eachFile(ending, filepath.Join(root, "/proc/2000/fd"), func(string) { seen++; cancel() }); !errors.Is(err, context.Canceled) || seen > 1000 {
-		t.Errorf("%d files, %v", seen, err)
-	}
-	seen = 0
-	if err := eachFile(t.Context(), filepath.Join(root, "/proc/2000/fd"), func(string) { seen++ }); err != nil || seen != 2500 {
-		t.Errorf("%d files, %v", seen, err)
 	}
 }

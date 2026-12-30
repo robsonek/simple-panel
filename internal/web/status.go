@@ -245,9 +245,7 @@ func (h *health) fillServer(to *status.Server) {
 		}
 	}
 	for _, a := range h.Advice {
-		if !a.warns() {
-			to.Recommendations = append(to.Recommendations, status.Problem{Key: a.Key, Names: a.Names(), Title: texts.InEnglish(a.Title), Text: texts.InEnglish(a.Why), Command: a.Command})
-		}
+		to.Recommendations = append(to.Recommendations, status.Problem{Key: a.Key, Title: texts.InEnglish(a.Title), Text: texts.InEnglish(a.Why), Command: a.Command})
 	}
 }
 
@@ -401,9 +399,7 @@ func (f *siteFacts) network(h *health) *status.Network {
 	if i < 0 || h.Check.Sites[i].Network == nil {
 		return nil
 	}
-	spec := api.SiteSpec{Domain: f.site.Spec.Domain, Network: *h.Check.Sites[i].Network}
-	return &status.Network{Closed: spec.Network.Closed, Exceptions: spec.Network.Texts(),
-		Certain: f.server != nil && networkCertain(spec, *f.server, !f.server.NetworkUnknown, siteSettled(f.site))}
+	return &status.Network{Exceptions: h.Check.Sites[i].Network.Texts(), Certain: f.server != nil && !f.server.NetworkUnknown && networkBroken(*f.server) == ""}
 }
 
 // programsIn returns the programs that the server has for a site, or nil if that is not known.
@@ -660,8 +656,8 @@ func inReport(words string) texts.Text { return texts.Verbatim(words) }
 
 // aboutState adds what the overview of a site says about it. Its Redis and its programs are among the other warnings.
 // Whoever has taken over a site must not learn here that a protection against him is off. So owner leaves out
-// differences and warnings that are only about the server, and those that say that the site could start without the rules
-// for a closed network.
+// differences and warnings that are only about the server, and those that say that the site could start without the rules for
+// the network.
 func (s *server) aboutState(ctx context.Context, h *health, site store.Site, f *oneSite, owner bool) {
 	name := site.Spec.Domain.String()
 	if f.stateErr != nil {

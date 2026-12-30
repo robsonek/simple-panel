@@ -16,8 +16,7 @@ import (
 // siteSets are the sets of the rules that have users of sites in them, and what an element does for its site. A new one belongs
 // here, and into withinReach if it gives a site something of its own.
 var siteSets = map[string]func(rest []string, to netip.AddrPort, here bool) bool{
-	"open": func([]string, netip.AddrPort, bool) bool { return true },
-	"own":  func([]string, netip.AddrPort, bool) bool { return false }, // only its mark
+	"own": func([]string, netip.AddrPort, bool) bool { return false }, // only its mark
 	"ports": func(rest []string, to netip.AddrPort, here bool) bool {
 		return here && rest[0] == fmt.Sprint(to.Port())
 	},
@@ -83,7 +82,7 @@ func TestRandomSitesThatAreTurnedOffReachNoMore(t *testing.T) {
 				made = spec()
 			}
 			if made.Enabled = enabled; random.IntN(4) > 0 {
-				made = closedSpec(made, ports(t, some("25", "3000", "4000")...), networks(t, some("10.0.0.0/8", "10.0.0.5", "10.0.0.5 5432", "10.1.0.0/16 8443", "fd00:1::/64 3000")...))
+				made = allowing(made, ports(t, some("25", "3000", "4000")...), networks(t, some("10.0.0.0/8", "10.0.0.5", "10.0.0.5 5432", "10.1.0.0/16 8443", "fd00:1::/64 3000")...))
 			}
 			return made
 		}
@@ -95,7 +94,7 @@ func TestRandomSitesThatAreTurnedOffReachNoMore(t *testing.T) {
 		}
 
 		n := newNetKernel(t)
-		n.mustRequest(closedSpec(phpSite(t, "other.test"), nil, nil)) // so that there always are rules, and a.test is 20001
+		n.mustRequest(allowing(phpSite(t, "other.test"), nil, nil)) // so a.test is 20001
 		there := settings(random.IntN(4) > 0)
 		n.mustRequest(there)
 		n.mustEnsure()
@@ -157,8 +156,8 @@ func TestATurnedOffSiteDoesNotReachANewApplication(t *testing.T) {
 		"a name that is ours": {there: proxySite(t, "a.test", "http://127.0.0.1:3000"), asked: proxySite(t, "a.test", "http://localhost:3000"), says: "the application at http://localhost:3000"},
 	} {
 		n := newNetKernel(t)
-		n.mustRequest(closedSpec(tt.there, nil, nil))
-		off := closedSpec(tt.asked, nil, nil)
+		n.mustRequest(allowing(tt.there, nil, nil))
+		off := allowing(tt.asked, nil, nil)
 		off.Enabled = false
 		var said []string
 		if _, err := n.applyRequested(t.Context(), api.SiteApply{SiteSpec: off, Existing: true, NoWiderNetwork: true}, func(m string) { said = append(said, m) }); err != nil {

@@ -16,8 +16,6 @@
   "nginx": "a configuração do nginx",
   "network": "as regras sobre aquilo a que os sites podem aceder na rede",
   "network_not_yet": "O agente foi iniciado e ainda não as verificou.",
-  "network_of": "o acesso na rede de {names}",
-  "network_of_not_said": "O servidor não o diz enquanto um site está a ser alterado, nem depois de uma alteração interrompida.",
   "firewall": "a firewall",
   "firewall_rest": "o que a firewall faz às ligações que nenhuma regra abrange",
   "firewall_strange": "Dá uma resposta que o painel não conhece. Veja a saída de `ufw status verbose` no servidor.",

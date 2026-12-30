@@ -227,7 +227,7 @@ func (a *Agent) prepareSSHServer(ctx context.Context, user string) (begun bool, 
 		return false, err
 	}
 	for _, f := range files[:len(files)-1] {
-		if due, err := a.mustWrite(ctx, &f); err != nil {
+		if due, err := a.mustWrite(f); err != nil {
 			return false, err
 		} else if due {
 			if err := a.writeFile(f); err != nil {
@@ -235,7 +235,7 @@ func (a *Agent) prepareSSHServer(ctx context.Context, user string) (begun bool, 
 			}
 		}
 	}
-	c, err := a.newChange(ctx, sshMarker, files[len(files)-1])
+	c, err := a.newChange(sshMarker, files[len(files)-1])
 	if err != nil {
 		return false, err
 	}
@@ -1011,7 +1011,7 @@ func sshLimits(uid int) file {
 // ~/.config/systemd/user of the site, outside of any sandbox.
 func (a *Agent) ensureSSHLimits(ctx context.Context, uid int) error {
 	limits := sshLimits(uid)
-	due, err := a.mustWrite(ctx, &limits)
+	due, err := a.mustWrite(limits)
 	if err != nil {
 		return err
 	}
@@ -1607,7 +1607,7 @@ func (a *Agent) wrongShell(user, want string) (string, error) {
 // sshDrift adds how the SSH access of a site differs from what it should be. What is about the SSH server goes to
 // addServer.
 func (a *Agent) sshDrift(ctx context.Context, user string, uid int, add, addServer func(string, error) error) error {
-	if err := add(a.checkWritten(sshLimits(uid))); err != nil {
+	if err := add(a.check(sshLimits(uid))); err != nil {
 		return err
 	}
 	if unit := userManagerUnit(uid); !a.masked(unit) {

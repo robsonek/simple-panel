@@ -50,7 +50,7 @@
   "backup_gone": "Tej kopii już nie ma. Wybierz inną.",
 
   "ask_restore": "To przywraca witrynę {site} z kopii zapasowej: {backup}. Pod koniec witryna jest przez chwilę wyłączona.",
-  "ask_replaced": "**Zastępuje:** wszystkie pliki w {path} oraz zawartość i hasła baz danych witryny, także bazy usuniętej po utworzeniu tej kopii. Jeśli od tamtej pory zmieniono jakieś hasło, bo ktoś je znał, zmień je ponownie. Przepadają też ręczne zmiany w plikach konfiguracji witryny.",
+  "ask_replaced": "**Zastępuje:** wszystkie pliki w {path} oraz zawartość i hasła baz danych witryny, także bazy usuniętej po utworzeniu tej kopii. Jeśli od tamtej pory zmieniono jakieś hasło, bo ktoś je znał, zmień je ponownie.",
   "ask_replaced_files": "**Zastępuje:** wszystkie pliki w {path}.",
   "ask_replaced_databases": "**Zastępuje:** zawartość baz danych witryny, także bazy usuniętej po utworzeniu tej kopii, która znów dostaje swoje hasło z tamtego czasu.",
   "ask_stays": "**Zostawia:** ustawienia, zadania crona, programy i klucze SSH witryny oraz bazę danych, której nie ma w kopii.",

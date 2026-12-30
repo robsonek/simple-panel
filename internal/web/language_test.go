@@ -221,7 +221,7 @@ func TestAQuestionIsAnsweredInItsLanguage(t *testing.T) {
 		return nil
 	}
 	question := prepared(func(http.ResponseWriter, *http.Request) (texts.Text, bool, error) {
-		return texts.Of("sites_network.ask_open", "site", "a.example"), true, nil
+		return texts.Of("sites_network.ask_remove", "site", "a.example", "exception", "x"), true, nil
 	})
 	p.handle("POST /test/delete", act, destructive("Delete the site"), question)
 	p.handle("POST /test/close", act, asks("Close the port"), question)

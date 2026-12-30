@@ -81,9 +81,15 @@ Some updates only take effect after a restart of the server. The dashboard says 
 
 If a site has [programs](programs.md) that are at work, it can take up to ten minutes longer: they may finish their job first, and until then their databases and Redis stay. Do not cut the power meanwhile. Many providers do just that if you restart the server on their page.
 
+## The rules for the network
+
+A table of nftables keeps every site from the rest of this server and from private networks, see [What a site reaches](sites.md#what-a-site-reaches). It is loaded when the server starts, before any site, and the panel brings it back within seconds if something removes it.
+
+If it cannot be loaded, the dashboard says so with a command that shows why. The panel tries it again every few minutes. Until that is repaired, no site can be created, and after a restart of the server no site starts.
+
 ## Recommendations
 
-Some things are up to you, such as whether SSH accepts passwords. The page **Server** names them under **Recommendations**. Each line unfolds, with what it leads to and one command. The panel changes none of this by itself. Only [the one about open sites](#sites-that-reach-everything) is followed in the panel and has no command.
+Some things are up to you, such as whether SSH accepts passwords. The page **Server** names them under **Recommendations**. Each line unfolds, with what it leads to and one command. The panel changes none of this by itself.
 
 1. Choose **Copy the command**.
 2. Log in to the server over SSH as its administrator, paste the command and press Enter. It says what it does, and at its end what has changed.
@@ -94,20 +100,6 @@ You can run each command again at any time.
 **Hide** puts a recommendation that you do not want to follow below the others, and **Show again** brings it back. It also comes back by itself if the same goes wrong again after it was right.
 
 What the panel cannot find out is named at the top of the page. It does not count as in order.
-
-### Sites that reach everything
-
-"3 sites reach everything on this server" names the sites whose [network is open](sites.md#what-a-site-reaches). They also reach everything in its private network. Whoever breaks into one of them gets to your other applications and servers from there. This is a recommendation and no warning: nothing is broken, and nobody gets a mail about it.
-
-1. Choose the first site, which leads to its tab **Network**, and then **Close the network**. The tab and the question say what stops working.
-2. Try the site. If something is refused, [allow just that](sites.md#if-something-is-refused).
-3. Go on with the next one, as soon as you know that the first one works.
-
-If you hide it, it stays hidden, also for further sites, until no site is open any more. It is not there while the rules below cannot be loaded, because no site can be closed then.
-
-### The rules for the network
-
-The panel notes in a table of nftables what the sites on this server reach. On a server whose system knows no such rules, for example some containers, that is not possible, and there is nothing to correct: hide it. All sites run as usual there, but [no network of a site can be closed](sites.md#what-a-site-reaches): a new site is open there, and takes a code. On any other server, the panel tries to load them again every few minutes.
 
 ### Passwords over SSH
 
@@ -199,9 +191,9 @@ So a security update does not wait for a new version of the panel.
 
 ## Files of the panel
 
-After an update, the panel writes its files on the server again, but never one that somebody has changed by hand. Such files are listed under **Files of the panel** on the page **Server**. **Write again** replaces one with that of the panel, and the change is lost. Those of a site are on the tab **Overview** of the site.
+The panel looks at its files on the server when it starts and every six hours, and writes each one again that is not as it should be: after an update, and also if somebody has changed or deleted it. Each is tested first, and if nginx, PHP or fail2ban refuses it, what was there before stays and the sites go on. The page **Server** says so then, under **Files of the panel**.
 
-See [Settings of your own](own-settings.md) for changes that stay.
+Settings of your own have [files of their own](own-settings.md), which the panel never changes.
 
 ## The audit log
 
@@ -231,3 +223,27 @@ The sites do not need the panel, and go on without it. Log in over SSH and try t
    ```
 
 If only you cannot open it, see [Lost access](access.md#lost-access).
+
+### The database of the panel
+
+The panel keeps its accounts, its lists of sites, cron jobs, keys and open ports, the history of its jobs and the audit log in a file of its own, `/var/lib/simple-panel/panel/panel.db`. If its log says that this database cannot be used, the file is damaged, or another version of the panel has made it. The sites do not need it, and nothing of theirs is lost.
+
+If you have just installed an earlier version, install the later one again, see [above](#going-back-to-an-earlier-version). Otherwise put the file away first:
+
+```sh
+sudo systemctl stop simple-panel.socket simple-panel.service
+sudo mkdir -m 700 /root/panel-database
+sudo sh -c 'mv /var/lib/simple-panel/panel/panel.db* /root/panel-database/'
+```
+
+Then there are two ways:
+
+- **Take the file from the last backup of the panel.** Everything is as it was then. That works if the panel had the same version at that time:
+
+  ```sh
+  sudo env RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/backups/simple-panel restore latest --host simple-panel --target /root/panel-backup
+  sudo install -o simple-panel -g simple-panel -m 600 /root/panel-backup/panel/panel.db /var/lib/simple-panel/panel/panel.db
+  sudo systemctl start simple-panel.socket simple-panel.service
+  ```
+
+- **Begin with a new one.** `sudo simple-panel setup` prints a link for the first account. The panel then takes over the sites that the server has, with their cron jobs, keys, Redis and programs. Open ports of your own under **Firewall** again. Other accounts, passkeys, the history and the audit log are gone.

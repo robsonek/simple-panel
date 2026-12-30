@@ -95,7 +95,7 @@ func newServer(d Deps) *server {
 		databaseTimeout: api.DBSecretTimeout,
 		networkTimeout:  api.SiteNetworkWait + 2*time.Second,
 		overviewLimits:  map[string]time.Duration{api.OpSiteStatus: 8 * time.Second, api.OpSiteNetwork: 4 * time.Second},
-		backupTimeout:   api.BackupNetworkAnswer + 2*time.Second,
+		backupTimeout:   api.BackupNetworkWait + 5*time.Second,
 		now:             time.Now,
 		static:          loadStatic(),
 		mux:             http.NewServeMux(),
@@ -135,7 +135,6 @@ func newServer(d Deps) *server {
 	s.handle("GET /sites/{id}", s.sitePage)
 	s.handle("GET /sites/{id}/server", s.siteOnServer)
 	s.handle("GET /sites/{id}/size", s.siteSize, automatic)
-	s.handle("GET /sites/{id}/changed-by-hand", s.changedByHand)
 	s.handle("GET /sites/{id}/settings", s.siteSettingsPage)
 	s.handle("POST /sites/{id}/settings", s.changeSite, asks("Change the site"), prepared(s.prepareChange))
 	s.handle("POST /sites/{id}/apply", s.applySite, destructive("Apply the settings again"), prepared(s.prepareApply))
@@ -194,8 +193,6 @@ func newServer(d Deps) *server {
 	s.handle("POST /sites/{id}/ssh/unlisted/delete", s.deleteUnlistedKey, destructive("Delete the SSH key"), prepared(s.prepareUnlistedKeyDeletion))
 	s.handle("GET /sites/{id}/network", s.siteNetworkPage)
 	s.handle("GET /sites/{id}/network/now", s.siteNetworkNow)
-	s.handle("POST /sites/{id}/network/close", s.changeNetwork(s.closeNetwork), asks("Close the network"), prepared(s.prepareNetwork(s.closeNetwork)))
-	s.handle("POST /sites/{id}/network/open", s.changeNetwork(s.openNetwork), destructive("Let this site reach everything"), prepared(s.prepareNetwork(s.openNetwork)))
 	s.handle("POST /sites/{id}/network/allow-port", s.changeNetwork(s.allowPort), destructive("Allow this port"), prepared(s.prepareNetwork(s.allowPort)))
 	s.handle("POST /sites/{id}/network/allow-network", s.changeNetwork(s.allowNetwork), destructive("Allow this network"), prepared(s.prepareNetwork(s.allowNetwork)))
 	s.handle("POST /sites/{id}/network/remove", s.changeNetwork(s.removeException), asks("Remove the exception"), prepared(s.prepareNetwork(s.removeException)))
@@ -236,7 +233,6 @@ func newServer(d Deps) *server {
 	s.handle("POST /server/gate/remove", s.removeGate, destructive("Remove the password in front of the panel"), prepared(s.prepareGateRemoval))
 	s.handle("POST /server/advice/hide", s.hideAdvice)
 	s.handle("POST /server/advice/show", s.showAdvice)
-	s.handle("POST /server/files/repair", s.repairFile, destructive("Write the file again"), prepared(s.prepareRepair))
 	s.handle("GET /server/disk", s.diskPage)
 	s.handle("GET /server/disk/sizes", s.diskPage, automatic) // see the block sizes-again
 	s.handle("GET /server/audit", s.auditPage)

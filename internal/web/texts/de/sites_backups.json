@@ -44,7 +44,7 @@
   "nothing_restored": "{why} Es wurde nichts wiederhergestellt.",
   "backup_gone": "Dieses Backup gibt es nicht mehr. Wählen Sie ein anderes.",
   "ask_restore": "Das stellt {site} aus dem Backup vom {backup} wieder her. Am Ende ist die Website einen Moment lang aus.",
-  "ask_replaced": "**Wird ersetzt:** alle Dateien in {path} sowie Inhalt und Passwörter ihrer Datenbanken, auch einer, die seitdem gelöscht wurde. Falls ein Passwort seitdem geändert wurde, weil jemand es kannte, ändern Sie es noch einmal. Von Hand gemachte Änderungen an den Dateien ihrer Konfiguration gehen ebenfalls verloren.",
+  "ask_replaced": "**Wird ersetzt:** alle Dateien in {path} sowie Inhalt und Passwörter ihrer Datenbanken, auch einer, die seitdem gelöscht wurde. Falls ein Passwort seitdem geändert wurde, weil jemand es kannte, ändern Sie es noch einmal.",
   "ask_replaced_files": "**Wird ersetzt:** alle Dateien in {path}.",
   "ask_replaced_databases": "**Wird ersetzt:** der Inhalt ihrer Datenbanken, auch einer, die seitdem gelöscht wurde. Diese bekommt wieder ihr Passwort von damals.",
   "ask_stays": "**Bleibt:** ihre Einstellungen, Cronjobs, Programme und SSH-Schlüssel und eine Datenbank, die nicht im Backup ist.",

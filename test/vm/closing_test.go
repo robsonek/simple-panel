@@ -193,7 +193,7 @@ func privateNetwork(t *testing.T) {
 	})
 }
 
-// ways are what a closed site is to reach: always, with the exceptions of the test, or never.
+// ways are what a site is to reach: always, with the exceptions of the test, or never.
 func ways(t *testing.T) (all []string, always, excepted map[string]bool) {
 	t.Helper()
 	always, excepted = map[string]bool{}, map[string]bool{}
@@ -239,16 +239,16 @@ func ways(t *testing.T) (all []string, always, excepted map[string]bool) {
 	return all, always, excepted
 }
 
-// A closed site reaches what it needs and nothing else, from wherever its code runs, and with an exception just that. Whoever
+// A site reaches what it needs and nothing else, from wherever its code runs, and with an exception just that. Whoever
 // is not to be reached does not notice anything.
-func TestWhatAClosedSiteReaches(t *testing.T) {
+func TestWhatASiteReaches(t *testing.T) {
 	a := webServer(t)
 	aptGet(t, "install", "nftables", "iputils-ping", "curl")
 	needSandbox(t)
 	needCron(t)
 	privateNetwork(t)
 	key, public := newKey(t, "ola")
-	spec, neighbour := openSpec(t, "closed.test", "8.4"), openSpec(t, "neighbour.test", "8.4")
+	spec, neighbour := phpSpec(t, "closed.test", "8.4"), phpSpec(t, "neighbour.test", "8.4")
 	for _, s := range []api.SiteSpec{spec, neighbour} {
 		mustApply(t, s)
 		put(t, s, "public/shell.php", shell)
@@ -271,7 +271,7 @@ func TestWhatAClosedSiteReaches(t *testing.T) {
 		"SSH":               func() string { out, _ := ola.run("bash ways.sh"); return out },
 		"without a sandbox": func() string { return asSite(t, spec, command) },
 	}
-	// The sandboxes keep each site from link-local addresses and from the secrets of a cloud, also an open one.
+	// The sandboxes keep each site from link-local addresses and from the secrets of a cloud, whatever the rules say.
 	denied := regexp.MustCompile(`(?m)^\w+ (169\.254\.169\.254|fd00:ec2::254|fe80::\S+|ff02::\S+) .*\n`)
 	check := func(who, said string, may ...map[string]bool) {
 		t.Helper()
@@ -287,9 +287,7 @@ func TestWhatAClosedSiteReaches(t *testing.T) {
 		}
 		want.WriteString("own 127.0.0.1: y\nown ::1: y\nname: found\n")
 		wanted := want.String()
-		if strings.HasPrefix(who, "an open site from ") {
-			said, wanted = denied.ReplaceAllString(said, ""), denied.ReplaceAllString(wanted, "")
-		} else if strings.Contains(who, "from ") {
+		if strings.Contains(who, "from ") {
 			// The sandboxes also drop the answer that ends a connection there at once.
 			said = denied.ReplaceAllStringFunc(said, func(line string) string { return strings.Replace(line, "timeout", "refused", 1) })
 		}
@@ -309,15 +307,6 @@ func TestWhatAClosedSiteReaches(t *testing.T) {
 
 	// Each way works, or the rest proves nothing.
 	check("root", asUser(syscall.Credential{}, command), nil)
-	for who, ask := range from {
-		check("an open site from "+who, ask(), nil)
-	}
-	notes := output(t, nft, "list", "tables")
-	if strings.Contains(notes, "simple_panel") {
-		t.Fatal("there are rules before a site is closed and before the setup has ended")
-	}
-
-	// Connections from before. Nothing has followed connections until now.
 	held := map[string]string{}
 	hold := func(when string) {
 		t.Helper()
@@ -339,12 +328,6 @@ func TestWhatAClosedSiteReaches(t *testing.T) {
 		}
 		clear(held)
 	}
-	hold("before the closing")
-
-	closed := spec
-	closed.Network.Closed = true
-	mustApply(t, closed)
-	checkEnded()
 	// Somebody has emptied what binds the site to the rules. Applying its settings repairs it.
 	slice := "sp-site-" + spec.User.String() + ".slice"
 	write(t, "/etc/systemd/system/"+slice+".d/simple-panel-network.conf", "")
@@ -352,21 +335,20 @@ func TestWhatAClosedSiteReaches(t *testing.T) {
 	if needs := property(t, slice, "Requires"); strings.Contains(needs, networkUnit) {
 		t.Errorf("the slice still needs the rules, so this proves nothing: %s", needs)
 	}
-	mustApply(t, closed)
+	mustApply(t, spec)
 	if needs := property(t, slice, "Requires"); !strings.Contains(needs, networkUnit) {
 		t.Errorf("the slice needs %s", needs)
 	}
 	before := readOptional(hereLog)
 	for who, ask := range from {
-		check("the closed site from "+who, ask(), always)
+		check("the site from "+who, ask(), always)
 	}
 	for line := range strings.Lines(strings.TrimPrefix(string(readOptional(hereLog)), string(before))) {
 		if line != "tcp 53\n" && line != "udp 53\n" {
 			t.Errorf("a program of root on this server has seen the site: %s", line)
 		}
 	}
-	check("the open neighbour", asSite(t, neighbour, command), nil)
-	checkHealthy(t, closed)
+	checkHealthy(t, spec)
 	checkTunnels(t, ola)
 	checkSSHOpenedByHand(t, ola)
 	for _, way := range [][2]string{{otherIP, lanIP}, {"fd00:5::2", serverIPv6}} {
@@ -379,7 +361,7 @@ func TestWhatAClosedSiteReaches(t *testing.T) {
 	// With exceptions, and only for this site.
 	port := func(n string) ident.Port { return parse(t, ident.ParsePort, n) }
 	database, application := port("5432"), port("3000")
-	allowed := closed
+	allowed := spec
 	allowed.Network.Ports = []ident.Port{port("3000")}
 	allowed.Network.Networks = []api.NetworkAccess{
 		{Network: netip.MustParsePrefix(otherIP + "/32"), Port: &database}, {Network: netip.MustParsePrefix("fec0::5/128"), Port: &application},
@@ -388,14 +370,11 @@ func TestWhatAClosedSiteReaches(t *testing.T) {
 		{Network: netip.MustParsePrefix("fd00:5::2/128"), Port: &database}, // which the one before has already
 	}
 	mustApply(t, allowed)
-	closedNeighbour := neighbour
-	closedNeighbour.Network.Closed = true
-	mustApply(t, closedNeighbour)
 	for who, ask := range from {
 		check("the site with exceptions from "+who, ask(), always, excepted)
 	}
 	check("the neighbour without", asSite(t, neighbour, command), always)
-	mustApply(t, closed)
+	mustApply(t, spec)
 	check("the site whose exceptions are gone", asSite(t, spec, command), always)
 
 	checkProxySite(t)
@@ -429,87 +408,29 @@ func TestWhatAClosedSiteReaches(t *testing.T) {
 		checkEnded()
 	}
 	output(t, nft, "delete", "table", "inet", "follows")
-	a = startAgent(t)
+	startAgent(t)
 
 	// Another range of ports of the kernel. The agent looks every ten seconds once the setup is done.
 	finishedSetup(t)
-	mustApply(t, closed)
+	mustApply(t, spec)
 	write(t, "/proc/sys/net/ipv4/ip_local_port_range", "10240 20000")
 	within(t, 30*time.Second, "its helpers work in the new range", func() bool {
 		return strings.Contains(asSite(t, spec, "python3 "+waysPath+" </dev/null"), "own 127.0.0.1: y\nown ::1: y\n")
 	})
 	write(t, "/proc/sys/net/ipv4/ip_local_port_range", "32768 60999")
 
-	// Opened again, it reaches everything, and nothing depends on the rules.
-	mustApply(t, spec)
-	mustApply(t, neighbour)
-	check("an open site from PHP, which was closed before", php(t, spec, command), nil)
-	checkHealthy(t, spec)
-	a.signal(t, syscall.SIGTERM) // it would hear that somebody changes the rules
-	checkNotedIsRefused(t, spec, all, always, command)
-	startAgent(t)
-	mustApply(t, closed)
-	mustDelete(t, closed)
+	mustDelete(t, spec)
 	if rules := string(readOptional(networkRules)); becomes(20*time.Second, func() bool { return !strings.Contains(string(readOptional(networkRules)), "closed.test") }) == false {
 		t.Errorf("the rules still have the site: %s", rules)
-	}
-}
-
-// checkNotedIsRefused has an open site go all ways, and compares what was noted with what a closed one was refused.
-func checkNotedIsRefused(t *testing.T, spec api.SiteSpec, all []string, always map[string]bool, command string) {
-	t.Helper()
-	// There are more ways than the lists have room for, so the same rules get more of it.
-	rules := string(readOptional(networkRules))
-	roomy := strings.NewReplacer("burst 20 packets", "burst 1000 packets", "burst 5 packets", "burst 1000 packets").Replace(rules)
-	if roomy == rules || strings.Contains(rules, "reject") {
-		t.Fatalf("these are not the rules with all sites open: %s", rules)
-	}
-	write(t, "/root/roomy.nft", "table inet simple_panel\ndelete table inet simple_panel\n"+roomy)
-	output(t, nft, "-f", "/root/roomy.nft")
-	defer output(t, "/usr/bin/systemctl", "reload", networkUnit)
-	asSite(t, spec, command)
-	uid := siteUser(t, spec).Uid
-	noted := map[string]bool{}
-	for _, set := range []string{"seen4", "seen6"} {
-		for _, element := range regexp.MustCompile(fmt.Sprintf(`%d \. (\S+) \. (\S+) \. (\d+) `, uid)).FindAllStringSubmatch(output(t, nft, "list", "set", "inet", "simple_panel", set), -1) {
-			noted[strings.Join(element[1:], " ")] = true
-		}
-	}
-	of := func(way string) string {
-		words := strings.Fields(way)
-		address, kind := netip.MustParseAddr(words[1]).WithZone("").Unmap(), "tcp"
-		switch {
-		case words[0] == "udp":
-			kind = "udp"
-		case words[0] == "ping" && address.Is6():
-			kind = "ipv6-icmp"
-		case words[0] == "ping":
-			kind = "icmp"
-		}
-		return address.String() + " " + kind + " " + words[2]
-	}
-	for _, way := range all {
-		if noted[of(way)] == always[way] {
-			t.Errorf("%s: a closed site reaches it: %t, and of an open one it was noted: %t", way, always[way], noted[of(way)])
-		}
-	}
-	for _, way := range all { // what is left are its own helpers
-		delete(noted, of(way))
-	}
-	for what := range noted {
-		if !regexp.MustCompile(`^(127\.0\.0\.1|::1) tcp [3-6]\d{4}$`).MatchString(what) {
-			t.Errorf("%s was noted, and it is not known whether a closed site reaches it", what)
-		}
 	}
 }
 
 // checkProxySite looks at a site that forwards to an application on this server: its deployment may ask that one.
 func checkProxySite(t *testing.T) {
 	t.Helper()
-	spec := openSpec(t, "app.test", "8.4")
+	spec := phpSpec(t, "app.test", "8.4")
 	target := parse(t, ident.ParseProxyTarget, "http://127.0.0.1:3001")
 	spec.Kind, spec.PHP, spec.Proxy, spec.PublicDir = api.KindProxy, nil, &target, ident.PublicDir{}
-	spec.Network.Closed = true
 	mustApply(t, spec)
 	said := asSite(t, spec, "printf 'tcp 127.0.0.1 3001\\nudp 127.0.0.1 3001\\ntcp ::1 3001\\ntcp 127.0.0.1 3000\\ntcp "+serverIP+" 3001\\n' | python3 "+waysPath)
 	if want := "tcp 127.0.0.1 3001: reached\nudp 127.0.0.1 3001: refused\ntcp ::1 3001: refused\ntcp 127.0.0.1 3000: refused\ntcp " + serverIP + " 3001: refused\n"; !strings.HasPrefix(said, want) {
@@ -580,16 +501,15 @@ func checkSSHOpenedByHand(t *testing.T, ola visitorOf) {
 	restart()
 }
 
-// With a full disk nothing can be written, and a site can be neither closed nor opened. It then is as before, and that is
+// With a full disk nothing can be written, and a site gets no exception and loses none. It then is as before, and that is
 // said. Once there is room again, all of it works.
-func TestAFullDiskWhileASiteIsClosed(t *testing.T) {
+func TestAFullDiskWhileANetworkIsChanged(t *testing.T) {
 	a := webServer(t)
 	aptGet(t, "install", "nftables")
 	networkScripts(t)
 	finishedSetup(t)
-	open := openSpec(t, "a.test", "8.4")
-	closed := open
-	closed.Network.Closed = true
+	closed := phpSpec(t, "a.test", "8.4")
+	open := allowing(t, closed, "3000")
 	mustApply(t, open)
 	put(t, open, "public/index.php", "<?php echo 'runs';")
 	const fill = "/var/tmp/sp-test-fill"
@@ -622,7 +542,7 @@ func TestAFullDiskWhileASiteIsClosed(t *testing.T) {
 		return err
 	}
 	isClosed := func() bool {
-		return strings.Contains(string(readOptional("/etc/simple-panel/sites/a.test.json")), `"Closed": true`)
+		return !strings.Contains(string(readOptional("/etc/simple-panel/sites/a.test.json")), `"3000"`)
 	}
 	reaches(true)
 	full(func() {

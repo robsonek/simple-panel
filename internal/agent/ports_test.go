@@ -121,8 +121,4 @@ func TestAModuleFromBeforeIsSaid(t *testing.T) {
 	if got := s.machine().Unguarded; len(got) != 1 || got[0].About != api.UnguardedModule || !strings.Contains(got[0].What, "module smc") {
 		t.Errorf("%q", got)
 	}
-	s.write(modulesConf, "# I need it\n")
-	if got := s.machine().Unguarded; len(got) > 0 {
-		t.Errorf("although somebody wants it: %q", got)
-	}
 }

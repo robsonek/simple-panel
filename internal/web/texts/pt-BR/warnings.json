@@ -65,15 +65,13 @@
   "clock_text": "Quando ele fica errado, ninguém mais consegue entrar neste painel. Para que um programa o acerte, execute no servidor:",
 
   "network_missing": "As regras do que os sites acessam na rede estão ausentes ou desatualizadas",
-  "network_missing_text": "Os sites com a rede aberta funcionam como sempre. O painel tenta novamente a cada poucos minutos. Para ver mais, execute no servidor:",
-  "network_idle": "Sites com a rede fechada não iniciam",
+  "network_missing_text": "Até isso ser reparado, os sites talvez acessem neste servidor e nas redes privadas dele mais do que é permitido, e talvez não iniciem depois de um reinício do servidor. O painel tenta novamente a cada poucos minutos. Para ver mais, execute no servidor:",
+  "network_idle": "Alguns sites não iniciam",
   "network_idle_text": "As regras do que eles acessam na rede não estavam lá quando eles deveriam iniciar. As regras estão em vigor novamente, mas estes sites ainda não iniciam: {sites}. Os logs de cada site dizem por quê. Todos os outros sites funcionam como sempre.",
-  "network_unsure": "Não se sabe se os sites com a rede fechada esperam pelas regras deles",
-  "network_unsure_text": "As regras estão em vigor. Mas um site com a rede fechada cujos arquivos estão danificados poderia iniciar sem elas depois de um reinício do servidor. O painel verifica novamente a cada poucos minutos.",
-  "network_loose": "Sites com a rede fechada poderiam iniciar sem as regras deles",
-  "network_loose_text": "Alguém alterou ou excluiu um arquivo `simple-panel-network.conf` destes sites com a rede fechada: {sites}. Enquanto for assim, eles iniciam depois de um reinício do servidor mesmo que faltem as regras do que eles acessam na rede. A página do site informa o arquivo. Para que ele seja gravado novamente, aplique as configurações do site novamente.",
-  "network_waited": "Sites com a rede fechada não iniciaram com o servidor",
-  "network_waited_text": "As regras do que eles acessam na rede não puderam ser carregadas naquele momento, e sem elas um site com a rede fechada não inicia: {sites}. O painel os inicia quando as regras estiverem lá. Isso pode acontecer novamente no próximo início, e este aviso fica até lá. Para ver o motivo, execute no servidor:",
+  "network_unsure": "Não se sabe se todos os sites esperam pelas regras deles",
+  "network_unsure_text": "As regras estão em vigor. Mas um site cujos arquivos estão danificados poderia iniciar sem elas depois de um reinício do servidor. O painel verifica novamente a cada poucos minutos.",
+  "network_waited": "Alguns sites não iniciaram com o servidor",
+  "network_waited_text": "As regras do que eles acessam na rede não puderam ser carregadas naquele momento, e sem elas nenhum site inicia: {sites}. O painel os inicia quando as regras estiverem lá. Isso pode acontecer novamente no próximo início, e este aviso fica até lá. Para ver o motivo, execute no servidor:",
 
   "guard_name": "Um site consegue saber o que este servidor inicia",
   "guard_name_text": "A única coisa que ele pode fazer com isso é obter informações. Para acabar com isso, desative esse site no painel. Os programas dele terminam em até meio minuto, e logo depois o painel assume o nome, e então esta linha desaparece. Depois ative o site novamente. Um reinício do servidor também acaba com isso.",
@@ -282,9 +280,7 @@
   "nobody_looks_text": "O timer para isso está desativado, ou não produz nenhum resultado há uma hora. Até isso acabar, novos problemas aparecem só aqui. Para ativá-lo novamente, execute no servidor:",
   "email_pending": "Pode ser que o Let's Encrypt ainda tenha o endereço de e-mail anterior",
   "email_pending_text": "O painel tem {email}, mas a conta no Let's Encrypt ainda não o recebeu, ou não se sabe se recebeu. Altere o endereço novamente. A última tentativa diz o que impediu isso.",
-  "files_old": "Alguns arquivos ainda são os de uma versão anterior do painel",
-  "files_old_text": "Não foi possível atualizá-los, por isso o que há de novo neles ainda não funciona. O painel tenta novamente sozinho.",
-  "files_odd": "Algo nos arquivos do painel não está como deveria",
-  "files_changed": "Arquivos do painel foram alterados ou excluídos manualmente",
-  "files_changed_text": "O painel os deixa assim, por isso as novas versões dele não os melhoram: {names}."
+  "files_old": "Não foi possível gravar alguns arquivos do painel",
+  "files_old_text": "Eles ficam como estavam, por isso os sites continuam como antes. O painel tenta novamente sozinho.",
+  "files_odd": "Algo nos arquivos do painel não está como deveria"
 }

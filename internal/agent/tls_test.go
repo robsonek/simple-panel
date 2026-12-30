@@ -1162,15 +1162,14 @@ func TestRenewal(t *testing.T) {
 	}
 }
 
-// Whoever changes the nginx file of a site keeps the change until the site is applied.
-func TestRenewalKeepsWhatWasChangedByHand(t *testing.T) {
+// A new certificate brings the nginx file of the panel with it, whatever somebody has changed there.
+func TestRenewalReplacesWhatWasChangedByHand(t *testing.T) {
 	s := newTLS(t)
 	s.records["a.test"] = ownAddress
 	spec := leSite(t, "a.test")
 	s.apply(spec)
 	path := vhostPath(spec.Domain)
-	edited := strings.Replace(s.read(path), "    http2 on;\n", "    http2 on;\n    client_header_timeout 5s; # mine\n", 1)
-	s.write(path, edited)
+	want := s.read(path)
 	old := s.read(letsencryptPath(spec.Domain))
 
 	renew := map[string]func(){
@@ -1183,10 +1182,11 @@ func TestRenewalKeepsWhatWasChangedByHand(t *testing.T) {
 	}
 	for name, renew := range renew {
 		s.reset()
+		s.write(path, strings.ReplaceAll(want, letsencryptPath(spec.Domain), "/etc/ssl/mine.pem"))
 		s.lineage("sp-a.test", defaultACME, "a.test")
 		renew()
-		if s.read(path) != edited {
-			t.Errorf("%s replaced the file:\n%s", name, s.read(path))
+		if s.read(path) != want {
+			t.Errorf("%s has left the file:\n%s", name, s.read(path))
 		}
 		if now := s.read(letsencryptPath(spec.Domain)); now == old {
 			t.Errorf("%s did not take the new certificate over", name)
@@ -1200,30 +1200,6 @@ func TestRenewalKeepsWhatWasChangedByHand(t *testing.T) {
 	if w := s.tls(spec).Warnings; len(w) > 0 {
 		t.Errorf("warnings %q", w)
 	}
-
-	// One that still has the self-signed certificate gets the first one of Let's Encrypt.
-	s.write(path, strings.ReplaceAll(edited, letsencryptPath(spec.Domain), certificatePath(spec.Domain)))
-	s.lineage("sp-a.test", defaultACME, "a.test")
-	s.tendCertificates(t.Context())
-	if s.read(path) != edited {
-		t.Errorf("the certificate is not in use:\n%s", s.read(path))
-	}
-
-	// A certificate of somebody else stays, and the page says so.
-	foreign := strings.ReplaceAll(edited, letsencryptPath(spec.Domain), "/etc/ssl/mine.pem")
-	s.write(path, foreign)
-	s.lineage("sp-a.test", defaultACME, "a.test")
-	s.tendCertificates(t.Context())
-	if s.read(path) != foreign {
-		t.Errorf("another certificate was put in its place:\n%s", s.read(path))
-	}
-	if state := s.tls(spec); len(state.Warnings) != 1 || !strings.Contains(state.Warnings[0], "/etc/ssl/mine.pem") || !state.Foreign {
-		t.Errorf("%+v", state)
-	}
-
-	// Applying the site puts everything back.
-	s.apply(spec)
-	s.uses("applied again", spec, api.TLSLetsEncrypt, true)
 }
 
 func TestExpiredCertificateDoesNotRedirect(t *testing.T) {

@@ -131,7 +131,7 @@ func TestPasswordsAfterAnUpgrade(t *testing.T) {
 		}
 	}
 	s := upgraded()
-	if _, err := s.renewNginx(gently(t.Context())); err != nil {
+	if _, err := s.renewNginx(t.Context()); err != nil {
 		t.Error(err)
 	}
 	hasDir(s)
@@ -338,7 +338,7 @@ func TestCloudflareNames(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 	// The list that was fetched last counts.
-	if err := s.changeNginx(t.Context(), cloudflareMarker, cloudflareFiles(testRanges("198.51.100.0/24"))...); err != nil {
+	if err := s.writeJSON(cloudflareList, testRanges("198.51.100.0/24")); err != nil {
 		t.Fatal(err)
 	}
 	if got = ask(); len(got.Elsewhere) != 2 || got.Elsewhere[1].Name != "d.test" && got.Elsewhere[1].Name != "b.test" {
@@ -409,7 +409,7 @@ func TestRefreshCloudflare(t *testing.T) {
 	// Neither the setup nor a new version of the agent brings the old list back.
 	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
 	s.write(PanelVhost, string(PanelVhostConf(PanelHost{})))
-	if changed, err := s.renewNginx(gently(t.Context())); changed || err != nil {
+	if changed, err := s.renewNginx(t.Context()); changed || err != nil {
 		t.Errorf("update: %v %v", changed, err)
 	}
 	if err := s.ensureNginxBase(t.Context(), nil); err != nil || !strings.Contains(s.read(cloudflareRanges), "198.51.100.0/24") {

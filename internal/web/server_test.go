@@ -388,16 +388,16 @@ func TestMarkup(t *testing.T) {
 	pages["access, question"] = p.change(pages["access"], access, "redirects", "/a https://elsewhere.example/")
 	pages["settings, question"] = p.change(pages["failed site, settings"], site+"/settings", "public_dir", "", "php", "8.4")
 	network := site + "/network"
-	p.requestNetwork(api.NetworkSpec{})
+	p.requestNetwork(closedExcept([]string{"26"}))
 	p.finish(store.JobSucceeded, "")
 	pages["network"] = p.get(network)
-	pages["network, question without a code"] = p.change(pages["network"], network+"/close")
+	pages["network, question without a code"] = p.change(pages["network"], network+"/remove")
 	p.agree(pages["network, question without a code"])
 	pages["network, waiting"] = p.get(network)
 	p.finish(store.JobSucceeded, "")
-	pages["network, closed"] = p.get(network)
-	pages["network, errors"] = p.change(pages["network, closed"], network+"/allow-network", "network", "x", "network_port", "x")
-	pages["network, question"] = p.change(pages["network, closed"], network+"/allow-port", "port", "25")
+	pages["network, one less"] = p.get(network)
+	pages["network, errors"] = p.change(pages["network, one less"], network+"/allow-network", "network", "x", "network_port", "x")
+	pages["network, question"] = p.change(pages["network, one less"], network+"/allow-port", "port", "25")
 	pages["TLS, no code"] = p.change(p.get(site+"/tls"), site+"/tls/upload", "certificate", "CERTIFICATE", "key", "x")
 	pages["SSH"] = p.get(site + "/ssh")
 	pages["SSH, question"] = p.change(pages["SSH"], site+"/ssh", "public_key", keyOfOla, "key_name", "Ola")
@@ -683,7 +683,7 @@ func TestFormsInAnotherFormatAreRefused(t *testing.T) {
 func TestWhichRoutesNeedACode(t *testing.T) {
 	const always, sometimes, never, asked = "always", "sometimes", "never", "never, but it asks"
 	want := map[string]string{
-		"POST /sites":                             sometimes, // a proxy, a site that the server has already, or one whose network cannot be closed
+		"POST /sites":                             sometimes, // a proxy, or a site that the server has already
 		"POST /sites/{id}/settings":               sometimes, // see siteOpens
 		"POST /sites/{id}/apply":                  sometimes, // if it opens what the server refuses in the network, otherwise only what somebody has confirmed before
 		"POST /sites/{id}/recreate":               always,    // an empty one, which pushes the backups of the old one out
@@ -718,10 +718,8 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites/{id}/ssh/apply":              asked, // but a code if it lets in a key that the server lacks
 		"POST /sites/{id}/ssh/{key}/delete":       always,
 		"POST /sites/{id}/ssh/unlisted/delete":    always,
-		"POST /sites/{id}/network/close":          sometimes, // only takes something away, unless what the server refuses now comes along
-		"POST /sites/{id}/network/remove":         sometimes, // the same
-		"POST /sites/{id}/network/open":           always,    // the site, and whoever is in it, gets to more
-		"POST /sites/{id}/network/allow-port":     always,    // the same
+		"POST /sites/{id}/network/remove":         sometimes, // only takes something away, unless what the server refuses now comes along
+		"POST /sites/{id}/network/allow-port":     always,    // the site, and whoever is in it, gets to more
 		"POST /sites/{id}/network/allow-network":  always,    // the same
 		"POST /sites/{id}/backups/run":            never,     // a copy, which only root can read
 		"POST /sites/{id}/backups/restore":        always,
@@ -733,7 +731,6 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /server/updates/install":            never,     // from the repositories of the server
 		"POST /server/updates/mode":               sometimes, // not to have them installed by themselves
 		"POST /server/reboot":                     always,
-		"POST /server/files/repair":               always,
 		"POST /server/email":                      never, // nobody gets access by the address
 		"POST /server/gate":                       always,
 		"POST /server/gate/remove":                always,

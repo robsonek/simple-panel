@@ -171,8 +171,8 @@ func TestAQuestionOnAPageHasItsMarks(t *testing.T) {
 		p.handle("POST /test", func(w http.ResponseWriter, _ *http.Request) error {
 			w.WriteHeader(http.StatusNoContent)
 			return nil
-		}, asks("Close the network"), prepared(func(http.ResponseWriter, *http.Request) (texts.Text, bool, error) {
-			return texts.Lines(texts.Of("sites_network.ask_open", "site", evil), texts.Point(texts.Of("sites_network.ask_also_not_known", "reason", texts.OnlyEnglish(agent)))), true, nil
+		}, asks("Remove the exception"), prepared(func(http.ResponseWriter, *http.Request) (texts.Text, bool, error) {
+			return texts.Lines(texts.Of("sites_network.ask_remove", "site", evil, "exception", "x"), texts.Point(texts.Of("sites_network.ask_also_not_known", "reason", texts.OnlyEnglish(agent)))), true, nil
 		}))
 		value, english := escaped, language.Tag != "en"
 		if language.Direction == "rtl" {
@@ -193,15 +193,19 @@ func TestAQuestionOnAPageHasItsMarks(t *testing.T) {
 			t.Errorf("%s: %d", language.Direction, res.StatusCode)
 		}
 		// What the form of a question brings back has them again.
-		p.agentHas(func() { p.fails[api.OpSiteNetwork] = rpc.Failed(agent, nil) })
-		first := p.post(p.path+"/close", "version", p.version())
+		lost := newBackupPanel(t)
+		lost.activeSite(missingName)
+		lost.lose()
+		lost.speaks(language)
+		lost.change(func() { lost.networkFails = rpc.Failed(agent, nil) })
+		first := lost.panel.change(lost.get(sitePath(lost.site())+"/backups"), missingPath)
 		look("the agent does not answer", first)
-		form := first.form(p.path + "/close")
-		p.agentHas(func() { delete(p.fails, api.OpSiteNetwork) })
+		form := first.form(missingPath)
+		lost.change(func() { lost.networkFails = nil })
 		form.Del(readField)
-		again := p.submit(p.path+"/close", form)
+		again := lost.submit(missingPath, form)
 		look("it comes back", again)
-		if a, b := askedOnPage(first), askedOnPage(again); b == "" || !strings.HasPrefix(a, b) { // at the end is what else the agent could not say
+		if a, b := askedOnPage(first), askedOnPage(again); b == "" || a != b {
 			t.Errorf("%s: %q was %q", language.Direction, b, a)
 		}
 	}
@@ -228,7 +232,7 @@ func TestWhatAFormAlsoOpensIsShownAsItIsSigned(t *testing.T) {
 		p.onServer(func(access *api.AccessSpec) {
 			access.CloudflareOnly, access.BlockedIPs = true, blocking("198.51.100.0/24")
 		})
-		p.agentHas(func() { p.state.ByHand = []string{"/etc/<b>x</b>\n.conf"} })
+		p.agentHas(func() { p.applied.Access.BasicAuth = &api.BasicAuth{User: "<b>x</b>", Hash: siteHash} })
 		page := p.change(p.get(p.path), p.path+"/password", "user", "bob", "password", sitePassword, codeField, p.code())
 		itself, err := language.Question(texts.Of("sites_access.ask_password", "site", "a.example"))
 		if err != nil {

@@ -13,10 +13,10 @@ var (
 	testSession = []byte("session")
 )
 
-// withUser has the accounts 1 and 2, each with a session, that were there before there were passkeys.
+// withUser has the accounts 1 and 2, each with a session.
 func withUser(t *testing.T) *Store {
 	t.Helper()
-	s := openOld(t, 11, `INSERT INTO users (id, login, password_hash, totp_secret, totp_last_step, created_at)
+	s := openWith(t, `INSERT INTO users (id, login, password_hash, totp_secret, totp_last_step, created_at)
 			VALUES (1, 'admin', 'h', x'00', 0, 0), (2, 'other', 'h', x'00', 0, 0);
 		INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at) VALUES (CAST('session' AS BLOB), 1, 0, 0), (CAST('other' AS BLOB), 2, 0, 0);`)
 	return s

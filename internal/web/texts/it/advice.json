@@ -1,7 +1,4 @@
 {
-  "network": "{problem} Il pannello riprova ogni pochi minuti. Finché le regole non sono caricate, tutti i siti funzionano come al solito, ma non si può chiudere la rete di nessuno, quindi quella di un nuovo sito è aperta. Se questo server non conosce regole del genere, non c’è nulla da riparare, e puoi nascondere questo consiglio. Il comando mostra di più.",
-  "open_title": {"one": "{n} sito raggiunge tutto su questo server", "many": "{n} siti raggiungono tutto su questo server", "other": "{n} siti raggiungono tutto su questo server"},
-  "open": {"one": "Raggiunge anche tutto nelle reti private di questo server, e lo stesso vale per chi riesce a violarlo. Chiudi la sua rete nella sua scheda Rete.", "many": "Raggiungono anche tutto nelle reti private di questo server, e lo stesso vale per chi riesce a violarne uno. Chiudi la rete di ciascuno nella sua scheda Rete, uno dopo l’altro.", "other": "Raggiungono anche tutto nelle reti private di questo server, e lo stesso vale per chi riesce a violarne uno. Chiudi la rete di ciascuno nella sua scheda Rete, uno dopo l’altro."},
   "and_more": {"one": "{names} e {n} altro", "many": "{names} e altri {n}", "other": "{names} e altri {n}"},
   "ssh_title": "SSH accetta le password",
   "ssh": "Chi può raggiungere SSH può provare a indovinarne una. Accedi con la tua chiave ed esegui lì il comando: da quel momento SSH accetta solo chiavi.",

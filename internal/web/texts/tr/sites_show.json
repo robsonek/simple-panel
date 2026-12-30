@@ -55,7 +55,6 @@
   "restore": "Yedekten geri yükle",
   "delete_here": "Panelden de sil",
   "recreate": "Yeni baştan, boş oluştur",
-  "by_hand_lost": "Ayarlar yeniden uygulanınca bu dosyalar panelin oluşturduğu haliyle yazılır. Birinin elle değiştirdikleri kaybolur ve kopyası saklanmaz.",
   "apply": "Ayarları yeniden uygula",
   "site_changed": "Bu site bu arada değiştirildi, bu yüzden hiçbir şey yapılmadı. Yeniden denemeden önce şu anki durumuna bakın.",
   "site_is_there": "Bu site sunucuda var, bu yüzden yeni baştan oluşturulmadı.",

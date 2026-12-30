@@ -3,10 +3,9 @@
 package vm
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -15,16 +14,6 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 )
-
-// writtenByThePanel makes a file one that another version of the panel has written, and recorded.
-func writtenByThePanel(t *testing.T, path, content string) {
-	t.Helper()
-	name := sha256.Sum256([]byte(path))
-	write(t, path, content)
-	if err := os.WriteFile("/var/lib/simple-panel/written/"+hex.EncodeToString(name[:16]), fmt.Appendf(nil, "%x\n", sha256.Sum256([]byte(content))), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
 
 // checkFilesAreRenewed puts the files of another version in place, as they are after an upgrade of the package, and starts the
 // agent, as the package does.
@@ -42,12 +31,6 @@ func checkFilesAreRenewed(t *testing.T) {
 		}
 		return string(data)
 	}
-	write := func(path, content string) {
-		t.Helper()
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
 	shop, blog := phpSpec(t, "renew.test", setupPHP), phpSpec(t, "mine.test", setupPHP)
 	mustApply(t, shop)
 	mustApply(t, blog)
@@ -59,7 +42,7 @@ func checkFilesAreRenewed(t *testing.T) {
 	put(t, shop, "public/index.php", "<?php echo 'php runs';")
 	unit := func(spec api.SiteSpec) string { return "/etc/systemd/system/" + fpmUnit(spec) + ".service" }
 	want := map[string]string{}
-	for _, path := range []string{nginx, unit(shop), unit(blog), calmFile, calmSSH} {
+	for _, path := range []string{nginx, kernel, unit(shop), unit(blog), calmFile, calmSSH} {
 		want[path] = read(path)
 	}
 	started := map[string]string{}
@@ -73,7 +56,7 @@ func checkFilesAreRenewed(t *testing.T) {
 		if old == want[path] {
 			t.Fatalf("%s has nothing like %s", path, pattern)
 		}
-		writtenByThePanel(t, path, old)
+		write(t, path, old)
 	}
 	outdate(nginx, `(?s)    # Requests with a password\..*?limit_req_status 429;\n\n`, "")
 	for _, spec := range []api.SiteSpec{shop, blog} {
@@ -82,38 +65,43 @@ func checkFilesAreRenewed(t *testing.T) {
 	for _, path := range []string{calmFile, calmSSH} {
 		outdate(path, `(?s)# A site gets no more of the swap .*?\nMemorySwapMax=.*?\n`, "")
 	}
-	write(calmLimit, "max\n")
-	write(unit(blog), read(unit(blog))+"# mine\n")
-	mine := read(unit(blog))
+	write(t, calmLimit, "max\n")
+	write(t, unit(blog), read(unit(blog))+"# mine\n")
+	// Settings of the owner, for nginx as a whole. The panel leaves them alone.
+	const own, ownContent = "/etc/nginx/simple-panel.d/own.conf", "server {\n    listen 80;\n    server_name own.test;\n    return 200 \"mine\";\n}\n"
+	if err := os.MkdirAll(filepath.Dir(own), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, own, ownContent)
+	output(t, "/usr/bin/simple-panel", "nginx", "reload")
+	eventually(t, "nginx has the settings of the owner", func() bool { a, err := request("http://own.test/", nil); return err == nil && a.body == "mine" })
+	write(t, kernel, "# mine\n")
 	output(t, "/usr/bin/systemctl", "daemon-reload")
 	output(t, "/usr/bin/systemctl", "restart", "simple-panel-agent.service")
 
-	for deadline := time.Now().Add(2 * time.Minute); read(unit(shop)) != want[unit(shop)] || read(calmFile) != want[calmFile] || read(calmSSH) != want[calmSSH] || read(nginx) != want[nginx]; time.Sleep(time.Second) {
-		if time.Now().After(deadline) {
-			t.Fatalf("not everything was written again:\n%s", output(t, "/usr/bin/journalctl", "-u", "simple-panel-agent", "-n", "40", "--no-pager"))
-		}
-	}
-	compared := func(changed ...string) {
-		t.Helper()
-		eventually(t, "the files were compared", func() bool {
-			list, err := call[api.FileList](t, api.OpFileList, struct{}{})
-			var paths []string
-			for _, f := range list.Changed {
-				paths = append(paths, f.Path)
+	want[own] = ownContent
+	within(t, 2*time.Minute, "everything is written again, also what somebody has changed", func() bool {
+		list, err := call[api.FileList](t, api.OpFileList, struct{}{})
+		for path, content := range want {
+			if read(path) != content {
+				return false
 			}
-			return err == nil && slices.Equal(paths, changed) && len(list.Problems) == 0
-		})
-	}
-	compared()
-	if got := read(unit(blog)); got != mine {
-		t.Errorf("a file that somebody has changed was written again:\n%s", got)
-	}
+		}
+		return err == nil && !list.Looking && len(list.Problems)+len(list.Notes) == 0
+	})
 	state, err := call[api.SiteState](t, api.OpSiteStatus, api.SiteRef{Domain: blog.Domain})
-	if err != nil || !slices.ContainsFunc(state.Drift, func(s string) bool { return strings.HasPrefix(s, unit(blog)) }) {
-		t.Errorf("the page of the site does not show it: %+v, %v", state, err)
+	if err != nil || len(state.Drift) > 0 {
+		t.Errorf("the page of the site: %+v, %v", state, err)
 	}
+	if a := get(t, "http://own.test/"); a.body != "mine" {
+		t.Errorf("the settings of the owner do not count any more: %d %s", a.status, a.body)
+	}
+	if err := os.Remove(own); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/simple-panel", "nginx", "reload")
 	// Only what needs it was restarted, and it has the new files.
-	for name, needed := range map[string]bool{"nginx.service": false, "mariadb.service": false, "fail2ban.service": false, fpmUnit(shop) + ".service": true, fpmUnit(blog) + ".service": false, fpmUnit(calm) + ".service": false} {
+	for name, needed := range map[string]bool{"nginx.service": false, "mariadb.service": false, "fail2ban.service": false, fpmUnit(shop) + ".service": true, fpmUnit(blog) + ".service": true, fpmUnit(calm) + ".service": false} {
 		restarted := func() bool { return property(t, name, "ActiveEnterTimestampMonotonic") != started[name] }
 		if needed { // the file is there a moment before the restart
 			eventually(t, name+" was restarted", restarted)
@@ -129,37 +117,6 @@ func checkFilesAreRenewed(t *testing.T) {
 		t.Errorf("the site: %d %s", a.status, a.body)
 	}
 
-	// What somebody changes from now on stays, and the buttons repair it.
-	write(kernel, "# mine\n"+read(kernel))
-	output(t, "/usr/bin/systemctl", "restart", "simple-panel-agent.service")
-	compared(kernel)
-	time.Sleep(3 * time.Second)
-	if !strings.HasPrefix(read(kernel), "# mine\n") {
-		t.Error("a file of the server that somebody has changed was written again")
-	}
-	list, err := call[api.FileList](t, api.OpFileList, struct{}{})
-	if err != nil || len(list.Changed) != 1 {
-		t.Fatalf("%+v, %v", list, err)
-	}
-	if _, err := call[struct{}](t, api.OpFilesRepair, api.FilesRepair{Files: []api.ChangedFile{{Path: "/etc/passwd"}}}); err == nil {
-		t.Error("/etc/passwd can be written")
-	}
-	seen := read(kernel)
-	write(kernel, seen+"# more\n")
-	if _, err := call[struct{}](t, api.OpFilesRepair, api.FilesRepair{Files: list.Changed}); err == nil || read(kernel) != seen+"# more\n" {
-		t.Errorf("a file that has changed since: %v", err)
-	}
-	write(kernel, seen)
-	if _, err := call[struct{}](t, api.OpFilesRepair, api.FilesRepair{Files: list.Changed}); err != nil || strings.Contains(read(kernel), "# mine") {
-		t.Errorf("repair: %v", err)
-	}
-	if list, err := call[api.FileList](t, api.OpFileList, struct{}{}); err != nil || len(list.Changed)+len(list.Problems) > 0 {
-		t.Errorf("after the repair: %+v, %v", list, err)
-	}
-	mustApply(t, blog)
-	if read(unit(blog)) != want[unit(blog)] {
-		t.Error("applying the site does not repair its unit")
-	}
 	checkAMistakeInNginx(t, shop)
 	mustDelete(t, shop)
 	mustDelete(t, blog)
@@ -187,8 +144,8 @@ func checkAMistakeInNginx(t *testing.T, spec api.SiteSpec) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// As the previous version has written and recorded it.
-	writtenByThePanel(t, dropIn, string(right)+"# of an earlier version\n")
+	// As the previous version has written it.
+	write(t, dropIn, string(right)+"# of an earlier version\n")
 	installDeb(t, newDeb)
 	within(t, time.Minute, "the agent has tried to write the unit of nginx", func() bool {
 		list, err := call[api.FileList](t, api.OpFileList, struct{}{})

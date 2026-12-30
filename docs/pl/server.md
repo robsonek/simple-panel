@@ -81,9 +81,15 @@ Niektóre aktualizacje zaczynają działać dopiero po ponownym uruchomieniu ser
 
 Jeśli witryna ma [programy](programs.md), które właśnie pracują, może to potrwać nawet dziesięć minut dłużej: mogą najpierw dokończyć swoją pracę, a do tego czasu ich bazy danych i Redis działają. Nie odcinaj w tym czasie zasilania. Wielu dostawców robi właśnie to, gdy uruchamiasz serwer ponownie na ich stronie.
 
+## Reguły sieciowe
+
+Tabela nftables odgradza każdą witrynę od reszty tego serwera i od sieci prywatnych, zobacz [Z czym łączy się witryna](sites.md#what-a-site-reaches). Wczytuje się przy starcie serwera, przed każdą witryną, a jeśli coś ją usunie, panel przywraca ją w ciągu kilku sekund.
+
+Jeśli nie da się jej wczytać, pulpit o tym mówi i podaje polecenie, które pokazuje przyczynę. Panel próbuje ponownie co kilka minut. Dopóki to nie zostanie naprawione, nie można utworzyć witryny, a po ponownym uruchomieniu serwera żadna witryna się nie uruchamia.
+
 ## Zalecenia
 
-O niektórych rzeczach decydujesz Ty, na przykład o tym, czy SSH przyjmuje hasła. Strona **Serwer** wymienia je w części **Zalecenia**. Każdy wiersz się rozwija i pokazuje, do czego to prowadzi, oraz jedno polecenie. Panel sam niczego z tego nie zmienia. Tylko [zalecenie o otwartych witrynach](#sites-that-reach-everything) realizuje się w panelu i nie ma ono polecenia.
+O niektórych rzeczach decydujesz Ty, na przykład o tym, czy SSH przyjmuje hasła. Strona **Serwer** wymienia je w części **Zalecenia**. Każdy wiersz się rozwija i pokazuje, do czego to prowadzi, oraz jedno polecenie. Panel sam niczego z tego nie zmienia.
 
 1. Wybierz **Kopiuj polecenie**.
 2. Zaloguj się na serwer przez SSH jako jego administrator, wklej polecenie i naciśnij Enter. Mówi ono, co robi, a na końcu, co się zmieniło.
@@ -94,20 +100,6 @@ Każde z tych poleceń możesz wykonać ponownie w dowolnej chwili.
 **Ukryj** przenosi zalecenie, z którego nie chcesz skorzystać, pod pozostałe, a **Pokaż znowu** je przywraca. Wraca ono też samo, gdy to samo zepsuje się znowu po tym, jak było w porządku.
 
 To, czego panel nie może ustalić, jest wymienione u góry strony. Nie liczy się jako coś, co jest w porządku.
-
-### Witryny, które mogą łączyć się ze wszystkim
-
-„3 witryny mogą łączyć się ze wszystkim na tym serwerze” wymienia witryny, których [sieć jest otwarta](sites.md#what-a-site-reaches). Mogą też łączyć się ze wszystkim w sieci prywatnej serwera. Kto włamie się do jednej z nich, dostanie się stamtąd do Twoich innych aplikacji i serwerów. To zalecenie, a nie ostrzeżenie: nic nie jest zepsute i nikt nie dostaje o tym maila.
-
-1. Wybierz pierwszą witrynę: otworzy się jej zakładka **Sieć**. Tam wybierz **Zamknij sieć**. Zakładka i pytanie mówią, co przestanie działać.
-2. Wypróbuj witrynę. Jeśli jakieś połączenie jest odrzucane, [zezwól tylko na nie](sites.md#if-something-is-refused).
-3. Gdy masz pewność, że pierwsza działa, przejdź do następnej.
-
-Jeśli ukryjesz to zalecenie, pozostanie ukryte, także dla kolejnych witryn, dopóki choć jedna witryna jest otwarta. Nie ma go, gdy nie da się wczytać opisanych niżej reguł, bo wtedy żadnej witryny nie można zamknąć.
-
-### Reguły sieciowe
-
-Panel zapisuje w tabeli nftables, z czym mogą łączyć się witryny na tym serwerze. Na serwerze, którego system nie zna takich reguł, na przykład w niektórych kontenerach, nie jest to możliwe i nie ma czego naprawiać: ukryj to zalecenie. Wszystkie witryny działają tam jak zwykle, ale [nie można zamknąć sieci żadnej z nich](sites.md#what-a-site-reaches): nowa witryna jest tam otwarta, a jej utworzenie wymaga kodu. Na każdym innym serwerze panel co kilka minut próbuje wczytać je ponownie.
 
 ### Hasła przez SSH
 
@@ -199,9 +191,9 @@ Aktualizacja bezpieczeństwa nie czeka więc na nową wersję panelu.
 
 ## Pliki panelu
 
-Po aktualizacji panel zapisuje swoje pliki na serwerze od nowa, ale nigdy takiego, który ktoś zmienił ręcznie. Te pliki są wymienione w części **Pliki panelu** na stronie **Serwer**. **Zapisz ponownie** zastępuje taki plik wersją panelu, a zmiana przepada. Pliki witryny są na jej zakładce **Przegląd**.
+Panel sprawdza swoje pliki na serwerze przy starcie i co sześć godzin i zapisuje od nowa każdy, który nie jest taki, jaki ma być: po aktualizacji, a także gdy ktoś go zmienił albo usunął. Każdy jest najpierw testowany, a jeśli nginx, PHP lub fail2ban go odrzuca, zostaje to, co było wcześniej, i witryny działają dalej. Strona **Serwer** mówi o tym wtedy w części **Pliki panelu**.
 
-O zmianach, które zostają, mówi strona [Własne ustawienia](own-settings.md).
+Własne ustawienia mają [własne pliki](own-settings.md), których panel nigdy nie zmienia.
 
 ## Dziennik zdarzeń
 
@@ -231,3 +223,27 @@ Witryny nie potrzebują panelu i działają bez niego dalej. Zaloguj się przez 
    ```
 
 Jeśli tylko Ty nie możesz go otworzyć, zobacz [Utracony dostęp](access.md#lost-access).
+
+### Baza danych panelu
+
+Panel trzyma swoje konta, listy witryn, zadań crona, kluczy i otwartych portów, historię operacji i dziennik zdarzeń we własnym pliku, `/var/lib/simple-panel/panel/panel.db`. Jeśli jego log mówi, że tej bazy danych nie da się użyć, plik jest uszkodzony albo utworzyła go inna wersja panelu. Witryny go nie potrzebują i nic z nich nie przepada.
+
+Jeśli właśnie zainstalowano wcześniejszą wersję, zainstaluj z powrotem późniejszą, zobacz [wyżej](#going-back-to-an-earlier-version). W innym wypadku najpierw odłóż ten plik na bok:
+
+```sh
+sudo systemctl stop simple-panel.socket simple-panel.service
+sudo mkdir -m 700 /root/panel-database
+sudo sh -c 'mv /var/lib/simple-panel/panel/panel.db* /root/panel-database/'
+```
+
+Potem są dwie drogi:
+
+- **Weź plik z ostatniej kopii zapasowej panelu.** Wszystko jest wtedy tak jak w chwili jej utworzenia. Działa to, jeśli panel miał wtedy tę samą wersję:
+
+  ```sh
+  sudo env RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/backups/simple-panel restore latest --host simple-panel --target /root/panel-backup
+  sudo install -o simple-panel -g simple-panel -m 600 /root/panel-backup/panel/panel.db /var/lib/simple-panel/panel/panel.db
+  sudo systemctl start simple-panel.socket simple-panel.service
+  ```
+
+- **Zacznij od nowej.** `sudo simple-panel setup` wypisuje link do pierwszego konta. Panel przejmuje potem witryny, które są na serwerze, z ich zadaniami crona, kluczami, Redisem i programami. Własne porty otwórz ponownie w części **Zapora**. Pozostałe konta, klucze dostępu, historia i dziennik zdarzeń przepadają.

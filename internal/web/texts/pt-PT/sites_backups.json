@@ -50,7 +50,7 @@
   "backup_gone": "Esta cópia de segurança já não existe. Escolha outra.",
 
   "ask_restore": "Isto restaura o site {site} a partir da cópia de segurança de {backup}. No fim, o site fica desligado por um momento.",
-  "ask_replaced": "**São substituídos:** todos os ficheiros em {path}, e o conteúdo e as palavras-passe das bases de dados do site, também de uma que tenha sido eliminada desde então. Se uma palavra-passe foi alterada desde então porque alguém a conhecia, altere-a novamente. As alterações manuais aos ficheiros de configuração do site também se perdem.",
+  "ask_replaced": "**São substituídos:** todos os ficheiros em {path}, e o conteúdo e as palavras-passe das bases de dados do site, também de uma que tenha sido eliminada desde então. Se uma palavra-passe foi alterada desde então porque alguém a conhecia, altere-a novamente.",
   "ask_replaced_files": "**São substituídos:** todos os ficheiros em {path}.",
   "ask_replaced_databases": "**É substituído:** o conteúdo das bases de dados do site, também de uma que tenha sido eliminada desde então, que volta a ter a palavra-passe dessa altura.",
   "ask_stays": "**Mantêm-se:** as definições, as tarefas cron, os programas e as chaves SSH do site, e uma base de dados que não esteja na cópia.",

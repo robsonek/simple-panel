@@ -13,7 +13,7 @@ import (
 // got a new password, which brings the user back, or once it or its site is gone or was created again. A database is told
 // from others by its name and its ID.
 //
-// Every lookup in here has an index of migration 013, and SQLite only takes it for conditions that are written as there.
+// Every lookup in here has an index in schema.sql, and SQLite only takes it for conditions that are written as there.
 const failedDeletion = `jobs.op = '` + api.OpDBDrop + `' AND jobs.status IN ('failed', 'interrupted')
 	AND json_extract(jobs.payload, '$.Site') IN (SELECT domain FROM sites)
 	AND NOT EXISTS (SELECT 1 FROM jobs later WHERE later.op = '` + api.OpDBDrop + `' AND later.id > jobs.id

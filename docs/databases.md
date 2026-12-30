@@ -62,7 +62,7 @@ The panel manages only MariaDB. An application can use another database neverthe
 
 A database in the internet needs nothing.
 
-If you have turned on an engine of MariaDB that connects to other servers, such as FEDERATED, CONNECT or SPIDER, each site with a database can reach through it whatever MariaDB reaches, also if its network is closed. They are off unless you turn them on.
+If you have turned on an engine of MariaDB that connects to other servers, such as FEDERATED, CONNECT or SPIDER, each site with a database can reach through it whatever MariaDB reaches. They are off unless you turn them on.
 
 ## Deleting a database
 

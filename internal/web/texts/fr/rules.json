@@ -91,8 +91,6 @@
   "site_user": "Le nom d’utilisateur doit avoir de 1 à 64 lettres de a à z ou de A à Z, chiffres, . _ @ ou -.",
   "password_length": "Le mot de passe doit avoir de {least} à {most} caractères.",
   "password_letters": "Le mot de passe ne peut contenir que les lettres de a à z, les chiffres, les espaces et les symboles usuels.",
-  "open_has_no_exceptions": "Un site dont le réseau est ouvert a accès à tout, il n’a donc pas d’exceptions.",
-  "open_has_application": "Un site dont le réseau est ouvert a accès à tout, donc aussi à son application.",
   "many_exceptions": {"one": "Le réseau d’un site peut avoir au plus {n} exception.", "many": "Le réseau d’un site peut avoir au plus {n} d’exceptions.", "other": "Le réseau d’un site peut avoir au plus {n} exceptions."},
   "port_twice": "Le port {port} de ce serveur est indiqué deux fois.",
   "itself": "{network} est ce serveur lui-même : autorisez plutôt un port de ce serveur.",

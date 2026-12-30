@@ -81,7 +81,7 @@ To have `mail()` start another program for all sites with this version of PHP, s
 echo 'sendmail_path = "/usr/bin/msmtp -t"' | sudo tee /etc/php/8.4/fpm/conf.d/99-mail.ini /etc/php/8.4/cli/conf.d/99-mail.ini
 ```
 
-The panel leaves these files alone and takes them up within six hours. Until then, the page of a site can say that files of it are still those of an earlier version. For a site that needs it now, choose **Apply the settings again** there.
+The panel leaves these files alone and takes them up within six hours. Until then, the page of a site can say that a file of it was changed. For a site that needs it now, choose **Apply the settings again** there.
 
 - **On the command line, one version decides for all,** because a site can start other versions of PHP there than its own. As soon as one has another program in `/etc/php/VERSION/cli`, or in `cgi` or `phpdbg` beside it if you have installed that, the panel leaves `mail()` on the command line alone for all versions. Where nothing is set, it then waits for Postfix without end. So write the second file for each version.
 - **Other options than `-t` and `-i` behind `/usr/sbin/sendmail` count as another program too,** and with Postfix it waits without end.

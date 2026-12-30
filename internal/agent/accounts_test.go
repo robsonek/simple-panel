@@ -175,7 +175,8 @@ func TestTheFirstSetupWritesTheRecordOfTheSites(t *testing.T) {
 	}
 }
 
-// Somebody has put back a copy from before a site was created. It is not taken for gone, and its number is not given to another one.
+// Somebody has put back a copy from before a site was created. It is not taken for gone, and no other one is made until it is
+// in there again.
 func TestAnOlderRecordOfTheSites(t *testing.T) {
 	spec, other := phpSite(t, "a.test"), phpSite(t, "b.test")
 	s := newServer(t)
@@ -188,9 +189,22 @@ func TestAnOlderRecordOfTheSites(t *testing.T) {
 	if ok, err := s.exists(vhostPath(spec.Domain)); !ok || err != nil {
 		t.Errorf("the site is gone: %v", err)
 	}
+	if _, err := s.applyCertified(t.Context(), other, func(string) {}); err == nil || !strings.Contains(err.Error(), "the number of the user of a.test is not known") {
+		t.Errorf("another site: %v", err)
+	}
+	// As the documentation says.
+	accts, err := s.loadAccounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	accts.Users[spec.User.String()] = account{spec.Domain, 20000}
+	s.mustDo(s.saveAccounts(accts))
 	s.apply(other)
 	if uid := s.recordedUID(other.User.String()); uid != 20001 {
 		t.Errorf("another site has the number %d", uid)
+	}
+	if err := s.delete(spec); err != nil {
+		t.Errorf("once it is in there again: %v", err)
 	}
 }
 

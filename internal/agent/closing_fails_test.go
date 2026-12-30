@@ -19,8 +19,7 @@ func (n *netKernel) reach(uid int) string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	number := fmt.Sprint(uid)
-	switch {
-	case !strings.Contains(n.table, "meta skuid 20000-29999 goto site"), slices.Contains(n.elements["open"], number):
+	if !strings.Contains(n.table, "meta skuid 20000-29999 goto site") {
 		return "open"
 	}
 	allowed := []string{"closed"}
@@ -35,11 +34,8 @@ func (n *netKernel) reach(uid int) string {
 
 // reachOf is how a site is to be.
 func reachOf(spec *api.SiteSpec) string {
-	switch {
-	case spec == nil:
+	if spec == nil {
 		return ""
-	case !spec.Network.Closed:
-		return "open"
 	}
 	allowed := []string{"closed"}
 	for _, port := range spec.Network.Ports {
@@ -49,26 +45,23 @@ func reachOf(spec *api.SiteSpec) string {
 	return strings.Join(allowed, " ")
 }
 
-// Whichever command fails while a site is closed, opened or gets another exception, and wherever the agent is cut off: it is
-// said, the site is as before or as asked, and at no moment does its record say that it is closed while it is open or could start without the rules.
-func TestEachStepOfAClosingCanFail(t *testing.T) {
-	open := func(t *testing.T) *api.SiteSpec { return new(phpSite(t, "a.test")) }
-	closed := func(texts ...string) func(t *testing.T) *api.SiteSpec {
+// Whichever command fails while a site is made or gets other exceptions, and wherever the agent is cut off: it is
+// said, the site is as before or as asked, and at no moment is it open or could it start without the rules once it has a record.
+func TestEachStepOfAChangeOfTheNetworkCanFail(t *testing.T) {
+	with := func(texts ...string) func(t *testing.T) *api.SiteSpec {
 		return func(t *testing.T) *api.SiteSpec {
-			return new(closedSpec(phpSite(t, "a.test"), ports(t, texts...), nil))
+			return new(allowing(phpSite(t, "a.test"), ports(t, texts...), nil))
 		}
 	}
 	for name, c := range map[string]struct {
 		before, after func(t *testing.T) *api.SiteSpec
-		other         bool // another site is closed all the time
+		other         bool // there is another site
 	}{
-		"the first one is closed":          {open, closed("3000"), false},
-		"one more is closed":               {open, closed("3000"), true},
-		"it gets another exception":        {closed("3000"), closed("3001"), false},
-		"the last one is opened":           {closed("3000"), open, false},
-		"it is opened next to a closed":    {closed("3000"), open, true},
-		"a new one is closed":              {nil, closed("3000"), false},
-		"a new one is open next to closed": {nil, open, true},
+		"it gets an exception":      {with(), with("3000"), false},
+		"it gets another exception": {with("3000"), with("3001"), true},
+		"it loses its exceptions":   {with("3000"), with(), true},
+		"a new one":                 {nil, with("3000"), false},
+		"a new one next to another": {nil, with(), true},
 	} {
 		// how is what goes wrong with the command of a number: it fails, it and all later ones fail, or the agent ends.
 		for _, how := range []string{"fails", "all fail", "the agent ends"} {
@@ -84,7 +77,7 @@ func TestEachStepOfAClosingCanFail(t *testing.T) {
 					uid = 20001 // the other one is there first
 				}
 				if c.other {
-					n.mustRequest(closedSpec(phpSite(t, "other.test"), nil, nil))
+					n.mustRequest(phpSite(t, "other.test"))
 				}
 				n.mustEnsure()
 				after := c.after(t)
@@ -108,8 +101,8 @@ func TestEachStepOfAClosingCanFail(t *testing.T) {
 					var cut moment
 					step := func(what string) error {
 						number++
-						if spec := record(); spec != nil && spec.Network.Closed && (n.reach(uid) == "open" || n.dropIns(*spec) != 3) {
-							t.Errorf("%d %s: the record says that the site is closed, and it is %s, with %d files that bind it to the rules", at, what, n.reach(uid), n.dropIns(*spec))
+						if spec := record(); spec != nil && (n.reach(uid) == "open" || n.dropIns(*spec) != 3) {
+							t.Errorf("%d %s: the site is %s, with %d files that bind it to the rules", at, what, n.reach(uid), n.dropIns(*spec))
 						}
 						if number != at && (how != "all fail" || number < at) {
 							return nil
@@ -152,7 +145,7 @@ func TestEachStepOfAClosingCanFail(t *testing.T) {
 						}
 						n.goOn(cut, true)
 					case err == nil:
-						if reachOf(now) != reachOf(after) || reach != reachOf(after) || n.dropIns(*after) != map[bool]int{true: 3}[after.Network.Closed] {
+						if reachOf(now) != reachOf(after) || reach != reachOf(after) || n.dropIns(*after) != 3 {
 							t.Errorf("%s: it is said to have worked, but the record is %q, the site %q, with %d files: %q", was, reachOf(now), reach, n.dropIns(*after), said)
 						}
 					default:
@@ -160,10 +153,10 @@ func TestEachStepOfAClosingCanFail(t *testing.T) {
 							t.Errorf("%s: the record is %q", was, reachOf(now))
 						}
 						if strings.Contains(err.Error(), "could not be set back at once") && reachOf(now) == reachOf(before) && (now == nil || reach == reachOf(now)) &&
-							n.dropIns(*after) == map[bool]int{true: 3}[before != nil && before.Network.Closed] && n.server.read(networkRules) == rules {
+							n.dropIns(*after) == map[bool]int{true: 3}[before != nil] && n.server.read(networkRules) == rules {
 							t.Errorf("%s: everything is as before, and nobody would think so", was)
 						}
-						if now != nil && reach != reachOf(now) && !strings.Contains(err.Error(), "could not be set back at once") && !strings.Contains(err.Error(), "may still be closed") {
+						if now != nil && reach != reachOf(now) && !strings.Contains(err.Error(), "could not be set back at once") {
 							t.Errorf("%s: the record is %q and the site %q, and nobody says so", was, reachOf(now), reach)
 						}
 					}
@@ -173,7 +166,7 @@ func TestEachStepOfAClosingCanFail(t *testing.T) {
 							t.Errorf("%s, and later: %v", was, err)
 						}
 					}
-					if now := record(); now != nil && (n.reach(uid) != reachOf(now) || n.dropIns(*now) != map[bool]int{true: 3}[now.Network.Closed]) {
+					if now := record(); now != nil && (n.reach(uid) != reachOf(now) || n.dropIns(*now) != 3) {
 						t.Errorf("%s: later, the record is %q and the site %q, with %d files", was, reachOf(now), n.reach(uid), n.dropIns(*now))
 					}
 					if t.Failed() {
@@ -185,8 +178,8 @@ func TestEachStepOfAClosingCanFail(t *testing.T) {
 	}
 }
 
-// The table is removed again and again while a site is closed and opened, and its exceptions change.
-func TestAClosingWhileTheTableIsRemoved(t *testing.T) {
+// The table is removed again and again while the exceptions of a site change.
+func TestAChangeWhileTheTableIsRemoved(t *testing.T) {
 	n := newNetKernel(t)
 	n.now = time.Now
 	spec := phpSite(t, "a.test")
@@ -206,7 +199,7 @@ func TestAClosingWhileTheTableIsRemoved(t *testing.T) {
 	for i := range 40 {
 		want := spec
 		if i%4 != 3 {
-			want = closedSpec(spec, ports(t, fmt.Sprint(3000+i)), nil)
+			want = allowing(spec, ports(t, fmt.Sprint(3000+i)), nil)
 		}
 		if _, err := n.request(want); err == nil {
 			worked++

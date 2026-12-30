@@ -63,9 +63,6 @@ func (s *server) statusParts(spec api.SiteSpec) (n int, listens bool) {
 		if there {
 			n++
 		}
-		if known, err := s.hashesOf(path); err != nil || len(known) > 0 != there {
-			s.t.Errorf("%s: records %q, %v", path, known, err)
-		}
 	}
 	unit := statusUnit(user) + ".socket"
 	if s.running[unit] != s.enabled[unit] {
@@ -127,13 +124,10 @@ func TestDriftOfTheStatusOfASite(t *testing.T) {
 			t.Errorf("%s, applied again: drift %q", name, drift)
 		}
 	}
-	// What nobody has asked for leaves the work of somebody alone, and the pages name it.
 	s.write(statusServicePath(user), "[Service]\nExecStart=/bin/true\n")
-	if !s.RenewFiles(t.Context()) || !strings.Contains(s.read(statusServicePath(user)), "/bin/true") {
-		t.Error("the renewal has replaced the work of somebody")
-	}
-	if state := s.status(spec); !slices.Equal(state.ByHand, []string{statusServicePath(user)}) {
-		t.Errorf("changed by hand: %q", state.ByHand)
+	s.running[nginxService] = true
+	if err := s.renewSite(t.Context(), spec.Domain); err != nil || strings.Contains(s.read(statusServicePath(user)), "/bin/true") {
+		t.Errorf("the renewal has left what somebody has changed: %v", err)
 	}
 }
 
@@ -191,7 +185,7 @@ func TestASocketThatDidNotStartComesLater(t *testing.T) {
 		shop := phpSite(t, "shop.test")
 		s := installed(t, shop)
 		user := shop.User.String()
-		s.writeAsPanel(statusSocketPath(user), "[Socket]\n")
+		s.write(statusSocketPath(user), "[Socket]\n")
 		delete(s.enabled, statusUnit(user)+".socket")
 		s.fail[failing] = "no"
 		if _, err := s.applyCertified(t.Context(), shop, func(string) {}); err == nil || !strings.Contains(err.Error(), "asks how it is") {

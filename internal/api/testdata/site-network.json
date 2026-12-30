@@ -1,167 +1,63 @@
 {
-  "Network": {
-    "Closed": true,
-    "Ports": [
-      "3000"
-    ],
-    "Networks": [
-      {
-        "Network": "10.0.0.5/32",
-        "Port": "5432"
-      }
-    ]
+  "Applied": {
+    "Domain": "a.example",
+    "User": "sp_a_example_e2a00c",
+    "Kind": "static",
+    "Aliases": null,
+    "PublicDir": "",
+    "Enabled": true,
+    "PHP": null,
+    "Proxy": null,
+    "AnyCertificate": false,
+    "Access": {
+      "Redirects": null,
+      "MainDomainOnly": false,
+      "HTTP3": false,
+      "CloudflareOnly": false,
+      "BasicAuth": null,
+      "BlockedIPs": null
+    },
+    "TLS": {
+      "Mode": "letsencrypt"
+    },
+    "Network": {
+      "Ports": [
+        "3000"
+      ],
+      "Networks": [
+        {
+          "Network": "10.0.0.5/32",
+          "Port": "5432"
+        }
+      ]
+    }
   },
   "Rules": "loaded",
-  "Since": "2026-12-20T04:12:09Z",
-  "Reached": {
-    "Here": [
-      {
-        "First": "2026-12-21T09:30:00Z",
-        "Port": "3000",
-        "Protocols": [
-          "tcp"
-        ],
-        "Use": {
-          "TargetOf": [
-            "api.example.com"
-          ],
-          "Listeners": [
-            {
-              "Site": "api.example.com"
-            }
-          ],
-          "OtherSite": true
-        },
-        "Allowed": true
-      }
-    ]
-  },
-  "Refused": {
-    "Here": [
-      {
-        "First": "2026-12-26T18:02:41Z",
-        "Port": "25",
-        "Protocols": [
-          "tcp"
-        ],
-        "Use": {
-          "Listeners": [
-            {
-              "Service": "postfix",
-              "Program": "master"
-            }
-          ]
-        },
-        "Offer": true
-      },
-      {
-        "First": "2026-12-26T17:59:10Z",
-        "Port": "8443",
-        "Protocols": [
-          "tcp",
-          "udp"
-        ],
-        "Use": {
-          "Listeners": [
-            {
-              "Service": "nginx",
-              "Program": "nginx"
-            }
-          ]
-        }
-      },
-      {
-        "First": "2026-12-26T17:59:09Z",
-        "Port": "6379",
-        "Protocols": [
-          "tcp"
-        ],
-        "Use": {
-          "Listeners": [
-            {
-              "Service": "redis-server",
-              "Program": "redis-server"
-            }
-          ]
-        }
-      }
-    ],
-    "HereFull": true,
-    "Away": [
-      {
-        "First": "2026-12-26T18:00:00Z",
-        "Address": "10.0.0.9",
-        "Port": "3000",
-        "Protocols": [
-          "tcp"
-        ],
-        "Use": {
-          "TargetOf": [
-            "api.example.com"
-          ],
-          "OtherSite": true
-        }
-      },
-      {
-        "First": "2026-12-25T07:00:00Z",
-        "Address": "10.0.0.7",
-        "Port": "5432",
-        "Protocols": [
-          "tcp"
-        ]
-      },
-      {
-        "First": "2026-12-25T06:00:00Z",
-        "Address": "224.0.0.251",
-        "Port": "5353",
-        "Protocols": [
-          "udp"
-        ],
-        "Never": "224.0.0.251 is an address of many receivers at once (multicast). No exception opens it."
-      }
-    ],
-    "Helpers": [
-      {
-        "First": "2026-12-26T17:58:00Z",
-        "Port": "40123",
-        "Protocols": [
-          "tcp"
-        ],
-        "Use": {
-          "Listeners": [
-            {
-              "Site": "shop.example.com"
-            }
-          ],
-          "OtherSite": true
-        }
-      }
-    ],
-    "More": 12
-  },
-  "Ports": [
+  "Since": "2026-11-27T04:02:00Z",
+  "Refused": [
     {
-      "Port": "3000",
-      "Use": {
-        "TargetOf": [
-          "api.example.com"
-        ],
-        "Listeners": [
-          {
-            "Site": "api.example.com"
-          }
-        ],
-        "OtherSite": true
-      }
+      "First": "2026-12-26T18:02:00Z",
+      "Port": "25",
+      "Protocols": [
+        "tcp"
+      ]
+    },
+    {
+      "First": "2026-12-25T07:00:00Z",
+      "Address": "10.0.0.5",
+      "Port": "5432",
+      "Protocols": [
+        "tcp"
+      ]
+    },
+    {
+      "First": "2026-12-25T06:00:00Z",
+      "Address": "224.0.0.251",
+      "Port": "5353",
+      "Protocols": [
+        "udp"
+      ]
     }
   ],
-  "Networks": [
-    {
-      "Network": {
-        "Network": "10.0.0.5/32",
-        "Port": "5432"
-      },
-      "Use": {}
-    }
-  ]
+  "More": true
 }

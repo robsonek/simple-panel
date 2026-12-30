@@ -1,7 +1,4 @@
 {
-  "network": "{problem} The panel tries it again every few minutes. Until the rules are loaded, all sites run as usual, but the network of none can be closed, so that of a new one is open. If this server knows no such rules, there is nothing to repair, and you can hide this. The command shows more.",
-  "open_title": {"one": "{n} site reaches everything on this server", "other": "{n} sites reach everything on this server"},
-  "open": {"one": "It also reaches everything in the private networks of this server, and so does whoever breaks into it. Close its network on its tab Network.", "other": "They also reach everything in the private networks of this server, and so does whoever breaks into one of them. Close the network of each on its tab Network, one after the other."},
   "and_more": {"one": "{names} and {n} more", "other": "{names} and {n} more"},
   "ssh_title": "SSH accepts passwords",
   "ssh": "Whoever can reach SSH can try to guess one. Log in with your key and run the command there: from then on, SSH accepts only keys.",

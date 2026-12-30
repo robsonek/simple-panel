@@ -9,9 +9,10 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 )
 
-// numberScript tries what the kernel and the rules for closed sites keep from sites. Another process of root listens where it
+// numberScript tries what the kernel and the rules for the network keep from sites. Another process of root listens where it
 // connects to.
 const (
 	numberPath   = "/usr/local/lib/sp-test-number.py"
@@ -53,9 +54,9 @@ func TestTheNumbersOfSites(t *testing.T) {
 	output(t, "/usr/bin/systemd-run", "--quiet", "--unit=sp-test-number", "/usr/bin/python3", numberPath, "listen")
 	within(t, 20*time.Second, "somebody listens", func() bool { return can(syscall.Credential{}) == allOfIt })
 
-	open, closed := phpSpec(t, "open.test", "8.4"), phpSpec(t, "closed.test", "8.4")
-	open.Network.Closed, closed.Network.Closed = false, true
-	mustApply(t, open)
+	allowed, closed := phpSpec(t, "allowed.test", "8.4"), phpSpec(t, "closed.test", "8.4")
+	allowed.Network.Ports = []ident.Port{parse(t, ident.ParsePort, "3000")}
+	mustApply(t, allowed)
 	mustApply(t, closed)
 	write(t, "/etc/login.defs", "UID_MAX 19999\nGID_MAX 19999\n") // as the setup does, see TestSetupFreshAdminHandover
 	// The machine of a test has few numbers for user namespaces, which nobody here needs.
@@ -73,7 +74,7 @@ func TestTheNumbersOfSites(t *testing.T) {
 		can string
 	}{
 		"root": {syscall.Credential{}, allOfIt}, "jan": {credential(t, "jan"), allOfIt}, "ola": {credential(t, "ola"), allOfIt},
-		"an open site": {siteUser(t, open), "app end\n"}, "a closed site": {siteUser(t, closed), "end\n"},
+		"a site that may use the port": {siteUser(t, allowed), "app end\n"}, "another site": {siteUser(t, closed), "end\n"},
 		"an account with such a number": {credential(t, "eve"), "end\n"},
 		"nobody with such a number":     {syscall.Credential{Uid: 25000, Gid: 25000}, "end\n"},
 		"the last number":               {syscall.Credential{Uid: 29999, Gid: 29999}, "end\n"},
@@ -88,7 +89,7 @@ func TestTheNumbersOfSites(t *testing.T) {
 	}
 	// Only root can change who that is.
 	for _, path := range []string{"/var/lib/simple-panel/accounts.json", "/etc/passwd", "/etc/login.defs"} {
-		if out := asUser(siteUser(t, open), "[ ! -w "+path+" ] && echo closed"); out != "closed\n" {
+		if out := asUser(siteUser(t, allowed), "[ ! -w "+path+" ] && echo refused"); out != "refused\n" {
 			t.Errorf("a site can write %s: %s", path, out)
 		}
 	}
@@ -102,7 +103,7 @@ func TestTheNumbersOfSites(t *testing.T) {
 		t.Errorf("with the number of the deleted site: %q", out)
 	}
 	mustApply(t, closed)
-	if uid := siteUser(t, closed).Uid; uid <= last || uid > 29999 {
+	if uid := siteUser(t, closed).Uid; uid <= last || uid >= 29999 {
 		t.Errorf("the next site has the number %d, after %d", uid, last)
 	}
 }

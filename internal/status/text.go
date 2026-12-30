@@ -387,10 +387,7 @@ func (n *Network) text() string {
 	if n == nil {
 		return notKnown
 	}
-	text := "open"
-	if n.Closed {
-		text = "closed"
-	}
+	text := "closed"
 	if !n.Certain {
 		text += " by its settings"
 	}

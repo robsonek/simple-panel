@@ -13,7 +13,7 @@
   "what_it_gets": "Site, tarayıcıların uyarı verdiği kendinden imzalı bir sertifika alır; DNS kayıtları bu sunucuyu gösterir göstermez de kendiliğinden bir Let's Encrypt sertifikası alır.",
   "closed": "Ağı kapalıdır: İnternete, kendi veritabanlarına ve bu sunucudaki web sitelerine erişir; burada başka neye ihtiyacı varsa ona Ağ sekmesinden izin verirsiniz. [Bununla ilgili ayrıntılar](more)",
   "closed_proxy": "Ters proxy’nin arkasındaki uygulama sitenin parçası değildir, bu yüzden kapalı ağ onu kısıtlamaz.",
-  "cannot_close": "{why} Bu yüzden yeni bir sitenin ağı açık olur: Site bu sunucudaki ve sunucunun özel ağlarındaki her şeye erişir; siteye sızan biri de aynı şekilde erişir. Bunun için kod gerekir. Ağın baştan kapalı olması için önce bunun onarılmasını sağlayın. Panel birkaç dakikada bir kendiliğinden yeniden dener; onarımdan sonra biraz bekleyin ve bu sayfayı yeniden yükleyin.",
+  "cannot_close": "{why} Bu onarılana kadar site oluşturulamaz.",
   "create": "Site oluştur",
   "cancel": "İptal",
 
@@ -32,11 +32,6 @@
   "ask_backups": "Artık bu sunucuda olmayan bir {site} sitesinin yedekleri var, sonuncusu {time} tarihli. Bu işlem, eski sitenin dosyaları ve veritabanları olmadan yeni bir site oluşturur ve günden güne yeni sitenin yedekleri eskilerin yerini alır.",
   "ask_backups_instead": "Eski siteyi geri almak için burada site oluşturmayın, onu Yedekler sayfasından geri yükleyin.",
   "ask_network_stays": "Ağda nerelere eriştiği aynı kalır: {network}",
-  "ask_not_closable": "{why} Bu onarılana kadar site devralınamaz.",
-  "ask_open": "Bu yüzden {site} sitesinin ağı açık: Site ve siteye sızan biri, bu sunucudaki ve sunucunun özel ağlarındaki her şeye erişir; parolalarını atlayarak diğer sitelerin arkasındaki uygulamalara da.",
-  "ask_open_also": "Bu yüzden {site} sitesinin ağı, önceden kapalı olsa bile bundan sonra açık olur: Site ve siteye sızan biri, bu sunucudaki ve sunucunun özel ağlarındaki her şeye erişir; parolalarını atlayarak diğer sitelerin arkasındaki uygulamalara da.",
   "ask_network_not_known": "Şu anda ağda nerelere eriştiği bilinmiyor. Ağı bundan sonra kapalı olur: Veritabanları ve web siteleri dışında bu sunucuda veya özel bir ağda neye ihtiyacı varsa ona Ağ sekmesinden izin verirsiniz.",
-  "ask_closed": "Sitenin ağı kapalı.",
-  "network_closed": "ağı {network}.",
-  "network_open": "ağı {network}; site ve siteye sızan biri, bu sunucudaki ve sunucunun özel ağlarındaki her şeye erişir, parolalarını atlayarak diğer sitelerin arkasındaki uygulamalara da. Ağı sonradan Ağ sekmesinden kapatabilirsiniz."
+  "network_closed": "ağı {network}."
 }

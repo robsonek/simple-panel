@@ -330,17 +330,14 @@ func (a *Agent) applyCertified(ctx context.Context, spec api.SiteSpec, p rpc.Pro
 	if before, err := a.loadSpec(specPath(spec.Domain)); err != nil || before == nil || before.TLS.Mode != spec.TLS.Mode || !sameNames(siteNames(*before), siteNames(spec)) {
 		when = chosen
 	}
-	// The page of the site shows what somebody has changed, and offers this.
-	_, err := exclusively(a, a.applySite)(overwriting(ctx, p), spec, p)
-	if _, applied := errors.AsType[notOpened](err); err != nil && !applied {
-		return struct{}{}, err
+	_, err := exclusively(a, a.applySite)(ctx, spec, p)
+	if err == nil {
+		a.certifyApplied(ctx, spec, when, p)
 	}
-	a.certifyApplied(ctx, spec, when, p)
 	return struct{}{}, err
 }
 
-// applySite brings the server to a spec. What somebody has changed by hand is only replaced with a
-// context of overwriting. The caller has changeLock.
+// applySite brings the server to a spec. The caller has changeLock.
 func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (_ struct{}, failed error) {
 	if err := validate(spec); err != nil {
 		return struct{}{}, err
@@ -358,6 +355,11 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 		return struct{}{}, err
 	} else if problem != "" {
 		return struct{}{}, rpc.Conflict(problem)
+	}
+	if toName(spec) { // which refuseTarget looks up
+		if err := a.renewResolvers(ctx); err != nil {
+			return struct{}{}, err
+		}
 	}
 	present, err := a.loadSpec(specPath(spec.Domain))
 	if err != nil {
@@ -386,8 +388,7 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 		return struct{}{}, rpc.Conflict(problem)
 	}
 
-	// The file may be the work of somebody else, and has nothing to do with this site.
-	if err := a.hardenKernel(gently(ctx)); err != nil {
+	if err := a.hardenKernel(); err != nil {
 		slog.Error("settings of the kernel that keep sites apart are not in place", "error", err)
 	}
 	if own := a.ownDirectives(spec.Domain); present == nil && own != "" {
@@ -438,15 +439,7 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 		return struct{}{}, err
 	}
 	configured = true
-	// Whatever is wrong with the rules, the rest of the site gets its new settings.
-	openErr := a.openNetwork(ctx, spec, uid, present, p)
-	if err := a.finishSite(ctx, spec, before, uid); err != nil {
-		return struct{}{}, joinReported(err, openErr)
-	}
-	if openErr != nil {
-		return struct{}{}, notOpened{openErr}
-	}
-	return struct{}{}, nil
+	return struct{}{}, a.finishSite(ctx, spec, before, uid)
 }
 
 // saidFull has an error of a site that was not changed say that the disk is full, if that is the reason and nobody has said it.
@@ -455,24 +448,6 @@ func saidFull(err error) error {
 		return rpc.Failed("the disk of the server is full, so the site was not changed", err)
 	}
 	return err
-}
-
-// notOpened is the error of applySite if only the rules for the network are missing: a site that is to be open may still be
-// closed, and everything else is done.
-type notOpened struct{ error }
-
-func (e notOpened) Unwrap() error { return e.error }
-
-// joinReported adds a second reason to an error for the panel.
-func joinReported(err, second error) error {
-	if second == nil {
-		return err
-	}
-	message := "the site could not be changed completely"
-	if isReported(err) {
-		message = plain(err)
-	}
-	return rpc.Failed(message+". Besides, "+plain(second), errors.Join(err, second))
 }
 
 // finishSite brings what a site has besides its own files to its new settings. before is what it had, or nil.
@@ -643,7 +618,7 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		return err
 	}
 	files = slices.Insert(files, len(files)-1, certificate)
-	c, err := a.newChange(ctx, spec.Domain.String(), files...)
+	c, err := a.newChange(spec.Domain.String(), files...)
 	if err != nil {
 		return err
 	}
@@ -984,9 +959,6 @@ func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.Site
 		state.Warnings = append(state.Warnings, network)
 	}
 	state.Applied = spec.Fingerprint()
-	if state.ByHand, err = a.byHandOf(*spec); err != nil {
-		return state, err
-	}
 	state.Empty = a.isEmpty(ctx, *spec)
 	if state.Drift, state.OfServer, err = a.drift(ctx, *spec); network != "" {
 		state.OfServer = append(state.OfServer, network) // whether a protection is off is nothing for whoever is in the site
@@ -1013,57 +985,6 @@ func (a *Agent) isEmpty(ctx context.Context, spec api.SiteSpec) bool {
 		slog.Debug("cannot tell whether a site has files", "site", spec.Domain.String(), "error", err)
 	}
 	return err == nil && empty
-}
-
-// byHandOf returns the files of a site that somebody has changed, and that applying it replaces.
-func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
-	programs, _, err := a.loadPrograms(spec.User.String())
-	if err != nil {
-		return nil, err
-	}
-	use, ok := a.usedCertificate(spec)
-	if !ok {
-		use = a.chooseCertificate(spec)
-	}
-	files, err := siteFiles(spec, 0, 0, use, programs, a.ownMailOf(spec)) // whose they are makes no difference
-	if err != nil {
-		return nil, err
-	}
-	if _, uid, err := a.createdSite(spec.Domain); err == nil { // drift says what is wrong with the user
-		files = append(files, sshLimits(uid))
-		closed, err := a.networkFilesOf(spec, uid)
-		if err != nil {
-			return nil, err
-		}
-		files = append(files, closed...)
-	}
-	jobs, err := a.loadCronJobs(spec.User.String())
-	if err != nil {
-		return nil, err
-	}
-	units, table, err := cronFiles(spec, 0, jobs)
-	if err != nil {
-		return nil, err
-	}
-	instances, _, err := a.loadRedis(spec.User.String())
-	if err != nil {
-		return nil, err
-	}
-	for _, f := range slices.Concat(files, redisFilesOf(spec, 0, instances), units, []file{table}, programFilesOf(spec, programs), statusFiles(spec)) {
-		there, err := a.exists(f.path)
-		if err != nil {
-			return nil, err
-		}
-		if !there || !fromTemplate(f.path) || slices.Contains(changed, f.path) {
-			continue
-		}
-		if same, err := a.untouched(f); err != nil {
-			return nil, err
-		} else if !same {
-			changed = append(changed, f.path)
-		}
-	}
-	return changed, nil
 }
 
 // Let systemd recreate a missing socket or one with the wrong permissions.
@@ -1160,7 +1081,7 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) (drift, ofServer [
 		return nil, nil, err
 	}
 	for _, f := range files {
-		if err := add(a.checkWritten(f)); err != nil {
+		if err := add(a.check(f)); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -1206,12 +1127,12 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) (drift, ofServer [
 	if err := a.sshDrift(ctx, user, uid, add, addServer); err != nil {
 		return nil, nil, err
 	}
-	closed, err := a.networkFilesOf(spec, uid)
+	network, err := a.networkFilesOf(spec, uid)
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, f := range closed {
-		if err := add(a.checkWritten(f)); err != nil {
+	for _, f := range network {
+		if err := add(a.check(f)); err != nil {
 			return nil, nil, err
 		}
 	}

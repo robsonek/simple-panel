@@ -1,57 +1,3 @@
-{{- define "network-reach"}}
-	chain {{if .Open}}open_{{end}}site {
-{{- if .Open}}
-		# Only what begins something is noted.
-		tcp flags & (fin | syn | rst | ack) != syn accept
-{{- else}}
-		# Not only the first packet is looked at, so a connection from before ends as well.
-		ct direction reply oif lo jump answer
-{{- end}}
-		fib daddr type { broadcast, multicast, anycast } goto {{template "network-rest" .}}
-{{- if not .Open}}
-		meta skuid . ip daddr . tcp dport @targets4 accept
-		meta skuid . ip6 daddr . tcp dport @targets6 accept
-{{- end}}
-		fib daddr type local goto {{if .Open}}open_{{end}}here
-		# There, Azure tells the server what to do. For everybody else it is an address of the internet like any other.
-		ip daddr { {{.Private4}}, {{.Platform}} } goto {{if .Open}}open_{{end}}away
-		ip6 daddr { {{.Private6}} } goto {{if .Open}}open_{{end}}away
-		# The same networks as NAT64 and 6to4 write them.
-		ip6 daddr { {{.Translated}} } goto {{template "network-rest" .}}
-		accept
-	}
-	# This server: the database, the websites, names, the exceptions, and listeners of the site itself at ports that
-	# the kernel has chosen.
-	chain {{if .Open}}open_{{end}}here {
-		ip daddr 127.0.0.1 tcp dport 3306 accept
-		tcp dport { 80, 443 } accept
-{{- if .Open}}
-		meta l4proto { tcp, udp } th dport {{.FirstPort}}-{{.LastPort}} goto note_helper
-{{- else}}
-		meta l4proto { tcp, udp } meta skuid . th dport @ports accept
-		# A first packet without data may pass, and what follows only if the answer came from the same user.
-		tcp dport {{.FirstPort}}-{{.LastPort}} tcp flags & (syn | ack | rst | fin) == syn goto ask
-		tcp dport {{.FirstPort}}-{{.LastPort}} meta skuid . ct mark @own accept
-{{- end}}
-		meta l4proto { tcp, udp } th dport 53 accept
-		goto {{template "network-rest" .}}
-	}
-	# Private networks: names, and the exceptions. Never the addresses at which clouds hand out secrets, also if a network
-	# with one of them is an exception.
-	chain {{if .Open}}open_{{end}}away {
-		ip daddr { {{.Secret4}} } goto {{if .Open}}note{{else}}refuse{{end}}
-		ip6 daddr { {{.Secret6}} } goto {{if .Open}}note{{else}}refuse{{end}}
-		meta l4proto { tcp, udp } th dport 53 accept
-{{- if not .Open}}
-		meta skuid . ip daddr @nets4 accept
-		meta skuid . ip6 daddr @nets6 accept
-		meta l4proto { tcp, udp } meta skuid . ip daddr . th dport @netports4 accept
-		meta l4proto { tcp, udp } meta skuid . ip6 daddr . th dport @netports6 accept
-{{- end}}
-		goto {{template "network-rest" .}}
-	}
-{{- end}}
-{{- define "network-rest"}}{{if .Open}}note{{else}}rest{{end}}{{end -}}
 # Managed by simple-panel; changes are overwritten.
 #
 # What the processes of sites reach on this server and in its private networks. They are told apart by their
@@ -69,48 +15,14 @@ table inet simple_panel {
 		flags dynamic,timeout
 		timeout 3650d
 	}
-	# Users of the sites that somebody has opened, which reach everything. What they reach is only noted.
-	set open {
-		type uid
-	}
-	# What they have reached, for the day on which somebody wants to close one. A set that is full only ends
-	# the rule that adds to it.
-	set seen4 {
-		type uid . ipv4_addr . inet_proto . inet_service
-		size 16384
-		flags dynamic,timeout
-		timeout 30d
-	}
-	set seen6 {
-		type uid . ipv6_addr . inet_proto . inet_service
-		size 16384
-		flags dynamic,timeout
-		timeout 30d
-	}
-	# The users about whom something was not noted because one of these sets had no room.
+	# The users about whom something was not noted because one of the sets below had no room.
 	set lost {
 		type uid
 		size 10000
 		flags dynamic,timeout
-		timeout 30d
+		timeout 7d
 	}
-	# How many of those a site can have at once, for this server and for networks: a scan must not fill it all.
-	set limitseen {
-		type uid . fib_addrtype
-		size 20000
-		flags dynamic,timeout
-		timeout 30d
-	}
-	# The same for ports of this server that the kernel gives to programs which ask for any. Most of them are helpers
-	# of the site itself, each time at another port, and must not take the place of what matters.
-	set limithelpers {
-		type uid
-		size 10000
-		flags dynamic,timeout
-		timeout 30d
-	}
-{{- if .Closed}}
-	# What closed sites were refused, in the same way.
+	# What sites were refused. A set that is full only ends the rule that adds to it.
 	set refused4 {
 		type uid . ipv4_addr . inet_proto . inet_service
 		size 16384
@@ -123,13 +35,14 @@ table inet simple_panel {
 		flags dynamic,timeout
 		timeout 7d
 	}
+	# How many of those a site can have at once, for this server and for networks: a scan must not fill it all.
 	set limitrefused {
 		type uid . fib_addrtype
 		size 20000
 		flags dynamic,timeout
 		timeout 7d
 	}
-	# Each closed site with its own number as a mark, see the chain here.
+	# Each site with its own number as a mark, see the chain here.
 	set own {
 		type uid . mark
 	}
@@ -160,17 +73,9 @@ table inet simple_panel {
 	set targets6 {
 		type uid . ipv6_addr . inet_service
 	}
-{{- end}}
 	chain output {
 		type filter hook output priority filter; policy accept;
 	}
-	chain open_site { }
-	chain open_here { }
-	chain open_away { }
-	chain note { }
-	chain note_helper { }
-	chain note_other { }
-{{- if .Closed}}
 	chain site { }
 	chain answer { }
 	chain here { }
@@ -178,11 +83,8 @@ table inet simple_panel {
 	chain away { }
 	chain rest { }
 	chain refuse { }
-{{- end}}
 }
 flush table inet simple_panel
-flush set inet simple_panel open
-{{- if .Closed}}
 flush set inet simple_panel own
 flush set inet simple_panel ports
 flush set inet simple_panel nets4
@@ -191,58 +93,51 @@ flush set inet simple_panel netports4
 flush set inet simple_panel netports6
 flush set inet simple_panel targets4
 flush set inet simple_panel targets6
-{{- end}}
 table inet simple_panel {
 	chain output {
-		meta skuid @open goto open_site
-{{- if .Closed}}
 		# Also a number of the range that belongs to nobody, such as that of a site that is only being created or deleted.
 		meta skuid {{.FirstUID}}-{{.LastUID}} goto site
-{{- end}}
 	}
 
-	# Every way through these ends with "accept", which leaves the rest to other tables. What is noted is what a closed
-	# site is refused, so these chains are the same as for one.
-{{- template "network-reach" .ForOpen}}
-	chain note {
-		meta l4proto != { tcp, udp } goto note_other
-		meta skuid . ip daddr . meta l4proto . th dport @seen4 accept
-		meta skuid . ip6 daddr . meta l4proto . th dport @seen6 accept
-		add @limitseen { meta skuid . fib daddr type limit rate over 1/hour burst 20 packets } accept
-		add @seen4 { meta skuid . ip daddr . meta l4proto . th dport }
-		add @seen6 { meta skuid . ip6 daddr . meta l4proto . th dport }
-		meta skuid . ip daddr . meta l4proto . th dport @seen4 accept
-		meta skuid . ip6 daddr . meta l4proto . th dport @seen6 accept
-		add @lost { meta skuid }
+	# Every way through these that is not refused ends with "accept", which leaves the rest to other tables.
+	chain site {
+		# Not only the first packet is looked at, so a connection from before ends as well.
+		ct direction reply oif lo jump answer
+		fib daddr type { broadcast, multicast, anycast } goto rest
+		meta skuid . ip daddr . tcp dport @targets4 accept
+		meta skuid . ip6 daddr . tcp dport @targets6 accept
+		fib daddr type local goto here
+		# There, Azure tells the server what to do. For everybody else it is an address of the internet like any other.
+		ip daddr { {{.Private4}}, {{.Platform}} } goto away
+		ip6 daddr { {{.Private6}} } goto away
+		# The same networks as NAT64 and 6to4 write them.
+		ip6 daddr { {{.Translated}} } goto rest
 		accept
 	}
-	chain note_helper {
-		meta skuid . ip daddr . meta l4proto . th dport @seen4 accept
-		meta skuid . ip6 daddr . meta l4proto . th dport @seen6 accept
-		add @limithelpers { meta skuid limit rate over 1/hour burst 5 packets } accept
-		add @seen4 { meta skuid . ip daddr . meta l4proto . th dport }
-		add @seen6 { meta skuid . ip6 daddr . meta l4proto . th dport }
-		meta skuid . ip daddr . meta l4proto . th dport @seen4 accept
-		meta skuid . ip6 daddr . meta l4proto . th dport @seen6 accept
-		add @lost { meta skuid }
-		accept
+	# This server: the database, the websites, names, the exceptions, and listeners of the site itself at ports that
+	# the kernel has chosen.
+	chain here {
+		ip daddr 127.0.0.1 tcp dport 3306 accept
+		tcp dport { 80, 443 } accept
+		meta l4proto { tcp, udp } meta skuid . th dport @ports accept
+		# A first packet without data may pass, and what follows only if the answer came from the same user.
+		tcp dport {{.FirstPort}}-{{.LastPort}} tcp flags & (syn | ack | rst | fin) == syn goto ask
+		tcp dport {{.FirstPort}}-{{.LastPort}} meta skuid . ct mark @own accept
+		meta l4proto { tcp, udp } th dport 53 accept
+		goto rest
 	}
-	# A ping has no port.
-	chain note_other {
-		meta skuid . ip daddr . meta l4proto . 0 @seen4 accept
-		meta skuid . ip6 daddr . meta l4proto . 0 @seen6 accept
-		add @limitseen { meta skuid . fib daddr type limit rate over 1/hour burst 20 packets } accept
-		add @seen4 { meta skuid . ip daddr . meta l4proto . 0 }
-		add @seen6 { meta skuid . ip6 daddr . meta l4proto . 0 }
-		meta skuid . ip daddr . meta l4proto . 0 @seen4 accept
-		meta skuid . ip6 daddr . meta l4proto . 0 @seen6 accept
-		add @lost { meta skuid }
-		accept
+	# Private networks: names, and the exceptions. Never the addresses at which clouds hand out secrets, also if a network
+	# with one of them is an exception.
+	chain away {
+		ip daddr { {{.Secret4}} } goto refuse
+		ip6 daddr { {{.Secret6}} } goto refuse
+		meta l4proto { tcp, udp } th dport 53 accept
+		meta skuid . ip daddr @nets4 accept
+		meta skuid . ip6 daddr @nets6 accept
+		meta l4proto { tcp, udp } meta skuid . ip daddr . th dport @netports4 accept
+		meta l4proto { tcp, udp } meta skuid . ip6 daddr . th dport @netports6 accept
+		goto rest
 	}
-{{- if .Closed}}
-
-	# A closed site.
-{{- template "network-reach" .ForClosed}}
 	# A listener of the site answers, and writes the number of the site into the mark of the connection. Without that mark
 	# it is no answer, whatever the kernel says: of a connection from before these rules it only knows who has sent
 	# something first since then. What a program has written before it has closed its end, the kernel sends without a user, and
@@ -275,13 +170,9 @@ table inet simple_panel {
 		meta l4proto tcp reject with tcp reset
 		reject with icmpx port-unreachable
 	}
-{{- end}}
 }
 add element inet simple_panel started { 1 }
-{{- range .Open}}
-add element inet simple_panel open { {{.}} } # {{index $.Names .}}
-{{- end}}
-{{- range .Closed}}
+{{- range .Sites}}
 add element inet simple_panel own { {{.UID}} . {{.UID}} } # {{index $.Names .UID}}
 {{- range .Ports}}
 add element inet simple_panel ports { {{.UID}} . {{.Port}} }

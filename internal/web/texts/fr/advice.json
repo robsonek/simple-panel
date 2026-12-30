@@ -1,7 +1,4 @@
 {
-  "network": "{problem} Le panneau réessaie toutes les quelques minutes. Tant que les règles ne sont pas chargées, tous les sites fonctionnent comme d’habitude, mais on ne peut fermer le réseau d’aucun d’eux : celui d’un nouveau site est donc ouvert. Si ce serveur ne connaît pas de telles règles, il n’y a rien à réparer, et vous pouvez masquer ceci. La commande en montre plus.",
-  "open_title": {"one": "{n} site a accès à tout sur ce serveur", "many": "{n} de sites ont accès à tout sur ce serveur", "other": "{n} sites ont accès à tout sur ce serveur"},
-  "open": {"one": "Il a aussi accès à tout dans les réseaux privés de ce serveur, et quiconque le pirate également. Fermez son réseau dans son onglet Réseau.", "many": "Ils ont aussi accès à tout dans les réseaux privés de ce serveur, et quiconque pirate l’un d’eux également. Fermez le réseau de chacun dans son onglet Réseau, l’un après l’autre.", "other": "Ils ont aussi accès à tout dans les réseaux privés de ce serveur, et quiconque pirate l’un d’eux également. Fermez le réseau de chacun dans son onglet Réseau, l’un après l’autre."},
   "and_more": {"one": "{names} et {n} autre", "many": "{names} et {n} autres", "other": "{names} et {n} autres"},
   "ssh_title": "SSH accepte les mots de passe",
   "ssh": "Quiconque peut joindre SSH peut essayer d’en deviner un. Connectez-vous avec votre clé et lancez-y la commande : SSH n’accepte alors plus que les clés.",

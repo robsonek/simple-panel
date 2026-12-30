@@ -321,7 +321,7 @@ func (a *Agent) reloadPrevious(ctx context.Context, user string, uid int) {
 // startReload has systemd listen for "simple-panel site reload". startFPM comes first, which has systemd read
 // the units.
 func (a *Agent) startReload(ctx context.Context, user string, changed bool) error {
-	// Somebody can have deleted it, which nobody repairs without being asked, see gently.
+	// A change that was taken back can leave the site as it was without this file.
 	if ok, err := a.exists(reloadSocketPath(user)); err != nil || !ok {
 		return err
 	}
