@@ -263,7 +263,7 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 		if list, err := call[api.DBList](t, api.OpDBList, api.SiteRef{Domain: a.Domain}); err != nil || len(list.Databases[0].Remote.Out) != 1 || list.Databases[0].Remote.Out[0].Addr().String() != address || list.Databases[0].Remote.Others {
 			t.Errorf("%s: %+v, %v", what, list, err)
 		}
-		if out := in(address); !strings.Contains(out, "locked") {
+		if out := in(address); !strings.Contains(out, "denied") { // one that was made by hand has no password either
 			t.Errorf("%s: %q", what, out)
 		}
 		for _, other := range others {
@@ -280,6 +280,13 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 		t.Error(err)
 	}
 	locked("nobody has confirmed that it is opened", clientIP(20), clientIP(21))
+	letIn(clientIP(21), clientIP(20))
+	sql(t, "REVOKE ALL PRIVILEGES ON `a\\_b`.* FROM `"+user+"`@`"+clientIP(20)+"`")
+	locked("without rights", clientIP(20), clientIP(21))
+	if err := set(unconfirmed, clientIP(21), clientIP(20)); err != nil {
+		t.Error(err)
+	}
+	locked("nobody has confirmed that he gets them again", clientIP(20), clientIP(21))
 	letIn("198.18.0.16/28")
 	sql(t, "CREATE USER `"+user+"`@`"+clientIP(20)+"` ACCOUNT LOCK")
 	locked("a part of a network", clientIP(20), clientIP(17), clientIP(29))
@@ -292,10 +299,16 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 		t.Errorf("confirmed: %q", out)
 	}
 
-	// Only reading, but not as long as a view needs the other rights. MariaDB looks these up by the address and not by the
-	// account, so none from before may count.
+	// Only reading, but not as long as a view of one of them needs the other rights. MariaDB looks these up by the address and
+	// not by the account, so none from before may count.
 	onlyRead := func(r *api.DBRemote) { r.ReadOnly = true }
-	stops(set(onlyRead, clientIP(20)), `needs the other rights: the view "w"`)
+	stops(set(onlyRead, "198.18.0.8/29"), `needs the other rights: the view "w"`)
+	if err := set(onlyRead, clientIP(20)); err != nil {
+		t.Errorf("a view of somebody who is gone: %v", err)
+	}
+	if out := client(t, a, "socket", "a_b", secrets["a_b"], "SELECT COUNT(*) FROM a_b.w;"); strings.TrimSpace(out) != "2" {
+		t.Errorf("the view of somebody who is gone, while others only read: %q", out)
+	}
 	client(t, a, "socket", "a_b", secrets["a_b"], "USE a_b; CREATE OR REPLACE VIEW w AS SELECT n FROM t;")
 	insert := func() string {
 		return fromAddress(t, clientIP(20), user, password, "INSERT INTO a_b.t VALUES (3)")

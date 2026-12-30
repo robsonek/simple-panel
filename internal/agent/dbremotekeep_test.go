@@ -294,11 +294,39 @@ func (m *outsideMaria) fits(name string, r remoteModel, known []string) string {
 	return ""
 }
 
-// belongs reports whether something belongs to an account that is also for somebody whom r lets in.
-func (m *outsideMaria) belongs(r remoteModel) bool {
+// belongs reports whether something belongs to an account that is also for somebody whom r lets in. replaced leaves out those that
+// r needs itself.
+func (m *outsideMaria) belongs(r remoteModel, replaced bool) bool {
+	own := (&remoteAccess{From: r.from}).hosts()
 	return slices.ContainsFunc(m.objects, func(o remoteObject) bool {
-		return slices.ContainsFunc(triedAddresses, func(address string) bool { return r.lets(address) && hostMatches(o.Host, address) })
+		return (!replaced || !slices.Contains(own, o.Host)) && slices.ContainsFunc(triedAddresses, func(address string) bool { return r.lets(address) && hostMatches(o.Host, address) })
 	})
+}
+
+// rule says which accounts break the rule: no two that the panel has made are for the same address, and all for somebody who is let
+// in have the same rights. byHand has the hosts of those that somebody has made on the server.
+func (m *outsideMaria) rule(name string, r remoteModel, byHand map[string]bool) string {
+	for _, address := range triedAddresses {
+		own, rights := "", ""
+		for host, account := range m.accounts[remoteUser(name)] {
+			if !hostMatches(host, address) {
+				continue
+			}
+			if !byHand[host] {
+				if own != "" {
+					return fmt.Sprintf("%s has two accounts: %s and %s", address, own, host)
+				}
+				own = host
+			}
+			if has := cmp.Or(account.rights[name], "none"); r.lets(address) {
+				if rights != "" && has != rights {
+					return fmt.Sprintf("the accounts for %s have the rights %s and %s", address, rights, has)
+				}
+				rights = has
+			}
+		}
+	}
+	return ""
 }
 
 // wouldComeIn reports whether somebody who is locked out would come in if the accounts for next were there in place of those for was:
@@ -389,6 +417,7 @@ func TestRandomRemoteAccess(t *testing.T) {
 		present, unsure := true, false
 		now := remoteModel{out: map[string]bool{}}
 		known := []string{"never", anyPassword}
+		byHand := map[string]bool{}
 		must := func(err error) {
 			if err != nil {
 				t.Fatalf("seed %d: %v", seed, err)
@@ -449,14 +478,28 @@ func TestRandomRemoteAccess(t *testing.T) {
 					shut()
 				}
 			case random.IntN(8) == 0:
+				byHand["%"] = true
 				m.accounts[user]["%"] = &outsideAccount{hash: nativeHash("x"), rights: map[string]string{name: "rw"}}
 				if !s.repairRemote(t.Context()) || m.signIn("192.0.2.1", user, "x", true) != nil || m.signIn("192.0.3.1", user, "x", true) != nil {
 					t.Fatalf("seed %d, step %d: an account that somebody has added lets him in", seed, step)
+				}
+			case random.IntN(8) == 0: // the same without a lock
+				host := open[random.IntN(len(open))]
+				if account := m.accounts[user][host]; !account.locked {
+					account.rights, by = map[string]string{}, " after "+host+" has lost its rights"
+					if !now.readOnly && random.IntN(2) == 0 {
+						account.rights[name] = "r"
+					}
+					if !s.repairRemote(t.Context()) {
+						t.Fatalf("seed %d, step %d: not repaired%s", seed, step, by)
+					}
+					shut()
 				}
 			case random.IntN(6) == 0 && len(now.from) > 0: // to keep out a part of those who come in
 				host := remoteHosts(narrower(random, now.from)[0])[0]
 				if by = " after a lock of the part " + host; m.accounts[user][host] == nil {
 					m.accounts[user][host] = &outsideAccount{locked: true, rights: map[string]string{name: []string{"r", "rw"}[random.IntN(2)]}}
+					byHand[host] = true
 					if !s.repairRemote(t.Context()) { // until then its rights can count, see signIn
 						t.Fatalf("seed %d, step %d: not repaired%s", seed, step, by)
 					}
@@ -544,12 +587,12 @@ func TestRandomRemoteAccess(t *testing.T) {
 			case reported != nil && strings.Contains(reported.Message, "nobody has confirmed") && (confirmed || !wanted.opens(was)):
 				t.Fatalf("%s: a needless question", at)
 			case reported != nil && strings.Contains(reported.Message, "cannot be made to only read"):
-				if !wanted.readOnly || len(m.objects) == 0 || m.fits(name, was, known) != "" {
+				if !wanted.readOnly || !m.belongs(wanted, false) || m.fits(name, was, known) != "" {
 					t.Fatalf("%s: %q", at, m.objects)
 				}
 				what += ", refused"
-			case reported != nil && strings.Contains(reported.Message, "and would stop working"):
-				if !m.belongs(wanted) || m.fits(name, was, known) != "" {
+			case reported != nil && strings.Contains(reported.Message, " would stop working: "):
+				if !m.belongs(wanted, true) || m.fits(name, was, known) != "" {
 					t.Fatalf("%s: %q", at, m.objects)
 				}
 				what += ", belongs to somebody"
@@ -560,6 +603,12 @@ func TestRandomRemoteAccess(t *testing.T) {
 				if out := slices.ContainsFunc(triedAddresses, func(address string) bool { return now.lets(address) && now.out[address] }); what == "on" && out != strings.Contains(said, "Somebody has locked these on the server") {
 					t.Fatalf("%s: somebody stays out: %t, but it says %q", at, out, said)
 				}
+			case !present && reported != nil && reported.Code == rpc.CodeConflict:
+				what += ", nothing there"
+			case reported != nil && strings.Contains(reported.Message, "there is no password yet") && was.password == "":
+				what += ", no password"
+			case reported != nil && reported.Code == rpc.CodeConflict && !strings.Contains(reported.Message, "nobody has confirmed"):
+				t.Fatalf("%s: refused for no reason that the walk knows", at)
 			default:
 				// Before anybody goes on with it, nobody is in who was in neither.
 				for _, address := range triedAddresses {
@@ -600,7 +649,10 @@ func TestRandomRemoteAccess(t *testing.T) {
 					must(err)
 				}
 			}
-			if wrong := cmp.Or(m.listed(s, name), m.connections(name)); wrong != "" {
+			maps.DeleteFunc(byHand, func(host string, _ bool) bool { // what is wanted or made again is the panel's
+				return m.accounts[user][host] == nil || slices.Contains((&remoteAccess{From: now.from}).hosts(), host)
+			})
+			if wrong := cmp.Or(m.listed(s, name), m.connections(name), m.rule(name, now, byHand)); wrong != "" {
 				t.Fatalf("%s: %s", at, wrong)
 			}
 			for _, o := range m.objects {
