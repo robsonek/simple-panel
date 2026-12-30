@@ -663,14 +663,18 @@ func (s *server) removeException(_ context.Context, site store.Site, _ *networkT
 	if i < 0 {
 		return change, texts.Of("sites_network.gone")
 	}
-	after := before
+	after, covered := before, -1
 	if at := i - len(before.Ports); at < 0 {
 		after.Ports = slices.Delete(slices.Clone(before.Ports), i, i+1)
 	} else {
 		after.Networks = slices.Delete(slices.Clone(before.Networks), at, at+1)
+		covered = slices.IndexFunc(after.Networks, func(other api.NetworkAccess) bool { return other.Covers(before.Networks[at]) })
 	}
 	exception := exceptionNames(before)[i]
 	lines := []texts.Text{texts.Of("sites_network.ask_remove", "site", name, "exception", exception), texts.Point(texts.Of("sites_network.ends_there"))}
+	if covered >= 0 {
+		lines = []texts.Text{texts.Of("sites_network.ask_remove_covered", "site", name, "exception", exception, "other", accessName(after.Networks[covered]))}
+	}
 	if left := exceptionNames(after); len(left) > 0 {
 		lines = append(lines, texts.Point(texts.Of("sites_network.ask_remove_left", "exceptions", left)))
 	} else {

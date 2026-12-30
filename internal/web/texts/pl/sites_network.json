@@ -95,6 +95,7 @@
   "ask_network_secrets": "**Pozostanie też zamknięte:** {addresses}, bo chmury wydają tam tajne dane serwera.",
 
   "ask_remove": "Od tego momentu witryna {site} nie będzie już mogła się tutaj łączyć: {exception}. Z tego zostaje tylko to, co nie wymaga wyjątku.",
+  "ask_remove_covered": "Witryna {site} nadal może się tutaj łączyć i nic się tam nie kończy: {exception}. Zawiera się to w wyjątku, który pozostaje dozwolony: {other}.",
   "ask_remove_left": "**Nadal dozwolone pojedynczo:** {exceptions}.",
   "ask_remove_none_left": "**Nadal dozwolone pojedynczo:** nic więcej.",
 

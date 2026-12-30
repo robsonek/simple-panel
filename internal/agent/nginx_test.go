@@ -291,6 +291,43 @@ func TestARenewalWritesTheNameServersOfTheSystem(t *testing.T) {
 	}
 }
 
+// While /etc/resolv.conf is empty or gone, a renewal takes no name server away from nginx that works.
+func TestNginxKeepsItsNameServersWhileThereAreNoOthers(t *testing.T) {
+	const has = "    resolver 192.0.2.1 [2001:db8::53];\n"
+	for name, tt := range map[string]struct{ line, want string }{
+		"as it was":       {has, has},
+		"with a name":     {"    resolver ns.example.com 192.0.2.1 10.0.0.300 169.254.169.254 [2001:db8::53] valid=30s;\n", has},
+		"none at all":     {"", "    resolver 127.0.0.53;\n"},
+		"nothing of that": {"    resolver ns.example.com;\n", "    resolver 127.0.0.53;\n"},
+	} {
+		for _, gone := range []bool{false, true} {
+			s := newServer(t)
+			s.running[nginxService] = true
+			s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
+			s.write(nginxConf, strings.Replace(s.read(nginxConf), "    resolver 127.0.0.53;\n", tt.line, 1))
+			s.write("/etc/resolv.conf", "")
+			if gone {
+				if err := os.Remove(s.at("/etc/resolv.conf")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := s.renewNginx(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if conf := s.read(nginxConf); !strings.Contains(conf, tt.want) {
+				t.Errorf("%s, gone %t: want %q:\n%s", name, gone, tt.want, conf)
+			}
+			if others, err := s.asksOthers(); err != nil || others {
+				t.Errorf("%s, gone %t: still to be done: %t, %v", name, gone, others, err)
+			}
+			s.write("/etc/resolv.conf", "nameserver 192.0.2.7\n")
+			if _, err := s.renewNginx(t.Context()); err != nil || !strings.Contains(s.read(nginxConf), "    resolver 192.0.2.7;\n") {
+				t.Errorf("%s, gone %t: not the new one: %v", name, gone, err)
+			}
+		}
+	}
+}
+
 // The owner enters other name servers, for example those that know an internal name. A target is checked with these, so nginx
 // has to ask them before the site counts, and for the sites that are there soon afterwards.
 func TestNginxAsksTheNameServersThatATargetIsCheckedWith(t *testing.T) {
