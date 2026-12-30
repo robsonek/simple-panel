@@ -38,9 +38,10 @@ func newBackupPanel(t *testing.T) *backupPanel {
 	hour := func(n int) time.Time { return p.time.Add(time.Duration(n) * time.Hour) }
 	p.list = api.BackupList{
 		Ready: true, Hours: 24, Next: hour(16),
+		Keep: api.BackupKeep{Days: 14},
 		Places: []api.BackupPlace{
-			{Name: api.BackupLocal, Address: "/var/backups/simple-panel", Keep: api.BackupKeep{Days: 14}, LastRun: hour(-8), LastSuccess: hour(-8), Checked: hour(-50)},
-			{Name: api.BackupRemote, Keep: api.BackupKeep{Days: 14}, Address: "sftp://backup@storage.example:22/panel/server1", LastRun: hour(-8), LastSuccess: hour(-8), Checked: hour(-50)},
+			{Name: api.BackupLocal, Address: "/var/backups/simple-panel", LastRun: hour(-8), LastSuccess: hour(-8), Checked: hour(-50)},
+			{Name: api.BackupRemote, Address: "sftp://backup@storage.example:22/panel/server1", LastRun: hour(-8), LastSuccess: hour(-8), Checked: hour(-50)},
 		},
 	}
 	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
@@ -149,7 +150,7 @@ func TestBackupsPage(t *testing.T) {
 		{"check", func(l *api.BackupList) { l.Places[0].CheckError = "pack 1234 is damaged" }, []string{"On this server: backups may be damaged. The last check has found a problem: pack 1234 is damaged.", "On this server Failed"}},
 		{"days not set", func(l *api.BackupList) {
 			l.Places[1].AsksRetention, l.Places[1].ExpiryError = true, "nothing is deleted until you say so"
-		}, []string{"Remote: Not said yet Nothing is deleted there until you say for how many days.", "backup retention --days N", "nothing is deleted until you say so"}},
+		}, []string{"Remote: Not said yet Nothing is deleted there until you say for how many days.", "backup retention --days 14", "nothing is deleted until you say so"}},
 		{"nothing expires", func(l *api.BackupList) { l.Places[1].ExpiryError = "the clock of this server is not synchronized" }, []string{"No old backup is deleted there", "the clock of this server is not synchronized", "Remote In order", "On this server In order"}},
 		{"failing site", func(l *api.BackupList) {
 			l.Places[0].Error, l.Places[0].Own = "a.example: x", &api.PlaceItself{LastSuccess: p.time.Add(-time.Hour)}
@@ -589,25 +590,16 @@ func TestHowLongBackupsAreKept(t *testing.T) {
 	databases, tab := sitePath(site)+"/databases", sitePath(site)+"/backups"
 	until := func(days int) string { return "kept until " + last.AddDate(0, 0, days).Format("2 Jan 2006") }
 
-	p.change(func() { p.list.Places[1].Keep = api.BackupKeep{Days: 14, Weeks: 8, Months: 1} })
-	wantText(t, "weeks", p.get("/backups"), "How long they are kept On this server: 14 days Remote: 14 days, then one of each week or month: 8 weeks and 1 month", until(14), "backup retention --days 14")
-	const beyond = "or longer stays the newest one of each of the last 8 weeks that have one and of the latest month that has one (remote)"
-	wantText(t, "weeks", p.get(tab), "How long they are kept On this server: 14 days Remote: 14 days, then one of each week or month: 8 weeks and 1 month")
-	wantText(t, "weeks", p.databaseQuestion(databases), "as long as that is kept (14 days; f"+beyond+")")
-	wantText(t, "weeks", p.deletion(site), "The backup is kept for 14 days. When that time is over, it is deleted together with all earlier backups of a.example, also those of weeks and months and of a server that was lost.")
+	p.change(func() { p.list.Keep = api.BackupKeep{Days: 7, Weeks: 8, Months: 1} })
+	const kept = "How long they are kept 7 days, then one of each week or month: 8 weeks and 1 month"
+	wantText(t, "weeks", p.get("/backups"), kept, until(7), "sudo simple-panel backup retention --days 7 --weeks 8 --months 1")
+	wantText(t, "weeks", p.get(tab), kept)
+	wantText(t, "weeks", p.databaseQuestion(databases), "as long as that is kept (7 days; for longer stays the newest one of each of the last 8 weeks that have one and of the latest month that has one)")
+	wantText(t, "weeks", p.deletion(site), "The backup is kept for 7 days. When that time is over, it is deleted together with all earlier backups of a.example, also those of weeks and months and of a server that was lost.")
 
-	p.change(func() { p.list.Places[0].Keep.Days = 7 })
-	wantText(t, "days", p.get("/backups"), "On this server: 7 days Remote: 14 days", until(14), "backup retention --days N")
-	wantText(t, "days", p.deletion(site), "The backup is kept for at least 7 days.")
-	// What the remote place would delete does not matter while it deletes nothing.
 	p.change(func() { p.list.Places[1].KeepsAll = true })
-	wantText(t, "append-only", p.get(tab), "On this server: 7 days Remote: as long as the storage keeps them. This server deletes nothing there.")
-	p.change(func() { p.list.Places[0].Keep.Days, p.list.Places[1].Keep.Days = 14, 7 })
-	wantText(t, "append-only", p.get(tab), "On this server: 14 days Remote: as long as")
-	p.change(func() {
-		p.list.Deleted[0].Places, p.list.Places[1].KeepsAll = []string{api.BackupRemote}, false
-	})
-	wantText(t, "only in one place", p.get("/backups"), until(7))
+	wantText(t, "append-only", p.get(tab), kept+" Remote: as long as the storage keeps them. This server deletes nothing there.")
+	wantText(t, "append-only", p.deletion(site), "The backup is kept for at least 7 days.")
 }
 
 // databaseQuestion asks for the deletion of the first database on the tab.
@@ -633,7 +625,7 @@ func TestDeletionTextsAreTrue(t *testing.T) {
 	p.change(func() { p.list.Places[1].KeepsAll = true })
 	wantText(t, "append-only", p.deletion(site), "at least 14 days", "In the remote place, this server deletes nothing")
 	wantText(t, "append-only", p.databaseQuestion(databases), "at least 14 days")
-	wantText(t, "append-only", p.get(sitePath(site)+"/backups"), "On this server: 14 days Remote: as long as")
+	wantText(t, "append-only", p.get(sitePath(site)+"/backups"), "14 days Remote: as long as")
 	p.change(func() { p.list.Snapshots = nil })
 	wantText(t, "a database without a backup", p.databaseQuestion(databases), "There is no backup of this site, so this cannot be undone")
 	p.change(func() { p.list = api.BackupList{} })
@@ -967,13 +959,5 @@ func TestTheNewestBackupsThatStay(t *testing.T) {
 				t.Errorf("%d weeks and %d months: %q, want %q", weeks, months, words, keep.Beyond())
 			}
 		}
-	}
-	list := api.BackupList{Places: []api.BackupPlace{{Name: api.BackupLocal, Keep: api.BackupKeep{Days: 14, Weeks: 1}}, {Name: api.BackupRemote, Keep: api.BackupKeep{Days: 14, Months: 2}}}}
-	if got, want := inQuestion(keptBeyond(list)), "the newest one of the latest week that has one (on this server), and the newest one of each of the last 2 months that have one (remote)"; got != want {
-		t.Errorf("%q, want %q", got, want)
-	}
-	list.Places[0].KeepsAll, list.Places[1].AsksRetention = true, true
-	if got := keptBeyond(list); got != nil {
-		t.Errorf("nothing expires, and it says %q", inQuestion(got))
 	}
 }

@@ -77,7 +77,6 @@
   "no_last_backup": "En este servidor aún no hay copias de seguridad, y el panel no elimina un sitio sin una última copia. Para configurarlas, ejecuta en el servidor: `sudo simple-panel setup`",
   "last_backup": "Primero se hace una última copia. Si falla, no se elimina nada. Lo que el sitio escriba desde que empiece esa copia hasta que el sitio se detenga puede no estar en ella.",
   "last_kept_not_known": "Ahora mismo no se sabe cuánto tiempo se conserva esa copia.",
-  "last_kept_unsaid": "No se sabe durante cuánto tiempo se conserva la copia.",
   "last_kept": {"one": "La copia se conserva {n} día.", "many": "La copia se conserva {n} de días.", "other": "La copia se conserva {n} días."},
   "last_kept_at_least": {"one": "La copia se conserva al menos {n} día.", "many": "La copia se conserva al menos {n} de días.", "other": "La copia se conserva al menos {n} días."},
   "earlier_go": "Cuando pase ese tiempo, se eliminará junto con todas las copias anteriores de {site}, también las de un servidor que se perdió.",

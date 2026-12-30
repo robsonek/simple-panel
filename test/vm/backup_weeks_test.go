@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// A server that has kept its backups for long keeps some for weeks and months from now on, with the commands of the
-// documentation. What restic itself finds by the same numbers is the same.
+// A server that has kept all backups of many days keeps fewer days from now on, and one of each week and month, with the commands
+// of the documentation. What restic itself finds by the same numbers is the same.
 func TestPackageBackupsOfWeeksAndMonths(t *testing.T) {
 	b := setUpWith(t, newDeb, newVersion)
 	waitForClock(t)
@@ -74,14 +74,14 @@ func TestPackageBackupsOfWeeksAndMonths(t *testing.T) {
 	}
 	out := mustDocumented(t, "sudo simple-panel backup retention")
 	t.Logf("%s", out)
-	if !strings.Contains(out, "On this server, backups are kept for 200 days") || !strings.Contains(out, "Each week to keep one of needs at most about") {
+	if !strings.Contains(out, "Backups are kept for 200 days, and the newest one of each of the last 8 weeks and 12 months that have one.") || !strings.Contains(out, "Backups on this server: ") {
 		t.Errorf("how it is:\n%s", out)
 	}
 	if gone, added := since(before); gone != 0 || added != 0 {
 		t.Errorf("a look has deleted %d backups and made %d", gone, added)
 	}
 
-	out = mustDocumented(t, "sudo simple-panel backup retention --days 14 --weeks 8 --months 12")
+	out = mustDocumented(t, "sudo simple-panel backup retention --days 30 --weeks 8 --months 12", "--days 30", "--days 14 --yes")
 	t.Logf("%s", out)
 	left := backups()
 	weeks, months := map[[2]int]bool{}, map[string]bool{}
@@ -127,8 +127,8 @@ func TestPackageBackupsOfWeeksAndMonths(t *testing.T) {
 	if gone, _ := since(left); gone == 0 || len(left)-gone < 7 {
 		t.Errorf("without weeks and months %d of %d have gone", gone, len(left))
 	}
-	if got := string(readOptional("/etc/simple-panel/backup/retention")); got != "14\n" {
-		t.Errorf("with days alone the file has %q", got)
+	if got := string(readOptional("/etc/simple-panel/backup/retention")); got != "14 days 0 weeks 0 months\n" {
+		t.Errorf("the file has %q", got)
 	}
 	restic("check")
 }

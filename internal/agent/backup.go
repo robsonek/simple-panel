@@ -88,9 +88,8 @@ const (
 	// panelHost is no domain, so no site can have it.
 	panelHost = "simple-panel"
 
-	defaultRetention = 14
-	minRetention     = 3
-	defaultHours     = 24
+	minRetention = 3
+	defaultHours = 24
 
 	// siteLockWait is how long an operation that somebody waits for lets another one
 	// on the same site finish.
@@ -330,7 +329,7 @@ type LocalBackups struct {
 	Key string // the recovery key
 	// Lost: this server had one before, but nothing was there any more, so it is a new one.
 	Lost bool
-	// Elsewhere is as in RemoteResult.
+	// Elsewhere is as in RemoteResult, or why nobody knows how many are to be kept.
 	Elsewhere string
 	// Kept says for how long backups are kept.
 	Kept string
@@ -369,6 +368,16 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 		return local, err
 	}
 	local.Key = repo.password
+	// The list for the panel is there since the first setup has made the repository.
+	if before, err := a.exists(snapshotsPath(api.BackupLocal)); err != nil {
+		return local, err
+	} else if said, err := a.exists(retentionPath); err != nil {
+		return local, err
+	} else if !before && !said {
+		if err := a.saveRetention(usualRetention); err != nil {
+			return local, err
+		}
+	}
 	// Somebody may have typed it. restic by hand gets this file and takes it as it is.
 	if data, err := os.ReadFile(a.at(localKeyPath)); err != nil {
 		return local, err
@@ -404,10 +413,10 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 		if err != nil {
 			return local, err
 		}
-		if err := a.bindAnswer(repo, before, found.good); err != nil {
+		if err := a.noteEarlier(repo, before, found.good); err != nil {
 			return local, err
 		}
-		if err := errors.Join(a.replacePlace(repo, found.good), a.freeAnswer(repo, found.good)); err != nil {
+		if err := a.replacePlace(repo, found.good); err != nil {
 			return local, err
 		}
 	case state == repositoryMissing:
@@ -427,7 +436,7 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 		if _, err := a.probe(ctx, repo); err != nil {
 			return local, err
 		}
-		if err := errors.Join(a.replacePlace(repo, []snapshot{}), a.freeAnswer(repo, nil)); err != nil {
+		if err := a.replacePlace(repo, []snapshot{}); err != nil {
 			return local, err
 		}
 	case state == repositoryOtherKey:
@@ -439,7 +448,7 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 	case err != nil:
 		return local, err
 	}
-	// The state can be new, because it was damaged. An answer that is about one repository needs its ID.
+	// The state can be new, because it was damaged.
 	if known, err := a.localRepository(); err != nil {
 		return local, err
 	} else if known.id == "" {
@@ -447,17 +456,21 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 			return local, err
 		}
 	}
-	keeps, err := a.retentions()
+	records, err := a.loadBackupState()
 	if err != nil {
 		return local, err
 	}
-	local.Kept = "for " + keeps.of(repo.place).String()
-	// Those of the panel tell more, but nobody waits for restic here.
-	if local.Elsewhere, err = a.elsewhereNote(repo, nil); err != nil {
-		return local, err
+	local.Kept = "until you say how many are to be kept"
+	keep, err := a.retention()
+	if err != nil { // nothing is deleted, so the setup goes on and says it
+		local.Elsewhere = err.Error()
+		return local, nil
 	}
-	if _, said := keeps[repo.place]; local.Elsewhere != "" && !said {
-		local.Kept = "until you say for how long"
+	// The backups themselves tell more, but nobody waits for restic here.
+	if records.waits(repo.place, repo.id) {
+		local.Elsewhere = "About " + repo.title() + ": " + noRetention
+	} else {
+		local.Kept = "for " + keep.String()
 	}
 	return local, nil
 }
@@ -746,9 +759,8 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		return list, err
 	}
 	list.Ready = true
-	all, err := a.answers()
-	if err != nil {
-		return list, rpc.Failed("It is not known for how long backups are kept, so none is deleted: "+err.Error(), err)
+	if list.Keep, err = a.retention(); err != nil {
+		return list, rpc.Failed("It is not known for how long backups are kept: "+err.Error(), err)
 	}
 	if list.Hours, err = a.scheduledHours(); err != nil {
 		return list, err
@@ -790,11 +802,8 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 			of.cutOff()
 		}
 		described := describePlace(name, of, uids, req.Site)
-		described.Address, described.Keep = addresses[name], all.keptIn(&repository{place: name, id: repositoryOf(name, of, remote)})
-		described.AsksRetention, described.ExpiryError = false, expiryProblem(state, all, name, of, remote)
-		if waitsForRetention(described.ExpiryError) {
-			described.AsksRetention = true
-		}
+		described.Address, described.ExpiryError = addresses[name], expiryProblem(state, name, of, remote)
+		described.AsksRetention = described.ExpiryError == noRetention
 		described.NotKnown = err != nil // the rest is of use without it, above all for a restore
 		list.Places = append(list.Places, described)
 		if name == api.BackupRemote {
@@ -913,16 +922,10 @@ func repositoryOf(name string, of *placeState, remote *RemoteConfig) string {
 	return of.Repository
 }
 
-// expiryProblem returns why nothing expires in a place. That it waits for a number is not what the last run has
-// said: there may have been none yet since the place was connected, and the number ends it at once.
-func expiryProblem(state *backupState, all answers, name string, of *placeState, remote *RemoteConfig) string {
-	id, waits := repositoryOf(name, of, remote), waitsForRetention(of.ExpiryError)
-	elsewhere := waits || state.notes(&repository{place: name, id: of.Repository}).Elsewhere
-	switch {
-	case !(name == api.BackupRemote && remote.AppendOnly) && all.asks(name, id, elsewhere):
+// expiryProblem returns why nothing expires in a place.
+func expiryProblem(state *backupState, name string, of *placeState, remote *RemoteConfig) string {
+	if !(name == api.BackupRemote && remote.AppendOnly) && state.waits(name, repositoryOf(name, of, remote)) {
 		return noRetention
-	case waits:
-		return ""
 	}
 	return of.ExpiryError
 }
