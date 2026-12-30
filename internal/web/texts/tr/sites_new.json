@@ -12,7 +12,7 @@
   "gets": "Siteyle birlikte gelenler",
   "what_it_gets": "Site, tarayıcıların uyarı verdiği kendinden imzalı bir sertifika alır; DNS kayıtları bu sunucuyu gösterir göstermez de kendiliğinden bir Let's Encrypt sertifikası alır.",
   "closed": "Ağı kapalıdır: İnternete, kendi veritabanlarına ve bu sunucudaki web sitelerine erişir; burada başka neye ihtiyacı varsa ona Ağ sekmesinden izin verirsiniz. [Bununla ilgili ayrıntılar](more)",
-  "closed_proxy": "Ters proxy’nin arkasındaki uygulama sitenin parçası değildir, bu yüzden bu onu kısıtlamaz.",
+  "closed_proxy": "Ters proxy’nin arkasındaki uygulama sitenin parçası değildir, bu yüzden kapalı ağ onu kısıtlamaz.",
   "cannot_close": "{why} Bu yüzden yeni bir sitenin ağı açık olur: Site bu sunucudaki ve sunucunun özel ağlarındaki her şeye erişir; siteye sızan biri de aynı şekilde erişir. Bunun için kod gerekir. Ağın baştan kapalı olması için önce bunun onarılmasını sağlayın. Panel birkaç dakikada bir kendiliğinden yeniden dener; onarımdan sonra biraz bekleyin ve bu sayfayı yeniden yükleyin.",
   "create": "Site oluştur",
   "cancel": "İptal",
@@ -38,5 +38,5 @@
   "ask_network_not_known": "Şu anda ağda nerelere eriştiği bilinmiyor. Ağı o zaman kapalı olur: Veritabanları ve web siteleri dışında bu sunucuda veya özel bir ağda neye ihtiyacı varsa ona Ağ sekmesinden izin verirsiniz.",
   "ask_closed": "Sitenin ağı kapalı.",
   "network_closed": "ağı {network}.",
-  "network_open": "ağı {network}: Site ve siteye sızan biri, bu sunucudaki ve sunucunun özel ağlarındaki her şeye erişir; parolalarını atlayarak diğer sitelerin arkasındaki uygulamalara da. Ağı sonradan Ağ sekmesinden kapatabilirsiniz."
+  "network_open": "ağı {network}; site ve siteye sızan biri, bu sunucudaki ve sunucunun özel ağlarındaki her şeye erişir, parolalarını atlayarak diğer sitelerin arkasındaki uygulamalara da. Ağı sonradan Ağ sekmesinden kapatabilirsiniz."
 }

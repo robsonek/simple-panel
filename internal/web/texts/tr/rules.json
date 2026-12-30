@@ -94,7 +94,7 @@
   "open_has_no_exceptions": "Ağı açık olan bir site her şeye erişir, bu yüzden istisnası olmaz.",
   "open_has_application": "Ağı açık olan bir site her şeye, dolayısıyla uygulamasına da erişir.",
   "many_exceptions": {"one": "Bir sitenin ağında en fazla {n} istisna olabilir.", "other": "Bir sitenin ağında en fazla {n} istisna olabilir."},
-  "port_twice": "Bu sunucunun {port} portu iki kez girilmiş.",
+  "port_twice": "Bu sunucunun {port} numaralı portu iki kez girilmiş.",
   "itself": "{network} bu sunucunun kendisidir: Bunun yerine bu sunucunun bir portuna izin verin.",
   "metadata": "{network} için izin verilemez: Bulut hizmetleri sunucunun gizli bilgilerini böyle adreslerden dağıtır.",
   "azure": "{address} için izin verilemez: Azure bu sunucuya ne yapacağını oradan bildirir. Bir site bu adreste yalnızca ad sunucusuna erişir.",

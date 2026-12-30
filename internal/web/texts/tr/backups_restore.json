@@ -21,7 +21,7 @@
   "job_runs": "Bu sitenin bir işlemi henüz bitmedi.",
   "restore_runs": "Bu site şu anda geri yükleniyor. Bitince bu sayfada görünür.",
   "restore_not_ended": "Bu sitenin geri yüklenmesi henüz bitmedi.",
-  "newer_given_up": "Daha yeni bir yedek var, ancak ya bir geri yüklemenin yerine başkasını koyduğu bir durumu içeriyor ya da tarihi gelecekte.",
+  "newer_given_up": "Daha yeni bir yedek var, ancak ya bir geri yüklemenin üzerine yazdığı bir durumu içeriyor ya da tarihi gelecekte.",
   "choose_earlier": "En yeni yedek, site silinirken alındı. Site o sırada boş veya bozuksa daha eski bir yedek seçin.",
   "backup": "Yedek",
   "takes_time": "Yedek uzak konumdaysa sonraki sayfanın açılması bir buçuk dakika sürebilir.",
@@ -35,7 +35,7 @@
 
   "ask": "{site} sitesi şu yedekten geri getirilecek: {backup}.",
   "ask_comes_back": "**Geri gelecekler:** o zamanki halleriyle dosyaları, parolalarıyla birlikte veritabanları, ayarları ve sertifikaları.",
-  "ask_redis": "**Boş gelecek:** o zaman varsa Redis’i. Hiçbir yedekte Redis verileri bulunmaz.",
+  "ask_redis": "**Boş gelecek:** o zaman vardıysa Redis’i. Hiçbir yedekte Redis verileri bulunmaz.",
   "ask_runs": "**Yeniden çalışacaklar:** programları ve etkin cron görevleri, örneğin e-posta göndermek için; ziyaretçiler de siteye ulaşır. Site o zaman devre dışıysa kapalı kalır.",
   "ask_gets_in": "**Yeniden girebilecekler:** o zamanki SSH anahtarlarından birine sahip olan herkes, o günden sonra anahtar silinmiş olsa bile.",
   "ask_in_the_way_if": "**Ağı kapalıydıysa engel var:** {why} O zaman, bu onarılana kadar geri yükleme başarısız olur.",
@@ -48,5 +48,5 @@
   "ask_closed_proxy": "**Ağda erişebilecekleri:** internet, kendi veritabanları, bu sunucudaki web siteleri (HTTP/3 ile değil), ad sunucuları ve {application}. Ağı o zaman kapalıydı.",
   "ask_allowed_again": "**Yeniden izin verilecekler:** {exceptions}. Bu istisnalar hemen geçerli olur; örneğin burası başka bir sunucu olduğu için orada bugün başka bir şey bulunsa bile.",
   "ask_replaced": "**Üzerine yazılacaklar:** panelde bu site için hâlâ listelenen ayarlar, cron görevleri, programlar, SSH anahtarları ve Redis.",
-  "ask_end": "Siteye biri sızmışsa bundan önceki bir yedeği seçin. Geri yükleme başarısız olursa siteden sunucuda hiçbir şey kalmaz."
+  "ask_end": "Siteye biri sızdıysa bundan önceki bir tarihe ait yedeği seçin. Geri yükleme başarısız olursa siteden sunucuda hiçbir şey kalmaz."
 }

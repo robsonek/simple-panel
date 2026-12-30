@@ -57,7 +57,7 @@
   "ask_delete": "{fingerprint} SSH anahtarı {site} sitesinden silinecek; artık kimse onunla bağlanamaz. Anahtarın adı: {name}.",
   "ask_delete_unlisted": "Yalnızca sunucuda bulunan {fingerprint} SSH anahtarı {site} sitesinden silinecek; artık kimse onunla bağlanamaz. Anahtarın oradaki adı: {name}.",
   "ask_delete_ends": "Kim açmış olursa olsun, sitenin tüm açık SSH oturumları sona erer.",
-  "ask_apply": "{site} sitesinin paneldeki SSH anahtarları sunucuya bir kez daha getirilecek ve orada SSH için değiştirilmiş olanlar onarılacak.",
+  "ask_apply": "{site} sitesinin paneldeki SSH anahtarları sunucuya bir kez daha uygulanacak ve orada SSH için değiştirilmiş olanlar onarılacak.",
   "ask_missing": "**Ayrıca giriş sağlayacak:** {fingerprint}; panelde var, sunucuda şu anda yok. Anahtarın adı: {name}.",
   "ask_not_known": "**Bilinmiyor:** sunucunun şu anda hangi anahtarları kabul ettiği. Sonrasında paneldekilerin tümünü kabul eder.",
   "ask_lets_in": "**O zaman giriş sağlayacak:** {fingerprint}. Anahtarın adı: {name}.",

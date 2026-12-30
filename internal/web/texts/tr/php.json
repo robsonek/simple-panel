@@ -30,7 +30,7 @@
 
   "extensions": {"one": "{n} uzantı: {names}", "other": "{n} uzantı: {names}"},
   "only_always": {"one": "her zaman bulunan {n} uzantı", "other": "her zaman bulunan {n} uzantı"},
-  "always_there": {"one": "{n} tanesi her zaman var", "other": "{n} tanesi her zaman var"},
+  "always_there": {"one": "her zaman bulunan {n} tane", "other": "her zaman bulunan {n} tane"},
   "more_added": {"one": "{n} tane daha", "other": "{n} tane daha"},
   "waits_to_come": "Eklenmeyi bekliyor",
   "waits_to_go": "Kaldırılmayı bekliyor",

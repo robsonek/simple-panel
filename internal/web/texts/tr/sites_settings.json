@@ -50,7 +50,7 @@
   "rest_disabled_static": "**Devre dışı:** Her istek 503 durumuyla yanıtlanır. Sitenin cron görevleri durur. Dosyaları kalır.",
   "rest_keys_stay": "**SSH devam eder:** Anahtarları hâlâ giriş sağlar, açık oturumlar ve MariaDB tünelleri de devam eder. Biri sızdıysa SSH sekmesinden anahtarları da silin.",
 
-  "ask_apply": "Sunucu, {site} sitesinin paneldeki tüm ayarlarına getirilecek, ağ ayarları da dahil.",
+  "ask_apply": "{site} sitesinin paneldeki tüm ayarları sunucuya uygulanacak, ağ ayarları da dahil.",
   "ask_recreate": "{site} sitesi sunucuda, paneldeki ayarlarla, dosyalar ve veritabanları olmadan yeni baştan oluşturulacak. Panelde hâlâ listelenen şunlar, kendi sekmelerinden uyguladığınızda geri gelir: {listed}.",
   "ask_recreate_network": "Ağı panelde kayıtlı olduğu gibi olur: {network}",
   "ask_not_closable": "{why} Bu onarılana kadar site oluşturulamaz.",

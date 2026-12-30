@@ -111,7 +111,7 @@
   "recovery_key": "Kurtarma anahtarı",
   "nobody_without_key": "Bu anahtar olmadan kimse yedekleri okuyamaz. Anahtarı bu sunucudan başka bir yerde saklayın.",
   "keep_key": "Kurulum onu bir kez gösterdi. Kimse not almadıysa bu sunucu çalıştığı sürece anahtara şöyle bakabilirsiniz:",
-  "remote_key": "Uzak konumun anahtarı da aynıdır; uzak konum daha önce başka bir sunucuya aitse farklı olabilir:",
+  "remote_key": "Uzak konumun anahtarı da aynıdır; önceki bir sunucunun uzak konumuysa farklıdır:",
   "how_long": "Saklama süresi",
   "kept_beyond": "{days}, sonra her hafta veya aydan birer tane: {times}",
   "days": {"one": "{n} gün", "other": "{n} gün"},
