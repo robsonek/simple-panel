@@ -226,7 +226,7 @@ var dashboardQuestions = []struct {
 	{texts.Of("unchecked.nginx"), []string{"nginx-config"}},
 	{texts.Of("unchecked.settings"), []string{"clock"}},
 	{texts.Of("unchecked.notify"), []string{"notify-failed", "notify-stopped"}},
-	{texts.Of("unchecked.usage"), []string{"disk-growing"}},
+	{texts.Of("unchecked.usage"), nil},
 }
 
 // health asks for everything at once, so it takes as long as the slowest answer.
@@ -273,10 +273,10 @@ func (s *server) health(ctx context.Context) (*health, error) {
 		}
 	}
 	if h.Server != nil && len(h.Server.Disks)+len(h.Server.UnknownDisks) == 0 {
-		h.cannotCheck(texts.Of("unchecked.disks"), inAgentLog, "disk-full", "disk-growing")
+		h.cannotCheck(texts.Of("unchecked.disks"), inAgentLog, "disk-full")
 	}
 	if h.Server != nil && len(h.Server.UnknownDisks) > 0 {
-		h.cannotCheck(texts.Of("unchecked.disk_with", "paths", h.Server.UnknownDisks), inAgentLog, "disk-full", "disk-growing")
+		h.cannotCheck(texts.Of("unchecked.disk_with", "paths", h.Server.UnknownDisks), inAgentLog, "disk-full")
 	}
 	if h.Server != nil && h.Server.EmailUnknown {
 		h.cannotCheck(texts.Of("unchecked.email"), inAgentLog, "email-pending")
@@ -297,14 +297,12 @@ func (s *server) health(ctx context.Context) (*health, error) {
 
 	h.aboutNginx()
 	h.aboutServices(s.now())
-	h.aboutServer(s.now())
-	h.aboutGrowth(s.now())
+	h.aboutServer()
 	h.aboutSettings(hidden)
 	h.aboutFirewall()
 	h.aboutBackups(s)
 	h.aboutCertificates(s.now())
 	h.aboutSites(s.now())
-	h.aboutCounts()
 	h.aboutFailedSites(s.now())
 	h.aboutRedis()
 	h.aboutPrograms()
@@ -492,13 +490,12 @@ func (h *health) serviceIsBusy(service api.ServiceState, now time.Time) string {
 	return ""
 }
 
-func (h *health) aboutFullDisks(now time.Time) {
+func (h *health) aboutFullDisks() {
 	for _, disk := range h.Server.Disks {
 		if disk.Percent < api.FullDisk {
 			continue
 		}
-		w := warning{Key: "disk-full", Names: []string{disk.Path}, Kind: "warning", Path: diskPath, Link: texts.Of("warnings.show_disk"), Title: texts.Of("warnings.disk_full", "path", disk.Path, "percent", texts.Percent(disk.Percent)),
-			Text: texts.Sentences(h.fullText(disk.Path), h.largestOn(disk, now))}
+		w := warning{Key: "disk-full", Names: []string{disk.Path}, Kind: "warning", Path: diskPath, Link: texts.Of("warnings.show_disk"), Title: texts.Of("warnings.disk_full", "path", disk.Path, "percent", texts.Percent(disk.Percent)), Text: h.fullText(disk)}
 		if disk.Percent >= 95 {
 			w.Kind = "danger"
 		}
@@ -506,11 +503,11 @@ func (h *health) aboutFullDisks(now time.Time) {
 	}
 }
 
-func (h *health) aboutServer(now time.Time) {
+func (h *health) aboutServer() {
 	if h.Server == nil {
 		return
 	}
-	h.aboutFullDisks(now)
+	h.aboutFullDisks()
 	if h.Server.Reboot != nil {
 		h.warn(warning{Key: "reboot-needed", Kind: "warning", Path: "/server", Section: stateSection, Title: texts.Of("warnings.reboot"), Text: rebootReason(h.Server.Reboot)})
 	}

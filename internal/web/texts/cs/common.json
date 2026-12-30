@@ -59,5 +59,6 @@
   "unchecked": "Tyto údaje se nepodařilo zkontrolovat: {names}",
   "unchecked_item": "{names}: {why}",
   "unchecked_why": "Tyto údaje se nepodařilo zkontrolovat: {names}. {why}",
+  "counted": "Spočítáno {time}.",
   "warning": "Varování:"
 }

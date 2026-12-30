@@ -33,8 +33,8 @@ func (h *health) inShort(w warning) texts.Text {
 		if !h.nginxIsDown() {
 			return texts.Of("server.nginx_goes_on")
 		}
-	case "disk-full", "disk-growing":
-		return h.whenFull(w.Names[0])
+	case "disk-full":
+		return texts.Of("warnings.once_full")
 	}
 	return nil
 }

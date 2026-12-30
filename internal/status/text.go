@@ -221,11 +221,7 @@ func (s Site) brief() string {
 	if s.Disk == nil {
 		words = append(words, "size "+notKnown)
 	} else {
-		size := s.Disk.size() + " on the disk"
-		if s.Disk.Old {
-			size += " on " + s.Disk.Counted.UTC().Format("2 Jan 2006")
-		}
-		words = append(words, size)
+		words = append(words, s.Disk.size()+" on the disk")
 	}
 	count := func(known bool, n int, one, many string) {
 		switch {
@@ -347,12 +343,12 @@ func (d *SiteDisk) lines() []string {
 	for _, part := range []struct {
 		name  string
 		bytes int64
-	}{{"files", d.FileBytes}, {"databases", d.DatabaseBytes}, {"logs", d.LogBytes}, {"Redis", d.RedisBytes}, {"temporary files", d.TemporaryBytes}} {
+	}{{"files", d.FileBytes}, {"databases", d.DatabaseBytes}, {"logs", d.LogBytes}, {"Redis", d.RedisBytes}} {
 		if part.bytes > 0 {
 			parts = append(parts, part.name+" "+Size(part.bytes))
 		}
 	}
-	lines := []string{fmt.Sprintf("%s in %d files, counted %s", d.size(), d.Files, moment(d.Counted))}
+	lines := []string{fmt.Sprintf("%s, counted %s", d.size(), moment(d.Counted))}
 	if len(parts) > 0 {
 		lines = append(lines, strings.Join(parts, ", "))
 	}

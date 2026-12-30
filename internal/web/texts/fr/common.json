@@ -59,5 +59,6 @@
   "unchecked": "Impossible de vérifier : {names}",
   "unchecked_item": "{names} : {why}",
   "unchecked_why": "Impossible de vérifier : {names}. {why}",
+  "counted": "Comptage du {time}.",
   "warning": "Avertissement :"
 }

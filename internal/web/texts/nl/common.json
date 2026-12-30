@@ -59,5 +59,6 @@
   "unchecked": "Dit kon niet worden gecontroleerd: {names}",
   "unchecked_item": "{names}: {why}",
   "unchecked_why": "Dit kon niet worden gecontroleerd: {names}. {why}",
+  "counted": "Gemeten op {time}.",
   "warning": "Waarschuwing:"
 }
