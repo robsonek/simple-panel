@@ -542,8 +542,8 @@ func (a *Agent) ensureSiteDirs(spec api.SiteSpec, uid int) error {
 	if err := a.ensureDir(filepath.Dir(certificatePath(spec.Domain)), 0o700, 0, 0); err != nil {
 		return err
 	}
-	// The setup of an earlier version did not make this one. The agent does when it
-	// starts, but a site must not depend on whether that has worked.
+	// The setup makes this one, and so does the agent when it starts, but a site must not depend on whether that
+	// has worked.
 	if spec.Access.BasicAuth != nil {
 		if err := a.ensureDir(passwordDir, 0o711, 0, 0); err != nil {
 			return err

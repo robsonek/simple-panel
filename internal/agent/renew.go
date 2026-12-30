@@ -374,8 +374,7 @@ func (a *Agent) nginxServerFiles() ([]file, error) {
 		return nil, err
 	}
 	// Those of the system may be missing while it starts, and are no matter of the
-	// version. The setup looks at them. But an earlier version may have used some
-	// that nginx cannot reach any more.
+	// version. The setup looks at them. But there may be some that nginx cannot reach.
 	resolvers := presentResolvers(present)
 	if len(resolvers) == 0 {
 		if resolvers, err = a.resolvers(); err != nil {

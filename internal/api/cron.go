@@ -88,8 +88,8 @@ type CronJob struct {
 	Schedule ident.CronExpr
 	Command  string // one line, see ident.CheckCronCommand
 	Enabled  bool   // runs at the times of Schedule
-	// Overlap: it is started even if the previous run is still going on. Versions before 0.2
-	// do not know it, and their records and backups mean false.
+	// Overlap: it is started even if the previous run is still going on. It is left out
+	// if it is false.
 	Overlap bool `json:",omitempty"`
 }
 
@@ -100,7 +100,7 @@ type CronApply struct {
 	User ident.SiteUser // ident.DeriveSiteUser(Site)
 	Jobs []CronJob
 	// Remove has the IDs of jobs that go, if they are there. It must be there even if it is
-	// empty: a request of an earlier version has none, and meant that all others go.
+	// empty: a request without it is refused, because it could mean that all others go.
 	Remove []int64
 }
 
@@ -132,7 +132,7 @@ type CronRun struct {
 	Signal    int       // that ended it, or 0
 	Truncated bool      // the output was longer than CronOutputLimit
 	Error     string    // why the command could not be run, or CronNoSense
-	Of        string    // CronCommandID of the command, "" if an earlier version ran it
+	Of        string    // CronCommandID of the command
 }
 
 // CronNoSense is the CronRun.Error of a record in which nothing can be right.
@@ -143,7 +143,7 @@ type CronStatus struct {
 	// Problem says why no job starts at its time, or is empty.
 	Problem string
 	// SiteEnabled is whether the server has the site enabled, which can differ from the panel. A disabled site has no table
-	// of cron. It is nil if there is no such site, and from an agent before 0.6.
+	// of cron. It is nil if there is no such site.
 	SiteEnabled *bool
 	// Zone is the name of the time zone of the server, in which schedules are.
 	Zone string
