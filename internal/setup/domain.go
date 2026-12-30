@@ -115,7 +115,7 @@ func (s *Setup) changeDomain(ctx context.Context, name ident.Domain) error {
 // known yet whether nginx has taken it. Then the agent has it read the files once more.
 func (s *Setup) changePanel(ctx context.Context, next record, others func(*sysrun.Txn) error) (used bool, err error) {
 	previous := s.record
-	byHand, err := agent.ChangedByHand(s.root, panelConf)
+	byHand, err := agent.ChangedByHand(s.root, panelConf, s.panelHost())
 	if err != nil {
 		return false, err
 	}

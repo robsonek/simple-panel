@@ -232,12 +232,16 @@ func RecordWritten(root string, owner func(uid, gid int) (int, int), path string
 }
 
 // ChangedByHand reports whether somebody has changed a file from a template after the panel wrote it, for
-// commands of root that replace it and say so.
-func ChangedByHand(root, path string) (bool, error) {
+// commands of root that replace it and say so. data is what this version has there, see untouched. One that is gone
+// has nothing to lose.
+func ChangedByHand(root, path string, data []byte) (bool, error) {
 	a := New(nil)
 	a.root = root
-	edit, err := a.edited(path)
-	return edit != "", err
+	if there, err := a.exists(path); err != nil || !there {
+		return false, err
+	}
+	same, err := a.untouched(file{path: path, data: data})
+	return err == nil && !same, err
 }
 
 // untouched reports whether nobody has changed a file since the panel wrote it, whatever the

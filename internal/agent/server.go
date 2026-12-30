@@ -433,8 +433,8 @@ func (a *Agent) mayReboot(ctx context.Context) (release func(), err error) {
 type panelSetup struct {
 	Domain ident.Domain `json:",omitzero"` // at which the panel answers, or unset
 	Email  string       // for Let's Encrypt
-	// NoGate: nginx asks for no password in front of the panel. It is not in the records of earlier
-	// versions, which always had one.
+	// NoGate: nginx asks for no password in front of the panel. It is this way round so that a record without
+	// a word about it never takes a password away.
 	NoGate  bool
 	Ungated Ungated // the addresses that it leaves out
 	// Finished: the setup has done everything at least once.

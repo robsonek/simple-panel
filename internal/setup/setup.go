@@ -57,7 +57,7 @@ type record struct {
 	// SSHConfirmed: ConfirmSSH has turned off passwords, and logins of root unless he is the administrator.
 	SSHConfirmed bool
 	// NoGate: nginx asks for no password in front of the panel. The agent changes this as well, with
-	// SetupLock. Records of earlier versions do not have it, and their servers keep the password.
+	// SetupLock. It is this way round so that a record without a word about it never takes a password away.
 	NoGate bool
 	// Ungated are the addresses that are not asked for it. The agent changes this as well.
 	Ungated agent.Ungated `json:",omitempty"`
@@ -268,8 +268,8 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 	if err := s.admits(ctx, answers.AdminUser, key); err != nil {
 		return err
 	}
-	// A new server asks for no password in front of the panel. If one has a password, or a record that does not say
-	// that there is none, nobody has said that everybody may see the sign-in now.
+	// A new server asks for no password in front of the panel. If one has a password and no record, nobody has said
+	// that everybody may see the sign-in now.
 	hasPassword, err := s.exists(gatePasswords)
 	if err != nil {
 		return err
