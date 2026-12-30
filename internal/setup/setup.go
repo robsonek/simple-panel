@@ -80,9 +80,8 @@ type Setup struct {
 	stepNow int
 	steps   []step
 
-	named       map[string]string // what the owner has changed, by a key: see Run
-	failed      []string          // steps of a later run that ended with an error
-	rulesLoaded bool              // the kernel has the rules of the firewall since this run
+	named  map[string]string // what the owner has changed, by a key: see Run
+	failed []string          // steps of a later run that ended with an error
 
 	firewallLeftOff bool // see leftOff
 

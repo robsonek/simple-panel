@@ -3,130 +3,156 @@ package agent
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/firewall"
-	"github.com/robsonek/simple-panel/internal/firewall/reach"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
-const (
-	ufwProgram = firewall.Program
-
-	// firewallTag begins the comment of every rule of the panel. The agent knows its
-	// rules by nothing else, and touches no others.
-	firewallTag = "simple-panel rule"
-
-	// Rules of the setup have comments that begin with setupTag, see package setup.
-	setupTag = "simple-panel: "
-
-	// sshRule is that of a port of SSH.
-	sshRule = setupTag + "SSH"
-
-	sshPurpose = "SSH"
-
-	firewallMarker = "firewall" // no domain
-
-	everybody = "everybody"
-)
-
-func (a *Agent) ufw(ctx context.Context, args ...string) (string, error) {
-	res, err := a.run.Run(ctx, sysrun.Cmd{Path: ufwProgram, Args: args})
-	return res.Stdout, withStderr(err)
+// firewall is ufw, which belongs to the panel: see package firewall. Whoever changes it has changeLock.
+func (a *Agent) firewall(p rpc.Progress) firewall.Server {
+	return firewall.Server{Root: a.at("/"), Run: a.run, Say: p, Write: func(path string, data []byte) error {
+		return a.writeFile(file{path: path, data: data, mode: 0o600})
+	}}
 }
 
-// ufwRules returns the rules in the files of ufw.
-func (a *Agent) ufwRules(ctx context.Context) (firewall.Rules, error) {
-	added, err := a.ufw(ctx, "show", "added")
+// wantedFirewall returns what the firewall is to have.
+func wantedFirewall(s firewall.Server) (firewall.Wanted, error) {
+	want, there, err := s.Read()
+	if err == nil && !there {
+		err = errors.New(firewall.Path + " is missing")
+	}
 	if err != nil {
-		return firewall.Rules{}, err
+		return want, rpc.Failed("it is not known what the firewall is to have. Run on the server: sudo simple-panel setup", err)
 	}
-	stored, err := firewall.ReadStored(a.at("/"))
-	rules := firewall.Parse(added, stored)
-	for i, r := range rules.All {
-		rules.All[i].Own = r.Comment == firewallTag || strings.HasPrefix(r.Comment, firewallTag+": ")
-	}
-	return rules, err
+	return want, nil
 }
 
-// ufwArgs are the arguments for a rule. log is that of a present one, or "". kind makes a
-// rule for everybody one for IPv4 or IPv6 only, and is "" for both.
-func ufwArgs(action, log string, r api.FirewallRule, kind, comment string) []string {
-	args := []string{action}
-	if log != "" {
-		args = append(args, log)
+// applyFirewall implements api.OpFirewallApply.
+func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.Progress) (struct{}, error) {
+	if req.Others == nil {
+		return struct{}{}, rpc.Invalid("it is missing which rules of somebody else are to go")
 	}
-	from := ""
-	switch {
-	case r.From != nil:
-		from = ufwSource(*r.From)
-	case kind != "":
-		from = firewall.Everybody(kind)
+	if err := checkFirewallRules(req.Rules); err != nil {
+		return struct{}{}, err
 	}
-	if from == "" {
-		args = append(args, r.Port.String()+"/"+r.Proto)
-	} else {
-		args = append(args, "proto", r.Proto, "from", from, "to", "any", "port", r.Port.String())
+	if ok, err := a.exists(firewall.Program); err != nil {
+		return struct{}{}, err
+	} else if !ok {
+		return struct{}{}, rpc.Conflict("the firewall ufw is not installed on this server; \"sudo simple-panel setup\" installs it")
 	}
-	return append(args, "comment", comment)
+	ssh, err := a.sshPorts(ctx)
+	if err != nil {
+		return struct{}{}, err
+	}
+	server := a.firewall(p)
+	want, err := wantedFirewall(server)
+	if err != nil {
+		return struct{}{}, err
+	}
+	want.Rules, want.Going = req.Rules, req.Others
+	if err := ctx.Err(); err != nil {
+		return struct{}{}, err
+	}
+	err = server.Change(ctx, want, ssh)
+	if unnamed := (*firewall.UnnamedError)(nil); errors.As(err, &unnamed) {
+		return struct{}{}, rpc.Conflict("Somebody has added a rule to the firewall since this was asked for, which would go, and nobody has confirmed that: " + strings.Join(unnamed.Rules, ", ") + ". Nothing was changed. Look at the page Firewall again")
+	}
+	if err != nil {
+		return struct{}{}, rpc.Failed("the firewall does not have all of this yet: "+complaint(err)+". The panel tries again when it starts and every six hours, or with the next change", err)
+	}
+	if on, err := server.On(ctx); err == nil && !on {
+		p("The firewall is off, so every port can be reached, whatever its rules say. To turn it on, run on the server: sudo simple-panel setup")
+	}
+	return struct{}{}, nil
 }
 
-// ufwSource writes a network as ufw does: a single address without its length.
-func ufwSource(network netip.Prefix) string {
-	if network.IsSingleIP() {
-		return network.Addr().String()
+func checkFirewallRules(rules []api.FirewallRule) error {
+	if len(rules) > api.MaxFirewallRules {
+		return rpc.Invalid(fmt.Sprintf("the firewall can have at most %d rules of the panel", api.MaxFirewallRules))
 	}
-	return network.String()
-}
-
-// firewallComment has the note of a rule, for whoever looks at the rules with ufw.
-// Quotes would end it there, so everything unusual becomes an underscore.
-func firewallComment(note string) string {
-	if note == "" {
-		return firewallTag
-	}
-	return firewallTag + ": " + strings.Map(func(r rune) rune {
-		if r <= unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r)) || strings.ContainsRune(" .,:/+@=_-", r) {
-			return r
+	for i, r := range rules {
+		if err := r.Check(); err != nil {
+			return rpc.Invalid(fmt.Sprintf("rule %d: %v", i+1, err))
 		}
-		return '_'
-	}, note)
-}
-
-// markLeft finds the rules of the setup for ports that SSH has left. They are there until
-// the setup runs again and removes them, so the panel can have them.
-func markLeft(present firewall.Rules, fixed []api.FixedPort) {
-	for i, r := range present.All {
-		if r.Comment == sshRule && r.Action == "allow" && r.Rule != nil && r.Rule.Proto == "tcp" {
-			_, used := fixedPort(fixed, *r.Rule)
-			present.All[i].Left = !used
+		if slices.ContainsFunc(rules[:i], r.Same) {
+			return rpc.Invalid("there are two rules for port " + r.Port.String() + "/" + r.Proto)
 		}
 	}
+	return nil
 }
 
-// describeRule returns, for example, "3000/tcp for everybody".
-func describeRule(r api.FirewallRule) string {
-	from := everybody
-	if r.From != nil {
-		from = ufwSource(*r.From)
+// keepFirewall adds what the firewall lacks, and finishes a change that was cut off or has failed. Nothing else goes: somebody may have made
+// a rule in an emergency.
+func (a *Agent) keepFirewall(ctx context.Context) error {
+	if ok, err := a.exists(firewall.Program); err != nil || !ok {
+		return err
 	}
-	return r.Port.String() + "/" + r.Proto + " for " + from
+	release, err := a.acquire(ctx, changeLock)
+	if err != nil {
+		return err
+	}
+	defer release()
+	server := a.firewall(func(text string) { slog.Info("the firewall gets what it is to have", "progress", text) })
+	want, err := wantedFirewall(server)
+	if err != nil {
+		return err
+	}
+	ssh, err := a.sshPorts(ctx)
+	if err != nil {
+		return err
+	}
+	return server.Keep(ctx, want, ssh, firewall.Nothing)
 }
 
-// fixedPorts are the ports that the setup opens: those of the running SSH server
-// and of its configuration, of the websites and of the panel.
-func (a *Agent) fixedPorts(ctx context.Context) ([]api.FixedPort, error) {
+// firewallStatus implements api.OpFirewallStatus.
+func (a *Agent) firewallStatus(ctx context.Context, _ struct{}, p rpc.Progress) (api.FirewallStatus, error) {
+	var status api.FirewallStatus
+	var err error
+	if status.Installed, err = a.exists(firewall.Program); err != nil || !status.Installed {
+		return status, err
+	}
+	ssh, err := a.sshPorts(ctx)
+	if err != nil {
+		return status, err
+	}
+	server := a.firewall(p)
+	want, err := wantedFirewall(server)
+	if err != nil {
+		return status, err
+	}
+	state, err := server.Look(ctx, want, ssh)
+	if err != nil {
+		return status, rpc.Failed("cannot read the rules of the firewall", err)
+	}
+	status.Active, status.Refuses, status.IPv6 = state.On, state.Refuses, state.IPv6
+	status.SSH, status.Others, status.Unfinished = want.SSH, state.Others, want.Due || want.Loading
+	isMissing := func(r api.FirewallRule) bool { return slices.ContainsFunc(state.Missing, r.Same) } // the kernel may not have it
+	status.Rules = slices.DeleteFunc(state.Own, isMissing)
+	fixed := []api.FixedPort{{Port: "80", Proto: "tcp", Purpose: "Websites"}, {Port: "443", Proto: "tcp", Purpose: "Websites and the panel"}, {Port: "443", Proto: "udp", Purpose: "Websites with HTTP/3"}}
+	for _, port := range slices.Backward(ssh) {
+		fixed = slices.Insert(fixed, 0, api.FixedPort{Port: strconv.Itoa(port), Proto: "tcp", Purpose: api.SSHPurpose})
+	}
+	for _, f := range fixed {
+		f.Open = !slices.ContainsFunc(state.Missing, f.Is)
+		status.Fixed = append(status.Fixed, f)
+	}
+	status.Services, err = a.services()
+	return status, err
+}
+
+// sshPorts are the ports of the running SSH server and of its configuration.
+func (a *Agent) sshPorts(ctx context.Context) ([]int, error) {
 	conf, err := sshd.Effective(ctx, a.run)
 	if err != nil {
 		return nil, rpc.Failed("cannot read the configuration of the SSH server", err)
@@ -142,14 +168,7 @@ func (a *Agent) fixedPorts(ctx context.Context) ([]api.FixedPort, error) {
 	}
 	ports = append(ports, socket...)
 	slices.Sort(ports)
-	var fixed []api.FixedPort
-	for _, port := range slices.Compact(ports) {
-		fixed = append(fixed, api.FixedPort{Port: strconv.Itoa(port), Proto: "tcp", Purpose: sshPurpose})
-	}
-	return append(fixed,
-		api.FixedPort{Port: "80", Proto: "tcp", Purpose: "Websites"},
-		api.FixedPort{Port: "443", Proto: "tcp", Purpose: "Websites and the panel"},
-		api.FixedPort{Port: "443", Proto: "udp", Purpose: "Websites with HTTP/3"}), nil
+	return slices.Compact(ports), nil
 }
 
 // sshSocket returns the ports at which systemd listens for SSH, and whether it does. sshd
@@ -215,540 +234,6 @@ func socketPort(address string) (int, bool) {
 	}
 	at, err := netip.ParseAddrPort(address)
 	return int(at.Port()), err == nil && at.Port() > 0
-}
-
-// sshAlone reports whether the setup leaves the SSH server and its ports in the firewall as
-// they are, because the owner runs it in a way that it does not understand. This follows
-// sshProblems in package setup.
-func (a *Agent) sshAlone(ctx context.Context) (bool, error) {
-	options, err := sshd.Options(a.at("/"))
-	if err != nil || len(options) > 0 {
-		return err == nil, err
-	}
-	main, err := os.ReadFile(a.at("/etc/ssh/sshd_config"))
-	if err != nil || !sshd.IncludesDropIns(string(main)) {
-		return err == nil, err
-	}
-	if _, active, err := a.sshSocket(ctx); err != nil || active {
-		return active, err
-	}
-	processes, err := sshd.Processes(a.at("/"))
-	if err != nil {
-		return false, err
-	}
-	conf, err := sshd.Effective(ctx, a.run)
-	if err != nil || slices.Equal(sshd.RunningPorts(processes), conf.Ports()) {
-		return false, err
-	}
-	shown, err := a.showUnits(ctx, "Id,MainPID", []string{sshService})
-	if err != nil {
-		return false, err
-	}
-	pid := shown[sshService]["MainPID"]
-	return pid != "0" && slices.ContainsFunc(processes, func(p sshd.Process) bool { return p.PID != pid }), nil
-}
-
-// fixedPort returns the port of the setup that a rule is about. The same number with
-// the other protocol is another port.
-func fixedPort(fixed []api.FixedPort, r api.FirewallRule) (api.FixedPort, bool) {
-	if i := slices.IndexFunc(fixed, func(f api.FixedPort) bool { return f.Is(r) }); i >= 0 {
-		return fixed[i], true
-	}
-	return api.FixedPort{}, false
-}
-
-// setupComment is the comment of the setup's own rule for one of its ports.
-func setupComment(f api.FixedPort) string {
-	switch {
-	case f.Purpose == sshPurpose:
-		return sshRule
-	}
-	return setupTag + "websites"
-}
-
-func checkFirewallRules(rules []api.FirewallRule, most int) error {
-	if len(rules) > most {
-		return rpc.Invalid(fmt.Sprintf("the firewall can have at most %d rules of the panel", most))
-	}
-	for i, r := range rules {
-		if err := r.Check(); err != nil {
-			return rpc.Invalid(fmt.Sprintf("rule %d: %v", i+1, err))
-		}
-		if slices.ContainsFunc(rules[:i], r.Same) {
-			return rpc.Invalid("there are two rules for port " + describeRule(r))
-		}
-	}
-	return nil
-}
-
-// firewallStep is a call of ufw and what to say about it.
-type firewallStep struct {
-	args     []string
-	progress string
-}
-
-// sameRule is what the firewall has about exactly the connections of a rule of the panel.
-// For ufw there is only one rule about them for each kind of address, and a new one takes
-// its place, whoever has made it.
-type sameRule struct {
-	own         []*firewall.Rule // two if somebody has changed one half for itself. They can also be Left
-	foreign     *firewall.Rule
-	missing     []string // the kinds of addresses without any, "IPv4" or "IPv6"
-	foreignKind string   // the one where foreign is, if own or nothing is at the other
-}
-
-func findSame(present firewall.Rules, r api.FirewallRule) sameRule {
-	var same sameRule
-	var kinds []string
-	for _, ipv6 := range r.Families() {
-		if ipv6 && !present.IPv6 {
-			continue
-		}
-		kind := api.AddressKind(ipv6)
-		i := slices.IndexFunc(present.All, func(u firewall.Rule) bool {
-			return u.Is(r) && (u.In(ipv6) > 0 || u.IPv4 == 0 && u.IPv6 == 0)
-		})
-		switch {
-		case i < 0:
-			same.missing = append(same.missing, kind)
-		case present.All[i].Own, present.All[i].Left:
-			if own := &present.All[i]; !slices.Contains(same.own, own) {
-				same.own = append(same.own, own)
-			}
-		default:
-			kinds = append(kinds, kind)
-			if same.foreign == nil || same.foreign.Action == "allow" {
-				same.foreign = &present.All[i]
-			}
-		}
-	}
-	if len(kinds) == 1 && (len(same.own) > 0 || len(same.missing) > 0) {
-		same.foreignKind = kinds[0]
-	}
-	return same
-}
-
-// kind returns for which kind of address a rule of the panel has to be so that it does not
-// take the place of a rule of somebody else, or "" if there is none.
-func (same sameRule) kind() string {
-	switch same.foreignKind {
-	case "IPv4":
-		return "IPv6"
-	case "IPv6":
-		return "IPv4"
-	}
-	return ""
-}
-
-// mending returns the calls of ufw that make both halves of a rule of the panel what they should be, or none if they are. One
-// call does for both, unless they log in different ways: each keeps its own, and a missing one takes that of the other.
-func (same sameRule) mending(r api.FirewallRule, comment, progress string) (steps []firewallStep) {
-	due := len(same.missing) > 0
-	for _, u := range same.own {
-		due = due || u.Action != "allow" || u.Comment != comment
-	}
-	switch {
-	case !due:
-		return nil
-	case len(same.own) == 0:
-		return []firewallStep{{ufwArgs("allow", "", r, same.kind(), comment), progress}}
-	case len(same.own) == 1 || same.own[0].Log == same.own[1].Log:
-		return []firewallStep{{ufwArgs("allow", same.own[0].Log, r, same.kind(), comment), progress}}
-	}
-	for _, u := range same.own { // no half is missing then
-		if u.Action != "allow" || u.Comment != comment {
-			steps = append(steps, firewallStep{ufwArgs("allow", u.Log, r, u.Only, comment), progress + " (" + u.Only + ")"})
-		}
-	}
-	return steps
-}
-
-// planFirewall returns what brings the rules of the panel from present to wanted,
-// deletions first, of which only those in remove are made. refused says which wanted rules
-// cannot be added, and which of those in remove stay because they are in limited, and why.
-func planFirewall(present firewall.Rules, req api.FirewallApply, fixed []api.FixedPort, limited []api.FirewallRule, p rpc.Progress) (steps []firewallStep, refused []string) {
-	var additions []firewallStep
-	for _, r := range req.Rules {
-		name, port := describeRule(r), r.Port.String()+"/"+r.Proto
-		same := findSame(present, r)
-		if f, ok := fixedPort(fixed, r); ok {
-			message := fmt.Sprintf("Port %s is used by this server itself (%s). The setup manages it, so it needs no rule here. If there is one, delete it; the port stays open.", port, f.Purpose)
-			if len(same.own) > 0 {
-				p(message)
-			} else {
-				refused = append(refused, message)
-			}
-			continue
-		}
-		if r.From != nil && r.From.Addr().Is6() && !present.IPv6 {
-			refused = append(refused, fmt.Sprintf("The firewall of this server has no rules for IPv6, so nothing can be opened for %s.", name))
-			continue
-		}
-		var by *firewall.Rule
-		i, certain := api.ClosedBy(present.Entries(), r)
-		if i >= 0 {
-			by = &present.All[i]
-		}
-		if len(same.own) == 0 && same.foreign != nil && same.foreign.Action != "allow" {
-			by, certain = same.foreign, true
-		}
-		switch {
-		case by == nil || slices.Contains(same.own, by):
-		case !certain:
-			p(fmt.Sprintf("It is not certain whether this rule keeps port %s closed: %s", port, by.Text))
-		case len(same.own) > 0:
-			p(fmt.Sprintf("Port %s stays closed by a rule that the panel has not made: %s", port, by.Text))
-		default:
-			refused = append(refused, fmt.Sprintf("The firewall has another rule about port %s, which the panel has not made and leaves alone: %s", name, by.Text))
-			continue
-		}
-		opens := len(same.missing) > 0 || slices.ContainsFunc(same.own, func(u *firewall.Rule) bool { return u.Left || u.Action != "allow" })
-		if opens && slices.ContainsFunc(req.Kept, r.Same) {
-			refused = append(refused, fmt.Sprintf("The firewall no longer has the rule for port %s as the panel has it. Nobody has confirmed to open that again, so it was left as it is. \"Apply the rules again\" on the page Firewall does it.", name))
-			continue
-		}
-		if same.foreign != nil && len(same.own) == 0 {
-			p(fmt.Sprintf("Port %s is open already, by a rule that the panel has not made: %s", port, same.foreign.Text))
-		}
-		// Somebody can have changed the own rule, or deleted one half of it.
-		additions = append(additions, same.mending(r, firewallComment(r.Note), "Opening port "+name)...)
-	}
-	for _, u := range present.All {
-		if !u.Own || slices.ContainsFunc(req.Rules, u.Is) {
-			continue
-		}
-		// To delete one that closes a port could open it.
-		if u.Rule == nil || !u.Opens() {
-			p("This rule was changed outside of the panel and stays: " + u.Text)
-			continue
-		}
-		if f, ok := fixedPort(fixed, *u.Rule); ok {
-			// SSH has moved to this port since. A rule that somebody may need to log in
-			// goes on as one of the setup, which removes it when SSH has moved away.
-			if everybody, _ := accessTo(present, f).WhoGetsIn(); u.Rule.From == nil || !everybody {
-				if u.Action == "limit" { // nobody has asked to take the limit away
-					p(fmt.Sprintf("Port %s stays open with its limit, because this server itself uses it now", describeRule(*u.Rule)))
-					continue
-				}
-				// If only one half is there, it stays the only one. Another one has its turn or is of somebody else, and none that
-				// is missing may come back: the panel has said that the port stays as it is.
-				steps = append(steps, firewallStep{ufwArgs("allow", u.Log, *u.Rule, u.Only, setupComment(f)),
-					fmt.Sprintf("Port %s stays open, because this server itself uses it now", describeRule(*u.Rule))})
-				continue
-			}
-		}
-		if !slices.ContainsFunc(req.Remove, u.Is) {
-			p(fmt.Sprintf("Port %s stays open by an earlier rule of the panel that is not in its list. The page Firewall can delete it.", describeRule(*u.Rule)))
-			continue
-		}
-		if u.Action == "limit" && slices.ContainsFunc(limited, u.Is) {
-			message := fmt.Sprintf("Somebody has limited since this was asked for how often one can connect by the rule for port %s. Without it, some would get in as often as they like, and nobody has confirmed that, so it stays. Close the port again on the page Firewall.", describeRule(*u.Rule))
-			if !slices.Contains(refused, message) { // it can have two halves
-				refused = append(refused, message)
-			}
-			continue
-		}
-		steps = append(steps, firewallStep{append([]string{"delete"}, ufwArgs(u.Action, u.Log, *u.Rule, "", u.Comment)...), "Closing port " + describeRule(*u.Rule)})
-	}
-	return append(steps, additions...), refused
-}
-
-// applyFirewall implements api.OpFirewallApply.
-func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.Progress) (struct{}, error) {
-	if req.Remove == nil {
-		return struct{}{}, rpc.Invalid("it is missing which rules are to go")
-	}
-	for _, rules := range [][]api.FirewallRule{req.Rules, req.Remove} {
-		if err := checkFirewallRules(rules, api.MaxFirewallRules); err != nil {
-			return struct{}{}, err
-		}
-	}
-	if err := checkFirewallRules(req.Kept, 2*api.MaxFirewallRules); err != nil { // it has some of both
-		return struct{}{}, err
-	}
-	if ok, err := a.exists(ufwProgram); err != nil {
-		return struct{}{}, err
-	} else if !ok {
-		return struct{}{}, rpc.Conflict("the firewall ufw is not installed on this server; \"sudo simple-panel setup\" installs it")
-	}
-	fixed, err := a.fixedPorts(ctx)
-	if err != nil {
-		return struct{}{}, err
-	}
-	present, err := a.ufwRules(ctx)
-	if err != nil {
-		return struct{}{}, rpc.Failed("cannot read the rules of the firewall", err)
-	}
-	markLeft(present, fixed)
-	limited, err := a.stillLimited(ctx, present, req, fixed)
-	if err != nil {
-		return struct{}{}, err
-	}
-	steps, refused := planFirewall(present, req, fixed, limited, p)
-	interrupted, err := a.unfinished(firewallMarker)
-	if err != nil {
-		return struct{}{}, err
-	}
-	mine := slices.Clone(req.Rules) // and those that go away
-	for _, u := range present.All {
-		if u.Own && u.Rule != nil {
-			mine = append(mine, *u.Rule)
-		}
-	}
-	missing, err := a.notInKernel(ctx, mine)
-	if err != nil {
-		return struct{}{}, err
-	}
-	// ufw makes a change in several steps: a reload first turns the firewall off, and a
-	// deletion first empties the rules in the kernel. So nothing may end it in between.
-	whole := context.WithoutCancel(ctx)
-	reload := func() error {
-		if _, err := a.ufw(whole, "reload"); err != nil {
-			return rpc.Failed("the firewall does not load its rules again", err)
-		}
-		return nil
-	}
-	err = a.once(firewallMarker, len(steps) > 0 || len(missing) > 0, func() error {
-		for _, step := range steps {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			p(step.progress)
-			if _, err := a.ufw(whole, step.args...); err != nil {
-				return rpc.Failed("ufw has refused a rule: "+complaint(err)+". Apply the rules again", err)
-			}
-		}
-		if interrupted != "" {
-			// The files of ufw may have rules that the kernel does not have, and the
-			// other way round.
-			p("Loading all rules again")
-			if err := reload(); err != nil {
-				return err
-			}
-		}
-		// ufw also ends without an error if there was nothing to do for it.
-		present, err := a.ufwRules(ctx)
-		if err != nil {
-			return rpc.Failed("cannot read the rules of the firewall", err)
-		}
-		markLeft(present, fixed)
-		if left, _ := planFirewall(present, req, fixed, limited, func(string) {}); len(left) > 0 {
-			return rpc.Failed("the firewall does not have the rules that it was given", fmt.Errorf("left to do: %v", left))
-		}
-		// And neither if the kernel has refused a rule.
-		missing, err := a.notInKernel(ctx, mine)
-		if err != nil || len(missing) == 0 {
-			return err
-		}
-		if interrupted == "" {
-			p("Loading all rules again, because the kernel does not have all of them")
-			if err := reload(); err != nil {
-				return err
-			}
-			if missing, err = a.notInKernel(ctx, mine); err != nil || len(missing) == 0 {
-				return err
-			}
-		}
-		return rpc.Failed("the kernel does not have what the files of the firewall say about port "+strings.Join(missing, ", port ")+". Restarting the server may help", nil)
-	})
-	if err == nil {
-		a.sayStillOpen(ctx, req.Remove, fixed, p)
-	}
-	if err == nil && len(refused) > 0 {
-		if len(steps) > 0 {
-			refused = append(refused, "All other changes were made.")
-		}
-		err = rpc.Conflict(strings.Join(refused, "\n"))
-	}
-	return struct{}{}, err
-}
-
-// stillLimited returns the rules that are to be deleted and stay because of a limit, see reach.StillLimited.
-func (a *Agent) stillLimited(ctx context.Context, present firewall.Rules, req api.FirewallApply, fixed []api.FixedPort) ([]api.FirewallRule, error) {
-	if !slices.ContainsFunc(present.All, func(u firewall.Rule) bool {
-		return u.Own && u.Action == "limit" && slices.ContainsFunc(req.Remove, u.Is) && slices.ContainsFunc(req.Kept, u.Is)
-	}) {
-		return nil, nil
-	}
-	active, incoming, err := a.firewallMode(ctx)
-	if err != nil {
-		return nil, err
-	}
-	state := api.FirewallStatus{Installed: true, Active: active, Incoming: incoming, IPv6: present.IPv6, Rules: present.Entries()}
-	for _, f := range fixed {
-		state.Fixed = append(state.Fixed, whoGetsIn(present, f))
-	}
-	return reach.StillLimited(state, req), nil
-}
-
-// sayStillOpen tells which ports of deleted rules somebody can still reach: to delete one was to
-// close its port. For the ports of the server itself, planFirewall has said it.
-func (a *Agent) sayStillOpen(ctx context.Context, deleted []api.FirewallRule, fixed []api.FixedPort, p rpc.Progress) {
-	if len(deleted) == 0 {
-		return
-	}
-	present, err := a.ufwRules(ctx)
-	if err != nil {
-		slog.Warn("cannot read the rules of the firewall", "error", err)
-		p("Whether another rule still opens a port that was closed is not known, because the firewall does not show its rules")
-		return
-	}
-	active, incoming, err := a.firewallMode(ctx)
-	if err != nil {
-		slog.Warn("cannot read the state of the firewall", "error", err)
-		p("Whether the firewall is on is not known, and without it every port can be reached")
-		return
-	}
-	entries := present.Entries()
-	for _, r := range deleted {
-		if _, ok := fixedPort(fixed, r); ok {
-			continue
-		}
-		if !active {
-			p(fmt.Sprintf("The firewall is off, so port %s/%s can still be reached, whatever the rules say. To turn it on, run on the server: sudo simple-panel setup", r.Port, r.Proto))
-			continue
-		}
-		if _, certain := api.ClosedBy(entries, r); certain {
-			continue
-		}
-		if i := slices.IndexFunc(entries, func(e api.FirewallEntry) bool { return e.Opens() && e.Overlaps(r) }); i >= 0 {
-			p(fmt.Sprintf("Port %s/%s can still be reached, at least by some, because of another rule: %s", r.Port, r.Proto, entries[i].Text))
-		}
-		if incoming == "allow" {
-			p(fmt.Sprintf("The firewall lets in every connection that no rule is about, so port %s/%s can still be reached. To change that, run on the server: sudo simple-panel setup", r.Port, r.Proto))
-		}
-	}
-}
-
-// firewallMode reports whether the firewall is on, and what it does with incoming connections that
-// no rule is about: see api.FirewallStatus.
-func (a *Agent) firewallMode(ctx context.Context) (active bool, incoming string, err error) {
-	state, err := a.ufw(ctx, "status", "verbose")
-	if err != nil {
-		return false, "", rpc.Failed("cannot read the state of the firewall", err)
-	}
-	for line := range strings.Lines(state) {
-		line = strings.TrimSpace(line)
-		active = active || line == "Status: active"
-		if policies, ok := strings.CutPrefix(line, "Default: "); ok {
-			incoming, _, _ = strings.Cut(policies, " (incoming)")
-		}
-	}
-	return active, incoming, nil
-}
-
-// notInKernel returns those rules of the panel about which the kernel and the files of ufw
-// do not agree. If the firewall is off, the kernel has none.
-func (a *Agent) notInKernel(ctx context.Context, rules []api.FirewallRule) ([]string, error) {
-	if active, _, err := a.firewallMode(ctx); err != nil || !active {
-		return nil, err
-	}
-	present, err := a.ufwRules(ctx)
-	if err != nil {
-		return nil, rpc.Failed("cannot read the rules of the firewall", err)
-	}
-	kernel, err := firewall.ReadKernel(ctx, a.run, present.IPv6)
-	if err != nil {
-		return nil, rpc.Failed("cannot read the rules of the firewall in the kernel", err)
-	}
-	var missing []string
-	for _, r := range rules {
-		if name := describeRule(r); !kernel.Agrees(present, r) && !slices.Contains(missing, name) {
-			missing = append(missing, name)
-		}
-	}
-	return missing, nil
-}
-
-// firewallStatus implements api.OpFirewallStatus.
-func (a *Agent) firewallStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (api.FirewallStatus, error) {
-	var status api.FirewallStatus
-	var err error
-	if status.Installed, err = a.exists(ufwProgram); err != nil || !status.Installed {
-		return status, err
-	}
-	if status.Active, status.Incoming, err = a.firewallMode(ctx); err != nil {
-		return status, err
-	}
-	rules, err := a.ufwRules(ctx)
-	if err != nil {
-		return status, rpc.Failed("cannot read the rules of the firewall", err)
-	}
-	if status.Fixed, err = a.fixedPorts(ctx); err != nil {
-		return status, err
-	}
-	markLeft(rules, status.Fixed)
-	status.IPv6 = rules.IPv6
-	for i, f := range status.Fixed {
-		f = whoGetsIn(rules, f)
-		if f.Purpose == sshPurpose && f.Only != "" {
-			// It is only about the advice, and the setup says itself what is wrong.
-			if f.Alone, err = a.sshAlone(ctx); err != nil {
-				slog.Warn("cannot tell whether the setup leaves the SSH server alone", "error", err)
-			}
-		}
-		status.Fixed[i] = f
-	}
-	for _, r := range rules.All {
-		// Fixed says what there is to say about the rules of the setup.
-		managed := false
-		if strings.HasPrefix(r.Comment, setupTag) && r.Rule != nil {
-			_, managed = fixedPort(status.Fixed, *r.Rule)
-		}
-		if !managed {
-			status.Rules = append(status.Rules, r.FirewallEntry)
-		}
-	}
-	status.Services, err = a.services()
-	return status, err
-}
-
-// accessTo returns the rules about a port of the server, as the setup judges them.
-func accessTo(rules firewall.Rules, f api.FixedPort) firewall.Access {
-	if port, err := strconv.Atoi(f.Port); err == nil && f.Purpose == sshPurpose {
-		return rules.SSH(port)
-	}
-	return rules.Web(f.Port + "/" + f.Proto)
-}
-
-// whoGetsIn fills in what the rules say about a port of the server.
-func whoGetsIn(rules firewall.Rules, f api.FixedPort) api.FixedPort {
-	port := f.Port + "/" + f.Proto
-	access := accessTo(rules, f)
-	all, some := access.WhoGetsIn()
-	if f.Purpose == sshPurpose && !all && !some {
-		// The setup does not trust the name of an application. Its ports are in the files of
-		// ufw, and they tell who gets in now.
-		exact := rules.Web(port)
-		if all, _ = exact.WhoGetsIn(); all {
-			access = exact
-		}
-	}
-	if f.Open = all; f.Open {
-		f.Unclear = access.MayClose()
-		return f
-	}
-	what := map[string]string{sshPurpose: sshPurpose, "Websites and the panel": "the websites and the panel"}[f.Purpose]
-	if f.Limited = access.Limit(cmp.Or(what, "the websites"), port); f.Limited == "" && port == "443/udp" {
-		// The setup leaves that as it is as well, see firewall.Rules.Has.
-		f.Limited = rules.Web("443/tcp").Limit("the websites", "443/tcp")
-	}
-	if f.Limited != "" {
-		return f
-	}
-	state := rules.Port(port)
-	f.Closed = state.Closing
-	var open []string
-	for _, ipv6 := range []bool{false, true} {
-		kind := api.AddressKind(ipv6)
-		if rules.IPv6 && access.Closing(ipv6) == "" && !slices.Contains(state.Missing, firewall.Everybody(kind)) {
-			open = append(open, kind)
-		}
-	}
-	if len(open) == 1 {
-		f.Only = open[0]
-	}
-	return f
 }
 
 // services returns what listens on the ports of this server, by port.

@@ -1,0 +1,453 @@
+package firewall
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+// Path is the file with what the firewall is to have. Only root reads and writes it, with changeLock.
+const Path = "/etc/simple-panel/firewall.json"
+
+// Wanted is what the firewall is to have: everybody at the ports of the websites, whoever SSH is for at the ports of sshd, and the list of
+// the panel.
+type Wanted struct {
+	SSH   []netip.Prefix // or everybody, if there is none
+	Rules []api.FirewallRule
+
+	// Due says that a change of this has begun and has not come to its end, and Going which rules of somebody else it is to delete.
+	Due   bool     `json:",omitempty"`
+	Going []string `json:",omitempty"`
+
+	// Loading is true while ufw loads all rules. It turns the firewall off for that, also for the next start of the system.
+	Loading bool `json:",omitempty"`
+}
+
+// Server is the firewall of this server, for the agent and for the setup.
+type Server struct {
+	Root  string // which is / except in tests
+	Run   sysrun.Runner
+	Write func(path string, data []byte) error
+	Say   func(string)
+}
+
+// Read returns what the firewall is to have. The setup writes the file, so there is only false before that.
+func (s Server) Read() (want Wanted, there bool, err error) {
+	data, err := os.ReadFile(filepath.Join(s.Root, Path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return want, false, nil
+	}
+	if err != nil {
+		return want, false, err
+	}
+	if err := json.Unmarshal(data, &want); err != nil {
+		return want, false, fmt.Errorf("%s: %w", Path, err)
+	}
+	for _, network := range want.SSH {
+		if err := ident.CheckNetwork(network); err != nil {
+			return want, false, fmt.Errorf("%s: %w", Path, err)
+		}
+	}
+	for _, r := range want.Rules {
+		if err := r.Check(); err != nil {
+			return want, false, fmt.Errorf("%s: %w", Path, err)
+		}
+	}
+	return want, true, nil
+}
+
+func (s Server) save(want Wanted) error {
+	data, err := json.MarshalIndent(want, "", "  ")
+	if err != nil {
+		return err
+	}
+	return s.Write(Path, append(data, '\n'))
+}
+
+// lines returns the rules in the order in which they are added: SSH first. A port that the server itself uses is not one of the list.
+func (w Wanted) lines(ssh []int, ipv6 bool) (lines []line) {
+	add := func(port string, proto, comment string, from []netip.Prefix) {
+		number, _ := ident.ParsePort(port) // sshd listens at it
+		rules := []api.FirewallRule{{Port: number, Proto: proto}}
+		if len(from) > 0 {
+			rules = nil
+		}
+		for _, network := range from {
+			rules = append(rules, api.FirewallRule{Port: number, Proto: proto, From: &network})
+		}
+		for _, r := range rules {
+			lines = append(lines, linesOf(r, comment, ipv6)...)
+		}
+	}
+	for _, port := range ssh {
+		add(fmt.Sprint(port), "tcp", sshComment, w.SSH)
+	}
+	add("80", "tcp", webComment, nil)
+	add("443", "tcp", webComment, nil)
+	add("443", "udp", webComment, nil)
+	for _, r := range w.Rules {
+		if !isFixed(r, ssh) {
+			lines = append(lines, linesOf(r, commentOf(r.Note), ipv6)...)
+		}
+	}
+	return lines
+}
+
+// isFixed reports whether this server itself uses a port. ssh are the ports of sshd.
+func isFixed(r api.FirewallRule, ssh []int) bool {
+	port := r.Port.String()
+	return port == "443" || r.Proto == "tcp" && (port == "80" || slices.ContainsFunc(ssh, func(at int) bool { return fmt.Sprint(at) == port }))
+}
+
+// Going says which rules go that are not wanted.
+type Going int
+
+const (
+	// Nothing goes. Whatever is missing is added, unless somebody has made another rule about the same connections: that one was made
+	// on purpose, perhaps over SSH in an emergency.
+	Nothing Going = iota
+	// Ours are those that the panel has made before, such as for a port that SSH has left.
+	Ours
+	// Named are these and those in Wanted.Going.
+	Named
+)
+
+// UnnamedError says that there is a rule of somebody else that nobody was asked about.
+type UnnamedError struct{ Rules []string }
+
+func (e *UnnamedError) Error() string {
+	return "somebody has added a rule to the firewall since: " + strings.Join(e.Rules, ", ")
+}
+
+// Change has the firewall get something else. It is noted before, so that a change that is cut off or fails is finished by the next Keep.
+func (s Server) Change(ctx context.Context, want Wanted, ssh []int) error {
+	f, err := readFiles(s.Root)
+	if err != nil {
+		return err
+	}
+	var unnamed []string
+	for _, l := range f.lines {
+		if name := l.String(); !l.isOurs() && !slices.Contains(want.Going, name) && !slices.Contains(unnamed, name) {
+			unnamed = append(unnamed, name)
+		}
+	}
+	if len(unnamed) > 0 {
+		return &UnnamedError{unnamed}
+	}
+	want.Due = true
+	if err := s.save(want); err != nil {
+		return err
+	}
+	return s.Keep(ctx, want, ssh, Named)
+}
+
+// Keep brings the firewall to what is wanted. It can be repeated at any time: what is there already stays as it is. At no moment does it keep
+// out somebody who is wanted before and afterwards: first everything is added that is missing, the kernel is asked whether it has it, and
+// only then something goes, and that is always asked again. ssh are the ports of sshd. Without any, nobody knows them, and the rules for
+// SSH stay as they are. A firewall that is off gets its rules and stays off.
+func (s Server) Keep(ctx context.Context, want Wanted, ssh []int, going Going) error {
+	ctx = context.WithoutCancel(ctx) // ufw does each change in several steps
+	if _, there, err := s.Read(); err != nil {
+		return err
+	} else if !there {
+		if err := s.save(want); err != nil {
+			return err
+		}
+	}
+	if want.Due && going < Named {
+		going = Named
+	}
+	if want.Loading {
+		if err := s.load(ctx, &want); err != nil {
+			return err
+		}
+	}
+	f, err := readFiles(s.Root)
+	if err != nil {
+		return err
+	}
+	lines := want.lines(ssh, f.ipv6)
+	var needed []line // which the firewall must have before anything goes
+	var made []string
+	for _, l := range lines {
+		if going < Named && slices.ContainsFunc(f.lines, func(there line) bool { return !there.isOurs() && there.about() == l.about() }) {
+			continue // see Nothing
+		}
+		needed = append(needed, l)
+		args := append(l.words(false), "comment", l.comment)
+		if call := strings.Join(args, " "); slices.Contains(f.lines, l) || slices.Contains(made, call) { // one is for both kinds of addresses
+			continue
+		} else {
+			made = append(made, call)
+		}
+		s.Say("Opening port " + l.port + "/" + l.proto + " for " + cmp.Or(l.from, "everybody"))
+		if _, err := s.ufw(ctx, args...); err != nil {
+			return err
+		}
+	}
+	if f, err = s.loaded(ctx, &want, needed); err != nil {
+		return err
+	}
+	if going >= Ours && !f.refuses {
+		s.Say("The firewall let in whatever no rule was about. Closing that")
+		if _, err := s.ufw(ctx, "default", "deny", "incoming"); err != nil {
+			return err
+		}
+		if on, err := s.On(ctx); err != nil {
+			return err
+		} else if on {
+			if err := s.load(ctx, &want); err != nil {
+				return err
+			}
+		}
+	}
+	goes := func(l line) bool {
+		if slices.Contains(lines, l) || len(ssh) == 0 && l.comment == sshComment {
+			return false
+		}
+		return going >= Ours && l.isOurs() || going == Named && slices.Contains(want.Going, l.String())
+	}
+	// What keeps somebody out goes first, or he would be out for a moment if a rule before it lets him in.
+	made = nil
+	for _, closes := range []bool{true, false} {
+		for _, l := range f.lines {
+			call := strings.Join(l.words(true), " ")
+			if l.closes() != closes || !goes(l) || slices.Contains(made, call) {
+				continue
+			}
+			made = append(made, call)
+			if _, err := s.loaded(ctx, &want, needed); err != nil {
+				return err
+			}
+			if name := l.String(); !slices.Contains(made, name) { // it can have a second half
+				made = append(made, name)
+				s.Say("Removing a rule of the firewall: " + name)
+			}
+			if _, err := s.ufw(ctx, append([]string{"delete"}, l.words(true)...)...); err != nil {
+				return err
+			}
+		}
+	}
+	if f, err = s.loaded(ctx, &want, needed); err != nil {
+		return err
+	}
+	if i := slices.IndexFunc(f.lines, goes); i >= 0 {
+		return fmt.Errorf("ufw has not deleted a rule: %s", f.lines[i])
+	}
+	if going >= Named && len(ssh) > 0 && (want.Due || len(want.Going) > 0) {
+		want.Due, want.Going = false, nil
+		return s.save(want)
+	}
+	return nil
+}
+
+// loaded makes sure that the files and the kernel have some rules, and that the kernel has none that is not in the files. ufw writes its
+// files first, and ends without an error although the kernel has refused a rule.
+func (s Server) loaded(ctx context.Context, want *Wanted, needed []line) (files, error) {
+	f, differ, err := s.differ(ctx, needed)
+	if err != nil || len(differ) == 0 {
+		return f, err
+	}
+	s.Say("Loading all rules of the firewall again, because the kernel does not have what the files say")
+	if err := s.load(ctx, want); err != nil {
+		return f, err
+	}
+	if f, differ, err = s.differ(ctx, needed); err != nil || len(differ) == 0 {
+		return f, err
+	}
+	return f, fmt.Errorf("the firewall does not have what it should have, also after loading its rules again: %s", strings.Join(differ, ", "))
+}
+
+// differ names the rules that are only there in the files or only in the kernel. If the firewall is off, the kernel has none.
+func (s Server) differ(ctx context.Context, needed []line) (f files, differ []string, err error) {
+	if f, err = readFiles(s.Root); err != nil {
+		return f, nil, err
+	}
+	name := func(l line) {
+		if text := l.String(); !slices.Contains(differ, text) {
+			differ = append(differ, text)
+		}
+	}
+	for _, l := range needed {
+		if !slices.Contains(f.lines, l) {
+			name(l)
+		}
+	}
+	on, err := s.On(ctx)
+	if err != nil || !on {
+		return f, differ, err
+	}
+	kernel, err := s.kernel(ctx, f.ipv6)
+	if err != nil {
+		return f, nil, err
+	}
+	var there []line
+	for _, l := range f.lines {
+		there = append(there, l.inKernel()...)
+	}
+	// Each as often as in the files. A rule of somebody else can be the same for the kernel, such as "allow 3000" for "allow 3000/tcp", and
+	// would hide that ours is missing, or stay when it goes.
+	count := func(lines []line, l line) (n int) {
+		for _, other := range lines {
+			if other == l {
+				n++
+			}
+		}
+		return n
+	}
+	for _, l := range needed {
+		if k := l.inKernel()[0]; count(kernel, k) < count(there, k) {
+			name(l)
+		}
+	}
+	for _, l := range kernel {
+		if slices.Contains([]string{"tcp", "udp", ""}, l.proto) && count(kernel, l) > count(there, l) { // nobody has seen how it prints others
+			name(l)
+		}
+	}
+	return f, differ, nil
+}
+
+func (s Server) kernel(ctx context.Context, ipv6 bool) (lines []line, err error) {
+	for program, chain := range map[string]string{"/usr/sbin/iptables": "ufw-user-input", "/usr/sbin/ip6tables": "ufw6-user-input"} {
+		if program == "/usr/sbin/ip6tables" && !ipv6 {
+			continue
+		}
+		res, err := s.Run.Run(ctx, sysrun.Cmd{Path: program, Args: []string{"-S", chain}})
+		if err != nil {
+			return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(res.Stderr))
+		}
+		lines = append(lines, readKernel(res.Stdout, program == "/usr/sbin/ip6tables")...)
+	}
+	return lines, nil
+}
+
+// load has ufw load all rules, which turns the firewall on. ufw loads all of them or none, and leaves it off if the kernel refuses one.
+func (s Server) load(ctx context.Context, want *Wanted) error {
+	on, err := s.On(ctx)
+	if err != nil {
+		return err
+	}
+	want.Loading = true
+	if err := s.save(*want); err != nil {
+		return err
+	}
+	if on {
+		if _, err = s.ufw(ctx, "reload"); err != nil {
+			if on, unknown := s.On(ctx); unknown != nil {
+				return errors.Join(err, unknown)
+			} else if on { // another ufw runs, for example
+				want.Loading = false
+				return errors.Join(err, s.save(*want))
+			}
+			on = false
+		}
+	}
+	if !on {
+		if _, err := s.ufw(ctx, "--force", "enable"); err != nil {
+			return fmt.Errorf("the firewall is off, because it cannot load its rules. Run \"sudo ufw --force enable\" to see why: %w", err)
+		}
+	}
+	want.Loading = false
+	return s.save(*want)
+}
+
+// Enable turns the firewall on, also for the next start of the system.
+func (s Server) Enable(ctx context.Context, want Wanted) error {
+	return s.load(context.WithoutCancel(ctx), &want)
+}
+
+// On reports whether the firewall is on. An answer that says neither is an error, and not a firewall that is off.
+func (s Server) On(ctx context.Context) (bool, error) {
+	state, err := s.ufw(ctx, "status")
+	if err != nil {
+		return false, err
+	}
+	on, off := strings.Contains(state, "Status: active\n"), strings.Contains(state, "Status: inactive\n")
+	if on == off {
+		return false, fmt.Errorf("ufw does not say whether the firewall is on: %q", state)
+	}
+	return on, nil
+}
+
+func (s Server) ufw(ctx context.Context, args ...string) (string, error) {
+	res, err := s.Run.Run(ctx, sysrun.Cmd{Path: Program, Args: args})
+	if err != nil {
+		return "", fmt.Errorf("ufw %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(res.Stderr))
+	}
+	return res.Stdout, nil
+}
+
+// State is what the firewall has.
+type State struct {
+	On, Refuses, IPv6 bool
+
+	Missing []api.FirewallRule  // what is wanted and not there, in the files or in the kernel
+	Own     []api.FirewallRule  // rules of the list of the panel that are there, whether they are wanted or not
+	Others  []api.FirewallOther // all that are not wanted, also from the panel, but not those in Own
+}
+
+// Look returns what the firewall has. It changes nothing.
+func (s Server) Look(ctx context.Context, want Wanted, ssh []int) (state State, err error) {
+	if state.On, err = s.On(ctx); err != nil {
+		return state, err
+	}
+	f, err := readFiles(s.Root)
+	if err != nil {
+		return state, err
+	}
+	state.Refuses, state.IPv6 = f.refuses, f.ipv6
+	var kernel []line
+	if state.On {
+		if kernel, err = s.kernel(ctx, f.ipv6); err != nil {
+			return state, err
+		}
+	}
+	rule := func(l line) (r api.FirewallRule, ok bool) {
+		if r.Port, err = ident.ParsePort(l.port); err != nil {
+			return r, false
+		}
+		if r.Proto = l.proto; l.from != "" {
+			network, err := ident.ParseNetwork(l.from)
+			if err != nil {
+				return r, false
+			}
+			r.From = &network
+		}
+		return r, r.Check() == nil
+	}
+	add := func(to *[]api.FirewallRule, l line) bool {
+		r, ok := rule(l)
+		if ok && !slices.ContainsFunc(*to, r.Same) {
+			*to = append(*to, r)
+		}
+		return ok
+	}
+	wanted := want.lines(ssh, f.ipv6)
+	for _, l := range wanted {
+		if !slices.Contains(f.lines, l) || state.On && !slices.Contains(kernel, l.inKernel()[0]) {
+			add(&state.Missing, l)
+		}
+	}
+	for _, l := range f.lines {
+		if l.isOurs() && l.comment != sshComment && l.comment != webComment && l.action == "allow" && l.network+l.to+l.fromPort == "" && add(&state.Own, l) || slices.Contains(wanted, l) {
+			continue
+		}
+		if other := (api.FirewallOther{Text: l.String(), Closes: l.closes()}); !slices.Contains(state.Others, other) {
+			state.Others = append(state.Others, other)
+		}
+	}
+	return state, nil
+}

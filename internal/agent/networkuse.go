@@ -164,19 +164,19 @@ func (a *Agent) usesOf(ctx context.Context, place serverPlace, asked ...networkA
 	}
 	limited, cancel := context.WithTimeout(ctx, sshPortsWait)
 	defer cancel()
-	fixed, err := a.fixedPorts(limited)
+	ssh, err := a.sshPorts(limited)
 	if err != nil && limited.Err() != nil {
 		unknown("It is not known at which ports SSH listens, because sshd or systemd does not answer.", err)
 	} else if err != nil {
 		unknown("It is not known at which ports SSH listens.", err)
-	} else if !slices.ContainsFunc(fixed, func(f api.FixedPort) bool { return f.Purpose == sshPurpose }) {
+	} else if len(ssh) == 0 {
 		unknown("It is not known at which ports SSH listens: neither its settings nor systemd have any.", nil)
 	}
 	if uses.forwards, err = a.mayForward(ctx); err != nil {
 		unknown("It is not known whether rules of this server send connections to its ports somewhere else.", err)
 	}
 	for port, use := range uses.ports {
-		use.SSH = slices.ContainsFunc(fixed, func(f api.FixedPort) bool { return f.Purpose == sshPurpose && f.Port == port.String() })
+		use.SSH = slices.ContainsFunc(ssh, func(at int) bool { return strconv.Itoa(at) == port.String() })
 	}
 	if err := a.findListeners(ctx, uses); err != nil {
 		for _, use := range uses.ports {

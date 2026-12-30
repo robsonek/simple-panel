@@ -45,7 +45,6 @@ func TestWhatIsNotThereIsSaid(t *testing.T) {
 		"a program, without an answer":  {silent: api.OpProgramsStatus, get: site + "/program/queue", status: 503, says: "The panel does not know this program, and the server could not be asked about it. Nothing was done. Try again in a moment."},
 		"PHP":                           {get: other + "/redis", status: 404, says: "This site does not run PHP."},
 		"a rule":                        {post: "/firewall/99/delete", page: "/firewall", status: 404, says: "This rule does not exist. It may have been deleted."},
-		"no rule at all":                {post: "/firewall/unlisted/delete", page: "/firewall", form: []string{"port", "x"}, status: 400, says: "This is no rule of the firewall."},
 		"a service":                     {post: "/server/services/restart", form: []string{"service", "ssh"}, status: 400, says: "The panel cannot restart this."},
 		"updates":                       {post: "/server/updates/install", form: []string{"source", "x"}, status: 400, says: "The panel does not know what is to be updated."},
 		"how updates are installed":     {post: "/server/updates/mode", form: []string{"source", api.SourceSecurity, "mode", "manual"}, status: 400, says: "These updates cannot be changed."},

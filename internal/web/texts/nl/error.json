@@ -22,7 +22,6 @@
   "no_redis": "Deze website heeft deze Redis niet. Mogelijk is hij verwijderd.",
   "no_php": "Deze website gebruikt geen PHP.",
   "no_recommendation": "Het paneel kent deze aanbeveling niet.",
-  "no_rule": "Dit is geen regel van de firewall.",
   "no_service": "Het paneel kan dit niet herstarten.",
   "no_updates": "Het paneel weet niet wat er moet worden bijgewerkt.",
   "no_update_mode": "Deze updates kunnen niet worden gewijzigd.",

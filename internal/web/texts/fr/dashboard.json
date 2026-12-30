@@ -6,7 +6,6 @@
   "more_bars": {"one": "Et {n} autre : {titles}.", "many": "Et {n} autres : {titles}.", "other": "Et {n} autres : {titles}."},
   "can_wait": "Peut attendre",
   "show_each": "Les afficher un par un",
-
   "firewall_differs": "Le pare-feu n’est pas comme dans le panneau",
   "firewall_differs_text": "La dernière modification de ses règles a échoué ou a été interrompue, ou il manque certains de vos ports sur le serveur.",
   "backups_odd": "Quelque chose est inhabituel dans les sauvegardes",
@@ -15,9 +14,7 @@
   "place_of_site": "{words} ({place})",
   "more_sites_odd": {"one": "La page Sauvegardes nomme {n} autre site.", "many": "La page Sauvegardes nomme {n} autres sites.", "other": "La page Sauvegardes nomme {n} autres sites."},
   "ports_closed": {"one": "{n} port dont ce serveur a besoin est fermé", "many": "{n} de ports dont ce serveur a besoin sont fermés", "other": "{n} ports dont ce serveur a besoin sont fermés"},
-  "ports_partly": {"one": "{n} port dont ce serveur a besoin n’est pas ouvert à tout le monde", "many": "{n} de ports dont ce serveur a besoin ne sont pas ouverts à tout le monde", "other": "{n} ports dont ce serveur a besoin ne sont pas ouverts à tout le monde"},
-  "port_closed": "{port}, {purpose} : {state}.",
-
+  "port_closed": "La règle du port {port} ({purpose}) manque.",
   "many_service_off": {"one": "Le PHP de {n} site est désactivé, ou le sera après le prochain redémarrage du serveur", "many": "Le PHP de {n} de sites est désactivé, ou le sera après le prochain redémarrage du serveur", "other": "Le PHP de {n} sites est désactivé, ou le sera après le prochain redémarrage du serveur"},
   "many_service_missing": {"one": "Le PHP de {n} site n’est pas installé", "many": "Le PHP de {n} de sites n’est pas installé", "other": "Le PHP de {n} sites n’est pas installé"},
   "many_service_old": {"one": "Le PHP de {n} site utilise encore le programme d’avant une mise à jour", "many": "Le PHP de {n} de sites utilise encore le programme d’avant une mise à jour", "other": "Le PHP de {n} sites utilise encore le programme d’avant une mise à jour"},
@@ -41,9 +38,7 @@
   "many_program_differ": {"one": "{n} site a des programmes qui ne sont pas comme dans le panneau", "many": "{n} de sites ont des programmes qui ne sont pas comme dans le panneau", "other": "{n} sites ont des programmes qui ne sont pas comme dans le panneau"},
   "many_updates_off": "Mises à jour automatiques inhabituelles pour {names}",
   "many_repository": "Problème avec les dépôts : {names}",
-
   "advice": {"one": "**{n} recommandation :** {first}", "many": "**{n} de recommandations,** d’abord : {first}", "other": "**{n} recommandations,** d’abord : {first}"},
-
   "all_sites": {"one": "Afficher {n} site", "many": "Afficher les {n} de sites", "other": "Afficher les {n} sites"},
   "sites_bad": {"one": "{n} avec un problème", "many": "{n} avec un problème", "other": "{n} avec un problème"},
   "sites_odd": {"one": "{n} à vérifier", "many": "{n} à vérifier", "other": "{n} à vérifier"},
@@ -52,7 +47,6 @@
   "sites_active": {"one": "{n} actif", "many": "{n} actifs", "other": "{n} actifs"},
   "sites_not_alone": {"one": "{n} sans problème propre", "many": "{n} sans problème propre", "other": "{n} sans problème propre"},
   "sites_disabled": {"one": "{n} désactivé", "many": "{n} désactivés", "other": "{n} désactivés"},
-
   "this_server": "Ce serveur",
   "load_and_disks": "Charge, disques",
   "load_before": "{load} en moyenne sur 15 min",
@@ -64,7 +58,6 @@
   "no_backups": "Aucune sauvegarde n’est faite",
   "no_backup_yet": "Aucune pour l’instant",
   "not_everywhere": "{time}, mais pas encore à chaque emplacement",
-
   "last_jobs": "Dernières opérations",
   "all_jobs": "Toutes les opérations"
 }

@@ -6,7 +6,6 @@
   "more_bars": {"one": "And {n} more: {titles}.", "other": "And {n} more: {titles}."},
   "can_wait": "Can wait",
   "show_each": "Show each of them",
-
   "firewall_differs": "The firewall is not as in the panel",
   "firewall_differs_text": "The last change of its rules failed or was interrupted, or the server does not have all of your ports.",
   "backups_odd": "Something about the backups is not as usual",
@@ -15,9 +14,7 @@
   "place_of_site": "{words} ({place})",
   "more_sites_odd": {"one": "The page Backups names {n} other site.", "other": "The page Backups names {n} other sites."},
   "ports_closed": {"one": "A port that this server needs is closed", "other": "{n} ports that this server needs are closed"},
-  "ports_partly": {"one": "A port that this server needs is not open to everybody", "other": "{n} ports that this server needs are not open to everybody"},
-  "port_closed": "{port}, {purpose}: {state}.",
-
+  "port_closed": "The rule for port {port} ({purpose}) is missing.",
   "many_service_off": {"one": "PHP of {n} site is turned off, or will be after the next restart of the server", "other": "PHP of {n} sites is turned off, or will be after the next restart of the server"},
   "many_service_missing": {"one": "PHP of {n} site is not installed", "other": "PHP of {n} sites is not installed"},
   "many_service_old": {"one": "PHP of {n} site still runs the program from before an update", "other": "PHP of {n} sites still runs the program from before an update"},
@@ -41,9 +38,7 @@
   "many_program_differ": {"one": "{n} site has programs that are not as in the panel", "other": "{n} sites have programs that are not as in the panel"},
   "many_updates_off": "Automatic updates are not as usual for {names}",
   "many_repository": "Something is wrong with the repositories of {names}",
-
   "advice": {"one": "**{n} recommendation:** {first}", "other": "**{n} recommendations,** first of all: {first}"},
-
   "all_sites": {"one": "Show the site", "other": "Show all {n} sites"},
   "sites_bad": {"one": "{n} with a problem", "other": "{n} with a problem"},
   "sites_odd": {"one": "{n} to look at", "other": "{n} to look at"},
@@ -52,7 +47,6 @@
   "sites_active": {"one": "{n} active", "other": "{n} active"},
   "sites_not_alone": {"one": "{n} without a problem of its own", "other": "{n} without a problem of their own"},
   "sites_disabled": {"one": "{n} disabled", "other": "{n} disabled"},
-
   "this_server": "This server",
   "load_and_disks": "Load, disks",
   "load_before": "{load} within 15 minutes",
@@ -64,7 +58,6 @@
   "no_backups": "No backups are made",
   "no_backup_yet": "None yet",
   "not_everywhere": "{time}, but not in every place yet",
-
   "last_jobs": "Last jobs",
   "all_jobs": "All jobs"
 }

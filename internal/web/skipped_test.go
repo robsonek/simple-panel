@@ -122,7 +122,6 @@ func (p *serverPanel) coversOf() map[string]func() {
 		},
 		"no firewall":               func() { p.firewall = api.FirewallStatus{} },
 		"the firewall is off":       func() { p.firewall.Active = false },
-		"no word about its policy":  func() { p.firewall.Incoming = "" },
 		"no backups":                func() { p.backups = api.BackupList{} },
 		"a backup runs":             func() { p.backups.Running, p.backups.NextLater, p.backups.Next = true, true, time.Time{} },
 		"no answer about the timer": func() { p.backups.NextUnknown, p.backups.Next = true, time.Time{} },

@@ -35,7 +35,6 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth"
-	"github.com/robsonek/simple-panel/internal/firewall"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
@@ -591,18 +590,6 @@ func TestSetupFromScratch(t *testing.T) {
 	}
 	freshInstall(t)
 	outsideNetwork(t)
-	// Somebody has deleted one half of two rules. What is left looks like the whole, and
-	// checkOpenPorts tries both kinds of addresses.
-	exec.Command("cloud-init", "status", "--wait").Run()
-	aptGet(t, "update")
-	aptGet(t, "install", "ufw")
-	const logged = "\nufw allow log 80/tcp comment 'mine'\n"
-	for _, args := range []string{"allow 22/tcp", "allow log 80/tcp comment mine", "--force delete 4", "--force delete 1"} {
-		output(t, "/usr/sbin/ufw", strings.Fields(args)...)
-	}
-	if left := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(left, "\nufw allow 22/tcp\n") || !strings.Contains(left, logged) {
-		t.Fatalf("rules %s", left)
-	}
 	key, public := newKey(t, "admin")
 	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
 	t.Logf("simple-panel setup:\n%s", out)
@@ -628,9 +615,6 @@ func TestSetupFromScratch(t *testing.T) {
 	checkTLSVersions(t)
 	checkOpenPorts(t)
 	checkPanelNames(t, "")
-	if rules := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(rules, logged) {
-		t.Errorf("the setup has replaced a rule of the owner:\n%s", rules)
-	}
 	checkSetupLinkIsNotLogged(t, b, link, token)
 	totp := b.createAccount(t, link, "admin")
 	b.signIn(t, "admin", totp)
@@ -700,11 +684,10 @@ func afterReboot(t *testing.T, state setupState) {
 }
 
 // What the setup finds out about a server before it changes anything, with the real
-// programs: the session that it runs in, the rules of ufw and the settings of sshd.
+// programs: the session that it runs in and the settings of sshd.
 func TestSetupLooksAtSSHFirst(t *testing.T) {
 	exec.Command("cloud-init", "status", "--wait").Run()
 	output(t, "/usr/bin/apt-get", "update")
-	aptGet(t, "install", "ufw")
 	startedByAdmin(t)
 	outsideNetwork(t)
 	_, key := newKey(t, "admin")
@@ -754,94 +737,6 @@ func TestSetupLooksAtSSHFirst(t *testing.T) {
 		}
 	}
 
-	// It gets as far as that if the rules do not lock this session out.
-	const goesOn = "reads none"
-	configure("Match User admin\nAuthorizedKeysFile none")
-	refused := "this session comes from " + client + ", and the rules of the firewall"
-	const office = "allow from 203.0.113.0/24 to any port 22 proto tcp"
-	rules := func() string { return output(t, "/usr/sbin/ufw", "show", "added") }
-	output(t, "/usr/sbin/ufw", strings.Fields(office)...)
-	before := etc(t)
-	if out := setup(); !strings.Contains(out, refused) || !strings.Contains(out, "Nothing was changed") {
-		t.Errorf("%s:\n%s", office, out)
-	}
-	if changed := different(before, etc(t)); len(changed) > 0 {
-		t.Errorf("changed: %v", changed)
-	}
-	for rule, want := range map[string]string{
-		"allow from " + client + " to any port 22 proto tcp": goesOn,
-		"prepend deny from " + client:                        refused,
-		"limit from 198.18.0.0/24 to any port 22 proto tcp":  goesOn,
-		"allow from " + client:                               goesOn,
-		"allow from " + client + " to any app OpenSSH":       goesOn,
-		"allow 22":                        goesOn,
-		"limit 22/tcp":                    goesOn,
-		"allow OpenSSH":                   goesOn,
-		"allow log 20:30/tcp":             goesOn,
-		"allow in on eth9 to any port 22": refused,
-		"allow 22/udp":                    refused,
-		"allow out 22/tcp":                refused,
-		"allow from " + client + " port 1000 to any port 22 proto tcp": refused,
-	} {
-		output(t, "/usr/sbin/ufw", strings.Fields(rule)...)
-		// Its files say the same as its output.
-		stored, err := firewall.ReadStored("/")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for line := range strings.Lines(rules()) {
-			text, _, _ := strings.Cut(strings.TrimSpace(line), " comment ")
-			if v4, v6 := stored.Places(text); strings.HasPrefix(text, "ufw ") && v4 < 0 && v6 < 0 {
-				t.Errorf("%q is in no file of ufw", text)
-			}
-		}
-		if out := setup(); !strings.Contains(out, want) {
-			t.Errorf("%s:\n%s\n%s", rule, out, rules())
-		}
-		output(t, "/usr/sbin/ufw", append([]string{"delete"}, strings.Fields(strings.TrimPrefix(rule, "prepend "))...)...)
-	}
-	// A rule of the owner against one kind of addresses is not replaced.
-	output(t, "/usr/sbin/ufw", "allow", "from", "0.0.0.0/0", "to", "any", "port", "22", "proto", "tcp")
-	output(t, "/usr/sbin/ufw", "deny", "from", "::/0", "to", "any", "port", "22", "proto", "tcp")
-	halves := rules()
-	out := setup()
-	_, remove, found := strings.Cut(out, `the firewall rule "ufw deny 22/tcp" closes port 22/tcp for IPv6, which this server needs; to remove it, run: ufw `)
-	if !found || rules() != halves {
-		t.Errorf("IPv6 is denied:\n%s\n%s", out, rules())
-	}
-	remove, _, _ = strings.Cut(remove, "\n")
-	output(t, "/usr/sbin/ufw", strings.Fields(remove)...)
-	if left := rules(); strings.Contains(left, "deny") || !strings.Contains(left, "\nufw allow 22/tcp\n") {
-		t.Errorf("after %q:\n%s", remove, left)
-	}
-	if out := setup(); !strings.Contains(out, goesOn) {
-		t.Errorf("after %q:\n%s", remove, out)
-	}
-	output(t, "/usr/sbin/ufw", "delete", "allow", "22/tcp")
-
-	// The firewall is on, and lets in whatever no rule is about. That is how this session
-	// got in, and the setup would end it.
-	for _, args := range []string{"allow in on eth9 to any port 22", "default allow incoming", "--force enable"} {
-		output(t, "/usr/sbin/ufw", strings.Fields(args)...)
-	}
-	if out := setup(); !strings.Contains(out, refused) {
-		t.Errorf("a firewall that lets everybody in:\n%s\n%s", out, rules())
-	}
-	for _, args := range []string{"disable", "default deny incoming", "delete allow in on eth9 to any port 22"} {
-		output(t, "/usr/sbin/ufw", strings.Fields(args)...)
-	}
-	// The advice, for a rule against this address, lets it in.
-	output(t, "/usr/sbin/ufw", "deny", "from", client)
-	_, advice, _ := strings.Cut(setup(), "To let it in, run: ")
-	advice, _, _ = strings.Cut(advice, ".\n")
-	advice = strings.TrimSuffix(strings.TrimSpace(advice), ".")
-	if !strings.HasPrefix(advice, "ufw prepend allow from "+client+" to any port 22") {
-		t.Fatalf("advice %q", advice)
-	}
-	output(t, "/usr/sbin/ufw", strings.Fields(advice)[1:]...)
-	if out := setup(); !strings.Contains(out, goesOn) {
-		t.Errorf("after %q:\n%s\n%s", advice, out, rules())
-	}
 	if _, err := os.Stat("/home/admin/.ssh"); err == nil {
 		t.Error("the administrator has got the key")
 	}

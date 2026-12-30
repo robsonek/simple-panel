@@ -2,7 +2,6 @@
   "in_agent_log": "The reason is in the log of the agent.",
   "late": "The server did not answer in time.",
   "not_told": "The agent has not told.",
-
   "disks": "the disks",
   "disk_with": "the disk with {paths}",
   "how_full": "how full the disks are right now",
@@ -25,9 +24,6 @@
   "network_of": "what {names} can reach in the network",
   "network_of_not_said": "The server does not say that while a site is changed, or after a change that was cut off.",
   "firewall": "the firewall",
-  "firewall_rest": "what the firewall does with connections that no rule is about",
-  "firewall_strange": "It gives an answer that the panel does not know. Look at the output of `ufw status verbose` on the server.",
-
   "updates": "the updates",
   "pending_updates": "the pending updates",
   "versions": "which versions are installed",
@@ -39,7 +35,6 @@
   "files_not_yet": "The agent has started and has not looked at all of them yet.",
   "notify": "the notifications by mail",
   "email": "the e-mail address for Let's Encrypt",
-
   "settings": "the settings of the server",
   "clock": "whether the clock is right",
   "clock_soon": "The server has only just started, and it takes some minutes until the clock is set.",
@@ -49,7 +44,6 @@
   "mariadb_memory": "the memory of MariaDB",
   "redis_memory": "whether Redis gets the memory to write its data",
   "people": "whether an account of a person has a number that is meant for sites",
-
   "sites": "the sites",
   "memory_of_sites": "how much memory the sites use",
   "memory_of": "how much memory {site} uses",
@@ -62,7 +56,6 @@
   "programs_of": "the programs of {site}",
   "program_paused": "whether the program {name} of {site} is paused",
   "program_no_sense": "What the site has written about it cannot be read, or makes no sense.",
-
   "php_runs": "whether PHP runs",
   "certificate": "the certificate",
   "site": "the site",
@@ -70,7 +63,6 @@
   "disk_of_site": "how much disk the site takes",
   "cron": "how the cron jobs ran",
   "differences": "how the server differs from the panel",
-
   "ssh": "who can log in over SSH",
   "ssh_of_sites": "whether the sites can be reached over SSH",
   "ssh_no_agent": "SSH state unknown: the server agent does not answer, so the panel cannot tell whether SSH accepts passwords.",

@@ -2,7 +2,6 @@
   "in_agent_log": "Nedeni sunucu aracısının günlüğünde yazar.",
   "late": "Sunucu zamanında yanıt vermedi.",
   "not_told": "Sunucu aracısı bildirmedi.",
-
   "disks": "diskler",
   "disk_with": "disk ({paths})",
   "how_full": "disklerin şu anda ne kadar dolu olduğu",
@@ -25,9 +24,6 @@
   "network_of": "şu sitelerin ağda nerelere erişebildiği ({names})",
   "network_of_not_said": "Sunucu bunu, bir site değiştirilirken veya yarıda kesilen bir değişiklikten sonra bildirmez.",
   "firewall": "güvenlik duvarı",
-  "firewall_rest": "güvenlik duvarının, hiçbir kuralın kapsamadığı bağlantılara ne yaptığı",
-  "firewall_strange": "Panelin tanımadığı bir yanıt veriyor. Sunucuda `ufw status verbose` komutunun çıktısına bakın.",
-
   "updates": "güncellemeler",
   "pending_updates": "bekleyen güncellemeler",
   "versions": "hangi sürümlerin kurulu olduğu",
@@ -39,7 +35,6 @@
   "files_not_yet": "Sunucu aracısı yeni başladı ve hepsine henüz bakmadı.",
   "notify": "e-posta bildirimleri",
   "email": "Let's Encrypt için e-posta adresi",
-
   "settings": "sunucunun ayarları",
   "clock": "saatin doğru olup olmadığı",
   "clock_soon": "Sunucu daha yeni başladı; saatin ayarlanması birkaç dakika sürer.",
@@ -49,7 +44,6 @@
   "mariadb_memory": "MariaDB’nin belleği",
   "redis_memory": "Redis’in verilerini yazmak için bellek alıp alamadığı",
   "people": "bir kişinin hesabının siteler için ayrılmış bir numarası olup olmadığı",
-
   "sites": "siteler",
   "memory_of_sites": "sitelerin ne kadar bellek kullandığı",
   "memory_of": "{site} sitesinin ne kadar bellek kullandığı",
@@ -62,7 +56,6 @@
   "programs_of": "{site} sitesinin programları",
   "program_paused": "{site} sitesinin {name} programının duraklatılıp duraklatılmadığı",
   "program_no_sense": "Sitenin bununla ilgili yazdıkları okunamıyor ya da anlamsız.",
-
   "php_runs": "PHP’nin çalışıp çalışmadığı",
   "certificate": "sertifika",
   "site": "site",
@@ -70,7 +63,6 @@
   "disk_of_site": "sitenin diskte ne kadar yer kapladığı",
   "cron": "cron görevlerinin nasıl çalıştığı",
   "differences": "sunucunun panelden nasıl farklı olduğu",
-
   "ssh": "SSH üzerinden kimlerin bağlanabileceği",
   "ssh_of_sites": "sitelere SSH üzerinden ulaşılıp ulaşılamadığı",
   "ssh_no_agent": "SSH durumu bilinmiyor: Sunucu aracısı yanıt vermediği için panel, SSH’nin parola kabul edip etmediğini söyleyemez.",

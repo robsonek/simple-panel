@@ -6,7 +6,6 @@
   "more_bars": {"one": "E mais {n}: {titles}.", "many": "E mais {n}: {titles}.", "other": "E mais {n}: {titles}."},
   "can_wait": "Pode esperar",
   "show_each": "Mostrar cada um",
-
   "firewall_differs": "O firewall não está como no painel",
   "firewall_differs_text": "A última alteração das regras falhou ou foi interrompida, ou o servidor não tem todas as suas portas.",
   "backups_odd": "Algo nos backups não está como de costume",
@@ -19,13 +18,7 @@
     "many": "{n} de portas de que este servidor precisa estão fechadas",
     "other": "{n} portas de que este servidor precisa estão fechadas"
   },
-  "ports_partly": {
-    "one": "{n} porta de que este servidor precisa não está aberta para todos",
-    "many": "{n} de portas de que este servidor precisa não estão abertas para todos",
-    "other": "{n} portas de que este servidor precisa não estão abertas para todos"
-  },
-  "port_closed": "{port}, {purpose}: {state}.",
-
+  "port_closed": "Falta a regra da porta {port} ({purpose}).",
   "many_service_off": {
     "one": "O PHP de {n} site está desativado ou ficará assim depois do próximo reinício do servidor",
     "many": "O PHP de {n} de sites está desativado ou ficará assim depois do próximo reinício do servidor",
@@ -69,9 +62,7 @@
   },
   "many_updates_off": "As atualizações automáticas não estão como de costume: {names}",
   "many_repository": "Há algo errado com os repositórios: {names}",
-
   "advice": {"one": "**{n} recomendação:** {first}", "many": "**{n} de recomendações,** a primeira: {first}", "other": "**{n} recomendações,** a primeira: {first}"},
-
   "all_sites": {"one": "Mostrar {n} site", "many": "Mostrar todos os {n} de sites", "other": "Mostrar todos os {n} sites"},
   "sites_bad": {"one": "{n} com problema", "many": "{n} com problema", "other": "{n} com problema"},
   "sites_odd": {"one": "{n} para verificar", "many": "{n} para verificar", "other": "{n} para verificar"},
@@ -80,7 +71,6 @@
   "sites_active": {"one": "{n} ativo", "many": "{n} ativos", "other": "{n} ativos"},
   "sites_not_alone": {"one": "{n} sem problema próprio", "many": "{n} sem problema próprio", "other": "{n} sem problema próprio"},
   "sites_disabled": {"one": "{n} desativado", "many": "{n} desativados", "other": "{n} desativados"},
-
   "this_server": "Este servidor",
   "load_and_disks": "Carga, discos",
   "load_before": "{load} nos últimos 15 minutos",
@@ -92,7 +82,6 @@
   "no_backups": "Nenhum backup é feito",
   "no_backup_yet": "Nenhum ainda",
   "not_everywhere": "{time}, mas ainda não em todos os locais",
-
   "last_jobs": "Últimas operações",
   "all_jobs": "Todas as operações"
 }

@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -27,6 +28,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -784,15 +786,14 @@ func firewallRule(t *testing.T, port, proto, from, note string) api.FirewallRule
 	return r
 }
 
+// applyFirewall has the firewall get these rules. Whatever somebody else has made goes, as whoever answers the question of the page wants it.
 func applyFirewall(t *testing.T, rules ...api.FirewallRule) error {
 	t.Helper()
-	remove := []api.FirewallRule{}
-	for _, e := range firewallState(t).Rules {
-		if e.Own && e.Rule != nil {
-			remove = append(remove, *e.Rule)
-		}
+	request := api.FirewallApply{Rules: rules, Others: []string{}}
+	for _, other := range firewallState(t).Others {
+		request.Others = append(request.Others, other.Text)
 	}
-	_, err := call[struct{}](t, api.OpFirewallApply, api.FirewallApply{Rules: rules, Remove: remove})
+	_, err := call[struct{}](t, api.OpFirewallApply, request)
 	return err
 }
 
@@ -805,361 +806,125 @@ func firewallState(t *testing.T) api.FirewallStatus {
 	return state
 }
 
-// checkUnlistedRules: a rule of the panel that is not in its list stays until somebody deletes it.
-func checkUnlistedRules(t *testing.T) {
+// checkRulesOfOthers has somebody change the rules on the server with ufw. app is for port 9100, on which something listens.
+func checkRulesOfOthers(t *testing.T, app api.FirewallRule, check func(what string, want map[string]bool)) {
 	t.Helper()
-	old := firewallRule(t, "4711", "tcp", "", "")
-	if err := applyFirewall(t, old); err != nil {
+	ufw := func(args string) string { t.Helper(); return output(t, "/usr/sbin/ufw", strings.Fields(args)...) }
+	if err := applyFirewall(t, app); err != nil {
 		t.Fatal(err)
 	}
-	has := func() bool {
-		return slices.ContainsFunc(firewallState(t).Rules, func(e api.FirewallEntry) bool { return e.Own && e.Is(old) })
+	passedOn, outgoing := "route allow 9999", "allow out 25/tcp"
+	for _, args := range []string{passedOn, outgoing, "prepend deny from " + clientIP(3), "allow 9103/tcp", "allow in on eth9", "limit log 443/tcp comment mine", "allow OpenSSH", "delete allow 80/tcp"} {
+		ufw(args)
 	}
-	if _, err := call[struct{}](t, api.OpFirewallApply, api.FirewallApply{Remove: []api.FirewallRule{}}); err != nil || !has() {
-		t.Errorf("without a word about it, the rule is there: %v, %v", has(), err)
-	}
-	if _, err := call[struct{}](t, api.OpFirewallApply, api.FirewallApply{}); err == nil || !has() {
-		t.Errorf("a request without what goes: %v, %v", has(), err)
-	}
-	if _, err := call[struct{}](t, api.OpFirewallApply, api.FirewallApply{Remove: []api.FirewallRule{old}}); err != nil || has() {
-		t.Errorf("deleted by name, the rule is there: %v, %v", has(), err)
-	}
-}
-
-// setupWithRules sets up a server on which the owner has rules of ufw already.
-func setupWithRules(t *testing.T, public string) setupOutput {
-	t.Helper()
-	stopDailyApt(t)
-	aptGet(t, "update")
-	aptGet(t, "install", "ufw")
-	// A rule that closes a port which the setup needs. It is not touched.
-	output(t, "/usr/sbin/ufw", "deny", "log", "22")
-	added := func() string { return output(t, "/usr/sbin/ufw", "show", "added") }
-	before := added()
-	refused, err := simplePanel("setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
-	if err == nil || !strings.Contains(refused, `the firewall rule "ufw deny log 22" closes port 22/tcp`) || !strings.Contains(refused, "Nothing was changed") || added() != before || exists("/usr/sbin/nginx")() {
-		t.Errorf("setup behind a deny: %v\n%s", err, refused)
-	}
-	_, remove, _ := strings.Cut(refused, "to remove it, run: ufw ")
-	remove, _, _ = strings.Cut(remove, "\n")
-	output(t, "/usr/sbin/ufw", strings.Fields(remove)...)
-	// Rules that let in only some and name none of these ports, for example for a VPN. They
-	// say nothing about the websites and the panel, so the first setup opens those for
-	// everybody. For one that names the port, see checkOwnersRules.
-	some := [][]string{
-		{"allow", "OpenSSH"},
-		{"allow", "in", "on", "eth0"},
-		{"allow", "from", "10.0.0.0/8"},
-		{"allow", "from", "any", "port", "53"},
-	}
-	for _, args := range some {
-		output(t, "/usr/sbin/ufw", args...)
-	}
-	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
-	stopDailyApt(t)
-	for _, port := range []int{22, 80, 443} {
-		if !reaches(clientIP(2), serverIP, port) {
-			t.Errorf("port %d is closed after the setup:\n%s", port, added())
+	check("rules of somebody else", map[string]bool{clientIP(3) + " 9100": false, clientIP(2) + " 9103": true, clientIP(2) + " 80": false})
+	state := firewallState(t)
+	var names []string
+	for _, other := range state.Others {
+		names = append(names, other.Text)
+		if closes := strings.Contains(other.Text, "deny"); other.Closes != closes {
+			t.Errorf("%+v", other)
 		}
 	}
-	for _, args := range some {
-		output(t, "/usr/sbin/ufw", append([]string{"delete"}, args...)...)
+	slices.Sort(names)
+	if want := []string{"ufw allow 9103/tcp", "ufw allow OpenSSH", "ufw allow in on eth9", "ufw deny from " + clientIP(3), "ufw limit log 443/tcp"}; !slices.Equal(names, want) {
+		t.Errorf("the page names %q, want %q", names, want)
 	}
-	return out
-}
-
-// checkOwnersRules has the owner make rules that are about the port of a rule of the
-// panel. app is for port 9100, on which something listens.
-func checkOwnersRules(t *testing.T, app api.FirewallRule, check func(what string, want map[string]bool)) {
-	t.Helper()
-	ufw := func(args ...string) string { t.Helper(); return output(t, "/usr/sbin/ufw", args...) }
-	added := func() string { return ufw("show", "added") }
-
-	// Rules that write a log. ufw would replace them.
-	for _, mine := range []string{"allow log 9100/tcp", "limit log-all 9100/tcp", "deny log 9100/tcp"} {
-		ufw(strings.Fields(mine)...)
-		before := added()
-		err := applyFirewall(t, app)
-		if allowed := strings.HasPrefix(mine, "allow"); allowed != (err == nil) || !allowed && !strings.HasSuffix(err.Error(), "leaves alone: ufw "+mine) {
-			t.Errorf("%s: %v", mine, err)
-		}
-		if err := applyFirewall(t); err != nil {
-			t.Errorf("%s: %v", mine, err)
-		}
-		if after := added(); after != before {
-			t.Errorf("%s was changed:\n%s", mine, after)
-		}
-		ufw(append([]string{"delete"}, strings.Fields(mine)...)...)
-	}
-
-	// Rules in front that close the port without being about exactly the same.
-	for _, mine := range []string{"deny 9100", "reject 9000:9200/tcp", "deny proto tcp from any"} {
-		ufw(strings.Fields(mine)...)
-		if err := applyFirewall(t, app); err == nil || !strings.Contains(err.Error(), "conflict: The firewall has another rule about port 9100/tcp for everybody") {
-			t.Errorf("%s: %v", mine, err)
-		}
-		check(mine, map[string]bool{clientIP(2) + " 9100": false})
-		ufw(append([]string{"delete"}, strings.Fields(mine)...)...)
-	}
-	// Behind the rule it changes nothing.
-	if err := applyFirewall(t, app); err != nil {
-		t.Error(err)
-	}
-	ufw("deny", "9100")
-	if err := applyFirewall(t, app); err != nil {
-		t.Errorf("a deny behind the rule: %v", err)
-	}
-	check("a deny behind the rule", map[string]bool{clientIP(2) + " 9100": true})
-	ufw("delete", "deny", "9100")
-
-	// The owner turns on logging for a rule of the panel. It can still be deleted.
-	ufw("allow", "log", "9100/tcp", "comment", "simple-panel rule")
-	if err := applyFirewall(t); err != nil {
-		t.Error(err)
-	}
-	check("a rule with a log is deleted", map[string]bool{clientIP(2) + " 9100": false})
-	checkUnlistedRules(t)
-
-	// The setup leaves such rules alone too.
-	ufw("allow", "log", "443/tcp", "comment", "mine")
-	before := added()
-	mustRun(t, "setup", "--non-interactive")
-	stopDailyApt(t)
-	if after := added(); after != before {
-		t.Errorf("the setup changed the rules:\n%s\nbefore\n%s", after, before)
-	}
-	ufw("allow", "443/tcp", "comment", "simple-panel: websites")
-
-	// He lets only some reach the panel. The page says so, and nothing opens it for others.
-	limit := []string{"from", clientIP(2), "to", "any", "port", "443", "proto", "tcp"}
-	ufw("delete", "allow", "443/tcp")
-	ufw("delete", "allow", "443/udp")
-	ufw(append([]string{"allow"}, limit...)...)
-	before = added()
-	limited := func() string {
-		t.Helper()
-		for _, f := range firewallState(t).Fixed {
-			if f.Port == "443" && f.Proto == "tcp" && !f.Open {
-				return f.Limited
-			}
-		}
-		return ""
-	}
-	if got := limited(); !strings.HasPrefix(got, "Only some addresses can reach the websites and the panel at port 443") || !strings.Contains(got, clientIP(2)) {
-		t.Errorf("the limited panel: %q", got)
-	}
-	if err := applyFirewall(t); err != nil {
-		t.Error(err)
-	}
-	out := mustRun(t, "setup", "--non-interactive")
-	if !strings.Contains(string(out), limited()) {
-		t.Errorf("the page says %q, and the setup\n%s", limited(), out)
-	}
-	if after := added(); after != before {
-		t.Errorf("rules with a limited panel:\n%s\nbefore\n%s", after, before)
-	}
-	check("a limited panel", map[string]bool{clientIP(2) + " 443": true, clientIP(3) + " 443": false})
-	ufw("allow", "443/tcp", "comment", "simple-panel: websites")
-	ufw("allow", "443/udp", "comment", "simple-panel: websites")
-	ufw(append([]string{"delete", "allow"}, limit...)...)
-
-	// An application is known by the ports that ufw has for it.
-	const profile = "/etc/ufw/applications.d/sp-test"
-	if err := os.WriteFile(profile, []byte("[My App]\ntitle=x\ndescription=x\nports=9100/tcp\n\n[Other App]\ntitle=x\ndescription=x\nports=9200/tcp\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	ufw("deny", "Other App")
-	if err := applyFirewall(t, app); err != nil {
-		t.Errorf("a rule for another application: %v", err)
-	}
-	if err := applyFirewall(t); err != nil {
-		t.Error(err)
-	}
-	ufw("deny", "My App")
-	if err := applyFirewall(t, app); err == nil || !strings.Contains(err.Error(), "ufw deny 'My App'") {
-		t.Errorf("behind a rule for the application: %v", err)
-	}
-	for _, name := range []string{"My App", "Other App"} {
-		ufw("delete", "deny", name)
-	}
-	if err := os.Remove(profile); err != nil {
-		t.Fatal(err)
-	}
-
-	// SSH that is only open through an application, and websites that a rule closes for one
-	// kind of address.
-	ufw("allow", "OpenSSH")
-	ufw("delete", "allow", "22/tcp")
-	ufw("deny", "proto", "tcp", "from", "::/0", "to", "any", "port", "80")
-	for _, f := range firewallState(t).Fixed {
-		switch f.Port {
-		case "22":
-			if !f.Open {
-				t.Errorf("SSH through an application: %+v", f)
-			}
-		case "80":
-			if f.Open || f.Only != "IPv4" || f.Closed != "ufw deny 80/tcp" {
-				t.Errorf("a rule closes port 80 for IPv6: %+v", f)
-			}
-		}
-	}
-	check("SSH through an application", map[string]bool{clientIP(2) + " 22": true, clientIP(2) + " 80": true, "fd00:5::2 80": false})
-	ufw("allow", "22/tcp", "comment", "simple-panel: SSH")
-	ufw("delete", "allow", "OpenSSH")
-	ufw("allow", "80/tcp", "comment", "simple-panel: websites")
-}
-
-// checkOldSSHPort opens a port on the page that SSH has used before, while the rule from
-// that time is still there. app is for port 9100.
-func checkOldSSHPort(t *testing.T, app api.FirewallRule, check func(what string, want map[string]bool)) {
-	t.Helper()
-	output(t, "/usr/sbin/ufw", "allow", "9100/tcp", "comment", "simple-panel: SSH")
-	left := func() (texts []string) {
-		for _, e := range firewallState(t).Rules {
-			if e.Left {
-				texts = append(texts, e.Text)
-			}
-		}
-		return texts
-	}
-	if got := left(); !slices.Equal(got, []string{"ufw allow 9100/tcp"}) {
-		t.Errorf("left over from SSH: %q", got)
+	before := ufw("show added")
+	if _, err := call[struct{}](t, api.OpFirewallApply, api.FirewallApply{Rules: []api.FirewallRule{app}, Others: names[1:]}); err == nil || !strings.Contains(err.Error(), names[0]) || ufw("show added") != before {
+		t.Errorf("one goes that nobody was asked about: %v\n%s", err, ufw("show added"))
 	}
 	if err := applyFirewall(t, app); err != nil {
 		t.Error(err)
 	}
-	if got := left(); len(got) > 0 {
-		t.Errorf("still left over: %q", got)
+	check("without them", map[string]bool{clientIP(3) + " 9100": true, clientIP(2) + " 9103": false, clientIP(2) + " 80": true, clientIP(2) + " 443": true, clientIP(2) + " 22": true})
+	if left := ufw("show added"); !strings.Contains(left, "ufw "+passedOn+"\n") || !strings.Contains(left, "ufw "+outgoing+"\n") || len(firewallState(t).Others) > 0 {
+		t.Errorf("rules that are left:\n%s", left)
 	}
-	mustRun(t, "setup", "--non-interactive")
-	check("a port that SSH has left, after the setup", map[string]bool{clientIP(2) + " 9100": true})
-	if err := applyFirewall(t); err != nil {
-		t.Error(err)
-	}
-	check("closed on the page", map[string]bool{clientIP(2) + " 9100": false})
-}
+	ufw("route delete allow 9999")
+	ufw("delete " + outgoing)
 
-// checkKernelRules takes rules of the panel out of the kernel, as if it had refused them.
-func checkKernelRules(t *testing.T, app api.FirewallRule, check func(what string, want map[string]bool)) {
-	t.Helper()
-	const v6 = "fd00:5::2"
+	// The kernel has lost rules, as if it had refused them.
 	for client, args := range map[string][]string{
 		clientIP(2): {"/usr/sbin/iptables", "-D", "ufw-user-input"},
-		v6:          {"/usr/sbin/ip6tables", "-D", "ufw6-user-input"},
+		"fd00:5::2": {"/usr/sbin/ip6tables", "-D", "ufw6-user-input"},
 	} {
+		output(t, args[0], append(args[1:], "-p", "tcp", "-m", "tcp", "--dport", "9100", "-j", "ACCEPT")...)
+		check("not in the kernel", map[string]bool{client + " 9100": false})
+		if slices.ContainsFunc(firewallState(t).Rules, app.Same) {
+			t.Error("the page says that the port is open")
+		}
 		if err := applyFirewall(t, app); err != nil {
 			t.Error(err)
 		}
-		output(t, args[0], append(args[1:], "-p", "tcp", "--dport", "9100", "-j", "ACCEPT")...)
-		check("without the rule in the kernel", map[string]bool{client + " 9100": false})
-		if err := applyFirewall(t, app); err != nil {
-			t.Error(err)
-		}
-		check("applied again", map[string]bool{clientIP(2) + " 9100": true, v6 + " 9100": true})
-	}
-	if err := applyFirewall(t); err != nil {
-		t.Error(err)
-	}
-	check("deleted", map[string]bool{clientIP(2) + " 9100": false, v6 + " 9100": false})
-}
-
-// checkLimitOfRule limits the first rule, as somebody does on the server, with another one behind it that lets everybody in. The first
-// one only goes if somebody has confirmed that the limit goes as well.
-func checkLimitOfRule(t *testing.T, rules ...api.FirewallRule) {
-	t.Helper()
-	const around = "9090:9110/tcp"
-	limited, others := rules[0], rules[1:]
-	port := limited.Port.String() + "/" + limited.Proto
-	output(t, "/usr/sbin/ufw", "limit", port, "comment", "simple-panel rule")
-	output(t, "/usr/sbin/ufw", "allow", around)
-	for _, kept := range [][]api.FirewallRule{{limited}, nil} {
-		_, err := call[struct{}](t, api.OpFirewallApply, api.FirewallApply{Rules: others, Remove: []api.FirewallRule{limited}, Kept: kept})
-		if stays := kept != nil; (err != nil) != stays || stays && !strings.Contains(err.Error(), "nobody has confirmed that, so it stays") {
-			t.Errorf("a limit, confirmed: %t: %v", !stays, err)
-		} else if left := output(t, "/usr/sbin/ufw", "show", "added"); strings.Contains(left, "ufw limit "+port) != stays {
-			t.Errorf("a limit, confirmed: %t:\n%s", !stays, left)
-		}
-	}
-	output(t, "/usr/sbin/ufw", "delete", "allow", around)
-	if err := applyFirewall(t, rules...); err != nil {
-		t.Error(err)
+		check("loaded again", map[string]bool{client + " 9100": true})
 	}
 }
 
-// checkHalvesOfRules deletes halves of rules by their numbers, as somebody does who
-// reads "ufw status numbered". Port 9100 is one of the panel, 9103 one of the owner.
-func checkHalvesOfRules(t *testing.T, rules ...api.FirewallRule) {
+// alwaysReaches connects again and again from an address while change runs, and fails if a first packet is lost even once: the
+// kernel would only send the next one after a second.
+func alwaysReaches(t *testing.T, what, from string, port int, change func()) {
 	t.Helper()
-	number := func(port, kind string) string {
-		t.Helper()
-		for line := range strings.Lines(output(t, "/usr/sbin/ufw", "status", "numbered")) {
-			if m := regexp.MustCompile(`^\[ *(\d+)\] ` + port + `( \(v6\))? `).FindStringSubmatch(line); m != nil && (m[2] != "") == (kind == "IPv6") {
-				return m[1]
+	var wg sync.WaitGroup
+	var tried, lost atomic.Int32
+	done := make(chan struct{})
+	for range 4 {
+		wg.Go(func() {
+			for {
+				select {
+				case <-done:
+					return
+				default:
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 700*time.Millisecond)
+				conn, err := dialOutside(ctx, from, "tcp", net.JoinHostPort(serverIP, fmt.Sprint(port)))
+				cancel()
+				if tried.Add(1); err != nil {
+					lost.Add(1)
+				} else {
+					conn.Close()
+				}
+				time.Sleep(10 * time.Millisecond)
 			}
-		}
-		t.Fatalf("no rule for %s with %s", port, kind)
-		return ""
+		})
 	}
-	entry := func(state api.FirewallStatus, text string) (found api.FirewallEntry) {
-		for _, e := range state.Rules {
-			if e.Text == text {
-				found = e
-			}
-		}
-		return found
+	change()
+	close(done)
+	wg.Wait()
+	if lost.Load() > 0 || tried.Load() == 0 {
+		t.Errorf("%s: %s did not get in %d times of %d", what, from, lost.Load(), tried.Load())
 	}
-	for kind, left := range map[string]string{"IPv4": "IPv6", "IPv6": "IPv4"} {
-		for _, port := range []string{"9100/tcp", "9103/tcp", "443/udp"} {
-			output(t, "/usr/sbin/ufw", "--force", "delete", number(port, kind))
-		}
-		state := firewallState(t)
-		for _, text := range []string{"ufw allow 9100/tcp", "ufw allow 9103/tcp"} {
-			if e := entry(state, text); e.Only != left {
-				t.Errorf("without %s: %+v", kind, e)
-			}
-		}
-		for _, f := range state.Fixed {
-			if half := f.Port+"/"+f.Proto == "443/udp"; f.Open == half || half && f.Only != left {
-				t.Errorf("without %s: %+v", kind, f)
-			}
-		}
-		// The panel mends its own rule, and the setup the one for websites.
-		if err := applyFirewall(t, rules...); err != nil {
-			t.Error(err)
-		}
-		if e := entry(firewallState(t), "ufw allow 9100/tcp"); e.Only != "" || e.IPv4 == 0 || e.IPv6 == 0 {
-			t.Errorf("without %s, applied again: %+v", kind, e)
-		}
-		if out, err := simplePanel("setup", "--non-interactive"); err != nil {
-			t.Errorf("the setup without %s: %v\n%s", kind, err, out)
-		}
-		state = firewallState(t)
-		for _, f := range state.Fixed {
-			if !f.Open {
-				t.Errorf("without %s, after the setup: %+v", kind, f)
-			}
-		}
-		if e := entry(state, "ufw allow 9103/tcp"); e.Only != left {
-			t.Errorf("without %s, the owner's rule: %+v", kind, e)
-		}
+}
 
-		// The owner closes the other half. The panel never takes that rule away.
-		all := map[string]string{"IPv4": "0.0.0.0/0", "IPv6": "::/0"}[kind]
-		output(t, "/usr/sbin/ufw", "deny", "proto", "tcp", "from", all, "to", "any", "port", "9100")
-		for range 2 {
+// checkWhoReachesAPort changes port 9100 from everybody to a list, to another list and back. Whoever is wanted before and afterwards is
+// never out.
+func checkWhoReachesAPort(t *testing.T, check func(what string, want map[string]bool)) {
+	t.Helper()
+	probe := clientIP(2)
+	for i, step := range []struct {
+		sources []string
+		in      map[string]bool
+	}{
+		{[]string{""}, map[string]bool{clientIP(3) + " 9100": true, clientIP(6) + " 9100": true}},
+		{[]string{probe, clientIP(3), "fd00:5::/64"}, map[string]bool{clientIP(3) + " 9100": true, clientIP(6) + " 9100": false, "fd00:5::2 9100": true}},
+		{[]string{probe, clientIP(6)}, map[string]bool{clientIP(3) + " 9100": false, clientIP(6) + " 9100": true, "fd00:5::2 9100": false}},
+		{[]string{""}, map[string]bool{clientIP(3) + " 9100": true, "fd00:5::2 9100": true}},
+	} {
+		var rules []api.FirewallRule
+		for _, from := range step.sources {
+			rules = append(rules, firewallRule(t, "9100", "tcp", from, ""), firewallRule(t, "9100", "udp", from, ""))
+		}
+		apply := func() {
 			if err := applyFirewall(t, rules...); err != nil {
-				t.Error(err)
-			}
-			state = firewallState(t)
-			if own, denied := entry(state, "ufw allow 9100/tcp"), entry(state, "ufw deny 9100/tcp"); own.Only != left || denied.Only != kind {
-				t.Errorf("%s denied: %+v and %+v", kind, own, denied)
+				t.Errorf("%q: %v", step.sources, err)
 			}
 		}
-		output(t, "/usr/sbin/ufw", "delete", "deny", "9100/tcp")
-		if err := applyFirewall(t, rules...); err != nil {
-			t.Error(err)
+		if i == 0 { // nobody gets in yet
+			apply()
+		} else {
+			alwaysReaches(t, fmt.Sprintf("%q", step.sources), probe, 9100, apply)
 		}
-		output(t, "/usr/sbin/ufw", "allow", "9103/tcp")
+		check(fmt.Sprintf("%q", step.sources), step.in)
 	}
 }
 
@@ -1217,7 +982,7 @@ func TestSetupFirewallRules(t *testing.T) {
 	open := map[string]bool{
 		clientIP(2) + " 9100": true, v6 + " 9100": true, clientIP(2) + " 9101": false, clientIP(3) + " 9101": true, v6 + " 9101": false,
 		clientIP(2) + " 9102": false, v6 + " 9102": false,
-		clientIP(2) + " 9103": true, clientIP(2) + " 22": true, clientIP(2) + " 443": true,
+		clientIP(2) + " 9103": false, clientIP(2) + " 22": true, clientIP(2) + " 443": true,
 	}
 	if _, err := os.Stat(rebootFile); err == nil {
 		if err := os.Remove(rebootFile); err != nil {
@@ -1235,7 +1000,7 @@ func TestSetupFirewallRules(t *testing.T) {
 		if err := applyFirewall(t, app, some, game); err != nil {
 			t.Errorf("apply: %v", err)
 		}
-		if state := firewallState(t); !state.Active || len(state.Rules) != 4 {
+		if state := firewallState(t); !state.Active || len(state.Rules) != 3 {
 			t.Errorf("state after the reboot: %+v", state)
 		}
 		return
@@ -1244,7 +1009,13 @@ func TestSetupFirewallRules(t *testing.T) {
 	freshInstall(t)
 	outsideNetwork(t)
 	_, public := newKey(t, "admin")
-	out := setupWithRules(t, public)
+	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	stopDailyApt(t)
+	for _, port := range []int{22, 80, 443} {
+		if !reaches(clientIP(2), serverIP, port) {
+			t.Errorf("port %d is closed after the setup:\n%s", port, output(t, "/usr/sbin/ufw", "show", "added"))
+		}
+	}
 	b := newBrowser(clientIP(2))
 	b.gate = out.gate(t)
 	// The largest form has to get through nginx. Without a session it leads nowhere.
@@ -1257,11 +1028,10 @@ func TestSetupFirewallRules(t *testing.T) {
 	listen(9101)
 	listen(9102)
 	listen(9103)
-	output(t, "/usr/sbin/ufw", "allow", "9103/tcp") // the owner's
 	setup := output(t, "/usr/sbin/ufw", "show", "added")
 	sorted := func(rules string) string { return strings.Join(slices.Sorted(strings.Lines(rules)), "") }
 
-	check("before", map[string]bool{clientIP(2) + " 9100": false, clientIP(3) + " 9101": false, clientIP(2) + " 9103": true})
+	check("before", map[string]bool{clientIP(2) + " 9100": false, clientIP(3) + " 9101": false})
 	if err := applyFirewall(t, app, some, game); err != nil {
 		t.Fatal(err)
 	}
@@ -1277,21 +1047,16 @@ func TestSetupFirewallRules(t *testing.T) {
 			t.Errorf("no %q in\n%s", want, added)
 		}
 	}
-	before := etc(t)
-	if err := applyFirewall(t, game, some, app); err != nil {
+	// The port of SSH is not one of the list, whatever that says.
+	if err := applyFirewall(t, game, some, app, firewallRule(t, "22", "tcp", clientIP(3), "")); err != nil {
 		t.Error(err)
 	}
-	if again := output(t, "/usr/sbin/ufw", "show", "added"); again != added || len(different(before, etc(t))) > 0 {
-		t.Errorf("applying again changed %v:\n%s", different(before, etc(t)), again)
-	}
-	for _, port := range []string{"22", "80", "443"} {
-		if err := applyFirewall(t, app, some, game, firewallRule(t, port, "tcp", "", "")); err == nil || !strings.Contains(err.Error(), "conflict: Port "+port+"/tcp is used by this server itself") {
-			t.Errorf("port %s: %v", port, err)
-		}
+	if again := output(t, "/usr/sbin/ufw", "show", "added"); again != added {
+		t.Errorf("applying again changed the rules:\n%s", again)
 	}
 
 	state := firewallState(t)
-	if !state.Active || state.Incoming != "deny" || len(state.Fixed) != 4 || len(state.Rules) != 4 {
+	if !state.Active || !state.Refuses || len(state.Fixed) != 4 || len(state.Rules) != 3 || len(state.Others) > 0 {
 		t.Errorf("state %+v", state)
 	}
 	for _, f := range state.Fixed {
@@ -1299,12 +1064,6 @@ func TestSetupFirewallRules(t *testing.T) {
 			t.Errorf("%+v is not open", f)
 		}
 	}
-	checkHalvesOfRules(t, app, some, game)
-	checkLimitOfRule(t, app, some, game)
-	if left := output(t, "/usr/sbin/ufw", "show", "added"); sorted(left) != sorted(added) {
-		t.Errorf("after the halves:\n%s", left)
-	}
-
 	services := map[string]api.Service{}
 	for _, s := range state.Services {
 		services[s.Port+"/"+s.Proto] = s
@@ -1331,10 +1090,7 @@ func TestSetupFirewallRules(t *testing.T) {
 	if err := os.WriteFile(conf, []byte("Port 22\nPort 9100\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := applyFirewall(t, app, firewallRule(t, "9100", "udp", "", ""), firewallRule(t, "9100", "tcp", clientIP(3), "")); err == nil {
-		t.Error("another rule for the port of SSH was accepted")
-	}
-	if err := applyFirewall(t); err != nil {
+	if err := applyFirewall(t, app); err != nil {
 		t.Error(err)
 	}
 	check("closed meanwhile", map[string]bool{clientIP(3) + " 9101": false})
@@ -1348,50 +1104,31 @@ func TestSetupFirewallRules(t *testing.T) {
 	}
 	check("the port of SSH", map[string]bool{clientIP(2) + " 9100": true, clientIP(3) + " 9101": false})
 	checkGame("after removing the UDP rule", false)
-	if left := output(t, "/usr/sbin/ufw", "show", "added"); strings.Contains(left, "9100/udp") || !strings.Contains(left, "ufw allow 9100/tcp comment 'simple-panel: SSH'\n") {
+	if left := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(left, "ufw allow 9100/tcp comment 'simple-panel: SSH'\n") {
 		t.Errorf("rules for the port of SSH:\n%s", left)
 	}
-	// It moves away again, and the setup closes the port. The same for some addresses.
-	if err := os.Remove(conf); err != nil {
-		t.Fatal(err)
-	}
-	output(t, "/usr/sbin/ufw", "delete", "allow", "9100/tcp", "comment", "simple-panel: SSH")
-	if err := applyFirewall(t, firewallRule(t, "9100", "tcp", clientIP(3), "")); err != nil {
-		t.Error(err)
-	}
-	if err := os.WriteFile(conf, []byte("Port 22\nPort 9100\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	// It moves away again, and the setup closes the port.
 	if err := applyFirewall(t); err != nil {
 		t.Error(err)
 	}
+	check("the port of SSH, not in the list", map[string]bool{clientIP(2) + " 9100": true})
 	if err := os.Remove(conf); err != nil {
 		t.Fatal(err)
 	}
-	check("SSH for some", map[string]bool{clientIP(2) + " 9100": false, clientIP(3) + " 9100": true})
 	output(t, "/usr/bin/simple-panel", "setup", "--non-interactive")
 	check("SSH has moved away", map[string]bool{clientIP(3) + " 9100": false, clientIP(2) + " 22": true})
-	if left := output(t, "/usr/sbin/ufw", "show", "added"); sorted(left) != sorted(setup) { // halves that come back are last
+	if left := output(t, "/usr/sbin/ufw", "show", "added"); sorted(left) != sorted(setup) {
 		t.Errorf("rules that are left:\n%s\nwant\n%s", left, setup)
 	}
-
-	checkOldSSHPort(t, app, check)
-	if left := output(t, "/usr/sbin/ufw", "show", "added"); sorted(left) != sorted(setup) {
-		t.Errorf("rules after the old port of SSH:\n%s\nwant\n%s", left, setup)
-	}
-	checkKernelRules(t, app, check)
-
-	checkOwnersRules(t, app, check)
-	if left := output(t, "/usr/sbin/ufw", "show", "added"); sorted(left) != sorted(setup) { // halves that come back are last
-		t.Errorf("rules after those of the owner:\n%s\nwant\n%s", left, setup)
-	}
+	checkRulesOfOthers(t, app, check)
+	checkWhoReachesAPort(t, check)
 
 	// The firewall is turned off by hand. The panel says so and does not turn it on.
 	output(t, "/usr/sbin/ufw", "disable")
 	if err := applyFirewall(t, app); err != nil {
 		t.Error(err)
 	}
-	if state := firewallState(t); state.Active || len(state.Rules) != 2 {
+	if state := firewallState(t); state.Active || len(state.Rules) != 1 {
 		t.Errorf("state without the firewall: %+v", state)
 	}
 	output(t, "/usr/sbin/ufw", "--force", "enable")
@@ -1405,12 +1142,13 @@ func TestSetupFirewallRules(t *testing.T) {
 		go func() {
 			defer close(done)
 			// Alone, or the agent is killed while applyFirewall asks for the rules that are there.
-			call[struct{}](t, api.OpFirewallApply, api.FirewallApply{Rules: []api.FirewallRule{app, some, game}, Remove: []api.FirewallRule{}})
+			call[struct{}](t, api.OpFirewallApply, api.FirewallApply{Rules: []api.FirewallRule{app, some, game}, Others: []string{}})
 		}()
 		time.Sleep(delay)
 		output(t, "/usr/bin/systemctl", "kill", "--kill-whom=all", "--signal=KILL", agentUnit)
 		<-done
 		waitActive(t, agentUnit)
+		within(t, time.Minute, "the agent finishes the change by itself", func() bool { return !firewallState(t).Unfinished })
 	}
 	eventually(t, "the rules are applied again", func() bool { return applyFirewall(t, app, some, game) == nil })
 	check("after interruptions", open)

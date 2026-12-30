@@ -6,7 +6,6 @@
   "more_bars": {"one": "Ve {n} tane daha: {titles}.", "other": "Ve {n} tane daha: {titles}."},
   "can_wait": "Bekleyebilir",
   "show_each": "Her birini göster",
-
   "firewall_differs": "Güvenlik duvarı paneldeki gibi değil",
   "firewall_differs_text": "Kurallarının son değişikliği başarısız oldu ya da kesintiye uğradı veya portlarınızın bir kısmı sunucuda yok.",
   "backups_odd": "Yedeklerde olağan dışı bir durum var",
@@ -15,9 +14,7 @@
   "place_of_site": "{words} ({place})",
   "more_sites_odd": {"one": "Yedekler sayfasında {n} site daha var.", "other": "Yedekler sayfasında {n} site daha var."},
   "ports_closed": {"one": "Bu sunucunun ihtiyaç duyduğu bir port kapalı", "other": "Bu sunucunun ihtiyaç duyduğu {n} port kapalı"},
-  "ports_partly": {"one": "Bu sunucunun ihtiyaç duyduğu bir port herkese açık değil", "other": "Bu sunucunun ihtiyaç duyduğu {n} port herkese açık değil"},
-  "port_closed": "{port}, {purpose}: {state}.",
-
+  "port_closed": "{port} portunun ({purpose}) kuralı eksik.",
   "many_service_off": {"one": "{n} sitenin PHP’si kapalı ya da sunucu yeniden başlatıldıktan sonra kapalı olacak", "other": "{n} sitenin PHP’si kapalı ya da sunucu yeniden başlatıldıktan sonra kapalı olacak"},
   "many_service_missing": {"one": "{n} sitenin PHP’si kurulu değil", "other": "{n} sitenin PHP’si kurulu değil"},
   "many_service_old": {"one": "{n} sitenin PHP’si hâlâ güncellemeden önceki programla çalışıyor", "other": "{n} sitenin PHP’si hâlâ güncellemeden önceki programla çalışıyor"},
@@ -41,9 +38,7 @@
   "many_program_differ": {"one": "{n} sitenin paneldeki gibi olmayan programları var", "other": "{n} sitenin paneldeki gibi olmayan programları var"},
   "many_updates_off": "Otomatik güncellemeleri olağan durumda olmayanlar: {names}",
   "many_repository": "Paket deposunda sorun olanlar: {names}",
-
   "advice": {"one": "**{n} öneri:** {first}", "other": "**{n} öneri,** ilki: {first}"},
-
   "all_sites": {"one": "Siteyi göster", "other": "{n} sitenin tümünü göster"},
   "sites_bad": {"one": "{n} sorunlu", "other": "{n} sorunlu"},
   "sites_odd": {"one": "{n} kontrol edilmeli", "other": "{n} kontrol edilmeli"},
@@ -52,7 +47,6 @@
   "sites_active": {"one": "{n} etkin", "other": "{n} etkin"},
   "sites_not_alone": {"one": "{n} sitenin kendi sorunu yok", "other": "{n} sitenin kendi sorunu yok"},
   "sites_disabled": {"one": "{n} devre dışı", "other": "{n} devre dışı"},
-
   "this_server": "Bu sunucu",
   "load_and_disks": "Yük, diskler",
   "load_before": "son 15 dakikada {load}",
@@ -64,7 +58,6 @@
   "no_backups": "Yedek alınmıyor",
   "no_backup_yet": "Henüz yok",
   "not_everywhere": "{time}, ancak henüz her konumda değil",
-
   "last_jobs": "Son işlemler",
   "all_jobs": "Tüm işlemler"
 }
