@@ -27,6 +27,7 @@ var staysTechnical = map[string]string{
 	"# As of the version of simple-panel.": "in such a file as well",
 	"simple-panel rule":                    "the comment by which the agent knows its rules of ufw",
 	"simple-panel recovery key ":           "goes into a hash",
+	"simple-panel server ":                 "goes into a hash",
 	"simple-panel test mail ":              "a certificate of the tests",
 	"usage: simple-panel ":                 "the command",
 	"journalctl -u simple-panel":           "a unit",
