@@ -1,0 +1,21 @@
+{
+  "name": "Українська",
+  "direction": "ltr",
+  "finished": "no",
+  "months": "січ. лют. бер. квіт. трав. черв. лип. серп. вер. жовт. лист. груд.",
+  "day": "{day} {month} {year}",
+  "time": "{day} {month} {year}, {clock} UTC",
+  "lately": "{day} {month}, {clock}",
+  "and": "{list} та {last}",
+  "comma": "{list}, {next}",
+  "semicolon": "{list}; {next}",
+  "sentences": "{sentence} {next}",
+  "thousands": " ",
+  "thousands_from": "10000",
+  "decimal": ",",
+  "size": "{number} {unit}",
+  "size_units": "Б КБ МБ ГБ ТБ",
+  "size_unknown": "Невідомо",
+  "percent": "{number}%",
+  "quoted": "«{words}»"
+}
