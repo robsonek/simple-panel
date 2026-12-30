@@ -34,7 +34,7 @@ func (w warning) problem() status.Problem {
 // entries are those that a warning has in the table, one for each name that a mail tells apart.
 func (w warning) entries() (all []store.HiddenProblem) {
 	for _, name := range notify.NamesOf(w.problem()) {
-		all = append(all, store.HiddenProblem{Key: w.Key, Site: w.Site, Name: name})
+		all = append(all, store.HiddenProblem{Key: w.Key, Site: w.Site, Name: name, Level: w.Kind})
 	}
 	return all
 }
@@ -57,15 +57,12 @@ func hideable(row ...warning) (ids []string) {
 	return ids
 }
 
-// hides reports whether somebody has hidden a warning with all of its names. A new name shows all of it again.
+// hides reports whether somebody has hidden a warning with all of its names, at its level. A new name shows all of it again.
 func (h *health) hides(w warning) bool {
-	return w.canHide() && !slices.ContainsFunc(w.entries(), func(e store.HiddenProblem) bool {
-		level, is := h.hidden[e]
-		return !is || w.Kind == status.Danger && level != status.Danger
-	})
+	return w.canHide() && !slices.ContainsFunc(w.entries(), func(e store.HiddenProblem) bool { return !h.hidden[e] })
 }
 
-func (s *server) loadHidden(ctx context.Context) map[store.HiddenProblem]string {
+func (s *server) loadHidden(ctx context.Context) map[store.HiddenProblem]bool {
 	hidden, err := s.Store.HiddenProblems(ctx)
 	if err != nil {
 		s.Log.Error("everything is shown, also what somebody has hidden", "error", err)
@@ -106,7 +103,7 @@ func (s *server) prepareHiding(w http.ResponseWriter, r *http.Request) (texts.Te
 }
 
 func (s *server) hideWarning(w http.ResponseWriter, r *http.Request) error {
-	return s.changeHiding(w, r, false, "warning.hide", func(one warning) error { return s.Store.HideProblems(r.Context(), one.Kind, one.entries()...) })
+	return s.changeHiding(w, r, false, "warning.hide", func(one warning) error { return s.Store.HideProblems(r.Context(), one.entries()...) })
 }
 
 func (s *server) showWarning(w http.ResponseWriter, r *http.Request) error {
@@ -143,7 +140,7 @@ func KeepHidden(ctx context.Context, d Deps) {
 	}
 }
 
-// forgetHidden takes out what is known to be over. What was hidden as a danger and is only a warning now is hidden as one.
+// forgetHidden takes out what is known to be over. One that is still there at another level is not.
 func (s *server) forgetHidden(ctx context.Context) error {
 	hidden, err := s.Store.HiddenProblems(ctx)
 	if err != nil || len(hidden) == 0 {
@@ -153,26 +150,20 @@ func (s *server) forgetHidden(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	now := map[store.HiddenProblem]string{} // the level of what is there
+	there := map[store.HiddenProblem]bool{} // without a level
 	r := status.Report{About: status.AboutServer}
 	h.addTo(&r)
 	for _, p := range r.Problems {
-		for _, name := range append(notify.NamesOf(p), p.Names...) {
-			if e := (store.HiddenProblem{Key: p.Key, Site: p.Site, Name: name}); now[e] != status.Danger {
-				now[e] = p.Level
-			}
+		for _, name := range notify.NamesOf(p) {
+			there[store.HiddenProblem{Key: p.Key, Site: p.Site, Name: name}] = true
 		}
 	}
-	for e, level := range hidden {
-		switch is, there := now[e]; {
-		case there && is != level && level == status.Danger:
-			err = s.Store.HideProblems(ctx, is, e)
-		case !there && !r.CanHave(e.Key, cmp.Or(e.Site, e.Name)): // a warning about backups has the site as a name
-			err = s.Store.ShowProblems(ctx, e)
-		}
-		if err != nil {
-			return err
+	var over []store.HiddenProblem
+	for e := range hidden {
+		// A warning about backups has the site as a name.
+		if !there[store.HiddenProblem{Key: e.Key, Site: e.Site, Name: e.Name}] && !r.CanHave(e.Key, cmp.Or(e.Site, e.Name)) {
+			over = append(over, e)
 		}
 	}
-	return nil
+	return s.Store.ShowProblems(ctx, over...)
 }

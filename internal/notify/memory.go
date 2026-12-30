@@ -384,7 +384,8 @@ func (m *Memory) newsOf(r status.Report) (n news, due bool) {
 			}
 		}
 		e := Entry{Urgent: p.Level == status.Danger, Site: p.Site, Title: p.Title, Text: p.Text, Command: CommandFor(p.Key, p.Command), HasCommand: p.Command != ""}
-		if len(names) > 1 || slices.Contains(onlyInText, p.Key) {
+		inText := func(name string) bool { return strings.Contains(p.Title+p.Text, name) }
+		if (len(names) > 1 || slices.Contains(onlyInText, p.Key)) && slices.ContainsFunc(names, func(name string) bool { return !inText(name) }) {
 			for _, name := range names {
 				e.Names = append(e.Names, within(name, mostName))
 			}

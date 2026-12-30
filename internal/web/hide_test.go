@@ -12,6 +12,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/status"
+	"github.com/robsonek/simple-panel/internal/store"
 )
 
 // hide hides what the dashboard has with this title, with a code.
@@ -135,14 +136,14 @@ func TestWhatEndsHiding(t *testing.T) {
 	disk.Percent = 91
 	wants("over, and back")
 
-	// Hidden as a danger, it is hidden as a warning, and shown when it gets worse again.
+	// Hidden as a danger, it is shown once more as a warning, and hidden when it is as bad as it was.
 	disk.Percent = 96
 	hides("The disk with / is 96% full")
 	disk.Percent = 91
 	look()
-	wants("better", "disk-full")
+	wants("better")
 	disk.Percent = 96
-	wants("worse again")
+	wants("worse again, as it was hidden", "disk-full")
 	disk.Percent = 40
 
 	// Another name in the same warning.
@@ -151,6 +152,101 @@ func TestWhatEndsHiding(t *testing.T) {
 	wants("one file", "files-changed")
 	p.files.Changed = append(p.files.Changed, api.ChangedFile{Path: "/etc/b", Hash: "2"})
 	wants("a second one")
+}
+
+// What somebody has hidden hides nothing else, also if that is about the same thing.
+func TestHidingHidesNothingElse(t *testing.T) {
+	for name, tt := range map[string]struct {
+		first, then func(p *serverPanel)
+		title       string // of the first one
+	}{
+		"another package is held back": {func(p *serverPanel) { p.updates.Kept, p.updates.KeptSince = []string{"foo"}, p.time.Add(-5*day) },
+			func(p *serverPanel) { p.updates.Kept = []string{"foo", "openssl"} }, "foo"},
+		"another one waits for days": {func(p *serverPanel) { p.updates.Overdue, p.updates.OverdueSince = []string{"foo"}, p.time.Add(-5*day) },
+			func(p *serverPanel) { p.updates.Overdue = []string{"foo", "openssl"} }, "Security updates"},
+		"a repository was changed": {func(p *serverPanel) {
+			p.updates.Problems = []api.SourceProblem{{Source: api.SourceSury, Message: "no answer"}}
+		},
+			func(p *serverPanel) { p.source(api.SourceSury).Altered = "/etc/apt/sources.list.d/x.sources" }, "PHP"},
+		"another package needs a restart": {func(p *serverPanel) { p.status.Reboot = &api.RebootNeeded{Packages: []string{"dbus"}} },
+			func(p *serverPanel) { p.status.Reboot.Packages = []string{"dbus", "linux-image-amd64"} }, "restarted"},
+		"another note about files": {func(p *serverPanel) { p.files.Notes = []string{"One thing"} },
+			func(p *serverPanel) { p.files.Notes = []string{"One thing", "Another"} }, "files"},
+		"the service does not run any more": {func(p *serverPanel) { p.services.Services[1].Disabled = true },
+			func(p *serverPanel) { p.services.Services[1].State = api.ServiceOff }, "MariaDB"},
+		"the kernel lacks more": {func(p *serverPanel) { p.status.Unguarded = []api.Unguarded{{About: api.UnguardedKernel, What: "one"}} },
+			func(p *serverPanel) {
+				p.status.Unguarded = append(p.status.Unguarded, api.Unguarded{About: api.UnguardedKernel, What: "two"})
+			}, "kernel"},
+		"another site could start without rules": {func(p *serverPanel) { p.status.NetworkLoose = "a.example" },
+			func(p *serverPanel) { p.status.NetworkLoose = "a.example, b.example" }, "without their rules"},
+	} {
+		p := newServerPanel(t)
+		tt.first(p)
+		p.confirm(p.hide(tt.title))
+		if r := p.serverReport(); r.ExitCode() != 0 || len(hiddenIn(r)) != 1 {
+			t.Errorf("%s: at first %+v", name, r.Problems)
+		}
+		tt.then(p)
+		if r := p.serverReport(); r.ExitCode() != 1 {
+			t.Errorf("%s: %+v", name, r.Problems)
+		}
+	}
+}
+
+// Right after a start, nobody knows yet whether the clock is set, and the agent may not answer.
+func TestHiddenBeforeTheAgentKnows(t *testing.T) {
+	p := newServerPanel(t)
+	p.settings.ClockSynced, p.status.SSH.Exceptions = false, []string{"a line"}
+	p.confirm(p.hide("clock"))
+	p.confirm(p.hide("makes exceptions"))
+	p.settings.ClockKnown, p.settings.ClockSoon, p.silent[api.OpServerStatus] = false, true, true
+	if err := p.forgetHidden(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if hidden, err := p.Store.HiddenProblems(t.Context()); err != nil || len(hidden) != 2 {
+		t.Errorf("%v, %v", hidden, err)
+	}
+}
+
+// A site that a warning about backups names is hidden by its name, and stays so while nobody can tell how it is, and while
+// nothing at all can be saved in the place.
+func TestAHiddenSiteWithoutABackup(t *testing.T) {
+	p := newServerPanel(t)
+	site := p.activeSite("a.example")
+	local := &p.backups.Places[0]
+	failing := api.BackupSite{Domain: site.Spec.Domain, Error: "a table", LastSuccess: local.LastSuccess}
+	local.Failing, local.Sites = []api.BackupSite{failing}, []api.BackupSite{failing}
+	p.confirm(p.hide("a.example"))
+	wants := func(when string) {
+		t.Helper()
+		if err := p.forgetHidden(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if hidden, err := p.Store.HiddenProblems(t.Context()); err != nil || !hidden[store.HiddenProblem{Key: "backup-failed", Name: "a.example", Level: "warning"}] {
+			t.Errorf("%s: %v, %v", when, hidden, err)
+		}
+	}
+	wants("at first")
+	p.broken["a.example"] = api.SiteBusy
+	local.Failing = nil
+	wants("it is being changed")
+	delete(p.broken, "a.example")
+	local.Failing, local.Error, local.Own = []api.BackupSite{failing}, "no key", &api.PlaceItself{LastSuccess: local.LastSuccess, Error: "no key", Whole: true}
+	wants("nothing can be saved there")
+}
+
+// Root reads the same about a single site, and its user learns nothing of what somebody has hidden.
+func TestHiddenInTheReportOfASite(t *testing.T) {
+	p := newServerPanel(t)
+	site := p.activeSite("a.example")
+	p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: api.ServiceFailed})
+	p.confirm(p.hide("a.example"))
+	for owner, want := range map[bool][]string{false: {"service-down"}, true: nil} {
+		if r := p.siteReport(site.Spec.Domain, owner); !slices.Equal(hiddenIn(r), want) || len(r.Problems) == 0 {
+			t.Errorf("for its user: %t: %+v", owner, r.Problems)
+		}
+	}
 }
 
 // Whoever has turned the backups off, as the documentation says, can hide each of the warnings about that.

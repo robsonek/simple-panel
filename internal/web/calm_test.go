@@ -204,7 +204,7 @@ var doubts = map[reflect.Type]map[string][]doubt{
 		"Reboot":       {inStatus(func(s *api.ServerStatus) { s.Reboot = &api.RebootNeeded{} }, stays, "The server has to be restarted")},
 		"Unguarded":    {inStatus(func(s *api.ServerStatus) { s.Unguarded = []api.Unguarded{{About: api.UnguardedStart, What: "x"}} }, stays, "Sites may not have been kept from all that they should")},
 		"NetworkProblem": {
-			inStatus(func(s *api.ServerStatus) { s.NetworkProblem = "no nft" }, calmAdvice, "The rules for what sites reach in the network are missing"),
+			inStatus(func(s *api.ServerStatus) { s.NetworkProblem = "no nft" }, stays, "The rules for what sites reach in the network are missing"),
 			inStatus(func(s *api.ServerStatus) { s.NetworkProblem, s.NetworkClosed = "no nft", true }, stays, "The rules for what sites reach in the network are missing"),
 		},
 		"NetworkUnknown": {inStatus(func(s *api.ServerStatus) { s.NetworkUnknown = true }, calmAdvice, "could not be checked: the rules for what sites reach in the network")},
@@ -281,14 +281,4 @@ func TestNothingIsWellBecauseSomethingIsMissing(t *testing.T) {
 	for name, one := range doubtsElsewhere {
 		check(name, one)
 	}
-}
-
-// Without the rules nobody can close a site. Whoever has hidden that must not read for ever that something is not known.
-func TestHiddenAdviceAboutTheRulesLeavesNoDoubt(t *testing.T) {
-	p := calmServer(t)
-	p.networks["a.example"], p.status.NetworkProblem = &api.NetworkSpec{}, "no nft"
-	if err := p.Store.HideAdvice(t.Context(), networkAdvice, "all-open"); err != nil {
-		t.Fatal(err)
-	}
-	wantText(t, "hidden", p.get("/server"), calmAdvice+" 1 hidden recommendation")
 }

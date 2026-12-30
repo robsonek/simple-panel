@@ -237,7 +237,7 @@ func textBelow(n *html.Node) string {
 }
 
 // onlyOnTheDashboard are the causes that no page of a site has: they are in answers of the agent about the whole server.
-var onlyOnTheDashboard = []string{"key certificate-missing", "key certificate-expired", "key certificate-ends", "key certificate-not-real", "key service-old-program", "key ssh-sites"}
+var onlyOnTheDashboard = []string{"key certificate-missing", "key certificate-expired", "key certificate-ends", "key certificate-not-real", "key service-old-program", "key service-disabled", "key ssh-sites"}
 
 // tabsWithRows are what the page of each tab loads at once and afterwards.
 var tabsWithRows = map[string][]string{"PHP": {"/php"}, "Certificate": {"/tls"}, "Access": {"/access?now=1"}, "Databases": {"/databases"}, "Redis": {"/redis"}, "Cron": {"/cron"},

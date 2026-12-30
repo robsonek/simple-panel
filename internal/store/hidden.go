@@ -6,23 +6,23 @@ import (
 	"fmt"
 )
 
-// HiddenProblem is one name of a warning that somebody has hidden on the dashboard.
-type HiddenProblem struct{ Key, Site, Name string }
+// HiddenProblem is one name of a warning at one level, which somebody has hidden on the dashboard.
+type HiddenProblem struct{ Key, Site, Name, Level string }
 
-// HideProblems hides problems at a level: "danger" also hides them once they are a warning, and not the other way round.
-func (s *Store) HideProblems(ctx context.Context, level string, problems ...HiddenProblem) error {
-	return s.changeHidden(ctx, problems, "INSERT INTO hidden_problems (key, site, name, level) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO UPDATE SET level = excluded.level", level)
+// HideProblems hides problems, also those that are hidden already.
+func (s *Store) HideProblems(ctx context.Context, problems ...HiddenProblem) error {
+	return s.changeHidden(ctx, "INSERT OR IGNORE INTO hidden_problems (key, site, name, level) VALUES (?, ?, ?, ?)", problems)
 }
 
 // ShowProblems ends that. It is not an error if nobody has hidden them.
 func (s *Store) ShowProblems(ctx context.Context, problems ...HiddenProblem) error {
-	return s.changeHidden(ctx, problems, "DELETE FROM hidden_problems WHERE key = ?1 AND site = ?2 AND name = ?3")
+	return s.changeHidden(ctx, "DELETE FROM hidden_problems WHERE key = ? AND site = ? AND name = ? AND level = ?", problems)
 }
 
-func (s *Store) changeHidden(ctx context.Context, problems []HiddenProblem, query string, level ...any) error {
+func (s *Store) changeHidden(ctx context.Context, query string, problems []HiddenProblem) error {
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		for _, p := range problems {
-			if _, err := tx.ExecContext(ctx, query, append([]any{p.Key, p.Site, p.Name}, level...)...); err != nil {
+			if _, err := tx.ExecContext(ctx, query, p.Key, p.Site, p.Name, p.Level); err != nil {
 				return err
 			}
 		}
@@ -34,9 +34,9 @@ func (s *Store) changeHidden(ctx context.Context, problems []HiddenProblem, quer
 	return nil
 }
 
-// HiddenProblems returns the level at which each is hidden.
-func (s *Store) HiddenProblems(ctx context.Context) (map[HiddenProblem]string, error) {
-	hidden := map[HiddenProblem]string{}
+// HiddenProblems returns all of them.
+func (s *Store) HiddenProblems(ctx context.Context) (map[HiddenProblem]bool, error) {
+	hidden := map[HiddenProblem]bool{}
 	err := s.read(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, "SELECT key, site, name, level FROM hidden_problems")
 		if err != nil {
@@ -45,11 +45,10 @@ func (s *Store) HiddenProblems(ctx context.Context) (map[HiddenProblem]string, e
 		defer rows.Close()
 		for rows.Next() {
 			var p HiddenProblem
-			var level string
-			if err := rows.Scan(&p.Key, &p.Site, &p.Name, &level); err != nil {
+			if err := rows.Scan(&p.Key, &p.Site, &p.Name, &p.Level); err != nil {
 				return err
 			}
-			hidden[p] = level
+			hidden[p] = true
 		}
 		return rows.Err()
 	})

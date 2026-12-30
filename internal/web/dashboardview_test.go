@@ -438,6 +438,10 @@ func TestTheSitesAtAGlance(t *testing.T) {
 		"closed ones": {func(p *serverPanel, sites []store.Site) {
 			p.networks[sites[0].Spec.Domain.String()] = &api.NetworkSpec{}
 			p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkInPlace, p.status.NetworkIdle = "x", true, true, sites[1].Spec.Domain.String()
+		}, "Sites 1 to look at 2 active Show"},
+		"all closed ones": {func(p *serverPanel, sites []store.Site) {
+			p.networks[sites[0].Spec.Domain.String()] = &api.NetworkSpec{}
+			p.status.NetworkProblem, p.status.NetworkClosed = "x", true
 		}, "Sites 2 to look at 1 active Show"},
 		"no answer":        {func(p *serverPanel, _ []store.Site) { p.silent[api.OpServiceList] = true }, "Sites 3 not checked Show"},
 		"another answer":   {func(p *serverPanel, _ []store.Site) { p.silent[api.OpNginxCheck] = true }, three},

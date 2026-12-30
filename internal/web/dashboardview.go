@@ -265,7 +265,7 @@ func (h *health) alike(w warning) (all []warning) {
 
 // partOf is the site or the source of updates that a warning is about, or "" if it is about the server.
 func partOf(w warning) string {
-	if (w.Key == "updates-off" || w.Key == "repository") && w.Kind != "danger" && len(w.Names) == 1 {
+	if (w.Key == "updates-off" || strings.HasPrefix(w.Key, "repository")) && w.Kind != "danger" && len(w.Names) == 1 {
 		return w.Names[0]
 	}
 	return w.Site
@@ -301,11 +301,11 @@ func titleOfMany(key string, many []warning) texts.Text {
 	switch key {
 	case "updates-off":
 		return texts.Of("dashboard.many_updates_off", "names", sources)
-	case "repository":
+	case "repository", "repository-changed", "repository-key":
 		return texts.Of("dashboard.many_repository", "names", sources)
 	case "service-down":
 		return texts.Of("server.php_is_down", "n", n)
-	case "service-off":
+	case "service-off", "service-disabled":
 		return texts.Of("dashboard.many_service_off", "n", n)
 	case "service-missing":
 		return texts.Of("dashboard.many_service_missing", "n", n)
@@ -367,7 +367,6 @@ func (h *health) adviceLine() *adviceLine {
 	var line *adviceLine
 	for _, a := range h.Advice {
 		switch {
-		case a.warns():
 		case line == nil:
 			line = &adviceLine{1, a.Title, "advice-of-" + a.Key}
 		default:
@@ -459,7 +458,7 @@ func (h *health) serverFacts(now time.Time) serverFacts {
 		}
 	}
 	f.UpdatesOdd = cmp.Or(h.worstAbout(func(w warning) bool {
-		return strings.HasPrefix(w.Key, "updates-") || strings.HasPrefix(w.Key, "packages-") || w.Key == "repository"
+		return strings.HasPrefix(w.Key, "updates-") || strings.HasPrefix(w.Key, "packages-") || strings.HasPrefix(w.Key, "repository")
 	}), f.UpdatesOdd)
 	f.BackupOdd = h.worstAbout(func(w warning) bool { return w.Path == "/backups" })
 	switch {
@@ -555,7 +554,7 @@ func (h *health) sitesFacts() sitesFacts {
 
 // namesSites reports whether a warning without a site names those that it is about.
 func (h *health) namesSites(w warning) bool {
-	return w.Key == "ssh-sites" || w.Key == "backup-failed" && !h.aboutPlace(w)
+	return w.Key == "ssh-sites" || strings.HasPrefix(w.Key, "network-") || w.Key == "backup-failed" && !h.aboutPlace(w)
 }
 
 // aboutPlace reports whether a warning about backups is about a whole place, whatever sites it names as well.
@@ -569,7 +568,7 @@ func (h *health) concerns(w warning, site store.Site) bool {
 	switch {
 	case w.Site != "":
 		return w.Site == name
-	case w.Key == "network-rules": // which only says in its text which closed sites these are
+	case w.Key == "network-rules" || w.Key == "network-waited": // all closed ones: nobody may know which have waited
 		return h.Check != nil && slices.ContainsFunc(h.Check.Sites, func(one api.CheckedSite) bool {
 			return one.Domain == site.Spec.Domain && one.Network != nil && one.Network.Closed
 		})

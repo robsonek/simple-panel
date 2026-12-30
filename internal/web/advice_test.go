@@ -313,34 +313,22 @@ func TestNotificationsOnThePageOfTheServer(t *testing.T) {
 	}
 }
 
-// A kernel that knows no such rules is no reason for a warning for ever, but only as long as no site needs them.
+// The rules for the network are a warning and no recommendation: hiding one of those needs no code. If no site is closed, it is
+// another warning than afterwards.
 func TestAServerWithoutRulesForTheNetwork(t *testing.T) {
 	p := newServerPanel(t)
-	warned := func() bool {
-		return strings.Contains(p.get("/").body, "The rules for what sites reach in the network are missing or out of date")
-	}
+	const title = "The rules for what sites reach in the network are missing or out of date"
 	p.status.NetworkProblem = "the rules could not be brought up to date: Operation not supported"
-	p.wantAdvice("all sites are open", []string{"network-rules"}, nil)
-	if !warned() {
-		t.Error("the dashboard says nothing")
+	p.wantAdvice("all sites are open", nil, nil)
+	wantText(t, "the page", p.get("/server"), title, "Operation not supported. The panel tries it again")
+	p.confirm(p.hide(title))
+	if r := p.serverReport(); r.ExitCode() != 0 || !slices.Equal(hiddenIn(r), []string{"network-rules"}) {
+		t.Errorf("hidden: %+v", r.Problems)
 	}
-	if res := p.post("/server/advice/hide", "key", "network-rules", "state", "all-open"); !res.redirectsTo("/server#advice-title") {
-		t.Fatalf("hiding it: %d", res.StatusCode)
-	}
-	p.wantAdvice("it is hidden", nil, []string{"network-rules"})
-	if warned() {
-		t.Error("the dashboard still has it")
-	}
-	// Nothing is in order that nobody knows.
-	p.silent[api.OpServerSettings] = true
-	if page := p.wantAdvice("without the settings", nil, []string{"network-rules"}); strings.Contains(page.text(), allInOrder) || !strings.Contains(page.text(), "could not be checked: the settings of the server") || !strings.Contains(page.text(), "not all could be checked") {
-		t.Errorf("the page says %s", page.text())
-	}
-	p.silent[api.OpServerSettings] = false
 	p.status.NetworkClosed = true
-	p.wantAdvice("a site is closed", nil, nil)
-	if !warned() {
-		t.Error("a closed site is no reason for a warning")
+	wantText(t, "a site is closed", p.get("/"), title)
+	if r := p.serverReport(); r.ExitCode() != 1 || len(hiddenIn(r)) > 0 {
+		t.Errorf("a site is closed: %+v", r.Problems)
 	}
 	// The agent has just started: nobody knows whether it was solved.
 	p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkUnknown = "", false, true
@@ -434,7 +422,7 @@ func TestOpenSitesAreARecommendation(t *testing.T) {
 	p.networks["b.example"] = open
 	p.wantAdvice("it has changed", nil, hidden)
 	p.status.NetworkProblem = "no nft"
-	p.wantAdvice("without rules", []string{"network-rules"}, nil)
+	p.wantAdvice("without rules", nil, nil)
 	p.status.NetworkProblem = ""
 	p.wantAdvice("with rules again", nil, hidden)
 	// Once all are closed, a new one is something new.

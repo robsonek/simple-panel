@@ -100,11 +100,9 @@ func ServerReport(ctx context.Context, d Deps) (status.Report, error) {
 		f.server = h.Server
 		r.Sites = append(r.Sites, f.describe(h))
 	}
-	h.Unchecked = append(h.Unchecked, h.NotKnown...) // as on the dashboard
 	h.withoutAgent(r.Server.Agent)
 	if h.Server == nil { // which has more than the disks, that the dashboard names
 		h.cannotCheck(texts.Of("unchecked.load_and_memory"), notTold)
-		h.sshTroubles()
 	}
 	h.fillServer(r.Server)
 	h.addTo(&r)
@@ -142,11 +140,12 @@ func (s *server) agentState(ctx context.Context, h *health) string {
 	return status.NotSure
 }
 
-// addTo adds the warnings and what is not known, and those about SSH, which are on every page.
+// addTo adds the warnings and what is not known, for the server as on the dashboard: with SSH, which is on every page.
 func (h *health) addTo(r *status.Report) {
 	warnings := h.Warnings
-	if h.Server != nil && r.About == status.AboutServer {
+	if r.About == status.AboutServer {
 		warnings = append(h.sshTroubles(), warnings...)
+		h.Unchecked = append(h.Unchecked, h.NotKnown...)
 	}
 	slices.SortStableFunc(warnings, func(x, y warning) int { return severity(x) - severity(y) })
 	for _, w := range warnings {
@@ -247,9 +246,7 @@ func (h *health) fillServer(to *status.Server) {
 		}
 	}
 	for _, a := range h.Advice {
-		if !a.warns() {
-			to.Recommendations = append(to.Recommendations, status.Problem{Key: a.Key, Names: a.Names(), Title: texts.InEnglish(a.Title), Text: texts.InEnglish(a.Why), Command: a.Command})
-		}
+		to.Recommendations = append(to.Recommendations, status.Problem{Key: a.Key, Names: a.Names(), Title: texts.InEnglish(a.Title), Text: texts.InEnglish(a.Why), Command: a.Command})
 	}
 }
 

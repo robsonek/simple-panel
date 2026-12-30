@@ -143,11 +143,15 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `agent-stopped` | The agent, which manages the server, does not run or does not answer |
 | `nginx-config` | Nginx cannot start again with its present files |
 | `service-down` | A service does not run, or does not come to the end of its start |
-| `service-off` | Somebody has turned a service off, now or from the next restart of the server on |
+| `service-off` | A service does not run, because somebody has turned it off |
+| `service-disabled` | A service runs, but does not start again with the server |
 | `service-missing` | A service is not installed |
 | `service-replaced` | Another package has taken the place of cron |
 | `service-old-program` | A service still runs the program from before an update |
-| `network-rules` | The rules for what sites reach in the network are missing or out of date, a site with a closed network could start without them, or such sites did not start with the server because of them |
+| `network-rules` | The rules for what sites reach in the network are missing or out of date, or it is not known whether closed sites wait for them |
+| `network-idle` | Sites with a closed network do not start |
+| `network-loose` | Sites with a closed network could start without the rules |
+| `network-waited` | Sites with a closed network did not start with the server |
 | `disk-full` | A disk is almost full |
 | `reboot-needed` | The server has to be restarted for an update |
 | `clock` | Nothing sets the clock of the server |
@@ -201,7 +205,9 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `updates-failed` | The last installation of updates did not succeed |
 | `packages-broken` | Packages are only half installed, or do not go together |
 | `packages-stuck` | A script of a package has been running for a long time |
-| `repository` | A repository was changed, cannot be read, or its key ends |
+| `repository` | The list of a repository cannot be read, or its key cannot be renewed |
+| `repository-changed` | A repository was changed on the server |
+| `repository-key` | The key of a repository ends |
 | `updates-not-seen` | The server has not looked for updates for days |
 
 One key can come several times, for example for each site whose certificate ends.

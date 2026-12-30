@@ -89,7 +89,7 @@ type health struct {
 	Redis        []siteRedis    // of the sites that have any
 	Programs     []sitePrograms // the same
 
-	hidden map[store.HiddenProblem]string // see hides
+	hidden map[store.HiddenProblem]bool // see hides
 
 	Advice, Hidden []advice    // see adviceOf; Hidden is what somebody does not want to see
 	NotKnown       []unchecked // of Settings
@@ -189,8 +189,9 @@ func (s *server) askAboutSites(ctx context.Context, all *sync.WaitGroup, questio
 
 // What the warnings are about that need the same answer of the agent.
 var (
-	aboutServices     = []string{"service-down", "service-off", "service-missing", "service-replaced", "service-old-program"}
-	aboutUpdates      = []string{"updates-unknown", "updates-off", "updates-overdue", "updates-held", "updates-failed", "updates-not-seen", "packages-broken", "packages-stuck", "repository"}
+	aboutServices     = []string{"service-down", "service-off", "service-disabled", "service-missing", "service-replaced", "service-old-program"}
+	aboutUpdates      = []string{"updates-unknown", "updates-off", "updates-overdue", "updates-held", "updates-failed", "updates-not-seen", "packages-broken", "packages-stuck", "repository", "repository-changed", "repository-key"}
+	aboutNetwork      = []string{"network-rules", "network-idle", "network-loose", "network-waited"}
 	aboutBackups      = []string{"backup-none", "backup-unscheduled", "backup-old", "backup-failed", "backup-damaged", "backup-not-expiring", "backup-no-remote"}
 	aboutCertificates = []string{"certificate-missing", "certificate-expired", "certificate-ends", "certificate-not-real"}
 	aboutFiles        = []string{"files-outdated", "files-changed", "files-attention"}
@@ -214,7 +215,7 @@ var dashboardQuestions = []struct {
 	keys []string
 }{
 	// It also says since when the server runs, without which nobody can tell whether something is overdue.
-	{texts.Of("unchecked.disks"), []string{"disk-full", "reboot-needed", "kernel-guard", "network-rules", "email-pending", "backup-old", "updates-not-seen"}},
+	{texts.Of("unchecked.disks"), []string{"disk-full", "reboot-needed", "kernel-guard", "network-rules", "network-idle", "network-loose", "network-waited", "email-pending", "backup-old", "updates-not-seen"}},
 	{texts.Of("unchecked.services"), aboutServices},
 	{texts.Of("unchecked.updates"), aboutUpdates},
 	{texts.Of("unchecked.backups"), aboutBackups},
@@ -285,7 +286,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 		h.cannotCheck(texts.Of("unchecked.all_files"), inAgentLog, "files-outdated", "files-attention")
 	}
 	if h.Server != nil && h.Server.NetworkUnknown {
-		h.cannotCheck(texts.Of("unchecked.network"), texts.Of("unchecked.network_not_yet"), "network-rules")
+		h.cannotCheck(texts.Of("unchecked.network"), texts.Of("unchecked.network_not_yet"), aboutNetwork...)
 	}
 	if h.Files != nil && h.Files.Looking {
 		h.cannotCheck(texts.Of("unchecked.files"), texts.Of("unchecked.files_not_yet"), aboutFiles...)
@@ -424,7 +425,7 @@ func (h *health) aboutServices(now time.Time) {
 			h.warn(old)
 		}
 		if reason := h.serviceIsBusy(service, now); reason != "" {
-			h.skip(w.Site, skipped, reason, "service-down", "service-off", "service-missing", "service-replaced")
+			h.skip(w.Site, skipped, reason, "service-down", "service-off", "service-disabled", "service-missing", "service-replaced")
 			continue
 		}
 		switch service.State {
@@ -436,7 +437,7 @@ func (h *health) aboutServices(now time.Time) {
 			if !service.Disabled {
 				continue
 			}
-			w.Key, w.Kind, w.Title, w.Text = "service-off", "warning", texts.Of("warnings.service_disabled", "service", name), texts.Sentences(texts.Of("warnings.service_disabled_text"), later)
+			w.Key, w.Kind, w.Title, w.Text = "service-disabled", "warning", texts.Of("warnings.service_disabled", "service", name), texts.Sentences(texts.Of("warnings.service_disabled_text"), later)
 		case api.ServiceMissing:
 			if service.Instead != "" {
 				w.Key, w.Kind, w.Title, w.Command = "service-replaced", "warning", texts.Of("warnings.service_replaced", "service", name, "other", service.Instead), "sudo apt-get install cron"
@@ -455,7 +456,7 @@ func (h *health) aboutServices(now time.Time) {
 			}
 		case api.ServiceStarting:
 			if service.Since.IsZero() || now.Sub(service.Since) < longStart {
-				h.skip(w.Site, skipped, "It is starting.", "service-down", "service-off", "service-missing", "service-replaced")
+				h.skip(w.Site, skipped, "It is starting.", "service-down", "service-off", "service-disabled", "service-missing", "service-replaced")
 				continue
 			}
 			w.Key, w.Kind, w.Title, w.Text = "service-down", "danger", texts.Of("warnings.service_hangs", "service", name), without
@@ -509,52 +510,54 @@ func (h *health) aboutServer() {
 	}
 	h.aboutFullDisks()
 	if h.Server.Reboot != nil {
-		h.warn(warning{Key: "reboot-needed", Kind: "warning", Path: "/server", Section: stateSection, Title: texts.Of("warnings.reboot"), Text: rebootReason(h.Server.Reboot)})
+		h.warn(warning{Key: "reboot-needed", Names: h.Server.Reboot.Packages, Kind: "warning", Path: "/server", Section: stateSection, Title: texts.Of("warnings.reboot"), Text: rebootReason(h.Server.Reboot)})
 	}
 	h.aboutGuards()
-	about := func(names string, title, text texts.Text, command string) {
-		h.warn(warning{Key: "network-rules", Names: []string{names}, Kind: "warning", Path: "/server", Section: stateSection, Title: title, Text: text, Command: command})
+	about := func(key, names string, title, text texts.Text, command string) {
+		h.warn(warning{Key: key, Names: strings.Split(names, ", "), Kind: "warning", Path: "/server", Section: stateSection, Title: title, Text: text, Command: command})
 	}
 	switch problem := texts.OnlyEnglish(sentenceEnd(capital(h.Server.NetworkProblem))); {
-	case h.Server.NetworkProblem == "" || !h.Server.NetworkClosed && !h.Server.NetworkInPlace: // see adviceAboutNetwork
+	case h.Server.NetworkProblem == "":
 	case h.Server.NetworkIdle != "":
-		about(networkIdle, texts.Of("warnings.network_idle"), texts.Of("warnings.network_idle_text", "sites", h.Server.NetworkIdle), "")
+		about("network-idle", h.Server.NetworkIdle, texts.Of("warnings.network_idle"), texts.Of("warnings.network_idle_text", "sites", h.Server.NetworkIdle), "")
 	case h.Server.NetworkInPlace:
-		about(networkFiles, texts.Of("warnings.network_unsure"), texts.Sentences(problem, texts.Of("warnings.network_unsure_text")), "")
+		about("network-rules", networkUnsure, texts.Of("warnings.network_unsure"), texts.Sentences(problem, texts.Of("warnings.network_unsure_text")), "")
+	case !h.Server.NetworkClosed: // a kernel that has none for such rules can only be left as it is, and nothing is lost
+		about("network-rules", networkUnused, texts.Of("warnings.network_missing"), texts.Of("advice.network", "problem", sentenceEnd(capital(h.Server.NetworkProblem))), networkCommand)
 	default:
-		about(networkMissing, networkTitle, texts.Sentences(problem, texts.Of("warnings.network_missing_text")), networkCommand)
+		about("network-rules", networkMissing, texts.Of("warnings.network_missing"), texts.Sentences(problem, texts.Of("warnings.network_missing_text")), networkCommand)
 	}
 	if h.Server.NetworkLoose != "" {
-		about(networkFiles, texts.Of("warnings.network_loose"), texts.Of("warnings.network_loose_text", "sites", h.Server.NetworkLoose), "")
+		about("network-loose", h.Server.NetworkLoose, texts.Of("warnings.network_loose"), texts.Of("warnings.network_loose_text", "sites", h.Server.NetworkLoose), "")
 	}
 	if h.Server.NetworkWaited != "" {
-		about(networkStart, texts.Of("warnings.network_waited"), texts.Of("warnings.network_waited_text", "sites", h.Server.NetworkWaited), "sudo journalctl --boot --unit=simple-panel-network")
+		about("network-waited", h.Server.NetworkWaited, texts.Of("warnings.network_waited"), texts.Of("warnings.network_waited_text", "sites", h.Server.NetworkWaited), "sudo journalctl --boot --unit=simple-panel-network")
 	}
 }
 
 // aboutGuards says what sites are not kept from, with what helps against just that.
 func (h *health) aboutGuards() {
 	var kernel []string
-	add := func(about string, title, text texts.Text, command string) {
-		h.warn(warning{Key: "kernel-guard", Names: []string{about}, Kind: "warning", Path: "/server", Section: stateSection, Title: title, Text: text, Command: command})
+	add := func(names []string, title, text texts.Text, command string) {
+		h.warn(warning{Key: "kernel-guard", Names: names, Kind: "warning", Path: "/server", Section: stateSection, Title: title, Text: text, Command: command})
 	}
 	for _, one := range h.Server.Unguarded {
-		what := texts.OnlyEnglish(sentenceEnd(capital(one.What)))
+		names, what := []string{one.What}, texts.OnlyEnglish(sentenceEnd(capital(one.What)))
 		switch one.About {
 		case api.UnguardedName:
-			add(one.About, texts.Of("warnings.guard_name"), texts.Sentences(what, texts.Of("warnings.guard_name_text")), "")
+			add(names, texts.Of("warnings.guard_name"), texts.Sentences(what, texts.Of("warnings.guard_name_text")), "")
 		case api.UnguardedModule:
-			add(one.About, texts.Of("warnings.guard_module"), texts.Sentences(what, texts.Of("warnings.guard_module_text")), "")
+			add(names, texts.Of("warnings.guard_module"), texts.Sentences(what, texts.Of("warnings.guard_module_text")), "")
 		case api.UnguardedPeople:
-			add(one.About, texts.Of("warnings.guard_people"), texts.Sentences(what, texts.Of("warnings.guard_people_text")), "")
+			add(names, texts.Of("warnings.guard_people"), texts.Sentences(what, texts.Of("warnings.guard_people_text")), "")
 		case api.UnguardedStart:
-			add(one.About, texts.Of("warnings.guard_start"), texts.Sentences(what, texts.Of("warnings.guard_start_text")), "sudo systemctl status simple-panel-guard")
+			add(names, texts.Of("warnings.guard_start"), texts.Sentences(what, texts.Of("warnings.guard_start_text")), "sudo systemctl status simple-panel-guard")
 		default:
 			kernel = append(kernel, one.What)
 		}
 	}
 	if len(kernel) > 0 {
-		add(api.UnguardedKernel, texts.Of("warnings.guard_kernel"), texts.Of("warnings.guard_kernel_text", "problems", sentenceEnd(strings.Join(kernel, "; "))), "sudo systemctl restart simple-panel-agent")
+		add(kernel, texts.Of("warnings.guard_kernel"), texts.Of("warnings.guard_kernel_text", "problems", sentenceEnd(strings.Join(kernel, "; "))), "sudo systemctl restart simple-panel-agent")
 	}
 }
 
@@ -891,6 +894,9 @@ func (h *health) aboutSites(now time.Time) {
 		trouble := h.troubles[site.ID]
 		if trouble != nil {
 			w := warning{Key: trouble.Key, Site: name, Kind: trouble.Kind, Title: trouble.Title, Text: trouble.Text, Path: path, Link: goToSite}
+			if trouble.State != "" {
+				w.Names = []string{trouble.State}
+			}
 			if trouble.Missing && h.Backups != nil && slices.ContainsFunc(h.Backups.Deleted, func(d api.DeletedSite) bool { return d.Domain == site.Spec.Domain }) {
 				w.Text = texts.Sentences(w.Text, texts.Of("warnings.there_are_backups"))
 				w.Path, w.Link = path+"/backups", texts.Of("warnings.restore_site")
@@ -960,14 +966,15 @@ func (h *health) aboutUpdates(now time.Time) {
 		automatic("updates-off", "danger", texts.Of("warnings.security_off"), texts.Of("warnings.security_off_text"))
 	}
 	if len(u.Overdue) > 0 && len(u.Off) == 0 && u.Security {
+		names = u.Overdue
 		automatic("updates-overdue", "warning", texts.Of("warnings.updates_overdue", "time", u.OverdueSince), texts.Of("warnings.updates_overdue_text", "names", some(u.Overdue)))
 	}
 	if u.Script != nil && now.Sub(u.Script.Since) > longScript {
 		h.warn(aboutScript(*u.Script))
 	}
 	if !u.KeptSince.IsZero() {
-		back := slices.DeleteFunc(slices.Clone(u.Kept), func(name string) bool { return slices.Contains(u.Held, name) })
-		add("updates-held", "warning", texts.Of("warnings.updates_held", "names", some(back)), texts.Of("warnings.updates_held_text", "day", texts.Day(u.KeptSince)))
+		names = slices.DeleteFunc(slices.Clone(u.Kept), func(name string) bool { return slices.Contains(u.Held, name) })
+		add("updates-held", "warning", texts.Of("warnings.updates_held", "names", some(names)), texts.Of("warnings.updates_held_text", "day", texts.Day(u.KeptSince)))
 		listed()
 	}
 	for _, source := range u.Sources {
@@ -987,12 +994,12 @@ func (h *health) aboutUpdates(now time.Time) {
 		}
 		switch {
 		case source.Altered != "" && source.Host == "":
-			automatic("repository", "warning", texts.Of("warnings.repository_changed", "source", name), texts.Of("warnings.repository_nowhere", "file", source.Altered))
+			automatic("repository-changed", "warning", texts.Of("warnings.repository_changed", "source", name), texts.Of("warnings.repository_nowhere", "file", source.Altered))
 		case source.Altered != "":
-			h.warn(warning{Key: "repository", Names: names, Kind: "warning", Path: "/server", Section: automaticSection, Title: texts.Of("warnings.repository_changed", "source", name), Command: "sudo simple-panel setup",
+			h.warn(warning{Key: "repository-changed", Names: names, Kind: "warning", Path: "/server", Section: automaticSection, Title: texts.Of("warnings.repository_changed", "source", name), Command: "sudo simple-panel setup",
 				Text: texts.Of("warnings.repository_changed_text", "file", source.Altered)})
 		case !source.KeyEnds.IsZero():
-			automatic("repository", "warning", texts.Of("warnings.key_ends", "source", name, "time", source.KeyEnds), texts.Of("warnings.key_ends_text", "problem", sentenceEnd(source.KeyProblem)))
+			automatic("repository-key", "warning", texts.Of("warnings.key_ends", "source", name, "time", source.KeyEnds), texts.Of("warnings.key_ends_text", "problem", sentenceEnd(source.KeyProblem)))
 		}
 	}
 	for _, problem := range u.Problems {
@@ -1015,10 +1022,12 @@ func (h *health) aboutUpdates(now time.Time) {
 		h.skip("", "whether the server looks for updates", "It has not been running for long.", "updates-not-seen")
 	}
 	if len(u.Unfinished) > 0 {
+		names = u.Unfinished
 		add("packages-broken", "danger", texts.Of("warnings.half_installed"), texts.Of("warnings.half_installed_text", "names", texts.Commas(asTheyAre(u.Unfinished))))
 	} else if u.Unmet {
 		add("packages-broken", "danger", texts.Of("warnings.versions_differ"), texts.Of("warnings.versions_differ_text"))
 	}
+	names = nil
 	if last := u.Last; last != nil && !last.Running {
 		if last.Ended.IsZero() {
 			add("updates-failed", "danger", texts.Of("warnings.installation_cut_off"), texts.Of("warnings.installation_cut_off_text", "time", last.Began))
@@ -1032,6 +1041,7 @@ func (h *health) aboutUpdates(now time.Time) {
 func aboutScript(script api.PackageScript) warning {
 	w := warning{Key: "packages-stuck", Kind: "warning", Path: "/server", Section: updatesSection, Title: texts.Of("warnings.work_on_packages", "time", script.Since)}
 	if script.Package != "" {
+		w.Names = []string{script.Package}
 		w.Title = texts.Of("warnings.script_of_package", "name", script.Package, "time", script.Since)
 	}
 	text := []texts.Text{texts.Of("warnings.script_runs", "command", script.Command)}
@@ -1100,7 +1110,7 @@ func (h *health) aboutFiles() {
 		return
 	}
 	if len(h.Files.Problems) > 0 {
-		h.warn(warning{Key: "files-outdated", Kind: "warning", Path: "/server", Section: filesSection, Title: texts.Of("warnings.files_old"),
+		h.warn(warning{Key: "files-outdated", Names: h.Files.Problems, Kind: "warning", Path: "/server", Section: filesSection, Title: texts.Of("warnings.files_old"),
 			Text: texts.Sentences(texts.Of("warnings.files_old_text"), texts.OnlyEnglish(sentenceEnd(strings.Join(h.Files.Problems, "; "))))})
 	}
 	if len(h.Files.Notes) > 0 {
@@ -1108,7 +1118,7 @@ func (h *health) aboutFiles() {
 		for _, note := range h.Files.Notes {
 			text = append(text, sentenceEnd(note))
 		}
-		h.warn(warning{Key: "files-attention", Kind: "warning", Path: "/server", Section: filesSection, Title: texts.Of("warnings.files_odd"), Text: texts.OnlyEnglish(strings.Join(text, " "))})
+		h.warn(warning{Key: "files-attention", Names: h.Files.Notes, Kind: "warning", Path: "/server", Section: filesSection, Title: texts.Of("warnings.files_odd"), Text: texts.OnlyEnglish(strings.Join(text, " "))})
 	}
 	if len(h.Files.Changed) > 0 {
 		var paths []string

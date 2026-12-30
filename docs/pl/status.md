@@ -143,11 +143,15 @@ Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text
 | `agent-stopped` | Agent, który zarządza serwerem, nie działa albo nie odpowiada |
 | `nginx-config` | nginx nie może uruchomić się ponownie z obecnymi plikami |
 | `service-down` | Usługa nie działa albo nie może dokończyć uruchamiania |
-| `service-off` | Ktoś wyłączył usługę, już teraz albo od następnego uruchomienia serwera |
+| `service-off` | Usługa nie działa, bo ktoś ją wyłączył |
+| `service-disabled` | Usługa działa, ale nie uruchomi się ponownie razem z serwerem |
 | `service-missing` | Usługa nie jest zainstalowana |
 | `service-replaced` | Miejsce crona zajął inny pakiet |
 | `service-old-program` | Usługa nadal działa w wersji sprzed aktualizacji |
-| `network-rules` | Brakuje reguł, które określają, z czym witryny mogą łączyć się w sieci, albo są nieaktualne, witryna z zamkniętą siecią mogłaby uruchomić się bez nich albo takie witryny nie uruchomiły się przez to razem z serwerem |
+| `network-rules` | Brakuje reguł, które określają, z czym witryny mogą łączyć się w sieci, są nieaktualne albo nie wiadomo, czy zamknięte witryny na nie czekają |
+| `network-idle` | Witryny z zamkniętą siecią nie uruchamiają się |
+| `network-loose` | Witryny z zamkniętą siecią mogłyby uruchomić się bez tych reguł |
+| `network-waited` | Witryny z zamkniętą siecią nie uruchomiły się razem z serwerem |
 | `disk-full` | Dysk jest prawie pełny |
 | `reboot-needed` | Serwer wymaga ponownego uruchomienia z powodu aktualizacji |
 | `clock` | Nic nie ustawia zegara serwera |
@@ -201,7 +205,9 @@ Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text
 | `updates-failed` | Ostatnia instalacja aktualizacji się nie udała |
 | `packages-broken` | Pakiety są zainstalowane tylko częściowo albo do siebie nie pasują |
 | `packages-stuck` | Skrypt pakietu działa od dłuższego czasu |
-| `repository` | Repozytorium zostało zmienione, nie można go odczytać albo kończy się jego klucz |
+| `repository` | Nie można odczytać listy repozytorium albo odnowić jego klucza |
+| `repository-changed` | Repozytorium zostało zmienione na serwerze |
+| `repository-key` | Kończy się klucz repozytorium |
 | `updates-not-seen` | Serwer od kilku dni nie sprawdzał, czy są aktualizacje |
 
 Jeden klucz może wystąpić kilka razy, na przykład dla każdej witryny, której certyfikat się kończy.

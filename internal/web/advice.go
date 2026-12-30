@@ -42,7 +42,6 @@ func (a advice) Names() (names []string) {
 }
 
 const (
-	networkAdvice = "network-rules"
 	openAdvice    = "open-sites"
 	numbersAdvice = "user-numbers"
 	peopleAdvice  = "people"
@@ -52,7 +51,7 @@ const (
 )
 
 // adviceTopics are the keys that there are, and what the audit log calls them.
-var adviceTopics = map[string]string{networkAdvice: "the rules for the network", openAdvice: "the network of sites",
+var adviceTopics = map[string]string{openAdvice: "the network of sites",
 	numbersAdvice: "the numbers of new accounts", peopleAdvice: "accounts with a number for sites", sharedAdvice: "accounts with the number of a site", mailAdvice: "the notifications", sshAdvice: "passwords over SSH"}
 
 // maxAdviceState is how long the state in a form can be.
@@ -97,28 +96,15 @@ func unknownSettings(s api.ServerSettings) []unchecked {
 const (
 	networkCommand = "sudo systemctl status simple-panel-network"
 
-	// What the warnings with the key "network-rules" are about.
-	networkMissing = "rules"
-	networkFiles   = "files"
-	networkStart   = "start"
-	networkIdle    = "idle"
+	// What a warning with the key "network-rules" is about.
+	networkMissing = "rules"  // of a closed site
+	networkUnused  = "unused" // which no site needs
+	networkUnsure  = "files"
 )
-
-var networkTitle = texts.Of("warnings.network_missing")
-
-// adviceAboutNetwork is about rules that cannot be loaded while no site is closed. A server whose kernel has none for such
-// rules can only be left as it is, and nothing is lost there. As soon as a site is closed, this is a warning that stays.
-func adviceAboutNetwork(s api.ServerStatus) (a advice, ok bool) {
-	if networkBroken(s) == "" || s.NetworkClosed {
-		return advice{}, false
-	}
-	return advice{Key: networkAdvice, State: "all-open", Title: networkTitle, Command: networkCommand,
-		Why: texts.Of("advice.network", "problem", sentenceEnd(capital(s.NetworkProblem)))}, true
-}
 
 // adviceAboutOpenSites is about all sites that reach everything on the server, as they are there and not as the panel wants
 // them. known is false if there can be others, or if nobody can close one at present: then there is no advice that anybody
-// could follow, see adviceAboutNetwork.
+// could follow, and a warning.
 func (h *health) adviceAboutOpenSites() (a advice, ok, known bool) {
 	if h.Server == nil || h.Check == nil || h.Server.NetworkUnknown || networkBroken(*h.Server) != "" {
 		return a, false, false
@@ -141,9 +127,6 @@ func (h *health) adviceAboutOpenSites() (a advice, ok, known bool) {
 	a.Title, a.Why = texts.Of("advice.open_title", "n", len(a.Sites)), texts.Of("advice.open", "n", len(a.Sites))
 	return a, true, known
 }
-
-// warns reports whether the advice is a warning as well, until somebody hides it.
-func (a advice) warns() bool { return a.Key == networkAdvice }
 
 var (
 	adviceAboutNumbers = advice{Key: numbersAdvice, State: "sites", Title: texts.Of("advice.numbers_title"), Why: texts.Of("advice.numbers"), Command: "sudo simple-panel server user-numbers"}
@@ -189,9 +172,6 @@ func adviceAboutShared(shared []api.SharedNumber) advice {
 func (h *health) aboutSettings(hidden map[string]string) {
 	var all []advice
 	if h.Server != nil {
-		if a, ok := adviceAboutNetwork(*h.Server); ok {
-			all = append(all, a)
-		}
 		if h.Server.SSH.Passwords {
 			all = append(all, adviceAboutSSH)
 		}
@@ -212,22 +192,16 @@ func (h *health) aboutSettings(hidden map[string]string) {
 	for _, a := range all {
 		if state, ok := hidden[a.Key]; ok && state == a.State {
 			h.Hidden = append(h.Hidden, a)
-			if a.warns() {
-				h.skip("", adviceTopics[a.Key], "Somebody has hidden that on the page Server.", a.Key)
-			}
 			continue
 		}
 		h.Advice = append(h.Advice, a)
-		if a.Key == networkAdvice { // the others can wait
-			h.warn(warning{Key: networkAdvice, Names: []string{networkMissing}, Kind: "warning", Path: "/server", Section: adviceSection, Title: a.Title, Command: a.Command, Text: a.Why})
-		}
 	}
 }
 
 // forgetSolved ends the hiding of advice that nobody would get any more, so that it is there again if
 // the same goes wrong another time. What is not known may still be wrong.
 func (s *server) forgetSolved(ctx context.Context, h *health, hidden map[string]string) {
-	known := map[string]bool{networkAdvice: h.Server != nil && !h.Server.NetworkUnknown, mailAdvice: h.Notify != nil, sshAdvice: h.Server != nil && !h.Server.SSH.Broken}
+	known := map[string]bool{mailAdvice: h.Notify != nil, sshAdvice: h.Server != nil && !h.Server.SSH.Broken}
 	_, _, known[openAdvice] = h.adviceAboutOpenSites()
 	if h.Settings != nil {
 		maps.Copy(known, knownTopics(*h.Settings))
