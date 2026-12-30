@@ -388,6 +388,10 @@ func TestPackageNetworkOfAClosedSite(t *testing.T) {
 	networkReach := "python3 " + reachPath + " 'tcp 127.0.0.1 3000' 'tcp ::1 3000' 'udp 127.0.0.1 3000' 'tcp ::ffff:127.0.0.1 3000' 'open 127.0.0.1 22' 'open 10.1.2.3 80' 'tcp 127.0.0.1 3306' 'open 127.0.0.1 80'"
 	want := "tcp 127.0.0.1 3000: refused ECONNREFUSED\ntcp ::1 3000: refused ECONNREFUSED\nudp 127.0.0.1 3000: refused EPERM\ntcp ::ffff:127.0.0.1 3000: refused ECONNREFUSED\nopen 127.0.0.1 22: refused ECONNREFUSED\nopen 10.1.2.3 80: refused ECONNREFUSED\n" +
 		"tcp 127.0.0.1 3306: reached\nopen 127.0.0.1 80: reached\nown 127.0.0.1: y\nown ::1: y\nname: found\n"
+	// The server has just started, and its resolver has no address for a name in the first seconds.
+	within(t, time.Minute, "the server finds a name", func() bool {
+		return exec.Command("/usr/bin/getent", "ahosts", "deb.debian.org").Run() == nil
+	})
 	outsideNetwork(t)
 	key, public := newKey(t, "ola")
 	applyKeys(t, closed, public)
