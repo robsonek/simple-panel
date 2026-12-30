@@ -73,6 +73,7 @@
         "ssh-down",
         "ssh-exceptions",
         "ssh-old-config",
+        "ssh-other-port",
         "ssh-sites",
         "updates-failed",
         "updates-held",

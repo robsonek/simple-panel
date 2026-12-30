@@ -178,6 +178,10 @@ func TestHidingHidesNothingElse(t *testing.T) {
 			func(p *serverPanel) {
 				p.status.Unguarded = append(p.status.Unguarded, api.Unguarded{About: api.UnguardedKernel, What: "two"})
 			}, "kernel"},
+		"SSH listens elsewhere": {func(p *serverPanel) { p.status.SSH.Stale = true },
+			func(p *serverPanel) { p.status.SSH.OtherPort = true }, "SSH server"},
+		"the disk is full": {func(p *serverPanel) { p.status.Disks[0].Percent = 96 },
+			func(p *serverPanel) { p.status.Disks[0].Percent = 99 }, "96% full"},
 		"another site could start without rules": {func(p *serverPanel) { p.status.NetworkLoose = "a.example" },
 			func(p *serverPanel) { p.status.NetworkLoose = "a.example, b.example" }, "without their rules"},
 	} {
@@ -206,6 +210,19 @@ func TestHiddenBeforeTheAgentKnows(t *testing.T) {
 	}
 	if hidden, err := p.Store.HiddenProblems(t.Context()); err != nil || len(hidden) != 2 {
 		t.Errorf("%v, %v", hidden, err)
+	}
+}
+
+// The same thing has the same name, whatever a program says about it this time.
+func TestTheSameIsHiddenWithOtherWords(t *testing.T) {
+	p := newServerPanel(t)
+	p.files.Problems = []string{"MariaDB: 2026-12-30 21:04:11 0 [ERROR] unknown variable"}
+	p.files.Notes = []string{"The cron daemon may not know every change. What was in the way: process 7"}
+	p.confirm(p.hide("earlier version"))
+	p.confirm(p.hide("not as it should be"))
+	p.files.Problems[0], p.files.Notes[0] = "MariaDB: 2026-12-31 03:04:11 0 [ERROR] unknown variable", "The cron daemon may not know every change. What was in the way: process 8"
+	if r := p.serverReport(); r.ExitCode() != 0 || !slices.Equal(hiddenIn(r), []string{"files-outdated", "files-attention"}) {
+		t.Errorf("%+v", r.Problems)
 	}
 }
 
@@ -279,9 +296,11 @@ func TestWhoWantsNoBackups(t *testing.T) {
 func TestWhatCannotBeHidden(t *testing.T) {
 	p := newServerPanel(t)
 	p.notify.Stopped = true
-	if page := p.get("/"); len(shownOn(page)) != 1 || strings.Contains(page.body, "/warnings/hide") {
-		t.Errorf("mails that do not go out can be hidden: %s", page.text())
+	p.backups.Places[0].CheckError = "no answer"
+	if page := p.get("/"); len(shownOn(page)) != 2 || strings.Contains(page.body, "/warnings/hide") {
+		t.Errorf("mails that do not go out, or a place that may be damaged, can be hidden: %s", page.text())
 	}
+	p.backups.Places[0].CheckError = ""
 	p.notify.Stopped, p.backups = false, api.BackupList{}
 	p.confirm(p.hide("makes no backups"))
 	db, err := sql.Open("sqlite", p.path)

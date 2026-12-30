@@ -196,7 +196,7 @@ var (
 	aboutCertificates = []string{"certificate-missing", "certificate-expired", "certificate-ends", "certificate-not-real"}
 	aboutFiles        = []string{"files-outdated", "files-changed", "files-attention"}
 	aboutSites        = []string{"site-missing", "site-damaged", "site-unfinished", "site-unknown", "site-failed", "program-differs", "redis-differs"}
-	aboutSSH          = []string{"ssh-exceptions", "ssh-old-config", "ssh-config", "ssh-down"}
+	aboutSSH          = []string{"ssh-exceptions", "ssh-old-config", "ssh-other-port", "ssh-config", "ssh-down"}
 	aboutRedis        = []string{"redis-down", "redis-full", "redis-almost", "redis-differs"}
 	aboutPrograms     = []string{"program-broken", "program-stopped", "program-paused", "program-differs"}
 )
@@ -499,6 +499,9 @@ func (h *health) aboutFullDisks() {
 		w := warning{Key: "disk-full", Names: []string{disk.Path}, Kind: "warning", Path: diskPath, Link: texts.Of("warnings.show_disk"), Title: texts.Of("warnings.disk_full", "path", disk.Path, "percent", texts.Percent(disk.Percent)), Text: h.fullText(disk)}
 		if disk.Percent >= 95 {
 			w.Kind = "danger"
+		}
+		if disk.Percent >= 99 { // nothing can be saved any more, which is news for whoever knew that it was almost full
+			w.Names = append(w.Names, disk.Path+" is full")
 		}
 		h.warn(w)
 	}
@@ -1110,7 +1113,7 @@ func (h *health) aboutFiles() {
 		return
 	}
 	if len(h.Files.Problems) > 0 {
-		h.warn(warning{Key: "files-outdated", Names: h.Files.Problems, Kind: "warning", Path: "/server", Section: filesSection, Title: texts.Of("warnings.files_old"),
+		h.warn(warning{Key: "files-outdated", Names: untilThe(": ", h.Files.Problems), Kind: "warning", Path: "/server", Section: filesSection, Title: texts.Of("warnings.files_old"),
 			Text: texts.Sentences(texts.Of("warnings.files_old_text"), texts.OnlyEnglish(sentenceEnd(strings.Join(h.Files.Problems, "; "))))})
 	}
 	if len(h.Files.Notes) > 0 {
@@ -1118,7 +1121,7 @@ func (h *health) aboutFiles() {
 		for _, note := range h.Files.Notes {
 			text = append(text, sentenceEnd(note))
 		}
-		h.warn(warning{Key: "files-attention", Names: h.Files.Notes, Kind: "warning", Path: "/server", Section: filesSection, Title: texts.Of("warnings.files_odd"), Text: texts.OnlyEnglish(strings.Join(text, " "))})
+		h.warn(warning{Key: "files-attention", Names: untilThe(". ", h.Files.Notes), Kind: "warning", Path: "/server", Section: filesSection, Title: texts.Of("warnings.files_odd"), Text: texts.OnlyEnglish(strings.Join(text, " "))})
 	}
 	if len(h.Files.Changed) > 0 {
 		var paths []string
@@ -1128,6 +1131,16 @@ func (h *health) aboutFiles() {
 		h.warn(warning{Key: "files-changed", Names: paths, Kind: "warning", Path: "/server", Section: filesSection, Listed: true, Title: texts.Of("warnings.files_changed"),
 			Text: texts.Of("warnings.files_changed_text", "names", texts.Commas(asTheyAre(paths)))})
 	}
+}
+
+// untilThe returns how each text begins, which is what it is about. The rest can be the error of a program, with the time or the
+// number of a process in it, and would be another problem each time.
+func untilThe(end string, all []string) (names []string) {
+	for _, text := range all {
+		name, _, _ := strings.Cut(text, end)
+		names = append(names, name)
+	}
+	return names
 }
 
 // some names a few of many.

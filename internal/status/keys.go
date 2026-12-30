@@ -23,6 +23,7 @@ var Keys = map[string]string{
 
 	"ssh-exceptions": "SSH makes exceptions for some connections",
 	"ssh-old-config": "the SSH server has not read its files since somebody has changed them",
+	"ssh-other-port": "the same, and these files have another port than the one at which it listens, or nobody can tell",
 	"ssh-config":     "the SSH server cannot read its configuration",
 	"ssh-down":       "no SSH server runs",
 	"ssh-sites":      "nobody gets into sites over SSH, because it is not certain that the SSH server keeps them apart",

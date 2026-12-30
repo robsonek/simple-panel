@@ -135,7 +135,7 @@ If `ssh` does not reach the server, that is unknown as well. A problem that is h
 
 ## Keys of problems
 
-The title of a problem can change with a new version of the panel. Its key does not. Its `text` depends on the state: with `disk-full` it can name the site that has grown the most, and with `nginx-config` whether the sites go on until nginx next starts, or nginx has stopped already and nobody reaches them.
+The title of a problem can change with a new version of the panel. Its key does not. Its `text` depends on the state: with `disk-full` it can name the site that has grown the most (from 99 % on, `names` has "/ is full" next to the path), and with `nginx-config` whether the sites go on until nginx next starts, or nginx has stopped already and nobody reaches them.
 
 | Key | What it means |
 |---|---|
@@ -158,6 +158,7 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `kernel-guard` | The kernel does not keep sites from opening ports or unusual kinds of sockets, or from the sockets of each other, the module for one of these kinds is still loaded, a site hears what the server starts, sites ran without all this since the server has started, or an account of a person is kept from what only sites should be |
 | `ssh-exceptions` | SSH makes exceptions for some connections |
 | `ssh-old-config` | The SSH server has not read its files since somebody has changed them |
+| `ssh-other-port` | The same, and these files have another port than the one at which it listens, or nobody can tell |
 | `ssh-config` | The SSH server cannot read its configuration |
 | `ssh-down` | No SSH server runs |
 | `ssh-sites` | Nobody gets into sites over SSH, because it is not certain that the SSH server keeps them apart |

@@ -135,7 +135,7 @@ Jeśli `ssh` nie może połączyć się z serwerem, to też jest stan nieznany. 
 
 ## Klucze problemów
 
-Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text` zależy od stanu: przy `disk-full` może wymieniać witrynę, która najbardziej urosła, a przy `nginx-config`, czy witryny działają do następnego uruchomienia nginx, czy też nginx już się zatrzymał i nikt nie może ich otworzyć.
+Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text` zależy od stanu: przy `disk-full` może wymieniać witrynę, która najbardziej urosła (a od 99% w `names` obok ścieżki jest też „/ is full”), a przy `nginx-config`, czy witryny działają do następnego uruchomienia nginx, czy też nginx już się zatrzymał i nikt nie może ich otworzyć.
 
 | Klucz | Co znaczy |
 |---|---|
@@ -158,6 +158,7 @@ Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text
 | `kernel-guard` | Jądro nie powstrzymuje witryn przed otwieraniem portów lub nietypowych rodzajów gniazd albo przed dostępem do gniazd innych witryn, moduł jednego z tych rodzajów jest nadal załadowany, witryna podsłuchuje, co uruchamia serwer, od startu serwera witryny działały bez tego wszystkiego albo konto człowieka ma ograniczenia przeznaczone tylko dla witryn |
 | `ssh-exceptions` | SSH robi wyjątki dla niektórych połączeń |
 | `ssh-old-config` | Ktoś zmienił pliki serwera SSH, a serwer jeszcze ich nie wczytał |
+| `ssh-other-port` | To samo, ale w tych plikach jest inny port niż ten, na którym serwer nasłuchuje, albo nie da się tego ustalić |
 | `ssh-config` | Serwer SSH nie może odczytać swojej konfiguracji |
 | `ssh-down` | Nie działa żaden serwer SSH |
 | `ssh-sites` | Nikt nie może zalogować się do witryn przez SSH, bo nie ma pewności, że serwer SSH oddziela je od siebie |
