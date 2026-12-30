@@ -54,7 +54,7 @@ func sshLimit(present firewall.Rules, port int) string {
 		if i < 0 || !reach.OnlySSH(present.All[i].FirewallEntry, []api.FirewallRule{sshRule(name)}) {
 			return limit
 		}
-		if address := addressOf(r.From); !slices.Contains(from, address) {
+		if address := firewall.Address(r.From); !slices.Contains(from, address) {
 			from = append(from, address)
 		}
 	}

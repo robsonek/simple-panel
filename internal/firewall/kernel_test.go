@@ -51,7 +51,29 @@ func TestKernelHasARuleForSeveralPorts(t *testing.T) {
 	}
 	r.From = nil
 	kernel := Kernel{map[string]string{"IPv4": line}}
-	if kernel.Agrees(Rules{}, r) {
+	if kernel.agrees(Rules{}, r) {
 		t.Error("the files do not have it any more, and the kernel does")
+	}
+}
+
+// A rule for an application, or for this port and others, is another line than one of the panel. If the kernel lacks it, somebody whom
+// the files let in does not get in.
+func TestKernelLacksARuleOfAnotherForm(t *testing.T) {
+	port, err := ident.ParsePort("22")
+	if err != nil {
+		t.Fatal(err)
+	}
+	network := netip.MustParsePrefix("192.0.2.7/32")
+	r := api.FirewallRule{Port: port, Proto: "tcp", From: &network}
+	entry := api.FirewallEntry{Action: "allow", IPv4: 1, Match: &api.FirewallMatch{Ports: []api.PortRange{{First: 22, Last: 22}, {First: 2222, Last: 2222}}, Proto: "tcp", From: &network}}
+	files := Rules{All: []Rule{{FirewallEntry: entry}}}
+	for line, want := range map[string]int{
+		"-A ufw-user-input -s 192.0.2.7/32 -p tcp -m multiport --dports 22,2222 -j ACCEPT\n": 0,
+		"-A ufw-user-input -s 192.0.2.8/32 -p tcp -m multiport --dports 22,2222 -j ACCEPT\n": 1,
+		"": 1,
+	} {
+		if got := (Kernel{map[string]string{"IPv4": line}}).Differs(files, []api.FirewallRule{r, r}); len(got) != want || want > 0 && got[0] != "22/tcp for 192.0.2.7" {
+			t.Errorf("%q: %q", line, got)
+		}
 	}
 }

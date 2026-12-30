@@ -58,7 +58,7 @@ func (c sshChange) refused(req api.FirewallSSH) error {
 	if !c.plan.Before.IPv6 {
 		for _, network := range req.From {
 			if network.Addr().Is6() {
-				return rpc.Conflict("The firewall of this server has no rules for IPv6, so nothing can be opened for " + ufwSource(network) + ". Nothing was changed")
+				return rpc.Conflict("The firewall of this server has no rules for IPv6, so nothing can be opened for " + firewall.Address(network) + ". Nothing was changed")
 			}
 		}
 	}
@@ -91,7 +91,7 @@ func (c sshChange) steps() (steps, back []firewallStep) {
 		log = ""
 	}
 	for _, r := range c.plan.Adds {
-		args, name := ufwArgs(r.Action, log, r.FirewallRule, r.Kind, sshRule), describeRule(r.FirewallRule)
+		args, name := ufwArgs(r.Action, log, r.FirewallRule, r.Kind, sshRule), firewall.Describe(r.FirewallRule)
 		steps = append(steps, firewallStep{args: args, progress: "Opening port " + name})
 		back = append(back, firewallStep{args: append([]string{"delete"}, args...), progress: "Closing port " + name + " again"})
 	}
@@ -171,39 +171,27 @@ func (a *Agent) firewallSSH(ctx context.Context, req api.FirewallSSH, p rpc.Prog
 	defer a.changingFirewall.Store(false)
 	steps, back := change.steps()
 	about := change.about()
-	var failed error // and everything is as before
-	note := func(cut *firewallCut, ends bool) {
-		if cut.SSH = &req; ends {
-			cut.SSH = nil
-		}
-	}
-	err = a.onceFirewall(len(steps) > 0, note, func(interrupted bool) error {
-		failed = a.changeSSHRules(ctx, req, steps, about, interrupted, p)
+	part := sshNotePart(&req)
+	err = a.onceFirewall(len(steps) > 0, part, func(interrupted bool) (firewallEnd, error) {
+		failed := a.changeSSHRules(ctx, req, steps, about, interrupted, p)
 		if failed == nil {
-			return nil
+			return firewallDone, nil
 		}
-		// Nobody makes a change that has failed again by itself, also not if this is cut off.
-		cut, _, err := a.readFirewallCut()
-		if cut.SSH = nil; err == nil {
-			err = a.noteFirewallCut(cut)
-		}
-		if err != nil {
+		// Now already, or it would be made again if this is cut off.
+		if err := a.closeFirewallNote(part, firewallBroken); err != nil {
 			slog.Error("the note about a change of the firewall stays", "error", err)
 		}
 		p("This has failed, so SSH gets the rules from before again")
 		if err := a.takeBackSSH(ctx, change, req, back, about, p); err != nil {
 			slog.Error("the rules for SSH were not put back", "error", err)
-			return rpc.Failed("The change has failed, and the firewall may not have the rules for SSH from before either. The page Firewall says who can reach it now", failed)
+			return firewallBroken, rpc.Failed("The change has failed, and the firewall may not have the rules for SSH from before either. The page Firewall says who can reach it now", failed)
 		}
-		return nil
-	})
-	if err == nil && failed != nil {
 		message := "The change has failed, and the same ones can reach SSH as before"
 		if known := (*rpc.Error)(nil); errors.As(failed, &known) {
 			message += ": " + known.Message
 		}
-		err = rpc.Failed(message, failed)
-	}
+		return firewallAsWas, rpc.Failed(message, failed)
+	})
 	return struct{}{}, err
 }
 

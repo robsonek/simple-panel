@@ -82,12 +82,17 @@ func TestPlanForSSH(t *testing.T) {
 		"wide, but not for all":       {"22", []string{made, "allow from 10.0.0.0/8", "allow in on wg0"}, home, "allow 192.0.2.7/32:22 - allow 22/tcp"},
 		"wide, and closed before":     {"22", []string{made, "deny from 0.0.0.0/1", "deny from 128.0.0.0/1", "deny from ::/1", "deny from 8000::/1", "allow 20:25/tcp"}, "", " - "},
 		"what a wide one lets in":     {"22", []string{given + setupMade, "allow from 10.0.0.0/8"}, "10.0.0.0/8", "allow 10.0.0.0/8:22 - " + given + " opens"},
-		"closed":                      {"22", []string{"deny 22", made}, home, " - allow 22/tcp closing 22"},
-		"closed for this one":         {"22", []string{"deny from 192.0.2.0/24", made}, home, " - allow 22/tcp closing from 192.0.2.0/24"},
-		"perhaps open before that":    {"22", []string{"allow in on wg0", "deny from 192.0.2.7 to any port 22 proto tcp", made}, home, " - allow 22/tcp closing from 192.0.2.7 to any port 22 proto tcp"},
+		"closed":                      {"22", []string{"deny 22", made}, home, "allow 192.0.2.7/32:22 - allow 22/tcp closing 22"},
+		"closed for this one":         {"22", []string{"deny from 192.0.2.0/24", made}, home, "allow 192.0.2.7/32:22 - allow 22/tcp closing from 192.0.2.0/24"},
+		"perhaps open before that":    {"22", []string{"allow in on wg0", "deny from 192.0.2.7 to any port 22 proto tcp", made}, home, "allow 192.0.2.7/32:22 - allow 22/tcp closing from 192.0.2.7 to any port 22 proto tcp"},
 		"perhaps closed after that":   {"22", []string{made, "deny in on eth0 to any port 22"}, home, "allow 192.0.2.7/32:22 - allow 22/tcp closing in on eth0 to any port 22"},
 		"perhaps closed, to all":      {"22", []string{given + setupMade, "reject to 203.0.113.5 port 22 proto tcp"}, "", "allow all:22 - " + given + " closing to 203.0.113.5 port 22 proto tcp"},
 		"perhaps closed before that":  {"22", []string{"deny in on eth0", made}, home, "allow 192.0.2.7/32:22 - allow 22/tcp"},
+		"closed for a part":           {"22", []string{"deny from 192.0.2.0/25", made}, "192.0.2.0/24", "allow 192.0.2.0/24:22 - allow 22/tcp closing from 192.0.2.0/25"},
+		"a part, and none got in":     {"22", []string{"deny from 192.0.2.0/25"}, "192.0.2.0/24", "allow 192.0.2.0/24:22 -  closing from 192.0.2.0/25"},
+		"a part, and it is there":     {"22", []string{"reject from 192.0.2.8/29", "allow from 192.0.2.0/24 to any port 22 proto tcp" + setupMade}, "192.0.2.0/24", " -  closing from 192.0.2.8/29"},
+		"a part of another port":      {"22", []string{"deny from 192.0.2.0/25 to any port 3000", made}, "192.0.2.0/24", "allow 192.0.2.0/24:22 - allow 22/tcp"},
+		"closed to one kind":          {"22", []string{"deny from ::/1", "deny from 8000::/1", given + setupMade}, "", "allow all:22 - " + given + " closing from ::/1"},
 		"closed for others":           {"22", []string{"deny from 203.0.113.0/24", made}, home, "allow 192.0.2.7/32:22 - allow 22/tcp"},
 		"nothing about UDP":           {"22", []string{made, "allow 22/udp"}, home, "allow 192.0.2.7/32:22 - allow 22/tcp"},
 	} {
@@ -186,6 +191,12 @@ func TestPlanForSSHClosesPortsThatSSHHasLeft(t *testing.T) {
 	is.Rules[0].Setup, is.Rules[0].Left = true, true
 	plan := PlanSSH(is, networks("192.0.2.7/32"))
 	if len(plan.Goes) != 2 || len(plan.Others) > 0 || plan.Opens || len(plan.After.Rules) != 1 {
+		t.Errorf("%+v", plan)
+	}
+	// SSH has a limit there, and no rule yet at its new port.
+	is = sshState(t, "22", "limit from 198.51.100.9 to any port 2222 proto tcp")
+	is.Rules[0].Setup, is.Rules[0].Left = true, true
+	if plan := PlanSSH(is, networks("192.0.2.7/32")); len(plan.Goes) != 1 || len(plan.Adds) != 1 || plan.Adds[0].Action != "limit" || !plan.Opens {
 		t.Errorf("%+v", plan)
 	}
 }

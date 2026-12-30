@@ -39,6 +39,19 @@ var (
 	longForm = regexp.MustCompile(`^(?:from (\S+))?(?: ?to any(?: port ([\d,:]+))?)?(?: proto (\w+))?$`)
 )
 
+// ForSSH reports whether the setup or the agent has made the rule to open a port of SSH, for everybody or for some, with a limit or
+// without.
+func (r Rule) ForSSH() bool {
+	return r.Comment == SSHComment && r.Opens() && r.Rule != nil && r.Rule.Proto == "tcp"
+}
+
+// LeftBySSH reports whether it is such a rule for a port that SSH does not use any more. used are all ports that the server itself
+// uses. The setup deletes these rules, and so does a change of who reaches SSH: an address that somebody has taken off the list would
+// come back with them when SSH moves again.
+func (r Rule) LeftBySSH(used []api.FixedPort) bool {
+	return r.ForSSH() && !slices.ContainsFunc(used, func(f api.FixedPort) bool { return f.Is(*r.Rule) })
+}
+
 // Remove is the command that deletes the rule.
 func (r Rule) Remove() string { return "ufw delete " + strings.TrimPrefix(r.Text, "ufw ") }
 

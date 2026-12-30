@@ -54,29 +54,65 @@ func (k Kernel) OpenForSome(port int, proto string) bool {
 	return false
 }
 
-// Agrees reports whether the kernel has a rule of the panel exactly if the files, whose
-// rules are present, have it.
-func (k Kernel) Agrees(present Rules, r api.FirewallRule) bool {
+// Differs returns those of the rules, such as "3000/tcp for 192.0.2.7", about which the kernel and the files, whose rules are present,
+// do not agree. The agent and the setup both ask this before they delete another rule.
+func (k Kernel) Differs(present Rules, rules []api.FirewallRule) (differ []string) {
+	for _, r := range rules {
+		if name := Describe(r); !k.agrees(present, r) && !slices.Contains(differ, name) {
+			differ = append(differ, name)
+		}
+	}
+	return differ
+}
+
+// Describe returns, for example, "3000/tcp for everybody".
+func Describe(r api.FirewallRule) string {
+	who := "everybody"
+	if r.From != nil {
+		who = Address(*r.From)
+	}
+	return r.Port.String() + "/" + r.Proto + " for " + who
+}
+
+// Address writes a network as ufw does: a single address without its length.
+func Address(network netip.Prefix) string {
+	if network.IsSingleIP() {
+		return network.Addr().String()
+	}
+	return network.String()
+}
+
+// agrees reports whether the kernel lets in those that a rule is about exactly if the files do.
+func (k Kernel) agrees(present Rules, r api.FirewallRule) bool {
 	for _, ipv6 := range r.Families() {
 		if ipv6 && !present.IPv6 {
 			continue
 		}
-		inFiles, maybe := false, false
+		inFiles, among, maybe := false, false, false
 		for _, e := range present.All {
 			switch here := e.In(ipv6) > 0; {
 			case !e.Opens():
 			case here && e.Is(r):
 				inFiles = true
+			case here && e.Covers(r) && len(e.Match.Ports) > 0 && sameSender(e.Match.From, r.From):
+				among = true // a rule for an application, or for this port and others
 			case e.IPv4 == 0 && e.IPv6 == 0, here && (e.Match == nil || e.Covers(r)):
-				maybe = true // it can look the same in the kernel, such as "allow 22" for 22/tcp
+				maybe = true // it can look the same in the kernel
 			}
 		}
 		rules := k.rules[api.AddressKind(ipv6)]
-		if inFiles && !kernelHas(rules, r, false) || !inFiles && !maybe && kernelHas(rules, r, true) {
+		switch {
+		case inFiles && !kernelHas(rules, r, false), !inFiles && among && !kernelHas(rules, r, true):
+			return false
+		case !inFiles && !among && !maybe && kernelHas(rules, r, true):
 			return false
 		}
 	}
 	return true
+}
+
+func sameSender(a, b *netip.Prefix) bool {
+	return a == nil && b == nil || a != nil && b != nil && *a == *b
 }
 
 // kernelHas reports whether rules, as "iptables -S" prints them, have one that lets in

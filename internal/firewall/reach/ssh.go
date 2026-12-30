@@ -23,15 +23,15 @@ type SSHPlan struct {
 
 	Opens bool // somebody may get in more freely than now, or would once a rule about more than SSH is gone
 
-	// Wide is a rule that is not only about SSH, and lets in everybody whatever this does. Closing is one that keeps out some
-	// whom this is to let in, or may do that although they get in now. With either, nothing can be done.
+	// Wide is a rule that is not only about SSH, and lets in everybody whatever this does. Closing is one because of
+	// which some do not get in whom this is to let in, see KeptOut. With either, nothing can be done.
 	Wide, Closing string
 }
 
 // SSHRule is one that is added.
 type SSHRule struct {
 	api.FirewallRule
-	Action string // "allow", or "limit" if all rules of SSH have a limit now, which nobody has asked to take away
+	Action string // "allow", or "limit" if all rules of SSH have a limit now, or had one at its last port: nobody has asked to take it away
 
 	// Kind is "IPv4" or "IPv6" if a rule for everybody is only missing there, because ufw would replace the other half.
 	Kind string
@@ -70,16 +70,17 @@ func PlanSSH(state api.FirewallStatus, from []netip.Prefix) SSHPlan {
 	plan.After.Rules = nil
 	action := ""
 	for i, e := range plan.Before.Rules {
-		if e.Left && e.Opens() { // or its address would come back when SSH moves on, see SSHList
-			plan.Goes = append(plan.Goes, i)
-			continue
-		}
-		if !OnlySSH(e, ports) {
+		left := e.Left && e.Opens()
+		if !left && !OnlySSH(e, ports) {
 			plan.After.Rules = append(plan.After.Rules, e)
 			continue
 		}
 		if action != "allow" {
 			action = e.Action
+		}
+		if left { // or its address would come back when SSH moves on, see SSHList
+			plan.Goes = append(plan.Goes, i)
+			continue
 		}
 		if isWanted(e.Match.From, from) {
 			plan.After.Rules = append(plan.After.Rules, e)
@@ -104,17 +105,6 @@ func PlanSSH(state api.FirewallStatus, from []netip.Prefix) SSHPlan {
 		}
 	}
 	for _, r := range wanted {
-		by, certain := api.ClosedBy(plan.After.Rules, r)
-		// ufw would replace one about the same connections, wherever it stands.
-		if i := slices.IndexFunc(plan.After.Rules, func(e api.FirewallEntry) bool { return e.Is(r) && !e.Opens() }); i >= 0 {
-			by, certain = i, true
-		}
-		if certain {
-			plan.Closing = plan.After.Rules[by].Text
-			return plan
-		}
-	}
-	for _, r := range wanted {
 		if missing := lacks(plan.After, r, ports); len(missing) > 0 {
 			added := SSHRule{FirewallRule: r, Action: cmp.Or(action, "allow")}
 			if len(missing) == 1 && len(kindsOf(plan.After, r)) == 2 {
@@ -124,8 +114,17 @@ func PlanSSH(state api.FirewallStatus, from []netip.Prefix) SSHPlan {
 			addLast(&plan.After, api.FirewallEntry{Setup: true, Action: added.Action, Rule: &r}, missing)
 		}
 	}
-	if plan.Closing = shutOut(plan, ports, from); plan.Closing != "" {
-		return plan
+	for _, r := range wanted {
+		// ufw would replace one about the same connections, wherever it stands.
+		if i := slices.IndexFunc(plan.After.Rules, func(e api.FirewallEntry) bool { return e.Is(r) && !e.Opens() }); i >= 0 {
+			plan.Closing = plan.After.Rules[i].Text
+			return plan
+		}
+	}
+	for _, port := range ports {
+		if plan.Closing = KeptOut(plan.Before, plan.After, port, from); plan.Closing != "" {
+			return plan
+		}
 	}
 	for _, port := range ports {
 		// What lets somebody in only as long as a rule about more is there would stay without it.
@@ -174,20 +173,38 @@ func SSHList(rules []api.FirewallEntry, ports []api.FirewallRule) (list []api.Fi
 	return list
 }
 
-// shutOut returns a rule that may keep out somebody whom this is to let in and who gets in for certain now, or "". A new rule is
-// the last one, so another one that has no effect now, such as for an interface, can come before it.
+// KeptOut returns a rule because of which not all of those get in at a port whom the rules are to let in once a change is done, or "".
+// Without networks, that is everybody. Everything that wants to know it asks here. It looks at each part of a network that the rules
+// treat alike, because a rule can be about a part of it alone.
+//
+//   - Nobody of a list may be kept out for certain, also if he does not get in now.
+//   - Whoever gets in for certain now may not be in doubt afterwards. A new rule is the last one, so another one that has no effect
+//     now, such as for an interface, can come before it.
+//   - If everybody is to get in, the owner may keep out some, but not all with one kind of address.
 //
 // It counts what the rules say, also while the firewall is off.
-func shutOut(plan SSHPlan, ports []api.FirewallRule, from []netip.Prefix) string {
-	for _, state := range []*api.FirewallStatus{&plan.Before, &plan.After} {
+func KeptOut(before, after api.FirewallStatus, port api.FirewallRule, from []netip.Prefix) string {
+	for _, state := range []*api.FirewallStatus{&before, &after} {
 		state.Active, state.Incoming = true, "deny"
 	}
-	for _, port := range ports {
-		for _, span := range Compare(plan.Before, plan.After, port) {
-			listed := len(from) == 0 || slices.ContainsFunc(from, func(network netip.Prefix) bool { return network.Contains(span.First) })
-			if listed && span.Before&Out == 0 && span.After&Out != 0 && len(span.Against) > 0 {
-				return plan.After.Rules[span.Against[0]].Text
-			}
+	someIn, against := map[bool]bool{}, map[bool]string{}
+	for _, span := range compareWith(before, after, port, from) {
+		if span.IPv6 && !after.IPv6 || len(from) > 0 && !slices.ContainsFunc(from, func(network netip.Prefix) bool { return network.Contains(span.First) }) {
+			continue
+		}
+		someIn[span.IPv6] = someIn[span.IPv6] || !span.StaysOut()
+		if len(span.Against) == 0 {
+			continue
+		}
+		text := after.Rules[span.Against[0]].Text
+		if span.StaysOut() && len(from) > 0 || span.Before&Out == 0 && !span.GetsIn() {
+			return text
+		}
+		against[span.IPv6] = cmp.Or(against[span.IPv6], text)
+	}
+	for ipv6, some := range someIn {
+		if !some {
+			return against[ipv6]
 		}
 	}
 	return ""

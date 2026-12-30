@@ -46,7 +46,7 @@ func TestRandomChangesOfTheFirewallDoWhatThePanelSays(t *testing.T) {
 			args := ufwArgs(one("allow", "allow", "allow", "limit", "deny", "reject"), one("", "", "log"), r, "", "")
 			text := strings.Join(args[:len(args)-2], " ")
 			if r.From != nil { // as ufw prints it
-				text = args[0] + " from " + ufwSource(*r.From) + " to any port " + r.Port.String() + " proto tcp"
+				text = args[0] + " from " + firewall.Address(*r.From) + " to any port " + r.Port.String() + " proto tcp"
 			}
 			text = one(text, text, text, one("allow", "deny", "limit")+" "+one("3000", "3000:3001/tcp", "in on wg0", "from 192.0.2.0/25", "from 192.0.2.0/25", "from 192.0.2.0/24 to any port 2222", "from 10.0.0.0/8 to any port 3000", "in on eth0 to any port 3001 proto tcp", "out 3000", "3000/udp"))
 			about := strings.Join(strings.Fields(text)[1:], " ")
@@ -126,7 +126,7 @@ func TestRandomChangesOfTheFirewallDoWhatThePanelSays(t *testing.T) {
 			// A rule that somebody has made close a port opens it again in the same change. The agent then finds that another one
 			// would not be refused any more, and says that something is left to do.
 			if err != nil && !strings.Contains(err.Error(), r.Port.String()+"/tcp") && !strings.Contains(err.Error(), "does not have the rules that it was given") {
-				t.Errorf("the agent does not refuse %s: %v", describeRule(r), err)
+				t.Errorf("the agent does not refuse %s: %v", firewall.Describe(r), err)
 			}
 		}
 		after := s.present()
@@ -184,7 +184,7 @@ func TestRandomChangesOfTheFirewallDoWhatThePanelSays(t *testing.T) {
 				ours := func(u firewall.Rule) bool { return u.Is(r) && u.In(ipv6) > 0 && (u.Own || u.Left) }
 				i, j := slices.IndexFunc(was.All, ours), slices.IndexFunc(now.All, ours)
 				if i >= 0 && j >= 0 && was.All[i].Log != now.All[j].Log {
-					t.Errorf("%s, %s: it logged %q and logs %q", describeRule(r), api.AddressKind(ipv6), was.All[i].Log, now.All[j].Log)
+					t.Errorf("%s, %s: it logged %q and logs %q", firewall.Describe(r), api.AddressKind(ipv6), was.All[i].Log, now.All[j].Log)
 				}
 			}
 		}

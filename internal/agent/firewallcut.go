@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -43,26 +45,64 @@ func (a *Agent) noteFirewallCut(cut firewallCut) error {
 	return a.mark(firewallMarker, string(text))
 }
 
-// onceFirewall is once for a change of the firewall: set puts it into the note, or takes it out once it has ended. The note keeps
-// a change of the other kind that was cut off before.
-func (a *Agent) onceFirewall(needed bool, set func(cut *firewallCut, ends bool), do func(interrupted bool) error) error {
+// How a change of the firewall has ended.
+type firewallEnd int
+
+const (
+	firewallDone   firewallEnd = iota
+	firewallAsWas              // it has failed, and everything is as it was before it began
+	firewallBroken             // it has failed, and the kernel may have other rules than the files
+	firewallUnfit              // it never began, because what it was about is not so any more
+)
+
+// closeFirewallNote is the only one that takes something out of the note, once a change of one kind has ended. part returns the place
+// of this kind in it.
+//
+//   - A change that is done, or that is not possible any more, goes.
+//   - One that was cut off and is to be finished stays with any other end, so that the agent tries again. Nobody has read that it has
+//     failed.
+//   - One that somebody waits for goes if it has failed, because he reads that. Nobody makes it again by itself.
+//
+// If something could not be found out before a change began, nobody calls this, and the note stays as it is. The note itself only goes if no change is in it and the kernel has what the files say.
+func (a *Agent) closeFirewallNote(part func(*firewallCut) firewallPart, end firewallEnd) error {
+	cut, there, err := a.readFirewallCut()
+	if err != nil || !there {
+		return err
+	}
+	if finishing := a.finishingFirewall.Load(); end == firewallDone || end == firewallUnfit || !finishing {
+		part(&cut).drop()
+	}
+	loaded := end == firewallDone || end == firewallAsWas // both have looked at the kernel
+	if loaded && cut == (firewallCut{}) {
+		return a.remove(markerPath(firewallMarker))
+	}
+	return a.noteFirewallCut(cut)
+}
+
+// firewallPart is the place of a change of one kind in the note.
+type firewallPart struct {
+	set, drop func()
+	there     bool
+}
+
+// onceFirewall makes a change of the firewall and notes it before. do tells how it has ended, and why it has failed.
+func (a *Agent) onceFirewall(needed bool, part func(*firewallCut) firewallPart, do func(interrupted bool) (firewallEnd, error)) error {
 	cut, interrupted, err := a.readFirewallCut()
 	if err != nil || !interrupted && !needed {
 		return err
 	}
-	set(&cut, false)
+	part(&cut).set()
 	if err := a.noteFirewallCut(cut); err != nil {
 		return err
 	}
-	failed := do(interrupted)
-	set(&cut, true)
-	if failed != nil || cut != (firewallCut{}) {
-		if err := a.noteFirewallCut(cut); err != nil {
-			slog.Error("the note about a change of the firewall stays", "error", err)
+	end, failed := do(interrupted)
+	if err := a.closeFirewallNote(part, end); err != nil {
+		if failed == nil {
+			return err
 		}
-		return failed
+		slog.Error("the note about a change of the firewall stays", "error", err)
 	}
-	return a.remove(markerPath(firewallMarker))
+	return failed
 }
 
 // reloadFirewall has ufw load all rules again, if the firewall is on. For a moment that refuses every new connection.
@@ -109,36 +149,75 @@ func (a *Agent) finishFirewall(ctx context.Context) error {
 	a.finishingFirewall.Store(true)
 	defer a.finishingFirewall.Store(false)
 	ctx = context.WithoutCancel(ctx)
+	loaded := true
 	if text, err := a.unfinished(firewallReload); err != nil {
 		return err
 	} else if text != "" {
 		slog.Warn("the firewall was loading its rules when the agent or the server was ended")
-		if _, err := a.turnOnAgain(ctx); err != nil {
+		if loaded, err = a.turnOnAgain(ctx); err != nil {
 			return err
 		}
 	}
 	cut, there, err := a.readFirewallCut()
-	if err != nil || !there {
+	if err != nil {
 		return err
+	}
+	if !there {
+		if !loaded {
+			return a.reloadFirewall(ctx)
+		}
+		return nil
 	}
 	p := func(text string) { slog.Info("finishing a change of the firewall", "progress", text) }
-	if cut.Apply != nil {
-		if _, err := a.applyFirewall(ctx, *cut.Apply, p); err != nil {
-			slog.Warn("a change of the firewall that was cut off could not be finished", "error", err)
-		}
+	var failed error
+	if req := cut.Apply; req != nil {
+		_, err := a.applyFirewall(ctx, *req, p)
+		failed = errors.Join(failed, a.finished(applyPart(nil), err))
 	}
-	if cut.SSH != nil {
-		if _, err := a.firewallSSH(ctx, *cut.SSH, p); err != nil {
-			slog.Warn("a change of who reaches SSH that was cut off could not be finished", "error", err)
-		}
+	if req := cut.SSH; req != nil {
+		_, err := a.firewallSSH(ctx, *req, p)
+		failed = errors.Join(failed, a.finished(sshNotePart(nil), err))
 	}
-	if _, there, err = a.readFirewallCut(); err != nil || !there {
-		return err
+	if cut, there, err = a.readFirewallCut(); err != nil || !there {
+		return errors.Join(failed, err)
+	}
+	if cut != (firewallCut{}) {
+		return cmp.Or(failed, errors.New("a change of the firewall is still in the note"))
 	}
 	if err := a.reloadFirewall(ctx); err != nil {
 		return err
 	}
 	return a.remove(markerPath(firewallMarker))
+}
+
+// finished looks at what has come of a change that was cut off, and returns why it is to be tried again, or nil. If it has begun, the
+// note is up to date. If it has not, it goes only if the agent has found out that it cannot be done any more.
+func (a *Agent) finished(part func(*firewallCut) firewallPart, err error) error {
+	if err == nil {
+		return nil
+	}
+	cut, _, noteErr := a.readFirewallCut()
+	if noteErr != nil || !part(&cut).there {
+		slog.Warn("a change of the firewall that was cut off is finished, but not all of it was possible", "error", err)
+		return noteErr
+	}
+	if known := (*rpc.Error)(nil); !errors.As(err, &known) || known.Code != rpc.CodeConflict && known.Code != rpc.CodeInvalid {
+		return err
+	}
+	slog.Warn("a change of the firewall that was cut off is not possible any more", "error", err)
+	return a.closeFirewallNote(part, firewallUnfit)
+}
+
+func applyPart(req *api.FirewallApply) func(*firewallCut) firewallPart {
+	return func(cut *firewallCut) firewallPart {
+		return firewallPart{func() { cut.Apply = req }, func() { cut.Apply = nil }, cut.Apply != nil}
+	}
+}
+
+func sshNotePart(req *api.FirewallSSH) func(*firewallCut) firewallPart {
+	return func(cut *firewallCut) firewallPart {
+		return firewallPart{func() { cut.SSH = req }, func() { cut.SSH = nil }, cut.SSH != nil}
+	}
 }
 
 // isFirewallCut reports whether a change was cut off or has failed, and neither the agent nor another change has put that right yet.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math/rand/v2"
 	"net/netip"
 	"os"
 	"slices"
@@ -11,8 +12,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/firewall"
+	"github.com/robsonek/simple-panel/internal/firewall/reach"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/randomtest"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -315,13 +319,16 @@ func TestAnotherPortOfSSHHasTheSameList(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 
-	// A rule for a VPN is no reason to leave the list out, and one of the owner for the new port is.
-	for mine, want := range map[string]int{"ufw allow in on wg0\n": 2, "ufw allow from 203.0.113.7 to any port 2222 proto tcp\n": 0} {
+	// A rule for a VPN is no reason to leave the list out, and neither is one of the owner for the new port.
+	for mine, want := range map[string]int{"ufw allow in on wg0\n": 2, "ufw allow from 203.0.113.7 to any port 2222 proto tcp\n": 2} {
 		h = limited(t, listed4, listed6, mine)
 		h.write(move, "Port 22\nPort 2222\n")
 		h.systemctl([]string{"reload", sshService})
 		h.mustSetup(answers())
-		if got := len(h.sshRules()) - 2; got != want || slices.ContainsFunc(h.rules, func(r string) bool { return strings.Contains(r, " 2222/tcp") }) {
+		if strings.Contains(h.out.String(), "who could not reach SSH before") != strings.Contains(mine, "203.0.113.7") {
+			t.Errorf("%q:\n%s", mine, h.out)
+		}
+		if got := len(h.sshRules()) - 2; got != want || !slices.Contains(h.rules, mine) || slices.ContainsFunc(h.rules, func(r string) bool { return strings.Contains(r, " 2222/tcp") }) {
 			t.Errorf("%q: %q", mine, h.rules)
 		}
 	}
@@ -334,6 +341,151 @@ func TestAnotherPortOfSSHHasTheSameList(t *testing.T) {
 	if !slices.Contains(h.rules, "ufw allow 2222/tcp comment 'simple-panel: SSH'\n") {
 		t.Errorf("%q", h.rules)
 	}
+}
+
+// ufw has both rules for the new port in its files, and the kernel takes only one. The rules at the port before are all that knows the
+// list, so they stay until everybody gets in at the new one.
+func TestSSHKeepsItsOldRulesUntilTheKernelHasTheNewOnes(t *testing.T) {
+	t.Parallel()
+	h := limited(t, listed4, listed6)
+	h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 2222\n")
+	h.systemctl([]string{"reload", sshService})
+	h.unloaded, h.deadRules = map[string]bool{"ufw allow from 2001:db8::/64 to any port 2222 proto tcp": true}, true
+	for range 2 {
+		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "2222/tcp for 2001:db8::/64") {
+			t.Errorf("%v", err)
+		}
+		if got := h.sshRules(); !slices.Contains(got, listed4) || !slices.Contains(got, listed6) {
+			t.Fatalf("%q", got)
+		}
+	}
+	h.deadRules = false
+	h.mustSetup(answers())
+	if got := h.sshRules(); len(got) != 2 || strings.Contains(strings.Join(got, ""), "port 22 ") || len(h.unloaded) > 0 {
+		t.Errorf("%q", got)
+	}
+}
+
+// A rule of the owner about the new port keeps out some of the list. The setup leaves it and says so.
+func TestARuleOfTheOwnerAtANewPortOfSSHIsNamed(t *testing.T) {
+	t.Parallel()
+	h := limited(t, "ufw deny from 192.0.2.0/25 to any port 2222\n", listed4)
+	h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 2222\n")
+	h.systemctl([]string{"reload", sshService})
+	h.mustSetup(answers())
+	if want := `the firewall rule "ufw deny from 192.0.2.0/25 to any port 2222" keeps some out of SSH at port 2222/tcp who are to reach it`; !strings.Contains(h.out.String(), want) {
+		t.Errorf("no %q in\n%s", want, h.out)
+	}
+}
+
+// Somebody changes the list in the panel, SSH moves, the setup runs or does not, and the kernel refuses a rule now and then. Whenever
+// the setup is content, exactly those of the last list reach SSH, and nothing is left at another port.
+func TestRandomMovesOfSSHKeepTheList(t *testing.T) {
+	randomtest.Each(t, 25, 5, func(t *testing.T, seed uint64) {
+		random := rand.New(rand.NewPCG(seed, 1735))
+		addresses := []string{"192.0.2.0/24", "198.51.100.9/32", "2001:db8::/64", "203.0.113.7/32"}
+		some := func() (list []netip.Prefix) {
+			for _, address := range addresses {
+				if len(list) == 0 || random.IntN(2) == 0 {
+					list = append(list, netip.MustParsePrefix(address))
+				}
+			}
+			return list
+		}
+		action, list, port := []string{"allow", "allow", "limit"}[random.IntN(3)], some(), "22"
+		var rules, his []string
+		for _, network := range list {
+			made := " comment 'simple-panel: SSH'"
+			if random.IntN(3) == 0 {
+				made, his = "", append(his, firewall.Address(network)) // the owner has made it himself
+			}
+			rules = append(rules, fmt.Sprintf("ufw %s from %s to any port 22 proto tcp%s\n", action, firewall.Address(network), made))
+		}
+		h := limited(t, rules...)
+		if random.IntN(2) == 0 {
+			h.mustSetup(answers())
+		}
+		var walk []string
+		for range 2 + random.IntN(5) {
+			switch random.IntN(3) {
+			case 0: // as the agent does it
+				list = some()
+				walk = append(walk, fmt.Sprint("list ", list))
+				present, err := h.Setup.rules(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				fixed := []api.FixedPort{{Port: port, Proto: "tcp", Purpose: api.SSHPurpose}}
+				state := api.FirewallStatus{Installed: true, Active: true, Incoming: "deny", IPv6: true, Fixed: fixed}
+				for _, r := range present.All {
+					r.Setup, r.Left = r.Comment == firewall.SSHComment, r.LeftBySSH(fixed)
+					state.Rules = append(state.Rules, r.FirewallEntry)
+				}
+				plan, u := reach.PlanSSH(state, list), h.stored()
+				if plan.Closing+plan.Wide != "" {
+					t.Fatalf("%+v", plan)
+				}
+				for _, r := range plan.Adds {
+					u.Change(r.Action, "proto", "tcp", "from", firewall.Address(*r.From), "to", "any", "port", port, "comment", firewall.SSHComment)
+				}
+				for _, i := range plan.Goes {
+					words := strings.Fields(plan.Before.Rules[i].Text)[1:]
+					u.Change(append([]string{"delete"}, words...)...)
+				}
+				h.rules = nil
+				for _, r := range u.Rules {
+					h.rules = append(h.rules, strings.TrimSpace(r)+"\n")
+				}
+				h.halves = u.Halves
+			case 1:
+				to := []string{"22", "2222", "3333"}[random.IntN(3)]
+				walk = append(walk, "port "+to)
+				h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port "+to+"\n")
+				if to != port && random.IntN(2) == 0 {
+					walk = append(walk, "setup before sshd has read it")
+					if err := h.setup(answers()); err == nil {
+						t.Error("no error")
+					}
+				}
+				h.systemctl([]string{"reload", sshService})
+				port = to
+			}
+			if random.IntN(3) == 0 {
+				text := fmt.Sprintf("from %s to any port %s proto tcp", firewall.Address(list[random.IntN(len(list))]), port)
+				h.unloaded, h.deadRules = map[string]bool{"ufw allow " + text: true, "ufw limit " + text: true}, true
+				walk = append(walk, "setup without "+text)
+				if err := h.setup(answers()); err == nil {
+					t.Errorf("%q: the kernel lacks a rule, and the setup is content", walk)
+				}
+				h.unloaded, h.deadRules = nil, false
+			}
+		}
+		h.mustSetup(answers())
+		var want, got []string
+		for _, network := range list {
+			want = append(want, firewall.Address(network)+" "+port)
+		}
+		for _, r := range h.rules {
+			if words := strings.Fields(r); strings.Contains(r, "'simple-panel: SSH'") || strings.Contains(r, "from ") && words[7] == port {
+				if words[2] != "from" {
+					got = append(got, "everybody "+words[2])
+					continue
+				}
+				got = append(got, words[3]+" "+words[7])
+			}
+		}
+		// If the owner has made a rule, nobody knows that it belonged to a port that SSH has left. It is his, and stays. If SSH comes
+		// back to that port, his address reaches it again, and the setup says so.
+		got = slices.DeleteFunc(got, func(who string) bool {
+			address, _, _ := strings.Cut(who, " ")
+			return !slices.Contains(want, who) && slices.Contains(his, address)
+		})
+		slices.Sort(want)
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%q\nfrom %q\n got %q\nwant %q", walk, rules, got, want)
+		}
+	})
 }
 
 // Nobody is connected who would notice.

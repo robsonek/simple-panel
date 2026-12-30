@@ -16,6 +16,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/randomtest"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 const (
@@ -399,6 +400,184 @@ func TestTheAgentFinishesAChangeOfTheFirewallWhenItStarts(t *testing.T) {
 	}
 }
 
+// The agent cannot find out at its start which ports SSH has, or ufw is at work for somebody else. A change that was to let in fewer
+// must not be forgotten because of that.
+func TestAChangeThatWasCutOffStaysInTheNoteUntilItIsFinished(t *testing.T) {
+	broken := func() (sysrun.Result, error) {
+		return sysrun.Result{}, &sysrun.ExitError{Code: 1, Stderr: "ERROR: busy"}
+	}
+	for name, fails := range map[string]func(s *firewallServer, busy *bool){
+		"systemctl": func(s *firewallServer, busy *bool) {
+			ssh := s.ssh
+			s.ssh = func(c sysruntest.Call) (sysrun.Result, error) {
+				if *busy && c.Path == systemctl {
+					return broken()
+				}
+				return ssh(c)
+			}
+		},
+		"the state of ufw": func(s *firewallServer, busy *bool) {
+			ufw := s.server.ufw
+			s.server.ufw = func(args []string) (sysrun.Result, error) {
+				if *busy && args[0] == "status" {
+					return broken()
+				}
+				return ufw(args)
+			}
+		},
+		"a change of ufw": func(s *firewallServer, busy *bool) {
+			ufw := s.server.ufw
+			s.server.ufw = func(args []string) (sysrun.Result, error) {
+				if *busy && args[0] == "delete" {
+					return broken()
+				}
+				return ufw(args)
+			}
+		},
+	} {
+		s := newFirewall(t)
+		if _, err := s.applyRules(rule(t, "3000", "tcp", "", "")); err != nil {
+			t.Fatal(err)
+		}
+		req, list := s.sshFor(home), api.FirewallApply{Rules: []api.FirewallRule{rule(t, "3000", "tcp", home, "")}, Remove: []api.FirewallRule{rule(t, "3000", "tcp", "", "")}}
+		s.mustDo(s.noteFirewallCut(firewallCut{Apply: &list, SSH: &req}))
+		busy := true
+		fails(s, &busy)
+		for range 2 {
+			if err := s.finishFirewall(t.Context()); err == nil {
+				t.Errorf("%s: no error, so nobody tries again", name)
+			}
+			if cut, there, err := s.readFirewallCut(); err != nil || !there || cut.SSH == nil || cut.Apply == nil {
+				t.Errorf("%s: the note has %+v, %v", name, cut, err)
+			}
+		}
+		if busy = false; !s.present().Unfinished {
+			t.Errorf("%s: the status is calm", name)
+		}
+		if err := s.finishFirewall(t.Context()); err != nil || s.present().Unfinished {
+			t.Errorf("%s: %v", name, err)
+		}
+		for _, r := range s.rules {
+			if strings.HasPrefix(r, "allow 22/tcp") || strings.HasPrefix(r, "allow 3000/tcp") {
+				t.Errorf("%s: everybody still gets in: %q", name, s.rules)
+			}
+		}
+	}
+}
+
+// Whatever ends the agent and whatever it cannot find out or do in between: a change is finished in the end, nobody of the list is
+// kept out on the way, and until then the status says that something is left.
+func TestRandomCutOffsOfTheFirewall(t *testing.T) {
+	type killed struct{}
+	randomtest.Each(t, 100, 20, func(t *testing.T, seed uint64) {
+		random := rand.New(rand.NewPCG(seed, 1734))
+		some := func() (networks []string) {
+			for _, network := range []string{home, phone, "198.51.100.0/24"} {
+				if len(networks) == 0 || random.IntN(2) == 0 {
+					networks = append(networks, network)
+				}
+			}
+			return networks
+		}
+		action := []string{"allow", "allow", "limit"}[random.IntN(3)]
+		prepare := func() *firewallServer {
+			s := newFirewall(t)
+			s.rules = append(s.rules, "allow 3000/tcp comment 'simple-panel rule'", action+" 2200/tcp comment 'simple-panel: SSH'")
+			s.rules[0] = action + " 22/tcp comment 'simple-panel: SSH'"
+			return s
+		}
+		networks, ssh := some(), random.IntN(2) == 0
+		port := "3000"
+		if ssh {
+			port = "22"
+		}
+		change := func(s *firewallServer) error {
+			if ssh {
+				_, err := s.changeSSH(s.sshFor(networks...))
+				return err
+			}
+			req := api.FirewallApply{Remove: []api.FirewallRule{rule(t, "3000", "tcp", "", "")}}
+			for _, network := range networks {
+				req.Rules = append(req.Rules, rule(t, "3000", "tcp", network, ""))
+			}
+			_, err := s.applyFirewall(t.Context(), req, func(string) {})
+			return err
+		}
+		reference := prepare()
+		if err := change(reference); err != nil {
+			t.Fatal(err)
+		}
+
+		s := prepare()
+		kills, busy := 1+random.IntN(3), 1+random.IntN(12)
+		next := random.IntN(4)
+		disturb := func(changes bool) error {
+			if changes && kills > 0 {
+				if next--; next < 0 {
+					kills, next = kills-1, random.IntN(5)
+					panic(killed{})
+				}
+			}
+			if kills == 0 && busy > 0 && random.IntN(5) == 0 {
+				busy--
+				return &sysrun.ExitError{Code: 1, Stderr: "ERROR: busy"}
+			}
+			return nil
+		}
+		ufw, sshd := s.server.ufw, s.ssh
+		s.server.ufw = func(args []string) (sysrun.Result, error) {
+			if err := disturb(args[0] != "show" && args[0] != "status"); err != nil {
+				return sysrun.Result{}, err
+			}
+			return ufw(args)
+		}
+		s.ssh = func(c sysruntest.Call) (sysrun.Result, error) {
+			if err := disturb(false); err != nil {
+				return sysrun.Result{}, err
+			}
+			return sshd(c)
+		}
+		try := func(do func() error) (err error, alive bool) {
+			defer func() {
+				if v := recover(); v != nil && v != (killed{}) {
+					panic(v)
+				}
+			}()
+			return do(), true
+		}
+		_, alive := try(func() error { return change(s) })
+		if alive {
+			return // it was killed at no change, because it needs fewer
+		}
+		look := func() api.FirewallStatus { // without anything in the way
+			undisturbed, calm := s.server.ufw, s.ssh
+			s.server.ufw, s.ssh = ufw, sshd
+			defer func() { s.server.ufw, s.ssh = undisturbed, calm }()
+			return s.present()
+		}
+		finished := false
+		for tries := 0; tries < 60 && !finished; tries++ {
+			state := reach.WithSSH(look())
+			for _, network := range networks {
+				own := rule(t, port, "tcp", network, "")
+				for _, span := range reach.Compare(state, state, own) {
+					if span.Within(own) && span.IPv6 == own.From.Addr().Is6() && !span.GetsIn() {
+						t.Fatalf("%s does not get in: %q", network, s.rules)
+					}
+				}
+			}
+			before := !look().Unfinished
+			err, alive := try(func() error { return s.finishFirewall(t.Context()) })
+			if finished = alive && err == nil; !finished && !before && !look().Unfinished {
+				t.Fatalf("it has ended with %v, and nothing says that something is left", err)
+			}
+		}
+		if got, want := slices.Sorted(slices.Values(s.rules)), slices.Sorted(slices.Values(reference.rules)); !finished || look().Unfinished || !slices.Equal(got, want) {
+			t.Errorf("SSH %v, finished %v:\n%q\nwant\n%q", ssh, finished, got, want)
+		}
+	})
+}
+
 // Somebody has read that it has failed. It must not come by itself later.
 func TestAChangeOfTheFirewallThatHasFailedIsNotRepeated(t *testing.T) {
 	s := newFirewall(t)
@@ -567,7 +746,7 @@ func TestRandomChangesOfSSHDoWhatThePlanSays(t *testing.T) {
 		have := map[string]bool{}
 		for range random.IntN(6) {
 			about := one("22/tcp", "22/tcp", "2222/tcp", "22", "OpenSSH", "22,2222/tcp", "20:25/tcp", "from 192.0.2.7 to any port 22 proto tcp", "from 192.0.2.0/24 to any port 22 proto tcp",
-				"from 192.0.2.7 to any port 2222 proto tcp", "from 192.0.2.7 to any app OpenSSH", "from 10.0.0.0/8", "in on wg0", "in on eth0 to any port 22", "3000/tcp", "2200/tcp")
+				"from 192.0.2.7 to any port 2222 proto tcp", "from 192.0.2.7 to any app OpenSSH", "from 10.0.0.0/8", "from 192.0.2.0/25", "from 192.0.2.8/29 to any port 22", "in on wg0", "in on eth0 to any port 22", "3000/tcp", "2200/tcp")
 			if !s.noIPv6 && random.IntN(4) == 0 {
 				about = "from 2001:db8:1:2::/64 to any port 22 proto tcp"
 			}
@@ -577,7 +756,7 @@ func TestRandomChangesOfSSHDoWhatThePlanSays(t *testing.T) {
 			have[about] = true
 			line := one("allow", "allow", "allow", "limit", "deny") + one("", "", " log") + " " + about + one("", " comment 'mine'", " comment 'simple-panel: SSH'", " comment 'simple-panel: SSH'")
 			if about == "2200/tcp" { // SSH has left it
-				line = "allow 2200/tcp comment 'simple-panel: SSH'"
+				line = one("allow", "limit") + " 2200/tcp comment 'simple-panel: SSH'"
 			}
 			if about == "in on eth0 to any port 22" {
 				line = one("allow", "deny") + " " + about
@@ -631,6 +810,14 @@ func TestRandomChangesOfSSHDoWhatThePlanSays(t *testing.T) {
 					t.Errorf("port %s, from %s: %03b was said, and it is %03b", port.Port, span.First, span.Before, span.After)
 				}
 			}
+			for _, network := range req.From { // each part of it gets in, or the change is refused and names the rule
+				own := api.FirewallRule{Port: port.Port, Proto: port.Proto, From: &network}
+				for _, span := range reach.Compare(now, now, own) {
+					if span.Within(own) && span.IPv6 == network.Addr().Is6() && err == nil && s.active && s.incoming != "allow" && span.StaysOut() {
+						t.Errorf("port %s: %s of %s is in the list and does not get in", port.Port, span.First, network)
+					}
+				}
+			}
 			for _, span := range reach.Compare(plan.Before, now, port) {
 				listed := len(req.From) == 0 || slices.ContainsFunc(req.From, func(network netip.Prefix) bool { return network.Contains(span.First) })
 				if listed && err == nil && span.Before&reach.Out == 0 && span.After&reach.Out != 0 {
@@ -642,6 +829,9 @@ func TestRandomChangesOfSSHDoWhatThePlanSays(t *testing.T) {
 					t.Errorf("port %s is open to %s, who did not get in, and the plan does not say it", port.Port, span.First)
 				}
 			}
+		}
+		if err == nil && len(plan.Adds)+len(plan.Goes) > 0 && strings.Contains(strings.Join(s.rules, "\n"), " 2200/tcp") {
+			t.Error("the rule at the port that SSH has left is still there")
 		}
 		for _, r := range rules {
 			if !slices.Contains(s.rules, r) && (strings.HasPrefix(r, "deny") || strings.Contains(r, "20:25") || strings.Contains(r, "wg0") || strings.Contains(r, "3000") || strings.HasPrefix(r, "allow from 10.")) {
