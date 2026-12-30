@@ -29,7 +29,7 @@ func (s *Setup) sshLimits(ctx context.Context) (string, error) {
 	}
 	var found []string
 	for _, port := range ports {
-		if limit := present.SSH(port).Limit("SSH", fmt.Sprintf("%d/tcp", port)); limit != "" {
+		if limit := present.SSHLimit(port); limit != "" {
 			found = append(found, limit)
 		}
 	}

@@ -18,6 +18,10 @@ import (
 // Program is ufw.
 const Program = "/usr/sbin/ufw"
 
+// SSHComment is that of the rules of the setup for the ports of SSH. The agent makes some as well, if only some addresses are to
+// reach SSH, and then the setup opens a new port of SSH for the same ones.
+const SSHComment = "simple-panel: SSH"
+
 // Rule is a rule in the files of ufw.
 type Rule struct {
 	api.FirewallEntry

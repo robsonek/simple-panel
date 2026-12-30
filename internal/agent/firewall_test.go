@@ -968,6 +968,26 @@ func TestFirewallStatus(t *testing.T) {
 	}
 }
 
+// The rules of the setup for SSH are told apart from all others, and only for its present ports.
+func TestTheStatusHasTheRulesOfSSH(t *testing.T) {
+	s := newFirewall(t)
+	s.rules = append(s.rules, "allow from 192.0.2.7 to any port 22 proto tcp comment 'simple-panel: SSH'", "allow 22", "allow 2222/tcp comment 'simple-panel: SSH'")
+	status := s.present()
+	var ssh, others []string
+	for _, e := range status.SSH {
+		ssh = append(ssh, e.Text)
+	}
+	for _, e := range status.Rules {
+		others = append(others, e.Text)
+	}
+	if want := []string{"ufw allow 22/tcp", "ufw allow from 192.0.2.7 to any port 22 proto tcp"}; !slices.Equal(ssh, want) {
+		t.Errorf("%q, want %q", ssh, want)
+	}
+	if want := []string{"ufw allow 22", "ufw allow 2222/tcp"}; !slices.Equal(others, want) {
+		t.Errorf("%q, want %q", others, want)
+	}
+}
+
 // The page says about the ports of the server what the setup would say, and nothing that the
 // panel starts opens more than the owner wants.
 func TestLimitedPortsOfTheServer(t *testing.T) {

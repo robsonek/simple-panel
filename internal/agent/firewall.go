@@ -32,9 +32,9 @@ const (
 	setupTag = "simple-panel: "
 
 	// sshRule is that of a port of SSH.
-	sshRule = setupTag + "SSH"
+	sshRule = firewall.SSHComment
 
-	sshPurpose = "SSH"
+	sshPurpose = api.SSHPurpose
 
 	firewallMarker = "firewall" // no domain
 
@@ -698,8 +698,11 @@ func (a *Agent) firewallStatus(ctx context.Context, _ struct{}, _ rpc.Progress) 
 		if strings.HasPrefix(r.Comment, setupTag) && r.Rule != nil {
 			_, managed = fixedPort(status.Fixed, *r.Rule)
 		}
-		if !managed {
+		switch {
+		case !managed:
 			status.Rules = append(status.Rules, r.FirewallEntry)
+		case r.Comment == sshRule:
+			status.SSH = append(status.SSH, r.FirewallEntry)
 		}
 	}
 	status.Services, err = a.services()

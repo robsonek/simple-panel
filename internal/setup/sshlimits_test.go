@@ -190,6 +190,107 @@ func TestSSHStaysOpenForSomeAddressesOnly(t *testing.T) {
 	}
 }
 
+// The rules that the agent makes if somebody chooses in the panel who reaches SSH.
+const (
+	listed4 = "ufw allow from 192.0.2.0/24 to any port 22 proto tcp comment 'simple-panel: SSH'\n"
+	listed6 = "ufw allow from 2001:db8::/64 to any port 22 proto tcp comment 'simple-panel: SSH'\n"
+)
+
+// limited is a server that is set up, with SSH open for these rules only.
+func limited(t *testing.T, rules ...string) *host {
+	t.Helper()
+	h := ready(t)
+	h.rules = append(slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, " 22/tcp") }), rules...)
+	return h
+}
+
+func (h *host) sshRules() (rules []string) {
+	return slices.DeleteFunc(slices.Clone(h.rules), func(r string) bool { return !strings.Contains(r, "'simple-panel: SSH'") })
+}
+
+func TestTheSetupLeavesAListForSSH(t *testing.T) {
+	t.Parallel()
+	for name, rules := range map[string][]string{"IPv4": {listed4}, "IPv6": {listed6}, "both": {listed4, listed6}} {
+		for command, run := range map[string]func(*host) error{
+			"setup":       func(h *host) error { return h.setup(answers()) },
+			"ssh confirm": func(h *host) error { return h.ConfirmSSH(h.t.Context(), session()) },
+			"another rule was cut off": func(h *host) error {
+				h.unloaded = map[string]bool{strings.TrimSpace(strings.Split(rules[0], " comment")[0]): true}
+				h.write("/etc/simple-panel/setup.json", strings.Replace(h.read("/etc/simple-panel/setup.json"), "{", `{"Unfinished":["firewall"],`, 1))
+				return h.setup(answers())
+			},
+		} {
+			h := limited(t, rules...)
+			before := slices.Clone(h.rules)
+			if err := run(h); err != nil {
+				t.Errorf("%s, %s: %v", name, command, err)
+			}
+			if !slices.Equal(h.rules, before) {
+				t.Errorf("%s, %s: %q, and it was %q", name, command, h.rules, before)
+			}
+		}
+	}
+	h := limited(t, listed4, listed6)
+	h.mustSetup(answers())
+	if want := "Only these addresses can reach SSH at port 22: 192.0.2.0/24, 2001:db8::/64"; !strings.Contains(h.out.String(), want) || strings.Contains(h.out.String(), "because of your firewall rules") {
+		t.Errorf("no %q in\n%s", want, h.out)
+	}
+}
+
+// Otherwise everybody would reach SSH as soon as it has another port.
+func TestAnotherPortOfSSHHasTheSameList(t *testing.T) {
+	t.Parallel()
+	const move = "/etc/ssh/sshd_config.d/10-port.conf"
+	at := func(port string, rules ...string) (moved []string) {
+		for _, r := range rules {
+			moved = append(moved, strings.Replace(r, "port 22 ", "port "+port+" ", 1))
+		}
+		return moved
+	}
+	h := limited(t, listed4, listed6)
+	h.write(move, "Port 2222\n")
+	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "Only these addresses can reach SSH at port 2222: 192.0.2.0/24, 2001:db8::/64") {
+		t.Errorf("before sshd has read it: %v", err)
+	}
+	h.systemctl([]string{"reload", sshService})
+	h.mustSetup(answers())
+	if want := at("2222", listed4, listed6); !slices.Equal(h.sshRules(), want) {
+		t.Errorf("%q, want %q", h.sshRules(), want)
+	}
+
+	// It is ended after the first address. The next run adds the other one, and does not take the half for the whole.
+	h = limited(t, listed4, listed6)
+	h.write(move, "Port 22\nPort 2222\n")
+	h.systemctl([]string{"reload", sshService})
+	h.fail[ufw+" allow proto tcp from 2001:db8::/64"] = "broken"
+	if err := h.setup(answers()); err == nil {
+		t.Error("no error")
+	}
+	if want := slices.Concat([]string{listed4, listed6}, at("2222", listed4)); len(h.sshRules()) != len(want) {
+		t.Fatalf("%q, want %q", h.sshRules(), want)
+	}
+	delete(h.fail, ufw+" allow proto tcp from 2001:db8::/64")
+	h.mustSetup(answers())
+	if got := h.sshRules(); len(got) != 4 || !slices.Contains(got, at("2222", listed6)[0]) || strings.Contains(h.read("/etc/simple-panel/setup.json"), sshListPart) {
+		t.Errorf("%q", got)
+	}
+	// Somebody has taken one away by hand since. That stays so.
+	h.rules = slices.DeleteFunc(h.rules, func(r string) bool { return r == at("2222", listed6)[0] })
+	h.mustSetup(answers())
+	if len(h.sshRules()) != 3 {
+		t.Errorf("%q", h.sshRules())
+	}
+
+	// Without a list everybody gets in, also if the rule for that is one of the owner.
+	h = limited(t, "ufw allow 22/tcp\n", at("2200", listed4)[0])
+	h.write(move, "Port 22\nPort 2222\n")
+	h.systemctl([]string{"reload", sshService})
+	h.mustSetup(answers())
+	if !slices.Contains(h.rules, "ufw allow 2222/tcp comment 'simple-panel: SSH'\n") {
+		t.Errorf("%q", h.rules)
+	}
+}
+
 // Nobody is connected who would notice.
 func TestTheConsoleIsToldWhatMayCloseSSH(t *testing.T) {
 	const (

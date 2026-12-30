@@ -136,17 +136,22 @@ func goes(state api.FirewallStatus, e api.FirewallEntry, wanted, remove []api.Fi
 // add does what "ufw allow" does: a rule for the same connections becomes this one at its place, and otherwise it comes last.
 // It leaves what somebody else has for one kind of address.
 func add(state *api.FirewallStatus, r api.FirewallRule) {
-	made := api.FirewallEntry{Own: true, Action: "allow", Rule: &r, Match: &api.FirewallMatch{Ports: portsOf(r), Proto: r.Proto, From: r.From}}
-	for _, ipv6 := range r.Families() {
-		if ipv6 && !state.IPv6 {
-			continue
+	var missing []bool
+	for _, ipv6 := range kindsOf(*state, r) {
+		i := indexOf(state.Rules, r, ipv6)
+		if i < 0 {
+			missing = append(missing, ipv6)
+		} else if state.Rules[i].Own || state.Rules[i].Left {
+			state.Rules[i].Own, state.Rules[i].Left, state.Rules[i].Action = true, false, "allow"
 		}
-		if i := indexOf(state.Rules, r, ipv6); i >= 0 {
-			if state.Rules[i].Own || state.Rules[i].Left {
-				state.Rules[i].Own, state.Rules[i].Left, state.Rules[i].Action = true, false, "allow"
-			}
-			continue
-		}
+	}
+	addLast(state, api.FirewallEntry{Own: true, Action: "allow", Rule: &r}, missing)
+}
+
+// addLast puts a rule behind all others for these kinds of addresses.
+func addLast(state *api.FirewallStatus, made api.FirewallEntry, kinds []bool) {
+	made.Match = &api.FirewallMatch{Ports: portsOf(*made.Rule), Proto: made.Rule.Proto, From: made.Rule.From}
+	for _, ipv6 := range kinds {
 		place := 1
 		for _, e := range state.Rules {
 			place = max(place, e.In(ipv6)+1)
@@ -157,7 +162,7 @@ func add(state *api.FirewallStatus, r api.FirewallRule) {
 			made.IPv4 = place
 		}
 	}
-	if made.IPv4 > 0 || made.IPv6 > 0 {
+	if len(kinds) > 0 {
 		state.Rules = append(state.Rules, made)
 	}
 }

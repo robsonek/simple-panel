@@ -3,6 +3,7 @@ package api
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -15,6 +16,9 @@ const (
 	// it has made itself, and refuses the ports of the setup.
 	OpFirewallApply = "firewall.apply"
 
+	// OpFirewallSSH takes a FirewallSSH.
+	OpFirewallSSH = "firewall.ssh"
+
 	// OpFirewallStatus takes an empty object and returns a FirewallStatus.
 	OpFirewallStatus = "firewall.status"
 )
@@ -22,7 +26,61 @@ const (
 const (
 	MaxFirewallRules = 100
 	MaxFirewallNote  = 100 // characters
+
+	// MaxSSHAddresses is the most that a FirewallSSH can have in From: each is a rule, and a call of ufw.
+	MaxSSHAddresses = 100
 )
+
+// SSHPurpose is the purpose of a FixedPort of the SSH server.
+const SSHPurpose = "SSH"
+
+// FirewallSSH says who can reach the SSH server, at all of its ports. The panel does not keep that: the server alone knows it.
+// The rules that say it are those that are about nothing but ports of SSH, whoever has made them. Package reach works out what
+// becomes of them, for the question of the panel and for the agent.
+type FirewallSSH struct {
+	Everybody bool           `json:",omitempty"` // or else only From
+	From      []netip.Prefix `json:",omitempty"`
+
+	// Ports are those that the question was about. If sshd has others by now, nothing is changed.
+	Ports []string
+
+	// Others are the rules, as ufw writes them, that go although neither the panel nor the setup has made them. If another one
+	// would have to go as well, nothing is changed.
+	Others []string `json:",omitempty"`
+
+	// Opens says that somebody has confirmed that more get in than now. Otherwise nothing is changed if that is so.
+	Opens bool `json:",omitempty"`
+}
+
+// Check returns what is wrong with it by itself, or nil.
+func (s FirewallSSH) Check() error {
+	switch {
+	case s.Everybody != (len(s.From) == 0): // a request that lacks something must never open SSH
+		return errors.New("say either that everybody can reach SSH, or which addresses")
+	case len(s.Ports) == 0:
+		return errors.New("it is missing which ports this is about")
+	}
+	return CheckSSHAddresses(s.From)
+}
+
+// CheckSSHAddresses checks the only addresses that are to reach SSH.
+func CheckSSHAddresses(networks []netip.Prefix) error {
+	if len(networks) > MaxSSHAddresses {
+		return fmt.Errorf("SSH can be open to at most %d addresses and networks", MaxSSHAddresses)
+	}
+	for i, network := range networks {
+		if err := ident.CheckNetwork(network); err != nil {
+			return err
+		}
+		if slices.Contains(networks[:i], network) {
+			return errors.New("an address is there twice")
+		}
+	}
+	if family := ident.CoveredFamily(networks); family != "" {
+		return fmt.Errorf("this is everybody with an %s address. Let everybody in instead", family)
+	}
+	return nil
+}
 
 // FirewallApply has all rules that the panel wants besides those of the setup. The server can
 // have others that the panel has made and does not know any more, for example from before it was
@@ -78,7 +136,10 @@ type FirewallStatus struct {
 	IPv6      bool   // it has rules for IPv6; without them nobody gets in that way
 	Fixed     []FixedPort
 	Rules     []FirewallEntry // all others, in their order
-	Services  []Service
+
+	// SSH are the rules of the setup for the present ports of SSH, which are not among Rules.
+	SSH      []FirewallEntry
+	Services []Service
 }
 
 // FixedPort is a port that the setup opens and the panel does not touch.

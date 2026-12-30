@@ -312,7 +312,52 @@ func (s *Setup) openSSH(ctx context.Context) (firewall, ssh error) {
 	for _, port := range slices.Compact(ports) {
 		rules = append(rules, fmt.Sprintf("%d/tcp", port))
 	}
-	return s.open(ctx, sshPurpose, rules...), errors.Join(runningErr, confErr)
+	firewall = s.openSSHForSome(ctx, rules)
+	if firewall == nil {
+		firewall = s.open(ctx, sshPurpose, rules...)
+	}
+	return firewall, errors.Join(runningErr, confErr)
+}
+
+const sshListPart = "firewall-ssh" // for mark
+
+// openSSHForSome opens new ports of SSH for the addresses of a list that somebody has chosen in the panel, so that it does not
+// end when SSH moves. Without one, or if everybody reaches SSH at another port, it does nothing. open then finds these ports open for some, and leaves them. If this was
+// ended in between, a port has only a part of the list, and the note has the next run add the rest.
+func (s *Setup) openSSHForSome(ctx context.Context, ports []string) error {
+	present, err := s.rules(ctx)
+	if err != nil {
+		return err
+	}
+	list, cutOff := present.SSHList(), s.record != nil && slices.Contains(s.record.Unfinished, sshListPart)
+	if slices.ContainsFunc(ports, func(port string) bool { return present.Port(port).Open }) {
+		list = nil
+	}
+	for _, port := range ports {
+		number, proto, _ := strings.Cut(port, "/")
+		if present.Port(port).Closing != "" || present.Has(true, port) && !cutOff {
+			continue
+		}
+		for _, r := range list {
+			if slices.ContainsFunc(present.All, func(there firewall.Rule) bool {
+				return there.Opens() && there.Rule != nil && there.Rule.Port.String() == number && there.Rule.Proto == proto && there.Rule.From != nil && *there.Rule.From == *r.Rule.From
+			}) {
+				continue
+			}
+			if err := s.mark(sshListPart); err != nil {
+				return err
+			}
+			from := r.Rule.From.String()
+			if r.Rule.From.IsSingleIP() {
+				from = r.Rule.From.Addr().String()
+			}
+			s.note("Opening port " + port + " for SSH, only for " + from + " as at the port before")
+			if err := s.changeFirewall(ctx, r.Action, "proto", proto, "from", from, "to", "any", "port", number, "comment", comment(sshPurpose)); err != nil {
+				return err
+			}
+		}
+	}
+	return s.done(sshListPart)
 }
 
 // checkSSHOpen makes sure that the firewall, if it is on, lets in every port of
@@ -406,6 +451,7 @@ func (s *Setup) closeOldSSH(ctx context.Context) error {
 
 const sshPurpose = "SSH"
 
+// comment returns that of the rules for a purpose, which is firewall.SSHComment for those of SSH.
 func comment(purpose string) string { return "simple-panel: " + purpose }
 
 // rules returns the rules of the firewall. The page of the panel judges them with the same
