@@ -363,10 +363,11 @@ func (a *Agent) setRemote(ctx context.Context, req api.DBRemote, p rpc.Progress)
 		return none, rpc.Failed(fmt.Sprintf("MariaDB did not finish, so it is not certain who can reach the database %s from other addresses. The panel goes on with it by itself within a minute", name), err)
 	}
 	a.shareConnections(ctx, dbs, db.Site)
+	file := a.renewMariaDB(ctx) // for its next start
 	if port != nil {
-		return none, rpc.Failed(portLater+complaint(port), port)
+		return none, rpc.Failed(portLater+complaint(port), errors.Join(port, file))
 	}
-	return none, a.renewMariaDB(ctx) // for its next start
+	return none, file
 }
 
 // databasePort has the firewall let in whoever a database is open to, at the port of MariaDB, and nobody else.

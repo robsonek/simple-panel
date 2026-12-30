@@ -862,6 +862,9 @@ func TestThePortOfMariaDB(t *testing.T) {
 	if could != "shop: changes" {
 		t.Error("the port is not closed first")
 	}
+	if strings.Contains(s.read(MariaDBConf), "= *") {
+		t.Error("MariaDB is still to listen for others")
+	}
 	if m.comesIn("shop", password, true) != "" || !m.fw.LetsIn("198.51.100.7", 3306, "tcp") {
 		t.Error("he still comes in, or ufw has done something")
 	}
