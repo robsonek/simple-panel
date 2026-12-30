@@ -233,9 +233,8 @@ func TestProgramsOfASiteThatIsBeingDeleted(t *testing.T) {
 	}
 }
 
-// The version before had nine migrations.
-func TestSitesOfAnOldDatabaseCanHavePrograms(t *testing.T) {
-	s := openOld(t, 9, siteWithJob(t, 1, "a.example"), siteWithJob(t, 2, "b.example"))
+func TestEachSiteHasProgramsOfItsOwn(t *testing.T) {
+	s := openWith(t, siteWithJob(t, 1, "a.example"), siteWithJob(t, 2, "b.example"))
 	for id, name := range map[int64]string{1: "a.example", 2: "b.example"} {
 		if _, err := s.db.Exec("UPDATE sites SET spec = ? WHERE id = ?", string(mustJSON(t, withPHP(t, staticSite(t, name)))), id); err != nil {
 			t.Fatal(err)
@@ -256,9 +255,9 @@ func TestSitesOfAnOldDatabaseCanHavePrograms(t *testing.T) {
 	}
 }
 
-// Those from before start again for new code, as until then. Each way to store one keeps what was chosen.
+// One starts again for new code if nothing else is said. Each way to store one keeps what was chosen.
 func TestAProgramCanBeApart(t *testing.T) {
-	s := openOld(t, 10, siteWithJob(t, 1, "a.example"), "INSERT INTO programs (site_id, name, command, stop_minutes, enabled) VALUES (1, 'queue', 'x', 10, 1)")
+	s := openWith(t, siteWithJob(t, 1, "a.example"), "INSERT INTO programs (site_id, name, command, stop_minutes, enabled) VALUES (1, 'queue', 'x', 10, 1)")
 	if _, err := s.db.Exec("UPDATE sites SET spec = ? WHERE id = 1", string(mustJSON(t, withPHP(t, staticSite(t, "a.example"))))); err != nil {
 		t.Fatal(err)
 	}

@@ -3,14 +3,12 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -174,70 +172,13 @@ func TestConcurrentFirstOpenByProcesses(t *testing.T) {
 	}
 }
 
-func TestNewerDatabaseIsRefused(t *testing.T) {
+func TestADatabaseOfAnotherVersionIsRefused(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "panel.db")
 	s := openAt(t, path)
 	s.mustExec(t, "PRAGMA user_version = 999")
 	s.Close()
-	if _, err := Open(path); err == nil || !strings.Contains(err.Error(), "newer") {
-		t.Fatalf("got %v, want a refusal of the newer database", err)
-	}
-}
-
-func TestMigrationsApplyOnceAndInOrder(t *testing.T) {
-	s := openTemp(t)
-	s.mustExec(t, "PRAGMA user_version = 0")
-	dir := fstest.MapFS{
-		"001_a.sql": {Data: []byte("CREATE TABLE a (x INTEGER); INSERT INTO a VALUES (1);")},
-	}
-	apply := func() {
-		t.Helper()
-		if err := migrate(t.Context(), s.db, dir); err != nil {
-			t.Fatal(err)
-		}
-	}
-	apply()
-	apply()
-	dir["002_b.sql"] = &fstest.MapFile{Data: []byte("INSERT INTO a SELECT x + 1 FROM a;")}
-	apply()
-	apply()
-	var rows, version int
-	if err := s.db.QueryRow("SELECT count(*) FROM a").Scan(&rows); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		t.Fatal(err)
-	}
-	if rows != 2 || version != 2 {
-		t.Errorf("%d rows at version %d, want 2 rows at version 2", rows, version)
-	}
-}
-
-func TestFailedMigrationLeavesNothingBehind(t *testing.T) {
-	s := openTemp(t)
-	s.mustExec(t, "PRAGMA user_version = 0")
-	dir := fstest.MapFS{"001_a.sql": {Data: []byte("CREATE TABLE a (x INTEGER); INSERT INTO missing VALUES (1);")}}
-	if err := migrate(t.Context(), s.db, dir); err == nil || !strings.Contains(err.Error(), "001_a.sql") {
-		t.Fatalf("got %v, want an error naming the migration", err)
-	}
-	var tables, version int
-	s.db.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name = 'a'").Scan(&tables)
-	s.db.QueryRow("PRAGMA user_version").Scan(&version)
-	if tables != 0 || version != 0 {
-		t.Errorf("%d tables at version %d, want none at version 0", tables, version)
-	}
-}
-
-// The version is the position in the list, so the numbers must have no gaps.
-func TestMigrationNamesAreNumbered(t *testing.T) {
-	names, err := fs.Glob(migrations, "migrations/*")
-	if err != nil || len(names) == 0 {
-		t.Fatalf("no migrations: %v", err)
-	}
-	for i, name := range names {
-		if !strings.HasPrefix(name, fmt.Sprintf("migrations/%03d_", i+1)) || !strings.HasSuffix(name, ".sql") {
-			t.Errorf("migration %d is called %s", i+1, name)
-		}
+	if _, err := Open(path); !errors.As(err, new(*OtherVersionError)) {
+		t.Fatalf("got %v, want a refusal", err)
 	}
 }
 
