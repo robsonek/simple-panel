@@ -233,6 +233,29 @@ func TestAListForSSHThatLetsInNobody(t *testing.T) {
 	}
 }
 
+// ufw takes the new policy into its files, and cannot load it because another ufw runs. Nothing in the files tells the next run that the
+// kernel still lets in everybody.
+func TestAReloadThatFailsIsRepeated(t *testing.T) {
+	h := newHost(t, "default allow incoming")
+	s, ssh := h.server(), []int{22}
+	h.Disturb = func(args []string) error {
+		if args[0] == "reload" {
+			return errors.New("ERROR: busy")
+		}
+		return nil
+	}
+	if err := s.Change(t.Context(), Wanted{}, ssh); err == nil || !h.LetsIn("192.0.2.7", 5432, "tcp") {
+		t.Fatalf("%v, and the kernel has the policy already: the test shows nothing", err)
+	}
+	if err := s.Keep(t.Context(), h.file(), ssh); err == nil {
+		t.Error("the next run takes it for done")
+	}
+	h.Disturb = nil
+	if err := s.Keep(t.Context(), h.file(), ssh); err != nil || h.LetsIn("192.0.2.7", 5432, "tcp") || !h.LetsIn("192.0.2.7", 22, "tcp") || h.file().Loading || h.file().Due {
+		t.Errorf("%v, %+v, %q", err, h.file(), h.Has())
+	}
+}
+
 // What nobody knows is never none, so nothing goes then.
 func TestWithoutKnowingNothingGoes(t *testing.T) {
 	for name, tt := range map[string]struct {

@@ -124,6 +124,25 @@ func TestMovingSSHLocksNobodyOut(t *testing.T) {
 	}
 }
 
+// SSH is to get another port, and a rule by hand closes that, or keeps out a network. The message names the rule and what removes it.
+func TestMovingSSHBesideRulesOfOthers(t *testing.T) {
+	t.Parallel()
+	for rule, closed := range map[string]bool{"deny 2222/tcp": true, "deny from 203.0.113.0/24": false} {
+		h := ready(t)
+		h.somebody(rule)
+		h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 2222\n")
+		err := h.setup(answers())
+		for _, want := range []string{"may keep you out: ufw " + rule + ".", "\"Remove these rules\" on the page Firewall"} {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: no %q in %v", rule, want, err)
+			}
+		}
+		if err == nil || strings.Contains(err.Error(), "All these ports are open") || strings.Contains(err.Error(), "Do not reload") != closed {
+			t.Errorf("%s: %v", rule, err)
+		}
+	}
+}
+
 // Somebody has locked himself out with a rule, and has turned the firewall off to get in again. The setup turns it on without that rule.
 func TestALaterSetupTurnsTheFirewallOnWithoutRulesOfOthers(t *testing.T) {
 	t.Parallel()

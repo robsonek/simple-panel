@@ -375,11 +375,8 @@ func (s Server) load(ctx context.Context, want *Wanted) error {
 	}
 	if on {
 		if _, err = s.ufw(ctx, "reload"); err != nil {
-			if on, unknown := s.On(ctx); unknown != nil {
+			if on, unknown := s.On(ctx); on || unknown != nil { // another ufw runs, for example, and the next run loads them
 				return errors.Join(err, unknown)
-			} else if on { // another ufw runs, for example
-				want.Loading = false
-				return errors.Join(err, s.save(*want))
 			}
 			on = false
 		}
