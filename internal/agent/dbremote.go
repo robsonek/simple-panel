@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -251,8 +252,9 @@ func (a *Agent) firewallOn(ctx context.Context) (bool, error) {
 // changeRemote implements api.OpDBRemote. If MariaDB has to be restarted for it, nobody has changeLock meanwhile, and the operation then
 // begins again with all of its checks.
 func (a *Agent) changeRemote(ctx context.Context, req api.DBRemote, p rpc.Progress) (struct{}, error) {
-	a.opening.Store(true)
-	defer a.opening.Store(false)
+	a.opening.Add(1)
+	done := sync.OnceFunc(func() { a.opening.Add(-1) })
+	defer done()
 	set := exclusively(a, a.setRemote)
 	none, err := set(ctx, req, p)
 	var refused error
@@ -261,7 +263,7 @@ func (a *Agent) changeRemote(ctx context.Context, req api.DBRemote, p rpc.Progre
 			none, err = set(ctx, req, p)
 		}
 	}
-	a.opening.Store(false)
+	done()
 	if back := a.settleListening(context.WithoutCancel(ctx)); back != nil {
 		return none, rpc.Failed("it is not certain that MariaDB runs as before: "+why(back)+". Look at \"sudo systemctl status mariadb\" on the server", errors.Join(err, refused, back))
 	} else if refused != nil {

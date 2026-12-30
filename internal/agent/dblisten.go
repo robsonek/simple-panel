@@ -110,51 +110,52 @@ func (a *Agent) noteListening(ctx context.Context, dbs databases) (databases, er
 }
 
 // settleListening has MariaDB listen only for this server from its next start on, if no database is open any more, or if it does not listen
-// for others although it runs. If it has failed while it was to do that, it is started once without it. Nobody has changeLock meanwhile.
+// for others although it runs. If it has failed while it was to do that, it is started once without it, and nobody has changeLock meanwhile.
 func (a *Agent) settleListening(ctx context.Context) error {
-	dbs, err := a.loadDatabases()
-	if err != nil || !dbs.Listen {
+	if dbs, err := a.loadDatabases(); err != nil || !dbs.Listen {
 		return err
+	}
+	start, err := a.listenLocally(ctx, false)
+	if err != nil || !start {
+		return err
+	}
+	err = a.startDatabaseAgain(ctx)
+	_, noted := a.listenLocally(ctx, true) // somebody can have opened a database since, so it looks at everything again
+	return errors.Join(err, noted)
+}
+
+// listenLocally writes the file for that, if it is time. start says that MariaDB has to be started with it, unless that was tried. Whatever
+// this goes by is read with changeLock: a database can be opened at any other moment.
+func (a *Agent) listenLocally(ctx context.Context, tried bool) (start bool, err error) {
+	release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	dbs, err := a.loadDatabases()
+	if err != nil || !dbs.Listen || a.opening.Load() > 0 {
+		return false, err
 	}
 	shown, err := a.showUnits(ctx, "Id,ActiveState", []string{mariadbService})
 	if err != nil {
-		return err
+		return false, err
 	}
 	listeners, err := sshd.Listeners(a.at("/"))
 	if err != nil {
-		return err
+		return false, err
 	}
-	state := shown[mariadbService]["ActiveState"]
-	failed := state == "failed"
-	stays := func(dbs databases) bool { // also if somebody has stopped it, or systemd is still at it
-		return !dbs.Listen || a.opening.Load() || !failed && (!strings.HasSuffix(state, "active") || dbs.open() && (state != "active" || outside(listeners)))
+	switch state := shown[mariadbService]["ActiveState"]; {
+	case state == "failed":
+		start = !tried
+	case !strings.HasSuffix(state, "active"), dbs.open() && (state == "inactive" || outside(listeners)):
+		return false, nil // systemd is still at it, somebody has stopped it for a while, or all is well
 	}
-	locally := func(started bool) error {
-		release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
-		if err != nil {
-			return err
-		}
-		defer release()
-		dbs, err := a.loadDatabases() // again, with the lock
-		if err != nil || stays(dbs) {
-			return err
-		}
-		if !started {
-			if err := a.writeFile(file{path: MariaDBConf, data: mariadbConfig(false), mode: 0o644}); err != nil || failed {
-				return err
-			}
-		}
-		// The record says it last, so that somebody goes on with this if the agent ends before that.
-		dbs.Listen = false
-		return a.saveDatabases(dbs)
+	// The record says it last, so that somebody goes on with this if the agent ends before that.
+	if err := a.writeFile(file{path: MariaDBConf, data: mariadbConfig(false), mode: 0o644}); err != nil || start {
+		return start, err
 	}
-	if stays(dbs) {
-		return nil
-	}
-	if err := locally(false); err != nil || !failed {
-		return err
-	}
-	return errors.Join(a.startDatabaseAgain(ctx), locally(true))
+	dbs.Listen = false
+	return false, a.saveDatabases(dbs)
 }
 
 // DatabasesListen reports whether MariaDB is to listen for other addresses, by the record below root.
