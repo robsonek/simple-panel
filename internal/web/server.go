@@ -129,6 +129,8 @@ func newServer(d Deps) *server {
 	s.handle("POST /sites", s.createSite, destructive("Create the site"), prepared(s.prepareCreation))
 	s.handle("GET /sites/new", s.newSitePage)
 	s.handle("GET /sites/new/www", s.newSiteWWW)
+	s.handle("POST /warnings/hide", s.hideWarning, destructive("Hide the warning"), prepared(s.prepareHiding))
+	s.handle("POST /warnings/show", s.showWarning)
 	s.handle("GET /sites/wait", s.waitForSites, automatic)
 	s.handle("GET /sites/sizes", s.sites, automatic) // see the block sizes-again
 	s.handle("GET /sites/unlisted", s.unlistedSites)

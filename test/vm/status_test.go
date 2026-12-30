@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -300,6 +301,9 @@ func checkStatusTroubles(t *testing.T, b *browser, shop api.SiteSpec, job int64)
 				t.Errorf("%s: the dashboard does not say %q", tt.what, p.Title)
 			}
 		}
+		if tt.what == "a restart is needed" {
+			hides(t, b, server)
+		}
 		tt.end()
 		wantStatus(t, "after "+tt.what+", the server", time.Minute, server)
 		wantStatus(t, "after "+tt.what+", the site", time.Minute, owner)
@@ -316,6 +320,27 @@ func checkStatusTroubles(t *testing.T, b *browser, shop api.SiteSpec, job int64)
 	wantStatus(t, "root has paused a program", 30*time.Second, server, "program-paused")
 	mustRun(t, "program", "start", "shop.test", "bot")
 	wantStatus(t, "root has started it", 30*time.Second, server)
+}
+
+// hides hides the only warning, which the report still has, and shows it again.
+func hides(t *testing.T, b *browser, server func() statusAsked) {
+	t.Helper()
+	sends := func(to string) answer {
+		t.Helper()
+		m := regexp.MustCompile(`action="` + to + `"><input type="hidden" name="problem" value="(\w+)">`).FindStringSubmatch(b.get(t, "/").body)
+		if m == nil {
+			t.Fatalf("the dashboard has no form for %s", to)
+		}
+		return b.post(t, to, url.Values{"problem": {m[1]}})
+	}
+	b.confirm(t, "/warnings/hide", sends("/warnings/hide"), "This hides the warning: ")
+	if a := server(); a.code != 0 || len(a.Problems) != 1 || !a.Problems[0].Hidden {
+		t.Errorf("a hidden warning: exit code %d, %s", a.code, a.out)
+	}
+	sends("/warnings/show")
+	if a := server(); a.code != 1 || len(a.Problems) != 1 || a.Problems[0].Hidden {
+		t.Errorf("shown again: exit code %d, %s", a.code, a.out)
+	}
 }
 
 func sshAccepts(t *testing.T, passwords string) {

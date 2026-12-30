@@ -750,6 +750,8 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /account/passkeys":                  never,     // asks for the password and a code itself, and never takes a passkey
 		"POST /account/passkeys/new":              never,     // only takes the answer to what the one above has sent after the code
 		"POST /account/passkeys/{id}/remove":      always,
+		"POST /warnings/hide":                     always,
+		"POST /warnings/show":                     never, // brings back what somebody has hidden
 		"POST /logout":                            never,
 	}
 	p := newPanel(t)

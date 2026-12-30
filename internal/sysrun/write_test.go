@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -122,6 +123,24 @@ func TestWriteFileFailureKeepsTheOldFile(t *testing.T) {
 		}
 		checkFile(t, path, "old", 0o640)
 	})
+}
+
+// Who compares two errors, such as the mails, would take the random name of the temporary file for another error.
+func TestTheErrorDoesNotNameTheTemporaryFile(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can write everywhere")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	err := WriteFile(filepath.Join(dir, "conf"), nil, 0o600, os.Getuid(), os.Getgid())
+	if err == nil || strings.Contains(err.Error(), ".tmp") || !strings.Contains(err.Error(), "conf") || !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("%v", err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestWriteFileRejectsInvalidArguments(t *testing.T) {

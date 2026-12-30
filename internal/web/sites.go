@@ -257,7 +257,8 @@ type siteTrouble struct {
 	Key         string // one of status.Keys
 	Kind        string // of the warning on the first page
 	Title, Text texts.Text
-	Missing     bool // the server does not have the site any more
+	Missing     bool   // the server does not have the site any more
+	State       string // of api.CheckedSite, or ""
 }
 
 // siteTroubles asks the agent about all sites at once and returns those of these that are not as they
@@ -303,7 +304,7 @@ func troublesOf(check api.SiteCheck, sites []store.Site) (map[int64]*siteTrouble
 		name := site.Spec.Domain.String()
 		trouble := func(key, kind string, label, title, text texts.Text) {
 			class := map[string]string{"danger": "status-red", "warning": "status-orange"}[kind]
-			troubles[site.ID] = &siteTrouble{statusLabel{label, class}, key, kind, title, text, !there}
+			troubles[site.ID] = &siteTrouble{statusLabel{label, class}, key, kind, title, text, !there, state.State}
 		}
 		switch {
 		case !there:

@@ -31,12 +31,14 @@ type nameHolder struct {
 	uid     uint32
 }
 
+// String has no number of the process: a program that is started anew would be another problem each time, and none of them would
+// be there for long enough to be in a mail.
 func (h nameHolder) String() string {
 	who := strconv.Itoa(int(h.uid))
 	if u, err := user.LookupId(who); err == nil {
 		who = u.Username
 	}
-	return fmt.Sprintf("a program of the user %s has the name (process %d)", who, h.pid)
+	return fmt.Sprintf("a program of the user %s has the name", who)
 }
 
 // holdersOf returns who has a stream socket with this name. systemd connects to no other kind.
@@ -129,7 +131,7 @@ func lookAtNames() (state nameState, err error) {
 		state.ending = state.ending || hears && len(rest) > 0
 		for _, h := range rest {
 			if h.uid != 0 {
-				state.stranger = "@" + name + ": " + h.String()
+				state.stranger, state.process = "@"+name+": "+h.String(), h.pid
 			}
 		}
 	}

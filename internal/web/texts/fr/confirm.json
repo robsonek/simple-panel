@@ -39,6 +39,7 @@
   "do_delete_the_program": "Supprimer le programme",
   "do_delete_the_site": "Supprimer le site",
   "do_enable_the_cron_job": "Activer la tâche cron",
+  "do_hide_the_warning": "Masquer l’avertissement",
   "do_open_the_port": "Ouvrir le port",
   "do_remove_php": "Désinstaller PHP",
   "do_remove_redis": "Retirer Redis",

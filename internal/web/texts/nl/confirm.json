@@ -39,6 +39,7 @@
   "do_delete_the_program": "Programma verwijderen",
   "do_delete_the_site": "Website verwijderen",
   "do_enable_the_cron_job": "Cronjob inschakelen",
+  "do_hide_the_warning": "Waarschuwing verbergen",
   "do_open_the_port": "Poort openen",
   "do_remove_php": "PHP verwijderen",
   "do_remove_redis": "Redis verwijderen",

@@ -838,10 +838,11 @@ func TestSitesWithoutABackup(t *testing.T) {
 		p.wantTheSameAboutEachSite(name, r)
 		var got []string
 		for _, problem := range r.Problems {
-			got = append(got, fmt.Sprintf("%s %s: %s", problem.Level, problem.Title, strings.Join(problem.Names, " ")))
 			if strings.HasPrefix(problem.Key, "site-") {
+				got = append(got, fmt.Sprintf("%s %s: ", problem.Level, problem.Title))
 				continue
 			}
+			got = append(got, fmt.Sprintf("%s %s: %s", problem.Level, problem.Title, strings.Join(problem.Names, " ")))
 			if old := strings.HasSuffix(problem.Title, ": no recent backup"); problem.Key != map[bool]string{true: "backup-old", false: "backup-failed"}[old] || problem.Site != "" {
 				t.Errorf("%s: %+v", name, problem)
 			}

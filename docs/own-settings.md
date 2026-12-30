@@ -7,7 +7,7 @@ The files of the panel itself are no place for them: it writes these again withi
 | What it is about | Where your settings go | So that they count |
 |---|---|---|
 | nginx, for one site | `/etc/nginx/simple-panel.d/DOMAIN/own.conf` | `sudo simple-panel nginx reload` |
-| nginx as a whole | `/etc/nginx/simple-panel.d/own.conf` | `sudo simple-panel nginx reload` |
+| nginx as a whole | `/etc/nginx/simple-panel.d/all/own.conf` | `sudo simple-panel nginx reload` |
 | PHP, for all sites with one version | `/etc/php/VERSION/fpm/conf.d/99-own.ini` for websites, and `/etc/php/VERSION/cli/conf.d/99-own.ini` for cron jobs, programs and SSH | Restart the PHP of the sites on the page **Server**, and programs on the tab **Programs** of their site |
 | MariaDB | `/etc/mysql/mariadb.conf.d/99-own.cnf` | Restart MariaDB on the page **Server** |
 | fail2ban | `/etc/fail2ban/jail.local` | Restart fail2ban on the page **Server** |
@@ -54,7 +54,7 @@ These files are within the `server` block of the site. A site that is disabled d
 
 ### For nginx as a whole
 
-Files directly in `/etc/nginx/simple-panel.d` count for all sites. They are within the `http` block, so this is the place for a `map`, a `log_format`, a `limit_req_zone` or a `server` block of your own:
+Files in `/etc/nginx/simple-panel.d/all/*.conf` count for all sites. They are within the `http` block, so this is the place for a `map`, a `log_format`, a `limit_req_zone` or a `server` block of your own:
 
 ```nginx
 map $http_user_agent $bad_bot {

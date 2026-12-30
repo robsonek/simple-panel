@@ -590,15 +590,14 @@ func (a *Agent) wakePrograms(ctx context.Context, domain ident.Domain) error {
 	}
 	var units []string
 	for _, program := range programs {
+		// Also one that is switched off and still finishes its work: that has its own time again, see runProgram.
+		if err := a.remove(hurryPath(programUnit(spec.User.String(), program.Name.String()))); err != nil {
+			return err
+		}
 		if ok, err := a.exists(programUnitPath(spec.User.String(), program.Name.String())); err != nil {
 			return err
 		} else if ok && program.Enabled {
 			units = append(units, programUnit(spec.User.String(), program.Name.String()))
-		}
-	}
-	for _, unit := range units {
-		if err := a.remove(hurryPath(unit)); err != nil {
-			return err
 		}
 	}
 	if len(units) > 0 {

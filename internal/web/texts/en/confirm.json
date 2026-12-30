@@ -39,6 +39,7 @@
   "do_delete_the_program": "Delete the program",
   "do_delete_the_site": "Delete the site",
   "do_enable_the_cron_job": "Enable the cron job",
+  "do_hide_the_warning": "Hide the warning",
   "do_open_the_port": "Open the port",
   "do_remove_php": "Remove PHP",
   "do_remove_redis": "Remove Redis",
