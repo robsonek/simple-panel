@@ -239,10 +239,10 @@ func TestNoStateHidesAnother(t *testing.T) {
 	parts := map[string]part{
 		"the run has failed":     {func(at *api.BackupPlace) { at.Own.Error = "access denied" }, "Remote: the last backup did not succeed. Access denied.", ""},
 		"nothing was saved":      {func(at *api.BackupPlace) { at.Own.Error, at.Own.Whole = "no route", true }, "Remote: the last backup did not succeed. No route.", "No route."},
-		"damaged":                {func(at *api.BackupPlace) { at.CheckError = "pack 1" }, "Remote: backups may be damaged. The last check has found a problem: pack 1.", "pack 1."},
+		"damaged":                {func(at *api.BackupPlace) { at.CheckError, at.Checked = "pack 1", time.Time{} }, "Remote: backups may be damaged. The last check has found a problem: pack 1.", "pack 1."},
 		"old":                    {func(at *api.BackupPlace) { at.Own.LastSuccess = timeOfTests.Add(-90 * time.Hour) }, "", ""},
 		"not known":              {func(at *api.BackupPlace) { at.NotKnown = true }, "The state of one place is not known right now.", ""},
-		"a clock that was ahead": {func(at *api.BackupPlace) { at.Checked = timeOfTests.Add(time.Hour) }, "right now. The clock of the server is or was wrong.", ""},
+		"a clock that was ahead": {func(at *api.BackupPlace) { at.Since = timeOfTests.Add(time.Hour) }, "right now. The clock of the server is or was wrong.", ""},
 		"nothing expires":        {func(at *api.BackupPlace) { at.ExpiryError = "the disk" }, "The reason: the disk.", ""},
 		"the site has failed":    {func(at *api.BackupPlace) { at.Sites[0].Error = "a table" }, "", "a table."},
 		"the site is old": {func(at *api.BackupPlace) {

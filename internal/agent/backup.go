@@ -793,23 +793,19 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	deleted := map[ident.Domain]*api.DeletedSite{}
 	for _, name := range places {
 		of, current := a.currentPlace(state, name, remote)
+		began, err := a.cutOffRun(name, of, remote)
+		if err != nil {
+			slog.Warn("cannot tell whether a backup of everything was cut off", "error", err)
+		} else if !began.IsZero() {
+			of.cutOff()
+		}
 		described := describePlace(name, of, uids, req.Site)
 		described.Address, described.Keep = addresses[name], all.keptIn(&repository{place: name, id: repositoryOf(name, of, remote)})
 		described.AsksRetention, described.ExpiryError = false, expiryProblem(state, all, name, of, remote)
 		if waitsForRetention(described.ExpiryError) {
 			described.AsksRetention = true
 		}
-		if began, err := a.cutOffRun(name, of, remote); err != nil {
-			slog.Warn("cannot tell whether a backup of everything was cut off", "error", err)
-			described.NotKnown = true // the rest is of use without it, above all for a restore
-		} else if !began.IsZero() {
-			described.Error = "the backup of everything that began at " + began.UTC().Format("2 Jan 2006, 15:04 UTC") + " was cut off, for example because the server was restarted"
-			own := api.PlaceItself{Error: described.Error}
-			if of.Own != nil {
-				own.LastSuccess = of.Own.LastSuccess
-			}
-			described.Own = &own
-		}
+		described.NotKnown = err != nil // the rest is of use without it, above all for a restore
 		list.Places = append(list.Places, described)
 		if name == api.BackupRemote {
 			list.Places[len(list.Places)-1].KeepsAll = remote.AppendOnly
@@ -887,6 +883,16 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		}
 	}
 	return list, nil
+}
+
+// cutOff has the place say that the run was cut off that has begun and not ended.
+func (s *placeState) cutOff() {
+	s.Error = "the backup of everything that began at " + s.Began.UTC().Format("2 Jan 2006, 15:04 UTC") + " was cut off, for example because the server was restarted"
+	own := api.PlaceItself{Error: s.Error}
+	if s.Own != nil {
+		own.LastSuccess = s.Own.LastSuccess
+	}
+	s.Own = &own
 }
 
 // cutOffRun returns when a run of everything has begun that has neither ended nor goes on, or zero.

@@ -60,7 +60,7 @@ func TestPackageMailsAboutTheBackupOfASite(t *testing.T) {
 	}
 	statement("DROP DATABASE shop;")
 	before := len(siteBackups(t, blog).Snapshots)
-	if out, err := simplePanel("backup", "run"); err == nil || !strings.Contains(out, "shop.test: MariaDB does not have the database shop any more") {
+	if out, err := simplePanel("backup", "run"); err == nil || !strings.Contains(out, "MariaDB does not have the database shop any more") {
 		t.Fatalf("the backup of a site without its database: %v\n%s", err, out)
 	}
 	if after := len(siteBackups(t, blog).Snapshots); after != before+2 {

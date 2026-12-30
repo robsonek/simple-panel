@@ -751,11 +751,20 @@ func (h *health) aboutSiteBackups(site store.Site, now time.Time) {
 	name := site.Spec.Domain.String()
 	kind := h.failureKind(name, now)
 	for _, p := range h.Backups.Places {
-		if p.Site == nil || p.Site.Error == "" {
-			continue
-		}
 		if h.hasNothingToSave(site.Spec.Domain) {
 			return // see skipSites
+		}
+		if p.Site == nil {
+			continue // it is new
+		}
+		if p.Site.Error == "" { // whatever the reason is, such as a place that nobody can reach
+			switch old := kind == "danger" && h.isOld(*p.Site, now); {
+			case old && h.stateOf(p, now).MakesUp:
+				h.skip(name, "whether "+name+" has a recent backup", "The server was off for some time, and makes one now.", "backup-failed")
+			case old:
+				h.warn(warning{Key: "backup-failed", Site: name, Names: []string{p.Name}, Kind: kind, Title: inReport("Backups: " + placeNames[p.Name] + ": no recent one of " + name), Text: texts.Of("backups.saved_nowhere")})
+			}
+			continue
 		}
 		h.warn(warning{Key: "backup-failed", Site: name, Names: []string{p.Name}, Kind: kind, Title: inReport("Backups: " + placeNames[p.Name] + ": the last one of " + name + " did not succeed"), Text: texts.Verbatim(sentenceEnd(p.Site.Error))})
 	}

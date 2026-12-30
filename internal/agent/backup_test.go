@@ -2358,7 +2358,11 @@ func TestARunThatWasCutOffHasFailed(t *testing.T) {
 		t.Errorf("while one goes on: %+v", at)
 	}
 	release()
-	s.backUp(t)
+	// The next one says it until it has ended.
+	during = ""
+	if err := s.RunBackups(t.Context(), func(string) { during = place().Own.Error }); err != nil || !strings.Contains(during, "was cut off") {
+		t.Errorf("%v, and while the next one goes on: %q", err, during)
+	}
 	if at := place(); at.Error != "" || at.Own.Error != "" {
 		t.Errorf("after the next one: %+v", at)
 	}

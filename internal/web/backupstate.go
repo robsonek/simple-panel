@@ -47,7 +47,7 @@ func (h *health) stateOf(p api.BackupPlace, now time.Time) (state placeState) {
 	trouble := func(key string, title, text texts.Text) {
 		state.Troubles = append(state.Troubles, placeTrouble{key, title, text})
 	}
-	if own.Error != "" {
+	if own.Error != "" || own.Whole { // it can have no words for it
 		trouble("backup-failed", texts.Of("backups.bar_failed", "place", title), oneReason(capital(own.Error)))
 	}
 	if p.CheckError != "" {
@@ -55,7 +55,7 @@ func (h *health) stateOf(p api.BackupPlace, now time.Time) (state placeState) {
 	}
 	if fromTheFuture(now, p.Since, p.LastRun, own.LastSuccess, p.Checked) {
 		state.NotKnown = texts.Of("backups.clock_wrong")
-	} else if p.NotKnown || p.Address == "" || !p.LastRun.IsZero() && now.Sub(p.Checked) > checksAreOld {
+	} else if p.NotKnown || p.Address == "" || len(state.Troubles) == 0 && !p.LastRun.IsZero() && now.Sub(p.Checked) > checksAreOld {
 		state.NotKnown = inAgentLog
 	}
 	// The first one can take many hours, and nobody expects it before the place is there and the server runs.

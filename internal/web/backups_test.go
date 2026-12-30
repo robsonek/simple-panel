@@ -883,6 +883,37 @@ func TestSitesWithoutABackup(t *testing.T) {
 	}
 }
 
+// Whoever only has the report about his site learns there that no place has a recent backup of it, also if the site has no error
+// of its own: nobody reaches the places, or the timer is off.
+func TestTheReportAboutASiteSaysThatItIsNotSaved(t *testing.T) {
+	p := newServerPanel(t)
+	site := p.activeSite("a.example").Spec.Domain
+	old := p.time.Add(-240 * time.Hour)
+	saved := func(last time.Time) {
+		for i := range p.backups.Places {
+			p.backups.Places[i].Site = &api.BackupSite{Domain: site, LastSuccess: last, LastSaved: last}
+		}
+	}
+	about := func() (levels []string) {
+		for _, problem := range p.siteReport(site, false).Problems {
+			levels = append(levels, problem.Key+" "+problem.Level)
+		}
+		return levels
+	}
+	saved(old)
+	if got := about(); !slices.Equal(got, []string{"backup-failed danger", "backup-failed danger"}) {
+		t.Errorf("no recent one: %q", got)
+	}
+	p.backups.Places[0].Site.LastSuccess = p.time.Add(-time.Hour)
+	if got := about(); len(got) > 0 {
+		t.Errorf("one place has a recent one: %q", got)
+	}
+	saved(time.Time{})
+	if got := about(); len(got) > 0 {
+		t.Errorf("a new site: %q", got)
+	}
+}
+
 // How a place does is its own matter, wherever its last backup is shown: a site that fails for weeks makes it no older.
 func TestASiteMakesNoPlaceOlder(t *testing.T) {
 	p := newServerPanel(t)

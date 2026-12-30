@@ -476,7 +476,7 @@ func (e *incompleteError) Error() string { return e.text }
 func incomplete(databases []string, files int) error {
 	var lacks []string
 	if len(databases) > 0 {
-		lacks = append(lacks, fmt.Sprintf("MariaDB does not have the database %s any more, so it is not in the new backup, which has everything else. Restore the databases from an earlier one, or delete this one in the panel if it can go", strings.Join(databases, ", ")))
+		lacks = append(lacks, fmt.Sprintf("Restore the databases of the site from an earlier backup, or delete what can go in the panel, because the new one has everything but that: MariaDB does not have the database %s any more", strings.Join(databases, ", ")))
 	}
 	if files > 0 {
 		lacks = append(lacks, fmt.Sprintf("the new backup lacks directories or files whose paths are too long for any program to open: %d", files))
@@ -720,6 +720,9 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 	}
 	for _, r := range repos {
 		if err := a.changePlace(r, func(_ *backupState, place *placeState) error {
+			if !place.Began.IsZero() {
+				place.cutOff() // until this run has ended
+			}
 			place.Began = began
 			return nil
 		}); err != nil { // nobody gets to know then if this run is cut off
