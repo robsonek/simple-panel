@@ -8,7 +8,7 @@
   "show_each": "Zobrazit jednotlivě",
   "firewall_differs": "Firewall se liší od nastavení v panelu",
   "firewall_differs_text": "Poslední změna jeho pravidel selhala nebo byla přerušena, nebo na serveru nejsou všechny vaše porty.",
-  "backups_odd": "Se zálohami není něco jako obvykle",
+  "backups_odd": "Něco u záloh není jako obvykle",
   "place_odd": "{place}: {words}.",
   "site_odd": "{site}: {places}.",
   "place_of_site": "{words} ({place})",

@@ -3,7 +3,7 @@
   "late": "Server neodpověděl včas.",
   "not_told": "Agent to neuvedl.",
   "disks": "disky",
-  "disk_with": "disk s adresářem {paths}",
+  "disk_with": "disk, na kterém je {paths}",
   "how_full": "jak plné jsou disky právě teď",
   "on_disks": "co je na discích",
   "usage": "kolik místa na discích zabírají weby",

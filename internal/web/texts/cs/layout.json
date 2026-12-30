@@ -28,7 +28,7 @@
   "gate_changed": "Tato stránka se už sama neobnovuje, protože server nepřijal heslo, na které se ptá před vstupem do panelu. Je nové, nebo se změnilo. Načtěte stránku znovu a zadejte to současné.",
   "signed_out": "Tato stránka se už sama neobnovuje, protože vaše přihlášení skončilo. Stane se to hodinu po otevření poslední stránky. Načtěte stránku znovu a přihlaste se.",
   "log_idle": "Zastaveno, protože tuto stránku půl hodiny nikdo nepoužíval.",
-  "log_paused": "Pozastaveno, abyste mohli číst. Log se rozběhne dál, až se vrátíte na konec textu.",
+  "log_paused": "Pozastaveno, abyste mohli číst. Log se znovu rozběhne, až se vrátíte na konec textu.",
   "log_signed_out": "Zastaveno, protože vaše přihlášení skončilo. Stane se to hodinu po otevření poslední stránky a tento log se do toho nepočítá. Načtěte stránku znovu a přihlaste se.",
   "log_failed": "Zastaveno, protože se log nepodařilo načíst.",
   "passkey_not_made": "Přístupový klíč nevznikl: vytváření bylo zrušeno, nebo trvalo příliš dlouho. Můžete to zkusit znovu. Pokud prohlížeč varuje před certifikátem této stránky, přístupové klíče nebudou fungovat, dokud se to nevyřeší.",

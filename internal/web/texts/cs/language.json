@@ -14,7 +14,7 @@
   "thousands_from": "1000",
   "decimal": ",",
   "size": "{number}\u00a0{unit}",
-  "size_units": "B KB MB GB TB",
+  "size_units": "B kB MB GB TB",
   "size_unknown": "Není známo",
   "percent": "{number}\u00a0%",
   "quoted": "„{words}“"

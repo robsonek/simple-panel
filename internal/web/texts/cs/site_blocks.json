@@ -32,7 +32,7 @@
   "restore_earlier": "Obnovit dřívější web",
   "try_again": "Zkusit znovu",
   "show_job": "Zobrazit operaci",
-  "locked_missing": "Tento web už na serveru není, takže na něm nelze nic měnit. [Jeho přehled](overview) říká, jak ho získat zpět. Můžete ho také smazat i tady, nebo ho vytvořit znovu, prázdný.",
+  "locked_missing": "Tento web už na serveru není, takže na něm nelze nic měnit. [Jeho přehled](overview) říká, jak ho získat zpět. Můžete ho také smazat i z panelu, nebo ho vytvořit znovu, prázdný.",
   "locked_deleting": "Mazání tohoto webu už začalo, takže jeho nastavení už nelze měnit. Dokončíte to, když web smažete znovu.",
   "locked_not_known": "{reason} Není známo, zda mazání už začalo, takže nastavení teď nelze měnit.",
   "locked_deleted": "Web se právě maže, takže na něm už nelze nic měnit.",

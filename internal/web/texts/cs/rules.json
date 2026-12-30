@@ -15,7 +15,7 @@
   "schedule_long": "plán je příliš dlouhý",
   "only_ascii": "řídicí znaky a znaky mimo ASCII nejsou povoleny",
   "five_fields": "použijte pět polí nebo @hourly, @daily, @weekly či @monthly",
-  "field_of_schedule": "pole {field} není platné číslo, rozsah ani krok",
+  "field_of_schedule": "pole {field} neobsahuje platné číslo, rozsah ani krok",
   "empty": "nic není zadáno",
   "many_bytes": {"one": "je delší než {n} bajt; delší příkazy uložte do skriptu webu", "few": "je delší než {n} bajty; delší příkazy uložte do skriptu webu", "many": "je delší než {n} bajtu; delší příkazy uložte do skriptu webu", "other": "je delší než {n} bajtů; delší příkazy uložte do skriptu webu"},
   "one_line": "použijte jeden řádek bez tabulátorů a jiných řídicích znaků",
@@ -64,7 +64,7 @@
   "no_password_in_target": "Neplatný cíl proxy: uživatelská jména a hesla nejsou povolena.",
   "many_redirects": {"one": "Web může mít nejvýše {n} přesměrování.", "few": "Web může mít nejvýše {n} přesměrování.", "many": "Web může mít nejvýše {n} přesměrování.", "other": "Web může mít nejvýše {n} přesměrování."},
   "redirected_twice": "Cesta {path} je přesměrovaná dvakrát.",
-  "circle": "Uzavírá to kruh: {paths}.",
+  "circle": "Přesměrování tvoří smyčku: {paths}.",
   "many_blocked": {"one": "Web může blokovat nejvýše {n} adresu nebo síť.", "few": "Web může blokovat nejvýše {n} adresy a sítě.", "many": "Web může blokovat nejvýše {n} adresy a sítě.", "other": "Web může blokovat nejvýše {n} adres a sítí."},
   "many_left_out": {"one": "Vynechat lze nejvýše {n} adresu nebo síť.", "few": "Vynechat lze nejvýše {n} adresy a sítě.", "many": "Vynechat lze nejvýše {n} adresy a sítě.", "other": "Vynechat lze nejvýše {n} adres a sítí."},
   "gate_for_nobody": "Vynechali by se všichni s adresou {kind}. Místo toho heslo odeberte.",
@@ -96,7 +96,7 @@
   "many_exceptions": {"one": "Síť webu může mít nejvýše {n} výjimku.", "few": "Síť webu může mít nejvýše {n} výjimky.", "many": "Síť webu může mít nejvýše {n} výjimky.", "other": "Síť webu může mít nejvýše {n} výjimek."},
   "port_twice": "Port {port} tohoto serveru je zadán dvakrát.",
   "itself": "{network} je sám tento server: povolte místo toho port tohoto serveru.",
-  "metadata": "{network} nelze povolit: na takových adresách vydávají cloudy tajné údaje serveru.",
-  "azure": "{address} nelze povolit: Azure tam tomuto serveru říká, co má dělat. Web se na této adrese dostane jen na názvový server.",
+  "metadata": "{network} nelze povolit: na takových adresách vydávají cloudové služby tajné údaje serveru.",
+  "azure": "{address} nelze povolit: Azure tam tomuto serveru říká, co má dělat. Web se na této adrese dostane jen na server DNS.",
   "not_private": "{network} neleží v soukromé síti, jako je 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 nebo fc00::/7. K tomu, co je na internetu, se web dostane i bez výjimky."
 }

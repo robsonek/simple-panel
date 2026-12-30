@@ -7,7 +7,7 @@
   "authentication_code": "Ověřovací kód",
   "cancel": "Zrušit",
   "code_hint": "Z ověřovací aplikace, nebo jeden z vašich obnovovacích kódů. Každý kód platí jen jednou a nový se objeví každých 30 sekund.",
-  "code_missing": "Pro potvrzení zadejte nový kód.",
+  "code_missing": "K potvrzení zadejte nový kód.",
   "confirm_with_passkey": "Potvrdit přístupovým klíčem",
   "continue": "Pokračovat",
   "copy_command": "Kopírovat příkaz",

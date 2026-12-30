@@ -24,7 +24,7 @@
   "now_without": "Web na serveru ještě PHP nemá. Nastavení z panelu lze použít v jeho [přehledu](overview).",
   "now_without_yet": "Web na serveru ještě PHP nemá.",
   "down": "Neběží",
-  "now_down": "PHP tohoto webu neběží, takže web ukazuje jen chyby. Spustit ho lze na stránce [Server](server).",
+  "now_down": "PHP tohoto webu neběží, takže web zobrazuje jen chyby. Spustit ho lze na stránce [Server](server).",
   "now_not_running": "Server neuvádí, že by PHP tohoto webu běželo.",
   "off": "Vypnuto",
   "now_off": "Web je vypnutý, takže jeho PHP neběží.",

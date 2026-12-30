@@ -3,7 +3,7 @@
   "title": "Výstup posledního běhu",
   "not_read": "{why} Výstup se nepodařilo přečíst.",
   "output_of_last": "Toto je výstup běhu, který začal jako poslední.",
-  "truncated": "Úloha vypsala víc. Uchovává se jen posledních 64 KB.",
+  "truncated": "Úloha vypsala víc. Uchovává se jen posledních 64 kB.",
   "nothing": "Žádný výstup není zaznamenán.",
   "perhaps_not_last": "Není známo, zda je to výstup posledního běhu.",
   "unreadable": "Není známo, zda úloha něco vypsala: server její výstup nedokázal přečíst.",
