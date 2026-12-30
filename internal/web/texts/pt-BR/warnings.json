@@ -136,11 +136,6 @@
   "firewall_open": "O firewall deixa entrar todas as conexões para as quais não há regra",
   "firewall_text": "Qualquer programa neste servidor que escuta em uma porta pode então ser acessado de fora, também os dos sites.",
 
-  "ssh_passwords": "O SSH neste servidor ainda aceita senhas",
-  "ssh_root": "O SSH neste servidor ainda aceita logins do root",
-  "ssh_passwords_and_root": "O SSH neste servidor ainda aceita senhas e logins do root",
-  "ssh_open_text": "Para desativar isso, abra uma nova sessão SSH com sua chave, na conta de administração do servidor, e execute o comando abaixo:",
-  "ssh_root_hint": "Em um servidor de um provedor de nuvem, pode ser que um login como root só mostre uma dica para usar outro nome. Essa dica pertence a uma chave nos arquivos do root: o próprio SSH ainda deixa o root entrar com uma chave.",
   "ssh_exceptions": "O SSH neste servidor tem exceções, que deixam algumas pessoas entrarem com senha ou como root",
   "ssh_exceptions_text": "O painel não consegue dizer quais pessoas. Se você não quer isso, remova estas linhas:",
   "ssh_stale": "Alguém alterou os arquivos do servidor SSH, e ele não os leu desde então",

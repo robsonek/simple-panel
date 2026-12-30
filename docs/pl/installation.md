@@ -69,7 +69,7 @@ Jak logować się od tej pory, mówi strona [Logowanie i dostęp](access.md).
    sudo simple-panel ssh confirm
    ```
 
-   Od tej pory SSH przyjmuje tylko klucze, a root nie może się logować. Żeby nie odciąć Ci dostępu, polecenie odmawia, jeśli ta sesja nie została otwarta Twoim kluczem. Dopóki SSH przyjmuje hasła albo roota, ostrzega o tym każda strona panelu.
+   Od tej pory SSH przyjmuje tylko klucze, a root nie może się logować. Żeby nie odciąć Ci dostępu, polecenie odmawia, jeśli ta sesja nie została otwarta Twoim kluczem.
 
    Przez SSH wejdziesz wtedy tylko swoim kluczem. [Dodaj drugi](access.md#the-keys-of-the-administrator) już teraz, na przykład z innego komputera.
 

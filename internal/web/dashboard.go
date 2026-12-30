@@ -193,7 +193,7 @@ var (
 	aboutCertificates = []string{"certificate-missing", "certificate-expired", "certificate-ends", "certificate-not-real"}
 	aboutFiles        = []string{"files-outdated", "files-changed", "files-attention"}
 	aboutSites        = []string{"site-missing", "site-damaged", "site-unfinished", "site-unknown", "site-failed", "program-differs", "redis-differs"}
-	aboutSSH          = []string{"ssh-open", "ssh-exceptions", "ssh-old-config", "ssh-config", "ssh-down"}
+	aboutSSH          = []string{"ssh-exceptions", "ssh-old-config", "ssh-config", "ssh-down"}
 	aboutRedis        = []string{"redis-down", "redis-full", "redis-almost", "redis-differs"}
 	aboutPrograms     = []string{"program-broken", "program-stopped", "program-paused", "program-differs"}
 )

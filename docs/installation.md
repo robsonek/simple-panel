@@ -63,7 +63,7 @@ Everybody on the internet can see the sign-in of the panel. If you always come f
    sudo simple-panel ssh confirm
    ```
 
-   From then on, SSH accepts only keys, and root cannot log in. The command refuses to do that unless the session was opened with your key, so that you do not lock yourself out. As long as SSH accepts passwords or root, every page of the panel warns about it.
+   From then on, SSH accepts only keys, and root cannot log in. The command refuses to do that unless the session was opened with your key, so that you do not lock yourself out.
 
    Your key is the only way in over SSH then. [Add a second one](access.md#the-keys-of-the-administrator) now, for example of another computer.
 

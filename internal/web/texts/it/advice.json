@@ -22,6 +22,8 @@
   "shared_title": "Un account ha lo stesso numero di un sito",
   "shared": "Per il sistema questi account sono il sito: possono fare quello che può fare il sito e niente di più, e i suoi file appartengono anche a loro. Finché è così, il sito non può essere né eliminato né ripristinato: {names}. Come cambiarlo è spiegato nella documentazione, nel capitolo sulle impostazioni personalizzate.",
   "and_more": {"one": "{names} e {n} altro", "many": "{names} e altri {n}", "other": "{names} e altri {n}"},
+  "ssh_title": "SSH accetta le password",
+  "ssh": "Chi può raggiungere SSH può provare a indovinarne una. Accedi con la tua chiave ed esegui lì il comando: da quel momento SSH accetta solo chiavi.",
   "mails_title": "Non ricevi e-mail quando qualcosa va storto",
   "mails": "Così scopri un disco pieno o un backup mancante solo nella dashboard. Il comando chiede una casella di posta e invia un’e-mail di prova."
 }

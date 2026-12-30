@@ -745,7 +745,7 @@ func TestTheUserOfASiteLearnsNothingAboutOthers(t *testing.T) {
 	p.services.Services[0].State, p.services.Services[5].State = api.ServiceFailed, api.ServiceFailed
 	p.services.Services[4].OldSince, p.services.Services[4].OldReason = p.time, leak
 	p.certs.Certificates[0].NotAfter, p.certs.Certificates[2].NotAfter = time.Time{}, time.Time{}
-	p.status.SSH.Passwords, p.status.Unguarded = true, []api.Unguarded{{About: api.UnguardedKernel, What: "sites can open sockets of unusual kinds"}, {About: api.UnguardedName, What: "an unusual name"}}
+	p.status.SSH.Exceptions, p.status.Unguarded = []string{"SSH"}, []api.Unguarded{{About: api.UnguardedKernel, What: "sites can open sockets of unusual kinds"}, {About: api.UnguardedName, What: "an unusual name"}}
 	// While a restore is cut off, that is said and not that there is no backup.
 	for _, attention := range []string{"", leak} {
 		p.state.Attention = attention
@@ -926,7 +926,7 @@ func TestEachBarrierForTheUserOfASiteWorksAlone(t *testing.T) {
 		Check:        &api.SiteCheck{Sites: []api.CheckedSite{{Domain: other, State: api.SiteNoFiles}, {Domain: mine}}},
 		Services:     &api.ServiceList{Services: []api.ServiceState{{ServiceRef: api.ServiceRef{Name: api.ServiceNginx}}, {ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &other}}, {ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &mine}}}},
 		Certificates: &api.TLSList{Certificates: []api.UsedCertificate{{}, {Site: &other}, {Site: &mine}}},
-		Server:       &api.ServerStatus{SSH: api.SSHStatus{Passwords: true, Down: true}},
+		Server:       &api.ServerStatus{SSH: api.SSHStatus{Stale: true, Down: true}},
 		Usage:        &api.DiskUsage{Sites: []api.SiteUse{{Domain: other}, {Domain: mine}}, Disks: []api.DiskUse{{}}},
 	}
 	h.onlyAbout(mine)
@@ -994,6 +994,7 @@ var notInMails = map[string]string{
 	"sudo simple-panel server overcommit":         "it is advice",
 	"sudo simple-panel server user-numbers":       "it is advice",
 	"sudo simple-panel server mariadb-memory %dM": "it is advice",
+	"sudo simple-panel ssh confirm":               "it is advice",
 }
 
 // Each command that the panel shows is one that a mail has, too, or somebody has decided that it does not. That it has
@@ -1037,7 +1038,7 @@ func TestTheMailsKnowAllCommands(t *testing.T) {
 // Several troubles with the same key are told apart by what they are about, or the second one would be no news.
 func TestTroublesWithTheSameKeyHaveNames(t *testing.T) {
 	p := newServerPanel(t)
-	p.status.SSH.Passwords, p.status.SSH.Root = true, true
+	p.status.SSH.Exceptions = []string{"one", "two"}
 	for _, about := range []string{api.UnguardedKernel, api.UnguardedPorts, api.UnguardedModule, api.UnguardedName, api.UnguardedPeople, api.UnguardedStart} {
 		p.status.Unguarded = append(p.status.Unguarded, api.Unguarded{About: about, What: "x"})
 	}
@@ -1047,7 +1048,7 @@ func TestTroublesWithTheSameKeyHaveNames(t *testing.T) {
 		got = append(got, problem.Key+" "+strings.Join(problem.Names, "+"))
 	}
 	slices.Sort(got)
-	if want := []string{"kernel-guard kernel", "kernel-guard module", "kernel-guard name", "kernel-guard people", "kernel-guard start", "network-rules files", "network-rules rules", "network-rules start", "ssh-open passwords+logins of root"}; !slices.Equal(got, want) {
+	if want := []string{"kernel-guard kernel", "kernel-guard module", "kernel-guard name", "kernel-guard people", "kernel-guard start", "network-rules files", "network-rules rules", "network-rules start", "ssh-exceptions one+two"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 }

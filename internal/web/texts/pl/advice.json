@@ -22,6 +22,8 @@
   "shared_title": "Konto ma ten sam numer co witryna",
   "shared": "Dla systemu te konta są witryną: mogą to samo co ona i nic więcej, a jej pliki należą też do nich. Dopóki tak jest, witryny nie można ani usunąć, ani przywrócić: {names}. Jak to zmienić, opisuje dokumentacja w rozdziale „Własne ustawienia”.",
   "and_more": {"one": "{names} i jeszcze {n}", "few": "{names} i jeszcze {n}", "many": "{names} i jeszcze {n}", "other": "{names} i jeszcze {n}"},
+  "ssh_title": "SSH przyjmuje hasła",
+  "ssh": "Kto ma dostęp do SSH, może próbować zgadnąć któreś z nich. Zaloguj się swoim kluczem i wykonaj tam polecenie: od tej chwili SSH przyjmuje tylko klucze.",
   "mails_title": "Nie dostaniesz maila, gdy coś pójdzie źle",
   "mails": "O pełnym dysku lub brakującej kopii zapasowej dowiesz się wtedy tylko z pulpitu. Polecenie pyta o skrzynkę pocztową i wysyła testowy mail."
 }
