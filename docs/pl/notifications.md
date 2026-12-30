@@ -34,8 +34,11 @@ Mail wymienia to, co nowe, i podaje polecenie, które pomaga, jeśli takie jest.
 - **O pilnym problemie mail przychodzi po pięciu do dziesięciu minut,** na przykład gdy nie działa MariaDB. Na pulpicie takie problemy są czerwone. To, co trwa tylko chwilę, na przykład gdy aktualizacja uruchamia ponownie usługę, nie wywołuje maila.
 - **O ostrzeżeniu mail przychodzi po pół godzinie.** Na pulpicie ostrzeżenia są pod nagłówkiem **Może poczekać**. To na przykład aktualizacja, która wymaga ponownego uruchomienia serwera.
 - **O tym, co minęło, mail przychodzi po kwadransie,** w którym problem się nie pojawił.
-- **O problemie, który trwa, dostajesz jeden mail,** i jeszcze jeden, jeśli się pogorszy. Nie ma przypomnień.
-- **W ciągu godziny przychodzi najwyżej jeden mail,** a w nim wszystko, co nowe. Drugi problem może więc czekać do godziny, a tego, co przed jej upływem minie, nie ma w żadnym mailu. O tym, co pojawia się i znika, mail przychodzi za każdym razem, więc w ciągu doby może ich być do 24. Jeśli nowych rzeczy jest ponad 50, mail wymienia pierwszych 50, najpierw te pilne, a reszta jest na pulpicie.
+- **O problemie, który trwa, dostajesz jeden mail,** i jeszcze jeden, jeśli się pogorszy. Każdy mail wymienia też to, co nadal trwa, i od kiedy.
+- **Przypomnienia:** jeśli od ostatniego maila minęły cztery godziny, a coś pilnego nadal trwa, przychodzi następny, a po dobie także o wszystkim innym.
+- **Żaden mail nie czeka na inny.** Serwer sprawdza wszystko co pięć minut, a to, o czym trzeba wtedy powiedzieć, jest w jednym mailu. Liczba maili nie jest ograniczona. O tym, co minęło i wróciło, dostajesz nowy mail, za każdym razem.
+- **Tego, co skończy się wcześniej,** na przykład minutowej przerwy, nie ma w żadnym mailu.
+- **Mail wymienia najwyżej 50 rzeczy każdego rodzaju,** najpierw te pilne, i mówi, ile jest jeszcze. Wszystkie są na pulpicie.
 
 To, czego nie udało się sprawdzić, nie liczy się ani jako problem, ani jako rozwiązane. Dopóki więc witryna jest zmieniana albo wyłączona, żaden mail nie mówi, że jej zepsuty program znów działa: przyjdzie dopiero wtedy, gdy uda się to sprawdzić. To, co tylko trwa, też nie wywołuje maila: kopia zapasowa, która zajmuje pół nocy, aktualizacja, która zatrzymuje usługę na kilka minut, przywracanie albo zamawianie certyfikatu. Jeśli czegoś nie da się ustalić przez sześć godzin, przychodzi o tym osobny mail.
 

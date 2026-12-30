@@ -195,9 +195,7 @@ func TestTheSenderFromLookToLook(t *testing.T) {
 	arrived(1, "[web1] Urgent: service-down mariadb")
 
 	report = with(dbDown, problem("service-down", status.Danger, "", "nginx"))
-	for range 11 {
-		look()
-	}
+	look()
 	arrived(1, "[web1] Urgent: service-down mariadb")
 	look()
 	arrived(2, "[web1] Urgent: service-down nginx")

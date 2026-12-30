@@ -196,9 +196,10 @@ const (
 	// longestLook is the most that counts between two looks. Nobody knows what was in a longer time.
 	longestLook = 10 * time.Minute
 
-	// mailAfter is the time from one mail to the next one at least. What is new meanwhile waits for that one. So whatever
-	// comes and goes, on purpose or not, brings 24 mails a day at most.
-	mailAfter = 59 * time.Minute
+	// remindUrgent is how old the last mail is until another one says that something urgent is still there, and remindAll the
+	// same for anything. Each mail lists all that is still there, so any of them counts.
+	remindUrgent = 4*time.Hour - time.Minute
+	remindAll    = 24*time.Hour - time.Minute
 
 	// checkAfter is how long nothing went out until the sender only logs in, to see whether it still can.
 	checkAfter = 24 * time.Hour

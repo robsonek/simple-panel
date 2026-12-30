@@ -14,12 +14,15 @@ import (
 	"github.com/robsonek/simple-panel/internal/status"
 )
 
+var dayOfTests = time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC) // at which the server of a walk has started
+
 // walk goes from look to look, five minutes each, with a mail server that takes everything.
 type walk struct {
 	t       *testing.T
 	m       *Memory
 	at      Moment
 	refuses bool
+	reminds bool // otherwise no mail comes only because something is still there
 	last    news
 }
 
@@ -58,7 +61,11 @@ func (w *walk) look(r status.Report) string {
 	w.m = Newest([]byte("broken"), data)
 	r.About = status.AboutServer
 	r.Finish()
-	n, due, check := w.m.next(r, w.m.passes(w.at))
+	elapsed := w.m.passes(w.at)
+	if !w.reminds {
+		w.m.Quiet = 0
+	}
+	n, due, check := w.m.next(r, elapsed, dayOfTests.Add(w.at.At))
 	w.at.At += 5*time.Minute + 2*time.Second
 	switch {
 	case (check || due) && w.refuses:
@@ -77,9 +84,6 @@ func (w *walk) look(r status.Report) string {
 	w.m.arrived(n, time.Time{})
 	return said
 }
-
-// anHour lets the time pass in which no other mail goes out, and nothing else.
-func (w *walk) anHour() { w.m.Rest = 0 }
 
 func titles(n news) string {
 	var all []string
@@ -160,44 +164,104 @@ func TestWhenSomethingIsTold(t *testing.T) {
 	w = newWalk(t)
 	w.quiet(6, with(full(status.Warning)))
 	w.wants("new: disk-full /", with(full(status.Warning)))
-	w.quiet(12, with(full(status.Warning)))
 	w.wants("", with(full(status.Danger)))
 	w.wants("new: disk-full /", with(full(status.Danger)))
 	w.quiet(20, with(full(status.Warning)))
 }
 
-// From one mail to the next one is an hour, whatever happens meanwhile, and that one has all of it.
-func TestAnHourBetweenTwoMails(t *testing.T) {
+// Nothing waits because of an earlier mail: whatever is due at a look goes out at that look, all of it in one mail.
+func TestNothingWaitsForAnEarlierMail(t *testing.T) {
 	missing := problem("site-missing", status.Danger, "shop.test")
 	w := newWalk(t)
-	w.quiet(1, with(dbDown))
-	w.wants("new: service-down mariadb", with(dbDown))
-	w.quiet(5, with(missing))
-	w.quiet(6, with(missing, old))
-	w.wants("gone: service-down mariadb; new: site-missing shop.test, php-old shop.test", with(missing, old))
+	w.wants("", with(dbDown))
+	w.wants("new: service-down mariadb", with(dbDown, missing))
+	w.wants("new: site-missing shop.test; still: service-down mariadb", with(dbDown, missing))
+	w.quiet(3, with(missing))
+	w.wants("gone: service-down mariadb; still: site-missing shop.test", with(missing))
+	w.quiet(1, with(missing, dbDown))
+	w.wants("new: service-down mariadb; still: site-missing shop.test", with(missing, dbDown))
 
-	// What is over before a mail could say it is not told, and what is back meanwhile was never over.
-	w = newWalk(t)
-	w.quiet(1, with(dbDown))
-	w.wants("new: service-down mariadb", with(dbDown))
-	w.quiet(5, with(missing))
-	w.quiet(20, with(dbDown))
-
-	// Something that comes and goes all the time brings a mail an hour at most.
+	// Something that comes and goes is told each time, and each time that it is over.
 	w = newWalk(t)
 	mails := 0
 	for look := range 24 * 12 {
 		r := with()
-		if look%7 < 3 {
+		if look%12 < 3 {
 			r = with(dbDown)
 		}
 		if w.look(r) != "" {
 			mails++
 		}
 	}
-	if mails < 20 || mails > 24 {
+	if mails != 48 {
 		t.Errorf("%d mails in a day", mails)
 	}
+}
+
+// What is still there is told again: four hours after the last mail if something of it is urgent, and else after a day. Any
+// mail counts, because each lists all of it.
+func TestReminders(t *testing.T) {
+	subject := func(w *walk) string { s, _ := tells(w.last, "web1", ""); return strings.TrimPrefix(s, "[web1] ") }
+	// next looks until a mail comes and returns after how many minutes that was, and its subject.
+	next := func(w *walk, r status.Report) string {
+		t.Helper()
+		for look := 1; look <= 26*12; look++ {
+			if w.look(r) != "" {
+				return fmt.Sprintf("%d %s", 5*look, subject(w))
+			}
+		}
+		return "no mail"
+	}
+	wants := func(w *walk, r status.Report, want string) {
+		t.Helper()
+		if got := next(w, r); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	w := newWalk(t)
+	w.reminds = true
+	wants(w, with(dbDown, old), "10 Urgent: service-down mariadb, and 1 more")
+	wants(w, with(dbDown, old), "240 Still urgent after 4 hours: service-down mariadb, and 1 more")
+	if _, text := tells(w.last, "web1", ""); !strings.Contains(text, "Still there, from an earlier mail:\n\n* Urgent: service-down mariadb, since 27 Dec 2026, 01:00 UTC\n* php-old shop.test, since 27 Dec 2026, 01:00 UTC\n") {
+		t.Error(text)
+	}
+	// One that the mail server does not take is none.
+	for range 46 {
+		if w.look(with(dbDown, old)) != "" {
+			t.Fatal("too early")
+		}
+	}
+	w.refuses = true
+	for range 3 {
+		w.look(with(dbDown, old))
+	}
+	w.refuses = false
+	if got := next(w, with(dbDown, old)); !strings.HasSuffix(got, " Still urgent after 8 hours: service-down mariadb, and 1 more") && !strings.HasSuffix(got, " Still urgent after 9 hours: service-down mariadb, and 1 more") {
+		t.Errorf("after an error: %q", got)
+	}
+	// A mail about something else moves it.
+	missing := problem("site-missing", status.Danger, "shop.test")
+	for range 24 {
+		w.look(with(dbDown, old))
+	}
+	wants(w, with(dbDown, old, missing), "10 Urgent: site-missing shop.test")
+	if got := next(w, with(dbDown, old, missing)); !strings.HasPrefix(got, "240 Still urgent after ") {
+		t.Errorf("after another mail: %q", got)
+	}
+	// What nobody can find out is no better because of that.
+	unknown := with()
+	unknown.Unknown = []status.Missing{{What: "all", Keys: []string{"service-down", "php-old", "site-missing"}}}
+	if got := next(w, unknown); !strings.HasPrefix(got, "240 Perhaps still urgent after ") || !strings.HasSuffix(got, ": service-down mariadb, and 2 more") {
+		t.Errorf("not known: %q", got)
+	}
+	// Of three, one is over, and then all.
+	wants(w, with(dbDown, old), "20 Solved: site-missing shop.test. Still urgent: 1")
+	wants(w, with(old), "20 Solved: service-down mariadb")
+	if got := next(w, with(old)); !strings.HasPrefix(got, "1430 Still there after ") {
+		t.Errorf("only a warning: %q", got)
+	}
+	wants(w, with(), "20 Solved: php-old shop.test")
+	wants(w, with(), "no mail")
 }
 
 func TestSeveralNamesInOneWarning(t *testing.T) {
@@ -208,25 +272,21 @@ func TestSeveralNamesInOneWarning(t *testing.T) {
 	w.quiet(1, with(programs("mail")))
 	w.wants("new: program-broken shop.test mail", with(programs("mail")))
 	// A second one is news.
-	w.anHour()
 	w.quiet(1, with(programs("mail", "queue")))
 	w.wants("new: program-broken shop.test mail+queue", with(programs("mail", "queue")))
 	// If one of them is well again, the mail names that one alone: the title of the warning was about both.
-	w.anHour()
 	w.quiet(3, with(programs("queue")))
 	const broken = "A program ends with an error right after each start, or cannot be started"
 	w.wants("gone: "+broken+"; still: program-broken shop.test queue", with(programs("queue")))
 	if _, text := tells(w.last, "web1", ""); !strings.Contains(text, "* "+broken+" (shop.test)\n  It is about: mail\n") {
 		t.Error(text)
 	}
-	w.anHour()
 	w.quiet(3, with())
 	w.wants("gone: program-broken shop.test queue", with())
 	// Both at once are one line.
 	w = newWalk(t)
 	w.quiet(1, with(programs("mail", "queue")))
 	w.look(with(programs("mail", "queue")))
-	w.anHour()
 	w.quiet(3, with())
 	w.wants("gone: "+broken, with())
 	if got := w.last.Gone[0].Names; !slices.Equal(got, []string{"mail", "queue"}) {
@@ -241,7 +301,7 @@ func TestWhatComesBackBesideSomethingElse(t *testing.T) {
 	w := newWalk(t)
 	w.quiet(1, full)
 	w.wants("new: redis-full shop.test main", full)
-	w.quiet(11, growing)
+	w.quiet(3, growing)
 	w.wants("gone: redis-full shop.test main; new: redis-almost shop.test main", growing)
 	w.quiet(100, growing)
 	w.quiet(1, full)
@@ -267,7 +327,7 @@ func TestWhatNobodyKnows(t *testing.T) {
 	// It is neither gone nor there, and what is known of something else goes on.
 	r := with()
 	r.Unknown = []status.Missing{missing("", "the services", "service-down", "service-off")}
-	w.quiet(11, r)
+	w.quiet(3, r)
 	w.wants("gone: program-paused shop.test queue; unknown: service-down mariadb", r)
 	w.quiet(20, r)
 	w.quiet(20, with(dbDown))
@@ -385,11 +445,11 @@ func TestSequences(t *testing.T) {
 		"a danger that stays":                   {dbDown, "24#", "new 5"},
 		"a moment, as in an update":             {dbDown, "#1.", ""},
 		"two moments, far apart":                {dbDown, "#....#1.", ""},
-		"two moments, close together":           {dbDown, "#.#2.", "new 10, gone 70"},
+		"two moments, close together":           {dbDown, "#.#1.", "new 10, gone 30"},
 		"a danger at every second look":         {dbDown, "#.#.#.#.#.#.#.#.#.#.#.#.1.", "new 10, gone 130"},
 		"a warning that stays":                  {warning, "24#", "new 30"},
 		"a warning for 25 minutes":              {warning, "#####1.", ""},
-		"over, and back after an hour":          {dbDown, "##1.1#", "new 5, gone 65, new 125"},
+		"over, and back after an hour":          {dbDown, "##1.1#", "new 5, gone 25, new 75"},
 		"not known for hours, and there before": {dbDown, "##5?1#1.", "new 5, gone 385"},
 		"not known for hours, and over after":   {dbDown, "##5?1.", "new 5, gone 325"},
 		"not known before the second look":      {dbDown, "#???#", "new 20"},
@@ -435,19 +495,23 @@ func TestAttemptsAfterErrors(t *testing.T) {
 	w.wants("new: service-down mariadb", with(dbDown))
 }
 
-// A problem that was gone for long enough waits for the hour after a mail. If nobody can tell any more when that is over, it
-// may be back, and no mail says that it is solved.
+// A problem was gone for long enough, but the mail server did not take the mail about that. If nobody can tell any more when
+// it does, the problem may be back, and no mail says that it is solved.
 func TestWhatNobodyKnowsAfterItWasGone(t *testing.T) {
+	missing := problem("site-missing", status.Danger, "shop.test")
 	w := newWalk(t)
 	w.quiet(1, with(dbDown))
 	w.wants("new: service-down mariadb", with(dbDown))
-	w.quiet(6, with())
-	unknown := with(problem("site-missing", status.Danger, "shop.test"))
+	w.quiet(3, with())
+	w.refuses = true
+	w.wants("refused", with())
+	w.refuses = false
+	unknown := with(missing)
 	unknown.Unknown = []status.Missing{{What: "the services", Keys: []string{"service-down"}}}
-	w.quiet(5, unknown)
+	w.quiet(1, unknown)
 	w.wants("new: site-missing shop.test; unknown: service-down mariadb", unknown)
 	w.quiet(11, unknown)
-	w.wants("gone: service-down mariadb; still: site-missing shop.test", with(problem("site-missing", status.Danger, "shop.test")))
+	w.wants("gone: service-down mariadb; still: site-missing shop.test", with(missing))
 }
 
 // Two long paths that begin alike are two things, and a mail has the beginning of each.
@@ -459,10 +523,8 @@ func TestLongNamesAreComparedWhole(t *testing.T) {
 	w := newWalk(t)
 	w.quiet(1, files(path("a")))
 	w.wants("new: Files were changed", files(path("a")))
-	w.anHour()
 	w.quiet(1, files(path("a"), path("b")))
 	w.wants("new: Files were changed", files(path("a"), path("b")))
-	w.anHour()
 	w.quiet(3, files(path("b")))
 	w.wants("gone: Somebody has changed files of the panel by hand; still: Files were changed", files(path("b")))
 	if _, text := tells(w.last, "web1", ""); strings.Contains(text, strings.Repeat("x", 260)) || strings.Count(text, "It is about: /etc/xxx") != 2 {
@@ -527,8 +589,8 @@ func TestAReportThatIsFarTooLarge(t *testing.T) {
 	if err != nil || len(data) > MostMemory || len(w.m.Things) != mostThings {
 		t.Errorf("%d bytes, %d things, %v", len(data), len(w.m.Things), err)
 	}
-	if _, text := tells(w.last, "web1", ""); len(text) > 10_000 {
-		t.Errorf("a mail with %d bytes", len(text))
+	if _, text := tells(w.last, "web1", ""); len(text) > 10_000 || !strings.Contains(text, fmt.Sprintf(" and %d more\n", len(names)-3)) {
+		t.Errorf("a mail with %d bytes, or it does not say how many names it leaves out: %s", len(text), text)
 	}
 	w.quiet(20, with(huge)) // nothing of it is told as over because it was left out
 }
