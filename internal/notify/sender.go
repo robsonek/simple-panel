@@ -64,7 +64,7 @@ func ThisMoment(proc string) func() (Moment, error) {
 // Newest returns the memory that was written last of what is in some files, or an empty one. Those that nobody can read
 // do not count: then what is there is told once more.
 func Newest(files ...[]byte) *Memory {
-	best := &Memory{Version: formatVersion}
+	best := new(Memory)
 	for _, data := range files {
 		m := new(Memory)
 		if err := json.Unmarshal(data, m); err == nil && m.Seq > best.Seq {
@@ -104,9 +104,8 @@ func readMemory(path string) ([]byte, error) {
 
 // save keeps the memory in the first place that takes it.
 func (s *Sender) save(m *Memory) error {
-	m.Version = formatVersion
 	m.Seq++
-	data, err := m.encode()
+	data, err := json.Marshal(m)
 	if err != nil {
 		return err
 	}
@@ -173,11 +172,8 @@ func (s *Sender) Run(ctx context.Context) error {
 	if !due && !check {
 		return s.save(m)
 	}
-	to, id := s.server(s.Settings, s.Name), ""
-	if due {
-		id = m.begins(n, newID(s.From.String()))
-	}
-	// Before the attempt, so that a mail that arrives twice has the same ID, and one that never ends is noted.
+	to := s.server(s.Settings, s.Name)
+	// Before the attempt, so that one that never ends is noted.
 	m.Trying = true
 	if err := s.save(m); err != nil {
 		return err
@@ -185,8 +181,8 @@ func (s *Sender) Run(ctx context.Context) error {
 	if check {
 		err = to.login(ctx)
 	} else {
-		subject, text := tells(n, s.Name, s.address(), !n.why.Free && m.calm() == mostMails-1)
-		err = s.mail(ctx, to, id, subject, text)
+		subject, text := tells(n, s.Name, s.address())
+		err = s.mail(ctx, to, subject, text)
 	}
 	switch {
 	case err != nil && ctx.Err() != nil:
@@ -203,8 +199,8 @@ func (s *Sender) Run(ctx context.Context) error {
 	return s.save(m)
 }
 
-func (s *Sender) mail(ctx context.Context, to server, id, subject, text string) error {
-	data, err := message{ID: id, Name: s.Name, From: s.From.String(), To: s.To.String(), Subject: subject, Text: text, At: s.now()}.encode()
+func (s *Sender) mail(ctx context.Context, to server, subject, text string) error {
+	data, err := message{ID: newID(s.From.String()), Name: s.Name, From: s.From.String(), To: s.To.String(), Subject: subject, Text: text, At: s.now()}.encode()
 	if err != nil {
 		return err
 	}
@@ -214,5 +210,5 @@ func (s *Sender) mail(ctx context.Context, to server, id, subject, text string) 
 // Test sends a test mail. It remembers nothing.
 func (s *Sender) Test(ctx context.Context) error {
 	subject, text := testText(s.Name)
-	return s.mail(ctx, s.server(s.Settings, s.Name), newID(s.From.String()), subject, text)
+	return s.mail(ctx, s.server(s.Settings, s.Name), subject, text)
 }

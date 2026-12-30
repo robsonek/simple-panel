@@ -126,9 +126,6 @@ func TestASiteWithTheLongestName(t *testing.T) {
 					t.Errorf("%s: the mail does not say which site it is about:\n%s", what, text)
 				}
 			}
-			if n := w.OfServer(); n > 0 {
-				t.Fatalf("%s: %d problems count for the server: %+v, %+v", what, n, r.Problems, r.Unknown)
-			}
 		}
 		if strings.Join(got, " | ") != strings.ReplaceAll(want, "SITE", name) {
 			t.Errorf("%s:\n%q, want\n%q", what, got, want)

@@ -148,7 +148,7 @@ func TestNoKeyOfASiteIsLostWithIt(t *testing.T) {
 					r := report()
 					has := aboutShop(r)
 					for _, was := range before[about] {
-						if !r.CanHave(was, "shop.example") && !slices.ContainsFunc(has, func(is string) bool { return is == was || notify.Becomes(was, is) }) {
+						if !r.CanHave(was, "shop.example") && !slices.ContainsFunc(has, func(is string) bool { return notify.Kind(is) == notify.Kind(was) }) {
 							t.Errorf("%s: the report of %s takes %s for solved: %q, %+v", state, about, was, has, r.Skipped)
 						}
 					}

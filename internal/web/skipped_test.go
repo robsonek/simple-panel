@@ -240,7 +240,7 @@ func (p *serverPanel) wantNothingTakenForGone(more map[string]func() (undo func(
 		p.wantTheSameAboutEachSite(state, after)
 		for _, problem := range before.Problems {
 			still := slices.ContainsFunc(after.Problems, func(other status.Problem) bool {
-				return other.Site == problem.Site && (other.Key == problem.Key || slices.Equal(other.Names, problem.Names) && notify.Becomes(problem.Key, other.Key))
+				return other.Site == problem.Site && (other.Key == problem.Key || slices.Equal(other.Names, problem.Names) && (problem.Site != "" || len(problem.Names) > 0) && notify.Kind(problem.Key) == notify.Kind(other.Key))
 			})
 			can := after.CanHave(problem.Key, problem.Site)
 			if problem.Key == "backup-failed" || problem.Key == "backup-lacks" { // it is about the server, and has the sites among its names

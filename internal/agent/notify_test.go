@@ -81,9 +81,9 @@ func TestHowTheMailsGo(t *testing.T) {
 		t.Errorf("%+v, want %+v", got, want)
 	}
 	// While the disk was full, it was written elsewhere.
-	m.Seq, m.Failing.For, m.Sent = 8, time.Hour, make([]notify.Sent, 20)
+	m.Seq, m.Failing.For = 8, time.Hour
 	s.remembers(notify.SpareMemoryPath, m)
-	want.Long, want.Limited = true, true
+	want.Long = true
 	if got := s.mails(); got != want {
 		t.Errorf("%+v, want %+v", got, want)
 	}
