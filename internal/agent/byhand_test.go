@@ -145,6 +145,29 @@ func TestAFileWithoutARecordIsNotReplacedWithoutAWord(t *testing.T) {
 	}
 }
 
+// A file that is gone is named as missing and not as changed, and one that leaves mail() to the server is right as it is.
+func TestThePageNamesNothingThatNobodyHasChanged(t *testing.T) {
+	shop := phpSite(t, "shop.test")
+	user := shop.User.String()
+	s := newServer(t)
+	for _, program := range []string{"fpm", "cli"} {
+		s.write("/etc/php/8.3/"+program+"/php.ini", "sendmail_path = /usr/bin/msmtp -t\n")
+	}
+	s.apply(shop)
+	if strings.Contains(s.read(poolPath(user)), mailProgram(user)) {
+		t.Fatal("the site does not use the mail of the server")
+	}
+	s.mustDo(os.RemoveAll(s.at(writtenDir)))
+	if changed := s.status(shop).ByHand; len(changed) > 0 {
+		t.Errorf("without the records it names %q", changed)
+	}
+	s.apply(shop)
+	s.mustDo(os.Remove(s.at(poolPath(user))))
+	if state := s.status(shop); len(state.ByHand) > 0 || len(state.Drift) == 0 {
+		t.Errorf("of a file that is gone it says: by hand %q, drift %q", state.ByHand, state.Drift)
+	}
+}
+
 func TestApplyingASiteLeavesTheFilesOfTheServer(t *testing.T) {
 	shop := phpSite(t, "shop.test")
 	s := installed(t, shop)

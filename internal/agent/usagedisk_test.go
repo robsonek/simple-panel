@@ -292,7 +292,7 @@ func TestWhatIsOnADiskOfItsOwn(t *testing.T) {
 		}
 		return 0, 1 << 40, nil
 	}
-	d.write(databasesPath, `{"Databases": {"away": {"Site": "b.test", "User": "x", "Complete": true}, "gone": {"Site": "b.test", "User": "x", "Complete": true}, "here": {"Site": "a.test", "User": "x", "Complete": true}}}`)
+	d.write(databasesPath, `{"Databases": {"away": {"ID": "id-away", "Site": "b.test", "User": "x", "Complete": true}, "gone": {"ID": "id-gone", "Site": "b.test", "User": "x", "Complete": true}, "here": {"ID": "id-here", "Site": "a.test", "User": "x", "Complete": true}}}`)
 	for _, name := range []string{"away", "here", "other"} {
 		d.write(mariadbDir+"/"+name+"/a.ibd", strings.Repeat("x", 90_000))
 	}
@@ -352,7 +352,7 @@ func TestWhatWasFoundUntilTheLimitCounts(t *testing.T) {
 	d := newDiskServer(t)
 	old, oldDatabases := maxNames, maxDatabases
 	defer func() { maxNames, maxDatabases = old, oldDatabases }()
-	d.write(databasesPath, `{"Databases": {"large": {"Site": "a.test", "User": "x", "Complete": true}, "small": {"Site": "a.test", "User": "x", "Complete": true}}}`)
+	d.write(databasesPath, `{"Databases": {"large": {"ID": "id-large", "Site": "a.test", "User": "x", "Complete": true}, "small": {"ID": "id-small", "Site": "a.test", "User": "x", "Complete": true}}}`)
 	for i := range 12 {
 		d.write(fmt.Sprintf("%s/large/%d.ibd", mariadbDir, i), "x")
 		d.write(fmt.Sprintf("%s/other/%d.ibd", mariadbDir, i), "x")
@@ -436,7 +436,7 @@ func TestAHurryHasALimit(t *testing.T) {
 
 func TestWhatElseIsOnTheDisk(t *testing.T) {
 	d := newDiskServer(t)
-	d.write(databasesPath, `{"Databases": {"shop": {"Site": "a.test", "User": "shop", "Complete": true}}}`)
+	d.write(databasesPath, `{"Databases": {"shop": {"ID": "id-shop", "Site": "a.test", "User": "shop", "Complete": true}}}`)
 	d.write(mariadbDir+"/shop/large.ibd", strings.Repeat("x", 90_000))
 	d.countOthers(t.Context())
 	others := d.says().Others

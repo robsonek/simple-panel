@@ -112,7 +112,7 @@ func TestASiteIsCounted(t *testing.T) {
 	u.private("/var/tmp", "sp-fpm-sp_b_test_012345.service")
 	u.private("/tmp", "sp-cron-"+user+"-7.service")
 	u.write(siteLogDir+"/a.test/php.log", strings.Repeat("x", 9000))
-	u.write(databasesPath, `{"Databases": {"shop": {"Site": "a.test", "User": "shop", "Complete": true}, "gone": {"Site": "a.test", "User": "gone", "Complete": true}, "other": {"Site": "b.test", "User": "other", "Complete": true}}}`)
+	u.write(databasesPath, `{"Databases": {"shop": {"ID": "id-shop", "Site": "a.test", "User": "shop", "Complete": true}, "gone": {"ID": "id-gone", "Site": "a.test", "User": "gone", "Complete": true}, "other": {"ID": "id-other", "Site": "b.test", "User": "other", "Complete": true}}}`)
 	u.write(mariadbDir+"/shop/a.ibd", strings.Repeat("x", 20000))
 	u.write(mariadbDir+"/other/a.ibd", strings.Repeat("x", 20000))
 
@@ -235,7 +235,7 @@ func TestRootReadsNoMoreThanItsLimit(t *testing.T) {
 	user := phpSite(t, "a.test").User.String()
 	u.private("/var/tmp", "sp-fpm-"+user+".service")
 	u.write(siteLogDir+"/a.test/access.log", "x")
-	u.write(databasesPath, `{"Databases": {"shop": {"Site": "a.test", "User": "shop", "Complete": true}}}`)
+	u.write(databasesPath, `{"Databases": {"shop": {"ID": "id-shop", "Site": "a.test", "User": "shop", "Complete": true}}}`)
 	for _, path := range []string{"/mysql/db.frm", "/shop/a.ibd", "/shop/b.ibd"} {
 		u.write(mariadbDir+path, "x")
 	}
