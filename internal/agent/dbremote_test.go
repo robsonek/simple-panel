@@ -47,7 +47,7 @@ type outsideMaria struct {
 	dead               bool   // it does not start at all
 	starts, sinceReset int
 	firewall           string // "active", "inactive", or "" if it gives no answer
-	policy             string // what the firewall does with whom no rule is about
+	fw                 *firewalltest.Ufw
 }
 
 type outsideAccount struct {
@@ -78,19 +78,15 @@ func outsideOf(t *testing.T, s *server, rest func(string) (string, error)) *outs
 	old := testDelay
 	testDelay = 0
 	t.Cleanup(func() { testDelay = old })
-	m := &outsideMaria{s: s, rest: rest, accounts: map[string]*outsideAccount{}, objects: map[string][]string{}, firewall: "active", policy: "deny"}
+	m := &outsideMaria{s: s, rest: rest, accounts: map[string]*outsideAccount{}, objects: map[string][]string{}, firewall: "active"}
 	s.mariadb = m.run
-	s.LetIntoDatabases()
-	s.write(firewall.Program, "")
-	firewalltest.New().Write(t, s.root)
-	s.iptables = func(bool, string) string {
-		return "-P INPUT " + map[string]string{"deny": "DROP", "reject": "DROP", "allow": "ACCEPT"}[m.policy] + "\n"
-	}
+	m.fw = withFirewall(t, s).fw
+	ufw := s.ufw
 	s.ufw = func(args []string) (sysrun.Result, error) {
 		if m.firewall == "" {
 			return sysrun.Result{}, errors.New("no answer")
 		}
-		return sysrun.Result{Stdout: "Status: " + m.firewall + "\n"}, nil
+		return ufw(args)
 	}
 	s.write(mariadbProgram, "")
 	s.write("/etc/mysql/mariadb.conf.d/50-server.cnf", "[mariadbd]\nbind-address = 127.0.0.1\n")
@@ -143,6 +139,16 @@ func (m *outsideMaria) listen(bind string) {
 	}
 	delete(m.s.states, mariadbService)
 	m.ports(map[string]string{"127.0.0.1": sshd.Loopback, "*": "00000000"}[bind] + " mariadbd 700")
+}
+
+// turn has the firewall be on or off, or give no answer.
+func (m *outsideMaria) turn(firewall string) {
+	if m.firewall = firewall; firewall == "active" {
+		m.fw.Do("--force enable")
+	} else if firewall == "inactive" {
+		m.fw.Do("disable")
+	}
+	m.fw.Write(m.s.t, m.s.root)
 }
 
 // ports makes these listen at port 3306: "ADDRESS PROGRAM PID".
@@ -326,16 +332,22 @@ func (s *server) mustOpen(name string, from ...string) (password string) {
 }
 
 // look is what KeepRemote does every minute.
-func (s *server) look() error { return s.settleRemote(s.t.Context()) }
+func (s *server) look() error { return s.settleRemote(s.t.Context(), quiet) }
 
 func (s *server) trouble(name string) string {
 	s.t.Helper()
+	trouble, _ := s.whyClosed(name)
+	return trouble
+}
+
+func (s *server) whyClosed(name string) (trouble, reason string) {
+	s.t.Helper()
 	for _, db := range s.databasesOf(s.t, "a.test") {
 		if db.Name.String() == name && db.Remote != nil {
-			return db.Remote.Trouble
+			return db.Remote.Trouble, db.Remote.Reason
 		}
 	}
-	return "no access"
+	return "no access", ""
 }
 
 // From the first password to the deletion of the database.
@@ -428,14 +440,7 @@ func TestRequestsForOtherAddressesThatAreRefused(t *testing.T) {
 	of.Passwords--
 	_, err := s.resetRemotePassword(t.Context(), of, quiet)
 	wantCode(t, "the same password twice", err, rpc.CodeConflict, "was asked for since")
-	s.remoteAllowed = false
-	_, err = s.changeRemote(t.Context(), good, quiet)
-	wantCode(t, "not yet", err, rpc.CodeConflict, "cannot open a database to other addresses yet")
-	if _, err := s.remotePassword("shop"); err == nil {
-		t.Error("a password, although nobody can be let in")
-	}
 	m.rest = func(string) (string, error) { return "", nil } // an answer that is missing is no "none"
-	s.remoteAllowed = true
 	s.mariadb = func(statements string) (string, error) {
 		if strings.Contains(statements, "COUNT(*)") {
 			return "", nil
@@ -452,38 +457,102 @@ func TestDatabasesOnlyOpenWithTheFirewall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.firewall = "inactive"
+	m.turn("inactive")
 	wantCode(t, "off", s.openTo("shop", false, "203.0.113.9"), rpc.CodeConflict, "the firewall is off")
-	m.firewall = ""
+	m.turn("")
 	wantCode(t, "not known", s.openTo("shop", false, "203.0.113.9"), rpc.CodeFailed, "it cannot be told whether the firewall is on")
-	m.firewall = "active"
+	m.turn("active")
 	if err := s.openTo("shop", false, "203.0.113.9"); err != nil {
 		t.Fatal(err)
 	}
 	for _, step := range []struct{ firewall, can, trouble string }{
-		{"inactive", "", api.RemoteNoFirewall}, {"", "", api.RemoteUnknown}, {"active", "shop: changes", ""}, {"", "", api.RemoteUnknown}, {"active", "shop: changes", ""},
+		{"inactive", "", api.RemoteNoFirewall}, {"", "", api.RemoteLocked}, {"active", "shop: changes", ""}, {"", "", api.RemoteLocked}, {"active", "shop: changes", ""},
 	} {
-		m.firewall = step.firewall
+		m.turn(step.firewall)
 		if err := s.look(); (err != nil) != (step.firewall == "") || m.comesIn("shop", password, true) != step.can || s.trouble("shop") != step.trouble {
 			t.Errorf("the firewall is %q: %v, he %q, trouble %q", step.firewall, err, m.comesIn("shop", password, true), s.trouble("shop"))
 		}
 	}
-	for _, policy := range []string{"allow", "", "deny"} { // one that lets everybody in is as good as none
-		m.policy = policy
-		if err := s.look(); (err != nil) != (policy == "") || (m.comesIn("shop", password, true) != "") != (policy == "deny") { // "" is not known
+	for _, policy := range []string{"ACCEPT", "", "DROP"} { // one that lets everybody in is as good as none
+		m.fw.Policy = policy
+		m.fw.Write(t, s.root)
+		if err := s.look(); (err == nil) != (policy == "DROP") || (m.comesIn("shop", password, true) != "") != (policy == "DROP") {
 			t.Errorf("the firewall does %q by itself: %v, he %q", policy, err, m.comesIn("shop", password, true))
 		}
 	}
-	m.firewall = ""
+	m.turn("")
 	if fresh, err := s.remotePassword("shop"); err != nil || m.comesIn("shop", fresh, true) != "" || m.comesIn("shop", password, true) != "" {
 		t.Errorf("a new password while the firewall is not known: %v", err)
 	}
-	m.firewall = "inactive"
+	m.turn("inactive")
 	if fresh, err := s.remotePassword("shop"); err != nil || m.comesIn("shop", fresh, true) != "" {
 		t.Errorf("a new password opens it: %v", err)
 	}
 	if err := s.openTo("shop", false); err != nil {
 		t.Errorf("to turn it off always works: %v", err)
+	}
+}
+
+// The rules are all there, but the panel itself has locked the account, because it is not certain of something. The row must not say that
+// the access is on.
+func TestTheRowSaysThatThePanelHasLockedIt(t *testing.T) {
+	restore := func(s *server, phase string) {
+		s.mustDo(os.MkdirAll(s.at(restoreDir), 0o700))
+		s.mustDo(s.beginJournal(t.Context(), &restoreJournal{Site: domain(t, "a.test"), Phase: phase}, nil, nil, nil))
+	}
+	for name, tt := range map[string]struct {
+		breaks, repairs func(s *server, m *outsideMaria)
+		reason          string
+		fine            bool // for the look
+	}{
+		"sshd_config": {func(s *server, _ *outsideMaria) { s.fail["sshd -T"] = "line 3: Bad configuration option" }, func(s *server, _ *outsideMaria) { delete(s.fail, "sshd -T") },
+			"cannot read the configuration of the SSH server", false},
+		"the list of the firewall": {func(s *server, _ *outsideMaria) { s.write(firewall.Path, "{") }, func(s *server, _ *outsideMaria) { s.write(firewall.Path, "{}") }, firewall.Path, false},
+		"off at the next start": {func(s *server, m *outsideMaria) { m.fw.Enabled = false; m.fw.Write(t, s.root) }, func(s *server, m *outsideMaria) { m.fw.Enabled = true; m.fw.Write(t, s.root) },
+			"the firewall is not as the panel wants it", false},
+		"a restore": {func(s *server, _ *outsideMaria) { restore(s, phaseReplacing) }, func(s *server, _ *outsideMaria) { s.mustDo(s.finishRestores(t.Context())) }, "a restore of a.test has not ended", true},
+	} {
+		s, m := remoteServer(t)
+		password := s.mustOpen("shop", "203.0.113.9")
+		if trouble, reason := s.whyClosed("shop"); trouble != "" || reason != "" {
+			t.Errorf("%s: before %q, %q", name, trouble, reason)
+		}
+		tt.breaks(s, m)
+		if err := s.look(); (err == nil) != tt.fine || m.comesIn("shop", password, true) != "" {
+			t.Errorf("%s: %v, he %q", name, err, m.comesIn("shop", password, true))
+		}
+		if trouble, reason := s.whyClosed("shop"); trouble != api.RemoteLocked || !strings.Contains(reason, tt.reason) {
+			t.Errorf("%s: %q, %q", name, trouble, reason)
+		}
+		tt.repairs(s, m)
+		if err := s.look(); err != nil || m.comesIn("shop", password, true) == "" {
+			t.Errorf("%s: repaired %v", name, err)
+		}
+		if trouble, reason := s.whyClosed("shop"); trouble != "" || reason != "" {
+			t.Errorf("%s: repaired %q, %q", name, trouble, reason)
+		}
+		// Somebody has locked it since the last look, or MariaDB does not say.
+		m.accounts["shop-remote"].locked = true
+		if trouble, reason := s.whyClosed("shop"); trouble != api.RemoteLocked || reason != "" {
+			t.Errorf("%s: locked by somebody %q, %q", name, trouble, reason)
+		}
+		m.bound = ""
+		if trouble := s.trouble("shop"); trouble != api.RemoteUnknown {
+			t.Errorf("%s: MariaDB says nothing: %q", name, trouble)
+		}
+	}
+}
+
+// Without rules for IPv6 only those with an address of IPv4 get in, and that does not change by itself.
+func TestDatabasesWithoutRulesForIPv6(t *testing.T) {
+	s, m := remoteServer(t)
+	s.createDB(t, "a.test", "blog", "blog")
+	s.mustOpen("shop", "203.0.113.9")
+	s.mustOpen("blog", "203.0.113.9", "2001:db8::/64")
+	m.fw.NoIPv6 = true
+	m.fw.Write(t, s.root)
+	if err := s.look(); err != nil || s.trouble("shop") != "" || s.trouble("blog") != api.RemoteNoIPv6 {
+		t.Errorf("%v, shop %q, blog %q", err, s.trouble("shop"), s.trouble("blog"))
 	}
 }
 
@@ -599,7 +668,7 @@ func TestNobodyWaitsForARestartOfMariaDB(t *testing.T) {
 func TestAnAccountOfWhichNothingIsKnown(t *testing.T) {
 	s, m := remoteServer(t)
 	password := s.mustOpen("shop", "203.0.113.9")
-	m.firewall = "inactive"
+	m.turn("inactive")
 	s.mariadb = func(input string) (string, error) {
 		if strings.Contains(input, "SHOW GRANTS") {
 			return "", errors.New("ERROR 1205 (HY000): Lock wait timeout exceeded")
@@ -664,7 +733,7 @@ func TestWhatMariaDBDoesNotDo(t *testing.T) {
 		t.Errorf("after a deletion that has failed: %v, he %q", err, m.comesIn("shop", password, true))
 	}
 	m.ignores = " ACCOUNT UNLOCK"
-	if err := s.openTo("shop", false, "203.0.113.9"); err == nil || !strings.Contains(err.Error(), "MariaDB did not finish") {
+	if err := s.openTo("shop", false, "203.0.113.9"); err == nil || !strings.Contains(err.Error(), "the account shop-remote is not as MariaDB was told") {
 		t.Errorf("nobody has looked: %v", err)
 	}
 }
@@ -809,6 +878,161 @@ func TestAccountsOfOthers(t *testing.T) {
 	wantCode(t, "no answer", err, rpc.CodeFailed, "MariaDB does not say who else")
 }
 
+// The panel says before a change whether MariaDB is restarted for it.
+func TestWhetherMariaDBIsRestarted(t *testing.T) {
+	s, m := remoteServer(t)
+	want := func(when string, restart bool) {
+		t.Helper()
+		if all, err := s.outsideDatabases(t.Context(), struct{}{}, quiet); err != nil || all.Restart != restart {
+			t.Errorf("%s: %+v, %v", when, all, err)
+		}
+	}
+	want("nothing is open", true)
+	if _, err := s.remotePassword("shop"); err != nil {
+		t.Fatal(err)
+	}
+	want("a password was made", true)
+	s.mustOpen("shop", "203.0.113.9")
+	want("one is open", false)
+	if err := s.openTo("shop", false); err != nil {
+		t.Fatal(err)
+	}
+	want("off, until its next start", false)
+	m.start()
+	want("after that", true)
+}
+
+// The port is open for exactly those who may reach any database, and rules of others stay. Whoever has to go is out before ufw begins, and
+// nobody comes in before it has ended.
+func TestThePortOfMariaDB(t *testing.T) {
+	s, m := remoteServer(t)
+	s.createDB(t, "a.test", "blog", "blog")
+	m.fw.Do("allow 25/tcp")
+	m.fw.Write(t, s.root)
+	password, err := s.remotePassword("shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var steps []string
+	m.fw.Disturb = func(args []string) error {
+		steps = append(steps, fmt.Sprintf("%s, he can: %q, MariaDB at %s", strings.Join(args, " "), m.comesIn("shop", password, true), m.bound))
+		return nil
+	}
+	want := func(when string, reach, not []string, order ...string) {
+		t.Helper()
+		if !slices.Equal(steps, order) {
+			t.Errorf("%s:\n%s", when, strings.Join(steps, "\n"))
+		}
+		steps = nil
+		for i, from := range slices.Concat(reach, not) {
+			if m.fw.LetsIn(from, 3306, "tcp") != (i < len(reach)) {
+				t.Errorf("%s: %s gets in: %t", when, from, i >= len(reach))
+			}
+		}
+		if !m.fw.LetsIn("203.0.113.77", 25, "tcp") || !m.fw.LetsIn("203.0.113.77", 443, "tcp") {
+			t.Errorf("%s: %q", when, m.fw.Has())
+		}
+	}
+	if err := s.openTo("shop", false, "203.0.113.9"); err != nil {
+		t.Fatal(err)
+	}
+	want("open", []string{"203.0.113.9"}, []string{"203.0.113.10", "2001:db8::1"}, "allow from 203.0.113.9 to any port 3306 proto tcp comment simple-panel: databases, he can: \"\", MariaDB at *")
+	s.mustOpen("blog", "203.0.113.9", "2001:db8::/64")
+	steps = nil
+	want("two", []string{"203.0.113.9", "2001:db8::1"}, []string{"203.0.113.10"})
+	if err := s.openTo("shop", false); err != nil {
+		t.Fatal(err)
+	}
+	want("one of two is off", []string{"203.0.113.9", "2001:db8::1"}, []string{"203.0.113.10"})
+	if err := s.openTo("shop", false, "198.51.100.7"); err != nil {
+		t.Fatal(err)
+	}
+	steps = nil
+	if err := s.openTo("blog", false); err != nil {
+		t.Fatal(err)
+	}
+	if steps = steps[:min(1, len(steps))]; len(steps) != 1 || !strings.HasPrefix(steps[0], "delete allow from") {
+		t.Errorf("the other one is off: %q", steps)
+	}
+	steps = nil
+	want("only the first one", []string{"198.51.100.7"}, []string{"203.0.113.9", "2001:db8::1"})
+
+	// ufw does nothing. The account is locked nevertheless, and the look closes the port later.
+	could := ""
+	m.fw.Disturb = func([]string) error {
+		could = m.comesIn("shop", password, true)
+		return errors.New("busy")
+	}
+	wantCode(t, "ufw is busy", s.openTo("shop", false), rpc.CodeFailed, "not all of this is done yet, and the panel tries again within a minute: ufw delete allow from 198.51.100.7 to any port 3306 proto tcp")
+	if could != "" {
+		t.Error("he was in while ufw was asked")
+	}
+	if strings.Contains(s.read(MariaDBConf), "= *") {
+		t.Error("MariaDB is still to listen for others")
+	}
+	if m.comesIn("shop", password, true) != "" || !m.fw.LetsIn("198.51.100.7", 3306, "tcp") {
+		t.Error("he still comes in, or ufw has done something")
+	}
+	if err := s.look(); err == nil {
+		t.Error("ufw is still busy")
+	}
+	m.fw.Disturb = nil
+	if err := s.look(); err != nil {
+		t.Error(err)
+	}
+	want("closed later", nil, []string{"198.51.100.7"})
+
+	// An address less: nobody is in while the port still lets in the one that goes.
+	if err := s.openTo("shop", false, "198.51.100.7", "203.0.113.9"); err != nil {
+		t.Fatal(err)
+	}
+	m.fw.Disturb = func([]string) error { could += m.comesIn("shop", password, true); return nil }
+	if err := s.openTo("shop", false, "198.51.100.7"); err != nil || could != "" || m.comesIn("shop", password, true) == "" {
+		t.Errorf("%v, he could %q meanwhile, and afterwards %q", err, could, m.comesIn("shop", password, true))
+	}
+	// The same if the agent ends right after the record, and the look goes on: the closed one is out first.
+	if err := s.noteRemote(t.Context(), func(dbs databases) { dbs.Databases["shop"] = dbs.Databases["shop"].openTo(nil, false) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.look(); err != nil || could != "" || m.fw.LetsIn("198.51.100.7", 3306, "tcp") {
+		t.Errorf("closed by the look: %v, he could %q meanwhile", err, could)
+	}
+	if err := s.openTo("shop", false, "198.51.100.7"); err != nil {
+		t.Fatal(err)
+	}
+	m.fw.Disturb = nil
+	want("one less", []string{"198.51.100.7"}, []string{"203.0.113.9"})
+	m.fw.Do("deny from 198.51.100.0/24")
+	m.fw.Write(t, s.root)
+	if trouble := s.trouble("shop"); trouble != api.RemoteUnknown {
+		t.Errorf("a rule can keep him out: %q", trouble)
+	}
+	m.fw.Do("delete deny from 198.51.100.0/24")
+	m.fw.Do("delete allow from 198.51.100.7 to any port 3306 proto tcp")
+	m.fw.Write(t, s.root)
+	if trouble := s.trouble("shop"); trouble != api.RemoteNoRule {
+		t.Errorf("without the rule: %q", trouble)
+	}
+	if err := s.look(); err != nil || s.trouble("shop") != "" { // it looks at ufw itself
+		t.Errorf("a minute later: %v, %q", err, s.trouble("shop"))
+	}
+
+	// With the database, its addresses go.
+	if err := s.openTo("shop", false, "198.51.100.7"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.look(); err != nil {
+		t.Error(err)
+	}
+	want("deleted", nil, []string{"198.51.100.7"})
+	if err := checkFirewallRules([]api.FirewallRule{rule(t, "3306", "tcp", "", "")}); err == nil {
+		t.Error("the list of the panel can open MariaDB to everybody")
+	}
+}
+
 // Whatever is asked for in whatever order, and wherever the agent ends: MariaDB runs, but for one place, the sites reach it, and only the
 // account of a database that is on comes in, with the rights that were asked for, and only while the firewall is on.
 func TestRandomRemoteAccess(t *testing.T) {
@@ -818,6 +1042,8 @@ func TestRandomRemoteAccess(t *testing.T) {
 		s, m := remoteServer(t)
 		s.createDB(t, "a.test", "blog", "blog")
 		s.backUp(t)
+		m.fw.Do("allow 25/tcp") // of somebody else
+		m.fw.Write(t, s.root)
 		names := []string{"shop", "blog"}
 		there := map[string]bool{"shop": true, "blog": true}
 		passwords := map[string]string{}
@@ -862,7 +1088,7 @@ func TestRandomRemoteAccess(t *testing.T) {
 				case "restore":
 					return s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), Databases: true}, quiet)
 				case "firewall":
-					m.firewall = map[string]string{"active": "inactive", "inactive": "active"}[m.firewall]
+					m.turn(map[string]string{"active": "inactive", "inactive": "active"}[m.firewall])
 				case "port":
 					m.taken = !m.taken && m.bound != "*"
 				case "restart":
@@ -879,6 +1105,14 @@ func TestRandomRemoteAccess(t *testing.T) {
 			} else if random.IntN(3) == 0 && what != "firewall" && what != "port" && what != "restart" && what != "hand" {
 				left.Store(int64(1 + random.IntN(50)))
 			}
+			if busy := random.IntN(12); busy < 3 { // ufw fails once
+				m.fw.Disturb = func([]string) error {
+					if busy--; busy == -1 {
+						return errors.New("busy")
+					}
+					return nil
+				}
+			}
 			var err error
 			ended, finished := true, make(chan struct{})
 			go func() {
@@ -888,7 +1122,7 @@ func TestRandomRemoteAccess(t *testing.T) {
 			}()
 			<-finished
 			left.Store(0)
-			m.cut = 0
+			m.cut, m.fw.Disturb = 0, nil
 			at := fmt.Sprintf("seed %d, step %d, %s %s, ended %t: %v", seed, step, what, name, ended, err)
 			dbs, loadErr := s.loadDatabases()
 			if loadErr != nil {
@@ -951,6 +1185,12 @@ func TestRandomRemoteAccess(t *testing.T) {
 			}
 			if told := strings.Contains(s.read(MariaDBConf), "= *"); told != dbs.open() || what == "on" && err == nil && !ended && m.bound != "*" || m.slipped {
 				t.Fatalf("%s: the file listens: %t, open %t, it does at %q, somebody had more rights: %t", at, told, dbs.open(), m.bound, m.slipped)
+			}
+			for _, from := range []string{"203.0.113.9", "198.51.100.7", "2001:db8::7", "192.0.2.1"} {
+				may := slices.ContainsFunc(dbs.networks(), func(network netip.Prefix) bool { return network.Contains(netip.MustParseAddr(from)) })
+				if m.fw.On && (m.fw.LetsIn(from, 3306, "tcp") != may || !m.fw.LetsIn(from, 25, "tcp") || !m.fw.LetsIn(from, 22, "tcp")) {
+					t.Fatalf("%s: %s is to reach MariaDB: %t, and the firewall has %q", at, from, may, m.fw.Has())
+				}
 			}
 			if err != nil {
 				what += ", failed"

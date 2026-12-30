@@ -16,7 +16,7 @@ Są w części **Porty serwera** i panel nie może ich zamknąć, ale możesz wy
 
 ## Otwieranie portu
 
-Potrzebujesz tego tylko dla własnego programu, z którym inni mają łączyć się bezpośrednio. Program za [odwrotnym proxy](sites.md#a-reverse-proxy) nie potrzebuje portu, podobnie jak baza danych, z którą [łączysz się przez SSH](databases.md#using-a-database-program-on-your-computer).
+Potrzebujesz tego tylko dla własnego programu, z którym inni mają łączyć się bezpośrednio. Program za [odwrotnym proxy](sites.md#a-reverse-proxy) nie potrzebuje portu, podobnie jak baza danych, z którą [łączysz się przez SSH](databases.md#using-a-database-program-on-your-computer). Dla [bezpośredniego dostępu](databases.md#direct-access) do bazy danych panel sam otwiera port 3306, tylko dla adresów tego dostępu, więc tutaj nie da się go dodać.
 
 1. Wybierz **Otwórz port** na stronie **Zapora** i wpisz port oraz protokół. Większość programów używa TCP.
 2. W części **Kto może się połączyć** wybierz **Tylko te adresy** i wpisz jeden lub więcej, na przykład `192.0.2.7` albo `198.51.100.0/24`, lub wybierz **Wszyscy w internecie**. Twój adres jest tam jako propozycja.

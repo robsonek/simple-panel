@@ -21,6 +21,7 @@
   "do_apply_the_settings_again": "Applica di nuovo le impostazioni",
   "do_bring_the_site_back": "Recupera il sito",
   "do_change_redis": "Modifica Redis",
+  "do_change_direct_access": "Modifica l’accesso diretto",
   "do_change_the_access_settings": "Modifica le impostazioni di accesso",
   "do_change_the_certificate": "Cambia il certificato",
   "do_change_the_cron_job": "Modifica il cron job",
@@ -52,10 +53,12 @@
   "do_restart_the_service": "Riavvia il servizio",
   "do_restore_the_site": "Ripristina il sito",
   "do_run_the_cron_job_now": "Esegui ora il cron job",
+  "do_set_a_new_password_for_direct_access": "Imposta una nuova password per l’accesso diretto",
   "do_set_a_new_password_for_the_database": "Imposta una nuova password per il database",
   "do_set_the_password_in_front_of_the_panel": "Imposta la password davanti al pannello",
   "do_set_the_password_of_the_site": "Imposta la password del sito",
   "do_take_over_redis": "Prendi in carico Redis",
+  "do_turn_on_direct_access": "Attiva l’accesso diretto",
   "do_turn_off_automatic_updates": "Disattiva gli aggiornamenti automatici",
   "do_upload_a_certificate": "Carica un certificato"
 }

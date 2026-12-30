@@ -189,6 +189,7 @@ func functions(static *staticFiles, in texts.Now) template.FuncMap {
 		"inOneLine":      inOneLine,
 		"capital":        capital,
 		"databaseChoice": databaseChoice,
+		"networkNames":   blockedNames,
 		"maxDBName":      func() int { return ident.MaxDBName },
 		"codeField":      func() string { return codeField },
 		"codeHint":       func() texts.Text { return texts.Of("common.code_hint") }, // beside every field for a code but that of the login

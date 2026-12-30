@@ -74,6 +74,7 @@
   "keeps_out": "Tiene fuori qualcuno",
   "changed": "Nel frattempo le regole sono state modificate, quindi non è stato fatto nulla. Quello che hai scritto è ancora nel modulo.",
   "port_missing": "Inserisci una porta da 1 a 65535.",
+  "port_of_databases": "La porta 3306 si apre da sola per un database: scegli **Attiva** in **Accesso diretto** nella scheda **Database** del sito.",
   "proto_missing": "Scegli TCP o UDP.",
   "source_all": "Questo comprende tutti gli indirizzi IPv4 o IPv6. Per far entrare tutti, scegli **Tutti su internet**.",
   "source_without_ipv6": "Il firewall di questo server non ha regole per IPv6, quindi per questo indirizzo non si può aprire nulla.",

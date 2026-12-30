@@ -665,7 +665,6 @@ func (a *Agent) listDatabases(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 		name, size, _ := strings.Cut(strings.TrimSpace(line), "\t")
 		sizes[name], _ = strconv.ParseInt(size, 10, 64)
 	}
-	trouble := a.remoteTrouble(ctx, dbs)
 	for i := range list.Databases {
 		db := &list.Databases[i]
 		size, there := sizes[db.Name.String()]
@@ -673,7 +672,7 @@ func (a *Agent) listDatabases(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 			db.Size = -1
 		}
 		db.Missing = err == nil && !there && !db.Unfinished
-		db.Remote = dbs.Databases[db.Name.String()].Remote.describe(trouble)
 	}
+	a.describeRemote(ctx, dbs, ref.Domain, list.Databases)
 	return list, nil
 }

@@ -164,6 +164,8 @@ type Agent struct {
 	// deletions are the sites whose last backup is made, or that wait to be deleted after it.
 	deletions map[ident.Domain]bool
 
+	remoteTrouble string // why the last look at the databases for other addresses has not managed everything, or ""
+
 	unguarded error        // why GuardSites has failed
 	spared    sparedPeople // what GuardSites has seen last
 	seenRules seenRules    // see lookAtRules
@@ -179,8 +181,6 @@ type Agent struct {
 	backupNetworks map[api.SiteRestore]api.BackupNetwork // what that has found, with mu
 
 	networkPoke chan struct{} // see networkChanged
-
-	remoteAllowed bool // see LetIntoDatabases
 
 	networkLock    sync.Mutex // for a load of the rules, and all of these:
 	networkTable   string     // what the kernel had after the last load, or ""

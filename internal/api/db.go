@@ -84,7 +84,12 @@ type DBOutside struct {
 	// Others are accounts that somebody has made on the server and that can sign in from other addresses once MariaDB listens for
 	// them, such as "admin@%".
 	Others []string
+	// Restart: MariaDB has to be restarted before anybody gets in from other addresses.
+	Restart bool
 }
+
+// MariaDBPort is where MariaDB listens. Who reaches it from outside is only a matter of the databases, and of no other rule of the panel.
+const MariaDBPort = "3306"
 
 // MaxRemoteAddresses is how many addresses and networks a database can be open to. Each is a rule of the firewall.
 const MaxRemoteAddresses = 32
@@ -152,17 +157,25 @@ type Database struct {
 	Remote *RemoteAccess `json:",omitempty"`
 }
 
+// RemoteUser is who signs in to a database from other addresses. No database and no user of a site can have a dash in its name, so it
+// is never one of those.
+func RemoteUser(database string) string { return database + "-remote" }
+
 // RemoteAccess is the access to a database from other addresses.
 type RemoteAccess struct {
 	From      []netip.Prefix // nobody without any
 	ReadOnly  bool
 	Passwords int    // how many were asked for so far
 	Trouble   string `json:",omitempty"` // why nobody comes in although it is on, or ""
+	Reason    string `json:",omitempty"` // for RemoteLocked: what is wrong, or "" if that is not known
 }
 
 // Values of RemoteAccess.Trouble.
 const (
-	RemoteNoFirewall   = "firewall" // it is off. As long as that is so, the account is locked
-	RemoteNotListening = "mariadb"  // it had failed while it was to listen for others, and only does so again if somebody turns an access on
-	RemoteUnknown      = "unknown"  // the firewall does not say whether it is on
+	RemoteNoFirewall   = "firewall" // it is off, or lets everybody in. As long as that is so, the account is locked
+	RemoteNoRule       = "rule"     // it does not let in these addresses, although it is to
+	RemoteNotListening = "mariadb"  // it does not listen for others, and only does once somebody has it restarted for that
+	RemoteNoIPv6       = "ipv6"     // it has no rules for IPv6, so only addresses of IPv4 come in
+	RemoteLocked       = "locked"   // the agent has locked the account, because it is not certain that all is as it should be
+	RemoteUnknown      = "unknown"  // it is not certain whether the firewall lets them in
 )

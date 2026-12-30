@@ -153,6 +153,9 @@ func (f *firewallForm) access(ipv6 bool) (port portAccess) {
 	} else if err != nil {
 		f.Errors["port"] = ruleText(err)
 	}
+	if f.Port == api.MariaDBPort && f.Proto == "tcp" {
+		f.Errors["port"] = texts.Of("firewall.port_of_databases")
+	}
 	if f.Proto != "tcp" && f.Proto != "udp" {
 		f.Errors["proto"] = texts.Of("firewall.proto_missing")
 	}

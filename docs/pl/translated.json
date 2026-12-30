@@ -25,9 +25,9 @@
     "links": "#if-a-job-does-not-start #writing-a-schedule programs.md"
   },
   "databases.md": {
-    "english": "d0fc53dde14379bf049a7aea2341efa26d36fd5b",
-    "anchors": "databases creating-a-database a-lost-password copying-data using-a-database-program-on-your-computer other-databases deleting-a-database if-a-database-does-not-work",
-    "links": "backups.md#restoring-a-site sites.md#what-a-site-reaches"
+    "english": "b404f4cb5fba6e0b8751cc75969adde5830415e2",
+    "anchors": "databases creating-a-database a-lost-password copying-data using-a-database-program-on-your-computer direct-access other-databases deleting-a-database if-a-database-does-not-work",
+    "links": "#direct-access backups.md#restoring-a-site sites.md#what-a-site-reaches"
   },
   "deployment.md": {
     "english": "9681acc42113a398f4ec3bd7b438d3031bb37b59",
@@ -35,9 +35,9 @@
     "links": "#a-complete-example-for-laravel #a-deployment-that-has-to-stop-the-queue #for-another-project #if-the-site-is-in-use-already backups.md#restoring-a-site laravel.md#a-cache-a-queue-and-sessions-in-redis laravel.md#from-an-empty-site-to-laravel laravel.md#horizon programs.md programs.md#a-program-that-deployments-leave-alone sites.md#adding-a-site sites.md#what-a-site-reaches"
   },
   "firewall.md": {
-    "english": "a30ff126fb80c847c4dc6cc862b9a7f360974588",
+    "english": "0469382a8d9cbe55ecab05924c0c882b759c82fd",
     "anchors": "firewall ports-that-are-open opening-a-port who-reaches-ssh if-a-port-cannot-be-reached rules-made-with-ufw if-the-firewall-is-off",
-    "links": "#who-reaches-ssh access.md#lost-access databases.md#using-a-database-program-on-your-computer sites.md#a-reverse-proxy sites.md#what-a-site-reaches ssh.md#another-port-for-ssh"
+    "links": "#who-reaches-ssh access.md#lost-access databases.md#direct-access databases.md#using-a-database-program-on-your-computer sites.md#a-reverse-proxy sites.md#what-a-site-reaches ssh.md#another-port-for-ssh"
   },
   "installation.md": {
     "english": "5862846713b75235ff0d1cb8c08114ec0106b413",

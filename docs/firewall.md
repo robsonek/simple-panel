@@ -16,7 +16,7 @@ They are under **Ports of the server**, and the panel cannot close them, but you
 
 ## Opening a port
 
-You only need this for a program of your own that others are to reach directly. A program behind a [reverse proxy](sites.md#a-reverse-proxy) needs no port, and neither does a database that you [reach over SSH](databases.md#using-a-database-program-on-your-computer).
+You only need this for a program of your own that others are to reach directly. A program behind a [reverse proxy](sites.md#a-reverse-proxy) needs no port, and neither does a database that you [reach over SSH](databases.md#using-a-database-program-on-your-computer). For [direct access](databases.md#direct-access) to a database, the panel opens port 3306 by itself, only for the addresses of that access, so it is refused here.
 
 1. Choose **Open a port** on the page **Firewall**, and enter the port and the protocol. Most programs use TCP.
 2. Say under **Who can reach it** who is to connect: **Only these addresses**, one or more, for example `192.0.2.7` or `198.51.100.0/24`, or **Everybody on the internet**. Your own address is there as a proposal.

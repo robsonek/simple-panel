@@ -82,6 +82,7 @@
   "keeps_out": "Barra alguém",
   "changed": "As regras foram alteradas nesse meio-tempo, por isso nada foi feito. O que você digitou ainda está no formulário.",
   "port_missing": "Digite uma porta de 1 a 65535.",
+  "port_of_databases": "A porta 3306 se abre sozinha para um banco de dados: escolha **Ativar** em **Acesso direto** na aba **Bancos de dados** do site.",
   "proto_missing": "Escolha TCP ou UDP.",
   "source_all": "Isso abrange todos os endereços IPv4 ou IPv6. Para permitir a entrada de todos, escolha **Todos na internet**.",
   "source_without_ipv6": "O firewall deste servidor não tem regras para IPv6, por isso nada pode ser aberto para este endereço.",
