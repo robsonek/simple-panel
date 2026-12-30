@@ -1028,8 +1028,7 @@ func TestAStopWhosePauseIsGone(t *testing.T) {
 	}
 	p.write("logs/program-queue.state", "paused \n")
 	queue := ownProgram{p.client, "queue"}
-	mine, err := queue.beginPause()
-	if err != nil {
+	if _, err := queue.beginPause(); err != nil {
 		t.Fatal(err)
 	}
 	if err := queue.noticed(t.Context(), true, io.Discard); err != nil {
@@ -1083,7 +1082,8 @@ func TestAStopWhosePauseIsGone(t *testing.T) {
 
 	// The site can have written whatever it likes. A pause that is not its own line could not be taken back.
 	p.write("logs/program-queue.pause", "1700000000 and much more than a pause has\n")
-	if mine, err = queue.beginPause(); err != nil || p.read("logs/program-queue.pause") != strings.TrimSpace(mine) || !strings.HasPrefix(mine, "1700000000 ") {
+	mine, err := queue.beginPause()
+	if err != nil || p.read("logs/program-queue.pause") != strings.TrimSpace(mine) || !strings.HasPrefix(mine, "1700000000 ") {
 		t.Errorf("%q instead of %q, %v", p.read("logs/program-queue.pause"), mine, err)
 	}
 	if err := queue.takeBack(mine); err != nil || queue.isPaused() {
