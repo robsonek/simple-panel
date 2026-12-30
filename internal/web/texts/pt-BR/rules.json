@@ -28,6 +28,7 @@
     "many": "use até {n} de letras minúsculas de a a z, dígitos ou _, começando com uma letra",
     "other": "use até {n} letras minúsculas de a a z, dígitos ou _, começando com uma letra"
   },
+  "underscores": "ele tem _ demais para o seu tamanho, retire alguns",
   "reserved": "este nome é reservado pelo servidor de banco de dados",
   "domain_required": "é preciso informar um nome de domínio",
   "name_only": "digite só o nome, sem http:// nem https://",

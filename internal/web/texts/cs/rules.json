@@ -20,6 +20,7 @@
   "many_bytes": {"one": "je delší než {n} bajt; delší příkazy uložte do skriptu webu", "few": "je delší než {n} bajty; delší příkazy uložte do skriptu webu", "many": "je delší než {n} bajtu; delší příkazy uložte do skriptu webu", "other": "je delší než {n} bajtů; delší příkazy uložte do skriptu webu"},
   "one_line": "použijte jeden řádek bez tabulátorů a jiných řídicích znaků",
   "database_letters": {"one": "použijte nejvýše {n} znak: malá písmena a až z, číslice nebo _, na začátku písmeno", "few": "použijte nejvýše {n} znaky: malá písmena a až z, číslice nebo _, na začátku písmeno", "many": "použijte nejvýše {n} znaku: malá písmena a až z, číslice nebo _, na začátku písmeno", "other": "použijte nejvýše {n} znaků: malá písmena a až z, číslice nebo _, na začátku písmeno"},
+  "underscores": "má na svou délku příliš mnoho znaků _, některé vynechte",
   "reserved": "tento název je vyhrazen pro databázový server",
   "domain_required": "je potřeba zadat název domény",
   "name_only": "zadejte jen název, bez http:// nebo https://",

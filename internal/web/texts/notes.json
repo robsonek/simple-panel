@@ -217,6 +217,7 @@
   "rules.many_bytes": "The {reason} of rules.invalid_domain and those next to it: behind a colon, without a capital letter and without a point at the end.",
   "rules.one_line": "The {reason} of rules.invalid_domain and those next to it: behind a colon, without a capital letter and without a point at the end.",
   "rules.database_letters": "The {reason} of rules.invalid_domain and those next to it: behind a colon, without a capital letter and without a point at the end.",
+  "rules.underscores": "The {reason} of rules.invalid_domain and those next to it: behind a colon, without a capital letter and without a point at the end.",
   "rules.reserved": "The {reason} of rules.invalid_domain and those next to it: behind a colon, without a capital letter and without a point at the end.",
   "rules.domain_required": "The {reason} of rules.invalid_domain and those next to it: behind a colon, without a capital letter and without a point at the end.",
   "rules.name_only": "The {reason} of rules.invalid_domain and those next to it: behind a colon, without a capital letter and without a point at the end.",

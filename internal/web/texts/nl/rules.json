@@ -20,6 +20,7 @@
   "many_bytes": {"one": "langer dan {n} byte; zet iets langers in een script van de website", "other": "langer dan {n} bytes; zet iets langers in een script van de website"},
   "one_line": "gebruik één regel zonder tabs of andere besturingstekens",
   "database_letters": {"one": "gebruik hoogstens {n} kleine letter van a tot en met z, cijfer of _, beginnend met een letter", "other": "gebruik hoogstens {n} kleine letters van a tot en met z, cijfers of _, beginnend met een letter"},
+  "underscores": "hij heeft te veel _ voor zijn lengte, laat er een paar weg",
   "reserved": "deze naam is gereserveerd door de databaseserver",
   "domain_required": "een domeinnaam is verplicht",
   "name_only": "voer alleen de naam in, zonder http:// of https://",

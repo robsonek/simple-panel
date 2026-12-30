@@ -20,6 +20,7 @@
   "many_bytes": {"one": "{n} bayttan uzun; daha uzun komutları sitenin bir betiğine koyun", "other": "{n} bayttan uzun; daha uzun komutları sitenin bir betiğine koyun"},
   "one_line": "sekme veya başka denetim karakteri içermeyen tek bir satır kullanın",
   "database_letters": {"one": "harfle başlayan, a ile z arasındaki küçük harflerden, rakamlardan veya _ işaretinden oluşan en fazla {n} karakter kullanın", "other": "harfle başlayan, a ile z arasındaki küçük harflerden, rakamlardan veya _ işaretinden oluşan en fazla {n} karakter kullanın"},
+  "underscores": "uzunluğuna göre çok fazla _ içeriyor, birkaçını çıkarın",
   "reserved": "bu ad veritabanı sunucusu için ayrılmış",
   "domain_required": "bir alan adı gerekli",
   "name_only": "http:// veya https:// olmadan yalnızca adı girin",

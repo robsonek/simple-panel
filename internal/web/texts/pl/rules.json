@@ -20,6 +20,7 @@
   "many_bytes": {"one": "może mieć najwyżej {n} bajt; dłuższe polecenie umieść w skrypcie witryny", "few": "może mieć najwyżej {n} bajty; dłuższe polecenie umieść w skrypcie witryny", "many": "może mieć najwyżej {n} bajtów; dłuższe polecenie umieść w skrypcie witryny", "other": "może mieć najwyżej {n} bajtu; dłuższe polecenie umieść w skrypcie witryny"},
   "one_line": "użyj jednego wiersza bez tabulatorów i innych znaków sterujących",
   "database_letters": {"one": "użyj najwyżej {n} małej litery od a do z, cyfry lub _, zaczynając od litery", "few": "użyj najwyżej {n} małych liter od a do z, cyfr lub _, zaczynając od litery", "many": "użyj najwyżej {n} małych liter od a do z, cyfr lub _, zaczynając od litery", "other": "użyj najwyżej {n} małej litery od a do z, cyfry lub _, zaczynając od litery"},
+  "underscores": "ma za dużo znaków _ jak na swoją długość, usuń kilka z nich",
   "reserved": "ta nazwa jest zastrzeżona przez serwer baz danych",
   "domain_required": "trzeba podać nazwę domeny",
   "name_only": "wpisz samą nazwę, bez http:// i https://",

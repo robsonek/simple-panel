@@ -30,21 +30,27 @@ func proposeDBName(domain ident.Domain, taken []string) string {
 		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
 	}), "_")
 	// A digit at the start, or a name of the database server.
-	if _, err := ident.ParseDBName(shorten(base, ident.MaxDBName)); err != nil {
+	if _, err := ident.ParseDBName(shorten(base, "")); err != nil {
 		base = "db_" + base
 	}
 	return freeName(base, taken)
 }
 
-func shorten(s string, max int) string { return strings.TrimRight(s[:min(len(s), max)], "_") }
+// shorten cuts s so that a database can have the name with the suffix behind it, see also ident.CheckNewDatabase.
+func shorten(s, suffix string) string {
+	for s = strings.TrimRight(s[:min(len(s), ident.MaxDBName-len(suffix))], "_"); ; s = strings.TrimRight(s[:len(s)-1], "_") {
+		if name, err := ident.ParseDBName(s + suffix); s == "" || err != nil || ident.CheckNewDatabase(name) == nil {
+			return s + suffix
+		}
+	}
+}
 
 // freeName shortens a name to what a database can be called and numbers it, if
 // need be, so that none of taken is.
 func freeName(base string, taken []string) string {
-	name := shorten(base, ident.MaxDBName)
+	name := shorten(base, "")
 	for n := 2; slices.Contains(taken, name); n++ {
-		suffix := "_" + strconv.Itoa(n)
-		name = shorten(base, ident.MaxDBName-len(suffix)) + suffix
+		name = shorten(base, "_"+strconv.Itoa(n))
 	}
 	return name
 }
@@ -250,6 +256,9 @@ func (s *server) createDatabase(w http.ResponseWriter, r *http.Request) error {
 	}
 	tab := databasesTab{Name: strings.TrimSpace(r.PostForm.Get("new_name")), User: strings.TrimSpace(r.PostForm.Get("new_user")), Errors: map[string]texts.Text{}}
 	name, err := ident.ParseDBName(tab.Name)
+	if err == nil {
+		err = ident.CheckNewDatabase(name)
+	}
 	if err != nil {
 		tab.Errors["new_name"] = ruleText(err)
 	}

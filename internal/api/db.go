@@ -76,8 +76,9 @@ type DBDrop struct {
 	ID   string // Database.ID
 }
 
-// MaxRemoteAddresses is how many addresses and networks can reach one database: each is an account and a rule of the firewall.
-const MaxRemoteAddresses = 100
+// MaxRemoteAddresses is how many addresses and networks can reach one database: each is an account and a rule of the firewall,
+// and they share the connections that one user can have.
+const MaxRemoteAddresses = 32
 
 // DBRemote says from where a database can be reached without SSH, by a user of its own. It has all of it and not what changes.
 type DBRemote struct {
@@ -116,8 +117,8 @@ func CheckRemoteAddresses(networks []netip.Prefix) error {
 			return errors.New("an address is there twice")
 		case network.Overlaps(loopback4) || network.Overlaps(loopback6):
 			return fmt.Errorf("%s is this server itself, whose programs reach the database without that", network)
-		case network.Addr().Is6() && network.Bits() < 16: // MariaDB could not tell them from everybody
-			return fmt.Errorf("%s is too large, an IPv6 network needs a length of at least 16", network)
+		case network.Addr().Is6() && network.Bits() < 48 && network.Bits()%16 != 0: // it would let in all of a much larger one
+			return fmt.Errorf("MariaDB cannot tell %s from a larger network. Enter it as several networks with the length 48", network)
 		}
 	}
 	if family := ident.CoveredFamily(networks); family != "" {

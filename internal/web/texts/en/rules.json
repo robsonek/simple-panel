@@ -20,6 +20,7 @@
   "many_bytes": {"one": "it is longer than {n} byte; put longer ones into a script of the site", "other": "it is longer than {n} bytes; put longer ones into a script of the site"},
   "one_line": "use one line without tabs or other control characters",
   "database_letters": {"one": "use up to {n} lower-case letter from a to z, digit or _, starting with a letter", "other": "use up to {n} lower-case letters from a to z, digits or _, starting with a letter"},
+  "underscores": "it has too many _ for its length, leave some of them out",
   "reserved": "this name is reserved by the database server",
   "domain_required": "a domain name is required",
   "name_only": "enter the name only, without http:// or https://",

@@ -91,6 +91,7 @@ var reasons = map[string]func(v []any) texts.Text{
 	`it is longer than %d bytes; put longer ones into a script of the site`:                                   func(v []any) texts.Text { return texts.Of("rules.many_bytes", "n", number(v, 0)) },
 	`use one line without tabs or other control characters`:                                                   func(_ []any) texts.Text { return texts.Of("rules.one_line") },
 	`use up to %d lower-case letters from a to z, digits or _, starting with a letter`:                        func(v []any) texts.Text { return texts.Of("rules.database_letters", "n", number(v, 0)) },
+	`it has too many _ for its length, leave some of them out`:                                                func(_ []any) texts.Text { return texts.Of("rules.underscores") },
 	`this name is reserved by the database server`:                                                            func(_ []any) texts.Text { return texts.Of("rules.reserved") },
 	`a domain name is required`:                                                                               func(_ []any) texts.Text { return texts.Of("rules.domain_required") },
 	`enter the name only, without http:// or https://`:                                                        func(_ []any) texts.Text { return texts.Of("rules.name_only") },
