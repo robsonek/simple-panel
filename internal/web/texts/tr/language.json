@@ -1,7 +1,7 @@
 {
   "name": "Türkçe",
   "direction": "ltr",
-  "finished": "no",
+  "finished": "yes",
   "months": "Oca Şub Mar Nis May Haz Tem Ağu Eyl Eki Kas Ara",
   "day": "{day} {month} {year}",
   "time": "{day} {month} {year}, {clock} UTC",
