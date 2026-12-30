@@ -2,7 +2,6 @@ package notify
 
 import (
 	"bytes"
-	"crypto/rand"
 	"fmt"
 	"mime"
 	"mime/quotedprintable"
@@ -16,17 +15,11 @@ import (
 
 // How much of a report goes into a mail. A site can have chosen a part of each text.
 const (
-	mostEntries = 30        // with their text, or that are only a reminder
-	mostLines   = 200       // new ones and those that are over. The others wait for the next mails
-	mostOfList  = 128 << 10 // bytes of the titles and names of either, however many there are of them
-	mostTitle   = 300       // also in the memory, in bytes: more than the name of any site with what is said about it
+	mostEntries = 50  // of a list. The dashboard has the others
+	mostTitle   = 300 // also in the memory, in bytes: more than the name of any site with what is said about it
 	mostText    = 1000
 	mostSubject = 120
 )
-
-// mostOfMail is how many bytes the text of a mail has at most with all of these limits, and it gets three times as large on
-// the way at most. Many mail servers take ten times as much.
-const mostOfMail = 500 << 10
 
 // message is a mail before it is written for the server.
 type message struct {
@@ -38,10 +31,10 @@ type message struct {
 	At       time.Time
 }
 
-// newID returns the ID of a new mail from an address.
-func newID(from string) string {
+// idAt returns the Message-ID of a mail from an address.
+func idAt(id, from string) string {
 	_, host, _ := strings.Cut(from, "@")
-	return strings.ToLower(rand.Text()) + "@" + host
+	return id + "@" + host
 }
 
 // encode returns the mail as it goes over the wire. No value can end a line of its head: what is not plain text is
@@ -86,12 +79,6 @@ func (e Entry) title() string {
 	if e.Site != "" && !strings.Contains(title, e.Site) {
 		title += " (" + e.Site + ")"
 	}
-	if e.Often {
-		title += ", and comes and goes"
-	}
-	if e.Past {
-		title += ", and is over again"
-	}
 	return title
 }
 
@@ -107,18 +94,15 @@ func (e Entry) details() string {
 	} else if e.HasCommand {
 		b.WriteString("  The dashboard has the command.\n")
 	}
-	if e.Often {
-		fmt.Fprintf(&b, "\n  It was over and came back several times within a day. From now on, no mail comes each time, but only once it has stayed away for %d hours.\n", hoursOf(restedAfter))
-	}
 	return b.String()
 }
 
 // names is the line with the names, if there is one.
 func (e Entry) names() string {
-	if e.Names == "" {
+	if len(e.Names) == 0 {
 		return ""
 	}
-	return "  It is about: " + harmless(e.Names, 2*len(e.Names)) + "\n"
+	return "  It is about: " + harmless(strings.Join(e.Names, ", "), mostText) + "\n"
 }
 
 // commands are those that can be in a mail, by the key of the problem. Whoever has taken over the panel writes the
@@ -153,15 +137,15 @@ func CommandFor(key, command string) string {
 
 // subjectOf says what a mail is about, the most important first.
 func subjectOf(n news, name string) string {
-	what, list, left := "Solved: ", n.Gone, n.moreGone
+	what, list := "Solved: ", n.Gone
 	if len(n.New) > 0 {
-		what, list, left = "Warning: ", n.New, n.moreNew
+		what, list = "Warning: ", n.New
 		if n.New[0].Urgent {
 			what = "Urgent: "
 		}
 	}
 	more := ""
-	if left += len(list) - 1; left > 0 {
+	if left := len(list) - 1; left > 0 {
 		more = fmt.Sprintf(", and %d more", left)
 	}
 	head := bracketed(name) + what
@@ -171,64 +155,32 @@ func subjectOf(n news, name string) string {
 // bracketed is how the subject of each mail begins.
 func bracketed(name string) string { return "[" + Cut(name, 40) + "] " }
 
-// tells is the mail with this news. last says that it is the last one within the limit for a day.
-func tells(n news, name, address string, last bool) (subject, text string) {
+// tells is the mail with this news.
+func tells(n news, name, address string) (subject, text string) {
 	var b strings.Builder
-	line := func(e Entry) {
-		urgent := ""
-		if e.Urgent {
-			urgent = "Urgent: "
-		}
-		fmt.Fprintf(&b, "* %s%s\n", urgent, e.title())
-	}
-	if len(n.New) > 0 {
-		fmt.Fprintf(&b, "New on %s:\n\n", name)
-		for i, e := range n.New {
-			if i == mostEntries {
-				b.WriteString("The dashboard has the details of these:\n\n")
-			}
-			if line(e); i < mostEntries {
-				b.WriteString(e.details() + "\n")
-			} else {
-				b.WriteString(e.names())
-			}
-		}
-		if n.moreNew > 0 {
-			fmt.Fprintf(&b, "* and %d more. The next mails have those that are still there\n", n.moreNew)
-		}
-		if len(n.New) > mostEntries || n.moreNew > 0 {
-			b.WriteString("\n")
-		}
-	}
-	list := func(head string, entries []Entry, more string) {
+	list := func(head string, entries []Entry, details func(Entry) string) {
 		if len(entries) == 0 {
 			return
 		}
 		fmt.Fprintf(&b, "%s\n\n", head)
-		for _, e := range entries {
-			line(e)
-			b.WriteString(e.names())
+		for _, e := range entries[:min(len(entries), mostEntries)] {
+			urgent := ""
+			if e.Urgent {
+				urgent = "Urgent: "
+			}
+			fmt.Fprintf(&b, "* %s%s\n%s", urgent, e.title(), details(e))
 		}
-		if more != "" {
-			fmt.Fprintf(&b, "* %s\n", more)
-		}
-		b.WriteString("\n")
-	}
-	more := ""
-	if n.moreGone > 0 {
-		more = fmt.Sprintf("and %d more. The next mails have them", n.moreGone)
-	}
-	list("Not a problem any more on "+name+":", n.Gone, more)
-	// These are only a reminder, and nobody notes that somebody was told of them.
-	remind := func(head string, entries []Entry) {
-		more := ""
 		if left := len(entries) - mostEntries; left > 0 {
-			entries, more = entries[:mostEntries], fmt.Sprintf("and %d more", left)
+			fmt.Fprintf(&b, "* and %d more\n", left)
 		}
-		list(head, entries, more)
+		if !strings.HasSuffix(b.String(), "\n\n") {
+			b.WriteString("\n")
+		}
 	}
-	remind("Still there, from an earlier mail:", n.Still)
-	remind("From an earlier mail, and nobody can find out at present whether it is still there:", n.Unknown)
+	list("New on "+name+":", n.New, func(e Entry) string { return e.details() + "\n" })
+	list("Not a problem any more on "+name+":", n.Gone, Entry.names)
+	list("Still there, from an earlier mail:", n.Still, Entry.names)
+	list("From an earlier mail, and nobody can find out at present whether it is still there:", n.Unknown, Entry.names)
 	where := "The dashboard of the panel says more"
 	if address != "" {
 		where += ": " + address
@@ -236,27 +188,9 @@ func tells(n news, name, address string, last bool) (subject, text string) {
 		where += "."
 	}
 	fmt.Fprintf(&b, "%s\nThe same on the server: sudo simple-panel status\n\n", where)
-	some := func(sites []string) string {
-		if more := len(sites) - mostEntries; more > 0 {
-			return fmt.Sprintf("%s and %d more", strings.Join(sites[:mostEntries], ", "), more)
-		}
-		return strings.Join(sites, ", ")
-	}
-	if len(n.last) > 0 {
-		fmt.Fprintf(&b, "Because of %s, %d mails went out within a day. Until some of them are older than that, only what is urgent there makes another one, and at most %d times. The dashboard has the rest.\n\n", some(n.last), mostForSite, mostDangersForSite-mostForSite)
-	}
-	if len(n.none) > 0 {
-		fmt.Fprintf(&b, "Because of %s, %d mails went out within a day. Until some of them are older than that, nothing there makes another one, not even what is urgent. The dashboard has it.\n\n", some(n.none), mostDangersForSite)
-	}
-	if last {
-		fmt.Fprintf(&b, "This server has sent %d mails within a day, not counting urgent ones and the first one about each site. Until some of them are older than that, only such a mail goes out. The dashboard has the rest.\n\n", mostMails)
-	}
-	fmt.Fprintf(&b, "If the whole server is down, no mail comes.\nTo end these mails, run on the server: sudo simple-panel notify off\n")
+	b.WriteString("If the whole server is down, no mail comes.\nTo end these mails, run on the server: sudo simple-panel notify off\n")
 	return subjectOf(n, name), b.String()
 }
-
-// hoursOf returns a time in whole hours.
-func hoursOf(d time.Duration) int { return int(d.Round(time.Hour).Hours()) }
 
 // testText is what a test mail says.
 func testText(name string) (subject, text string) {

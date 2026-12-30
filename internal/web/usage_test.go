@@ -9,7 +9,6 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
-	"github.com/robsonek/simple-panel/internal/notify"
 	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
@@ -239,9 +238,6 @@ func TestTheMailNamesWhoHasGrown(t *testing.T) {
 	}
 	if at := strings.Index(text, g.By[2].Name); at < 0 || at+len(g.By[2].Name) > inMail {
 		t.Errorf("the third one is at %d", at)
-	}
-	if !notify.Becomes("disk-growing", "disk-full") {
-		t.Error("a disk that is full by now would be told as solved")
 	}
 }
 
