@@ -87,9 +87,6 @@ func TestNginxIsNotRestartedWithFilesThatItRefuses(t *testing.T) {
 			const earlier = "# earlier\n"
 			if h.writes {
 				s.write(nginxDropIn, earlier)
-				if err := s.recordWritten(nginxDropIn, []byte(earlier)); err != nil {
-					t.Fatal(err)
-				}
 			}
 			tt.prepare(s)
 			s.reset()
@@ -183,7 +180,7 @@ func TestPHPIsNotRestartedWithAPoolThatItRefuses(t *testing.T) {
 		changed.Aliases = append(changed.Aliases, domain(t, "b.test"))
 		s.write(servicePath(spec.User.String()), "[Service]\nExecStart=/usr/sbin/php-fpm8.5 --nodaemonize\n")
 		s.reset()
-		if _, err := s.applySite(overwriting(t.Context(), nil), changed, quiet); err == nil || strings.Contains(err.Error(), "cannot open the log") != refused {
+		if _, err := s.applySite(t.Context(), changed, quiet); err == nil || strings.Contains(err.Error(), "cannot open the log") != refused {
 			t.Errorf("%s: %v", name, err)
 		}
 		want := map[bool]int{false: 2, true: 1}[refused]

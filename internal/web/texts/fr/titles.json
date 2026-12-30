@@ -31,7 +31,6 @@
   "gate": "Définir le mot de passe devant le panneau, avec le nom d’utilisateur {user}",
   "gate_except": "Changer à qui est demandé le mot de passe devant le panneau, avec le nom d’utilisateur {user}",
   "gate_off": "Retirer le mot de passe devant le panneau",
-  "file_write": "Réécrire {path}",
   "reboot": "Redémarrer le serveur",
   "debian_security": "Debian (sécurité)",
   "network_allow_port": "Autoriser le port {port} de ce serveur pour {site}",

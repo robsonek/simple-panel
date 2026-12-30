@@ -188,8 +188,7 @@ Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text
 | `program-stopped` | Program nie działa, choć powinien |
 | `program-paused` | Witryna wstrzymała program |
 | `program-differs` | Programu brakuje, nie został usunięty, panel go nie zna albo ma inne ustawienia niż w panelu |
-| `files-outdated` | Pliki panelu nadal pochodzą z wcześniejszej wersji |
-| `files-changed` | Ktoś zmienił ręcznie pliki panelu |
+| `files-outdated` | Nie udało się zapisać plików panelu |
 | `files-attention` | Coś innego jest nie tak z plikami panelu |
 | `email-pending` | Let's Encrypt może nadal mieć poprzedni adres e-mail |
 | `notify-failed` | Maile o problemach nie są wysyłane |

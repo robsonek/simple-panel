@@ -420,12 +420,6 @@ func TestUploadCertificate(t *testing.T) {
 	p.state.Uploaded = p.certificate(api.TLSCustom, time.Hour, "a.example")
 	p.state.Certificate = p.state.Uploaded
 	wantText(t, "replaced", p.get(res.Header.Get("Location")), inUse)
-	// The owner has put another one into the nginx file by hand.
-	p.state.Foreign = true
-	if text := p.told(page, texts.Of("sites_tls.new_in_use")).text(); strings.Contains(text, inUse) {
-		t.Errorf("another certificate: %s", text)
-	}
-	p.state.Foreign = false
 
 	// The key is nowhere in the database or the log.
 	if _, err := p.Store.Sites(t.Context()); err != nil {
@@ -572,7 +566,6 @@ func TestAValidCertificateHasNoDoubt(t *testing.T) {
 				state.Certificate = nil
 			}),
 			"Uploaded":       none,
-			"Foreign":        about("Another certificate The site uses a certificate that somebody has put", func(_ *tlsPanel, state *api.TLSState) { state.Foreign = true }),
 			"UploadsBlocked": none,
 			"Warnings":       about("The issuer is odd.", func(_ *tlsPanel, state *api.TLSState) { state.Warnings = []string{"The issuer is odd."} }),
 			"Redirect":       none,
@@ -724,7 +717,6 @@ func TestTheCertificateTabInAnotherLanguage(t *testing.T) {
 		"ends":           func(p *tlsPanel) { p.state.Certificate.NotAfter = p.time.Add(day) },
 		"too early":      func(p *tlsPanel) { p.state.Certificate.NotBefore = p.time.Add(day) },
 		"late":           func(p *tlsPanel) { p.state.Certificate.NotBefore = p.time.Add(-300 * day) },
-		"foreign":        func(p *tlsPanel) { p.state.Foreign = true },
 		"unreadable":     func(p *tlsPanel) { p.state.Certificate = nil },
 		"not there":      func(p *tlsPanel) { p.state = api.TLSState{} },
 		"incomplete":     func(p *tlsPanel) { p.state.Names[1] = api.TLSName{Name: "www.a.example", Problem: "from the agent"} },
@@ -887,29 +879,26 @@ func TestCertificatesThatAreNotFromOutside(t *testing.T) {
 	tab := sitePath(p.staticSite("a.example")) + "/tls"
 	const waits = "Self-signed No certificate from Let's Encrypt yet, so browsers warn about https. The site works over http meanwhile."
 	const missing = "Missing The certificate is missing or cannot be read, so browsers refuse the site."
-	const foreign = "Another certificate The site uses a certificate that somebody has put into its nginx file by hand."
 	for name, tt := range map[string]struct {
 		change func(state *api.TLSState)
 		want   string
 	}{
-		"waits":         {func(s *api.TLSState) { s.Certificate.Source = api.TLSSelfSigned }, waits},
-		"failed":        {func(s *api.TLSState) { s.Certificate.Source, s.Error = api.TLSSelfSigned, "x" }, waits + " " + tlsFailed},
-		"no DNS":        {func(s *api.TLSState) { s.Certificate.Source, s.Names[1].Problem = api.TLSSelfSigned, "x" }, waits + " " + tlsInTheWay},
-		"both":          {func(s *api.TLSState) { s.Certificate.Source, s.Error, s.Names[1].Problem = api.TLSSelfSigned, "x", "x" }, waits + " " + tlsFailed + " " + tlsInTheWay},
-		"chosen":        {func(s *api.TLSState) { s.Mode, s.Certificate.Source = api.TLSSelfSigned, api.TLSSelfSigned }, "Self-signed The site has a self-signed certificate, so browsers warn about https."},
-		"from before":   {func(s *api.TLSState) { s.Mode, s.Certificate.Source = "", api.TLSSelfSigned }, "Self-signed The site has a self-signed certificate, so browsers warn about https."},
-		"own is gone":   {func(s *api.TLSState) { s.Mode, s.Certificate.Source = api.TLSCustom, api.TLSSelfSigned }, "Self-signed The site does not have your certificate, but one that the server has made itself"},
-		"unreadable":    {func(s *api.TLSState) { s.Certificate = nil }, missing},
-		"and failed":    {func(s *api.TLSState) { s.Certificate, s.Error = nil, "x" }, missing + " " + tlsFailed},
-		"no mode":       {func(s *api.TLSState) { s.Certificate, s.Mode = nil, "" }, missing},
-		"not there":     {func(s *api.TLSState) { *s = api.TLSState{} }, "Not known The site does not exist on the server, so it has no certificate."},
-		"by hand":       {func(s *api.TLSState) { s.Foreign, s.Warnings = true, []string{"The file names /etc/ssl/x."} }, foreign + " The panel does not know until when it is valid, or for which names. The file names /etc/ssl/x."},
-		"by hand alone": {func(s *api.TLSState) { s.Foreign, s.Certificate = true, nil }, foreign},
+		"waits":       {func(s *api.TLSState) { s.Certificate.Source = api.TLSSelfSigned }, waits},
+		"failed":      {func(s *api.TLSState) { s.Certificate.Source, s.Error = api.TLSSelfSigned, "x" }, waits + " " + tlsFailed},
+		"no DNS":      {func(s *api.TLSState) { s.Certificate.Source, s.Names[1].Problem = api.TLSSelfSigned, "x" }, waits + " " + tlsInTheWay},
+		"both":        {func(s *api.TLSState) { s.Certificate.Source, s.Error, s.Names[1].Problem = api.TLSSelfSigned, "x", "x" }, waits + " " + tlsFailed + " " + tlsInTheWay},
+		"chosen":      {func(s *api.TLSState) { s.Mode, s.Certificate.Source = api.TLSSelfSigned, api.TLSSelfSigned }, "Self-signed The site has a self-signed certificate, so browsers warn about https."},
+		"from before": {func(s *api.TLSState) { s.Mode, s.Certificate.Source = "", api.TLSSelfSigned }, "Self-signed The site has a self-signed certificate, so browsers warn about https."},
+		"own is gone": {func(s *api.TLSState) { s.Mode, s.Certificate.Source = api.TLSCustom, api.TLSSelfSigned }, "Self-signed The site does not have your certificate, but one that the server has made itself"},
+		"unreadable":  {func(s *api.TLSState) { s.Certificate = nil }, missing},
+		"and failed":  {func(s *api.TLSState) { s.Certificate, s.Error = nil, "x" }, missing + " " + tlsFailed},
+		"no mode":     {func(s *api.TLSState) { s.Certificate, s.Mode = nil, "" }, missing},
+		"not there":   {func(s *api.TLSState) { *s = api.TLSState{} }, "Not known The site does not exist on the server, so it has no certificate."},
 	} {
 		p.state = p.inOrder(api.TLSLetsEncrypt)
 		tt.change(&p.state)
 		wantText(t, name, p.get(tab), "Certificate in use "+tt.want)
-		if text := p.get(tab).text(); strings.Contains(text, "in use Valid") || strings.Contains(tt.want, foreign) && strings.Contains(text, "refuse the site") {
+		if text := p.get(tab).text(); strings.Contains(text, "in use Valid") {
 			t.Errorf("%s: %s", name, text)
 		}
 	}
@@ -1068,9 +1057,6 @@ func TestWhatTheCertificateTabOffers(t *testing.T) {
 	page := p.get(tab)
 	wantText(t, "as it comes", page, "Valid from 23 Dec 2026, 09:01 UTC Valid until 13 Mar 2027, 10:01 UTC", "The site uses it as soon as the server has checked it.",
 		"Whoever else has this key can pose as a.example towards its visitors, so upload only one that nobody else has.", "Goes directly to the server and is never shown again.")
-	if !page.asksForChanges(site) {
-		t.Error("nobody hears of changes by hand")
-	}
 	forms := []string{"/issue", "/mode", "/upload"}
 	usable := func(page response) (open []string) {
 		for _, form := range forms {

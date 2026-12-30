@@ -11,7 +11,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -147,42 +146,7 @@ func (a *Agent) usedCertificate(spec api.SiteSpec) (use certificateUse, ok bool)
 // useCertificates writes files, such as a new certificate, and has nginx use what
 // is right for the site then. The caller has changeLock.
 func (a *Agent) useCertificates(ctx context.Context, spec api.SiteSpec, files ...file) error {
-	vhost, err := a.vhostWith(spec, a.chooseCertificate(spec, files...))
-	if err != nil {
-		return err
-	}
-	return a.changeNginx(ctx, tlsMarker(spec.Domain), append(slices.Clone(files), vhost)...)
-}
-
-// certificateLine is a line of a virtual host that names a certificate or its key.
-var certificateLine = regexp.MustCompile(`(?m)^([ \t]*ssl_certificate(?:_key)?[ \t]+)([^ \t;]+)([ \t]*;)`)
-
-// vhostWith returns the virtual host of a site with this use of certificates. One that
-// was changed by hand stays as it is until the site is applied. Only where it names a
-// certificate of the panel for this site, it gets the right one: whether it redirects,
-// and everything else, is up to whoever has changed it.
-func (a *Agent) vhostWith(spec api.SiteSpec, use certificateUse) (file, error) {
-	f := vhostFile(spec, use)
-	present, err := os.ReadFile(a.at(f.path))
-	if errors.Is(err, fs.ErrNotExist) {
-		return f, nil
-	}
-	if err != nil {
-		return f, err
-	}
-	if slices.ContainsFunc(certificateUses(spec.Domain), func(use certificateUse) bool {
-		return bytes.Equal(vhostFile(spec, use).data, present)
-	}) {
-		// Also if it is so by hand: there is nothing in it that would be lost.
-		return f, a.recordWritten(f.path, present)
-	}
-	return a.derived(f, certificateLine.ReplaceAllFunc(present, func(line []byte) []byte {
-		m := certificateLine.FindSubmatch(line)
-		if !slices.Contains(sitePaths(spec.Domain), string(m[2])) {
-			return line
-		}
-		return slices.Concat(m[1], []byte(use.path), m[3])
-	}))
+	return a.changeNginx(ctx, tlsMarker(spec.Domain), append(slices.Clone(files), vhostFile(spec, a.chooseCertificate(spec, files...)))...)
 }
 
 // sitePaths are the certificates that a site can have.
@@ -199,25 +163,10 @@ func certificateUses(domain ident.Domain) []certificateUse {
 	return uses
 }
 
-// foreignCertificate returns the certificate that a virtual host names which is none of
-// the panel, or "". Only somebody who has changed it by hand can have put it there.
-func (a *Agent) foreignCertificate(domain ident.Domain) string {
-	present, err := os.ReadFile(a.at(vhostPath(domain)))
-	if err != nil {
-		return ""
-	}
-	for _, m := range certificateLine.FindAllSubmatch(present, -1) {
-		if path := string(m[2]); !slices.Contains(sitePaths(domain), path) {
-			return path
-		}
-	}
-	return ""
-}
-
 // changeNginx writes files that nginx reads. Either it uses them, or the previous
 // ones come back.
 func (a *Agent) changeNginx(ctx context.Context, marker string, files ...file) error {
-	c, err := a.newChange(ctx, marker, files...)
+	c, err := a.newChange(marker, files...)
 	if err != nil || !c.pending() {
 		return err
 	}
@@ -363,7 +312,6 @@ func (a *Agent) newerCertificate(c certified) (fresh []file, due bool, err error
 }
 
 // usesAnother reports whether the virtual host has yet to follow chooseCertificate.
-// Whoever has changed it by hand keeps it until the site is applied.
 func (a *Agent) usesAnother(spec api.SiteSpec) bool {
 	use, ok := a.usedCertificate(spec)
 	// Not everything about the certificate makes a difference for every site.
@@ -948,10 +896,6 @@ func (a *Agent) tlsStatus(_ context.Context, ref api.SiteRef, _ rpc.Progress) (a
 		use = a.chooseCertificate(*spec)
 	}
 	state.Redirect = use.redirect && spec.Enabled
-	if path := a.foreignCertificate(ref.Domain); path != "" {
-		state.Foreign = true
-		state.Warnings = append(state.Warnings, fmt.Sprintf("The nginx file of this site was changed by hand and names a certificate that is not of the panel, %s. The one below is what the site gets when its settings are applied again.", path))
-	}
 	cert := a.loadCertificate(use.path)
 	if cert != nil {
 		described := describeCertificate(sourceOf(use.path), cert)

@@ -31,7 +31,6 @@
   "gate": "Nastavení vstupního hesla panelu s uživatelským jménem {user}",
   "gate_except": "Změna výjimek ze vstupního hesla panelu, s uživatelským jménem {user}",
   "gate_off": "Odebrání vstupního hesla panelu",
-  "file_write": "Opětovné zapsání souboru {path}",
   "reboot": "Restart serveru",
   "debian_security": "Debian (zabezpečení)",
   "network_allow_port": "Povolení portu {port} tohoto serveru pro web {site}",

@@ -701,7 +701,7 @@ func TestWhetherTheLimitsAreInForce(t *testing.T) {
 	some := []string{"x"}
 	for name, change := range map[string]func(){ // nil for what says nothing about PHP and its limits
 		"Exists": func() { state.Exists = false }, "Busy": func() { state.Busy = true }, "Deleting": func() { state.Deleting = true },
-		"Drift": func() { state.Drift = some }, "ByHand": func() { state.ByHand = some }, "Attention": func() { state.Attention = "x" },
+		"Drift": func() { state.Drift = some }, "Attention": func() { state.Attention = "x" },
 		"OfServer": nil, "Applied": nil, "Empty": nil, "Warnings": nil,
 	} {
 		if _, ok := reflect.TypeFor[api.SiteState]().FieldByName(name); !ok {
@@ -711,7 +711,7 @@ func TestWhetherTheLimitsAreInForce(t *testing.T) {
 			look(name, change, phpChanged)
 		}
 	}
-	if n := reflect.TypeFor[api.SiteState]().NumField(); n != 10 {
+	if n := reflect.TypeFor[api.SiteState]().NumField(); n != 9 {
 		t.Errorf("api.SiteState has %d fields: what does the page say if the new one is bad?", n)
 	}
 	for _, op := range []string{api.OpSiteList, api.OpSiteStatus, api.OpServiceList} {
@@ -940,24 +940,14 @@ func lost(answer func(op string) (any, error)) func(string, json.RawMessage, rpc
 	}
 }
 
-// asksForChanges reports whether a page asks which files somebody has changed by hand, which its forms write again.
-func (r response) asksForChanges(site store.Site) bool {
-	for n := range r.nodes() {
-		if attr(n, "hx-get") == sitePath(site)+"/changed-by-hand" {
-			return true
-		}
-	}
-	return false
-}
-
 func TestWhatThePHPTabOffers(t *testing.T) {
 	p := phpPanel(t)
 	site := p.activeSite("a.example", "php", "8.4")
 	tab := sitePath(site) + "/php"
 	page := p.get(tab)
 	wantText(t, "as it comes", page, "This restarts PHP of the site. Requests that it is answering have up to 10 seconds to end.", "The most memory that one request may use. From 64 to 4096.")
-	if !page.asksForChanges(site) || !belowHeader(t, page).hasLink(sitePath(site)+"/settings") {
-		t.Error("no way to the settings, or nobody hears of changes by hand")
+	if !belowHeader(t, page).hasLink(sitePath(site) + "/settings") {
+		t.Error("no way to the settings")
 	}
 	p.setAgent(lost(func(string) (any, error) { return nil, nil }))
 	page = p.get(tab)

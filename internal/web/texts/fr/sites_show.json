@@ -55,7 +55,6 @@
   "restore": "Le restaurer depuis une sauvegarde",
   "delete_here": "Le supprimer aussi du panneau",
   "recreate": "Le recréer, vide",
-  "by_hand_lost": "Réappliquer les paramètres réécrit ces fichiers tels que le panneau les crée. Ce que quelqu’un a modifié à la main est perdu, et aucune copie n’en est gardée.",
   "apply": "Réappliquer les paramètres",
   "site_changed": "Ce site a été modifié entre-temps, donc rien n’a été fait. Regardez son état actuel avant de réessayer.",
   "site_is_there": "Le serveur a ce site, il n’a donc pas été recréé.",

@@ -1,7 +1,6 @@
 {{define "content" -}}
 {{with .Data -}}
 {{template "site-header" .}}
-{{template "ask-changed-by-hand" .}}
 {{$site := . -}}
 {{$tab := .Tab -}}
 {{$busy := eq .Status "working" -}}
@@ -12,7 +11,6 @@
   <div class="card-body">
     <h2 id="certificate-title">{{text "sites_tls.title"}}</h2>
     <div class="mb-3">{{template "states" $tab.Now}}</div>
-    {{if $tab.State.Foreign}}{{range $tab.State.Warnings}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}{{end}}
     {{with $tab.State.Certificate -}}
     <dl class="facts mb-2">
       <div><dt>{{text "sites_tls.names"}}</dt><dd>{{range $i, $name := .Names}}{{if $i}}{{comma}}{{end}}{{$name}}{{end}}</dd></div>

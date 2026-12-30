@@ -47,12 +47,9 @@ func TestProgramGolden(t *testing.T) {
 		t.Error("a program is in another sandbox than a cron job")
 	}
 	for _, f := range programScripts() {
-		if f.uid != 0 || f.gid != 0 || f.mode.Perm()&0o022 != 0 || !fromTemplate(f.path) {
+		if f.uid != 0 || f.gid != 0 || f.mode.Perm()&0o022 != 0 {
 			t.Errorf("%s is %o %d:%d", f.path, f.mode, f.uid, f.gid)
 		}
-	}
-	if fromTemplate(command.path) || fromTemplate(programRecordPath("sp_a", "queue")) || !fromTemplate(unit.path) {
-		t.Error("the panel takes the wrong files for its templates")
 	}
 	// The numbers that the scripts have as well.
 	end := string(programEndScript)
@@ -496,7 +493,7 @@ func TestAChangeOfProgramsSurvivesACrash(t *testing.T) {
 			for what, again := range map[string]func(s *server) error{
 				"it is asked for again": change,
 				"the site is applied":   func(s *server) error { _, err := s.applyCertified(t.Context(), spec, quiet); return err },
-				"the files are renewed": func(s *server) error { return s.renewSite(gently(t.Context()), spec.Domain) },
+				"the files are renewed": func(s *server) error { return s.renewSite(t.Context(), spec.Domain) },
 			} {
 				s, _, _ := point.start(t)
 				if power {
@@ -539,7 +536,7 @@ func TestTheRenewalRestartsNoProgram(t *testing.T) {
 		s.outdate(path)
 	}
 	s.reset()
-	if err := s.renewSite(gently(t.Context()), spec.Domain); err != nil {
+	if err := s.renewSite(t.Context(), spec.Domain); err != nil {
 		t.Fatal(err)
 	}
 	if s.read(unit) != want || s.read(programScript) != string(programRunScript) || s.read(programEnd) != string(programEndScript) || !strings.Contains(strings.Join(s.lines(), "\n"), "daemon-reload") {
@@ -547,18 +544,6 @@ func TestTheRenewalRestartsNoProgram(t *testing.T) {
 	}
 	if n := s.programs.starts[unitOfProgram(spec, "queue")]; n != 1 {
 		t.Errorf("it was started %d times", n)
-	}
-	// What somebody has changed by hand stays until the site is applied.
-	s.write(unit, want+"# mine\n")
-	if err := s.renewSite(gently(t.Context()), spec.Domain); err != nil || !strings.HasSuffix(s.read(unit), "# mine\n") {
-		t.Errorf("%v: %s", err, s.read(unit))
-	}
-	if state := s.status(spec); !slices.Equal(state.ByHand, []string{unit}) {
-		t.Errorf("changed by hand: %q", state.ByHand)
-	}
-	s.apply(spec)
-	if s.read(unit) != want {
-		t.Error("applying the site leaves the unit as it was")
 	}
 }
 
@@ -824,11 +809,11 @@ func TestADeletionThatWasCutOffLeavesNoProgramOff(t *testing.T) {
 				t.Fatal(err)
 			}
 			was := s.running[unit]
-			if err := s.renewSite(gently(t.Context()), spec.Domain); err != nil || s.running[unit] != was {
+			if err := s.renewSite(t.Context(), spec.Domain); err != nil || s.running[unit] != was {
 				t.Errorf("before %q: %v, it runs: %v", point.line, err, s.running[unit])
 			}
 			held()
-			if err := s.renewSite(gently(t.Context()), spec.Domain); err != nil || !s.running[unit] {
+			if err := s.renewSite(t.Context(), spec.Domain); err != nil || !s.running[unit] {
 				t.Errorf("before %q, power %v: %v, it runs: %v", point.line, power, err, s.running[unit])
 			}
 		}
@@ -1188,7 +1173,7 @@ func TestWhatEndsAPause(t *testing.T) {
 		}, true},
 		"the files are renewed": {func(s *server, spec api.SiteSpec) {
 			s.outdate(programUnitPath(spec.User.String(), "queue"))
-			s.mustDo(s.renewSite(gently(t.Context()), spec.Domain))
+			s.mustDo(s.renewSite(t.Context(), spec.Domain))
 		}, true},
 		"a restore": {func(s *server, spec api.SiteSpec) {
 			s.mustDo(s.Restore(t.Context(), RestoreOptions{Site: spec.Domain, WithoutBackup: true}, quiet))
@@ -1451,8 +1436,8 @@ func TestProgramsApartGoOn(t *testing.T) {
 		if got := strings.Join(s.reloads(spec), " "); got != wantReloads || starts() != wantStarts {
 			t.Errorf("%s: simple-panel site reload restarts %q, want %q; %s starts, want %s", when, got, wantReloads, starts(), wantStarts)
 		}
-		if state := s.status(spec); len(state.Drift) > 0 || len(state.ByHand) > 0 {
-			t.Errorf("%s: drift %q, by hand %q", when, state.Drift, state.ByHand)
+		if state := s.status(spec); len(state.Drift) > 0 {
+			t.Errorf("%s: drift %q", when, state.Drift)
 		}
 		if marks := s.files(unfinishedDir); marks != "" {
 			t.Errorf("%s: markers %q", when, marks)
@@ -1505,20 +1490,6 @@ func TestProgramsApartGoOn(t *testing.T) {
 	spec.Enabled = true
 	s.apply(spec)
 	check("enabled again", "queue", "5 3")
-
-	// Who has changed the unit by hand keeps it, and hears what that means.
-	path := reloadServicePath(spec.User.String())
-	mine := s.read(path) + "# mine\n"
-	s.write(path, mine)
-	said := ""
-	if _, err := s.applyPrograms(t.Context(), programsApply(t, spec, []string{"queue apart 10 x"}), func(line string) { said += line + "\n" }); err != nil {
-		t.Fatal(err)
-	}
-	if s.read(path) != mine || !strings.Contains(said, "Somebody has changed "+path+" by hand") {
-		t.Errorf("said %q", said)
-	}
-	s.apply(spec)
-	check("applied again", "", "5 3")
 }
 
 // If the agent dies before systemd has read the unit of simple-panel site reload, the next look has it do that.
@@ -1542,7 +1513,7 @@ func TestSiteReloadKnowsAChangeThatWasCutOff(t *testing.T) {
 		t.Errorf("drift %q", state.Drift)
 	}
 	s.reset()
-	if err := s.renewSite(gently(t.Context()), spec.Domain); err != nil || !strings.Contains(strings.Join(s.lines(), "\n"), "daemon-reload") {
+	if err := s.renewSite(t.Context(), spec.Domain); err != nil || !strings.Contains(strings.Join(s.lines(), "\n"), "daemon-reload") {
 		t.Errorf("%v: %q", err, s.lines())
 	}
 	if state := s.status(spec); len(state.Drift) > 0 || s.programs.starts[unitOfProgram(spec, "queue")] != 1 {

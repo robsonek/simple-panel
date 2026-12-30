@@ -1,10 +1,28 @@
 # Własne ustawienia
 
-Niektórych ustawień nie ma w panelu. Możesz wprowadzić je na serwerze, w plikach, których panel nie rusza.
+Niektórych ustawień nie ma w panelu. Możesz wprowadzić je na serwerze, we własnych plikach, których panel nigdy nie zmienia.
+
+Pliki samego panelu nie są na to miejscem: zapisuje je od nowa w ciągu sześciu godzin oraz zawsze, gdy zmieniasz coś, czego dotyczą. Twoja zmiana wtedy przepada i nie zostaje żadna jej kopia. Większość z nich zaczyna się od `# Managed by simple-panel`. Cztery wracają później: te dla logowania przez SSH, dla `sudo` i dla źródeł pakietów, gdy ponownie uruchomisz `sudo simple-panel setup`, a harmonogram kopii zapasowych, gdy wybierzesz go na stronie **Kopie zapasowe**.
+
+| Czego dotyczą | Gdzie wpisać własne ustawienia | Kiedy zaczynają działać |
+|---|---|---|
+| nginx, dla jednej witryny | `/etc/nginx/simple-panel.d/DOMAIN/own.conf` | `sudo simple-panel nginx reload` |
+| nginx jako całość | `/etc/nginx/simple-panel.d/all/own.conf` | `sudo simple-panel nginx reload` |
+| PHP, dla wszystkich witryn z jedną wersją | `/etc/php/VERSION/fpm/conf.d/99-own.ini` dla stron, a `/etc/php/VERSION/cli/conf.d/99-own.ini` dla zadań crona, programów i SSH | Uruchom ponownie PHP witryn na stronie **Serwer**, a programy na zakładce **Programy** ich witryny |
+| MariaDB | `/etc/mysql/mariadb.conf.d/99-own.cnf` | Uruchom ponownie MariaDB na stronie **Serwer** |
+| fail2ban | `/etc/fail2ban/jail.local` | Uruchom ponownie fail2ban na stronie **Serwer** |
+| Serwer SSH | `/etc/ssh/sshd_config.d/50-own.conf` | `sudo sshd -t && sudo systemctl reload ssh` |
+| Jądro systemu | `/etc/sysctl.d/99-own.conf` | `sudo sysctl --system` |
+| Usługa taka jak nginx albo MariaDB | Plik tworzy `sudo systemctl edit nginx` | Uruchom ponownie usługę na stronie **Serwer** |
+| Zadania crona, które nie należą do żadnej witryny | `/etc/cron.d/own` albo `sudo crontab -e` | Od razu |
+| Logi innych programów | `/etc/logrotate.d/own` | Przy następnej rotacji |
+| Aktualizacje | `/etc/apt/apt.conf.d/99-own` | Przy następnym uruchomieniu |
+
+Jeśli panel ustawia to samo, dla PHP, SSH i usług obowiązuje jego wartość: limity PHP są na zakładce **PHP** witryny, a SSH bierze pierwszą wartość, jaką znajdzie. Dla MariaDB, fail2ban, jądra systemu i aktualizacji obowiązuje Twoja. Nie zmieniaj więc `bind-address` w MariaDB, dzięki któremu z bazami danych nie można połączyć się z zewnątrz. Ustawienia jądra, które oddzielają witryny od siebie, są włączane z powrotem.
 
 ## Dyrektywy dla nginx
 
-Ich miejsce jest w `/etc/nginx/simple-panel.d/DOMAIN/*.conf`, z Twoją domeną zamiast `DOMAIN`. Panel dołącza te pliki do witryny i nigdy ich nie zmienia. Tego katalogu nie ma, dopóki go nie utworzysz:
+Miejsce tych dla jednej witryny jest w `/etc/nginx/simple-panel.d/DOMAIN/*.conf`, z Twoją domeną zamiast `DOMAIN`. Tego katalogu nie ma, dopóki go nie utworzysz:
 
 ```sh
 sudo mkdir -p /etc/nginx/simple-panel.d/example.com
@@ -13,6 +31,8 @@ sudo simple-panel nginx reload
 ```
 
 Ostatnie polecenie sprawdza wszystko, czego nginx używa na tym serwerze, i wczytuje to na nowo tylko wtedy, gdy jest poprawne. Zwykłe `sudo nginx -t` sprawdza inny plik, którego ten serwer nie używa, i nic nie mówi o Twoim.
+
+**Jeśli nginx odrzuca Twój plik,** witryny działają dalej z tym, co nginx wczytał wcześniej. Ale dopóki plik nie jest poprawny, nie można zmienić niczego w żadnej witrynie, a po ponownym uruchomieniu serwera nginx by nie wystartował. To polecenie i strona każdej witryny mówią, o którą linię chodzi.
 
 Ten przykład działa dla każdego rodzaju witryny. Sprawia, że inne witryny nie mogą pokazywać Twojej na swoich stronach:
 
@@ -30,13 +50,30 @@ location ^~ /old-shop/ {
 
 Uważaj z `location`. To, co tam napiszesz, zastępuje to, co panel ma dla tych ścieżek: bez Twojego własnego `proxy_pass` odwrotne proxy nie przekazuje ich dalej, a witryna PHP nie wysyła ich do `index.php`. Test tego nie wykrywa, więc obejrzyj potem witrynę.
 
-Te pliki są wewnątrz bloku `server` witryny, więc własny blok `server` nie jest tam możliwy. Witryna, która jest wyłączona, ich nie używa.
+Te pliki są wewnątrz bloku `server` witryny. Witryna, która jest wyłączona, ich nie używa.
 
-Kopie zapasowe zawierają te pliki, ale żadne polecenie ich nie przywraca, zobacz [Po odzyskaniu](recovery.md#after-a-recovery).
+### Dla nginx jako całości
 
-## Pliki, które zapisuje panel
+Pliki `/etc/nginx/simple-panel.d/all/*.conf` dotyczą wszystkich witryn. Są wewnątrz bloku `http`, więc to jest miejsce na `map`, `log_format`, `limit_req_zone` albo własny blok `server`:
 
-Nie zmieniaj ich, na przykład tych w `/etc/simple-panel/nginx`. Aktualizacja panelu zostawia taką zmianę, a panel Ci ją pokazuje. Ale zawsze, gdy zmieniasz w panelu ustawienia witryny albo jej Redisa, zadania crona lub programy, jej pliki są zapisywane od nowa i Twoja zmiana wtedy przepada. Przy ustawieniach panel najpierw wymienia te pliki i prosi o kod, chyba że witryna jest wyłączona. Większość z nich zaczyna się od `# Managed by simple-panel`.
+```nginx
+map $http_user_agent $bad_bot {
+    default      0;
+    ~*ExampleBot 1;
+}
+```
+
+Plik dla jednej witryny może tego potem użyć:
+
+```nginx
+if ($bad_bot) {
+    return 403;
+}
+```
+
+Dyrektywa, którą panel już tam ma, na przykład `gzip` albo `ssl_protocols`, nie może tam wystąpić dwa razy: nginx mówi wtedy, że to duplikat. Wpisz ją do pliku każdej witryny, która potrzebuje innej wartości.
+
+Kopie zapasowe zawierają pliki obu rodzajów, ale żadne polecenie ich nie przywraca, zobacz [Po odzyskaniu](recovery.md#after-a-recovery).
 
 ## Jak długo błędne hasła blokują adres
 

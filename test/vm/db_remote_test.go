@@ -71,15 +71,7 @@ func mariadbAsSetup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := func() {
-		t.Helper()
-		if err := agent.RecordWritten("/", func(uid, gid int) (int, int) { return uid, gid }, agent.MariaDBConf, data); err != nil {
-			t.Fatal(err)
-		}
-	}
-	record()
 	write(t, agent.MariaDBConf, string(data))
-	record()
 }
 
 // squat takes port 3306 at one address of this server without listening there, so nobody sees it, but MariaDB cannot have all addresses.

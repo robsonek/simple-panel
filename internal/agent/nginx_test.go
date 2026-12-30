@@ -1,9 +1,12 @@
 package agent
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"log/slog"
 	"maps"
+	"net/netip"
 	"os"
 	"regexp"
 	"slices"
@@ -12,6 +15,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 )
 
@@ -96,7 +100,7 @@ func TestEnsureNginxBaseReloadsAgainAfterAFailure(t *testing.T) {
 // A new version of the panel may bring another configuration.
 func TestUpdateNginxBaseAfterAnUpgrade(t *testing.T) {
 	outdate := func(s *server) {
-		s.writeAsPanel(nginxConf, strings.Replace(s.read(nginxConf), "$limited_site zone", "$server_name zone", 1))
+		s.write(nginxConf, strings.Replace(s.read(nginxConf), "$limited_site zone", "$server_name zone", 1))
 	}
 	test, reload := "/usr/sbin/nginx -t -q -c /etc/simple-panel/nginx/nginx.conf", systemctl+" reload-or-restart nginx.service"
 
@@ -111,7 +115,7 @@ func TestUpdateNginxBaseAfterAnUpgrade(t *testing.T) {
 	// The name servers are not part of the version: at the start of the system they
 	// may not be known yet.
 	s.write("/etc/resolv.conf", "")
-	if changed, err := s.renewNginx(gently(t.Context())); !changed || err != nil {
+	if changed, err := s.renewNginx(t.Context()); !changed || err != nil {
 		t.Fatalf("%v, %v", changed, err)
 	}
 	if got := s.read(nginxConf); got != want {
@@ -124,14 +128,14 @@ func TestUpdateNginxBaseAfterAnUpgrade(t *testing.T) {
 		t.Errorf("ran %q", s.lines())
 	}
 	s.reset()
-	if changed, err := s.renewNginx(gently(t.Context())); changed || err != nil || len(s.lines()) > 0 {
+	if changed, err := s.renewNginx(t.Context()); changed || err != nil || len(s.lines()) > 0 {
 		t.Errorf("again: %v, %v, %q", changed, err, s.lines())
 	}
 
 	// nginx is not started by this.
 	outdate(s)
 	delete(s.running, nginxService)
-	if changed, err := s.renewNginx(gently(t.Context())); !changed || err != nil || !slices.Equal(s.lines(), []string{test}) {
+	if changed, err := s.renewNginx(t.Context()); !changed || err != nil || !slices.Equal(s.lines(), []string{test}) {
 		t.Errorf("while nginx does not run: %v, %v, %q", changed, err, s.lines())
 	}
 
@@ -139,7 +143,7 @@ func TestUpdateNginxBaseAfterAnUpgrade(t *testing.T) {
 	outdate(s)
 	before := s.snapshot()
 	s.fail["nginx -t"] = "nginx: [emerg] no"
-	if changed, err := s.renewNginx(gently(t.Context())); changed || err == nil || !maps.Equal(before, s.snapshot()) {
+	if changed, err := s.renewNginx(t.Context()); changed || err == nil || !maps.Equal(before, s.snapshot()) {
 		t.Errorf("nginx refuses it: %v, %v", changed, err)
 	}
 }
@@ -169,7 +173,7 @@ func TestUploadsWaitForTheVirtualHostOfThePanel(t *testing.T) {
 	s.running[nginxService] = true
 	d := domain(t, "panel.example")
 	s.write(SetupPath, `{"Domain": "panel.example", "Email": "a@example.com", "Finished": true}`)
-	s.writeAsPanel(PanelVhost, strings.Replace(string(PanelVhostConf(PanelHost{Domain: d})), "proxy_request_buffering", "# proxy_request_buffering", 1))
+	s.write(PanelVhost, strings.Replace(string(PanelVhostConf(PanelHost{Domain: d})), "proxy_request_buffering", "# proxy_request_buffering", 1))
 	site := staticSite(t, "a.test")
 	s.apply(site)
 	blocked := func() bool {
@@ -190,20 +194,19 @@ func TestUploadsWaitForTheVirtualHostOfThePanel(t *testing.T) {
 	}
 
 	s.fail["nginx -t"] = "nginx: [emerg] no"
-	if _, err := s.renewNginx(gently(t.Context())); err == nil || !blocked() {
+	if _, err := s.renewNginx(t.Context()); err == nil || !blocked() {
 		t.Errorf("after an update that failed: %v", err)
 	}
 	delete(s.fail, "nginx -t")
-	if changed, err := s.renewNginx(gently(t.Context())); !changed || err != nil || blocked() {
+	if changed, err := s.renewNginx(t.Context()); !changed || err != nil || blocked() {
 		t.Errorf("after the update: %v, %v", changed, err)
 	}
 	if got := s.read(PanelVhost); got != string(PanelVhostConf(PanelHost{Domain: d})) {
 		t.Errorf("virtual host of the panel:\n%s", got)
 	}
 
-	s.write(PanelVhost, s.read(PanelVhost)+"# mine\n")
-	if state, err := s.tlsStatus(t.Context(), api.SiteRef{Domain: site.Domain}, nil); err != nil || !strings.Contains(state.UploadsBlocked, "Somebody has changed") {
-		t.Errorf("changed by hand: %q, %v", state.UploadsBlocked, err)
+	if s.write(PanelVhost, s.read(PanelVhost)+"# mine\n"); !blocked() {
+		t.Error("a key can be uploaded through a virtual host that somebody has changed")
 	}
 	s.write(PanelVhost, string(PanelVhostConf(PanelHost{Domain: d})))
 
@@ -235,50 +238,48 @@ func TestNginxReadsTheHostsOfAnUpgradeOnce(t *testing.T) {
 			}
 		}
 	}
-	if changed, err := s.renewNginx(gently(t.Context())); !changed || err != nil || s.read(nginxConf) != want[nginxConf] || s.read(vhostPath(plain.Domain)) != before[vhostPath(plain.Domain)] {
+	if changed, err := s.renewNginx(t.Context()); !changed || err != nil || s.read(nginxConf) != want[nginxConf] || s.read(vhostPath(plain.Domain)) != before[vhostPath(plain.Domain)] {
 		t.Errorf("nginx refuses all of them together: %v, %v", changed, err)
 	}
 	s.before = nil
 	s.reset()
-	if changed, err := s.renewNginx(gently(t.Context())); !changed || err != nil {
+	if changed, err := s.renewNginx(t.Context()); !changed || err != nil {
 		t.Fatalf("%v, %v", changed, err)
 	}
 	if lines := []string{"/usr/sbin/nginx -t -q -c /etc/simple-panel/nginx/nginx.conf", systemctl + " reload-or-restart nginx.service"}; !slices.Equal(s.lines(), lines) {
 		t.Errorf("ran %q, want one change", s.lines())
 	}
-	for _, spec := range []api.SiteSpec{plain, other} {
+	for _, spec := range []api.SiteSpec{plain, other, edited} {
 		if s.read(vhostPath(spec.Domain)) != want[vhostPath(spec.Domain)] || len(s.status(spec).Drift) > 0 {
 			t.Errorf("%s: %q", spec.Domain, s.status(spec).Drift)
 		}
 	}
-	if s.read(vhostPath(edited.Domain)) != before[vhostPath(edited.Domain)] || len(s.status(edited).Drift) == 0 {
-		t.Errorf("the edited file:\n%s", s.read(vhostPath(edited.Domain)))
-	}
 }
 
-// nginx cannot use link-local name servers, so none that is in its files stays there.
-func TestUpdateReplacesNameServersThatAreOutOfReach(t *testing.T) {
+// nginx asks the name servers of the system, whatever its file has: none that it cannot reach, and nothing that is no address.
+func TestARenewalWritesTheNameServersOfTheSystem(t *testing.T) {
 	for resolv, want := range map[string]string{
 		"nameserver 192.0.2.1\n":       "192.0.2.1",
-		"nameserver 169.254.169.254\n": "",
+		"nameserver 169.254.169.254\n": "", // that of systemd-resolved, which may never answer
+		"nameserver ns.example.com\n":  "",
 	} {
 		s := newServer(t)
 		s.running[nginxService] = true
 		spec := proxySite(t, "name.test", "http://app.example.com")
 		s.apply(spec)
 		s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
-		s.writeAsPanel(nginxConf, strings.Replace(s.read(nginxConf), "resolver 127.0.0.53;", "resolver 169.254.169.254;", 1))
+		s.write(nginxConf, strings.Replace(s.read(nginxConf), "resolver 127.0.0.53;", "resolver ns.example.com 10.0.0.300;", 1))
 		s.write("/etc/resolv.conf", resolv)
 		var log strings.Builder
 		previous := slog.Default()
 		slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
-		changed, err := s.renewNginx(gently(t.Context()))
+		changed, err := s.renewNginx(t.Context())
 		slog.SetDefault(previous)
 		if !changed || err != nil {
 			t.Fatalf("%v, %v", changed, err)
 		}
-		if got := strings.Join(presentResolvers([]byte(s.read(nginxConf))), " "); got != want {
-			t.Errorf("name servers %q, want %q", got, want)
+		if conf := s.read(nginxConf); !strings.Contains(conf, "    resolver "+cmp.Or(want, "127.0.0.53")+";\n") {
+			t.Errorf("want the name server %q:\n%s", want, conf)
 		}
 		lost := want == ""
 		if got := strings.Contains(log.String(), "level=ERROR") && strings.Contains(log.String(), "name.test"); got != lost {
@@ -287,6 +288,123 @@ func TestUpdateReplacesNameServersThatAreOutOfReach(t *testing.T) {
 		if got := s.status(spec).Attention != ""; got != lost {
 			t.Errorf("attention %q", s.status(spec).Attention)
 		}
+	}
+}
+
+// While /etc/resolv.conf is empty or gone, a renewal takes no name server away from nginx that works.
+func TestNginxKeepsItsNameServersWhileThereAreNoOthers(t *testing.T) {
+	const has = "    resolver 192.0.2.1 [2001:db8::53];\n"
+	for name, tt := range map[string]struct{ line, want string }{
+		"as it was":       {has, has},
+		"with a name":     {"    resolver ns.example.com 192.0.2.1 10.0.0.300 169.254.169.254 [2001:db8::53] valid=30s;\n", has},
+		"none at all":     {"", "    resolver 127.0.0.53;\n"},
+		"nothing of that": {"    resolver ns.example.com;\n", "    resolver 127.0.0.53;\n"},
+	} {
+		for _, gone := range []bool{false, true} {
+			s := newServer(t)
+			s.running[nginxService] = true
+			s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
+			s.write(nginxConf, strings.Replace(s.read(nginxConf), "    resolver 127.0.0.53;\n", tt.line, 1))
+			s.write("/etc/resolv.conf", "")
+			if gone {
+				if err := os.Remove(s.at("/etc/resolv.conf")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := s.renewNginx(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if conf := s.read(nginxConf); !strings.Contains(conf, tt.want) {
+				t.Errorf("%s, gone %t: want %q:\n%s", name, gone, tt.want, conf)
+			}
+			if others, err := s.asksOthers(); err != nil || others {
+				t.Errorf("%s, gone %t: still to be done: %t, %v", name, gone, others, err)
+			}
+			s.write("/etc/resolv.conf", "nameserver 192.0.2.7\n")
+			if _, err := s.renewNginx(t.Context()); err != nil || !strings.Contains(s.read(nginxConf), "    resolver 192.0.2.7;\n") {
+				t.Errorf("%s, gone %t: not the new one: %v", name, gone, err)
+			}
+		}
+	}
+}
+
+// The owner enters other name servers, for example those that know an internal name. A target is checked with these, so nginx
+// has to ask them before the site counts, and for the sites that are there soon afterwards.
+func TestNginxAsksTheNameServersThatATargetIsCheckedWith(t *testing.T) {
+	const before, after = "    resolver 127.0.0.53;\n", "    resolver 192.0.2.1 [2001:db8::53];\n"
+	named, address := proxySite(t, "name.test", "http://app.example.com"), proxySite(t, "address.test", "http://127.0.0.1:3000")
+	start := func() *server {
+		s := newServer(t)
+		s.running[nginxService] = true
+		s.apply(address)
+		s.write("/etc/resolv.conf", "nameserver 192.0.2.1\nnameserver 2001:db8::53\n")
+		return s
+	}
+	asks := func(s *server, when, want string) {
+		t.Helper()
+		if conf := s.read(nginxConf); !strings.Contains(conf, want) {
+			t.Errorf("%s: want %q:\n%s", when, want, conf)
+		}
+	}
+
+	s := start()
+	address.Aliases = []ident.Domain{domain(t, "www.address.test")}
+	s.apply(address)
+	asks(s, "a site that needs no name", before)
+	seen := ""
+	s.asNginx = func(context.Context, string) ([]netip.Addr, bool) {
+		seen = s.read(nginxConf)
+		return []netip.Addr{netip.MustParseAddr("192.0.2.80")}, true
+	}
+	s.write(portRange, "32768\t60999\n")
+	inRange := proxySite(t, "name.test", "http://app.example.com:40000")
+	s.apply(inRange)
+	asks(s, "a site with a name", after)
+	if !strings.Contains(seen, after) {
+		t.Error("the target was looked up before nginx had the name servers")
+	}
+	s.apply(named)
+	asks(s, "another target", after)
+
+	// nginx refuses the file: it goes on with the one before, and the site is not there.
+	s = start()
+	s.breaks("nginx -t", "nginx: [emerg] no")
+	if _, err := s.applySite(t.Context(), named, func(string) {}); err == nil {
+		t.Error("the site was applied")
+	}
+	asks(s, "refused", before)
+	if there, err := s.exists(specPath(named.Domain)); there || err != nil {
+		t.Errorf("the site is there: %t, %v", there, err)
+	}
+
+	// Without any change of a site.
+	s = start()
+	release, err := s.acquire(t.Context(), changeLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := followWait
+	defer func() { followWait = previous }()
+	followWait = time.Millisecond
+	if err := s.followNameServers(t.Context()); err != nil {
+		t.Error(err)
+	}
+	asks(s, "while somebody else changes the server", before)
+	release()
+	followWait = previous
+	if err := s.followNameServers(t.Context()); err != nil {
+		t.Error(err)
+	}
+	asks(s, "after a while", after)
+	s.write("/etc/resolv.conf", "")
+	if err := s.followNameServers(t.Context()); err != nil {
+		t.Error(err)
+	}
+	asks(s, "a file that is empty for a moment", after)
+	s.reset()
+	s.write("/etc/resolv.conf", "nameserver 192.0.2.1\nnameserver 2001:db8::53\noptions edns0\n")
+	if err := s.followNameServers(t.Context()); err != nil || len(s.lines()) > 0 {
+		t.Errorf("nothing has changed: %v", err)
 	}
 }
 
@@ -330,5 +448,33 @@ func TestStatusWarnsBeforeNginxCannotStart(t *testing.T) {
 	s.fail["nginx -t"] = "nginx: [emerg] no"
 	if state := s.status(spec); len(state.Warnings) > 0 || !strings.Contains(state.Attention, "nginx does not run") {
 		t.Errorf("without nginx: %+v", state)
+	}
+}
+
+// Root breaks a file of the panel and restarts the server: nginx does not start until the agent has put the file right. One
+// that somebody has stopped stays off.
+func TestNginxStartsOnceItsFilesAreRight(t *testing.T) {
+	for state, starts := range map[string]bool{"failed failed": true, "inactive dead": false} {
+		s := installed(t)
+		if info, err := os.Stat(s.at(customDir + "/all")); err != nil || !info.IsDir() {
+			t.Errorf("there is no place for directives of the owner: %v", err)
+		}
+		s.outdate(nginxConf)
+		delete(s.running, nginxService)
+		s.states[nginxService] = state
+		s.reset()
+		if !s.RenewFiles(t.Context()) || s.running[nginxService] != starts {
+			t.Errorf("%s: it runs: %t, ran %q", state, s.running[nginxService], s.lines())
+		}
+	}
+}
+
+// The directory for all sites stands beside those of the single ones, which have the name of a domain, also one such as app.conf.
+func TestNoSiteHasTheNameOfTheDirectoryForAll(t *testing.T) {
+	if domain, err := ident.ParseDomain("all"); err == nil {
+		t.Errorf("%s is a domain", domain)
+	}
+	if conf := installed(t).read(nginxConf); !strings.Contains(conf, "include "+customDir+"/all/*.conf;") || strings.Contains(conf, "include "+customDir+"/*") {
+		t.Errorf("nginx reads other files of the owner:\n%s", conf)
 	}
 }

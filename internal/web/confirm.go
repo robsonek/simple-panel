@@ -83,7 +83,6 @@ var actionTexts = map[string]texts.Text{
 	"Take over Redis":                           texts.Of("confirm.do_take_over_redis"),
 	"Turn off automatic updates":                texts.Of("confirm.do_turn_off_automatic_updates"),
 	"Upload a certificate":                      texts.Of("confirm.do_upload_a_certificate"),
-	"Write the file again":                      texts.Of("confirm.do_write_the_file_again"),
 }
 
 // actionTitle returns the title for the name of an action.

@@ -285,7 +285,7 @@ func TestTheRenewalTellsCron(t *testing.T) {
 	at := time.Now().Truncate(time.Second)
 	s.setTimes(at, cronTablePath(spec.User.String()), crontabDir)
 	r := &renewal{}
-	s.renewServer(gently(context.Background()), r, nil)
+	s.renewServer(context.Background(), r)
 	if i := slices.IndexFunc(r.Problems, func(p partProblem) bool { return p.Part == cronPart }); i >= 0 {
 		t.Error(r.Problems[i])
 	}

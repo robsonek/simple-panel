@@ -136,9 +136,7 @@ type SiteSpec struct {
 	AnyCertificate bool
 	Access         AccessSpec
 	TLS            TLSSpec
-	// Only there if it says something, like all that comes later: the agent compares its record of a site with what it would
-	// write today, and one of an earlier version must not count as changed by hand.
-	Network NetworkSpec `json:",omitzero"`
+	Network        NetworkSpec `json:",omitzero"`
 }
 
 // SiteApply is a SiteSpec to be applied.
@@ -253,9 +251,6 @@ type SiteState struct {
 	// OfServer are those of Drift and Warnings that are about the server and not about this site alone. The user of the site does not
 	// get to read them.
 	OfServer []string
-	// ByHand are the files of the site that somebody has changed. Applying the site, also with
-	// other settings, writes them again.
-	ByHand []string
 	// Applied is SiteSpec.Fingerprint of what was applied last.
 	Applied string
 	// Attention, if not empty, says why the site needs somebody to act.

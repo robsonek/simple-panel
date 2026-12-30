@@ -714,7 +714,7 @@ func TestTheUserOfASiteLearnsNothingAboutOthers(t *testing.T) {
 	// As the agent writes them, see TestWhatIsAboutTheServerIsNamed there. The first ones are about files of the site and
 	// its units, whose names follow from its own.
 	user := p.site.Spec.User.String()
-	mine := []string{"/etc/systemd/system/sp-fpm-" + user + ".service was changed", "/etc/simple-panel/nginx/sites/shop.example.conf is still that of an earlier version of the panel",
+	mine := []string{"/etc/systemd/system/sp-fpm-" + user + ".service was changed", "/etc/simple-panel/nginx/sites/shop.example.conf was changed",
 		"sp-reload-" + user + ".socket is not running, so the site cannot reload its PHP", "/var/log/simple-panel/sites/shop.example/php.log is missing", "/run/sp-fpm-" + user + "/fpm.sock is missing"}
 	p.state.OfServer = []string{leak, "fs.protected_symlinks is 0, so a site can lead programs of others astray with links in shared directories such as /tmp", agent.LinkProblem(api.SiteLogDir),
 		"/etc/ssh/sshd_config.d/01-simple-panel-sites.conf was changed", "the account " + user + " is open, although a key of the site itself could let somebody in: /etc/ssh/sshd_config.d/01-simple-panel-sites.conf was changed"}
@@ -1026,13 +1026,13 @@ func TestTroublesWithTheSameKeyHaveNames(t *testing.T) {
 	for _, about := range []string{api.UnguardedKernel, api.UnguardedPorts, api.UnguardedModule, api.UnguardedName, api.UnguardedPeople, api.UnguardedStart} {
 		p.status.Unguarded = append(p.status.Unguarded, api.Unguarded{About: about, What: "x"})
 	}
-	p.status.NetworkProblem, p.status.NetworkLoose, p.status.NetworkWaited = "no", "a.example", "a.example"
+	p.status.NetworkProblem, p.status.NetworkWaited = "no", "a.example"
 	var got []string
 	for _, problem := range p.serverReport().Problems {
 		got = append(got, problem.Key+" "+strings.Join(problem.Names, "+"))
 	}
 	slices.Sort(got)
-	if want := []string{"kernel-guard kernel", "kernel-guard module", "kernel-guard name", "kernel-guard people", "kernel-guard start", "network-rules files", "network-rules rules", "network-rules start", "ssh-exceptions one+two"}; !slices.Equal(got, want) {
+	if want := []string{"kernel-guard kernel", "kernel-guard module", "kernel-guard name", "kernel-guard people", "kernel-guard start", "network-rules rules", "network-rules start", "ssh-exceptions one+two"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 }

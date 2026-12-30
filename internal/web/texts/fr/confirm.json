@@ -56,6 +56,5 @@
   "do_set_the_password_of_the_site": "Définir le mot de passe du site",
   "do_take_over_redis": "Reprendre Redis",
   "do_turn_off_automatic_updates": "Désactiver les mises à jour automatiques",
-  "do_upload_a_certificate": "Importer un certificat",
-  "do_write_the_file_again": "Réécrire le fichier"
+  "do_upload_a_certificate": "Importer un certificat"
 }

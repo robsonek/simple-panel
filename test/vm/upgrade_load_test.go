@@ -388,7 +388,7 @@ func TestUpgradeUnderLoadFromTheNewestRelease(t *testing.T) {
 	within(t, 30*time.Second, "visitors get the new release", func() bool { return visitsBody(t, "http://deployed.test/") == "release 2" })
 	within(t, 3*time.Minute, "the agent has looked at all files", func() bool {
 		list, err := call[api.FileList](t, api.OpFileList, struct{}{})
-		return err == nil && !list.Looking && len(list.Changed)+len(list.Problems)+len(list.Notes) == 0
+		return err == nil && !list.Looking && len(list.Problems)+len(list.Notes) == 0
 	})
 	time.Sleep(40 * time.Second) // the slowest pages have ended, and nothing comes later
 

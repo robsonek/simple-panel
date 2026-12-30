@@ -340,7 +340,7 @@ func (a *Agent) followCron(ctx context.Context, spec api.SiteSpec, uid int) erro
 	if err != nil {
 		return err
 	}
-	if err := a.syncCron(ctx, ctx, spec, uid, jobs); err != nil {
+	if err := a.syncCron(ctx, spec, uid, jobs); err != nil {
 		return err
 	}
 	// Whatever it finds is not from this site being applied, and must not keep it from that.
@@ -353,9 +353,8 @@ func (a *Agent) followCron(ctx context.Context, spec api.SiteSpec, uid int) erro
 // syncCron makes the files and units of the jobs of a site those of jobs, which
 // are all of them. It can be repeated after an interruption at any point. A job
 // that goes is stopped, and so is one that may overlap from now on or no longer, because its unit
-// goes, and every job of a disabled site. own is the context for the units
-// and the table, which are the jobs themselves, and ctx that for what others use as well.
-func (a *Agent) syncCron(ctx, own context.Context, spec api.SiteSpec, uid int, jobs []api.CronJob) error {
+// goes, and every job of a disabled site.
+func (a *Agent) syncCron(ctx context.Context, spec api.SiteSpec, uid int, jobs []api.CronJob) error {
 	user := spec.User.String()
 	installed, err := a.jobUnits(user)
 	if err != nil {
@@ -404,19 +403,7 @@ func (a *Agent) syncCron(ctx, own context.Context, spec api.SiteSpec, uid int, j
 			return err
 		}
 		for _, f := range files {
-			// Records and commands always: they say what is to be done.
-			if fromTemplate(f.path) {
-				dealing := own
-				if f.path == cronScript || f.path == cronStarter || f.path == slicePath(user) {
-					dealing = ctx // others use them as well
-				}
-				if due, err := a.mustWrite(dealing, &f); err != nil {
-					return err
-				} else if !due {
-					continue
-				}
-			}
-			if err := a.writeFile(f); err != nil {
+			if err := a.writeDue(f); err != nil {
 				return err
 			}
 		}
@@ -450,10 +437,7 @@ func (a *Agent) syncCron(ctx, own context.Context, spec api.SiteSpec, uid int, j
 		return nil
 	}
 	// A new table makes cron read all of them again, so only when it differs.
-	if due, err := a.mustWrite(own, &table); err != nil || !due {
-		return err
-	}
-	return a.writeFile(table)
+	return a.writeDue(table)
 }
 
 // leavingJobs is what has to go before the jobs of a site can be as they should.
@@ -613,11 +597,7 @@ func (a *Agent) dropCronLines(table string, words []string) error {
 	case !jobs:
 		return a.remove(table)
 	}
-	f, err := a.derived(file{path: table, mode: 0o644}, kept)
-	if err != nil {
-		return err
-	}
-	return a.writeFile(f)
+	return a.writeFile(file{path: table, data: kept, mode: 0o644})
 }
 
 // stopJobs ends all runs of jobs. cron must not start them any more, see awaitStarts.
@@ -730,7 +710,7 @@ func (a *Agent) removeCronResults(ctx context.Context, spec api.SiteSpec, uid in
 // PHP of the site must be gone.
 func (a *Agent) removeCron(ctx context.Context, domain ident.Domain) error {
 	spec := api.SiteSpec{Domain: domain, User: ident.DeriveSiteUser(domain)}
-	if err := a.syncCron(ctx, ctx, spec, 0, nil); err != nil {
+	if err := a.syncCron(ctx, spec, 0, nil); err != nil {
 		return err
 	}
 	user := spec.User.String()
@@ -902,7 +882,7 @@ func (a *Agent) applyCron(ctx context.Context, req api.CronApply, p rpc.Progress
 	// A change of the site that was cut off, or has failed on its way, can have left the php of the version before.
 	err = a.ensureSitePHP(spec, uid)
 	if err == nil {
-		err = a.syncCron(ctx, overwriting(ctx, p), spec, uid, jobs) // somebody has just chosen them
+		err = a.syncCron(ctx, spec, uid, jobs)
 	}
 	if err == nil {
 		err = a.tellCronAll() // an earlier attempt that was cut off or has failed may not have got there

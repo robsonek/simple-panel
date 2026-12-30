@@ -209,7 +209,7 @@ func (s *server) overviewOf(w http.ResponseWriter, r *http.Request, site store.S
 	if !settled {
 		view.Repair = nil // the header says what to do
 	}
-	view.ByHand, view.Warnings = view.Repair != nil && len(state.ByHand) > 0, state.Warnings
+	view.Warnings = state.Warnings
 	if stateErr == nil && state.Empty && state.Exists && state.Attention == "" && settled {
 		view.Next = nextStepsOf(site)
 	}
@@ -440,7 +440,7 @@ func (s *server) phpRow(r *http.Request, site store.Site, row *overviewRow) erro
 func (s *server) accessRow(r *http.Request, site store.Site, row *overviewRow) error {
 	now := s.accessOf(r, site, true)
 	how, says := isCalm, []texts.Text(nil)
-	certain := len(now.Doubts) == 0 && len(now.Files.Files) == 0
+	certain := len(now.Doubts) == 0
 	switch {
 	case now.Unknown:
 		how, says = isUnknown, []texts.Text{now.Text}
@@ -453,7 +453,6 @@ func (s *server) accessRow(r *http.Request, site store.Site, row *overviewRow) e
 	}
 	row.labelled = true
 	row.label(how, now.statusLabel, says...)
-	row.add(len(now.Files.Files) > 0, isOdd, texts.Of("site_blocks.by_hand"))
 	for _, one := range now.Doubts {
 		row.add(true, isOdd, one)
 	}

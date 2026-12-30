@@ -53,7 +53,6 @@
   "restore": "Ripristinalo da un backup",
   "delete_here": "Eliminalo anche dal pannello",
   "recreate": "Crealo di nuovo, vuoto",
-  "by_hand_lost": "Applicando di nuovo le impostazioni, questi file vengono scritti come li crea il pannello. Quello che qualcuno ha modificato a mano va perso, e non ne viene conservata alcuna copia.",
   "apply": "Applica di nuovo le impostazioni",
   "site_changed": "Nel frattempo questo sito è stato modificato, quindi non è stato fatto nulla. Guarda com’è adesso prima di riprovare.",
   "site_is_there": "Il server ha questo sito, quindi non è stato creato di nuovo.",

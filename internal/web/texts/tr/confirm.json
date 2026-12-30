@@ -56,6 +56,5 @@
   "do_set_the_password_of_the_site": "Siteye parola belirle",
   "do_take_over_redis": "Redis’i devral",
   "do_turn_off_automatic_updates": "Otomatik güncellemeleri kapat",
-  "do_upload_a_certificate": "Sertifika yükle",
-  "do_write_the_file_again": "Dosyayı yeniden yaz"
+  "do_upload_a_certificate": "Sertifika yükle"
 }

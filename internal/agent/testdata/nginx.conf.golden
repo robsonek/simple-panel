@@ -1,5 +1,6 @@
 # Managed by simple-panel; changes are overwritten.
-# Directives of your own for one site belong in /etc/nginx/simple-panel.d/DOMAIN/*.conf.
+# Directives of your own belong in /etc/nginx/simple-panel.d/all/*.conf, and those for one site in
+# /etc/nginx/simple-panel.d/DOMAIN/*.conf.
 user www-data;
 worker_processes auto;
 worker_rlimit_nofile 65536;
@@ -123,7 +124,7 @@ http {
     # has, or everybody would see the certificate of the panel there: whatever has something
     # else in it than the digits and dots of an address, or its brackets. Until there is a
     # panel, this one is the default because it is the first. So no site ever is. It has to
-    # stay before the include.
+    # stay before both includes.
     server {
         listen 80 default_server;
         listen [::]:80 default_server;
@@ -140,6 +141,9 @@ http {
         }
         return 444;
     }
+
+    # Directives of the owner, which the panel never writes.
+    include /etc/nginx/simple-panel.d/all/*.conf;
 
     include /etc/simple-panel/nginx/sites/*.conf;
 }

@@ -226,7 +226,7 @@ func newFreshServer(t *testing.T) *server {
 	} {
 		s.write(path, content)
 	}
-	for _, dir := range []string{"/run", "/var/lib", "/var/log", unitDir} {
+	for _, dir := range []string{"/run", "/var/lib", "/var/log", "/etc/nginx", unitDir} {
 		if err := os.MkdirAll(s.at(dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -274,15 +274,6 @@ func (s *server) write(path, content string) {
 	if err := os.WriteFile(s.at(path), []byte(content), 0o644); err != nil {
 		s.t.Fatal(err)
 	}
-}
-
-// writeAsPanel writes what an earlier version of the panel has written there.
-func (s *server) writeAsPanel(path, content string) {
-	s.t.Helper()
-	if err := s.recordWritten(path, []byte(content)); err != nil {
-		s.t.Fatal(err)
-	}
-	s.write(path, content)
 }
 
 func (s *server) read(path string) string {

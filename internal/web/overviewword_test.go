@@ -73,7 +73,7 @@ func TestTheWordOnTopOfTheOverview(t *testing.T) {
 	starting := func(p *calmSite) { p.redis[0].State = api.ServiceStarting }
 	slow := func(p *calmSite) { p.slow(api.OpSiteNetwork) }
 	missing := func(p *calmSite) { p.state.Drift = []string{"php.log is missing"} }
-	byHand := func(p *calmSite) { p.state.Drift, p.state.ByHand = []string{"/etc/x was changed"}, []string{"/etc/x"} }
+	byHand := func(p *calmSite) { p.state.Drift = []string{"/etc/x was changed"} }
 	password := func(p *calmSite) {
 		p.request(func(spec *api.SiteSpec) { spec.Access = withPassword("bob") }, store.JobSucceeded)
 		p.state.Applied = p.latest(p.site.ID).Spec.Fingerprint()
@@ -115,7 +115,7 @@ func TestTheWordOnTopOfTheOverview(t *testing.T) {
 		"disabled without a key": {[]func(p *calmSite){(*calmSite).turnedOff, (*calmSite).withoutKeys}, "Disabled The server matches the settings. PHP Turned off"},
 		// What stands above is no reason to look at a tab, which would only lead back here.
 		"a file is missing": {[]func(p *calmSite){missing}, "Changed This is no longer as the panel left it: php.log is missing Apply the settings again PHP Not certain"},
-		"changed by hand":   {[]func(p *calmSite){byHand, ends}, "Changed This is no longer as the panel left it: /etc/x was changed Look at: Certificate. Applying"},
+		"changed by hand":   {[]func(p *calmSite){byHand, ends}, "Changed This is no longer as the panel left it: /etc/x was changed Look at: Certificate. Apply"},
 		"no answer about the site": {[]func(p *calmSite){func(p *calmSite) { p.silence[api.OpSiteStatus] = rpc.Failed("no", nil) }, broken},
 			"Something is wrong The server agent could not check this."},
 	} {

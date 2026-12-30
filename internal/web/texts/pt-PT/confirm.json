@@ -56,6 +56,5 @@
   "do_set_the_password_of_the_site": "Definir a palavra-passe do site",
   "do_take_over_redis": "Adotar o Redis",
   "do_turn_off_automatic_updates": "Desativar as atualizações automáticas",
-  "do_upload_a_certificate": "Carregar um certificado",
-  "do_write_the_file_again": "Voltar a escrever o ficheiro"
+  "do_upload_a_certificate": "Carregar um certificado"
 }

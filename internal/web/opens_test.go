@@ -85,9 +85,7 @@ func TestNoFormOpensWhatTheServerKeepsClosed(t *testing.T) {
 		"a password":      {func(p *networkPanel) { p.applied.Access = withPassword("eve") }, "with the user name eve"},
 		"only Cloudflare": {func(p *networkPanel) { p.applied.Access.CloudflareOnly = true }, "Everybody can reach the site directly, past Cloudflare"},
 		"disabled":        {func(p *networkPanel) { p.applied.Enabled = false }, "It is enabled: visitors reach it again"},
-		"by hand":         {func(p *networkPanel) { p.byHand = []string{"/etc/x.conf"} }, "and this writes them again: /etc/x.conf. If something was closed there by hand, this opens it."},
 		"not known":       {func(p *networkPanel) { p.fails[api.OpSiteList] = errors.New("hang up") }, "So it is not known who can open the site now."},
-		"files not known": {func(p *networkPanel) { p.fails[api.OpSiteStatus] = errors.New("hang up") }, "It is not known whether somebody has changed files of this site"},
 	}
 	for name, tt := range strict {
 		for action, form := range forms {

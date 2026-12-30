@@ -348,11 +348,6 @@ func (a *Agent) makeRules(ctx context.Context, sites networkSites) error {
 		return err
 	}
 	fresh := errors.Is(err, fs.ErrNotExist)
-	if fresh {
-		if err := a.forgetGoneNetwork(sites.all); err != nil {
-			return err
-		}
-	}
 	if string(previous) != string(rules.data) {
 		err := a.testNetwork(ctx, rules)
 		if err == nil {
@@ -410,32 +405,6 @@ func (a *Agent) keepNetworkRules(ctx context.Context, sites networkSites, err er
 		return errors.Join(err, loadErr)
 	}
 	return errors.Join(err, a.startNetworkUnit(ctx, sites, false))
-}
-
-// forgetGoneNetwork has all of it made anew if nothing of it is left, as after openAll. By the records
-// of its files alone, somebody would seem to have deleted them for good.
-func (a *Agent) forgetGoneNetwork(sites []networkSite) error {
-	files := []string{networkPath, nftablesDropIn}
-	for _, path := range files {
-		if there, err := a.exists(path); err != nil || there {
-			return err
-		}
-	}
-	for _, site := range sites {
-		for _, f := range networkDropIns(site.spec.User.String(), site.uid) {
-			if there, err := a.exists(f.path); err != nil {
-				return err
-			} else if !there {
-				files = append(files, f.path)
-			}
-		}
-	}
-	for _, path := range files {
-		if err := a.remove(path); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // testNetwork asks nft and the kernel, without a change of anything. The file is not in its place yet: a server that stops
@@ -607,12 +576,12 @@ func (a *Agent) networkLoaded(ctx context.Context) (bool, error) {
 // writeNetworkUnits writes the unit and the drop-in, and enables the unit when it is new: later, that is a decision of the
 // owner. first says that it is. The drop-in comes last, so without it an earlier attempt has not come to its end.
 func (a *Agent) writeNetworkUnits(ctx context.Context) (first bool, err error) {
-	known, err := a.hashesOf(nftablesDropIn)
+	there, err := a.exists(nftablesDropIn)
 	if err != nil {
 		return false, err
 	}
-	first = len(known) == 0
-	if err := a.writeNetworkUnit(ctx, networkUnitFile()); err != nil {
+	first = !there
+	if err := a.writeNetworkUnit(networkUnitFile()); err != nil {
 		return first, err
 	}
 	if first {
@@ -623,15 +592,15 @@ func (a *Agent) writeNetworkUnits(ctx context.Context) (first bool, err error) {
 			return first, err
 		}
 	}
-	if err := a.writeNetworkUnit(ctx, nftablesFile()); err != nil {
+	if err := a.writeNetworkUnit(nftablesFile()); err != nil {
 		return first, err
 	}
 	return first, a.reloadForNetwork(ctx)
 }
 
 // writeNetworkUnit writes f if it has to be written. reloadForNetwork is due afterwards.
-func (a *Agent) writeNetworkUnit(ctx context.Context, f file) error {
-	due, err := a.mustWrite(ctx, &f)
+func (a *Agent) writeNetworkUnit(f file) error {
+	due, err := a.mustWrite(f)
 	if err != nil || !due {
 		return err
 	}
@@ -882,7 +851,7 @@ func (a *Agent) bindSites(ctx context.Context, sites []networkSite) error {
 	var errs []error
 	for _, site := range sites {
 		for _, f := range networkDropIns(site.spec.User.String(), site.uid) {
-			if err := a.writeNetworkUnit(ctx, f); err != nil {
+			if err := a.writeNetworkUnit(f); err != nil {
 				errs = append(errs, err)
 				break
 			}
@@ -904,28 +873,6 @@ func (a *Agent) networkFilesOf(spec api.SiteSpec, uid int) ([]file, error) {
 		return nil, err
 	}
 	return networkDropIns(spec.User.String(), uid), nil
-}
-
-// looseSites names the sites that could start without the rules, or returns "": somebody has changed their files, which
-// stay like all others of the panel until he asks for them.
-func (a *Agent) looseSites(sites networkSites) (string, error) {
-	var names []string
-	for _, site := range sites.all {
-		for _, f := range networkDropIns(site.spec.User.String(), site.uid) {
-			wrong, err := a.check(f)
-			if err != nil {
-				return "", err
-			}
-			if wrong != "" {
-				names = append(names, site.spec.Domain.String())
-				break
-			}
-		}
-	}
-	if len(names) == 0 {
-		return "", nil
-	}
-	return strings.Join(names, ", "), nil
 }
 
 // refuseExceptions refuses an exception for a port that the kernel gives to anybody, as refuseTarget does for a proxy:
@@ -962,7 +909,7 @@ func (a *Agent) changeNetwork(ctx context.Context, spec api.SiteSpec, uid int, p
 		// The end of the caller's context may be the reason for the failure.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), networkRenewal)
 		defer cancel()
-		err := a.networkFromRecords(gently(ctx), spec, uid)
+		err := a.networkFromRecords(ctx, spec, uid)
 		if err != nil {
 			slog.Error("the rules for what sites reach in the network cannot be made after a change that has failed", "site", spec.Domain.String(), "error", err)
 			// What has kept the change from working mostly fails here as well, and then nothing had changed.
@@ -976,8 +923,7 @@ func (a *Agent) changeNetwork(ctx context.Context, spec api.SiteSpec, uid int, p
 	if changed && present != nil {
 		p("Changing what the site reaches in the network")
 	}
-	// Other files are not the matter of this site.
-	err = a.ensureNetworkWith(gently(changing), &spec)
+	err = a.ensureNetworkWith(changing, &spec)
 	if _, ok := errors.AsType[notBound](err); ok { // maybe about another site; this one comes next
 		slog.Error("files that bind sites to the rules for the network", "error", err)
 		err = nil
@@ -1284,7 +1230,7 @@ func (a *Agent) renewNetwork(ctx context.Context) error {
 				return err
 			}
 			defer release()
-			return a.ensureNetwork(gently(ctx))
+			return a.ensureNetwork(ctx)
 		}()
 	}
 	if ctx.Err() != nil {
@@ -1326,18 +1272,12 @@ func (a *Agent) renewNetwork(ctx context.Context) error {
 
 // reportNetwork says how the sites are once the rules are in place.
 func (a *Agent) reportNetwork() error {
-	sites, err := a.networkSites(nil)
-	problem, loose, inPlace := "", "", err == nil // without one of the records, no new rules can be made either
-	if err == nil {
-		loose, err = a.looseSites(sites)
-	}
-	if err != nil {
+	_, err := a.networkSites(nil)
+	problem := ""
+	if err != nil { // without one of the records, no new rules can be made either
 		problem = "it cannot be told whether all sites wait for the rules for what they reach in the network: " + plain(err)
 	}
-	a.sayNetwork(problem, inPlace && err != nil)
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.networkLoose = loose
+	a.sayNetwork(problem, false)
 	return err
 }
 

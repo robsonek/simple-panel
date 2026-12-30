@@ -356,7 +356,6 @@ func TestRestoreABackup(t *testing.T) {
 		want                              string
 	}{
 		{"no code", "local " + snapID, "both", p.version(), "", 200, "Replaced: all files in /var/www/a.example, and the content and passwords of its databases, also of one that was deleted since then. If a password was changed since then because somebody knew it, change it again."},
-		{"what somebody has changed", "local " + snapID, "both", p.version(), "", 200, "Changes by hand to the files of its configuration go as well"},
 		{"what stays with files", "local " + snapID, "files", p.version(), "", 200, "Stays: its settings, cron jobs, programs, SSH keys and databases."},
 		{"what stays with databases", "local " + snapID, "databases", p.version(), "", 200, "Stays: its files, settings, cron jobs, programs and SSH keys, and a database that is not in the backup. "},
 		{"what is lost meanwhile", "local " + snapID, "both", p.version(), "", 200, "Can be lost: what changes there while this runs, such as a new order. That can take an hour for a large site. If it matters, disable the site"},

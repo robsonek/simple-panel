@@ -53,7 +53,6 @@
   "restore": "Restaurarlo desde una copia",
   "delete_here": "Eliminarlo también del panel",
   "recreate": "Crearlo desde cero, vacío",
-  "by_hand_lost": "Al aplicar los ajustes de nuevo, estos archivos se escriben tal como los genera el panel. Lo que alguien haya cambiado a mano se pierde, y no se guarda ninguna copia de ello.",
   "apply": "Aplicar los ajustes de nuevo",
   "site_changed": "Este sitio cambió mientras tanto, así que no se hizo nada. Mira cómo está ahora antes de volver a intentarlo.",
   "site_is_there": "El servidor tiene este sitio, así que no se creó desde cero.",

@@ -31,7 +31,6 @@
   "gate": "Wachtwoord vóór het paneel instellen, met gebruikersnaam {user}",
   "gate_except": "Wijzigen wie het wachtwoord vóór het paneel moet invoeren, met gebruikersnaam {user}",
   "gate_off": "Wachtwoord vóór het paneel verwijderen",
-  "file_write": "{path} opnieuw schrijven",
   "reboot": "Server herstarten",
   "debian_security": "Debian (beveiliging)",
   "network_allow_port": "Poort {port} van deze server toestaan voor {site}",

@@ -67,7 +67,7 @@ For PHP sites, the panel also looks at the socket through which nginx sends requ
 
 In an SSH session of the site, `simple-panel status` shows how it is without the panel, see [Your own site](status.md#your-own-site).
 
-If somebody has changed files of the site's configuration by hand, the panel shows that and leaves them alone. But whatever you save for the site writes them again, and then these changes are lost. Changes that are to stay belong into [directives of your own](own-settings.md#directives-for-nginx).
+If somebody changes files of the site's configuration by hand, the panel writes them again within six hours. Changes that are to stay belong into [files of your own](own-settings.md).
 
 ## Changing a site
 

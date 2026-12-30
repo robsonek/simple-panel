@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -66,20 +65,16 @@ func kernelFile() file {
 // This counts from the first moment after a start of the server, and also without the panel. "blacklist" would not
 // be enough: another module that needs this one could still bring it along.
 func modulesFile() file {
-	return file{path: modulesConf, mode: 0o644, data: []byte("# Managed by simple-panel. To allow this module, put a # in front of the last line: the panel then\n" +
-		"# shows the file as changed by hand, and leaves it.\n" +
+	return file{path: modulesConf, mode: 0o644, data: []byte("# Managed by simple-panel; changes are overwritten.\n" +
 		"#\n" +
 		"# SMC is a protocol for the network cards of mainframes. The kernel would load it for any site that\n" +
 		"# asks for it, and open connections that no rule of the firewall about the user of the site sees.\n" +
 		"install smc /bin/false\n")}
 }
 
-// moduleProblem says that the module was there before the file, or returns "". Whoever has changed the file wants it.
+// moduleProblem says that the module was there before the file, or returns "".
 func (a *Agent) moduleProblem() (string, error) {
 	if loaded, err := a.exists("/sys/module/smc"); err != nil || !loaded {
-		return "", err
-	}
-	if wanted, err := a.handmade(modulesConf); err != nil || wanted {
 		return "", err
 	}
 	return "the kernel has the module smc, which was loaded before the panel kept it away", nil
@@ -102,12 +97,12 @@ func (a *Agent) kernelValue(s kernelSetting) (value int, ok bool, err error) {
 
 // hardenKernel makes sure of the settings, now and after a start of the system. One that
 // somebody has made stricter stays.
-func (a *Agent) hardenKernel(ctx context.Context) error {
+func (a *Agent) hardenKernel() error {
 	for _, f := range []file{kernelFile(), modulesFile()} {
 		if err := a.ensureDir(filepath.Dir(f.path), 0o755, 0, 0); err != nil {
 			return err
 		}
-		if due, err := a.mustWrite(ctx, &f); err != nil {
+		if due, err := a.mustWrite(f); err != nil {
 			return err
 		} else if due {
 			if err := a.writeFile(f); err != nil {

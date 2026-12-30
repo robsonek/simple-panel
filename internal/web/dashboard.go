@@ -191,7 +191,7 @@ var (
 	aboutUpdates      = []string{"updates-unknown", "updates-off", "updates-overdue", "updates-held", "updates-failed", "updates-not-seen", "packages-broken", "packages-stuck", "repository"}
 	aboutBackups      = []string{"backup-none", "backup-unscheduled", "backup-old", "backup-failed", "backup-damaged", "backup-not-expiring", "backup-no-remote"}
 	aboutCertificates = []string{"certificate-missing", "certificate-expired", "certificate-ends", "certificate-not-real"}
-	aboutFiles        = []string{"files-outdated", "files-changed", "files-attention"}
+	aboutFiles        = []string{"files-outdated", "files-attention"}
 	aboutSites        = []string{"site-missing", "site-damaged", "site-unfinished", "site-unknown", "site-failed", "program-differs", "redis-differs"}
 	aboutSSH          = []string{"ssh-exceptions", "ssh-old-config", "ssh-config", "ssh-down"}
 	aboutRedis        = []string{"redis-down", "redis-full", "redis-almost", "redis-differs"}
@@ -520,9 +520,6 @@ func (h *health) aboutServer() {
 		about(networkFiles, texts.Of("warnings.network_unsure"), texts.Sentences(problem, texts.Of("warnings.network_unsure_text")), "")
 	default:
 		about(networkMissing, texts.Of("warnings.network_missing"), texts.Sentences(problem, texts.Of("warnings.network_missing_text")), networkCommand)
-	}
-	if h.Server.NetworkLoose != "" {
-		about(networkFiles, texts.Of("warnings.network_loose"), texts.Of("warnings.network_loose_text", "sites", h.Server.NetworkLoose), "")
 	}
 	if h.Server.NetworkWaited != "" {
 		about(networkStart, texts.Of("warnings.network_waited"), texts.Of("warnings.network_waited_text", "sites", h.Server.NetworkWaited), "sudo journalctl --boot --unit=simple-panel-network")
@@ -1106,14 +1103,6 @@ func (h *health) aboutFiles() {
 			text = append(text, sentenceEnd(note))
 		}
 		h.warn(warning{Key: "files-attention", Kind: "warning", Path: "/server", Section: filesSection, Title: texts.Of("warnings.files_odd"), Text: texts.OnlyEnglish(strings.Join(text, " "))})
-	}
-	if len(h.Files.Changed) > 0 {
-		var paths []string
-		for _, f := range h.Files.Changed {
-			paths = append(paths, f.Path)
-		}
-		h.warn(warning{Key: "files-changed", Names: paths, Kind: "warning", Path: "/server", Section: filesSection, Listed: true, Title: texts.Of("warnings.files_changed"),
-			Text: texts.Of("warnings.files_changed_text", "names", texts.Commas(asTheyAre(paths)))})
 	}
 }
 

@@ -1,5 +1,4 @@
-# Managed by simple-panel. To allow this module, put a # in front of the last line: the panel then
-# shows the file as changed by hand, and leaves it.
+# Managed by simple-panel; changes are overwritten.
 #
 # SMC is a protocol for the network cards of mainframes. The kernel would load it for any site that
 # asks for it, and open connections that no rule of the firewall about the user of the site sees.

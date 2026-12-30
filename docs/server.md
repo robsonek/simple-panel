@@ -203,9 +203,9 @@ So a security update does not wait for a new version of the panel.
 
 ## Files of the panel
 
-After an update, the panel writes its files on the server again, but never one that somebody has changed by hand. Such files are listed under **Files of the panel** on the page **Server**. **Write again** replaces one with that of the panel, and the change is lost. Those of a site are on the tab **Overview** of the site.
+The panel looks at its files on the server when it starts and every six hours, and writes each one again that is not as it should be: after an update, and also if somebody has changed or deleted it. Each is tested first, and if nginx, PHP or fail2ban refuses it, what was there before stays and the sites go on. The page **Server** says so then, under **Files of the panel**.
 
-See [Settings of your own](own-settings.md) for changes that stay.
+Settings of your own have [files of their own](own-settings.md), which the panel never changes.
 
 ## The audit log
 

@@ -207,7 +207,7 @@ func TestTheQuestionBeforeASiteIsTurnedOffWithSomethingElse(t *testing.T) {
 func TestNothingKeepsASiteFromBeingTurnedOff(t *testing.T) {
 	network := closedExcept([]string{"25"})
 	fail := func(p *networkPanel) {
-		p.applied, p.byHand = nil, nil
+		p.applied = nil
 		for _, op := range []string{api.OpSiteStatus, api.OpSiteList, api.OpSiteCheck, api.OpSiteNetwork, api.OpServerStatus, api.OpPHPList} {
 			p.fails[op] = errors.New("hang up")
 		}
@@ -224,7 +224,6 @@ func TestNothingKeepsASiteFromBeingTurnedOff(t *testing.T) {
 		"exceptions":                   {wants: network},
 		"exceptions here, none there":  {wants: network, there: func(p *networkPanel) { p.applied.Network = api.NetworkSpec{} }},
 		"a password there":             {wants: network, there: func(p *networkPanel) { p.applied.Access = withPassword("eve") }},
-		"by hand":                      {wants: network, there: func(p *networkPanel) { p.byHand = []string{"/etc/x.conf"} }},
 		"the last job failed":          {wants: network, last: api.OpSiteApply},
 		"the last job failed, silent":  {wants: network, last: api.OpSiteApply, there: fail},
 		"the last job failed, hanging": {wants: network, last: api.OpSiteApply, hangs: true},
@@ -581,7 +580,6 @@ func TestTheFormsOfASiteInAnotherLanguage(t *testing.T) {
 		},
 		"no PHP":     func(p *calmSite) { p.silence[api.OpPHPList] = rpc.Failed("no", nil) },
 		"no rules":   func(p *calmSite) { p.status.NetworkProblem = "The kernel has no nf_tables" },
-		"by hand":    func(p *calmSite) { p.state.ByHand = []string{"/etc/x"} },
 		"missing":    func(p *calmSite) { p.state, p.broken["shop.example"] = api.SiteState{}, "gone" },
 		"old PHP":    func(p *calmSite) { p.time = time.Date(2029, 1, 2, 0, 0, 0, 0, time.UTC); p.signIn() },
 		"a job runs": func(p *calmSite) { p.applies() },
@@ -596,13 +594,13 @@ func TestTheFormsOfASiteInAnotherLanguage(t *testing.T) {
 		p := newCalmSite(t)
 		change(p)
 		path := sitePath(p.site)
-		pages := map[string]response{"settings": p.get(path + "/settings"), "new": p.get("/sites/new"), "by hand": p.get(path + "/changed-by-hand")}
+		pages := map[string]response{"settings": p.get(path + "/settings"), "new": p.get("/sites/new")}
 		version := pages["settings"].form(path + "/settings").Get("version")
 		if version == "" { // the form cannot be used now
 			version = pages["settings"].inputs().Get("version")
 		}
 		p.speaks(english)
-		for what, address := range map[string]string{"settings": path + "/settings", "new": "/sites/new", "by hand": path + "/changed-by-hand"} {
+		for what, address := range map[string]string{"settings": path + "/settings", "new": "/sites/new"} {
 			pages[what] = p.get(address)
 		}
 		if www := p.get("/sites/new/www?domain=a.example&www=on"); www.StatusCode == 200 {

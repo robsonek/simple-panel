@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -33,7 +32,6 @@ type accessNow struct {
 	Doubts      []texts.Text // why this may not be so
 	Warnings    []texts.Text // what is wrong although it is so
 	Unsure      []texts.Text // what may be wrong, because it could not be looked at
-	Files       changedFiles // that somebody has changed on the server, which is a doubt as well
 }
 
 // accessOf asks the agent who can open a site. onOverview is whether that page asks, to which the tab leads for the differences.
@@ -51,14 +49,13 @@ func (s *server) accessOf(r *http.Request, site store.Site, onOverview bool) acc
 
 	var now accessNow
 	if stateErr == nil { // also if nothing else is known, or the reason for that would be missing
-		now.Files, now.Doubts = changedFiles{Domain: site.Spec.Domain, Files: state.ByHand}, accessDoubts(site, state, onOverview)
+		now.Doubts = accessDoubts(site, state, onOverview)
 	}
 	unknown := statusLabel{texts.Of("sites_access.not_known"), "status-secondary"}
 	switch {
 	case stateErr != nil:
 		now.Unknown = true
 		now.statusLabel, now.Text = unknown, texts.Of("sites_access.now_no_answer", "reason", aboutAgent(stateErr))
-		now.Unsure = []texts.Text{texts.Of("sites_access.files_not_known")}
 		return now
 	case !state.Exists && !state.Busy:
 		now.Unknown = true
@@ -90,7 +87,7 @@ func sitePathOf(site store.Site) string { return fmt.Sprintf("/sites/%d", site.I
 
 // describe says what these settings do, for certain only without a doubt.
 func (n *accessNow) describe(spec api.SiteSpec, address netip.Addr) {
-	access, certain := spec.Access, len(n.Doubts) == 0 && len(n.Files.Files) == 0
+	access, certain := spec.Access, len(n.Doubts) == 0
 	n.Blocked = len(access.BlockedIPs)
 	if slices.ContainsFunc(access.BlockedIPs, func(network netip.Prefix) bool { return network.Contains(address) }) {
 		n.You = address.String()
@@ -120,8 +117,7 @@ func (n *accessNow) describe(spec api.SiteSpec, address netip.Addr) {
 	}
 }
 
-// accessDoubts returns every reason why the settings of the record may not be what counts, but for changed files, which have a
-// warning of their own.
+// accessDoubts returns every reason why the settings of the record may not be what counts.
 func accessDoubts(site store.Site, state api.SiteState, onOverview bool) (doubts []texts.Text) {
 	if state.Busy || site.Status() == store.SiteWorking {
 		doubts = append(doubts, texts.Of("sites_access.doubt_working"))
@@ -132,11 +128,8 @@ func accessDoubts(site store.Site, state api.SiteState, onOverview bool) (doubts
 	if reason := sentenceEnd(capital(oneLine(state.Attention))); reason != "" {
 		doubts = append(doubts, texts.Of("sites_access.doubt_attention", "reason", reason))
 	}
-	others := slices.DeleteFunc(slices.Clone(state.Drift), func(what string) bool { // changed files have a warning of their own
-		return slices.ContainsFunc(state.ByHand, func(file string) bool { return strings.Contains(what, file) })
-	})
 	switch {
-	case len(others) == 0:
+	case len(state.Drift) == 0:
 	case onOverview:
 		doubts = append(doubts, texts.Of("sites_access.doubt_drift_above"))
 	default:
