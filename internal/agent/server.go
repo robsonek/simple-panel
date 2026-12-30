@@ -54,7 +54,7 @@ func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 		return api.ServerStatus{}, rpc.Failed("cannot read the configuration of the SSH server", err)
 	}
 	status := server.SSH
-	status.Passwords, status.Root, status.Port = conf.Passwords(), conf.Root, conf.Ports()[0]
+	status.Passwords, status.Port = conf.Passwords(), conf.Ports()[0]
 	// sshd leaves out what only holds for some connections.
 	lines, err := sshd.Lines(a.root)
 	if err != nil {

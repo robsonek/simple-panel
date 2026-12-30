@@ -167,7 +167,7 @@ type serverTrouble struct {
 // serverTroubles has one for each thing that can be wrong with a server and a site on it.
 func serverTroubles() []serverTrouble {
 	return []serverTrouble{
-		{"SSH", func(p *serverPanel, _ store.Site) { p.status.SSH.Passwords, p.status.SSH.Root = true, true }, "", []string{"still accepts passwords and logins of root", "sudo simple-panel ssh confirm", "may only print a hint"}},
+		{"SSH", func(p *serverPanel, _ store.Site) { p.status.SSH.Stale = true }, "", []string{"it has not read them since", "sudo systemctl reload ssh", "keep that session open"}},
 		{"a guard in the kernel", func(p *serverPanel, _ store.Site) {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedKernel, What: "sites can open sockets of unusual kinds: no such program"}, {About: api.UnguardedPorts, What: "sites can open ports"}}
 		}, "/server", []string{"The kernel does not keep sites from all that it should", "no such program; sites can open ports.", "sudo systemctl restart simple-panel-agent"}},

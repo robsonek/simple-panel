@@ -128,11 +128,6 @@
   "firewall_open": "Le pare-feu laisse entrer tout ce qu’aucune règle ne concerne",
   "firewall_text": "Tout programme de ce serveur qui écoute sur un port est alors accessible de l’extérieur, y compris ceux des sites.",
 
-  "ssh_passwords": "SSH sur ce serveur accepte encore les mots de passe",
-  "ssh_root": "SSH sur ce serveur accepte encore les connexions de root",
-  "ssh_passwords_and_root": "SSH sur ce serveur accepte encore les mots de passe et les connexions de root",
-  "ssh_open_text": "Pour désactiver cela, ouvrez une nouvelle session SSH avec votre clé en tant qu’administrateur du serveur et lancez la commande ci-dessous :",
-  "ssh_root_hint": "Sur un serveur d’un fournisseur de cloud, une connexion en tant que root n’affiche parfois qu’une indication d’utiliser un autre nom. Cette indication est liée à une seule clé dans les fichiers de root : SSH lui-même laisse toujours entrer root avec une clé.",
   "ssh_exceptions": "SSH sur ce serveur fait des exceptions, qui laissent entrer certaines personnes avec un mot de passe ou en tant que root",
   "ssh_exceptions_text": "Le panneau ne peut pas dire pour qui. Si vous ne le voulez pas, retirez ces lignes :",
   "ssh_stale": "Quelqu’un a modifié les fichiers du serveur SSH, et il ne les a pas lus depuis",

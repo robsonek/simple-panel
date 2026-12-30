@@ -40,7 +40,7 @@
     "links": "#a-code-when-something-opens access.md#lost-access databases.md#using-a-database-program-on-your-computer sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
   "installation.md": {
-    "english": "166e9d02231661076989d61cd00825a40ab531f8",
+    "english": "9ac9b93e99b8dfccb4a5844de5ba590bae6ea834",
     "anchors": "installation what-you-need installing what-to-save-at-the-end creating-your-account two-steps-that-make-the-server-safe installing-from-a-script checking-what-you-install where-a-package-comes-from running-the-setup-again",
     "links": "access.md access.md#a-password-in-front-of-the-panel access.md#letting-only-some-addresses-in access.md#the-keys-of-the-administrator backups.md#a-remote-place-on-s3 backups.md#a-remote-place-over-sftp notifications.md"
   },
@@ -95,8 +95,8 @@
     "links": "#what-remains access.md#a-password-in-front-of-the-panel access.md#letting-only-some-addresses-in access.md#lost-access access.md#passkeys access.md#what-php-reports backups.md#a-remote-place-on-s3 backups.md#if-somebody-takes-the-server-over backups.md#removing-backups-by-hand databases.md#a-lost-password databases.md#other-databases installation.md#two-steps-that-make-the-server-safe installation.md#where-a-package-comes-from notifications.md programs.md recovery.md#one-site-is-broken redis.md server.md#a-disk-that-fills sites.md#a-reverse-proxy sites.md#closing-the-network sites.md#turning-a-site-off sites.md#what-a-site-reaches"
   },
   "server.md": {
-    "english": "3e7d882be62de1f7e3e61371a09e721fe434fde8",
-    "anchors": "server-and-updates the-dashboard the-page-of-the-server a-disk-that-fills what-takes-space-on-the-disk jobs restarting-services restarting-the-server recommendations sites-that-reach-everything the-rules-for-the-network the-clock swap the-memory-of-mariadb memory-for-redis the-numbers-of-accounts notifications-by-mail the-time-zone updates going-back-to-an-earlier-version where-packages-come-from files-of-the-panel the-audit-log if-the-panel-does-not-open",
+    "english": "21a3a30c301a907275a9536d1b5ff02bf271a27c",
+    "anchors": "server-and-updates the-dashboard the-page-of-the-server a-disk-that-fills what-takes-space-on-the-disk jobs restarting-services restarting-the-server recommendations sites-that-reach-everything the-rules-for-the-network passwords-over-ssh the-clock swap the-memory-of-mariadb memory-for-redis the-numbers-of-accounts notifications-by-mail the-time-zone updates going-back-to-an-earlier-version where-packages-come-from files-of-the-panel the-audit-log if-the-panel-does-not-open",
     "links": "#recommendations #sites-that-reach-everything access.md#lost-access backups.md#keeping-backups-for-longer backups.md#the-disk-is-full cron.md deployment.md#why-the-reload-comes-last installation.md#checking-what-you-install notifications.md own-settings.md own-settings.md#accounts-for-people programs.md redis.md sites.md#if-something-is-refused sites.md#turning-a-site-off sites.md#what-a-site-reaches status.md"
   },
   "sites.md": {
@@ -110,7 +110,7 @@
     "links": "access.md#lost-access access.md#the-keys-of-the-administrator databases.md#using-a-database-program-on-your-computer deployment.md#why-the-reload-comes-last programs.md programs.md#pausing-a-program-from-the-site sites.md#what-a-site-reaches"
   },
   "status.md": {
-    "english": "d221bbb227288c607e796832e560902df326e269",
+    "english": "5d9df4adc71a764ccdf94989397e6cbe46b592e0",
     "anchors": "status-on-the-command-line the-whole-server your-own-site what-a-site-reaches the-exit-code for-other-programs how-large-a-site-is an-account-that-may-only-look nagios-and-what-works-like-it keys-of-problems",
     "links": "#for-other-programs #keys-of-problems notifications.md sites.md#if-something-is-refused sites.md#what-a-site-reaches"
   },

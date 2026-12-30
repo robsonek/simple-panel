@@ -25,12 +25,12 @@ func TestServerStatusTellsWhoCanLogIn(t *testing.T) {
 	for output, want := range map[string]api.SSHStatus{
 		"passwordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin no\n":               {Port: 22},
 		"passwordauthentication yes\nkbdinteractiveauthentication no\npermitrootlogin no\n":              {Passwords: true, Port: 22},
-		"passwordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin without-password\n": {Root: true, Port: 22},
+		"passwordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin without-password\n": {Port: 22}, // only with a key
 	} {
 		a := New(&sysruntest.Fake{Handle: func(sysruntest.Call) (sysrun.Result, error) {
 			return sysrun.Result{Stdout: "listenaddress 0.0.0.0:22\n" + output}, nil
 		}})
-		if got, err := a.serverStatus(t.Context(), struct{}{}, nil); err != nil || got.SSH.Passwords != want.Passwords || got.SSH.Root != want.Root {
+		if got, err := a.serverStatus(t.Context(), struct{}{}, nil); err != nil || got.SSH.Passwords != want.Passwords || got.SSH.Port != want.Port {
 			t.Errorf("%q: %+v, %v", output, got, err)
 		}
 	}

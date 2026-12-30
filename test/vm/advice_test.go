@@ -62,7 +62,8 @@ func (b *browser) wantAdvised(t *testing.T, when string, want ...string) map[str
 	return commands
 }
 
-// hideAdviceAboutMails is for the rest of a test: these servers send no mails, so it would be there all the time.
+// hideAdviceAboutMails is for the rest of a test: these servers send no mails, so it would be there all the time. So is that about
+// passwords over SSH, which depends on the image of the machine.
 func (b *browser) hideAdviceAboutMails(t *testing.T) {
 	t.Helper()
 	keys, commands := b.advised(t)
@@ -71,6 +72,11 @@ func (b *browser) hideAdviceAboutMails(t *testing.T) {
 	}
 	if hidden := b.post(t, "/server/advice/hide", url.Values{"key": {"notifications"}, "state": {"none"}}); hidden.status != http.StatusSeeOther {
 		t.Fatalf("hide it: %d %s", hidden.status, hidden.body)
+	}
+	if slices.Contains(keys, "ssh-passwords") {
+		if hidden := b.post(t, "/server/advice/hide", url.Values{"key": {"ssh-passwords"}, "state": {"accepted"}}); hidden.status != http.StatusSeeOther {
+			t.Fatalf("hide that about SSH: %d %s", hidden.status, hidden.body)
+		}
 	}
 }
 
