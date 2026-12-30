@@ -85,7 +85,7 @@ func TestConfirmSSHOfRoot(t *testing.T) {
 		a := answers()
 		a.AdminUser = "root"
 		h.mustSetup(a)
-		if !strings.Contains(h.out.String(), "This turns off passwords for SSH.") {
+		if !strings.Contains(h.out.String(), "This turns off passwords for SSH.") || !strings.Contains(h.out.String(), "It also works over SSH, until you have run") {
 			t.Errorf("the end promises something else:\n%s", h.out)
 		}
 		h.write(authFile, "publickey "+testKey+"\n")
@@ -118,10 +118,21 @@ func TestConfirmSSHOfRoot(t *testing.T) {
 		}
 	}
 
-	// A user with sudo and a key can do it as well, and root keeps his key.
-	h = server()
-	if err := h.ConfirmSSH(t.Context(), session()); err != nil || !strings.Contains(h.loaded[sshService], "permitrootlogin prohibit-password") {
-		t.Errorf("%v\n%s", err, h.loaded[sshService])
+	// A user with sudo and a key can do it as well. Root keeps what he had, and gets nothing back.
+	for value, want := range map[string][2]string{
+		"yes": {"prohibit-password", "also from root"}, "without-password": {"prohibit-password", "also from root"},
+		"no": {"no", "root cannot log in over SSH"}, rootCommands: {rootCommands, "those of root can only run fixed commands, as before"},
+	} {
+		h = server()
+		h.write("/etc/ssh/sshd_config.d/50-cloud-init.conf", "PasswordAuthentication yes\nPermitRootLogin "+value+"\n")
+		if err := h.ConfirmSSH(t.Context(), session()); err != nil || !strings.Contains(h.loaded[sshService], "permitrootlogin "+want[0]+"\n") ||
+			!strings.Contains(h.out.String(), want[1]) || strings.Contains(h.out.String(), "They cannot any more") {
+			t.Errorf("%s: %v\n%s\n%s", value, err, h.loaded[sshService], h.out)
+		}
+		_ = h.setup(*h.Earlier()) // without a login for root it ends with an error
+		if conf := h.sshdConfig(); !strings.Contains(conf, "permitrootlogin "+want[0]+"\n") {
+			t.Errorf("%s, after another setup: %s", value, conf)
+		}
 	}
 	// Nobody has shown that root can log in with a key if somebody else has opened the session, and then used su.
 	h = server()

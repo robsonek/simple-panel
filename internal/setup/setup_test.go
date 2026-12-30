@@ -66,6 +66,15 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 		!strings.Contains(out, "Save this now, it is only shown once: the emergency password and the recovery key.") {
 		t.Errorf("%s", out)
 	}
+	if !strings.Contains(h.out.String(), "It also works over SSH, until you have run: sudo simple-panel ssh confirm") {
+		t.Errorf("SSH accepts passwords:\n%s", h.out)
+	}
+	closed := newHost(t)
+	closed.write("/etc/ssh/sshd_config.d/50-cloud-init.conf", "PasswordAuthentication no\n")
+	closed.mustSetup(answers())
+	if strings.Contains(closed.out.String(), "It also works over SSH") {
+		t.Errorf("SSH accepts no passwords:\n%s", closed.out)
+	}
 	emergency := h.passwords["admin"]
 	if !regexp.MustCompile(`^[A-Za-z0-9]{28}$`).MatchString(emergency) || !strings.Contains(h.out.String(), emergency) {
 		t.Errorf("emergency password %q", emergency)

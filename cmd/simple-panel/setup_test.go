@@ -134,6 +134,13 @@ func TestSetupRemembersEarlierAnswers(t *testing.T) {
 			t.Errorf("%v: %s, %v", args, describe(got), err)
 		}
 	}
+	// His key is not that of whoever comes after him.
+	if got, err := collectFrom(t, admin{"eve", true}, &first, noTerminal, "--non-interactive"); err != nil || describe(got) != "panel.example.com|a@example.com|eve|" {
+		t.Errorf("somebody else: %s, %v", describe(got), err)
+	}
+	if _, err := collectFrom(t, admin{name: "eve"}, &first, noTerminal, "--non-interactive"); err == nil || !strings.HasSuffix(err.Error(), "missing: --admin-key") {
+		t.Errorf("somebody else without a key: %v", err)
+	}
 	got, err := collect(t, &first, noTerminal, "--domain", "", "--email", "b@example.com")
 	if err != nil || describe(got) != "|b@example.com|admin|"+adminKey {
 		t.Errorf("%s, %v", describe(got), err)

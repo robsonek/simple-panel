@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -13,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -81,9 +84,9 @@ func ParseEmail(address string) (string, error) {
 	return email.String(), err
 }
 
-// Administrator says who the administrator of the server is: the one of an earlier run, or else whoever has started this
-// one, with sudo or as root. It comes before the questions and before the first change, so that somebody who has meant
-// another one can stop. hasKey: SSH lets him in with a key already.
+// Administrator says who the administrator of the server is: whoever has started this run, with sudo or as root, or the
+// one of the record once the setup has ended. It comes before the questions and before the first change, so that somebody
+// who has meant another one can stop. hasKey: SSH lets him in with a key already.
 func (s *Setup) Administrator(ctx context.Context) (name string, hasKey bool, err error) {
 	if s.finished() {
 		return s.record.AdminUser, true, nil
@@ -92,19 +95,18 @@ func (s *Setup) Administrator(ctx context.Context) (name string, hasKey bool, er
 	if user := s.getenv("SUDO_USER"); user != "" && user != "root" {
 		name, why = user, "who has started this with sudo"
 	}
-	stop := ". If that is not right, stop with Ctrl-C, and start it with sudo as the user with whom you log in"
 	if s.record != nil && s.record.AdminUser != name {
-		name, why, stop = s.record.AdminUser, "as in the earlier run", ""
+		why += ", and no longer " + s.record.AdminUser + " as in the earlier run"
 	}
-	s.note(fmt.Sprintf("The administrator of this server is %s, %s%s", name, why, stop))
+	s.note(fmt.Sprintf("The administrator of this server is %s, %s. If that is not right, stop with Ctrl-C, and start it with sudo as the user with whom you log in", name, why))
 	if err := s.suitable(name); err != nil {
 		return "", false, err
 	}
 	if _, err := s.canLogIn(ctx, name, ident.SSHKey{}); err != nil {
 		return "", false, err
 	}
-	key, err := s.presentKey(ctx, name)
-	return name, key != (ident.SSHKey{}), err
+	lines, err := s.presentKeys(ctx, name)
+	return name, len(lines) > 0, err
 }
 
 // suitable refuses an administrator who has no login.
@@ -132,39 +134,123 @@ func (s *Setup) suitable(name string) error {
 	return nil
 }
 
-// presentKey returns a key with which SSH lets a user in already, or none. One with options before it does not count:
-// images of cloud providers have such a key in the files of root, which only prints a hint.
-func (s *Setup) presentKey(ctx context.Context, name string) (ident.SSHKey, error) {
-	user, err := s.lookup(name)
-	if err != nil || user == nil {
-		return ident.SSHKey{}, err
-	}
-	present, err := s.keysOf(ctx, *user)
-	if err != nil {
-		return ident.SSHKey{}, err
-	}
-	for line := range strings.Lines(string(present)) {
-		key, err := ident.ParsePresentSSHKey(line)
+// authorizedKey is a line of the file with the keys of a user.
+type authorizedKey struct {
+	number  int
+	key     ident.SSHKey
+	hinders string // why nobody gets a session of his own with it, or ""
+	limited bool   // to some addresses
+}
+
+// authorizedLines reads such a file. sshd takes the first line that has a key, so a second one with the same key changes nothing
+// and is left out. So is what is no key that sshd knows.
+func authorizedLines(present []byte) (lines []authorizedKey) {
+	number := 0
+	for text := range strings.Lines(string(present)) {
+		number++
+		public, comment, options, _, err := ssh.ParseAuthorizedKey([]byte(text))
 		if err != nil {
 			continue
 		}
-		if _, err := s.canLogIn(ctx, name, key); err == nil {
-			return key, nil
+		key, err := ident.ParsePresentSSHKey(strings.TrimSpace(string(ssh.MarshalAuthorizedKey(public))) + " " + comment)
+		if err != nil || slices.ContainsFunc(lines, func(l authorizedKey) bool { return isKey(l.key.String(), key) }) {
+			continue
 		}
+		line := authorizedKey{number: number, key: key}
+		terminal := true
+		for _, option := range options {
+			name, _, _ := strings.Cut(strings.ToLower(option), "=")
+			switch name {
+			case "command":
+				line.hinders = "only runs a command, such as the hint of a provider"
+			case "expiry-time":
+				line.hinders = "ends at some time"
+			case "cert-authority":
+				line.hinders = "is for certificates"
+			case "restrict", "no-pty":
+				terminal = false
+			case "pty":
+				terminal = true
+			case "from":
+				line.limited = true
+			}
+		}
+		if !terminal && line.hinders == "" {
+			line.hinders = "gets no terminal"
+		}
+		lines = append(lines, line)
 	}
-	return ident.SSHKey{}, nil
+	return lines
 }
 
-// adminKey returns the key with which the administrator gets in: the one he has given, or one that he had.
-func (s *Setup) adminKey(ctx context.Context, answers Answers) (ident.SSHKey, error) {
-	if answers.AdminKey != (ident.SSHKey{}) {
-		return answers.AdminKey, nil
+// presentKeys returns the keys with which SSH lets a user in already, those from everywhere first.
+func (s *Setup) presentKeys(ctx context.Context, name string) (lines []authorizedKey, err error) {
+	user, _, err := s.loginOf(name)
+	if err != nil {
+		return nil, err
 	}
-	key, err := s.presentKey(ctx, answers.AdminUser)
-	if err == nil && key == (ident.SSHKey{}) {
-		err = fmt.Errorf("SSH finds no key of %s with which he could log in, and none was given; use --admin-key", answers.AdminUser)
+	present, err := s.keysOf(ctx, *user)
+	if err != nil {
+		return nil, err
 	}
-	return key, err
+	for _, line := range authorizedLines(present) {
+		if line.hinders != "" {
+			continue
+		}
+		if _, err := s.canLogIn(ctx, name, line.key); err == nil {
+			lines = append(lines, line)
+		}
+	}
+	slices.SortStableFunc(lines, func(a, b authorizedKey) int { return cmp.Compare(btoi(a.limited), btoi(b.limited)) })
+	return lines, nil
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// adminKey returns the key with which the administrator gets in: the one he has given, or one that he had. limited says
+// that it only counts from some addresses, or "".
+func (s *Setup) adminKey(ctx context.Context, answers Answers) (key ident.SSHKey, limited string, err error) {
+	name := answers.AdminUser
+	user, _, err := s.loginOf(name)
+	if err != nil {
+		return key, "", err
+	}
+	file := filepath.Join(user.home, authorizedKeys)
+	about := func(line authorizedKey) string {
+		if !line.limited {
+			return ""
+		}
+		return fmt.Sprintf("The key in line %d of %s lets %s in from some addresses only. Make sure that yours is one of them", line.number, file, name)
+	}
+	if answers.AdminKey == (ident.SSHKey{}) {
+		lines, err := s.presentKeys(ctx, name)
+		if err != nil {
+			return key, "", err
+		}
+		if len(lines) == 0 {
+			return key, "", fmt.Errorf("SSH finds no key of %s with which he could log in, and none was given; use --admin-key", name)
+		}
+		return lines[0].key, about(lines[0]), nil
+	}
+	present, err := s.keysOf(ctx, *user)
+	if err != nil {
+		return key, "", err
+	}
+	for _, line := range authorizedLines(present) {
+		if !isKey(line.key.String(), answers.AdminKey) {
+			continue
+		}
+		if line.hinders != "" {
+			return key, "", fmt.Errorf("%s could not log in with this key: line %d of %s has it already, and there it %s. Start this with sudo as the user with whom you log in, or remove that line", name, line.number, file, line.hinders)
+		}
+		limited = about(line)
+	}
+	return answers.AdminKey, limited, nil
 }
 
 // admits refuses a user who could not log in with his key, and tells if he can do so
@@ -356,7 +442,7 @@ func (s *Setup) admin(ctx context.Context) error {
 		}
 	}
 	// Once more: minutes have passed since the start.
-	key, err := s.adminKey(ctx, s.record.Answers)
+	key, _, err := s.adminKey(ctx, s.record.Answers)
 	if err != nil {
 		return err
 	}
@@ -616,10 +702,8 @@ func (s *Setup) addKey(ctx context.Context, user account, key ident.SSHKey) erro
 	if err != nil {
 		return err
 	}
-	for line := range strings.Lines(string(present)) {
-		if isKey(line, key) {
-			return nil
-		}
+	if slices.ContainsFunc(authorizedLines(present), func(line authorizedKey) bool { return isKey(line.key.String(), key) }) {
+		return nil // adminKey has looked at its options
 	}
 	if len(present) > 0 && present[len(present)-1] != '\n' {
 		present = append(present, '\n')

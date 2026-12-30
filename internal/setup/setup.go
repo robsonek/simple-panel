@@ -44,7 +44,7 @@ const (
 type Answers struct {
 	Domain    ident.Domain `json:",omitzero"` // of the panel; unset if it only has an address
 	Email     string       // for Let's Encrypt
-	AdminUser string       // who has started the first run, see Administrator
+	AdminUser string       // who has started the setup, see Administrator
 	AdminKey  ident.SSHKey `json:",omitzero"` // that he has given; unset if he had one
 }
 
@@ -258,9 +258,12 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 	if err := s.suitable(answers.AdminUser); err != nil {
 		return err
 	}
-	key, err := s.adminKey(ctx, answers)
+	key, limited, err := s.adminKey(ctx, answers)
 	if err != nil {
 		return err
+	}
+	if limited != "" {
+		s.note(limited)
 	}
 	if err := s.admits(ctx, answers.AdminUser, key); err != nil {
 		return err
@@ -281,7 +284,7 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 	if old != nil && old.AdminUser == answers.AdminUser {
 		next.EmergencyPassword = old.EmergencyPassword
 	}
-	if old != nil && old.AdminKey != (ident.SSHKey{}) && !isKey(old.AdminKey.String(), answers.AdminKey) {
+	if old != nil && old.AdminKey != (ident.SSHKey{}) && (old.AdminUser != answers.AdminUser || !isKey(old.AdminKey.String(), answers.AdminKey)) {
 		s.note(fmt.Sprintf("The SSH key %s of the earlier run may let somebody in as %s. If you do not want that, remove it from %s of his home directory", old.AdminKey, old.AdminUser, authorizedKeys))
 	}
 	if err := os.MkdirAll(s.at(configDir), 0o711); err != nil {

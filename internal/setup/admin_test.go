@@ -45,7 +45,7 @@ func TestTheSetupCreatesNobody(t *testing.T) {
 	}
 }
 
-// Whoever has started the first run is the administrator, and stays it. That is said before the first change.
+// Whoever starts the setup is the administrator until its end, and then stays it. That is said before the first change.
 func TestWhoTheAdministratorIs(t *testing.T) {
 	const eve = "eve:x:1000:1000:Eve:/home/eve:/bin/bash"
 	who := func(h *host, sudoUser string) (string, bool, error) {
@@ -86,9 +86,9 @@ func TestWhoTheAdministratorIs(t *testing.T) {
 		t.Fatal("no error")
 	}
 	clear(h.fail)
-	for _, sudo := range []string{"admin", ""} {
-		if name, hasKey, err := who(h, sudo); err != nil || name != "eve" || !hasKey || !strings.Contains(h.out.String(), "is eve, as in the earlier run") {
-			t.Errorf("after an unfinished run, %q: %s, %v, %v\n%s", sudo, name, hasKey, err, h.out)
+	for sudo, want := range map[string]string{"admin": "admin", "": "root"} {
+		if name, _, err := who(h, sudo); err != nil || name != want || !strings.Contains(h.out.String(), "and no longer eve as in the earlier run") {
+			t.Errorf("after an unfinished run, %q: %s, %v\n%s", sudo, name, err, h.out)
 		}
 	}
 	h.mustSetup(*h.Earlier())
@@ -112,11 +112,29 @@ func TestAnAdministratorNeedsAKey(t *testing.T) {
 	a.AdminKey = ident.SSHKey{}
 	for name, keys := range map[string]string{
 		"no file": "", "a comment": "# none\n", "a command": "command=\"date\" " + testKey + "\n", "another type": "ssh-dss AAAAB3NzaC1kc3M= x\n",
+		"no terminal": "restrict " + testKey + "\n", "none at the end": "pty,no-pty " + testKey + "\n", "an end": "expiry-time=\"20300101\" " + testKey + "\n",
+		"certificates": "cert-authority " + testKey + "\n", "the first line counts": "command=\"date\" " + testKey + "\n" + testKey + "\n",
 	} {
 		h.write("/home/admin/.ssh/authorized_keys", keys)
 		before := h.snapshot()
 		if err := h.setup(a); err == nil || !strings.Contains(err.Error(), "no key of admin") || !maps.Equal(h.snapshot(), before) {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// What keeps nobody from a session does not matter, and stays as it is.
+	for options, limited := range map[string]bool{"no-agent-forwarding,no-X11-forwarding ": false, "restrict,PTY ": false, "from=\"192.0.2.0/24\" ": true, "from=\"192.0.2.0/24\" " + testKey + "\n" + otherKey + " #": false} {
+		h := newHost(t)
+		keys := options + testKey + "\n"
+		h.write("/home/admin/.ssh/authorized_keys", keys)
+		h.mustSetup(a)
+		if got := h.read("/home/admin/.ssh/authorized_keys"); got != keys || strings.Contains(h.out.String(), "lets admin in from some addresses only. Make sure") != limited {
+			t.Errorf("%q: %q\n%s", options, got, h.out)
+		}
+		h = newHost(t)
+		h.write("/home/admin/.ssh/authorized_keys", keys)
+		h.mustSetup(answers()) // the same key is given
+		if got := h.read("/home/admin/.ssh/authorized_keys"); got != keys {
+			t.Errorf("%q, given: %q", options, got)
 		}
 	}
 	// sshd accepts shorter ones than the setup takes from somebody, unless it says something else.
@@ -140,6 +158,13 @@ func TestRootAsTheAdministrator(t *testing.T) {
 	if got := h.read(file); got != hint+testKey+"\n" || h.passwords["root"] == "" || !strings.Contains(h.out.String(), "ssh root@panel.example.com") {
 		t.Errorf("%q, %q\n%s", got, h.passwords, h.out)
 	}
+	// sshd takes the first line with a key, so another one below would not help.
+	h = newHost(t)
+	h.write(file, "# of the provider\n"+strings.Replace(hint, otherKey, testKey, 1))
+	before := h.snapshot()
+	if err := h.setup(a); err == nil || !strings.Contains(err.Error(), "line 2 of /root/.ssh/authorized_keys has it already, and there it only runs a command") || !strings.Contains(err.Error(), "Start this with sudo") || !maps.Equal(h.snapshot(), before) {
+		t.Errorf("the key of the provider: %v", err)
+	}
 	for _, value := range []string{"no", "forced-commands-only"} {
 		h := newHost(t)
 		h.write("/etc/ssh/sshd_config.d/70-root.conf", "PermitRootLogin "+value+"\n")
@@ -160,8 +185,6 @@ func TestExistingAdministratorKeepsWhatHeHas(t *testing.T) {
 		{"other keys", "$y$hash", "# mine\n" + otherKey + "\n", "# mine\n" + otherKey + "\n" + testKey + "\n"},
 		{"no line end", "$y$hash", otherKey, otherKey + "\n" + testKey + "\n"},
 		{"there with another comment", "$y$hash", strings.TrimSuffix(testKey, "admin@laptop") + "eve\n", strings.TrimSuffix(testKey, "admin@laptop") + "eve\n"},
-		// Such a line allows only one command.
-		{"there with options", "$y$hash", "command=\"date\" " + testKey + "\n", "command=\"date\" " + testKey + "\n" + testKey + "\n"},
 		{"locked password", "!$y$hash", "", testKey + "\n"},
 		{"no password", "*", "", testKey + "\n"},
 		{"empty password", "", "", testKey + "\n"},
@@ -442,6 +465,28 @@ func TestAKeyOfAnUnfinishedRunIsNamed(t *testing.T) {
 	h.mustSetup(answers())
 	if got := h.read(file); got != otherKey+" wrong\n"+testKey+"\n" || !strings.Contains(h.out.String(), "The SSH key "+otherKey+" wrong of the earlier run may let somebody in as admin") {
 		t.Errorf("keys: %q\n%s", got, h.out)
+	}
+}
+
+// The next run is started by somebody else, who has had to stop the first one.
+func TestAnotherAdministratorBeforeTheEnd(t *testing.T) {
+	h := newHost(t)
+	first := answers()
+	first.AdminUser = "root"
+	h.fail["/test/install nginx"] = "no network"
+	if err := h.setup(first); err == nil || h.record.AdminUser != "root" {
+		t.Fatalf("%v", err)
+	}
+	clear(h.fail)
+	second := answers()
+	second.AdminKey = must(ident.ParseSSHKey(otherKey))
+	h.mustSetup(second)
+	if h.record.AdminUser != "admin" || h.passwords["root"] != "" || h.passwords["admin"] == "" || !strings.Contains(h.out.String(), "ssh admin@panel") ||
+		!strings.Contains(h.out.String(), "The SSH key "+testKey+" of the earlier run may let somebody in as root") {
+		t.Errorf("%+v, %q\n%s", h.record, h.passwords, h.out)
+	}
+	if h.read("/root/.ssh/authorized_keys") != testKey+"\n" || h.read("/home/admin/.ssh/authorized_keys") != otherKey+"\n" {
+		t.Error("the keys of one of them are not as they should be")
 	}
 }
 

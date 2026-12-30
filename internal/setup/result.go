@@ -242,7 +242,7 @@ func (s *Setup) resultSSH(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	var problems []string
-	if s.record.SSHConfirmed && (conf.Passwords() || conf.Root && s.rootAfter() == noRoot) {
+	if s.record.SSHConfirmed && (conf.Passwords() || conf.Root && s.record.AdminUser != "root") {
 		problems = append(problems, "SSH accepts passwords or logins of root, although \"simple-panel ssh confirm\" has turned that off")
 	}
 	if len(s.sshAlone) > 0 {

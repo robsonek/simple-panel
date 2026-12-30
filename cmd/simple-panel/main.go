@@ -15,7 +15,7 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
-const usage = `usage: simple-panel setup [--domain NAME] [--email ADDRESS] [--admin-key KEY] [--admin-user NAME] [--non-interactive]
+const usage = `usage: simple-panel setup [--domain NAME] [--email ADDRESS] [--admin-key KEY] [--non-interactive]
        simple-panel status [DOMAIN] [--json]
        simple-panel domain NAME
        simple-panel email ADDRESS

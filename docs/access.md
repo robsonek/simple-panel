@@ -236,7 +236,7 @@ Most things happen in the browser. New accounts, which addresses can reach the p
 |---|---|
 | `sudo simple-panel setup` | goes through the setup again and repairs the server |
 | `sudo simple-panel status` | says what needs attention, see [Status on the command line](status.md) |
-| `sudo simple-panel ssh confirm` | turns off SSH logins with a password and as root |
+| `sudo simple-panel ssh confirm` | turns off SSH logins with a password, and as root unless root is the administrator |
 | `sudo simple-panel domain NAME` | gives the panel another domain |
 | `sudo simple-panel email ADDRESS` | changes the address for Let's Encrypt |
 | `sudo simple-panel access reset` | makes a new [password in front of the panel](#a-password-in-front-of-the-panel), also if there was none; `access off` takes it away |

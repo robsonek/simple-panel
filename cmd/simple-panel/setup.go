@@ -107,6 +107,9 @@ func (o setupOptions) ask(earlier *setup.Answers, who admin, terminal func() (io
 	a := setup.Answers{AdminUser: who.name}
 	if earlier != nil {
 		a = *earlier
+		if a.AdminUser != who.name {
+			a.AdminUser, a.AdminKey = who.name, ident.SSHKey{}
+		}
 	}
 	if o.domain != nil {
 		a.Domain = *o.domain

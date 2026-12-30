@@ -236,7 +236,7 @@ Większość rzeczy robisz w przeglądarce. Tylko root na serwerze decyduje o no
 |---|---|
 | `sudo simple-panel setup` | uruchamia instalator jeszcze raz i naprawia serwer |
 | `sudo simple-panel status` | mówi, co wymaga uwagi, zobacz [Stan w wierszu poleceń](status.md) |
-| `sudo simple-panel ssh confirm` | wyłącza logowanie przez SSH hasłem i jako root |
+| `sudo simple-panel ssh confirm` | wyłącza logowanie przez SSH hasłem i jako root, chyba że administratorem jest root |
 | `sudo simple-panel domain NAME` | nadaje panelowi inną domenę |
 | `sudo simple-panel email ADDRESS` | zmienia adres dla Let's Encrypt |
 | `sudo simple-panel access reset` | tworzy nowe [hasło przed panelem](#a-password-in-front-of-the-panel), także gdy nie było żadnego; `access off` je usuwa |
