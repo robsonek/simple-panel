@@ -4,7 +4,6 @@
   "running_shows": "Deze pagina toont wanneer dat is afgelopen.",
   "state": "Status",
   "saved": "Opgeslagen",
-  "other_problem": "De laatste back-up van alles had daar nog een ander probleem: {reason}",
   "none_yet": "Nog geen back-up",
   "how_long": "Hoelang ze worden bewaard",
   "with_all": "Van alle websites wordt samen een back-up gemaakt, zie [Back-ups](backups).",

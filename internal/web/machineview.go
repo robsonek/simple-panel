@@ -33,8 +33,8 @@ func (h *health) inShort(w warning) texts.Text {
 		if !h.nginxIsDown() {
 			return texts.Of("server.nginx_goes_on")
 		}
-	case "disk-full", "disk-growing":
-		return h.whenFull(w.Names[0])
+	case "disk-full":
+		return texts.Of("warnings.once_full")
 	}
 	return nil
 }
@@ -111,34 +111,11 @@ func (h *health) barOf(w warning, rows []serviceRow, now time.Time) (one bar, ok
 			one.Path, one.Text = "", texts.Of("server.cut_off_and_over", "time", h.Updates.Last.Began)
 		}
 	case "backup-old", "backup-failed", "backup-damaged":
-		if says := h.sayPlace(w, now); says != nil {
-			one.Title, one.Text = says.Bar, texts.Sentences(says.Says...)
-		} else { // it is about sites
+		if !h.aboutPlace(w) { // but about sites
 			one.Text, one.More = texts.Sentences(texts.Of("backups.saved_nowhere"), texts.Of("warnings.about_sites", "names", andOthers(w.Names, namedSites))), w.Text
 		}
 	}
-	if one.Text == nil { // the page Backups has a title and no reason
-		one.Text = w.Text
-	}
 	return one, true
-}
-
-// sayPlace returns what the page Backups says on top about the place that a warning is about, or nil.
-func (h *health) sayPlace(w warning, now time.Time) *placeState {
-	if h.Backups == nil || len(w.Names) == 0 {
-		return nil
-	}
-	for _, p := range h.Backups.Places {
-		if p.Name != w.Names[0] {
-			continue
-		}
-		for _, state := range h.placeStates(p, now) {
-			if state.Bar != nil && state.Damage == (w.Key == "backup-damaged") {
-				return &state
-			}
-		}
-	}
-	return nil
 }
 
 // waiting returns the warnings of the page that are no bars, by the section that shows them.

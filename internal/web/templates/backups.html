@@ -24,6 +24,8 @@
   {{if .Help}}<a class="btn" href="{{docs "backups.md#when-something-goes-wrong"}}" target="_blank" rel="noopener">{{text "backups.what_to_do"}}<span class="visually-hidden">: {{say .Title}}, {{text "backups.new_tab"}}</span></a>{{end}}
 </div>
 {{end -}}
+{{if .Unsure}}<div class="alert alert-warning" role="alert"><strong>{{text "backups.not_all_known" "n" .Unsure}}</strong> {{say .WhyUnsure}}</div>
+{{end -}}
 {{if .List.Running -}}
 <div class="alert alert-info" role="status">{{text "backups.running"}}</div>
 {{- end}}
@@ -35,15 +37,13 @@
       <li id="place-{{.Name}}">
         {{with .Notes}}<ul class="rows mb-2">{{template "folded-warnings" .}}</ul>{{end}}
         <details class="fold-row">
-          <summary><span class="row-line"><span>{{say .Title}}</span> <span class="fact">{{range .Labels}}{{template "status-label" .}} {{end}}<span class="quiet">{{with .Last}}{{say .}}{{end}}</span></span> <span class="btn btn-sm">{{text "backups.show"}}</span></span></summary>
+          <summary><span class="row-line"><span>{{say .Title}}</span> <span class="fact">{{template "status-label" .Label}} <span class="quiet">{{with .Last}}{{say .}}{{end}}</span></span> <span class="btn btn-sm">{{text "backups.show"}}</span></span></summary>
           <dl class="facts mb-0">
             <div><dt>{{text "backups.address"}}</dt><dd>{{with .Address}}<code>{{.}}</code>{{else}}{{text "backups.not_known_word"}}{{end}}</dd></div>
             <div><dt>{{text "backups.last_run"}}</dt><dd>{{if .LastRun.IsZero}}{{text "backups.none_yet"}}{{else}}{{template "time" .LastRun}}{{end}}</dd></div>
             <div><dt>{{text "backups.last_check"}}</dt><dd>{{if .CheckError}}{{text "backups.last_check_failed"}}{{else if .Checked.IsZero}}{{text "backups.checked_with_next"}}{{else}}{{template "time" .Checked}}{{end}}</dd></div>
           </dl>
         </details>
-        {{with .Says}}<p class="mb-0 mt-1">{{range $i, $says := .}}{{if $i}} {{end}}{{say $says}}{{end}}</p>{{end}}
-        {{if .NotYet}}<p class="mb-0 mt-1">{{text "backups.not_saved_yet" "n" .NotYet "names" .Unsaved}}</p>{{end}}
       </li>
       {{end -}}
       {{if .NoRemote -}}
@@ -71,7 +71,7 @@
     </form>
   </div>
 </section>
-{{if or .Troubled .Unsaved -}}
+{{if .Troubled -}}
 <section class="card form-card mb-3" aria-labelledby="sites-title">
   <div class="card-body">
     <h2 id="sites-title">{{text "backups.sites_with_problem"}}</h2>
@@ -84,14 +84,6 @@
         <details class="fold">
           <summary>{{text "backups.more_sites" "n" (len .)}}</summary>
           <ul class="rows">{{range .}}{{template "troubled-site" .}}{{end}}</ul>
-        </details>
-      </li>
-      {{end}}
-      {{- range .Unsaved -}}
-      <li>
-        <details class="fold">
-          <summary>{{text "backups.failed_there" "place" .Title "n" (len .Sites)}}</summary>
-          <ul class="rows">{{range .Sites}}{{template "troubled-site" .}}{{end}}</ul>
         </details>
       </li>
       {{end -}}

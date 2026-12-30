@@ -60,5 +60,6 @@
   "unchecked": "Şunlar kontrol edilemedi: {names}",
   "unchecked_item": "{names}: {why}",
   "unchecked_why": "Şunlar kontrol edilemedi: {names}. {why}",
+  "counted": "Sayım: {time}.",
   "warning": "Uyarı:"
 }

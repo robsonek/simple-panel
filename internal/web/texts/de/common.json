@@ -60,5 +60,6 @@
   "unchecked": "Das konnte nicht geprüft werden: {names}",
   "unchecked_item": "{names}: {why}",
   "unchecked_why": "Das konnte nicht geprüft werden: {names}. {why}",
+  "counted": "Erfasst am {time}.",
   "warning": "Warnung:"
 }

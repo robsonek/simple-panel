@@ -161,7 +161,6 @@
   "ask_gate_except": "Panelin önündeki parola bundan sonra şu adreslerden gelen hiç kimseye sorulmayacak: {addresses}.",
   "ask_gate_off": "Panelin önündeki parola kaldırılacak. O zaman panele ulaşabilen herkes oturum açma sayfasını görür; bu sayfa yine de parola ve kod ya da geçiş anahtarı ister. Bu parolanın sorulmadığı adreslerin listesi de silinir.",
   "notifications": "Bildirimler",
-  "mails_limited": "Bir gün için izin verilen sayıda e-posta gönderildi; bu yüzden şimdilik yalnızca acil olanlar ve her siteyle ilgili ilk e-posta gönderilir.",
   "mail_failed": "Son deneme başarılı olmadı. Sonraki kendiliğinden yapılır.",
   "mail_from": "Gönderen",
   "mail_server": "E-posta sunucusu",

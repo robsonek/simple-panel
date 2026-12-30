@@ -48,11 +48,7 @@ func TestRestoreOfADeletedSiteInThePanel(t *testing.T) {
 	const restoreForm = "/backups/restore/shop.test"
 	path := func() string {
 		t.Helper()
-		m := regexp.MustCompile(`<a href="(/sites/\d+)">shop\.test</a>`).FindStringSubmatch(b.get(t, "/sites").body)
-		if m == nil {
-			t.Fatal("the panel does not list the site")
-		}
-		return m[1]
+		return siteOnPage(t, b, "shop.test")
 	}
 	site := path() // which takes it over
 	mustRun(t, "backup", "run", "--site", "shop.test")

@@ -135,7 +135,7 @@ func (a *Agent) NotifyStatus(ctx context.Context) (api.NotifyStatus, error) {
 	if s.Stopped, err = a.nobodyLooks(ctx, m); err != nil {
 		return api.NotifyStatus{}, err
 	}
-	s.LastMail, s.Limited = m.LastMail, m.Limited()
+	s.LastMail = m.LastMail
 	if f := m.Failing; f != nil {
 		s.Failing, s.Since, s.Long = notify.Cut(status.Line(f.Reason), notify.MostReason), f.Since, f.For >= notify.FailingFor
 	}

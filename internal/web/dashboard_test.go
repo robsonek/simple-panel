@@ -36,6 +36,7 @@ type serverPanel struct {
 	silent   map[string]bool             // operations that get no answer
 	networks map[string]*api.NetworkSpec // of the sites by domain; not known without one, and all are closed without any
 	usage    func(*api.DiskUsage)
+	measured []api.DiskUsageQuery // what pages have asked to have measured
 }
 
 func newServerPanel(t *testing.T) *serverPanel {
@@ -206,7 +207,7 @@ func serverTroubles() []serverTrouble {
 		{"old hourly backup", func(p *serverPanel, _ store.Site) {
 			p.backups.Hours = 1
 			p.backups.Places[1].Error = "the bucket is gone"
-		}, "/backups", []string{"Remote", "more than 6 hours old", "the bucket is gone"}},
+		}, "/backups", []string{"Remote: the last backup did not succeed", "The bucket is gone", "more than 6 hours old"}},
 		{"first backup overdue", func(p *serverPanel, _ store.Site) {
 			p.backups.Hours = 6
 			p.status.Started = p.time.Add(-13 * time.Hour)
@@ -242,7 +243,7 @@ func serverTroubles() []serverTrouble {
 		{"something else about files", func(p *serverPanel, _ store.Site) {
 			p.files.Notes = []string{"fail2ban does not know the port", "The kernel allows too much"}
 		}, "/server", []string{"Something about the files of the panel is not as it should be", "fail2ban does not know the port. The kernel allows too much."}},
-		{"disk", func(p *serverPanel, _ store.Site) { p.status.Disks[0].Percent = 85 }, "/server/disk", []string{"85%", "/", "backups on this server stop"}},
+		{"disk", func(p *serverPanel, _ store.Site) { p.status.Disks[0].Percent = 90 }, "/server/disk", []string{"90%", "/", "backups on this server stop"}},
 		{"PHP", func(p *serverPanel, _ store.Site) { p.time = time.Date(2029, 1, 2, 0, 0, 0, 0, time.UTC); fresh(p) }, "/sites/%d/settings", []string{"a.example", "PHP 8.4 has been at its end of life since 31 Dec 2028"}},
 		{"a job that failed", func(p *serverPanel, site store.Site) {
 			p.submitApply(site)

@@ -298,8 +298,7 @@ type backupsTab struct {
 type sitePlace struct {
 	Title texts.Text
 	statusLabel
-	Says   []texts.Text // sentences
-	Beside []texts.Text // those of them that its word does not say
+	Says []texts.Text // sentences
 }
 
 // siteInPlace says how a site is saved in a place, in the words of the page Backups. "Saved" is only true if nothing is
@@ -313,26 +312,8 @@ func (h *health) siteInPlace(p api.BackupPlace, now time.Time) sitePlace {
 	if i := slices.IndexFunc(h.Backups.Snapshots, func(snap api.BackupSnapshot) bool { return snap.Place == p.Name }); i >= 0 {
 		newest = &h.Backups.Snapshots[i]
 	}
-	states := h.siteStates(p, one, now)
-	row := sitePlace{Title: placeTitle(p.Name), Says: sayHowSaved(nil, states, one, newest).Says}
-	switch {
-	case len(states) > 0:
-		row.statusLabel = states[0].statusLabel
-	case p.Site != nil:
-		row.statusLabel = statusLabel{texts.Of("sites_backups.saved"), "status-green"}
-	case newest != nil: // for example from before it was brought back
-		row.statusLabel = statusLabel{texts.Of("backups.no_new_yet"), "status-secondary"}
-	default:
-		row.statusLabel, row.Says = statusLabel{texts.Of("sites_backups.none_yet"), "status-secondary"}, nil
-	}
-	// What is wrong with the place, or with others there, if the states do not say it.
-	if own := itself(p); p.Own != nil && own.Error != "" && !own.Whole && (one.Error == "" || !strings.Contains(own.Error, one.Error)) {
-		row.Beside = append(row.Beside, texts.Of("sites_backups.other_problem", "reason", oneReason(own.Error)))
-	}
-	if last := lastSaved(one); !p.CutOff.IsZero() && !p.CutOff.After(now) && (last.IsZero() || !last.Before(p.CutOff)) {
-		row.Beside = append(row.Beside, texts.Of("backups.was_cut_off", "time", p.CutOff))
-	}
-	row.Says = append(row.Says, row.Beside...)
+	row := sitePlace{Title: placeTitle(p.Name)}
+	row.statusLabel, row.Says = h.siteState(p, one, newest, now)
 	return row
 }
 

@@ -5,7 +5,6 @@
 
   "state": "Stan",
   "saved": "Zapisana",
-  "other_problem": "Ostatnia kopia całości miała tam inny problem: {reason}",
   "none_yet": "Jeszcze bez kopii",
   "how_long": "Jak długo są przechowywane",
   "with_all": "Kopie wszystkich witryn powstają razem, zobacz [Kopie zapasowe](backups).",

@@ -194,26 +194,14 @@ func (l *diskLook) look(find func() ([]api.Disk, []string)) ([]api.Disk, []strin
 	}
 }
 
-func (a *Agent) findDisks() (disks []api.Disk, unknown []string) {
-	disks, unknown, _ = a.disksByDevice()
-	return disks, unknown
-}
-
 // isBelow reports whether a path is one of those that do not answer or is in one, so that each is said once.
 func isBelow(path string, unknown []string) bool {
 	return slices.ContainsFunc(unknown, func(above string) bool { return path == above || above != "/" && within(path, above) })
 }
 
-// disksByDevice is findDisks with the path of each disk by the number of its device.
-func (a *Agent) disksByDevice() (disks []api.Disk, unknown []string, devices map[uint64]string) {
-	paths := slices.Clone(diskPaths)
-	for _, place := range usagePlaces {
-		if !slices.Contains(paths, place.path) {
-			paths = append(paths, place.path)
-		}
-	}
-	devices = map[uint64]string{}
-	for _, path := range paths {
+func (a *Agent) findDisks() (disks []api.Disk, unknown []string) {
+	seen := map[uint64]bool{}
+	for _, path := range diskPaths {
 		disk, device, err := a.disk(a.at(path))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -225,17 +213,17 @@ func (a *Agent) disksByDevice() (disks []api.Disk, unknown []string, devices map
 			}
 			continue
 		}
-		if disk.Path = path; devices[device] == "" {
-			devices[device] = path
+		if disk.Path = path; !seen[device] {
+			seen[device] = true
 			disks = append(disks, disk)
 		}
 	}
-	return disks, unknown, devices
+	return disks, unknown
 }
 
-// diskPaths are the directories that can have a disk of their own and that nothing works
-// without, the most important ones first. Those of usagePlaces come after them.
-var diskPaths = []string{"/", "/var", "/var/www", "/var/lib/mysql", "/var/log", "/var/backups", "/boot"}
+// diskPaths are the directories that can have a disk of their own, and that nothing works
+// without or sites write into, the most important ones first.
+var diskPaths = []string{"/", "/var", "/var/www", "/var/lib/mysql", "/var/log", "/var/backups", "/boot", redisDataDir, siteLogDir, localRepository, "/var/tmp"}
 
 // diskOf describes the file system of path, and returns the number of its device.
 func diskOf(path string) (d api.Disk, device uint64, err error) {

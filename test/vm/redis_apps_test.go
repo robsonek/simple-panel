@@ -32,11 +32,7 @@ type redisPage struct {
 
 func redisPageOf(t *testing.T, b *browser, spec api.SiteSpec) redisPage {
 	t.Helper()
-	m := regexp.MustCompile(`<a href="(/sites/\d+)">` + regexp.QuoteMeta(spec.Domain.String()) + `</a>`).FindStringSubmatch(b.get(t, "/sites").body)
-	if m == nil {
-		t.Fatalf("the panel does not list %s", spec.Domain)
-	}
-	return redisPage{b, m[1] + "/redis"}
+	return redisPage{b, siteOnPage(t, b, spec.Domain.String()) + "/redis"}
 }
 
 // set sends one of the two forms with settings.

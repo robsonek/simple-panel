@@ -189,38 +189,19 @@ func ReadKnown(data []byte) (Known, error) {
 const (
 	dangerAfter  = 4 * time.Minute  // a danger is told that is there at two looks
 	warningAfter = 29 * time.Minute // and a warning after half an hour
-	unknownAfter = 6 * time.Hour    // what nobody can find out
-	nothingAfter = 29 * time.Minute // the same if that is everything
+	unknownAfter = 6 * time.Hour    // what nobody can find out, unless that is everything
 	goneAfter    = 14 * time.Minute // what was told is gone after a quarter of an hour without it, and what was not is forgotten
 	alongAfter   = 4 * time.Minute  // what goes along with something else that is due
 
 	// longestLook is the most that counts between two looks. Nobody knows what was in a longer time.
 	longestLook = 10 * time.Minute
 
-	// What is told as new for so many times, each less than a day after it was gone, comes and goes. That is told once,
-	// and it is gone only after it has stayed away for long.
-	mostRounds   = 3
-	restedAfter  = 6*time.Hour - time.Minute
-	forgetsAfter = 24 * time.Hour
-	day          = 24 * time.Hour
-
-	// mostMails go out within a day, apart from those for dangers and the first one about each site, which count neither
-	// for this nor for all sites together. A site can bring something about as often as it likes. So it is the reason for
-	// a few mails only, and all sites together leave some for the server. Dangers have more room: one about the server
-	// always goes out, and one about a site for as long as that site has not used up its own.
-	mostMails          = 20
-	mostForSite        = 4
-	mostForSites       = 12
-	mostDangersForSite = 6
-	mostEver           = 100 // whatever many sites do together, but for dangers about the server
-
-	// After so many mails for dangers about the server within a day, the next ones are collected for a while: a provider
-	// would close the mailbox. What is over again meanwhile is told as well.
-	mostAtOnce   = 30
-	collectedFor = 29 * time.Minute
+	// mailAfter is the time from one mail to the next one at least. What is new meanwhile waits for that one. So whatever
+	// comes and goes, on purpose or not, brings 24 mails a day at most.
+	mailAfter = 59 * time.Minute
 
 	// checkAfter is how long nothing went out until the sender only logs in, to see whether it still can.
-	checkAfter = day
+	checkAfter = 24 * time.Hour
 
 	// longestWait is the most between two attempts after errors.
 	longestWait = time.Hour

@@ -187,13 +187,25 @@ func (s *Setup) checkSSHOpen(ctx context.Context) error {
 // of SSH is open, and otherwise not to touch SSH yet. Whoever follows the advice
 // must be able to log in afterwards.
 func (s *Setup) sshAdvice(ctx context.Context, advice string) (string, error) {
-	if err := s.checkSSHOpen(ctx); err != nil {
-		return fmt.Sprintf("Do not reload or stop any SSH server and do not restart this machine yet, or you may lock yourself out: %v. Then run this command again", err), nil
+	state, want, on, err := s.lookAtFirewall(ctx)
+	var names []string
+	for _, other := range state.Others {
+		if other.Closes {
+			names = append(names, other.Text)
+		}
 	}
-	_, want, on, err := s.lookAtFirewall(ctx)
+	others := ""
+	if len(names) > 0 {
+		others = "These rules of the firewall are not from the panel and may keep you out: " + strings.Join(names, ", ") + ". To remove them, choose \"Remove these rules\" on the page Firewall. "
+	}
+	if err := s.checkSSHOpen(ctx); err != nil {
+		return fmt.Sprintf("Do not reload or stop any SSH server and do not restart this machine yet, or you may lock yourself out: %v. %sThen run this command again", err, others), nil
+	}
 	switch {
 	case !on || err != nil:
 		return advice, err
+	case others != "":
+		return others + advice, nil
 	case len(want.SSH) > 0:
 		return sshLimit(want) + ". Make sure that you are one of them. " + advice, nil
 	}

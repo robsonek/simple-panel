@@ -48,7 +48,7 @@ func newCalmSite(t *testing.T) *calmSite {
 	p.finish(store.JobSucceeded, "")
 	p.keys = api.SSHKeysStatus{Keys: []api.PresentKey{{ID: key.Key.Fingerprint(), Name: key.Name}}}
 	p.network = api.SiteNetwork{Rules: api.NetworkRulesLoaded, Network: api.NetworkSpec{Closed: true}, Since: p.time.Add(-time.Hour)}
-	p.uses = api.DiskUsage{Sites: []api.SiteUse{{Domain: d, Last: &api.SiteCount{Time: p.time.Add(-time.Hour), Files: api.Amount{Bytes: 3 << 30, Files: 1200}}}}}
+	p.uses = api.DiskUsage{Uses: []api.DiskUse{{Name: d.String(), Time: p.time.Add(-time.Hour), Parts: map[string]int64{api.UseFiles: 3 << 30}}}}
 	p.cron.Jobs[0].Schedule = "*/5 * * * *"
 	list, err := p.Store.CronJobs(t.Context(), p.site.ID)
 	if err != nil {
@@ -174,7 +174,7 @@ func troublesOfTabs() map[string]func(p *calmSite) {
 		"backups, no timer":     func(p *calmSite) { p.backups.Next = time.Time{} },
 		"backups, next unknown": func(p *calmSite) { p.backups.NextUnknown = true },
 		"backups, damaged":      place(func(_ *calmSite, place *api.BackupPlace) { place.CheckError = "x" }),
-		"backups, cut off":      place(func(p *calmSite, place *api.BackupPlace) { place.CutOff = p.time.Add(-time.Hour) }),
+		"backups, not known":    place(func(_ *calmSite, place *api.BackupPlace) { place.NotKnown = true }),
 		"backups, failed":       func(p *calmSite) { p.place.Error = "x" },
 		"backups, old":          func(p *calmSite) { p.place.LastSuccess = p.time.Add(-100 * time.Hour) },
 		"backups, whole place":  place(func(_ *calmSite, place *api.BackupPlace) { place.Own = &api.PlaceItself{Error: "x", Whole: true} }),
@@ -467,10 +467,10 @@ func TestTheOverviewInAnotherLanguage(t *testing.T) {
 		p.state, p.broken["shop.example"], p.silence[api.OpBackupList] = api.SiteState{}, "gone", rpc.Failed("no", nil)
 	}
 	troubles["busy"] = func(p *calmSite) { p.state.Busy = true }
-	troubles["not counted"] = func(p *calmSite) { p.uses.Sites[0].Last = nil }
-	troubles["not to be counted"] = func(p *calmSite) { p.uses.Sites[0].Last, p.uses.Sites[0].Failed = nil, "x" }
-	troubles["counted in part"] = func(p *calmSite) { p.uses.Sites[0].Failed = "x" }
-	troubles["size not there"] = func(p *calmSite) { p.uses.Sites = nil }
+	troubles["not counted"] = func(p *calmSite) { p.uses.Uses[0].Time = time.Time{} }
+	troubles["not to be counted"] = func(p *calmSite) { p.uses.Uses[0].Time, p.uses.Uses[0].Failed = time.Time{}, "x" }
+	troubles["counted in part"] = func(p *calmSite) { p.uses.Uses[0].AtLeast = true }
+	troubles["size not there"] = func(p *calmSite) { p.uses.Uses = nil }
 	troubles["size not known"] = func(p *calmSite) { p.silence[api.OpDiskUsage] = rpc.Failed("no", nil) }
 	troubles["refused"] = func(p *calmSite) {
 		p.network.Refused.Here = []api.NetworkNote{{Port: new(must(ident.ParsePort("25"))), First: p.time}}
@@ -602,10 +602,6 @@ func TestTheRowsOfTheOverviewSayWhy(t *testing.T) {
 		}, "Backups", []string{"Failed The last restore began on 23 Dec 2026,", "the disk is <full>."}},
 		"a restore that was cut off": {func(p *calmSite) { p.backups.LastRestore = &api.BackupRestored{Began: p.time} }, "Backups", []string{"Cut off The last restore began on"}},
 		"a backup that runs":         {func(p *calmSite) { p.backups.Running = true }, "Backups", []string{"A backup or a restore is running."}},
-		"another site in the place": {func(p *calmSite) {
-			p.backups.Places[0].Own = &api.PlaceItself{LastSuccess: p.time.Add(-time.Hour), Error: "x of another site"}
-		}, "Backups",
-			[]string{"The last backup of everything had another problem there: "}},
 	} {
 		p := newCalmSite(t)
 		tt.change(p)
