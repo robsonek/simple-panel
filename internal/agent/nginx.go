@@ -864,16 +864,16 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	for _, problem := range a.guardProblems() {
 		p("Warning: " + problem.What)
 	}
-	resolvers, err := a.resolvers()
-	if err != nil {
-		return err
-	}
 	if lost, err := a.lostProxies(); err != nil {
 		return err
 	} else if len(lost) > 0 {
 		p("Warning: nginx may use no name server of /etc/resolv.conf, so the proxies to a name do not work: " + strings.Join(lost, ", "))
 	}
-	c, err := a.newChange(nginxMarker, a.nginxBaseFiles(resolvers)...)
+	files, err := a.nginxBaseFiles()
+	if err != nil {
+		return err
+	}
+	c, err := a.newChange(nginxMarker, files...)
 	if err != nil {
 		return err
 	}
@@ -894,7 +894,14 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 }
 
 // nginxBaseFiles are the main configuration of nginx and the unit that uses it.
-func (a *Agent) nginxBaseFiles(resolvers []string) []file {
+func (a *Agent) nginxBaseFiles() ([]file, error) {
+	resolvers, err := a.resolvers()
+	if err == nil && len(resolvers) == 0 { // maybe for a moment only, so nginx goes on with those that it has
+		resolvers, err = a.presentResolvers()
+	}
+	if err != nil {
+		return nil, err
+	}
 	if len(resolvers) == 0 {
 		// That of systemd-resolved, whose /etc/resolv.conf can be missing while the server starts. nginx does not mind one
 		// that never answers, and proxyProblem says so.
@@ -905,7 +912,7 @@ func (a *Agent) nginxBaseFiles(resolvers []string) []file {
 			"LogDir": nginxLogDir, "VhostDir": vhostDir, "Resolvers": resolvers, "CloudflareRanges": cloudflareRanges,
 		})},
 		file{path: nginxDropIn, mode: 0o644, data: render("nginx.service", map[string]any{"Conf": nginxConf})},
-	)
+	), nil
 }
 
 // restartNginx makes nginx use another unit as well. The caller has tested the files.
@@ -985,13 +992,23 @@ func (a *Agent) commitNginxBase(ctx context.Context, c *change, active bool, rer
 // resolverLine is the one of nginx.conf with the name servers that nginx asks.
 var resolverLine = regexp.MustCompile(`(?m)^ *resolver .*$`)
 
-// asksOthers reports whether nginx asks other name servers than those of /etc/resolv.conf. If that has none for it, which
-// may be so for a moment only, it goes on with those that it has.
-func (a *Agent) asksOthers() (bool, error) {
-	resolvers, err := a.resolvers()
-	if err != nil || len(resolvers) == 0 {
-		return false, err
+// presentResolvers returns the name servers that nginx.conf has now, as far as they are addresses.
+func (a *Agent) presentResolvers() ([]string, error) {
+	conf, err := os.ReadFile(a.at(nginxConf))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
 	}
+	var present []netip.Addr
+	for _, word := range strings.Fields(strings.TrimSuffix(string(resolverLine.Find(conf)), ";")) {
+		if ip, err := netip.ParseAddr(strings.Trim(word, "[]")); err == nil {
+			present = append(present, ip)
+		}
+	}
+	return forNginx(present), nil
+}
+
+// asksOthers reports whether nginx has to ask other name servers than those that it has, see nginxBaseFiles.
+func (a *Agent) asksOthers() (bool, error) {
 	conf, err := os.ReadFile(a.at(nginxConf))
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil // the server is not set up yet
@@ -999,7 +1016,10 @@ func (a *Agent) asksOthers() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	files := a.nginxBaseFiles(resolvers)
+	files, err := a.nginxBaseFiles()
+	if err != nil {
+		return false, err
+	}
 	wanted := files[slices.IndexFunc(files, func(f file) bool { return f.path == nginxConf })]
 	return !bytes.Equal(resolverLine.Find(conf), resolverLine.Find(wanted.data)), nil
 }
@@ -1010,11 +1030,11 @@ func (a *Agent) renewResolvers(ctx context.Context) error {
 	if others, err := a.asksOthers(); err != nil || !others {
 		return err
 	}
-	resolvers, err := a.resolvers()
+	files, err := a.nginxBaseFiles()
 	if err != nil {
 		return err
 	}
-	_, err = a.changeNginxServer(ctx, a.nginxBaseFiles(resolvers))
+	_, err = a.changeNginxServer(ctx, files)
 	return err
 }
 
@@ -1025,10 +1045,10 @@ func notForNginx(server netip.Addr) bool { return Unreachable(server) || server.
 // without those that it cannot reach.
 func (a *Agent) resolvers() ([]string, error) {
 	found, err := NameServers(a.at("/etc/resolv.conf"))
-	if err != nil {
-		return nil, err
-	}
-	var servers []string
+	return forNginx(found), err
+}
+
+func forNginx(found []netip.Addr) (servers []string) {
 	for _, ip := range found {
 		switch {
 		case notForNginx(ip):
@@ -1038,5 +1058,5 @@ func (a *Agent) resolvers() ([]string, error) {
 			servers = append(servers, ip.String())
 		}
 	}
-	return servers, nil
+	return servers
 }

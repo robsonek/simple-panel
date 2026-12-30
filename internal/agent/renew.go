@@ -337,11 +337,11 @@ func (a *Agent) nginxServerFiles() ([]file, error) {
 	if err != nil {
 		return nil, err
 	}
-	resolvers, err := a.resolvers()
+	base, err := a.nginxBaseFiles()
 	if err != nil {
 		return nil, err
 	}
-	return append(a.nginxBaseFiles(resolvers), panelVhostFile(setup)), nil
+	return append(base, panelVhostFile(setup)), nil
 }
 
 func (a *Agent) changeNginxServer(ctx context.Context, files []file) (changed bool, err error) {
