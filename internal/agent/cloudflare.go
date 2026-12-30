@@ -69,8 +69,7 @@ func (a *Agent) cloudflare() (ranges cloudflare.Ranges) {
 	if ok, err := a.readJSON(cloudflareList, &ranges); err == nil && ok && len(ranges) > 0 {
 		return ranges
 	}
-	// Before there was that file, only nginx had the list. What somebody has written into it is
-	// not the list.
+	// If that file is lost, nginx still has the list. What somebody has written into it is not the list.
 	if same, err := a.untouched(cloudflareFiles(cloudflare.BuiltIn())[0]); err != nil || !same {
 		return cloudflare.BuiltIn()
 	}
