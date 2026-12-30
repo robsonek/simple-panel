@@ -1,6 +1,5 @@
 {
   "in_agent_log": "Nedeni sunucu aracısının günlüğünde yazar.",
-  "log_or_clock": "Sunucunun saati yanlış değilse ve yanlış olmadıysa, nedeni sunucu aracısının günlüğünde yazar.",
   "late": "Sunucu zamanında yanıt vermedi.",
   "not_told": "Sunucu aracısı bildirmedi.",
 

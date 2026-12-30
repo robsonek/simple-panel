@@ -1,6 +1,5 @@
 {
   "in_agent_log": "The reason is in the log of the agent.",
-  "log_or_clock": "The reason is in the log of the agent, unless the clock of the server is or was wrong.",
   "late": "The server did not answer in time.",
   "not_told": "The agent has not told.",
 

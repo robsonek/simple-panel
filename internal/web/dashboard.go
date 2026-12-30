@@ -627,8 +627,8 @@ func (h *health) aboutBackups(s *server) {
 		case len(state.Troubles) == 0 && itself(p).LastSuccess.IsZero():
 			h.skip("", "whether the backups are too old", "None has ended yet in a place, and none is overdue.", "backup-old")
 		}
-		if state.NotKnown {
-			h.cannotCheck(texts.Of("unchecked.backups"), texts.Of("unchecked.log_or_clock"), "backup-old", "backup-failed", "backup-damaged")
+		if state.NotKnown != nil {
+			h.cannotCheck(texts.Of("unchecked.backups"), state.NotKnown, "backup-old", "backup-failed", "backup-damaged")
 		}
 		if p.ExpiryError != "" {
 			add("backup-not-expiring", "warning", texts.Of("warnings.backups_in", "place", placeTitle(p.Name)), texts.Of("warnings.not_expiring", "reason", sentenceEnd(p.ExpiryError)))

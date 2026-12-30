@@ -11,7 +11,8 @@
   "bar_failed": "{place}: o último backup falhou",
   "bar_damaged": "{place}: os backups podem estar danificados",
   "bar_sites": {"one": "{n} site não tem backup recente: {site}", "many": "{n} de sites não têm backup recente, por exemplo {site}", "other": "{n} sites não têm backup recente, por exemplo {site}"},
-  "not_all_known": "Não se sabe tudo sobre os backups.",
+  "not_all_known": {"one": "No momento, não se sabe o status de {n} local.", "many": "No momento, não se sabe o status de {n} de locais.", "other": "No momento, não se sabe o status de {n} locais."},
+  "clock_wrong": "O relógio do servidor está ou esteve errado.",
   "older_than": {"one": "O último backup completo tem mais de {n} hora.", "many": "O último backup completo tem mais de {n} de horas.", "other": "O último backup completo tem mais de {n} horas."},
   "never_made": {
     "one": "O servidor está ligado há mais de {n} hora, mas nenhum backup de tudo terminou aqui.",

@@ -1,6 +1,5 @@
 {
   "in_agent_log": "De reden staat in het log van de agent.",
-  "log_or_clock": "De reden staat in het log van de agent, tenzij de klok van de server verkeerd loopt of liep.",
   "late": "De server heeft niet op tijd geantwoord.",
   "not_told": "De agent heeft het niet gemeld.",
   "disks": "de schijven",

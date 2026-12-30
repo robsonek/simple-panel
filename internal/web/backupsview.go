@@ -26,7 +26,8 @@ const (
 // backupsView is the data of the page about all backups.
 type backupsView struct {
 	NotKnown   texts.Text // why nothing is, or nil
-	Unsure     bool       // something is not known, so nobody can say that all is in order
+	Unsure     int        // the places of which something is not known, so nobody can say that they are in order
+	WhyUnsure  texts.Text
 	List       api.BackupList
 	Bars       []backupBar
 	Places     []backupPlace
@@ -123,11 +124,12 @@ func (h *health) describeBackups(view *backupsView, now time.Time) {
 	view.Troubled, view.MoreSites = view.Troubled[:first], view.Troubled[first:]
 	for _, p := range list.Places {
 		view.Places = append(view.Places, h.describePlace(p, now))
-		view.Unsure = view.Unsure || h.stateOf(p, now).NotKnown
+		if why := h.stateOf(p, now).NotKnown; why != nil {
+			view.Unsure, view.WhyUnsure = view.Unsure+1, why
+		}
 	}
 	view.NoRemote = !slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.Name == api.BackupRemote })
 	view.NoNext, view.Next = timetable(list)
-	view.Unsure = view.Unsure || list.NextUnknown
 	for _, d := range list.Deleted {
 		site := describeDeleted(list, d)
 		site.Over = !site.Until.IsZero() && site.Until.Before(now)

@@ -1,6 +1,5 @@
 {
   "in_agent_log": "La raison est dans le journal de l’agent.",
-  "log_or_clock": "La raison est dans le journal de l’agent, sauf si l’horloge du serveur est ou a été fausse.",
   "late": "Le serveur n’a pas répondu à temps.",
   "not_told": "L’agent ne l’a pas dit.",
 

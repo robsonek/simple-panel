@@ -783,6 +783,8 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	addresses := map[string]string{api.BackupLocal: localRepository}
 	if hasRemote && remote.Check() == nil {
 		addresses[api.BackupRemote] = remote.Address()
+	} else if hasRemote {
+		slog.Warn("the settings of the remote place for backups cannot be used", "error", remote.Check())
 	}
 	places := []string{api.BackupLocal}
 	if hasRemote {

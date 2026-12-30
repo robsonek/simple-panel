@@ -1,6 +1,5 @@
 {
   "in_agent_log": "Der Grund steht im Log des Agenten.",
-  "log_or_clock": "Der Grund steht im Log des Agenten, sofern nicht die Uhr des Servers falsch geht oder falsch ging.",
   "late": "Der Server hat nicht rechtzeitig geantwortet.",
   "not_told": "Der Agent hat nichts dazu gesagt.",
   "disks": "die Festplatten",

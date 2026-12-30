@@ -33,7 +33,7 @@ type placeState struct {
 	statusLabel
 	Troubles []placeTrouble // each of them is a warning, and a bar on the page Backups
 	MakesUp  bool           // the last one is old because the server was off, and a new one runs or is about to
-	NotKnown bool           // not everything about the place is, whatever its word says
+	NotKnown texts.Text     // why something about the place is not, whatever its word says, or nil
 }
 
 // placeTrouble is something that needs somebody.
@@ -53,7 +53,11 @@ func (h *health) stateOf(p api.BackupPlace, now time.Time) (state placeState) {
 	if p.CheckError != "" {
 		trouble("backup-damaged", texts.Of("backups.bar_damaged", "place", title), texts.Of("backups.check_failed", "reason", oneReason(p.CheckError)))
 	}
-	state.NotKnown = p.NotKnown || p.Address == "" || fromTheFuture(now, p.Since, p.LastRun, own.LastSuccess, p.Checked) || !p.LastRun.IsZero() && now.Sub(p.Checked) > checksAreOld
+	if fromTheFuture(now, p.Since, p.LastRun, own.LastSuccess, p.Checked) {
+		state.NotKnown = texts.Of("backups.clock_wrong")
+	} else if p.NotKnown || p.Address == "" || !p.LastRun.IsZero() && now.Sub(p.Checked) > checksAreOld {
+		state.NotKnown = inAgentLog
+	}
 	// The first one can take many hours, and nobody expects it before the place is there and the server runs.
 	overdue := own.LastSuccess.IsZero() && !h.Backups.Running && now.Sub(p.Since) > limit
 	switch {
@@ -69,8 +73,10 @@ func (h *health) stateOf(p api.BackupPlace, now time.Time) (state placeState) {
 	case overdue && h.Server != nil && !h.Server.Started.IsZero() && now.Sub(h.Server.Started) > limit:
 		state.statusLabel = statusLabel{texts.Of("backups.too_old"), "status-red"}
 		trouble("backup-old", texts.Of("backups.bar_none", "place", title), texts.Of("backups.never_made", "n", int(limit/time.Hour)))
-	case state.NotKnown || overdue && (h.Server == nil || h.Server.Started.IsZero()):
-		state.statusLabel, state.NotKnown = statusLabel{texts.Of("backups.state_not_known"), "status-orange"}, true
+	case overdue && (h.Server == nil || h.Server.Started.IsZero()):
+		state.statusLabel, state.NotKnown = statusLabel{texts.Of("backups.state_not_known"), "status-orange"}, inAgentLog
+	case state.NotKnown != nil:
+		state.statusLabel = statusLabel{texts.Of("backups.state_not_known"), "status-orange"}
 	case own.LastSuccess.IsZero():
 		state.statusLabel = statusLabel{texts.Of("sites_backups.none_yet"), "status-secondary"}
 	default:
@@ -107,7 +113,7 @@ func (h *health) siteState(p api.BackupPlace, one api.BackupSite, newest *api.Ba
 		}
 	case h.isOld(one, now):
 		label = statusLabel{texts.Of("backups.too_old"), "status-orange"}
-	case place.NotKnown || fromTheFuture(now, last):
+	case place.NotKnown != nil || fromTheFuture(now, last):
 		label = statusLabel{texts.Of("backups.state_not_known"), "status-orange"}
 	case last.IsZero():
 		label = statusLabel{texts.Of("sites_backups.none_yet"), "status-secondary"}

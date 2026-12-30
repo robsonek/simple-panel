@@ -1,6 +1,5 @@
 {
   "in_agent_log": "Il motivo è nel log dell’agente.",
-  "log_or_clock": "Il motivo è nel log dell’agente, a meno che l’orologio del server sia o sia stato sbagliato.",
   "late": "Il server non ha risposto in tempo.",
   "not_told": "L’agente non l’ha comunicato.",
   "disks": "i dischi",

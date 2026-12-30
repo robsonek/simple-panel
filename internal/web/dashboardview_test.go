@@ -122,7 +122,7 @@ func TestTheNotesOfTheDashboard(t *testing.T) {
 	// What cannot be told about the backups is never in order.
 	p.backups.Places[1].NotKnown = true
 	home := p.get("/")
-	wantText(t, "a place", home, "the backups. The reason is in the log of the agent, unless the clock", "Last backup Warning: 23 Dec 2026")
+	wantText(t, "a place", home, "the backups. The reason is in the log of the agent.", "Last backup Warning: 23 Dec 2026")
 	if strings.Contains(home.text(), "is in order") || p.serverReport().ExitCode() != 2 {
 		t.Errorf("%s, %+v", home.text(), p.serverReport().Unknown)
 	}

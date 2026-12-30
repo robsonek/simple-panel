@@ -1,6 +1,5 @@
 {
   "in_agent_log": "Powód jest w logu agenta.",
-  "log_or_clock": "Powód jest w logu agenta, chyba że zegar serwera źle wskazuje lub źle wskazywał czas.",
   "late": "Serwer nie odpowiedział na czas.",
   "not_told": "Agent tego nie podał.",
 

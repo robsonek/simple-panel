@@ -1,6 +1,5 @@
 {
   "in_agent_log": "Důvod je v logu agenta.",
-  "log_or_clock": "Důvod je v logu agenta, pokud hodiny serveru nejdou nebo nešly špatně.",
   "late": "Server neodpověděl včas.",
   "not_told": "Agent to neuvedl.",
   "disks": "disky",

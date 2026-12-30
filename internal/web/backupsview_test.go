@@ -56,7 +56,7 @@ var doubtsAboutBackups = map[reflect.Type]map[string][]doubt{
 		"Hours":       {inList(func(l *api.BackupList) { l.Hours = 1 }, calmPlaces+"|"+calmNext, "On this server: no recent backup. The last complete backup is more than 6 hours old.")},
 		"Next":        {inList(func(l *api.BackupList) { l.Next = time.Time{} }, calmNext, "No backup is scheduled. Somebody has turned the timer off.")},
 		"NextLater":   {inList(func(l *api.BackupList) { l.Next, l.NextLater = time.Time{}, true }, calmNext, "Next backup Known once the present one has ended.")},
-		"NextUnknown": {inList(func(l *api.BackupList) { l.Next, l.NextUnknown = time.Time{}, true }, calmNext, "Not everything about the backups is known. The reason is in the log of the agent, unless the clock of the server is or was wrong.")},
+		"NextUnknown": {inList(func(l *api.BackupList) { l.Next, l.NextUnknown = time.Time{}, true }, calmNext, "Next backup Not known The server does not tell.")},
 		"Running":     {inList(func(l *api.BackupList) { l.Running = true }, stays, "A backup of everything is running.")},
 		"Restoring":   noDoubt("it is about the site that was asked for"),
 		"Places":      {inList(func(l *api.BackupList) { l.Places = l.Places[:1] }, calmRemote, "Remote Not set up If this server is lost, its backups are lost with it.")},
@@ -241,8 +241,8 @@ func TestNoStateHidesAnother(t *testing.T) {
 		"nothing was saved":      {func(at *api.BackupPlace) { at.Own.Error, at.Own.Whole = "no route", true }, "Remote: the last backup did not succeed. No route.", "No route."},
 		"damaged":                {func(at *api.BackupPlace) { at.CheckError = "pack 1" }, "Remote: backups may be damaged. The last check has found a problem: pack 1.", "pack 1."},
 		"old":                    {func(at *api.BackupPlace) { at.Own.LastSuccess = timeOfTests.Add(-90 * time.Hour) }, "", ""},
-		"not known":              {func(at *api.BackupPlace) { at.NotKnown = true }, "Not everything about the backups is known.", ""},
-		"a clock that was ahead": {func(at *api.BackupPlace) { at.Checked = timeOfTests.Add(time.Hour) }, "Not everything about the backups is known.", ""},
+		"not known":              {func(at *api.BackupPlace) { at.NotKnown = true }, "The state of one place is not known right now.", ""},
+		"a clock that was ahead": {func(at *api.BackupPlace) { at.Checked = timeOfTests.Add(time.Hour) }, "right now. The clock of the server is or was wrong.", ""},
 		"nothing expires":        {func(at *api.BackupPlace) { at.ExpiryError = "the disk" }, "The reason: the disk.", ""},
 		"the site has failed":    {func(at *api.BackupPlace) { at.Sites[0].Error = "a table" }, "", "a table."},
 		"the site is old": {func(at *api.BackupPlace) {
@@ -288,7 +288,7 @@ func TestNoStateHidesAnother(t *testing.T) {
 			}; strings.Contains(tab, "Remote Saved") && !(ofPlace(a) && ofPlace(b)) {
 				t.Errorf("%s, and %s: the site is called saved: %s", a, b, tab)
 			}
-			if known := !strings.Contains(a+b, "known") && !strings.Contains(a+b, "clock"); known == strings.Contains(page.text(), "Not everything about") {
+			if known := !strings.Contains(a+b, "known") && !strings.Contains(a+b, "clock"); known == strings.Contains(page.text(), "is not known right now") {
 				t.Errorf("%s, and %s: known: %t", a, b, known)
 			}
 		}
