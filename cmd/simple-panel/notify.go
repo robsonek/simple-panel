@@ -413,9 +413,6 @@ func (n notifier) show(ctx context.Context) error {
 		last = s.LastMail.UTC().Format("2 Jan 2006, 15:04 UTC")
 	}
 	fmt.Fprintf(n.out, "To:         %s\nFrom:       %s\nServer:     %s\nUser:       %s\nLast mail:  %s\n", s.To, s.From, s.Server, user, last)
-	if s.Limited {
-		fmt.Fprintln(n.out, "\nAs many mails as one day may have went out. Until some of them are older than a day, only urgent ones go out, and the first one about each site.")
-	}
 	if s.Stopped {
 		return errors.New("nobody looks for problems, so no mail comes. Turn that on again with: sudo systemctl enable " + notify.Timer + "; sudo systemctl restart " + notify.Timer)
 	}

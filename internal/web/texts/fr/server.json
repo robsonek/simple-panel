@@ -161,7 +161,6 @@
   "ask_gate_except": "Depuis ces adresses, le mot de passe devant le panneau n’est plus demandé à personne : {addresses}.",
   "ask_gate_off": "Cela retire le mot de passe devant le panneau. Quiconque peut atteindre le panneau voit alors sa page de connexion, qui demande toujours un mot de passe et un code, ou une clé d’accès. La liste des adresses auxquelles il n’est pas demandé est supprimée aussi.",
   "notifications": "Notifications",
-  "mails_limited": "Le nombre maximal d’e-mails pour une journée est atteint : pour l’instant, seuls partent les e-mails urgents et le premier au sujet de chaque site.",
   "mail_failed": "La dernière tentative a échoué. La prochaine a lieu d’elle-même.",
   "mail_from": "De",
   "mail_server": "Serveur de messagerie",

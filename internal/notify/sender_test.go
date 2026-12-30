@@ -194,25 +194,13 @@ func TestTheSenderFromLookToLook(t *testing.T) {
 	look()
 	arrived(1, "[web1] Urgent: service-down mariadb")
 
-	// The server ends the connection before it says that it has the mail. It comes again, and with the same ID.
-	got.Change(func(h *mailtest.How) { h.CutOff = true })
 	report = with(dbDown, problem("service-down", status.Danger, "", "nginx"))
-	look()
-	look()
-	got.Change(func(h *mailtest.How) { h.CutOff = false })
-	look()
-	arrived(3, "[web1] Urgent: service-down nginx")
-	id := func(m mailtest.Mail) string {
-		head, _, err := m.Read()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return head.Get("Message-ID")
+	for range 11 {
+		look()
 	}
-	mails := got.Mails()
-	if id(mails[1]) != id(mails[2]) || id(mails[0]) == id(mails[1]) || id(mails[0]) == "" {
-		t.Errorf("the IDs are %s, %s and %s", id(mails[0]), id(mails[1]), id(mails[2]))
-	}
+	arrived(1, "[web1] Urgent: service-down mariadb")
+	look()
+	arrived(2, "[web1] Urgent: service-down nginx")
 
 	// The disk is full: the memory is in the second place, and nothing comes twice.
 	if err := errors.Join(os.Remove(first.Places[0]), os.Remove(filepath.Dir(first.Places[0]))); err != nil {
@@ -220,12 +208,12 @@ func TestTheSenderFromLookToLook(t *testing.T) {
 	}
 	report.Problems = append(report.Problems, problem("disk-full", status.Danger, "", "/"))
 	look()
-	arrived(3, "[web1] Urgent: service-down nginx") // the memory is gone, so all of this is new
+	arrived(2, "[web1] Urgent: service-down nginx") // the memory is gone, so all of this is new
 	look()
-	arrived(4, "[web1] Urgent: service-down mariadb, and 2 more")
+	arrived(3, "[web1] Urgent: service-down mariadb, and 2 more")
 	look()
 	look()
-	arrived(4, "[web1] Urgent: service-down mariadb, and 2 more")
+	arrived(3, "[web1] Urgent: service-down mariadb, and 2 more")
 	// It has room again. The memory of the other place is the newer one at first.
 	if err := os.Mkdir(filepath.Dir(first.Places[0]), 0o700); err != nil {
 		t.Fatal(err)
@@ -233,19 +221,19 @@ func TestTheSenderFromLookToLook(t *testing.T) {
 	for range 5 {
 		look()
 	}
-	arrived(4, "[web1] Urgent: service-down mariadb, and 2 more")
+	arrived(3, "[web1] Urgent: service-down mariadb, and 2 more")
 
 	// There is no answer about the server, which says nothing about what was there.
 	report, failed = status.Report{}, errors.New("no socket")
-	for range 7 {
+	for range 12 {
 		look()
 	}
-	arrived(5, "[web1] Warning: Nothing is known about the server")
+	arrived(4, "[web1] Warning: Nothing is known about the server")
 	report, failed = with(), nil
-	for range 4 {
+	for range 12 {
 		look()
 	}
-	arrived(6, "[web1] Solved: service-down mariadb, and 3 more")
+	arrived(5, "[web1] Solved: service-down mariadb, and 3 more")
 
 	// Nothing is new for a day, and somebody has changed the password.
 	got.Change(func(h *mailtest.How) { h.Password = "another" })
@@ -262,7 +250,43 @@ func TestTheSenderFromLookToLook(t *testing.T) {
 	if m := first.load(); m.Failing != nil || m.LastMail.IsZero() {
 		t.Errorf("%+v", m.Failing)
 	}
-	arrived(6, "[web1] Solved: service-down mariadb, and 3 more")
+	arrived(5, "[web1] Solved: service-down mariadb, and 3 more")
+}
+
+// The server takes a mail and ends the connection before it says so. The mail comes again, and with the same ID, so that a
+// mailbox shows it once. The next one has another.
+func TestAMailWhoseAnswerIsLost(t *testing.T) {
+	got, to := newMailServer(t, mailtest.How{Auth: "PLAIN", User: "me", Password: "s3cret"})
+	s := testSender(t, settings(t), to)
+	at, report := time.Hour, with(dbDown)
+	s.moment = func() (Moment, error) { at += 5 * time.Minute; return Moment{"one", at}, nil }
+	s.Look = func(context.Context) (status.Report, error) { return report, nil }
+	look := func(times int, cutOff bool) {
+		t.Helper()
+		got.Change(func(h *mailtest.How) { h.CutOff = cutOff })
+		for range times {
+			if err := s.Run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	look(2, true)
+	look(12, false)
+	report = with()
+	look(5, false)
+	report = with(dbDown)
+	look(14, false)
+	var ids []string
+	for _, m := range got.Mails() {
+		head, _, err := m.Read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, head.Get("Message-ID"))
+	}
+	if len(ids) != 4 || ids[0] != ids[1] || ids[1] == ids[2] || ids[3] == ids[2] || ids[3] == ids[1] || !strings.HasSuffix(ids[0], "@example.com>") {
+		t.Errorf("the IDs are %q", ids)
+	}
 }
 
 // A memory that is too large, whoever has made it so, does not end the mails: the next one takes its place.
@@ -272,7 +296,7 @@ func TestAMemoryThatIsTooLarge(t *testing.T) {
 	at := time.Hour
 	s.moment = func() (Moment, error) { at += 5 * time.Minute; return Moment{"one", at}, nil }
 	s.Look = func(context.Context) (status.Report, error) { return with(dbDown), nil }
-	huge := `{"Version": 1, "Seq": 99, "Boot": "one", "To": "` + strings.Repeat("x", MostMemory) + `"}`
+	huge := `{"Seq": 99, "Boot": "one", "To": "` + strings.Repeat("x", MostMemory) + `"}`
 	if err := os.WriteFile(s.Places[0], []byte(huge), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -321,15 +345,14 @@ func TestTheTextOfAMail(t *testing.T) {
 	n := news{
 		New: []Entry{
 			{Urgent: true, Title: "MariaDB does not run", Text: "As long as that is so, no site can use its database."},
-			{Urgent: true, Site: evil.Site, Title: evil.Title, Text: evil.Text, Often: true},
+			{Urgent: true, Site: evil.Site, Title: evil.Title, Text: evil.Text},
 			{Title: "The clock of this server is not synchronized", Text: "Nothing sets it. Run on the server:", Command: "sudo simple-panel server clock"},
 		},
-		Gone:    []Entry{{Title: "The disk with / is 97% full"}},
+		Gone:    []Entry{{Title: "A program does not run although it should", Site: "shop.test", Names: []string{"mail", "queue"}}},
 		Still:   []Entry{{Urgent: true, Site: "blog.test", Title: "PHP does not run", Text: "x", Command: "x"}},
 		Unknown: []Entry{{Title: "nginx does not run"}},
-		last:    []string{"shop.test"},
 	}
-	subject, text := tells(n, "web1.example.com", "https://panel.example.com", true)
+	subject, text := tells(n, "web1.example.com", "https://panel.example.com")
 	m := message{ID: "abc@example.com", Name: "web1.example.com", From: "panel@example.com", To: "ola@example.com", Subject: subject, Text: text, At: time.Date(2026, 12, 27, 9, 30, 0, 0, time.UTC)}
 	data, err := m.encode()
 	if err != nil {
@@ -360,7 +383,7 @@ func TestTheTextOfAMail(t *testing.T) {
 		}
 	}
 
-	// However much there is, a mail ends, and says how much comes in the next one.
+	// However much there is, a mail ends, and says how much is left.
 	w := newWalk(t)
 	var all []status.Problem
 	for i := range 700 {
@@ -368,11 +391,11 @@ func TestTheTextOfAMail(t *testing.T) {
 	}
 	w.quiet(1, with(all...))
 	w.look(with(all...))
-	subject, text = tells(w.last, strings.Repeat("long", 60), "", false)
-	if runes := len([]rune(subject)); runes > mostSubject || !strings.HasSuffix(subject, ", and 699 more") || len(text) > 200_000 || !strings.Contains(text, "* and 500 more. The next mails have those that are still there\n") {
+	subject, text = tells(w.last, strings.Repeat("long", 60), "")
+	if runes := len([]rune(subject)); runes > mostSubject || !strings.HasSuffix(subject, ", and 699 more") || len(text) > 200_000 || !strings.Contains(text, "* and 650 more\n") {
 		t.Errorf("%d characters: %s, and a text of %d bytes", runes, subject, len(text))
 	}
-	if n := strings.Count(text, "\n* Urgent: "); n != mostLines {
+	if n := strings.Count(text, "\n* Urgent: "); n != mostEntries {
 		t.Errorf("%d lines", n)
 	}
 	if data, err = (message{Subject: subject, From: "a@example.com", To: "b@example.com"}).encode(); err != nil {
@@ -561,7 +584,7 @@ func TestOnlyWhatIsOfThePanel(t *testing.T) {
 		if w.look(r) == "" {
 			t.Fatalf("%s: no mail", tt.key)
 		}
-		_, text := tells(w.last, "web1", "", false)
+		_, text := tells(w.last, "web1", "")
 		if strings.Contains(text, "\n      sudo ") != tt.want || strings.Contains(text, "The dashboard has the command.") != (!tt.want && tt.command != "") || strings.Contains(text, "evil") || strings.Contains(text, "poweroff") {
 			t.Errorf("%s, %q: %s", tt.key, tt.command, text)
 		}

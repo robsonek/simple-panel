@@ -22,6 +22,4 @@ type NotifyStatus struct {
 	Failing string
 	Since   time.Time
 	Long    bool
-
-	Limited bool // as many mails as one day may have are out
 }

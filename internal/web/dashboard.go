@@ -669,6 +669,12 @@ func (h *health) aboutFailedSites(now time.Time) {
 	}
 	var failed []*failedSite
 	for _, p := range h.Backups.Places {
+		if itself(p).Whole { // the warning about the place names its sites, see aboutBackups
+			for _, one := range p.Failing {
+				h.skip(one.Domain.String(), "whether its own backup would succeed", "Nothing at all could be saved in a place.", "backup-failed")
+			}
+			continue
+		}
 		for _, one := range h.unsavedIn(p, now) {
 			name := one.Domain.String()
 			if h.hasNothingToSave(one.Domain) {

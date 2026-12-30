@@ -153,7 +153,6 @@
   "ask_gate_except": "Nikoho z těchto adres se panel už nebude ptát na vstupní heslo: {addresses}.",
   "ask_gate_off": "Tím se odebere vstupní heslo panelu. Každý, kdo se k panelu dostane, pak uvidí jeho přihlášení, které se dál ptá na heslo a kód nebo na přístupový klíč. Zmizí i seznam adres, na kterých se panel na vstupní heslo neptá.",
   "notifications": "Oznámení",
-  "mails_limited": "Denní počet e-mailů je vyčerpán, takže zatím odcházejí jen ty naléhavé a první o každém webu.",
   "mail_failed": "Poslední pokus se nezdařil. Další proběhne sám.",
   "mail_from": "Od",
   "mail_server": "Poštovní server",
