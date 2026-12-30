@@ -21,12 +21,6 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	needCleanBase(t)
 	freshInstall(t)
 	_, public := newKey(t, "admin")
-	// A rule for a VPN is no decision about the ports of a panel that is not there yet.
-	aptGet(t, "update")
-	aptGet(t, "install", "ufw")
-	output(t, "/usr/sbin/ip", "link", "add", "vpn0", "type", "dummy")
-	output(t, "/usr/sbin/ufw", "allow", "22/tcp")
-	output(t, "/usr/sbin/ufw", "allow", "in", "on", "vpn0")
 	first := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
 	rules := output(t, "/usr/sbin/ufw", "show", "added")
 	for _, port := range []string{"80/tcp", "443/tcp", "443/udp"} {
@@ -38,16 +32,15 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		t.Errorf("the first setup:\n%s", first)
 	}
 	idleDailyApt(t) // the timers are part of the test
-	// Later it may be the way in that the owner has left.
+	// What is missing comes back, and a rule of somebody else goes.
+	output(t, "/usr/sbin/ufw", "allow", "in", "on", "vpn0")
 	output(t, "/usr/sbin/ufw", "delete", "allow", "80/tcp")
-	if out := mustRun(t, "setup", "--non-interactive"); !strings.Contains(string(out), `The firewall opens port 80 only under conditions, because of your firewall rules: "ufw allow in on vpn0"`) {
+	if out := mustRun(t, "setup", "--non-interactive"); strings.Count(string(out), "Removing a rule of the firewall: ufw allow in on vpn0\n") != 1 {
 		t.Errorf("a later setup does not name the rule:\n%s", out)
 	}
-	if rules := output(t, "/usr/sbin/ufw", "show", "added"); strings.Contains(rules, " 80/tcp") {
-		t.Errorf("a later setup has opened the websites for everybody:\n%s", rules)
+	if rules := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(rules, "ufw allow 80/tcp ") || strings.Contains(rules, "vpn0") {
+		t.Errorf("after a later setup:\n%s", rules)
 	}
-	output(t, "/usr/sbin/ufw", "delete", "allow", "in", "on", "vpn0")
-	output(t, "/usr/sbin/ip", "link", "delete", "vpn0")
 	withGate(t) // which has a file that can be damaged
 	mustRun(t, "setup", "--non-interactive")
 	const ready, except = "\nThe server is ready.\n", "\nThe server is ready, except for:\n"
@@ -126,7 +119,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	}
 	out := again("hidden damage")
 	t.Logf("simple-panel setup after hidden damage:\n%s", out)
-	for _, want := range []string{"Loading the rules of the firewall again", "Letting sshd read its files again", "Starting fail2ban.service again", "Turning nginx.service on again", "Creating a self-signed certificate"} {
+	for _, want := range []string{"Loading all rules of the firewall again", "Letting sshd read its files again", "Starting fail2ban.service again", "Turning nginx.service on again", "Creating a self-signed certificate"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the setup does not say %q", want)
 		}
@@ -281,65 +274,14 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	ctl("enable", "--now", "cron.service", backupTimer)
 	again("the changes are taken back")
 
-	// He has locked himself out, and turned the firewall off to get in again.
+	// He has locked himself out with a rule, and turned the firewall off to get in again.
 	output(t, "/usr/sbin/ufw", "disable")
-	output(t, "/usr/sbin/ufw", "deny", "22/tcp")
-	ctl("stop", "fail2ban.service")
-	out, err = simplePanel("setup", "--non-interactive")
-	if err == nil || !strings.Contains(out, "the firewall is off, and the setup leaves it off") || !strings.Contains(out, "run: ufw delete deny 22/tcp") {
-		t.Errorf("a rule that closes SSH: %v\n%s", err, out)
-	}
-	t.Logf("simple-panel setup with a rule that closes SSH:\n%s", out)
-	if status := output(t, "/usr/sbin/ufw", "status"); !strings.Contains(status, "Status: inactive") {
-		t.Errorf("the setup has closed SSH: %s", status)
-	}
-	if property(t, "fail2ban.service", "ActiveState") != "active" {
-		t.Error("the steps after the firewall did not come")
-	}
-	output(t, "/usr/sbin/ufw", "delete", "deny", "22/tcp")
-	again("without the rule that closed SSH")
-
-	// Nobody knows for certain which port the rule for an application closes.
-	output(t, "/usr/sbin/ufw", "disable")
-	output(t, "/usr/sbin/ufw", "delete", "allow", "22/tcp")
 	output(t, "/usr/sbin/ufw", "deny", "OpenSSH")
-	out, err = simplePanel("setup", "--non-interactive")
-	if err == nil || !strings.Contains(out, "the firewall is off, and the setup leaves it off") || !strings.Contains(out, `"ufw deny OpenSSH"`) || !strings.Contains(out, "run: ufw show added") {
-		t.Errorf("a rule that may close SSH: %v\n%s", err, out)
+	if out := again("a rule that closed SSH"); !strings.Contains(out, "Removing a rule of the firewall: ufw deny OpenSSH\n") {
+		t.Errorf("a rule that closed SSH:\n%s", out)
 	}
-	t.Logf("simple-panel setup with a rule that may close SSH:\n%s", out)
-	if status := output(t, "/usr/sbin/ufw", "status", "numbered"); !strings.Contains(status, "Status: inactive") || strings.Contains(status, "OpenSSH") {
-		t.Errorf("the firewall is on, or the advice how to look at its rules is wrong: %s", status)
-	}
-	if rules := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(rules, "ufw deny OpenSSH") {
-		t.Errorf("the rule is gone, or the advice how to look at it is wrong:\n%s", rules)
-	}
-	output(t, "/usr/sbin/ufw", "delete", "deny", "OpenSSH")
-	again("without the rule that may have closed SSH")
-
-	// He lets only some addresses reach the websites, and so the panel. Nothing is opened next to
-	// that, in no half.
-	allowed := func() string {
-		t.Helper()
-		return output(t, "/usr/sbin/iptables", "-S", "ufw-user-input") + output(t, "/usr/sbin/ip6tables", "-S", "ufw6-user-input")
-	}
-	for _, port := range []string{"80/tcp", "443/tcp", "443/udp"} {
-		output(t, "/usr/sbin/ufw", "delete", "allow", port)
-	}
-	output(t, "/usr/sbin/ufw", "allow", "from", "192.0.2.0/24", "to", "any", "app", "WWW Full") // 80,443/tcp
-	limited := allowed()
-	out, err = simplePanel("setup", "--non-interactive")
-	if err != nil || !strings.Contains(out, except) || !strings.Contains(out, "Only some addresses can reach the websites at port 80") || !strings.Contains(out, "need port 80 from everywhere") {
-		t.Errorf("the websites for some addresses: %v\n%s", err, out)
-	}
-	t.Logf("simple-panel setup with limited ports:\n%s", out)
-	if now := allowed(); now != limited {
-		t.Errorf("rules before:\n%s\nand after:\n%s", limited, now)
-	}
-	output(t, "/usr/sbin/ufw", "delete", "allow", "from", "192.0.2.0/24", "to", "any", "app", "WWW Full")
-	again("without the limited rules")
-	if now := allowed(); strings.Count(now, "-p tcp -m tcp --dport 443 -j ACCEPT") != 2 || strings.Count(now, "--dport 80 -j ACCEPT") != 2 {
-		t.Errorf("the ports were not opened again:\n%s", now)
+	if rules := output(t, "/usr/sbin/ufw", "show", "added"); strings.Contains(rules, "OpenSSH") || !strings.Contains(rules, "ufw allow 22/tcp ") {
+		t.Errorf("after a rule that closed SSH:\n%s", rules)
 	}
 
 	// The setup does not know what these options do. The other steps still come.

@@ -22,7 +22,6 @@
   "no_redis": "Este sitio no tiene ese Redis. Puede que se haya quitado.",
   "no_php": "Este sitio no usa PHP.",
   "no_recommendation": "El panel no tiene esa recomendación.",
-  "no_rule": "Esto no es una regla del firewall.",
   "no_service": "El panel no puede reiniciar esto.",
   "no_updates": "El panel no sabe qué hay que actualizar.",
   "no_update_mode": "Estas actualizaciones no se pueden cambiar.",

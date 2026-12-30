@@ -242,24 +242,13 @@ func (a *Agent) reserveOwn(ctx context.Context) error {
 	if err != nil || last == 0 {
 		return err
 	}
-	ports := []int{3306} // of MariaDB
-	fixed, err := a.fixedPorts(ctx)
-	errs := []error{err}
-	for _, f := range fixed {
-		port, err := strconv.Atoi(f.Port)
+	ssh, err := a.sshPorts(ctx)
+	ports, errs := append(ssh, 80, 443, 3306), []error{err} // and those of the websites, the panel and MariaDB
+	want, _, err := a.firewall(nil).Read()
+	errs = append(errs, err)
+	for _, r := range want.Rules {
+		port, err := strconv.Atoi(r.Port.String())
 		ports, errs = append(ports, port), append(errs, err)
-	}
-	if ok, err := a.exists(ufwProgram); err != nil {
-		errs = append(errs, err)
-	} else if ok {
-		rules, err := a.ufwRules(ctx)
-		errs = append(errs, err)
-		for _, r := range rules.All {
-			if r.Rule != nil && strings.HasPrefix(r.Comment, firewallTag) {
-				port, err := strconv.Atoi(r.Rule.Port.String())
-				ports, errs = append(ports, port), append(errs, err)
-			}
-		}
 	}
 	for _, port := range ports {
 		if first <= port && port <= last {

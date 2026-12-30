@@ -16,8 +16,6 @@
   "network": "de regels voor wat websites in het netwerk bereiken",
   "network_not_yet": "De agent is gestart en heeft er nog niet naar gekeken.",
   "firewall": "de firewall",
-  "firewall_rest": "wat de firewall doet met verbindingen waarvoor geen regel geldt",
-  "firewall_strange": "De firewall geeft een antwoord dat het paneel niet kent. Bekijk op de server de uitvoer van `ufw status verbose`.",
   "updates": "de updates",
   "pending_updates": "welke updates er klaarstaan",
   "versions": "welke versies zijn geïnstalleerd",

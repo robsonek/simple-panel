@@ -58,6 +58,22 @@ Klucz z napisem **Nie ma na serwerze** nikogo teraz nie wpuszcza, na przykład d
 
 Pliki do witryny kopiuj jako użytkownik tej witryny. Jeśli skopiuje je administrator, należą do niewłaściwego użytkownika i witryna nie może ich zmieniać.
 
+## Inny port dla SSH
+
+1. Zapisz port we własnym pliku na serwerze:
+
+   ```sh
+   echo 'Port 2222' | sudo tee /etc/ssh/sshd_config.d/10-port.conf
+   ```
+
+2. Uruchom `sudo simple-panel setup`, zanim SSH odczyta ten plik. Polecenie otworzy nowy port w zaporze. Potem się zatrzyma, bo SSH jeszcze nie używa tego portu.
+3. Uruchom `sudo systemctl reload ssh`. Nie zamykaj swojej sesji i zaloguj się w drugiej: `ssh -p 2222` i adres jak dotąd.
+4. Uruchom `sudo simple-panel setup` jeszcze raz. Zamknie to poprzedni port.
+
+Jeśli najpierw przeładujesz SSH, zapora nie wpuści Cię na nowym porcie. Otwarta sesja działa dalej: uruchom w niej to polecenie.
+
+Jeśli SSH nadal używa też poprzedniego portu, wiersz `Port` jest jeszcze w innym pliku. Znajdzie go `sudo grep -ri '^port' /etc/ssh`.
+
 ## Gdy nie możesz się połączyć
 
 - **„Permission denied (publickey)”:** klucza nie ma na zakładce albo Twój program używa innego. Wskaże go `ssh -i ~/.ssh/id_ed25519`, a po nim adres. Sprawdź też nazwę użytkownika.

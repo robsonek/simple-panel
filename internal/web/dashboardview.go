@@ -211,9 +211,6 @@ func (h *health) notes(firewall firewallFact) []warning {
 	toFirewall := texts.Of("warnings.go_to_firewall")
 	note(firewall.Differs, warning{Key: noKey, Kind: "danger", Title: texts.Of("dashboard.firewall_differs"), Text: texts.Of("dashboard.firewall_differs_text"), Path: "/firewall", Link: toFirewall})
 	title := texts.Of("dashboard.ports_closed", "n", len(firewall.Closed))
-	if firewall.Partly {
-		title = texts.Of("dashboard.ports_partly", "n", len(firewall.Closed))
-	}
 	note(len(firewall.Closed) > 0, warning{Key: noKey, Kind: kindLook, Title: title, Text: texts.Lines(firewall.Closed...), Path: "/firewall", Link: toFirewall})
 	return notes
 }
@@ -400,8 +397,7 @@ type firewallFact struct {
 	Odd     string       // the same
 	Look    bool         // it is on, but something there is not as usual
 	Differs bool         // it does not have the rules of the panel
-	Closed  []texts.Text // the ports of the server that nobody reaches, or only one kind of address, with the reason
-	Partly  bool         // one of these is open for one kind of address
+	Closed  []texts.Text // the ports of the server whose rules are missing
 }
 
 func (h *health) firewallFact(rules store.FirewallRules) firewallFact {
@@ -410,21 +406,16 @@ func (h *health) firewallFact(rules store.FirewallRules) firewallFact {
 	}
 	view := newFirewallView(*h.Firewall, nil, rules)
 	var closed []texts.Text
-	partly := false
-	if view.On() {
+	if view.On() && view.Pending == nil {
 		for _, port := range h.Firewall.Fixed {
-			// That only some addresses reach a port can be on purpose, and nobody needs HTTP/3: without it, browsers take HTTP/2.
-			if port.Open || port.Limited != "" || port.Purpose == "Websites with HTTP/3" {
-				continue
+			// Nobody needs HTTP/3: without it, browsers take HTTP/2.
+			if !port.Open && port.Purpose != "Websites with HTTP/3" {
+				closed = append(closed, texts.Of("dashboard.port_closed", "port", port.Port+"/"+port.Proto, "purpose", purposeInText(port)))
 			}
-			partly = partly || port.Only != ""
-			row := fixedRow(*h.Firewall, port)
-			line := texts.Of("dashboard.port_closed", "port", row.Name, "purpose", purposeInText(port), "state", row.State.Label.(texts.Text))
-			closed = append(closed, texts.Sentences(slices.Concat([]texts.Text{line}, row.Says)...))
 		}
 	}
 	underWay := view.Pending != nil && len(view.Doubts) == 1 // which is all that is not as usual
-	fact := firewallFact{State: view.Now.Label.(texts.Text), Look: view.On() && !view.Calm && !underWay, Differs: view.On() && (view.Failed != nil || view.Lacking), Closed: closed, Partly: partly}
+	fact := firewallFact{State: view.Now.Label.(texts.Text), Look: view.On() && !view.Calm && !underWay, Differs: view.On() && (view.Failed != nil || view.Lacking), Closed: closed}
 	switch {
 	case view.Now.Class == "status-red" || fact.Differs:
 		fact.Odd = "danger"

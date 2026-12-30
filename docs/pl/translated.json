@@ -35,9 +35,9 @@
     "links": "#a-complete-example-for-laravel #a-deployment-that-has-to-stop-the-queue #for-another-project #if-the-site-is-in-use-already backups.md#restoring-a-site laravel.md#a-cache-a-queue-and-sessions-in-redis laravel.md#from-an-empty-site-to-laravel laravel.md#horizon programs.md programs.md#a-program-that-deployments-leave-alone sites.md#adding-a-site sites.md#what-a-site-reaches"
   },
   "firewall.md": {
-    "english": "607cee5c5da05470d1e8a09ca7cb10aa12a7e1d1",
-    "anchors": "firewall ports-that-are-open opening-a-port if-a-port-cannot-be-reached a-code-when-something-opens ports-that-are-not-in-your-list rules-that-the-panel-has-not-made",
-    "links": "#a-code-when-something-opens access.md#lost-access databases.md#using-a-database-program-on-your-computer sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
+    "english": "a05de7608f8f7736303291cbf6fd2605692137a2",
+    "anchors": "firewall ports-that-are-open opening-a-port if-a-port-cannot-be-reached rules-made-with-ufw if-the-firewall-is-off",
+    "links": "access.md#lost-access databases.md#using-a-database-program-on-your-computer sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
   "installation.md": {
     "english": "5862846713b75235ff0d1cb8c08114ec0106b413",
@@ -95,7 +95,7 @@
     "links": "#what-remains access.md#a-password-in-front-of-the-panel access.md#letting-only-some-addresses-in access.md#lost-access access.md#passkeys access.md#what-php-reports backups.md#a-remote-place-on-s3 backups.md#if-somebody-takes-the-server-over backups.md#removing-backups-by-hand databases.md#a-lost-password databases.md#other-databases installation.md#two-steps-that-make-the-server-safe installation.md#where-a-package-comes-from notifications.md programs.md recovery.md#one-site-is-broken redis.md server.md#a-disk-that-is-almost-full sites.md#a-reverse-proxy sites.md#turning-a-site-off sites.md#what-a-site-reaches"
   },
   "server.md": {
-    "english": "32add20cb826efa671e5ed8e1ce73de9af71cf1a",
+    "english": "526ef70f6291e34cef9f4692729b60fda449a0a2",
     "anchors": "server-and-updates the-dashboard the-page-of-the-server a-disk-that-is-almost-full what-takes-space-on-the-disk jobs restarting-services restarting-the-server the-rules-for-the-network recommendations passwords-over-ssh the-numbers-of-accounts notifications-by-mail what-the-setup-sets the-time-zone updates going-back-to-an-earlier-version where-packages-come-from files-of-the-panel the-audit-log if-the-panel-does-not-open the-database-of-the-panel",
     "links": "#going-back-to-an-earlier-version #recommendations access.md#lost-access backups.md#the-disk-is-full cron.md deployment.md#why-the-reload-comes-last installation.md#checking-what-you-install notifications.md own-settings.md own-settings.md#accounts-for-people programs.md redis.md sites.md#turning-a-site-off sites.md#what-a-site-reaches status.md"
   },
@@ -105,12 +105,12 @@
     "links": "#a-reverse-proxy #an-application-that-needs-more #if-something-is-refused #what-a-site-reaches backups.md#a-site-that-was-deleted certificates.md#if-no-certificate-comes deployment.md#why-the-reload-comes-last laravel.md laravel.md#mails logs.md own-settings.md own-settings.md#directives-for-nginx php.md#mails programs.md recovery.md#one-site-is-broken redis.md server.md#the-dashboard server.md#the-rules-for-the-network server.md#what-takes-space-on-the-disk status.md#your-own-site wordpress.md wordpress.md#mails"
   },
   "ssh.md": {
-    "english": "0de2d89a9010b061276d97b88709d8ebe251c1c5",
-    "anchors": "ssh-and-sftp letting-somebody-in connecting what-a-session-can-do taking-access-away two-kinds-of-logins if-you-cannot-connect nobody-gets-into-any-site",
+    "english": "9d329962362ee1af510adc1eca9a3a2150760d2e",
+    "anchors": "ssh-and-sftp letting-somebody-in connecting what-a-session-can-do taking-access-away two-kinds-of-logins another-port-for-ssh if-you-cannot-connect nobody-gets-into-any-site",
     "links": "access.md#lost-access access.md#the-keys-of-the-administrator databases.md#using-a-database-program-on-your-computer deployment.md#why-the-reload-comes-last programs.md programs.md#pausing-a-program-from-the-site sites.md#what-a-site-reaches"
   },
   "status.md": {
-    "english": "acd14324bf7de38acd59484d8bec95eabc0e903a",
+    "english": "cb870d074128415bbc12bbf6cebeb81db58023a2",
     "anchors": "status-on-the-command-line the-whole-server your-own-site what-a-site-reaches the-exit-code for-other-programs how-large-a-site-is an-account-that-may-only-look nagios-and-what-works-like-it keys-of-problems",
     "links": "#for-other-programs #keys-of-problems notifications.md server.md#the-dashboard sites.md#if-something-is-refused sites.md#what-a-site-reaches"
   },

@@ -2,7 +2,6 @@
   "in_agent_log": "O motivo está no registo do agente.",
   "late": "O servidor não respondeu a tempo.",
   "not_told": "O agente não o disse.",
-
   "disks": "os discos",
   "disk_with": "o disco com {paths}",
   "how_full": "o espaço ocupado nos discos neste momento",
@@ -17,9 +16,6 @@
   "network": "as regras sobre aquilo a que os sites podem aceder na rede",
   "network_not_yet": "O agente foi iniciado e ainda não as verificou.",
   "firewall": "a firewall",
-  "firewall_rest": "o que a firewall faz às ligações que nenhuma regra abrange",
-  "firewall_strange": "Dá uma resposta que o painel não conhece. Veja a saída de `ufw status verbose` no servidor.",
-
   "updates": "as atualizações",
   "pending_updates": "as atualizações pendentes",
   "versions": "que versões estão instaladas",
@@ -31,12 +27,10 @@
   "files_not_yet": "O agente foi iniciado e ainda não os verificou todos.",
   "notify": "as notificações por e-mail",
   "email": "o endereço de e-mail para o Let's Encrypt",
-
   "settings": "as definições do servidor",
   "clock": "se o relógio está certo",
   "clock_soon": "O servidor acabou de arrancar, e são precisos alguns minutos até o relógio estar acertado.",
   "people": "se a conta de alguma pessoa tem um número destinado a sites",
-
   "sites": "os sites",
   "memory_of_sites": "quanta memória usam os sites",
   "memory_of": "quanta memória usa o site {site}",
@@ -47,7 +41,6 @@
   "programs_of": "os programas do site {site}",
   "program_paused": "se o programa {name} do site {site} está em pausa",
   "program_no_sense": "O que o site escreveu sobre isso não se consegue ler, ou não faz sentido.",
-
   "php_runs": "se o PHP está a funcionar",
   "certificate": "o certificado",
   "site": "o site",
@@ -55,7 +48,6 @@
   "disk_of_site": "quanto espaço ocupa o site no disco",
   "cron": "como correram as tarefas cron",
   "differences": "em que difere o servidor do painel",
-
   "ssh": "quem pode iniciar sessão por SSH",
   "ssh_of_sites": "se é possível aceder aos sites por SSH",
   "ssh_no_agent": "Estado do SSH desconhecido: o agente do servidor não responde, por isso o painel não sabe se o SSH aceita palavras-passe.",
