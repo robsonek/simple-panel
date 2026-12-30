@@ -195,7 +195,6 @@ var doubts = map[reflect.Type]map[string][]doubt{
 		"Failing":  {inMails(func(n *api.NotifyStatus) { n.Failing = "no" }, stays, "The last attempt did not succeed.")},
 		"Since":    noDoubt("it only says when, with Long"),
 		"Long":     {inMails(func(n *api.NotifyStatus) { n.Failing, n.Long = "no", true }, stays, "No mails about problems go out")},
-		"Limited":  {inMails(func(n *api.NotifyStatus) { n.Limited = true }, stays, "for now only urgent ones")},
 	},
 	reflect.TypeFor[api.ServerStatus](): {
 		"SSH":            noDoubt("every page has a bar about it"),

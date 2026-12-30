@@ -48,7 +48,7 @@ var maySeeSites = map[string]string{
 
 	"agent.backUpSite: names, os.RemoveAll": "restic reads it in a sandbox that has nothing else of the server; what is deleted is the directory for the databases",
 
-	"agent.countDirectories: names": "a service with the rights of the site counts them, and has nothing else of the server; and how large the disk is",
+	"agent.countIn: names, os.ReadDir": "a service with the rights of the site counts them, and has nothing else of the server; and only root makes names in the directory of Redis",
 
 	// A path in a configuration or an argument. Whoever opens it has the rights of the site or of nginx.
 	"agent.vhostFile: names":       "the root of the virtual host",

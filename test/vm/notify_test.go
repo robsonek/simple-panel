@@ -95,7 +95,7 @@ func ageMails(t *testing.T, passed time.Duration) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		m["At"] = at - passed.Nanoseconds()
+		m["At"], m["Rest"] = at-passed.Nanoseconds(), 0 // and no mail has to wait for the hour after the one before
 		if data, err = json.Marshal(m); err != nil {
 			t.Fatal(err)
 		}

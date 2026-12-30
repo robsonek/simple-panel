@@ -59,5 +59,6 @@
   "unchecked": "No se pudo comprobar lo siguiente: {names}",
   "unchecked_item": "{names}: {why}",
   "unchecked_why": "No se pudo comprobar lo siguiente: {names}. {why}",
+  "counted": "Medido el {time}.",
   "warning": "Advertencia:"
 }

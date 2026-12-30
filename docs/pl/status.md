@@ -10,7 +10,7 @@ Wykonaj na serwerze:
 sudo simple-panel status
 ```
 
-Na początku jest wszystko, przed czym ostrzega **Pulpit**, i to, czego nie udało się ustalić. To, dla czego nie warto nikogo budzić, jest tylko na pulpicie: że z kopiami zapasowymi coś jest inaczej niż zwykle, choć żadna nie skończyła się błędem (na przykład spóźnia się ich sprawdzenie), że nie udała się zmiana zapory i że reguła zapory zamyka port potrzebny samemu serwerowi. Niżej są dane serwera i po jednym wierszu na każdą witrynę.
+Na początku jest wszystko, przed czym ostrzega **Pulpit**, i to, czego nie udało się ustalić. To, dla czego nie warto nikogo budzić, jest tylko na pulpicie: że nie udała się zmiana zapory i że reguła zapory zamyka port potrzebny samemu serwerowi. Niżej są dane serwera i po jednym wierszu na każdą witrynę.
 
 Aby dowiedzieć się więcej o jednej witrynie, dopisz jej domenę. Raport wymienia wtedy także zadania crona i kopie zapasowe tej witryny, które się nie udały, oraz to, co na serwerze jest inne, niż zostawił panel:
 
@@ -50,7 +50,7 @@ Jeśli coś w Twojej witrynie nie może połączyć się z jakąś usługą, ten
 
 W pierwszych minutach po starcie serwera kod może wynosić 2, bo nie wiadomo jeszcze, czy zegar jest ustawiony albo jakie aktualizacje czekają, lub dlatego, że panel wciąż sprawdza swoje pliki. Tak samo jest przy aktualizacji panelu i wtedy, gdy agent kończy pracę przed ponownym uruchomieniem. Niech więc system monitoringu zgłasza kod 2 dopiero wtedy, gdy utrzymuje się on na przykład przez dziesięć minut.
 
-Nieudane zadanie crona witryny nie jest problemem serwera, tak samo jak na pulpicie. Polecenie z domeną tej witryny kończy się wtedy kodem 1. Nieudana kopia zapasowa pojedynczej witryny jest problemem w obu przypadkach. W raporcie o serwerze `names` w `backup-failed` i `backup-old` zawiera miejsce, czyli `local` albo `remote`, lub witryny. Jeśli jest wśród nich miejsce, problem dotyczy tego miejsca: witryn wymienionych obok nie udało się tam zapisać, a w drugim miejscu mogą mieć dobrą kopię. Poziom `danger` dotyczy miejsca oraz witryn, które nie mają aktualnej kopii w żadnym miejscu. `last_success` i `failed` miejsca nie uwzględniają pojedynczych witryn. Każda witryna ma własne, a jej `last_success` liczy też kopię, w której brakuje tylko bazy danych utraconej przez MariaDB.
+Nieudane zadanie crona witryny nie jest problemem serwera, tak samo jak na pulpicie. Polecenie z domeną tej witryny kończy się wtedy kodem 1. Nieudana kopia zapasowa pojedynczej witryny jest problemem w obu przypadkach. W raporcie o serwerze `names` w `backup-failed` zawiera miejsce, czyli `local` albo `remote`, lub witryny. Jeśli jest wśród nich miejsce, problem dotyczy tego miejsca: witryn wymienionych obok nie udało się tam zapisać, a w drugim miejscu mogą mieć dobrą kopię. Poziom `danger` dotyczy miejsca oraz witryn, które nie mają aktualnej kopii w żadnym miejscu. `last_success` i `failed` miejsca nie uwzględniają pojedynczych witryn. Każda witryna ma własne, a jej `last_success` liczy też kopię, która ma wszystko, co dało się zapisać, na przykład bez bazy danych utraconej przez MariaDB.
 
 To, co tylko trwa, też nie jest powodem do alarmu, na przykład kopia, która powstaje długo, aktualizacja, która zatrzymuje usługę na kilka minut, albo witryna, która jest właśnie zmieniana: kod pozostaje 0, jeśli nie ma innych problemów. To, o czym w tym czasie nic nie da się powiedzieć, jest tylko w [JSON-ie](#for-other-programs), w polu `skipped`.
 
@@ -70,7 +70,7 @@ sudo simple-panel status --json
 | `status` | `ok`, `attention` albo `unknown`, odpowiednio dla kodów wyjścia 0, 1 i 2 |
 | `problems` | To, co wymaga uwagi: stały `key` z [listy poniżej](#keys-of-problems), poziom `level`, czyli `danger` (niebezpieczeństwo) albo `warning` (ostrzeżenie), witryna `site` albo pusty tekst, `names`, czyli czego to dotyczy, na przykład programu, dysku albo wierszy pliku, tytuł `title`, tekst `text` i polecenie `command` do wykonania na serwerze, jeśli jakieś pomaga |
 | `unknown` | Czego (`what`) nie udało się ustalić i o której witrynie (`site`), powód `reason` oraz `keys`: problemy, które mogą istnieć, choć nikt o nich nie wie. Jeśli któryś z nich był tam wcześniej, a teraz nie ma go w `problems`, to nie znaczy, że zniknął |
-| `skipped` | To samo dla rzeczy, których nie sprawdzono, bo odpowiedź nic by teraz nie mówiła, na przykład czy działają programy witryny, gdy jej ustawienia są właśnie zmieniane albo witryna jest wyłączona. To żaden kłopot, więc nie wpływa na `status` ani na kod wyjścia. Program, który pamięta problemy z poprzedniej odpowiedzi, musi sprawdzić także te `keys`, zanim uzna któryś za rozwiązany. Uważaj na kopie zapasowe pojedynczej witryny: tutaj podaje ją `site`, a w `problems` jest ona jedną z `names` problemu `backup-failed` albo `backup-lacks` |
+| `skipped` | To samo dla rzeczy, których nie sprawdzono, bo odpowiedź nic by teraz nie mówiła, na przykład czy działają programy witryny, gdy jej ustawienia są właśnie zmieniane albo witryna jest wyłączona. To żaden kłopot, więc nie wpływa na `status` ani na kod wyjścia. Program, który pamięta problemy z poprzedniej odpowiedzi, musi sprawdzić także te `keys`, zanim uzna któryś za rozwiązany. Uważaj na kopie zapasowe pojedynczej witryny: tutaj podaje ją `site`, a w `problems` jest ona jedną z `names` problemu `backup-failed` |
 | `server` | Wersja i adres panelu, obciążenie, pamięć, dyski, usługi, aktualizacje, kopie zapasowe, wersje i zalecenia. Przy pytaniu o witrynę jest to `null` |
 | `sites` | Wszystkie witryny albo ta, o którą pytasz |
 
@@ -84,7 +84,7 @@ Poleceń programów i zadań crona tu nie ma, bo mogą zawierać hasła. Zadanie
 
 ### Ile zajmuje witryna
 
-`disk` mówi, ile witryna zajmuje na dysku: całość w `bytes`, czyli suma plików, baz danych, logów, Redisa i plików tymczasowych, oraz liczba plików w `files`. Serwer liczy to co sześć godzin, a rzadziej, jeśli dużych witryn jest wiele. `counted` mówi, kiedy to było, a `old`, że było to ponad tydzień temu. `at_least` znaczy, że czegoś nie udało się policzyć, na przykład dlatego, że witryna zamknęła dostęp do katalogu albo ostatnia próba liczenia się nie udała. Dla witryny, której jeszcze nie policzono, całe to pole ma wartość `null`.
+`disk` mówi, ile witryna zajmuje na dysku: całość w `bytes`, czyli suma plików, baz danych, logów i Redisa. Serwer liczy to co noc i za każdym razem, gdy ktoś otworzy stronę panelu, która to pokazuje. `counted` mówi, kiedy to było. `at_least` znaczy, że czegoś nie udało się policzyć, na przykład dlatego, że witryna zamknęła dostęp do katalogu albo ostatnia próba liczenia się nie udała. Dla witryny, której jeszcze nie policzono, całe to pole ma wartość `null`.
 
 `backup_bytes` to rozmiar witryny z jej bazami danych w ostatniej kopii zapasowej. Może być mniejszy, bo kopia nie zawiera logów, Redisa ani plików tymczasowych.
 
@@ -135,7 +135,7 @@ Jeśli `ssh` nie może połączyć się z serwerem, to też jest stan nieznany.
 
 ## Klucze problemów
 
-Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text` zależy od stanu: przy `disk-full` mówi, co przestanie działać, gdy dysk będzie pełny, zależnie od tego, co na nim jest, a przy `nginx-config`, czy witryny działają do następnego uruchomienia nginx, czy też nginx już się zatrzymał i nikt nie może ich otworzyć.
+Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text` zależy od stanu: przy `disk-full` może wymieniać witrynę, która najbardziej urosła, a przy `nginx-config`, czy witryny działają do następnego uruchomienia nginx, czy też nginx już się zatrzymał i nikt nie może ich otworzyć.
 
 | Klucz | Co znaczy |
 |---|---|
@@ -149,7 +149,6 @@ Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text
 | `service-old-program` | Usługa nadal działa w wersji sprzed aktualizacji |
 | `network-rules` | Brakuje reguł, które określają, z czym witryny mogą łączyć się w sieci, albo są nieaktualne, witryna mogłaby uruchomić się bez nich albo witryny nie uruchomiły się przez to razem z serwerem |
 | `disk-full` | Dysk jest prawie pełny |
-| `disk-growing` | Dysk wkrótce się zapełni, jeśli tak dalej pójdzie |
 | `reboot-needed` | Serwer wymaga ponownego uruchomienia z powodu aktualizacji |
 | `clock` | Nic nie ustawia zegara serwera |
 | `kernel-guard` | Jądro nie powstrzymuje witryn przed otwieraniem portów lub nietypowych rodzajów gniazd albo przed dostępem do gniazd innych witryn, moduł jednego z tych rodzajów jest nadal załadowany, witryna podsłuchuje, co uruchamia serwer, od startu serwera witryny działały bez tego wszystkiego albo konto człowieka ma ograniczenia przeznaczone tylko dla witryn |
@@ -164,7 +163,6 @@ Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text
 | `backup-unscheduled` | Kopie zapasowe nie są zaplanowane |
 | `backup-old` | Ostatnia kopia zapasowa w którymś miejscu jest za stara albo nigdy żadnej nie było |
 | `backup-failed` | Ostatnia kopia zapasowa w którymś miejscu albo kopia pojedynczych witryn się nie udała |
-| `backup-lacks` | W kopiach zapasowych witryny brakuje bazy danych, którą utraciła MariaDB, a wszystko inne w nich jest |
 | `backup-damaged` | Ostatnie sprawdzenie któregoś miejsca wykryło problem |
 | `backup-not-expiring` | W którymś miejscu nie są usuwane stare kopie zapasowe |
 | `backup-no-remote` | Kopie zapasowe są tylko na tym serwerze |

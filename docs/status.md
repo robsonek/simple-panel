@@ -10,7 +10,7 @@ Run this on the server:
 sudo simple-panel status
 ```
 
-It begins with everything that the **Dashboard** warns about, mostly in the same words, and with what it could not find out. What nobody has to be woken up for is only on the dashboard: that something about the backups is not as usual although none has failed, such as a check that is overdue, that a change of the firewall did not succeed, and that a rule of the firewall closes a port that the server itself needs. Below that are the server, and one line for each site.
+It begins with everything that the **Dashboard** warns about, mostly in the same words, and with what it could not find out. What nobody has to be woken up for is only on the dashboard: that a change of the firewall did not succeed, and that a rule of the firewall closes a port that the server itself needs. Below that are the server, and one line for each site.
 
 For more about one site, put its domain behind it. That also names cron jobs and backups of this site that have failed, and how the server is not as the panel has left it:
 
@@ -50,7 +50,7 @@ If something of your site cannot connect to a service, this line says what is al
 
 In the first minutes after a start of the server it can be 2, because it is not known yet whether the clock is set or which updates are pending, or because the panel is still looking at its files. The same goes for an update of the panel, and for an agent that finishes its work before it restarts. So have your monitoring system tell you of a 2 only if it stays like that for ten minutes, for example.
 
-A cron job of a site that has failed is no problem of the server, as on the dashboard. The command for that site ends with 1 then. A backup of a single site that has failed is one for both. For the server, `names` of `backup-failed` and `backup-old` has a place, which is `local` or `remote`, or sites. If a place is among them, the problem is about that place: the sites next to it could not be saved there, and may have a good backup in the other one. It is a `danger` for a place, and for sites that have no recent backup in any place. `last_success` and `failed` of a place do not count single sites; each site has its own, and `last_success` there also counts a backup that only lacks a database that MariaDB has lost.
+A cron job of a site that has failed is no problem of the server, as on the dashboard. The command for that site ends with 1 then. A backup of a single site that has failed is one for both. For the server, `names` of `backup-failed` has a place, which is `local` or `remote`, or sites. If a place is among them, the problem is about that place: the sites next to it could not be saved there, and may have a good backup in the other one. It is a `danger` for a place, and for sites that have no recent backup in any place. `last_success` and `failed` of a place do not count single sites; each site has its own, and `last_success` there also counts a backup that has everything that could be saved, for example without a database that MariaDB has lost.
 
 What is only under way is no alarm either, such as a backup that takes long, an update that stops a service for some minutes, or a site that is being changed right now: the code stays 0 if nothing else is wrong. What cannot be said during that time is only in the [JSON](#for-other-programs), under `skipped`.
 
@@ -70,7 +70,7 @@ sudo simple-panel status --json
 | `status` | `ok`, `attention` or `unknown`, for the exit codes 0, 1 and 2 |
 | `problems` | What needs attention: a fixed `key` from [the list below](#keys-of-problems), the `level`, which is `danger` or `warning`, the `site` or an empty text, `names` of what it is about, such as a program, a disk or the lines of a file, a `title`, a `text`, and a `command` for the server if one helps |
 | `unknown` | `what` could not be found out about which `site`, the `reason`, and `keys`: the problems that there could be without anybody knowing. If one of them was there before and is not among the `problems` now, that does not mean that it is gone |
-| `skipped` | The same for what was not looked at because the answer would say nothing right now, such as whether the programs of a site run while its settings are being changed, or while the site is turned off. That is no trouble, so it does not count for `status` and the exit code. A program that remembers problems from one answer to the next has to look at these `keys` as well before it takes one for gone. The backups of a single site need care: here the `site` says which one it is, but among the `problems` it is one of the `names` of `backup-failed` or `backup-lacks` |
+| `skipped` | The same for what was not looked at because the answer would say nothing right now, such as whether the programs of a site run while its settings are being changed, or while the site is turned off. That is no trouble, so it does not count for `status` and the exit code. A program that remembers problems from one answer to the next has to look at these `keys` as well before it takes one for gone. The backups of a single site need care: here the `site` says which one it is, but among the `problems` it is one of the `names` of `backup-failed` |
 | `server` | The version and the address of the panel, load, memory, disks, services, updates, backups, versions and recommendations. It is `null` if you ask about a site |
 | `sites` | All sites, or the one that you ask about |
 
@@ -84,7 +84,7 @@ The commands of programs and cron jobs are not in it, because they can have pass
 
 ### How large a site is
 
-`disk` says what a site takes of the disk: all of it in `bytes`, which is the sum of the files, databases, logs, Redis and temporary files, and the number of `files`. The server counts that every six hours, and more seldom if there are many large sites. `counted` says when that was, and `old` that it was more than a week ago. With `at_least`, something could not be counted, for example because the site has closed a directory, or the last attempt to count it has failed. It is `null` for a site that was not counted yet.
+`disk` says what a site takes of the disk: all of it in `bytes`, which is the sum of the files, databases, logs and Redis. The server counts that every night, and whenever somebody opens a page of the panel that shows it. `counted` says when that was. With `at_least`, something could not be counted, for example because the site has closed a directory, or the last attempt to count it has failed. It is `null` for a site that was not counted yet.
 
 `backup_bytes` is the size of a site with its databases in its last backup. It can be smaller, because a backup has no logs, no Redis and no temporary files.
 
@@ -135,7 +135,7 @@ If `ssh` does not reach the server, that is unknown as well.
 
 ## Keys of problems
 
-The title of a problem can change with a new version of the panel. Its key does not. Its `text` depends on the state: with `disk-full` it says what stops once that disk is full, by what is on it, and with `nginx-config` whether the sites go on until nginx next starts, or nginx has stopped already and nobody reaches them.
+The title of a problem can change with a new version of the panel. Its key does not. Its `text` depends on the state: with `disk-full` it can name the site that has grown the most, and with `nginx-config` whether the sites go on until nginx next starts, or nginx has stopped already and nobody reaches them.
 
 | Key | What it means |
 |---|---|
@@ -149,7 +149,6 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `service-old-program` | A service still runs the program from before an update |
 | `network-rules` | The rules for what sites reach in the network are missing or out of date, a site could start without them, or sites did not start with the server because of them |
 | `disk-full` | A disk is almost full |
-| `disk-growing` | A disk will be full soon if it goes on like this |
 | `reboot-needed` | The server has to be restarted for an update |
 | `clock` | Nothing sets the clock of the server |
 | `kernel-guard` | The kernel does not keep sites from opening ports or unusual kinds of sockets, or from the sockets of each other, the module for one of these kinds is still loaded, a site hears what the server starts, sites ran without all this since the server has started, or an account of a person is kept from what only sites should be |
@@ -164,7 +163,6 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `backup-unscheduled` | No backup is scheduled |
 | `backup-old` | The last backup in a place is too old, or there never was one |
 | `backup-failed` | The last backup in a place, or of single sites, did not succeed |
-| `backup-lacks` | The backups of a site lack a database that MariaDB has lost, and have everything else |
 | `backup-damaged` | The last check of a place has found a problem |
 | `backup-not-expiring` | No old backup is deleted in a place |
 | `backup-no-remote` | The backups are only on this server |

@@ -15,7 +15,6 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
-	"github.com/robsonek/simple-panel/internal/notify"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
@@ -227,6 +226,12 @@ func (p *serverPanel) wantTheSameAboutEachSite(state string, all status.Report) 
 	}
 }
 
+// firstWord returns that of a key. Something else with the same one often takes the place of a problem, which is news.
+func firstWord(key string) string {
+	word, _, _ := strings.Cut(key, "-")
+	return word
+}
+
 // wantNothingTakenForGone brings the server into each state in which a report says less, and wants every problem from
 // before to be in it still, or among what can be there without anybody knowing. Whoever compares two reports, as the
 // mails do, would take it for solved otherwise. more are other such states, which put everything back themselves.
@@ -240,10 +245,10 @@ func (p *serverPanel) wantNothingTakenForGone(more map[string]func() (undo func(
 		p.wantTheSameAboutEachSite(state, after)
 		for _, problem := range before.Problems {
 			still := slices.ContainsFunc(after.Problems, func(other status.Problem) bool {
-				return other.Site == problem.Site && (other.Key == problem.Key || slices.Equal(other.Names, problem.Names) && notify.Becomes(problem.Key, other.Key))
+				return other.Site == problem.Site && (other.Key == problem.Key || slices.Equal(other.Names, problem.Names) && (problem.Site != "" || len(problem.Names) > 0) && firstWord(problem.Key) == firstWord(other.Key))
 			})
 			can := after.CanHave(problem.Key, problem.Site)
-			if problem.Key == "backup-failed" || problem.Key == "backup-lacks" { // it is about the server, and has the sites among its names
+			if problem.Key == "backup-failed" { // it is about the server, and has the sites among its names
 				can = can || !slices.ContainsFunc(problem.Names, func(name string) bool { return !after.CanHave(problem.Key, name) })
 			}
 			if !still && !can {
@@ -684,7 +689,7 @@ func TestHiddenAdviceIsNotSolved(t *testing.T) {
 
 // Every warning about a site is one of aboutOneSite, or does not depend on what the server has of it.
 func TestWhatDependsOnASite(t *testing.T) {
-	others := append([]string{"php-old"}, aboutSavedSites...)
+	others := []string{"php-old", "backup-failed"}
 	for _, key := range append(slices.Clone(aboutOneSite), others...) {
 		if status.Keys[key] == "" {
 			t.Errorf("there is no key %q", key)

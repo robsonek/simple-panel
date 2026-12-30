@@ -161,7 +161,6 @@
   "ask_gate_except": "A partir destes endereços, a palavra-passe à entrada do painel deixa de ser pedida seja a quem for: {addresses}.",
   "ask_gate_off": "Isto remove a palavra-passe à entrada do painel. Quem conseguir aceder ao painel passa a ver o seu início de sessão, que continua a pedir uma palavra-passe e um código, ou uma chave de acesso. A lista de endereços a que ela não é pedida também desaparece.",
   "notifications": "Notificações",
-  "mails_limited": "Já foram enviados tantos e-mails quantos um dia permite, por isso, por agora, só são enviados os urgentes e o primeiro sobre cada site.",
   "mail_failed": "A última tentativa não teve êxito. A próxima é feita automaticamente.",
   "mail_from": "Remetente",
   "mail_server": "Servidor de e-mail",

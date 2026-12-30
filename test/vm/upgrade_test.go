@@ -150,7 +150,7 @@ func TestUpgradeFromTheNewestRelease(t *testing.T) {
 	put(t, other, "public/index.php", "<?php echo file_get_contents('../secret');")
 	put(t, other, "secret", homes["other.test"])
 	put(t, static, "public/index.html", homes["static.test"])
-	page := siteAddress(t, b, "shop.test")
+	page := siteOnPage(t, b, "shop.test")
 	b.addCronJob(t, page, "* * * * *", "date +%s >>ticks")
 	// cron compares the time of the directory by the second. If it has looked there between the two steps of writing the table, it
 	// would only see the job after another change.

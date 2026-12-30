@@ -31,11 +31,8 @@ func TestNetworkInThePanel(t *testing.T) {
 	put(t, spec, "public/shell.php", shell)
 	eventually(t, "the rules are there", tableLoaded)
 
-	m := regexp.MustCompile(`<a href="(/sites/\d+)">app\.test</a>`).FindStringSubmatch(b.get(t, "/sites").body) // which takes it over
-	if m == nil {
-		t.Fatal("the panel does not list the site")
-	}
-	site, tab := m[1], m[1]+"/network"
+	site := siteOnPage(t, b, "app.test") // which takes it over
+	tab := site + "/network"
 	says := func(when, address string, words ...string) {
 		t.Helper()
 		page := ""
@@ -156,12 +153,9 @@ func checkNewSites(t *testing.T, b *browser, says func(when, address string, wor
 	}
 	job(t, b, b.post(t, "/sites", create("new.test")), "Succeeded")
 	spec := phpSpec(t, "new.test", "8.4")
-	path := regexp.MustCompile(`<a href="(/sites/\d+)">new\.test</a>`).FindStringSubmatch(b.get(t, "/sites").body)
-	if path == nil {
-		t.Fatal("the panel does not list the new site")
-	}
-	says("a new site without files", path[1]+"/server", "The server matches the settings.", "such as a mail server at 127.0.0.1", "allow that")
-	says("a new site", path[1]+"/network/now", "Closed This site reaches the internet", "The panel has noted no refusal")
+	path := siteOnPage(t, b, "new.test")
+	says("a new site without files", path+"/server", "The server matches the settings.", "such as a mail server at 127.0.0.1", "allow that")
+	says("a new site", path+"/network/now", "Closed This site reaches the internet", "The panel has noted no refusal")
 	put(t, spec, "public/shell.php", shell)
 	// Its database, but not the application at port 3000. A socket that is a file is no matter of the network.
 	file, err := net.Listen("unix", "/run/of-root.sock")
@@ -176,8 +170,8 @@ func checkNewSites(t *testing.T, b *browser, says func(when, address string, wor
 	if strings.Contains(got, "tcp 127.0.0.1 3000: reached") || !strings.Contains(got, "tcp 127.0.0.1 3306: reached") || !strings.Contains(got, "the file: reached") {
 		t.Errorf("a new site: %s", got)
 	}
-	says("its first refusal", path[1]+"/network/now", "Refused lately", "Port 3000 of this server", "The list also has what an intruder tries")
-	says("its overview", path[1]+"/server", "Closed New on the list of refusals: port 3000 of this server")
+	says("its first refusal", path+"/network/now", "Refused lately", "Port 3000 of this server", "The list also has what an intruder tries")
+	says("its overview", path+"/server", "Closed New on the list of refusals: port 3000 of this server")
 
 	checkHealthy(t, spec)
 

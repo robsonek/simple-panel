@@ -394,7 +394,7 @@ func TestALateResultIsNotRecorded(t *testing.T) {
 	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: otherPlace(), Create: true}, quiet); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.recordSiteBackup(old, domain(t, "a.test"), siteOutcome{note: "late"}, quiet); err != nil {
+	if err := s.recordSiteBackup(old, domain(t, "a.test"), siteOutcome{}, quiet); err != nil {
 		t.Errorf("a place that is gone is no failure: %v", err)
 	}
 	s.addSnapshot(old, snapshot{ID: strings.Repeat("e", 64), Host: "a.test", Time: s.now()})

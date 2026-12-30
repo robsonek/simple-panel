@@ -59,5 +59,6 @@
   "unchecked": "Не вдалося перевірити: {names}",
   "unchecked_item": "{names}: {why}",
   "unchecked_why": "Не вдалося перевірити: {names}. {why}",
+  "counted": "Підраховано {time}.",
   "warning": "Попередження:"
 }
