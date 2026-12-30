@@ -360,7 +360,7 @@ func TestRunScriptTakesTheReleaseThatItIsTold(t *testing.T) {
 		t.Errorf("status %d, output:\n%s\n%s", status, out, calls)
 	}
 	// Before the first release there is nothing to upgrade from. The others run nevertheless.
-	out, status, calls = runScript(t, "2", "TestSmokeIsCleanDebian13 "+upgrade+" TestUpgradeUnderLoadFromTheNewestRelease TestPackageInstall", false, "SP_VM_NEWEST=none")
+	out, status, calls = runScript(t, "2", "TestSmokeIsCleanDebian13 "+upgrade+" ^TestUpgradeUnderLoadFromTheNewestRelease$ TestPackageInstall", false, "SP_VM_NEWEST=none")
 	if status != 0 || strings.Count(out, "LEFT OUT: ") != 2 || strings.Contains(calls, "released") || strings.Count(calls, "-test.run=") != 2 {
 		t.Errorf("status %d, output:\n%s\n%s", status, out, calls)
 	}

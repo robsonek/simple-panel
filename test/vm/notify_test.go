@@ -69,6 +69,19 @@ func looksAfter(t *testing.T, passed time.Duration) {
 	output(t, "/usr/bin/systemctl", "start", notify.Service)
 }
 
+// onlyOurLooks has the timer look only after a day, so that a test alone says when. By itself it looks three minutes after the start
+// of the server, among others, and whatever that look finds is older than the test takes it for. "simple-panel notify setup" has to
+// come afterwards: it turns the timer on.
+func onlyOurLooks(t *testing.T) {
+	t.Helper()
+	const slower = "/etc/systemd/system/" + notify.Timer + ".d"
+	if err := os.MkdirAll(slower, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, slower+"/test.conf", "[Timer]\nOnBootSec=\nOnActiveSec=1d\nOnUnitInactiveSec=1d\n") // the first one empties all three
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+}
+
 func ageMails(t *testing.T, passed time.Duration) {
 	t.Helper()
 	var m map[string]any

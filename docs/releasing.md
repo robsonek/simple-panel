@@ -97,7 +97,7 @@ It needs the same settings as the release itself, see [Publishing a release](#pu
   ```
 
   If it was a download that broke off, `gh run rerun ID --failed` repeats what has failed. That works for three days. A test that fails now and then can have found a mistake, so the script names each run that was not green at once.
-- **One test upgrades a server from the newest release.** It has to be the one in `dist/repo/`. If you have given up a version whose tag is still there, the script says how to start the tests with the right one.
+- **Two tests upgrade a server from the newest release.** It has to be the one in `dist/repo/`. If you have given up a version whose tag is still there, the script says how to start the tests with the right one.
 - **The first release of a fork** has nothing to upgrade from. Run the tests on your computer for it.
 - **Known vulnerabilities** are the one thing that is looked up again on your computer, because the tests can be some days old.
 
