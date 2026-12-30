@@ -6,7 +6,7 @@ version: ${VERSION}
 version_schema: none # the version is already Debian's
 section: admin
 priority: optional
-maintainer: simple-panel maintainers <maintainers@simple-panel.invalid>
+maintainer: SimplePanel maintainers <maintainers@simple-panel.invalid>
 homepage: https://github.com/robsonek/simple-panel
 license: MIT
 description: |

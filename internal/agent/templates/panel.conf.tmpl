@@ -27,7 +27,7 @@ log_format panel '$remote_addr [$time_local] "$request_method $panel_path" $stat
 # These are not asked for the password in front of the panel. The sign-in of the panel itself
 # is the same for everybody.
 geo $panel_asks {
-    default "simple-panel";
+    default "SimplePanel";
 {{- range .Ungated}}
     {{.}} off;
 {{- end}}
@@ -72,7 +72,7 @@ server {
 {{- if .Gate}}
 
     # For everything. A location must not turn it off.
-    auth_basic {{if .Ungated}}$panel_asks{{else}}"simple-panel"{{end}};
+    auth_basic {{if .Ungated}}$panel_asks{{else}}"SimplePanel"{{end}};
     auth_basic_user_file {{.Passwords}};
 {{- end}}
 

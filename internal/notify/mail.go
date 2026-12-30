@@ -49,7 +49,7 @@ func newID(from string) string {
 func (m message) encode() ([]byte, error) {
 	var out bytes.Buffer
 	for _, field := range [][2]string{
-		{"From", (&mail.Address{Name: "simple-panel on " + m.Name, Address: m.From}).String()},
+		{"From", (&mail.Address{Name: "SimplePanel on " + m.Name, Address: m.From}).String()},
 		{"To", (&mail.Address{Address: m.To}).String()},
 		{"Subject", headText(m.Subject)},
 		{"Date", m.At.UTC().Format(time.RFC1123Z)},

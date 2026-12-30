@@ -8,7 +8,7 @@
 # not require it, so nothing stays down if it fails. The dashboard and "simple-panel status"
 # then say what is missing.
 [Unit]
-Description=simple-panel: what sites may not do in the kernel
+Description=SimplePanel: what sites may not do in the kernel
 DefaultDependencies=no
 Before=sysinit.target
 

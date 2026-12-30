@@ -515,7 +515,7 @@ func TestTabs(t *testing.T) {
 	for _, tab := range siteTabs {
 		res := p.get(sitePath(site) + tab.Path)
 		// In the tabs and the history of a browser, only the title tells one page from another.
-		if !strings.Contains(res.body, "<title>"+texts.InEnglish(tab.Label)+" · a.example · simple-panel</title>") {
+		if !strings.Contains(res.body, "<title>"+texts.InEnglish(tab.Label)+" · a.example · SimplePanel</title>") {
 			t.Errorf("%s has another title: %s", tab.Label, res.body[:min(600, len(res.body))])
 		}
 		var current []string

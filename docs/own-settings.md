@@ -36,7 +36,7 @@ Backups have these files, but no command brings them back, see [After a recovery
 
 ## Files that the panel writes
 
-Do not change those, such as the ones in `/etc/simple-panel/nginx`. An update of the panel leaves such a change alone, and the panel shows it to you. But whenever you change the settings of the site in the panel, or its Redis, cron jobs or programs, that writes files of it again, and then your change is lost. For the settings, the panel names these files first and asks for a code, unless the site is disabled. Most of them say at their beginning that simple-panel manages them.
+Do not change those, such as the ones in `/etc/simple-panel/nginx`. An update of the panel leaves such a change alone, and the panel shows it to you. But whenever you change the settings of the site in the panel, or its Redis, cron jobs or programs, that writes files of it again, and then your change is lost. For the settings, the panel names these files first and asks for a code, unless the site is disabled. Most of them say at their beginning that SimplePanel manages them.
 
 ## How long wrong passwords block an address
 

@@ -268,7 +268,7 @@ func TestARequestFromElsewhereIsRepeated(t *testing.T) {
 			if res.StatusCode != 200 || !strings.Contains(res.body, `<meta http-equiv="refresh" content="0; url=`+path+`">`) || !strings.Contains(res.body, `<a href="">`) || res.Header.Get("Cache-Control") != "no-store" {
 				t.Errorf("%s, %s: %d %v %s", path, site, res.StatusCode, res.Header, res.body)
 			}
-			if rest := strings.Replace(res.body, "url="+path+`"`, "", 1); cmp.Or(same, rest) != rest || strings.Contains(res.body, "simple-panel") || strings.Contains(res.body, "script") || strings.Contains(res.body, "style") {
+			if rest := strings.Replace(res.body, "url="+path+`"`, "", 1); cmp.Or(same, rest) != rest || strings.Contains(res.body, "simple-panel") || strings.Contains(res.body, "SimplePanel") || strings.Contains(res.body, "script") || strings.Contains(res.body, "style") {
 				t.Errorf("%s: the page tells something, or does not fit the policy: %s", path, res.body)
 			} else {
 				same = rest

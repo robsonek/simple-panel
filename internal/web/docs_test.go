@@ -83,7 +83,7 @@ func TestThePagesOfTheDocumentation(t *testing.T) {
 			if got := res.Header.Get("Content-Security-Policy"); got != contentSecurityPolicy {
 				t.Errorf("%s: %s", page.Link, got)
 			}
-			if !strings.Contains(res.body, "For simple-panel "+testVersion) {
+			if !strings.Contains(res.body, "For SimplePanel "+testVersion) {
 				t.Errorf("%s: does not say for which version it is", page.Link)
 			}
 			current := 0

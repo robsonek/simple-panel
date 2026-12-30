@@ -372,8 +372,8 @@ func TestSomeAddressesAreNotAskedForThePassword(t *testing.T) {
 	want := func(when string, geo string, except ...string) {
 		t.Helper()
 		conf := s.read(PanelVhost)
-		if geo == "" && (strings.Contains(conf, "$panel_asks") || !strings.Contains(conf, "auth_basic \"simple-panel\";")) ||
-			geo != "" && (!strings.Contains(conf, "geo $panel_asks {\n    default \"simple-panel\";\n"+geo+"}\n") || !strings.Contains(conf, "auth_basic $panel_asks;")) {
+		if geo == "" && (strings.Contains(conf, "$panel_asks") || !strings.Contains(conf, "auth_basic \"SimplePanel\";")) ||
+			geo != "" && (!strings.Contains(conf, "geo $panel_asks {\n    default \"SimplePanel\";\n"+geo+"}\n") || !strings.Contains(conf, "auth_basic $panel_asks;")) {
 			t.Errorf("%s:\n%s", when, conf)
 		}
 		var got []string
@@ -433,7 +433,7 @@ func TestADamagedListLeavesNobodyOut(t *testing.T) {
 		if !s.RenewFiles(t.Context()) {
 			t.Errorf("%s: %+v", name, s.renewal)
 		}
-		if conf := s.read(PanelVhost); strings.Contains(conf, "$panel_asks") || !strings.Contains(conf, "auth_basic \"simple-panel\";") || !strings.Contains(conf, "server_name panel.example;") {
+		if conf := s.read(PanelVhost); strings.Contains(conf, "$panel_asks") || !strings.Contains(conf, "auth_basic \"SimplePanel\";") || !strings.Contains(conf, "server_name panel.example;") {
 			t.Errorf("%s:\n%s", name, conf)
 		}
 	}

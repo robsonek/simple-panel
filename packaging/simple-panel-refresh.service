@@ -4,7 +4,7 @@
 # It reads the memory maps of those services, runs nginx -t and, as nobody,
 # php-fpm --test, and asks systemd for the restarts.
 [Unit]
-Description=simple-panel: restart services after package upgrades
+Description=SimplePanel: restart services after package upgrades
 StartLimitIntervalSec=0
 
 [Service]

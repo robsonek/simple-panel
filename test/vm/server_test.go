@@ -142,7 +142,7 @@ func TestServerInstallFromRepo(t *testing.T) {
 	// Every page leads to the documentation, which names this version. Nobody learns it before the sign-in.
 	version := strings.TrimSpace(output(t, "/usr/bin/simple-panel", "version"))
 	wantPage(t, "dashboard", b.get(t, "/"), `href="/docs"`)
-	wantPage(t, "documentation", b.get(t, "/docs"), "For simple-panel "+version)
+	wantPage(t, "documentation", b.get(t, "/docs"), "For SimplePanel "+version)
 	stranger := newBrowser(clientIP(2))
 	stranger.gate = b.gate
 	if page := stranger.get(t, "/login"); page.status != http.StatusOK || strings.Contains(page.body, version) {

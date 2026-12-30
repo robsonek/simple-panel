@@ -1,7 +1,7 @@
 # Armed by "simple-panel hook post-dpkg", which apt calls after dpkg. Every time
 # puts the start off again, so the service runs once after an upgrade.
 [Unit]
-Description=simple-panel: restart services after package upgrades, shortly
+Description=SimplePanel: restart services after package upgrades, shortly
 # One upgrade arms the timer many times in a few seconds.
 StartLimitIntervalSec=0
 

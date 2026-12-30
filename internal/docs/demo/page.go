@@ -70,7 +70,7 @@ func (v *visitor) keepNotice(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	title.FirstChild.Data = words + " · simple-panel"
+	title.FirstChild.Data = words + " · SimplePanel"
 	notice, err := v.frame("notice")
 	if err != nil {
 		return err

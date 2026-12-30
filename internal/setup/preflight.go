@@ -79,7 +79,7 @@ func (s *Setup) Check(ctx context.Context) error {
 	if s.record != nil {
 		return fmt.Errorf("the setup cannot go on, for these reasons:%s", list)
 	}
-	return fmt.Errorf("simple-panel cannot be set up on this server. Nothing was changed.%s", list)
+	return fmt.Errorf("SimplePanel cannot be set up on this server. Nothing was changed.%s", list)
 }
 
 func (s *Setup) checkArchitecture(ctx context.Context) ([]string, error) {

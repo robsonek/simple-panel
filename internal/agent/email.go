@@ -35,7 +35,7 @@ func (a *Agent) changeEmail(ctx context.Context, req api.TLSEmail, p rpc.Progres
 		return struct{}{}, gone
 	}
 	if err != nil {
-		return struct{}{}, rpc.Failed("a command of simple-panel is changing this server, try again once it has ended", err)
+		return struct{}{}, rpc.Failed("a command of SimplePanel is changing this server, try again once it has ended", err)
 	}
 	return struct{}{}, a.setEmail(ctx, req.Email, p)
 }

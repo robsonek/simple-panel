@@ -1,4 +1,4 @@
-# Releasing simple-panel
+# Releasing SimplePanel
 
 This is for the owner of the project. It explains how to create the signing key, publish a release, and what to do when something goes wrong.
 
@@ -29,7 +29,7 @@ export GPG_TTY=$(tty)
 Create a key that is used for nothing else. gpg asks for a passphrase: choose a long one and keep it in your password manager. The key expires after two years, see [Extending the key](#extending-the-key).
 
 ```sh
-gpg --quick-generate-key "simple-panel releases <releases@example.com>" ed25519 sign 2y
+gpg --quick-generate-key "SimplePanel releases <releases@example.com>" ed25519 sign 2y
 gpg --list-secret-keys --with-fingerprint "<releases@example.com>"
 FPR=$(gpg --list-secret-keys --with-colons "<releases@example.com>" | awk -F: '/^fpr/ {print $10; exit}')
 echo "$FPR"
@@ -169,7 +169,7 @@ scripts/release.sh --check 1.0.0
 2. Tag the commit and push the tag. **A tag that is pushed cannot be taken back.** GitHub begins to build then, which takes some minutes. Look first that `gh workflow list` shows the workflow Release as active. If `gh run list --workflow release.yml` shows nothing for the tag after ten minutes, GitHub has missed it, as it can for a repository that is quite new. Where a tag cannot be pushed again, take the next number:
 
 ```sh
-git tag -a v1.0.0 -m "simple-panel 1.0.0"
+git tag -a v1.0.0 -m "SimplePanel 1.0.0"
 git push origin v1.0.0
 ```
 
@@ -361,7 +361,7 @@ To replace a key that still works, servers have to learn the new one from a rele
 1. Create the new key, with its backup, as above, under another name:
 
 ```sh
-gpg --quick-generate-key "simple-panel releases 2028 <releases-2028@example.com>" ed25519 sign 2y
+gpg --quick-generate-key "SimplePanel releases 2028 <releases-2028@example.com>" ed25519 sign 2y
 NEW=$(gpg --list-secret-keys --with-colons "<releases-2028@example.com>" | awk -F: '/^fpr/ {print $10; exit}')
 ```
 

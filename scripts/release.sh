@@ -78,7 +78,7 @@ trap 'rm -rf "$work"; unlock_repository' EXIT
 for deb in "$out"/pool/main/s/simple-panel/simple-panel_"$debian"_*.deb; do
 	[ ! -e "$deb" ] || die "$version is already in the repository; publish a higher version"
 done
-how="  git tag -a $tag -m \"simple-panel $version\" $(git rev-parse --short "$head")
+how="  git tag -a $tag -m \"SimplePanel $version\" $(git rev-parse --short "$head")
   git push origin $tag"
 if ! tagged=$(git rev-parse -q --verify "refs/tags/$tag^{commit}"); then
 	[ -n "$only_check" ] || die "a release begins with its tag. Before that, ask whether everything else is there, because a tag cannot be taken back: release.sh --check $version. Then:

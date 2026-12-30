@@ -1,7 +1,7 @@
 # Runs for each connection to simple-panel-look.socket. It has the rights of the panel, only looks, and cannot reach
 # the network. Whoever sends mails is another user, who can do nothing of this.
 [Unit]
-Description=simple-panel: report for the notifications
+Description=SimplePanel: report for the notifications
 # Or systemd would remember each one that has failed.
 CollectMode=inactive-or-failed
 

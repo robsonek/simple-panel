@@ -6,7 +6,7 @@
 # It has no ExecStop, and cannot be stopped or restarted by hand, because that would end all closed sites.
 # "systemctl reload" loads the rules again.
 [Unit]
-Description=What the sites of simple-panel reach in the network
+Description=What the sites of SimplePanel reach in the network
 DefaultDependencies=no
 # nftables.service removes the rules of all others when it starts.
 After=local-fs.target systemd-modules-load.service nftables.service simple-panel-guard.service

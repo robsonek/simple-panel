@@ -95,7 +95,7 @@ func (p Place) relyingParty() (*webauthn.WebAuthn, error) {
 		return nil, fmt.Errorf("a place for passkeys: %w", store.ErrNotFound)
 	}
 	return webauthn.New(&webauthn.Config{
-		RPID: p.domain, RPDisplayName: "simple-panel", RPOrigins: []string{p.origin},
+		RPID: p.domain, RPDisplayName: "SimplePanel", RPOrigins: []string{p.origin},
 		AttestationPreference: protocol.PreferNoAttestation,
 		AuthenticatorSelection: protocol.AuthenticatorSelection{
 			ResidentKey: protocol.ResidentKeyRequirementRequired, RequireResidentKey: protocol.ResidentKeyRequired(),
