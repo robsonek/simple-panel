@@ -98,6 +98,21 @@ func TestTheLanguageOfABrowser(t *testing.T) {
 	if got := accepted("en;q=0,zh;q=0,*", []string{"en", "zh-Hant"}); got != "" {
 		t.Errorf("no Chinese, in no script: %q", got)
 	}
+	// Both kinds of Portuguese, and each alone.
+	for tag, want := range map[string][3]string{
+		"pt": {"pt-BR", "pt-BR", "pt-PT"}, "pt-BR": {"pt-BR", "pt-BR", "pt-PT"}, "pt-PT": {"pt-PT", "pt-BR", "pt-PT"}, "pt-AO": {"pt-PT", "pt-BR", "pt-PT"},
+		"pt-mz": {"pt-PT", "pt-BR", "pt-PT"}, "pt_CV": {"pt-PT", "pt-BR", "pt-PT"}, "pt-419": {"pt-BR", "pt-BR", "pt-PT"}, "pt-Latn-BR": {"pt-BR", "pt-BR", "pt-PT"},
+		"pl-AO": {}, "es-419": {}, "pt-AO;q=0,pt": {"pt-BR", "pt-BR", "pt-PT"},
+	} {
+		for i, offered := range [][]string{{"en", "pt-BR", "pt-PT"}, {"en", "pt-BR"}, {"en", "pt-PT"}} {
+			if got := accepted(tag, offered); got != want[i] {
+				t.Errorf("%s of %q: %q, want %q", tag, offered, got, want[i])
+			}
+		}
+	}
+	if got := accepted("pt-AO,pt-PT;q=0,pt;q=0.5", []string{"en", "pt-BR", "pt-PT"}); got != "pt-BR" {
+		t.Errorf("the one of Portugal is refused: %q", got)
+	}
 	if got := accepted("zh-TW,de;q=0.5", []string{"en", "de", "zh-Hans"}); got != "de" {
 		t.Errorf("Traditional Chinese, and there is only the simplified one: %q", got)
 	}
