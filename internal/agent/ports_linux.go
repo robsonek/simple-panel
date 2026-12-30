@@ -218,7 +218,7 @@ func abstractGuard(g guarded) []bpfInsn {
 
 // asSite runs what do has as the user with this number would, as far as the guards can tell: they ask for the real user,
 // which is one for each thread. The effective one stays, and with it all rights, so what is refused was refused by them.
-// For that moment, processes of that user may send signals to this thread. So it is the last number that a site can get.
+// For that moment, processes of that user may send signals to this thread. So it is a number that no site gets.
 func asSite(uid int, do func()) error {
 	become := func(uid int) error {
 		if _, _, errno := unix.RawSyscall(unix.SYS_SETRESUID, uintptr(uid), ^uintptr(0), ^uintptr(0)); errno != 0 {

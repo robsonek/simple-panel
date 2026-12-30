@@ -123,6 +123,7 @@ type Setup struct {
 	self        int // the PID of this process
 	backupsOn   func(context.Context, sysrun.Runner, rpc.Progress) (agent.LocalBackups, error)
 	backupsWork func(context.Context, sysrun.Runner) error
+	recordSites func(r sysrun.Runner, first bool) error // agent.SetUpAccounts
 
 	recoveryKey string // of the backups on this server
 	backupsKept string // for how long
@@ -159,6 +160,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 			return agent.New(r).SetUpBackups(ctx, p)
 		},
 		backupsWork: func(ctx context.Context, r sysrun.Runner) error { return agent.New(r).CheckLocalBackups(ctx) },
+		recordSites: func(r sysrun.Runner, first bool) error { return agent.New(r).SetUpAccounts(first) },
 	}
 	s.request, s.behindGate = s.requestPanel, s.requestSocket
 	s.steps = []step{

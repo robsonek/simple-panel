@@ -130,11 +130,6 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 	} else if now && !known {
 		return rpc.Conflict(fmt.Sprintf("%s has come to this server in the meantime, so nothing was deleted. Look at it first, and delete it again if it can go", domain))
 	}
-	if known {
-		if err := a.beforeRemoval(domain); err != nil { // removeSite asks this as well, but then the programs do not start again
-			return err
-		}
-	}
 	begun = true
 	if err := a.removeSite(ctx, domain, p); err != nil {
 		return err
@@ -146,10 +141,7 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 		return err
 	}
 	j.Phase = phaseDone
-	if err := a.beforeRemoval(domain); err != nil {
-		return err
-	}
-	return errors.Join(a.saveJournal(j), a.removeLeftovers(ctx, j))
+	return errors.Join(a.saveJournal(j), a.cleanUpRestore(ctx, j))
 }
 
 // checkPreviousTables refuses to delete the tables that a site had before a restore, which
@@ -201,7 +193,11 @@ func (a *Agent) deletable(domain ident.Domain) (bool, error) {
 	}
 	acct, ok := accts.Users[ident.DeriveSiteUser(domain).String()]
 	if !ok || acct.Domain != domain {
-		return false, nil
+		if there, err := a.exists(specPath(domain)); err != nil || !there {
+			return false, err
+		}
+		// A deletion takes that away first, so somebody has put back a record from before the site was created.
+		return false, rpc.Failed(fmt.Sprintf("%s does not have %s, which is on this server, so nothing was deleted. Add it there first, see \"When something goes wrong\" on the page Backups of the documentation", accountsPath, domain), nil)
 	}
 	mounts, err := a.mountsIn(siteHome(domain))
 	if err == nil && len(mounts) > 0 {
@@ -226,18 +222,8 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 	}
 	if !known {
 		// Whatever has these names is not from the panel, except for the marker of
-		// a deletion that was interrupted at its very end. If the record of all sites is lost, it can be all that still
-		// says that there was a site, so it stays until that is written down.
-		if there, err := a.exists(markerPath(domain.String())); err != nil || !there {
-			return err
-		}
-		if err := a.beforeRemoval(domain); err != nil {
-			return err
-		}
+		// a deletion that was interrupted at its very end.
 		return a.remove(markerPath(domain.String()))
-	}
-	if err := a.beforeRemoval(domain); err != nil {
-		return err
 	}
 	user := ident.DeriveSiteUser(domain).String()
 	accts, err := a.loadAccounts()

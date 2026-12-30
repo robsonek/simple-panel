@@ -425,6 +425,12 @@ func (s *Setup) admin(ctx context.Context) error {
 	if err := s.keepNumbers(); err != nil {
 		return err
 	}
+	if err := s.recordSites(s.run, !s.finished()); err != nil {
+		if !s.finished() {
+			return err
+		}
+		s.named["accounts"] = err.Error() // the sites go on, and so do the other steps
+	}
 	if s.record.Finished {
 		return s.sudo(ctx)
 	}

@@ -297,6 +297,15 @@ Potrzebne są do tego dane logowania, które pozwalają tam usuwać. Jeśli Twó
 
 Komunikaty serwera są po angielsku, więc podajemy je tu tak, jak je zobaczysz.
 
+- **„accounts.json is missing or damaged”**: ten plik mówi, które konto należy do której witryny. Witryny działają dalej, ale panel niczego w nich nie zmienia i nie robi ich kopii, dopóki pliku nie ma. Weź go z ostatniej kopii panelu:
+
+  ```sh
+  sudo env RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/backups/simple-panel restore latest --host simple-panel --target /root/panel-backup
+  sudo install -m 600 /root/panel-backup/panel/accounts.json /var/lib/simple-panel/accounts.json
+  sudo rm -r /root/panel-backup
+  ```
+
+  Witryny utworzonej po tej kopii w nim nie ma i panel to mówi, gdy ją usuwasz. Dopisz ją ręcznie: wiersz w `Users` taki jak pozostałe, z numerem, który podaje `id -u USER`, i `NextUID` wyższy od wszystkich numerów.
 - **„The disk with ... has only ... free”**: na dysku zostało mało miejsca. Żadna wcześniejsza kopia nie została usunięta, a zdalne kopie przez jakiś czas powstają dalej. Zobacz [Pełny dysk](#the-disk-is-full).
 - **„No answer within 1m”**: ze zdalnym miejscem nie da się połączyć albo odrzuca ono klucze. Reszta komunikatu mówi, co jest przyczyną. Aby zmienić klucze, uruchom ponownie `sudo simple-panel backup setup`.
 - **„... is locked by others”**: program, który używa tego miejsca, zostawił tam blokadę, najpewniej dlatego, że został nagle przerwany. Panel sam usuwa własne blokady, ale nie cudze, bo ich właściciele mogą jeszcze pracować. Komunikat podaje nazwę drugiego serwera i to, kiedy ostatnio tam był. Jeśli tego serwera już nie ma, wykonaj `sudo simple-panel backup unlock`. To samo polecenie usuwa uszkodzoną blokadę. Jeśli tamten serwer nadal działa, nie może używać tego miejsca: najpierw wyłącz na nim kopie. Przy ręcznym użyciu restica to samo robi `restic unlock`.

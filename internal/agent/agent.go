@@ -22,7 +22,6 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"text/template"
 	"time"
@@ -140,8 +139,7 @@ type Agent struct {
 
 	uncertain map[string]bool // the names of targets about which the log says that, see newlyUncertain; with mu
 
-	saidTelemetry string                 // the last warning of FollowTelemetry
-	searching     atomic.Pointer[string] // where searchNumbers is, while it runs
+	saidTelemetry string // the last warning of FollowTelemetry
 
 	changed func(path string) (time.Time, error) // sshd.Changed, whose time tests cannot set
 

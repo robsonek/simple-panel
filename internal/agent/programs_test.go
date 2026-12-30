@@ -624,12 +624,6 @@ func TestTheProgramsOfADeletedSiteAreGone(t *testing.T) {
 		}
 	}
 	runs(2)
-	s.write(accountsPath, strings.Replace(s.read(accountsPath), `"NextUID": 20002`, `"NextUID": 20000`, 1)) // an earlier one that somebody has put back
-	s.noRecord()
-	if err := s.DeleteSite(t.Context(), spec.Domain, DeleteOptions{WithoutBackup: true}, quiet); err == nil {
-		t.Error("the site was deleted without its number written down")
-	}
-	runs(3)
 }
 
 // Nothing of a program is there while the files and databases change, and after that it runs again, also if

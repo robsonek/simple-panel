@@ -1,7 +1,6 @@
 # How many seconds run.sh takes for each test on a computer of GitHub, to share them among several: see plan/plan.go. A new test
 # works without a line here. The last job of the workflow "VM tests" prints the numbers of its run.
 TestAFullDiskWhileASiteIsClosed 51
-TestAPersonWithANumberOfASite 91
 TestASiteCannotFillTheSwap 62
 TestAgentRejectsOtherUsers 29
 TestAgentStartsAgainAfterACrash 30

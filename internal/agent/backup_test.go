@@ -2140,7 +2140,7 @@ func TestWhatCannotBeNotedIsSaid(t *testing.T) {
 			}
 		})
 		own := s.backups(t, "").Places[0].Own
-		if err == nil || !away || own == nil || own.Whole || !strings.Contains(own.Error, "a.test: ") || !strings.Contains(own.Error, "could not be recorded") || path == backupStatePath && !strings.Contains(own.Error, "the table orders") {
+		if err == nil || !away || own == nil || own.Whole || !strings.Contains(own.Error, "a.test: ") || !strings.Contains(own.Error, map[string]string{backupStatePath: "could not be recorded", accountsPath: accountsPath + " is missing or damaged"}[path]) || path == backupStatePath && !strings.Contains(own.Error, "the table orders") {
 			t.Errorf("%s: %v, %+v", name, err, own)
 		}
 	}

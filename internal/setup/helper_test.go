@@ -274,6 +274,16 @@ func (h *host) start(root string) {
 		}
 		return nil
 	}
+	h.recordSites = func(_ sysrun.Runner, first bool) error {
+		const path = "/var/lib/simple-panel/accounts.json"
+		if h.optional(path) == "" && first {
+			h.write(path, "the sites")
+		}
+		if h.optional(path) != "the sites" {
+			return errors.New("the list of the sites is missing or damaged")
+		}
+		return nil
+	}
 	h.exclusively = func(_ context.Context, _ sysrun.Runner, change func() error) error { return change() }
 	h.spareMariaDB = h.exclusively
 	h.forPackages = func(_ context.Context, r sysrun.Runner) (apt.Runner, error) {

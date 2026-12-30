@@ -208,6 +208,7 @@ func newServer(t *testing.T) *server {
 		"/usr/sbin/php-fpm8.5": "",
 		// Backups are set up, or no site could be deleted. See backupServer.
 		localKeyPath: "KEY\n",
+		accountsPath: `{"NextUID": 20000}`,
 	} {
 		s.write(path, content)
 	}
