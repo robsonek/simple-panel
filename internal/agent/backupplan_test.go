@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"os"
 	"strings"
 	"testing"
 
@@ -142,6 +141,72 @@ func TestNoAnswerAboutAnAppendOnlyPlace(t *testing.T) {
 	}
 }
 
+// Append-only is turned off. Whatever root has said until then was not about this place, also if there is nothing in it but the
+// backups of this server, so it waits.
+func TestAPlaceThatWasAppendOnlyWaits(t *testing.T) {
+	for name, tt := range map[string]struct{ answered, lowered, damaged bool }{
+		"always": {}, "with a lower number": {lowered: true}, "answered before": {answered: true, lowered: true}, "the settings cannot be read": {answered: true, damaged: true},
+	} {
+		s, r, _ := backupServer(t)
+		connect := func(appendOnly bool) string {
+			t.Helper()
+			config := s3Config()
+			config.AppendOnly = appendOnly
+			result, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: config, Create: true}, quiet)
+			if err != nil {
+				t.Fatal(name, err)
+			}
+			return result.Elsewhere
+		}
+		say := func(days int) {
+			t.Helper()
+			if err := s.SetRetention(t.Context(), forDays(days), quiet); err != nil {
+				t.Fatal(name, err)
+			}
+		}
+		nights := func(n int) int {
+			for range n {
+				s.setClock(r, s.now().AddDate(0, 0, 1))
+				s.backUp(t)
+			}
+			return len(r.repos[remoteAddress].snapshots)
+		}
+		say(30)
+		if connect(!tt.answered); tt.answered {
+			say(30)
+		}
+		nights(20)
+		connect(true)
+		if tt.lowered {
+			say(7)
+		}
+		before := nights(20)
+		if tt.damaged {
+			s.write(remotePath, "{")
+		}
+		if text := connect(false); !strings.Contains(text, "Nothing is deleted there until you say") {
+			t.Errorf("%s: the setup says %q", name, text)
+		}
+		if text := connect(false); text == "" {
+			t.Errorf("%s: it does not say so once more", name)
+		}
+		if n := nights(30); n < before {
+			t.Errorf("%s: %d of %d are left", name, n, before)
+		}
+		plan, err := s.PlanRetention(t.Context(), forDays(7))
+		if err != nil || !plan.Places[1].Asks || plan.Places[1].Gone == 0 {
+			t.Errorf("%s: %+v, %v", name, plan, err)
+		}
+		say(7)
+		if text := connect(false); text != "" {
+			t.Errorf("%s, with an answer: %q", name, text)
+		}
+		if n := nights(1); n >= before {
+			t.Errorf("%s, with an answer: %d of %d are left", name, n, before)
+		}
+	}
+}
+
 // A new server is connected to the place of a lost one, where nothing has gone until now. Whatever root says, that is
 // the moment in which most of them go, so it is asked, with the number.
 func TestTheFirstAnswerForTheBackupsOfAnotherServer(t *testing.T) {
@@ -159,7 +224,7 @@ func TestTheFirstAnswerForTheBackupsOfAnotherServer(t *testing.T) {
 			t.Fatal(err)
 		}
 		place := plan.Places[1]
-		if !place.Asks || !strings.Contains(plan.Question(), "until now none was deleted") {
+		if !place.Asks || !strings.Contains(plan.Question(), "Nobody has said yet how many backups are to be kept in the remote place.") {
 			t.Errorf("%s: %+v: %s", name, place, plan.Question())
 		}
 		if err := s.SetRetention(t.Context(), change, quiet); err != nil {
@@ -184,7 +249,6 @@ func TestTheFirstAnswerWhileThePlaceIsAway(t *testing.T) {
 		if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config(), RecoveryKey: "old key"}, quiet); err != nil {
 			t.Fatal(err)
 		}
-		s.mustDo(os.Remove(s.at(retentionPath))) // somebody has deleted it
 		for range nights {
 			s.backUp(t)
 		}
@@ -196,7 +260,7 @@ func TestTheFirstAnswerWhileThePlaceIsAway(t *testing.T) {
 		if place := plan.Places[1]; !place.Asks || place.Name != api.BackupRemote {
 			t.Errorf("after %d nights: %+v", nights, place)
 		}
-		hasAll(t, plan.Question(), "until now none was deleted", "How many are deleted in the remote place is not known: ", "network is unreachable")
+		hasAll(t, plan.Question(), "Nobody has said yet how many backups are to be kept in the remote place.", "How many are deleted in the remote place is not known: ", "network is unreachable")
 	}
 }
 

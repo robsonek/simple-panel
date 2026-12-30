@@ -995,8 +995,8 @@ type RemoteOptions struct {
 type RemoteResult struct {
 	Created    bool // the repository is new
 	AppendOnly bool // see RemoteConfig
-	// Elsewhere is what root has to know if another server has made backups there, which this one
-	// does not delete until root says how many are to be kept.
+	// Elsewhere is what root has to know if there are backups which this server does not delete until root says how many are
+	// to be kept.
 	Elsewhere string
 	Sites     []StoredSite
 }
@@ -1051,6 +1051,7 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 	if o.KeepAppendOnly {
 		o.Config.AppendOnly = before.AppendOnly
 	}
+	mayBegin := before.AppendOnly || err != nil // to delete there, or nobody knows whether that is new
 	passwords := []string{o.RecoveryKey}
 	if o.RecoveryKey == "" {
 		passwords = []string{local.password}
@@ -1138,6 +1139,9 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 	previous, err := a.repositoryAt(r.place)
 	if err != nil {
 		slog.Warn("cannot tell which repository the remote place has had", "error", err)
+	}
+	if mayBegin {
+		previous = "" // what root has said until now was not about this place, so it is like a new one
 	}
 	if err := a.noteEarlier(r, previous, snaps); err != nil {
 		return none, err

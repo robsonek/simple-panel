@@ -57,7 +57,7 @@ type repositoryNotes struct {
 	// Changes counts the changes of these notes, and Listed those of the list for the panel.
 	// The second only matters to who writes that list: it changes with every backup of any site.
 	Changes, Listed int
-	// Elsewhere: there were backups in it when this server was connected to it, or a run has found some of another server, and root
+	// Elsewhere: there were backups in it when this server was connected to it or allowed to delete there, or a run has found some of another server, and root
 	// has not said since how many are to be kept. Answered: he has. See backupState.waits.
 	Elsewhere, Answered bool `json:",omitempty"`
 }

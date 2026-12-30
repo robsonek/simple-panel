@@ -167,7 +167,7 @@ func (p RetentionPlan) Question() string {
 // going says how many backups are deleted in a place.
 func (p RetentionPlace) going() (text string) {
 	if p.Asks {
-		text = capital(p.where()) + " are backups from before this place was connected, or of another server, and until now none was deleted. "
+		text = "Nobody has said yet how many backups are to be kept " + p.where() + ". "
 	}
 	if p.Err != nil {
 		return text + "How many are deleted " + p.where() + " is not known: " + plain(p.Err)

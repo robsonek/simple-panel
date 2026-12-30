@@ -31,7 +31,7 @@ const clockSkew = 10 * time.Minute
 // place.
 type keeping = api.BackupKeep
 
-// usualRetention is what is kept unless root has said something else.
+// usualRetention is what the first setup writes down. Later a missing file means that nobody knows what root has said.
 var usualRetention = keeping{Days: 14, Weeks: 8, Months: 12}
 
 var retentionText = regexp.MustCompile(`^(\d+) days (\d+) weeks (\d+) months\n$`)
@@ -39,12 +39,10 @@ var retentionText = regexp.MustCompile(`^(\d+) days (\d+) weeks (\d+) months\n$`
 // retention returns how many backups are kept. What cannot be read exactly is an error, and nothing expires.
 func (a *Agent) retention() (keep keeping, err error) {
 	data, err := os.ReadFile(a.at(retentionPath))
-	if errors.Is(err, fs.ErrNotExist) {
-		return usualRetention, nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return keep, err
 	}
+	err = nil // without a file there are no numbers in it
 	parts := retentionText.FindSubmatch(data)
 	for i, number := range []*int{&keep.Days, &keep.Weeks, &keep.Months} {
 		if parts != nil && err == nil {
@@ -52,9 +50,13 @@ func (a *Agent) retention() (keep keeping, err error) {
 		}
 	}
 	if parts == nil || err != nil || keep.Days < minRetention {
-		return keeping{}, fmt.Errorf("%s is damaged, so no old backup is deleted. To write it anew, say everything: sudo simple-panel backup retention --days N --weeks N --months N, with 0 for no weekly or monthly backups", retentionPath)
+		return keeping{}, fmt.Errorf("%s is missing or damaged, so no old backup is deleted. To write it anew, say everything: sudo simple-panel backup retention --days N --weeks N --months N, with 0 for no weekly or monthly backups", retentionPath)
 	}
 	return keep, nil
+}
+
+func (a *Agent) saveRetention(keep keeping) error {
+	return a.writeFile(file{path: retentionPath, data: fmt.Appendf(nil, "%d days %d weeks %d months\n", keep.Days, keep.Weeks, keep.Months), mode: 0o600})
 }
 
 // repositoryAt returns the ID of the repository that a place has, or "" if there is none.
@@ -77,7 +79,8 @@ func (a *Agent) repositoryAt(place string) (string, error) {
 	return "", errors.Join(errors.New("it is not known which repository is in this place now"), err)
 }
 
-// noteEarlier notes that a repository with backups is about to be connected, in place of the one with the ID before: nothing
+// noteEarlier notes that a repository with backups is about to be connected, in place of the one with the ID before ("" if that says
+// nothing): nothing
 // expires there until root has said how many are to be kept. It comes before the place is changed, so that a power cut in
 // between changes nothing about that.
 func (a *Agent) noteEarlier(r *repository, before string, snaps []snapshot) error {
@@ -215,11 +218,11 @@ type notExpiring struct{ why string }
 
 func (e *notExpiring) Error() string { return e.why }
 
-// noRetention is why nothing expires in a place with the backups of another server.
-const noRetention = "there are backups from before this place was connected, or of another server. Nothing is deleted there until you say how many are to be kept. Once all sites are back, run: sudo simple-panel backup retention --days N --weeks N --months N. It says how many go before it deletes them. If another server never deleted anything in the remote place, run \"sudo simple-panel backup setup\" again with --append-only"
+// noRetention is why nothing expires in a place that waits, see needsRetention.
+const noRetention = "there are backups from before this place was connected, of another server, or from a time when nothing was to be deleted there. Nothing is deleted there until you say how many are to be kept. Once all sites are back, run: sudo simple-panel backup retention --days N --weeks N --months N. It says how many go before it deletes them. If another server never deleted anything in the remote place, run \"sudo simple-panel backup setup\" again with --append-only"
 
 // waits reports whether nothing expires in a repository until root has said how many backups are to be kept: they were there
-// before the place was connected, or a run has found some of another server.
+// before the place was connected or this server was allowed to delete there, or a run has found some of another server.
 func (s *backupState) waits(place, id string) bool {
 	return s.notes(&repository{place: place, id: id}).Elsewhere
 }
@@ -300,7 +303,7 @@ func (a *Agent) expire(ctx context.Context, r *repository, began time.Time, p rp
 	// This comes first: root solves the problem with the clock by giving the number of days.
 	if a.needsRetention(state, r, found.good) {
 		p("Nothing expires, about " + r.title() + ": " + noRetention)
-		return a.changeNotes(r, func(n *repositoryNotes) { n.Elsewhere = true })
+		return a.changeNotes(r, func(n *repositoryNotes) { n.Elsewhere = !n.Answered }) // root can have answered just now
 	}
 	if err := a.checkClock(ctx, r, found.good, place.Misdated); err != nil {
 		return err
@@ -565,7 +568,7 @@ func (a *Agent) writeRetention(ctx context.Context, change RetentionChange, repo
 	if _, err := a.loadBackupState(); err != nil {
 		return damagedState(err)
 	}
-	if err := a.writeFile(file{path: retentionPath, data: fmt.Appendf(nil, "%d days %d weeks %d months\n", after.Days, after.Weeks, after.Months), mode: 0o600}); err != nil {
+	if err := a.saveRetention(after); err != nil {
 		return err
 	}
 	for _, r := range repos {
