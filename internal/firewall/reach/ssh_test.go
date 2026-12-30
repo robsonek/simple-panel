@@ -200,23 +200,3 @@ func TestPlanForSSHClosesPortsThatSSHHasLeft(t *testing.T) {
 		t.Errorf("%+v", plan)
 	}
 }
-
-func TestSSHList(t *testing.T) {
-	ports := []api.FirewallRule{rule(t, "22", ""), rule(t, "2222", "")}
-	for rules, want := range map[string]string{
-		"":             "",
-		"allow 22/tcp": "",
-		"allow from 192.0.2.7 to any port 22 proto tcp" + setupMade + "\nallow from 192.0.2.0/24 to any port 22":             "192.0.2.7/32 192.0.2.0/24",
-		"allow from 192.0.2.7 to any port 22 proto tcp\nlimit from 192.0.2.7 to any port 2222 proto tcp":                     "192.0.2.7/32",
-		"allow from 192.0.2.7 to any port 22 proto tcp\nallow 2222/tcp":                                                      "",
-		"allow from 192.0.2.7 to any port 22 proto tcp\ndeny from 192.0.2.8 to any port 22\nallow from 10.0.0.0/8\nallow 80": "192.0.2.7/32",
-	} {
-		var got []string
-		for _, e := range SSHList(state(t, "deny", strings.Split(rules, "\n")...).Rules, ports) {
-			got = append(got, e.Match.From.String())
-		}
-		if strings.Join(got, " ") != want {
-			t.Errorf("%q: %q, want %q", rules, got, want)
-		}
-	}
-}

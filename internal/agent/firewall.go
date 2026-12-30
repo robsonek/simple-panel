@@ -38,8 +38,10 @@ const (
 	sshPurpose = api.SSHPurpose
 
 	firewallMarker = "firewall" // no domain
-
 )
+
+// FirewallCutPath is there while a change of the firewall has begun and is not finished.
+const FirewallCutPath = unfinishedDir + "/" + firewallMarker
 
 func (a *Agent) ufw(ctx context.Context, args ...string) (string, error) {
 	res, err := a.run.Run(ctx, sysrun.Cmd{Path: ufwProgram, Args: args})

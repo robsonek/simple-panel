@@ -714,6 +714,7 @@ func TestOldSSHPortIsClosedOnlyWhenUnused(t *testing.T) {
 		"sshd stopped":     {"Port 2222\n", nil, true},
 	} {
 		h := newHost(t)
+		h.begun()
 		h.rules, h.filtering = []string{old, some, mine}, true
 		h.write("/etc/ssh/sshd_config.d/10-port.conf", tt.conf)
 		h.sshdListens(650, 0, "/usr/sbin/sshd", tt.running...)

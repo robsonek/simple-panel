@@ -237,7 +237,7 @@ func (a Access) Limit(what, port string) string {
 		return ""
 	}
 	number, _, _ := strings.Cut(port, "/")
-	if !slices.ContainsFunc(a.Rules, func(r AccessRule) bool { return r.Opens && r.From.IsValid() }) { // it may even be everybody
+	if slices.ContainsFunc(a.Rules, func(r AccessRule) bool { return r.Opens && r.Unclear && !r.From.IsValid() }) { // it may even be everybody
 		return fmt.Sprintf("The firewall opens port %s only under conditions, because of your firewall rules: %s", number, RuleTexts(a.Rules))
 	}
 	return fmt.Sprintf("Only some addresses can reach %s at port %s, because of your firewall rules: %s", what, number, RuleTexts(a.Rules))

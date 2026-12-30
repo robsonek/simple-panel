@@ -206,7 +206,28 @@ func limited(t *testing.T, rules ...string) *host {
 	t.Helper()
 	h := ready(t)
 	h.rules = append(slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, " 22/tcp") }), rules...)
+	h.agentLooks("22/tcp")
 	return h
+}
+
+// agentLooks has the agent note who is to reach SSH, as it does at its start and every six hours, or chosen after a change in the panel.
+func (h *host) agentLooks(port string, chosen ...bool) {
+	h.t.Helper()
+	present, err := h.Setup.rules(h.t.Context())
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	access, there, err := firewall.ReadSSHAccess(h.root)
+	if !there || err != nil {
+		h.t.Fatal(there, err)
+	}
+	if len(chosen) > 0 {
+		access = present.SSHAt(port)
+		access.Ports = []string{port}
+	}
+	if err := access.Renewed(present, []string{port}).Keep(h.root, func(path string, data []byte) error { h.write(path, string(data)); return nil }); err != nil {
+		h.t.Fatal(err)
+	}
 }
 
 // begun gives the first setup its record, for a test of one step alone.
@@ -283,7 +304,7 @@ func TestAnotherPortOfSSHHasTheSameList(t *testing.T) {
 	}
 	delete(h.fail, ufw+" allow proto tcp from 2001:db8::/64")
 	h.mustSetup(answers())
-	if got := h.sshRules(); len(got) != 4 || !slices.Contains(got, at("2222", listed6)[0]) || strings.Contains(h.read("/etc/simple-panel/setup.json"), sshListPart) {
+	if got := h.sshRules(); len(got) != 4 || !slices.Contains(got, at("2222", listed6)[0]) {
 		t.Errorf("%q", got)
 	}
 	// Somebody has taken one away by hand since. That stays so.
@@ -358,6 +379,7 @@ func TestAnotherPortOfSSHHasTheSameList(t *testing.T) {
 	h.mustSetup(answers())
 	h.without(listed4)
 	h.rules = append(h.rules, strings.Replace(listed6, "port 22 ", "port 2222 ", 1))
+	h.agentLooks("2222/tcp", true)
 	h.write(move, "Port 22\nPort 2222\n")
 	h.systemctl([]string{"reload", sshService})
 	h.mustSetup(answers())
@@ -457,7 +479,7 @@ func TestTheListWaitsWhileTheNewPortOfSSHIsClosed(t *testing.T) {
 	}
 	h.rules = slices.DeleteFunc(h.rules, func(r string) bool { return r == deny })
 	h.mustSetup(answers())
-	if got := strings.Join(h.sshRules(), ""); len(h.sshRules()) != 2 || strings.Count(got, " port 2222 ") != 2 || strings.Contains(h.read("/etc/simple-panel/setup.json"), sshListPart) {
+	if got := strings.Join(h.sshRules(), ""); len(h.sshRules()) != 2 || strings.Count(got, " port 2222 ") != 2 {
 		t.Errorf("%q", h.sshRules())
 	}
 }
@@ -543,10 +565,11 @@ func TestRandomMovesOfSSHKeepTheList(t *testing.T) {
 			h.mustSetup(answers())
 		}
 		var walk []string
+		again := false // SSH has come back to the port at which the owner has made his rules, so they count
 		for range 2 + random.IntN(5) {
 			switch random.IntN(3) {
 			case 0: // as the agent does it
-				list = some()
+				list, again = some(), false
 				walk = append(walk, fmt.Sprint("list ", list))
 				present, err := h.Setup.rules(t.Context())
 				if err != nil {
@@ -574,9 +597,11 @@ func TestRandomMovesOfSSHKeepTheList(t *testing.T) {
 					h.rules = append(h.rules, strings.TrimSpace(r)+"\n")
 				}
 				h.halves = u.Halves
+				h.agentLooks(port+"/tcp", true)
 			case 1:
 				to := []string{"22", "2222", "3333"}[random.IntN(3)]
 				walk = append(walk, "port "+to)
+				h.without("ufw allow " + to + "/tcp\n") // it is not for something else any more
 				h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port "+to+"\n")
 				if to != port && random.IntN(2) == 0 {
 					walk = append(walk, "setup before sshd has read it")
@@ -585,6 +610,11 @@ func TestRandomMovesOfSSHKeepTheList(t *testing.T) {
 					}
 				}
 				h.systemctl([]string{"reload", sshService})
+				if to != port && random.IntN(3) == 0 { // the port before is for something else now
+					walk = append(walk, "everybody reaches port "+port)
+					h.rules = append(h.rules, "ufw allow "+port+"/tcp\n")
+				}
+				again = again || to != port && to == "22"
 				port = to
 			}
 			if random.IntN(5) == 0 { // and sshd goes on at the same port once that is corrected
@@ -619,11 +649,11 @@ func TestRandomMovesOfSSHKeepTheList(t *testing.T) {
 				got = append(got, words[3]+" "+words[7])
 			}
 		}
-		// If the owner has made a rule, nobody knows that it belonged to a port that SSH has left. It is his, and stays. If SSH comes
-		// back to that port, his address reaches it again, and the setup says so.
+		// A rule of the owner stays at a port that SSH has left. If SSH comes back there, his address reaches it again, and the setup says so.
+		// Otherwise nobody gets in whom somebody has taken off the list.
 		got = slices.DeleteFunc(got, func(who string) bool {
 			address, _, _ := strings.Cut(who, " ")
-			return !slices.Contains(want, who) && slices.Contains(his, address)
+			return again && !slices.Contains(want, who) && slices.Contains(his, address)
 		})
 		for _, address := range []string{"192.0.2.9", "198.51.100.9", "203.0.113.7", "203.0.113.9", "2001:db8::9", "2001:db9::9"} {
 			from := netip.MustParseAddr(address)
@@ -633,7 +663,7 @@ func TestRandomMovesOfSSHKeepTheList(t *testing.T) {
 			owners := slices.ContainsFunc(his, func(text string) bool {
 				return text == address || strings.Contains(text, "/") && netip.MustParsePrefix(text).Contains(from)
 			})
-			if in != listed && !(in && owners) {
+			if in != listed && !(in && owners && again) {
 				t.Errorf("%q\nfrom %q: for the kernel, %s gets in: %v", walk, rules, address, in)
 			}
 		}

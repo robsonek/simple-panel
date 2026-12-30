@@ -25,8 +25,8 @@ type SSHPlan struct {
 	Opens bool // somebody may get in more freely than now, or would once a rule about more than SSH is gone
 
 	// Wide is a rule that is not only about SSH, and lets in everybody whatever this does. Closing is one because of
-	// which some do not get in whom this is to let in, see KeptOut. Policy says that the firewall lets others in without any rule, or that
-	// nobody knows whether it does. With each of these, nothing can be done.
+	// which some do not get in whom this is to let in, see KeptOut. Policy says that this is a list, and that it is not certain that the
+	// firewall refuses whatever no rule is about. What the rules say does not count for that. With each of these, nothing can be done.
 	Wide, Closing string
 	Policy        bool
 }
@@ -81,7 +81,7 @@ func PlanSSH(state api.FirewallStatus, from []netip.Prefix) SSHPlan {
 		if action != "allow" {
 			action = e.Action
 		}
-		if left { // or its address would come back when SSH moves on, see SSHList
+		if left { // for a port that SSH has left, so whoever changes the list closes it as well
 			plan.Goes = append(plan.Goes, i)
 			continue
 		}
@@ -138,8 +138,8 @@ func PlanSSH(state api.FirewallStatus, from []netip.Prefix) SSHPlan {
 		if len(from) > 0 && plan.Wide == "" {
 			plan.Wide = wideRule(plan.After, port, from, ports)
 		}
-		plan.Policy = plan.Policy || len(from) > 0 && letsOthersIn(plan.After, port, from)
 	}
+	plan.Policy = len(from) > 0 && state.Active && state.Incoming != "deny" && state.Incoming != "reject"
 	return plan
 }
 
@@ -157,24 +157,6 @@ func OnlySSH(e api.FirewallEntry, ports []api.FirewallRule) bool {
 		}
 	}
 	return true
-}
-
-// SSHList returns the rules that let only some addresses reach SSH at these ports, one for each address, also if a rule is about other
-// ports besides: whoever has reached SSH by it still is to once SSH moves. One that names no port lets in somebody at each one. If a rule is
-// for everybody, or there are none, it returns nothing.
-func SSHList(rules []api.FirewallEntry, ports []api.FirewallRule) (list []api.FirewallEntry) {
-	for _, e := range rules {
-		if !e.Opens() || e.Match == nil || len(e.Match.Ports) == 0 || !slices.ContainsFunc(ports, e.Overlaps) {
-			continue
-		}
-		if e.Match.From == nil {
-			return nil
-		}
-		if !slices.ContainsFunc(list, func(other api.FirewallEntry) bool { return *other.Match.From == *e.Match.From }) {
-			list = append(list, e)
-		}
-	}
-	return list
 }
 
 // KeptOut returns a rule because of which not all of those get in at a port whom the rules are to let in once a change is done, or "".
@@ -251,17 +233,20 @@ func lacks(state api.FirewallStatus, r api.FirewallRule, ports []api.FirewallRul
 	})
 }
 
-// letsOthersIn reports whether somebody whom a list does not have gets in at a port only because no rule is about him, or whether that is
-// not certain. A firewall that is off lets in everybody, which is no reason: the list counts once it is on.
-func letsOthersIn(state api.FirewallStatus, port api.FirewallRule, from []netip.Prefix) bool {
-	if !state.Active {
-		return false
+// OthersIn returns the rules by which somebody gets in at a port, or may, whom a list does not have, as ufw writes them. That can be
+// everybody, if one is for an interface or an address of this server.
+func OthersIn(state api.FirewallStatus, port api.FirewallRule, from []netip.Prefix) (rules []string) {
+	for _, span := range Compare(state, state, port) {
+		if span.StaysOut() || span.IPv6 && !state.IPv6 || slices.ContainsFunc(from, func(network netip.Prefix) bool { return network.Contains(span.First) }) {
+			continue
+		}
+		for _, i := range span.By {
+			if text := state.Rules[i].Text; !slices.Contains(rules, text) {
+				rules = append(rules, text)
+			}
+		}
 	}
-	closed := state
-	closed.Incoming = "deny"
-	return slices.ContainsFunc(Compare(closed, state, port), func(span Span) bool {
-		return span.Before != span.After && !slices.ContainsFunc(from, func(network netip.Prefix) bool { return network.Contains(span.First) })
-	})
+	return rules
 }
 
 // wideRule returns a rule about more than SSH that lets in everybody whom the list does not have, whatever that says, or "".

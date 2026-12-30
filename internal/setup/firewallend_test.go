@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/robsonek/simple-panel/internal/agent"
+	"github.com/robsonek/simple-panel/internal/firewall"
 	"github.com/robsonek/simple-panel/internal/firewall/firewalltest"
 	"github.com/robsonek/simple-panel/internal/randomtest"
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -67,7 +69,7 @@ func TestTheOldPortIsKnownAsLongAsTheListWaits(t *testing.T) {
 		if !h.letsIn("192.0.2.7", 2222) || !h.letsIn("2001:db8::9", 2222) || h.letsIn("203.0.113.9", 2222) {
 			t.Errorf("%s: %q", name, h.rules)
 		}
-		if record := h.read("/etc/simple-panel/setup.json"); strings.Contains(record, sshListPart) {
+		if record := h.read(firewall.SSHAccessPath); !strings.Contains(record, "2222/tcp") || strings.Contains(record, `"22/tcp"`) {
 			t.Errorf("%s: %s", name, record)
 		}
 	}
@@ -104,8 +106,8 @@ func TestTheListIsKnownWhileSSHDoesNotStart(t *testing.T) {
 			if err := h.setup(answers()); err == nil {
 				t.Errorf("%s: no error, although sshd does not start", name)
 			}
-			if !strings.Contains(h.read("/etc/simple-panel/setup.json"), `"22/tcp"`) || !slices.Contains(h.rules, rules[0]) || !slices.Contains(h.rules, rules[1]) {
-				t.Errorf("%s: the list is forgotten: %q, %s", name, h.rules, h.read("/etc/simple-panel/setup.json"))
+			if !strings.Contains(h.read(firewall.SSHAccessPath), `"22/tcp"`) || !slices.Contains(h.rules, rules[0]) || !slices.Contains(h.rules, rules[1]) {
+				t.Errorf("%s: the list is forgotten: %q, %s", name, h.rules, h.read(firewall.SSHAccessPath))
 			}
 		}
 		h.sshdStarts()
@@ -363,6 +365,217 @@ func TestARuleThatMayKeepOutSomebodyOfTheListIsNamed(t *testing.T) {
 	}
 }
 
+// The setup only says "only" if nobody else gets in for another reason.
+func TestTheSetupNamesWhoElseReachesSSH(t *testing.T) {
+	t.Parallel()
+	const only, others = "Only these addresses can reach SSH at port 22: 192.0.2.0/24", "These addresses can reach SSH at port 22: 192.0.2.0/24. Others can as well, or may, because of your firewall rules: "
+	for rule, named := range map[string]bool{
+		"ufw allow in on eth0 to any port 22\n":                  true,
+		"ufw allow in on wg0\n":                                  true,
+		"ufw allow to 203.0.113.5 port 22 proto tcp\n":           true,
+		"ufw allow from 10.0.0.0/8\n":                            true,
+		"ufw deny from 192.0.2.9\n":                              false,
+		"ufw allow from 10.0.0.0/8 to any port 3000 proto tcp\n": false,
+	} {
+		h := limited(t, listed4, rule)
+		h.mustSetup(answers())
+		out := h.out.String()
+		if strings.Contains(out, only) == named || strings.Contains(out, others) != named || named && !strings.Contains(out, strings.TrimSpace(rule)) {
+			t.Errorf("%q:\n%s", rule, out)
+		}
+	}
+}
+
+// SSH has moved, and the port before is closed or used for something else, before a setup has run. The rules do not tell any more who is to
+// reach SSH, and the file does.
+func TestTheFileSaysWhoIsToReachSSH(t *testing.T) {
+	t.Parallel()
+	const his, all22, stranger = "ufw allow from 192.0.2.0/24 to any port 22 proto tcp\n", "ufw allow 22/tcp comment 'simple-panel: SSH'\n", "203.0.113.9"
+	at := func(rule string) string { return strings.Replace(rule, "port 22 ", "port 2222 ", 1) }
+	const phone = "ufw allow from 198.51.100.9 to any port 22 proto tcp comment 'simple-panel: SSH'\n"
+
+	// Somebody takes the office off the list in the panel once SSH has moved. The rule of the owner at the port before is no reason to let it
+	// in again.
+	h := limited(t, his)
+	h.mustSetup(answers())
+	h.movesTo("2222")
+	h.rules = append(h.rules, at(phone))
+	h.agentLooks("2222/tcp", true)
+	for range 2 {
+		h.mustSetup(answers())
+		if h.letsIn("192.0.2.7", 2222) || !h.letsIn("198.51.100.9", 2222) || h.letsIn(stranger, 2222) {
+			t.Errorf("taken off: %q", h.rules)
+		}
+	}
+
+	// The port before is open for everybody, for something else.
+	h = limited(t, listed4)
+	h.mustSetup(answers())
+	h.movesTo("2222")
+	h.rules = append(h.rules, "ufw allow 22/tcp\n")
+	h.mustSetup(answers())
+	if !h.letsIn("192.0.2.7", 2222) || h.letsIn(stranger, 2222) || !h.letsIn(stranger, 22) {
+		t.Errorf("used for something else: %q", h.rules)
+	}
+	h.movesTo("22")
+	h.mustSetup(answers())
+	h.movesTo("3333")
+	h.mustSetup(answers())
+	if !h.letsIn("192.0.2.7", 3333) || h.letsIn(stranger, 3333) {
+		t.Errorf("SSH was there again: %q", h.rules)
+	}
+
+	// Everybody reaches SSH. A rule that names no port is no decision about the new one.
+	for _, rule := range []string{"ufw allow from 10.0.0.0/8\n", "ufw allow in on wg0\n"} {
+		h = limited(t, all22, rule)
+		h.mustSetup(answers())
+		h.movesTo("2222")
+		h.mustSetup(answers())
+		if !h.letsIn(stranger, 2222) || h.letsIn(stranger, 22) {
+			t.Errorf("%q: %q", rule, h.rules)
+		}
+		// But if he deletes the one for everybody at the port that SSH has, only those of the other one are to get in.
+		h.without("ufw allow 2222/tcp comment 'simple-panel: SSH'\n")
+		h.mustSetup(answers())
+		h.movesTo("3333")
+		h.mustSetup(answers())
+		if h.letsIn(stranger, 2222) || h.letsIn(stranger, 3333) {
+			t.Errorf("%q is all that is left: %q", rule, h.rules)
+		}
+	}
+	// One that names the new port is.
+	h = limited(t, all22, at(his))
+	h.movesTo("2222")
+	h.mustSetup(answers())
+	h.movesTo("3333")
+	h.mustSetup(answers())
+	if h.letsIn(stranger, 3333) || !h.letsIn("192.0.2.7", 3333) {
+		t.Errorf("his decision: %q", h.rules)
+	}
+
+	// The panel had the new port open for everybody. The setup leaves the rule, says so each time, and has not forgotten the list.
+	const own = "ufw allow 2222/tcp comment 'simple-panel rule'\n"
+	h = limited(t, listed4, own)
+	h.movesTo("2222")
+	for range 2 {
+		h.out.Reset()
+		h.mustSetup(answers())
+		if !slices.Contains(h.rules, own) || !strings.Contains(h.out.String(), "a rule that was there before opens port 2222/tcp for everybody") {
+			t.Errorf("%q\n%s", h.rules, h.out)
+		}
+	}
+	h.without(own)
+	h.mustSetup(answers())
+	if h.letsIn(stranger, 2222) || !h.letsIn("192.0.2.7", 2222) {
+		t.Errorf("open before: %q", h.rules)
+	}
+
+	// Everybody is let in only behind a rule that keeps everybody out. So the list is all there is.
+	h = limited(t, listed4, "ufw deny 22/tcp\n", "ufw allow 20:30/tcp\n")
+	h.movesTo("2222")
+	h.mustSetup(answers())
+	if h.letsIn(stranger, 2222) || !h.letsIn("192.0.2.7", 2222) {
+		t.Errorf("behind another rule: %q", h.rules)
+	}
+
+	// He takes an address off with ufw while SSH gets a second port.
+	h = limited(t, listed4, listed6)
+	h.without(listed6)
+	h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 22\nPort 2222\n")
+	h.systemctl([]string{"reload", sshService})
+	h.mustSetup(answers())
+	if h.letsIn("2001:db8::9", 2222) || !h.letsIn("192.0.2.7", 2222) {
+		t.Errorf("a second port: %q", h.rules)
+	}
+
+	// The agent has not finished a change, so the rules at the port have more than the list.
+	h = limited(t, listed4)
+	h.rules = append(h.rules, listed6)
+	h.write(agent.FirewallCutPath, "{}")
+	h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 22\nPort 2222\n")
+	h.systemctl([]string{"reload", sshService})
+	h.mustSetup(answers())
+	if h.letsIn("2001:db8::9", 2222) || !h.letsIn("192.0.2.7", 2222) {
+		t.Errorf("a change that was cut off: %q", h.rules)
+	}
+}
+
+// Nobody can tell from a rule for an interface who is to reach SSH. The setup opens nothing, and leaves the port before.
+func TestTheSetupDoesNotGuessWhoReachesSSH(t *testing.T) {
+	t.Parallel()
+	const vpn = "ufw allow in on wg0 to any port 22 proto tcp\n"
+	h := limited(t, vpn)
+	h.mustSetup(answers())
+	h.movesTo("2222")
+	for range 2 {
+		before := slices.Clone(h.rules)
+		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "SSH uses port 2222/tcp now, and the setup does not know who is to reach it, because the present rule is about more than addresses") || !slices.Equal(h.rules, before) {
+			t.Errorf("%v, %q", err, h.rules)
+		}
+	}
+	h.rules = append(h.rules, "ufw allow in on wg0 to any port 2222 proto tcp\n")
+	h.mustSetup(answers())
+	if h.letsIn("203.0.113.9", 2222) || !h.connects(h.kernel, "203.0.113.9", "wg0", 2222) {
+		t.Errorf("%q", h.rules)
+	}
+}
+
+// A server has no file after an update from a version that did not know it, and one that nobody can read counts as none. Then the rules say
+// it, and if they do not, nobody is let in.
+func TestAServerWithoutTheFileForSSH(t *testing.T) {
+	t.Parallel()
+	const stranger, all = "203.0.113.9", "ufw allow 22/tcp comment 'simple-panel: SSH'\n"
+	for _, broken := range []string{"", "{", "[]", `{"Ports":["22/tcp"],"List":[{"From":"","Action":"allow"}]}`, `{"Ports":["22/tcp"],"List":[{"From":"0.0.0.0/0","Action":"deny"}]}`} {
+		without := func(rules ...string) *host {
+			h := limited(t, rules...)
+			h.remove(firewall.SSHAccessPath)
+			if broken != "" {
+				h.write(firewall.SSHAccessPath, broken)
+			}
+			return h
+		}
+		for name, tt := range map[string]struct {
+			rules      []string
+			move       bool
+			port       int
+			lets, some bool // a stranger, and somebody of the list
+		}{
+			"everybody":                    {[]string{all}, false, 22, true, true},
+			"everybody, and SSH has moved": {[]string{all, "ufw allow in on wg0\n"}, true, 2222, true, true},
+			"some":                         {[]string{officeRule}, false, 22, false, true},
+			"some that the panel has, and SSH has moved": {[]string{listed4}, true, 2222, false, true},
+		} {
+			h := without(tt.rules...)
+			if tt.move {
+				h.movesTo("2222")
+			}
+			h.mustSetup(answers())
+			if h.letsIn(stranger, tt.port) != tt.lets || h.letsIn("192.0.2.7", tt.port) != tt.some {
+				t.Errorf("%q, %s: %q", broken, name, h.rules)
+			}
+			if access, there, err := firewall.ReadSSHAccess(h.root); err != nil || !there || !slices.Equal(access.Ports, []string{fmt.Sprintf("%d/tcp", tt.port)}) || access.Everybody != tt.lets {
+				t.Errorf("%q, %s: %+v, %v, %v", broken, name, access, there, err)
+			}
+		}
+		// The new port has a rule of the owner, and the one before the list.
+		h := without(listed4, "ufw allow from 198.51.100.9 to any port 2222 proto tcp\n")
+		h.movesTo("2222")
+		h.mustSetup(answers())
+		if !h.letsIn("192.0.2.7", 2222) || !h.letsIn("198.51.100.9", 2222) || h.letsIn(stranger, 2222) {
+			t.Errorf("%q, a rule at the new port: %q", broken, h.rules)
+		}
+		// A list that the owner has made himself, and SSH has moved. No rule of the setup says where it was.
+		h = without(officeRule)
+		h.movesTo("2222")
+		before := slices.Clone(h.rules)
+		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "because no rule of the firewall says it") || !slices.Equal(h.rules, before) {
+			t.Errorf("%q: %v, %q", broken, err, h.rules)
+		}
+		h.rules = append(h.rules, "ufw allow 2222/tcp\n")
+		h.mustSetup(answers())
+	}
+}
+
 // SSH moves again and again. The owner has rules of his own there, the kernel refuses one, ufw is busy or leaves the firewall off, and the
 // setup is killed. Whenever it is content, the kernel has what the files say, and all of the list get in or it has named the rule that
 // keeps them out. A stranger never does.
@@ -401,7 +614,8 @@ func TestRandomSetupsSayWhatIsSo(t *testing.T) {
 				// Others who get in for every other reason.
 				"ufw allow from 10.0.0.0/8\n", "ufw limit from 10.0.0.0/8\n", "ufw allow from 10.0.0.0/8 to any port 2000:4000 proto tcp\n", "ufw allow from 10.0.0.0/8 to any app OpenSSH\n", "ufw allow in on wg0\n", "ufw allow in on wg0 to any port 2222\n",
 			}[random.IntN(12)]
-			if !slices.Contains(his, r) && !(strings.HasPrefix(r, "ufw allow") && len(list) == 0) { // or SSH would only be for some there
+			names := strings.Contains(r, " port ") || strings.Contains(r, " app ")
+			if !slices.Contains(his, r) && !(strings.HasPrefix(r, "ufw allow") && names && len(list) == 0) { // or SSH would only be for some there
 				his = append(his, r)
 			}
 		}
@@ -512,7 +726,8 @@ func TestRandomSetupsSayWhatIsSo(t *testing.T) {
 				t.Fatalf("%q: content, and the firewall is off", walk)
 			}
 			for _, address := range samples {
-				if reached(address) && !h.letsIn(address, number) && !named && (len(list) > 0 || len(his) == 0) {
+				// He may keep out some of everybody, and the setup need not say it.
+				if reached(address) && !h.letsIn(address, number) && !named && (len(list) > 0 || !slices.ContainsFunc(his, func(r string) bool { return !strings.Contains(r, "ufw allow") && !strings.Contains(r, "ufw limit") })) {
 					t.Fatalf("%q: content, and %s does not get in at port %s: %q", walk, address, port, h.rules)
 				}
 			}

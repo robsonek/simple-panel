@@ -3,12 +3,14 @@ package agent
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"maps"
 	"math/rand/v2"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -16,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/firewall"
 	"github.com/robsonek/simple-panel/internal/firewall/firewalltest"
 	"github.com/robsonek/simple-panel/internal/randomtest"
 	"github.com/robsonek/simple-panel/internal/rpc"
@@ -316,13 +319,145 @@ func TestAListNeedsAFirewallThatRefusesTheRest(t *testing.T) {
 	if _, err := s.changeSSH(s.sshFor(home)); err != nil {
 		t.Error(err)
 	}
-	// Somebody closes the port to all by a rule behind the list. Then the list is all there is, whatever happens without one.
+	// What the rules say does not count, whether one closes the port behind the list, or two of them leave it open what happens to a stranger.
+	for _, rules := range [][]string{
+		{"allow from 192.0.2.7 to any port 22 proto tcp", "deny 22"},
+		{"allow in on wg0", "deny in on eth1", "allow 22/tcp comment 'simple-panel: SSH'"},
+	} {
+		s = newFirewall(t)
+		s.incoming, s.rules = "allow", slices.Clone(rules)
+		if _, err := s.changeSSH(s.sshFor(home)); err == nil || !strings.Contains(err.Error(), "does not refuse every connection") || !slices.Equal(s.rules, rules) {
+			t.Errorf("%v, %q", err, s.rules)
+		}
+	}
+}
+
+// A list of addresses is no promise that nobody else gets in. The job names each rule by which somebody does, or may, and refuses nothing for it.
+func TestTheJobNamesWhoElseReachesSSH(t *testing.T) {
+	const says = "Others can still reach SSH, or may, because of another rule: "
+	for rule, named := range map[string]bool{
+		"allow in on eth0 to any port 22":                     true,
+		"allow in on wg0":                                     true,
+		"allow to 203.0.113.5 port 22 proto tcp":              true,
+		"allow from 10.0.0.0/8":                               true,
+		"allow from 10.0.0.0/8 to any port 20:30 proto tcp":   true,
+		"limit from 192.0.0.0/16 to any port 20:30 proto tcp": true, // wider than the list
+		"allow from 192.0.2.7 to any port 20:30 proto tcp":    false,
+		"allow in on wg0 to any port 3000":                    false,
+		"deny in on eth0 to any port 25":                      false,
+	} {
+		s := newFirewall(t)
+		s.rules = append([]string{rule}, s.rules...)
+		s.reset()
+		for range 2 { // the second one has nothing to do, and says it all the same
+			log, err := s.changeSSH(s.sshFor("192.0.2.0/24"))
+			if err != nil || strings.Contains(log, says+"ufw "+rule) != named || strings.Count(log, says) > 1 || !slices.Contains(s.rules, rule) {
+				t.Errorf("%q: %v, %q", rule, err, log)
+			}
+		}
+		if log, err := s.changeSSH(s.sshFor()); err != nil || strings.Contains(log, says) {
+			t.Errorf("%q, everybody: %v, %q", rule, err, log)
+		}
+	}
+	s := newFirewall(t)
+	s.active = false
+	if log, err := s.changeSSH(s.sshFor(home)); err != nil || !strings.Contains(log, "The firewall is off, so everybody can reach SSH") {
+		t.Errorf("%v, %q", err, log)
+	}
+}
+
+// access is the file for the setup.
+func (s *firewallServer) access() (firewall.SSHAccess, bool) {
+	s.t.Helper()
+	access, there, err := firewall.ReadSSHAccess(s.root)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return access, there
+}
+
+// Whoever chooses in the panel who reaches SSH is the one who knows it. What the owner changes with ufw counts at the next look, but only
+// at a port that had all of it.
+func TestTheAgentNotesWhoIsToReachSSH(t *testing.T) {
+	list := func(a firewall.SSHAccess) string {
+		text := fmt.Sprint(a.Ports, a.Everybody, a.Unclear)
+		for _, sender := range a.List {
+			text += " " + sender.Action + " " + firewall.Address(sender.From)
+		}
+		return text
+	}
+	wants := func(s *firewallServer, when, want string) {
+		t.Helper()
+		if access, there := s.access(); !there && want != "" || there && list(access) != want {
+			t.Errorf("%s: %v, %q, want %q", when, there, list(access), want)
+		}
+	}
+	look := func(s *firewallServer) {
+		t.Helper()
+		if err := s.finishFirewall(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}
+	const office = "allow from 192.0.2.0/24 to any port 22 proto tcp"
+
+	// An update from a version without the file.
+	for rules, want := range map[string]string{
+		"allow 22/tcp comment 'simple-panel: SSH'": "[22/tcp] true false",
+		office:                           "[22/tcp] false false allow 192.0.2.0/24",
+		"allow in on wg0 to any port 22": "[22/tcp] false true",
+		"allow in on wg0":                "", // it names no port, so this is not clear
+		"allow 2200/tcp comment 'simple-panel: SSH'\nallow from 10.0.0.0/8 to any port 22": "", // SSH has just moved
+		"": "",
+	} {
+		s := newFirewall(t)
+		s.rules = nil
+		if rules != "" {
+			s.rules = strings.Split(rules, "\n")
+		}
+		look(s)
+		wants(s, "without a file, "+rules, want)
+	}
+
+	s := newFirewall(t)
+	if _, err := s.changeSSH(s.sshFor("192.0.2.0/24")); err != nil {
+		t.Fatal(err)
+	}
+	wants(s, "chosen", "[22/tcp] false false allow 192.0.2.0/24")
+	s.rules = append(s.rules, "limit from 198.51.100.9 to any port 22 proto tcp")
+	look(s)
+	wants(s, "with ufw", "[22/tcp] false false allow 192.0.2.0/24 limit 198.51.100.9")
+
+	// SSH moves, and somebody opens both ports for something else. That says nothing about SSH.
+	s.sshPorts = strings.ReplaceAll(newFirewallPorts, "22", "2222")
+	s.rules = append(s.rules, "allow 22/tcp", "allow 2222/tcp")
+	look(s)
+	wants(s, "moved", "[] false false allow 192.0.2.0/24 limit 198.51.100.9")
+
+	// Everybody gets in there already, so nothing is left to do. It is chosen all the same.
+	if _, err := s.changeSSH(s.sshFor()); err != nil {
+		t.Fatal(err)
+	}
+	wants(s, "everybody", "[2222/tcp] true false")
+
+	// The change is made, and cannot be noted.
 	s = newFirewall(t)
-	s.incoming = "allow"
-	s.rules = []string{"allow from 192.0.2.7 to any port 22 proto tcp", "deny 22"}
-	if _, err := s.changeSSH(s.sshFor(home)); err != nil || s.letsIn("203.0.113.9", "22") || !s.letsIn("192.0.2.7", "22") {
+	s.write(firewall.SSHAccessPath+"/x", "")
+	if _, err := s.changeSSH(s.sshFor(home)); err == nil || !strings.Contains(err.Error(), "the server cannot note it") || s.letsIn("203.0.113.9", "22") {
 		t.Errorf("%v, %q", err, s.rules)
 	}
+	// If the agent finishes one that was cut off, it tries that again.
+	req := s.sshFor(home)
+	if err := s.noteFirewallCut(firewallCut{SSH: &req}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.finishFirewall(t.Context()); err == nil {
+		t.Error("no error, although who is to reach SSH is not noted")
+	}
+	if err := os.RemoveAll(filepath.Join(s.root, firewall.SSHAccessPath)); err != nil {
+		t.Fatal(err)
+	}
+	look(s)
+	wants(s, "finished", "[22/tcp] false false allow 192.0.2.7")
 }
 
 // Somebody opens the firewall for the rest while the list is made. Then the job is not green.
@@ -531,6 +666,7 @@ func TestRandomJobsOfTheFirewallSayWhatIsSo(t *testing.T) {
 
 		var walk []string
 		lost := map[string]bool{} // ports at which the kernel has lost something by itself, which no note can say
+		var toFinish []string     // the rules that go once the agent finishes a change of SSH that was cut off
 		for range 3 + random.IntN(6) {
 			kill, busy, s.refuses, s.offAfter = -1, 0, "", false
 			switch random.IntN(5) {
@@ -650,8 +786,11 @@ func TestRandomJobsOfTheFirewallSayWhatIsSo(t *testing.T) {
 					}
 				}
 			}
+			if port == "22" && !alive {
+				toFinish = append(toFinish, req.Others...)
+			}
 			for _, r := range his {
-				if confirmed := slices.Contains(req.Others, "ufw "+r) || slices.Contains(req.Others, r); !slices.Contains(s.rules, r) && !(confirmed && port != "3000") {
+				if confirmed := slices.Contains(req.Others, "ufw "+r) || port == "" && slices.Contains(toFinish, "ufw "+r); !slices.Contains(s.rules, r) && !(confirmed && port != "3000") {
 					t.Fatalf("%q: the rule %q of the owner is gone", walk, r)
 				}
 			}

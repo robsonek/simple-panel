@@ -66,6 +66,7 @@ type firewallChange struct {
 	part func(*firewallCut) firewallPart // its place in the note
 	left func(context.Context) error     // why the files do not have what they are to have, or nil
 	back func(context.Context) error     // takes back what cannot be done
+	done func(context.Context) error     // what else belongs to it once it is done, or nil. If this fails, the change stays
 
 	// If all of a change is taken back, asBefore says why the files let in others than before, or nil. Otherwise it is nil.
 	asBefore func(context.Context) error
@@ -119,8 +120,11 @@ func (a *Agent) onceFirewall(ctx context.Context, change firewallChange, p rpc.P
 	if err != nil {
 		return err
 	}
+	if change.done == nil {
+		change.done = func(context.Context) error { return nil }
+	}
 	if earlier = earlier || off != ""; !earlier && len(change.steps)+len(change.going)+len(missing) == 0 {
-		return nil
+		return change.done(ctx)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -155,6 +159,8 @@ func (a *Agent) onceFirewall(ctx context.Context, change firewallChange, p rpc.P
 		if change.failed != nil {
 			failed = change.failed(end, failed)
 		}
+	} else if failed = change.done(ctx); failed != nil && a.finishingFirewall.Load() {
+		end = firewallBroken // it stays in the note, so that the agent tries again
 	}
 	if err := a.closeFirewallNote(change.part, end, loaded); err != nil {
 		if failed == nil {
@@ -273,7 +279,12 @@ func (a *Agent) finishFirewall(ctx context.Context) error {
 	rest := firewallChange{back: func(context.Context) error { return nil }, part: func(*firewallCut) firewallPart {
 		return firewallPart{set: func() {}, drop: func() {}}
 	}}
-	return errors.Join(failed, a.onceFirewall(ctx, rest, p))
+	if failed = errors.Join(failed, a.onceFirewall(ctx, rest, p)); failed == nil {
+		if err := a.noteSSHAccess(ctx, false); err != nil {
+			slog.Warn("whether somebody else is to reach SSH by now cannot be found out", "error", err)
+		}
+	}
+	return failed
 }
 
 // finished looks at what has come of a change that was cut off, and returns why it is to be tried again, or nil. If it has begun, the

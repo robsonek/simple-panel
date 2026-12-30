@@ -11,10 +11,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/firewall"
 	"github.com/robsonek/simple-panel/internal/firewall/reach"
-	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sshd"
 )
 
@@ -57,7 +57,7 @@ func (s *Setup) closeRest(ctx context.Context) error {
 	// If ufw has turned the firewall off to load its rules, the kernel can only be asked once it is on again.
 	reloadFailed := s.cutOff(firewallReloadPart)
 	closeOld := func() error {
-		if len(s.sshAlone) > 0 || len(s.sshWaits) > 0 {
+		if len(s.sshAlone) > 0 || s.sshWaits {
 			return nil
 		}
 		return s.closeOldSSH(ctx)
@@ -344,7 +344,7 @@ func (s *Setup) closedInKernel(ctx context.Context) ([]string, error) {
 		// One address that gets in must not hide another one that does not.
 		var some []api.FirewallRule
 		for _, e := range present.Entries() {
-			if r := (api.FirewallRule{Port: sshRule(port).Port, Proto: proto}); e.Opens() && e.Match != nil && e.Match.From != nil && len(e.Match.Ports) > 0 {
+			if r := (api.FirewallRule{Port: firewall.PortRule(port).Port, Proto: proto}); e.Opens() && e.Match != nil && e.Match.From != nil && len(e.Match.Ports) > 0 {
 				if r.From = e.Match.From; e.Covers(r) {
 					some = append(some, r)
 				}
@@ -367,10 +367,10 @@ func (s *Setup) closedInKernel(ctx context.Context) ([]string, error) {
 	// Whoever gets in by a rule that names no such port, only an application, a sender or an interface, or is kept out by one.
 	var ports []api.FirewallRule
 	for _, port := range ssh {
-		ports = append(ports, sshRule(fmt.Sprintf("%d/tcp", port)))
+		ports = append(ports, firewall.PortRule(fmt.Sprintf("%d/tcp", port)))
 	}
 	for _, port := range []string{"80/tcp", "443/tcp", "443/udp"} {
-		ports = append(ports, sshRule(port))
+		ports = append(ports, firewall.PortRule(port))
 	}
 	lacks, _ := kernel.LacksAt(present, ports, slices.DeleteFunc(slices.Clone(present.All), func(r firewall.Rule) bool { return r.Rule == nil || !r.Opens() }))
 	for _, rule := range lacks {
@@ -449,131 +449,170 @@ func (s *Setup) keepSSHOpen(ctx context.Context) (firewall, ssh error) {
 func (s *Setup) openSSH(ctx context.Context) (firewall, ssh error) {
 	running, runningErr := s.runningSSH()
 	conf, confErr := sshd.Effective(ctx, s.run)
-	ports := append(running, conf.Ports()...)
-	slices.Sort(ports)
-	var rules []string
-	for _, port := range slices.Compact(ports) {
-		rules = append(rules, fmt.Sprintf("%d/tcp", port))
+	numbers := append(running, conf.Ports()...)
+	slices.Sort(numbers)
+	var ports []string
+	for _, port := range slices.Compact(numbers) {
+		ports = append(ports, fmt.Sprintf("%d/tcp", port))
 	}
-	if firewall = s.openSSHForSome(ctx, rules); firewall == nil {
-		var free []string
-		for _, port := range rules {
-			if by := s.sshWaits[port]; by != nil {
-				firewall = errors.Join(firewall, by)
-			} else {
-				free = append(free, port)
-			}
-		}
-		firewall = errors.Join(firewall, s.open(ctx, sshPurpose, free...))
+	if len(ports) > 0 { // none is known if sshd does not start, for example. That says nothing about who is to reach it
+		firewall = s.openSSHAt(ctx, ports)
 	}
 	return firewall, errors.Join(runningErr, confErr)
 }
 
-const sshListPart = "firewall-ssh" // for mark
-
-// openSSHForSome opens new ports of SSH for the addresses of a list that somebody has chosen in the panel, so that it does not
-// end when SSH moves. Without one, or if everybody reaches SSH at another port, it does nothing. open then finds these ports open for
-// some, and leaves them. If this was ended in between, a port has only a part of the list, and the note has the next run add the rest.
-//
-// A port at which the list is already stays as it is, also if somebody has made it shorter there. A rule of the owner at a new port
-// is no list: SSH can have been there before, or he has let in somebody else as well. So nobody of the list is left out for it.
-//
-// If a rule of the owner is in the way at a port, that one stays as it is, and so does the list at the port before.
-func (s *Setup) openSSHForSome(ctx context.Context, ports []string) error {
-	s.sshWaits = map[string]error{}
-	if len(ports) == 0 {
-		return nil // no port of SSH is known now, such as if sshd does not start. That says nothing about the list
-	}
+// openSSHAt opens the ports of SSH for whoever is to reach it, as firewall.SSHAccess says. So a list that somebody has chosen in the panel
+// does not end when SSH moves, and nobody is shut out either. If a port has to wait for the owner, the ones before stay open.
+func (s *Setup) openSSHAt(ctx context.Context, ports []string) error {
 	present, err := s.rules(ctx)
 	if err != nil {
 		return err
 	}
-	had := s.sshListPorts(present)
-	list := reach.SSHList(present.Entries(), had)
-	if len(list) == 0 || slices.ContainsFunc(ports, func(port string) bool { everybody, _ := sshAccess(present, port).WhoGetsIn(); return everybody }) {
-		return s.listIsAt(ports)
-	}
-	var from []netip.Prefix
-	for _, r := range list {
-		from = append(from, *r.Match.From)
-	}
-	for _, port := range ports {
-		here := sshRule(port)
-		if s.hasList(present, had, here) && !s.cutOff(sshListPart) {
-			continue
-		}
-		if err := s.mark(sshListPart); err != nil {
-			return err
-		}
-		if err := inTheWay(present, port, from); err != nil {
-			s.sshWaits[port] = err
-			continue
-		}
-		if err := s.openLike(ctx, here, list, from); err != nil {
-			return err
-		}
-	}
-	if err := s.nameKeptOut(ctx, ports); err != nil {
+	wanted, err := s.whoIsToReachSSH(present, ports)
+	if err != nil {
 		return err
 	}
-	if len(s.sshWaits) > 0 {
-		return nil // with the note: the next run looks again
+	var waits error
+	whole := slices.Clone(wanted.Ports)
+	for _, port := range ports {
+		switch err := s.openSSHPort(ctx, present, wanted, port); {
+		case errors.As(err, new(errClosed)) || errors.As(err, new(errNobody)):
+			waits = errors.Join(waits, err)
+		case errors.As(err, new(errWide)):
+			s.named[port] = err.Error()
+		case err != nil:
+			return err
+		case !wanted.Has(port):
+			whole = append(whole, port)
+		}
 	}
-	return s.listIsAt(ports)
+	s.sshWaits, wanted.Ports = waits != nil, whole
+	if present, err = s.rules(ctx); err != nil {
+		return err
+	}
+	if _, err := s.renewSSHAccess(wanted, present, ports); err != nil {
+		return err
+	}
+	for _, port := range ports {
+		if wanted.Has(port) {
+			s.nameKeptOut(present, port)
+		}
+	}
+	return waits
 }
 
-// hasList reports whether a port of SSH has the whole list, and not only somebody of it. The record says that. But it knows nothing of a
-// list that somebody has chosen in the panel since SSH has moved: that is at a port which the record does not have. Such a port, in turn,
-// can have a rule for somebody else from before SSH came there, which the agent has handed over.
-func (s *Setup) hasList(present firewall.Rules, had []api.FirewallRule, here api.FirewallRule) bool {
-	at := reach.SSHList(present.Entries(), []api.FirewallRule{here})
-	if s.record == nil || len(s.record.SSHPorts) == 0 {
-		return slices.ContainsFunc(had, here.Same) && len(at) > 0
+// whoIsToReachSSH returns who is to reach SSH. The file says it. Without one, the rules do, if they are clear. During the first setup, that is
+// everybody if they say nothing. Later nobody knows, and the setup opens nothing.
+func (s *Setup) whoIsToReachSSH(present firewall.Rules, ports []string) (firewall.SSHAccess, error) {
+	wanted, there, err := firewall.ReadSSHAccess(s.at("/"))
+	if err != nil {
+		return wanted, err
 	}
-	since := slices.DeleteFunc(slices.Clone(had), func(port api.FirewallRule) bool {
-		return slices.ContainsFunc(s.record.SSHPorts, func(known string) bool { return port.Same(sshRule(known)) })
+	if !there {
+		wanted, there = firewall.GuessSSHAccess(present, ports)
+		if some := slices.ContainsFunc(ports, func(port string) bool { _, some := present.AtSSH(port); return some }); !there && !some {
+			if s.finished() {
+				return wanted, nobodyKnows(ports[0], "no rule of the firewall says it")
+			}
+			wanted.Everybody = true
+		}
+	}
+	return s.renewSSHAccess(wanted, present, ports)
+}
+
+// renewSSHAccess brings the file up to date with what the owner has changed at the ports that have all of it. While the agent has not
+// finished a change of the firewall, the rules are no proof of that.
+func (s *Setup) renewSSHAccess(wanted firewall.SSHAccess, present firewall.Rules, ports []string) (firewall.SSHAccess, error) {
+	unfinished, err := s.exists(agent.FirewallCutPath)
+	if err != nil {
+		return wanted, err
+	}
+	if wanted = wanted.Still(ports); !unfinished {
+		wanted = wanted.Renewed(present, ports)
+	}
+	return wanted, wanted.Keep(s.at("/"), func(path string, data []byte) error {
+		_, err := s.ensure(path, data, 0o600, 0)
+		return err
 	})
-	return !slices.ContainsFunc(since, here.Same) && len(at) > 0 && slices.ContainsFunc(had, here.Same) &&
-		!slices.ContainsFunc(reach.SSHList(present.Entries(), since), func(e api.FirewallEntry) bool {
-			return !slices.ContainsFunc(at, func(there api.FirewallEntry) bool { return *there.Match.From == *e.Match.From })
-		})
 }
 
-// nameKeptOut names the rules of the owner because of which some do not reach SSH, or may not, although the list at a port has them.
-func (s *Setup) nameKeptOut(ctx context.Context, ports []string) error {
-	present, err := s.rules(ctx)
-	if err != nil {
-		return err
-	}
-	state := api.FirewallStatus{Installed: true, IPv6: present.IPv6, Rules: present.Entries()}
-	for _, port := range ports {
-		here := sshRule(port)
-		var from []netip.Prefix
-		for _, e := range reach.SSHList(state.Rules, []api.FirewallRule{here}) {
-			from = append(from, *e.Match.From)
+// openSSHPort opens one port of SSH. One that has all of it stays as it is, also if somebody has made the list shorter there.
+//
+// If everybody is to get in, but the owner has a rule that opens the new port for some, that is his decision. One that names no port, such
+// as for a VPN, is none. Beside a list his rule stays, and the list comes on top.
+func (s *Setup) openSSHPort(ctx context.Context, present firewall.Rules, wanted firewall.SSHAccess, port string) error {
+	at, whole := present.SSHAt(port), wanted.Has(port)
+	everybody, some := present.AtSSH(port)
+	switch {
+	case wanted.Everybody:
+		if everybody || at.Says() && !at.Everybody || whole && some {
+			return nil
 		}
-		if len(from) == 0 || s.sshWaits[port] != nil {
-			continue
+		return s.openPort(ctx, present, sshPurpose, port)
+	case everybody || at.Everybody:
+		return errWide(fmt.Sprintf("only some are to reach SSH, but a rule that was there before opens port %s for everybody. To change that, choose on the page Firewall who reaches SSH", port))
+	case whole && (at.Says() || some):
+		return nil
+	case len(wanted.List) > 0:
+		if err := inTheWay(present, port, wanted.List); err != nil {
+			return err
 		}
-		does, rule := "keeps", reach.KeptOut(state, state, here, from)
-		if rule == "" {
-			does, rule = "may keep", reach.MayKeepOut(state, here, from)
+		return s.openLike(ctx, port, wanted.List)
+	case !at.Says() && !some:
+		because := "no rule of the firewall says it"
+		if wanted.Unclear {
+			because = "the present rule is about more than addresses"
 		}
-		if rule != "" {
-			s.named[rule+port] = fmt.Sprintf("the firewall rule %q %s some out of SSH at port %s who are to reach it; to remove it, run: ufw delete %s", rule, does, port, strings.TrimPrefix(rule, "ufw "))
-		}
+		return nobodyKnows(port, because)
 	}
 	return nil
 }
 
+// errNobody is a port of SSH that stays closed, because the setup does not know whom to let in. errWide is one at which more get in than
+// are to.
+type errNobody string
+
+func (e errNobody) Error() string { return string(e) }
+
+func nobodyKnows(port, because string) errNobody {
+	return errNobody(fmt.Sprintf("SSH uses port %s now, and the setup does not know who is to reach it, because %s. Make a rule for this port, such as \"sudo ufw allow %s\" for everybody, or choose on the page Firewall who reaches SSH", port, because, port))
+}
+
+type errWide string
+
+func (e errWide) Error() string { return string(e) }
+
+// nameKeptOut names a rule of the owner because of which some do not reach SSH, or may not, although the list at a port has them.
+func (s *Setup) nameKeptOut(present firewall.Rules, port string) {
+	state := api.FirewallStatus{Installed: true, IPv6: present.IPv6, Rules: present.Entries()}
+	here, from := firewall.PortRule(port), senders(present.SSHAt(port).List)
+	if len(from) == 0 {
+		return
+	}
+	does, rule := "keeps", reach.KeptOut(state, state, here, from)
+	if rule == "" {
+		does, rule = "may keep", reach.MayKeepOut(state, here, from)
+	}
+	if rule != "" {
+		s.named[rule+port] = fmt.Sprintf("the firewall rule %q %s some out of SSH at port %s who are to reach it; to remove it, run: ufw delete %s", rule, does, port, strings.TrimPrefix(rule, "ufw "))
+	}
+}
+
+func senders(list []firewall.SSHSender) (from []netip.Prefix) {
+	for _, s := range list {
+		from = append(from, s.From)
+	}
+	return from
+}
+
 // inTheWay returns the rule because of which nothing can be opened for a list at a port: one that closes it for everybody, or one for
 // the connections of somebody in the list, which ufw would replace.
-func inTheWay(present firewall.Rules, port string, from []netip.Prefix) error {
+func inTheWay(present firewall.Rules, port string, list []firewall.SSHSender) error {
 	if state := present.Port(port); state.Closing != "" {
 		return closedBy(state, port)
 	}
-	for _, network := range from {
-		r := sshRule(port)
+	for _, network := range senders(list) {
+		r := firewall.PortRule(port)
 		r.From = &network
 		for _, e := range present.Entries() {
 			if e.Is(r) && !e.Opens() {
@@ -584,64 +623,32 @@ func inTheWay(present firewall.Rules, port string, from []netip.Prefix) error {
 	return nil
 }
 
-// cutOff reports whether an earlier run has not got to the end of a part, see mark. For sshListPart, a new port of SSH does not have the
-// whole list yet.
+// cutOff reports whether an earlier run has not got to the end of a part, see mark.
 func (s *Setup) cutOff(part string) bool {
 	return s.record != nil && slices.Contains(s.record.Unfinished, part)
 }
 
-// listIsAt remembers that these ports have the whole list, or that there is none. Without a port it must not be called: that would
-// forget where the list is.
-func (s *Setup) listIsAt(ports []string) error {
-	if s.record != nil && !slices.Equal(s.record.SSHPorts, ports) {
-		next := *s.record
-		next.SSHPorts = slices.Clone(ports)
-		if err := s.save(next); err != nil {
-			return err
-		}
-	}
-	return s.done(sshListPart)
-}
-
-// sshListPorts returns the ports that say who reaches SSH: those of the rules of the setup and the panel, and those that had the whole list
-// last. Whoever has a rule there belongs to the list, whoever has made it, because the panel leaves one that the owner has made for an
-// address of it, and that one can be for several ports together.
-func (s *Setup) sshListPorts(present firewall.Rules) (had []api.FirewallRule) {
-	for _, r := range present.All {
-		if r.ForSSH() {
-			had = append(had, api.FirewallRule{Port: r.Rule.Port, Proto: r.Rule.Proto})
-		}
-	}
-	if s.record != nil {
-		for _, port := range s.record.SSHPorts {
-			had = append(had, sshRule(port))
-		}
-	}
-	return had
-}
-
-// openLike opens a port of SSH for each address of a list, and makes sure that all of them get in. Otherwise the rules at the port
-// before must stay: they are all that knows the list.
-func (s *Setup) openLike(ctx context.Context, here api.FirewallRule, list []api.FirewallEntry, from []netip.Prefix) error {
+// openLike opens a port of SSH for each address of a list, and makes sure that all of them get in.
+func (s *Setup) openLike(ctx context.Context, port string, list []firewall.SSHSender) error {
 	present, err := s.rules(ctx)
 	if err != nil {
 		return err
 	}
-	port := here.Port.String() + "/" + here.Proto
-	if err := s.nameOthersAt(present, here, from); err != nil {
+	here := firewall.PortRule(port)
+	if err := s.nameOthersAt(present, port, senders(list)); err != nil {
 		return err
 	}
 	var wanted, added []api.FirewallRule
-	for _, r := range list {
-		wanted = append(wanted, api.FirewallRule{Port: here.Port, Proto: here.Proto, From: r.Match.From})
+	for _, sender := range list {
+		wanted = append(wanted, api.FirewallRule{Port: here.Port, Proto: here.Proto, From: &sender.From})
 		if slices.ContainsFunc(present.Entries(), func(e api.FirewallEntry) bool {
-			return reach.OnlySSH(e, []api.FirewallRule{here}) && e.Match.From != nil && *e.Match.From == *r.Match.From
+			return reach.OnlySSH(e, []api.FirewallRule{here}) && e.Match.From != nil && *e.Match.From == sender.From
 		}) {
 			continue
 		}
-		address := firewall.Address(*r.Match.From)
+		address := firewall.Address(sender.From)
 		s.note("Opening port " + port + " for SSH, only for " + address + " as at the port before")
-		if err := s.changeFirewall(ctx, r.Action, "proto", here.Proto, "from", address, "to", "any", "port", here.Port.String(), "comment", comment(sshPurpose)); err != nil {
+		if err := s.changeFirewall(ctx, sender.Action, "proto", here.Proto, "from", address, "to", "any", "port", here.Port.String(), "comment", comment(sshPurpose)); err != nil {
 			return err
 		}
 		added = append(added, wanted[len(wanted)-1])
@@ -699,33 +706,21 @@ func (s *Setup) dropNew(ctx context.Context, added []api.FirewallRule) error {
 
 // nameOthersAt names rules of the owner at a port that SSH gets now, if they are for somebody whom the list does not have. It is no
 // advice about the one through which he may be connected.
-func (s *Setup) nameOthersAt(present firewall.Rules, here api.FirewallRule, from []netip.Prefix) error {
+func (s *Setup) nameOthersAt(present firewall.Rules, port string, from []netip.Prefix) error {
 	clients, _, err := s.sshClients()
 	if err != nil {
 		return err
 	}
-	for _, e := range reach.SSHList(present.Entries(), []api.FirewallRule{here}) {
-		who := *e.Match.From
+	for _, e := range present.SSHAt(port).List {
+		who := e.From
 		inList := slices.ContainsFunc(from, func(network netip.Prefix) bool { return network.Bits() <= who.Bits() && network.Contains(who.Addr()) })
 		if inList || slices.ContainsFunc(clients, who.Contains) {
 			continue
 		}
-		s.named[e.Text] = fmt.Sprintf("the firewall rule %q is for somebody at port %s/%s who is not in the list of addresses for SSH. If nobody needs it, run: ufw delete %s",
-			e.Text, here.Port, here.Proto, strings.TrimPrefix(e.Text, "ufw "))
+		s.named[e.Text] = fmt.Sprintf("the firewall rule %q is for somebody at port %s who is not in the list of addresses for SSH. If nobody needs it, run: ufw delete %s",
+			e.Text, port, strings.TrimPrefix(e.Text, "ufw "))
 	}
 	return nil
-}
-
-// sshRule is a rule that opens a port, given as "22/tcp", for everybody.
-func sshRule(port string) api.FirewallRule {
-	number, proto, _ := strings.Cut(port, "/")
-	parsed, _ := ident.ParsePort(number) // sshd listens at it
-	return api.FirewallRule{Port: parsed, Proto: proto}
-}
-
-func sshAccess(present firewall.Rules, port string) firewall.Access {
-	number, _ := strconv.Atoi(strings.TrimSuffix(port, "/tcp"))
-	return present.SSH(number)
 }
 
 // checkSSHOpen makes sure that the firewall, if it is on, lets in every port of
@@ -824,14 +819,8 @@ func (s *Setup) closeOldSSH(ctx context.Context) error {
 	server.About = func(r firewall.Rule) string {
 		return "Closing port " + r.Rule.Port.String() + "/tcp, which SSH no longer uses. Run \"sudo simple-panel setup\" before you reload SSH with another port"
 	}
-	// If this is ended in between and SSH comes back to the port before, that one has only a part of the list by then.
-	if err := s.mark(sshListPart); err != nil {
-		return err
-	}
-	if err := server.Remove(ctx, left, nil); err != nil {
-		return kernelProblem(err)
-	}
-	return s.done(sshListPart)
+	// If this is ended in between, that port has only a part of the list. It is not in the file any more, so it gets the rest if SSH comes back.
+	return kernelProblem(server.Remove(ctx, left, nil))
 }
 
 const sshPurpose = "SSH"
@@ -923,18 +912,24 @@ func (s *Setup) open(ctx context.Context, purpose string, ports ...string) error
 	}
 	var closed error
 	for _, port := range ports {
-		if present.Has(purpose == sshPurpose, port) {
+		if present.Has(false, port) {
 			continue
 		}
-		state := present.Port(port)
-		if state.Closing != "" {
-			closed = errors.Join(closed, closedBy(state, port))
-			continue
-		}
-		s.note("Opening port " + port + " for " + purpose)
-		if err := s.changeFirewall(ctx, present.Opening(state, port, comment(purpose))...); err != nil {
+		if err := s.openPort(ctx, present, purpose, port); errors.As(err, new(errClosed)) {
+			closed = errors.Join(closed, err)
+		} else if err != nil {
 			return err
 		}
 	}
 	return closed
+}
+
+// openPort opens one of them for everybody.
+func (s *Setup) openPort(ctx context.Context, present firewall.Rules, purpose, port string) error {
+	state := present.Port(port)
+	if state.Closing != "" {
+		return closedBy(state, port)
+	}
+	s.note("Opening port " + port + " for " + purpose)
+	return s.changeFirewall(ctx, present.Opening(state, port, comment(purpose))...)
 }

@@ -63,9 +63,6 @@ type record struct {
 	Ungated agent.Ungated `json:",omitempty"`
 	// Finished: every step was done and the secrets were shown.
 	Finished bool
-	// SSHPorts are the ports, such as "22/tcp", at which the firewall says who reaches SSH, since every one of them has the whole
-	// list. If the owner has made each rule of it himself, nothing else knows where they are once SSH has moved.
-	SSHPorts []string `json:",omitempty"`
 	// Unfinished are parts whose files a later run has changed, but whose services may
 	// not have read them. See mark.
 	Unfinished []string `json:",omitempty"`
@@ -89,8 +86,7 @@ type Setup struct {
 
 	firewallLeftOff bool // see leftOff
 
-	// sshWaits are the ports that cannot have the list of addresses for SSH because of a rule of the owner, see openSSHForSome.
-	sshWaits map[string]error
+	sshWaits bool // a port of SSH is not open yet for all who are to reach it, see openSSHAt
 
 	// sshAlone are the reasons for which a later run changes nothing about SSH and its ports
 	// in the firewall: the owner runs it in a way that the setup does not understand.

@@ -42,27 +42,24 @@ func (s *Setup) sshLimits(ctx context.Context) (string, error) {
 	return strings.Join(found, ". "), nil
 }
 
-// sshLimit describes a port of SSH that the firewall only opens for some, or returns "". If somebody has chosen them in the panel, and
-// nothing else is about this port, it names the addresses and not the rules.
+// sshLimit describes a port of SSH that the firewall only opens for some, or returns "". If somebody has chosen them in the panel, it
+// names the addresses, and the rules by which others get in as well.
 func sshLimit(present firewall.Rules, port int) string {
 	name := fmt.Sprintf("%d/tcp", port)
-	access := present.SSH(port)
-	limit := access.Limit("SSH", name)
-	made := slices.ContainsFunc(present.All, func(r firewall.Rule) bool { return r.Comment == firewall.SSHComment })
-	if limit == "" || !made {
+	limit := present.SSH(port).Limit("SSH", name)
+	from := senders(present.SSHAt(name).List)
+	if limit == "" || len(from) == 0 || !slices.ContainsFunc(present.All, func(r firewall.Rule) bool { return r.Comment == firewall.SSHComment }) {
 		return limit
 	}
-	var from []string
-	for _, r := range access.Rules {
-		i := slices.IndexFunc(present.All, func(there firewall.Rule) bool { return there.Text == r.Text })
-		if i < 0 || !reach.OnlySSH(present.All[i].FirewallEntry, []api.FirewallRule{sshRule(name)}) {
-			return limit
-		}
-		if address := firewall.Address(r.From); !slices.Contains(from, address) {
-			from = append(from, address)
-		}
+	state := api.FirewallStatus{Installed: true, Active: true, Incoming: "deny", IPv6: present.IPv6, Rules: present.Entries()}
+	var texts []string
+	for _, network := range from {
+		texts = append(texts, firewall.Address(network))
 	}
-	return fmt.Sprintf("Only these addresses can reach SSH at port %d: %s", port, strings.Join(from, ", "))
+	if others := reach.OthersIn(state, firewall.PortRule(name), from); len(others) > 0 {
+		return fmt.Sprintf("These addresses can reach SSH at port %d: %s. Others can as well, or may, because of your firewall rules: %q", port, strings.Join(texts, ", "), others)
+	}
+	return fmt.Sprintf("Only these addresses can reach SSH at port %d: %s", port, strings.Join(texts, ", "))
 }
 
 // nameSSHDoubts tells at the end of the first setup which rules may close SSH although another one

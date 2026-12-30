@@ -67,7 +67,7 @@ func (c sshChange) refused(req api.FirewallSSH) error {
 		return rpc.Conflict("Another rule of the firewall lets everybody reach SSH and is about more than that, so the panel leaves it alone: " + c.plan.Wide + ". Nothing was changed")
 	}
 	if c.plan.Policy {
-		return rpc.Conflict("The firewall does not refuse every connection that no rule is about, so a list of addresses would keep nobody out of SSH. To change that, run on the server: sudo simple-panel setup. Nothing was changed")
+		return rpc.Conflict("The firewall does not refuse every connection that no rule is about, so a list of addresses would keep nobody out of SSH. The setup has it refuse the rest: run on the server: sudo simple-panel setup. Nothing was changed")
 	}
 	for _, rule := range c.plan.Others {
 		if !slices.Contains(req.Others, rule) {
@@ -157,6 +157,7 @@ func (a *Agent) firewallSSH(ctx context.Context, req api.FirewallSSH, p rpc.Prog
 		}
 		return nil
 	}
+	todo.done = func(ctx context.Context) error { return a.sshChosen(ctx, req, p) }
 	todo.back = func(ctx context.Context) error {
 		p("This has failed, so SSH gets the rules from before again")
 		return a.takeBackSSH(ctx, change, p)
@@ -179,6 +180,64 @@ func (a *Agent) firewallSSH(ctx context.Context, req api.FirewallSSH, p rpc.Prog
 		return rpc.Failed(message, failed)
 	}
 	return struct{}{}, a.onceFirewall(ctx, todo, p)
+}
+
+// sshChosen notes who is to reach SSH now, and says by which other rules somebody outside of a list gets in as well.
+func (a *Agent) sshChosen(ctx context.Context, req api.FirewallSSH, p rpc.Progress) error {
+	now, err := a.planSSH(ctx, req)
+	if err != nil {
+		return err
+	}
+	if err := a.noteSSHAccess(ctx, true); err != nil {
+		return rpc.Failed("who can reach SSH has changed, but the server cannot note it for the time when SSH gets another port. Is the disk full? Try it again", err)
+	}
+	if len(req.From) == 0 {
+		return nil
+	}
+	if !now.plan.Before.Active {
+		p("The firewall is off, so everybody can reach SSH, whatever the rules say. To turn it on, run on the server: sudo simple-panel setup")
+	}
+	var others []string
+	for _, port := range now.ports() {
+		for _, rule := range reach.OthersIn(now.plan.Before, port, req.From) {
+			if !slices.Contains(others, rule) {
+				others = append(others, rule)
+				p("Others can still reach SSH, or may, because of another rule: " + rule)
+			}
+		}
+	}
+	return nil
+}
+
+// noteSSHAccess brings the note for the setup up to date, see firewall.SSHAccess. If somebody has just chosen who reaches SSH, all ports have
+// it. Otherwise what the owner has changed with ufw counts, and a server without a note gets one if the rules are clear.
+func (a *Agent) noteSSHAccess(ctx context.Context, chosen bool) error {
+	present, fixed, err := a.firewallToChange(ctx)
+	if err != nil {
+		return err
+	}
+	var ports []string
+	for _, port := range reach.SSHPorts(api.FirewallStatus{Fixed: fixed}) {
+		ports = append(ports, port.Port.String()+"/tcp")
+	}
+	access, there, err := firewall.ReadSSHAccess(a.at("/"))
+	if err != nil {
+		return err
+	}
+	switch {
+	case chosen:
+		access = present.SSHAt(ports...)
+		access.Ports = ports
+	case there:
+		access = access.Renewed(present, ports)
+	default:
+		if access, _ = firewall.GuessSSHAccess(present, ports); len(access.Ports) == 0 {
+			return nil // the next setup looks at it
+		}
+	}
+	return access.Keep(a.at("/"), func(path string, data []byte) error {
+		return a.writeFile(file{path: path, data: data, mode: 0o600})
+	})
 }
 
 // takeBackSSH undoes a change: first what was deleted comes back, and then what was added goes, also what is only in the files. A rule

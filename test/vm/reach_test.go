@@ -148,7 +148,7 @@ func TestSetupWhoReachesSSH(t *testing.T) {
 	if text, err := ssh(t, admin, "admin@"+serverIP, proof{key: key}, "sudo simple-panel ssh confirm"); err != nil || !strings.Contains(text, "Done.") {
 		t.Errorf("ssh confirm: %v\n%s", err, text)
 	}
-	if text := string(mustRun(t, "setup", "--non-interactive")); !strings.Contains(text, "Only some addresses can reach SSH at port 22") { // the rule for the card lets others in as well
+	if text := string(mustRun(t, "setup", "--non-interactive")); !strings.Contains(text, "These addresses can reach SSH at port 22: ") || !strings.Contains(text, "Others can as well, or may") { // by the rule for the card
 		t.Errorf("the setup does not say who reaches SSH:\n%s", text)
 	}
 	if added() != limited {
