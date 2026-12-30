@@ -25,7 +25,7 @@
     "links": "#if-a-job-does-not-start #writing-a-schedule programs.md"
   },
   "databases.md": {
-    "english": "6178f16e40b1eb36f336f4c637ef7a871918ef58",
+    "english": "96d027d0a8f3399e0f6737842494ed111a68c161",
     "anchors": "databases creating-a-database a-lost-password copying-data using-a-database-program-on-your-computer other-databases deleting-a-database if-a-database-does-not-work",
     "links": "backups.md#restoring-a-site sites.md#what-a-site-reaches"
   },
@@ -105,7 +105,7 @@
     "links": "#a-reverse-proxy #an-application-that-needs-more #closing-the-network #if-something-is-refused #what-a-site-reaches backups.md#a-site-that-was-deleted certificates.md#if-no-certificate-comes deployment.md#why-the-reload-comes-last laravel.md laravel.md#mails logs.md own-settings.md own-settings.md#directives-for-nginx php.md#mails programs.md recovery.md#one-site-is-broken redis.md server.md#sites-that-reach-everything server.md#the-dashboard server.md#the-rules-for-the-network server.md#what-takes-space-on-the-disk status.md#your-own-site wordpress.md wordpress.md#mails"
   },
   "ssh.md": {
-    "english": "42c1657121ae90f82eef6909d1dcc33e602f80e9",
+    "english": "0de2d89a9010b061276d97b88709d8ebe251c1c5",
     "anchors": "ssh-and-sftp letting-somebody-in connecting what-a-session-can-do taking-access-away two-kinds-of-logins if-you-cannot-connect nobody-gets-into-any-site",
     "links": "access.md#lost-access access.md#the-keys-of-the-administrator databases.md#using-a-database-program-on-your-computer deployment.md#why-the-reload-comes-last programs.md programs.md#pausing-a-program-from-the-site sites.md#what-a-site-reaches"
   },

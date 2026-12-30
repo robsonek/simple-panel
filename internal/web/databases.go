@@ -62,8 +62,25 @@ type databasesTab struct {
 	DeleteName                   string         // chosen to be deleted
 	DeleteError                  texts.Text     // about the name that confirms a deletion, or nil
 	Locked                       texts.Text     // why the forms cannot be used, see lockReason
-	SSH                          sshTarget
-	NoKey                        bool // the panel has no key for the site
+	Target                       sshTarget      // for programs that come through SSH
+	Way                          sshTab         // what the tab SSH says about who can log in
+}
+
+// NoKey reports whether the site certainly has no key, neither in the panel nor on the server.
+func (t databasesTab) NoKey() bool { return t.Way.NeedsKey && t.Way.Unknown == nil }
+
+// WayTrouble reports whether the tab SSH shows a problem, or a key that the server does not have.
+func (t databasesTab) WayTrouble() bool { return t.Way.Problem != "" || t.Way.Missing }
+
+// Usable returns the databases whose user can sign in, as far as MariaDB has answered. A deletion takes the user first, so one that has
+// not succeeded can have left the database without him, until he gets a new password.
+func (t databasesTab) Usable() (rows []databaseRow) {
+	for _, row := range t.Rows {
+		if !row.Unfinished && !row.Missing && row.Deletion == 0 && row.NotFinished == 0 {
+			rows = append(rows, row)
+		}
+	}
+	return rows
 }
 
 // Full reports whether the agent would refuse another database.
@@ -182,7 +199,8 @@ func (s *server) renderDatabases(w http.ResponseWriter, r *http.Request, status 
 	if err != nil {
 		return err
 	}
-	tab.SSH, tab.NoKey = s.sshTargetOf(r, site), len(keys.Keys) == 0
+	tab.Target = s.sshTargetOf(r, site)
+	tab.Way.fill(site, keys, s.askSSH(r.Context(), site, keys))
 	return s.renderSite(w, r, status, "sites_databases", site, notice, tab)
 }
 

@@ -39,7 +39,7 @@ W programie z oknami, takim jak FileZilla albo WinSCP, wybierz protokół SFTP, 
 - Sesja widzi pliki swojej witryny i żadnej innej, a procesów spoza sesji nie widzi wcale.
 - Programy, które uruchomisz, kończą się razem z połączeniem, także te w tle. To, co ma uruchamiać się samo, dodaj na zakładce **Cron**, a to, co ma działać cały czas, na zakładce **Programy**.
 - Sesja ma dostęp do tego samego co witryna, zobacz [Z czym łączy się witryna](sites.md#what-a-site-reaches). `git`, `curl` i `ssh` łączą się z internetem. W nowej witrynie dostają „Connection refused” albo „Could not connect to server”, gdy łączą się z samym tym serwerem albo z siecią prywatną, na przykład z tamtejszym serwerem git, dopóki nie zezwolisz na to na zakładce **Sieć**.
-- Sesja nie może wybrać portu, na którym chce nasłuchiwać. Jedyny tunel to ten do MariaDB, zobacz [Program do baz danych na Twoim komputerze](databases.md#using-a-database-program-on-your-computer).
+- Sesja nie może wybrać portu, na którym chce nasłuchiwać. Jedyny tunel to ten do MariaDB pod `127.0.0.1`, na porcie 3306, zobacz [Program do baz danych na Twoim komputerze](databases.md#using-a-database-program-on-your-computer).
 
 ## Odbieranie dostępu
 

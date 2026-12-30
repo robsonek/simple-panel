@@ -61,6 +61,9 @@ func (s *server) sshTargetOf(r *http.Request, site store.Site) sshTarget {
 	return target
 }
 
+// OtherPort reports whether SSH may be at another port than the one that programs take by themselves.
+func (t sshTarget) OtherPort() bool { return t.Port != 22 || t.PortUnknown }
+
 func (t sshTarget) command(program, portFlag, options, host string) string {
 	if t.Port != 22 {
 		program += " " + portFlag + " " + strconv.Itoa(t.Port)

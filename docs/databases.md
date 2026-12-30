@@ -46,8 +46,11 @@ Both ask for the password of the database. Copy the file over SFTP, and delete i
 MariaDB accepts connections only from the server itself. A program on your computer reaches it through SSH:
 
 1. Add your key on the tab **SSH** of the site, if it is not there yet.
-2. On the tab **Databases**, unfold **A database program** under **From your computer**, and copy the command. Run it on your computer, and leave it running.
-3. Connect the program to `127.0.0.1`, port `3307`, with the user and the password of the database.
+2. On the tab **Databases**, unfold **A database program** under **Through SSH**. It has the values that programs such as TablePlus, DBeaver, HeidiSQL and MySQL Workbench ask for, each with a button that copies it.
+3. Enter the values below "SSH" where the program asks for an SSH connection, and choose your private key there, the file without `.pub`. In TablePlus, choose "Over SSH" and tick "Use SSH key". In DBeaver, choose the plus sign and then "SSH". In HeidiSQL, open the tab "SSH tunnel" and tick "Use SSH tunnel". In MySQL Workbench, choose the connection method "Standard TCP/IP over SSH". It has no field for the port of SSH: if that is not 22, write it after the server, for example `panel.example.com:2222`.
+4. Enter the values below "Database" in the usual fields of the connection, with the password of the database user. The server is `127.0.0.1` there: `localhost` is refused.
+
+If your program has no fields for SSH, unfold **Another program**, copy the command, run it on your computer, and leave it running. Then connect the program to `127.0.0.1`, port `3307`, with the user and the password of the database.
 
 ## Other databases
 

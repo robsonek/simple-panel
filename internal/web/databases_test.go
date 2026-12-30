@@ -1045,8 +1045,9 @@ func TestWhatTheDatabasesTabLeadsTo(t *testing.T) {
 	p := newDBPanel(t)
 	site, path, page := p.open("a.example", "kind", "static")
 	login := site.Spec.User.String() + "@example.com"
+	ssh := []string{"example.com", "22", site.Spec.User.String(), "127.0.0.1", "3306"}
 	tunnel := "ssh -N -L 3307:127.0.0.1:3306 " + login
-	if got := copied(t, page); !slices.Equal(got, []string{tunnel}) {
+	if got := copied(t, page); !slices.Equal(got, append(slices.Clone(ssh), tunnel)) {
 		t.Errorf("copied: %q", got)
 	}
 	wantText(t, "a dump", page, "Log in with ssh "+login+" and run one of these there.", "-u USER -p DATABASE > dump.sql mariadb -u USER -p DATABASE < dump.sql")
@@ -1054,7 +1055,7 @@ func TestWhatTheDatabasesTabLeadsTo(t *testing.T) {
 		t.Error("no way to the tab SSH")
 	}
 	made := p.submit(path, page.form(path))
-	if got := copied(t, made); !slices.Equal(got, []string{dbPassword, tunnel}) {
+	if got := copied(t, made); !slices.Equal(got, slices.Concat([]string{dbPassword}, ssh, []string{tunnel})) {
 		t.Errorf("after a creation: %q", got)
 	}
 	p.has("a.example", "shop")
@@ -1080,6 +1081,82 @@ func TestWhatTheDatabasesTabLeadsTo(t *testing.T) {
 		if fields := page.form(action); len(fields) != 0 {
 			t.Errorf("%s can be used: %v", action, fields)
 		}
+	}
+}
+
+// A program gets what it asks for of each database whose user can sign in, and of no other one.
+func TestTheValuesForADatabaseProgram(t *testing.T) {
+	p := newDBPanel(t)
+	site, path, page := p.open("a.example", "kind", "static")
+	of := func(page response) []string {
+		values := copied(t, page)
+		return values[5 : len(values)-1] // without those of the server, and the command
+	}
+	const none = "3306 Copy This site has no database. Where to enter the values for SSH"
+	wantText(t, "none", page, "Through SSH", none)
+	if got := of(page); len(got) != 0 {
+		t.Errorf("without a database: %q", got)
+	}
+	p.has("a.example", "shop", "blog")
+	page = p.get(path)
+	if got := of(page); !slices.Equal(got, []string{"shop", "shop_u", "blog", "blog_u"}) {
+		t.Errorf("two databases: %q", got)
+	}
+	if strings.Count(page.body, `id="name-shop"`) != 1 || strings.Count(page.body, `data-copy="user-blog"`) != 1 {
+		t.Error("the buttons do not tell the databases apart")
+	}
+	wantText(t, "rows", page, "A database program TablePlus, DBeaver, HeidiSQL, MySQL Workbench Show", "Key Your private key: the file without .pub",
+		"Another program Through a command that keeps running Show", "Export or import As a file, on the server Show")
+
+	for name, change := range map[string]func(*api.Database){
+		"missing":      func(db *api.Database) { db.Missing = true },
+		"not complete": func(db *api.Database) { db.Unfinished = true },
+	} {
+		p.change(func(db *api.Database) { db.Missing, db.Unfinished = false, false })
+		p.change(change) // of shop
+		if got := of(p.get(path)); !slices.Equal(got, []string{"blog", "blog_u"}) {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	p.change(func(db *api.Database) { db.Missing, db.Unfinished = false, false })
+	const noneUsable = "No database of this site can be used right now. The list above says why."
+	if text := p.get(path).text(); strings.Contains(text, noneUsable) {
+		t.Error("no database can be used, although two can")
+	}
+	p.confirm(p.post(path+"/delete", "version", p.version(), "database", "shop id-shop", "confirm_name", "shop"))
+	page = p.get(path)
+	if got := of(page); !slices.Equal(got, []string{"blog", "blog_u"}) {
+		t.Errorf("being deleted: %q", got)
+	}
+	p.finish(store.JobFailed, "")
+	page = p.get(path)
+	if got := of(page); !slices.Equal(got, []string{"blog", "blog_u"}) {
+		t.Errorf("not deleted, perhaps without its user: %q", got)
+	}
+	p.confirm(p.post(path+"/delete", "version", p.version(), "database", "blog id-blog", "confirm_name", "blog"))
+	page = p.get(path)
+	if got := of(page); len(got) != 0 || strings.Contains(page.text(), "This site has no database") {
+		t.Errorf("none can be used: %q", got)
+	}
+	wantText(t, "none can be used", page, noneUsable)
+
+	// Without JavaScript, a button would do nothing.
+	buttons := 0
+	for n := range page.nodes() {
+		if has(n, "data-copy") {
+			if buttons++; !has(n, "hidden") || !has(n, "data-js") {
+				t.Errorf("without JavaScript, a button is there that copies %s", attr(n, "data-copy"))
+			}
+		}
+	}
+	if buttons != 6 {
+		t.Errorf("%d buttons", buttons)
+	}
+
+	// Nobody says that there is no database if the server has not answered.
+	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, rpc.Failed("no", nil) })
+	if page = p.get(sitePath(site) + "/databases"); strings.Contains(page.text(), "This site has no database") || len(of(page)) != 0 {
+		t.Errorf("without an answer: %s", page.text())
 	}
 }
 

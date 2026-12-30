@@ -149,29 +149,65 @@ func TestSSHCommandsNameTheServer(t *testing.T) {
 				t.Errorf("%s: the name was not checked", host)
 			}
 			if page != path {
-				want = want[len(want)-1:]
-				if !strings.Contains(want[0], "-L") {
-					continue
+				_, name, _ := strings.Cut(want[0], "@")
+				values := "Server " + name + " Copy Port 2222 Copy User " + user + " Copy"
+				if want = want[len(want)-1:]; !strings.Contains(want[0], "-L") {
+					want = nil
 				}
+				want = append(slices.Clone(want), values)
 			}
 			wantText(t, host+" "+page, res, want...)
 		}
 	}
 }
 
+// The tab Databases says about SSH what the tab SSH says.
 func TestDatabasesTabTellsHowToGetIn(t *testing.T) {
 	p := newSSHPanel(t)
 	site, path := p.open("a.example")
-	databases := sitePath(site) + "/databases"
-	page := p.get(databases)
-	wantText(t, "without a key", page, "This site has no SSH key yet", "ssh -N -L 3307:127.0.0.1:3306 "+site.Spec.User.String()+"@example.com")
-	if !strings.Contains(page.body, `href="`+path+`"`) || strings.Contains(page.text(), "once SSH access") {
-		t.Errorf("the help does not lead to the keys: %s", page.text())
+	const (
+		noKey   = "This site has no SSH key yet."
+		withKey = "Sign in with one of the keys on the tab SSH ."
+		unknown = "It is not known right now whether anybody can log in to this site through SSH."
+		problem = "There is a problem with SSH for this site. The tab SSH says what it is."
+		bench   = "MySQL Workbench takes the port after the server: server:port ."
+		noPort  = "It is not known at which port SSH can be reached now. If that is not 22, enter the right one."
+	)
+	says := func(name string, want ...string) {
+		t.Helper()
+		page := p.get(sitePath(site) + "/databases")
+		for _, sentence := range []string{noKey, withKey, unknown, problem, noPort, bench} {
+			if got := strings.Contains(page.text(), sentence); got != slices.Contains(want, sentence) {
+				t.Errorf("%s: %q is there: %t", name, sentence, got)
+			}
+		}
+		if !slices.Contains(want, unknown) && !belowHeader(t, page).hasLink(path) {
+			t.Errorf("%s: no way to the tab SSH", name)
+		}
+		wantText(t, name, page, "-N -L 3307:127.0.0.1:3306 "+site.Spec.User.String()+"@example.com")
 	}
+	says("without a key", noKey)
+	p.onServer(func() { p.keysErr = rpc.Failed("no", nil) })
+	says("nobody knows", unknown)
+	p.onServer(func() {
+		p.keysErr = nil
+		p.keysState.Keys = []api.PresentKey{{ID: "SHA256:1", Name: "robot"}}
+	})
+	says("only the server has a key", withKey)
+	p.onServer(func() { p.keysState.Keys = nil })
 	p.add(path, "Ola", keyOfOla)
-	if page := p.get(databases); strings.Contains(page.text(), "no SSH key yet") {
-		t.Error("the help denies the key")
-	}
+	says("with a key", withKey)
+	p.onServer(func() { p.keysState.Problem = "sshd does not read the rules for sites" })
+	says("it is not ready", problem)
+	p.onServer(func() { p.keysState.Problem, p.keysState.Keys = "", nil })
+	says("the server lacks the key", problem)
+	p.onServer(func() {
+		p.keysState.Keys = []api.PresentKey{{ID: printOla, Name: "Ola"}}
+		p.ssh.OtherPort = true
+	})
+	says("it may be at another port", withKey, noPort, bench)
+	p.onServer(func() { p.ssh.OtherPort, p.port = false, 2222 })
+	says("at another port", withKey, bench)
 }
 
 func TestAddAnSSHKey(t *testing.T) {

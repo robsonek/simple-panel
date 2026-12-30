@@ -46,8 +46,11 @@ Oba polecenia pytają o hasło bazy danych. Plik skopiuj przez SFTP, a potem go 
 MariaDB przyjmuje połączenia tylko z samego serwera. Program na Twoim komputerze łączy się z nią przez SSH:
 
 1. Dodaj swój klucz na zakładce **SSH** tej witryny, jeśli jeszcze go tam nie ma.
-2. Na zakładce **Bazy danych** rozwiń **Program do baz danych** w części **Z Twojego komputera** i skopiuj polecenie. Wykonaj je na swoim komputerze i nie przerywaj go.
-3. Połącz program z `127.0.0.1`, port `3307`, używając użytkownika i hasła bazy danych.
+2. Na zakładce **Bazy danych** rozwiń **Program do baz danych** w części **Przez SSH**. Są tam wartości, o które pytają programy takie jak TablePlus, DBeaver, HeidiSQL i MySQL Workbench, a przy każdej przycisk, który ją kopiuje.
+3. Wartości pod „SSH” wpisz tam, gdzie program pyta o połączenie SSH, i wskaż tam swój klucz prywatny, czyli plik bez `.pub`. W TablePlus wybierz „Over SSH” i zaznacz „Use SSH key”. W DBeaver wybierz znak plusa, a potem „SSH”. W HeidiSQL otwórz zakładkę „SSH tunnel” i zaznacz „Use SSH tunnel”. W MySQL Workbench wybierz metodę połączenia „Standard TCP/IP over SSH”. Nie ma tam pola na port SSH: jeśli nie jest to 22, dopisz go po serwerze, na przykład `panel.example.com:2222`.
+4. Wartości pod „Baza danych” wpisz w zwykłych polach połączenia, razem z hasłem użytkownika bazy danych. Serwerem jest tam `127.0.0.1`: `localhost` zostanie odrzucony.
+
+Jeśli Twój program nie ma pól dla SSH, rozwiń **Inny program**, skopiuj polecenie, wykonaj je na swoim komputerze i nie przerywaj go. Potem połącz program z `127.0.0.1`, port `3307`, używając użytkownika i hasła bazy danych.
 
 ## Inne bazy danych
 
