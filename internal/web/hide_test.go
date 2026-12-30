@@ -253,6 +253,30 @@ func TestAHiddenSiteWithoutABackup(t *testing.T) {
 	wants("nothing can be saved there")
 }
 
+// Several sites with the same trouble are one row, and each of them is hidden by itself.
+func TestOneOfSeveralAlikeIsHidden(t *testing.T) {
+	for _, danger := range []bool{false, true} {
+		p := newServerPanel(t)
+		for _, name := range []string{"a.example", "b.example", "c.example"} {
+			site := p.activeSite(name)
+			ends := map[bool]time.Time{false: p.time.Add(day), true: p.time.Add(-day)}[danger]
+			p.certs.Certificates = append(p.certs.Certificates, api.UsedCertificate{Site: &site.Spec.Domain, NotAfter: ends})
+		}
+		forms := func() int { return strings.Count(p.get("/").body, `action="/warnings/hide"`) }
+		if forms() != 3 {
+			t.Errorf("danger %t: %d buttons, not one for each site", danger, forms())
+		}
+		question := p.hide("b.example")
+		if strings.Contains(question.text(), "a.example") {
+			t.Errorf("danger %t: %s", danger, question.text())
+		}
+		p.confirm(question)
+		if shown := strings.Join(shownOn(p.get("/")), " "); forms() != 2 || !strings.Contains(shown, "a.example") || strings.Contains(shown, "b.example") || !strings.Contains(shown, "c.example") {
+			t.Errorf("danger %t: shown %s", danger, shown)
+		}
+	}
+}
+
 // Root reads the same about a single site, and its user learns nothing of what somebody has hidden.
 func TestHiddenInTheReportOfASite(t *testing.T) {
 	p := newServerPanel(t)

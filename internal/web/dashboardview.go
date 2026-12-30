@@ -52,7 +52,7 @@ type waitingRow struct {
 	Path        string // where it is solved, or "". Then the row is unfolded, because the text is all there is
 	Link        texts.Text
 	Many        *sameTrouble // in place of Text, Command and Path
-	Hide        []string     // see hideable
+	Hide        string       // see warning.Hide
 }
 
 // sameTrouble is one kind of trouble of several sites, or of several sources of updates.
@@ -156,10 +156,10 @@ func (s *server) dashboardOf(ctx context.Context, h *health, rules store.Firewal
 		case w.Kind != "danger":
 			view.Waiting = append(view.Waiting, waitingRowOf(w, many))
 		case len(many) > 0:
-			view.Bars = append(view.Bars, bar{Title: titleOfMany(w.Key, many), Many: sameTroubleOf(many), Hide: hideable(many...)})
+			view.Bars = append(view.Bars, bar{Title: titleOfMany(w.Key, many), Many: sameTroubleOf(many)})
 		default:
 			if one, ok := h.barOf(w, rows, now); ok {
-				one.Hide = hideable(w)
+				one.Hide = w.Hide()
 				view.Bars = append(view.Bars, one.fromElsewhere())
 			}
 		}
@@ -236,9 +236,9 @@ func (h *health) leadsSomewhere(w *warning) {
 
 // waitingRowOf returns the row of a warning, or that of all that are alike.
 func waitingRowOf(w warning, many []warning) waitingRow {
-	row := waitingRow{Title: w.Title, Text: w.Text, Command: w.Command, Path: w.Path, Link: w.Link, Hide: hideable(w)}
+	row := waitingRow{Title: w.Title, Text: w.Text, Command: w.Command, Path: w.Path, Link: w.Link, Hide: w.Hide()}
 	if len(many) > 0 {
-		row = waitingRow{Title: titleOfMany(w.Key, many), Many: sameTroubleOf(many), Hide: hideable(many...)}
+		row = waitingRow{Title: titleOfMany(w.Key, many), Many: sameTroubleOf(many)}
 		if len(row.Many.Names) == 0 { // there is one place for all of them
 			row.Path, row.Link = w.Path, w.Link
 		}
