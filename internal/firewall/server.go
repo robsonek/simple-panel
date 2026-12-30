@@ -177,7 +177,8 @@ func (s Server) OpenDatabases(ctx context.Context, networks []netip.Prefix, ssh 
 var ErrNoIPv6 = errors.New("the firewall has no rules for IPv6")
 
 // LetsIntoDatabases reports whether the firewall is on and refuses whatever no rule lets in, and whether these get in at the port of MariaDB.
-// If a rule of somebody else could keep one of them out, that is not known. With ErrNoIPv6, those of IPv4 get in.
+// If a rule of somebody else could keep one of them out, or the kernel still has one about that port that is gone from the files, that is
+// not known. With ErrNoIPv6, those of IPv4 get in.
 func (s Server) LetsIntoDatabases(ctx context.Context, networks []netip.Prefix) (on, open bool, err error) {
 	if on, err = s.Closes(ctx); err != nil || !on {
 		return false, false, err
@@ -196,8 +197,12 @@ func (s Server) LetsIntoDatabases(ctx context.Context, networks []netip.Prefix) 
 			return on, false, fmt.Errorf("a rule can keep them out: %s", l)
 		}
 	}
+	lost, left := compare(f.lines, kernel)
+	if i := slices.IndexFunc(left, func(l line) bool { return l.mayBeAbout(api.MariaDBPort) }); i >= 0 {
+		return on, false, fmt.Errorf("the kernel still has a rule that is gone: %s", left[i])
+	}
 	for _, l := range (Wanted{Databases: networks}).lines(nil, f.ipv6) {
-		if l.comment == dbComment && (!slices.Contains(f.lines, l) || !slices.Contains(kernel, l.inKernel()[0])) {
+		if l.comment == dbComment && (!slices.Contains(f.lines, l) || slices.Contains(lost, l.inKernel()[0])) {
 			return on, false, nil
 		}
 	}

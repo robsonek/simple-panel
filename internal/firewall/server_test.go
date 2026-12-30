@@ -132,6 +132,9 @@ func TestWhetherTheFirewallLetsIntoDatabases(t *testing.T) {
 		"delete allow from 203.0.113.9 to any port 3306 proto tcp": {on: true},
 		"default allow incoming":                                   {},
 		"disable":                                                  {},
+		"lost":                                                     {on: true},
+		"left at 3306":                                             {on: true, unsure: true},
+		"left at 25":                                               {on: true, open: true},
 	} {
 		h, networks := newHost(t), []netip.Prefix{netip.MustParsePrefix("203.0.113.9/32")}
 		s := h.server()
@@ -144,6 +147,12 @@ func TestWhetherTheFirewallLetsIntoDatabases(t *testing.T) {
 		if by == "no IPv6" {
 			h.NoIPv6 = true
 			networks = append(networks, netip.MustParsePrefix("2001:db8::/64"))
+		} else if by == "lost" {
+			h.Forget("allow tcp 3306")
+		} else if port, is := strings.CutPrefix(by, "left at "); is { // the kernel does not give it back
+			h.Keeps = "allow tcp " + port
+			h.Do("allow from 198.51.100.7 to any port " + port + " proto tcp")
+			h.Do("delete allow from 198.51.100.7 to any port " + port + " proto tcp")
 		} else if by != "" {
 			h.Do(by)
 		}
