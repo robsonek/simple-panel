@@ -637,6 +637,7 @@ func TestSetupFromScratch(t *testing.T) {
 	checkRequests(t, b)
 	checkInstalledServices(t)
 	checkOwnedByPanel(t)
+	wantSetUpMachine(t, "after the setup")
 	checkGateSwitch(t, b)
 
 	before, active := etc(t), activations(t)
@@ -648,6 +649,7 @@ func TestSetupFromScratch(t *testing.T) {
 	if changed := different(active, activations(t)); len(changed) > 0 {
 		t.Errorf("the second setup restarted %v", changed)
 	}
+	wantSetUpMachine(t, "after the second one")
 	if strings.Contains(string(again), "/setup/") || strings.Contains(string(again), "Emergency") {
 		t.Errorf("the second setup shows secrets:\n%s", again)
 	}
@@ -690,6 +692,7 @@ func afterReboot(t *testing.T, state setupState) {
 	}
 	checkOpenPorts(t)
 	checkLoginOverSSH(t, state.Key)
+	wantSetUpMachine(t, "after the restart")
 	eventually(t, "fail2ban has all jails", func() bool {
 		out, _ := exec.Command("/usr/bin/fail2ban-client", "status").Output()
 		return strings.Contains(string(out), "Jail list:\tsshd\n")

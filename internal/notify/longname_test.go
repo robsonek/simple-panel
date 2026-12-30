@@ -93,7 +93,7 @@ func TestASiteWithTheLongestName(t *testing.T) {
 		case api.OpNginxCheck:
 			return api.NginxCheck{}, nil
 		case api.OpServerSettings:
-			return api.ServerSettings{MemoryMB: 8000, SwapMB: 2047, FreeMB: 20000, ClockSynced: true, ClockKnown: true, Database: &api.DatabaseMemory{PoolMB: 1024, DataMB: 700}}, nil
+			return api.ServerSettings{ClockSynced: true, ClockKnown: true}, nil
 		case api.OpNotifyStatus:
 			return api.NotifyStatus{On: true}, nil
 		case api.OpServerVersions:

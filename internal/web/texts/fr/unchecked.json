@@ -38,11 +38,6 @@
   "settings": "les paramètres du serveur",
   "clock": "si l’horloge est juste",
   "clock_soon": "Le serveur vient seulement de démarrer, et il faut quelques minutes pour que l’horloge soit réglée.",
-  "swap": "le swap",
-  "free": "la place libre sur le disque qui contient /",
-  "memory": "la quantité de mémoire du serveur",
-  "mariadb_memory": "la mémoire de MariaDB",
-  "redis_memory": "si Redis obtient la mémoire pour écrire ses données",
   "people": "si le compte d’une personne a un numéro réservé aux sites",
 
   "sites": "les sites",

@@ -262,7 +262,11 @@ func (a *Agent) mariadbFiles() ([]file, error) {
 			return nil, err
 		}
 	}
-	return []file{{path: MariaDBConf, data: []byte(MariaDBOptions), mode: 0o644}, {path: mariadbDropIn, data: MariaDBDropIn(), mode: 0o644}}, nil
+	options, err := MariaDBOptions(a.at("/proc/meminfo"))
+	if err != nil {
+		return nil, err
+	}
+	return []file{{path: MariaDBConf, data: options, mode: 0o644}, {path: mariadbDropIn, data: MariaDBDropIn(), mode: 0o644}}, nil
 }
 
 func (a *Agent) automaticFile() (file, error) {

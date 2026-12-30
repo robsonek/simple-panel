@@ -63,6 +63,7 @@
   "reboot": "The server has to be restarted",
   "reboot_text": "Updates that are installed only take effect after that.",
   "reboot_for": "These updates are installed, but only take effect after that: {names}.",
+  "clock": "The clock of this server is not synchronized",
   "clock_text": "Once it is wrong, nobody can sign in to this panel any more. To have a program set it, run on the server:",
 
   "network_missing": "The rules for what sites reach in the network are missing or out of date",

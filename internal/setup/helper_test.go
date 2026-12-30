@@ -119,6 +119,8 @@ type host struct {
 	noNetwork string          // what agent.EnsureNetwork says about a kernel that does not take its rules
 	sshRead   time.Time       // when sshd has read its files, if not just now
 
+	ntp       string   // "yes" once something sets the clock
+	free      uint64   // on the disk, if not enough for swap
 	inodes    int      // of sockets so far
 	jails     []string // of fail2ban that are missing until it starts again
 	lostRepos []string // that apt does not use
@@ -155,6 +157,8 @@ func newHost(t *testing.T) *host {
 	for path, content := range map[string]string{
 		"/etc/os-release":    "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"13\"\nID=debian\n",
 		"/proc/meminfo":      "MemTotal:        2024380 kB\nMemFree:          100000 kB\n",
+		"/proc/swaps":        "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n",
+		"/etc/fstab":         "UUID=1 / ext4 rw 0 1", // without an end of the line
 		"/proc/net/tcp":      procHeader,
 		"/proc/net/tcp6":     procHeader,
 		"/proc/net/if_inet6": "",
@@ -221,6 +225,7 @@ func (h *host) start(root string) {
 		return withStderr(err)
 	}
 	h.minimal = h.install
+	h.room = func(string) (uint64, error) { return cmp.Or(h.free, swapRoom), nil }
 	h.addresses = func(_ context.Context, name string) ([]netip.Addr, error) { return h.dns[name], nil }
 	h.self, h.getenv = 700, func(string) string { return "" }
 	h.network = func(ctx context.Context, r sysrun.Runner) (string, error) {
@@ -501,6 +506,15 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 			fmt.Fprintf(&b, "%s %s\n", name, h.packages[name])
 		}
 		return ok(b.String())
+	case timedatectl:
+		if c.Args[0] == "show" {
+			return ok(h.ntp + "\n")
+		}
+		h.ntp = "yes"
+	case mkswap:
+		h.write(swapFile, "swap")
+	case swapon:
+		h.write("/proc/swaps", h.read("/proc/swaps")+swapFile+" file 2097148 0 -2\n")
 	case "/test/install":
 		for _, name := range c.Args {
 			h.packages[name] = "installed"

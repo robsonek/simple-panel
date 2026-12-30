@@ -63,6 +63,7 @@
   "reboot": "Le serveur doit être redémarré",
   "reboot_text": "Les mises à jour installées ne prennent effet qu’ensuite.",
   "reboot_for": "Ces mises à jour sont installées, mais ne prennent effet qu’ensuite : {names}.",
+  "clock": "L’horloge de ce serveur n’est pas synchronisée",
   "clock_text": "Dès qu’elle est fausse, plus personne ne peut se connecter à ce panneau. Pour confier son réglage à un programme, lancez sur le serveur :",
 
   "network_missing": "Les règles sur ce que les sites peuvent joindre sur le réseau manquent ou sont périmées",

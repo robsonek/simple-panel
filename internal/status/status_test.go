@@ -20,7 +20,7 @@ func full() Report {
 		About: AboutServer, Time: at,
 		Problems: []Problem{
 			{Key: "certificate-expired", Level: Danger, Site: "shop.test", Title: "The certificate of shop.test has expired", Text: "Browsers warn everybody who opens it."},
-			{Key: "clock", Level: Warning, Title: "The clock of this server is not synchronized", Text: "Once it is wrong, nobody can sign in.\nRun on the server:", Command: "sudo simple-panel server clock"},
+			{Key: "clock", Level: Warning, Title: "The clock of this server is not synchronized", Text: "Once it is wrong, nobody can sign in.\nRun on the server:", Command: "sudo simple-panel setup"},
 		},
 		Unknown: []Missing{{Site: "blog.test", What: "the programs of blog.test", Reason: "The server did not answer in time.", Keys: []string{"program-broken", "program-stopped"}}},
 		Server: &Server{
@@ -28,7 +28,7 @@ func full() Report {
 			Disks: []Disk{{"/", 40 << 30, 100 << 30, 41, new(uint64(300_000)), new(uint64(6_500_000))}}, Services: []Service{{"nginx", "running"}, {"mariadb", "running"}}, Updates: &Updates{Pending: new(3), Security: new(1), Looked: before(2)}, RebootNeeded: new(true),
 			Backups:         &Backups{Next: new(at.Add(4 * time.Hour)), Places: []Place{{"local", before(20), false}, {"remote", nil, true}}},
 			Versions:        map[string]string{"nginx": "1.28.0", "debian": "13.2", "php8.4": "8.4.15"},
-			Recommendations: []Problem{{Key: "swap", Title: "This server has no swap", Command: "sudo simple-panel server swap"}, {Key: "open-sites", Names: []string{"blog.test"}, Title: "1 site reaches everything", Text: "Close it on its tab Network."}},
+			Recommendations: []Problem{{Key: "ssh-passwords", Title: "SSH accepts passwords", Command: "sudo simple-panel ssh confirm"}, {Key: "open-sites", Names: []string{"blog.test"}, Title: "1 site reaches everything", Text: "Close it on its tab Network."}},
 		},
 		Sites: []Site{
 			{Domain: "blog.test", Kind: "static", State: "disabled", MemoryBytes: new(int64(0)), Redis: []Redis{}, CronJobs: []CronJob{}, Network: &Network{Certain: true}, Backups: []Place{{Name: "local"}}},

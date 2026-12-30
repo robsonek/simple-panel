@@ -58,6 +58,7 @@
   "reboot": "Server je potřeba restartovat",
   "reboot_text": "Nainstalované aktualizace se projeví až potom.",
   "reboot_for": "Tyto aktualizace jsou nainstalované, ale projeví se až potom: {names}.",
+  "clock": "Hodiny tohoto serveru se nesynchronizují",
   "clock_text": "Jakmile půjdou špatně, nikdo se už do tohoto panelu nepřihlásí. Chcete-li jejich seřizování svěřit programu, spusťte na serveru:",
   "network_missing": "Pravidla pro to, kam se weby v síti dostanou, chybí nebo jsou zastaralá",
   "network_missing_text": "Weby s otevřenou sítí běží jako obvykle. Panel to zkouší znovu každých několik minut. Více zjistíte, když na serveru spustíte:",

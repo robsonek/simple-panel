@@ -63,6 +63,7 @@
   "reboot": "Sunucunun yeniden başlatılması gerekiyor",
   "reboot_text": "Kurulmuş olan güncellemeler yalnızca sunucu yeniden başlatıldıktan sonra etkili olur.",
   "reboot_for": "Şu güncellemeler kuruldu, ama yalnızca sunucu yeniden başlatıldıktan sonra etkili olacak: {names}.",
+  "clock": "Bu sunucunun saati eşitlenmiyor",
   "clock_text": "Saat yanlış gittiğinde artık kimse bu panelde oturum açamaz. Saati bir programın ayarlaması için sunucuda şunu çalıştırın:",
 
   "network_missing": "Sitelerin ağda nerelere erişeceğini belirleyen kurallar yok ya da güncel değil",

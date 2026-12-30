@@ -63,6 +63,7 @@
   "reboot": "Serwer wymaga ponownego uruchomienia",
   "reboot_text": "Zainstalowane aktualizacje zaczną działać dopiero potem.",
   "reboot_for": "Te aktualizacje są zainstalowane, ale zaczną działać dopiero potem: {names}.",
+  "clock": "Zegar tego serwera nie jest synchronizowany",
   "clock_text": "Gdy zacznie źle wskazywać czas, nikt nie zaloguje się już do tego panelu. Aby włączyć program, który ustawia zegar, wykonaj na serwerze:",
 
   "network_missing": "Brakuje reguł sieciowych witryn lub są nieaktualne",

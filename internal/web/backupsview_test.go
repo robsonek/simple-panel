@@ -629,7 +629,7 @@ func TestTheCommandsAndFormsOfTheBackupsPage(t *testing.T) {
 		t.Errorf("without a timer and a remote place: %q", got)
 	}
 	p.backups.Places[0].Checked = p.time.Add(time.Hour)
-	wantText(t, "the clock", p.get("/backups"), "This sets the clock: sudo simple-panel server clock")
+	wantText(t, "the clock", p.get("/backups"), "This sets the clock: sudo simple-panel setup")
 }
 
 // A run in which one site has failed was not complete, also once somebody has saved that site by itself.

@@ -88,4 +88,4 @@ The package of Redis comes with a service of its own, `redis-server`, which list
 - **"OOM command not allowed when used memory > 'maxmemory'":** a Redis that refuses new data is full. Give it more memory.
 - **"called without any password configured":** the settings of the site have a password for Redis from before. Take it out: this one has none.
 - **The tab says that the Redis on the server is not as it is listed:** a change has failed, or somebody has restored an older backup on the server. Nothing changes by itself. **Apply it again** gives it the settings of the panel, and the question before that says what it changes. Or save others.
-- **The tab says that the last copy to the disk has failed:** make room if the disk is full. Otherwise look whether the page **Server** recommends something under "Redis may be unable to write its data to the disk", and [follow it](server.md#memory-for-redis).
+- **The tab says that the last copy to the disk has failed:** make room if the disk is full. Otherwise run `sudo simple-panel setup`, which also [sets what Redis needs for that](server.md#what-the-setup-sets).
