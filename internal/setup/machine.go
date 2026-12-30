@@ -63,6 +63,13 @@ func (s *Setup) swap(ctx context.Context) error {
 		return err
 	}
 	on := state.active == "active"
+	if enabled := state.file == "enabled"; enabled && !on { // somebody has turned it off until the next start of the server
+		if _, err := s.command(ctx, systemctl, "start", swapUnit); err == nil {
+			on = true
+		} else if _, err := s.command(ctx, systemctl, "disable", swapUnit); err != nil { // or it would look for a file that is gone below
+			return err
+		}
+	}
 	if !on {
 		present, err := os.ReadFile(s.at("/proc/swaps"))
 		if err != nil || strings.Count(strings.TrimSpace(string(present)), "\n") > 0 { // the first line is a title

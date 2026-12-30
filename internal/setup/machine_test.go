@@ -52,6 +52,24 @@ func TestSetupGoesOnWithSwap(t *testing.T) {
 	}
 }
 
+// Somebody has turned the swap off until the next start of the server, and the disk has filled up since. The file stays, and if it cannot be
+// used, no unit is left that looks for it.
+func TestSetupKeepsTheFileOfTheSwap(t *testing.T) {
+	for _, usable := range []bool{true, false} {
+		h := newHost(t)
+		h.mustSetup(answers())
+		h.write("/proc/swaps", "Filename\n")
+		h.free = 1 << 30
+		if !usable {
+			h.write(swapFile, "half")
+		}
+		h.mustSetup(answers())
+		if usable != h.hasSwap() || usable != (h.optional(swapFile) == "swap") || usable == (h.enabled[swapUnit] == "disabled") {
+			t.Errorf("usable %v: %q, %q, the unit is %q", usable, h.read("/proc/swaps"), h.optional(swapFile), h.enabled[swapUnit])
+		}
+	}
+}
+
 func TestSetupWithoutSwap(t *testing.T) {
 	for name, tt := range map[string]struct {
 		change func(h *host)

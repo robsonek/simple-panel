@@ -759,6 +759,11 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 		}
 		h.serve(unit)
 		switch unit {
+		case swapUnit:
+			if h.optional(swapFile) != "swap" {
+				return sysrun.Result{}, &sysrun.ExitError{Cmd: systemctl, Code: 1, Stderr: "swapon failed: Invalid argument"}
+			}
+			h.write("/proc/swaps", "Filename\n"+swapFile+" file 2097148 0 -2\n")
 		case sshService:
 			if h.deaf {
 				break
