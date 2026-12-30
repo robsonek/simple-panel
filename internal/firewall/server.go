@@ -272,14 +272,13 @@ func (s Server) bring(ctx context.Context, want Wanted, ssh []int, may run) erro
 		may = run{part: may.part}
 	}
 	adopted := adopt(f.lines, lines)
-	// ufw changes the halves of a rule for IPv4 and IPv6 together, so both are left to somebody else if he has a rule about one of them.
+	byHand := func(is func(there line) bool) bool {
+		return !may.asked && slices.ContainsFunc(adopted, func(there line) bool { return !there.isOurs() && is(there) })
+	}
 	var needed []line // which the firewall must have before anything goes
-	refuse := true    // whatever no rule is about
 	for _, l := range lines {
-		if may.asked || !slices.ContainsFunc(adopted, func(there line) bool { return !there.isOurs() && there.aboutBoth() == l.aboutBoth() }) || slices.Contains(f.lines, l) {
+		if !byHand(func(there line) bool { return there.about() == l.about() }) { // see Keep
 			needed = append(needed, l)
-		} else if !slices.ContainsFunc(adopted, func(there line) bool { return there.about() == l.about() }) {
-			refuse = f.refuses // or somebody who is wanted would be out who gets in now
 		}
 	}
 	if on, err := s.On(ctx); err != nil {
@@ -289,7 +288,7 @@ func (s Server) bring(ctx context.Context, want Wanted, ssh []int, may run) erro
 			return nil
 		}
 		// If one is missing, the kernel lets in everybody until it is there.
-		if err := s.load(ctx, refuse && !slices.ContainsFunc(needed, func(l line) bool { return !slices.Contains(adopted, l) })); err != nil {
+		if err := s.load(ctx, !slices.ContainsFunc(needed, func(l line) bool { return !slices.Contains(adopted, l) })); err != nil {
 			return err
 		}
 	}
@@ -301,7 +300,9 @@ func (s Server) bring(ctx context.Context, want Wanted, ssh []int, may run) erro
 		}
 	}
 	for _, l := range needed {
-		args := append(l.words(false), "comment", l.comment)
+		// ufw makes the rules for IPv4 and IPv6 together, unless it is told one of them.
+		half := byHand(func(there line) bool { return there.aboutBoth() == l.aboutBoth() })
+		args := append(l.words(half), "comment", l.comment)
 		if call := strings.Join(args, " "); slices.Contains(f.lines, l) || slices.Contains(made, call) { // one is for both kinds of addresses
 			continue
 		} else {
@@ -322,10 +323,10 @@ func (s Server) bring(ctx context.Context, want Wanted, ssh []int, may run) erro
 	if !known {
 		return nil
 	}
-	if f, err = s.loaded(ctx, needed, refuse); err != nil {
+	if f, err = s.loaded(ctx, needed); err != nil {
 		return err
 	}
-	if refuse && !f.refuses {
+	if !f.refuses {
 		s.Say("The firewall let in whatever no rule was about. Closing that")
 		if err := s.load(ctx, true); err != nil {
 			return err
@@ -347,7 +348,7 @@ func (s Server) bring(ctx context.Context, want Wanted, ssh []int, may run) erro
 				continue
 			}
 			made = append(made, call)
-			if _, err := s.loaded(ctx, needed, refuse); err != nil {
+			if _, err := s.loaded(ctx, needed); err != nil {
 				return err
 			}
 			goingAway(l)
@@ -356,7 +357,7 @@ func (s Server) bring(ctx context.Context, want Wanted, ssh []int, may run) erro
 			}
 		}
 	}
-	if f, err = s.loaded(ctx, needed, refuse); err != nil {
+	if f, err = s.loaded(ctx, needed); err != nil {
 		return err
 	}
 	if i := slices.IndexFunc(f.lines, goes); i >= 0 {
@@ -367,13 +368,13 @@ func (s Server) bring(ctx context.Context, want Wanted, ssh []int, may run) erro
 
 // loaded makes sure that the files and the kernel have some rules, and that the kernel has none that is not in the files, and the same
 // policy. ufw writes its files first, and ends without an error although the kernel has refused a rule.
-func (s Server) loaded(ctx context.Context, needed []line, refuse bool) (files, error) {
+func (s Server) loaded(ctx context.Context, needed []line) (files, error) {
 	f, differ, err := s.differ(ctx, needed)
 	if err != nil || len(differ) == 0 {
 		return f, err
 	}
 	s.Say("Loading all rules of the firewall again, because the kernel does not have what the files say")
-	if err := s.load(ctx, refuse); err != nil {
+	if err := s.load(ctx, true); err != nil {
 		return f, err
 	}
 	if f, differ, err = s.differ(ctx, needed); err != nil || len(differ) == 0 {

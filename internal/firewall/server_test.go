@@ -204,33 +204,38 @@ func TestARuleByHandInPlaceOfOneOfThePanel(t *testing.T) {
 	}
 }
 
-// Somebody has taken away the half of a rule for one kind of address, and closed or limited the other one. ufw would open both again.
-func TestTheLookLeavesHalvesOfRulesAlone(t *testing.T) {
+// Somebody has closed or limited a port for one kind of address by hand, and the half of the panel for the other one is missing. The look
+// brings that one alone, and closes the policy, because nobody needs it to get in.
+func TestTheLookBringsHalfARuleBesideOneByHand(t *testing.T) {
+	client := map[string]string{"::/0": "2001:db8::1", "0.0.0.0/0": "192.0.2.7"}
 	for _, action := range []string{"deny", "limit"} {
 		for _, halves := range [][]string{{"0.0.0.0/0", "::/0"}, {"::/0", "0.0.0.0/0"}} {
-			h := newHost(t)
-			s, ssh := h.server(), []int{22}
-			if err := s.Change(t.Context(), Wanted{Rules: []api.FirewallRule{rule(t, "3000/tcp", "")}}, nil, ssh); err != nil {
-				t.Fatal(err)
-			}
-			h.Do("delete allow proto tcp from " + halves[0] + " to any port 3000")
-			h.Do(action + " proto tcp from " + halves[1] + " to any port 3000")
-			h.Do("delete allow 443/udp")
-			h.Write(t, h.root)
-			was := h.closing()
-			if err := s.Keep(t.Context(), ssh); err != nil || len(was) != 1 || !slices.Equal(h.closing(), was) || h.LetsIn("192.0.2.7", 3000, "tcp") && halves[0] == "0.0.0.0/0" || !h.LetsIn("192.0.2.7", 443, "udp") {
-				t.Errorf("%s %q: %v, %q", action, halves, err, h.Has())
-			}
-			// The half that is left of the panel is looked at in the kernel all the same.
-			h.Do("allow proto tcp from " + halves[0] + " to any port 3000 comment 'simple-panel rule'")
-			h.Write(t, h.root)
-			h.Forget("allow tcp 3000")
-			client := map[string]string{"::/0": "2001:db8::1", "0.0.0.0/0": "192.0.2.7"}[halves[0]]
-			if err := s.Keep(t.Context(), ssh); err != nil || !h.LetsIn(client, 3000, "tcp") || !slices.Equal(h.closing(), was) {
-				t.Errorf("%s %q: %v, %q", action, halves, err, h.Has())
-			}
-			if others := h.others(h.file(), ssh); len(others) != 1 || others[0] != "ufw "+action+" 3000/tcp" {
-				t.Errorf("%s %q: the page names %q", action, halves, others)
+			for _, port := range []string{"22", "3000"} {
+				h := newHost(t)
+				s, ssh := h.server(), []int{22}
+				if err := s.Change(t.Context(), Wanted{Rules: []api.FirewallRule{rule(t, "3000/tcp", "")}}, nil, ssh); err != nil {
+					t.Fatal(err)
+				}
+				h.Do("default allow incoming")
+				h.Do("delete allow proto tcp from " + halves[0] + " to any port " + port)
+				h.Do(action + " proto tcp from " + halves[1] + " to any port " + port)
+				h.Write(t, h.root)
+				number, was := map[string]int{"22": 22, "3000": 3000}[port], h.closing()
+				h.look = func() {
+					if !h.LetsIn(client[halves[0]], number, "tcp") || h.LetsIn(client[halves[1]], number, "tcp") != (action == "limit") {
+						t.Errorf("%s %s %q: for a moment %q", action, port, halves, h.Has())
+					}
+				}
+				for _, when := range []string{"the half is missing", "the kernel lacks it"} {
+					if err := s.Keep(t.Context(), ssh); err != nil || len(was) != 1 || !slices.Equal(h.closing(), was) || !h.LetsIn(client[halves[0]], number, "tcp") || h.LetsIn("192.0.2.7", 5432, "tcp") {
+						t.Errorf("%s %s %q, %s: %v, %q", action, port, halves, when, err, h.Has())
+					}
+					h.look = func() {}
+					h.Forget("allow tcp " + port)
+				}
+				if others := h.others(h.file(), ssh); len(others) != 1 || others[0] != "ufw "+action+" "+port+"/tcp" {
+					t.Errorf("%s %s %q: the page names %q", action, port, halves, others)
+				}
 			}
 		}
 	}
@@ -331,25 +336,6 @@ func TestARunForAPart(t *testing.T) {
 		if err := s.Part(t.Context(), ownComment, ssh); err == nil || !slices.Equal(h.Has(), was) || h.On != on {
 			t.Errorf("%s: %v, %q", name, err, h.Has())
 		}
-	}
-}
-
-// Everybody gets in by the policy, and the rule for SSH is only there for one kind of address, because somebody has limited it by hand.
-func TestThePolicyStaysIfItIsTheOnlyWayIn(t *testing.T) {
-	h := newHost(t)
-	s, ssh := h.server(), []int{22}
-	if err := s.Clean(t.Context(), Wanted{}, ssh); err != nil {
-		t.Fatal(err)
-	}
-	h.Do("delete allow proto tcp from 0.0.0.0/0 to any port 22")
-	h.Do("limit proto tcp from ::/0 to any port 22")
-	h.Do("default allow incoming")
-	h.Write(t, h.root)
-	if err := s.Keep(t.Context(), ssh); err != nil || !h.LetsIn("192.0.2.7", 22, "tcp") {
-		t.Errorf("%v, somebody is out: %q", err, h.Has())
-	}
-	if err := s.Change(t.Context(), Wanted{}, []string{"ufw limit 22/tcp"}, ssh); err != nil || !h.LetsIn("192.0.2.7", 22, "tcp") || h.LetsIn("192.0.2.7", 5432, "tcp") {
-		t.Errorf("%v, %q", err, h.Has())
 	}
 }
 
@@ -830,6 +816,9 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 				if err != nil {
 					say("once more: "+err.Error(), next)
 				}
+			}
+			if h.On && h.Policy != "DROP" { // each of them has ended with a run that knows the list and the ports of SSH
+				say("the policy is open after the "+does, next)
 			}
 			if does == "look" { // it takes nothing away, and nobody gets in whom a rule by hand keeps out
 				// It does not ask whether the kernel has the rules of somebody else.
