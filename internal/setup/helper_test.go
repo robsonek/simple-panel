@@ -83,6 +83,7 @@ type host struct {
 	fw        *firewalltest.Ufw // see somebody
 	sessions  []string          // what logind knows, such as "admin 192.0.2.9", or only a user for the console. The first one is 3
 	noLogind  bool
+	asked     bool // about a session that has ended since
 	dns       map[string][]netip.Addr
 	passwords map[string]string // set with chpasswd
 	accounts  []string          // of the panel
@@ -588,16 +589,23 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		if c.Args[0] == "list-sessions" {
 			text := ""
 			for i, session := range h.sessions {
-				user, _, _ := strings.Cut(session, " ")
+				user, from, _ := strings.Cut(session, " ")
+				if from == "ended" && h.asked {
+					continue
+				}
 				text += fmt.Sprintf("%7d 1000 %s -     690  user  pts/%d no   -\n", i+3, user, i)
 			}
 			return ok(text)
 		}
-		user, from, _ := strings.Cut(h.sessions[must(strconv.Atoi(c.Args[1]))-3], " ")
-		if from == "" { // on the console
-			return ok("Name=" + user + "\nRemote=no\nRemoteHost=\n")
+		_, from, _ := strings.Cut(h.sessions[must(strconv.Atoi(c.Args[1]))-3], " ")
+		switch from {
+		case "": // on the console
+			return ok("Remote=no\nRemoteHost=\n")
+		case "ended", "broken":
+			h.asked = true
+			return exit(1, "", "Failed to get path for session: No session known\n")
 		}
-		return ok("Name=" + user + "\nRemote=yes\nRemoteHost=" + from + "\n")
+		return ok("Remote=yes\nRemoteHost=" + from + "\n")
 	case "/usr/bin/dpkg":
 		return ok(h.arch + "\n")
 	case "/usr/sbin/chpasswd":
