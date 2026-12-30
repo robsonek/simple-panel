@@ -5,6 +5,7 @@ package vm
 import (
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -157,6 +158,15 @@ func TestEverybodyElseGoesOnWithTheRules(t *testing.T) {
 	output(t, nft, "-f", "/root/mine.nft")
 	// A computer in the private network.
 	output(t, "/usr/bin/systemd-run", "--quiet", "--unit=sp-test-other", "/usr/sbin/ip", "netns", "exec", outside, "/usr/bin/python3", serverPath)
+	for _, address := range []string{clientIP(3), "fd00:5::2"} { // the first look below must not be faster
+		eventually(t, "the other computer answers at "+address, func() bool {
+			conn, err := net.DialTimeout("tcp", net.JoinHostPort(address, "3000"), time.Second)
+			if err != nil {
+				return false
+			}
+			return conn.Close() == nil
+		})
+	}
 
 	ways := "'tcp 127.0.0.1 3000' 'tcp ::1 3000' 'udp 127.0.0.1 3000' 'udp ::1 3000' 'tcp " + serverIP + " 3000' 'tcp " + serverIPv6 + " 3000' 'tcp " + clientIP(3) + " 3000' 'udp " + clientIP(3) + " 3000' 'tcp fd00:5::2 3000' " +
 		"'tcp 127.0.0.1 3306' 'open 127.0.0.1 80' 'open ::1 80' 'open 127.0.0.1 22' 'tcp 127.0.0.1 3999' 'tcp 127.0.0.1 3998'"
