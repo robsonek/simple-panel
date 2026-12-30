@@ -119,7 +119,6 @@ type Setup struct {
 	changedAt   func(path string) (time.Time, error) // sshd.Changed, whose time tests cannot set
 	room        func(path string) (free uint64, err error)
 	getenv      func(string) string
-	self        int // the PID of this process
 	backupsOn   func(context.Context, sysrun.Runner, rpc.Progress) (agent.LocalBackups, error)
 	backupsWork func(context.Context, sysrun.Runner) error
 
@@ -153,7 +152,6 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		changedAt: sshd.Changed,
 		room:      agent.SpaceLeft,
 		getenv:    os.Getenv,
-		self:      os.Getpid(),
 		backupsOn: func(ctx context.Context, r sysrun.Runner, p rpc.Progress) (agent.LocalBackups, error) {
 			return agent.New(r).SetUpBackups(ctx, p)
 		},

@@ -339,6 +339,30 @@ func TestARunForAPart(t *testing.T) {
 	}
 }
 
+// Nobody has looked yet whether whoever runs the command gets in without a rule by hand or an open policy.
+func TestOpenOnlyAdds(t *testing.T) {
+	h := newHost(t)
+	s := h.server()
+	if err := s.Clean(t.Context(), Wanted{}, []int{22}); err != nil {
+		t.Fatal(err)
+	}
+	h.Do("default allow incoming")
+	h.Do("deny 25/tcp")
+	h.Write(t, h.root)
+	h.Forget("allow tcp 80")
+	was := h.Has()
+	if err := s.Open(t.Context(), []int{2222}); err != nil || h.Policy != "ACCEPT" || !h.LetsIn("192.0.2.7", 5432, "tcp") {
+		t.Errorf("%v, policy %s", err, h.Policy)
+	}
+	if now := slices.DeleteFunc(h.Has(), func(r string) bool { return strings.HasPrefix(r, "allow tcp 2222 ") }); !slices.Equal(now, was) || len(h.Has()) != len(was)+2 {
+		t.Errorf("%q", h.Has())
+	}
+	h.On = false // cut off while ufw loaded the rules
+	if err := s.Open(t.Context(), []int{2223}); err != nil || h.On {
+		t.Errorf("%v, on: %v", err, h.On)
+	}
+}
+
 // Beside a rule by hand that keeps people out, an old rule of the panel can be all that lets them in.
 func TestALeftoverBesideARuleByHand(t *testing.T) {
 	h := newHost(t)

@@ -44,7 +44,7 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	}
 	if len(s.sshAlone) > 0 {
 		err = server.Open(ctx, nil)
-	} else if err = s.letsMeIn(server, want); err == nil {
+	} else if err = s.letsAllIn(ctx, server, want); err == nil {
 		err = server.Clean(ctx, want, ports)
 	}
 	if err != nil {
@@ -79,27 +79,28 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	return server.Enable(ctx, want, ports)
 }
 
-// letsMeIn returns an error if the firewall would not let in whoever runs this over SSH. He may have let himself in with a rule by hand, on
-// the console, or have turned the firewall off.
-func (s *Setup) letsMeIn(server firewall.Server, want firewall.Wanted) error {
-	clients, own, err := s.sshClients()
-	if err != nil {
-		return err
-	} else if !own {
-		if len(clients) > 0 && len(want.SSH) > 0 { // in tmux, for example
-			s.note(sshLimit(want) + ". It is not known from which address you come: make sure that it is one of them")
+// letsAllIn returns an error if the firewall would not let in somebody who is logged in over SSH: he may run this, also in tmux, and have let
+// himself in with a rule by hand on the console, or have turned the firewall off. Without such a session this runs on the console.
+func (s *Setup) letsAllIn(ctx context.Context, server firewall.Server, want firewall.Wanted) error {
+	sessions, err := s.loggedIn(ctx)
+	if err != nil && len(want.SSH) > 0 {
+		s.firewallLeftOff = true
+		return fmt.Errorf("the firewall stays as it is, because it is not known who is logged in over SSH, and only some addresses get in at the next login: %w. Look at \"systemctl status systemd-logind\", and then run this command again", err)
+	}
+	for _, session := range sessions {
+		if in, err := server.LetsIn(want, session.from); err != nil {
+			return err
+		} else if in {
+			continue
 		}
-		return nil
+		s.firewallLeftOff = true
+		way := "Put this address on the list for SSH first, on the page Firewall, or end that session"
+		if len(want.SSH) == 0 {
+			way = "The firewall has no rules for IPv6: set IPV6=yes in /etc/default/ufw"
+		}
+		return fmt.Errorf("the firewall stays as it is, because %s is logged in over SSH from %s, and it would not let that address in at the next login. %s", session.user, session.from, way)
 	}
-	if in, err := server.LetsIn(want, clients[0]); in || err != nil {
-		return err
-	}
-	s.firewallLeftOff = true
-	way := "Put this address on the list for SSH first, on the page Firewall"
-	if len(want.SSH) == 0 {
-		way = "The firewall has no rules for IPv6: set IPV6=yes in /etc/default/ufw"
-	}
-	return fmt.Errorf("the firewall stays as it is, because you come from %s, and it would not let you in at your next login. %s, or run this command on the console of the server", clients[0], way)
+	return nil
 }
 
 // firewallOn reports whether the firewall works and an earlier run may have

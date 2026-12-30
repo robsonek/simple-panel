@@ -81,6 +81,8 @@ type host struct {
 	units     map[string]string // ActiveState, if not that of a service that runs
 	enabled   map[string]string // UnitFileState, if not "enabled"
 	fw        *firewalltest.Ufw // see somebody
+	sessions  []string          // what logind knows, such as "admin 192.0.2.9", or only a user for the console. The first one is 3
+	noLogind  bool
 	dns       map[string][]netip.Addr
 	passwords map[string]string // set with chpasswd
 	accounts  []string          // of the panel
@@ -224,7 +226,7 @@ func (h *host) start(root string) {
 		return cmp.Or(h.free, swapRoom), nil
 	}
 	h.addresses = func(_ context.Context, name string) ([]netip.Addr, error) { return h.dns[name], nil }
-	h.self, h.getenv = 700, func(string) string { return "" }
+	h.getenv = func(string) string { return "" }
 	h.network = func(ctx context.Context, r sysrun.Runner) (string, error) {
 		if h.noNetwork != "" {
 			return h.noNetwork, nil
@@ -575,6 +577,23 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		return h.ufw(c.Args)
 	case "/usr/sbin/iptables", "/usr/sbin/ip6tables":
 		return ok(h.fw.Iptables(c.Path == "/usr/sbin/ip6tables", c.Args[1]))
+	case loginctl:
+		if h.noLogind {
+			return exit(1, "", "Failed to list sessions: Connection refused\n")
+		}
+		if c.Args[0] == "list-sessions" {
+			text := ""
+			for i, session := range h.sessions {
+				user, _, _ := strings.Cut(session, " ")
+				text += fmt.Sprintf("%7d 1000 %s -     690  user  pts/%d no   -\n", i+3, user, i)
+			}
+			return ok(text)
+		}
+		user, from, _ := strings.Cut(h.sessions[must(strconv.Atoi(c.Args[1]))-3], " ")
+		if from == "" { // on the console
+			return ok("Name=" + user + "\nRemote=no\nRemoteHost=\n")
+		}
+		return ok("Name=" + user + "\nRemote=yes\nRemoteHost=" + from + "\n")
 	case "/usr/bin/dpkg":
 		return ok(h.arch + "\n")
 	case "/usr/sbin/chpasswd":

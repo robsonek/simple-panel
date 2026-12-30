@@ -3,9 +3,7 @@ package setup
 import (
 	"context"
 	"fmt"
-	"net/netip"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +20,7 @@ const stranger, office, office6 = "203.0.113.9", "192.0.2.9", "2001:db8::9"
 func TestTheFirstSetupTurnsTheFirewallOn(t *testing.T) {
 	t.Parallel()
 	h := newHost(t)
-	h.inSession(stranger, 22)
+	h.inSession(stranger)
 	h.mustSetup(answers())
 	if !h.fw.On || !h.fw.Enabled || !h.fw.LetsIn(stranger, 22, "tcp") || !h.fw.LetsIn(stranger, 80, "tcp") || !h.fw.LetsIn(stranger, 443, "tcp") || !h.fw.LetsIn(stranger, 443, "udp") || h.fw.LetsIn(stranger, 25, "tcp") || len(h.fw.Has()) != 8 {
 		t.Errorf("%v, %q", h.fw.On, h.rules())
@@ -157,60 +155,55 @@ func TestALaterSetupTurnsTheFirewallOnWithoutRulesOfOthers(t *testing.T) {
 	}
 }
 
-// Whoever runs the setup over SSH must get in at his next login. He may have let himself in on the console.
-func TestTheSetupLetsInWhoeverRunsIt(t *testing.T) {
+// Whoever is logged in over SSH must get in at the next login: he may run the setup, also in tmux, and have let himself in on the console.
+func TestTheSetupLocksOutNobodyWhoIsLoggedIn(t *testing.T) {
 	t.Parallel()
+	const list, byHand = "192.0.2.0/24", "allow from " + stranger + " to any port 22"
+	office2 := "192.0.2.77"
 	for name, tt := range map[string]struct {
-		client string
-		list   string
-		change func(h *host)
-		says   string
+		sessions []string
+		list     string
+		change   func(h *host)
+		says     []string
 	}{
-		"a rule by hand":        {stranger, "192.0.2.0/24", func(h *host) { h.somebody("allow from " + stranger + " to any port 22") }, "Put this address on the list for SSH first"},
-		"the firewall is off":   {stranger, "192.0.2.0/24", func(h *host) { h.somebody("disable") }, "Put this address on the list for SSH first"},
-		"no rules for IPv6":     {office6, "", func(h *host) { h.somebody("disable"); h.fw.NoIPv6 = true; h.somebody() }, "set IPV6=yes"},
-		"somebody of the list":  {office, "192.0.2.0/24", func(h *host) { h.somebody("allow from " + stranger) }, ""},
-		"on the console":        {"", "192.0.2.0/24", func(h *host) { h.somebody("allow from " + stranger) }, ""},
-		"everybody reaches SSH": {stranger, "", func(h *host) { h.somebody("disable") }, ""},
+		"a rule by hand":            {[]string{"admin " + stranger}, list, func(h *host) { h.somebody(byHand) }, []string{"admin is logged in over SSH from " + stranger, "Put this address on the list for SSH first"}},
+		"an open policy":            {[]string{"admin " + stranger}, list, func(h *host) { h.somebody("default allow incoming") }, []string{stranger}},
+		"the firewall is off":       {[]string{"admin " + stranger}, list, func(h *host) { h.somebody("disable") }, []string{stranger}},
+		"one of several":            {[]string{"admin " + office, "", "eve " + stranger, "admin " + office2}, list, func(h *host) { h.somebody(byHand) }, []string{"eve is logged in over SSH from " + stranger}},
+		"no address":                {[]string{"admin office.example"}, list, func(h *host) { h.somebody(byHand) }, []string{"it is not known who is logged in", "office.example"}},
+		"logind does not answer":    {nil, list, func(h *host) { h.somebody(byHand); h.noLogind = true }, []string{"it is not known who is logged in", "systemd-logind"}},
+		"no rules for IPv6":         {[]string{"admin " + office6}, "", func(h *host) { h.somebody("disable"); h.fw.NoIPv6 = true; h.somebody() }, []string{office6, "set IPV6=yes"}},
+		"all of the list":           {[]string{"admin " + office, "admin ::ffff:" + office2}, list, func(h *host) { h.somebody(byHand) }, nil},
+		"a site":                    {[]string{"sp_shop_example_abcdef " + stranger}, list, func(h *host) { h.somebody(byHand) }, nil},
+		"on the console":            {[]string{"admin"}, list, func(h *host) { h.somebody(byHand) }, nil},
+		"nobody is logged in":       {nil, list, func(h *host) { h.somebody(byHand) }, nil},
+		"everybody reaches SSH":     {[]string{"admin " + stranger}, "", func(h *host) { h.somebody("disable") }, nil},
+		"everybody, without logind": {nil, "", func(h *host) { h.somebody("disable"); h.noLogind = true }, nil},
 	} {
 		h := ready(t)
-		h.accounts = []string{"admin"}
+		h.accounts, h.sessions = []string{"admin"}, tt.sessions
 		if tt.list != "" {
 			if err := h.firewallServer().Change(t.Context(), firewall.Wanted{SSH: must(ParseNetworks([]string{tt.list}))}, nil, []int{22}); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if tt.change(h); tt.client != "" {
-			h.inSession(tt.client, 22)
-		}
+		tt.change(h)
 		h.stop("simple-panel.service")
-		was, on := h.rules(), h.fw.On
+		was, on, policy := h.rules(), h.fw.On, h.fw.Policy
 		err := h.setup(answers())
-		if tt.says == "" {
-			if err != nil || !h.fw.On || strings.Contains(h.rules(), stranger) {
+		if tt.says == nil {
+			if err != nil || !h.fw.On || h.fw.Policy != "DROP" || strings.Contains(h.rules(), stranger) {
 				t.Errorf("%s: %v, on %v, %q", name, err, h.fw.On, h.rules())
 			}
-		} else if err == nil || !strings.Contains(err.Error(), "the firewall stays as it is, because you come from "+tt.client) || !strings.Contains(err.Error(), tt.says) || h.rules() != was || h.fw.On != on || h.active("simple-panel.service") != "active" {
-			t.Errorf("%s: %v, on %v, %q", name, err, h.fw.On, h.rules())
+			continue
 		}
-	}
-}
-
-// In tmux, for example, nobody can tell which connection is his. The setup goes on, and says so.
-func TestTheSetupDoesNotKnowWhoRunsIt(t *testing.T) {
-	t.Parallel()
-	const says = "Only these addresses can reach SSH: 192.0.2.0/24. It is not known from which address you come"
-	for list, want := range map[string]bool{"192.0.2.0/24": true, "": false} {
-		h := ready(t)
-		if list != "" {
-			if err := h.firewallServer().Change(t.Context(), firewall.Wanted{SSH: must(ParseNetworks([]string{list}))}, nil, []int{22}); err != nil {
-				t.Fatal(err)
+		for _, want := range append(tt.says, "the firewall stays as it is") {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: no %q in %v", name, want, err)
 			}
 		}
-		h.connect(stranger, 22, 690)
-		h.connect(office, 22, 691)
-		if h.mustSetup(answers()); strings.Contains(strings.Join(strings.Fields(h.out.String()), " "), says) != want {
-			t.Errorf("%q:\n%s", list, h.out)
+		if h.rules() != was || h.fw.On != on || h.fw.Policy != policy || h.active("simple-panel.service") != "active" {
+			t.Errorf("%s: on %v, policy %s, %q", name, h.fw.On, h.fw.Policy, h.rules())
 		}
 	}
 }
@@ -296,47 +289,11 @@ func TestAnInterruptedChangeOfTheFirewall(t *testing.T) {
 	}
 }
 
-func (h *host) connect(client string, port, pid int) {
+// inSession has the administrator run the setup in a session from an address.
+func (h *host) inSession(client string) {
 	h.t.Helper()
-	inode := pid*1000 + 7
-	address, file, local := netip.MustParseAddr(client), "/proc/net/tcp", "0700A8C0"
-	if address.Is6() {
-		file, local = "/proc/net/tcp6", "B80D0120000000000000000007000000"
-	}
-	data, remote := address.AsSlice(), ""
-	for word := range slices.Chunk(data, 4) {
-		remote += fmt.Sprintf("%02X%02X%02X%02X", word[3], word[2], word[1], word[0])
-	}
-	h.write(file, h.read(file)+strings.Replace(procSocket(fmt.Sprintf("%s:%04X", local, port), "01", inode), "00000000:0000", remote+":C001", 1))
-	h.mkdir(fmt.Sprintf("/proc/%d/fd", pid))
-	if err := os.Symlink(fmt.Sprintf("socket:[%d]", inode), h.at(fmt.Sprintf("/proc/%d/fd/4", pid))); err != nil {
-		h.t.Fatal(err)
-	}
-}
-
-func (h *host) inSession(client string, port int) {
-	h.t.Helper()
-	h.connect(client, port, 690)
-	h.write("/proc/690/status", "Name:\tsshd-session\nPPid:\t650\n")
-	h.write("/proc/695/status", "Name:\tbash\nPPid:\t690\n")
-	h.write("/proc/700/status", "Name:\tsimple-panel\nPPid:\t695\n")
-}
-
-func TestParseProcAddress(t *testing.T) {
-	for text, want := range map[string]string{
-		"090200C0":                         "192.0.2.9",
-		"0000000000000000FFFF0000090200C0": "192.0.2.9",
-		"B80D0120000000000000000001000000": "2001:db8::1",
-	} {
-		if got, err := parseProcAddress(text); err != nil || got.String() != want {
-			t.Errorf("%s: %v, %v", text, got, err)
-		}
-	}
-	for _, text := range []string{"", "x", "0902", "090200C000"} {
-		if got, err := parseProcAddress(text); err == nil {
-			t.Errorf("%q: %v", text, got)
-		}
-	}
+	h.sessions = append(h.sessions, "admin "+client)
+	h.write("/proc/self/sessionid", fmt.Sprintln(len(h.sessions)+2))
 }
 
 // All that the setup does with nginx has to wait for the agent.

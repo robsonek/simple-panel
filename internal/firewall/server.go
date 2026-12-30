@@ -204,13 +204,14 @@ func (s Server) Part(ctx context.Context, comment string, ssh []int) error {
 	return s.bring(ctx, want, ssh, run{deletes: true, part: comment})
 }
 
-// Open only adds what is missing, for the commands of root before they refuse or change something about SSH.
+// Open only adds what is missing, for the commands of root before they refuse or change something about SSH. It deletes, loads and closes
+// nothing: nobody has looked yet whether whoever runs the command would still get in.
 func (s Server) Open(ctx context.Context, ssh []int) error {
 	want, _, err := s.Read()
 	if err != nil {
 		return err
 	}
-	return s.bring(ctx, want, ssh, run{})
+	return s.bring(ctx, want, ssh, run{onlyAdds: true})
 }
 
 // checked returns the lines of what is wanted, or an error if nobody would reach SSH by them.
@@ -244,17 +245,18 @@ func (s Server) Closes(ctx context.Context) (bool, error) {
 
 // run says what bring may do besides adding what is missing.
 type run struct {
-	going   []string // rules of somebody else that go
-	asked   bool     // somebody wants this now, so another rule about the same connections is replaced
-	deletes bool
-	part    string // the comment of the only rules that it is about, or ""
+	going    []string // rules of somebody else that go
+	asked    bool     // somebody wants this now, so another rule about the same connections is replaced
+	deletes  bool
+	onlyAdds bool   // see Open
+	part     string // the comment of the only rules that it is about, or ""
 }
 
 // bring brings the firewall to what is wanted. It looks at what is there and goes on from that, also after a run that was cut off. At no
 // moment does it keep out somebody who is wanted before and afterwards: first everything is added that is missing, the kernel is asked
 // whether it has it, and only then something goes, and that is always asked again. ssh are the ports of sshd. Without any, nobody knows
-// them. Then nothing goes and nothing is loaded, because that can close the way in. Any other run ends with a policy that refuses whatever no
-// rule is about. A firewall that is off gets its rules and stays off.
+// them. Then nothing goes and nothing is loaded, because that can close the way in. Any other run but that of Open ends with a policy that
+// refuses whatever no rule is about. A firewall that is off gets its rules and stays off.
 func (s Server) bring(ctx context.Context, want Wanted, ssh []int, may run) error {
 	ctx = context.WithoutCancel(ctx) // ufw does each change in several steps
 	f, err := readFiles(s.Root)
@@ -284,7 +286,7 @@ func (s Server) bring(ctx context.Context, want Wanted, ssh []int, may run) erro
 	if on, err := s.On(ctx); err != nil {
 		return err
 	} else if f.enabled && !on { // ufw was cut off while it loaded the rules. It adds none until the kernel has some
-		if !known {
+		if !known || may.onlyAdds {
 			return nil
 		}
 		// If one is missing, the kernel lets in everybody until it is there.
@@ -320,7 +322,7 @@ func (s Server) bring(ctx context.Context, want Wanted, ssh []int, may run) erro
 			return err
 		}
 	}
-	if !known {
+	if !known || may.onlyAdds {
 		return nil
 	}
 	if f, err = s.loaded(ctx, needed); err != nil {

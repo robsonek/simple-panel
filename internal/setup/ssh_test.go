@@ -173,7 +173,7 @@ func TestConfirmSSHRefusesOtherSessions(t *testing.T) {
 		h.write(authFile, tt.auth)
 		before := h.snapshot()
 		calls := len(h.Calls())
-		asks := regexp.MustCompile(`^/usr/sbin/sshd -T$|^/usr/sbin/ufw status$|^/usr/sbin/ip6?tables -S (ufw6?-user-input|INPUT)$`)
+		asks := regexp.MustCompile(`^/usr/sbin/sshd -T$|^/usr/bin/loginctl (list|show)-session|^/usr/sbin/ufw status$|^/usr/sbin/ip6?tables -S (ufw6?-user-input|INPUT)$`)
 		err := h.ConfirmSSH(t.Context(), tt.env)
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: %v", name, err)
@@ -567,7 +567,7 @@ func TestRefusalDoesNotPromiseAnOpenPort(t *testing.T) {
 	h := ready(t)
 	h.write(move, "Port 2222\n")
 	h.lost = "2222/tcp"
-	if err := h.ConfirmSSH(t.Context(), session()); err == nil || !strings.Contains(err.Error(), "the firewall does not have what it should have") || strings.Contains(err.Error(), "are open") || strings.Contains(err.Error(), "systemctl") {
+	if err := h.ConfirmSSH(t.Context(), session()); err == nil || !strings.Contains(err.Error(), "port 2222/tcp is not open in the firewall") || strings.Contains(err.Error(), "are open") || strings.Contains(err.Error(), "systemctl") {
 		t.Errorf("ssh confirm: %v", err)
 	}
 }
@@ -650,7 +650,7 @@ func TestConfirmKeepsTheAdministratorIn(t *testing.T) {
 		"DenyUsers admin\nMatch Address 192.0.2.0/24\nDenyUsers x\n": "",
 	} {
 		h := ready(t)
-		h.inSession("192.0.2.9", 22)
+		h.inSession("192.0.2.9")
 		h.write(file, conf)
 		loaded := h.loaded[sshService]
 		err := h.ConfirmSSH(t.Context(), session())
