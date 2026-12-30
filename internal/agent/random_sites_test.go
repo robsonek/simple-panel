@@ -916,12 +916,25 @@ func (w *walk) pick() step {
 		}
 		had := w.snaps[snap.ID].clone()
 		files, databases := o.Files || !o.Databases, o.Databases || !o.Files
-		withoutRedis := false // which the restore says, if it cannot see to the packages
+		withoutRedis, again := false, false // which the restore says, if it cannot see to the packages or something of them fails
 		says := func(line string) {
 			withoutRedis = withoutRedis || strings.Contains(line, "the site is restored without its Redis")
+			again = again || strings.Contains(line, "its Redis is not as it was") && strings.Contains(line, "Save it again on the tab Redis")
+		}
+		restore := func() error {
+			if err := w.s.Restore(ctx, o, says); err != nil || !again {
+				return err
+			}
+			w.lost["the Redis of a restored site, until somebody has saved it again"]++
+			req := api.RedisApply{Site: d, User: ident.DeriveSiteUser(d), Remove: []ident.RedisName{}}
+			for _, one := range slices.Sorted(maps.Keys(had.redis)) {
+				req.Instances = append(req.Instances, had.redis[one].RedisInstance)
+			}
+			_, err := w.s.applyRedis(ctx, req, quiet)
+			return err
 		}
 		return step{fmt.Sprintf("restore from %s (files %v, databases %v, no backup %v; it has %q %v)", strings.TrimLeft(snap.ID, "0"), files, databases, o.WithoutBackup, had.index, had.dbs), name,
-			func() error { return w.s.Restore(ctx, o, says) }, func(sites map[string]*siteModel) {
+			restore, func(sites map[string]*siteModel) {
 				site := sites[name]
 				if site == nil {
 					sites[name] = had.clone()

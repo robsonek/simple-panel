@@ -1107,10 +1107,10 @@ func TestARestoreThatFailsAfterItHasReplacedAFile(t *testing.T) {
 	path := reloadSocketPath(spec.User.String())
 	was := s.read(path)
 	s.write(path, was+"# mine\n")
-	s.before = func(string) {
-		if s.read(path) == was {
+	s.before = func(line string) {
+		if strings.HasSuffix(line, "sp-status-"+spec.User.String()+".socket") && s.read(path) == was { // after the files of the site
 			s.before = nil
-			s.failOnce, s.fail["show --property=Id,ActiveState,ControlGroup,MemorySwapMax"] = true, "no"
+			s.failOnce, s.fail["sp-status-"+spec.User.String()+".socket"] = true, "no"
 		}
 	}
 	var said []string
