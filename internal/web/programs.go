@@ -35,10 +35,6 @@ import (
 const (
 	programsVersionField = "programs_version" // see sitePrograms.version
 
-	// programTicksField is in a form that asks whether a program is restarted for new code. The one of a page from
-	// before version 0.4 does not, and that it says nothing about it is no answer.
-	programTicksField = "asks_newcode"
-
 	// youngProgram is how long after its start a program is looked at again and again. After a minute, one
 	// that ends with an error is not one that cannot run at all.
 	youngProgram = 2 * time.Minute
@@ -630,7 +626,7 @@ func programFormOf(program api.Program) programForm {
 
 func readProgramForm(values url.Values) programForm {
 	return programForm{Name: strings.TrimSpace(values.Get("name")), Command: strings.Trim(values.Get("command"), " "),
-		Minutes: strings.TrimSpace(values.Get("minutes")), Enabled: values.Has("enabled"), NewCode: values.Has("newcode") || !values.Has(programTicksField)}
+		Minutes: strings.TrimSpace(values.Get("minutes")), Enabled: values.Has("enabled"), NewCode: values.Has("newcode")}
 }
 
 // fill puts the form into a program, but for the name of one that is there. It returns false and says why
@@ -969,7 +965,7 @@ func (s *server) refusePrograms(r *http.Request, all sitePrograms, typed bool) (
 	switch {
 	case s.programsState(r, all).Closed():
 		return nil, false
-	case r.PostForm.Get(programsVersionField) == all.version() && (!r.PostForm.Has("command") || r.PostForm.Has(programTicksField)):
+	case r.PostForm.Get(programsVersionField) == all.version():
 		return nil, true
 	case typed:
 		return texts.Of("sites_programs.changed_typed"), false

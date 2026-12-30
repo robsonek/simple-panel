@@ -1032,13 +1032,13 @@ func TestAStopWhosePauseIsGone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := queue.noticed(t.Context(), mine, true, io.Discard); err != nil {
+	if err := queue.noticed(t.Context(), true, io.Discard); err != nil {
 		t.Error(err)
 	}
 	if err := queue.endPause(); err != nil {
 		t.Fatal(err)
 	}
-	if err := queue.noticed(t.Context(), mine, true, io.Discard); !errors.Is(err, errStarted) {
+	if err := queue.noticed(t.Context(), true, io.Discard); !errors.Is(err, errStarted) {
 		t.Errorf("the pause is gone, and the stop says %v", err)
 	}
 
@@ -1267,25 +1267,14 @@ func TestProgramsThatCannotBePaused(t *testing.T) {
 		t.Error("its pause stays")
 	}
 
-	// The script that runs is from a version that knew no pauses, so it writes nothing.
-	p.client.young = 100 * time.Millisecond
-	p.client.running = filepath.Join(p.root, "units")
-	p.shows("chat off queue not known right now") // nobody can see what systemd runs
-	p.write("units/invocation:"+p.client.unitOf("other"), "")
-	p.shows("chat off queue does not run")
-	p.write("units/invocation:"+p.client.unitOf("queue"), "")
-	p.shows("chat off queue running")
-	for _, does := range []string{"stop", "start", "restart"} {
-		out, code := p.asks(t.Context(), does, "queue")
-		if code != 1 || !strings.Contains(out, "queue was started before the panel was updated, and cannot be paused until it has started once more. Have it do that with \"simple-panel site reload\" or in the panel, and then try this again") {
-			t.Errorf("%s: exit %d, %q", does, code, out)
-		}
-		if p.read("logs/program-queue.pause") != "" {
-			t.Errorf("%s: a pause that nobody has seen stays", does)
-		}
-	}
-
-	p.client.young = 5 * time.Second
+	// Its script has not begun yet, or the site has emptied what that has written. Nothing runs then, and it looks for a pause
+	// before it starts anything.
+	p.shows("chat off queue not known right now")
+	p.must("queue is paused.", "stop", "queue")
+	late := p.client.late
+	p.client.late = 200 * time.Millisecond
+	p.refuses("queue does not start. Its page in the panel says more", "start", "queue")
+	p.client.late = late
 
 	// Somebody ends the pause while another one waits for it.
 	p.write(pausingWork, "")
