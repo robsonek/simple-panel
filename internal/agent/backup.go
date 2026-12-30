@@ -329,7 +329,7 @@ type LocalBackups struct {
 	Key string // the recovery key
 	// Lost: this server had one before, but nothing was there any more, so it is a new one.
 	Lost bool
-	// Elsewhere is as in RemoteResult.
+	// Elsewhere is as in RemoteResult, or why nobody knows how many are to be kept.
 	Elsewhere string
 	// Kept says for how long backups are kept.
 	Kept string
@@ -456,17 +456,21 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 			return local, err
 		}
 	}
-	keep, err := a.retention()
-	if err != nil {
-		return local, err
-	}
 	records, err := a.loadBackupState()
 	if err != nil {
 		return local, err
 	}
+	local.Kept = "until you say how many are to be kept"
+	keep, err := a.retention()
+	if err != nil { // nothing is deleted, so the setup goes on and says it
+		local.Elsewhere = err.Error()
+		return local, nil
+	}
 	// The backups themselves tell more, but nobody waits for restic here.
-	if local.Kept = "for " + keep.String(); records.waits(repo.place, repo.id) {
-		local.Kept, local.Elsewhere = "until you say how many are to be kept", "About "+repo.title()+": "+noRetention
+	if records.waits(repo.place, repo.id) {
+		local.Elsewhere = "About " + repo.title() + ": " + noRetention
+	} else {
+		local.Kept = "for " + keep.String()
 	}
 	return local, nil
 }

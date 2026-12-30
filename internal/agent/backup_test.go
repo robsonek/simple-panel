@@ -579,8 +579,14 @@ func TestAMissingFileWithTheRetentionDeletesNothing(t *testing.T) {
 		if state, err := s.loadBackupState(); err != nil || !strings.Contains(state.place(api.BackupLocal).ExpiryError, says) {
 			t.Errorf("the run says %q, %v", state.place(api.BackupLocal).ExpiryError, err)
 		}
-		if _, err := s.SetUpBackups(t.Context(), quiet); err == nil || !strings.Contains(err.Error(), says) {
-			t.Errorf("the setup says %v", err)
+		for _, text := range []string{"", "14 days 8 wee"} { // the setup goes on, and says it
+			if text != "" {
+				s.write(retentionPath, text)
+			}
+			if local, err := s.SetUpBackups(t.Context(), quiet); err != nil || !strings.Contains(local.Elsewhere, says) || strings.Contains(local.Kept, "14") {
+				t.Errorf("%q: the setup says %+v, %v", text, local, err)
+			}
+			s.mustDo(os.RemoveAll(s.at(retentionPath)))
 		}
 	}
 	if n := count(repo, "a.test"); n != 402 {

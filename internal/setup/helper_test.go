@@ -240,6 +240,7 @@ func (h *host) start(root string) {
 		_, err := r.Run(ctx, sysrun.Cmd{Path: "/test/nginx-base"})
 		return err
 	}
+	const retentionProblem = "/etc/simple-panel/backup/retention-problem" // which the test has written there
 	h.backupsOn = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress) (agent.LocalBackups, error) {
 		const path = "/etc/simple-panel/backup/local.key"
 		var local agent.LocalBackups
@@ -255,6 +256,7 @@ func (h *host) start(root string) {
 			h.write(backupConfig, "a repository")
 			local.Lost = known
 		}
+		local.Elsewhere = h.optional(retentionProblem)
 		return local, nil
 	}
 	h.backupsWork = func(context.Context, sysrun.Runner) error {
