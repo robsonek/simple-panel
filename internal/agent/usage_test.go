@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -365,6 +366,44 @@ func TestADeletedSiteLeavesNoNumber(t *testing.T) {
 	u.day()
 	if u.usage.records["gone.test"] != nil {
 		t.Error("it is still there")
+	}
+}
+
+// A disk that is slow keeps the next number waiting, and no page. What is stored in the end is the last of them.
+func TestNoPageWaitsForTheRecord(t *testing.T) {
+	u := newUsageServer(t)
+	u.day()
+	old, writing, goOn := u.Agent.write, make(chan struct{}, 2), make(chan struct{})
+	u.Agent.write = func(path string, data []byte, mode os.FileMode, uid, gid int) error {
+		if strings.HasSuffix(path, usagePath) {
+			writing <- struct{}{}
+			<-goOn
+		}
+		return old(path, data, mode, uid, gid)
+	}
+	var all sync.WaitGroup
+	store := func(bytes int64) {
+		if err := u.changeUsage(func(records map[string]*usageRecord) { records["a.test"].Parts = map[string]int64{api.UseFiles: bytes} }); err != nil {
+			t.Error(err)
+		}
+	}
+	all.Go(func() { store(1) })
+	<-writing
+	said := make(chan int64, 1)
+	go func() { said <- u.site("a.test").Bytes() }()
+	select {
+	case bytes := <-said:
+		if bytes != 1 {
+			t.Errorf("%d bytes", bytes)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("a page waits for the disk")
+	}
+	all.Go(func() { store(2) })
+	close(goOn)
+	all.Wait()
+	if stored := u.read(usagePath); !strings.Contains(stored, `"files": 2`) {
+		t.Errorf("stored: %s", stored)
 	}
 }
 

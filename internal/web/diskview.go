@@ -107,11 +107,11 @@ func (h *health) diskRows() (rows []diskRow) {
 		return cmp.Compare(y.Bytes(), x.Bytes())
 	})
 	var all int64
-	whole := true
+	whole, counted := true, lastCount(uses)
 	for _, u := range uses {
-		rows = append(rows, h.diskRowOf(u, lastCount(uses)))
+		rows = append(rows, h.diskRowOf(u, counted))
 		all += u.Bytes()
-		whole = whole && !u.Time.IsZero() && !u.AtLeast && u.Failed == ""
+		whole = whole && !u.Time.IsZero() && !u.Incomplete()
 	}
 	if h.Server == nil || len(h.Server.Disks) != 1 || len(h.Server.UnknownDisks) > 0 {
 		return rows
