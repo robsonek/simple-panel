@@ -102,7 +102,7 @@
 
 {{/* Something about a tab. Argument: an overviewLine. */}}
 {{define "overview-line" -}}
-<div>{{if .Label}}{{template "status-label" .}} {{else if .Broken}}{{template "danger-dot"}} {{else if .Warns}}{{template "warning-dot"}} {{end -}}
+<div{{with .Again}} hx-get="{{.}}" hx-trigger="every 2s" hx-swap="outerHTML" data-watch{{end}}>{{if .Label}}{{template "status-label" .}} {{else if .Broken}}{{template "danger-dot"}} {{else if .Warns}}{{template "warning-dot"}} {{end -}}
   {{range $i, $one := .Of}}{{if $i}}{{comma}}{{else if $.Label}}<span class="visually-hidden">: </span>{{end}}{{if $.Commands}}<code>{{say $one}}</code>{{else}}<span>{{say $one}}</span>{{end}}{{end}}{{if and .Of .Says}}{{text "common.label" "what" ""}} {{end -}}
   {{range .Says}}<span>{{say .}}</span> {{end}}
   {{- with .List}}<ul class="drift mt-0">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>

@@ -20,42 +20,26 @@ Zaglądaj tam na przykład raz w tygodniu, a serwer niech [wysyła Ci maila](not
 
 Strona **Serwer** jest krótka, dopóki wszystko jest w porządku. To, co nie działa, jest u góry na czerwono, z przyciskiem, który to rozwiązuje, albo z opisem, co zrobić. To, co może poczekać, ma pomarańczową kropkę w części, której dotyczy. Wiersz ze strzałką się rozwija i sam mówi, jeśli coś w środku jest inaczej niż zwykle: „Automatyczne aktualizacje: włączone, wyjątki: MariaDB”. To, czego panel nie mógł teraz ustalić, jest wymienione u góry, więc brak informacji nigdy nie wygląda jak porządek. „Wszystko aktualne” i „włączone dla wszystkiego z tej listy” pojawiają się tylko wtedy, gdy to wszystko jest wiadome.
 
-## Dysk, który się zapełnia
+## Prawie pełny dysk
 
-Panel sprawdza dyski co dziesięć minut i ostrzega, zanim któryś się zapełni: „Dysk z katalogiem / zapełni się za mniej więcej 5 godzin”. Robi to, jeśli zajętość dysku wciąż rosła i w tym tempie wkrótce zabraknie miejsca:
+Od 90% zajętości panel ostrzega, a od 95% na czerwono. Dotyczy to także liczby plików, jeśli dysk ma jej limit. Ostrzeżenie wymienia witrynę, która najbardziej urosła w ostatnim tygodniu, jeśli któraś urosła znacznie.
 
-| Rośnie od | Zapełni się w ciągu |
-|---|---|
-| półtorej godziny | 2 godzin |
-| 8–10 godzin | doby |
-| 4–5 dni | 2 tygodni |
-
-Przesyłanie plików albo wdrożenie nowej wersji witryny kończy się wcześniej, więc nie wywołuje ostrzeżenia. Nocna kopia zapasowa, która jest potem usuwana, nie wywołuje go od drugiej nocy. Duża kopia, która powstaje tylko raz w tygodniu, może je wywołać za każdym razem. W przypadku z ostatniego wiersza tabeli panel liczy od tego, ile miejsca zostało w najgorszym momencie ostatniej doby, bo właśnie o tej porze miejsca zabraknie najwcześniej. Ostrzeżenie podaje, ile go było.
-
-Nie wszystko da się przewidzieć. W tych przypadkach pojawi się tylko ostrzeżenie o pełnym dysku, od 85% zajętości:
-
-- witryna zapełnia dysk w ciągu godziny lub dwóch albo w kilku dużych krokach. Kroki, między którymi mijają ponad trzy godziny, liczą się dopiero po czterech dniach,
-- dysk zapełnia się o tej samej godzinie, o której dzień wcześniej tyle samo miejsca zajęła kopia zapasowa,
-- coś rośnie tylko w jeden dzień tygodnia, na przykład cotygodniowa kopia, która zostaje. O tym, co rośnie tylko w dni robocze, panel może ostrzec późno, a przez weekend ostrzeżenie może zniknąć.
-
-Co zrobić:
-
-1. Sprawdź witrynę, którą wymienia ostrzeżenie: może to być log, którego nikt nie opróżnia, pamięć podręczna albo pliki przesyłane przez odwiedzających. Ostrzeżenie wymienia witrynę dopiero wtedy, gdy jest pewne, o ile urosła, a to zwykle trwa kilka godzin. Do tego czasu strona **Miejsce na dysku** pokazuje, co jest duże.
-2. Usuń to, co niepotrzebne, albo postaraj się o większy dysk. Strona **Miejsce na dysku** mówi, jak zwolnić miejsce. Jeśli znów jest go dość, ostrzeżenie znika w ciągu dziesięciu minut. W przeciwnym razie znika, gdy zajętość dysku przez pewien czas nie rośnie: po 40 minutach, 4 godzinach lub dwóch dniach, odpowiednio dla trzech wierszy tabeli.
+1. Najpierw sprawdź tę witrynę: może to być log, którego nikt nie opróżnia, pamięć podręczna albo pliki przesyłane przez odwiedzających. Strona **Miejsce na dysku** pokazuje, co zajmuje najwięcej, i mówi, jak zwolnić miejsce.
+2. Usuń to, co niepotrzebne, albo postaraj się o większy dysk. Ostrzeżenie znika, gdy tylko miejsca jest dość.
 3. Jeśli nikt nie wie, dlaczego witryna rośnie, [wyłącz ją](sites.md#turning-a-site-off): ktoś mógł się do niej włamać.
 4. Jeśli dysk jest już pełny, zobacz [Pełny dysk](backups.md#the-disk-is-full).
 
-Witryna może sprawić, że jej pliki nie zostaną policzone, na przykład w katalogu, do którego zamknęła dostęp. Ostrzeżenie podaje, że takich witryn nie policzono w całości.
-
 ## Co zajmuje miejsce na dysku
 
-Strona **Miejsce na dysku** pokazuje, ile zajmuje każda witryna, od największej, a pod nimi kopie zapasowe na tym serwerze, samą MariaDB i wszystko inne. Witryny od jedenastej w górę są w jednym wierszu, który się rozwija. Podaje on, ile zajmują razem, i ma pomarańczową kropkę, jeśli któraś z tych liczb jest stara albo niepełna lub jeśli niektórych brakuje. Jeśli dyskowi bliżej do limitu liczby plików niż do limitu miejsca, na początku stoją te liczby i witryny z największą liczbą plików. Gdy dysk jest pełny albo się zapełnia, góra strony mówi, jakiej części zajętego miejsca lista nie wyjaśnia, co urosło, o ile to wiadomo, i co od razu zwolni miejsce. Jeśli nie urosło nic z tego, co jest liczone, sprawdź **Wszystko inne**: poniższe polecenia pokażą, co się na to składa. Do tej strony prowadzą **Pulpit**, **Serwer** i **Witryny**. Zakładka **Przegląd** pokazuje te dane dla jednej witryny.
+Strona **Miejsce na dysku** mówi, na ile zajęty jest każdy dysk w tej chwili, i pokazuje, ile zajmuje każda witryna, od największej. Pod nimi są sama MariaDB, kopie zapasowe na tym serwerze i wszystko inne. Do tej strony prowadzą **Pulpit**, **Serwer** i **Witryny**. Zakładka **Przegląd** pokazuje te dane dla jednej witryny.
 
-- **Pliki:** wszystko w katalogu witryny, razem z sesjami i plikami tymczasowymi PHP. Pliki tymczasowe, które usługi witryny trzymają gdzie indziej, są podane osobno.
+Za każdym razem, gdy otwierasz lub odświeżasz jedną z tych stron, rozmiary są mierzone na nowo, ale nie częściej niż co minutę. Do końca pomiaru stoi tam ostatnia liczba, a nowa sama zajmuje jej miejsce. Strona mówi, kiedy wszystko policzono, a przy pojedynczej liczbie tylko wtedy, gdy było to wcześniej. Trwa to kilka sekund, a przy setkach tysięcy plików kilka minut, bo panel celowo pracuje powoli, żeby odwiedzający tego nie odczuli. Raz w nocy wszystko jest mierzone bez Twojego udziału. Dzięki temu przy liczbie widać też, o ile się zmieniła: „+1,2 GB w 7 dni”.
+
+- **Pliki:** wszystko w katalogu witryny, razem z sesjami i plikami tymczasowymi PHP.
 - **Bazy danych:** pliki MariaDB. Po usunięciu wierszy nie maleją, więc zakładka **Bazy danych** może pokazywać mniej.
 - **Logi:** logi serwera WWW i PHP.
-- **Co najmniej:** czegoś nie udało się policzyć, na przykład dlatego, że witryna zamknęła dostęp do katalogu, że wszystkiego było za dużo, by to przejrzeć, albo że ostatnie liczenie się nie udało. Strona mówi, czego brakuje. To, czego jeszcze nie policzono albo o czym nic nie wiadomo, ma własny wiersz bez liczby. Jeśli w katalogu witryny jest zamontowany osobny dysk, jej pliki nie są na tej stronie liczone i strona o tym mówi.
-- **Wszystko inne:** to, co według dysku jest zajęte, bez wszystkiego powyżej. To system ze swoimi programami, logami i plikami tymczasowymi oraz to, nad czym pracuje przywracanie kopii. Jeśli coś powyżej nie jest pewne, przy tej liczbie stoi „Najwyżej”. Dysk jest pytany w tej chwili, a witryny policzono kilka godzin temu, więc liczba nie jest dokładna. Jeśli jest duża, sprawdź to na serwerze.
+- **Co najmniej:** czegoś nie udało się policzyć, na przykład dlatego, że witryna zamknęła dostęp do katalogu albo że trwałoby to ponad dziesięć minut.
+- **Wszystko inne:** to, co według dysku jest zajęte, bez wszystkiego powyżej. To system ze swoimi programami, logami i plikami tymczasowymi oraz to, nad czym pracuje przywracanie kopii. Jeśli tego jest dużo, sprawdź to na serwerze.
 
 To polecenie pokazuje największe katalogi witryny, gdy zalogujesz się przez SSH jako jej użytkownik. `cat -v` na końcu zapisuje nietypowe znaki w nazwach jako litery, żeby żadna nazwa nie mogła zrobić nic z Twoim terminalem:
 
@@ -70,8 +54,6 @@ sudo du -xh --max-depth=3 / | sort -h | tail -n 20 | cat -v
 ```
 
 Jeśli i to nie pokazuje, gdzie podziało się miejsce, jakiś program zapisuje do pliku, który został usunięty. Miejsce zwolni się po ponownym uruchomieniu tego programu albo serwera.
-
-Witryny są liczone co sześć godzin, a wcześniej, gdy zajętość dysku mocno się zmieniła albo dysk zapełni się w ciągu doby. Liczenie celowo jest powolne, żeby odwiedzający go nie odczuli: dla wszystkich witryn razem zajmuje najwyżej jedną dwudziestą czasu, a w tych dwóch przypadkach najwyżej jedną dziesiątą. Od razu odbywa się tylko pierwsze liczenie witryny. Przy wielu witrynach, z których każda ma setki tysięcy plików, liczba może więc mieć kilka dni, a nawet tygodni. Strona pokazuje, kiedy policzono każdą z nich, i zaznacza, jeśli było to ponad tydzień temu. Nowa witryna jest liczona w ciągu kilku minut albo gdy tylko skończy się liczenie innej. Kopie zapasowe na tym serwerze są liczone równolegle z witrynami, najwyżej przez pół godziny. W czasie tworzenia kopii, przywracania albo usuwania witryny jej liczenie czeka. Na dysku z XFS lub Btrfs kopie pliku mogą dzielić to samo miejsce, a tutaj każda z nich liczy się w całości.
 
 ## Operacje
 

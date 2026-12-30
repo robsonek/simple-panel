@@ -59,5 +59,6 @@
   "unchecked": "Nie udało się sprawdzić: {names}",
   "unchecked_item": "{names}: {why}",
   "unchecked_why": "Nie udało się sprawdzić: {names}. {why}",
+  "counted": "Policzone {time}.",
   "warning": "Ostrzeżenie:"
 }

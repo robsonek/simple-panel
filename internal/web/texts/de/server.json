@@ -151,7 +151,6 @@
   "ask_gate_except": "Unter diesen Adressen wird niemand mehr nach dem Passwort vor dem Panel gefragt: {addresses}.",
   "ask_gate_off": "Das entfernt das Passwort vor dem Panel. Alle, die das Panel erreichen können, sehen dann seine Anmeldung, die weiterhin nach einem Passwort und einem Code oder nach einem Passkey fragt. Die Liste der Adressen, die nicht danach gefragt werden, wird ebenfalls gelöscht.",
   "notifications": "Benachrichtigungen",
-  "mails_limited": "Die Höchstzahl an E-Mails für einen Tag ist erreicht. Deshalb werden vorerst nur dringende gesendet und die jeweils erste zu einer Website.",
   "mail_failed": "Der letzte Versuch ist fehlgeschlagen. Der nächste kommt von selbst.",
   "mail_from": "Absender",
   "mail_server": "Mailserver",

@@ -151,7 +151,6 @@
   "ask_gate_except": "Da questi indirizzi la password davanti al pannello non verrà più chiesta a nessuno: {addresses}.",
   "ask_gate_off": "Verrà rimossa la password davanti al pannello. Chiunque possa raggiungere il pannello vedrà la sua pagina di accesso, che continua a chiedere una password e un codice, oppure una passkey. Viene eliminato anche l’elenco degli indirizzi a cui non viene chiesta.",
   "notifications": "Notifiche",
-  "mails_limited": "Le e-mail consentite in un giorno sono esaurite, quindi per ora partono solo quelle urgenti e la prima su ciascun sito.",
   "mail_failed": "L’ultimo tentativo non è riuscito. Il prossimo avviene automaticamente.",
   "mail_from": "Mittente",
   "mail_server": "Server di posta",

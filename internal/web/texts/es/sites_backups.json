@@ -4,7 +4,6 @@
   "running_shows": "Esta página muestra cuándo termina.",
   "state": "Estado",
   "saved": "Guardada",
-  "other_problem": "La última copia de todo tuvo allí otro problema: {reason}",
   "none_yet": "Aún no hay copias",
   "how_long": "Cuánto tiempo se conservan",
   "with_all": "Las copias de todos los sitios se hacen juntas; consulta [Copias de seguridad](backups).",

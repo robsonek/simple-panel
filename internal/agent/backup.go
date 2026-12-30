@@ -170,13 +170,12 @@ type placeState struct {
 	Repository           string    `json:",omitempty"`
 	Since                time.Time `json:",omitzero"`
 	LastRun, LastSuccess time.Time
-	// LastBegan is when the run had begun that has ended at LastRun, and Began when one had that has not ended.
-	LastBegan, Began time.Time `json:",omitzero"`
-	Error            string
-	Own              *api.PlaceItself `json:",omitempty"`
-	Checked          time.Time
-	CheckError       string
-	Pruned           time.Time
+	Began                time.Time `json:",omitzero"` // of a run that has not ended
+	Error                string
+	Own                  *api.PlaceItself `json:",omitempty"`
+	Checked              time.Time
+	CheckError           string
+	Pruned               time.Time
 	// ExpiryError is why nothing expires there. That is no reason to call the backups bad.
 	ExpiryError string `json:",omitempty"`
 	// Misdated are snapshots with a time in the future. Root has looked at the clock since.
@@ -197,16 +196,13 @@ type siteBackupState struct {
 	LastSuccess time.Time
 	// LastDeletion is LastSaved of the last backup that was made for the deletion of the site.
 	LastDeletion time.Time `json:",omitzero"`
-	Error, Note  string
+	Error        string
 	// UID is that of the site when this was recorded. Another site of the same name has another one, and none of this is
 	// about that. It is 0 if that number was not known.
 	UID int `json:",omitempty"`
-	// LastSaved is LastSuccess, or later if a backup has everything but the databases that MariaDB has lost. Read is when
-	// that one began to read the site, and Lacks has the databases if the last one was like that.
+	// LastSaved is LastSuccess, or later if a backup is incomplete, see incompleteError. Read is when that one began to read
+	// the site.
 	LastSaved, Read time.Time `json:",omitzero"`
-	Lacks           []string  `json:",omitempty"`
-	// OfRun: a run of everything has come to the site and has ended.
-	OfRun bool `json:",omitempty"`
 	// Slow: the last backup was given up because of its limits. It comes last next time.
 	Slow bool `json:",omitempty"`
 }
@@ -223,7 +219,7 @@ func (s siteBackupState) isNothing() bool {
 	return s.LastSuccess.IsZero() && s.saved().IsZero() && s.Error == ""
 }
 
-// saved returns when the site was last saved, but for databases that MariaDB has lost.
+// saved returns when the site was last saved, with everything or without what an incompleteError names.
 func (s siteBackupState) saved() time.Time {
 	if s.LastSuccess.After(s.LastSaved) {
 		return s.LastSuccess
@@ -777,6 +773,8 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	addresses := map[string]string{api.BackupLocal: localRepository}
 	if hasRemote && remote.Check() == nil {
 		addresses[api.BackupRemote] = remote.Address()
+	} else if hasRemote {
+		slog.Warn("the settings of the remote place for backups cannot be used", "error", remote.Check())
 	}
 	places := []string{api.BackupLocal}
 	if hasRemote {
@@ -785,16 +783,19 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	deleted := map[ident.Domain]*api.DeletedSite{}
 	for _, name := range places {
 		of, current := a.currentPlace(state, name, remote)
+		began, err := a.cutOffRun(name, of, remote)
+		if err != nil {
+			slog.Warn("cannot tell whether a backup of everything was cut off", "error", err)
+		} else if !began.IsZero() {
+			of.cutOff()
+		}
 		described := describePlace(name, of, uids, req.Site)
 		described.Address, described.Keep = addresses[name], all.keptIn(&repository{place: name, id: repositoryOf(name, of, remote)})
 		described.AsksRetention, described.ExpiryError = false, expiryProblem(state, all, name, of, remote)
 		if waitsForRetention(described.ExpiryError) {
 			described.AsksRetention = true
 		}
-		if described.CutOff, err = a.cutOffRun(name, of, remote); err != nil {
-			slog.Warn("cannot tell whether a backup of everything was cut off", "error", err)
-			described.CutOffUnknown = true // the rest is of use without it, above all for a restore
-		}
+		described.NotKnown = err != nil // the rest is of use without it, above all for a restore
 		list.Places = append(list.Places, described)
 		if name == api.BackupRemote {
 			list.Places[len(list.Places)-1].KeepsAll = remote.AppendOnly
@@ -872,6 +873,16 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		}
 	}
 	return list, nil
+}
+
+// cutOff has the place say that the run was cut off that has begun and not ended.
+func (s *placeState) cutOff() {
+	s.Error = "the backup of everything that began at " + s.Began.UTC().Format("2 Jan 2006, 15:04 UTC") + " was cut off, for example because the server was restarted"
+	own := api.PlaceItself{Error: s.Error}
+	if s.Own != nil {
+		own.LastSuccess = s.Own.LastSuccess
+	}
+	s.Own = &own
 }
 
 // cutOffRun returns when a run of everything has begun that has neither ended nor goes on, or zero.
@@ -960,7 +971,7 @@ func addNewest(place api.BackupPlace, snaps []snapshot) {
 
 // describePlace says how a place is. uids are those of the sites that are here.
 func describePlace(name string, s *placeState, uids map[string]int, site *ident.Domain) api.BackupPlace {
-	place := api.BackupPlace{Name: name, Since: s.Since, LastRun: s.LastRun, LastBegan: s.LastBegan, LastSuccess: s.LastSuccess, Error: s.Error, Checked: s.Checked, CheckError: s.CheckError, ExpiryError: s.ExpiryError, Own: s.Own}
+	place := api.BackupPlace{Name: name, Since: s.Since, LastRun: s.LastRun, LastSuccess: s.LastSuccess, Error: s.Error, Checked: s.Checked, CheckError: s.CheckError, ExpiryError: s.ExpiryError, Own: s.Own}
 	for _, host := range slices.Sorted(maps.Keys(s.Sites)) {
 		domain, err := ident.ParseDomain(host)
 		uid, here := uids[host]
@@ -968,7 +979,7 @@ func describePlace(name string, s *placeState, uids map[string]int, site *ident.
 		if err != nil || !here || of.isNothing() {
 			continue
 		}
-		described := api.BackupSite{Domain: domain, LastSuccess: of.LastSuccess, LastSaved: of.saved(), Lacks: of.Lacks, OfRun: of.OfRun, Error: of.Error, Note: of.Note}
+		described := api.BackupSite{Domain: domain, LastSuccess: of.LastSuccess, LastSaved: of.saved(), Error: of.Error}
 		if site != nil && domain == *site {
 			place.Site = &described
 		} else if site == nil {

@@ -4,7 +4,6 @@
   "running_shows": "Diese Seite zeigt, wann der Vorgang beendet ist.",
   "state": "Status",
   "saved": "Gesichert",
-  "other_problem": "Das letzte Gesamtbackup hatte dort ein anderes Problem: {reason}",
   "none_yet": "Noch kein Backup",
   "how_long": "Aufbewahrung",
   "with_all": "Alle Websites werden zusammen gesichert, siehe [Backups](backups).",

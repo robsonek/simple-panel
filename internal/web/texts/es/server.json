@@ -151,7 +151,6 @@
   "ask_gate_except": "Desde estas direcciones ya no se pide a nadie la contraseña antes del panel: {addresses}.",
   "ask_gate_off": "Esto quita la contraseña antes del panel. Todo el que pueda llegar al panel ve entonces la página para iniciar sesión, que sigue pidiendo una contraseña y un código, o una llave de acceso. También se borra la lista de direcciones a las que no se les pide.",
   "notifications": "Notificaciones",
-  "mails_limited": "Ya se enviaron todos los correos permitidos en un día, así que por ahora solo salen los urgentes y el primero sobre cada sitio.",
   "mail_failed": "El último intento falló. El próximo se hará automáticamente.",
   "mail_from": "De",
   "mail_server": "Servidor de correo",

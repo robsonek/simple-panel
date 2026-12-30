@@ -153,20 +153,17 @@ type Site struct {
 	Differences []string `json:"differences"`
 }
 
-// SiteDisk is what a site takes of the disk. The server counts that every few hours.
+// SiteDisk is what a site takes of the disk. The server measures that every night, and whenever somebody looks at it in
+// the panel.
 type SiteDisk struct {
 	Counted time.Time `json:"counted"`
 	Bytes   int64     `json:"bytes"` // the sum of those below
-	Files   int64     `json:"files"` // how many there are, with the directories
-	// AtLeast: not everything could be counted.
-	AtLeast bool `json:"at_least"`
-	// Old: it was counted more than a week ago.
-	Old            bool  `json:"old"`
-	FileBytes      int64 `json:"file_bytes"` // in the directory of the site
-	DatabaseBytes  int64 `json:"database_bytes"`
-	LogBytes       int64 `json:"log_bytes"`
-	RedisBytes     int64 `json:"redis_bytes"`
-	TemporaryBytes int64 `json:"temporary_bytes"`
+	// AtLeast: not everything could be measured, or the last attempt has failed.
+	AtLeast       bool  `json:"at_least"`
+	FileBytes     int64 `json:"file_bytes"` // in the directory of the site
+	DatabaseBytes int64 `json:"database_bytes"`
+	LogBytes      int64 `json:"log_bytes"`
+	RedisBytes    int64 `json:"redis_bytes"`
 }
 
 // Values of Site.State for what the panel lists, and what is not on the server as it should be. Of a site that is

@@ -151,7 +151,6 @@
   "ask_gate_except": "Vanaf deze adressen wordt niemand meer om het wachtwoord vóór het paneel gevraagd: {addresses}.",
   "ask_gate_off": "Hiermee wordt het wachtwoord vóór het paneel verwijderd. Iedereen die het paneel kan bereiken, ziet dan het inlogscherm, dat nog steeds om een wachtwoord en een code vraagt, of om een passkey. Ook de lijst met adressen die het wachtwoord niet hoeven in te voeren, wordt verwijderd.",
   "notifications": "Meldingen",
-  "mails_limited": "Het maximale aantal e-mails voor één dag is verstuurd, dus voorlopig worden alleen dringende e-mails en de eerste over elke website verstuurd.",
   "mail_failed": "De laatste poging is niet geslaagd. De volgende komt vanzelf.",
   "mail_from": "Van",
   "mail_server": "Mailserver",

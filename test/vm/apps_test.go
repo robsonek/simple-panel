@@ -87,7 +87,7 @@ func ownMailServer(t *testing.T) *mailtest.Server {
 // siteOnPage returns the address of a site in the panel.
 func siteOnPage(t *testing.T, b *browser, name string) string {
 	t.Helper()
-	m := regexp.MustCompile(`<a href="(/sites/\d+)">` + regexp.QuoteMeta(name) + `</a>`).FindStringSubmatch(b.get(t, "/sites").body)
+	m := regexp.MustCompile(`href="(/sites/\d+)"[^>]*>` + regexp.QuoteMeta(name) + `</a>`).FindStringSubmatch(b.get(t, "/sites").body)
 	if m == nil {
 		t.Fatalf("the panel does not list %s", name)
 	}

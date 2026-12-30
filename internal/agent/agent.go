@@ -110,9 +110,7 @@ type Agent struct {
 
 	disks diskLook
 
-	usage  usageKeeper
-	tried  map[ident.Domain]attempt   // only for countSites
-	lateAt map[ident.Domain]time.Time // from when on a count is overdue; with mu
+	usage usageKeeper
 
 	// holdPackages keeps every package manager from beginning, which tests replace. release is
 	// nil if one is at work.
@@ -212,7 +210,7 @@ func New(r sysrun.Runner) *Agent {
 		run: r, guard: guardSites, nameLook: lookAtNames, networkPoke: make(chan struct{}, 1), hearNetwork: hearNetwork, readingBackup: make(chan struct{}, 1), backupNetworks: map[api.SiteRestore]api.BackupNetwork{}, askingNetwork: make(chan struct{}, networkAnswers), ensureRepo: apt.EnsureRepo, install: apt.Install, installMinimal: apt.InstallMinimal, removePackages: apt.Remove,
 		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		disk: diskOf, packages: realPackages(),
-		tried: map[ident.Domain]attempt{}, said: map[ident.Domain]string{}, saidSSH: map[string]string{}, sshPending: true, uncertain: map[string]bool{}, changed: sshd.Changed,
+		usage: usageKeeper{records: map[string]*usageRecord{}, wake: make(chan struct{}, 1)}, said: map[ident.Domain]string{}, saidSSH: map[string]string{}, sshPending: true, uncertain: map[string]bool{}, changed: sshd.Changed,
 		owner: func(uid, gid int) (int, int) { return uid, gid }, launched: time.Now(), write: sysrun.WriteFile, setTime: os.Chtimes,
 	}
 	a.lookup = a.lookupAddresses

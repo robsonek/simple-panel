@@ -159,7 +159,6 @@
   "ask_gate_except": "From these addresses, nobody is asked for the password in front of the panel any more: {addresses}.",
   "ask_gate_off": "This removes the password in front of the panel. Everybody who can reach the panel then sees its sign-in, which still asks for a password and a code, or for a passkey. The list of addresses that are not asked for it goes as well.",
   "notifications": "Notifications",
-  "mails_limited": "As many mails as one day may have are out, so for now only urgent ones and the first about each site go out.",
   "mail_failed": "The last attempt did not succeed. The next one comes by itself.",
   "mail_from": "From",
   "mail_server": "Mail server",

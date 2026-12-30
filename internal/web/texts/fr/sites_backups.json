@@ -5,7 +5,6 @@
 
   "state": "État",
   "saved": "Enregistrée",
-  "other_problem": "La dernière sauvegarde générale y a eu un autre problème : {reason}",
   "none_yet": "Pas encore de sauvegarde",
   "how_long": "Durée de conservation",
   "with_all": "Tous les sites sont sauvegardés ensemble, voir [Sauvegardes](backups).",

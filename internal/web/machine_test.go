@@ -924,7 +924,7 @@ func TestTheServerPageInAnotherLanguage(t *testing.T) {
 	p.settings = api.ServerSettings{SwapMB: 0, FreeMB: 1000, MemoryMB: 8000, NumbersOfSites: true, People: []api.Person{{Name: "d.example", UID: 20001}}, Shared: []api.SharedNumber{{Name: "a.example", Site: domain("b.example")}}, Database: &api.DatabaseMemory{PoolMB: 128, DataMB: 3000}, Redis: true}
 	p.nginx.Problem = "x"
 	p.status.Disks[0].Percent, p.status.UnknownDisks = 96, []string{"/x"}
-	p.notify.Failing, p.notify.Limited, p.notify.LastMail = "x", true, p.time
+	p.notify.Failing, p.notify.LastMail = "x", p.time
 	p.updates.Pending = []api.Update{{Name: "a", From: "1", To: "2", Source: api.SourceSecurity}, {Name: "b", From: "1", To: "2", Source: api.SourceNginx}, {Name: "c", From: "1", To: "2", Source: api.SourceMariaDB}, {Name: "d", From: "1", To: "2", Source: api.SourceSury},
 		{Name: "e", From: "1", To: "2", Source: api.SourceRedis}, {Name: "f", From: "1", To: "2", Source: api.SourcePanel}, {Name: "g", To: "2", Source: api.SourceOther}, {Name: "h", From: "1", To: "2", Source: api.SourceDebian}, {Name: "i", To: "3", Source: api.SourceDebian}}
 	p.updates.Kept, p.updates.Held, p.updates.KeptSince = []string{"1", "2", "3", "4", "5", "6", "7"}, []string{"1"}, p.time.Add(-100*time.Hour)

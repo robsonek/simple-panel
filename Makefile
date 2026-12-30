@@ -40,11 +40,14 @@ test:
 
 # The tests of the program with the race detector, which CI runs next to "make check". Those of the
 # scripts and of the VMs start no goroutines worth it. The random ones take one seed each, which has
-# everything: they are slow here. CI runs the parts side by side, each as "make race PART=NAME".
+# everything: they are slow here. CI runs the parts side by side, each as "make race PART=NAME". Those of
+# the pages are divided by their names, so that no part takes much longer than the others.
 RACE_all = ./cmd/... ./internal/...
 RACE_agent = ./internal/agent
 RACE_web-1 = -run '^Test[A-M]' ./internal/web
-RACE_web-2 = -skip '^Test[A-M]' ./internal/web
+RACE_web-2 = -skip '^Test([A-M]|The)' ./internal/web
+RACE_web-3 = -run '^TestThe' -skip 'Language$$' ./internal/web
+RACE_web-4 = -run '^TestThe.*Language$$' ./internal/web
 RACE_rest = $$(go list ./cmd/... ./internal/... | grep -vE '/internal/(agent|web)$$')
 PART ?= all
 race:

@@ -45,37 +45,31 @@ If one place fails, the other one goes on. The **Dashboard** and **Backups** pag
 
 ### What the page Backups says
 
-Under **State**, each place has a word that says how it is. If several are true, all of them are there, the worst one first. **In order** means that the last backup of everything has succeeded and is recent, that every site is saved with all that belongs to it, that the last check has found nothing, and that old backups are deleted. Otherwise you find one of these:
+Under **State**, each place has one word that says how it is:
 
-- **Failed**: the last backup of everything did not succeed, or not for everything. The reason is at the top of the page.
-- **Too old** or **Overdue**: the last one that succeeded is too long ago, or none has ended although the server has used the place for long enough. If the server was off for some time, a new one begins by itself, and the page says that.
-- **Cut off**: a backup of everything did not come to its end, for example because the server was restarted. What it had not come to has only its earlier backups, and **Sites with a problem** names these sites. **Back up everything now** makes up for it.
-- **Maybe damaged**: the weekly check has found a problem. **What to do** leads to the [steps for that](#when-something-goes-wrong).
-- **Not complete**: a site could not be saved, something of it is missing, or something else was at work with it, so the last backup of everything left it out. The list **Sites with a problem** says which site and why. **Open** leads to its tab **Backups**, where you can start a backup of it or restore an earlier one.
-- **Not all sites yet**: a site was created or brought back since the last backup of everything.
-- **Old ones stay**: no old backup is deleted, so they need more and more space. The reason is above the name of the place.
-- **Not checked**: the last check is more than three weeks ago, or there was none yet.
-- **Time not certain**: something there has a time in the future, so the clock of the server is wrong now or was wrong then. Until that is clear, nobody can say how old the backups are.
-- **Address not known**: the settings of the remote place cannot be read. `sudo simple-panel backup setup` makes new ones.
-- **Not used yet** or **No new one yet**: the first backup of everything is still to come.
-- **Not known**: the server does not tell whether the last backup of everything was cut off, or since when it runs, so nobody can say whether one is overdue.
+- **In order**: the last backup of everything has succeeded and is recent, and the last check has found nothing.
+- **Failed**: the last backup of everything did not succeed or was cut off, the weekly check has found a problem, or a site could not be saved. The reason is at the top of the page, or below **Sites with a problem** if it is about single sites. **Open** leads to the tab **Backups** of the site, where you can start a backup of it or restore an earlier one.
+- **Too old**: the last one that succeeded is too long ago, or none has ended although the server has used the place for long enough. If the server was off for some time, a new one begins by itself.
+- **No backup yet**: the first backup of everything is still to come.
+- **Not known**: the server cannot tell everything that this needs, for example because its clock is or was wrong, because there was no check for three weeks, or because the settings of the remote place cannot be read. The top of the page says so as well. `sudo simple-panel server clock` sets the clock, and `sudo simple-panel backup setup` makes new settings for the remote place.
+
+If no old backup is deleted in a place, a warning above its name says why.
 
 **Recovery key**, further down, has the command that shows the key as long as the server works, in case nobody has written it down.
 
-The tab **Backups** of a site says the same for that site alone: **Saved** means that its last backup in a place has everything and is recent, and that the last backup of everything did not leave it out.
+The tab **Backups** of a site says the same for that site alone: **Saved** means that its last backup in a place has everything and is recent.
 
 ### When a backup fails
 
 The **Dashboard** tells apart whether a place has failed or single sites, and [the mails](notifications.md) do as well:
 
 - **A place:** nobody can reach it, none of several sites could be saved there, there was no room, even if only for one site, or something of the panel itself was not saved. This is urgent.
-- **Single sites:** one warning names all of them, with the place and the reason, for example a table that cannot be read. Their earlier backups stay, and the next backup of everything tries it again. To do that at once, choose **Back up now** on the tab **Backups** of the site.
-- **Sites that have lost a database:** MariaDB does not have a database any more that the panel lists for the site. New backups have everything else, so this is not urgent, but no other attempt ends it. Restore the databases from an earlier backup, or delete the database in the panel if it can go.
-- **Sites that have no recent backup anywhere:** this is urgent as well. What is recent depends on how often you back up, see below. If the server was off for some time, it makes a backup by itself then, and the panel waits for that before it calls this urgent, unless the site had no recent backup before that either.
+- **Single sites:** one warning names all of them, with the place and the reason, for example a table that cannot be read or a database that MariaDB does not have any more. Their earlier backups stay, and the next backup of everything tries it again. To do that at once, choose **Back up now** on the tab **Backups** of the site.
+- **Sites that have no recent backup anywhere:** this is urgent as well. What is recent depends on how often you back up, see below.
 
 A site that is new and was not saved yet is no problem: the next backup of everything has it. The warning goes away with the next backup of the site that succeeds in the same place, whoever has started it.
 
-The panel also warns when two backups in a row are missing in one of the places: after 12, 24 or 48 hours if you back up every 6, 12 or 24 hours. If you back up every hour, it warns after 6 hours, because an upload can take that long. The **Dashboard** uses the same limit for how long the server has been running without a first backup in that place.
+If the server was off for some time, it makes a backup by itself then, and the panel does not call a place too old before that has ended. Otherwise it warns when two backups in a row are missing in one of the places: after 12, 24 or 48 hours if you back up every 6, 12 or 24 hours. If you back up every hour, it warns after 6 hours, because an upload can take that long. The **Dashboard** uses the same limit for how long the server has been running without a first backup in that place.
 
 All places are used one after the other: first every site is saved on the server, then every site in the remote place. So no site waits for the upload of another one before it is saved on the server. But a new run begins only when the last one has ended: while a remote backup runs, no new local one starts. A slow upload to the remote place therefore delays the next backup of every site, also the one on the server: if your uploads take hours, there are fewer local backups than you have chosen.
 
@@ -316,6 +310,7 @@ This needs a login that may delete there. If your storage keeps deleted objects,
 - **"MariaDB does not have the database ... any more"**: the site itself has deleted it, which its database user may do. New backups have everything else. The last one that has the database stays until you decide: restore the databases of the site from it, or delete the database in the panel if it can go.
 - **A timer that is off, or a repository that is gone**: `sudo simple-panel setup` can run at any time. It starts the backups again unless you have turned them off, makes a new repository if there is none, and says so.
 - **A check has failed**: something in the repository is damaged. Move the directory `/var/backups/simple-panel` away and run `sudo simple-panel setup`, or use another directory for the remote place, so that new backups are good. Keep the old repository: most of it can still be read.
+- **A backup was cut off**, for example because the server was restarted: what it had not come to has only its earlier backups. The next backup of everything makes up for it. To do that at once, choose **Back up everything now** on the page **Backups**.
 - **A restore was cut off**, for example because the server was restarted: the panel puts the site back as it was within a minute after the start.
 - **"... could not all be created again"** after a restore that failed: the tables and files are as before, but MariaDB has refused one of the views, triggers or routines, usually because root had made it and the user of the site may not. The message has the name of a file with all of them, and a command that loads it as the user of the database, for example `sudo cat /var/lib/simple-panel/backup/kept/shop-20261223-100000.sql | mariadb --sandbox --binary-mode --skip-local-infile --force --user=shop --password shop`. It asks for the password of that user, which is in the configuration of the site, and creates everything that he may create. **Never load this file as root of MariaDB**, also not with `sudo mariadb`: the site has written what is in it, and somebody who has broken into the site can hide statements there that would then run with all rights. Read the file, and create by hand what root had made. Then apply the settings of the site again in the panel.
 - **"Something still holds a lock on the database ..."**: a transaction that was prepared (`XA PREPARE`) and left keeps its locks without any connection, and a restore or a deletion waits for it in vain. Usual applications do not use them, so it may be the work of somebody who has broken into the site. The message says how many there are and has the finished command that ends them; MariaDB does not say which site they belong to. Use only that command. **Do not paste an ID that `XA RECOVER` prints into a shell**: the site has chosen it, and it can hold a command.

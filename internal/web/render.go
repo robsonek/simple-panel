@@ -181,6 +181,8 @@ func functions(static *staticFiles, in texts.Now) template.FuncMap {
 		"sourceTitle":    sourceTitle,
 		"updateLine":     updateLine,
 		"usedOf":         usedOf,
+		"nearerToFiles":  nearerToFiles,
+		"mostFiles":      func(d api.Disk) uint64 { return d.Files + d.FreeFiles },
 		"memoryOf":       func(used, total int) texts.Text { return usedOf(uint64(max(used, 0))<<20, uint64(max(total, 0))<<20) },
 		"allUnchecked":   allUnchecked,
 		"inOneLine":      inOneLine,

@@ -163,7 +163,6 @@
   "ask_gate_except": "A partir destes endereços, a senha antes do painel não é mais pedida a ninguém: {addresses}.",
   "ask_gate_off": "Isso remove a senha antes do painel. Todos os que conseguem acessar o painel veem então a página para entrar, que continua pedindo uma senha e um código, ou uma chave de acesso. A lista de endereços aos quais ela não é pedida também é apagada.",
   "notifications": "Notificações",
-  "mails_limited": "Já foram enviados tantos e-mails quantos são permitidos em um dia, por isso, por enquanto, só saem os urgentes e o primeiro sobre cada site.",
   "mail_failed": "A última tentativa falhou. A próxima é feita automaticamente.",
   "mail_from": "Remetente",
   "mail_server": "Servidor de e-mail",

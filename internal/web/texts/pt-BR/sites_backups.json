@@ -5,7 +5,6 @@
 
   "state": "Status",
   "saved": "Salvo",
-  "other_problem": "O último backup de tudo teve outro problema ali: {reason}",
   "none_yet": "Nenhum backup ainda",
   "how_long": "Por quanto tempo são mantidos",
   "with_all": "O backup de todos os sites é feito em conjunto, veja [Backups](backups).",

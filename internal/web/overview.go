@@ -54,6 +54,7 @@ type overviewLine struct {
 	Commands    bool         // these are commands
 	Says        []texts.Text // sentences
 	List        []string     // what the agent says, each a line
+	Again       string       // the address of this line as it is a moment later, or ""
 	Above       bool         // it only says that the state of the site above has the reason, so there is nothing to look at
 }
 
@@ -384,7 +385,8 @@ func (s *server) overviewRows(r *http.Request, site store.Site) ([]overviewRow, 
 	}
 	rows[len(siteTabs)] = overviewRow{Name: texts.Of("sites_show.disk"), Path: diskPath}
 	start(len(siteTabs), "disk", func(r *http.Request, site store.Site, row *overviewRow) error {
-		s.diskRow(r.Context(), site, row)
+		line, _ := s.sizeLine(r, site) // which says why it is not known
+		row.Lines = []overviewLine{line}
 		return nil
 	})
 	all.Wait()
@@ -696,7 +698,7 @@ func (s *server) backupsRow(r *http.Request, site store.Site, row *overviewRow) 
 	}
 	for _, place := range tab.Places {
 		line := overviewLine{statusLabel: place.statusLabel, Bad: howBadIs(place.Class, isComing), Of: []texts.Text{place.Title}}
-		if line.Says = place.Beside; line.Bad > isComing {
+		if line.Bad > isComing {
 			line.Says = place.Says
 		}
 		row.Lines = append(row.Lines, line)
@@ -743,33 +745,6 @@ func (s *server) betterSince(ctx context.Context, last lastRestore, list api.Bac
 		return true, nil
 	}
 	return s.Store.SiteAppliedAfter(ctx, site.Spec.Domain, at)
-}
-
-// diskRow says how much the site takes. The page Disk space has the parts, and why a number is only "at least".
-func (s *server) diskRow(ctx context.Context, site store.Site, row *overviewRow) {
-	usage, err := s.diskUse(ctx, &site.Spec.Domain)
-	i := slices.IndexFunc(usage.Sites, func(use api.SiteUse) bool { return use.Domain == site.Spec.Domain })
-	switch {
-	case err != nil:
-		row.add(true, isCalm, texts.Of("sites_show.size_not_known", "reason", aboutAgent(err)))
-	case i < 0:
-		row.add(true, isCalm, texts.Of("sites_show.size_not_there"))
-	default:
-		row.add(true, isCalm, sizeOnOverview((&health{}).spaceOf(usage.Sites[i], everyPart, s.now())))
-	}
-}
-
-// sizeOnOverview is Size with the day of the count.
-func sizeOnOverview(of siteSpace) texts.Text {
-	switch {
-	case of.Last == nil && of.Failed != "":
-		return texts.Of("sites_show.size_failed")
-	case of.Last == nil:
-		return texts.Of("sites_show.size_uncounted")
-	case of.AtLeast:
-		return texts.Of("sites_show.size_at_least", "size", texts.Size(of.Amount.Bytes), "time", of.Last.Time)
-	}
-	return texts.Of("sites_show.size", "size", texts.Size(of.Amount.Bytes), "time", of.Last.Time)
 }
 
 // overviewTab is what the overview has without the agent.

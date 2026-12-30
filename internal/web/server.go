@@ -130,9 +130,11 @@ func newServer(d Deps) *server {
 	s.handle("GET /sites/new", s.newSitePage)
 	s.handle("GET /sites/new/www", s.newSiteWWW)
 	s.handle("GET /sites/wait", s.waitForSites, automatic)
+	s.handle("GET /sites/sizes", s.sites, automatic) // see the block sizes-again
 	s.handle("GET /sites/unlisted", s.unlistedSites)
 	s.handle("GET /sites/{id}", s.sitePage)
 	s.handle("GET /sites/{id}/server", s.siteOnServer)
+	s.handle("GET /sites/{id}/size", s.siteSize, automatic)
 	s.handle("GET /sites/{id}/settings", s.siteSettingsPage)
 	s.handle("POST /sites/{id}/settings", s.changeSite, asks("Change the site"), prepared(s.prepareChange))
 	s.handle("POST /sites/{id}/apply", s.applySite, destructive("Apply the settings again"), prepared(s.prepareApply))
@@ -232,6 +234,7 @@ func newServer(d Deps) *server {
 	s.handle("POST /server/advice/hide", s.hideAdvice)
 	s.handle("POST /server/advice/show", s.showAdvice)
 	s.handle("GET /server/disk", s.diskPage)
+	s.handle("GET /server/disk/sizes", s.diskPage, automatic) // see the block sizes-again
 	s.handle("GET /server/audit", s.auditPage)
 	s.handle("GET /jobs", s.jobs)
 	s.handle("GET /jobs/{id}", s.jobPage)

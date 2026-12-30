@@ -47,9 +47,9 @@ type How struct {
 	User, Password string
 	Refuse         map[string]string // answers to the commands with these first words, such as "RCPT"
 	Silent         bool              // it takes connections and says nothing
-	CutOff         bool              // it takes a mail, and ends the connection without a word
 	Endless        bool              // its greeting has no end
 	EndlessAuth    bool              // the same for its answer to a login, which is encrypted
+	CutOff         bool              // it takes a mail, and ends the connection without a word
 	MaxTLS         uint16            // the newest version of TLS that it knows, if not all
 }
 
