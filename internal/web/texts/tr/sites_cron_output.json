@@ -1,0 +1,14 @@
+{
+  "back": "Bu sitenin tüm cron görevleri",
+  "title": "Son çalışmanın çıktısı",
+  "not_read": "{why} Çıktı okunamadı.",
+  "output_of_last": "Bu, en son başlatılan çalışmanın çıktısıdır.",
+  "truncated": "Görev daha fazlasını yazdı. Yalnızca son 64 KB saklanır.",
+  "nothing": "Kayıtlı çıktı yok.",
+  "perhaps_not_last": "Bunun son çalışmanın çıktısı olup olmadığı bilinmiyor.",
+  "unreadable": "Görevin bir şey yazıp yazmadığı bilinmiyor: Sunucu çıktısını okuyamadı.",
+  "nothing_yet": "Henüz kayıtlı çıktı yok.",
+  "refreshed": "Görev çalışırken bu çıktı yenilenir.",
+  "ended": "Çalışma bu arada bitti. Görevin şu anki halini görmek için [listeyi yeniden yükleyin](page).",
+  "reload": "Daha fazlasını görmek için sayfayı yeniden yükleyin."
+}

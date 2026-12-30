@@ -1,0 +1,22 @@
+{
+  "title": "Denetim günlüğü",
+  "words": "Yalnızca şu sözcükleri içeren kayıtlar",
+  "words_hint": "Örneğin bir ad, bir adres, bir site veya bir sonuç.",
+  "search": "Ara",
+  "caption": "Denetim günlüğünün kayıtları, en yenisi başta",
+  "when": "Zaman",
+  "who": "Kim",
+  "what": "Ne yaptı",
+  "on_what": "Hedef",
+  "from": "Nereden",
+  "result": "Sonuç",
+  "on_the_server": "sunucuda",
+  "no_match": "Bunu içeren kayıt yok.",
+  "no_older_match": "Bunu içeren daha eski kayıt yok.",
+  "none": "Kayıt yok.",
+  "none_older": "Daha eski kayıt yok.",
+  "pages": "Denetim günlüğünün sayfaları",
+  "newest": "En yeni kayıtlar",
+  "older": "Daha eski kayıtlar",
+  "what_is_here": "Kayıtlar en az bir yıl saklanır. Root’un sunucuda panelin bir komutunu kullanmadan yaptıkları burada yer almaz."
+}

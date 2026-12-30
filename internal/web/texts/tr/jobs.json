@@ -1,0 +1,12 @@
+{
+  "title": "İşlemler",
+  "caption": "Son işlemler, en yenisi başta",
+  "job": "İşlem",
+  "status": "Durum",
+  "started_by": "Başlatan",
+  "added": "Eklendi",
+  "panel": "panel",
+  "no_agent": "Panel, bu sunucudaki değişiklikleri yapan hizmet olan sunucu aracısına ulaşamıyor; bu yüzden hiçbir işlem başlamıyor. Bu bir dakikadan uzun sürerse sunucuda hizmete bakın:",
+  "only_the_last": {"one": "Yalnızca son {n} işlem listelenir.", "other": "Yalnızca son {n} işlem listelenir."},
+  "none": "**Henüz işlem yok.** Bu sunucudaki her değişiklik bir işlem olarak yürütülür ve burada listelenir."
+}
