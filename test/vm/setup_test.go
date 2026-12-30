@@ -158,7 +158,7 @@ func newBrowser(from string) *browser {
 	return b
 }
 
-// panelOfAnEarlierVersion reports whether the panel has a port of its own, as before version 0.7.
+// panelOfAnEarlierVersion reports whether the panel has a port of its own, as before version 0.7. To be deleted after 0.7.0.
 func panelOfAnEarlierVersion() bool {
 	conf, err := os.ReadFile("/etc/simple-panel/nginx/sites/panel.conf")
 	return err == nil && strings.Contains(string(conf), "listen 8443 ")

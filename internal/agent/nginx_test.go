@@ -149,7 +149,7 @@ func TestUpdateNginxBaseAfterAnUpgrade(t *testing.T) {
 func TestZonesKeepTheirKeys(t *testing.T) {
 	s := newServer(t)
 	want := map[string]string{
-		"sites": "$server_name", "visitors": "$client_network", "site_requests": "$limited_site",
+		"site_requests": "$limited_site",
 		"site_visitors": "$limited_visitor", "panel_rate": "$client_network", "panel_visitors": "$client_network",
 		"site_passwords": "$password_visitor",
 	}
