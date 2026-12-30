@@ -1241,12 +1241,7 @@ func (a *Agent) setRedis(ctx context.Context, req api.RedisApply, work redisWork
 	for _, instance := range unknown {
 		work.p(fmt.Sprintf("Redis %s stays as it is", instance.Name))
 	}
-	if len(req.Instances) > 0 {
-		err = a.joinSlice(ctx, spec, uid, work.p) // the site may be from an earlier version
-	}
-	if err == nil {
-		err = a.syncRedis(ctx, overwriting(ctx, work.p), spec, uid, req.Instances, append(gone, req.Remove...), work) // somebody has just chosen them
-	}
+	err = a.syncRedis(ctx, overwriting(ctx, work.p), spec, uid, req.Instances, append(gone, req.Remove...), work) // somebody has just chosen them
 	if err != nil && !isReported(err) {
 		return rpc.Failed("cannot set up Redis, save it again", err)
 	}

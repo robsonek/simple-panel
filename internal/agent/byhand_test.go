@@ -258,17 +258,11 @@ func TestCronJobsLeaveTheUnitOfPHP(t *testing.T) {
 	s.apply(spec)
 	user := spec.User.String()
 	unit, path := fpmUnit(user)+".service", servicePath(user)
-	s.shown[unit] = "ControlGroup=/system.slice/" + unit + "\n"
-	apply := func() error { return s.applyCron(spec, cronJob(t, 1, "* * * * *", "true", true)) }
 	edited := s.read(path) + "# mine\n"
 	s.write(path, edited)
-	if err := apply(); err != nil || s.read(path) != edited || !slices.Contains(s.lines(), systemctl+" restart "+unit) {
+	s.reset()
+	if err := s.applyCron(spec, cronJob(t, 1, "* * * * *", "true", true)); err != nil || s.read(path) != edited || slices.Contains(s.lines(), systemctl+" restart "+unit) {
 		t.Errorf("%v, ran %q\n%s", err, s.lines(), s.read(path))
-	}
-	edited = strings.Replace(edited, "Slice="+sliceName(user)+"\n", "", 1)
-	s.write(path, edited)
-	if err := apply(); err == nil || !strings.Contains(err.Error(), "Apply the site first") || s.read(path) != edited {
-		t.Errorf("without the slice: %v\n%s", err, s.read(path))
 	}
 }
 
