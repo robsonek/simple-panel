@@ -1,0 +1,5 @@
+{
+  "title": "Passkey aanmaken",
+  "what_happens": "De browser vraagt waar de passkey {name} moet worden bewaard, en vraagt om je vingerafdruk, je gezicht of de pincode van het apparaat. Je hebt tien minuten.",
+  "create": "Passkey aanmaken"
+}
