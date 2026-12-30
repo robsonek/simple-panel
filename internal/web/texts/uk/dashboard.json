@@ -50,7 +50,7 @@
   "sites_disabled": {"one": "{n} вимкнений", "few": "{n} вимкнені", "many": "{n} вимкнених", "other": "{n} вимкненого"},
   "this_server": "Цей сервер",
   "load_and_disks": "Навантаження, диски",
-  "load_before": "{load} за 15 хвилин",
+  "load_before": "{load} за 15 хв",
   "disk_used": "Зайнято {percent} із {total}",
   "firewall": "Брандмауер",
   "firewall_look": "{state}, але [не все як зазвичай](firewall)",
