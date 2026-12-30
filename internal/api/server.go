@@ -46,6 +46,9 @@ const (
 	// OpServerSettings takes an empty object and returns a ServerSettings.
 	OpServerSettings = "server.settings"
 
+	// OpServerAddresses takes an empty object and returns a ServerAddresses.
+	OpServerAddresses = "server.addresses"
+
 	// OpServerVersions takes an empty object and returns a ServerVersions.
 	OpServerVersions = "server.versions"
 
@@ -67,6 +70,16 @@ var GoingOn = []string{OpServerReboot, OpUpdatesInstall}
 // LongRunning are the operations that can take minutes or hours, for a site or a package. The
 // agent does them next to all others, see rpc.HandleLong.
 var LongRunning = []string{OpSiteDelete, OpBackupRestore, OpSiteRestore, OpUpdatesLook, OpUpdatesInstall, OpPHPInstall, OpPHPRemove, OpPHPExtensionAdd, OpPHPExtensionRemove, OpTLSEmail, OpRedisApply, OpProgramsApply}
+
+// FromHereHeader is in the answer of the panel to a request that comes from this server itself, which
+// it refuses. So the setup can tell that the panel has answered.
+const FromHereHeader = "X-From-This-Server"
+
+// ServerAddresses are those of this server.
+type ServerAddresses struct {
+	// Own are all from which a program on this server can connect, with 127.0.0.0/8 and ::1.
+	Own []netip.Prefix
+}
 
 // PanelGate is the user name and password that nginx asks for in front of the panel. That it asks
 // for none is said with Off: a request that lacks something must never open the sign-in.

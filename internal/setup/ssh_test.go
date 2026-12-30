@@ -387,7 +387,7 @@ func TestMovingSSHLocksNobodyOut(t *testing.T) {
 		if slices.Contains(h.rules, rule("22")) || !slices.Contains(h.rules, rule("2222")) {
 			t.Errorf("%s: rules afterwards %v", name, h.rules)
 		}
-		if strings.Count(h.read(jailConf), "port = 2222,8443\n") != 1 { // the jail of SSH
+		if strings.Count(h.read(jailConf), "port = 2222\n") != 1 { // the jail of SSH
 			t.Errorf("%s: jails\n%s", name, h.read(jailConf))
 		}
 		h.start(h.root)
@@ -532,7 +532,7 @@ func TestLimitedSSHPortIsLeftAlone(t *testing.T) {
 	}
 	// The same for the other ports: ufw would replace the rule.
 	h := newHost(t)
-	mine := []string{"ufw limit 443/tcp\n", "ufw limit log 80\n", "ufw limit 8443/tcp comment 'mine'\n"}
+	mine := []string{"ufw limit 443/tcp\n", "ufw limit log 80\n"}
 	h.rules, h.filtering = slices.Clone(mine), true
 	h.mustSetup(answers())
 	for _, rule := range mine {
@@ -865,10 +865,10 @@ func TestLaterSetupDoesNotTrustTheTimesOfTheFiles(t *testing.T) {
 // ufw would replace the rule, and with it the logging that the owner wants.
 func TestLoggingRulesAreLeftAlone(t *testing.T) {
 	h := newHost(t)
-	mine := []string{"ufw allow log 443/tcp\n", "ufw allow log-all 8443/tcp comment 'mine'\n"}
+	mine := []string{"ufw allow log 443/tcp\n", "ufw allow log-all 80/tcp comment 'mine'\n"}
 	h.rules, h.filtering = slices.Clone(mine), true
 	h.mustSetup(answers())
-	for _, port := range []string{"443/tcp", "8443/tcp"} {
+	for _, port := range []string{"443/tcp", "80/tcp"} {
 		if slices.ContainsFunc(h.rules, func(r string) bool { return strings.HasPrefix(r, "ufw allow "+port) }) {
 			t.Errorf("rules %v", h.rules)
 		}

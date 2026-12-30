@@ -37,7 +37,7 @@
   "skipped": [],
   "server": {
     "panel": "0.4.0",
-    "address": "https://panel.test:8443",
+    "address": "https://panel.test",
     "web": "running",
     "agent": "running",
     "started": "2026-12-22T18:10:00Z",

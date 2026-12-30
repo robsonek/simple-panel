@@ -275,7 +275,6 @@ var (
 		`|` + swapLimit.String())
 	// gentleEnd is what fpm.service.tmpl has got since then in the place of endBefore.
 	gentleEnd = regexp.MustCompile(`# A restart, for example after an update of PHP, (?s:.*?)\nTimeoutStopSec=.*\n`)
-	jailNote  = regexp.MustCompile(`(?m)^# These two leave SSH open\..*\n# back in:.*\n`)
 	jailPort  = regexp.MustCompile(`(?m)^port = .*$`)
 )
 
@@ -285,10 +284,6 @@ const endBefore = "TimeoutStopSec=5s\n"
 // far as that differs. Virtual hosts of sites are the matter of withPresentLimits.
 func earlier(f file) [][]byte {
 	switch {
-	case f.path == jailConf:
-		// The first one is that of SSH and names all ports, which all of them had.
-		all := jailPort.Find(f.data)
-		return [][]byte{jailPort.ReplaceAllLiteral(jailNote.ReplaceAll(f.data, nil), all)}
 	case strings.HasPrefix(f.path, unitDir+"/"):
 		return [][]byte{gentleEnd.ReplaceAllLiteral(newInUnits.ReplaceAll(f.data, nil), []byte(endBefore))}
 	}

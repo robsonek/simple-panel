@@ -37,7 +37,7 @@ const (
 // Browser has a page open and an authenticator with all passkeys that were made in it. The zero value,
 // with Origin, is one that does everything right.
 type Browser struct {
-	Origin string // of the page, for example "https://panel.example.com:8443"
+	Origin string // of the page, for example "https://panel.example.com"
 
 	Algorithm int  // of new passkeys, ES256 if it is 0
 	Synced    bool // new passkeys can be, and are, on several devices

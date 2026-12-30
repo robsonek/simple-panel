@@ -148,9 +148,8 @@ func (a *Agent) fixedPorts(ctx context.Context) ([]api.FixedPort, error) {
 	}
 	return append(fixed,
 		api.FixedPort{Port: "80", Proto: "tcp", Purpose: "Websites"},
-		api.FixedPort{Port: "443", Proto: "tcp", Purpose: "Websites"},
-		api.FixedPort{Port: "443", Proto: "udp", Purpose: "Websites with HTTP/3"},
-		api.FixedPort{Port: "8443", Proto: "tcp", Purpose: "The panel"}), nil
+		api.FixedPort{Port: "443", Proto: "tcp", Purpose: "Websites and the panel"},
+		api.FixedPort{Port: "443", Proto: "udp", Purpose: "Websites with HTTP/3"}), nil
 }
 
 // sshSocket returns the ports at which systemd listens for SSH, and whether it does. sshd
@@ -263,8 +262,6 @@ func setupComment(f api.FixedPort) string {
 	switch {
 	case f.Purpose == sshPurpose:
 		return sshRule
-	case f.Port == "8443":
-		return setupTag + "panel"
 	}
 	return setupTag + "websites"
 }
@@ -735,7 +732,7 @@ func whoGetsIn(rules firewall.Rules, f api.FixedPort) api.FixedPort {
 		f.Unclear = access.MayClose()
 		return f
 	}
-	what := map[string]string{sshPurpose: sshPurpose, "The panel": "the panel"}[f.Purpose]
+	what := map[string]string{sshPurpose: sshPurpose, "Websites and the panel": "the websites and the panel"}[f.Purpose]
 	if f.Limited = access.Limit(cmp.Or(what, "the websites"), port); f.Limited == "" && port == "443/udp" {
 		// The setup leaves that as it is as well, see firewall.Rules.Has.
 		f.Limited = rules.Web("443/tcp").Limit("the websites", "443/tcp")

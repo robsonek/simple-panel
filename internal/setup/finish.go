@@ -94,7 +94,7 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	if err != nil {
 		return "", err
 	}
-	urls := s.panelURLs()
+	urls, hosts := s.panelURLs(), s.hosts()
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 
@@ -130,10 +130,7 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	if err != nil {
 		return "", err
 	}
-	limit := webLimit(present, panelPort+"/tcp")
-	if limit != "" {
-		line("                 %s.%s", limit, openForAll(present, panelPort+"/tcp"))
-	}
+	limit := webLimit(present, "443/tcp") // the list at the top has it, see firewall
 	if !s.record.NoGate {
 		line("  User name:     %s", strings.Join(s.gateUsers(), " or "))
 	}
@@ -168,9 +165,8 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 		port = fmt.Sprintf(" -p %d", ports[0])
 	}
 	label := "Administrator:"
-	for _, url := range urls { // the domain may not lead to the server yet, or to a proxy
-		host := strings.TrimSuffix(strings.TrimPrefix(url, "https://"), ":"+panelPort)
-		line("  %-14s ssh%s %s@%s", label, port, s.record.AdminUser, strings.Trim(host, "[]"))
+	for _, host := range hosts { // the domain may not lead to the server yet, or to a proxy
+		line("  %-14s ssh%s %s@%s", label, port, s.record.AdminUser, host)
 		label = ""
 	}
 	access, err := s.adminCanLogIn(ctx)

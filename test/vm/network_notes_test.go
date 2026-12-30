@@ -116,7 +116,7 @@ func TestNetworkNotesAndABackup(t *testing.T) {
 		`22 tcp {"SSH":true,"Listeners":[{"Service":"ssh","Program":"sshd"}],"Bridge":true}`,
 		`25 tcp,udp ` + here,
 		`3000 tcp {"TargetOf":["app.test"],"Listeners":[{"Service":"sp-test-here","Program":"python3"}],"Bridge":true,"OtherSite":true}`,
-		`8443 tcp {"Panel":true,"Bridge":true}`,
+		`8443 tcp {"Bridge":true}`,
 	}, "\n"))
 	helpers := []string{"40123 tcp " + here, helper + ` tcp {"Listeners":[{"Site":"neighbour.test"}],"Bridge":true,"OtherSite":true}`}
 	slices.Sort(helpers)

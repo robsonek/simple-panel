@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	panelHost   = "panel.example.com:8443"
+	panelHost   = "panel.example.com"
 	panelOrigin = "https://" + panelHost
 )
 
@@ -115,13 +115,16 @@ func TestAPasskeySignsIn(t *testing.T) {
 func TestAWrongPasskeyIsAFailedLogin(t *testing.T) {
 	p, b := withPasskey(t)
 	p.cookie = nil
-	b.Origin = "https://shop.panel.example.com:8443"
+	b.Origin = "https://shop.panel.example.com"
 	for range 5 {
 		res := p.signInWithPasskey(b)
 		if res.StatusCode != http.StatusUnprocessableEntity || p.cookie != nil || !res.shows("login") {
 			t.Fatalf("sign-in: %d %s", res.StatusCode, res.text())
 		}
-		wantText(t, "failure", res, "does not accept this passkey", "five failures")
+		wantText(t, "failure", res, "does not accept this passkey")
+		if strings.Contains(res.text(), "15 minutes") {
+			t.Error("the page says that he has to wait, which he does not")
+		}
 		for n := range res.nodes() {
 			if has(n, "data-passkey-error") && has(n, "hidden") {
 				t.Error("the reason is hidden")
@@ -164,6 +167,10 @@ func TestAnUnknownPasskey(t *testing.T) {
 		t.Errorf("sign-in: %d %s", res.StatusCode, res.text())
 	}
 	p.wantAudit("(unknown) | login | (unknown) | " + clientIP + " | invalid credentials")
+	// Nothing limits these, so they leave no line in the log.
+	if p.failures.String() != "" || strings.Contains(p.log.String(), "refused") {
+		t.Errorf("logged: %q, %q", p.failures, p.log)
+	}
 }
 
 // What comes too late says nothing about who has sent it, and must not lock him out.
@@ -220,7 +227,7 @@ func TestAPasskeyThatWasCopied(t *testing.T) {
 // At an address, or at another domain, nobody is asked for what he cannot have, and nobody is locked out.
 func TestPasskeysAtAnotherAddress(t *testing.T) {
 	p, _ := withPasskey(t)
-	for _, host := range []string{"192.0.2.10:8443", "[2001:db8::1]:8443", "cp.example.org:8443"} {
+	for _, host := range []string{"192.0.2.10", "[2001:db8::1]", "cp.example.org"} {
 		p.at(host)
 		p.signIn() // with a code
 		account := p.get("/account")
@@ -774,7 +781,7 @@ func TestAPasskeyThatNobodyHasConfirmsNothing(t *testing.T) {
 		t.Errorf("begin: %d", res.StatusCode)
 	}
 	p, _ = withPasskey(t)
-	p.at("192.0.2.1:8443")
+	p.at("192.0.2.1")
 	p.signIn()
 	if page := p.post("/account/passkeys/1/remove"); !page.isQuestion() || page.shows("confirm") {
 		t.Errorf("at an address: %s", page.text())

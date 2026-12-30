@@ -13,8 +13,11 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-// MinPassword is the length of the shortest password allowed, in bytes.
-const MinPassword = 12
+// MinPassword and MaxPassword are the lengths of the shortest and the longest password allowed, in bytes.
+const (
+	MinPassword = 12
+	MaxPassword = maxPassword
+)
 
 const (
 	maxPassword = 1024

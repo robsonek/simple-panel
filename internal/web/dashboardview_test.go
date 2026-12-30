@@ -264,8 +264,8 @@ func TestTheNotesOfTheDashboard(t *testing.T) {
 	if !strings.Contains(home.body, `<div class="alert alert-warning notice" role="status">`) || strings.Contains(home.text(), "Can wait") || strings.Contains(home.text(), "Nothing needs you") || p.serverReport().ExitCode() != 0 {
 		t.Errorf("closed ports: %s", home.text())
 	}
-	p.firewall.Fixed = []api.FixedPort{{Port: "8443", Proto: "tcp", Purpose: "The panel", Closed: "ufw deny 8443"}}
-	wantText(t, "one", p.get("/"), "A port that this server needs is closed. 8443/tcp, the panel: Closed.")
+	p.firewall.Fixed = []api.FixedPort{{Port: "443", Proto: "tcp", Purpose: "Websites and the panel", Closed: "ufw deny 443"}}
+	wantText(t, "one", p.get("/"), "A port that this server needs is closed. 443/tcp, websites and the panel: Closed.")
 	p.firewall.Fixed = []api.FixedPort{{Port: "80", Proto: "tcp", Purpose: "Websites", Only: "IPv4", Closed: "ufw deny 80 (v6)"}}
 	home = p.get("/")
 	if wantText(t, "for one kind", home, "A port that this server needs is not open to everybody. 80/tcp, websites: Only for IPv4."); strings.Contains(home.text(), "is closed") {

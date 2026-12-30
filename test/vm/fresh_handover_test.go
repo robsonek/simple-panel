@@ -87,12 +87,12 @@ func TestSetupFreshAdminHandover(t *testing.T) {
 	if exists("/etc/simple-panel/gate.htpasswd")() {
 		t.Error("a new server has a password in front of the panel")
 	}
-	if state := firewallState(t); !state.Active || state.Incoming != "deny" || len(state.Fixed) != 5 || len(state.Rules) != 0 {
+	if state := firewallState(t); !state.Active || state.Incoming != "deny" || len(state.Fixed) != 4 || len(state.Rules) != 0 {
 		t.Error("unexpected initial firewall policy")
 	}
-	eventually(t, "three default fail2ban jails", func() bool {
+	eventually(t, "the jail of fail2ban", func() bool {
 		out, _ := exec.Command("/usr/bin/fail2ban-client", "status").Output()
-		return strings.Contains(string(out), "simple-panel-gate, simple-panel-login, sshd")
+		return strings.Contains(string(out), "Jail list:\tsshd\n")
 	})
 	within(t, time.Minute, "only the remote backup remains to set up out of the two warnings", func() bool {
 		keys := asksAsRoot(t).keys()

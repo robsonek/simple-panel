@@ -325,6 +325,38 @@ func TestWhatTheGateRefuses(t *testing.T) {
 	wantError(t, s.gate(nil), rpc.CodeConflict, "not set up yet")
 }
 
+// The name of the panel stays its own while the record and the virtual host differ, and also without the record.
+func TestNoSiteGetsANameOfThePanel(t *testing.T) {
+	s := installed(t)
+	d, former := domain(t, "panel.example"), domain(t, "former.example")
+	apply := func(name string, aliases ...string) error {
+		spec := staticSite(t, name)
+		for _, alias := range aliases {
+			spec.Aliases = append(spec.Aliases, domain(t, alias))
+		}
+		_, err := s.applySite(t.Context(), spec, func(string) {})
+		return err
+	}
+	s.write(SetupPath, `{"Domain": "panel.example", "Finished": true}`)
+	s.writeAsPanel(PanelVhost, string(PanelVhostConf(PanelHost{Domain: former})))
+	for name, aliases := range map[string][]string{"panel.example": nil, "former.example": nil, "a.example": {"panel.example"}, "b.example": {"former.example"}} {
+		wantError(t, apply(name, aliases...), rpc.CodeConflict, "is the address of the panel")
+	}
+	s.writeAsPanel(PanelVhost, string(PanelVhostConf(PanelHost{Domain: d})))
+	if err := os.Remove(s.at(SetupPath)); err != nil {
+		t.Fatal(err)
+	}
+	wantError(t, apply("panel.example"), rpc.CodeConflict, "is the address of the panel")
+	s.write(SetupPath, `{"Domain": "pan`)
+	if err := apply("panel.example"); err == nil {
+		t.Error("a site is created although nobody can tell the name of the panel")
+	}
+	s.write(SetupPath, `{"Domain": "panel.example", "Finished": true}`)
+	if err := apply("former.example"); err != nil {
+		t.Errorf("a name that the panel has no more: %v", err)
+	}
+}
+
 func TestSomeAddressesAreNotAskedForThePassword(t *testing.T) {
 	s := installed(t)
 	s.write(SetupPath, `{"Domain": "panel.example", "NoGate": true, "Finished": true}`)

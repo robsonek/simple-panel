@@ -61,7 +61,7 @@ Pliki do witryny kopiuj jako użytkownik tej witryny. Jeśli skopiuje je adminis
 ## Gdy nie możesz się połączyć
 
 - **„Permission denied (publickey)”:** klucza nie ma na zakładce albo Twój program używa innego. Wskaże go `ssh -i ~/.ssh/id_ed25519`, a po nim adres. Sprawdź też nazwę użytkownika.
-- **„Connection refused” albo brak odpowiedzi:** po pięciu nieudanych logowaniach w ciągu dziesięciu minut SSH przez godzinę nie wpuszcza nikogo z Twojego adresu, a panel też mu nie odpowiada. [Utracony dostęp](access.md#lost-access) mówi, jak zakończyć to od razu.
+- **„Connection refused” albo brak odpowiedzi:** po pięciu nieudanych logowaniach w ciągu dziesięciu minut SSH przez godzinę nie wpuszcza nikogo z Twojego adresu. [Utracony dostęp](access.md#lost-access) mówi, jak zakończyć to od razu.
 - **Zakładka pokazuje ostrzeżenie:** mówi ono, co jest nie tak. **Zastosuj ponownie klucze SSH** naprawia to, co zmieniono na serwerze, a najpierw mówi, co zrobi. Wymaga kodu, jeśli wpuszcza klucz, którego serwer teraz nie ma.
 - **Od aktualizacji panelu nikt nie może wejść do żadnej witryny:** zobacz niżej.
 

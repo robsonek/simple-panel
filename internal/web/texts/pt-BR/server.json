@@ -63,7 +63,7 @@
   "restart_it": "Reiniciar o {service}",
   "without_nginx": "Ninguém consegue acessar nenhum site até ele voltar a funcionar.",
   "without_mariadb": "Os sites ficam sem banco de dados até ele voltar a funcionar.",
-  "without_fail2ban": "Ninguém é impedido de tentar adivinhar senhas até ele voltar a funcionar.",
+  "without_fail2ban": "Ninguém é impedido de tentar adivinhar senhas do SSH até ele voltar a funcionar.",
   "without_cron": "Nenhuma tarefa cron de nenhum site é executada até ele voltar a funcionar.",
   "without_php": "O site mostra só erros até ele voltar a funcionar.",
   "not_after_restart": "Ele não inicia novamente com o servidor. Para mudar isso, execute no servidor: `{command}`",

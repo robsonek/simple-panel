@@ -9,6 +9,6 @@
 
   "wrong": "Login, senha ou código incorretos.",
   "passkey_refused": "O painel não aceita esta chave de acesso. Se ela foi removida da sua conta, exclua-a também do seu gerenciador de senhas.",
-  "refused": "{reason} Depois de cinco falhas em dez minutos, o servidor pode fechar o painel para o seu endereço por uma hora. O SSH continua aberto.",
-  "too_many": "Isso não foi verificado, porque já houve muitas tentativas malsucedidas. Tente novamente em 15 minutos. Se o painel parar de responder a você, ele volta a responder ao seu endereço em até uma hora."
+  "refused": "{reason} Depois de cinco falhas, o painel faz você esperar 15 minutos.",
+  "too_many": "Isso não foi verificado, porque já houve muitas tentativas malsucedidas. Tente novamente em 15 minutos."
 }

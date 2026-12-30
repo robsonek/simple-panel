@@ -59,7 +59,7 @@
   "restart_it": "Riavvia {service}",
   "without_nginx": "Nessuno può raggiungere alcun sito finché non è di nuovo in funzione.",
   "without_mariadb": "I siti restano senza database finché non è di nuovo in funzione.",
-  "without_fail2ban": "Finché non è di nuovo in funzione, a nessuno viene impedito di provare a indovinare le password.",
+  "without_fail2ban": "Finché non è di nuovo in funzione, a nessuno viene impedito di provare a indovinare le password di SSH.",
   "without_cron": "Finché non è di nuovo in funzione, non viene eseguito alcun cron job dei siti.",
   "without_php": "Il sito mostra solo errori finché non è di nuovo in funzione.",
   "not_after_restart": "Non si riavvia insieme al server. Per cambiarlo, esegui sul server: `{command}`",

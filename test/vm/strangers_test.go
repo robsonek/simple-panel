@@ -54,13 +54,13 @@ func checkForms(t *testing.T, b *browser) {
 		t.Error("that is too few")
 	}
 
-	conn, err := dialOutside(context.Background(), clientIP(8), "tcp", serverIP+":8443")
+	conn, err := dialOutside(context.Background(), clientIP(8), "tcp", serverIP+":443")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
 	client := tls.Client(conn, &tls.Config{InsecureSkipVerify: true})
-	fmt.Fprintf(client, "POST /sites HTTP/1.1\r\nHost: %s:8443\r\nAuthorization: Basic %s\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 60000\r\nConnection: close\r\n\r\na=",
+	fmt.Fprintf(client, "POST /sites HTTP/1.1\r\nHost: %s\r\nAuthorization: Basic %s\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 60000\r\nConnection: close\r\n\r\na=",
 		serverIP, base64.StdEncoding.EncodeToString([]byte(b.gate)))
 	began := time.Now()
 	if err := client.SetReadDeadline(began.Add(40 * time.Second)); err != nil {

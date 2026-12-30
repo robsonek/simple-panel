@@ -188,8 +188,8 @@ func portProblem(state api.FirewallStatus, list store.FirewallRules, rule api.Fi
 	}
 	// Those that never change, in case that the agent does not answer.
 	state.Fixed = append(slices.Clone(state.Fixed),
-		api.FixedPort{Port: "80", Proto: "tcp", Purpose: "Websites"}, api.FixedPort{Port: "443", Proto: "tcp", Purpose: "Websites"},
-		api.FixedPort{Port: "443", Proto: "udp", Purpose: "Websites"}, api.FixedPort{Port: "8443", Proto: "tcp", Purpose: "The panel"})
+		api.FixedPort{Port: "80", Proto: "tcp", Purpose: "Websites"}, api.FixedPort{Port: "443", Proto: "tcp", Purpose: "Websites and the panel"},
+		api.FixedPort{Port: "443", Proto: "udp", Purpose: "Websites"})
 	if fixed, ok := fixedPortOf(state, rule); ok {
 		return texts.Of("firewall.port_of_server", "port", portName(rule), "purpose", purposeInText(fixed))
 	}

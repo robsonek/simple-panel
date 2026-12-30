@@ -136,7 +136,6 @@
   "never_ping_here": "A ping to this server cannot be allowed.",
   "never_ping": "Only an exception for the whole address, without a port, allows a ping.",
 
-  "who_panel": "The panel itself",
   "who_ssh": "SSH",
   "who_own_application": "The application of this site",
   "who_application": "The application of {site}, as far as the panel can tell, past the password of that site",
@@ -270,7 +269,6 @@
   "today_not_found": "it could not be found out.",
   "today_not_certain": "**Not certain:** {reason}",
   "today_elsewhere": "**Not certain:** this server has containers, or rules that forward connections. So behind a port there can be something else than what listens there, also a part of another site.",
-  "today_panel": "The panel itself.",
   "today_ssh": "SSH.",
   "today_own_application": "The application of this site.",
   "today_application": "The application of {site} as far as the panel can tell, which is reached here past the password of that site.",

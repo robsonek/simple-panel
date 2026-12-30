@@ -61,7 +61,7 @@ Copy files into a site with the login of the site. If the administrator has copi
 ## If you cannot connect
 
 - **"Permission denied (publickey)":** the key is not on the tab, or your program uses another one. `ssh -i ~/.ssh/id_ed25519` followed by the address names it. Look at the user name as well.
-- **"Connection refused", or no answer:** after five failed logins within ten minutes, SSH lets nobody in from your address for an hour, and the panel does not answer it either. [Lost access](access.md#lost-access) says how to end that at once.
+- **"Connection refused", or no answer:** after five failed logins within ten minutes, SSH lets nobody in from your address for an hour. [Lost access](access.md#lost-access) says how to end that at once.
 - **The tab shows a warning:** it says what is wrong. **Apply the SSH keys again** repairs what was changed on the server, and says first what that does. It takes a code if it lets in a key that the server does not have now.
 - **Nobody gets into any site since an update of the panel:** see below.
 

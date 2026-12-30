@@ -105,7 +105,7 @@ func TestServeUsesTheSocketOfSystemd(t *testing.T) {
 	activate(t, "1", socketFile(t, path))
 	// The group and the path of the flags are of no use then: systemd has set up
 	// the socket.
-	log, stop := runUntilListening(t, "serve", "--db", filepath.Join(t.TempDir(), "panel.db"), "--socket-group", "no-such-group")
+	log, stop := runUntilListening(t, "serve", "--db", filepath.Join(t.TempDir(), "panel.db"), "--socket-group", "no-such-group", "--agent-socket", agentWithAddresses(t))
 	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return new(net.Dialer).DialContext(ctx, "unix", path)

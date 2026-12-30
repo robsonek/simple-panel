@@ -4,7 +4,7 @@ The panel has two locks: your own password, and a code from your authenticator a
 
 ## Signing in
 
-1. Open the address of the panel, such as `https://panel.example.com:8443/`.
+1. Open the address of the panel, such as `https://panel.example.com/`.
 2. Enter your login, your password and the code that the app shows now, and choose **Sign in**.
 
 A session ends after one hour in which you do nothing, and after 12 hours in any case. To end it yourself, choose your name at the top of any page, and then **Sign out**.
@@ -48,7 +48,7 @@ A new passkey always takes the password and a code, and never another passkey, b
 
 Passkeys need three things:
 
-- **The domain of the panel.** They do not work at the IP address, nor if something in front of the server passes another port on to 8443, and each one only works at the domain at which it was made. If you [give the panel another domain](#another-domain-or-e-mail-address), sign in there with your password and a code, add new passkeys and remove the old ones.
+- **The domain of the panel.** They do not work at the IP address, nor at another port than 443 that something in front of the server passes on, and each one only works at the domain at which it was made. If you [give the panel another domain](#another-domain-or-e-mail-address), sign in there with your password and a code, add new passkeys and remove the old ones.
 - **A certificate that the browser trusts.** If the browser warns of the certificate, wait until the panel has one from Let's Encrypt.
 - **JavaScript** and a recent browser.
 
@@ -116,13 +116,15 @@ Run these commands on the server, in an SSH session as its administrator.
   ```
 
 - **Only the phone is lost.** Sign in with a recovery code. If the phone had a passkey, [remove it](#a-lost-device). To connect another phone, run the command above, which also gives you new recovery codes.
+- **The domain of the panel leads nowhere any more.** Open the [address of the server](#where-the-panel-answers) instead, such as `https://192.0.2.7/`. A passkey does not work there, your password with a code does.
 - **The browser shows "403 Forbidden".** Only some addresses can reach the panel, and yours has changed. This lets everybody reach the sign-in again, and you can then [allow the new address](#letting-only-some-addresses-in):
 
   ```sh
   sudo simple-panel access allow --any
   ```
 
-- **The panel does not answer after wrong passwords.** After five wrong ones within ten minutes, it cannot be reached from your address for an hour. After five failed logins over SSH, neither SSH nor the panel can be. Wait, or log in over SSH from another network, for example over your phone. The first command lists the blocked addresses, and the second one ends that for yours:
+- **The panel wants you to wait after wrong passwords.** After five wrong ones, nobody can sign in with a password for 15 minutes, neither from your address nor from anywhere to your account. A browser with which you have signed in during the last 90 days and since your last new password has five attempts of its own, and a [passkey](#passkeys) goes on working.
+- **SSH does not answer after wrong passwords.** After five failed logins within ten minutes, it cannot be reached from your address for an hour. The websites and the panel can. Wait, or log in over SSH from another network, for example over your phone. The first command lists the blocked addresses, and the second one ends that for yours:
 
   ```sh
   sudo fail2ban-client banned
@@ -192,8 +194,6 @@ This list has nothing to do with `sudo simple-panel access allow`, which lets on
 
 If the name of the panel is at Cloudflare, leave its proxy off ("DNS only"): the panel only sees the addresses of Cloudflare behind it, so neither works, and the wrong passwords of strangers can block you.
 
-A server that had the password before version 0.7 keeps it until you remove it.
-
 If you always come from the same addresses, let only those in, as the next part says. That keeps strangers out better than another password, and you can have both.
 
 ## Letting only some addresses in
@@ -210,6 +210,15 @@ Everybody else gets an error, before anything is asked for. This lets everybody 
 sudo simple-panel access allow --any
 ```
 
+## Where the panel answers
+
+The panel has port 443, like the websites. It answers in two places:
+
+- **At its domain,** such as `https://panel.example.com/`. No site can have this name.
+- **At the address of the server,** such as `https://192.0.2.7/`. So you still get in when something is wrong with the DNS. The browser warns there, because the certificate is not for the address.
+
+It does not answer the server itself, neither a site on it nor a tunnel over SSH. So somebody who has broken into a site cannot try the sign-in from inside, not even if [only some addresses](#letting-only-some-addresses-in) can reach the panel. That does not hold if the [public address of the server is at your provider](security.md#what-remains): do not let that address in then.
+
 ## Another domain or e-mail address
 
 ```sh
@@ -217,7 +226,7 @@ sudo simple-panel domain panel.example.com
 sudo simple-panel email you@example.com
 ```
 
-The first one gives the panel another domain. If it leads to this server, the panel gets a certificate from Let's Encrypt for it. The panel also goes on answering at the IP address. [Passkeys](#passkeys) that were made at another domain do not work at the new one. The second one changes the address to which Let's Encrypt can write, which is possible on the page **Server** as well.
+The first one gives the panel another domain. If it leads to this server, the panel gets a certificate from Let's Encrypt for it. The panel also goes on answering at the [address of the server](#where-the-panel-answers). [Passkeys](#passkeys) that were made at another domain do not work at the new one. The second one changes the address to which Let's Encrypt can write, which is possible on the page **Server** as well.
 
 ## Commands on the server
 

@@ -63,7 +63,7 @@
   "restart_it": "Redémarrer {service}",
   "without_nginx": "Tant qu’il ne fonctionne pas de nouveau, aucun site n’est accessible.",
   "without_mariadb": "Tant qu’il ne fonctionne pas de nouveau, les sites n’ont pas de base de données.",
-  "without_fail2ban": "Tant qu’il ne fonctionne pas de nouveau, rien n’empêche quelqu’un de chercher à deviner des mots de passe.",
+  "without_fail2ban": "Tant qu’il ne fonctionne pas de nouveau, rien n’empêche quelqu’un de chercher à deviner des mots de passe SSH.",
   "without_cron": "Tant qu’il ne fonctionne pas de nouveau, aucune tâche cron des sites ne s’exécute.",
   "without_php": "Tant qu’il ne fonctionne pas de nouveau, le site n’affiche que des erreurs.",
   "not_after_restart": "Il ne redémarre pas avec le serveur. Pour changer cela, lancez sur le serveur : `{command}`",

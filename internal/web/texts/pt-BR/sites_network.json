@@ -156,7 +156,6 @@
   "never_ping_here": "Um ping para este servidor não pode ser permitido.",
   "never_ping": "Só uma exceção para o endereço inteiro, sem porta, permite um ping.",
 
-  "who_panel": "O próprio painel",
   "who_ssh": "SSH",
   "who_own_application": "A aplicação deste site",
   "who_application": "A aplicação do site {site}, até onde o painel consegue saber, sem passar pela senha daquele site",
@@ -290,7 +289,6 @@
   "today_not_found": "não foi possível descobrir.",
   "today_not_certain": "**Sem certeza:** {reason}",
   "today_elsewhere": "**Sem certeza:** este servidor tem contêineres ou regras que encaminham conexões. Por isso, por trás de uma porta pode haver outra coisa além do que escuta ali, também uma parte de outro site.",
-  "today_panel": "O próprio painel.",
   "today_ssh": "SSH.",
   "today_own_application": "A aplicação deste site.",
   "today_application": "A aplicação do site {site}, até onde o painel consegue saber, que é acessada aqui sem passar pela senha daquele site.",

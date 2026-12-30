@@ -63,7 +63,7 @@
   "restart_it": "Restart {service}",
   "without_nginx": "Nobody can reach any site until it runs again.",
   "without_mariadb": "Sites have no database until it runs again.",
-  "without_fail2ban": "Nobody is kept from guessing passwords until it runs again.",
+  "without_fail2ban": "Nobody is kept from guessing passwords of SSH until it runs again.",
   "without_cron": "No cron job of any site runs until it runs again.",
   "without_php": "The site shows only errors until it runs again.",
   "not_after_restart": "It does not start again with the server. To change that, run on the server: `{command}`",

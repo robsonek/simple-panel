@@ -127,9 +127,9 @@ type browser struct {
 
 func newBrowser(from string) *browser {
 	jar, _ := cookiejar.New(nil)
-	b := &browser{base: "https://" + serverIP + ":8443", from: from}
+	b := &browser{base: "https://" + serverIP, from: from}
 	if strings.Contains(from, ":") {
-		b.base = "https://[" + serverIPv6 + "]:8443"
+		b.base = "https://[" + serverIPv6 + "]"
 	}
 	b.Client = &http.Client{
 		Timeout: 20 * time.Second,
@@ -142,7 +142,10 @@ func newBrowser(from string) *browser {
 				return nil
 			}},
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				_, port, _ := net.SplitHostPort(addr)
+				name, port, _ := net.SplitHostPort(addr)
+				if base := strings.TrimPrefix(b.base, "https://"); port == "443" && strings.Trim(base, "[]") == name && panelOfAnEarlierVersion() {
+					port = "8443"
+				}
 				host := serverIP
 				if strings.Contains(from, ":") {
 					host = serverIPv6
@@ -153,6 +156,12 @@ func newBrowser(from string) *browser {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return b
+}
+
+// panelOfAnEarlierVersion reports whether the panel has a port of its own, as before version 0.7.
+func panelOfAnEarlierVersion() bool {
+	conf, err := os.ReadFile("/etc/simple-panel/nginx/sites/panel.conf")
+	return err == nil && strings.Contains(string(conf), "listen 8443 ")
 }
 
 func fingerprintOf(der []byte) string {
@@ -603,7 +612,7 @@ func TestSetupFromScratch(t *testing.T) {
 
 	checkTLSVersions(t)
 	checkOpenPorts(t)
-	checkPanelNames(t, "", "")
+	checkPanelNames(t, "")
 	if rules := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(rules, logged) {
 		t.Errorf("the setup has replaced a rule of the owner:\n%s", rules)
 	}
@@ -668,7 +677,7 @@ func afterReboot(t *testing.T, state setupState) {
 	checkLoginOverSSH(t, state.Key)
 	eventually(t, "fail2ban has all jails", func() bool {
 		out, _ := exec.Command("/usr/bin/fail2ban-client", "status").Output()
-		return strings.Contains(string(out), "simple-panel-gate, simple-panel-login, sshd")
+		return strings.Contains(string(out), "Jail list:\tsshd\n")
 	})
 	if state := property(t, stockFPM, "ActiveState"); state != "inactive" {
 		t.Errorf("the stock PHP service is %s", state)
@@ -823,33 +832,37 @@ func TestSetupLooksAtSSHFirst(t *testing.T) {
 }
 
 // checkPanelNames makes sure that the panel answers at its addresses and at its domain, if
-// it has one. With any other name, for example that of a site, it does not even ask for a
-// password: the site would get the cookie of the session.
-func checkPanelNames(t *testing.T, gate, domain string) {
+// it has one. For any other name, for example that of a site, nginx does not even show the certificate
+// of the panel: the site would get the cookie of the session.
+func checkPanelNames(t *testing.T, domain string) {
 	t.Helper()
 	b := newBrowser(clientIP(6))
-	b.gate = gate
-	names := map[string]int{
-		serverIP: 200, "[" + serverIPv6 + "]": 200, "192.0.2.77": 200, // behind NAT it does not know its own
-		"shop.example.com": 421, "localhost": 421, "1.2.3.4.example.com": 421, "panel-test": 421,
+	names := map[string]bool{
+		serverIP: true, "[" + serverIPv6 + "]": true, "192.0.2.77": true, // behind NAT it does not know its own
+		"shop.example.com": false, "SHOP.example.com": false, "shop.example.com.": false, "localhost": false, "1.2.3.4.example.com": false, "panel-test": false,
 	}
 	if domain != "" {
-		names[domain], names[strings.ToUpper(domain)] = 200, 200
-		names["x"+domain], names[domain+".example.com"], names[strings.Replace(domain, ".", "-", 1)] = 421, 421, 421
+		names[domain], names[strings.ToUpper(domain)], names[domain+"."] = true, true, true
+		names["x"+domain], names[domain+".example.com"], names[strings.Replace(domain, ".", "-", 1)] = false, false, false
 	}
-	for name, want := range names {
-		a, err := b.try("GET", "https://"+name+":8443/login", nil)
-		if err != nil || a.status != want || want == 421 && (strings.Contains(a.body, "<form") || len(a.header["Set-Cookie"]) > 0 || !strings.Contains(a.body, "not the address of the panel")) {
-			t.Errorf("the panel as %s: %d, %v, want %d\n%.200s", name, a.status, err, want, a.body)
+	for name, answers := range names {
+		a, err := b.try("GET", "https://"+name+"/login", nil)
+		if answers && (err != nil || a.status != 200) || !answers && !isUnknownName(err) {
+			t.Errorf("the panel as %s: %d, %v, want an answer: %v\n%.200s", name, a.status, err, answers, a.body)
 		}
 		time.Sleep(150 * time.Millisecond) // nginx limits the rate
 	}
 }
 
+// isUnknownName reports whether nginx has ended a connection because it has no server with the name.
+func isUnknownName(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "unrecognized name")
+}
+
 func checkTLSVersions(t *testing.T) {
 	t.Helper()
 	for version, want := range map[uint16]bool{tls.VersionTLS10: false, tls.VersionTLS11: false, tls.VersionTLS12: true, tls.VersionTLS13: true} {
-		conn, err := dialOutside(t.Context(), clientIP(2), "tcp", serverIP+":8443")
+		conn, err := dialOutside(t.Context(), clientIP(2), "tcp", serverIP+":443")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -875,7 +888,7 @@ func checkOpenPorts(t *testing.T) {
 		if host == serverIPv6 {
 			from = "fd00:5::2"
 		}
-		for port, want := range map[int]bool{22: true, 80: true, 443: true, 8443: true, 3306: false, tcpProbe: false} {
+		for port, want := range map[int]bool{22: true, 80: true, 443: true, 3306: false, tcpProbe: false} {
 			if got := reaches(from, host, port); got != want {
 				t.Errorf("port %d of %s can be reached from outside: %v, want %v", port, host, got, want)
 			}
@@ -888,8 +901,8 @@ func checkOpenPorts(t *testing.T) {
 		}
 	}
 	rules := output(t, "/usr/sbin/ufw", "show", "added")
-	if n := strings.Count(rules, "\nufw "); n != 5 {
-		t.Errorf("%d firewall rules, want 5:\n%s", n, rules)
+	if n := strings.Count(rules, "\nufw "); n != 4 {
+		t.Errorf("%d firewall rules, want 4:\n%s", n, rules)
 	}
 	if n := sql(t, "SELECT @@max_connections"); n != "400" {
 		t.Errorf("max_connections = %s", n)
@@ -1047,11 +1060,11 @@ func checkRequests(t *testing.T, b *browser) {
 	if strings.Contains(journalOf(t, serveUnit), "8.8.") {
 		t.Error("the panel believed the client")
 	}
-	// Its own origin includes the port; the check of the panel compares both.
+	// The check of the panel compares the name and the port.
 	if a := stranger.post(t, "/login", form, "Origin", stranger.base); a.status != 422 {
 		t.Errorf("form from the panel: %d", a.status)
 	}
-	for _, origin := range []string{"https://" + serverIP, "https://evil.example:8443"} {
+	for _, origin := range []string{"https://" + serverIP + ":8443", "https://evil.example"} {
 		if a := stranger.post(t, "/login", form, "Origin", origin); a.status != 403 {
 			t.Errorf("form from %s: %d", origin, a.status)
 		}

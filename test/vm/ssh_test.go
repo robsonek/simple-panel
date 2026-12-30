@@ -1468,12 +1468,11 @@ func TestSetupSiteSSH(t *testing.T) {
 	checkForgedSSHLines(t, ola)
 	rotate(t)
 	b = newBrowser(clientIP(13))
-	withGate(t)
-	b.gate = "panel:wrong"
-	for range 5 {
-		b.get(t, "/")
+	for i, want := range []int{422, 422, 422, 422, 422, 429} {
+		if a := b.post(t, "/login", url.Values{"login": {"nobody"}, "password": {"x"}, "code": {"1"}}); a.status != want {
+			t.Errorf("wrong password %d: %d", i+1, a.status)
+		}
 	}
-	checkBanned(t, "simple-panel-gate", clientIP(13)) // from the new file
 
 	// Without the panel.
 	aptGet(t, "remove", "simple-panel")

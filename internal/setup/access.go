@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
-	"os"
 	"slices"
 	"strings"
 
@@ -36,6 +35,9 @@ func ParseNetworks(args []string) ([]netip.Prefix, error) {
 
 // AllowAccess lets only these networks reach the panel, or everybody if there are none.
 func (s *Setup) AllowAccess(ctx context.Context, networks []netip.Prefix) error {
+	if len(networks) > 0 && !slices.ContainsFunc(networks, func(n netip.Prefix) bool { return !n.Addr().IsLoopback() }) {
+		return errors.New("nobody could reach the panel then: it does not answer this server itself, neither its sites nor a tunnel over SSH. Allow the address from which you open it")
+	}
 	if err := s.loadFinished(); err != nil {
 		return err
 	}
@@ -125,17 +127,11 @@ func (s *Setup) ResetGate(ctx context.Context) error {
 	} else if restricted {
 		b.WriteString("Only some addresses can reach the panel. To let everybody in: sudo simple-panel access allow --any\n")
 	}
-	closed := "the panel for an hour. SSH stays open."
-	// The jails of an earlier version also close SSH. Only the setup writes them.
-	if jails, err := os.ReadFile(s.at(jailConf)); err == nil && strings.Count(string(jails), "\nport = "+panelPort+"\n") < 2 {
-		closed = "the panel and SSH for an hour, until \"sudo simple-panel setup\" has been run again, which leaves SSH open."
-	}
 	if n := len(s.record.Ungated); n > 0 {
 		fmt.Fprintf(&b, "These are not asked for it:\n%s", list(s.record.Ungated))
 	}
 	b.WriteString("To ask for no password in front of the panel: sudo simple-panel access off\n" +
-		"Reload every open page of the panel, and enter the new password there: until then, the browser can go on sending the previous one.\n" +
-		"After 5 wrong passwords within 10 minutes, an address cannot reach " + closed + " To end that sooner: sudo fail2ban-client unban ADDRESS\n")
+		"Reload every open page of the panel, and enter the new password there.\n")
 	_, err = fmt.Fprint(s.out, b.String())
 	s.audit(ctx, "gate.password", gateUser)
 	return errors.Join(broken, err)

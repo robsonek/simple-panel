@@ -136,7 +136,6 @@
   "never_ping_here": "Nie można zezwolić na ping do tego serwera.",
   "never_ping": "Na ping pozwala tylko wyjątek dla całego adresu, bez portu.",
 
-  "who_panel": "Sam panel",
   "who_ssh": "SSH",
   "who_own_application": "Aplikacja tej witryny",
   "who_application": "Aplikacja witryny {site}, na ile panel może to ustalić, z pominięciem hasła tamtej witryny",
@@ -270,7 +269,6 @@
   "today_not_found": "nie udało się tego ustalić.",
   "today_not_certain": "**Nie ma pewności:** {reason}",
   "today_elsewhere": "**Nie ma pewności:** ten serwer ma kontenery albo reguły, które przekazują połączenia dalej. Za portem może więc być coś innego niż to, co na nim nasłuchuje, także część innej witryny.",
-  "today_panel": "Sam panel.",
   "today_ssh": "SSH.",
   "today_own_application": "Aplikacja tej witryny.",
   "today_application": "Aplikacja witryny {site}, na ile panel może to ustalić, dostępna tutaj z pominięciem hasła tamtej witryny.",

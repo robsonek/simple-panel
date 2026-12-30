@@ -56,12 +56,12 @@ func (s *Setup) nameSSHDoubts(ctx context.Context) error {
 	return nil
 }
 
-// webLimit describes a port of the panel or of the websites that the firewall only opens
+// webLimit describes a port of the websites, one of which the panel has as well, that the firewall only opens
 // for some people, or returns "".
 func webLimit(present firewall.Rules, port string) string {
 	what := "the websites"
-	if port == panelPort+"/tcp" {
-		what = "the panel"
+	if strings.HasPrefix(port, "443/") { // the same words for both, so that a rule about both is named once
+		what = "the websites and the panel"
 	}
 	return present.Web(port).Limit(what, port)
 }

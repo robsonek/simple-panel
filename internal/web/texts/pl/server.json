@@ -63,7 +63,7 @@
   "restart_it": "Uruchom ponownie {service}",
   "without_nginx": "Dopóki nie ruszy, nikt nie wejdzie na żadną witrynę.",
   "without_mariadb": "Dopóki nie ruszy, witryny nie mają baz danych.",
-  "without_fail2ban": "Dopóki nie ruszy, nic nie powstrzymuje zgadywania haseł.",
+  "without_fail2ban": "Dopóki nie ruszy, nic nie powstrzymuje zgadywania haseł do SSH.",
   "without_cron": "Dopóki nie ruszy, nie działa żadne zadanie crona żadnej witryny.",
   "without_php": "Dopóki nie ruszy, witryna pokazuje tylko błędy.",
   "not_after_restart": "Nie uruchamia się razem z serwerem. Aby to zmienić, wykonaj na serwerze: `{command}`",

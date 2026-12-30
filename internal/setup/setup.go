@@ -177,7 +177,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 	s.steps = []step{
 		{"Adding the package repositories of PHP, nginx and MariaDB", s.repositories},
 		{"Installing the firewall, fail2ban and other tools", s.tools},
-		{"Closing all ports except those of SSH, the websites and the panel", s.firewall},
+		{"Closing all ports except those of SSH and the websites", s.firewall},
 		{"Preparing the administrator account", s.admin},
 		{"Letting SSH sessions tell how they were opened", s.sshSessions},
 		{"Turning on automatic security updates", s.updates},
@@ -185,7 +185,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		{"Installing PHP", s.php}, // on a later run it may be another version than ident.DefaultPHP
 		{"Installing MariaDB, for programs on this server only", s.mariadb},
 		{"Turning on daily backups", s.backups},
-		{"Making the panel answer on port 8443", s.panel},
+		{"Making the panel answer", s.panel},
 		{"Blocking addresses that guess passwords", s.fail2ban},
 		{"Checking that the panel answers", s.finish},
 	}

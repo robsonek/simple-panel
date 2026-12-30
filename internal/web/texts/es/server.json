@@ -59,7 +59,7 @@
   "restart_it": "Reiniciar {service}",
   "without_nginx": "Nadie puede abrir ningún sitio hasta que vuelva a estar en marcha.",
   "without_mariadb": "Los sitios no tienen base de datos hasta que vuelva a estar en marcha.",
-  "without_fail2ban": "Nada impide que alguien pruebe contraseñas hasta que vuelva a estar en marcha.",
+  "without_fail2ban": "Nada impide que alguien pruebe contraseñas de SSH hasta que vuelva a estar en marcha.",
   "without_cron": "No se ejecuta ninguna tarea de cron de ningún sitio hasta que vuelva a estar en marcha.",
   "without_php": "El sitio solo muestra errores hasta que vuelva a estar en marcha.",
   "not_after_restart": "No arranca de nuevo con el servidor. Para cambiarlo, ejecuta en el servidor: `{command}`",

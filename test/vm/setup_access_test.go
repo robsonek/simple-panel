@@ -133,7 +133,7 @@ func TestSSHConfirm(t *testing.T) {
 		}
 		probe.Close()
 	}
-	if jails, err := os.ReadFile("/etc/fail2ban/jail.d/simple-panel.conf"); err != nil || strings.Count(string(jails), "port = 2222,8443\n") != 1 {
+	if jails, err := os.ReadFile("/etc/fail2ban/jail.d/simple-panel.conf"); err != nil || strings.Count(string(jails), "port = 2222\n") != 1 {
 		t.Errorf("fail2ban does not know the port of SSH: %v\n%s", err, jails)
 	}
 
@@ -360,7 +360,7 @@ func moveSSH(t *testing.T, key string, from, to int) {
 	if rules := output(t, "/usr/sbin/ufw", "show", "added"); strings.Contains(rules, fmt.Sprintf("allow %d/tcp", from)) {
 		t.Errorf("the old port stays open:\n%s", rules)
 	}
-	if jails, err := os.ReadFile("/etc/fail2ban/jail.d/simple-panel.conf"); err != nil || strings.Count(string(jails), fmt.Sprintf("port = %d,8443\n", to)) != 1 {
+	if jails, err := os.ReadFile("/etc/fail2ban/jail.d/simple-panel.conf"); err != nil || strings.Count(string(jails), fmt.Sprintf("port = %d\n", to)) != 1 {
 		t.Errorf("fail2ban does not know the new port: %v\n%s", err, jails)
 	}
 
@@ -420,7 +420,7 @@ func checkDomain(t *testing.T) {
 		t.Errorf("ACME challenge: %d %q", a.status, a.body)
 	}
 	for path, want := range map[string]string{"/": "/", "/sites?a=b": "/sites?a=b", "/.well-known/x": "/.well-known/x"} {
-		if a := b.get(t, "http://panel.test"+path); a.status != 302 || a.header.Get("Location") != "https://panel.test:8443"+want {
+		if a := b.get(t, "http://panel.test"+path); a.status != 302 || a.header.Get("Location") != "https://panel.test"+want {
 			t.Errorf("%s on port 80: %d %s", path, a.status, a.header.Get("Location"))
 		}
 	}
@@ -428,8 +428,8 @@ func checkDomain(t *testing.T) {
 		t.Errorf("unknown challenge: %d", a.status)
 	}
 	for _, name := range []string{"panel.test", serverIP} {
-		if a := b.get(t, "https://"+name+":8443/"); a.status != 303 {
-			t.Errorf("https://%s:8443/: %d", name, a.status)
+		if a := b.get(t, "https://"+name+"/"); a.status != 303 {
+			t.Errorf("https://%s/: %d", name, a.status)
 		}
 	}
 	if _, err := b.try("GET", "http://"+serverIP+"/", nil); err == nil {
@@ -463,21 +463,19 @@ func checkBanned(t *testing.T, jail, address string) {
 	if strings.Contains(address, ":") {
 		host = serverIPv6
 	}
-	// Whoever fails at the panel needs SSH to help himself.
-	for port, want := range map[int]bool{22: jail != "sshd", 8443: false, 443: true, 80: true} {
+	// Everybody behind the address keeps the websites, and the panel with them.
+	for port, want := range map[int]bool{22: false, 443: true, 80: true} {
 		eventually(t, fmt.Sprintf("%s reaches port %d: %v", address, port, want), func() bool { return reaches(address, host, port) == want })
 	}
 }
 
 func checkFree(t *testing.T, address string) {
 	t.Helper()
-	for _, jail := range []string{"sshd", "simple-panel-gate", "simple-panel-login"} {
-		if banned(jail, address) {
-			t.Errorf("%s is banned by %s", address, jail)
-		}
+	if banned("sshd", address) {
+		t.Errorf("%s is banned", address)
 	}
 	if !strings.Contains(address, ":") && strings.HasPrefix(address, "198.18.0.") {
-		if !reaches(address, serverIP, 22) || !reaches(address, serverIP, 8443) {
+		if !reaches(address, serverIP, 22) || !reaches(address, serverIP, 443) {
 			t.Errorf("%s cannot reach SSH or the panel", address)
 		}
 	}
@@ -493,7 +491,7 @@ func TestFail2ban(t *testing.T) {
 	// An earlier run was killed when useradd had written /etc/passwd but not made
 	// the home directory.
 	output(t, "/usr/sbin/useradd", "--no-create-home", "--user-group", "--shell", "/bin/bash", "admin")
-	record := fmt.Sprintf(`{"Email": "admin@example.com", "AdminUser": "admin", "AdminKey": %q, "AdminCreated": true, "EmergencyPassword": true}`, public)
+	record := fmt.Sprintf(`{"Email": "admin@example.com", "AdminUser": "admin", "AdminKey": %q, "AdminCreated": true, "EmergencyPassword": true, "NoGate": true}`, public)
 	if err := os.WriteFile("/etc/simple-panel/setup.json", []byte(record), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -507,7 +505,7 @@ func TestFail2ban(t *testing.T) {
 	checkOwner(t, "/home/admin/.bashrc", admin.Uid, admin.Gid, 0o600)
 	checkOwner(t, "/home/admin/.ssh/authorized_keys", admin.Uid, admin.Gid, 0o600)
 
-	for jail, want := range map[string]string{"sshd": "_SYSTEMD_UNIT=ssh.service", "simple-panel-login": "_SYSTEMD_UNIT=simple-panel.service"} {
+	for jail, want := range map[string]string{"sshd": "_SYSTEMD_UNIT=ssh.service"} {
 		if got := strings.Split(strings.TrimSpace(output(t, "/usr/bin/fail2ban-client", "get", jail, "journalmatch")), "\n"); got[len(got)-1] != want {
 			t.Errorf("the jail %s believes %q", jail, got)
 		}
@@ -525,77 +523,47 @@ func TestFail2ban(t *testing.T) {
 	for i := range 20 {
 		visitor.get(t, fmt.Sprintf("http://shop.test/wp-login.php?%d", i),
 			"Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("panel:wrong")),
-			"User-Agent", clientIP(10)+" login failed", "Referer", "2026-12-23T10:00:00+01:00 "+clientIP(10)+" gate login failed")
+			"User-Agent", clientIP(10)+" login failed")
 	}
 
-	// A browser asks without the password first.
-	first := newBrowser(clientIP(11))
-	for range 15 {
-		first.get(t, "/")
-	}
-	// Four mistakes, and then the right password.
+	// Wrong passwords in front of the panel, in whatever way they look like something else.
 	clumsy := newBrowser(clientIP(12))
-	clumsy.gate = "panel:wrong"
-	for range 4 {
-		clumsy.get(t, "/")
+	for _, wrong := range []string{"panel:wrong", "x\n" + clientIP(15) + " login failed:x", ":", "team:" + strings.Repeat("x", 2000)} {
+		clumsy.gate = wrong
+		if a := clumsy.get(t, "/login"); a.status != 401 {
+			t.Errorf("in front of the panel with %.20q: %d", wrong, a.status)
+		}
 	}
 	clumsy.gate = gate
 	if a := clumsy.get(t, "/login"); a.status != 200 {
 		t.Errorf("after four mistakes: %d", a.status)
 	}
 
-	for _, tt := range []struct{ from, jail string }{{clientIP(13), "simple-panel-gate"}, {"fd00:5::2", "simple-panel-gate"}} {
-		b := newBrowser(tt.from)
-		b.gate = "panel:wrong"
-		for range 5 {
-			b.get(t, "/")
-		}
-		checkBanned(t, tt.jail, tt.from)
-	}
-
-	// User names that look like the end of a line of the log, or like another one.
-	liar := newBrowser(clientIP(14))
-	victims := []string{"8.8.8.8", clientIP(15)}
-	names := []string{}
-	for _, victim := range victims {
-		names = append(names, `x", client: `+victim, `x" was not found in "/x", client: `+victim+`, server: _`,
-			"x\n2026-12-23T10:00:00+01:00 "+victim+" gate login failed", "x\n"+victim+" gate login failed\n", victim+" gate login failed")
-	}
-	for range 2 {
-		for _, name := range names {
-			liar.gate = name + ":x"
-			liar.try("GET", "/", nil) // fails once the address is banned
-		}
-	}
-	checkBanned(t, "simple-panel-gate", clientIP(14))
-	log, err := os.ReadFile("/var/log/simple-panel/nginx/panel-gate.log")
-	if err != nil {
-		t.Fatal(err)
-	}
-	line := regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d (198\.18\.0\.\d+|fd00:5::2) gate login failed$`)
-	for _, l := range strings.Split(strings.TrimSpace(string(log)), "\n") {
-		if !line.MatchString(l) {
-			t.Errorf("the client wrote into the log: %q", l)
-		}
-	}
-
-	// The login of the panel, behind the gate.
+	// The panel itself makes an address wait, and only at the panel. Whoever has signed in with his browser goes on there.
+	owner := newBrowser(clientIP(16))
+	owner.gate = gate
+	totp := owner.createAccount(t, out.link(t), "admin")
+	owner.signIn(t, "admin", totp)
+	owner.post(t, "/logout", url.Values{}, "Origin", owner.base)
 	guesser := newBrowser(clientIP(16))
 	guesser.gate = gate
-	for i := range 5 {
+	victims := []string{"8.8.8.8", clientIP(15)}
+	for i, want := range []int{422, 422, 422, 422, 422, 429} {
 		a := guesser.post(t, "/login", url.Values{"login": {fmt.Sprintf("x\n%s login failed", victims[1])}, "password": {"x"}, "code": {fmt.Sprint(i)}})
-		if a.status != 422 {
-			t.Errorf("failed login: %d", a.status)
+		if a.status != want {
+			t.Errorf("wrong password %d: %d, want %d", i+1, a.status, want)
 		}
 	}
-	checkBanned(t, "simple-panel-login", clientIP(16))
+	checkFree(t, clientIP(16))
+	owner.freshCode(t)
+	owner.signIn(t, "admin", totp)
 
 	if out, err := ssh(t, clientIP(17), "admin@"+serverIP, proof{password: "wrong", tries: 5}, "true"); err == nil {
 		t.Errorf("SSH accepts a wrong password: %s", out)
 	}
 	checkBanned(t, "sshd", clientIP(17))
 
-	for _, address := range append(victims, clientIP(10), clientIP(11), clientIP(12)) {
+	for _, address := range append(victims, clientIP(10), clientIP(12), clientIP(16)) {
 		checkFree(t, address)
 	}
 
@@ -619,13 +587,7 @@ func TestFail2ban(t *testing.T) {
 	// Real failures afterwards, so fail2ban has read the forged lines when these
 	// are banned.
 	ssh(t, clientIP(18), "admin@"+serverIP, proof{password: "wrong", tries: 5}, "true")
-	guesser = newBrowser(clientIP(19))
-	guesser.gate = gate
-	for i := range 5 {
-		guesser.post(t, "/login", url.Values{"login": {fmt.Sprintf("other%d", i)}, "password": {"x"}, "code": {"1"}})
-	}
 	checkBanned(t, "sshd", clientIP(18))
-	checkBanned(t, "simple-panel-login", clientIP(19))
 	for _, address := range forged {
 		checkFree(t, address)
 	}

@@ -3,6 +3,8 @@ package agent
 import (
 	"net/netip"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/robsonek/simple-panel/internal/ident"
 )
@@ -16,7 +18,6 @@ const (
 
 	PanelPasswords = configDir + "/gate.htpasswd"
 	PanelAllowList = nginxDir + "/panel-access.conf"
-	PanelGateLog   = nginxLogDir + "/panel-gate.log"
 
 	// panelAllowListPattern matches PanelAllowList and nothing else.
 	panelAllowListPattern = nginxDir + "/panel-access.con[f]"
@@ -41,12 +42,37 @@ func PanelVhostConf(host PanelHost) []byte {
 		"Ungated":          host.Ungated,
 		"Certificate":      PanelCertificate,
 		"AccessLog":        panelAccessLog,
-		"GateLog":          PanelGateLog,
 		"AllowListPattern": panelAllowListPattern,
 		"Passwords":        PanelPasswords,
 		"Socket":           panelSocket,
 		"ACMEDir":          acmeDir,
 	})
+}
+
+// panelNames returns the names of the panel: that in the record of the setup, and those in the virtual
+// host that nginx has. They only differ if something was cut off, or if the record is gone. nginx
+// takes the first of two virtual hosts with the same name, so no site may have either.
+func (a *Agent) panelNames() ([]string, error) {
+	setup, err := a.panelSetup()
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(a.at(PanelVhost))
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	var names []string
+	if setup.Domain != (ident.Domain{}) {
+		names = append(names, setup.Domain.String())
+	}
+	for _, m := range serverNames.FindAllSubmatch(data, -1) {
+		for _, name := range strings.Fields(string(m[1])) {
+			if name = strings.ToLower(strings.Trim(name, `"'`)); name != "_" && !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+	}
+	return names, nil
 }
 
 func panelVhostFile(setup panelSetup) file {

@@ -9,9 +9,8 @@ The firewall lets in only what the server needs. For websites you do not have to
 | Port | For |
 |---|---|
 | 22/tcp, or the one that you have given to SSH | SSH and SFTP |
-| 80/tcp and 443/tcp | websites |
+| 80/tcp and 443/tcp | websites, and the panel at 443 |
 | 443/udp | websites with HTTP/3 |
-| 8443/tcp | the panel |
 
 They are under **Ports of the server**, and the panel cannot close them. If one of them is not **Open**, the line below it says why, and what to do.
 
@@ -37,7 +36,7 @@ If you reach the server only through a port that you have opened, for example th
 - **Nothing listens on it.** The page **Firewall** says so beside the port. Start the program first. It has to listen at the address of the server, and not only at `127.0.0.1`.
 - **Your provider has a firewall as well.** Open the port there, too.
 - **Another rule keeps it closed.** The page names it.
-- **Your address is blocked.** After wrong passwords, your address cannot reach the panel, or neither the panel nor SSH, for an hour. See [Lost access](access.md#lost-access).
+- **Your address is blocked.** After wrong passwords for SSH, your address cannot reach SSH for an hour. See [Lost access](access.md#lost-access).
 
 If the page says that the server does not have all of your ports, or that the last change has failed, choose **Apply the rules again**. It says first what it opens and closes.
 

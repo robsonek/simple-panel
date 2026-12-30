@@ -59,7 +59,7 @@
   "restart_it": "{service} neu starten",
   "without_nginx": "Bis der Dienst wieder läuft, ist keine Website erreichbar.",
   "without_mariadb": "Bis der Dienst wieder läuft, haben Websites keine Datenbank.",
-  "without_fail2ban": "Bis der Dienst wieder läuft, wird niemand am Erraten von Passwörtern gehindert.",
+  "without_fail2ban": "Bis der Dienst wieder läuft, wird niemand am Erraten von SSH-Passwörtern gehindert.",
   "without_cron": "Bis der Dienst wieder läuft, wird auf keiner Website ein Cronjob ausgeführt.",
   "without_php": "Bis der Dienst wieder läuft, zeigt die Website nur Fehler.",
   "not_after_restart": "Der Dienst startet nicht wieder mit dem Server. Um das zu ändern, führen Sie auf dem Server diesen Befehl aus: `{command}`",
