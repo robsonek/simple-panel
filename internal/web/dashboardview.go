@@ -350,15 +350,13 @@ func (b bar) fromElsewhere() bar {
 	return b
 }
 
-// adviceLine counts the recommendations that are no warnings, which are on the page already.
+// adviceLine counts the recommendations.
 func (h *health) adviceLine() *adviceLine {
 	var line *adviceLine
 	for _, a := range h.Advice {
-		switch {
-		case a.warns():
-		case line == nil:
+		if line == nil {
 			line = &adviceLine{1, a.Title, "advice-of-" + a.Key}
-		default:
+		} else {
 			line.N++
 			line.To = adviceSection
 		}

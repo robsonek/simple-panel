@@ -452,10 +452,10 @@ func (p *serverPanel) wantOnTheServerPage() {
 			p.t.Errorf("%s: it is on top, and can wait", texts.InEnglish(w.Title))
 		case w.Listed && (row || !strings.Contains(strings.ToLower(text), strings.ToLower(inTheLists[w.Key]))):
 			p.t.Errorf("%s: no list says it, or it is there twice: %s", texts.InEnglish(w.Title), text)
-		case w.Kind != "danger" && !w.Listed && w.Section != adviceSection && !row:
+		case w.Kind != "danger" && !w.Listed && !row:
 			p.t.Errorf("%s: not in its section: %s", texts.InEnglish(w.Title), text)
 		}
-		if w.Section != "" && !leadsTo(page, w.Section, firstWords(w.Title)) && !w.Listed && w.Section != adviceSection {
+		if w.Section != "" && !leadsTo(page, w.Section, firstWords(w.Title)) && !w.Listed {
 			p.t.Errorf("%s: the link of the dashboard leads past it, to %s", texts.InEnglish(w.Title), w.Section)
 		}
 		if w.Command != "" && !strings.Contains(page.body, html.EscapeString(w.Command)) {

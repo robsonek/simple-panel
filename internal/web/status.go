@@ -245,9 +245,7 @@ func (h *health) fillServer(to *status.Server) {
 		}
 	}
 	for _, a := range h.Advice {
-		if !a.warns() {
-			to.Recommendations = append(to.Recommendations, status.Problem{Key: a.Key, Title: texts.InEnglish(a.Title), Text: texts.InEnglish(a.Why), Command: a.Command})
-		}
+		to.Recommendations = append(to.Recommendations, status.Problem{Key: a.Key, Title: texts.InEnglish(a.Title), Text: texts.InEnglish(a.Why), Command: a.Command})
 	}
 }
 

@@ -26,7 +26,7 @@ func installed(t *testing.T, sites ...api.SiteSpec) *server {
 	s.running[nginxService], s.running[fail2banService], s.running[mariadbService] = true, true, true
 	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
 	s.write(PanelVhost, string(PanelVhostConf(PanelHost{})))
-	s.write(MariaDBConf, string(mariadbConfig(false)))
+	s.write(MariaDBConf, s.mariadbOptions())
 	s.write(mariadbDropIn, string(MariaDBDropIn()))
 	s.write(mariadbProgram, "")
 	s.write(fail2banClient, "")
@@ -70,6 +70,17 @@ func (s *server) listed() api.FileList {
 		s.t.Fatal(err)
 	}
 	return list
+}
+
+// mariadbOptions returns the configuration of MariaDB for this server.
+func (s *server) mariadbOptions() string {
+	s.t.Helper()
+	s.write("/proc/meminfo", "MemTotal: 2000000 kB\n")
+	data, err := MariaDBConfig(s.root)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return string(data)
 }
 
 func TestAnUpgradeWritesTheFilesOfASiteAgain(t *testing.T) {
