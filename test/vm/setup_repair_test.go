@@ -82,6 +82,25 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		t.Errorf("something was repaired:\n%s", out)
 	}
 
+	// The record of the sites, which the first setup has written, and no later one makes up.
+	const sites = "/var/lib/simple-panel/accounts.json"
+	checkOwner(t, sites, 0, 0, 0o600)
+	record := output(t, "/usr/bin/cat", sites)
+	mustRun(t, "backup", "run")
+	if err := os.Remove(sites); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := simplePanel("setup", "--non-interactive"); err != nil || !strings.Contains(out, except) || !strings.Contains(out, sites+" is missing or damaged: the sites go on") || exists(sites)() {
+		t.Errorf("without the record of the sites: %v\n%s", err, out)
+	}
+	mustDocumented(t, "sudo env RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/backups/simple-panel restore latest --host simple-panel --target /root/panel-backup")
+	mustDocumented(t, "sudo install -m 600 /root/panel-backup/panel/accounts.json "+sites)
+	mustDocumented(t, "sudo rm -r /root/panel-backup")
+	if now := output(t, "/usr/bin/cat", sites); now != record {
+		t.Errorf("the copy: %s, and before: %s", now, record)
+	}
+	again("the record of the sites is back")
+
 	// Services and files.
 	ctl("stop", "fail2ban.service", "nginx.service", "mariadb.service", "cron.service", "apt-daily-upgrade.timer", backupTimer)
 	ctl(append([]string{"stop"}, panelUnits...)...)
