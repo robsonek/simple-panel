@@ -482,7 +482,7 @@ func (s *server) databasesRow(r *http.Request, site store.Site, row *overviewRow
 		for _, state := range db.States() {
 			row.among(howBadIs(state.Class, isUnknown), state, texts.Verbatim(db.Name.String()))
 		}
-		if why := directTrouble(db.Database); why != nil { // the same for all of them
+		if why := directTrouble(db.Database); why != nil { // one is enough to go there
 			trouble = why
 		}
 	}

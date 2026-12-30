@@ -76,6 +76,9 @@ func TestTurnOnDirectAccess(t *testing.T) {
 	if strings.Contains(page.text(), "Turn off") || strings.Contains(page.body, "shop-remote") {
 		t.Errorf("off: %s", page.text())
 	}
+	if res := p.submit(path+"/direct/password", page.form(path+"/direct")); res.StatusCode != 409 || len(p.asked()) > 0 {
+		t.Errorf("a password before the access was ever on: %d %s", res.StatusCode, res.text())
+	}
 	jobs := p.jobs()
 	question := p.wants(path, "203.0.113.9\n2001:db8:1:2::/64")
 	wantText(t, "the question", question, "Turn on direct access After this, programs at these addresses can sign in to the database shop of a.example, and read and change everything in it: 203.0.113.9 and 2001:db8:1:2::/64.",
@@ -146,20 +149,31 @@ func TestDirectAccessThatIsOn(t *testing.T) {
 	// Somebody has turned it off or asked for a password since.
 	p.finish(store.JobSucceeded, "")
 	p.change(func(db *api.Database) { db.Remote.From = nil })
-	for _, action := range []string{"/change", "/password", "/off"} {
+	for _, action := range []string{"/change", "/off"} {
 		if res := p.submit(path+"/direct"+action, form); res.StatusCode != 409 || !strings.Contains(res.text(), "Direct access to shop has changed since you have opened this page") {
 			t.Errorf("%s, although it is off: %d %s", action, res.StatusCode, res.text())
 		}
 	}
+	// Off, a new password keeps out whoever knows the one from before, already when it is turned on again.
+	page = p.get(path)
+	if !strings.Contains(page.text(), "Continue New password") || strings.Contains(page.text(), "Turn off") {
+		t.Errorf("off, with a password: %s", page.text())
+	}
+	jobs = p.jobs()
+	question = p.submit(path+"/direct/password", page.form(path+"/direct"))
+	wantText(t, "a new password while it is off", question, "This gives direct access to the database shop of a.example a new password, which the next page shows once. To confirm this")
+	if res := p.confirm(question); !strings.Contains(res.text(), "Password "+dbPassword) || strings.Contains(res.text(), "Being turned on") || p.jobs() != jobs || len(p.asked()) != 2 {
+		t.Errorf("a new password while it is off: %d %s, asked %q", res.StatusCode, res.text(), p.asked())
+	}
 	// On again, with the password from before.
 	question = p.wants(path, "192.0.2.7")
-	wantText(t, "on again", question, "Turn on direct access After this,", "The password stays the same as before. If somebody else may know it, choose New password afterwards. To confirm this")
-	if res := p.confirm(question); res.StatusCode != 303 || len(p.asked()) != 1 || !strings.Contains(p.lastRequest(), `"From":["192.0.2.7/32"]`) {
+	wantText(t, "on again", question, "Turn on direct access After this,", "The password stays the same as before. If somebody else may know it, go back and choose New password first. To confirm this")
+	if res := p.confirm(question); res.StatusCode != 303 || len(p.asked()) != 2 || !strings.Contains(p.lastRequest(), `"From":["192.0.2.7/32"]`) {
 		t.Errorf("on again: %d, %q, %s", res.StatusCode, p.asked(), p.lastRequest())
 	}
 	p.finish(store.JobSucceeded, "")
 	p.change(func(db *api.Database) { db.Remote.From, db.Remote.Passwords = networks("203.0.113.9"), 3 })
-	if res := p.submit(path+"/direct/password", form); res.StatusCode != 409 || len(p.asked()) != 1 {
+	if res := p.submit(path+"/direct/password", form); res.StatusCode != 409 || len(p.asked()) != 2 {
 		t.Errorf("after another password: %d %s", res.StatusCode, res.text())
 	}
 }
@@ -294,14 +308,21 @@ func TestDirectAccessThatIsRefused(t *testing.T) {
 func TestDirectAccessWithTrouble(t *testing.T) {
 	for trouble, says := range map[string]string{
 		"": "", api.RemoteNoFirewall: "The firewall is off or lets everybody in. Direct access is closed until that is solved. Go to Firewall",
-		api.RemoteNoRule:       "The firewall does not let these addresses in yet. The panel tries it again every minute. Go to Firewall",
+		api.RemoteNoRule: "The firewall does not let these addresses in yet. The panel tries it again every minute. Go to Firewall",
+		api.RemoteNoIPv6: "The firewall of this server has no rules for IPv6, so nobody gets in from an IPv6 address. Enter an IPv4 address instead.",
+		api.RemoteLocked: "The panel keeps everybody out at the moment. It looks again every minute.", api.RemoteLocked + " because": "The panel keeps everybody out until this is solved: Line 3 of sshd_config is wrong.",
 		api.RemoteNotListening: "MariaDB has not been restarted for direct access, so nobody gets in.", api.RemoteUnknown: "It is not certain that the firewall lets these addresses in. Go to Firewall",
 		"something new": "It is not certain that the firewall lets these addresses in. Go to Firewall",
 	} {
 		p, path := directPanel(t, "203.0.113.9")
-		p.change(func(db *api.Database) { db.Remote.Trouble = trouble })
+		kind, because := strings.CutSuffix(trouble, " because")
+		p.change(func(db *api.Database) {
+			if db.Remote.Trouble = kind; because {
+				db.Remote.Reason = "line 3 of\nsshd_config is wrong"
+			}
+		})
 		page, overview := p.get(path), p.get(strings.TrimSuffix(path, "/databases")+"?now=1")
-		state := map[string]string{"": "On", api.RemoteNoFirewall: "Closed", api.RemoteNoRule: "Closed", api.RemoteNotListening: "Closed"}[trouble]
+		state := map[string]string{"": "On", api.RemoteNoFirewall: "Closed", api.RemoteNoRule: "Closed", api.RemoteNotListening: "Closed", api.RemoteLocked: "Closed", api.RemoteNoIPv6: "On"}[kind]
 		wantText(t, trouble, page, cmp.Or(state, "Not known")+" Only 203.0.113.9 "+says)
 		wantText(t, trouble, overview, says)
 		if orange := strings.Contains(page.body, "status-orange"); orange != (says != "") {
@@ -311,8 +332,11 @@ func TestDirectAccessWithTrouble(t *testing.T) {
 			t.Errorf("without trouble the overview says %s", overview.text())
 		}
 	}
+	p, path := directPanel(t, "2001:db8::/64")
+	p.change(func(db *api.Database) { db.Remote.Trouble = api.RemoteNoIPv6 })
+	wantText(t, "only IPv6", p.get(path), "Closed Only 2001:db8::/64 The firewall of this server has no rules for IPv6")
 	// Only one that somebody can sign in to has a row.
-	p, path := directPanel(t)
+	p, path = directPanel(t)
 	p.change(func(db *api.Database) { db.Missing = true })
 	if text := p.get(path).text(); strings.Contains(text, "Direct access") {
 		t.Errorf("a database that is missing: %s", text)
@@ -329,7 +353,7 @@ func TestDirectAccessInAnotherLanguage(t *testing.T) {
 			p.agentHas(func() { change(p) })
 			p.speaks(anotherLanguage(t))
 			var pages []response
-			for _, trouble := range []string{"", api.RemoteNoFirewall, api.RemoteNotListening, api.RemoteUnknown} {
+			for _, trouble := range []string{"", api.RemoteNoFirewall, api.RemoteNotListening, api.RemoteNoIPv6, api.RemoteLocked, api.RemoteUnknown} {
 				if len(before) > 0 {
 					p.change(func(db *api.Database) { db.Remote.Trouble, db.Remote.ReadOnly = trouble, trouble == "" })
 				}

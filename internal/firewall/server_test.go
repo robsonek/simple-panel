@@ -123,7 +123,7 @@ func TestWhetherTheFirewallLetsIntoDatabases(t *testing.T) {
 		"deny from 198.51.100.0/24": {on: true, open: true},
 		"deny 3306/udp":             {on: true, open: true},
 		"limit 22/tcp":              {on: true, open: true},
-		"no IPv6":                   {on: true},
+		"no IPv6":                   {on: true, unsure: true},
 		"deny 3306/tcp":             {on: true, unsure: true},
 		"deny 3000:4000/tcp":        {on: true, unsure: true},
 		"deny from 203.0.113.9 to any port 3306 proto tcp":         {on: true, unsure: true},
@@ -155,6 +155,8 @@ func TestWhetherTheFirewallLetsIntoDatabases(t *testing.T) {
 		}
 		if on, open, err := s.LetsIntoDatabases(t.Context(), networks); on != tt.on || open != tt.open || (err != nil) != tt.unsure {
 			t.Errorf("%q: on %t, open %t, %v", by, on, open, err)
+		} else if errors.Is(err, ErrNoIPv6) != (by == "no IPv6") {
+			t.Errorf("%q: %v", by, err)
 		}
 	}
 }

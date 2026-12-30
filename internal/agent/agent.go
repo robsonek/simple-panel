@@ -165,6 +165,8 @@ type Agent struct {
 	// deletions are the sites whose last backup is made, or that wait to be deleted after it.
 	deletions map[ident.Domain]bool
 
+	remoteTrouble string // why the last look at the databases for other addresses has not managed everything, or ""
+
 	unguarded error        // why GuardSites has failed
 	spared    sparedPeople // what GuardSites has seen last
 	seenRules seenRules    // see lookAtRules

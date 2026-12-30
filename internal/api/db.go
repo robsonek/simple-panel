@@ -167,6 +167,7 @@ type RemoteAccess struct {
 	ReadOnly  bool
 	Passwords int    // how many were asked for so far
 	Trouble   string `json:",omitempty"` // why nobody comes in although it is on, or ""
+	Reason    string `json:",omitempty"` // for RemoteLocked: what is wrong, or "" if that is not known
 }
 
 // Values of RemoteAccess.Trouble.
@@ -174,5 +175,7 @@ const (
 	RemoteNoFirewall   = "firewall" // it is off, or lets everybody in. As long as that is so, the account is locked
 	RemoteNoRule       = "rule"     // it does not let in these addresses, although it is to
 	RemoteNotListening = "mariadb"  // it does not listen for others, and only does once somebody has it restarted for that
+	RemoteNoIPv6       = "ipv6"     // it has no rules for IPv6, so only addresses of IPv4 come in
+	RemoteLocked       = "locked"   // the agent has locked the account, because it is not certain that all is as it should be
 	RemoteUnknown      = "unknown"  // it is not certain whether the firewall lets them in
 )

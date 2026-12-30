@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/firewall"
 	"github.com/robsonek/simple-panel/internal/firewall/firewalltest"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/randomtest"
@@ -335,12 +336,18 @@ func (s *server) look() error { return s.settleRemote(s.t.Context(), quiet) }
 
 func (s *server) trouble(name string) string {
 	s.t.Helper()
+	trouble, _ := s.whyClosed(name)
+	return trouble
+}
+
+func (s *server) whyClosed(name string) (trouble, reason string) {
+	s.t.Helper()
 	for _, db := range s.databasesOf(s.t, "a.test") {
 		if db.Name.String() == name && db.Remote != nil {
-			return db.Remote.Trouble
+			return db.Remote.Trouble, db.Remote.Reason
 		}
 	}
-	return "no access"
+	return "no access", ""
 }
 
 // From the first password to the deletion of the database.
@@ -459,7 +466,7 @@ func TestDatabasesOnlyOpenWithTheFirewall(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, step := range []struct{ firewall, can, trouble string }{
-		{"inactive", "", api.RemoteNoFirewall}, {"", "", api.RemoteUnknown}, {"active", "shop: changes", ""}, {"", "", api.RemoteUnknown}, {"active", "shop: changes", ""},
+		{"inactive", "", api.RemoteNoFirewall}, {"", "", api.RemoteLocked}, {"active", "shop: changes", ""}, {"", "", api.RemoteLocked}, {"active", "shop: changes", ""},
 	} {
 		m.turn(step.firewall)
 		if err := s.look(); (err != nil) != (step.firewall == "") || m.comesIn("shop", password, true) != step.can || s.trouble("shop") != step.trouble {
@@ -483,6 +490,69 @@ func TestDatabasesOnlyOpenWithTheFirewall(t *testing.T) {
 	}
 	if err := s.openTo("shop", false); err != nil {
 		t.Errorf("to turn it off always works: %v", err)
+	}
+}
+
+// The rules are all there, but the panel itself has locked the account, because it is not certain of something. The row must not say that
+// the access is on.
+func TestTheRowSaysThatThePanelHasLockedIt(t *testing.T) {
+	restore := func(s *server, phase string) {
+		s.mustDo(os.MkdirAll(s.at(restoreDir), 0o700))
+		s.mustDo(s.beginJournal(t.Context(), &restoreJournal{Site: domain(t, "a.test"), Phase: phase}, nil, nil, nil))
+	}
+	for name, tt := range map[string]struct {
+		breaks, repairs func(s *server, m *outsideMaria)
+		reason          string
+		fine            bool // for the look
+	}{
+		"sshd_config": {func(s *server, _ *outsideMaria) { s.fail["sshd -T"] = "line 3: Bad configuration option" }, func(s *server, _ *outsideMaria) { delete(s.fail, "sshd -T") },
+			"cannot read the configuration of the SSH server", false},
+		"the list of the firewall": {func(s *server, _ *outsideMaria) { s.write(firewall.Path, "{") }, func(s *server, _ *outsideMaria) { s.write(firewall.Path, "{}") }, firewall.Path, false},
+		"off at the next start": {func(s *server, m *outsideMaria) { m.fw.Enabled = false; m.fw.Write(t, s.root) }, func(s *server, m *outsideMaria) { m.fw.Enabled = true; m.fw.Write(t, s.root) },
+			"the firewall is not as the panel wants it", false},
+		"a restore": {func(s *server, _ *outsideMaria) { restore(s, phaseReplacing) }, func(s *server, _ *outsideMaria) { s.mustDo(s.finishRestores(t.Context())) }, "a restore of a.test has not ended", true},
+	} {
+		s, m := remoteServer(t)
+		password := s.mustOpen("shop", "203.0.113.9")
+		if trouble, reason := s.whyClosed("shop"); trouble != "" || reason != "" {
+			t.Errorf("%s: before %q, %q", name, trouble, reason)
+		}
+		tt.breaks(s, m)
+		if err := s.look(); (err == nil) != tt.fine || m.comesIn("shop", password, true) != "" {
+			t.Errorf("%s: %v, he %q", name, err, m.comesIn("shop", password, true))
+		}
+		if trouble, reason := s.whyClosed("shop"); trouble != api.RemoteLocked || !strings.Contains(reason, tt.reason) {
+			t.Errorf("%s: %q, %q", name, trouble, reason)
+		}
+		tt.repairs(s, m)
+		if err := s.look(); err != nil || m.comesIn("shop", password, true) == "" {
+			t.Errorf("%s: repaired %v", name, err)
+		}
+		if trouble, reason := s.whyClosed("shop"); trouble != "" || reason != "" {
+			t.Errorf("%s: repaired %q, %q", name, trouble, reason)
+		}
+		// Somebody has locked it since the last look, or MariaDB does not say.
+		m.accounts["shop-remote"].locked = true
+		if trouble, reason := s.whyClosed("shop"); trouble != api.RemoteLocked || reason != "" {
+			t.Errorf("%s: locked by somebody %q, %q", name, trouble, reason)
+		}
+		m.bound = ""
+		if trouble := s.trouble("shop"); trouble != api.RemoteUnknown {
+			t.Errorf("%s: MariaDB says nothing: %q", name, trouble)
+		}
+	}
+}
+
+// Without rules for IPv6 only those with an address of IPv4 get in, and that does not change by itself.
+func TestDatabasesWithoutRulesForIPv6(t *testing.T) {
+	s, m := remoteServer(t)
+	s.createDB(t, "a.test", "blog", "blog")
+	s.mustOpen("shop", "203.0.113.9")
+	s.mustOpen("blog", "203.0.113.9", "2001:db8::/64")
+	m.fw.NoIPv6 = true
+	m.fw.Write(t, s.root)
+	if err := s.look(); err != nil || s.trouble("shop") != "" || s.trouble("blog") != api.RemoteNoIPv6 {
+		t.Errorf("%v, shop %q, blog %q", err, s.trouble("shop"), s.trouble("blog"))
 	}
 }
 

@@ -242,8 +242,10 @@ mariadb -u USER -p DATABASE &lt; dump.sql</pre>
     </fieldset>
     <div class="btn-list">
       <button class="btn btn-primary">{{text "common.continue"}}</button>
-      {{if $row.On -}}
+      {{if $row.Remote -}}
       <button class="btn" formaction="{{$path}}/password" formnovalidate>{{text "sites_databases.new_password"}}</button>
+      {{- end}}
+      {{if $row.On -}}
       <button class="btn" formaction="{{$path}}/off" formnovalidate>{{text "sites_databases.direct_turn_off"}}</button>
       {{- end}}
     </div>

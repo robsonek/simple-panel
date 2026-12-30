@@ -79,6 +79,13 @@ func directTrouble(db api.Database) texts.Text {
 		return texts.Of("sites_databases.direct_no_rule", "firewall", "/firewall")
 	case api.RemoteNotListening:
 		return texts.Of("sites_databases.direct_not_listening")
+	case api.RemoteNoIPv6:
+		return texts.Of("sites_databases.direct_no_ipv6")
+	case api.RemoteLocked:
+		if db.Remote.Reason == "" {
+			return texts.Of("sites_databases.direct_locked")
+		}
+		return texts.Of("sites_databases.direct_locked_why", "problem", texts.OnlyEnglish(sentenceEnd(capital(oneLine(db.Remote.Reason)))))
 	}
 	return texts.Of("sites_databases.direct_unknown", "firewall", "/firewall")
 }
@@ -92,7 +99,9 @@ func (r directRow) State() statusLabel {
 		return statusLabel{texts.Of("sites_databases.direct_turned_on"), "status-blue"}
 	case r.Waits != nil:
 		return statusLabel{texts.Of("sites_databases.direct_changed"), "status-blue"}
-	case r.On() && slices.Contains([]string{api.RemoteNoFirewall, api.RemoteNoRule, api.RemoteNotListening}, r.Remote.Trouble):
+	case r.On() && r.Remote.Trouble == api.RemoteNoIPv6 && slices.ContainsFunc(r.From, func(network netip.Prefix) bool { return network.Addr().Is4() }):
+		return statusLabel{texts.Of("sites_databases.direct_on"), "status-orange"} // to the others
+	case r.On() && slices.Contains([]string{api.RemoteNoFirewall, api.RemoteNoRule, api.RemoteNotListening, api.RemoteNoIPv6, api.RemoteLocked}, r.Remote.Trouble):
 		return statusLabel{texts.Of("sites_databases.direct_closed"), "status-orange"}
 	case r.On() && r.Remote.Trouble != "":
 		return statusLabel{texts.Of("common.site_unknown"), "status-orange"}
@@ -158,8 +167,8 @@ type directRequest struct {
 	outside  api.DBOutside // only for a change of who gets in
 }
 
-// directOf reads a form about direct access that is on, or off if that is not wanted. ok is false if it has answered.
-func (s *server) directOf(w http.ResponseWriter, r *http.Request, on bool) (req directRequest, ok bool, err error) {
+// directOf reads a form about direct access that fits says is as it has to be. ok is false if it has answered.
+func (s *server) directOf(w http.ResponseWriter, r *http.Request, fits func(api.Database) bool) (req directRequest, ok bool, err error) {
 	refuse := func(status int, notice texts.Text) (directRequest, bool, error) {
 		return req, false, s.renderDatabases(w, r, status, req.site, notice, databasesTab{})
 	}
@@ -173,7 +182,7 @@ func (s *server) directOf(w http.ResponseWriter, r *http.Request, on bool) (req 
 	if last := changes[keyOf(req.db)].job; last != nil && isPending(*last) {
 		return refuse(http.StatusConflict, texts.Of("sites_databases.direct_waits", "name", req.db.Name, "job", fmt.Sprintf("/jobs/%d", last.ID)))
 	}
-	if isOpen(req.db) != on {
+	if !fits(req.db) {
 		return refuse(http.StatusConflict, texts.Of("sites_databases.direct_other", "name", req.db.Name))
 	}
 	return req, true, nil
@@ -181,7 +190,7 @@ func (s *server) directOf(w http.ResponseWriter, r *http.Request, on bool) (req 
 
 // directChangeOf reads the form that says who gets in.
 func (s *server) directChangeOf(w http.ResponseWriter, r *http.Request, on bool) (req directRequest, ok bool, err error) {
-	if req, ok, err = s.directOf(w, r, on); !ok {
+	if req, ok, err = s.directOf(w, r, func(db api.Database) bool { return isOpen(db) == on }); !ok {
 		return req, false, err
 	}
 	form := directForm{Name: req.db.Name.String(), Addresses: r.PostForm.Get("addresses"), ReadOnly: r.PostForm.Get("rights") == "read"}
@@ -332,25 +341,32 @@ func (s *server) changeDirect(w http.ResponseWriter, r *http.Request) error {
 
 // turnOffDirect asks nothing: it takes nobody anything that he cannot have again.
 func (s *server) turnOffDirect(w http.ResponseWriter, r *http.Request) error {
-	req, ok, err := s.directOf(w, r, true)
+	req, ok, err := s.directOf(w, r, isOpen)
 	if !ok {
 		return err
 	}
 	return s.startJob(w, r, api.OpDBRemote, req.job(), texts.Of("titles.direct_off", "name", req.db.Name, "site", req.site.Spec.Domain))
 }
 
+// hasPassword reports whether there is one for direct access, also while that is off: it stays for the next time.
+func hasPassword(db api.Database) bool { return db.Remote != nil }
+
 // prepareDirectPassword checks everything about a new password for direct access except the code.
 func (s *server) prepareDirectPassword(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
-	req, ok, err := s.directOf(w, r, true)
+	req, ok, err := s.directOf(w, r, hasPassword)
 	if !ok {
 		return nil, false, err
 	}
-	return texts.Lines(texts.Of("sites_databases.ask_direct_new_password", "name", req.db.Name, "site", req.site.Spec.Domain), texts.Of("sites_databases.ask_cut_off")), true, nil
+	description = texts.Of("sites_databases.ask_direct_new_password", "name", req.db.Name, "site", req.site.Spec.Domain)
+	if isOpen(req.db) {
+		description = texts.Lines(description, texts.Of("sites_databases.ask_cut_off"))
+	}
+	return description, true, nil
 }
 
 // resetDirectPassword runs after prepareDirectPassword and with a valid code.
 func (s *server) resetDirectPassword(w http.ResponseWriter, r *http.Request) error {
-	req, ok, err := s.directOf(w, r, true)
+	req, ok, err := s.directOf(w, r, hasPassword)
 	if !ok {
 		return err
 	}

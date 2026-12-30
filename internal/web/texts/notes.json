@@ -425,6 +425,7 @@
   "sites_databases.direct_off": "As direct_on.",
   "sites_databases.direct_turned_on": "A state, while a job does it. The next two as well.",
   "sites_databases.direct_only": "To whom a database is open: {from} is a list of addresses and networks. It stands behind the state.",
+  "sites_databases.direct_locked_why": "{problem} is a whole sentence in English about what is wrong on the server.",
   "sites_databases.direct_reads": "A remark behind that list: whoever comes from there can change nothing.",
   "sites_databases.direct_change": "A button that unfolds the form for this access.",
   "sites_databases.direct_rights": "Above two choices: what whoever comes from these addresses is allowed to do.",

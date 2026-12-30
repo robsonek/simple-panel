@@ -60,12 +60,12 @@ Another server, or a program that cannot go through SSH, can reach a database wi
 2. Enter the addresses. The one that you are using now is there already. The address of a connection at home often changes: go through SSH then.
 3. Choose what they can do. **Only read** is enough for reports and for looking around.
 4. Choose **Continue**. The next page says what happens, and asks for a code. If no database had direct access before, MariaDB is restarted, and for some seconds no site on the server reaches its database.
-5. Copy the password now. It is shown only once, the first time, and stays the same if you turn the access off and on again. The user is the name of the database with `-remote` behind it. The user and the password of the application stay as they are.
+5. Copy the password now. It is shown only once, the first time, and stays the same if you turn the access off and on again. If somebody else may know it, choose **New password** before you turn it on again: that works while the access is off as well. The user is the name of the database with `-remote` behind it. The user and the password of the application stay as they are.
 6. Enter the values in the program: they are behind **Change** in the row of the database, each with a button that copies it. Turn on SSL there, because MariaDB refuses everybody without it. In DBeaver and HeidiSQL it is off at first: both have a tab "SSL" in the settings of the connection.
 
 What to know about it:
 
-- **It needs the firewall.** Only the firewall keeps other addresses out. As long as it is off, or lets everybody in, direct access is closed. It opens again by itself within a minute after that is solved.
+- **It needs the firewall.** Only the firewall keeps other addresses out. As long as it is off, or lets everybody in, direct access is closed. It opens again by itself within a minute after that is solved. The same holds if the panel cannot check the firewall: the row says **Closed** then, and why.
 - **The certificate changes.** MariaDB makes a new one at each start. A program that remembers it complains after that, or one that wants to check it: turn off the check of the certificate there, and leave SSL on. Then nobody who listens on the way can read anything, but the program does not notice if somebody poses as your server. The `mariadb` client from version 11.4 on does notice that: it checks the server by the password, without any setting.
 - **All databases share the addresses.** The firewall only knows who may reach MariaDB, and not which database he wants. So whoever may use one database also gets into any other one with direct access whose password he knows. Every site on this server reaches MariaDB as well. So taking an address off the list is not enough if somebody is to be out for good: choose **New password** after that.
 - **It goes on while the site is disabled.** To close it as well, choose **Turn off** beside the database.
@@ -93,7 +93,7 @@ Unfold **Delete a database** below the list, choose it, enter its name, and choo
 ## If a database does not work
 
 - **"Access denied":** the user, the password or the name in the configuration of the application is wrong.
-- **"Can't connect" from another address:** the address is not in the list under **Direct access**, or has changed. The row of the database says if something is wrong on the server.
+- **"Can't connect" from another address:** the address is not in the list under **Direct access**, or has changed. The row of the database says if something is wrong on the server, or that the firewall has no rules for IPv6: enter an IPv4 address then.
 - **"Access denied" from another address:** SSL is off in the program, or the user or the password is wrong. The user ends with `-remote`. If it says that the account is locked, direct access is off or the firewall is.
 - **"Too many connections":** the tab says how many connections each user can have at once. The databases of a site share what one site can have, so it is less with many databases, and direct access counts as one more. PHP usually needs one for each request at the same time.
 - **MariaDB does not answer:** the page **Server** says whether it runs, and can start it. If it runs, it may only be busy: load the tab again after a minute.

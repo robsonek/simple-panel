@@ -448,6 +448,11 @@ func (a *Agent) settleRemote(ctx context.Context, p rpc.Progress) error {
 	}
 	failed = errors.Join(failed, err)
 	bring(true, on)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.remoteTrouble = ""; failed != nil {
+		a.remoteTrouble = plain(failed)
+	}
 	return failed
 }
 
@@ -460,12 +465,11 @@ func (a *Agent) databasePort(ctx context.Context, dbs databases, p rpc.Progress)
 	return a.firewall(p).OpenDatabases(ctx, dbs.networks(), ssh)
 }
 
-// remoteTrouble says why nobody comes in to databases that are open, or returns "".
-func (a *Agent) remoteTrouble(ctx context.Context, dbs databases) string {
-	if !dbs.open() {
-		return ""
-	}
+// whyNobody says why nobody comes in to databases that are open, or returns "". It does not look at their accounts.
+func (a *Agent) whyNobody(ctx context.Context, dbs databases) string {
 	switch on, open, err := a.firewall(func(string) {}).LetsIntoDatabases(ctx, dbs.networks()); {
+	case errors.Is(err, firewall.ErrNoIPv6):
+		return api.RemoteNoIPv6
 	case err != nil:
 		slog.Warn("cannot tell whether databases can be reached from other addresses", "error", err)
 		return api.RemoteUnknown
@@ -483,16 +487,58 @@ func (a *Agent) remoteTrouble(ctx context.Context, dbs databases) string {
 	return ""
 }
 
-// describe says for the list how the access is.
-func (r *remoteAccess) describe(trouble string) *api.RemoteAccess {
-	if r == nil {
-		return nil
+// describeRemote says for the list of a site how the access to each of its databases is.
+func (a *Agent) describeRemote(ctx context.Context, dbs databases, site ident.Domain, list []api.Database) {
+	trouble, reason := "", ""
+	var accounts []string
+	var unknown error
+	if dbs.open() {
+		trouble = a.whyNobody(ctx, dbs)
+		if accounts, unknown = a.accountsOutside(ctx); unknown != nil {
+			slog.Warn("cannot tell which accounts are open to other addresses", "error", unknown)
+		}
+		if err := a.checkSite(ctx, site); err != nil {
+			reason = plain(err)
+		} else {
+			a.mu.Lock()
+			reason = a.remoteTrouble
+			a.mu.Unlock()
+		}
 	}
-	said := &api.RemoteAccess{From: r.From, ReadOnly: r.ReadOnly, Passwords: r.Passwords}
-	if r.on() {
-		said.Trouble = trouble
+	for i := range list {
+		db := &list[i]
+		r := dbs.Databases[db.Name.String()].Remote
+		if r == nil {
+			continue
+		}
+		db.Remote = &api.RemoteAccess{From: r.From, ReadOnly: r.ReadOnly, Passwords: r.Passwords}
+		if !r.on() {
+			continue
+		}
+		db.Remote.Trouble = trouble
+		if trouble == api.RemoteNoIPv6 && !slices.ContainsFunc(r.From, func(network netip.Prefix) bool { return network.Addr().Is6() }) {
+			db.Remote.Trouble = ""
+		}
+		if slices.Contains([]string{api.RemoteNoFirewall, api.RemoteNoRule, api.RemoteNotListening}, trouble) {
+			continue // that says more
+		}
+		if unknown != nil {
+			db.Remote.Trouble = api.RemoteUnknown
+		} else if !slices.Contains(accounts, api.RemoteUser(db.Name.String())+"@%") {
+			db.Remote.Trouble, db.Remote.Reason = api.RemoteLocked, reason
+		}
 	}
-	return said
+}
+
+// accountsOutside returns all accounts of MariaDB that can sign in from other addresses, as USER@HOST. One that is locked cannot.
+func (a *Agent) accountsOutside(ctx context.Context) (all []string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
+	defer cancel()
+	out, err := a.runSQL(ctx, dbSetLockWait, "SELECT CONCAT(User, '@', Host) FROM mysql.global_priv WHERE Host NOT IN ('', 'localhost', '127.0.0.1', '::1') AND COALESCE(JSON_VALUE(Priv, '$.account_locked'), 0) = 0 ORDER BY User, Host")
+	for line := range strings.Lines(out) {
+		all = append(all, strings.TrimSuffix(line, "\n"))
+	}
+	return all, err
 }
 
 // outsideDatabases implements api.OpDBOutside.
@@ -502,14 +548,11 @@ func (a *Agent) outsideDatabases(ctx context.Context, _ struct{}, _ rpc.Progress
 	if err != nil {
 		return all, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
-	defer cancel()
-	out, err := a.runSQL(ctx, dbSetLockWait, "SELECT CONCAT(User, '@', Host) FROM mysql.global_priv WHERE Host NOT IN ('', 'localhost', '127.0.0.1', '::1') AND COALESCE(JSON_VALUE(Priv, '$.account_locked'), 0) = 0 ORDER BY User, Host")
+	accounts, err := a.accountsOutside(ctx)
 	if err != nil {
 		return all, rpc.Failed("MariaDB does not say who else can sign in from other addresses", err)
 	}
-	for line := range strings.Lines(out) {
-		account := strings.TrimSuffix(line, "\n")
+	for _, account := range accounts {
 		if name, ours := strings.CutSuffix(account, "-remote@%"); !ours || dbs.Databases[name].Remote == nil {
 			all.Others = append(all.Others, account)
 		}
