@@ -79,6 +79,9 @@ func panelVhostFile(setup panelSetup) file {
 	return file{path: PanelVhost, data: PanelVhostConf(PanelHost{Domain: setup.Domain, NoGate: setup.NoGate, Ungated: setup.Ungated}), mode: 0o644}
 }
 
+// PanelNames is panelNames for a setup whose record is gone.
+func PanelNames(root string) ([]string, error) { return (&Agent{root: root}).panelNames() }
+
 // uploadsBlocked says why the panel must not be sent a private key now, or returns
 // "". The virtual host of an earlier version lets nginx write a large request to a
 // temporary file before it passes it on.

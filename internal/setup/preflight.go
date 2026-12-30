@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
@@ -44,6 +45,33 @@ func (s *Setup) Check(ctx context.Context) error {
 	if kind = strings.TrimSpace(kind); kind != "none" {
 		return fmt.Errorf("SimplePanel does not work in a container, and this is one (%s). Take a virtual or a physical machine. Nothing was changed", kind)
 	}
+	return s.nameLostRecord()
+}
+
+// recordLost reports whether this server was set up, although nothing says what the setup was told: it writes that first of all.
+func (s *Setup) recordLost() (bool, error) {
+	if s.record != nil {
+		return false, nil
+	}
+	return s.exists(panelConf)
+}
+
+// nameLostRecord comes before the questions, whose answers are gone.
+func (s *Setup) nameLostRecord() error {
+	lost, err := s.recordLost()
+	if err != nil || !lost {
+		return err
+	}
+	names, err := agent.PanelNames(s.root)
+	if err != nil {
+		return err
+	}
+	answered := "The panel had no domain"
+	if len(names) > 0 {
+		answered = "The domain of the panel was " + strings.Join(names, ", ")
+	}
+	s.note(fmt.Sprintf("Warning: %s is gone, where the setup keeps what it was told, so it needs that again. %s. "+
+		"A password in front of the panel stays, and everybody is asked for it again", agent.SetupPath, answered))
 	return nil
 }
 
