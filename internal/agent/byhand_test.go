@@ -16,6 +16,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/cloudflare"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
 )
 
 // Some files are written again with their present content and one thing changed. That must not
@@ -98,6 +99,49 @@ func TestTheUpdatesFileOfSomebodyIsNotAdopted(t *testing.T) {
 	// A change of the mode would write all of it.
 	if _, err := s.setUpdatesMode(t.Context(), api.UpdatesMode{Source: api.SourceNginx}, quiet); err == nil || !strings.Contains(err.Error(), "Somebody has changed "+apt.AutomaticConf) || s.read(apt.AutomaticConf) != edited {
 		t.Errorf("manual mode: %v", err)
+	}
+}
+
+// Without the records nobody knows whose a file is that is not as this version writes it. Whoever refuses to replace the work of
+// somebody refuses then as well, and the page of a site names it. A file that is right needs no record for that.
+func TestAFileWithoutARecordIsNotReplacedWithoutAWord(t *testing.T) {
+	shop, blog := phpSite(t, "shop.test"), phpSite(t, "blog.test")
+	s := installed(t, shop, blog)
+	s.write(apt.PanelSource, "Types: deb\nURIs: https://panel.example/deb\nSuites: trixie\nComponents: main\n")
+	if !s.RenewFiles(t.Context()) {
+		t.Fatalf("%+v", s.renewal)
+	}
+	lose := func() { s.mustDo(os.RemoveAll(s.at(writtenDir))) }
+	lose()
+	if changed := s.status(shop).ByHand; len(changed) > 0 {
+		t.Errorf("all files are right, but the page names %q", changed)
+	}
+	mine := map[string]string{}
+	for _, path := range []string{PanelVhost, apt.AutomaticConf, poolPath(shop.User.String())} {
+		mine[path] = s.read(path) + "# whose\n"
+		s.write(path, mine[path])
+	}
+	lose()
+	wantError(t, s.gate(&api.BasicAuth{User: "ola", Hash: someHash}), rpc.CodeConflict, "somebody has changed "+PanelVhost)
+	_, err := s.setUpdatesMode(t.Context(), api.UpdatesMode{Source: api.SourceNginx}, quiet)
+	wantError(t, err, rpc.CodeConflict, "Somebody has changed "+apt.AutomaticConf)
+	if changed := s.status(shop).ByHand; !slices.Equal(changed, []string{poolPath(shop.User.String())}) {
+		t.Errorf("the page names %q", changed)
+	}
+	if changed := s.status(blog).ByHand; len(changed) > 0 {
+		t.Errorf("the page of another site names %q", changed)
+	}
+	for path, content := range mine {
+		if s.read(path) != content {
+			t.Errorf("%s was replaced", path)
+		}
+	}
+	// Such a list could let in anybody as Cloudflare.
+	s.write(cloudflareRanges, string(cloudflareFiles(testRanges("198.51.100.0/24"))[0].data))
+	lose()
+	s.mustDo(os.RemoveAll(s.at(cloudflareList)))
+	if ranges := s.cloudflare(); !slices.Equal(ranges, cloudflare.BuiltIn()) {
+		t.Errorf("the list of nobody is believed: %v", ranges)
 	}
 }
 

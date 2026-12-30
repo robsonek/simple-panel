@@ -1021,7 +1021,11 @@ func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
 	if err != nil {
 		return nil, err
 	}
-	files, err := siteFiles(spec, 0, 0, a.chooseCertificate(spec), programs, ownMail{}) // only the names matter
+	use, ok := a.usedCertificate(spec)
+	if !ok {
+		use = a.chooseCertificate(spec)
+	}
+	files, err := siteFiles(spec, 0, 0, use, programs, a.ownMailOf(spec)) // whose they are makes no difference
 	if err != nil {
 		return nil, err
 	}
@@ -1046,11 +1050,16 @@ func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
 		return nil, err
 	}
 	for _, f := range slices.Concat(files, redisFilesOf(spec, 0, instances), units, []file{table}, programFilesOf(spec, programs), statusFiles(spec)) {
-		edit, err := a.edited(f.path)
+		there, err := a.exists(f.path)
 		if err != nil {
 			return nil, err
 		}
-		if edit != "" && !slices.Contains(changed, f.path) {
+		if !there || !fromTemplate(f.path) || slices.Contains(changed, f.path) {
+			continue
+		}
+		if same, err := a.untouched(f); err != nil {
+			return nil, err
+		} else if !same {
 			changed = append(changed, f.path)
 		}
 	}

@@ -71,7 +71,7 @@ func (a *Agent) cloudflare() (ranges cloudflare.Ranges) {
 	}
 	// Before there was that file, only nginx had the list. What somebody has written into it is
 	// not the list.
-	if byHand, err := a.handmade(cloudflareRanges); err != nil || byHand {
+	if same, err := a.untouched(cloudflareFiles(cloudflare.BuiltIn())[0]); err != nil || !same {
 		return cloudflare.BuiltIn()
 	}
 	data, err := os.ReadFile(a.at(cloudflareRanges))
