@@ -39,6 +39,8 @@ Everybody on the internet reaches SSH at first, and strangers try passwords ther
 2. Choose **Only these addresses**. Your present address is there already. Add the other ones from which you, your people or programs use SSH or SFTP.
 3. Choose **Continue**, and read the question. It says if your own address is not in the list, and which sites have SSH keys: whoever uses one from another address does not get in any more. Services such as GitHub Actions come from addresses that change all the time, so they need **Everybody on the internet**.
 
+A list with only IPv4 addresses lets nobody in over IPv6: whoever connects by a name that also has an IPv6 address may wait a moment until the program tries IPv4.
+
 The list counts at each port of SSH, also if you [give it another one](ssh.md#another-port-for-ssh). Whoever is logged in stays until that connection ends.
 
 **If your address changes,** the panel is still there: open the page **Firewall** and change the list. If only some addresses can reach the panel as well, use the console of your provider, and see [Lost access](access.md#lost-access).

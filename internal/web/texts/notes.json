@@ -688,6 +688,8 @@
   "warnings.repository_changed": "{source} is the name of a source of updates such as nginx, or server.panel_in_text.",
   "warnings.key_ends": "{source} is the name of a source of updates such as nginx, or server.panel_in_text.",
   "warnings.repository_unread": "{source} is the name of a source of updates such as nginx, or server.panel_in_text.",
+  "firewall.ask_new": "Addresses that reach a port after the change, but not now.",
+  "firewall.ask_no_longer": "Addresses that reach a port now, but not after the change.",
   "firewall.extra_what": "A remark about one rule.",
   "firewall.keeps_out": "A remark about one rule."
 }

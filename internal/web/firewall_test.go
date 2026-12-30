@@ -312,7 +312,7 @@ func TestChangeWhoReachesAPort(t *testing.T) {
 		rules  int
 	}{
 		"the same":      {[]string{"who", "some", "source", "192.0.2.0/24\n2001:db8::/64"}, false, []string{"After this, port 9100/tcp is open to 192.0.2.0/24 and 2001:db8::/64 and nobody else.", "Let only 192.0.2.0/24 and 2001:db8::/64 reach port 9100/tcp"}, 2},
-		"fewer":         {[]string{"who", "some", "source", "192.0.2.7, 192.0.2.8"}, false, []string{"After this, port 9100/tcp is open to 192.0.2.7 and 192.0.2.8 and nobody else.", lockout, "Let only 192.0.2.7 and 192.0.2.8 reach port 9100/tcp"}, 2},
+		"fewer":         {[]string{"who", "some", "source", "192.0.2.7, 192.0.2.8"}, false, []string{"After this, port 9100/tcp is open to 192.0.2.7 and 192.0.2.8 and nobody else. No longer: 192.0.2.0/24 and 2001:db8::/64.", lockout, "Let only 192.0.2.7 and 192.0.2.8 reach port 9100/tcp"}, 2},
 		"others":        {[]string{"who", "some", "source", "192.0.2.7 198.51.100.7"}, true, []string{"is open to 192.0.2.7 and 198.51.100.7 and nobody else. New: 198.51.100.7.", lockout, "Let only 192.0.2.7 and 198.51.100.7 reach port 9100/tcp"}, 2},
 		"a wider range": {[]string{"who", "some", "source", "192.0.0.0/16 2001:db8::/64"}, true, []string{"New: 192.0.0.0/16.", "Let only 192.0.0.0/16 and 2001:db8::/64 reach port 9100/tcp"}, 2},
 		"many":          {[]string{"who", "some", "source", "192.0.2.1 192.0.2.2 192.0.2.3 192.0.2.4 192.0.2.5"}, false, []string{"192.0.2.1, 192.0.2.2, 192.0.2.3, 192.0.2.4 and 192.0.2.5 and nobody else.", lockout, "Let only 192.0.2.1, 192.0.2.2, 192.0.2.3 and 2 more reach port 9100/tcp"}, 5},
@@ -338,6 +338,23 @@ func TestChangeWhoReachesAPort(t *testing.T) {
 		if res := answer(question); res.StatusCode != http.StatusSeeOther || string(p.rules().Apply.Title) != title || len(p.job().Rules) != tt.rules || p.job().Rules[0].Note != "Office" || p.job().SSH != nil {
 			t.Errorf("%s: %d, %+v", name, res.StatusCode, p.rules().Apply)
 		}
+	}
+}
+
+// Only what is still on the page is said to be there.
+func TestAFormFromBeforeAnotherChange(t *testing.T) {
+	const kept = "What you typed is still in the form."
+	p := calmFirewall(t)
+	old := p.row("9100", "tcp", "who", "some", "source", "198.51.100.7")
+	p.add("port", "3001")
+	p.finish(store.JobSucceeded, "")
+	if res := p.post("/firewall/port", old...); res.StatusCode != http.StatusConflict || !strings.Contains(res.text(), "so nothing was done. "+kept) || res.form("/firewall/port").Get(firewallVersionField) == "" {
+		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+	p.agree(p.post("/firewall/port/delete", p.row("9100", "tcp")...))
+	p.finish(store.JobSucceeded, "")
+	if res := p.post("/firewall/port", old...); res.StatusCode != http.StatusConflict || !strings.Contains(res.text(), "so nothing was done.") || strings.Contains(res.text(), kept) {
+		t.Errorf("a port that is gone: %d %s", res.StatusCode, res.text())
 	}
 }
 
@@ -367,7 +384,8 @@ func TestChangeWhoReachesSSH(t *testing.T) {
 		"others":    {nil, []string{"who", "some", "source", "198.51.100.0/24"}, false, []string{only, you, keys, stay}, "Let only 198.51.100.0/24 reach SSH"},
 		"IPv6":      {nil, []string{"who", "some", "source", "2001:db8::/64"}, false, []string{only, you, no4, keys, stay}, "Let only 2001:db8::/64 reach SSH"},
 		"one more":  {prefixes("192.0.2.1/32"), []string{"who", "some", "source", "192.0.2.1 192.0.2.9"}, true, []string{only, "New: 192.0.2.9.", stay}, "Let only 192.0.2.1 and 192.0.2.9 reach SSH"},
-		"one less":  {prefixes("192.0.2.1/32", "192.0.2.9/32"), []string{"who", "some", "source", "192.0.2.1"}, false, []string{only, keys, stay}, "Let only 192.0.2.1 reach SSH"},
+		"one less":  {prefixes("192.0.2.1/32", "192.0.2.9/32"), []string{"who", "some", "source", "192.0.2.1"}, false, []string{only, "No longer: 192.0.2.9.", keys, stay}, "Let only 192.0.2.1 reach SSH"},
+		"another":   {prefixes("192.0.2.1/32", "192.0.2.9/32"), []string{"who", "some", "source", "192.0.2.1 203.0.113.0/24"}, true, []string{only, "New: 203.0.113.0/24. No longer: 192.0.2.9.", keys, stay}, "Let only 192.0.2.1 and 203.0.113.0/24 reach SSH"},
 		"everybody": {prefixes("192.0.2.1/32"), []string{"who", "all"}, true, []string{"After this, everybody on the internet reaches SSH and SFTP at port 22. Strangers try passwords there."}, "Let everybody reach SSH"},
 	} {
 		p := calmFirewall(t)
@@ -378,7 +396,7 @@ func TestChangeWhoReachesSSH(t *testing.T) {
 		p.state.SSH = tt.now
 		question := p.change(p.get("/firewall"), "/firewall/ssh", tt.fields...)
 		wantText(t, name, question, append([]string{"Change who reaches SSH"}, tt.says...)...)
-		for _, not := range []string{you, no4, keys, stay, "New:"} {
+		for _, not := range []string{you, no4, keys, stay, "New:", "No longer:"} {
 			if strings.Contains(question.text(), not) && !strings.Contains(strings.Join(tt.says, " "), not) {
 				t.Errorf("%s: %q: %s", name, not, question.text())
 			}
@@ -403,8 +421,26 @@ func TestChangeWhoReachesSSH(t *testing.T) {
 	if res.StatusCode != 422 || !strings.HasPrefix(res.errorAt("source-ssh"), `Invalid address "x"`) || res.form("/firewall/ssh").Get("source") != "x" || res.form("/firewall").Get("source") == "x" {
 		t.Errorf("%d, %s", res.StatusCode, res.text())
 	}
+	// Beside rules of somebody else, whoever is connected is named once.
+	p.foreign()
+	if text := p.change(p.get("/firewall"), "/firewall/ssh", "who", "some", "source", "192.0.2.1").text(); strings.Contains(text, "Whoever is logged in stays") || !strings.Contains(text, "Whoever is connected already can go on") || !strings.Contains(text, "If your address changes") {
+		t.Errorf("%s", text)
+	}
+	p.state.Others, p.state.Rules = nil, p.state.Rules[:2]
 	// The agent has refused a change, or has finished it after it was cut off.
 	p.agree(p.change(p.get("/firewall"), "/firewall/ssh", "who", "some", "source", "192.0.2.1"))
+	// Until that is done, the server has what was so before. An earlier page still has the form.
+	waiting := p.get("/firewall")
+	if strings.Contains(waiting.body, `action="/firewall/ssh"`) {
+		t.Error("a form with what was so before")
+	}
+	version := waiting.form("/firewall").Get(firewallVersionField)
+	for _, fields := range [][]string{{"who", "all"}, {"who", "some", "source", "192.0.2.1 203.0.113.66"}} {
+		job := p.rules().Apply.ID
+		if res := p.post("/firewall/ssh", append(fields, firewallVersionField, version)...); res.StatusCode != http.StatusConflict || p.rules().Apply.ID != job || !strings.Contains(res.text(), "The last change of the rules is not on the server yet. So nothing was changed.") {
+			t.Errorf("%q while a change waits: %d %s", fields, res.StatusCode, res.text())
+		}
+	}
 	p.finish(store.JobFailed, "no")
 	wantText(t, "refused", p.get("/firewall"), "Let only 192.0.2.1 reach SSH: this job failed.")
 	p.state.SSH = []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")}

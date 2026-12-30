@@ -39,6 +39,8 @@ Na początku z SSH może się połączyć każdy w internecie, a obcy próbują 
 2. Wybierz **Tylko te adresy**. Twój obecny adres już tam jest. Dodaj pozostałe, z których Ty, inne osoby albo programy korzystacie z SSH lub SFTP.
 3. Wybierz **Dalej** i przeczytaj pytanie. Mówi, czy na liście brakuje Twojego adresu i które witryny mają klucze SSH: kto używa takiego klucza z innego adresu, już nie wejdzie. Usługi takie jak GitHub Actions łączą się z adresów, które ciągle się zmieniają, więc potrzebują opcji **Wszyscy w internecie**.
 
+Lista zawierająca tylko adresy IPv4 nikogo nie wpuszcza przez IPv6: kto łączy się przez nazwę, która ma też adres IPv6, może chwilę poczekać, zanim program spróbuje przez IPv4.
+
 Lista obowiązuje na każdym porcie SSH, także gdy [ustawisz inny](ssh.md#another-port-for-ssh). Kto jest już zalogowany, może działać dalej do końca tego połączenia.
 
 **Jeśli Twój adres się zmieni,** panel nadal działa: otwórz stronę **Zapora** i zmień listę. Jeśli także do panelu mają dostęp tylko niektóre adresy, użyj konsoli swojego dostawcy i zobacz [Utracony dostęp](access.md#lost-access).

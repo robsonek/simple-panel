@@ -18,6 +18,20 @@ func newOnes(before, after []netip.Prefix) []netip.Prefix {
 	return slices.DeleteFunc(slices.Clone(after), func(network netip.Prefix) bool { return ident.Covers(before, network) })
 }
 
+// whoIsNew says who gets in after a change who does not now, and who does not any more, if both are for some.
+func whoIsNew(before, after []netip.Prefix) (says []texts.Text) {
+	if len(before) == 0 || len(after) == 0 {
+		return nil
+	}
+	if comes := newOnes(before, after); len(comes) > 0 {
+		says = append(says, texts.Of("firewall.ask_new", "from", networkTexts(comes)))
+	}
+	if goes := newOnes(after, before); len(goes) > 0 {
+		says = append(says, texts.Of("firewall.ask_no_longer", "from", networkTexts(goes)))
+	}
+	return says
+}
+
 // opens reports whether somebody gets in afterwards who does not before. An empty list is everybody.
 func opens(before, after []netip.Prefix) bool {
 	return len(before) > 0 && (len(after) == 0 || len(newOnes(before, after)) > 0)
@@ -102,10 +116,8 @@ func (req firewallRequest) changeQuestion(before, port portAccess) texts.Text {
 	says := []texts.Text{texts.Of("firewall.ask_change_only", "port", port.name(), "from", networkTexts(port.From))}
 	if len(port.From) == 0 {
 		says[0] = req.withoutIPv6(texts.Of("firewall.ask_change_all", "port", port.name()))
-	} else if opens(before.From, port.From) {
-		says = append(says, texts.Of("firewall.ask_new", "from", networkTexts(newOnes(before.From, port.From))))
 	}
-	return req.question(port.rules(), opens(port.From, before.From), says...)
+	return req.question(port.rules(), opens(port.From, before.From), append(says, whoIsNew(before.From, port.From)...)...)
 }
 
 func (req firewallRequest) closingQuestion(port portAccess) texts.Text {
@@ -126,19 +138,22 @@ func (req firewallRequest) sshQuestion(from []netip.Prefix, address netip.Addr, 
 	if len(from) == 0 {
 		return req.question(nil, false, req.withoutIPv6(texts.Of("firewall.ask_ssh_all", "ports", ports)))
 	}
-	says := []texts.Text{texts.Of("firewall.ask_ssh_only", "ports", ports, "from", networkTexts(from))}
+	says := append([]texts.Text{texts.Of("firewall.ask_ssh_only", "ports", ports, "from", networkTexts(from))}, whoIsNew(req.state.SSH, from)...)
 	add := func(is bool, line texts.Text) {
 		if is {
 			says = append(says, line)
 		}
 	}
-	add(opens(req.state.SSH, from), texts.Of("firewall.ask_new", "from", networkTexts(newOnes(req.state.SSH, from))))
 	seen := usualNetwork(address) != ""
 	add(!seen, texts.Of("firewall.ask_ssh_unseen"))
 	add(seen && !ident.Covers(from, netip.PrefixFrom(address, address.BitLen())), texts.Of("firewall.ask_ssh_you", "address", address))
 	add(!slices.ContainsFunc(from, func(network netip.Prefix) bool { return network.Addr().Is4() }), texts.Of("firewall.ask_ssh_no_ipv4"))
 	add(len(sites) > 0 && opens(from, req.state.SSH), texts.Of("firewall.ask_ssh_keys", "sites", sites))
-	add(true, texts.Of("firewall.ask_ssh_stays"))
+	stays := texts.Of("firewall.ask_ssh_stays")
+	if len(extraRules(req.state, req.list, nil))+len(req.state.Others) > 0 {
+		stays = nil // the question says it of everybody
+	}
+	add(true, texts.Sentences(stays, texts.Of("firewall.ask_ssh_address")))
 	return req.question(nil, false, says...)
 }
 
