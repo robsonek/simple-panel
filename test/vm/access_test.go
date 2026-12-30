@@ -819,7 +819,7 @@ func checkUnlistedRules(t *testing.T) {
 		t.Errorf("without a word about it, the rule is there: %v, %v", has(), err)
 	}
 	if _, err := call[struct{}](t, api.OpFirewallApply, api.FirewallApply{}); err == nil || !has() {
-		t.Errorf("a request from before the update: %v, %v", has(), err)
+		t.Errorf("a request without what goes: %v, %v", has(), err)
 	}
 	if _, err := call[struct{}](t, api.OpFirewallApply, api.FirewallApply{Remove: []api.FirewallRule{old}}); err != nil || has() {
 		t.Errorf("deleted by name, the rule is there: %v, %v", has(), err)

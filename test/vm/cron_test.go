@@ -359,10 +359,10 @@ echo done
 		t.Errorf("a flood takes %d bytes of memory (%v)", memory, err)
 	}
 	small()
-	// A request that waited in the queue while the panel was updated does not say what goes.
-	stored := map[string]any{"Site": a.Domain, "User": a.User, "Jobs": append(jobs[:6:6], jobs[7:]...)}
-	if _, err := call[struct{}](t, api.OpCronApply, stored); err == nil || !strings.Contains(err.Error(), "The panel was updated since this was asked for") || !cronOutput(t, a, 7).Running {
-		t.Errorf("a stored request of the version before: %v", err)
+	// A request that does not say what goes could mean that all others do.
+	incomplete := map[string]any{"Site": a.Domain, "User": a.User, "Jobs": append(jobs[:6:6], jobs[7:]...)}
+	if _, err := call[struct{}](t, api.OpCronApply, incomplete); err == nil || !strings.Contains(err.Error(), "it is missing which cron jobs are to go") || !cronOutput(t, a, 7).Running {
+		t.Errorf("a request without what goes: %v", err)
 	}
 	applyCron(t, a, append(jobs[:6:6], jobs[7:]...)...)
 	if state := property(t, cronUnit(a, 7), "LoadState"); state != "not-found" || exists("/var/www/a.test/.sp/cron/7.log")() {

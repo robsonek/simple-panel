@@ -1341,7 +1341,7 @@ func (a *Agent) applySSHKeys(ctx context.Context, req api.SSHKeysApply, p rpc.Pr
 		return struct{}{}, err
 	}
 	if req.Remove == nil {
-		return struct{}{}, beforeRemove("SSH", "that key still lets people in")
+		return struct{}{}, rpc.Invalid("it is missing which SSH keys are to go")
 	}
 	defer a.begin(req.Site)()
 	spec, uid, err := a.changingSite(ctx, req.Site)

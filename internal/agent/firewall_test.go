@@ -1170,9 +1170,9 @@ func TestRulesThatAreNotListedStay(t *testing.T) {
 		t.Errorf("%v: %s", err, log)
 	}
 	s.wantAdded("after another change", append(both, "allow 4000/tcp comment 'simple-panel rule'")...)
-	// What waited in the queue during an update must not say that it has closed a port.
-	if _, err := apply(api.FirewallApply{Rules: []api.FirewallRule{app}}); err == nil || !strings.Contains(err.Error(), "ask for it again") {
-		t.Errorf("a request from before the update: %v", err)
+	// One that does not say what goes must not end as if it had closed a port.
+	if _, err := apply(api.FirewallApply{Rules: []api.FirewallRule{app}}); err == nil || !strings.Contains(err.Error(), "it is missing which rules are to go") {
+		t.Errorf("a request without what goes: %v", err)
 	}
 	if _, err := apply(api.FirewallApply{Rules: []api.FirewallRule{app}, Remove: []api.FirewallRule{old}}); err != nil {
 		t.Error(err)

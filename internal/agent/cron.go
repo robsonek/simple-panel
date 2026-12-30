@@ -846,13 +846,6 @@ func (a *Agent) changingSite(ctx context.Context, domain ident.Domain) (api.Site
 	return a.createdSite(domain)
 }
 
-// beforeRemove refuses a request that waited in the queue of the panel while that was updated,
-// see api.CronApply.Remove. To do a part of it would say that something is gone which is not.
-func beforeRemove(tab, rest string) error {
-	return rpc.Conflict(fmt.Sprintf("The panel was updated since this was asked for. Nothing was changed; ask for it again. "+
-		"If this was to delete something, %s: the %s tab of the site has it below \"Only on the server\", where you can delete it.", rest, tab))
-}
-
 func validateCron(req api.CronApply) error {
 	if req.User != ident.DeriveSiteUser(req.Site) {
 		return rpc.Invalid(fmt.Sprintf("the user of %s must be %s", req.Site, ident.DeriveSiteUser(req.Site)))
@@ -879,7 +872,7 @@ func (a *Agent) applyCron(ctx context.Context, req api.CronApply, p rpc.Progress
 		return struct{}{}, err
 	}
 	if req.Remove == nil {
-		return struct{}{}, beforeRemove("Cron", "it still runs")
+		return struct{}{}, rpc.Invalid("it is missing which cron jobs are to go")
 	}
 	defer a.begin(req.Site)()
 	spec, uid, err := a.changingSite(ctx, req.Site)

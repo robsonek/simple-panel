@@ -7,6 +7,8 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,25 +17,28 @@ import (
 )
 
 // A job can wait in the queue of the panel while that and its agent are updated. These are the
-// requests of all operations that are ever stored, as the version wrote them that first came
-// with cron jobs and SSH keys. They are texts on purpose: they must not follow the types of
-// today. A new agent either does what was meant then, or refuses it and changes nothing.
+// requests of operations that are stored, as version 0.7.0 writes them. They are texts on
+// purpose: they must not follow the types of today. A new agent either does what was meant
+// then, or refuses it and changes nothing.
 const (
 	storedSite = `{"Domain":"a.test","User":"sp_a_test_52dcf5","Kind":"php","Aliases":["www.a.test"],"PublicDir":"public","Enabled":true,` +
 		`"PHP":{"Version":"8.3","Preset":"general","MemoryMB":256,"UploadMB":64,"MaxExecSec":60,"MaxInputVars":3000,"MaxChildren":5},"Proxy":null,"AnyCertificate":false,` +
-		`"Access":{"Redirects":null,"MainDomainOnly":false,"HTTP3":false,"CloudflareOnly":false,"BasicAuth":null,"BlockedIPs":null},"TLS":{"Mode":"selfsigned"}}`
+		`"Access":{"Redirects":null,"MainDomainOnly":false,"HTTP3":false,"CloudflareOnly":false,"BasicAuth":null,"BlockedIPs":null},"TLS":{"Mode":"selfsigned"},"New":true}`
 	storedRef      = `{"Domain":"a.test"}`
 	storedDrop     = `{"Site":"a.test","Name":"shop","ID":"%s"}`
 	storedRun      = `{"Site":"a.test","ID":1,"Command":"backup"}`
 	storedStop     = `{"Site":"a.test","ID":1}`
-	storedCron     = `{"Site":"a.test","User":"sp_a_test_52dcf5","Jobs":[{"ID":1,"Schedule":"@daily","Command":"backup","Enabled":true}]}`
-	storedNoCron   = `{"Site":"a.test","User":"sp_a_test_52dcf5","Jobs":null}`
-	storedKeys     = `{"Site":"a.test","User":"sp_a_test_52dcf5","Keys":[{"Name":"Jan","Key":"` + keyOfJan + `"}]}`
-	storedNoKeys   = `{"Site":"a.test","User":"sp_a_test_52dcf5","Keys":null}`
-	storedFirewall = `{"Rules":[{"Port":"3000","Proto":"tcp","From":null,"Note":""}]}`
+	storedCron     = `{"Site":"a.test","User":"sp_a_test_52dcf5","Jobs":[{"ID":1,"Schedule":"@daily","Command":"backup","Enabled":true}],"Remove":[]}`
+	storedNoCron   = `{"Site":"a.test","User":"sp_a_test_52dcf5","Jobs":null,"Remove":[1]}`
+	storedKeys     = `{"Site":"a.test","User":"sp_a_test_52dcf5","Keys":[{"Name":"Jan","Key":"` + keyOfJan + `"}],"Remove":[]}`
+	storedNoKeys   = `{"Site":"a.test","User":"sp_a_test_52dcf5","Keys":null,"Remove":["%s"]}`
+	storedFirewall = `{"Rules":[{"Port":"3000","Proto":"tcp","From":null,"Note":""}],"Remove":[],"Kept":null}`
 	storedPHP      = `{"Version":"8.3"}`
 	storedSoap     = `{"Version":"8.3","Extension":"soap"}`
 )
+
+// withoutRemove is the end of a request from the field Remove on, which is the last one that says something.
+var withoutRemove = regexp.MustCompile(`,"Remove":.*\}$`)
 
 // ask sends a request to the agent as the panel does.
 func (s *server) ask(op, req string) error {
@@ -44,7 +49,7 @@ func (s *server) ask(op, req string) error {
 	return err
 }
 
-func TestStoredRequestsOfTheVersionBefore(t *testing.T) {
+func TestStoredRequests(t *testing.T) {
 	// The site has one job and one key more than those requests name.
 	withLists := func(t *testing.T) *sshServer {
 		s := newSSHServer(t)
@@ -59,26 +64,35 @@ func TestStoredRequestsOfTheVersionBefore(t *testing.T) {
 		s.reset()
 		return s
 	}
-	refused := func(op, req, tab string) func(t *testing.T) {
+	// lists is about a request that says what goes. Without that, it is refused: it could mean that all others go.
+	lists := func(op, req, missing string, check func(*sshServer) bool) func(t *testing.T) {
 		return func(t *testing.T) {
 			s := withLists(t)
-			keys := s.read(sshKeysPath("sp_a_test_52dcf5"))
-			before := s.snapshot()
-			for _, req := range []string{req, strings.TrimSuffix(req, "}") + `,"Remove":null}`} {
-				err := s.ask(op, req)
-				var reported *rpc.Error
-				if !errors.As(err, &reported) || reported.Code != rpc.CodeConflict ||
-					!strings.HasPrefix(reported.Message, "The panel was updated since this was asked for. Nothing was changed; ask for it again.") || !strings.Contains(reported.Message, "the "+tab+" tab") {
-					t.Errorf("%s: %v", req, err)
+			keys, before := s.read(sshKeysPath("sp_a_test_52dcf5")), s.snapshot()
+			for _, with := range []string{"}", `,"Remove":null}`} {
+				err := s.ask(op, withoutRemove.ReplaceAllString(req, with))
+				if reported, ok := errors.AsType[*rpc.Error](err); !ok || reported.Code != rpc.CodeInvalid || reported.Message != missing {
+					t.Errorf("%s: %v", with, err)
 				}
 			}
 			if !maps.Equal(before, s.snapshot()) || s.read(sshKeysPath("sp_a_test_52dcf5")) != keys || len(s.lines()) > 0 {
 				t.Errorf("something was changed, ran %q", s.lines())
 			}
-			// The same with the field is an ordinary request.
-			if err := s.ask(op, strings.TrimSuffix(req, "}")+`,"Remove":[]}`); err != nil {
-				t.Errorf("with an empty list: %v", err)
+			if err := s.ask(op, req); err != nil || !check(s) {
+				t.Errorf("%v, or not done", err)
 			}
+		}
+	}
+	hasJobs := func(ids ...int64) func(*sshServer) bool {
+		return func(s *sshServer) bool {
+			jobs, err := s.loadCronJobs("sp_a_test_52dcf5")
+			return err == nil && slices.EqualFunc(jobs, ids, func(job api.CronJob, id int64) bool { return job.ID == id })
+		}
+	}
+	hasKeys := func(ola, jan bool) func(*sshServer) bool {
+		return func(s *sshServer) bool {
+			keys := s.read(sshKeysPath("sp_a_test_52dcf5"))
+			return strings.Contains(keys, "Ola") == ola && strings.Contains(keys, "Jan") == jan
 		}
 	}
 	succeeds := func(op, req string, prepare func(*sshServer), check func(*sshServer) bool) func(t *testing.T) {
@@ -107,8 +121,8 @@ func TestStoredRequestsOfTheVersionBefore(t *testing.T) {
 		api.OpCronRun: {"": succeeds(api.OpCronRun, storedRun, nil, ran("start --no-block "+cronUnit("sp_a_test_52dcf5", 1)))},
 		api.OpCronStop: {"": succeeds(api.OpCronStop, storedStop, func(s *sshServer) { s.running[cronUnit("sp_a_test_52dcf5", 1)] = true },
 			ran("stop "+cronUnit("sp_a_test_52dcf5", 1)))},
-		api.OpCronApply:    {"a list": refused(api.OpCronApply, storedCron, "Cron"), "the last one": refused(api.OpCronApply, storedNoCron, "Cron")},
-		api.OpSSHKeysApply: {"a list": refused(api.OpSSHKeysApply, storedKeys, "SSH"), "the last one": refused(api.OpSSHKeysApply, storedNoKeys, "SSH")},
+		api.OpCronApply:    {"a list": lists(api.OpCronApply, storedCron, "it is missing which cron jobs are to go", hasJobs(1, 2)), "one goes": lists(api.OpCronApply, storedNoCron, "it is missing which cron jobs are to go", hasJobs(2))},
+		api.OpSSHKeysApply: {"a list": lists(api.OpSSHKeysApply, storedKeys, "it is missing which SSH keys are to go", hasKeys(true, true)), "one goes": lists(api.OpSSHKeysApply, fmt.Sprintf(storedNoKeys, siteKey(t, "Jan", keyOfJan).Key.Fingerprint()), "it is missing which SSH keys are to go", hasKeys(true, false))},
 		api.OpTLSIssue: {"": func(t *testing.T) {
 			s := newTLS(t)
 			s.running[nginxService] = true
@@ -129,12 +143,12 @@ func TestStoredRequestsOfTheVersionBefore(t *testing.T) {
 		api.OpFirewallApply: {"": func(t *testing.T) {
 			s := newFirewall(t)
 			before := len(s.rules)
-			var reported *rpc.Error
-			if err := s.ask(api.OpFirewallApply, storedFirewall); !errors.As(err, &reported) || !strings.HasPrefix(reported.Message, "The panel was updated since this was asked for. Nothing was changed; ask for it again.") || len(s.rules) != before {
+			err := s.ask(api.OpFirewallApply, withoutRemove.ReplaceAllString(storedFirewall, "}"))
+			if reported, ok := errors.AsType[*rpc.Error](err); !ok || reported.Code != rpc.CodeInvalid || reported.Message != "it is missing which rules are to go" || len(s.rules) != before {
 				t.Errorf("%v, rules %q", err, s.rules)
 			}
-			if err := s.ask(api.OpFirewallApply, strings.TrimSuffix(storedFirewall, "}")+`,"Remove":[]}`); err != nil || !strings.Contains(strings.Join(s.rules, "\n"), "allow 3000/tcp") {
-				t.Errorf("with an empty list: %v, rules %q", err, s.rules)
+			if err := s.ask(api.OpFirewallApply, storedFirewall); err != nil || !strings.Contains(strings.Join(s.rules, "\n"), "allow 3000/tcp") {
+				t.Errorf("%v, rules %q", err, s.rules)
 			}
 		}},
 		api.OpPHPInstall: {"": func(t *testing.T) {

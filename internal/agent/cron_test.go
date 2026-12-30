@@ -353,6 +353,7 @@ func TestCronApplyRefuses(t *testing.T) {
 		"no such site":    {Site: other.Domain, User: other.User, Jobs: []api.CronJob{good}},
 		"a site too long": {Site: domain(t, strings.Repeat(strings.Repeat("a", 60)+".", 4)+"test"), User: spec.User},
 	} {
+		req.Remove = []int64{} // or it would be refused for that
 		_, err := s.Agent.applyCron(t.Context(), req, func(string) {})
 		var reported *rpc.Error
 		if !errors.As(err, &reported) || reported.Code != rpc.CodeInvalid && reported.Code != rpc.CodeConflict {
