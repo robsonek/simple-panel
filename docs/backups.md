@@ -51,7 +51,7 @@ Under **State**, each place has one word that says how it is:
 - **Failed**: the last backup of everything did not succeed or was cut off, the weekly check has found a problem, or a site could not be saved. The reason is at the top of the page, or below **Sites with a problem** if it is about single sites. **Open** leads to the tab **Backups** of the site, where you can start a backup of it or restore an earlier one.
 - **Too old**: the last one that succeeded is too long ago, or none has ended although the server has used the place for long enough. If the server was off for some time, a new one begins by itself.
 - **No backup yet**: the first backup of everything is still to come.
-- **Not known**: the server cannot tell everything that this needs, for example because its clock is or was wrong, because there was no check for three weeks, or because the settings of the remote place cannot be read. The top of the page says so as well. `sudo simple-panel server clock` sets the clock, and `sudo simple-panel backup setup` makes new settings for the remote place.
+- **Not known**: the server cannot tell everything that this needs, for example because its clock is or was wrong, because there was no check for three weeks, or because the settings of the remote place cannot be read. The top of the page says so as well. `sudo simple-panel setup` sets the clock, and `sudo simple-panel backup setup` makes new settings for the remote place.
 
 If no old backup is deleted in a place, a warning above its name says why.
 

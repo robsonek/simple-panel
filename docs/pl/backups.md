@@ -51,7 +51,7 @@ W części **Stan** przy każdym miejscu jest jedno słowo, które mówi, jak si
 - **Nie udało się**: ostatnia kopia całości się nie udała albo została przerwana, cotygodniowe sprawdzenie wykryło problem albo nie udało się zapisać jakiejś witryny. Powód jest na górze strony, a jeśli chodzi o pojedyncze witryny, na liście **Witryny z problemem**. **Otwórz** prowadzi do zakładki **Kopie zapasowe** witryny, gdzie możesz zrobić jej kopię albo przywrócić wcześniejszą.
 - **Za stara**: ostatnia udana jest zbyt dawna albo żadna się jeszcze nie zakończyła, choć serwer używa tego miejsca już wystarczająco długo. Jeśli serwer był przez jakiś czas wyłączony, nowa kopia zaczyna się sama.
 - **Jeszcze bez kopii**: pierwsza kopia całości dopiero powstanie.
-- **Nie wiadomo**: serwer nie potrafi podać wszystkiego, co jest do tego potrzebne, na przykład dlatego, że jego zegar chodzi albo chodził źle, że od trzech tygodni nie było sprawdzenia albo że nie da się odczytać ustawień zdalnego miejsca. Informuje o tym także góra strony. `sudo simple-panel server clock` ustawia zegar, a `sudo simple-panel backup setup` tworzy nowe ustawienia zdalnego miejsca.
+- **Nie wiadomo**: serwer nie potrafi podać wszystkiego, co jest do tego potrzebne, na przykład dlatego, że jego zegar chodzi albo chodził źle, że od trzech tygodni nie było sprawdzenia albo że nie da się odczytać ustawień zdalnego miejsca. Informuje o tym także góra strony. `sudo simple-panel setup` ustawia zegar, a `sudo simple-panel backup setup` tworzy nowe ustawienia zdalnego miejsca.
 
 Jeśli w którymś miejscu żadna stara kopia nie jest usuwana, ostrzeżenie nad jego nazwą podaje powód.
 
