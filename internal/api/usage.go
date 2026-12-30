@@ -60,6 +60,9 @@ func (u DiskUse) Bytes() (all int64) {
 	return all
 }
 
+// Incomplete reports whether it can be more than Bytes by now: not all could be counted, or the last attempt has failed.
+func (u DiskUse) Incomplete() bool { return u.AtLeast || u.Failed != "" }
+
 // IsSite reports whether it is about a site.
 func (u DiskUse) IsSite() bool { return u.Name != UseBackups && u.Name != UseMariaDB }
 
