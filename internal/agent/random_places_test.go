@@ -8,21 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/randomtest"
 )
 
-// toldPlace is what a place has in the model: root has said keep about the repository of, or nothing.
-type toldPlace struct {
-	keep  keeping
-	said  bool
-	of    string // "" while the place had no repository
-	waits bool   // nobody has said anything, and the backups that are there were there before
-}
-
-// The remote place changes there and back, between the own one, those of two lost servers and a new one, and root says
-// numbers for one place or both, also while there is none. Nothing ever goes by a number that was said about others,
-// and nothing changes where the server is not connected.
+// The remote place changes there and back, between the own one, those of two lost servers and a new one, and root says numbers,
+// also while there is none. Nothing goes in a place that already had backups when it was connected before root has said some
+// since then, and nothing changes where the server is not connected.
 func TestRandomPlaces(t *testing.T) {
 	const steps = 60
 	expiredAll, waited := 0, 0
@@ -34,7 +25,7 @@ func TestRandomPlaces(t *testing.T) {
 		r.repos[address("server2")] = &fakeRepo{password: "old key", snapshots: append(daily(s, "shop.test", 90, 1), daily(s, "a.test", 80, 30)...)}
 		r.repos[address("server3")] = &fakeRepo{password: "old key", snapshots: daily(s, "other.test", 150, 20)}
 		var log []string
-		local, remote, connected := toldPlace{}, toldPlace{}, ""
+		keep, connected, earlier := keeping{Days: 14}, "", map[string]bool{} // earlier: root has said nothing since it was connected with backups
 		wrong := func(format string, args ...any) {
 			t.Helper()
 			t.Fatalf("%s\nafter:\n  %s", fmt.Sprintf(format, args...), strings.Join(log, "\n  "))
@@ -69,12 +60,8 @@ func TestRandomPlaces(t *testing.T) {
 				if _, err := s.SetUpRemote(t.Context(), o, quiet); err != nil {
 					wrong("%v", err)
 				}
-				switch {
-				case name == connected:
-				case len(before[address(name)]) == 0:
-					remote.of, remote.waits = name, false
-				default:
-					remote.waits = !remote.said
+				if name != connected {
+					earlier[name] = len(before[address(name)]) > 0
 				}
 				connected = name
 			case k == 3 && connected != "":
@@ -84,39 +71,24 @@ func TestRandomPlaces(t *testing.T) {
 				}
 				connected = ""
 			case k < 6:
-				change := forDays(minRetention + rnd.IntN(60))
+				change := RetentionChange{Days: times(minRetention + rnd.IntN(60))}
 				if rnd.IntN(2) == 0 {
 					change.Months = times(rnd.IntN(4))
 				}
-				if change.Only = []string{"", api.BackupLocal, api.BackupRemote}[rnd.IntN(3)]; change.Only == api.BackupRemote && connected == "" {
-					continue
-				}
-				log = append(log, fmt.Sprintf("say %d days, months %v, only %q", *change.Days, change.Months != nil, change.Only))
+				log = append(log, fmt.Sprintf("say %d days, months %v", *change.Days, change.Months != nil))
 				if err := s.SetRetention(t.Context(), change, quiet); err != nil {
 					wrong("%v", err)
 				}
-				say := func(place *toldPlace, of string) {
-					if !place.said || place.of != of {
-						place.keep = keeping{} // that was about others
-					}
-					place.keep.Days = *change.Days
-					if change.Months != nil {
-						place.keep.Months = *change.Months
-					}
-					place.said, place.of, place.waits = true, of, false
+				if keep.Days = *change.Days; change.Months != nil {
+					keep.Months = *change.Months
 				}
-				if change.Only != api.BackupRemote {
-					say(&local, "")
-				}
-				if change.Only != api.BackupLocal {
-					say(&remote, connected)
-				}
+				earlier[connected] = false
 			default:
 				log = append(log, "a night")
 				s.setClock(r, s.now().AddDate(0, 0, 1))
 				s.backUp(t)
 			}
-			waits := connected != "" && (remote.waits || remote.said && remote.of != connected)
+			waits := connected != "" && earlier[connected]
 			if waits {
 				waited++
 			}
@@ -133,13 +105,6 @@ func TestRandomPlaces(t *testing.T) {
 						union = append(union, snap)
 					}
 				}
-				of := local
-				if at != localAddress {
-					of = remote
-				}
-				if !of.said {
-					of.keep = keeping{Days: defaultRetention}
-				}
 				for _, snap := range all {
 					if slices.ContainsFunc(left, func(s snapshot) bool { return s.ID == snap.ID }) {
 						continue
@@ -151,8 +116,8 @@ func TestRandomPlaces(t *testing.T) {
 						wrong("a backup has gone in %s, which is not connected", at)
 					case at != localAddress && waits:
 						wrong("a backup of %s from %s has gone in %s, which waits", snap.Host, backupTime(snap.Time), at)
-					case stays(snap, like, snap.Host == "a.test" || snap.Host == panelHost, s.now().Add(time.Minute), of.keep):
-						wrong("a backup of %s from %s has gone in %s, which keeps %v", snap.Host, backupTime(snap.Time), at, of.keep)
+					case stays(snap, like, snap.Host == "a.test" || snap.Host == panelHost, s.now().Add(time.Minute), keep):
+						wrong("a backup of %s from %s has gone in %s, which keeps %v", snap.Host, backupTime(snap.Time), at, keep)
 					}
 				}
 			}

@@ -47,8 +47,10 @@ func history(r *rand.Rand, host string, now time.Time) []snapshot {
 	return snaps
 }
 
-// forDays is what root says with --days alone.
-func forDays(days int) RetentionChange { return RetentionChange{Days: &days} }
+// forDays keeps nothing for weeks and months.
+func forDays(days int) RetentionChange {
+	return RetentionChange{Days: &days, Weeks: times(0), Months: times(0)}
+}
 
 func someKeeping(r *rand.Rand) keeping {
 	keep := keeping{Days: minRetention + r.IntN(12)}

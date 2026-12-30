@@ -59,6 +59,7 @@ var doubtsAboutBackups = map[reflect.Type]map[string][]doubt{
 		"NextUnknown": {inList(func(l *api.BackupList) { l.Next, l.NextUnknown = time.Time{}, true }, calmNext, "Next backup Not known The server does not tell.")},
 		"Running":     {inList(func(l *api.BackupList) { l.Running = true }, stays, "A backup of everything is running.")},
 		"Restoring":   noDoubt("it is about the site that was asked for"),
+		"Keep":        noDoubt("it is shown as it is"),
 		"Places":      {inList(func(l *api.BackupList) { l.Places = l.Places[:1] }, calmRemote, "Remote Not set up If this server is lost, its backups are lost with it.")},
 		"Snapshots":   noDoubt("it is about the site that was asked for"),
 		"Newest":      noDoubt("the same"),
@@ -72,18 +73,18 @@ var doubtsAboutBackups = map[reflect.Type]map[string][]doubt{
 		"Address": {inRemote(func(at *api.BackupPlace) { at.Address = "" }, notKnown)},
 		"LastRun": {
 			inRemote(func(at *api.BackupPlace) {
-				*at = api.BackupPlace{Name: at.Name, Address: at.Address, Keep: at.Keep}
+				*at = api.BackupPlace{Name: at.Name, Address: at.Address}
 			}, "Remote: no complete backup. The server has been running for more than 48 hours, but no backup of everything has ended here."),
 			inRemote(func(at *api.BackupPlace) {
-				*at = api.BackupPlace{Name: at.Name, Address: at.Address, Keep: at.Keep}
+				*at = api.BackupPlace{Name: at.Name, Address: at.Address}
 			}, "Remote Too old Show"),
 			{func(p *serverPanel) {
 				at := &p.backups.Places[1]
-				*at, p.status.Started = api.BackupPlace{Name: at.Name, Address: at.Address, Keep: at.Keep}, p.time.Add(-time.Hour)
+				*at, p.status.Started = api.BackupPlace{Name: at.Name, Address: at.Address}, p.time.Add(-time.Hour)
 			}, calmRemote, "Remote No backup yet Show"},
 			{func(p *serverPanel) {
 				at := &p.backups.Places[1]
-				*at, p.silent[api.OpServerStatus] = api.BackupPlace{Name: at.Name, Address: at.Address, Keep: at.Keep}, true
+				*at, p.silent[api.OpServerStatus] = api.BackupPlace{Name: at.Name, Address: at.Address}, true
 			}, calmRemote, notKnown},
 			inRemote(func(at *api.BackupPlace) { at.LastRun = timeOfTests.Add(time.Hour) }, notKnown),
 		},
@@ -99,7 +100,6 @@ var doubtsAboutBackups = map[reflect.Type]map[string][]doubt{
 		"CheckError":  {inRemote(func(at *api.BackupPlace) { at.CheckError = "pack 1 is damaged" }, "Remote: backups may be damaged. The last check has found a problem: pack 1 is damaged.")},
 		"ExpiryError": {{func(p *serverPanel) { p.backups.Places[1].ExpiryError = "the clock is wrong" }, stays, "No old backup is deleted there Until that is solved, the backups there need more and more space. The reason: the clock is wrong."}},
 		"KeepsAll":    {{func(p *serverPanel) { p.backups.Places[1].KeepsAll = true }, stays, "Remote: as long as the storage keeps them. This server deletes nothing there."}},
-		"Keep":        noDoubt("it is shown as it is"),
 		"AsksRetention": {{func(p *serverPanel) {
 			p.backups.Places[1].AsksRetention, p.backups.Places[1].ExpiryError = true, "nobody has said it"
 		}, stays, "Remote: Not said yet Nothing is deleted there"}},
@@ -138,10 +138,10 @@ func calmBackups(t *testing.T) *serverPanel {
 	t.Helper()
 	p := newServerPanel(t)
 	p.activeSite("a.example")
-	p.backups.Hours = 24
+	p.backups.Hours, p.backups.Keep = 24, api.BackupKeep{Days: 14}
 	for i := range p.backups.Places {
 		at := &p.backups.Places[i]
-		at.Address, at.Checked, at.Keep = "/somewhere", p.time.Add(-50*time.Hour), api.BackupKeep{Days: 14}
+		at.Address, at.Checked = "/somewhere", p.time.Add(-50*time.Hour)
 		at.Own = &api.PlaceItself{LastSuccess: at.LastSuccess.Add(100 * time.Nanosecond)} // the two need not be the same to the nanosecond
 		at.Sites = []api.BackupSite{{Domain: domain("a.example"), LastSuccess: at.LastSuccess, LastSaved: at.LastSuccess}}
 	}
@@ -346,9 +346,7 @@ func mustSite(t *testing.T, p *panel, name string) *store.Site {
 // The commands are exactly those that somebody runs as root, and the forms can be used when they have a use.
 func TestTheCommandsAndFormsOfTheBackupsPage(t *testing.T) {
 	p := calmBackups(t)
-	for i := range p.backups.Places {
-		p.backups.Places[i].Keep.Days = 9
-	}
+	p.backups.Keep.Days = 9
 	commands := func(page response) (all []string) {
 		for n := range page.nodes() {
 			if n.Data == "code" && strings.HasPrefix(attr(n, "id"), "command-") {
@@ -360,7 +358,7 @@ func TestTheCommandsAndFormsOfTheBackupsPage(t *testing.T) {
 		}
 		return all
 	}
-	want := []string{"sudo cat /etc/simple-panel/backup/local.key", "sudo cat /etc/simple-panel/backup/remote.key", "sudo simple-panel backup retention", "sudo simple-panel backup retention --days 9",
+	want := []string{"sudo cat /etc/simple-panel/backup/local.key", "sudo cat /etc/simple-panel/backup/remote.key", "sudo simple-panel backup retention --days 9 --weeks 0 --months 0",
 		"sudo simple-panel backup setup", "sudo simple-panel backup forget-remote", "sudo simple-panel backup list", "sudo simple-panel backup setup", "sudo simple-panel backup restore --all"}
 	page := p.get("/backups")
 	if got := commands(page); !slices.Equal(got, want) {
@@ -377,7 +375,7 @@ func TestTheCommandsAndFormsOfTheBackupsPage(t *testing.T) {
 		t.Errorf("while one runs: %s", page.body)
 	}
 	p.backups.Running, p.backups.Next, p.backups.Places = false, time.Time{}, p.backups.Places[:1]
-	if got := commands(p.get("/backups")); !slices.Equal(got, slices.Concat([]string{"sudo systemctl enable --now simple-panel-backup.timer", "sudo simple-panel backup setup"}, want[:1], want[2:4], want[6:])) {
+	if got := commands(p.get("/backups")); !slices.Equal(got, slices.Concat([]string{"sudo systemctl enable --now simple-panel-backup.timer", "sudo simple-panel backup setup"}, want[:1], want[2:3], want[5:])) {
 		t.Errorf("without a timer and a remote place: %q", got)
 	}
 }
@@ -398,7 +396,7 @@ func TestAPlaceThatIsClosed(t *testing.T) {
 func TestAPlaceThatIsNew(t *testing.T) {
 	p := calmBackups(t)
 	at := &p.backups.Places[1]
-	*at = api.BackupPlace{Name: at.Name, Address: "/x", Keep: at.Keep, Since: p.time.Add(-47 * time.Hour)}
+	*at = api.BackupPlace{Name: at.Name, Address: "/x", Since: p.time.Add(-47 * time.Hour)}
 	first := *at
 	for name, tt := range map[string]struct {
 		change func()
@@ -497,7 +495,7 @@ func TestTheBackupsPageInAnotherLanguage(t *testing.T) {
 	look("a mistake", p.post("/backups/schedule", "hours", "5"))
 	p.activeSite("b.example")
 	p.activeSite("c.example")
-	p.backups.Places[0].Keep = api.BackupKeep{Days: 14, Weeks: 1, Months: 12}
+	p.backups.Keep = api.BackupKeep{Days: 14, Weeks: 1, Months: 12}
 	for i := range 13 {
 		p.backups.Deleted = append(p.backups.Deleted, api.DeletedSite{Domain: domain("gone.example"), Last: p.time.Add(-time.Duration(i*50) * time.Hour), Places: []string{"local"}, Expires: true})
 	}
@@ -516,7 +514,7 @@ func TestASiteIsNotSavedBecauseSomethingIsMissing(t *testing.T) {
 	const calm = "Remote Saved Its last backup there is from 23 Dec 2026, 02:01 UTC ."
 	of := reflect.TypeFor[api.BackupSite]()
 	state := func(change func(at *api.BackupPlace)) response {
-		at := api.BackupPlace{Name: api.BackupRemote, Address: "/x", Checked: timeOfTests, LastRun: timeOfTests, LastSuccess: timeOfTests, Keep: api.BackupKeep{Days: 14}, Site: &api.BackupSite{Domain: domain("a.example"), LastSuccess: timeOfTests.Add(-8 * time.Hour)}}
+		at := api.BackupPlace{Name: api.BackupRemote, Address: "/x", Checked: timeOfTests, LastRun: timeOfTests, LastSuccess: timeOfTests, Site: &api.BackupSite{Domain: domain("a.example"), LastSuccess: timeOfTests.Add(-8 * time.Hour)}}
 		change(&at)
 		p.change(func() { p.list.Places[1] = at })
 		return p.get(path)

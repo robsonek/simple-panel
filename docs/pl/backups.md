@@ -39,7 +39,7 @@ To, co zmienia się w trakcie tworzenia kopii, trafia do niej w stanie z chwili,
 | Miejsce | `/var/backups/simple-panel` | S3 lub SFTP, dodane przez Ciebie |
 | Konfiguracja | robi ją instalator | `sudo simple-panel backup setup` |
 | Jak często | codziennie około godziny 2; co 1, 6, 12 lub 24 godziny po wybraniu **Zmień** obok **Następna kopia** | razem z lokalną |
-| Jak długo | 14 dni, dłużej na Twoje życzenie | tyle samo albo inaczej, według Twojego wyboru, chyba że używasz `--append-only` |
+| Jak długo | 14 dni, a potem po jednej z każdego z ostatnich 8 tygodni i 12 miesięcy, chyba że podasz co innego | tyle samo, chyba że używasz `--append-only` |
 
 Jeśli jedno miejsce zawiedzie, drugie działa dalej. Strony **Pulpit** i **Kopie zapasowe** pokazują, które miejsce zawiodło, ostrzegają, gdy nie ma zdalnego miejsca, i informują o uszkodzeniach, które wykryło cotygodniowe sprawdzenie.
 
@@ -76,43 +76,36 @@ Miejsca są używane jedno po drugim: najpierw każda witryna jest zapisywana na
 Dla każdej witryny z osobna zostają:
 
 - wszystkie kopie z 14 dni przed jej najnowszą kopią oraz
-- najnowsza kopia z każdego z ostatnich 14 dni, w których jakaś jest.
+- najnowsza kopia z każdego z ostatnich 14 dni, 8 tygodni i 12 miesięcy, w których jakaś jest.
 
-Jeśli więc kopie witryny przestaną powstawać albo stracisz cały serwer, stare kopie zostają bez względu na wiek. Gdy po długiej przerwie albo na nowym serwerze kopie znów zaczną powstawać, pierwsza nowa nie wypiera starych: każdy dzień z nową kopią zajmuje miejsce jednego starego dnia. Jeśli z nowymi kopiami jest coś nie tak, trzeba to zauważyć w ciągu około dwóch tygodni. Kopia poprzedniego stanu, która powstała przy przywracaniu, liczy się dla danego dnia tylko wtedy, gdy nie ma z niego innej.
+Jeśli więc kopie witryny przestaną powstawać albo stracisz cały serwer, stare kopie zostają bez względu na wiek. Gdy po długiej przerwie albo na nowym serwerze kopie znów zaczną powstawać, pierwsza nowa nie wypiera starych: każdy dzień z nową kopią zajmuje miejsce jednego starego dnia. Kopia poprzedniego stanu, która powstała przy przywracaniu, liczy się dla danego dnia tylko wtedy, gdy nie ma z niego innej.
 
 ### Dłuższe przechowywanie kopii
 
-Aby przechowywać kopie przez inny czas, co najmniej 3 dni, wykonaj `sudo simple-panel backup retention --days 30`. To także usuwa kopie, które są wtedy za stare: z serwera od razu, a ze zdalnego miejsca przy następnej kopii całości. Najnowsza kopia każdej witryny zawsze zostaje.
-
-Uszkodzenie może pozostać niezauważone dłużej niż kilka tygodni. Dlatego możesz dodatkowo zostawiać po jednej kopii z każdego tygodnia i miesiąca, co zajmuje znacznie mniej miejsca niż tyle samo dni. Najpierw sprawdź, ile by to było:
+Podaj, ile chcesz dni, tygodni i miesięcy, na przykład więcej dni:
 
 ```sh
-sudo simple-panel backup retention
+sudo simple-panel backup retention --days 30 --weeks 8 --months 12
 ```
 
-Dla każdego miejsca to polecenie podaje, jak długo kopie są przechowywane, z kiedy jest najstarsza i ile miejsca zajmie najwyżej każdy kolejny tydzień, miesiąc i dzień, sądząc po ostatnich kopiach. Dla serwera podaje też, ile dysku kopie mogą jeszcze zająć. Niczego nie zmienia. Potem podaj, czego chcesz, na przykład:
+Dotyczy to tak samo serwera i zdalnego miejsca:
 
-```sh
-sudo simple-panel backup retention --days 14 --weeks 8 --months 12
-```
-
-Oprócz dni zostaje wtedy dla każdej witryny najnowsza kopia z każdego z ostatnich 8 tygodni i z każdego z ostatnich 12 miesięcy, w których jakaś jest:
-
+- To, czego nie podasz, zostaje bez zmian, więc samo `--days 30` nie zmienia niczego w tygodniach i miesiącach. `--weeks 0 --months 0` je wyłącza. Dni są co najmniej 3.
+- Jeśli chcesz przechowywać mniej niż dotąd, polecenie podaje, ile kopii zniknie w każdym miejscu i z kiedy jest najstarsza, i pyta o zgodę. Te z serwera znikają od razu, a te ze zdalnego miejsca przy następnej kopii całości. Najnowsza kopia każdej witryny zawsze zostaje.
+- Zawsze pyta o miejsce, w którym w chwili podłączenia były już kopie. Dopóki nie podasz, ile kopii przechowywać, nic nie jest tam usuwane.
 - Bieżący tydzień i miesiąc liczą się, gdy tylko mają kopię: jeśli kopia jest w każdym miesiącu, 12 miesięcy sięga w grudniu do ostatniej kopii ze stycznia. Tydzień zaczyna się w poniedziałek, a wszystkie czasy są w UTC.
-- Tydzień lub miesiąc bez żadnej kopii się nie liczy. Te kopie zostają więc także wtedy, gdy serwer był długo wyłączony albo przepadł, a każdy nowy tydzień lub miesiąc zajmuje miejsce jednego starego.
+- Dzień, tydzień lub miesiąc bez żadnej kopii się nie liczy. Stare kopie zostają więc także wtedy, gdy serwer był długo wyłączony albo przepadł.
 - To, co już usunięto, nie wraca: tygodnie i miesiące zapełniają się od teraz.
-- To, czego nie podasz, zostaje bez zmian, ale pierwsze polecenie dla danego miejsca musi zawierać `--days`. Samo `--days 30` nie zmienia niczego w tygodniach i miesiącach, a `--weeks 0 --months 0` je wyłącza.
-- Polecenie podaje, ile kopii zniknie w każdym miejscu z powodu tej zmiany i z kiedy jest najstarsza. Jeśli zostawiasz mniej tygodni lub miesięcy niż dotąd, także pyta o zgodę, a skrypt musi podać `--yes`. Jeśli skracasz tylko liczbę dni, zaczyna od razu, żeby można było szybko zwolnić miejsce. Zawsze pyta jednak o miejsce, w którym w chwili podłączenia były już kopie, dopóki nie podasz, jak długo je przechowywać, a także wtedy, gdy dla jakiegoś miejsca nikt nigdy nie podał liczby i akurat nie da się z nim połączyć.
 
-**W skrypcie zawsze podawaj `--yes`,** także z samym `--days`. Polecenie może zadać pytanie, a bez terminala i bez `--yes` zatrzymuje się wtedy i niczego nie zmienia.
+**W skrypcie zawsze podawaj `--yes`.** Bez terminala i bez `--yes` polecenie zatrzymuje się na pytaniu i niczego nie zmienia.
 
-W zdalnym miejscu często jest więcej przestrzeni niż na serwerze. `--only local` lub `--only remote` dotyczy tylko jednego z nich, na przykład `sudo simple-panel backup retention --days 14 --months 24 --only remote`.
+Samo `sudo simple-panel backup retention` niczego nie zmienia. Podaje, jak długo kopie są przechowywane, ile ich jest w każdym miejscu i z kiedy jest najstarsza.
 
 ### Kiedy znikają wszystkie kopie witryny
 
 Tylko w przypadku witryny usuniętej w panelu albo poleceniem `simple-panel site delete` znikają z czasem wszystkie kopie, **także te z tygodni i miesięcy**: gdy ostatnia, zrobiona przy usuwaniu, jest starsza niż ustawiona liczba dni, czyli 14, jeśli nikt jej nie zmienił. Do tego czasu także tej witryny dotyczą zasady opisane wyżej. Jeśli ostatnia kopia nie dotarła do zdalnego miejsca, na przykład dlatego, że nie działało, starsze zostają tam, dopóki ich nie usuniesz, zobacz [niżej](#removing-backups-by-hand). Tak samo jest wszędzie, jeśli usuniesz witrynę z opcją `--without-backup`, a wtedy `backup restore --all` na nowym serwerze przywraca także tę witrynę.
 
-Jeśli użyjesz nazwy usuniętej witryny ponownie, zanim to nastąpi, na przykład dla innego klienta, kopie poprzedniej witryny liczą się jako kopie nowej i zostają razem z nimi. Przy samych dniach znikają po mniej więcej tylu dniach z nową kopią. Przy tygodniach i miesiącach niektóre zostają dłużej: przy 12 miesiącach do chwili, gdy kopię ma 12 późniejszych miesięcy, czyli około roku. Jeśli nie mogą zostać, [usuń je ręcznie](#removing-backups-by-hand), zanim utworzysz nową witrynę.
+Jeśli użyjesz nazwy usuniętej witryny ponownie, zanim to nastąpi, na przykład dla innego klienta, kopie poprzedniej witryny liczą się jako kopie nowej i zostają razem z nimi. Przy 12 miesiącach niektóre z nich zostają do chwili, gdy kopię ma 12 późniejszych miesięcy, czyli około roku. Jeśli nie mogą zostać, [usuń je ręcznie](#removing-backups-by-hand), zanim utworzysz nową witrynę.
 
 Nic nie jest usuwane ze względu na wiek, dopóki zegar serwera nie jest zsynchronizowany albo są kopie z przyszłości: przy złym zegarze dobra kopia wygląda na starą. Strona **Kopie zapasowe** o tym informuje. Tylko Twoje własne polecenie `sudo simple-panel backup retention` mimo to usuwa kopie z serwera, bo może to być potrzebne przy pełnym dysku. Informuje wtedy o tym.
 
@@ -325,13 +318,13 @@ Komunikaty serwera są po angielsku, więc podajemy je tu tak, jak je zobaczysz.
 
 Panel też potrzebuje trochę miejsca, żeby ktoś mógł się zalogować i zacząć operację. Trzyma na to 8 MB, które zwalnia, gdy nic już nie da się zapisać: spróbuj wtedy jeszcze raz i wyłącz albo usuń witrynę, która zapełnia dysk. Gdy i to miejsce się skończy, zalogowana osoba może czytać strony jeszcze przez najwyżej godzinę, ale nikt nie może się zalogować, a po ponownym uruchomieniu panel pokazuje tylko stronę, która o tym mówi. Wszystko, co jest tu opisane, działa przez SSH, także wtedy. Gdy miejsce się znajdzie, panel uruchamia się sam.
 
-1. Skróć czas przechowywania kopii. To działa także na pełnym dysku, od razu usuwa starsze kopie i podaje, ile miejsca to zwolniło. Najnowsza kopia każdej witryny zostaje, a dzięki `--only local` zdalne miejsce zachowuje to, co ma. Jeśli na dysku są też kopie utraconego serwera, które ten serwer przejął, liczba dotyczy także ich, więc podaj taką, która dla nich wystarczy:
+1. Przechowuj mniej kopii. To działa także na pełnym dysku. Polecenie podaje, ile kopii zniknie w każdym miejscu, i pyta o zgodę, a potem od razu usuwa te z serwera i podaje, ile miejsca to zwolniło. Najnowsza kopia każdej witryny zostaje:
 
    ```sh
-   sudo simple-panel backup retention --days 7 --only local
+   sudo simple-panel backup retention --days 7
    ```
 
-   Jeśli przechowujesz kopie tygodniowe lub miesięczne, zostają. `sudo simple-panel backup retention --weeks 0 --months 0 --only local` usuwa z serwera także je, na zawsze, i wcześniej o to pyta.
+   Kopie z tygodni i miesięcy zostają. `sudo simple-panel backup retention --weeks 0 --months 0` usuwa także je, na zawsze.
 
 2. Jeśli to nie wystarczy, sprawdź, co zajmuje miejsce. Usuń duże pliki, których nikt nie potrzebuje, albo całe witryny:
 
@@ -345,7 +338,7 @@ Panel też potrzebuje trochę miejsca, żeby ktoś mógł się zalogować i zacz
 3. Gdy miejsce już jest, przywróć liczbę dni i zrób nową kopię. Pierwsze polecenie podało, jaka była wcześniej; jeśli nikt jej nie zmieniał, to 14.
 
    ```sh
-   sudo simple-panel backup retention --days 14 --only local
+   sudo simple-panel backup retention --days 14
    sudo simple-panel backup run
    ```
 

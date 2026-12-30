@@ -82,7 +82,6 @@
   "no_last_backup": "Bu sunucuda henüz yedekleme yok ve panel, son bir yedek almadan site silmez. Yedeklemeyi kurmak için sunucuda şunu çalıştırın: `sudo simple-panel setup`",
   "last_backup": "Önce son bir yedek alınır. Bu başarısız olursa hiçbir şey silinmez. O yedek başladıktan sonra, site durdurulana kadar sitenin yazdıkları yedekte olmayabilir.",
   "last_kept_not_known": "O yedeğin ne kadar saklanacağı şu anda bilinmiyor.",
-  "last_kept_unsaid": "Yedek, bilinmeyen bir süre boyunca saklanır.",
   "last_kept": {"one": "Yedek {n} gün saklanır.", "other": "Yedek {n} gün saklanır."},
   "last_kept_at_least": {"one": "Yedek en az {n} gün saklanır.", "other": "Yedek en az {n} gün saklanır."},
   "earlier_go": "Bu süre dolunca o yedek, {site} sitesinin önceki tüm yedekleriyle birlikte silinir; kaybedilmiş bir sunucudan kalanlar da dahil.",

@@ -124,10 +124,10 @@ Najpierw zapisywany jest obecny stan, więc możesz do niego wrócić. Jeśli to
 
 6. Wkrótce obejrzyj każdą witrynę.
 
-7. Gdy wszystkie witryny wróciły i działają, podaj, jak długo przechowywać kopie. Nowy serwer nie zna liczby z utraconego i do tego czasu niczego nie usuwa w miejscu ze starymi kopiami. **Starsze kopie są wtedy usuwane na zawsze**, na serwerze od razu, a w zdalnym miejscu przy następnej kopii, a później każdy dzień z nową kopią zajmuje miejsce jednego starego dnia, zobacz [Gdzie są kopie i jak długo](backups.md#where-backups-are-and-for-how-long). Jeśli nie masz pewności, podaj dużą liczbę; możesz ją zmniejszyć w każdej chwili. Jeśli masz cały stary dysk, liczby z utraconego serwera są w `/mnt/etc/simple-panel/backup/retention`; tego pliku nie ma, jeśli było to 14 dni. Jeśli utracony serwer przechowywał kopie tygodniowe lub miesięczne, podaj to tutaj w tym samym poleceniu przez `--weeks` i `--months`: inaczej zostaną usunięte razem ze starszymi. Polecenie podaje, ile kopii zniknie w każdym miejscu i z kiedy jest najstarsza, i pyta, zanim cokolwiek zmieni. Skrypt musi podać `--yes`.
+7. Gdy wszystkie witryny wróciły i działają, podaj, ile kopii przechowywać. Nowy serwer nie zna liczb z utraconego i do tego czasu niczego nie usuwa w miejscu ze starymi kopiami. **Pozostałe są wtedy usuwane na zawsze**, na serwerze od razu, a w zdalnym miejscu przy następnej kopii, a później każdy dzień z nową kopią zajmuje miejsce jednego starego dnia, zobacz [Gdzie są kopie i jak długo](backups.md#where-backups-are-and-for-how-long). Jeśli nie masz pewności, podaj duże liczby; możesz je zmniejszyć w każdej chwili. Jeśli masz cały stary dysk, liczby z utraconego serwera są w `/mnt/etc/simple-panel/backup/retention`; tego pliku nie ma, jeśli było to 14 dni, 8 tygodni i 12 miesięcy. Polecenie podaje, ile kopii zniknie w każdym miejscu i z kiedy jest najstarsza, i pyta, zanim cokolwiek zmieni. Skrypt musi podać `--yes`.
 
    ```sh
-   sudo simple-panel backup retention --days 60
+   sudo simple-panel backup retention --days 60 --weeks 8 --months 12
    ```
 
 ## Warto wiedzieć
