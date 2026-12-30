@@ -1,7 +1,7 @@
 {
   "name": "Українська",
   "direction": "ltr",
-  "finished": "no",
+  "finished": "yes",
   "months": "січ. лют. бер. квіт. трав. черв. лип. серп. вер. жовт. лист. груд.",
   "day": "{day} {month} {year}",
   "time": "{day} {month} {year}, {clock} UTC",
