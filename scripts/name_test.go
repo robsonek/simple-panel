@@ -120,7 +120,7 @@ func TestTheProductHasItsNameWhereverAPersonReadsIt(t *testing.T) {
 		content := func() string { checked++; return read(t, path) }
 		switch name := strings.TrimPrefix(path, "../"); {
 		case strings.HasPrefix(name, "test/") || strings.HasSuffix(name, "_test.go") || strings.Contains(name, "/testdata/") || strings.Contains(name, "/vendor/"):
-		case strings.HasSuffix(name, ".md") && name != "CLAUDE.md" && name != "AGENTS.md": // which explain both names
+		case strings.HasSuffix(name, ".md") && name != "AGENTS.md": // which explains both names
 			look(path, prose(content()))
 		case name == "internal/web/texts/notes.json" || strings.HasPrefix(name, "internal/web/texts/") && strings.HasSuffix(name, ".json") && !strings.HasSuffix(name, "/translated.json"):
 			var page map[string]any

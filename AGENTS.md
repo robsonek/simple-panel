@@ -1,6 +1,6 @@
-# CLAUDE.md
+# AGENTS.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This is the guide to this repository for AI tools that work on its code, and for the people who do.
 
 SimplePanel is a hosting control panel for Debian 13 only: isolated PHP sites behind nginx, MariaDB, Let's Encrypt, cron jobs, SSH/SFTP, a firewall and backups. One Go binary, no npm, no frontend build. Everything in the program (UI, messages, comments, commits) is in English. The texts of the pages are in files, so that a translation only adds files, and the rule for its plurals if that is not there. A page is in the language that its account has chosen or the browser asks for, if the panel has it, and else in English. There are English, Brazilian Portuguese, French, German, Italian, Polish and Spanish; the documentation for users is in English and Polish.
 

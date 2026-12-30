@@ -76,7 +76,7 @@ sudo simple-panel setup
 
 Such an installation gets updates of everything except the panel itself: for a new version, build and install the package again.
 
-[Contributing](CONTRIBUTING.md) says how to report a mistake, how to propose a change, and how to run the tests that change a whole server. For developers, there are also [the architecture and the rules of the code](CLAUDE.md), [how a release is published](docs/releasing.md) and [how the panel is translated](docs/translating.md).
+[Contributing](CONTRIBUTING.md) says how to report a mistake, how to propose a change, and how to run the tests that change a whole server. For developers, there are also [the architecture and the rules of the code](AGENTS.md), [how a release is published](docs/releasing.md) and [how the panel is translated](docs/translating.md).
 
 ## License
 
