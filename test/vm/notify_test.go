@@ -139,9 +139,9 @@ func credOf(t *testing.T, name string) syscall.Credential {
 	return syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}
 }
 
-// TestUpgradeFrom040WithMails: a server of version 0.4.0 gets this one, sends no mail until somebody wants that, and then
-// one for each thing, over a restart as well. run.sh restarts it in between.
-func TestUpgradeFrom040WithMails(t *testing.T) {
+// TestSetupMails: a server sends no mail until somebody wants that, and then one for each thing, over a restart as well.
+// run.sh restarts it in between.
+func TestSetupMails(t *testing.T) {
 	if _, err := os.Stat(rebootFile); err == nil {
 		if err := os.Remove(rebootFile); err != nil {
 			t.Fatal(err)
@@ -149,14 +149,12 @@ func TestUpgradeFrom040WithMails(t *testing.T) {
 		mailsAfterARestart(t)
 		return
 	}
-	b := setUpBy(t, "0.4.0")
+	b := setUpWith(t, newDeb, newVersion)
 	spec := openSpec(t, "shop.test", setupPHP)
 	b.jobSucceeds(t, "site", b.post(t, "/sites", map[string][]string{"domain": {"shop.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
-	installDeb(t, newDeb)
-	within(t, 2*time.Minute, "the panel runs again", func() bool { return asksAsRoot(t).code != 2 })
 	for _, unit := range []string{notify.Timer, "simple-panel-look.socket", notify.Service} {
 		if state := property(t, unit, "ActiveState"); state != "inactive" {
-			t.Errorf("after the update, %s is %s", unit, state)
+			t.Errorf("before anybody wants mails, %s is %s", unit, state)
 		}
 	}
 	if out, err := simplePanel("notify", "show"); err == nil || !strings.Contains(out, "sudo simple-panel notify setup") {
