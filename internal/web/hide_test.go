@@ -159,10 +159,19 @@ func TestWhoWantsNoBackups(t *testing.T) {
 	had := p.activeSite("a.example").Spec.Domain
 	p.activeSite("new.example")
 	last := p.time.Add(-20 * 24 * time.Hour)
-	p.backups = api.BackupList{Ready: true, Hours: 24, Places: []api.BackupPlace{{Name: api.BackupLocal, Address: "/x", LastRun: last, LastSuccess: last, Checked: last, Since: last, Sites: []api.BackupSite{{Domain: had, LastSuccess: last}}}}}
+	p.backups = api.BackupList{Ready: true, Hours: 24, Places: []api.BackupPlace{{Name: api.BackupLocal, Address: "/x", LastRun: last, LastSuccess: last, Checked: p.time.Add(-24 * time.Hour), Since: last, Sites: []api.BackupSite{{Domain: had, LastSuccess: last}}}}}
 	for _, title := range []string{"No backup is scheduled", "On this server: no recent backup", "The backups are only on this server"} {
 		p.confirm(p.hide(title))
 	}
+	// If the place is damaged as well, only that is new: its backups are no newer because of it.
+	p.backups.Places[0].CheckError = "a pack is missing"
+	if err := p.forgetHidden(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if shown := shownOn(p.get("/")); len(shown) != 1 {
+		t.Errorf("damaged: %q", shown)
+	}
+	p.backups.Places[0].CheckError = ""
 	home, r := p.get("/"), p.serverReport()
 	wantText(t, "nothing is left", home, "Nothing needs you right now.", "Hidden: 3")
 	if shown := shownOn(home); len(shown) > 0 || r.ExitCode() != 0 || len(r.Problems) != 3 {
