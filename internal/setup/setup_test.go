@@ -66,6 +66,15 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 		!strings.Contains(out, "Save this now, it is only shown once: the emergency password and the recovery key.") {
 		t.Errorf("%s", out)
 	}
+	if !strings.Contains(h.out.String(), "It also works over SSH, until you have run: sudo simple-panel ssh confirm") {
+		t.Errorf("SSH accepts passwords:\n%s", h.out)
+	}
+	closed := newHost(t)
+	closed.write("/etc/ssh/sshd_config.d/50-cloud-init.conf", "PasswordAuthentication no\n")
+	closed.mustSetup(answers())
+	if strings.Contains(closed.out.String(), "It also works over SSH") {
+		t.Errorf("SSH accepts no passwords:\n%s", closed.out)
+	}
 	emergency := h.passwords["admin"]
 	if !regexp.MustCompile(`^[A-Za-z0-9]{28}$`).MatchString(emergency) || !strings.Contains(h.out.String(), emergency) {
 		t.Errorf("emergency password %q", emergency)
@@ -693,10 +702,7 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 			}
 		}
 	}
-	has := func(path, text string) func(*host) bool {
-		return func(h *host) bool { return h.optional(path) == text }
-	}
-	const askFirst, damaged = "admin ALL=(ALL:ALL) ALL\n", "admin ALL=damaged"
+	const damaged = "admin ALL=damaged"
 	mode := func(path string, mode os.FileMode) func(*host) bool {
 		return func(h *host) bool { info, err := os.Stat(h.at(path)); return err == nil && info.Mode() == mode }
 	}
@@ -734,22 +740,16 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		"ufw.service is disabled":    {func(h *host) { h.enabled["ufw.service"] = "disabled" }, left("ufw.service", "every port is open after the next start")},
 
 		// The administrator.
-		"sudo was taken away": {func(h *host) { h.remove(sudoersPath) }, kept(has(sudoersPath, ""), "the administrator admin cannot use sudo", "NOPASSWD: ALL' >/etc/sudoers.d/simple-panel")},
-		"sudo asks for a password": {func(h *host) {
-			h.remove(sudoersPath)
-			h.write(sudoersPath, askFirst)
-			os.Chmod(h.at(sudoersPath), 0o440)
-		}, kept(has(sudoersPath, askFirst), "without a password")},
-		"a later file asks for it": {func(h *host) { h.write("/etc/sudoers.d/zz-mine", askFirst) }, kept(has("/etc/sudoers.d/zz-mine", askFirst), "without a password")},
-		"sudo cannot read it":      {func(h *host) { h.remove(sudoersPath); h.write(sudoersPath, damaged) }, repaired(func(h *host) bool { return strings.Contains(h.read(sudoersPath), "NOPASSWD") })},
-		"sudo ignores it":          {func(h *host) { os.Chmod(h.at(sudoersPath), 0o666) }, repaired(mode(sudoersPath, 0o440))},
+		"the file for sudo is gone": {func(h *host) { h.remove(sudoersPath) }, repaired(func(h *host) bool { return strings.Contains(h.read(sudoersPath), "SSH_USER_AUTH") })},
+		"sudo cannot read it":       {func(h *host) { h.remove(sudoersPath); h.write(sudoersPath, damaged) }, repaired(func(h *host) bool { return strings.Contains(h.read(sudoersPath), "SSH_USER_AUTH") })},
+		"sudo ignores it":           {func(h *host) { os.Chmod(h.at(sudoersPath), 0o666) }, repaired(mode(sudoersPath, 0o440))},
 		"his keys are gone": {func(h *host) { h.write("/home/admin/.ssh/authorized_keys", "# none\n") }, func(t *testing.T, h *host, err error) {
 			if err != nil || !strings.Contains(h.out.String(), "sshd finds no key of admin in /home/admin/.ssh/authorized_keys") || strings.Contains(h.read("/home/admin/.ssh/authorized_keys"), "ssh-") {
 				t.Errorf("%v\n%s", err, h.out)
 			}
 		}},
 		"his account is gone": {func(h *host) {
-			h.write("/etc/passwd", strings.Replace(h.read("/etc/passwd"), "admin:x:1000", "other:x:1000", 1))
+			h.write("/etc/passwd", strings.Replace(h.read("/etc/passwd"), "admin:x:1001", "other:x:1001", 1))
 			h.stop("simple-panel.service")
 		}, kept(func(h *host) bool { return h.active("simple-panel.service") == "active" }, "the administrator admin does not exist any more")},
 

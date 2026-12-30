@@ -172,3 +172,19 @@ func TestStaleNeedsToKnowWhenSshdHasReadItsFiles(t *testing.T) {
 		}
 	}
 }
+
+// A line of a Match block about root only counts if he gets more there than everywhere else.
+func TestExceptionsAboutRoot(t *testing.T) {
+	open := map[string]int{"no": 0, "forced-commands-only": 1, "prohibit-password": 2, "without-password": 2, "yes": 2}
+	for everywhere, before := range open {
+		for there, now := range open {
+			lines := Parse("f", "PermitRootLogin "+everywhere+"\nMatch Address 192.0.2.0/24\nPermitRootLogin "+there+"\n")
+			if found := Exceptions(lines, everywhere); (len(found) > 0) != (now > before) {
+				t.Errorf("%s everywhere, %s there: %v", everywhere, there, found)
+			}
+		}
+	}
+	if found := Exceptions(Parse("f", "Match all\nPermitRootLogin\n"), "no"); len(found) != 1 {
+		t.Errorf("a line without a value: %v", found)
+	}
+}

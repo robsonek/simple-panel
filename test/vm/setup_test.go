@@ -353,6 +353,29 @@ func simplePanel(args ...string) (string, error) {
 	return string(out), err
 }
 
+// startedByAdmin makes the user admin as a cloud provider does, and has every setup from now on be started by him with sudo.
+func startedByAdmin(t *testing.T) {
+	t.Helper()
+	if exec.Command("/usr/bin/getent", "passwd", "admin").Run() != nil {
+		output(t, "/usr/sbin/useradd", "--create-home", "--shell", "/bin/bash", "admin")
+		if err := os.WriteFile("/etc/sudoers.d/admin", []byte("admin ALL=(ALL:ALL) NOPASSWD: ALL\n"), 0o440); err != nil {
+			t.Fatal(err)
+		}
+	}
+	startedBy(t, "admin")
+}
+
+// startedBy has every setup from now on be started by this user with sudo, or by root himself if it is "".
+func startedBy(t *testing.T, name string) {
+	t.Helper()
+	uid := ""
+	if name != "" {
+		uid = fmt.Sprint(credential(t, name).Uid)
+	}
+	t.Setenv("SUDO_USER", name)
+	t.Setenv("SUDO_UID", uid)
+}
+
 func mustRun(t *testing.T, args ...string) setupOutput {
 	t.Helper()
 	out, err := simplePanel(args...)
@@ -692,6 +715,7 @@ func TestSetupLooksAtSSHFirst(t *testing.T) {
 	exec.Command("cloud-init", "status", "--wait").Run()
 	output(t, "/usr/bin/apt-get", "update")
 	aptGet(t, "install", "ufw")
+	startedByAdmin(t)
 	outsideNetwork(t)
 	_, key := newKey(t, "admin")
 	rootKey, public := newKey(t, "root")
@@ -705,7 +729,7 @@ func TestSetupLooksAtSSHFirst(t *testing.T) {
 	setup := func() string {
 		t.Helper()
 		out, err := ssh(t, client, "root@"+serverIP, proof{key: rootKey},
-			"simple-panel setup --non-interactive --domain=panel.test --email=a@example.com --admin-key='"+key+"'")
+			"SUDO_USER=admin simple-panel setup --non-interactive --domain=panel.test --email=a@example.com --admin-key='"+key+"'")
 		if err == nil {
 			t.Fatalf("the setup went through:\n%s", out)
 		}
@@ -828,8 +852,8 @@ func TestSetupLooksAtSSHFirst(t *testing.T) {
 	if out := setup(); !strings.Contains(out, goesOn) {
 		t.Errorf("after %q:\n%s\n%s", advice, out, rules())
 	}
-	if _, err := os.Stat("/home/admin"); err == nil {
-		t.Error("the administrator was created")
+	if _, err := os.Stat("/home/admin/.ssh"); err == nil {
+		t.Error("the administrator has got the key")
 	}
 }
 

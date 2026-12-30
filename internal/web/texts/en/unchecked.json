@@ -73,7 +73,7 @@
 
   "ssh": "who can log in over SSH",
   "ssh_of_sites": "whether the sites can be reached over SSH",
-  "ssh_no_agent": "SSH state unknown: the server agent does not answer, so the panel cannot tell whether SSH still accepts passwords or logins of root.",
+  "ssh_no_agent": "SSH state unknown: the server agent does not answer, so the panel cannot tell whether SSH accepts passwords.",
   "ssh_broken": "SSH state unknown: the SSH server cannot read its configuration. It goes on with the previous one, but does not start again, so nobody could log in after a restart. To see the reason, run as root: `sshd -t`",
   "ssh_unclear": "The panel cannot tell whether SSH lets some people in with a password or as root: it could not read all files of the SSH server, or not find out whether the server has read them. The reason is in the log of the agent.",
   "ssh_shut_out": "The panel cannot tell whether the sites can be reached over SSH. The reason is in the log of the agent."

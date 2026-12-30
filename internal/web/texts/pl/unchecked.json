@@ -73,7 +73,7 @@
 
   "ssh": "kto może zalogować się przez SSH",
   "ssh_of_sites": "czy do witryn można zalogować się przez SSH",
-  "ssh_no_agent": "Stan SSH nieznany: agent serwera nie odpowiada, więc panel nie wie, czy SSH nadal przyjmuje hasła lub pozwala logować się jako root.",
+  "ssh_no_agent": "Stan SSH nieznany: agent serwera nie odpowiada, więc panel nie wie, czy SSH przyjmuje hasła.",
   "ssh_broken": "Stan SSH nieznany: serwer SSH nie może odczytać swojej konfiguracji. Działa dalej z poprzednią, ale nie uruchomi się ponownie, więc po restarcie nikt nie mógłby się zalogować. Aby zobaczyć powód, wykonaj jako root: `sshd -t`",
   "ssh_unclear": "Panel nie wie, czy SSH wpuszcza kogoś z hasłem lub jako root: nie udało się odczytać wszystkich plików serwera SSH albo ustalić, czy serwer je wczytał. Powód jest w logu agenta.",
   "ssh_shut_out": "Panel nie wie, czy do witryn można zalogować się przez SSH. Powód jest w logu agenta."

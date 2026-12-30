@@ -246,9 +246,6 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	write(local, "[sshd]\nenabled = false\n")
 	write(later, "APT::Periodic::Unattended-Upgrade \"0\";\n")
 	ctl("restart", "mariadb.service")
-	if err := os.Remove(sudoers); err != nil {
-		t.Fatal(err)
-	}
 	ctl("disable", "--now", "cron.service", backupTimer)
 	ctl("stop", "fail2ban.service", serveSock, serveUnit)
 	began := time.Now()
@@ -259,14 +256,14 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	t.Logf("simple-panel setup after changes of the owner, in %v:\n%s", time.Since(began), out)
 	for _, want := range []string{
 		"MariaDB listens at more than 127.0.0.1", "the jail sshd of fail2ban is turned off", "APT::Periodic::Unattended-Upgrade off",
-		"the administrator admin cannot use sudo", "systemctl enable --now cron.service",
+		"systemctl enable --now cron.service",
 		"no site is backed up by itself", "systemctl enable --now " + backupTimer,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the setup does not name %q", want)
 		}
 	}
-	if exists(sudoers)() || property(t, "cron.service", "ActiveState") == "active" || property(t, backupTimer, "ActiveState") == "active" {
+	if property(t, "cron.service", "ActiveState") == "active" || property(t, backupTimer, "ActiveState") == "active" {
 		t.Error("the setup has taken something back")
 	}
 	for _, unit := range []string{"fail2ban.service", serveSock, serveUnit} {
@@ -279,7 +276,6 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(sudoers, "admin ALL=(ALL:ALL) NOPASSWD: ALL\n")
 	ctl("restart", "mariadb.service", "fail2ban.service")
 	ctl("enable", "--now", "cron.service", backupTimer)
 	again("the changes are taken back")

@@ -13,22 +13,21 @@ func TestNewAccountsGetNoNumberOfASite(t *testing.T) {
 	for name, tt := range map[string]struct {
 		before, after string // after is "" if nothing changes
 		setup         bool   // the setup changes it as well
-		args          int    // for useradd before the change
 		refused       bool
 	}{
-		"Debian":            {debianLogin, limited, true, 8, false},
-		"no lines":          {"UMASK 022", "UMASK 022\n\n" + numbersNote + "\nUID_MAX\t\t\t19999\nGID_MAX\t\t\t19999\n", true, 8, false},
-		"done":              {limited, "", false, 0, false},
-		"another limit":     {"UID_MAX 30000\nGID_MAX 60000\n", "UID_MAX\t\t\t19999\nGID_MAX\t\t\t19999\n\n" + numbersNote + "\n", false, 8, false},
-		"only groups":       {"UID_MAX 9999\nGID_MAX 60000\n", "UID_MAX 9999\nGID_MAX\t\t\t19999\n\n" + numbersNote + "\n", false, 4, false},
-		"only users":        {"UID_MAX 60000\nGID_MAX 9999\n", "UID_MAX\t\t\t19999\nGID_MAX 9999\n\n" + numbersNote + "\n", false, 4, false},
-		"above the sites":   {"UID_MIN 30000\nGID_MIN 30000\n", "", false, 0, false},
-		"among the sites":   {"UID_MIN 25000\nGID_MIN 25000\n", "", false, 8, true},
-		"the last counts":   {"UID_MAX 19999\nGID_MAX 19999\nUID_MAX 60000\n", "UID_MAX 19999\nGID_MAX 19999\nUID_MAX\t\t\t19999\n\n" + numbersNote + "\n", false, 4, false},
-		"hexadecimal":       {"UID_MAX 0x4e1f\nGID_MAX 047037\n", "", false, 0, false},
-		"in quotes":         {"UID_MAX \"60000\"\nGID_MAX\t\"19999\"\n", "UID_MAX\t\t\t19999\nGID_MAX\t\"19999\"\n\n" + numbersNote + "\n", false, 4, false},
-		"no number":         {"UID_MAX many\nGID_MAX\n", "UID_MAX\t\t\t19999\nGID_MAX\n\n" + numbersNote + "\nGID_MAX\t\t\t19999\n", true, 8, false},
-		"without that file": {"", "\n" + numbersNote + "\nUID_MAX\t\t\t19999\nGID_MAX\t\t\t19999\n", true, 8, false},
+		"Debian":            {debianLogin, limited, true, false},
+		"no lines":          {"UMASK 022", "UMASK 022\n\n" + numbersNote + "\nUID_MAX\t\t\t19999\nGID_MAX\t\t\t19999\n", true, false},
+		"done":              {limited, "", false, false},
+		"another limit":     {"UID_MAX 30000\nGID_MAX 60000\n", "UID_MAX\t\t\t19999\nGID_MAX\t\t\t19999\n\n" + numbersNote + "\n", false, false},
+		"only groups":       {"UID_MAX 9999\nGID_MAX 60000\n", "UID_MAX 9999\nGID_MAX\t\t\t19999\n\n" + numbersNote + "\n", false, false},
+		"only users":        {"UID_MAX 60000\nGID_MAX 9999\n", "UID_MAX\t\t\t19999\nGID_MAX 9999\n\n" + numbersNote + "\n", false, false},
+		"above the sites":   {"UID_MIN 30000\nGID_MIN 30000\n", "", false, false},
+		"among the sites":   {"UID_MIN 25000\nGID_MIN 25000\n", "", false, true},
+		"the last counts":   {"UID_MAX 19999\nGID_MAX 19999\nUID_MAX 60000\n", "UID_MAX 19999\nGID_MAX 19999\nUID_MAX\t\t\t19999\n\n" + numbersNote + "\n", false, false},
+		"hexadecimal":       {"UID_MAX 0x4e1f\nGID_MAX 047037\n", "", false, false},
+		"in quotes":         {"UID_MAX \"60000\"\nGID_MAX\t\"19999\"\n", "UID_MAX\t\t\t19999\nGID_MAX\t\"19999\"\n\n" + numbersNote + "\n", false, false},
+		"no number":         {"UID_MAX many\nGID_MAX\n", "UID_MAX\t\t\t19999\nGID_MAX\n\n" + numbersNote + "\nGID_MAX\t\t\t19999\n", true, false},
+		"without that file": {"", "\n" + numbersNote + "\nUID_MAX\t\t\t19999\nGID_MAX\t\t\t19999\n", true, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			now := func(s *server) string {
@@ -46,9 +45,6 @@ func TestNewAccountsGetNoNumberOfASite(t *testing.T) {
 				return s
 			}
 			s := begin()
-			if args, err := NumbersForPeople(s.root); len(args) != tt.args || err != nil {
-				t.Errorf("useradd %q, %v", args, err)
-			}
 			want := tt.after
 			if want == "" {
 				want = tt.before

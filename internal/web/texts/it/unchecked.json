@@ -67,7 +67,7 @@
   "differences": "in che cosa il server è diverso dal pannello",
   "ssh": "chi può accedere tramite SSH",
   "ssh_of_sites": "se i siti sono raggiungibili tramite SSH",
-  "ssh_no_agent": "Stato di SSH sconosciuto: l’agente del server non risponde, quindi il pannello non può dire se SSH accetta ancora le password o gli accessi di root.",
+  "ssh_no_agent": "Stato di SSH sconosciuto: l’agente del server non risponde, quindi il pannello non può dire se SSH accetta le password.",
   "ssh_broken": "Stato di SSH sconosciuto: il server SSH non riesce a leggere la sua configurazione. Continua con quella precedente, ma non si avvia più, quindi dopo un riavvio nessuno potrebbe accedere. Per vedere il motivo, esegui come root: `sshd -t`",
   "ssh_unclear": "Il pannello non può dire se SSH lascia entrare qualcuno con una password o come root: non ha potuto leggere tutti i file del server SSH, o non ha potuto sapere se il server li ha letti. Il motivo è nel log dell’agente.",
   "ssh_shut_out": "Il pannello non può dire se i siti sono raggiungibili tramite SSH. Il motivo è nel log dell’agente."

@@ -73,7 +73,7 @@
 
   "ssh": "qui peut se connecter par SSH",
   "ssh_of_sites": "si les sites sont accessibles par SSH",
-  "ssh_no_agent": "État de SSH inconnu : l’agent du serveur ne répond pas, le panneau ne peut donc pas dire si SSH accepte encore les mots de passe ou les connexions de root.",
+  "ssh_no_agent": "État de SSH inconnu : l’agent du serveur ne répond pas, le panneau ne peut donc pas dire si SSH accepte les mots de passe.",
   "ssh_broken": "État de SSH inconnu : le serveur SSH ne peut pas lire sa configuration. Il continue avec la précédente, mais ne redémarre pas, donc plus personne ne pourrait se connecter après un redémarrage. Pour voir la raison, lancez en tant que root : `sshd -t`",
   "ssh_unclear": "Le panneau ne peut pas dire si SSH laisse entrer certaines personnes avec un mot de passe ou en tant que root : il n’a pas pu lire tous les fichiers du serveur SSH, ou n’a pas pu savoir si le serveur les a lus. La raison est dans le journal de l’agent.",
   "ssh_shut_out": "Le panneau ne peut pas dire si les sites sont accessibles par SSH. La raison est dans le journal de l’agent."

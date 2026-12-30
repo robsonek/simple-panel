@@ -3,6 +3,7 @@ package setup
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"regexp"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
@@ -71,8 +73,80 @@ func TestConfirmSSHTurnsPasswordsAndRootOff(t *testing.T) {
 	}
 	// The setup does not take it back.
 	h.mustSetup(answers())
-	if open(h) || strings.Contains(h.out.String(), "NEXT STEP") {
+	if open(h) || strings.Contains(h.out.String(), "YOU CAN ALSO") {
 		t.Errorf("the setup opened SSH again:\n%s", h.out)
+	}
+}
+
+// Started by root, there is nobody else who could log in.
+func TestConfirmSSHOfRoot(t *testing.T) {
+	asRoot := session("SUDO_USER", "", "SUDO_UID", "")
+	server := func() *host {
+		h := newHost(t)
+		h.write("/etc/ssh/sshd_config.d/50-cloud-init.conf", "PasswordAuthentication yes\nPermitRootLogin yes\n")
+		a := answers()
+		a.AdminUser = "root"
+		h.mustSetup(a)
+		if !strings.Contains(h.out.String(), "This turns off passwords for SSH.") || !strings.Contains(h.out.String(), "It also works over SSH, until you have run") {
+			t.Errorf("the end promises something else:\n%s", h.out)
+		}
+		h.write(authFile, "publickey "+testKey+"\n")
+		h.start(h.root)
+		return h
+	}
+	h := server()
+	if err := h.ConfirmSSH(t.Context(), asRoot); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"passwordauthentication no", "kbdinteractiveauthentication no", "permitrootlogin prohibit-password"} {
+		if !strings.Contains(h.loaded[sshService], want) {
+			t.Errorf("sshd does not use %q:\n%s", want, h.loaded[sshService])
+		}
+	}
+	if out := h.out.String(); !strings.Contains(out, "only keys now, also from root") || !strings.Contains(out, "log in as root") {
+		t.Errorf("%s", out)
+	}
+	a := *h.Earlier()
+	h.mustSetup(a)
+	if conf := h.sshdConfig(); !strings.Contains(conf, "permitrootlogin prohibit-password") || !strings.Contains(h.out.String(), "The server is ready.") || strings.Contains(h.out.String(), "YOU CAN ALSO") {
+		t.Errorf("a later setup: %s\n%s", conf, h.out)
+	}
+	// Whoever closes more keeps that, and whoever opens it again gets it closed as before.
+	for content, want := range map[string]string{"ExposeAuthInfo yes\nPermitRootLogin no\n": "permitrootlogin no\n", "ExposeAuthInfo yes\n": "permitrootlogin prohibit-password\n"} {
+		h.write(sshDropIn, content)
+		_ = h.setup(a) // without root, nobody can log in, which is an error
+		if conf := h.sshdConfig(); !strings.Contains(conf, want) || !strings.Contains(conf, "passwordauthentication no\n") {
+			t.Errorf("%q: %s", content, conf)
+		}
+	}
+
+	// A user with sudo and a key can do it as well. Root keeps what he had, and gets nothing back.
+	for value, want := range map[string][2]string{
+		"yes": {"prohibit-password", "also from root"}, "without-password": {"prohibit-password", "also from root"},
+		"no": {"no", "root cannot log in over SSH"}, sshd.RootCommands: {sshd.RootCommands, "those of root can only run fixed commands, as before"},
+	} {
+		h = server()
+		h.write("/etc/ssh/sshd_config.d/50-cloud-init.conf", "PasswordAuthentication yes\nPermitRootLogin "+value+"\n")
+		if err := h.ConfirmSSH(t.Context(), session()); err != nil || !strings.Contains(h.loaded[sshService], "permitrootlogin "+want[0]+"\n") ||
+			!strings.Contains(h.out.String(), want[1]) || strings.Contains(h.out.String(), "They cannot any more") {
+			t.Errorf("%s: %v\n%s\n%s", value, err, h.loaded[sshService], h.out)
+		}
+		_ = h.setup(*h.Earlier()) // without a login for root it ends with an error
+		if conf := h.sshdConfig(); !strings.Contains(conf, "permitrootlogin "+want[0]+"\n") {
+			t.Errorf("%s, after another setup: %s", value, conf)
+		}
+	}
+	// Nobody has shown that root can log in with a key if somebody else has opened the session, and then used su.
+	h = server()
+	h.owner = func(uid, gid int) (int, int) { return uid, gid }
+	if err := h.ConfirmSSH(t.Context(), asRoot); os.Getuid() != 0 && (err == nil || !strings.Contains(err.Error(), "not opened by root")) {
+		t.Errorf("su from another session: %v", err)
+	}
+	// Without passwords, a block for root lets him in with a key alone.
+	h = server()
+	h.write("/etc/ssh/sshd_config", h.read("/etc/ssh/sshd_config")+"Match Address 192.0.2.0/24\n  PermitRootLogin yes\n")
+	if err := h.ConfirmSSH(t.Context(), asRoot); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -309,6 +383,89 @@ func TestSetupNeverLoosensSSH(t *testing.T) {
 	h.mustSetup(answers())
 	if conf := h.sshdConfig(); !strings.Contains(conf, "passwordauthentication no") || !strings.Contains(conf, "permitrootlogin without-password") {
 		t.Errorf("partly closed:\n%s", conf)
+	}
+}
+
+func TestWhatIsMoreOpenThanBefore(t *testing.T) {
+	conf := func(password bool, root string) sshd.Config {
+		return sshd.Config{Password: password, Settings: map[string][]string{"permitrootlogin": {root}}}
+	}
+	order := []string{"no", "forced-commands-only", "without-password", "yes"}
+	for i, before := range order {
+		for j, now := range order {
+			if got := moreOpen(conf(true, before), conf(true, now)); got != (j > i) {
+				t.Errorf("%s, then %s: %v", before, now, got)
+			}
+			// Without passwords, the last two are the same.
+			if got := moreOpen(conf(false, before), conf(false, now)); got != (min(j, 2) > min(i, 2)) {
+				t.Errorf("without passwords, %s, then %s: %v", before, now, got)
+			}
+		}
+	}
+	if !moreOpen(conf(false, "no"), conf(true, "no")) || moreOpen(conf(true, "no"), conf(false, "no")) || !moreOpen(sshd.Config{}, sshd.Config{Keyboard: true}) {
+		t.Error("passwords do not count")
+	}
+}
+
+// Whatever the drop-in and a file after it say about root, he never gets in with more than before, neither after a setup nor
+// after the confirmation.
+func TestRootIsNeverLetInWithMore(t *testing.T) {
+	t.Parallel()
+	values := []string{"", "no", "forced-commands-only", "prohibit-password", "yes"}
+	line := func(value string) string {
+		if value == "" {
+			return ""
+		}
+		return "PermitRootLogin " + value + "\n"
+	}
+	open := func(h *host) int {
+		t.Helper()
+		conf, err := sshd.Effective(t.Context(), h.run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sshd.RootNow(conf)
+	}
+	for _, administrator := range []string{"admin", "root"} {
+		a := answers()
+		a.AdminUser = administrator
+		for _, present := range values {
+			for _, other := range append(values, "without-password") { // its old name
+				for _, confirm := range []bool{false, true} {
+					name := fmt.Sprintf("%s, the drop-in %q, another file %q, confirm %v", administrator, present, other, confirm)
+					h := newHost(t)
+					h.write("/etc/ssh/sshd_config.d/50-cloud-init.conf", "PasswordAuthentication yes\n")
+					h.mustSetup(a)
+					h.write(authFile, "publickey "+testKey+"\n")
+					h.write("/etc/ssh/sshd_config.d/60-provider.conf", line(other))
+					h.write(sshDropIn, "ExposeAuthInfo yes\n"+line(present))
+					h.start(h.root)
+					before := open(h)
+					limit := before
+					if confirm {
+						if err := h.ConfirmSSH(t.Context(), session()); err != nil {
+							t.Errorf("%s: %v", name, err)
+						}
+						if limit = min(limit, sshd.RootOpen(sshd.RootWithKey)); administrator != "root" {
+							limit = 0
+						}
+					} else {
+						_ = h.setup(a) // it can end with an error, because root as the administrator needs a login
+					}
+					// The setup takes a "yes" out of its own file, which only counts there.
+					if now := open(h); now > limit || now < limit && (confirm || present != "yes") {
+						t.Errorf("%s: %q before, and now %q, want %q\n%s", name, sshd.RootLogins[before], sshd.RootLogins[now], sshd.RootLogins[limit], h.read(sshDropIn))
+					}
+					// Nor if the setup runs once more, and what the other file says is gone.
+					h.write("/etc/ssh/sshd_config.d/60-provider.conf", "PermitRootLogin yes\n")
+					was := open(h)
+					_ = h.setup(a) // as above
+					if now := open(h); now > was || confirm && now > limit {
+						t.Errorf("%s, and another file opens it: %q\n%s", name, sshd.RootLogins[now], h.read(sshDropIn))
+					}
+				}
+			}
+		}
 	}
 }
 
@@ -786,7 +943,7 @@ func TestLaterSetupChangesSSHAlsoIfTheOwnerClosedIt(t *testing.T) {
 		}, "the SSH server does not let the user admin in"},
 		"the administrator is gone": {func(h *host) {
 			h.write("/etc/ssh/sshd_config.d/70-users.conf", "AllowUsers bob\n")
-			h.write("/etc/passwd", strings.Replace(h.read("/etc/passwd"), "admin:x:1000", "bob:x:1000", 1))
+			h.write("/etc/passwd", strings.Replace(h.read("/etc/passwd"), "admin:x:1001", "bob:x:1000", 1))
 			h.sshRead = time.Now().Add(-time.Hour)
 		}, "the administrator admin does not exist any more"},
 		"in the firewall": {func(h *host) {
