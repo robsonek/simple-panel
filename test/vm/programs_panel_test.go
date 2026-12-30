@@ -100,11 +100,8 @@ func TestProgramsInThePanel(t *testing.T) {
 	var site, path string
 	find := func() {
 		t.Helper()
-		m := regexp.MustCompile(`<a href="(/sites/\d+)">app\.test</a>`).FindStringSubmatch(b.get(t, "/sites").body)
-		if m == nil {
-			t.Fatal("the panel does not list the site")
-		}
-		site, path = m[1], m[1]+"/programs"
+		site = siteOnPage(t, b, "app.test")
+		path = site + "/programs"
 	}
 	find() // which takes it over
 	own := func(name string) string { return site + "/program/" + name }

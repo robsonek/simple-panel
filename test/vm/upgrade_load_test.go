@@ -268,7 +268,7 @@ func TestUpgradeUnderLoadFromTheNewestRelease(t *testing.T) {
 	put(t, shop, "public/shell.php", shell)
 	put(t, shop, "public/reach.php", `<?php foreach ([22, 25, 3306] as $port) { $c = @fsockopen('127.0.0.1', $port, $n, $e, 3); echo $port, $c ? ' ' : " $e ", "\n"; }`)
 	// One of them reaches everything, and has to go on with that.
-	network := siteAddress(t, b, "shop.test") + "/network"
+	network := siteOnPage(t, b, "shop.test") + "/network"
 	b.jobSucceeds(t, "an open site", b.confirm(t, network+"/open", b.post(t, network+"/open", url.Values{"version": {versionOn(t, b.get(t, network))}}), "This opens the network of shop.test."))
 	for _, n := range []string{"1", "2"} {
 		put(t, deployed, "releases/"+n+"/public/index.php", "<?php echo 'release "+n+"';")
@@ -574,16 +574,6 @@ func (s *openedSocket) says(ctx context.Context, line string) string {
 		return fmt.Sprintf("%q, %v", got, err)
 	}
 	return ""
-}
-
-func siteAddress(t *testing.T, b *browser, name string) string {
-	t.Helper()
-	list := b.get(t, "/sites").body
-	m := regexp.MustCompile(`<a href="(/sites/\d+)">` + regexp.QuoteMeta(name) + `</a>`).FindStringSubmatch(list)
-	if m == nil {
-		t.Fatalf("the panel does not list %s", name)
-	}
-	return m[1]
 }
 
 const reachesSSH = `<?php echo @fsockopen('127.0.0.1', 22, $n, $e, 3) ? 'reached' : $e;`

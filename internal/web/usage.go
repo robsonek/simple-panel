@@ -53,7 +53,7 @@ func sizeOf(u api.DiskUse) texts.Text {
 		return texts.Of("server_disk.not_known")
 	case u.Time.IsZero():
 		return texts.Of("server_disk.not_counted")
-	case u.AtLeast:
+	case u.Incomplete():
 		return texts.Of("server_disk.at_least", "size", size)
 	default:
 		return size
@@ -107,7 +107,7 @@ func (h *health) diskOf(domain ident.Domain) *status.SiteDisk {
 	if u == nil || u.Time.IsZero() {
 		return nil
 	}
-	return &status.SiteDisk{Counted: u.Time.UTC().Truncate(time.Second), Bytes: u.Bytes(), AtLeast: u.AtLeast || u.Failed != "",
+	return &status.SiteDisk{Counted: u.Time.UTC().Truncate(time.Second), Bytes: u.Bytes(), AtLeast: u.Incomplete(),
 		FileBytes: u.Parts[api.UseFiles], DatabaseBytes: u.Parts[api.UseDatabases], LogBytes: u.Parts[api.UseLogs], RedisBytes: u.Parts[api.UseRedis]}
 }
 
@@ -140,9 +140,9 @@ func sizeInList(u api.DiskUse, counted time.Time) texts.Text {
 		return texts.Of("sites_list.size_unknown")
 	case u.Time.IsZero():
 		return texts.Of("sites_list.size_uncounted")
-	case u.AtLeast && old:
+	case u.Incomplete() && old:
 		return texts.Of("sites_list.size_at_least_on", "size", size, "day", on)
-	case u.AtLeast:
+	case u.Incomplete():
 		return texts.Of("sites_list.size_at_least", "size", size)
 	case old:
 		return texts.Of("sites_list.size_on", "size", size, "day", on)
@@ -163,7 +163,7 @@ func (s *server) sizeLine(r *http.Request, site store.Site) (overviewLine, error
 		line.Says = []texts.Text{texts.Of("sites_show.size_failed")}
 	case u.Time.IsZero():
 		line.Says = []texts.Text{texts.Of("sites_show.size_uncounted")}
-	case u.AtLeast:
+	case u.Incomplete():
 		line.Says = []texts.Text{texts.Of("sites_show.size_at_least", "size", texts.Size(u.Bytes()), "time", u.Time)}
 	default:
 		line.Says = []texts.Text{texts.Of("sites_show.size", "size", texts.Size(u.Bytes()), "time", u.Time)}
