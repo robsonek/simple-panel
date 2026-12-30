@@ -82,7 +82,6 @@
   "no_last_backup": "Il n’y a pas encore de sauvegardes sur ce serveur, et sans une dernière sauvegarde le panneau ne supprime pas de site. Pour les configurer, lancez sur le serveur : `sudo simple-panel setup`",
   "last_backup": "Une dernière sauvegarde est faite d’abord. Si elle échoue, rien n’est supprimé. Ce que le site écrit après le début de cette sauvegarde, jusqu’à l’arrêt du site, peut ne pas y figurer.",
   "last_kept_not_known": "On ne sait pas en ce moment combien de temps cette sauvegarde est conservée.",
-  "last_kept_unsaid": "La sauvegarde est conservée pendant une durée inconnue.",
   "last_kept": {"one": "La sauvegarde est conservée {n} jour.", "many": "La sauvegarde est conservée {n} de jours.", "other": "La sauvegarde est conservée {n} jours."},
   "last_kept_at_least": {"one": "La sauvegarde est conservée au moins {n} jour.", "many": "La sauvegarde est conservée au moins {n} de jours.", "other": "La sauvegarde est conservée au moins {n} jours."},
   "earlier_go": "Passé ce délai, elle est supprimée avec toutes les sauvegardes antérieures de {site}, y compris celles d’un serveur perdu.",

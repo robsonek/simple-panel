@@ -13,8 +13,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/rpc"
 )
 
-// Somebody has taken over a site, and tries the panel from there: it has the port of the websites, which every site reaches,
-// also with a closed network.
+// Somebody has taken over a site, and tries the panel from there: it has the port of the websites, which every site reaches.
 func TestSetupPanelFromInsideASite(t *testing.T) {
 	needCleanBase(t)
 	freshInstall(t)
@@ -31,7 +30,7 @@ func TestSetupPanelFromInsideASite(t *testing.T) {
 	output(t, "/usr/sbin/ip", "address", "add", second6+"/128", "dev", "lo")
 	output(t, "/usr/sbin/ip", "route", "add", "local", "10.77.0.0/24", "dev", "lo")
 
-	closed, open := phpSpec(t, "closed.test", setupPHP), openSpec(t, "open.test", setupPHP)
+	closed, open := phpSpec(t, "closed.test", setupPHP), allowing(t, phpSpec(t, "open.test", setupPHP), "443")
 	for _, spec := range []api.SiteSpec{closed, open} {
 		mustApply(t, spec)
 		put(t, spec, "public/shell.php", shell)
@@ -93,7 +92,7 @@ func TestSetupPanelFromInsideASite(t *testing.T) {
 	// A site that leads to the panel.
 	for i, target := range []string{"https://127.0.0.1", "https://" + serverIP, "https://[" + serverIPv6 + "]"} {
 		at := parse(t, ident.ParseProxyTarget, target)
-		spec := openSpec(t, fmt.Sprintf("proxy%d.test", i), setupPHP)
+		spec := phpSpec(t, fmt.Sprintf("proxy%d.test", i), setupPHP)
 		spec.Kind, spec.PHP, spec.PublicDir, spec.Proxy, spec.AnyCertificate = api.KindProxy, nil, ident.PublicDir{}, &at, true
 		if _, err := call[struct{}](t, api.OpSiteApply, spec); err != nil {
 			var reported *rpc.Error

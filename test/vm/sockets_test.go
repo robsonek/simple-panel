@@ -354,7 +354,7 @@ func TestPackageGuardAtTheStart(t *testing.T) {
 	if out := asUser(credential(t, "www-data"), `python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect("\0sp-test-early"); print("done")'`); !strings.Contains(out, "done") {
 		t.Errorf("nobody listens there, so this proves nothing: %s", out)
 	}
-	spec := openSpec(t, "package.test", "8.4")
+	spec := phpSpec(t, "package.test", "8.4")
 	checkHealthy(t, spec)
 	if got := unguarded(t); len(got) > 0 {
 		t.Errorf("%q", got)

@@ -5,8 +5,6 @@
   "missing": "Fehlt",
   "not_there": "Die Website gibt es auf dem Server nicht, deshalb hat sie kein Zertifikat.",
   "unreadable": "Das Zertifikat fehlt oder lässt sich nicht lesen, deshalb lehnen Browser die Website ab.",
-  "foreign": "Ein anderes Zertifikat",
-  "foreign_why": "Die Website verwendet ein Zertifikat, das jemand von Hand in ihre nginx-Datei eingetragen hat. Das Panel weiß nicht, bis wann und für welche Namen es gültig ist.",
   "self_signed": "Selbstsigniert",
   "waits_for_order": "Noch kein Zertifikat von Let's Encrypt, deshalb warnen Browser bei https. Inzwischen funktioniert die Website über http.",
   "self_signed_not_own": "Die Website hat nicht Ihr Zertifikat, sondern eines, das der Server selbst erstellt hat. Deshalb warnen Browser bei https.",

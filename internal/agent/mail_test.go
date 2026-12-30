@@ -190,9 +190,6 @@ func TestAnUpdateBringsTheProgramForMails(t *testing.T) {
 		if there, err := s.exists(path); there || err != nil {
 			t.Errorf("%s is still there, %v", path, err)
 		}
-		if known, err := s.hashesOf(path); len(known) > 0 || err != nil {
-			t.Errorf("the record of %s is still there, %v", path, err)
-		}
 	}
 }
 

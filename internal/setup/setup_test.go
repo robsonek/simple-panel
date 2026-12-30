@@ -835,6 +835,13 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		"the backups are gone": {func(h *host) { h.remove(backupConfig) }, repaired(func(h *host) bool {
 			return h.read(backupConfig) == "a repository" && strings.Contains(h.out.String(), "Warning: there were no backups any more in /var/backups/simple-panel")
 		})},
+		"nobody knows how many backups are kept": {func(h *host) {
+			h.write("/etc/simple-panel/backup/retention-problem", "no old backup is deleted, say everything")
+			h.stop("simple-panel-backup.timer")
+			h.stop("simple-panel.service")
+		}, repaired(func(h *host) bool {
+			return h.active("simple-panel-backup.timer") == "active" && h.active("simple-panel.service") == "active" && strings.Contains(h.out.String(), "Warning: no old backup is deleted, say everything")
+		})},
 		"the backups are damaged": {func(h *host) { h.write(backupConfig, "x"); h.stop("simple-panel.service") }, func(t *testing.T, h *host, err error) {
 			named("the backups on this server cannot be used", "the config file is damaged")(t, h, err)
 			if h.active("simple-panel.service") != "active" {

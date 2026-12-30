@@ -67,7 +67,7 @@ Panel sprawdza reguły `ufw` dla połączeń z tym serwerem. Nie widzi:
 
 Jeśli otwarty jest port Dockera, który panel zauważy, **Stan** go wymienia. Aby nie wpuszczać innych, opublikuj port tylko dla tego serwera, na przykład `127.0.0.1:8080:80` zamiast `8080:80`, i użyj [odwrotnego proxy](sites.md#a-reverse-proxy).
 
-Panel ma w nftables własną tabelę, `simple_panel`. Dotyczy ona tego, z czym mogą łączyć się witryny na tym serwerze, a nie tego, kto ma dostęp do serwera. Odmawia czegoś tylko witrynom, których [sieć jest zamknięta](sites.md#what-a-site-reaches), i notuje, z czym łączą się pozostałe. Dla innych programów niczego nie zmienia i nie zależy od niej żadna inna reguła. Jeśli coś ją usunie, panel ją przywróci.
+Panel ma w nftables własną tabelę, `simple_panel`. Dotyczy ona tego, z czym mogą łączyć się witryny na tym serwerze, a nie tego, kto ma dostęp do serwera. Odmawia czegoś tylko [witrynom](sites.md#what-a-site-reaches). Dla innych programów niczego nie zmienia i nie zależy od niej żadna inna reguła. Jeśli coś ją usunie, panel ją przywróci.
 
 Jeśli strona mówi, że zapora jest wyłączona, włączy ją to polecenie:
 

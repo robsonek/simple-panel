@@ -147,10 +147,10 @@ func TestWhatEndsHiding(t *testing.T) {
 	disk.Percent = 40
 
 	// Another name in the same warning.
-	p.files.Changed = []api.ChangedFile{{Path: "/etc/a", Hash: "1"}}
-	hides("changed")
-	wants("one file", "files-changed")
-	p.files.Changed = append(p.files.Changed, api.ChangedFile{Path: "/etc/b", Hash: "2"})
+	p.files.Notes = []string{"One thing"}
+	hides("files")
+	wants("one note", "files-attention")
+	p.files.Notes = append(p.files.Notes, "Another")
 	wants("a second one")
 }
 
@@ -182,8 +182,8 @@ func TestHidingHidesNothingElse(t *testing.T) {
 			func(p *serverPanel) { p.status.SSH.OtherPort = true }, "SSH server"},
 		"the disk is full": {func(p *serverPanel) { p.status.Disks[0].Percent = 96 },
 			func(p *serverPanel) { p.status.Disks[0].Percent = 99 }, "96% full"},
-		"another site could start without rules": {func(p *serverPanel) { p.status.NetworkLoose = "a.example" },
-			func(p *serverPanel) { p.status.NetworkLoose = "a.example, b.example" }, "without their rules"},
+		"another site did not start without rules": {func(p *serverPanel) { p.status.NetworkWaited = "a.example" },
+			func(p *serverPanel) { p.status.NetworkWaited = "a.example, b.example" }, "with the server"},
 	} {
 		p := newServerPanel(t)
 		tt.first(p)
@@ -218,7 +218,7 @@ func TestTheSameIsHiddenWithOtherWords(t *testing.T) {
 	p := newServerPanel(t)
 	p.files.Problems = []string{"MariaDB: 2026-12-30 21:04:11 0 [ERROR] unknown variable"}
 	p.files.Notes = []string{"The cron daemon may not know every change. What was in the way: process 7"}
-	p.confirm(p.hide("earlier version"))
+	p.confirm(p.hide("could not be written"))
 	p.confirm(p.hide("not as it should be"))
 	p.files.Problems[0], p.files.Notes[0] = "MariaDB: 2026-12-31 03:04:11 0 [ERROR] unknown variable", "The cron daemon may not know every change. What was in the way: process 8"
 	if r := p.serverReport(); r.ExitCode() != 0 || !slices.Equal(hiddenIn(r), []string{"files-outdated", "files-attention"}) {

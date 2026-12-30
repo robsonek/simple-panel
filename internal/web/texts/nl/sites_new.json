@@ -13,7 +13,7 @@
   "what_it_gets": "De website krijgt een zelfondertekend certificaat, waar browsers voor waarschuwen, en vanzelf een certificaat van Let's Encrypt zodra de DNS-records naar deze server wijzen.",
   "closed": "Het netwerk van de website is gesloten: de website bereikt het internet, zijn eigen databases en de websites op deze server. Wat hier verder nodig is, sta je toe op het tabblad Netwerk. [Meer hierover](more)",
   "closed_proxy": "De applicatie achter een reverse proxy hoort niet bij de website, dus hiermee wordt die niet beperkt.",
-  "cannot_close": "{why} Daarom krijgt een nieuwe website een open netwerk: die bereikt alles op deze server en in de privénetwerken ervan, en wie erin inbreekt ook. Daarvoor is een code nodig. Laat dat eerst repareren als het netwerk vanaf het begin gesloten moet zijn. Het paneel probeert het om de paar minuten automatisch opnieuw. Wacht na een reparatie dus even en laad deze pagina opnieuw.",
+  "cannot_close": "{why} Totdat dat is gerepareerd, kan de website niet worden aangemaakt.",
   "create": "Website aanmaken",
   "cancel": "Annuleren",
   "there_with_redis": "Deze website staat al op de server, met Redis, en dat kunnen alleen websites met PHP hebben. Kies een soort met PHP. Daarna kun je Redis verwijderen en de soort wijzigen.",
@@ -31,11 +31,6 @@
   "ask_backups": "Er zijn back-ups van een website {site} die niet meer op deze server staat, de laatste van {time}. Hiermee wordt een nieuwe website aangemaakt zonder de bestanden en databases van de oude, en de back-ups van de nieuwe website komen dag na dag in de plaats van de oude.",
   "ask_backups_instead": "Wil je de oude website terug, maak die dan niet hier aan, maar zet hem terug op de pagina Back-ups.",
   "ask_network_stays": "Wat de website in het netwerk bereikt, blijft hetzelfde: {network}",
-  "ask_not_closable": "{why} Totdat dat is gerepareerd, kan de website niet worden overgenomen.",
-  "ask_open": "Daarom staat het netwerk van {site} open: de website, en wie erin inbreekt, bereikt alles op deze server en in de privénetwerken ervan, ook de applicaties achter andere websites, buiten hun wachtwoorden om.",
-  "ask_open_also": "Daarom staat het netwerk van {site} dan open, ook als het gesloten was: de website, en wie erin inbreekt, bereikt alles op deze server en in de privénetwerken ervan, ook de applicaties achter andere websites, buiten hun wachtwoorden om.",
   "ask_network_not_known": "Het is niet bekend wat de website nu in het netwerk bereikt. Daarna is het netwerk gesloten: wat de website op deze server of in een privénetwerk nodig heeft naast de eigen databases en de websites, sta je toe op het tabblad Netwerk.",
-  "ask_closed": "Het netwerk van de website is gesloten.",
-  "network_closed": "het netwerk is {network}.",
-  "network_open": "het netwerk is {network}, dus de website, en wie erin inbreekt, bereikt alles op deze server en in de privénetwerken ervan, ook de applicaties achter andere websites, buiten hun wachtwoorden om. Daarna kun je het sluiten op het tabblad Netwerk."
+  "network_closed": "het netwerk is {network}."
 }

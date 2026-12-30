@@ -362,14 +362,13 @@ func (b bar) fromElsewhere() bar {
 	return b
 }
 
-// adviceLine counts the recommendations that are no warnings, which are on the page already.
+// adviceLine counts the recommendations.
 func (h *health) adviceLine() *adviceLine {
 	var line *adviceLine
 	for _, a := range h.Advice {
-		switch {
-		case line == nil:
+		if line == nil {
 			line = &adviceLine{1, a.Title, "advice-of-" + a.Key}
-		default:
+		} else {
 			line.N++
 			line.To = adviceSection
 		}
@@ -568,9 +567,9 @@ func (h *health) concerns(w warning, site store.Site) bool {
 	switch {
 	case w.Site != "":
 		return w.Site == name
-	case w.Key == "network-rules" || w.Key == "network-waited": // all closed ones: nobody may know which have waited
+	case w.Key == "network-rules" || w.Key == "network-waited": // all of them: nobody may know which have waited
 		return h.Check != nil && slices.ContainsFunc(h.Check.Sites, func(one api.CheckedSite) bool {
-			return one.Domain == site.Spec.Domain && one.Network != nil && one.Network.Closed
+			return one.Domain == site.Spec.Domain
 		})
 	}
 	return h.namesSites(w) && slices.Contains(w.Names, name)

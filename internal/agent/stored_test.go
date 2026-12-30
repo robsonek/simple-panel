@@ -17,7 +17,7 @@ import (
 )
 
 // A job can wait in the queue of the panel while that and its agent are updated. These are the
-// requests of operations that are stored, as version 0.7.0 writes them. They are texts on
+// requests of operations that are stored, as the panel writes them. They are texts on
 // purpose: they must not follow the types of today. A new agent either does what was meant
 // then, or refuses it and changes nothing.
 const (

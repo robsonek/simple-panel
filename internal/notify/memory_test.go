@@ -559,7 +559,7 @@ func TestWhatNobodyKnowsAfterItWasGone(t *testing.T) {
 func TestLongNamesAreComparedWhole(t *testing.T) {
 	path := func(end string) string { return "/etc/" + strings.Repeat("x", 300) + end }
 	files := func(names ...string) status.Report {
-		return with(status.Problem{Key: "files-changed", Level: status.Danger, Names: names, Title: "Files were changed", Text: "x"})
+		return with(status.Problem{Key: "ssh-exceptions", Level: status.Danger, Names: names, Title: "Files were changed", Text: "x"})
 	}
 	w := newWalk(t)
 	w.quiet(1, files(path("a")))
@@ -567,7 +567,7 @@ func TestLongNamesAreComparedWhole(t *testing.T) {
 	w.quiet(1, files(path("a"), path("b")))
 	w.wants("new: Files were changed", files(path("a"), path("b")))
 	w.quiet(3, files(path("b")))
-	w.wants("gone: Somebody has changed files of the panel by hand; still: Files were changed", files(path("b")))
+	w.wants("gone: SSH makes exceptions for some connections; still: Files were changed", files(path("b")))
 	if _, text := tells(w.last, "web1", ""); strings.Contains(text, strings.Repeat("x", 260)) || strings.Count(text, "It is about: /etc/xxx") != 2 {
 		t.Error(text)
 	}
@@ -620,7 +620,7 @@ func TestAReportThatIsFarTooLarge(t *testing.T) {
 	for i := range names {
 		names[i] = fmt.Sprint(i, strings.Repeat("<", 5000))
 	}
-	huge := problem("files-changed", status.Danger, "", names...)
+	huge := problem("ssh-exceptions", status.Danger, "", names...)
 	huge.Title, huge.Text = strings.Repeat("<", 5000), strings.Repeat("<", 5000)
 	w.quiet(1, with(huge))
 	if w.look(with(huge)) == "" {

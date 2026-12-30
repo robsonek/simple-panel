@@ -599,9 +599,7 @@ func checkDrift(t *testing.T, b *browser) {
 	fmt.Fprintln(f, "# changed by hand")
 	f.Close()
 	wantPage(t, "the site", b.get(t, m[1]+"/server"), vhost+" was changed", m[1]+"/apply")
-	// Whoever has changed it may have closed something, so this takes a code.
-	question := b.post(t, m[1]+"/apply", url.Values{"version": {versionOn(t, b.get(t, m[1]+"/settings"))}})
-	b.jobSucceeds(t, "apply the site again", b.confirm(t, m[1]+"/apply", question, "Somebody has changed files of this site on the server by hand, and this writes them again: "+vhost))
+	b.jobSucceeds(t, "apply the site again", b.post(t, m[1]+"/apply", url.Values{"version": {versionOn(t, b.get(t, m[1]+"/settings"))}}))
 	if page := b.get(t, m[1]+"/server"); strings.Contains(page.body, "was changed") {
 		t.Errorf("still changed: %s", page.body)
 	}

@@ -5,37 +5,37 @@
     "links": "access.md#lost-access backups.md backups.md#the-disk-is-full deployment.md installation.md installation.md#two-steps-that-make-the-server-safe laravel.md notifications.md programs.md recovery.md redis.md sites.md#adding-a-site sites.md#if-a-site-does-not-work ssh.md#two-kinds-of-logins wordpress.md"
   },
   "access.md": {
-    "english": "e715f871654afbf352ba0a2ad49a0de4c8550f5f",
+    "english": "f8204b60443b54fc56b62a050c0519f32a7a58f8",
     "anchors": "signing-in-and-access signing-in authentication-codes new-recovery-codes passkeys a-lost-device a-passkey-that-you-do-not-know your-account lost-access the-keys-of-the-administrator another-emergency-password a-lost-key a-password-in-front-of-the-panel addresses-that-are-not-asked-for-it letting-only-some-addresses-in where-the-panel-answers another-domain-or-e-mail-address commands-on-the-server what-php-reports",
     "links": "#a-lost-device #a-lost-key #a-passkey-that-you-do-not-know #a-password-in-front-of-the-panel #addresses-that-are-not-asked-for-it #another-domain-or-e-mail-address #letting-only-some-addresses-in #passkeys #what-php-reports #where-the-panel-answers backups.md deployment.md#why-the-reload-comes-last notifications.md own-settings.md programs.md recovery.md#after-a-recovery security.md#what-remains status.md"
   },
   "backups.md": {
-    "english": "34c89d78b75f0fdbaabf7cbd019abbdc04df4363",
+    "english": "8558ccdd38c0cafd80cc004c53d252e7c95bbd56",
     "anchors": "backups what-is-in-a-backup what-is-not-in-a-backup where-backups-are-and-for-how-long what-the-page-backups-says when-a-backup-fails keeping-backups-for-longer when-all-backups-of-a-site-go if-you-want-no-backups a-remote-place-on-s3 a-remote-place-over-sftp changing-or-giving-up-the-remote-place if-somebody-takes-the-server-over a-copy-of-the-server restoring-a-site a-site-that-was-deleted removing-backups-by-hand when-something-goes-wrong the-disk-is-full",
     "links": "#removing-backups-by-hand #the-disk-is-full #when-a-backup-fails notifications.md programs.md programs.md#pausing-a-program-from-the-site recovery.md recovery.md#reading-a-backup-without-the-panel redis.md#backups-and-restores server.md#the-rules-for-the-network sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
   "certificates.md": {
-    "english": "e70d0db6dae6ed83c5ce6d4b94056e5b6397ea7f",
+    "english": "68a10f2f5e2091d51d5698e5b3b7ca449e059c2d",
     "anchors": "certificates getting-a-certificate what-the-tab-says if-no-certificate-comes another-certificate the-kind-of-key the-certificate-of-the-panel",
     "links": "access.md#another-domain-or-e-mail-address"
   },
   "cron.md": {
-    "english": "8046e5b60d4ef4a203b55f892647cccab202a84d",
+    "english": "c67729c594d56b1847075072ade4e351f284d9a4",
     "anchors": "cron-jobs adding-a-cron-job writing-a-schedule what-happened if-a-job-does-not-start runs-that-overlap changing-and-stopping-jobs",
     "links": "#if-a-job-does-not-start #writing-a-schedule programs.md"
   },
   "databases.md": {
-    "english": "96d027d0a8f3399e0f6737842494ed111a68c161",
+    "english": "d0fc53dde14379bf049a7aea2341efa26d36fd5b",
     "anchors": "databases creating-a-database a-lost-password copying-data using-a-database-program-on-your-computer other-databases deleting-a-database if-a-database-does-not-work",
     "links": "backups.md#restoring-a-site sites.md#what-a-site-reaches"
   },
   "deployment.md": {
-    "english": "a9465666bba9dc52c080475cfabe1fc9aad772ef",
+    "english": "9681acc42113a398f4ec3bd7b438d3031bb37b59",
     "anchors": "deployments preparing-the-site if-the-site-is-in-use-already preparing-the-project deploying going-back why-the-reload-comes-last a-complete-example-for-laravel a-deployment-that-has-to-stop-the-queue for-another-project if-a-deployment-does-not-work",
     "links": "#a-complete-example-for-laravel #a-deployment-that-has-to-stop-the-queue #for-another-project #if-the-site-is-in-use-already backups.md#restoring-a-site laravel.md#a-cache-a-queue-and-sessions-in-redis laravel.md#from-an-empty-site-to-laravel laravel.md#horizon programs.md programs.md#a-program-that-deployments-leave-alone sites.md#adding-a-site sites.md#what-a-site-reaches"
   },
   "firewall.md": {
-    "english": "e02d025fd8486c4087788217d6c231efa4445961",
+    "english": "607cee5c5da05470d1e8a09ca7cb10aa12a7e1d1",
     "anchors": "firewall ports-that-are-open opening-a-port if-a-port-cannot-be-reached a-code-when-something-opens ports-that-are-not-in-your-list rules-that-the-panel-has-not-made",
     "links": "#a-code-when-something-opens access.md#lost-access databases.md#using-a-database-program-on-your-computer sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
@@ -60,8 +60,8 @@
     "links": "backups.md#when-a-backup-fails recovery.md#after-a-recovery status.md#an-account-that-may-only-look status.md#the-whole-server"
   },
   "own-settings.md": {
-    "english": "1646323b5d9339a0c1984925656dfe4e420a2bc0",
-    "anchors": "settings-of-your-own directives-for-nginx files-that-the-panel-writes how-long-wrong-passwords-block-an-address rules-of-nftables programs-of-your-own accounts-for-people",
+    "english": "e23460f896d9726317b4ab9cd5e46720ca7c03b1",
+    "anchors": "settings-of-your-own directives-for-nginx for-nginx-as-a-whole how-long-wrong-passwords-block-an-address rules-of-nftables programs-of-your-own accounts-for-people",
     "links": "#accounts-for-people recovery.md#after-a-recovery redis.md security.md#what-a-site-cannot-do server.md#the-numbers-of-accounts sites.md#a-reverse-proxy sites.md#an-application-that-needs-more sites.md#what-a-site-reaches"
   },
   "php-without-sury.md": {
@@ -70,7 +70,7 @@
     "links": "#if-php-84-is-not-installed recovery.md#reading-a-backup-without-the-panel"
   },
   "php.md": {
-    "english": "97da34698b3476df1ddd8d2caa54e3ae6017af41",
+    "english": "86d3faf2b910797c188daa1c2f1073ae2eca15bd",
     "anchors": "php changing-the-version-of-a-site limits-of-a-site extensions mails if-php-cannot-be-updated",
     "links": "#extensions logs.md php-without-sury.md programs.md redis.md"
   },
@@ -80,7 +80,7 @@
     "links": "#if-the-panel-and-the-server-differ #pausing-a-program-from-the-site backups.md backups.md#restoring-a-site cron.md deployment.md#a-deployment-that-has-to-stop-the-queue deployment.md#why-the-reload-comes-last laravel.md#if-a-cron-job-does-the-queue-so-far laravel.md#jobs-that-take-long redis.md ssh.md"
   },
   "recovery.md": {
-    "english": "b0c3fdb289b5234109dbe0a7e36cf3201845f40b",
+    "english": "6c152a746d0d182d2c6f8ae9dfc3eb8d66ebcdfa",
     "anchors": "recovery only-the-remote-storage only-the-old-disk one-site-is-broken after-a-recovery good-to-know reading-a-backup-without-the-panel what-has-been-tried",
     "links": "#after-a-recovery #one-site-is-broken #only-the-old-disk #only-the-remote-storage #reading-a-backup-without-the-panel access.md#a-password-in-front-of-the-panel backups.md#a-site-that-was-deleted backups.md#where-backups-are-and-for-how-long notifications.md#setting-them-up redis.md#backups-and-restores"
   },
@@ -90,19 +90,19 @@
     "links": "#how-much-memory #if-something-does-not-work laravel.md#a-cache-a-queue-and-sessions-in-redis laravel.md#without-redis-again php.md#limits-of-a-site programs.md server.md#updates server.md#what-the-setup-sets ssh.md wordpress.md#a-faster-site-with-redis"
   },
   "security.md": {
-    "english": "d71ca4bd58c8332451bfe34005385a861982b8b9",
+    "english": "ffe22fce1b690bb1e5e5b07e09bea8ff637c90c8",
     "anchors": "security what-is-up-to-you what-protects-the-server what-a-site-cannot-do its-programs its-redis what-remains if-somebody-has-broken-into-a-site reporting-a-security-problem",
-    "links": "#what-remains access.md#a-password-in-front-of-the-panel access.md#letting-only-some-addresses-in access.md#lost-access access.md#passkeys access.md#what-php-reports backups.md#a-remote-place-on-s3 backups.md#if-somebody-takes-the-server-over backups.md#removing-backups-by-hand databases.md#a-lost-password databases.md#other-databases installation.md#two-steps-that-make-the-server-safe installation.md#where-a-package-comes-from notifications.md programs.md recovery.md#one-site-is-broken redis.md server.md#a-disk-that-is-almost-full sites.md#a-reverse-proxy sites.md#closing-the-network sites.md#turning-a-site-off sites.md#what-a-site-reaches"
+    "links": "#what-remains access.md#a-password-in-front-of-the-panel access.md#letting-only-some-addresses-in access.md#lost-access access.md#passkeys access.md#what-php-reports backups.md#a-remote-place-on-s3 backups.md#if-somebody-takes-the-server-over backups.md#removing-backups-by-hand databases.md#a-lost-password databases.md#other-databases installation.md#two-steps-that-make-the-server-safe installation.md#where-a-package-comes-from notifications.md programs.md recovery.md#one-site-is-broken redis.md server.md#a-disk-that-is-almost-full sites.md#a-reverse-proxy sites.md#turning-a-site-off sites.md#what-a-site-reaches"
   },
   "server.md": {
-    "english": "e1d440f59e2dc0d10df5b11b1f46f280c851378b",
-    "anchors": "server-and-updates the-dashboard the-page-of-the-server a-disk-that-is-almost-full what-takes-space-on-the-disk jobs restarting-services restarting-the-server recommendations sites-that-reach-everything the-rules-for-the-network passwords-over-ssh the-numbers-of-accounts notifications-by-mail what-the-setup-sets the-time-zone updates going-back-to-an-earlier-version where-packages-come-from files-of-the-panel the-audit-log if-the-panel-does-not-open",
-    "links": "#recommendations #sites-that-reach-everything access.md#lost-access backups.md#the-disk-is-full cron.md deployment.md#why-the-reload-comes-last installation.md#checking-what-you-install notifications.md own-settings.md own-settings.md#accounts-for-people programs.md redis.md sites.md#if-something-is-refused sites.md#turning-a-site-off sites.md#what-a-site-reaches status.md"
+    "english": "3ecf90d48060bb0808dd92de60bbd037734f8b05",
+    "anchors": "server-and-updates the-dashboard the-page-of-the-server a-disk-that-is-almost-full what-takes-space-on-the-disk jobs restarting-services restarting-the-server the-rules-for-the-network recommendations passwords-over-ssh the-numbers-of-accounts notifications-by-mail what-the-setup-sets the-time-zone updates going-back-to-an-earlier-version where-packages-come-from files-of-the-panel the-audit-log if-the-panel-does-not-open the-database-of-the-panel",
+    "links": "#going-back-to-an-earlier-version #recommendations access.md#lost-access backups.md#the-disk-is-full cron.md deployment.md#why-the-reload-comes-last installation.md#checking-what-you-install notifications.md own-settings.md own-settings.md#accounts-for-people programs.md redis.md sites.md#turning-a-site-off sites.md#what-a-site-reaches status.md"
   },
   "sites.md": {
-    "english": "1fdff641a1dda85cd107e7538a7b180661223e0e",
-    "anchors": "sites adding-a-site the-kinds-of-sites the-public-directory a-reverse-proxy the-overview-of-a-site changing-a-site turning-a-site-off deleting-a-site who-can-open-a-site redirects a-password-for-the-site blocked-addresses cloudflare http3 what-a-site-reaches an-application-that-needs-more closing-the-network if-something-is-refused what-the-tab-says if-a-site-does-not-work",
-    "links": "#a-reverse-proxy #an-application-that-needs-more #closing-the-network #if-something-is-refused #what-a-site-reaches backups.md#a-site-that-was-deleted certificates.md#if-no-certificate-comes deployment.md#why-the-reload-comes-last laravel.md laravel.md#mails logs.md own-settings.md own-settings.md#directives-for-nginx php.md#mails programs.md recovery.md#one-site-is-broken redis.md server.md#sites-that-reach-everything server.md#the-dashboard server.md#the-rules-for-the-network server.md#what-takes-space-on-the-disk status.md#your-own-site wordpress.md wordpress.md#mails"
+    "english": "ab75f7fa74f03c8f29eb43851cd1f1f2d2b96de6",
+    "anchors": "sites adding-a-site the-kinds-of-sites the-public-directory a-reverse-proxy the-overview-of-a-site changing-a-site turning-a-site-off deleting-a-site who-can-open-a-site redirects a-password-for-the-site blocked-addresses cloudflare http3 what-a-site-reaches an-application-that-needs-more if-something-is-refused what-the-tab-says if-a-site-does-not-work",
+    "links": "#a-reverse-proxy #an-application-that-needs-more #if-something-is-refused #what-a-site-reaches backups.md#a-site-that-was-deleted certificates.md#if-no-certificate-comes deployment.md#why-the-reload-comes-last laravel.md laravel.md#mails logs.md own-settings.md own-settings.md#directives-for-nginx php.md#mails programs.md recovery.md#one-site-is-broken redis.md server.md#the-dashboard server.md#the-rules-for-the-network server.md#what-takes-space-on-the-disk status.md#your-own-site wordpress.md wordpress.md#mails"
   },
   "ssh.md": {
     "english": "0de2d89a9010b061276d97b88709d8ebe251c1c5",
@@ -110,7 +110,7 @@
     "links": "access.md#lost-access access.md#the-keys-of-the-administrator databases.md#using-a-database-program-on-your-computer deployment.md#why-the-reload-comes-last programs.md programs.md#pausing-a-program-from-the-site sites.md#what-a-site-reaches"
   },
   "status.md": {
-    "english": "485ecd17cfd78555254e44b3e6a10ec137f7efb4",
+    "english": "af32ede7a4b5a95bd7193f9e979fcd468722b0ea",
     "anchors": "status-on-the-command-line the-whole-server your-own-site what-a-site-reaches the-exit-code for-other-programs how-large-a-site-is an-account-that-may-only-look nagios-and-what-works-like-it keys-of-problems",
     "links": "#for-other-programs #keys-of-problems notifications.md server.md#the-dashboard sites.md#if-something-is-refused sites.md#what-a-site-reaches"
   },

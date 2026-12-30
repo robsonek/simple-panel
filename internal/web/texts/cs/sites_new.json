@@ -13,7 +13,7 @@
   "what_it_gets": "Web dostane samopodepsaný certifikát, před kterým prohlížeče varují. Jakmile budou jeho záznamy DNS ukazovat na tento server, automaticky získá certifikát od Let's Encrypt.",
   "closed": "Jeho síť je uzavřená: web se dostane na internet, ke svým databázím a k webům na tomto serveru. Co dalšího tu potřebuje, povolíte na jeho kartě Síť. [Více informací](more)",
   "closed_proxy": "Aplikace za reverzní proxy není součástí webu, takže ji to neomezuje.",
-  "cannot_close": "{why} Nový web má proto síť otevřenou: dostane se na všechno na tomto serveru a v jeho soukromých sítích, a stejně tak každý, kdo do něj pronikne. K vytvoření takového webu je potřeba kód. Chcete-li mít síť od začátku uzavřenou, nechte to nejdřív opravit. Panel to sám zkouší znovu každých několik minut, takže po opravě chvíli počkejte a načtěte tuto stránku znovu.",
+  "cannot_close": "{why} Dokud se to neopraví, web nelze vytvořit.",
   "create": "Vytvořit web",
   "cancel": "Zrušit",
   "there_with_redis": "Tento web už na serveru je a má Redis, který mohou mít jen weby s PHP. Zvolte druh s PHP. Redis pak můžete odebrat a druh změnit.",
@@ -31,11 +31,6 @@
   "ask_backups": "Existují zálohy webu {site}, který už na tomto serveru není, poslední ze dne {time}. Tento krok vytvoří nový web bez souborů a databází toho starého a zálohy nového webu den po dni nahradí ty staré.",
   "ask_backups_instead": "Chcete-li zpět starý web, nevytvářejte ho tady, ale obnovte ho na stránce Zálohy.",
   "ask_network_stays": "Kam se v síti dostane, se nezmění: {network}",
-  "ask_not_closable": "{why} Dokud se to neopraví, web nelze převzít.",
-  "ask_open": "Síť webu {site} je proto otevřená: web i každý, kdo do něj pronikne, se dostane na všechno na tomto serveru a v jeho soukromých sítích, i k aplikacím za jinými weby, a to bez jejich hesel.",
-  "ask_open_also": "Síť webu {site} pak proto bude otevřená, i pokud byla uzavřená: web i každý, kdo do něj pronikne, se dostane na všechno na tomto serveru a v jeho soukromých sítích, i k aplikacím za jinými weby, a to bez jejich hesel.",
   "ask_network_not_known": "Není známo, kam se teď v síti dostane. Jeho síť pak bude uzavřená: co na tomto serveru nebo v soukromé síti potřebuje kromě svých databází a webů, povolíte na jeho kartě Síť.",
-  "ask_closed": "Síť webu je uzavřená.",
-  "network_closed": "jeho síť je {network}.",
-  "network_open": "jeho síť je {network}, takže web i každý, kdo do něj pronikne, se dostane na všechno na tomto serveru a v jeho soukromých sítích, i k aplikacím za jinými weby, a to bez jejich hesel. Potom ji můžete uzavřít na jeho kartě Síť."
+  "network_closed": "jeho síť je {network}."
 }

@@ -25,41 +25,20 @@ const (
 // backupNetwork implements api.OpBackupNetwork. A command in a service of its own reads the backup, as for a restore: restic
 // can need more memory than the agent may have.
 func (a *Agent) backupNetwork(ctx context.Context, req api.SiteRestore, _ rpc.Progress) (api.BackupNetwork, error) {
-	var answer api.BackupNetwork
+	var none api.BackupNetwork
 	if err := req.Check(); err != nil {
-		return answer, rpc.Invalid(err.Error())
+		return none, rpc.Invalid(err.Error())
 	}
 	if err := a.backupsReady(); err != nil {
-		return answer, err
+		return none, err
 	}
-	limited, cancel := context.WithTimeout(ctx, api.BackupNetworkWait)
+	ctx, cancel := context.WithTimeout(ctx, api.BackupNetworkWait)
 	defer cancel()
-	reach, err := a.networkInBackup(limited, req)
-	if err != nil {
-		return answer, err
-	}
-	answer.Network, answer.Target = *reach.Network, reach.Target
-	// What the backup says is there already, so this has a limit of its own.
-	looking, cancelLook := context.WithTimeout(ctx, noteLookups+sshPortsWait+chainsWait+listenersWait)
-	defer cancelLook()
-	asked := networkAsked{site: req.Site, ports: reach.Network.Ports, networks: reach.Network.Networks}
-	uses := a.usesOf(looking, a.whereabouts(), asked)
-	answer.Ports, answer.Networks = uses.tell(asked)
-	answer.Unknown = uses.unknown
-	for i := range answer.Ports { // nobody presses a button for these
-		answer.Ports[i].Offer = false
-	}
-	return answer, nil
-}
-
-// BackupReach is what a site reached when a backup of it was made.
-type BackupReach struct {
-	Network *api.NetworkSpec
-	Target  *ident.ProxyTarget `json:",omitempty"` // of a proxy site
+	return a.networkInBackup(ctx, req)
 }
 
 // networkInBackup has the backup read, unless it was read before.
-func (a *Agent) networkInBackup(ctx context.Context, req api.SiteRestore) (reach BackupReach, err error) {
+func (a *Agent) networkInBackup(ctx context.Context, req api.SiteRestore) (reach api.BackupNetwork, err error) {
 	remembered := func() (known bool) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
@@ -107,12 +86,18 @@ func (a *Agent) networkInBackup(ctx context.Context, req api.SiteRestore) (reach
 	}
 	answer := json.NewDecoder(strings.NewReader(res.Stdout))
 	answer.DisallowUnknownFields()
-	if err := answer.Decode(&reach); err != nil {
+	var said struct {
+		Network *api.NetworkSpec // a missing one is not one without exceptions
+		Target  *ident.ProxyTarget
+	}
+	err = answer.Decode(&said)
+	if err == nil && said.Network == nil {
+		err = errors.New("it has no network")
+	}
+	if err != nil {
 		return reach, fmt.Errorf("the command that reads a backup said %q: %w", tail(res.Stdout), err)
 	}
-	if reach.Network == nil { // which would count as open
-		return reach, fmt.Errorf("the command that reads a backup said %q", tail(res.Stdout))
-	}
+	reach.Network, reach.Target = *said.Network, said.Target
 	if err := errors.Join(ident.RequireSet(reach), reach.Network.Check()); err != nil {
 		return reach, fmt.Errorf("the command that reads a backup: %w", err)
 	}
@@ -135,8 +120,8 @@ func (a *Agent) stopReading(ctx context.Context) {
 
 // NetworkInBackup returns what a site reached when a backup of it was made. Only the command that backupNetwork starts calls
 // it.
-func (a *Agent) NetworkInBackup(ctx context.Context, req api.SiteRestore) (BackupReach, error) {
-	var none BackupReach
+func (a *Agent) NetworkInBackup(ctx context.Context, req api.SiteRestore) (api.BackupNetwork, error) {
+	var none api.BackupNetwork
 	if err := req.Check(); err != nil {
 		return none, err
 	}
@@ -153,5 +138,5 @@ func (a *Agent) NetworkInBackup(ctx context.Context, req api.SiteRestore) (Backu
 	if err != nil {
 		return none, err
 	}
-	return BackupReach{&record.Spec.Network, record.Spec.Proxy}, nil
+	return api.BackupNetwork{Network: record.Spec.Network, Target: record.Spec.Proxy}, nil
 }

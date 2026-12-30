@@ -1,10 +1,28 @@
 # Settings of your own
 
-Some settings are not in the panel. You can make them on the server, in files that the panel leaves alone.
+Some settings are not in the panel. You can make them on the server, in files of your own that the panel never changes.
+
+The files of the panel itself are no place for them: it writes these again within six hours, and whenever you change something that they are about. Then a change of yours is gone, and no copy of it is kept. Most of them begin with `# Managed by simple-panel`. Four come back later: those for logins over SSH, for `sudo` and for the sources of packages when you run `sudo simple-panel setup` again, and the schedule of the backups when you choose one on the page **Backups**.
+
+| What it is about | Where your settings go | So that they count |
+|---|---|---|
+| nginx, for one site | `/etc/nginx/simple-panel.d/DOMAIN/own.conf` | `sudo simple-panel nginx reload` |
+| nginx as a whole | `/etc/nginx/simple-panel.d/own.conf` | `sudo simple-panel nginx reload` |
+| PHP, for all sites with one version | `/etc/php/VERSION/fpm/conf.d/99-own.ini` for websites, and `/etc/php/VERSION/cli/conf.d/99-own.ini` for cron jobs, programs and SSH | Restart the PHP of the sites on the page **Server**, and programs on the tab **Programs** of their site |
+| MariaDB | `/etc/mysql/mariadb.conf.d/99-own.cnf` | Restart MariaDB on the page **Server** |
+| fail2ban | `/etc/fail2ban/jail.local` | Restart fail2ban on the page **Server** |
+| The SSH server | `/etc/ssh/sshd_config.d/50-own.conf` | `sudo sshd -t && sudo systemctl reload ssh` |
+| The kernel | `/etc/sysctl.d/99-own.conf` | `sudo sysctl --system` |
+| A service such as nginx or MariaDB | `sudo systemctl edit nginx` makes the file | Restart the service on the page **Server** |
+| Cron jobs that belong to no site | `/etc/cron.d/own`, or `sudo crontab -e` | At once |
+| Logs of other programs | `/etc/logrotate.d/own` | With the next rotation |
+| Updates | `/etc/apt/apt.conf.d/99-own` | With the next run |
+
+If the panel sets the same thing, its value counts for PHP, SSH and services: the limits of PHP are on the tab **PHP** of a site, and SSH takes the first value that it finds. For MariaDB, fail2ban, the kernel and updates, yours counts. So leave `bind-address` of MariaDB alone, which keeps the databases from being reached from outside. Settings of the kernel that keep sites apart are turned on again.
 
 ## Directives for nginx
 
-They belong in `/etc/nginx/simple-panel.d/DOMAIN/*.conf`. The panel includes these files in the site and never changes them. The directory does not exist until you make it:
+Those for one site belong in `/etc/nginx/simple-panel.d/DOMAIN/*.conf`. The directory does not exist until you make it:
 
 ```sh
 sudo mkdir -p /etc/nginx/simple-panel.d/example.com
@@ -13,6 +31,8 @@ sudo simple-panel nginx reload
 ```
 
 The last command tests everything that nginx uses on this server, and reloads it only if that is right. A plain `sudo nginx -t` looks at another file, which this server does not use, and says nothing about yours.
+
+**If nginx refuses your file,** the sites go on with what nginx has read before. But nothing about a site can be changed until the file is right, and nginx would not start again after a restart of the server. The command and the page of every site say which line it is.
 
 This example works for every kind of site. It keeps other sites from showing yours within their pages:
 
@@ -30,13 +50,30 @@ location ^~ /old-shop/ {
 
 Be careful with `location`. What you write there takes the place of what the panel has for these paths: without a `proxy_pass` of your own, a reverse proxy does not pass them on, and a PHP site does not send them to `index.php`. The test does not find that, so look at the site afterwards.
 
-The files are within the `server` block of the site, so a `server` block of your own is not possible there. A site that is disabled does not use them.
+These files are within the `server` block of the site. A site that is disabled does not use them.
 
-Backups have these files, but no command brings them back, see [After a recovery](recovery.md#after-a-recovery).
+### For nginx as a whole
 
-## Files that the panel writes
+Files directly in `/etc/nginx/simple-panel.d` count for all sites. They are within the `http` block, so this is the place for a `map`, a `log_format`, a `limit_req_zone` or a `server` block of your own:
 
-Do not change those, such as the ones in `/etc/simple-panel/nginx`. An update of the panel leaves such a change alone, and the panel shows it to you. But whenever you change the settings of the site in the panel, or its Redis, cron jobs or programs, that writes files of it again, and then your change is lost. For the settings, the panel names these files first and asks for a code, unless the site is disabled. Most of them begin with `# Managed by simple-panel`.
+```nginx
+map $http_user_agent $bad_bot {
+    default      0;
+    ~*ExampleBot 1;
+}
+```
+
+A file for one site can use it then:
+
+```nginx
+if ($bad_bot) {
+    return 403;
+}
+```
+
+A directive that the panel has there already, such as `gzip` or `ssl_protocols`, cannot be there twice: nginx says that it is a duplicate. Write that into the file of each site that needs another value.
+
+Backups have the files of both kinds, but no command brings them back, see [After a recovery](recovery.md#after-a-recovery).
 
 ## How long wrong passwords block an address
 
@@ -57,9 +94,9 @@ Then restart fail2ban on the page **Server** under **Services**.
 
 ## Rules of nftables
 
-If you use rules of `nftables` besides the firewall of the panel, put them into a table of your own. The table `simple_panel` belongs to the panel, which writes it again whenever it is changed or gone. `flush ruleset` also removes the rules of the firewall and of fail2ban, and those do not come back by themselves: after that, run `sudo ufw reload && sudo systemctl restart fail2ban`. It also opens the sites whose [network is closed](sites.md#what-a-site-reaches) for a moment, and until the agent runs again if it does not.
+If you use rules of `nftables` besides the firewall of the panel, put them into a table of your own. The table `simple_panel` belongs to the panel, which writes it again whenever it is changed or gone. `flush ruleset` also removes the rules of the firewall and of fail2ban, and those do not come back by themselves: after that, run `sudo ufw reload && sudo systemctl restart fail2ban`. For a moment, and until the agent runs again if it does not, the sites then [reach everything](sites.md#what-a-site-reaches).
 
-Two things of your own can keep a site with a closed network from more than the panel does:
+Two things of your own can keep a site from more than the panel does:
 
 - **A program that sets the mark of connections,** such as a VPN client or a routing by rules of your own, can cut a site off from its own helpers, such as the browser that makes PDF files for it.
 - **A tunnel with IPsec whose other end has a private address:** the site does not reach what goes through the tunnel.

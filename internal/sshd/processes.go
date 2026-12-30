@@ -3,10 +3,8 @@ package sshd
 import (
 	"bufio"
 	"cmp"
-	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -46,55 +44,28 @@ func (l Listener) Local() bool {
 // Listeners reads the TCP sockets of the system whose files are below root, which
 // is / except in tests.
 func Listeners(root string) ([]Listener, error) {
-	found, err := sockets(context.Background(), root, tcp, nil)
-	if err != nil {
-		return nil, err
-	}
-	return found, nameAll(context.Background(), root, found)
+	return named(root, "tcp", "0A") // TCP_LISTEN
 }
 
 // UDPListeners is Listeners for UDP. That has no connections, so these are the
 // sockets that take packets from anybody.
 func UDPListeners(root string) ([]Listener, error) {
-	found, err := sockets(context.Background(), root, udp, nil)
+	return named(root, "udp", "07")
+}
+
+func named(root, protocol, state string) ([]Listener, error) {
+	found, err := sockets(root, protocol, state)
 	if err != nil {
 		return nil, err
 	}
-	return found, nameAll(context.Background(), root, found)
+	return found, nameAll(root, found)
 }
 
-// ListenersAt returns those of both kinds at some ports. It goes through the open files of
-// all processes once, which takes long on a large server, and gives up when ctx ends. If
-// something cannot be read, that is an error: without it, nobody would seem to listen.
-func ListenersAt(ctx context.Context, root string, wanted func(port int) bool) ([]Listener, error) {
-	var found []Listener
-	for _, k := range []kind{tcp, udp} {
-		some, err := sockets(ctx, root, k, wanted)
-		if err != nil {
-			return nil, err
-		}
-		found = append(found, some...)
-	}
-	return found, nameAll(ctx, root, found)
-}
-
-// kind is where the kernel lists sockets, and their state while they wait.
-type kind struct {
-	state string
-	files []string
-}
-
-var (
-	tcp = kind{"0A", []string{"/proc/net/tcp", "/proc/net/tcp6"}} // TCP_LISTEN
-	udp = kind{"07", []string{"/proc/net/udp", "/proc/net/udp6"}}
-)
-
-// sockets returns those that wait at the ports that are wanted, or at all if that is nil,
-// without their programs. There is a line for each connection of the server.
-func sockets(ctx context.Context, root string, k kind, wanted func(port int) bool) (found []Listener, err error) {
+// sockets returns those in this state, without their programs. There is a line for each connection of the server.
+func sockets(root, protocol, state string) (found []Listener, err error) {
 	read := func(path string) error {
 		f, err := os.Open(filepath.Join(root, path))
-		if errors.Is(err, os.ErrNotExist) && (wanted == nil || strings.HasSuffix(path, "6")) {
+		if errors.Is(err, os.ErrNotExist) {
 			return nil // no IPv6
 		}
 		if err != nil {
@@ -102,21 +73,15 @@ func sockets(ctx context.Context, root string, k kind, wanted func(port int) boo
 		}
 		defer f.Close()
 		lines := bufio.NewScanner(f)
-		for n := 0; lines.Scan(); n++ {
-			if n%1000 == 0 && ctx.Err() != nil {
-				return ctx.Err()
-			}
+		for lines.Scan() {
 			fields := strings.Fields(lines.Text())
-			if len(fields) < 10 || fields[3] != k.state {
+			if len(fields) < 10 || fields[3] != state {
 				continue
 			}
 			address, hex, _ := strings.Cut(fields[1], ":")
 			port, err := strconv.ParseUint(hex, 16, 16)
 			if err != nil {
 				return fmt.Errorf("%s: %w", path, err)
-			}
-			if wanted != nil && !wanted(int(port)) {
-				continue
 			}
 			uid, err := strconv.Atoi(fields[7])
 			if err != nil {
@@ -126,7 +91,7 @@ func sockets(ctx context.Context, root string, k kind, wanted func(port int) boo
 		}
 		return lines.Err()
 	}
-	for _, path := range k.files {
+	for _, path := range []string{"/proc/net/" + protocol, "/proc/net/" + protocol + "6"} {
 		if err := read(path); err != nil {
 			return nil, err
 		}
@@ -135,7 +100,7 @@ func sockets(ctx context.Context, root string, k kind, wanted func(port int) boo
 }
 
 // nameAll finds the programs that have these sockets. It keeps nothing of all other files.
-func nameAll(ctx context.Context, root string, found []Listener) error {
+func nameAll(root string, found []Listener) error {
 	if len(found) == 0 {
 		return nil
 	}
@@ -149,15 +114,16 @@ func nameAll(ctx context.Context, root string, found []Listener) error {
 	}
 	for _, process := range processes {
 		pid := filepath.Base(process)
-		err := eachFile(ctx, filepath.Join(process, "fd"), func(link string) {
+		names, err := filesOf(filepath.Join(process, "fd"))
+		if err != nil {
+			return err
+		}
+		for _, name := range names {
 			// It may have been closed since.
-			target, err := os.Readlink(link)
+			target, err := os.Readlink(filepath.Join(process, "fd", name))
 			if pids, ok := holders[target]; err == nil && ok && !slices.Contains(pids, pid) {
 				holders[target] = append(pids, pid)
 			}
-		})
-		if err != nil {
-			return err
 		}
 	}
 	for i := range found {
@@ -172,30 +138,21 @@ func nameAll(ctx context.Context, root string, found []Listener) error {
 	return nil
 }
 
-// eachFile calls do with each file in a directory of a process, which may have ended. A process can have a million of them.
-func eachFile(ctx context.Context, dir string, do func(path string)) error {
+// filesOf returns the names in a directory of a process, which may have ended.
+func filesOf(dir string) ([]string, error) {
 	d, err := os.Open(dir)
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
-		return ctx.Err()
+		return nil, nil
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer d.Close()
-	for {
-		names, err := d.Readdirnames(1000)
-		for _, name := range names {
-			do(filepath.Join(dir, name))
-		}
-		switch {
-		case ctx.Err() != nil:
-			return ctx.Err()
-		case errors.Is(err, io.EOF), errors.Is(err, os.ErrNotExist), errors.Is(err, syscall.ESRCH), errors.Is(err, syscall.EINVAL): // or it has ended
-			return nil
-		case err != nil:
-			return err
-		}
+	names, err := d.Readdirnames(-1)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ESRCH) || errors.Is(err, syscall.EINVAL) { // the same
+		return nil, nil
 	}
+	return names, err
 }
 
 // inOrder returns these processes with the one first that has started the others, and systemd last.
@@ -239,7 +196,7 @@ type Process struct {
 
 // Processes returns every running sshd, with root as for Listeners.
 func Processes(root string) ([]Process, error) {
-	waiting, err := sockets(context.Background(), root, tcp, nil)
+	waiting, err := sockets(root, "tcp", "0A")
 	if err != nil {
 		return nil, err
 	}

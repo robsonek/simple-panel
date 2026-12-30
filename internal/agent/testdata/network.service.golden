@@ -1,9 +1,9 @@
 # Managed by simple-panel; changes are overwritten.
 #
 # Loads the rules for what sites reach in the network. Nothing of the server waits for it: only the slices of
-# closed sites need it, by files next to theirs. So if it fails, these do not start, and everything else does.
+# sites need it, by files next to theirs. So if it fails, these do not start, and everything else does.
 #
-# It has no ExecStop, and cannot be stopped or restarted by hand, because that would end all closed sites.
+# It has no ExecStop, and cannot be stopped or restarted by hand, because that would end all sites.
 # "systemctl reload" loads the rules again.
 [Unit]
 Description=What the sites of SimplePanel reach in the network

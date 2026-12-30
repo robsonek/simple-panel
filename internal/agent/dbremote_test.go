@@ -92,8 +92,8 @@ func outsideOf(t *testing.T, s *server, rest func(string) (string, error)) *outs
 	if err := os.Chmod(s.at("/etc/mysql/debian.cnf"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s.writeAsPanel(MariaDBConf, s.mariadbOptions())
-	s.writeAsPanel(mariadbDropIn, string(MariaDBDropIn()))
+	s.write(MariaDBConf, s.mariadbOptions())
+	s.write(mariadbDropIn, string(MariaDBDropIn()))
 	s.before = func(line string) {
 		switch {
 		case strings.HasSuffix(line, "systemctl reset-failed "+mariadbService):

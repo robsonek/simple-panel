@@ -40,9 +40,6 @@ func (s *server) reloadParts(spec api.SiteSpec) (parts []string, listens bool) {
 		} else if ok {
 			parts = append(parts, strings.TrimPrefix(filepath.Base(path), reloadUnit(user)))
 		}
-		if known, err := s.hashesOf(path); err != nil || len(known) > 0 != slices.Contains(parts, strings.TrimPrefix(filepath.Base(path), reloadUnit(user))) {
-			s.t.Errorf("%s: records %q, %v", path, known, err)
-		}
 	}
 	unit := reloadUnit(user) + ".socket"
 	if s.running[unit] != s.enabled[unit] {
@@ -128,7 +125,7 @@ func (s *server) beforeSiteReload(spec api.SiteSpec) {
 	if len(old) == strings.Count(string(pool.data), "\n") {
 		s.t.Fatal("the pool has no process_control_timeout")
 	}
-	s.writeAsPanel(poolPath(user), strings.Join(old, ""))
+	s.write(poolPath(user), strings.Join(old, ""))
 	for _, path := range []string{reloadSocketPath(user), reloadServicePath(user)} {
 		if err := s.remove(path); err != nil {
 			s.t.Fatal(err)
@@ -207,37 +204,6 @@ func TestAnUpgradeThatFailsAddsTheReloadSocketLater(t *testing.T) {
 	}
 }
 
-// The record of a file is written before the file. If the server loses its power between the two,
-// that looks as if somebody had deleted the file.
-func TestAnUpgradeThatWasCutOffAddsTheReloadSocket(t *testing.T) {
-	shop := phpSite(t, "shop.test")
-	user := shop.User.String()
-	for _, path := range []string{reloadServicePath(user), reloadSocketPath(user)} {
-		s := installed(t, shop)
-		want := s.read(path)
-		s.beforeSiteReload(shop)
-		if err := s.recordWritten(path, []byte(want)); err != nil {
-			t.Fatal(err)
-		}
-		for _, marker := range []string{renewMarker(shop.Domain), shop.Domain.String()} {
-			if err := s.mark(marker, markApply); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if !s.RenewFiles(t.Context()) || len(s.status(shop).Drift) > 0 {
-			t.Errorf("%s: %+v, %q", path, s.renewal, s.status(shop).Drift)
-		}
-
-		// What somebody has really deleted stays so.
-		if err := os.Remove(s.at(path)); err != nil {
-			t.Fatal(err)
-		}
-		if ok, err := s.exists(path); !s.RenewFiles(t.Context()) || ok || err != nil {
-			t.Errorf("%s was written again without a word", path)
-		}
-	}
-}
-
 // PHP reads its pool up to process_control_timeout after a reload, and nobody can say when. So
 // there must never be one in its place that PHP was not asked about, even if the agent is killed.
 func TestAPoolIsTestedBeforeItIsInPlace(t *testing.T) {
@@ -279,9 +245,6 @@ func TestAPoolIsTestedBeforeItIsInPlace(t *testing.T) {
 		if files := s.files(fpmDir); files != filepath.Base(pool) {
 			t.Errorf("left: %s", files)
 		}
-		if known, err := s.hashesOf(pool + ".new"); err != nil || len(known) > 0 {
-			t.Errorf("a record is left: %q, %v", known, err)
-		}
 		if state := s.status(spec); state.Attention != "" || len(state.Drift) > 0 {
 			t.Errorf("%+v", state)
 		}
@@ -292,13 +255,13 @@ func TestAPoolIsTestedBeforeItIsInPlace(t *testing.T) {
 	spec := phpSite(t, "a.test")
 	s.apply(spec)
 	left := poolPath(spec.User.String()) + ".new"
-	s.writeAsPanel(left, "old")
+	s.write(left, "old")
 	spec.PHP.MemoryMB = 512
 	s.apply(spec)
 	if ok, err := s.exists(left); ok || err != nil {
 		t.Errorf("still there after a change: %v", err)
 	}
-	s.writeAsPanel(left, "old")
+	s.write(left, "old")
 	if err := s.delete(spec); err != nil {
 		t.Fatal(err)
 	}

@@ -266,7 +266,7 @@ func (s *Setup) backups(ctx context.Context) error {
 		return err
 	}
 	if local.Elsewhere != "" {
-		s.note(local.Elsewhere)
+		s.note("Warning: " + local.Elsewhere)
 	}
 	if local.Lost && s.finished() {
 		s.note("Warning: there were no backups any more in /var/backups/simple-panel, so the setup has made a new, empty place for them there, with the same recovery key. " +

@@ -1,11 +1,4 @@
 {
-  "network": "{problem} O painel tenta de novo a cada poucos minutos. Até as regras serem carregadas, todos os sites funcionam como sempre, mas não é possível fechar a rede de nenhum, por isso a de um novo fica aberta. Se este servidor não conhece esse tipo de regra, não há nada para reparar, e você pode ocultar esta recomendação. O comando mostra mais.",
-  "open_title": {"one": "{n} site acessa tudo neste servidor", "many": "{n} de sites acessam tudo neste servidor", "other": "{n} sites acessam tudo neste servidor"},
-  "open": {
-    "one": "Ele também acessa tudo nas redes privadas deste servidor, e quem o invadir também. Feche a rede dele na aba Rede do site.",
-    "many": "Eles também acessam tudo nas redes privadas deste servidor, e quem invadir um deles também. Feche a rede de cada um na aba Rede do site, um após o outro.",
-    "other": "Eles também acessam tudo nas redes privadas deste servidor, e quem invadir um deles também. Feche a rede de cada um na aba Rede do site, um após o outro."
-  },
   "numbers_title": "Uma nova conta pode receber um número destinado a sites",
   "numbers": "O comando mantém as novas contas abaixo desses números e não altera nenhuma das que já existem.",
   "people_title": {"one": "Uma conta tem um número destinado a sites", "many": "Algumas contas têm um número destinado a sites", "other": "Algumas contas têm um número destinado a sites"},

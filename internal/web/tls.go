@@ -81,9 +81,6 @@ func tlsStates(state api.TLSState, err error, names []string, now time.Time) (st
 	case cert == nil && len(state.Names) == 0: // the server has at least one name of each of its sites
 		add(true, texts.Of("sites_tls.not_known"), quiet, texts.Of("sites_tls.not_there"))
 		return states
-	case state.Foreign: // what is known about the other one does not matter
-		add(true, texts.Of("sites_tls.foreign"), doubt, texts.Of("sites_tls.foreign_why"))
-		return states
 	}
 	failed := ordered && state.Error != ""
 	inTheWay := ordered && slices.ContainsFunc(state.Names, func(n api.TLSName) bool { return n.Problem != "" })
@@ -232,11 +229,10 @@ type tlsTab struct {
 	Read      string                // says that this was read, see questionID
 }
 
-// InUse reports whether the site really has the uploaded certificate: its nginx file can
-// name another one, which somebody has put there by hand.
+// InUse reports whether the site has the uploaded certificate.
 func (t tlsTab) InUse() bool {
 	c, uploaded := t.State.Certificate, t.State.Uploaded
-	return !t.State.Foreign && c != nil && uploaded != nil && c.Source == api.TLSCustom && c.Fingerprint == uploaded.Fingerprint
+	return c != nil && uploaded != nil && c.Source == api.TLSCustom && c.Fingerprint == uploaded.Fingerprint
 }
 
 // CanOrder reports whether the server gets certificates from Let's Encrypt for

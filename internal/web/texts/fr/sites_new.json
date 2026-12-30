@@ -13,7 +13,7 @@
   "what_it_gets": "Le site reçoit un certificat autosigné, pour lequel les navigateurs affichent un avertissement, puis automatiquement un certificat de Let’s Encrypt dès que ses enregistrements DNS pointent vers ce serveur.",
   "closed": "Son réseau est fermé : il peut joindre internet, ses bases de données et les sites web de ce serveur. Ce dont il a besoin d’autre ici, vous l’autorisez dans son onglet Réseau. [En savoir plus](more)",
   "closed_proxy": "L’application derrière un proxy inverse ne fait pas partie du site, ceci ne la restreint donc pas.",
-  "cannot_close": "{why} Le réseau d’un nouveau site est donc ouvert : le site a accès à tout sur ce serveur et dans ses réseaux privés, et quiconque le pirate également. Il faut pour cela un code. Pour que le réseau soit fermé dès le début, faites d’abord réparer cela. Le panneau réessaie de lui-même toutes les quelques minutes : après une réparation, attendez donc un instant et rechargez cette page.",
+  "cannot_close": "{why} Tant que ce n’est pas réparé, le site ne peut pas être créé.",
   "create": "Créer le site",
   "cancel": "Annuler",
 
@@ -32,11 +32,6 @@
   "ask_backups": "Il existe des sauvegardes d’un site {site} qui n’est plus sur ce serveur, la dernière du {time}. Cela crée un nouveau site sans les fichiers ni les bases de données de l’ancien, et les sauvegardes du nouveau site remplacent les anciennes jour après jour.",
   "ask_backups_instead": "Pour retrouver l’ancien site, ne le créez pas ici, mais restaurez-le sur la page Sauvegardes.",
   "ask_network_stays": "Ce à quoi il a accès sur le réseau ne change pas : {network}",
-  "ask_not_closable": "{why} Tant que ce n’est pas réparé, le site ne peut pas être repris.",
-  "ask_open": "Le réseau de {site} est donc ouvert : le site, et quiconque le pirate, a accès à tout sur ce serveur et dans ses réseaux privés, y compris aux applications derrière d’autres sites, sans passer par leurs mots de passe.",
-  "ask_open_also": "Le réseau de {site} est donc alors ouvert, même s’il était fermé : le site, et quiconque le pirate, a accès à tout sur ce serveur et dans ses réseaux privés, y compris aux applications derrière d’autres sites, sans passer par leurs mots de passe.",
   "ask_network_not_known": "On ne sait pas à quoi il a accès sur le réseau maintenant. Son réseau est alors fermé : ce dont il a besoin sur ce serveur ou dans un réseau privé, en plus de ses bases de données et des sites web, vous l’autorisez dans son onglet Réseau.",
-  "ask_closed": "Le réseau du site est fermé.",
-  "network_closed": "son réseau est {network}.",
-  "network_open": "son réseau est {network}, donc le site, et quiconque le pirate, a accès à tout sur ce serveur et dans ses réseaux privés, y compris aux applications derrière d’autres sites, sans passer par leurs mots de passe. Vous pourrez ensuite le fermer dans son onglet Réseau."
+  "network_closed": "son réseau est {network}."
 }

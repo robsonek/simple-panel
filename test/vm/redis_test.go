@@ -171,7 +171,7 @@ func TestRedisBelongsToItsSite(t *testing.T) {
 	needCron(t)
 	outsideNetwork(t)
 	key, public := newKey(t, "ola")
-	a, b := openSpec(t, "a.test", "8.4"), phpSpec(t, "b.test", "8.4")
+	a, b := phpSpec(t, "a.test", "8.4"), phpSpec(t, "b.test", "8.4")
 	for _, spec := range []api.SiteSpec{a, b} {
 		mustApply(t, spec)
 		put(t, spec, "public/shell.php", shell)
@@ -846,7 +846,7 @@ func TestRedisIsInstalledOnlyFromItsRepository(t *testing.T) {
 	}
 }
 
-// unguardRedis starts the service of the package, which every site reaches.
+// unguardRedis starts the service of the package.
 func unguardRedis(t *testing.T) {
 	t.Helper()
 	output(t, "/usr/bin/systemctl", "unmask", apt.RedisService)

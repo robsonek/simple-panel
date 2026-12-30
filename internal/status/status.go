@@ -184,12 +184,10 @@ type PHP struct {
 	MaxRequests  int     `json:"max_requests"` // at the same time
 }
 
-// Network is what the settings on the server say about what the site reaches. That a site is open is no problem.
+// Network is what a site may reach besides what every site does.
 type Network struct {
-	Closed     bool     `json:"closed"`
-	Exceptions []string `json:"exceptions"` // of a closed site: "port 25 of this server", "10.0.0.5 port 5432"
-	// Certain: the site was seen to be as these settings say. If it is false, the rules for that are not in place, or that is not
-	// known. For the user of the site it is always false, because he does not learn how the server is.
+	Exceptions []string `json:"exceptions"` // "port 25 of this server", "10.0.0.5 port 5432"
+	// Certain: the rules that keep the site from the rest are in place. If it is false, they are not, or that is not known. For the user of the site it is always false, because he does not learn how the server is.
 	Certain bool `json:"certain"`
 }
 

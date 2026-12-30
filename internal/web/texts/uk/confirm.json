@@ -28,7 +28,6 @@
   "do_change_the_program": "Змінити програму",
   "do_change_the_schedule_of_the_backups": "Змінити розклад резервного копіювання",
   "do_change_the_site": "Змінити сайт",
-  "do_close_the_network": "Закрити мережу",
   "do_close_the_port": "Закрити порт",
   "do_create_the_site": "Створити сайт",
   "do_create_the_site_anew": "Створити сайт заново",
@@ -39,7 +38,6 @@
   "do_delete_the_site": "Видалити сайт",
   "do_enable_the_cron_job": "Увімкнути завдання cron",
   "do_hide_the_warning": "Приховати попередження",
-  "do_let_this_site_reach_everything": "Дозволити цьому сайту доступ до всього",
   "do_open_the_port": "Відкрити порт",
   "do_remove_php": "Видалити PHP",
   "do_remove_redis": "Видалити Redis",
@@ -58,6 +56,5 @@
   "do_set_the_password_of_the_site": "Задати пароль сайту",
   "do_take_over_redis": "Взяти Redis під керування",
   "do_turn_off_automatic_updates": "Вимкнути автоматичні оновлення",
-  "do_upload_a_certificate": "Завантажити сертифікат",
-  "do_write_the_file_again": "Записати файл знову"
+  "do_upload_a_certificate": "Завантажити сертифікат"
 }

@@ -82,7 +82,6 @@
   "no_last_backup": "Na tym serwerze nie ma jeszcze kopii zapasowych, a bez ostatniej kopii panel nie usuwa witryny. Aby je skonfigurować, wykonaj na serwerze: `sudo simple-panel setup`",
   "last_backup": "Najpierw powstaje ostatnia kopia zapasowa. Jeśli się nie uda, nic nie zostanie usunięte. Może w niej nie być tego, co witryna zapisze od rozpoczęcia tej kopii do swojego zatrzymania.",
   "last_kept_not_known": "Nie wiadomo teraz, jak długo ta kopia jest przechowywana.",
-  "last_kept_unsaid": "Nie wiadomo, przez jaki czas ta kopia jest przechowywana.",
   "last_kept": {"one": "Ta kopia jest przechowywana przez {n} dzień.", "few": "Ta kopia jest przechowywana przez {n} dni.", "many": "Ta kopia jest przechowywana przez {n} dni.", "other": "Ta kopia jest przechowywana przez {n} dnia."},
   "last_kept_at_least": {"one": "Ta kopia jest przechowywana przez co najmniej {n} dzień.", "few": "Ta kopia jest przechowywana przez co najmniej {n} dni.", "many": "Ta kopia jest przechowywana przez co najmniej {n} dni.", "other": "Ta kopia jest przechowywana przez co najmniej {n} dnia."},
   "earlier_go": "Gdy ten czas minie, zostanie usunięta razem ze wszystkimi wcześniejszymi kopiami witryny {site}, także tymi z utraconego serwera.",

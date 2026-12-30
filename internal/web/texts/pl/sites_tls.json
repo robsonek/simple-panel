@@ -5,8 +5,6 @@
   "missing": "Brak",
   "not_there": "Tej witryny nie ma na serwerze, więc nie ma certyfikatu.",
   "unreadable": "Certyfikatu nie ma albo nie da się go odczytać, więc przeglądarki odrzucają witrynę.",
-  "foreign": "Inny certyfikat",
-  "foreign_why": "Witryna używa certyfikatu, który ktoś ręcznie wpisał do jej pliku nginx. Panel nie wie, do kiedy jest ważny ani dla jakich nazw.",
   "self_signed": "Samopodpisany",
   "waits_for_order": "Nie ma jeszcze certyfikatu z Let's Encrypt, więc przeglądarki ostrzegają przed https. Tymczasem witryna działa przez http.",
   "self_signed_not_own": "Witryna nie ma Twojego certyfikatu, tylko taki, który serwer wystawił sam, więc przeglądarki ostrzegają przed https.",

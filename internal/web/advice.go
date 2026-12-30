@@ -24,25 +24,9 @@ type advice struct {
 	Title, Why texts.Text
 
 	Command string // for the server, "" if something has to be done first, or in the panel
-
-	Sites []adviceSite // that it is about, if it is about some
-}
-
-type adviceSite struct {
-	Name string
-	Path string // of the tab on which it is followed
-}
-
-// Names are those of the sites.
-func (a advice) Names() (names []string) {
-	for _, site := range a.Sites {
-		names = append(names, site.Name)
-	}
-	return names
 }
 
 const (
-	openAdvice    = "open-sites"
 	numbersAdvice = "user-numbers"
 	peopleAdvice  = "people"
 	sharedAdvice  = "shared-numbers"
@@ -51,8 +35,7 @@ const (
 )
 
 // adviceTopics are the keys that there are, and what the audit log calls them.
-var adviceTopics = map[string]string{openAdvice: "the network of sites",
-	numbersAdvice: "the numbers of new accounts", peopleAdvice: "accounts with a number for sites", sharedAdvice: "accounts with the number of a site", mailAdvice: "the notifications", sshAdvice: "passwords over SSH"}
+var adviceTopics = map[string]string{numbersAdvice: "the numbers of new accounts", peopleAdvice: "accounts with a number for sites", sharedAdvice: "accounts with the number of a site", mailAdvice: "the notifications", sshAdvice: "passwords over SSH"}
 
 // maxAdviceState is how long the state in a form can be.
 const maxAdviceState = 64
@@ -97,36 +80,9 @@ const (
 	networkCommand = "sudo systemctl status simple-panel-network"
 
 	// What a warning with the key "network-rules" is about.
-	networkMissing = "rules"  // of a closed site
-	networkUnused  = "unused" // which no site needs
+	networkMissing = "rules"
 	networkUnsure  = "files"
 )
-
-// adviceAboutOpenSites is about all sites that reach everything on the server, as they are there and not as the panel wants
-// them. known is false if there can be others, or if nobody can close one at present: then there is no advice that anybody
-// could follow, and a warning.
-func (h *health) adviceAboutOpenSites() (a advice, ok, known bool) {
-	if h.Server == nil || h.Check == nil || h.Server.NetworkUnknown || networkBroken(*h.Server) != "" {
-		return a, false, false
-	}
-	known = true
-	for _, checked := range h.Check.Sites {
-		site := h.site(checked.Domain)
-		switch {
-		case checked.Network == nil:
-			known = false
-		case site != nil && !checked.Network.Closed:
-			a.Sites = append(a.Sites, adviceSite{checked.Domain.String(), fmt.Sprintf("/sites/%d/network", site.ID)})
-		}
-	}
-	if len(a.Sites) == 0 {
-		return a, false, known
-	}
-	slices.SortFunc(a.Sites, func(x, y adviceSite) int { return strings.Compare(x.Name, y.Name) })
-	a.Key, a.State = openAdvice, "open"
-	a.Title, a.Why = texts.Of("advice.open_title", "n", len(a.Sites)), texts.Of("advice.open", "n", len(a.Sites))
-	return a, true, known
-}
 
 var (
 	adviceAboutNumbers = advice{Key: numbersAdvice, State: "sites", Title: texts.Of("advice.numbers_title"), Why: texts.Of("advice.numbers"), Command: "sudo simple-panel server user-numbers"}
@@ -183,18 +139,15 @@ func (h *health) aboutSettings(hidden map[string]string) {
 		}
 		all = append(all, adviceOf(*h.Settings)...)
 	}
-	if a, ok, _ := h.adviceAboutOpenSites(); ok {
-		all = append(all, a)
-	}
 	if h.Notify != nil && !h.Notify.On {
 		all = append(all, adviceAboutMails)
 	}
 	for _, a := range all {
 		if state, ok := hidden[a.Key]; ok && state == a.State {
 			h.Hidden = append(h.Hidden, a)
-			continue
+		} else {
+			h.Advice = append(h.Advice, a)
 		}
-		h.Advice = append(h.Advice, a)
 	}
 }
 
@@ -202,7 +155,6 @@ func (h *health) aboutSettings(hidden map[string]string) {
 // the same goes wrong another time. What is not known may still be wrong.
 func (s *server) forgetSolved(ctx context.Context, h *health, hidden map[string]string) {
 	known := map[string]bool{mailAdvice: h.Notify != nil, sshAdvice: h.Server != nil && !h.Server.SSH.Broken}
-	_, _, known[openAdvice] = h.adviceAboutOpenSites()
 	if h.Settings != nil {
 		maps.Copy(known, knownTopics(*h.Settings))
 	}

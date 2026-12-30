@@ -84,16 +84,6 @@ type restoreJournal struct {
 	// reservedFor.
 	Reserved  []reservedDatabase
 	Databases []*restoredDatabase
-	// CronTable is the table of cron if somebody has changed or deleted it by hand. A site is
-	// stopped without it.
-	CronTable handmadeTable
-}
-
-// handmadeTable is what somebody has made of a table of cron, or the zero value.
-type handmadeTable struct {
-	Changed bool // to Content, which can be empty: no job starts then
-	Deleted bool
-	Content []byte
 }
 
 func journalDir(domain ident.Domain) string {
@@ -701,11 +691,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 	if len(j.Databases) > 0 {
 		p("The configuration in the files has the passwords that the databases had then, so they get those again")
 	}
-	work := restoring(ctx, o.Site)
-	if o.Files && o.Databases {
-		work = overwriting(work, p) // the question says so; it can be what the site needs to run again
-	}
-	err = a.restore(work, r, snap, record, j, !exists, p)
+	err = a.restore(restoring(ctx, o.Site), r, snap, record, j, !exists, p)
 	if err == nil {
 		return nil
 	}
@@ -887,9 +873,6 @@ func (a *Agent) replace(ctx context.Context, record *siteRecord, j *restoreJourn
 	if err := a.checkStillReserved(ctx, j); err != nil {
 		return err
 	}
-	if j.CronTable, err = a.handmadeTableOf(spec.User.String()); err != nil {
-		return err
-	}
 	j.Phase = phaseReplacing
 	if err := a.saveJournal(j); err != nil {
 		return err
@@ -922,11 +905,7 @@ func (a *Agent) replace(ctx context.Context, record *siteRecord, j *restoreJourn
 		}
 	}
 	p("Starting the site")
-	table := j.CronTable
-	if ctx.Value(overwriteKey{}) != nil {
-		table = handmadeTable{}
-	}
-	if err := a.startSite(ctx, spec, table); err != nil {
+	if err := a.startSite(ctx, spec); err != nil {
 		return fmt.Errorf("the site does not start with what was restored: %w", err)
 	}
 	if j.Created {
@@ -999,11 +978,7 @@ func (a *Agent) recreateSite(ctx context.Context, record *siteRecord, j *restore
 	if exceptions := spec.Network.Texts(); len(exceptions) > 0 {
 		p("The site has the exceptions from its backup and also reaches " + strings.Join(exceptions, "; ") + ". If this is another server than then, check that these still lead to what the site needs")
 	}
-	_, err = a.applySite(overwriting(ctx, p), spec, p) // nothing here belongs to anybody else
-	if notOpen, applied := errors.AsType[notOpened](err); applied {
-		p("Warning: " + plain(notOpen)) // which is no reason to give up all of it
-		return nil
-	}
+	_, err = a.applySite(ctx, spec, p)
 	return err
 }
 
@@ -1192,8 +1167,8 @@ func (a *Agent) stopSite(ctx context.Context, spec api.SiteSpec, uid int) error 
 	return a.killAll(ctx, user, uid)
 }
 
-// startSite is the opposite of stopSite. table is what handmadeTableOf has returned before that.
-func (a *Agent) startSite(ctx context.Context, spec api.SiteSpec, table handmadeTable) error {
+// startSite is the opposite of stopSite.
+func (a *Agent) startSite(ctx context.Context, spec api.SiteSpec) error {
 	// Before PHP, which needs it. If that does not work, applySite tries it again and says why.
 	for _, name := range ident.RedisNames() {
 		if ok, err := a.exists(redisUnitPath(spec.User.String(), name)); err != nil || !ok {
@@ -1203,30 +1178,8 @@ func (a *Agent) startSite(ctx context.Context, spec api.SiteSpec, table handmade
 			slog.Warn("Redis is not ready before the rest of a site", "site", spec.Domain.String(), "instance", name.String(), "error", err)
 		}
 	}
-	if _, err := a.applySite(ctx, spec, func(string) {}); err != nil || !table.Deleted && !table.Changed {
-		return err
-	}
-	// Without jobs that start by themselves there is none.
-	path := cronTablePath(spec.User.String())
-	if ok, err := a.exists(path); err != nil || !ok {
-		return err
-	}
-	if table.Deleted {
-		return a.removeAlone(path) // the page still says that it is missing
-	}
-	return a.writeFile(file{path: path, data: table.Content, mode: 0o644, byHand: true})
-}
-
-func (a *Agent) handmadeTableOf(user string) (table handmadeTable, err error) {
-	path := cronTablePath(user)
-	if byHand, err := a.handmade(path); err != nil || !byHand {
-		return table, err
-	}
-	data, err := os.ReadFile(a.at(path))
-	if errors.Is(err, fs.ErrNotExist) {
-		return handmadeTable{Deleted: true}, nil
-	}
-	return handmadeTable{Changed: err == nil, Content: data}, err
+	_, err := a.applySite(ctx, spec, func(string) {})
+	return err
 }
 
 // settle brings a site whose restore has not ended into one of the two states: the new
@@ -1357,7 +1310,7 @@ func (a *Agent) putBack(ctx context.Context, j *restoreJournal) (missing string,
 			refused[db] = reason
 		}
 	}
-	if err := a.startSite(ctx, spec, j.CronTable); err != nil {
+	if err := a.startSite(ctx, spec); err != nil {
 		if a.goingDown(ctx) {
 			return "", err
 		}

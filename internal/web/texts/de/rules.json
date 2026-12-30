@@ -91,8 +91,6 @@
   "site_user": "Der Benutzername muss 1 bis 64 Zeichen lang sein und darf nur die Buchstaben a bis z oder A bis Z, Ziffern und . _ @ - enthalten.",
   "password_length": "Das Passwort muss {least} bis {most} Zeichen lang sein.",
   "password_letters": "Das Passwort darf nur die Buchstaben a bis z, Ziffern, Leerzeichen und die üblichen Sonderzeichen enthalten.",
-  "open_has_no_exceptions": "Eine Website mit offenem Netzwerk erreicht alles, sie hat also keine Ausnahmen.",
-  "open_has_application": "Eine Website mit offenem Netzwerk erreicht alles, also auch ihre Anwendung.",
   "many_exceptions": {"one": "Das Netzwerk einer Website kann höchstens {n} Ausnahme haben.", "other": "Das Netzwerk einer Website kann höchstens {n} Ausnahmen haben."},
   "port_twice": "Port {port} dieses Servers ist zweimal angegeben.",
   "itself": "{network} ist dieser Server selbst: Erlauben Sie stattdessen einen Port dieses Servers.",

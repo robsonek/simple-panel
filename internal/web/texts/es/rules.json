@@ -91,8 +91,6 @@
   "site_user": "El nombre de usuario debe tener de 1 a 64 letras de la a a la z o de la A a la Z, dígitos, . _ @ o -.",
   "password_length": "La contraseña debe tener de {least} a {most} caracteres.",
   "password_letters": "La contraseña solo puede tener letras de la a a la z, dígitos, espacios y los símbolos habituales.",
-  "open_has_no_exceptions": "Un sitio con la red abierta tiene acceso a todo, así que no tiene excepciones.",
-  "open_has_application": "Un sitio con la red abierta tiene acceso a todo, así que también a su aplicación.",
   "many_exceptions": {"one": "La red de un sitio puede tener {n} excepción como máximo.", "many": "La red de un sitio puede tener {n} de excepciones como máximo.", "other": "La red de un sitio puede tener {n} excepciones como máximo."},
   "port_twice": "El puerto {port} de este servidor aparece dos veces.",
   "itself": "{network} es este mismo servidor: permite en su lugar un puerto de este servidor.",

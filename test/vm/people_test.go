@@ -18,7 +18,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 )
 
-// personScript tries what the kernel and the rules for closed sites keep from sites. Another process of root listens where it
+// personScript tries what the kernel and the rules for sites keep from sites. Another process of root listens where it
 // connects to.
 const (
 	personPath   = "/usr/local/lib/sp-test-person.py"
@@ -86,7 +86,7 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 	finishedSetup(t)
 	personScripts(t)
 	first, second := phpSpec(t, "first.test", "8.4"), phpSpec(t, "second.test", "8.4")
-	first.Network.Closed = false
+	first = allowing(t, first, "3000")
 	mustApply(t, first)
 	jan := newPerson(t, "jan", ofSites)
 	output(t, "/usr/sbin/adduser", "--disabled-password", "--gecos", "", "--quiet", "ola")
@@ -95,7 +95,6 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 	}
 	output(t, "/usr/sbin/useradd", "--key", "SUB_UID_COUNT=0", "--key", "SUB_GID_COUNT=0", "--no-create-home", "sp_lost_123456")
 
-	second.Network.Closed = true
 	mustApply(t, second) // the agent looks at the accounts now
 	if uid := siteUser(t, second).Uid; uid == jan.Uid || !ofSites(uid) {
 		t.Fatalf("the site has the number %d, and jan %d", uid, jan.Uid)
@@ -106,7 +105,7 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 		can string
 	}{
 		"root": {syscall.Credential{}, allOfIt}, "ola": {credential(t, "ola"), allOfIt},
-		"an open site": {*siteCredential(t, first), "app end\n"}, "a closed site": {*siteCredential(t, second), "end\n"},
+		"a site with an exception": {*siteCredential(t, first), "app end\n"}, "a site": {*siteCredential(t, second), "end\n"},
 		"nobody with such a number":  {numbered(25000), "end\n"},
 		"the last number":            {numbered(29999), "end\n"},
 		"an account with a name for": {credential(t, "sp_lost_123456"), "end\n"},
@@ -157,7 +156,7 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 	output(t, "/usr/sbin/useradd", "--key", "SUB_UID_COUNT=0", "--key", "SUB_GID_COUNT=0", "--uid", uid, "--create-home", "--shell", "/bin/bash", "eve")
 	eve := credential(t, "eve")
 	if got := can(eve); got != "app end\n" {
-		t.Errorf("as long as the open site is recorded, its number can: %q", got)
+		t.Errorf("as long as the site is recorded, its number can: %q", got)
 	}
 	taken := func(what string, err error) {
 		t.Helper()
@@ -194,7 +193,6 @@ func TestAPersonWithANumberOfASite(t *testing.T) {
 		t.Error("something of the site is left")
 	}
 	third := phpSpec(t, "third.test", "8.4")
-	third.Network.Closed = true
 	mustApply(t, third)
 	if n := siteUser(t, third).Uid; n == jan.Uid || n == eve.Uid {
 		t.Errorf("a new site has the number %d of a person", n)

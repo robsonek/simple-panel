@@ -5,8 +5,6 @@
   "missing": "Chybí",
   "not_there": "Web na serveru neexistuje, takže nemá certifikát.",
   "unreadable": "Certifikát chybí nebo ho nelze přečíst, takže prohlížeče web odmítají.",
-  "foreign": "Jiný certifikát",
-  "foreign_why": "Web používá certifikát, který někdo ručně vložil do jeho souboru pro nginx. Panel neví, do kdy platí ani pro které názvy.",
   "self_signed": "Samopodepsaný",
   "waits_for_order": "Certifikát od Let's Encrypt tu zatím není, takže prohlížeče před https varují. Web mezitím funguje přes http.",
   "self_signed_not_own": "Web nemá váš certifikát, ale ten, který si vytvořil sám server, takže prohlížeče před https varují.",

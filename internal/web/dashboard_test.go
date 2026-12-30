@@ -99,7 +99,7 @@ func newServerPanel(t *testing.T) *serverPanel {
 		case api.OpSiteCheck:
 			reach := func(domain ident.Domain) *api.NetworkSpec {
 				if p.networks == nil {
-					return &api.NetworkSpec{Closed: true}
+					return &api.NetworkSpec{}
 				}
 				return p.networks[domain.String()]
 			}
@@ -183,18 +183,14 @@ func serverTroubles() []serverTrouble {
 		}, "/server", []string{"Sites may not have been kept from all that they should", "When the server started, the unit did not do its work.", "sudo systemctl status simple-panel-guard"}},
 		{"no rules for the network", func(p *serverPanel, _ store.Site) {
 			p.status.NetworkProblem = "the rules for what sites reach in the network could not be brought up to date: no"
-		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "could not be brought up to date: no.", "so that of a new one is open", "you can hide this", "sudo systemctl status simple-panel-network"}},
-		{"closed sites that do not start", func(p *serverPanel, _ store.Site) {
-			p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkInPlace, p.status.NetworkIdle = "the rules are there again, but these closed sites do not start: b.example", true, true, "b.example"
-		}, "/server", []string{"Sites with a closed network do not start", "still do not start: b.example. The logs of each site say why."}},
-		{"a closed site of which a file cannot be read", func(p *serverPanel, _ store.Site) {
-			p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkInPlace = "it cannot be told whether closed sites need the rules: input/output error", true, true
-		}, "/server", []string{"It is not known whether sites with a closed network wait for their rules", "input/output error. The rules are in place."}},
-		{"no rules for closed sites", func(p *serverPanel, _ store.Site) {
-			p.status.NetworkProblem, p.status.NetworkClosed = "the rules for what sites reach in the network could not be brought up to date: no", true
-		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "Sites whose network is open run as usual", "sudo systemctl status simple-panel-network"}},
-		{"closed sites without their files", func(p *serverPanel, _ store.Site) { p.status.NetworkLoose = "a.example" }, "/server", []string{"Sites with a closed network could start without their rules", "of these sites with a closed network: a.example.", "apply the settings of the site again"}},
-		{"closed sites that have waited", func(p *serverPanel, _ store.Site) { p.status.NetworkWaited = "a.example, b.example" }, "/server", []string{"Sites with a closed network did not start with the server", "does not start: a.example, b.example.", "journalctl --boot --unit=simple-panel-network"}},
+		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "could not be brought up to date: no.", "and they may not start after a restart of the server", "sudo systemctl status simple-panel-network"}},
+		{"sites that do not start", func(p *serverPanel, _ store.Site) {
+			p.status.NetworkProblem, p.status.NetworkInPlace, p.status.NetworkIdle = "the rules are there again, but these sites do not start: b.example", true, "b.example"
+		}, "/server", []string{"Sites do not start", "still do not start: b.example. The logs of each site say why."}},
+		{"a site of which a file cannot be read", func(p *serverPanel, _ store.Site) {
+			p.status.NetworkProblem, p.status.NetworkInPlace = "it cannot be told whether all sites wait for the rules: input/output error", true
+		}, "/server", []string{"It is not known whether all sites wait for their rules", "input/output error. The rules are in place."}},
+		{"sites that have waited", func(p *serverPanel, _ store.Site) { p.status.NetworkWaited = "a.example, b.example" }, "/server", []string{"Sites did not start with the server", "without them no site starts: a.example, b.example.", "journalctl --boot --unit=simple-panel-network"}},
 		{"a module", func(p *serverPanel, _ store.Site) {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedModule, What: "the kernel has the module smc"}}
 		}, "/server", []string{"has a module that no site needs", "when the server restarts"}},
@@ -233,10 +229,7 @@ func serverTroubles() []serverTrouble {
 		}, "/sites/%d/tls", []string{"a.example has no trusted certificate"}},
 		{"certificate of the panel", func(p *serverPanel, _ store.Site) { p.certs.Certificates[0].NotAfter = p.time.Add(24 * time.Hour) }, "", []string{"certificate of the panel", "sudo simple-panel setup"}},
 
-		{"files changed by hand", func(p *serverPanel, _ store.Site) {
-			p.files.Changed = []api.ChangedFile{{Path: "/etc/x.conf", Hash: "1"}}
-		}, "/server", []string{"changed or deleted by hand", "/etc/x.conf"}},
-		{"files of an earlier version", func(p *serverPanel, _ store.Site) { p.files.Problems = []string{"fail2ban: no"} }, "/server", []string{"earlier version", "fail2ban: no."}},
+		{"files of an earlier version", func(p *serverPanel, _ store.Site) { p.files.Problems = []string{"fail2ban: no"} }, "/server", []string{"could not be written", "fail2ban: no."}},
 		{"something else about files", func(p *serverPanel, _ store.Site) {
 			p.files.Notes = []string{"fail2ban does not know the port", "The kernel allows too much"}
 		}, "/server", []string{"Something about the files of the panel is not as it should be", "fail2ban does not know the port. The kernel allows too much."}},
@@ -383,7 +376,7 @@ func TestTheDashboardWarns(t *testing.T) {
 // inTheLists is how the page Server says by itself what it does not repeat as a warning.
 var inTheLists = map[string]string{
 	"service-off": "turned off", "service-replaced": "Replaced by", "service-old-program": "Running in the old version",
-	"updates-off": "Automatic updates: on, but not for", "updates-held": "Held back:", "files-changed": "Write again",
+	"updates-off": "Automatic updates: on, but not for", "updates-held": "Held back:",
 }
 
 // leadsTo reports whether a text is where a link to an ID leads: in the element that has it, or in the section of which it
@@ -459,10 +452,10 @@ func (p *serverPanel) wantOnTheServerPage() {
 			p.t.Errorf("%s: it is on top, and can wait", texts.InEnglish(w.Title))
 		case w.Listed && (row || !strings.Contains(strings.ToLower(text), strings.ToLower(inTheLists[w.Key]))):
 			p.t.Errorf("%s: no list says it, or it is there twice: %s", texts.InEnglish(w.Title), text)
-		case w.Kind != "danger" && !w.Listed && w.Section != adviceSection && !row:
+		case w.Kind != "danger" && !w.Listed && !row:
 			p.t.Errorf("%s: not in its section: %s", texts.InEnglish(w.Title), text)
 		}
-		if w.Section != "" && !leadsTo(page, w.Section, firstWords(w.Title)) && !w.Listed && w.Section != adviceSection {
+		if w.Section != "" && !leadsTo(page, w.Section, firstWords(w.Title)) && !w.Listed {
 			p.t.Errorf("%s: the link of the dashboard leads past it, to %s", texts.InEnglish(w.Title), w.Section)
 		}
 		if w.Command != "" && !strings.Contains(page.body, html.EscapeString(w.Command)) {
@@ -650,7 +643,7 @@ func TestTheDashboardDoesNotMixReasons(t *testing.T) {
 		t.Errorf("said %d times", n)
 	}
 	p.files.Notes = []string{"x"}
-	if text := p.get("/").text(); strings.Contains(text, "earlier version of the panel") {
+	if text := p.get("/").text(); strings.Contains(text, "could not be written") {
 		t.Errorf("%s", text)
 	}
 }
