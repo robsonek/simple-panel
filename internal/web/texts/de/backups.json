@@ -83,7 +83,6 @@
   "lacks_database": "Eine Datenbank fehlt",
   "lacks_files": "Dateien fehlen",
   "left_out": "Ausgelassen",
-  "run_failed": "Das letzte Gesamtbackup ist dort fehlgeschlagen: {reason}",
   "nothing_saved": "Das letzte Gesamtbackup konnte dort nichts sichern: {reason}",
   "cut_off_before": "Das Gesamtbackup, das am {time} begann, wurde abgebrochen, bevor diese Website gesichert war.",
   "was_left_out": "Das letzte Gesamtbackup hat sie ausgelassen, höchstwahrscheinlich weil gerade etwas anderes mit ihr beschäftigt war.",

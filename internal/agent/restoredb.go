@@ -128,11 +128,6 @@ func (a *Agent) reservedFor(name string, user ident.DBName, except *ident.Domain
 				return j.Site, true, nil
 			}
 		}
-		for _, db := range j.Databases { // all that a restore of an earlier version has noted
-			if db.Name.String() == name || db.User == user {
-				return j.Site, true, nil
-			}
-		}
 	}
 	return site, false, nil
 }
@@ -223,7 +218,7 @@ func (a *Agent) checkStillReserved(ctx context.Context, j *restoreJournal) error
 }
 
 // ownsDatabase reports whether a database in the record is the one that a restore has changed
-// or created. An earlier version of the panel has not noted its ID.
+// or created.
 func (j *restoreJournal) ownsDatabase(db *restoredDatabase, of database) bool {
 	id := db.CreatedID
 	if !db.Created {
@@ -233,7 +228,7 @@ func (j *restoreJournal) ownsDatabase(db *restoredDatabase, of database) bool {
 			}
 		}
 	}
-	return of.Site == j.Site && (id == "" || of.ID == id)
+	return of.Site == j.Site && of.ID == id
 }
 
 // rootSQL is runSQL for statements that may take as long as deleting a database.

@@ -137,11 +137,8 @@ func (a *Agent) repositoryAt(place string) (string, error) {
 }
 
 // answers reads the file. As long as both places keep backups for the same days and for nothing else, it has
-// only that number, as in all versions up to 0.4. Otherwise it has a line for each place, also for one about
-// which nothing was said: if a line is missing, the file is damaged, and the usual number is not what it had. Those
-// versions refuse such lines. That is on purpose: after a step back to one of them, the first night would delete
-// all weekly and monthly backups for good if it could read the days alone. So it deletes nothing, and says that
-// it cannot read the file.
+// only that number. Otherwise it has a line for each place, also for one about which nothing was said: if a line is
+// missing, the file is damaged, and the usual number is not what it had.
 func (a *Agent) answers() (answers, error) {
 	data, err := os.ReadFile(a.at(retentionPath))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -411,10 +408,8 @@ func (a *Agent) madeElsewhere(state *backupState, r *repository, snaps []snapsho
 	return state.notes(r).Elsewhere || slices.ContainsFunc(snaps, func(snap snapshot) bool { return snap.Host == panelHost && snap.Server != "" && snap.Server != own })
 }
 
-// waitsForRetention reports whether this is noRetention, also in the words of the versions up to 0.4.
-func waitsForRetention(why string) bool {
-	return why == noRetention || strings.HasPrefix(why, "there are backups of another server, and this one does not know")
-}
+// waitsForRetention reports whether this is noRetention.
+func waitsForRetention(why string) bool { return why == noRetention }
 
 // elsewhereNote says for how long the backups are kept that a place had before, or returns "" if there are
 // none.

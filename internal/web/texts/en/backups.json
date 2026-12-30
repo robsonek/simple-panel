@@ -86,7 +86,6 @@
   "lacks_database": "Lacks a database",
   "lacks_files": "Lacks files",
   "left_out": "Left out",
-  "run_failed": "The last backup of everything did not succeed there: {reason}",
   "nothing_saved": "The last backup of everything could save nothing there: {reason}",
   "cut_off_before": "The backup of everything that began at {time} was cut off before this site was saved.",
   "was_left_out": "The last backup of everything left it out, most likely because something else was at work with it.",

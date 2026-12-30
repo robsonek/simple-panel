@@ -1540,7 +1540,7 @@ func TestRestoreAllWithWhatIsNew(t *testing.T) {
 		s.apply(spec)
 	}
 	s.backUp(t)
-	// An earlier version accepted this address.
+	// One that the panel does not accept.
 	changed := 0
 	for _, snap := range r.repos[localAddress].snapshots {
 		if record := snap.files[sandboxRecord]; snap.host == "old.test" {
@@ -1562,7 +1562,7 @@ func TestRestoreAllWithWhatIsNew(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.RemoveAll(s.at(passwordDir)); err != nil { // the setup of an earlier version made none
+	if err := os.RemoveAll(s.at(passwordDir)); err != nil { // somebody has deleted it
 		t.Fatal(err)
 	}
 	_, err := s.RestoreAll(t.Context(), "", quiet)

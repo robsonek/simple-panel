@@ -83,7 +83,6 @@
   "lacks_database": "Falta una base de datos",
   "lacks_files": "Faltan archivos",
   "left_out": "Omitido",
-  "run_failed": "La última copia de todo falló allí: {reason}",
   "nothing_saved": "La última copia de todo no pudo guardar nada allí: {reason}",
   "cut_off_before": "La copia de todo que empezó el {time} se interrumpió antes de guardar este sitio.",
   "was_left_out": "La última copia de todo lo omitió, muy probablemente porque otra cosa estaba trabajando con él.",

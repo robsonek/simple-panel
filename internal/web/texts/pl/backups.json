@@ -86,7 +86,6 @@
   "lacks_database": "Brakuje bazy danych",
   "lacks_files": "Brakuje plików",
   "left_out": "Pominięta",
-  "run_failed": "Ostatnia kopia całości się tam nie udała: {reason}",
   "nothing_saved": "Ostatnia kopia całości nie mogła tam niczego zapisać: {reason}",
   "cut_off_before": "Kopia całości rozpoczęta {time} została przerwana, zanim zapisała tę witrynę.",
   "was_left_out": "Ostatnia kopia całości pominęła tę witrynę, najpewniej dlatego, że coś innego właśnie na niej pracowało.",

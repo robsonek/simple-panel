@@ -45,8 +45,8 @@ const (
 	pruneEvery        = 20 * time.Hour // every day, whatever the schedule
 	checkTimeout      = 12 * time.Hour
 
-	// recordVersion changes only if an older version of the panel could misread a record. Old
-	// backups are read by every later version for as long as somebody keeps them. So never take
+	// recordVersion changes only if another version of the panel could misread a record. Backups
+	// since 0.7.0 are read by every later version for as long as somebody keeps them. So never take
 	// a field out of siteRecord or of what is in it: readRecord refuses fields that it does not
 	// know, and would then tell the owner to update a panel that is too new. And if a rule of
 	// validate gets stricter, readRecord has to bring the old value into line first, or the
@@ -68,8 +68,7 @@ type siteRecord struct {
 	Certificates map[string]string
 	Databases    []databaseRecord
 	// Extensions are those that the PHP of the site has and that not every server has, see
-	// extraExtensions. Without any it is left out, because earlier versions of the panel refuse a
-	// record with a field that they do not know.
+	// extraExtensions. Without any it is left out, as all that a site need not have.
 	Extensions []string `json:",omitempty"`
 }
 
@@ -779,7 +778,7 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 			if err != nil {
 				return err
 			}
-			before := place.LastSuccess // of a version that did not tell the two apart
+			var before time.Time
 			if place.Own != nil {
 				before = place.Own.LastSuccess
 			}

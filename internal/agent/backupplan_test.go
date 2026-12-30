@@ -242,7 +242,7 @@ func TestTheFirstAnswerWhileThePlaceIsAway(t *testing.T) {
 		if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config(), RecoveryKey: "old key"}, quiet); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Remove(s.at(retentionPath)); err != nil { // a version up to 0.4 has connected it
+		if err := os.Remove(s.at(retentionPath)); err != nil { // somebody has deleted it
 			t.Fatal(err)
 		}
 		for range nights {

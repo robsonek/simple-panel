@@ -758,7 +758,7 @@ func TestACreationDoesNotChangeARestoredSite(t *testing.T) {
 	if !maps.Equal(before, s.snapshot()) {
 		t.Error("something was changed nevertheless")
 	}
-	// Somebody has confirmed that the site is taken over, or the request is from 0.2.
+	// Somebody has confirmed that the site is taken over.
 	if err := ask(api.SiteApply{SiteSpec: create.SiteSpec}); err != nil {
 		t.Errorf("a takeover: %v", err)
 	}
