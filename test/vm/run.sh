@@ -610,7 +610,7 @@ run_tests() {
 		local test kept=
 		for test; do
 			case $test in
-			*FromTheNewestRelease) echo "LEFT OUT: $test, because there is no earlier release" ;;
+			*FromTheNewestRelease | *'FromTheNewestRelease$') echo "LEFT OUT: $test, because there is no earlier release" ;;
 			*) kept="$kept $test" ;;
 			esac
 		done

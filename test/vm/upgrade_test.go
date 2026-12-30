@@ -16,7 +16,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 )
 
-// releasedDeb is the package of a release, which run.sh makes from its tag, see released_by there.
+// releasedDeb is the package of a release, which run.sh makes from its tag, see build_released there.
 func releasedDeb(version string) string { return "/tmp/simple-panel_released-" + version + ".deb" }
 
 // newestReleased returns the version of the package of a release that run.sh has put here.

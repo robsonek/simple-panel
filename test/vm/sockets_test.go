@@ -26,11 +26,9 @@ import (
 )
 
 const (
-	guardPin    = "/sys/fs/bpf/simple_panel_unixsend2" // the last one
-	guardPins   = "/sys/fs/bpf/simple_panel_*"
-	guardUnit   = "simple-panel-guard.service"
-	plymouth    = "/org/freedesktop/plymouthd" // where systemd tells the name of each unit that it starts
-	modulesFile = "/etc/modprobe.d/simple-panel.conf"
+	guardPins = "/sys/fs/bpf/simple_panel_*"
+	guardUnit = "simple-panel-guard.service"
+	plymouth  = "/org/freedesktop/plymouthd" // where systemd tells the name of each unit that it starts
 )
 
 // mptcpEnv makes the test binary talk to itself over TCP as a program in Go that wants MPTCP: programs in Go ask for
