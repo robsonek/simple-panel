@@ -402,7 +402,8 @@ func etc(t *testing.T) map[string]string {
 			if errors.Is(err, fs.ErrNotExist) || path == panelDir || path == agentDir+"/updates" || path == agentDir+"/usage" {
 				return fs.SkipDir
 			}
-			if path == agentDir+"/usage.json" { // the agent counts the disks whenever it is time
+			// The agent counts the disks and fetches the list of Cloudflare whenever it is time.
+			if path == agentDir+"/usage.json" || path == agentDir+"/cloudflare.json" {
 				return nil
 			}
 			if err != nil {
