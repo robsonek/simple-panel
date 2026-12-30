@@ -61,7 +61,7 @@
   "command_before": "To byl příkaz z doby před poslední změnou.",
   "earlier_run": "Dřívější běh ještě probíhá.",
   "n_runs": {"one": "Probíhá {n} běh.", "few": "Probíhají {n} běhy současně.", "many": "Probíhá {n} běhu současně.", "other": "Probíhá {n} běhů současně."},
-  "left_out": {"one": "Spuštění v {time} bylo vynecháno: probíhal {n} běh, víc jich být nemůže.", "few": "Spuštění v {time} bylo vynecháno: probíhaly {n} běhy, víc jich být nemůže.", "many": "Spuštění v {time} bylo vynecháno: probíhalo {n} běhu, víc jich být nemůže.", "other": "Spuštění v {time} bylo vynecháno: probíhalo {n} běhů, víc jich být nemůže."},
+  "left_out": {"one": "Spuštění {time} bylo vynecháno: probíhal {n} běh, víc jich být nemůže.", "few": "Spuštění {time} bylo vynecháno: probíhaly {n} běhy, víc jich být nemůže.", "many": "Spuštění {time} bylo vynecháno: probíhalo {n} běhu, víc jich být nemůže.", "other": "Spuštění {time} bylo vynecháno: probíhalo {n} běhů, víc jich být nemůže."},
   "server_has": "Na serveru je jiná verze této úlohy. Plán: {how}. Příkaz: `{command}`",
   "server_has_yet": "Na serveru je ještě dřívější verze této úlohy. Plán: {how}. Příkaz: `{command}`",
   "how_disabled": "{schedule}, vypnuto",

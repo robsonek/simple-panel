@@ -21,7 +21,7 @@
   "installing": "Instaluje se",
   "removing": "Odebírá se",
   "changing_extensions": "Mění se jeho rozšíření",
-  "life_ended": "Konec podpory (End of life) od {day}",
+  "life_ended": "Bez podpory od {day}",
   "package": "{version}, balíček ze dne {day}",
   "choose_newer": {"one": "Zvolte novější verzi na kartě Nastavení tohoto webu.", "few": "Zvolte novější verzi na kartě Nastavení každého z těchto webů.", "many": "Zvolte novější verzi na kartě Nastavení každého z těchto webů.", "other": "Zvolte novější verzi na kartě Nastavení každého z těchto webů."},
   "no_sites": "Žádné weby",
