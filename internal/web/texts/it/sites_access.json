@@ -117,7 +117,6 @@
   "opens_by_hand_not_known": "Non si sa se qualcuno abbia modificato a mano dei file di questo sito sul server. Così vengono riscritti, e se con quelle modifiche era stato chiuso qualcosa, si riapre.",
   "then_is": "Che cosa sarà il sito quando è attivo: {kind}. I suoi visitatori vedranno ciò che è in {dir}.",
   "then_names": "I suoi nomi quando è attivo: {names}.",
-  "then_network_open": "Nella rete il sito raggiungerà tutto su questo server e nelle sue reti private, e lo stesso vale per chi riesce a violarlo.",
   "then_network": "Nella rete il sito raggiungerà anche: {exceptions}.",
   "then_everybody": "Chiunque su internet potrà aprire il sito. Non verrà chiesta una password a nessuno.",
   "then_cloudflare": "Chiunque arrivi tramite Cloudflare potrà aprire il sito. Non verrà chiesta una password a nessuno.",

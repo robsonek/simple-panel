@@ -364,7 +364,7 @@ func newFullSitePanel(t *testing.T) *fullSitePanel {
 	d := p.site.Spec.Domain
 	hour := func(n int) time.Time { return p.time.Add(time.Duration(n) * time.Hour) }
 	p.state = api.SiteState{Exists: true, Applied: p.site.Spec.Fingerprint()}
-	p.networks = map[string]*api.NetworkSpec{"shop.example": new(closedExcept([]string{"25"}, "10.0.0.5/32 5432")), "other.example": {Closed: true}}
+	p.networks = map[string]*api.NetworkSpec{"shop.example": new(closedExcept([]string{"25"}, "10.0.0.5/32 5432")), "other.example": {}}
 	queue := api.Program{Name: programName("queue"), Command: "php artisan --token=" + canary, StopMinutes: 10, Enabled: true}
 	p.programs = []api.ProgramStatus{{Program: queue, State: api.ProgramRuns, Since: hour(-3), MemoryBytes: 40 << 20}}
 	main := api.RedisInstance{Name: ident.RedisNames()[0], MemoryMB: 256}
@@ -480,7 +480,7 @@ func TestReportOfASite(t *testing.T) {
 			`"programs":[{"name":"queue","state":"running","since":"2026-12-23T07:01:00Z","memory_bytes":41943040,"crashes":0}],` +
 			fmt.Sprintf(`"redis":[{"name":"%s","state":"running","used_bytes":10485760,"limit_bytes":268435456,"refusing":false}],`, ident.RedisNames()[0]) +
 			fmt.Sprintf(`"cron_jobs":[{"id":%d,"schedule":"*/5 * * * *","enabled":true,"result":"succeeded","started":"2026-12-23T09:01:00Z","ended":"2026-12-23T09:01:03Z","exit_code":0,"next":"2026-12-23T11:01:00Z","certain":true}],`, p.cron.Jobs[0].ID) +
-			fmt.Sprintf(`"network":{"closed":true,"exceptions":["port 25 of this server","10.0.0.5 port 5432"],"certain":%t},`, !owner) +
+			fmt.Sprintf(`"network":{"exceptions":["port 25 of this server","10.0.0.5 port 5432"],"certain":%t},`, !owner) +
 			`"certificate":{"ends":"2027-02-21T10:01:00Z","trusted":true},` +
 			`"backups":[{"name":"local","last_success":"2026-12-23T02:01:00Z","failed":false},{"name":"remote","last_success":"2026-12-23T02:01:00Z","failed":false}],` +
 			`"disk":{"counted":"2026-12-23T08:01:00Z","bytes":3221225472,"at_least":false,"file_bytes":2147483648,"database_bytes":1073741824,"log_bytes":0,"redis_bytes":0},` +
@@ -786,9 +786,9 @@ func TestTheUserOfASiteLearnsNothingAboutOthers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	only.status.NetworkProblem, only.status.NetworkClosed = "the rules could not be loaded", true
-	// The agent says it about the site as well, see TestAClosedSiteSaysWhatIsWrongWithTheRules there.
-	only.state.Warnings = []string{"The network of this site is closed, but the rules could not be loaded."}
+	only.status.NetworkProblem = "the rules could not be loaded"
+	// The agent says it about the site as well, see TestTheFilesOfASite there.
+	only.state.Warnings = []string{"It is not certain what this site reaches in the network, because the rules could not be loaded."}
 	only.state.OfServer = only.state.Warnings
 	if after, err := json.Marshal(only.siteReport(p.site.Spec.Domain, true)); err != nil || string(after) != string(before) {
 		t.Errorf("he learns that the rules are missing: %s, %v, before: %s", after, err, before)
@@ -1026,7 +1026,7 @@ func TestTroublesWithTheSameKeyHaveNames(t *testing.T) {
 	for _, about := range []string{api.UnguardedKernel, api.UnguardedPorts, api.UnguardedModule, api.UnguardedName, api.UnguardedPeople, api.UnguardedStart} {
 		p.status.Unguarded = append(p.status.Unguarded, api.Unguarded{About: about, What: "x"})
 	}
-	p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkLoose, p.status.NetworkWaited = "no", true, "a.example", "a.example"
+	p.status.NetworkProblem, p.status.NetworkLoose, p.status.NetworkWaited = "no", "a.example", "a.example"
 	var got []string
 	for _, problem := range p.serverReport().Problems {
 		got = append(got, problem.Key+" "+strings.Join(problem.Names, "+"))
@@ -1037,7 +1037,7 @@ func TestTroublesWithTheSameKeyHaveNames(t *testing.T) {
 	}
 }
 
-// What a site reaches is in the report, and being open is no trouble there.
+// What a site reaches is in the report.
 func TestTheNetworkInTheReport(t *testing.T) {
 	p := newFullSitePanel(t)
 	name := p.site.Spec.Domain
@@ -1051,7 +1051,6 @@ func TestTheNetworkInTheReport(t *testing.T) {
 		}
 		return m[1]
 	}
-	open := &api.NetworkSpec{}
 	closed := p.networks[name.String()]
 	for _, c := range []struct {
 		when       string
@@ -1061,11 +1060,9 @@ func TestTheNetworkInTheReport(t *testing.T) {
 		root, user string
 	}{
 		{"all is well", closed, api.ServerStatus{}, false, "closed, 2 exceptions", "closed by its settings, 2 exceptions"},
-		{"it is open", open, api.ServerStatus{}, false, "open", "open by its settings"},
-		{"the rules are missing", closed, api.ServerStatus{NetworkProblem: "no nft", NetworkClosed: true}, false, "closed by its settings, 2 exceptions", "closed by its settings, 2 exceptions"},
-		{"the rules are missing for an open one", open, api.ServerStatus{NetworkProblem: "no nft"}, false, "open", "open by its settings"},
-		{"an open one is still refused", open, api.ServerStatus{NetworkProblem: "no nft. These open sites may still be refused what a closed one is refused: " + name.String()}, false, "open by its settings", "open by its settings"},
-		{"another site does not start", closed, api.ServerStatus{NetworkProblem: "these closed sites do not start: other.example", NetworkClosed: true, NetworkInPlace: true, NetworkIdle: "other.example"}, false, "closed, 2 exceptions", "closed by its settings, 2 exceptions"},
+		{"no exceptions", &api.NetworkSpec{}, api.ServerStatus{}, false, "closed", "closed by its settings"},
+		{"the rules are missing", closed, api.ServerStatus{NetworkProblem: "no nft"}, false, "closed by its settings, 2 exceptions", "closed by its settings, 2 exceptions"},
+		{"another site does not start", closed, api.ServerStatus{NetworkProblem: "these sites do not start: other.example", NetworkInPlace: true, NetworkIdle: "other.example"}, false, "closed, 2 exceptions", "closed by its settings, 2 exceptions"},
 		{"nobody has looked", closed, api.ServerStatus{NetworkUnknown: true}, false, "closed by its settings, 2 exceptions", "closed by its settings, 2 exceptions"},
 		{"no answer about the rules", closed, api.ServerStatus{}, true, "closed by its settings, 2 exceptions", "closed by its settings, 2 exceptions"},
 		{"the site is being changed", nil, api.ServerStatus{}, false, "not known", "not known"},

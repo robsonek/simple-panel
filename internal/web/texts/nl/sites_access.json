@@ -117,7 +117,6 @@
   "opens_by_hand_not_known": "Het is niet bekend of iemand op de server bestanden van deze website handmatig heeft gewijzigd. Hiermee worden ze opnieuw geschreven, en was daar iets handmatig afgesloten, dan wordt het hiermee geopend.",
   "then_is": "Wat de website is zodra hij is ingeschakeld: {kind}. Bezoekers zien wat er in {dir} staat.",
   "then_names": "De namen van de website zodra hij is ingeschakeld: {names}.",
-  "then_network_open": "In het netwerk bereikt de website dan alles op deze server en in de privénetwerken ervan, en wie in de website inbreekt ook.",
   "then_network": "In het netwerk bereikt de website dan ook {exceptions}.",
   "then_everybody": "Iedereen op internet kan de website dan openen. Niemand wordt om een wachtwoord gevraagd.",
   "then_cloudflare": "Iedereen die via Cloudflare komt, kan de website dan openen. Niemand wordt om een wachtwoord gevraagd.",

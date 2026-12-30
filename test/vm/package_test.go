@@ -112,7 +112,7 @@ func installedSite(t *testing.T) api.SiteSpec {
 	if err := agent.EnsureNginxBase(t.Context(), sysrun.Exec{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	spec := openSpec(t, "package.test", "8.4") // one that somebody has opened, see TestPackageNetworkOfAClosedSite
+	spec := phpSpec(t, "package.test", "8.4")
 	// No stock PHP-FPM runs on a server that was set up. Those of the prebaked
 	// VM would be masked, and so stopped, by the hook after the next apt run.
 	output(t, "/usr/bin/systemctl", "mask", "--now", "php8.3-fpm.service", "php8.4-fpm.service", "php8.5-fpm.service")
@@ -686,7 +686,13 @@ func TestPackageRemoveAndPurge(t *testing.T) {
 			}
 		}
 		checkSite(t, spec)
-		checkNoNetworkRules(t)
+		// The site goes on, and so do the rules for what it reaches.
+		if state := property(t, networkUnit, "ActiveState"); state != "active" || !tableLoaded() {
+			t.Errorf("%s is %s, the table is loaded: %t", networkUnit, state, tableLoaded())
+		}
+		if out := asSite(t, spec, "curl -sS --max-time 5 http://127.0.0.1:22/"); !strings.Contains(out, "Failed to connect") {
+			t.Errorf("the site reaches SSH on this server: %s", out)
+		}
 		// What the unit has done holds until the server restarts, without its file.
 		if out := asSite(t, spec, "python3 -c 'import socket; socket.socket(socket.AF_UNIX).bind(\"\\0"+plymouth+"\")'"); !strings.Contains(out, "[Errno 98]") {
 			t.Errorf("a site can listen where systemd talks: %s", out)
@@ -781,7 +787,8 @@ done; true`)
 	if _, err := user.LookupGroup(api.PanelUser); !errors.As(err, &noGroup) {
 		t.Errorf("the group %s is still there: %v", api.PanelUser, err)
 	}
-	if links, _ := filepath.Glob("/etc/systemd/system/*.wants/simple-panel*"); len(links) > 0 {
+	links, _ := filepath.Glob("/etc/systemd/system/*.wants/simple-panel*")
+	if links = slices.DeleteFunc(links, func(link string) bool { return filepath.Base(link) == networkUnit }); len(links) > 0 {
 		t.Errorf("enabled units are left: %v", links)
 	}
 	domain, name := spec.Domain.String(), spec.User.String()
@@ -958,7 +965,7 @@ func TestPackageReboot(t *testing.T) {
 	for _, unit := range panelUnits {
 		waitActive(t, unit)
 	}
-	spec := openSpec(t, "package.test", "8.4") // one that somebody has opened, see TestPackageNetworkOfAClosedSite
+	spec := phpSpec(t, "package.test", "8.4")
 	waitActive(t, "nginx.service")
 	checkSite(t, spec)
 	checkPanel(t, string(link))

@@ -1000,10 +1000,6 @@ func (a *Agent) recreateSite(ctx context.Context, record *siteRecord, j *restore
 		p("The site has the exceptions from its backup and also reaches " + strings.Join(exceptions, "; ") + ". If this is another server than then, check that these still lead to what the site needs")
 	}
 	_, err = a.applySite(overwriting(ctx, p), spec, p) // nothing here belongs to anybody else
-	if notOpen, applied := errors.AsType[notOpened](err); applied {
-		p("Warning: " + plain(notOpen)) // which is no reason to give up all of it
-		return nil
-	}
 	return err
 }
 

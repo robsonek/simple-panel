@@ -91,8 +91,6 @@
   "site_user": "O nome de utilizador tem de ter entre 1 e 64 letras de a a z ou de A a Z, algarismos, . _ @ ou -.",
   "password_length": "A palavra-passe tem de ter entre {least} e {most} caracteres.",
   "password_letters": "A palavra-passe só pode ter as letras de a a z, algarismos, espaços e os símbolos habituais.",
-  "open_has_no_exceptions": "Um site cuja rede está aberta acede a tudo, por isso não tem exceções.",
-  "open_has_application": "Um site cuja rede está aberta acede a tudo, por isso também à sua aplicação.",
   "many_exceptions": {"one": "A rede de um site pode ter, no máximo, {n} exceção.", "many": "A rede de um site pode ter, no máximo, {n} de exceções.", "other": "A rede de um site pode ter, no máximo, {n} exceções."},
   "port_twice": "A porta {port} deste servidor está indicada duas vezes.",
   "itself": "{network} é este próprio servidor: em vez disso, permita uma porta deste servidor.",

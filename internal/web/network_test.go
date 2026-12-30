@@ -10,7 +10,6 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,25 +27,22 @@ import (
 // networkPanel is a sitesPanel whose agent has one site and says what is wrong with its rules.
 type networkPanel struct {
 	*panel
-	applied             *api.SiteSpec   // nil: the server does not have the site
-	silent              bool            // the list of all sites lacks it, for example because it is being changed
-	onAsking            func(op string) // is called before each answer
-	deleting            bool            // so nothing about it can be changed
-	byHand              []string        // files that somebody has changed
-	uploaded            api.TLSUploaded // the answer about a certificate
-	server              api.ServerStatus
-	answer              api.SiteNetwork           // without its Network, and without the Ports
-	uses                map[string]api.NetworkUse // by port
-	silentAboutSettings bool                      // as an agent that does not know them there
-	taken               map[string]bool           // the ports of a mail server at which there is somebody else as well
-	fails               map[string]error          // by operation
-	onTarget            func()                    // is called when somebody asks about a port
-	path                string                    // of the tab
+	applied  *api.SiteSpec   // nil: the server does not have the site
+	silent   bool            // the list of all sites lacks it, for example because it is being changed
+	onAsking func(op string) // is called before each answer
+	deleting bool            // so nothing about it can be changed
+	byHand   []string        // files that somebody has changed
+	uploaded api.TLSUploaded // the answer about a certificate
+	server   api.ServerStatus
+	answer   api.SiteNetwork  // without its Applied
+	fails    map[string]error // by operation
+	onTarget func()           // is called when somebody asks about a port
+	path     string           // of the tab
 }
 
 func newNetworkPanel(t *testing.T, fields ...string) *networkPanel {
 	t.Helper()
-	p := &networkPanel{panel: sitesPanel(t), fails: map[string]error{}, uses: map[string]api.NetworkUse{}, taken: map[string]bool{}}
+	p := &networkPanel{panel: sitesPanel(t), fails: map[string]error{}}
 	p.panel.server.now = func() time.Time { return p.time }
 	p.answer = api.SiteNetwork{Rules: api.NetworkRulesLoaded, Since: p.time.Add(-10 * 24 * time.Hour)}
 	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
@@ -79,20 +75,12 @@ func newNetworkPanel(t *testing.T, fields ...string) *networkPanel {
 			}
 			return list, nil
 		case api.OpSiteNetwork:
-			var query api.NetworkQuery
-			if err := json.Unmarshal(req, &query); err != nil || query.Site != name || p.applied == nil {
+			var query api.SiteRef
+			if err := json.Unmarshal(req, &query); err != nil || query.Domain != name || p.applied == nil {
 				return nil, rpc.Failed("there is no such site", err)
 			}
 			answer := p.answer
-			if answer.Network = p.applied.Network; !p.silentAboutSettings {
-				answer.Applied = new(*p.applied)
-			}
-			for _, port := range slices.Concat(answer.Network.Ports, query.Ports) {
-				answer.Ports = append(answer.Ports, api.NetworkPort{Port: port, Use: p.uses[port.String()], Offer: ofMail(port.String()) && !p.taken[port.String()]})
-			}
-			for _, access := range slices.Concat(answer.Network.Networks, query.Networks) {
-				answer.Networks = append(answer.Networks, api.NetworkPlace{Network: access, Use: p.uses[access.Text()]})
-			}
+			answer.Applied = *p.applied
 			return answer, nil
 		case api.OpSiteCheckTarget:
 			if p.onTarget != nil {
@@ -119,7 +107,7 @@ func newNetworkPanel(t *testing.T, fields ...string) *networkPanel {
 		fields = []string{"kind", "static"}
 	}
 	p.path = sitePath(p.activeSite("a.example", fields...)) + "/network"
-	p.set(api.NetworkSpec{}) // as from before new ones were closed
+	p.set(api.NetworkSpec{})
 	return p
 }
 
@@ -245,15 +233,6 @@ func (p *panel) requestNetwork(network api.NetworkSpec) {
 	}
 }
 
-// wants gives the site this network in the panel and on the server, for a caller that holds the lock of the agent.
-func (p *networkPanel) wants(network api.NetworkSpec) {
-	p.t.Helper()
-	p.requestNetwork(network)
-	p.finish(store.JobSucceeded, "")
-	spec := p.site().Spec
-	p.applied = &spec
-}
-
 // request gives the site other settings in the panel, with a job that waits.
 func (p *networkPanel) request(change func(*api.SiteSpec)) {
 	p.t.Helper()
@@ -274,7 +253,7 @@ func port(number string) ident.Port {
 }
 
 func closedExcept(ports []string, networks ...string) api.NetworkSpec {
-	spec := api.NetworkSpec{Closed: true}
+	var spec api.NetworkSpec
 	for _, number := range ports {
 		spec.Ports = append(spec.Ports, port(number))
 	}
@@ -290,20 +269,14 @@ func closedExcept(ports []string, networks ...string) api.NetworkSpec {
 	return spec
 }
 
-// The whole way: closed, two exceptions, one of them taken back, and open again. What is not asked for with a code is asked
+// The whole way: exceptions, and one of them taken back. What is not asked for with a code is asked
 // for without one, and nothing happens before the answer.
 func TestTheNetworkOfASite(t *testing.T) {
 	p := newNetworkPanel(t)
-	other := p.path[:strings.LastIndex(p.path, "/")]
-	page := p.get(p.path)
-	for name, res := range map[string]response{"tab": page, "overview": p.get(other + "/server")} {
-		if !strings.Contains(res.body, `class="status status-orange"`) {
-			t.Errorf("the %s has another colour for an open network: %s", name, res.body)
+	for name, res := range map[string]response{"tab": p.get(p.path), "overview": p.get(sitePath(p.site()) + "/server")} {
+		if !strings.Contains(res.body, `class="status status-green"`) {
+			t.Errorf("the %s has another colour for a closed network: %s", name, res.body)
 		}
-	}
-	wantText(t, "open", page, "Open This site reaches everything on this server and in its private networks. So does whoever breaks into it.", "The site keeps the internet, its databases and the websites on this server. The panel has noted nothing else that the site has used since", "What else can stop working?", "a mail server on this server")
-	if strings.Contains(page.text(), "Allow something else") {
-		t.Error("an open site is offered exceptions")
 	}
 
 	question := func(action string, fields ...string) response {
@@ -324,45 +297,47 @@ func TestTheNetworkOfASite(t *testing.T) {
 		p.done()
 	}
 
-	res := question("/close")
-	wantText(t, "the question", res, "This closes the network of a.example.", "Refused from then on:", "a mail server, SSH, the panel, containers", "Try it afterwards:", "Reached lately and refused from then on: nothing that the panel has noted.")
-	step(p.agree(res), "Close the network of a.example", "closed, without exceptions")
 	wantText(t, "closed", p.get(p.path), "Closed This site reaches the internet, its databases and the websites on this server. There are no exceptions. Allow something else")
 
-	res = question("/allow-port", "port", " 25 ")
+	res := question("/allow-port", "port", " 25 ")
 	wantText(t, "the question", res, "This lets a.example reach port 25 of this server, over TCP and UDP.", "whoever it belongs to", "past its password")
 	step(p.confirm(res), "Allow port 25 of this server for a.example", "closed, except for port 25 of this server")
 
 	res = question("/allow-network", "network", "10.0.0.5", "network_port", "5432")
-	wantText(t, "the question", res, "This lets a.example reach 10.0.0.5 port 5432, over TCP and UDP.", "this server itself")
+	wantText(t, "the question", res, "This lets a.example reach 10.0.0.5 port 5432, over TCP and UDP.")
 	step(p.confirm(res), "Allow 10.0.0.5 port 5432 for a.example", "closed, except for port 25 of this server and 10.0.0.5 port 5432")
-	wantText(t, "with exceptions", p.get(p.path), "This site reaches the internet, its databases, the websites on this server, and what you allow here: Port 25 of this server Nobody seen there today Remove : Port 25 of this server 10.0.0.5 port 5432 Not known who is there Remove : 10.0.0.5 port 5432 Allow something else")
+	wantText(t, "with exceptions", p.get(p.path), "This site reaches the internet, its databases, the websites on this server, and what you allow here: Port 25 of this server Remove : Port 25 of this server 10.0.0.5 port 5432 Remove : 10.0.0.5 port 5432 Allow something else")
 	p.wantRow(p.site(), "Network", "Closed With 2 exceptions.")
 
 	res = question("/allow-network", "network", "10.1.2.3/16")
-	wantText(t, "the question", res, "reach everything at 10.1.0.0/16: each port over TCP and UDP, and ping.", "every server and device from 10.1.0.0 to 10.1.255.255")
+	wantText(t, "the question", res, "reach everything at 10.1.0.0/16: each port over TCP and UDP, and ping.", "every server and device from 10.1.0.0 to 10.1.255.255", "Containers on this server", "every address of this server itself")
 	step(p.confirm(res), "Allow 10.1.0.0/16 for a.example", "closed, except for port 25 of this server, 10.0.0.5 port 5432 and 10.1.0.0/16")
 
 	res = p.post(p.path+"/remove", "version", p.version(), "exception", "10.0.0.5 port 5432")
-	wantText(t, "the question", res, "a.example will not reach 10.0.0.5 port 5432 any more.", "Still allowed one by one: port 25 of this server and 10.1.0.0/16.")
+	wantText(t, "the question", res, "a.example will not reach 10.0.0.5 port 5432 any more, except for what needs no exception.", "Still allowed one by one: port 25 of this server and 10.1.0.0/16.")
 	step(p.agree(res), "No longer allow 10.0.0.5 port 5432 for a.example", "closed, except for port 25 of this server and 10.1.0.0/16")
 
-	res = question("/open")
-	wantText(t, "the question", res, "This opens the network of a.example.", "Forgotten: what you have allowed one by one, port 25 of this server and 10.1.0.0/16.")
-	step(p.confirm(res), "Open the network of a.example", "open")
-	p.wantRow(p.site(), "Network", "Open")
 }
 
-// An exception that another one covers opens nothing, and its removal takes nothing away.
+// An exception that another one covers opens nothing.
 func TestExceptionsThatCoverEachOther(t *testing.T) {
 	p := newNetworkPanel(t)
 	p.set(closedExcept(nil, "10.0.0.0/8"))
-	wantText(t, "allow", p.change(p.get(p.path), p.path+"/allow-network", "network", "10.0.0.5"), "Changes nothing yet: 10.0.0.0/8 is allowed already and includes it.")
-	p.set(closedExcept(nil, "10.0.0.0/8", "10.0.0.5/32 5432"))
-	res := p.post(p.path+"/remove", "version", p.version(), "exception", "10.0.0.5 port 5432")
-	wantText(t, "remove", res, "That changes nothing now: the site goes on reaching all of it, because 10.0.0.0/8 is allowed as well.")
-	if strings.Contains(res.text(), "will not reach") || strings.Contains(res.text(), "Ends:") {
-		t.Errorf("it says that something ends: %s", res.text())
+	if res := p.change(p.get(p.path), p.path+"/allow-network", "network", "10.0.0.5"); res.StatusCode != 422 || res.errorAt("network") != "10.0.0.0/8 is allowed already." {
+		t.Errorf("%d %q", res.StatusCode, res.errorAt("network"))
+	}
+	// One that came first is still there next to it. Without it, the site reaches the same.
+	p.set(closedExcept([]string{"25"}, "10.0.0.5/32 5432", "10.0.0.0/24"))
+	remove := func(exception string) response {
+		return p.change(p.get(p.path), p.path+"/remove", "exception", exception)
+	}
+	res := remove("10.0.0.5 port 5432")
+	wantText(t, "a part", res, "a.example still reaches 10.0.0.5 port 5432, and nothing ends there: it is part of 10.0.0.0/24, which stays allowed.")
+	if text := res.text(); strings.Contains(text, "will not reach") || strings.Contains(text, "Connection refused") {
+		t.Errorf("it says that something ends: %s", text)
+	}
+	for _, exception := range []string{"10.0.0.0/24", "port 25 of this server"} {
+		wantText(t, exception, remove(exception), "a.example will not reach "+exception+" any more", "Connection refused")
 	}
 	for _, tt := range []struct {
 		whole, part string
@@ -389,10 +364,10 @@ func TestTheTabSaysClosedOnlyIfItIsSo(t *testing.T) {
 		want   string // what the tab says first
 		differ string
 	}{
-		"in order":           {func(*networkPanel) {}, "Closed This site reaches", ""},
-		"in order, but":      {func(p *networkPanel) { p.answer.Problem = "the unit is <b>gone</b>" }, "Closed The unit is <b>gone</b>. This site reaches", ""},
-		"open on the server": {func(p *networkPanel) { p.applied.Network = api.NetworkSpec{} }, "Open This site reaches everything", "On the server: open. In the panel: closed, except for port 25 of this server."},
-		"another exception":  {func(p *networkPanel) { p.applied.Network = closedExcept([]string{"26"}) }, "Closed This site reaches the internet, its databases, the websites on this server, and also port 26 of this server. Exceptions: Port 25 of this server Nobody seen there today , not on the server yet Remove : Port 25 of this server Port 26 of this server Nobody seen there today , only on the server, not in the panel Allow something", "On the server: closed, except for port 26 of this server."},
+		"in order":          {func(*networkPanel) {}, "Closed This site reaches", ""},
+		"in order, but":     {func(p *networkPanel) { p.answer.Problem = "the unit is <b>gone</b>" }, "Closed The unit is <b>gone</b>. This site reaches", ""},
+		"no exception":      {func(p *networkPanel) { p.applied.Network = api.NetworkSpec{} }, "Closed This site reaches the internet, its databases, the websites on this server, and what you allow here: Port 25 of this server not on the server yet Remove", "On the server: closed, without exceptions. In the panel: closed, except for port 25 of this server."},
+		"another exception": {func(p *networkPanel) { p.applied.Network = closedExcept([]string{"26"}) }, "Closed This site reaches the internet, its databases, the websites on this server, and what you allow here: Port 25 of this server not on the server yet Remove : Port 25 of this server Port 26 of this server only on the server, not in the panel Allow something", "On the server: closed, except for port 26 of this server."},
 		"the rules are missing": {func(p *networkPanel) {
 			p.answer.Rules, p.answer.Problem = api.NetworkRulesMissing, "somebody has removed <b>them</b>"
 		}, "Open for now The network should be closed, but the rules for that are missing. Until they are back, this site reaches everything. Somebody has removed <b>them</b>.", ""},
@@ -400,7 +375,7 @@ func TestTheTabSaysClosedOnlyIfItIsSo(t *testing.T) {
 			p.answer.Rules, p.answer.Problem = api.NetworkRulesUnknown, "somebody has changed them"
 		}, "Not certain The network should be closed, but it is not certain that it is. Somebody has changed them.", ""},
 		"not looked at":         {func(p *networkPanel) { p.answer.Rules = api.NetworkRulesUnknown }, "Not known The network should be closed, but it is not known whether it is.", ""},
-		"no answer":             {func(p *networkPanel) { p.fails[api.OpSiteNetwork] = errors.New("hang up") }, "Not known The panel cannot reach its agent, the service that manages this server. So it is not known what this site reaches right now. Exceptions in the panel: Port 25 of this server Not known who listens there Remove", ""},
+		"no answer":             {func(p *networkPanel) { p.fails[api.OpSiteNetwork] = errors.New("hang up") }, "Not known The panel cannot reach its agent, the service that manages this server. So it is not known what this site reaches right now. Exceptions in the panel: Port 25 of this server Remove", ""},
 		"an answer without one": {func(p *networkPanel) { p.answer.Rules = "" }, "Not known", ""},
 		"an error":              {func(p *networkPanel) { p.fails[api.OpSiteNetwork] = rpc.Failed("the record is damaged", nil) }, "Not known The record is damaged. So it is not known", ""},
 		"an older agent": {func(p *networkPanel) {
@@ -428,7 +403,7 @@ func TestTheTabSaysClosedOnlyIfItIsSo(t *testing.T) {
 			if tt.differ != "" { // the button is on the overview
 				wantText(t, name, page, "The next change under Settings, PHP, Certificate, Access or Network brings the server to the settings of the panel. To do only that, choose \"Apply the settings again\" on the overview .")
 			}
-			if row := p.overviewRow(p.site(), "Network"); row == "" || strings.Contains(row, "exception") != strings.HasPrefix(tt.want, "Closed") {
+			if row := p.overviewRow(p.site(), "Network"); row == "" || strings.Contains(row, "With 1 exception.") != (strings.HasPrefix(tt.want, "Closed") && name != "no exception") {
 				t.Errorf("the overview counts exceptions: %s", row)
 			}
 		})
@@ -438,14 +413,14 @@ func TestTheTabSaysClosedOnlyIfItIsSo(t *testing.T) {
 // A change that waits, or has failed, is not what the server has.
 func TestTheNetworkWhileAJobWaitsAndAfterItHasFailed(t *testing.T) {
 	p := newNetworkPanel(t)
-	p.agree(p.change(p.get(p.path), p.path+"/close"))
+	p.confirm(p.change(p.get(p.path), p.path+"/allow-port", "port", "25"))
 	page := p.get(p.path)
-	wantText(t, "waiting", page, "this job has not ended yet", "Open This site reaches everything")
-	wantText(t, "both", page, "On the server: open. In the panel: closed, without exceptions. A job is about to bring the server to the settings of the panel.")
-	if len(page.form(p.path+"/open"))+len(page.form(p.path+"/allow-port"))+len(page.form(p.path+"/allow-network")) > 0 {
+	wantText(t, "waiting", page, "this job has not ended yet", "Closed This site reaches")
+	wantText(t, "both", page, "On the server: closed, without exceptions. In the panel: closed, except for port 25 of this server. A job is about to bring the server to the settings of the panel.")
+	if len(page.form(p.path+"/allow-port"))+len(page.form(p.path+"/allow-network")) > 0 {
 		t.Errorf("a form that can be used: %s", page.text())
 	}
-	for _, action := range []string{"/close", "/open", "/allow-port", "/allow-network", "/remove"} {
+	for _, action := range []string{"/allow-port", "/allow-network", "/remove"} {
 		jobs := p.jobs()
 		res := p.post(p.path+action, "version", p.version(), "port", "77", "network", "10.0.0.7")
 		if res.StatusCode != 409 || p.jobs() != jobs || !strings.Contains(res.text(), "has not ended yet, so nothing was done") {
@@ -457,7 +432,7 @@ func TestTheNetworkWhileAJobWaitsAndAfterItHasFailed(t *testing.T) {
 	}
 	p.finish(store.JobFailed, "the rules cannot be loaded")
 	page = p.get(p.path)
-	wantText(t, "failed", page, "this job failed", "Try again", "Open This site reaches everything", "On the server: open. In the panel: closed, without exceptions.")
+	wantText(t, "failed", page, "this job failed", "Try again", "Closed This site reaches", "On the server: closed, without exceptions. In the panel: closed, except for port 25 of this server.")
 	if strings.Contains(page.text(), "on the overview") {
 		t.Error("it leads to a button that is not there")
 	}
@@ -473,8 +448,8 @@ func TestAnOldFormDoesNotChangeTheNetwork(t *testing.T) {
 	p.set(closedExcept([]string{"26"}))
 	jobs := p.jobs()
 	for name, res := range map[string]response{
-		"a form": p.change(old, p.path+"/allow-port", "port", "3000"), "a question": p.confirm(question), "a question without a code": p.agree(remove), "opening": p.change(old, p.path+"/open"),
-		"no version": p.post(p.path + "/close"),
+		"a form": p.change(old, p.path+"/allow-port", "port", "3000"), "a question": p.confirm(question), "a question without a code": p.agree(remove),
+		"no version": p.post(p.path + "/remove"),
 	} {
 		if res.StatusCode != 409 || !strings.Contains(res.text(), "changed meanwhile, so nothing was done") || p.jobs() != jobs {
 			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
@@ -540,14 +515,15 @@ func TestWhatCannotBeAllowed(t *testing.T) {
 		{"/allow-port", "port", "0", "port", "Invalid port"},
 		{"/allow-port", "port", "<b>", "port", "Invalid port"},
 		{"/allow-port", "port", "25", "port", "This port is allowed already."},
-		{"/allow-port", "port", "53", "port", "needs none."},
+		{"/allow-port", "port", "53", "port", "A site reaches this port without an exception."},
+		{"/allow-port", "port", "443", "port", "A site reaches this port without an exception."},
+		{"/allow-port", "port", "3306", "port", "The databases are at 127.0.0.1: enter that as the host in the settings of the application."},
 		{"/allow-port", "port", "40000", "port", "Port 40000 of this server is one of those that the system also gives to programs."},
 		{"/allow-network", "network", "", "network", "Enter an address or a network"},
-		{"/allow-network", "network", "db.example.com", "network", "Invalid address"},
-		{"/allow-network", "network", "0.0.0.0/0", "network", "This is every address there is."},
+		{"/allow-network", "network", "db.example.com", "network", "Enter an address or a network, such as 10.0.0.5"},
+		{"/allow-network", "network", "0.0.0.0/0", "network", "This is every address there is, which cannot be allowed."},
 		{"/allow-network", "network", "8.8.8.8", "network", "What is really in the internet, a site reaches without an exception. If this is an address of this server, allow a port of this server instead."},
 		{"/allow-network", "network", "64:ff9b::a00:5", "network", "If it is another way to write a private IPv4 address, enter that one."},
-		{"/allow-network", "network", "10.0.0.5:5432", "network", "Enter only the address here, 10.0.0.5, and the port 5432 in the next field."},
 		{"/allow-network", "network", "[fd00::1]", "network", "Enter the address without brackets: fd00::1"},
 		{"/allow-network", "network", "100.100.100.200", "network", "clouds hand out the secrets of the server"},
 		{"/allow-network", "network", "168.63.129.16", "network", "A site only reaches the name server at this address."},
@@ -559,7 +535,7 @@ func TestWhatCannotBeAllowed(t *testing.T) {
 			t.Errorf("%q: %d %q", tt.value, res.StatusCode, res.errorAt(tt.at))
 		}
 	}
-	for port, want := range map[string]string{"x": "Invalid port", "99999": "Invalid port", "53": "without an exception, so this needs none."} {
+	for port, want := range map[string]string{"x": "Invalid port", "99999": "Invalid port", "53": "A site reaches this port without an exception."} {
 		res := p.change(p.get(p.path), p.path+"/allow-network", "network", "10.0.0.6", "network_port", port)
 		if res.StatusCode != 422 || !strings.Contains(res.errorAt("network_port"), want) {
 			t.Errorf("%d %q", res.StatusCode, res.errorAt("network_port"))
@@ -568,6 +544,13 @@ func TestWhatCannotBeAllowed(t *testing.T) {
 	if res := p.change(p.get(p.path), p.path+"/allow-network", "network", "10.0.0.5", "network_port", "5432"); res.errorAt("network") != "10.0.0.5 port 5432 is allowed already." {
 		t.Errorf("twice: %q", res.errorAt("network"))
 	}
+	// As the list shows it in several languages, or a log.
+	for _, typed := range []string{"10.0.0.5 port 5432", "Port 5432 auf 10.0.0.5", "10.0.0.5:5432", "10.0.0.5 port 5432 first on 25 Dec 2026, 19:02 UTC"} {
+		res := p.change(p.get(p.path), p.path+"/allow-network", "network", typed)
+		if form := res.form(p.path + "/allow-network"); res.errorAt("network") != "10.0.0.5 port 5432 is allowed already." || form.Get("network") != "10.0.0.5" || form.Get("network_port") != "5432" {
+			t.Errorf("%q: %q, %v", typed, res.errorAt("network"), form)
+		}
+	}
 	refused := func(name, action, want string, fields ...string) {
 		t.Helper()
 		res := p.post(p.path+action, append([]string{"version", p.version()}, fields...)...)
@@ -575,7 +558,6 @@ func TestWhatCannotBeAllowed(t *testing.T) {
 			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
 		}
 	}
-	refused("close twice", "/close", "close its network already, so nothing was done")
 	refused("remove what is not there", "/remove", "does not have this exception any more", "exception", "port 1 of this server")
 	if p.jobs() != jobs {
 		t.Error("something was saved")
@@ -593,33 +575,6 @@ func TestWhatCannotBeAllowed(t *testing.T) {
 	}
 	refused("one more", "/allow-port", "so nothing was added", "port", "3000")
 	refused("one more network", "/allow-network", "so nothing was added", "network", "10.0.0.7")
-
-	p.set(api.NetworkSpec{})
-	refused("open twice", "/open", "reaches everything already, so nothing was done")
-	refused("an exception of an open site", "/allow-port", "needs no exception", "port", "3000")
-	refused("an exception of an open site", "/allow-network", "needs no exception", "network", "10.0.0.7")
-}
-
-// On a server without the rules, closing could only fail and leave the site with a job that did.
-func TestAServerThatCannotCloseSaysSoFirst(t *testing.T) {
-	p := newNetworkPanel(t)
-	old := p.get(p.path)
-	p.agentHas(func() { p.server.NetworkProblem = "the kernel has no nf_tables" })
-	page := p.get(p.path)
-	wantText(t, "the tab", page, "This server cannot close the network of a site at present: the kernel has no nf_tables.")
-	if len(page.form(p.path+"/close")) > 0 {
-		t.Error("the form can be used")
-	}
-	// That a closed site does not start is no reason.
-	p.agentHas(func() { p.server.NetworkInPlace, p.server.NetworkIdle = true, "other.example" })
-	if res := p.change(p.get(p.path), p.path+"/close"); res.StatusCode != 200 || !strings.Contains(res.text(), "This closes the network of a.example.") {
-		t.Errorf("with the rules in place: %d %s", res.StatusCode, res.text())
-	}
-	p.agentHas(func() { p.server.NetworkInPlace, p.server.NetworkIdle = false, "" })
-	jobs := p.jobs()
-	if res := p.change(old, p.path+"/close"); res.StatusCode != 409 || p.jobs() != jobs {
-		t.Errorf("%d %s", res.StatusCode, res.text())
-	}
 }
 
 func TestTheNetworkOfAMissingSite(t *testing.T) {
@@ -627,11 +582,11 @@ func TestTheNetworkOfAMissingSite(t *testing.T) {
 	p.agentHas(func() { p.applied = nil })
 	page := p.get(p.path)
 	wantText(t, "the tab", page, "The server does not have this site any more")
-	if len(page.form(p.path+"/close")) > 0 {
+	if len(page.form(p.path+"/allow-port")) > 0 {
 		t.Error("the form can be used")
 	}
 	jobs := p.jobs()
-	if res := p.post(p.path+"/close", "version", p.version()); res.StatusCode != 409 || p.jobs() != jobs {
+	if res := p.post(p.path+"/allow-port", "version", p.version(), "port", "25"); res.StatusCode != 409 || p.jobs() != jobs {
 		t.Errorf("%d %s", res.StatusCode, res.text())
 	}
 }
@@ -639,130 +594,24 @@ func TestTheNetworkOfAMissingSite(t *testing.T) {
 func TestTheNetworkOfAProxySite(t *testing.T) {
 	for target, own := range map[string]bool{"http://127.0.0.1:3000": true, "http://localhost:3000": true, "https://[2001:db8::7]:8443": true, "https://app.example.net": false, "http://[64:ff9b::a00:5]:80": false} {
 		p := newNetworkPanel(t, "kind", "proxy", "proxy", target)
-		waiting := p.panel.get(p.path).text() // before the list is there
-		if strings.Contains(waiting, "The site keeps the internet, its databases, the websites on this server and the application behind the site.") != own {
-			t.Errorf("%s: while the form loads, it says that the site keeps its application: %t: %s", target, !own, waiting)
-		}
-		question := p.change(p.get(p.path), p.path+"/close")
-		p.agree(question)
-		p.done()
 		page := p.get(p.path)
 		application := p.site().Spec.Proxy.String()
-		if strings.Contains(question.text(), "the application behind the site at "+target) != own || strings.Contains(page.text(), "the websites on this server and the application behind the site.") != own {
-			t.Errorf("%s: it says that it reaches its application: %t: %s\n%s", target, !own, question.text(), page.text())
+		if strings.Contains(page.text(), "the websites on this server and the application behind the site.") != own {
+			t.Errorf("%s: it says that it reaches its application: %t: %s", target, !own, page.text())
 		}
-		wantText(t, target, question, "Not restricted: the application behind the site, at "+application+". It is no part of the site, and nothing here restricts it.")
 		wantText(t, target, page, "The application behind the site, at "+application+", is not restricted. This is only about SSH sessions and cron jobs of the site.")
-		if n := strings.Count(page.text(), "is not restricted."); n != 1 {
-			t.Errorf("%s: it is said %d times: %s", target, n, page.text())
-		}
-	}
-}
-
-// open says that the panel wants a site open, and what the server has.
-func (p *networkPanel) openedElsewhere(server api.NetworkSpec) {
-	p.set(api.NetworkSpec{})
-	p.agentHas(func() { p.applied.Network = server })
-}
-
-// Its rules come after its record. As long as nobody has seen them, a site can still be closed.
-func TestAnOpeningThatHasFailedIsNotOpenYet(t *testing.T) {
-	p := newNetworkPanel(t)
-	without := func(rules, problem string) {
-		p.agentHas(func() { p.answer.Rules, p.answer.Problem = rules, problem })
-	}
-	without(api.NetworkRulesUnknown, "nft says no")
-	wantText(t, "a server without rules", p.get(p.path), "Open This site reaches everything")
-	site := sitePath(p.site())
-	p.post(site+"/apply", "version", p.version())
-	p.finish(store.JobFailed, "PHP does not start")
-	wantText(t, "nothing about its network has failed", p.get(p.path), "Open This site reaches everything")
-	without(api.NetworkRulesLoaded, "")
-	p.set(api.NetworkSpec{Closed: true})
-	p.confirm(p.change(p.get(p.path), p.path+"/open"))
-	p.finish(store.JobFailed, "it may still be closed")
-	p.agentHas(func() { p.applied.Network = api.NetworkSpec{}; p.server.NetworkProblem = "nft says no" })
-	without(api.NetworkRulesUnknown, "the rules do not have the settings of this site yet")
-	wantText(t, "the rules are the old ones", p.get(p.path), "Not certain The network should be open, but it may still be closed. The rules do not have the settings of this site yet.")
-	if row := p.overviewRow(p.site(), "Network"); !strings.HasPrefix(row, "Not certain") {
-		t.Error(row)
-	}
-	p.post(site+"/apply", "version", p.version())
-	p.finish(store.JobFailed, "PHP does not start")
-	wantText(t, "another job has failed since", p.get(p.path), "Not certain")
-	p.agentHas(func() { p.server = api.ServerStatus{} })
-	p.set(api.NetworkSpec{})
-	for name, want := range map[string]string{"a.example": "Not certain", "b.example, a.example": "Not certain", "b.example, xa.example": "Open", "a.example.org": "Open"} {
-		p.agentHas(func() {
-			p.server = api.ServerStatus{NetworkClosed: true, NetworkProblem: "nft says no. These open sites may still be refused what a closed one is refused: " + name}
-		})
-		if row := p.overviewRow(p.site(), "Network"); !strings.HasPrefix(row, want) {
-			t.Errorf("the agent names %s: %s", name, row)
-		}
-	}
-	without(api.NetworkRulesLoaded, "")
-	wantText(t, "repaired", p.get(p.path), "Open This site reaches everything")
-	without(api.NetworkRulesMissing, "")
-	wantText(t, "nothing refuses anything", p.get(p.path), "Open This site reaches everything")
-}
-
-// What a question says about an exception is what changes, and not what was asked for.
-func TestWhatASiteReachesWithoutAnException(t *testing.T) {
-	const nothing, ends = "That changes nothing now: the site goes on reaching ", "Ends: each connection there"
-	for _, tt := range []struct{ proxy, exception, remove, allow string }{
-		{"", "3306", "except for what needs no exception. Goes on without an exception: its own databases, over TCP at 127.0.0.1. Ends:", "Not needed for: its own databases, over TCP at 127.0.0.1. The site reaches that without an exception. What is new: the other addresses of this server at this port, and UDP."},
-		{"", "53", nothing + "name servers.", ""},
-		{"", "443", "Goes on without an exception: the websites on this server, over TCP.", "Not needed for: the websites on this server, over TCP. The site reaches that without an exception. What is new: UDP at this port, which HTTP/3 uses."},
-		{"", "80", "Goes on without an exception: the websites on this server, over TCP.", "What is new: UDP at this port."},
-		{"", "3000", ends, ""},
-		{"http://127.0.0.1:3000", "3000", "Goes on without an exception: the application behind the site, over TCP at http://127.0.0.1:3000.", "Not needed for: the application behind the site, over TCP at http://127.0.0.1:3000. The site reaches that without an exception. What is new: the other addresses of this server at this port, and UDP."},
-		{"http://127.0.0.1:3000", "3001", ends, ""},
-		{"http://10.0.0.5:8080", "10.0.0.5/32 8080", "Goes on without an exception: the application behind the site, over TCP at http://10.0.0.5:8080.", "What is new: UDP at this port."},
-		{"http://10.0.0.5:8080", "8080", ends, ""},
-		{"", "10.0.0.5/32 53", nothing + "name servers.", ""},
-		{"", "10.0.0.0/8", "Goes on without an exception: name servers at port 53.", "Not needed for: name servers at port 53. The site reaches that without an exception. What is new: everything else there."},
-		{"http://10.0.0.5:8080", "10.0.0.0/8 8080", "the application behind the site, over TCP at http://10.0.0.5:8080.", "What is new: UDP at this port, and the other addresses in this network."},
-		{"", "100.64.0.0/10", "", "Stays closed as well: 100.100.100.200, because clouds hand out the secrets of a server there."},
-	} {
-		fields := []string{"kind", "static"}
-		if tt.proxy != "" {
-			fields = []string{"kind", "proxy", "proxy", tt.proxy}
-		}
-		p := newNetworkPanel(t, fields...)
-		var spec api.NetworkSpec
-		action, what := "/allow-port", []string{"port", tt.exception}
-		if strings.Contains(tt.exception, "/") {
-			spec = closedExcept(nil, tt.exception)
-			access := spec.Networks[0]
-			if action, what = "/allow-network", []string{"network", access.Network.String()}; access.Port != nil {
-				what = append(what, "network_port", access.Port.String())
-			}
-		} else {
-			spec = closedExcept([]string{tt.exception})
-		}
-		p.set(api.NetworkSpec{Closed: true})
-		question := p.change(p.get(p.path), p.path+action, what...)
-		wantText(t, tt.exception, question, tt.allow)
-		if tt.allow == "" && strings.Contains(question.text(), "Not needed for") {
-			t.Errorf("%s: %s", tt.exception, question.text())
-		}
-		if action == "/allow-network" && question.isQuestion() {
-			wantText(t, tt.exception, question, "Containers on this server: ")
-		}
-		p.set(spec)
-		removal := p.change(p.get(p.path), p.path+"/remove")
-		wantText(t, tt.exception, removal, tt.remove)
-		if strings.Contains(removal.text(), nothing) == strings.Contains(removal.text(), "will not reach") {
-			t.Errorf("%s: %s", tt.exception, removal.text())
-		}
 	}
 }
 
 // The settings of the panel can be looser than what the server has. Whatever sends them asks for a code then, and says what
 // it opens.
 func TestNothingOpensANetworkWithoutACode(t *testing.T) {
-	const closedNow = "On the server, the network of the site is closed, except for port 25 of this server. This opens it"
+	const more = "The server refuses the site now what the settings of the panel allow: port 26 of this server. This allows it"
 	p := newNetworkPanel(t, "kind", "php")
+	stricter := func() { // on the server
+		p.set(closedExcept([]string{"25", "26"}))
+		p.agentHas(func() { p.applied.Network = closedExcept([]string{"25"}) })
+	}
 	site := sitePath(p.site())
 	forms := map[string][]string{"/apply": {"version", ""}, "/php": nil, "/settings": nil, "/access": nil, "/tls/mode": {"mode", api.TLSSelfSigned}}
 	send := func(action string) response {
@@ -775,10 +624,10 @@ func TestNothingOpensANetworkWithoutACode(t *testing.T) {
 		return p.change(p.get(site+action), site+action)
 	}
 	for action := range forms {
-		p.openedElsewhere(closedExcept([]string{"25"}))
+		stricter()
 		jobs := p.jobs()
 		question := send(action)
-		wantText(t, action, question, closedNow, "enter a new code")
+		wantText(t, action, question, more, "enter a new code")
 		if p.jobs() != jobs {
 			t.Fatalf("%s: opened without a code", action)
 		}
@@ -791,13 +640,13 @@ func TestNothingOpensANetworkWithoutACode(t *testing.T) {
 		p.set(closedExcept([]string{"25", "26"}, "10.0.0.5/32 80"))
 		p.agentHas(func() { p.applied.Network = closedExcept([]string{"25"}, "10.0.0.0/8") })
 		question = send(action)
-		wantText(t, action, question, "The server refuses the site now what the settings of the panel allow: port 26 of this server. This allows it")
+		wantText(t, action, question, more)
 		p.confirm(question)
 		p.done()
 
 		// Everything else is as before.
 		for name, change := range map[string]func(){
-			"the same": func() {}, "looser on the server": func() { p.applied.Network = api.NetworkSpec{} },
+			"the same": func() {}, "looser on the server": func() { p.applied.Network = closedExcept([]string{"25", "26", "27"}, "10.0.0.0/8") },
 		} {
 			p.agentHas(change)
 			if res := send(action); res.StatusCode != 303 {
@@ -812,11 +661,9 @@ func TestNothingOpensANetworkWithoutACode(t *testing.T) {
 			fails   error
 			want    string // "" for no question
 		}{
-			"open, no answer":        {api.NetworkSpec{}, errors.New("hang up"), "The panel cannot reach its agent, the service that manages this server. So it is not known whether the network of the site is closed on the server. If it is, this opens it"},
-			"open, in no list":       {api.NetworkSpec{}, nil, "The agent cannot tell at present what the server has for this site. So it is not known whether the network of the site is closed on the server."},
-			"exceptions, no answer":  {closedExcept([]string{"25"}, "10.0.0.5/32"), errors.New("hang up"), "So it is not known whether the server refuses the site what the settings of the panel allow: port 25 of this server and 10.0.0.5. If it does, this allows it"},
-			"closed, and no answer":  {api.NetworkSpec{Closed: true}, errors.New("hang up"), ""},
-			"closed, and in no list": {api.NetworkSpec{Closed: true}, nil, ""},
+			"exceptions, no answer": {closedExcept([]string{"25"}, "10.0.0.5/32"), errors.New("hang up"), "So it is not known whether the server refuses the site what the settings of the panel allow: port 25 of this server and 10.0.0.5. If it does, this allows it"},
+			"none, and no answer":   {api.NetworkSpec{}, errors.New("hang up"), ""},
+			"none, and in no list":  {api.NetworkSpec{}, nil, ""},
 		} {
 			if tt.want == "" { // the server can also be stricter about who opens the site
 				tt.want = "So it is not known who can open the site now. If the server is stricter than the settings of the panel, this opens what they allow."
@@ -844,7 +691,7 @@ func TestNothingOpensANetworkWithoutACode(t *testing.T) {
 	}
 
 	// These say themselves what they do, and have a secret, so there is no question that could name it.
-	p.openedElsewhere(api.NetworkSpec{Closed: true})
+	stricter()
 	jobs := p.jobs()
 	for action, fields := range map[string][]string{"/access/password": {"user", "bob", "password", "long enough"}, "/tls/upload": {"certificate", "x", "key", "x"}} {
 		res := p.post(site+action, append([]string{"version", p.version(), codeField, p.code()}, fields...)...)
@@ -853,7 +700,7 @@ func TestNothingOpensANetworkWithoutACode(t *testing.T) {
 		}
 	}
 	p.agentHas(func() { p.fails[api.OpSiteList] = errors.New("hang up") })
-	if res := p.post(site+"/access/password", "version", p.version(), codeField, p.code(), "user", "bob", "password", "long enough"); res.StatusCode != 409 || !strings.Contains(res.text(), "So it is not known whether the network of the site is closed on the server") {
+	if res := p.post(site+"/access/password", "version", p.version(), codeField, p.code(), "user", "bob", "password", "long enough"); res.StatusCode != 409 || !strings.Contains(res.text(), "So it is not known whether the server refuses the site what the settings of the panel allow") {
 		t.Errorf("a password without an answer: %d %s", res.StatusCode, res.text())
 	}
 	p.agentHas(func() { delete(p.fails, api.OpSiteList) })
@@ -863,7 +710,7 @@ func TestNothingOpensANetworkWithoutACode(t *testing.T) {
 	if p.site().Spec.Access.BasicAuth != nil {
 		p.done()
 		p.agentHas(func() { p.applied.Network = closedExcept([]string{"25"}) })
-		wantText(t, "the password", p.post(site+"/access/password/delete", "version", p.version()), closedNow)
+		wantText(t, "the password", p.post(site+"/access/password/delete", "version", p.version()), more)
 	} else {
 		t.Error("no password")
 	}
@@ -903,20 +750,14 @@ func TestNothingOpensANetworkWithoutACode(t *testing.T) {
 	// The server gets stricter after a question that needed no code.
 	p.set(closedExcept([]string{"25", "26"}))
 	question := p.post(p.path+"/remove", "version", p.version(), "exception", "port 26 of this server")
-	p.agentHas(func() { p.applied.Network = api.NetworkSpec{Closed: true} })
+	p.agentHas(func() { p.applied.Network = api.NetworkSpec{} })
 	before = p.jobs()
 	if res := p.agree(question); res.StatusCode != 409 || !strings.Contains(res.text(), "has changed since you have read it") || !strings.Contains(res.text(), "enter a new code") || p.jobs() != before {
 		t.Errorf("%d %s", res.StatusCode, res.text())
 	}
-
-	p.openedElsewhere(closedExcept([]string{"25"}))
-	wantText(t, "close", p.change(p.get(p.path), p.path+"/close"), "Forgotten: what the server still allows, port 25 of this server.")
-	if res := p.post(p.path+"/close", "version", p.version(), "keep", "587"); !res.isQuestion() || !strings.Contains(res.text(), "At the same time: The server refuses the site now what the settings of the panel allow: port 587 of this server.") || !strings.Contains(res.text(), "enter a new code") {
-		t.Errorf("%d %s", res.StatusCode, res.text())
-	}
 }
 
-// The target of a proxy is an address that a closed site reaches, as with an exception.
+// The target of a proxy is an address that a site reaches, as with an exception.
 func TestATargetThatTheServerDoesNotHaveNeedsACode(t *testing.T) {
 	const no, ifHere = "no", ", if that is an address of this server"
 	for _, tt := range []struct {
@@ -943,16 +784,14 @@ func TestATargetThatTheServerDoesNotHaveNeedsACode(t *testing.T) {
 		{"http://10.0.0.5:6379", "http://127.0.0.1:3000", closedExcept([]string{"6379"}), ""}, // it can be elsewhere
 		{"http://100.64.0.9:3000", "http://127.0.0.1:3000", api.NetworkSpec{}, ""},
 		{"http://10.0.0.5:53", "http://127.0.0.1:3000", api.NetworkSpec{}, no},
-		{"http://127.0.0.1:80", "http://127.0.0.1:3000", api.NetworkSpec{}, no}, // every closed site reaches that
+		{"http://127.0.0.1:80", "http://127.0.0.1:3000", api.NetworkSpec{}, no}, // every site reaches that
 		{"https://app.example.net", "http://127.0.0.1:3000", api.NetworkSpec{}, no},
 		{"http://127.0.0.1:6379", "http://127.0.0.1:3000", closedExcept([]string{"6379"}), no},
 		{"http://10.0.0.5:80", "http://127.0.0.1:3000", closedExcept(nil, "10.0.0.0/8"), ifHere}, // no network opens this server
 		{"http://10.0.0.5:80", "http://127.0.0.1:3000", closedExcept([]string{"80"}, "10.0.0.0/8"), no},
 	} {
 		p := newNetworkPanel(t, "kind", "proxy", "proxy", tt.here)
-		network := tt.allowed
-		network.Closed = true
-		p.set(network)
+		p.set(tt.allowed)
 		there, err := ident.ParseProxyTarget(tt.there)
 		if err != nil {
 			t.Fatal(err)
@@ -979,14 +818,6 @@ func TestATargetThatTheServerDoesNotHaveNeedsACode(t *testing.T) {
 		p.agentHas(func() { delete(p.fails, api.OpSiteList) })
 		// Its form asks for a code anyway, and names the target.
 		wantText(t, tt.here, p.change(p.get(site+"/settings"), site+"/settings", "proxy", "http://127.0.0.1:5000"), "are passed on to http://127.0.0.1:5000", "allow: the application behind the site, at http://127.0.0.1:5000.")
-
-		p.set(api.NetworkSpec{})
-		p.agentHas(func() { p.applied.Network, p.applied.Proxy = api.NetworkSpec{Closed: true}, &there })
-		question := p.change(p.get(p.path), p.path+"/close")
-		wantText(t, tt.here, question, "This closes the network", "At the same time:", application, "enter a new code")
-		if res := p.confirm(question); res.StatusCode != 303 || !p.site().Spec.Network.Closed {
-			t.Errorf("%d %s", res.StatusCode, res.text())
-		}
 	}
 }
 
@@ -1031,7 +862,6 @@ func TestTheFormsWithoutAQuestionDoNothingUnasked(t *testing.T) {
 		p.post(site+"/delete", "version", p.version(), "confirm_domain", "a.example", codeField, p.code())
 		p.finish(store.JobFailed, "it has begun")
 		p.agentHas(func() {
-			p.applied.Network = api.NetworkSpec{Closed: true}
 			asked := 0
 			p.onAsking = func(op string) {
 				if op == api.OpSiteStatus {
@@ -1057,8 +887,8 @@ func TestARemovalLooksOnceMore(t *testing.T) {
 		asked := 0
 		p.onAsking = func(op string) {
 			if op == api.OpSiteList {
-				if asked++; asked == 2 {
-					p.applied.Network = api.NetworkSpec{Closed: true}
+				if asked++; asked == 4 { // the look asks three times
+					p.applied.Network = api.NetworkSpec{}
 				}
 			}
 		}
@@ -1069,96 +899,10 @@ func TestARemovalLooksOnceMore(t *testing.T) {
 	}
 }
 
-// A creation that has failed can be tried again without a code if its network is closed. An open one takes a code, also from
-// before there was a choice: nobody has read then that the site is open.
-func TestACreationThatIsTriedAgain(t *testing.T) {
-	p := sitesPanel(t)
-	p.createSite("domain", "a.example", "kind", "static")
-	p.finish(store.JobFailed, "nginx rejected it")
-	site := sitePath(p.site())
-	states := map[string]string{ // what the server has of it, and what the question says about an open one
-		"gone": "The server does not have this site yet, and this creates it with an open network", api.SiteIncomplete: "The server does not have this site yet",
-		api.SiteUnknown: "The agent cannot tell at present", api.SiteCutOff: "The agent cannot tell at present",
-	}
-	for _, open := range []bool{false, true} {
-		if open {
-			p.requestNetwork(api.NetworkSpec{})
-			p.finish(store.JobFailed, "nginx rejected it")
-		}
-		for state, says := range states {
-			p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
-				switch op {
-				case api.OpSiteCheck:
-					if state == "gone" {
-						return api.SiteCheck{Sites: []api.CheckedSite{}}, nil
-					}
-					return api.SiteCheck{Sites: []api.CheckedSite{{Domain: domain("a.example"), State: state}}}, nil
-				case api.OpSiteList:
-					return api.SiteList{Sites: []api.SiteRecord{}, Unsettled: []ident.Domain{domain("a.example")}}, nil
-				}
-				return nil, nil
-			})
-			for _, form := range []string{"/apply", "/settings"} {
-				if form == "/settings" && state != "gone" {
-					continue // the agent says too little for this page
-				}
-				res := p.change(p.get(map[string]string{"/apply": site, "/settings": site + "/settings"}[form]), site+form)
-				if res.isQuestion() != open || open && !strings.Contains(res.text(), says) {
-					t.Errorf("%s, %s, open %t: %d %s", state, form, open, res.StatusCode, res.text())
-				}
-				if !open {
-					p.finish(store.JobFailed, "nginx rejected it")
-				}
-			}
-		}
-	}
-	// To close it first takes no code, and then neither does the rest.
-	p.hasNoSites()
-	if res := p.agree(p.change(p.get(site+"/network"), site+"/network/close")); res.StatusCode != 303 || !p.site().Spec.Network.Closed {
-		t.Errorf("closing it: %d %s", res.StatusCode, res.text())
-	}
-}
-
-// What somebody has entered is never gone without a word, also if there is no form for it any more.
-func TestWhatWasEnteredIsShownWithoutAForm(t *testing.T) {
-	var many []string
-	for i := range api.MaxNetworkExceptions {
-		many = append(many, fmt.Sprint(1000+i))
-	}
-	for name, now := range map[string]api.NetworkSpec{"opened": {}, "full": closedExcept(many)} {
-		p := newNetworkPanel(t)
-		p.set(api.NetworkSpec{Closed: true})
-		old := p.get(p.path)
-		question := p.change(old, p.path+"/allow-port", "port", "3000")
-		p.set(now)
-		for what, res := range map[string]response{
-			"You have entered: port 3000 of this server. It was not saved":   p.confirm(question),
-			"You have entered: 10.0.0.5, only port 80. It was not saved":     p.change(old, p.path+"/allow-network", "network", "10.0.0.5", "network_port", "80"),
-			"You have entered: 10.0.0.5 <b>x. It was not saved":              p.post(p.path+"/allow-network", "version", p.version(), "network", "10.0.0.5\n <b>x"),
-			"You have entered: only port 80, without an address.":            p.post(p.path+"/allow-network", "version", p.version(), "network_port", "80"),
-			"You have entered: port " + strings.Repeat("9", 100) + " ... of": p.post(p.path+"/allow-port", "version", p.version(), "port", strings.Repeat("9", 5000)),
-		} {
-			wantText(t, name, res, what)
-			if res.StatusCode != 409 || strings.Contains(res.body, "<b>x") {
-				t.Errorf("%s, %s: %d", name, what, res.StatusCode)
-			}
-		}
-		if page := p.get(p.path); strings.Contains(page.text(), "You have entered") {
-			t.Errorf("%s: nobody has entered anything", name)
-		}
-	}
-	// Where there is a form, it has what was entered, and nothing is said twice.
-	p := newNetworkPanel(t)
-	p.set(api.NetworkSpec{Closed: true})
-	if res := p.post(p.path+"/allow-port", "version", "99", "port", "3000"); res.form(p.path+"/allow-port").Get("port") != "3000" || strings.Contains(res.text(), "You have entered") {
-		t.Errorf("%d %s", res.StatusCode, res.text())
-	}
-}
-
 // Somebody else is a moment earlier, after everything was looked at.
 func TestTwoChangesOfANetworkAtTheSameMoment(t *testing.T) {
 	p := newNetworkPanel(t)
-	p.set(api.NetworkSpec{Closed: true})
+	p.set(api.NetworkSpec{})
 	question := p.change(p.get(p.path), p.path+"/allow-port", "port", "25")
 	asked := 0
 	p.agentHas(func() {
@@ -1193,7 +937,7 @@ func TestOtherChangesKeepTheNetwork(t *testing.T) {
 	wantText(t, "disabled", p.get(p.path), "The site is disabled. This still counts for its SSH sessions.", "Closed This site")
 }
 
-// Of 168.63.129.16, a closed site only reaches the name server, although it is an address of the internet.
+// Of 168.63.129.16, a site only reaches the name server, although it is an address of the internet.
 func TestThePlatformOfAzureIsNoException(t *testing.T) {
 	if got := texts.InEnglish(networkMistake("168.63.129.16")); !strings.HasSuffix(got, "A site only reaches the name server at this address.") {
 		t.Errorf("%q", got)
@@ -1213,7 +957,7 @@ func TestTheTabWhileTheServerHasOtherSettings(t *testing.T) {
 	const now, restricted = "Closed This site reaches the internet, its databases, the websites on this server and the application behind the site. There are no exceptions.", "The application behind the site, at " + old + ", is not restricted."
 	const differs = "On the server: closed, without exceptions; the application behind the site is at " + old + ". In the panel: closed, without exceptions; the application behind the site is at " + wanted + "."
 	p := newNetworkPanel(t, "kind", "proxy", "proxy", old)
-	p.set(api.NetworkSpec{Closed: true})
+	p.set(api.NetworkSpec{})
 	p.request(func(spec *api.SiteSpec) { spec.Proxy = target(t, wanted) })
 	waiting := p.get(p.path)
 	wantText(t, "waiting", waiting, now, restricted, differs+" A job is about to bring the server to the settings of the panel.")
@@ -1231,129 +975,19 @@ func TestTheTabWhileTheServerHasOtherSettings(t *testing.T) {
 	p.agentHas(func() { p.applied.Enabled = false })
 	wantText(t, "disabled", p.get(p.path), "The site is disabled.", "is at "+old+"; disabled. In the panel:", "is at "+wanted+"; enabled.")
 
-	// An open network: what is allowed too is so by the settings that the closing sends.
-	p.agentHas(func() {
-		p.applied.Network, p.applied.Enabled = api.NetworkSpec{}, true
-		ours := noteAt(p.time, "", "3000", api.NetworkUse{})
-		ours.Allowed = true
-		p.answer.Reached.Here = []api.NetworkNote{ours, noteAt(p.time, "", "4000", api.NetworkUse{})}
-	})
-	p.request(func(spec *api.SiteSpec) { spec.Network = api.NetworkSpec{} })
-	p.finish(store.JobFailed, "nginx says no")
-	page := p.get(p.path)
-	wantText(t, "open", page, "This site reaches everything", "The site keeps the internet, its databases, the websites on this server and the application behind the site. Since 13 Dec 2026, 10:01 UTC , the site has also used this, which stops: The list also has what an intruder tries. What the site needs, you can allow later. Port 3000 of this server Nobody seen there today Port 4000 of this server Nobody seen there today Of this, a closed network allows only the application behind the site, at "+wanted+" over TCP.", "The application behind the site, at "+wanted+", is not restricted.")
-	wantText(t, "closing", p.change(page, p.path+"/close"), "name servers, and the application behind the site at "+wanted+".", "Reached lately and refused from then on: port 3000 of this server. Of port 4000 of this server, a closed network allows only", "Replaced: the application behind the site at "+old+",")
-
-	// While the network is about to be opened, nothing advises to close it first.
-	p.agentHas(func() {
-		p.applied.Network.Closed = true
-		p.answer.Refused.Here = []api.NetworkNote{noteAt(p.time, "", "5000", api.NetworkUse{})}
-	})
-	p.request(func(*api.SiteSpec) {})
-	page = p.get(p.path)
-	wantText(t, "an opening waits", page, "While its network was open, the site has also used this: The list also has what an intruder tries. What the site needs, you can allow later. Port", "Refused lately", "Port 5000 of this server Nobody seen there today , first on")
-	if strings.Contains(page.text(), "which stops") || strings.Contains(page.text(), "allow above") {
-		t.Errorf("an opening waits: %s", page.text())
-	}
-}
-
-// The agent makes one note of all addresses of this server, and the rules open the application at just one of them.
-func TestThePortOfTheApplicationAtOtherAddresses(t *testing.T) {
-	const there = "http://127.0.0.1:3000"
-	const inShort = "Of this, a closed network allows only the application behind the site, at " + there + " over TCP."
-	const only = "a closed network allows only the application behind the site at " + there + ", over TCP. What was reached at another address of this server, or over UDP, is refused, and the notes do not tell these apart."
-	p := newNetworkPanel(t, "kind", "proxy", "proxy", there)
-	reached := func(allowed bool, protocols ...string) {
-		note := noteAt(p.time, "", "3000", api.NetworkUse{})
-		note.Allowed, note.Protocols = allowed, protocols
-		p.agentHas(func() { p.answer.Reached.Here = []api.NetworkNote{note} })
-	}
-	for name, tt := range map[string]struct {
-		allowed             bool
-		protocols           []string
-		tab, question, none string
-	}{
-		"only there":           {true, []string{"tcp"}, "The panel has noted nothing else that the site has used", "refused from then on: nothing that the panel has noted.", "allows only"},
-		"also elsewhere":       {false, []string{"tcp"}, inShort, "refused from then on: nothing of which that is certain. Of port 3000 of this server, " + only, "noted nothing else"},
-		"also over UDP":        {false, []string{"tcp", "udp"}, inShort, "Of port 3000 of this server, " + only, "noted nothing else"},
-		"only over UDP":        {false, []string{"udp"}, "Port 3000 of this server Nobody seen there today , only over UDP", "refused from then on: port 3000 of this server.", "allows only"},
-		"an address elsewhere": {false, []string{"tcp"}, "10.0.0.7 port 3000", "refused from then on: 10.0.0.7 port 3000.", "allows only"},
-	} {
-		reached(tt.allowed, tt.protocols...)
-		if name == "an address elsewhere" {
-			p.agentHas(func() {
-				p.answer.Reached.Here, p.answer.Reached.Away = nil, []api.NetworkNote{noteAt(p.time, "10.0.0.7", "3000", api.NetworkUse{})}
-			})
-		}
-		page, question := p.get(p.path), p.post(p.path+"/close", "version", p.version())
-		wantText(t, name, page, tt.tab)
-		wantText(t, name, question, tt.question)
-		if strings.Contains(page.text(), tt.none) || strings.Contains(question.text(), tt.none) {
-			t.Errorf("%s: %s\n%s", name, page.text(), question.text())
-		}
-		p.agentHas(func() { p.answer.Reached = api.NetworkNotes{} })
-	}
-	// What a closed site was refused there.
-	p.set(api.NetworkSpec{Closed: true})
-	p.agentHas(func() { p.answer.Refused.Here = []api.NetworkNote{noteAt(p.time, "", "3000", api.NetworkUse{})} })
-	wantText(t, "refused", p.get(p.path), "Nobody seen there today , first on 23 Dec 2026, 10:01 UTC "+inShort)
-}
-
-// The number of the port alone says nothing about the server at which the application is.
-func TestAnApplicationIsOnlyCertainlyHereAtALoopbackAddress(t *testing.T) {
-	const part, unless = "a closed network allows only the application behind the site at ", "a closed network allows nothing, unless "
-	const shortPart, shortUnless = "Of this, a closed network allows only the application behind the site, at ", "A closed network allows nothing of this, unless "
-	const port3000 = "Reached lately and refused from then on: port 3000 of this server."
-	for _, tt := range []struct {
-		target   string
-		says     string // of port 3000 of this server
-		lost     bool
-		withPort string // what an exception for this port does not add, see withoutPort
-	}{
-		{"http://127.0.0.1:3000", part + "http://127.0.0.1:3000, over TCP.", false, "the application behind the site, over TCP at http://127.0.0.1:3000"},
-		{"http://[::1]:3000", part + "http://[::1]:3000, over TCP.", false, "the application behind the site, over TCP at http://[::1]:3000"},
-		{"http://localhost:3000", part + "http://localhost:3000, over TCP.", false, "the application behind the site, over TCP at http://localhost:3000"},
-		{"http://0.0.0.0:3000", part + "http://0.0.0.0:3000, over TCP.", false, "the application behind the site, over TCP at http://0.0.0.0:3000"},
-		{"http://10.0.0.5:3000", unless + "10.0.0.5 is this server itself: then it allows the application behind the site there, over TCP.", true, ""}, // in a private network, its own or not
-		{"http://203.0.113.7:3000", unless + "203.0.113.7 is this server itself: then", true, ""},
-		{"http://app.example.net:3000", "", true, ""}, // no rule is made for a name
-		{"http://127.0.0.1:4000", "", true, ""},
-	} {
-		p := newNetworkPanel(t, "kind", "proxy", "proxy", tt.target)
-		p.agentHas(func() { p.answer.Reached.Here = []api.NetworkNote{noteAt(p.time, "", "3000", api.NetworkUse{})} })
-		page, question := p.get(p.path).text(), p.post(p.path+"/close", "version", p.version()).text()
-		if strings.Contains(question, port3000) != tt.lost {
-			t.Errorf("%s: it is lost: %t. %s", tt.target, !tt.lost, question)
-		}
-		if !strings.Contains(question, tt.says) || tt.says == "" && (strings.Contains(question, part) || strings.Contains(question, unless)) {
-			t.Errorf("%s: it does not say %q: %s", tt.target, tt.says, question)
-		}
-		if strings.Contains(page, shortPart+tt.target+" over TCP.") != strings.HasPrefix(tt.says, part) || strings.Contains(page, shortUnless) != strings.HasPrefix(tt.says, unless) {
-			t.Errorf("%s: %s", tt.target, page)
-		}
-
-		// The agent knows its addresses.
-		p.agentHas(func() { p.answer.Reached.Here[0].Allowed = true })
-		if page := p.get(p.path).text(); strings.Contains(page, "Port 3000") || strings.Contains(page, shortUnless) {
-			t.Errorf("%s, allowed: %s", tt.target, page)
-		}
-		if stays, _ := withoutPort(p.site().Spec, port("3000")); (stays == nil) != (tt.withPort == "") || stays != nil && texts.InEnglish(stays) != tt.withPort {
-			t.Errorf("%s: without an exception stays %v, want %q", tt.target, stays, tt.withPort)
-		}
-	}
 }
 
 // A deletion brings no settings.
 func TestADeletionBringsNoSettings(t *testing.T) {
 	p := newNetworkPanel(t)
-	p.set(api.NetworkSpec{Closed: true})
-	p.agentHas(func() { p.applied.Network = api.NetworkSpec{} })
+	p.set(api.NetworkSpec{})
+	p.agentHas(func() { p.applied.Network = closedExcept([]string{"25"}) })
 	p.post(sitePath(p.site())+"/delete", "version", p.version(), "confirm_domain", "a.example", codeField, p.code())
 	if job := p.site().Job; job.Op != api.OpSiteDelete || job.Status != store.JobQueued {
 		t.Fatalf("%+v", job)
 	}
 	page, line := p.get(p.path), p.get(p.path+"/line")
-	wantText(t, "both", page, "On the server: open. In the panel: closed, without exceptions. Open This site reaches everything")
+	wantText(t, "both", page, "On the server: closed, except for port 25 of this server. In the panel: closed, without exceptions. Closed This site reaches")
 	for _, res := range []response{page, line} {
 		for _, no := range []string{"about to", "The next change", "are others"} {
 			if strings.Contains(res.text(), no) {
@@ -1394,22 +1028,20 @@ func TestQuestionsNameWhatElseTheJobChanges(t *testing.T) {
 		"more exceptions": {func(p *networkPanel) {
 			p.applied.Network = closedExcept([]string{"25", "26"}, "10.0.0.9/32 80")
 		}, []string{"Forgotten: what the server still allows, port 2", forgotten}, all},
-		"no answer": {func(p *networkPanel) { p.fails[api.OpSiteNetwork] = rpc.Failed("nft is busy", nil) },
+		"no answer": {func(p *networkPanel) { p.fails[api.OpSiteList] = rpc.Failed("nft is busy", nil) },
 			[]string{"Not known: what else this changes. It brings all settings of the site in the panel to the server", "Nft is busy."}, all},
-		"no settings in the answer": {func(p *networkPanel) { p.silentAboutSettings = true }, []string{"Not known: what else this changes.", "The agent does not tell what the server has now."}, all},
+		"no settings in the answer": {func(p *networkPanel) { p.silent = true }, []string{"Not known: what else this changes.", "The agent does not tell what the server has now."}, all},
 	}
-	forms := map[string][]string{"/close": nil, "/open": nil, "/allow-port": {"port", "27"}, "/allow-network": {"network", "10.0.0.7"}, "/remove": {"exception", "port 25 of this server"}}
+	forms := map[string][]string{"/allow-port": {"port", "27"}, "/allow-network": {"network", "10.0.0.7"}, "/remove": {"exception", "port 25 of this server"}}
 	for form, fields := range forms {
 		p := newNetworkPanel(t, "kind", "proxy", "proxy", sent)
-		if form != "/close" {
-			p.set(closedExcept([]string{"25"}))
-		}
+		p.set(closedExcept([]string{"25"}))
 		was := *p.applied
 		for name, state := range states {
 			p.agentHas(func() {
 				applied := was
-				p.applied, p.silentAboutSettings = &applied, false
-				delete(p.fails, api.OpSiteNetwork)
+				p.applied, p.silent = &applied, false
+				delete(p.fails, api.OpSiteList)
 				state.change(p)
 			})
 			res := p.post(p.path+form, append([]string{"version", p.version()}, fields...)...)
@@ -1422,38 +1054,26 @@ func TestQuestionsNameWhatElseTheJobChanges(t *testing.T) {
 			}
 		}
 	}
-
-	// The network itself can be open still, after a closing that has failed.
-	p := newNetworkPanel(t)
-	p.set(closedExcept([]string{"25"}))
-	p.agentHas(func() { p.applied.Network = api.NetworkSpec{} })
-	wantText(t, "still open", p.post(p.path+"/remove", "version", p.version(), "exception", "port 25 of this server"), "Closed as well: the network of the site, which is still open on the server.")
 }
 
-// While the first exception waits, or has failed, the server has none, and the tab does not say that there is none at all.
+// While the first exception waits, or has failed, the server has none, and the tab does not say that there is none.
 func TestTheStateOfTheFirstException(t *testing.T) {
 	p := newNetworkPanel(t)
-	p.set(api.NetworkSpec{Closed: true})
+	p.set(api.NetworkSpec{})
 	p.requestNetwork(closedExcept([]string{"25"}))
-	const says = "Closed This site reaches the internet, its databases and the websites on this server. The server does not have these exceptions yet: Port 25 of this server Nobody seen there today , not on the server yet Remove"
+	const says = "Closed This site reaches the internet, its databases, the websites on this server, and what you allow here: Port 25 of this server not on the server yet Remove"
 	for name, page := range map[string]response{"waiting": p.get(p.path), "failed": func() response { p.finish(store.JobFailed, "nft says no"); return p.get(p.path) }()} {
 		if wantText(t, name, page, says); strings.Contains(page.text(), "no exceptions. ") {
 			t.Errorf("%s: %s", name, page.text())
 		}
 	}
-	proxy := newNetworkPanel(t, "kind", "proxy", "proxy", "http://127.0.0.1:3000")
-	proxy.set(api.NetworkSpec{Closed: true})
-	proxy.requestNetwork(closedExcept([]string{"25"}))
-	wantText(t, "a proxy site", proxy.get(proxy.path), "Closed This site reaches the internet, its databases, the websites on this server and the application behind the site. The server does not have these exceptions yet: Port 25")
-	p.openedElsewhere(api.NetworkSpec{Closed: true})
-	wantText(t, "open in the panel", p.get(p.path), "the websites on this server. There are no exceptions. Close the network")
 }
 
 // The forms that allow something are folded, and have come back unfolded with what was typed. Nothing on the page fills them in.
 func TestTheFormsThatAllowSomethingAreFolded(t *testing.T) {
 	p := newNetworkPanel(t)
 	p.set(closedExcept([]string{"25"}))
-	p.agentHas(func() { p.answer.Refused.Here = []api.NetworkNote{noteAt(p.time, "", "3000", api.NetworkUse{})} })
+	p.agentHas(func() { p.answer.Refused = []api.NetworkNote{noteAt(p.time, "", "3000")} })
 	for name, tt := range map[string]struct {
 		page response
 		open bool
@@ -1488,7 +1108,7 @@ func TestAQuestionThatCannotBeWrittenIsNotAsked(t *testing.T) {
 	done := false
 	p.handle("POST /test/question", func(http.ResponseWriter, *http.Request) error { done = true; return nil }, destructive("Do it"),
 		prepared(func(http.ResponseWriter, *http.Request) (texts.Text, bool, error) {
-			return texts.Lines(texts.Point(texts.Of("sites_network.ask_open_here")), texts.Point(texts.Of("sites_network.ask_port"))), true, nil // without its values
+			return texts.Lines(texts.Point(texts.Of("sites_network.ask_port_opens")), texts.Point(texts.Of("sites_network.ask_port"))), true, nil // without its values
 		}))
 	// InEnglish ends a request like this only in tests. In the program it says in place of the line that a text is missing.
 	for _, file := range []string{"network.go", "networknotes.go"} {
@@ -1497,7 +1117,7 @@ func TestAQuestionThatCannotBeWrittenIsNotAsked(t *testing.T) {
 		}
 	}
 	for _, fields := range [][]string{nil, {codeField, p.code()}} {
-		if res := p.post("/test/question", fields...); res.StatusCode != http.StatusInternalServerError || res.shows("confirm") || strings.Contains(res.text(), "On this server:") || done {
+		if res := p.post("/test/question", fields...); res.StatusCode != http.StatusInternalServerError || res.shows("confirm") || strings.Contains(res.text(), "What that opens:") || done {
 			t.Errorf("%d, done: %t: %s", res.StatusCode, done, res.text())
 		}
 	}
@@ -1507,8 +1127,6 @@ func TestAQuestionThatCannotBeWrittenIsNotAsked(t *testing.T) {
 func TestThePagesNameWhatIsInTheLog(t *testing.T) {
 	const words = `"Connection refused" or "Could not connect to server"`
 	p := newNetworkPanel(t)
-	wantText(t, "the closing", p.change(p.get(p.path), p.path+"/close"), "its log most likely has "+words)
-	p.set(api.NetworkSpec{Closed: true})
 	p.set(closedExcept([]string{"25"}))
 	wantText(t, "a removal", p.change(p.get(p.path), p.path+"/remove", "exception", "port 25 of this server"), "What needs it gets "+words)
 }

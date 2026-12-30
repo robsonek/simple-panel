@@ -81,9 +81,15 @@ Niektóre aktualizacje zaczynają działać dopiero po ponownym uruchomieniu ser
 
 Jeśli witryna ma [programy](programs.md), które właśnie pracują, może to potrwać nawet dziesięć minut dłużej: mogą najpierw dokończyć swoją pracę, a do tego czasu ich bazy danych i Redis działają. Nie odcinaj w tym czasie zasilania. Wielu dostawców robi właśnie to, gdy uruchamiasz serwer ponownie na ich stronie.
 
+## Reguły sieciowe
+
+Tabela nftables odgradza każdą witrynę od reszty tego serwera i od sieci prywatnych, zobacz [Z czym łączy się witryna](sites.md#what-a-site-reaches). Wczytuje się przy starcie serwera, przed każdą witryną, a jeśli coś ją usunie, panel przywraca ją w ciągu kilku sekund.
+
+Jeśli nie da się jej wczytać, pulpit o tym mówi i podaje polecenie, które pokazuje przyczynę. Panel próbuje ponownie co kilka minut. Dopóki to nie zostanie naprawione, nie można utworzyć witryny, a po ponownym uruchomieniu serwera żadna witryna się nie uruchamia.
+
 ## Zalecenia
 
-O niektórych rzeczach decydujesz Ty, na przykład o tym, czy SSH przyjmuje hasła. Strona **Serwer** wymienia je w części **Zalecenia**. Każdy wiersz się rozwija i pokazuje, do czego to prowadzi, oraz jedno polecenie. Panel sam niczego z tego nie zmienia. Tylko [zalecenie o otwartych witrynach](#sites-that-reach-everything) realizuje się w panelu i nie ma ono polecenia.
+O niektórych rzeczach decydujesz Ty, na przykład o tym, czy SSH przyjmuje hasła. Strona **Serwer** wymienia je w części **Zalecenia**. Każdy wiersz się rozwija i pokazuje, do czego to prowadzi, oraz jedno polecenie. Panel sam niczego z tego nie zmienia.
 
 1. Wybierz **Kopiuj polecenie**.
 2. Zaloguj się na serwer przez SSH jako jego administrator, wklej polecenie i naciśnij Enter. Mówi ono, co robi, a na końcu, co się zmieniło.
@@ -94,20 +100,6 @@ Każde z tych poleceń możesz wykonać ponownie w dowolnej chwili.
 **Ukryj** przenosi zalecenie, z którego nie chcesz skorzystać, pod pozostałe, a **Pokaż znowu** je przywraca. Wraca ono też samo, gdy to samo zepsuje się znowu po tym, jak było w porządku.
 
 To, czego panel nie może ustalić, jest wymienione u góry strony. Nie liczy się jako coś, co jest w porządku.
-
-### Witryny, które mogą łączyć się ze wszystkim
-
-„3 witryny mogą łączyć się ze wszystkim na tym serwerze” wymienia witryny, których [sieć jest otwarta](sites.md#what-a-site-reaches). Mogą też łączyć się ze wszystkim w sieci prywatnej serwera. Kto włamie się do jednej z nich, dostanie się stamtąd do Twoich innych aplikacji i serwerów. To zalecenie, a nie ostrzeżenie: nic nie jest zepsute i nikt nie dostaje o tym maila.
-
-1. Wybierz pierwszą witrynę: otworzy się jej zakładka **Sieć**. Tam wybierz **Zamknij sieć**. Zakładka i pytanie mówią, co przestanie działać.
-2. Wypróbuj witrynę. Jeśli jakieś połączenie jest odrzucane, [zezwól tylko na nie](sites.md#if-something-is-refused).
-3. Gdy masz pewność, że pierwsza działa, przejdź do następnej.
-
-Jeśli ukryjesz to zalecenie, pozostanie ukryte, także dla kolejnych witryn, dopóki choć jedna witryna jest otwarta. Nie ma go, gdy nie da się wczytać opisanych niżej reguł, bo wtedy żadnej witryny nie można zamknąć.
-
-### Reguły sieciowe
-
-Panel zapisuje w tabeli nftables, z czym mogą łączyć się witryny na tym serwerze. Na serwerze, którego system nie zna takich reguł, na przykład w niektórych kontenerach, nie jest to możliwe i nie ma czego naprawiać: ukryj to zalecenie. Wszystkie witryny działają tam jak zwykle, ale [nie można zamknąć sieci żadnej z nich](sites.md#what-a-site-reaches): nowa witryna jest tam otwarta, a jej utworzenie wymaga kodu. Na każdym innym serwerze panel co kilka minut próbuje wczytać je ponownie.
 
 ### Hasła przez SSH
 

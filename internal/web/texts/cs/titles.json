@@ -34,8 +34,6 @@
   "file_write": "Opětovné zapsání souboru {path}",
   "reboot": "Restart serveru",
   "debian_security": "Debian (zabezpečení)",
-  "network_close": "Uzavření sítě webu {site}",
-  "network_open": "Otevření sítě webu {site}",
   "network_allow_port": "Povolení portu {port} tohoto serveru pro web {site}",
   "network_allow": "Povolení pro web {site}: {network}",
   "network_remove": "Zrušení povolení pro web {site}: {exception}",

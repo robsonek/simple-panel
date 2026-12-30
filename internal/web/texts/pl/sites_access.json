@@ -124,7 +124,6 @@
   "opens_by_hand_not_known": "Nie wiadomo, czy ktoś zmienił ręcznie pliki tej witryny na serwerze. Ta operacja zapisze je od nowa, a jeśli coś w nich ręcznie zamknięto, otworzy to.",
   "then_is": "Rodzaj witryny po włączeniu: {kind}. Odwiedzający zobaczą to, co jest w katalogu {dir}.",
   "then_names": "Nazwy witryny po włączeniu: {names}.",
-  "then_network_open": "W sieci witryna będzie mogła wtedy łączyć się ze wszystkim na tym serwerze i w jego sieciach prywatnych, a razem z nią każdy, kto się do niej włamie.",
   "then_network": "W sieci dozwolone będą wtedy dla tej witryny także: {exceptions}.",
   "then_everybody": "Witrynę będzie mógł wtedy otworzyć każdy w internecie. Nikt nie będzie pytany o hasło.",
   "then_cloudflare": "Witrynę będzie mógł wtedy otworzyć każdy, kto wchodzi przez Cloudflare. Nikt nie będzie pytany o hasło.",

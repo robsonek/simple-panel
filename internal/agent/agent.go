@@ -91,7 +91,6 @@ type Agent struct {
 	addresses func() ([]netip.Addr, error) // of this server, the public ones
 	// interfaces returns all addresses of this server.
 	interfaces func() ([]netip.Addr, error)
-	bridges    func() ([]netip.Prefix, error) // see bridgeNetworks
 	// asNginx is addressesForNginx.
 	asNginx func(ctx context.Context, name string) (addresses []netip.Addr, complete bool)
 	fetch   func(ctx context.Context, to netip.Addr, name, path string) (status int, body string, err error)
@@ -176,8 +175,8 @@ type Agent struct {
 
 	guardUnsaid bool // atTheStart, which only KeepGuards calls, has written a record without knowing the start
 
-	readingBackup  chan struct{}                   // has room for whoever reads a backup in networkInBackup
-	backupNetworks map[api.SiteRestore]BackupReach // what that has found, with mu
+	readingBackup  chan struct{}                         // has room for whoever reads a backup in networkInBackup
+	backupNetworks map[api.SiteRestore]api.BackupNetwork // what that has found, with mu
 
 	networkPoke chan struct{} // see networkChanged
 
@@ -200,11 +199,9 @@ type Agent struct {
 	networkInPlace bool     // networkProblem is not about the rules, which are there
 	networkAway    string   // why repairNetwork cannot bring the table back, or ""
 	networkLooked  bool     // renewNetwork has said how the rules are
-	networkClosed  bool     // a site is closed, or nobody can tell
-	networkLoose   string   // the closed sites that could start without the rules
-	networkIdle    []string // the closed sites that do not start although the rules are there again
-	networkStill   []string // the open sites that the rules still have as closed, because no new ones can be loaded
-	networkWaiting string   // the closed sites that were started only after the server, see startNetworkUnit
+	networkLoose   string   // the sites that could start without the rules
+	networkIdle    []string // the sites that do not start although the rules are there again
+	networkWaiting string   // the sites that were started only after the server, see startNetworkUnit
 	networkStart   string   // see startOfServer
 
 	hearNetwork func(ctx context.Context, changed func()) error
@@ -213,7 +210,7 @@ type Agent struct {
 // New returns an Agent that starts programs with r.
 func New(r sysrun.Runner) *Agent {
 	a := &Agent{
-		run: r, guard: guardSites, nameLook: lookAtNames, networkPoke: make(chan struct{}, 1), hearNetwork: hearNetwork, readingBackup: make(chan struct{}, 1), backupNetworks: map[api.SiteRestore]BackupReach{}, askingNetwork: make(chan struct{}, networkAnswers), bridges: bridgeNetworks, ensureRepo: apt.EnsureRepo, install: apt.Install, installMinimal: apt.InstallMinimal, removePackages: apt.Remove,
+		run: r, guard: guardSites, nameLook: lookAtNames, networkPoke: make(chan struct{}, 1), hearNetwork: hearNetwork, readingBackup: make(chan struct{}, 1), backupNetworks: map[api.SiteRestore]api.BackupNetwork{}, askingNetwork: make(chan struct{}, networkAnswers), ensureRepo: apt.EnsureRepo, install: apt.Install, installMinimal: apt.InstallMinimal, removePackages: apt.Remove,
 		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		disk: diskOf, packages: realPackages(),
 		usage: usageKeeper{records: map[string]*usageRecord{}, wake: make(chan struct{}, 1)}, said: map[ident.Domain]string{}, saidSSH: map[string]string{}, sshPending: true, uncertain: map[string]bool{}, changed: sshd.Changed,

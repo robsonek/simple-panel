@@ -57,9 +57,9 @@ Potem uruchom ponownie fail2ban na stronie **Serwer** w części **Usługi**.
 
 ## Reguły nftables
 
-Jeśli oprócz zapory panelu używasz reguł `nftables`, umieść je we własnej tabeli. Tabela `simple_panel` należy do panelu, który zapisuje ją od nowa, gdy tylko zostanie zmieniona albo zniknie. `flush ruleset` usuwa też reguły zapory i fail2ban, a te same nie wracają: wykonaj potem `sudo ufw reload && sudo systemctl restart fail2ban`. Otwiera też na chwilę witryny, których [sieć jest zamknięta](sites.md#what-a-site-reaches), a jeśli agent nie działa, to dopóki znów nie zacznie działać.
+Jeśli oprócz zapory panelu używasz reguł `nftables`, umieść je we własnej tabeli. Tabela `simple_panel` należy do panelu, który zapisuje ją od nowa, gdy tylko zostanie zmieniona albo zniknie. `flush ruleset` usuwa też reguły zapory i fail2ban, a te same nie wracają: wykonaj potem `sudo ufw reload && sudo systemctl restart fail2ban`. Przez chwilę, a jeśli agent nie działa, to dopóki znów nie zacznie działać, witryny [mogą łączyć się ze wszystkim](sites.md#what-a-site-reaches).
 
-W dwóch przypadkach Twoja własna konfiguracja może odciąć witrynę z zamkniętą siecią od czegoś więcej, niż robi to panel:
+W dwóch przypadkach Twoja własna konfiguracja może odciąć witrynę od czegoś więcej, niż robi to panel:
 
 - **Program, który ustawia znacznik połączeń,** na przykład klient VPN albo routing według Twoich własnych reguł, może odciąć witrynę od jej własnych programów pomocniczych, takich jak przeglądarka, która tworzy dla niej pliki PDF.
 - **Tunel IPsec, którego drugi koniec ma adres prywatny:** witryna nie może połączyć się z tym, co jest dostępne przez ten tunel.

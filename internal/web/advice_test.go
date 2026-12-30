@@ -148,24 +148,18 @@ var twoTopics = []string{sshAdvice, mailAdvice}
 func TestNoRecommendationIsOnlySaidIfAllIsKnown(t *testing.T) {
 	p := newServerPanel(t)
 	p.activeSite("a.example")
-	p.networks = map[string]*api.NetworkSpec{"a.example": {Closed: true}}
 	wantText(t, "all is known", p.wantAdvice("all is known", nil, nil), allInOrder)
 	for name, change := range map[string]func(){
-		"the network of a site": func() { p.networks["a.example"] = nil },
-		"the rules":             func() { p.status.NetworkUnknown = true },
-		"who has which number":  func() { p.settings.PeopleUnknown = true },
-		api.OpServerSettings:    func() { p.silent[api.OpServerSettings] = true },
-		api.OpNotifyStatus:      func() { p.silent[api.OpNotifyStatus] = true },
-		api.OpServerStatus:      func() { p.silent[api.OpServerStatus] = true },
-		api.OpSiteCheck:         func() { p.silent[api.OpSiteCheck] = true },
+		"who has which number": func() { p.settings.PeopleUnknown = true },
+		api.OpServerSettings:   func() { p.silent[api.OpServerSettings] = true },
+		api.OpNotifyStatus:     func() { p.silent[api.OpNotifyStatus] = true },
+		api.OpServerStatus:     func() { p.silent[api.OpServerStatus] = true },
 	} {
 		change()
 		page := p.wantAdvice(name, nil, nil)
 		wantText(t, name, page, "None so far, but not all could be checked.")
-		if name != "the network of a site" { // which is so for a moment, while it is changed
-			wantText(t, name, page, "This could not be checked: ")
-		}
-		p.networks["a.example"], p.status.NetworkUnknown, p.settings, p.silent = &api.NetworkSpec{Closed: true}, false, goodSettings(), map[string]bool{}
+		wantText(t, name, page, "This could not be checked: ")
+		p.settings, p.silent = goodSettings(), map[string]bool{}
 	}
 }
 
@@ -313,42 +307,6 @@ func TestNotificationsOnThePageOfTheServer(t *testing.T) {
 	}
 }
 
-// A kernel that knows no such rules is no reason for a warning for ever, but only as long as no site needs them.
-func TestAServerWithoutRulesForTheNetwork(t *testing.T) {
-	p := newServerPanel(t)
-	warned := func() bool {
-		return strings.Contains(p.get("/").body, "The rules for what sites reach in the network are missing or out of date")
-	}
-	p.status.NetworkProblem = "the rules could not be brought up to date: Operation not supported"
-	p.wantAdvice("all sites are open", []string{"network-rules"}, nil)
-	if !warned() {
-		t.Error("the dashboard says nothing")
-	}
-	if res := p.post("/server/advice/hide", "key", "network-rules", "state", "all-open"); !res.redirectsTo("/server#advice-title") {
-		t.Fatalf("hiding it: %d", res.StatusCode)
-	}
-	p.wantAdvice("it is hidden", nil, []string{"network-rules"})
-	if warned() {
-		t.Error("the dashboard still has it")
-	}
-	// Nothing is in order that nobody knows.
-	p.silent[api.OpServerSettings] = true
-	if page := p.wantAdvice("without the settings", nil, []string{"network-rules"}); strings.Contains(page.text(), allInOrder) || !strings.Contains(page.text(), "could not be checked: the settings of the server") || !strings.Contains(page.text(), "not all could be checked") {
-		t.Errorf("the page says %s", page.text())
-	}
-	p.silent[api.OpServerSettings] = false
-	p.status.NetworkClosed = true
-	p.wantAdvice("a site is closed", nil, nil)
-	if !warned() {
-		t.Error("a closed site is no reason for a warning")
-	}
-	// The agent has just started: nobody knows whether it was solved.
-	p.status.NetworkProblem, p.status.NetworkClosed, p.status.NetworkUnknown = "", false, true
-	if page := p.get("/"); !strings.Contains(page.body, "the rules for what sites reach in the network") {
-		t.Error("nobody says that it is not known")
-	}
-}
-
 // Hidden advice about accounts comes back with another account, and names no endless list.
 func TestAdviceAboutPeople(t *testing.T) {
 	var people []api.Person
@@ -374,82 +332,9 @@ func TestAdviceAboutPeopleWhileAGuardFails(t *testing.T) {
 	}
 }
 
-func TestOpenSitesAreARecommendation(t *testing.T) {
-	p := newServerPanel(t)
-	var paths []string
-	for _, name := range []string{"b.example", "a.example", "c.example"} {
-		paths = append(paths, sitePath(p.activeSite(name, "kind", "static"))+"/network")
-	}
-	open, closed := &api.NetworkSpec{}, &api.NetworkSpec{Closed: true}
-	const some, one, dashboard = "2 sites reach everything on this server", "1 site reaches everything on this server", "Nothing needs you right now."
-	p.networks = map[string]*api.NetworkSpec{"a.example": open, "b.example": open, "c.example": closed}
-
-	page := p.wantAdvice("two are open", []string{"open-sites"}, nil)
-	wantText(t, "two are open", page, some, "one after the other. a.example , b.example")
-	if !strings.Contains(page.body, paths[0]) || !strings.Contains(page.body, paths[1]) || strings.Contains(page.body, paths[2]) {
-		t.Error("the page does not lead to the open sites and only to them")
-	}
-	home := p.get("/")
-	wantText(t, "the dashboard", home, some, dashboard, "1 recommendation")
-	if len(shownOn(home)) > 0 || !strings.Contains(home.body, `href="/server#advice-of-open-sites"`) {
-		t.Errorf("the dashboard: %q", shownOn(home))
-	}
-	r := p.serverReport()
-	if r.ExitCode() != 0 || len(r.Problems) > 0 || len(r.Server.Recommendations) != 1 || !slices.Equal(r.Server.Recommendations[0].Names, []string{"a.example", "b.example"}) {
-		t.Errorf("the report: %+v", r)
-	}
-
-	// Closed sites that do not start are no reason against it.
-	p.status.NetworkProblem, p.status.NetworkInPlace, p.status.NetworkIdle, p.status.NetworkClosed = "they do not start", true, "c.example", true
-	p.wantAdvice("a closed site does not start", []string{"open-sites"}, nil)
-	p.status.NetworkProblem, p.status.NetworkInPlace, p.status.NetworkIdle, p.status.NetworkClosed = "", false, "", false
-
-	// Nobody can follow it, or nobody knows. Then there is something else to say.
-	for name, change := range map[string]func(){
-		"the rules cannot be loaded": func() { p.status.NetworkProblem = "no nft" },
-		"nobody has looked yet":      func() { p.status.NetworkUnknown = true },
-		"no answer about the rules":  func() { p.silent[api.OpServerStatus] = true },
-		"no answer about the sites":  func() { p.silent[api.OpSiteCheck] = true },
-	} {
-		change()
-		if strings.Contains(p.get("/server").text(), "reach everything on") {
-			t.Errorf("%s: it is there", name)
-		}
-		p.status.NetworkProblem, p.status.NetworkUnknown, p.silent = "", false, map[string]bool{}
-	}
-
-	if res := p.post("/server/advice/hide", "key", "open-sites", "state", "open"); !res.redirectsTo("/server#advice-title") {
-		t.Fatalf("hiding it: %d", res.StatusCode)
-	}
-	hidden := []string{"open-sites"}
-	p.wantAdvice("hidden", nil, hidden)
-	if home := p.get("/"); strings.Contains(home.text(), "reach everything on") {
-		t.Error("the dashboard still has it")
-	}
-	// It stays so with every further one, and while something is not known.
-	p.networks["c.example"] = open
-	p.wantAdvice("one more", nil, hidden)
-	p.networks = map[string]*api.NetworkSpec{"a.example": closed, "b.example": nil, "c.example": closed}
-	p.wantAdvice("one is being changed", nil, nil)
-	p.networks["b.example"] = open
-	p.wantAdvice("it has changed", nil, hidden)
-	p.status.NetworkProblem = "no nft"
-	p.wantAdvice("without rules", []string{"network-rules"}, nil)
-	p.status.NetworkProblem = ""
-	p.wantAdvice("with rules again", nil, hidden)
-	// Once all are closed, a new one is something new.
-	p.networks["b.example"] = closed
-	p.wantAdvice("all are closed", nil, nil)
-	p.networks["b.example"] = open
-	wantText(t, "one is open again", p.wantAdvice("one is open again", hidden, nil), one)
-}
-
-// As on nearly every server from now on: a site is closed, and all is well.
-func TestAClosedSiteIsNoTrouble(t *testing.T) {
+func TestTheNetworkOfASiteIsNoTrouble(t *testing.T) {
 	p := newServerPanel(t)
 	p.activeSite("a.example", "kind", "static")
-	p.networks = map[string]*api.NetworkSpec{"a.example": {Closed: true}}
-	p.status.NetworkClosed = true
 	if page := p.get("/"); len(shownOn(page)) > 0 || !strings.Contains(page.text(), "Everything that the panel checks is in order.") {
 		t.Errorf("the dashboard warns: %q: %s", shownOn(page), page.text())
 	}

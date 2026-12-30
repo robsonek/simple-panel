@@ -240,13 +240,9 @@ func (a asked) cutOff(reloads []time.Time) bool {
 	})
 }
 
-func networkClosed(t *testing.T, name string) bool {
-	t.Helper()
-	var spec api.SiteSpec
-	if err := json.Unmarshal(readOptional("/etc/simple-panel/sites/"+name+".json"), &spec); err != nil {
-		t.Fatalf("%s: %v", name, err)
-	}
-	return spec.Network.Closed
+// networkClosed reports whether the rules have a site.
+func networkClosed(name string) bool {
+	return tableLoaded() && strings.Contains(string(readOptional(networkRules)), "} # "+name+"\n")
 }
 
 // TestUpgradeUnderLoadFromTheNewestRelease has a server of the newest release with all that an owner can have, all of it in use,
@@ -260,16 +256,16 @@ func TestUpgradeUnderLoadFromTheNewestRelease(t *testing.T) {
 	post(url.Values{"domain": {"deployed.test"}, "kind": {"laravel"}, "php": {setupPHP}, "laravel_dir": {"current/public"}})
 	proxy := url.Values{"domain": {"app.test"}, "kind": {"proxy"}, "proxy": {"http://127.0.0.1:3000"}}
 	b.jobSucceeds(t, "app.test", b.confirm(t, "/sites", b.post(t, "/sites", proxy), "All requests for app.test"))
-	shop, deployed := openSpec(t, "shop.test", setupPHP), openSpec(t, "deployed.test", setupPHP)
+	shop, deployed := phpSpec(t, "shop.test", setupPHP), phpSpec(t, "deployed.test", setupPHP)
 
 	// The sites.
 	put(t, shop, "public/index.php", slowly)
 	put(t, shop, "public/upload.php", `<?php echo strlen(file_get_contents('php://input'));`)
 	put(t, shop, "public/shell.php", shell)
-	put(t, shop, "public/reach.php", `<?php foreach ([22, 25, 3306] as $port) { $c = @fsockopen('127.0.0.1', $port, $n, $e, 3); echo $port, $c ? ' ' : " $e ", "\n"; }`)
-	// One of them reaches everything, and has to go on with that.
+	put(t, shop, "public/reach.php", `<?php foreach ([22, 3306] as $port) { $c = @fsockopen('127.0.0.1', $port, $n, $e, 3); echo $port, $c ? ' ' : " $e ", "\n"; }`)
+	// One of them has an exception, and has to go on with that.
 	network := siteOnPage(t, b, "shop.test") + "/network"
-	b.jobSucceeds(t, "an open site", b.confirm(t, network+"/open", b.post(t, network+"/open", url.Values{"version": {versionOn(t, b.get(t, network))}}), "This opens the network of shop.test."))
+	b.jobSucceeds(t, "an exception", b.confirm(t, network+"/allow-port", b.post(t, network+"/allow-port", url.Values{"version": {versionOn(t, b.get(t, network))}, "port": {"22"}}), "This lets shop.test reach port 22"))
 	for _, n := range []string{"1", "2"} {
 		put(t, deployed, "releases/"+n+"/public/index.php", "<?php echo 'release "+n+"';")
 	}
@@ -338,12 +334,9 @@ func TestUpgradeUnderLoadFromTheNewestRelease(t *testing.T) {
 
 	offerPanel(t, newDeb)
 	within(t, 2*time.Minute, "the panel knows its update", func() bool { return pendingOf(updates(t), "simple-panel") != nil })
-	reaches, closed := visitsBody(t, "http://shop.test/reach.php"), map[string]bool{}
+	reaches := visitsBody(t, "http://shop.test/reach.php")
 	if strings.Contains(reaches, "refused") {
-		t.Fatalf("an open site reaches %q before the update, so this proves nothing", reaches)
-	}
-	for _, name := range []string{"shop.test", "deployed.test", "app.test"} {
-		closed[name] = networkClosed(t, name)
+		t.Fatalf("the site reaches %q before the update, so this proves nothing", reaches)
 	}
 	var asBefore statusAsked
 	within(t, 3*time.Minute, "the release has looked at everything", func() bool { asBefore = asksAsRoot(t); return len(asBefore.Unknown) == 0 })
@@ -457,9 +450,9 @@ func TestUpgradeUnderLoadFromTheNewestRelease(t *testing.T) {
 	within(t, 4*time.Minute, "the long cron job ends", func() bool { return string(readOptional("/var/www/shop.test/long")) == "begun\nended\n" })
 
 	// 2. How the server is afterwards.
-	for name, before := range closed {
-		if now := networkClosed(t, name); now != before {
-			t.Errorf("the network of %s is closed after the update: %t, and before: %t", name, now, before)
+	for _, name := range []string{"shop.test", "deployed.test", "app.test"} {
+		if !networkClosed(name) {
+			t.Errorf("the update has opened the network of %s", name)
 		}
 	}
 	if now := visitsBody(t, "http://shop.test/reach.php"); now != reaches {
@@ -477,7 +470,7 @@ func TestUpgradeUnderLoadFromTheNewestRelease(t *testing.T) {
 		t.Errorf("the update brings warnings: exit code %d and %q, before %d and %q: %s", asAfter.code, asAfter.keys(), asBefore.code, asBefore.keys(), asAfter.out)
 	}
 	post(url.Values{"domain": {"new.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}})
-	if !networkClosed(t, "new.test") {
+	if !networkClosed("new.test") {
 		t.Error("a new site is open")
 	}
 

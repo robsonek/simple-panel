@@ -17,6 +17,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"golang.org/x/net/dns/dnsmessage"
 )
 
 // A program that asks for port 0 gets one from a range of the kernel, also if it belongs to a
@@ -66,7 +67,7 @@ func (a *Agent) leadsHere(ctx context.Context, host string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	here := slices.ContainsFunc(addresses, serverPlace{own: own}.isHere)
+	here := slices.ContainsFunc(addresses, func(address netip.Addr) bool { return isHere(address, own) })
 	if a.newlyUncertain(host, !known && !here) {
 		_, hosts := a.inHosts(host)
 		slog.Warn("it is not certain where the target of a proxy leads: /etc/hosts or a name server of nginx has not answered, or has no address. "+
@@ -323,4 +324,89 @@ func (a *Agent) reserve(port int) error {
 	}
 	list := strings.TrimPrefix(strings.TrimSpace(string(data))+","+strconv.Itoa(port), ",")
 	return os.WriteFile(a.at(reservedPorts), []byte(list+"\n"), 0o644)
+}
+
+// whereTargetIs returns the addresses at which nginx may reach a target now. It asks in every way that there is, because
+// nobody warns about one that is missing. known is only true if whatever nginx
+// asks has answered, and with an address: a name that leads nowhere at this moment can lead somewhere in the next.
+func (a *Agent) whereTargetIs(ctx context.Context, host string) (addresses []netip.Addr, known bool) {
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return []netip.Addr{ip.Unmap()}, true // the unspecified one leads to this server, see isHere
+	}
+	// systemd-resolved answers from this file, and nginx reads it itself for localhost.
+	listed, err := a.inHosts(host)
+	if host == "localhost" {
+		return append(listed, netip.AddrFrom4([4]byte{127, 0, 0, 1}), netip.IPv6Loopback()), err == nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, targetLookup)
+	defer cancel()
+	var asNginx, public []netip.Addr
+	var complete bool
+	var both sync.WaitGroup
+	both.Go(func() { asNginx, complete = a.asNginx(ctx, host) })
+	both.Go(func() {
+		var err error
+		if public, err = a.lookup(ctx, host); err != nil {
+			slog.Info("cannot look up the target of a proxy", "name", host, "error", err)
+		}
+	})
+	both.Wait()
+	for _, ip := range slices.Concat(listed, asNginx, public) {
+		if ip = ip.Unmap(); !slices.Contains(addresses, ip) {
+			addresses = append(addresses, ip)
+		}
+	}
+	return addresses, err == nil && complete && len(asNginx) > 0
+}
+
+// addressesForNginx asks each of the name servers that the configuration of nginx has for the target of a proxy, because
+// nginx takes one after the other. complete is false if one of them has not answered, or with more than what counts.
+func (a *Agent) addressesForNginx(ctx context.Context, name string) (addresses []netip.Addr, complete bool) {
+	conf, err := os.ReadFile(a.at(nginxConf))
+	if err != nil {
+		slog.Error("cannot read which name servers nginx asks", "error", err)
+		return nil, false
+	}
+	var servers []netip.Addr
+	texts := presentResolvers(conf)
+	for _, text := range texts {
+		if server, err := netip.ParseAddr(strings.Trim(text, "[]")); err == nil {
+			servers = append(servers, server)
+		}
+	}
+	complete = len(servers) > 0 && len(servers) == len(texts) // otherwise there is a port or an option, which the panel does not write
+	var mu sync.Mutex
+	var all sync.WaitGroup
+	for _, server := range servers {
+		for _, kind := range []dnsmessage.Type{dnsmessage.TypeA, dnsmessage.TypeAAAA} {
+			all.Go(func() {
+				found, err := queryAny(ctx, []netip.Addr{server}, name, kind)
+				mu.Lock()
+				defer mu.Unlock()
+				addresses = append(addresses, found...)
+				complete = complete && err == nil && len(found) < maxAddresses
+			})
+		}
+	}
+	all.Wait()
+	return addresses, complete
+}
+
+// inHosts returns the addresses that /etc/hosts has for a name. Without the file there are none.
+func (a *Agent) inHosts(name string) (addresses []netip.Addr, err error) {
+	data, err := os.ReadFile(a.at("/etc/hosts"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	for line := range strings.Lines(string(data)) {
+		line, _, _ = strings.Cut(line, "#")
+		words := strings.Fields(line)
+		if len(words) < 2 || !slices.ContainsFunc(words[1:], func(word string) bool { return strings.EqualFold(strings.TrimSuffix(word, "."), name) }) {
+			continue
+		}
+		if ip, err := netip.ParseAddr(words[0]); err == nil {
+			addresses = append(addresses, ip.Unmap())
+		}
+	}
+	return addresses, nil
 }

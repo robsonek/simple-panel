@@ -254,10 +254,10 @@ func TestADeletionSparesPeople(t *testing.T) {
 	}
 }
 
-// While a person has a number of the range, the rules for closed sites are not about him, and they follow the accounts.
+// While a person has a number of the range, the rules for sites are not about him, and they follow the accounts.
 func TestTheRulesSparePeople(t *testing.T) {
 	n := newNetKernel(t)
-	spec := closedSpec(phpSite(t, "a.test"), nil, nil)
+	spec := phpSite(t, "a.test")
 	n.mustRequest(spec)
 	n.mustEnsure()
 	n.person("jan", 20001)
@@ -379,7 +379,7 @@ func TestSeenNumbersAreRecordedWithTheNewOne(t *testing.T) {
 // The page only says that all is well if that was seen: in the kernel for this number, and in the rules that the kernel has.
 func TestWhenPeopleAreLetAlone(t *testing.T) {
 	n := newNetKernel(t)
-	spec := closedSpec(phpSite(t, "a.test"), nil, nil)
+	spec := phpSite(t, "a.test")
 	n.mustRequest(spec)
 	n.mustEnsure()
 	n.person("jan", 20001)
@@ -526,7 +526,12 @@ func TestADeletionThatStopsAnywhere(t *testing.T) {
 					t.Errorf("after step %d, without the record: %v", step+1, err)
 				}
 			}
-			s.apply(other)
+			if _, err := s.applyCertified(t.Context(), other, func(string) {}); err != nil {
+				if !strings.Contains(err.Error(), "the number of the user of a.test is not known") {
+					t.Errorf("after step %d, another site: %v", step+1, err)
+				}
+				continue
+			}
 			if s.recordedUID(other.User.String()) == 20000 {
 				reused++
 				last = step

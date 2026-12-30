@@ -42,11 +42,7 @@ func (s *server) networkOpens(ctx context.Context, site store.Site, after api.Si
 	if opens := s.opensInNetwork(ctx, site, after); len(opens) > 0 {
 		return []texts.Text{texts.Sentences(opens...)}
 	}
-	switch names := exceptionNames(after.Network); {
-	case !enabled:
-	case !after.Network.Closed:
-		return []texts.Text{texts.Of("sites_access.then_network_open")}
-	case len(names) > 0:
+	if names := exceptionNames(after.Network); enabled && len(names) > 0 {
 		return []texts.Text{texts.Of("sites_access.then_network", "exceptions", names)}
 	}
 	return nil

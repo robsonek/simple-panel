@@ -124,7 +124,6 @@
   "opens_by_hand_not_known": "On ne sait pas si quelqu’un a modifié à la main des fichiers de ce site sur le serveur. Cela les réécrit, et si quelque chose y a été fermé à la main, cela l’ouvre.",
   "then_is": "Type du site une fois activé : {kind}. Ses visiteurs voient ce qui est dans {dir}.",
   "then_names": "Noms du site une fois activé : {names}.",
-  "then_network_open": "Sur le réseau, il a alors accès à tout sur ce serveur et dans ses réseaux privés, et quiconque le pirate également.",
   "then_network": "Sur le réseau, il peut alors aussi joindre {exceptions}.",
   "then_everybody": "Tout le monde sur internet peut alors accéder au site. Aucun mot de passe n’est demandé.",
   "then_cloudflare": "Quiconque vient via Cloudflare peut alors accéder au site. Aucun mot de passe n’est demandé.",

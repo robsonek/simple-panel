@@ -81,9 +81,15 @@ Some updates only take effect after a restart of the server. The dashboard says 
 
 If a site has [programs](programs.md) that are at work, it can take up to ten minutes longer: they may finish their job first, and until then their databases and Redis stay. Do not cut the power meanwhile. Many providers do just that if you restart the server on their page.
 
+## The rules for the network
+
+A table of nftables keeps every site from the rest of this server and from private networks, see [What a site reaches](sites.md#what-a-site-reaches). It is loaded when the server starts, before any site, and the panel brings it back within seconds if something removes it.
+
+If it cannot be loaded, the dashboard says so with a command that shows why. The panel tries it again every few minutes. Until that is repaired, no site can be created, and after a restart of the server no site starts.
+
 ## Recommendations
 
-Some things are up to you, such as whether SSH accepts passwords. The page **Server** names them under **Recommendations**. Each line unfolds, with what it leads to and one command. The panel changes none of this by itself. Only [the one about open sites](#sites-that-reach-everything) is followed in the panel and has no command.
+Some things are up to you, such as whether SSH accepts passwords. The page **Server** names them under **Recommendations**. Each line unfolds, with what it leads to and one command. The panel changes none of this by itself.
 
 1. Choose **Copy the command**.
 2. Log in to the server over SSH as its administrator, paste the command and press Enter. It says what it does, and at its end what has changed.
@@ -94,20 +100,6 @@ You can run each command again at any time.
 **Hide** puts a recommendation that you do not want to follow below the others, and **Show again** brings it back. It also comes back by itself if the same goes wrong again after it was right.
 
 What the panel cannot find out is named at the top of the page. It does not count as in order.
-
-### Sites that reach everything
-
-"3 sites reach everything on this server" names the sites whose [network is open](sites.md#what-a-site-reaches). They also reach everything in its private network. Whoever breaks into one of them gets to your other applications and servers from there. This is a recommendation and no warning: nothing is broken, and nobody gets a mail about it.
-
-1. Choose the first site, which leads to its tab **Network**, and then **Close the network**. The tab and the question say what stops working.
-2. Try the site. If something is refused, [allow just that](sites.md#if-something-is-refused).
-3. Go on with the next one, as soon as you know that the first one works.
-
-If you hide it, it stays hidden, also for further sites, until no site is open any more. It is not there while the rules below cannot be loaded, because no site can be closed then.
-
-### The rules for the network
-
-The panel notes in a table of nftables what the sites on this server reach. On a server whose system knows no such rules, for example some containers, that is not possible, and there is nothing to correct: hide it. All sites run as usual there, but [no network of a site can be closed](sites.md#what-a-site-reaches): a new site is open there, and takes a code. On any other server, the panel tries to load them again every few minutes.
 
 ### Passwords over SSH
 

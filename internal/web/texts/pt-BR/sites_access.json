@@ -124,7 +124,6 @@
   "opens_by_hand_not_known": "Não se sabe se alguém alterou manualmente arquivos deste site no servidor. Isso os grava novamente e, se algo foi fechado ali manualmente, isso o abre.",
   "then_is": "Tipo do site ao ser ativado: {kind}. Os visitantes veem o que está em {dir}.",
   "then_names": "Nomes do site ao ser ativado: {names}.",
-  "then_network_open": "Na rede, ele passa a acessar tudo neste servidor e nas redes privadas dele, e quem invadir o site também.",
   "then_network": "Na rede, ele também passa a acessar: {exceptions}.",
   "then_everybody": "Todos na internet passam a poder abrir o site. Nenhuma senha é pedida.",
   "then_cloudflare": "Todos que chegam pela Cloudflare passam a poder abrir o site. Nenhuma senha é pedida.",

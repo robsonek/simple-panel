@@ -134,7 +134,7 @@ func TestUpgradeFromTheNewestRelease(t *testing.T) {
 	version := newestReleased(t)
 	t.Logf("the newest release is %s", version)
 	b := setUpBy(t, version)
-	shop, other, static := openSpec(t, "shop.test", setupPHP), openSpec(t, "other.test", setupPHP), openSpec(t, "static.test", setupPHP)
+	shop, other, static := phpSpec(t, "shop.test", setupPHP), phpSpec(t, "other.test", setupPHP), phpSpec(t, "static.test", setupPHP)
 	for _, form := range []url.Values{
 		{"domain": {"shop.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}},
 		{"domain": {"other.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}},
@@ -198,7 +198,7 @@ func TestUpgradeFromTheNewestRelease(t *testing.T) {
 		if uid := siteUser(t, spec).Uid; uid != users[spec.Domain.String()] {
 			t.Errorf("%s had the user %d, and has %d", spec.Domain, users[spec.Domain.String()], uid)
 		}
-		if !networkClosed(t, spec.Domain.String()) {
+		if !networkClosed(spec.Domain.String()) {
 			t.Errorf("the upgrade has opened the network of %s", spec.Domain)
 		}
 	}
@@ -226,7 +226,7 @@ func TestUpgradeFromTheNewestRelease(t *testing.T) {
 		wantPage(t, path, b.get(t, path), account, want)
 	}
 	b.jobSucceeds(t, "a new site", b.post(t, "/sites", url.Values{"domain": {"new.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
-	if !networkClosed(t, "new.test") {
+	if !networkClosed("new.test") {
 		t.Error("a new site is open")
 	}
 	within(t, 3*time.Minute, "cron runs after the upgrade", func() bool {

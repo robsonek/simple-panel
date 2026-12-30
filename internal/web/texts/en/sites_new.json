@@ -13,7 +13,7 @@
   "what_it_gets": "The site gets a self-signed certificate, which browsers warn about, and one from Let's Encrypt by itself as soon as its DNS records point to this server.",
   "closed": "Its network is closed: it reaches the internet, its databases and the websites on this server, and what else it needs here you allow on its tab Network. [More about that](more)",
   "closed_proxy": "The application behind a reverse proxy is no part of the site, so this does not restrict it.",
-  "cannot_close": "{why} So a new site is open: it reaches everything on this server and in its private networks, and so does whoever breaks into it. That takes a code. To have it closed from the start, have that repaired first. The panel tries it again by itself every few minutes, so wait a moment after a repair and load this page again.",
+  "cannot_close": "{why} Until that is repaired, the site cannot be created.",
   "create": "Create site",
   "cancel": "Cancel",
 
@@ -32,11 +32,6 @@
   "ask_backups": "There are backups of a site {site} that is not on this server any more, the last one from {time}. This creates a new site without the files and databases of the old one, and the backups of the new site take the place of the old ones day by day.",
   "ask_backups_instead": "To have the old site back, do not create it here, but restore it on the page Backups.",
   "ask_network_stays": "What it reaches in the network stays: {network}",
-  "ask_not_closable": "{why} Until that is repaired, the site cannot be taken over.",
-  "ask_open": "So the network of {site} is open: the site, and whoever breaks into it, reaches everything on this server and in its private networks, also the applications behind other sites, past their passwords.",
-  "ask_open_also": "So the network of {site} is open then, also if it was closed: the site, and whoever breaks into it, reaches everything on this server and in its private networks, also the applications behind other sites, past their passwords.",
   "ask_network_not_known": "It is not known what it reaches in the network now. Its network is closed then: what it needs on this server or in a private network besides its databases and the websites, you allow on its tab Network.",
-  "ask_closed": "The network of the site is closed.",
-  "network_closed": "its network is {network}.",
-  "network_open": "its network is {network}, so the site, and whoever breaks into it, reaches everything on this server and in its private networks, also the applications behind other sites, past their passwords. You can close it on its tab Network afterwards."
+  "network_closed": "its network is {network}."
 }

@@ -117,7 +117,6 @@
   "opens_by_hand_not_known": "Es ist nicht bekannt, ob jemand auf dem Server Dateien dieser Website von Hand geändert hat. Damit werden sie neu geschrieben, und falls dort von Hand etwas geschlossen wurde, wird es geöffnet.",
   "then_is": "Art der Website, sobald sie aktiviert ist: {kind}. Besucher sehen, was in {dir} liegt.",
   "then_names": "Namen der Website, sobald sie aktiviert ist: {names}.",
-  "then_network_open": "Im Netzwerk erreicht sie dann alles auf diesem Server und in seinen privaten Netzwerken, und wer in sie einbricht, ebenso.",
   "then_network": "Im Netzwerk erreicht sie dann auch {exceptions}.",
   "then_everybody": "Alle im Internet können die Website dann öffnen. Niemand wird nach einem Passwort gefragt.",
   "then_cloudflare": "Alle, die über Cloudflare kommen, können die Website dann öffnen. Niemand wird nach einem Passwort gefragt.",

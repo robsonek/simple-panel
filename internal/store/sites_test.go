@@ -421,9 +421,9 @@ func TestAnOldVersionIsRefused(t *testing.T) {
 func TestThePanelNeverTakesTheApplicationAway(t *testing.T) {
 	s := openTemp(t)
 	spec := staticSite(t, "a.example")
-	spec.Network = api.NetworkSpec{Closed: true, NoTarget: true}
+	spec.Network = api.NetworkSpec{NoTarget: true}
 	imported, err := s.ImportSite(t.Context(), api.SiteRecord{Spec: spec}, 0, "x", testTime)
-	if err != nil || imported.Spec.Network.NoTarget || !imported.Spec.Network.Closed {
+	if err != nil || imported.Spec.Network.NoTarget {
 		t.Errorf("imported: %+v, %v", imported.Spec.Network, err)
 	}
 	spec.Domain, spec.User = domain(t, "b.example"), ident.DeriveSiteUser(domain(t, "b.example"))

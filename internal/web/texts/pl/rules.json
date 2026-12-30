@@ -91,8 +91,6 @@
   "site_user": "Nazwa użytkownika musi mieć od 1 do 64 znaków: liter od a do z lub od A do Z, cyfr lub . _ @ -.",
   "password_length": "Hasło musi mieć od {least} do {most} znaków.",
   "password_letters": "Hasło może zawierać tylko litery od a do z, cyfry, spacje i zwykłe symbole.",
-  "open_has_no_exceptions": "Witryna z otwartą siecią może łączyć się ze wszystkim, więc nie ma wyjątków.",
-  "open_has_application": "Witryna z otwartą siecią może łączyć się ze wszystkim, więc także ze swoją aplikacją.",
   "many_exceptions": {"one": "Sieć witryny może mieć najwyżej {n} wyjątek.", "few": "Sieć witryny może mieć najwyżej {n} wyjątki.", "many": "Sieć witryny może mieć najwyżej {n} wyjątków.", "other": "Sieć witryny może mieć najwyżej {n} wyjątku."},
   "port_twice": "Port {port} tego serwera podano dwa razy.",
   "itself": "{network} to ten serwer: zezwól zamiast tego na port tego serwera.",

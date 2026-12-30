@@ -124,7 +124,6 @@
   "opens_by_hand_not_known": "Birinin bu sitenin dosyalarını sunucuda elle değiştirip değiştirmediği bilinmiyor. Bu işlem onları yeniden yazar; orada elle bir şey kapatılmışsa bu işlem onu açar.",
   "then_is": "Etkinleştirildiğinde sitenin türü: {kind}. Ziyaretçileri {dir} dizinindekileri görür.",
   "then_names": "Etkinleştirildiğinde sitenin adları: {names}.",
-  "then_network_open": "O zaman site ağda bu sunucudaki ve sunucunun özel ağlarındaki her şeye erişir; siteye sızan biri de aynı şekilde erişir.",
   "then_network": "O zaman site ağda ayrıca şunlara erişir: {exceptions}.",
   "then_everybody": "O zaman internetteki herkes siteyi açabilir. Kimseye parola sorulmaz.",
   "then_cloudflare": "O zaman Cloudflare üzerinden gelen herkes siteyi açabilir. Kimseye parola sorulmaz.",

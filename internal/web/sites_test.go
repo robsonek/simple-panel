@@ -235,7 +235,7 @@ func TestCreateASiteOfEachKind(t *testing.T) {
 			want := api.SiteSpec{
 				Domain: domain("a.example"), User: ident.DeriveSiteUser(domain("a.example")), Kind: tt.kind,
 				Aliases: []ident.Domain{domain("www.a.example")}, PublicDir: dir, Enabled: true, PHP: tt.php, Proxy: tt.proxy,
-				TLS: api.TLSSpec{Mode: api.TLSLetsEncrypt}, Network: api.NetworkSpec{Closed: true},
+				TLS: api.TLSSpec{Mode: api.TLSLetsEncrypt},
 			}
 			if !reflect.DeepEqual(site.Spec, want) {
 				t.Errorf("spec %+v\nwant %+v", site.Spec, want)
@@ -603,13 +603,6 @@ func TestASiteWithoutFilesSaysWhatToDoNext(t *testing.T) {
 	}
 	if !strings.Contains(page.body, `href="`+sitePath(site)+`/ssh"`) || !strings.Contains(page.body, `href="`+sitePath(site)+`/databases"`) {
 		t.Errorf("no way there: %s", page.body)
-	}
-	if _, err := p.Store.UpdateSite(t.Context(), site.ID, site.Version(), func(spec *api.SiteSpec) { spec.Network = api.NetworkSpec{} }, "Open it", 0, p.time); err != nil {
-		t.Fatal(err)
-	}
-	p.finish(store.JobSucceeded, "")
-	if page := p.get(sitePath(site) + "/server"); !strings.Contains(page.text(), "no files yet") || strings.Contains(page.text(), "allow that") {
-		t.Errorf("an open site needs nothing to be allowed: %s", page.text())
 	}
 	if page := p.get(sitePath(static) + "/server"); !strings.Contains(page.text(), "no files yet") || strings.Contains(page.text(), "database") || strings.Contains(page.text(), "mail server") {
 		t.Errorf("static files: %s", page.text())
@@ -1384,7 +1377,7 @@ func TestAFailedSiteCanBeRepeatedWithoutTheAgent(t *testing.T) {
 		t.Errorf("closed: %d %s", res.StatusCode, res.text())
 	}
 	p.finish(store.JobFailed, "message")
-	p.requestNetwork(api.NetworkSpec{})
+	p.requestNetwork(closedExcept([]string{"25"}))
 	p.finish(store.JobFailed, "message")
 	// Nobody can say that the server has nothing of it, so it takes a code.
 	if res := p.confirm(p.change(p.get(path), path+"/apply")); res.StatusCode != 303 {

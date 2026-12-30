@@ -16,8 +16,6 @@
   "nginx": "the configuration of nginx",
   "network": "the rules for what sites reach in the network",
   "network_not_yet": "The agent has started and has not looked at them yet.",
-  "network_of": "what {names} can reach in the network",
-  "network_of_not_said": "The server does not say that while a site is changed, or after a change that was cut off.",
   "firewall": "the firewall",
   "firewall_rest": "what the firewall does with connections that no rule is about",
   "firewall_strange": "It gives an answer that the panel does not know. Look at the output of `ufw status verbose` on the server.",

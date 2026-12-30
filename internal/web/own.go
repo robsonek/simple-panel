@@ -12,7 +12,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 )
 
-// A site can connect to the web server of this server, also with a closed network, and so could try the sign-in from inside: past
+// A site can connect to the web server of this server, and so could try the sign-in from inside: past
 // a firewall, and past "simple-panel access allow" if that has an address of the server. Nobody uses the panel from there, so
 // whatever comes from an address of the server itself is refused before anything else is looked at. That is also so for a proxy
 // site that leads to the panel.

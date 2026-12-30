@@ -84,7 +84,7 @@ type siteForm struct {
 	Hidden     []texts.Text          // see noteDifferences
 	Versions   []string              // of PHP that are installed, oldest first
 	NoVersions texts.Text            // why there are none
-	// CannotClose says why the network of a new site is open, or is nil.
+	// CannotClose says why no site can be created at present, or is nil.
 	CannotClose texts.Text
 }
 

@@ -147,28 +147,13 @@ func (h *health) doubtsAboutAdvice() []unchecked {
 	}{
 		{h.Settings == nil, texts.Of("unchecked.settings")},
 		{h.Notify == nil, texts.Of("unchecked.notify")},
-		{h.Check == nil, texts.Of("unchecked.sites")},
 		{h.Server == nil, texts.Of("unchecked.disks")},
-		{h.Server != nil && h.Server.NetworkUnknown, texts.Of("unchecked.network")},
 	} {
 		if answer.missing {
 			doubts.cannotCheck(answer.what, h.whyNot(answer.what))
 		}
 	}
-	doubts.Unchecked = append(doubts.Unchecked, h.NotKnown...)
-	// Nobody can close a site without the rules, so there is nothing to recommend about any.
-	if h.Check != nil && h.Server != nil && networkBroken(*h.Server) == "" {
-		var sites []string
-		for _, site := range h.Check.Sites {
-			if site.Network == nil && h.site(site.Domain) != nil {
-				sites = append(sites, site.Domain.String())
-			}
-		}
-		if len(sites) > 0 {
-			doubts.cannotCheck(texts.Of("unchecked.network_of", "names", some(sites)), texts.Of("unchecked.network_of_not_said"))
-		}
-	}
-	return doubts.Unchecked
+	return append(doubts.Unchecked, h.NotKnown...)
 }
 
 // whyNot returns the reason why something could not be checked.
@@ -183,7 +168,7 @@ func (h *health) whyNot(what texts.Text) texts.Text {
 }
 
 // ofOtherPages are the warnings that other pages are about, so this one does not say what is not known about them. Those
-// about sites are not here: a recommendation is about their network.
+// about sites are not here: the services of this page are also theirs.
 var ofOtherPages = slices.Concat(aboutBackups, aboutCertificates, aboutRedis, aboutPrograms, aboutCron, []string{"firewall-off", "firewall-open"})
 
 // unknownHere returns what could not be checked of what this page is about, that about the recommendations included.

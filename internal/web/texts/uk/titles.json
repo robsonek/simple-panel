@@ -34,8 +34,6 @@
   "file_write": "Записати файл {path} знову",
   "reboot": "Перезавантажити сервер",
   "debian_security": "Debian (безпека)",
-  "network_close": "Закрити мережу сайту {site}",
-  "network_open": "Відкрити мережу сайту {site}",
   "network_allow_port": "Дозволити сайту {site} порт {port} цього сервера",
   "network_allow": "Додати виняток для сайту {site}: {network}",
   "network_remove": "Прибрати виняток для сайту {site}: {exception}",
