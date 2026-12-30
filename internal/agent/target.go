@@ -40,6 +40,7 @@ const (
 var (
 	targetLookup = time.Second
 	allLookups   = time.Minute
+	followWait   = 5 * time.Second // for changeLock, see followNameServers
 )
 
 // localRange returns the first and the last port that the kernel chooses by itself, or zeros if
@@ -195,11 +196,15 @@ func reserves(list string, port int) bool {
 }
 
 // ReserveTargets keeps the ports of the targets that looseTarget warns about reserved, and those of
-// services that a site must not take the place of, until ctx ends.
+// services that a site must not take the place of, until ctx ends. It looks up the names of targets as nginx does, so
+// nginx first gets the name servers that /etc/resolv.conf has by now.
 func (a *Agent) ReserveTargets(ctx context.Context) {
 	for {
 		if err := a.reserveOwn(ctx); err != nil && ctx.Err() == nil {
 			slog.Error("cannot reserve the ports of the services of this server", "error", err)
+		}
+		if err := a.followNameServers(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("nginx does not ask the name servers of /etc/resolv.conf", "error", err)
 		}
 		if err := a.reserveTargets(ctx); err != nil && ctx.Err() == nil {
 			slog.Error("cannot reserve the ports that proxies lead to", "error", err)
@@ -210,6 +215,22 @@ func (a *Agent) ReserveTargets(ctx context.Context) {
 		case <-time.After(reserveEvery):
 		}
 	}
+}
+
+// followNameServers is renewResolvers for whoever does not have changeLock. If somebody else has it, the next look is soon enough.
+func (a *Agent) followNameServers(ctx context.Context) error {
+	if others, err := a.asksOthers(); err != nil || !others {
+		return err
+	}
+	release, err := a.acquireWithin(ctx, changeLock, followWait)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer release()
+	return a.renewResolvers(ctx)
 }
 
 // reserveOwn reserves the ports of the SSH server, the panel, the websites and MariaDB, and those
@@ -359,8 +380,8 @@ func (a *Agent) whereTargetIs(ctx context.Context, host string) (addresses []net
 	return addresses, err == nil && complete && len(asNginx) > 0
 }
 
-// addressesForNginx asks each of the name servers that nginx has for the target of a proxy, because
-// nginx takes one after the other. complete is false if one of them has not answered, or with more than what counts.
+// addressesForNginx asks each of the name servers of /etc/resolv.conf for the target of a proxy, because
+// nginx takes one after the other. It asks the same ones: applySite sees to it before a target counts, and ReserveTargets later. complete is false if one of them has not answered, or with more than what counts.
 func (a *Agent) addressesForNginx(ctx context.Context, name string) (addresses []netip.Addr, complete bool) {
 	servers, err := NameServers(a.at("/etc/resolv.conf"))
 	if err != nil {
