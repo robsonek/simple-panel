@@ -207,7 +207,7 @@ Sam panel pokazuje czas w strefie Twojej przeglądarki, z wyjątkiem czasów zad
 
 Aktualizacje instalują się same, codziennie, także aktualizacje panelu. Nie musisz nic robić.
 
-Podczas aktualizacji panelu jego strony są przez kilka sekund niedostępne. Witryny działają dalej. Jeśli nowa wersja zmienia ustawienia PHP, jak zrobiła to 0.5, PHP wczytuje je ponownie: żądania, na które właśnie odpowiada, mają do 10 sekund na dokończenie, a nowe przez ten czas czekają.
+Podczas aktualizacji panelu jego strony są przez kilka sekund niedostępne. Witryny działają dalej. Jeśli nowa wersja zmienia ustawienia PHP, PHP wczytuje je ponownie: żądania, na które właśnie odpowiada, mają do 10 sekund na dokończenie, a nowe przez ten czas czekają.
 
 Serwer sprawdza co 6 godzin i przed każdą instalacją, czy są aktualizacje. Strona **Serwer** pokazuje w części **Aktualizacje**, co czeka, a **Zainstaluj** instaluje to od razu. Twoje własne zmiany w plikach konfiguracyjnych zostają i nic nigdy nie jest usuwane. Usługi, które używają podmienionego pliku, krótko potem same uruchamiają się ponownie: nginx jest przez chwilę niedostępny, co zrywa pobierania, a PHP daje żądaniom, na które właśnie odpowiada, do 10 sekund na dokończenie. Jeśli usługi nie da się uruchomić ponownie, jej wiersz w części **Usługi** podaje powód, a serwer próbuje jeszcze raz. Jak przebiegła instalacja, mówi strona **Operacje**.
 
@@ -221,11 +221,7 @@ Jeśli instalacja została przerwana, strona pokazuje u góry **Dokończ instala
 
 ### Powrót do wcześniejszej wersji
 
-**Nie instaluj wcześniejszej wersji na późniejszej.** Panel nie uruchamia się z bazą danych zmienioną przez późniejszą wersję i żadne polecenie nie wstawia na jej miejsce wcześniejszej bazy. Witryny działają dalej. Tak jest przy powrocie z 0.6 do 0.5 i z 0.5 do 0.4. Po powrocie do 0.4 dochodzi jeszcze to:
-
-- Witryna z zamkniętą siecią pozostaje zamknięta, także po ponownym uruchomieniu serwera. Ale nic nie może już zezwolić jej na więcej, a jeśli coś innego usunie reguły, nic nie przywróci ich przed następnym uruchomieniem serwera i do tego czasu witryna jest otwarta.
-- Kopii zapasowych witryny z zamkniętą siecią, które utworzyła wersja 0.5 lub późniejsza, nie można przywrócić. Kopie innych witryn można, ale dopóki jakakolwiek witryna na serwerze ma zamkniętą sieć, przywrócona też ma zamkniętą, aż wróci późniejsza wersja.
-- Jeśli kopie zapasowe mają ustawione [tygodnie lub miesiące](backups.md#keeping-backups-for-longer), żadna stara kopia nie jest usuwana i dysk w końcu się zapełnia.
+**Nie instaluj wcześniejszej wersji na późniejszej.** Panel nie uruchamia się z bazą danych zmienioną przez późniejszą wersję i żadne polecenie nie wstawia na jej miejsce wcześniejszej bazy. Witryny działają dalej.
 
 Jeśli już do tego doszło, zainstaluj ponownie późniejszą wersję. Będzie działać dalej od miejsca, w którym skończyła:
 

@@ -85,7 +85,7 @@ Strona o [programach](programs.md) mówi, co się dzieje z zadaniem z kolejki, g
 
 ### Jeśli dotąd kolejkę obsługuje zadanie crona
 
-Przed wersją 0.3 musiało to robić zadanie crona: `php current/artisan queue:work --stop-when-empty`. Nadal działa. Z programem nowe zadanie z kolejki zaczyna się od razu, a nie w ciągu minuty. Aby przejść z jednego na drugie:
+Może to robić także zadanie crona: `php current/artisan queue:work --stop-when-empty`. Z programem nowe zadanie z kolejki zaczyna się od razu, a nie w ciągu minuty. Aby przejść z jednego na drugie:
 
 1. Dodaj program tak jak w kroku 8 i sprawdź, czy ma stan „Działa”.
 2. Na zakładce **Cron** otwórz **Wynik i więcej** pod zadaniem crona i wybierz **Wyłącz**. Nie uruchomi się już więcej, ale uruchomienie, które trwa, może dokończyć pracę.

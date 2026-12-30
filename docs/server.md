@@ -207,7 +207,7 @@ The panel itself shows times in the time zone of your browser, except for those 
 
 Updates are installed by themselves every day, also those of the panel. You do not have to do anything.
 
-During an update of the panel, its pages are away for some seconds. The websites go on. If a new version changes the settings of PHP, as 0.5 did, PHP reads them again: requests that it is answering have up to 10 seconds to end, and new ones wait for that long.
+During an update of the panel, its pages are away for some seconds. The websites go on. If a new version changes the settings of PHP, PHP reads them again: requests that it is answering have up to 10 seconds to end, and new ones wait for that long.
 
 The server looks for updates every 6 hours, and before an installation. Under **Updates**, the page **Server** shows what waits, and **Install** installs that at once. Your own changes to configuration files stay, and nothing is ever removed. Services that use a replaced file are restarted by themselves shortly afterwards: nginx is away for a moment, which cuts off downloads, and PHP lets requests that it is answering end for up to 10 seconds. If a service cannot be restarted, its line under **Services** says why, and the server tries it again. How an installation went is on the page **Jobs**.
 
@@ -221,11 +221,7 @@ If an installation was cut off, the page offers **Finish the installation** at i
 
 ### Going back to an earlier version
 
-**Do not install an earlier version over a later one.** The panel does not start with a database that a later version has changed, and no command puts one from before in its place. The websites go on. That is so from 0.6 to 0.5, and from 0.5 to 0.4. If you go back to 0.4, this is so as well:
-
-- A site whose network is closed stays closed, also after a restart of the server. But nothing allows it anything more, and if something else removes the rules, nothing brings them back before the next restart, and the site is open until then.
-- Backups that 0.5 or a later version has made of a site with a closed network cannot be restored. Those of other sites can, but as long as the network of any site on the server is closed, that of a site that you bring back is closed as well, until the later version is there again.
-- If you have set [weeks or months](backups.md#keeping-backups-for-longer) for backups, no old backup is deleted, and the disk fills in the end.
+**Do not install an earlier version over a later one.** The panel does not start with a database that a later version has changed, and no command puts one from before in its place. The websites go on.
 
 If it has happened, install the later version again. It goes on where it was:
 

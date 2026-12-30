@@ -147,7 +147,7 @@ At Cloudflare, choose "Full (strict)" for SSL/TLS. With "Flexible", visitors onl
 
 The programs of a site can connect to other servers and to services on this one. The network of a new site is closed: it reaches what nearly every site needs, and nothing else on this server or in its private networks. Then somebody who has broken into the site cannot go on from there to your other applications and servers. The tab **Network** shows what a site reaches and changes it.
 
-A site from before version 0.5 is open, and stays so until you [close it](#closing-the-network): it reaches everything on this server and in its private networks, also the application behind another site, past the password there. That is no fault, and no site is closed by an update. The page **Server** [recommends](server.md#sites-that-reach-everything) to close those that are open.
+A site that somebody has opened stays so until you [close it](#closing-the-network): it reaches everything on this server and in its private networks, also the application behind another site, past the password there. That is no fault, and no site is closed by an update. The page **Server** [recommends](server.md#sites-that-reach-everything) to close those that are open.
 
 A closed site reaches only this:
 

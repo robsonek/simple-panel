@@ -59,8 +59,6 @@ What you should know about that:
 - **The panel shows it:** the program is "Paused", with a warning on the dashboard and on the overview of the site. **Restart** on its page ends the pause and starts the program. That needs a code, because a deployment may still be at work.
 - **What you switch on in the panel is not paused,** even if it was before you have switched it off.
 
-If one of these commands says that a program was started before the panel was updated, run `simple-panel site reload` once. That is so for programs that have run since a version before 0.4.
-
 ## Finishing the work
 
 A restart cuts no job off at once. The program is asked to end, may finish what it is doing, and then starts again with the new files. Meanwhile, the panel says "Finishing its work", and until when at the latest. Nothing waits for it: a deployment ends at once, and several of them in a row lead to one start with the newest code.
