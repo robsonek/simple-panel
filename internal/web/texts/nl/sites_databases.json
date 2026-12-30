@@ -42,6 +42,7 @@
   "direct_what": "Zonder SSH, voor een programma op de adressen die je invult: je computer of een andere server.",
   "direct_on": "Ingeschakeld",
   "direct_off": "Uitgeschakeld",
+  "direct_closed": "Gesloten",
   "direct_turned_on": "Wordt ingeschakeld",
   "direct_turned_off": "Wordt uitgeschakeld",
   "direct_changed": "Wordt gewijzigd",

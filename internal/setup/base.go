@@ -265,7 +265,7 @@ func (s *Setup) onlyLocalMariaDB() error {
 	}
 	for _, socket := range sockets {
 		if socket.Port == 3306 && socket.Address != sshd.Loopback {
-			return fmt.Errorf("MariaDB listens at more than 127.0.0.1, although %s forbids it", mariadbConf)
+			return fmt.Errorf("MariaDB listens at more than 127.0.0.1, although %s says otherwise. It reads that only at its start: if a database was open to other addresses until lately, its next restart ends this", mariadbConf)
 		}
 	}
 	return nil

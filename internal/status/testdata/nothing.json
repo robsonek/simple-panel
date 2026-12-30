@@ -26,6 +26,7 @@
         "clock",
         "cron-failed",
         "cron-stopped",
+        "database-access",
         "disk-full",
         "disk-growing",
         "email-pending",

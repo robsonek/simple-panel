@@ -59,6 +59,21 @@ func (d databases) anyRemote() bool {
 	return false
 }
 
+// networks are all addresses that get as far as MariaDB: the firewall cannot tell its databases apart. There are none while MariaDB is not
+// told to listen for them.
+func (d databases) networks() (all []netip.Prefix) {
+	if !d.Listen {
+		return nil
+	}
+	for _, db := range d.Databases {
+		if db.Remote != nil {
+			all = append(all, db.Remote.From...)
+		}
+	}
+	slices.SortFunc(all, netip.Prefix.Compare)
+	return slices.Compact(all)
+}
+
 // users is among how many users the databases of a site share its connections.
 func (d databases) users(site ident.Domain) (n int) {
 	for _, name := range d.of(site) {
@@ -68,11 +83,6 @@ func (d databases) users(site ident.Domain) (n int) {
 	}
 	return n
 }
-
-// LetIntoDatabases allows OpDBRemote to let somebody in. The agent refuses that until it opens the port in the firewall as well.
-func (a *Agent) LetIntoDatabases() { a.remoteAllowed = true }
-
-var errRemoteNotYet = rpc.Conflict("this version of the panel cannot open a database to other addresses yet, so nothing was changed")
 
 // remoteRights are the columns of mysql.db for the rights of ALL PRIVILEGES. The first two are those of who only reads.
 var remoteRights = []string{"Select", "Show_view", "Insert", "Update", "Delete", "Create", "Drop", "References", "Index", "Alter", "Create_tmp_table", "Lock_tables",
@@ -183,9 +193,6 @@ func (a *Agent) resetRemotePassword(ctx context.Context, req api.DBReset, p rpc.
 	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
 	defer cancel()
 	var none api.DBSecret
-	if !a.remoteAllowed {
-		return none, errRemoteNotYet
-	}
 	if err := a.checkSite(ctx, req.Site); err != nil {
 		return none, err
 	}
@@ -230,7 +237,7 @@ func (a *Agent) resetRemotePassword(ctx context.Context, req api.DBReset, p rpc.
 // mayBeOpen reports whether whoever has the password may come in to a database, if the firewall is on. As long as a restore moves the
 // tables, nobody may.
 func (a *Agent) mayBeOpen(ctx context.Context, db database) bool {
-	return db.Remote.on() && a.remoteAllowed && a.checkSite(ctx, db.Site) == nil
+	return db.Remote.on() && a.checkSite(ctx, db.Site) == nil
 }
 
 // firewallOn reports whether the firewall keeps out whom no rule lets in. With an error it is not known, which counts as no.
@@ -279,23 +286,50 @@ func (a *Agent) setRemote(ctx context.Context, req api.DBRemote, p rpc.Progress)
 	} else {
 		p("Opening the database " + name + " only to the addresses that were asked for")
 	}
+	// The port is opened last and closed first.
+	opens := !before.on()
+	var port error
+	if !opens {
+		port = a.databasePort(ctx, dbs, p)
+	}
 	// Whoever has to go is thrown out, and all others with him: their programs connect again.
 	narrower := slices.ContainsFunc(before.From, func(network netip.Prefix) bool { return !slices.Contains(next.From, network) })
 	if err := a.bringRemote(ctx, dbs, name, !req.Off, narrower); err != nil {
 		return none, rpc.Failed(fmt.Sprintf("MariaDB did not finish, so it is not certain who can reach the database %s from other addresses. The panel goes on with it by itself within a minute", name), err)
 	}
 	a.shareConnections(ctx, dbs, db.Site)
+	if opens {
+		port = a.databasePort(ctx, dbs, p)
+	}
+	if port != nil {
+		return none, rpc.Failed("the firewall does not have all of this yet: "+complaint(port)+". The panel tries again every minute", port)
+	}
 	if !dbs.open() {
 		return none, a.listenLocally(ctx, &dbs, false)
 	}
 	return none, nil
 }
 
+// databasePort has the firewall let in whoever a database is open to, at the port of MariaDB, and nobody else.
+func (a *Agent) databasePort(ctx context.Context, dbs databases, p rpc.Progress) error {
+	server := a.firewall(p)
+	want, err := wantedFirewall(server)
+	if err != nil {
+		return err
+	}
+	networks := dbs.networks()
+	if !want.Due && slices.Equal(want.Databases, networks) {
+		return nil
+	}
+	ssh, err := a.sshPorts(ctx)
+	if err != nil {
+		return err
+	}
+	return server.OpenDatabases(ctx, want, networks, ssh)
+}
+
 // checkRemote refuses to open a database as long as that cannot work.
 func (a *Agent) checkRemote(ctx context.Context, db database, req api.DBRemote) error {
-	if !a.remoteAllowed {
-		return errRemoteNotYet
-	}
 	if err := a.checkSite(ctx, req.Site); err != nil {
 		return err
 	}
@@ -352,18 +386,26 @@ func (a *Agent) settleRemote(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := a.settleListening(ctx, &dbs); err != nil {
-		return err
+	say := func(text string) { slog.Info("the firewall gets what the databases need", "progress", text) }
+	var failed error
+	if !dbs.open() { // the port is closed first, and as long as that fails, MariaDB goes on to listen, so that this goes on as well
+		failed = a.databasePort(ctx, dbs, say)
+	}
+	if failed == nil {
+		failed = a.settleListening(ctx, &dbs)
 	}
 	on := false
-	var failed error
 	if dbs.open() {
-		on, failed = a.firewallOn(ctx) // if that is not known, nobody gets in
+		keepsOut, err := a.firewallOn(ctx) // if that is not known, nobody gets in
+		on, failed = keepsOut, errors.Join(failed, err)
 	}
 	for _, name := range slices.Sorted(maps.Keys(dbs.Databases)) {
 		if db := dbs.Databases[name]; db.Remote != nil {
 			failed = errors.Join(failed, a.bringRemote(ctx, dbs, name, on && a.mayBeOpen(ctx, db), false))
 		}
+	}
+	if dbs.open() {
+		failed = errors.Join(failed, a.databasePort(ctx, dbs, say))
 	}
 	return failed
 }
@@ -383,6 +425,24 @@ func (a *Agent) remoteTrouble(ctx context.Context, dbs databases) string {
 		return api.RemoteNotListening
 	}
 	return ""
+}
+
+// closedDatabases returns those that are open while MariaDB does not listen for them: it has failed with that, see settleListening.
+func (a *Agent) closedDatabases() (closed []api.SiteDatabase, err error) {
+	dbs, err := a.loadDatabases()
+	if err != nil || dbs.Listen {
+		return nil, err
+	}
+	for _, name := range slices.Sorted(maps.Keys(dbs.Databases)) {
+		if db := dbs.Databases[name]; db.Remote.on() {
+			parsed, err := ident.ParseDBName(name)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", databasesPath, err)
+			}
+			closed = append(closed, api.SiteDatabase{Site: db.Site, Name: parsed})
+		}
+	}
+	return closed, nil
 }
 
 // describe says for the list how the access is.

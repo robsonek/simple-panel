@@ -127,6 +127,8 @@
   "firewall_off": "Zapora jest wyłączona",
   "firewall_open": "Zapora wpuszcza wszystko, czego nie dotyczy żadna reguła",
   "firewall_text": "Z zewnątrz można się wtedy połączyć z każdym programem, który nasłuchuje na jakimś porcie tego serwera, także z programami witryn.",
+  "database_access": "Bezpośredni dostęp do baz danych nie działa",
+  "database_access_text": "MariaDB nie uruchomiła się z nim, więc działa tylko dla tego serwera. Z innych adresów nikt nie połączy się z {databases}. Aby spróbować ponownie, wybierz **Zmień**, a potem **Dalej** na zakładce **Bazy danych** witryny.",
 
   "ssh_exceptions": "SSH na tym serwerze ma wyjątki, które wpuszczają niektórych z hasłem lub jako root",
   "ssh_exceptions_text": "Panel nie wie, kogo. Jeśli tego nie chcesz, usuń te wiersze:",

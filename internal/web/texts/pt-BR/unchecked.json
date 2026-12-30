@@ -24,6 +24,7 @@
   "network_of": "o que os sites podem acessar na rede ({names})",
   "network_of_not_said": "O servidor não informa isso enquanto um site está sendo alterado nem depois de uma alteração que foi interrompida.",
   "firewall": "o firewall",
+  "direct_access": "o acesso direto a bancos de dados",
   "updates": "as atualizações",
   "pending_updates": "as atualizações pendentes",
   "versions": "quais versões estão instaladas",

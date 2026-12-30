@@ -42,6 +42,7 @@
   "direct_what": "Bez SSH, pro program na adresách, které zadáte: na vašem počítači nebo na jiném serveru.",
   "direct_on": "Zapnutý",
   "direct_off": "Vypnutý",
+  "direct_closed": "Zavřený",
   "direct_turned_on": "Zapíná se",
   "direct_turned_off": "Vypíná se",
   "direct_changed": "Mění se",

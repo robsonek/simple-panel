@@ -28,6 +28,7 @@ const (
 	ownComment = "simple-panel rule" // of the list of the panel, with the note
 	sshComment = "simple-panel: SSH"
 	webComment = "simple-panel: websites"
+	dbComment  = "simple-panel: databases"
 )
 
 // line is a rule in a file of ufw, for one kind of address. Whatever it does not name is "", also the address 0.0.0.0/0 or ::/0.
@@ -48,7 +49,7 @@ func (l line) about() line {
 }
 
 func (l line) isOurs() bool {
-	return l.comment == sshComment || l.comment == webComment || l.comment == ownComment || strings.HasPrefix(l.comment, ownComment+": ")
+	return l.comment == sshComment || l.comment == webComment || l.comment == dbComment || l.comment == ownComment || strings.HasPrefix(l.comment, ownComment+": ")
 }
 
 func (l line) closes() bool { return l.action == "deny" || l.action == "reject" }

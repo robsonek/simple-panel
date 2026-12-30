@@ -83,6 +83,7 @@
   "keeps_out": "Nie wpuszcza kogoś",
   "changed": "W międzyczasie reguły się zmieniły, więc nic nie zrobiono. Wpisane dane są nadal w formularzu.",
   "port_missing": "Wpisz port od 1 do 65535.",
+  "port_of_databases": "Port 3306 otwiera się sam dla bazy danych: wybierz **Włącz** w części **Bezpośredni dostęp** na zakładce **Bazy danych** witryny.",
   "proto_missing": "Wybierz TCP albo UDP.",
   "source_all": "Zostaw to pole puste, aby wpuścić wszystkich.",
   "source_without_ipv6": "Zapora tego serwera nie ma reguł dla IPv6, więc dla tego adresu nie można niczego otworzyć.",

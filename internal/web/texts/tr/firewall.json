@@ -79,6 +79,7 @@
   "keeps_out": "Birini engelliyor",
   "changed": "Kurallar bu arada değiştirildi, bu yüzden hiçbir şey yapılmadı. Yazdıklarınız hâlâ formda.",
   "port_missing": "1 ile 65535 arasında bir port girin.",
+  "port_of_databases": "3306 numaralı port bir veritabanı için kendiliğinden açılır: Sitenin **Veritabanları** sekmesinde **Doğrudan erişim** altındaki **Aç** düğmesini seçin.",
   "proto_missing": "TCP veya UDP seçin.",
   "source_all": "Herkese izin vermek için burayı boş bırakın.",
   "source_without_ipv6": "Bu sunucunun güvenlik duvarında IPv6 için kural yok, bu yüzden bu adres için hiçbir şey açılamaz.",

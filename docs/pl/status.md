@@ -158,6 +158,7 @@ Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text
 | `ssh-sites` | Nikt nie może zalogować się do witryn przez SSH, bo nie ma pewności, że serwer SSH oddziela je od siebie |
 | `firewall-off` | Nie ma zapory albo jest wyłączona |
 | `firewall-open` | Zapora wpuszcza wszystko, czego nie dotyczy żadna reguła |
+| `database-access` | Nikt nie połączy się z bazą danych z innych adresów, chociaż jest dla nich otwarta, bo MariaDB się z tym nie uruchomiła |
 | `backup-none` | Serwer nie tworzy kopii zapasowych |
 | `backup-unscheduled` | Kopie zapasowe nie są zaplanowane |
 | `backup-old` | Ostatnia kopia zapasowa w którymś miejscu jest za stara albo nigdy żadnej nie było |

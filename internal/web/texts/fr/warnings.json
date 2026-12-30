@@ -127,6 +127,8 @@
   "firewall_off": "Le pare-feu est désactivé",
   "firewall_open": "Le pare-feu laisse entrer tout ce qu’aucune règle ne concerne",
   "firewall_text": "Tout programme de ce serveur qui écoute sur un port est alors accessible de l’extérieur, y compris ceux des sites.",
+  "database_access": "L’accès direct aux bases de données ne fonctionne pas",
+  "database_access_text": "MariaDB n’a pas démarré avec lui et ne fonctionne donc que pour ce serveur. Depuis d’autres adresses, personne n’atteint {databases}. Pour réessayer, choisissez **Modifier**, puis **Continuer** dans l’onglet **Bases de données** du site.",
 
   "ssh_exceptions": "SSH sur ce serveur fait des exceptions, qui laissent entrer certaines personnes avec un mot de passe ou en tant que root",
   "ssh_exceptions_text": "Le panneau ne peut pas dire pour qui. Si vous ne le voulez pas, retirez ces lignes :",

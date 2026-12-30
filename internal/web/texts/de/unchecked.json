@@ -24,6 +24,7 @@
   "network_of": "was {names} im Netzwerk erreichen kann",
   "network_of_not_said": "Der Server sagt das nicht, während eine Website geändert wird oder nachdem eine Änderung abgebrochen wurde.",
   "firewall": "die Firewall",
+  "direct_access": "der direkte Zugriff auf Datenbanken",
   "updates": "die Updates",
   "pending_updates": "die ausstehenden Updates",
   "versions": "welche Versionen installiert sind",

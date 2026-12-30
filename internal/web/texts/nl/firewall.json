@@ -73,6 +73,7 @@
   "keeps_out": "Sluit iemand buiten",
   "changed": "De regels zijn intussen gewijzigd, dus er is niets gedaan. Wat je hebt ingevoerd, staat nog in het formulier.",
   "port_missing": "Voer een poort van 1 tot en met 65535 in.",
+  "port_of_databases": "Poort 3306 gaat vanzelf open voor een database: kies **Inschakelen** bij **Directe toegang** op het tabblad **Databases** van de website.",
   "proto_missing": "Kies TCP of UDP.",
   "source_all": "Laat dit leeg om iedereen toe te laten.",
   "source_without_ipv6": "De firewall van deze server heeft geen regels voor IPv6, dus voor dit adres kan niets worden geopend.",

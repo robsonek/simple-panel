@@ -24,6 +24,7 @@
   "network_of": "şu sitelerin ağda nerelere erişebildiği ({names})",
   "network_of_not_said": "Sunucu bunu, bir site değiştirilirken veya yarıda kesilen bir değişiklikten sonra bildirmez.",
   "firewall": "güvenlik duvarı",
+  "direct_access": "veritabanlarına doğrudan erişim",
   "updates": "güncellemeler",
   "pending_updates": "bekleyen güncellemeler",
   "versions": "hangi sürümlerin kurulu olduğu",

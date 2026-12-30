@@ -178,6 +178,9 @@ func (s *Setup) lookAtFirewall(ctx context.Context) (state firewall.State, want 
 // closedPorts names the ports that lack a rule: those of SSH alone, or of the websites as well.
 func closedPorts(state firewall.State, alsoWebsites bool) (names []string) {
 	for _, r := range state.Missing {
+		if r.Port.String() == api.MariaDBPort { // the agent looks after that
+			continue
+		}
 		isWeb := r.Port.String() == "80" || r.Port.String() == "443"
 		if name := r.Port.String() + "/" + r.Proto; (alsoWebsites || !isWeb) && !slices.Contains(names, name) {
 			names = append(names, name)

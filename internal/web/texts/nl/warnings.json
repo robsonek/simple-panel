@@ -119,6 +119,8 @@
   "firewall_off": "De firewall is uitgeschakeld",
   "firewall_open": "De firewall laat alles door waarvoor geen regel geldt",
   "firewall_text": "Elk programma op deze server dat op een poort luistert, is dan van buitenaf bereikbaar, ook die van websites.",
+  "database_access": "Directe toegang tot databases werkt niet",
+  "database_access_text": "MariaDB is er niet mee gestart en draait dus alleen voor deze server. Vanaf andere adressen bereikt niemand {databases}. Kies op het tabblad **Databases** van de website **Wijzigen** en daarna **Doorgaan** om het opnieuw te proberen.",
   "ssh_exceptions": "SSH op deze server maakt uitzonderingen, waardoor sommigen met een wachtwoord of als root kunnen inloggen",
   "ssh_exceptions_text": "Het paneel kan niet zeggen wie. Wil je dat niet, verwijder dan deze regels:",
   "ssh_stale": "Iemand heeft de bestanden van de SSH-server gewijzigd, en die heeft ze sindsdien niet gelezen",

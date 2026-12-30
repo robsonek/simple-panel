@@ -215,7 +215,7 @@ var dashboardQuestions = []struct {
 	keys []string
 }{
 	// It also says since when the server runs, without which nobody can tell whether something is overdue.
-	{texts.Of("unchecked.disks"), []string{"disk-full", "reboot-needed", "kernel-guard", "network-rules", "email-pending", "backup-old", "updates-not-seen"}},
+	{texts.Of("unchecked.disks"), []string{"disk-full", "reboot-needed", "kernel-guard", "network-rules", "email-pending", "backup-old", "updates-not-seen", "database-access"}},
 	{texts.Of("unchecked.services"), aboutServices},
 	{texts.Of("unchecked.updates"), aboutUpdates},
 	{texts.Of("unchecked.backups"), aboutBackups},
@@ -301,6 +301,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	h.aboutGrowth(s.now())
 	h.aboutSettings(hidden)
 	h.aboutFirewall()
+	h.aboutDatabases()
 	h.aboutBackups(s)
 	h.aboutCertificates(s.now())
 	h.aboutSites(s.now())
@@ -579,6 +580,31 @@ func (h *health) aboutFirewall() {
 	if !h.Firewall.Installed || !h.Firewall.Active {
 		h.skip("", "what the firewall lets in", "There is none, or it is off.", "firewall-open")
 	}
+}
+
+// aboutDatabases says which ones nobody reaches from other addresses, although they are open. If that is because of the firewall, that
+// has a warning of its own.
+func (h *health) aboutDatabases() {
+	const key = "database-access"
+	if h.Server == nil {
+		return
+	}
+	if h.Server.ClosedUnknown {
+		h.cannotCheck(texts.Of("unchecked.direct_access"), inAgentLog, key)
+	}
+	closed := h.Server.ClosedDatabases
+	if len(closed) == 0 {
+		return
+	}
+	var names []string
+	for _, db := range closed {
+		names = append(names, db.Name.String())
+	}
+	w := warning{Key: key, Names: names, Kind: "warning", Title: texts.Of("warnings.database_access"), Text: texts.Of("warnings.database_access_text", "databases", names)}
+	if site := h.site(closed[0].Site); site != nil {
+		w.Path, w.Link = fmt.Sprintf("/sites/%d/databases", site.ID), goToSite
+	}
+	h.warn(w)
 }
 
 // rebootReason says what waits for a restart of the server.

@@ -73,6 +73,7 @@
   "keeps_out": "Bloque quelqu’un",
   "changed": "Les règles ont été modifiées entre-temps, donc rien n’a été fait. Votre saisie est encore dans le formulaire.",
   "port_missing": "Saisissez un port de 1 à 65535.",
+  "port_of_databases": "Le port 3306 s’ouvre de lui-même pour une base de données : choisissez **Activer** sous **Accès direct** dans l’onglet **Bases de données** du site.",
   "proto_missing": "Choisissez TCP ou UDP.",
   "source_all": "Laissez ce champ vide pour laisser entrer tout le monde.",
   "source_without_ipv6": "Le pare-feu de ce serveur n’a pas de règles pour IPv6, donc rien ne peut être ouvert pour cette adresse.",

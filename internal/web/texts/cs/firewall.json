@@ -73,6 +73,7 @@
   "keeps_out": "Někoho blokuje",
   "changed": "Pravidla se mezitím změnila, takže se nic neprovedlo. Zadané údaje jsou stále ve formuláři.",
   "port_missing": "Zadejte port od 1 do 65535.",
+  "port_of_databases": "Port 3306 se pro databázi otevře sám: zvolte **Zapnout** v části **Přímý přístup** na kartě **Databáze** webu.",
   "proto_missing": "Zvolte TCP nebo UDP.",
   "source_all": "Chcete-li pustit dovnitř všechny, nechte toto pole prázdné.",
   "source_without_ipv6": "Firewall tohoto serveru nemá pravidla pro IPv6, takže pro tuto adresu nelze nic otevřít.",

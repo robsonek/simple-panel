@@ -176,6 +176,7 @@ func TestFirewallFormErrors(t *testing.T) {
 		{[]string{"port", "80"}, "port", "Port 80/tcp is used by this server itself"},
 		{[]string{"port", "443"}, "port", "Port 443/tcp is used by this server itself"},
 		{[]string{"port", "443", "proto", "udp"}, "port", "Port 443/udp is used by this server itself"},
+		{[]string{"port", "3306", "source", "192.0.2.7"}, "port", "Port 3306 opens by itself for a database"},
 		{[]string{"port", "3000"}, "port", "There is such a rule already."},
 		{[]string{"port", "3001", "source", "x"}, "source", `Invalid address "x"`},
 		{[]string{"port", "3001", "source", "0.0.0.0/0"}, "source", "Leave this empty to let everybody in."},

@@ -212,6 +212,8 @@ var doubts = map[reflect.Type]map[string][]doubt{
 		"Started":      {inStatus(func(s *api.ServerStatus) { s.Started = time.Time{} }, stays, "Running for Not known")},
 		"Reboot":       {inStatus(func(s *api.ServerStatus) { s.Reboot = &api.RebootNeeded{} }, stays, "The server has to be restarted")},
 		"Unguarded":    {inStatus(func(s *api.ServerStatus) { s.Unguarded = []api.Unguarded{{About: api.UnguardedStart, What: "x"}} }, stays, "Sites may not have been kept from all that they should")},
+		"ClosedDatabases": noDoubt("the dashboard and the site say it"),
+		"ClosedUnknown":   noDoubt("the dashboard says it"),
 		"NetworkProblem": {
 			inStatus(func(s *api.ServerStatus) { s.NetworkProblem = "no nft" }, calmAdvice, "The rules for what sites reach in the network are missing"),
 			inStatus(func(s *api.ServerStatus) { s.NetworkProblem, s.NetworkClosed = "no nft", true }, stays, "The rules for what sites reach in the network are missing"),

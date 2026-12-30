@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"fmt"
 	"net/netip"
 	"net/url"
@@ -292,7 +293,8 @@ func TestDirectAccessWithTrouble(t *testing.T) {
 		p, path := directPanel(t, "203.0.113.9")
 		p.change(func(db *api.Database) { db.Remote.Trouble = trouble })
 		page, overview := p.get(path), p.get(strings.TrimSuffix(path, "/databases")+"?now=1")
-		wantText(t, trouble, page, "On Only 203.0.113.9 "+says)
+		state := map[string]string{"": "On", api.RemoteNoFirewall: "Closed", api.RemoteNotListening: "Closed"}[trouble]
+		wantText(t, trouble, page, cmp.Or(state, "Not known")+" Only 203.0.113.9 "+says)
 		wantText(t, trouble, overview, says)
 		if orange := strings.Contains(page.body, "status-orange"); orange != (says != "") {
 			t.Errorf("%q: orange is %v", trouble, orange)

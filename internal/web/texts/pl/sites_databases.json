@@ -47,6 +47,7 @@
   "direct_what": "Bez SSH, dla programu pod podanymi adresami: na Twoim komputerze albo na innym serwerze.",
   "direct_on": "Włączony",
   "direct_off": "Wyłączony",
+  "direct_closed": "Zamknięty",
   "direct_turned_on": "Włączany",
   "direct_turned_off": "Wyłączany",
   "direct_changed": "Zmieniany",

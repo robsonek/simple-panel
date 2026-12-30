@@ -21,11 +21,14 @@ import (
 // Path is the file with what the firewall is to have. Only root reads and writes it, with changeLock.
 const Path = "/etc/simple-panel/firewall.json"
 
-// Wanted is what the firewall is to have: everybody at the ports of the websites, whoever SSH is for at the ports of sshd, and the list of
-// the panel.
+// Wanted is what the firewall is to have: everybody at the ports of the websites, whoever SSH is for at the ports of sshd, the list of the
+// panel, and whoever a database is open to at the port of MariaDB.
 type Wanted struct {
 	SSH   []netip.Prefix // or everybody, if there is none
 	Rules []api.FirewallRule
+
+	// Databases is for whom MariaDB is open, and nobody if there is none.
+	Databases []netip.Prefix `json:",omitempty"`
 
 	// Due says that a change of this has begun and has not come to its end, and Going which rules of somebody else it is to delete.
 	Due   bool     `json:",omitempty"`
@@ -55,7 +58,7 @@ func (s Server) Read() (want Wanted, there bool, err error) {
 	if err := json.Unmarshal(data, &want); err != nil {
 		return want, false, fmt.Errorf("%s: %w", Path, err)
 	}
-	for _, network := range want.SSH {
+	for _, network := range slices.Concat(want.SSH, want.Databases) {
 		if err := ident.CheckNetwork(network); err != nil {
 			return want, false, fmt.Errorf("%s: %w", Path, err)
 		}
@@ -97,6 +100,9 @@ func (w Wanted) lines(ssh []int, ipv6 bool) (lines []line) {
 	add("80", "tcp", webComment, nil)
 	add("443", "tcp", webComment, nil)
 	add("443", "udp", webComment, nil)
+	if len(w.Databases) > 0 { // or it would be everybody
+		add(api.MariaDBPort, "tcp", dbComment, w.Databases)
+	}
 	for _, r := range w.Rules {
 		if !isFixed(r, ssh) {
 			lines = append(lines, linesOf(r, commentOf(r.Note), ipv6)...)
@@ -108,7 +114,7 @@ func (w Wanted) lines(ssh []int, ipv6 bool) (lines []line) {
 // isFixed reports whether this server itself uses a port. ssh are the ports of sshd.
 func isFixed(r api.FirewallRule, ssh []int) bool {
 	port := r.Port.String()
-	return port == "443" || r.Proto == "tcp" && (port == "80" || slices.ContainsFunc(ssh, func(at int) bool { return fmt.Sprint(at) == port }))
+	return port == "443" || r.Proto == "tcp" && (port == "80" || port == api.MariaDBPort || slices.ContainsFunc(ssh, func(at int) bool { return fmt.Sprint(at) == port }))
 }
 
 // Going says which rules go that are not wanted.
@@ -149,6 +155,15 @@ func (s Server) Change(ctx context.Context, want Wanted, ssh []int) error {
 		return &UnnamedError{unnamed}
 	}
 	want.Due = true
+	if err := s.save(want); err != nil {
+		return err
+	}
+	return s.Keep(ctx, want, ssh, Named)
+}
+
+// OpenDatabases has MariaDB open for these and nobody else. Rules of somebody else stay.
+func (s Server) OpenDatabases(ctx context.Context, want Wanted, networks []netip.Prefix, ssh []int) error {
+	want.Databases, want.Due = networks, true
 	if err := s.save(want); err != nil {
 		return err
 	}
@@ -461,7 +476,7 @@ func (s Server) Look(ctx context.Context, want Wanted, ssh []int) (state State, 
 		}
 	}
 	for _, l := range f.lines {
-		if l.isOurs() && l.comment != sshComment && l.comment != webComment && l.action == "allow" && l.network+l.to+l.fromPort == "" && add(&state.Own, l) || slices.Contains(wanted, l) {
+		if l.isOurs() && l.comment != sshComment && l.comment != webComment && l.comment != dbComment && l.action == "allow" && l.network+l.to+l.fromPort == "" && add(&state.Own, l) || slices.Contains(wanted, l) {
 			continue
 		}
 		if other := (api.FirewallOther{Text: l.String(), Closes: l.closes()}); !slices.Contains(state.Others, other) {

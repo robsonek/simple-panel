@@ -73,6 +73,7 @@
   "keeps_out": "Deja fuera a alguien",
   "changed": "Las reglas cambiaron mientras tanto, así que no se hizo nada. Lo que escribiste sigue en el formulario.",
   "port_missing": "Escribe un puerto de 1 a 65535.",
+  "port_of_databases": "El puerto 3306 se abre solo para una base de datos: elige **Activar** en **Conexión directa**, en la pestaña **Bases de datos** del sitio.",
   "proto_missing": "Elige TCP o UDP.",
   "source_all": "Deja esto vacío para dejar pasar a todos.",
   "source_without_ipv6": "El firewall de este servidor no tiene reglas para IPv6, así que no se puede abrir nada para esta dirección.",

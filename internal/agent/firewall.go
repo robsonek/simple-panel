@@ -85,6 +85,9 @@ func checkFirewallRules(rules []api.FirewallRule) error {
 		if err := r.Check(); err != nil {
 			return rpc.Invalid(fmt.Sprintf("rule %d: %v", i+1, err))
 		}
+		if r.Port.String() == api.MariaDBPort && r.Proto == "tcp" {
+			return rpc.Invalid("port 3306/tcp is only opened for the databases of a site, on its tab Databases")
+		}
 		if slices.ContainsFunc(rules[:i], r.Same) {
 			return rpc.Invalid("there are two rules for port " + r.Port.String() + "/" + r.Proto)
 		}

@@ -63,6 +63,7 @@
   "direct_what": "Sem SSH, para um programa nos endereços que você informar: o seu computador ou outro servidor.",
   "direct_on": "Ativado",
   "direct_off": "Desativado",
+  "direct_closed": "Fechado",
   "direct_turned_on": "Em ativação",
   "direct_turned_off": "Em desativação",
   "direct_changed": "Em alteração",

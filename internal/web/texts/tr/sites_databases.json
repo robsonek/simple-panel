@@ -47,6 +47,7 @@
   "direct_what": "SSH olmadan, gireceğiniz adreslerdeki bir program için: bilgisayarınız ya da başka bir sunucu.",
   "direct_on": "Açık",
   "direct_off": "Kapalı",
+  "direct_closed": "Kapalı",
   "direct_turned_on": "Açılıyor",
   "direct_turned_off": "Kapatılıyor",
   "direct_changed": "Değiştiriliyor",

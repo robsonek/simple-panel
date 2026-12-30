@@ -73,6 +73,7 @@
   "keeps_out": "Sperrt jemanden aus",
   "changed": "Die Regeln wurden inzwischen geändert, deshalb ist nichts geschehen. Was Sie eingegeben haben, steht noch im Formular.",
   "port_missing": "Geben Sie einen Port von 1 bis 65535 ein.",
+  "port_of_databases": "Port 3306 öffnet sich von selbst für eine Datenbank: Wählen Sie **Einschalten** unter **Direkter Zugriff** auf dem Tab **Datenbanken** der Website.",
   "proto_missing": "Wählen Sie TCP oder UDP.",
   "source_all": "Lassen Sie das leer, um alle hereinzulassen.",
   "source_without_ipv6": "Die Firewall dieses Servers hat keine Regeln für IPv6, für diese Adresse lässt sich also nichts öffnen.",

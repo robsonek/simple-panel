@@ -42,6 +42,7 @@
   "direct_what": "Sin SSH, para un programa en las direcciones que indiques: tu ordenador u otro servidor.",
   "direct_on": "Activa",
   "direct_off": "Desactivada",
+  "direct_closed": "Cerrada",
   "direct_turned_on": "Activándose",
   "direct_turned_off": "Desactivándose",
   "direct_changed": "Cambiándose",

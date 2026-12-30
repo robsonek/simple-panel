@@ -79,6 +79,7 @@
   "keeps_out": "Keeps somebody out",
   "changed": "The rules were changed meanwhile, so nothing was done. What you typed is still in the form.",
   "port_missing": "Enter a port from 1 to 65535.",
+  "port_of_databases": "Port 3306 opens by itself for a database: choose **Turn on** under **Direct access** on the tab **Databases** of the site.",
   "proto_missing": "Choose TCP or UDP.",
   "source_all": "Leave this empty to let everybody in.",
   "source_without_ipv6": "The firewall of this server has no rules for IPv6, so nothing can be opened for this address.",

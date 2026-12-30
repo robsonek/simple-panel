@@ -88,6 +88,9 @@ type DBOutside struct {
 	Restart bool
 }
 
+// MariaDBPort is where MariaDB listens. Who reaches it from outside is only a matter of the databases, and of no other rule of the panel.
+const MariaDBPort = "3306"
+
 // MaxRemoteAddresses is how many addresses and networks a database can be open to. Each is a rule of the firewall.
 const MaxRemoteAddresses = 32
 

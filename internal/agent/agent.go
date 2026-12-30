@@ -183,7 +183,6 @@ type Agent struct {
 
 	networkPoke chan struct{} // see networkChanged
 
-	remoteAllowed bool // see LetIntoDatabases
 
 	networkLock    sync.Mutex // for a load of the rules, and all of these:
 	networkTable   string     // what the kernel had after the last load, or ""

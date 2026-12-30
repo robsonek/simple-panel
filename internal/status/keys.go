@@ -27,6 +27,8 @@ var Keys = map[string]string{
 	"firewall-off":  "there is no firewall, or it is off",
 	"firewall-open": "the firewall lets in whatever no rule is about",
 
+	"database-access": "nobody reaches a database from other addresses although it is open to them, because MariaDB has not started with that",
+
 	"backup-none":          "the server makes no backups",
 	"backup-unscheduled":   "no backup is scheduled",
 	"backup-old":           "the last backup in a place is too old, or there never was one",

@@ -84,6 +84,31 @@ func rule(t *testing.T, port, from string) api.FirewallRule {
 	return r
 }
 
+// MariaDB is open for the addresses of the databases. Without any it is open for nobody, whatever the list of the panel says.
+func TestDatabasesAreOpenForNobodyElse(t *testing.T) {
+	h := newHost(t, "allow 25/tcp")
+	s, everybody := h.server(), rule("3306", "")
+	for _, networks := range [][]netip.Prefix{{netip.MustParsePrefix("203.0.113.9/32"), netip.MustParsePrefix("2001:db8::/64")}, {netip.MustParsePrefix("198.51.100.0/24")}, nil} {
+		want := h.file()
+		want.Rules = []api.FirewallRule{everybody}
+		if err := s.OpenDatabases(t.Context(), want, networks, []int{22}); err != nil {
+			t.Fatal(err)
+		}
+		for _, from := range []string{"203.0.113.9", "203.0.113.10", "2001:db8::1", "2001:db9::1", "198.51.100.7"} {
+			is := slices.ContainsFunc(networks, func(network netip.Prefix) bool { return network.Contains(netip.MustParseAddr(from)) })
+			if h.LetsIn(from, 3306, "tcp") != is {
+				t.Errorf("%v: %s gets in: %t", networks, from, !is)
+			}
+		}
+		if state, err := s.Look(t.Context(), h.file(), []int{22}); err != nil || len(state.Missing)+len(state.Own) > 0 || len(state.Others) != 1 || h.file().Due {
+			t.Errorf("%v: %+v, %v", networks, state, err)
+		}
+	}
+	if !h.LetsIn("192.0.2.1", 25, "tcp") {
+		t.Error("a rule of somebody else is gone")
+	}
+}
+
 func TestAChangeLeavesOnlyWhatIsWanted(t *testing.T) {
 	h := newHost(t, "deny 22/tcp", "allow from 10.0.0.0/8 to any port 22 proto tcp", "allow in on wg0", "limit 443/tcp", "allow 'Nginx Full'", "reject log from 203.0.113.0/24", "allow out 25/tcp", "route allow 28", "default allow incoming")
 	h.On, h.Enabled = false, false
