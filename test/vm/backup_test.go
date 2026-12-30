@@ -1320,7 +1320,7 @@ func recoverServer(t *testing.T) {
 	}
 	p := connect("server1", [2]string{"Enter their recovery key", "wrong"}, [2]string{"This key does not open them", strings.ToLower(want.RecoveryKey)},
 		[2]string{"Is the lock to be removed?", "yes"})
-	p.wait("Nothing is deleted until you say so")
+	p.wait("Nothing is deleted there until you say")
 	p.wait("shop.test, the last one from")
 	p.wait("static.test")
 	p.wait("backup restore --all")
@@ -1344,7 +1344,7 @@ func recoverServer(t *testing.T) {
 	if left := resticS3(t, want.RecoveryKey, "snapshots"); !strings.Contains(left, "gone.test") {
 		t.Errorf("nobody has said for how long to keep the backups of the lost server:\n%s", left)
 	}
-	mustRun(t, "backup", "retention", "--days", "14", "--yes") // which the page would do after the restore
+	mustRun(t, "backup", "retention", "--days", "14", "--weeks", "0", "--months", "0", "--yes") // which the page would do after the restore
 	output(t, "/usr/bin/systemctl", "start", backupUnit)
 	left := resticS3(t, want.RecoveryKey, "snapshots")
 	t.Logf("after the third scheduled backup of the new server:\n%s", left)

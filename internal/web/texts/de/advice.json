@@ -1,7 +1,4 @@
 {
-  "network": "{problem} Das Panel versucht es alle paar Minuten noch einmal. Bis die Regeln geladen sind, laufen alle Websites wie gewohnt, aber von keiner lässt sich das Netzwerk schließen, das einer neuen ist also offen. Wenn dieser Server solche Regeln nicht kennt, gibt es nichts zu reparieren, und Sie können diese Empfehlung ausblenden. Der Befehl zeigt mehr.",
-  "open_title": {"one": "{n} Website erreicht alles auf diesem Server", "other": "{n} Websites erreichen alles auf diesem Server"},
-  "open": {"one": "Sie erreicht auch alles in den privaten Netzwerken dieses Servers, und wer in sie einbricht, ebenso. Schließen Sie ihr Netzwerk auf ihrem Tab Netzwerk.", "other": "Diese Websites erreichen auch alles in den privaten Netzwerken dieses Servers, und wer in eine von ihnen einbricht, ebenso. Schließen Sie das Netzwerk jeder einzelnen auf ihrem Tab Netzwerk, eine nach der anderen."},
   "numbers_title": "Ein neues Benutzerkonto kann eine Nummer bekommen, die für Websites gedacht ist",
   "numbers": "Mit dem Befehl bleiben neue Konten unterhalb dieser Nummern. Vorhandene ändert er nicht.",
   "people_title": {"one": "Ein Benutzerkonto hat eine Nummer, die für Websites gedacht ist", "other": "Einige Benutzerkonten haben eine Nummer, die für Websites gedacht ist"},

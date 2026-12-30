@@ -60,7 +60,7 @@ The panel does not touch these, and does not show them:
 
 If a port of Docker is open that the panel notices, **State** names it. To keep others out, publish the port only for this server, for example `127.0.0.1:8080:80` in place of `8080:80`, and use a [reverse proxy](sites.md#a-reverse-proxy).
 
-Do not use another firewall next to `ufw`, such as firewalld or a file of nftables: they remove the rules of each other. The panel has a table of its own in nftables, `simple_panel`, for [what a site reaches](sites.md#what-a-site-reaches). It is not about who reaches the server.
+Do not use another firewall next to `ufw`, such as firewalld or a file of nftables: they remove the rules of each other. The panel has a table of its own in nftables, `simple_panel`. It is about what the sites on this server reach, and not about who reaches the server. It refuses something only to [sites](sites.md#what-a-site-reaches), and changes nothing for other programs, and no other rule depends on it. If something removes it, the panel puts it back.
 
 ## If the firewall is off
 

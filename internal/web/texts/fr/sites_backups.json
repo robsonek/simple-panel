@@ -50,7 +50,7 @@
   "backup_gone": "Cette sauvegarde n’existe plus. Choisissez-en une autre.",
 
   "ask_restore": "Cela restaure {site} depuis la sauvegarde du {backup}. Le site est hors ligne un instant à la fin.",
-  "ask_replaced": "**Remplacés :** tous les fichiers dans {path}, ainsi que le contenu et les mots de passe de ses bases de données, y compris d’une base supprimée depuis. Si un mot de passe a été changé depuis parce que quelqu’un le connaissait, changez-le de nouveau. Les modifications faites à la main dans les fichiers de sa configuration disparaissent aussi.",
+  "ask_replaced": "**Remplacés :** tous les fichiers dans {path}, ainsi que le contenu et les mots de passe de ses bases de données, y compris d’une base supprimée depuis. Si un mot de passe a été changé depuis parce que quelqu’un le connaissait, changez-le de nouveau.",
   "ask_replaced_files": "**Remplacés :** tous les fichiers dans {path}.",
   "ask_replaced_databases": "**Remplacé :** le contenu de ses bases de données, y compris d’une base supprimée depuis, qui retrouve son mot de passe de cette époque.",
   "ask_stays": "**Restent :** ses paramètres, tâches cron, programmes et clés SSH, et toute base de données qui n’est pas dans la sauvegarde.",

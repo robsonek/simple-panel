@@ -77,7 +77,7 @@ func TestTheTabSSHIsNotCalmWithoutProof(t *testing.T) {
 	}
 	fields["no answer"] = []doubt{{func(p *sshPanel, _ store.Site) { p.onServer(func() { p.keysErr = rpc.Failed("no", nil) }) },
 		"So it is not known who can log in", "So it is not known who can log in"}}
-	fields["the site is being changed"] = []doubt{{func(p *sshPanel, _ store.Site) { p.requestNetwork(api.NetworkSpec{Closed: true}) },
+	fields["the site is being changed"] = []doubt{{func(p *sshPanel, _ store.Site) { p.requestNetwork(api.NetworkSpec{}) },
 		"which keys the server has can still change", "which keys the server has can still change"}}
 	fields["the keys are being changed"] = []doubt{{func(p *sshPanel, site store.Site) {
 		if _, err := p.Store.ApplySSHKeys(t.Context(), site.ID, p.keys(site).Version(), "Apply", 0, p.time); err != nil {
@@ -312,7 +312,7 @@ func TestTheTabSSHInAnotherLanguage(t *testing.T) {
 		"no answer":    {1, func(p *sshPanel, _ store.Site) { p.onServer(func() { p.keysErr = errors.New("hang up") }) }},
 		"an error":     {0, func(p *sshPanel, _ store.Site) { p.onServer(func() { p.keysErr = rpc.Failed("no", nil) }) }},
 		"unknown port": {1, func(p *sshPanel, _ store.Site) { p.onServer(func() { p.ssh.Broken = true }) }},
-		"site changes": {1, func(p *sshPanel, _ store.Site) { p.requestNetwork(api.NetworkSpec{Closed: true}) }},
+		"site changes": {1, func(p *sshPanel, _ store.Site) { p.requestNetwork(api.NetworkSpec{}) }},
 		"disabled": {1, func(p *sshPanel, site store.Site) {
 			if _, err := p.Store.UpdateSite(t.Context(), site.ID, site.Version(), func(spec *api.SiteSpec) { spec.Enabled = false }, "Robot", 0, p.time); err != nil {
 				t.Fatal(err)

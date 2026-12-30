@@ -15,8 +15,6 @@
   "nginx": "a configuração do nginx",
   "network": "as regras sobre aquilo a que os sites podem aceder na rede",
   "network_not_yet": "O agente foi iniciado e ainda não as verificou.",
-  "network_of": "o acesso na rede de {names}",
-  "network_of_not_said": "O servidor não o diz enquanto um site está a ser alterado, nem depois de uma alteração interrompida.",
   "firewall": "a firewall",
   "updates": "as atualizações",
   "pending_updates": "as atualizações pendentes",

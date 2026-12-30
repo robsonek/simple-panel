@@ -810,6 +810,13 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		"backups are off on purpose": {off("simple-panel-backup.timer", "disabled"), left("simple-panel-backup.timer", "no site is backed up by itself", "systemctl enable --now simple-panel-backup.timer")},
 		"the backups are gone": {func(h *host) { h.remove(backupConfig) }, kept(func(h *host) bool { return h.read(backupConfig) == "a repository" },
 			"there were no backups any more in /var/backups/simple-panel", "a disk that is not mounted")},
+		"nobody knows how many backups are kept": {func(h *host) {
+			h.write("/etc/simple-panel/backup/retention-problem", "no old backup is deleted, say everything")
+			h.stop("simple-panel-backup.timer")
+			h.stop("simple-panel.service")
+		}, kept(func(h *host) bool {
+			return h.active("simple-panel-backup.timer") == "active" && h.active("simple-panel.service") == "active"
+		}, "no old backup is deleted, say everything")},
 		"the backups are damaged": {func(h *host) { h.write(backupConfig, "x"); h.stop("simple-panel.service") }, func(t *testing.T, h *host, err error) {
 			named("the backups on this server cannot be used", "the config file is damaged")(t, h, err)
 			if h.active("simple-panel.service") != "active" {

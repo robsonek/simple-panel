@@ -15,8 +15,6 @@
   "nginx": "la configuration de nginx",
   "network": "les règles sur ce que les sites peuvent joindre sur le réseau",
   "network_not_yet": "L’agent a démarré et ne les a pas encore vérifiées.",
-  "network_of": "ce que {names} peuvent joindre sur le réseau",
-  "network_of_not_said": "Le serveur ne le dit pas pendant qu’un site est modifié, ou après une modification interrompue.",
   "firewall": "le pare-feu",
   "updates": "les mises à jour",
   "pending_updates": "les mises à jour en attente",

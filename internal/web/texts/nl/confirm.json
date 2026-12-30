@@ -28,7 +28,6 @@
   "do_change_the_program": "Programma wijzigen",
   "do_change_the_schedule_of_the_backups": "Back-upschema wijzigen",
   "do_change_the_site": "Website wijzigen",
-  "do_close_the_network": "Netwerk sluiten",
   "do_close_the_port": "Poort sluiten",
   "do_create_the_site": "Website aanmaken",
   "do_create_the_site_anew": "Website opnieuw aanmaken",
@@ -38,7 +37,6 @@
   "do_delete_the_program": "Programma verwijderen",
   "do_delete_the_site": "Website verwijderen",
   "do_enable_the_cron_job": "Cronjob inschakelen",
-  "do_let_this_site_reach_everything": "Deze website alles laten bereiken",
   "do_open_the_port": "Poort openen",
   "do_remove_php": "PHP verwijderen",
   "do_remove_redis": "Redis verwijderen",
@@ -57,6 +55,5 @@
   "do_set_the_password_of_the_site": "Wachtwoord van de website instellen",
   "do_take_over_redis": "Redis overnemen",
   "do_turn_off_automatic_updates": "Automatische updates uitschakelen",
-  "do_upload_a_certificate": "Certificaat uploaden",
-  "do_write_the_file_again": "Bestand opnieuw schrijven"
+  "do_upload_a_certificate": "Certificaat uploaden"
 }

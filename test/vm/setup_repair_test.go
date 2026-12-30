@@ -5,6 +5,7 @@ package vm
 import (
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -328,7 +329,50 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		ctl("daemon-reload")
 	}
 	again("everything is repaired")
+	checkDamagedDatabase(t)
 	checkFilesAreRenewed(t)
+}
+
+// checkDamagedDatabase does what the documentation says about a database that the panel cannot use, first with that from a
+// backup and then with a new one.
+func checkDamagedDatabase(t *testing.T) {
+	t.Helper()
+	const database = "/var/lib/simple-panel/panel/panel.db"
+	spec := phpSpec(t, "kept.test", setupPHP)
+	mustApply(t, spec)
+	mustRun(t, "backup", "run")
+	run := func(part string) { t.Helper(); asRootTypes(t, docBlock(t, "server.md", "sh", part)) }
+	damage := func() {
+		t.Helper()
+		output(t, "/usr/bin/systemctl", "stop", serveSock, serveUnit)
+		write(t, database, "damaged")
+		since := time.Now()
+		_ = exec.Command("/usr/bin/systemctl", "restart", serveSock, serveUnit).Run() // it ends at once
+		within(t, 30*time.Second, "the log says what to do", func() bool {
+			return strings.Contains(output(t, "/usr/bin/journalctl", "--output=cat", "--unit="+serveUnit, "--since=@"+strconv.FormatInt(since.Unix()-1, 10)), "The database of the panel")
+		})
+		run("/root/panel-database")
+	}
+	damage()
+	run("--host simple-panel")
+	waitActive(t, serveUnit)
+	if out := mustRun(t, "setup", "--non-interactive"); !strings.Contains(string(out), "\nThe server is ready.\n") {
+		t.Errorf("with the database of a backup:\n%s", out)
+	}
+
+	for _, dir := range []string{"/root/panel-database", "/root/panel-backup"} {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	damage()
+	out := mustRun(t, "setup", "--non-interactive")
+	outsideNetwork(t)
+	b := newBrowser(clientIP(2))
+	b.gate = withGate(t)
+	b.signIn(t, "admin", b.createAccount(t, out.link(t), "admin"))
+	eventually(t, "the panel has taken over the site", func() bool { return strings.Contains(b.get(t, "/sites").body, ">kept.test</a>") })
+	mustDelete(t, spec)
 }
 
 // Two firewalls work against each other, and apt removes one for the other.

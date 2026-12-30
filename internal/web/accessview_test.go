@@ -165,7 +165,6 @@ func TestThePasswordOfASiteIsNotCertainWithADoubt(t *testing.T) {
 		"Deleting":  {state(func(s *api.SiteState) { s.Deleting = true }), uncertain, "The deletion of this site was begun"},
 		"Drift":     {state(func(s *api.SiteState) { s.Drift = []string{"x was changed"} }), uncertain, "the site on the server is no longer as the panel left it. The overview says what is different."},
 		"OfServer":  {}, // they are among Drift and Warnings
-		"ByHand":    {state(func(s *api.SiteState) { s.ByHand = []string{"/etc/nginx/x.conf"} }), uncertain, "Somebody has changed files of this site on the server by hand"},
 		"Applied":   {}, // the record itself is compared, see TestTheServerHasOtherAccessSettings
 		"Attention": {state(func(s *api.SiteState) { s.Attention = "the last change was interrupted" }), uncertain, "something of the site is not complete. The last change was interrupted."},
 		"Empty":     {}, // about files
@@ -180,7 +179,7 @@ func TestThePasswordOfASiteIsNotCertainWithADoubt(t *testing.T) {
 	fields["no answer"] = doubt{func(p *accessServer) { p.fails[api.OpSiteStatus] = errors.New("no") }, unknown, "So it is not known who can open this site right now."}
 	fields["no record"] = doubt{func(p *accessServer) { p.applied = nil }, unknown, "The agent does not tell at present what the server has for this site."}
 	fields["no list"] = doubt{func(p *accessServer) { p.fails[api.OpSiteList] = rpc.Failed("no", nil) }, unknown, "So it is not known who can open this site right now."}
-	fields["a job waits"] = doubt{func(p *accessServer) { p.requestNetwork(api.NetworkSpec{Closed: true}) }, uncertain, "A job of this site has not ended yet"}
+	fields["a job waits"] = doubt{func(p *accessServer) { p.requestNetwork(api.NetworkSpec{}) }, uncertain, "A job of this site has not ended yet"}
 	for name, one := range fields {
 		if one.happens == nil {
 			continue
@@ -221,7 +220,7 @@ func TestTheServerHasOtherAccessSettings(t *testing.T) {
 			t.Errorf("%s is the same: %q", field.Name, inEnglish(got))
 		}
 	}
-	p.requestNetwork(api.NetworkSpec{Closed: true})
+	p.requestNetwork(api.NetworkSpec{})
 	wantText(t, "a job waits", p.get(p.path+"/now"), "A job is about to bring the server to the settings of the panel, which are below.")
 }
 
@@ -344,7 +343,7 @@ func TestTheTabAccessInAnotherLanguage(t *testing.T) {
 		"no answer":   {full, func(p *accessServer) { p.fails[api.OpSiteStatus] = errors.New("no") }},
 		"no list":     {full, func(p *accessServer) { p.fails[api.OpSiteList] = rpc.Failed("no", nil) }},
 		"no hash":     {api.AccessSpec{}, func(p *accessServer) { p.fails[api.OpSiteHashPassword] = errors.New("no") }},
-		"a job waits": {full, func(p *accessServer) { p.requestNetwork(api.NetworkSpec{Closed: true}); p.applied.Access.HTTP3 = false }},
+		"a job waits": {full, func(p *accessServer) { p.requestNetwork(api.NetworkSpec{}); p.applied.Access.HTTP3 = false }},
 		"no names":    {full, func(p *accessServer) { p.fails[api.OpSiteCloudflare] = errors.New("no") }},
 		"elsewhere": {full, func(p *accessServer) {
 			one := netip.MustParseAddr("203.0.113.6")
@@ -415,7 +414,6 @@ func TestWhoCanOpenASiteWithSeveralTroubles(t *testing.T) {
 	}{
 		{func() { p.state.Attention = "robot" }, "something of the site is not complete. Robot."},
 		{func() { p.state.Deleting = true }, "The deletion of this site was begun"},
-		{func() { p.state.ByHand = []string{"/etc/x.conf"}; p.state.Drift = []string{"/etc/x.conf was changed"} }, "Somebody has changed files of this site on the server by hand"},
 		{func() { p.state.Busy = true }, "A job of this site has not ended yet"},
 	}
 	records := map[string]struct {
@@ -489,7 +487,7 @@ func TestTheFormsOfTheTabAccess(t *testing.T) {
 		if !strings.Contains(page.body, `/access/cloudflare"`) {
 			t.Error("nobody asks where the names lead")
 		}
-		p.requestNetwork(api.NetworkSpec{Closed: true})
+		p.requestNetwork(api.NetworkSpec{})
 		disabled("a job runs", p.get(p.path))
 		if strings.Contains(p.get(p.path).body, `/access/cloudflare"`) { // the page is loaded again anyway
 			t.Error("a question while a job runs")
@@ -560,22 +558,6 @@ func TestAPasswordNeverOpensTheSiteFirst(t *testing.T) {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
 	}
 	p.finish(store.JobSucceeded, "")
-	// Changed by hand counts as well, and what cannot be found out.
-	for name, change := range map[string]func(){
-		"Somebody has changed files of this site on the server by hand, and this writes them again: /etc/x.conf. If something was closed there by hand, this opens it.": func() { p.state.ByHand = []string{"/etc/x.conf"} },
-		"It is not known whether somebody has changed files of this site on the server by hand.":                                                                        func() { p.fails[api.OpSiteStatus] = errors.New("no") },
-	} {
-		p.agentHas(func() {
-			p.state, p.fails = api.SiteState{Exists: true}, map[string]error{}
-			spec := p.site().Spec
-			p.applied = &spec
-			change()
-		})
-		wantText(t, name, p.save(p.get(p.path), "http3", "on"), name, "enter a new code")
-		if res := p.change(p.get(p.path), path, "user", "eve", codeField, p.code()); res.StatusCode != 409 || !strings.Contains(res.text(), name) {
-			t.Errorf("%s: a password: %d", name, res.StatusCode)
-		}
-	}
 }
 
 // What the page says of the password on the server, when it is removed or its site is asked about.
@@ -615,7 +597,7 @@ func TestWhoCanOpenASiteThatAJobWorksOn(t *testing.T) {
 	}
 	const about = "A job is about to bring the server to the settings of the panel"
 	p.agentHas(func() { p.state, p.applied.Access.BasicAuth = api.SiteState{Exists: true}, nil })
-	p.requestNetwork(api.NetworkSpec{Closed: true})
+	p.requestNetwork(api.NetworkSpec{})
 	wantText(t, "a change", p.get(p.path+"/now"), about)
 	p.finish(store.JobSucceeded, "")
 	if _, err := p.Store.DeleteSite(t.Context(), p.site().ID, p.site().Version(), "Delete", 0, p.time); err != nil {
@@ -629,22 +611,12 @@ func TestWhoCanOpenASiteThatAJobWorksOn(t *testing.T) {
 	if now := off.get(off.path + "/now"); strings.Contains(now.text(), "over http") {
 		t.Errorf("a disabled site shows nothing: %s", now.text())
 	}
-	// Two reasons, of which one is about other files.
-	off.agentHas(func() {
-		off.state.ByHand, off.state.Drift = []string{"/etc/x.conf"}, []string{"/etc/x.conf was changed", "/etc/y is missing"}
-	})
-	wantText(t, "two", off.get(off.path+"/now"), "/etc/x.conf", "the site on the server is no longer as the panel left it")
-	off.agentHas(func() { off.state.Drift = off.state.Drift[:1] })
-	if now := off.get(off.path + "/now"); strings.Contains(now.text(), "no longer as the panel left it") {
-		t.Errorf("the same twice: %s", now.text())
-	}
 }
 
 // A disabled site shows nothing to anybody. So whatever is saved for it opens nothing, whatever the server has.
 func TestNothingOpensADisabledSite(t *testing.T) {
 	for name, change := range map[string]func(p *accessServer){
 		"another password": func(p *accessServer) { p.applied.Access.BasicAuth = &api.BasicAuth{User: "eve", Hash: siteHash} },
-		"by hand":          func(p *accessServer) { p.state.ByHand = []string{"/etc/x.conf"} },
 		"not known":        func(p *accessServer) { p.fails[api.OpSiteList] = errors.New("hang up") },
 		"nothing at all": func(p *accessServer) {
 			p.fails[api.OpSiteList], p.fails[api.OpSiteStatus] = errors.New("no"), errors.New("no")

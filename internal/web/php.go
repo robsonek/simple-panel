@@ -334,7 +334,7 @@ func phpStates(facts phpFacts) (states []tabState) {
 	}
 	add(site.Status() == store.SiteAttention, uncertain, doubt, texts.Of("sites_php.now_failed"))
 	state := facts.State
-	odd := state != nil && (!state.Exists || state.Busy || state.Deleting || state.Attention != "" || len(state.Drift) > 0 || len(state.ByHand) > 0)
+	odd := state != nil && (!state.Exists || state.Busy || state.Deleting || state.Attention != "" || len(state.Drift) > 0)
 	unlisted := record == nil && len(facts.Errors) == 0 // the agent leaves out what it is working on, and what it cannot read
 	changed := texts.Of("sites_php.now_changed", "overview", overview)
 	if facts.Above {

@@ -663,7 +663,7 @@ type redisWork struct {
 // the slice, which others use as well. The caller has changeLock.
 //
 // It can be repeated after an interruption at any point.
-func (a *Agent) syncRedis(ctx, own context.Context, spec api.SiteSpec, uid int, instances []api.RedisInstance, gone []ident.RedisName, work redisWork) error {
+func (a *Agent) syncRedis(ctx context.Context, spec api.SiteSpec, uid int, instances []api.RedisInstance, gone []ident.RedisName, work redisWork) error {
 	user := spec.User.String()
 	if err := a.removeRedis(ctx, user, gone); err != nil {
 		return err
@@ -677,7 +677,7 @@ func (a *Agent) syncRedis(ctx, own context.Context, spec api.SiteSpec, uid int, 
 		}
 	}
 	slice := sliceFile(spec.Domain, user)
-	if due, err := a.mustWrite(ctx, &slice); err != nil {
+	if due, err := a.mustWrite(slice); err != nil {
 		return err
 	} else if due {
 		if err := errors.Join(a.writeFile(slice), a.reloadSlice(ctx, sliceName(user))); err != nil {
@@ -686,7 +686,7 @@ func (a *Agent) syncRedis(ctx, own context.Context, spec api.SiteSpec, uid int, 
 	}
 	var trouble []error
 	for _, instance := range instances {
-		err := a.settleRedis(ctx, own, spec, uid, instance, work)
+		err := a.settleRedis(ctx, spec, uid, instance, work)
 		if _, ok := errors.AsType[redisTrouble](err); ok {
 			trouble = append(trouble, err) // the other one can work nevertheless
 		} else if err != nil {
@@ -697,7 +697,7 @@ func (a *Agent) syncRedis(ctx, own context.Context, spec api.SiteSpec, uid int, 
 }
 
 // settleRedis is syncRedis for one instance that is wanted.
-func (a *Agent) settleRedis(ctx, own context.Context, spec api.SiteSpec, uid int, instance api.RedisInstance, work redisWork) error {
+func (a *Agent) settleRedis(ctx context.Context, spec api.SiteSpec, uid int, instance api.RedisInstance, work redisWork) error {
 	user, name := spec.User.String(), instance.Name
 	conf, unit := redisFiles(spec, uid, instance)
 	marker := redisMarker(user, name)
@@ -707,11 +707,11 @@ func (a *Agent) settleRedis(ctx, own context.Context, spec api.SiteSpec, uid int
 	}
 	cut := kind != ""
 	pass := redisPass{until: time.Now().Add(redisPatience), copied: work.copied[name], p: work.p}
-	confDue, err := a.mustWrite(own, &conf)
+	confDue, err := a.mustWrite(conf)
 	if err != nil {
 		return err
 	}
-	unitDue, err := a.mustWrite(own, &unit)
+	unitDue, err := a.mustWrite(unit)
 	if err != nil {
 		return err
 	}
@@ -720,10 +720,7 @@ func (a *Agent) settleRedis(ctx, own context.Context, spec api.SiteSpec, uid int
 		return err
 	}
 	fresh := err != nil
-	// Somebody has changed the file so that it keeps its data in the other way. As long as his file stays,
-	// so does that.
-	his := !fresh && !confDue && keepsLog(present) != instance.Refuse
-	if !fresh && !his && (work.asked || confDue || cut) {
+	if !fresh && (work.asked || confDue || cut) {
 		if _, err := a.adaptRedis(ctx, spec.User, uid, instance, pass); err != nil {
 			return redisTroubleOf(err)
 		}
@@ -752,7 +749,7 @@ func (a *Agent) settleRedis(ctx, own context.Context, spec api.SiteSpec, uid int
 			return err // it reads its files when it starts
 		}
 		// One that is starting has read its previous files. It answers nobody yet.
-		if state.running() && !his && !fresh && (cut || keepsLog(present) != instance.Refuse) {
+		if state.running() && !fresh && (cut || keepsLog(present) != instance.Refuse) {
 			if err := a.dropOtherWay(ctx, pass.client(a, spec.User, uid, name), spec.User, instance); ctx.Err() != nil {
 				return ctx.Err()
 			} else if err != nil {
@@ -814,7 +811,7 @@ func (a *Agent) renewRedis(ctx context.Context, spec api.SiteSpec, uid int, copi
 	if err != nil {
 		return err
 	}
-	return a.syncRedis(ctx, ctx, spec, uid, instances, gone, redisWork{copied: copied, p: func(line string) { tell(ctx, line) }})
+	return a.syncRedis(ctx, spec, uid, instances, gone, redisWork{copied: copied, p: func(line string) { tell(ctx, line) }})
 }
 
 // turnRedis finishes what renewSites could not: an instance that is to keep its data in the other way has to
@@ -861,7 +858,7 @@ func (a *Agent) turnSite(ctx context.Context, domain ident.Domain) (turned bool,
 		if err != nil {
 			return false, err
 		}
-		if due, err := a.mustWrite(ctx, &conf); err != nil {
+		if due, err := a.mustWrite(conf); err != nil {
 			return false, err
 		} else if !due || keepsLog(present) == wanted.Refuse {
 			continue
@@ -1072,7 +1069,7 @@ func (a *Agent) redisDrift(ctx context.Context, spec api.SiteSpec, uid int, add 
 		if runsPHP(spec) && f.path == slicePath(user) {
 			continue // checked with the other files of PHP
 		}
-		if err := add(a.checkWritten(f)); err != nil {
+		if err := add(a.check(f)); err != nil {
 			return err
 		}
 	}
@@ -1241,7 +1238,7 @@ func (a *Agent) setRedis(ctx context.Context, req api.RedisApply, work redisWork
 	for _, instance := range unknown {
 		work.p(fmt.Sprintf("Redis %s stays as it is", instance.Name))
 	}
-	err = a.syncRedis(ctx, overwriting(ctx, work.p), spec, uid, req.Instances, append(gone, req.Remove...), work) // somebody has just chosen them
+	err = a.syncRedis(ctx, spec, uid, req.Instances, append(gone, req.Remove...), work)
 	if err != nil && !isReported(err) {
 		return rpc.Failed("cannot set up Redis, save it again", err)
 	}

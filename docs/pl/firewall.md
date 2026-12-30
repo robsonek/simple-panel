@@ -60,7 +60,7 @@ Tych rzeczy panel nie rusza i nie pokazuje:
 
 Jeśli otwarty jest port Dockera, który panel zauważy, **Stan** go wymienia. Aby nie wpuszczać innych, opublikuj port tylko dla tego serwera, na przykład `127.0.0.1:8080:80` zamiast `8080:80`, i użyj [odwrotnego proxy](sites.md#a-reverse-proxy).
 
-Nie używaj obok `ufw` drugiej zapory, takiej jak firewalld albo plik nftables: takie zapory usuwają sobie nawzajem reguły. Panel ma w nftables własną tabelę, `simple_panel`, dla tego, [z czym łączą się witryny](sites.md#what-a-site-reaches). Nie dotyczy ona tego, kto ma dostęp do serwera.
+Nie używaj obok `ufw` drugiej zapory, takiej jak firewalld albo plik nftables: takie zapory usuwają sobie nawzajem reguły. Panel ma w nftables własną tabelę, `simple_panel`. Dotyczy ona tego, z czym mogą łączyć się witryny na tym serwerze, a nie tego, kto ma dostęp do serwera. Odmawia czegoś tylko [witrynom](sites.md#what-a-site-reaches). Dla innych programów niczego nie zmienia i nie zależy od niej żadna inna reguła. Jeśli coś ją usunie, panel ją przywróci.
 
 ## Gdy zapora jest wyłączona
 

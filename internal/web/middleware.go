@@ -42,17 +42,12 @@ type visit struct {
 	checked    api.SiteCheck
 	checkError error
 
-	// The same about the network of the site of this request, see askNetwork.
-	askingNetwork sync.Once
-	networkAnswer api.SiteNetwork
-	networkError  error
-
 	notTakenOver map[ident.Domain]error // why, see importSites
 
 	// takesOver: the question about a new site says that it takes over one that the server may have.
 	takesOver bool
-	// network is what a new site gets, as prepareCreation has decided: open only if the question says so.
-	network *api.NetworkSpec
+	// network are the exceptions of a site that is taken over, as the question names them.
+	network api.NetworkSpec
 
 	asked bool // what the settings open on the server, see opensOnServer
 	// bringsNetwork: the question says what the job opens in the network, also of a site that is off, see networkOpens.

@@ -244,6 +244,7 @@ func (h *host) start(root string) {
 		_, err := r.Run(ctx, sysrun.Cmd{Path: "/test/nginx-base"})
 		return err
 	}
+	const retentionProblem = "/etc/simple-panel/backup/retention-problem" // which the test has written there
 	h.backupsOn = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress) (agent.LocalBackups, error) {
 		const path = "/etc/simple-panel/backup/local.key"
 		var local agent.LocalBackups
@@ -259,6 +260,7 @@ func (h *host) start(root string) {
 			h.write(backupConfig, "a repository")
 			local.Lost = known
 		}
+		local.Elsewhere = h.optional(retentionProblem)
 		return local, nil
 	}
 	h.backupsWork = func(context.Context, sysrun.Runner) error {
@@ -432,8 +434,7 @@ func (h *host) snapshot() map[string]string {
 	h.t.Helper()
 	files := map[string]string{}
 	err := filepath.WalkDir(h.root, func(path string, d fs.DirEntry, err error) error {
-		// What was about to be written is recorded before.
-		if err != nil || !d.Type().IsRegular() || filepath.Dir(path) == h.at("/var/lib/simple-panel/written") {
+		if err != nil || !d.Type().IsRegular() {
 			return err
 		}
 		info, err := d.Info()
@@ -514,6 +515,9 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 			return exit(1, "", "cannot create it: File exists")
 		}
 		h.write(swapFile, "swap")
+		if err := os.Chmod(h.at(swapFile), 0o600); err != nil {
+			h.t.Fatal(err)
+		}
 	case "/test/install":
 		for _, name := range c.Args {
 			h.packages[name] = "installed"
@@ -769,6 +773,11 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 		}
 		h.serve(unit)
 		switch unit {
+		case swapUnit:
+			if h.optional(swapFile) != "swap" {
+				return sysrun.Result{}, &sysrun.ExitError{Cmd: systemctl, Code: 1, Stderr: "swapon failed: Invalid argument"}
+			}
+			h.write("/proc/swaps", "Filename\n"+swapFile+" file 2097148 0 -2\n")
 		case sshService:
 			if h.deaf {
 				break

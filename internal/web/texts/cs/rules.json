@@ -91,8 +91,6 @@
   "site_user": "Uživatelské jméno musí mít 1 až 64 znaků: písmena a až z nebo A až Z, číslice, . _ @ nebo -.",
   "password_length": "Heslo musí mít {least} až {most} znaků.",
   "password_letters": "Heslo může obsahovat jen písmena a až z, číslice, mezery a běžné symboly.",
-  "open_has_no_exceptions": "Web s otevřenou sítí se dostane všude, takže nemá výjimky.",
-  "open_has_application": "Web s otevřenou sítí se dostane všude, tedy i ke své aplikaci.",
   "many_exceptions": {"one": "Síť webu může mít nejvýše {n} výjimku.", "few": "Síť webu může mít nejvýše {n} výjimky.", "many": "Síť webu může mít nejvýše {n} výjimky.", "other": "Síť webu může mít nejvýše {n} výjimek."},
   "port_twice": "Port {port} tohoto serveru je zadán dvakrát.",
   "itself": "{network} je sám tento server: povolte místo toho port tohoto serveru.",

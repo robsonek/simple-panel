@@ -33,6 +33,6 @@
   "site_busy": "Jiná změna tohoto webu ještě neskončila.",
   "site_changed_not_restored": "Web se mezitím změnil. Nic se neobnovilo. Otevřete ho znovu.",
   "failed": "Panel to nedokázal provést. Důvod je v jeho logu na serveru.",
-  "disk_full": "Disk serveru je plný, takže panel nemůže nic uložit. Uvolněte místo přes SSH, například smazáním záloh starších než 7 dní: `sudo simple-panel backup retention --days 7 --only local`. Pokud tento server převzal na svém disku zálohy jiného, ztraceného serveru, platí to i pro ně, proto zvolte počet dní, který bude stačit i pro ně.",
-  "disk_full_freed": "Disk serveru je plný, takže panel nemůže nic uložit. Právě uvolnil malou rezervu, kterou si pro tento případ drží, proto zkuste totéž ještě jednou a pak vypněte nebo smažte to, co disk zaplňuje. Pokud to nepomůže, uvolněte místo přes SSH, například smazáním záloh starších než 7 dní: `sudo simple-panel backup retention --days 7 --only local`. Pokud tento server převzal na svém disku zálohy jiného, ztraceného serveru, platí to i pro ně, proto zvolte počet dní, který bude stačit i pro ně."
+  "disk_full": "Disk serveru je plný, takže panel nemůže nic uložit. Uvolněte místo přes SSH, například tím, že budete uchovávat méně záloh: `sudo simple-panel backup retention --days 7`. Příkaz nejdřív řekne, kolik jich zmizí, a teprve pak je smaže.",
+  "disk_full_freed": "Disk serveru je plný, takže panel nemůže nic uložit. Právě uvolnil malou rezervu, kterou si pro tento případ drží, proto zkuste totéž ještě jednou a pak vypněte nebo smažte to, co disk zaplňuje. Pokud to nepomůže, uvolněte místo přes SSH, například tím, že budete uchovávat méně záloh: `sudo simple-panel backup retention --days 7`. Příkaz nejdřív řekne, kolik jich zmizí, a teprve pak je smaže."
 }

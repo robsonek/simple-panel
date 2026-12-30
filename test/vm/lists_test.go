@@ -49,7 +49,7 @@ func listsOfTheMakefile(t *testing.T) map[string][]batch {
 }
 
 // sent has the files that run.sh only gives to tests with certain words in their names.
-var sent = []string{"simple-panel_old.deb", "simple-panel_new.deb", "simple-panel_released-", "repos.tar", "pebble", "versitygw"}
+var sent = []string{"simple-panel_old.deb", "simple-panel_new.deb", "repos.tar", "pebble", "versitygw"}
 
 // A name that is wrong, or a test that does not get what it needs, would otherwise only be found by a run that takes most of an hour,
 // for the release after its tag was pushed.

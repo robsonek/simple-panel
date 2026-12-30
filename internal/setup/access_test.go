@@ -3,7 +3,6 @@ package setup
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -222,7 +221,7 @@ func TestCommandsOfRootKnowTheAddressesThatAreNotAsked(t *testing.T) {
 	}
 }
 
-// Root's commands lead out of every state: they write the virtual host whatever the record says, and name what they replace.
+// Root's commands lead out of every state: they write the virtual host whatever the record says.
 func TestRootRepairsWhatNginxAsksFor(t *testing.T) {
 	off := func(h *host) error { return h.RemoveGate(t.Context()) }
 	on := func(h *host) error { return h.ResetGate(t.Context()) }
@@ -258,40 +257,6 @@ func TestRootRepairsWhatNginxAsksFor(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 		h.gateIs(c.after)
-		if named := strings.Contains(h.out.String(), "Somebody had changed "+panelConf+" by hand"); named != c.byHand {
-			t.Errorf("%s: it names the file: %v\n%s", name, named, h.out)
-		}
-	}
-}
-
-// Without the records of what the panel has written, only a file that is just as it should be is certainly not the work of somebody.
-func TestRootNamesWhatItReplacesWithoutARecord(t *testing.T) {
-	for what, do := range map[string]func(*host) error{
-		"the setup":  func(h *host) error { return h.setup(answers()) },
-		"the domain": func(h *host) error { return h.SetDomain(t.Context(), must(ident.ParseDomain("other.example.com"))) },
-		"the gate":   func(h *host) error { return h.ResetGate(t.Context()) },
-	} {
-		for file, c := range map[string]struct {
-			change func(h *host)
-			named  bool
-		}{
-			"changed": {func(h *host) { h.write(panelConf, h.read(panelConf)+"# mine\n") }, true},
-			"right":   {func(*host) {}, false},
-			"gone":    {func(h *host) { h.remove(panelConf) }, false},
-		} {
-			h := ready(t)
-			c.change(h)
-			if err := os.RemoveAll(h.at("/var/lib/simple-panel/written")); err != nil {
-				t.Fatal(err)
-			}
-			h.out.Reset()
-			if err := do(h); err != nil {
-				t.Errorf("%s, %s: %v", what, file, err)
-			}
-			if named := strings.Contains(h.out.String(), "Somebody had changed "+panelConf+" by hand"); named != c.named || strings.Contains(h.read(panelConf), "# mine") {
-				t.Errorf("%s, %s: it names the file: %v\n%s", what, file, named, h.out)
-			}
-		}
 	}
 }
 

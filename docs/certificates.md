@@ -21,7 +21,6 @@ If several things are so at once, all of them stand there, the worst first. The 
 - **Not renewed yet:** a certificate from Let's Encrypt is renewed about 30 days before its end, and this one was not. The panel orders a new one itself about 22 days before the end, and then the tab says if that fails. If you do not want to wait, look for the reason on the server: `sudo tail -n 50 /var/log/letsencrypt/letsencrypt.log`.
 - **Missing:** the certificate is not there or cannot be read. **Apply the settings again** on the overview, if it is there, repairs that.
 - **Not valid yet:** the certificate counts from a later time on, or the clock of the server is wrong.
-- **Another certificate:** somebody has changed the nginx file of the site by hand. The panel does not look after that certificate.
 - **Not known:** the server does not answer, or does not have the site.
 
 ## If no certificate comes

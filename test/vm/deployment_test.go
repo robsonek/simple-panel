@@ -204,7 +204,9 @@ func downloads(t *testing.T, command, undo string, run func(string) (string, err
 			return
 		}
 		if try == 3 || !strings.Contains(out, "curl error") && !strings.Contains(out, "could not be downloaded") {
-			t.Fatalf("%s: %v at try %d\n%s", command, err, try, out)
+			// Whose server has answered: a page of this server would be a mistake of ours.
+			addresses, _ := exec.Command("/usr/bin/getent", "ahosts", "api.github.com").CombinedOutput()
+			t.Fatalf("%s: %v at try %d, with api.github.com at\n%s\n%s", command, err, try, addresses, out)
 		}
 		time.Sleep(20 * time.Second)
 		if undo != "" {

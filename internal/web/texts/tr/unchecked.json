@@ -15,8 +15,6 @@
   "nginx": "nginx yapılandırması",
   "network": "sitelerin ağda nerelere erişeceğini belirleyen kurallar",
   "network_not_yet": "Sunucu aracısı yeni başladı ve bunlara henüz bakmadı.",
-  "network_of": "şu sitelerin ağda nerelere erişebildiği ({names})",
-  "network_of_not_said": "Sunucu bunu, bir site değiştirilirken veya yarıda kesilen bir değişiklikten sonra bildirmez.",
   "firewall": "güvenlik duvarı",
   "updates": "güncellemeler",
   "pending_updates": "bekleyen güncellemeler",

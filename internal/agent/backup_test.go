@@ -241,7 +241,7 @@ func (f *fakeRestic) run(c sysruntest.Call) (sysrun.Result, error) {
 		var list []map[string]any
 		for _, snap := range repo.snapshots {
 			list = append(list, map[string]any{"id": snap.ID, "time": snap.Time, "hostname": snap.host, "tags": snap.tags,
-				"summary": map[string]any{"total_bytes_processed": max(snap.Size, int64(snap.size())), "data_added_packed": snap.Added}})
+				"summary": map[string]any{"total_bytes_processed": max(snap.Size, int64(snap.size()))}})
 		}
 		data, err := json.Marshal(list)
 		return sysrun.Result{Stdout: string(data)}, err
@@ -336,6 +336,7 @@ func makeBackupServer(t *testing.T) (*server, *fakeRestic, *mariaServer) {
 	if again, err := s.SetUpBackups(t.Context(), quiet); again != made || err != nil {
 		t.Errorf("%+v, and then %+v, %v", made, again, err)
 	}
+	s.write(retentionPath, "14 days 0 weeks 0 months\n") // so that what goes is easy to count
 	s.apply(phpSite(t, "a.test"))
 	s.write("/var/www/a.test/public/index.html", "one")
 	s.createDB(t, "a.test", "shop", "shop")
@@ -417,7 +418,7 @@ func TestNoOperationEndangersBackups(t *testing.T) {
 		"backup.list", "backup.network", "backup.restore", "backup.run", "backup.schedule",
 		"cron.apply", "cron.output", "cron.run", "cron.status", "cron.stop",
 		"db.create", "db.drop", "db.list", "db.outside", "db.remote", "db.remote_password", "db.reset_password", "disk.usage",
-		"files.list", "files.repair", "firewall.apply", "firewall.status", "logs.tail", "nginx.check", "notify.status", "panel.gate",
+		"files.list", "firewall.apply", "firewall.status", "logs.tail", "nginx.check", "notify.status", "panel.gate",
 		"php.extension-add", "php.extension-remove", "php.install", "php.list", "php.remove", "programs.apply", "programs.output", "programs.restart", "programs.status", "redis.apply", "redis.status", "server.addresses", "server.reboot", "server.settings", "server.status", "server.versions", "service.list", "service.restart",
 		"site.apply", "site.check", "site.check-target", "site.cloudflare", "site.delete", "site.hash-password", "site.list", "site.network", "site.restore", "site.status", "site.usage",
 		"sshkeys.apply", "sshkeys.status", "tls.check", "tls.email", "tls.issue", "tls.list", "tls.status", "tls.upload", "updates.install", "updates.list", "updates.look", "updates.mode",
@@ -519,19 +520,22 @@ func wantErr(t *testing.T, err error, code string) {
 }
 
 func TestRetention(t *testing.T) {
-	s, _, _ := backupServer(t)
+	s, _, _ := emptyServer(t)
+	if keep := s.backups(t, "").Keep; keep != usualRetention || keep.Days < minRetention {
+		t.Errorf("nobody has said anything, and %v are kept", keep)
+	}
 	for _, days := range []int{-1, 0, 1, 2} {
 		if err := s.SetRetention(t.Context(), forDays(days), quiet); err == nil {
 			t.Errorf("%d days were accepted", days)
 		}
 	}
-	if days := s.backups(t, "").Places[0].Keep.Days; days != 14 {
+	if days := s.backups(t, "").Keep.Days; days != 14 {
 		t.Errorf("%d days at first, want 14", days)
 	}
 	if err := s.SetRetention(t.Context(), forDays(3), quiet); err != nil {
 		t.Fatal(err)
 	}
-	if days := s.backups(t, "").Places[0].Keep.Days; days != 3 {
+	if days := s.backups(t, "").Keep.Days; days != 3 {
 		t.Errorf("%d days, want 3", days)
 	}
 }
@@ -539,50 +543,63 @@ func TestRetention(t *testing.T) {
 // What the file has decides which backups are deleted for good, so it is read exactly or not at all.
 func TestTheFileWithTheRetention(t *testing.T) {
 	s, _, _ := backupServer(t)
-	said := func(keep keeping) answer { return answer{keep: keep, said: true} }
-	both := func(keep keeping) answers {
-		return answers{api.BackupLocal: said(keep), api.BackupRemote: said(keep)}
-	}
-	id := strings.Repeat("0a", 32)
-	for text, want := range map[string]answers{
-		"14\n":     both(keeping{Days: 14}), // if there is nothing else to say
-		" 100000 ": both(keeping{Days: 100000}),
-		"local 14 days 8 weeks\nremote 14 days 8 weeks\n":               both(keeping{Days: 14, Weeks: 8}),
-		"local 7 days\nremote not said\n":                               {api.BackupLocal: said(keeping{Days: 7}), api.BackupRemote: {}},
-		"local not said\nremote waits\n":                                {api.BackupLocal: {}, api.BackupRemote: {waits: true}},
-		"local 7 days\nremote 14 days 8 weeks 12 months\n":              {api.BackupLocal: said(keeping{Days: 7}), api.BackupRemote: said(keeping{Days: 14, Weeks: 8, Months: 12})},
-		"remote 3 days 12 months\nlocal not said\n":                     {api.BackupLocal: {}, api.BackupRemote: said(keeping{Days: 3, Months: 12})},
-		"local 7 days\nremote 7 days for " + id + "\n":                  {api.BackupLocal: said(keeping{Days: 7}), api.BackupRemote: {keep: keeping{Days: 7}, said: true, of: id}},
-		"local 7 days for " + id + "\nremote 7 days 8 weeks for none\n": {api.BackupLocal: {keep: keeping{Days: 7}, said: true, of: id}, api.BackupRemote: {keep: keeping{Days: 7, Weeks: 8}, said: true, of: noRepository}},
-	} {
+	const whole = "14 days 8 weeks 12 months\n"
+	for text, want := range map[string]keeping{whole: usualRetention, "3 days 0 weeks 0 months\n": {Days: 3}} {
 		s.write(retentionPath, text)
-		got, err := s.answers()
-		if err != nil || !maps.Equal(got, want) {
+		if got, err := s.retention(); err != nil || got != want {
 			t.Errorf("%q: %v, %v", text, got, err)
 		}
-		s.write(retentionPath, string(got.format()))
-		if again, err := s.answers(); err != nil || !maps.Equal(again, want) {
-			t.Errorf("%q is written as %q: %v, %v", text, got.format(), again, err)
-		}
 	}
-	for _, text := range []string{"", "\n", "2", "-14", "14 days", "14 8 12", "remote 14 days\n", "local 14 days 8 weeks 12 months\n",
-		"local 2 days\nremote 14 days\n", "local 14\nremote 14 days\n", "local 14 days 8 weeks 12\nremote 14 days\n", "local 14 days 12 months 8 weeks\nremote 14 days\n", "local 14 days\nlocal 15 days\n", "local not said\nlocal 14 days\nremote 14 days\n", "other 14 days\nremote 14 days\n",
-		"local 99999999999999999999 days\nremote 14 days\n", "local 14 days 99999999999999999999 weeks\nremote 14 days\n", "local -14 days\nremote 14 days\n", "local 14 days -8 weeks\nremote 14 days\n", "local 14 days\n\nremote 14 days\n",
-		"local 14 days\nremote 14 days for 0a\n", "local 14 days\nremote 14 days for \n", "local 14 days\nremote waits for " + id + "\n"} {
+	wrong := []string{"", "\n", "14\n", "14 days\n", "14 8 12\n", "2 days 8 weeks 12 months\n", "14 days -8 weeks 12 months\n", "14 days 12 months 8 weeks\n", "local " + whole, whole + whole,
+		"99999999999999999999 days 8 weeks 12 months\n", "14 days 99999999999999999999 weeks 12 months\n"}
+	for end := range len(whole) { // it was cut off
+		wrong = append(wrong, whole[:end])
+	}
+	for _, text := range wrong {
 		s.write(retentionPath, text)
-		if got, err := s.answers(); err == nil {
+		if got, err := s.retention(); err == nil || got != (keeping{}) {
 			t.Errorf("%q was read as %v", text, got)
 		}
 	}
-	whole := "local 14 days 8 weeks 12 months\nremote 14 days 8 weeks 12 months for " + id + "\n"
-	for end := range len(whole) {
-		s.write(retentionPath, whole[:end])
-		if got, err := s.answers(); err == nil {
-			t.Errorf("%q, which is cut off, was read as %v", whole[:end], got)
+}
+
+// Somebody has deleted the file. Nobody knows then what root has said, so nothing goes, and another setup does not make it up.
+func TestAMissingFileWithTheRetentionDeletesNothing(t *testing.T) {
+	s, r, _ := backupServer(t)
+	repo := r.repos[localAddress]
+	repo.snapshots = daily(s, "a.test", 400, 1)
+	if err := s.SetRetention(t.Context(), forDays(3000), quiet); err != nil {
+		t.Fatal(err)
+	}
+	s.mustDo(os.Remove(s.at(retentionPath)))
+	const says = "backup retention --days N --weeks N --months N"
+	for range 2 {
+		s.setClock(r, s.now().AddDate(0, 0, 1))
+		s.backUp(t)
+		if state, err := s.loadBackupState(); err != nil || !strings.Contains(state.place(api.BackupLocal).ExpiryError, says) {
+			t.Errorf("the run says %q, %v", state.place(api.BackupLocal).ExpiryError, err)
+		}
+		for _, text := range []string{"", "14 days 8 wee"} { // the setup goes on, and says it
+			if text != "" {
+				s.write(retentionPath, text)
+			}
+			if local, err := s.SetUpBackups(t.Context(), quiet); err != nil || !strings.Contains(local.Elsewhere, says) || strings.Contains(local.Kept, "14") {
+				t.Errorf("%q: the setup says %+v, %v", text, local, err)
+			}
+			s.mustDo(os.RemoveAll(s.at(retentionPath)))
 		}
 	}
-	if got := string(both(keeping{Days: 14}).format()); got != "14\n" {
-		t.Errorf("days alone are written as %q", got)
+	if n := count(repo, "a.test"); n != 402 {
+		t.Errorf("%d of 402 are left", n)
+	}
+	if err := s.SetRetention(t.Context(), RetentionChange{Days: times(14)}, quiet); err == nil || !strings.Contains(err.Error(), says) {
+		t.Errorf("days alone: %v", err)
+	}
+	if err := s.SetRetention(t.Context(), forDays(14), quiet); err != nil {
+		t.Error(err)
+	}
+	if n := count(repo, "a.test"); n > 16 {
+		t.Errorf("with an answer: %d of 402 are left", n)
 	}
 }
 
@@ -625,25 +642,22 @@ func TestChangingTheRetention(t *testing.T) {
 		}
 	}
 	refused(RetentionChange{}, "say how many")
-	refused(RetentionChange{Weeks: times(8)}, "nobody has said yet for how many days backups are kept on this server")
 	refused(RetentionChange{Days: times(14), Weeks: times(-1)}, "less than 0")
 	refused(RetentionChange{Days: times(2), Weeks: times(8)}, "at least 3 days")
 	refused(forDays(math.MaxInt), "at most")
-	good(RetentionChange{Days: times(14), Weeks: times(8), Months: times(12)}, "local 14 days 8 weeks 12 months\nremote 14 days 8 weeks 12 months\n",
+	good(RetentionChange{Days: times(14), Weeks: times(8), Months: times(12)}, "14 days 8 weeks 12 months\n",
 		"From now on, backups are kept for 14 days, and the newest one of each of the last 8 weeks and 12 months that have one. It was 14 days")
 	// Several messages tell to say the days again. That ends nothing else.
-	good(forDays(10), "local 10 days 8 weeks 12 months\nremote 10 days 8 weeks 12 months\n")
-	good(RetentionChange{Weeks: times(0), Months: times(3), Only: api.BackupLocal}, "local 10 days 3 months\nremote 10 days 8 weeks 12 months\n",
-		"From now on, backups on this server are kept for 10 days, and the newest one of each of the last 3 months that have one. It was 10 days, and the newest one of each of the last 8 weeks and 12 months that have one")
-	good(forDays(7), "local 7 days 3 months\nremote 7 days 8 weeks 12 months\n", "From now on, backups in the remote place are kept for 7 days, and the newest one of each of the last 8 weeks and 12 months that have one. It was 10 days, and the newest one of each of the last 8 weeks and 12 months that have one")
-	good(RetentionChange{Weeks: times(0), Months: times(0)}, "7\n")
-	good(forDays(7), "7\n", "From now on, backups are kept for 7 days")
+	good(RetentionChange{Days: times(10)}, "10 days 8 weeks 12 months\n")
+	good(RetentionChange{Weeks: times(0)}, "10 days 0 weeks 12 months\n", "From now on, backups are kept for 10 days, and the newest one of each of the last 12 months that have one. It was 10 days, and the newest one of each of the last 8 weeks and 12 months that have one")
+	good(forDays(7), "7 days 0 weeks 0 months\n")
+	good(forDays(7), "7 days 0 weeks 0 months\n", "From now on, backups are kept for 7 days")
 
 	// Nobody knows what a damaged file has had, so nothing of it is taken for none.
-	s.write(retentionPath, "local 7 days\nremote 7 days 8 wee")
-	refused(forDays(7), "say everything")
-	refused(RetentionChange{Days: times(7), Weeks: times(8), Months: times(12), Only: api.BackupRemote}, "say everything")
-	good(RetentionChange{Days: times(7), Weeks: times(8), Months: times(0)}, "local 7 days 8 weeks\nremote 7 days 8 weeks\n", "From now on, backups are kept for 7 days, and the newest one of each of the last 8 weeks that have one")
+	s.write(retentionPath, "7 days 8 wee")
+	refused(RetentionChange{Days: times(7)}, "say everything")
+	refused(RetentionChange{Weeks: times(7), Months: times(3)}, "say everything")
+	good(RetentionChange{Days: times(7), Weeks: times(8), Months: times(0)}, "7 days 8 weeks 0 months\n", "From now on, backups are kept for 7 days, and the newest one of each of the last 8 weeks that have one")
 }
 
 // Somebody restores a site from its oldest backup in the moment in which that expires. A site that was
@@ -689,7 +703,7 @@ func TestARestoreThatBeginsBeforeTheExpiryIsSeen(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- s.forgetExpired(t.Context(), local, found, nil, quiet) }()
+	go func() { done <- s.forgetExpired(t.Context(), local, found, quiet) }()
 	for held := false; !held; {
 		if held, err = s.isHeld(expiryLock); err != nil {
 			t.Fatal(err)
@@ -750,8 +764,8 @@ func TestTheBackupsOfASiteThatHasComeBack(t *testing.T) {
 	if err := s.SetRetention(t.Context(), forDays(14), quiet); err != nil {
 		t.Fatal(err)
 	}
-	if a, b := count(repo, "a.test"), count(repo, "gone.test"); a != 6 || b != 1 {
-		t.Errorf("%d are left of the site that is there, want all 6, and %d of the other one, want the last", a, b)
+	if a, b := count(repo, "a.test"), count(repo, "gone.test"); a != 6 || b != 0 {
+		t.Errorf("%d are left of the site that is there, want all 6, and %d of the other one, want none", a, b)
 	}
 }
 
@@ -779,141 +793,56 @@ func TestAnUnknownLockKeepsTheBackups(t *testing.T) {
 	}
 }
 
-// The answer to a clock that was wrong names a number of days. It must be the one of the place, for that
-// place alone if the other one has another, or whoever follows it would shorten or answer for the other one.
+// The answer to a clock that was wrong names a number of days. It must be the one that counts, or whoever follows it would keep
+// fewer.
 func TestTheAnswerToAWrongClockChangesNoNumber(t *testing.T) {
 	s, r, _ := backupServer(t)
-	remote := s.remote(t)
-	for text, want := range map[string]string{
-		"30\n": "retention --days 30",
-		"local 14 days 8 weeks\nremote 14 days\n": "retention --days 14",
-		"local 7 days\nremote 30 days\n":          "retention --days 30 --only remote",
-		"local not said\nremote 14 days\n":        "retention --days 14 --only remote",
-	} {
-		r.repos[remote].snapshots = []fakeSnapshot{madeAt("a.test", "", s.now().AddDate(0, 0, 9))}
-		s.write(retentionPath, text)
-		s.backUp(t)
-		if said := s.backups(t, "").Places[1].ExpiryError; !strings.HasSuffix(said, want) {
-			t.Errorf("%q: %q, want %q at the end", text, said, want)
-		}
+	r.repos[s.remote(t)].snapshots = []fakeSnapshot{madeAt("a.test", "", s.now().AddDate(0, 0, 9))}
+	s.write(retentionPath, "30 days 8 weeks 0 months\n")
+	s.backUp(t)
+	if said := s.backups(t, "").Places[1].ExpiryError; !strings.HasSuffix(said, "retention --days 30") {
+		t.Errorf("%q", said)
 	}
 }
 
-// The numbers of one place are never those of the other one, whatever is done with them.
-func TestOnlyOnePlace(t *testing.T) {
-	const remote = remoteAddress
-	start := func(file string, days int) (*server, *fakeRestic) {
-		t.Helper()
-		s, r, _ := backupServer(t)
-		s.remote(t)
-		for _, address := range []string{localAddress, remote} {
-			r.repos[address].snapshots = daily(s, "a.test", 40+days, days)
-		}
-		s.write(retentionPath, file)
-		return s, r
-	}
-	left := func(r *fakeRestic) [2]int {
-		return [2]int{count(r.repos[localAddress], "a.test"), count(r.repos[remote], "a.test")}
-	}
-
-	// Ten days without a backup are a pause only for the place that keeps them for five days.
-	s, r := start("local 30 days\nremote 5 days\n", 10)
-	s.backUp(t)
-	if got := left(r); got[0] == 42 || got[1] != 42 {
-		t.Errorf("after ten days without a backup %v are left, want less than 42 here and all 42 there", got)
-	}
-	s, r = start("local 5 days\nremote 30 days\n", 10)
-	s.backUp(t)
-	if got := left(r); got[0] != 42 || got[1] == 42 {
-		t.Errorf("after ten days without a backup %v are left, want all 42 here and less there", got)
-	}
-
-	// The command only touches the place that it is about. Backups with a time in the future are only
-	// taken for right where root has read of them.
-	for _, only := range []string{api.BackupLocal, api.BackupRemote} {
-		s, r = start("30\n", 0)
-		for _, address := range []string{localAddress, remote} {
-			r.repos[address].snapshots = append(r.repos[address].snapshots, madeAt("a.test", "", s.now().AddDate(0, 0, 9)))
-		}
-		if err := s.SetRetention(t.Context(), RetentionChange{Days: times(5), Only: only}, quiet); err != nil {
-			t.Fatal(err)
-		}
-		if got := left(r); got[1] != 42 || (got[0] == 42) != (only == api.BackupRemote) {
-			t.Errorf("--only %s: %v are left of 42", only, got)
-		}
-		state, err := s.loadBackupState()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, place := range []string{api.BackupLocal, api.BackupRemote} {
-			if noted := len(state.place(place).Misdated) > 0; noted != (place == only) {
-				t.Errorf("--only %s: that of %s with a time in the future is noted: %v", only, place, noted)
-			}
-		}
-	}
-}
-
-// Each place deletes by its own numbers, night after night, and nothing while they cannot be read.
-func TestEachPlaceKeepsWhatWasSaidForIt(t *testing.T) {
+// Every place deletes by the same numbers, night after night, and nothing while they cannot be read.
+func TestEveryPlaceKeepsTheSame(t *testing.T) {
 	s, r, _ := backupServer(t)
 	remote := s.remote(t)
 	for _, address := range []string{localAddress, remote} {
 		r.repos[address].snapshots = daily(s, "a.test", 100, 1)
 	}
-	night := func(when string, local, elsewhere int) {
+	left := func(when string, local, elsewhere int) {
 		t.Helper()
-		s.setClock(r, s.now().AddDate(0, 0, 1))
-		s.backUp(t)
 		if a, b := count(r.repos[localAddress], "a.test"), count(r.repos[remote], "a.test"); a != local || b != elsewhere {
 			t.Errorf("%s: %d backups on this server and %d in the remote place, want %d and %d", when, a, b, local, elsewhere)
 		}
 	}
-	s.write(retentionPath, "local 3 days\nremote 3 days 8 weeks 12 mon")
-	night("the file is damaged", 101, 101)
+	night := func() {
+		t.Helper()
+		s.setClock(r, s.now().AddDate(0, 0, 1))
+		s.backUp(t)
+	}
+	s.write(retentionPath, "3 days 8 weeks 12 mon")
+	night()
+	left("the file is damaged", 101, 101)
 	if state, err := s.loadBackupState(); err != nil || !strings.Contains(state.place(api.BackupRemote).ExpiryError, "backup retention --days N --weeks N --months N") {
 		t.Errorf("the nightly run says %q, %v", state.place(api.BackupRemote).ExpiryError, err)
 	}
-	if _, err := s.listBackups(t.Context(), api.BackupQuery{}, quiet); err == nil || !strings.Contains(err.Error(), "so none is deleted") || !strings.Contains(err.Error(), "backup retention --days N --weeks N --months N") {
+	if _, err := s.listBackups(t.Context(), api.BackupQuery{}, quiet); err == nil || !strings.Contains(err.Error(), "no old backup is deleted") || !strings.Contains(err.Error(), "backup retention --days N --weeks N --months N") {
 		t.Errorf("the panel says %v", err)
-	}
-	for _, line := range []string{"local", "remote"} { // the other place then has the usual 14 days
-		if err := s.SetRetention(t.Context(), RetentionChange{Days: times(3), Weeks: times(0), Months: times(0), Only: line}, quiet); err == nil {
-			t.Error("a damaged file was replaced for one place")
-		}
 	}
 	if err := s.SetRetention(t.Context(), RetentionChange{Days: times(200), Weeks: times(4), Months: times(3)}, quiet); err != nil {
 		t.Fatal(err)
 	}
-	night("longer than there are any", 102, 102)
-	if err := s.SetRetention(t.Context(), RetentionChange{Days: times(3), Weeks: times(0), Months: times(0), Only: api.BackupLocal}, quiet); err != nil {
+	night()
+	left("longer than there are any", 102, 102)
+	if err := s.SetRetention(t.Context(), forDays(3), quiet); err != nil {
 		t.Fatal(err)
 	}
-	if n := count(r.repos[remote], "a.test"); n != 102 {
-		t.Errorf("%d are left in the remote place, about which nothing was said", n)
-	}
-	if err := s.SetRetention(t.Context(), RetentionChange{Days: times(3), Only: api.BackupRemote}, quiet); err != nil {
-		t.Fatal(err)
-	}
-	if n := count(r.repos[localAddress], "a.test"); n != 3 { // none was made on the first day of this test
-		t.Errorf("%d are left on this server", n)
-	}
-	list := s.backups(t, "")
-	if a, b := list.Places[0].Keep, list.Places[1].Keep; a != (keeping{Days: 3}) || b != (keeping{Days: 3, Weeks: 4, Months: 3}) {
-		t.Errorf("the panel shows %+v and %+v", a, b)
-	}
-	for range 40 {
-		s.setClock(r, s.now().AddDate(0, 0, 1))
-		s.backUp(t)
-	}
-	weeks, months := map[time.Time]bool{}, map[time.Time]bool{}
-	for _, snap := range r.repos[remote].snapshots {
-		if snap.host == "a.test" {
-			weeks[monday(snap.Time)], months[firstOfMonth(snap.Time)] = true, true
-		}
-	}
-	if n := count(r.repos[localAddress], "a.test"); n != 4 || len(weeks) < 4 || len(months) != 3 {
-		t.Errorf("after 40 nights %d on this server, %d weeks and %d months in the remote place", n, len(weeks), len(months))
-	}
+	left("in the remote place, the next night does it", 3, 102) // none was made on the first day of this test
+	night()
+	left("after that night", 3, 3)
 }
 
 func TestSecretsStayOutOfArgumentsAndAnswers(t *testing.T) {

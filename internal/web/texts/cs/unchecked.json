@@ -15,8 +15,6 @@
   "nginx": "konfigurace nginx",
   "network": "pravidla pro to, kam se weby v síti dostanou",
   "network_not_yet": "Agent se právě spustil a ještě se na ně nepodíval.",
-  "network_of": "kam se v síti dostanou weby: {names}",
-  "network_of_not_said": "Server to neuvádí, když se web právě mění, ani po změně, která byla přerušena.",
   "firewall": "firewall",
   "updates": "aktualizace",
   "pending_updates": "čekající aktualizace",

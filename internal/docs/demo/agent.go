@@ -193,17 +193,11 @@ func settings() api.ServerSettings {
 	return api.ServerSettings{ClockSynced: true, ClockKnown: true, Zone: zone, Access: &api.PanelAccess{}}
 }
 
-// network says what a site has reached. The shop has tried to send a mail through a mail server on this server.
+// network says what a site was refused. The shop has tried to send a mail through a mail server on this server.
 func network(spec api.SiteSpec) api.SiteNetwork {
-	answer := api.SiteNetwork{Network: spec.Network, Applied: &spec, Rules: api.NetworkRulesLoaded, Since: at(time.November, 27, 4, 2)}
-	mail := must(ident.ParsePort("25"))
-	note := api.NetworkNote{First: at(time.December, 20, 18, 2), Port: &mail, Protocols: []string{"tcp"}, Offer: true,
-		Use: &api.NetworkUse{Listeners: []api.NetworkListener{{Service: "postfix", Program: "master"}}}}
-	switch spec.Domain.String() {
-	case shopSite:
-		answer.Refused.Here = []api.NetworkNote{note}
-	case blogSite:
-		answer.Reached.Here = []api.NetworkNote{note}
+	answer := api.SiteNetwork{Applied: spec, Rules: api.NetworkRulesLoaded, Since: at(time.November, 27, 4, 2)}
+	if spec.Domain.String() == shopSite {
+		answer.Refused = []api.NetworkNote{{First: at(time.December, 20, 18, 2), Port: must(ident.ParsePort("25")), Protocols: []string{"tcp"}}}
 	}
 	return answer
 }
@@ -409,9 +403,9 @@ var restoredFrom = snapshot(blogSite, api.BackupLocal, at(time.December, 3, 12, 
 // backups is what is known about all backups, or also about those of one site.
 func backups(name string) api.BackupList {
 	place := func(name, address string, took time.Duration) api.BackupPlace {
-		return api.BackupPlace{Name: name, Keep: api.BackupKeep{Days: keptDays}, Address: address, LastRun: lastBackup.Add(took), LastSuccess: lastBackup.Add(took), Checked: at(time.December, 20, 0, 9)}
+		return api.BackupPlace{Name: name, Address: address, LastRun: lastBackup.Add(took), LastSuccess: lastBackup.Add(took), Checked: at(time.December, 20, 0, 9)}
 	}
-	list := api.BackupList{Ready: true, Hours: 6, Next: lastBackup.Add(6 * time.Hour),
+	list := api.BackupList{Ready: true, Keep: api.BackupKeep{Days: keptDays, Weeks: 8, Months: 12}, Hours: 6, Next: lastBackup.Add(6 * time.Hour),
 		Places: []api.BackupPlace{place(api.BackupLocal, localBackups, 52*time.Second), place(api.BackupRemote, remoteBackups, 3*time.Minute)},
 		Deleted: []api.DeletedSite{{Domain: domain(goneSite), Last: at(time.December, 11, 16, 30),
 			Places: []string{api.BackupLocal, api.BackupRemote}, Expires: true}},

@@ -13,7 +13,7 @@
   "what_it_gets": "Die Website bekommt ein selbstsigniertes Zertifikat, vor dem Browser warnen, und von selbst eines von Let's Encrypt, sobald ihre DNS-Einträge auf diesen Server zeigen.",
   "closed": "Das Netzwerk der Website ist geschlossen: Sie erreicht das Internet, ihre Datenbanken und die Websites auf diesem Server. Was sie hier sonst noch braucht, erlauben Sie auf ihrem Tab Netzwerk. [Mehr dazu](more)",
   "closed_proxy": "Die Anwendung hinter einem Reverse-Proxy ist kein Teil der Website, das schränkt sie also nicht ein.",
-  "cannot_close": "{why} Deshalb ist eine neue Website offen: Sie erreicht alles auf diesem Server und in seinen privaten Netzwerken, und wer in sie einbricht, ebenso. Dafür ist ein Code nötig. Damit sie von Anfang an geschlossen ist, lassen Sie das zuerst reparieren. Das Panel versucht es alle paar Minuten von selbst noch einmal. Warten Sie also nach einer Reparatur einen Moment und laden Sie diese Seite neu.",
+  "cannot_close": "{why} Bis das repariert ist, lässt sich die Website nicht erstellen.",
   "create": "Website erstellen",
   "cancel": "Abbrechen",
   "there_with_redis": "Diese Website ist schon auf dem Server, mit Redis, das nur Websites mit PHP haben können. Wählen Sie eine Art mit PHP. Danach können Sie das Redis entfernen und die Art ändern.",
@@ -31,11 +31,6 @@
   "ask_backups": "Es gibt Backups einer Website {site}, die nicht mehr auf diesem Server ist, das letzte vom {time}. Damit wird eine neue Website ohne die Dateien und Datenbanken der alten erstellt, und die Backups der neuen Website treten Tag für Tag an die Stelle der alten.",
   "ask_backups_instead": "Um die alte Website zurückzubekommen, erstellen Sie sie nicht hier, sondern stellen Sie sie auf der Seite Backups wieder her.",
   "ask_network_stays": "Was sie im Netzwerk erreicht, bleibt: {network}",
-  "ask_not_closable": "{why} Bis das repariert ist, lässt sich die Website nicht übernehmen.",
-  "ask_open": "Deshalb ist das Netzwerk von {site} offen: Die Website, und wer in sie einbricht, erreicht alles auf diesem Server und in seinen privaten Netzwerken, auch die Anwendungen hinter anderen Websites, an deren Passwörtern vorbei.",
-  "ask_open_also": "Deshalb ist das Netzwerk von {site} dann offen, auch wenn es geschlossen war: Die Website, und wer in sie einbricht, erreicht alles auf diesem Server und in seinen privaten Netzwerken, auch die Anwendungen hinter anderen Websites, an deren Passwörtern vorbei.",
   "ask_network_not_known": "Es ist nicht bekannt, was sie jetzt im Netzwerk erreicht. Danach ist ihr Netzwerk geschlossen: Was sie außer ihren Datenbanken und den Websites auf diesem Server oder in einem privaten Netzwerk braucht, erlauben Sie auf ihrem Tab Netzwerk.",
-  "ask_closed": "Das Netzwerk der Website ist geschlossen.",
-  "network_closed": "Das Netzwerk der Website ist {network}.",
-  "network_open": "Das Netzwerk der Website ist {network}. Die Website, und wer in sie einbricht, erreicht also alles auf diesem Server und in seinen privaten Netzwerken, auch die Anwendungen hinter anderen Websites, an deren Passwörtern vorbei. Sie können es danach auf ihrem Tab Netzwerk schließen."
+  "network_closed": "Das Netzwerk der Website ist {network}."
 }

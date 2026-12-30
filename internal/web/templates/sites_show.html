@@ -71,7 +71,7 @@
   <li>{{text "sites_show.next_key" "ssh" (printf "/sites/%d/ssh" .ID)}}</li>
   <li>{{if .Laravel}}{{text "sites_show.next_project" "dir" .Dir}}{{else}}{{text "sites_show.next_files" "dir" .Dir}}{{end}}</li>
   {{if .Databases}}<li>{{text "sites_show.next_database" "databases" (printf "/sites/%d/databases" .ID)}}</li>{{end}}
-  {{if .Closed}}<li>{{text "sites_show.next_network" "network" (printf "/sites/%d/network" .ID)}}</li>{{end}}
+  {{if .Databases}}<li>{{text "sites_show.next_network" "network" (printf "/sites/%d/network" .ID)}}</li>{{end}}
 </ol>
 {{with guideOf .Spec}}<p><a href="{{docs .Page}}" target="_blank" rel="noopener">{{text "sites_show.step_by_step" "name" .Title}}<span class="visually-hidden">, {{text "sites_show.new_tab"}}</span></a></p>{{end}}
 {{- end}}
@@ -81,12 +81,6 @@
   {{if .Backups}}<a class="btn btn-primary" href="/sites/{{.ID}}/backups">{{text "sites_show.restore"}}</a>{{end}}
   <a class="btn" href="/sites/{{.ID}}/settings#delete">{{text "sites_show.delete_here"}}</a>
   <form method="post" action="/sites/{{.ID}}/recreate">{{template "site-version" .}}<button class="btn">{{text "sites_show.recreate"}}</button></form>
-</div>
-{{- end}}
-{{if .ByHand -}}
-<div class="alert alert-warning mt-3 mb-0" role="status">
-  <p class="mb-0">{{text "sites_show.by_hand_lost"}}</p>
-  {{template "own-directives" .Repair.Spec.Domain}}
 </div>
 {{- end}}
 {{with .Repair -}}

@@ -180,8 +180,6 @@ Nowy serwer pokazuje logowanie każdemu, kto może połączyć się z panelem. M
 
 Aby je zmienić, zrób to samo jeszcze raz. Jeśli zostawisz pole **Nowe hasło** puste, zostaje obecne. Aby usunąć hasło, wybierz tam **Usuń hasło**. Razem z nim znika lista [adresów, które nie są o nie pytane](#addresses-that-are-not-asked-for-it). Na serwerze `sudo simple-panel access reset` tworzy nowe hasło dla nazwy użytkownika `panel`, także gdy nie było żadnego, a `sudo simple-panel access off` je usuwa.
 
-Jeśli ktoś ręcznie zmienił plik nginx dla panelu, panel niczego tu nie zmienia i o tym mówi. Oba polecenia zapisują ten plik od nowa i podają jego nazwę.
-
 ### Adresy, które nie są o nie pytane
 
 Jeśli często łączysz się z tych samych adresów, na przykład z domu i z biura, wpisz je w tym samym formularzu w polu **Te adresy nie są o nie pytane**. Stamtąd trafiasz od razu do logowania w panelu, a wszyscy inni są najpierw pytani o hasło przed nim. Twoje własne hasło i kod są potrzebne wszędzie.

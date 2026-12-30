@@ -1,7 +1,4 @@
 {
-  "network": "{problem} El panel lo intenta de nuevo cada pocos minutos. Hasta que se carguen las reglas, todos los sitios funcionan como siempre, pero no se puede cerrar la red de ninguno, así que la de uno nuevo está abierta. Si este servidor no admite reglas de este tipo, no hay nada que reparar y puedes ocultar esto. El comando muestra más.",
-  "open_title": {"one": "{n} sitio tiene acceso a todo en este servidor", "many": "{n} de sitios tienen acceso a todo en este servidor", "other": "{n} sitios tienen acceso a todo en este servidor"},
-  "open": {"one": "También tiene acceso a todo en las redes privadas de este servidor, igual que quien logre entrar en él. Cierra su red en su pestaña Red.", "many": "También tienen acceso a todo en las redes privadas de este servidor, igual que quien logre entrar en uno de ellos. Cierra la red de cada uno en su pestaña Red, uno tras otro.", "other": "También tienen acceso a todo en las redes privadas de este servidor, igual que quien logre entrar en uno de ellos. Cierra la red de cada uno en su pestaña Red, uno tras otro."},
   "numbers_title": "Una cuenta nueva puede recibir un número reservado para los sitios",
   "numbers": "El comando mantiene las cuentas nuevas por debajo de estos números y no cambia ninguna de las que ya existen.",
   "people_title": {"one": "Una cuenta tiene un número reservado para los sitios", "many": "Algunas cuentas tienen un número reservado para los sitios", "other": "Algunas cuentas tienen un número reservado para los sitios"},

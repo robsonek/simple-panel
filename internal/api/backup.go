@@ -125,6 +125,7 @@ type BackupList struct {
 	// Restoring: the site that was asked for is being restored. Running also counts backups, of
 	// which none has to do with a site that is not on the server.
 	Restoring bool
+	Keep      BackupKeep // in every place that does not say something else, see BackupPlace
 	Places    []BackupPlace
 	Snapshots []BackupSnapshot // of the site that was asked for, the newest first
 	// Newest is the one of Snapshots that a restore takes if nobody chooses one: not always the
@@ -158,9 +159,7 @@ type BackupPlace struct {
 	CheckError  string // what the last check found
 	ExpiryError string // why no old backup was deleted in the last run
 	KeepsAll    bool   // this server never deletes anything there
-	// Keep says which backups stay there. It means nothing if KeepsAll or AsksRetention is set.
-	Keep BackupKeep
-	// AsksRetention: nothing expires there until root says for how long to keep backups.
+	// AsksRetention: nothing expires there until root says how many backups are to be kept.
 	AsksRetention bool
 	// Own is how the place does itself, which a single site cannot change. It is nil before the first run of
 	// everything has ended.
@@ -177,7 +176,7 @@ type PlaceItself struct {
 	Whole       bool // nothing could be saved there, of no site
 }
 
-// BackupKeep says which backups of each site stay in a place: all of the last days, and the newest one of
+// BackupKeep says which backups of each site stay: all of the last days, and the newest one of
 // each of the last weeks and months that have one. After a time without any backup, these are not the present week
 // or month, nor those before it, so no text may say that.
 type BackupKeep struct {

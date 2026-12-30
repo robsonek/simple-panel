@@ -34,11 +34,11 @@ Only a few answers are given within ten seconds, one after the other. So a scrip
 
 ## What a site reaches
 
-The line **Network** of a site has "open" or "closed", and the exceptions of a closed one, see [What a site reaches](sites.md#what-a-site-reaches). An open site is no problem, so it changes no exit code. In the report about the whole server, all open sites together are one recommendation.
+The line **Network** of a site has "closed" and its exceptions, see [What a site reaches](sites.md#what-a-site-reaches).
 
-"closed by its settings" means that the server is to close the network, but that it is not certain whether the rules for that are in place. If something is wrong with them, that is among the problems. In the same way, "open by its settings" is a site that may still be refused something, because the rules could not be changed when it was opened. The user of a site always reads "by its settings": how the server is protected, only its administrator learns.
+"closed by its settings" means that it is not certain whether the rules for that are in place. If something is wrong with them, that is among the problems. The user of a site always reads "by its settings": how the server is protected, only its administrator learns.
 
-If something of your site cannot connect to a service, this line says whether the network is closed and what is allowed besides. It is changed in the panel, see [If something is refused](sites.md#if-something-is-refused).
+If something of your site cannot connect to a service, this line says what is allowed. It is changed in the panel, see [If something is refused](sites.md#if-something-is-refused).
 
 ## The exit code
 
@@ -78,7 +78,7 @@ Each text is on one line. Times are in UTC, such as `2026-12-26T22:10:00Z`, and 
 
 A program whose `state` is `unknown` is there, but it cannot be told whether it works or is paused.
 
-`network` of a site has `closed`, which is `false` for an open one, its `exceptions` as texts, and `certain`. These are the settings that the server has. `certain` is `true` if the site was seen to be like that. It is `false` if the rules for that are not in place, if it is not known whether they are, or if the user of the site asks. If not even the settings are known, such as while the site is being changed, all of `network` is `null`.
+`network` of a site has its `exceptions` as texts, as the server has them, and `certain`. That is `true` if the rules that keep the site from everything else are in place. It is `false` if they are not, if it is not known whether they are, or if the user of the site asks. If not even the settings are known, such as while the site is being changed, all of `network` is `null`.
 
 The commands of programs and cron jobs are not in it, because they can have passwords in them. A cron job has the number that is in the address of its page in the panel. Its `result` is that of the last run that is recorded: `succeeded`, `failed`, `no result`, `running` or `never`. `certain` is `true` if it has missed no start since then. It is `false` if one is missing, and if nobody can tell, for example because cron was started or the jobs were written after the job was due. The tab **Cron** shows no green word then, and the text of the command says that a start may be missing.
 
@@ -145,7 +145,7 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `service-missing` | A service is not installed |
 | `service-replaced` | Another package has taken the place of cron |
 | `service-old-program` | A service still runs the program from before an update |
-| `network-rules` | The rules for what sites reach in the network are missing or out of date, a site with a closed network could start without them, or such sites did not start with the server because of them |
+| `network-rules` | The rules for what sites reach in the network are missing or out of date, a site could start without them, or sites did not start with the server because of them |
 | `disk-full` | A disk is almost full |
 | `reboot-needed` | The server has to be restarted for an update |
 | `clock` | Nothing sets the clock of the server |
@@ -186,8 +186,7 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `program-stopped` | A program does not run although it should |
 | `program-paused` | The site has paused a program |
 | `program-differs` | A program is missing, was not deleted, is not known to the panel, or has other settings than there |
-| `files-outdated` | Files of the panel are still those of an earlier version |
-| `files-changed` | Somebody has changed files of the panel by hand |
+| `files-outdated` | Files of the panel could not be written |
 | `files-attention` | Something else about the files of the panel is not as it should be |
 | `email-pending` | Let's Encrypt may still have the earlier e-mail address |
 | `notify-failed` | No mails about problems go out |
