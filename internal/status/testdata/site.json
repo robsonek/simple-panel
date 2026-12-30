@@ -11,7 +11,8 @@
       "names": [],
       "title": "The certificate of shop.test has expired",
       "text": "Browsers warn everybody who opens it.",
-      "command": ""
+      "command": "",
+      "hidden": false
     }
   ],
   "unknown": [

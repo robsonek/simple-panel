@@ -866,6 +866,24 @@ p.question,
 	}
 }
 
+/* What hides a warning is no second button beside the one that solves it. */
+.hide-form {
+	display: inline-flex;
+
+	> .btn {
+		padding-inline: 0;
+		border-color: transparent;
+		background: none;
+		box-shadow: none;
+		color: var(--tblr-secondary);
+		font-weight: inherit;
+
+		&:hover {
+			text-decoration: underline;
+		}
+	}
+}
+
 /* How many of the sites are how. */
 .counts {
 	display: flex;
@@ -1221,7 +1239,12 @@ p.question,
 
 .notice > :is(.btn, form) {
 	max-width: 100%;
-	margin: 0.5rem 0 0;
+	margin: 0.5rem 1rem 0 0;
+	vertical-align: middle;
+}
+
+.notice > form {
+	display: inline-block;
 }
 
 /* The name of a site can be long. */
@@ -1245,7 +1268,7 @@ p.question,
 	.notice > :is(.btn, form) {
 		flex-shrink: 0;
 		max-width: 40%;
-		margin-top: 0;
+		margin: 0;
 	}
 }
 

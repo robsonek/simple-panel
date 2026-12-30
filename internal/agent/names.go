@@ -47,6 +47,7 @@ type nameState struct {
 	loose    bool   // systemd alone has a socket that still listens, because Plymouth has ended
 	ending   bool   // Plymouth, or whatever else belongs to root, still listens
 	stranger string // who has a name and is not root, or ""
+	process  int    // of the stranger
 }
 
 // KeepGuards looks after the guards until ctx ends. The agent has none of the names itself: its next restart would give
@@ -101,6 +102,10 @@ func (a *Agent) keepNames(ctx context.Context) (missing []api.Unguarded, soon bo
 		return nil, state.ending, nil
 	}
 	if state.stranger != "" { // the unit could not have it either, until that program has ended
+		if state.process != a.strangerSaid {
+			slog.Warn("a site hears what systemd starts", "who", state.stranger, "process", state.process)
+			a.strangerSaid = state.process
+		}
 		return heardBy(state.stranger), true, nil
 	}
 	started := a.systemctl(ctx, "restart", guardUnit)

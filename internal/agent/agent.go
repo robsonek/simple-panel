@@ -163,7 +163,8 @@ type Agent struct {
 
 	unguarded error // why GuardSites has failed
 
-	ofUnit []api.Unguarded // see KeepGuards
+	ofUnit       []api.Unguarded // see KeepGuards
+	strangerSaid int             // the process that is in the log already, see keepNames
 
 	askingNetwork chan struct{} // has room for whoever is answered by siteNetwork
 

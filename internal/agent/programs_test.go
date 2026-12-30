@@ -757,6 +757,29 @@ func TestAProgramHasHalfAMinuteBeforeARestore(t *testing.T) {
 	}
 }
 
+// One that somebody has just switched off still finishes its work. If neither a restore nor a deletion comes to it, it is not started
+// again, but has its own time again as well, unless its site was disabled since.
+func TestAProgramThatIsSwitchedOffHasItsTimeAgain(t *testing.T) {
+	inBubble(t, "", func(t *testing.T) {
+		s, spec := programSite(t, "queue 180 x")
+		unit := unitOfProgram(spec, "queue")
+		hurried := func() bool { ok, _ := s.exists(hurryPath(unit)); return ok }
+		s.programs.busy[unit] = true
+		s.mustSetPrograms(spec, []string{"queue off 180 x"})
+		for _, enabled := range []bool{true, false} {
+			if err := s.quietPrograms(t.Context(), spec.Domain, quiet); err != nil || !hurried() {
+				t.Fatalf("%v, one that is switched off and still at work is in a hurry: %v", err, hurried())
+			}
+			if spec.Enabled = enabled; !enabled {
+				s.apply(spec)
+			}
+			if err := s.wakePrograms(t.Context(), spec.Domain); err != nil || hurried() == enabled || s.programsOf(spec) != "queue: x with php8.3, finishing, then stop" {
+				t.Errorf("site enabled %v, switched off: %v, still in a hurry: %v, runs %q", enabled, err, hurried(), s.programsOf(spec))
+			}
+		}
+	})
+}
+
 // Until the deletion has begun, the site goes on as before, and with it its programs. From then on none
 // comes back.
 func TestADeletionThatWasCutOffLeavesNoProgramOff(t *testing.T) {

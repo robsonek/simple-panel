@@ -36,6 +36,7 @@ A mail names what is new, mostly in the same words as the dashboard, with the co
 - **What is over comes after a quarter of an hour** without the problem.
 - **A problem that stays comes once,** and once more if it gets worse. Each mail also lists what is still there, and since when.
 - **Reminders:** if the last mail is four hours old and something urgent is still there, another one comes, and after a day also for everything else. What nobody can look at brings no reminder, such as a program of a site that is turned off by now.
+- **What you have hidden brings none:** **Hide** beside a warning on the **Dashboard** ends the mails about it, until it gets worse, or is over and comes back.
 - **Nothing waits for another mail.** The server looks every five minutes, and whatever is due then is in one mail. There is no limit on how many come. What was over and comes back is told again, each time.
 - **What ends sooner than that,** such as an outage of a minute, is in no mail.
 - **A mail names 50 things of each kind at most,** the urgent ones first, and says how many more there are. The dashboard has them all.

@@ -48,11 +48,9 @@ func unknownSettings(s api.ServerSettings) []unchecked {
 const (
 	networkCommand = "sudo systemctl status simple-panel-network"
 
-	// What the warnings with the key "network-rules" are about.
+	// What a warning with the key "network-rules" is about.
 	networkMissing = "rules"
-	networkFiles   = "files"
-	networkStart   = "start"
-	networkIdle    = "idle"
+	networkUnsure  = "files"
 )
 
 var (

@@ -112,6 +112,15 @@ var opsOfReport = []string{api.OpServerStatus, api.OpServiceList, api.OpUpdatesL
 func (p *serverPanel) wantKeysOfUnknown() {
 	p.t.Helper()
 	before := p.serverReport()
+	var hidden []store.HiddenProblem // what is hidden stays so, although nobody can say that it is still there
+	for _, problem := range before.Problems {
+		for _, name := range notify.NamesOf(problem) {
+			hidden = append(hidden, store.HiddenProblem{Key: problem.Key, Site: problem.Site, Name: name, Level: problem.Level})
+		}
+	}
+	if err := p.Store.HideProblems(p.t.Context(), hidden...); err != nil {
+		p.t.Fatal(err)
+	}
 	for _, op := range opsOfReport {
 		if p.silent[op] {
 			continue
@@ -120,6 +129,9 @@ func (p *serverPanel) wantKeysOfUnknown() {
 		p.silent[op] = true
 		p.mu.Unlock()
 		r := p.serverReport()
+		if err := p.forgetHidden(p.t.Context()); err != nil {
+			p.t.Fatal(err)
+		}
 		p.mu.Lock()
 		delete(p.silent, op)
 		p.mu.Unlock()
@@ -129,6 +141,16 @@ func (p *serverPanel) wantKeysOfUnknown() {
 				p.t.Errorf("without %s, nobody says that %s of %q may be there: %+v, %+v", op, problem.Key, problem.Site, r.Unknown, r.Skipped)
 			}
 		}
+		left, err := p.Store.HiddenProblems(p.t.Context())
+		for _, one := range hidden {
+			if err != nil || !left[one] {
+				p.t.Errorf("without %s, %+v is not hidden any more: %v", op, one, err)
+			}
+		}
+		hidden = slices.DeleteFunc(hidden, func(one store.HiddenProblem) bool { return !left[one] })
+	}
+	if err := p.Store.ShowProblems(p.t.Context(), hidden...); err != nil {
+		p.t.Fatal(err)
 	}
 }
 
@@ -1023,7 +1045,7 @@ func TestTroublesWithTheSameKeyHaveNames(t *testing.T) {
 	p := newServerPanel(t)
 	p.status.SSH.Exceptions = []string{"one", "two"}
 	for _, about := range []string{api.UnguardedKernel, api.UnguardedPorts, api.UnguardedModule, api.UnguardedName, api.UnguardedStart} {
-		p.status.Unguarded = append(p.status.Unguarded, api.Unguarded{About: about, What: "x"})
+		p.status.Unguarded = append(p.status.Unguarded, api.Unguarded{About: about, What: about + " x"})
 	}
 	p.status.NetworkProblem, p.status.NetworkWaited = "no", "a.example"
 	var got []string
@@ -1031,7 +1053,7 @@ func TestTroublesWithTheSameKeyHaveNames(t *testing.T) {
 		got = append(got, problem.Key+" "+strings.Join(problem.Names, "+"))
 	}
 	slices.Sort(got)
-	if want := []string{"kernel-guard kernel", "kernel-guard module", "kernel-guard name", "kernel-guard start", "network-rules rules", "network-rules start", "ssh-exceptions one+two"}; !slices.Equal(got, want) {
+	if want := []string{"kernel-guard kernel x+ports x", "kernel-guard module x", "kernel-guard name x", "kernel-guard start x", "network-rules rules", "network-waited a.example", "ssh-exceptions one+two"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 }

@@ -109,6 +109,7 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 	var background sync.WaitGroup
 	background.Go(func() { queue.Run(ctx) })
 	background.Go(func() { db.KeepTidy(ctx, log) })
+	background.Go(func() { web.KeepHidden(ctx, web.Deps{Store: db, Agent: agent, Log: log, Version: version}) })
 	defer func() {
 		cancel()
 		background.Wait()

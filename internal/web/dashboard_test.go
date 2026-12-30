@@ -173,8 +173,8 @@ func serverTroubles() []serverTrouble {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedKernel, What: "sites can open sockets of unusual kinds: no such program"}, {About: api.UnguardedPorts, What: "sites can open ports"}}
 		}, "/server", []string{"The kernel does not keep sites from all that it should", "no such program; sites can open ports.", "sudo systemctl restart simple-panel-agent"}},
 		{"a site at the name", func(p *serverPanel, _ store.Site) {
-			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedName, What: "systemd tells somebody: a program of the user sp_x has the name (process 7)"}}
-		}, "/server", []string{"A site can learn what this server starts", "Systemd tells somebody: a program of the user sp_x has the name (process 7).", "turn that site off", "A restart of the server ends it as well"}},
+			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedName, What: "systemd tells somebody: a program of the user sp_x has the name"}}
+		}, "/server", []string{"A site can learn what this server starts", "Systemd tells somebody: a program of the user sp_x has the name.", "turn that site off", "A restart of the server ends it as well"}},
 		{"a start without guards", func(p *serverPanel, _ store.Site) {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedStart, What: "when the server started, the unit did not do its work"}}
 		}, "/server", []string{"Sites may not have been kept from all that they should", "When the server started, the unit did not do its work.", "sudo systemctl status simple-panel-guard"}},

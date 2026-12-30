@@ -7,7 +7,7 @@ Pliki samego panelu nie są na to miejscem: zapisuje je od nowa w ciągu sześci
 | Czego dotyczą | Gdzie wpisać własne ustawienia | Kiedy zaczynają działać |
 |---|---|---|
 | nginx, dla jednej witryny | `/etc/nginx/simple-panel.d/DOMAIN/own.conf` | `sudo simple-panel nginx reload` |
-| nginx jako całość | `/etc/nginx/simple-panel.d/own.conf` | `sudo simple-panel nginx reload` |
+| nginx jako całość | `/etc/nginx/simple-panel.d/all/own.conf` | `sudo simple-panel nginx reload` |
 | PHP, dla wszystkich witryn z jedną wersją | `/etc/php/VERSION/fpm/conf.d/99-own.ini` dla stron, a `/etc/php/VERSION/cli/conf.d/99-own.ini` dla zadań crona, programów i SSH | Uruchom ponownie PHP witryn na stronie **Serwer**, a programy na zakładce **Programy** ich witryny |
 | MariaDB | `/etc/mysql/mariadb.conf.d/99-own.cnf` | Uruchom ponownie MariaDB na stronie **Serwer** |
 | fail2ban | `/etc/fail2ban/jail.local` | Uruchom ponownie fail2ban na stronie **Serwer** |
@@ -54,7 +54,7 @@ Te pliki są wewnątrz bloku `server` witryny. Witryna, która jest wyłączona,
 
 ### Dla nginx jako całości
 
-Pliki bezpośrednio w `/etc/nginx/simple-panel.d` dotyczą wszystkich witryn. Są wewnątrz bloku `http`, więc to jest miejsce na `map`, `log_format`, `limit_req_zone` albo własny blok `server`:
+Pliki `/etc/nginx/simple-panel.d/all/*.conf` dotyczą wszystkich witryn. Są wewnątrz bloku `http`, więc to jest miejsce na `map`, `log_format`, `limit_req_zone` albo własny blok `server`:
 
 ```nginx
 map $http_user_agent $bad_bot {
