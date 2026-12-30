@@ -16,7 +16,7 @@ type SSHPlan struct {
 	Before, After api.FirewallStatus // as WithSSH returns it
 
 	Adds []SSHRule
-	Goes []int // the indexes of the rules in Before that are deleted
+	Goes []int // the indexes of the rules in Before that are deleted, in the order in which they count
 
 	// Others are those of Goes that neither the panel nor the setup has made, as ufw writes them.
 	Others []string
@@ -81,6 +81,10 @@ func PlanSSH(state api.FirewallStatus, from []netip.Prefix) SSHPlan {
 			plan.Others = append(plan.Others, e.Text)
 		}
 	}
+	slices.SortStableFunc(plan.Goes, func(a, b int) int {
+		one, other := plan.Before.Rules[a], plan.Before.Rules[b]
+		return cmp.Or(cmp.Compare(one.IPv4, other.IPv4), cmp.Compare(one.IPv6, other.IPv6))
+	})
 	var wanted []api.FirewallRule
 	for _, port := range ports {
 		if len(from) == 0 {
@@ -91,7 +95,12 @@ func PlanSSH(state api.FirewallStatus, from []netip.Prefix) SSHPlan {
 		}
 	}
 	for _, r := range wanted {
-		if by, certain := api.ClosedBy(plan.After.Rules, r); certain {
+		by, certain := api.ClosedBy(plan.After.Rules, r)
+		// ufw would replace one about the same connections, wherever it stands.
+		if i := slices.IndexFunc(plan.After.Rules, func(e api.FirewallEntry) bool { return e.Is(r) && !e.Opens() }); i >= 0 {
+			by, certain = i, true
+		}
+		if certain {
 			plan.Closing = plan.After.Rules[by].Text
 			return plan
 		}

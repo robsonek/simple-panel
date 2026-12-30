@@ -77,6 +77,7 @@ func TestPlanForSSH(t *testing.T) {
 		"what a wide one lets in":     {"22", []string{given + setupMade, "allow from 10.0.0.0/8"}, "10.0.0.0/8", "allow 10.0.0.0/8:22 - " + given + " opens"},
 		"closed":                      {"22", []string{"deny 22", made}, home, " - allow 22/tcp closing 22"},
 		"closed for this one":         {"22", []string{"deny from 192.0.2.0/24", made}, home, " - allow 22/tcp closing from 192.0.2.0/24"},
+		"perhaps open before that":    {"22", []string{"allow in on wg0", "deny from 192.0.2.7 to any port 22 proto tcp", made}, home, " - allow 22/tcp closing from 192.0.2.7 to any port 22 proto tcp"},
 		"closed for others":           {"22", []string{"deny from 203.0.113.0/24", made}, home, "allow 192.0.2.7/32:22 - allow 22/tcp"},
 		"nothing about UDP":           {"22", []string{made, "allow 22/udp"}, home, "allow 192.0.2.7/32:22 - allow 22/tcp"},
 	} {

@@ -54,6 +54,7 @@ func firewallDoubts(t *testing.T) map[reflect.Type]map[string]map[string]func(*f
 			"Fixed":    nil, // see FixedPort
 			"Rules":    {"2 of your ports are not as usual.": func(p *firewallPanel) { p.state.Rules = nil }},
 			"Services": nil, // see Service
+			"SSH":      nil, // Fixed says what these come to
 		},
 		reflect.TypeFor[api.FixedPort](): {
 			"Port": nil, "Proto": nil, "Purpose": nil,

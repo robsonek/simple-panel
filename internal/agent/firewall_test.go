@@ -98,7 +98,7 @@ func (s *firewallServer) ufw(args []string) (sysrun.Result, error) {
 		return sysrun.Result{}, errors.New("signal: killed")
 	}
 	i := slices.Index(args, "comment")
-	if i < 0 || strings.Contains(args[i+1], "'") {
+	if i < 0 && args[0] != "delete" && args[0] != "allow" && args[0] != "limit" || i >= 0 && strings.Contains(args[i+1], "'") {
 		return sysrun.Result{}, &sysrun.ExitError{Code: 1, Stderr: "ERROR: Invalid syntax"}
 	}
 	u := s.stored()
@@ -209,6 +209,37 @@ func TestFirewallHasExactlyTheRulesOfThePanel(t *testing.T) {
 		if call.Path == ufwProgram && slices.ContainsFunc(call.Args, func(a string) bool { return a == "enable" || a == "disable" || a == "reset" || a == "default" }) {
 			t.Errorf("ran %q", call.Args)
 		}
+	}
+}
+
+// Whoever may connect before a change and afterwards is never kept out in between, not even if the change breaks off.
+func TestFirewallOpensBeforeItCloses(t *testing.T) {
+	s := newFirewall(t)
+	if _, err := s.applyRules(rule(t, "3000", "tcp", "", ""), rule(t, "3001", "tcp", "", "")); err != nil {
+		t.Fatal(err)
+	}
+	list := []api.FirewallRule{rule(t, "3000", "tcp", "192.0.2.7/32", ""), rule(t, "3000", "tcp", "2001:db8::/64", "")}
+	s.reset()
+	if _, err := s.applyRules(list...); err != nil {
+		t.Fatal(err)
+	}
+	var actions []string
+	for _, call := range s.changesOfUfw() {
+		action, _, _ := strings.Cut(call, " ")
+		actions = append(actions, action)
+	}
+	if want := []string{"allow", "allow", "delete", "delete"}; !slices.Equal(actions, want) {
+		t.Errorf("ran %q, want %q", actions, want)
+	}
+
+	// The kernel does not take one of them, so the port stays open to everybody.
+	s = newFirewall(t)
+	if _, err := s.applyRules(rule(t, "3000", "tcp", "", "")); err != nil {
+		t.Fatal(err)
+	}
+	s.unloaded, s.broken = map[string]bool{"ufw allow from 192.0.2.7 to any port 3000 proto tcp": true}, true
+	if _, err := s.applyRules(list...); err == nil || !slices.Contains(s.rules, "allow 3000/tcp comment 'simple-panel rule'") {
+		t.Errorf("%v, %q", err, s.rules)
 	}
 }
 
@@ -814,7 +845,7 @@ func TestFirewallChecksWhatTheKernelHas(t *testing.T) {
 	}
 }
 
-// ufw empties the rules of the kernel before it loads them again, so nothing may end it in
+// ufw writes its files first, and a reload turns the firewall off before it loads the rules, so nothing may end it in
 // between.
 func TestFirewallChangesAreNotCutOff(t *testing.T) {
 	s := newFirewall(t)

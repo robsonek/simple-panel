@@ -170,7 +170,7 @@ const firewallPart = "firewall" // for mark
 
 // changeFirewall runs ufw for a change. Every one has to go through this. ufw does it in
 // several steps: a reload first turns the firewall off, also for the next start of the
-// system, and a deletion first empties the rules in the kernel. So neither the end of ctx
+// system, and any change writes the files before the kernel. So neither the end of ctx
 // nor a lost connection may kill it in between. If this program is killed, the note makes
 // the next run put the firewall right.
 func (s *Setup) changeFirewall(ctx context.Context, args ...string) error {
@@ -330,12 +330,18 @@ func (s *Setup) openSSHForSome(ctx context.Context, ports []string) error {
 		return err
 	}
 	list, cutOff := present.SSHList(), s.record != nil && slices.Contains(s.record.Unfinished, sshListPart)
-	if slices.ContainsFunc(ports, func(port string) bool { return present.Port(port).Open }) {
+	access := func(port string) firewall.Access {
+		number, _ := strconv.Atoi(strings.TrimSuffix(port, "/tcp"))
+		return present.SSH(number)
+	}
+	if slices.ContainsFunc(ports, func(port string) bool { everybody, _ := access(port).WhoGetsIn(); return everybody }) {
 		list = nil
 	}
 	for _, port := range ports {
 		number, proto, _ := strings.Cut(port, "/")
-		if present.Port(port).Closing != "" || present.Has(true, port) && !cutOff {
+		// One that names no port, such as for the interface of a VPN, says nothing about a new one.
+		decided := slices.ContainsFunc(access(port).Rules, func(r firewall.AccessRule) bool { return r.Named && r.Opens })
+		if present.Port(port).Closing != "" || decided && !cutOff {
 			continue
 		}
 		for _, r := range list {

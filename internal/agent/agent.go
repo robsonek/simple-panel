@@ -271,6 +271,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpPanelGate, a.changeGate)
 	rpc.Handle(s, api.OpFilesRepair, a.repairFiles)
 	rpc.Handle(s, api.OpFirewallApply, exclusively(a, a.applyFirewall))
+	rpc.Handle(s, api.OpFirewallSSH, exclusively(a, a.firewallSSH))
 	rpc.HandleRead(s, api.OpFirewallStatus, a.firewallStatus)
 	rpc.Handle(s, api.OpDBCreate, exclusivelyWithin(a, dbChangeWait, a.createDatabase))
 	rpc.Handle(s, api.OpDBDrop, exclusively(a, a.dropDatabase))

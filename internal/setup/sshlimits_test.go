@@ -281,6 +281,17 @@ func TestAnotherPortOfSSHHasTheSameList(t *testing.T) {
 		t.Errorf("%q", h.sshRules())
 	}
 
+	// A rule for a VPN is no reason to leave the list out, and one of the owner for the new port is.
+	for mine, want := range map[string]int{"ufw allow in on wg0\n": 2, "ufw allow from 203.0.113.7 to any port 2222 proto tcp\n": 0} {
+		h = limited(t, listed4, listed6, mine)
+		h.write(move, "Port 22\nPort 2222\n")
+		h.systemctl([]string{"reload", sshService})
+		h.mustSetup(answers())
+		if got := len(h.sshRules()) - 2; got != want || slices.ContainsFunc(h.rules, func(r string) bool { return strings.Contains(r, " 2222/tcp") }) {
+			t.Errorf("%q: %q", mine, h.rules)
+		}
+	}
+
 	// Without a list everybody gets in, also if the rule for that is one of the owner.
 	h = limited(t, "ufw allow 22/tcp\n", at("2200", listed4)[0])
 	h.write(move, "Port 22\nPort 2222\n")
