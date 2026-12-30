@@ -182,11 +182,6 @@ type ServerStatus struct {
 	// repaired since, unless NetworkProblem says something.
 	NetworkWaited string
 
-	// ClosedDatabases are open to other addresses, but nobody gets in, because MariaDB has not started with that. ClosedUnknown: nobody can
-	// tell whether there are any.
-	ClosedDatabases []SiteDatabase
-	ClosedUnknown   bool
-
 	// Panel is the domain of the panel, which no site can have. It is unset if there is none, or if
 	// it is not known.
 	Panel ident.Domain `json:",omitzero"`
@@ -195,12 +190,6 @@ type ServerStatus struct {
 	// tell, and EmailPending that the account at Let's Encrypt may still have the previous one.
 	Email                      string
 	EmailUnknown, EmailPending bool
-}
-
-// SiteDatabase is a database of a site.
-type SiteDatabase struct {
-	Site ident.Domain
-	Name ident.DBName
 }
 
 // Unguarded is one thing that sites are not kept from.

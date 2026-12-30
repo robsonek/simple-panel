@@ -18,7 +18,6 @@
   "network_of": "do czego w sieci mają dostęp: {names}",
   "network_of_not_said": "Serwer nie podaje tego w trakcie zmiany witryny ani po zmianie, która została przerwana.",
   "firewall": "zapora",
-  "direct_access": "bezpośredni dostęp do baz danych",
   "updates": "aktualizacje",
   "pending_updates": "oczekujące aktualizacje",
   "versions": "jakie wersje są zainstalowane",

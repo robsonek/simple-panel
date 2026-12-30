@@ -38,11 +38,6 @@ const maxExceptions = 5
 // serverStatus implements api.OpServerStatus.
 func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (api.ServerStatus, error) {
 	server := a.machine()
-	closed, err := a.closedDatabases()
-	if err != nil {
-		slog.Warn("cannot tell whether databases can be reached from other addresses", "error", err)
-	}
-	server.ClosedDatabases, server.ClosedUnknown = closed, err != nil
 	shut, err := a.shutOutSites()
 	if err != nil {
 		slog.Warn("cannot tell whether sites can be reached over SSH", "error", err)

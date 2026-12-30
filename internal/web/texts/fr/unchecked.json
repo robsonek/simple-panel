@@ -18,7 +18,6 @@
   "network_of": "ce que {names} peuvent joindre sur le réseau",
   "network_of_not_said": "Le serveur ne le dit pas pendant qu’un site est modifié, ou après une modification interrompue.",
   "firewall": "le pare-feu",
-  "direct_access": "l’accès direct aux bases de données",
   "updates": "les mises à jour",
   "pending_updates": "les mises à jour en attente",
   "versions": "quelles versions sont installées",

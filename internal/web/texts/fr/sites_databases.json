@@ -55,7 +55,7 @@
   "direct_reads": "lecture seule",
   "direct_failed": "[La dernière modification](job) a échoué ou a été interrompue.",
   "direct_no_firewall": "Le pare-feu est désactivé ou laisse entrer tout le monde. Tant que ce n’est pas résolu, l’accès direct est fermé. [Aller à la page Pare-feu](firewall)",
-  "direct_not_listening": "MariaDB n’a pas démarré avec l’accès direct, donc personne ne peut se connecter. Pour réessayer, choisissez **Modifier**, puis **Continuer**.",
+  "direct_not_listening": "MariaDB n’a pas redémarré pour l’accès direct, donc personne ne peut se connecter. Pour le faire, choisissez **Modifier**, puis **Continuer**.",
   "direct_unknown": "On ne sait pas si le pare-feu est activé, donc pas non plus si quelqu’un peut se connecter.",
   "direct_turn_on": "Activer",
   "direct_turn_off": "Désactiver",

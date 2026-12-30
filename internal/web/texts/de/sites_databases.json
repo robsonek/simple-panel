@@ -50,7 +50,7 @@
   "direct_reads": "nur lesen",
   "direct_failed": "[Die letzte Änderung](job) ist fehlgeschlagen oder wurde unterbrochen.",
   "direct_no_firewall": "Die Firewall ist ausgeschaltet oder lässt alle herein. Bis das gelöst ist, bleibt der direkte Zugriff geschlossen. [Zur Seite Firewall](firewall)",
-  "direct_not_listening": "MariaDB ist mit dem direkten Zugriff nicht gestartet, deshalb kommt niemand hinein. Um es noch einmal zu versuchen, wählen Sie **Ändern** und dann **Weiter**.",
+  "direct_not_listening": "MariaDB wurde für den direkten Zugriff nicht neu gestartet, deshalb kommt niemand hinein. Wählen Sie dafür **Ändern** und dann **Weiter**.",
   "direct_unknown": "Es ist nicht bekannt, ob die Firewall eingeschaltet ist, also auch nicht, ob jemand hineinkommt.",
   "direct_turn_on": "Einschalten",
   "direct_turn_off": "Ausschalten",

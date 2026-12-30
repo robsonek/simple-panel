@@ -55,7 +55,7 @@
   "direct_reads": "tylko odczyt",
   "direct_failed": "[Ostatnia zmiana](job) się nie udała albo została przerwana.",
   "direct_no_firewall": "Zapora jest wyłączona albo wpuszcza wszystkich. Dopóki tak jest, bezpośredni dostęp jest zamknięty. [Przejdź do strony Zapora](firewall)",
-  "direct_not_listening": "MariaDB nie uruchomiła się z bezpośrednim dostępem, więc nikt się nie połączy. Aby spróbować ponownie, wybierz **Zmień**, a potem **Dalej**.",
+  "direct_not_listening": "MariaDB nie została uruchomiona ponownie dla bezpośredniego dostępu, więc nikt się nie połączy. Aby to zrobić, wybierz **Zmień**, a potem **Dalej**.",
   "direct_unknown": "Nie wiadomo, czy zapora jest włączona, więc nie wiadomo też, czy ktokolwiek może się połączyć.",
   "direct_turn_on": "Włącz",
   "direct_turn_off": "Wyłącz",

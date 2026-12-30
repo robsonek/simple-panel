@@ -18,7 +18,6 @@
   "network_of": "what {names} can reach in the network",
   "network_of_not_said": "The server does not say that while a site is changed, or after a change that was cut off.",
   "firewall": "the firewall",
-  "direct_access": "direct access to databases",
   "updates": "the updates",
   "pending_updates": "the pending updates",
   "versions": "which versions are installed",

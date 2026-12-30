@@ -89,8 +89,6 @@
   "firewall_off": "The firewall is off",
   "firewall_open": "The firewall lets in whatever no rule is about",
   "firewall_text": "Every program on this server that listens on a port can then be reached from outside, those of sites included.",
-  "database_access": "Direct access to databases does not work",
-  "database_access_text": "MariaDB did not start with it, so it runs only for this server. Nobody gets in from other addresses to {databases}. To try it again, choose **Change** and then **Continue** on the tab **Databases** of the site.",
 
   "ssh_exceptions": "SSH on this server makes exceptions, which let some people in with a password or as root",
   "ssh_exceptions_text": "The panel cannot tell whom. If you do not want that, remove these lines:",

@@ -199,9 +199,6 @@ func serverTroubles() []serverTrouble {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedModule, What: "the kernel has the module smc"}}
 		}, "/server", []string{"has a module that no site needs", "when the server restarts"}},
 
-		{"a database that nobody reaches", func(p *serverPanel, site store.Site) {
-			p.status.ClosedDatabases = []api.SiteDatabase{{Site: site.Spec.Domain, Name: dbName("shop")}}
-		}, "/sites/%d/databases", []string{"Direct access to databases does not work", "Nobody gets in from other addresses to shop.", "choose Change and then Continue on the tab Databases"}},
 		{"no backups", func(p *serverPanel, _ store.Site) { p.backups = api.BackupList{} }, "/backups", []string{"makes no backups"}},
 		{"old backup", func(p *serverPanel, _ store.Site) { p.backups.Places[0].LastSuccess = p.time.Add(-49 * time.Hour) }, "/backups", []string{"On this server", "more than 48 hours"}},
 		{"old hourly backup", func(p *serverPanel, _ store.Site) {

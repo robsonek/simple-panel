@@ -10,14 +10,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/firewall"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
-	"github.com/robsonek/simple-panel/internal/sshd"
 )
 
 // A database can be open to other addresses, without SSH. It has one account more for that, for any address, which demands encryption
@@ -60,12 +58,8 @@ func (d databases) anyRemote() bool {
 	return false
 }
 
-// networks are all addresses that get as far as MariaDB: the firewall cannot tell its databases apart. There are none while MariaDB is not
-// told to listen for them.
+// networks are all addresses that get as far as MariaDB: the firewall cannot tell its databases apart.
 func (d databases) networks() (all []netip.Prefix) {
-	if !d.Listen {
-		return nil
-	}
 	for _, db := range d.Databases {
 		if db.Remote != nil {
 			all = append(all, db.Remote.From...)
@@ -222,6 +216,10 @@ func (a *Agent) resetRemotePassword(ctx context.Context, req api.DBReset, p rpc.
 	next := remoteAccess{}
 	if db.Remote != nil {
 		next = *db.Remote
+	} else if state, err := a.remoteState(ctx, name); err != nil {
+		return none, rpc.Failed("MariaDB does not say which accounts it has, so nothing was changed", err)
+	} else if state != "" {
+		return none, rpc.Conflict(fmt.Sprintf("somebody has made an account %s@%% in MariaDB, which this access needs for itself, so nothing was changed. Rename or delete it on the server first", api.RemoteUser(name)))
 	}
 	switch {
 	case !db.Complete:
@@ -264,30 +262,60 @@ func (a *Agent) firewallOn(ctx context.Context) (bool, error) {
 	return a.firewall(func(string) {}).KeepsOut(ctx)
 }
 
-// changeRemote implements api.OpDBRemote. If MariaDB has to be restarted for it, nobody has changeLock meanwhile, and the operation then
-// begins again with all of its checks.
+const portLater = "the firewall does not have all of this yet, and the panel tries again within a minute: "
+
+// changeRemote implements api.OpDBRemote. The port is opened last.
 func (a *Agent) changeRemote(ctx context.Context, req api.DBRemote, p rpc.Progress) (struct{}, error) {
-	a.opening.Add(1)
-	done := sync.OnceFunc(func() { a.opening.Add(-1) })
-	defer done()
-	set := exclusively(a, a.setRemote)
-	none, err := set(ctx, req, p)
-	var refused error
-	if _, restart := errors.AsType[occupied](err); restart {
-		if refused = a.restartOutside(ctx, p); refused == nil {
-			none, err = set(ctx, req, p)
-		}
+	none, err := a.setRemoteRestarting(ctx, req, p)
+	if err != nil {
+		return none, err
 	}
-	done()
-	if back := a.settleListening(context.WithoutCancel(ctx)); back != nil {
-		return none, rpc.Failed("it is not certain that MariaDB runs as before: "+why(back)+". Look at \"sudo systemctl status mariadb\" on the server", errors.Join(err, refused, back))
-	} else if refused != nil {
-		return none, rpc.Failed("MariaDB could not be made to listen for other addresses: "+why(refused)+". It runs as before, and the database was not opened", refused)
+	if err := a.settlePort(ctx, p); err != nil {
+		return none, rpc.Failed(portLater+complaint(err), err)
 	}
-	return none, err
+	return none, nil
 }
 
-// setRemote is changeRemote for whoever has changeLock. It returns occupied if MariaDB has to be restarted first.
+// setRemoteRestarting is setRemote for whoever has no lock. If MariaDB has to be restarted for it, nobody has changeLock meanwhile, and the
+// operation then begins again with all of its checks.
+func (a *Agent) setRemoteRestarting(ctx context.Context, req api.DBRemote, p rpc.Progress) (struct{}, error) {
+	set := exclusively(a, a.setRemote)
+	none, err := set(ctx, req, p)
+	if _, restart := errors.AsType[occupied](err); !restart {
+		return none, err
+	}
+	return none, a.sparingMariaDB(ctx, func() error {
+		err := a.noteRemote(ctx, func(dbs databases) {
+			if db := dbs.Databases[req.Name.String()]; db.ID == req.ID {
+				dbs.Databases[req.Name.String()] = db.openTo(req.From, req.ReadOnly)
+			}
+		})
+		if err == nil {
+			err = a.restartOutside(ctx, p)
+		}
+		if err == nil {
+			_, err = set(ctx, req, p)
+		}
+		if err == nil {
+			return nil
+		}
+		p("Taking everything back")
+		if back := a.closeAgain(context.WithoutCancel(ctx)); back != nil {
+			return rpc.Failed("the database was not opened: "+why(err)+". It is not certain that MariaDB runs as before: "+why(back)+". Look at \"sudo systemctl status mariadb\" on the server", errors.Join(err, back))
+		}
+		return rpc.Failed("the database was not opened: "+why(err)+". MariaDB runs as before", err)
+	})
+}
+
+// openTo returns a database that is open to these, or closed without any.
+func (db database) openTo(from []netip.Prefix, readOnly bool) database {
+	next := *db.Remote
+	next.From, next.ReadOnly = slices.Clone(from), readOnly
+	db.Remote = &next
+	return db
+}
+
+// setRemote changes who gets in to a database. The caller has changeLock. It returns occupied if MariaDB has to be restarted first.
 func (a *Agent) setRemote(ctx context.Context, req api.DBRemote, p rpc.Progress) (struct{}, error) {
 	var none struct{}
 	if err := req.Check(); err != nil {
@@ -309,14 +337,14 @@ func (a *Agent) setRemote(ctx context.Context, req api.DBRemote, p rpc.Progress)
 		if err := a.checkRemote(ctx, db, req); err != nil {
 			return none, err
 		}
-		if dbs, err = a.toldOutside(ctx, dbs, req.Restart); err != nil {
+		if listens, err := a.listensOutside(req.Restart); err != nil {
 			return none, err
+		} else if !listens {
+			return none, occupied{rpc.Failed("MariaDB listens only for this server again. Try again", nil)}
 		}
 	}
-	before, next := db.Remote, *db.Remote
-	next.From, next.ReadOnly = slices.Clone(req.From), req.ReadOnly || req.Off && before.ReadOnly
-	db.Remote = &next
-	dbs.Databases[name] = db
+	before := db.Remote
+	dbs.Databases[name] = db.openTo(req.From, req.ReadOnly || req.Off && before.ReadOnly)
 	if err := a.saveDatabases(dbs); err != nil {
 		return none, rpc.Failed("the panel cannot write its record of the databases, so nothing was changed", err)
 	}
@@ -325,25 +353,20 @@ func (a *Agent) setRemote(ctx context.Context, req api.DBRemote, p rpc.Progress)
 	} else {
 		p("Opening the database " + name + " only to the addresses that were asked for")
 	}
-	// The port is opened last and closed first.
-	opens := !before.on()
+	// Whoever has to go is thrown out, and all others with him: their programs connect again.
+	narrower := slices.ContainsFunc(before.From, func(network netip.Prefix) bool { return !slices.Contains(req.From, network) })
 	var port error
-	if !opens {
+	if req.Off || narrower { // the port is closed first, and opened last, see changeRemote
 		port = a.databasePort(ctx, dbs, p)
 	}
-	// Whoever has to go is thrown out, and all others with him: their programs connect again.
-	narrower := slices.ContainsFunc(before.From, func(network netip.Prefix) bool { return !slices.Contains(next.From, network) })
 	if err := a.bringRemote(ctx, dbs, name, !req.Off, narrower); err != nil {
 		return none, rpc.Failed(fmt.Sprintf("MariaDB did not finish, so it is not certain who can reach the database %s from other addresses. The panel goes on with it by itself within a minute", name), err)
 	}
 	a.shareConnections(ctx, dbs, db.Site)
-	if opens {
-		port = a.databasePort(ctx, dbs, p)
-	}
 	if port != nil {
-		return none, rpc.Failed("the firewall does not have all of this yet: "+complaint(port)+". The panel tries again within a minute", port)
+		return none, rpc.Failed(portLater+complaint(port), port)
 	}
-	return none, nil
+	return none, a.renewMariaDB(ctx) // for its next start
 }
 
 // databasePort has the firewall let in whoever a database is open to, at the port of MariaDB, and nobody else.
@@ -407,18 +430,17 @@ func (a *Agent) KeepRemote(ctx context.Context) {
 	}
 }
 
-// settleDatabases locks what has to be locked first, and only then looks after MariaDB itself, which can take minutes, and after its port.
+// settleDatabases locks what has to be locked first, and looks after the port then.
 func (a *Agent) settleDatabases(ctx context.Context) error {
-	return errors.Join(a.settleRemote(ctx), a.settleListening(ctx), a.settlePort(ctx))
+	return errors.Join(a.settleRemote(ctx), a.settlePort(ctx, func(text string) { slog.Info("the firewall gets what the databases need", "progress", text) }))
 }
 
-func (a *Agent) settlePort(ctx context.Context) error {
+func (a *Agent) settlePort(ctx context.Context, p rpc.Progress) error {
 	dbs, err := a.loadDatabases()
 	if err != nil {
 		return err
 	}
-	say := func(text string) { slog.Info("the firewall gets what the databases need", "progress", text) }
-	want, _, err := a.firewall(say).Read()
+	want, _, err := a.firewall(p).Read()
 	if err != nil || !want.Due && slices.Equal(want.Databases, dbs.networks()) {
 		return err
 	}
@@ -430,7 +452,7 @@ func (a *Agent) settlePort(ctx context.Context) error {
 	if dbs, err = a.loadDatabases(); err != nil { // again, with the lock
 		return err
 	}
-	return a.databasePort(ctx, dbs, say)
+	return a.databasePort(ctx, dbs, p)
 }
 
 // settleRemote brings the accounts for other addresses to what the record says, wherever an operation was cut off and
@@ -472,28 +494,14 @@ func (a *Agent) remoteTrouble(ctx context.Context, dbs databases) string {
 		return api.RemoteUnknown
 	case !on:
 		return api.RemoteNoFirewall
-	case !dbs.Listen:
+	}
+	if listens, err := a.listensOutside(true); err != nil {
+		slog.Warn("cannot tell whether MariaDB listens for other addresses", "error", err)
+		return api.RemoteUnknown
+	} else if !listens {
 		return api.RemoteNotListening
 	}
 	return ""
-}
-
-// closedDatabases returns those that are open while MariaDB does not listen for them: it has failed with that, see settleListening.
-func (a *Agent) closedDatabases() (closed []api.SiteDatabase, err error) {
-	dbs, err := a.loadDatabases()
-	if err != nil || dbs.Listen {
-		return nil, err
-	}
-	for _, name := range slices.Sorted(maps.Keys(dbs.Databases)) {
-		if db := dbs.Databases[name]; db.Remote.on() {
-			parsed, err := ident.ParseDBName(name)
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", databasesPath, err)
-			}
-			closed = append(closed, api.SiteDatabase{Site: db.Site, Name: parsed})
-		}
-	}
-	return closed, nil
 }
 
 // describe says for the list how the access is.
@@ -527,13 +535,10 @@ func (a *Agent) outsideDatabases(ctx context.Context, _ struct{}, _ rpc.Progress
 			all.Others = append(all.Others, account)
 		}
 	}
-	all.Restart = true
-	if dbs.anyRemote() { // or else MariaDB never had to listen for others
-		listeners, err := sshd.Listeners(a.at("/"))
-		if err != nil {
-			return all, rpc.Failed("it cannot be told who listens at port 3306", err)
-		}
-		all.Restart = !outside(listeners)
+	listens, err := a.listensOutside(true)
+	if err != nil {
+		return all, err
 	}
+	all.Restart = !listens
 	return all, nil
 }

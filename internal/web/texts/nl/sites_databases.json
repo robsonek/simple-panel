@@ -50,7 +50,7 @@
   "direct_reads": "alleen lezen",
   "direct_failed": "[De laatste wijziging](job) is mislukt of onderbroken.",
   "direct_no_firewall": "De firewall is uitgeschakeld of laat iedereen binnen. Tot dat is opgelost, blijft de directe toegang gesloten. [Naar Firewall](firewall)",
-  "direct_not_listening": "MariaDB is niet gestart met directe toegang, dus niemand komt binnen. Kies **Wijzigen** en daarna **Doorgaan** om het opnieuw te proberen.",
+  "direct_not_listening": "MariaDB is niet opnieuw gestart voor directe toegang, dus niemand komt binnen. Kies daarvoor **Wijzigen** en daarna **Doorgaan**.",
   "direct_unknown": "Het is niet bekend of de firewall is ingeschakeld, en dus ook niet of er iemand binnenkomt.",
   "direct_turn_on": "Inschakelen",
   "direct_turn_off": "Uitschakelen",

@@ -50,7 +50,7 @@
   "direct_reads": "sola lettura",
   "direct_failed": "[L’ultima modifica](job) non è riuscita o è stata interrotta.",
   "direct_no_firewall": "Il firewall è disattivato o fa entrare tutti. Finché non si risolve, l’accesso diretto resta chiuso. [Vai alla pagina Firewall](firewall)",
-  "direct_not_listening": "MariaDB non si è avviato con l’accesso diretto, quindi nessuno può entrare. Per riprovare, scegli **Modifica** e poi **Continua**.",
+  "direct_not_listening": "MariaDB non è stato riavviato per l’accesso diretto, quindi nessuno può entrare. Per farlo, scegli **Modifica** e poi **Continua**.",
   "direct_unknown": "Non si sa se il firewall è attivo, quindi non si sa nemmeno se qualcuno può entrare.",
   "direct_turn_on": "Attiva",
   "direct_turn_off": "Disattiva",

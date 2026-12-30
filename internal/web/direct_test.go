@@ -287,7 +287,7 @@ func TestDirectAccessThatIsRefused(t *testing.T) {
 func TestDirectAccessWithTrouble(t *testing.T) {
 	for trouble, says := range map[string]string{
 		"": "", api.RemoteNoFirewall: "The firewall is off or lets everybody in. Direct access is closed until that is solved. Go to Firewall",
-		api.RemoteNotListening: "MariaDB did not start with direct access, so nobody gets in.", api.RemoteUnknown: "It is not known whether the firewall is on",
+		api.RemoteNotListening: "MariaDB has not been restarted for direct access, so nobody gets in.", api.RemoteUnknown: "It is not known whether the firewall is on",
 		"something new": "It is not known whether the firewall is on",
 	} {
 		p, path := directPanel(t, "203.0.113.9")
@@ -343,10 +343,4 @@ func TestDirectAccessInAnotherLanguage(t *testing.T) {
 			}
 		}
 	}
-}
-
-func TestTheDashboardSaysThatAnOpenDatabaseIsNotKnown(t *testing.T) {
-	p := newServerPanel(t)
-	p.status.ClosedUnknown = true
-	wantText(t, "not known", p.get("/"), "could not be checked: direct access to databases")
 }

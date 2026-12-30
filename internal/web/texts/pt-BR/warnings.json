@@ -89,8 +89,6 @@
   "firewall_off": "O firewall está desativado",
   "firewall_open": "O firewall deixa entrar todas as conexões para as quais não há regra",
   "firewall_text": "Qualquer programa neste servidor que escuta em uma porta pode então ser acessado de fora, também os dos sites.",
-  "database_access": "O acesso direto a bancos de dados não funciona",
-  "database_access_text": "O MariaDB não iniciou com ele, por isso só funciona para este servidor. De outros endereços ninguém chega a {databases}. Para tentar novamente, escolha **Alterar** e depois **Continuar** na aba **Bancos de dados** do site.",
 
   "ssh_exceptions": "O SSH neste servidor tem exceções, que deixam algumas pessoas entrarem com senha ou como root",
   "ssh_exceptions_text": "O painel não consegue dizer quais pessoas. Se você não quer isso, remova estas linhas:",

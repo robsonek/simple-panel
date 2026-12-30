@@ -181,8 +181,6 @@ type Agent struct {
 
 	networkPoke chan struct{} // see networkChanged
 
-	opening atomic.Int32 // how many databases are being opened, see changeRemote
-
 	networkLock    sync.Mutex // for a load of the rules, and all of these:
 	networkTable   string     // what the kernel had after the last load, or ""
 	networkContent string     // of the rules at the last load that has worked, and

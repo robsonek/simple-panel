@@ -50,7 +50,7 @@
   "direct_reads": "jen čtení",
   "direct_failed": "[Poslední změna](job) selhala nebo byla přerušena.",
   "direct_no_firewall": "Firewall je vypnutý nebo pouští dovnitř všechny. Dokud se to nevyřeší, je přímý přístup zavřený. [Přejít na stránku Firewall](firewall)",
-  "direct_not_listening": "MariaDB se s přímým přístupem nespustila, takže se nikdo nepřipojí. Chcete-li to zkusit znovu, zvolte **Změnit** a potom **Pokračovat**.",
+  "direct_not_listening": "MariaDB se kvůli přímému přístupu nerestartovala, takže se nikdo nepřipojí. Zvolte k tomu **Změnit** a potom **Pokračovat**.",
   "direct_unknown": "Není známo, zda je firewall zapnutý, takže není známo ani to, zda se někdo připojí.",
   "direct_turn_on": "Zapnout",
   "direct_turn_off": "Vypnout",

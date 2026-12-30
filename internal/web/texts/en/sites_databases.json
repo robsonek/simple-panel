@@ -55,7 +55,7 @@
   "direct_reads": "only reading",
   "direct_failed": "[The last change](job) failed or was interrupted.",
   "direct_no_firewall": "The firewall is off or lets everybody in. Direct access is closed until that is solved. [Go to Firewall](firewall)",
-  "direct_not_listening": "MariaDB did not start with direct access, so nobody gets in. To try it again, choose **Change** and then **Continue**.",
+  "direct_not_listening": "MariaDB has not been restarted for direct access, so nobody gets in. To do that, choose **Change** and then **Continue**.",
   "direct_unknown": "It is not known whether the firewall is on, so it is not known either whether anybody gets in.",
   "direct_turn_on": "Turn on",
   "direct_turn_off": "Turn off",
