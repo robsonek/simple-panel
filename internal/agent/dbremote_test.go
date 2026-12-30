@@ -330,7 +330,7 @@ func (s *server) mustOpen(name string, from ...string) (password string) {
 }
 
 // look is what KeepRemote does every minute.
-func (s *server) look() error { return s.settleRemote(s.t.Context()) }
+func (s *server) look() error { return s.settleDatabases(s.t.Context()) }
 
 func (s *server) trouble(name string) string {
 	s.t.Helper()
