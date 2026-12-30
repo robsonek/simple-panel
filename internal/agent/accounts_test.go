@@ -175,6 +175,25 @@ func TestTheFirstSetupWritesTheRecordOfTheSites(t *testing.T) {
 	}
 }
 
+// The documentation has the whole file, for a server without a copy of it.
+func TestTheExampleOfTheRecordOfTheSites(t *testing.T) {
+	spec := phpSite(t, "example.com")
+	for _, page := range []string{"backups.md", "pl/backups.md"} {
+		text, err := os.ReadFile("../../docs/" + page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, example, _ := strings.Cut(string(text), "```json\n")
+		example, _, _ = strings.Cut(example, "```")
+		s := newServer(t)
+		s.write(accountsPath, example)
+		accts, err := s.loadAccounts()
+		if err != nil || accts.Users[spec.User.String()] != (account{spec.Domain, 20000}) || accts.NextUID != 20100 {
+			t.Errorf("%s: %+v, %v", page, accts, err)
+		}
+	}
+}
+
 // Somebody has put back a copy from before a site was created. It is not taken for gone, and no other one is made until it is
 // in there again.
 func TestAnOlderRecordOfTheSites(t *testing.T) {
@@ -183,8 +202,11 @@ func TestAnOlderRecordOfTheSites(t *testing.T) {
 	record := s.read(accountsPath)
 	s.apply(spec)
 	s.write(accountsPath, record)
-	if err := s.delete(spec); !isReported(err) || !strings.Contains(plain(err), accountsPath+" does not have a.test, which is on this server, so nothing was deleted") {
-		t.Errorf("a deletion: %v", err)
+	_, applyErr := s.applySite(t.Context(), spec, func(string) {})
+	for what, err := range map[string]error{"a deletion": s.delete(spec), "a change": applyErr} {
+		if !isReported(err) || !strings.Contains(plain(err), accountsPath+" does not have a.test, which is on this server, so nothing was changed") {
+			t.Errorf("%s: %v", what, err)
+		}
 	}
 	if ok, err := s.exists(vhostPath(spec.Domain)); !ok || err != nil {
 		t.Errorf("the site is gone: %v", err)

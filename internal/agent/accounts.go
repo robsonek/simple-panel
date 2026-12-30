@@ -58,12 +58,18 @@ func (a *Agent) loadAccounts() (accounts, error) {
 		err = errors.New("it does not say which number is next")
 	}
 	if err != nil {
-		return accounts{}, rpc.Failed(accountsPath+" is missing or damaged: the sites go on, but nothing about them can be changed until you put back the copy that each backup of the panel has, see \"When something goes wrong\" on the page Backups of the documentation", err)
+		return accounts{}, rpc.Failed(accountsPath+" is missing or damaged: the sites go on, but the panel can neither change their settings nor create or delete one until you put back the copy that each backup of the panel has, see \"When something goes wrong\" on the page Backups of the documentation", err)
 	}
 	if accts.Users == nil {
 		accts.Users = map[string]account{}
 	}
 	return accts, nil
+}
+
+// notInRecord is the error for a site that is on this server and not in the record: somebody has put back a copy from before it was
+// created.
+func notInRecord(domain ident.Domain) error {
+	return rpc.Failed(fmt.Sprintf("%s does not have %s, which is on this server, so nothing was changed. Add it there first, see \"When something goes wrong\" on the page Backups of the documentation", accountsPath, domain), nil)
 }
 
 // SetUpAccounts writes the record if this is the first setup, in which there was no site yet. Otherwise it only says whether
@@ -138,6 +144,11 @@ func (a *Agent) checkAccount(accts accounts, user ident.SiteUser, domain ident.D
 		return err
 	}
 	if _, ok := users[name]; ok {
+		if there, err := a.exists(specPath(domain)); err != nil {
+			return err
+		} else if there {
+			return notInRecord(domain)
+		}
 		return rpc.Conflict(fmt.Sprintf("the system user %s exists but was not created by the panel", name))
 	}
 	if _, ok := groups[name]; ok {

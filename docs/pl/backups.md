@@ -297,7 +297,7 @@ Potrzebne są do tego dane logowania, które pozwalają tam usuwać. Jeśli Twó
 
 Komunikaty serwera są po angielsku, więc podajemy je tu tak, jak je zobaczysz.
 
-- **„accounts.json is missing or damaged”**: ten plik mówi, które konto należy do której witryny. Witryny działają dalej, ale panel niczego w nich nie zmienia i nie robi ich kopii, dopóki pliku nie ma. Weź go z ostatniej kopii panelu:
+- **„accounts.json is missing or damaged”**: ten plik mówi, które konto należy do której witryny. Witryny działają dalej, ale dopóki pliku nie ma, panel nie zmieni ich ustawień, nie utworzy i nie usunie żadnej ani nie zrobi jej kopii. Weź go z ostatniej kopii panelu:
 
   ```sh
   sudo env RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/backups/simple-panel restore latest --host simple-panel --target /root/panel-backup
@@ -305,7 +305,15 @@ Komunikaty serwera są po angielsku, więc podajemy je tu tak, jak je zobaczysz.
   sudo rm -r /root/panel-backup
   ```
 
-  Witryny utworzonej po tej kopii w nim nie ma i dopóki tak jest, panel jej nie usunie ani nie utworzy żadnej innej. Dopisz ją ręcznie: wiersz w `Users` taki jak pozostałe, z numerem, który podaje `id -u USER`, i `NextUID` wyższy od wszystkich numerów.
+  Potem otwórz go poleceniem `sudo nano /var/lib/simple-panel/accounts.json` i zwiększ `NextUID` o 100, zawsze. Od tamtej kopii jakieś witryny mogły powstać i zostać usunięte, a bez tego nowa witryna mogłaby dostać numer jednej z nich razem z plikami, które po niej zostały.
+
+  Witryny, która powstała po tej kopii i nadal istnieje, w pliku nie ma. Dopóki tak jest, panel jej nie zmieni ani nie usunie i nie utworzy żadnej innej. Dopisz ją do `Users`. Jeśli kopii panelu jeszcze nie ma, napisz cały plik ręcznie. Z jedną witryną wygląda tak:
+
+  ```json
+  {"NextUID": 20100, "Users": {"sp_example_com_a379a6": {"Domain": "example.com", "UID": 20000}}}
+  ```
+
+  `grep '^sp_' /etc/passwd` podaje wszystkie witryny, każdą z jej użytkownikiem, numerem i domeną, tą po `/var/www`. `NextUID` musi być wyższy od wszystkich tych numerów.
 - **„The disk with ... has only ... free”**: na dysku zostało mało miejsca. Żadna wcześniejsza kopia nie została usunięta, a zdalne kopie przez jakiś czas powstają dalej. Zobacz [Pełny dysk](#the-disk-is-full).
 - **„No answer within 1m”**: ze zdalnym miejscem nie da się połączyć albo odrzuca ono klucze. Reszta komunikatu mówi, co jest przyczyną. Aby zmienić klucze, uruchom ponownie `sudo simple-panel backup setup`.
 - **„... is locked by others”**: program, który używa tego miejsca, zostawił tam blokadę, najpewniej dlatego, że został nagle przerwany. Panel sam usuwa własne blokady, ale nie cudze, bo ich właściciele mogą jeszcze pracować. Komunikat podaje nazwę drugiego serwera i to, kiedy ostatnio tam był. Jeśli tego serwera już nie ma, wykonaj `sudo simple-panel backup unlock`. To samo polecenie usuwa uszkodzoną blokadę. Jeśli tamten serwer nadal działa, nie może używać tego miejsca: najpierw wyłącz na nim kopie. Przy ręcznym użyciu restica to samo robi `restic unlock`.

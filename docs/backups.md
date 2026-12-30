@@ -295,7 +295,7 @@ This needs a login that may delete there. If your storage keeps deleted objects,
 
 ## When something goes wrong
 
-- **"accounts.json is missing or damaged"**: this file says which account belongs to which site. The sites go on, but the panel changes nothing about them, and backs up none, until it is there again. Take it from the last backup of the panel:
+- **"accounts.json is missing or damaged"**: this file says which account belongs to which site. The sites go on, but the panel can neither change their settings nor create, delete or back up one until it is there again. Take it from the last backup of the panel:
 
   ```sh
   sudo env RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/backups/simple-panel restore latest --host simple-panel --target /root/panel-backup
@@ -303,7 +303,15 @@ This needs a login that may delete there. If your storage keeps deleted objects,
   sudo rm -r /root/panel-backup
   ```
 
-  A site that was created after that backup is not in it, and as long as that is so, the panel neither deletes it nor creates another one. Add it by hand: a line in `Users` like the others, with the number that `id -u USER` says, and a `NextUID` that is higher than all numbers.
+  Then open it with `sudo nano /var/lib/simple-panel/accounts.json` and raise `NextUID` by 100, always. Sites may have been created and deleted since that backup, and without this a new site could get the number of one of them, with files that it has left.
+
+  A site that was created after that backup and is still there is not in the file. As long as that is so, the panel neither changes nor deletes it, and creates no other one. Add it to `Users`. If there is no backup of the panel yet, write the whole file by hand. With one site, it is:
+
+  ```json
+  {"NextUID": 20100, "Users": {"sp_example_com_a379a6": {"Domain": "example.com", "UID": 20000}}}
+  ```
+
+  `grep '^sp_' /etc/passwd` lists all sites, each with its user, its number and, below `/var/www`, its domain. `NextUID` has to be higher than all of these numbers.
 - **"The disk with ... has only ... free"**: no earlier backup was removed, and remote backups go on for a while. See [The disk is full](#the-disk-is-full).
 - **"No answer within 1m"**: the remote place cannot be reached or refuses the keys. The rest of the message says which. Run `sudo simple-panel backup setup` again to change them.
 - **"... is locked by others"**: a program that uses the place has left a lock there, most likely because it was killed. The panel removes its own locks by itself, but not those of others, because they may be at work. The message has the name of the other server and says when it was there last. If that server is gone, run `sudo simple-panel backup unlock`. The same command removes a lock that is damaged. If it still runs, it must not use this place: turn its backups off first. With restic by hand, `restic unlock` does the same.

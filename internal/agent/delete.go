@@ -196,8 +196,7 @@ func (a *Agent) deletable(domain ident.Domain) (bool, error) {
 		if there, err := a.exists(specPath(domain)); err != nil || !there {
 			return false, err
 		}
-		// A deletion takes that away first, so somebody has put back a record from before the site was created.
-		return false, rpc.Failed(fmt.Sprintf("%s does not have %s, which is on this server, so nothing was deleted. Add it there first, see \"When something goes wrong\" on the page Backups of the documentation", accountsPath, domain), nil)
+		return false, notInRecord(domain) // a deletion takes the settings away first
 	}
 	mounts, err := a.mountsIn(siteHome(domain))
 	if err == nil && len(mounts) > 0 {
