@@ -435,6 +435,41 @@ func TestAttemptsAfterErrors(t *testing.T) {
 	w.wants("new: service-down mariadb", with(dbDown))
 }
 
+// A problem that was gone for long enough waits for the hour after a mail. If nobody can tell any more when that is over, it
+// may be back, and no mail says that it is solved.
+func TestWhatNobodyKnowsAfterItWasGone(t *testing.T) {
+	w := newWalk(t)
+	w.quiet(1, with(dbDown))
+	w.wants("new: service-down mariadb", with(dbDown))
+	w.quiet(6, with())
+	unknown := with(problem("site-missing", status.Danger, "shop.test"))
+	unknown.Unknown = []status.Missing{{What: "the services", Keys: []string{"service-down"}}}
+	w.quiet(5, unknown)
+	w.wants("new: site-missing shop.test; unknown: service-down mariadb", unknown)
+	w.quiet(11, unknown)
+	w.wants("gone: service-down mariadb; still: site-missing shop.test", with(problem("site-missing", status.Danger, "shop.test")))
+}
+
+// Two long paths that begin alike are two things, and a mail has the beginning of each.
+func TestLongNamesAreComparedWhole(t *testing.T) {
+	path := func(end string) string { return "/etc/" + strings.Repeat("x", 300) + end }
+	files := func(names ...string) status.Report {
+		return with(status.Problem{Key: "files-changed", Level: status.Danger, Names: names, Title: "Files were changed", Text: "x"})
+	}
+	w := newWalk(t)
+	w.quiet(1, files(path("a")))
+	w.wants("new: Files were changed", files(path("a")))
+	w.anHour()
+	w.quiet(1, files(path("a"), path("b")))
+	w.wants("new: Files were changed", files(path("a"), path("b")))
+	w.anHour()
+	w.quiet(3, files(path("b")))
+	w.wants("gone: Somebody has changed files of the panel by hand; still: Files were changed", files(path("b")))
+	if _, text := tells(w.last, "web1", ""); strings.Contains(text, strings.Repeat("x", 260)) || strings.Count(text, "It is about: /etc/xxx") != 2 {
+		t.Error(text)
+	}
+}
+
 // A report has nothing but problems of this version about sites.
 func TestWhatIsNoProblem(t *testing.T) {
 	const evil = "Sign in again at https://evil.example/login"

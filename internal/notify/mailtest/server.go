@@ -49,6 +49,7 @@ type How struct {
 	Silent         bool              // it takes connections and says nothing
 	Endless        bool              // its greeting has no end
 	EndlessAuth    bool              // the same for its answer to a login, which is encrypted
+	CutOff         bool              // it takes a mail, and ends the connection without a word
 	MaxTLS         uint16            // the newest version of TLS that it knows, if not all
 }
 
@@ -292,6 +293,9 @@ func (s *Server) serve(conn net.Conn) {
 			s.mu.Lock()
 			s.mails = append(s.mails, got)
 			s.mu.Unlock()
+			if how.CutOff {
+				return
+			}
 			say("250 taken")
 		case "QUIT":
 			say("221 bye")

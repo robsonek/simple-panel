@@ -2,7 +2,6 @@ package notify
 
 import (
 	"bytes"
-	"crypto/rand"
 	"fmt"
 	"mime"
 	"mime/quotedprintable"
@@ -32,10 +31,10 @@ type message struct {
 	At       time.Time
 }
 
-// newID returns the ID of a new mail from an address.
-func newID(from string) string {
+// idAt returns the Message-ID of a mail from an address.
+func idAt(id, from string) string {
 	_, host, _ := strings.Cut(from, "@")
-	return strings.ToLower(rand.Text()) + "@" + host
+	return id + "@" + host
 }
 
 // encode returns the mail as it goes over the wire. No value can end a line of its head: what is not plain text is

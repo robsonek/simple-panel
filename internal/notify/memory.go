@@ -1,6 +1,9 @@
 package notify
 
 import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
 	"strings"
 	"time"
@@ -54,7 +57,9 @@ type Failing struct {
 // thing is a problem with one of its names. So a second program that breaks is news, although the panel has one warning
 // for both.
 type thing struct {
-	Key, Site, Name string
+	Key, Site string
+	Name      string // as it is in a mail
+	Hash      string `json:",omitempty"` // of the whole name, if that is longer, see idOf
 
 	Title string // of the warning when it was last there
 	Among bool   // which was about others as well
@@ -95,7 +100,7 @@ const keyUnknown = "unknown"
 
 const (
 	mostThings = 2000 // nobody has as much trouble as this
-	mostName   = 255  // bytes, which each site and each file can have
+	mostName   = 255  // bytes that are kept and told of one. Each site and each file can have as many
 
 	// MostMemory is how many bytes the file of a memory has at most. With the limits above it stays below that.
 	MostMemory = 8 << 20
@@ -126,23 +131,43 @@ func namesOf(p status.Problem) []string {
 	if len(names) == 0 {
 		return []string{""}
 	}
-	for i := range names {
-		names[i] = within(names[i], mostName)
-	}
 	return names
 }
 
 // id tells a thing from all others.
 type id [3]string
 
-func (t *thing) id() id { return id{t.Key, t.Site, t.Name} }
+// idOf compares names as a whole, and has a hash in place of one that would take too much room in the memory: two long
+// paths can begin alike.
+func idOf(key, site, name string) id {
+	if len(name) > mostName {
+		name = hashOf(name)
+	}
+	return id{key, site, name}
+}
+
+func hashOf(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:16])
+}
+
+// newThing returns that with this name.
+func newThing(p status.Problem, name string) thing {
+	t := thing{Key: p.Key, Site: p.Site, Name: within(name, mostName)}
+	if len(name) > mostName {
+		t.Hash = hashOf(name)
+	}
+	return t
+}
+
+func (t *thing) id() id { return id{t.Key, t.Site, cmp.Or(t.Hash, t.Name)} }
 
 // idsIn returns the IDs of all that a report has, with every name.
 func idsIn(problems []status.Problem) map[id]bool {
 	all := map[id]bool{}
 	for _, p := range problems {
 		for _, name := range append(namesOf(p), p.Names...) {
-			all[id{p.Key, p.Site, within(name, mostName)}] = true
+			all[idOf(p.Key, p.Site, name)] = true
 		}
 	}
 	return all
@@ -262,7 +287,7 @@ func (m *Memory) looks(r status.Report, elapsed time.Duration) {
 	for _, p := range problems {
 		names := namesOf(p)
 		for _, name := range names {
-			one := thing{Key: p.Key, Site: p.Site, Name: name}
+			one := newThing(p, name)
 			if seen[one.id()] { // two warnings about the same, the more urgent one first
 				continue
 			}
@@ -340,13 +365,15 @@ func (m *Memory) newsOf(r status.Report) (n news, due bool) {
 		names := namesOf(p)
 		var things []*thing
 		for _, name := range names {
-			if t := at[id{p.Key, p.Site, name}]; t != nil {
+			if t := at[idOf(p.Key, p.Site, name)]; t != nil {
 				things = append(things, t)
 			}
 		}
 		e := Entry{Urgent: p.Level == status.Danger, Site: p.Site, Title: p.Title, Text: p.Text, Command: CommandFor(p.Key, p.Command), HasCommand: p.Command != ""}
 		if len(names) > 1 || slices.Contains(onlyInText, p.Key) {
-			e.Names = names
+			for _, name := range names {
+				e.Names = append(e.Names, within(name, mostName))
+			}
 		}
 		switch {
 		case slices.ContainsFunc(things, (*thing).along):
@@ -359,11 +386,11 @@ func (m *Memory) newsOf(r status.Report) (n news, due bool) {
 	there := idsIn(problems)
 	for i := range m.Things {
 		switch t := &m.Things[i]; {
-		case !t.told():
+		case !t.told(), there[t.id()]:
+		case cannotTell(r, t): // also if it was gone already, and the mail about that has to wait
+			n.Unknown = t.addTo(n.Unknown)
 		case t.isGone():
 			due, n.gone, n.Gone = true, append(n.gone, t), t.addTo(n.Gone)
-		case t.Here && !there[t.id()]:
-			n.Unknown = t.addTo(n.Unknown)
 		}
 	}
 	return n, due
@@ -384,6 +411,19 @@ func (t *thing) addTo(all []Entry) []Entry {
 		return all
 	}
 	return append(all, e)
+}
+
+// contentID is the same for the same news as long as no mail has arrived. So one that goes out again, because nobody knows
+// whether the server has taken it, has the same Message-ID, and most mailboxes then show it once.
+func (m *Memory) contentID(n news) string {
+	lines := []string{m.SettingsID, m.To, m.LastMail.String()}
+	for _, t := range n.told {
+		lines = append(lines, "new", t.Key, t.Site, t.id()[2], t.Level)
+	}
+	for _, t := range n.gone {
+		lines = append(lines, "gone", t.Key, t.Site, t.id()[2])
+	}
+	return hashOf(strings.Join(lines, "\x00"))
 }
 
 // arrived notes that the server has taken the mail.
