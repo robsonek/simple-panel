@@ -102,7 +102,6 @@ func setUpWith(t *testing.T, deb, version string) *browser {
 	_, public := newKey(t, "admin")
 	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
 	noNightlyBackup(t)
-	refreshed(t)
 	b := newBrowser(clientIP(2))
 	b.gate = out.gate(t)
 	b.signIn(t, "admin", b.createAccount(t, out.link(t), "admin"))

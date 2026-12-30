@@ -238,6 +238,7 @@ func (b *browser) createAccount(t *testing.T, link, login string) auth.TOTP {
 
 func (b *browser) redeemAccountLink(t *testing.T, link, login, password string) (auth.TOTP, answer) {
 	t.Helper()
+	refreshed(t) // the setup installs packages, and nginx can restart half a minute later, which cuts off a request
 	page := b.get(t, link)
 	m := regexp.MustCompile(`id="secret">([A-Z2-7 ]+)<`).FindStringSubmatch(page.body)
 	if page.status != 200 || m == nil {
