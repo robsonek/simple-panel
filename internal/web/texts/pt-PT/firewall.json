@@ -23,6 +23,7 @@
   "no_ipv6": "Não tem regras para IPv6, por isso ninguém entra por essa via.",
   "doubt_waits": "Há uma alteração que ainda não está no servidor.",
   "doubt_failed": "A última alteração falhou ou foi interrompida.",
+  "doubt_differs": "Uma alteração destas regras só foi feita a meio: {rules}.",
   "doubt_ports": {
     "one": "{n} das [suas portas](ports) não está como de costume.",
     "many": "{n} das [suas portas](ports) não estão como de costume.",

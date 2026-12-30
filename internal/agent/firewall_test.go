@@ -111,6 +111,10 @@ func TestTheFirewallGetsTheListOfThePanel(t *testing.T) {
 	if now := s.present(); len(now.Rules) != 2 || len(now.Others) > 0 || slices.ContainsFunc(now.Fixed, func(f api.FixedPort) bool { return !f.Open }) || len(now.Fixed) != 4 {
 		t.Errorf("%+v", now)
 	}
+	s.fw.Forget("allow udp 3001") // the page gets what a run would see
+	if now := s.present(); len(now.Rules) != 1 || !slices.Equal(now.Differs, []string{"ufw allow from 192.0.2.0/24 to any port 3001 proto udp"}) {
+		t.Errorf("the kernel has lost one: %+v", now)
+	}
 	if _, err := s.apply(nil, rule(t, "3001", "udp", "192.0.2.0/24", "")); err != nil || s.fw.LetsIn("203.0.113.9", 3000, "tcp") || !s.fw.LetsIn("203.0.113.9", 22, "tcp") || !s.fw.LetsIn("203.0.113.9", 443, "udp") {
 		t.Errorf("%v, %q", err, s.fw.Has())
 	}

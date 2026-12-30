@@ -52,7 +52,7 @@ The list counts at each port of SSH, also if you [give it another one](ssh.md#an
 - **A rule of somebody else keeps it closed.** It is under **Other rules**, and **Remove these rules** takes it away.
 - **Your address is blocked.** After wrong passwords for SSH, your address cannot reach SSH for an hour. See [Lost access](access.md#lost-access).
 
-If the page says that the server does not have all of your ports, or that the last change has failed, choose **Apply the rules again**.
+If the page says that the server does not have all of your ports, that a change is only half done, or that the last one has failed, choose **Apply the rules again**.
 
 ## Rules made with `ufw`
 

@@ -23,6 +23,7 @@
   "no_ipv6": "No tiene reglas para IPv6, así que nadie entra por esa vía.",
   "doubt_waits": "Un cambio aún no está en el servidor.",
   "doubt_failed": "El último cambio falló o se interrumpió.",
+  "doubt_differs": "Un cambio de estas reglas está hecho solo a medias: {rules}.",
   "doubt_ports": {"one": "{n} de [tus puertos](ports) no está como de costumbre.", "many": "{n} de [tus puertos](ports) no están como de costumbre.", "other": "{n} de [tus puertos](ports) no están como de costumbre."},
   "doubt_fixed": {"one": "{n} de los [puertos del servidor](fixed) no está abierto sin más.", "many": "{n} de los [puertos del servidor](fixed) no están abiertos sin más.", "other": "{n} de los [puertos del servidor](fixed) no están abiertos sin más."},
   "doubt_others": {"one": "{n} [regla que no está en tu lista](others) desaparece con el próximo cambio.", "many": "{n} [reglas que no están en tu lista](others) desaparecen con el próximo cambio.", "other": "{n} [reglas que no están en tu lista](others) desaparecen con el próximo cambio."},

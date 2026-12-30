@@ -23,6 +23,7 @@
   "no_ipv6": "Non ha regole per IPv6, quindi tramite IPv6 non entra nessuno.",
   "doubt_waits": "Una modifica non è ancora sul server.",
   "doubt_failed": "L’ultima modifica non è riuscita o è stata interrotta.",
+  "doubt_differs": "Una modifica di queste regole è stata fatta solo a metà: {rules}.",
   "doubt_ports": {"one": "{n} delle [tue porte](ports) non è come al solito.", "many": "{n} delle [tue porte](ports) non sono come al solito.", "other": "{n} delle [tue porte](ports) non sono come al solito."},
   "doubt_fixed": {"one": "{n} delle [porte del server](fixed) non è del tutto aperta.", "many": "{n} delle [porte del server](fixed) non sono del tutto aperte.", "other": "{n} delle [porte del server](fixed) non sono del tutto aperte."},
   "doubt_others": {"one": "{n} [regola che non è nel tuo elenco](others) sparirà con la prossima modifica.", "many": "{n} [regole che non sono nel tuo elenco](others) spariranno con la prossima modifica.", "other": "{n} [regole che non sono nel tuo elenco](others) spariranno con la prossima modifica."},
