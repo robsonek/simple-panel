@@ -316,7 +316,7 @@ This needs a login that may delete there. If your storage keeps deleted objects,
   2. Find out which number is next. Sites may have been created and deleted since that backup, and a new one must not get the number of one of them, with files that it has left. This looks at all files, accounts and processes and prints the number, which can take some minutes. If the server has disks that are not mounted right now, mount them first.
 
      ```sh
-     sudo sh -c 'find / \( -path /proc -o -path /sys \) -prune -o -printf "%U\n%G\n"; cut -d: -f3 /etc/passwd /etc/group; ps -eo uid=,ruid=,suid=,gid=; grep -oE "\"(Next)?UID\": *[0-9]+" /root/panel-backup/panel/accounts.json' | grep -oE '[0-9]+' | awk '$1 >= 20000 && $1 < 29999 && $1 > n { n = $1 } END { print n ? n + 1 : 20000 }'
+     { sudo find / \( -path /proc -o -path /sys \) -prune -o -printf '%U\n%G\n'; cut -d: -f3 /etc/passwd /etc/group; ps -eo uid=,ruid=,suid=,gid=; sudo grep -oE '"(Next)?UID": *[0-9]+' /root/panel-backup/panel/accounts.json; } | grep -oE '[0-9]+' | awk '$1 >= 20000 && $1 < 29999 && $1 > n { n = $1 } END { print n ? n + 1 : 20000 }'
      ```
 
   3. Open the file and write that number behind `NextUID`, always.

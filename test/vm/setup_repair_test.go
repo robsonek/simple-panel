@@ -101,17 +101,17 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	nextNumber := func() string { // after what find says of files that have just gone
-		lines := strings.Fields(mustDocumented(t, `sudo sh -c 'find / \( -path /proc -o -path /sys \) -prune -o -printf "%U\n%G\n"; cut -d: -f3 /etc/passwd /etc/group; ps -eo uid=,ruid=,suid=,gid=; grep -oE "\"(Next)?UID\": *[0-9]+" /root/panel-backup/panel/accounts.json' | grep -oE '[0-9]+' | awk '$1 >= 20000 && $1 < 29999 && $1 > n { n = $1 } END { print n ? n + 1 : 20000 }'`))
+		lines := strings.Fields(mustDocumented(t, `{ sudo find / \( -path /proc -o -path /sys \) -prune -o -printf '%U\n%G\n'; cut -d: -f3 /etc/passwd /etc/group; ps -eo uid=,ruid=,suid=,gid=; sudo grep -oE '"(Next)?UID": *[0-9]+' /root/panel-backup/panel/accounts.json; } | grep -oE '[0-9]+' | awk '$1 >= 20000 && $1 < 29999 && $1 > n { n = $1 } END { print n ? n + 1 : 20000 }'`))
 		return lines[len(lines)-1]
 	}
 	if next := nextNumber(); next != "20778" {
 		t.Errorf("the next number is %q", next)
 	}
-	output(t, "/usr/bin/setpriv", "--reuid=20800", "--regid=20800", "--clear-groups", "/usr/bin/sh", "-c", "sleep 600 >/dev/null 2>&1 &")
+	output(t, "/usr/bin/systemd-run", "--quiet", "--unit=sp-test-number", "--uid=20800", "--gid=20800", "/usr/bin/sleep", "600")
 	if next := nextNumber(); next != "20801" {
 		t.Errorf("with a process: the next number is %q", next)
 	}
-	output(t, "/usr/bin/pkill", "--uid", "20800")
+	ctl("stop", "sp-test-number.service")
 	mustDocumented(t, "sudo install -m 600 /root/panel-backup/panel/accounts.json "+sites)
 	mustDocumented(t, "sudo rm -r /root/panel-backup")
 	if now := output(t, "/usr/bin/cat", sites); now != record {

@@ -318,7 +318,7 @@ Komunikaty serwera są po angielsku, więc podajemy je tu tak, jak je zobaczysz.
   2. Sprawdź, który numer jest następny. Od tamtej kopii jakieś witryny mogły powstać i zostać usunięte, a nowa nie może dostać numeru jednej z nich razem z plikami, które po niej zostały. To polecenie przegląda wszystkie pliki, konta i procesy i podaje ten numer, co może potrwać kilka minut. Jeśli serwer ma dyski, które teraz nie są zamontowane, najpierw je zamontuj.
 
      ```sh
-     sudo sh -c 'find / \( -path /proc -o -path /sys \) -prune -o -printf "%U\n%G\n"; cut -d: -f3 /etc/passwd /etc/group; ps -eo uid=,ruid=,suid=,gid=; grep -oE "\"(Next)?UID\": *[0-9]+" /root/panel-backup/panel/accounts.json' | grep -oE '[0-9]+' | awk '$1 >= 20000 && $1 < 29999 && $1 > n { n = $1 } END { print n ? n + 1 : 20000 }'
+     { sudo find / \( -path /proc -o -path /sys \) -prune -o -printf '%U\n%G\n'; cut -d: -f3 /etc/passwd /etc/group; ps -eo uid=,ruid=,suid=,gid=; sudo grep -oE '"(Next)?UID": *[0-9]+' /root/panel-backup/panel/accounts.json; } | grep -oE '[0-9]+' | awk '$1 >= 20000 && $1 < 29999 && $1 > n { n = $1 } END { print n ? n + 1 : 20000 }'
      ```
 
   3. Otwórz plik i wpisz ten numer przy `NextUID`, zawsze.
