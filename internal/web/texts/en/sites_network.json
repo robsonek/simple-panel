@@ -95,6 +95,7 @@
   "ask_network_secrets": "**Stays closed as well:** {addresses}, because clouds hand out the secrets of a server there.",
 
   "ask_remove": "{site} will not reach {exception} any more, except for what needs no exception.",
+  "ask_remove_covered": "{site} still reaches {exception}, and nothing ends there: it is part of {other}, which stays allowed.",
   "ask_remove_left": "**Still allowed one by one:** {exceptions}.",
   "ask_remove_none_left": "**Still allowed one by one:** nothing else.",
 

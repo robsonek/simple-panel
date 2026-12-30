@@ -1812,6 +1812,7 @@
   "sites_network.ask_port": "1b91ac805503",
   "sites_network.ask_port_opens": "19c38579c660",
   "sites_network.ask_remove": "14c615429763",
+  "sites_network.ask_remove_covered": "184e2825dc38",
   "sites_network.ask_remove_left": "ae9865defed2",
   "sites_network.ask_remove_none_left": "ef8ba7945c1d",
   "sites_network.cannot_close": "987169a27d6c",

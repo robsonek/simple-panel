@@ -326,6 +326,19 @@ func TestExceptionsThatCoverEachOther(t *testing.T) {
 	if res := p.change(p.get(p.path), p.path+"/allow-network", "network", "10.0.0.5"); res.StatusCode != 422 || res.errorAt("network") != "10.0.0.0/8 is allowed already." {
 		t.Errorf("%d %q", res.StatusCode, res.errorAt("network"))
 	}
+	// One that came first is still there next to it. Without it, the site reaches the same.
+	p.set(closedExcept([]string{"25"}, "10.0.0.5/32 5432", "10.0.0.0/24"))
+	remove := func(exception string) response {
+		return p.change(p.get(p.path), p.path+"/remove", "exception", exception)
+	}
+	res := remove("10.0.0.5 port 5432")
+	wantText(t, "a part", res, "a.example still reaches 10.0.0.5 port 5432, and nothing ends there: it is part of 10.0.0.0/24, which stays allowed.")
+	if text := res.text(); strings.Contains(text, "will not reach") || strings.Contains(text, "Connection refused") {
+		t.Errorf("it says that something ends: %s", text)
+	}
+	for _, exception := range []string{"10.0.0.0/24", "port 25 of this server"} {
+		wantText(t, exception, remove(exception), "a.example will not reach "+exception+" any more", "Connection refused")
+	}
 	for _, tt := range []struct {
 		whole, part string
 		want        bool

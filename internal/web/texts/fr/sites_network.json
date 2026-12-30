@@ -95,6 +95,7 @@
   "ask_network_secrets": "**Reste fermé aussi :** {addresses}, car les clouds y livrent les secrets d’un serveur.",
 
   "ask_remove": "Désormais, {site} ne peut plus joindre {exception}, sauf ce qui n’a pas besoin d’exception.",
+  "ask_remove_covered": "{site} peut toujours joindre {exception}, et rien ne s’y termine : cela fait partie de {other}, qui reste autorisé.",
   "ask_remove_left": "**Encore autorisé un par un :** {exceptions}.",
   "ask_remove_none_left": "**Encore autorisé un par un :** rien d’autre.",
 
