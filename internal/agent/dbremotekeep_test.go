@@ -249,7 +249,7 @@ func TestRandomRemoteAccess(t *testing.T) {
 			history = append(history, m.open...)
 			if account := random.IntN(len(triedNetworks)); random.IntN(8) == 0 && len(m.open) > 0 { // somebody makes a view
 				if host := remoteHosts(triedNetworks[account])[0]; m.accounts[remoteUser(name)][host] != nil && !m.accounts[remoteUser(name)][host].locked {
-					m.owners = append(m.owners, host)
+					m.objects = append(m.objects, remoteObject{host, "view", "v"})
 				}
 			}
 			if m.cut = 0; random.IntN(3) == 0 && what != "restore" {
@@ -280,7 +280,7 @@ func TestRandomRemoteAccess(t *testing.T) {
 			case "delete":
 				wanted = remoteModel{}
 				if _, err = s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", name), quiet); err == nil {
-					present, m.owners = false, nil
+					present, m.objects = false, nil
 				}
 			case "again":
 				if m.cut = 0; !present {
@@ -305,10 +305,10 @@ func TestRandomRemoteAccess(t *testing.T) {
 				t.Fatalf("%s: a needless question", at)
 			}
 			reported, _ := errors.AsType[*rpc.Error](err)
-			if reported != nil && strings.Contains(reported.Message, "whose access has ended, but to which a view") {
+			if reported != nil && strings.Contains(reported.Message, "whose access has ended, but to which something still belongs") {
 				// All others come in, and nobody else, also not after the next look.
-				if len(m.owners) == 0 || !s.repairRemote(t.Context()) || !m.fitsBut(name, wanted, known) {
-					t.Fatalf("%s: %q", at, m.owners)
+				if len(m.objects) == 0 || !s.repairRemote(t.Context()) || !m.fitsBut(name, wanted, known) {
+					t.Fatalf("%s: %q", at, m.objects)
 				}
 				if _, err := s.setRemote(t.Context(), s.remoteRequest(name), quiet); err != nil { // so that the walk can go on
 					t.Fatal(at, err)
@@ -336,7 +336,7 @@ func TestRandomRemoteAccess(t *testing.T) {
 				case before == "":
 				case after == "":
 					now = wanted
-				case len(m.owners) > 0 && m.fitsBut(name, wanted, known): // the same as above, after a cut
+				case len(m.objects) > 0 && m.fitsBut(name, wanted, known): // the same as above, after a cut
 					if _, err := s.setRemote(t.Context(), s.remoteRequest(name), quiet); err != nil {
 						t.Fatal(at, err)
 					}
@@ -353,7 +353,8 @@ func TestRandomRemoteAccess(t *testing.T) {
 					}
 				}
 			}
-			for _, host := range m.owners {
+			for _, o := range m.objects {
+				host := o.Host
 				if m.accounts[remoteUser(name)][host] == nil && len(m.accounts[remoteUser(name)]) > 0 {
 					t.Fatalf("%s: a view belongs to %s, which is gone", at, host)
 				}

@@ -20,6 +20,7 @@
   "many_bytes": {"one": "er ist länger als {n} Byte; legen Sie längere in einem Skript der Website ab", "other": "er ist länger als {n} Byte; legen Sie längere in einem Skript der Website ab"},
   "one_line": "verwenden Sie eine Zeile ohne Tabulatoren oder andere Steuerzeichen",
   "database_letters": {"one": "verwenden Sie höchstens {n} Kleinbuchstaben von a bis z, Ziffer oder _, mit einem Buchstaben am Anfang", "other": "verwenden Sie höchstens {n} Kleinbuchstaben von a bis z, Ziffern oder _, mit einem Buchstaben am Anfang"},
+  "underscores": "er hat für seine Länge zu viele _, lassen Sie einige weg",
   "reserved": "diesen Namen hat der Datenbankserver für sich reserviert",
   "domain_required": "ein Domainname ist nötig",
   "name_only": "geben Sie nur den Namen ein, ohne http:// oder https://",

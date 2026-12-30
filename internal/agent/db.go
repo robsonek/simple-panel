@@ -146,12 +146,19 @@ func (d databases) shares(site ident.Domain) int {
 	return n
 }
 
+// sqlEnd comes after all statements, and its answer after all others. Without it, part of an answer would be one, and nothing
+// would mean that there is nothing.
+const (
+	sqlEnd       = "SELECT 'simple-panel: that is all'"
+	sqlEndAnswer = "simple-panel: that is all\n"
+)
+
 // runSQL has the client run statements and returns what it printed. The caller
 // limits how long that may take, and lockWait how long a statement waits for a
 // lock. An error has the number of MariaDB's error but not its text, which
 // repeats statements.
 func (a *Agent) runSQL(ctx context.Context, lockWait time.Duration, statements ...string) (string, error) {
-	sql := fmt.Sprintf("SET SESSION lock_wait_timeout = %d;\n%s;\n", int(lockWait.Seconds()), strings.Join(statements, ";\n"))
+	sql := fmt.Sprintf("SET SESSION lock_wait_timeout = %d;\n%s;\n%s;\n", int(lockWait.Seconds()), strings.Join(statements, ";\n"), sqlEnd)
 	res, err := a.run.Run(ctx, sysrun.Cmd{
 		// --no-defaults has to come first. No option file must change anything.
 		// A site can give a table a name with line breaks, which must reach the server as they are.
@@ -163,8 +170,13 @@ func (a *Agent) runSQL(ctx context.Context, lockWait time.Duration, statements .
 		if code := sqlErrorCode.FindString(res.Stderr); code != "" {
 			err = fmt.Errorf("%w: %s", err, code)
 		}
+		return res.Stdout, err
 	}
-	return res.Stdout, err
+	answer, whole := strings.CutSuffix(res.Stdout, sqlEndAnswer)
+	if !whole {
+		return "", errors.New("the answer of MariaDB is cut off")
+	}
+	return answer, nil
 }
 
 // heldBack explains an error of a statement that has waited for a lock on a database in vain.
@@ -366,16 +378,19 @@ func (a *Agent) shareConnections(ctx context.Context, dbs databases, site ident.
 		return
 	}
 	var accounts, statements []string
+	var unknown error
 	each := connectionsEach(dbs.shares(site))
 	for _, name := range names {
 		db := dbs.Databases[name]
 		accounts = append(accounts, accountsOf(db.User, ""))
 		if db.Remote.on() {
-			statements = append(statements, "ALTER USER IF EXISTS "+remoteAccountsOf(name, db.Remote.hosts(), "")+" WITH MAX_USER_CONNECTIONS "+strconv.Itoa(db.Remote.most(each)))
+			present, err := a.remoteAccounts(ctx, name)
+			unknown = errors.Join(unknown, err)
+			statements = append(statements, db.Remote.letting(name, nil, each, present)...)
 		}
 	}
 	_, err := a.runSQL(ctx, dbSetLockWait, append(statements, "ALTER USER IF EXISTS "+strings.Join(accounts, ", ")+" WITH MAX_USER_CONNECTIONS "+strconv.Itoa(each))...)
-	if err != nil {
+	if err = errors.Join(unknown, err); err != nil {
 		slog.Error("the databases of a site can use more connections than one site should", "site", site.String(), "error", err)
 	}
 }
@@ -524,6 +539,9 @@ func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Prog
 	exists := func(what string, n ident.DBName) error {
 		return rpc.Conflict(fmt.Sprintf("the %s %s already exists", what, n))
 	}
+	if err := ident.CheckNewDatabase(req.Name); err != nil { // MariaDB would refuse to give rights to it, after its user is there
+		return none, rpc.Invalid(err.Error())
+	}
 	if err := a.checkReserved(name, req.User, nil); err != nil {
 		return none, err
 	}
@@ -647,7 +665,7 @@ func (a *Agent) dropDatabase(ctx context.Context, req api.DBDrop, p rpc.Progress
 func (a *Agent) removeDatabase(ctx context.Context, dbs databases, name string) error {
 	ctx, cancel := context.WithTimeout(ctx, dbDropTimeout)
 	defer cancel()
-	before := dbs.shares(dbs.Databases[name].Site)
+	before, remote := dbs.shares(dbs.Databases[name].Site), dbs.Databases[name].Remote != nil
 	statements, last, err := a.closeRemote(ctx, dbs, name)
 	if err != nil {
 		return err
@@ -666,7 +684,7 @@ func (a *Agent) removeDatabase(ctx context.Context, dbs databases, name string) 
 	if err := a.saveDatabases(dbs); err != nil {
 		return err
 	}
-	if before > fullShares { // the others get what this one had
+	if before > fullShares || remote { // the others get what this one had, also after an attempt that has only closed the access
 		a.shareConnections(ctx, dbs, db.Site)
 	}
 	return nil

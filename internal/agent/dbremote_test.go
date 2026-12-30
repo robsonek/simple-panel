@@ -23,7 +23,7 @@ import (
 type outsideMaria struct {
 	t        *testing.T
 	accounts map[string]map[string]*outsideAccount // by user and host
-	owners   []string                              // hosts of accounts to which a view belongs
+	objects  []remoteObject                        // what somebody has made from outside
 	open     []outsideConnection
 	rest     func(string) (string, error)
 
@@ -45,6 +45,7 @@ type outsideConnection struct{ address, user, password string }
 
 var (
 	statementRight = regexp.MustCompile("^(GRANT|REVOKE) (ALL PRIVILEGES|SELECT, SHOW VIEW) ON `([^`]+)`\\.\\* (?:TO|FROM) (.*)$")
+	objectQuery    = regexp.MustCompile(`^SELECT CONCAT_WS\(' ', '(view|trigger|routine|event)'`)
 	statementMost  = regexp.MustCompile(` WITH MAX_USER_CONNECTIONS (\d+)`)
 )
 
@@ -73,18 +74,17 @@ func (m *outsideMaria) run(input string) (string, error) {
 }
 
 func (m *outsideMaria) one(statement string) (string, error) {
-	if strings.HasPrefix(statement, "SELECT 'that is all'") {
-		return m.said("that is all\n"), nil
-	}
-	if !strings.Contains(statement, remoteSuffix) && !strings.HasPrefix(statement, "SELECT HEX(DEFINER)") {
-		return m.rest(statement + ";\n")
-	}
-	if strings.HasPrefix(statement, "SELECT HEX(DEFINER)") {
+	if found := objectQuery.FindStringSubmatch(statement); found != nil {
 		var out strings.Builder
-		for _, host := range m.owners {
-			fmt.Fprintf(&out, "%X\n", "shop"+remoteSuffix+"@"+host)
+		for _, o := range m.objects {
+			if o.Kind == found[1] {
+				fmt.Fprintf(&out, "%s %X %X\n", o.Kind, "shop"+remoteSuffix+"@"+o.Host, o.Name)
+			}
 		}
 		return out.String(), nil
+	}
+	if !strings.Contains(statement, remoteSuffix) {
+		return m.rest(statement + ";\n")
 	}
 	if strings.HasPrefix(statement, "SELECT CONCAT_WS") {
 		return m.said(m.list(statement)), nil
@@ -396,9 +396,9 @@ func TestRequestsForAnAccessThatAreRefused(t *testing.T) {
 	delete(m.accounts, "shop-remote")
 	m.silent = true
 	refused("the first password, without an answer", rpc.CodeFailed, "so nothing was changed", password(func(*api.DBReset) {}))
-	m.silent, m.answer = false, func(string) string { return "" }
+	m.silent, s.halfAnswers = false, true
 	refused("the first password, with half of an answer", rpc.CodeFailed, "so nothing was changed", password(func(*api.DBReset) {}))
-	m.answer = nil
+	s.halfAnswers = false
 
 	old := s.remotePasswordOf("shop")
 	s.letIn("shop", "203.0.113.9")
@@ -416,14 +416,10 @@ func TestRequestsForAnAccessThatAreRefused(t *testing.T) {
 	refused("this server", rpc.CodeInvalid, "this server itself", on(func(r *api.DBRemote) { r.From = theseNetworks("127.0.0.1") }))
 	refused("the same password twice", rpc.CodeConflict, "was asked for since", password(func(r *api.DBReset) { r.Passwords = old.Passwords }))
 	refused("a password for an earlier one", rpc.CodeConflict, "created again", password(func(r *api.DBReset) { r.ID = "earlier" }))
-	for _, said := range []func(string) string{
-		func(string) string { return "" },
-		func(a string) string { return strings.Replace(a, " 0 1 ", " ? 1 ", 1) },
-		func(a string) string { return strings.TrimSuffix(a, "that is all\n") },
-	} {
-		m.answer = said
-		refused("half of an answer", rpc.CodeFailed, "cannot ask MariaDB, so nothing was changed", on(func(*api.DBRemote) {}))
-	}
+	s.halfAnswers = true
+	refused("half of an answer", rpc.CodeFailed, "cannot ask MariaDB, so nothing was changed", on(func(*api.DBRemote) {}))
+	s.halfAnswers, m.answer = false, func(a string) string { return strings.Replace(a, " 0 1 ", " ? 1 ", 1) }
+	refused("an answer that makes no sense", rpc.CodeFailed, "cannot ask MariaDB, so nothing was changed", on(func(*api.DBRemote) {}))
 	m.answer = nil
 	restore := s.readOnly()
 	refused("nothing can be noted", rpc.CodeFailed, "so nothing was changed", on(func(*api.DBRemote) {}))
@@ -458,11 +454,122 @@ func TestAnAccountThatIsInTheWay(t *testing.T) {
 		t.Errorf("from a network to an address of it: %+v", m.accounts)
 	}
 	s.letIn("shop", "192.0.96.0/19")
-	m.owners = []string{"192.0.96.0/255.255.224.0"} // a view belongs to it now
+	m.objects = []remoteObject{{"192.0.96.0/255.255.224.0", "view", "sales"}}
 	_, err := s.setRemote(t.Context(), s.remoteRequest("shop", theseNetworks("192.0.100.5", "203.0.113.9")...), quiet)
-	wantCode(t, "with a view", err, rpc.CodeConflict, "192.0.100.5 does not: MariaDB takes him for 192.0.96.0/255.255.224.0")
+	wantCode(t, "with a view", err, rpc.CodeConflict, `192.0.100.5 does not: MariaDB takes him for a network whose access has ended, but to which something still belongs: the view "sales"`)
 	if got := s.databasesOf(t, "a.test")[0].Remote; !slices.Equal(got.Out, theseNetworks("192.0.100.5")) || got.Others || len(m.accounts["shop-remote"]) != 3 {
 		t.Errorf("with a view: %+v", got)
+	}
+}
+
+// An account that somebody has locked on the server stays so, whatever else is asked for, until somebody confirms that it is
+// opened. The list names it, also if it is only a part of a network.
+func TestWhatWasLockedOnTheServerStaysLocked(t *testing.T) {
+	const part, network = "198.51.100.24", "198.51.100.0/255.255.255.0"
+	s, m := remoteServer(t)
+	s.createDB(t, "a.test", "shop", "shop")
+	s.letIn("shop", part, "203.0.113.9")
+	m.objects = []remoteObject{{part, "view", "sales"}} // so its account stays when the network comes in
+	password := s.letIn("shop", "198.51.100.0/24", "203.0.113.9")
+	accounts := m.accounts["shop-remote"]
+	if accounts[part] == nil || accounts[part].locked || accounts[part].most+accounts[network].most+accounts["203.0.113.9"].most > maxDBConnections {
+		t.Fatalf("%+v", accounts)
+	}
+	accounts[part].locked = true
+	stays := func(step string) {
+		t.Helper()
+		if got := s.databasesOf(t, "a.test")[0].Remote; !slices.Equal(got.Out, theseNetworks(part)) || got.Others || got.Unfinished {
+			t.Errorf("%s: the list says %+v", step, got)
+		}
+		if m.signIn(part, "shop-remote", password, true) != nil || m.signIn("198.51.100.7", "shop-remote", password, true) == nil {
+			t.Errorf("%s: %+v", step, accounts[part])
+		}
+	}
+	stays("locked by hand")
+	secret, err := s.resetRemotePassword(t.Context(), s.remotePasswordOf("shop"), quiet)
+	if password = secret.Password; err != nil {
+		t.Fatal(err)
+	}
+	stays("a new password")
+	for cut := range 14 { // it is finished afterwards, but opens no more by that
+		m.cut = cut + 1
+		_, _ = s.resetRemotePassword(t.Context(), s.remotePasswordOf("shop"), quiet)
+		m.cut = 0
+		if secret, err = s.resetRemotePassword(t.Context(), s.remotePasswordOf("shop"), quiet); err != nil {
+			t.Fatal(err)
+		}
+		password = secret.Password
+		stays(fmt.Sprintf("a new password, cut off after %d statements", cut))
+	}
+	ask := func(opens bool, from ...string) error {
+		req := s.remoteRequest("shop", theseNetworks(from...)...)
+		req.Opens = opens
+		_, err := s.setRemote(t.Context(), req, quiet)
+		return err
+	}
+	if err := ask(false, "198.51.100.0/24"); err != nil {
+		t.Errorf("narrower needs no confirmation: %v", err)
+	}
+	stays("another address less")
+	if err := ask(false, part); err != nil || m.signIn(part, "shop-remote", password, true) != nil {
+		t.Errorf("only the locked one, without a confirmation: %v", err)
+	}
+	if err := ask(true, part); err != nil || m.signIn(part, "shop-remote", password, true) == nil {
+		t.Errorf("confirmed: %v", err)
+	}
+}
+
+// Who can only read loses rights that something needs which he has made.
+func TestOnlyReadingBreaksNothing(t *testing.T) {
+	s, m := remoteServer(t)
+	s.createDB(t, "a.test", "shop", "shop")
+	password := s.letIn("shop", "203.0.113.9", "198.51.100.24")
+	req := s.remoteRequest("shop", theseNetworks("203.0.113.9", "198.51.100.24")...)
+	req.ReadOnly = true
+	m.objects = []remoteObject{{"203.0.113.9", "trigger", "count_it"}, {"203.0.113.9", "view", "a"}, {"203.0.113.9", "view", "b"}, {"203.0.113.9", "event", "c"}, {"192.0.2.1", "routine", "of_one_that_is_gone"}}
+	record := s.read(databasesPath)
+	_, err := s.setRemote(t.Context(), req, quiet)
+	wantCode(t, "a trigger", err, rpc.CodeConflict, `needs his rights: the view "a", the view "b", the trigger "count_it", and 1 more. Create that again`)
+	if s.read(databasesPath) != record || m.signIn("203.0.113.9", "shop-remote", password, true).rights["shop"] != "rw" {
+		t.Error("something was changed")
+	}
+	m.objects = m.objects[4:]
+	if _, err := s.setRemote(t.Context(), req, quiet); err != nil || m.signIn("203.0.113.9", "shop-remote", password, true).rights["shop"] != "r" {
+		t.Errorf("without one: %v", err)
+	}
+	req.ReadOnly, req.Opens = false, false
+	_, err = s.setRemote(t.Context(), req, quiet)
+	wantCode(t, "back without a confirmation", err, rpc.CodeConflict, "which nobody has confirmed")
+}
+
+// Whoever closes an access has closed it, also if MariaDB does not answer.
+func TestTurningOffIsNotedWithoutAnAnswer(t *testing.T) {
+	s, m := remoteServer(t)
+	s.createDB(t, "a.test", "shop", "shop")
+	password := s.letIn("shop", "203.0.113.9")
+	m.silent = true
+	_, err := s.setRemote(t.Context(), s.remoteRequest("shop"), quiet)
+	wantCode(t, "silent", err, rpc.CodeFailed, "somebody may still get in")
+	m.silent = false
+	if got := s.databasesOf(t, "a.test")[0].Remote; len(got.From) > 0 || !got.Unfinished || !got.Others {
+		t.Errorf("the list: %+v", got)
+	}
+	if _, err := s.setRemote(t.Context(), s.remoteRequest("shop"), quiet); err != nil || m.signIn("203.0.113.9", "shop-remote", password, true) != nil {
+		t.Errorf("again: %v", err)
+	}
+}
+
+// MariaDB has no room for the rights to such a database.
+func TestADatabaseWithManyUnderscores(t *testing.T) {
+	s, _ := dbServer(t)
+	most := strings.Repeat("a_", 16) + strings.Repeat("a", 16) // 48 characters, and 16 more in a GRANT
+	s.createDB(t, "a.test", most, "one")
+	record := s.read(databasesPath)
+	s.reset()
+	_, err := s.createDatabase(t.Context(), newDB(t, "a.test", strings.Repeat("a_", 17)+strings.Repeat("a", 14), "two"), quiet)
+	wantCode(t, "one more", err, rpc.CodeInvalid, "too many _")
+	if s.read(databasesPath) != record || s.statements() != "" {
+		t.Error("something was begun")
 	}
 }
 

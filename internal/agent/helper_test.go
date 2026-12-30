@@ -134,6 +134,8 @@ type server struct {
 	failOnce bool
 	// before is called before a program runs.
 	before func(line string)
+	// halfAnswers: what MariaDB says is cut off, without an error.
+	halfAnswers bool
 	// pids are the main processes of units.
 	pids map[string]int
 	// loaded is the pool that the PHP of each site has read, by the unit.
@@ -468,9 +470,13 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 
 // sql has the client of MariaDB read its input.
 func (s *server) sql(c sysruntest.Call) (sysrun.Result, error) {
-	out, err := s.mariadb(c.Stdin)
+	input, asked := strings.CutSuffix(c.Stdin, sqlEnd+";\n")
+	out, err := s.mariadb(input)
 	if err != nil {
 		return sysrun.Result{Stderr: err.Error()}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: err.Error()}
+	}
+	if asked && !s.halfAnswers {
+		out += sqlEndAnswer
 	}
 	return sysrun.Result{Stdout: out}, nil
 }

@@ -1156,6 +1156,29 @@ func TestTheValuesForADatabaseProgram(t *testing.T) {
 	}
 }
 
+// MariaDB has room for the rights to a database only if its name is short with each _ counted twice.
+func TestADatabaseNameWithManyUnderscores(t *testing.T) {
+	const domain = "a-b-c-d-e-f-g-h-i-j-k-l-m-n-o-p-q-r-s-t-u-v-w-x-y.example"
+	parsed, err := ident.ParseDomain(domain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var taken []string
+	for range 12 {
+		name := proposeDBName(parsed, taken)
+		if err := ident.CheckNewDatabase(dbName(name)); err != nil || slices.Contains(taken, name) {
+			t.Errorf("proposed %s: %v", name, err)
+		}
+		taken = append(taken, name)
+	}
+	p := newDBPanel(t)
+	_, path, _ := p.open("a.example", "kind", "static")
+	res := p.post(path, "version", p.version(), "new_name", strings.Repeat("a_", 23)+"a", "new_user", "one")
+	if res.StatusCode != 422 || !strings.Contains(res.errorAt("new_name"), "too many _") || res.errorAt("new_user") != "" || len(p.asked()) > 0 {
+		t.Errorf("%d %q %q, asked %q", res.StatusCode, res.errorAt("new_name"), res.errorAt("new_user"), p.asked())
+	}
+}
+
 // A new password of another database, whose name only begins in the same way, repairs nothing.
 func TestAFailedDeletionIsOfOneDatabase(t *testing.T) {
 	p := newDBPanel(t)

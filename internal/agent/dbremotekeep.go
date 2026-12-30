@@ -31,7 +31,7 @@ func (a *Agent) closeRemote(ctx context.Context, dbs databases, name string) (fi
 		return nil, nil, err
 	}
 	off := *db.Remote
-	off.From, off.Unfinished = nil, true
+	off.From, off.Unfinished, off.Opening = nil, true, nil
 	db.Remote = &off
 	dbs.Databases[name] = db
 	if err := a.saveDatabases(dbs); err != nil {
@@ -118,7 +118,10 @@ func (a *Agent) repairRemoteOf(ctx context.Context, name string) error {
 		return nil
 	}
 	if !db.Remote.Unfinished {
-		accounts, err := a.bringRemote(ctx, dbs, name, false, false)
+		accounts, err := a.remoteAccounts(ctx, name)
+		if err == nil {
+			accounts, err = a.bringRemote(ctx, dbs, name, db.Remote.open(accounts), false)
+		}
 		if err == nil && len(db.Remote.out(accounts)) > 0 {
 			slog.Warn("somebody has changed the accounts of a database on the server, so not everybody comes in who may", "database", name)
 		}
@@ -131,11 +134,11 @@ func (a *Agent) repairRemoteOf(ctx context.Context, name string) error {
 		}
 	}
 	if notNow != nil { // but whoever has to go does
-		if _, err := a.bringRemote(ctx, dbs, name, false, true); err != nil {
+		if _, err := a.bringRemote(ctx, dbs, name, nil, true); err != nil {
 			return err
 		}
 		return notNow
 	}
-	_, err = a.finishRemote(ctx, dbs, name, true, true)
+	_, err = a.finishRemote(ctx, dbs, name, true)
 	return err
 }

@@ -20,6 +20,7 @@
   "many_bytes": {"one": "elle dépasse {n} octet ; mettez les commandes plus longues dans un script du site", "many": "elle dépasse {n} d’octets ; mettez les commandes plus longues dans un script du site", "other": "elle dépasse {n} octets ; mettez les commandes plus longues dans un script du site"},
   "one_line": "utilisez une seule ligne, sans tabulations ni autres caractères de contrôle",
   "database_letters": {"one": "au plus {n} lettre minuscule de a à z, chiffre ou _, en commençant par une lettre", "many": "au plus {n} de lettres minuscules de a à z, chiffres ou _, en commençant par une lettre", "other": "au plus {n} lettres minuscules de a à z, chiffres ou _, en commençant par une lettre"},
+  "underscores": "il a trop de _ pour sa longueur, retirez-en quelques-uns",
   "reserved": "ce nom est réservé par le serveur de bases de données",
   "domain_required": "il faut un nom de domaine",
   "name_only": "saisissez seulement le nom, sans http:// ni https://",
