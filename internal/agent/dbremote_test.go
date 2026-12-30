@@ -559,13 +559,18 @@ func TestARestoreKeepsOtherAddressesOut(t *testing.T) {
 // While MariaDB is restarted, which can take minutes, everything else can be changed.
 func TestNobodyWaitsForARestartOfMariaDB(t *testing.T) {
 	s, m := remoteServer(t)
-	restart, seen := s.before, 0
+	restart, seen, asked := s.before, 0, 0
 	s.before = func(line string) {
 		if strings.HasSuffix(line, "systemctl restart "+mariadbService) {
 			if held, err := s.isHeld(changeLock); err != nil || held {
 				t.Errorf("changeLock is held: %t, %v", held, err)
 			}
 			seen++
+		} else if strings.HasSuffix(line, "--property=Id,ActiveState -- "+mariadbService) { // or it would be of before somebody has opened one
+			if held, err := s.isHeld(changeLock); err != nil || !held {
+				t.Errorf("the service is asked without changeLock: %v", err)
+			}
+			asked++
 		}
 		restart(line)
 	}
@@ -577,7 +582,7 @@ func TestNobodyWaitsForARestartOfMariaDB(t *testing.T) {
 	_, err := s.changeRemote(t.Context(), api.DBRemote{Site: of.Site, Name: of.Name, ID: of.ID, From: theseNetworks("203.0.113.9"), Restart: true}, func(text string) {
 		if text == "Restarting "+mariadbService { // the regular look leaves alone what is just being done
 			looked = true
-			if err := s.look(); err != nil || !DatabasesListen(s.root) {
+			if err := errors.Join(s.openTo("shop", false), s.look()); err != nil || !DatabasesListen(s.root) { // and so does another operation
 				t.Errorf("the look meanwhile: %v", err)
 			}
 		}
@@ -592,8 +597,8 @@ func TestNobodyWaitsForARestartOfMariaDB(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	if seen != 2 || m.bound != "127.0.0.1" {
-		t.Errorf("%d restarts, it listens at %q", seen, m.bound)
+	if seen != 2 || asked == 0 || m.bound != "127.0.0.1" {
+		t.Errorf("%d restarts, %d questions, it listens at %q", seen, asked, m.bound)
 	}
 }
 
