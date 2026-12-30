@@ -1010,6 +1010,26 @@ func putBackAgain(t *testing.T, name string, s *server, m *mariaServer, before s
 	}
 }
 
+// A database that was deleted and created again since the restore is another one, although it has the name.
+func TestUndoingLeavesADatabaseThatWasCreatedAgain(t *testing.T) {
+	s, m, _ := interruptedRestore(t)
+	dbs, err := s.loadDatabases()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := dbs.Databases["shop"]
+	db.ID = "another"
+	dbs.Databases["shop"] = db
+	s.mustDo(s.saveDatabases(dbs))
+	m.tables["shop"] = map[string]string{"orders": "of the new one"}
+	if err := s.finishRestores(t.Context()); err == nil || !strings.Contains(err.Error(), "was created again, so it stays as it is") {
+		t.Errorf("error %v", err)
+	}
+	if !maps.Equal(m.tables["shop"], map[string]string{"orders": "of the new one"}) {
+		t.Errorf("the new one has %v", m.tables["shop"])
+	}
+}
+
 // As long as not all tables are back, the site stays off: its older files would run on
 // newer tables or the other way round. Whatever happens to the database meanwhile, the
 // next attempt succeeds.
