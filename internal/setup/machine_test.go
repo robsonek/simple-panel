@@ -1,9 +1,12 @@
 package setup
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/robsonek/simple-panel/internal/agent"
 )
 
 const setNTP = timedatectl + " set-ntp true"
@@ -11,7 +14,7 @@ const setNTP = timedatectl + " set-ntp true"
 const swapOn = systemctl + " enable --now " + swapUnit
 
 func (h *host) hasSwap() bool {
-	return strings.Contains(h.read("/proc/swaps"), swapFile+" ") && h.enabled[swapUnit] == "" && strings.Contains(h.optional("/etc/systemd/system/"+swapUnit), "\nWhat="+swapFile+"\n")
+	return strings.Contains(h.read("/proc/swaps"), swapFile+" ") && h.enabled[swapUnit] == "" && strings.Contains(h.optional(agent.SwapPath), "\nWhat="+swapFile+"\n")
 }
 
 func TestSetupSetsTheClockAndMakesSwap(t *testing.T) {
@@ -36,7 +39,7 @@ func TestSetupGoesOnWithSwap(t *testing.T) {
 	for name, change := range map[string]func(h *host){
 		"half a file":             func(h *host) { h.write("/proc/swaps", "Filename\n"); h.write(swapFile, "half") },
 		"on until the next start": func(h *host) { h.enabled[swapUnit] = "disabled" },
-		"without its unit":        func(h *host) { h.remove("/etc/systemd/system/" + swapUnit) },
+		"without its unit":        func(h *host) { h.remove(agent.SwapPath) },
 		"off":                     func(h *host) { h.write("/proc/swaps", "Filename\n") },
 	} {
 		h := newHost(t)
@@ -62,8 +65,33 @@ func TestSetupWithoutSwap(t *testing.T) {
 		h := newHost(t)
 		tt.change(h)
 		h.mustSetup(answers())
-		if h.optional(swapFile) != "" || h.optional("/etc/systemd/system/"+swapUnit) != "" && h.enabled[swapUnit] != "disabled" || !strings.Contains(h.out.String(), tt.says) {
+		if h.optional(swapFile) != "" || h.optional(agent.SwapPath) != "" && h.enabled[swapUnit] != "disabled" || !strings.Contains(h.out.String(), tt.says) {
 			t.Errorf("%s: %q\n%s", name, h.enabled[swapUnit], h.out)
+		}
+	}
+}
+
+// Whoever ends the setup while systemd turns the swap on leaves no unit that looks for a file at each start of the server. If it
+// cannot be turned off, the kernel may use the file.
+func TestSetupIsEndedWhileItTurnsOnTheSwap(t *testing.T) {
+	for _, stuck := range []bool{false, true} {
+		h := newHost(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		h.fail[swapOn] = "signal: terminated"
+		h.before = func(line string) {
+			if line == swapOn {
+				delete(h.enabled, swapUnit) // so far it got
+				cancel()
+			}
+		}
+		if stuck {
+			h.fail["disable --now "+swapUnit] = "no answer"
+		}
+		if err := h.swap(ctx); err == nil || !strings.Contains(err.Error(), "signal: terminated") {
+			t.Errorf("stuck %v: %v", stuck, err)
+		}
+		if (h.optional(swapFile) != "") != stuck || (h.enabled[swapUnit] == "disabled") == stuck {
+			t.Errorf("stuck %v: the unit is %q, and the file has %q", stuck, h.enabled[swapUnit], h.optional(swapFile))
 		}
 	}
 }
