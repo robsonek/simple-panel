@@ -224,11 +224,11 @@ func TestRepairContinuesAfterEveryInterruption(t *testing.T) {
 	broken := func(t *testing.T) *host {
 		h := ready(t)
 		h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 2222\n") // the owner moves SSH
-		h.systemctl([]string{"reload", sshService})
 		for _, path := range []string{mariadbConf, apt.AutomaticConf, panelConf, panelCertificate, sshDropIn} {
 			h.remove(path)
 		}
-		h.loaded = map[string]string{}
+		h.systemctl([]string{"reload", sshService})
+		h.loaded = map[string]string{sshService: h.loaded[sshService]} // the setup asks this one what it does
 		h.Fake = &sysruntest.Fake{Handle: h.handle}
 		h.calls = 0
 		return h
@@ -242,7 +242,7 @@ func TestRepairContinuesAfterEveryInterruption(t *testing.T) {
 	reference := broken(t)
 	reference.mustSetup(answers())
 	want := loaded(reference)
-	if len(want) != 4 || want["nginx.service"] != "true" || !strings.Contains(want["fail2ban.service"], "2222") {
+	if len(want) != 4 || want["nginx.service"] != "true" || !strings.Contains(want[sshService], "exposeauthinfo yes") || !strings.Contains(want["fail2ban.service"], "2222") {
 		t.Fatalf("the services have read %v", want)
 	}
 	lines := reference.lines()
@@ -705,14 +705,16 @@ func TestLaterSetupKeepsWhatWasChosen(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path, content := range map[string]string{
-		apt.ManualPath:                         string(apt.RenderManual([]string{apt.Nginx.Name})),
-		"/etc/simple-panel/databases.json":     `{"Databases": {"shop": {"Site": "shop.example", "User": "shop", "ID": "1", "Complete": true, "Remote": {"From": ["192.0.2.0/24"], "Hash": "x"}}}}`,
-		"/etc/simple-panel/backup/retention":   "90 days 0 weeks 0 months\n",
-		"/etc/simple-panel/telemetry-allowed":  "yes\n",
-		"/etc/hosts":                           "127.0.0.1 localhost\n",
-		notify.SettingsPath:                    "{}",
-		"/etc/simple-panel/nginx/kept.json":    "{}",
-		"/var/lib/simple-panel/panel/panel.db": "what is hidden, and all of the sites",
+		apt.ManualPath:                                                  string(apt.RenderManual([]string{apt.Nginx.Name})),
+		"/etc/simple-panel/databases.json":                              `{"Databases": {"shop": {"Site": "shop.example", "User": "shop", "ID": "1", "Complete": true, "Remote": {"From": ["192.0.2.0/24"], "Hash": "x"}}}}`,
+		"/etc/simple-panel/backup/retention":                            "90 days 0 weeks 0 months\n",
+		"/etc/simple-panel/backup/limit":                                "6h\n",
+		"/etc/simple-panel/telemetry-allowed":                           "yes\n",
+		"/etc/hosts":                                                    "127.0.0.1 localhost\n",
+		notify.SettingsPath:                                             "{}",
+		"/etc/simple-panel/nginx/kept.json":                             "{}",
+		"/var/lib/simple-panel/panel/panel.db":                          "what is hidden, and all of the sites",
+		"/etc/systemd/system/simple-panel-backup.timer.d/schedule.conf": "[Timer]\nOnCalendar=\nOnCalendar=hourly\n",
 	} {
 		h.write(path, content)
 	}
@@ -844,13 +846,13 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		})},
 
 		// SSH.
-		"sshd has older files": {func(h *host) { h.sshRead = time.Now().Add(-time.Hour) }, repaired(func(h *host) bool { return h.sshRead.IsZero() })},
+		"sshd has older files": {func(h *host) { h.sshRead = time.Now().Add(-time.Hour) }, named("somebody has changed the files of the SSH server after it has read them")},
 		"a file of tomorrow": {func(h *host) {
 			h.sshRead = time.Now().Add(-time.Hour)
 			tomorrow := time.Now().Add(24 * time.Hour)
 			h.touchSSH(tomorrow)
 		}, repaired(func(h *host) bool { return !h.sshRead.IsZero() })},
-		"no ExposeAuthInfo":       {func(h *host) { h.write("/etc/ssh/sshd_config.d/00-a.conf", "ExposeAuthInfo no\n") }, named("sshd does not use ExposeAuthInfo")},
+		"no ExposeAuthInfo":       {func(h *host) { h.write("/etc/ssh/sshd_config.d/00-a.conf", "ExposeAuthInfo no\n") }, named("ExposeAuthInfo is off in the files of the SSH server")},
 		"ssh.service is disabled": {func(h *host) { h.enabled[sshService] = "disabled" }, runs(sshService)},
 		"SSH does not run": {func(h *host) {
 			h.stop(sshService)

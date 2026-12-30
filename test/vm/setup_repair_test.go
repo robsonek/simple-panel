@@ -108,7 +108,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		t.Errorf("ptrace_scope is %s", data)
 	}
 
-	// Less visible: what is missing is in the kernel, in fail2ban, or in sshd.
+	// Less visible: what is missing is in the kernel, or in fail2ban.
 	output(t, "/usr/sbin/iptables", "-D", "ufw-user-input", "-p", "tcp", "--dport", "80", "-j", "ACCEPT")
 	output(t, "/usr/bin/fail2ban-client", "stop", "sshd")
 	ctl("mask", "--now", "nginx.service")
@@ -116,13 +116,9 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	if err := os.RemoveAll("/etc/simple-panel/tls/panel"); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(1100 * time.Millisecond) // systemd says when sshd was reloaded in seconds
-	if err := os.WriteFile("/etc/ssh/sshd_config.d/90-later.conf", []byte("# later\nMaxAuthTries 5\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	out := again("hidden damage")
 	t.Logf("simple-panel setup after hidden damage:\n%s", out)
-	for _, want := range []string{"Loading the rules of the firewall again", "Letting sshd read its files again", "Starting fail2ban.service again", "Turning nginx.service on again", "Creating a self-signed certificate"} {
+	for _, want := range []string{"Loading the rules of the firewall again", "Starting fail2ban.service again", "Turning nginx.service on again", "Creating a self-signed certificate"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the setup does not say %q", want)
 		}
@@ -156,17 +152,22 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	output(t, "/usr/bin/mv", "-f", localRepo+"/config.away", localRepo+"/config")
 	again("the repository is repaired")
 
-	const readAgain = "Letting sshd read its files again"
-	// The clock was ahead when somebody wrote a file. That must not go on until tomorrow.
-	tomorrow := time.Now().Add(24 * time.Hour)
-	if err := os.Chtimes("/etc/ssh/sshd_config.d/90-later.conf", tomorrow, tomorrow); err != nil {
+	// What sshd has not read is up to the owner: he may have no key, and the file may turn passwords off.
+	unread := func(when string) {
+		t.Helper()
+		reloaded := property(t, "ssh.service", "StateChangeTimestamp")
+		out, err := simplePanel("setup", "--non-interactive")
+		if err == nil || !strings.Contains(out, "If you are sure that you get in with your key, run: sudo systemctl reload ssh") || property(t, "ssh.service", "StateChangeTimestamp") != reloaded {
+			t.Errorf("%s, and sshd has not read it: %v\n%s", when, err, out)
+		}
+	}
+	time.Sleep(1100 * time.Millisecond) // systemd says when sshd was reloaded in seconds
+	if err := os.WriteFile("/etc/ssh/sshd_config.d/90-later.conf", []byte("# later\nMaxAuthTries 5\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	again("a file of tomorrow") // has sshd read it, because it was changed just now
-	time.Sleep(1100 * time.Millisecond)
-	if out := again("a file of tomorrow once more"); strings.Contains(out, readAgain) {
-		t.Errorf("sshd was reloaded again for a file of tomorrow:\n%s", out)
-	}
+	unread("another setting")
+	ctl("reload", "ssh.service")
+	again("sshd has read it")
 
 	// Match blocks of the owner: what sshd offers to the administrator from this server is
 	// not what it offers to everybody.
@@ -184,24 +185,19 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		}
 		block("yes")
 		ctl("reload", "ssh.service")
-		again(match) // may write the drop-in for the general setting
-		time.Sleep(1100 * time.Millisecond)
-		if out := again(match); strings.Contains(out, readAgain) {
-			t.Errorf("%s: sshd has read its files:\n%s", match, out)
-		}
+		again(match)
 		// The reverse, and the file has an old time, as one that was written elsewhere.
 		block("no")
 		earlier := time.Now().Add(-time.Hour)
 		if err := os.Chtimes(blocks, earlier, earlier); err != nil {
 			t.Fatal(err)
 		}
-		if out := again(match); !strings.Contains(out, readAgain) {
-			t.Errorf("%s: sshd has not read that passwords are off:\n%s", match, out)
-		}
+		unread(match + ": passwords are off")
 	}
 	if err := os.Remove(blocks); err != nil {
 		t.Fatal(err)
 	}
+	ctl("reload", "ssh.service")
 	again("without Match blocks")
 
 	// Files with their old times, as after "cp -p", that would keep the administrator out.

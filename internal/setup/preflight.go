@@ -53,19 +53,33 @@ func (s *Setup) runningSSH() ([]int, error) {
 	return sshd.RunningPorts(processes), err
 }
 
-// sshMoves says that sshd would listen elsewhere after a reload, or returns "". Nobody has logged in there yet, and the firewall of
-// a provider may not have the port.
+// sshMoves says that sshd would listen elsewhere after a reload, or no longer at an address that it has, or returns "". Nobody has
+// logged in there yet, and the firewall of a provider may not have the port.
 func (s *Setup) sshMoves(ctx context.Context, conf sshd.Config) (string, error) {
-	running, err := s.runningSSH()
-	if err != nil || slices.Equal(running, conf.Ports()) {
+	processes, err := sshd.Processes(s.root)
+	if err != nil {
 		return "", err
 	}
+	what := ""
 	list := func(ports []int) string { return strings.Trim(strings.ReplaceAll(fmt.Sprint(ports), " ", ", "), "[]") }
-	advice := "If the files are right, run: systemctl reload ssh. Log in at the new port, and then run this command again"
+	if running := sshd.RunningPorts(processes); !slices.Equal(running, conf.Ports()) {
+		what = fmt.Sprintf("SSH listens on port %s, and its files in /etc/ssh say port %s", list(running), list(conf.Ports()))
+	}
+	for _, p := range processes {
+		for _, at := range p.Listen {
+			if what == "" && !conf.ListensAt(at) {
+				what = fmt.Sprintf("SSH listens at %s, and its files in /etc/ssh do not have that address", at)
+			}
+		}
+	}
+	if what == "" {
+		return "", nil
+	}
+	advice := "If the files are right, run: systemctl reload ssh. Log in there, and then run this command again"
 	if err := s.checkSSHOpen(ctx); err != nil {
 		advice = "Do not reload SSH or restart the server yet, or you may lock yourself out: " + err.Error()
 	}
-	return fmt.Sprintf("SSH listens on port %s, and its files in /etc/ssh say port %s. %s", list(running), list(conf.Ports()), advice), nil
+	return what + ". " + advice, nil
 }
 
 // sshPorts returns the ports of the running sshd and those it will have once it

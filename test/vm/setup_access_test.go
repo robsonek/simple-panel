@@ -313,7 +313,7 @@ func TestSSHConfirm(t *testing.T) {
 	}
 	output(t, "/usr/bin/systemctl", "reload", "ssh.service")
 	eventually(t, "admin with a password", func() bool { _, err := login("admin", proof{password: emergency}, "true"); return err == nil })
-	if out := mustRun(t, "setup", "--non-interactive"); !strings.Contains(string(out), "\nThe server is ready.\n") || strings.Contains(string(out), "Letting sshd read its files again") {
+	if out := mustRun(t, "setup", "--non-interactive"); !strings.Contains(string(out), "\nThe server is ready.\n") {
 		t.Errorf("a Match block of the owner:\n%s", out)
 	}
 	if text, err := login("admin", proof{key: key}, "sudo simple-panel ssh confirm"); err == nil || !strings.Contains(text, "/etc/ssh/elsewhere.conf") {
@@ -620,21 +620,21 @@ func forge(t *testing.T, site api.SiteSpec, name, line string) {
 func checkRefusals(t *testing.T, public string) {
 	t.Helper()
 	const dropIn = "/etc/ssh/sshd_config.d/10-sp-test.conf"
-	before := etc(t)
 	for content, want := range map[string]string{"AllowUsers root\n": `"AllowUsers root admin"`, "DenyUsers *@*\n": "delete it"} {
 		if err := os.WriteFile(dropIn, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		before := etc(t)
 		text, err := simplePanel("setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+		if changed := different(before, etc(t)); len(changed) > 0 {
+			t.Errorf("the refused setup changed %v", changed)
+		}
 		if err == nil || !strings.Contains(text, dropIn) || !strings.Contains(text, want) {
 			t.Errorf("with %q: %v\n%s", content, err, text)
 		}
 		if err := os.Remove(dropIn); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if changed := different(before, etc(t)); len(changed) > 0 {
-		t.Errorf("the refused setup changed %v", changed)
 	}
 }
 

@@ -168,15 +168,6 @@ func Stale(ctx context.Context, r sysrun.Runner, root string, changedAt func(pat
 	})
 }
 
-// Touched is Stale for when a wrong no does harm. It also counts the second of the reload, and
-// a time that is still to come.
-func Touched(ctx context.Context, r sysrun.Runner, root string) (bool, error) {
-	return newer(ctx, r, root, func(path string, since int64) (bool, error) {
-		changed, err := Changed(path)
-		return err == nil && changed.Unix() >= since, err
-	})
-}
-
 // OtherPort reports whether these ports of the configuration are others than those at which the
 // SSH server listens now. A reload then opens and closes ports, whatever the firewall lets in.
 // Without any server there is nothing to reload. Only that of ssh.service counts, which a reload

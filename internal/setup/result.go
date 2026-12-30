@@ -238,18 +238,17 @@ func (s *Setup) resultSSH(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	problems = append(problems, more...)
-	if reason, err := s.sshMoves(ctx, conf); err != nil {
+	if !conf.ExposesAuthInfo {
+		problems = append(problems, "ExposeAuthInfo is off in the files of the SSH server, so \"simple-panel ssh confirm\" cannot tell how a session was opened")
+	}
+	if reason, err := s.sshDiffers(ctx, conf); err != nil {
 		return nil, err
 	} else if reason != "" {
 		problems = append(problems, reason)
-	}
-	if !conf.ExposesAuthInfo {
-		problems = append(problems, "another file in /etc/ssh turns ExposeAuthInfo off, so \"simple-panel ssh confirm\" cannot tell how a session was opened")
-	}
-	if reason, err := s.sshStale(ctx, conf); err != nil {
+	} else if stale, err := sshd.Stale(ctx, s.run, s.at("/"), s.changedAt); err != nil {
 		return nil, err
-	} else if reason != "" {
-		problems = append(problems, "the SSH server does not do what its files say: "+reason)
+	} else if stale {
+		problems = append(problems, "somebody has changed the files of the SSH server after it has read them. "+s.readAgain(ctx))
 	}
 	return problems, nil
 }

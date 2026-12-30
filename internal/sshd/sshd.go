@@ -197,6 +197,14 @@ func Match(pattern, name string) bool {
 	return ok && err == nil
 }
 
+// ListensAt reports whether sshd listens at an address with this configuration.
+func (c Config) ListensAt(at netip.AddrPort) bool {
+	return slices.ContainsFunc(c.Listen, func(l netip.AddrPort) bool {
+		every := l.Addr().IsUnspecified() && l.Addr().Is4() == at.Addr().Is4()
+		return l.Port() == at.Port() && (every || l.Addr().WithZone("") == at.Addr())
+	})
+}
+
 // Ports returns the TCP ports that sshd listens on, in ascending order.
 func (c Config) Ports() []int {
 	var ports []int

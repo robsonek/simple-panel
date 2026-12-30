@@ -916,7 +916,7 @@ func (h *host) sshdConfigIn(root string, of map[string]string) string {
 		"usedns": "no", "refuseconnection": "no",
 	}
 	set := map[string]bool{}
-	var ports []string
+	var ports, addresses []string
 	matched := map[string]string{}
 	lists, matchedLists := map[string][]string{}, map[string][]string{}
 	files, err := filepath.Glob(filepath.Join(root, "/etc/ssh/sshd_config.d/*.conf"))
@@ -932,6 +932,7 @@ func (h *host) sshdConfigIn(root string, of map[string]string) string {
 		for line := range strings.Lines(string(data)) {
 			key, value, _ := strings.Cut(strings.Replace(strings.TrimSpace(line), "=", " ", 1), " ")
 			key = strings.Replace(strings.ToLower(key), "challengeresponse", "kbdinteractive", 1) // its old name
+			value = strings.Trim(value, `"`)
 			if key == "match" {
 				match = value
 				continue
@@ -951,8 +952,11 @@ func (h *host) sshdConfigIn(root string, of map[string]string) string {
 			if list {
 				lists[key] = append(lists[key], strings.Fields(value)...)
 			}
-			if key == "port" {
+			switch key {
+			case "port":
 				ports = append(ports, value)
+			case "listenaddress":
+				addresses = append(addresses, value)
 			}
 			if known && !set[key] {
 				values[key], set[key] = value, true
@@ -972,7 +976,13 @@ func (h *host) sshdConfigIn(root string, of map[string]string) string {
 		ports = []string{"22"}
 	}
 	var b strings.Builder
+	for _, address := range addresses {
+		fmt.Fprintf(&b, "listenaddress %s:%s\n", address, ports[0])
+	}
 	for _, port := range ports {
+		if addresses != nil {
+			break
+		}
 		fmt.Fprintf(&b, "listenaddress [::]:%[1]s\nlistenaddress 0.0.0.0:%[1]s\n", port)
 	}
 	for _, key := range slices.Sorted(maps.Keys(values)) {
