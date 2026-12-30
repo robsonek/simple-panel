@@ -1,0 +1,5 @@
+{
+  "title": "Vytvoření přístupového klíče",
+  "what_happens": "Prohlížeč se zeptá, kam přístupový klíč {name} uložit, a požádá o otisk prstu, obličej nebo PIN zařízení. Máte na to deset minut.",
+  "create": "Vytvořit přístupový klíč"
+}

@@ -1,0 +1,20 @@
+{
+  "title": "Vytvořte si účet",
+  "title_reset": "Obnovte svůj účet",
+  "reset_does": "Tím se nahradí heslo, záznam v ověřovací aplikaci a obnovovací kódy účtu **{login}**, odeberou se jeho přístupové klíče a účet bude všude odhlášen.",
+  "step_app": "1. Přidejte panel do ověřovací aplikace",
+  "scan": "Naskenujte tento kód aplikací, jako je 1Password, Google Authenticator nebo Aegis.",
+  "qr_code": "QR kód pro ověřovací aplikaci",
+  "type_key": "Pokud ho nemůžete naskenovat, zadejte do aplikace tento klíč:",
+  "step_choose": "2. Zvolte si přihlašovací údaje",
+  "login": "Přihlašovací jméno",
+  "login_hint": "Povolena jsou písmena, číslice a znaky . _ @ + -",
+  "step_code": "3. Zadejte kód, který aplikace právě ukazuje",
+  "create": "Vytvořit účet",
+  "reset": "Obnovit účet",
+  "link_until": "Tento odkaz funguje jen jednou a jeho platnost končí {time}.",
+  "link_gone": "Tento odkaz už neplatí. Odkaz funguje jen jednou, po dobu 30 minut. Vytvořte na serveru nový.",
+  "login_rule": "Přihlašovací jméno musí mít 1 až 64 písmen, číslic nebo znaků . _ @ + - a začínat písmenem nebo číslicí. Nemůže to být root ani panel, protože ti v auditním logu označují někoho jiného.",
+  "login_taken": "Toto přihlašovací jméno je už obsazené.",
+  "code_wrong": "Kód nesouhlasí. Zkontrolujte hodiny ve svém zařízení."
+}

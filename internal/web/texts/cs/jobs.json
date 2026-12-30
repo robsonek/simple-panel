@@ -1,0 +1,12 @@
+{
+  "title": "Operace",
+  "caption": "Poslední operace, nejnovější první",
+  "job": "Operace",
+  "status": "Stav",
+  "started_by": "Kdo ji zadal",
+  "added": "Zařazeno",
+  "panel": "panel",
+  "no_agent": "Panel se nemůže spojit se svým agentem, službou, která na tomto serveru provádí změny, takže žádná operace nezačíná. Pokud to trvá déle než minutu, podívejte se na tuto službu na serveru:",
+  "only_the_last": {"one": "V seznamu je jen {n} poslední operace.", "few": "V seznamu jsou jen {n} poslední operace.", "many": "V seznamu je jen {n} poslední operace.", "other": "V seznamu je jen {n} posledních operací."},
+  "none": "**Zatím žádné operace.** Každá změna na tomto serveru probíhá jako operace a objeví se v tomto seznamu."
+}

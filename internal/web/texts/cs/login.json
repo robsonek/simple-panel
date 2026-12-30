@@ -1,0 +1,13 @@
+{
+  "title": "Přihlášení",
+  "with_passkey": "Přihlásit se přístupovým klíčem",
+  "login": "Přihlašovací jméno",
+  "password": "Heslo",
+  "code_hint": "Z ověřovací aplikace, nebo jeden z vašich obnovovacích kódů.",
+  "sign_in": "Přihlásit se",
+  "passkeys_elsewhere": "Přístupové klíče fungují jen v té doméně panelu, ve které vznikly, a ne tady.",
+  "wrong": "Nesprávné přihlašovací jméno, heslo nebo kód.",
+  "passkey_refused": "Panel tento přístupový klíč nepřijímá. Pokud byl z vašeho účtu odebrán, smažte ho i ve správci hesel.",
+  "refused": "{reason} Po pěti neúspěšných pokusech musíte 15 minut počkat.",
+  "too_many": "Tento pokus se neověřoval, protože před ním jich příliš mnoho selhalo. Zkuste to znovu za 15 minut."
+}
