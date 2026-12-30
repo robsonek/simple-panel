@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -964,9 +965,9 @@ func TestRandomRemoteAccess(t *testing.T) {
 		there := map[string]bool{"shop": true, "blog": true}
 		passwords := map[string]string{}
 		// The agent ends before the program that it starts next, or the file that it writes next.
-		left := 0
+		var left atomic.Int64 // a restore runs several programs at once
 		end := func() {
-			if left--; left == 0 {
+			if left.Add(-1) == 0 {
 				runtime.Goexit()
 			}
 		}
@@ -1016,10 +1017,10 @@ func TestRandomRemoteAccess(t *testing.T) {
 				}
 				return s.look()
 			}
-			if left, m.cut = 0, 0; what == "restore" { // several processes at once, none of which ends the agent
+			if left.Store(0); what == "restore" { // several processes at once, none of which ends the agent
 				m.cut = random.IntN(120) - 60
 			} else if random.IntN(3) == 0 && what != "firewall" && what != "port" && what != "restart" && what != "hand" {
-				left = 1 + random.IntN(50)
+				left.Store(int64(1 + random.IntN(50)))
 			}
 			if busy := random.IntN(12); busy < 3 { // ufw fails once
 				m.fw.Disturb = func([]string) error {
@@ -1037,7 +1038,8 @@ func TestRandomRemoteAccess(t *testing.T) {
 				ended = false
 			}()
 			<-finished
-			left, m.cut, m.fw.Disturb = 0, 0, nil
+			left.Store(0)
+			m.cut, m.fw.Disturb = 0, nil
 			at := fmt.Sprintf("seed %d, step %d, %s %s, ended %t: %v", seed, step, what, name, ended, err)
 			for _, again := range []bool{false, true} { // the next agent, for whom MariaDB may not run yet, and a minute later
 				if err := errors.Join(s.finishRestores(t.Context()), s.look()); err != nil && again {
