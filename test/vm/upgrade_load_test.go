@@ -368,6 +368,8 @@ func TestUpgradeUnderLoadFromTheNewestRelease(t *testing.T) {
 
 	units := []string{"nginx.service", "mariadb.service", "cron.service", "fail2ban.service", "ssh.service", "postfix.service", fpmUnit(shop) + ".service", fpmUnit(deployed) + ".service",
 		programUnit(shop, "worker"), "sp-redis-" + shop.User.String() + "-main.service"}
+	const jails = "/etc/fail2ban/jail.d/simple-panel.conf" // all that fail2ban has from the panel
+	jailsBefore := string(readOptional(jails))
 	pids, countsBefore, deployedBefore, began := mainPIDs(t, units...), seen(t, shop), reloadsOf(deployed), time.Now()
 	log := b.does(t, "the update", "/server/updates/install", b.installs(t, "panel"))
 	t.Logf("the update took %s: %q", time.Since(began).Round(time.Second), log)
@@ -396,9 +398,11 @@ func TestUpgradeUnderLoadFromTheNewestRelease(t *testing.T) {
 	for what, n := range counts {
 		t.Logf("%s: %d", what, n-countsBefore[what])
 	}
+	// fail2ban only reads other jails when it starts, and keeps its bans over that. Nothing else may start again.
+	jailsChanged := string(readOptional(jails)) != jailsBefore
 	for unit, pid := range mainPIDs(t, units...) {
-		if pid != pids[unit] {
-			t.Errorf("the update has restarted %s", unit)
+		if restarted, due := pid != pids[unit], unit == "fail2ban.service" && jailsChanged; restarted != due {
+			t.Errorf("the update has restarted %s: %t, want %t", unit, restarted, due)
 		}
 	}
 	if n := counts["reloads of PHP"] - countsBefore["reloads of PHP"]; n > 1 {
