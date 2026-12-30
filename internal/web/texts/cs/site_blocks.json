@@ -1,7 +1,7 @@
 {
   "all_sites": "Všechny weby",
   "tabs": "Stránky tohoto webu",
-  "tab_place": {"one": "{place}. z {n} karty", "few": "{place}. ze {n} karet", "many": "{place}. z {n} karty", "other": "{place}. z {n} karet"},
+  "tab_place": {"one": "karta {place}/{n}", "few": "karta {place}/{n}", "many": "karta {place}/{n}", "other": "karta {place}/{n}"},
   "title": "{page} · {site}",
   "tab_overview": "Přehled",
   "tab_settings": "Nastavení",
