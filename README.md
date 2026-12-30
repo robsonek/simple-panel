@@ -37,13 +37,13 @@ It does **not** do mail, DNS, a file manager, phpMyAdmin or accounts for custome
 
 ## Installation
 
-You need a clean Debian 13 on a virtual or physical machine and not in a container, amd64 or arm64, with at least 2 GB of memory, and your public SSH key. Run this on the server:
+You need a clean Debian 13 on a virtual or physical machine and not in a container, amd64 or arm64, with at least 2 GB of memory. Run this there, as a user who can use `sudo`:
 
 ```sh
 curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
 ```
 
-If you are root there, `| bash` is enough, and a small Debian needs `apt install curl` first. It asks for a domain for the panel, if you have one, an e-mail address for Let's Encrypt and your key. At the end it shows the address of the panel, a link with which you create your account, how you log in over SSH from then on, and the recovery key of the backups. Save all of it at once, because it is not shown again. [Installation](https://robsonek.github.io/simple-panel/docs/installation.html) has the details, and the two steps that make the server safe afterwards.
+If you are root, `| bash` is enough, and a small Debian needs `apt install curl` first. Whoever starts it is the administrator of the server from then on, and no other user is created for that. It asks for a domain for the panel, if you have one, an e-mail address for Let's Encrypt and, if you cannot log in with a key yet, your public SSH key. At the end it shows the address of the panel, a link with which you create your account, the command for logging in over SSH, and the recovery key of the backups. Save all of it at once, because it is not shown again. [Installation](https://robsonek.github.io/simple-panel/docs/installation.html) has the details, and the two steps that make the server safe afterwards.
 
 ## Documentation
 
@@ -53,7 +53,7 @@ If you are root there, `| bash` is enough, and a small Debian needs `apt install
 
 The panel is made to be reached from the internet. A process without any rights answers the browser, and can only ask a second one for operations from a fixed list. Each site has its own user, its own PHP process and its own sandbox. [Security](https://robsonek.github.io/simple-panel/docs/security.html) says what else protects the server, and what remains.
 
-The project is young. Many reviews and tests on real Debian machines have gone into it, but no independent security audit yet.
+The project is young. Many reviews and tests on real Debian machines have gone into it, but no independent security audit yet. Until version 1.0, a new version can need a step by hand or a new installation. Its [release notes](https://github.com/robsonek/simple-panel/releases) say so then.
 
 To report a security problem, use [a private report](https://github.com/robsonek/simple-panel/security/advisories/new) and not a public issue. [What to write there](SECURITY.md) helps it along. For everything else, [open an issue](https://github.com/robsonek/simple-panel/issues).
 
