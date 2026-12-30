@@ -269,6 +269,64 @@ func TestAListThatTheKernelDoesNotGive(t *testing.T) {
 	}
 }
 
+// The rules go away right after the look at them. Then the site is not closed, whatever that look has found.
+func TestRulesThatGoAwayDuringALook(t *testing.T) {
+	n := newNotingKernel(t)
+	spec := phpSite(t, "a.test")
+	n.apply(spec)
+	n.mustEnsure()
+	n.sayNetwork("a problem", false)
+	n.run = sysrunFunc(func(ctx context.Context, cmd sysrun.Cmd) (sysrun.Result, error) {
+		if cmd.Path == nftProgram && cmd.Args[len(cmd.Args)-1] == "refused4" {
+			n.flush()
+		}
+		return n.Run(ctx, cmd)
+	})
+	if got := n.ask(spec.Domain); got.Rules != api.NetworkRulesMissing || !strings.Contains(got.Problem, "somebody has removed the rules") || !got.Since.IsZero() {
+		t.Errorf("%+v", got)
+	}
+}
+
+// What was refused before the site got its target works by now, over TCP and at just the addresses that the rules open.
+func TestARefusalOfWhatIsTheTargetNow(t *testing.T) {
+	for _, c := range []struct {
+		target, address, proto string
+		port                   int
+		open                   bool
+	}{
+		{"http://127.0.0.1:3000", "127.0.0.1", "tcp", 3000, true},
+		{"http://localhost:3000", "::1", "tcp", 3000, true},
+		{"http://203.0.113.7:3000", "203.0.113.7", "tcp", 3000, true}, // this server as well
+		{"http://10.0.0.5:3000", "10.0.0.5", "tcp", 3000, true},
+		{"http://127.0.0.1:3000", "127.0.0.1", "udp", 3000, false},
+		{"http://127.0.0.1:3000", "127.0.0.1", "tcp", 3001, false},
+		{"http://127.0.0.1:3000", "203.0.113.7", "tcp", 3000, false},
+		{"http://10.0.0.5:3000", "10.0.0.6", "tcp", 3000, false},
+		{"http://app.internal:3000", "10.0.0.5", "tcp", 3000, false}, // a name opens nothing
+	} {
+		n := newNotingKernel(t)
+		spec := proxySite(t, "a.test", c.target)
+		n.apply(spec)
+		n.refused(20000, c.address, c.proto, c.port, 1)
+		if got := n.ask(spec.Domain); len(got.Refused) != 1 || got.Open(got.Refused[0]) != c.open {
+			t.Errorf("%+v: %+v", c, got.Refused)
+		}
+	}
+	// One note is about all addresses of this server and both protocols, so all of it has to be open.
+	n := newNotingKernel(t)
+	spec := proxySite(t, "a.test", "http://127.0.0.1:3000")
+	n.apply(spec)
+	n.refused(20000, "127.0.0.1", "tcp", 3000, 1)
+	n.refused(20000, "127.0.0.1", "udp", 3000, 2)
+	if got := n.ask(spec.Domain); len(got.Refused) != 1 || got.Open(got.Refused[0]) {
+		t.Errorf("%+v", got.Refused)
+	}
+	n.allow(spec, "3000")
+	if got := n.ask(spec.Domain); len(got.Refused) != 1 || !got.Open(got.Refused[0]) {
+		t.Errorf("with an exception: %+v", got.Refused)
+	}
+}
+
 // The rules are loaded between two looks at them.
 func TestRulesThatAreLoadedDuringALook(t *testing.T) {
 	n := newNotingKernel(t)

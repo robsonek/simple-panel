@@ -157,6 +157,14 @@ func TestTheNewestRefusal(t *testing.T) {
 	if got := newestRefusal(&answer); got != nil || newestRefusal(nil) != nil {
 		t.Errorf("%+v", got)
 	}
+	// What the site forwards to works as well, without an exception. That is no news, and the list says so.
+	answer.Applied.Network, answer.Refused[0].Target, answer.Refused[1].Target = api.NetworkSpec{}, true, true
+	if got := newestRefusal(&answer); got != nil {
+		t.Errorf("%+v", got)
+	}
+	if rows := refusalsOf(answer, p.time).Rows; len(rows) != 2 || !rows[0].Allowed || !rows[1].Allowed {
+		t.Errorf("%+v", rows)
+	}
 }
 
 // What a language has in its texts stays in the words of a question from before, and no value gets another line.
