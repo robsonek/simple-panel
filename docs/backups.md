@@ -91,7 +91,7 @@ sudo simple-panel backup retention --days 30 --weeks 8 --months 12
 That counts for the server and for the remote place alike:
 
 - What you leave out stays as it is, so `--days 30` alone changes nothing about the weeks and months. `--weeks 0 --months 0` ends them. There are at least 3 days.
-- If you keep less than before, the command says how many backups go in each place and from when the oldest is, and asks. Those on the server go at once, those in the remote place with the next backup of everything. The newest backup of every site stays in any case.
+- Before any backup goes, the command says how many go in each place and from when the oldest is, and asks. Those on the server go at once, those in the remote place with the next backup of everything. The newest backup of every site that is on the server stays in any case.
 - It always asks about a place that already had backups when you connected it. Until you have said how many are to be kept, nothing is deleted there.
 - The present week and month count as soon as they have a backup: if there is one in every month, 12 months go back in December to the last one of January. A week begins on Monday, and all times are UTC.
 - A day, week or month without any backup does not count. So the old ones also stay if the server was off for long or was lost.
@@ -99,7 +99,11 @@ That counts for the server and for the remote place alike:
 
 **In a script, always give `--yes`.** Without a terminal and without `--yes` the command stops at its question and changes nothing.
 
-`sudo simple-panel backup retention` alone changes nothing. It says for how long backups are kept, how many there are in each place, and from when the oldest is.
+To see only for how long backups are kept, how many there are in each place, and from when the oldest is, run this. It changes nothing:
+
+```sh
+sudo simple-panel backup retention
+```
 
 ### When all backups of a site go
 
@@ -316,7 +320,7 @@ This needs a login that may delete there. If your storage keeps deleted objects,
 
 The panel needs a little room as well, to let somebody sign in and to begin a job. It keeps 8 MB for that, which it frees when nothing can be stored any more: then try once more, and disable or delete the site that fills the disk. If that room is used up too, pages of somebody who is signed in can still be read for up to an hour, but nobody can sign in, and after a restart the panel only shows a page that says so. Everything here works over SSH, also then. The panel starts by itself once there is room.
 
-1. Keep fewer backups. This works on a disk that is full. It says how many go in each place and asks, then removes those on the server at once and says how much room that has made. The newest backup of every site stays:
+1. Keep fewer backups. This works on a disk that is full. It says how many go in each place and asks, then removes those on the server at once and says how much room that has made. The newest backup of every site that is on the server stays:
 
    ```sh
    sudo simple-panel backup retention --days 7

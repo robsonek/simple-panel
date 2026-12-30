@@ -91,7 +91,7 @@ sudo simple-panel backup retention --days 30 --weeks 8 --months 12
 Dotyczy to tak samo serwera i zdalnego miejsca:
 
 - To, czego nie podasz, zostaje bez zmian, więc samo `--days 30` nie zmienia niczego w tygodniach i miesiącach. `--weeks 0 --months 0` je wyłącza. Dni są co najmniej 3.
-- Jeśli chcesz przechowywać mniej niż dotąd, polecenie podaje, ile kopii zniknie w każdym miejscu i z kiedy jest najstarsza, i pyta o zgodę. Te z serwera znikają od razu, a te ze zdalnego miejsca przy następnej kopii całości. Najnowsza kopia każdej witryny zawsze zostaje.
+- Zanim jakakolwiek kopia zniknie, polecenie podaje, ile ich zniknie w każdym miejscu i z kiedy jest najstarsza, i pyta o zgodę. Te z serwera znikają od razu, a te ze zdalnego miejsca przy następnej kopii całości. Najnowsza kopia każdej witryny, która jest na serwerze, zawsze zostaje.
 - Zawsze pyta o miejsce, w którym w chwili podłączenia były już kopie. Dopóki nie podasz, ile kopii przechowywać, nic nie jest tam usuwane.
 - Bieżący tydzień i miesiąc liczą się, gdy tylko mają kopię: jeśli kopia jest w każdym miesiącu, 12 miesięcy sięga w grudniu do ostatniej kopii ze stycznia. Tydzień zaczyna się w poniedziałek, a wszystkie czasy są w UTC.
 - Dzień, tydzień lub miesiąc bez żadnej kopii się nie liczy. Stare kopie zostają więc także wtedy, gdy serwer był długo wyłączony albo przepadł.
@@ -99,7 +99,11 @@ Dotyczy to tak samo serwera i zdalnego miejsca:
 
 **W skrypcie zawsze podawaj `--yes`.** Bez terminala i bez `--yes` polecenie zatrzymuje się na pytaniu i niczego nie zmienia.
 
-Samo `sudo simple-panel backup retention` niczego nie zmienia. Podaje, jak długo kopie są przechowywane, ile ich jest w każdym miejscu i z kiedy jest najstarsza.
+Aby tylko zobaczyć, jak długo kopie są przechowywane, ile ich jest w każdym miejscu i z kiedy jest najstarsza, wykonaj to polecenie. Niczego nie zmienia:
+
+```sh
+sudo simple-panel backup retention
+```
 
 ### Kiedy znikają wszystkie kopie witryny
 
@@ -318,7 +322,7 @@ Komunikaty serwera są po angielsku, więc podajemy je tu tak, jak je zobaczysz.
 
 Panel też potrzebuje trochę miejsca, żeby ktoś mógł się zalogować i zacząć operację. Trzyma na to 8 MB, które zwalnia, gdy nic już nie da się zapisać: spróbuj wtedy jeszcze raz i wyłącz albo usuń witrynę, która zapełnia dysk. Gdy i to miejsce się skończy, zalogowana osoba może czytać strony jeszcze przez najwyżej godzinę, ale nikt nie może się zalogować, a po ponownym uruchomieniu panel pokazuje tylko stronę, która o tym mówi. Wszystko, co jest tu opisane, działa przez SSH, także wtedy. Gdy miejsce się znajdzie, panel uruchamia się sam.
 
-1. Przechowuj mniej kopii. To działa także na pełnym dysku. Polecenie podaje, ile kopii zniknie w każdym miejscu, i pyta o zgodę, a potem od razu usuwa te z serwera i podaje, ile miejsca to zwolniło. Najnowsza kopia każdej witryny zostaje:
+1. Przechowuj mniej kopii. To działa także na pełnym dysku. Polecenie podaje, ile kopii zniknie w każdym miejscu, i pyta o zgodę, a potem od razu usuwa te z serwera i podaje, ile miejsca to zwolniło. Najnowsza kopia każdej witryny, która jest na serwerze, zostaje:
 
    ```sh
    sudo simple-panel backup retention --days 7

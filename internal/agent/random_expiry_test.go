@@ -2,7 +2,6 @@ package agent
 
 import (
 	"fmt"
-	"maps"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -274,79 +273,4 @@ func TestRandomNights(t *testing.T) {
 			}
 		}
 	})
-}
-
-// Without weeks and months, what goes is what has gone in all versions before there were any.
-func TestExpiryWithDaysAloneIsAsBefore(t *testing.T) {
-	const histories = 200 // for each seed
-	randomtest.Each(t, 5, 1, func(t *testing.T, seed uint64) {
-		r := rand.New(rand.NewPCG(seed, 6))
-		for range histories {
-			now := time.Date(2027, 1, 1, 2, 30, 0, 0, time.UTC).Add(time.Duration(r.IntN(400*24)) * time.Hour)
-			var snaps []snapshot
-			for _, host := range []string{"a.test", "b.test", panelHost} {
-				snaps = append(snaps, history(r, host, now)...)
-			}
-			for i := range snaps {
-				if snaps[i].Host == panelHost {
-					snaps[i].Server = []string{"", "one", "two"}[r.IntN(3)]
-				}
-			}
-			present, days := func(host string) bool { return host != "b.test" }, minRetention+r.IntN(20)
-			if got, want := expired(snaps, present, now, keeping{Days: days}), expiredByDays(snaps, present, now, days); !slices.Equal(got, want) {
-				t.Fatalf("%d days: expired %q, before %q", days, got, want)
-			}
-		}
-	})
-}
-
-// expiredByDays is the rule of the versions up to 0.4, with the same result as there. It is never to be changed.
-func expiredByDays(snaps []snapshot, present func(host string) bool, now time.Time, days int) []string {
-	type group struct {
-		host, server string
-		complete     bool
-	}
-	newest := map[group]snapshot{}
-	daily := map[group]map[string]snapshot{}
-	for _, snap := range snaps {
-		if snap.Time.After(now) {
-			continue
-		}
-		groups := []group{{snap.Host, snap.Server, false}}
-		if !snap.Lacking {
-			groups = append(groups, group{snap.Host, snap.Server, true})
-		}
-		for _, of := range groups {
-			if !snap.Time.Before(newest[of].Time) {
-				newest[of] = snap
-			}
-			if daily[of] == nil {
-				daily[of] = map[string]snapshot{}
-			}
-			day := snap.Time.UTC().Format(time.DateOnly)
-			if other, ok := daily[of][day]; !ok || preferred(snap, other) {
-				daily[of][day] = snap
-			}
-		}
-	}
-	oldest := now.AddDate(0, 0, -days)
-	gone := func(snap snapshot) bool {
-		last := newest[group{snap.Host, snap.Server, false}]
-		return last.deleted() && last.Time.Before(oldest) && !present(snap.Host)
-	}
-	kept := map[string]bool{}
-	for _, byDay := range daily {
-		last := slices.SortedFunc(maps.Values(byDay), func(a, b snapshot) int { return b.Time.Compare(a.Time) })
-		for _, snap := range last[:min(len(last), days)] {
-			kept[snap.ID] = true
-		}
-	}
-	var ids []string
-	for _, snap := range snaps {
-		end := newest[group{snap.Host, snap.Server, !snap.Lacking}].Time
-		if gone(snap) && !snap.Time.After(now) || snap.Time.Before(end.AddDate(0, 0, -days)) && !kept[snap.ID] {
-			ids = append(ids, snap.ID)
-		}
-	}
-	return ids
 }

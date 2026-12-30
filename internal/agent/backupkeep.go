@@ -132,7 +132,6 @@ func expired(snaps []snapshot, present func(host string) bool, now time.Time, ke
 		count int
 		name  func(time.Time) string
 	}
-	// Most servers keep nothing for weeks and months, and then nothing is looked up for them.
 	periods := slices.DeleteFunc([]period{{keep.Days, dayOf}, {keep.Weeks, weekOf}, {keep.Months, monthOf}}, func(p period) bool { return p.count <= 0 })
 	newest := map[group]snapshot{}
 	best := map[span]map[string]snapshot{} // by the name of the period
@@ -220,10 +219,9 @@ func (e *notExpiring) Error() string { return e.why }
 const noRetention = "there are backups from before this place was connected, or of another server. Nothing is deleted there until you say how many are to be kept. Once all sites are back, run: sudo simple-panel backup retention --days N --weeks N --months N. It says how many go before it deletes them. If another server never deleted anything in the remote place, run \"sudo simple-panel backup setup\" again with --append-only"
 
 // waits reports whether nothing expires in a repository until root has said how many backups are to be kept: they were there
-// before the place was connected, or the last run has found some of another server.
+// before the place was connected, or a run has found some of another server.
 func (s *backupState) waits(place, id string) bool {
-	notes, now := s.notes(&repository{place: place, id: id}), s.place(place)
-	return notes.Elsewhere || !notes.Answered && now.Repository == id && now.ExpiryError == noRetention
+	return s.notes(&repository{place: place, id: id}).Elsewhere
 }
 
 // needsRetention is waits for somebody who has read the repository.
@@ -301,7 +299,8 @@ func (a *Agent) expire(ctx context.Context, r *repository, began time.Time, p rp
 	}
 	// This comes first: root solves the problem with the clock by giving the number of days.
 	if a.needsRetention(state, r, found.good) {
-		return &notExpiring{noRetention}
+		p("Nothing expires, about " + r.title() + ": " + noRetention)
+		return a.changeNotes(r, func(n *repositoryNotes) { n.Elsewhere = true })
 	}
 	if err := a.checkClock(ctx, r, found.good, place.Misdated); err != nil {
 		return err
@@ -319,7 +318,7 @@ func (a *Agent) expire(ctx context.Context, r *repository, began time.Time, p rp
 		p("There was no backup in " + r.title() + " for more than " + strconv.Itoa(keep.Days) + " days, so nothing expires this time")
 		return nil
 	}
-	if err := a.forgetExpired(ctx, r, found, nil, p); err != nil {
+	if err := a.forgetExpired(ctx, r, found, p); err != nil {
 		return err
 	}
 	since := pruneEvery
@@ -341,8 +340,8 @@ func (a *Agent) expire(ctx context.Context, r *repository, began time.Time, p rp
 	return a.prune(ctx, r, true)
 }
 
-// forgetExpired deletes the snapshots that have expired, except those in keep.
-func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents, keep []string, p rpc.Progress) error {
+// forgetExpired deletes the snapshots that have expired.
+func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents, p rpc.Progress) error {
 	if err := a.forgetIncomplete(ctx, r, found); err != nil {
 		return err
 	}
@@ -355,14 +354,6 @@ func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents
 	at, err := a.retention()
 	if err != nil {
 		return err
-	}
-	// Nothing is said by what the caller has seen: this decides what goes for good.
-	state, err := a.loadBackupState()
-	if err != nil {
-		return err
-	}
-	if a.needsRetention(state, r, found.good) {
-		return &notExpiring{noRetention}
 	}
 	// From here to the end nobody reads a backup. A restore has the lock of its site before it looks for one,
 	// so either it is seen here, or it finds what is left after this.
@@ -384,7 +375,7 @@ func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents
 	var rest, deletions []string
 	for _, snap := range found.good {
 		switch {
-		case !old[snap.ID] || slices.Contains(keep, snap.ID) || busy[snap.Host]:
+		case !old[snap.ID] || busy[snap.Host]:
 		case snap.deleted():
 			deletions = append(deletions, snap.ID)
 		default:
@@ -407,20 +398,6 @@ func setOf(ids []string) map[string]bool {
 		set[id] = true
 	}
 	return set
-}
-
-// newestOfEach returns the newest backup of each site, which root never deletes by a number.
-func newestOfEach(snaps []snapshot, now time.Time) (ids []string) {
-	last := map[string]snapshot{}
-	for _, snap := range snaps {
-		if !snap.Time.After(now) && !snap.Time.Before(last[snap.Host].Time) {
-			last[snap.Host] = snap
-		}
-	}
-	for _, snap := range last {
-		ids = append(ids, snap.ID)
-	}
-	return ids
 }
 
 // busySites returns the sites, of those that these backups are from, with which something is going on, such as
@@ -538,8 +515,8 @@ func damagedState(err error) error {
 
 // SetRetention sets for how long backups are kept, and removes at once from this server
 // what is older now. The backups of everything do that only after a new one has succeeded,
-// which never happens on a disk that is too full. Here root asks for it, and the newest
-// backup of every site stays in any case. Only the command of root calls it.
+// which never happens on a disk that is too full. Here root asks for it. Only the command
+// of root calls it.
 func (a *Agent) SetRetention(ctx context.Context, change RetentionChange, p rpc.Progress) error {
 	if _, err := change.after(usualRetention); err != nil {
 		return err // before anything waits
@@ -592,8 +569,8 @@ func (a *Agent) writeRetention(ctx context.Context, change RetentionChange, repo
 		return err
 	}
 	for _, r := range repos {
-		if r.id == "" {
-			continue // nothing was ever saved there
+		if r.id == "" || r.appendOnly() {
+			continue // nothing was ever saved there, or root was not asked about it because nothing goes
 		}
 		if err := a.changeNotes(r, func(n *repositoryNotes) { n.Elsewhere, n.Answered = false, true }); err != nil {
 			return err
@@ -658,7 +635,7 @@ func (a *Agent) applyRetention(ctx context.Context, r *repository, p rpc.Progres
 	if err != nil {
 		return err
 	}
-	if err := a.forgetExpired(ctx, r, found, newestOfEach(found.good, a.now()), p); err != nil {
+	if err := a.forgetExpired(ctx, r, found, p); err != nil {
 		return err
 	}
 	p("Removing the data that no backup needs any more")

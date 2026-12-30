@@ -664,7 +664,7 @@ func TestARestoreThatBeginsBeforeTheExpiryIsSeen(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- s.forgetExpired(t.Context(), local, found, nil, quiet) }()
+	go func() { done <- s.forgetExpired(t.Context(), local, found, quiet) }()
 	for held := false; !held; {
 		if held, err = s.isHeld(expiryLock); err != nil {
 			t.Fatal(err)
@@ -725,8 +725,8 @@ func TestTheBackupsOfASiteThatHasComeBack(t *testing.T) {
 	if err := s.SetRetention(t.Context(), forDays(14), quiet); err != nil {
 		t.Fatal(err)
 	}
-	if a, b := count(repo, "a.test"), count(repo, "gone.test"); a != 6 || b != 1 {
-		t.Errorf("%d are left of the site that is there, want all 6, and %d of the other one, want the last", a, b)
+	if a, b := count(repo, "a.test"), count(repo, "gone.test"); a != 6 || b != 0 {
+		t.Errorf("%d are left of the site that is there, want all 6, and %d of the other one, want none", a, b)
 	}
 }
 

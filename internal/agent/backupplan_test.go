@@ -44,17 +44,18 @@ func TestPlanRetention(t *testing.T) {
 		t.Error("a look has changed something")
 	}
 
-	// More: no question.
+	// More: some go nevertheless, because there was no night yet. After one, there is no question.
 	more := RetentionChange{Weeks: times(8), Months: times(3)}
-	if text := plan(more).Question(); text != "" {
-		t.Errorf("more is asked about: %s", text)
-	}
+	hasAll(t, plan(more).Question(), "backups on this server, the oldest from")
 	if err := s.SetRetention(t.Context(), more, quiet); err != nil {
 		t.Fatal(err)
 	}
 	s.backUp(t)
 	s.setClock(r, s.now().AddDate(0, 0, 1))
 	s.backUp(t)
+	if text := plan(RetentionChange{Weeks: times(9)}).Question(); text != "" {
+		t.Errorf("more is asked about: %s", text)
+	}
 
 	// Fewer: what the question says is what then goes, here and with the next night there.
 	here, there := len(local.snapshots), len(remote.snapshots)
@@ -85,6 +86,60 @@ func TestPlanRetention(t *testing.T) {
 		t.Errorf("error %v", err)
 	}
 	hasAll(t, plan(forDays(5)).Question(), "What was kept until now is not known")
+}
+
+// With a clock that is not certain, the nights delete nothing. So more weeks can still delete something at once, and root is asked.
+func TestMoreWeeksWithAClockThatIsNotCertain(t *testing.T) {
+	s, r, _ := backupServer(t)
+	r.repos[localAddress].snapshots = append(daily(s, "gone.test", 14, 1), madeAt("gone.test", api.BackupBeforeDeletion, s.now()))
+	before := len(r.repos[localAddress].snapshots)
+	s.write(retentionPath, "14 days 8 weeks 12 months\n")
+	s.synchronized = "no"
+	s.setClock(r, s.now().AddDate(0, 2, 0))
+	s.backUp(t)
+	if n := count(r.repos[localAddress], "gone.test"); n != before {
+		t.Fatalf("%d of %d are left after a night", n, before)
+	}
+	plan, err := s.PlanRetention(t.Context(), RetentionChange{Weeks: times(20)})
+	if err != nil || plan.Places[0].Gone != before || !strings.Contains(plan.Question(), "at once, although it is not certain that the clock") {
+		t.Errorf("%+v, %v: %s", plan, err, plan.Question())
+	}
+}
+
+// Root gives an answer while nothing is ever deleted in the place of the lost server, and is not asked about it. Once that changes,
+// it waits for one of its own.
+func TestNoAnswerAboutAnAppendOnlyPlace(t *testing.T) {
+	s, r, _ := backupServer(t)
+	r.repos[remoteAddress] = &fakeRepo{password: "old key", snapshots: daily(s, "shop.test", 400, 1)}
+	before := count(r.repos[remoteAddress], "shop.test")
+	connect := func(appendOnly bool) string {
+		t.Helper()
+		config := s3Config()
+		config.AppendOnly = appendOnly
+		result, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: config, RecoveryKey: "old key"}, quiet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.Elsewhere
+	}
+	connect(true)
+	plan, err := s.PlanRetention(t.Context(), forDays(7))
+	if err != nil || strings.Contains(plan.Question(), "remote") {
+		t.Errorf("%v: %s", err, plan.Question())
+	}
+	if err := s.SetRetention(t.Context(), forDays(7), quiet); err != nil {
+		t.Fatal(err)
+	}
+	if text := connect(false); !strings.Contains(text, "Nothing is deleted there until you say") {
+		t.Errorf("the setup says %q", text)
+	}
+	for range 2 {
+		s.setClock(r, s.now().AddDate(0, 0, 1))
+		s.backUp(t)
+	}
+	if n := count(r.repos[remoteAddress], "shop.test"); n != before {
+		t.Errorf("%d of %d are left", n, before)
+	}
 }
 
 // A new server is connected to the place of a lost one, where nothing has gone until now. Whatever root says, that is

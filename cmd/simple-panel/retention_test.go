@@ -60,7 +60,8 @@ func TestRetentionAsks(t *testing.T) {
 		"more go after the answer":    {now: keep(14, 8, 0), then: keep(14, 2, 0), place: operations.RetentionPlace{Gone: 6}, grows: 2, asked: 2, changed: true, said: "7 backups"},
 		"fewer, and no answer":        {now: keep(14, 8, 0), then: keep(14, 2, 0), place: operations.RetentionPlace{Err: away}, asked: 1, changed: true, said: "is not known: no route"},
 		"fewer, and there is nothing": {now: keep(14, 8, 0), then: keep(14, 2, 0), changed: true},
-		"more weeks":                  {now: keep(14, 0, 0), then: keep(14, 8, 0), place: operations.RetentionPlace{Gone: 3}, changed: true}, // which go every night
+		"more, and some go":           {now: keep(14, 0, 0), then: keep(14, 8, 0), place: operations.RetentionPlace{Gone: 3}, asked: 1, changed: true, said: "3 backups"},
+		"more, and no answer":         {now: keep(14, 0, 0), then: keep(14, 8, 0), place: operations.RetentionPlace{Err: away}, asked: 1, changed: true, said: "is not known: no route"},
 		"append-only":                 {now: keep(14, 8, 0), then: keep(14, 0, 0), place: operations.RetentionPlace{KeepsAll: true}, changed: true},
 	} {
 		test.place.Name, test.place.GoneOldest = api.BackupLocal, oldest

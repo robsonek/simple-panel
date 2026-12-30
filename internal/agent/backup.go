@@ -918,14 +918,10 @@ func repositoryOf(name string, of *placeState, remote *RemoteConfig) string {
 	return of.Repository
 }
 
-// expiryProblem returns why nothing expires in a place. That it waits for root is not what the last run has said: there may
-// have been none yet since the place was connected, and the answer ends it at once.
+// expiryProblem returns why nothing expires in a place.
 func expiryProblem(state *backupState, name string, of *placeState, remote *RemoteConfig) string {
-	switch {
-	case !(name == api.BackupRemote && remote.AppendOnly) && state.waits(name, repositoryOf(name, of, remote)):
+	if !(name == api.BackupRemote && remote.AppendOnly) && state.waits(name, repositoryOf(name, of, remote)) {
 		return noRetention
-	case of.ExpiryError == noRetention:
-		return ""
 	}
 	return of.ExpiryError
 }

@@ -98,13 +98,7 @@ func (a *Agent) lookAtPlace(ctx context.Context, r *repository, state *backupSta
 		place.Err = err
 		return
 	}
-	now := a.now()
-	going := setOf(expired(found.good, present, now, then))
-	if r.remote == nil { // the command itself deletes there, and keeps these
-		for _, id := range newestOfEach(found.good, now) {
-			delete(going, id)
-		}
-	}
+	going := setOf(expired(found.good, present, a.now(), then))
 	for _, snap := range found.good { // the oldest first
 		if going[snap.ID] {
 			if place.Gone++; place.Gone == 1 {
@@ -153,7 +147,6 @@ func (p RetentionPlan) Describe() []string {
 
 // Question is what root has to confirm, or "" if nothing goes. If a place does not answer, nobody knows that.
 func (p RetentionPlan) Question() string {
-	fewer := p.Then.Days < p.Now.Days || p.Then.Weeks < p.Now.Weeks || p.Then.Months < p.Now.Months || p.Now.Days == 0
 	text, asks := "Backups are to be kept for "+p.Then.String()+". Until now it is "+p.Now.String()+".", false
 	if p.Now.Days == 0 {
 		text = "Backups are to be kept for " + p.Then.String() + ". What was kept until now is not known, because the file with it cannot be read."
@@ -162,7 +155,7 @@ func (p RetentionPlan) Question() string {
 		if place.KeepsAll {
 			continue
 		}
-		asks = asks || place.Asks || fewer && (place.Gone > 0 || place.Err != nil)
+		asks = asks || place.Asks || place.Gone > 0 || place.Err != nil
 		text += "\n" + place.going()
 	}
 	if !asks {

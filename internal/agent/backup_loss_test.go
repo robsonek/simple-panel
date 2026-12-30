@@ -498,15 +498,17 @@ func TestANearlyFullDiskStopsOnlyWhatNeedsIt(t *testing.T) {
 	}
 }
 
-// Shortening the time by hand never takes the last backup of a site, also of a deleted one.
+// Shortening the time by hand never takes the last backup of a site that is on the server or was lost, and all of one that was
+// deleted longer ago than that.
 func TestRetentionKeepsTheLastBackupOfEverySite(t *testing.T) {
 	s, r, _ := backupServer(t)
-	r.repos[localAddress].snapshots = append(daily(s, "gone.test", 40, 31), madeAt("gone.test", api.BackupBeforeDeletion, s.now().AddDate(0, 0, -30)))
-	if err := s.SetRetention(t.Context(), forDays(7), quiet); err != nil {
+	repo := r.repos[localAddress]
+	repo.snapshots = slices.Concat(daily(s, "a.test", 40, 35), daily(s, "lost.test", 40, 35), daily(s, "gone.test", 40, 31), []fakeSnapshot{madeAt("gone.test", api.BackupBeforeDeletion, s.now().AddDate(0, 0, -30))})
+	if err := s.SetRetention(t.Context(), forDays(3), quiet); err != nil {
 		t.Fatal(err)
 	}
-	if got := hosts(r.repos[localAddress]); !slices.Equal(got, []string{"gone.test"}) {
-		t.Errorf("left: %q", got)
+	if a, lost, gone := count(repo, "a.test"), count(repo, "lost.test"), count(repo, "gone.test"); a == 0 || lost == 0 || gone != 0 {
+		t.Errorf("%d of the site, %d of the lost one and %d of the deleted one are left", a, lost, gone)
 	}
 }
 
@@ -941,10 +943,6 @@ func TestThePagesKnowWhetherAPlaceWaits(t *testing.T) {
 	r.fail["cat "+remoteAddress] = "Fatal: network is unreachable"
 	if err := s.SetRetention(t.Context(), forDays(14), quiet); err != nil {
 		t.Fatal(err)
-	}
-	state, err := s.loadBackupState()
-	if err != nil || state.place(api.BackupRemote).ExpiryError != noRetention {
-		t.Fatalf("%v: the last run has said %q", err, state.place(api.BackupRemote).ExpiryError)
 	}
 	shows("after the answer", false, false, "")
 }
