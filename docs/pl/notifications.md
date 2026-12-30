@@ -36,6 +36,7 @@ Mail wymienia to, co nowe, i podaje polecenie, które pomaga, jeśli takie jest.
 - **O tym, co minęło, mail przychodzi po kwadransie,** w którym problem się nie pojawił.
 - **O problemie, który trwa, dostajesz jeden mail,** i jeszcze jeden, jeśli się pogorszy. Każdy mail wymienia też to, co nadal trwa, i od kiedy.
 - **Przypomnienia:** jeśli od ostatniego maila minęły cztery godziny, a coś pilnego nadal trwa, przychodzi następny, a po dobie także o wszystkim innym. To, czego nie da się sprawdzić, nie wywołuje przypomnienia, na przykład program witryny, która jest już wyłączona.
+- **O tym, co ukryjesz, maile nie przychodzą:** **Ukryj** obok ostrzeżenia na stronie **Pulpit** kończy maile o nim, dopóki problem się nie pogorszy albo nie minie i nie wróci.
 - **Żaden mail nie czeka na inny.** Serwer sprawdza wszystko co pięć minut, a to, o czym trzeba wtedy powiedzieć, jest w jednym mailu. Liczba maili nie jest ograniczona. O tym, co minęło i wróciło, dostajesz nowy mail, za każdym razem.
 - **Tego, co skończy się wcześniej,** na przykład minutowej przerwy, nie ma w żadnym mailu.
 - **Mail wymienia najwyżej 50 rzeczy każdego rodzaju,** najpierw te pilne, i mówi, ile jest jeszcze. Wszystkie są na pulpicie.

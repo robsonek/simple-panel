@@ -271,6 +271,31 @@ func TestReminders(t *testing.T) {
 	wants(w, with(), "no mail")
 }
 
+// What somebody has hidden is in no mail, for as long as the report says so.
+func TestNoMailAboutWhatIsHidden(t *testing.T) {
+	hidden := func(p status.Problem) status.Problem {
+		p.Hidden = true
+		return p
+	}
+	w := newWalk(t)
+	w.reminds = true
+	w.quiet(1, with(dbDown, old))
+	w.wants("new: service-down mariadb, php-old shop.test", with(dbDown, old))
+	w.quiet(26*12, with(hidden(dbDown), hidden(old))) // neither a reminder nor that it is over
+	missing := problem("site-missing", status.Danger, "shop.test")
+	w.quiet(1, with(hidden(dbDown), hidden(old), missing))
+	w.wants("new: site-missing shop.test", with(hidden(dbDown), hidden(old), missing))
+	// Another name has the same warning shown again, and so has the end of hiding.
+	both := problem("service-down", status.Danger, "", "mariadb", "nginx")
+	w.quiet(1, with(both, hidden(old), missing))
+	w.wants("new: service-down mariadb+nginx; still: site-missing shop.test", with(both, hidden(old), missing))
+	w.quiet(3, with(hidden(both)))
+	w.wants("gone: site-missing shop.test", with(hidden(both)))
+	w.quiet(3, with())
+	w.quiet(1, with(both))
+	w.wants("new: service-down mariadb+nginx", with(both))
+}
+
 func TestHowLongSomethingHasBeenThere(t *testing.T) {
 	since := time.Date(2026, 12, 27, 1, 0, 0, 0, time.UTC)
 	for hours, want := range map[float64]string{0.4: "", 1.2: "", 4: " after 4 hours", 47: " after 47 hours", 48: " after 2 days", 49.1: " after 2 days and 1 hour", 52: " after 2 days and 4 hours", 320: " after 13 days and 8 hours"} {

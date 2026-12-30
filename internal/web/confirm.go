@@ -67,6 +67,7 @@ var actionTexts = map[string]texts.Text{
 	"Delete the program":                        texts.Of("confirm.do_delete_the_program"),
 	"Delete the site":                           texts.Of("confirm.do_delete_the_site"),
 	"Enable the cron job":                       texts.Of("confirm.do_enable_the_cron_job"),
+	"Hide the warning":                          texts.Of("confirm.do_hide_the_warning"),
 	"Open the port":                             texts.Of("confirm.do_open_the_port"),
 	"Remove PHP":                                texts.Of("confirm.do_remove_php"),
 	"Remove Redis":                              texts.Of("confirm.do_remove_redis"),

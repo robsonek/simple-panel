@@ -166,11 +166,16 @@ func TestTheSetupLocksOutNobodyWhoIsLoggedIn(t *testing.T) {
 		change   func(h *host)
 		says     []string
 	}{
-		"a rule by hand":            {[]string{"admin " + stranger}, list, func(h *host) { h.somebody(byHand) }, []string{"admin is logged in over SSH from " + stranger, "Put this address on the list for SSH first"}},
+		"a rule by hand":            {[]string{"admin " + stranger}, list, func(h *host) { h.somebody(byHand) }, []string{"admin is logged in over SSH from " + stranger, "Put this address on the list for SSH first", "with whatever runs in it: sudo loginctl terminate-session 3"}},
 		"an open policy":            {[]string{"admin " + stranger}, list, func(h *host) { h.somebody("default allow incoming") }, []string{stranger}},
 		"the firewall is off":       {[]string{"admin " + stranger}, list, func(h *host) { h.somebody("disable") }, []string{stranger}},
 		"one of several":            {[]string{"admin " + office, "", "eve " + stranger, "admin " + office2}, list, func(h *host) { h.somebody(byHand) }, []string{"eve is logged in over SSH from " + stranger}},
 		"no address":                {[]string{"admin office.example"}, list, func(h *host) { h.somebody(byHand) }, []string{"it is not known who is logged in", "office.example"}},
+		"no answer about one":       {[]string{"admin broken"}, list, func(h *host) { h.somebody(byHand) }, []string{"it is not known who is logged in", "No session known"}},
+		"one has ended":             {[]string{"admin ended", "admin " + office}, list, func(h *host) { h.somebody(byHand) }, nil},
+		"a site that is not asked":  {[]string{"sp_shop_example_abcdef broken"}, list, func(h *host) { h.somebody(byHand) }, nil},
+		"through a tunnel":          {[]string{"admin 127.0.0.1", "admin ::1", "admin ::ffff:127.0.0.5"}, list, func(h *host) { h.somebody(byHand) }, nil},
+		"without a network":         {[]string{"admin UNKNOWN"}, list, func(h *host) { h.somebody(byHand) }, nil},
 		"logind does not answer":    {nil, list, func(h *host) { h.somebody(byHand); h.noLogind = true }, []string{"it is not known who is logged in", "systemd-logind"}},
 		"no rules for IPv6":         {[]string{"admin " + office6}, "", func(h *host) { h.somebody("disable"); h.fw.NoIPv6 = true; h.somebody() }, []string{office6, "set IPV6=yes"}},
 		"all of the list":           {[]string{"admin " + office, "admin ::ffff:" + office2}, list, func(h *host) { h.somebody(byHand) }, nil},

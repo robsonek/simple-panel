@@ -100,11 +100,9 @@ func ServerReport(ctx context.Context, d Deps) (status.Report, error) {
 		f.server = h.Server
 		r.Sites = append(r.Sites, f.describe(h))
 	}
-	h.Unchecked = append(h.Unchecked, h.NotKnown...) // as on the dashboard
 	h.withoutAgent(r.Server.Agent)
 	if h.Server == nil { // which has more than the disks, that the dashboard names
 		h.cannotCheck(texts.Of("unchecked.load_and_memory"), notTold)
-		h.sshTroubles()
 	}
 	h.fillServer(r.Server)
 	h.addTo(&r)
@@ -142,15 +140,18 @@ func (s *server) agentState(ctx context.Context, h *health) string {
 	return status.NotSure
 }
 
-// addTo adds the warnings and what is not known, and those about SSH, which are on every page.
+// addTo adds the warnings and what is not known, for the server as on the dashboard: with SSH, which is on every page.
 func (h *health) addTo(r *status.Report) {
 	warnings := h.Warnings
-	if h.Server != nil && r.About == status.AboutServer {
+	if r.About == status.AboutServer {
 		warnings = append(h.sshTroubles(), warnings...)
+		h.Unchecked = append(h.Unchecked, h.NotKnown...)
 	}
 	slices.SortStableFunc(warnings, func(x, y warning) int { return severity(x) - severity(y) })
 	for _, w := range warnings {
-		r.Problems = append(r.Problems, status.Problem{Key: w.Key, Level: w.Kind, Site: w.Site, Names: w.Names, Title: texts.InEnglish(w.Title), Text: texts.InEnglish(w.Text), Command: w.Command})
+		p := w.problem()
+		p.Hidden = h.hides(w)
+		r.Problems = append(r.Problems, p)
 	}
 	r.Skipped = h.Skipped
 	for _, unknown := range h.Unchecked {
@@ -529,6 +530,7 @@ func SiteReport(ctx context.Context, d Deps, domain ident.Domain, owner bool) (s
 		return status.Report{}, err
 	}
 	if !owner {
+		h.hidden = s.loadHidden(ctx)
 		h.withoutAgent(s.agentState(ctx, h))
 		if server, err := callAgent[api.ServerStatus](ctx, s, api.OpServerStatus, struct{}{}); err == nil {
 			f.server = &server

@@ -145,9 +145,9 @@ func containerPorts(state api.FirewallStatus) (ports []string) {
 	return ports
 }
 
-// fixedRows are the ports of the server itself, a row for each purpose. ssh is the form for who reaches SSH, and back whether it has come
-// back.
-func fixedRows(state api.FirewallStatus, waits bool, ssh firewallForm, back bool) (rows []portRow, unusual int) {
+// fixedRows are the ports of the server itself, a row for each purpose. ssh is the form for who reaches SSH, or nil, and back whether it has
+// come back.
+func fixedRows(state api.FirewallStatus, waits bool, ssh *firewallForm, back bool) (rows []portRow, unusual int) {
 	for i := 0; i < len(state.Fixed); {
 		var names []string
 		port, there := state.Fixed[i], true
@@ -156,7 +156,7 @@ func fixedRows(state api.FirewallStatus, waits bool, ssh firewallForm, back bool
 		}
 		row := portRow{Name: texts.Of("firewall.ports", "names", names), State: stateOf(state, there, waits), Facts: []texts.Text{purposeOf(port), whoGetsIn(nil)}}
 		if port.Purpose == api.SSHPurpose {
-			row.Facts[1], row.Form, row.Open = whoGetsIn(state.SSH), &ssh, back
+			row.Facts[1], row.Form, row.Open = whoGetsIn(state.SSH), ssh, back
 		}
 		if isFirewallOn(state) && !row.State.isUsual() && row.State != portWaits {
 			unusual++
@@ -187,6 +187,7 @@ type firewallView struct {
 	Form    firewallForm // for a new port
 	Open    bool         // it has come back
 	Notice  texts.Text
+	Kept    bool       // one of the forms has come back
 	Full    bool       // no more rules can be added
 	Pending *store.Job // that applies the rules and has not ended
 	Failed  *store.Job // the one that applied them last, if it did not succeed
@@ -222,7 +223,7 @@ func newFirewallView(state api.FirewallStatus, problem error, list store.Firewal
 	formFor := func(kind formKind, port portAccess) (form firewallForm, back bool) {
 		form = firewallFormOf(kind, port, address)
 		if back = sent.Errors != nil && sent.ID() == form.ID(); back {
-			form = sent
+			form, view.Kept = sent, true
 		}
 		form.Address = address
 		return form, back
@@ -247,7 +248,13 @@ func newFirewallView(state api.FirewallStatus, problem error, list store.Firewal
 		view.Ports = append(view.Ports, row)
 	}
 	var strange int
-	ssh, back := formFor(formSSH, portAccess{From: state.SSH})
+	var ssh *firewallForm
+	var back bool
+	if !waits { // nobody knows yet who reaches SSH afterwards
+		var form firewallForm
+		form, back = formFor(formSSH, portAccess{From: state.SSH})
+		ssh = &form
+	}
 	view.Fixed, strange = fixedRows(state, waits, ssh, back)
 	for _, rule := range extraRules(state, list, nil) {
 		view.Others = append(view.Others, portRow{Name: portTo(rule), Facts: []texts.Text{texts.Of("firewall.extra_what")}})

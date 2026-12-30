@@ -44,7 +44,7 @@ Jeśli coś w Twojej witrynie nie może połączyć się z jakąś usługą, ten
 
 | Kod wyjścia | Co znaczy |
 |---|---|
-| 0 | Wszystko w porządku |
+| 0 | Wszystko w porządku albo to, co nie działa, jest ukryte na pulpicie |
 | 1 | Coś wymaga uwagi: jest któryś z problemów [z listy poniżej](#keys-of-problems), niezależnie od tego, czy wszystko inne udało się ustalić |
 | 2 | Żaden problem nie jest znany, ale czegoś nie udało się ustalić. Albo polecenie zostało źle użyte |
 
@@ -68,7 +68,7 @@ sudo simple-panel status --json
 | `about` | `server` albo domena witryny |
 | `time` | Kiedy to sprawdzono |
 | `status` | `ok`, `attention` albo `unknown`, odpowiednio dla kodów wyjścia 0, 1 i 2 |
-| `problems` | To, co wymaga uwagi: stały `key` z [listy poniżej](#keys-of-problems), poziom `level`, czyli `danger` (niebezpieczeństwo) albo `warning` (ostrzeżenie), witryna `site` albo pusty tekst, `names`, czyli czego to dotyczy, na przykład programu, dysku albo wierszy pliku, tytuł `title`, tekst `text` i polecenie `command` do wykonania na serwerze, jeśli jakieś pomaga |
+| `problems` | To, co wymaga uwagi: stały `key` z [listy poniżej](#keys-of-problems), poziom `level`, czyli `danger` (niebezpieczeństwo) albo `warning` (ostrzeżenie), witryna `site` albo pusty tekst, `names`, czyli czego to dotyczy, na przykład programu, dysku albo wierszy pliku, tytuł `title`, tekst `text`, polecenie `command` do wykonania na serwerze, jeśli jakieś pomaga, i `hidden`, czyli `true`, jeśli ktoś ukrył problem na [pulpicie](server.md#the-dashboard). Ukryty nie wpływa na `status` ani na kod wyjścia. Nie da się ukryć `agent-stopped`, `notify-failed`, `notify-stopped`, `backup-damaged`, `kernel-guard` ani `network-rules` |
 | `unknown` | Czego (`what`) nie udało się ustalić i o której witrynie (`site`), powód `reason` oraz `keys`: problemy, które mogą istnieć, choć nikt o nich nie wie. Jeśli któryś z nich był tam wcześniej, a teraz nie ma go w `problems`, to nie znaczy, że zniknął |
 | `skipped` | To samo dla rzeczy, których nie sprawdzono, bo odpowiedź nic by teraz nie mówiła, na przykład czy działają programy witryny, gdy jej ustawienia są właśnie zmieniane albo witryna jest wyłączona. To żaden kłopot, więc nie wpływa na `status` ani na kod wyjścia. Program, który pamięta problemy z poprzedniej odpowiedzi, musi sprawdzić także te `keys`, zanim uzna któryś za rozwiązany. Uważaj na kopie zapasowe pojedynczej witryny: tutaj podaje ją `site`, a w `problems` jest ona jedną z `names` problemu `backup-failed` |
 | `server` | Wersja i adres panelu, obciążenie, pamięć, dyski, usługi, aktualizacje, kopie zapasowe, wersje i zalecenia. Przy pytaniu o witrynę jest to `null` |
@@ -131,11 +131,11 @@ echo "Something needs attention, see the dashboard"
 exit 1
 ```
 
-Jeśli `ssh` nie może połączyć się z serwerem, to też jest stan nieznany.
+Jeśli `ssh` nie może połączyć się z serwerem, to też jest stan nieznany. Problem ukryty na pulpicie sam nie wywołuje alarmu, ale jeśli jest jeszcze inny, ukryty `danger` daje tu stan krytyczny.
 
 ## Klucze problemów
 
-Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text` zależy od stanu: przy `disk-full` może wymieniać witrynę, która najbardziej urosła, a przy `nginx-config`, czy witryny działają do następnego uruchomienia nginx, czy też nginx już się zatrzymał i nikt nie może ich otworzyć.
+Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text` zależy od stanu: przy `disk-full` może wymieniać witrynę, która najbardziej urosła (a od 99% w `names` obok ścieżki jest też „/ is full”), a przy `nginx-config`, czy witryny działają do następnego uruchomienia nginx, czy też nginx już się zatrzymał i nikt nie może ich otworzyć.
 
 | Klucz | Co znaczy |
 |---|---|
@@ -143,17 +143,21 @@ Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text
 | `agent-stopped` | Agent, który zarządza serwerem, nie działa albo nie odpowiada |
 | `nginx-config` | nginx nie może uruchomić się ponownie z obecnymi plikami |
 | `service-down` | Usługa nie działa albo nie może dokończyć uruchamiania |
-| `service-off` | Ktoś wyłączył usługę, już teraz albo od następnego uruchomienia serwera |
+| `service-off` | Usługa nie działa, bo ktoś ją wyłączył |
+| `service-disabled` | Usługa działa, ale nie uruchomi się ponownie razem z serwerem |
 | `service-missing` | Usługa nie jest zainstalowana |
 | `service-replaced` | Miejsce crona zajął inny pakiet |
 | `service-old-program` | Usługa nadal działa w wersji sprzed aktualizacji |
-| `network-rules` | Brakuje reguł, które określają, z czym witryny mogą łączyć się w sieci, albo są nieaktualne, witryna mogłaby uruchomić się bez nich albo witryny nie uruchomiły się przez to razem z serwerem |
+| `network-rules` | Brakuje reguł, które określają, z czym witryny mogą łączyć się w sieci, są nieaktualne albo nie wiadomo, czy wszystkie witryny na nie czekają |
+| `network-idle` | Witryny nie uruchamiają się z powodu reguł sieciowych |
+| `network-waited` | Witryny nie uruchomiły się razem z serwerem z powodu reguł sieciowych |
 | `disk-full` | Dysk jest prawie pełny |
 | `reboot-needed` | Serwer wymaga ponownego uruchomienia z powodu aktualizacji |
 | `clock` | Nic nie ustawia zegara serwera |
 | `kernel-guard` | Jądro nie powstrzymuje witryn przed otwieraniem portów lub nietypowych rodzajów gniazd albo przed dostępem do gniazd innych witryn, moduł jednego z tych rodzajów jest nadal załadowany, witryna podsłuchuje, co uruchamia serwer, od startu serwera witryny działały bez tego wszystkiego albo konto człowieka ma ograniczenia przeznaczone tylko dla witryn |
 | `ssh-exceptions` | SSH robi wyjątki dla niektórych połączeń |
 | `ssh-old-config` | Ktoś zmienił pliki serwera SSH, a serwer jeszcze ich nie wczytał |
+| `ssh-other-port` | To samo, ale w tych plikach jest inny port niż ten, na którym serwer nasłuchuje, albo nie da się tego ustalić |
 | `ssh-config` | Serwer SSH nie może odczytać swojej konfiguracji |
 | `ssh-down` | Nie działa żaden serwer SSH |
 | `ssh-sites` | Nikt nie może zalogować się do witryn przez SSH, bo nie ma pewności, że serwer SSH oddziela je od siebie |
@@ -200,7 +204,9 @@ Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text
 | `updates-failed` | Ostatnia instalacja aktualizacji się nie udała |
 | `packages-broken` | Pakiety są zainstalowane tylko częściowo albo do siebie nie pasują |
 | `packages-stuck` | Skrypt pakietu działa od dłuższego czasu |
-| `repository` | Repozytorium zostało zmienione, nie można go odczytać albo kończy się jego klucz |
+| `repository` | Nie można odczytać listy repozytorium albo odnowić jego klucza |
+| `repository-changed` | Repozytorium zostało zmienione na serwerze |
+| `repository-key` | Kończy się klucz repozytorium |
 | `updates-not-seen` | Serwer od kilku dni nie sprawdzał, czy są aktualizacje |
 
 Jeden klucz może wystąpić kilka razy, na przykład dla każdej witryny, której certyfikat się kończy.

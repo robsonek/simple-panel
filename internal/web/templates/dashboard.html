@@ -37,12 +37,28 @@
           </details>
           {{if .Path}}<a class="btn btn-sm" href="{{.Path}}">{{say .Link}}<span class="visually-hidden">: {{say .Title}}</span></a>{{end}}
           {{with .Many}}{{if .Names}}<span>{{template "names-of-many" .}}</span>{{end}}{{end}}
+          {{if .Hide}}{{template "hide" .}}{{end}}
         </div>
       </li>
       {{end -}}
     </ul>
   </div>
 </section>
+{{- end}}
+{{with .Hidden -}}
+<details class="fold mb-3">
+  <summary>{{say $.Data.HiddenLine}}</summary>
+  <ul class="rows">
+    {{range . -}}
+    <li>
+      <div class="spread">
+        <span>{{say .Title}}</span>
+        <form method="post" action="/warnings/show"><input type="hidden" name="problem" value="{{.ID}}"><button class="btn btn-sm">{{text "server.show_again"}}<span class="visually-hidden">: {{say .Title}}</span></button></form>
+      </div>
+    </li>
+    {{end -}}
+  </ul>
+</details>
 {{- end}}
 {{with .Advice -}}
 <section class="card form-card mb-3" aria-labelledby="advice-title">

@@ -170,8 +170,9 @@ type Agent struct {
 	spared    sparedPeople // what GuardSites has seen last
 	seenRules seenRules    // see lookAtRules
 
-	rulesGiven bool            // this process has loaded rules for the network
-	ofUnit     []api.Unguarded // see KeepGuards
+	rulesGiven   bool            // this process has loaded rules for the network
+	ofUnit       []api.Unguarded // see KeepGuards
+	strangerSaid int             // the process that is in the log already, see keepNames
 
 	askingNetwork chan struct{} // has room for whoever is answered by siteNetwork
 

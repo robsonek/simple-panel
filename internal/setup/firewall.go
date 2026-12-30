@@ -94,7 +94,7 @@ func (s *Setup) letsAllIn(ctx context.Context, server firewall.Server, want fire
 			continue
 		}
 		s.firewallLeftOff = true
-		way := "Put this address on the list for SSH first, on the page Firewall, or end that session"
+		way := "Put this address on the list for SSH first, on the page Firewall. Or end that session, with whatever runs in it: sudo loginctl terminate-session " + session.id
 		if len(want.SSH) == 0 {
 			way = "The firewall has no rules for IPv6: set IPV6=yes in /etc/default/ufw"
 		}
