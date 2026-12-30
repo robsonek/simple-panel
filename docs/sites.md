@@ -172,6 +172,7 @@ An application that you move here may use a service that you run on this server 
 | PostgreSQL on this server | The port 5432 |
 | A Redis that you have set up yourself | The port 6379. A [Redis of the panel](redis.md) needs nothing |
 | A container on this server | The port that it publishes |
+| A database of the panel, at another host than `127.0.0.1` | Nothing: enter `127.0.0.1` as the host in the settings of the application |
 | A database or another server at `10.0.0.5`, for example, or in a VPN | That address with its port, as a private network |
 | Another site on this server | Nothing, if it calls it by its domain |
 | A mail provider, an API, or another server in the internet | Nothing |

@@ -74,8 +74,8 @@
   "port_missing": "Saisissez un port de 1 à 65535.",
   "port_allowed": "Ce port est déjà autorisé.",
   "port_needs_none": "Un site peut joindre ce port sans exception.",
+  "port_databases": "Les bases de données sont à l’adresse 127.0.0.1 : saisissez-la comme hôte dans les réglages de l’application.",
   "network_missing": "Saisissez une adresse ou un réseau, comme 10.0.0.5 ou 10.0.0.0/24.",
-  "network_with_port": "Saisissez ici seulement l’adresse, {address}, et le port {port} dans le champ suivant.",
   "network_in_brackets": "Saisissez l’adresse sans crochets : {address}",
   "network_all": "Ce sont toutes les adresses qui existent, et cela ne peut pas être autorisé.",
   "network_public": "{network} ne se trouve pas dans un réseau privé, comme 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 ou fc00::/7. Pour ce qui est vraiment sur internet, un site n’a pas besoin d’exception. Si c’est une adresse de ce serveur, autorisez plutôt un port de ce serveur. Si c’est une autre façon d’écrire une adresse IPv4 privée, saisissez celle-ci.",
@@ -91,7 +91,6 @@
   "ask_network_port": "Cela permet à {site} de joindre {network}, par TCP et UDP.",
   "ask_network_opens": "**Ce que cela ouvre :** tous les serveurs et appareils de {first} à {last}, maintenant ou plus tard.",
   "ask_network_containers": "**Conteneurs sur ce serveur :** ceux qui ont une adresse dans ce réseau sont ouverts aussi, même sur des ports qu’ils ne publient pas.",
-  "ask_network_container": "**Conteneurs sur ce serveur :** si l’un d’eux a cette adresse, maintenant ou plus tard, il est ouvert, même sur des ports qu’il ne publie pas.",
   "ask_network_stays": "**Reste fermé :** toute adresse de ce serveur lui-même, même une adresse dans ce réseau. Pour cela, il faut autoriser un port de ce serveur.",
   "ask_network_secrets": "**Reste fermé aussi :** {addresses}, car les clouds y livrent les secrets d’un serveur.",
 

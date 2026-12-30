@@ -74,8 +74,8 @@
   "port_missing": "Enter a port from 1 to 65535.",
   "port_allowed": "This port is allowed already.",
   "port_needs_none": "A site reaches this port without an exception.",
+  "port_databases": "The databases are at 127.0.0.1: enter that as the host in the settings of the application.",
   "network_missing": "Enter an address or a network, such as 10.0.0.5 or 10.0.0.0/24.",
-  "network_with_port": "Enter only the address here, {address}, and the port {port} in the next field.",
   "network_in_brackets": "Enter the address without brackets: {address}",
   "network_all": "This is every address there is, which cannot be allowed.",
   "network_public": "{network} is not within a private network, such as 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 or fc00::/7. What is really in the internet, a site reaches without an exception. If this is an address of this server, allow a port of this server instead. If it is another way to write a private IPv4 address, enter that one.",
@@ -91,7 +91,6 @@
   "ask_network_port": "This lets {site} reach {network}, over TCP and UDP.",
   "ask_network_opens": "**What that opens:** every server and device from {first} to {last}, now or later.",
   "ask_network_containers": "**Containers on this server:** those with an address in that network are opened as well, also at ports that they do not publish.",
-  "ask_network_container": "**Containers on this server:** if one has this address, now or later, it is opened, also at ports that it does not publish.",
   "ask_network_stays": "**Stays closed:** every address of this server itself, also one in that network. That takes a port of this server.",
   "ask_network_secrets": "**Stays closed as well:** {addresses}, because clouds hand out the secrets of a server there.",
 

@@ -74,8 +74,8 @@
   "port_missing": "1 ile 65535 arasında bir port girin.",
   "port_allowed": "Bu porta zaten izin verildi.",
   "port_needs_none": "Bir site bu porta istisna gerekmeden erişir.",
+  "port_databases": "Veritabanları 127.0.0.1 adresindedir: uygulamanın ayarlarında sunucu olarak bunu girin.",
   "network_missing": "10.0.0.5 veya 10.0.0.0/24 gibi bir adres veya ağ girin.",
-  "network_with_port": "Buraya yalnızca adresi, {address} girin; {port} numaralı portu ise sonraki alana yazın.",
   "network_in_brackets": "Adresi köşeli ayraçsız girin: {address}",
   "network_all": "Bu, var olan tüm adresler demektir ve buna izin verilemez.",
   "network_public": "{network} özel bir ağın içinde değil. Özel ağlar örneğin şunlardır: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 ve fc00::/7. Gerçekten internette olan her şeye bir site istisna gerekmeden erişir. Bu, bu sunucunun bir adresiyse bunun yerine bu sunucunun bir portuna izin verin. Özel bir IPv4 adresinin başka bir yazımıysa o adresi girin.",
@@ -91,7 +91,6 @@
   "ask_network_port": "{site} sitesinin TCP ve UDP üzerinden şuraya erişmesine izin verilecek: {network}.",
   "ask_network_opens": "**Bununla açılacak:** {first} ile {last} arasındaki, şimdi veya sonradan orada bulunan tüm sunucular ve cihazlar.",
   "ask_network_containers": "**Bu sunucudaki konteynerler:** Adresi o ağda olanlar da açılır, dışarıya yayımlamadıkları portları da.",
-  "ask_network_container": "**Bu sunucudaki konteynerler:** Şimdi veya sonradan bu adresi taşıyan bir konteyner varsa o da açılır, dışarıya yayımlamadığı portları da.",
   "ask_network_stays": "**Kapalı kalacak:** o ağda bulunanlar da dahil, bu sunucunun kendi adreslerinin tümü. Bunlar için bu sunucunun bir portuna izin vermek gerekir.",
   "ask_network_secrets": "**Ayrıca kapalı kalacak:** {addresses}, çünkü bulut hizmetleri bir sunucunun gizli bilgilerini oradan dağıtır.",
 

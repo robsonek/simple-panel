@@ -172,6 +172,7 @@ Aplikacja, którą tu przenosisz, może korzystać z usługi uruchomionej przez 
 | PostgreSQL na tym serwerze | Port 5432 |
 | Redis uruchomiony przez Ciebie | Port 6379. [Redis z panelu](redis.md) niczego nie potrzebuje |
 | Kontener na tym serwerze | Port, który publikuje |
+| Baza danych z panelu, pod innym hostem niż `127.0.0.1` | Nic: wpisz `127.0.0.1` jako host w ustawieniach aplikacji |
 | Baza danych albo inny serwer, na przykład pod `10.0.0.5`, lub w VPN | Ten adres z jego portem, jako sieć prywatna |
 | Inna witryna na tym serwerze | Nic, jeśli aplikacja łączy się z nią przez jej domenę |
 | Dostawca poczty, API albo inny serwer w internecie | Nic |

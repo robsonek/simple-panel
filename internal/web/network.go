@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -505,7 +506,9 @@ func (s *server) allowPort(ctx context.Context, site store.Site, tab *networkTab
 		tab.Errors["port"] = ruleText(err)
 	case slices.Contains(before.Ports, port):
 		tab.Errors["port"] = texts.Of("sites_network.port_allowed")
-	case slices.Contains([]string{"53", "80", "443", "3306"}, port.String()): // names, the websites and the databases
+	case port.String() == "3306":
+		tab.Errors["port"] = texts.Of("sites_network.port_databases")
+	case slices.Contains([]string{"53", "80", "443"}, port.String()): // names and the websites
 		tab.Errors["port"] = texts.Of("sites_network.port_needs_none")
 	default:
 		if reason := s.refusedPort(ctx, port); reason != nil {
@@ -556,15 +559,11 @@ func (s *server) allowNetwork(_ context.Context, site store.Site, tab *networkTa
 	if access.Port != nil {
 		opens = texts.Of("sites_network.ask_network_port", "site", name, "network", accessName(access))
 	}
-	lines := []texts.Text{opens}
+	lines := []texts.Text{opens, texts.Point(texts.Of("sites_network.whole_site"))}
 	if !access.Network.IsSingleIP() {
-		lines = append(lines, texts.Point(texts.Of("sites_network.ask_network_opens", "first", access.Network.Addr(), "last", lastAddress(access.Network))))
+		lines = append(lines, texts.Point(texts.Of("sites_network.ask_network_opens", "first", access.Network.Addr(), "last", lastAddress(access.Network))),
+			texts.Point(texts.Of("sites_network.ask_network_containers")), texts.Point(texts.Of("sites_network.ask_network_stays")))
 	}
-	containers := texts.Of("sites_network.ask_network_containers")
-	if access.Network.IsSingleIP() {
-		containers = texts.Of("sites_network.ask_network_container")
-	}
-	lines = append(lines, texts.Point(texts.Of("sites_network.whole_site")), texts.Point(containers), texts.Point(texts.Of("sites_network.ask_network_stays")))
 	var secrets []string
 	for _, address := range ident.Metadata {
 		if access.Network.Contains(address) {
@@ -579,22 +578,37 @@ func (s *server) allowNetwork(_ context.Context, site store.Site, tab *networkTa
 	return networkChange{Title: texts.Of("titles.network_allow", "network", accessName(access), "site", name), Lines: lines, After: after, Before: before}, nil
 }
 
+// addressAndPort takes apart what stands together in the list of the tab, in any language, and in most logs, such as
+// "10.0.0.5 port 5432" and "10.0.0.5:5432". Anything else is returned as it is, without a port.
+func addressAndPort(typed string) (network, port string) {
+	if both, err := netip.ParseAddrPort(typed); err == nil {
+		return both.Addr().String(), strconv.Itoa(int(both.Port()))
+	}
+	for _, word := range strings.Fields(typed) {
+		if _, err := strconv.Atoi(word); err == nil {
+			port = word
+		} else if _, err := ident.ParseNetwork(word); err == nil {
+			network = word
+		}
+	}
+	if network == "" || port == "" {
+		return typed, ""
+	}
+	return network, port
+}
+
 // networkMistake says what is wrong with what somebody has entered as a network, which he may have from a log, or returns nil.
 func networkMistake(typed string) texts.Text {
 	bare := strings.TrimSuffix(strings.TrimPrefix(typed, "["), "]")
-	if both, err := netip.ParseAddrPort(typed); err == nil {
-		return texts.Of("sites_network.network_with_port", "address", both.Addr(), "port", both.Port())
-	} else if _, err := netip.ParseAddr(bare); err == nil && bare != typed {
+	if _, err := netip.ParseAddr(bare); err == nil && bare != typed {
 		return texts.Of("sites_network.network_in_brackets", "address", bare)
 	}
 	network, err := ident.ParseNetwork(typed)
 	switch {
-	case typed == "":
-		return texts.Of("sites_network.network_missing")
 	case errors.Is(err, ident.ErrEverybody):
 		return texts.Of("sites_network.network_all")
-	case err != nil:
-		return ruleText(err)
+	case err != nil: // or nothing was entered
+		return texts.Of("sites_network.network_missing")
 	}
 	address := network.Addr()
 	if err := (api.NetworkAccess{Network: network}).Check(); err != nil && !address.IsPrivate() && !address.IsLoopback() && !address.IsUnspecified() && !address.IsLinkLocalUnicast() && !slices.Contains(ident.Metadata, address) && address != ident.AzurePlatform {
@@ -607,6 +621,9 @@ func networkMistake(typed string) texts.Text {
 
 // access reads the exception for a network. ok is false if the tab says at a field what is wrong.
 func (tab *networkTab) access(before api.NetworkSpec) (access api.NetworkAccess, ok bool) {
+	if tab.NetworkPort == "" {
+		tab.Network, tab.NetworkPort = addressAndPort(tab.Network)
+	}
 	if mistake := networkMistake(tab.Network); mistake != nil {
 		tab.Errors["network"] = mistake
 	} else if network, err := ident.ParseNetwork(tab.Network); err != nil {

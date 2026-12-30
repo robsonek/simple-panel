@@ -78,8 +78,8 @@
   "port_missing": "Digite uma porta de 1 a 65535.",
   "port_allowed": "Esta porta já está permitida.",
   "port_needs_none": "Um site acessa esta porta sem exceção.",
+  "port_databases": "Os bancos de dados estão em 127.0.0.1: digite isso como host nas configurações da aplicação.",
   "network_missing": "Digite um endereço ou uma rede, como 10.0.0.5 ou 10.0.0.0/24.",
-  "network_with_port": "Digite aqui só o endereço, {address}, e a porta {port} no próximo campo.",
   "network_in_brackets": "Digite o endereço sem colchetes: {address}",
   "network_all": "Estes são todos os endereços que existem, e isso não pode ser permitido.",
   "network_public": "{network} não está dentro de uma rede privada, como 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 ou fc00::/7. O que está realmente na internet, um site acessa sem exceção na lista. Se isto é um endereço deste servidor, permita em vez disso uma porta deste servidor. Se é outra forma de escrever um endereço IPv4 privado, digite esse endereço.",
@@ -95,7 +95,6 @@
   "ask_network_port": "Isso permite que o site {site} acesse {network}, por TCP e UDP.",
   "ask_network_opens": "**O que isso abre:** todos os servidores e dispositivos de {first} a {last}, agora ou mais tarde.",
   "ask_network_containers": "**Contêineres neste servidor:** os que têm um endereço nessa rede também são abertos, mesmo em portas que não publicam.",
-  "ask_network_container": "**Contêineres neste servidor:** se um tiver este endereço, agora ou mais tarde, ele é aberto, mesmo em portas que não publica.",
   "ask_network_stays": "**Continua fechado:** todos os endereços deste próprio servidor, também um que esteja nessa rede. Para acessar algo ali, é preciso permitir uma porta deste servidor.",
   "ask_network_secrets": "**Também continua fechado:** {addresses}, porque ali os provedores de nuvem entregam os segredos de um servidor.",
 

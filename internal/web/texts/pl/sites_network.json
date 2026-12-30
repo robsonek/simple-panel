@@ -74,8 +74,8 @@
   "port_missing": "Wpisz port od 1 do 65535.",
   "port_allowed": "Ten port jest już dozwolony.",
   "port_needs_none": "Witryna ma dostęp do tego portu bez wyjątku.",
+  "port_databases": "Bazy danych są pod adresem 127.0.0.1: wpisz go jako host w ustawieniach aplikacji.",
   "network_missing": "Wpisz adres lub sieć, na przykład 10.0.0.5 albo 10.0.0.0/24.",
-  "network_with_port": "Wpisz tu tylko adres, {address}, a port {port} w następnym polu.",
   "network_in_brackets": "Wpisz adres bez nawiasów: {address}",
   "network_all": "To wszystkie adresy, jakie istnieją, a na to nie można zezwolić.",
   "network_public": "{network} nie leży w sieci prywatnej, takiej jak 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 albo fc00::/7. Z tym, co naprawdę jest w internecie, witryna łączy się bez wyjątku. Jeśli to adres tego serwera, zezwól zamiast tego na port tego serwera. Jeśli to inny zapis prywatnego adresu IPv4, wpisz tamten adres.",
@@ -91,7 +91,6 @@
   "ask_network_port": "To pozwala witrynie {site} łączyć się przez TCP i UDP tutaj: {network}.",
   "ask_network_opens": "**Co to otwiera:** każdy serwer i każde urządzenie od {first} do {last}, teraz lub później.",
   "ask_network_containers": "**Kontenery na tym serwerze:** te, które mają adres w tej sieci, też będą otwarte, także na portach, których nie publikują.",
-  "ask_network_container": "**Kontenery na tym serwerze:** jeśli któryś ma ten adres, teraz lub później, będzie otwarty, także na portach, których nie publikuje.",
   "ask_network_stays": "**Pozostanie zamknięty:** każdy adres samego tego serwera, także taki, który jest w tej sieci. Do niego potrzebny jest wyjątek na port tego serwera.",
   "ask_network_secrets": "**Pozostanie też zamknięte:** {addresses}, bo chmury wydają tam tajne dane serwera.",
 

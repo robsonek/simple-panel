@@ -304,13 +304,13 @@ func TestTheNetworkOfASite(t *testing.T) {
 	step(p.confirm(res), "Allow port 25 of this server for a.example", "closed, except for port 25 of this server")
 
 	res = question("/allow-network", "network", "10.0.0.5", "network_port", "5432")
-	wantText(t, "the question", res, "This lets a.example reach 10.0.0.5 port 5432, over TCP and UDP.", "this server itself")
+	wantText(t, "the question", res, "This lets a.example reach 10.0.0.5 port 5432, over TCP and UDP.")
 	step(p.confirm(res), "Allow 10.0.0.5 port 5432 for a.example", "closed, except for port 25 of this server and 10.0.0.5 port 5432")
 	wantText(t, "with exceptions", p.get(p.path), "This site reaches the internet, its databases, the websites on this server, and what you allow here: Port 25 of this server Remove : Port 25 of this server 10.0.0.5 port 5432 Remove : 10.0.0.5 port 5432 Allow something else")
 	p.wantRow(p.site(), "Network", "Closed With 2 exceptions.")
 
 	res = question("/allow-network", "network", "10.1.2.3/16")
-	wantText(t, "the question", res, "reach everything at 10.1.0.0/16: each port over TCP and UDP, and ping.", "every server and device from 10.1.0.0 to 10.1.255.255")
+	wantText(t, "the question", res, "reach everything at 10.1.0.0/16: each port over TCP and UDP, and ping.", "every server and device from 10.1.0.0 to 10.1.255.255", "Containers on this server", "every address of this server itself")
 	step(p.confirm(res), "Allow 10.1.0.0/16 for a.example", "closed, except for port 25 of this server, 10.0.0.5 port 5432 and 10.1.0.0/16")
 
 	res = p.post(p.path+"/remove", "version", p.version(), "exception", "10.0.0.5 port 5432")
@@ -504,13 +504,13 @@ func TestWhatCannotBeAllowed(t *testing.T) {
 		{"/allow-port", "port", "25", "port", "This port is allowed already."},
 		{"/allow-port", "port", "53", "port", "A site reaches this port without an exception."},
 		{"/allow-port", "port", "443", "port", "A site reaches this port without an exception."},
+		{"/allow-port", "port", "3306", "port", "The databases are at 127.0.0.1: enter that as the host in the settings of the application."},
 		{"/allow-port", "port", "40000", "port", "Port 40000 of this server is one of those that the system also gives to programs."},
 		{"/allow-network", "network", "", "network", "Enter an address or a network"},
-		{"/allow-network", "network", "db.example.com", "network", "Invalid address"},
+		{"/allow-network", "network", "db.example.com", "network", "Enter an address or a network, such as 10.0.0.5"},
 		{"/allow-network", "network", "0.0.0.0/0", "network", "This is every address there is, which cannot be allowed."},
 		{"/allow-network", "network", "8.8.8.8", "network", "What is really in the internet, a site reaches without an exception. If this is an address of this server, allow a port of this server instead."},
 		{"/allow-network", "network", "64:ff9b::a00:5", "network", "If it is another way to write a private IPv4 address, enter that one."},
-		{"/allow-network", "network", "10.0.0.5:5432", "network", "Enter only the address here, 10.0.0.5, and the port 5432 in the next field."},
 		{"/allow-network", "network", "[fd00::1]", "network", "Enter the address without brackets: fd00::1"},
 		{"/allow-network", "network", "100.100.100.200", "network", "clouds hand out the secrets of the server"},
 		{"/allow-network", "network", "168.63.129.16", "network", "A site only reaches the name server at this address."},
@@ -530,6 +530,13 @@ func TestWhatCannotBeAllowed(t *testing.T) {
 	}
 	if res := p.change(p.get(p.path), p.path+"/allow-network", "network", "10.0.0.5", "network_port", "5432"); res.errorAt("network") != "10.0.0.5 port 5432 is allowed already." {
 		t.Errorf("twice: %q", res.errorAt("network"))
+	}
+	// As the list shows it in several languages, or a log.
+	for _, typed := range []string{"10.0.0.5 port 5432", "Port 5432 auf 10.0.0.5", "10.0.0.5:5432"} {
+		res := p.change(p.get(p.path), p.path+"/allow-network", "network", typed)
+		if form := res.form(p.path + "/allow-network"); res.errorAt("network") != "10.0.0.5 port 5432 is allowed already." || form.Get("network") != "10.0.0.5" || form.Get("network_port") != "5432" {
+			t.Errorf("%q: %q, %v", typed, res.errorAt("network"), form)
+		}
 	}
 	refused := func(name, action, want string, fields ...string) {
 		t.Helper()
