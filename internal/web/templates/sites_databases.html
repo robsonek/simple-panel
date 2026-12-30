@@ -113,23 +113,50 @@
     {{- else if $tab.DeleteError}}<div class="mt-3">{{template "alert" (args "kind" "danger" "text" $tab.DeleteError)}}</div>{{end}}
   </div>
 </section>
-<section class="card form-card" aria-labelledby="help-title">
+<section class="card form-card" aria-labelledby="ssh-title">
   <div class="card-body">
-    <h2 id="help-title">{{text "sites_databases.from_computer"}}</h2>
-    <p>{{if $tab.NoKey}}{{text "sites_databases.no_key" "ssh" (printf "/sites/%d/ssh" .ID)}}{{else}}{{text "sites_databases.through_ssh"}}{{end}}</p>
+    <h2 id="ssh-title">{{text "sites_databases.over_ssh"}}</h2>
+    <p>{{if $tab.NoKey}}{{text "sites_databases.no_key" "ssh" (printf "/sites/%d/ssh" .ID)}}
+      {{- else if $tab.Way.Unknown}}{{text "sites_databases.ssh_unknown"}}
+      {{- else if $tab.WayTrouble}}{{text "sites_databases.ssh_trouble" "ssh" (printf "/sites/%d/ssh" .ID)}}
+      {{- else}}{{text "sites_databases.with_key" "ssh" (printf "/sites/%d/ssh" .ID)}}{{end}}</p>
+    {{if $tab.Target.PortUnknown}}<p>{{text "sites_databases.port_unknown" "port" $tab.Target.Port}}</p>{{end}}
     <ul class="rows">
       <li>
+        <details class="fold-row" id="program">
+          <summary><span class="row-line"><span>{{text "sites_databases.program"}}</span> <span class="fact">{{text "sites_databases.programs"}}</span> <span class="btn btn-sm">{{text "sites_databases.show"}}</span></span></summary>
+          <h3 class="rows-title">{{text "site_blocks.tab_ssh"}}</h3>
+          <dl class="values">
+            {{template "value" (args "label" (text "sites_databases.server") "id" "ssh-server" "value" $tab.Target.Host)}}
+            {{template "value" (args "label" (text "sites_databases.port") "id" "ssh-port" "value" $tab.Target.Port)}}
+            {{template "value" (args "label" (text "sites_databases.user") "id" "ssh-user" "value" $tab.Target.User)}}
+            <div><dt>{{text "sites_databases.key"}}</dt><dd><span>{{text "sites_databases.key_file"}}</span></dd></div>
+          </dl>
+          <h3 class="rows-title">{{text "sites_databases.database"}}</h3>
+          <dl class="values">
+            {{template "value" (args "label" (text "sites_databases.server") "id" "database-server" "value" "127.0.0.1")}}
+            {{template "value" (args "label" (text "sites_databases.port") "id" "database-port" "value" 3306)}}
+            {{range $tab.Usable -}}
+            {{template "value" (args "label" (text "sites_databases.database") "id" "name" "of" .Name "value" .Name)}}
+            {{template "value" (args "label" (text "sites_databases.user") "id" "user" "of" .Name "value" .User)}}
+            {{end -}}
+          </dl>
+          {{if not (or $tab.Rows $tab.Unlisted)}}<p>{{text "sites_databases.none"}}</p>{{end}}
+          <p class="quiet mb-0">{{text "sites_databases.where"}}</p>
+        </details>
+      </li>
+      <li>
         <details class="fold-row">
-          <summary><span class="row-line"><span>{{text "sites_databases.program"}}</span> <span class="fact">{{text "sites_databases.program_how"}}</span> <span class="btn btn-sm">{{text "sites_databases.show"}}</span></span></summary>
+          <summary><span class="row-line"><span>{{text "sites_databases.other_program"}}</span> <span class="fact">{{text "sites_databases.other_program_how"}}</span> <span class="btn btn-sm">{{text "sites_databases.show"}}</span></span></summary>
           <p>{{text "sites_databases.tunnel"}}</p>
-          <code class="cron-command" id="tunnel">{{$tab.SSH.Tunnel}}</code>
+          <code class="cron-command" id="tunnel">{{$tab.Target.Tunnel}}</code>
           {{template "copy" (args "id" "tunnel")}}
         </details>
       </li>
       <li>
         <details class="fold-row">
           <summary><span class="row-line"><span>{{text "sites_databases.dump"}}</span> <span class="fact">{{text "sites_databases.dump_how"}}</span> <span class="btn btn-sm">{{text "sites_databases.show"}}</span></span></summary>
-          <p>{{text "sites_databases.dump_login" "command" $tab.SSH.SSH}}</p>
+          <p>{{text "sites_databases.dump_login" "command" $tab.Target.SSH}}</p>
           <pre class="commands mb-0">mariadb-dump --single-transaction --routines --events -u USER -p DATABASE &gt; dump.sql
 mariadb -u USER -p DATABASE &lt; dump.sql</pre>
         </details>
@@ -145,4 +172,11 @@ mariadb -u USER -p DATABASE &lt; dump.sql</pre>
 <div><dt>{{text "sites_databases.host"}}</dt><dd><code class="copyable">localhost</code></dd></div>
 <div><dt>{{text "sites_databases.port"}}</dt><dd><code class="copyable">3306</code></dd></div>
 <div><dt>{{text "sites_databases.socket"}}</dt><dd><code class="copyable">/run/mysqld/mysqld.sock</code></dd></div>
+{{- end}}
+
+{{/* One of the values that a program asks for, with a button that copies it. label, value, id for the button, and of, which
+     tells it from others with the same id */}}
+{{define "value" -}}
+{{$id := .id}}{{with .of}}{{$id = printf "%s-%s" $id .}}{{end -}}
+<div><dt>{{.label}}</dt><dd><code class="copyable" id="{{$id}}">{{.value}}</code> <button type="button" class="btn btn-sm btn-link" data-copy="{{$id}}" data-js hidden aria-describedby="{{$id}}">{{text "sites_databases.copy"}}</button></dd></div>
 {{- end}}

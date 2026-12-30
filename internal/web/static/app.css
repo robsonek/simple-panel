@@ -885,6 +885,45 @@ p.question,
 	}
 }
 
+/* What somebody copies into the fields of a program, one by one, each with its button at the right. */
+.values {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
+	column-gap: 2rem;
+	margin: 0 0 1rem;
+
+	> div {
+		display: grid;
+		grid-template-columns: 7rem minmax(0, 1fr);
+		align-items: center;
+		min-height: 2.25rem;
+		border-top: 1px solid var(--tblr-border-color);
+	}
+
+	dt {
+		color: var(--tblr-secondary);
+		font-weight: 400;
+	}
+
+	dd {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		margin: 0;
+	}
+
+	dd > :first-child {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.btn-link {
+		flex: none;
+		padding-inline: 0.25rem;
+	}
+}
+
 /* Lists of cron jobs and SSH keys */
 
 .entries {
