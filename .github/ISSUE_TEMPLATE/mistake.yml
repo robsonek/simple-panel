@@ -1,0 +1,37 @@
+name: A mistake
+description: Something does not work, or the documentation is wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Everybody can read this. If it is about security, [report it in private](https://github.com/robsonek/simple-panel/security/advisories/new) instead.
+  - type: input
+    id: version
+    attributes:
+      label: Version of the panel
+      description: Run `simple-panel version` on the server, or look at the bottom of a page of the panel.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: What did you do?
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: If there was a message, copy it as it is.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of `sudo simple-panel status`
+      description: It helps if you have it. Take out the names of your sites and all addresses first.
+      render: text
