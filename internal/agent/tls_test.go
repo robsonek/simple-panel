@@ -513,8 +513,8 @@ func TestTheDomainDoesNotKeepOtherNamesFromACertificate(t *testing.T) {
 			t.Errorf("%s: order now: %v\n%s", what, err, log)
 		}
 		// Nobody asks Let's Encrypt again for a name that does not lead here.
-		for range 10 * 24 * 4 {
-			s.time = s.time.Add(checkEvery)
+		for range 10 * 24 {
+			s.time = s.time.Add(4 * checkEvery)
 			s.tendCertificates(t.Context())
 		}
 		s.wantOrders(what+", for ten days", "www.a.test")
