@@ -836,3 +836,26 @@ func TestWhereANameLeads(t *testing.T) {
 		t.Errorf("its own name: %+v, %v", verdict, err)
 	}
 }
+
+// A site that is not here is said by the name that its backup knows. Another one can be called by its first name now.
+func TestRestoreAllSaysWhatSitesWereCalled(t *testing.T) {
+	s, r, _ := backupServer(t)
+	other := staticSite(t, "new.test")
+	s.apply(other)
+	s.apply(called(t, other, "shop.test"))
+	day := func(n int) time.Time { return s.now().AddDate(0, 0, -n) }
+	gone := madeAt("shop.test", api.BackupBeforeDeletion, day(1))
+	gone.tags = append(gone.tags, calledTag+"old.test")
+	r.repos[localAddress].snapshots = []fakeSnapshot{madeAt("new.test", "", day(2)), gone, madeAt("plain.test", api.BackupBeforeDeletion, day(3))}
+	var said []string
+	_, _ = s.RestoreAll(t.Context(), "", func(line string) { said = append(said, line) })
+	text := strings.Join(said, "\n")
+	for _, want := range []string{"\nshop.test: is on this server already", "\nold.test (created as shop.test): stays away", "backup restore --first-name shop.test", "\nplain.test: stays away"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "\nshop.test: stays away") {
+		t.Errorf("one name for two sites:\n%s", text)
+	}
+}
