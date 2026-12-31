@@ -387,23 +387,31 @@ func TestALeftoverBesideARuleByHand(t *testing.T) {
 func TestWhichPortsAreCertain(t *testing.T) {
 	const all = "22/tcp 3000/tcp 3000/udp 3001/tcp 443/tcp 443/udp 80/tcp"
 	for by, want := range map[string]string{
-		"":                              "",
-		"deny 3001":                     "3001/tcp", // which takes the place of nothing
-		"allow 25/tcp":                  "",
-		"allow 8000:9000/tcp":           "",
-		"allow 2999:3000/tcp":           "3000/tcp",
-		"limit 80,443/tcp":              "443/tcp 80/tcp",
-		"allow 3000/udp":                "", // everybody gets in there anyway
-		"deny from 203.0.113.9":         "3000/udp 443/tcp 443/udp 80/tcp",
-		"deny from 192.0.2.7":           all,
-		"allow from 192.0.2.7":          "",
-		"allow from 192.0.2.0/23":       "22/tcp 3000/tcp 3001/tcp",
-		"limit from 10.0.0.0/8":         all,
-		"allow in on wg0":               "22/tcp 3000/tcp 3001/tcp",
-		"reject 443/udp":                "443/udp",
-		"allow proto esp from 10.0.0.1": "",
-		"allow out 3000/tcp":            "",
-		"route deny 3000":               "",
+		"":                       "",
+		"deny 3001":              "3001/tcp", // which takes the place of nothing
+		"allow 25/tcp":           "",
+		"allow 8000:9000/tcp":    "",
+		"allow 2999:3000/tcp":    "3000/tcp",
+		"limit 80,443/tcp":       "443/tcp 80/tcp",
+		"allow 3000/udp":         "", // everybody gets in there anyway
+		"deny from 203.0.113.9":  "", // an attacker
+		"deny from 0.0.0.0/1":    "",
+		"deny from 192.0.2.7":    "",
+		"deny from 192.0.2.0/25": "",
+		"deny from 192.0.2.0/24": "22/tcp 3000/tcp 3001/tcp",
+		"deny from 192.0.2.0/23": "22/tcp 3000/tcp 3001/tcp",
+		"deny in on wg0":         all,
+		"reject from ::/0 to any port 80 proto tcp":   "80/tcp",
+		"reject from ::/0 to any port 3001 proto tcp": "", // its list has only IPv4
+		"limit from 192.0.2.7":                        "",
+		"allow from 192.0.2.7":                        "",
+		"allow from 192.0.2.0/23":                     "22/tcp 3000/tcp 3001/tcp",
+		"limit from 10.0.0.0/8":                       "22/tcp 3000/tcp 3001/tcp",
+		"allow in on wg0":                             "22/tcp 3000/tcp 3001/tcp",
+		"reject 443/udp":                              "443/udp",
+		"allow proto esp from 10.0.0.1":               "",
+		"allow out 3000/tcp":                          "",
+		"route deny 3000":                             "",
 	} {
 		h := newHost(t)
 		s := h.server()
@@ -751,6 +759,29 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 				return r.Port.String()+"/"+r.Proto == port && (r.From == nil || r.From.Contains(from))
 			})
 		}
+		everybodyIn := []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0"), netip.MustParsePrefix("::/0")}
+		// listOf has whom the page names at a port.
+		listOf := func(w wish, port string) (all []netip.Prefix) {
+			number, _, _ := strings.Cut(port, "/")
+			switch {
+			case strings.HasSuffix(port, "/tcp") && slices.Contains(w.ssh, map[string]int{"22": 22, "2222": 2222}[number]):
+				if len(w.SSH) == 0 {
+					return everybodyIn
+				}
+				return w.SSH
+			case number == "80" || number == "443":
+				return everybodyIn
+			}
+			for _, r := range w.Rules {
+				if r.Port.String()+"/"+r.Proto != port {
+					continue
+				} else if r.From == nil {
+					return everybodyIn
+				}
+				all = append(all, *r.From)
+			}
+			return all
+		}
 		h := newHost(t)
 		h.NoIPv6 = noIPv6
 		if random.IntN(4) == 0 {
@@ -792,20 +823,29 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 			if h.On && h.Agrees() != (len(state.Differs) == 0 && state.Refuses == (h.Policy == "DROP")) {
 				say(fmt.Sprintf("the page sees %+v", state), w)
 			}
-			// Whatever it calls open is so, for whom it says and for nobody else.
+			// Whatever it calls open lets in nobody else, and nobody has shut out all of somebody who is on the list.
 			is := wish{h.file(), w.ssh}
 			for _, port := range ports {
 				number, proto := 0, ""
 				_, _ = fmt.Sscanf(strings.Replace(port, "/", " ", 1), "%d %s", &number, &proto)
+				lists := listOf(is, port)
 				lacks := slices.ContainsFunc(state.Missing, func(r api.FirewallRule) bool { return r.Port.String()+"/"+r.Proto == port })
-				if !h.On || !state.Refuses || len(state.Differs) > 0 || lacks || slices.Contains(state.Unsure, port) || !slices.ContainsFunc(addresses, func(from string) bool { return isWanted(is, from, port) }) {
+				if !h.On || !state.Refuses || len(state.Differs) > 0 || lacks || slices.Contains(state.Unsure, port) || len(lists) == 0 {
 					continue
 				}
 				sure++
-				for _, from := range addresses {
-					for _, card := range cards {
-						if want := isWanted(is, from, port) && !(h.NoIPv6 && strings.Contains(from, ":")); h.Connects(from, card, number, proto) != want {
-							say(fmt.Sprintf("%s is certain, and from %s over %s: %v. Unsure: %q", port, from, card, !want, state.Unsure), is)
+				for _, card := range cards {
+					for _, from := range addresses {
+						if h.Connects(from, card, number, proto) && !isWanted(is, from, port) {
+							say(fmt.Sprintf("%s is certain, and %s gets in over %s. Unsure: %q", port, from, card, state.Unsure), is)
+							return
+						}
+					}
+					for _, network := range lists {
+						if !(h.NoIPv6 && network.Addr().Is6()) && !slices.ContainsFunc(addresses, func(from string) bool {
+							return network.Contains(netip.MustParseAddr(from)) && h.Connects(from, card, number, proto)
+						}) {
+							say(fmt.Sprintf("%s is certain, and nobody of %s gets in over %s. Unsure: %q", port, network, card, state.Unsure), is)
 							return
 						}
 					}

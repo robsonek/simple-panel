@@ -23,7 +23,7 @@ You only need this for a program of your own that others are to reach directly. 
 3. Write under **Note (optional)** what the port is for.
 4. Choose **Continue**, and confirm it with a code.
 
-The list then says beside each port who gets in and what listens there. **Open** in green is as you wanted it. In orange, something is different, for example because the rule is missing on the server, or because a rule under **Other rules** can keep somebody out or let in others. In red, everybody gets in, because the firewall is off or lets in whatever no rule is about.
+The list then says beside each port who gets in and what listens there. **Open** in green is as you wanted it. In orange, something is different, for example because the rule is missing on the server, or because a rule under **Other rules** lets in others or shuts out all of an entry. A rule that only shuts out a part, such as one attacker, changes nothing here. In red, everybody gets in, because the firewall is off or lets in whatever no rule is about.
 
 Open ports are found within minutes. If everybody can connect, the program behind it has to keep strangers out by itself.
 

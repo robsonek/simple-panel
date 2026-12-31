@@ -108,8 +108,8 @@ type FirewallStatus struct {
 	Rules  []FirewallRule  // those of the list of the panel that are there, also if the present panel does not know them
 	Others []FirewallOther // which go with the next change
 
-	// Unsure are the ports of SSH, of the websites and of the list, such as "3000/tcp", of which another rule may keep somebody out or let in
-	// others.
+	// Unsure are the ports of SSH, of the websites and of the list, such as "3000/tcp", of which another rule lets in others or keeps out a
+	// whole entry of their list.
 	Unsure []string
 
 	// Differs are rules that only the files of ufw have or only the kernel, after a change that has failed halfway.

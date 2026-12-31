@@ -72,26 +72,33 @@ func (l line) isOurs() bool {
 	return l.comment == sshComment || l.comment == webComment || l.comment == ownComment || strings.HasPrefix(l.comment, ownComment+": ")
 }
 
-// touches reports whether a rule of somebody else can change who reaches a port that is to be open to some networks, or to everybody without
-// any: whether it can keep one of them out, or let in others. It does not look at the order of the rules, and what it cannot read, it does.
+// touches reports whether a rule of somebody else changes who reaches a port that is to be open to some networks, or to everybody without
+// any: whether it lets in others, or keeps out all of one of them. Whoever shuts out one attacker does not make a port uncertain. It does
+// not look at the order of the rules, and what it cannot read, it does.
 func (l line) touches(port, proto string, networks []netip.Prefix) bool {
 	at, _ := strconv.Atoi(port)
 	isAbout := l.port == "" || slices.ContainsFunc(strings.Split(l.port, ","), func(part string) bool {
-		from, to, isRange := strings.Cut(part, ":")
+		first, last, isRange := strings.Cut(part, ":")
 		if !isRange {
-			to = from
+			last = first
 		}
-		first, err := strconv.Atoi(from)
-		last, err2 := strconv.Atoi(to)
-		return err != nil || err2 != nil || first <= at && at <= last
+		from, err := strconv.Atoi(first)
+		to, err2 := strconv.Atoi(last)
+		return err != nil || err2 != nil || from <= at && at <= to
 	})
 	if !isAbout || l.proto != "" && l.proto != proto {
 		return false
 	}
-	from, err := ident.ParseNetwork(l.from) // which is an error for everybody
-	letsInOthers := !l.closes() && len(networks) > 0 && (err != nil || !ident.Covers(networks, from))
-	keepsOut := l.action != "allow" && (len(networks) == 0 || err != nil || slices.ContainsFunc(networks, from.Overlaps)) // a limit does both
-	return letsInOthers || keepsOut
+	from, err := netip.ParsePrefix(everybody(l.ipv6))
+	if l.from != "" {
+		from, err = ident.ParseNetwork(l.from)
+	}
+	if len(networks) == 0 {
+		networks = []netip.Prefix{netip.MustParsePrefix(everybody(false)), netip.MustParsePrefix(everybody(true))}
+	}
+	letsInOthers := !l.closes() && !ident.Covers(networks, from)
+	keepsOut := l.action != "allow" && slices.ContainsFunc(networks, func(network netip.Prefix) bool { return ident.Covers([]netip.Prefix{from}, network) })
+	return err != nil || letsInOthers || keepsOut // a limit can do both
 }
 
 func (l line) closes() bool { return l.action == "deny" || l.action == "reject" }
