@@ -101,7 +101,7 @@ func (s *server) renamedSite(w http.ResponseWriter, r *http.Request) (*renaming,
 	if www != nil {
 		with := spec
 		with.Aliases, with.Former = append(slices.Clip(spec.Aliases), *www), without(spec.Former, *www)
-		if verdict := s.verdictOn(r.Context(), site, *www); (verdict.State == api.NameHere || verdict.State == api.NameCloudflare) && s.Store.CheckNames(r.Context(), site.ID, with) == nil {
+		if getsIn(s.verdictOn(r.Context(), site, *www), spec) && s.Store.CheckNames(r.Context(), site.ID, with) == nil {
 			spec, www = with, nil
 		}
 	}
@@ -137,6 +137,11 @@ func (s *server) verdictOn(ctx context.Context, site store.Site, name ident.Doma
 	return verdict
 }
 
+// getsIn reports whether visitors get to a site with these settings by a name with this verdict.
+func getsIn(verdict api.NameVerdict, spec api.SiteSpec) bool {
+	return verdict.State == api.NameCloudflare || verdict.State == api.NameHere && !spec.Access.CloudflareOnly
+}
+
 // judge says why the site cannot have the name now, and what to do about it.
 func (f *nameForm) judge(name ident.Domain, verdict api.NameVerdict, spec api.SiteSpec) {
 	zone := name.String()
@@ -167,11 +172,11 @@ func (f *nameForm) judge(name ident.Domain, verdict api.NameVerdict, spec api.Si
 			f.Hint = texts.Of("sites_settings.name_try", "domain", zone, "proposal", strings.ReplaceAll(before, ".", "-")+"."+zone)
 		}
 	case api.NameHere:
-		if spec.Access.CloudflareOnly {
+		if !getsIn(verdict, spec) {
 			f.Error = texts.Of("sites_settings.name_only_cloudflare", "name", name)
 		}
 	case api.NameUnknown:
-		if !ordersFirst(spec) {
+		if !ordersFirst(spec) || spec.Access.CloudflareOnly { // an order does not tell whether it leads through Cloudflare
 			f.Error = texts.Of("sites_settings.name_not_known", "name", name)
 		}
 	}
@@ -211,7 +216,7 @@ func (s *server) prepareName(w http.ResponseWriter, r *http.Request) (descriptio
 	} else {
 		point(texts.Of("sites_settings.ask_name_gone", "names", newNames(spec.Names(), site.Spec.Names())))
 	}
-	if also := newNames(site.Spec.Names(), spec.Aliases); len(also) > 0 {
+	if also := newNames(site.Spec.Aliases, spec.Aliases); len(also) > 0 {
 		point(texts.Of("sites_settings.ask_name_www", "names", also))
 	} else if change.noWWW != nil {
 		point(texts.Of("sites_settings.ask_name_no_www", "name", change.noWWW))
@@ -344,11 +349,12 @@ func (s *server) stepAfter(ctx context.Context, job store.Job, path string) (*na
 	if err := json.Unmarshal(job.Payload, &req); err != nil {
 		return nil, fmt.Errorf("job %d: %w", job.ID, err)
 	}
-	if job.Status != store.JobSucceeded {
-		site, err := s.siteNamed(ctx, req.Domain)
-		if err != nil || site == nil || job.Status != store.JobFailed || site.Job.ID != job.ID || !site.Unnamed() {
-			return nil, err
-		}
+	site, err := s.siteNamed(ctx, req.Domain)
+	if err != nil || site == nil || site.Spec.Name() != req.Name() { // or the application would get a name from before
+		return nil, err
+	}
+	if job.Status != store.JobSucceeded && (job.Status != store.JobFailed || site.Job.ID != job.ID || !site.Unnamed()) {
+		return nil, nil
 	}
 	return nameStepOf(req, path+"/ssh"), nil
 }

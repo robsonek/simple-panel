@@ -212,8 +212,12 @@ func TestNamesThatTheFormRefuses(t *testing.T) {
 	if res := p.rename("new.example"); !res.isQuestion() {
 		t.Errorf("behind Cloudflare: %d %s", res.StatusCode, res.text())
 	}
-	// Without an answer, the job finds out.
+	// Without an answer, the job finds out, but not whether the name leads through Cloudflare.
 	p.silent = true
+	if res := p.rename("new.example"); res.StatusCode != 422 || !strings.Contains(res.text(), "It cannot be found out right now whether new.example leads to this server.") {
+		t.Errorf("only Cloudflare, and no answer: %d %s", res.StatusCode, res.text())
+	}
+	p.set(func(spec *api.SiteSpec) { spec.Access.CloudflareOnly = false })
 	wantText(t, "no answer", p.rename("new.example"), "Not known yet: whether new.example leads to this server")
 	// A page from before a change.
 	page := p.get(p.path() + "/settings")
@@ -271,9 +275,8 @@ func TestAnEarlierNameGoes(t *testing.T) {
 	}
 	// Whoever enters it as another name wants the site itself there.
 	res = p.panel.change(p.get(p.path()+"/settings"), p.path()+"/settings", "aliases", "www.new.example shop.example")
-	if res.StatusCode != 303 {
-		t.Errorf("as another name: %d %s", res.StatusCode, res.text())
-	}
+	wantText(t, "as another name", res, "No longer sent on: shop.example. Whoever opens one of them gets the site itself.")
+	p.agree(res)
 	p.wantNames("as another name", "new.example", "www.new.example shop.example", "")
 }
 
@@ -361,6 +364,31 @@ func TestTheCommandsAfterAJobThatHasFailed(t *testing.T) {
 	steps("the server has the name", failed, true)
 	steps("the job before", cut, false)
 	steps("the first one", taken, false)
+
+	// Once the site has another name, the commands of before would bring the application back to this one.
+	apply := func() string {
+		t.Helper()
+		res := p.post(p.path()+"/apply", "version", fmt.Sprint(p.latest(p.site.ID).Version()))
+		if res.isQuestion() {
+			res = p.confirm(res)
+		}
+		p.finish(store.JobSucceeded, "")
+		return res.Header.Get("Location")
+	}
+	second := apply()
+	steps("done", second, true)
+	steps("it was repeated", failed, false)
+	p.confirm(p.rename("third.example"))
+	steps("the next name is on its way", second, false)
+	p.finish(store.JobFailed, "there is no certificate")
+	steps("which did not come", second, true)
+	third := p.confirm(p.rename("third.example")).Header.Get("Location")
+	p.failInForce()
+	steps("the next name", third, true)
+	steps("the one before", second, false)
+	apply()
+	p.set(func(spec *api.SiteSpec) { spec.Enabled = false })
+	steps("after another change", second, false)
 }
 
 // WordPress can know any of the names that only lead to the site now, so there is a command for each of them. What only begins with
@@ -467,8 +495,13 @@ func TestTheQuestionAboutAnotherName(t *testing.T) {
 		"turned off":  {func(spec *api.SiteSpec) { spec.Enabled = false }, nil, nil, []string{"Without a break"}},
 		"self-signed": {func(spec *api.SiteSpec) { spec.TLS.Mode = api.TLSSelfSigned }, nil, nil, []string{"Without a break"}},
 		"www does not lead here": {nil, map[string]api.NameVerdict{"www.new.example": {State: api.NameNowhere}},
-			[]string{"Without www: the site does not get www.new.example, which would have to lead to this server first."}, []string{"With www:"}},
-		"a site without www": {func(spec *api.SiteSpec) { spec.Aliases = nil }, map[string]api.NameVerdict{"www.new.example": {State: api.NameNowhere}}, nil, []string{"With www:", "Without www:"}},
+			[]string{"Without www: the site does not get www.new.example, because visitors would not get in there yet."}, []string{"With www:"}},
+		"www leads past Cloudflare": {func(spec *api.SiteSpec) { spec.Access.CloudflareOnly = true }, map[string]api.NameVerdict{"new.example": {State: api.NameCloudflare}},
+			[]string{"Without www: the site does not get www.new.example"}, []string{"With www:"}},
+		"www leads through Cloudflare": {func(spec *api.SiteSpec) { spec.Access.CloudflareOnly = true }, map[string]api.NameVerdict{"new.example": {State: api.NameCloudflare}, "www.new.example": {State: api.NameCloudflare}},
+			[]string{"With www: the site also answers for www.new.example"}, []string{"Without www:"}},
+		"www was an earlier name": {func(spec *api.SiteSpec) { spec.Former = []ident.Domain{domain("www.new.example")} }, nil, []string{"With www: the site also answers for www.new.example"}, nil},
+		"a site without www":      {func(spec *api.SiteSpec) { spec.Aliases = nil }, map[string]api.NameVerdict{"www.new.example": {State: api.NameNowhere}}, nil, []string{"With www:", "Without www:"}},
 	} {
 		p := newNamePanel(t)
 		if tt.set != nil {

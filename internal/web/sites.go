@@ -1012,6 +1012,15 @@ func otherChanges(before, after api.SiteSpec) (changes []texts.Text) {
 	if gone := newNames(after.Aliases, before.Aliases); len(gone) > 0 {
 		add(texts.Of("sites_settings.rest_names", "names", gone))
 	}
+	var back []string
+	for _, name := range after.Aliases {
+		if slices.Contains(before.Former, name) {
+			back = append(back, name.String())
+		}
+	}
+	if len(back) > 0 {
+		add(texts.Of("sites_settings.rest_former", "names", back))
+	}
 	switch goesOn := before.Enabled && after.Enabled; {
 	case before.PHP == nil:
 	case after.PHP == nil && goesOn:
