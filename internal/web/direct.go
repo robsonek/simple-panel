@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -297,6 +298,22 @@ func (req directRequest) question() texts.Text {
 		return nil
 	}
 	return texts.Lines(asked...)
+}
+
+// directCertificate sends what a program needs to check this server as a file, because that is what they all ask for. It has no secret.
+func (s *server) directCertificate(w http.ResponseWriter, r *http.Request) error {
+	site, err := s.siteOf(r)
+	if err != nil {
+		return err
+	}
+	list, err := s.databasesOf(r.Context(), site)
+	if err != nil || list.Certificate == "" { // since the page was opened, and that says why
+		return s.renderDatabases(w, r, http.StatusConflict, site, nil, databasesTab{})
+	}
+	w.Header().Set("Content-Type", "application/x-pem-file")
+	w.Header().Set("Content-Disposition", `attachment; filename="simple-panel-ca.pem"`)
+	_, _ = io.WriteString(w, list.Certificate) // unless the visitor has left
+	return nil
 }
 
 // job is the request to the agent. MariaDB is only restarted if the question has said so.

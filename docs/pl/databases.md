@@ -66,7 +66,7 @@ Inny serwer albo program, który nie potrafi łączyć się przez SSH, może po�
 Co warto wiedzieć:
 
 - **Potrzebna jest zapora.** Tylko ona chroni przed połączeniami z innych adresów. Dopóki jest wyłączona albo wpuszcza wszystkich, bezpośredni dostęp jest zamknięty. Gdy to naprawisz, otworzy się sam w ciągu minuty. Tak samo jest, gdy panel nie może sprawdzić zapory: w wierszu jest wtedy **Zamknięty** wraz z powodem. Jeśli jest tam **Nie wiadomo**, reguła, którą ktoś dodał przez `ufw`, może wpuszczać na port 3306 także innych: jest na stronie **Zapora** w części **Inne reguły**.
-- **Certyfikat się zmienia.** MariaDB tworzy nowy przy każdym uruchomieniu. Program, który go zapamiętał albo chce go sprawdzić, zgłasza wtedy błąd: wyłącz w nim sprawdzanie certyfikatu, a SSL zostaw włączone. Nikt, kto podsłuchuje po drodze, niczego wtedy nie odczyta, ale program nie zauważy, jeśli ktoś podszyje się pod Twój serwer. Klient `mariadb` od wersji 11.4 to zauważa: sprawdza serwer za pomocą hasła, bez żadnych ustawień.
+- **Program może sprawdzać serwer.** Samo SSL chroni przed podsłuchem, ale nie zauważy, jeśli ktoś podszyje się pod Twój serwer. Zobacz [Sprawdzanie certyfikatu](#checking-the-certificate).
 - **Adresy są wspólne dla wszystkich baz danych.** Każda może mieć najwyżej 32 adresy i sieci, a wszystkie razem 100. Zapora wie tylko, kto może połączyć się z MariaDB, a nie z którą bazą. Kto może korzystać z jednej bazy, wejdzie więc też do każdej innej z bezpośrednim dostępem, do której zna hasło. Z MariaDB łączy się też każda witryna na tym serwerze. Usunięcie adresu z listy nie wystarczy więc, jeśli ktoś ma stracić dostęp na dobre: wybierz potem **Nowe hasło**.
 - **Działa także wtedy, gdy witryna jest wyłączona.** Aby zamknąć też ten dostęp, wybierz **Wyłącz** obok bazy danych.
 - **Dowiesz się, gdy nie działa.** Jeśli przez dłużej niż minutę lub dwie nikt nie może się połączyć, choć dostęp jest włączony, albo ktoś może nadal go mieć, choć jest wyłączony, zobaczysz to na stronie **Pulpit** i dostaniesz [maila](notifications.md).
@@ -74,6 +74,27 @@ Co warto wiedzieć:
 - **To, co powstało przez ten dostęp, potrzebuje jego praw.** Dotyczy to widoków, wyzwalaczy, procedur i zdarzeń. Dopóki istnieją, nie można zmienić dostępu na **Tylko czytać**: operacja podaje ich nazwy. Najpierw utwórz je ponownie jako użytkownik aplikacji.
 
 Aby zmienić adresy, wybierz **Zmień** obok bazy danych. Są tam też **Nowe hasło** i **Wyłącz**. Jeśli ktoś coś przez to traci, jego połączenia zostają przerwane. Razem z nimi mogą się przerwać połączenia innych, także z innymi bazami danych, ale oni od razu połączą się ponownie. Połączony może zostać tylko adres, który jest jeszcze na liście innej bazy danych: takie połączenie też przerywa **Nowe hasło**.
+
+### Sprawdzanie certyfikatu
+
+Panel tworzy dla MariaDB certyfikat, który nie zmienia się przez dziesięć lat. Program, który go zna, łączy się tylko z Twoim serwerem:
+
+1. Pod przyciskiem **Zmień** w wierszu bazy danych wybierz **Pobierz** obok **Certyfikat CA**. W tym pliku nie ma nic tajnego.
+2. Wskaż ten plik w programie i włącz w nim sprawdzanie:
+
+| Program | Gdzie wskazać plik | Co wybrać |
+|---|---|---|
+| TablePlus | „CA Cert” obok „SSL keys” | tryb SSL „VERIFY-SERVER-CERT” albo „VERIFY-CA”, gdy połączenie jest typu MySQL |
+| DBeaver | „CA certificate” na zakładce „SSL” | „Verify server certificate” |
+| HeidiSQL | „SSL CA certificate” na zakładce „SSL” | sprawdzanie CA |
+| MySQL Workbench | „SSL CA File” na zakładce „SSL” | „Require and Verify CA” w polu „Use SSL” |
+| `mariadb` w wierszu poleceń | `--ssl-ca=simple-panel-ca.pem` | `--ssl-verify-server-cert` |
+
+Jeśli program porównuje też nazwę, łącz się z domeną panelu. Gdy panel nie ma domeny, w certyfikacie są adresy serwera, ale nie ma adresu, który zna tylko Twój dostawca. Wybierz wtedy sprawdzanie bez nazwy.
+
+Panel tworzy nowy certyfikat na miesiąc przed końcem ważności starego i wtedy, gdy panel dostaje inną domenę. Pobierz go wtedy ponownie. Jeśli obok **Certyfikat CA** jest napisane, że będzie dostępny po następnym uruchomieniu MariaDB, to MariaDB używa jeszcze własnego certyfikatu, który zmienia się przy każdym uruchomieniu: tak jest, gdy bezpośredni dostęp był włączony, zanim panel miał wersję 0.8.1. MariaDB możesz uruchomić ponownie na stronie **Serwer**, gdy będzie Ci to pasować.
+
+Klient `mariadb` od wersji 11.4 sprawdza serwer za pomocą hasła także bez tego pliku.
 
 ## Inne bazy danych
 

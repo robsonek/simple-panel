@@ -35,6 +35,8 @@ type dbPanel struct {
 	*panel
 	list   map[string][]api.Database // by domain
 	silent bool
+	// certificate is api.DBList.Certificate.
+	certificate string
 	// answer handles db.create and db.reset_password instead of returning
 	// dbPassword.
 	answer   func(progress rpc.Progress) (any, error)
@@ -56,7 +58,7 @@ func newDBPanel(t *testing.T) *dbPanel {
 		answer := p.answer
 		var ref api.SiteRef
 		json.Unmarshal(req, &ref)
-		list := api.DBList{Databases: p.list[ref.Domain.String()], Silent: p.silent, Connections: p.connections, NextConnections: p.next}
+		list := api.DBList{Databases: p.list[ref.Domain.String()], Silent: p.silent, Certificate: p.certificate, Connections: p.connections, NextConnections: p.next}
 		if op == api.OpDBOutside && p.outside != nil {
 			p.outside()
 		}
@@ -625,8 +627,11 @@ func TestWhatIsWrongWithADatabaseIsSaid(t *testing.T) {
 	}
 	for of, fields := range map[reflect.Type]map[string]bad{
 		reflect.TypeFor[api.DBList](): {
-			"Databases":       {func(p *dbPanel) { p.list["a.example"] = nil }, "This site has no database."},
-			"Silent":          {func(p *dbPanel) { p.silent = true }, "MariaDB does not answer, so it is not known"},
+			"Databases": {func(p *dbPanel) { p.list["a.example"] = nil }, "This site has no database."},
+			"Silent":    {func(p *dbPanel) { p.silent = true }, "MariaDB does not answer, so it is not known"},
+			"Certificate": {func(p *dbPanel) {
+				p.list["a.example"][0].Remote = &api.RemoteAccess{From: networks("203.0.113.9")}
+			}, "CA certificate Available after the next restart of MariaDB"},
 			"Connections":     {func(p *dbPanel) { p.connections = 1 }, "Each user can have 1 connection at once."},
 			"NextConnections": {func(p *dbPanel) { p.connections, p.next = 2, 1 }, "can only have 1 connection at once. Now it is 2."},
 		},

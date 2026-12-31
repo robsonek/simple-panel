@@ -66,7 +66,7 @@ Another server, or a program that cannot go through SSH, can reach a database wi
 What to know about it:
 
 - **It needs the firewall.** Only the firewall keeps other addresses out. As long as it is off, or lets everybody in, direct access is closed. It opens again by itself within a minute after that is solved. The same holds if the panel cannot check the firewall: the row says **Closed** then, and why. If it says **Not known**, a rule that somebody has made with `ufw` can let in others at port 3306 as well: it is on the page **Firewall** under **Other rules**.
-- **The certificate changes.** MariaDB makes a new one at each start. A program that remembers it complains after that, or one that wants to check it: turn off the check of the certificate there, and leave SSL on. Then nobody who listens on the way can read anything, but the program does not notice if somebody poses as your server. The `mariadb` client from version 11.4 on does notice that: it checks the server by the password, without any setting.
+- **The program can check the server.** SSL alone keeps others from reading along, but does not notice if somebody poses as your server. See [Checking the certificate](#checking-the-certificate).
 - **All databases share the addresses.** Each can have at most 32 addresses and networks, and all together 100. The firewall only knows who may reach MariaDB, and not which database he wants. So whoever may use one database also gets into any other one with direct access whose password he knows. Every site on this server reaches MariaDB as well. So taking an address off the list is not enough if somebody is to be out for good: choose **New password** after that.
 - **It goes on while the site is disabled.** To close it as well, choose **Turn off** beside the database.
 - **You hear of it if it does not work.** If nobody gets in for longer than a minute or two although it is on, or if somebody may still get in although it is off, the **Dashboard** says so, and a [mail](notifications.md) as well.
@@ -74,6 +74,27 @@ What to know about it:
 - **What is made through it needs its rights.** That is so for views, triggers, routines and events. As long as there are any, it cannot be changed to **Only read**: the job names them. Create them again as the user of the application first.
 
 To change the addresses, choose **Change** beside the database. **New password** and **Turn off** are there as well. If one of these takes something away from somebody, his connections end. Those of others can end with them, also at other databases, and connect again at once. Only an address that is still on the list of another database can stay connected: **New password** ends that as well.
+
+### Checking the certificate
+
+The panel makes a certificate for MariaDB that stays the same for ten years. With it, a program connects only to your server:
+
+1. Behind **Change** in the row of the database, choose **Download** beside **CA certificate**. The file has no secret in it.
+2. Choose this file in the program, and turn on the check there:
+
+| Program | Where the file goes | What to choose |
+|---|---|---|
+| TablePlus | "CA Cert" beside "SSL keys" | the SSL mode "VERIFY-SERVER-CERT", or "VERIFY-CA" for a connection of the type MySQL |
+| DBeaver | "CA certificate" on the tab "SSL" | "Verify server certificate" |
+| HeidiSQL | "SSL CA certificate" on the tab "SSL" | the check of the CA |
+| MySQL Workbench | "SSL CA File" on the tab "SSL" | "Require and Verify CA" for "Use SSL" |
+| `mariadb` on a command line | `--ssl-ca=simple-panel-ca.pem` | `--ssl-verify-server-cert` |
+
+If the program also compares the name, connect to the domain of the panel. A panel without a domain has the addresses of the server in the certificate, but not one that only your provider knows. Take a check without the name then.
+
+The panel makes a new certificate a month before the old one ends, and when the panel gets another domain. Download it again then. If **CA certificate** says that it is available after the next restart of MariaDB, MariaDB still uses one of its own, which changes at each start: that is so if direct access was on before the panel had version 0.8.1. You can restart MariaDB on the page **Server** when it suits you.
+
+The `mariadb` client from version 11.4 on checks the server by the password, also without this file.
 
 ## Other databases
 

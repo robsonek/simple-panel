@@ -54,6 +54,7 @@ type databasesTab struct {
 	Rows                         []databaseRow
 	Unlisted                     texts.Text // why the databases are not known, or nil
 	Silent                       bool       // see api.DBList
+	Certificate                  string     // see api.DBList
 	Connections, NextConnections int        // see api.DBList
 	Name, User                   string     // of the database to create
 	Errors                       map[string]texts.Text
@@ -223,7 +224,7 @@ func (s *server) askDatabases(ctx context.Context, site store.Site, tab *databas
 		return list, err
 	}
 	list, silent := s.databasesOf(ctx, site)
-	tab.Silent, tab.Connections, tab.NextConnections = list.Silent, list.Connections, list.NextConnections
+	tab.Silent, tab.Certificate, tab.Connections, tab.NextConnections = list.Silent, list.Certificate, list.Connections, list.NextConnections
 	if silent != nil {
 		tab.Unlisted = texts.Of("sites_databases.unlisted", "reason", aboutAgent(silent))
 	}

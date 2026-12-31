@@ -194,8 +194,9 @@ func TestAFailureThatTheLookHasFinished(t *testing.T) {
 
 func TestDirectAccessThatIsOn(t *testing.T) {
 	p, path := directPanel(t, "203.0.113.9", "2001:db8:1:2::/64")
+	p.certificate = "PEM"
 	page := p.get(path)
-	wantText(t, "on", page, "shop On Only 203.0.113.9 and 2001:db8:1:2::/64 Change Server example.com Copy Port 3306 Copy Database shop Copy User shop-remote Copy The password was shown once. Turn on SSL in the program, or MariaDB refuses the connection.", "Continue New password Turn off")
+	wantText(t, "on", page, "shop On Only 203.0.113.9 and 2001:db8:1:2::/64 Change Server example.com Copy Port 3306 Copy Database shop Copy User shop-remote Copy CA certificate Download : CA certificate The password was shown once. Turn on SSL in the program, or MariaDB refuses the connection.", "Continue New password Turn off")
 	if form := page.form(path + "/direct/change"); form.Get("addresses") != "203.0.113.9\n2001:db8:1:2::/64" {
 		t.Errorf("the form begins with %v", form)
 	}
@@ -497,4 +498,34 @@ func TestDirectAccessInTheReport(t *testing.T) {
 		t.Errorf("not known, and the report takes it for solved: %+v", report.Unknown)
 	}
 	wantText(t, "not known", p.get("/"), "could not be checked: the direct access to databases")
+}
+
+// A program that is to check the server wants a file.
+func TestTheCertificateForDirectAccess(t *testing.T) {
+	const certificate = "-----BEGIN CERTIFICATE-----\nMA==\n-----END CERTIFICATE-----\n"
+	p, path := directPanel(t, "203.0.113.9")
+	const later = "CA certificate Available after the next restart of MariaDB"
+	wantText(t, "MariaDB goes on with one of its own", p.get(path), later)
+	if res := p.get(path + "/direct/certificate"); res.StatusCode != 409 || !strings.Contains(res.text(), later) {
+		t.Errorf("without one: %s", res.Status)
+	}
+	p.certificate = certificate
+	res := p.get(path)
+	wantText(t, "with one", res, "CA certificate Download")
+	link := regexp.MustCompile(`href="([^"]*certificate)" download>`).FindStringSubmatch(res.body)
+	if link == nil {
+		t.Fatal(res.body)
+	}
+	file := p.get(link[1])
+	if file.StatusCode != 200 || file.body != certificate || file.Header.Get("Content-Disposition") != `attachment; filename="simple-panel-ca.pem"` || file.Header.Get("Content-Type") != "application/x-pem-file" {
+		t.Errorf("%s, %v, %q", file.Status, file.Header, file.body)
+	}
+	p.certificate, p.silent = "", true
+	if text := p.get(path).text(); strings.Contains(text, "CA certificate") {
+		t.Error("nobody knows which one MariaDB shows")
+	}
+	p, path = directPanel(t)
+	if text := p.get(path).text(); strings.Contains(text, "CA certificate") {
+		t.Error("nobody comes in, so there is nothing to check")
+	}
 }
