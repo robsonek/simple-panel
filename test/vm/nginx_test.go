@@ -11,7 +11,9 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -62,26 +64,39 @@ for ($i = 0; $i < %d; $i++) { echo str_repeat('x', 1024); }`, enormous>>10))
 		a, err := request(target, bytes.NewReader(make([]byte, large)))
 		return fmt.Sprintf("%d %.40q %v", a.status, a.body, err)
 	}
-	// download reads slowly, so that nginx has to store the rest, and returns how much there was.
-	download := func(target string) (int, error) {
-		resp, err := httpClient.Get(target)
+	// download reads slowly, so that nginx has to store the rest, and makes sure that it does so in a file of this directory.
+	download := func(target, directory string) (int, error) {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
+		if err != nil {
+			return 0, err
+		}
+		req.Header.Set("Accept-Encoding", "identity") // compressed, it would fit into the memory
+		resp, err := httpClient.Do(req)
 		if err != nil {
 			return 0, err
 		}
 		defer resp.Body.Close()
 		time.Sleep(time.Second)
+		open, _ := filepath.Glob("/proc/[0-9]*/fd/*")
+		if !slices.ContainsFunc(open, func(fd string) bool {
+			file, err := os.Readlink(fd)
+			return err == nil && strings.HasPrefix(file, "/var/cache/nginx/"+directory+"/")
+		}) {
+			t.Errorf("nginx has stored nothing of %s in %s, so this shows nothing", target, directory)
+		}
 		body, err := io.ReadAll(resp.Body)
 		return len(body), err
 	}
 	targets := []string{"http://upload.test/", "http://app.test/"}
+	own, builtIn := []string{"simple-panel-fastcgi", "simple-panel-proxy"}, []string{"fastcgi_temp", "proxy_temp"}
 	right := fmt.Sprintf("200 %q <nil>", strconv.Itoa(large))
-	check := func(when string) {
+	check := func(when string, directories []string) {
 		t.Helper()
-		for _, target := range targets {
+		for i, target := range targets {
 			if got := upload(target); got != right {
 				t.Errorf("%s, an upload to %s: %s", when, target, got)
 			}
-			if n, err := download(target); n != enormous || err != nil {
+			if n, err := download(target, directories[i]); n != enormous || err != nil {
 				t.Errorf("%s, %d bytes from %s: %v", when, n, target, err)
 			}
 		}
@@ -100,10 +115,10 @@ for ($i = 0; $i < %d; $i++) { echo str_repeat('x', 1024); }`, enormous>>10))
 		}
 	}
 	eventually(t, "both sites answer", func() bool { return upload(targets[0]) == right && upload(targets[1]) == right })
-	check("at first")
+	check("at first", own)
 	for _, option := range []string{"-t", "-T"} {
 		plain(option)
-		check("after nginx " + option)
+		check("after nginx "+option, own)
 	}
 
 	// Version 0.8.0 had the directories that are built in.
@@ -118,7 +133,7 @@ for ($i = 0; $i < %d; $i++) { echo str_repeat('x', 1024); }`, enormous>>10))
 	write(t, conf, old)
 	output(t, "/usr/bin/systemctl", "reload", "nginx.service")
 	time.Sleep(2 * time.Second) // systemd does not wait until the new processes have taken over
-	check("with the configuration of 0.8.0")
+	check("with the configuration of 0.8.0", builtIn)
 	plain("-t")
 	if got := upload(targets[0]); !strings.HasPrefix(got, "500 ") {
 		t.Errorf("with the configuration of 0.8.0, an upload after nginx -t: %s", got)
@@ -159,5 +174,5 @@ for ($i = 0; $i < %d; $i++) { echo str_repeat('x', 1024); }`, enormous>>10))
 	if property(t, "nginx.service", "ActiveEnterTimestampMonotonic") != started {
 		t.Error("nginx was restarted")
 	}
-	check("after the update")
+	check("after the update", own)
 }
