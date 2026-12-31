@@ -596,6 +596,10 @@ func (a *Agent) removeDatabase(ctx context.Context, dbs databases, name string) 
 			return err
 		}
 		listens = a.renewMariaDB(ctx) // nobody can be left to listen for, also if MariaDB gives no answer now
+		// Its addresses may have somebody connected to another database. That changes nothing in the record.
+		if err := a.settleWithLock(ctx, func(string) {}); err != nil {
+			slog.Warn("the port of the databases is not closed yet for the addresses of one that is deleted", "database", name, "error", err)
+		}
 	}
 	if _, err := a.runSQL(ctx, dbDropLockWait, append(statements,
 		"DROP USER IF EXISTS "+accountsOf(db.User, ""),
@@ -612,13 +616,6 @@ func (a *Agent) removeDatabase(ctx context.Context, dbs databases, name string) 
 		return err
 	}
 	a.shareConnections(ctx, dbs, db.Site) // the others get what this one had, also if an earlier attempt has noted a part of it
-	if db.Remote == nil {
-		return nil
-	}
-	// Its addresses may still have somebody connected to another database.
-	if err := a.settleWithLock(ctx, func(string) {}); err != nil {
-		slog.Warn("the port of the databases is not closed yet for the addresses of one that was deleted", "database", name, "error", err)
-	}
 	return listens
 }
 

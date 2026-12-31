@@ -649,6 +649,41 @@ func TestADeletionTakesTheAddressesAlong(t *testing.T) {
 	}
 }
 
+// Somebody can hold up a deletion, for example with a table that he has locked. The port is closed by then, and everybody is out.
+func TestADeletionThatIsHeldUpHasClosedThePort(t *testing.T) {
+	s, m := remoteServer(t)
+	s.createDB(t, "a.test", "blog", "blog")
+	shop, blog := s.mustOpen("shop", "203.0.113.9"), s.mustOpen("blog", "192.0.2.1")
+	m.visit("shop", shop, "203.0.113.9")
+	m.visit("blog", blog, "203.0.113.9", "192.0.2.1") // the firewall cannot tell the databases apart
+	if len(m.visitors["shop-remote"]) != 1 || len(m.visitors["blog-remote"]) != 2 {
+		t.Fatalf("connected are %q", m.visitors)
+	}
+	run := s.mariadb
+	s.mariadb = func(statements string) (string, error) {
+		if strings.Contains(statements, "DROP DATABASE") {
+			return "", errors.New("ERROR 1205 (HY000): Lock wait timeout exceeded")
+		}
+		return run(statements)
+	}
+	if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err == nil {
+		t.Fatal("nobody holds it up")
+	}
+	if len(m.visitors["shop-remote"])+len(m.visitors["blog-remote"]) > 0 || m.fw.LetsIn("203.0.113.9", 3306, "tcp") {
+		t.Errorf("connected are %q, and the port lets him in: %t", m.visitors, m.fw.LetsIn("203.0.113.9", 3306, "tcp"))
+	}
+	if !m.fw.LetsIn("192.0.2.1", 3306, "tcp") || m.comesIn("blog", blog, true) == "" || m.comesIn("shop", shop, true) != "" {
+		t.Error("whoever may use the other database does not come in again, or somebody the one that is deleted")
+	}
+	s.mariadb = run
+	if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err != nil || m.accounts["shop-remote"] != nil {
+		t.Errorf("once more: %v", err)
+	}
+	if dbs, err := s.loadDatabases(); err != nil || len(dbs.Databases) != 1 || !dbs.Databases["blog"].Remote.on() {
+		t.Errorf("the record: %v, %+v", err, dbs)
+	}
+}
+
 // What is about something else, or lacks something, changes nothing.
 func TestRequestsForOtherAddressesThatAreRefused(t *testing.T) {
 	s, m := remoteServer(t)
