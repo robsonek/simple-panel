@@ -305,7 +305,6 @@ func TestInstallFromLocalRepo(t *testing.T) {
 	checkVersion(t, oldVersion)
 	printed := setupOutput(out)
 	b := newBrowser(clientIP(2))
-	b.gate = printed.gate(t)
 	b.signIn(t, "admin", b.createAccount(t, printed.link(t), "admin"))
 	checkPage := func() {
 		t.Helper()

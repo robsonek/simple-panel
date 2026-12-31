@@ -1411,7 +1411,6 @@ func TestSetupSiteSSH(t *testing.T) {
 	}
 
 	b := newBrowser(clientIP(2))
-	b.gate = out.gate(t)
 	b.signIn(t, "admin", b.createAccount(t, out.link(t), "admin"))
 	succeeds := func(a answer) {
 		t.Helper()

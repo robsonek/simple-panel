@@ -4,6 +4,7 @@ package vm
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base32"
@@ -314,19 +315,20 @@ func (o setupOutput) find(t *testing.T, pattern string) string {
 	return m[1]
 }
 
-// gate returns what nginx asks for in front of the panel, or "" if it asks for nothing.
-func (o setupOutput) gate(t *testing.T) string {
-	if !strings.Contains(string(o), "\n  User name: ") {
-		return ""
-	}
-	return "panel:" + o.find(t, `^  Password: +([A-Za-z0-9]{28})\r?$`)
-}
-
-// withGate has nginx ask for a password in front of the panel, and returns what it wants.
+// withGate has nginx ask for a password in front of the panel, as the page Server does, and returns what it wants.
 func withGate(t *testing.T) string {
 	t.Helper()
-	return mustRun(t, "access", "reset").gate(t)
+	password := rand.Text()
+	hash, err := call[api.SitePasswordHash](t, api.OpSiteHashPassword, api.SitePassword{Password: password})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call[struct{}](t, api.OpPanelGate, api.PanelGate{Auth: &api.BasicAuth{User: "team", Hash: hash.Hash}}); err != nil {
+		t.Fatal(err)
+	}
+	return "team:" + password
 }
+
 func (o setupOutput) link(t *testing.T) string {
 	return o.find(t, `^  First account: https://[^/]+(/setup/\S+)\r?$`)
 }
@@ -1065,7 +1067,7 @@ func checkAccessCommands(t *testing.T, gate string) (newGate string) {
 		t.Fatal(err)
 	}
 	before := etc(t)
-	for _, args := range [][]string{{"access", "allow", "--any"}, {"access", "allow", "192.0.2.1"}, {"access", "reset"}, {"access", "off"}} {
+	for _, args := range [][]string{{"access", "allow", "--any"}, {"access", "allow", "192.0.2.1"}, {"access", "off"}} {
 		if out, err := simplePanel(args...); err == nil || !strings.Contains(out, "nonsense") {
 			t.Errorf("%v with a broken configuration: %v\n%s", args, err, out)
 		}
@@ -1099,7 +1101,7 @@ func checkAccessCommands(t *testing.T, gate string) (newGate string) {
 	eventually(t, "the lock is taken", func() bool {
 		return exec.Command("/usr/bin/flock", "--nonblock", "/run/simple-panel-setup.lock", "/usr/bin/true").Run() != nil
 	})
-	for _, args := range [][]string{{"setup", "--non-interactive"}, {"ssh", "confirm"}, {"access", "reset"}, {"access", "off"}, {"access", "allow", "192.0.2.1"}} {
+	for _, args := range [][]string{{"setup", "--non-interactive"}, {"ssh", "confirm"}, {"access", "off"}, {"access", "allow", "192.0.2.1"}} {
 		if out, err := simplePanel(args...); err == nil || !strings.Contains(out, "another simple-panel command") {
 			t.Errorf("%v while another command runs: %v\n%s", args, err, out)
 		}
@@ -1107,6 +1109,13 @@ func checkAccessCommands(t *testing.T, gate string) (newGate string) {
 	syscall.Kill(-hold.Process.Pid, syscall.SIGKILL)
 	hold.Wait()
 
+	// Nobody gets in without the file, and the setup names the way out.
+	if err := os.Remove("/etc/simple-panel/gate.htpasswd"); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := simplePanel("setup", "--non-interactive"); err == nil || !strings.Contains(out, "nobody can reach the panel; to sign in without it, run: sudo simple-panel access off") {
+		t.Errorf("without the file of the password: %v\n%s", err, out)
+	}
 	mustRun(t, "access", "off")
 	status(clientIP(6), "", 200)
 	newGate = withGate(t)

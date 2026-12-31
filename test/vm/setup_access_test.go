@@ -164,7 +164,6 @@ func TestSSHConfirm(t *testing.T) {
 		}
 	}
 	b := newBrowser(clientIP(2))
-	b.gate = out.gate(t)
 	totp := b.createAccount(t, out.link(t), "admin")
 	b.signIn(t, "admin", totp)
 	const command = "sudo simple-panel ssh confirm"
@@ -508,7 +507,7 @@ func TestFail2ban(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := mustRun(t, "setup", "--non-interactive")
-	if out.gate(t) != "" {
+	if strings.Contains(string(out), "User name:") {
 		t.Error("a new server has a password in front of the panel")
 	}
 	gate := withGate(t)
@@ -736,7 +735,6 @@ func TestSetupInterrupted(t *testing.T) {
 	outsideNetwork(t)
 	checkOpen(t, clientIP(2))
 	b := newBrowser(clientIP(2))
-	b.gate = out.gate(t)
 	b.signIn(t, "eve", b.createAccount(t, out.link(t), "eve"))
 	checkOpenPorts(t)
 	checkInstalledServices(t)

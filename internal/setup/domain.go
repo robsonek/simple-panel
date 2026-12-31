@@ -36,7 +36,7 @@ func (s *Setup) SetDomain(ctx context.Context, name ident.Domain) error {
 	}
 	err := s.trustedCertificate(ctx)
 	if err == nil {
-		err = s.checkPanel(ctx, "") // nginx reloads in the background
+		err = s.checkPanel(ctx) // nginx reloads in the background
 	}
 	if err != nil {
 		// Going back would hardly help: nginx has accepted the change, so something
@@ -93,14 +93,13 @@ func (s *Setup) changeDomain(ctx context.Context, name ident.Domain) error {
 	}
 	next := *s.record
 	next.Domain = name
-	_, err = s.changePanel(ctx, next, func(*sysrun.Txn) error { return nil })
+	_, err = s.changePanel(ctx, next)
 	return err
 }
 
-// changePanel changes the record together with what nginx has of it, and with other files that
-// belong to that. If nginx does not accept it, all of them come back. used is false if it is not
-// known yet whether nginx has taken it. Then the agent has it read the files once more.
-func (s *Setup) changePanel(ctx context.Context, next record, others func(*sysrun.Txn) error) (used bool, err error) {
+// changePanel changes the record together with what nginx has of it. If nginx does not accept it, both come back. used is false if
+// it is not known yet whether nginx has taken it. Then the agent has it read the files once more.
+func (s *Setup) changePanel(ctx context.Context, next record) (used bool, err error) {
 	previous := s.record
 	// As mark does, but the record comes back together with the other files.
 	if !slices.Contains(next.Unfinished, panelPart) {
@@ -108,9 +107,6 @@ func (s *Setup) changePanel(ctx context.Context, next record, others func(*sysru
 	}
 	s.record = &next // for what is written below
 	used, err = s.changeNginx(ctx, s.run, func(txn *sysrun.Txn) error {
-		if err := others(txn); err != nil {
-			return err
-		}
 		uid, gid := s.owner(0, 0)
 		record, err := next.encode()
 		if err != nil {

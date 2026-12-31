@@ -107,7 +107,7 @@ func TestDomainThatCannotBeUsedChangesNothing(t *testing.T) {
 func TestDomainMakesSureThatThePanelAnswers(t *testing.T) {
 	h := newHost(t)
 	h.mustSetup(answers())
-	h.statuses = func(string) int { return 502 }
+	h.statuses = func() int { return 502 }
 	err := h.setDomain("one.example.com")
 	if err == nil || !strings.Contains(err.Error(), "status 502") || !strings.Contains(err.Error(), "the panel has the domain one.example.com now and keeps it") {
 		t.Errorf("error %v", err)

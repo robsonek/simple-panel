@@ -106,7 +106,7 @@ type Setup struct {
 	nameOwner   func(r sysrun.Runner, name ident.Domain) (site string, err error)
 	certify     func(context.Context, sysrun.Runner, rpc.Progress) (complete bool, message string, err error)
 	address     func() (netip.Addr, error)
-	request     func(ctx context.Context, password string) (status int, err error)
+	request     func(ctx context.Context) (status int, err error)
 	behindGate  func(ctx context.Context) (status int, err error)
 	addresses   func(ctx context.Context, name string) ([]netip.Addr, error)
 	greeting    func(ctx context.Context, address string) (string, error)
@@ -255,7 +255,7 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 	if err != nil {
 		return err
 	}
-	// If that file is gone as well, nginx lets nobody in until the last step makes a new password.
+	// If that file is gone as well, nginx lets nobody in, and result says the way out.
 	present, err := os.ReadFile(s.at(panelConf))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -278,7 +278,8 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 		}
 	}
 	if old != nil {
-		next.NoGate, next.Ungated, next.ShownKey = old.NoGate, old.Ungated, old.ShownKey
+		// Without a password, a setup that has never ended has nothing to keep, and "access off" wants one that has.
+		next.NoGate, next.Ungated, next.ShownKey = old.NoGate || !s.gateHasPassword(), old.Ungated, old.ShownKey
 	}
 	if old != nil && old.AdminUser == answers.AdminUser {
 		next.EmergencyPassword = old.EmergencyPassword

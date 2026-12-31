@@ -20,7 +20,7 @@ const usage = `usage: simple-panel setup [--domain NAME] [--admin-key KEY] [--no
        simple-panel domain NAME
        simple-panel ssh confirm
        simple-panel access allow ADDRESS|NETWORK... | --any
-       simple-panel access reset | off
+       simple-panel access off
        simple-panel user add | reset | delete LOGIN
        simple-panel user list
        simple-panel site delete DOMAIN [--yes] [--without-backup]

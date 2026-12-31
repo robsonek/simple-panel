@@ -373,11 +373,11 @@ func (brokenTerminal) Write([]byte) (int, error) { return 0, errGone }
 func TestPanelThatDoesNotAnswerFailsTheSetup(t *testing.T) {
 	for name, c := range map[string]struct {
 		gate     bool
-		statuses func(string) int
+		statuses func() int
 	}{
-		"the gate is open":     {true, func(string) int { return 200 }},
-		"no panel":             {false, func(string) int { return 502 }},
-		"it asks for password": {false, func(string) int { return 401 }},
+		"the gate is open":     {true, func() int { return 200 }},
+		"no panel":             {false, func() int { return 502 }},
+		"it asks for password": {false, func() int { return 401 }},
 	} {
 		h := newHost(t)
 		if c.gate {
@@ -713,7 +713,7 @@ func TestLaterSetupKeepsWhatWasChosen(t *testing.T) {
 	}
 	h.write(firewall.Path, `{"SSH": ["192.0.2.0/24"], "Rules": [{"Port": "8080", "Proto": "tcp", "From": "192.0.2.0/24"}]}`)
 	h.enabled[backupTimer.unit] = "disabled"
-	h.statuses = func(string) int { return 403 } // this server is not in the list
+	h.statuses = func() int { return 403 } // this server is not in the list
 	a := *h.Earlier()
 	h.mustSetup(a) // the files of the services follow
 	files := []string{apt.AutomaticConf, mariadbConf, panelConf, jailConf, sshDropIn}
@@ -968,7 +968,7 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		"another kind of password": {func(h *host) {
 			h.withGate()
 			h.write(gatePasswords, "bob:$2y$05$x\n"+h.read(gatePasswords))
-			h.statuses = func(string) int { return 401 }
+			h.statuses = func() int { return 401 }
 		}, repaired(func(h *host) bool { return strings.HasPrefix(h.read(gatePasswords), "bob:$2y$05$x\n") })},
 		"its virtual host was changed": {func(h *host) { h.write(panelConf, "# mine\n") }, repaired(func(h *host) bool { return strings.Contains(h.read(panelConf), "listen 443 ssl") })},
 		"its certificate is readable":  {func(h *host) { os.Chmod(h.at(panelCertificate), 0o644) }, repaired(mode(panelCertificate, 0o600))},
@@ -977,11 +977,7 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		"nginx cannot load it":         {func(h *host) { h.remove(panelCertificate); h.strict = true }, repaired(mode(panelCertificate, 0o600))},
 		"its certificate is gone":      {func(h *host) { h.remove(panelCertificate) }, repaired(mode(panelCertificate, 0o600))},
 		"the password file is private": {func(h *host) { h.withGate(); os.Chmod(h.at(gatePasswords), 0o600) }, repaired(mode(gatePasswords, 0o640))},
-		"the password file is gone": {func(h *host) { h.withGate(); h.remove(gatePasswords) }, func(t *testing.T, h *host, err error) {
-			if err != nil || h.read(gatePasswords) != "panel:"+sha512crypt(h.field("Password:"))+"\n" || !strings.Contains(h.out.String(), "This is a new one") {
-				t.Errorf("%v\n%s", err, h.out)
-			}
-		}},
+		"the password file is gone":    {func(h *host) { h.withGate(); h.remove(gatePasswords) }, named("there is no password in "+gatePasswords, "sudo simple-panel access off")},
 
 		// fail2ban.
 		"fail2ban does not run":  {func(h *host) { h.stop("fail2ban.service") }, runs("fail2ban.service")},
@@ -1068,7 +1064,6 @@ func TestSystemdStartsAgainMeanwhile(t *testing.T) {
 	}
 }
 
-// The last step makes a new one only if everything else is right.
 func TestMissingPasswordIsNamedBesidesOtherProblems(t *testing.T) {
 	h := newHost(t)
 	h.mustSetup(answers())
@@ -1077,7 +1072,7 @@ func TestMissingPasswordIsNamedBesidesOtherProblems(t *testing.T) {
 	h.stop("mariadb.service")
 	h.fail["restart mariadb"] = "disk full"
 	err := h.setup(answers())
-	if err == nil || !strings.Contains(err.Error(), "disk full") || !strings.Contains(err.Error(), "simple-panel access reset") {
+	if err == nil || !strings.Contains(err.Error(), "disk full") || !strings.Contains(err.Error(), "simple-panel access off") {
 		t.Errorf("%v", err)
 	}
 }
