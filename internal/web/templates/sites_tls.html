@@ -23,7 +23,7 @@
         <div><dt>{{text "sites_tls.fingerprint"}}</dt><dd><code>{{.Fingerprint}}</code></dd></div>
       </dl>
     </details>
-    <p class="quiet mb-0">{{if $tab.State.Redirect}}{{text "sites_tls.to_https"}}{{else if $site.Spec.Enabled}}{{text "sites_tls.http_too"}}{{else}}{{text "sites_tls.disabled"}}{{end}}</p>
+    <p class="quiet mb-0">{{if $tab.Partly}}{{text "sites_tls.to_https_partly"}}{{else if $tab.State.Redirect}}{{text "sites_tls.to_https"}}{{else if $site.Spec.Enabled}}{{text "sites_tls.http_too"}}{{else}}{{text "sites_tls.disabled"}}{{end}}</p>
     {{- end}}
   </div>
 </section>
@@ -38,7 +38,7 @@
       <li>
         <div class="row-line">
           <span>{{.Name}}</span>
-          <div class="fact">{{template "status-label" .}}{{range .Notes}} <div>{{.}}</div>{{end}}</div>
+          <div class="fact">{{template "status-label" .}}{{range .Notes}} <div>{{say .}}</div>{{end}}</div>
         </div>
       </li>
       {{end -}}

@@ -1,0 +1,106 @@
+# Managed by simple-panel; changes are overwritten.
+geo $blocked_sp_plain_test_b188b9 {
+    default 0;
+    192.0.2.7/32 1;
+    2001:db8::/32 1;
+}
+map "$is_challenge$blocked_sp_plain_test_b188b9" $refused_sp_plain_test_b188b9 {
+    default 0;
+    01      1;
+}
+# Only over https, because the server below can have names that stay on http. If the application sends this
+# header itself, only its own counts.
+map "$https$upstream_http_strict_transport_security" $hsts_sp_plain_test_b188b9 {
+    default "";
+    on      "max-age=2592000";
+}
+server {
+    listen 80;
+    listen [::]:80;
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    listen 443 quic;
+    listen [::]:443 quic;
+    http3 on;
+    add_header Alt-Svc 'h3=":443"; ma=86400' always;
+    add_header Strict-Transport-Security $hsts_sp_plain_test_b188b9 always;
+    # Without this, it would take the place of the headers that the owner has given to all sites.
+    add_header_inherit merge;
+    server_name plain.test www.plain.test;
+    ssl_certificate /etc/simple-panel/tls/plain.test/letsencrypt.pem;
+    ssl_certificate_key /etc/simple-panel/tls/plain.test/letsencrypt.pem;
+    access_log /var/log/simple-panel/sites/plain.test/access.log;
+    error_log /var/log/simple-panel/sites/plain.test/error.log;
+    # Requests of this site at the same time; further ones get status 503.
+    limit_conn site_requests 1000;
+    # The same for one visitor, at all sites together. A browser asks for up to 128 files
+    # at once over HTTP/2.
+    limit_conn site_visitors 400;
+    # The visitor of a request that comes from Cloudflare.
+    include /etc/simple-panel/nginx/cloudflare-trust.conf;
+    if ($past_cloudflare) {
+        return 444;
+    }
+    if ($refused_sp_plain_test_b188b9) {
+        return 403;
+    }
+    set $asked_name $host;
+    if ($is_challenge) {
+        set $asked_name plain.test;
+    }
+    if ($asked_name != plain.test) {
+        # The certificate is not for all names. Browsers do not keep this, because it can change with the next one.
+        return 302 http://plain.test$request_uri;
+    }
+    # The certificate is not for all names. The others stay on http, and browsers do not keep this.
+    set $to_https $scheme$is_challenge;
+    if ($host = plain.test) {
+        set $to_https no;
+    }
+    if ($to_https = http0) {
+        return 302 https://$host$request_uri;
+    }
+    # As a path only, whatever leads visitors here. A proxy may speak https for us.
+    absolute_redirect off;
+    if ($asked_uri = "/old") {
+        return 301 "/new$is_args$args";
+    }
+    if ($asked_uri = "/shop") {
+        return 302 "https://shop.example.com/?from=a#top";
+    }
+    auth_basic "Password required";
+    auth_basic_user_file /etc/simple-panel/passwords/plain.test;
+    # Requests of one visitor with a password. nginx answers 200 at once and then 50 a second,
+    # which is what bounds the time that it spends on guesses. Up to 1000 more wait, and the
+    # rest gets status 429. That is enough for ten people behind one address who open a page
+    # with 100 files at the same moment: the last of these files comes after 16 seconds. It
+    # costs up to 1000 of the 16384 connections of a worker for as long as somebody goes on.
+    limit_req zone=site_passwords burst=1200 delay=200;
+
+    location ^~ /.well-known/acme-challenge/ {
+        auth_basic off;
+        root /var/lib/simple-panel/acme;
+        default_type text/plain;
+        try_files $uri =404;
+    }
+
+    # Hidden files such as .env and .git, anywhere in the path.
+    location ~ /\.(?!well-known(?:/|$)) {
+        return 404;
+    }
+
+    include /etc/nginx/simple-panel.d/plain.test/*.conf;
+
+    root /var/www/plain.test/public;
+    index index.html index.htm;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Never hand out source code.
+    location ~* \.(?:php\d*|phtml|phar)$ {
+        return 404;
+    }
+}

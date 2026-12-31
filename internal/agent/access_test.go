@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -44,15 +45,118 @@ func everyAccess() api.AccessSpec {
 func TestVhostWithAccessGolden(t *testing.T) {
 	php := phpSite(t, "php.test")
 	php.Aliases = []ident.Domain{domain(t, "www.php.test")}
-	static, disabled := staticSite(t, "static.test"), staticSite(t, "disabled.test")
+	static, disabled, plain := staticSite(t, "static.test"), staticSite(t, "disabled.test"), staticSite(t, "plain.test")
+	plain.Aliases = []ident.Domain{domain(t, "www.plain.test")}
 	disabled.Enabled = false
 	for name, spec := range map[string]api.SiteSpec{
-		"access-php": php, "access-static": static, "access-disabled": disabled,
+		"access-php": php, "access-static": static, "access-disabled": disabled, "access-plain": plain,
 		"access-proxy": proxySite(t, "proxy.test", "http://127.0.0.1:3000"),
 	} {
 		spec.Access, spec.TLS.HSTS = everyAccess(), true
-		use := certificateUse{path: letsencryptPath(spec.Domain), trusted: true, redirect: name == "access-static" || name == "access-disabled"}
+		use := certificateUse{path: letsencryptPath(spec.Domain), trusted: true}
+		switch name {
+		case "access-php": // whose certificate is not for its alias
+			use.plain = []string{"www.php.test"}
+		case "access-plain": // whose certificate is only for its alias
+			use.plain = []string{"plain.test"}
+		}
 		golden(t, "vhost-"+name+".conf", vhostFile(spec, use).data)
+	}
+}
+
+// leadsTo does what nginx does with a request before it chooses a location, for the few directives that a virtual host has there. It
+// returns the status and where that leads, or 200 if the site answers.
+func leadsTo(t *testing.T, conf, scheme, host string) (status int, location string) {
+	t.Helper()
+	port := map[string]string{"http": "listen 80;", "https": "listen 443 ssl;"}[scheme]
+	for _, server := range strings.Split(conf, "\nserver {")[1:] {
+		_, names, _ := strings.Cut(server, "server_name ")
+		names, _, _ = strings.Cut(names, ";")
+		if !strings.Contains(server, port) || !slices.Contains(strings.Fields(names), host) {
+			continue
+		}
+		values := map[string]string{"$scheme": scheme, "$host": host, "$is_challenge": "0", "$request_uri": "/x", "$asked_uri": "/x"}
+		put := strings.NewReplacer("$request_uri", "/x", "$scheme", scheme, "$host", host, "$is_challenge", "0")
+		holds := true
+		for line := range strings.Lines(server) {
+			line = strings.TrimSpace(line)
+			words := strings.Fields(strings.TrimSuffix(line, ";"))
+			switch {
+			case strings.HasPrefix(line, "if ($past_cloudflare)"), strings.HasPrefix(line, "if ($refused_"), strings.HasPrefix(line, "if ($is_challenge)"):
+				holds = false
+			case strings.HasPrefix(line, "if ("):
+				is := values[strings.TrimPrefix(words[1], "(")] == strings.TrimSuffix(words[3], ")")
+				holds = is == (words[2] == "=")
+			case strings.HasPrefix(line, "location / {"), line == "}":
+				holds = true
+			case strings.HasPrefix(line, "location "): // for other paths
+				holds = false
+			case holds && strings.HasPrefix(line, "set "):
+				values[words[1]] = put.Replace(words[2])
+			case holds && strings.HasPrefix(line, "return "):
+				status, _ := strconv.Atoi(words[1])
+				return status, put.Replace(words[2])
+			}
+		}
+		return 200, ""
+	}
+	t.Fatalf("nobody answers for %s://%s:\n%s", scheme, host, conf)
+	return 0, ""
+}
+
+// Wherever a visitor of this server comes from, it never sends him to https at a name that the certificate is not for, and browsers
+// forget what can change with the next certificate.
+func TestWhereEachNameEnds(t *testing.T) {
+	const a, www = "a.test", "www.a.test"
+	for _, tt := range []struct {
+		covered  []string // nil for a certificate that browsers do not trust
+		mainOnly bool
+		ends     [4]string // of http://a.test, http://www.a.test, https://a.test and https://www.a.test
+	}{
+		{[]string{a, www}, false, [4]string{"https://" + a, "https://" + www, "https://" + a, "https://" + www}},
+		{[]string{a, www}, true, [4]string{"https://" + a, "https://" + a, "https://" + a, "https://" + a}},
+		{[]string{a}, false, [4]string{"https://" + a, "http://" + www, "https://" + a, "https://" + www}},
+		{[]string{a}, true, [4]string{"https://" + a, "https://" + a, "https://" + a, "https://" + a}},
+		{[]string{www}, false, [4]string{"http://" + a, "https://" + www, "https://" + a, "https://" + www}},
+		{[]string{www}, true, [4]string{"http://" + a, "http://" + a, "https://" + a, "http://" + a}},
+		{nil, false, [4]string{"http://" + a, "http://" + www, "https://" + a, "https://" + www}},
+		{nil, true, [4]string{"http://" + a, "http://" + a, "https://" + a, "https://" + a}}, // as they came
+	} {
+		for _, http3 := range []bool{false, true} {
+			spec := staticSite(t, a)
+			spec.Aliases, spec.Access.MainDomainOnly, spec.Access.HTTP3 = []ident.Domain{domain(t, www)}, tt.mainOnly, http3
+			use := certificateUse{path: letsencryptPath(spec.Domain), trusted: tt.covered != nil}
+			for _, name := range siteNames(spec) {
+				if use.trusted && !slices.Contains(tt.covered, name) {
+					use.plain = append(use.plain, name)
+				}
+			}
+			conf := string(vhostFile(spec, use).data)
+			for i, from := range []string{"http://" + a, "http://" + www, "https://" + a, "https://" + www} {
+				at := from
+				for step := 0; ; step++ {
+					scheme, host, _ := strings.Cut(at, "://")
+					status, location := leadsTo(t, conf, scheme, host)
+					if status == 200 {
+						break
+					}
+					at = strings.TrimSuffix(location, "/x")
+					scheme, host, _ = strings.Cut(at, "://")
+					if use.trusted && scheme == "https" && !slices.Contains(tt.covered, host) {
+						t.Errorf("%v, main only %v: %s leads to %s, which has no certificate", tt.covered, tt.mainOnly, from, at)
+					}
+					if len(use.plain) > 0 && status != 302 {
+						t.Errorf("%v, main only %v: browsers keep the way from %s to %s: %d", tt.covered, tt.mainOnly, from, at, status)
+					}
+					if step > 3 {
+						t.Fatalf("%v, main only %v: %s goes round in a circle", tt.covered, tt.mainOnly, from)
+					}
+				}
+				if at != tt.ends[i] {
+					t.Errorf("%v, main only %v, HTTP/3 %v: %s ends at %s, want %s", tt.covered, tt.mainOnly, http3, from, at, tt.ends[i])
+				}
+			}
+		}
 	}
 }
 
@@ -61,7 +165,7 @@ func TestVhostWithAccessGolden(t *testing.T) {
 func TestChallengesAreExemptFromEverything(t *testing.T) {
 	for _, kind := range []api.SiteSpec{phpSite(t, "a.test"), staticSite(t, "a.test"), proxySite(t, "a.test", "http://127.0.0.1:3000")} {
 		for _, enabled := range []bool{true, false} {
-			for _, use := range []certificateUse{{}, {trusted: true}, {trusted: true, redirect: true}} {
+			for _, use := range []certificateUse{{}, {trusted: true}, {trusted: true, plain: []string{"www.a.test"}}} {
 				spec := kind
 				spec.Enabled, spec.Access = enabled, everyAccess()
 				conf := string(vhostFile(spec, use).data)
@@ -78,7 +182,7 @@ func TestChallengesAreExemptFromEverything(t *testing.T) {
 					// know the path.
 					for line := range strings.Lines(server) {
 						line = strings.TrimSpace(line)
-						if strings.HasPrefix(line, "if (") && !slices.ContainsFunc([]string{"$past_cloudflare)", "$refused_", "$is_challenge)", "$asked_name ", "$asked_uri "},
+						if strings.HasPrefix(line, "if (") && !slices.ContainsFunc([]string{"$past_cloudflare)", "$refused_", "$is_challenge)", "$host ", "$to_https ", "$asked_name ", "$asked_uri "},
 							func(known string) bool { return strings.HasPrefix(line, "if ("+known) }) {
 							t.Errorf("unexpected %s", line)
 						}
@@ -287,7 +391,7 @@ func TestHTTP3NeedsATrustedCertificate(t *testing.T) {
 	// It is trusted for the domain, although an alias is still missing.
 	spec.Aliases, s.records["b.test"] = []ident.Domain{domain(t, "b.test")}, "203.0.113.5"
 	s.apply(spec)
-	s.uses("an alias is missing", spec, api.TLSLetsEncrypt, false, "a.test")
+	s.uses("an alias is missing", spec, api.TLSLetsEncrypt, true, "a.test")
 	if !offered() {
 		t.Error("not offered while an alias is missing")
 	}
@@ -325,13 +429,14 @@ func TestHSTSEndsWithTheRedirect(t *testing.T) {
 	wants := func(when string, want bool) {
 		t.Helper()
 		conf := s.read(vhostPath(spec.Domain))
-		for server := range strings.SplitSeq(conf, "\nserver {") {
-			if strings.Contains(server, "listen 80;") && strings.Contains(server, "add_header") {
-				t.Errorf("%s: also over http:\n%s", when, conf)
-			}
-		}
-		if got := strings.Contains(conf, "add_header Strict-Transport-Security $hsts_"+spec.User.String()+" always;"); got != want {
+		got := strings.Contains(conf, "add_header Strict-Transport-Security $hsts_"+spec.User.String()+" always;")
+		if got != want {
 			t.Errorf("%s: sent %v, want %v", when, got, want)
+		}
+		// One server can have http as well. There $https is empty, and nginx sends no header without a value.
+		onlyHTTPS := `map "$https$upstream_http_strict_transport_security" $hsts_` + spec.User.String() + " {\n    default \"\";\n    on      \"max-age=2592000\";\n}\n"
+		if got && !strings.Contains(conf, onlyHTTPS) {
+			t.Errorf("%s: also over http:\n%s", when, conf)
 		}
 	}
 	s.apply(spec)
@@ -341,7 +446,7 @@ func TestHSTSEndsWithTheRedirect(t *testing.T) {
 	wants("on", true)
 	spec.Aliases = []ident.Domain{domain(t, "b.test")}
 	s.apply(spec)
-	wants("an alias is not in the certificate", false)
+	wants("an alias is not in the certificate", true)
 	s.records["b.test"] = ownAddress
 	s.tendCertificates(t.Context())
 	wants("it is", true)
@@ -351,7 +456,7 @@ func TestHSTSEndsWithTheRedirect(t *testing.T) {
 	spec.Enabled = true
 	s.apply(spec)
 	wants("enabled", true)
-	s.records["a.test"] = "203.0.113.5"
+	s.records["a.test"], s.records["b.test"] = "203.0.113.5", "203.0.113.5"
 	s.time = s.time.Add(91 * 24 * time.Hour)
 	s.tendCertificates(t.Context())
 	wants("expired", false)

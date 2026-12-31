@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -51,6 +52,11 @@ type nameCheck struct {
 	Problem, Advice string
 	Unsure          bool
 	Warning         string // a doubt
+	NoCloudflare    bool   // see api.TLSName, and then Warning says it
+	// CloudflareUnknown: Cloudflare did not say at this check whether it has a certificate for the name.
+	CloudflareUnknown bool `json:",omitzero"`
+
+	cloudflare []netip.Addr // where the name leads, those of Cloudflare
 }
 
 // inspectNames looks up all names, the domain first, and fetches a file through
@@ -66,8 +72,8 @@ func (a *Agent) inspectNames(ctx context.Context, names []string) ([]nameCheck, 
 	}
 	defer remove()
 
-	// The aliases share their time. The domain, without which there is no
-	// certificate, has its own, and so has each test of nginx.
+	// The aliases share their time. The domain, which matters most, has its own, and
+	// so has each test of nginx.
 	aliases, cancel := context.WithTimeout(ctx, inspectTime)
 	defer cancel()
 	checks := make([]nameCheck, len(names))
@@ -215,18 +221,96 @@ func (a *Agent) inspectName(ctx context.Context, name string, own []netip.Addr, 
 	case proxied:
 		check.Warning = fmt.Sprintf("%s is behind Cloudflare, and the panel could not reach this server through it. If the certificate is refused, look at the settings there.", name)
 	}
-	if check.Problem == "" && slices.ContainsFunc(addresses, proxies.Contains) {
-		// With "Flexible" it asks this server over http, and is sent to https each time.
-		check.Warning = strings.TrimSpace(check.Warning + fmt.Sprintf(" %s is behind Cloudflare: choose \"Full (strict)\" there for SSL/TLS. With \"Flexible\" visitors only see an error about too many redirects.", name))
+	if check.Problem == "" {
+		check.cloudflare = slices.DeleteFunc(slices.Clone(addresses), func(address netip.Addr) bool { return !proxies.Contains(address) })
 	}
 	return check
 }
+
+// inspectCloudflare finds out for the names behind Cloudflare whether visitors get a certificate there. It has time of its own, so that
+// Cloudflare never keeps a name from being looked up. before are the names as the check before has found them: what they say about
+// Cloudflare stays until there is an answer.
+func (a *Agent) inspectCloudflare(ctx context.Context, checks, before []nameCheck) {
+	ctx, cancel := context.WithTimeout(ctx, inspectTime)
+	defer cancel()
+	slots := make(chan struct{}, parallelChecks)
+	var running sync.WaitGroup
+	for i := range checks {
+		check := &checks[i]
+		lacked := slices.ContainsFunc(before, func(b nameCheck) bool { return b.Name == check.Name && b.NoCloudflare })
+		running.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			answer := edgeUnknown
+			if len(check.cloudflare) > 0 {
+				answer = a.askEdge(ctx, check.cloudflare, check.Name)
+				check.CloudflareUnknown = answer == edgeUnknown
+			} else if !check.Unsure {
+				return // it does not lead there, for certain
+			}
+			if check.NoCloudflare = answer == edgeRefuses || answer == edgeUnknown && lacked; check.NoCloudflare {
+				check.Warning = fmt.Sprintf("Cloudflare has no certificate for %s, so nobody can open it with https. The free one there is only for the domain itself and names one level below it, such as shop.example.com but not www.shop.example.com. If you have only just added the name there, wait a few minutes.", check.Name)
+				return
+			}
+			if len(check.cloudflare) > 0 {
+				// With "Flexible" it asks this server over http, and is sent to https each time.
+				check.Warning = strings.TrimSpace(check.Warning + fmt.Sprintf(" %s is behind Cloudflare: choose \"Full (strict)\" there for SSL/TLS. With \"Flexible\" visitors only see an error about too many redirects.", check.Name))
+			}
+			if check.CloudflareUnknown {
+				check.Warning += " It could not be checked whether Cloudflare has a certificate for the name. The panel tries that again every 15 minutes."
+			}
+		})
+	}
+	running.Wait()
+}
+
+// settled reports whether there is nothing about a name that can be over by the next check.
+func (check nameCheck) settled() bool {
+	return check.Problem == "" && !check.NoCloudflare && !check.CloudflareUnknown
+}
+
+// edgeAnswer is what Cloudflare says to a visitor who asks for a name with https.
+type edgeAnswer int
+
+const (
+	edgeUnknown edgeAnswer = iota // there was no answer, or one that says nothing about this
+	edgeRefuses                   // it has no certificate for the name
+	edgeServes
+)
 
 // hasLike reports whether the addresses of the server tell that this is none of
 // them. One with a public address of IPv4 only has no other. One with IPv6 only may
 // have an address of IPv4 that it does not know, at a router.
 func hasLike(address netip.Addr, own []netip.Addr) bool {
 	return len(own) > 0 && (address.Is6() || slices.ContainsFunc(own, netip.Addr.Is4))
+}
+
+// askEdge begins https for a name at these addresses, one after the other until one says something. The addresses of IPv4 come first,
+// because not every server reaches others.
+func askEdge(ctx context.Context, at []netip.Addr, name string) edgeAnswer {
+	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	defer cancel()
+	for _, address := range slices.SortedStableFunc(slices.Values(at), netip.Addr.Compare) {
+		if answer := handshake(ctx, address, name); answer != edgeUnknown {
+			return answer
+		}
+	}
+	return edgeUnknown
+}
+
+func handshake(ctx context.Context, to netip.Addr, name string) edgeAnswer {
+	raw, err := dialWeb(ctx, "tcp", net.JoinHostPort(to.String(), "443"))
+	if err != nil {
+		return edgeUnknown
+	}
+	defer raw.Close()
+	if err = tls.Client(raw, &tls.Config{ServerName: name, InsecureSkipVerify: true}).HandshakeContext(ctx); err == nil { //nolint:gosec // nothing is sent
+		return edgeServes
+	}
+	if answer, ok := errors.AsType[*net.OpError](err); ok && answer.Op == "remote error" && strings.HasSuffix(answer.Err.Error(), "handshake failure") {
+		return edgeRefuses // alert 40, whose type is not exported
+	}
+	return edgeUnknown
 }
 
 // target is what a record has to contain.

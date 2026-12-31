@@ -74,9 +74,9 @@ const panelMarker = "tls:panel"
 
 // certificateUse is how a virtual host uses certificates.
 type certificateUse struct {
-	path     string
-	trusted  bool // by browsers, for the domain
-	redirect bool // from http to https; only if it is trusted for all names
+	path    string
+	trusted bool     // by browsers, for some of the names at least, for which http leads to https then
+	plain   []string // the other names, which stay on http
 }
 
 func sourceOf(path string) string {
@@ -114,12 +114,20 @@ func (a *Agent) chooseCertificate(spec api.SiteSpec, fresh ...file) certificateU
 		path = customPath(spec.Domain)
 	}
 	if path != "" {
-		if cert := a.loadCertificate(path, fresh...); cert != nil && cert.VerifyHostname(spec.Domain.String()) == nil {
-			trusted := !isSelfSigned(cert) && a.now().Before(cert.NotAfter)
-			return certificateUse{path, trusted, trusted && len(uncovered(cert, siteNames(spec))) == 0}
+		if cert := a.loadCertificate(path, fresh...); coversAny(cert, siteNames(spec)) {
+			if isSelfSigned(cert) || !a.now().Before(cert.NotAfter) {
+				return certificateUse{path: path}
+			}
+			return certificateUse{path, true, uncovered(cert, siteNames(spec))}
 		}
 	}
 	return certificateUse{path: certificatePath(spec.Domain)}
+}
+
+// coversAny reports whether a certificate, which can be nil, is for one of these names at least. One that leads nowhere must not
+// keep it from the others.
+func coversAny(cert *x509.Certificate, names []string) bool {
+	return cert != nil && len(uncovered(cert, names)) < len(names)
 }
 
 // uncovered returns those of names that a certificate is not for.
@@ -135,7 +143,7 @@ func (a *Agent) usedCertificate(spec api.SiteSpec) (use certificateUse, ok bool)
 	if err != nil {
 		return use, false
 	}
-	for _, use := range certificateUses(spec.Domain) {
+	for _, use := range a.certificateUses(spec) {
 		if bytes.Equal(vhostFile(spec, use).data, present) {
 			return use, a.loadCertificate(use.path) != nil
 		}
@@ -154,11 +162,15 @@ func sitePaths(domain ident.Domain) []string {
 	return []string{certificatePath(domain), letsencryptPath(domain), customPath(domain)}
 }
 
-// certificateUses are all that a virtual host of the panel can have.
-func certificateUses(domain ident.Domain) []certificateUse {
+// certificateUses are all that a virtual host of the panel can have for these settings. It is written together with the certificate, so
+// it never knows another one than that on the disk.
+func (a *Agent) certificateUses(spec api.SiteSpec) []certificateUse {
 	var uses []certificateUse
-	for _, path := range sitePaths(domain) {
-		uses = append(uses, certificateUse{path: path}, certificateUse{path, true, false}, certificateUse{path, true, true})
+	for _, path := range sitePaths(spec.Domain) {
+		uses = append(uses, certificateUse{path: path})
+		if cert := a.loadCertificate(path); coversAny(cert, siteNames(spec)) {
+			uses = append(uses, certificateUse{path, true, uncovered(cert, siteNames(spec))})
+		}
 	}
 	return uses
 }
@@ -191,7 +203,7 @@ func (a *Agent) changeNginx(ctx context.Context, marker string, files ...file) e
 // panel.
 type certified struct {
 	domain ident.Domain
-	names  []string      // the domain first
+	names  []string      // the domain first, of which each can be in a certificate without the others
 	site   *api.SiteSpec // nil for the panel
 }
 
@@ -253,21 +265,20 @@ func (a *Agent) allCertified() ([]ident.Domain, error) {
 // trusted returns the certificate that c has from Let's Encrypt, or nil.
 func (a *Agent) trusted(c certified) *x509.Certificate {
 	cert := a.loadCertificate(c.path())
-	if cert == nil || isSelfSigned(cert) || cert.VerifyHostname(c.domain.String()) != nil {
+	if !coversAny(cert, c.names) || isSelfSigned(cert) {
 		return nil
 	}
 	return cert
 }
 
-// renewed returns the certificate that certbot has for a domain as a file for
-// nginx, or nil if it has none that can be used.
-func (a *Agent) renewed(domain ident.Domain) ([]byte, error) {
-	if l, err := a.readLineage(domain); err != nil || !l.exists {
+// renewed returns the certificate that certbot has for c as a file for nginx, or nil if it has none that can be used.
+func (a *Agent) renewed(c certified) ([]byte, error) {
+	if l, err := a.readLineage(c.domain); err != nil || !l.exists {
 		return nil, err
 	}
 	var data []byte
 	for _, name := range []string{"fullchain.pem", "privkey.pem"} {
-		part, err := os.ReadFile(a.at(letsencryptDir + "/live/" + lineageName(domain) + "/" + name))
+		part, err := os.ReadFile(a.at(letsencryptDir + "/live/" + lineageName(c.domain) + "/" + name))
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
 		}
@@ -277,8 +288,8 @@ func (a *Agent) renewed(domain ident.Domain) ([]byte, error) {
 		data = append(data, part...)
 	}
 	// They do not match while certbot replaces them.
-	if cert := leafOf(data); cert == nil || cert.VerifyHostname(domain.String()) != nil {
-		return nil, nil //nolint:nilerr // the loop looks again
+	if !coversAny(leafOf(data), c.names) {
+		return nil, nil // the loop looks again
 	}
 	return data, nil
 }
@@ -286,7 +297,7 @@ func (a *Agent) renewed(domain ident.Domain) ([]byte, error) {
 // newerCertificate reports whether nginx has yet to be told about a certificate of
 // c. If certbot has a new one, it returns that.
 func (a *Agent) newerCertificate(c certified) (fresh []file, due bool, err error) {
-	data, err := a.renewed(c.domain)
+	data, err := a.renewed(c)
 	if err != nil {
 		return nil, false, err
 	}
@@ -462,7 +473,19 @@ func (a *Agent) forgetFailure(c certified, r *certificateRecord) error {
 	return a.saveRecord(c.domain, r)
 }
 
-// order checks the names of c and gets a certificate, if one is missing and can be
+// stays reports whether a name that cert covers has to stay in it although a check has found a problem, so that nothing may be ordered now.
+// Whoever opens the site at that name would meet a certificate that is for others, and browsers that were told to use only https
+// let nobody past that. So the name only goes if it is certain that it leads elsewhere, for the loop at two checks in a row,
+// or if cert is about to end for the other names as well. before are the names as the check before has found them.
+func (a *Agent) stays(check nameCheck, cert *x509.Certificate, before []nameCheck, when occasion) bool {
+	if !coversAny(cert, []string{check.Name}) || cert.NotAfter.Sub(a.now()) < cert.NotAfter.Sub(cert.NotBefore)/8 {
+		return false
+	}
+	again := slices.ContainsFunc(before, func(b nameCheck) bool { return b.Name == check.Name && b.Problem != "" && !b.Unsure })
+	return check.Unsure || when.waits() && !again
+}
+
+// order checks the names of c and gets a certificate for those that lead here, if one is missing and can be
 // had. If one is missing and none was ordered, obstacle says why. The caller has
 // certbotLock.
 func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Progress) (ordered bool, obstacle string, err error) {
@@ -482,20 +505,26 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 		if reason, err := a.missing(c, cert, c.names, server); err != nil {
 			return false, "", err
 		} else if reason == "" {
-			return false, "", a.forgetFailure(c, r)
+			if err := a.forgetFailure(c, r); err != nil || when != byItself || r.settled() {
+				return false, "", err
+			}
 		}
 	}
 
 	p("Checking where the names lead")
+	before := r.Names
 	if r.Names, err = a.inspectNames(ctx, c.names); err != nil {
 		return false, "", err
+	}
+	if a.inspectCloudflare(ctx, r.Names, before); ctx.Err() != nil {
+		return false, "", ctx.Err()
 	}
 	r.Checked = a.now()
 	if when != askedFor {
 		for i := range r.Names {
 			refused, ok := r.Refused[r.Names[i].Name]
 			if ok && r.Names[i].Problem == "" && a.now().Sub(refused.At) < refusedFor {
-				r.Names[i].Problem = strings.TrimSuffix(refused.Reason, ".")
+				r.Names[i].Problem, r.Names[i].Unsure = strings.TrimSuffix(refused.Reason, "."), true
 				r.Names[i].Advice = "The panel tries this name once a day by itself. If you have found the reason, check and order now."
 			}
 		}
@@ -504,16 +533,19 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 		return false, "", err
 	}
 	var names []string
-	for i, check := range r.Names {
+	lost := "" // what is wrong with a name in the certificate
+	for _, check := range r.Names {
 		switch {
 		case check.Problem == "":
 			names = append(names, check.Name)
-		case i == 0:
+		case a.stays(check, cert, before, when):
 			return false, check.Problem + ".", nil
-		case check.Unsure && cert != nil && cert.VerifyHostname(check.Name) == nil:
-			// An order now would take it out of the certificate.
-			return false, check.Problem + ".", nil
+		case lost == "" && coversAny(cert, []string{check.Name}):
+			lost = check.Problem + "."
 		}
+	}
+	if len(names) == 0 {
+		return false, r.Names[0].Problem + ".", nil
 	}
 	reason, err := a.missing(c, cert, names, server)
 	if err != nil {
@@ -523,7 +555,7 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 		if len(names) == len(c.names) {
 			err = a.forgetFailure(c, r)
 		}
-		return false, "", err
+		return false, lost, err
 	}
 	if until := r.nextByItself(a.now(), c.names); when.waits() && !until.IsZero() {
 		message := "The last order failed. The next one is at " + until.UTC().Format("2 Jan 2006, 15:04 UTC") + "."
@@ -540,7 +572,7 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 	}
 	p("Ordering a certificate from Let's Encrypt for " + strings.Join(names, ", "))
 	// It counts from now on: the agent may be killed before it knows the end.
-	before := *r
+	last := *r
 	if !r.isFor(c.names) {
 		r.succeeded() // what was is about something else
 	}
@@ -562,7 +594,7 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 			return slices.Contains(names, name) || !slices.Contains(c.names, name)
 		})
 	case errors.As(err, &failure) && failure.free:
-		r.Tried, r.For, r.Failures, r.Error, r.Until = before.Tried, before.For, before.Failures, before.Error, before.Until
+		r.Tried, r.For, r.Failures, r.Error, r.Until = last.Tried, last.For, last.Failures, last.Error, last.Until
 	case errors.As(err, &failure):
 		r.Error = failure.message
 		switch {
@@ -574,8 +606,8 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 		case len(failure.names) > 0:
 			r.Until = time.Time{} // it has looked at the names, so it does not refuse orders any more
 		}
-		// If the domain itself is refused, the aliases hardly are the reason.
-		if _, main := failure.names[c.names[0]]; !main {
+		// If all of them are refused, none of them is the reason.
+		if len(failure.names) < len(names) {
 			for name, reason := range failure.names {
 				if r.Refused == nil {
 					r.Refused = map[string]refusedName{}
@@ -695,7 +727,7 @@ func (a *Agent) certifyApplied(ctx context.Context, spec api.SiteSpec, when occa
 	case complete:
 		p(message)
 	default:
-		if a.trusted(certified{domain: spec.Domain, site: &spec}) == nil {
+		if a.trusted(certified{spec.Domain, siteNames(spec), &spec}) == nil {
 			p("There is no certificate from Let's Encrypt yet, so the site has a self-signed one.")
 		}
 		p(message)
@@ -739,7 +771,7 @@ func (a *Agent) issueTLS(ctx context.Context, ref api.SiteRef, p rpc.Progress) (
 	if err != nil {
 		return struct{}{}, err
 	}
-	cert := a.trusted(certified{domain: ref.Domain, site: &spec})
+	cert := a.trusted(certified{ref.Domain, siteNames(spec), &spec})
 	if !complete && (cert == nil || r.Error != "") {
 		return struct{}{}, rpc.Conflict(message)
 	}
@@ -847,6 +879,7 @@ func (a *Agent) listCertificates(context.Context, struct{}, rpc.Progress) (api.T
 	add := func(site *ident.Domain, path string) {
 		used := api.UsedCertificate{Site: site}
 		if cert := a.loadCertificate(path); cert != nil {
+			used.NotForDomain = site != nil && cert.VerifyHostname(site.String()) != nil
 			used.NotAfter = cert.NotAfter.UTC()
 			used.SelfSigned = cert.Issuer.String() == cert.Subject.String()
 		}
@@ -891,7 +924,7 @@ func (a *Agent) tlsStatus(_ context.Context, ref api.SiteRef, _ rpc.Progress) (a
 	if !ok {
 		use = a.chooseCertificate(*spec)
 	}
-	state.Redirect = use.redirect && spec.Enabled
+	state.Redirect = use.trusted && spec.Enabled
 	cert := a.loadCertificate(use.path)
 	if cert != nil {
 		described := describeCertificate(sourceOf(use.path), cert)
@@ -916,7 +949,7 @@ func (a *Agent) tlsStatus(_ context.Context, ref api.SiteRef, _ rpc.Progress) (a
 	for _, name := range siteNames(*spec) {
 		n := api.TLSName{Name: name, Covered: cert != nil && sourceOf(use.path) != api.TLSSelfSigned && cert.VerifyHostname(name) == nil}
 		if i := slices.IndexFunc(r.Names, func(c nameCheck) bool { return c.Name == name }); i >= 0 {
-			n.Problem, n.Advice, n.Warning = r.Names[i].Problem, r.Names[i].Advice, r.Names[i].Warning
+			n.Problem, n.Advice, n.Warning, n.NoCloudflare = r.Names[i].Problem, r.Names[i].Advice, r.Names[i].Warning, r.Names[i].NoCloudflare
 		}
 		state.Names = append(state.Names, n)
 	}
@@ -994,7 +1027,11 @@ func (a *Agent) keepCertificate(ctx context.Context, domain ident.Domain) (compl
 	if err != nil {
 		return false, "", err
 	}
-	if what, err := a.missing(*c, a.trusted(*c), c.names, server); err != nil || what == "" {
+	r, err := a.loadRecord(domain)
+	if err != nil {
+		return false, "", err
+	}
+	if what, err := a.missing(*c, a.trusted(*c), c.names, server); err != nil || what == "" && r.settled() {
 		return true, "", err
 	}
 	// Whoever waits for the lock gets it between two sites.

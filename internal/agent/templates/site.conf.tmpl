@@ -71,13 +71,14 @@ map "$is_challenge$blocked_{{.User}}" $refused_{{.User}} {
 }
 {{- end}}
 {{- if .HSTS}}
-# If the application sends this header itself, only its own counts.
-map $upstream_http_strict_transport_security $hsts_{{.User}} {
+# Only over https, because the server below can have names that stay on http. If the application sends this
+# header itself, only its own counts.
+map "$https$upstream_http_strict_transport_security" $hsts_{{.User}} {
     default "";
-    ""      "max-age=2592000";
+    on      "max-age=2592000";
 }
 {{- end}}
-{{- if .Redirect}}
+{{- if and .Redirect (not .Plain)}}
 server {
     listen 80;
     listen [::]:80;
@@ -130,7 +131,24 @@ server {
         set $asked_name {{.Domain}};
     }
     if ($asked_name != {{.Domain}}) {
+{{- if and .Redirect .Plain}}
+        # The certificate is not for all names. Browsers do not keep this, because it can change with the next one.
+        return 302 http{{if not .PlainDomain}}s{{end}}://{{.Domain}}$request_uri;
+{{- else}}
         return 301 $scheme://{{.Domain}}$request_uri;
+{{- end}}
+    }
+{{- end}}
+{{- if and .Redirect .Plain}}
+    # The certificate is not for all names. The others stay on http, and browsers do not keep this.
+    set $to_https $scheme$is_challenge;
+{{- range .Plain}}
+    if ($host = {{.}}) {
+        set $to_https no;
+    }
+{{- end}}
+    if ($to_https = http0) {
+        return 302 https://$host$request_uri;
     }
 {{- end}}
 {{- if .Redirects}}

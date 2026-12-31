@@ -6,7 +6,9 @@ Dzięki certyfikatowi przeglądarki otwierają witrynę przez `https` bez ostrze
 
 Skieruj DNS wszystkich nazw witryny na serwer i poczekaj. Panel co 15 minut sprawdza, czy prowadzą na ten serwer, i wtedy zamawia certyfikat. **Sprawdź i zamów teraz** na zakładce **Certyfikat** robi to od razu.
 
-Do tego czasu witryna ma certyfikat, który serwer wystawił sam i przed którym przeglądarki ostrzegają. Tymczasem działa przez `http`. Gdy zaufany certyfikat obejmie wszystkie nazwy witryny, odwiedzający, którzy wchodzą przez `http`, są kierowani na `https`.
+Do tego czasu witryna ma certyfikat, który serwer wystawił sam i przed którym przeglądarki ostrzegają. Tymczasem działa przez `http`. Gdy tylko jest zaufany certyfikat, odwiedzający, którzy wchodzą przez `http`, są kierowani na `https` pod nazwami, które w nim są.
+
+Nazwa, która nie prowadzi na serwer, nie wstrzymuje pozostałych: dostają certyfikat bez niej, nawet jeśli jest to pierwsza nazwa witryny. Gdy już tu prowadzi, sama trafia do certyfikatu w ciągu około 15 minut.
 
 ## Co mówi zakładka
 
@@ -16,6 +18,7 @@ Jeśli pasuje kilka naraz, są tam wszystkie, najgorszy na początku. To samo m�
 - **Samopodpisany:** serwer wystawił go sam, więc przeglądarki ostrzegają. Certyfikatu z Let's Encrypt jeszcze nie ma albo tak zostało wybrane.
 - **Niekompletny:** niektórych nazw witryny nie ma w certyfikacie, więc przeglądarki tam ostrzegają. Zakładka mówi, których.
 - **Przeglądarki ostrzegają:** dotyczy certyfikatu wgranego przez Ciebie, a powód jest obok, na przykład brakuje certyfikatu jego wystawcy.
+- **Odwiedzający widzą błąd:** nazwa ma w Cloudflare włączone proxy, a Cloudflare nie ma dla niej certyfikatu. Zobacz [Gdy Cloudflare nie ma certyfikatu](#if-cloudflare-has-no-certificate).
 - **Zamówienie się nie udało** i **Niemożliwe dla niektórych nazw:** co przeszkadza, jest napisane w części **Let's Encrypt**.
 - **Wkrótce się kończy,** gdy zostało mniej niż 14 dni, i **Wygasł:** swój własny certyfikat wgraj ponownie. Certyfikat z Let's Encrypt powinien był się odnowić dużo wcześniej.
 - **Jeszcze nieodnowiony:** certyfikat z Let's Encrypt odnawia się około 30 dni przed końcem, a ten się nie odnowił. Panel sam zamawia nowy około 22 dni przed końcem, a jeśli to się nie uda, zakładka o tym mówi. Jeśli nie chcesz czekać, poszukaj powodu na serwerze: `sudo tail -n 50 /var/log/letsencrypt/letsencrypt.log`.
@@ -32,9 +35,22 @@ Dopóki brakuje którejś nazwy, zakładka **Certyfikat** wymienia każdą z nic
 - **Port 80 jest zamknięty,** w zaporze Twojego dostawcy. Let's Encrypt go potrzebuje.
 - **Nie potrzebujesz tej nazwy.** Usuń ją z pola **Inne nazwy (opcjonalnie)** na zakładce **Ustawienia**.
 
+Nazwa, która jest w certyfikacie, zostaje w nim, gdy DNS zawodzi na chwilę albo gdy Let's Encrypt ją odrzuca. Kiedy panel musi zamówić następny certyfikat, dla innej nazwy albo przy odnowieniu, pomija tę nazwę tylko wtedy, gdy dwa kolejne sprawdzenia mówią, że prowadzi gdzie indziej, albo gdy obecny certyfikat ma się wkrótce skończyć. Jeśli zmienisz nazwy witryny albo wybierzesz **Sprawdź i zamów teraz**, wystarcza jedno sprawdzenie.
+
 Po nieudanym zamówieniu panel czeka dłużej, zanim sam spróbuje ponownie. Zakładka mówi, do kiedy. Zapisanie innych ustawień witryny też niczego nie zamawia. Jeśli witryna dostanie inne nazwy, panel zamawia od razu.
 
 Let's Encrypt ma własne limity. Na dwa z nich można czasem trafić: pięć nieudanych sprawdzeń tej samej nazwy w ciągu godziny i pięć certyfikatów dla dokładnie tych samych nazw w ciągu tygodnia. Panel tego nie liczy. **Sprawdź i zamów teraz** za każdym razem pyta Let's Encrypt, a jeśli odmówi, widzisz jego odpowiedź i godzinę, od której przyjmie zamówienie, o ile ją poda. Do tego czasu panel sam nie zamawia niczego dla tych samych nazw.
+
+## Gdy Cloudflare nie ma certyfikatu
+
+Jeśli nazwa ma w Cloudflare włączone proxy, odwiedzający dostają certyfikat Cloudflare, a nie ten z Twojego serwera. Darmowy obejmuje tam tylko samą domenę i nazwy z jedną częścią przed nią, na przykład `shop.example.com`. Dla `www.shop.example.com` nie ma żadnego i przeglądarki pokazują błąd nawiązywania połączenia. Nie pomoże na to żadne ustawienie na Twoim serwerze ani „Full (strict)”.
+
+Zrób jedno z tych:
+
+- Użyj nazwy krótszej o jedną część, na przykład `www-shop.example.com`.
+- Wyłącz dla tej nazwy proxy w Cloudflare (DNS only). Odwiedzający łączą się wtedy bezpośrednio z Twoim serwerem i dostają jego certyfikat.
+
+Jeśli dopiero co dodano tę nazwę w Cloudflare, poczekaj kilka minut. Dopóki zakładka wymienia taką nazwę, panel sprawdza ją co 15 minut. Jeśli włączysz proxy później, wybierz **Sprawdź i zamów teraz**, żeby panel to sprawdził.
 
 ## Inny certyfikat
 
@@ -54,7 +70,7 @@ Nikt nie może cofnąć tego przeglądarkom, nawet wyłączając opcję. Bez wa�
 
 Dotyczy to nazw tej witryny na każdym porcie. Twój własny program bez `https` pod jedną z tych nazw, na przykład `http://example.com:8080`, potrzebuje innej nazwy albo otwieraj go pod adresem serwera.
 
-Witryna mówi o tym przeglądarkom tylko wtedy, gdy odwiedzający, którzy wchodzą przez `http`, są kierowani na `https`. Jeśli to się skończy, na przykład dlatego, że certyfikat wygasł albo nie ma w nim jeszcze nowej nazwy, zakładka o tym mówi. Przeglądarki, które już o tym wiedzą, pozostają przy `https`.
+Witryna mówi o tym przeglądarkom tylko wtedy, gdy odwiedzający, którzy wchodzą przez `http`, są kierowani na `https`. Jeśli to się skończy, na przykład dlatego, że certyfikat wygasł, zakładka o tym mówi. Przeglądarki, które już o tym wiedzą, pozostają przy `https`.
 
 Wyłączenie tej opcji wymaga kodu, tak samo jak wybranie przy włączonej opcji certyfikatu **Samopodpisany**, które też ją kończy.
 

@@ -232,7 +232,7 @@ const (
 
 type Certificate struct {
 	Ends    *time.Time `json:"ends"`
-	Trusted bool       `json:"trusted"` // not signed by the server itself
+	Trusted bool       `json:"trusted"` // not signed by the server itself, and for the domain of the site
 }
 
 // Finish fills in Status, and puts every text on one line without anything that a terminal would act on. A site has

@@ -95,6 +95,7 @@ type Agent struct {
 	// asNginx is addressesForNginx.
 	asNginx func(ctx context.Context, name string) (addresses []netip.Addr, complete bool)
 	fetch   func(ctx context.Context, to netip.Addr, name, path string) (status int, body string, err error)
+	askEdge func(ctx context.Context, at []netip.Addr, name string) edgeAnswer
 	now     func() time.Time
 
 	// download returns what a URL answers, which tests replace.
@@ -208,7 +209,7 @@ type Agent struct {
 func New(r sysrun.Runner) *Agent {
 	a := &Agent{
 		run: r, guard: guardSites, nameLook: lookAtNames, networkPoke: make(chan struct{}, 1), hearNetwork: hearNetwork, readingBackup: make(chan struct{}, 1), backupNetworks: map[api.SiteRestore]api.BackupNetwork{}, askingNetwork: make(chan struct{}, networkAnswers), ensureRepo: apt.EnsureRepo, install: apt.Install, installMinimal: apt.InstallMinimal, removePackages: apt.Remove,
-		addresses: publicAddresses, interfaces: allAddresses, mainAddress: MainAddress, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
+		addresses: publicAddresses, interfaces: allAddresses, mainAddress: MainAddress, fetch: fetchFrom, askEdge: askEdge, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		disk: diskOf, packages: realPackages(),
 		usage: usageKeeper{records: map[string]*usageRecord{}, wake: make(chan struct{}, 1)}, said: map[ident.Domain]string{}, saidSSH: map[string]string{}, sshPending: true, uncertain: map[string]bool{}, changed: sshd.Changed,
 		owner: func(uid, gid int) (int, int) { return uid, gid }, launched: time.Now(), write: sysrun.WriteFile, setTime: os.Chtimes,

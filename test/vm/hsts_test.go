@@ -110,7 +110,9 @@ func TestSiteOnlyOverHTTPS(t *testing.T) {
 	spec.Access.BasicAuth = nil
 	spec.Aliases = []ident.Domain{parse(t, ident.ParseDomain, "www.a.test")}
 	apply(t, spec)
-	wants("a name is not in the certificate", "https://a.test/", 200)
+	wants("another name is not in the certificate", "https://a.test/", 200, hsts)
+	wants("another name is not in the certificate", "http://a.test/", 302)
+	wants("a name that is not in the certificate", "http://www.a.test/", 200)
 	spec.Aliases, spec.Enabled = nil, false
 	apply(t, spec)
 	wants("disabled", "https://a.test/", 503)

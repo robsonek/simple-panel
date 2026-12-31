@@ -124,6 +124,7 @@
   "expired_text_of_panel": "Browser können die Domain des Panels jetzt ablehnen, ohne dass man fortfahren kann. Der Befehl erneuert das Zertifikat oder sagt, was im Weg steht. Nur wenn es sich nicht erneuern lässt, öffnen Sie stattdessen die Adresse des Servers, zum Beispiel https://192.0.2.7/, und akzeptieren dort die Warnung.",
   "not_trusted": "{site} hat kein vertrauenswürdiges Zertifikat",
   "not_trusted_text": "Sie soll eines von Let's Encrypt haben, verwendet aber noch eines, das der Server selbst signiert hat. Deshalb warnen Browser alle, die sie öffnen. Was im Weg ist, steht auf dem Tab Zertifikat der Website.",
+  "not_for_domain_text": "Ihr Zertifikat von Let's Encrypt gilt nur für ihre anderen Namen. Deshalb warnen Browser alle, die sie unter diesem öffnen. Was im Weg ist, steht auf dem Tab Zertifikat der Website.",
   "ends": "Das Zertifikat von {site} läuft am {time} ab",
   "ends_of_panel": "Das Zertifikat des Panels läuft am {time} ab",
   "should_have_renewed": "Es ist von Let's Encrypt und hätte schon lange vorher erneuert werden sollen.",

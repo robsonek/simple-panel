@@ -108,6 +108,6 @@
   {{- with .List}}<ul class="drift mt-0">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>
 {{- end}}
 
-{{/* Only the address with https: once a trusted certificate covers every name, the other one leads there, and until then the row
+{{/* Only the address with https: once a trusted certificate covers the name, the other one leads there, and until then the row
      Certificate says what is missing. Argument: the name. */}}
 {{define "address-of"}}<li><a href="https://{{.}}">{{printf "https://%s" .}}</a></li>{{end}}

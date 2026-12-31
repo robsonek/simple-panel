@@ -8,10 +8,11 @@ map "$is_challenge$blocked_sp_static_test_783b6a" $refused_sp_static_test_783b6a
     default 0;
     01      1;
 }
-# If the application sends this header itself, only its own counts.
-map $upstream_http_strict_transport_security $hsts_sp_static_test_783b6a {
+# Only over https, because the server below can have names that stay on http. If the application sends this
+# header itself, only its own counts.
+map "$https$upstream_http_strict_transport_security" $hsts_sp_static_test_783b6a {
     default "";
-    ""      "max-age=2592000";
+    on      "max-age=2592000";
 }
 server {
     listen 80;

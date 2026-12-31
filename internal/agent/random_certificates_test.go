@@ -66,7 +66,7 @@ func (w *tlsWalk) wire(srv *server) {
 	old := w.s.server.Agent
 	w.s.server = srv
 	srv.now = func() time.Time { return w.s.time }
-	srv.addresses, srv.lookup, srv.fetch = old.addresses, old.lookup, old.fetch
+	srv.addresses, srv.lookup, srv.fetch, srv.askEdge = old.addresses, old.lookup, old.fetch, old.askEdge
 	srv.certbot = w.certbot
 }
 
@@ -181,10 +181,13 @@ func (w *tlsWalk) look(when string) {
 			lacks = uncovered(cert, siteNames(spec))
 		}
 		conf := w.s.read(vhostPath(spec.Domain))
-		leads := strings.Contains(conf, "return 301 https://")
-		if leads {
-			if cert == nil || isSelfSigned(cert) || !w.s.time.Before(cert.NotAfter) || len(lacks) > 0 {
-				w.wrong("%s: %s leads visitors to https with a certificate that browsers refuse: %v, lacks %v", when, name, use, lacks)
+		leads := strings.Contains(conf, "return 301 https://$host") || strings.Contains(conf, "return 301 https://"+name) || strings.Contains(conf, "return 302 https://$host")
+		if leads && (cert == nil || isSelfSigned(cert) || !w.s.time.Before(cert.NotAfter)) {
+			w.wrong("%s: %s leads visitors to https with a certificate that browsers refuse: %v", when, name, use)
+		}
+		for _, one := range siteNames(spec) {
+			if stays := strings.Contains(conf, "if ($host = "+one+") {"); leads && stays != slices.Contains(lacks, one) {
+				w.wrong("%s: %s stays on http is %v, and its certificate lacks %v", when, one, stays, lacks)
 			}
 		}
 		want := certificatePath(spec.Domain)
@@ -194,15 +197,15 @@ func (w *tlsWalk) look(when string) {
 				want = customPath(spec.Domain)
 			}
 		case api.TLSLetsEncrypt:
-			if c := w.s.loadCertificate(letsencryptPath(spec.Domain)); c != nil && c.VerifyHostname(name) == nil {
+			if c := w.s.loadCertificate(letsencryptPath(spec.Domain)); coversAny(c, siteNames(spec)) {
 				want = letsencryptPath(spec.Domain)
 			}
 		}
 		if use.path != want {
 			w.wrong("%s: %s uses %s and not %s", when, name, use.path, want)
 		}
-		if trusted := cert != nil && !isSelfSigned(cert) && w.s.time.Before(cert.NotAfter); trusted && len(lacks) == 0 && !leads && spec.Enabled {
-			w.wrong("%s: %s has a certificate for all names, and does not lead to https", when, name)
+		if trusted := cert != nil && !isSelfSigned(cert) && w.s.time.Before(cert.NotAfter); trusted && !leads && spec.Enabled {
+			w.wrong("%s: %s has a certificate, and does not lead to https", when, name)
 		}
 		if state := w.s.status(spec); len(state.Drift) > 0 || state.Attention != "" {
 			w.wrong("%s: %s: %+v", when, name, state)

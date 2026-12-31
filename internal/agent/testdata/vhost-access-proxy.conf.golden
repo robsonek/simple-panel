@@ -8,9 +8,43 @@ map "$is_challenge$blocked_sp_proxy_test_7808cb" $refused_sp_proxy_test_7808cb {
     default 0;
     01      1;
 }
+# Only over https, because the server below can have names that stay on http. If the application sends this
+# header itself, only its own counts.
+map "$https$upstream_http_strict_transport_security" $hsts_sp_proxy_test_7808cb {
+    default "";
+    on      "max-age=2592000";
+}
 server {
     listen 80;
     listen [::]:80;
+    server_name proxy.test;
+    access_log /var/log/simple-panel/sites/proxy.test/access.log;
+    error_log /var/log/simple-panel/sites/proxy.test/error.log;
+    # The visitor of a request that comes from Cloudflare.
+    include /etc/simple-panel/nginx/cloudflare-trust.conf;
+    if ($past_cloudflare) {
+        return 444;
+    }
+    if ($refused_sp_proxy_test_7808cb) {
+        return 403;
+    }
+
+    location ^~ /.well-known/acme-challenge/ {
+        auth_basic off;
+        root /var/lib/simple-panel/acme;
+        default_type text/plain;
+        try_files $uri =404;
+    }
+
+    location / {
+        # Browsers may keep this only for a while, because it ends if there is no
+        # valid certificate for all names any more.
+        expires 1h;
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
     listen 443 ssl;
     listen [::]:443 ssl;
     http2 on;
@@ -18,6 +52,9 @@ server {
     listen [::]:443 quic;
     http3 on;
     add_header Alt-Svc 'h3=":443"; ma=86400' always;
+    add_header Strict-Transport-Security $hsts_sp_proxy_test_7808cb always;
+    # Without this, it would take the place of the headers that the owner has given to all sites.
+    add_header_inherit merge;
     server_name proxy.test;
     ssl_certificate /etc/simple-panel/tls/proxy.test/letsencrypt.pem;
     ssl_certificate_key /etc/simple-panel/tls/proxy.test/letsencrypt.pem;

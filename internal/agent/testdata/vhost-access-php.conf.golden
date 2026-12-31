@@ -8,6 +8,12 @@ map "$is_challenge$blocked_sp_php_test_fa9281" $refused_sp_php_test_fa9281 {
     default 0;
     01      1;
 }
+# Only over https, because the server below can have names that stay on http. If the application sends this
+# header itself, only its own counts.
+map "$https$upstream_http_strict_transport_security" $hsts_sp_php_test_fa9281 {
+    default "";
+    on      "max-age=2592000";
+}
 server {
     listen 80;
     listen [::]:80;
@@ -18,6 +24,9 @@ server {
     listen [::]:443 quic;
     http3 on;
     add_header Alt-Svc 'h3=":443"; ma=86400' always;
+    add_header Strict-Transport-Security $hsts_sp_php_test_fa9281 always;
+    # Without this, it would take the place of the headers that the owner has given to all sites.
+    add_header_inherit merge;
     server_name php.test www.php.test;
     ssl_certificate /etc/simple-panel/tls/php.test/letsencrypt.pem;
     ssl_certificate_key /etc/simple-panel/tls/php.test/letsencrypt.pem;
@@ -41,7 +50,16 @@ server {
         set $asked_name php.test;
     }
     if ($asked_name != php.test) {
-        return 301 $scheme://php.test$request_uri;
+        # The certificate is not for all names. Browsers do not keep this, because it can change with the next one.
+        return 302 https://php.test$request_uri;
+    }
+    # The certificate is not for all names. The others stay on http, and browsers do not keep this.
+    set $to_https $scheme$is_challenge;
+    if ($host = www.php.test) {
+        set $to_https no;
+    }
+    if ($to_https = http0) {
+        return 302 https://$host$request_uri;
     }
     # As a path only, whatever leads visitors here. A proxy may speak https for us.
     absolute_redirect off;

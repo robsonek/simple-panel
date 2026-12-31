@@ -44,7 +44,7 @@ func newAccessPanel(t *testing.T) *accessPanel {
 		case api.OpSiteCloudflare:
 			return p.names, p.namesErr
 		case api.OpTLSStatus:
-			return api.TLSState{Redirect: p.redirect}, nil
+			return api.TLSState{Redirect: p.redirect, Names: []api.TLSName{{Name: "a.example", Covered: true}}}, nil
 		case api.OpSiteHashPassword:
 			var r api.SitePassword
 			if err := json.Unmarshal(req, &r); err != nil {
@@ -459,6 +459,29 @@ func TestPasswordOverHTTPIsWarnedAbout(t *testing.T) {
 	p.redirect = true
 	if strings.Contains(p.get(p.path+"/now").text(), warning) {
 		t.Error("a warning with https")
+	}
+}
+
+func TestWhereThePasswordGoesOverHTTP(t *testing.T) {
+	names := func(domain, other bool) []api.TLSName {
+		return []api.TLSName{{Name: "a.test", Covered: domain}, {Name: "www.a.test", Covered: other}}
+	}
+	for _, tt := range []struct {
+		name                      string
+		redirect, mainOnly, warns bool
+		names                     []api.TLSName
+	}{
+		{"no redirect", false, false, true, names(true, true)},
+		{"no redirect, domain only", false, true, true, names(true, true)},
+		{"all names", true, false, false, names(true, true)},
+		{"another name stays on http", true, false, true, names(true, false)},
+		{"another name is sent on to the domain", true, true, false, names(true, false)},
+		{"the domain itself stays on http", true, true, true, names(false, true)},
+		{"no names known", true, true, true, nil},
+	} {
+		if got := passwordOverHTTP(api.TLSState{Redirect: tt.redirect, Names: tt.names}, tt.mainOnly); got != tt.warns {
+			t.Errorf("%s: %t", tt.name, got)
+		}
 	}
 }
 

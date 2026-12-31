@@ -67,7 +67,7 @@ type certificateRecord struct {
 	Error    string    // "" if it did not fail
 	Until    time.Time // Let's Encrypt refuses orders until then, if it has said so
 
-	// Refused are aliases that made an order fail, and when. The loop leaves them
+	// Refused are names that made an order fail, and when. The loop leaves them
 	// out for refusedFor, so that the other names get their certificate.
 	Refused map[string]refusedName `json:",omitempty"`
 }
@@ -126,6 +126,12 @@ func (r *certificateRecord) succeeded() {
 // loop, if that order had to wait for the DNS or for certbot.
 func (r *certificateRecord) isFor(names []string) bool {
 	return sameNames(r.For, names)
+}
+
+// settled reports whether the last check has found nothing about any name that can be over by now. Until then the loop looks again, also
+// if nothing is to be ordered, or the page would go on saying it.
+func (r *certificateRecord) settled() bool {
+	return !slices.ContainsFunc(r.Names, func(check nameCheck) bool { return !check.settled() })
 }
 
 // sameNames reports whether these are the same names, in any order.
