@@ -337,14 +337,18 @@ func (a *Agent) applyCertified(ctx context.Context, spec api.SiteSpec, p rpc.Pro
 	if before, err := a.loadSpec(specPath(spec.Domain)); err != nil || before == nil || before.TLS.Mode != spec.TLS.Mode || !sameNames(siteNames(*before), siteNames(spec)) {
 		when = chosen
 	}
-	if err := a.prepareName(ctx, spec, p); err != nil {
+	undoName, err := a.prepareName(ctx, spec, p)
+	if err != nil {
 		return struct{}{}, err
 	}
-	_, err := exclusively(a, a.applySite)(ctx, spec, p)
-	if err == nil {
-		a.certifyApplied(ctx, spec, when, p)
+	if _, err := exclusively(a, a.applySite)(ctx, spec, p); err != nil {
+		if undo := undoName(); undo != nil {
+			return struct{}{}, rpc.Failed(plain(err)+". "+plain(undo), errors.Join(err, undo))
+		}
+		return struct{}{}, err
 	}
-	return struct{}{}, err
+	a.certifyApplied(ctx, spec, when, p)
+	return struct{}{}, nil
 }
 
 // applySite brings the server to a spec. The caller has changeLock.

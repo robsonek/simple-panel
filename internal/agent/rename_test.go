@@ -144,6 +144,34 @@ func TestAnotherNameWithoutACertificate(t *testing.T) {
 	}
 }
 
+// The certificate has come, and then something else is wrong with the new settings.
+func TestAnotherNameThatIsRefusedAtTheEnd(t *testing.T) {
+	s := newTLS(t)
+	s.records["old.test"], s.records["new.test"] = ownAddress, ownAddress
+	spec := leSite(t, "old.test")
+	s.apply(spec)
+	conf, record := s.read(vhostPath(spec.Domain)), s.read(specPath(spec.Domain))
+	s.reset()
+	renamed := called(t, spec, "new.test")
+	renamed.Aliases = []ident.Domain{domain(t, "other.test")}
+	s.during = func() { // somebody else is faster
+		s.during = nil
+		s.apply(staticSite(t, "other.test"))
+	}
+	_, err := s.applyCertified(t.Context(), renamed, quiet)
+	wantError(t, err, rpc.CodeConflict, "other.test already belongs to the site other.test")
+	if s.read(vhostPath(spec.Domain)) != conf || s.read(specPath(spec.Domain)) != record {
+		t.Errorf("the site is not as before:\n%s", s.read(vhostPath(spec.Domain)))
+	}
+	s.uses("refused at the end", spec, api.TLSLetsEncrypt, true, "old.test")
+
+	// What can be known before is said before anything happens.
+	s.reset()
+	_, err = s.applyCertified(t.Context(), renamed, quiet)
+	wantError(t, err, rpc.CodeConflict, "other.test already belongs to the site other.test")
+	s.wantOrders("refused at once")
+}
+
 // Somebody has changed the DNS first, so the present name leads nowhere.
 func TestAnotherNameWhileThePresentOneIsGone(t *testing.T) {
 	for _, records := range []string{"", "error", "203.0.113.5"} {

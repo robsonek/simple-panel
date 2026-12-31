@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
@@ -22,25 +23,28 @@ import (
 type goingKey struct{}
 
 // prepareName has a site answer for the name that spec gives it beside the present ones until there is a certificate for it, if it needs
-// one. If that cannot be had, the site is as before.
-func (a *Agent) prepareName(ctx context.Context, spec api.SiteSpec, p rpc.Progress) error {
+// one. If that cannot be had, the site is as before. undo is for the caller, if he cannot apply spec afterwards.
+func (a *Agent) prepareName(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (undo func() error, err error) {
+	undo = func() error { return nil }
 	if ctx.Value(newSiteKey{}) != nil {
-		return nil // a site that is here already is another one, which checkState says
+		return undo, nil // a site that is here already is another one, which checkState says
 	}
 	before, err := a.loadSpec(specPath(spec.Domain))
 	if err != nil || before == nil || before.Name() == spec.Name() && before.TLS.Mode == spec.TLS.Mode {
-		return err // applySite says what is wrong with settings that cannot be read
+		return undo, err // applySite says what is wrong with settings that cannot be read
 	}
-	if err := validate(spec); err != nil {
-		return err
+	if err := errors.Join(validate(spec), a.checkNames(spec)); err != nil {
+		return undo, err
 	}
 	name := spec.Name().String()
 	covered := func(path string) bool { return coversAny(a.loadCertificate(path), []string{name}) }
 	if own := customPath(spec.Domain); spec.TLS.Mode == api.TLSCustom && a.loadCertificate(own) != nil && !covered(own) {
-		return rpc.Conflict(fmt.Sprintf("your certificate is not for %s, so browsers would refuse the site there, and nothing was changed. Upload one that is, or choose Let's Encrypt", name))
+		return undo, rpc.Conflict(fmt.Sprintf("your certificate is not for %s, so browsers would refuse the site there, and nothing was changed. Upload one that is, or choose Let's Encrypt", name))
 	}
-	if before.Name() == spec.Name() || !before.Enabled || !spec.Enabled || spec.TLS.Mode != api.TLSLetsEncrypt || covered(letsencryptPath(spec.Domain)) {
-		return nil
+	// Without one of Let's Encrypt, there is nothing that the present visitors could lose.
+	ordered := before.TLS.Mode == api.TLSLetsEncrypt && spec.TLS.Mode == api.TLSLetsEncrypt
+	if before.Name() == spec.Name() || !before.Enabled || !spec.Enabled || !ordered || covered(letsencryptPath(spec.Domain)) {
+		return undo, nil
 	}
 
 	both := *before
@@ -49,24 +53,36 @@ func (a *Agent) prepareName(ctx context.Context, spec api.SiteSpec, p rpc.Progre
 	}
 	p("The site answers for " + name + " as well, until there is a certificate for it")
 	if _, err := exclusively(a, a.applySite)(ctx, both, p); err != nil {
-		return err
+		return undo, err
+	}
+	back := func() error {
+		if _, err := exclusively(a, a.applySite)(ctx, *before, p); err != nil {
+			return rpc.Failed(fmt.Sprintf("the name %s could not be taken from %s again. Apply the settings of the site again", name, before.Name()), err)
+		}
+		return nil
 	}
 	going := slices.DeleteFunc(siteNames(*before), func(name string) bool { return slices.Contains(siteNames(spec), name) })
 	message, err := a.certifyName(context.WithValue(ctx, goingKey{}, going), spec, p)
 	if covered(letsencryptPath(spec.Domain)) {
-		return nil
+		return func() error {
+			err := back()
+			if err == nil {
+				a.certifyApplied(ctx, *before, chosen, p) // the new one need not be for the names that were to go
+			}
+			return err
+		}, nil
 	}
 	if ctx.Err() != nil {
-		return ctx.Err() // the site goes on with both names
+		return undo, ctx.Err() // the site goes on with both names
 	}
-	if _, undo := exclusively(a, a.applySite)(ctx, *before, p); undo != nil {
-		return rpc.Failed(fmt.Sprintf("there is no certificate for %s, and that name could not be taken from %s again. Apply the settings of the site again", name, before.Name()), undo)
+	if err := back(); err != nil {
+		return undo, err
 	}
 	keeps := fmt.Sprintf("the site keeps the name %s, because there is no certificate for %s. %s", before.Name(), name, message)
 	if err != nil {
-		return rpc.Failed(keeps, err)
+		return undo, rpc.Failed(keeps, err)
 	}
-	return rpc.Conflict(keeps)
+	return undo, rpc.Conflict(keeps)
 }
 
 // certifyName orders the certificate, and says what is in the way if there is none.
