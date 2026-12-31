@@ -351,6 +351,18 @@ func TestTheAgentIsKilledWhileANameIsCertified(t *testing.T) {
 		if state := s.status(spec); len(state.Drift) > 0 || state.Attention != "" {
 			t.Errorf("after the kill: %+v", state)
 		}
+		// Whatever is applied next has nginx forget these names.
+		s.reset()
+		s.apply(spec)
+		if there, _ := s.exists(namesPath(spec.Domain)); there || !strings.Contains(strings.Join(s.lines(), "\n"), "reload-or-restart nginx") {
+			t.Errorf("the same settings again: %v\n%s", there, strings.Join(s.lines(), "\n"))
+		}
+		s.during = func() { panic("killed") }
+		func() {
+			defer func() { _ = recover() }()
+			s.apply(renamed)
+		}()
+		s.during = nil
 		s.refuse = again
 		if again == "" {
 			s.apply(renamed)
