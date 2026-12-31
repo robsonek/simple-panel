@@ -22,7 +22,6 @@
   "no_redis": "Bu sitede böyle bir Redis yok. Kaldırılmış olabilir.",
   "no_php": "Bu site PHP kullanmıyor.",
   "no_recommendation": "Panelde böyle bir öneri yok.",
-  "no_rule": "Bu bir güvenlik duvarı kuralı değil.",
   "no_service": "Panel bunu yeniden başlatamaz.",
   "no_updates": "Panel neyin güncelleneceğini bilmiyor.",
   "no_update_mode": "Bu güncellemeler değiştirilemez.",

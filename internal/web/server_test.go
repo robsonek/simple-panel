@@ -740,9 +740,8 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /php/extensions/add":                always, // every site of the version gets it, and is restarted
 		"POST /php/extensions/remove":             always,
 		"POST /firewall":                          always,
-		"POST /firewall/apply":                    sometimes, // if it opens something, or nobody knows whether it does
-		"POST /firewall/unlisted/delete":          sometimes, // the same
-		"POST /firewall/{rule}/delete":            sometimes, // the same, because the job brings the whole list
+		"POST /firewall/apply":                    sometimes, // if a rule of somebody else goes that keeps somebody out
+		"POST /firewall/{rule}/delete":            sometimes, // the same
 		"POST /account/password":                  never,     // asks for the password and a code itself
 		"POST /account/language":                  never,     // the same words in another language
 		"POST /account/passkeys":                  never,     // asks for the password and a code itself, and never takes a passkey

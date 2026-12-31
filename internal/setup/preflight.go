@@ -103,11 +103,8 @@ func (s *Setup) sshMoves(ctx context.Context, conf sshd.Config) (string, error) 
 	if what == "" {
 		return "", nil
 	}
-	advice := "If the files are right, run: systemctl reload ssh. Log in there, and then run this command again"
-	if err := s.checkSSHOpen(ctx); err != nil {
-		advice = "Do not reload SSH or restart the server yet, or you may lock yourself out: " + err.Error()
-	}
-	return what + ". " + advice, nil
+	advice, err := s.sshAdvice(ctx, "If the files are right, run: systemctl reload ssh. Log in there, and then run this command again")
+	return what + ". " + advice, err
 }
 
 // sshPorts returns the ports of the running sshd and those it will have once it

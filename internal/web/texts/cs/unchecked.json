@@ -16,8 +16,6 @@
   "network": "pravidla pro to, kam se weby v síti dostanou",
   "network_not_yet": "Agent se právě spustil a ještě se na ně nepodíval.",
   "firewall": "firewall",
-  "firewall_rest": "co firewall dělá se spojeními, kterých se netýká žádné pravidlo",
-  "firewall_strange": "Dává odpověď, kterou panel nezná. Podívejte se na serveru na výstup příkazu `ufw status verbose`.",
   "updates": "aktualizace",
   "pending_updates": "čekající aktualizace",
   "versions": "které verze jsou nainstalované",

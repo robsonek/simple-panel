@@ -22,7 +22,6 @@
   "no_redis": "Ta witryna nie ma takiego Redisa. Być może został usunięty.",
   "no_php": "Ta witryna nie używa PHP.",
   "no_recommendation": "Panel nie ma takiego zalecenia.",
-  "no_rule": "To nie jest reguła zapory.",
   "no_service": "Panel nie może uruchomić tego ponownie.",
   "no_updates": "Panel nie wie, co ma zaktualizować.",
   "no_update_mode": "Tych aktualizacji nie można zmienić.",

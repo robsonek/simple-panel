@@ -35,7 +35,6 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth"
-	"github.com/robsonek/simple-panel/internal/firewall"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
@@ -592,18 +591,6 @@ func TestSetupFromScratch(t *testing.T) {
 	}
 	freshInstall(t)
 	outsideNetwork(t)
-	// Somebody has deleted one half of two rules. What is left looks like the whole, and
-	// checkOpenPorts tries both kinds of addresses.
-	exec.Command("cloud-init", "status", "--wait").Run()
-	aptGet(t, "update")
-	aptGet(t, "install", "ufw")
-	const logged = "\nufw allow log 80/tcp comment 'mine'\n"
-	for _, args := range []string{"allow 22/tcp", "allow log 80/tcp comment mine", "--force delete 4", "--force delete 1"} {
-		output(t, "/usr/sbin/ufw", strings.Fields(args)...)
-	}
-	if left := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(left, "\nufw allow 22/tcp\n") || !strings.Contains(left, logged) {
-		t.Fatalf("rules %s", left)
-	}
 	key, public := newKey(t, "admin")
 	out := mustRun(t, "setup", "--non-interactive", "--admin-key", public)
 	t.Logf("simple-panel setup:\n%s", out)
@@ -629,9 +616,6 @@ func TestSetupFromScratch(t *testing.T) {
 	checkTLSVersions(t)
 	checkOpenPorts(t)
 	checkPanelNames(t, "")
-	if rules := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(rules, logged) {
-		t.Errorf("the setup has replaced a rule of the owner:\n%s", rules)
-	}
 	checkSetupLinkIsNotLogged(t, b, link, token)
 	totp := b.createAccount(t, link, "admin")
 	b.signIn(t, "admin", totp)
@@ -704,11 +688,10 @@ func afterReboot(t *testing.T, state setupState) {
 }
 
 // What the setup finds out about a server before it changes anything, with the real
-// programs: the session that it runs in, the rules of ufw and the settings of sshd.
+// programs: the session that it runs in and the settings of sshd.
 func TestSetupLooksAtSSHFirst(t *testing.T) {
 	exec.Command("cloud-init", "status", "--wait").Run()
 	output(t, "/usr/bin/apt-get", "update")
-	aptGet(t, "install", "ufw")
 	startedByAdmin(t)
 	outsideNetwork(t)
 	_, key := newKey(t, "admin")
@@ -760,78 +743,6 @@ func TestSetupLooksAtSSHFirst(t *testing.T) {
 
 	if _, err := os.Stat("/home/admin/.ssh"); err == nil {
 		t.Error("the administrator has got the key")
-	}
-	if err := os.Remove(dropIn); err != nil {
-		t.Fatal(err)
-	}
-
-	// The firewall does not go on while its rules would end this session. This ends the setup two steps later.
-	if err := os.WriteFile("/etc/ssh/sshd_config.d/00-a.conf", []byte("ExposeAuthInfo no\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	const goesOn = "sshd does not use ExposeAuthInfo"
-	refused := "this session comes from " + client + ", and the rules of the firewall"
-	rules := func() string { return output(t, "/usr/sbin/ufw", "show", "added") }
-	inactive := func(when string) {
-		t.Helper()
-		if state := output(t, "/usr/sbin/ufw", "status"); !strings.Contains(state, "Status: inactive") {
-			t.Errorf("%s: %s", when, state)
-		}
-	}
-	office := []string{"allow", "from", "203.0.113.0/24", "to", "any", "port", "22", "proto", "tcp"}
-	output(t, "/usr/sbin/ufw", office...)
-	if out := setup(); !strings.Contains(out, refused) {
-		t.Errorf("only an office gets in:\n%s\n%s", out, rules())
-	}
-	inactive("only an office gets in")
-	// The files of ufw say the same as its output.
-	for _, rule := range []string{
-		"allow from " + client + " to any port 22 proto tcp", "prepend deny from " + client, "limit from 198.18.0.0/24 to any port 22 proto tcp",
-		"allow from " + client, "allow from " + client + " to any app OpenSSH", "allow 22", "limit 22/tcp", "allow OpenSSH", "allow log 20:30/tcp",
-		"allow in on eth9 to any port 22", "allow 22/udp", "allow out 22/tcp", "allow from " + client + " port 1000 to any port 22 proto tcp",
-	} {
-		output(t, "/usr/sbin/ufw", strings.Fields(rule)...)
-		stored, err := firewall.ReadStored("/")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for line := range strings.Lines(rules()) {
-			text, _, _ := strings.Cut(strings.TrimSpace(line), " comment ")
-			if v4, v6 := stored.Places(text); strings.HasPrefix(text, "ufw ") && v4 < 0 && v6 < 0 {
-				t.Errorf("%q is in no file of ufw", text)
-			}
-		}
-		output(t, "/usr/sbin/ufw", append([]string{"delete"}, strings.Fields(strings.TrimPrefix(rule, "prepend "))...)...)
-	}
-	// A rule of the owner against one kind of addresses is not replaced.
-	output(t, "/usr/sbin/ufw", "allow", "from", "0.0.0.0/0", "to", "any", "port", "22", "proto", "tcp")
-	output(t, "/usr/sbin/ufw", "deny", "from", "::/0", "to", "any", "port", "22", "proto", "tcp")
-	halves := rules()
-	out := setup()
-	_, remove, found := strings.Cut(out, `the firewall rule "ufw deny 22/tcp" closes port 22/tcp for IPv6, which this server needs; to remove it, run: ufw `)
-	if !found || rules() != halves {
-		t.Fatalf("IPv6 is denied:\n%s\n%s", out, rules())
-	}
-	remove, _, _ = strings.Cut(remove, "\n")
-	output(t, "/usr/sbin/ufw", strings.Fields(remove)...)
-	if left := rules(); strings.Contains(left, "deny") || !strings.Contains(left, "\nufw allow 22/tcp\n") {
-		t.Errorf("after %q:\n%s", remove, left)
-	}
-	// The advice, for a rule against this address, lets it in.
-	output(t, "/usr/sbin/ufw", "prepend", "deny", "from", client)
-	_, advice, _ := strings.Cut(setup(), "To let it in, run: ")
-	inactive("this address is denied")
-	advice, _, _ = strings.Cut(advice, "\n")
-	advice = strings.TrimSuffix(strings.TrimSpace(advice), ".")
-	if !strings.HasPrefix(advice, "ufw prepend allow from "+client+" to any port 22") {
-		t.Fatalf("advice %q", advice)
-	}
-	output(t, "/usr/sbin/ufw", strings.Fields(advice)[1:]...)
-	if out := setup(); !strings.Contains(out, goesOn) || !strings.Contains(output(t, "/usr/sbin/ufw", "status"), "Status: active") {
-		t.Errorf("after %q:\n%s\n%s", advice, out, rules())
-	}
-	if out, err := ssh(t, client, "root@"+serverIP, proof{key: rootKey}, "true"); err != nil {
-		t.Errorf("the firewall is on, and nobody gets in: %v %s", err, out)
 	}
 }
 

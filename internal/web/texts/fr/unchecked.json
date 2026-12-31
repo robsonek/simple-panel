@@ -2,7 +2,6 @@
   "in_agent_log": "La raison est dans le journal de l’agent.",
   "late": "Le serveur n’a pas répondu à temps.",
   "not_told": "L’agent ne l’a pas dit.",
-
   "disks": "les disques",
   "disk_with": "le disque qui contient {paths}",
   "how_full": "à quel point les disques sont remplis en ce moment",
@@ -17,9 +16,6 @@
   "network": "les règles sur ce que les sites peuvent joindre sur le réseau",
   "network_not_yet": "L’agent a démarré et ne les a pas encore vérifiées.",
   "firewall": "le pare-feu",
-  "firewall_rest": "ce que le pare-feu fait des connexions qu’aucune règle ne concerne",
-  "firewall_strange": "Il donne une réponse que le panneau ne connaît pas. Regardez la sortie de `ufw status verbose` sur le serveur.",
-
   "updates": "les mises à jour",
   "pending_updates": "les mises à jour en attente",
   "versions": "quelles versions sont installées",
@@ -30,12 +26,10 @@
   "all_files": "tous les fichiers du panneau",
   "files_not_yet": "L’agent a démarré et ne les a pas encore tous vérifiés.",
   "notify": "les notifications par e-mail",
-
   "settings": "les paramètres du serveur",
   "clock": "si l’horloge est juste",
   "clock_soon": "Le serveur vient seulement de démarrer, et il faut quelques minutes pour que l’horloge soit réglée.",
   "people": "si le compte d’une personne a un numéro réservé aux sites",
-
   "sites": "les sites",
   "memory_of_sites": "la mémoire que les sites utilisent",
   "memory_of": "la mémoire que {site} utilise",
@@ -46,7 +40,6 @@
   "programs_of": "les programmes de {site}",
   "program_paused": "si le programme {name} de {site} est en pause",
   "program_no_sense": "Ce que le site a écrit à ce sujet ne peut pas être lu, ou n’a pas de sens.",
-
   "php_runs": "si PHP fonctionne",
   "certificate": "le certificat",
   "site": "le site",
@@ -54,7 +47,6 @@
   "disk_of_site": "la place que le site prend sur le disque",
   "cron": "comment les tâches cron se sont exécutées",
   "differences": "en quoi le serveur diffère du panneau",
-
   "ssh": "qui peut se connecter par SSH",
   "ssh_of_sites": "si les sites sont accessibles par SSH",
   "ssh_no_agent": "État de SSH inconnu : l’agent du serveur ne répond pas, le panneau ne peut donc pas dire si SSH accepte les mots de passe.",

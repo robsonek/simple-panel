@@ -759,6 +759,37 @@ func TestTheTimeOfLetsEncryptIsKept(t *testing.T) {
 	}
 }
 
+// The agent was killed before it could write down what Let's Encrypt has just said, and only knows an earlier time, which is over. It
+// orders once more by itself, not before checkEvery, and then waits as long as it is told.
+func TestAnAnswerThatNobodyHasWrittenDown(t *testing.T) {
+	s := newTLS(t)
+	s.time = s.time.Truncate(time.Second)
+	s.records["a.test"] = ownAddress
+	spec := leSite(t, "a.test")
+	s.refuse = limitWordsOf(s.time.Add(time.Hour))
+	s.apply(spec)
+	s.time = s.time.Add(2 * time.Hour)
+	killed, until := s.time, s.time.Add(30*time.Hour)
+	s.refuse, s.during = limitWordsOf(until), func() { panic("killed") }
+	func() {
+		defer func() { _ = recover() }()
+		s.issue(spec)
+	}()
+	s.during = nil
+	s.reset()
+	for s.time = killed; s.time.Before(killed.Add(checkEvery)); s.time = s.time.Add(time.Minute) {
+		s.tendCertificates(t.Context())
+	}
+	s.wantOrders("too soon")
+	for ; s.time.Before(until); s.time = s.time.Add(checkEvery) {
+		s.tendCertificates(t.Context())
+	}
+	s.wantOrders("until Let's Encrypt goes on", "a.test")
+	s.refuse = ""
+	s.tendCertificates(t.Context())
+	s.uses("after that", spec, api.TLSLetsEncrypt, true, "a.test")
+}
+
 // What the agent remembers about a site goes with it.
 func TestTheRecordOfADeletedSiteGoes(t *testing.T) {
 	s := newTLS(t)

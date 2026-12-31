@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/agent"
+	"github.com/robsonek/simple-panel/internal/firewall"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -163,7 +164,6 @@ func (h *host) gateIs(on bool) {
 
 // Without its record, the setup takes no server for a new one that it has set up: nothing that protects it goes.
 func TestLaterSetupWithoutItsRecord(t *testing.T) {
-	const office = "ufw allow from 192.0.2.0/24 to any port 443 proto tcp\n"
 	for _, gate := range []bool{true, false} {
 		h := ready(t)
 		if err := h.ConfirmSSH(t.Context(), session()); err != nil {
@@ -181,16 +181,17 @@ func TestLaterSetupWithoutItsRecord(t *testing.T) {
 			t.Fatal(err)
 		}
 		h.statuses = func(string) int { return http.StatusForbidden } // this server is not in the list
-		h.rules = append([]string{office}, slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, " 443/tcp") })...)
+		h.write(firewall.Path, `{"SSH": ["192.0.2.0/24"], "Rules": [{"Port": "8080", "Proto": "tcp", "From": "192.0.2.0/24"}]}`)
+		h.mustSetup(*h.Earlier())
 		h.enabled[backupTimer.unit] = "disabled"
 		h.write("/etc/ssh/sshd_config.d/90-later.conf", "MaxAuthTries 3\n")
-		password, list, rules, loaded := h.optional(gatePasswords), h.read(allowList), slices.Clone(h.rules), h.loaded[sshService]
+		password, list, rules, loaded := h.optional(gatePasswords), h.read(allowList), h.rules(), h.loaded[sshService]
 		h.remove(agentSetupPath)
 		h.mustSetup(answers())
 		out := h.out.String()
 		h.gateIs(gate)
-		if h.optional(gatePasswords) != password || h.read(allowList) != list || !slices.Equal(h.rules, rules) || h.enabled[backupTimer.unit] != "disabled" || h.loaded[sshService] != loaded {
-			t.Errorf("gate %v, something is another one: %q, units %v\n%s", gate, h.rules, h.enabled, out)
+		if h.optional(gatePasswords) != password || h.read(allowList) != list || h.rules() != rules || h.fw.LetsIn(stranger, 22, "tcp") || !h.fw.LetsIn(office, 8080, "tcp") || h.enabled[backupTimer.unit] != "disabled" || h.loaded[sshService] != loaded {
+			t.Errorf("gate %v, something is another one: %q, units %v\n%s", gate, h.rules(), h.enabled, out)
 		}
 		if strings.Contains(h.read(panelConf), "198.51.100.7") || strings.Contains(out, "Emergency password") {
 			t.Errorf("gate %v:\n%s\n%s", gate, h.read(panelConf), out)

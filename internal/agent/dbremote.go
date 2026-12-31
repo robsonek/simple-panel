@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/firewall"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 )
@@ -245,11 +246,10 @@ func (a *Agent) mayBeOpen(ctx context.Context, db database) bool {
 func (a *Agent) firewallOn(ctx context.Context) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout) // its callers have changeLock
 	defer cancel()
-	if ok, err := a.exists(ufwProgram); err != nil || !ok {
+	if ok, err := a.exists(firewall.Program); err != nil || !ok {
 		return false, err
 	}
-	on, incoming, err := a.firewallMode(ctx)
-	return on && (incoming == "deny" || incoming == "reject"), err
+	return a.firewall(nil).Closes(ctx)
 }
 
 // changeRemote implements api.OpDBRemote. If MariaDB has to be restarted for it, nobody has changeLock meanwhile, and the operation then

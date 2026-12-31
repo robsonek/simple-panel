@@ -58,6 +58,22 @@ A key with the label **Not on the server** lets nobody in at present, for exampl
 
 Copy files into a site with the login of the site. If the administrator has copied them, they belong to the wrong user, and the site cannot change them.
 
+## Another port for SSH
+
+1. Write the port into a file of your own on the server:
+
+   ```sh
+   echo 'Port 2222' | sudo tee /etc/ssh/sshd_config.d/10-port.conf
+   ```
+
+2. Run `sudo simple-panel setup`, before SSH reads this file. It opens the new port in the firewall. It ends with an error, because SSH does not use the port yet.
+3. Run `sudo systemctl reload ssh`. Keep your session open, and log in with another one: `ssh -p 2222` and the address as before.
+4. Run `sudo simple-panel setup` again. It closes the port from before.
+
+If you reload SSH first, the firewall does not let you in at the new port. Your open session goes on: run the setup in it.
+
+If SSH still uses the port from before as well, there is a line `Port` in another file. `sudo grep -ri '^port' /etc/ssh` finds it.
+
 ## If you cannot connect
 
 - **"Permission denied (publickey)":** the key is not on the tab, or your program uses another one. `ssh -i ~/.ssh/id_ed25519` followed by the address names it. Look at the user name as well.

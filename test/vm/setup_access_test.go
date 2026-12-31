@@ -376,15 +376,21 @@ func moveSSH(t *testing.T, key string, from, to int) {
 		t.Errorf("fail2ban does not know the new port: %v\n%s", err, jails)
 	}
 
-	// The owner limits the connections. That is his rule now.
-	limit := fmt.Sprintf("ufw limit %d/tcp", to)
-	output(t, "/usr/sbin/ufw", "limit", fmt.Sprintf("%d/tcp", to))
-	mustRun(t, "setup", "--non-interactive")
-	if out, err := login(to, "sudo simple-panel ssh confirm"); err != nil {
-		t.Errorf("confirm with a limited port: %v\n%s", err, out)
-	}
-	if rules := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(rules, limit) || strings.Contains(rules, fmt.Sprintf("allow %d/tcp", to)) {
-		t.Errorf("the rule of the owner was replaced:\n%s", rules)
+	// Rules by hand for the port of SSH take the place of that of the panel. Neither the command nor the setup has anything against
+	// them, and afterwards that of the panel is back.
+	for _, action := range []string{"allow", "limit"} {
+		output(t, "/usr/sbin/ufw", action, fmt.Sprintf("%d/tcp", to))
+		if out, err := login(to, "sudo simple-panel ssh confirm"); err != nil {
+			t.Errorf("confirm after \"ufw %s\": %v\n%s", action, err, out)
+		}
+		output(t, "/usr/sbin/ufw", action, fmt.Sprintf("%d/tcp", to))
+		out := mustRun(t, "setup", "--non-interactive")
+		if named := strings.Contains(string(out), fmt.Sprintf("Removing a rule of the firewall: ufw limit %d/tcp\n", to)); named != (action == "limit") {
+			t.Errorf("setup after \"ufw %s\":\n%s", action, out)
+		}
+		if rules := output(t, "/usr/sbin/ufw", "show", "added"); strings.Count(rules, fmt.Sprintf("ufw allow %d/tcp comment 'simple-panel: SSH'\n", to)) != 1 || strings.Contains(rules, "limit") {
+			t.Errorf("rules after \"ufw %s\" and the setup:\n%s", action, rules)
+		}
 	}
 }
 
@@ -765,11 +771,16 @@ type typist struct {
 	in     io.Writer
 	screen lockedBuffer
 	seen   int
+	limit  time.Duration // for each wait
 }
 
-func startOnTerminal(t *testing.T, command string) *typist {
+// startOnTerminal starts a command of a shell, with others in front of it such as runuser.
+func startOnTerminal(t *testing.T, command string, front ...string) *typist {
 	t.Helper()
-	p := &typist{t: t, cmd: exec.Command("/usr/bin/script", "--quiet", "--return", "--command", command, "/dev/null")}
+	args := append(front, "/usr/bin/script", "--quiet", "--return", "--command", command, "/dev/null")
+	// Between two texts, a command may open a place for backups and read what is in it.
+	p := &typist{t: t, cmd: exec.Command(args[0], args[1:]...), limit: time.Minute}
+	p.cmd.Dir = "/"
 	in, err := p.cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -785,14 +796,30 @@ func startOnTerminal(t *testing.T, command string) *typist {
 // wait waits for a text after what was seen before.
 func (p *typist) wait(text string) {
 	p.t.Helper()
-	// Between two texts, a command may open a place for backups and read what is in it.
-	within(p.t, time.Minute, fmt.Sprintf("%q on the terminal", text), func() bool {
-		i := strings.Index(p.screen.String()[p.seen:], text)
-		if i >= 0 {
+	for deadline := time.Now().Add(p.limit); ; time.Sleep(200 * time.Millisecond) {
+		screen := p.screen.String()
+		if i := strings.Index(screen[p.seen:], text); i >= 0 {
 			p.seen += i + len(text)
+			return
 		}
-		return i >= 0
-	})
+		if time.Now().After(deadline) {
+			p.t.Fatalf("no %q on the terminal within %v:\n%s", text, p.limit, screen)
+		}
+	}
+}
+
+// ends waits until the command has ended, and returns all that was on the screen.
+func (p *typist) ends(limit time.Duration) (string, error) {
+	p.t.Helper()
+	ended := make(chan error, 1)
+	go func() { ended <- p.cmd.Wait() }()
+	select {
+	case err := <-ended:
+		return strings.ReplaceAll(p.screen.String(), "\r", ""), err
+	case <-time.After(limit):
+		p.t.Fatalf("not at its end within %v:\n%s", limit, p.screen.String())
+		return "", nil
+	}
 }
 
 func (p *typist) answer(question, answer string) {

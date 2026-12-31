@@ -16,8 +16,6 @@
   "network": "die Regeln dafür, was Websites im Netzwerk erreichen",
   "network_not_yet": "Der Agent ist gestartet und hat sie noch nicht geprüft.",
   "firewall": "die Firewall",
-  "firewall_rest": "was die Firewall mit Verbindungen macht, für die keine Regel gilt",
-  "firewall_strange": "Sie gibt eine Antwort, die das Panel nicht kennt. Sehen Sie sich auf dem Server die Ausgabe von `ufw status verbose` an.",
   "updates": "die Updates",
   "pending_updates": "die ausstehenden Updates",
   "versions": "welche Versionen installiert sind",

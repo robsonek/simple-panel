@@ -79,14 +79,7 @@ type Setup struct {
 	stepNow int
 	steps   []step
 
-	named       map[string]string // rules of the firewall that the owner has made, which stay
-	failed      []string          // steps of a later run that ended with an error
-	rulesLoaded bool              // the kernel has the rules of the firewall since this run
-
-	firewallLeftOff bool // see leftOff
-
-	// sshAlone are the reasons for which the firewall leaves the ports of SSH alone. There are none any more.
-	sshAlone []string
+	failed []string // steps of a later run that ended with an error
 
 	// Tests replace these.
 	root       string
@@ -117,7 +110,6 @@ type Setup struct {
 	changedAt   func(path string) (time.Time, error) // sshd.Changed, whose time tests cannot set
 	room        func(path string) (free uint64, err error)
 	getenv      func(string) string
-	self        int // the PID of this process
 	backupsOn   func(context.Context, sysrun.Runner, rpc.Progress) (agent.LocalBackups, error)
 	backupsWork func(context.Context, sysrun.Runner) error
 
@@ -129,7 +121,7 @@ type Setup struct {
 // it does.
 func New(r sysrun.Runner, out io.Writer) *Setup {
 	s := &Setup{
-		run: r, out: out, named: map[string]string{},
+		run: r, out: out,
 		owner:        func(uid, gid int) (int, int) { return uid, gid },
 		ensureRepo:   apt.EnsureRepo,
 		install:      apt.Install,
@@ -150,7 +142,6 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		changedAt: sshd.Changed,
 		room:      agent.SpaceLeft,
 		getenv:    os.Getenv,
-		self:      os.Getpid(),
 		backupsOn: func(ctx context.Context, r sysrun.Runner, p rpc.Progress) (agent.LocalBackups, error) {
 			return agent.New(r).SetUpBackups(ctx, p)
 		},

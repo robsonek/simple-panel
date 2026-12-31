@@ -568,8 +568,6 @@ func (h *health) aboutFirewall() {
 		add("firewall-off", texts.Of("warnings.firewall_off"))
 	case letsInAll(*h.Firewall):
 		add("firewall-open", texts.Of("warnings.firewall_open"))
-	case !isFirewallOn(*h.Firewall):
-		h.cannotCheck(texts.Of("unchecked.firewall_rest"), texts.Of("unchecked.firewall_strange"), "firewall-open")
 	}
 	if !h.Firewall.Installed || !h.Firewall.Active {
 		h.skip("", "what the firewall lets in", "There is none, or it is off.", "firewall-open")

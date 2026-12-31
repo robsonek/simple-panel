@@ -13,9 +13,7 @@
   "firewall_differs": "A firewall não está como no painel",
   "firewall_differs_text": "A última alteração das regras falhou ou foi interrompida, ou o servidor não tem todas as suas portas.",
   "ports_closed": {"one": "Uma porta de que este servidor precisa está fechada", "many": "{n} de portas de que este servidor precisa estão fechadas", "other": "{n} portas de que este servidor precisa estão fechadas"},
-  "ports_partly": {"one": "Uma porta de que este servidor precisa não está aberta a todos", "many": "{n} de portas de que este servidor precisa não estão abertas a todos", "other": "{n} portas de que este servidor precisa não estão abertas a todos"},
-  "port_closed": "{port}, {purpose}: {state}.",
-
+  "port_closed": "Falta a regra da porta {port} ({purpose}).",
   "many_service_off": {"one": "O PHP de {n} site está desativado, ou vai estar depois do próximo reinício do servidor", "many": "O PHP de {n} de sites está desativado, ou vai estar depois do próximo reinício do servidor", "other": "O PHP de {n} sites está desativado, ou vai estar depois do próximo reinício do servidor"},
   "many_service_missing": {"one": "O PHP de {n} site não está instalado", "many": "O PHP de {n} de sites não está instalado", "other": "O PHP de {n} sites não está instalado"},
   "many_service_old": {"one": "O PHP de {n} site ainda usa o programa anterior a uma atualização", "many": "O PHP de {n} de sites ainda usa o programa anterior a uma atualização", "other": "O PHP de {n} sites ainda usa o programa anterior a uma atualização"},
@@ -39,9 +37,7 @@
   "many_program_differ": {"one": "{n} site tem programas que não estão como no painel", "many": "{n} de sites têm programas que não estão como no painel", "other": "{n} sites têm programas que não estão como no painel"},
   "many_updates_off": "Atualizações automáticas fora do habitual: {names}",
   "many_repository": "Há um problema nos repositórios: {names}",
-
   "advice": {"one": "**{n} recomendação:** {first}", "many": "**{n} de recomendações,** a começar por: {first}", "other": "**{n} recomendações,** a começar por: {first}"},
-
   "all_sites": {"one": "Mostrar o site", "many": "Mostrar todos os {n} de sites", "other": "Mostrar todos os {n} sites"},
   "sites_bad": {"one": "{n} com um problema", "many": "{n} com um problema", "other": "{n} com um problema"},
   "sites_odd": {"one": "{n} a verificar", "many": "{n} a verificar", "other": "{n} a verificar"},
@@ -50,7 +46,6 @@
   "sites_active": {"one": "{n} ativo", "many": "{n} ativos", "other": "{n} ativos"},
   "sites_not_alone": {"one": "{n} sem problemas próprios", "many": "{n} sem problemas próprios", "other": "{n} sem problemas próprios"},
   "sites_disabled": {"one": "{n} desativado", "many": "{n} desativados", "other": "{n} desativados"},
-
   "this_server": "Este servidor",
   "load_and_disks": "Carga, discos",
   "load_before": "{load} em 15 minutos",
@@ -62,7 +57,6 @@
   "no_backups": "Não são feitas cópias",
   "no_backup_yet": "Ainda nenhuma",
   "not_everywhere": "{time}, mas ainda não em todas as localizações",
-
   "last_jobs": "Últimas operações",
   "all_jobs": "Todas as operações"
 }

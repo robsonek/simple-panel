@@ -22,7 +22,6 @@
   "no_redis": "Questo sito non ha un Redis del genere. Forse è stato rimosso.",
   "no_php": "Questo sito non usa PHP.",
   "no_recommendation": "Il pannello non ha un consiglio del genere.",
-  "no_rule": "Questa non è una regola del firewall.",
   "no_service": "Il pannello non può riavviare questo servizio.",
   "no_updates": "Il pannello non sa che cosa aggiornare.",
   "no_update_mode": "Questi aggiornamenti non si possono modificare.",
