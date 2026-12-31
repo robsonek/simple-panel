@@ -369,7 +369,7 @@ func TestDeploymentAsDocumented(t *testing.T) {
 	dev.run("git init -q; git remote add origin git@" + server + ":you/shop.git")
 	release(1)
 	deploy, rollback := docBlock(t, "deployment.md", "sh", "dep deploy\n"), docBlock(t, "deployment.md", "sh", "dep rollback\n")
-	deployed := func(n int, out string, cached string) {
+	deployed := func(n int, out string) {
 		t.Helper()
 		if !strings.Contains(out, "site:reload") {
 			t.Errorf("PHP was not reloaded:\n%s", out)
@@ -377,12 +377,14 @@ func TestDeploymentAsDocumented(t *testing.T) {
 		if got, want := page("/release"), fmt.Sprintf("200 release %d<nil>", n); got != want {
 			t.Errorf("%s, want %s", got, want)
 		}
-		eventually(t, "PHP has only release "+cached+" in its memory", func() bool { return page("/cached") == "200 "+cached+"<nil>" })
+		// A request from before the switch can run after the reload, and brings files of the release before.
+		has := regexp.MustCompile(fmt.Sprintf(`^200 (\d+,)*%d(,\d+)*<nil>$`, n))
+		eventually(t, fmt.Sprintf("PHP has release %d in its memory", n), func() bool { return has.MatchString(page("/cached")) })
 		if exists("/var/www/example.com/.dep/deploy.lock")() {
 			t.Error("the lock is left")
 		}
 	}
-	deployed(1, dev.run(deploy), "1")
+	deployed(1, dev.run(deploy))
 	if wrong := visitors.ends(t, "from the directory current to the first release"); len(wrong) > 0 {
 		t.Errorf("visitors noticed it: %q", wrong)
 	}
@@ -410,7 +412,7 @@ func TestDeploymentAsDocumented(t *testing.T) {
 		return "/release"
 	}, says("release 1", "release 2", "release 3"))
 	release(2)
-	deployed(2, dev.run(deploy), "2")
+	deployed(2, dev.run(deploy))
 	if state := programState(t, spec, "queue"); state != api.ProgramFinishing {
 		t.Errorf("during its job, the worker is %s", state)
 	}
@@ -420,14 +422,15 @@ func TestDeploymentAsDocumented(t *testing.T) {
 		t.Errorf("the worker of the earlier release, and the next one: %q", readOptional("/var/www/example.com/shared/storage/worked"))
 	}
 	release(3)
-	deployed(3, dev.run(deploy), "3")
-	deployed(2, dev.run(rollback), "2")
+	deployed(3, dev.run(deploy))
+	deployed(2, dev.run(rollback))
 	time.Sleep(5 * time.Second)
 	if wrong := visitors.ends(t, "two deployments and going back"); len(wrong) > 0 {
 		t.Errorf("visitors noticed it: %q", wrong)
 	}
 
-	deployed(1, dev.run("vendor/bin/dep releases\n"+strings.ReplaceAll(docBlock(t, "deployment.md", "sh", "rollback_candidate=3"), "=3", "=1")), "1")
+	deployed(1, dev.run("vendor/bin/dep releases\n"+strings.ReplaceAll(docBlock(t, "deployment.md", "sh", "rollback_candidate=3"), "=3", "=1")))
+	eventually(t, "without visitors, PHP has only release 1 in its memory", func() bool { return page("/cached") == "200 1<nil>" })
 
 	checkDeploymentHelp(t, spec, dev, site, page, deploy)
 	checkReloadLimits(t, page, func() { site("simple-panel site reload") })
