@@ -315,8 +315,8 @@ func TestPackageInstall(t *testing.T) {
 		t.Errorf("serve is a member of www-data: groups %v, of the process %v", groups, status["Groups"])
 	}
 
-	// What serve sees, it cannot change, except for the database and its own
-	// /tmp and /var/tmp.
+	// What serve sees, it cannot change, except for the database, the addresses
+	// of the server that it keeps over a restart, and its own /tmp and /var/tmp.
 	// find cannot list /var/lib/simple-panel, so the database directory is named.
 	// It fails on what it may not list.
 	found, _ := exec.Command("/usr/bin/nsenter", "--target="+pid, "--mount", "--",
@@ -325,7 +325,7 @@ func TestPackageInstall(t *testing.T) {
 		"-o", "(", "-type", "d", "-o", "-type", "f", ")", "-writable", "-print").Output()
 	writable := string(found)
 	var other []string
-	allowed := regexp.MustCompile(`^(` + panelDir + `(/.*)?|/tmp|/var/tmp)$`)
+	allowed := regexp.MustCompile(`^(` + panelDir + `(/.*)?|/run/simple-panel-serve(/own-addresses\.json)?|/tmp|/var/tmp)$`)
 	for line := range strings.Lines(writable) {
 		if path := strings.TrimSpace(line); !allowed.MatchString(path) {
 			other = append(other, path)
