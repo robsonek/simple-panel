@@ -111,12 +111,12 @@ func TestConfirmSSHOfRoot(t *testing.T) {
 	if conf := h.sshdConfig(); !strings.Contains(conf, "permitrootlogin prohibit-password") || !strings.Contains(h.out.String(), "The server is ready.") || strings.Contains(h.out.String(), "YOU CAN ALSO") {
 		t.Errorf("a later setup: %s\n%s", conf, h.out)
 	}
-	// Whoever closes more keeps that, and whoever opens it again gets it closed as before.
-	for content, want := range map[string]string{"ExposeAuthInfo yes\nPermitRootLogin no\n": "permitrootlogin no\n", "ExposeAuthInfo yes\n": "permitrootlogin prohibit-password\n"} {
+	// Whoever closes more keeps that, and so does whoever opens it again, who hears of it.
+	for content, want := range map[string]string{"ExposeAuthInfo yes\nPermitRootLogin no\n": "permitrootlogin no\n", "ExposeAuthInfo yes\n": "permitrootlogin yes\n"} {
 		h.write(sshDropIn, content)
-		_ = h.setup(a) // without root, nobody can log in, which is an error
-		if conf := h.sshdConfig(); !strings.Contains(conf, want) || !strings.Contains(conf, "passwordauthentication no\n") {
-			t.Errorf("%q: %s", content, conf)
+		err := h.setup(a) // without root, nobody can log in, which is another error
+		if conf := h.sshdConfig(); !strings.Contains(conf, want) || !strings.Contains(conf, "passwordauthentication yes\n") || err == nil || !strings.Contains(err.Error(), sshOpenAgain) {
+			t.Errorf("%q: %v\n%s", content, err, conf)
 		}
 	}
 
@@ -345,8 +345,6 @@ func TestSetupNeverLoosensSSH(t *testing.T) {
 			forget(h)
 			h.write(sshDropIn, "permitrootlogin=no\n  passwordauthentication \"no\"\nKbdInteractiveAuthentication no\n")
 		},
-		"edited open": func(h *host) { h.write(sshDropIn, "ExposeAuthInfo yes\n") },
-		"deleted":     func(h *host) { h.remove(sshDropIn) },
 		"edited with an old name, record lost": func(h *host) {
 			forget(h)
 			h.write("/etc/ssh/sshd_config", "Include /etc/ssh/sshd_config.d/*.conf\n")
@@ -367,19 +365,61 @@ func TestSetupNeverLoosensSSH(t *testing.T) {
 		}
 		change(h)
 		h.mustSetup(answers())
-		const again = "SSH accepted passwords and logins of root again"
-		if said, want := strings.Contains(h.out.String(), again), name == "edited open" || name == "deleted"; said != want {
-			t.Errorf("%s: told that something was turned off again: %v, want %v\n%s", name, said, want, h.out)
-		}
 		for _, want := range []string{"passwordauthentication no\n", "kbdinteractiveauthentication no\n", "permitrootlogin no\n"} {
 			if !strings.Contains(h.sshdConfig(), want) {
 				t.Errorf("%s: the setup turned %q back on:\n%s", name, want, h.read(sshDropIn))
 			}
 		}
 	}
+	// Whoever has lost his key has turned passwords on again at the console, and must not lose them to this. He hears of it.
+	for name, change := range map[string]func(*host){
+		"edited open": func(h *host) { h.write(sshDropIn, "ExposeAuthInfo yes\n") },
+		"deleted":     func(h *host) { h.remove(sshDropIn) },
+	} {
+		h := ready(t)
+		if err := h.ConfirmSSH(t.Context(), session()); err != nil {
+			t.Fatal(err)
+		}
+		change(h)
+		h.systemctl([]string{"reload", sshService}) // or he would not get in
+		err := h.setup(answers())
+		if conf := h.sshdConfig(); err == nil || !strings.Contains(err.Error(), sshOpenAgain) || !strings.Contains(conf, "passwordauthentication yes\n") || !strings.Contains(conf, "permitrootlogin without-password\n") {
+			t.Errorf("%s: %v\n%s", name, err, conf)
+		}
+	}
+	// The file is gone, and sshd has not read that. Nobody can tell from here whom it lets in with what, so nothing is written, and nobody is
+	// told to have it read the others.
+	for _, more := range []string{"", "Port 2222\n", "PermitRootLogin yes\n", "PasswordAuthentication no\n", "Match Address *,!127.0.0.1\nPasswordAuthentication yes\n"} {
+		h := ready(t)
+		if err := h.ConfirmSSH(t.Context(), session()); err != nil {
+			t.Fatal(err)
+		}
+		loaded := h.loaded[sshService]
+		h.remove(sshDropIn)
+		h.write("/etc/ssh/sshd_config.d/00-first.conf", more)
+		h.sshRead = time.Now().Add(-time.Hour)
+		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), sshFileGone) || strings.Contains(h.out.String()+err.Error(), "reload ssh") || h.optional(sshDropIn) != "" || h.loaded[sshService] != loaded {
+			t.Errorf("%q, and the file is gone: %v\n%s", more, err, h.out)
+		}
+		if h.start(h.root); more == "" || strings.HasPrefix(more, "PermitRootLogin") { // the others keep the command from it
+			if err := errors.Join(h.ConfirmSSH(t.Context(), session()), h.setup(answers())); (err == nil) != (more == "") {
+				t.Errorf("%q, after ssh confirm: %v", more, err)
+			}
+		}
+	}
+	// It is there and says less, and sshd has not read that: nobody is told to have it do so.
+	open := ready(t)
+	if err := open.ConfirmSSH(t.Context(), session()); err != nil {
+		t.Fatal(err)
+	}
+	open.write(sshDropIn, "ExposeAuthInfo yes\n")
+	if err := open.setup(answers()); err == nil || strings.Contains(err.Error(), "systemctl reload") || !strings.Contains(err.Error(), "run: sudo simple-panel ssh confirm") {
+		t.Errorf("%v", err)
+	}
 	// What the owner has turned off in part stays off, and the rest stays on.
 	h := ready(t)
 	h.write(sshDropIn, "PasswordAuthentication no\n")
+	h.systemctl([]string{"reload", sshService})
 	h.mustSetup(answers())
 	if conf := h.sshdConfig(); !strings.Contains(conf, "passwordauthentication no") || !strings.Contains(conf, "permitrootlogin without-password") {
 		t.Errorf("partly closed:\n%s", conf)
@@ -518,87 +558,39 @@ func TestConfirmSSHChecksWhoIsLetInBeforeTheReload(t *testing.T) {
 
 // Whoever is told to reload sshd must be able to log in afterwards.
 func TestRefusalDoesNotPromiseAnOpenPort(t *testing.T) {
-	t.Parallel()
 	const move = "/etc/ssh/sshd_config.d/10-port.conf"
-	reload := []string{"run: systemctl reload ssh", "are open in the firewall", "systemctl enable --now ssh.service", "Stop it"}
-	for name, tt := range map[string]struct {
-		prepare func(*host)
-		want    []string
-	}{
-		"ufw fails": {func(h *host) {
-			h.write(move, "Port 2222\n")
-			h.fail[ufw+" allow 2222/tcp"] = "ERROR: could not write rules"
-		}, []string{"ERROR: could not write rules", "port 2222/tcp is not open in the firewall", "Do not reload"}},
-		"ufw loses the rule": {func(h *host) {
-			h.write(move, "Port 2222\n")
-			h.lost = "2222/tcp"
-		}, []string{"port 2222/tcp is not open in the firewall", "Do not reload"}},
-		"another reason": {func(h *host) {
-			h.write(move, "Port 2222\n")
-			h.sshdListens(650, 0, "/usr/sbin/sshd", 2222)
-			h.packages["apache2"] = "installed"
-			h.fail[ufw+" allow 2222/tcp"] = "ERROR: could not write rules"
-		}, []string{"apache2", "ERROR: could not write rules"}},
-		"no other reason": {func(h *host) {
-			h.write(move, "Port 2222\n")
-			h.sshdListens(650, 0, "/usr/sbin/sshd", 2222)
-			h.fail[ufw+" allow 2222/tcp"] = "ERROR: could not write rules"
-		}, []string{"ERROR: could not write rules"}},
+	for name, breaks := range map[string]func(h *host){
+		"ufw fails":          func(h *host) { h.fail[ufw+" allow 2222/tcp"] = "ERROR: could not write rules" },
+		"ufw loses the rule": func(h *host) { h.lost = "2222/tcp" },
 	} {
 		h := ready(t)
-		tt.prepare(h)
-		err := h.setup(answers())
-		if err == nil {
-			t.Errorf("%s: accepted", name)
-			continue
+		h.write(move, "Port 2222\n")
+		breaks(h)
+		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "port 2222/tcp is not open in the firewall") || !strings.Contains(err.Error(), "Do not reload") || strings.Contains(err.Error(), "run: systemctl reload ssh") {
+			t.Errorf("%s: %v", name, err)
 		}
-		for _, want := range tt.want {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("%s: no %q in: %v", name, want, err)
-			}
+		h.start(h.root)
+		if err := h.ConfirmSSH(t.Context(), session()); err == nil || strings.Contains(err.Error(), "systemctl") {
+			t.Errorf("%s, ssh confirm: %v", name, err)
 		}
-		for _, unwanted := range reload {
-			if strings.Contains(err.Error(), unwanted) {
-				t.Errorf("%s: says %q: %v", name, unwanted, err)
-			}
-		}
-	}
-
-	h := ready(t)
-	h.write(move, "Port 2222\n")
-	h.lost = "2222/tcp"
-	if err := h.ConfirmSSH(t.Context(), session()); err == nil || !strings.Contains(err.Error(), "port 2222/tcp is not open in the firewall") || strings.Contains(err.Error(), "are open") || strings.Contains(err.Error(), "systemctl") {
-		t.Errorf("ssh confirm: %v", err)
 	}
 }
 
-func TestBrokenSSHConfigurationIsNotToBeReloaded(t *testing.T) {
-	h := ready(t)
-	h.fail["/usr/sbin/sshd -T"] = "line 1: Bad configuration option: Prot"
-	err := h.setup(answers())
-	if err == nil || strings.Count(err.Error(), "Prot") != 1 || !strings.Contains(err.Error(), "Correct it and run this command again before you reload sshd") {
-		t.Errorf("error %v", err)
-	}
-	h = newHost(t)
-	h.fail["/usr/sbin/sshd -T"] = "line 1: Bad configuration option: Prot"
-	if err := h.setup(answers()); err == nil || strings.Contains(err.Error(), "firewall") {
-		t.Errorf("before the first setup: %v", err)
-	}
-}
-
-func TestOnlySSHServerIsNotToBeStopped(t *testing.T) {
-	h := newHost(t)
-	h.mainPID = "0"
-	h.sshdListens(650, 0, "/usr/sbin/sshd")
-	h.sshdListens(812, 0, "/usr/sbin/sshd", 2200)
-	err := h.setup(answers())
-	for _, want := range []string{"ssh.service does not run", "PID 812", "port 2200", "systemctl enable --now ssh.service", "Only when you can log in at port 22"} {
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("no %q in: %v", want, err)
+// What the setup does not understand about SSH ends it before it changes anything about it.
+func TestStrangeSSHIsLeftAlone(t *testing.T) {
+	for name, tt := range map[string]struct {
+		change func(h *host)
+		says   string
+	}{
+		"broken files":  {func(h *host) { h.fail["/usr/sbin/sshd -T"] = "line 1: Bad configuration option: Prot" }, "Bad configuration option: Prot"},
+		"another port":  {func(h *host) { h.sshdListens(650, 0, "/usr/sbin/sshd", 2200) }, "SSH listens on port 2200, and its files in /etc/ssh say port 22."},
+		"a second sshd": {func(h *host) { h.sshdListens(812, 0, "/usr/sbin/sshd", 2300) }, "SSH listens on port 22, 2300, and"},
+	} {
+		h := newHost(t)
+		tt.change(h)
+		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), tt.says) || h.optional(sshDropIn) != "" || h.loaded[sshService] != "" {
+			t.Errorf("%s: %v", name, err)
 		}
-	}
-	if strings.Contains(err.Error(), "Stop it") {
-		t.Errorf("leaves the server without SSH: %v", err)
 	}
 }
 
@@ -691,6 +683,7 @@ func TestLaterSetupKeepsTheAdministratorIn(t *testing.T) {
 			t.Errorf("%s: sshd was reloaded", name)
 		}
 		h.write("/etc/ssh/sshd_config.d/70-users.conf", "AuthorizedKeysFile /etc/ssh/keys/%u\n") // he has moved them
+		h.systemctl([]string{"reload", sshService})
 		if err := h.setup(answers()); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -727,7 +720,6 @@ func TestSSHIsComparedWithWhatItsFilesSayAboutTheConnection(t *testing.T) {
 	const (
 		file    = "/etc/ssh/sshd_config.d/70-users.conf"
 		no, yes = "PasswordAuthentication no\nKbdInteractiveAuthentication no\n", "PasswordAuthentication yes\nKbdInteractiveAuthentication yes\n"
-		notRead = "Letting sshd read its files again"
 	)
 	for _, match := range []string{
 		"User admin", "Group admin", "Address 127.0.0.0/8", "Address ::1/128", "LocalPort 22", "LocalAddress 127.0.0.1", "LocalAddress ::1", "Host 127.0.0.1",
@@ -757,7 +749,7 @@ func TestSSHIsComparedWithWhatItsFilesSayAboutTheConnection(t *testing.T) {
 				h.systemctl([]string{"reload", sshService})
 				h.mustSetup(answers()) // brings its drop-in back
 				h.mustSetup(answers())
-				if out := h.out.String(); strings.Contains(out, notRead) || !strings.Contains(out, "\nThe server is ready.\n") {
+				if out := h.out.String(); !strings.Contains(out, "\nThe server is ready.\n") {
 					t.Errorf("sshd has read its files:\n%s", out)
 				}
 				if name == "refused" {
@@ -765,16 +757,8 @@ func TestSSHIsComparedWithWhatItsFilesSayAboutTheConnection(t *testing.T) {
 				}
 				// Now the files refuse what this sshd still offers, and their times do not tell.
 				conf(tt.before, no)
-				h.mustSetup(answers())
-				if out := h.out.String(); !strings.Contains(out, notRead) {
-					t.Errorf("sshd has not read its files:\n%s", out)
-				}
-				h.write(file, "Match "+match+"\n"+yes)
-				h.systemctl([]string{"reload", sshService})
-				h.write(file, "Match "+match+"\n"+no)
-				h.deaf = true
 				if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "the SSH server does not do what its files say: sshd still offers") {
-					t.Errorf("sshd does not read its files: %v", err)
+					t.Errorf("sshd has not read its files: %v", err)
 				}
 			})
 		}
@@ -782,76 +766,79 @@ func TestSSHIsComparedWithWhatItsFilesSayAboutTheConnection(t *testing.T) {
 	// It forbids something for him alone, and the settings for everybody do not say so.
 	h := ready(t)
 	h.write(file, "Match User admin\n"+no)
-	h.mustSetup(answers())
-	if !strings.Contains(h.out.String(), notRead+": sshd still offers") {
-		t.Errorf("sshd has not read the block:\n%s", h.out)
+	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "sshd still offers") {
+		t.Errorf("sshd has not read the block: %v", err)
 	}
 }
 
-// The drop-in has to be written again whenever the owner turns something off for
-// everybody. Whom he lets in, and from where, is up to him.
-func TestLaterSetupChangesSSHAlsoIfTheOwnerClosedIt(t *testing.T) {
+// Somebody is logged in with a password, and has no key or has lost it. What the files say since, he has to load himself: the
+// setup is the first thing that he tries if something is wrong, and it must not be what shuts him out.
+func TestLaterSetupHasSSHReadNothingOfOthers(t *testing.T) {
+	t.Parallel()
+	const own = "/etc/ssh/sshd_config.d/50-cloud-init.conf"
+	const no = "PasswordAuthentication no\n"
 	for name, tt := range map[string]struct {
 		change func(h *host)
 		says   string
 	}{
-		"for the administrator": {func(h *host) {
-			h.write("/etc/ssh/sshd_config.d/70-users.conf", "AllowUsers bob\n")
+		"no passwords":                      {func(h *host) { h.write(own, no) }, "sshd still offers password"},
+		"no passwords, and no file of ours": {func(h *host) { h.write(own, no); h.remove(sshDropIn) }, "sshd still offers password"},
+		"no passwords, and ours was changed": {func(h *host) { h.write(own, no); h.write(sshDropIn, "# mine\n") },
+			"sshd still offers password"},
+		"no passwords, and an earlier run was cut off": {func(h *host) {
+			h.write(own, no)
+			if err := errors.Join(h.loadFinished(), h.mark(sshPart)); err != nil {
+				t.Fatal(err)
+			}
+		}, "sshd still offers password"},
+		"one address": {func(h *host) {
+			h.write(own, "PasswordAuthentication yes\nListenAddress 10.0.0.5\n")
+			h.remove(sshDropIn)
+		},
+			"SSH listens at [::]:22, and its files in /etc/ssh do not have that address"},
+		"passwords again": {func(h *host) {
+			h.write(own, no)
 			h.systemctl([]string{"reload", sshService})
-		}, "the SSH server does not let the user admin in"},
-		"the administrator is gone": {func(h *host) {
-			h.write("/etc/ssh/sshd_config.d/70-users.conf", "AllowUsers bob\n")
-			h.write("/etc/passwd", strings.Replace(h.read("/etc/passwd"), "admin:x:1001", "bob:x:1000", 1))
+			h.write(own, "PasswordAuthentication yes\n")
+			h.remove(sshDropIn)
+		}, "sshd offers no passwords"},
+		"only the time tells, and ours was changed": {func(h *host) {
+			h.write(own, "PasswordAuthentication yes\nPermitRootLogin no\n")
+			h.write(sshDropIn, "# mine\n")
 			h.sshRead = time.Now().Add(-time.Hour)
+		}, "somebody has changed the files of the SSH server after it has read them"},
+	} {
+		h := ready(t)
+		tt.change(h)
+		loaded, before, calls := h.loaded[sshService], h.optional(sshDropIn), len(h.Calls())
+		err := h.setup(answers())
+		if out := h.out.String(); err == nil || !strings.Contains(out+err.Error(), tt.says) || !strings.Contains(out+err.Error(), "systemctl reload ssh") {
+			t.Errorf("%s: %v\n%s", name, err, out)
+		}
+		if h.loaded[sshService] != loaded || h.optional(sshDropIn) != before || slices.ContainsFunc(h.lines()[calls:], func(l string) bool { return strings.Contains(l, "reload ssh") }) {
+			t.Errorf("%s: something about SSH was changed:\n%s", name, h.out)
+		}
+	}
+}
+
+// Whom the owner lets in is up to him, once sshd has read it.
+func TestLaterSetupWithoutTheAdministrator(t *testing.T) {
+	for name, tt := range map[string]struct {
+		change func(h *host)
+		says   string
+	}{
+		"for the administrator": {func(h *host) { h.write("/etc/ssh/sshd_config.d/70-users.conf", "AllowUsers bob\n") }, "the SSH server does not let the user admin in"},
+		"the administrator is gone": {func(h *host) {
+			h.write("/etc/passwd", strings.Replace(h.read("/etc/passwd"), "admin:x:1001", "bob:x:1000", 1))
 		}, "the administrator admin does not exist any more"},
 	} {
 		h := ready(t)
 		h.write("/etc/ssh/sshd_config.d/50-cloud-init.conf", "PasswordAuthentication no\n")
 		tt.change(h)
-		if err := h.setup(answers()); err != nil || !strings.Contains(h.out.String(), tt.says) {
+		h.systemctl([]string{"reload", sshService})
+		before := h.read(sshDropIn)
+		if err := h.setup(answers()); err != nil || !strings.Contains(h.out.String(), tt.says) || h.read(sshDropIn) != before {
 			t.Errorf("%s: %v\n%s", name, err, h.out)
-		}
-		if h.read(sshDropIn) != string(render("sshd.conf", closed{Password: true, Keyboard: true})) || !strings.Contains(h.loaded[sshService], "passwordauthentication no") {
-			t.Errorf("%s: the drop-in was not written, or sshd has not read it:\n%s", name, h.read(sshDropIn))
-		}
-	}
-}
-
-// The times of the files do not always tell that sshd has not read them. A reload would
-// then keep out the administrator, whom the running sshd still lets in.
-func TestLaterSetupDoesNotTrustTheTimesOfTheFiles(t *testing.T) {
-	t.Parallel()
-	const own = "/etc/ssh/sshd_config.d/50-cloud-init.conf"
-	for name, tt := range map[string]struct {
-		conf    string
-		sshRead time.Duration // when sshd was reloaded, from now; 0 if its time says that it has read all
-		dropIn  bool          // the setup has to write its own file
-	}{
-		"sshd still offers passwords":  {"PasswordAuthentication no\nAllowUsers bob\n", 0, false},
-		"an old file, only AllowUsers": {"PasswordAuthentication yes\nAllowUsers bob\n", -30 * time.Minute, true},
-		"an old file, both":            {"PasswordAuthentication no\nAllowUsers bob\n", -30 * time.Minute, false},
-	} {
-		h := ready(t)
-		h.write(own, tt.conf) // for example with "cp -p"
-		if tt.dropIn {
-			// As after an upgrade that brings another one.
-			h.write(sshDropIn, "ExposeAuthInfo yes\n")
-		}
-		if tt.sshRead != 0 {
-			h.sshRead = time.Now().Add(tt.sshRead)
-		}
-		old := time.Now().Add(-time.Hour)
-		h.touchSSH(old)
-		if err := os.Chtimes(h.at(own), old, old); err != nil {
-			t.Fatal(err)
-		}
-		calls := len(h.Calls())
-		err := h.setup(answers())
-		if err == nil || !strings.Contains(err.Error(), `Change it to "AllowUsers bob admin"`) {
-			t.Errorf("%s: %v\n%s", name, err, h.out)
-		}
-		if slices.ContainsFunc(h.lines()[calls:], func(l string) bool { return strings.Contains(l, "reload") }) {
-			t.Errorf("%s: sshd was reloaded", name)
 		}
 	}
 }

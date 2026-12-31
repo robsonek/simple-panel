@@ -8,8 +8,7 @@
 [Unit]
 Description=What the sites of SimplePanel reach in the network
 DefaultDependencies=no
-# nftables.service removes the rules of all others when it starts.
-After=local-fs.target systemd-modules-load.service nftables.service simple-panel-guard.service
+After=local-fs.target systemd-modules-load.service simple-panel-guard.service
 Wants=simple-panel-guard.service
 StartLimitIntervalSec=0
 RefuseManualStop=yes

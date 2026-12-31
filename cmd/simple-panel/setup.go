@@ -162,6 +162,18 @@ func (o setupOptions) ask(earlier *setup.Answers, who admin, terminal func() (io
 	return a, err
 }
 
+// withLost takes the domain that the panel had if the record of an earlier setup is gone: a script does not read that it has to say it again.
+func (o setupOptions) withLost(domain ident.Domain, lost bool) (setupOptions, error) {
+	if !lost || !o.nonInteractive || o.domain != nil {
+		return o, nil
+	}
+	if domain == (ident.Domain{}) {
+		return o, errors.New("nothing says any more which domain the panel had. Add --domain NAME, or --domain \"\" if it had none. Nothing was changed")
+	}
+	o.domain = &domain
+	return o, nil
+}
+
 // ask repeats a question until the answer is valid.
 func ask[T any](in *bufio.Reader, out io.Writer, question string, parse func(string) (T, error)) (T, error) {
 	fmt.Fprintf(out, "\n%s\n", question)
@@ -195,6 +207,9 @@ func setupServer(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		}
 		name, hasKey, err := s.Administrator(ctx)
 		if err != nil {
+			return err
+		}
+		if o, err = o.withLost(s.LostRecord()); err != nil {
 			return err
 		}
 		answers, err := o.answers(ctx, s.Earlier(), admin{name, hasKey}, openTerminal)

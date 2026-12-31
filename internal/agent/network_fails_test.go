@@ -145,7 +145,7 @@ func (w *world) wrong() string {
 		add("the kernel has other rules")
 	}
 	a := phpSite(w.t, "a.test")
-	for _, f := range append(networkDropIns(a.User.String(), 20000), networkUnitFile(), nftablesFile()) {
+	for _, f := range append(networkDropIns(a.User.String(), 20000), networkUnitFile()) {
 		if problem, err := w.check(f); err != nil || problem != "" {
 			add("%s %v", problem, err)
 		}
@@ -194,7 +194,7 @@ func TestEachStepOfARenewalCanFail(t *testing.T) {
 		},
 		"files of an earlier version": func(w *world) {
 			renewed(w)
-			for _, path := range []string{networkPath, nftablesDropIn, networkDropIns(a(w).User.String(), 20000)[0].path} {
+			for _, path := range []string{networkPath, networkDropIns(a(w).User.String(), 20000)[0].path} {
 				w.netKernel.write(path, "[Unit]\n# of an earlier version\n")
 			}
 			w.read = w.units()

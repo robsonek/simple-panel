@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -39,19 +40,16 @@ func moreOpen(before, now sshd.Config) bool {
 	return now.Password && !before.Password || now.Keyboard && !before.Keyboard || sshd.RootNow(now) > sshd.RootNow(before)
 }
 
-// rootLine returns the value of PermitRootLogin for the drop-in, or "" for no line. present is the drop-in as it is, and conf
-// what sshd makes of all files. It is never more open than either of them. confirmed says that ConfirmSSH closes SSH, or has
-// done so: then only an administrator who is root himself gets in, with a key.
+// rootLine returns the value of PermitRootLogin for the drop-in, or "" for no line. present is what the drop-in has, and conf
+// what sshd makes of all files. It is never more open than either of them. confirmed says that ConfirmSSH closes SSH: then
+// only an administrator who is root himself gets in, with a key.
 func (s *Setup) rootLine(present string, conf sshd.Config, confirmed bool) string {
 	open, needed := len(sshd.RootLogins)-1, false
 	limit := func(to int) {
 		open, needed = min(open, to), true
 	}
-	for _, line := range sshd.Parse(sshDropIn, present) {
-		if line.Match == "" && strings.EqualFold(line.Keyword, "PermitRootLogin") && len(line.Args) > 0 {
-			limit(sshd.RootOpen(line.Args[0]))
-			break // the first one counts
-		}
+	if present != "" {
+		limit(sshd.RootOpen(present))
 	}
 	switch {
 	case confirmed && s.record.AdminUser == "root":
@@ -68,63 +66,74 @@ func (s *Setup) rootLine(present string, conf sshd.Config, confirmed bool) strin
 	return sshd.RootLogins[open]
 }
 
-// sshSessions makes sshd tell every session how it was opened. Who can log in
-// stays as it is, until ConfirmSSH: what is turned off already, by whomever, is
-// never turned on again.
-func (s *Setup) sshSessions(ctx context.Context) error {
-	if len(s.sshAlone) > 0 {
-		return nil
+// saidBefore reads what the drop-in turns off.
+func saidBefore(present string) (off closed) {
+	for _, line := range sshd.Parse(sshDropIn, present) {
+		if line.Match != "" || len(line.Args) == 0 {
+			continue
+		}
+		no := strings.EqualFold(line.Args[0], "no")
+		switch strings.ToLower(line.Keyword) {
+		case "passwordauthentication":
+			off.Password = off.Password || no
+		case "kbdinteractiveauthentication", "challengeresponseauthentication": // the old name
+			off.Keyboard = off.Keyboard || no
+		case "permitrootlogin":
+			off.Root = cmp.Or(off.Root, line.Args[0]) // the first one counts
+		}
 	}
+	return off
+}
+
+// sshSessions makes sshd tell every session how it was opened. Who can log in stays as it is, until ConfirmSSH.
+//
+// Whoever runs a later setup may only get in with what the running sshd still accepts. So that one has sshd read its files only
+// if its own was not right, and only if they say the same as sshd does. Otherwise it changes nothing, and the end tells it.
+func (s *Setup) sshSessions(ctx context.Context) error {
 	present, err := os.ReadFile(s.at(sshDropIn))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	gone := err != nil
 	conf, err := sshd.Effective(ctx, s.run)
 	if err != nil {
 		return err
 	}
-	confirmed := s.record.SSHConfirmed
-	keep := closed{Password: confirmed || !conf.Password, Keyboard: confirmed || !conf.Keyboard}
-	keep.Root = s.rootLine(string(present), conf, confirmed)
-	for _, line := range sshd.Parse(sshDropIn, string(present)) {
-		if line.Match != "" || len(line.Args) == 0 || !strings.EqualFold(line.Args[0], "no") {
-			continue
-		}
-		switch strings.ToLower(line.Keyword) {
-		case "passwordauthentication":
-			keep.Password = true
-		case "kbdinteractiveauthentication":
-			keep.Keyboard = true
+	// What ConfirmSSH has closed was in that file, and it is not known what sshd accepts after it has read the others. The end tells it.
+	if gone && s.finished() && s.record.SSHConfirmed {
+		if stale, err := sshd.Stale(ctx, s.run, s.at("/"), s.changedAt); err != nil || stale {
+			return err
 		}
 	}
-	// sshd may have read older files than those that count after the reload. If it certainly
-	// has not, or there is no administrator any more, the reload changes nothing for him.
-	unread := true
-	if _, err := s.adminCanLogIn(ctx); err != nil && s.finished() && !s.due(sshPart, false) {
-		if unread, err = s.sshUnread(ctx, conf); err != nil {
+	keep := saidBefore(string(present))
+	if !s.finished() { // what is turned off already, by whomever, is never turned on again
+		keep = closed{Password: keep.Password || !conf.Password, Keyboard: keep.Keyboard || !conf.Keyboard, Root: s.rootLine(keep.Root, conf, false)}
+	}
+	right := string(present) == string(render("sshd.conf", keep))
+	if s.finished() {
+		if right && !s.due(sshPart, false) {
+			return nil
+		}
+		if reason, err := s.sshDiffers(ctx, conf); err != nil || reason != "" {
+			return err
+		}
+		others := func(path string) (time.Time, error) {
+			if path == s.at(sshDropIn) || path == s.at(filepath.Dir(sshDropIn)) {
+				return time.Time{}, nil
+			}
+			return s.changedAt(path)
+		}
+		if stale, err := sshd.Stale(ctx, s.run, s.at("/"), others); err != nil || stale {
 			return err
 		}
 	}
 	admitted := func() error {
 		_, err := s.adminCanLogIn(ctx)
-		if err == nil || !s.finished() {
-			return err
-		}
-		if user, lookupErr := s.lookup(s.record.AdminUser); lookupErr == nil && user == nil || !unread {
-			return nil // the end tells it
-		}
 		return err
 	}
-	if _, err := s.wanted(ctx, sshUnit); err != nil {
-		return err
-	}
-	if string(present) == string(render("sshd.conf", keep)) && conf.ExposesAuthInfo {
-		if !s.due(sshPart, false) {
-			reason, err := s.sshStale(ctx, conf)
-			if err != nil || reason == "" {
-				return err
-			}
-			s.note("Letting sshd read its files again: " + reason)
+	if right && conf.ExposesAuthInfo {
+		if reason, err := s.sshMoves(ctx, conf); err != nil || reason != "" {
+			return cmp.Or(err, errors.New(reason))
 		}
 		if err := admitted(); err != nil {
 			return err
@@ -134,37 +143,15 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 		}
 		return s.done(sshPart)
 	}
-	if s.finished() && !conf.ExposesAuthInfo && string(present) == string(render("sshd.conf", keep)) {
-		s.named["ssh ExposeAuthInfo"] = "another file in /etc/ssh turns ExposeAuthInfo off, so \"simple-panel ssh confirm\" cannot tell how a session was opened"
-		return nil
-	}
-	again := ""
-	err = s.changeSSH(ctx, keep, admitted, func(now sshd.Config) error {
+	return s.changeSSH(ctx, keep, admitted, func(now sshd.Config) error {
 		switch {
 		case !now.ExposesAuthInfo:
 			return errors.New("sshd does not use ExposeAuthInfo from " + sshDropIn + "; another file in /etc/ssh sets it")
 		case moreOpen(conf, now):
 			return errors.New("SSH would accept more than before")
 		}
-		again = turnedOff(conf, now)
 		return nil
 	})
-	if err == nil && confirmed && again != "" {
-		s.note("SSH accepted " + again + " again, although \"simple-panel ssh confirm\" had turned that off. It is off again.")
-	}
-	return err
-}
-
-// turnedOff names what sshd accepted before and does not accept now, or "".
-func turnedOff(before, now sshd.Config) string {
-	var names []string
-	if before.Passwords() && !now.Passwords() {
-		names = append(names, "passwords")
-	}
-	if before.Root && !now.Root {
-		names = append(names, "logins of root")
-	}
-	return strings.Join(names, " and ")
 }
 
 // changeSSH writes the drop-in and has sshd use it. If anything is not as
@@ -181,7 +168,7 @@ func (s *Setup) changeSSH(ctx context.Context, off closed, check func() error, e
 	if err != nil {
 		return err
 	}
-	if reason, err := s.checkSSHPorts(ctx, conf); err != nil {
+	if reason, err := s.sshMoves(ctx, conf); err != nil {
 		return err
 	} else if reason != "" {
 		return errors.New(reason)
@@ -239,39 +226,41 @@ func (s *Setup) reloadSSH(ctx context.Context, expect func(sshd.Config) error) e
 		return err
 	}
 	// The reload replaces the process that listens, but not at once.
-	if err := poll(ctx, func() error { return s.sshAnswers(ctx, conf) }); err != nil {
+	if err := poll(ctx, func() error { return s.sshAnswers(ctx, conf, false) }); err != nil {
 		return err
 	}
 	return s.checkSSHOpen(ctx)
 }
 
-// sshUnread reports whether the running sshd may not have read its files as they are now.
-// sshStale leaves out what was changed in the second of the reload, and a time that is still to come.
-func (s *Setup) sshUnread(ctx context.Context, conf sshd.Config) (bool, error) {
-	if reason, err := s.sshStale(ctx, conf); err != nil || reason != "" {
-		return true, err
+// sshDiffers says what the running sshd does otherwise than its files say, as far as one can see that, or returns "".
+func (s *Setup) sshDiffers(ctx context.Context, conf sshd.Config) (string, error) {
+	if reason, err := s.sshMoves(ctx, conf); err != nil || reason != "" {
+		return reason, err
 	}
-	return sshd.Touched(ctx, s.run, s.at("/"))
-}
-
-// sshStale says how one can see that the running sshd has not read its files as they are
-// now, or returns "".
-func (s *Setup) sshStale(ctx context.Context, conf sshd.Config) (string, error) {
-	stale, err := sshd.Stale(ctx, s.run, s.at("/"), s.changedAt)
-	if err != nil {
-		return "", err
-	}
-	if stale {
-		return "they were changed after it has read them", nil
-	}
-	if err := s.sshAnswers(ctx, conf); err != nil {
-		return err.Error(), nil //nolint:nilerr // this is the reason
+	if err := s.sshAnswers(ctx, conf, true); err != nil {
+		return "the SSH server does not do what its files say: " + err.Error() + ". " + s.readAgain(ctx, conf), nil //nolint:nilerr // this is the reason
 	}
 	return "", nil
 }
 
-// sshAnswers makes sure that the running sshd is as its files say.
-func (s *Setup) sshAnswers(ctx context.Context, conf sshd.Config) error {
+// openAgain reports whether the files of sshd allow what ConfirmSSH has turned off.
+func (s *Setup) openAgain(conf sshd.Config) bool {
+	return s.record.SSHConfirmed && (conf.Passwords() || conf.Root && s.record.AdminUser != "root")
+}
+
+// readAgain is what to do about files that sshd has not read. Only the owner knows how he gets in.
+func (s *Setup) readAgain(ctx context.Context, conf sshd.Config) string {
+	if _, err := s.adminCanLogIn(ctx); err != nil {
+		return "The setup leaves that as it is. Do not reload SSH or restart the server yet, or you may lock yourself out: " + err.Error()
+	}
+	if s.openAgain(conf) {
+		return "The setup leaves that as it is, and the next start of the SSH server lets in more. To prevent that, log in with your key and run: sudo simple-panel ssh confirm"
+	}
+	return "The setup leaves that as it is. If you are sure that you get in with your key, run: sudo systemctl reload ssh"
+}
+
+// sshAnswers makes sure that the running sshd is as its files say. same: it also accepts passwords if they allow them.
+func (s *Setup) sshAnswers(ctx context.Context, conf sshd.Config, same bool) error {
 	for _, at := range conf.Listen {
 		at = sshd.Local(at)
 		greeting, err := s.greeting(ctx, at.String())
@@ -299,6 +288,9 @@ func (s *Setup) sshAnswers(ctx context.Context, conf sshd.Config) error {
 			if !on && slices.Contains(methods, method) {
 				return fmt.Errorf("sshd still offers %s at %s, although its files turn that off", method, at)
 			}
+		}
+		if same && own.Password && own.Setting("authenticationmethods") == "any" && !slices.Contains(methods, "password") {
+			return fmt.Errorf("sshd offers no passwords at %s, although its files allow them", at)
 		}
 	}
 	return nil
@@ -334,7 +326,7 @@ func (s *Setup) ConfirmSSH(ctx context.Context, getenv func(string) string) erro
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	root := s.rootLine(string(present), before, true)
+	root := s.rootLine(saidBefore(string(present)).Root, before, true)
 	if err := s.checkMatchBlocks(root); err != nil {
 		return fmt.Errorf("%w\nSSH was not changed", err)
 	}

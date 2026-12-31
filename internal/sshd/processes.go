@@ -3,8 +3,10 @@ package sshd
 import (
 	"bufio"
 	"cmp"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -39,6 +41,16 @@ func (l Listener) Local() bool {
 		return strings.HasSuffix(l.Address, "7F")
 	}
 	return l.Address == "00000000000000000000000001000000"
+}
+
+// address is Address as people write it. Each four bytes are in the order of this processor, the last one first.
+func (l Listener) address() netip.Addr {
+	raw, _ := hex.DecodeString(l.Address) // without an error, the kernel has written it
+	for i := 0; i+4 <= len(raw); i += 4 {
+		slices.Reverse(raw[i : i+4])
+	}
+	address, _ := netip.AddrFromSlice(raw)
+	return address
 }
 
 // Listeners reads the TCP sockets of the system whose files are below root, which
@@ -192,6 +204,7 @@ func parent(root, pid string) string {
 type Process struct {
 	PID, Command string
 	Ports        []int // in ascending order
+	Listen       []netip.AddrPort
 }
 
 // Processes returns every running sshd, with root as for Listeners.
@@ -222,6 +235,7 @@ func Processes(root string) ([]Process, error) {
 			for _, socket := range waiting {
 				if target == "socket:["+socket.inode+"]" {
 					p.Ports = append(p.Ports, socket.Port)
+					p.Listen = append(p.Listen, netip.AddrPortFrom(socket.address(), uint16(socket.Port)))
 				}
 			}
 		}

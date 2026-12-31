@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs SimplePanel, a hosting control panel, on a clean Debian 13:
+# Installs SimplePanel, a hosting control panel, as the first command on a fresh Debian 13:
 #
 #   curl -fsSL https://HOST/install.sh | sudo bash
 #
@@ -8,7 +8,7 @@
 #
 #   curl -fsSL https://HOST/install.sh | sudo bash -s -- --email you@example.com
 #
-# It is safe to run again. Everything happens in main, which the last line
+# If it is interrupted, the same command goes on. Everything happens in main, which the last line
 # calls, so that a download cut short does nothing.
 set -euo pipefail
 
@@ -19,6 +19,7 @@ repo_key='@SP_REPO_KEY@'
 keyring=/usr/share/keyrings/simple-panel-archive-keyring.asc
 source_list=/etc/apt/sources.list.d/simple-panel.sources
 preferences=/etc/apt/preferences.d/simple-panel.pref
+terminal=/dev/tty
 
 # Used by add_repository and restore_files.
 saved=
@@ -144,6 +145,22 @@ SOURCE
 	trap - EXIT INT TERM HUP PIPE
 }
 
+# ask_first wants a yes before anything changes. Stdin is this script, so the answer comes from the terminal. If the
+# repository is there, somebody has said yes already, and an earlier run was interrupted.
+ask_first() {
+	local answer=
+	[[ " $* " != *' --non-interactive '* && ! -e $source_list ]] || return 0
+	{ : <"$terminal"; } 2>/dev/null ||
+		die "there is no terminal to ask a question on; to install without questions, add: -s -- --non-interactive --email you@example.com"
+	echo 'Is this a fresh Debian 13? SimplePanel sets up this server in its own way and overwrites'
+	printf 'the settings that are there. [y/N] '
+	read -r answer <"$terminal" || true
+	case $answer in
+	[yY] | [yY][eE][sS]) ;;
+	*) die 'nothing was changed' ;;
+	esac
+}
+
 main() {
 	[[ ($repo_url == http://* || $repo_url == https://*) && $repo_key == *'BEGIN PGP PUBLIC KEY BLOCK'* ]] ||
 		die "this is the template of the installer, without a repository and its key; download install.sh from the address where SimplePanel is published"
@@ -154,6 +171,7 @@ main() {
 	amd64 | arm64) ;;
 	*) die "SimplePanel needs an amd64 or arm64 processor" ;;
 	esac
+	ask_first "$@"
 
 	# apt's messages are read above, so they must be English.
 	export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8

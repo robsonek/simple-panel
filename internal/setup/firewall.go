@@ -26,7 +26,46 @@ func (s *Setup) firewallServer() firewall.Server {
 //
 // The page can change the rules at the same time, and ufw only locks its single commands, so this holds the lock of the agent.
 func (s *Setup) firewall(ctx context.Context) error {
+	if err := s.maskOtherFirewalls(ctx); err != nil {
+		return err
+	}
+	// First, because nobody can ask sshd for its ports before it has started.
+	if err := s.keep(ctx, sshUnit); err != nil {
+		return err
+	}
+	// Also if its files are broken: the ports at which it listens now stay open.
+	if err := errors.Join(s.keepSSHOpen(ctx)); err != nil {
+		return err
+	}
 	return s.exclusively(ctx, s.run, func() error { return s.closePorts(ctx) })
+}
+
+// otherFirewalls remove the rules of ufw when they start or stop. That of iptables-persistent is missing here: apt does not install it
+// beside ufw.
+var otherFirewalls = []string{"nftables.service", "firewalld.service"}
+
+// maskOtherFirewalls ends them for good, before ufw loads its rules. systemd reads the mask before it stops the service, so the command with
+// which nftables.service removes all rules at its end does not run any more.
+func (s *Setup) maskOtherFirewalls(ctx context.Context) error {
+	for _, unit := range otherFirewalls {
+		state, err := s.unitState(ctx, unit)
+		if err != nil {
+			return err
+		}
+		if state.load == "not-found" || state.masked() && !state.running() {
+			continue
+		}
+		s.note("Masking " + unit + ": it removes the rules of the firewall when it starts or stops")
+		if state.running() { // what it has removed so far may be from fail2ban as well, which then starts again
+			if err := s.mark("fail2ban"); err != nil {
+				return err
+			}
+		}
+		if _, err := s.command(ctx, systemctl, "mask", "--now", unit); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Setup) closePorts(ctx context.Context) error {
@@ -36,37 +75,27 @@ func (s *Setup) closePorts(ctx context.Context) error {
 		return err
 	}
 	if s.finished() && !there {
-		s.note(firewall.Path + " is gone, so the firewall begins anew: SSH is open to everybody. Your ports come back with \"Apply the rules again\" on the page Firewall")
+		s.note(firewall.Path + " is gone, so the firewall begins anew. SSH stays open to those for whom it was. Your ports come back with \"Apply the rules again\" on the page Firewall")
 	}
 	ports, err := s.sshPorts(ctx)
 	if err != nil {
 		return err
 	}
-	if len(s.sshAlone) > 0 {
-		err = server.Open(ctx, nil)
-	} else if err = s.letsAllIn(ctx, server, want); err == nil {
-		err = server.Clean(ctx, want, ports)
+	if err := s.letsAllIn(ctx, server, want); err != nil {
+		return err
 	}
-	if err != nil {
+	if err := server.Clean(ctx, want, ports); err != nil {
 		return err
 	}
 	state, err := server.Look(ctx, want, ports)
 	if err != nil {
 		return err
 	}
-	if _, err := s.wanted(ctx, ufwUnit); err != nil {
+	if err := s.wanted(ctx, ufwUnit); err != nil {
 		return err
 	}
 	if state.On && state.StaysOn && state.Refuses {
 		return nil
-	}
-	if len(s.sshAlone) > 0 {
-		s.firewallLeftOff = true
-		off := "off"
-		if state.On {
-			off = "off after the next start of the system, or lets in whatever no rule is about"
-		}
-		return fmt.Errorf("the firewall is %s, and the setup leaves that so, because it does not know for certain at which ports SSH has to stay open: %s", off, strings.Join(s.sshAlone, "; "))
 	}
 	if s.finished() {
 		s.note("Turning on the firewall, which was off")
@@ -84,7 +113,6 @@ func (s *Setup) closePorts(ctx context.Context) error {
 func (s *Setup) letsAllIn(ctx context.Context, server firewall.Server, want firewall.Wanted) error {
 	sessions, err := s.loggedIn(ctx)
 	if err != nil && len(want.SSH) > 0 {
-		s.firewallLeftOff = true
 		return fmt.Errorf("the firewall stays as it is, because it is not known who is logged in over SSH, and only some addresses get in at the next login: %w. Look at \"systemctl status systemd-logind\", and then run this command again", err)
 	}
 	for _, session := range sessions {
@@ -93,8 +121,7 @@ func (s *Setup) letsAllIn(ctx context.Context, server firewall.Server, want fire
 		} else if in {
 			continue
 		}
-		s.firewallLeftOff = true
-		way := "Put this address on the list for SSH first, on the page Firewall. Or end that session, with whatever runs in it: sudo loginctl terminate-session " + session.id
+		way := "Choose \"Change\" beside the port of SSH on the page Firewall and add this address first. Or end that session, with whatever runs in it: sudo loginctl terminate-session " + session.id
 		if len(want.SSH) == 0 {
 			way = "The firewall has no rules for IPv6: set IPV6=yes in /etc/default/ufw"
 		}

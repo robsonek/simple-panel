@@ -151,15 +151,12 @@ func newHost(t *testing.T) *host {
 	h.Handle = h.handle
 	h.start(t.TempDir())
 	for path, content := range map[string]string{
-		"/etc/os-release":    "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"13\"\nID=debian\n",
-		"/proc/meminfo":      "MemTotal:        2024380 kB\nMemFree:          100000 kB\n",
-		"/proc/swaps":        "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n",
-		"/proc/net/tcp":      procHeader,
-		"/proc/net/tcp6":     procHeader,
-		"/proc/net/if_inet6": "",
-		"/etc/resolv.conf":   "nameserver 192.0.2.53\n",
-		"/usr/sbin/sshd":     "",
-		"/etc/default/ssh":   "# Options to pass to sshd\nSSHD_OPTS=\n",
+		"/etc/os-release": "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"13\"\nID=debian\n",
+		"/proc/meminfo":   "MemTotal:        2024380 kB\nMemFree:          100000 kB\n",
+		"/proc/swaps":     "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n",
+		"/proc/net/tcp":   procHeader,
+		"/proc/net/tcp6":  procHeader,
+		"/usr/sbin/sshd":  "",
 		"/etc/ssh/sshd_config": "# comment\nInclude /etc/ssh/sshd_config.d/*.conf\n" +
 			"KbdInteractiveAuthentication no\nUsePAM yes\n",
 		"/etc/passwd":     "root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33::/var/www:/usr/sbin/nologin\nsimple-panel:x:990:990::/var/lib/simple-panel/panel:/usr/sbin/nologin\nadmin:x:1001:1001::/home/admin:/bin/bash\n",
@@ -537,6 +534,11 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 			h.write(ufw, "")
 			h.fw.Write(h.t, h.root)
 		}
+		if _, err := os.Stat(h.at("/usr/sbin/sshd")); err != nil && slices.Contains(c.Args, sshPackage) {
+			h.write("/usr/sbin/sshd", "")
+			delete(h.units, sshService)
+			h.sshdListens(650, 0, "/usr/sbin/sshd", 22)
+		}
 		if slices.Contains(c.Args, "fail2ban") {
 			h.mkdir("/etc/fail2ban/jail.d")
 			h.mkdir("/etc/fail2ban/filter.d")
@@ -550,6 +552,12 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 	case systemctl:
 		return h.systemctl(c.Args)
 	case "/usr/sbin/sshd":
+		if _, err := os.Stat(h.at(c.Path)); err != nil {
+			return sysrun.Result{}, err
+		}
+		if h.active(sshService) != "active" {
+			return exit(255, "", "Missing privilege separation directory: /run/sshd")
+		}
 		if c.Args[0] == "-T" {
 			of := map[string]string{}
 			if len(c.Args) == 3 {
@@ -753,6 +761,8 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 		load := "loaded"
 		if file == "masked" {
 			load = file
+		} else if unit == "firewalld.service" && h.units[unit] == "" {
+			load, file = "not-found", ""
 		}
 		active, sub, restarts := h.active(unit), "running", 0
 		if unit == swapUnit && !strings.Contains(h.read("/proc/swaps"), swapFile+" ") {
@@ -778,6 +788,9 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 		}
 	case "unmask":
 		h.enabled[unit] = "disabled"
+		if path := "/etc/systemd/system/" + unit; h.isMask(path) {
+			h.remove(path)
+		}
 	case "mask":
 		h.enabled[unit], h.units[unit] = "masked", "inactive"
 	case "is-active":
@@ -822,6 +835,12 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 	return sysrun.Result{}, nil
 }
 
+// isMask reports whether a path is what "systemctl mask" makes.
+func (h *host) isMask(path string) bool {
+	target, err := os.Readlink(h.at(path))
+	return err == nil && target == "/dev/null"
+}
+
 // touchSSH gives the files of sshd another time.
 func (h *host) touchSSH(at time.Time) {
 	h.t.Helper()
@@ -831,6 +850,12 @@ func (h *host) touchSSH(at time.Time) {
 		}
 	}
 }
+
+// ownPorts are those of the programs that listen in the end.
+var ownPorts = []struct {
+	port    int
+	program string
+}{{80, "nginx"}, {443, "nginx"}, {3306, "mariadbd"}}
 
 func (h *host) active(unit string) string { return cmp.Or(h.units[unit], "active") }
 
@@ -932,7 +957,7 @@ func (h *host) sshdConfigIn(root string, of map[string]string) string {
 		"usedns": "no", "refuseconnection": "no",
 	}
 	set := map[string]bool{}
-	var ports []string
+	var ports, addresses []string
 	matched := map[string]string{}
 	lists, matchedLists := map[string][]string{}, map[string][]string{}
 	files, err := filepath.Glob(filepath.Join(root, "/etc/ssh/sshd_config.d/*.conf"))
@@ -948,6 +973,7 @@ func (h *host) sshdConfigIn(root string, of map[string]string) string {
 		for line := range strings.Lines(string(data)) {
 			key, value, _ := strings.Cut(strings.Replace(strings.TrimSpace(line), "=", " ", 1), " ")
 			key = strings.Replace(strings.ToLower(key), "challengeresponse", "kbdinteractive", 1) // its old name
+			value = strings.Trim(value, `"`)
 			if key == "match" {
 				match = value
 				continue
@@ -967,8 +993,11 @@ func (h *host) sshdConfigIn(root string, of map[string]string) string {
 			if list {
 				lists[key] = append(lists[key], strings.Fields(value)...)
 			}
-			if key == "port" {
+			switch key {
+			case "port":
 				ports = append(ports, value)
+			case "listenaddress":
+				addresses = append(addresses, value)
 			}
 			if known && !set[key] {
 				values[key], set[key] = value, true
@@ -988,7 +1017,13 @@ func (h *host) sshdConfigIn(root string, of map[string]string) string {
 		ports = []string{"22"}
 	}
 	var b strings.Builder
+	for _, address := range addresses {
+		fmt.Fprintf(&b, "listenaddress %s:%s\n", address, ports[0])
+	}
 	for _, port := range ports {
+		if addresses != nil {
+			break
+		}
 		fmt.Fprintf(&b, "listenaddress [::]:%[1]s\nlistenaddress 0.0.0.0:%[1]s\n", port)
 	}
 	for _, key := range slices.Sorted(maps.Keys(values)) {

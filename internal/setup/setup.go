@@ -80,14 +80,10 @@ type Setup struct {
 	stepNow int
 	steps   []step
 
-	named  map[string]string // what the owner has changed, by a key: see Run
-	failed []string          // steps of a later run that ended with an error
+	failed []string // steps of a later run that ended with an error
 
-	firewallLeftOff bool // see closePorts
-
-	// sshAlone are the reasons for which a later run changes nothing about SSH and its ports
-	// in the firewall: the owner runs it in a way that the setup does not understand.
-	sshAlone []string
+	lost       bool // see LostRecord
+	lostDomain ident.Domain
 
 	// Tests replace these.
 	root       string
@@ -131,7 +127,7 @@ type Setup struct {
 // it does.
 func New(r sysrun.Runner, out io.Writer) *Setup {
 	s := &Setup{
-		run: r, out: out, named: map[string]string{},
+		run: r, out: out,
 		owner:        func(uid, gid int) (int, int) { return uid, gid },
 		ensureRepo:   apt.EnsureRepo,
 		install:      apt.Install,
@@ -210,22 +206,10 @@ func (s *Setup) Earlier() *Answers {
 // Run does everything that remains to be done after Check. If it fails or is
 // interrupted, another run continues.
 //
-// The first run is strict: it ends at the first error, and only a server on which
-// everything is as it should be is ready. On a server where the setup has finished, a run
-// checks and repairs, and every step has to follow this:
-//
-//   - Look at what really runs, not only at files, and repair what is broken: a service
-//     that has stopped, a file that is damaged or gone, a rule that the kernel lacks.
-//   - Respect what the owner has changed on purpose, such as a service that is disabled or
-//     a setting in a file of his own. Do not change it back, but put it into s.named with
-//     what it means and how to undo it. Only the firewall belongs to the panel. Never take a right or a key as broken that he may
-//     have taken away.
-//   - Do not end at the first deviation. Whatever a step cannot do goes on the list, and
-//     the other steps still come: they may repair what is more urgent.
-//
-// Such a run ends with "ready, except for" what is in s.named. It ends with an error if
-// something stays broken, if the panel cannot work, or if the server is not protected as
-// the setup has promised.
+// The first run ends at the first error. On a server where the setup has finished, a run brings everything back to what the
+// panel wants. It looks at what really runs and not only at files, repairs what is broken, and turns on what somebody has
+// turned off, but for the backups (withoutBackups) and what "ssh confirm" has closed. A key or a user that is gone does not come
+// back. If a step fails, the others still come, because they may repair what is more urgent, and the run ends with an error.
 func (s *Setup) Run(ctx context.Context, answers Answers) error {
 	if err := s.accept(ctx, answers); err != nil {
 		return err
@@ -270,18 +254,34 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 	if err := s.admits(ctx, answers.AdminUser, key); err != nil {
 		return err
 	}
-	// A new server asks for no password in front of the panel. If one has a password and no record, nobody has said
-	// that everybody may see the sign-in now.
-	hasPassword, err := s.exists(gatePasswords)
+	gate, err := s.exists(gatePasswords)
 	if err != nil {
 		return err
 	}
-	next := record{Answers: answers, NoGate: !hasPassword}
-	if old != nil {
-		next.NoGate, next.Ungated = old.NoGate, old.Ungated
+	// If that file is gone as well, nginx lets nobody in until the last step makes a new password.
+	present, err := os.ReadFile(s.at(panelConf))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	gate = gate || old == nil && bytes.Contains(present, []byte("auth_basic_user_file"))
+	lost, err := s.recordLost()
+	if err != nil {
+		return err
+	}
+	// A new server asks for no password in front of the panel. One whose record is gone is no new one: what protects it stays, as in
+	// every later run.
+	next := record{Answers: answers, NoGate: !gate, Finished: lost}
+	if lost && answers.AdminKey != (ident.SSHKey{}) { // only the first setup gives it to him later
+		user, _, err := s.loginOf(answers.AdminUser)
+		if err != nil {
+			return err
+		}
+		if err := s.addKey(ctx, *user, answers.AdminKey); err != nil {
+			return fmt.Errorf("add the SSH key of %s: %w", answers.AdminUser, err)
+		}
 	}
 	if old != nil {
-		next.ShownKey = old.ShownKey
+		next.NoGate, next.Ungated, next.ShownKey = old.NoGate, old.Ungated, old.ShownKey
 	}
 	if old != nil && old.AdminUser == answers.AdminUser {
 		next.EmergencyPassword = old.EmergencyPassword
@@ -323,7 +323,7 @@ func (s *Setup) load() error {
 	}
 	r := new(record)
 	if err := json.Unmarshal(data, r); err != nil {
-		return fmt.Errorf("%s: %w", agent.SetupPath, err)
+		return agent.DamagedSetup(err)
 	}
 	s.record = r
 	return nil

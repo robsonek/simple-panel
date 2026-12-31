@@ -346,7 +346,7 @@ send_files() {
 	# The units are for tests of backups that do not install the package, and the documentation
 	# has the commands that some tests try.
 	local files=("$2/vm.test" "$2/simple-panel" "$root/packaging/simple-panel-backup.service" "$root/packaging/simple-panel-backup.timer") more
-	for more in backups recovery php-without-sury laravel deployment wordpress status own-settings server; do
+	for more in installation backups recovery php-without-sury laravel deployment wordpress status own-settings server; do
 		files+=("$root/docs/$more.md")
 	done
 	for more in simple-panel_old.deb simple-panel_new.deb repos.tar pebble pebble-challtestsrv versitygw; do

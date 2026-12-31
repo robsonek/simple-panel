@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/firewall"
-	"github.com/robsonek/simple-panel/internal/firewall/firewalltest"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
@@ -64,18 +64,60 @@ func TestALaterSetupRemovesRulesOfOthers(t *testing.T) {
 	}
 }
 
-// The owner moves SSH to another port on a server that is set up.
+// Whatever removes the rules of ufw at its start or end is ended before ufw loads them, in each run, and named once.
+func TestOtherFirewallsAreMasked(t *testing.T) {
+	t.Parallel()
+	for _, unit := range otherFirewalls {
+		for _, first := range []bool{true, false} {
+			h := newHost(t)
+			if !first {
+				h.mustSetup(answers())
+				h.fw.On = false // it has flushed the rules of ufw
+				h.fw.Write(t, h.root)
+			}
+			h.units[unit], h.enabled[unit] = "active", "enabled"
+			before := len(h.lines())
+			h.mustSetup(answers())
+			lines := h.lines()[before:]
+			mask := slices.Index(lines, systemctl+" mask --now "+unit)
+			rules := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, ufw+" ") })
+			if h.enabled[unit] != "masked" || h.active(unit) == "active" || mask < 0 || rules < mask || strings.Count(h.out.String(), "Masking "+unit) != 1 {
+				t.Errorf("%s, first %v: masked at %d, ufw at %d\n%s", unit, first, mask, rules, h.out)
+			}
+			if !h.fw.On || !h.fw.Agrees() || h.fw.LetsIn(stranger, 25, "tcp") || !slices.Contains(lines, systemctl+" restart fail2ban.service") {
+				t.Errorf("%s, first %v: on %v, %q, or fail2ban did not start again", unit, first, h.fw.On, h.rules())
+			}
+			if h.mustSetup(answers()); strings.Contains(h.out.String(), "Masking") {
+				t.Errorf("%s, first %v: once more\n%s", unit, first, h.out)
+			}
+		}
+	}
+}
+
+// The owner moves SSH to another port on a server that is set up, or before a second run of the first setup.
 func TestMovingSSHLocksNobodyOut(t *testing.T) {
 	t.Parallel()
 	const move = "/etc/ssh/sshd_config.d/10-port.conf"
 	for name, command := range map[string]func(*host) error{
 		"setup":       func(h *host) error { return h.setup(answers()) },
 		"ssh confirm": func(h *host) error { return h.ConfirmSSH(h.t.Context(), session()) },
+		"the first setup, cut off": func(h *host) error {
+			if err := h.load(); err != nil {
+				return err
+			}
+			next := *h.record
+			next.Finished = false
+			if err := h.save(next); err != nil {
+				return err
+			}
+			return h.setup(answers())
+		},
 	} {
 		h := ready(t)
 		h.write(move, "Port 2222\n")
+		h.sshRead = time.Now().Add(-time.Hour) // so sshd has not read its files, which is no reason to reload it
 		err := command(h)
-		for _, want := range []string{"PID 650", "port 22,", "port 2222", "open in the firewall", "systemctl reload ssh"} {
+		for _, want := range []string{"port 22,", "port 2222", "open in the firewall", "systemctl reload ssh"} {
 			if err == nil || !strings.Contains(err.Error(), want) {
 				t.Errorf("%s: no %q in: %v", name, want, err)
 			}
@@ -93,34 +135,18 @@ func TestMovingSSHLocksNobodyOut(t *testing.T) {
 			t.Errorf("%s: confirm afterwards: %v", name, err)
 		}
 	}
-	// Another reason to refuse, and even a configuration that does not work.
+	// A configuration that does not work.
 	h := ready(t)
-	h.packages["apache2"] = "installed"
-	h.write(move, "Port 2222\n")
-	if err := h.setup(answers()); err == nil || !h.fw.LetsIn(stranger, 2222, "tcp") {
-		t.Errorf("Apache: %v, %q", err, h.rules())
-	}
-	h = ready(t)
 	h.sshdListens(650, 0, "/usr/sbin/sshd", 2200)
 	h.fail["/usr/sbin/sshd -T"] = "bad line"
 	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "bad line") || !h.fw.LetsIn(stranger, 2200, "tcp") {
 		t.Errorf("broken configuration: %v, %q", err, h.rules())
 	}
-	// sshd does not run right now. It may come back at the port that it had.
-	h = ready(t)
-	h.write(move, "Port 2222\n")
-	h.sshdListens(650, 0, "/usr/sbin/sshd")
-	if err := h.setup(answers()); err == nil || !h.fw.LetsIn(stranger, 22, "tcp") || !h.fw.LetsIn(stranger, 2222, "tcp") {
-		t.Errorf("without sshd: %v, %q", err, h.rules())
-	}
-	// Not before the server is ours.
+	// The first setup, whose firewall is off until then.
 	h = newHost(t)
-	h.write(ufw, "")
-	h.fw = firewalltest.New()
-	h.somebody()
 	h.write(move, "Port 2222\n")
-	if err := h.setup(answers()); err == nil || h.rules() != "" || strings.Contains(err.Error(), "open in the firewall") {
-		t.Errorf("a server that is not set up: %v, %q", err, h.rules())
+	if err := h.setup(answers()); err == nil || !h.fw.On || !h.fw.LetsIn(stranger, 22, "tcp") || !h.fw.LetsIn(stranger, 2222, "tcp") {
+		t.Errorf("the first setup: %v, %q", err, h.rules())
 	}
 }
 
@@ -131,7 +157,7 @@ func TestMovingSSHBesideRulesOfOthers(t *testing.T) {
 		h := ready(t)
 		h.somebody(rule)
 		h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 2222\n")
-		err := h.setup(answers())
+		err := h.ConfirmSSH(t.Context(), session()) // the setup removes such rules before it looks
 		for _, want := range []string{"may keep you out: ufw " + rule + ".", "\"Remove these rules\" on the page Firewall"} {
 			if err == nil || !strings.Contains(err.Error(), want) {
 				t.Errorf("%s: no %q in %v", rule, want, err)
@@ -166,7 +192,7 @@ func TestTheSetupLocksOutNobodyWhoIsLoggedIn(t *testing.T) {
 		change   func(h *host)
 		says     []string
 	}{
-		"a rule by hand":            {[]string{"admin " + stranger}, list, func(h *host) { h.somebody(byHand) }, []string{"admin is logged in over SSH from " + stranger, "Put this address on the list for SSH first", "with whatever runs in it: sudo loginctl terminate-session 3"}},
+		"a rule by hand":            {[]string{"admin " + stranger}, list, func(h *host) { h.somebody(byHand) }, []string{"admin is logged in over SSH from " + stranger, "Choose \"Change\" beside the port of SSH on the page Firewall and add this address first", "with whatever runs in it: sudo loginctl terminate-session 3"}},
 		"an open policy":            {[]string{"admin " + stranger}, list, func(h *host) { h.somebody("default allow incoming") }, []string{stranger}},
 		"the firewall is off":       {[]string{"admin " + stranger}, list, func(h *host) { h.somebody("disable") }, []string{stranger}},
 		"one of several":            {[]string{"admin " + office, "", "eve " + stranger, "admin " + office2}, list, func(h *host) { h.somebody(byHand) }, []string{"eve is logged in over SSH from " + stranger}},
@@ -244,13 +270,25 @@ func TestSetupAfterARuleForSSHByHand(t *testing.T) {
 			t.Errorf("%s:\n%s", rule, h.out)
 		}
 	}
-	// The file of the panel is gone. It begins anew, and says so.
-	h := ready(t)
-	if err := os.Remove(h.at("/etc/simple-panel/firewall.json")); err != nil {
-		t.Fatal(err)
-	}
-	if h.mustSetup(answers()); strings.Count(h.out.String(), "firewall.json is gone, so the firewall begins anew") != 1 || !h.fw.LetsIn(stranger, 22, "tcp") {
-		t.Errorf("%s", h.out)
+	// The file of the panel is gone. The list begins anew, and SSH is for those for whom it was: also for "ssh confirm", which only adds.
+	for _, limited := range []bool{true, false} {
+		h := ready(t)
+		if limited {
+			h.write(firewall.Path, `{"SSH": ["192.0.2.0/24", "2001:db8::/32"], "Rules": []}`)
+			h.mustSetup(answers())
+		}
+		h.remove(firewall.Path)
+		h.start(h.root)
+		if err := h.ConfirmSSH(t.Context(), session()); err != nil {
+			t.Error(err)
+		}
+		confirmed := h.rules()
+		if h.mustSetup(answers()); strings.Count(h.out.String(), "firewall.json is gone, so the firewall begins anew") != 1 || h.rules() != confirmed || h.fw.LetsIn(stranger, 22, "tcp") == limited || !h.fw.LetsIn(office, 22, "tcp") {
+			t.Errorf("limited %v, %q, after ssh confirm %q\n%s", limited, h.rules(), confirmed, h.out)
+		}
+		if h.mustSetup(answers()); strings.Contains(h.out.String(), "is gone") || h.rules() != confirmed {
+			t.Errorf("limited %v, once more: %q\n%s", limited, h.rules(), h.out)
+		}
 	}
 }
 

@@ -37,13 +37,19 @@ It does **not** do mail, DNS, a file manager, phpMyAdmin or accounts for custome
 
 ## Installation
 
-You need a clean Debian 13 on a virtual or physical machine and not in a container, amd64 or arm64, with at least 2 GB of memory. Run this there, as a user who can use `sudo`:
+You need a fresh Debian 13 on a virtual or physical machine and not in a container, amd64 or arm64, with at least 2 GB of memory. Run this there as the first command, as root:
 
 ```sh
-curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
+apt update && apt install -y curl && curl -fsSL https://robsonek.github.io/simple-panel/install.sh | bash
 ```
 
-If you are root, `| bash` is enough, and a small Debian needs `apt install curl` first. Whoever starts it is the administrator of the server from then on, and no other user is created for that. It asks for a domain for the panel, if you have one, an e-mail address for Let's Encrypt and, if you cannot log in with a key yet, your public SSH key. At the end it shows the address of the panel, a link with which you create your account, the command for logging in over SSH, and the recovery key of the backups. Save all of it at once, because it is not shown again. [Installation](https://robsonek.github.io/simple-panel/docs/installation.html) has the details, and the two steps that make the server safe afterwards.
+Or as another user who can use `sudo`:
+
+```sh
+sudo apt update && sudo apt install -y curl && curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
+```
+
+It asks for a domain for the panel, if you have one, an e-mail address for Let's Encrypt and, if you cannot log in with a key yet, your public SSH key. At the end it shows the address of the panel, a link with which you create your account, and the recovery key of the backups. Save all of it at once. [Installation](https://robsonek.github.io/simple-panel/docs/installation.html) has the two steps that make the server safe afterwards.
 
 ## Documentation
 

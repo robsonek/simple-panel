@@ -19,13 +19,15 @@ var resultPause = 4 * time.Second
 
 // result looks at the server as it is after all steps and returns what is wrong with it.
 // It does not rely on what the steps have done or found: that they have ended without an
-// error is no proof. What the owner has changed after the setup is not wrong and goes into
-// s.named, see Run.
+// error is no proof.
 //
 // A service that fails at its start is started again by systemd and runs for a moment each
 // time, so this looks at all of them twice.
 func (s *Setup) result(ctx context.Context) ([]string, error) {
-	services := slices.Concat([]service{nginxUnit, mariadbUnit, fail2banUnit}, panelUnits)
+	services, err := s.kept(ctx)
+	if err != nil {
+		return nil, err
+	}
 	before := map[string]string{}
 	for _, u := range services {
 		state, err := s.unitState(ctx, u.unit)
@@ -38,7 +40,7 @@ func (s *Setup) result(ctx context.Context) ([]string, error) {
 	var problems []string
 	for _, check := range []func(context.Context) ([]string, error){
 		s.resultPackages, s.resultFirewall, s.resultAdmin, s.resultSSH, s.resultUpdates,
-		s.resultWeb, s.resultPHP, s.resultMariaDB, s.resultBackups, s.resultPanel, s.resultFail2ban, s.resultNetwork,
+		s.resultWeb, s.resultPHP, s.resultMariaDB, s.resultBackups, s.resultPanel, s.resultFail2ban,
 	} {
 		found, err := check(ctx)
 		if err != nil {
@@ -67,25 +69,12 @@ func (s *Setup) result(ctx context.Context) ([]string, error) {
 	return problems, nil
 }
 
-// changed returns a problem before the end of the first setup, and otherwise names it as a
-// change of the owner.
-func (s *Setup) changed(key, text string) []string {
-	if !s.finished() {
-		return []string{text}
-	}
-	s.named[key] = text
-	return nil
-}
-
-// unitProblem says what is wrong with a unit, or returns "". One that somebody has turned
-// off is right as it is.
+// unitProblem says what is wrong with a unit, or returns "".
 func (s *Setup) unitProblem(ctx context.Context, u service) (string, error) {
 	state, err := s.unitState(ctx, u.unit)
 	switch {
 	case err != nil:
 		return "", err
-	case s.leaveOff(u, state):
-		return "", nil
 	case state.disabled():
 		return fmt.Sprintf("%s does not start with the system, and then %s", u.unit, u.without), nil
 	case !state.running() && !u.once:
@@ -126,12 +115,8 @@ func (s *Setup) resultPackages(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	tools, _, err := s.toolNames(ctx)
-	if err != nil {
-		return nil, err
-	}
 	var problems []string
-	for _, name := range slices.Concat(tools, []string{"nginx", "mariadb-server"}) {
+	for _, name := range slices.Concat(toolPackages, []string{sshPackage, "nginx", "mariadb-server"}) {
 		if state := states[name]; state != "installed" {
 			problems = append(problems, fmt.Sprintf("the package %s is not installed completely (%s)", name, orNone(state)))
 		}
@@ -178,23 +163,20 @@ func (s *Setup) packageStates(ctx context.Context) (map[string]string, error) {
 }
 
 func (s *Setup) resultFirewall(ctx context.Context) ([]string, error) {
-	problems, err := s.unitProblems(ctx, ufwUnit)
-	if err != nil {
-		return nil, err
-	}
+	var problems []string
 	state, _, isOn, err := s.lookAtFirewall(ctx)
 	switch {
 	case err != nil:
 		return nil, err
-	case !isOn && !s.firewallLeftOff: // the step has told it, with the reason
+	case !isOn:
 		problems = append(problems, "the firewall is off")
 	case isOn && !state.Refuses:
 		problems = append(problems, "the firewall lets in whatever no rule is about")
 	}
-	if isOn && !state.StaysOn && !s.firewallLeftOff {
+	if isOn && !state.StaysOn {
 		problems = append(problems, "the firewall is off after the next start of the system")
 	}
-	if closed := closedPorts(state, true); len(closed) > 0 && len(s.sshAlone) == 0 {
+	if closed := closedPorts(state, true); len(closed) > 0 {
 		problems = append(problems, "the firewall does not let in port "+strings.Join(closed, " and "))
 	}
 	return problems, nil
@@ -207,52 +189,65 @@ func (s *Setup) resultAdmin(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	if user == nil {
-		return s.changed("admin", fmt.Sprintf("the administrator %s does not exist any more. The panel does not need him; make sure that somebody else can log in and use sudo", name)), nil
+		if !s.finished() {
+			return []string{"the administrator " + name + " does not exist any more"}, nil
+		}
+		s.note(fmt.Sprintf("Warning: the administrator %s does not exist any more. The panel does not need him; make sure that somebody else can log in and use sudo", name))
 	}
 	return nil, nil
 }
 
+// sshOpenAgain is for whoever has opened SSH again after ConfirmSSH. The setup leaves it open: he may have lost his key.
+const sshOpenAgain = "SSH accepts passwords or logins of root again, although \"simple-panel ssh confirm\" has turned that off; to turn it off again, log in with your key and run: sudo simple-panel ssh confirm"
+
+// sshFileGone is for what ConfirmSSH has turned off. Nobody can tell from here what sshd accepts from everywhere, so the setup writes the
+// file only after that command.
+const sshFileGone = sshDropIn + " is gone, which had what \"simple-panel ssh confirm\" has turned off, so SSH can accept passwords again after its next start; to prevent that, log in with your key and run: sudo simple-panel ssh confirm"
+
 func (s *Setup) resultSSH(ctx context.Context) ([]string, error) {
+	if s.record.SSHConfirmed {
+		if there, err := s.exists(sshDropIn); err != nil {
+			return nil, err
+		} else if !there {
+			problems, err := s.unitProblems(ctx, sshUnit)
+			return append(problems, sshFileGone), err
+		}
+	}
 	conf, err := sshd.Effective(ctx, s.run)
 	if err != nil {
 		return nil, err
 	}
 	var problems []string
-	if s.record.SSHConfirmed && (conf.Passwords() || conf.Root && s.record.AdminUser != "root") {
-		problems = append(problems, "SSH accepts passwords or logins of root, although \"simple-panel ssh confirm\" has turned that off")
-	}
-	if len(s.sshAlone) > 0 {
-		return problems, nil
+	if s.openAgain(conf) {
+		problems = append(problems, sshOpenAgain)
 	}
 	more, err := s.unitProblems(ctx, sshUnit)
 	if err != nil {
 		return nil, err
 	}
 	problems = append(problems, more...)
-	reason, err := s.checkSSHPorts(ctx, conf)
-	if err != nil {
-		return nil, err
-	}
-	if reason != "" {
-		problems = append(problems, reason)
-	}
 	if !conf.ExposesAuthInfo {
-		problems = append(problems, s.changed("ssh ExposeAuthInfo", "another file in /etc/ssh turns ExposeAuthInfo off, so \"simple-panel ssh confirm\" cannot tell how a session was opened")...)
+		problems = append(problems, "ExposeAuthInfo is off in the files of the SSH server, so \"simple-panel ssh confirm\" cannot tell how a session was opened")
 	}
-	if reason, err := s.sshStale(ctx, conf); err != nil {
+	if reason, err := s.sshDiffers(ctx, conf); err != nil {
 		return nil, err
 	} else if reason != "" {
-		problems = append(problems, "the SSH server does not do what its files say: "+reason)
+		problems = append(problems, reason)
+	} else if stale, err := sshd.Stale(ctx, s.run, s.at("/"), s.changedAt); err != nil {
+		return nil, err
+	} else if stale {
+		text := "somebody has changed the files of the SSH server after it has read them. " + s.readAgain(ctx, conf)
+		if _, err := s.adminCanLogIn(ctx); err != nil { // after the next start of the server
+			problems = append(problems, text)
+		} else { // packages and cloud images do that too
+			s.note("Note: " + text)
+		}
 	}
 	return problems, nil
 }
 
 func (s *Setup) resultWeb(ctx context.Context) ([]string, error) {
-	problems, err := s.unitProblems(ctx, nginxUnit)
-	if err != nil {
-		return nil, err
-	}
-	var closed []string
+	var problems, closed []string
 	if err := poll(ctx, func() error { // see unitProblem
 		sockets, err := sshd.Listeners(s.root)
 		if err != nil {
@@ -275,11 +270,7 @@ func (s *Setup) resultWeb(ctx context.Context) ([]string, error) {
 	if data, err := os.ReadFile(s.at("/proc/sys/kernel/yama/ptrace_scope")); err == nil && strings.TrimSpace(string(data)) == "0" {
 		problems = append(problems, "kernel.yama.ptrace_scope is 0, so programs of a site can take over others of the same site")
 	}
-	if _, cron, err := s.toolNames(ctx); err != nil || !cron {
-		return problems, err
-	}
-	more, err := s.unitProblems(ctx, cronUnit)
-	return append(problems, more...), err
+	return problems, nil
 }
 
 func (s *Setup) resultPHP(ctx context.Context) ([]string, error) {
@@ -304,9 +295,9 @@ func (s *Setup) resultMariaDB(ctx context.Context) ([]string, error) {
 		return problems, err
 	}
 	if err := s.onlyLocalMariaDB(); err != nil {
-		problems = append(problems, s.changed("mariadb address", err.Error()+". The firewall closes its port, unless you have opened it")...)
+		problems = append(problems, err.Error())
 	}
-	if len(problems) > 0 || s.named[mariadbUnit.unit] != "" {
+	if len(problems) > 0 {
 		return problems, nil
 	}
 	if err := s.askMariaDB(ctx); err != nil {
@@ -315,21 +306,8 @@ func (s *Setup) resultMariaDB(ctx context.Context) ([]string, error) {
 	return problems, nil
 }
 
-// networkRules is under what the end of the setup names that the rules for what sites reach are not there.
-const networkRules = "network rules"
-
-func (s *Setup) resultNetwork(ctx context.Context) ([]string, error) {
-	if s.named[networkRules] != "" {
-		return nil, nil
-	}
-	return s.unitProblems(ctx, networkUnit)
-}
-
 func (s *Setup) resultBackups(ctx context.Context) ([]string, error) {
-	problems, err := s.unitProblems(ctx, backupTimer)
-	if err != nil {
-		return nil, err
-	}
+	var problems []string
 	if err := s.backupsWork(ctx, s.run); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -340,14 +318,7 @@ func (s *Setup) resultBackups(ctx context.Context) ([]string, error) {
 }
 
 func (s *Setup) resultPanel(ctx context.Context) ([]string, error) {
-	timer, err := s.mails()
-	if err != nil {
-		return nil, err
-	}
-	problems, err := s.unitProblems(ctx, append(timer, panelUnits...)...)
-	if err != nil {
-		return nil, err
-	}
+	var problems []string
 	// Right after its start it may still wait for the agent.
 	if err := poll(ctx, func() error {
 		if status, err := s.behindGate(ctx); err != nil {
@@ -399,16 +370,12 @@ func (s *Setup) fileProblem(path string, mode os.FileMode, gid int) string {
 
 func (s *Setup) resultFail2ban(ctx context.Context) ([]string, error) {
 	problems, err := s.unitProblems(ctx, fail2banUnit)
-	if err != nil || len(problems) > 0 || s.named[fail2banUnit.unit] != "" {
+	if err != nil || len(problems) > 0 {
 		return problems, err
 	}
-	enabled, err := s.enabledJails(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, jail := range enabled {
+	for _, jail := range jails {
 		if _, err := s.command(ctx, fail2banClient, "status", jail); err != nil {
-			problems = append(problems, fmt.Sprintf("fail2ban runs without the jail %s: %v", jail, err))
+			problems = append(problems, fmt.Sprintf("fail2ban runs without the jail %s", jail))
 		}
 	}
 	return problems, nil

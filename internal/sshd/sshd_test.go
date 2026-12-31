@@ -2,6 +2,7 @@ package sshd
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
@@ -157,8 +158,8 @@ func TestStaleNeedsToKnowWhenSshdHasReadItsFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct {
-		since          string
-		touched, fails bool
+		since        string
+		stale, fails bool
 	}{
 		{"", false, false},
 		{"@1", true, false},
@@ -167,8 +168,25 @@ func TestStaleNeedsToKnowWhenSshdHasReadItsFiles(t *testing.T) {
 		{"[not set]", false, true},
 	} {
 		r := &sysruntest.Fake{Handle: func(sysruntest.Call) (sysrun.Result, error) { return sysrun.Result{Stdout: tt.since + "\n"}, nil }}
-		if touched, err := Touched(t.Context(), r, root); touched != tt.touched || (err != nil) != tt.fails {
-			t.Errorf("%q: touched %v, %v", tt.since, touched, err)
+		if stale, err := Stale(t.Context(), r, root, Changed); stale != tt.stale || (err != nil) != tt.fails {
+			t.Errorf("%q: stale %v, %v", tt.since, stale, err)
+		}
+	}
+}
+
+// With other addresses in the files, sshd is no longer at the present one after a reload.
+func TestWhereSSHListens(t *testing.T) {
+	for _, tt := range []struct {
+		hex, files string
+		want       bool
+	}{
+		{"0500000A", "10.0.0.5:22", true}, {"0500000A", "0.0.0.0:22", true}, {"0500000A", "[::]:22", false}, {"0500000A", "10.0.0.5:2222", false}, {"00000000", "10.0.0.5:22", false},
+		{"B80D0120000000000000000005000000", "[2001:db8::5]:22", true}, {"B80D0120000000000000000005000000", "[::]:22", true}, {"B80D0120000000000000000005000000", "0.0.0.0:22", false},
+		{"000080FE000000000000000005000000", "[fe80::5%eth0]:22", true},
+	} {
+		at := netip.AddrPortFrom(Listener{Address: tt.hex}.address(), 22)
+		if got := (Config{Listen: []netip.AddrPort{netip.MustParseAddrPort(tt.files)}}).ListensAt(at); got != tt.want {
+			t.Errorf("%s with %s: %v", at, tt.files, got)
 		}
 	}
 }

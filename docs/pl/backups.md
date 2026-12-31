@@ -125,7 +125,7 @@ Jeśli masz na nie miejsce, zostaw je, nawet gdy dostawca robi kopię całej mas
 sudo systemctl disable --now simple-panel-backup.timer
 ```
 
-Kolejne uruchomienia instalatora tego nie zmieniają, a `sudo systemctl enable --now simple-panel-backup.timer` włącza kopie z powrotem. Kopie, które już są, zostają, dopóki ich [nie usuniesz](#removing-backups-by-hand). Pulpit ostrzega wtedy, że żadna kopia nie jest zaplanowana, a po kilku dniach, że ostatnia jest stara. Wybierz **Ukryj** obok każdego z tych ostrzeżeń, a żaden mail nie będzie o nich przypominać. Tak samo możesz zrobić, jeśli wystarczą Ci kopie na tym serwerze, a pulpit upomina się o te w zdalnym miejscu. Sam panel celowo nie może wyłączyć kopii: ktoś, kto się do niego włamie, nie może mieć takiej możliwości.
+Kolejne uruchomienia instalatora tego nie zmieniają (to jedyna rzecz, której nie włączają z powrotem), a `sudo systemctl enable --now simple-panel-backup.timer` włącza kopie z powrotem. Kopie, które już są, zostają, dopóki ich [nie usuniesz](#removing-backups-by-hand). Pulpit ostrzega wtedy, że żadna kopia nie jest zaplanowana, a po kilku dniach, że ostatnia jest stara. Wybierz **Ukryj** obok każdego z tych ostrzeżeń, a żaden mail nie będzie o nich przypominać. Tak samo możesz zrobić, jeśli wystarczą Ci kopie na tym serwerze, a pulpit upomina się o te w zdalnym miejscu. Sam panel celowo nie może wyłączyć kopii: ktoś, kto się do niego włamie, nie może mieć takiej możliwości.
 
 ## Zdalne miejsce na S3
 
