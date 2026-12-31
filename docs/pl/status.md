@@ -149,11 +149,11 @@ Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. `text
 | `service-replaced` | Miejsce crona zajął inny pakiet |
 | `service-old-program` | Usługa nadal działa w wersji sprzed aktualizacji |
 | `network-rules` | Brakuje reguł, które określają, z czym witryny mogą łączyć się w sieci, są nieaktualne albo nie wiadomo, czy wszystkie witryny na nie czekają |
-| `network-idle` | Witryny nie uruchamiają się z powodu reguł sieciowych |
+| `network-idle` | Niektóre witryny nadal się nie uruchamiają, choć ich reguły sieciowe są już na miejscu |
 | `network-waited` | Witryny nie uruchomiły się razem z serwerem z powodu reguł sieciowych |
 | `disk-full` | Dysk jest prawie pełny |
 | `reboot-needed` | Serwer wymaga ponownego uruchomienia z powodu aktualizacji |
-| `clock` | Nic nie ustawia zegara serwera |
+| `clock` | Zegar serwera nie jest synchronizowany |
 | `kernel-guard` | Jądro nie powstrzymuje witryn przed otwieraniem portów lub nietypowych rodzajów gniazd albo przed dostępem do gniazd innych witryn, moduł jednego z tych rodzajów jest nadal załadowany, witryna podsłuchuje, co uruchamia serwer, od startu serwera witryny działały bez tego wszystkiego albo konto człowieka ma ograniczenia przeznaczone tylko dla witryn |
 | `ssh-exceptions` | SSH robi wyjątki dla niektórych połączeń |
 | `ssh-old-config` | Ktoś zmienił pliki serwera SSH, a serwer jeszcze ich nie wczytał |

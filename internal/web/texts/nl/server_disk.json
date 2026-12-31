@@ -18,7 +18,7 @@
   "counting": "wordt gemeten…",
   "grown": {"one": "+{size} in {n} dag", "other": "+{size} in {n} dagen"},
   "shrunk": {"one": "−{size} in {n} dag", "other": "−{size} in {n} dagen"},
-  "not_all": "Niet alles kon worden gemeten, bijvoorbeeld omdat de site een map heeft afgesloten.",
+  "not_all": "Niet alles kon worden gemeten, bijvoorbeeld omdat de website een map heeft afgesloten.",
   "failed": "De laatste meting is niet geslaagd: {reason}",
   "backups": "Back-ups op deze server",
   "mariadb": "MariaDB zelf",

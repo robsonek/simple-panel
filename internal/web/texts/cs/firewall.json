@@ -112,10 +112,10 @@
   "stays_fixed": "Port zůstane tak, jak je, protože ho používá sám server ({purpose}).",
   "ask_lockout": "Kdo se dostává dovnitř jen díky pravidlu, které zmizí, už se nepřipojí. Kdo už připojený je, může pokračovat, dokud jeho spojení neskončí. Pokud je takové pravidlo vaší jedinou cestou k serveru, například přes VPN, odříznete si přístup.",
   "ask_also_closes": "Tato pravidla přidal panel, ale nejsou ve vašem seznamu. Zmizí také: {ports}.",
-  "ask_opens_again": "Tyto máte v seznamu, ale na serveru chybí. Také se znovu otevřou: {ports}.",
+  "ask_opens_again": "Tyto porty máte v seznamu, ale na serveru chybí. Také se znovu otevřou: {ports}.",
   "ask_others_go": "Tato pravidla nejsou z panelu. Zmizí také: {rules}.",
-  "ask_others_close": "Některá z nich někoho blokují. Ten se pak dostane všude, kam ho váš seznam pustí: {rules}.",
-  "ask_closes_rest": "Firewall pouští dovnitř každé připojení, pro které není pravidlo. Tím se to zavře.",
+  "ask_others_close": "Některá z nich někoho blokují: {rules}. Ten se pak dostane všude, kam ho váš seznam pustí.",
+  "ask_closes_rest": "Firewall propouští každé spojení, kterého se netýká žádné pravidlo. Tento krok to zavře.",
   "ask_apply_none": "Tento server nemá firewall, takže žádné pravidlo nelze použít a každý se dostane na každý port. Firewall nainstaluje příkaz „sudo simple-panel setup“.",
   "ask_apply_off": "Firewall je vypnutý, takže se každý dostane na každý port, předtím i potom."
 }

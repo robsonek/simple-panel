@@ -2,7 +2,7 @@
   "agent_could_not_check": "Agent serveru to nedokázal zkontrolovat. Důvod je v logu panelu.",
   "agent_late": "Agent serveru neodpověděl včas.",
   "agent_not_reached": "Panel se nemůže spojit se svým agentem, službou, která tento server spravuje.",
-  "addresses_unseen": "Adresy a rozsahy, například `192.0.2.7`, `198.51.100.0/24` nebo `2001:db8::/32`, oddělené mezerou nebo na samostatných řádcích. Panel zde vaši adresu nevidí, protože přicházíte přes proxy nebo tunel.",
+  "addresses_unseen": "Adresy a rozsahy, například `192.0.2.7`, `198.51.100.0/24` nebo `2001:db8::/32`, oddělené mezerou nebo na samostatných řádcích. Panel zde vaši adresu nevidí, protože se připojujete přes proxy nebo tunel.",
   "also_opens": "Zatím se nic neprovedlo, protože se tím otevře i něco dalšího, nebo není známo, zda se to stane. Níže si přečtěte, o co jde.",
   "also_opens_again": "Pokud chcete i to, vyplňte znovu prázdná pole a zadejte nový kód.",
   "authentication_code": "Ověřovací kód",

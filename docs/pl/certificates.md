@@ -1,6 +1,6 @@
 # Certyfikaty
 
-Dzięki certyfikatowi przeglądarki otwierają witrynę przez `https` bez ostrzeżenia. Panel zamawia go w Let's Encrypt dla każdej nowej witryny i sam go odnawia. Jeśli mimo to któryś wkrótce się kończy, ostrzega Cię panel, na stronie **Pulpit** i [mailem](notifications.md): Let's Encrypt do nikogo nie pisze.
+Dzięki certyfikatowi przeglądarki otwierają witrynę przez `https` bez ostrzeżenia. Panel zamawia go w Let's Encrypt dla każdej nowej witryny i sam go odnawia. Jeśli mimo to któryś ma się wkrótce skończyć, panel ostrzega Cię na stronie **Pulpit** i [mailem](notifications.md), bo Let's Encrypt do nikogo nie pisze.
 
 ## Skąd wziąć certyfikat
 

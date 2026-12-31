@@ -79,7 +79,7 @@ Usuń zaznaczenie pola **Witryna jest włączona** i wybierz **Zapisz i zastosuj
 
 Klucze SSH witryny nadal pozwalają się zalogować. Jeśli ktoś się do niej włamał, usuń także klucze na zakładce **SSH**.
 
-Serwer może odmawiać witrynie w [sieci](#what-a-site-reaches) więcej, niż mówi panel, na przykład dlatego, że ktoś przywrócił ją na serwerze z kopii. Wyłączenie witryny jej wtedy nie otwiera i nie otwiera jej też zmiana innych ustawień, dopóki witryna jest wyłączona. To samo dotyczy aplikacji za [odwrotnym proxy](#a-reverse-proxy), jeśli panel ma inną niż serwer. Różnicę pokazuje zakładka **Sieć**. **Zastosuj ponownie ustawienia** na zakładce Przegląd oraz włączenie witryny wprowadzają także sieć z panelu: mówią, co to otwiera, i wymagają kodu.
+Serwer może odmawiać witrynie w [sieci](#what-a-site-reaches) więcej, niż mówi panel, na przykład dlatego, że ktoś przywrócił ją na serwerze z kopii. Wyłączenie witryny nie otwiera wtedy tej sieci, a zmiana innych ustawień też tego nie robi, dopóki witryna jest wyłączona. To samo dotyczy aplikacji za [odwrotnym proxy](#a-reverse-proxy), jeśli panel ma inną niż serwer. Różnicę pokazuje zakładka **Sieć**. **Zastosuj ponownie ustawienia** na zakładce Przegląd oraz włączenie witryny wprowadzają także sieć z panelu: mówią, co to otwiera, i wymagają kodu.
 
 Ponowne włączenie witryny wymaga kodu. Strona, która o niego prosi, mówi, czym jest witryna, jakie ma nazwy, kto może ją otworzyć i z czym łączy się w sieci.
 
@@ -145,7 +145,7 @@ W Cloudflare wybierz dla SSL/TLS „Full (strict)”. Przy „Flexible” odwied
 
 ## Z czym łączy się witryna
 
-Sieć każdej witryny jest zamknięta: jej programy mają dostęp do tego, czego potrzebuje prawie każda witryna, i do niczego więcej na tym serwerze ani w jego sieciach prywatnych. Dzięki temu ktoś, kto się do niej włamał, nie przejdzie z niej dalej do Twoich innych aplikacji i serwerów. Na to, czego witryna potrzebuje poza tym, zezwalasz na jej zakładce **Sieć**, podając port albo adres.
+Sieć każdej witryny jest zamknięta: jej programy mają dostęp do tego, czego potrzebuje prawie każda witryna, i do niczego więcej na tym serwerze ani w jego sieciach prywatnych. Dzięki temu ktoś, kto włamał się do witryny, nie przejdzie z niej dalej do Twoich innych aplikacji i serwerów. Na to, czego witryna potrzebuje poza tym, zezwalasz na jej zakładce **Sieć**, podając port albo adres.
 
 Bez tego witryna ma dostęp tylko do:
 

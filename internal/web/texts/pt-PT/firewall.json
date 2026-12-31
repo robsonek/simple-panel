@@ -23,7 +23,7 @@
   "no_ipv6": "Não tem regras para IPv6, por isso ninguém entra por essa via.",
   "doubt_waits": "Há uma alteração que ainda não está no servidor.",
   "doubt_failed": "A última alteração falhou ou foi interrompida.",
-  "doubt_differs": "Uma alteração destas regras só foi feita a meio: {rules}.",
+  "doubt_differs": "Uma alteração destas regras ficou a meio: {rules}.",
   "doubt_ports": {
     "one": "{n} das [suas portas](ports) não está como de costume.",
     "many": "{n} das [suas portas](ports) não estão como de costume.",
@@ -34,7 +34,7 @@
     "many": "{n} das [portas do servidor](fixed) não estão claramente abertas.",
     "other": "{n} das [portas do servidor](fixed) não estão claramente abertas."
   },
-  "doubt_others": {"one": "{n} [regra que não está na sua lista](others) desaparece com a próxima alteração.", "many": "{n} [regras que não estão na sua lista](others) desaparecem com a próxima alteração.", "other": "{n} [regras que não estão na sua lista](others) desaparecem com a próxima alteração."},
+  "doubt_others": {"one": "{n} [regra que não está na sua lista](others) desaparece com a próxima alteração.", "many": "{n} de [regras que não estão na sua lista](others) desaparecem com a próxima alteração.", "other": "{n} [regras que não estão na sua lista](others) desaparecem com a próxima alteração."},
   "doubt_containers": "Um programa chamado docker-proxy está à escuta em {ports}. As portas do Docker costumam contornar esta firewall, digam o que disserem as regras.",
   "open": "Aberta",
   "open_to_all": "Aberta a todos",
@@ -76,7 +76,7 @@
   "field_note": "Nota (opcional)",
   "extra_what": "Criada pelo painel, mas não está na sua lista",
   "ports_of_server": "Portas do servidor",
-  "fixed_what": "O painel não pode fechá-las, mas pode escolher quem acede ao SSH.",
+  "fixed_what": "O painel não pode fechá-las, mas é possível escolher quem acede ao SSH.",
   "blocked": "Se o SSH não permitir a sua entrada, o seu endereço pode estar bloqueado por causa de palavras-passe erradas. [O que fazer](help)",
   "other_rules": "Outras regras",
   "others_what": "Alguém as criou no servidor com `ufw`, ou a lista já não as tem. Desaparecem com a próxima alteração da firewall, que pergunta por elas.",
@@ -122,7 +122,7 @@
   "ask_also_closes": "O painel criou estas regras, mas não estão na sua lista. Também desaparecem: {ports}.",
   "ask_opens_again": "Estas estão na sua lista, mas faltam no servidor. Também se abrem de novo: {ports}.",
   "ask_others_go": "Estas regras não são do painel. Também desaparecem: {rules}.",
-  "ask_others_close": "Algumas delas impedem alguém de entrar, que depois entra onde a sua lista o permitir: {rules}.",
+  "ask_others_close": "Algumas delas impedem a entrada a alguém, que depois entra onde a sua lista o permitir: {rules}.",
   "ask_closes_rest": "A firewall deixa entrar todas as ligações para as quais não há regra. Isto fecha essa possibilidade.",
   "ask_apply_none": "Este servidor não tem firewall, por isso nenhuma regra pode ser aplicada, e todos acedem a todas as portas. O comando «sudo simple-panel setup» instala uma.",
   "ask_apply_off": "A firewall está desativada, por isso todos acedem a todas as portas, antes e depois disto."

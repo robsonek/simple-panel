@@ -90,7 +90,7 @@
   "kept_all": "aussi longtemps que le stockage les garde. Ce serveur n’y supprime rien.",
   "nobody_said": "Pas encore indiqué",
   "nothing_deleted_there": "Rien n’y est supprimé tant que vous n’avez pas dit pour combien de jours les garder.",
-  "keep_longer": "Indiquez pendant combien de jours les garder toutes, au moins 3, et pour combien des dernières semaines et des derniers mois garder la plus récente de chacun. La commande dit combien de sauvegardes disparaissent avant d’en supprimer :",
+  "keep_longer": "Indiquez pendant combien de jours les garder toutes, au moins 3, et pour combien des dernières semaines et des derniers mois garder la plus récente de chacun. La commande dit combien de sauvegardes disparaissent avant d’en supprimer :",
   "what_goes": "Ce qui est plus ancien disparaît pour de bon : de ce serveur tout de suite, de l’emplacement distant avec la prochaine sauvegarde.",
   "read_more": "En savoir plus",
   "remote_place": "Emplacement distant",

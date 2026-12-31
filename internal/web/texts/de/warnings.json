@@ -65,7 +65,7 @@
   "network_unsure": "Es ist nicht bekannt, ob alle Websites auf ihre Regeln warten",
   "network_unsure_text": "Die Regeln sind da. Aber eine Website, deren Dateien beschädigt sind, könnte nach einem Neustart des Servers ohne sie starten. Das Panel sieht alle paar Minuten wieder nach.",
   "network_waited": "Websites sind nicht mit dem Server gestartet",
-  "network_waited_text": "Die Regeln dafür, was diese Websites im Netzwerk erreichen, ließen sich beim Start nicht laden, und ohne sie startet keine Website: {sites}. Das Panel startet sie, sobald die Regeln da sind. Beim nächsten Start könnte es wieder geschehen, und bis dahin bleibt diese Meldung. Um den Grund zu sehen, führen Sie auf dem Server diesen Befehl aus:",
+  "network_waited_text": "Die Regeln dafür, was diese Websites im Netzwerk erreichen, ließen sich beim Start nicht laden, und ohne sie startet keine Website. Es geht um {sites}. Das Panel startet sie, sobald die Regeln da sind. Beim nächsten Start könnte es wieder geschehen, und bis dahin bleibt diese Meldung. Um den Grund zu sehen, führen Sie auf dem Server diesen Befehl aus:",
   "guard_name": "Eine Website kann erfahren, was dieser Server startet",
   "guard_name_text": "Mehr als das kann sie damit nicht tun. Um das zu beenden, deaktivieren Sie diese Website im Panel. Die Programme der Website enden innerhalb einer halben Minute, und gleich danach übernimmt das Panel den Namen, sodass diese Meldung verschwindet. Aktivieren Sie die Website dann wieder. Auch ein Neustart des Servers beendet es.",
   "guard_module": "Der Kernel hat ein Modul, das keine Website braucht",
@@ -255,6 +255,6 @@
   "nobody_looks": "Es wird nicht nach Problemen gesucht, über die eine E-Mail zu senden wäre",
   "nobody_looks_text": "Der Timer dafür ist aus, oder seit einer Stunde ist nichts dabei herausgekommen. Bis das vorbei ist, stehen neue Probleme nur hier. Um ihn wieder einzuschalten, führen Sie auf dem Server diesen Befehl aus:",
   "files_old": "Einige Dateien des Panels konnten nicht geschrieben werden",
-  "files_old_text": "Sie bleiben, wie sie waren, daher laufen die Websites weiter wie bisher. Das Panel versucht es von selbst noch einmal.",
+  "files_old_text": "Diese Dateien bleiben, wie sie waren, daher laufen die Websites weiter wie bisher. Das Panel versucht es von selbst noch einmal.",
   "files_odd": "Etwas an den Dateien des Panels ist nicht so, wie es sein sollte"
 }

@@ -45,13 +45,13 @@ Jeśli jedno miejsce zawiedzie, drugie działa dalej. Strony **Pulpit** i **Kopi
 
 ### Co mówi strona Kopie zapasowe
 
-W części **Stan** przy każdym miejscu jest jedno słowo, które mówi, jak się ono ma:
+W części **Stan** jedno słowo mówi, w jakim stanie jest każde miejsce:
 
 - **W porządku**: ostatnia kopia całości się udała i jest aktualna, a ostatnie sprawdzenie niczego nie wykryło.
 - **Nie udało się**: ostatnia kopia całości się nie udała albo została przerwana, cotygodniowe sprawdzenie wykryło problem albo nie udało się zapisać jakiejś witryny. Powód jest na górze strony, a jeśli chodzi o pojedyncze witryny, na liście **Witryny z problemem**. **Otwórz** prowadzi do zakładki **Kopie zapasowe** witryny, gdzie możesz zrobić jej kopię albo przywrócić wcześniejszą.
-- **Za stara**: ostatnia udana jest zbyt dawna albo żadna się jeszcze nie zakończyła, choć serwer używa tego miejsca już wystarczająco długo. Jeśli serwer był przez jakiś czas wyłączony, nowa kopia zaczyna się sama.
+- **Za stara**: ostatnia udana kopia powstała zbyt dawno temu albo żadna się jeszcze nie zakończyła, choć serwer używa tego miejsca już wystarczająco długo. Jeśli serwer był przez jakiś czas wyłączony, nowa kopia zaczyna się sama.
 - **Jeszcze bez kopii**: pierwsza kopia całości dopiero powstanie.
-- **Nie wiadomo**: serwer nie potrafi podać wszystkiego, co jest do tego potrzebne, na przykład dlatego, że jego zegar chodzi albo chodził źle, że od trzech tygodni nie było sprawdzenia albo że nie da się odczytać ustawień zdalnego miejsca. Informuje o tym także góra strony. `sudo simple-panel setup` ustawia zegar, a `sudo simple-panel backup setup` tworzy nowe ustawienia zdalnego miejsca.
+- **Nie wiadomo**: serwer nie potrafi podać wszystkiego, co jest do tego potrzebne, na przykład dlatego, że jego zegar chodzi albo chodził źle, że od trzech tygodni nie było sprawdzenia albo że nie da się odczytać ustawień zdalnego miejsca. Tę informację widać też na górze strony. `sudo simple-panel setup` ustawia zegar, a `sudo simple-panel backup setup` tworzy nowe ustawienia zdalnego miejsca.
 
 Jeśli w którymś miejscu żadna stara kopia nie jest usuwana, ostrzeżenie nad jego nazwą podaje powód.
 
@@ -69,7 +69,7 @@ Zakładka **Kopie zapasowe** witryny mówi to samo o tej jednej witrynie: **Zapi
 
 Nowa witryna, która nie ma jeszcze kopii, to nie problem: obejmie ją następna kopia całości. Ostrzeżenie znika, gdy w tym samym miejscu uda się następna kopia witryny, bez względu na to, kto ją zaczął.
 
-Jeśli serwer był przez jakiś czas wyłączony, sam robi potem kopię, a panel nie nazywa miejsca zbyt starym, zanim się ona nie zakończy. W innych przypadkach ostrzega, gdy w jednym z miejsc brakuje dwóch kopii z rzędu: po 12, 24 lub 48 godzinach, jeśli kopie powstają co 6, 12 lub 24 godziny. Przy kopiach co godzinę ostrzega po 6 godzinach, bo tyle może trwać wysyłanie. Tę samą granicę **Pulpit** stosuje do czasu, przez jaki serwer działa bez pierwszej kopii w danym miejscu.
+Jeśli serwer był przez jakiś czas wyłączony, sam robi potem kopię, a dopóki się ona nie zakończy, panel nie uznaje kopii w danym miejscu za zbyt starą. W innych przypadkach ostrzega, gdy w jednym z miejsc brakuje dwóch kopii z rzędu: po 12, 24 lub 48 godzinach, jeśli kopie powstają co 6, 12 lub 24 godziny. Przy kopiach co godzinę ostrzega po 6 godzinach, bo tyle może trwać wysyłanie. Tę samą granicę **Pulpit** stosuje do czasu, przez jaki serwer działa bez pierwszej kopii w danym miejscu.
 
 Miejsca są używane jedno po drugim: najpierw każda witryna jest zapisywana na serwerze, a potem każda w zdalnym miejscu. Dzięki temu żadna witryna nie czeka z zapisaniem na serwerze, aż inna zostanie wysłana. Nowa kopia całości zaczyna się jednak dopiero po zakończeniu poprzedniej: dopóki trwa zdalna, nie zaczyna się nowa lokalna. Wolne wysyłanie do zdalnego miejsca opóźnia więc następną kopię każdej witryny, także tę na serwerze: jeśli wysyłanie trwa u Ciebie godzinami, lokalnych kopii jest mniej, niż wynika z ustawień.
 
@@ -90,7 +90,7 @@ sudo simple-panel backup retention --days 30 --weeks 8 --months 12
 
 Dotyczy to tak samo serwera i zdalnego miejsca:
 
-- To, czego nie podasz, zostaje bez zmian, więc samo `--days 30` nie zmienia niczego w tygodniach i miesiącach. `--weeks 0 --months 0` je wyłącza. Dni są co najmniej 3.
+- To, czego nie podasz, zostaje bez zmian, więc samo `--days 30` nie zmienia niczego w tygodniach i miesiącach. `--weeks 0 --months 0` je wyłącza. Najmniejsza liczba dni to 3.
 - Zanim jakakolwiek kopia zniknie, polecenie podaje, ile ich zniknie w każdym miejscu i z kiedy jest najstarsza, i pyta o zgodę. Te z serwera znikają od razu, a te ze zdalnego miejsca przy następnej kopii całości. Najnowsza kopia każdej witryny, która jest na serwerze, zawsze zostaje.
 - Zawsze pyta o miejsce, w którym w chwili podłączenia były już kopie. Dopóki nie podasz, ile kopii przechowywać, nic nie jest tam usuwane.
 - Bieżący tydzień i miesiąc liczą się, gdy tylko mają kopię: jeśli kopia jest w każdym miesiącu, 12 miesięcy sięga w grudniu do ostatniej kopii ze stycznia. Tydzień zaczyna się w poniedziałek, a wszystkie czasy są w UTC.
@@ -321,13 +321,13 @@ Komunikaty serwera są po angielsku, więc podajemy je tu tak, jak je zobaczysz.
      { sudo find / \( -path /proc -o -path /sys \) -prune -o -printf '%U\n%G\n'; cut -d: -f3 /etc/passwd /etc/group; ps -eo uid=,ruid=,suid=,gid=; sudo grep -oE '"(Next)?UID": *[0-9]+' /root/panel-backup/panel/accounts.json; } | grep -oE '[0-9]+' | awk '$1 >= 20000 && $1 < 29999 && $1 > n { n = $1 } END { print n ? n + 1 : 20000 }'
      ```
 
-  3. Otwórz plik i wpisz ten numer przy `NextUID`, zawsze.
+  3. Otwórz plik i w każdym przypadku wpisz ten numer przy `NextUID`.
 
      ```sh
      sudo nano /root/panel-backup/panel/accounts.json
      ```
 
-     Witryny, która powstała po tej kopii, w pliku nie ma. Dopisz ją do `Users`, bo inaczej panel jej nie zmieni ani nie usunie i nie utworzy żadnej innej. `grep '^sp_' /etc/passwd` podaje wszystkie witryny, każdą z jej użytkownikiem, numerem i domeną, tą po `/var/www`. Z jedną witryną cały plik wygląda tak:
+     Witryny, która powstała po tej kopii, w pliku nie ma. Dopisz ją do `Users`, bo inaczej panel jej nie zmieni ani nie usunie i nie utworzy żadnej innej. `grep '^sp_' /etc/passwd` podaje wszystkie witryny, każdą z jej użytkownikiem, numerem i domeną, która stoi po `/var/www`. Z jedną witryną cały plik wygląda tak:
 
      ```json
      {"NextUID": 20001, "Users": {"sp_example_com_a379a6": {"Domain": "example.com", "UID": 20000}}}
@@ -353,7 +353,7 @@ Komunikaty serwera są po angielsku, więc podajemy je tu tak, jak je zobaczysz.
 - **„MariaDB does not have the database ... any more”**: tej bazy danych już nie ma, bo usunęła ją sama witryna. Jej użytkownik bazy danych może to zrobić. Nowe kopie zawierają wszystko inne. Ostatnia, w której ta baza jest, zostaje, dopóki nie zdecydujesz: przywróć z niej bazy danych witryny albo usuń tę bazę w panelu, jeśli nie jest potrzebna.
 - **Wyłączony harmonogram albo brak repozytorium**: `sudo simple-panel setup` możesz uruchomić w każdej chwili. Włącza kopie z powrotem, chyba że ktoś je wyłączył, tworzy nowe repozytorium, jeśli go nie ma, i o tym informuje.
 - **Sprawdzenie wykryło błąd**: coś w repozytorium jest uszkodzone. Przenieś katalog `/var/backups/simple-panel` w inne miejsce i uruchom `sudo simple-panel setup`, a w przypadku zdalnego miejsca użyj innego katalogu, żeby nowe kopie były dobre. Zachowaj stare repozytorium: większość nadal da się odczytać.
-- **Tworzenie kopii zostało przerwane**, na przykład przez ponowne uruchomienie serwera: to, do czego nie doszło, ma tylko wcześniejsze kopie. Nadrobi to następna kopia całości. Aby zrobić ją od razu, wybierz **Zrób teraz kopię całości** na stronie **Kopie zapasowe**.
+- **Tworzenie kopii zostało przerwane**, na przykład przez ponowne uruchomienie serwera: to, czego nie udało się już zapisać, ma tylko wcześniejsze kopie. Nadrobi to następna kopia całości. Aby zrobić ją od razu, wybierz **Zrób teraz kopię całości** na stronie **Kopie zapasowe**.
 - **Przywracanie zostało przerwane**, na przykład przez ponowne uruchomienie serwera: w ciągu minuty od startu panel przywraca witrynę do poprzedniego stanu.
 - **„... could not all be created again”** po nieudanym przywracaniu: tabele i pliki są takie jak przedtem, ale MariaDB odrzuciła któryś z widoków, wyzwalaczy, procedur lub funkcji, zwykle dlatego, że utworzył go root, a użytkownikowi witryny tego nie wolno. Komunikat podaje nazwę pliku, w którym są wszystkie, i polecenie, które wczytuje go jako użytkownik bazy danych, na przykład `sudo cat /var/lib/simple-panel/backup/kept/shop-20261223-100000.sql | mariadb --sandbox --binary-mode --skip-local-infile --force --user=shop --password shop`. Pyta ono o hasło tego użytkownika, które jest w konfiguracji witryny, i tworzy wszystko, co wolno mu utworzyć. **Nigdy nie wczytuj tego pliku jako root MariaDB**, także przez `sudo mariadb`: jego zawartość napisała witryna, a ktoś, kto się do niej włamał, może ukryć tam instrukcje, które wykonałyby się wtedy z pełnymi uprawnieniami. Przeczytaj plik i utwórz ręcznie to, co utworzył root. Potem zastosuj ponownie ustawienia witryny w panelu.
 - **„Something still holds a lock on the database ...”**: transakcja, która została przygotowana (`XA PREPARE`) i porzucona, trzyma swoje blokady bez żadnego połączenia, a przywracanie lub usuwanie czeka na nią na próżno. Zwykłe aplikacje takich nie używają, więc może to być dzieło kogoś, kto włamał się do witryny. Komunikat podaje, ile ich jest, i zawiera gotowe polecenie, które je kończy; MariaDB nie mówi, do której witryny należą. Użyj tylko tego polecenia. **Nie wklejaj do powłoki ID, które wypisuje `XA RECOVER`**: wybrała je witryna i może ono zawierać polecenie.

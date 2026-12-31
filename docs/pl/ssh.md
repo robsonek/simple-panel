@@ -70,7 +70,7 @@ Pliki do witryny kopiuj jako użytkownik tej witryny. Jeśli skopiuje je adminis
 3. Uruchom `sudo systemctl reload ssh`. Nie zamykaj swojej sesji i zaloguj się w drugiej: `ssh -p 2222` i adres jak dotąd.
 4. Uruchom `sudo simple-panel setup` jeszcze raz. Zamknie to poprzedni port.
 
-Jeśli najpierw przeładujesz SSH, zapora nie wpuści Cię na nowym porcie. Otwarta sesja działa dalej: uruchom w niej to polecenie.
+Jeśli najpierw przeładujesz SSH, zapora nie wpuści Cię na nowym porcie. Otwarta sesja działa dalej: uruchom w niej instalator.
 
 Jeśli SSH nadal używa też poprzedniego portu, wiersz `Port` jest jeszcze w innym pliku. Znajdzie go `sudo grep -ri '^port' /etc/ssh`.
 

@@ -12,7 +12,7 @@ Na stronie **Pulpit** patrz najpierw na samą górę:
 - **Może poczekać** ma po jednym wierszu na każdą rzecz, która nie jest niebezpieczna. Wiersz ze strzałką mówi o niej więcej.
 - **Wszystko w porządku:** mówi o tym zielony wiersz, jeśli nie ma nic z powyższych. „Wszystko, co sprawdza panel, jest w porządku” pojawia się tylko wtedy, gdy naprawdę wszystko udało się sprawdzić. „Teraz nic nie wymaga Twojej uwagi” znaczy, że jest coś jeszcze, ale nikt nie musi się tym zajmować: [zalecenie](#recommendations), witryna, która jest wyłączona albo właśnie zmieniana, lub reguła zapory spoza panelu. Nieudanego zadania crona nigdy nie ma na pulpicie: mówią o nim strony jego witryny.
 
-Rozwiązany problem znika. Jeśli wiesz o nim i ma zostać tak, jak jest, wybierz obok niego **Ukryj** i potwierdź to kodem: nie ma go wtedy w żadnym [mailu](notifications.md) ani na liście, tylko pod nią, w wierszu, który mówi, ile rzeczy jest ukrytych. **Pokaż znowu** w tym miejscu to cofa. Ukryta jest tylko ta jedna rzecz: jeśli to samo dotknie innej witryny lub usługi, jeśli ostrzeżenie stanie się czerwone albo jeśli problem minie i wróci, pojawi się znowu sam. Nie da się ukryć tego, że agent panelu nie odpowiada, ani tego, że maile nie wychodzą, bo wtedy o niczym innym nikt by się nie dowiedział. Nie da się też ukryć kopii zapasowych, które mogą być uszkodzone, ani tego, że witryny mogą nie być od siebie odizolowane.
+Rozwiązany problem znika. Jeśli o jakimś już wiesz i ma zostać tak, jak jest, wybierz obok niego **Ukryj** i potwierdź to kodem: nie ma go wtedy w żadnym [mailu](notifications.md) ani na liście, tylko pod nią, w wierszu, który mówi, ile rzeczy jest ukrytych. **Pokaż znowu** w tym miejscu to cofa. Ukryta jest tylko ta jedna rzecz: jeśli to samo dotknie innej witryny lub usługi, jeśli ostrzeżenie stanie się czerwone albo jeśli problem minie i wróci, pojawi się znowu sam. Nie da się ukryć tego, że agent panelu nie odpowiada, ani tego, że maile nie wychodzą, bo wtedy o niczym innym nikt by się nie dowiedział. Nie da się też ukryć tego, że kopie zapasowe mogą być uszkodzone, ani tego, że witryny mogą nie być od siebie odizolowane.
 
 Niżej są: liczba zaleceń, Twoje witryny według stanu, obciążenie, pamięć i dyski serwera, aktualizacje, zapora, ostatnia kopia zapasowa i ostatnie operacje. Pomarańczowa lub czerwona kropka stoi przed tym, czego dotyczy któreś z ostrzeżeń. „Bez własnych problemów” to witryny, które byłyby w porządku, gdyby nie coś, co nie działa na całym serwerze.
 
@@ -35,7 +35,7 @@ Od 90% zajętości panel ostrzega, a od 95% na czerwono. Dotyczy to także liczb
 
 Strona **Miejsce na dysku** mówi, na ile zajęty jest każdy dysk w tej chwili, i pokazuje, ile zajmuje każda witryna, od największej. Pod nimi są sama MariaDB, kopie zapasowe na tym serwerze i wszystko inne. Do tej strony prowadzą **Pulpit**, **Serwer** i **Witryny**. Zakładka **Przegląd** pokazuje te dane dla jednej witryny.
 
-Za każdym razem, gdy otwierasz lub odświeżasz jedną z tych stron, rozmiary są mierzone na nowo, ale nie częściej niż co minutę. Do końca pomiaru stoi tam ostatnia liczba, a nowa sama zajmuje jej miejsce. Strona mówi, kiedy wszystko policzono, a przy pojedynczej liczbie tylko wtedy, gdy było to wcześniej. Trwa to kilka sekund, a przy setkach tysięcy plików kilka minut, bo panel celowo pracuje powoli, żeby odwiedzający tego nie odczuli. Raz w nocy wszystko jest mierzone bez Twojego udziału. Dzięki temu przy liczbie widać też, o ile się zmieniła: „+1,2 GB w 7 dni”.
+Za każdym razem, gdy otwierasz lub odświeżasz jedną z tych stron, rozmiary są mierzone na nowo, ale nie częściej niż co minutę. Do końca pomiaru stoi tam ostatnia liczba, a nowa sama zajmuje jej miejsce. Strona mówi, kiedy wszystko policzono, a przy pojedynczej liczbie tylko wtedy, gdy było to wcześniej. Pomiar trwa kilka sekund, a przy setkach tysięcy plików kilka minut, bo panel celowo pracuje powoli, żeby odwiedzający tego nie odczuli. Raz w nocy wszystko jest mierzone bez Twojego udziału. Dzięki temu przy liczbie widać też, o ile się zmieniła: „+1,2 GB w 7 dni”.
 
 - **Pliki:** wszystko w katalogu witryny, razem z sesjami i plikami tymczasowymi PHP.
 - **Bazy danych:** pliki MariaDB. Po usunięciu wierszy nie maleją, więc zakładka **Bazy danych** może pokazywać mniej.
@@ -85,7 +85,7 @@ Jeśli witryna ma [programy](programs.md), które właśnie pracują, może to p
 
 ## Reguły sieciowe
 
-Tabela nftables odgradza każdą witrynę od reszty tego serwera i od sieci prywatnych, zobacz [Z czym łączy się witryna](sites.md#what-a-site-reaches). Wczytuje się przy starcie serwera, przed każdą witryną, a jeśli coś ją usunie, panel przywraca ją w ciągu kilku sekund.
+Tabela nftables odgradza każdą witrynę od reszty tego serwera i od sieci prywatnych, zobacz [Z czym łączy się witryna](sites.md#what-a-site-reaches). Wczytuje się przy starcie serwera, zanim uruchomi się jakakolwiek witryna, a jeśli coś ją usunie, panel przywraca ją w ciągu kilku sekund.
 
 Jeśli nie da się jej wczytać, pulpit o tym mówi i podaje polecenie, które pokazuje przyczynę. Panel próbuje ponownie co kilka minut. Dopóki to nie zostanie naprawione, nie można utworzyć witryny, a po ponownym uruchomieniu serwera żadna witryna się nie uruchamia.
 
@@ -121,12 +121,12 @@ Pyta o skrzynkę u dowolnego dostawcy poczty i o Twój adres, po czym wysyła te
 
 ## Co ustawia instalator
 
-- **Zegar:** program ustawia go według czasu z internetu, bo gdy zegar odbiega za bardzo, nikt nie może się zalogować. Jeśli pulpit mówi, że zegar nie jest synchronizowany, wykonaj `sudo simple-panel setup`: to polecenie znów włącza ten program. Jeśli po dziesięciu minutach nadal tak jest, sieć serwera nie przepuszcza czasu: chodzi o NTP, port 123 przez UDP. Zapytaj o to swojego dostawcę.
-- **Pamięć wymiany (swap):** plik `/swapfile` o wielkości 2 GB pomaga, gdy pamięć się zapełni. Na dysku, na którym zostało mniej niż 6 GB, nie powstaje. Wtedy [zwolnij miejsce](backups.md#the-disk-is-full) i uruchom instalator ponownie. Każda witryna może użyć najwyżej 512 MB pamięci wymiany na swoje PHP, zadania crona, programy i Redisa razem i drugie tyle na swoje sesje SSH. Witryna, która chce za dużo pamięci, nie może więc zapełnić jej wszystkim innym.
+- **Zegar:** program ustawia go według czasu z internetu, bo gdy zegar odbiega za bardzo, nikt nie może się zalogować. Jeśli pulpit mówi, że zegar nie jest synchronizowany, wykonaj `sudo simple-panel setup`: to polecenie znów włącza ten program. Jeśli po dziesięciu minutach nadal tak jest, sieć, w której jest serwer, blokuje synchronizację czasu: chodzi o NTP, port 123 przez UDP. Zapytaj o to swojego dostawcę.
+- **Pamięć wymiany (swap):** plik `/swapfile` o wielkości 2 GB pomaga, gdy pamięć się zapełni. Na dysku, na którym zostało mniej niż 6 GB, nie powstaje. Wtedy [zwolnij miejsce](backups.md#the-disk-is-full) i uruchom instalator ponownie. Każda witryna może użyć najwyżej 512 MB pamięci wymiany na swoje PHP, zadania crona, programy i Redisa razem i drugie tyle na swoje sesje SSH. Witryna, która chce za dużo pamięci, nie może więc zająć całej i zabrać jej pozostałym.
 - **Pamięć dla MariaDB:** jedna czwarta pamięci serwera jest na jej dane. Jeśli serwer dostanie więcej pamięci, uruchom potem ponownie MariaDB na stronie **Serwer**.
 - **Pamięć dla Redisa:** gdy [Redis](redis.md) zapisuje dane na dysk, robi to drugi proces, który dzieli pamięć z pierwszym. Dzięki ustawieniu `vm.overcommit_memory = 1` Linux nigdy nie odmawia jego uruchomienia.
 
-Jeśli MariaDB ma mieć inny rozmiar, wpisz go do własnego pliku `/etc/mysql/mariadb.conf.d/95-mine.cnf` i uruchom ponownie MariaDB na stronie **Serwer**. Panel nigdy nie zmienia tego pliku:
+Jeśli MariaDB ma mieć więcej albo mniej pamięci, wpisz to do własnego pliku `/etc/mysql/mariadb.conf.d/99-own.cnf` i uruchom ponownie MariaDB na stronie **Serwer**. Panel nigdy nie zmienia tego pliku:
 
 ```ini
 [mariadbd]
@@ -226,7 +226,7 @@ Jeśli tylko Ty nie możesz go otworzyć, zobacz [Utracony dostęp](access.md#lo
 
 ### Baza danych panelu
 
-Panel trzyma swoje konta, listy witryn, zadań crona, kluczy i otwartych portów, historię operacji i dziennik zdarzeń we własnym pliku, `/var/lib/simple-panel/panel/panel.db`. Jeśli jego log mówi, że tej bazy danych nie da się użyć, plik jest uszkodzony albo utworzyła go inna wersja panelu. Witryny go nie potrzebują i nic z nich nie przepada.
+Panel trzyma swoje konta, listy witryn, zadań crona, kluczy i otwartych portów, historię operacji i dziennik zdarzeń we własnym pliku, `/var/lib/simple-panel/panel/panel.db`. Jeśli log panelu mówi, że tej bazy danych nie da się użyć, plik jest uszkodzony albo utworzyła go inna wersja panelu. Witryny go nie potrzebują i nic z nich nie przepada.
 
 Jeśli właśnie zainstalowano wcześniejszą wersję, zainstaluj z powrotem późniejszą, zobacz [wyżej](#going-back-to-an-earlier-version). W innym wypadku najpierw odłóż ten plik na bok:
 
@@ -246,4 +246,4 @@ Potem są dwie drogi:
   sudo systemctl start simple-panel.socket simple-panel.service
   ```
 
-- **Zacznij od nowej.** `sudo simple-panel setup` wypisuje link do pierwszego konta. Panel przejmuje potem witryny, które są na serwerze, z ich zadaniami crona, kluczami, Redisem i programami. Własne porty otwórz ponownie w części **Zapora**. Pozostałe konta, klucze dostępu, historia i dziennik zdarzeń przepadają.
+- **Zacznij od nowej.** `sudo simple-panel setup` wypisuje link do pierwszego konta. Panel przejmuje potem witryny, które są na serwerze, z ich zadaniami crona, kluczami, Redisem i programami. Własne porty otwórz ponownie na stronie **Zapora**. Pozostałe konta, klucze dostępu, historia i dziennik zdarzeń przepadają.

@@ -18,7 +18,7 @@
   "counting": "misurazione in corso…",
   "grown": {"one": "+{size} in {n} giorno", "many": "+{size} in {n} giorni", "other": "+{size} in {n} giorni"},
   "shrunk": {"one": "−{size} in {n} giorno", "many": "−{size} in {n} giorni", "other": "−{size} in {n} giorni"},
-  "not_all": "Non è stato possibile misurare tutto, per esempio perché il sito ha chiuso una directory.",
+  "not_all": "Non è stato possibile misurare tutto, per esempio perché il sito ha bloccato l’accesso a una cartella.",
   "failed": "L’ultima misurazione non è riuscita: {reason}",
   "backups": "Backup su questo server",
   "mariadb": "MariaDB stesso",

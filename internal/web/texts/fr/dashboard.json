@@ -6,8 +6,8 @@
   "more_bars": {"one": "Et {n} autre : {titles}.", "many": "Et {n} autres : {titles}.", "other": "Et {n} autres : {titles}."},
   "can_wait": "Peut attendre",
   "show_each": "Les afficher un par un",
-  "hidden": "Masqués : {count}",
-  "ask_hide": "Cela masque l’avertissement : {title}.",
+  "hidden": "Masqués : {count}",
+  "ask_hide": "Cela masque l’avertissement : {title}.",
   "ask_hide_until": "Vous ne recevrez aucun e-mail à ce sujet tant que le problème n’a pas disparu puis réapparu, ou ne s’est pas aggravé. Le problème lui-même reste.",
 
   "firewall_differs": "Le pare-feu n’est pas comme dans le panneau",

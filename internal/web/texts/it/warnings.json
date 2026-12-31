@@ -65,7 +65,7 @@
   "network_unsure": "Non si sa se tutti i siti aspettino le loro regole",
   "network_unsure_text": "Le regole ci sono. Ma dopo un riavvio del server, un sito con dei file danneggiati potrebbe avviarsi senza. Il pannello controlla di nuovo ogni pochi minuti.",
   "network_waited": "Alcuni siti non si sono avviati insieme al server",
-  "network_waited_text": "In quel momento non è stato possibile caricare le regole su che cosa raggiungono nella rete, e senza quelle nessun sito si avvia: {sites}. Il pannello li avvia quando le regole ci sono. Potrebbe succedere di nuovo al prossimo avvio, e fino ad allora questo avviso rimane. Per vedere il motivo, esegui sul server:",
+  "network_waited_text": "In quel momento non è stato possibile caricare le regole su che cosa raggiungono nella rete, e senza quelle nessun sito si avvia. Non si sono avviati: {sites}. Il pannello li avvia quando le regole ci sono. Potrebbe succedere di nuovo al prossimo avvio, e fino ad allora questo avviso rimane. Per vedere il motivo, esegui sul server:",
   "guard_name": "Un sito può venire a sapere che cosa avvia questo server",
   "guard_name_text": "Può solo venirlo a sapere, e nient’altro. Per impedirlo, disattiva quel sito nel pannello. I suoi programmi terminano entro mezzo minuto, e subito dopo il pannello occupa il nome, quindi questa riga sparisce. Poi riattiva il sito. Anche un riavvio del server lo risolve.",
   "guard_module": "Il kernel ha un modulo che non serve ad alcun sito",
