@@ -385,7 +385,7 @@ func (a *agent) firewall() (api.FirewallStatus, error) {
 			{Port: "8025", Proto: "tcp", Program: "mailpit"}, {Port: "9100", Proto: "tcp", Program: "node_exporter"},
 		},
 	}
-	status.Rules = list.Rules
+	status.Rules = list.Rules()
 	return status, err
 }
 

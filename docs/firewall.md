@@ -24,11 +24,11 @@ You only need this for a program of your own that others are to reach directly. 
 3. Write under **Note (optional)** what the port is for.
 4. Choose **Continue**, and confirm it with a code.
 
-The list then says beside each port who gets in and what listens there. **Open** in green is as you wanted it. In orange, something is different, for example because the rule is missing on the server. In red, everybody gets in, because the firewall is off or lets in whatever no rule is about.
+The list then says beside each port who gets in and what listens there. **Open** in green is as you wanted it. In orange, something is different, for example because the rule is missing on the server, or because a rule under **Other rules** lets in others or shuts out all of an entry. A rule that only shuts out a part, such as one attacker, changes nothing here. In red, everybody gets in, because the firewall is off or lets in whatever no rule is about.
 
 Open ports are found within minutes. If everybody can connect, the program behind it has to keep strangers out by itself.
 
-**Change** beside the port lets in others, more or fewer. It takes a code only if somebody gets in who does not now. Nobody is out in between who gets in before and afterwards. **Delete this port** is there as well, and closes it. Whoever is connected already can go on until that connection ends.
+**Change** beside the port lets in others, more or fewer. It takes a code if somebody gets in who does not now, or if the server lacks something of the list, which every change opens again. Nobody is out in between who gets in before and afterwards. **Delete this port** is there as well, and closes it. Whoever is connected already can go on until that connection ends.
 
 To open a port only for your VPN, enter the network of the VPN under **Only these addresses**, for example `10.8.0.0/24`. The port of the VPN itself is one of your ports as well. If it is your only way to the server, do not close it: you would lock yourself out.
 

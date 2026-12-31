@@ -330,7 +330,7 @@ func (s *server) remotePassword(name string) (string, error) {
 // openTo opens a database to these addresses, or closes it without any.
 func (s *server) openTo(name string, readOnly bool, from ...string) error {
 	of, _ := s.remoteOfNow(name)
-	_, err := s.changeRemote(s.t.Context(), api.DBRemote{Site: of.Site, Name: of.Name, ID: of.ID, Off: len(from) == 0, From: theseNetworks(from...), ReadOnly: readOnly, Restart: true}, quiet)
+	_, err := s.changeRemote(s.t.Context(), api.DBRemote{Site: of.Site, Name: of.Name, ID: of.ID, Off: len(from) == 0, From: ident.Shortest(theseNetworks(from...)), ReadOnly: readOnly, Restart: true}, quiet)
 	return err
 }
 
@@ -513,16 +513,16 @@ func TestTheAddressesOfAllDatabasesTogether(t *testing.T) {
 	}
 	many := func(from int) (all []string) {
 		for i := range api.MaxRemoteAddresses {
-			all = append(all, fmt.Sprintf("203.0.113.%d", from+i))
+			all = append(all, fmt.Sprintf("203.0.113.%d", 64*from+2*i)) // none of them side by side
 		}
 		return all
 	}
 	for i, name := range names[:3] {
-		if err := s.openTo(name, false, many(i*40)...); err != nil {
+		if err := s.openTo(name, false, many(i)...); err != nil {
 			t.Fatal(err)
 		}
 	}
-	wantCode(t, "too many", s.openTo("news", false, many(120)...), rpc.CodeConflict, "at most 100 addresses and networks, and with these there are 128")
+	wantCode(t, "too many", s.openTo("news", false, many(3)...), rpc.CodeConflict, "at most 100 addresses and networks, and with these there are 128")
 	if err := s.openTo("news", false, many(0)...); err != nil { // the same ones count once
 		t.Error(err)
 	}
@@ -1216,7 +1216,7 @@ func TestRandomRemoteAccess(t *testing.T) {
 		for step := range 25 {
 			name := names[random.IntN(2)]
 			what := []string{"on", "on", "on", "off", "password", "delete", "restore", "firewall", "port", "restart", "hand", "look"}[random.IntN(12)]
-			readOnly, from := random.IntN(3) == 0, []string{"203.0.113.9", "198.51.100.0/24", "2001:db8::/64"}[random.IntN(3):]
+			readOnly, from := random.IntN(3) == 0, []string{"198.51.100.0/24", "203.0.113.9", "2001:db8::/64"}[random.IntN(3):]
 			_, before := s.remoteOfNow(name)
 			m.sinceReset = 0 // some time has passed
 			do := func() error {

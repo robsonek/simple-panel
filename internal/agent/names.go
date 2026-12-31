@@ -210,9 +210,7 @@ func AtBoot() (missing []string, err error) {
 	a := New(nil)
 	a.GuardSites()
 	for _, one := range a.guardProblems() {
-		if one.About != api.UnguardedPeople { // the record is about what sites could do
-			missing = append(missing, one.What)
-		}
+		missing = append(missing, one.What)
 	}
 	fresh, err := takeNames()
 	if err != nil {

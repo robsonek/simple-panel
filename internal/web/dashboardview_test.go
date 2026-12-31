@@ -174,7 +174,7 @@ func TestTheNotesOfTheDashboard(t *testing.T) {
 			p.finish(store.JobFailed, "no")
 			p.state.Rules = append(p.state.Rules, portRule("3001", "tcp", ""))
 		}, false, "Firewall On Last backup"},
-		"the server lacks a rule": {func(p *firewallPanel) { p.add("port", "3001"); p.finish(store.JobSucceeded, "") }, true, "Firewall Error: On, but not all is as usual"},
+		"the server lacks a rule": {func(p *firewallPanel) { p.state.Rules = p.state.Rules[:1] }, true, "Firewall Error: On, but not all is as usual"},
 		"it is off":               {func(p *firewallPanel) { p.state.Active = false }, false, "Firewall Error: Off"},
 	} {
 		p := firewallOfAServer(t)
@@ -563,7 +563,7 @@ func TestTheWaysFromTheDashboard(t *testing.T) {
 	}}
 	for _, tt := range append(serverTroubles(), cutOff) {
 		p := newServerPanel(t)
-		p.settings.NumbersOfSites = true
+		p.status.SSH.Passwords = true
 		tt.change(p, p.activeSite("a.example"))
 		for n := range p.get("/").nodes() {
 			path, id, some := strings.Cut(attr(n, "href"), "#")
@@ -626,7 +626,7 @@ func TestTheDashboardInAnotherLanguage(t *testing.T) {
 		look(key, p.serverPanel, "shop.example", "other.example", "main", "queue", "php artisan", "Create shop.example", "Create other.example", "shop", "x")
 	}
 	p := newServerPanel(t)
-	p.settings.NumbersOfSites = true
+	p.status.SSH.Passwords = true
 	look("a recommendation", p)
 	for _, op := range slices.Sorted(maps.Keys(map[string]bool{api.OpServerStatus: true, api.OpUpdatesList: true, api.OpBackupList: true, api.OpFirewallStatus: true, api.OpSiteCheck: true})) {
 		p := newServerPanel(t)

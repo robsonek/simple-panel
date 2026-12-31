@@ -65,6 +65,7 @@
   "many_redirects": {"one": "Witryna może mieć najwyżej {n} przekierowanie.", "few": "Witryna może mieć najwyżej {n} przekierowania.", "many": "Witryna może mieć najwyżej {n} przekierowań.", "other": "Witryna może mieć najwyżej {n} przekierowania."},
   "redirected_twice": "Ścieżka {path} jest przekierowana dwa razy.",
   "circle": "To zamyka pętlę: {paths}.",
+  "many_reach_port": {"one": "Port może być otwarty dla najwyżej {n} adresu lub sieci.", "few": "Port może być otwarty dla najwyżej {n} adresów i sieci.", "many": "Port może być otwarty dla najwyżej {n} adresów i sieci.", "other": "Port może być otwarty dla najwyżej {n} adresu lub sieci."},
   "many_blocked": {"one": "Witryna może blokować najwyżej {n} adres lub sieć.", "few": "Witryna może blokować najwyżej {n} adresy i sieci.", "many": "Witryna może blokować najwyżej {n} adresów i sieci.", "other": "Witryna może blokować najwyżej {n} adresu lub sieci."},
   "many_left_out": {"one": "Z podawania hasła można zwolnić najwyżej {n} adres lub sieć.", "few": "Z podawania hasła można zwolnić najwyżej {n} adresy lub sieci.", "many": "Z podawania hasła można zwolnić najwyżej {n} adresów lub sieci.", "other": "Z podawania hasła można zwolnić najwyżej {n} adresu lub sieci."},
   "gate_for_nobody": "Nikt z adresem {kind} nie byłby pytany o hasło. Zamiast tego usuń hasło.",

@@ -128,14 +128,13 @@ CREATE TABLE programs (
     PRIMARY KEY (site_id, name)
 ) STRICT;
 
-CREATE TABLE firewall_rules (
-    id         INTEGER PRIMARY KEY,
+CREATE TABLE firewall_ports (
     port       INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535),
     proto      TEXT    NOT NULL CHECK (proto IN ('tcp', 'udp')),
-    source     TEXT    NOT NULL DEFAULT '', -- a CIDR prefix, empty for any
+    sources    TEXT    NOT NULL CHECK (json_type(sources) = 'array'), -- networks, none for everybody
     note       TEXT    NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
-    UNIQUE (port, proto, source)
+    PRIMARY KEY (port, proto)
 ) STRICT;
 
 CREATE TABLE jobs (

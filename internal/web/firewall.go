@@ -26,42 +26,6 @@ const firewallVersionField = "firewall_version" // see store.Applied.Version
 
 var firewallChanged = texts.Of("firewall.changed")
 
-// portAccess is who reaches a port of the list.
-type portAccess struct {
-	Port  ident.Port
-	Proto string
-	From  []netip.Prefix // or everybody, if there is none
-	Note  string
-}
-
-func (p portAccess) name() string { return p.Port.String() + "/" + p.Proto }
-
-// rules returns one for each address, as the firewall has them.
-func (p portAccess) rules() (rules []api.FirewallRule) {
-	if len(p.From) == 0 {
-		return []api.FirewallRule{{Port: p.Port, Proto: p.Proto, Note: p.Note}}
-	}
-	for _, network := range p.From {
-		rules = append(rules, api.FirewallRule{Port: p.Port, Proto: p.Proto, From: &network, Note: p.Note})
-	}
-	return rules
-}
-
-func portsOf(list store.FirewallRules) (ports []portAccess) {
-	for _, rule := range list.Rules {
-		if last := len(ports) - 1; last >= 0 && ports[last].name() == portName(rule) && rule.From != nil {
-			ports[last].From = append(ports[last].From, *rule.From)
-			continue
-		}
-		port := portAccess{Port: rule.Port, Proto: rule.Proto, Note: rule.Note}
-		if rule.From != nil {
-			port.From = []netip.Prefix{*rule.From}
-		}
-		ports = append(ports, port)
-	}
-	return ports
-}
-
 // firewallForm is the form for who reaches a port.
 type firewallForm struct {
 	Kind              formKind
@@ -92,7 +56,7 @@ func readFirewallForm(kind formKind, values url.Values) firewallForm {
 }
 
 // firewallFormOf is the form that changes who reaches a port. The address of the user is a proposal if it is open to everybody.
-func firewallFormOf(kind formKind, port portAccess, address string) firewallForm {
+func firewallFormOf(kind formKind, port store.FirewallPort, address string) firewallForm {
 	form := firewallForm{Kind: kind, Port: port.Port.String(), Proto: port.Proto, Note: port.Note, Who: whoSome, Source: strings.Join(blockedNames(port.From), "\n")}
 	if len(port.From) == 0 {
 		form.Who, form.Source = whoAll, address
@@ -129,6 +93,7 @@ func (f *firewallForm) networks(ipv6 bool) []netip.Prefix {
 	}
 	networks, _, err := parseNetworks(f.Source)
 	if err == nil {
+		networks = ident.Shortest(networks)
 		err = api.CheckFirewallNetworks(networks)
 	}
 	switch {
@@ -145,8 +110,8 @@ func (f *firewallForm) networks(ipv6 bool) []netip.Prefix {
 }
 
 // access returns what the form about a port wants, if it says at none of its fields what is wrong.
-func (f *firewallForm) access(ipv6 bool) (port portAccess) {
-	port = portAccess{Proto: f.Proto, From: f.networks(ipv6), Note: f.Note}
+func (f *firewallForm) access(ipv6 bool) (port store.FirewallPort) {
+	port = store.FirewallPort{Proto: f.Proto, From: f.networks(ipv6), Note: f.Note}
 	var err error
 	if port.Port, err = ident.ParsePort(f.Port); f.Port == "" {
 		f.Errors["port"] = texts.Of("firewall.port_missing")
@@ -182,7 +147,7 @@ func aFew(from []netip.Prefix) []texts.Text { return atMostOf(networkTexts(from)
 func networkTexts(networks []netip.Prefix) []texts.Text { return asTheyAre(blockedNames(networks)) }
 
 // serviceOn says in a question what listens on a port.
-func serviceOn(state api.FirewallStatus, known bool, port portAccess) texts.Text {
+func serviceOn(state api.FirewallStatus, known bool, port store.FirewallPort) texts.Text {
 	service, listens := listener(state, port)
 	switch {
 	case !known || !state.Installed: // without a firewall, the agent looks no further
@@ -203,7 +168,7 @@ func (s *server) firewallState(r *http.Request) (api.FirewallStatus, error) {
 	return callAgent[api.FirewallStatus](r.Context(), s, api.OpFirewallStatus, struct{}{})
 }
 
-func (s *server) renderFirewall(w http.ResponseWriter, r *http.Request, status int, list store.FirewallRules, notice texts.Text, form firewallForm) error {
+func (s *server) renderFirewall(w http.ResponseWriter, r *http.Request, status int, list store.FirewallPorts, notice texts.Text, form firewallForm) error {
 	state, err := s.firewallState(r)
 	sites, storeErr := s.Store.Sites(r.Context())
 	if storeErr != nil {
@@ -230,7 +195,7 @@ func (s *server) firewallPage(w http.ResponseWriter, r *http.Request) error {
 
 // firewallRequest is a form about the firewall, and what it is about.
 type firewallRequest struct {
-	list    store.FirewallRules
+	list    store.FirewallPorts
 	form    firewallForm
 	state   api.FirewallStatus
 	problem error // of the agent, which could not tell the state
@@ -270,20 +235,47 @@ type firewallJob struct {
 	form    firewallForm
 }
 
-// ask notes what the answer to a question does. It takes a code if somebody gets in who does not now: opens says that of the change
-// itself, and a rule of somebody else that keeps somebody out does it by going.
+// lacking returns the rules of a port that the server does not have. One that it uses itself needs none.
+func (req firewallRequest) lacking(port store.FirewallPort) []api.FirewallRule {
+	if _, isFixed := fixedPortOf(req.state, port); isFixed {
+		return nil
+	}
+	return slices.DeleteFunc(port.Rules(), func(rule api.FirewallRule) bool { return slices.ContainsFunc(req.state.Rules, rule.Same) })
+}
+
+// opensAgain returns those of the other ports of the list: the job brings all of it to the server.
+func (req firewallRequest) opensAgain() (rules []api.FirewallRule) {
+	for _, port := range req.list.Ports {
+		if req.form.Kind != formPort || port.Name() != req.form.Port+"/"+req.form.Proto {
+			rules = append(rules, req.lacking(port)...)
+		}
+	}
+	return rules
+}
+
+// hasAll reports whether it is known that the server has all other rules that are to be there now.
+func (req firewallRequest) hasAll() bool {
+	return req.problem == nil && req.state.Installed && len(req.opensAgain()) == 0 && !slices.ContainsFunc(req.state.Fixed, func(f api.FixedPort) bool { return !f.Open })
+}
+
+// ask notes what the answer to a question does. It takes a code unless it is certain that nobody gets in who does not now: opens says that of
+// the change itself, a rule of somebody else that keeps somebody out does it by going, and whatever the server lacks of the list and of SSH
+// opens again with each change.
 func (req firewallRequest) ask(r *http.Request, opens bool, question texts.Text, job firewallJob) (texts.Text, bool, error) {
 	v := visitOf(r)
 	others, closing := othersOf(req.state)
 	job.others, job.form = others, req.form
-	v.needsCode, v.firewall = opens || len(closing) > 0, &job
+	v.needsCode, v.firewall = opens || len(closing) > 0 || !req.hasAll(), &job
 	return question, true, nil
 }
 
-// changePort is the job that has a port of the list be open to others, or to nobody if there is no rule.
-func (s *server) changePort(req firewallRequest, port portAccess, rules []api.FirewallRule, title texts.Text) firewallJob {
+// portChange is ChangePort or ClosePort of the store.
+type portChange func(ctx context.Context, version int64, port store.FirewallPort, others []string, title store.Title, actorID int64, now time.Time) (int64, error)
+
+// changePort is the job that changes a port of the list.
+func (s *server) changePort(req firewallRequest, port store.FirewallPort, change portChange, title texts.Text) firewallJob {
 	return firewallJob{title: title, enqueue: func(ctx context.Context, others []string, title store.Title, actorID int64) (int64, error) {
-		return s.Store.ChangePort(ctx, req.list.Version(), port.Port, port.Proto, rules, others, title, actorID, time.Now())
+		return change(ctx, req.list.Version(), port, others, title, actorID, time.Now())
 	}}
 }
 
@@ -306,18 +298,18 @@ func (s *server) prepareOpening(w http.ResponseWriter, r *http.Request) (questio
 		req.form.Errors["port"] = problem
 	}
 	switch {
-	case len(req.list.Rules)+len(port.rules()) > api.MaxFirewallRules:
+	case len(req.list.Rules())+len(port.Rules()) > api.MaxFirewallRules:
 		return req.refuse(http.StatusConflict, texts.Of("firewall.no_more"))
 	case len(req.form.Errors) > 0:
 		return req.refuse(http.StatusUnprocessableEntity, nil)
 	}
-	title := byWhom(port.From, texts.Of("titles.port_open", "port", port.name()), texts.Of("titles.port_open_to", "port", port.name(), "from", aFew(port.From)))
-	return req.ask(r, true, req.openingQuestion(port), s.changePort(req, port, port.rules(), title))
+	title := byWhom(port.From, texts.Of("titles.port_open", "port", port.Name()), texts.Of("titles.port_open_to", "port", port.Name(), "from", aFew(port.From)))
+	return req.ask(r, true, req.openingQuestion(port), s.changePort(req, port, s.Store.ChangePort, title))
 }
 
 // portProblem says why a port cannot be added, or returns nil.
-func portProblem(state api.FirewallStatus, list store.FirewallRules, port portAccess) texts.Text {
-	if slices.ContainsFunc(list.Rules, func(rule api.FirewallRule) bool { return portName(rule) == port.name() }) {
+func portProblem(state api.FirewallStatus, list store.FirewallPorts, port store.FirewallPort) texts.Text {
+	if slices.ContainsFunc(list.Ports, func(there store.FirewallPort) bool { return there.Name() == port.Name() }) {
 		return texts.Of("firewall.port_in_list")
 	}
 	// Those that never change, in case that the agent does not answer.
@@ -325,19 +317,18 @@ func portProblem(state api.FirewallStatus, list store.FirewallRules, port portAc
 		api.FixedPort{Port: "80", Proto: "tcp", Purpose: "Websites"}, api.FixedPort{Port: "443", Proto: "tcp", Purpose: "Websites and the panel"},
 		api.FixedPort{Port: "443", Proto: "udp", Purpose: "Websites"})
 	if fixed, ok := fixedPortOf(state, port); ok {
-		return texts.Of("firewall.port_of_server", "port", port.name(), "purpose", purposeInText(fixed))
+		return texts.Of("firewall.port_of_server", "port", port.Name(), "purpose", purposeInText(fixed))
 	}
 	return nil
 }
 
 // ofList returns the port of the list that the form is about.
-func (req firewallRequest) ofList() (port portAccess, ok bool) {
-	ports := portsOf(req.list)
-	i := slices.IndexFunc(ports, func(port portAccess) bool { return port.name() == req.form.Port+"/"+req.form.Proto })
+func (req firewallRequest) ofList() (port store.FirewallPort, ok bool) {
+	i := slices.IndexFunc(req.list.Ports, func(port store.FirewallPort) bool { return port.Name() == req.form.Port+"/"+req.form.Proto })
 	if i < 0 {
 		return port, false
 	}
-	return ports[i], true
+	return req.list.Ports[i], true
 }
 
 var noSuchPort = &statusError{http.StatusNotFound, texts.Of("error.no_firewall_rule")}
@@ -355,13 +346,13 @@ func (s *server) preparePortChange(w http.ResponseWriter, r *http.Request) (ques
 	}
 	port := req.form.access(req.ipv6())
 	switch {
-	case len(req.list.Rules)-len(before.rules())+len(port.rules()) > api.MaxFirewallRules:
+	case len(req.list.Rules())-len(before.Rules())+len(port.Rules()) > api.MaxFirewallRules:
 		return req.refuse(http.StatusConflict, texts.Of("firewall.no_more"))
 	case len(req.form.Errors) > 0:
 		return req.refuse(http.StatusUnprocessableEntity, nil)
 	}
-	title := byWhom(port.From, texts.Of("titles.port_change", "port", port.name()), texts.Of("titles.port_change_to", "port", port.name(), "from", aFew(port.From)))
-	return req.ask(r, opens(before.From, port.From), req.changeQuestion(before, port), s.changePort(req, port, port.rules(), title))
+	title := byWhom(port.From, texts.Of("titles.port_change", "port", port.Name()), texts.Of("titles.port_change_to", "port", port.Name(), "from", aFew(port.From)))
+	return req.ask(r, opens(before.From, port.From) || len(req.lacking(before)) > 0, req.changeQuestion(before, port), s.changePort(req, port, s.Store.ChangePort, title))
 }
 
 func (s *server) prepareClosing(w http.ResponseWriter, r *http.Request) (question texts.Text, ok bool, err error) {
@@ -373,8 +364,8 @@ func (s *server) prepareClosing(w http.ResponseWriter, r *http.Request) (questio
 	if !ok {
 		return nil, false, noSuchPort
 	}
-	title := byWhom(port.From, texts.Of("titles.port_close", "port", port.name()), texts.Of("titles.port_close_to", "port", port.name(), "from", aFew(port.From)))
-	return req.ask(r, false, req.closingQuestion(port), s.changePort(req, port, nil, title))
+	title := byWhom(port.From, texts.Of("titles.port_close", "port", port.Name()), texts.Of("titles.port_close_to", "port", port.Name(), "from", aFew(port.From)))
+	return req.ask(r, false, req.closingQuestion(port), s.changePort(req, port, s.Store.ClosePort, title))
 }
 
 // prepareSSHChange takes a code as preparePortChange does. Whoever locks himself out can change it here again.
@@ -408,7 +399,7 @@ func (s *server) prepareFirewall(w http.ResponseWriter, r *http.Request) (questi
 	if !ok {
 		return nil, false, err
 	}
-	return req.ask(r, false, req.question(req.list.Rules, false, texts.Of("firewall.ask_apply")), s.applyJob(req, nil, texts.Of("titles.firewall_apply")))
+	return req.ask(r, false, req.question(req.list.Rules(), false, texts.Of("firewall.ask_apply")), s.applyJob(req, nil, texts.Of("titles.firewall_apply")))
 }
 
 // changeFirewall does what was confirmed, for each of the forms.

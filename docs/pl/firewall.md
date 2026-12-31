@@ -24,11 +24,11 @@ Potrzebujesz tego tylko dla własnego programu, z którym inni mają łączyć s
 3. W polu **Notatka (opcjonalnie)** wpisz, do czego jest ten port.
 4. Wybierz **Dalej** i potwierdź to kodem.
 
-Lista mówi potem przy każdym porcie, kto ma dostęp i co tam nasłuchuje. Zielone **Otwarty** oznacza, że jest tak, jak ma być. Pomarańczowy kolor oznacza, że coś jest inaczej, na przykład na serwerze brakuje tej reguły. Czerwony oznacza, że dostęp ma każdy, bo zapora jest wyłączona albo wpuszcza wszystko, czego nie dotyczy żadna reguła.
+Lista mówi potem przy każdym porcie, kto ma dostęp i co tam nasłuchuje. Zielone **Otwarty** oznacza, że jest tak, jak ma być. Pomarańczowy kolor oznacza, że coś jest inaczej, na przykład na serwerze brakuje tej reguły albo reguła z części **Inne reguły** wpuszcza innych lub nie wpuszcza nikogo z całego wpisu. Reguła, która zamyka drogę tylko części, na przykład jednemu atakującemu, niczego tu nie zmienia. Czerwony oznacza, że dostęp ma każdy, bo zapora jest wyłączona albo wpuszcza wszystko, czego nie dotyczy żadna reguła.
 
 Obcy znajdują otwarte porty w ciągu kilku minut. Jeśli połączyć może się każdy, program, który tam działa, musi sam dbać o to, aby nie wpuszczać obcych.
 
-**Zmień** obok portu wpuszcza innych, więcej albo mniej osób. O kod pyta tylko wtedy, gdy dostęp dostaje ktoś, kto teraz go nie ma. Kto ma dostęp przed zmianą i po niej, nie traci go ani na chwilę. Jest tam też **Usuń ten port**, co go zamyka. Kto jest już połączony, może działać dalej do końca tego połączenia.
+**Zmień** obok portu wpuszcza innych, więcej albo mniej osób. O kod pyta wtedy, gdy dostęp dostaje ktoś, kto teraz go nie ma, albo gdy na serwerze brakuje czegoś z listy, bo każda zmiana otwiera to ponownie. Kto ma dostęp przed zmianą i po niej, nie traci go ani na chwilę. Jest tam też **Usuń ten port**, co go zamyka. Kto jest już połączony, może działać dalej do końca tego połączenia.
 
 Aby otworzyć port tylko dla swojego VPN, wpisz w polu **Tylko te adresy** sieć tego VPN, na przykład `10.8.0.0/24`. Port samego VPN też jest jednym z Twoich portów. Jeśli to Twoja jedyna droga do serwera, nie zamykaj go: odetnie Ci to dostęp.
 

@@ -58,15 +58,14 @@ func (d databases) anyRemote() bool {
 	return false
 }
 
-// networks are all addresses that get as far as MariaDB: the firewall cannot tell its databases apart.
+// networks are all addresses that get as far as MariaDB, in their shortest form: the firewall cannot tell its databases apart.
 func (d databases) networks() (all []netip.Prefix) {
 	for _, db := range d.Databases {
 		if db.Remote != nil {
 			all = append(all, db.Remote.From...)
 		}
 	}
-	slices.SortFunc(all, netip.Prefix.Compare)
-	return slices.Compact(all)
+	return ident.Shortest(all)
 }
 
 // openSites are the sites with a database that is open to other addresses.
@@ -483,7 +482,7 @@ func (a *Agent) databasePort(ctx context.Context, dbs databases, throwOut func()
 	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(before.Databases, func(network netip.Prefix) bool { return !slices.Contains(networks, network) }) {
+	if slices.ContainsFunc(before.Databases, func(network netip.Prefix) bool { return !ident.Covers(networks, network) }) {
 		if err := throwOut(); err != nil {
 			return err
 		}

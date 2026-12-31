@@ -22,7 +22,6 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"text/template"
 	"time"
@@ -139,14 +138,12 @@ type Agent struct {
 
 	uncertain map[string]bool // the names of targets about which the log says that, see newlyUncertain; with mu
 
-	saidTelemetry string                 // the last warning of FollowTelemetry
-	saidPeople    string                 // the last error of peopleUIDs; with mu
-	searching     atomic.Pointer[string] // where searchNumbers is, while it runs
+	saidTelemetry string // the last warning of FollowTelemetry
 
 	changed func(path string) (time.Time, error) // sshd.Changed, whose time tests cannot set
 
-	guard    func(people func() []int) (sparedPeople, error) // guardSites, which needs a kernel
-	nameLook func() (nameState, error)                       // lookAtNames, the same
+	guard    func() error              // guardSites, which needs a kernel
+	nameLook func() (nameState, error) // lookAtNames, the same
 
 	reserving sync.Mutex // for the change of the ports that the kernel has reserved
 
@@ -166,11 +163,8 @@ type Agent struct {
 
 	remoteTrouble string // why the last look at the databases for other addresses has not managed everything, or ""
 
-	unguarded error        // why GuardSites has failed
-	spared    sparedPeople // what GuardSites has seen last
-	seenRules seenRules    // see lookAtRules
+	unguarded error // why GuardSites has failed
 
-	rulesGiven   bool            // this process has loaded rules for the network
 	ofUnit       []api.Unguarded // see KeepGuards
 	strangerSaid int             // the process that is in the log already, see keepNames
 
@@ -568,6 +562,20 @@ func complaint(err error) string {
 		return ""
 	}
 	return tail(exit.Stderr)
+}
+
+// why is the reason for an error in words for root, who may see all of it.
+func why(err error) string {
+	if errors.Is(err, context.Canceled) {
+		return "interrupted"
+	}
+	if reported, ok := errors.AsType[*rpc.Error](err); ok {
+		return reported.Message
+	}
+	if text := complaint(err); text != "" {
+		return text
+	}
+	return err.Error()
 }
 
 // counted writes a number of things: "1 site" or "2 sites".

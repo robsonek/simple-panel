@@ -5,7 +5,7 @@ package agent
 import "os"
 
 // guardSites is only possible on Linux.
-func guardSites(func() []int) (sparedPeople, error) { return sparedPeople{}, nil }
+func guardSites() error { return nil }
 
 func lookAtNames() (nameState, error) { return nameState{}, nil }
 

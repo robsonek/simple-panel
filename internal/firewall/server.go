@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -191,18 +192,14 @@ func (s Server) LetsIntoDatabases(ctx context.Context, networks []netip.Prefix) 
 	if err != nil {
 		return on, false, err
 	}
-	for _, l := range f.lines {
-		from, unread := ident.ParseNetwork(l.from)
-		if !l.mayBeAbout(api.MariaDBPort) || unread == nil && (l.closes() && !slices.ContainsFunc(networks, from.Overlaps) || !l.closes() && ident.Covers(networks, from)) {
-			continue
-		}
-		return on, false, fmt.Errorf("a rule can keep them out or let in others: %s", l)
-	}
 	lost, left := compare(f.lines, kernel)
-	if i := slices.IndexFunc(left, func(l line) bool { return l.mayBeAbout(api.MariaDBPort) }); i >= 0 {
-		return on, false, fmt.Errorf("the kernel still has a rule that is gone: %s", left[i])
+	wanted := (Wanted{Databases: networks}).lines(nil, f.ipv6)
+	for _, l := range slices.Concat(f.lines, left) {
+		if !slices.Contains(wanted, l) && l.touches(api.MariaDBPort, "tcp", networks) {
+			return on, false, fmt.Errorf("a rule can keep them out or let in others: %s", l)
+		}
 	}
-	for _, l := range (Wanted{Databases: networks}).lines(nil, f.ipv6) {
+	for _, l := range wanted {
 		if l.comment == dbComment && (!slices.Contains(f.lines, l) || slices.Contains(lost, l.inKernel()[0])) {
 			return on, false, nil
 		}
@@ -613,6 +610,7 @@ type State struct {
 	Missing []api.FirewallRule  // what is wanted and not there, in the files or in the kernel
 	Own     []api.FirewallRule  // rules of the list of the panel that are there, whether they are wanted or not
 	Others  []api.FirewallOther // all that are not wanted, also from the panel, but not those in Own
+	Unsure  []string            // ports that are wanted and that another rule touches, such as "3000/tcp"
 	Differs []string            // rules that only the files have or only the kernel, as somebody can give them to ufw
 }
 
@@ -626,14 +624,13 @@ func (s Server) Look(ctx context.Context, want Wanted, ssh []int) (state State, 
 		return state, err
 	}
 	state.StaysOn, state.Refuses, state.IPv6 = f.enabled, f.refuses, f.ipv6
-	var lost []line // which the kernel lacks
+	var lost, left []line // which the kernel lacks, and which it has too many
 	if state.On {
 		kernel, refuses, err := s.kernel(ctx, f.ipv6)
 		if err != nil {
 			return state, err
 		}
 		state.Refuses = state.Refuses && refuses
-		var left []line
 		lost, left = compare(f.lines, kernel)
 		for _, l := range slices.Concat(lost, left) {
 			if name := l.String(); !slices.Contains(state.Differs, name) {
@@ -670,6 +667,25 @@ func (s Server) Look(ctx context.Context, want Wanted, ssh []int) (state State, 
 			add(&state.Missing, l)
 		} else if strings.HasPrefix(l.comment, ownComment) {
 			add(&state.Own, l)
+		}
+	}
+	open := map[string][]netip.Prefix{}
+	for _, l := range want.lines(ssh, true) { // also those of IPv6 that ufw does not make
+		from, err := ident.ParseNetwork(l.from)
+		if err != nil {
+			from = netip.MustParsePrefix(everybody(l.ipv6))
+		}
+		open[l.port+"/"+l.proto] = append(open[l.port+"/"+l.proto], from)
+	}
+	others := append(slices.DeleteFunc(slices.Clone(there), func(l line) bool { return slices.Contains(wanted, l) }), left...)
+	for _, name := range slices.Sorted(maps.Keys(open)) {
+		port, proto, _ := strings.Cut(name, "/")
+		networks := ident.Shortest(open[name])
+		if ident.CoveredFamily(networks) != "" {
+			networks = nil
+		}
+		if slices.ContainsFunc(others, func(l line) bool { return l.touches(port, proto, networks) }) {
+			state.Unsure = append(state.Unsure, name)
 		}
 	}
 	for _, l := range there {

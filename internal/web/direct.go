@@ -237,6 +237,7 @@ func (s *server) directChangeOf(w http.ResponseWriter, r *http.Request, on bool)
 // parseVisitors reads to whom a database is to be open. wrong says what is not right, or is nil.
 func parseVisitors(typed string) (from []netip.Prefix, wrong texts.Text) {
 	from, word, err := parseNetworks(typed)
+	short := ident.Shortest(from)
 	switch {
 	case errors.Is(err, ident.ErrEverybody):
 		return nil, texts.Of("sites_databases.direct_everybody", "network", word)
@@ -244,12 +245,12 @@ func parseVisitors(typed string) (from []netip.Prefix, wrong texts.Text) {
 		return nil, ruleText(err)
 	case len(from) == 0:
 		return nil, texts.Of("sites_databases.direct_nobody")
-	case len(from) > api.MaxRemoteAddresses:
+	case len(short) > api.MaxRemoteAddresses:
 		return nil, texts.Of("sites_databases.direct_too_many")
 	case ident.CoveredFamily(from) != "":
 		return nil, texts.Of("sites_databases.direct_everybody", "network", blockedNames(from))
 	}
-	return from, nil
+	return short, nil
 }
 
 // opens reports whether somebody gets in who does not now, or can do more.

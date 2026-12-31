@@ -1209,7 +1209,7 @@ func TestSetupWhoReachesSSH(t *testing.T) {
 	some := []netip.Prefix{gateway, netip.MustParsePrefix(probe + "/32"), netip.MustParsePrefix(admin + "/32"), netip.MustParsePrefix("fd00:5::/64")}
 	change := func(from ...netip.Prefix) {
 		t.Helper()
-		if _, err := call[struct{}](t, api.OpFirewallApply, api.FirewallApply{SSH: &api.FirewallSSH{From: append([]netip.Prefix{}, from...)}, Others: []string{}}); err != nil {
+		if _, err := call[struct{}](t, api.OpFirewallApply, api.FirewallApply{SSH: &api.FirewallSSH{From: append([]netip.Prefix{}, ident.Shortest(from)...)}, Others: []string{}}); err != nil {
 			t.Fatal(err)
 		}
 	}

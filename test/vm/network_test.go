@@ -153,7 +153,7 @@ func TestEverybodyElseGoesOnWithTheRules(t *testing.T) {
 	networkScripts(t)
 	output(t, "/usr/sbin/ufw", "allow", "22/tcp")
 	output(t, "/usr/sbin/ufw", "--force", "enable")
-	output(t, "/usr/sbin/useradd", "--uid", "20500", "--no-create-home", "stranger")
+	output(t, "/usr/sbin/useradd", "--uid", "19500", "--no-create-home", "stranger")
 	write(t, "/root/mine.nft", "table inet mine {\n chain output {\n  type filter hook output priority 10; policy accept;\n  tcp dport 3999 counter reject\n }\n}\n")
 	output(t, nft, "-f", "/root/mine.nft")
 	// A computer in the private network.
@@ -172,9 +172,9 @@ func TestEverybodyElseGoesOnWithTheRules(t *testing.T) {
 		"'tcp 127.0.0.1 3306' 'open 127.0.0.1 80' 'open ::1 80' 'open 127.0.0.1 22' 'tcp 127.0.0.1 3999' 'tcp 127.0.0.1 3998'"
 	command := "python3 " + reachPath + " " + ways + "; ping -c1 -W2 127.0.0.1 | grep -o '1 received'; ping -c1 -W2 " + clientIP(3) + " | grep -o '1 received'; curl -s -m9 -o /dev/null -w '%{http_code}' https://deb.debian.org/; echo"
 	everybody := map[string]func() string{
-		"root":                      func() string { return asUser(syscall.Credential{}, command) },
-		"nobody":                    func() string { return asUser(credential(t, "nobody"), command) },
-		"a user with such a number": func() string { return asUser(credential(t, "stranger"), command) },
+		"root":         func() string { return asUser(syscall.Credential{}, command) },
+		"nobody":       func() string { return asUser(credential(t, "nobody"), command) },
+		"another user": func() string { return asUser(credential(t, "stranger"), command) },
 		"from outside": func() string {
 			return output(t, "/usr/sbin/ip", "netns", "exec", outside, "/usr/bin/python3", "-c", `import socket
 for a in "`+serverIP+`", "`+serverIPv6+`":

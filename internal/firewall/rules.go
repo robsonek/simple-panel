@@ -19,6 +19,7 @@ import (
 	"unicode"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 )
 
 const (
@@ -72,18 +73,33 @@ func (l line) isOurs() bool {
 	return l.comment == sshComment || l.comment == webComment || l.comment == dbComment || l.comment == ownComment || strings.HasPrefix(l.comment, ownComment+": ")
 }
 
-// mayBeAbout reports whether a rule can be about a TCP port. What nobody can read is about each one.
-func (l line) mayBeAbout(port string) bool {
+// touches reports whether a rule of somebody else changes who reaches a port that is to be open to some networks, or to everybody without
+// any: whether it lets in others, or keeps out all of one of them. Whoever shuts out one attacker does not make a port uncertain. It does
+// not look at the order of the rules, and what it cannot read, it does.
+func (l line) touches(port, proto string, networks []netip.Prefix) bool {
 	at, _ := strconv.Atoi(port)
-	return l.proto != "udp" && (l.port == "" || slices.ContainsFunc(strings.Split(l.port, ","), func(part string) bool {
-		from, to, isRange := strings.Cut(part, ":")
+	isAbout := l.port == "" || slices.ContainsFunc(strings.Split(l.port, ","), func(part string) bool {
+		first, last, isRange := strings.Cut(part, ":")
 		if !isRange {
-			to = from
+			last = first
 		}
-		first, err := strconv.Atoi(from)
-		last, err2 := strconv.Atoi(to)
-		return err != nil || err2 != nil || first <= at && at <= last
-	}))
+		from, err := strconv.Atoi(first)
+		to, err2 := strconv.Atoi(last)
+		return err != nil || err2 != nil || from <= at && at <= to
+	})
+	if !isAbout || l.proto != "" && l.proto != proto {
+		return false
+	}
+	from, err := netip.ParsePrefix(everybody(l.ipv6))
+	if l.from != "" {
+		from, err = ident.ParseNetwork(l.from)
+	}
+	if len(networks) == 0 {
+		networks = []netip.Prefix{netip.MustParsePrefix(everybody(false)), netip.MustParsePrefix(everybody(true))}
+	}
+	letsInOthers := !l.closes() && !ident.Covers(networks, from)
+	keepsOut := l.action != "allow" && slices.ContainsFunc(networks, func(network netip.Prefix) bool { return ident.Covers([]netip.Prefix{from}, network) })
+	return err != nil || letsInOthers || keepsOut // a limit can do both
 }
 
 func (l line) closes() bool { return l.action == "deny" || l.action == "reject" }

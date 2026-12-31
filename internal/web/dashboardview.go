@@ -114,7 +114,7 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) error {
 	return s.render(w, r, http.StatusOK, "dashboard", texts.Of("dashboard.title"), view)
 }
 
-func (s *server) dashboardOf(ctx context.Context, h *health, rules store.FirewallRules) dashboard {
+func (s *server) dashboardOf(ctx context.Context, h *health, rules store.FirewallPorts) dashboard {
 	ctx, cancel := context.WithTimeout(ctx, s.agentTimeout/2) // it is only asked again if it has answered nothing in all of that time
 	defer cancel()
 	agent, now := s.agentState(ctx, h), s.now()
@@ -400,7 +400,7 @@ type firewallFact struct {
 	Closed  []texts.Text // the ports of the server whose rules are missing
 }
 
-func (h *health) firewallFact(rules store.FirewallRules) firewallFact {
+func (h *health) firewallFact(rules store.FirewallPorts) firewallFact {
 	if h.Firewall == nil {
 		return firewallFact{State: texts.Of("server.not_known")}
 	}

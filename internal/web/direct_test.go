@@ -314,7 +314,7 @@ func TestDirectAccessIsOnlyWhatWasConfirmed(t *testing.T) {
 func TestDirectAccessThatIsRefused(t *testing.T) {
 	many := make([]string, api.MaxRemoteAddresses+1)
 	for i := range many {
-		many[i] = fmt.Sprintf("203.0.113.%d", i)
+		many[i] = fmt.Sprintf("203.0.113.%d", 2*i)
 	}
 	for _, before := range [][]string{nil, {"203.0.113.9"}} {
 		p, path := directPanel(t, before...)

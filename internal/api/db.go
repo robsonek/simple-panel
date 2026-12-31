@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"slices"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -114,18 +113,7 @@ func (r DBRemote) Check() error {
 	case len(r.From) > MaxRemoteAddresses:
 		return fmt.Errorf("a database can be open to at most %d addresses and networks", MaxRemoteAddresses)
 	}
-	for i, network := range r.From {
-		if err := ident.CheckNetwork(network); err != nil {
-			return err
-		}
-		if slices.Contains(r.From[:i], network) {
-			return errors.New("an address is there twice")
-		}
-	}
-	if family := ident.CoveredFamily(r.From); family != "" {
-		return fmt.Errorf("this is everybody with an %s address, and a database cannot be open to everybody", family)
-	}
-	return nil
+	return CheckFirewallNetworks(r.From)
 }
 
 // DBSecret is a password that the agent has made up. Nobody stores it.

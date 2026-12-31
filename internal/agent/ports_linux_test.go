@@ -4,31 +4,23 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
-	"slices"
 	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
-	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
 
-// The programs of the tests below ask this map, of which people is the entry.
-const mapOfPeople = 5
-
-var (
-	ofSites = guarded{first: minUID, last: maxUID, people: mapOfPeople}
-	people  = make([]byte, maxUID-minUID+1)
-)
+var ofSites = guarded{first: minUID, last: maxUID}
 
 // verdictOf runs a program as the kernel does, for a user and with what the kernel shows it. It returns r0, and leaves in
 // shown what the program has written there.
 func verdictOf(t *testing.T, program []bpfInsn, uid uint32, shown []byte) uint64 {
 	t.Helper()
 	var r [11]uint64
-	stack := bytes.Repeat([]byte{0xff}, 512)                 // what is left of others
-	const context, bottom, entry = 1 << 40, 1 << 41, 1 << 42 // the addresses of shown, of the stack and of the map
+	stack := bytes.Repeat([]byte{0xff}, 512) // what is left of others
+	const context, bottom = 1 << 40, 1 << 41 // the addresses of shown and of the stack
 	r[1], r[10] = context, bottom+uint64(len(stack))
 	at := func(address uint64, off int16) []byte {
 		memory, i := shown, int64(address)-context+int64(off)
@@ -55,14 +47,6 @@ func verdictOf(t *testing.T, program []bpfInsn, uid uint32, shown []byte) uint64
 		case 0x85:
 			answer := uint64(0)
 			switch insn.imm {
-			case 1:
-				if key := binary.NativeEndian.Uint32(at(r[2], 0)); r[1] != mapOfPeople || key != 0 {
-					t.Fatalf("asks the map %d for the entry %d", r[1], key)
-				}
-				answer = entry
-				if people == nil {
-					answer = 0
-				}
 			case 15:
 				answer = 77<<32 | uint64(uid) // 77 is the group
 			case 113: // reads r2 bytes of the memory of the kernel, which is all in shown here
@@ -89,12 +73,6 @@ func verdictOf(t *testing.T, program []bpfInsn, uid uint32, shown []byte) uint64
 			pc++
 		case 0x62:
 			binary.NativeEndian.PutUint32(at(*to, insn.off), uint32(insn.imm))
-		case 0x71:
-			i := int64(from) - entry
-			if i < 0 || i >= int64(len(people)) {
-				t.Fatalf("reads the map at %d", i)
-			}
-			*to = uint64(people[i])
 		case 0x79:
 			*to = binary.NativeEndian.Uint64(at(from, insn.off))
 		case 0x7b:
@@ -204,53 +182,6 @@ func TestWhichNamesASiteCanConnectTo(t *testing.T) {
 	}
 }
 
-// Whoever is no site but has such a number is let alone, and nobody else is because of him.
-func TestTheKernelLetsPeopleAlone(t *testing.T) {
-	bind := make([]byte, 64)
-	binary.NativeEndian.PutUint32(bind[24:], 80)
-	option := make([]byte, 40)
-	binary.NativeEndian.PutUint32(option[28:], 51)
-	socket := make([]byte, 80)
-	binary.NativeEndian.PutUint32(socket[12:], 132)
-	call := make([]byte, 96)
-	binary.NativeEndian.PutUint64(call[8:], 1<<40+48)
-	copy(call[48:], "\x01\x00\x00x")
-	before := people
-	defer func() { people = before }()
-	for name, guard := range map[string]struct {
-		program func(guarded) []bpfInsn
-		shown   []byte
-		refused uint64
-	}{"port": {portGuard, bind, 0}, "range": {rangeGuard, option, 0}, "socket": {socketGuard, socket, 0}, "name": {abstractGuard, call, uint64(syscall.ECONNREFUSED)}} {
-		ask := func(g guarded, uid uint32) uint64 {
-			return verdictOf(t, guard.program(g), uid, bytes.Clone(guard.shown))
-		}
-		for _, person := range []uint32{minUID, minUID + 1, maxUID} {
-			people = make([]byte, maxUID-minUID+1)
-			people[person-minUID] = 1
-			for _, uid := range []uint32{minUID, minUID + 1, minUID + 2, maxUID - 1, maxUID} {
-				want := guard.refused
-				if uid == person {
-					want = 1
-				}
-				if got := ask(ofSites, uid); got != want {
-					t.Errorf("%s: with the person %d, the user %d gets %d", name, person, uid, got)
-				}
-			}
-		}
-		// Without an answer, and without a map, everybody there is a site.
-		people = nil
-		for _, g := range []guarded{ofSites, {first: minUID, last: maxUID, people: -1}} {
-			if got := ask(g, minUID); got != guard.refused {
-				t.Errorf("%s: without people, a site gets %d", name, got)
-			}
-			if got := ask(g, minUID-1); got != 1 {
-				t.Errorf("%s: without people, somebody else gets %d", name, got)
-			}
-		}
-	}
-}
-
 // A signal that waits makes the kernel give up, which says nothing about the program. Whatever else it says counts at once.
 func TestAProgramIsLoadedAgainAfterASignal(t *testing.T) {
 	for name, tt := range map[string]struct {
@@ -296,59 +227,5 @@ func TestWhatATrialSays(t *testing.T) {
 	}
 	if !errors.Is(refused(path, unix.ECONNREFUSED), errPathRefused) {
 		t.Errorf("a refused path: %v", path)
-	}
-}
-
-// What the kernel fills in has to lie where the kernel writes it, see struct bpf_prog_info and union bpf_attr in linux/bpf.h.
-func TestWhereTheKernelWrites(t *testing.T) {
-	var info bpfProgInfo
-	var query bpfQuery
-	for name, tt := range map[string][2]uintptr{
-		"id": {unsafe.Offsetof(info.id), 4}, "tag": {unsafe.Offsetof(info.tag), 8}, "nr_map_ids": {unsafe.Offsetof(info.countOfMaps), 52}, "map_ids": {unsafe.Offsetof(info.maps), 56},
-		"name": {unsafe.Offsetof(info.name), 64}, "size": {unsafe.Sizeof(info), 80},
-		"prog_ids": {unsafe.Offsetof(query.ids), 16}, "prog_cnt": {unsafe.Offsetof(query.count), 24}, "revision": {unsafe.Offsetof(query.revision), 56}, "size of query": {unsafe.Sizeof(query), 64},
-		"info": {unsafe.Offsetof(bpfInfo{}.info), 8}, "size of info": {unsafe.Sizeof(bpfInfo{}), 16},
-	} {
-		if tt[0] != tt[1] {
-			t.Errorf("%s is at %d and not at %d", name, tt[0], tt[1])
-		}
-	}
-}
-
-// Without the map of people, the programs have to stay as they are, or those that another version has left are not known by
-// their tag.
-func TestGuardsWithoutPeopleAreThoseOfBefore(t *testing.T) {
-	const last = maxUID
-	plain := guarded{first: minUID, last: last, people: -1}
-	want := []bpfInsn{
-		{code: 0xbf, regs: 0x16}, {code: 0x85, imm: 15}, {code: 0xbc}, {code: 0xa5, off: 5, imm: minUID}, {code: 0x25, off: 4, imm: last},
-		{code: 0x61, regs: 0x61, off: 24}, {code: 0x15, regs: 0x01, off: 2}, {code: 0xb7}, {code: 0x95}, {code: 0xb7, imm: 1}, {code: 0x95},
-	}
-	if got := portGuard(plain); !slices.Equal(got, want) {
-		t.Errorf("%v", got)
-	}
-}
-
-// Only what is for certain one of before may be taken away: never one that asks the present map, which another process may just have
-// attached, and none that is only called the same.
-func TestWhichProgramsAreGuardsOfBefore(t *testing.T) {
-	present, old, other := [8]byte{1}, [8]byte{2}, [8]byte{3}
-	is := programInfo{1, present, "bind42", []uint32{7}}
-	for name, tt := range map[string]struct {
-		other programInfo
-		known bool
-		want  int
-	}{
-		"attached by another process": {programInfo{2, present, "bind42", []uint32{7}}, true, isPresent},
-		"with a map that is gone":     {programInfo{2, present, "bind42", []uint32{6}}, true, isBefore},
-		"without the map":             {programInfo{2, old, "bind4", nil}, true, isBefore},
-		"maybe without the map":       {programInfo{2, old, "bind4", nil}, false, isUnknown},
-		"only called the same":        {programInfo{2, other, "bind4", nil}, true, isForeign},
-		"with the same tag":           {programInfo{2, present, "stranger", []uint32{6}}, true, isForeign},
-		"something else":              {programInfo{2, other, "", nil}, false, isForeign},
-	} {
-		if got := is.compare(tt.other, "bind4", old, tt.known); got != tt.want {
-			t.Errorf("%s: %d, want %d", name, got, tt.want)
-		}
 	}
 }
