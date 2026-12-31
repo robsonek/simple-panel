@@ -33,6 +33,11 @@ bind-address = *
 
 // MariaDBConfig returns what belongs into MariaDBConf.
 func MariaDBConfig(root string) ([]byte, error) {
+	return mariadbConfig(root, hasMariaDBCertificate(root))
+}
+
+// mariadbConfig names the certificate for other addresses if MariaDB has one.
+func mariadbConfig(root string, certified bool) ([]byte, error) {
 	limits, err := mariadbLimits(filepath.Join(root, "/proc/meminfo"))
 	if err != nil {
 		return nil, err
@@ -40,6 +45,9 @@ func MariaDBConfig(root string) ([]byte, error) {
 	listens := mariadbLocal
 	if DatabasesListen(root) {
 		listens = mariadbOutside
+		if certified {
+			listens += mariadbCertified
+		}
 	}
 	return []byte("# Managed by simple-panel; changes are overwritten.\n" + listens + limits), nil
 }

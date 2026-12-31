@@ -389,3 +389,111 @@ func TestDirectAccessOnThePage(t *testing.T) {
 		t.Errorf("on again: %q", out)
 	}
 }
+
+// A program that knows only the certificate of the tab goes on after each restart. On a server with version 0.8.0, on which MariaDB runs
+// without it, nothing is interrupted, and neither is it when there is a new one.
+func TestTheCertificateOfDirectAccess(t *testing.T) {
+	const file = "/etc/mysql/simple-panel.pem"
+	running := webServer(t)
+	outsideNetwork(t)
+	a := phpSpec(t, "a.test", "8.4")
+	mustApply(t, a)
+	name := parse(t, ident.ParseDBName, "shop")
+	secret, err := call[api.DBSecret](t, api.OpDBCreate, api.DBCreate{Site: a.Domain, Name: name, User: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ofSite := secret.Password
+	ownedFirewall(t)
+	mariadbAsSetup(t)
+	output(t, "/usr/bin/systemctl", "restart", mariadbUnit)
+	id := idOf(t, a, "shop")
+	if secret, err = call[api.DBSecret](t, api.OpDBRemotePassword, api.DBReset{Site: a.Domain, Name: name, ID: id}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call[struct{}](t, api.OpDBRemote, api.DBRemote{Site: a.Domain, Name: name, ID: id, From: []netip.Prefix{parse(t, ident.ParseNetwork, clientIP(9))}, Restart: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	// certificate has the one of the tab in a file.
+	certificate := func(path string) string {
+		t.Helper()
+		list, err := call[api.DBList](t, api.OpDBList, api.SiteRef{Domain: a.Domain})
+		if err != nil || list.Silent || strings.Contains(list.Certificate, "PRIVATE") {
+			t.Fatalf("%+v, %v", list, err)
+		}
+		write(t, path, list.Certificate)
+		return list.Certificate
+	}
+	in := func(statements string, options ...string) string {
+		return fromAddress(t, clientIP(9), "shop-remote", secret.Password, statements, options...)
+	}
+	checked := func(path string) string { return in("SELECT 1", "--ssl-ca="+path, "--ssl-verify-server-cert") }
+	const first, second, third = "/tmp/sp-first.pem", "/tmp/sp-second.pem", "/tmp/sp-third.pem"
+	one := certificate(first)
+	if out := checked(first); one == "" || out != "1" {
+		t.Fatalf("with the certificate %q: %q", one, out)
+	}
+	mysql := credential(t, "mysql")
+	checkOwner(t, file, 0, mysql.Gid, 0o640)
+	if out := asSite(t, a, "cat "+file); !strings.Contains(out, "Permission denied") {
+		t.Errorf("a site reads the key: %q", out)
+	}
+	if out := client(t, a, "socket", "shop", ofSite, "SELECT LOAD_FILE('"+file+"') IS NULL;"); strings.TrimSpace(out) != "1" {
+		t.Errorf("a site has MariaDB read the key: %q", out)
+	}
+	output(t, "/usr/bin/systemctl", "restart", mariadbUnit)
+	if out := checked(first); out != "1" || certificate(first) != one {
+		t.Errorf("after a restart: %q", out)
+	}
+
+	// As version 0.8.0 has left it, and with the next version.
+	restartAgent := func(setup string) {
+		t.Helper()
+		write(t, agent.SetupPath, setup) // the agent leaves the files to a setup that has not finished
+		if err := running.signal(t, syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		running = startAgent(t)
+	}
+	pid := func() string { return property(t, mariadbUnit, "MainPID") }
+	conf := string(readOptional(agent.MariaDBConf))
+	write(t, agent.MariaDBConf, regexp.MustCompile(`(?m)^ssl_.*\n`).ReplaceAllString(conf, ""))
+	output(t, "/usr/bin/rm", file)
+	output(t, "/usr/bin/systemctl", "restart", mariadbUnit)
+	before := pid()
+	restartAgent(`{"Finished": true}`)
+	eventually(t, "the files of this version", func() bool { return exists(file)() && string(readOptional(agent.MariaDBConf)) == conf })
+	if in("SELECT 1") != "1" || pid() != before || certificate(second) != "" {
+		t.Error("before the next start, MariaDB does not go on as it was")
+	}
+	output(t, "/usr/bin/systemctl", "restart", mariadbUnit)
+	two := certificate(second)
+	if out := checked(second); out != "1" || two == "" || two == one {
+		t.Errorf("after the next start: %q", out)
+	}
+
+	// Another one, because the panel has got a domain: whoever is connected stays.
+	before = pid()
+	visitor := clientFrom(t, clientIP(9), "shop-remote", secret.Password, "SELECT SLEEP(60)")
+	var said bytes.Buffer
+	visitor.Stdout, visitor.Stderr = &said, &said
+	if err := visitor.Start(); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "somebody is connected", func() bool {
+		return sql(t, "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE INFO LIKE 'SELECT SLEEP%'") == "1"
+	})
+	restartAgent(`{"Finished": true, "Domain": "panel.test"}`)
+	within(t, 50*time.Second, "MariaDB shows the new one", func() bool { now := certificate(third); return now != "" && now != two })
+	if with, without := checked(third), checked(second); with != "1" || !strings.Contains(without, "certificate") {
+		t.Errorf("with the new one: %q, and with the one before: %q", with, without)
+	}
+	verify := exec.Command("/usr/bin/openssl", "s_client", "-connect", "127.0.0.1:3306", "-starttls", "mysql", "-CAfile", third, "-verify_return_error", "-verify_hostname", "panel.test")
+	if out, err := verify.CombinedOutput(); err != nil || !strings.Contains(string(out), "Verify return code: 0 (ok)") {
+		t.Errorf("the domain of the panel is not in it: %v\n%s", err, out)
+	}
+	if err := visitor.Wait(); err != nil || strings.TrimSpace(said.String()) != "0" || pid() != before {
+		t.Errorf("whoever was connected: %v, %q", err, said.String())
+	}
+}

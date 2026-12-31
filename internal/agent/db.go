@@ -677,5 +677,11 @@ func (a *Agent) listDatabases(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 		db.Missing = err == nil && !there && !db.Unfinished
 	}
 	a.describeRemote(ctx, dbs, ref.Domain, list.Databases)
+	if !list.Silent && slices.Contains(dbs.openSites(), ref.Domain) {
+		if list.Certificate, _, err = a.shownCertificate(ctx); err != nil {
+			slog.Warn("cannot tell which certificate MariaDB shows", "error", err)
+			list.Silent = true
+		}
+	}
 	return list, nil
 }
