@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"bytes"
 	"html"
 	"net/netip"
 	"net/url"
@@ -37,6 +38,13 @@ func ownedFirewall(t *testing.T) (ufw func(args ...string)) {
 // fromAddress runs statements as somebody at an address outside.
 func fromAddress(t *testing.T, address, user, password, statements string, options ...string) string {
 	t.Helper()
+	out, _ := clientFrom(t, address, user, password, statements, options...).CombinedOutput()
+	return strings.TrimSpace(string(out))
+}
+
+// clientFrom is the program for that. It has to be connected before there is another one for the same kind of address.
+func clientFrom(t *testing.T, address, user, password, statements string, options ...string) *exec.Cmd {
+	t.Helper()
 	server := serverIP
 	route := []string{"-n", outside, "route", "replace", serverIP + "/32", "dev", "sp1", "src", address}
 	if strings.Contains(address, ":") {
@@ -47,8 +55,7 @@ func fromAddress(t *testing.T, address, user, password, statements string, optio
 	args := append([]string{"netns", "exec", outside, "/usr/bin/mariadb", "--no-defaults", "--batch", "--skip-column-names", "--connect-timeout=10", "--host=" + server, "--user=" + user}, options...)
 	cmd := exec.Command("/usr/sbin/ip", append(args, "--execute="+statements)...)
 	cmd.Env = append(os.Environ(), "MYSQL_PWD="+password)
-	out, _ := cmd.CombinedOutput()
-	return strings.TrimSpace(string(out))
+	return cmd
 }
 
 // mariadbAsSetup writes the file of MariaDB as the setup does, for what the record says now.
@@ -176,6 +183,47 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 	// The regular look finds that all is right, so it ends no connection.
 	if out := in("SELECT SLEEP(130)"); out != "0" {
 		t.Errorf("somebody who is connected for two looks: %q", out)
+	}
+	// ufw leaves open connections alone. Whoever is connected from an address that goes is thrown out nevertheless, and whoever stays on the
+	// list can sign in again at once.
+	if err := set(func(r *api.DBRemote) { r.From = append(r.From, parse(t, ident.ParseNetwork, clientIP(10))) }); err != nil {
+		t.Fatal(err)
+	}
+	var said bytes.Buffer
+	open, ended := clientFrom(t, clientIP(10), user, secret, "SELECT SLEEP(300)"), make(chan struct{})
+	open.Stdout, open.Stderr = &said, &said
+	if err := open.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		defer close(ended)
+		_ = open.Wait() // what it has said is looked at below
+	}()
+	sleeps := func() bool {
+		return sql(t, "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER = '"+user+"' AND INFO LIKE 'SELECT SLEEP%'") == "1"
+	}
+	eventually(t, "somebody is connected from the second address", sleeps)
+	if in("SELECT 1") != "1" || !sleeps() {
+		t.Error("the connection of the second address does not stay beside another one")
+	}
+	if err := set(on); err != nil {
+		t.Fatal(err)
+	}
+	if out := in("SELECT 1"); out != "1" {
+		t.Errorf("whoever stays on the list, right after that: %q", out)
+	}
+	select {
+	case <-ended:
+		if !strings.Contains(said.String(), "ERROR") {
+			t.Errorf("whoever was taken off the list says %q", said.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("whoever was taken off the list is still connected")
+		_ = open.Process.Kill() // which can have ended by now
+		<-ended
+	}
+	if out := fromAddress(t, clientIP(10), user, secret, "SELECT 1"); !strings.Contains(out, "Can't connect") {
+		t.Errorf("he comes in again: %q", out)
 	}
 	sql(t, "ALTER USER `"+user+"`@`%` ACCOUNT LOCK; REVOKE ALL PRIVILEGES ON `a\\_b`.* FROM `"+user+"`@`%`; GRANT SELECT ON axb.t TO `"+user+"`@`%`")
 	within(t, 90*time.Second, "the account is put right again", func() bool { return in("SELECT COUNT(*) FROM a_b.t") == "1" })
