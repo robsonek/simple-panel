@@ -113,10 +113,17 @@ func TestSetupPanelFromInsideASite(t *testing.T) {
 		mustApply(t, spec)
 	}
 
-	// The panel starts and has no agent to ask. It answers nobody, until it knows.
+	// The panel starts again and has no agent to ask. It goes by what it knew before.
 	output(t, "/usr/bin/systemctl", "stop", agentSock, agentUnit)
 	output(t, "/usr/bin/systemctl", "mask", "--runtime", agentSock, agentUnit) // the panel would start them
 	output(t, "/usr/bin/systemctl", "restart", serveUnit)
+	outside("started again without the agent", 200)
+	if got := php(t, open, ask(name, serverIP, second, "/login")); !strings.Contains(got, "status 403") {
+		t.Errorf("started again without the agent, from another address of the server: %s", got)
+	}
+	// After a stop it knows nothing any more, and answers nobody until the agent does.
+	output(t, "/usr/bin/systemctl", "stop", serveSock, serveUnit)
+	output(t, "/usr/bin/systemctl", "start", serveSock, serveUnit)
 	outside("without the agent", 503)
 	if got := php(t, open, ask(name, serverIP, second, "/login")); !strings.Contains(got, "status 503") {
 		t.Errorf("without the agent, from another address of the server: %s", got)
