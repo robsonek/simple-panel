@@ -3,12 +3,13 @@
 package vm
 
 import (
+	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -115,13 +116,18 @@ func TestSiteOnlyOverHTTPS(t *testing.T) {
 	wants("disabled", "https://a.test/", 503)
 
 	// The same in front of an application of its own.
-	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	listener, err := net.Listen("tcp", "127.0.0.1:3000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &http.Server{ReadHeaderTimeout: time.Minute, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/own" {
 			w.Header().Set("Strict-Transport-Security", "max-age=7")
 		}
-	}))
+	})}
+	go app.Serve(listener)
 	defer app.Close()
-	target := parse(t, ident.ParseProxyTarget, app.URL)
+	target := parse(t, ident.ParseProxyTarget, "http://127.0.0.1:3000")
 	spec.Enabled, spec.Kind, spec.PHP, spec.PublicDir, spec.Proxy = true, api.KindProxy, nil, ident.PublicDir{}, &target
 	apply(t, spec)
 	wants("a proxy", "https://a.test/", 200, hsts)
