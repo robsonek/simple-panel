@@ -30,7 +30,6 @@
   "settings": "sunucunun ayarları",
   "clock": "saatin doğru olup olmadığı",
   "clock_soon": "Sunucu daha yeni başladı; saatin ayarlanması birkaç dakika sürer.",
-  "people": "bir kişinin hesabının siteler için ayrılmış bir numarası olup olmadığı",
   "sites": "siteler",
   "memory_of_sites": "sitelerin ne kadar bellek kullandığı",
   "memory_of": "{site} sitesinin ne kadar bellek kullandığı",

@@ -30,7 +30,6 @@
   "settings": "ustawienia serwera",
   "clock": "czy zegar dobrze wskazuje czas",
   "clock_soon": "Serwer dopiero się uruchomił, a ustawienie zegara trwa kilka minut.",
-  "people": "czy konto jakiejś osoby ma numer przeznaczony dla witryn",
   "sites": "witryny",
   "memory_of_sites": "ile pamięci zużywają witryny",
   "memory_of": "ile pamięci zużywa witryna {site}",

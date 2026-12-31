@@ -805,6 +805,10 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 			}
 		}},
 
+		"the list of the sites is gone": {func(h *host) { h.remove("/var/lib/simple-panel/accounts.json"); h.stop("simple-panel.service") }, kept(func(h *host) bool {
+			return h.optional("/var/lib/simple-panel/accounts.json") == "" && h.active("simple-panel.service") == "active"
+		}, "the list of the sites is missing or damaged")},
+
 		// Backups.
 		"no backups by themselves":   {func(h *host) { h.stop("simple-panel-backup.timer") }, runs("simple-panel-backup.timer")},
 		"backups are off on purpose": {off("simple-panel-backup.timer", "disabled"), left("simple-panel-backup.timer", "no site is backed up by itself", "systemctl enable --now simple-panel-backup.timer")},

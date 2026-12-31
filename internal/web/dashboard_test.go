@@ -172,9 +172,6 @@ func serverTroubles() []serverTrouble {
 		{"a guard in the kernel", func(p *serverPanel, _ store.Site) {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedKernel, What: "sites can open sockets of unusual kinds: no such program"}, {About: api.UnguardedPorts, What: "sites can open ports"}}
 		}, "/server", []string{"The kernel does not keep sites from all that it should", "no such program; sites can open ports.", "sudo systemctl restart simple-panel-agent"}},
-		{"a guard that keeps people from something", func(p *serverPanel, _ store.Site) {
-			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedPeople, What: "accounts of people can be kept from ports: bind4: busy"}}
-		}, "/server", []string{"An account can be kept from what only sites should be kept from", "Accounts of people can be kept from ports: bind4: busy.", "Nothing is open that should not be."}},
 		{"a site at the name", func(p *serverPanel, _ store.Site) {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedName, What: "systemd tells somebody: a program of the user sp_x has the name"}}
 		}, "/server", []string{"A site can learn what this server starts", "Systemd tells somebody: a program of the user sp_x has the name.", "turn that site off", "A restart of the server ends it as well"}},

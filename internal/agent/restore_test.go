@@ -1375,8 +1375,7 @@ func TestRestoreFreesTheServerBeforeItCleansUp(t *testing.T) {
 	}
 }
 
-// If something else changes the server at the end of a restore, nobody waits for that: it has worked, and the agent deletes the
-// previous files later.
+// If something else changes the server at the end of a restore, nobody waits for that: the previous files belong to this site alone.
 func TestTheEndOfARestoreDoesNotWait(t *testing.T) {
 	inBubble(t, "another one has the lock", func(t *testing.T) {
 		s, _, _ := changedShop(t)
@@ -1401,23 +1400,17 @@ func TestTheEndOfARestoreDoesNotWait(t *testing.T) {
 		if waited := time.Since(began); release == nil || waited > time.Minute {
 			t.Fatalf("it has waited for %s", waited)
 		}
-		check := func(when string, left bool) {
-			t.Helper()
-			if there, err := s.exists(newFiles(site)); err != nil || there != left {
-				t.Errorf("%s, the previous files are there: %t, %v", when, there, err)
-			}
-			state, err := s.loadBackupState()
-			if last := state.Restores[site.String()]; err != nil || last.Ended.IsZero() || last.Error != "" {
-				t.Errorf("%s, the owner reads %+v, %v", when, last, err)
-			}
-			if got := s.read("/var/www/a.test/public/index.html"); got != "one" {
-				t.Errorf("%s, the site has %q", when, got)
-			}
-		}
-		check("at the end", true)
 		release()
-		s.mustDo(s.finishRestores(t.Context()))
-		check("later", false)
+		if there, err := s.exists(newFiles(site)); err != nil || there {
+			t.Errorf("the previous files are there: %t, %v", there, err)
+		}
+		state, err := s.loadBackupState()
+		if last := state.Restores[site.String()]; err != nil || last.Ended.IsZero() || last.Error != "" {
+			t.Errorf("the owner reads %+v, %v", last, err)
+		}
+		if got := s.read("/var/www/a.test/public/index.html"); got != "one" {
+			t.Errorf("the site has %q", got)
+		}
 		if j, err := s.loadJournal(site); j != nil || err != nil {
 			t.Errorf("the journal is left: %v", err)
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
@@ -65,17 +67,27 @@ const (
 	armed    = "--no-block restart simple-panel-refresh.timer"
 )
 
+// userOf is the user of the site NAME.test.
+func userOf(name string) string {
+	domain, err := ident.ParseDomain(name + ".test")
+	if err != nil {
+		panic(err)
+	}
+	return ident.DeriveSiteUser(domain).String()
+}
+
 func unitOf(s *server, name, version string) {
 	s.t.Helper()
 	accts, err := s.loadAccounts()
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	accts.Users[name] = account{domain(s.t, name+".test"), 20000 + len(accts.Users)}
+	accts.Users[userOf(name)] = account{domain(s.t, name+".test"), accts.NextUID}
+	accts.NextUID++
 	if err := s.saveAccounts(accts); err != nil {
 		s.t.Fatal(err)
 	}
-	s.write(unitDir+"/sp-fpm-"+name+".service", "[Service]\nExecStart=/usr/sbin/php-fpm"+version+" --nodaemonize\n")
+	s.write(unitDir+"/sp-fpm-"+userOf(name)+".service", "[Service]\nExecStart=/usr/sbin/php-fpm"+version+" --nodaemonize\n")
 }
 
 func upgraded(t *testing.T) *server {
@@ -107,7 +119,7 @@ func wantCalls(t *testing.T, got, want []string) {
 
 func TestTheHookOnlyArmsTheTimer(t *testing.T) {
 	s := upgraded(t)
-	s.process("sp-fpm-a.service", 11, replaced)
+	s.process("sp-fpm-sp_a_test_52dcf5.service", 11, replaced)
 	s.reset()
 	if err := s.PostDpkg(t.Context()); err != nil {
 		t.Fatal(err)
@@ -128,15 +140,15 @@ func TestTheHookOnlyArmsTheTimer(t *testing.T) {
 
 func TestRefreshRestartsWhatUsesReplacedFiles(t *testing.T) {
 	s := upgraded(t)
-	s.process("sp-fpm-a.service", 11, replaced)
+	s.process("sp-fpm-sp_a_test_52dcf5.service", 11, replaced)
 	// What a healthy PHP maps, and data that is not a program.
-	s.process("sp-fpm-b.service", 12, current,
+	s.process("sp-fpm-sp_b_test_ae869e.service", 12, current,
 		"rw-s /dev/zero (deleted)", "rw-s /memfd:opcache (deleted)", "r--p /usr/lib/locale/locale-archive (deleted)", "r-xp /tmp/x.so (deleted)")
-	s.process("sp-fpm-c.service", 13, current, "r--p /usr/lib/aarch64-linux-gnu/libssl.so.3 (deleted)")
-	s.process("sp-fpm-d.service", 14, replaced)
-	s.running["sp-fpm-d.service"] = false
+	s.process("sp-fpm-sp_c_test_d1b4a3.service", 13, current, "r--p /usr/lib/aarch64-linux-gnu/libssl.so.3 (deleted)")
+	s.process("sp-fpm-sp_d_test_f69245.service", 14, replaced)
+	s.running["sp-fpm-sp_d_test_f69245.service"] = false
 	// Its package was removed, so a restart could only end it.
-	s.process("sp-fpm-e.service", 15, "r-xp /usr/sbin/php-fpm8.1 (deleted)")
+	s.process("sp-fpm-sp_e_test_73bf8a.service", 15, "r-xp /usr/sbin/php-fpm8.1 (deleted)")
 	// dpkg keeps the previous file under another name for a moment.
 	s.process("mariadb.service", 16, "r-xp /usr/sbin/mariadbd", "r-xp /usr/lib/x/libcrypto.so.3.dpkg-tmp (deleted)")
 	s.process("nginx.service", 17, "r-xp /usr/sbin/nginx", oldSSL)
@@ -145,14 +157,14 @@ func TestRefreshRestartsWhatUsesReplacedFiles(t *testing.T) {
 	wantCalls(t, restarts(did), []string{
 		"try-restart mariadb.service",
 		"try-restart nginx.service",
-		"try-restart sp-fpm-a.service sp-fpm-c.service",
+		"try-restart sp-fpm-sp_a_test_52dcf5.service sp-fpm-sp_c_test_d1b4a3.service",
 	})
 	wantCalls(t, reported, []string{
-		`not restarting sp-fpm-e.service, because its program "/usr/sbin/php-fpm8.1" was removed`,
+		`not restarting sp-fpm-sp_e_test_73bf8a.service, because its program "/usr/sbin/php-fpm8.1" was removed`,
 		`restarting mariadb.service, which uses a replaced "/usr/lib/x/libcrypto.so.3"`,
 		`restarting nginx.service, which uses a replaced "/usr/lib/x/libssl.so.3"`,
-		`restarting sp-fpm-a.service, which uses a replaced "/usr/sbin/php-fpm8.3"`,
-		`restarting sp-fpm-c.service, which uses a replaced "/usr/lib/aarch64-linux-gnu/libssl.so.3"`,
+		`restarting sp-fpm-sp_a_test_52dcf5.service, which uses a replaced "/usr/sbin/php-fpm8.3"`,
+		`restarting sp-fpm-sp_c_test_d1b4a3.service, which uses a replaced "/usr/lib/aarch64-linux-gnu/libssl.so.3"`,
 	})
 }
 
@@ -160,12 +172,12 @@ func TestRefreshRestartsSitesInBatches(t *testing.T) {
 	s := upgraded(t)
 	for i, name := range []string{"a", "b", "c", "d", "e", "f", "g"} {
 		unitOf(s, name, "8.3")
-		s.process("sp-fpm-"+name+".service", 11+i, replaced)
+		s.process("sp-fpm-"+userOf(name)+".service", 11+i, replaced)
 	}
 	did, _ := s.refresh()
 	wantCalls(t, restarts(did), []string{
-		"try-restart sp-fpm-a.service sp-fpm-b.service sp-fpm-c.service sp-fpm-d.service sp-fpm-e.service",
-		"try-restart sp-fpm-f.service sp-fpm-g.service",
+		"try-restart sp-fpm-sp_a_test_52dcf5.service sp-fpm-sp_b_test_ae869e.service sp-fpm-sp_c_test_d1b4a3.service sp-fpm-sp_d_test_f69245.service sp-fpm-sp_e_test_73bf8a.service",
+		"try-restart sp-fpm-sp_f_test_a8f02d.service sp-fpm-sp_g_test_a917a4.service",
 	})
 }
 
@@ -193,13 +205,13 @@ func TestRefreshTestsNginxBeforeItsRestart(t *testing.T) {
 func TestRefreshTestsEveryVersionOfPHPOnce(t *testing.T) {
 	s := upgraded(t)
 	unitOf(s, "c", "8.5")
-	s.process("sp-fpm-a.service", 11, replaced)
-	s.process("sp-fpm-b.service", 12, replaced)
-	s.process("sp-fpm-c.service", 13, current, oldSSL)
+	s.process("sp-fpm-sp_a_test_52dcf5.service", 11, replaced)
+	s.process("sp-fpm-sp_b_test_ae869e.service", 12, replaced)
+	s.process("sp-fpm-sp_c_test_d1b4a3.service", 13, current, oldSSL)
 	s.fail["php-fpm8.3 --test"] = "cannot load"
 
 	did, reported := s.refresh()
-	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-c.service"})
+	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-sp_c_test_d1b4a3.service"})
 	var tests []sysruntest.Call
 	for _, c := range s.Calls() {
 		if slices.Contains(c.Args, "--test") && !strings.HasPrefix(c.Args[2], fpmDir) { // the pool of a site is another matter
@@ -211,35 +223,35 @@ func TestRefreshTestsEveryVersionOfPHPOnce(t *testing.T) {
 		!slices.Contains(tests[0].Args, "/run/simple-panel-refresh/fpm-test.conf") {
 		t.Errorf("tests %+v", tests)
 	}
-	if got := strings.Join(reported, "\n"); strings.Count(got, "error: PHP 8.3 does not start") != 1 || !strings.Contains(got, "sp-fpm-a.service") {
+	if got := strings.Join(reported, "\n"); strings.Count(got, "error: PHP 8.3 does not start") != 1 || !strings.Contains(got, "sp-fpm-sp_a_test_52dcf5.service") {
 		t.Errorf("reported %q", reported)
 	}
 
 	// The next run tries again.
 	delete(s.fail, "php-fpm8.3 --test")
 	did, _ = s.refresh()
-	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-a.service sp-fpm-b.service", "try-restart sp-fpm-c.service"})
+	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-sp_a_test_52dcf5.service sp-fpm-sp_b_test_ae869e.service", "try-restart sp-fpm-sp_c_test_d1b4a3.service"})
 }
 
 // The process of a site runs as the user of the site, who chooses what it maps.
 func TestASiteCannotForgeReportsOrRestartOthers(t *testing.T) {
 	s := upgraded(t)
 	const forged = "/var/www/a.test/x\x1b[2J\nrestarting mariadb.service"
-	s.process("sp-fpm-a.service", 11, "r-xp "+forged+" (deleted)")
-	s.process("sp-fpm-b.service", 12, "r-xp /home/x\x1b.so (deleted)", "r-xp /var/www/a.test/usr/lib/y.so (deleted)")
-	s.process("sp-fpm-c.service", 13, current, "r-xp /usr/lib/a\x1b[31mb.so (deleted)")
+	s.process("sp-fpm-sp_a_test_52dcf5.service", 11, "r-xp "+forged+" (deleted)")
+	s.process("sp-fpm-sp_b_test_ae869e.service", 12, "r-xp /home/x\x1b.so (deleted)", "r-xp /var/www/a.test/usr/lib/y.so (deleted)")
+	s.process("sp-fpm-sp_c_test_d1b4a3.service", 13, current, "r-xp /usr/lib/a\x1b[31mb.so (deleted)")
 	did, reported := s.refresh()
-	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-c.service"})
-	wantCalls(t, reported, []string{`restarting sp-fpm-c.service, which uses a replaced "/usr/lib/a\x1b[31mb.so"`})
+	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-sp_c_test_d1b4a3.service"})
+	wantCalls(t, reported, []string{`restarting sp-fpm-sp_c_test_d1b4a3.service, which uses a replaced "/usr/lib/a\x1b[31mb.so"`})
 }
 
 func TestRefreshVerifiesTheRestarts(t *testing.T) {
 	s := upgraded(t)
-	s.process("sp-fpm-a.service", 11, replaced)
+	s.process("sp-fpm-sp_a_test_52dcf5.service", 11, replaced)
 	s.process("mariadb.service", 16, "r-xp /usr/sbin/mariadbd", oldSSL)
 	s.before = func(line string) {
-		if strings.Contains(line, "try-restart sp-fpm-a.service") {
-			s.states["sp-fpm-a.service"] = "failed failed"
+		if strings.Contains(line, "try-restart sp-fpm-sp_a_test_52dcf5.service") {
+			s.states["sp-fpm-sp_a_test_52dcf5.service"] = "failed failed"
 		}
 		if strings.Contains(line, "try-restart mariadb.service") {
 			s.states["mariadb.service"] = "activating auto-restart"
@@ -248,30 +260,30 @@ func TestRefreshVerifiesTheRestarts(t *testing.T) {
 	did, reported := s.refresh()
 	wantCalls(t, did, []string{
 		"try-restart mariadb.service", "reset-failed mariadb.service", "restart mariadb.service",
-		"try-restart sp-fpm-a.service", "reset-failed sp-fpm-a.service", "restart sp-fpm-a.service",
+		"try-restart sp-fpm-sp_a_test_52dcf5.service", "reset-failed sp-fpm-sp_a_test_52dcf5.service", "restart sp-fpm-sp_a_test_52dcf5.service",
 	})
 	if slices.ContainsFunc(reported, func(m string) bool { return strings.HasPrefix(m, "error: ") }) {
 		t.Errorf("reported %q", reported)
 	}
 
-	s.fail["systemctl restart sp-fpm-a.service"] = "no"
+	s.fail["systemctl restart sp-fpm-sp_a_test_52dcf5.service"] = "no"
 	_, reported = s.refresh()
-	if !slices.Contains(reported, "error: sp-fpm-a.service is not running after its restart") {
+	if !slices.Contains(reported, "error: sp-fpm-sp_a_test_52dcf5.service is not running after its restart") {
 		t.Errorf("reported %q", reported)
 	}
 
 	// The agent has removed the site meanwhile, which is no failure.
 	s.before = func(line string) {
-		if strings.Contains(line, "try-restart sp-fpm-a.service") {
-			s.running["sp-fpm-a.service"] = false
-			os.Remove(s.at(unitDir + "/sp-fpm-a.service"))
+		if strings.Contains(line, "try-restart sp-fpm-sp_a_test_52dcf5.service") {
+			s.running["sp-fpm-sp_a_test_52dcf5.service"] = false
+			os.Remove(s.at(unitDir + "/sp-fpm-sp_a_test_52dcf5.service"))
 		}
 	}
-	delete(s.states, "sp-fpm-a.service")
+	delete(s.states, "sp-fpm-sp_a_test_52dcf5.service")
 	delete(s.states, "mariadb.service")
-	s.running["sp-fpm-a.service"] = true
+	s.running["sp-fpm-sp_a_test_52dcf5.service"] = true
 	did, reported = s.refresh()
-	if slices.Contains(did, "restart sp-fpm-a.service") || strings.Contains(strings.Join(reported, ""), "error: ") {
+	if slices.Contains(did, "restart sp-fpm-sp_a_test_52dcf5.service") || strings.Contains(strings.Join(reported, ""), "error: ") {
 		t.Errorf("did %q, reported %q", did, reported)
 	}
 }
@@ -284,7 +296,7 @@ func waited(s *server, t *testing.T, since time.Duration) {
 func busyServer(t *testing.T) *server {
 	t.Helper()
 	s := upgraded(t)
-	s.process("sp-fpm-a.service", 11, replaced)
+	s.process("sp-fpm-sp_a_test_52dcf5.service", 11, replaced)
 	s.process("mariadb.service", 16, "r-xp /usr/sbin/mariadbd", oldSSL)
 	s.process("nginx.service", 17, "r-xp /usr/sbin/nginx", oldSSL)
 	return s
@@ -327,15 +339,15 @@ func TestRefreshGoesOnAfterAnHour(t *testing.T) {
 		want []string
 	}{
 		"a lock stays": {func(s *server) { s.held["/var/lib/dpkg/lock"] = true },
-			[]string{"try-restart nginx.service", "try-restart sp-fpm-a.service", armed}},
+			[]string{"try-restart nginx.service", "try-restart sp-fpm-sp_a_test_52dcf5.service", armed}},
 		"MariaDB is half-configured": {func(s *server) { s.dpkg = "half-configured mariadb-server\n" },
-			[]string{"try-restart nginx.service", "try-restart sp-fpm-a.service"}},
+			[]string{"try-restart nginx.service", "try-restart sp-fpm-sp_a_test_52dcf5.service"}},
 		"nginx is unpacked": {func(s *server) { s.dpkg = "unpacked nginx\n" },
-			[]string{"try-restart mariadb.service", "try-restart sp-fpm-a.service"}},
+			[]string{"try-restart mariadb.service", "try-restart sp-fpm-sp_a_test_52dcf5.service"}},
 		"PHP is half-configured": {func(s *server) { s.dpkg = "half-configured php8.3-common\n" },
 			[]string{"try-restart mariadb.service", "try-restart nginx.service"}},
 		"something else": {func(s *server) { s.dpkg = "half-installed libfoo\n" },
-			[]string{"try-restart mariadb.service", "try-restart nginx.service", "try-restart sp-fpm-a.service"}},
+			[]string{"try-restart mariadb.service", "try-restart nginx.service", "try-restart sp-fpm-sp_a_test_52dcf5.service"}},
 	} {
 		s := busyServer(t)
 		tt.make(s)
@@ -354,14 +366,14 @@ func TestRefreshGoesOnAfterAnHour(t *testing.T) {
 func TestRefreshComesAgainAfterAChangeOfPackages(t *testing.T) {
 	s := upgraded(t)
 	s.write("/var/lib/dpkg/status", "one")
-	s.process("sp-fpm-a.service", 11, replaced)
+	s.process("sp-fpm-sp_a_test_52dcf5.service", 11, replaced)
 	s.before = func(line string) {
 		if strings.Contains(line, "try-restart") {
 			s.write("/var/lib/dpkg/status", "one and two")
 		}
 	}
 	did, _ := s.refresh()
-	wantCalls(t, did, []string{"try-restart sp-fpm-a.service", armed})
+	wantCalls(t, did, []string{"try-restart sp-fpm-sp_a_test_52dcf5.service", armed})
 }
 
 func TestRefreshMasksStockServices(t *testing.T) {
@@ -381,7 +393,7 @@ func TestRefreshMasksStockServices(t *testing.T) {
 
 func TestRefreshReportsWhatItCannotDo(t *testing.T) {
 	s := upgraded(t)
-	s.process("sp-fpm-a.service", 11, replaced)
+	s.process("sp-fpm-sp_a_test_52dcf5.service", 11, replaced)
 	s.fail["systemctl show"] = "broken"
 	if _, reported := s.refresh(); len(reported) == 0 || !strings.HasPrefix(reported[0], "error: ") {
 		t.Errorf("reported %q", reported)
@@ -391,7 +403,7 @@ func TestRefreshReportsWhatItCannotDo(t *testing.T) {
 // Without an answer of dpkg it is not known whether everything is ready.
 func TestRefreshWaitsIfItCannotAskDpkg(t *testing.T) {
 	s := upgraded(t)
-	s.process("sp-fpm-a.service", 11, replaced)
+	s.process("sp-fpm-sp_a_test_52dcf5.service", 11, replaced)
 	s.hang = func(line string) bool { return strings.Contains(line, "dpkg-query") }
 	did, reported := s.refresh()
 	wantCalls(t, did, []string{armed})
@@ -400,7 +412,7 @@ func TestRefreshWaitsIfItCannotAskDpkg(t *testing.T) {
 	}
 	s.hang = nil
 	did, _ = s.refresh()
-	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-a.service"})
+	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-sp_a_test_52dcf5.service"})
 }
 
 // refreshWithin is refresh, which must not need more than a few seconds.
@@ -423,20 +435,20 @@ func TestASlowSiteHoldsUpNothing(t *testing.T) {
 	} {
 		s := busyServer(t)
 		unitOf(s, "c", "8.5")
-		s.process("sp-fpm-c.service", 13, current, oldSSL)
-		s.hang = func(line string) bool { return strings.Contains(line, "try-restart sp-fpm-a.service") }
+		s.process("sp-fpm-sp_c_test_d1b4a3.service", 13, current, oldSSL)
+		s.hang = func(line string) bool { return strings.Contains(line, "try-restart sp-fpm-sp_a_test_52dcf5.service") }
 		s.before = func(line string) {
-			if strings.Contains(line, "try-restart sp-fpm-a.service") {
-				s.states["sp-fpm-a.service"] = state
+			if strings.Contains(line, "try-restart sp-fpm-sp_a_test_52dcf5.service") {
+				s.states["sp-fpm-sp_a_test_52dcf5.service"] = state
 			}
 		}
 		did, reported := s.refreshWithin()
 		// A unit that is still stopping or starting is not started a second time.
 		wantCalls(t, restarts(did), []string{
 			"try-restart mariadb.service", "try-restart nginx.service",
-			"try-restart sp-fpm-a.service", "try-restart sp-fpm-c.service",
+			"try-restart sp-fpm-sp_a_test_52dcf5.service", "try-restart sp-fpm-sp_c_test_d1b4a3.service",
 		})
-		if !slices.Contains(reported, "error: sp-fpm-a.service is not running after its restart") {
+		if !slices.Contains(reported, "error: sp-fpm-sp_a_test_52dcf5.service is not running after its restart") {
 			t.Errorf("%s: reported %q", name, reported)
 		}
 	}
@@ -466,7 +478,7 @@ func TestEveryStepOfTheRefreshHasALimit(t *testing.T) {
 			t.Errorf("%s: reported %q", name, reported)
 		}
 		// The run goes on.
-		last := "try-restart sp-fpm-a.service"
+		last := "try-restart sp-fpm-sp_a_test_52dcf5.service"
 		if name == "test of PHP" {
 			last = "try-restart nginx.service"
 		}
@@ -479,7 +491,7 @@ func TestEveryStepOfTheRefreshHasALimit(t *testing.T) {
 func TestRefreshArmsTheTimerAfterItsOwnEnd(t *testing.T) {
 	s := upgraded(t)
 	s.write("/var/lib/dpkg/status", "one")
-	s.process("sp-fpm-a.service", 11, replaced)
+	s.process("sp-fpm-sp_a_test_52dcf5.service", 11, replaced)
 	ctx, cancel := context.WithCancel(t.Context())
 	s.before = func(line string) {
 		if strings.Contains(line, "try-restart") {
@@ -497,12 +509,14 @@ func TestRefreshArmsTheTimerAfterItsOwnEnd(t *testing.T) {
 func TestRefreshKeepsASiteWhosePoolDoesNotStart(t *testing.T) {
 	s := upgraded(t)
 	for i, name := range []string{"a", "b", "c"} {
-		s.process("sp-fpm-"+name+".service", 11+i, replaced)
+		s.process("sp-fpm-"+userOf(name)+".service", 11+i, replaced)
 	}
-	s.fail["--fpm-config /etc/simple-panel/fpm/b.conf"] = "ERROR: failed to open error_log (/x/php.log): Permission denied (13)\n<3>forged"
+	s.fail["--fpm-config /etc/simple-panel/fpm/sp_b_test_ae869e.conf"] = "ERROR: failed to open error_log (/x/php.log): Permission denied (13)\n<3>forged"
 	did, reported := s.refresh()
-	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-a.service sp-fpm-c.service"})
-	i := slices.IndexFunc(reported, func(m string) bool { return strings.HasPrefix(m, "error: not restarting sp-fpm-b.service") })
+	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-sp_a_test_52dcf5.service sp-fpm-sp_c_test_d1b4a3.service"})
+	i := slices.IndexFunc(reported, func(m string) bool {
+		return strings.HasPrefix(m, "error: not restarting sp-fpm-sp_b_test_ae869e.service")
+	})
 	if i < 0 || !strings.Contains(reported[i], "Permission denied") || strings.Contains(reported[i], "\n") {
 		t.Errorf("reported %q", reported)
 	}
@@ -511,16 +525,16 @@ func TestRefreshKeepsASiteWhosePoolDoesNotStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range s.Calls() {
-		if slices.Contains(c.Args, "/etc/simple-panel/fpm/a.conf") && (c.As == nil || int(c.As.UID) != accts.Users["a"].UID) {
+		if slices.Contains(c.Args, "/etc/simple-panel/fpm/sp_a_test_52dcf5.conf") && (c.As == nil || int(c.As.UID) != accts.Users[userOf("a")].UID) {
 			t.Errorf("the pool of a was tested as %+v", c.As)
 		}
 	}
 
 	// One that holds up its own test does not keep the others waiting for long.
-	delete(s.fail, "--fpm-config /etc/simple-panel/fpm/b.conf")
-	s.hang = func(line string) bool { return strings.Contains(line, "/fpm/c.conf") }
+	delete(s.fail, "--fpm-config /etc/simple-panel/fpm/sp_b_test_ae869e.conf")
+	s.hang = func(line string) bool { return strings.Contains(line, "/fpm/sp_c_test_d1b4a3.conf") }
 	did, reported = s.refreshWithin()
-	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-a.service sp-fpm-b.service"})
+	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-sp_a_test_52dcf5.service sp-fpm-sp_b_test_ae869e.service"})
 	if !strings.Contains(strings.Join(reported, "\n"), "did not end in time") {
 		t.Errorf("reported %q", reported)
 	}
@@ -531,7 +545,7 @@ func TestRefreshKeepsMariaDBThatWouldNotStart(t *testing.T) {
 	s := busyServer(t)
 	s.fail["mariadbd --verbose --help"] = "/usr/sbin/mariadbd: error while loading shared libraries: libssl.so.3: cannot open shared object file"
 	did, reported := s.refresh()
-	wantCalls(t, restarts(did), []string{"try-restart nginx.service", "try-restart sp-fpm-a.service"})
+	wantCalls(t, restarts(did), []string{"try-restart nginx.service", "try-restart sp-fpm-sp_a_test_52dcf5.service"})
 	if !strings.Contains(strings.Join(reported, "\n"), "error: not restarting mariadb.service, which uses a replaced \"/usr/lib/x/libssl.so.3\"") {
 		t.Errorf("reported %q", reported)
 	}
@@ -566,7 +580,7 @@ func TestRefreshTestsMariaDBWithItsPlugins(t *testing.T) {
 func TestAnotherUpgradeBeginsAnew(t *testing.T) {
 	s := upgraded(t)
 	s.write(dpkgStatus, "one")
-	s.process("sp-fpm-a.service", 100, replaced)
+	s.process("sp-fpm-sp_a_test_52dcf5.service", 100, replaced)
 	pass := func() {
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
@@ -579,10 +593,10 @@ func TestAnotherUpgradeBeginsAnew(t *testing.T) {
 	}
 	pass()
 	stamp := s.packagesStamp()
-	if err := s.writeRefreshFile(triedFile, []byte(stamp+"\nsp-fpm-a.service")); err != nil {
+	if err := s.writeRefreshFile(triedFile, []byte(stamp+"\nsp-fpm-sp_a_test_52dcf5.service")); err != nil {
 		t.Fatal(err)
 	}
-	if r := s.newRefreshRun(stamp, func(bool, string) {}); !r.tried["sp-fpm-a.service"] {
+	if r := s.newRefreshRun(stamp, func(bool, string) {}); !r.tried["sp-fpm-sp_a_test_52dcf5.service"] {
 		t.Errorf("the same upgrade: %v", r.tried)
 	}
 	s.write(dpkgStatus, "another")
@@ -590,7 +604,7 @@ func TestAnotherUpgradeBeginsAnew(t *testing.T) {
 		t.Errorf("another upgrade: %v", r.tried)
 	}
 	pass() // the time is over once more
-	if tried := s.read(triedFile); strings.Contains(tried, "sp-fpm-a.service") {
+	if tried := s.read(triedFile); strings.Contains(tried, "sp-fpm-sp_a_test_52dcf5.service") {
 		t.Errorf("tried %q", tried)
 	}
 }
@@ -601,7 +615,7 @@ func TestRefreshGoesOnAfterItsDeadline(t *testing.T) {
 	for i := range 12 {
 		name := fmt.Sprintf("s%02d", i)
 		unitOf(s, name, "8.3")
-		s.process("sp-fpm-"+name+".service", 100+i, replaced)
+		s.process("sp-fpm-"+userOf(name)+".service", 100+i, replaced)
 	}
 	restartLimit = time.Minute
 	var batches []string
@@ -612,7 +626,7 @@ func TestRefreshGoesOnAfterItsDeadline(t *testing.T) {
 		n := 0
 		s.before = func(line string) {
 			if _, units, ok := strings.Cut(line, "try-restart "); ok {
-				batches = append(batches, strings.NewReplacer("sp-fpm-", "", ".service", "").Replace(units))
+				batches = append(batches, regexp.MustCompile(`sp-fpm-sp_(\w+)_test_[0-9a-f]{6}\.service`).ReplaceAllString(units, "$1"))
 				if n++; slow && n == 2 {
 					cancel() // the time is over during the second batch of every pass
 				}
@@ -655,9 +669,9 @@ func TestRefreshTakesTheEndOfItsTimeForNoAnswer(t *testing.T) {
 		unitOf(s, "z", "8.5")
 		s.process(mariadbService, 9, "r-xp "+mariadbProgram, oldSSL)
 		s.process(nginxService, 10, "r-xp /usr/sbin/nginx (deleted)")
-		s.process("sp-fpm-a.service", 11, replaced)
-		s.process("sp-fpm-b.service", 12, replaced)
-		s.process("sp-fpm-z.service", 13, current, oldSSL)
+		s.process("sp-fpm-sp_a_test_52dcf5.service", 11, replaced)
+		s.process("sp-fpm-sp_b_test_ae869e.service", 12, replaced)
+		s.process("sp-fpm-sp_z_test_335c8e.service", 13, current, oldSSL)
 		checkLimit = 10 * time.Second
 		ctx, cancel := context.WithCancel(t.Context())
 		var cut atomic.Bool // the pools are tested at the same time
@@ -677,7 +691,7 @@ func TestRefreshTakesTheEndOfItsTimeForNoAnswer(t *testing.T) {
 		}
 		s.before, s.hang = nil, nil
 		did, reported = s.refresh()
-		want := []string{"try-restart mariadb.service", "try-restart nginx.service", "try-restart sp-fpm-a.service sp-fpm-b.service", "try-restart sp-fpm-z.service"}
+		want := []string{"try-restart mariadb.service", "try-restart nginx.service", "try-restart sp-fpm-sp_a_test_52dcf5.service sp-fpm-sp_b_test_ae869e.service", "try-restart sp-fpm-sp_z_test_335c8e.service"}
 		if got := slices.Sorted(slices.Values(restarts(did))); !slices.Equal(got, want) {
 			t.Errorf("%s: the next time: did %q, reported %q", name, did, reported)
 		}
@@ -710,10 +724,10 @@ func TestRefreshStopsAtABatchThatDoesNotComeBack(t *testing.T) {
 	sites := func(broken int) (did, reported []string) {
 		s := upgraded(t)
 		unitOf(s, "z", "8.5")
-		s.process("sp-fpm-z.service", 30, current, oldSSL)
+		s.process("sp-fpm-sp_z_test_335c8e.service", 30, current, oldSSL)
 		for i, name := range []string{"a", "b", "c", "d", "e", "f", "g"} {
 			unitOf(s, name, "8.3")
-			unit := "sp-fpm-" + name + ".service"
+			unit := "sp-fpm-" + userOf(name) + ".service"
 			s.process(unit, 11+i, replaced)
 			if i < broken {
 				s.fail["systemctl restart "+unit] = "no"
@@ -721,8 +735,8 @@ func TestRefreshStopsAtABatchThatDoesNotComeBack(t *testing.T) {
 		}
 		s.before = func(line string) {
 			for i, name := range []string{"a", "b", "c", "d", "e"} {
-				if i < broken && strings.Contains(line, "try-restart sp-fpm-a.service") {
-					s.states["sp-fpm-"+name+".service"] = "failed failed"
+				if i < broken && strings.Contains(line, "try-restart sp-fpm-sp_a_test_52dcf5.service") {
+					s.states["sp-fpm-"+userOf(name)+".service"] = "failed failed"
 				}
 			}
 		}
@@ -731,34 +745,34 @@ func TestRefreshStopsAtABatchThatDoesNotComeBack(t *testing.T) {
 	}
 	did, reported := sites(5)
 	wantCalls(t, did, []string{
-		"try-restart sp-fpm-a.service sp-fpm-b.service sp-fpm-c.service sp-fpm-d.service sp-fpm-e.service",
-		"try-restart sp-fpm-z.service",
+		"try-restart sp-fpm-sp_a_test_52dcf5.service sp-fpm-sp_b_test_ae869e.service sp-fpm-sp_c_test_d1b4a3.service sp-fpm-sp_d_test_f69245.service sp-fpm-sp_e_test_73bf8a.service",
+		"try-restart sp-fpm-sp_z_test_335c8e.service",
 	})
-	want := "error: not restarting sp-fpm-f.service, sp-fpm-g.service: no site of PHP 8.3 that was restarted before them is known to run again"
+	want := "error: not restarting sp-fpm-sp_f_test_a8f02d.service, sp-fpm-sp_g_test_a917a4.service: no site of PHP 8.3 that was restarted before them is known to run again"
 	if !slices.Contains(reported, want) {
 		t.Errorf("reported %q", reported)
 	}
 	// One that runs shows that the version does.
 	did, _ = sites(4)
-	if !slices.Contains(did, "try-restart sp-fpm-f.service sp-fpm-g.service") {
+	if !slices.Contains(did, "try-restart sp-fpm-sp_f_test_a8f02d.service sp-fpm-sp_g_test_a917a4.service") {
 		t.Errorf("did %q", did)
 	}
 }
 
 // That systemd does not say how the services are is no proof that they run.
 func TestRefreshStopsWhenItCannotTellWhetherABatchRuns(t *testing.T) {
-	for name, failing := range map[string]string{"the first check": "try-restart sp-fpm-a", "the second one": "restart sp-fpm-e.service"} {
+	for name, failing := range map[string]string{"the first check": "try-restart sp-fpm-sp_a_test_52dcf5.service", "the second one": "restart sp-fpm-sp_e_test_73bf8a.service"} {
 		t.Run(name, func(t *testing.T) {
 			s := upgraded(t)
 			s.fail["systemctl restart sp-fpm-"] = "no"
 			for i, name := range []string{"a", "b", "c", "d", "e", "f"} {
 				unitOf(s, name, "8.3")
-				s.process("sp-fpm-"+name+".service", 11+i, replaced)
+				s.process("sp-fpm-"+userOf(name)+".service", 11+i, replaced)
 			}
 			s.before = func(line string) {
-				if strings.Contains(line, "try-restart sp-fpm-a.service") {
+				if strings.Contains(line, "try-restart sp-fpm-sp_a_test_52dcf5.service") {
 					for _, name := range []string{"a", "b", "c", "d", "e"} {
-						s.states["sp-fpm-"+name+".service"] = "failed failed"
+						s.states["sp-fpm-"+userOf(name)+".service"] = "failed failed"
 					}
 				}
 				if strings.Contains(line, failing) {
@@ -766,11 +780,11 @@ func TestRefreshStopsWhenItCannotTellWhetherABatchRuns(t *testing.T) {
 				}
 			}
 			did, reported := s.refreshWithin()
-			if slices.Contains(did, "try-restart sp-fpm-f.service") {
+			if slices.Contains(did, "try-restart sp-fpm-sp_f_test_a8f02d.service") {
 				t.Errorf("did %q", did)
 			}
 			all := strings.Join(reported, "\n")
-			if !strings.Contains(all, "error: cannot tell whether sp-fpm-") || !strings.Contains(all, "error: not restarting sp-fpm-f.service: no site") {
+			if !strings.Contains(all, "error: cannot tell whether sp-fpm-") || !strings.Contains(all, "error: not restarting sp-fpm-sp_f_test_a8f02d.service: no site") {
 				t.Errorf("reported %q", reported)
 			}
 		})

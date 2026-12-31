@@ -30,7 +30,6 @@
   "settings": "nastavení serveru",
   "clock": "zda jdou hodiny správně",
   "clock_soon": "Server se právě spustil a trvá několik minut, než se hodiny seřídí.",
-  "people": "zda má účet některé osoby číslo určené pro weby",
   "sites": "weby",
   "memory_of_sites": "kolik paměti weby používají",
   "memory_of": "kolik paměti používá web {site}",

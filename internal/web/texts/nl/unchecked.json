@@ -30,7 +30,6 @@
   "settings": "de instellingen van de server",
   "clock": "of de klok gelijkloopt",
   "clock_soon": "De server is net gestart, en het duurt een paar minuten voordat de klok is gelijkgezet.",
-  "people": "of een account van een persoon een nummer heeft dat voor websites is bedoeld",
   "sites": "de websites",
   "memory_of_sites": "hoeveel geheugen de websites gebruiken",
   "memory_of": "hoeveel geheugen {site} gebruikt",

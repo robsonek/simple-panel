@@ -1,7 +1,6 @@
 package web
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -16,54 +15,6 @@ func goodSettings() api.ServerSettings {
 	return api.ServerSettings{ClockSynced: true, ClockKnown: true, Zone: "Europe/Warsaw"}
 }
 
-func TestAdviceOf(t *testing.T) {
-	for _, tt := range []struct {
-		name   string
-		change func(*api.ServerSettings)
-		want   string // key and state of each, and "!" if it has no command
-	}{
-		{"all well", func(*api.ServerSettings) {}, ""},
-
-		{"new accounts get numbers of sites", func(s *api.ServerSettings) { s.NumbersOfSites = true }, "user-numbers sites"},
-		{"a person has one, and it is not certain that he is let alone", func(s *api.ServerSettings) {
-			s.People, s.PeopleDoubt = []api.Person{{Name: "jan", UID: 20001}}, "of this"
-		}, "people 0ab344aa59fd1970fb85e2463984bf1e-closed!"},
-		{"he was seen to be let alone", func(s *api.ServerSettings) {
-			s.People = []api.Person{{Name: "jan", UID: 20001}}
-		}, "people 0ab344aa59fd1970fb85e2463984bf1e!"},
-		{"somebody shares that of a site", func(s *api.ServerSettings) {
-			s.Shared = []api.SharedNumber{{Person: api.Person{Name: "alias", UID: 20000}, Site: domain("a.test")}}
-		}, "shared-numbers 25cb7f2ffda13f11a32fe97534903577!"},
-		{"it is not known who has which", func(s *api.ServerSettings) {
-			s.PeopleUnknown, s.NumbersOfSites, s.People = true, true, []api.Person{{Name: "jan", UID: 20001}}
-		}, ""},
-
-		{"all at once", func(s *api.ServerSettings) {
-			s.NumbersOfSites, s.People = true, []api.Person{{Name: "jan", UID: 20001}}
-		}, "user-numbers sites, people 0ab344aa59fd1970fb85e2463984bf1e!"},
-	} {
-		s := goodSettings()
-		tt.change(&s)
-		var got []string
-		for _, a := range adviceOf(s) {
-			text := a.Key + " " + a.State
-			if a.Command == "" {
-				text += "!"
-			}
-			got = append(got, text)
-			if why := texts.InEnglish(a.Why); a.Title == nil || !strings.HasSuffix(why, ".") || strings.Count(why, ". ") > 3 || strings.Contains(a.Command, "\n") {
-				t.Errorf("%s: %+v", tt.name, a)
-			}
-			if adviceTopics[a.Key] == "" {
-				t.Errorf("%s: nobody can hide the advice about %s", tt.name, a.Key)
-			}
-		}
-		if text := strings.Join(got, ", "); text != tt.want {
-			t.Errorf("%s: %q, want %q", tt.name, text, tt.want)
-		}
-	}
-}
-
 func TestAdviceNamesWhatIsNotKnown(t *testing.T) {
 	for _, tt := range []struct {
 		change func(*api.ServerSettings)
@@ -72,7 +23,6 @@ func TestAdviceNamesWhatIsNotKnown(t *testing.T) {
 		{func(*api.ServerSettings) {}, ""},
 		{func(s *api.ServerSettings) { s.ClockKnown = false }, "whether the clock is right"},
 		{func(s *api.ServerSettings) { s.ClockKnown, s.ClockSoon = false, true }, "whether the clock is right (The server has only just started, and it takes some minutes until the clock is set.)"},
-		{func(s *api.ServerSettings) { *s = api.ServerSettings{PeopleUnknown: true} }, "whether the clock is right, whether an account of a person has a number that is meant for sites"},
 	} {
 		s := goodSettings()
 		tt.change(&s)
@@ -150,10 +100,9 @@ func TestNoRecommendationIsOnlySaidIfAllIsKnown(t *testing.T) {
 	p.activeSite("a.example")
 	wantText(t, "all is known", p.wantAdvice("all is known", nil, nil), allInOrder)
 	for name, change := range map[string]func(){
-		"who has which number": func() { p.settings.PeopleUnknown = true },
-		api.OpServerSettings:   func() { p.silent[api.OpServerSettings] = true },
-		api.OpNotifyStatus:     func() { p.silent[api.OpNotifyStatus] = true },
-		api.OpServerStatus:     func() { p.silent[api.OpServerStatus] = true },
+		api.OpServerSettings: func() { p.silent[api.OpServerSettings] = true },
+		api.OpNotifyStatus:   func() { p.silent[api.OpNotifyStatus] = true },
+		api.OpServerStatus:   func() { p.silent[api.OpServerStatus] = true },
 	} {
 		change()
 		page := p.wantAdvice(name, nil, nil)
@@ -304,31 +253,6 @@ func TestNotificationsOnThePageOfTheServer(t *testing.T) {
 	p.get("/server")
 	if hidden, err := p.Store.HiddenAdvice(t.Context()); err != nil || hidden[mailAdvice] != "" {
 		t.Errorf("%v, %v", hidden, err)
-	}
-}
-
-// Hidden advice about accounts comes back with another account, and names no endless list.
-func TestAdviceAboutPeople(t *testing.T) {
-	var people []api.Person
-	var before advice
-	for i := range 12 {
-		people = append(people, api.Person{Name: fmt.Sprintf("person%d", i), UID: 20001 + i})
-		a := adviceAboutPeople(people, "")
-		if a.State == before.State || a.State != adviceAboutPeople(people, "").State || len(a.State) > maxAdviceState {
-			t.Errorf("%d people: the state %q after %q", i+1, a.State, before.State)
-		}
-		if named := strings.Count(texts.InEnglish(a.Why), "person"); named != min(i+1, 10) || strings.Contains(texts.InEnglish(a.Why), "2 more") != (i == 11) {
-			t.Errorf("%d people: %s", i+1, texts.InEnglish(a.Why))
-		}
-		before = a
-	}
-}
-
-// "Nothing is wrong" is only said if that is so.
-func TestAdviceAboutPeopleWhileAGuardFails(t *testing.T) {
-	people := []api.Person{{Name: "jan", UID: 20001}}
-	if a := adviceAboutPeople(people, "the program x is there"); strings.Contains(texts.InEnglish(a.Why), "Nothing is wrong") || !strings.Contains(texts.InEnglish(a.Why), "there: the program x is there. If this is all right for you, hide it.") || a.State == adviceAboutPeople(people, "").State {
-		t.Errorf("%+v", a)
 	}
 }
 
