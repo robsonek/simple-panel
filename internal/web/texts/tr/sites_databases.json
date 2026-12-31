@@ -62,6 +62,7 @@
   "direct_locked_why": "Panel şu sorun çözülene kadar kimseyi içeri almaz: {problem}",
   "direct_unknown": "Güvenlik duvarının kimi içeri aldığı kesin değil. [Güvenlik duvarı sayfasına git](firewall)",
   "direct_not_off": "Birisi hâlâ girebiliyor olabilir. Panel her dakika yeniden dener.",
+  "direct_not_queued": "Aşağıdaki parola geçerli, ancak doğrudan erişim açılmadı. Yeniden **Aç** düğmesini seçin: parola aynı kalır.",
   "direct_turn_on": "Aç",
   "direct_turn_off": "Kapat",
   "direct_change": "Değiştir",

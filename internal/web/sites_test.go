@@ -1349,17 +1349,23 @@ func TestAFailedSiteCanBeRepeatedWithoutTheAgent(t *testing.T) {
 	}
 }
 
-func TestAChangeThatIsNotStoredIsAudited(t *testing.T) {
-	p := sitesPanel(t)
-	path := sitePath(p.activeSite("a.example"))
+// full has the disk of the panel take no job any more.
+func (p *panel) full() {
+	p.t.Helper()
 	db, err := sql.Open("sqlite", p.path)
 	if err != nil {
-		t.Fatal(err)
+		p.t.Fatal(err)
 	}
 	defer db.Close()
 	if _, err := db.Exec("CREATE TRIGGER full BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
-		t.Fatal(err)
+		p.t.Fatal(err)
 	}
+}
+
+func TestAChangeThatIsNotStoredIsAudited(t *testing.T) {
+	p := sitesPanel(t)
+	path := sitePath(p.activeSite("a.example"))
+	p.full()
 	for _, tt := range []struct {
 		request func() response
 		entry   string

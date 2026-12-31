@@ -30,6 +30,8 @@ var Keys = map[string]string{
 	"firewall-off":  "there is no firewall, or it is off",
 	"firewall-open": "the firewall lets in whatever no rule is about",
 
+	"database-access": "nobody gets in to a database with direct access, or somebody may still get in although it is off",
+
 	"backup-none":          "the server makes no backups",
 	"backup-unscheduled":   "no backup is scheduled",
 	"backup-old":           "the last backup in a place is too old, or there never was one",

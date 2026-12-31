@@ -78,6 +78,8 @@
   "firewall_off": "El firewall está desactivado",
   "firewall_open": "El firewall deja pasar todo aquello para lo que no hay ninguna regla",
   "firewall_text": "Entonces se puede llegar desde fuera a cualquier programa de este servidor que escuche en un puerto, también a los de los sitios.",
+  "database_access": "La conexión directa a las bases de datos no está como debería",
+  "database_access_text": "No entra nadie aunque está activada, o puede que alguien siga entrando aunque está desactivada: {databases}. La pestaña **Bases de datos** del sitio dice por qué.",
   "ssh_exceptions": "SSH en este servidor hace excepciones que dejan entrar a algunas personas con contraseña o como root",
   "ssh_exceptions_text": "El panel no puede saber a quiénes. Si no lo quieres, quita estas líneas:",
   "ssh_stale": "Alguien cambió los archivos del servidor SSH, y este no los ha leído desde entonces",

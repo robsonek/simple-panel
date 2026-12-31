@@ -189,22 +189,37 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 	if err := set(func(r *api.DBRemote) { r.From = append(r.From, parse(t, ident.ParseNetwork, clientIP(10))) }); err != nil {
 		t.Fatal(err)
 	}
-	var said bytes.Buffer
-	open, ended := clientFrom(t, clientIP(10), user, secret, "SELECT SLEEP(300)"), make(chan struct{})
-	open.Stdout, open.Stderr = &said, &said
-	if err := open.Start(); err != nil {
+	sleeping := func() string {
+		return sql(t, "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE INFO LIKE 'SELECT SLEEP%'")
+	}
+	type visitor struct {
+		name  string
+		cmd   *exec.Cmd
+		said  bytes.Buffer
+		ended chan struct{}
+	}
+	var visitors []*visitor
+	for _, account := range [][2]string{{user, secret}, {"admin", "x"}} { // the second one is of the owner, and the panel does not know its password
+		v := &visitor{name: account[0], cmd: clientFrom(t, clientIP(10), account[0], account[1], "SELECT SLEEP(300)"), ended: make(chan struct{})}
+		v.cmd.Stdout, v.cmd.Stderr = &v.said, &v.said
+		if err := v.cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			defer close(v.ended)
+			_ = v.cmd.Wait() // what it has said is looked at below
+		}()
+		visitors = append(visitors, v)
+	}
+	eventually(t, "two are connected from the second address", func() bool { return sleeping() == "2" })
+	inside := exec.Command("/usr/bin/mariadb", "--no-defaults", "--host=127.0.0.1", "--user=a_b", "--execute=SELECT SLEEP(20)") // as a site does
+	inside.Env = append(os.Environ(), "MYSQL_PWD="+secrets["a_b"])
+	if err := inside.Start(); err != nil {
 		t.Fatal(err)
 	}
-	go func() {
-		defer close(ended)
-		_ = open.Wait() // what it has said is looked at below
-	}()
-	sleeps := func() bool {
-		return sql(t, "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER = '"+user+"' AND INFO LIKE 'SELECT SLEEP%'") == "1"
-	}
-	eventually(t, "somebody is connected from the second address", sleeps)
-	if in("SELECT 1") != "1" || !sleeps() {
-		t.Error("the connection of the second address does not stay beside another one")
+	eventually(t, "and one from this server", func() bool { return sleeping() == "3" })
+	if in("SELECT 1") != "1" || sleeping() != "3" {
+		t.Error("the connections of the second address do not stay beside another one")
 	}
 	if err := set(on); err != nil {
 		t.Fatal(err)
@@ -212,15 +227,20 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 	if out := in("SELECT 1"); out != "1" {
 		t.Errorf("whoever stays on the list, right after that: %q", out)
 	}
-	select {
-	case <-ended:
-		if !strings.Contains(said.String(), "ERROR") {
-			t.Errorf("whoever was taken off the list says %q", said.String())
+	for _, v := range visitors {
+		select {
+		case <-v.ended:
+			if !strings.Contains(v.said.String(), "ERROR") {
+				t.Errorf("%s, who was taken off the list, says %q", v.name, v.said.String())
+			}
+		case <-time.After(10 * time.Second):
+			t.Errorf("%s, who was taken off the list, is still connected", v.name)
+			_ = v.cmd.Process.Kill() // which can have ended by now
+			<-v.ended
 		}
-	case <-time.After(10 * time.Second):
-		t.Error("whoever was taken off the list is still connected")
-		_ = open.Process.Kill() // which can have ended by now
-		<-ended
+	}
+	if err := inside.Wait(); err != nil {
+		t.Errorf("the connection from this server has ended: %v", err)
 	}
 	if out := fromAddress(t, clientIP(10), user, secret, "SELECT 1"); !strings.Contains(out, "Can't connect") {
 		t.Errorf("he comes in again: %q", out)
@@ -350,8 +370,11 @@ func TestDirectAccessOnThePage(t *testing.T) {
 	if !row("Closed Only " + clientIP(8) + " , only reading The firewall is off or lets everybody in.") {
 		t.Errorf("the row does not say so: %s", b.get(t, tab).body)
 	}
+	const warning = "Direct access to databases is not as it should be"
+	within(t, 3*time.Minute, "the dashboard says so", func() bool { return strings.Contains(b.get(t, "/").body, warning) })
 	ufw("--force", "enable")
 	within(t, 90*time.Second, "with the firewall he comes in again", func() bool { return as(clientIP(8), "SELECT 1") == "1" })
+	within(t, 90*time.Second, "the dashboard says it no more", func() bool { return !strings.Contains(b.get(t, "/").body, warning) })
 
 	job(t, b, form("/off", "", ""), "Succeeded")
 	if out := as(clientIP(8), "SELECT 1"); !strings.Contains(out, "Can't connect") || !row("Off Turn on") {

@@ -162,6 +162,7 @@ type Agent struct {
 	deletions map[ident.Domain]bool
 
 	remoteTrouble string // why the last look at the databases for other addresses has not managed everything, or ""
+	remoteLooks   remoteLooks
 
 	unguarded error // why GuardSites has failed
 

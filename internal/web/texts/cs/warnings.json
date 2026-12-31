@@ -78,6 +78,8 @@
   "firewall_off": "Firewall je vypnutý",
   "firewall_open": "Firewall propouští vše, čeho se netýká žádné pravidlo",
   "firewall_text": "Ke každému programu na tomto serveru, který naslouchá na některém portu, se pak lze dostat zvenčí, i k programům webů.",
+  "database_access": "Přímý přístup k databázím není takový, jaký má být",
+  "database_access_text": "Nikdo se nepřipojí, přestože je zapnutý, nebo se někdo možná stále připojí, přestože je vypnutý: {databases}. Důvod je na kartě **Databáze** webu.",
   "ssh_exceptions": "SSH na tomto serveru má výjimky, které některé lidi pouštějí s heslem nebo jako root",
   "ssh_exceptions_text": "Koho, to panel nedokáže určit. Pokud to nechcete, odstraňte tyto řádky:",
   "ssh_stale": "Někdo změnil soubory serveru SSH a ten je od té doby nenačetl",

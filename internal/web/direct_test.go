@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -119,6 +120,19 @@ func TestTurnOnDirectAccess(t *testing.T) {
 	if text := p.get(path).text(); strings.Contains(text, "The last change") {
 		t.Errorf("the failure of before is still there: %s", text)
 	}
+}
+
+// The password counts as soon as the agent has made it, and nobody could read it later.
+func TestThePasswordIsShownAlsoWithoutAJob(t *testing.T) {
+	p, path := directPanel(t)
+	question := p.wants(path, "203.0.113.9")
+	p.full()
+	jobs := p.jobs()
+	res := p.confirm(question)
+	if res.StatusCode != 500 || p.jobs() != jobs || strings.Contains(res.text(), "Being turned on") {
+		t.Errorf("%d, %d jobs: %s", res.StatusCode, p.jobs()-jobs, res.text())
+	}
+	wantText(t, "the password", res, "The password below counts, but direct access was not turned on. Choose Turn on again: the password stays the same.", "Direct access to shop Copy the password now.", "Password "+dbPassword)
 }
 
 // Whoever closes something must not wait for a job that opens it. The jobs of a site run in their order, so the last one counts.
@@ -442,4 +456,28 @@ func TestDirectAccessInAnotherLanguage(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Reports and mails get it from the dashboard: one warning about whom nobody reaches, and an urgent one about what may still be open.
+func TestDirectAccessInTheReport(t *testing.T) {
+	p := newServerPanel(t)
+	site := p.activeSite("a.example")
+	p.status.Databases = []api.DatabaseTrouble{{Site: site.Spec.Domain, Name: "blog"}, {Site: domain("gone.example"), Name: "news", Open: true}, {Site: site.Spec.Domain, Name: "shop", Open: true}, {Site: site.Spec.Domain, Name: "wiki"}}
+	var found []string
+	for _, problem := range p.serverReport().Problems {
+		if problem.Key == "database-access" {
+			found = append(found, problem.Level+" "+strings.Join(problem.Names, "+"))
+		}
+	}
+	if want := []string{"danger news+shop", "warning blog+wiki"}; !slices.Equal(found, want) {
+		t.Errorf("%q, want %q", found, want)
+	}
+	if home := p.get("/"); strings.Count(home.body, `href="`+sitePath(site)+`/databases"`) != 2 {
+		t.Errorf("not both lead to the tab: %q", regexp.MustCompile(`href="/sites[^"]*"`).FindAllString(home.body, -1))
+	}
+	p.status.Databases, p.status.DatabasesUnknown = nil, true
+	if report := p.serverReport(); !report.CanHave("database-access", "") {
+		t.Errorf("not known, and the report takes it for solved: %+v", report.Unknown)
+	}
+	wantText(t, "not known", p.get("/"), "could not be checked: the direct access to databases")
 }

@@ -62,6 +62,7 @@
   "direct_locked_why": "Panel nikogo nie wpuszcza, dopóki nie zostanie rozwiązany ten problem: {problem}",
   "direct_unknown": "Nie ma pewności, kogo wpuszcza zapora. [Przejdź do strony Zapora](firewall)",
   "direct_not_off": "Ktoś może nadal mieć dostęp. Panel próbuje ponownie co minutę.",
+  "direct_not_queued": "Hasło poniżej obowiązuje, ale bezpośredni dostęp nie został włączony. Wybierz **Włącz** jeszcze raz: hasło się nie zmieni.",
   "direct_turn_on": "Włącz",
   "direct_turn_off": "Wyłącz",
   "direct_change": "Zmień",

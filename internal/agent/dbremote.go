@@ -406,6 +406,7 @@ func (a *Agent) KeepRemote(ctx context.Context) {
 				slog.Info("looking after the databases that are open to other addresses", "progress", text)
 			}
 		})
+		a.noteTroubles(ctx)
 		if err == nil {
 			said = ""
 		} else if ctx.Err() == nil && err.Error() != said {
@@ -426,7 +427,9 @@ func (a *Agent) settleRemote(ctx context.Context, p rpc.Progress) error {
 	if dbs, err := a.loadDatabases(); err != nil {
 		return err
 	} else if !dbs.anyRemote() {
-		if left, err := a.firewall(p).HasDatabases(); err != nil || !left {
+		left, err := a.firewall(p).HasDatabases()
+		going, markErr := a.unfinished(goingMarker)
+		if err = errors.Join(err, markErr); err != nil || !left && going == "" {
 			return err
 		}
 	}
@@ -467,10 +470,14 @@ func (a *Agent) settleWithLock(ctx context.Context, p rpc.Progress) error {
 	return failed
 }
 
+// goingMarker is there from the moment at which an address of the port goes until every connection from outside has ended after that.
+const goingMarker = "databases-port"
+
 // databasePort has the firewall let in whoever a database is open to, at the port of MariaDB, and nobody else. ufw leaves open connections
-// alone, and nobody knows at which database somebody has come in with an address that goes. So throwOut ends all of them first: their programs
-// connect again. Only then it is noted that the address goes, so a run that ends in between is done again.
-func (a *Agent) databasePort(ctx context.Context, dbs databases, throwOut func() error, p rpc.Progress) error {
+// alone, and nobody knows with which account somebody has come in from an address that goes: it can be one that the owner has made. So lock
+// locks those of the panel, the port is closed, and then every connection from outside ends. Their programs connect again. A run that ends in
+// between is done again, because of the marker.
+func (a *Agent) databasePort(ctx context.Context, dbs databases, lock func() error, p rpc.Progress) error {
 	ssh, err := a.sshPorts(ctx)
 	if err != nil {
 		return err
@@ -481,25 +488,67 @@ func (a *Agent) databasePort(ctx context.Context, dbs databases, throwOut func()
 		return err
 	}
 	if slices.ContainsFunc(before.Databases, func(network netip.Prefix) bool { return !ident.Covers(networks, network) }) {
-		if err := throwOut(); err != nil {
+		if err := a.mark(goingMarker, markApply); err != nil {
 			return err
 		}
 	}
-	return server.OpenDatabases(ctx, networks, ssh)
+	going, err := a.unfinished(goingMarker)
+	if err != nil {
+		return err
+	}
+	if going != "" {
+		if err := lock(); err != nil {
+			return err
+		}
+	}
+	if err := server.OpenDatabases(ctx, networks, ssh); err != nil || going == "" {
+		return err
+	}
+	if on, err := a.firewallOn(ctx); err != nil || !on { // everybody would be back at once, so that is for when it is on again
+		return err
+	}
+	if err := a.endOutside(ctx); err != nil {
+		return err
+	}
+	return a.remove(markerPath(goingMarker))
 }
 
-// whyNobody says why nobody comes in to databases that are open, or returns "". It does not look at their accounts.
+// outsideConnections are all that come neither through the socket nor from this server itself, also with accounts of the owner and before
+// anybody has signed in. MariaDB writes them as "localhost", "127.0.0.1:40312" or "::1:40312", and has no host for its own threads.
+const outsideConnections = "SELECT ID FROM information_schema.PROCESSLIST WHERE COMMAND <> 'Killed' AND HOST NOT REGEXP '^((localhost|127[.][0-9.]+|::1|::ffff:127[.][0-9.]+)(:[0-9]+)?)?$'"
+
+// endOutside ends every connection to MariaDB from outside.
+func (a *Agent) endOutside(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout) // the caller has changeLock
+	defer cancel()
+	for {
+		out, err := a.runSQL(ctx, dbSetLockWait, outsideConnections)
+		if err != nil {
+			return err
+		}
+		var statements []string
+		for id := range strings.FieldsSeq(out) {
+			if _, err := strconv.ParseUint(id, 10, 64); err != nil {
+				return fmt.Errorf("MariaDB does not say which connections it has: %q", out)
+			}
+			statements = append(statements, "KILL CONNECTION "+id)
+		}
+		if len(statements) == 0 {
+			return nil
+		}
+		if _, err = a.runSQL(ctx, dbSetLockWait, statements...); err == nil || !strings.Contains(err.Error(), "ERROR 1094 ") {
+			return err
+		}
+		// One has ended by itself since, and those behind it are still there.
+	}
+}
+
+// whyNobody says why nobody comes in to databases that are open, or returns "". Of several reasons it says the one that keeps out more. It
+// does not look at their accounts.
 func (a *Agent) whyNobody(ctx context.Context, dbs databases) string {
-	switch on, open, err := a.firewall(func(string) {}).LetsIntoDatabases(ctx, dbs.networks()); {
-	case errors.Is(err, firewall.ErrNoIPv6):
-		return api.RemoteNoIPv6
-	case err != nil:
-		slog.Warn("cannot tell whether databases can be reached from other addresses", "error", err)
-		return api.RemoteUnknown
-	case !on:
+	on, open, err := a.firewall(func(string) {}).LetsIntoDatabases(ctx, dbs.networks())
+	if err == nil && !on {
 		return api.RemoteNoFirewall
-	case !open:
-		return api.RemoteNoRule
 	}
 	if listens, err := a.listensOutside(true); err != nil {
 		slog.Warn("cannot tell whether MariaDB listens for other addresses", "error", err)
@@ -507,56 +556,124 @@ func (a *Agent) whyNobody(ctx context.Context, dbs databases) string {
 	} else if !listens {
 		return api.RemoteNotListening
 	}
+	switch {
+	case errors.Is(err, firewall.ErrNoIPv6):
+		return api.RemoteNoIPv6
+	case err != nil:
+		slog.Warn("cannot tell whether databases can be reached from other addresses", "error", err)
+		return api.RemoteUnknown
+	case !open:
+		return api.RemoteNoRule
+	}
 	return ""
+}
+
+// remoteTroubles returns the RemoteAccess.Trouble of each database that has such an access, open or not, by name. known is false if MariaDB
+// has not said which accounts are locked.
+func (a *Agent) remoteTroubles(ctx context.Context, dbs databases) (of map[string]string, known bool) {
+	of = map[string]string{}
+	if !dbs.anyRemote() {
+		return of, true
+	}
+	all := ""
+	if dbs.open() {
+		all = a.whyNobody(ctx, dbs)
+	}
+	accounts, err := a.accountsOutside(ctx)
+	if err != nil {
+		slog.Warn("cannot tell which accounts are open to other addresses", "error", err)
+	}
+	for name, db := range dbs.Databases {
+		if db.Remote == nil {
+			continue
+		}
+		isLocked := !slices.Contains(accounts, api.RemoteUser(name)+"@%")
+		switch {
+		case !db.Remote.on():
+			if of[name] = ""; err != nil || !isLocked { // the record says that it is off, and MariaDB does not
+				of[name] = api.RemoteUnknown
+			}
+		case slices.Contains([]string{api.RemoteNoFirewall, api.RemoteNoRule, api.RemoteNotListening}, all): // that says more
+			of[name] = all
+		case err != nil:
+			of[name] = api.RemoteUnknown
+		case isLocked:
+			of[name] = api.RemoteLocked
+		case all == api.RemoteNoIPv6 && !slices.ContainsFunc(db.Remote.From, func(network netip.Prefix) bool { return network.Addr().Is6() }):
+			of[name] = ""
+		default:
+			of[name] = all
+		}
+	}
+	return of, err == nil
 }
 
 // describeRemote says for the list of a site how the access to each of its databases is.
 func (a *Agent) describeRemote(ctx context.Context, dbs databases, site ident.Domain, list []api.Database) {
-	trouble, reason := "", ""
-	var accounts []string
-	var unknown error
-	if dbs.anyRemote() {
-		if dbs.open() {
-			trouble = a.whyNobody(ctx, dbs)
-		}
-		if accounts, unknown = a.accountsOutside(ctx); unknown != nil {
-			slog.Warn("cannot tell which accounts are open to other addresses", "error", unknown)
-		}
-		if err := a.checkSite(ctx, site); err != nil {
-			reason = plain(err)
-		} else {
-			a.mu.Lock()
-			reason = a.remoteTrouble
-			a.mu.Unlock()
-		}
-	}
+	troubles, _ := a.remoteTroubles(ctx, dbs)
 	for i := range list {
 		db := &list[i]
 		r := dbs.Databases[db.Name.String()].Remote
 		if r == nil {
 			continue
 		}
-		db.Remote = &api.RemoteAccess{From: r.From, ReadOnly: r.ReadOnly, Passwords: r.Passwords}
-		isLocked := !slices.Contains(accounts, api.RemoteUser(db.Name.String())+"@%")
-		if !r.on() {
-			if unknown != nil || !isLocked { // the record says that it is off, and MariaDB does not
-				db.Remote.Trouble = api.RemoteUnknown
-			}
+		db.Remote = &api.RemoteAccess{From: r.From, ReadOnly: r.ReadOnly, Passwords: r.Passwords, Trouble: troubles[db.Name.String()]}
+		if db.Remote.Trouble != api.RemoteLocked {
 			continue
 		}
-		db.Remote.Trouble = trouble
-		if trouble == api.RemoteNoIPv6 && !slices.ContainsFunc(r.From, func(network netip.Prefix) bool { return network.Addr().Is6() }) {
-			db.Remote.Trouble = ""
-		}
-		if slices.Contains([]string{api.RemoteNoFirewall, api.RemoteNoRule, api.RemoteNotListening}, trouble) {
-			continue // that says more
-		}
-		if unknown != nil {
-			db.Remote.Trouble = api.RemoteUnknown
-		} else if isLocked {
-			db.Remote.Trouble, db.Remote.Reason = api.RemoteLocked, reason
+		if err := a.checkSite(ctx, site); err != nil {
+			db.Remote.Reason = plain(err)
+		} else {
+			a.mu.Lock()
+			db.Remote.Reason = a.remoteTrouble
+			a.mu.Unlock()
 		}
 	}
+}
+
+// remoteLooks is what the last look has found, and what of it the one before had found as well.
+type remoteLooks struct {
+	done      bool // there was one
+	last      []api.DatabaseTrouble
+	silent    bool // MariaDB did not answer at the last one
+	lasting   []api.DatabaseTrouble
+	isUnknown bool
+}
+
+// noteTroubles keeps what is wrong with databases for the warnings about the server. Only what is still so at the next look counts, so a
+// restart of MariaDB is none.
+func (a *Agent) noteTroubles(ctx context.Context) {
+	dbs, err := a.loadDatabases()
+	now := remoteLooks{done: true, silent: err != nil}
+	if err == nil {
+		troubles, known := a.remoteTroubles(ctx, dbs)
+		now.silent = !known
+		for _, name := range slices.Sorted(maps.Keys(troubles)) {
+			db, trouble := dbs.Databases[name], troubles[name]
+			one := api.DatabaseTrouble{Site: db.Site, Name: name, Open: !db.Remote.on()}
+			switch {
+			case one.Open:
+				if trouble == "" || !known {
+					continue
+				}
+			case trouble == "" || trouble == api.RemoteUnknown || trouble == api.RemoteNoIPv6 && slices.ContainsFunc(db.Remote.From, func(network netip.Prefix) bool { return network.Addr().Is4() }):
+				continue // somebody gets in, or that is not known
+			case a.checkSite(ctx, db.Site) != nil:
+				continue // it is being restored, for example, which can take hours, and has a warning of its own if that was cut off
+			}
+			now.last = append(now.last, one)
+		}
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	before := a.remoteLooks
+	for _, one := range now.last {
+		if slices.Contains(before.last, one) {
+			now.lasting = append(now.lasting, one)
+		}
+	}
+	now.isUnknown = now.silent && (before.silent || !before.done) || !before.done && len(now.last) > 0
+	a.remoteLooks = now
 }
 
 // accountsOutside returns all accounts of MariaDB that can sign in from other addresses, as USER@HOST. One that is locked cannot.

@@ -57,6 +57,7 @@
   "direct_locked_why": "Il pannello non fa entrare nessuno finché non si risolve questo: {problem}",
   "direct_unknown": "Non è certo chi il firewall faccia entrare. [Vai alla pagina Firewall](firewall)",
   "direct_not_off": "Forse qualcuno può ancora entrare. Il pannello riprova ogni minuto.",
+  "direct_not_queued": "La password qui sotto è valida, ma l’accesso diretto non è stato attivato. Scegli di nuovo **Attiva**: la password resta la stessa.",
   "direct_turn_on": "Attiva",
   "direct_turn_off": "Disattiva",
   "direct_change": "Modifica",

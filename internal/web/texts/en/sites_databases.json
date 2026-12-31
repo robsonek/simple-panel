@@ -62,6 +62,7 @@
   "direct_locked_why": "The panel keeps everybody out until this is solved: {problem}",
   "direct_unknown": "It is not certain whom the firewall lets in. [Go to Firewall](firewall)",
   "direct_not_off": "Somebody may still get in. The panel tries again every minute.",
+  "direct_not_queued": "The password below counts, but direct access was not turned on. Choose **Turn on** again: the password stays the same.",
   "direct_turn_on": "Turn on",
   "direct_turn_off": "Turn off",
   "direct_change": "Change",

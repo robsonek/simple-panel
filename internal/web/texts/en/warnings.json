@@ -86,6 +86,8 @@
   "firewall_off": "The firewall is off",
   "firewall_open": "The firewall lets in whatever no rule is about",
   "firewall_text": "Every program on this server that listens on a port can then be reached from outside, those of sites included.",
+  "database_access": "Direct access to databases is not as it should be",
+  "database_access_text": "Nobody gets in although it is on, or somebody may still get in although it is off: {databases}. The tab **Databases** of the site says why.",
 
   "ssh_exceptions": "SSH on this server makes exceptions, which let some people in with a password or as root",
   "ssh_exceptions_text": "The panel cannot tell whom. If you do not want that, remove these lines:",

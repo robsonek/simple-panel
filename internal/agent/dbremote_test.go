@@ -38,7 +38,8 @@ type outsideMaria struct {
 	objects  map[string][]string        // what was made with them, by database: "trigger spy"
 	others   string                     // accounts of somebody else
 	kills    int
-	visitors map[string][]string // by user, the addresses from which somebody is connected until his connection is ended
+	visitors map[string][]string // by user, the addresses from which somebody is connected until his connection is ended. "admin" is of the owner
+	ids      [][2]string         // user and address of each connection that was listed last
 	slipped  bool                // somebody who was connected had all rights for a moment, although he is to have less
 	ignores  string              // it does nothing for a statement that has this, and says no word
 	cut      int                 // MariaDB is gone at the statement with this number, or never
@@ -189,6 +190,26 @@ func (m *outsideMaria) one(statement string) (string, error) {
 		return "", nil
 	}
 	switch {
+	case statement == outsideConnections:
+		m.ids = nil
+		out := ""
+		for _, user := range slices.Sorted(maps.Keys(m.visitors)) {
+			for _, from := range m.visitors[user] {
+				m.ids = append(m.ids, [2]string{user, from})
+				out += strconv.Itoa(len(m.ids)) + "\n"
+			}
+		}
+		return out, nil
+	case regexp.MustCompile(`^KILL CONNECTION \d+$`).MatchString(statement):
+		id, _ := strconv.Atoi(strings.TrimPrefix(statement, "KILL CONNECTION "))
+		user, from := m.ids[id-1][0], m.ids[id-1][1]
+		if !slices.Contains(m.visitors[user], from) {
+			return "", fmt.Errorf("ERROR 1094 (HY000) at line 1: Unknown thread id: %d", id)
+		}
+		if user != "admin" || !m.fw.LetsIn(from, 3306, "tcp") { // the program of the owner connects again at once, wherever the port lets it in
+			m.visitors[user] = slices.DeleteFunc(m.visitors[user], func(other string) bool { return other == from })
+		}
+		return "", nil
 	case strings.HasPrefix(statement, "SELECT CONCAT(User, '@', Host)"):
 		out := m.others
 		for user, account := range m.accounts {
@@ -445,6 +466,7 @@ func TestWhoeverIsTakenOffTheListIsThrownOut(t *testing.T) {
 			s, m := remoteServer(t)
 			password := s.mustOpen("shop", "203.0.113.9", "198.51.100.7")
 			m.visit("shop", password, "203.0.113.9", "198.51.100.7")
+			m.visitors["admin"] = []string{"203.0.113.9"} // with an account that the owner has made
 			if len(m.visitors["shop-remote"]) != 2 {
 				t.Fatal("nobody is connected")
 			}
@@ -462,8 +484,8 @@ func TestWhoeverIsTakenOffTheListIsThrownOut(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, now := s.remoteOfNow("shop")
-			if gone := !slices.Contains(now.From, netip.MustParsePrefix("203.0.113.9/32")); gone && slices.Contains(m.visitors["shop-remote"], "203.0.113.9") || !gone && err == nil {
-				t.Errorf("off %t, cut at %d: %v, open to %v, and connected are %q", off, cut, err, now.From, m.visitors["shop-remote"])
+			if gone := !slices.Contains(now.From, netip.MustParsePrefix("203.0.113.9/32")); gone && (slices.Contains(m.visitors["shop-remote"], "203.0.113.9") || len(m.visitors["admin"]) > 0) || !gone && err == nil {
+				t.Errorf("off %t, cut at %d: %v, open to %v, and connected are %q", off, cut, err, now.From, m.visitors)
 			}
 		}
 	}
@@ -535,6 +557,124 @@ func TestTheFirstAccessWhileTheFirewallIsBusy(t *testing.T) {
 	if err := s.look(); err != nil || m.comesIn("shop", password, true) == "" || m.starts != 1 {
 		t.Errorf("a minute later: %v, he can %q", err, m.comesIn("shop", password, true))
 	}
+}
+
+// A connection can end by itself between the list and its end, and MariaDB calls that an error. The others end nevertheless.
+func TestAConnectionThatHasEndedByItself(t *testing.T) {
+	s, m := remoteServer(t)
+	s.mustOpen("shop", "203.0.113.9", "198.51.100.7")
+	m.visitors["admin"], m.visitors["boss"] = []string{"203.0.113.9"}, []string{"203.0.113.9"}
+	run := s.mariadb
+	s.mariadb = func(statements string) (string, error) {
+		if strings.HasPrefix(statements, "KILL CONNECTION 1") || strings.Contains(statements, ";\nKILL CONNECTION 1") {
+			delete(m.visitors, "admin")
+		}
+		return run(statements)
+	}
+	if err := s.openTo("shop", false, "198.51.100.7"); err != nil || len(m.visitors["admin"])+len(m.visitors["boss"]) > 0 {
+		t.Errorf("%v, connected are %q", err, m.visitors)
+	}
+	if kind, err := s.unfinished(goingMarker); err != nil || kind != "" {
+		t.Errorf("the marker: %q, %v", kind, err)
+	}
+}
+
+// The regular look ends no connection, and neither does an address more.
+func TestNobodyIsThrownOutWithoutAReason(t *testing.T) {
+	s, m := remoteServer(t)
+	password := s.mustOpen("shop", "203.0.113.9")
+	m.visit("shop", password, "203.0.113.9")
+	m.visitors["boss"] = []string{"203.0.113.9"}
+	if err := errors.Join(s.look(), s.openTo("shop", false, "203.0.113.9", "198.51.100.7"), s.look()); err != nil || len(m.visitors["boss"])+len(m.visitors["shop-remote"]) != 2 {
+		t.Errorf("%v, connected are %q", err, m.visitors)
+	}
+}
+
+// If two reasons hold, the row says the one that keeps out more.
+func TestTheReasonThatKeepsOutMore(t *testing.T) {
+	s, m := remoteServer(t)
+	s.createDB(t, "a.test", "blog", "blog")
+	s.mustOpen("shop", "203.0.113.9")
+	s.mustOpen("blog", "203.0.113.9", "2001:db8::/64")
+	m.fw.NoIPv6 = true
+	m.fw.Write(t, s.root)
+	if err := s.look(); err != nil {
+		t.Fatal(err)
+	}
+	m.listen("127.0.0.1") // somebody has restarted it with another file
+	if shop, blog := s.trouble("shop"), s.trouble("blog"); shop != api.RemoteNotListening || blog != api.RemoteNotListening {
+		t.Errorf("shop %q, blog %q", shop, blog)
+	}
+	m.turn("inactive")
+	if shop, blog := s.trouble("shop"), s.trouble("blog"); shop != api.RemoteNoFirewall || blog != api.RemoteNoFirewall {
+		t.Errorf("and without the firewall: shop %q, blog %q", shop, blog)
+	}
+}
+
+// A warning is only about what is still so at the next look, and not about a site that is being restored.
+func TestWhatTheServerSaysOfDirectAccess(t *testing.T) {
+	s, m := remoteServer(t)
+	s.createDB(t, "a.test", "blog", "blog")
+	look := func(when string, unknown bool, names ...string) {
+		t.Helper()
+		_ = s.look()
+		s.noteTroubles(t.Context())
+		status, found := s.machine(), []string{}
+		for _, one := range status.Databases {
+			found = append(found, fmt.Sprintf("%s %s %t", one.Site, one.Name, one.Open))
+		}
+		if !slices.Equal(found, append([]string{}, names...)) || status.DatabasesUnknown != unknown {
+			t.Errorf("%s: %q, not known: %t", when, found, status.DatabasesUnknown)
+		}
+	}
+	if !s.machine().DatabasesUnknown {
+		t.Error("nobody has looked, and it is known")
+	}
+	look("nobody has any", false)
+	s.mustOpen("shop", "203.0.113.9")
+	s.mustOpen("blog", "2001:db8::/64")
+	look("on", false)
+	m.turn("inactive")
+	look("off at one look", false)
+	look("and at the next one", false, "a.test blog false", "a.test shop false")
+	m.turn("active")
+	look("on again", false)
+	m.fw.NoIPv6 = true
+	m.fw.Write(t, s.root)
+	look("without IPv6", false)
+	look("which only one of them needs", false, "a.test blog false")
+	m.fw.NoIPv6 = false
+	m.fw.Write(t, s.root)
+	look("with IPv6", false)
+
+	m.accounts["shop-remote"].locked = false
+	s.record(func(dbs databases) { dbs.Databases["shop"] = dbs.Databases["shop"].openTo(nil, false) })
+	run := s.mariadb
+	s.mariadb = func(statements string) (string, error) {
+		if strings.Contains(statements, "ACCOUNT LOCK") {
+			return "", errors.New("no")
+		}
+		return run(statements)
+	}
+	look("it cannot be closed", false)
+	look("and still not", false, "a.test shop true")
+	s.mariadb = func(string) (string, error) { return "", errors.New("no answer") }
+	look("no answer once", false)
+	look("no answer twice", true)
+	s.mariadb = run
+	look("closed", false)
+
+	s.mustDo(os.MkdirAll(s.at(restoreDir), 0o700))
+	s.mustDo(s.beginJournal(t.Context(), &restoreJournal{Site: domain(t, "a.test"), Phase: phaseReplacing}, nil, nil, nil))
+	look("a restore", false)
+	look("which takes long", false)
+
+	// The next agent knows nothing of before. What it sees at once is only a trouble if it stays.
+	s.mustDo(s.finishRestores(t.Context()))
+	m.turn("inactive")
+	s.remoteLooks = remoteLooks{}
+	look("another agent", true)
+	look("at its second look", false, "a.test blog false")
 }
 
 // "Off" is only said if MariaDB says the same.
@@ -1395,7 +1535,9 @@ func TestRandomRemoteAccess(t *testing.T) {
 			} else if random.IntN(3) == 0 && what != "firewall" && what != "port" && what != "restart" && what != "hand" {
 				left.Store(int64(1 + random.IntN(50)))
 			}
+			disturbed := m.cut > 0
 			if busy := random.IntN(12); busy < 3 { // ufw fails once
+				disturbed = true
 				m.fw.Disturb = func([]string) error {
 					if busy--; busy == -1 {
 						return errors.New("busy")
@@ -1419,6 +1561,11 @@ func TestRandomRemoteAccess(t *testing.T) {
 				t.Fatal(loadErr)
 			}
 			nobodyLeft := func(when string) {
+				for _, from := range m.visitors["admin"] {
+					if m.firewall == "active" && !ident.Covers(dbs.networks(), netip.PrefixFrom(netip.MustParseAddr(from), netip.MustParseAddr(from).BitLen())) {
+						t.Fatalf("%s: %s somebody is still connected with an account of the owner from %s", at, when, from)
+					}
+				}
 				for _, name := range names {
 					for _, from := range m.visitors[name+"-remote"] {
 						if db := dbs.Databases[name]; !db.Remote.on() || m.firewall != "active" || !ident.Covers(dbs.networks(), netip.PrefixFrom(netip.MustParseAddr(from), netip.MustParseAddr(from).BitLen())) {
@@ -1440,8 +1587,9 @@ func TestRandomRemoteAccess(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			// An operation that has succeeded leaves nothing to the look: somebody else can have the lock for half an hour.
-			if err == nil && !ended && slices.Contains([]string{"on", "off", "password", "delete"}, what) {
+			// An operation that has succeeded leaves nothing to the look: somebody else can have the lock for half an hour. Only a deletion
+			// succeeds as well if ufw or MariaDB has failed while the port was being closed.
+			if err == nil && !ended && (slices.Contains([]string{"on", "off", "password"}, what) || what == "delete" && !disturbed) {
 				nobodyLeft("at once")
 			}
 			for range 2 { // and a minute later
@@ -1492,6 +1640,9 @@ func TestRandomRemoteAccess(t *testing.T) {
 				t.Fatalf("%s: the file listens: %t, open %t, it does at %q, somebody had more rights: %t", at, told, dbs.open(), m.bound, m.slipped)
 			}
 			for _, from := range []string{"203.0.113.9", "198.51.100.7", "2001:db8::7", "192.0.2.1"} {
+				if m.firewall == "active" && m.bound == "*" && m.fw.LetsIn(from, 3306, "tcp") && !slices.Contains(m.visitors["admin"], from) {
+					m.visitors["admin"] = append(m.visitors["admin"], from)
+				}
 				may := slices.ContainsFunc(dbs.networks(), func(network netip.Prefix) bool { return network.Contains(netip.MustParseAddr(from)) })
 				if m.fw.On && (m.fw.LetsIn(from, 3306, "tcp") != may || !m.fw.LetsIn(from, 25, "tcp") || !m.fw.LetsIn(from, 22, "tcp")) {
 					t.Fatalf("%s: %s is to reach MariaDB: %t, and the firewall has %q", at, from, may, m.fw.Has())

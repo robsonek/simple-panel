@@ -25,6 +25,7 @@
         "clock",
         "cron-failed",
         "cron-stopped",
+        "database-access",
         "disk-full",
         "files-attention",
         "files-outdated",
