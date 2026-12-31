@@ -16,12 +16,24 @@
   <div class="card-body">
     <h2 id="secret-title">{{say .Title}}</h2>
     <p>{{text "sites_databases.copy_now"}}</p>
+    {{if .Direct -}}
+    <dl class="values">
+      {{template "value" (args "label" (text "sites_databases.password") "id" "made-password" "value" .Password)}}
+      {{template "value" (args "label" (text "sites_databases.user") "id" "made-user" "value" .User)}}
+      {{template "value" (args "label" (text "sites_databases.server") "id" "made-server" "value" $tab.Target.Host)}}
+      {{template "value" (args "label" (text "sites_databases.port") "id" "made-port" "value" 3306)}}
+      {{template "value" (args "label" (text "sites_databases.database") "id" "made-name" "value" .Name)}}
+    </dl>
+    <p{{if not .Job}} class="mb-0"{{end}}>{{text "sites_databases.direct_ssl"}}</p>
+    {{with .Job}}<p class="mb-0">{{template "status-label" (args "Label" (text "sites_databases.direct_turned_on") "Class" "status-blue")}} <a href="/jobs/{{.}}">{{text "common.show_progress"}}</a></p>{{end}}
+    {{- else -}}
     <dl class="facts">
       <div><dt>{{text "sites_databases.password"}}</dt><dd class="socket"><code class="copyable" id="made-password">{{.Password}}</code> <button type="button" class="btn btn-sm" data-copy="made-password" data-js hidden>{{text "sites_databases.copy_password"}}</button></dd></div>
       <div><dt>{{text "sites_databases.database"}}</dt><dd><code class="copyable">{{.Name}}</code></dd></div>
       <div><dt>{{text "sites_databases.user"}}</dt><dd><code class="copyable">{{.User}}</code></dd></div>
       {{template "database-server"}}
     </dl>
+    {{- end}}
   </div>
 </section>
 {{- end}}
@@ -113,6 +125,33 @@
     {{- else if $tab.DeleteError}}<div class="mt-3">{{template "alert" (args "kind" "danger" "text" $tab.DeleteError)}}</div>{{end}}
   </div>
 </section>
+{{with $tab.Direct -}}
+<section class="card form-card mb-3" aria-labelledby="direct-title">
+  <div class="card-body">
+    <h2 id="direct-title">{{text "sites_databases.direct"}}</h2>
+    <p>{{text "sites_databases.direct_what"}}</p>
+    <ul class="rows">
+      {{range . -}}
+      <li>
+        {{if .Waits}}<div class="row-line">{{template "direct-line" .}}
+          {{- if .From}}
+          <form method="post" action="/sites/{{$site.ID}}/databases/direct/off">
+            {{template "direct-of" (args "row" . "site" $site)}}
+            <button class="btn btn-sm"{{if $disabled}} disabled{{end}}>{{text "sites_databases.direct_turn_off"}}<span class="visually-hidden">: {{.Name}}</span></button>
+          </form>
+          {{- end}}</div>
+        {{- else -}}
+        <details class="fold-row"{{if .Open}} open{{end}}>
+          <summary><span class="row-line">{{template "direct-line" .}} <span class="btn btn-sm">{{if .On}}{{text "sites_databases.direct_change"}}{{else}}{{text "sites_databases.direct_turn_on"}}{{end}}</span></span></summary>
+          {{template "direct-form" (args "row" . "site" $site "disabled" $disabled "address" $tab.Address "server" $tab.Target.Host)}}
+        </details>
+        {{- end}}
+      </li>
+      {{end -}}
+    </ul>
+  </div>
+</section>
+{{- end}}
 <section class="card form-card" aria-labelledby="ssh-title">
   <div class="card-body">
     <h2 id="ssh-title">{{text "sites_databases.over_ssh"}}</h2>
@@ -166,6 +205,63 @@ mariadb -u USER -p DATABASE &lt; dump.sql</pre>
   </div>
 </section>
 {{- end}}
+{{- end}}
+
+{{/* How direct access to a database is. Argument: a directRow. */}}
+{{define "direct-line" -}}
+<span class="copyable">{{.Name}}</span> <span class="fact">{{template "status-label" .State}}
+  {{- with .Only}} <span>{{text "sites_databases.direct_only" "from" (networkNames .)}}</span>{{end}}
+  {{- if .OnlyReads}}{{if .Only}}{{template "dot"}}{{else}} {{end}}<span>{{text "sites_databases.direct_reads"}}</span>{{end}}
+  {{- with .Waits}} <a href="/jobs/{{.ID}}">{{text "common.show_progress"}}<span class="visually-hidden">: {{$.Name}}</span></a>{{end}}
+  {{- if not .Waits}}{{with .Trouble}} <span class="d-block">{{say .}}</span>{{end}}{{with .Failed}} <span class="d-block">{{text "sites_databases.direct_failed" "job" (printf "/jobs/%d" .ID)}}</span>{{end}}{{end}}</span>
+{{- end}}
+
+{{/* Which access a form is about, and since when. row: a directRow, site */}}
+{{define "direct-of" -}}
+{{template "site-version" .site}}
+<input type="hidden" name="name" value="{{.row.Name}}">
+<input type="hidden" name="id" value="{{.row.ID}}">
+<input type="hidden" name="passwords" value="{{.row.Passwords}}">
+{{- end}}
+
+{{/* To whom a database is open. row: a directRow, site, disabled, address: of the user, server: its name */}}
+{{define "direct-form" -}}
+{{$row := .row}}{{$path := printf "/sites/%d/databases/direct" .site.ID -}}
+{{if $row.On -}}
+<dl class="values">
+  {{template "value" (args "label" (text "sites_databases.server") "id" "direct-server" "of" $row.Name "value" .server)}}
+  {{template "value" (args "label" (text "sites_databases.port") "id" "direct-port" "of" $row.Name "value" 3306)}}
+  {{template "value" (args "label" (text "sites_databases.database") "id" "direct-name" "of" $row.Name "value" $row.Name)}}
+  {{template "value" (args "label" (text "sites_databases.user") "id" "direct-user" "of" $row.Name "value" $row.User)}}
+</dl>
+<p class="quiet">{{text "sites_databases.direct_shown"}} {{text "sites_databases.direct_ssl"}}</p>
+{{- end}}
+<form method="post" action="{{$path}}{{if $row.On}}/change{{end}}">
+  <fieldset{{if .disabled}} disabled{{end}}>
+    {{template "direct-of" .}}
+    {{template "addresses" (args "name" "addresses" "id" $row.FieldID "label" (text "sites_databases.direct_addresses") "value" $row.Form.Addresses "address" .address "error" $row.Form.Error)}}
+    <fieldset class="mb-3 choices">
+      <legend class="form-label">{{text "sites_databases.direct_rights"}}</legend>
+      <label class="form-check" for="writes-{{$row.Name}}">
+        <input class="form-check-input" type="radio" id="writes-{{$row.Name}}" name="rights" value="write"{{if not $row.Form.ReadOnly}} checked{{end}}>
+        <span class="form-check-label">{{text "sites_databases.direct_write"}}</span>
+      </label>
+      <label class="form-check" for="reads-{{$row.Name}}">
+        <input class="form-check-input" type="radio" id="reads-{{$row.Name}}" name="rights" value="read"{{if $row.Form.ReadOnly}} checked{{end}}>
+        <span class="form-check-label">{{text "sites_databases.direct_read"}}</span>
+      </label>
+    </fieldset>
+    <div class="btn-list">
+      <button class="btn btn-primary">{{text "common.continue"}}</button>
+      {{if $row.Remote -}}
+      <button class="btn" formaction="{{$path}}/password" formnovalidate>{{text "sites_databases.new_password"}}</button>
+      {{- end}}
+      {{if $row.On -}}
+      <button class="btn" formaction="{{$path}}/off" formnovalidate>{{text "sites_databases.direct_turn_off"}}</button>
+      {{- end}}
+    </div>
+  </fieldset>
+</form>
 {{- end}}
 
 {{/* Where a program of the site finds MariaDB, for a list of facts. */}}

@@ -57,6 +57,8 @@ Nawet bez żadnego wyjątku witryna ma dostęp do tego:
 - **Sieć prywatna za prefiksem NAT64 Twojego dostawcy.** Panel zna tylko zwykłe prefiksy, `64:ff9b::/96` i `64:ff9b:1::/48`.
 - **To, z czym łączy się MariaDB,** jeśli włączony jest w niej silnik taki jak FEDERATED, zobacz [Inne bazy danych](databases.md#other-databases).
 
+Bazę danych z [bezpośrednim dostępem](databases.md#direct-access) chronią tylko zapora i hasło. Wszystkie takie bazy mają wspólne adresy: kto jest wpuszczany do jednej z nich, może próbować zalogować się też do każdej innej. Wyłącz ten dostęp, gdy nikt go już nie potrzebuje.
+
 Jądro systemu ma jedną listę połączeń wszystkich programów razem. Witryna może ją zapełnić, a wtedy nowe połączenia nie udają się nikomu, dopóki znów nie będzie na niej miejsca. `sudo journalctl -k` pokazuje wtedy „nf_conntrack: table full, dropping packet”.
 
 Witryna może się dowiedzieć, jakie inne witryny są na serwerze, a często też, co w nich działa: lista użytkowników i lista wszystkich otwartych gniazd są dostępne dla każdego programu na serwerze, a nazwy witryn są na obu. To, w jaki sposób nie udaje się połączenie, mówi jej to samo o porcie: czy ktoś na nim nasłuchuje. Nie może czytać plików, baz danych ani żądań innych witryn.

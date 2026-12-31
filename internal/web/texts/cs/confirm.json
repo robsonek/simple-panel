@@ -21,6 +21,7 @@
   "do_apply_the_settings_again": "Znovu použít nastavení",
   "do_bring_the_site_back": "Vrátit web na server",
   "do_change_redis": "Změnit Redis",
+  "do_change_direct_access": "Změnit přímý přístup",
   "do_change_the_access_settings": "Změnit nastavení přístupu",
   "do_change_the_certificate": "Změnit certifikát",
   "do_change_the_cron_job": "Změnit úlohu cronu",
@@ -53,10 +54,12 @@
   "do_restart_the_service": "Restartovat službu",
   "do_restore_the_site": "Obnovit web",
   "do_run_the_cron_job_now": "Spustit úlohu cronu hned",
+  "do_set_a_new_password_for_direct_access": "Nastavit nové heslo pro přímý přístup",
   "do_set_a_new_password_for_the_database": "Nastavit nové heslo k databázi",
   "do_set_the_password_in_front_of_the_panel": "Nastavit vstupní heslo panelu",
   "do_set_the_password_of_the_site": "Nastavit heslo k webu",
   "do_take_over_redis": "Převzít Redis",
+  "do_turn_on_direct_access": "Zapnout přímý přístup",
   "do_turn_off_automatic_updates": "Vypnout automatické aktualizace",
   "do_upload_a_certificate": "Nahrát certifikát"
 }

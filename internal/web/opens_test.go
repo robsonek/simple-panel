@@ -27,6 +27,7 @@ import (
 var sendsNothing = map[string]string{
 	"/recreate": "the server has nothing of the site, which it looks at first", "/delete": "nothing of it is left",
 	"/tls/issue": "a certificate", "/databases": "a database", "/databases/password": "a database", "/databases/delete": "a database",
+	"/databases/direct": "a database", "/databases/direct/change": "a database", "/databases/direct/password": "a database", "/databases/direct/off": "a database",
 	"/redis": "Redis", "/redis/apply": "Redis", "/redis/{name}": "Redis", "/redis/{name}/remove": "Redis",
 	"/cron": "cron jobs", "/cron/apply": "cron jobs", "/cron/{job}": "cron jobs", "/cron/{job}/enable": "cron jobs", "/cron/{job}/run": "cron jobs",
 	"/cron/{job}/stop": "cron jobs", "/cron/{job}/delete": "cron jobs",

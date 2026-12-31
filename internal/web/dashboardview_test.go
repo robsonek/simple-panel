@@ -196,6 +196,11 @@ func TestTheNotesOfTheDashboard(t *testing.T) {
 	}
 	p.firewall.Fixed = []api.FixedPort{{Port: "443", Proto: "tcp", Purpose: "Websites and the panel"}}
 	wantText(t, "one", p.get("/"), "A port that this server needs is closed. The rule for port 443/tcp (websites and the panel) is missing.")
+	// The agent looks after that of the databases each minute, and the overview of the site says why it is closed.
+	p.firewall.Fixed = []api.FixedPort{{Port: api.MariaDBPort, Proto: "tcp", Purpose: api.DatabasesPurpose}}
+	if home = p.get("/"); strings.Contains(home.text(), "that this server needs") {
+		t.Errorf("databases: %s", home.text())
+	}
 	// Without HTTP/3, browsers take HTTP/2.
 	p.firewall.Fixed = []api.FixedPort{{Port: "443", Proto: "udp", Purpose: "Websites with HTTP/3"}}
 	home = p.get("/")

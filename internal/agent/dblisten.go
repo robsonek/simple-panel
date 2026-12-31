@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"slices"
 
@@ -105,10 +106,11 @@ func (a *Agent) closeAgain(ctx context.Context) error {
 	if err == nil && shown[mariadbService]["ActiveState"] != "active" {
 		err = a.startDatabaseAgain(ctx)
 	}
-	return errors.Join(err, a.settleRemote(ctx))
+	return errors.Join(err, a.settleRemote(ctx, func(string) {}))
 }
 
-// noteRemote changes the record, and the file of MariaDB with it.
+// noteRemote changes the record, and with it the file of MariaDB and whatever the record closes. If MariaDB gives no answer, the caller or
+// the look goes on with that.
 func (a *Agent) noteRemote(ctx context.Context, change func(databases)) error {
 	release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
 	if err != nil {
@@ -123,7 +125,11 @@ func (a *Agent) noteRemote(ctx context.Context, change func(databases)) error {
 	if err := a.saveDatabases(dbs); err != nil {
 		return err
 	}
-	return a.renewMariaDB(ctx)
+	file := a.renewMariaDB(ctx)
+	if err := a.settleWithLock(ctx, func(string) {}); err != nil {
+		slog.Warn("the access to databases from other addresses is not as the record says yet", "error", err)
+	}
+	return file
 }
 
 // startDatabaseAgain restarts MariaDB and makes sure that it stays up. systemd counts how often a

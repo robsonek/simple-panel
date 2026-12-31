@@ -30,7 +30,7 @@ func newFirewallPanel(t *testing.T) *firewallPanel {
 		Installed: true, Active: true, Refuses: true, IPv6: true,
 		Fixed: []api.FixedPort{{Port: "22", Proto: "tcp", Purpose: api.SSHPurpose, Open: true}, {Port: "443", Proto: "udp", Purpose: "Websites with HTTP/3", Open: true}},
 		Services: []api.Service{
-			{Port: "3000", Proto: "tcp", Program: "node"}, {Port: "3306", Proto: "tcp", Program: "mariadbd", Local: true}, {Port: "5000", Proto: "tcp"},
+			{Port: "3000", Proto: "tcp", Program: "node"}, {Port: "6379", Proto: "tcp", Program: "redis-server", Local: true}, {Port: "5000", Proto: "tcp"},
 		},
 	}}
 	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
@@ -186,6 +186,7 @@ func TestFirewallFormErrors(t *testing.T) {
 		{[]string{"port", "80"}, "port", "Port 80/tcp is used by this server itself"},
 		{[]string{"port", "443"}, "port", "Port 443/tcp is used by this server itself"},
 		{[]string{"port", "443", "proto", "udp"}, "port", "Port 443/udp is used by this server itself"},
+		{[]string{"port", "3306"}, "port", "Port 3306 opens by itself for a database"},
 		{[]string{"port", "3000"}, "port", "This port is in your list already."},
 		{[]string{"port", "3001", "who", "some", "source", "192.0.2.7 x"}, "source", `Invalid address "x"`},
 		{[]string{"port", "3001", "who", "some", "source", "0.0.0.0/0"}, "source", "This covers every address of IPv4 or of IPv6."},
@@ -266,7 +267,7 @@ func TestAFirewallWithoutIPv6(t *testing.T) {
 func TestDescriptionsOfPorts(t *testing.T) {
 	p := newFirewallPanel(t)
 	for port, want := range map[string]string{
-		"3306": "mariadbd listens on this port, but only for programs on this server",
+		"6379": "redis-server listens on this port, but only for programs on this server",
 		"5000": "A program listens on this port",
 		"4000": "Nothing listens on this port",
 	} {
@@ -579,14 +580,15 @@ func firewallDoubts(*testing.T) map[reflect.Type]map[string]map[string]func(*fir
 			"Installed": {"State No firewall Your ports 3000/tcp Everybody on the internet , not known what listens there": func(p *firewallPanel) { p.state = api.FirewallStatus{} }},
 			"Active":    {"State Off Your ports 3000/tcp Open to everybody Everybody on the internet , node listens": func(p *firewallPanel) { p.state.Active = false }},
 			"Refuses":   {"State Lets in everything Your ports 3000/tcp Open to everybody": func(p *firewallPanel) { p.state.Refuses = false }},
-			"IPv6":      nil, // without it fewer get in, see TestAFirewallWithoutIPv6
-			"SSH":       nil, // who is wanted, see TestWhoReachesSSH
-			"Fixed":     nil, // see FixedPort
-			"Rules":     {"2 of your ports are not as usual.": func(p *firewallPanel) { p.state.Rules = nil }, "1 rule that is not in your list goes with the next change.": func(p *firewallPanel) { p.state.Rules = append(p.state.Rules, portRule("25", "tcp", "")) }},
-			"Others":    nil, // see FirewallOther
-			"Unsure":    {"9100/tcp Not certain Only 192.0.2.7": func(p *firewallPanel) { p.state.Unsure = []string{"9100/tcp"} }, "22/tcp Not certain SSH": func(p *firewallPanel) { p.state.Unsure = []string{"22/tcp"} }},
-			"Differs":   {"A change of these rules is only half done: ufw allow 25/tcp and ufw deny 1.": func(p *firewallPanel) { p.state.Differs = []string{"ufw allow 25/tcp", "ufw deny 1"} }},
-			"Services":  nil, // see Service
+			"IPv6":      nil,                       // without it fewer get in, see TestAFirewallWithoutIPv6
+			"SSH":       nil,                       // who is wanted, see TestWhoReachesSSH
+			"Databases": nil, "DatabaseSites": nil, // the same, see TestTheRowOfTheDatabases
+			"Fixed":    nil, // see FixedPort
+			"Rules":    {"2 of your ports are not as usual.": func(p *firewallPanel) { p.state.Rules = nil }, "1 rule that is not in your list goes with the next change.": func(p *firewallPanel) { p.state.Rules = append(p.state.Rules, portRule("25", "tcp", "")) }},
+			"Others":   nil, // see FirewallOther
+			"Unsure":   {"9100/tcp Not certain Only 192.0.2.7": func(p *firewallPanel) { p.state.Unsure = []string{"9100/tcp"} }, "22/tcp Not certain SSH": func(p *firewallPanel) { p.state.Unsure = []string{"22/tcp"} }},
+			"Differs":  {"A change of these rules is only half done: ufw allow 25/tcp and ufw deny 1.": func(p *firewallPanel) { p.state.Differs = []string{"ufw allow 25/tcp", "ufw deny 1"} }},
+			"Services": nil, // see Service
 		},
 		reflect.TypeFor[api.FixedPort](): {
 			"Port": nil, "Proto": nil, "Purpose": nil,
@@ -702,6 +704,51 @@ func TestWhoReachesSSH(t *testing.T) {
 	wantText(t, "some", p.get("/firewall"), "22/tcp Open SSH , Only 192.0.2.7 and 2001:db8::/32", "80/tcp, 443/tcp and 8080/tcp Not on the server Websites")
 }
 
+// databases has databases of these sites open to two addresses.
+func (p *firewallPanel) databases(names ...string) (sites []store.Site) {
+	p.t.Helper()
+	for _, name := range names {
+		sites = append(sites, p.activeSite(name, "kind", "static"))
+		p.state.DatabaseSites = append(p.state.DatabaseSites, sites[len(sites)-1].Spec.Domain)
+	}
+	p.state.Databases = []netip.Prefix{netip.MustParsePrefix("192.0.2.7/32"), netip.MustParsePrefix("2001:db8::/32")}
+	p.state.Fixed = append(p.state.Fixed, api.FixedPort{Port: api.MariaDBPort, Proto: "tcp", Purpose: api.DatabasesPurpose, Open: true})
+	return sites
+}
+
+// The port of MariaDB is only opened and closed on the tabs of the sites, so its row leads there.
+func TestTheRowOfTheDatabases(t *testing.T) {
+	p := calmFirewall(t)
+	if page := p.get("/firewall"); strings.Contains(page.text(), "3306") {
+		t.Errorf("no database is open: %s", page.text())
+	}
+	p.activeSite("other.example", "kind", "static")
+	sites := p.databases("blog.example", "shop.example")
+	page := p.get("/firewall")
+	wantText(t, "open", page, "it lets in only what is below", "3306/tcp Open Databases , Only 192.0.2.7 and 2001:db8::/32 Change it on the tab Databases of: blog.example , shop.example")
+	for _, site := range sites {
+		if !strings.Contains(page.body, `<a href="`+sitePath(site)+`/databases">`+site.Spec.Domain.String()+`</a>`) {
+			t.Errorf("no link to %s", site.Spec.Domain)
+		}
+	}
+	if strings.Contains(page.text(), "Change : 3306/tcp") || strings.Contains(page.text(), "other.example") {
+		t.Errorf("%s", page.text())
+	}
+	// The page says the same as the tab.
+	const noIPv6 = "The firewall of this server has no rules for IPv6, so nobody gets in from an IPv6 address. Enter an IPv4 address instead."
+	p.state.IPv6 = false
+	wantText(t, "without rules for IPv6", p.get("/firewall"), "3306/tcp Open Databases , Only 192.0.2.7 and 2001:db8::/32 "+noIPv6)
+	p.state.Databases = p.state.Databases[1:]
+	wantText(t, "only IPv6", p.get("/firewall"), "3306/tcp Closed Databases , Only 2001:db8::/32 "+noIPv6, "1 of the ports of the server is not plainly open.")
+	p.state.IPv6 = true
+	p.state.Fixed[len(p.state.Fixed)-1].Open = false
+	page = p.get("/firewall")
+	wantText(t, "without its rule", page, "3306/tcp Not on the server Databases", "1 of the ports of the server is not plainly open.")
+	if strings.Contains(page.text(), "sudo simple-panel setup") { // the agent does it
+		t.Errorf("%s", page.text())
+	}
+}
+
 const saysLockout = "Whoever gets in only by a rule that goes cannot connect any more."
 
 // Each change of the firewall says what goes besides, and takes a code if that lets somebody in. The job names the same rules.
@@ -807,7 +854,7 @@ func TestAJobOfTheFirewallNeedsItsQuestion(t *testing.T) {
 // The page in a language that has only files, in each state, and whatever it says about a form.
 func TestTheFirewallPageInAnotherLanguage(t *testing.T) {
 	// What the agent and the queue say stays English.
-	values := []string{"SSH", "HTTP", "IPv", "TCP", "UDP", "tcp", "udp", "node", "UTC", "Docker", "2001:db8::7", "db8", "Open port 3001/tcp to everybody", "Refused by ufw", "ufw allow", "ufw deny"}
+	values := []string{"SSH", "HTTP", "IPv", "TCP", "UDP", "tcp", "udp", "node", "UTC", "Docker", "2001:db8::7", "db8", "Open port 3001/tcp to everybody", "Refused by ufw", "ufw allow", "ufw deny", "blog.example", "shop.example"}
 	states := map[string]func(*firewallPanel){
 		"all is well":  func(*firewallPanel) {},
 		"without IPv6": func(p *firewallPanel) { p.state.IPv6 = false },
@@ -815,10 +862,11 @@ func TestTheFirewallPageInAnotherLanguage(t *testing.T) {
 		"another answer": func(p *firewallPanel) {
 			p.state, p.stateErr = api.FirewallStatus{}, &rpc.Error{Code: rpc.CodeUnknownOp}
 		},
-		"others":  (*firewallPanel).foreign,
-		"waits":   func(p *firewallPanel) { p.add("port", "3001") },
-		"failed":  func(p *firewallPanel) { p.add("port", "3001"); p.finish(store.JobFailed, "Refused by ufw") },
-		"cut off": func(p *firewallPanel) { p.add("port", "3001"); p.finish(store.JobInterrupted, "") },
+		"others":    (*firewallPanel).foreign,
+		"databases": func(p *firewallPanel) { p.databases("blog.example", "shop.example") },
+		"waits":     func(p *firewallPanel) { p.add("port", "3001") },
+		"failed":    func(p *firewallPanel) { p.add("port", "3001"); p.finish(store.JobFailed, "Refused by ufw") },
+		"cut off":   func(p *firewallPanel) { p.add("port", "3001"); p.finish(store.JobInterrupted, "") },
 		"services": func(p *firewallPanel) {
 			p.state.Services = []api.Service{{Port: "3000", Proto: "tcp"}, {Port: "9100", Proto: "tcp", Local: true}}
 		},

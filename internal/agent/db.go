@@ -585,6 +585,7 @@ func (a *Agent) removeDatabase(ctx context.Context, dbs databases, name string) 
 	ctx, cancel := context.WithTimeout(ctx, dbDropTimeout)
 	defer cancel()
 	db := dbs.Databases[name]
+	var listens error // of its file, which does not keep the deletion
 	statements := dbs.lockRemote(name)
 	if len(statements) > 0 { // noted first, so that nothing opens it again if this breaks off
 		statements = append(statements, "DROP USER IF EXISTS "+remoteAccount(name))
@@ -593,6 +594,11 @@ func (a *Agent) removeDatabase(ctx context.Context, dbs databases, name string) 
 		dbs.Databases[name] = db
 		if err := a.saveDatabases(dbs); err != nil {
 			return err
+		}
+		listens = a.renewMariaDB(ctx) // nobody can be left to listen for, also if MariaDB gives no answer now
+		// Its addresses may have somebody connected to another database. That changes nothing in the record.
+		if err := a.settleWithLock(ctx, func(string) {}); err != nil {
+			slog.Warn("the port of the databases is not closed yet for the addresses of one that is deleted", "database", name, "error", err)
 		}
 	}
 	if _, err := a.runSQL(ctx, dbDropLockWait, append(statements,
@@ -610,10 +616,7 @@ func (a *Agent) removeDatabase(ctx context.Context, dbs databases, name string) 
 		return err
 	}
 	a.shareConnections(ctx, dbs, db.Site) // the others get what this one had, also if an earlier attempt has noted a part of it
-	if db.Remote != nil {
-		return a.renewMariaDB(ctx) // nobody can be left to listen for
-	}
-	return nil
+	return listens
 }
 
 // dropSiteDatabases deletes all databases of a site that is being deleted.
@@ -665,7 +668,6 @@ func (a *Agent) listDatabases(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 		name, size, _ := strings.Cut(strings.TrimSpace(line), "\t")
 		sizes[name], _ = strconv.ParseInt(size, 10, 64)
 	}
-	trouble := a.remoteTrouble(ctx, dbs)
 	for i := range list.Databases {
 		db := &list.Databases[i]
 		size, there := sizes[db.Name.String()]
@@ -673,7 +675,7 @@ func (a *Agent) listDatabases(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 			db.Size = -1
 		}
 		db.Missing = err == nil && !there && !db.Unfinished
-		db.Remote = dbs.Databases[db.Name.String()].Remote.describe(trouble)
 	}
+	a.describeRemote(ctx, dbs, ref.Domain, list.Databases)
 	return list, nil
 }

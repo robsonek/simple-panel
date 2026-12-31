@@ -40,6 +40,15 @@ func DatabaseTarget(site ident.Domain, name ident.DBName) string {
 	return site.String() + " " + name.String()
 }
 
+// DatabaseChanges returns the jobs that open the databases of a site to other addresses or close them, the newest first.
+func (s *Store) DatabaseChanges(ctx context.Context, domain ident.Domain) ([]Job, error) {
+	jobs, err := s.queryJobs(ctx, selectJob+" WHERE op = ? AND json_extract(payload, '$.Site') = ? ORDER BY jobs.id DESC", api.OpDBRemote, domain.String())
+	if err != nil {
+		return nil, fmt.Errorf("find who was let in to databases of %s: %w", domain, err)
+	}
+	return jobs, nil
+}
+
 // DatabaseDeletions returns the jobs that are about to delete a database of a site, and those that have failed in that and
 // still matter, the newest first.
 func (s *Store) DatabaseDeletions(ctx context.Context, domain ident.Domain) ([]Job, error) {
