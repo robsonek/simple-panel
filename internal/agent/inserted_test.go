@@ -59,6 +59,7 @@ var inserted = []struct{ data, fields, why string }{
 	{"vhostData", "Certificate LogDir CustomDir Passwords", ofDomain},
 	{"vhostData", "ACMEDir CloudflareTrust Authorities", constant},
 	{"vhostData", "Root", "the domain and the public directory, which is an ident.PublicDir"},
+	{"vhostData", "Plain", "names of the site, each of which is an ident.Domain"},
 	{"vhostData", "Proxy ProxyHost", "an ident.ProxyTarget and its host"},
 	{"vhostRedirect", "From To", "api.AccessSpec.Check only lets through what means nothing to nginx, see redirectFrom and redirectTo"},
 

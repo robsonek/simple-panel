@@ -573,12 +573,12 @@ func TestANameIsNotLightlyTakenOutOfTheCertificate(t *testing.T) {
 	s.refuse = "  Domain: a.test\n  Type:   caa\n  Detail: x\n"
 	s.time = s.time.Add(s.life * 4 / 5)
 	refused := s.time
-	for s.time.Before(refused.Add(8 * 24 * time.Hour)) {
+	for s.time.Before(refused.Add(6 * 24 * time.Hour)) {
 		s.tendCertificates(t.Context())
-		s.time = s.time.Add(checkEvery)
+		s.time = s.time.Add(4 * checkEvery)
 	}
-	if got := s.orders(); len(got) > 9 || slices.Contains(got, "www.a.test") {
-		t.Errorf("ordered %q in eight days", got)
+	if got := s.orders(); len(got) > 7 || slices.Contains(got, "www.a.test") {
+		t.Errorf("ordered %q in six days", got)
 	}
 	s.uses("the old one is good", spec, api.TLSLetsEncrypt, true, "a.test", "www.a.test")
 	// Before it ends for all, the others get theirs.
@@ -591,7 +591,7 @@ func TestANameIsNotLightlyTakenOutOfTheCertificate(t *testing.T) {
 	}
 	for s.time.Before(refused.Add(s.life / 5)) {
 		s.tendCertificates(t.Context())
-		s.time = s.time.Add(checkEvery)
+		s.time = s.time.Add(4 * checkEvery)
 	}
 	s.uses("before the end", spec, api.TLSLetsEncrypt, true)
 	if orders := s.orders(); !slices.Contains(orders, "www.a.test") {

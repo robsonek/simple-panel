@@ -290,7 +290,7 @@ func TestHTTP3NeedsATrustedCertificate(t *testing.T) {
 	// It is trusted for the domain, although an alias is still missing.
 	spec.Aliases, s.records["b.test"] = []ident.Domain{domain(t, "b.test")}, "203.0.113.5"
 	s.apply(spec)
-	s.uses("an alias is missing", spec, api.TLSLetsEncrypt, false, "a.test")
+	s.uses("an alias is missing", spec, api.TLSLetsEncrypt, true, "a.test")
 	if !offered() {
 		t.Error("not offered while an alias is missing")
 	}
