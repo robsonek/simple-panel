@@ -597,7 +597,12 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 	if when.waits() || r.Failures == 0 {
 		r.Failures++ // whoever tries again and again does not have the agent wait longer for that
 	}
-	r.Error = "The order was cut off."
+	fails := func(words string) {
+		if c.keeps == nil { // the job says it, and the page would go on about a name that the site does not have
+			r.Error = words
+		}
+	}
+	fails("The order was cut off.")
 	if err := a.saveRecord(c.domain, r); err != nil {
 		return false, "", err
 	}
@@ -614,7 +619,7 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 	case errors.As(err, &failure) && failure.free:
 		r.Tried, r.For, r.Failures, r.Error, r.Until = last.Tried, last.For, last.Failures, last.Error, last.Until
 	case errors.As(err, &failure):
-		r.Error = failure.message
+		fails(failure.message)
 		switch {
 		case !failure.until.IsZero():
 			r.Until = failure.until
@@ -634,7 +639,7 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 			}
 		}
 	default:
-		r.Error = "certbot could not be run."
+		fails("certbot could not be run.")
 	}
 	if saveErr := a.saveRecord(c.domain, r); saveErr != nil {
 		return err == nil, "", errors.Join(err, saveErr)
@@ -669,7 +674,11 @@ func (a *Agent) certify(ctx context.Context, domain ident.Domain, when occasion,
 	ordered, obstacle, err := func() (bool, string, error) {
 		defer release()
 		// The site may have been deleted while this waited. From here on its deletion
-		// leaves the certificate and the record to the loop, see sweep.
+		// leaves the certificate and the record to the loop, see sweep. And certbot has only one certificate for a site, which
+		// may just have become that for its next name.
+		if when == byItself && a.beingNamed(domain) {
+			return false, "", nil
+		}
 		if c, err = a.findCertified(domain); err != nil || c == nil {
 			return false, "", err
 		}
@@ -1001,14 +1010,14 @@ func (a *Agent) tendCertificates(ctx context.Context) {
 		slog.Error("certificates: cannot list the sites", "error", err)
 		return
 	}
+	if err := a.forgetLeftNames(ctx); err != nil && ctx.Err() == nil { // first, because somebody may want such a name
+		slog.Error("certificates: cannot end what a change of a name has left", "error", err)
+	}
 	for _, domain := range domains {
 		if ctx.Err() != nil {
 			return
 		}
 		a.tendCertificate(ctx, domain)
-	}
-	if err := a.forgetLeftNames(ctx); err != nil && ctx.Err() == nil {
-		slog.Error("certificates: cannot end what a change of a name has left", "error", err)
 	}
 	if err := a.sweep(ctx); err != nil && ctx.Err() == nil {
 		slog.Error("certificates: cannot clean up after deleted sites", "error", err)
@@ -1040,6 +1049,9 @@ func (a *Agent) tendCertificate(ctx context.Context, domain ident.Domain) {
 }
 
 func (a *Agent) keepCertificate(ctx context.Context, domain ident.Domain) (complete bool, message string, err error) {
+	if a.beingNamed(domain) {
+		return true, "", nil // the next look is soon enough
+	}
 	if err := a.useRenewed(ctx, domain); err != nil {
 		return false, "", err
 	}
