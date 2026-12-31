@@ -81,6 +81,9 @@ type Setup struct {
 
 	failed []string // steps of a later run that ended with an error
 
+	lost       bool // see LostRecord
+	lostDomain ident.Domain
+
 	// Tests replace these.
 	root       string
 	owner      func(uid, gid int) (int, int)
@@ -315,7 +318,7 @@ func (s *Setup) load() error {
 	}
 	r := new(record)
 	if err := json.Unmarshal(data, r); err != nil {
-		return fmt.Errorf("%s: %w", agent.SetupPath, err)
+		return agent.DamagedSetup(err)
 	}
 	s.record = r
 	return nil

@@ -381,10 +381,34 @@ func TestSetupNeverLoosensSSH(t *testing.T) {
 			t.Fatal(err)
 		}
 		change(h)
+		h.systemctl([]string{"reload", sshService}) // or he would not get in
 		err := h.setup(answers())
 		if conf := h.sshdConfig(); err == nil || !strings.Contains(err.Error(), sshOpenAgain) || !strings.Contains(conf, "passwordauthentication yes\n") || !strings.Contains(conf, "permitrootlogin without-password\n") {
 			t.Errorf("%s: %v\n%s", name, err, conf)
 		}
+	}
+	// The file is gone, and the running sshd still takes keys only. It goes on so after its next start, also with another port to come.
+	for _, more := range []string{"", "Port 2222\n", "PermitRootLogin yes\n"} {
+		h := ready(t)
+		if err := h.ConfirmSSH(t.Context(), session()); err != nil {
+			t.Fatal(err)
+		}
+		loaded, before := h.loaded[sshService], h.read(sshDropIn)
+		h.remove(sshDropIn)
+		h.write("/etc/ssh/sshd_config.d/60-later.conf", more)
+		err := h.setup(answers())
+		if h.read(sshDropIn) != before || h.loaded[sshService] != loaded || (err != nil) != strings.HasPrefix(more, "Port") {
+			t.Errorf("%q, and the file is gone: %v\n%s", more, err, h.optional(sshDropIn))
+		}
+	}
+	// It is there and says less, and sshd has not read that: nobody is told to have it do so.
+	open := ready(t)
+	if err := open.ConfirmSSH(t.Context(), session()); err != nil {
+		t.Fatal(err)
+	}
+	open.write(sshDropIn, "ExposeAuthInfo yes\n")
+	if err := open.setup(answers()); err == nil || strings.Contains(err.Error(), "systemctl reload") || !strings.Contains(err.Error(), "run: sudo simple-panel ssh confirm") {
+		t.Errorf("%v", err)
 	}
 	// What the owner has turned off in part stays off, and the rest stays on.
 	h := ready(t)
@@ -782,7 +806,7 @@ func TestLaterSetupHasSSHReadNothingOfOthers(t *testing.T) {
 		tt.change(h)
 		loaded, before, calls := h.loaded[sshService], h.optional(sshDropIn), len(h.Calls())
 		err := h.setup(answers())
-		if out := h.out.String(); err == nil || !strings.Contains(out+err.Error(), tt.says) || !strings.Contains(out+err.Error(), "systemctl reload ssh") {
+		if out := h.out.String(); err == nil || !strings.Contains(out+err.Error(), tt.says) || strings.Contains(out+err.Error(), "systemctl reload ssh") == (name == "passwords again") {
 			t.Errorf("%s: %v\n%s", name, err, out)
 		}
 		if h.loaded[sshService] != loaded || h.optional(sshDropIn) != before || slices.ContainsFunc(h.lines()[calls:], func(l string) bool { return strings.Contains(l, "reload ssh") }) {

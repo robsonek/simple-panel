@@ -407,6 +407,11 @@ func (a *Agent) mayReboot(ctx context.Context) (release func(), err error) {
 	return releaseAll, nil
 }
 
+// DamagedSetup is the error about a SetupPath that cannot be read.
+func DamagedSetup(err error) error {
+	return &sysrun.DamagedError{Path: SetupPath, Err: err, Lost: "It asks again for what it was told, such as the domain of the panel"}
+}
+
 // panelSetup is what the agent needs of SetupPath. Before the setup it is empty.
 type panelSetup struct {
 	Domain ident.Domain `json:",omitzero"` // at which the panel answers, or unset
@@ -428,7 +433,8 @@ func (a *Agent) panelSetup() (panelSetup, error) {
 		return setup, err
 	}
 	if err := json.Unmarshal(data, &setup); err != nil {
-		return panelSetup{}, fmt.Errorf("%s: %w", SetupPath, err)
+		damaged := DamagedSetup(err)
+		return panelSetup{}, rpc.Failed(damaged.Error(), damaged)
 	}
 	return setup, nil
 }
