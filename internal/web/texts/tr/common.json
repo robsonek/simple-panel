@@ -2,6 +2,7 @@
   "agent_could_not_check": "Sunucu aracısı bunu kontrol edemedi. Nedeni panelin günlüğünde yazar.",
   "agent_late": "Sunucu aracısı zamanında yanıt vermedi.",
   "agent_not_reached": "Panel, bu sunucuyu yöneten hizmet olan sunucu aracısına ulaşamıyor.",
+  "addresses_unseen": "`192.0.2.7`, `198.51.100.0/24` veya `2001:db8::/32` gibi, boşluk veya satırla ayrılmış adresler ve aralıklar. Bir proxy veya tünel üzerinden geldiğiniz için panel burada adresinizi göremez.",
   "also_opens": "Henüz hiçbir şey yapılmadı, çünkü bu değişiklik başka bir şeyi de açıyor ya da açıp açmadığı bilinmiyor. Neyin açılacağını aşağıda okuyun.",
   "also_opens_again": "Bunu da istiyorsanız boş kalan alanları yeni bir kodla yeniden doldurun.",
   "authentication_code": "Doğrulama kodu",

@@ -58,5 +58,6 @@
   "ask_stays": {"one": "**Blijft toegang geven:** een sleutel die alleen op de server staat.", "other": "**Blijven toegang geven:** {n} sleutels die alleen op de server staan."},
   "ask_ends": "**Wordt beëindigd:** alle open SSH-sessies van de website, omdat die geen sleutel heeft.",
   "ask_ends_maybe": "**Wordt beëindigd:** alle open SSH-sessies van de website, als de server er geen sleutel voor heeft die het paneel niet kent.",
-  "ask_goes_on": "**Open SSH-sessies:** die lopen door. Alleen als er nog sessies van een verwijderde sleutel open zijn, of als het niet zeker is dat de server de websites van elkaar gescheiden houdt, worden ze allemaal beëindigd."
+  "ask_goes_on": "**Open SSH-sessies:** die lopen door. Alleen als er nog sessies van een verwijderde sleutel open zijn, of als het niet zeker is dat de server de websites van elkaar gescheiden houdt, worden ze allemaal beëindigd.",
+  "only_some": "Alleen sommige adressen kunnen SSH op deze server bereiken. Op de pagina [Firewall](firewall) staat welke."
 }

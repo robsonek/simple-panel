@@ -2,7 +2,10 @@ package ident
 
 import (
 	"errors"
+	"math/rand/v2"
 	"net/netip"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -48,6 +51,58 @@ func TestCoversFamily(t *testing.T) {
 		}
 		if got := CoveredFamily(networks); got != tt.want {
 			t.Errorf("%v: %q, want %q", tt.networks, got, tt.want)
+		}
+	}
+}
+
+func TestShortest(t *testing.T) {
+	list := func(texts string) (all []netip.Prefix) {
+		for _, text := range strings.Fields(texts) {
+			all = append(all, netip.MustParsePrefix(text))
+		}
+		return all
+	}
+	for given, want := range map[string]string{
+		"":                            "",
+		"192.0.2.7/32 192.0.2.7/32":   "192.0.2.7/32",
+		"192.0.2.0/25 192.0.2.128/25": "192.0.2.0/24",
+		"192.0.2.128/25 192.0.3.0/25": "192.0.2.128/25 192.0.3.0/25", // side by side, but no halves of anything
+		"192.0.2.7/32 192.0.2.0/24":   "192.0.2.0/24",
+		"2001:db8::/32 192.0.2.0/24":  "192.0.2.0/24 2001:db8::/32",
+		"0.0.0.0/1 128.0.0.0/1 ::/1":  "0.0.0.0/0 ::/1",
+		"0.0.0.0/0 ::/0":              "0.0.0.0/0 ::/0",
+		"192.0.2.0/26 192.0.2.128/25 192.0.2.64/27 192.0.2.96/27 192.0.2.200/32": "192.0.2.0/24",
+	} {
+		if got := Shortest(list(given)); !slices.Equal(got, list(want)) {
+			t.Errorf("%s: %v, want %s", given, got, want)
+		}
+	}
+	// By what is in it, in the smallest space that has everything: 16 addresses.
+	random := rand.New(rand.NewPCG(1, 176))
+	for range 3000 {
+		var networks []netip.Prefix
+		var in [16]bool
+		for range random.IntN(9) {
+			network := netip.PrefixFrom(netip.AddrFrom4([4]byte{192, 0, 2, byte(random.IntN(16))}), 28+random.IntN(5)).Masked()
+			networks = append(networks, network)
+			for i := range in {
+				in[i] = in[i] || network.Contains(netip.AddrFrom4([4]byte{192, 0, 2, byte(i)}))
+			}
+		}
+		short := Shortest(networks)
+		for bits := range 5 {
+			for i := 0; i < 16; i += 1 << bits {
+				network, all := netip.PrefixFrom(netip.AddrFrom4([4]byte{192, 0, 2, byte(i)}), 32-bits), true
+				for j := i; j < i+1<<bits; j++ {
+					all = all && in[j]
+				}
+				if Covers(short, network) != all {
+					t.Fatalf("%v: %v has all of %s: %t", networks, short, network, !all)
+				}
+			}
+		}
+		if !slices.Equal(Shortest(short), short) {
+			t.Fatalf("%v: %v is not the end", networks, short)
 		}
 	}
 }

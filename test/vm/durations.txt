@@ -134,6 +134,7 @@ TestSetupRepairsAFinishedServer 704
 TestSetupSiteSSH 252
 TestSetupTLSDomain 229
 TestSetupTLSPanelSession 145
+TestSetupWhoReachesSSH 240
 TestSiteAccess 294
 TestSiteBackgroundPrivileges 57
 TestSiteFSCannotEscape 30

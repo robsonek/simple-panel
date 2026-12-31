@@ -7,7 +7,6 @@
   "apply": "SSH anahtarlarını yeniden uygula",
   "applying": "SSH anahtarları sunucuda değiştiriliyor. Bu bitene kadar sildiğiniz bir anahtar hâlâ giriş sağlayabilir.",
   "disabled": "Site devre dışı, ancak SSH anahtarları hâlâ geçerli: Giriş sağlarlar; açık oturumlar ve MariaDB tünelleri devam eder. Bunu sona erdirmek için anahtarları silin.",
-
   "connect": "Bağlanma",
   "needs_key": "Bunun için anahtar gerekir. [Aşağıdan bir tane ekleyin](form).",
   "log_in": "Oturum açma",
@@ -19,7 +18,6 @@
   "deploy": "Yeni sürüm nasıl dağıtılır",
   "guide": "Adım adım {name}",
   "new_tab": "yeni sekmede açılır",
-
   "keys": "SSH anahtarları",
   "nobody": "Bu sitenin SSH anahtarı yok, bu yüzden kimse `{user}` kullanıcısıyla bağlanamaz.",
   "no_key": "Panelde bu sitenin SSH anahtarı yok.",
@@ -35,21 +33,18 @@
   "no_name": "Adsız",
   "added": "eklendi: {time}",
   "delete": "Sil",
-
   "full": {"one": "Bu sitenin {n} anahtarı var, daha fazlası olamaz. Yeni anahtar eklemek için birini silin.", "other": "Bu sitenin {n} anahtarı var, daha fazlası olamaz. Yeni anahtar eklemek için birini silin."},
   "add": "Anahtar ekle",
   "public_key": "Açık anahtar",
   "public_key_hint": "Giriş yapacak kişinin bilgisayarındaki `~/.ssh/id_ed25519.pub` gibi bir dosyada bulunan satır. [Nasıl oluşturulur](how)",
   "name": "Ad",
   "name_hint": "Anahtarın kime veya hangi bilgisayara ait olduğu. Boş bırakılırsa anahtarın sonundaki yorum kullanılır.",
-
   "changed_meanwhile": "Bu sitenin SSH anahtarları bu arada değiştirildi, bu yüzden hiçbir şey yapılmadı. Yazdıklarınız hâlâ formda.",
   "no_more": {"one": "Bu sitenin {n} anahtarı var, daha fazlası olamaz; bu yüzden hiçbir şey eklenmedi.", "other": "Bu sitenin {n} anahtarı var, daha fazlası olamaz; bu yüzden hiçbir şey eklenmedi."},
   "private_key": "Bu bir özel anahtardı. Özel anahtar bilgisayarınızdan asla çıkmamalıdır: Ona sahip olan herkes sizin yerinize bağlanabilir. Açık anahtarı, yani .pub ile biten dosyadakini yapıştırın.",
   "key_missing": "Bir açık anahtar yapıştırın.",
   "key_twice": "Bu anahtar sitede {name} adıyla zaten var.",
   "name_missing": "Bir ad girin. Bu anahtarın ad olabilecek bir yorumu yok.",
-
   "ask_add": "{fingerprint} ({kind}) SSH anahtarı, {site} sitesine {user} kullanıcısı olarak giriş sağlayacak. Anahtarın adı: {name}.",
   "ask_add_can": "Ona sahip olan herkes, anahtar buradan silinene kadar sitenin tüm dosyalarını değiştirebilir, içlerindeki parolaları okuyabilir ve program çalıştırabilir.",
   "ask_add_until": "Panel parolasının değiştirilmesi bunu sona erdirmez.",
@@ -69,5 +64,6 @@
   },
   "ask_ends": "**Sona erecek:** sitenin tüm açık SSH oturumları, çünkü sitenin anahtarı yok.",
   "ask_ends_maybe": "**Sona erecek:** sunucuda site için panelin tanımadığı bir anahtar yoksa sitenin tüm açık SSH oturumları.",
-  "ask_goes_on": "**Açık SSH oturumları:** Devam eder. Ancak kaldırılmış bir anahtarın oturumları hâlâ açıksa ya da sunucunun siteleri birbirinden ayrı tuttuğu kesin değilse hepsi sona erer."
+  "ask_goes_on": "**Açık SSH oturumları:** Devam eder. Ancak kaldırılmış bir anahtarın oturumları hâlâ açıksa ya da sunucunun siteleri birbirinden ayrı tuttuğu kesin değilse hepsi sona erer.",
+  "only_some": "Bu sunucuda SSH’ye yalnızca bazı adresler ulaşabilir. Hangileri olduğunu [Güvenlik duvarı](firewall) sayfası gösterir."
 }

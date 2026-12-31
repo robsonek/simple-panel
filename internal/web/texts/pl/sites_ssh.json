@@ -7,7 +7,6 @@
   "apply": "Zastosuj ponownie klucze SSH",
   "applying": "Klucze SSH na serwerze są właśnie zmieniane. Dopóki to się nie skończy, usunięty klucz może jeszcze kogoś wpuścić.",
   "disabled": "Witryna jest wyłączona, ale jej klucze SSH nadal działają: pozwalają się zalogować, a otwarte sesje i tunele do MariaDB działają dalej. Aby to zakończyć, usuń klucze.",
-
   "connect": "Połączenie",
   "needs_key": "Potrzebny jest do tego klucz. [Dodaj go poniżej](form).",
   "log_in": "Logowanie",
@@ -19,7 +18,6 @@
   "deploy": "Jak wdrożyć nową wersję",
   "guide": "{name} krok po kroku",
   "new_tab": "w nowej karcie",
-
   "keys": "Klucze SSH",
   "nobody": "Ta witryna nie ma klucza SSH, więc nikt nie może zalogować się jako jej użytkownik `{user}`.",
   "no_key": "Panel nie ma żadnego klucza SSH tej witryny.",
@@ -37,21 +35,18 @@
   "no_name": "Bez nazwy",
   "added": "dodany {time}",
   "delete": "Usuń",
-
   "full": {"one": "Ta witryna ma {n} klucz i więcej mieć nie może. Usuń go, aby dodać inny.", "few": "Ta witryna ma {n} klucze i więcej mieć nie może. Usuń jeden, aby dodać inny.", "many": "Ta witryna ma {n} kluczy i więcej mieć nie może. Usuń jeden, aby dodać inny.", "other": "Ta witryna ma {n} klucza i więcej mieć nie może. Usuń jeden, aby dodać inny."},
   "add": "Dodaj klucz",
   "public_key": "Klucz publiczny",
   "public_key_hint": "Wiersz z pliku takiego jak `~/.ssh/id_ed25519.pub` na komputerze osoby, która ma mieć dostęp. [Jak utworzyć klucz](how)",
   "name": "Nazwa",
   "name_hint": "Czyj to klucz albo z którego komputera. Jeśli to pole jest puste, nazwą będzie komentarz z końca klucza.",
-
   "changed_meanwhile": "Klucze SSH tej witryny zostały w międzyczasie zmienione, więc nic nie zrobiono. Wpisane dane są nadal w formularzu.",
   "no_more": {"one": "Ta witryna ma {n} klucz i więcej mieć nie może, więc nic nie dodano.", "few": "Ta witryna ma {n} klucze i więcej mieć nie może, więc nic nie dodano.", "many": "Ta witryna ma {n} kluczy i więcej mieć nie może, więc nic nie dodano.", "other": "Ta witryna ma {n} klucza i więcej mieć nie może, więc nic nie dodano."},
   "private_key": "To był klucz prywatny. Nie może nigdy opuścić Twojego komputera: każdy, kto go ma, może zalogować się jako Ty. Wklej klucz publiczny, z pliku z końcówką .pub.",
   "key_missing": "Wklej klucz publiczny.",
   "key_twice": "Witryna ma już ten klucz, pod nazwą {name}.",
   "name_missing": "Wpisz nazwę. Ten klucz nie ma komentarza, który mógłby nią być.",
-
   "ask_add": "To pozwala logować się kluczem SSH {fingerprint} ({kind}) do witryny {site} jako użytkownik {user}. Nazwa klucza to {name}.",
   "ask_add_can": "Kto go ma, może zmieniać wszystkie pliki witryny, czytać zapisane w nich hasła i uruchamiać programy, dopóki klucz nie zostanie tutaj usunięty.",
   "ask_add_until": "Zmiana hasła do panelu tego nie kończy.",
@@ -73,5 +68,6 @@
   },
   "ask_ends": "**Kończą się:** wszystkie otwarte sesje SSH witryny, bo nie ma ona żadnego klucza.",
   "ask_ends_maybe": "**Kończą się:** wszystkie otwarte sesje SSH witryny, jeśli serwer nie ma dla niej klucza, którego panel nie zna.",
-  "ask_goes_on": "**Otwarte sesje SSH:** trwają dalej. Wszystkie kończą się tylko wtedy, gdy są jeszcze otwarte sesje usuniętego klucza albo nie ma pewności, że serwer oddziela witryny od siebie."
+  "ask_goes_on": "**Otwarte sesje SSH:** trwają dalej. Wszystkie kończą się tylko wtedy, gdy są jeszcze otwarte sesje usuniętego klucza albo nie ma pewności, że serwer oddziela witryny od siebie.",
+  "only_some": "Z SSH na tym serwerze mogą się łączyć tylko niektóre adresy. Strona [Zapora](firewall) mówi, które."
 }
