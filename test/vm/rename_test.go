@@ -142,6 +142,7 @@ func TestTLSAnotherName(t *testing.T) {
 
 	// The present name has gone from the DNS, and the agent is killed on the way.
 	points(t, "new.test")
+	present := "new.test"
 	for i, wait := range []time.Duration{100 * time.Millisecond, time.Second, 2500 * time.Millisecond} {
 		to := fmt.Sprintf("n%d.test", i)
 		points(t, to, publicIP)
@@ -158,10 +159,12 @@ func TestTLSAnotherName(t *testing.T) {
 		got := stop()
 		t.Logf("killed after %s (%v): %v", wait, err, got)
 		for answer := range got {
-			if !strings.HasPrefix(answer, "308 https://") {
+			// The name that goes is not in the new certificate any more, for the moment until the site has the other one.
+			if !slices.Contains([]string{"308 https://" + present + "/", "308 http://" + present + "/", "308 https://" + to + "/"}, answer) {
 				t.Errorf("killed after %s: %q", wait, answer)
 			}
 		}
+		present = to
 		if !trusts(roots, to, "443") {
 			t.Errorf("killed after %s: %s is not trusted", wait, to)
 		}
