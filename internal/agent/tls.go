@@ -204,6 +204,7 @@ func (a *Agent) changeNginx(ctx context.Context, marker string, files ...file) e
 type certified struct {
 	domain ident.Domain
 	names  []string      // the domain first, of which each can be in a certificate without the others
+	going  []string      // more names, which are about to leave the site, see goingKey
 	site   *api.SiteSpec // nil for the panel
 }
 
@@ -573,10 +574,11 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 	p("Ordering a certificate from Let's Encrypt for " + strings.Join(names, ", "))
 	// It counts from now on: the agent may be killed before it knows the end.
 	last := *r
-	if !r.isFor(c.names) {
+	all := slices.Concat(c.names, c.going) // the site has them all if this fails
+	if !r.isFor(all) {
 		r.succeeded() // what was is about something else
 	}
-	r.Tried, r.For = a.now(), c.names
+	r.Tried, r.For = a.now(), all
 	if when.waits() || r.Failures == 0 {
 		r.Failures++ // whoever tries again and again does not have the agent wait longer for that
 	}
@@ -658,7 +660,7 @@ func (a *Agent) certify(ctx context.Context, domain ident.Domain, when occasion,
 			}
 		}
 		if going, ok := ctx.Value(goingKey{}).([]string); ok {
-			c.names = slices.DeleteFunc(c.names, func(name string) bool { return slices.Contains(going, name) })
+			c.names, c.going = slices.DeleteFunc(c.names, func(name string) bool { return slices.Contains(going, name) }), going
 		}
 		return a.order(ctx, *c, when, p)
 	}()
@@ -730,7 +732,7 @@ func (a *Agent) certifyApplied(ctx context.Context, spec api.SiteSpec, when occa
 	case complete:
 		p(message)
 	default:
-		if a.trusted(certified{spec.Domain, siteNames(spec), &spec}) == nil {
+		if a.trusted(certified{domain: spec.Domain, names: siteNames(spec), site: &spec}) == nil {
 			p("There is no certificate from Let's Encrypt yet, so the site has a self-signed one.")
 		}
 		p(message)
@@ -774,7 +776,7 @@ func (a *Agent) issueTLS(ctx context.Context, ref api.SiteRef, p rpc.Progress) (
 	if err != nil {
 		return struct{}{}, err
 	}
-	cert := a.trusted(certified{ref.Domain, siteNames(spec), &spec})
+	cert := a.trusted(certified{domain: ref.Domain, names: siteNames(spec), site: &spec})
 	if !complete && (cert == nil || r.Error != "") {
 		return struct{}{}, rpc.Conflict(message)
 	}

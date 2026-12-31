@@ -271,8 +271,11 @@ func (w *tlsWalk) step() {
 		w.say("certbot refuses: %q", w.s.refuse)
 	case k < 11:
 		names := []string{name}
+		if spec, ok := w.sites[name]; ok { // it has to be for the present name
+			names = []string{spec.Name().String()}
+		}
 		for _, alias := range tlsNames {
-			if strings.HasSuffix(alias, "."+name) && w.rnd.IntN(3) > 0 {
+			if strings.HasSuffix(alias, "."+name) && !slices.Contains(names, alias) && w.rnd.IntN(3) > 0 {
 				names = append(names, alias)
 			}
 		}
