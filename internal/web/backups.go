@@ -207,8 +207,9 @@ func runsFor(list api.BackupList, missing bool) bool {
 // siteBackup is a backup of a site in a list.
 type siteBackup struct {
 	api.BackupSnapshot
-	Remarks []texts.Text // about how it is not like the others
-	inText  []texts.Text // the same within a sentence
+	Remarks   []texts.Text // about how it is not like the others
+	OtherName bool         // the site was called something else then, which is one of the remarks
+	inText    []texts.Text // the same within a sentence
 }
 
 // Value names the backup in a form.
@@ -380,6 +381,7 @@ func describeBackup(snap api.BackupSnapshot, domain ident.Domain, name string) s
 		add(texts.Of("sites_backups.lacks_database"), texts.Of("sites_backups.in_text_lacks_database"))
 	}
 	if then := calledThen(snap, domain); then != name {
+		b.OtherName = true
 		add(texts.Of("sites_backups.called", "name", then), texts.Of("sites_backups.in_text_called", "name", then))
 	}
 	return b

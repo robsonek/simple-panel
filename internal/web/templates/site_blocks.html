@@ -77,7 +77,7 @@
             <td><code>{{.Short}}</code></td>
             <td>{{say .Where}}</td>
             <td>{{size .Size}}</td>
-            <td>{{range $i, $remark := .Remarks}}{{if $i}}<br>{{end}}{{say $remark}}{{end}}</td>
+            <td{{if .OtherName}} class="other-name"{{end}}>{{range $i, $remark := .Remarks}}{{if $i}}<br>{{end}}{{say $remark}}{{end}}</td>
           </tr>
           {{end -}}
         </tbody>
