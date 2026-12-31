@@ -86,8 +86,10 @@
   "firewall_off": "The firewall is off",
   "firewall_open": "The firewall lets in whatever no rule is about",
   "firewall_text": "Every program on this server that listens on a port can then be reached from outside, those of sites included.",
-  "database_access": "Direct access to databases is not as it should be",
-  "database_access_text": "Nobody gets in although it is on, or somebody may still get in although it is off: {databases}. The tab **Databases** of the site says why.",
+  "database_closed": "Direct access is on, but nobody gets in",
+  "database_closed_text": "Programs at the addresses in the list cannot connect to {databases}. The tab **Databases** of the site says why.",
+  "database_open": "Direct access is off, but somebody may still get in",
+  "database_open_text": "Whoever knows the password may still get in to {databases}. Do not wait: on the tab **Databases** of the site, unfold **Turn on** and choose **New password**. The present password counts no more then.",
 
   "ssh_exceptions": "SSH on this server makes exceptions, which let some people in with a password or as root",
   "ssh_exceptions_text": "The panel cannot tell whom. If you do not want that, remove these lines:",

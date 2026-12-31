@@ -370,7 +370,7 @@ func TestDirectAccessOnThePage(t *testing.T) {
 	if !row("Closed Only " + clientIP(8) + " , only reading The firewall is off or lets everybody in.") {
 		t.Errorf("the row does not say so: %s", b.get(t, tab).body)
 	}
-	const warning = "Direct access to databases is not as it should be"
+	const warning = "Direct access is on, but nobody gets in"
 	within(t, 3*time.Minute, "the dashboard says so", func() bool { return strings.Contains(b.get(t, "/").body, warning) })
 	ufw("--force", "enable")
 	within(t, 90*time.Second, "with the firewall he comes in again", func() bool { return as(clientIP(8), "SELECT 1") == "1" })

@@ -466,10 +466,13 @@ func TestDirectAccessInTheReport(t *testing.T) {
 	var found []string
 	for _, problem := range p.serverReport().Problems {
 		if problem.Key == "database-access" {
-			found = append(found, problem.Level+" "+strings.Join(problem.Names, "+"))
+			found = append(found, problem.Level+" "+strings.Join(problem.Names, "+")+": "+problem.Title)
+			if about := strings.Join(problem.Names, " and "); !strings.Contains(problem.Text, " to "+about+".") || strings.Contains(problem.Text, "New password") != (problem.Level == "danger") {
+				t.Errorf("%s: %s", problem.Title, problem.Text)
+			}
 		}
 	}
-	if want := []string{"danger news+shop", "warning blog+wiki"}; !slices.Equal(found, want) {
+	if want := []string{"danger news+shop: Direct access is off, but somebody may still get in", "warning blog+wiki: Direct access is on, but nobody gets in"}; !slices.Equal(found, want) {
 		t.Errorf("%q, want %q", found, want)
 	}
 	if home := p.get("/"); strings.Count(home.body, `href="`+sitePath(site)+`/databases"`) != 2 {

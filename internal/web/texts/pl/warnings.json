@@ -86,8 +86,10 @@
   "firewall_off": "Zapora jest wyłączona",
   "firewall_open": "Zapora wpuszcza wszystko, czego nie dotyczy żadna reguła",
   "firewall_text": "Z zewnątrz można się wtedy połączyć z każdym programem, który nasłuchuje na jakimś porcie tego serwera, także z programami witryn.",
-  "database_access": "Bezpośredni dostęp do baz danych nie jest taki, jaki powinien być",
-  "database_access_text": "Nikt nie może się połączyć, choć dostęp jest włączony, albo ktoś może nadal go mieć, choć jest wyłączony: {databases}. Powód podaje zakładka **Bazy danych** witryny.",
+  "database_closed": "Bezpośredni dostęp jest włączony, ale nikt nie może się połączyć",
+  "database_closed_text": "Programy pod adresami z listy nie mogą się tu połączyć: {databases}. Powód podaje zakładka **Bazy danych** witryny.",
+  "database_open": "Bezpośredni dostęp jest wyłączony, ale ktoś może nadal się łączyć",
+  "database_open_text": "Kto zna hasło, może nadal mieć dostęp tutaj: {databases}. Nie czekaj: na zakładce **Bazy danych** witryny rozwiń **Włącz** i wybierz **Nowe hasło**. Obecne hasło przestanie wtedy działać.",
 
   "ssh_exceptions": "SSH na tym serwerze ma wyjątki, które wpuszczają niektórych z hasłem lub jako root",
   "ssh_exceptions_text": "Panel nie wie, kogo. Jeśli tego nie chcesz, usuń te wiersze:",

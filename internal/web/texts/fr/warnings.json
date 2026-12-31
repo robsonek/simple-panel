@@ -86,8 +86,10 @@
   "firewall_off": "Le pare-feu est désactivé",
   "firewall_open": "Le pare-feu laisse entrer tout ce qu’aucune règle ne concerne",
   "firewall_text": "Tout programme de ce serveur qui écoute sur un port est alors accessible de l’extérieur, y compris ceux des sites.",
-  "database_access": "L’accès direct aux bases de données n’est pas comme il devrait l’être",
-  "database_access_text": "Personne n’entre alors que l’accès est activé, ou il se peut que quelqu’un entre encore alors qu’il est désactivé : {databases}. L’onglet **Bases de données** du site dit pourquoi.",
+  "database_closed": "L’accès direct est activé, mais personne n’entre",
+  "database_closed_text": "Les programmes aux adresses de la liste ne peuvent pas se connecter à {databases}. L’onglet **Bases de données** du site dit pourquoi.",
+  "database_open": "L’accès direct est désactivé, mais quelqu’un entre peut-être encore",
+  "database_open_text": "Quiconque connaît le mot de passe entre peut-être encore dans {databases}. N’attendez pas : dans l’onglet **Bases de données** du site, dépliez **Activer** et choisissez **Nouveau mot de passe**. Le mot de passe actuel n’est alors plus valable.",
 
   "ssh_exceptions": "SSH sur ce serveur fait des exceptions, qui laissent entrer certaines personnes avec un mot de passe ou en tant que root",
   "ssh_exceptions_text": "Le panneau ne peut pas dire pour qui. Si vous ne le voulez pas, retirez ces lignes :",
