@@ -116,9 +116,8 @@ sudo simple-panel user delete LOGIN
 <p>Run these commands on the server, in an SSH session as its administrator.</p>
 <ul>
 <li>
-<p><strong>The password in front of the panel is lost.</strong> The first command makes a new one, which everybody needs from then on. The second one has the server ask for none any more:</p>
-<pre><code class="language-sh">sudo simple-panel access reset
-sudo simple-panel access off
+<p><strong>The password in front of the panel is lost, or its user name.</strong> This command has the server ask for none any more. Then sign in as always, and <a href="access.html#a-password-in-front-of-the-panel">set a new one</a>:</p>
+<pre><code class="language-sh">sudo simple-panel access off
 </code></pre>
 </li>
 <li>
@@ -192,10 +191,10 @@ sudo fail2ban-client unban ADDRESS
 <p>A new server shows the sign-in to everybody who can reach the panel. You can have nginx ask for a user name and a password before that. Then nobody sees anything of the panel without them, and a mistake in the sign-in itself could only be used by somebody who knows them. They are the same for all accounts.</p>
 <ol>
 <li>Open the page <strong>Server</strong>, and choose <strong>Change</strong> beside <strong>Password in front of the panel</strong>.</li>
-<li>Enter a user name, a password of at least 12 characters and a code, and choose <strong>Ask for a password</strong>. Save both in your password manager: the password cannot be shown later.</li>
+<li>Enter a user name that is hard to guess, a password of at least 12 characters and a code, and choose <strong>Ask for a password</strong>. Save both in your password manager: the password cannot be shown later.</li>
 <li>The browser asks for them within seconds. Reload the pages of the panel that are open elsewhere, or they go on sending what they had.</li>
 </ol>
-<p>To change them, do the same again. If you leave <strong>New password</strong> empty, the present one stays. To take the password away, choose <strong>Remove the password</strong> there. The list of <a href="access.html#addresses-that-are-not-asked-for-it">addresses that are not asked for it</a> goes with it. On the server, <code>sudo simple-panel access reset</code> makes a new password for the user name <code>panel</code>, also if there was none, and <code>sudo simple-panel access off</code> takes it away.</p>
+<p>To change them, do the same again. If you leave <strong>New password</strong> empty, the present one stays. To take the password away, choose <strong>Remove the password</strong> there. The list of <a href="access.html#addresses-that-are-not-asked-for-it">addresses that are not asked for it</a> goes with it. On the server, <code>sudo simple-panel access off</code> does the same, also if nobody knows the password any more.</p>
 <h3 id="addresses-that-are-not-asked-for-it">Addresses that are not asked for it <a class="anchor" href="#addresses-that-are-not-asked-for-it" aria-label="Link to: Addresses that are not asked for it">#</a></h3>
 <p>If you often come from the same addresses, for example at home and in the office, enter them under <strong>These addresses are not asked for it</strong>, in the same form. From there you get straight to the sign-in of the panel, and everybody else is asked for the password in front of it first. Your own password and the code are asked for everywhere.</p>
 <ul>
@@ -252,8 +251,8 @@ sudo fail2ban-client unban ADDRESS
 <td>gives the panel another domain</td>
 </tr>
 <tr>
-<td><code>sudo simple-panel access reset</code></td>
-<td>makes a new <a href="access.html#a-password-in-front-of-the-panel">password in front of the panel</a>, also if there was none; <code>access off</code> takes it away</td>
+<td><code>sudo simple-panel access off</code></td>
+<td>takes the <a href="access.html#a-password-in-front-of-the-panel">password in front of the panel</a> away, for example if it is lost</td>
 </tr>
 <tr>
 <td><code>sudo simple-panel access allow ADDRESS</code></td>
@@ -372,7 +371,7 @@ sudo simple-panel telemetry block
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.8.1. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

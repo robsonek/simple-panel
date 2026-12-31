@@ -96,7 +96,7 @@ sftp sp_example_com_0123ab@example.com
 <p>Run <code>sudo simple-panel setup</code>, before SSH reads this file. It opens the new port in the firewall, for the same people as the one before. It ends with an error, because SSH does not use the port yet.</p>
 </li>
 <li>
-<p>Run <code>sudo systemctl reload ssh</code>. Keep your session open, and log in with another one: <code>ssh -p 2222</code> and the address as before.</p>
+<p>Run <code>sudo sshd -t &amp;&amp; sudo systemctl reload ssh</code>. Keep your session open, and log in with another one: <code>ssh -p 2222</code> and the address as before.</p>
 </li>
 <li>
 <p>Run <code>sudo simple-panel setup</code> again. It closes the port from before.</p>
@@ -113,16 +113,19 @@ sftp sp_example_com_0123ab@example.com
 </ul>
 <h3 id="nobody-gets-into-any-site">Nobody gets into any site <a class="anchor" href="#nobody-gets-into-any-site" aria-label="Link to: Nobody gets into any site">#</a></h3>
 <p>&quot;The SSH server may not have read its configuration for sites&quot; on the tab <strong>SSH</strong> means that the panel is not certain whether the SSH server keeps the sites apart. Until it is, it lets nobody into a site, and the open sessions of sites end. The websites go on, and so does your own access as the administrator. The dashboard says &quot;Nobody can log in to&quot; and the site for as long as that is so.</p>
-<p>The panel has the SSH server read its files once more by itself, but not if that could lock you out, or if the configuration of the SSH server does not work. The tab then says what is in the way:</p>
+<p>The panel has the SSH server read its files once more by itself, but not if that could let in more people or lock you out, or if the configuration of the SSH server does not work. The tab then says what is in the way:</p>
 <ul>
 <li><strong>A file of the SSH server was changed, and it has not read it yet.</strong> Mostly it is this one. Before the update, the dashboard says &quot;Somebody has changed the files of the SSH server, and it has not read them since&quot;: if you settle that first, the sites stay open.</li>
 <li><strong>Its configuration does not work.</strong> <code>sudo sshd -t</code> names the line. Correct it.</li>
-<li><strong>It listens at another port than its configuration says.</strong> Run <code>sudo simple-panel setup</code>, which says what to do, and not the command below: the firewall may not let you in at the new port.</li>
-<li><strong>There is a user of yours whose name begins with <code>sp_</code>,</strong> as those of sites do. Give him another name when you can. The command below lets the sites in again also without that.</li>
+<li><strong>It listens at another port than its configuration says.</strong> Do not reload SSH before the first step below: the firewall may not let you in at the new port yet.</li>
+<li><strong>It has a line <code>Include</code> that Debian does not have, or a link in the place of a file or directory.</strong> Put the content into files in <code>/etc/ssh/sshd_config.d</code> and delete the line, or put a real file or directory there. The two steps below alone are often not enough then.</li>
+<li><strong>There is a user of yours whose name begins with <code>sp_</code>,</strong> as those of sites do. Give him another name when you can. The two steps below let the sites in again also without that.</li>
 </ul>
-<p>Then have it read its files. Keep your session open until you have logged in with another one, because this also activates what somebody has changed:</p>
-<pre><code class="language-sh">sudo sshd -t &amp;&amp; sudo systemctl reload ssh
-</code></pre>
+<p>Then have it read its files:</p>
+<ol>
+<li>Run <code>sudo simple-panel setup</code>. It says whether you still get in with what somebody has changed, and whether SSH then accepts passwords or root.</li>
+<li>If it has nothing against it, and you want what it says, run <code>sudo sshd -t &amp;&amp; sudo systemctl reload ssh</code>. Keep your session open until you have logged in with another one.</li>
+</ol>
 <p>Within five minutes, the sites are open again.</p>
 </main>
 <nav id="pages" aria-label="Documentation">
@@ -177,7 +180,7 @@ sftp sp_example_com_0123ab@example.com
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.8.1. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

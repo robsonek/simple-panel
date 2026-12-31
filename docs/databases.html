@@ -109,7 +109,7 @@
 <p>What to know about it:</p>
 <ul>
 <li><strong>It needs the firewall.</strong> Only the firewall keeps other addresses out. As long as it is off, or lets everybody in, direct access is closed. It opens again by itself within a minute after that is solved. The same holds if the panel cannot check the firewall: the row says <strong>Closed</strong> then, and why. If it says <strong>Not known</strong>, a rule that somebody has made with <code>ufw</code> can let in others at port 3306 as well: it is on the page <strong>Firewall</strong> under <strong>Other rules</strong>.</li>
-<li><strong>The certificate changes.</strong> MariaDB makes a new one at each start. A program that remembers it complains after that, or one that wants to check it: turn off the check of the certificate there, and leave SSL on. Then nobody who listens on the way can read anything, but the program does not notice if somebody poses as your server. The <code>mariadb</code> client from version 11.4 on does notice that: it checks the server by the password, without any setting.</li>
+<li><strong>The program can check the server.</strong> SSL alone keeps others from reading along, but does not notice if somebody poses as your server. See <a href="databases.html#checking-the-certificate">Checking the certificate</a>.</li>
 <li><strong>All databases share the addresses.</strong> Each can have at most 32 addresses and networks, and all together 100. The firewall only knows who may reach MariaDB, and not which database he wants. So whoever may use one database also gets into any other one with direct access whose password he knows. Every site on this server reaches MariaDB as well. So taking an address off the list is not enough if somebody is to be out for good: choose <strong>New password</strong> after that.</li>
 <li><strong>It goes on while the site is disabled.</strong> To close it as well, choose <strong>Turn off</strong> beside the database.</li>
 <li><strong>You hear of it if it does not work.</strong> If nobody gets in for longer than a minute or two although it is on, or if somebody may still get in although it is off, the <strong>Dashboard</strong> says so, and a <a href="notifications.html">mail</a> as well.</li>
@@ -117,6 +117,53 @@
 <li><strong>What is made through it needs its rights.</strong> That is so for views, triggers, routines and events. As long as there are any, it cannot be changed to <strong>Only read</strong>: the job names them. Create them again as the user of the application first.</li>
 </ul>
 <p>To change the addresses, choose <strong>Change</strong> beside the database. <strong>New password</strong> and <strong>Turn off</strong> are there as well. If one of these takes something away from somebody, his connections end. Those of others can end with them, also at other databases, and connect again at once. Only an address that is still on the list of another database can stay connected: <strong>New password</strong> ends that as well.</p>
+<h3 id="checking-the-certificate">Checking the certificate <a class="anchor" href="#checking-the-certificate" aria-label="Link to: Checking the certificate">#</a></h3>
+<p>The panel makes a certificate for MariaDB that stays the same for ten years. With it, a program connects only to your server:</p>
+<ol>
+<li>Behind <strong>Change</strong> in the row of the database, choose <strong>Download</strong> beside <strong>CA certificate</strong>. The file has no secret in it.</li>
+<li>Choose this file in the program, and turn on the check there. Choose it only in the program: your computer does not need to trust it.</li>
+</ol>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>Program</th>
+<th>Where the file goes</th>
+<th>What to choose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TablePlus</td>
+<td>&quot;CA Cert&quot; beside &quot;SSL keys&quot;</td>
+<td>the SSL mode &quot;VERIFY-SERVER-CERT&quot;, or &quot;VERIFY-CA&quot; for a connection of the type MySQL</td>
+</tr>
+<tr>
+<td>DBeaver</td>
+<td>&quot;CA certificate&quot; on the tab &quot;SSL&quot;</td>
+<td>&quot;Verify server certificate&quot;</td>
+</tr>
+<tr>
+<td>HeidiSQL</td>
+<td>&quot;SSL CA certificate&quot; on the tab &quot;SSL&quot;</td>
+<td>the check of the CA</td>
+</tr>
+<tr>
+<td>MySQL Workbench</td>
+<td>&quot;SSL CA File&quot; on the tab &quot;SSL&quot;</td>
+<td>&quot;Require and Verify CA&quot; for &quot;Use SSL&quot;</td>
+</tr>
+<tr>
+<td><code>mariadb</code> on a command line</td>
+<td><code>--ssl-ca=simple-panel-ca.pem</code></td>
+<td><code>--ssl-verify-server-cert</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>If the program also compares the name, connect to the domain of the panel. Without a domain, the certificate has the addresses that the server has when it is made, but none that is added later or that only your provider knows. For such an address, take a check without the name.</p>
+<p>The panel makes a new certificate a month before the old one ends, when the panel gets another domain, when the main address of a server without a domain changes, or when the server was set up again. Download it again then. If <strong>CA certificate</strong> says that it is available after the next restart of MariaDB, MariaDB still uses one of its own, which changes at each start: that is so if direct access was on before the panel had version 0.8.1. You can restart MariaDB on the page <strong>Server</strong> when it suits you.</p>
+<p>The <code>mariadb</code> client from version 11.4 on checks the server by the password, also without this file.</p>
 <h2 id="other-databases">Other databases <a class="anchor" href="#other-databases" aria-label="Link to: Other databases">#</a></h2>
 <p>The panel manages only MariaDB. An application can use another database nevertheless, for example PostgreSQL that you have installed on this server or a server of its own. A new site does not reach it at first and gets &quot;Connection refused&quot;, see <a href="sites.html#what-a-site-reaches">What a site reaches</a>. PostgreSQL then asks &quot;Is the server running on that host and accepting TCP/IP connections?&quot;, although it runs. Allow it on the tab <strong>Network</strong> of the site:</p>
 <ul>
@@ -193,7 +240,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.8.1. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

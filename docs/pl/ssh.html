@@ -97,7 +97,7 @@ sftp sp_example_com_0123ab@example.com
 <p>Uruchom <code>sudo simple-panel setup</code>, zanim SSH odczyta ten plik. Polecenie otworzy nowy port w zaporze, dla tych samych osób co dotychczasowy. Na końcu zgłosi błąd, bo SSH jeszcze nie używa tego portu.</p>
 </li>
 <li>
-<p>Uruchom <code>sudo systemctl reload ssh</code>. Nie zamykaj swojej sesji i zaloguj się w drugiej: <code>ssh -p 2222</code> i adres jak dotąd.</p>
+<p>Uruchom <code>sudo sshd -t &amp;&amp; sudo systemctl reload ssh</code>. Nie zamykaj swojej sesji i zaloguj się w drugiej: <code>ssh -p 2222</code> i adres jak dotąd.</p>
 </li>
 <li>
 <p>Uruchom <code>sudo simple-panel setup</code> jeszcze raz. Zamknie to poprzedni port.</p>
@@ -114,16 +114,19 @@ sftp sp_example_com_0123ab@example.com
 </ul>
 <h3 id="nobody-gets-into-any-site">Nikt nie może wejść do żadnej witryny <a class="anchor" href="#nobody-gets-into-any-site" aria-label="Link do: Nikt nie może wejść do żadnej witryny">#</a></h3>
 <p>Komunikat „The SSH server may not have read its configuration for sites” na zakładce <strong>SSH</strong> znaczy, że panel nie ma pewności, czy serwer SSH oddziela witryny od siebie. Dopóki jej nie ma, nikogo nie wpuszcza do żadnej witryny, a otwarte sesje witryn się kończą. Same witryny działają dalej, tak samo jak Twój własny dostęp jako administratora. Przez cały ten czas pulpit pokazuje „Nikt nie może zalogować się przez SSH do witryny” i jej nazwę.</p>
-<p>Panel sam każe serwerowi SSH jeszcze raz wczytać pliki, ale nie wtedy, gdy mogłoby to odciąć Ci dostęp albo gdy konfiguracja serwera SSH nie działa. Zakładka mówi wtedy, co stoi na przeszkodzie:</p>
+<p>Panel sam każe serwerowi SSH jeszcze raz wczytać pliki, ale nie wtedy, gdy mogłoby to wpuścić więcej osób, odciąć Ci dostęp albo gdy konfiguracja serwera SSH nie działa. Zakładka mówi wtedy, co stoi na przeszkodzie:</p>
 <ul>
 <li><strong>Plik serwera SSH został zmieniony, a serwer jeszcze go nie wczytał.</strong> Najczęściej chodzi właśnie o to. Przed aktualizacją pulpit mówi, w starej wersji po angielsku, „Somebody has changed the files of the SSH server, and it has not read them since”: jeśli załatwisz to najpierw, witryny pozostaną otwarte.</li>
 <li><strong>Jego konfiguracja nie działa.</strong> <code>sudo sshd -t</code> podaje wiersz z błędem. Popraw go.</li>
-<li><strong>Nasłuchuje na innym porcie, niż mówi jego konfiguracja.</strong> Wykonaj <code>sudo simple-panel setup</code>, które mówi, co zrobić, a nie polecenie poniżej: zapora może Cię nie wpuścić na nowym porcie.</li>
-<li><strong>Na serwerze jest Twój własny użytkownik, którego nazwa zaczyna się od <code>sp_</code>,</strong> tak jak nazwy użytkowników witryn. Zmień mu nazwę, gdy będzie to możliwe. Polecenie poniżej otwiera witryny znów także bez tego.</li>
+<li><strong>Nasłuchuje na innym porcie, niż mówi jego konfiguracja.</strong> Nie przeładowuj SSH przed pierwszym krokiem poniżej: zapora może Cię jeszcze nie wpuścić na nowym porcie.</li>
+<li><strong>Ma wiersz <code>Include</code>, którego nie ma w Debianie, albo dowiązanie w miejscu pliku lub katalogu.</strong> Przenieś zawartość do plików w <code>/etc/ssh/sshd_config.d</code> i usuń ten wiersz albo umieść tam prawdziwy plik lub katalog. Same dwa kroki poniżej często wtedy nie wystarczą.</li>
+<li><strong>Na serwerze jest Twój własny użytkownik, którego nazwa zaczyna się od <code>sp_</code>,</strong> tak jak nazwy użytkowników witryn. Zmień mu nazwę, gdy będzie to możliwe. Dwa kroki poniżej otwierają witryny znów także bez tego.</li>
 </ul>
-<p>Potem każ serwerowi wczytać pliki. Nie zamykaj swojej sesji, dopóki nie zalogujesz się w drugiej, bo to polecenie włącza także to, co ktoś zmienił:</p>
-<pre><code class="language-sh">sudo sshd -t &amp;&amp; sudo systemctl reload ssh
-</code></pre>
+<p>Potem każ serwerowi wczytać pliki:</p>
+<ol>
+<li>Uruchom <code>sudo simple-panel setup</code>. Polecenie mówi, czy po tym, co ktoś zmienił, nadal się zalogujesz i czy SSH będzie wtedy przyjmować hasła albo użytkownika root.</li>
+<li>Jeśli nie ma nic przeciwko, a Ty chcesz tego, o czym mówi, uruchom <code>sudo sshd -t &amp;&amp; sudo systemctl reload ssh</code>. Nie zamykaj swojej sesji, dopóki nie zalogujesz się w drugiej.</li>
+</ol>
 <p>W ciągu pięciu minut witryny są znów otwarte.</p>
 </main>
 <nav id="pages" aria-label="Dokumentacja">
@@ -178,7 +181,7 @@ sftp sp_example_com_0123ab@example.com
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.1. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

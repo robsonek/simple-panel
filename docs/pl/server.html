@@ -216,6 +216,8 @@ sudo journalctl --no-pager -u simple-panel -u simple-panel-agent -n 50
 <p>Jeśli tylko Ty nie możesz go otworzyć, zobacz <a href="access.html#lost-access">Utracony dostęp</a>.</p>
 <h3 id="the-database-of-the-panel">Baza danych panelu <a class="anchor" href="#the-database-of-the-panel" aria-label="Link do: Baza danych panelu">#</a></h3>
 <p>Panel trzyma swoje konta, listy witryn, zadań crona, kluczy i otwartych portów, historię operacji i dziennik zdarzeń we własnym pliku, <code>/var/lib/simple-panel/panel/panel.db</code>. Jeśli log panelu mówi, że tej bazy danych nie da się użyć, plik jest uszkodzony albo utworzyła go inna wersja panelu. Witryny go nie potrzebują i nic z nich nie przepada.</p>
+<p><strong>Jeśli log mówi, że bazy nie udało się zmienić dla tej wersji</strong> („could not be changed for this version”), zostaw plik tam, gdzie jest. Jest taki jak przed aktualizacją i nic z niego nie przepadło. Witryny działają dalej. <a href="https://github.com/robsonek/simple-panel/issues">Zgłoś błąd</a> razem z tym wierszem logu: naprawi go nowa wersja panelu, a panel uruchomi się wtedy ze wszystkim, co miał.</p>
+<p>Jeśli polecenie mówi, że panel nadal działa w wersji sprzed aktualizacji („still runs in its version from before the update”), też zostaw plik i uruchom polecenie, które jest tam podane.</p>
 <p>Jeśli właśnie zainstalowano wcześniejszą wersję, zainstaluj z powrotem późniejszą, zobacz <a href="server.html#going-back-to-an-earlier-version">wyżej</a>. W innym wypadku najpierw odłóż ten plik na bok:</p>
 <pre><code class="language-sh">sudo systemctl stop simple-panel.socket simple-panel.service
 sudo mkdir -m 700 /root/panel-database
@@ -224,7 +226,7 @@ sudo sh -c 'mv /var/lib/simple-panel/panel/panel.db* /root/panel-database/'
 <p>Potem są dwie drogi:</p>
 <ul>
 <li>
-<p><strong>Weź plik z ostatniej kopii zapasowej panelu.</strong> Wszystko jest wtedy tak jak w chwili jej utworzenia. Działa to, jeśli panel miał wtedy tę samą wersję:</p>
+<p><strong>Weź plik z ostatniej kopii zapasowej panelu.</strong> Wszystko jest wtedy tak jak w chwili jej utworzenia. Działa to, jeśli panel miał wtedy obecną wersję albo wcześniejszą, ale nie starszą niż 0.8.0:</p>
 <pre><code class="language-sh">sudo env RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/backups/simple-panel restore latest --host simple-panel --target /root/panel-backup
 sudo install -o simple-panel -g simple-panel -m 600 /root/panel-backup/panel/panel.db /var/lib/simple-panel/panel/panel.db
 sudo systemctl start simple-panel.socket simple-panel.service
@@ -295,7 +297,7 @@ sudo systemctl start simple-panel.socket simple-panel.service
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.1. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

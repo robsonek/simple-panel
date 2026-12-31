@@ -110,7 +110,7 @@
 <p>Co warto wiedzieć:</p>
 <ul>
 <li><strong>Potrzebna jest zapora.</strong> Tylko ona chroni przed połączeniami z innych adresów. Dopóki jest wyłączona albo wpuszcza wszystkich, bezpośredni dostęp jest zamknięty. Gdy to naprawisz, otworzy się sam w ciągu minuty. Tak samo jest, gdy panel nie może sprawdzić zapory: w wierszu jest wtedy <strong>Zamknięty</strong> wraz z powodem. Jeśli jest tam <strong>Nie wiadomo</strong>, reguła, którą ktoś dodał przez <code>ufw</code>, może wpuszczać na port 3306 także innych: jest na stronie <strong>Zapora</strong> w części <strong>Inne reguły</strong>.</li>
-<li><strong>Certyfikat się zmienia.</strong> MariaDB tworzy nowy przy każdym uruchomieniu. Program, który go zapamiętał albo chce go sprawdzić, zgłasza wtedy błąd: wyłącz w nim sprawdzanie certyfikatu, a SSL zostaw włączone. Nikt, kto podsłuchuje po drodze, niczego wtedy nie odczyta, ale program nie zauważy, jeśli ktoś podszyje się pod Twój serwer. Klient <code>mariadb</code> od wersji 11.4 to zauważa: sprawdza serwer za pomocą hasła, bez żadnych ustawień.</li>
+<li><strong>Program może sprawdzać serwer.</strong> Samo SSL chroni przed podsłuchem, ale nie zauważy, jeśli ktoś podszyje się pod Twój serwer. Zobacz <a href="databases.html#checking-the-certificate">Sprawdzanie certyfikatu</a>.</li>
 <li><strong>Adresy są wspólne dla wszystkich baz danych.</strong> Każda może mieć najwyżej 32 adresy i sieci, a wszystkie razem 100. Zapora wie tylko, kto może połączyć się z MariaDB, a nie z którą bazą. Kto może korzystać z jednej bazy, wejdzie więc też do każdej innej z bezpośrednim dostępem, do której zna hasło. Z MariaDB łączy się też każda witryna na tym serwerze. Usunięcie adresu z listy nie wystarczy więc, jeśli ktoś ma stracić dostęp na dobre: wybierz potem <strong>Nowe hasło</strong>.</li>
 <li><strong>Działa także wtedy, gdy witryna jest wyłączona.</strong> Aby zamknąć też ten dostęp, wybierz <strong>Wyłącz</strong> obok bazy danych.</li>
 <li><strong>Dowiesz się, gdy nie działa.</strong> Jeśli przez dłużej niż minutę lub dwie nikt nie może się połączyć, choć dostęp jest włączony, albo ktoś może nadal go mieć, choć jest wyłączony, zobaczysz to na stronie <strong>Pulpit</strong> i dostaniesz <a href="notifications.html">maila</a>.</li>
@@ -118,6 +118,53 @@
 <li><strong>To, co powstało przez ten dostęp, potrzebuje jego praw.</strong> Dotyczy to widoków, wyzwalaczy, procedur i zdarzeń. Dopóki istnieją, nie można zmienić dostępu na <strong>Tylko czytać</strong>: operacja podaje ich nazwy. Najpierw utwórz je ponownie jako użytkownik aplikacji.</li>
 </ul>
 <p>Aby zmienić adresy, wybierz <strong>Zmień</strong> obok bazy danych. Są tam też <strong>Nowe hasło</strong> i <strong>Wyłącz</strong>. Jeśli ktoś coś przez to traci, jego połączenia zostają przerwane. Razem z nimi mogą się przerwać połączenia innych, także z innymi bazami danych, ale oni od razu połączą się ponownie. Połączony może zostać tylko adres, który jest jeszcze na liście innej bazy danych: takie połączenie też przerywa <strong>Nowe hasło</strong>.</p>
+<h3 id="checking-the-certificate">Sprawdzanie certyfikatu <a class="anchor" href="#checking-the-certificate" aria-label="Link do: Sprawdzanie certyfikatu">#</a></h3>
+<p>Panel tworzy dla MariaDB certyfikat, który nie zmienia się przez dziesięć lat. Program, który go zna, łączy się tylko z Twoim serwerem:</p>
+<ol>
+<li>Pod przyciskiem <strong>Zmień</strong> w wierszu bazy danych wybierz <strong>Pobierz</strong> obok <strong>Certyfikat CA</strong>. W tym pliku nie ma nic tajnego.</li>
+<li>Wskaż ten plik w programie i włącz w nim sprawdzanie. Wskaż go tylko w programie: Twój komputer nie musi mu ufać.</li>
+</ol>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>Program</th>
+<th>Gdzie wskazać plik</th>
+<th>Co wybrać</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>TablePlus</td>
+<td>„CA Cert” obok „SSL keys”</td>
+<td>tryb SSL „VERIFY-SERVER-CERT” albo „VERIFY-CA”, gdy połączenie jest typu MySQL</td>
+</tr>
+<tr>
+<td>DBeaver</td>
+<td>„CA certificate” na zakładce „SSL”</td>
+<td>„Verify server certificate”</td>
+</tr>
+<tr>
+<td>HeidiSQL</td>
+<td>„SSL CA certificate” na zakładce „SSL”</td>
+<td>sprawdzanie CA</td>
+</tr>
+<tr>
+<td>MySQL Workbench</td>
+<td>„SSL CA File” na zakładce „SSL”</td>
+<td>„Require and Verify CA” w polu „Use SSL”</td>
+</tr>
+<tr>
+<td><code>mariadb</code> w wierszu poleceń</td>
+<td><code>--ssl-ca=simple-panel-ca.pem</code></td>
+<td><code>--ssl-verify-server-cert</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Jeśli program porównuje też nazwę, łącz się z domeną panelu. Gdy panel nie ma domeny, w certyfikacie są adresy, które serwer ma w chwili jego utworzenia. Nie ma w nim adresu dodanego później ani takiego, który zna tylko Twój dostawca: przy takim adresie wybierz sprawdzanie bez nazwy.</p>
+<p>Panel tworzy nowy certyfikat na miesiąc przed końcem ważności starego, gdy panel dostaje inną domenę, gdy bez domeny zmienia się główny adres serwera albo gdy serwer został zainstalowany od nowa. Pobierz go wtedy ponownie. Jeśli obok <strong>Certyfikat CA</strong> jest napisane, że będzie dostępny po następnym uruchomieniu MariaDB, to MariaDB używa jeszcze własnego certyfikatu, który zmienia się przy każdym uruchomieniu: tak jest, gdy bezpośredni dostęp był włączony, zanim panel miał wersję 0.8.1. MariaDB możesz uruchomić ponownie na stronie <strong>Serwer</strong>, gdy będzie Ci to pasować.</p>
+<p>Klient <code>mariadb</code> od wersji 11.4 sprawdza serwer za pomocą hasła także bez tego pliku.</p>
 <h2 id="other-databases">Inne bazy danych <a class="anchor" href="#other-databases" aria-label="Link do: Inne bazy danych">#</a></h2>
 <p>Panel zarządza tylko MariaDB. Aplikacja może jednak używać innej bazy danych, na przykład PostgreSQL, który instalujesz na tym serwerze, albo bazy na osobnym serwerze. Nowa witryna na początku nie może się z nią połączyć i dostaje „Connection refused”, zobacz <a href="sites.html#what-a-site-reaches">Z czym łączy się witryna</a>. Przy PostgreSQL pojawia się wtedy pytanie „Is the server running on that host and accepting TCP/IP connections?”, chociaż serwer bazy działa. Zezwól na to połączenie na zakładce <strong>Sieć</strong> tej witryny:</p>
 <ul>
@@ -194,7 +241,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.1. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

@@ -117,9 +117,8 @@ sudo simple-panel user delete LOGIN
 <p>Wykonaj te polecenia na serwerze, w sesji SSH jego administratora.</p>
 <ul>
 <li>
-<p><strong>Nie znasz hasła przed panelem.</strong> Pierwsze polecenie tworzy nowe, którego od tej chwili potrzebują wszyscy. Po drugim serwer nie pyta już o żadne:</p>
-<pre><code class="language-sh">sudo simple-panel access reset
-sudo simple-panel access off
+<p><strong>Nie znasz hasła przed panelem albo jego nazwy użytkownika.</strong> Po tym poleceniu serwer nie pyta już o żadne. Potem zaloguj się jak zawsze i <a href="access.html#a-password-in-front-of-the-panel">ustaw nowe</a>:</p>
+<pre><code class="language-sh">sudo simple-panel access off
 </code></pre>
 </li>
 <li>
@@ -193,10 +192,10 @@ sudo fail2ban-client unban ADDRESS
 <p>Nowy serwer pokazuje logowanie każdemu, kto może połączyć się z panelem. Możesz sprawić, że nginx najpierw zapyta o nazwę użytkownika i hasło. Bez nich nikt nie zobaczy wtedy niczego z panelu, a błąd w samym logowaniu mógłby wykorzystać tylko ktoś, kto je zna. Są takie same dla wszystkich kont.</p>
 <ol>
 <li>Otwórz stronę <strong>Serwer</strong> i wybierz <strong>Zmień</strong> obok pozycji <strong>Hasło przed panelem</strong>.</li>
-<li>Wpisz nazwę użytkownika, hasło o długości co najmniej 12 znaków i kod, a potem wybierz <strong>Wymagaj hasła</strong>. Zapisz nazwę i hasło w swoim menedżerze haseł: hasła nie można później wyświetlić.</li>
+<li>Wpisz nazwę użytkownika, którą trudno odgadnąć, hasło o długości co najmniej 12 znaków i kod, a potem wybierz <strong>Wymagaj hasła</strong>. Zapisz nazwę i hasło w swoim menedżerze haseł: hasła nie można później wyświetlić.</li>
 <li>Przeglądarka zapyta o nie w ciągu kilku sekund. Załaduj ponownie strony panelu otwarte gdzie indziej, bo inaczej będą dalej wysyłać to, co miały.</li>
 </ol>
-<p>Aby je zmienić, zrób to samo jeszcze raz. Jeśli zostawisz pole <strong>Nowe hasło</strong> puste, zostaje obecne. Aby usunąć hasło, wybierz tam <strong>Usuń hasło</strong>. Razem z nim znika lista <a href="access.html#addresses-that-are-not-asked-for-it">adresów, które nie są o nie pytane</a>. Na serwerze <code>sudo simple-panel access reset</code> tworzy nowe hasło dla nazwy użytkownika <code>panel</code>, także gdy nie było żadnego, a <code>sudo simple-panel access off</code> je usuwa.</p>
+<p>Aby je zmienić, zrób to samo jeszcze raz. Jeśli zostawisz pole <strong>Nowe hasło</strong> puste, zostaje obecne. Aby usunąć hasło, wybierz tam <strong>Usuń hasło</strong>. Razem z nim znika lista <a href="access.html#addresses-that-are-not-asked-for-it">adresów, które nie są o nie pytane</a>. Na serwerze to samo robi <code>sudo simple-panel access off</code>, także gdy nikt już nie zna hasła.</p>
 <h3 id="addresses-that-are-not-asked-for-it">Adresy, które nie są o nie pytane <a class="anchor" href="#addresses-that-are-not-asked-for-it" aria-label="Link do: Adresy, które nie są o nie pytane">#</a></h3>
 <p>Jeśli często łączysz się z tych samych adresów, na przykład z domu i z biura, wpisz je w tym samym formularzu w polu <strong>Te adresy nie są o nie pytane</strong>. Stamtąd trafiasz od razu do logowania w panelu, a wszyscy inni są najpierw pytani o hasło przed nim. Twoje własne hasło i kod są potrzebne wszędzie.</p>
 <ul>
@@ -253,8 +252,8 @@ sudo fail2ban-client unban ADDRESS
 <td>nadaje panelowi inną domenę</td>
 </tr>
 <tr>
-<td><code>sudo simple-panel access reset</code></td>
-<td>tworzy nowe <a href="access.html#a-password-in-front-of-the-panel">hasło przed panelem</a>, także gdy nie było żadnego; <code>access off</code> je usuwa</td>
+<td><code>sudo simple-panel access off</code></td>
+<td>usuwa <a href="access.html#a-password-in-front-of-the-panel">hasło przed panelem</a>, na przykład gdy nikt go już nie zna</td>
 </tr>
 <tr>
 <td><code>sudo simple-panel access allow ADDRESS</code></td>
@@ -373,7 +372,7 @@ sudo simple-panel telemetry block
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.1. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>
