@@ -94,6 +94,7 @@
   "has_now": "O site tem agora: {entries}",
   "has_on": "No site, isto está ativado agora.",
   "has_off": "No site, isto está desativado agora.",
+  "user_missing": "Digite um nome de usuário.",
   "password_missing": "Digite uma senha.",
   "password_again": "Digite a senha novamente.",
 

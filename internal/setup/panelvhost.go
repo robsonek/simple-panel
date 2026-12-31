@@ -22,8 +22,6 @@ import (
 )
 
 const (
-	gateUser = "panel"
-
 	panelConf = agent.PanelVhost
 
 	// panelCertificate has the certificate and its key. nginx only needs a reload
@@ -150,8 +148,7 @@ var gateLine = regexp.MustCompile(`(?m)^([^#:\s][^:\n]*):\S`)
 // nobody in.
 func (s *Setup) gateHasPassword() bool { return len(s.gateUsers()) > 0 }
 
-// gateUsers returns the names that the gate takes: the one of the setup, one that somebody has chosen in the
-// panel, or several that root has added.
+// gateUsers returns the names that the gate takes: the one that somebody has chosen in the panel, or several that root has added.
 func (s *Setup) gateUsers() (names []string) {
 	data, err := os.ReadFile(s.at(gatePasswords))
 	if err != nil {
@@ -268,9 +265,8 @@ func (s *Setup) urlAdvice() string {
 	return ""
 }
 
-// requestPanel asks nginx for the login page and returns the status. If there is a gate, it has to
-// refuse that without a password.
-func (s *Setup) requestPanel(ctx context.Context, password string) (int, error) {
+// requestPanel asks nginx for the login page and returns the status. If there is a gate, it has to refuse that.
+func (s *Setup) requestPanel(ctx context.Context) (int, error) {
 	pair, err := s.loadCertificate()
 	if err != nil {
 		return 0, err
@@ -298,9 +294,6 @@ func (s *Setup) requestPanel(ctx context.Context, password string) (int, error) 
 	// Under the name that everybody uses, if there is one: nginx refuses all others.
 	if domain := s.record.Domain.String(); domain != "" {
 		req.Host = domain
-	}
-	if password != "" {
-		req.SetBasicAuth(gateUser, password)
 	}
 	res, err := client.Do(req)
 	if err != nil {
@@ -341,34 +334,25 @@ func (s *Setup) requestSocket(ctx context.Context) (int, error) {
 	return res.StatusCode, nil
 }
 
-// checkPanel makes sure that the panel answers. If there is a gate, it has to be closed without the
-// password, which may be empty if nobody knows it.
-func (s *Setup) checkPanel(ctx context.Context, password string) error {
+// checkPanel makes sure that the panel answers. If there is a gate, it has to be closed: nobody here
+// knows the password.
+func (s *Setup) checkPanel(ctx context.Context) error {
 	restricted, err := s.exists(allowList)
 	if err != nil {
 		return err
 	}
-	type try struct {
-		password string
-		want     int
-	}
-	tries := []try{{"", http.StatusUnauthorized}, {password, http.StatusOK}}
+	want := http.StatusUnauthorized
 	if s.record.NoGate {
-		tries = []try{{"", http.StatusOK}}
+		want = http.StatusOK
 	}
 	return poll(ctx, func() error {
-		for _, try := range tries {
-			if try.want == http.StatusOK && password == "" && !s.record.NoGate {
-				continue
-			}
-			status, err := s.request(ctx, try.password)
-			if err != nil {
-				return fmt.Errorf("the panel does not answer: %w", err)
-			}
-			// This server need not be on the list.
-			if status != try.want && !(restricted && status == http.StatusForbidden) {
-				return fmt.Errorf("the panel answers with status %d instead of %d; look at \"journalctl -u simple-panel\"", status, try.want)
-			}
+		status, err := s.request(ctx)
+		if err != nil {
+			return fmt.Errorf("the panel does not answer: %w", err)
+		}
+		// This server need not be on the list.
+		if status != want && !(restricted && status == http.StatusForbidden) {
+			return fmt.Errorf("the panel answers with status %d instead of %d; look at \"journalctl -u simple-panel\"", status, want)
 		}
 		return nil
 	})

@@ -94,6 +94,7 @@
   "has_now": "Witryna ma teraz: {entries}",
   "has_on": "W witrynie jest to teraz włączone.",
   "has_off": "W witrynie jest to teraz wyłączone.",
+  "user_missing": "Wpisz nazwę użytkownika.",
   "password_missing": "Wpisz hasło.",
   "password_again": "Wpisz hasło ponownie.",
 

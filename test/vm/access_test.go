@@ -1050,7 +1050,6 @@ func TestSetupFirewallRules(t *testing.T) {
 		}
 	}
 	b := newBrowser(clientIP(2))
-	b.gate = out.gate(t)
 	// The largest form has to get through nginx. Without a session it leads nowhere.
 	for size, want := range map[int]int{320 << 10: 303, 400 << 10: 413} {
 		if a := b.post(t, "/sites/1/access", url.Values{"redirects": {strings.Repeat("x", size-20)}}); a.status != want {

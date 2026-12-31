@@ -89,6 +89,7 @@
   "has_now": "De website heeft nu: {entries}",
   "has_on": "Bij de website is dit nu ingeschakeld.",
   "has_off": "Bij de website is dit nu uitgeschakeld.",
+  "user_missing": "Voer een gebruikersnaam in.",
   "password_missing": "Voer een wachtwoord in.",
   "password_again": "Voer het wachtwoord opnieuw in.",
   "read_first": "Er is nog niets opgeslagen. Lees eerst de waarschuwing aan het einde van het formulier.",

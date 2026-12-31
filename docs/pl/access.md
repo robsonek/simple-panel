@@ -102,10 +102,9 @@ Gdy usuniesz konto, jego właściciel nadal zna hasło przed panelem, jeśli tak
 
 Wykonaj te polecenia na serwerze, w sesji SSH jego administratora.
 
-- **Nie znasz hasła przed panelem.** Pierwsze polecenie tworzy nowe, którego od tej chwili potrzebują wszyscy. Po drugim serwer nie pyta już o żadne:
+- **Nie znasz hasła przed panelem albo jego nazwy użytkownika.** Po tym poleceniu serwer nie pyta już o żadne. Potem zaloguj się jak zawsze i [ustaw nowe](#a-password-in-front-of-the-panel):
 
   ```sh
-  sudo simple-panel access reset
   sudo simple-panel access off
   ```
 
@@ -176,10 +175,10 @@ sudo passwd "$USER"
 Nowy serwer pokazuje logowanie każdemu, kto może połączyć się z panelem. Możesz sprawić, że nginx najpierw zapyta o nazwę użytkownika i hasło. Bez nich nikt nie zobaczy wtedy niczego z panelu, a błąd w samym logowaniu mógłby wykorzystać tylko ktoś, kto je zna. Są takie same dla wszystkich kont.
 
 1. Otwórz stronę **Serwer** i wybierz **Zmień** obok pozycji **Hasło przed panelem**.
-2. Wpisz nazwę użytkownika, hasło o długości co najmniej 12 znaków i kod, a potem wybierz **Wymagaj hasła**. Zapisz nazwę i hasło w swoim menedżerze haseł: hasła nie można później wyświetlić.
+2. Wpisz nazwę użytkownika, którą trudno odgadnąć, hasło o długości co najmniej 12 znaków i kod, a potem wybierz **Wymagaj hasła**. Zapisz nazwę i hasło w swoim menedżerze haseł: hasła nie można później wyświetlić.
 3. Przeglądarka zapyta o nie w ciągu kilku sekund. Załaduj ponownie strony panelu otwarte gdzie indziej, bo inaczej będą dalej wysyłać to, co miały.
 
-Aby je zmienić, zrób to samo jeszcze raz. Jeśli zostawisz pole **Nowe hasło** puste, zostaje obecne. Aby usunąć hasło, wybierz tam **Usuń hasło**. Razem z nim znika lista [adresów, które nie są o nie pytane](#addresses-that-are-not-asked-for-it). Na serwerze `sudo simple-panel access reset` tworzy nowe hasło dla nazwy użytkownika `panel`, także gdy nie było żadnego, a `sudo simple-panel access off` je usuwa.
+Aby je zmienić, zrób to samo jeszcze raz. Jeśli zostawisz pole **Nowe hasło** puste, zostaje obecne. Aby usunąć hasło, wybierz tam **Usuń hasło**. Razem z nim znika lista [adresów, które nie są o nie pytane](#addresses-that-are-not-asked-for-it). Na serwerze to samo robi `sudo simple-panel access off`, także gdy nikt już nie zna hasła.
 
 ### Adresy, które nie są o nie pytane
 
@@ -236,7 +235,7 @@ Większość rzeczy robisz w przeglądarce. Tylko root na serwerze decyduje o no
 | `sudo simple-panel status` | mówi, co wymaga uwagi, zobacz [Stan w wierszu poleceń](status.md) |
 | `sudo simple-panel ssh confirm` | wyłącza logowanie przez SSH hasłem i jako root, chyba że administratorem jest root |
 | `sudo simple-panel domain NAME` | nadaje panelowi inną domenę |
-| `sudo simple-panel access reset` | tworzy nowe [hasło przed panelem](#a-password-in-front-of-the-panel), także gdy nie było żadnego; `access off` je usuwa |
+| `sudo simple-panel access off` | usuwa [hasło przed panelem](#a-password-in-front-of-the-panel), na przykład gdy nikt go już nie zna |
 | `sudo simple-panel access allow ADDRESS` | dopuszcza do panelu tylko te adresy; `--any` znów dopuszcza wszystkie |
 | `sudo simple-panel user add LOGIN` | wypisuje link do nowego konta; także `reset`, `delete` i `list` |
 | `sudo simple-panel site delete DOMAIN` | usuwa witrynę po ostatniej kopii zapasowej, gdy wpiszesz jej nazwę; `--yes` dla skryptów |

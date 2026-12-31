@@ -134,7 +134,7 @@ func TestAccountsOnTheServer(t *testing.T) {
 	if code := run(manage, "--delete", "--", "eve"); code != 1 || !strings.Contains(stderr.String(), "no account with this login") {
 		t.Errorf("delete an unknown one: %d %s", code, &stderr)
 	}
-	if code := run(manage, "--delete", "--", "bob"); code != 0 || !strings.Contains(stdout.String(), "The account is deleted, and its sessions have ended.") || !strings.Contains(stdout.String(), "sudo simple-panel access reset") {
+	if code := run(manage, "--delete", "--", "bob"); code != 0 || !strings.Contains(stdout.String(), "The account is deleted, and its sessions have ended.") || !strings.Contains(stdout.String(), "Change it on the page Server.") {
 		t.Errorf("delete: %d %s", code, &stderr)
 	}
 	if code := run(manage, "--delete", "--", "anna"); code != 1 || !strings.Contains(stderr.String(), "the last account") {

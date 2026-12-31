@@ -366,7 +366,7 @@ func TestNginxChangesOnlyWhileTheAgentWaits(t *testing.T) {
 	if err := h.AllowAccess(t.Context(), must(ParseNetworks([]string{"192.0.2.0/24"}))); err != nil {
 		t.Error(err)
 	}
-	if err := h.ResetGate(t.Context()); err != nil {
+	if err := h.RemoveGate(t.Context()); err != nil {
 		t.Error(err)
 	}
 	if err := h.Setup.SetDomain(t.Context(), must(ident.ParseDomain("other.example.com"))); err != nil {

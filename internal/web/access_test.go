@@ -380,7 +380,7 @@ func TestPasswordErrors(t *testing.T) {
 	path := p.path + "/password"
 	jobs := p.jobs()
 	for _, tt := range []struct{ user, password, field, want string }{
-		{"", sitePassword, "user", "The user name must have"},
+		{"", sitePassword, "user", "Enter a user name."},
 		{"a:b", sitePassword, "user", "The user name must have"},
 		{"bob", "", "password", "Enter a password."},
 		{"bob", "short", "password", "The password must have 8 to 128 characters."},
