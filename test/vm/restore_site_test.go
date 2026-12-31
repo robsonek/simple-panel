@@ -74,7 +74,7 @@ func TestRestoreOfADeletedSiteInThePanel(t *testing.T) {
 		if !strings.Contains(question.body, "Allowed again:</strong> port 3000 of this server and 10.0.0.5 port 5432.") {
 			t.Errorf("the question does not name the exceptions of the backup: %s", question.body)
 		}
-		return b.confirm(t, restoreForm, question, "This brings shop.test back from the backup of "+good.Time.UTC().Format("2 Jan 2006, 15:04:05 UTC"))
+		return b.confirm(t, restoreForm, question, ">"+good.Time.UTC().Format("2 Jan 2006, 15:04:05 UTC")+"</time>, ")
 	}
 	isBack := func(when string) {
 		t.Helper()
