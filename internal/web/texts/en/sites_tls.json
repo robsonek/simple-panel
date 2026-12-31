@@ -68,8 +68,8 @@
   "save": "Save and apply",
   "hsts_title": "Only https",
   "hsts": "Browsers open the site only over https (HSTS)",
-  "hsts_hint": "They remember that for 30 days after each visit, and nobody can take it back for them. So leave this off if the site is to move to a server without https.",
-  "hsts_idle": "This is on, but has no effect now: it only counts while visitors who use http are sent to https.",
+  "hsts_hint": "They remember that for 30 days after each visit, and nobody can take it back for them. Without a valid certificate, they then let nobody in.",
+  "hsts_idle": "Browsers are not told this now, because http does not lead to https. Those that know it already still open the site only over https, and let nobody past a warning.",
 
   "upload": "Upload your own certificate",
   "upload_none": "None yet",

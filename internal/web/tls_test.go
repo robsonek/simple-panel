@@ -263,13 +263,13 @@ func TestChooseTheMode(t *testing.T) {
 }
 
 func TestOnlyHTTPS(t *testing.T) {
-	const idle = "This is on, but has no effect now"
+	const idle = "Browsers are not told this now"
 	p := newTLSPanel(t)
 	p.state = api.TLSState{Mode: api.TLSLetsEncrypt, Certificate: p.certificate(api.TLSLetsEncrypt, 80*24*time.Hour, "a.example"), Redirect: true, Names: []api.TLSName{{Name: "a.example", Covered: true}}}
 	site := p.staticSite("a.example")
 	page, action := sitePath(site)+"/tls", sitePath(site)+"/tls/hsts"
 	before := p.get(page)
-	wantText(t, "beside the box", before, "remember that for 30 days after each visit, and nobody can take it back")
+	wantText(t, "beside the box", before, "remember that for 30 days after each visit, and nobody can take it back for them. Without a valid certificate, they then let nobody in.")
 	stale := before.form(action)
 	if site.Spec.TLS.HSTS || stale.Has("hsts") {
 		t.Error("a new site has it")

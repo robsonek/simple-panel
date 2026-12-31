@@ -48,13 +48,15 @@ Panel nie zamawia certyfikatów wieloznacznych (wildcard), na przykład dla `*.e
 
 ## Tylko https
 
-Z opcją **Przeglądarki otwierają witrynę tylko przez https (HSTS)** na zakładce **Certyfikat** przeglądarka, która była już w witrynie, przez następne 30 dni wchodzi od razu przez `https`, nawet jeśli ktoś wpisze albo podlinkuje `http`. Nikt po drodze, na przykład w sieci publicznej, nie skieruje jej więc gdzie indziej. Opcja jest wyłączona, dopóki jej nie włączysz, i dotyczy tylko nazw tej witryny.
+Z opcją **Przeglądarki otwierają witrynę tylko przez https (HSTS)** na zakładce **Certyfikat** przeglądarka, która była już w witrynie, przez następne 30 dni wchodzi od razu przez `https`, nawet jeśli ktoś wpisze albo podlinkuje `http`. Nikt po drodze, na przykład w sieci publicznej, nie skieruje jej więc gdzie indziej. Opcja jest wyłączona, dopóki jej nie włączysz.
 
-Nikt nie może cofnąć tego przeglądarkom, nawet wyłączając opcję. Jeśli w tym czasie certyfikat wygaśnie, nie pozwolą pominąć ostrzeżenia. Nie włączaj jej więc, jeśli witryna ma się przenieść na serwer bez `https`.
+Nikt nie może cofnąć tego przeglądarkom, nawet wyłączając opcję. Bez ważnego certyfikatu nie otworzą wtedy witryny ani przez `https`, ani przez `http`, i nie pozwolą pominąć ostrzeżenia. Nie włączaj jej więc, jeśli witryna ma się przenieść na serwer bez `https`, a własny certyfikat odnawiaj na czas.
 
-Opcja działa tylko wtedy, gdy odwiedzający, którzy wchodzą przez `http`, są kierowani na `https`. Jeśli to się skończy, na przykład dlatego, że nowej nazwy nie ma jeszcze w certyfikacie, zakładka o tym mówi.
+Dotyczy to nazw tej witryny na każdym porcie. Twój własny program bez `https` pod jedną z tych nazw, na przykład `http://example.com:8080`, potrzebuje innej nazwy albo otwieraj go pod adresem serwera.
 
-Jeśli Twoja aplikacja sama wysyła nagłówek `Strict-Transport-Security`, na jej stronach liczy się tylko ten. Zostaw wtedy opcję wyłączoną, bo inaczej obrazy i inne pliki mówią przeglądarkom coś innego niż strony. To samo dotyczy nagłówka we [własnym pliku](own-settings.md#directives-for-nginx).
+Witryna mówi o tym przeglądarkom tylko wtedy, gdy odwiedzający, którzy wchodzą przez `http`, są kierowani na `https`. Jeśli to się skończy, na przykład dlatego, że certyfikat wygasł albo nie ma w nim jeszcze nowej nazwy, zakładka o tym mówi. Przeglądarki, które już o tym wiedzą, pozostają przy `https`.
+
+Jeśli Twoja aplikacja sama wysyła nagłówek `Strict-Transport-Security`, na jej stronach liczy się tylko ten. Zostaw wtedy opcję wyłączoną, bo inaczej obrazy i inne pliki mówią przeglądarkom coś innego niż strony. Zostaw ją wyłączoną także wtedy, gdy ten nagłówek jest w Twoim [własnym pliku](own-settings.md#directives-for-nginx): wysyłane byłyby oba, a liczy się tylko ten z panelu.
 
 ## Rodzaj klucza
 

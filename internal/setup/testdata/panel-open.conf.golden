@@ -13,9 +13,9 @@ map $host $panel_name {
     "~^panel\.example\.com$" 1;
 }
 
-# Browsers open the panel only over https, for 30 days after each visit. This does not ask whether
-# the certificate is one that they trust: with any other, they ignore this header (RFC 6797,
-# section 8.1), as they do at an address.
+# Browsers open the panel only over https, for 30 days after each visit. This does not ask how the
+# certificate is: if a browser finds an error in it, it ignores this header (RFC 6797, section 8.1),
+# as it does at an address.
 map $host $panel_hsts {
     default            "";
     "~^panel\.example\.com$" "max-age=2592000";

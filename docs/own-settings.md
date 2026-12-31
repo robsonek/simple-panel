@@ -73,6 +73,8 @@ if ($bad_bot) {
 
 A directive that the panel has there already, such as `gzip` or `ssl_protocols`, cannot be there twice: nginx says that it is a duplicate. Write that into the file of each site that needs another value.
 
+A site that has [Only https](certificates.md#only-https) turned on sends the headers of `add_header` from both kinds of files. Do not set the same one in both: it would come twice.
+
 Backups have the files of both kinds, but no command brings them back, see [After a recovery](recovery.md#after-a-recovery).
 
 ## How long wrong passwords block an address

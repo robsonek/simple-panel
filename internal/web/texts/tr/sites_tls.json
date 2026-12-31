@@ -68,8 +68,8 @@
   "save": "Kaydet ve uygula",
   "hsts_title": "Yalnızca https",
   "hsts": "Tarayıcılar siteyi yalnızca https ile açar (HSTS)",
-  "hsts_hint": "Bunu her ziyaretten sonra 30 gün boyunca hatırlarlar ve kimse bunu onların yerine geri alamaz. Bu yüzden site https olmayan bir sunucuya taşınacaksa bunu açmayın.",
-  "hsts_idle": "Bu açık, ama şu anda etkisi yok: yalnızca http kullanan ziyaretçiler https adresine yönlendirildiği sürece geçerlidir.",
+  "hsts_hint": "Bunu her ziyaretten sonra 30 gün boyunca hatırlarlar ve kimse bunu onların yerine geri alamaz. O zaman geçerli bir sertifika olmadan kimseyi siteye almazlar.",
+  "hsts_idle": "Tarayıcılara şu anda bu bildirilmiyor, çünkü http adresi https adresine yönlendirmiyor. Bunu zaten bilenler siteyi yalnızca https ile açmaya devam eder ve kimsenin uyarıyı geçmesine izin vermez.",
 
   "upload": "Kendi sertifikanızı yükleyin",
   "upload_none": "Henüz yok",

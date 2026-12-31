@@ -132,7 +132,7 @@
   "expired": "Certyfikat witryny {site} wygasł",
   "expired_of_panel": "Certyfikat panelu wygasł",
   "expired_text": "Przeglądarki ostrzegają każdego, kto otwiera ten adres.",
-  "expired_text_of_panel": "Przeglądarki mogą teraz nie otworzyć domeny panelu i nie dać możliwości przejścia dalej. Do czasu odnowienia certyfikatu otwieraj panel pod adresem serwera, na przykład https://192.0.2.7/, i zaakceptuj tam ostrzeżenie.",
+  "expired_text_of_panel": "Przeglądarki mogą teraz odrzucać domenę panelu i nie dawać przejść dalej. Polecenie odnawia certyfikat albo mówi, co przeszkadza. Tylko jeśli nie da się go odnowić, otwórz zamiast niej adres serwera, na przykład https://192.0.2.7/, i zaakceptuj tam ostrzeżenie.",
   "not_trusted": "Witryna {site} nie ma zaufanego certyfikatu",
   "not_trusted_text": "Ma dostać certyfikat z Let's Encrypt, ale nadal używa takiego, który serwer podpisał sam, więc przeglądarki ostrzegają każdego, kto ją otwiera. Zakładka Certyfikat witryny mówi, co stoi na przeszkodzie.",
   "ends": "Certyfikat witryny {site} kończy się {time}",

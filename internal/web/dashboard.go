@@ -855,7 +855,7 @@ func (h *health) aboutCertificates(now time.Time) {
 			w.Title = title(texts.Of("warnings.no_certificate_of_panel"), texts.Of("warnings.no_certificate", "site", w.Site))
 		case left <= 0:
 			w.Key, w.Text = "certificate-expired", texts.Of("warnings.expired_text")
-			if cert.Site == nil && !cert.SelfSigned { // browsers have seen that it was trusted, see panel.conf.tmpl
+			if cert.Site == nil { // browsers that have trusted it refuse the domain, see panel.conf.tmpl
 				w.Text = texts.Of("warnings.expired_text_of_panel")
 			}
 			w.Title = title(texts.Of("warnings.expired_of_panel"), texts.Of("warnings.expired", "site", w.Site))

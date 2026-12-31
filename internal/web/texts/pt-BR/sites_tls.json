@@ -68,8 +68,8 @@
   "save": "Salvar e aplicar",
   "hsts_title": "Somente https",
   "hsts": "Os navegadores abrem o site somente por https (HSTS)",
-  "hsts_hint": "Eles se lembram disso por 30 dias após cada visita, e ninguém pode desfazer isso por eles. Por isso, não ative esta opção se o site for mudar para um servidor sem https.",
-  "hsts_idle": "Isto está ativado, mas não tem efeito agora: só vale enquanto os visitantes que usam http são enviados para https.",
+  "hsts_hint": "Eles se lembram disso por 30 dias após cada visita, e ninguém pode desfazer isso por eles. Sem um certificado válido, eles então não deixam ninguém entrar.",
+  "hsts_idle": "Agora os navegadores não são informados disso, porque http não leva a https. Os que já sabem continuam abrindo o site somente por https e não deixam ninguém ignorar um aviso.",
 
   "upload": "Enviar seu próprio certificado",
   "upload_none": "Nenhum ainda",

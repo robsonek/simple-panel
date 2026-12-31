@@ -11,6 +11,9 @@ import (
 	"time"
 )
 
+// vhostOf is the file of nginx for a site, or for the panel.
+func vhostOf(name string) string { return "/etc/simple-panel/nginx/sites/" + name + ".conf" }
+
 // A server of version 0.8.0, the first one from which everything comes along, gets this version: with its sites and their
 // settings, the account and its session, the firewall, and a backup that can be restored.
 func TestUpgradeFromVersion080(t *testing.T) {
@@ -25,6 +28,19 @@ func TestUpgradeFromVersion080(t *testing.T) {
 	site := siteOnPage(t, b, "shop.test")
 	access := url.Values{"version": {b.fieldOf(t, site+"/access", "version")}, "redirects": {"/old /new"}, "http3": {"on"}}
 	b.jobSucceeds(t, "the access settings", b.confirm(t, site+"/access", b.post(t, site+"/access", access), "/old"))
+	cert, key := newIssuer(t).issue(t, "shop.test")
+	upload := url.Values{"version": {b.fieldOf(t, site+"/tls", "version")}, "certificate": {cert}, "key": {key}, "confirm_code": {b.freshCode(t)}}
+	b.jobSucceeds(t, "a certificate", b.post(t, site+"/tls/upload", upload))
+	for dir, header := range map[string]string{"all": "X-Everywhere", "shop.test": "X-Here"} {
+		dir = "/etc/nginx/simple-panel.d/" + dir
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, dir+"/own.conf", "add_header "+header+" yes always;\n")
+	}
+	output(t, "/usr/bin/simple-panel", "nginx", "reload")
+	out, err := simplePanel("domain", "panel.test") // the panel does not ask how its certificate is
+	t.Logf("a domain for the panel: %v\n%s", err, out)
 	b.addCronJob(t, site, "* * * * *", "echo ran >>ran.txt")
 	port := url.Values{"firewall_version": {b.fieldOf(t, "/firewall", "firewall_version")}, "port": {"8099"}, "proto": {"tcp"}, "who": {"all"}}
 	b.jobSucceeds(t, "a port", b.confirm(t, "/firewall", b.post(t, "/firewall", port), "8099"))
@@ -35,6 +51,18 @@ func TestUpgradeFromVersion080(t *testing.T) {
 	}
 	put(t, shop, "version", "after the backup")
 	users := map[string]uint32{"shop.test": siteUser(t, shop).Uid, "static.test": siteUser(t, static).Uid}
+	sent := func(name string) string {
+		t.Helper()
+		var headers []string
+		a := get(t, "https://"+name+"/")
+		for _, header := range []string{"Alt-Svc", "Strict-Transport-Security", "X-Everywhere", "X-Here"} {
+			headers = append(headers, header+": "+strings.Join(a.header.Values(header), " and "))
+		}
+		return strings.Join(headers, "\n")
+	}
+	const before = "Alt-Svc: h3=\":443\"; ma=86400\nStrict-Transport-Security: \nX-Everywhere: \nX-Here: yes"
+	eventually(t, "nginx has all settings of 0.8.0", func() bool { return sent("shop.test") == before })
+	hosts := map[string]string{"shop.test": string(readOptional(vhostOf("shop.test"))), "static.test": string(readOptional(vhostOf("static.test")))}
 	record := string(readOptional("/etc/simple-panel/sites/shop.test.json"))
 
 	installDeb(t, newDeb)
@@ -50,8 +78,21 @@ func TestUpgradeFromVersion080(t *testing.T) {
 		t.Errorf("there is a copy of the database although no step has run: %s", left)
 	}
 	within(t, 3*time.Minute, "the files of the server are those of this version", func() bool {
-		return strings.Contains(string(readOptional("/etc/simple-panel/nginx/sites/panel.conf")), "limit_req_zone") && property(t, "nginx.service", "ActiveState") == "active"
+		return strings.Contains(string(readOptional(vhostOf("panel"))), "$panel_hsts")
 	})
+	eventually(t, "the panel tells browsers to use https at its domain", func() bool {
+		return get(t, "https://panel.test/login").header.Get("Strict-Transport-Security") == "max-age=2592000"
+	})
+
+	// The update alone changes nothing that a site sends.
+	if now := sent("shop.test"); now != before {
+		t.Errorf("shop.test sends other headers: %s\nand has sent: %s", now, before)
+	}
+	for name, was := range hosts {
+		if now := string(readOptional(vhostOf(name))); now != was {
+			t.Errorf("the virtual host of %s has changed: %s", name, now)
+		}
+	}
 
 	// All is there, and nothing differs from the server.
 	wantPage(t, "sites", b.get(t, "/sites"), ">shop.test</a>", ">static.test</a>")
@@ -67,7 +108,7 @@ func TestUpgradeFromVersion080(t *testing.T) {
 	}
 	answers := func(when, version string) {
 		t.Helper()
-		for address, want := range map[string]string{"http://shop.test/": "site " + version, "http://static.test/": "static"} {
+		for address, want := range map[string]string{"https://shop.test/": "site " + version, "http://static.test/": "static"} {
 			var got answer
 			within(t, time.Minute, when+": "+address, func() (ok bool) {
 				a, err := request(address, nil)
@@ -95,13 +136,18 @@ func TestUpgradeFromVersion080(t *testing.T) {
 	again.signIn(t, "admin", b.totp)
 	tab := site + "/tls"
 	again.jobSucceeds(t, "only https", again.post(t, tab+"/hsts", url.Values{"version": {versionOn(t, again.get(t, tab))}, "hsts": {"on"}}))
-	wantPage(t, "without a certificate", again.get(t, tab), "This is on, but has no effect now")
+	eventually(t, "the site tells it too, and loses no header", func() bool {
+		return sent("shop.test") == "Alt-Svc: h3=\":443\"; ma=86400\nStrict-Transport-Security: max-age=2592000\nX-Everywhere: yes\nX-Here: yes"
+	})
 
 	// The backup brings back the site, and with its settings also that it had none of this.
 	mustRun(t, "site", "delete", "shop.test", "--yes")
 	mustRun(t, "backup", "restore", "--site", "shop.test", "--snapshot", backups[0].ID, "--from", backups[0].Place)
 	afterRestoreBackup(t)
 	answers("after the restore", "of the backup")
+	if now := sent("shop.test"); now != before {
+		t.Errorf("after the restore, shop.test sends %s\nand not %s", now, before)
+	}
 	if now := string(readOptional("/etc/simple-panel/sites/shop.test.json")); strings.Contains(now, "HSTS") || !strings.Contains(now, `"/old"`) {
 		t.Errorf("the settings after the restore: %s", now)
 	}

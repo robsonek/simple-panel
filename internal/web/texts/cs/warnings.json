@@ -121,7 +121,7 @@
   "expired": "Certifikát webu {site} vypršel",
   "expired_of_panel": "Certifikát panelu vypršel",
   "expired_text": "Prohlížeče varují každého, kdo tuto adresu otevře.",
-  "expired_text_of_panel": "Prohlížeče teď mohou doménu panelu odmítnout bez možnosti pokračovat. Dokud se certifikát neobnoví, otevírejte panel na adrese serveru, například https://192.0.2.7/, a varování tam přijměte.",
+  "expired_text_of_panel": "Prohlížeče teď mohou doménu panelu odmítnout bez možnosti pokračovat. Příkaz certifikát obnoví, nebo řekne, co tomu brání. Jen pokud ho obnovit nejde, otevřete místo ní adresu serveru, například https://192.0.2.7/, a varování tam přijměte.",
   "not_trusted": "Web {site} nemá důvěryhodný certifikát",
   "not_trusted_text": "Má dostat certifikát od Let's Encrypt, ale stále používá ten, který podepsal sám server, takže prohlížeče varují každého, kdo ho otevře. Co tomu brání, říká karta Certifikát webu.",
   "ends": "Certifikát webu {site} vyprší {time}",

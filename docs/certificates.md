@@ -48,13 +48,15 @@ The panel orders no wildcard certificates, such as one for `*.example.com`. Uplo
 
 ## Only https
 
-With **Browsers open the site only over https (HSTS)** on the tab **Certificate**, a browser that has been to the site goes straight to `https` for the next 30 days, even if somebody types or links `http`. So nobody on the way, such as in a public network, can lead it elsewhere. It is off until you turn it on, and counts for the names of this site only.
+With **Browsers open the site only over https (HSTS)** on the tab **Certificate**, a browser that has been to the site goes straight to `https` for the next 30 days, even if somebody types or links `http`. So nobody on the way, such as in a public network, can lead it elsewhere. It is off until you turn it on.
 
-Nobody can take that back for the browsers, not even by turning it off. If the certificate expires meanwhile, they let nobody past the warning. So leave it off if the site is to move to a server without `https`.
+Nobody can take that back for the browsers, not even by turning it off. Without a valid certificate, they then open the site neither over `https` nor over `http`, and let nobody past the warning. So leave it off if the site is to move to a server without `https`, and renew a certificate of your own in time.
 
-It has an effect only while visitors who use `http` are sent to `https`. If that ends, for example because a new name is not in the certificate yet, the tab says so.
+It counts for the names of this site, at every port. A program of your own without `https` at one of these names, such as `http://example.com:8080`, needs another name, or you open it at the address of the server.
 
-If your application sends the header `Strict-Transport-Security` itself, its own counts for its pages. Then leave this off, or images and other files tell the browsers something else than the pages. The same goes for one in a [file of your own](own-settings.md#directives-for-nginx).
+The site only tells browsers while visitors who use `http` are sent to `https`. If that ends, for example because the certificate has expired or a new name is not in it yet, the tab says so. Browsers that know it already stay with `https`.
+
+If your application sends the header `Strict-Transport-Security` itself, its own counts for its pages. Then leave this off, or images and other files tell the browsers something else than the pages. Also leave it off if you have set the header in a [file of your own](own-settings.md#directives-for-nginx): both would be sent, and only the one of the panel counts.
 
 ## The kind of key
 

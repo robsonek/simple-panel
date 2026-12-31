@@ -88,7 +88,7 @@ func TestSiteOnlyOverHTTPS(t *testing.T) {
 	}
 	spec.TLS.HSTS = false
 	apply(t, spec)
-	wants("off, with HTTP/3", "https://a.test/", 200, alt, everywhere, here)
+	wants("off, with HTTP/3, as in 0.8.0", "https://a.test/", 200, alt, here)
 	spec.Access.HTTP3 = false
 	apply(t, spec)
 	wants("off, as nginx does it", "https://a.test/", 200, here)

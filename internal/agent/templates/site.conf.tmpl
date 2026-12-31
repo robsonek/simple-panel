@@ -111,10 +111,7 @@ server {
 {{- end}}
 {{- if .HSTS}}
     add_header Strict-Transport-Security $hsts_{{.User}} always;
-{{- end}}
-{{- if or .HTTP3 .HSTS}}
-    # Without this, those above would take the place of the headers that the owner has given
-    # to all sites.
+    # Without this, it would take the place of the headers that the owner has given to all sites.
     add_header_inherit merge;
 {{- end}}
 {{- template "names" .}}

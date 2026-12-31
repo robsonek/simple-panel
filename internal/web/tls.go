@@ -217,7 +217,7 @@ type tlsTab struct {
 	Modes     []tlsMode
 	Choosing  bool                  // the form for the mode comes back
 	HSTS      bool                  // the box for it, see api.TLSSpec
-	Idle      bool                  // it is on, but has no effect now, because http does not lead to https
+	Idle      bool                  // it is on, but browsers are not told now, because http does not lead to https
 	Switching bool                  // the form for it comes back
 	Uploading bool                  // the form for an upload comes back
 	Present   texts.Text            // what was uploaded before, nil if that is not known

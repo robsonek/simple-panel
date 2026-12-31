@@ -52,8 +52,7 @@ server {
     http3 on;
     add_header Alt-Svc 'h3=":443"; ma=86400' always;
     add_header Strict-Transport-Security $hsts_sp_static_test_783b6a always;
-    # Without this, those above would take the place of the headers that the owner has given
-    # to all sites.
+    # Without this, it would take the place of the headers that the owner has given to all sites.
     add_header_inherit merge;
     server_name static.test;
     ssl_certificate /etc/simple-panel/tls/static.test/letsencrypt.pem;

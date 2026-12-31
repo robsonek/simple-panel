@@ -68,8 +68,8 @@
   "save": "Zapisz i zastosuj",
   "hsts_title": "Tylko https",
   "hsts": "Przeglądarki otwierają witrynę tylko przez https (HSTS)",
-  "hsts_hint": "Pamiętają o tym przez 30 dni od każdej wizyty i nikt nie może im tego cofnąć. Nie włączaj więc tej opcji, jeśli witryna ma się przenieść na serwer bez https.",
-  "hsts_idle": "Ta opcja jest włączona, ale teraz nie działa: liczy się tylko wtedy, gdy odwiedzający, którzy wchodzą przez http, są kierowani na https.",
+  "hsts_hint": "Pamiętają o tym przez 30 dni od każdej wizyty i nikt nie może im tego cofnąć. Bez ważnego certyfikatu nikogo wtedy nie wpuszczą.",
+  "hsts_idle": "Przeglądarki teraz się o tym nie dowiadują, bo http nie prowadzi na https. Te, które już o tym wiedzą, nadal otwierają witrynę tylko przez https i nie pozwalają pominąć ostrzeżenia.",
 
   "upload": "Wgraj własny certyfikat",
   "upload_none": "Jeszcze brak",
