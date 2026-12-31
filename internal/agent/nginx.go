@@ -90,7 +90,8 @@ type vhostData struct {
 	Kind                  api.SiteKind
 	Enabled               bool
 	Certificate           string
-	Redirect              bool // from http to https
+	Redirect              bool     // from http to https
+	Plain                 []string // names for which there is none
 	LogDir, ACMEDir       string
 	CustomDir             string
 	Connections           int // see siteConnections
@@ -127,7 +128,8 @@ func vhostFile(spec api.SiteSpec, use certificateUse) file {
 		Kind:        spec.Kind,
 		Enabled:     spec.Enabled,
 		Certificate: use.path,
-		Redirect:    use.redirect && spec.Enabled,
+		Redirect:    use.trusted && spec.Enabled,
+		Plain:       use.plain,
 		LogDir:      siteLogs(spec.Domain),
 		ACMEDir:     acmeDir,
 		CustomDir:   filepath.Join(customDir, spec.Domain.String()),

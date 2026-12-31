@@ -51,7 +51,10 @@ func TestVhostWithAccessGolden(t *testing.T) {
 		"access-proxy": proxySite(t, "proxy.test", "http://127.0.0.1:3000"),
 	} {
 		spec.Access = everyAccess()
-		use := certificateUse{path: letsencryptPath(spec.Domain), trusted: true, redirect: name == "access-static" || name == "access-disabled"}
+		use := certificateUse{path: letsencryptPath(spec.Domain), trusted: true}
+		if name == "access-php" { // whose certificate is not for its alias
+			use.plain = []string{"www.php.test"}
+		}
 		golden(t, "vhost-"+name+".conf", vhostFile(spec, use).data)
 	}
 }
@@ -61,7 +64,7 @@ func TestVhostWithAccessGolden(t *testing.T) {
 func TestChallengesAreExemptFromEverything(t *testing.T) {
 	for _, kind := range []api.SiteSpec{phpSite(t, "a.test"), staticSite(t, "a.test"), proxySite(t, "a.test", "http://127.0.0.1:3000")} {
 		for _, enabled := range []bool{true, false} {
-			for _, use := range []certificateUse{{}, {trusted: true}, {trusted: true, redirect: true}} {
+			for _, use := range []certificateUse{{}, {trusted: true}, {trusted: true, plain: []string{"www.a.test"}}} {
 				spec := kind
 				spec.Enabled, spec.Access = enabled, everyAccess()
 				conf := string(vhostFile(spec, use).data)
@@ -78,7 +81,7 @@ func TestChallengesAreExemptFromEverything(t *testing.T) {
 					// know the path.
 					for line := range strings.Lines(server) {
 						line = strings.TrimSpace(line)
-						if strings.HasPrefix(line, "if (") && !slices.ContainsFunc([]string{"$past_cloudflare)", "$refused_", "$is_challenge)", "$asked_name ", "$asked_uri "},
+						if strings.HasPrefix(line, "if (") && !slices.ContainsFunc([]string{"$past_cloudflare)", "$refused_", "$is_challenge)", "$host ", "$to_https ", "$asked_name ", "$asked_uri "},
 							func(known string) bool { return strings.HasPrefix(line, "if ("+known) }) {
 							t.Errorf("unexpected %s", line)
 						}

@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -255,7 +256,7 @@ func checkRedirect(t *testing.T, name string, want bool) {
 	t.Helper()
 	eventually(t, fmt.Sprintf("the redirect of %s is %v", name, want), func() bool {
 		a, err := request("http://"+name+"/x?y=z", nil)
-		return err == nil && (a.status == 301 && a.header.Get("Location") == "https://"+name+"/x?y=z") == want
+		return err == nil && ((a.status == 301 || a.status == 302) && a.header.Get("Location") == "https://"+name+"/x?y=z") == want
 	})
 }
 
@@ -316,7 +317,8 @@ func TestTLSForSites(t *testing.T) {
 	points(t, "www.a.test", elsewhere)
 	spec.Aliases = []ident.Domain{parse(t, ident.ParseDomain, "www.a.test")}
 	mustApply(t, spec)
-	checkRedirect(t, "a.test", false)
+	checkRedirect(t, "a.test", true)
+	checkRedirect(t, "www.a.test", false)
 	if !served(t, "a.test", "443").Equal(first) {
 		t.Error("the certificate was replaced")
 	}
@@ -326,6 +328,7 @@ func TestTLSForSites(t *testing.T) {
 	within(t, 90*time.Second, "the alias is trusted", func() bool { return trusts(roots, "www.a.test", "443") })
 	checkRedirect(t, "www.a.test", true)
 	checkHealthy(t, spec)
+	checkDomainWithoutDNS(t, &a, spec, roots)
 
 	checkKeys(t, roots)
 	checkFloatingAddress(t, roots)
@@ -343,6 +346,38 @@ func TestTLSForSites(t *testing.T) {
 	output(t, "/usr/sbin/nginx", "-t", "-q", "-c", "/etc/simple-panel/nginx/nginx.conf")
 
 	checkLimits(t, &a, spec, roots)
+}
+
+// checkDomainWithoutDNS takes the first name of a site away, as somebody does who has renamed it in the DNS alone. A new name gets its
+// certificate all the same, and the first one comes back by itself.
+func checkDomainWithoutDNS(t *testing.T, a **agentProcess, spec api.SiteSpec, roots *x509.CertPool) {
+	t.Helper()
+	points(t, "a.test")
+	points(t, "new.a.test", publicIP)
+	more := spec
+	more.Aliases = append(slices.Clone(spec.Aliases), parse(t, ident.ParseDomain, "new.a.test"))
+	mustApply(t, more)
+	eventually(t, "the new name is trusted", func() bool { return trusts(roots, "new.a.test", "443") && trusts(roots, "www.a.test", "443") })
+	if names := tlsState(t, spec).Names; names[0].Covered || names[0].Problem != "a.test has no DNS record" || !names[1].Covered || !names[2].Covered {
+		t.Errorf("names %+v", names)
+	}
+	checkRedirect(t, "new.a.test", true)
+	checkRedirect(t, "a.test", false)
+	if x := get(t, "http://a.test/"); x.status != 200 || x.body != "fine" {
+		t.Errorf("the first name over http: %d %q", x.status, x.body)
+	}
+	if x := get(t, "http://new.a.test/.well-known/acme-challenge/none"); x.status != 404 {
+		t.Errorf("the path for challenges: %d", x.status)
+	}
+	checkHealthy(t, more)
+	points(t, "a.test", publicIP, publicIPv6)
+	(*a).signal(t, syscall.SIGTERM)
+	*a = startAgent(t)
+	within(t, 90*time.Second, "the first name is trusted again", func() bool { return trusts(roots, "a.test", "443") })
+	checkRedirect(t, "a.test", true)
+	mustApply(t, spec)
+	checkRedirect(t, "a.test", true)
+	checkHealthy(t, spec)
 }
 
 // checkLimits has the authority refuse orders because of one of its limits, as Let's Encrypt does. certbot prints its words, and whoever

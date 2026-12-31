@@ -84,7 +84,7 @@ type TLSState struct {
 	UploadsBlocked string
 	// Warnings say what is wrong with Certificate although the site works.
 	Warnings []string
-	// Redirect reports whether http leads to https.
+	// Redirect reports whether http leads to https, at each of Names that is Covered.
 	Redirect bool
 	Names    []TLSName // all names of the site, the domain first
 
@@ -102,6 +102,9 @@ type TLSName struct {
 	// Problem is why the name cannot be in a certificate of Let's Encrypt, and
 	// Advice what to do about it. Warning is a doubt that does not prevent it.
 	Problem, Advice, Warning string
+	// NoCloudflare: the name leads to Cloudflare, which has no certificate for it, so nobody can open it with https there. Warning
+	// says so as well.
+	NoCloudflare bool `json:",omitzero"`
 }
 
 // TLSList has the certificates that enabled sites and the panel use now.
@@ -112,4 +115,6 @@ type UsedCertificate struct {
 	Site       *ident.Domain // nil for the panel
 	NotAfter   time.Time     // zero if there is no certificate that can be read
 	SelfSigned bool
+	// NotForDomain: it is only for other names of the site, because the domain does not lead here.
+	NotForDomain bool `json:",omitzero"`
 }

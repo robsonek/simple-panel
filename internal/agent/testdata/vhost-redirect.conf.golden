@@ -16,7 +16,7 @@ server {
 
     location / {
         # Browsers may keep this only for a while, because it ends if there is no
-        # valid certificate for all names any more.
+        # valid certificate any more.
         expires 1h;
         return 301 https://$host$request_uri;
     }

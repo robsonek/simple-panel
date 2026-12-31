@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -51,6 +52,7 @@ type nameCheck struct {
 	Problem, Advice string
 	Unsure          bool
 	Warning         string // a doubt
+	NoCloudflare    bool   // see api.TLSName, and then Warning says it
 }
 
 // inspectNames looks up all names, the domain first, and fetches a file through
@@ -66,8 +68,8 @@ func (a *Agent) inspectNames(ctx context.Context, names []string) ([]nameCheck, 
 	}
 	defer remove()
 
-	// The aliases share their time. The domain, without which there is no
-	// certificate, has its own, and so has each test of nginx.
+	// The aliases share their time. The domain, which matters most, has its own, and
+	// so has each test of nginx.
 	aliases, cancel := context.WithTimeout(ctx, inspectTime)
 	defer cancel()
 	checks := make([]nameCheck, len(names))
@@ -215,7 +217,13 @@ func (a *Agent) inspectName(ctx context.Context, name string, own []netip.Addr, 
 	case proxied:
 		check.Warning = fmt.Sprintf("%s is behind Cloudflare, and the panel could not reach this server through it. If the certificate is refused, look at the settings there.", name)
 	}
-	if check.Problem == "" && slices.ContainsFunc(addresses, proxies.Contains) {
+	at := slices.IndexFunc(addresses, proxies.Contains)
+	switch {
+	case check.Problem != "" || at < 0:
+	case a.refusesName(ctx, addresses[at], name):
+		check.NoCloudflare = true
+		check.Warning = fmt.Sprintf("Cloudflare has no certificate for %s, so nobody can open it with https. The free one there is only for the domain itself and names one level below it, such as shop.example.com but not www.shop.example.com. If you have only just added the name there, wait a few minutes.", name)
+	default:
 		// With "Flexible" it asks this server over http, and is sent to https each time.
 		check.Warning = strings.TrimSpace(check.Warning + fmt.Sprintf(" %s is behind Cloudflare: choose \"Full (strict)\" there for SSL/TLS. With \"Flexible\" visitors only see an error about too many redirects.", name))
 	}
@@ -227,6 +235,21 @@ func (a *Agent) inspectName(ctx context.Context, name string, own []netip.Addr, 
 // have an address of IPv4 that it does not know, at a router.
 func hasLike(address netip.Addr, own []netip.Addr) bool {
 	return len(own) > 0 && (address.Is6() || slices.ContainsFunc(own, netip.Addr.Is4))
+}
+
+// refusesHandshake reports whether the server at an address refuses https for a name because it has no certificate for it. Any other
+// failure says nothing about that.
+func refusesHandshake(ctx context.Context, to netip.Addr, name string) bool {
+	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	defer cancel()
+	raw, err := dialWeb(ctx, "tcp", net.JoinHostPort(to.String(), "443"))
+	if err != nil {
+		return false
+	}
+	defer raw.Close()
+	err = tls.Client(raw, &tls.Config{ServerName: name, InsecureSkipVerify: true}).HandshakeContext(ctx) //nolint:gosec // nothing is sent
+	answer, ok := errors.AsType[*net.OpError](err)
+	return ok && answer.Op == "remote error" && strings.HasSuffix(answer.Err.Error(), "handshake failure") // alert 40, whose type is not exported
 }
 
 // target is what a record has to contain.

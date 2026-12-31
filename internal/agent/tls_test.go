@@ -37,6 +37,7 @@ type tlsServer struct {
 	// only this server has the file, and nobody else answers.
 	answers map[string]string
 	refuse  string        // what certbot complains about
+	lacking string        // the name for which Cloudflare has no certificate
 	life    time.Duration // of new certificates
 	lookups int
 	fetched []string
@@ -73,6 +74,12 @@ func newTLS(t *testing.T) *tlsServer {
 			list = append(list, netip.MustParseAddr(a))
 		}
 		return list, nil
+	}
+	s.refusesName = func(_ context.Context, to netip.Addr, name string) bool {
+		if !s.cloudflare().Contains(to) {
+			t.Errorf("%s was tried at %s, which is not Cloudflare", name, to)
+		}
+		return name == s.lacking
 	}
 	s.fetch = func(ctx context.Context, to netip.Addr, name, path string) (int, string, error) {
 		if ctx.Err() != nil {
@@ -208,7 +215,7 @@ func (s *tlsServer) tls(spec api.SiteSpec) api.TLSState {
 	return state
 }
 
-// uses checks the certificate of a site and whether http leads to https.
+// uses checks the certificate of a site and whether http leads to https for the names in it.
 func (s *tlsServer) uses(what string, spec api.SiteSpec, source string, redirect bool, names ...string) {
 	s.t.Helper()
 	state := s.tls(spec)
@@ -223,8 +230,13 @@ func (s *tlsServer) uses(what string, spec api.SiteSpec, source string, redirect
 	if !strings.Contains(conf, "ssl_certificate /etc/simple-panel/tls/"+spec.Domain.String()+"/"+file+".pem;") {
 		s.t.Errorf("%s: nginx uses another certificate:\n%s", what, conf)
 	}
-	if strings.Contains(conf, "return 301 https://$host$request_uri;") != redirect {
+	if (strings.Contains(conf, "return 301 https://$host$request_uri;") || strings.Contains(conf, "return 302 https://$host$request_uri;")) != redirect {
 		s.t.Errorf("%s: redirect is not %v in nginx:\n%s", what, redirect, conf)
+	}
+	for _, name := range state.Names {
+		if redirect && strings.Contains(conf, "if ($host = "+name.Name+") {") == name.Covered {
+			s.t.Errorf("%s: %s is in the certificate: %v, and nginx has it stay on http all the same, or not:\n%s", what, name.Name, name.Covered, conf)
+		}
 	}
 	if drift := s.status(spec).Drift; len(drift) > 0 {
 		s.t.Errorf("%s: drift %q", what, drift)
@@ -413,7 +425,7 @@ func TestOnlyRightNamesGoIntoTheCertificate(t *testing.T) {
 	spec := leSite(t, "a.test", "www.a.test", "b.test")
 	log := s.applied(spec)
 	s.wantOrders("one name is wrong", "a.test www.a.test")
-	s.uses("one name is wrong", spec, api.TLSLetsEncrypt, false, "a.test", "www.a.test")
+	s.uses("one name is wrong", spec, api.TLSLetsEncrypt, true, "a.test", "www.a.test")
 	if !strings.Contains(log, "b.test points to 203.0.113.5, this server is 198.51.100.7") {
 		t.Errorf("progress:\n%s", log)
 	}
@@ -439,7 +451,7 @@ func TestOnlyRightNamesGoIntoTheCertificate(t *testing.T) {
 	s.reset()
 	s.apply(spec)
 	s.wantOrders("a covered name cannot be looked up")
-	s.uses("a covered name cannot be looked up", spec, api.TLSLetsEncrypt, false, "a.test", "www.a.test", "b.test")
+	s.uses("a covered name cannot be looked up", spec, api.TLSLetsEncrypt, true, "a.test", "www.a.test", "b.test")
 
 	// An alias that is gone must not stay: its renewal would fail one day.
 	spec.Aliases = spec.Aliases[:1]
@@ -480,6 +492,146 @@ func TestFailedFetchDoesNotTakeANameOut(t *testing.T) {
 	s.reset()
 	s.apply(spec)
 	s.wantOrders("another server", "a.test c.test d.test")
+}
+
+// The first name is one like the others. The site has that name for good, also after its DNS has gone.
+func TestTheDomainDoesNotKeepOtherNamesFromACertificate(t *testing.T) {
+	for what, records := range map[string]string{"no record": "", "another server": "203.0.113.5", "no answer": "error"} {
+		s := newTLS(t)
+		s.records["a.test"], s.records["www.a.test"] = records, ownAddress
+		spec := leSite(t, "a.test", "www.a.test")
+		log := s.applied(spec)
+		s.wantOrders(what, "www.a.test")
+		s.uses(what, spec, api.TLSLetsEncrypt, true, "www.a.test")
+		if names := s.tls(spec).Names; names[0].Covered || names[0].Problem == "" || !names[1].Covered || !strings.Contains(log, names[0].Problem) {
+			t.Errorf("%s: names %+v\n%s", what, names, log)
+		}
+		if list, err := s.listCertificates(t.Context(), struct{}{}, nil); err != nil || !list.Certificates[0].NotForDomain || list.Certificates[0].SelfSigned {
+			t.Errorf("%s: the list has %+v, %v", what, list, err)
+		}
+		if log, err := s.issue(spec); err != nil || !strings.Contains(log, "covers www.a.test. a.test ") {
+			t.Errorf("%s: order now: %v\n%s", what, err, log)
+		}
+		// Nobody asks Let's Encrypt again for a name that does not lead here.
+		for range 10 * 24 * 4 {
+			s.time = s.time.Add(checkEvery)
+			s.tendCertificates(t.Context())
+		}
+		s.wantOrders(what+", for ten days", "www.a.test")
+		// It gets in by itself once it is right, with one order.
+		s.records["a.test"] = ownAddress
+		s.reset()
+		for range 3 {
+			s.time = s.time.Add(checkEvery)
+			s.tendCertificates(t.Context())
+		}
+		s.wantOrders(what+", and then it is right", "a.test www.a.test")
+		s.uses(what+", and then it is right", spec, api.TLSLetsEncrypt, true, "a.test", "www.a.test")
+	}
+}
+
+// Browsers that were told to use only https let nobody past a certificate without the name. So one that has it keeps it, as long as
+// it is not certain that the name leads elsewhere.
+func TestANameIsNotLightlyTakenOutOfTheCertificate(t *testing.T) {
+	for name, tt := range map[string]struct{ records, wants string }{
+		"for a moment": {"", ""}, "for longer": {"", "www.a.test new.a.test"}, "to another server": {"203.0.113.5", "www.a.test new.a.test"}, "no answer": {"error", ""},
+	} {
+		s := newTLS(t)
+		s.records["a.test"], s.records["www.a.test"], s.answers["203.0.113.5"] = ownAddress, ownAddress, "hello"
+		spec := leSite(t, "a.test", "www.a.test", "new.a.test")
+		s.apply(spec)
+		s.wantOrders("before", "a.test www.a.test")
+		s.reset()
+		s.records["a.test"], s.records["new.a.test"] = tt.records, ownAddress
+		s.time = s.time.Add(checkEvery)
+		s.tendCertificates(t.Context())
+		s.wantOrders(name + ", at the first look")
+		if name == "for a moment" {
+			s.records["a.test"], tt.wants = ownAddress, "a.test www.a.test new.a.test"
+		}
+		s.time = s.time.Add(checkEvery)
+		s.tendCertificates(t.Context())
+		want := []string{tt.wants}
+		if tt.wants == "" {
+			want = nil
+		}
+		s.wantOrders(name+", at the second look", want...)
+		// Nothing goes back and forth while it is like that.
+		for range 24 * 4 {
+			s.time = s.time.Add(checkEvery)
+			s.tendCertificates(t.Context())
+		}
+		s.wantOrders(name+", a day later", want...)
+	}
+
+	// At a renewal, Let's Encrypt refuses the name alone. The certificate still has weeks.
+	s := newTLS(t)
+	s.records["a.test"], s.records["www.a.test"] = ownAddress, ownAddress
+	spec := leSite(t, "a.test", "www.a.test")
+	s.apply(spec)
+	s.reset()
+	s.refuse = "  Domain: a.test\n  Type:   caa\n  Detail: x\n"
+	s.time = s.time.Add(s.life * 4 / 5)
+	refused := s.time
+	for s.time.Before(refused.Add(8 * 24 * time.Hour)) {
+		s.tendCertificates(t.Context())
+		s.time = s.time.Add(checkEvery)
+	}
+	if got := s.orders(); len(got) > 9 || slices.Contains(got, "www.a.test") {
+		t.Errorf("ordered %q in eight days", got)
+	}
+	s.uses("the old one is good", spec, api.TLSLetsEncrypt, true, "a.test", "www.a.test")
+	// Before it ends for all, the others get theirs.
+	s.reset()
+	s.refuse = "  Domain: a.test\n  Type:   caa\n  Detail: x\n"
+	s.during = func() {
+		if orders := s.orders(); orders[len(orders)-1] == "www.a.test" {
+			s.refuse = ""
+		}
+	}
+	for s.time.Before(refused.Add(s.life / 5)) {
+		s.tendCertificates(t.Context())
+		s.time = s.time.Add(checkEvery)
+	}
+	s.uses("before the end", spec, api.TLSLetsEncrypt, true)
+	if orders := s.orders(); !slices.Contains(orders, "www.a.test") {
+		t.Errorf("ordered %q before the end", orders)
+	}
+}
+
+// Cloudflare refuses the handshake for a name that its certificate is not for. The order succeeds all the same, over http.
+func TestCloudflareWithoutACertificateIsNamed(t *testing.T) {
+	s := newTLS(t)
+	s.records["www.a.test"], s.answers["104.16.0.1"], s.lacking = "104.16.0.1", "file", "www.a.test"
+	s.records["a.test"] = "104.16.0.1"
+	spec := leSite(t, "a.test", "www.a.test")
+	log := s.applied(spec)
+	s.wantOrders("with Cloudflare", "a.test www.a.test")
+	names := s.tls(spec).Names
+	if names[0].NoCloudflare || !strings.Contains(names[0].Warning, "Full (strict)") {
+		t.Errorf("%+v", names[0])
+	}
+	if !names[1].NoCloudflare || !names[1].Covered || strings.Contains(names[1].Warning, "Full (strict)") || !strings.Contains(names[1].Warning, "Cloudflare has no certificate for www.a.test") || !strings.Contains(log, names[1].Warning) {
+		t.Errorf("%+v\n%s", names[1], log)
+	}
+	// It is looked after without an order, because a new name gets its certificate there a few minutes later.
+	s.reset()
+	s.time = s.time.Add(checkEvery)
+	s.tendCertificates(t.Context())
+	if !s.tls(spec).Names[1].NoCloudflare {
+		t.Error("it is over, although nothing has changed")
+	}
+	s.lacking = ""
+	s.time = s.time.Add(checkEvery)
+	s.tendCertificates(t.Context())
+	if got := s.tls(spec).Names[1]; got.NoCloudflare || !strings.Contains(got.Warning, "Full (strict)") {
+		t.Errorf("Cloudflare has one now: %+v", got)
+	}
+	s.lookups = 0
+	s.tendCertificates(t.Context())
+	if s.wantOrders("nothing was missing"); s.lookups > 0 {
+		t.Errorf("%d names were looked up, although nothing is open", s.lookups)
+	}
 }
 
 func TestFailedOrderKeepsTheOldCertificate(t *testing.T) {
@@ -561,7 +713,7 @@ func TestRefusedAliasIsLeftOutForADay(t *testing.T) {
 	s.time = s.time.Add(checkEvery)
 	s.tendCertificates(t.Context())
 	s.wantOrders("without it", "a.test b.test", "a.test")
-	s.uses("without it", spec, api.TLSLetsEncrypt, false, "a.test")
+	s.uses("without it", spec, api.TLSLetsEncrypt, true, "a.test")
 	if name := s.tls(spec).Names[1]; name.Covered || !strings.Contains(name.Problem, "got another answer from b.test") || !strings.Contains(name.Advice, "once a day") {
 		t.Errorf("state %+v", name)
 	}
@@ -578,7 +730,7 @@ func TestRefusedAliasIsLeftOutForADay(t *testing.T) {
 	s.wantOrders("asked for", "a.test b.test")
 	s.uses("asked for", spec, api.TLSLetsEncrypt, true, "a.test", "b.test")
 
-	// If the domain itself is refused, the reason is hardly the alias.
+	// If all are refused, none of them is the reason.
 	s = newTLS(t)
 	s.records["a.test"], s.records["b.test"] = ownAddress, ownAddress
 	s.refuse = "  Domain: a.test\n  Type:   connection\n  Detail: x\n\n  Domain: b.test\n  Type:   connection\n  Detail: x\n"
@@ -637,7 +789,7 @@ func TestAnOrderThatSomebodyAsksForNeverWaits(t *testing.T) {
 	s.reset()
 	// Also a new agent knows it, because it is on the disk.
 	again := New(s)
-	again.root, again.owner, again.lookup, again.addresses, again.fetch, again.now = s.root, s.owner, s.lookup, s.addresses, s.fetch, s.now
+	again.root, again.owner, again.lookup, again.addresses, again.fetch, again.refusesName, again.now = s.root, s.owner, s.lookup, s.addresses, s.fetch, s.refusesName, s.now
 	for range 11 { // until 12:45
 		s.time = s.time.Add(checkEvery)
 		again.tendCertificates(t.Context())
@@ -1424,7 +1576,7 @@ func TestUpload(t *testing.T) {
 	if c := res.Certificate; c.Source != api.TLSCustom || !slices.Equal(c.Names, []string{"a.test"}) || !strings.Contains(c.Issuer, "Test Issuer") || len(c.Fingerprint) != 95 {
 		t.Errorf("certificate %+v", c)
 	}
-	s.uses("one name uncovered", spec, api.TLSCustom, false, "a.test")
+	s.uses("one name uncovered", spec, api.TLSCustom, true, "a.test")
 
 	chain, key = s.ca.issue(-time.Hour, year, "a.test", "*.a.test")
 	if res, err := s.upload(spec, chain, key); err != nil || res.Refusal != "" {

@@ -87,7 +87,7 @@ func TestResolvers(t *testing.T) {
 
 func TestVhostWithRedirectGolden(t *testing.T) {
 	spec := staticSite(t, "static.test")
-	use := certificateUse{path: letsencryptPath(spec.Domain), redirect: true}
+	use := certificateUse{path: letsencryptPath(spec.Domain), trusted: true}
 	golden(t, "vhost-redirect.conf", vhostFile(spec, use).data)
 	// A disabled site answers with 503 everywhere.
 	spec.Enabled = false

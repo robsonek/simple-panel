@@ -67,7 +67,7 @@ type certificateRecord struct {
 	Error    string    // "" if it did not fail
 	Until    time.Time // Let's Encrypt refuses orders until then, if it has said so
 
-	// Refused are aliases that made an order fail, and when. The loop leaves them
+	// Refused are names that made an order fail, and when. The loop leaves them
 	// out for refusedFor, so that the other names get their certificate.
 	Refused map[string]refusedName `json:",omitempty"`
 }

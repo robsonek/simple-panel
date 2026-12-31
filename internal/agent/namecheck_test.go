@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -74,6 +75,49 @@ func TestFetchStaysWithTheNameAndTheAddress(t *testing.T) {
 			if host, _, _ := net.SplitHostPort(address); host != to.String() {
 				t.Errorf("%s: connected to %s", path, address)
 			}
+		}
+	}
+}
+
+// Cloudflare answers with this alert if it has no certificate for a name.
+func TestOnlyARefusedHandshakeCounts(t *testing.T) {
+	old := dialWeb
+	t.Cleanup(func() { dialWeb = old })
+	good := httptest.NewUnstartedServer(http.NotFoundHandler())
+	good.StartTLS()
+	defer good.Close()
+	for name, tt := range map[string]struct {
+		answer string
+		want   bool
+	}{
+		"handshake failure":   {"\x15\x03\x01\x00\x02\x02\x28", true},
+		"unrecognized name":   {"\x15\x03\x01\x00\x02\x02\x70", false},
+		"internal error":      {"\x15\x03\x01\x00\x02\x02\x50", false},
+		"another program":     {"HTTP/1.1 400 Bad Request\r\n\r\n", false},
+		"nothing":             {"", false},
+		"with a certificate":  {"good", false},
+		"nobody can be asked": {"none", false},
+	} {
+		dialWeb = func(ctx context.Context, network, address string) (net.Conn, error) {
+			if address != "104.16.0.1:443" {
+				t.Errorf("%s: connected to %s", name, address)
+			}
+			switch tt.answer {
+			case "good":
+				return old(ctx, network, good.Listener.Addr().String())
+			case "none":
+				return nil, errors.New("no route")
+			}
+			here, there := net.Pipe()
+			go func() {
+				defer there.Close()
+				_, _ = there.Read(make([]byte, 4096)) // the greeting
+				_, _ = there.Write([]byte(tt.answer))
+			}()
+			return here, nil
+		}
+		if got := refusesHandshake(t.Context(), netip.MustParseAddr("104.16.0.1"), "www.a.test"); got != tt.want {
+			t.Errorf("%s: %v", name, got)
 		}
 	}
 }
