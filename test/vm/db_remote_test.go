@@ -465,7 +465,7 @@ func TestTheCertificateOfDirectAccess(t *testing.T) {
 			}
 		}
 		if name != "root" {
-			for _, program := range []string{"my_print_defaults mariadbd simple-panel", "mariadbd --print-defaults", "mariadbd --verbose --help"} {
+			for _, program := range []string{"my_print_defaults mariadbd simple-panel-certificate", "mariadbd --print-defaults", "mariadbd --verbose --help"} {
 				if out := asUser(as, program); out == "" || strings.Contains(out, key) {
 					t.Errorf("%s as %s shows the key, or nothing at all", program, name)
 				}
@@ -473,19 +473,19 @@ func TestTheCertificateOfDirectAccess(t *testing.T) {
 		}
 	}
 	// Whatever has become of the file, MariaDB starts.
-	for _, broken := range []string{"rm " + file, "chown root:root " + file, "truncate -s 0 " + file} {
+	for _, broken := range [][]string{{"/usr/bin/rm", file}, {"/usr/bin/chown", "root:root", file}, {"/usr/bin/truncate", "-s", "0", file}} {
 		output(t, "/usr/bin/cp", "-a", file, "/root/kept")
-		output(t, "/bin/sh", "-c", broken)
+		output(t, broken[0], broken[1:]...)
 		output(t, "/usr/bin/systemctl", "restart", mariadbUnit)
 		if out := in("SELECT 1"); out != "1" || certificate(second) != "" {
-			t.Errorf("after %s: %q", broken, out)
+			t.Errorf("after %q: %q", broken, out)
 		}
 		output(t, "/usr/bin/cp", "-a", "/root/kept", file)
 	}
 	output(t, "/usr/bin/systemctl", "restart", mariadbUnit)
 	// Lines that MariaDB does not know keep it from starting, as they could in a later version. The restart in the panel sees that before.
 	good := string(readOptional(file))
-	write(t, file, strings.Replace(good, "[simple-panel]\n", "", 1)) // which leaves its owner and mode
+	write(t, file, strings.Replace(good, "[simple-panel-certificate]\n", "", 1)) // which leaves its owner and mode
 	checkOwner(t, file, 0, mysql.Gid, 0o640)
 	before := property(t, mariadbUnit, "MainPID")
 	if _, err := call[struct{}](t, api.OpServiceRestart, api.ServiceRef{Name: api.ServiceMariaDB}); err == nil || !strings.Contains(err.Error(), "it does not take "+file) || property(t, mariadbUnit, "MainPID") != before {

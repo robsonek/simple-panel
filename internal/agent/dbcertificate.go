@@ -24,7 +24,7 @@ import (
 const mariadbCertificate = "/etc/mysql/mariadb.conf.d/91-simple-panel-certificate.cnf"
 
 // The last group is one that no program reads, and OpenSSL leaves out all that is no certificate or key.
-const mariadbCertified = "# Managed by simple-panel; changes are overwritten.\n# This has a private key: show it to nobody.\n[mariadbd]\nssl_cert = " + mariadbCertificate + "\nssl_key = " + mariadbCertificate + "\n[simple-panel]\n"
+const mariadbCertified = "# Managed by simple-panel; changes are overwritten.\n# This has a private key: show it to nobody.\n[mariadbd]\nssl_cert = " + mariadbCertificate + "\nssl_key = " + mariadbCertificate + "\n[simple-panel-certificate]\n"
 
 // mariadbCertificateFile returns the present certificate, or a new one if that ends soon or is not for the domain of the panel. That is
 // where programs connect to, and some compare the name. A panel without a domain has the addresses that the server has now.

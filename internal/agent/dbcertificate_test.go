@@ -148,7 +148,7 @@ func TestMariaDBStartsWithoutACertificate(t *testing.T) {
 
 	// What somebody has written into it goes, but the certificate stays. No page shows what is in it.
 	first := s.certificateOf("198.51.100.7")
-	s.write(mariadbCertificate, "[mariadbd]\nport = 3307\n"+strings.Replace(good, "[simple-panel]\n", "", 1)+"# mine\n")
+	s.write(mariadbCertificate, "[mariadbd]\nport = 3307\n"+strings.Replace(good, "[simple-panel-certificate]\n", "", 1)+"# mine\n")
 	drift, err := s.compareServer(t.Context())
 	if says := drift[mariadbPart]; err != nil || !strings.HasPrefix(says, mariadbCertificate+" was changed. ") || strings.Contains(says, "KEY") {
 		t.Errorf("%v, %v", drift, err)
