@@ -94,5 +94,6 @@
   "accepted_not_stored": "Certifikát byl přijat, ale panel nedokázal uložit, že ho má web používat. Důvod je v jeho logu na serveru. Níže je to, co server používá teď.",
   "accepted_changed": "Certifikát byl přijat, ale web se mezitím změnil, takže panel neuložil, že ho má web používat. Níže je to, co server používá teď.",
   "accepted_busy": "Certifikát byl přijat, ale jiná změna webu ještě neskončila, takže panel neuložil, že ho má web používat. Tato změna může vrátit předchozí certifikát. Níže je to, co server používá teď.",
-  "ask_upload": "Tím se nahraje certifikát pro web {site}."
+  "ask_upload": "Tím se nahraje certifikát pro web {site}.",
+  "ask_hsts_ends": "Prohlížeče se už nedozvídají, že mají web {site} otevírat jen přes https, a ty, které to už vědí, v tom pokračují, dokud jejich 30 dní neuplyne."
 }

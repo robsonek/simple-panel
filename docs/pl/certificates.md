@@ -56,6 +56,8 @@ Dotyczy to nazw tej witryny na każdym porcie. Twój własny program bez `https`
 
 Witryna mówi o tym przeglądarkom tylko wtedy, gdy odwiedzający, którzy wchodzą przez `http`, są kierowani na `https`. Jeśli to się skończy, na przykład dlatego, że certyfikat wygasł albo nie ma w nim jeszcze nowej nazwy, zakładka o tym mówi. Przeglądarki, które już o tym wiedzą, pozostają przy `https`.
 
+Wyłączenie tej opcji wymaga kodu, tak samo jak wybranie przy włączonej opcji certyfikatu **Samopodpisany**, które też ją kończy.
+
 Jeśli Twoja aplikacja sama wysyła nagłówek `Strict-Transport-Security`, na jej stronach liczy się tylko ten. Zostaw wtedy opcję wyłączoną, bo inaczej obrazy i inne pliki mówią przeglądarkom coś innego niż strony. Zostaw ją wyłączoną także wtedy, gdy ten nagłówek jest w Twoim [własnym pliku](own-settings.md#directives-for-nginx): wysyłane byłyby oba, a liczy się tylko ten z panelu.
 
 ## Rodzaj klucza

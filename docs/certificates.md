@@ -56,6 +56,8 @@ It counts for the names of this site, at every port. A program of your own witho
 
 The site only tells browsers while visitors who use `http` are sent to `https`. If that ends, for example because the certificate has expired or a new name is not in it yet, the tab says so. Browsers that know it already stay with `https`.
 
+To turn it off takes a code, and so does choosing **Self-signed** while it is on, which ends it as well.
+
 If your application sends the header `Strict-Transport-Security` itself, its own counts for its pages. Then leave this off, or images and other files tell the browsers something else than the pages. Also leave it off if you have set the header in a [file of your own](own-settings.md#directives-for-nginx): both would be sent, and only the one of the panel counts.
 
 ## The kind of key

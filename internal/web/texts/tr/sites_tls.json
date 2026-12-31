@@ -99,5 +99,6 @@
   "accepted_not_stored": "Sertifika kabul edildi, ancak panel sitenin onu kullanacağını kaydedemedi. Nedeni sunucudaki panel günlüğünde yazar. Sunucunun şu anda kullandığı aşağıda.",
   "accepted_changed": "Sertifika kabul edildi, ancak bu arada site değiştirildi; bu yüzden panel sitenin onu kullanacağını kaydetmedi. Sunucunun şu anda kullandığı aşağıda.",
   "accepted_busy": "Sertifika kabul edildi, ancak sitenin başka bir değişikliği henüz bitmedi; bu yüzden panel sitenin onu kullanacağını kaydetmedi. O değişiklik önceki sertifikayı geri getirebilir. Sunucunun şu anda kullandığı aşağıda.",
-  "ask_upload": "{site} sitesi için bir sertifika yüklenecek."
+  "ask_upload": "{site} sitesi için bir sertifika yüklenecek.",
+  "ask_hsts_ends": "Tarayıcılara artık {site} sitesini yalnızca https ile açmaları gerektiği bildirilmez ve bunu zaten bilenler 30 günleri dolana kadar böyle devam eder."
 }

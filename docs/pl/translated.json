@@ -15,7 +15,7 @@
     "links": "#removing-backups-by-hand #the-disk-is-full #when-a-backup-fails notifications.md programs.md programs.md#pausing-a-program-from-the-site recovery.md recovery.md#reading-a-backup-without-the-panel redis.md#backups-and-restores server.md#the-rules-for-the-network sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
   "certificates.md": {
-    "english": "2e522d66913d6c00d8db46707d4708c3c1e06875",
+    "english": "d197935360e66cd72aa25fba4de601ceb6f6faf2",
     "anchors": "certificates getting-a-certificate what-the-tab-says if-no-certificate-comes another-certificate only-https the-kind-of-key the-certificate-of-the-panel",
     "links": "access.md#another-domain notifications.md own-settings.md#directives-for-nginx"
   },

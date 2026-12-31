@@ -391,6 +391,20 @@ func (s *server) changeTLSMode(w http.ResponseWriter, r *http.Request) error {
 	return s.siteJob(w, r, api.OpSiteApply, title, changed, err)
 }
 
+// endsHSTS reports whether a change of the certificate keeps browsers from being told to use only https.
+func endsHSTS(before, after api.TLSSpec) bool {
+	selfSigned := func(tls api.TLSSpec) bool { return tls.Mode == "" || tls.Mode == api.TLSSelfSigned }
+	return before.HSTS && (!after.HSTS || selfSigned(after) && !selfSigned(before))
+}
+
+func (s *server) prepareTLSMode(_ http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
+	return s.askAboutSettings(r, func(tls *api.TLSSpec) { tls.Mode = r.PostForm.Get("mode") })
+}
+
+func (s *server) prepareHSTS(_ http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
+	return s.askAboutSettings(r, func(tls *api.TLSSpec) { tls.HSTS = r.PostForm.Has("hsts") })
+}
+
 // changeHSTS turns on or off that browsers open the site only over https.
 func (s *server) changeHSTS(w http.ResponseWriter, r *http.Request) error {
 	site, err := s.siteOf(r)
