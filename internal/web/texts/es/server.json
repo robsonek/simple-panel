@@ -136,7 +136,7 @@
   "gate": "Contraseña antes del panel",
   "gate_off": "Desactivada",
   "gate_on": "Activada, nombre de usuario: {users}",
-  "gate_unclear": "No es seguro que nginx lo haga ahora: alguien ha cambiado su archivo o se interrumpió un cambio.",
+  "gate_unclear": "No hay certeza de que nginx lo haga ahora: alguien ha cambiado su archivo o se interrumpió un cambio.",
   "gate_then": "La página para iniciar sesión solo aparecerá después de este nombre de usuario y esta contraseña, salvo para las direcciones de abajo. Todos los demás que tienen una cuenta necesitarán ambos.",
   "gate_hint": "Al menos 12 caracteres. Después no se puede mostrar.",
   "ask_gate": "Esto establece la contraseña antes del panel, con el nombre de usuario {user}.",

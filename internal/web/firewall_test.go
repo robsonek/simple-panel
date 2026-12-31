@@ -15,6 +15,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // firewallPanel is a panel whose agent knows about the firewall.
@@ -186,7 +187,7 @@ func TestFirewallFormErrors(t *testing.T) {
 		{[]string{"port", "80"}, "port", "Port 80/tcp is used by this server itself"},
 		{[]string{"port", "443"}, "port", "Port 443/tcp is used by this server itself"},
 		{[]string{"port", "443", "proto", "udp"}, "port", "Port 443/udp is used by this server itself"},
-		{[]string{"port", "3306"}, "port", "Port 3306 opens by itself for a database"},
+		{[]string{"port", "3306"}, "port", "The panel opens port 3306 when you turn on direct access"},
 		{[]string{"port", "3000"}, "port", "This port is in your list already."},
 		{[]string{"port", "3001", "who", "some", "source", "192.0.2.7 x"}, "source", `Invalid address "x"`},
 		{[]string{"port", "3001", "who", "some", "source", "0.0.0.0/0"}, "source", "This covers every address of IPv4 or of IPv6."},
@@ -722,6 +723,9 @@ func TestTheRowOfTheDatabases(t *testing.T) {
 	if page := p.get("/firewall"); strings.Contains(page.text(), "3306") {
 		t.Errorf("no database is open: %s", page.text())
 	}
+	if within := texts.InEnglish(purposeInText(api.FixedPort{Purpose: api.DatabasesPurpose})); within != "databases" { // as "websites"
+		t.Errorf("within a sentence: %q", within)
+	}
 	p.activeSite("other.example", "kind", "static")
 	sites := p.databases("blog.example", "shop.example")
 	page := p.get("/firewall")
@@ -740,6 +744,7 @@ func TestTheRowOfTheDatabases(t *testing.T) {
 	wantText(t, "without rules for IPv6", p.get("/firewall"), "3306/tcp Open Databases , Only 192.0.2.7 and 2001:db8::/32 "+noIPv6)
 	p.state.Databases = p.state.Databases[1:]
 	wantText(t, "only IPv6", p.get("/firewall"), "3306/tcp Closed Databases , Only 2001:db8::/32 "+noIPv6, "1 of the ports of the server is not plainly open.")
+	wantText(t, "as a word for a port, and not for a connection", p.get("/firewall", "Accept-Language", "es"), "3306/tcp Cerrado ")
 	p.state.IPv6 = true
 	p.state.Fixed[len(p.state.Fixed)-1].Open = false
 	page = p.get("/firewall")
@@ -755,7 +760,7 @@ const saysLockout = "Whoever gets in only by a rule that goes cannot connect any
 func TestTheQuestionsAboutTheFirewall(t *testing.T) {
 	const (
 		notOurs = "These rules are not from the panel. They go as well: "
-		closing = "These keep somebody out: ufw deny from 203.0.113.9. Afterwards he gets in wherever your list lets him."
+		closing = "These keep somebody out: ufw deny from 203.0.113.9. Without them they get in wherever your list lets them."
 		extra   = "The panel has made these rules, but they are not in your list. They go as well: 5432/tcp to 192.0.2.0/24."
 	)
 	for name, tt := range map[string]struct {

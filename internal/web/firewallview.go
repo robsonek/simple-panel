@@ -137,6 +137,8 @@ func purposeInText(port api.FixedPort) texts.Text {
 		return texts.Of("firewall.websites_http3_in_text")
 	case "Websites and the panel":
 		return texts.Of("firewall.websites_and_panel_in_text")
+	case api.DatabasesPurpose:
+		return texts.Of("firewall.databases_in_text")
 	}
 	return purposeOf(port)
 }
@@ -173,7 +175,7 @@ func fixedRows(state api.FirewallStatus, waits bool, ssh *firewallForm, back boo
 			if isFirewallOn(state) && !state.IPv6 && is(netip.Addr.Is6) { // as on the tab
 				row.Says = []texts.Text{texts.Of("sites_databases.direct_no_ipv6")}
 				if !is(netip.Addr.Is4) {
-					row.State = statusLabel{texts.Of("sites_databases.direct_closed"), "status-orange"}
+					row.State = statusLabel{texts.Of("firewall.port_closed"), "status-orange"}
 				}
 			}
 		}

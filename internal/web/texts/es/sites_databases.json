@@ -66,7 +66,7 @@
   "direct_read": "Solo leer",
   "direct_to": "Conexión directa a {name}",
   "direct_shown": "La contraseña se mostró una sola vez.",
-  "direct_ssl": "Activa SSL en el programa, o MariaDB lo rechazará.",
+  "direct_ssl": "Activa SSL en el programa, o MariaDB rechazará la conexión.",
   "direct_nobody": "Escribe al menos una dirección.",
   "direct_everybody": "Esto incluye todas las direcciones: {network}. Una base de datos solo puede estar abierta a algunas.",
   "direct_too_many": "Como máximo, 32 direcciones y rangos.",
