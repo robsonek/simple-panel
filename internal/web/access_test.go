@@ -462,6 +462,29 @@ func TestPasswordOverHTTPIsWarnedAbout(t *testing.T) {
 	}
 }
 
+func TestWhereThePasswordGoesOverHTTP(t *testing.T) {
+	names := func(domain, other bool) []api.TLSName {
+		return []api.TLSName{{Name: "a.test", Covered: domain}, {Name: "www.a.test", Covered: other}}
+	}
+	for _, tt := range []struct {
+		name                      string
+		redirect, mainOnly, warns bool
+		names                     []api.TLSName
+	}{
+		{"no redirect", false, false, true, names(true, true)},
+		{"no redirect, domain only", false, true, true, names(true, true)},
+		{"all names", true, false, false, names(true, true)},
+		{"another name stays on http", true, false, true, names(true, false)},
+		{"another name is sent on to the domain", true, true, false, names(true, false)},
+		{"the domain itself stays on http", true, true, true, names(false, true)},
+		{"no names known", true, true, true, nil},
+	} {
+		if got := passwordOverHTTP(api.TLSState{Redirect: tt.redirect, Names: tt.names}, tt.mainOnly); got != tt.warns {
+			t.Errorf("%s: %t", tt.name, got)
+		}
+	}
+}
+
 // What the form promises has to fit, also if every character is sent encoded.
 func TestTheLargestAccessForm(t *testing.T) {
 	p := newAccessPanel(t)
