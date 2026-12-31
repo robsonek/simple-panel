@@ -228,6 +228,10 @@ Jeśli tylko Ty nie możesz go otworzyć, zobacz [Utracony dostęp](access.md#lo
 
 Panel trzyma swoje konta, listy witryn, zadań crona, kluczy i otwartych portów, historię operacji i dziennik zdarzeń we własnym pliku, `/var/lib/simple-panel/panel/panel.db`. Jeśli log panelu mówi, że tej bazy danych nie da się użyć, plik jest uszkodzony albo utworzyła go inna wersja panelu. Witryny go nie potrzebują i nic z nich nie przepada.
 
+**Jeśli log mówi, że bazy nie udało się zmienić dla tej wersji** („could not be changed for this version”), zostaw plik tam, gdzie jest. Jest taki jak przed aktualizacją i nic z niego nie przepadło. Witryny działają dalej. [Zgłoś błąd](https://github.com/robsonek/simple-panel/issues) razem z tym wierszem logu: naprawi go nowa wersja panelu, a panel uruchomi się wtedy ze wszystkim, co miał.
+
+Jeśli polecenie mówi, że panel nadal działa w wersji sprzed aktualizacji („still runs in its version from before the update”), też zostaw plik i uruchom polecenie, które jest tam podane.
+
 Jeśli właśnie zainstalowano wcześniejszą wersję, zainstaluj z powrotem późniejszą, zobacz [wyżej](#going-back-to-an-earlier-version). W innym wypadku najpierw odłóż ten plik na bok:
 
 ```sh
@@ -238,7 +242,7 @@ sudo sh -c 'mv /var/lib/simple-panel/panel/panel.db* /root/panel-database/'
 
 Potem są dwie drogi:
 
-- **Weź plik z ostatniej kopii zapasowej panelu.** Wszystko jest wtedy tak jak w chwili jej utworzenia. Działa to, jeśli panel miał wtedy tę samą wersję:
+- **Weź plik z ostatniej kopii zapasowej panelu.** Wszystko jest wtedy tak jak w chwili jej utworzenia. Działa to, jeśli panel miał wtedy obecną wersję albo wcześniejszą, ale nie starszą niż 0.8.0:
 
   ```sh
   sudo env RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/backups/simple-panel restore latest --host simple-panel --target /root/panel-backup

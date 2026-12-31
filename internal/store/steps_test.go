@@ -35,11 +35,16 @@ func TestTheDatabaseOfVersion080ComesAlong(t *testing.T) {
 		t.Errorf("%d sites, %v", len(sites), err)
 	}
 	isAsNew(t, db)
-	// A step that takes a column away or changes a value on purpose says so here.
+	hasRows(t, db, before)
+}
+
+// hasRows wants what there was before. A step that takes a column away or changes a value on purpose says so here.
+func hasRows(t *testing.T, db *sql.DB, before map[string]content) {
+	t.Helper()
 	same(t, "rows", rowsOf(t, db, before), before)
 }
 
-// As long as there is no step, these say that one works: a new column, and a table that is made anew although others refer to it.
+// These come after the real steps: a new column, and a table that is made anew although others refer to it.
 const addColumn = "ALTER TABLE programs ADD COLUMN color TEXT NOT NULL DEFAULT 'red';"
 
 var makeAnew = strings.Replace(regexp.MustCompile(`(?s)CREATE TABLE users \(.*?\) STRICT;`).FindString(schema), "users", "new_users", 1) + `
@@ -52,11 +57,10 @@ func TestSteps(t *testing.T) {
 	path, db := from080(t)
 	before := rowsOf(t, db, nil)
 	withSteps(t, addColumn, makeAnew)
-	last := "    apart        INTEGER NOT NULL DEFAULT 0,\n"
-	schema = strings.Replace(schema, last, last+"    color TEXT NOT NULL DEFAULT 'red', -- of its label\n", 1)
+	schema = regexp.MustCompile(`(?s)(CREATE TABLE programs \(.*?)(\n    PRIMARY KEY)`).ReplaceAllString(schema, "$1\n    color TEXT NOT NULL DEFAULT 'red', -- of its label$2")
 	openAt(t, path).Close()
 	isAsNew(t, db)
-	same(t, "rows", rowsOf(t, db, before), before)
+	hasRows(t, db, before)
 
 	// The copy is the one from before the steps, and later there is only the newest.
 	copied := path + "-before"
@@ -67,10 +71,10 @@ func TestSteps(t *testing.T) {
 	same(t, "version of the copy", versionIn(t, first), firstVersion)
 	same(t, "rows of the copy", rowsOf(t, first, nil), before)
 	first.Close()
-	withSteps(t, addColumn, makeAnew, "CREATE TABLE more (id INTEGER) STRICT;")
+	withSteps(t, "CREATE TABLE more (id INTEGER) STRICT;")
 	openAt(t, path).Close()
-	same(t, "version", versionIn(t, db), 105)
-	same(t, "version of the next copy", versionIn(t, open080(t, copied)), 104)
+	same(t, "version", versionIn(t, db), schemaVersion())
+	same(t, "version of the next copy", versionIn(t, open080(t, copied)), schemaVersion()-1)
 	if left, err := filepath.Glob(path + "*.tmp*"); err != nil || len(left) > 0 {
 		t.Errorf("left behind: %q, %v", left, err)
 	}
@@ -81,15 +85,19 @@ func TestStepsThatCannotBeDoneChangeNothing(t *testing.T) {
 		last  string
 		block func(path string) error
 	}{
-		"version 104: ":                  {last: "INSERT INTO missing VALUES (1);"},
-		"refers to rows that are gone":   {last: "DELETE FROM jobs WHERE id = 1;"},
-		"there is no copy":               {block: func(path string) error { return os.Mkdir(path+"-before.tmp", 0o700) }},
-		"systemctl restart simple-panel": {block: func(path string) error { _, err := LockForPanel(path); return err }},
+		fmt.Sprintf("version %d: ", schemaVersion()+2): {last: "INSERT INTO missing VALUES (1);"},
+		"refers to rows that are gone":                 {last: "DELETE FROM jobs WHERE id = 1;"},
+		"there is no copy":                             {block: func(path string) error { return os.Mkdir(path+"-before.tmp", 0o700) }},
+		"systemctl restart simple-panel":               {block: func(path string) error { _, err := LockForPanel(path); return err }},
 	} {
 		t.Run(want, func(t *testing.T) {
 			path, db := from080(t)
 			rows, tables := rowsOf(t, db, nil), schemaOf(t, db)
 			withSteps(t, addColumn, c.last)
+			copied := path + "-before"
+			if err := os.WriteFile(copied, []byte("from an earlier change"), 0o600); err != nil {
+				t.Fatal(err)
+			}
 			if c.block != nil {
 				if err := c.block(path); err != nil {
 					t.Fatal(err)
@@ -101,13 +109,16 @@ func TestStepsThatCannotBeDoneChangeNothing(t *testing.T) {
 			same(t, "version", versionIn(t, db), firstVersion)
 			same(t, "rows", rowsOf(t, db, nil), rows)
 			same(t, "tables", schemaOf(t, db), tables)
+			if data, err := os.ReadFile(copied); err != nil || string(data) != "from an earlier change" {
+				t.Errorf("the earlier copy is gone: %v", err)
+			}
 		})
 	}
 }
 
 func TestADatabaseFromBefore080OrOfALaterVersionIsRefused(t *testing.T) {
 	withSteps(t, addColumn)
-	for _, version := range []int{firstVersion - 1, 104} {
+	for _, version := range []int{firstVersion - 1, schemaVersion() + 1} {
 		path, db := from080(t)
 		if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", version)); err != nil {
 			t.Fatal(err)
@@ -126,11 +137,11 @@ func same(t *testing.T, what string, got, want any) {
 	}
 }
 
-// withSteps replaces the steps, and gives them and the schema back at the end of the test.
+// withSteps adds steps, and takes them and what the test has made of the schema back at its end.
 func withSteps(t *testing.T, those ...string) {
 	wasSteps, wasSchema := steps, schema
 	t.Cleanup(func() { steps, schema = wasSteps, wasSchema })
-	steps = those
+	steps = slices.Concat(steps, those)
 }
 
 // from080 returns a new database that is as version 0.8.0 has made it.

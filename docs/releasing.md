@@ -156,7 +156,7 @@ export SP_REPO_URL=https://packages.example.com
 export SP_SIGNING_KEY="$FPR"
 ```
 
-1. Commit and push everything you want in the release. Look at what is new since the last one, `git log -p v0.9.0..HEAD`: whatever is in this commit gets onto the servers, no matter who has written it. **If `internal/store/schema.sql` has changed,** the panel changes its database at the first start after the update, with the new files in `internal/store/steps`. Read these with care: servers install the update by themselves, and a step that is in a release never changes again. Have it [tested](#the-tests-before-a-release), and ask whether everything is there:
+1. Commit and push everything you want in the release. Look at what is new since the last one, `git log -p v0.9.0..HEAD`: whatever is in this commit gets onto the servers, no matter who has written it. **If `internal/store/schema.sql` has changed,** the panel changes its database at the first start after the update, with the new files in `internal/store/steps`. Read these with care: servers install the update by themselves, and a step that is in a release never changes again, for which `release.sh` looks. Have it [tested](#the-tests-before-a-release), and ask whether everything is there:
 
 ```sh
 git push origin HEAD:refs/heads/vm/1.0.0
@@ -324,7 +324,7 @@ Publish a higher version. Deleting the bad one from the web host does not help: 
 git revert <the bad commit>
 ```
 
-Then tag, build, upload and check the next version as usual. If the release has changed `internal/store/schema.sql`, leave that and its file in `internal/store/steps` as they are, and repair the rest: the panel refuses a database of a later version than its own. A change of the schema that was wrong is put right by another step. The database from before the update is on each server as `/var/lib/simple-panel/panel/panel.db-before`, until the next change of the schema.
+Then tag, build, upload and check the next version as usual. If the release has changed `internal/store/schema.sql`, leave that, its file in `internal/store/steps`, its line in `steps` in `internal/store/schema.go` and the hash in `steps_test.go` as they are, and repair the rest: the panel refuses a database of a later version than its own. A change of the schema that was wrong is put right by another step. The database from before the update is on each server as `/var/lib/simple-panel/panel/panel.db-before`, until the next change of the schema.
 
 Until you have published the fix, you can stop the spread by uploading the repository of before the release:
 

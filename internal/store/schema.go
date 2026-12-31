@@ -77,9 +77,6 @@ func takeAlong(ctx context.Context, path string) error {
 		return err
 	}
 	defer release()
-	if err := keepBefore(ctx, db, path); err != nil {
-		return fmt.Errorf("it is that of an earlier version and was not changed, because there is no copy of it for the case that something goes wrong: %w", err)
-	}
 	err = inTx(ctx, db, nil, func(tx *sql.Tx) error {
 		for i, step := range steps[version-firstVersion:] {
 			if _, err := tx.ExecContext(ctx, step); err != nil {
@@ -94,17 +91,24 @@ func takeAlong(ctx context.Context, path string) error {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, setVersion())
-		return err
+		if _, err := tx.ExecContext(ctx, setVersion()); err != nil {
+			return err
+		}
+		// Last, so that a step that fails at every start neither writes a copy each time nor takes the place of an earlier one.
+		// Another connection sees the database as it is until the commit.
+		if err := keepBefore(ctx, db, path); err != nil {
+			return fmt.Errorf("there is no copy of it for the case that something goes wrong: %w", err)
+		}
+		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("it is that of an earlier version, could not be changed for this one and is as it was: %w", err)
+		return fmt.Errorf("it could not be changed for this version and is as it was: %w", err)
 	}
 	return nil
 }
 
-// keepBefore copies a database next to it before the steps, in the place of the copy from the time before, so that a mistake
-// in one can be repaired.
+// keepBefore copies a database, as it was before the steps, next to it and in the place of the copy from the time before, so
+// that a mistake in one can be repaired.
 func keepBefore(ctx context.Context, db *sql.DB, path string) error {
 	name := path + "-before"
 	f, err := os.OpenFile(name+".tmp", os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) // SQLite takes a file that is empty
