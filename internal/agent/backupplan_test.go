@@ -33,6 +33,41 @@ func hasAll(t *testing.T, text string, parts ...string) {
 	}
 }
 
+// The disk of the server is full. That is no reason to delete anything in the remote place, or to keep fewer backups from then on.
+func TestOnceForAFullDisk(t *testing.T) {
+	s, r, plan := plans(t)
+	local, remote := r.repos[localAddress], r.repos[remoteAddress]
+	s.backUp(t) // which brings both to 14 days
+	here, there, file := count(local, "a.test"), count(remote, "a.test"), s.read(retentionPath)
+	once := RetentionChange{Days: times(5), Once: true}
+	asked := plan(once)
+	if text := asked.Question(); strings.Contains(text, "in the remote place") || len(asked.Places) != 1 {
+		t.Errorf("the question: %s", text)
+	}
+	hasAll(t, asked.Question(), "On this server, only these backups stay now: 5 days.", "and what is in a remote place, stays as it is.", "on this server, the oldest from", "are deleted for good at once.")
+	if err := s.SetRetention(t.Context(), once, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if gone := here - count(local, "a.test"); gone < 5 || gone > asked.Places[0].Gone {
+		t.Errorf("%d of %d have gone, and the question said %+v", gone, here, asked.Places)
+	}
+	for _, when := range []string{"at once", "after a night"} {
+		if n := count(remote, "a.test"); n < there || s.read(retentionPath) != file {
+			t.Errorf("%s: %d of %d are in the remote place, and the file says %s", when, n, there, s.read(retentionPath))
+		}
+		s.setClock(r, s.now().AddDate(0, 0, 1))
+		s.backUp(t)
+	}
+	// Without the file nobody knows what is to be kept, and this does not say it for later.
+	s.mustDo(s.remove(retentionPath))
+	here = count(local, "a.test")
+	for _, change := range []RetentionChange{once, {Days: times(3), Weeks: times(0), Months: times(0), Once: true}} {
+		if err := s.SetRetention(t.Context(), change, quiet); err == nil || !strings.Contains(err.Error(), "say everything") || count(local, "a.test") != here {
+			t.Errorf("without the file: %v", err)
+		}
+	}
+}
+
 func TestPlanRetention(t *testing.T) {
 	s, r, plan := plans(t)
 	local, remote := r.repos[localAddress], r.repos[remoteAddress]

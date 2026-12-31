@@ -85,7 +85,7 @@
   "kept_all": "dokud je úložiště uchovává. Tento server tam nic nemaže.",
   "nobody_said": "Zatím neurčeno",
   "nothing_deleted_there": "Dokud neurčíte, kolik dní se mají zálohy uchovávat, nic se tam nemaže.",
-  "keep_longer": "Určete, kolik dní se mají uchovávat všechny, nejméně 3, a za kolik posledních týdnů a měsíců vždy ta nejnovější. Příkaz nejdřív řekne, kolik záloh zmizí, a teprve pak je smaže:",
+  "keep_longer": "Určete, kolik dní se mají uchovávat všechny zálohy, nejméně 3, a za kolik posledních týdnů a měsíců vždy ta nejnovější. Příkaz nejdřív řekne, kolik záloh zmizí, a teprve pak je smaže:",
   "what_goes": "Co je starší, zmizí nenávratně: z tohoto serveru ihned, ze vzdáleného úložiště s příští zálohou.",
   "read_more": "Více informací",
   "remote_place": "Vzdálené úložiště",

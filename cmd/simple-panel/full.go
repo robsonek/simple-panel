@@ -20,8 +20,8 @@ const fullPage = `<!doctype html>
 <title>The disk is full</title>
 <h1>The disk of the server is full</h1>
 <p>The panel cannot start without some free space. The sites have services of their own, but they may not be able to store anything either.</p>
-<p>Free some space over SSH. This keeps the backups of the last 7 days and one of each of the last weeks and months, here and in the remote place. It says how many go before it deletes them:</p>
-<pre>sudo simple-panel backup retention --days 7</pre>
+<p>Free some space over SSH. This keeps the backups of the last 7 days and one of each of the last weeks and months, and deletes the others on the server. Those in a remote place stay. It says how many go before it deletes them:</p>
+<pre>sudo simple-panel backup retention --days 7 --once</pre>
 <p>This shows what needs the space:</p>
 <pre>sudo du -xh --max-depth=1 /var/www /var/backups /var/log /var/lib/mysql /var/lib | sort -h | tail -n 20</pre>
 <p>The panel starts by itself within a minute after that. More about this is in <a href="` + docs.SiteDiskFull + `">the documentation</a>.</p>
@@ -34,7 +34,7 @@ var fullFor = 20 * time.Second
 // serveFull answers every request with that page for a while. Its error ends the program, and
 // systemd starts it again.
 func serveFull(ctx context.Context, o serveOptions, reason error) error {
-	reason = fmt.Errorf("the panel cannot start until there is some free space on the disk with %s; to make some, run: sudo simple-panel backup retention --days 7: %w", o.db, reason)
+	reason = fmt.Errorf("the panel cannot start until there is some free space on the disk with %s; to make some, run: sudo simple-panel backup retention --days 7 --once: %w", o.db, reason)
 	log := slog.Default()
 	log.Error("the disk is full", "error", reason)
 	ln, release, err := listen(o)

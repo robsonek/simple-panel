@@ -154,7 +154,7 @@
   "ask_gate": "Isso define a senha antes do painel, com o nome de usuário {user}.",
   "gate_except": "Ela não é pedida a estes endereços",
   "gate_except_unseen": "Endereços e intervalos como `192.0.2.7`, `198.51.100.0/24` ou `2001:db8::/32`, separados por espaços ou linhas. Atrás do proxy da Cloudflare ou por um túnel, o painel não vê o seu endereço, então isso não funciona ali.",
-  "gate_not_asked": {"one": "Ela não é pedida a {n} endereço ou intervalo.", "many": "Ela não é pedida a {n} endereços e intervalos.", "other": "Ela não é pedida a {n} endereços e intervalos."},
+  "gate_not_asked": {"one": "Ela não é pedida a {n} endereço ou intervalo.", "many": "Ela não é pedida a {n} de endereços e intervalos.", "other": "Ela não é pedida a {n} endereços e intervalos."},
   "gate_keep_hint": "Pelo menos 12 caracteres. Deixe em branco para manter a atual, que não pode ser mostrada.",
   "ask_gate_except": "A partir destes endereços, a senha antes do painel não é mais pedida a ninguém: {addresses}.",
   "ask_gate_off": "Isso remove a senha antes do painel. Todos os que conseguem acessar o painel veem então a página para entrar, que continua pedindo uma senha e um código, ou uma chave de acesso. A lista de endereços aos quais ela não é pedida também é apagada.",

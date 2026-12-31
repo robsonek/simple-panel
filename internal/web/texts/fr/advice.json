@@ -1,7 +1,7 @@
 {
   "and_more": {"one": "{names} et {n} autre", "many": "{names} et {n} autres", "other": "{names} et {n} autres"},
   "ssh_title": "SSH accepte les mots de passe",
-  "ssh": "Quiconque peut joindre SSH peut essayer d’en deviner un. Connectez-vous avec votre clé et lancez-y la commande : SSH n’accepte alors plus que les clés.",
+  "ssh": "Quiconque peut joindre SSH peut essayer d’en deviner un. Connectez-vous avec votre clé et lancez-y la commande : SSH n’accepte alors plus que les clés.",
   "mails_title": "Vous ne recevez aucun e-mail en cas de problème",
   "mails": "Seul le tableau de bord vous apprend alors qu’un disque est plein ou qu’une sauvegarde manque. La commande demande une adresse e-mail et envoie un message d’essai."
 }

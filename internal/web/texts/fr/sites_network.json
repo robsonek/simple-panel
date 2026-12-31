@@ -52,7 +52,7 @@
 
   "refused": "Refusé récemment",
   "refused_nothing": "Vous n’avez rien à autoriser ici, sauf si quelque chose du site ne fonctionne pas.",
-  "refused_more": "Il manque peut-être quelque chose dans cette liste. Quelqu’un est peut-être en train d’explorer le site.",
+  "refused_more": "Il manque peut-être quelque chose dans cette liste. Quelqu’un est peut-être en train de fouiller dans le site.",
   "refused_not_known": "Cette liste ne peut pas être lue en ce moment, on ne sait donc pas ce qui a été refusé.",
   "refused_none_since": "Le panneau n’a noté aucun refus depuis le {time}.",
   "refused_none_days": {"one": "Le panneau n’a noté aucun refus depuis {n} jour.", "many": "Le panneau n’a noté aucun refus depuis {n} de jours.", "other": "Le panneau n’a noté aucun refus depuis {n} jours."},
@@ -74,7 +74,7 @@
   "port_missing": "Saisissez un port de 1 à 65535.",
   "port_allowed": "Ce port est déjà autorisé.",
   "port_needs_none": "Un site peut joindre ce port sans exception.",
-  "port_databases": "Les bases de données sont à l’adresse 127.0.0.1 : saisissez-la comme hôte dans les réglages de l’application.",
+  "port_databases": "Les bases de données sont à l’adresse 127.0.0.1 : saisissez-la comme hôte dans les réglages de l’application.",
   "network_missing": "Saisissez une adresse ou un réseau, comme 10.0.0.5 ou 10.0.0.0/24.",
   "network_in_brackets": "Saisissez l’adresse sans crochets : {address}",
   "network_all": "Ce sont toutes les adresses qui existent, et cela ne peut pas être autorisé.",
@@ -95,7 +95,7 @@
   "ask_network_secrets": "**Reste fermé aussi :** {addresses}, car les clouds y livrent les secrets d’un serveur.",
 
   "ask_remove": "Désormais, {site} ne peut plus joindre {exception}, sauf ce qui n’a pas besoin d’exception.",
-  "ask_remove_covered": "{site} peut toujours joindre {exception}, et rien ne s’y termine : cela fait partie de {other}, qui reste autorisé.",
+  "ask_remove_covered": "{site} peut toujours joindre {exception}, et aucune connexion ne s’interrompt : cela fait partie de {other}, qui reste autorisé.",
   "ask_remove_left": "**Encore autorisé un par un :** {exceptions}.",
   "ask_remove_none_left": "**Encore autorisé un par un :** rien d’autre.",
 

@@ -10,7 +10,7 @@
     "links": "#a-lost-device #a-lost-key #a-passkey-that-you-do-not-know #a-password-in-front-of-the-panel #addresses-that-are-not-asked-for-it #another-domain #letting-only-some-addresses-in #passkeys #what-php-reports #where-the-panel-answers backups.md deployment.md#why-the-reload-comes-last firewall.md#who-reaches-ssh notifications.md own-settings.md programs.md recovery.md#after-a-recovery security.md#what-remains status.md"
   },
   "backups.md": {
-    "english": "af8353ff83808a1470538e3f0079c6ccfed8801a",
+    "english": "6b9dd57f0a35b9948d3fec49a36acfd69cb6c7ca",
     "anchors": "backups what-is-in-a-backup what-is-not-in-a-backup where-backups-are-and-for-how-long what-the-page-backups-says when-a-backup-fails keeping-backups-for-longer when-all-backups-of-a-site-go if-you-want-no-backups a-remote-place-on-s3 a-remote-place-over-sftp changing-or-giving-up-the-remote-place if-somebody-takes-the-server-over a-copy-of-the-server restoring-a-site a-site-that-was-deleted removing-backups-by-hand when-something-goes-wrong the-disk-is-full",
     "links": "#removing-backups-by-hand #the-disk-is-full #when-a-backup-fails notifications.md programs.md programs.md#pausing-a-program-from-the-site recovery.md recovery.md#reading-a-backup-without-the-panel redis.md#backups-and-restores server.md#the-rules-for-the-network sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
@@ -55,7 +55,7 @@
     "links": "programs.md#the-output ssh.md"
   },
   "notifications.md": {
-    "english": "2d655162b3f4191f8c4fe24b1f17efed93cbe897",
+    "english": "ecdb36c6066034df94996d1de4a246dd1eb1e340",
     "anchors": "notifications-by-mail setting-them-up from-a-script what-you-get if-the-server-is-down looking-testing-and-changing if-no-mail-comes what-is-in-a-mail",
     "links": "backups.md#when-a-backup-fails recovery.md#after-a-recovery status.md#an-account-that-may-only-look status.md#the-whole-server"
   },
@@ -80,7 +80,7 @@
     "links": "#if-the-panel-and-the-server-differ #pausing-a-program-from-the-site backups.md backups.md#restoring-a-site cron.md deployment.md#a-deployment-that-has-to-stop-the-queue deployment.md#why-the-reload-comes-last laravel.md#if-a-cron-job-does-the-queue-so-far laravel.md#jobs-that-take-long redis.md ssh.md"
   },
   "recovery.md": {
-    "english": "6c152a746d0d182d2c6f8ae9dfc3eb8d66ebcdfa",
+    "english": "98f3ef673716c9b4095b34dd4a6268bd37080b54",
     "anchors": "recovery only-the-remote-storage only-the-old-disk one-site-is-broken after-a-recovery good-to-know reading-a-backup-without-the-panel what-has-been-tried",
     "links": "#after-a-recovery #one-site-is-broken #only-the-old-disk #only-the-remote-storage #reading-a-backup-without-the-panel access.md#a-password-in-front-of-the-panel backups.md#a-site-that-was-deleted backups.md#where-backups-are-and-for-how-long notifications.md#setting-them-up redis.md#backups-and-restores"
   },
@@ -90,12 +90,12 @@
     "links": "#how-much-memory #if-something-does-not-work laravel.md#a-cache-a-queue-and-sessions-in-redis laravel.md#without-redis-again php.md#limits-of-a-site programs.md server.md#updates server.md#what-the-setup-sets ssh.md wordpress.md#a-faster-site-with-redis"
   },
   "security.md": {
-    "english": "ac7d3f1ca8708c7d3b2b6f3d3a83b0edb786423e",
+    "english": "bc0b062715bc6ead6a27e6ef497105db354b1f83",
     "anchors": "security what-is-up-to-you what-protects-the-server what-a-site-cannot-do its-programs its-redis what-remains if-somebody-has-broken-into-a-site reporting-a-security-problem",
     "links": "#what-remains access.md#a-password-in-front-of-the-panel access.md#letting-only-some-addresses-in access.md#lost-access access.md#passkeys access.md#what-php-reports backups.md#a-remote-place-on-s3 backups.md#if-somebody-takes-the-server-over backups.md#removing-backups-by-hand databases.md#a-lost-password databases.md#direct-access databases.md#other-databases installation.md#two-steps-that-make-the-server-safe installation.md#where-a-package-comes-from notifications.md programs.md recovery.md#one-site-is-broken redis.md server.md#a-disk-that-is-almost-full sites.md#a-reverse-proxy sites.md#turning-a-site-off sites.md#what-a-site-reaches"
   },
   "server.md": {
-    "english": "5179ca50ef0873d1bc8fb9fa596a1ab4564e4b3a",
+    "english": "fd27c06556390b077ef22485afb71c20f6d2bfb1",
     "anchors": "server-and-updates the-dashboard the-page-of-the-server a-disk-that-is-almost-full what-takes-space-on-the-disk jobs restarting-services restarting-the-server the-rules-for-the-network recommendations passwords-over-ssh notifications-by-mail what-the-setup-sets the-time-zone updates going-back-to-an-earlier-version where-packages-come-from files-of-the-panel the-audit-log if-the-panel-does-not-open the-database-of-the-panel",
     "links": "#going-back-to-an-earlier-version #recommendations access.md#lost-access backups.md#the-disk-is-full cron.md deployment.md#why-the-reload-comes-last installation.md#checking-what-you-install notifications.md own-settings.md programs.md redis.md sites.md#turning-a-site-off sites.md#what-a-site-reaches status.md"
   },
@@ -110,7 +110,7 @@
     "links": "access.md#lost-access access.md#the-keys-of-the-administrator databases.md#using-a-database-program-on-your-computer deployment.md#why-the-reload-comes-last programs.md programs.md#pausing-a-program-from-the-site sites.md#what-a-site-reaches"
   },
   "status.md": {
-    "english": "5df01ce25fa4562589950fef5548a5a71157fb28",
+    "english": "c97329ad4a13d858fc56d74a26d0b89cf659d019",
     "anchors": "status-on-the-command-line the-whole-server your-own-site what-a-site-reaches the-exit-code for-other-programs how-large-a-site-is an-account-that-may-only-look nagios-and-what-works-like-it keys-of-problems",
     "links": "#for-other-programs #keys-of-problems firewall.md#who-reaches-ssh notifications.md server.md#the-dashboard sites.md#if-something-is-refused sites.md#what-a-site-reaches"
   },

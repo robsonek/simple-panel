@@ -283,10 +283,21 @@ func passedOver(best snapshot, all []snapshot, now time.Time) (warnings []string
 	return warnings
 }
 
+// only is what somebody has typed to restore only a part, for a command that he is told to run next.
+func (o RestoreOptions) only() string {
+	switch {
+	case o.Files && !o.Databases:
+		return " --files"
+	case o.Databases && !o.Files:
+		return " --db"
+	}
+	return ""
+}
+
 // beforeDeletion tells about the backups of a site that are older than the one that was made for
 // its deletion, or returns "". That one may be of no use: somebody may have created the site
 // by hand on a new server, and deleted it as soon as he saw that it was empty.
-func beforeDeletion(site ident.Domain, best snapshot, all []snapshot) string {
+func beforeDeletion(o RestoreOptions, best snapshot, all []snapshot) string {
 	var last, oldest snapshot
 	for _, snap := range all {
 		if snap.Reason != "" || !snap.Time.Before(best.Time) {
@@ -302,8 +313,8 @@ func beforeDeletion(site ident.Domain, best snapshot, all []snapshot) string {
 	if best.Reason != api.BackupBeforeDeletion || last.ID == "" {
 		return ""
 	}
-	return fmt.Sprintf("There are older backups of the site: the last one before the deletion is %.8s from %s, the oldest one is from %s. If the site was empty or broken when it was deleted, for example because somebody had created it by hand on a new server, use one of them. To see all, run: sudo simple-panel backup list --site %s. To restore one, run this with its ID: sudo simple-panel backup restore --site %s --snapshot ID",
-		last.ID, backupTime(last.Time), oldest.Time.UTC().Format("2 Jan 2006"), site, site)
+	return fmt.Sprintf("There are older backups of the site: the last one before the deletion is %.8s from %s, the oldest one is from %s. If the site was empty or broken when it was deleted, for example because somebody had created it by hand on a new server, use one of them. To see all, run: sudo simple-panel backup list --site %s. To restore one, run this with its ID: sudo simple-panel backup restore --site %s --snapshot ID%s",
+		last.ID, backupTime(last.Time), oldest.Time.UTC().Format("2 Jan 2006"), o.Site, o.Site, o.only())
 }
 
 func backupTime(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04 UTC") }
@@ -352,7 +363,7 @@ func (a *Agent) findSnapshot(ctx context.Context, o RestoreOptions, p rpc.Progre
 		for _, warning := range passedOver(best, all, a.now()) {
 			p("Warning: " + warning)
 		}
-		if older := beforeDeletion(o.Site, best, all); older != "" {
+		if older := beforeDeletion(o, best, all); older != "" {
 			p("Warning: this backup was made for the deletion of the site. " + older)
 		}
 	}
@@ -671,13 +682,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 			err = a.backUpNow(ctx, o.Site, api.BackupBeforeRestore, repos, p)
 		}
 		if err != nil {
-			only := ""
-			if !o.Databases {
-				only = " --files"
-			} else if !o.Files {
-				only = " --db"
-			}
-			return rpc.Failed(fmt.Sprintf("nothing was restored, because the backup of the present state failed: %s\nIf that state can go, root can restore without a backup of it: sudo simple-panel backup restore --site %s --snapshot %.8s%s --no-safety-backup", plain(err), o.Site, snap.ID, only), err)
+			return rpc.Failed(fmt.Sprintf("nothing was restored, because the backup of the present state failed: %s\nIf that state can go, root can restore without a backup of it: sudo simple-panel backup restore --site %s --snapshot %.8s%s --no-safety-backup", plain(err), o.Site, snap.ID, o.only()), err)
 		}
 	}
 
@@ -1594,6 +1599,10 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 	if err != nil {
 		return nil, err
 	}
+	from := "" // or the command for one site would take a newer backup of a place that was left out here
+	if place != "" {
+		from = " --from " + place
+	}
 	present, deleted := 0, 0
 	var failed []string
 	var reasons []error
@@ -1607,8 +1616,8 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 			continue
 		case last[host].Reason == api.BackupBeforeDeletion:
 			// The deletion may not have come to its end.
-			p(fmt.Sprintf("%s: stays away, because its last backup of %s was made for its deletion. To restore it nevertheless, run: sudo simple-panel backup restore --site %s", host, last[host].Time.Format("2 Jan 2006"), host))
-			if older := beforeDeletion(domain, fromShown(last[host]), all[host]); older != "" {
+			p(fmt.Sprintf("%s: stays away, because its last backup of %s was made for its deletion. To restore it nevertheless, run: sudo simple-panel backup restore --site %s%s", host, last[host].Time.Format("2 Jan 2006"), host, from))
+			if older := beforeDeletion(RestoreOptions{Site: domain}, fromShown(last[host]), all[host]); older != "" {
 				p(older)
 			}
 			deleted++

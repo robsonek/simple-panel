@@ -321,7 +321,7 @@ func (a *Agent) expire(ctx context.Context, r *repository, began time.Time, p rp
 		p("There was no backup in " + r.title() + " for more than " + strconv.Itoa(keep.Days) + " days, so nothing expires this time")
 		return nil
 	}
-	if err := a.forgetExpired(ctx, r, found, p); err != nil {
+	if err := a.forgetExpired(ctx, r, found, nil, p); err != nil {
 		return err
 	}
 	since := pruneEvery
@@ -344,7 +344,7 @@ func (a *Agent) expire(ctx context.Context, r *repository, began time.Time, p rp
 }
 
 // forgetExpired deletes the snapshots that have expired.
-func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents, p rpc.Progress) error {
+func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents, once *keeping, p rpc.Progress) error {
 	if err := a.forgetIncomplete(ctx, r, found); err != nil {
 		return err
 	}
@@ -355,6 +355,9 @@ func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents
 	}
 	defer release()
 	at, err := a.retention()
+	if once != nil {
+		at, err = *once, nil
+	}
 	if err != nil {
 		return err
 	}
@@ -478,9 +481,15 @@ func (a *Agent) prune(ctx context.Context, r *repository, thorough bool) error {
 // RetentionChange says what is to be kept from now on. What is nil stays as it is, so nobody who
 // changes the days, for example because of a full disk or a wrong clock, ends the weeks and months by
 // that.
-type RetentionChange struct{ Days, Weeks, Months *int }
+//
+// Once is for a full disk: what these numbers do not keep goes now, from this server alone. The numbers for the nights, and what
+// is in the remote place, stay as they are.
+type RetentionChange struct {
+	Days, Weeks, Months *int
+	Once                bool
+}
 
-func (c RetentionChange) empty() bool { return c == RetentionChange{} }
+func (c RetentionChange) empty() bool { return c.Days == nil && c.Weeks == nil && c.Months == nil }
 
 // after returns what is kept once root has said that.
 func (c RetentionChange) after(keep keeping) (keeping, error) {
@@ -502,9 +511,10 @@ func (c RetentionChange) after(keep keeping) (keeping, error) {
 	return keep, nil
 }
 
-// change returns what is kept now and after a change. If the file cannot be read, before is empty, and all has to be said.
+// change returns what is kept now and after a change. If the file cannot be read, before is empty, and all has to be said,
+// and for good.
 func (a *Agent) change(c RetentionChange) (before, after keeping, err error) {
-	if before, err = a.retention(); err != nil && (c.Days == nil || c.Weeks == nil || c.Months == nil) {
+	if before, err = a.retention(); err != nil && (c.Once || c.Days == nil || c.Weeks == nil || c.Months == nil) {
 		return before, after, err
 	}
 	after, err = c.after(before)
@@ -533,12 +543,20 @@ func (a *Agent) SetRetention(ctx context.Context, change RetentionChange, p rpc.
 	if err != nil {
 		return err
 	}
-	if err := a.writeRetention(ctx, change, repos, p); err != nil {
+	var once *keeping
+	if change.Once {
+		_, keep, err := a.change(change)
+		if err != nil {
+			return err
+		}
+		once, repos = &keep, onThisServer(repos)
+		p("For how long backups are kept stays as it is, and so does what is in a remote place")
+	} else if err := a.writeRetention(ctx, change, repos, p); err != nil {
 		return err
 	}
 	var errs []error
 	for _, r := range repos {
-		if err := a.applyRetention(ctx, r, p); err != nil {
+		if err := a.applyRetention(ctx, r, once, p); err != nil {
 			if r.remote != nil {
 				// The next backup of everything does the same.
 				p("Warning: what is in the remote repository was not looked at: " + plain(err))
@@ -548,6 +566,10 @@ func (a *Agent) SetRetention(ctx context.Context, change RetentionChange, p rpc.
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func onThisServer(repos []*repository) []*repository {
+	return slices.DeleteFunc(repos, func(r *repository) bool { return r.remote != nil })
 }
 
 // writeRetention waits until nothing is deleted any more by the previous numbers.
@@ -589,7 +611,7 @@ func (a *Agent) writeRetention(ctx context.Context, change RetentionChange, repo
 
 // applyRetention removes from the local repository what has expired. In all places it notes
 // which snapshots are from the future: root has read that and says that the clock is right.
-func (a *Agent) applyRetention(ctx context.Context, r *repository, p rpc.Progress) error {
+func (a *Agent) applyRetention(ctx context.Context, r *repository, once *keeping, p rpc.Progress) error {
 	if _, err := a.probe(ctx, r); err != nil {
 		return err
 	}
@@ -613,7 +635,7 @@ func (a *Agent) applyRetention(ctx context.Context, r *repository, p rpc.Progres
 			why = err.Error()
 			text := "Warning, about " + r.title() + ": " + why
 			if r.remote == nil {
-				text += ". What has expired by the new numbers is deleted now nevertheless, because you have asked for it"
+				text += ". What has expired by these numbers is deleted now nevertheless, because you have asked for it"
 			}
 			p(text)
 		}
@@ -638,7 +660,7 @@ func (a *Agent) applyRetention(ctx context.Context, r *repository, p rpc.Progres
 	if err != nil {
 		return err
 	}
-	if err := a.forgetExpired(ctx, r, found, p); err != nil {
+	if err := a.forgetExpired(ctx, r, found, once, p); err != nil {
 		return err
 	}
 	p("Removing the data that no backup needs any more")
@@ -663,8 +685,13 @@ func (a *Agent) applyRetention(ctx context.Context, r *repository, p rpc.Progres
 	p(fmt.Sprintf("That has freed %s. The disk with the backups has %s free now", formatSize(after-min(before, after)), formatSize(after)))
 	if err := a.roomFor(r); err != nil {
 		p("Warning: that is still too little for a new backup on this server. " + strings.ToUpper(err.Error()[:1]) + err.Error()[1:])
-		if keep, err := a.retention(); err == nil && keep.Beyond() != "" {
-			p("The weekly and monthly backups have stayed. To delete those as well, run: sudo simple-panel backup retention --weeks 0 --months 0")
+		keep, err := a.retention()
+		if once != nil {
+			keep, err = *once, nil
+		}
+		if err == nil && keep.Beyond() != "" {
+			// With the days of this run: without them, those that it has not stored would count.
+			p(fmt.Sprintf("The weekly and monthly backups have stayed. To delete those as well, run: sudo simple-panel backup retention --days %d --weeks 0 --months 0 --once", keep.Days))
 		}
 	}
 	return nil

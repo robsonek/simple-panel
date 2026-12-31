@@ -99,7 +99,7 @@
   "ask_network_secrets": "**Também continua fechado:** {addresses}, porque ali os provedores de nuvem entregam os segredos de um servidor.",
 
   "ask_remove": "O site {site} não acessará mais {exception}, a não ser o que não precisa de exceção.",
-  "ask_remove_covered": "O site {site} continua acessando {exception}, e nada termina ali: isso faz parte de {other}, que continua permitido.",
+  "ask_remove_covered": "O site {site} continua acessando {exception}, e nenhuma conexão é interrompida: isso está incluído no que continua permitido, {other}.",
   "ask_remove_left": "**Ainda permitido um por um:** {exceptions}.",
   "ask_remove_none_left": "**Ainda permitido um por um:** mais nada.",
 

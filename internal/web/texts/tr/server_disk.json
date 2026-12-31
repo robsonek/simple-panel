@@ -20,7 +20,7 @@
   "counting": "sayılıyor…",
   "grown": {"one": "{n} günde +{size}", "other": "{n} günde +{size}"},
   "shrunk": {"one": "{n} günde −{size}", "other": "{n} günde −{size}"},
-  "not_all": "Her şey sayılamadı; örneğin site bir dizini kapatmış olabilir.",
+  "not_all": "Bazı şeyler sayılamadı; örneğin site bir dizinin okunmasına izin vermiyor olabilir.",
 
   "failed": "Son sayım başarılı olmadı: {reason}",
 

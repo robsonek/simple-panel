@@ -20,7 +20,7 @@
   "counting": "a medir…",
   "grown": {"one": "+{size} em {n} dia", "many": "+{size} em {n} de dias", "other": "+{size} em {n} dias"},
   "shrunk": {"one": "−{size} em {n} dia", "many": "−{size} em {n} de dias", "other": "−{size} em {n} dias"},
-  "not_all": "Não foi possível medir tudo, por exemplo porque o site fechou um diretório.",
+  "not_all": "Não foi possível medir tudo, por exemplo porque o site não deixa ninguém ler um diretório.",
 
   "failed": "A última medição não teve êxito: {reason}",
 

@@ -38,7 +38,7 @@ A mail names what is new, mostly in the same words as the dashboard, with the co
 - **Reminders:** if the last mail is four hours old and something urgent is still there, another one comes, and after a day also for everything else. What nobody can look at brings no reminder, such as a program of a site that is turned off by now.
 - **What you have hidden brings none:** **Hide** beside a warning on the **Dashboard** ends the mails about it, until it gets worse, or is over and comes back.
 - **Nothing waits for another mail.** The server looks every five minutes, and whatever is due then is in one mail. There is no limit on how many come. What was over and comes back is told again, each time.
-- **What ends sooner than that,** such as an outage of a minute, is in no mail.
+- **What is over before its mail is due,** such as an outage of a minute, is in no mail.
 - **A mail names 50 things of each kind at most,** the urgent ones first, and says how many more there are. The dashboard has them all.
 
 What could not be looked at counts neither as a problem nor as solved. So while a site is being changed or is turned off, no mail says that its broken program works again: that only comes once it was looked at. What is only under way makes no mail either: a backup that takes half the night, an update that stops a service for some minutes, a restore, or a certificate that is being ordered. If something cannot be found out for six hours, that is a mail of its own.

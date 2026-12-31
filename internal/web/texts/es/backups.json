@@ -85,7 +85,7 @@
   "kept_all": "mientras el almacenamiento las conserve. Este servidor no elimina nada allí.",
   "nobody_said": "Aún sin indicar",
   "nothing_deleted_there": "Allí no se elimina nada hasta que digas durante cuántos días conservarlas.",
-  "keep_longer": "Di durante cuántos días se conservan todas, 3 como mínimo, y de cuántas de las últimas semanas y meses se conserva la más reciente de cada uno. El comando dice cuántas copias se eliminan antes de eliminar ninguna:",
+  "keep_longer": "Di durante cuántos días se conservan todas las copias, 3 como mínimo, y durante cuántas semanas y cuántos meses la más reciente de cada semana y de cada mes. El comando dice cuántas se eliminan antes de eliminar ninguna:",
   "what_goes": "Lo que sea más antiguo se elimina para siempre: de este servidor, en el acto; de la ubicación remota, con la próxima copia.",
   "read_more": "Leer más",
   "remote_place": "Ubicación remota",

@@ -66,12 +66,12 @@
 
   "network_missing": "The rules for what sites reach in the network are missing or out of date",
   "network_missing_text": "Until that is repaired, sites may reach more of this server and its private networks than they are allowed to, and they may not start after a restart of the server. The panel tries it again every few minutes. To see more, run on the server:",
-  "network_idle": "Sites do not start",
+  "network_idle": "Some sites do not start",
   "network_idle_text": "The rules for what they reach in the network were not there when they were to start. The rules are in place again, but these sites still do not start: {sites}. The logs of each site say why. All other sites run as usual.",
   "network_unsure": "It is not known whether all sites wait for their rules",
   "network_unsure_text": "The rules are in place. But a site whose files are damaged could start without them after a restart of the server. The panel looks again every few minutes.",
-  "network_waited": "Sites did not start with the server",
-  "network_waited_text": "The rules for what they reach in the network could not be loaded then, and without them no site starts: {sites}. The panel starts them once the rules are there. It could happen at the next start again, and this stays until then. To see why, run on the server:",
+  "network_waited": "Some sites did not start with the server",
+  "network_waited_text": "These sites did not start then, because the rules for what they reach in the network could not be loaded: {sites}. The panel starts them once the rules are there. It could happen at the next start again, and this stays until then. To see why, run on the server:",
 
   "guard_name": "A site can learn what this server starts",
   "guard_name_text": "It can do nothing with that but learn. To end it, turn that site off in the panel. Its programs end within half a minute, and right after that the panel takes the name, so this line goes. Then turn the site on again. A restart of the server ends it as well.",
@@ -86,8 +86,10 @@
   "firewall_off": "The firewall is off",
   "firewall_open": "The firewall lets in whatever no rule is about",
   "firewall_text": "Every program on this server that listens on a port can then be reached from outside, those of sites included.",
-  "database_access": "Direct access to databases is not as it should be",
-  "database_access_text": "Nobody gets in although it is on, or somebody may still get in although it is off: {databases}. The tab **Databases** of the site says why.",
+  "database_closed": "Direct access is on, but nobody gets in",
+  "database_closed_text": "Programs at the addresses in the list cannot connect to {databases}. The tab **Databases** of the site says why.",
+  "database_open": "Direct access is off, but somebody may still get in",
+  "database_open_text": "Whoever knows the password may still get in to {databases}. Do not wait: on the tab **Databases** of the site, unfold **Turn on** and choose **New password**. The present password counts no more then.",
 
   "ssh_exceptions": "SSH on this server makes exceptions, which let some people in with a password or as root",
   "ssh_exceptions_text": "The panel cannot tell whom. If you do not want that, remove these lines:",

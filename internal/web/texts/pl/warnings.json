@@ -71,7 +71,7 @@
   "network_unsure": "Nie wiadomo, czy wszystkie witryny czekają na swoje reguły",
   "network_unsure_text": "Reguły są na miejscu. Ale witryna, której pliki są uszkodzone, mogłaby po ponownym uruchomieniu serwera zacząć działać bez nich. Panel sprawdza to co kilka minut.",
   "network_waited": "Niektóre witryny nie uruchomiły się razem z serwerem",
-  "network_waited_text": "Nie udało się wtedy wczytać ich reguł sieciowych, a bez nich żadna witryna się nie uruchamia: {sites}. Panel uruchomi je, gdy reguły będą na miejscu. Przy następnym starcie serwera może się to powtórzyć i do tego czasu to ostrzeżenie zostaje. Aby zobaczyć powód, wykonaj na serwerze:",
+  "network_waited_text": "Nie udało się wtedy wczytać reguł sieciowych tych witryn: {sites}. Bez reguł żadna witryna się nie uruchamia. Panel uruchomi je, gdy reguły będą na miejscu. Przy następnym starcie serwera może się to powtórzyć i do tego czasu to ostrzeżenie zostaje. Aby zobaczyć powód, wykonaj na serwerze:",
 
   "guard_name": "Witryna może podsłuchiwać, co uruchamia ten serwer",
   "guard_name_text": "Może się w ten sposób tylko czegoś dowiedzieć, nic więcej. Aby to zakończyć, wyłącz tę witrynę w panelu. Jej programy zakończą się w ciągu pół minuty, a zaraz potem panel zajmie tę nazwę i to ostrzeżenie zniknie. Wtedy włącz witrynę z powrotem. Ponowne uruchomienie serwera też to kończy.",
@@ -86,8 +86,10 @@
   "firewall_off": "Zapora jest wyłączona",
   "firewall_open": "Zapora wpuszcza wszystko, czego nie dotyczy żadna reguła",
   "firewall_text": "Z zewnątrz można się wtedy połączyć z każdym programem, który nasłuchuje na jakimś porcie tego serwera, także z programami witryn.",
-  "database_access": "Bezpośredni dostęp do baz danych nie jest taki, jak powinien",
-  "database_access_text": "Nikt nie może się połączyć, choć jest włączony, albo ktoś może nadal mieć dostęp, choć jest wyłączony: {databases}. Zakładka **Bazy danych** witryny mówi dlaczego.",
+  "database_closed": "Bezpośredni dostęp jest włączony, ale nikt nie może się połączyć",
+  "database_closed_text": "Programy pod adresami z listy nie mogą się tu połączyć: {databases}. Powód podaje zakładka **Bazy danych** witryny.",
+  "database_open": "Bezpośredni dostęp jest wyłączony, ale ktoś może nadal się łączyć",
+  "database_open_text": "Kto zna hasło, może nadal mieć dostęp tutaj: {databases}. Nie czekaj: na zakładce **Bazy danych** witryny rozwiń **Włącz** i wybierz **Nowe hasło**. Obecne hasło przestanie wtedy działać.",
 
   "ssh_exceptions": "SSH na tym serwerze ma wyjątki, które wpuszczają niektórych z hasłem lub jako root",
   "ssh_exceptions_text": "Panel nie wie, kogo. Jeśli tego nie chcesz, usuń te wiersze:",

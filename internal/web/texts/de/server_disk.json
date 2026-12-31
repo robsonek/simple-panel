@@ -18,7 +18,7 @@
   "counting": "wird erfasst …",
   "grown": {"one": "+{size} in {n} Tag", "other": "+{size} in {n} Tagen"},
   "shrunk": {"one": "−{size} in {n} Tag", "other": "−{size} in {n} Tagen"},
-  "not_all": "Nicht alles konnte erfasst werden, zum Beispiel weil die Website ein Verzeichnis gesperrt hat.",
+  "not_all": "Nicht alles konnte erfasst werden, zum Beispiel weil die Website das Lesen eines Verzeichnisses nicht erlaubt.",
   "failed": "Die letzte Erfassung ist fehlgeschlagen: {reason}",
   "backups": "Backups auf diesem Server",
   "mariadb": "MariaDB selbst",

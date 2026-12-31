@@ -102,7 +102,7 @@ gh attestation verify "$package" --repo "$repo" --limit 1000 --signer-workflow "
 
 Lepszy niż plik ze strony jest ten, który dostaje Twój serwer: `apt-get download simple-panel=VERSION` zapisuje go w bieżącym katalogu, a apt sprawdza jego podpis. Skopiuj go na swój komputer i pomiń wiersz z `curl`.
 
-To dowodzi, że ten plik zbudował komputer GitHuba z pokazanego commita. Nie dowodzi, że kod jest dobry, ani kto ustawił tag: od tego jest podpis, który sprawdza apt. Nie mówi też nic o `install.sh`. Nie pomijaj żadnej z opcji, bo bez nich liczy się także wszystko, co dał poświadczyć ktokolwiek z dostępem do repozytorium.
+To dowodzi, że ten plik zbudował komputer GitHuba z pokazanego commita. Nie dowodzi, że kod jest dobry, ani kto ustawił tag: od tego jest podpis, który sprawdza apt. Nie mówi też nic o `install.sh`. Nie pomijaj żadnej z opcji, bo bez nich polecenie uzna też każdy plik, dla którego poświadczenie uzyskał ktokolwiek z dostępem do repozytorium.
 
 Możesz też samodzielnie zbudować te same pliki programami Go, git, make i bash na Linuksie albo macOS. Ostatni wiersz nic nie mówi, jeśli pakiet jest taki sam:
 
@@ -115,4 +115,4 @@ cmp "dist/$package" "../$package"
 
 ## Ponowne uruchomienie instalatora
 
-`sudo simple-panel setup` możesz wykonać w każdej chwili. Naprawia to, co jest zepsute, i przywraca pliki i usługi panelu, także usługę, którą ktoś wyłączył. To, co wybierzesz w panelu, zostaje. Zostają też wyłączone [kopie zapasowe, które wyłączysz](backups.md#if-you-want-no-backups), i hasła do SSH, na które znowu pozwolisz: instalator zgłasza je na końcu jako błąd. Nie każe też serwerowi SSH wczytać plików, które zmienił ktoś inny, i o nich też mówi. Spróbuj tego najpierw, jeśli coś na serwerze jest uszkodzone.
+`sudo simple-panel setup` możesz wykonać w każdej chwili. Naprawia to, co jest zepsute, i przywraca pliki i usługi panelu, także usługę, którą ktoś wyłączył. To, co wybierzesz w panelu, zostaje. Instalator nie włącza też z powrotem [kopii zapasowych, które wyłączysz](backups.md#if-you-want-no-backups), i nie wyłącza haseł do SSH, na które znowu pozwolisz: te hasła zgłasza na końcu jako błąd. Nie każe też serwerowi SSH wczytać plików, które zmienił ktoś inny, i o nich też mówi. Spróbuj tego najpierw, jeśli coś na serwerze jest uszkodzone.

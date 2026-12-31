@@ -36,7 +36,7 @@
   "ask_runs": "**Poběží znovu:** jeho programy a zapnuté úlohy cronu, například pro odesílání e-mailů, a na web se dostanou návštěvníci. Pokud byl web tehdy vypnutý, zůstane vypnutý.",
   "ask_gets_in": "**Znovu získá přístup:** každý, kdo má některý z tehdejších klíčů SSH, i když ten klíč od té doby někdo smazal.",
   "ask_in_the_way": "**Překážka:** {why} Obnovení selže, dokud se to neopraví.",
-  "ask_network_unknown": "**Není známo:** kam dalšího se web potom v síti dostane. {why} Pokud měl výjimky, budou znovu platit, i když je tu dnes na portu 3000 nebo na adrese 10.0.0.5 něco jiného. Pokud ho vrátíte, podívejte se potom na jeho kartu Síť. Pokud byl web reverzní proxy, bude za ním znovu tehdejší aplikace. Ta není součástí webu a nic ji tu neomezuje.",
+  "ask_network_unknown": "**Není známo:** kam ještě se web potom v síti dostane. {why} Pokud měl výjimky, budou znovu platit, i když je tu dnes na portu 3000 nebo na adrese 10.0.0.5 něco jiného. Pokud ho vrátíte, podívejte se potom na jeho kartu Síť. Pokud byl web reverzní proxy, bude za ním znovu tehdejší aplikace. Ta není součástí webu a nic ji tu neomezuje.",
   "not_read_in_time": "Zálohu se nepodařilo včas přečíst.",
   "ask_requests_again": "Požadavky na web tam budou znovu směřovat.",
   "ask_closed": "**Dostupné v síti:** internet, databáze webu, weby na tomto serveru (ne přes HTTP/3) a servery DNS.",

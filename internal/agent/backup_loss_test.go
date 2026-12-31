@@ -1127,6 +1127,32 @@ func TestAFailedBackupTellsHowToGoOnWithoutIt(t *testing.T) {
 	}
 }
 
+// The command that a restore names next is about the same place and the same part as the one that was typed.
+func TestTheNextCommandOfARestoreForgetsNothing(t *testing.T) {
+	s, r, _ := backupServer(t)
+	remote := s.remote(t)
+	at := func(days int) time.Time { return s.now().AddDate(0, 0, -days) }
+	r.repos[localAddress].snapshots = []fakeSnapshot{madeAt("a.test", "", at(6)), madeAt("a.test", api.BackupBeforeDeletion, at(5)), madeAt("gone.test", api.BackupBeforeDeletion, at(5))}
+	r.repos[remote].snapshots = []fakeSnapshot{madeAt("gone.test", api.BackupBeforeDeletion, at(1))} // the newer one
+	for place, want := range map[string]string{"": "restore --site gone.test", api.BackupLocal: "restore --site gone.test --from local", api.BackupRemote: "restore --site gone.test --from remote"} {
+		var said []string
+		_, _ = s.RestoreAll(t.Context(), place, func(line string) { said = append(said, line) }) // an error where no other site is
+		if !slices.ContainsFunc(said, func(line string) bool { return strings.HasSuffix(line, want) }) {
+			t.Errorf("--all from %q: %q", place, said)
+		}
+	}
+	for want, o := range map[string]RestoreOptions{"--snapshot ID": {Files: true, Databases: true}, "--snapshot ID --files": {Files: true}, "--snapshot ID --db": {Databases: true}} {
+		var said []string
+		o.Site = domain(t, "a.test")
+		if _, _, err := s.findSnapshot(t.Context(), o, func(line string) { said = append(said, line) }); err != nil {
+			t.Fatal(err)
+		}
+		if len(said) != 1 || !strings.HasSuffix(said[0], want) {
+			t.Errorf("want %q: %q", want, said)
+		}
+	}
+}
+
 // Somebody has typed the key of an earlier server into the file.
 func TestTheKeyInTheFileMayBeTyped(t *testing.T) {
 	s, _, _ := backupServer(t)

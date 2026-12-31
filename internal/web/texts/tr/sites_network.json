@@ -95,7 +95,7 @@
   "ask_network_secrets": "**Ayrıca kapalı kalacak:** {addresses}, çünkü bulut hizmetleri bir sunucunun gizli bilgilerini oradan dağıtır.",
 
   "ask_remove": "{site} sitesi, istisna gerektirmeyenler dışında, bundan sonra şuraya erişemeyecek: {exception}.",
-  "ask_remove_covered": "{site} sitesi şuraya erişmeye devam eder ve orada hiçbir şey sona ermez: {exception}. Bu, izni süren şu istisnanın bir parçası: {other}.",
+  "ask_remove_covered": "{site} sitesi şuraya erişmeye devam eder ve hiçbir bağlantı kesilmez: {exception}. Bu, izni süren şu istisnanın bir parçası: {other}.",
   "ask_remove_left": "**Hâlâ tek tek izin verilenler:** {exceptions}.",
   "ask_remove_none_left": "**Hâlâ tek tek izin verilenler:** başka hiçbir şey.",
 

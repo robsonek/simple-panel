@@ -532,10 +532,14 @@ func (h *health) aboutServer() {
 	}
 }
 
-// aboutDatabases says of which databases the direct access is not as it is to be. Somebody who may still get in is urgent.
+// aboutDatabases says of which databases the direct access is not as it is to be, in a warning for each of the two ways. Somebody who
+// may still get in is urgent, and a new password keeps him out, whatever the reason is.
 func (h *health) aboutDatabases() {
 	for _, open := range []bool{true, false} {
-		w := warning{Key: "database-access", Kind: map[bool]string{true: "danger", false: "warning"}[open], Title: texts.Of("warnings.database_access"), Path: "/sites", Link: goToSite}
+		w := warning{Key: "database-access", Kind: "warning", Title: texts.Of("warnings.database_closed"), Path: "/sites", Link: goToSite}
+		if open {
+			w.Kind, w.Title = "danger", texts.Of("warnings.database_open")
+		}
 		for _, db := range h.Server.Databases {
 			if db.Open != open {
 				continue
@@ -546,7 +550,9 @@ func (h *health) aboutDatabases() {
 			w.Names = append(w.Names, db.Name)
 		}
 		if len(w.Names) > 0 {
-			w.Text = texts.Of("warnings.database_access_text", "databases", w.Names)
+			if w.Text = texts.Of("warnings.database_closed_text", "databases", w.Names); open {
+				w.Text = texts.Of("warnings.database_open_text", "databases", w.Names)
+			}
 			h.warn(w)
 		}
 	}

@@ -2,13 +2,13 @@
 
 Niektórych ustawień nie ma w panelu. Możesz wprowadzić je na serwerze, we własnych plikach, których panel nigdy nie zmienia.
 
-Pliki samego panelu nie są na to miejscem: zapisuje je od nowa w ciągu sześciu godzin oraz zawsze, gdy zmieniasz coś, czego dotyczą. Twoja zmiana wtedy przepada i nie zostaje żadna jej kopia. Większość z nich zaczyna się od `# Managed by simple-panel`. Cztery wracają później: te dla logowania przez SSH, dla `sudo` i dla źródeł pakietów, gdy ponownie uruchomisz `sudo simple-panel setup`, a harmonogram kopii zapasowych, gdy wybierzesz go na stronie **Kopie zapasowe**.
+Pliki samego panelu się do tego nie nadają: panel zapisuje je od nowa w ciągu sześciu godzin oraz zawsze, gdy zmieniasz coś, czego dotyczą. Twoja zmiana wtedy przepada i nie zostaje żadna jej kopia. Większość z nich zaczyna się od `# Managed by simple-panel`. Cztery wracają później: te dla logowania przez SSH, dla `sudo` i dla źródeł pakietów, gdy ponownie uruchomisz `sudo simple-panel setup`, a harmonogram kopii zapasowych, gdy wybierzesz go na stronie **Kopie zapasowe**.
 
 | Czego dotyczą | Gdzie wpisać własne ustawienia | Kiedy zaczynają działać |
 |---|---|---|
 | nginx, dla jednej witryny | `/etc/nginx/simple-panel.d/DOMAIN/own.conf` | `sudo simple-panel nginx reload` |
 | nginx jako całość | `/etc/nginx/simple-panel.d/all/own.conf` | `sudo simple-panel nginx reload` |
-| PHP, dla wszystkich witryn z jedną wersją | `/etc/php/VERSION/fpm/conf.d/99-own.ini` dla stron, a `/etc/php/VERSION/cli/conf.d/99-own.ini` dla zadań crona, programów i SSH | Uruchom ponownie PHP witryn na stronie **Serwer**, a programy na zakładce **Programy** ich witryny |
+| PHP, dla wszystkich witryn z jedną wersją | `/etc/php/VERSION/fpm/conf.d/99-own.ini` dla stron WWW, a `/etc/php/VERSION/cli/conf.d/99-own.ini` dla zadań crona, programów i SSH | Uruchom ponownie PHP witryn na stronie **Serwer**, a programy na zakładce **Programy** ich witryny |
 | MariaDB | `/etc/mysql/mariadb.conf.d/99-own.cnf` | Uruchom ponownie MariaDB na stronie **Serwer** |
 | fail2ban | `/etc/fail2ban/jail.local` | Uruchom ponownie fail2ban na stronie **Serwer** |
 | Serwer SSH | `/etc/ssh/sshd_config.d/50-own.conf` | `sudo sshd -t && sudo systemctl reload ssh` |
@@ -22,7 +22,7 @@ Jeśli panel ustawia to samo, dla PHP, SSH i usług obowiązuje jego wartość: 
 
 ## Dyrektywy dla nginx
 
-Miejsce tych dla jednej witryny jest w `/etc/nginx/simple-panel.d/DOMAIN/*.conf`, z Twoją domeną zamiast `DOMAIN`. Tego katalogu nie ma, dopóki go nie utworzysz:
+Dyrektywy dla jednej witryny wpisz do plików `/etc/nginx/simple-panel.d/DOMAIN/*.conf`, z Twoją domeną zamiast `DOMAIN`. Tego katalogu nie ma, dopóki go nie utworzysz:
 
 ```sh
 sudo mkdir -p /etc/nginx/simple-panel.d/example.com
@@ -32,7 +32,7 @@ sudo simple-panel nginx reload
 
 Ostatnie polecenie sprawdza wszystko, czego nginx używa na tym serwerze, i wczytuje to na nowo tylko wtedy, gdy jest poprawne. Zwykłe `sudo nginx -t` sprawdza inny plik, którego ten serwer nie używa, i nic nie mówi o Twoim.
 
-**Jeśli nginx odrzuca Twój plik,** witryny działają dalej z tym, co nginx wczytał wcześniej. Ale dopóki plik nie jest poprawny, nie można zmienić niczego w żadnej witrynie, a po ponownym uruchomieniu serwera nginx by nie wystartował. To polecenie i strona każdej witryny mówią, o którą linię chodzi.
+**Jeśli nginx odrzuca Twój plik,** witryny działają dalej z tym, co nginx wczytał wcześniej. Ale dopóki plik nie jest poprawny, nie można zmienić niczego w żadnej witrynie, a po ponownym uruchomieniu serwera nginx by nie wystartował. Polecenie z przykładu i strona każdej witryny podają, w którym wierszu jest błąd.
 
 Ten przykład działa dla każdego rodzaju witryny. Sprawia, że inne witryny nie mogą pokazywać Twojej na swoich stronach:
 
@@ -113,4 +113,4 @@ Nie instaluj drugiego serwera WWW, drugiej bazy danych ani drugiego panelu. Redi
 
 Konto dla człowieka utwórz poleceniem `sudo adduser NAME`.
 
-Każde konto ma numer, a numery od 20000 do 29999 należą do witryn. Kto ma jeden z nich, liczy się jako witryna: nie może otwierać portów i ma [jeszcze inne ograniczenia](security.md#what-a-site-cannot-do). `adduser` bierze najniższy wolny numer od 1000, a instalator sprawia, że `useradd` też daje niższe, przez `UID_MAX` i `GID_MAX` w `/etc/login.defs`. Po prostu nie wybieraj samodzielnie żadnego z tych numerów. Jeśli przy przejściu na następną wersję Debian zapyta, co zrobić z tym plikiem, zachowaj swój albo wykonaj potem jeszcze raz `sudo simple-panel setup`.
+Każde konto ma numer, a numery od 20000 do 29999 należą do witryn. Kto ma jeden z nich, jest traktowany jak witryna: nie może otwierać portów i ma [jeszcze inne ograniczenia](security.md#what-a-site-cannot-do). `adduser` bierze najniższy wolny numer od 1000, a instalator pilnuje, żeby `useradd` też nie sięgał po numery witryn, przez `UID_MAX` i `GID_MAX` w `/etc/login.defs`. Po prostu nie wybieraj samodzielnie żadnego z tych numerów. Jeśli przy przejściu na następną wersję Debian zapyta, co zrobić z tym plikiem, zachowaj swój albo wykonaj potem jeszcze raz `sudo simple-panel setup`.

@@ -331,7 +331,7 @@ func TestExceptionsThatCoverEachOther(t *testing.T) {
 		return p.change(p.get(p.path), p.path+"/remove", "exception", exception)
 	}
 	res := remove("10.0.0.5 port 5432")
-	wantText(t, "a part", res, "a.example still reaches 10.0.0.5 port 5432, and nothing ends there: it is part of 10.0.0.0/24, which stays allowed.")
+	wantText(t, "a part", res, "a.example still reaches 10.0.0.5 port 5432, and no connection is cut off: it is part of 10.0.0.0/24, which stays allowed.")
 	if text := res.text(); strings.Contains(text, "will not reach") || strings.Contains(text, "Connection refused") {
 		t.Errorf("it says that something ends: %s", text)
 	}

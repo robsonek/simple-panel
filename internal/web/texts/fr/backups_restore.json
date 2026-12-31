@@ -39,7 +39,7 @@
   "ask_runs": "**Fonctionnent de nouveau :** ses programmes et ses tâches cron activées, par exemple pour envoyer des e-mails, et les visiteurs accèdent au site. Si le site était alors désactivé, il le reste.",
   "ask_gets_in": "**Retrouve un accès :** quiconque a l’une des clés SSH de cette époque, même si quelqu’un a supprimé la clé depuis.",
   "ask_in_the_way": "**Obstacle :** {why} La restauration échoue tant que ce n’est pas réparé.",
-  "ask_network_unknown": "**Inconnu :** ce que le site peut alors joindre d’autre sur le réseau. {why} S’il avait des exceptions, elles s’appliquent de nouveau, même si le port 3000 ou 10.0.0.5 est aujourd’hui autre chose ici. Si vous le remettez en place, regardez ensuite son onglet Réseau. Si c’était un proxy inverse, l’application derrière lui est de nouveau celle de cette époque. Elle ne fait pas partie du site, et rien ne la restreint ici.",
+  "ask_network_unknown": "**Inconnu :** ce que le site peut alors joindre d’autre sur le réseau. {why} S’il avait des exceptions, elles s’appliquent de nouveau, même si le port 3000 ou 10.0.0.5 est aujourd’hui autre chose ici. Si vous le remettez en place, regardez ensuite son onglet Réseau. Si c’était un proxy inverse, l’application derrière lui est de nouveau celle de cette époque. Elle ne fait pas partie du site, et rien ne la restreint ici.",
   "not_read_in_time": "La sauvegarde n’a pas pu être lue à temps.",
   "ask_requests_again": "Les requêtes adressées au site y vont de nouveau.",
   "ask_closed": "**Accès sur le réseau :** internet, ses bases de données, les sites web de ce serveur (pas par HTTP/3) et les serveurs DNS.",

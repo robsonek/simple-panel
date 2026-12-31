@@ -149,11 +149,11 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `service-replaced` | Another package has taken the place of cron |
 | `service-old-program` | A service still runs the program from before an update |
 | `network-rules` | The rules for what sites reach in the network are missing or out of date, or it is not known whether all sites wait for them |
-| `network-idle` | Sites do not start because of the rules for the network |
+| `network-idle` | Some sites still do not start, although the rules for the network are in place again |
 | `network-waited` | Sites did not start with the server because of the rules for the network |
 | `disk-full` | A disk is almost full |
 | `reboot-needed` | The server has to be restarted for an update |
-| `clock` | Nothing sets the clock of the server |
+| `clock` | The clock of the server is not synchronized |
 | `kernel-guard` | The kernel does not keep sites from opening ports or unusual kinds of sockets, or from the sockets of each other, the module for one of these kinds is still loaded, a site hears what the server starts, sites ran without all this since the server has started, or an account of a person is kept from what only sites should be |
 | `ssh-exceptions` | SSH makes exceptions for some connections |
 | `ssh-old-config` | The SSH server has not read its files since somebody has changed them |

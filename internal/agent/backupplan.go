@@ -16,6 +16,7 @@ import (
 // RetentionPlan is what a change means.
 type RetentionPlan struct {
 	Now, Then keeping // Now has no days if the file cannot be read
+	Once      bool    // see RetentionChange
 	Places    []RetentionPlace
 }
 
@@ -56,6 +57,9 @@ func (a *Agent) PlanRetention(ctx context.Context, change RetentionChange) (plan
 	repos, err := a.repositories()
 	if err != nil {
 		return plan, err
+	}
+	if plan.Once = change.Once; plan.Once {
+		repos = onThisServer(repos)
 	}
 	present, err := a.presentSites()
 	if err != nil {
@@ -150,6 +154,9 @@ func (p RetentionPlan) Question() string {
 	text, asks := "Backups are to be kept for "+p.Then.String()+". Until now it is "+p.Now.String()+".", false
 	if p.Now.Days == 0 {
 		text = "Backups are to be kept for " + p.Then.String() + ". What was kept until now is not known, because the file with it cannot be read."
+	}
+	if p.Once {
+		text = "On this server, only these backups stay now: " + p.Then.String() + ". For how long backups are kept from now on, and what is in a remote place, stays as it is."
 	}
 	for _, place := range p.Places {
 		if place.KeepsAll {

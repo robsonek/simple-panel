@@ -36,9 +36,9 @@ Mail wymienia to, co nowe, i podaje polecenie, które pomaga, jeśli takie jest.
 - **O tym, co minęło, mail przychodzi po kwadransie,** w którym problem się nie pojawił.
 - **O problemie, który trwa, dostajesz jeden mail,** i jeszcze jeden, jeśli się pogorszy. Każdy mail wymienia też to, co nadal trwa, i od kiedy.
 - **Przypomnienia:** jeśli od ostatniego maila minęły cztery godziny, a coś pilnego nadal trwa, przychodzi następny, a po dobie także o wszystkim innym. To, czego nie da się sprawdzić, nie wywołuje przypomnienia, na przykład program witryny, która jest już wyłączona.
-- **O tym, co ukryjesz, maile nie przychodzą:** **Ukryj** obok ostrzeżenia na stronie **Pulpit** kończy maile o nim, dopóki problem się nie pogorszy albo nie minie i nie wróci.
+- **O tym, co ukryjesz, maile nie przychodzą:** **Ukryj** obok ostrzeżenia na stronie **Pulpit** wstrzymuje maile o nim, dopóki problem się nie pogorszy albo nie minie i nie wróci.
 - **Żaden mail nie czeka na inny.** Serwer sprawdza wszystko co pięć minut, a to, o czym trzeba wtedy powiedzieć, jest w jednym mailu. Liczba maili nie jest ograniczona. O tym, co minęło i wróciło, dostajesz nowy mail, za każdym razem.
-- **Tego, co skończy się wcześniej,** na przykład minutowej przerwy, nie ma w żadnym mailu.
+- **O tym, co minie, zanim przyjdzie pora na mail,** na przykład o minutowej przerwie, mail nie przychodzi.
 - **Mail wymienia najwyżej 50 rzeczy każdego rodzaju,** najpierw te pilne, i mówi, ile jest jeszcze. Wszystkie są na pulpicie.
 
 To, czego nie udało się sprawdzić, nie liczy się ani jako problem, ani jako rozwiązane. Dopóki więc witryna jest zmieniana albo wyłączona, żaden mail nie mówi, że jej zepsuty program znów działa: przyjdzie dopiero wtedy, gdy uda się to sprawdzić. To, co tylko trwa, też nie wywołuje maila: kopia zapasowa, która zajmuje pół nocy, aktualizacja, która zatrzymuje usługę na kilka minut, przywracanie albo zamawianie certyfikatu. Jeśli czegoś nie da się ustalić przez sześć godzin, przychodzi o tym osobny mail.

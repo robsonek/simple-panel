@@ -35,7 +35,7 @@ W sieci witryna może używać TCP, UDP i pinga, a niczego więcej strony intern
 
 Programy witryny mogą rozmawiać ze sobą przez gniazdo, które jest plikiem w jej katalogu. Witryna nie może połączyć się z gniazdem o nazwie abstrakcyjnej, którą zapisuje się jako `@name` i która nie jest plikiem, nawet z własnym. Nadal może na takim gnieździe nasłuchiwać, a inni użytkownicy serwera mogą się z nim tam połączyć, więc niech program nasłuchuje na pliku.
 
-Ta blokada działa, zanim uruchomi się pierwszy program witryny. Po aktualizacji, która to wprowadza, gniazdo otwarte już wcześniej zostaje, dopóki jego program się nie zakończy.
+Ta blokada działa, zanim uruchomi się pierwszy program witryny.
 
 ### Jej programy
 
@@ -49,7 +49,7 @@ Do [Redisa](redis.md) witryny ma dostęp tylko ona sama i każdy, kto uruchamia 
 
 Witryna łączy się z usługami na serwerze i w jego sieciach prywatnych tylko wtedy, gdy [na to zezwolisz](sites.md#what-a-site-reaches). Aplikacji za odwrotnym proxy to nie ogranicza. Wymagaj uwierzytelniania także wtedy, gdy usługa nasłuchuje tylko na localhost. Daj każdej witrynie osobne dane logowania, z dostępem tylko do danych tej witryny.
 
-Bez żadnego wyjątku witryna nadal może łączyć się z tym:
+Nawet bez żadnego wyjątku witryna ma dostęp do tego:
 
 - **Serwery nazw:** port 53 tego serwera i adresów w sieciach prywatnych, przez UDP i TCP. Jeśli masz tam serwer nazw, który bez klucza przyjmuje zmiany albo wydaje całe strefy, ustaw w nim klucz.
 - **Cały internet.** Jeśli publiczny adres tego serwera nie jest na samym serwerze, tylko u Twojego dostawcy, jak w AWS, Google Cloud i Oracle Cloud, należy on do internetu: witryna ma tam wtedy dostęp do tego, do czego mają wszyscy, na przykład do SSH i panelu, o ile pozwalają na to zapory.

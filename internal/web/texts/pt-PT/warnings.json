@@ -71,7 +71,7 @@
   "network_unsure": "Não se sabe se todos os sites esperam pelas suas regras",
   "network_unsure_text": "As regras estão em vigor. Mas um site cujos ficheiros estejam danificados poderia arrancar sem elas depois de um reinício do servidor. O painel volta a verificar de poucos em poucos minutos.",
   "network_waited": "Há sites que não arrancaram com o servidor",
-  "network_waited_text": "As regras sobre aquilo a que acedem na rede não puderam ser carregadas nessa altura, e sem elas nenhum site arranca: {sites}. O painel inicia-os assim que as regras lá estiverem. Isto pode voltar a acontecer no próximo arranque, e este aviso mantém-se até lá. Para ver porquê, execute no servidor:",
+  "network_waited_text": "Estes sites não arrancaram nessa altura, porque não foi possível carregar as regras sobre aquilo a que acedem na rede: {sites}. O painel inicia-os assim que as regras lá estiverem. Isto pode voltar a acontecer no próximo arranque, e este aviso mantém-se até lá. Para ver porquê, execute no servidor:",
 
   "guard_name": "Um site consegue saber o que este servidor inicia",
   "guard_name_text": "Com isso, não pode fazer mais nada além de o saber. Para acabar com isso, desative esse site no painel. Os programas dele terminam em meio minuto, no máximo, e logo a seguir o painel ocupa o nome, por isso esta linha desaparece. Depois, volte a ativar o site. Um reinício do servidor também acaba com isso.",
@@ -86,8 +86,10 @@
   "firewall_off": "A firewall está desativada",
   "firewall_open": "A firewall deixa entrar tudo o que nenhuma regra abrange",
   "firewall_text": "Assim, é possível aceder do exterior a todos os programas deste servidor que estejam à escuta numa porta, incluindo os dos sites.",
-  "database_access": "O acesso direto às bases de dados não está como devia",
-  "database_access_text": "Ninguém entra, embora esteja ativado, ou talvez alguém ainda entre, embora esteja desativado: {databases}. O separador **Bases de dados** do site diz porquê.",
+  "database_closed": "O acesso direto está ativado, mas ninguém entra",
+  "database_closed_text": "Os programas nos endereços da lista não conseguem ligar-se a {databases}. O separador **Bases de dados** do site diz porquê.",
+  "database_open": "O acesso direto está desativado, mas talvez alguém ainda consiga entrar",
+  "database_open_text": "Quem conhece a palavra-passe talvez ainda consiga entrar em {databases}. Não espere: no separador **Bases de dados** do site, abra **Ativar** e escolha **Nova palavra-passe**. A partir daí, a palavra-passe atual deixa de ser válida.",
 
   "ssh_exceptions": "O SSH neste servidor abre exceções, que deixam entrar algumas pessoas com palavra-passe ou como root",
   "ssh_exceptions_text": "O painel não sabe quais. Se não quiser isso, remova estas linhas:",

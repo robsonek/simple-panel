@@ -33,6 +33,6 @@
   "site_busy": "Another change of this site has not ended yet.",
   "site_changed_not_restored": "The site was changed meanwhile. Nothing was restored. Open the site again.",
   "failed": "The panel could not do this. The reason is in its log on the server.",
-  "disk_full": "The disk of the server is full, so the panel cannot store anything. Free some space over SSH, for example by keeping fewer backups: `sudo simple-panel backup retention --days 7`. It says how many go before it deletes them.",
-  "disk_full_freed": "The disk of the server is full, so the panel cannot store anything. It has just freed the small reserve that it keeps for this, so try the same once more, and then disable or delete what fills the disk. If it does not work, free some space over SSH, for example by keeping fewer backups: `sudo simple-panel backup retention --days 7`. It says how many go before it deletes them."
+  "disk_full": "The disk of the server is full, so the panel cannot store anything. Free some space over SSH, for example by deleting older backups on this server: `sudo simple-panel backup retention --days 7 --once`. It says how many go before it deletes them.",
+  "disk_full_freed": "The disk of the server is full, so the panel cannot store anything. It has just freed the small reserve that it keeps for this, so try the same once more, and then disable or delete what fills the disk. If it does not work, free some space over SSH, for example by deleting older backups on this server: `sudo simple-panel backup retention --days 7 --once`. It says how many go before it deletes them."
 }

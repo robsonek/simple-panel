@@ -89,7 +89,7 @@ func TestTurnOnDirectAccess(t *testing.T) {
 		t.Fatalf("done without a code: %q", p.asked())
 	}
 	res := p.confirm(question)
-	wantText(t, "the password", res, "Direct access to shop Copy the password now.", "Password "+dbPassword+" Copy User shop-remote Copy Server example.com Copy Port 3306 Copy Database shop Copy", "Turn on SSL in the program, or MariaDB refuses it. Being turned on Show progress",
+	wantText(t, "the password", res, "Direct access to shop Copy the password now.", "Password "+dbPassword+" Copy User shop-remote Copy Server example.com Copy Port 3306 Copy Database shop Copy", "Turn on SSL in the program, or MariaDB refuses the connection. Being turned on Show progress",
 		"shop Being turned on Only 203.0.113.9 and 2001:db8:1:2::/64")
 	if want := []string{`db.remote_password {"Site":"a.example","Name":"shop","ID":"id-shop","Passwords":0}`}; !slices.Equal(p.asked(), want) {
 		t.Errorf("asked %q", p.asked())
@@ -183,7 +183,7 @@ func TestAFailureThatTheLookHasFinished(t *testing.T) {
 	p.finish(store.JobInterrupted, "")
 	wantText(t, "still on", p.get(path), failed)
 	p.change(func(db *api.Database) { db.Remote.From, db.Remote.Trouble = nil, api.RemoteUnknown })
-	const notOff = "It is not certain that nobody gets in any more. The panel tries again every minute."
+	const notOff = "Somebody may still get in. The panel tries again every minute."
 	wantText(t, "not off yet", p.get(path), "shop Not known "+notOff+" "+failed+" Turn on")
 	wantText(t, "the overview", p.get(strings.TrimSuffix(path, "/databases")+"?now=1"), notOff)
 	p.change(func(db *api.Database) { db.Remote.Trouble = "" })
@@ -195,7 +195,7 @@ func TestAFailureThatTheLookHasFinished(t *testing.T) {
 func TestDirectAccessThatIsOn(t *testing.T) {
 	p, path := directPanel(t, "203.0.113.9", "2001:db8:1:2::/64")
 	page := p.get(path)
-	wantText(t, "on", page, "shop On Only 203.0.113.9 and 2001:db8:1:2::/64 Change Server example.com Copy Port 3306 Copy Database shop Copy User shop-remote Copy The password was shown once. Turn on SSL in the program, or MariaDB refuses it.", "Continue New password Turn off")
+	wantText(t, "on", page, "shop On Only 203.0.113.9 and 2001:db8:1:2::/64 Change Server example.com Copy Port 3306 Copy Database shop Copy User shop-remote Copy The password was shown once. Turn on SSL in the program, or MariaDB refuses the connection.", "Continue New password Turn off")
 	if form := page.form(path + "/direct/change"); form.Get("addresses") != "203.0.113.9\n2001:db8:1:2::/64" {
 		t.Errorf("the form begins with %v", form)
 	}
@@ -262,13 +262,13 @@ func TestTheQuestionBeforeDirectAccess(t *testing.T) {
 		rights   string
 		says     []string // none if it is done without a question
 	}{
-		"another address":        {before: []string{"203.0.113.9"}, wants: "203.0.113.9 203.0.113.10", says: []string{lets, "203.0.113.9 and 203.0.113.10. New: 203.0.113.10.", code}},
+		"another address":        {before: []string{"203.0.113.9"}, wants: "203.0.113.9 203.0.113.10", says: []string{lets, "203.0.113.9 and 203.0.113.10. New access: 203.0.113.10.", code}},
 		"a wider one":            {before: []string{"203.0.113.9"}, wants: "203.0.113.0/24", says: []string{lets, code}},
 		"a wider one, the same":  {before: []string{"203.0.113.0"}, wants: "203.0.113.0/24", says: []string{lets, code}},
 		"the same":               {before: []string{"203.0.113.9"}, wants: "203.0.113.9"},
 		"one less":               {before: []string{"203.0.113.9", "203.0.113.10"}, wants: "203.0.113.9", says: []string{"This takes 203.0.113.10 " + off}},
 		"a narrower one":         {before: []string{"203.0.113.0/24"}, wants: "203.0.113.9", says: []string{"This takes 203.0.113.0/24 " + off}},
-		"another one instead":    {before: []string{"203.0.113.9"}, wants: "192.0.2.7", says: []string{lets, "New: 192.0.2.7.", "This takes 203.0.113.9 " + off, code}},
+		"another one instead":    {before: []string{"203.0.113.9"}, wants: "192.0.2.7", says: []string{lets, "New access: 192.0.2.7.", "This takes 203.0.113.9 " + off, code}},
 		"only read":              {before: []string{"203.0.113.9"}, wants: "203.0.113.9", rights: "read"},
 		"no longer only read":    {before: []string{"203.0.113.9"}, readOnly: true, wants: "203.0.113.9", rights: "write", says: []string{"read and change everything in it", code}},
 		"only read from more":    {before: []string{"203.0.113.9"}, readOnly: true, wants: "203.0.113.0/24", says: []string{"and read everything in it", code}},
@@ -294,7 +294,7 @@ func TestTheQuestionBeforeDirectAccess(t *testing.T) {
 		}
 		wantText(t, name, res, tt.says...)
 		for _, never := range []string{restart, off, code, "admin@%"} {
-			if len(tt.before) == 0 && strings.Contains(res.text(), "New: ") {
+			if len(tt.before) == 0 && strings.Contains(res.text(), "New access: ") {
 				t.Errorf("%s: all of them are new: %s", name, res.text())
 			}
 			if strings.Contains(res.text(), never) != strings.Contains(strings.Join(tt.says, " "), never) {
@@ -464,24 +464,34 @@ func TestDirectAccessInTheReport(t *testing.T) {
 	p := newServerPanel(t)
 	site := p.activeSite("a.example")
 	p.status.Databases = []api.DatabaseTrouble{{Site: site.Spec.Domain, Name: "blog"}, {Site: domain("gone.example"), Name: "news", Open: true}, {Site: site.Spec.Domain, Name: "shop", Open: true}, {Site: site.Spec.Domain, Name: "wiki"}}
-	var found []string
-	for _, problem := range p.serverReport().Problems {
-		if problem.Key == "database-access" {
-			found = append(found, problem.Level+" "+strings.Join(problem.Names, "+"))
+	wantBoth := func(report status.Report) {
+		t.Helper()
+		var found []string
+		for _, problem := range report.Problems {
+			if problem.Key == "database-access" {
+				found = append(found, problem.Level+" "+strings.Join(problem.Names, "+")+": "+problem.Title)
+				if about := strings.Join(problem.Names, " and "); !strings.Contains(problem.Text, " to "+about+".") || strings.Contains(problem.Text, "New password") != (problem.Level == "danger") {
+					t.Errorf("%s: %s", problem.Title, problem.Text)
+				}
+			}
+		}
+		if want := []string{"danger news+shop: Direct access is off, but somebody may still get in", "warning blog+wiki: Direct access is on, but nobody gets in"}; !slices.Equal(found, want) {
+			t.Errorf("%q, want %q", found, want)
 		}
 	}
-	if want := []string{"danger news+shop", "warning blog+wiki"}; !slices.Equal(found, want) {
-		t.Errorf("%q, want %q", found, want)
-	}
+	wantBoth(p.serverReport())
 	if home := p.get("/"); strings.Count(home.body, `href="`+sitePath(site)+`/databases"`) != 2 {
 		t.Errorf("not both lead to the tab: %q", regexp.MustCompile(`href="/sites[^"]*"`).FindAllString(home.body, -1))
 	}
 	// It was so before MariaDB fell silent: that is said, and that nobody knows it now.
 	p.status.DatabasesUnknown = true
-	if report := p.serverReport(); !report.CanHave("database-access", "") || !slices.ContainsFunc(report.Problems, func(one status.Problem) bool { return one.Key == "database-access" }) {
-		t.Errorf("it is one of both only: %+v", report)
+	report := p.serverReport()
+	wantBoth(report)
+	if !report.CanHave("database-access", "") {
+		t.Errorf("not known, and the report does not say so: %+v", report.Unknown)
 	}
-	wantText(t, "both", p.get("/"), "Direct access to databases is not as it should be", "could not be checked: the direct access to databases")
+	wantText(t, "both", p.get("/"), "Direct access is off, but somebody may still get in", "may still get in to news and shop.",
+		"Direct access is on, but nobody gets in", "cannot connect to blog and wiki.", "could not be checked: the direct access to databases")
 	p.status.Databases = nil
 	if report := p.serverReport(); !report.CanHave("database-access", "") {
 		t.Errorf("not known, and the report takes it for solved: %+v", report.Unknown)

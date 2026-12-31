@@ -90,7 +90,7 @@
   "kept_all": "as long as the storage keeps them. This server deletes nothing there.",
   "nobody_said": "Not said yet",
   "nothing_deleted_there": "Nothing is deleted there until you say for how many days.",
-  "keep_longer": "Say for how many days all are kept, at least 3, and for how many of the last weeks and months the newest one of each is. The command says how many backups go before it deletes any:",
+  "keep_longer": "Say for how many days all backups are kept, at least 3, and for how many weeks and months the newest one of each. The command says how many backups go before it deletes any:",
   "what_goes": "What is older goes for good: from this server at once, from the remote place with the next backup.",
   "read_more": "Read more",
   "remote_place": "Remote place",

@@ -33,6 +33,6 @@
   "site_busy": "Un’altra modifica di questo sito non è ancora terminata.",
   "site_changed_not_restored": "Nel frattempo il sito è stato modificato. Non è stato ripristinato nulla. Apri di nuovo il sito.",
   "failed": "Il pannello non è riuscito a farlo. Il motivo è nel suo log sul server.",
-  "disk_full": "Il disco del server è pieno, quindi il pannello non può salvare nulla. Libera spazio tramite SSH, per esempio conservando meno backup: `sudo simple-panel backup retention --days 7`. Il comando dice quanti ne elimina prima di eliminarli.",
-  "disk_full_freed": "Il disco del server è pieno, quindi il pannello non può salvare nulla. Ha appena liberato la piccola riserva che tiene per questi casi, quindi riprova ancora una volta, e poi disattiva o elimina ciò che riempie il disco. Se non funziona, libera spazio tramite SSH, per esempio conservando meno backup: `sudo simple-panel backup retention --days 7`. Il comando dice quanti ne elimina prima di eliminarli."
+  "disk_full": "Il disco del server è pieno, quindi il pannello non può salvare nulla. Libera spazio tramite SSH, per esempio eliminando i backup più vecchi su questo server: `sudo simple-panel backup retention --days 7 --once`. Il comando dice quanti ne elimina prima di eliminarli.",
+  "disk_full_freed": "Il disco del server è pieno, quindi il pannello non può salvare nulla. Ha appena liberato la piccola riserva che tiene per questi casi, quindi riprova ancora una volta, e poi disattiva o elimina ciò che riempie il disco. Se non funziona, libera spazio tramite SSH, per esempio eliminando i backup più vecchi su questo server: `sudo simple-panel backup retention --days 7 --once`. Il comando dice quanti ne elimina prima di eliminarli."
 }

@@ -183,21 +183,21 @@ func serverTroubles() []serverTrouble {
 		}, "/server", []string{"The rules for what sites reach in the network are missing or out of date", "could not be brought up to date: no.", "and they may not start after a restart of the server", "sudo systemctl status simple-panel-network"}},
 		{"sites that do not start", func(p *serverPanel, _ store.Site) {
 			p.status.NetworkProblem, p.status.NetworkInPlace, p.status.NetworkIdle = "the rules are there again, but these sites do not start: b.example", true, "b.example"
-		}, "/server", []string{"Sites do not start", "still do not start: b.example. The logs of each site say why."}},
+		}, "/server", []string{"Some sites do not start", "still do not start: b.example. The logs of each site say why."}},
 		{"a site of which a file cannot be read", func(p *serverPanel, _ store.Site) {
 			p.status.NetworkProblem, p.status.NetworkInPlace = "it cannot be told whether all sites wait for the rules: input/output error", true
 		}, "/server", []string{"It is not known whether all sites wait for their rules", "input/output error. The rules are in place."}},
-		{"sites that have waited", func(p *serverPanel, _ store.Site) { p.status.NetworkWaited = "a.example, b.example" }, "/server", []string{"Sites did not start with the server", "without them no site starts: a.example, b.example.", "journalctl --boot --unit=simple-panel-network"}},
+		{"sites that have waited", func(p *serverPanel, _ store.Site) { p.status.NetworkWaited = "a.example, b.example" }, "/server", []string{"Some sites did not start with the server", "could not be loaded: a.example, b.example.", "journalctl --boot --unit=simple-panel-network"}},
 		{"a module", func(p *serverPanel, _ store.Site) {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedModule, What: "the kernel has the module smc"}}
 		}, "/server", []string{"has a module that no site needs", "when the server restarts"}},
 
 		{"nobody gets in to a database", func(p *serverPanel, _ store.Site) {
 			p.status.Databases = []api.DatabaseTrouble{{Site: domain("a.example"), Name: "blog"}, {Site: domain("a.example"), Name: "shop"}}
-		}, "/sites/1/databases", []string{"Direct access to databases is not as it should be", "although it is off: blog and shop. The tab Databases of the site says why.", "Go to the site"}},
+		}, "/sites/1/databases", []string{"Direct access is on, but nobody gets in", "cannot connect to blog and shop. The tab Databases of the site says why.", "Go to the site"}},
 		{"somebody may still get in to one", func(p *serverPanel, _ store.Site) {
 			p.status.Databases = []api.DatabaseTrouble{{Site: domain("a.example"), Name: "shop", Open: true}}
-		}, "/sites/1/databases", []string{"Direct access to databases is not as it should be", "somebody may still get in although it is off: shop."}},
+		}, "/sites/1/databases", []string{"Direct access is off, but somebody may still get in", "may still get in to shop. Do not wait: on the tab Databases of the site, unfold Turn on and choose New password"}},
 		{"no backups", func(p *serverPanel, _ store.Site) { p.backups = api.BackupList{} }, "/backups", []string{"makes no backups"}},
 		{"old backup", func(p *serverPanel, _ store.Site) { p.backups.Places[0].LastSuccess = p.time.Add(-49 * time.Hour) }, "/backups", []string{"On this server", "more than 48 hours"}},
 		{"old hourly backup", func(p *serverPanel, _ store.Site) {

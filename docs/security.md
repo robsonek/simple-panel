@@ -35,7 +35,7 @@ In the network, a site can use TCP, UDP and ping, which is all that websites and
 
 Programs of a site can talk to each other over a socket that is a file in its directory. A site cannot connect to a socket with an abstract name, which is written as `@name` and is no file, not even to its own. It can still listen at one, and other users of the server reach it there, so let a program listen at a file.
 
-This counts before the first program of a site starts. After the update that brings it, a socket that is open already stays until its program ends.
+This counts before the first program of a site starts.
 
 ### Its programs
 

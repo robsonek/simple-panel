@@ -71,7 +71,7 @@
   "network_unsure": "Não se sabe se todos os sites esperam pelas regras deles",
   "network_unsure_text": "As regras estão em vigor. Mas um site cujos arquivos estão danificados poderia iniciar sem elas depois de um reinício do servidor. O painel verifica novamente a cada poucos minutos.",
   "network_waited": "Alguns sites não iniciaram com o servidor",
-  "network_waited_text": "As regras do que eles acessam na rede não puderam ser carregadas naquele momento, e sem elas nenhum site inicia: {sites}. O painel os inicia quando as regras estiverem lá. Isso pode acontecer novamente no próximo início, e este aviso fica até lá. Para ver o motivo, execute no servidor:",
+  "network_waited_text": "Estes sites não iniciaram naquele momento, porque não foi possível carregar as regras do que eles acessam na rede: {sites}. O painel os inicia quando as regras estiverem lá. Isso pode acontecer novamente no próximo início, e este aviso fica até lá. Para ver o motivo, execute no servidor:",
 
   "guard_name": "Um site consegue saber o que este servidor inicia",
   "guard_name_text": "A única coisa que ele pode fazer com isso é obter informações. Para acabar com isso, desative esse site no painel. Os programas dele terminam em até meio minuto, e logo depois o painel assume o nome, e então esta linha desaparece. Depois ative o site novamente. Um reinício do servidor também acaba com isso.",
@@ -86,8 +86,10 @@
   "firewall_off": "O firewall está desativado",
   "firewall_open": "O firewall deixa entrar todas as conexões para as quais não há regra",
   "firewall_text": "Qualquer programa neste servidor que escuta em uma porta pode então ser acessado de fora, também os dos sites.",
-  "database_access": "O acesso direto aos bancos de dados não está como deveria",
-  "database_access_text": "Ninguém entra, embora esteja ativado, ou talvez alguém ainda entre, embora esteja desativado: {databases}. A aba **Bancos de dados** do site diz por quê.",
+  "database_closed": "O acesso direto está ativado, mas ninguém entra",
+  "database_closed_text": "Os programas nos endereços da lista não conseguem se conectar a {databases}. A aba **Bancos de dados** do site diz por quê.",
+  "database_open": "O acesso direto está desativado, mas talvez alguém ainda consiga entrar",
+  "database_open_text": "Quem conhece a senha talvez ainda consiga entrar em {databases}. Não espere: na aba **Bancos de dados** do site, abra **Ativar** e escolha **Nova senha**. A partir daí, a senha atual deixa de valer.",
 
   "ssh_exceptions": "O SSH neste servidor tem exceções, que deixam algumas pessoas entrarem com senha ou como root",
   "ssh_exceptions_text": "O painel não consegue dizer quais pessoas. Se você não quer isso, remova estas linhas:",

@@ -20,7 +20,7 @@
   "counting": "comptage en cours…",
   "grown": {"one": "+{size} en {n} jour", "many": "+{size} en {n} de jours", "other": "+{size} en {n} jours"},
   "shrunk": {"one": "−{size} en {n} jour", "many": "−{size} en {n} de jours", "other": "−{size} en {n} jours"},
-  "not_all": "Tout n’a pas pu être compté, par exemple parce que le site a fermé un répertoire.",
+  "not_all": "Tout n’a pas pu être compté, par exemple parce que le site a interdit l’accès à un répertoire.",
 
   "failed": "Le dernier comptage a échoué : {reason}",
 

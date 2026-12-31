@@ -33,6 +33,6 @@
   "site_busy": "Bu sitenin başka bir değişikliği henüz bitmedi.",
   "site_changed_not_restored": "Site bu arada değiştirildi. Hiçbir şey geri yüklenmedi. Siteyi yeniden açın.",
   "failed": "Panel bunu yapamadı. Nedeni sunucudaki panel günlüğünde yazar.",
-  "disk_full": "Sunucunun diski dolu, bu yüzden panel hiçbir şey kaydedemiyor. SSH üzerinden yer açın, örneğin daha az yedek saklayarak: `sudo simple-panel backup retention --days 7`. Komut, silmeden önce kaç yedeğin silineceğini söyler.",
-  "disk_full_freed": "Sunucunun diski dolu, bu yüzden panel hiçbir şey kaydedemiyor. Panel bunun için ayırdığı küçük alanı az önce boşalttı; aynı şeyi bir kez daha deneyin, sonra diski dolduran şeyi devre dışı bırakın veya silin. İşe yaramazsa SSH üzerinden yer açın, örneğin daha az yedek saklayarak: `sudo simple-panel backup retention --days 7`. Komut, silmeden önce kaç yedeğin silineceğini söyler."
+  "disk_full": "Sunucunun diski dolu, bu yüzden panel hiçbir şey kaydedemiyor. SSH üzerinden yer açın, örneğin eski yedekleri silerek: `sudo simple-panel backup retention --days 7 --once`. Komut, silmeden önce kaç yedeğin silineceğini söyler.",
+  "disk_full_freed": "Sunucunun diski dolu, bu yüzden panel hiçbir şey kaydedemiyor. Panel bunun için ayırdığı küçük alanı az önce boşalttı; aynı şeyi bir kez daha deneyin, sonra diski dolduran şeyi devre dışı bırakın veya silin. İşe yaramazsa SSH üzerinden yer açın, örneğin eski yedekleri silerek: `sudo simple-panel backup retention --days 7 --once`. Komut, silmeden önce kaç yedeğin silineceğini söyler."
 }

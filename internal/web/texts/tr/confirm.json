@@ -29,7 +29,7 @@
   "do_change_the_program": "Programı değiştir",
   "do_change_the_schedule_of_the_backups": "Yedekleme sıklığını değiştir",
   "do_change_the_site": "Siteyi değiştir",
-  "do_change_who_reaches_ssh": "SSH’ye kimin ulaşacağını değiştir",
+  "do_change_who_reaches_ssh": "SSH’ye kimin ulaşabileceğini değiştir",
   "do_change_who_reaches_the_port": "Porta kimin ulaşabileceğini değiştir",
   "do_close_the_port": "Portu kapat",
   "do_create_the_site": "Siteyi oluştur",

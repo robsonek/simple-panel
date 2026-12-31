@@ -15,6 +15,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // firewallPanel is a panel whose agent knows about the firewall.
@@ -186,7 +187,7 @@ func TestFirewallFormErrors(t *testing.T) {
 		{[]string{"port", "80"}, "port", "Port 80/tcp is used by this server itself"},
 		{[]string{"port", "443"}, "port", "Port 443/tcp is used by this server itself"},
 		{[]string{"port", "443", "proto", "udp"}, "port", "Port 443/udp is used by this server itself"},
-		{[]string{"port", "3306"}, "port", "Port 3306 opens by itself for a database"},
+		{[]string{"port", "3306"}, "port", "The panel opens port 3306 when you turn on direct access"},
 		{[]string{"port", "3000"}, "port", "This port is in your list already."},
 		{[]string{"port", "3001", "who", "some", "source", "192.0.2.7 x"}, "source", `Invalid address "x"`},
 		{[]string{"port", "3001", "who", "some", "source", "0.0.0.0/0"}, "source", "This covers every address of IPv4 or of IPv6."},
@@ -323,9 +324,9 @@ func TestChangeWhoReachesAPort(t *testing.T) {
 		rules  int
 	}{
 		"the same":      {[]string{"who", "some", "source", "192.0.2.0/24\n2001:db8::/64"}, false, []string{"After this, port 9100/tcp is open to 192.0.2.0/24 and 2001:db8::/64 and nobody else.", "Let only 192.0.2.0/24 and 2001:db8::/64 reach port 9100/tcp"}, 2},
-		"fewer":         {[]string{"who", "some", "source", "192.0.2.7, 192.0.2.8"}, false, []string{"After this, port 9100/tcp is open to 192.0.2.7 and 192.0.2.8 and nobody else. No longer: 192.0.2.0/24 and 2001:db8::/64.", lockout, "Let only 192.0.2.7 and 192.0.2.8 reach port 9100/tcp"}, 2},
-		"others":        {[]string{"who", "some", "source", "192.0.2.7 198.51.100.7"}, true, []string{"is open to 192.0.2.7 and 198.51.100.7 and nobody else. New: 198.51.100.7.", lockout, "Let only 192.0.2.7 and 198.51.100.7 reach port 9100/tcp"}, 2},
-		"a wider range": {[]string{"who", "some", "source", "192.0.0.0/16 2001:db8::/64"}, true, []string{"New: 192.0.0.0/16.", "Let only 192.0.0.0/16 and 2001:db8::/64 reach port 9100/tcp"}, 2},
+		"fewer":         {[]string{"who", "some", "source", "192.0.2.7, 192.0.2.8"}, false, []string{"After this, port 9100/tcp is open to 192.0.2.7 and 192.0.2.8 and nobody else. No more access: 192.0.2.0/24 and 2001:db8::/64.", lockout, "Let only 192.0.2.7 and 192.0.2.8 reach port 9100/tcp"}, 2},
+		"others":        {[]string{"who", "some", "source", "192.0.2.7 198.51.100.7"}, true, []string{"is open to 192.0.2.7 and 198.51.100.7 and nobody else. New access: 198.51.100.7.", lockout, "Let only 192.0.2.7 and 198.51.100.7 reach port 9100/tcp"}, 2},
+		"a wider range": {[]string{"who", "some", "source", "192.0.0.0/16 2001:db8::/64"}, true, []string{"New access: 192.0.0.0/16.", "Let only 192.0.0.0/16 and 2001:db8::/64 reach port 9100/tcp"}, 2},
 		"many":          {[]string{"who", "some", "source", "192.0.2.9 192.0.2.1 192.0.2.3 192.0.2.7 192.0.2.5"}, false, []string{"192.0.2.1, 192.0.2.3, 192.0.2.5, 192.0.2.7 and 192.0.2.9 and nobody else.", lockout, "Let only 192.0.2.1, 192.0.2.3, 192.0.2.5 and 2 more reach port 9100/tcp"}, 5},
 		"two halves":    {[]string{"who", "some", "source", "192.0.2.0/25 192.0.2.128/25 2001:db8::/65 2001:db8::8000:0:0:0/65"}, false, []string{"is open to 192.0.2.0/24 and 2001:db8::/64 and nobody else.", "Let only 192.0.2.0/24 and 2001:db8::/64 reach port 9100/tcp"}, 2},
 		"everybody":     {[]string{"who", "all", "source", "192.0.2.7"}, true, []string{"After this, port 9100/tcp is open to everybody on the internet. Open ports are found within minutes", "Let everybody reach port 9100/tcp"}, 1},
@@ -339,7 +340,7 @@ func TestChangeWhoReachesAPort(t *testing.T) {
 		question := p.post("/firewall/port", p.row("9100", "tcp", append(tt.fields, "note", "Office")...)...)
 		says, title := tt.says[:len(tt.says)-1], tt.says[len(tt.says)-1]
 		wantText(t, name, question, append([]string{"Change who reaches the port"}, says...)...)
-		if question.inputs().Has(codeField) != tt.code || strings.Contains(question.text(), lockout) != slices.Contains(says, lockout) || strings.Contains(question.text(), "New: ") && !tt.code || (name == "everybody" || name == "two halves") && strings.Contains(question.text(), "No longer: ") {
+		if question.inputs().Has(codeField) != tt.code || strings.Contains(question.text(), lockout) != slices.Contains(says, lockout) || strings.Contains(question.text(), "New access: ") && !tt.code || (name == "everybody" || name == "two halves") && strings.Contains(question.text(), "No more access: ") {
 			t.Errorf("%s: %s", name, question.text())
 			continue
 		}
@@ -441,9 +442,9 @@ func TestChangeWhoReachesSSH(t *testing.T) {
 		"himself":   {nil, []string{"who", "some", "source", "192.0.2.1"}, false, []string{only + "192.0.2.1.", keys, stay}, "Let only 192.0.2.1 reach SSH"},
 		"others":    {nil, []string{"who", "some", "source", "198.51.100.0/24"}, false, []string{only, you, keys, stay}, "Let only 198.51.100.0/24 reach SSH"},
 		"IPv6":      {nil, []string{"who", "some", "source", "2001:db8::/64"}, false, []string{only, you, no4, keys, stay}, "Let only 2001:db8::/64 reach SSH"},
-		"one more":  {prefixes("192.0.2.1/32"), []string{"who", "some", "source", "192.0.2.1 192.0.2.9"}, true, []string{only, "New: 192.0.2.9.", stay}, "Let only 192.0.2.1 and 192.0.2.9 reach SSH"},
-		"one less":  {prefixes("192.0.2.1/32", "192.0.2.9/32"), []string{"who", "some", "source", "192.0.2.1"}, false, []string{only, "No longer: 192.0.2.9.", keys, stay}, "Let only 192.0.2.1 reach SSH"},
-		"another":   {prefixes("192.0.2.1/32", "192.0.2.9/32"), []string{"who", "some", "source", "192.0.2.1 203.0.113.0/24"}, true, []string{only, "New: 203.0.113.0/24. No longer: 192.0.2.9.", keys, stay}, "Let only 192.0.2.1 and 203.0.113.0/24 reach SSH"},
+		"one more":  {prefixes("192.0.2.1/32"), []string{"who", "some", "source", "192.0.2.1 192.0.2.9"}, true, []string{only, "New access: 192.0.2.9.", stay}, "Let only 192.0.2.1 and 192.0.2.9 reach SSH"},
+		"one less":  {prefixes("192.0.2.1/32", "192.0.2.9/32"), []string{"who", "some", "source", "192.0.2.1"}, false, []string{only, "No more access: 192.0.2.9.", keys, stay}, "Let only 192.0.2.1 reach SSH"},
+		"another":   {prefixes("192.0.2.1/32", "192.0.2.9/32"), []string{"who", "some", "source", "192.0.2.1 203.0.113.0/24"}, true, []string{only, "New access: 203.0.113.0/24. No more access: 192.0.2.9.", keys, stay}, "Let only 192.0.2.1 and 203.0.113.0/24 reach SSH"},
 		"everybody": {prefixes("192.0.2.1/32"), []string{"who", "all"}, true, []string{"After this, everybody on the internet reaches SSH and SFTP at port 22. Strangers try passwords there."}, "Let everybody reach SSH"},
 	} {
 		p := calmFirewall(t)
@@ -722,6 +723,9 @@ func TestTheRowOfTheDatabases(t *testing.T) {
 	if page := p.get("/firewall"); strings.Contains(page.text(), "3306") {
 		t.Errorf("no database is open: %s", page.text())
 	}
+	if within := texts.InEnglish(purposeInText(api.FixedPort{Purpose: api.DatabasesPurpose})); within != "databases" { // as "websites"
+		t.Errorf("within a sentence: %q", within)
+	}
 	p.activeSite("other.example", "kind", "static")
 	sites := p.databases("blog.example", "shop.example")
 	page := p.get("/firewall")
@@ -740,6 +744,7 @@ func TestTheRowOfTheDatabases(t *testing.T) {
 	wantText(t, "without rules for IPv6", p.get("/firewall"), "3306/tcp Open Databases , Only 192.0.2.7 and 2001:db8::/32 "+noIPv6)
 	p.state.Databases = p.state.Databases[1:]
 	wantText(t, "only IPv6", p.get("/firewall"), "3306/tcp Closed Databases , Only 2001:db8::/32 "+noIPv6, "1 of the ports of the server is not plainly open.")
+	wantText(t, "as a word for a port, and not for a connection", p.get("/firewall", "Accept-Language", "es"), "3306/tcp Cerrado ")
 	p.state.IPv6 = true
 	p.state.Fixed[len(p.state.Fixed)-1].Open = false
 	page = p.get("/firewall")
@@ -755,7 +760,7 @@ const saysLockout = "Whoever gets in only by a rule that goes cannot connect any
 func TestTheQuestionsAboutTheFirewall(t *testing.T) {
 	const (
 		notOurs = "These rules are not from the panel. They go as well: "
-		closing = "Some of them keep somebody out, who gets in afterwards wherever your list lets him: ufw deny from 203.0.113.9."
+		closing = "These keep somebody out: ufw deny from 203.0.113.9. Without them they get in wherever your list lets them."
 		extra   = "The panel has made these rules, but they are not in your list. They go as well: 5432/tcp to 192.0.2.0/24."
 	)
 	for name, tt := range map[string]struct {
@@ -771,11 +776,11 @@ func TestTheQuestionsAboutTheFirewall(t *testing.T) {
 			[]string{notOurs + "ufw allow 8080/tcp.", saysLockout}, []string{"ufw allow 8080/tcp"}, "This closes port 3000/tcp to everybody."},
 		"no answer": {func(p *firewallPanel) { p.state, p.stateErr = api.FirewallStatus{}, errors.New("no") }, true,
 			[]string{"So it is not known what the firewall lets in now."}, nil, "This closes port 3000/tcp to everybody. It is not known whether anything listens on this port."},
-		"another port is gone": {func(p *firewallPanel) { p.state.Rules = p.state.Rules[:1] }, true, []string{"Your list has these, but the server does not. They open again as well: 9100/tcp to 192.0.2.7."}, nil, "This closes port 3000/tcp to everybody."},
+		"another port is gone": {func(p *firewallPanel) { p.state.Rules = p.state.Rules[:1] }, true, []string{"These ports are in your list, but missing on the server. They open again as well: 9100/tcp to 192.0.2.7."}, nil, "This closes port 3000/tcp to everybody."},
 		"SSH is gone":          {func(p *firewallPanel) { p.state.Fixed[0].Open = false }, true, nil, nil, "This closes port 3000/tcp to everybody."},
 		"off":                  {func(p *firewallPanel) { p.state.Active = false }, false, []string{"The firewall is off, so everybody reaches every port, before and after this."}, nil, "This closes port 3000/tcp to everybody."},
 		"none":                 {func(p *firewallPanel) { p.state = api.FirewallStatus{} }, true, []string{"This server has no firewall, so no rule can be applied"}, nil, "This closes port 3000/tcp to everybody."},
-		"no policy":            {func(p *firewallPanel) { p.state.Refuses = false }, false, []string{"The firewall lets in every connection that no rule is about. This closes that."}, nil, "This closes port 3000/tcp to everybody."},
+		"no policy":            {func(p *firewallPanel) { p.state.Refuses = false }, false, []string{"The firewall lets in every connection that no rule is about. After this change it does not."}, nil, "This closes port 3000/tcp to everybody."},
 		"used by SSH":          {func(p *firewallPanel) { p.state.Fixed[0].Port = "3000" }, false, nil, nil, "The port stays as it is, because this server itself uses it (SSH)."},
 	} {
 		for route, says := range map[string]string{"close": tt.close, "apply": "This puts the rules of your list on the server again.", "open": "This opens port 3001/tcp to everybody"} {
@@ -795,7 +800,7 @@ func TestTheQuestionsAboutTheFirewall(t *testing.T) {
 				t.Errorf("%s, %s: a code: %t, %d jobs: %s", name, route, code, p.jobs()-jobs, question.text())
 				continue
 			}
-			for _, not := range []string{notOurs, "Some of them", "in your list.", "is off", "no firewall,", "This closes that"} {
+			for _, not := range []string{notOurs, "keep somebody out", "in your list.", "is off", "no firewall,", "After this change it does not"} {
 				if strings.Contains(question.text(), not) && !strings.Contains(strings.Join(tt.says, " "), not) {
 					t.Errorf("%s, %s: %q: %s", name, route, not, question.text())
 				}

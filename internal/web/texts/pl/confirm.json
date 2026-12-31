@@ -29,7 +29,7 @@
   "do_change_the_program": "Zmień ustawienia programu",
   "do_change_the_schedule_of_the_backups": "Zmień harmonogram kopii zapasowych",
   "do_change_the_site": "Zmień ustawienia witryny",
-  "do_change_who_reaches_ssh": "Zmień, kto łączy się przez SSH",
+  "do_change_who_reaches_ssh": "Zmień, kto może łączyć się przez SSH",
   "do_change_who_reaches_the_port": "Zmień, kto może połączyć się z portem",
   "do_close_the_port": "Zamknij port",
   "do_create_the_site": "Utwórz witrynę",

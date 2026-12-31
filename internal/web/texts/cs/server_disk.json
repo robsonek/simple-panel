@@ -18,7 +18,7 @@
   "counting": "počítá se…",
   "grown": {"one": "+{size} za {n} den", "few": "+{size} za {n} dny", "many": "+{size} za {n} dne", "other": "+{size} za {n} dní"},
   "shrunk": {"one": "−{size} za {n} den", "few": "−{size} za {n} dny", "many": "−{size} za {n} dne", "other": "−{size} za {n} dní"},
-  "not_all": "Nepodařilo se spočítat všechno, například proto, že web uzavřel některý adresář.",
+  "not_all": "Nepodařilo se spočítat všechno, například proto, že web nedovoluje číst některý adresář.",
   "failed": "Poslední počítání se nezdařilo: {reason}",
   "backups": "Zálohy na tomto serveru",
   "mariadb": "Samotná MariaDB",
