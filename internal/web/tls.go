@@ -253,7 +253,7 @@ func (t tlsTab) Partly() bool {
 
 // allCovered reports whether the certificate is for every name that the server has for the site.
 func allCovered(state api.TLSState) bool {
-	return !slices.ContainsFunc(state.Names, func(n api.TLSName) bool { return !n.Covered })
+	return len(state.Names) > 0 && !slices.ContainsFunc(state.Names, func(n api.TLSName) bool { return !n.Covered })
 }
 
 // CanOrder reports whether the server gets certificates from Let's Encrypt for

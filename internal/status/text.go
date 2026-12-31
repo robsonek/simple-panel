@@ -420,7 +420,7 @@ func (c *Certificate) text() string {
 	case c.Ends == nil:
 		return "missing"
 	case !c.Trusted:
-		return "until " + moment(*c.Ends) + ", signed by the server itself"
+		return "until " + moment(*c.Ends) + ", not trusted at this name"
 	}
 	return "until " + moment(*c.Ends)
 }

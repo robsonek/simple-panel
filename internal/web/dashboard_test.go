@@ -513,7 +513,16 @@ func TestACertificateThatIsNotForTheDomainOfItsSite(t *testing.T) {
 	p := newServerPanel(t)
 	site := p.activeSite("a.example")
 	p.certs.Certificates = append(p.certs.Certificates, api.UsedCertificate{Site: &site.Spec.Domain, NotAfter: p.time.Add(80 * day), NotForDomain: true})
-	wantText(t, "the dashboard", p.get("/"), "a.example has no trusted certificate", "is only for its other names")
+	const lacks, ends = "a.example has no trusted certificate", "The certificate of a.example ends on"
+	page := p.get("/")
+	if wantText(t, "the dashboard", page, lacks, "is only for its other names"); strings.Contains(page.text(), ends) {
+		t.Errorf("it does not end soon: %s", page.text())
+	}
+	// It can be so for good, and then its end has to be said as well.
+	p.certs.Certificates[1].NotAfter = p.time.Add(2 * day)
+	wantText(t, "shortly before the end", p.get("/"), lacks, ends, "should have been renewed")
+	p.certs.Certificates[1].NotAfter = p.time.Add(-day)
+	wantText(t, "after the end", p.get("/"), lacks, "The certificate of a.example has expired")
 }
 
 // fresh moves everything that depends on the time to the present one.

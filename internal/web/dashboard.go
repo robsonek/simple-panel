@@ -849,6 +849,12 @@ func (h *health) aboutCertificates(now time.Time) {
 			}
 			return ofSite
 		}
+		if cert.NotForDomain { // which can be so for good, and must not hide that it ends
+			other := w
+			other.Kind, other.Key = "warning", "certificate-not-real"
+			other.Title, other.Text = texts.Of("warnings.not_trusted", "site", w.Site), texts.Of("warnings.not_for_domain_text")
+			h.warn(other)
+		}
 		switch left := cert.NotAfter.Sub(now); {
 		case cert.NotAfter.IsZero():
 			w.Key, w.Text = "certificate-missing", texts.Of("warnings.no_certificate_text")
@@ -856,12 +862,9 @@ func (h *health) aboutCertificates(now time.Time) {
 		case left <= 0:
 			w.Key, w.Text = "certificate-expired", texts.Of("warnings.expired_text")
 			w.Title = title(texts.Of("warnings.expired_of_panel"), texts.Of("warnings.expired", "site", w.Site))
-		case h.waitsForLetsEncrypt(cert):
+		case cert.SelfSigned && h.waitsForLetsEncrypt(cert):
 			w.Kind = "warning"
 			w.Key, w.Title, w.Text = "certificate-not-real", texts.Of("warnings.not_trusted", "site", w.Site), texts.Of("warnings.not_trusted_text")
-			if cert.NotForDomain {
-				w.Text = texts.Of("warnings.not_for_domain_text")
-			}
 		case left < soonExpired:
 			w.Kind = "warning"
 			w.Key, w.Text = "certificate-ends", h.whoRenews(cert)
