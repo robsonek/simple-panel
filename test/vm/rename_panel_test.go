@@ -42,6 +42,9 @@ func TestTLSUpgradeFromVersion082AnotherName(t *testing.T) {
 	run("curl -sSfL -o wp-cli.phar " + wpCLI)
 	run("php wp-cli.phar --path=public config create --dbname=blog --dbuser=blog --dbpass='" + database + "'")
 	run("php wp-cli.phar --path=public core install --url=https://blog.test --title=Blog --admin_user=ola --admin_password=secret-for-a-test --admin_email=ola@example.com --skip-email")
+	for _, option := range []string{"home", "siteurl"} { // which wp-cli guesses wrong from another directory, unlike the browser
+		run("php wp-cli.phar --path=public option update " + option + " https://blog.test")
+	}
 	b.addCronJob(t, site, "* * * * *", "echo ran >>ran.txt")
 	put(t, spec, "bot.php", `<?php echo "bot begins\n"; while (true) sleep(1);`)
 	pages := programsPage{b, site}
@@ -135,7 +138,12 @@ func TestTLSUpgradeFromVersion082AnotherName(t *testing.T) {
 
 	// Nothing happens as long as the name does not lead here.
 	points(t, "news.test")
-	wantPage(t, "without DNS", send("news.test", true), "news.test does not lead to this server yet: it has no DNS record. Nothing was changed.", "<code>news.test</code>", "Check again")
+	refused := send("news.test", true)
+	for _, says := range []string{"news.test does not lead to this server yet: it has no DNS record. Nothing was changed.", "<code>news.test</code>", "Check again"} {
+		if refused.status != 422 || !strings.Contains(html.UnescapeString(refused.body), says) {
+			t.Errorf("without DNS: %d, and no %q", refused.status, says)
+		}
+	}
 	points(t, "news.test", publicIP)
 	renamed("blog.test", "news.test", true)
 	if x := get(t, "https://blog.test/a?b=c"); x.status != 308 || x.header.Get("Location") != "https://news.test/a?b=c" {
