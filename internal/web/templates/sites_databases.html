@@ -143,7 +143,7 @@
         {{- else -}}
         <details class="fold-row"{{if .Open}} open{{end}}>
           <summary><span class="row-line">{{template "direct-line" .}} <span class="btn btn-sm">{{if .On}}{{text "sites_databases.direct_change"}}{{else}}{{text "sites_databases.direct_turn_on"}}{{end}}</span></span></summary>
-          {{template "direct-form" (args "row" . "site" $site "disabled" $disabled "address" $tab.Address "server" $tab.Target.Host "certificate" $tab.Certificate "silent" $tab.Silent)}}
+          {{template "direct-form" (args "row" . "site" $site "disabled" $disabled "address" $tab.Address "server" $tab.Target.Host "certificate" $tab.Certificate "later" $tab.CertificateLater)}}
         </details>
         {{- end}}
       </li>
@@ -224,7 +224,7 @@ mariadb -u USER -p DATABASE &lt; dump.sql</pre>
 <input type="hidden" name="passwords" value="{{.row.Passwords}}">
 {{- end}}
 
-{{/* To whom a database is open. row: a directRow, site, disabled, address: of the user, server: its name, certificate: see api.DBList, silent */}}
+{{/* To whom a database is open. row: a directRow, site, disabled, address: of the user, server: its name, certificate, later: see api.DBList */}}
 {{define "direct-form" -}}
 {{$row := .row}}{{$path := printf "/sites/%d/databases/direct" .site.ID -}}
 {{if $row.On -}}
@@ -235,7 +235,7 @@ mariadb -u USER -p DATABASE &lt; dump.sql</pre>
   {{template "value" (args "label" (text "sites_databases.user") "id" "direct-user" "of" $row.Name "value" $row.User)}}
   {{if .certificate -}}
   <div><dt>{{text "sites_databases.direct_certificate"}}</dt><dd><a class="btn btn-sm btn-link" href="{{$path}}/certificate" download>{{text "sites_databases.direct_download"}}<span class="visually-hidden">: {{text "sites_databases.direct_certificate"}}</span></a></dd></div>
-  {{- else if not .silent -}}
+  {{- else if .later -}}
   <div><dt>{{text "sites_databases.direct_certificate"}}</dt><dd><span>{{text "sites_databases.direct_certificate_later"}}</span></dd></div>
   {{- end}}
 </dl>

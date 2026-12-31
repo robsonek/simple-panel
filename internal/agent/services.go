@@ -235,7 +235,7 @@ func (a *Agent) sparingMariaDB(ctx context.Context, restart func() error) error 
 func (a *Agent) restartTested(ctx context.Context, p rpc.Progress) error {
 	p("Testing the configuration of MariaDB")
 	if err := a.testMariaDB(ctx); err != nil {
-		return rpc.Failed("MariaDB was not restarted and goes on as before, because it would not start again: "+complaint(err), err)
+		return rpc.Failed("MariaDB was not restarted and goes on as before, because it would not start again: "+why(err), err)
 	}
 	return a.restartUnit(ctx, mariadbService, databaseRestart, p)
 }

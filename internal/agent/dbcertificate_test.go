@@ -1,15 +1,21 @@
 package agent
 
 import (
+	"context"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
+	"fmt"
 	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 // certificateOf returns the certificate on the tab, "" for none, and makes sure that a program that knows only it accepts this server.
@@ -57,7 +63,7 @@ func TestTheCertificateOfMariaDBStays(t *testing.T) {
 	}
 	s.mustDo(s.openTo("shop", false))
 	m.start()
-	if m.certified || m.bound != "127.0.0.1" {
+	if m.bound != "127.0.0.1" {
 		t.Error("closed, it does not go without")
 	}
 	s.mustDo(s.openTo("shop", false, "203.0.113.9"))
@@ -99,12 +105,12 @@ func TestTheCertificateWaitsForTheNextStart(t *testing.T) {
 	s, m := remoteServer(t)
 	s.mustOpen("shop", "203.0.113.9")
 	s.mustRemove(mariadbCertificate)
-	s.write(MariaDBConf, strings.Replace(s.read(MariaDBConf), mariadbCertified, "", 1))
 	m.start()
 	starts, shows := m.starts, m.shows
 	s.mustDo(s.renewMariaDB(t.Context()))
-	if s.certificateOf("198.51.100.7") != "" || m.starts != starts || m.shows != shows {
-		t.Errorf("it was restarted %d times, or shows another one: %v, %v", m.starts-starts, shows, m.shows)
+	list, err := s.listDatabases(t.Context(), api.SiteRef{Domain: domain(t, "a.test")}, quiet)
+	if err != nil || list.Certificate != "" || !list.CertificateLater || m.starts != starts || m.shows != shows {
+		t.Errorf("%+v, %v, it was restarted %d times, or shows another one: %v, %v", list, err, m.starts-starts, shows, m.shows)
 	}
 	if drift, err := s.compareServer(t.Context()); err != nil || drift[mariadbPart] != "" {
 		t.Errorf("%v, %v", drift, err)
@@ -115,29 +121,90 @@ func TestTheCertificateWaitsForTheNextStart(t *testing.T) {
 	}
 }
 
-// MariaDB does not start without a file that its configuration names, and no site would have a database.
+// MariaDB does not start if a setting names a file that it cannot use, and no site would have a database.
 func TestMariaDBStartsWithoutACertificate(t *testing.T) {
 	s, m := remoteServer(t)
 	s.mustOpen("shop", "203.0.113.9")
-	first := s.certificateOf("198.51.100.7")
-	for name, content := range map[string]string{"nothing in it": "", "half": first} {
-		s.write(mariadbCertificate, content)
-		conf, err := MariaDBConfig(s.root) // as the setup
-		if err != nil || strings.Contains(string(conf), "ssl_") || !strings.Contains(string(conf), "= *") {
-			t.Errorf("%s: %v\n%s", name, err, conf)
+	good := s.read(mariadbCertificate)
+	for name, broken := range map[string]func() error{
+		"missing":      func() error { return os.Remove(s.at(mariadbCertificate)) },
+		"not readable": func() error { return os.Chmod(s.at(mariadbCertificate), 0o600) },
+		"empty":        func() error { return os.Truncate(s.at(mariadbCertificate), 0) },
+	} {
+		s.mustDo(broken())
+		if m.certified && name != "not readable" && s.certificateOf("198.51.100.7") != "" { // which is no "MariaDB does not answer"
+			t.Errorf("%s: the tab has one", name)
+		}
+		m.sinceReset = 0
+		if m.start(); m.bound != "*" || m.certified {
+			t.Errorf("%s: it does not start with one of its own", name)
 		}
 		s.mustDo(s.renewMariaDB(t.Context()))
-		if m.start(); m.bound != "*" || s.certificateOf("198.51.100.7") == "" {
-			t.Errorf("%s: it does not come up with a new one", name)
+		if m.start(); m.bound != "*" || s.certificateOf("198.51.100.7") == "" || name == "not readable" && s.read(mariadbCertificate) != good {
+			t.Errorf("%s: the panel does not bring it back", name)
 		}
+		good = s.read(mariadbCertificate)
 	}
+
+	// What somebody has written into it goes, but the certificate stays. No page shows what is in it.
+	first := s.certificateOf("198.51.100.7")
+	s.write(mariadbCertificate, "[mariadbd]\nport = 3307\n"+strings.Replace(good, "[simple-panel]\n", "", 1)+"# mine\n")
+	drift, err := s.compareServer(t.Context())
+	if says := drift[mariadbPart]; err != nil || !strings.HasPrefix(says, mariadbCertificate+" was changed. ") || strings.Contains(says, "KEY") {
+		t.Errorf("%v, %v", drift, err)
+	}
+	s.mustDo(s.renewMariaDB(t.Context()))
+	if s.read(mariadbCertificate) != good || s.certificateOf("198.51.100.7") != first {
+		t.Errorf("not as before:\n%s", s.read(mariadbCertificate))
+	}
+
 	// If there can be none, nothing is opened, and MariaDB is as before.
 	s.mustDo(s.openTo("shop", false))
 	s.mustRemove(mariadbCertificate)
 	s.write("/etc/group", "root:x:0:\n")
 	m.start()
-	if err := s.openTo("shop", false, "203.0.113.9"); err == nil || m.bound != "127.0.0.1" || strings.Contains(s.read(MariaDBConf), "ssl_") {
+	if err := s.openTo("shop", false, "203.0.113.9"); err == nil || m.bound != "127.0.0.1" {
 		t.Errorf("%v, it listens at %q", err, m.bound)
+	}
+}
+
+// A later MariaDB could refuse such a file, and then writes the lines that it does not know. They can be those of the key.
+func TestMariaDBIsNotRestartedWithACertificateThatItRefuses(t *testing.T) {
+	s, m := remoteServer(t)
+	s.mustOpen("shop", "203.0.113.9")
+	groups := []uint32{}
+	s.context = func(_ context.Context, c sysrun.Cmd) {
+		if c.Path != mariadbProgram {
+			return
+		}
+		if delete(s.fail, "mariadbd --verbose --help"); c.As.GID != nobody { // who cannot read the file
+			s.fail["mariadbd --verbose --help"] = "unknown option '--SECRET'"
+		}
+		groups = append(groups, c.As.GID)
+	}
+	starts := m.starts
+	err := s.restartOf(api.ServiceRef{Name: api.ServiceMariaDB})
+	if wantError(t, err, rpc.CodeFailed, "it would not start again: it does not take "+mariadbCertificate); strings.Contains(fmt.Sprintf("%v %+v", err, errors.Unwrap(err)), "SECRET") {
+		t.Errorf("it says %v", err)
+	}
+	if !slices.Equal(groups, []uint32{nobody, 104}) || m.starts != starts {
+		t.Errorf("tested as %v, and started %d times", groups, m.starts-starts)
+	}
+}
+
+// With a certificate of the owner, whose file counts, there is none of the panel to offer or to expect.
+func TestACertificateOfTheOwner(t *testing.T) {
+	s, m := remoteServer(t)
+	s.mustOpen("shop", "203.0.113.9")
+	m.own = "/etc/ssl/own.pem\n"
+	list, err := s.listDatabases(t.Context(), api.SiteRef{Domain: domain(t, "a.test")}, quiet)
+	if err != nil || list.Silent || list.Certificate != "" || list.CertificateLater {
+		t.Errorf("%+v, %v", list, err)
+	}
+	shows := m.shows
+	s.mustDo(s.renewMariaDB(t.Context()))
+	if m.shows != shows {
+		t.Error("it was read again")
 	}
 }
 

@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -19,17 +18,13 @@ import (
 // one of the panel, which stays. MariaDB reads the name of the file only at its start. From then on FLUSH SSL has it read the file again,
 // and interrupts nobody. On a MariaDB that was started without the file, FLUSH SSL would only make another certificate of its own.
 
-// mariadbCertificate has the certificate and its key, for root and MariaDB. It is no part of any backup, unlike the files in configDir.
-// MariaDB does not start if its configuration names a file that is missing, so the file is always written first, and never deleted.
-const mariadbCertificate = "/etc/mysql/simple-panel.pem"
+// mariadbCertificate has the setting, the certificate and its key in one file, for root and MariaDB. MariaDB does not start if a setting names a
+// file that is missing or that it cannot read. This one it leaves out then, with the setting, and makes a certificate itself. The other
+// programs that read the directory do not know its groups, or cannot read it either. It is no part of any backup.
+const mariadbCertificate = "/etc/mysql/mariadb.conf.d/91-simple-panel-certificate.cnf"
 
-const mariadbCertified = "ssl_cert = " + mariadbCertificate + "\nssl_key = " + mariadbCertificate + "\n"
-
-// hasMariaDBCertificate reports whether MariaDB would start with the file below root.
-func hasMariaDBCertificate(root string) bool {
-	_, err := tls.LoadX509KeyPair(filepath.Join(root, mariadbCertificate), filepath.Join(root, mariadbCertificate))
-	return err == nil
-}
+// The last group is one that no program reads, and OpenSSL leaves out all that is no certificate or key.
+const mariadbCertified = "# Managed by simple-panel; changes are overwritten.\n# This has a private key: show it to nobody.\n[mariadbd]\nssl_cert = " + mariadbCertificate + "\nssl_key = " + mariadbCertificate + "\n[simple-panel]\n"
 
 // mariadbCertificateFile returns the present certificate, or a new one if that ends soon or is not for the domain of the panel. That is
 // where programs connect to, and some compare the name. A panel without a domain has the addresses that the server has now.
@@ -52,15 +47,29 @@ func (a *Agent) mariadbCertificateFile() (file, error) {
 		names = []string{setup.Domain.String()}
 	}
 	f.data, err = os.ReadFile(a.at(f.path))
-	if err != nil && !os.IsNotExist(err) || usableCertificate(f.data, names, a.now()) {
+	if err != nil && !os.IsNotExist(err) {
 		return f, err
+	}
+	pair := onlyPEM(f.data)
+	if usableCertificate(pair, names, a.now()) {
+		f.data = append([]byte(mariadbCertified), pair...)
+		return f, nil
 	}
 	addresses, err := a.certifiedAddresses()
 	if err != nil {
 		return f, err
 	}
-	f.data, err = SelfSigned(names, addresses, a.now())
+	pair, err = SelfSigned(names, addresses, a.now())
+	f.data = append([]byte(mariadbCertified), pair...)
 	return f, err
+}
+
+// onlyPEM leaves out what stands around the certificate and the key.
+func onlyPEM(data []byte) (pair []byte) {
+	for block, rest := pem.Decode(data); block != nil; block, rest = pem.Decode(rest) {
+		pair = append(pair, pem.EncodeToMemory(block)...)
+	}
+	return pair
 }
 
 // certifiedAddresses are those that the internet reaches, or without any all others, for a server in a private network.
@@ -78,7 +87,7 @@ func (a *Agent) certifiedAddresses() (all []net.IP, err error) {
 }
 
 // shownCertificate asks MariaDB which file it was started with, or "" for none. public is the certificate in that of the panel, if this is
-// the one that MariaDB shows now.
+// the one that MariaDB shows now. An error is one of asking MariaDB: a file that is gone meanwhile only means that there is none to offer.
 func (a *Agent) shownCertificate(ctx context.Context) (public, source string, err error) {
 	out, err := a.runSQL(ctx, dbSetLockWait, "SELECT COALESCE(@@ssl_cert, '')", "SHOW GLOBAL STATUS LIKE 'Ssl_server_not_%'")
 	if err != nil {
@@ -90,7 +99,8 @@ func (a *Agent) shownCertificate(ctx context.Context) (public, source string, er
 	}
 	pair, err := tls.LoadX509KeyPair(a.at(mariadbCertificate), a.at(mariadbCertificate))
 	if err != nil {
-		return "", source, err
+		slog.Warn("the certificate of MariaDB cannot be used, and the next look at the files writes it again", "error", err)
+		return "", source, nil
 	}
 	// The two times tell one of the panel from any other: MariaDB begins its own at the present moment, and the panel an hour earlier.
 	const layout = "Jan _2 15:04:05 2006 GMT"

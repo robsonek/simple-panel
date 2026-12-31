@@ -4,6 +4,7 @@ package vm
 
 import (
 	"bytes"
+	"encoding/pem"
 	"html"
 	"net/netip"
 	"net/url"
@@ -393,7 +394,7 @@ func TestDirectAccessOnThePage(t *testing.T) {
 // A program that knows only the certificate of the tab goes on after each restart. On a server with version 0.8.0, on which MariaDB runs
 // without it, nothing is interrupted, and neither is it when there is a new one.
 func TestTheCertificateOfDirectAccess(t *testing.T) {
-	const file = "/etc/mysql/simple-panel.pem"
+	const file = "/etc/mysql/mariadb.conf.d/91-simple-panel-certificate.cnf"
 	running := webServer(t)
 	outsideNetwork(t)
 	a := phpSpec(t, "a.test", "8.4")
@@ -447,6 +448,51 @@ func TestTheCertificateOfDirectAccess(t *testing.T) {
 		t.Errorf("after a restart: %q", out)
 	}
 
+	// Each client reads the directory of the file as well. None says a word about it, and nobody but root gets the key out of it.
+	block, _ := pem.Decode(regexp.MustCompile(`(?s)-----BEGIN PRIVATE.*`).Find(readOptional(file)))
+	if block == nil {
+		t.Fatal("there is no key in the file")
+	}
+	key := strings.Split(string(pem.EncodeToMemory(block)), "\n")[1]
+	programs := []string{
+		"mariadb -u shop -e 'SELECT 1'", "mariadb -u shop -h 127.0.0.1 -e 'SELECT 1'", "mariadb-dump --single-transaction --routines --events -u shop shop", "mariadb-admin -u shop ping",
+		`php8.4 -r '$m = new mysqli("localhost", "shop", getenv("MYSQL_PWD"), "shop"); $p = new PDO("mysql:host=127.0.0.1;dbname=shop", "shop", getenv("MYSQL_PWD")); $m->query("SELECT 1"); $p->query("SELECT 1");'`,
+	}
+	for name, as := range map[string]syscall.Credential{"a site": siteUser(t, a), "the panel": credential(t, api.PanelUser), "root": {}} {
+		for _, program := range programs {
+			if said := asUser(as, "export MYSQL_PWD="+ofSite+"\n"+program+" >/dev/null"); said != "" {
+				t.Errorf("%s as %s says %q", program, name, said)
+			}
+		}
+		if name != "root" {
+			for _, program := range []string{"my_print_defaults mariadbd simple-panel", "mariadbd --print-defaults", "mariadbd --verbose --help"} {
+				if out := asUser(as, program); out == "" || strings.Contains(out, key) {
+					t.Errorf("%s as %s shows the key, or nothing at all", program, name)
+				}
+			}
+		}
+	}
+	// Whatever has become of the file, MariaDB starts.
+	for _, broken := range []string{"rm " + file, "chown root:root " + file, "truncate -s 0 " + file} {
+		output(t, "/usr/bin/cp", "-a", file, "/root/kept")
+		output(t, "/bin/sh", "-c", broken)
+		output(t, "/usr/bin/systemctl", "restart", mariadbUnit)
+		if out := in("SELECT 1"); out != "1" || certificate(second) != "" {
+			t.Errorf("after %s: %q", broken, out)
+		}
+		output(t, "/usr/bin/cp", "-a", "/root/kept", file)
+	}
+	output(t, "/usr/bin/systemctl", "restart", mariadbUnit)
+	// Lines that MariaDB does not know keep it from starting, as they could in a later version. The restart in the panel sees that before.
+	good := string(readOptional(file))
+	write(t, file, strings.Replace(good, "[simple-panel]\n", "", 1)) // which leaves its owner and mode
+	checkOwner(t, file, 0, mysql.Gid, 0o640)
+	before := property(t, mariadbUnit, "MainPID")
+	if _, err := call[struct{}](t, api.OpServiceRestart, api.ServiceRef{Name: api.ServiceMariaDB}); err == nil || !strings.Contains(err.Error(), "it does not take "+file) || property(t, mariadbUnit, "MainPID") != before {
+		t.Errorf("a restart with a file that MariaDB refuses: %v", err)
+	}
+	write(t, file, good)
+
 	// As version 0.8.0 has left it, and with the next version.
 	restartAgent := func(setup string) {
 		t.Helper()
@@ -457,13 +503,11 @@ func TestTheCertificateOfDirectAccess(t *testing.T) {
 		running = startAgent(t)
 	}
 	pid := func() string { return property(t, mariadbUnit, "MainPID") }
-	conf := string(readOptional(agent.MariaDBConf))
-	write(t, agent.MariaDBConf, regexp.MustCompile(`(?m)^ssl_.*\n`).ReplaceAllString(conf, ""))
 	output(t, "/usr/bin/rm", file)
 	output(t, "/usr/bin/systemctl", "restart", mariadbUnit)
-	before := pid()
+	before = pid()
 	restartAgent(`{"Finished": true}`)
-	eventually(t, "the files of this version", func() bool { return exists(file)() && string(readOptional(agent.MariaDBConf)) == conf })
+	eventually(t, "the file of this version", exists(file))
 	if in("SELECT 1") != "1" || pid() != before || certificate(second) != "" {
 		t.Error("before the next start, MariaDB does not go on as it was")
 	}

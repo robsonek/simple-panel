@@ -263,9 +263,9 @@ func (a *Agent) mariadbFiles() ([]file, error) {
 		if err != nil {
 			return nil, err
 		}
-		files = append(files, certificate) // before the file that names it
+		files = append(files, certificate)
 	}
-	config, err := mariadbConfig(a.root, true)
+	config, err := MariaDBConfig(a.root)
 	return append(files, file{path: MariaDBConf, data: config, mode: 0o644}, file{path: mariadbDropIn, data: MariaDBDropIn(), mode: 0o644}), err
 }
 

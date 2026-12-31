@@ -122,11 +122,13 @@ type DBSecret struct{ Password string }
 // DBList is the result of OpDBList.
 type DBList struct {
 	Databases []Database // sorted by name
-	// Silent: MariaDB does not answer, so Size, Missing and Certificate are not known.
+	// Silent: MariaDB does not answer, so Size, Missing and what is said about the certificate are not known.
 	Silent bool
-	// Certificate is what a program at another address needs to check this server, as PEM, or "" if no database of the site is open to
-	// any. It is also "" if MariaDB was started without the certificate of the panel: then it shows that only after its next start.
+	// Certificate is what a program at another address needs to check this server, as PEM, or "" if there is none, because no database of
+	// the site is open to any or MariaDB shows another one.
 	Certificate string
+	// CertificateLater: MariaDB was started without any, so it shows the one of the panel only after its next start.
+	CertificateLater bool
 	// Connections is how many connections each user of these databases can have at once, and
 	// NextConnections how many each could have if there was one more database.
 	Connections, NextConnections int

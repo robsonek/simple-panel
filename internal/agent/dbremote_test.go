@@ -50,6 +50,7 @@ type outsideMaria struct {
 	shows      [2]time.Time // when the certificate that it shows begins and ends
 	reads      int          // how often it was told to read that again
 	refusesSSL bool         // it does not do that
+	own        string       // the file of the owner, which it uses instead
 
 	bound              string // where it listens, or "" if it does not run
 	taken              bool   // another program has the port at another address, and nobody sees it before
@@ -127,6 +128,9 @@ func (m *outsideMaria) start() {
 	m.certified = false
 	files, _ := filepath.Glob(m.s.at("/etc/mysql/mariadb.conf.d/*.cnf"))
 	for _, path := range files {
+		if info, err := os.Stat(path); err != nil || path == m.s.at(mariadbCertificate) && info.Mode() != 0o640 {
+			continue // it leaves out what it cannot read
+		}
 		data, _ := os.ReadFile(path)
 		m.certified = m.certified || strings.Contains(string(data), "\nssl_cert = "+mariadbCertificate+"\nssl_key = "+mariadbCertificate+"\n")
 		if found := regexp.MustCompile(`(?m)^bind-address = (\S+)$`).FindSubmatch(data); found != nil {
@@ -221,6 +225,8 @@ func (m *outsideMaria) one(statement string) (string, error) {
 		return "", nil
 	}
 	switch {
+	case statement == "SELECT COALESCE(@@ssl_cert, '')" && m.own != "":
+		return m.own, nil
 	case statement == "SELECT COALESCE(@@ssl_cert, '')":
 		return map[bool]string{true: mariadbCertificate}[m.certified] + "\n", nil
 	case strings.HasPrefix(statement, "SHOW GLOBAL STATUS LIKE 'Ssl_server_not_"): // as 12.3 prints it

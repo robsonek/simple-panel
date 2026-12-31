@@ -504,12 +504,13 @@ func TestDirectAccessInTheReport(t *testing.T) {
 func TestTheCertificateForDirectAccess(t *testing.T) {
 	const certificate = "-----BEGIN CERTIFICATE-----\nMA==\n-----END CERTIFICATE-----\n"
 	p, path := directPanel(t, "203.0.113.9")
+	p.certificateLater = true
 	const later = "CA certificate Available after the next restart of MariaDB"
 	wantText(t, "MariaDB goes on with one of its own", p.get(path), later)
 	if res := p.get(path + "/direct/certificate"); res.StatusCode != 409 || !strings.Contains(res.text(), later) {
 		t.Errorf("without one: %s", res.Status)
 	}
-	p.certificate = certificate
+	p.certificate, p.certificateLater = certificate, false
 	res := p.get(path)
 	wantText(t, "with one", res, "CA certificate Download")
 	link := regexp.MustCompile(`href="([^"]*certificate)" download>`).FindStringSubmatch(res.body)
@@ -520,9 +521,9 @@ func TestTheCertificateForDirectAccess(t *testing.T) {
 	if file.StatusCode != 200 || file.body != certificate || file.Header.Get("Content-Disposition") != `attachment; filename="simple-panel-ca.pem"` || file.Header.Get("Content-Type") != "application/x-pem-file" {
 		t.Errorf("%s, %v, %q", file.Status, file.Header, file.body)
 	}
-	p.certificate, p.silent = "", true
+	p.certificate = ""
 	if text := p.get(path).text(); strings.Contains(text, "CA certificate") {
-		t.Error("nobody knows which one MariaDB shows")
+		t.Error("MariaDB shows another one, such as that of the owner")
 	}
 	p, path = directPanel(t)
 	if text := p.get(path).text(); strings.Contains(text, "CA certificate") {
