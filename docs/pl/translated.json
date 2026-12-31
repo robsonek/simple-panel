@@ -115,7 +115,7 @@
     "links": "#for-other-programs #keys-of-problems firewall.md#who-reaches-ssh notifications.md server.md#the-dashboard sites.md#if-something-is-refused sites.md#what-a-site-reaches"
   },
   "wordpress.md": {
-    "english": "d1c301e1a1507b0a958acaad4468b8467d7d52de",
+    "english": "9b769c107224dd0db41504476c379184c72720b3",
     "anchors": "wordpress from-an-empty-site-to-wordpress moving-a-site-that-exists another-name-for-the-site mails a-faster-site-with-redis images-and-pdf-files if-something-does-not-work",
     "links": "#a-faster-site-with-redis #mails logs.md own-settings.md#directives-for-nginx php.md#mails redis.md sites.md#another-name-for-a-site sites.md#if-something-is-refused sites.md#what-a-site-reaches"
   }

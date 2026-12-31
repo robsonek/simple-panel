@@ -199,9 +199,8 @@ func (s *server) jobView(r *http.Request) (jobView, error) {
 		if view.Result, err = s.resultOf(r.Context(), job); err != nil {
 			return jobView{}, err
 		}
-		var req api.SiteApply
-		if job.Op == api.OpSiteApply && job.Status == store.JobSucceeded && json.Unmarshal(job.Payload, &req) == nil && view.Result.Path != "" {
-			view.Step = nameStepOf(req, view.Result.Path+"/ssh")
+		if view.Step, err = s.stepAfter(r.Context(), job, view.Result.Path); err != nil {
+			return jobView{}, err
 		}
 	}
 	if job.Status == store.JobQueued && s.Queue.WaitingForAgent() {

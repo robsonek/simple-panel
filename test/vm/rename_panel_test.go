@@ -150,7 +150,13 @@ func TestTLSUpgradeFromVersion082AnotherName(t *testing.T) {
 		if before := home(to); !strings.Contains(before, "//"+from) {
 			t.Errorf("WordPress does not know its old address any more, so the commands prove nothing: %s", before)
 		}
+		// Addresses of others that only begin with the old name stay.
+		links := strings.NewReplacer("NAME", from).Replace("https://NAME/a https://NAME.pl/b https://NAMEing.example/c")
+		draft := strings.TrimSpace(run("php wp-cli.phar --path=public post create --post_title=others --post_status=draft --post_content='" + links + "' --porcelain"))
 		run(commands(path))
+		if got, want := strings.TrimSpace(run("php wp-cli.phar --path=public post get "+draft+" --field=content")), strings.Replace(links, "//"+from+"/a", "//"+to+"/a", 1); got != want {
+			t.Errorf("the links are %s, want %s", got, want)
+		}
 		if after := home(to); strings.Contains(after, "//"+from) || !strings.Contains(after, "//"+to) {
 			t.Errorf("WordPress still leads to %s: %s", from, after)
 		}

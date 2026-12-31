@@ -77,6 +77,18 @@ func (p *namePanel) set(change func(*api.SiteSpec)) {
 	p.finish(store.JobSucceeded, "")
 }
 
+// failInForce ends the oldest job, which has failed after the server had the name.
+func (p *namePanel) failInForce() {
+	p.t.Helper()
+	job, err := p.startOldest()
+	if err == nil {
+		err = p.Store.FailJobInForce(p.t.Context(), job.ID, "cannot set up the cron jobs of the site, apply it again", p.time)
+	}
+	if err != nil {
+		p.t.Fatal(err)
+	}
+}
+
 // spec is what the panel has.
 func (p *namePanel) spec() api.SiteSpec { return p.latest(p.site.ID).Spec }
 
@@ -287,12 +299,12 @@ func TestWhatIsLeftToDoAfterAnotherName(t *testing.T) {
 	before := &api.SiteNames{Main: domain("old.example")}
 	spec := api.SiteSpec{Domain: domain("first.example"), Main: domain("new.example"), Kind: api.KindPHP, PHP: &api.PHPSpec{Preset: api.PresetWordPress}, PublicDir: public}
 	step := nameStepOf(api.SiteApply{SiteSpec: spec, Before: before}, "/x/ssh")
-	if want := "\nphp wp-cli.phar --path=public search-replace '//old.example' '//new.example' --all-tables-with-prefix --skip-columns=guid\nphp wp-cli.phar --path=public cache flush"; step == nil || !strings.HasSuffix(step.Commands, want) || strings.Count(step.Commands, "\n") != 2 {
+	if want := "\nphp wp-cli.phar --path=public search-replace '//old\\.example(?![\\w-]|\\.\\w)' '//new.example' --regex --all-tables-with-prefix --skip-columns=guid\nphp wp-cli.phar --path=public cache flush"; step == nil || !strings.HasSuffix(step.Commands, want) || strings.Count(step.Commands, "\n") != 2 {
 		t.Errorf("WordPress: %+v", step)
 	}
 	for _, page := range []string{"wordpress.md", "pl/wordpress.md"} {
 		text, err := os.ReadFile("../../docs/" + page)
-		if commands := strings.NewReplacer("old.example", "OLD", "new.example", "NEW").Replace(step.Commands); err != nil || !strings.Contains(string(text), "\n"+commands+"\n") {
+		if commands := strings.NewReplacer(`old\.example`, "OLD", "new.example", "NEW").Replace(step.Commands); err != nil || !strings.Contains(string(text), "\n"+commands+"\n") {
 			t.Errorf("%s has other commands than %s: %v", page, commands, err)
 		}
 	}
@@ -321,8 +333,38 @@ func TestWhatIsLeftToDoAfterAnotherName(t *testing.T) {
 	wantText(t, "the job", p.get(job), "One step is left", "If the application knows its own address, such as Laravel in APP_URL")
 }
 
-// WordPress can know any of the names that only lead to the site now, so there is a command for each of them. One with which the new
-// name begins must not find that when somebody runs the commands again.
+// The commands are right from the moment when the server has the name. With www. nobody gets in without them, also if something else
+// goes on failing.
+func TestTheCommandsAfterAJobThatHasFailed(t *testing.T) {
+	const says = "One step is left"
+	p := newNamePanel(t)
+	p.set(func(spec *api.SiteSpec) { spec.PHP.Preset = api.PresetWordPress })
+	steps := func(what, job string, want bool) {
+		t.Helper()
+		if page := p.get(job); strings.Contains(page.text(), says) != want || strings.Contains(page.body, `id="step-commands"`) != want {
+			t.Errorf("%s: a step: %v, want %v: %s", what, !want, want, page.text())
+		}
+	}
+	taken := p.confirm(p.rename("new.example")).Header.Get("Location")
+	p.finish(store.JobFailed, "there is no certificate")
+	steps("the names went back", taken, false)
+	cut := p.confirm(p.rename("new.example")).Header.Get("Location")
+	p.finish(store.JobInterrupted, "")
+	steps("nobody knows", cut, false)
+
+	res := p.post(p.path()+"/apply", "version", fmt.Sprint(p.latest(p.site.ID).Version()))
+	if res.isQuestion() {
+		res = p.confirm(res)
+	}
+	failed := res.Header.Get("Location")
+	p.failInForce()
+	steps("the server has the name", failed, true)
+	steps("the job before", cut, false)
+	steps("the first one", taken, false)
+}
+
+// WordPress can know any of the names that only lead to the site now, so there is a command for each of them. What only begins with
+// such a name belongs to somebody else, or is the new one when somebody runs the commands again.
 func TestTheCommandsForWordPress(t *testing.T) {
 	names := func(list string) (all []ident.Domain) {
 		for _, name := range strings.Fields(list) {
@@ -330,28 +372,27 @@ func TestTheCommandsForWordPress(t *testing.T) {
 		}
 		return all
 	}
-	const more = " --all-tables-with-prefix --skip-columns=guid"
 	for what, tt := range map[string]struct {
 		main, aliases, former      string // before
 		now, nowAliases, nowFormer string
-		want                       []string
+		want                       []string // the names to replace
 	}{
 		"with www": {"old.example", "www.old.example shop.example", "", "new.example", "shop.example www.new.example", "old.example www.old.example",
-			[]string{"'//old.example' '//new.example'" + more, "'//www.old.example' '//new.example'" + more}},
+			[]string{`old\.example`, `www\.old\.example`}},
 		"without a redirect": {"old.example", "www.old.example", "", "new.example", "", "",
-			[]string{"'//old.example' '//new.example'" + more, "'//www.old.example' '//new.example'" + more}},
+			[]string{`old\.example`, `www\.old\.example`}},
 		"one from before": {"old.example", "", "first.example", "new.example", "", "first.example old.example",
-			[]string{"'//old.example' '//new.example'" + more, "'//first.example' '//new.example'" + more}},
-		"back to an earlier one": {"old.example", "", "new.example", "new.example", "", "old.example", []string{"'//old.example' '//new.example'" + more}},
-		"only www":               {"old.example", "www.old.example", "", "www.old.example", "", "old.example", []string{"'//old.example' '//www.old.example'" + more}},
+			[]string{`old\.example`, `first\.example`}},
+		"back to an earlier one": {"old.example", "", "new.example", "new.example", "", "old.example", []string{`old\.example`}},
+		"only www":               {"old.example", "www.old.example", "", "www.old.example", "", "old.example", []string{`old\.example`}},
 		"it begins with the old one": {"shop.co", "www.shop.co", "", "shop.com", "", "shop.co www.shop.co",
-			[]string{`'//shop\.co(?![\w-]|\.\w)' '//shop.com'` + more + " --regex", "'//www.shop.co' '//shop.com'" + more}},
+			[]string{`shop\.co`, `www\.shop\.co`}},
 	} {
 		req := api.SiteApply{SiteSpec: api.SiteSpec{Domain: domain("inner.example"), Main: domain(tt.now), Aliases: names(tt.nowAliases), Former: names(tt.nowFormer)},
 			Before: &api.SiteNames{Main: domain(tt.main), Aliases: names(tt.aliases), Former: names(tt.former)}}
 		want := "phar/wp-cli.phar"
 		for _, one := range tt.want {
-			want += "\nphp wp-cli.phar --path=. search-replace " + one
+			want += "\nphp wp-cli.phar --path=. search-replace '//" + one + `(?![\w-]|\.\w)' '//` + tt.now + "' --regex --all-tables-with-prefix --skip-columns=guid"
 		}
 		if got := commandsForWordPress(req); !strings.HasSuffix(got, want+"\nphp wp-cli.phar --path=. cache flush") {
 			t.Errorf("%s:\n%s\nwant\n%s", what, got, want)
@@ -529,13 +570,7 @@ func TestNoNameBeforeTheLastJobIsDone(t *testing.T) {
 	for what, end := range map[string]func(p *namePanel){
 		"cut off": func(p *namePanel) { p.finish(store.JobInterrupted, "") },
 		"in force": func(p *namePanel) {
-			job, err := p.startOldest()
-			if err == nil {
-				err = p.Store.FailJobInForce(t.Context(), job.ID, "cannot set up the cron jobs of the site, apply it again", p.time)
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			p.failInForce()
 		},
 	} {
 		p := newNamePanel(t)

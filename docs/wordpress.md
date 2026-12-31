@@ -56,15 +56,15 @@ To look at the site before you change the DNS, add its name to the `hosts` file 
 
 ## Another name for the site
 
-WordPress keeps its address in the database. After you have [given the site another name](sites.md#another-name-for-a-site), its links still lead to the old one. The page of the job shows the commands with your names in them. Log in over SSH and enter them. Here, `OLD` and `NEW` stand for the names:
+WordPress keeps its address in the database. After you have [given the site another name](sites.md#another-name-for-a-site), its links still lead to the old one. The page of the job shows the commands with your names in them. Log in over SSH and enter them. Here, `OLD` and `NEW` stand for the names, and `OLD` has a `\` before each dot:
 
 ```sh
 curl -sSfLO https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
-php wp-cli.phar --path=public search-replace '//OLD' '//NEW' --all-tables-with-prefix --skip-columns=guid
+php wp-cli.phar --path=public search-replace '//OLD(?![\w-]|\.\w)' '//NEW' --regex --all-tables-with-prefix --skip-columns=guid
 php wp-cli.phar --path=public cache flush
 ```
 
-The first one fetches WP-CLI, the program of WordPress for the command line. The second one changes the address in all tables of this site, and says in how many places. The page has one such line for each name that WordPress can still know, such as the old one with `www.`. The last one empties the cache of WordPress, which keeps the address as well if you use [Redis](#a-faster-site-with-redis). Some page builders write addresses in another way and have a tool of their own for this.
+The first one fetches WP-CLI, the program of WordPress for the command line. The second one changes the address in all tables of this site, and says in how many places. With a large database that can take some minutes. The page has one such line for each name that WordPress can still know, such as the old one with `www.`. The last one empties the cache of WordPress, which keeps the address as well if you use [Redis](#a-faster-site-with-redis). Some page builders write addresses in another way and have a tool of their own for this.
 
 **Do it at once if only `www.` comes or goes**, for example from `example.com` to `www.example.com`. WordPress then sends everybody back to the name that it knows, and the server to the new one, so nobody gets in until you have run the commands. A browser that was there meanwhile can remember this until its cache is emptied.
 

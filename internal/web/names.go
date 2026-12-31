@@ -2,6 +2,8 @@ package web
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -332,7 +334,26 @@ type nameStep struct {
 	SSH      string // the tab with the login
 }
 
-// nameStepOf returns it for a job, or nil.
+// stepAfter returns it for a job that has ended, or nil. One that has failed can have given the site its name all the same, and then
+// the site has kept it. path is that of the site.
+func (s *server) stepAfter(ctx context.Context, job store.Job, path string) (*nameStep, error) {
+	var req api.SiteApply
+	if job.Op != api.OpSiteApply || path == "" {
+		return nil, nil
+	}
+	if err := json.Unmarshal(job.Payload, &req); err != nil {
+		return nil, fmt.Errorf("job %d: %w", job.ID, err)
+	}
+	if job.Status != store.JobSucceeded {
+		site, err := s.siteNamed(ctx, req.Domain)
+		if err != nil || site == nil || job.Status != store.JobFailed || site.Job.ID != job.ID || !site.Unnamed() {
+			return nil, err
+		}
+	}
+	return nameStepOf(req, path+"/ssh"), nil
+}
+
+// nameStepOf returns it for a request, or nil.
 func nameStepOf(req api.SiteApply, tab string) *nameStep {
 	if req.Before == nil || req.Kind == api.KindStatic {
 		return nil
@@ -345,7 +366,8 @@ func nameStepOf(req api.SiteApply, tab string) *nameStep {
 }
 
 // commandsForWordPress has it say its present name wherever it knows another one: with or without www. in front, or one from before if
-// nobody has run the commands then. The last one is for a cache in Redis, which has the address as well.
+// nobody has run the commands then. They leave alone what only begins with such a name, such as shop.com with shop.co, or the new name
+// when somebody runs them again. The last one is for a cache in Redis, which has the address as well.
 func commandsForWordPress(req api.SiteApply) string {
 	dir := req.PublicDir.String()
 	if dir == "" {
@@ -360,11 +382,7 @@ func commandsForWordPress(req api.SiteApply) string {
 			continue
 		}
 		done = append(done, name)
-		old, regex := "//"+name.String(), ""
-		if strings.HasPrefix(now, name.String()) { // or a second run would find the new one
-			old, regex = regexp.QuoteMeta(old)+`(?![\w-]|\.\w)`, " --regex"
-		}
-		commands += wp + "search-replace '" + old + "' '//" + now + "' --all-tables-with-prefix --skip-columns=guid" + regex
+		commands += wp + "search-replace '//" + regexp.QuoteMeta(name.String()) + `(?![\w-]|\.\w)' '//` + now + "' --regex --all-tables-with-prefix --skip-columns=guid"
 	}
 	return commands + wp + "cache flush"
 }
