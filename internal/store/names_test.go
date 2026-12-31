@@ -129,6 +129,7 @@ func TestTheNamesOfASiteAfterItsJob(t *testing.T) {
 	change(func(spec *api.SiteSpec) { spec.Enabled = true })
 	finish(t, s, JobFailed)
 	wants("a later change that has failed", after)
+}
 
 // While a site is being restored, its present name is kept for it, and nobody creates one with its first name. Otherwise that is free.
 func TestTheNamesOfASiteThatIsBeingRestored(t *testing.T) {
