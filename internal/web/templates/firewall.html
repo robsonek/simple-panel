@@ -136,6 +136,7 @@
   {{- range $i, $fact := .Facts}}{{if $i}}{{template "dot"}}{{end}}<span>{{say $fact}}</span>{{end}}
   {{- with .Note}} <span class="d-block quiet">{{.}}</span>{{end}}
   {{- range .Says}} <span class="d-block">{{say .}}</span>{{end}}
+  {{- with .Sites}} <span class="d-block quiet">{{text "firewall.databases_of"}} {{range $i, $site := .}}{{if $i}}{{comma}}{{end}}<a href="/sites/{{$site.ID}}/databases">{{$site.Spec.Domain}}</a>{{end}}</span>{{end}}
 </span>
 {{- end}}
 

@@ -30,6 +30,7 @@ const (
 	ownComment = "simple-panel rule" // of the list of the panel, with the note
 	sshComment = "simple-panel: SSH"
 	webComment = "simple-panel: websites"
+	dbComment  = "simple-panel: databases"
 )
 
 // line is a rule in a file of ufw, for one kind of address. Whatever it does not name is "", also the address 0.0.0.0/0 or ::/0.
@@ -69,7 +70,7 @@ func adopt(there, wanted []line) []line {
 }
 
 func (l line) isOurs() bool {
-	return l.comment == sshComment || l.comment == webComment || l.comment == ownComment || strings.HasPrefix(l.comment, ownComment+": ")
+	return l.comment == sshComment || l.comment == webComment || l.comment == dbComment || l.comment == ownComment || strings.HasPrefix(l.comment, ownComment+": ")
 }
 
 // touches reports whether a rule of somebody else changes who reaches a port that is to be open to some networks, or to everybody without

@@ -21,6 +21,7 @@
   "do_apply_the_settings_again": "Ayarları yeniden uygula",
   "do_bring_the_site_back": "Siteyi geri getir",
   "do_change_redis": "Redis’i değiştir",
+  "do_change_direct_access": "Doğrudan erişimi değiştir",
   "do_change_the_access_settings": "Erişim ayarlarını değiştir",
   "do_change_the_certificate": "Sertifikayı değiştir",
   "do_change_the_cron_job": "Cron görevini değiştir",
@@ -53,10 +54,12 @@
   "do_restart_the_service": "Hizmeti yeniden başlat",
   "do_restore_the_site": "Siteyi geri yükle",
   "do_run_the_cron_job_now": "Cron görevini şimdi çalıştır",
+  "do_set_a_new_password_for_direct_access": "Doğrudan erişime yeni parola ver",
   "do_set_a_new_password_for_the_database": "Veritabanına yeni parola ver",
   "do_set_the_password_in_front_of_the_panel": "Panelin önündeki parolayı belirle",
   "do_set_the_password_of_the_site": "Siteye parola belirle",
   "do_take_over_redis": "Redis’i devral",
+  "do_turn_on_direct_access": "Doğrudan erişimi aç",
   "do_turn_off_automatic_updates": "Otomatik güncellemeleri kapat",
   "do_upload_a_certificate": "Sertifika yükle"
 }

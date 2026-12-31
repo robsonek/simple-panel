@@ -43,7 +43,7 @@ Both ask for the password of the database. Copy the file over SFTP, and delete i
 
 ## Using a database program on your computer
 
-MariaDB accepts connections only from the server itself. A program on your computer reaches it through SSH:
+A program on your computer reaches MariaDB through SSH, from any address and with your key. That is the safest way, so take [direct access](#direct-access) only for a program that cannot do this.
 
 1. Add your key on the tab **SSH** of the site, if it is not there yet.
 2. On the tab **Databases**, unfold **A database program** under **Through SSH**. It has the values that programs such as TablePlus, DBeaver, HeidiSQL and MySQL Workbench ask for, each with a button that copies it.
@@ -51,6 +51,29 @@ MariaDB accepts connections only from the server itself. A program on your compu
 4. Enter the values below "Database" in the usual fields of the connection, with the password of the database user. The server is `127.0.0.1` there: `localhost` is refused.
 
 If your program has no fields for SSH, unfold **Another program**, copy the command, run it on your computer, and leave it running. Then connect the program to `127.0.0.1`, port `3307`, with the user and the password of the database.
+
+## Direct access
+
+Another server, or a program that cannot go through SSH, can reach a database without it, from the addresses that you enter:
+
+1. On the tab **Databases**, choose **Turn on** beside the database under **Direct access**.
+2. Enter the addresses. The one that you are using now is there already. The address of a connection at home often changes: go through SSH then.
+3. Choose what they can do. **Only read** is enough for reports and for looking around.
+4. Choose **Continue**. The next page says what happens, and asks for a code. If no database had direct access before, MariaDB is restarted, and for some seconds no site on the server reaches its database.
+5. Copy the password now. It is shown only once, the first time, and stays the same if you turn the access off and on again. If somebody else may know it, choose **New password** before you turn it on again: that works while the access is off as well. The user is the name of the database with `-remote` behind it. The user and the password of the application stay as they are.
+6. Enter the values in the program: they are behind **Change** in the row of the database, each with a button that copies it. Turn on SSL there, because MariaDB refuses everybody without it. In DBeaver and HeidiSQL it is off at first: both have a tab "SSL" in the settings of the connection.
+
+What to know about it:
+
+- **It needs the firewall.** Only the firewall keeps other addresses out. As long as it is off, or lets everybody in, direct access is closed. It opens again by itself within a minute after that is solved. The same holds if the panel cannot check the firewall: the row says **Closed** then, and why. If it says **Not known**, a rule that somebody has made with `ufw` can let in others at port 3306 as well: it is on the page **Firewall** under **Other rules**.
+- **The certificate changes.** MariaDB makes a new one at each start. A program that remembers it complains after that, or one that wants to check it: turn off the check of the certificate there, and leave SSL on. Then nobody who listens on the way can read anything, but the program does not notice if somebody poses as your server. The `mariadb` client from version 11.4 on does notice that: it checks the server by the password, without any setting.
+- **All databases share the addresses.** Each can have at most 32 addresses and networks, and all together 100. The firewall only knows who may reach MariaDB, and not which database he wants. So whoever may use one database also gets into any other one with direct access whose password he knows. Every site on this server reaches MariaDB as well. So taking an address off the list is not enough if somebody is to be out for good: choose **New password** after that.
+- **It goes on while the site is disabled.** To close it as well, choose **Turn off** beside the database.
+- **You hear of it if it does not work.** If nobody gets in for longer than a minute or two although it is on, or if somebody may still get in although it is off, the **Dashboard** says so, and a [mail](notifications.md) as well.
+- **The site can see who comes.** A trigger in the database can write down from which address somebody has changed something. Whoever breaks into the site can do that as well.
+- **What is made through it needs its rights.** That is so for views, triggers, routines and events. As long as there are any, it cannot be changed to **Only read**: the job names them. Create them again as the user of the application first.
+
+To change the addresses, choose **Change** beside the database. **New password** and **Turn off** are there as well. If one of these takes something away from somebody, his connections end. Those of others can end with them, also at other databases, and connect again at once. Only an address that is still on the list of another database can stay connected: **New password** ends that as well.
 
 ## Other databases
 
@@ -71,7 +94,9 @@ Unfold **Delete a database** below the list, choose it, enter its name, and choo
 ## If a database does not work
 
 - **"Access denied":** the user, the password or the name in the configuration of the application is wrong.
-- **"Too many connections":** the tab says how many connections each user can have at once. The databases of a site share what one site can have, so it is less with many databases. PHP usually needs one for each request at the same time.
+- **"Can't connect" from another address:** the address is not in the list under **Direct access**, or has changed. The row of the database says if something is wrong on the server, or that the firewall has no rules for IPv6: enter an IPv4 address then.
+- **"Access denied" from another address:** SSL is off in the program, or the user or the password is wrong. The user ends with `-remote`. If it says that the account is locked, direct access is off or the firewall is.
+- **"Too many connections":** the tab says how many connections each user can have at once. The databases of a site share what one site can have, so it is less with many databases, and direct access counts as one more. PHP usually needs one for each request at the same time.
 - **MariaDB does not answer:** the page **Server** says whether it runs, and can start it. If it runs, it may only be busy: load the tab again after a minute.
 - **The database has the mark "Not complete":** its creation was cut off, or the panel could not note that it was done. **New password** finishes it.
 - **The database has the mark "Not deleted":** its last deletion failed or was interrupted. Its user can be gone already, and then programs get "Access denied". Delete it again, or keep it: **New password** brings the user back.

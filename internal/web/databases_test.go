@@ -27,6 +27,11 @@ const dbPassword = "Sup3rSecretSup3rSecretSup3rSec12"
 // dbPanel is a sitesPanel whose agent knows about databases.
 type dbPanel struct {
 	connections, next int // see api.DBList
+	// The same about direct access.
+	restart, firewallOff bool
+	lets                 bool // the firewall lets in whatever no rule is about
+	others               []string
+	outside              func() // what happens before the agent answers about that
 	*panel
 	list   map[string][]api.Database // by domain
 	silent bool
@@ -52,14 +57,23 @@ func newDBPanel(t *testing.T) *dbPanel {
 		var ref api.SiteRef
 		json.Unmarshal(req, &ref)
 		list := api.DBList{Databases: p.list[ref.Domain.String()], Silent: p.silent, Connections: p.connections, NextConnections: p.next}
-		if op == api.OpDBCreate || op == api.OpDBResetPassword || op == api.OpDBDrop {
+		if op == api.OpDBOutside && p.outside != nil {
+			p.outside()
+		}
+		outside := api.DBOutside{Restart: p.restart, Others: p.others}
+		firewall := api.FirewallStatus{Installed: true, Active: !p.firewallOff, Refuses: !p.lets}
+		if op == api.OpDBRemotePassword || op == api.OpDBCreate || op == api.OpDBResetPassword || op == api.OpDBDrop {
 			p.requests = append(p.requests, op+" "+string(req))
 		}
 		p.mu.Unlock()
 		switch op {
 		case api.OpDBList:
 			return list, nil
-		case api.OpDBCreate, api.OpDBResetPassword:
+		case api.OpFirewallStatus:
+			return firewall, nil
+		case api.OpDBOutside:
+			return outside, nil
+		case api.OpDBCreate, api.OpDBResetPassword, api.OpDBRemotePassword:
 			if answer != nil {
 				return answer(progress)
 			}
@@ -617,7 +631,10 @@ func TestWhatIsWrongWithADatabaseIsSaid(t *testing.T) {
 			"NextConnections": {func(p *dbPanel) { p.connections, p.next = 2, 1 }, "can only have 1 connection at once. Now it is 2."},
 		},
 		reflect.TypeFor[api.Database](): {
-			"Name": {}, "User": {}, "ID": {}, "Passwords": {}, "Remote": {}, // nobody can open a database to other addresses yet
+			"Name": {}, "User": {}, "ID": {}, "Passwords": {},
+			"Remote": db(func(db *api.Database) {
+				db.Remote = &api.RemoteAccess{From: networks("203.0.113.9"), Trouble: api.RemoteNoFirewall}
+			}, "The firewall is off or lets everybody in."),
 			"Size":       db(func(db *api.Database) { db.Size = -1 }, "size not known"),
 			"Missing":    db(func(db *api.Database) { db.Missing = true }, "Missing MariaDB does not have it any more."),
 			"Unfinished": db(func(db *api.Database) { db.Unfinished = true }, "Not complete Its creation did not come to its end."),

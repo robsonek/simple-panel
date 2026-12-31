@@ -74,7 +74,7 @@ type adviceLine struct {
 // worstFirst are the keys of what is dangerous for the whole server, in the order of the bars. After them come single sites,
 // and then the backups, whose loss is only noticed if something else happens as well.
 var worstFirst = []string{
-	"service-down", "service-missing", "agent-stopped", "nginx-config", "disk-full", "firewall-off", "firewall-open", "ssh-down",
+	"service-down", "service-missing", "agent-stopped", "nginx-config", "disk-full", "firewall-off", "firewall-open", "database-access", "ssh-down",
 	"packages-broken", "updates-failed", "updates-off",
 }
 
@@ -404,12 +404,12 @@ func (h *health) firewallFact(rules store.FirewallPorts) firewallFact {
 	if h.Firewall == nil {
 		return firewallFact{State: texts.Of("server.not_known")}
 	}
-	view := newFirewallView(*h.Firewall, nil, rules, firewallForm{}, "")
+	view := newFirewallView(*h.Firewall, nil, rules, nil, firewallForm{}, "")
 	var closed []texts.Text
 	if view.On() && view.Pending == nil {
 		for _, port := range h.Firewall.Fixed {
-			// Nobody needs HTTP/3: without it, browsers take HTTP/2.
-			if !port.Open && port.Purpose != "Websites with HTTP/3" {
+			// Nobody needs HTTP/3: without it, browsers take HTTP/2. The site says it of its databases, and the agent tries that every minute.
+			if !port.Open && port.Purpose != "Websites with HTTP/3" && port.Purpose != api.DatabasesPurpose {
 				closed = append(closed, texts.Of("dashboard.port_closed", "port", port.Port+"/"+port.Proto, "purpose", purposeInText(port)))
 			}
 		}

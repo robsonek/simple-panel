@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"golang.org/x/net/html"
@@ -360,8 +361,11 @@ func TestMarkup(t *testing.T) {
 	pages["failed site, settings"] = p.get(site + "/settings")
 	pages["not deleted"] = p.post(site+"/delete", "version", p.version())
 	pages["job of a site"] = p.get(fmt.Sprintf("/jobs/%d", p.site().Job.ID))
+	var firewallOn atomic.Bool
 	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
 		switch op {
+		case api.OpFirewallStatus:
+			return api.FirewallStatus{Installed: true, Active: firewallOn.Load(), Refuses: true}, nil
 		case api.OpDBList:
 			return api.DBList{Databases: []api.Database{{Name: dbName("shop"), User: dbName("shop"), ID: "1"}, {Name: dbName("blog"), User: dbName("blog"), ID: "2"}}}, nil
 		case api.OpCronStatus:
@@ -377,6 +381,12 @@ func TestMarkup(t *testing.T) {
 	pages["databases, bad name"] = p.post(site+"/databases", "version", p.version(), "new_name", "!", "new_user", "!")
 	pages["databases, question"] = p.post(site+"/databases/password", "version", p.version(), "name", "shop", "id", "1", "passwords", "0")
 	pages["databases, password"] = p.confirm(pages["databases, question"])
+	open := func() response {
+		return p.post(site+"/databases/direct", "version", p.version(), "name", "shop", "id", "1", "passwords", "0", "addresses", "203.0.113.9")
+	}
+	pages["direct access, no firewall"] = open()
+	firewallOn.Store(true)
+	pages["direct access, question"] = open()
 	pages["databases, not deleted"] = p.post(site+"/databases/delete", "version", p.version(), "database", "shop 1")
 	access := site + "/access"
 	pages["access"] = p.get(access)
@@ -698,6 +708,12 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites/{id}/databases":              never, // a new and empty one, which nobody reaches from outside
 		"POST /sites/{id}/databases/password":     always,
 		"POST /sites/{id}/databases/delete":       always,
+
+		"POST /sites/{id}/databases/direct":          always,
+		"POST /sites/{id}/databases/direct/change":   sometimes, // if somebody gets in who does not now, or can do more
+		"POST /sites/{id}/databases/direct/password": always,
+		"POST /sites/{id}/databases/direct/off":      never,
+
 		"POST /sites/{id}/redis":                  asked, // if one that is there would lose jobs. A new one is empty, and only the site reaches it
 		"POST /sites/{id}/redis/apply":            asked, // only what somebody has confirmed before
 		"POST /sites/{id}/redis/{name}":           asked, // if jobs can be lost, which the site can do itself

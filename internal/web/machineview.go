@@ -170,7 +170,7 @@ func (h *health) whyNot(what texts.Text) texts.Text {
 
 // ofOtherPages are the warnings that other pages are about, so this one does not say what is not known about them. Those
 // about sites are not here: the services of this page are also theirs.
-var ofOtherPages = slices.Concat(aboutBackups, aboutCertificates, aboutRedis, aboutPrograms, aboutCron, []string{"firewall-off", "firewall-open"})
+var ofOtherPages = slices.Concat(aboutBackups, aboutCertificates, aboutRedis, aboutPrograms, aboutCron, []string{"firewall-off", "firewall-open", "database-access"})
 
 // unknownHere returns what could not be checked of what this page is about, that about the recommendations included.
 func (h *health) unknownHere() []unchecked {

@@ -118,6 +118,7 @@ func (a *Agent) machine() api.ServerStatus {
 	s.Unguarded = a.guardProblems()
 	a.mu.Lock()
 	s.Unguarded = append(s.Unguarded, a.ofUnit...)
+	s.Databases, s.DatabasesUnknown = a.remoteLooks.lasting, a.remoteLooks.isUnknown || !a.remoteLooks.done
 	a.mu.Unlock()
 	problem, inPlace, idle, unknown := a.networkTrouble()
 	if problem == "" && len(idle) > 0 {

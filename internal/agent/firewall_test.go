@@ -29,9 +29,11 @@ type firewallServer struct {
 // newFirewallPorts is what sshd -T prints about the ports of a new server.
 const newFirewallPorts = "listenaddress 0.0.0.0:22\nlistenaddress [::]:22\n"
 
-func newFirewall(t *testing.T) *firewallServer {
+func newFirewall(t *testing.T) *firewallServer { t.Helper(); return withFirewall(t, newServer(t)) }
+
+func withFirewall(t *testing.T, on *server) *firewallServer {
 	t.Helper()
-	s := &firewallServer{server: newServer(t), socket: "ActiveState=inactive\n", sshd: newFirewallPorts, fw: firewalltest.New("allow 22/tcp comment 'simple-panel: SSH'",
+	s := &firewallServer{server: on, socket: "ActiveState=inactive\n", sshd: newFirewallPorts, fw: firewalltest.New("allow 22/tcp comment 'simple-panel: SSH'",
 		"allow 80/tcp comment 'simple-panel: websites'", "allow 443/tcp comment 'simple-panel: websites'", "allow 443/udp comment 'simple-panel: websites'")}
 	s.write(firewall.Program, "")
 	s.write("/proc/net/tcp", "")

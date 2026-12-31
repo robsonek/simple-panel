@@ -163,6 +163,7 @@ The title of a problem can change with a new version of the panel. Its key does 
 | `ssh-sites` | Nobody gets into sites over SSH, because it is not certain that the SSH server keeps them apart |
 | `firewall-off` | There is no firewall, or it is off |
 | `firewall-open` | The firewall lets in whatever no rule is about |
+| `database-access` | Nobody gets in to a database with direct access, or somebody may still get in although it is off |
 | `backup-none` | The server makes no backups |
 | `backup-unscheduled` | No backup is scheduled |
 | `backup-old` | The last backup in a place is too old, or there never was one |

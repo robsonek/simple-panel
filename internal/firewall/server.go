@@ -22,11 +22,14 @@ import (
 // Path is the file with what the firewall is to have. Only root reads and writes it, with changeLock.
 const Path = "/etc/simple-panel/firewall.json"
 
-// Wanted is what the firewall is to have: everybody at the ports of the websites, whoever SSH is for at the ports of sshd, and the list of
-// the panel.
+// Wanted is what the firewall is to have: everybody at the ports of the websites, whoever SSH is for at the ports of sshd, the list of the
+// panel, and whoever a database is open to at the port of MariaDB.
 type Wanted struct {
 	SSH   []netip.Prefix // or everybody, if there is none
 	Rules []api.FirewallRule
+
+	// Databases is for whom MariaDB is open, and nobody if there is none.
+	Databases []netip.Prefix `json:",omitempty"`
 }
 
 // Server is the firewall of this server, for the agent and for the setup.
@@ -59,7 +62,12 @@ func (w *Wanted) parse(data []byte) error {
 	if err := json.Unmarshal(data, w); err != nil {
 		return err
 	}
-	for _, network := range w.SSH {
+	return w.check()
+}
+
+// check returns what is wrong with what the file says or is to say, or nil.
+func (w Wanted) check() error {
+	for _, network := range slices.Concat(w.SSH, w.Databases) {
 		if err := ident.CheckNetwork(network); err != nil {
 			return err
 		}
@@ -94,7 +102,11 @@ func (s Server) limitOfSSH() (from []netip.Prefix, err error) {
 	return ident.Shortest(from), err // as the page writes it
 }
 
+// save is the only one that writes the file, and never one that nobody could read.
 func (s Server) save(want Wanted) error {
+	if err := want.check(); err != nil {
+		return fmt.Errorf("this cannot be what the firewall is to have, so nothing was saved: %w", err)
+	}
 	data, err := json.MarshalIndent(want, "", "  ")
 	if err != nil {
 		return err
@@ -123,6 +135,9 @@ func (w Wanted) lines(ssh []int, ipv6 bool) (lines []line) {
 	add("80", "tcp", webComment, nil)
 	add("443", "tcp", webComment, nil)
 	add("443", "udp", webComment, nil)
+	if len(w.Databases) > 0 { // or it would be everybody
+		add(api.MariaDBPort, "tcp", dbComment, w.Databases)
+	}
 	for _, r := range w.Rules {
 		if !isFixed(r, ssh) {
 			lines = append(lines, linesOf(r, commentOf(r.Note), ipv6)...)
@@ -134,7 +149,7 @@ func (w Wanted) lines(ssh []int, ipv6 bool) (lines []line) {
 // isFixed reports whether this server itself uses a port. ssh are the ports of sshd.
 func isFixed(r api.FirewallRule, ssh []int) bool {
 	port := r.Port.String()
-	return port == "443" || r.Proto == "tcp" && (port == "80" || slices.ContainsFunc(ssh, func(at int) bool { return fmt.Sprint(at) == port }))
+	return port == "443" || r.Proto == "tcp" && (port == "80" || port == api.MariaDBPort || slices.ContainsFunc(ssh, func(at int) bool { return fmt.Sprint(at) == port }))
 }
 
 // UnnamedError says that there is a rule of somebody else that nobody was asked about.
@@ -181,6 +196,71 @@ func (s Server) Change(ctx context.Context, want Wanted, going []string, ssh []i
 		return err
 	}
 	return s.bring(ctx, want, ssh, run{going: going, asked: true, deletes: true})
+}
+
+// OpenDatabases has MariaDB open for these and nobody else, by what ufw has now. It touches no other rule.
+func (s Server) OpenDatabases(ctx context.Context, networks []netip.Prefix, ssh []int) error {
+	want, there, err := s.Read()
+	if err != nil {
+		return err
+	} else if !there {
+		return errors.New(Path + " is missing. Run on the server: sudo simple-panel setup")
+	}
+	if !slices.Equal(want.Databases, networks) {
+		want.Databases = networks
+		if err := s.save(want); err != nil {
+			return err
+		}
+	}
+	return s.Part(ctx, dbComment, ssh)
+}
+
+// ErrNoIPv6 is that ufw has no rules for IPv6, so nobody gets in that way, whatever is wanted.
+var ErrNoIPv6 = errors.New("the firewall has no rules for IPv6")
+
+// LetsIntoDatabases reports whether the firewall is on and refuses whatever no rule lets in, and whether these get in at the port of MariaDB.
+// If a rule of somebody else could keep one of them out or let in others, or the kernel still has one about that port that is gone from the
+// files, that is not known. With ErrNoIPv6, those of IPv4 get in.
+func (s Server) LetsIntoDatabases(ctx context.Context, networks []netip.Prefix) (on, open bool, err error) {
+	if on, err = s.Closes(ctx); err != nil || !on {
+		return false, false, err
+	}
+	f, err := readFiles(s.Root)
+	if err != nil {
+		return on, false, err
+	}
+	kernel, _, err := s.kernel(ctx, f.ipv6)
+	if err != nil {
+		return on, false, err
+	}
+	lost, left := compare(f.lines, kernel)
+	wanted := (Wanted{Databases: networks}).lines(nil, f.ipv6)
+	for _, l := range slices.Concat(f.lines, left) {
+		if !slices.Contains(wanted, l) && l.touches(api.MariaDBPort, "tcp", networks) {
+			return on, false, fmt.Errorf("a rule can keep them out or let in others: %s", l)
+		}
+	}
+	for _, l := range wanted {
+		if l.comment == dbComment && (!slices.Contains(f.lines, l) || slices.Contains(lost, l.inKernel()[0])) {
+			return on, false, nil
+		}
+	}
+	if !f.ipv6 && slices.ContainsFunc(networks, func(network netip.Prefix) bool { return network.Addr().Is6() }) {
+		return on, false, ErrNoIPv6
+	}
+	return on, true, nil
+}
+
+// HasDatabases reports whether the firewall has a rule for that, or is to have one.
+func (s Server) HasDatabases() (bool, error) {
+	if want, _, err := s.Read(); err != nil || len(want.Databases) > 0 {
+		return true, err
+	}
+	f, err := readFiles(s.Root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil // there is no ufw
+	}
+	return slices.ContainsFunc(f.lines, func(l line) bool { return l.comment == dbComment }), err
 }
 
 // Clean brings the firewall to what is wanted and to nothing else, for the setup.
@@ -650,7 +730,7 @@ func (s Server) Look(ctx context.Context, want Wanted, ssh []int) (state State, 
 		}
 	}
 	for _, l := range there {
-		if l.isOurs() && l.comment != sshComment && l.comment != webComment && l.action == "allow" && l.network+l.to+l.fromPort == "" && add(&state.Own, l) || slices.Contains(wanted, l) {
+		if l.isOurs() && l.comment != sshComment && l.comment != webComment && l.comment != dbComment && l.action == "allow" && l.network+l.to+l.fromPort == "" && add(&state.Own, l) || slices.Contains(wanted, l) {
 			continue
 		}
 		if other := (api.FirewallOther{Text: l.String(), Closes: l.action != "allow"}); !slices.Contains(state.Others, other) {

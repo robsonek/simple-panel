@@ -85,6 +85,120 @@ func rule(t *testing.T, port, from string) api.FirewallRule {
 	return r
 }
 
+// MariaDB is open for the addresses of the databases. Without any it is open for nobody, whatever the list of the panel says, and rules
+// about other ports stay, also those by hand about a port of the panel.
+func TestDatabasesAreOpenForNobodyElse(t *testing.T) {
+	h := newHost(t, "allow 25/tcp", "limit 22/tcp", "deny 80/tcp", "deny from 192.0.2.66")
+	s, others := h.server(), h.Has()
+	if err := s.save(Wanted{Rules: []api.FirewallRule{rule(t, "3306/tcp", "")}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, networks := range [][]netip.Prefix{{netip.MustParsePrefix("203.0.113.9/32"), netip.MustParsePrefix("2001:db8::/64")}, {netip.MustParsePrefix("198.51.100.0/24")}, nil} {
+		if err := s.OpenDatabases(t.Context(), networks, []int{22}); err != nil {
+			t.Fatal(err)
+		}
+		for _, from := range []string{"203.0.113.9", "203.0.113.10", "2001:db8::1", "2001:db9::1", "198.51.100.7"} {
+			is := slices.ContainsFunc(networks, func(network netip.Prefix) bool { return network.Contains(netip.MustParseAddr(from)) })
+			if h.LetsIn(from, 3306, "tcp") != is {
+				t.Errorf("%v: %s gets in: %t", networks, from, !is)
+			}
+		}
+		if on, open, err := s.LetsIntoDatabases(t.Context(), networks); err != nil || !on || !open {
+			t.Errorf("%v: %t, %t, %v", networks, on, open, err)
+		}
+		if has, err := s.HasDatabases(); err != nil || has != (networks != nil) {
+			t.Errorf("%v: a rule is there: %t, %v", networks, has, err)
+		}
+	}
+	if has := h.Has(); !slices.Equal(has, others) {
+		t.Errorf("%q, and before %q", has, others)
+	}
+}
+
+// Two databases that are open for one half of the internet each are open to everybody. The file must not say that: nobody could read it again,
+// and nothing about the firewall would work until root has repaired it.
+func TestAFileThatNobodyCouldReadIsNotWritten(t *testing.T) {
+	h := newHost(t)
+	s := h.server()
+	office := []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
+	if err := errors.Join(s.save(Wanted{SSH: office}), s.OpenDatabases(t.Context(), office, []int{22})); err != nil {
+		t.Fatal(err)
+	}
+	was := h.file()
+	if err := s.OpenDatabases(t.Context(), []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")}, []int{22}); !errors.Is(err, ident.ErrEverybody) {
+		t.Errorf("everybody: %v", err)
+	}
+	if now := h.file(); !reflect.DeepEqual(now, was) || h.LetsIn("203.0.113.9", 3306, "tcp") {
+		t.Errorf("%+v, and before %+v", now, was)
+	}
+	if err := s.OpenDatabases(t.Context(), nil, []int{22}); err != nil || h.LetsIn("192.0.2.7", 3306, "tcp") {
+		t.Errorf("to close it afterwards: %v", err)
+	}
+}
+
+// The page says that somebody gets in only if that is certain.
+func TestWhetherTheFirewallLetsIntoDatabases(t *testing.T) {
+	for by, tt := range map[string]struct{ on, open, unsure bool }{
+		"":                          {on: true, open: true},
+		"deny 25/tcp":               {on: true, open: true},
+		"deny from 198.51.100.0/24": {on: true, open: true},
+		"deny 3306/udp":             {on: true, open: true},
+		"limit 22/tcp":              {on: true, open: true},
+		"no IPv6":                   {on: true, unsure: true},
+		"deny 3306/tcp":             {on: true, unsure: true},
+		"deny 3000:4000/tcp":        {on: true, unsure: true},
+		"deny from 203.0.113.9 to any port 3306 proto tcp":         {on: true, unsure: true},
+		"limit from 203.0.113.9 to any port 3306 proto tcp":        {on: true, unsure: true},
+		"reject from 203.0.113.0/24":                               {on: true, unsure: true},
+		"delete allow from 203.0.113.9 to any port 3306 proto tcp": {on: true},
+		"default allow incoming":                                   {},
+		"disable":                                                  {},
+		"lost":                                                     {on: true},
+		"left at 3306":                                             {on: true, unsure: true},
+		"allow 3306":                                               {on: true, unsure: true},
+		"allow 3306/udp":                                           {on: true, open: true},
+		"allow from 203.0.113.0/24 to any port 3306 proto tcp": {on: true, unsure: true},
+		"allow from 10.0.0.0/8":                                {on: true, unsure: true},
+		"allow 3000:4000/tcp":                                  {on: true, unsure: true},
+		"allow 'Nginx Full'":                                   {on: true, open: true},
+		"allow 8000:9000/tcp":                                  {on: true, open: true},
+		"allow from 203.0.113.9":                               {on: true, open: true},
+		"left at 25":                                           {on: true, open: true},
+	} {
+		h, networks := newHost(t), []netip.Prefix{netip.MustParsePrefix("203.0.113.9/32")}
+		s := h.server()
+		if err := s.save(Wanted{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.OpenDatabases(t.Context(), networks, []int{22}); err != nil {
+			t.Fatal(err)
+		}
+		if by == "no IPv6" {
+			h.NoIPv6 = true
+			networks = append(networks, netip.MustParsePrefix("2001:db8::/64"))
+		} else if by == "lost" {
+			h.Forget("allow tcp 3306")
+		} else if port, is := strings.CutPrefix(by, "left at "); is { // the kernel does not give it back
+			h.Keeps = "allow tcp " + port
+			h.Do("allow from 198.51.100.7 to any port " + port + " proto tcp")
+			h.Do("delete allow from 198.51.100.7 to any port " + port + " proto tcp")
+		} else if by != "" {
+			h.Do(by)
+		}
+		h.Write(t, h.root)
+		if strings.Contains(by, "from 203.0.113.9 to") && !strings.HasPrefix(by, "delete") { // one by hand about the same connections stays
+			if err := s.OpenDatabases(t.Context(), networks, []int{22}); err != nil {
+				t.Errorf("%q: %v", by, err)
+			}
+		}
+		if on, open, err := s.LetsIntoDatabases(t.Context(), networks); on != tt.on || open != tt.open || (err != nil) != tt.unsure {
+			t.Errorf("%q: on %t, open %t, %v", by, on, open, err)
+		} else if errors.Is(err, ErrNoIPv6) != (by == "no IPv6") {
+			t.Errorf("%q: %v", by, err)
+		}
+	}
+}
+
 func TestAChangeLeavesOnlyWhatIsWanted(t *testing.T) {
 	h := newHost(t, "deny 22/tcp", "allow from 10.0.0.0/8 to any port 22 proto tcp", "allow in on wg0", "limit 443/tcp", "allow 'Nginx Full'", "reject log from 203.0.113.0/24", "allow out 25/tcp", "route allow 28", "default allow incoming")
 	h.On, h.Enabled = false, false

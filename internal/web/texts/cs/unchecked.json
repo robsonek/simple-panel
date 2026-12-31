@@ -15,6 +15,7 @@
   "nginx": "konfigurace nginx",
   "network": "pravidla pro to, kam se weby v síti dostanou",
   "network_not_yet": "Agent se právě spustil a ještě se na ně nepodíval.",
+  "database_access": "přímý přístup k databázím",
   "firewall": "firewall",
   "updates": "aktualizace",
   "pending_updates": "čekající aktualizace",

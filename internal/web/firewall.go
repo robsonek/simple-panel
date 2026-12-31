@@ -118,6 +118,9 @@ func (f *firewallForm) access(ipv6 bool) (port store.FirewallPort) {
 	} else if err != nil {
 		f.Errors["port"] = ruleText(err)
 	}
+	if f.Port == api.MariaDBPort && f.Proto == "tcp" {
+		f.Errors["port"] = texts.Of("firewall.port_of_databases")
+	}
 	if f.Proto != "tcp" && f.Proto != "udp" {
 		f.Errors["proto"] = texts.Of("firewall.proto_missing")
 	}
@@ -167,7 +170,12 @@ func (s *server) firewallState(r *http.Request) (api.FirewallStatus, error) {
 
 func (s *server) renderFirewall(w http.ResponseWriter, r *http.Request, status int, list store.FirewallPorts, notice texts.Text, form firewallForm) error {
 	state, err := s.firewallState(r)
-	view := newFirewallView(state, err, list, form, usualNetwork(visitOf(r).addr))
+	sites, storeErr := s.Store.Sites(r.Context())
+	if storeErr != nil {
+		return storeErr
+	}
+	sites = slices.DeleteFunc(sites, func(site store.Site) bool { return !slices.Contains(state.DatabaseSites, site.Spec.Domain) })
+	view := newFirewallView(state, err, list, sites, form, usualNetwork(visitOf(r).addr))
 	if view.Notice = notice; view.Kept && notice == firewallChanged {
 		view.Notice = texts.Sentences(notice, texts.Of("firewall.still_in_form"))
 	}

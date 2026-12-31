@@ -25,9 +25,9 @@
     "links": "#if-a-job-does-not-start #writing-a-schedule programs.md"
   },
   "databases.md": {
-    "english": "d0fc53dde14379bf049a7aea2341efa26d36fd5b",
-    "anchors": "databases creating-a-database a-lost-password copying-data using-a-database-program-on-your-computer other-databases deleting-a-database if-a-database-does-not-work",
-    "links": "backups.md#restoring-a-site sites.md#what-a-site-reaches"
+    "english": "5d623b338ff8db92b15f303d9af6ca9e51daa1cd",
+    "anchors": "databases creating-a-database a-lost-password copying-data using-a-database-program-on-your-computer direct-access other-databases deleting-a-database if-a-database-does-not-work",
+    "links": "#direct-access backups.md#restoring-a-site notifications.md sites.md#what-a-site-reaches"
   },
   "deployment.md": {
     "english": "9681acc42113a398f4ec3bd7b438d3031bb37b59",
@@ -35,9 +35,9 @@
     "links": "#a-complete-example-for-laravel #a-deployment-that-has-to-stop-the-queue #for-another-project #if-the-site-is-in-use-already backups.md#restoring-a-site laravel.md#a-cache-a-queue-and-sessions-in-redis laravel.md#from-an-empty-site-to-laravel laravel.md#horizon programs.md programs.md#a-program-that-deployments-leave-alone sites.md#adding-a-site sites.md#what-a-site-reaches"
   },
   "firewall.md": {
-    "english": "cbd92715bfbafc1bd87493053d639af74c8b9741",
+    "english": "72558aec8b8972660a56f7a46529446110563348",
     "anchors": "firewall ports-that-are-open opening-a-port who-reaches-ssh if-a-port-cannot-be-reached rules-made-with-ufw if-the-firewall-is-off",
-    "links": "#who-reaches-ssh access.md#lost-access databases.md#using-a-database-program-on-your-computer sites.md#a-reverse-proxy sites.md#what-a-site-reaches ssh.md#another-port-for-ssh"
+    "links": "#who-reaches-ssh access.md#lost-access databases.md#direct-access databases.md#using-a-database-program-on-your-computer sites.md#a-reverse-proxy sites.md#what-a-site-reaches ssh.md#another-port-for-ssh"
   },
   "installation.md": {
     "english": "4fcb034bcd03286540e2dccd53f7e43ef29fc713",
@@ -60,9 +60,9 @@
     "links": "backups.md#when-a-backup-fails recovery.md#after-a-recovery status.md#an-account-that-may-only-look status.md#the-whole-server"
   },
   "own-settings.md": {
-    "english": "1f629cb826ec75b1800d21b5e161bfdffb5d9bb4",
+    "english": "4218b1c4f1c3bf832d9c8d54130f2962750818e9",
     "anchors": "settings-of-your-own directives-for-nginx for-nginx-as-a-whole how-long-wrong-passwords-block-an-address rules-of-nftables programs-of-your-own accounts-for-people",
-    "links": "#accounts-for-people recovery.md#after-a-recovery redis.md security.md#what-a-site-cannot-do sites.md#a-reverse-proxy sites.md#an-application-that-needs-more sites.md#what-a-site-reaches"
+    "links": "#accounts-for-people databases.md#direct-access recovery.md#after-a-recovery redis.md security.md#what-a-site-cannot-do sites.md#a-reverse-proxy sites.md#an-application-that-needs-more sites.md#what-a-site-reaches"
   },
   "php-without-sury.md": {
     "english": "63e8cb2a6c4b5af48f640df56fd82b5b9dd519e8",
@@ -90,9 +90,9 @@
     "links": "#how-much-memory #if-something-does-not-work laravel.md#a-cache-a-queue-and-sessions-in-redis laravel.md#without-redis-again php.md#limits-of-a-site programs.md server.md#updates server.md#what-the-setup-sets ssh.md wordpress.md#a-faster-site-with-redis"
   },
   "security.md": {
-    "english": "ffe22fce1b690bb1e5e5b07e09bea8ff637c90c8",
+    "english": "ac7d3f1ca8708c7d3b2b6f3d3a83b0edb786423e",
     "anchors": "security what-is-up-to-you what-protects-the-server what-a-site-cannot-do its-programs its-redis what-remains if-somebody-has-broken-into-a-site reporting-a-security-problem",
-    "links": "#what-remains access.md#a-password-in-front-of-the-panel access.md#letting-only-some-addresses-in access.md#lost-access access.md#passkeys access.md#what-php-reports backups.md#a-remote-place-on-s3 backups.md#if-somebody-takes-the-server-over backups.md#removing-backups-by-hand databases.md#a-lost-password databases.md#other-databases installation.md#two-steps-that-make-the-server-safe installation.md#where-a-package-comes-from notifications.md programs.md recovery.md#one-site-is-broken redis.md server.md#a-disk-that-is-almost-full sites.md#a-reverse-proxy sites.md#turning-a-site-off sites.md#what-a-site-reaches"
+    "links": "#what-remains access.md#a-password-in-front-of-the-panel access.md#letting-only-some-addresses-in access.md#lost-access access.md#passkeys access.md#what-php-reports backups.md#a-remote-place-on-s3 backups.md#if-somebody-takes-the-server-over backups.md#removing-backups-by-hand databases.md#a-lost-password databases.md#direct-access databases.md#other-databases installation.md#two-steps-that-make-the-server-safe installation.md#where-a-package-comes-from notifications.md programs.md recovery.md#one-site-is-broken redis.md server.md#a-disk-that-is-almost-full sites.md#a-reverse-proxy sites.md#turning-a-site-off sites.md#what-a-site-reaches"
   },
   "server.md": {
     "english": "5179ca50ef0873d1bc8fb9fa596a1ab4564e4b3a",
@@ -110,7 +110,7 @@
     "links": "access.md#lost-access access.md#the-keys-of-the-administrator databases.md#using-a-database-program-on-your-computer deployment.md#why-the-reload-comes-last programs.md programs.md#pausing-a-program-from-the-site sites.md#what-a-site-reaches"
   },
   "status.md": {
-    "english": "5b98bd73dd434c1b761be80c54ec0e534a4d18af",
+    "english": "5df01ce25fa4562589950fef5548a5a71157fb28",
     "anchors": "status-on-the-command-line the-whole-server your-own-site what-a-site-reaches the-exit-code for-other-programs how-large-a-site-is an-account-that-may-only-look nagios-and-what-works-like-it keys-of-problems",
     "links": "#for-other-programs #keys-of-problems firewall.md#who-reaches-ssh notifications.md server.md#the-dashboard sites.md#if-something-is-refused sites.md#what-a-site-reaches"
   },

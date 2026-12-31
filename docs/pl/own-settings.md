@@ -18,7 +18,7 @@ Pliki samego panelu nie są na to miejscem: zapisuje je od nowa w ciągu sześci
 | Logi innych programów | `/etc/logrotate.d/own` | Przy następnej rotacji |
 | Aktualizacje | `/etc/apt/apt.conf.d/99-own` | Przy następnym uruchomieniu |
 
-Jeśli panel ustawia to samo, dla PHP, SSH i usług obowiązuje jego wartość: limity PHP są na zakładce **PHP** witryny, a SSH bierze pierwszą wartość, jaką znajdzie. Dla MariaDB, fail2ban, jądra systemu i aktualizacji obowiązuje Twoja. Nie zmieniaj więc `bind-address` w MariaDB, dzięki któremu z bazami danych nie można połączyć się z zewnątrz. Ustawienia jądra, które oddzielają witryny od siebie, są włączane z powrotem.
+Jeśli panel ustawia to samo, dla PHP, SSH i usług obowiązuje jego wartość: limity PHP są na zakładce **PHP** witryny, a SSH bierze pierwszą wartość, jaką znajdzie. Dla MariaDB, fail2ban, jądra systemu i aktualizacji obowiązuje Twoja. Nie zmieniaj więc `bind-address` w MariaDB: panel ustawia go sam. Dzięki niemu z bazami danych nie można połączyć się z zewnątrz, a gdy któraś ma [bezpośredni dostęp](databases.md#direct-access), dba o to zapora. Ustawienia jądra, które oddzielają witryny od siebie, są włączane z powrotem.
 
 ## Dyrektywy dla nginx
 

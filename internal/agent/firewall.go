@@ -98,6 +98,9 @@ func checkFirewallRules(rules []api.FirewallRule) error {
 		if err := r.Check(); err != nil {
 			return rpc.Invalid(fmt.Sprintf("rule %d: %v", i+1, err))
 		}
+		if r.Port.String() == api.MariaDBPort && r.Proto == "tcp" {
+			return rpc.Invalid("port 3306/tcp is only opened for the databases of a site, on its tab Databases")
+		}
 		if slices.ContainsFunc(rules[:i], r.Same) {
 			return rpc.Invalid("there are two rules for port " + r.Port.String() + "/" + r.Proto)
 		}
@@ -149,12 +152,20 @@ func (a *Agent) firewallStatus(ctx context.Context, _ struct{}, p rpc.Progress) 
 	}
 	status.Active, status.Refuses, status.IPv6 = state.On, state.Refuses, state.IPv6
 	status.Unsure, status.Differs = state.Unsure, state.Differs
-	status.SSH, status.Others = want.SSH, state.Others
+	status.SSH, status.Databases, status.Others = want.SSH, want.Databases, state.Others
 	isMissing := func(r api.FirewallRule) bool { return slices.ContainsFunc(state.Missing, r.Same) } // the kernel may not have it
 	status.Rules = slices.DeleteFunc(state.Own, isMissing)
 	fixed := []api.FixedPort{{Port: "80", Proto: "tcp", Purpose: "Websites"}, {Port: "443", Proto: "tcp", Purpose: "Websites and the panel"}, {Port: "443", Proto: "udp", Purpose: "Websites with HTTP/3"}}
 	for _, port := range slices.Backward(ssh) {
 		fixed = slices.Insert(fixed, 0, api.FixedPort{Port: strconv.Itoa(port), Proto: "tcp", Purpose: api.SSHPurpose})
+	}
+	if len(want.Databases) > 0 {
+		fixed = append(fixed, api.FixedPort{Port: api.MariaDBPort, Proto: "tcp", Purpose: api.DatabasesPurpose})
+		dbs, err := a.loadDatabases()
+		if err != nil {
+			return status, rpc.Failed("cannot read the record of the databases", err)
+		}
+		status.DatabaseSites = dbs.openSites()
 	}
 	for _, f := range fixed {
 		f.Open = !slices.ContainsFunc(state.Missing, f.Is)

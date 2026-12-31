@@ -214,7 +214,7 @@ var dashboardQuestions = []struct {
 	keys []string
 }{
 	// It also says since when the server runs, without which nobody can tell whether something is overdue.
-	{texts.Of("unchecked.disks"), []string{"disk-full", "reboot-needed", "kernel-guard", "network-rules", "network-idle", "network-waited", "backup-old", "updates-not-seen"}},
+	{texts.Of("unchecked.disks"), []string{"disk-full", "reboot-needed", "kernel-guard", "network-rules", "network-idle", "network-waited", "backup-old", "updates-not-seen", "database-access"}},
 	{texts.Of("unchecked.services"), aboutServices},
 	{texts.Of("unchecked.updates"), aboutUpdates},
 	{texts.Of("unchecked.backups"), aboutBackups},
@@ -283,6 +283,9 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	}
 	if h.Server != nil && h.Server.NetworkUnknown {
 		h.cannotCheck(texts.Of("unchecked.network"), texts.Of("unchecked.network_not_yet"), aboutNetwork...)
+	}
+	if h.Server != nil && h.Server.DatabasesUnknown {
+		h.cannotCheck(texts.Of("unchecked.database_access"), inAgentLog, "database-access")
 	}
 	if h.Files != nil && h.Files.Looking {
 		h.cannotCheck(texts.Of("unchecked.files"), texts.Of("unchecked.files_not_yet"), aboutFiles...)
@@ -511,6 +514,7 @@ func (h *health) aboutServer() {
 		h.warn(warning{Key: "reboot-needed", Names: h.Server.Reboot.Packages, Kind: "warning", Path: "/server", Section: stateSection, Title: texts.Of("warnings.reboot"), Text: rebootReason(h.Server.Reboot)})
 	}
 	h.aboutGuards()
+	h.aboutDatabases()
 	about := func(key, names string, title, text texts.Text, command string) {
 		h.warn(warning{Key: key, Names: strings.Split(names, ", "), Kind: "warning", Path: "/server", Section: stateSection, Title: title, Text: text, Command: command})
 	}
@@ -525,6 +529,26 @@ func (h *health) aboutServer() {
 	}
 	if h.Server.NetworkWaited != "" {
 		about("network-waited", h.Server.NetworkWaited, texts.Of("warnings.network_waited"), texts.Of("warnings.network_waited_text", "sites", h.Server.NetworkWaited), "sudo journalctl --boot --unit=simple-panel-network")
+	}
+}
+
+// aboutDatabases says of which databases the direct access is not as it is to be. Somebody who may still get in is urgent.
+func (h *health) aboutDatabases() {
+	for _, open := range []bool{true, false} {
+		w := warning{Key: "database-access", Kind: map[bool]string{true: "danger", false: "warning"}[open], Title: texts.Of("warnings.database_access"), Path: "/sites", Link: goToSite}
+		for _, db := range h.Server.Databases {
+			if db.Open != open {
+				continue
+			}
+			if at := slices.IndexFunc(h.Sites, func(site store.Site) bool { return site.Spec.Domain == db.Site }); at >= 0 && w.Path == "/sites" { // the first one that the panel has
+				w.Path = sitePathOf(h.Sites[at]) + "/databases"
+			}
+			w.Names = append(w.Names, db.Name)
+		}
+		if len(w.Names) > 0 {
+			w.Text = texts.Of("warnings.database_access_text", "databases", w.Names)
+			h.warn(w)
+		}
 	}
 }
 

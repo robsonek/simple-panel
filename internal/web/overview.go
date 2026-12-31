@@ -476,11 +476,16 @@ func (s *server) databasesRow(r *http.Request, site store.Site, row *overviewRow
 	}
 	row.add(tab.Unlisted != nil, isUnknown, tab.Unlisted)
 	row.add(tab.Silent, isOdd, texts.Of("sites_databases.silent"))
+	var trouble texts.Text // with direct access
 	for _, db := range tab.Rows {
 		for _, state := range db.States() {
 			row.among(howBadIs(state.Class, isUnknown), state, texts.Verbatim(db.Name.String()))
 		}
+		if why := directTrouble(db.Database); why != nil { // one is enough to go there
+			trouble = why
+		}
 	}
+	row.add(trouble != nil, isOdd, trouble)
 	if tab.Unlisted == nil {
 		row.add(len(tab.Rows) > 0, isCalm, texts.Of("sites_show.databases", "n", len(tab.Rows)))
 		row.add(len(tab.Rows) == 0, isCalm, texts.Of("sites_show.no_databases"))

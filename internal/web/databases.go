@@ -64,6 +64,9 @@ type databasesTab struct {
 	Locked                       texts.Text     // why the forms cannot be used, see lockReason
 	Target                       sshTarget      // for programs that come through SSH
 	Way                          sshTab         // what the tab SSH says about who can log in
+	Direct                       []directRow    // see direct.go
+	DirectForm                   directForm     // that was sent and cannot be done, or empty
+	Address                      string         // of the user, see usualNetwork
 }
 
 // NoKey reports whether the site certainly has no key, neither in the panel nor on the server.
@@ -117,6 +120,9 @@ func (r databaseRow) States() (states []statusLabel) {
 type dbSecret struct {
 	Title                texts.Text
 	Name, User, Password string
+
+	Direct bool  // it is for direct access
+	Job    int64 // that turns this on, or 0
 }
 
 // databasesOf asks the agent which databases a site has.
@@ -199,6 +205,12 @@ func (s *server) renderDatabases(w http.ResponseWriter, r *http.Request, status 
 	if err != nil {
 		return err
 	}
+	changes, err := s.changesOf(r.Context(), site)
+	if err != nil {
+		return err
+	}
+	tab.Address = usualNetwork(visitOf(r).addr)
+	tab.Direct = directRows(tab.Usable(), changes, tab.Address, tab.DirectForm)
 	tab.Target = s.sshTargetOf(r, site)
 	tab.Way.fill(site, keys, s.askSSH(r.Context(), site, keys))
 	return s.renderSite(w, r, status, "sites_databases", site, notice, tab)
@@ -283,11 +295,11 @@ func (s *server) createDatabase(w http.ResponseWriter, r *http.Request) error {
 	})
 }
 
-// passwordRequest is what the form for a new password is about.
-type passwordRequest struct {
-	site   store.Site
-	db     api.Database
-	silent bool // see api.DBList
+// databaseRequest is what a form about a database is about.
+type databaseRequest struct {
+	site store.Site
+	db   api.Database
+	list api.DBList // that has it
 }
 
 // waitsForDeletion says that a job is about to delete the database that a form is about, or returns nil. The page has no
@@ -300,8 +312,8 @@ func (s *server) waitsForDeletion(ctx context.Context, site store.Site, db datab
 	return nil, err
 }
 
-// databaseForPassword reads the form for a new password. ok is false if it has answered.
-func (s *server) databaseForPassword(w http.ResponseWriter, r *http.Request) (req passwordRequest, ok bool, err error) {
+// databaseOf reads which database a form is about. passwords counts those that were asked for, of the kind of this form. ok is false if it has answered.
+func (s *server) databaseOf(w http.ResponseWriter, r *http.Request, passwordsOf func(api.Database) int) (req databaseRequest, ok bool, err error) {
 	site, err := s.siteOf(r)
 	if err != nil {
 		return req, false, err
@@ -309,7 +321,7 @@ func (s *server) databaseForPassword(w http.ResponseWriter, r *http.Request) (re
 	if refused, err := s.refuseDatabaseForm(w, r, site); refused || err != nil {
 		return req, false, err
 	}
-	refuse := func(status int, notice texts.Text) (passwordRequest, bool, error) {
+	refuse := func(status int, notice texts.Text) (databaseRequest, bool, error) {
 		return req, false, s.renderDatabases(w, r, status, site, notice, databasesTab{})
 	}
 	name, err := ident.ParseDBName(r.PostForm.Get("name"))
@@ -333,17 +345,17 @@ func (s *server) databaseForPassword(w http.ResponseWriter, r *http.Request) (re
 	switch {
 	case i < 0:
 		return refuse(http.StatusConflict, texts.Of("sites_databases.gone"))
-	case list.Databases[i].ID != r.PostForm.Get("id") || list.Databases[i].Passwords != passwords:
+	case list.Databases[i].ID != r.PostForm.Get("id") || passwordsOf(list.Databases[i]) != passwords:
 		// The agent refuses that as well. Loading the answer again sends the same request
 		// again, which must not make the password useless that was just copied.
 		return refuse(http.StatusConflict, texts.Of("sites_databases.other_password", "name", name))
 	}
-	return passwordRequest{site, list.Databases[i], list.Silent}, true, nil
+	return databaseRequest{site, list.Databases[i], list}, true, nil
 }
 
 // prepareDatabasePassword checks everything about a new password except the code.
 func (s *server) prepareDatabasePassword(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
-	req, ok, err := s.databaseForPassword(w, r)
+	req, ok, err := s.databaseOf(w, r, func(db api.Database) int { return db.Passwords })
 	if !ok {
 		return nil, false, err
 	}
@@ -355,7 +367,7 @@ func (s *server) prepareDatabasePassword(w http.ResponseWriter, r *http.Request)
 		texts.Of("sites_databases.ask_password", "user", user, "name", name, "site", domain),
 		texts.Of("sites_databases.ask_cut_off"),
 	}
-	if req.silent {
+	if req.list.Silent {
 		lines = append(lines, texts.Of("sites_databases.ask_silent"))
 	}
 	return texts.Lines(lines...), true, nil
@@ -363,7 +375,7 @@ func (s *server) prepareDatabasePassword(w http.ResponseWriter, r *http.Request)
 
 // resetDatabasePassword runs after prepareDatabasePassword and with a valid code.
 func (s *server) resetDatabasePassword(w http.ResponseWriter, r *http.Request) error {
-	req, ok, err := s.databaseForPassword(w, r)
+	req, ok, err := s.databaseOf(w, r, func(db api.Database) int { return db.Passwords })
 	if !ok {
 		return err
 	}

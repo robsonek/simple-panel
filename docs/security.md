@@ -57,6 +57,8 @@ Without any exception, a site still reaches this:
 - **A private network behind a NAT64 prefix of your provider.** The panel knows only the usual prefixes, `64:ff9b::/96` and `64:ff9b:1::/48`.
 - **What MariaDB reaches,** if you have turned on an engine such as FEDERATED, see [Other databases](databases.md#other-databases).
 
+A database with [direct access](databases.md#direct-access) is only protected by the firewall and its password. All such databases share their addresses: whoever is let in for one of them reaches the sign-in of each other one. Turn the access off once nobody needs it any more.
+
 The kernel keeps one list of the connections of all programs together. A site can fill it, and then new connections fail for everybody until there is room again. `sudo journalctl -k` has "nf_conntrack: table full, dropping packet" then.
 
 A site can find out which other sites are on the server, and often what they run: the list of users and the list of all open sockets are for every program of a server, and the names of sites are in both. The way in which a connection fails tells it the same about a port: whether somebody listens there. It cannot read their files, databases or requests.
