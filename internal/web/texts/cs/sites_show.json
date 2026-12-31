@@ -74,6 +74,7 @@
   "size_not_there": "Není známo. Tento web na serveru není, nebo tam ještě není.",
   "size_not_known": "{reason} Proto není známo, kolik místa web zabírá.",
   "addresses": "Adresy",
+  "leads_here": "{name} vede sem",
   "more_names": {"one": "{n} další název", "few": "{n} další názvy", "many": "{n} dalšího názvu", "other": "{n} dalších názvů"},
   "details": "Podrobnosti",
   "requested": "Tato nastavení jsou požadovaná. Server může ještě používat dřívější.",
@@ -84,6 +85,7 @@
   "any_certificate": "`{target}`, s jakýmkoli certifikátem",
   "public_dir": "Veřejný adresář",
   "more": "Adresář, logy a systémový uživatel",
+  "first_name": "Uvnitř serveru si web ponechává svůj první název, aby v něm nic nepřestalo fungovat.",
   "dir": "Adresář",
   "logs": "Logy",
   "user": "Systémový uživatel"

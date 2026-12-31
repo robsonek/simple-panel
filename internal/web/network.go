@@ -518,7 +518,7 @@ func (s *server) allowPort(ctx context.Context, site store.Site, tab *networkTab
 	if len(tab.Errors) > 0 {
 		return change, nil
 	}
-	name := site.Spec.Domain.String()
+	name := site.Spec.Name().String()
 	lines := []texts.Text{
 		texts.Of("sites_network.ask_port", "site", name, "port", port),
 		texts.Point(texts.Of("sites_network.ask_port_opens")),
@@ -554,7 +554,7 @@ func (s *server) allowNetwork(_ context.Context, site store.Site, tab *networkTa
 	if !ok {
 		return change, nil
 	}
-	name := site.Spec.Domain.String()
+	name := site.Spec.Name().String()
 	opens := texts.Of("sites_network.ask_network", "site", name, "network", accessName(access))
 	if access.Port != nil {
 		opens = texts.Of("sites_network.ask_network_port", "site", name, "network", accessName(access))
@@ -657,7 +657,7 @@ func lastAddress(network netip.Prefix) netip.Addr {
 
 // removeException is a networkPlan.
 func (s *server) removeException(_ context.Context, site store.Site, _ *networkTab, form url.Values) (change networkChange, notice texts.Text) {
-	before, name := site.Spec.Network, site.Spec.Domain.String()
+	before, name := site.Spec.Network, site.Spec.Name().String()
 	exceptions := before.Texts()
 	i := slices.Index(exceptions, form.Get("exception"))
 	if i < 0 {

@@ -53,6 +53,10 @@ func (m missingRestore) Path() string { return restorePath(m.Domain) }
 // panel does not list it either, and list is about this site.
 func restoreOf(domain ident.Domain, site *store.Site, list api.BackupList, chosen string, problem texts.Text) *missingRestore {
 	m := &missingRestore{Domain: domain, Error: problem}
+	name := calledLast(list.Snapshots, domain)
+	if site != nil {
+		name = site.Spec.Name().String()
+	}
 	some := len(list.Snapshots) > 0
 	switch {
 	case site == nil && some:
@@ -89,7 +93,7 @@ func restoreOf(domain ident.Domain, site *store.Site, list api.BackupList, chose
 		first = *list.Newest
 	}
 	for _, snap := range list.Snapshots {
-		b := describeBackup(snap)
+		b := describeBackup(snap, domain, name)
 		m.Choices = append(m.Choices, option{b.Value(), b.label(), b.Value() == chosen || chosen == "" && snap.Place == first.Place && snap.ID == first.ID})
 	}
 	earlier := slices.ContainsFunc(list.Snapshots, func(snap api.BackupSnapshot) bool { return snap.Reason == "" && snap.Time.Before(first.Time) })
@@ -105,6 +109,7 @@ func restoreOf(domain ident.Domain, site *store.Site, list api.BackupList, chose
 // restorePage is the data of the page about a site that neither the server nor the panel has.
 type restorePage struct {
 	Domain  ident.Domain
+	Name    string     // what it was called at last
 	Notice  texts.Text // about the request, or nil
 	Unknown texts.Text // why nothing is known, or nil
 	Present bool       // the server has it nevertheless
@@ -166,8 +171,9 @@ func (s *server) renderRestorePage(w http.ResponseWriter, r *http.Request, statu
 		view.Restore.leaveOut(*view.Job)
 	}
 	view.Waits = view.Waits || list.Restoring
-	view.Backups = describeBackups(list.Snapshots)
-	return s.render(w, r, status, "backups_restore", texts.Of("backups_restore.title", "site", domain), view)
+	view.Name = calledLast(list.Snapshots, domain)
+	view.Backups = describeBackups(list.Snapshots, domain, view.Name)
+	return s.render(w, r, status, "backups_restore", texts.Of("backups_restore.title", "site", view.Name), view)
 }
 
 func working(job store.Job) bool {
@@ -204,7 +210,8 @@ func (s *server) waitForRestore(w http.ResponseWriter, r *http.Request) error {
 // siteRestore is a request to bring a site back.
 type siteRestore struct {
 	api.SiteRestore
-	site   *store.Site // nil if the panel does not list it
+	called ident.Domain // what the site was called in the backup, and is once it is back
+	site   *store.Site  // nil if the panel does not list it
 	backup siteBackup
 }
 
@@ -258,11 +265,14 @@ func (s *server) wantedRestore(w http.ResponseWriter, r *http.Request) (want sit
 	if i < 0 {
 		return refuse(http.StatusUnprocessableEntity, nil, texts.Of("sites_backups.backup_gone"))
 	}
-	want.backup = describeBackup(list.Snapshots[i])
+	if want.called, err = ident.ParseDomain(calledThen(list.Snapshots[i], domain)); err != nil {
+		return want, false, err
+	}
+	want.backup = describeBackup(list.Snapshots[i], domain, want.called.String())
 	if want.site == nil {
 		// Its other names are only in the backup. The agent looks at them before it changes anything.
 		var taken *store.ErrDomainTaken
-		if err := s.Store.CheckNames(ctx, 0, api.SiteSpec{Domain: domain}); errors.As(err, &taken) {
+		if err := s.Store.CheckNames(ctx, 0, calledSpec(domain, want.called)); errors.As(err, &taken) {
 			return refuse(http.StatusConflict, nil, nameTaken(taken))
 		} else if err != nil {
 			return want, false, err
@@ -286,7 +296,7 @@ func (s *server) prepareSiteRestore(w http.ResponseWriter, r *http.Request) (des
 // says what can be.
 func (want siteRestore) question(network []texts.Text) texts.Text {
 	lines := []texts.Text{
-		texts.Of("backups_restore.ask", "site", want.Site, "backup", want.backup.label()),
+		texts.Of("backups_restore.ask", "site", want.called, "backup", want.backup.label()),
 		texts.Point(texts.Of("backups_restore.ask_comes_back")),
 		texts.Point(texts.Of("backups_restore.ask_redis")),
 		texts.Point(texts.Of("backups_restore.ask_runs")),
@@ -305,7 +315,7 @@ func (s *server) restoreSite(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	title := texts.Of("titles.restore_site", "site", want.Site, "backup", want.backup.Short(), "time", want.backup.Time)
+	title := texts.Of("titles.restore_site", "site", want.called, "backup", want.backup.Short(), "time", want.backup.Time)
 	if want.site == nil {
 		return s.restoreUnlisted(w, r, want, title)
 	}
@@ -320,7 +330,7 @@ func (s *server) restoreSite(w http.ResponseWriter, r *http.Request) error {
 // created one with this name, or restored it, a moment ago.
 func (s *server) restoreUnlisted(w http.ResponseWriter, r *http.Request, want siteRestore, title texts.Text) error {
 	session := visitOf(r).session
-	id, err := s.Store.RestoreUnlisted(r.Context(), want.SiteRestore, titled(title), session.UserID, time.Now())
+	id, err := s.Store.RestoreUnlisted(r.Context(), want.SiteRestore, want.called, titled(title), session.UserID, time.Now())
 	var taken *store.ErrDomainTaken
 	switch {
 	case errors.As(err, &taken) && taken.Restoring:
@@ -341,6 +351,8 @@ var restoreGoesOnNotice = texts.Of("backups_restore.running_load_again")
 // nameTaken says which site has a name, and that nothing was done because of that.
 func nameTaken(taken *store.ErrDomainTaken) texts.Text {
 	switch {
+	case taken.First:
+		return texts.Of("site_blocks.name_cannot_be_had", "why", ownerOf(taken))
 	case taken.Restoring:
 		return texts.Of("backups_restore.name_being_restored", "name", taken.Name)
 	case taken.Given:
@@ -411,6 +423,8 @@ func whatHelps(taken *store.ErrDomainTaken) texts.Text {
 // ownerOf says why a site cannot have a name: who has it.
 func ownerOf(taken *store.ErrDomainTaken) texts.Text {
 	switch {
+	case taken.First:
+		return texts.Of("site_blocks.name_first", "name", taken.Name, "site", taken.Owner)
 	case taken.Restoring:
 		return texts.Of("site_blocks.name_being_restored", "name", taken.Name)
 	case taken.Given:

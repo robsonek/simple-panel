@@ -132,7 +132,7 @@ func (h *health) serviceRows() (rows, php []serviceRow) {
 		return nil, nil
 	}
 	for _, service := range h.Services.Services {
-		row := serviceRow{ServiceState: service, Title: serviceName(service.ServiceRef), Can: true, Down: isDown(service.State), Old: oldProgram(service)}
+		row := serviceRow{ServiceState: service, Title: serviceName(h.calledRef(service.ServiceRef)), Can: true, Down: isDown(service.State), Old: oldProgram(service)}
 		if row.Down {
 			row.Without = missesWithout[service.Name]
 		}
@@ -174,11 +174,10 @@ func (h *health) serviceRows() (rows, php []serviceRow) {
 		}
 		row.OnlyUntil = service.Disabled && service.State == api.ServiceRuns
 		if len(doubtsAboutPHP(service)) == 0 {
-			row.Title = texts.Verbatim(service.Site.String())
+			row.Title = texts.Verbatim(h.called(*service.Site).String())
 			php = append(php, row)
 			continue
 		}
-		row.Title = texts.Of("server.php_of", "site", *service.Site)
 		rows = append(rows, row)
 	}
 	return rows, php
@@ -329,7 +328,7 @@ func (s *server) prepareServiceRestart(w http.ResponseWriter, r *http.Request) (
 	}) {
 		return nil, true, nil
 	}
-	question := askRestart(ref)
+	question := askRestart(s.calledRef(r.Context(), ref))
 	if ref.Name != api.ServiceCron { // whose files nothing can test
 		question = texts.Lines(question, texts.Of("server.ask_restart_tested"))
 	}
@@ -349,7 +348,7 @@ func (s *server) restartService(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.startJob(w, r, api.OpServiceRestart, ref, restartTitle(ref))
+	return s.startJob(w, r, api.OpServiceRestart, ref, restartTitle(s.calledRef(r.Context(), ref)))
 }
 
 // lookForUpdates needs no code: it installs nothing.

@@ -822,6 +822,9 @@ func (a *Agent) checkSites(_ context.Context, _ struct{}, _ rpc.Progress) (api.S
 	}
 	for user, acct := range accts.Users {
 		site := api.CheckedSite{Domain: acct.Domain}
+		if spec, err := a.loadSpec(specPath(acct.Domain)); err == nil && spec != nil { // or briefState says it
+			site.Name = spec.Main
+		}
 		var err error
 		if site.State, site.Text, err = a.briefState(acct.Domain); err != nil {
 			// The others count nevertheless.

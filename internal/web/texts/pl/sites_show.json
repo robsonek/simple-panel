@@ -78,6 +78,7 @@
   "size_not_known": "{reason} Nie wiadomo więc, ile miejsca zajmuje witryna.",
 
   "addresses": "Adresy",
+  "leads_here": "{name} kieruje tutaj",
   "more_names": {"one": "Jeszcze {n} nazwa", "few": "Jeszcze {n} nazwy", "many": "Jeszcze {n} nazw", "other": "Jeszcze {n} nazwy"},
   "details": "Szczegóły",
   "requested": "Te ustawienia są zlecone. Serwer może jeszcze używać wcześniejszych.",
@@ -88,6 +89,7 @@
   "any_certificate": "`{target}`, z każdym certyfikatem",
   "public_dir": "Katalog publiczny",
   "more": "Katalog, logi i użytkownik systemowy",
+  "first_name": "Wewnątrz serwera witryna zachowuje swoją pierwszą nazwę, żeby nic w niej nie przestało działać.",
   "dir": "Katalog",
   "logs": "Logi",
   "user": "Użytkownik systemowy"

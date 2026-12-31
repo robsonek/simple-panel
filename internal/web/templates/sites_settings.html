@@ -53,11 +53,11 @@
     <div>
       <p>{{if $tab.Absent}}{{text "sites_settings.delete_absent"}}{{else}}{{text "sites_settings.delete_what"}}{{end}}</p>
       <details class="fold" id="delete"{{if $tab.DeletionOpen}} open{{end}}>
-        <summary>{{text "sites_settings.delete_site" "site" .Spec.Domain}}</summary>
+        <summary>{{text "sites_settings.delete_site" "site" .Spec.Name}}</summary>
         <form method="post" action="/sites/{{.ID}}/delete">
         <fieldset{{if $busy}} disabled{{end}}>
           {{template "site-version" .}}
-          {{template "field" (args "name" "confirm_domain" "label" (text "sites_settings.confirm" "site" .Spec.Domain) "autocomplete" "off" "error" $tab.DeleteError "pattern" $tab.NamePattern "title" (text "sites_settings.enter" "site" .Spec.Domain))}}
+          {{template "field" (args "name" "confirm_domain" "label" (text "sites_settings.confirm" "site" .Spec.Name) "autocomplete" "off" "error" $tab.DeleteError "pattern" $tab.NamePattern "title" (text "sites_settings.enter" "site" .Spec.Name))}}
           <button class="btn btn-danger">{{text "common.continue"}}<span class="visually-hidden">: {{text "sites_settings.delete"}}</span></button>
         </fieldset>
         </form>

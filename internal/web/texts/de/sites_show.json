@@ -74,6 +74,7 @@
   "size_not_there": "Nicht bekannt. Diese Website ist nicht oder noch nicht auf dem Server.",
   "size_not_known": "{reason} Deshalb ist nicht bekannt, wie viel die Website belegt.",
   "addresses": "Adressen",
+  "leads_here": "{name} führt hierher",
   "more_names": {"one": "{n} weiterer Name", "other": "{n} weitere Namen"},
   "details": "Details",
   "requested": "Diese Einstellungen wurden angefordert. Auf dem Server gelten möglicherweise noch frühere.",
@@ -84,6 +85,7 @@
   "any_certificate": "`{target}`, mit jedem Zertifikat",
   "public_dir": "Öffentliches Verzeichnis",
   "more": "Verzeichnis, Logs und Systembenutzer",
+  "first_name": "Innerhalb des Servers behält die Website ihren ersten Namen, damit in ihr nichts aufhört zu funktionieren.",
   "dir": "Verzeichnis",
   "logs": "Logs",
   "user": "Systembenutzer"

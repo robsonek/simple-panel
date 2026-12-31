@@ -199,7 +199,7 @@ func (s *server) renderDatabases(w http.ResponseWriter, r *http.Request, status 
 		}
 	}
 	if tab.Errors == nil {
-		tab.Name = proposeDBName(site.Spec.Domain, namesOf(list.Databases))
+		tab.Name = proposeDBName(site.Spec.Name(), namesOf(list.Databases))
 		tab.User = tab.Name
 	}
 	tab.Locked = s.lockReason(r.Context(), site)
@@ -362,7 +362,7 @@ func (s *server) prepareDatabasePassword(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return nil, false, err
 	}
-	domain, name, user := req.site.Spec.Domain, req.db.Name, req.db.User
+	domain, name, user := req.site.Spec.Name(), req.db.Name, req.db.User
 	if req.db.Missing || req.db.Unfinished {
 		return texts.Of("sites_databases.ask_empty", "name", name, "site", domain, "user", user), true, nil
 	}
@@ -438,7 +438,7 @@ func (s *server) secretFromAgent(r *http.Request, op string, site store.Site, na
 	if problem.Text != nil && err != nil {
 		s.Log.Warn("no password from the agent", "op", op, "site", domain, "database", name.String(), "error", err)
 	}
-	s.audit(r, visitOf(r).session.Login, op, store.DatabaseTarget(site.Spec.Domain, name), result)
+	s.audit(r, visitOf(r).session.Login, op, store.DatabaseTarget(site.Spec.Name(), name), result)
 	return secret.Password, status, problem
 }
 
@@ -500,5 +500,5 @@ func (s *server) deleteDatabase(w http.ResponseWriter, r *http.Request) error {
 	}
 	// Between now and its turn, the database can be deleted and created again.
 	return s.startJob(w, r, api.OpDBDrop, api.DBDrop{Site: site.Spec.Domain, Name: name, ID: id},
-		texts.Of("titles.database_delete", "name", name, "site", site.Spec.Domain))
+		texts.Of("titles.database_delete", "name", name, "site", site.Spec.Name()))
 }

@@ -91,7 +91,7 @@
             {{template "also-opens" (args "lines" $tab.Opens "read" $tab.Read)}}
             {{template "field" (args "name" "certificate" "label" (text "sites_tls.certificate") "value" $tab.Typed "rows" 6 "autocomplete" "off" "error" $tab.Errors.certificate "hint" (text "sites_tls.certificate_hint"))}}
             {{template "field" (args "name" "key" "label" (text "sites_tls.key") "rows" 6 "autocomplete" "off" "error" $tab.Errors.key "hint" (text "sites_tls.key_hint"))}}
-            <p>{{text "sites_tls.who_has_the_key" "site" .Spec.Domain}}</p>
+            <p>{{text "sites_tls.who_has_the_key" "site" .Spec.Name}}</p>
             {{template "field" (args "name" codeField "label" (text "common.authentication_code") "code" true "autocomplete" "one-time-code" "error" $tab.CodeError "hint" codeHint)}}
             <button class="btn btn-primary">{{text "sites_tls.upload_and_use"}}</button>
             {{template "confirm-passkey" $}}

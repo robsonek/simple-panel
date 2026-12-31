@@ -37,7 +37,7 @@
         <fieldset{{if $disabled}} disabled{{end}}>
           {{template "site-version" .}}
           {{template "form-language"}}
-          <p>{{if $auth}}{{text "sites_access.then_only" "site" .Spec.Domain}}{{else}}{{text "sites_access.then_nobody" "site" .Spec.Domain}}{{end}}</p>
+          <p>{{if $auth}}{{text "sites_access.then_only" "site" .Spec.Name}}{{else}}{{text "sites_access.then_nobody" "site" .Spec.Name}}{{end}}</p>
           {{template "also-opens" (args "lines" $tab.PasswordOpens "read" $tab.PasswordRead)}}
           {{template "field" (args "name" "user" "label" (text "sites_access.user") "value" $tab.User "maxlength" 64 "autocomplete" "off" "error" $tab.PasswordError.user)}}
           {{if $auth -}}
@@ -84,10 +84,10 @@
           "hint" (text "sites_access.redirects_hint" "more" (docs "sites.md#redirects")))}}
       </details>
       {{if .Spec.Aliases -}}
-      {{template "checkbox" (args "name" "main_domain_only" "label" (text "sites_access.main_domain_only" "site" .Spec.Domain) "checked" $form.MainDomainOnly "optional" true "error" $form.Errors.main_domain_only
+      {{template "checkbox" (args "name" "main_domain_only" "label" (text "sites_access.main_domain_only" "site" .Spec.Name) "checked" $form.MainDomainOnly "optional" true "error" $form.Errors.main_domain_only
         "hint" (text "sites_access.other_names" "names" .Spec.Aliases))}}
       {{- else -}}
-      {{template "checkbox" (args "name" "main_domain_only" "label" (text "sites_access.main_domain_only" "site" .Spec.Domain) "checked" $form.MainDomainOnly "optional" true "error" $form.Errors.main_domain_only
+      {{template "checkbox" (args "name" "main_domain_only" "label" (text "sites_access.main_domain_only" "site" .Spec.Name) "checked" $form.MainDomainOnly "optional" true "error" $form.Errors.main_domain_only
         "hint" (text "sites_access.no_other_names"))}}
       {{- end}}
     </div>

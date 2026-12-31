@@ -85,7 +85,7 @@ func ServerReport(ctx context.Context, d Deps) (status.Report, error) {
 	}
 	for i := range facts {
 		f := &facts[i]
-		name := f.site.Spec.Domain.String()
+		name := f.site.Spec.Name().String()
 		if f.usage = usageOf(usage, f.site.Spec.Domain); usageErr == nil && f.usage == nil {
 			h.cannotCheckAt(name, texts.Of("unchecked.memory_of", "site", name), inAgentLog)
 		}
@@ -169,6 +169,7 @@ func (h *health) sshTroubles() (warnings []warning) {
 		return nil
 	}
 	ssh := h.Server.SSH
+	ssh.ShutOut = h.calledAll(ssh.ShutOut)
 	switch {
 	case ssh.Broken:
 		warnings = append(warnings, warning{Key: "ssh-config", Kind: "warning", Title: texts.Of("warnings.ssh_unknown"), Text: texts.Of("warnings.ssh_broken")})
@@ -354,7 +355,7 @@ func (f *siteFacts) askCron(ctx context.Context, s *server) {
 // describe says how the site is. h has asked about it.
 func (f *siteFacts) describe(h *health) status.Site {
 	spec := f.site.Spec
-	site := status.Site{Domain: spec.Domain.String(), Kind: string(spec.Kind), State: string(f.site.Status()), Backups: f.backups, CronJobs: f.cronJobs()}
+	site := status.Site{Domain: spec.Name().String(), Kind: string(spec.Kind), State: string(f.site.Status()), Backups: f.backups, CronJobs: f.cronJobs()}
 	if trouble := h.troubles[f.site.ID]; trouble != nil {
 		site.State = stateByTrouble[trouble.Key]
 	}
@@ -517,14 +518,18 @@ func SiteReport(ctx context.Context, d Deps, domain ident.Domain, owner bool) (s
 		atOnce = lookByOwner
 	}
 	s := askedForStatus(d, atOnce)
-	site, err := s.siteNamed(ctx, domain)
+	find := s.siteCalled
+	if owner { // its socket says the name by which the server knows it
+		find = s.siteNamed
+	}
+	site, err := find(ctx, domain)
 	if err != nil {
 		return status.Report{}, err
 	}
 	if site == nil {
 		return status.Report{}, ErrNotListed
 	}
-	r := status.Report{About: domain.String(), Time: s.now().UTC().Truncate(time.Second)}
+	r := status.Report{About: site.Spec.Name().String(), Time: s.now().UTC().Truncate(time.Second)}
 	h, f, err := s.healthOf(ctx, *site)
 	if err != nil {
 		return status.Report{}, err
@@ -565,7 +570,7 @@ type oneSite struct {
 
 // healthOf is health for one site alone: it only knows that one, and warns of nothing else.
 func (s *server) healthOf(ctx context.Context, site store.Site) (*health, oneSite, error) {
-	domain, name := site.Spec.Domain, site.Spec.Domain.String()
+	domain, name := site.Spec.Domain, site.Spec.Name().String()
 	h, f := &health{Sites: []store.Site{site}}, oneSite{siteFacts: siteFacts{site: site}}
 	var err error
 	if f.jobs, err = s.Store.CronJobs(ctx, site.ID); err != nil {
@@ -661,7 +666,7 @@ func inReport(words string) texts.Text { return texts.Verbatim(words) }
 // differences and warnings that are only about the server, and those that say that the site could start without the rules for
 // the network.
 func (s *server) aboutState(ctx context.Context, h *health, site store.Site, f *oneSite, owner bool) {
-	name := site.Spec.Domain.String()
+	name := site.Spec.Name().String()
 	if f.stateErr != nil {
 		h.cannotCheckAt(name, texts.Of("unchecked.differences"), noAnswer(f.stateErr), "site-differs", "site-attention")
 		return
@@ -703,7 +708,7 @@ func (s *server) aboutCronJobs(h *health, f *siteFacts) {
 	if f.cron == nil {
 		return
 	}
-	name := f.site.Spec.Domain.String()
+	name := f.site.Spec.Name().String()
 	if f.cron.Problem != "" && len(f.jobs.Jobs) > 0 && f.site.Spec.Enabled {
 		h.warn(warning{Key: "cron-stopped", Site: name, Kind: "danger", Title: inReport("No cron job of " + name + " starts at its time"), Text: texts.Verbatim(sentenceEnd(f.cron.Problem))})
 	}
@@ -745,8 +750,8 @@ func (h *health) aboutSiteBackups(site store.Site, now time.Time) {
 	if h.Backups == nil {
 		return
 	}
-	name := site.Spec.Domain.String()
-	kind := h.failureKind(name, now)
+	name := site.Spec.Name().String()
+	kind := h.failureKind(site.Spec.Domain, now)
 	if h.Backups.NextUnknown {
 		h.cannotCheckAt(name, texts.Of("unchecked.next_backup"), inAgentLog)
 	}

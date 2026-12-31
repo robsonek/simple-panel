@@ -53,8 +53,12 @@ func TestAFailedDeletionStaysUntilItIsRepaired(t *testing.T) {
 		then  func(s fixture)
 		stays bool
 	}{
-		"nothing since":                 {func(fixture) {}, true},
-		"a new password":                {func(s fixture) { audit(s, api.OpDBResetPassword, "a.example shop", "ok", later) }, false},
+		"nothing since":  {func(fixture) {}, true},
+		"a new password": {func(s fixture) { audit(s, api.OpDBResetPassword, "a.example shop", "ok", later) }, false},
+		"a new password under another name": {func(s fixture) {
+			callIt(t, s.Store, s.site, "called.example")
+			audit(s, api.OpDBResetPassword, "called.example shop", "ok", later)
+		}, false},
 		"one that failed":               {func(s fixture) { audit(s, api.OpDBResetPassword, "a.example shop", "failed", later) }, true},
 		"one from before":               {func(s fixture) { audit(s, api.OpDBResetPassword, "a.example shop", "ok", drop-1) }, true},
 		"one of another database":       {func(s fixture) { audit(s, api.OpDBResetPassword, "a.example shop_2", "ok", later) }, true},

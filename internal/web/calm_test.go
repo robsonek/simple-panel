@@ -162,6 +162,7 @@ var doubts = map[reflect.Type]map[string][]doubt{
 	},
 	reflect.TypeFor[api.CheckedSite](): {
 		"Domain":          noDoubt("it only says which one it is"),
+		"Name":            noDoubt("the same"),
 		"State":           noDoubt("the dashboard and the page of the site say it"),
 		"Text":            noDoubt("the same"),
 		"Programs":        noDoubt("the tab Programs is about them"),

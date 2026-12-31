@@ -46,6 +46,7 @@
   "name_let_go": "Jeśli żadna operacja witryny {site} nie trwa, zastosuj ponownie jej ustawienia. Załaduj tę stronę ponownie, gdy to się powiedzie.",
   "name_wait": "Załaduj tę stronę ponownie, gdy to się zakończy.",
   "name_taken": "{name} należy już do witryny {site}",
+  "name_first": "Witryna {site} została utworzona pod nazwą {name} i serwer nadal ją po niej rozpoznaje. Utwórz nową pod inną nazwą, a potem zmień jej nazwę na {name}",
   "name_given_up": "{name} nadal należy do witryny {site}, dopóki nie powiedzie się zmiana, która zabierze jej tę nazwę",
   "name_being_restored": "{name} jest w trakcie przywracania z kopii zapasowej, więc dopóki ono trwa, żadna inna witryna nie może mieć tej nazwy",
 

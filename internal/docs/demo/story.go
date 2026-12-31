@@ -179,9 +179,9 @@ func (s *story) created(when time.Time, who string, spec api.SiteSpec) {
 }
 
 func namesOf(spec api.SiteSpec) []string {
-	names := []string{spec.Domain.String()}
-	for _, alias := range spec.Aliases {
-		names = append(names, alias.String())
+	var names []string
+	for _, name := range spec.Names() {
+		names = append(names, name.String())
 	}
 	return names
 }

@@ -386,7 +386,7 @@ func TestRestoreABackup(t *testing.T) {
 		redis    hasRedis
 		programs hasPrograms
 	}{151: {}, 166: {redis: hasRedis{Names: ident.RedisNames()}}, 178: {hasRedis{Names: ident.RedisNames()}, hasPrograms{some: true}}} {
-		if words := len(strings.Fields(inQuestion(restoreQuestion(site, api.BackupRestore{Files: true, Databases: true}, describeBackup(p.list.Snapshots[0]), has.redis, has.programs)))); points != 4 || words > most {
+		if words := len(strings.Fields(inQuestion(restoreQuestion(site, api.BackupRestore{Files: true, Databases: true}, describeBackup(p.list.Snapshots[0], site.Spec.Domain, site.Spec.Domain.String()), has.redis, has.programs)))); points != 4 || words > most {
 			t.Errorf("nobody reads %d points with %d words", points, words)
 		}
 	}
@@ -683,7 +683,7 @@ func TestRemarksOfBackups(t *testing.T) {
 		{"", false, ""}, {"", true, ", lacks a database"},
 		{api.BackupBeforeRestore, false, ", before a restore"}, {api.BackupBeforeDeletion, true, ", before a deletion, lacks a database"},
 	} {
-		b := describeBackup(api.BackupSnapshot{Place: api.BackupRemote, ID: snapID, Reason: test.reason, Lacking: test.lacking, Time: time.Date(2026, 12, 23, 10, 0, 30, 0, time.UTC)})
+		b := describeBackup(api.BackupSnapshot{Place: api.BackupRemote, ID: snapID, Reason: test.reason, Lacking: test.lacking, Time: time.Date(2026, 12, 23, 10, 0, 30, 0, time.UTC)}, domain("a.example"), "a.example")
 		if got, want := texts.InEnglish(b.label()), "23 Dec 2026, 10:00:30 UTC, remote, ID aaaaaaaa"+test.want; got != want || len(b.Remarks) != strings.Count(test.want, ",") {
 			t.Errorf("%+v: %q", test, got)
 		}

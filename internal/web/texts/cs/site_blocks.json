@@ -44,6 +44,7 @@
   "name_let_go": "Pokud žádná operace webu {site} neběží, použijte znovu jeho nastavení. Až se to podaří, načtěte tuto stránku znovu.",
   "name_wait": "Až to skončí, načtěte tuto stránku znovu.",
   "name_taken": "Název {name} už patří webu {site}",
+  "name_first": "Web {site} byl vytvořen s názvem {name} a server ho pod ním stále zná. Vytvořte nový s jiným názvem a potom ho změňte na {name}",
   "name_given_up": "Název {name} stále patří webu {site}, dokud se nepodaří změna, která mu ho odebere",
   "name_being_restored": "Web {name} se obnovuje ze zálohy, takže dokud to neskončí, nemůže mít tento název žádný jiný web",
   "what_is_it": "Co je to za web?",

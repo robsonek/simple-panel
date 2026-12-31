@@ -78,6 +78,7 @@
   "size_not_known": "{reason} Bu yüzden sitenin ne kadar yer kapladığı bilinmiyor.",
 
   "addresses": "Adresler",
+  "leads_here": "{name} buraya yönlendiriyor",
   "more_names": {"one": "{n} ad daha", "other": "{n} ad daha"},
   "details": "Ayrıntılar",
   "requested": "Bu ayarlar istendi. Sunucu hâlâ eskilerini kullanıyor olabilir.",
@@ -88,6 +89,7 @@
   "any_certificate": "`{target}`, her sertifika kabul edilir",
   "public_dir": "Genel dizin",
   "more": "Dizin, günlükler ve sistem kullanıcısı",
+  "first_name": "Sunucunun içinde site ilk adını korur; böylece içindeki hiçbir şey çalışmayı bırakmaz.",
   "dir": "Dizin",
   "logs": "Günlükler",
   "user": "Sistem kullanıcısı"

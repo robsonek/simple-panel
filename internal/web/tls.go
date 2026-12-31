@@ -161,9 +161,9 @@ func uncoveredNames(state api.TLSState, names []string) (missing []texts.Text) {
 
 // namesOfSite returns all names of a site, the domain first.
 func namesOfSite(spec api.SiteSpec) []string {
-	names := []string{spec.Domain.String()}
-	for _, alias := range spec.Aliases {
-		names = append(names, alias.String())
+	var names []string
+	for _, name := range spec.Names() {
+		names = append(names, name.String())
 	}
 	return names
 }
@@ -356,7 +356,7 @@ func (s *server) orderCertificate(w http.ResponseWriter, r *http.Request) error 
 	if site.Status() == store.SiteWorking {
 		return siteBusy()
 	}
-	return s.startJobOnce(w, r, api.OpTLSIssue, api.SiteRef{Domain: site.Spec.Domain}, texts.Of("titles.tls_check", "site", site.Spec.Domain))
+	return s.startJobOnce(w, r, api.OpTLSIssue, api.SiteRef{Domain: site.Spec.Domain}, texts.Of("titles.tls_check", "site", site.Spec.Name()))
 }
 
 // refuseTLSForm answers a form of the tab that cannot be used now. It returns
@@ -392,7 +392,7 @@ func (s *server) changeTLSMode(w http.ResponseWriter, r *http.Request) error {
 		return refuse(texts.Of("sites_tls.choose"))
 	}
 	mode := tlsModes[i]
-	name, fingerprint := site.Spec.Domain.String(), ""
+	name, fingerprint := site.Spec.Name().String(), ""
 	if mode.Value == api.TLSCustom {
 		state, err := callAgent[api.TLSState](r.Context(), s, api.OpTLSStatus, api.SiteRef{Domain: site.Spec.Domain})
 		switch {
@@ -422,16 +422,16 @@ func (s *server) changeHSTS(w http.ResponseWriter, r *http.Request) error {
 	if refused, err := s.refuseTLSForm(w, r, site, tlsTab{HSTS: on, Switching: true}); refused || err != nil {
 		return err
 	}
-	title := texts.Of("titles.tls_hsts_off", "site", site.Spec.Domain)
+	title := texts.Of("titles.tls_hsts_off", "site", site.Spec.Name())
 	if on {
-		title = texts.Of("titles.tls_hsts_on", "site", site.Spec.Domain)
+		title = texts.Of("titles.tls_hsts_on", "site", site.Spec.Name())
 	}
 	changed, err := s.updateSite(r, site, func(spec *api.SiteSpec) { spec.TLS.HSTS = on }, title)
 	return s.siteJob(w, r, api.OpSiteApply, title, changed, err)
 }
 
 func (s *server) storeTLSMode(r *http.Request, site store.Site, mode tlsMode) (title texts.Text, changed store.Site, err error) {
-	title = mode.title(site.Spec.Domain)
+	title = mode.title(site.Spec.Name())
 	changed, err = s.updateSite(r, site, func(spec *api.SiteSpec) { spec.TLS.Mode = mode.Value }, title)
 	return title, changed, err
 }
@@ -478,7 +478,7 @@ func (s *server) prepareUpload(w http.ResponseWriter, r *http.Request) (descript
 	res, err := callAgentWithin[api.TLSUploaded](r.Context(), s, uploadCheckTimeout, api.OpTLSCheck, upload)
 	var reported *rpc.Error
 	refused := func(status int, notice texts.Text) (texts.Text, bool, error) {
-		s.audit(r, visitOf(r).session.Login, api.OpTLSUpload, site.Spec.Domain.String(), "refused")
+		s.audit(r, visitOf(r).session.Login, api.OpTLSUpload, site.Spec.Name().String(), "refused")
 		return nil, false, s.renderTLS(w, r, status, site, notice, tab)
 	}
 	switch {
@@ -499,7 +499,7 @@ func (s *server) uploadOpens(ctx context.Context, site store.Site) (opens []text
 	if modeOf(site.Spec) != api.TLSCustom {
 		opens = s.opensOnServer(ctx, site, site.Spec, nil)
 	}
-	return opens, texts.Lines(append([]texts.Text{texts.Of("sites_tls.ask_upload", "site", site.Spec.Domain)}, opens...)...)
+	return opens, texts.Lines(append([]texts.Text{texts.Of("sites_tls.ask_upload", "site", site.Spec.Name())}, opens...)...)
 }
 
 // say has the form for an upload show what else it opens, and send that this was read, each time that it comes back.
@@ -537,7 +537,7 @@ func (s *server) uploadCertificate(w http.ResponseWriter, r *http.Request) error
 	if refused, err := s.refuseTLSForm(w, r, site, tab); refused || err != nil {
 		return err
 	}
-	name, login := site.Spec.Domain.String(), visitOf(r).session.Login
+	name, login := site.Spec.Name().String(), visitOf(r).session.Login
 	ctx, cancel := context.WithTimeout(r.Context(), uploadTimeout)
 	defer cancel()
 	res, err := rpc.Call[api.TLSUpload, api.TLSUploaded](ctx, s.Agent, api.OpTLSUpload, upload, nil)

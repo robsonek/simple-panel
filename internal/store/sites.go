@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -24,7 +25,10 @@ var ErrSiteChanged = errors.New("the site was changed meanwhile")
 // ErrDomainTaken means that a domain or alias belongs to another site.
 type ErrDomainTaken struct {
 	Name  ident.Domain
-	Owner string // the domain of the other site
+	Owner string // what the other site is called
+	// First: Name is only the one with which the other site was created. The server knows it by that, so nobody can create another
+	// one with it, but it is free for a site that is there.
+	First bool
 	// Given means that the other site gave the name up, but the change that does so
 	// has not succeeded, so the server may still use it there.
 	Given bool
@@ -35,6 +39,9 @@ type ErrDomainTaken struct {
 func (e *ErrDomainTaken) Error() string {
 	if e.Restoring {
 		return fmt.Sprintf("%s is being restored from a backup, so no other site can have this name until that has ended", e.Name)
+	}
+	if e.First {
+		return fmt.Sprintf("the site %s was created with the name %s, and the server still knows it by that", e.Owner, e.Name)
 	}
 	if e.Given {
 		return fmt.Sprintf("%s still belongs to the site %s, until a change that takes the name away from it has succeeded", e.Name, e.Owner)
@@ -295,12 +302,12 @@ func (s *Store) RestoreSite(ctx context.Context, id, version int64, req api.Site
 	return site, nil
 }
 
-// RestoreUnlisted adds the job that brings a site back which is not in this database. The error is
+// RestoreUnlisted adds the job that brings a site back which is not in this database, and was called so in the backup. The error is
 // *ErrDomainTaken if it is by now, if another site has its domain, or if it is being restored
 // already.
-func (s *Store) RestoreUnlisted(ctx context.Context, req api.SiteRestore, title Title, actorID int64, now time.Time) (jobID int64, err error) {
+func (s *Store) RestoreUnlisted(ctx context.Context, req api.SiteRestore, called ident.Domain, title Title, actorID int64, now time.Time) (jobID int64, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
-		if err := checkNames(ctx, tx, 0, api.SiteSpec{Domain: req.Site}); err != nil {
+		if err := checkNames(ctx, tx, 0, api.SiteSpec{Domain: req.Site, Main: called}); err != nil {
 			return err
 		}
 		if err := checkRestores(ctx, tx, []ident.Domain{req.Site}); err != nil {
@@ -343,9 +350,9 @@ func releaseNames(ctx context.Context, tx *sql.Tx, jobID int64) error {
 	return insertNames(ctx, tx, site.ID, site.Spec)
 }
 
-// Sites returns all sites, sorted by domain.
+// Sites returns all sites, sorted by what they are called.
 func (s *Store) Sites(ctx context.Context) ([]Site, error) {
-	rows, err := s.db.QueryContext(ctx, selectSite+" ORDER BY domain")
+	rows, err := s.db.QueryContext(ctx, selectSite)
 	if err != nil {
 		return nil, fmt.Errorf("list sites: %w", err)
 	}
@@ -361,6 +368,7 @@ func (s *Store) Sites(ctx context.Context) ([]Site, error) {
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list sites: %w", err)
 	}
+	slices.SortFunc(sites, func(x, y Site) int { return strings.Compare(x.Spec.Name().String(), y.Spec.Name().String()) })
 	return sites, nil
 }
 
@@ -407,7 +415,7 @@ func setSiteJob(ctx context.Context, tx *sql.Tx, id int64, j NewJob, now time.Ti
 }
 
 func siteNames(spec api.SiteSpec) []ident.Domain {
-	return append([]ident.Domain{spec.Domain}, spec.Aliases...)
+	return spec.Names()
 }
 
 // CheckNames returns the error that CreateSite, for the ID 0, or UpdateSite would return because
@@ -436,6 +444,21 @@ func (s *Store) CheckNames(ctx context.Context, id int64, spec api.SiteSpec) err
 // checkNames makes sure that no site but the one with this ID has the names. The
 // table would refuse them too, but not say whose they are.
 func checkNames(ctx context.Context, tx *sql.Tx, id int64, spec api.SiteSpec) error {
+	if id == 0 {
+		var other int64
+		switch err := tx.QueryRowContext(ctx, "SELECT id FROM sites WHERE domain = ?", spec.Domain.String()).Scan(&other); {
+		case err == nil:
+			site, err := siteBy(ctx, tx, "sites.id", other)
+			if err != nil {
+				return err
+			}
+			if site.Spec.Name() != spec.Domain {
+				return &ErrDomainTaken{Name: spec.Domain, Owner: site.Spec.Name().String(), First: true}
+			}
+		case !errors.Is(err, sql.ErrNoRows):
+			return err
+		}
+	}
 	for _, name := range siteNames(spec) {
 		var owner int64
 		err := tx.QueryRowContext(ctx, "SELECT site_id FROM site_names WHERE name = ? AND site_id <> ?", name.String(), id).Scan(&owner)
@@ -449,7 +472,7 @@ func checkNames(ctx context.Context, tx *sql.Tx, id int64, spec api.SiteSpec) er
 		if err != nil {
 			return err
 		}
-		return &ErrDomainTaken{Name: name, Owner: other.Spec.Domain.String(), Given: !slices.Contains(siteNames(other.Spec), name)}
+		return &ErrDomainTaken{Name: name, Owner: other.Spec.Name().String(), Given: !slices.Contains(siteNames(other.Spec), name)}
 	}
 	return nil
 }

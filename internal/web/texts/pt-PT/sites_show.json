@@ -78,6 +78,7 @@
   "size_not_known": "{reason} Por isso, não se sabe quanto espaço ocupa o site.",
 
   "addresses": "Endereços",
+  "leads_here": "{name} conduz aqui",
   "more_names": {"one": "mais {n} nome", "many": "mais {n} de nomes", "other": "mais {n} nomes"},
   "details": "Detalhes",
   "requested": "Estas definições foram pedidas. O servidor pode ainda usar as anteriores.",
@@ -88,6 +89,7 @@
   "any_certificate": "`{target}`, com qualquer certificado",
   "public_dir": "Diretório público",
   "more": "Diretório, registos e utilizador do sistema",
+  "first_name": "Dentro do servidor, o site mantém o seu primeiro nome, para que nada nele deixe de funcionar.",
   "dir": "Diretório",
   "logs": "Registos",
   "user": "Utilizador do sistema"

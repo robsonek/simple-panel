@@ -78,6 +78,7 @@
   "size_not_known": "{reason} So it is not known how much the site takes.",
 
   "addresses": "Addresses",
+  "leads_here": "{name} leads here",
   "more_names": {"one": "{n} more name", "other": "{n} more names"},
   "details": "Details",
   "requested": "These settings were requested. The server may still use earlier ones.",
@@ -88,6 +89,7 @@
   "any_certificate": "`{target}`, with any certificate",
   "public_dir": "Public directory",
   "more": "Directory, logs and system user",
+  "first_name": "Inside of the server, the site keeps its first name, so nothing in it stops working.",
   "dir": "Directory",
   "logs": "Logs",
   "user": "System user"

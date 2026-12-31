@@ -80,6 +80,7 @@ func newestOf(keep api.BackupKeep) texts.Text {
 // deletedSite is a site that is not on the server, but has backups.
 type deletedSite struct {
 	api.DeletedSite
+	Name  string    // what it was called at last
 	Path  string    // where it can be restored
 	Until time.Time // it can be restored; zero if its backups do not expire
 	Over  bool      // that time is
@@ -89,7 +90,7 @@ type deletedSite struct {
 func (d deletedSite) Day() texts.Day { return texts.Day(d.Until) }
 
 func describeDeleted(list api.BackupList, d api.DeletedSite) deletedSite {
-	site := deletedSite{DeletedSite: d, Path: restorePath(d.Domain)}
+	site := deletedSite{DeletedSite: d, Name: calledLast(d.Newest, d.Domain), Path: restorePath(d.Domain)}
 	if d.Expires && !slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool {
 		return slices.Contains(d.Places, p.Name) && (p.KeepsAll || p.AsksRetention)
 	}) {
@@ -322,7 +323,7 @@ func (s *server) renderSiteBackups(w http.ResponseWriter, r *http.Request, statu
 		tab.What = what
 	}
 	list, err := s.askBackups(r.Context(), site, &tab)
-	tab.Backups = describeBackups(list.Snapshots)
+	tab.Backups = describeBackups(list.Snapshots, site.Spec.Domain, site.Spec.Name().String())
 	chosen := r.PostForm.Get("backup")
 	if err == nil && list.Ready && s.absent(r.Context(), site.Spec.Domain) {
 		tab.Missing, tab.Locked = restoreOf(site.Spec.Domain, &site, list, chosen, problem), nil
@@ -356,14 +357,15 @@ func (s *server) askBackups(ctx context.Context, site store.Site, tab *backupsTa
 	return list, err
 }
 
-func describeBackups(snaps []api.BackupSnapshot) (all []siteBackup) {
+// describeBackups describes those of a site, which is called name now.
+func describeBackups(snaps []api.BackupSnapshot, domain ident.Domain, name string) (all []siteBackup) {
 	for _, snap := range snaps {
-		all = append(all, describeBackup(snap))
+		all = append(all, describeBackup(snap, domain, name))
 	}
 	return all
 }
 
-func describeBackup(snap api.BackupSnapshot) siteBackup {
+func describeBackup(snap api.BackupSnapshot, domain ident.Domain, name string) siteBackup {
 	b := siteBackup{BackupSnapshot: snap}
 	add := func(remark, inText texts.Text) {
 		b.Remarks, b.inText = append(b.Remarks, remark), append(b.inText, inText)
@@ -376,6 +378,9 @@ func describeBackup(snap api.BackupSnapshot) siteBackup {
 	}
 	if snap.Lacking { // MariaDB did not have it any more then
 		add(texts.Of("sites_backups.lacks_database"), texts.Of("sites_backups.in_text_lacks_database"))
+	}
+	if then := calledThen(snap, domain); then != name {
+		add(texts.Of("sites_backups.called", "name", then), texts.Of("sites_backups.in_text_called", "name", then))
 	}
 	return b
 }
@@ -402,7 +407,7 @@ func (s *server) runSiteBackup(w http.ResponseWriter, r *http.Request) error {
 	if refused, err := s.refuseBackupForm(w, r, site); refused || err != nil {
 		return err
 	}
-	return s.startJob(w, r, api.OpBackupRun, api.BackupRun{Site: &site.Spec.Domain}, texts.Of("titles.backup_site", "site", site.Spec.Domain))
+	return s.startJob(w, r, api.OpBackupRun, api.BackupRun{Site: &site.Spec.Domain}, texts.Of("titles.backup_site", "site", site.Spec.Name()))
 }
 
 // restoreRequest reads the form that restores a backup. Unless the backup exists, the
@@ -428,7 +433,7 @@ func (s *server) restoreRequest(r *http.Request, site store.Site) (req api.Backu
 	if i < 0 {
 		return req, backup, texts.Of("sites_backups.backup_gone")
 	}
-	return req, describeBackup(list.Snapshots[i]), nil
+	return req, describeBackup(list.Snapshots[i], site.Spec.Domain, site.Spec.Name().String()), nil
 }
 
 // prepareRestore checks everything about a restore except the code.
@@ -466,7 +471,7 @@ func restoreQuestion(site store.Site, req api.BackupRestore, backup siteBackup, 
 	default:
 		replaced, stays = texts.Of("sites_backups.ask_replaced_databases"), texts.Of("sites_backups.ask_stays_databases")
 	}
-	lines := []texts.Text{texts.Of("sites_backups.ask_restore", "site", site.Spec.Domain, "backup", backup.label()), texts.Point(replaced)}
+	lines := []texts.Text{texts.Of("sites_backups.ask_restore", "site", site.Spec.Name(), "backup", backup.label()), texts.Point(replaced)}
 	if req.Files && !req.Databases && redis.some() {
 		lines = append(lines, texts.Point(stays, texts.Of("sites_backups.ask_redis_stays")))
 	} else {
@@ -497,11 +502,11 @@ func (s *server) restoreBackup(w http.ResponseWriter, r *http.Request) error {
 	if problem != nil {
 		return s.renderSiteBackups(w, r, http.StatusUnprocessableEntity, site, nil, problem)
 	}
-	title := texts.Of("titles.restore_both", "site", site.Spec.Domain, "backup", backup.Short(), "time", backup.Time)
+	title := texts.Of("titles.restore_both", "site", site.Spec.Name(), "backup", backup.Short(), "time", backup.Time)
 	if !req.Databases {
-		title = texts.Of("titles.restore_files", "site", site.Spec.Domain, "backup", backup.Short(), "time", backup.Time)
+		title = texts.Of("titles.restore_files", "site", site.Spec.Name(), "backup", backup.Short(), "time", backup.Time)
 	} else if !req.Files {
-		title = texts.Of("titles.restore_databases", "site", site.Spec.Domain, "backup", backup.Short(), "time", backup.Time)
+		title = texts.Of("titles.restore_databases", "site", site.Spec.Name(), "backup", backup.Short(), "time", backup.Time)
 	}
 	return s.startJob(w, r, api.OpBackupRestore, req, title)
 }
@@ -520,9 +525,9 @@ func (s *server) afterDeletion(ctx context.Context, site store.Site) texts.Text 
 	if kept = texts.Of("sites_settings.last_kept", "n", list.Keep.Days); staysSomewhere(list) {
 		kept = texts.Of("sites_settings.last_kept_at_least", "n", list.Keep.Days)
 	}
-	earlier := texts.Of("sites_settings.earlier_go", "site", site.Spec.Domain)
+	earlier := texts.Of("sites_settings.earlier_go", "site", site.Spec.Name())
 	if list.Keep.Beyond() != "" {
-		earlier = texts.Of("sites_settings.earlier_go_beyond", "site", site.Spec.Domain)
+		earlier = texts.Of("sites_settings.earlier_go_beyond", "site", site.Spec.Name())
 	}
 	if slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.KeepsAll }) {
 		nothing = texts.Of("sites_settings.remote_deletes_nothing")
@@ -597,28 +602,28 @@ func (s *server) takeOverSites(r *http.Request) error {
 	var errs []error
 	visitOf(r).notTakenOver = map[ident.Domain]error{}
 	for _, record := range list.Sites {
-		domain := record.Spec.Domain.String()
+		name := record.Spec.Name()
 		if site, ok := listed[record.Spec.Domain]; ok {
-			title := texts.Of("titles.take_over_restored", "site", domain)
+			title := texts.Of("titles.take_over_restored", "site", name)
 			if !site.Restored() {
 				if record.Spec.Fingerprint() == site.Spec.Fingerprint() {
 					errs = append(errs, s.Store.SiteIsCreated(ctx, site.ID, site.Version()))
 					continue
 				}
-				title = texts.Of("titles.take_over_settings", "site", domain)
+				title = texts.Of("titles.take_over_settings", "site", name)
 			}
 			_, err = s.Store.ReplaceSite(ctx, site.ID, site.Version(), record, titled(title), time.Now())
 		} else if len(pending) > 0 {
 			continue
 		} else {
-			_, err = s.Store.ImportSite(ctx, record, seen, titled(texts.Of("titles.take_over", "site", domain)), time.Now())
+			_, err = s.Store.ImportSite(ctx, record, seen, titled(texts.Of("titles.take_over", "site", name)), time.Now())
 		}
 		if err != nil {
 			visitOf(r).notTakenOver[record.Spec.Domain] = err
 			errs = append(errs, err)
 			continue
 		}
-		s.audit(r, "panel", "site.import", domain, resultOK)
+		s.audit(r, "panel", "site.import", name.String(), resultOK)
 		if seen, err = s.Store.NewestJob(ctx); err != nil {
 			return errors.Join(append(errs, err)...)
 		}

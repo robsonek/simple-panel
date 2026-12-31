@@ -35,6 +35,7 @@
   "before_restore": "Antes de uma restauração",
   "before_deletion": "Antes de uma exclusão",
   "lacks_database": "Falta um banco de dados",
+  "called": "Chamava-se {name} na época",
 
   "label": "{day}, {clock} UTC, {place}, ID {id}",
   "label_with": "{day}, {clock} UTC, {place}, ID {id}, {remark}",
@@ -44,6 +45,7 @@
   "in_text_before_restore": "antes de uma restauração",
   "in_text_before_deletion": "antes de uma exclusão",
   "in_text_lacks_database": "falta um banco de dados",
+  "in_text_called": "chamava-se {name} na época",
 
   "choose_what": "Escolha o que restaurar.",
   "nothing_restored": "{why} Nada foi restaurado.",

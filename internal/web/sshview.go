@@ -158,7 +158,7 @@ func unfinishedRemovals(list store.SSHKeyList) []string {
 
 // applyQuestion says what it does to apply the keys again.
 func (a sshAnswer) applyQuestion(site store.Site, list store.SSHKeyList) (question texts.Text, letsIn bool) {
-	lines := []texts.Text{texts.Of("sites_ssh.ask_apply", "site", site.Spec.Domain)}
+	lines := []texts.Text{texts.Of("sites_ssh.ask_apply", "site", site.Spec.Name())}
 	stay := len(a.unlisted(list))
 	for _, id := range unfinishedRemovals(list) {
 		if slices.ContainsFunc(a.unlisted(list), func(key unlistedKey) bool { return key.ID == id }) {

@@ -75,7 +75,7 @@ func (s *server) opensForVisitors(ctx context.Context, site store.Site, after ap
 		return lines, !site.Spec.Enabled
 	}
 	known(record)
-	for _, line := range append(siteOpens(*record, after), accessOpens(site.Spec.Domain, record.Access, after.Access)...) {
+	for _, line := range append(siteOpens(*record, after), accessOpens(site.Spec.Name(), record.Access, after.Access)...) {
 		if !isSaid(already, line) {
 			lines = append(lines, line)
 		}
@@ -169,7 +169,7 @@ func (s *server) prepareSettings(w http.ResponseWriter, r *http.Request) (descri
 	if len(opens) == 0 {
 		return nil, true, nil
 	}
-	return texts.Lines(append([]texts.Text{texts.Of("sites_settings.ask_apply", "site", site.Spec.Domain)}, opens...)...), true, nil
+	return texts.Lines(append([]texts.Text{texts.Of("sites_settings.ask_apply", "site", site.Spec.Name())}, opens...)...), true, nil
 }
 
 // unread reports whether a form that says itself what it does has to say more first, because its job opens something else as

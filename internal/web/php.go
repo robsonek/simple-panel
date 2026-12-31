@@ -502,7 +502,7 @@ func (s *server) changePHP(w http.ResponseWriter, r *http.Request) error {
 		settings.Accept = asked
 		return s.renderPHPTab(w, r, http.StatusOK, site, texts.Of("sites_php.asks_first"), settings)
 	}
-	title := texts.Of("titles.php_limits", "site", site.Spec.Domain)
+	title := texts.Of("titles.php_limits", "site", site.Spec.Name())
 	changed, err := s.updateSite(r, site, func(spec *api.SiteSpec) {
 		for _, l := range phpLimits {
 			*l.value(spec.PHP) = *l.value(&limits)

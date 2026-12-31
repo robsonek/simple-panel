@@ -44,6 +44,7 @@
   "name_let_go": "Si no hay ninguna operación de {site} en curso, aplica de nuevo sus ajustes. Vuelve a cargar esta página cuando eso se haya completado.",
   "name_wait": "Vuelve a cargar esta página cuando eso termine.",
   "name_taken": "{name} ya pertenece al sitio {site}",
+  "name_first": "El sitio {site} se creó con el nombre {name}, y el servidor lo sigue conociendo por él. Crea el nuevo con otro nombre y cámbialo después a {name}",
   "name_given_up": "{name} aún pertenece al sitio {site}, hasta que se complete un cambio que se lo quite",
   "name_being_restored": "{name} se está restaurando desde una copia, así que ningún otro sitio puede tener este nombre hasta que eso termine",
   "what_is_it": "¿Qué es el sitio?",

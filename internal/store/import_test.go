@@ -294,7 +294,7 @@ func TestARestoreKeepsTheNameOfTheSite(t *testing.T) {
 	other := createSite(t, s, "b.example")
 	finish(t, s, JobSucceeded)
 	req := api.SiteRestore{Site: domain(t, "a.example"), Place: api.BackupLocal, Snapshot: "x"}
-	id, err := s.RestoreUnlisted(t.Context(), req, "Restore a.example", 0, testTime)
+	id, err := s.RestoreUnlisted(t.Context(), req, req.Site, "Restore a.example", 0, testTime)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +325,7 @@ func TestARestoreKeepsTheNameOfTheSite(t *testing.T) {
 		refused(step+", change", err)
 		refused(step+", form", s.CheckNames(t.Context(), 0, staticSite(t, "a.example")))
 		refused(step+", form of a change", s.CheckNames(t.Context(), other.ID, staticSite(t, "b.example", "a.example")))
-		_, err = s.RestoreUnlisted(t.Context(), req, "", 0, testTime)
+		_, err = s.RestoreUnlisted(t.Context(), req, req.Site, "", 0, testTime)
 		refused(step+", second restore", err)
 		if n := s.count(t, "jobs"); n != jobs {
 			t.Errorf("%s: %d jobs were added", step, n-jobs)
@@ -341,7 +341,7 @@ func TestARestoreKeepsTheNameOfTheSite(t *testing.T) {
 		t.Errorf("after it: %v", err)
 	}
 	var taken *ErrDomainTaken
-	if _, err := s.RestoreUnlisted(t.Context(), req, "", 0, testTime); !errors.As(err, &taken) || taken.Restoring {
+	if _, err := s.RestoreUnlisted(t.Context(), req, req.Site, "", 0, testTime); !errors.As(err, &taken) || taken.Restoring {
 		t.Errorf("a restore behind the creation: %v", err)
 	}
 }

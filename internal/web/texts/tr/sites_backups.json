@@ -35,6 +35,7 @@
   "before_restore": "Geri yüklemeden önce",
   "before_deletion": "Silmeden önce",
   "lacks_database": "Bir veritabanı eksik",
+  "called": "O zamanki adı: {name}",
 
   "label": "{day}, {clock} UTC, {place}, kimlik {id}",
   "label_with": "{day}, {clock} UTC, {place}, kimlik {id}, {remark}",
@@ -44,6 +45,7 @@
   "in_text_before_restore": "geri yüklemeden önce",
   "in_text_before_deletion": "silmeden önce",
   "in_text_lacks_database": "bir veritabanı eksik",
+  "in_text_called": "o zamanki adı {name}",
 
   "choose_what": "Neyin geri yükleneceğini seçin.",
   "nothing_restored": "{why} Hiçbir şey geri yüklenmedi.",

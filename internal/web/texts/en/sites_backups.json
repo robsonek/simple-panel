@@ -35,6 +35,7 @@
   "before_restore": "Before a restore",
   "before_deletion": "Before a deletion",
   "lacks_database": "Lacks a database",
+  "called": "Called {name} then",
 
   "label": "{day}, {clock} UTC, {place}, ID {id}",
   "label_with": "{day}, {clock} UTC, {place}, ID {id}, {remark}",
@@ -44,6 +45,7 @@
   "in_text_before_restore": "before a restore",
   "in_text_before_deletion": "before a deletion",
   "in_text_lacks_database": "lacks a database",
+  "in_text_called": "called {name} then",
 
   "choose_what": "Choose what to restore.",
   "nothing_restored": "{why} Nothing was restored.",

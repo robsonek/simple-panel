@@ -123,10 +123,10 @@ func (s *server) resultOf(ctx context.Context, job store.Job) (resultPage, error
 	if page, err := s.ownResult(ctx, *site, job); err != nil || page != none {
 		return page, err
 	}
-	page := resultPage{fmt.Sprintf("/sites/%d%s", site.ID, tab), texts.Of("job.go_to_site", "domain", site.Spec.Domain)}
+	page := resultPage{fmt.Sprintf("/sites/%d%s", site.ID, tab), texts.Of("job.go_to_site", "domain", site.Spec.Name())}
 	for _, t := range siteTabs {
 		if t.Path == tab && tab != "" {
-			page.Label = texts.Of("job.go_to_tab", "tab", t.Label, "domain", site.Spec.Domain)
+			page.Label = texts.Of("job.go_to_tab", "tab", t.Label, "domain", site.Spec.Name())
 		}
 	}
 	return page, nil
@@ -208,6 +208,9 @@ func (s *server) jobView(r *http.Request) (jobView, error) {
 			return jobView{}, err
 		}
 		if ok {
+			if domain, err := ident.ParseDomain(wait.About); wait.Why == jobs.SameSite && err == nil {
+				wait.About = s.calledSites(r.Context(), []ident.Domain{domain})[0].String()
+			}
 			view.Wait, view.Why = &wait, whyItWaits(wait)
 			view.Seen += fmt.Sprintf("-%d", wait.For.ID)
 		}

@@ -94,7 +94,7 @@
 {{define "site-header" -}}
 <p class="back"><a href="/sites">{{text "site_blocks.all_sites"}}</a></p>
 <div class="page-head">
-  <h1>{{.Spec.Domain}}</h1>
+  <h1>{{.Spec.Name}}</h1>
   {{with .Trouble}}{{template "status-label" .}}{{else}}{{if and .Unchecked (eq .Status "active")}}{{template "status-label" (args "Label" (text "site_blocks.not_checked") "Class" "status-secondary")}}{{else}}{{template "site-status" .Status}}{{end}}{{end}}
 </div>
 <nav class="tabs" aria-label="{{text "site_blocks.tabs"}}">

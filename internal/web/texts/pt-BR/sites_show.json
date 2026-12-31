@@ -78,6 +78,7 @@
   "size_not_known": "{reason} Por isso, não se sabe quanto o site ocupa.",
 
   "addresses": "Endereços",
+  "leads_here": "{name} leva para cá",
   "more_names": {"one": "mais {n} nome", "many": "mais {n} de nomes", "other": "mais {n} nomes"},
   "details": "Detalhes",
   "requested": "Estas configurações foram solicitadas. Pode ser que o servidor ainda use as anteriores.",
@@ -88,6 +89,7 @@
   "any_certificate": "`{target}`, com qualquer certificado",
   "public_dir": "Diretório público",
   "more": "Diretório, logs e usuário do sistema",
+  "first_name": "Dentro do servidor, o site mantém seu primeiro nome, para que nada nele pare de funcionar.",
   "dir": "Diretório",
   "logs": "Logs",
   "user": "Usuário do sistema"
