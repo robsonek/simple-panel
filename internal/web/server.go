@@ -36,6 +36,10 @@ type Deps struct {
 	// Version of the program. Nobody sees it before the sign-in.
 	Version string
 
+	// OwnAddresses is a file for the addresses of this server, or "" to keep them only in memory. It has to be gone after a
+	// restart of the server, which can have others then.
+	OwnAddresses string
+
 	// Now is what the pages take for the present, for example to warn of a certificate that ends
 	// soon. It is time.Now if it is nil: only the demo on the site of the documentation stands still.
 	Now func() time.Time
@@ -103,6 +107,7 @@ func newServer(d Deps) *server {
 	if d.Now != nil {
 		s.now = d.Now
 	}
+	s.keptOwn()
 	s.refusals = &refusals{period: refusalPeriod, write: s.writeAudit}
 	choices, err := texts.Choices()
 	if err != nil { // which must not keep the panel from starting

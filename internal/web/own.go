@@ -2,9 +2,12 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/netip"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -50,12 +53,52 @@ func (s *server) own(ctx context.Context) ([]netip.Prefix, error) {
 		o.tried = time.Now()
 		if err == nil && len(answer.Own) > 0 { // an error is in the log already
 			o.list = answer.Own
+			s.keepOwn()
 		}
 	}
 	if o.list == nil {
 		return nil, errOwnUnknown
 	}
 	return o.list, nil
+}
+
+// keptOwn takes what the panel knew before its restart. An agent that is being restarted as well first ends its operation, which
+// can take a quarter of an hour, and nobody would get in until then. The agent is still asked at the first request.
+func (s *server) keptOwn() {
+	if s.OwnAddresses == "" {
+		return
+	}
+	var list []netip.Prefix
+	data, err := os.ReadFile(s.OwnAddresses)
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if err == nil {
+		err = json.Unmarshal(data, &list)
+	}
+	if err != nil {
+		s.Log.Warn("the addresses of this server from before the restart cannot be read, so the panel waits for the agent", "error", err)
+		return
+	}
+	if len(list) > 0 {
+		s.ownAddresses.list = list
+	}
+}
+
+// keepOwn writes the list for the next start, after each answer of the agent: these are some bytes in memory, at most once in
+// ownFresh, and what could not be written is tried again. A file that cannot be written goes: an earlier list could lack an
+// address, and without any, the next start waits for the agent. So it does if the end of the file is missing.
+func (s *server) keepOwn() {
+	if s.OwnAddresses == "" {
+		return
+	}
+	data, err := json.Marshal(s.ownAddresses.list)
+	if err == nil {
+		err = os.WriteFile(s.OwnAddresses, data, 0o600)
+	}
+	if err != nil {
+		s.Log.Warn("the addresses of this server cannot be kept for the next start of the panel", "error", errors.Join(err, os.RemoveAll(s.OwnAddresses)))
+	}
 }
 
 // fromHere reports whether a request comes from this server itself. It is only asked about requests that nginx has passed on.

@@ -208,6 +208,19 @@ func TestServeOnAUnixSocket(t *testing.T) {
 	}
 }
 
+// systemd names the directory that it keeps while it restarts the panel.
+func TestServeKnowsTheAddressesOfTheServerAfterItsRestart(t *testing.T) {
+	t.Setenv("RUNTIME_DIRECTORY", t.TempDir())
+	db := filepath.Join(t.TempDir(), "panel.db")
+	for _, agent := range []string{agentWithAddresses(t), filepath.Join(t.TempDir(), "nobody.sock")} {
+		s := startServe(t, db, agent)
+		if res, _ := s.do("GET", "/login", nil, "X-Real-IP", "203.0.113.9"); res.StatusCode != 200 {
+			t.Errorf("login page: %d", res.StatusCode)
+		}
+		s.stop()
+	}
+}
+
 func TestServeRunsAndRecoversJobs(t *testing.T) {
 	release := make(chan struct{})
 	started := make(chan struct{}, 1)

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"os/user"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -115,6 +116,10 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 		background.Wait()
 	}()
 
+	ownAddresses := ""
+	if dir := os.Getenv("RUNTIME_DIRECTORY"); dir != "" { // from systemd, which keeps it while it restarts the panel
+		ownAddresses = filepath.Join(dir, "own-addresses.json")
+	}
 	handler, finish := web.New(web.Deps{
 		Store:        db,
 		Auth:         auth.New(db, time.Now, rand.Reader),
@@ -123,6 +128,7 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 		Log:          log,
 		FailedLogins: stderr,
 		Version:      version,
+		OwnAddresses: ownAddresses,
 
 		UnfinishedLanguages: strings.Fields(os.Getenv(unfinishedLanguages)),
 	})

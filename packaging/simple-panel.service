@@ -15,6 +15,11 @@ ExecStart=/usr/bin/simple-panel serve
 Restart=on-failure
 RestartSec=5s
 UMask=0077
+# For the addresses of this server, which the agent tells the panel: after an update, the agent can take long to answer. They stay
+# while the panel restarts, and no longer.
+RuntimeDirectory=simple-panel-serve
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
 
 NoNewPrivileges=yes
 CapabilityBoundingSet=
