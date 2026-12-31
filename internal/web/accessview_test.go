@@ -29,7 +29,7 @@ type accessServer struct {
 
 func newAccessServer(t *testing.T, access api.AccessSpec, fields ...string) *accessServer {
 	t.Helper()
-	p := &accessServer{accessPanel: &accessPanel{panel: sitesPanel(t)}, state: api.SiteState{Exists: true}, tls: api.TLSState{Redirect: true}, fails: map[string]error{}}
+	p := &accessServer{accessPanel: &accessPanel{panel: sitesPanel(t)}, state: api.SiteState{Exists: true}, tls: api.TLSState{Redirect: true, Names: []api.TLSName{{Name: "a.example", Covered: true}}}, fails: map[string]error{}}
 	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -128,7 +128,8 @@ func TestWhoCanOpenASite(t *testing.T) {
 		"over http at one name": {access: withPassword("bob"), change: func(p *accessServer) {
 			p.tls.Names = []api.TLSName{{Name: "a.example", Covered: true}, {Name: "www.a.example"}}
 		}, wants: []string{"Asks for a password", "can be read by others on the way"}},
-		"over http, unknown": {access: withPassword("bob"), change: func(p *accessServer) { p.fails[api.OpTLSStatus] = errors.New("no") }, wants: []string{"Asks for a password", "It could not be checked whether the password only goes over https"}},
+		"over http, no names": {access: withPassword("bob"), change: func(p *accessServer) { p.tls.Names = nil }, wants: []string{"Asks for a password", "can be read by others on the way"}},
+		"over http, unknown":  {access: withPassword("bob"), change: func(p *accessServer) { p.fails[api.OpTLSStatus] = errors.New("no") }, wants: []string{"Asks for a password", "It could not be checked whether the password only goes over https"}},
 	} {
 		p := newAccessServer(t, tt.access, tt.fields...)
 		if tt.change != nil {

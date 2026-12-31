@@ -44,7 +44,7 @@ func newAccessPanel(t *testing.T) *accessPanel {
 		case api.OpSiteCloudflare:
 			return p.names, p.namesErr
 		case api.OpTLSStatus:
-			return api.TLSState{Redirect: p.redirect}, nil
+			return api.TLSState{Redirect: p.redirect, Names: []api.TLSName{{Name: "a.example", Covered: true}}}, nil
 		case api.OpSiteHashPassword:
 			var r api.SitePassword
 			if err := json.Unmarshal(req, &r); err != nil {
