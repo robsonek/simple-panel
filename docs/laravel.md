@@ -226,6 +226,15 @@ If one of the lines after `php artisan down` fails, for example a migration, vis
 
 If the migrations change something that a job at work still needs, have the queue stop before: [A deployment that has to stop the queue](deployment.md#a-deployment-that-has-to-stop-the-queue) has the lines for that, with Deployer and without.
 
+## Another name for the site
+
+After you have [given the site another name](sites.md#another-name-for-a-site), change the address in the line `APP_URL` of the file `.env` of the project. Links in mails and those that jobs make come from it. Then log in over SSH and enter:
+
+```sh
+php current/artisan config:clear
+simple-panel site reload
+```
+
 ## If something does not work
 
 - **500, or an empty page.** Look at `storage/logs/laravel.log` in the project, and at the tab **Logs**.

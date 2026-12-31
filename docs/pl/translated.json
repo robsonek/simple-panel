@@ -45,9 +45,9 @@
     "links": "access.md#letting-only-some-addresses-in access.md#the-keys-of-the-administrator backups.md#a-remote-place-on-s3 backups.md#a-remote-place-over-sftp backups.md#if-you-want-no-backups notifications.md"
   },
   "laravel.md": {
-    "english": "f1f63d73f41fb1cd8ebe0b72912e1e36160e77f3",
-    "anchors": "laravel from-an-empty-site-to-laravel if-a-cron-job-does-the-queue-so-far a-cache-a-queue-and-sessions-in-redis without-redis-again horizon mails pdf-files-with-a-browser jobs-that-take-long a-new-version-of-the-project if-something-does-not-work",
-    "links": "#a-cache-a-queue-and-sessions-in-redis #horizon #if-a-cron-job-does-the-queue-so-far #mails backups.md#restoring-a-site deployment.md deployment.md#a-deployment-that-has-to-stop-the-queue deployment.md#if-the-site-is-in-use-already deployment.md#preparing-the-site php.md#extensions programs.md redis.md redis.md#if-something-does-not-work sites.md#if-something-is-refused"
+    "english": "939c57ac52ada3033d2463d76bf73070566b13a0",
+    "anchors": "laravel from-an-empty-site-to-laravel if-a-cron-job-does-the-queue-so-far a-cache-a-queue-and-sessions-in-redis without-redis-again horizon mails pdf-files-with-a-browser jobs-that-take-long a-new-version-of-the-project another-name-for-the-site if-something-does-not-work",
+    "links": "#a-cache-a-queue-and-sessions-in-redis #horizon #if-a-cron-job-does-the-queue-so-far #mails backups.md#restoring-a-site deployment.md deployment.md#a-deployment-that-has-to-stop-the-queue deployment.md#if-the-site-is-in-use-already deployment.md#preparing-the-site php.md#extensions programs.md redis.md redis.md#if-something-does-not-work sites.md#another-name-for-a-site sites.md#if-something-is-refused"
   },
   "logs.md": {
     "english": "12965720a5d86d437b1a16f88697e9a5be3910cd",
@@ -100,9 +100,9 @@
     "links": "#going-back-to-an-earlier-version #recommendations access.md#lost-access backups.md#the-disk-is-full cron.md deployment.md#why-the-reload-comes-last installation.md#checking-what-you-install notifications.md own-settings.md programs.md redis.md sites.md#turning-a-site-off sites.md#what-a-site-reaches status.md"
   },
   "sites.md": {
-    "english": "d5a44e452f7e34ede4e47c9ffda15da7dd7ff3dd",
-    "anchors": "sites adding-a-site the-kinds-of-sites the-public-directory a-reverse-proxy the-overview-of-a-site changing-a-site turning-a-site-off deleting-a-site who-can-open-a-site redirects a-password-for-the-site blocked-addresses cloudflare http3 what-a-site-reaches an-application-that-needs-more if-something-is-refused what-the-tab-says if-a-site-does-not-work",
-    "links": "#a-reverse-proxy #an-application-that-needs-more #if-something-is-refused #what-a-site-reaches backups.md#a-site-that-was-deleted certificates.md#if-cloudflare-has-no-certificate certificates.md#if-no-certificate-comes deployment.md#why-the-reload-comes-last laravel.md laravel.md#mails logs.md own-settings.md own-settings.md#directives-for-nginx php.md#mails programs.md recovery.md#one-site-is-broken redis.md server.md#the-dashboard server.md#the-rules-for-the-network server.md#what-takes-space-on-the-disk status.md#your-own-site wordpress.md wordpress.md#mails"
+    "english": "0eb817d2a7cd6a3cfe8ad13c075993f959c5ee54",
+    "anchors": "sites adding-a-site the-kinds-of-sites the-public-directory a-reverse-proxy the-overview-of-a-site changing-a-site another-name-for-a-site turning-a-site-off deleting-a-site who-can-open-a-site redirects a-password-for-the-site blocked-addresses cloudflare http3 what-a-site-reaches an-application-that-needs-more if-something-is-refused what-the-tab-says if-a-site-does-not-work",
+    "links": "#a-reverse-proxy #an-application-that-needs-more #if-something-is-refused #what-a-site-reaches backups.md#a-site-that-was-deleted certificates.md#if-cloudflare-has-no-certificate certificates.md#if-no-certificate-comes deployment.md#why-the-reload-comes-last laravel.md laravel.md#another-name-for-the-site laravel.md#mails logs.md own-settings.md own-settings.md#directives-for-nginx php.md#mails programs.md recovery.md#one-site-is-broken redis.md server.md#the-dashboard server.md#the-rules-for-the-network server.md#what-takes-space-on-the-disk status.md#your-own-site wordpress.md wordpress.md#another-name-for-the-site wordpress.md#mails"
   },
   "ssh.md": {
     "english": "3f3a5ed32d2760773d5fefec50a1d6e96b51c107",
@@ -115,8 +115,8 @@
     "links": "#for-other-programs #keys-of-problems firewall.md#who-reaches-ssh notifications.md server.md#the-dashboard sites.md#if-something-is-refused sites.md#what-a-site-reaches"
   },
   "wordpress.md": {
-    "english": "0834f8f40d84227e0afd12f114a38f2d9546a121",
-    "anchors": "wordpress from-an-empty-site-to-wordpress moving-a-site-that-exists mails a-faster-site-with-redis images-and-pdf-files if-something-does-not-work",
-    "links": "#mails logs.md own-settings.md#directives-for-nginx php.md#mails redis.md sites.md#if-something-is-refused sites.md#what-a-site-reaches"
+    "english": "e1f2f6f585a4656d81f7141b0aa4976c4542ca8a",
+    "anchors": "wordpress from-an-empty-site-to-wordpress moving-a-site-that-exists another-name-for-the-site mails a-faster-site-with-redis images-and-pdf-files if-something-does-not-work",
+    "links": "#mails logs.md own-settings.md#directives-for-nginx php.md#mails redis.md sites.md#another-name-for-a-site sites.md#if-something-is-refused sites.md#what-a-site-reaches"
   }
 }

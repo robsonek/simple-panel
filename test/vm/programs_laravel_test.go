@@ -156,6 +156,15 @@ func TestProgramsWithARealLaravel(t *testing.T) {
 	}
 	site(docBlock(t, "laravel.md", "sh", "artisan migrate"))
 
+	// Another name for the site, with settings that Laravel has put together before.
+	site("php current/artisan config:cache")
+	put(t, spec, "current/.env", regexp.MustCompile(`(?m)^APP_URL=.*$`).ReplaceAllString(env, "APP_URL=https://other.example.com"))
+	site(docBlock(t, "laravel.md", "sh", "config:clear"))
+	if out := site("php current/artisan config:show app.url"); !strings.Contains(out, "https://other.example.com") {
+		t.Errorf("Laravel does not know its new address: %s", out)
+	}
+	put(t, spec, "current/.env", env)
+
 	// Horizon, with the commands of the page. The provider says who may open it.
 	ola.composer(docBlock(t, "laravel.md", "sh", "laravel/horizon"), "")
 	if got := page("/horizon"); !strings.HasPrefix(got, "403 ") {

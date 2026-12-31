@@ -62,7 +62,8 @@ func TestTLSUpgradeFromVersion082AnotherName(t *testing.T) {
 		return err == nil && a.status == 200
 	})
 	within(t, 3*time.Minute, "the site is as this version has it", func() bool {
-		return strings.Contains(string(mustRun(t, "status", "blog.test", "--json")), `"problems": []`)
+		out, _ := simplePanel("status", "blog.test", "--json") // which fails as long as something is wrong
+		return strings.Contains(out, `"problems": []`)
 	})
 
 	home := func(name string) string {
@@ -193,4 +194,12 @@ func TestTLSUpgradeFromVersion082AnotherName(t *testing.T) {
 	}
 	x := get(t, "https://www.blog.test/")
 	t.Logf("with www, before the commands: %d %s", x.status, fmt.Sprint(x.header))
+	m := regexp.MustCompile(`(?s)<pre class="commands" id="step-commands">(.*?)</pre>`).FindStringSubmatch(b.get(t, path).body)
+	if m == nil {
+		t.Fatal("no commands")
+	}
+	run(html.UnescapeString(m[1]))
+	if after := home("www.blog.test"); strings.Contains(after, "//blog.test") {
+		t.Errorf("with www: %s", after)
+	}
 }

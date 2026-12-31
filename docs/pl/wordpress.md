@@ -54,6 +54,19 @@ Jeśli witryna ma inny katalog publiczny niż `public`, użyj go w poleceniach.
 
 Aby obejrzeć witrynę przed zmianą DNS, dodaj jej nazwę do pliku `hosts` na swoim komputerze, z adresem nowego serwera.
 
+## Inna nazwa witryny
+
+WordPress ma swój adres w bazie danych. Gdy [zmienisz nazwę witryny](sites.md#another-name-for-a-site), jego linki nadal prowadzą do starej. Strona operacji pokazuje dwa polecenia z Twoimi nazwami. Zaloguj się przez SSH i wpisz je. Tutaj `OLD` i `NEW` oznaczają nazwy:
+
+```sh
+curl -sSfLO https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
+php wp-cli.phar --path=public search-replace '//OLD' '//NEW' --all-tables-with-prefix --skip-columns=guid
+```
+
+Pierwsze pobiera WP-CLI, program WordPressa do wiersza poleceń. Drugie zmienia adres we wszystkich tabelach tej witryny i mówi, w ilu miejscach. Niektóre kreatory stron zapisują adresy inaczej i mają do tego własne narzędzie.
+
+Jeśli przywrócisz bazy danych z kopii zapasowej starszej niż nowa nazwa, wróci stary adres. Wtedy znów pomoże drugie polecenie.
+
 ## Maile
 
 **WordPress potrzebuje tutaj wtyczki do wysyłania maili.** Sam przekazuje je programowi serwera, `sendmail`, który w witrynie nie działa, niezależnie od tego, z czym witryna może łączyć się w sieci. Zwykle zauważa to najpierw ktoś, kto zapomniał hasła. WordPress mówi wtedy, że maila nie udało się wysłać: „The email could not be sent. Your site may not be correctly configured to send emails.” W [logu PHP](logs.md) jest wtedy „mail() has sent nothing”, także jeśli na serwerze jest zainstalowany serwer poczty taki jak Postfix, zobacz [Maile](php.md#mails).

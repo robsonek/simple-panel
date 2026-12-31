@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -252,6 +253,12 @@ func TestWhatIsLeftToDoAfterAnotherName(t *testing.T) {
 	step := nameStepOf(api.SiteApply{SiteSpec: spec, Before: before}, "/x/ssh")
 	if want := "\nphp wp-cli.phar --path=public search-replace '//old.example' '//new.example' --all-tables-with-prefix --skip-columns=guid"; step == nil || !strings.HasSuffix(step.Commands, want) || strings.Count(step.Commands, "\n") != 1 {
 		t.Errorf("WordPress: %+v", step)
+	}
+	for _, page := range []string{"wordpress.md", "pl/wordpress.md"} {
+		text, err := os.ReadFile("../../docs/" + page)
+		if commands := strings.NewReplacer("old.example", "OLD", "new.example", "NEW").Replace(step.Commands); err != nil || !strings.Contains(string(text), "\n"+commands+"\n") {
+			t.Errorf("%s has other commands than %s: %v", page, commands, err)
+		}
 	}
 	spec.PublicDir = ident.PublicDir{}
 	if step := nameStepOf(api.SiteApply{SiteSpec: spec, Before: before}, ""); !strings.Contains(step.Commands, " --path=. ") {
