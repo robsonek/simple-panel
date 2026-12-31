@@ -105,8 +105,13 @@ func (s *Setup) tools(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := s.keep(ctx, cronUnit); err != nil {
+	if err := s.unmask(ctx); err != nil {
 		return err
+	}
+	for _, unit := range toolUnits {
+		if err := s.keep(ctx, unit); err != nil {
+			return err
+		}
 	}
 	// Some are here because the package of the panel needs them. Sites do too, for
 	// SSH and for their logs, so they must stay when that is removed.
@@ -137,7 +142,10 @@ func (s *Setup) nginx(ctx context.Context) error {
 		if err == nil && problem != "" {
 			err = fmt.Errorf("%s. If its kernel does not know such rules, this server cannot be used, because its sites could reach each other: take one with the kernel of Debian", problem)
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		return s.keep(ctx, networkUnit)
 	})
 }
 

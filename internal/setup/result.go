@@ -24,7 +24,10 @@ var resultPause = 4 * time.Second
 // A service that fails at its start is started again by systemd and runs for a moment each
 // time, so this looks at all of them twice.
 func (s *Setup) result(ctx context.Context) ([]string, error) {
-	services := slices.Concat([]service{nginxUnit, mariadbUnit, fail2banUnit}, panelUnits)
+	services, err := s.kept(ctx)
+	if err != nil {
+		return nil, err
+	}
 	before := map[string]string{}
 	for _, u := range services {
 		state, err := s.unitState(ctx, u.unit)
@@ -37,7 +40,7 @@ func (s *Setup) result(ctx context.Context) ([]string, error) {
 	var problems []string
 	for _, check := range []func(context.Context) ([]string, error){
 		s.resultPackages, s.resultFirewall, s.resultAdmin, s.resultSSH, s.resultUpdates,
-		s.resultWeb, s.resultPHP, s.resultMariaDB, s.resultBackups, s.resultPanel, s.resultFail2ban, s.resultNetwork,
+		s.resultWeb, s.resultPHP, s.resultMariaDB, s.resultBackups, s.resultPanel, s.resultFail2ban,
 	} {
 		found, err := check(ctx)
 		if err != nil {
@@ -160,10 +163,7 @@ func (s *Setup) packageStates(ctx context.Context) (map[string]string, error) {
 }
 
 func (s *Setup) resultFirewall(ctx context.Context) ([]string, error) {
-	problems, err := s.unitProblems(ctx, ufwUnit)
-	if err != nil {
-		return nil, err
-	}
+	var problems []string
 	state, _, isOn, err := s.lookAtFirewall(ctx)
 	switch {
 	case err != nil:
@@ -247,11 +247,7 @@ func (s *Setup) resultSSH(ctx context.Context) ([]string, error) {
 }
 
 func (s *Setup) resultWeb(ctx context.Context) ([]string, error) {
-	problems, err := s.unitProblems(ctx, nginxUnit)
-	if err != nil {
-		return nil, err
-	}
-	var closed []string
+	var problems, closed []string
 	if err := poll(ctx, func() error { // see unitProblem
 		sockets, err := sshd.Listeners(s.root)
 		if err != nil {
@@ -274,8 +270,7 @@ func (s *Setup) resultWeb(ctx context.Context) ([]string, error) {
 	if data, err := os.ReadFile(s.at("/proc/sys/kernel/yama/ptrace_scope")); err == nil && strings.TrimSpace(string(data)) == "0" {
 		problems = append(problems, "kernel.yama.ptrace_scope is 0, so programs of a site can take over others of the same site")
 	}
-	more, err := s.unitProblems(ctx, cronUnit)
-	return append(problems, more...), err
+	return problems, nil
 }
 
 func (s *Setup) resultPHP(ctx context.Context) ([]string, error) {
@@ -311,19 +306,8 @@ func (s *Setup) resultMariaDB(ctx context.Context) ([]string, error) {
 	return problems, nil
 }
 
-func (s *Setup) resultNetwork(ctx context.Context) ([]string, error) {
-	return s.unitProblems(ctx, networkUnit)
-}
-
 func (s *Setup) resultBackups(ctx context.Context) ([]string, error) {
 	var problems []string
-	if off, err := s.withoutBackups(ctx); err != nil {
-		return nil, err
-	} else if !off {
-		if problems, err = s.unitProblems(ctx, backupTimer); err != nil {
-			return nil, err
-		}
-	}
 	if err := s.backupsWork(ctx, s.run); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -334,14 +318,7 @@ func (s *Setup) resultBackups(ctx context.Context) ([]string, error) {
 }
 
 func (s *Setup) resultPanel(ctx context.Context) ([]string, error) {
-	timer, err := s.mails()
-	if err != nil {
-		return nil, err
-	}
-	problems, err := s.unitProblems(ctx, append(timer, panelUnits...)...)
-	if err != nil {
-		return nil, err
-	}
+	var problems []string
 	// Right after its start it may still wait for the agent.
 	if err := poll(ctx, func() error {
 		if status, err := s.behindGate(ctx); err != nil {

@@ -53,10 +53,7 @@ func (s *Setup) updates(ctx context.Context) error {
 }
 
 func (s *Setup) resultUpdates(ctx context.Context) ([]string, error) {
-	problems, err := s.unitProblems(ctx, updateTimers...)
-	if err != nil {
-		return nil, err
-	}
+	var problems []string
 	automatic, err := apt.ReadAutomatic(ctx, s.run)
 	if err != nil {
 		return nil, err
