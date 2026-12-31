@@ -36,6 +36,14 @@ server {
     if ($refused_sp_php_test_fa9281) {
         return 403;
     }
+    set $asked_name $host;
+    if ($is_challenge) {
+        set $asked_name php.test;
+    }
+    if ($asked_name != php.test) {
+        # The certificate is not for all names. Browsers do not keep this, because it can change with the next one.
+        return 302 https://php.test$request_uri;
+    }
     # The certificate is not for all names. The others stay on http, and browsers do not keep this.
     set $to_https $scheme$is_challenge;
     if ($host = www.php.test) {
@@ -43,13 +51,6 @@ server {
     }
     if ($to_https = http0) {
         return 302 https://$host$request_uri;
-    }
-    set $asked_name $host;
-    if ($is_challenge) {
-        set $asked_name php.test;
-    }
-    if ($asked_name != php.test) {
-        return 301 $scheme://php.test$request_uri;
     }
     # As a path only, whatever leads visitors here. A proxy may speak https for us.
     absolute_redirect off;

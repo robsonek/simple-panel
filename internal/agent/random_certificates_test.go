@@ -66,7 +66,7 @@ func (w *tlsWalk) wire(srv *server) {
 	old := w.s.server.Agent
 	w.s.server = srv
 	srv.now = func() time.Time { return w.s.time }
-	srv.addresses, srv.lookup, srv.fetch, srv.refusesName = old.addresses, old.lookup, old.fetch, old.refusesName
+	srv.addresses, srv.lookup, srv.fetch, srv.askEdge = old.addresses, old.lookup, old.fetch, old.askEdge
 	srv.certbot = w.certbot
 }
 

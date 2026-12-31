@@ -504,8 +504,10 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 	if when != askedFor {
 		if reason, err := a.missing(c, cert, c.names, server); err != nil {
 			return false, "", err
-		} else if reason == "" && !r.lacksCloudflare() {
-			return false, "", a.forgetFailure(c, r)
+		} else if reason == "" {
+			if err := a.forgetFailure(c, r); err != nil || when != byItself || r.settled() {
+				return false, "", err
+			}
 		}
 	}
 
@@ -513,6 +515,9 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 	before := r.Names
 	if r.Names, err = a.inspectNames(ctx, c.names); err != nil {
 		return false, "", err
+	}
+	if a.inspectCloudflare(ctx, r.Names, before); ctx.Err() != nil {
+		return false, "", ctx.Err()
 	}
 	r.Checked = a.now()
 	if when != askedFor {
@@ -1026,7 +1031,7 @@ func (a *Agent) keepCertificate(ctx context.Context, domain ident.Domain) (compl
 	if err != nil {
 		return false, "", err
 	}
-	if what, err := a.missing(*c, a.trusted(*c), c.names, server); err != nil || what == "" && !r.lacksCloudflare() {
+	if what, err := a.missing(*c, a.trusted(*c), c.names, server); err != nil || what == "" && r.settled() {
 		return true, "", err
 	}
 	// Whoever waits for the lock gets it between two sites.

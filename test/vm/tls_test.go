@@ -370,11 +370,34 @@ func checkDomainWithoutDNS(t *testing.T, a **agentProcess, spec api.SiteSpec, ro
 		t.Errorf("the path for challenges: %d", x.status)
 	}
 	checkHealthy(t, more)
+	// Whoever is sent on to the first name does not come to https there without a certificate for it.
+	leads := func(when, from, to string) {
+		t.Helper()
+		eventually(t, fmt.Sprintf("%s: %s leads to %s", when, from, to), func() bool {
+			x, err := request(from+"/x?y=z", nil)
+			return err == nil && x.status == 302 && x.header.Get("Location") == to+"/x?y=z"
+		})
+	}
+	more.Access.MainDomainOnly = true
+	mustApply(t, more)
+	for _, from := range []string{"http://new.a.test", "https://new.a.test", "http://www.a.test", "https://www.a.test"} {
+		leads("without the first name", from, "http://a.test")
+	}
+	if x := get(t, "http://a.test/"); x.status != 200 || x.body != "fine" {
+		t.Errorf("the first name, to which the others lead: %d %q", x.status, x.body)
+	}
+	checkHealthy(t, more)
 	points(t, "a.test", publicIP, publicIPv6)
 	(*a).signal(t, syscall.SIGTERM)
 	*a = startAgent(t)
 	within(t, 90*time.Second, "the first name is trusted again", func() bool { return trusts(roots, "a.test", "443") })
 	checkRedirect(t, "a.test", true)
+	points(t, "gone.a.test")
+	more.Aliases[1] = parse(t, ident.ParseDomain, "gone.a.test")
+	mustApply(t, more)
+	for _, from := range []string{"http://gone.a.test", "https://gone.a.test", "http://www.a.test", "https://www.a.test", "http://a.test"} {
+		leads("without another name", from, "https://a.test")
+	}
 	mustApply(t, spec)
 	checkRedirect(t, "a.test", true)
 	checkHealthy(t, spec)

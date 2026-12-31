@@ -112,6 +112,20 @@ server {
     # at once over HTTP/2.
     limit_conn site_visitors {{.VisitorConnections}};
 {{- template "guard" .}}
+{{- if .MainDomainOnly}}
+    set $asked_name $host;
+    if ($is_challenge) {
+        set $asked_name {{.Domain}};
+    }
+    if ($asked_name != {{.Domain}}) {
+{{- if and .Redirect .Plain}}
+        # The certificate is not for all names. Browsers do not keep this, because it can change with the next one.
+        return 302 http{{if not .PlainDomain}}s{{end}}://{{.Domain}}$request_uri;
+{{- else}}
+        return 301 $scheme://{{.Domain}}$request_uri;
+{{- end}}
+    }
+{{- end}}
 {{- if and .Redirect .Plain}}
     # The certificate is not for all names. The others stay on http, and browsers do not keep this.
     set $to_https $scheme$is_challenge;
@@ -122,15 +136,6 @@ server {
 {{- end}}
     if ($to_https = http0) {
         return 302 https://$host$request_uri;
-    }
-{{- end}}
-{{- if .MainDomainOnly}}
-    set $asked_name $host;
-    if ($is_challenge) {
-        set $asked_name {{.Domain}};
-    }
-    if ($asked_name != {{.Domain}}) {
-        return 301 $scheme://{{.Domain}}$request_uri;
     }
 {{- end}}
 {{- if .Redirects}}

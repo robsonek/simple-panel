@@ -88,20 +88,19 @@ func TestOnlyARefusedHandshakeCounts(t *testing.T) {
 	defer good.Close()
 	for name, tt := range map[string]struct {
 		answer string
-		want   bool
+		want   edgeAnswer
 	}{
-		"handshake failure":   {"\x15\x03\x01\x00\x02\x02\x28", true},
-		"unrecognized name":   {"\x15\x03\x01\x00\x02\x02\x70", false},
-		"internal error":      {"\x15\x03\x01\x00\x02\x02\x50", false},
-		"another program":     {"HTTP/1.1 400 Bad Request\r\n\r\n", false},
-		"nothing":             {"", false},
-		"with a certificate":  {"good", false},
-		"nobody can be asked": {"none", false},
+		"handshake failure":   {"\x15\x03\x01\x00\x02\x02\x28", edgeRefuses},
+		"unrecognized name":   {"\x15\x03\x01\x00\x02\x02\x70", edgeUnknown},
+		"internal error":      {"\x15\x03\x01\x00\x02\x02\x50", edgeUnknown},
+		"another program":     {"HTTP/1.1 400 Bad Request\r\n\r\n", edgeUnknown},
+		"nothing":             {"", edgeUnknown},
+		"with a certificate":  {"good", edgeServes},
+		"nobody can be asked": {"none", edgeUnknown},
 	} {
+		var asked []string
 		dialWeb = func(ctx context.Context, network, address string) (net.Conn, error) {
-			if address != "104.16.0.1:443" {
-				t.Errorf("%s: connected to %s", name, address)
-			}
+			asked = append(asked, address)
 			switch tt.answer {
 			case "good":
 				return old(ctx, network, good.Listener.Addr().String())
@@ -116,8 +115,17 @@ func TestOnlyARefusedHandshakeCounts(t *testing.T) {
 			}()
 			return here, nil
 		}
-		if got := refusesHandshake(t.Context(), netip.MustParseAddr("104.16.0.1"), "www.a.test"); got != tt.want {
+		at := []netip.Addr{netip.MustParseAddr("2606:4700::1"), netip.MustParseAddr("104.16.0.1")}
+		if got := askEdge(t.Context(), at, "www.a.test"); got != tt.want {
 			t.Errorf("%s: %v", name, got)
+		}
+		// The address of IPv4 first, and the other one only if that has said nothing.
+		want := []string{"104.16.0.1:443", "[2606:4700::1]:443"}
+		if tt.want != edgeUnknown {
+			want = want[:1]
+		}
+		if !slices.Equal(asked, want) {
+			t.Errorf("%s: asked %q", name, asked)
 		}
 	}
 }

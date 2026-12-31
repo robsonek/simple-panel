@@ -36,9 +36,9 @@ type tlsServer struct {
 	// "file" for the file, "none" for no connection, or something else. By default
 	// only this server has the file, and nobody else answers.
 	answers map[string]string
-	refuse  string        // what certbot complains about
-	lacking string        // the name for which Cloudflare has no certificate
-	life    time.Duration // of new certificates
+	refuse  string                // what certbot complains about
+	edge    map[string]edgeAnswer // of Cloudflare, which has a certificate for every other name
+	life    time.Duration         // of new certificates
 	lookups int
 	fetched []string
 	mu      sync.Mutex
@@ -47,7 +47,7 @@ type tlsServer struct {
 
 func newTLS(t *testing.T) *tlsServer {
 	t.Helper()
-	s := &tlsServer{server: newServer(t), ca: newAuthority(t), time: time.Now(), records: map[string]string{}, answers: map[string]string{}, own: []string{ownAddress}, life: 90 * 24 * time.Hour}
+	s := &tlsServer{server: newServer(t), ca: newAuthority(t), time: time.Now(), records: map[string]string{}, answers: map[string]string{}, edge: map[string]edgeAnswer{}, own: []string{ownAddress}, life: 90 * 24 * time.Hour}
 	oldPoll, oldTest, oldEnd := lockPoll, selfTestLimit, workersEnd
 	lockPoll, selfTestLimit, workersEnd = time.Millisecond, 40*time.Millisecond, time.Millisecond
 	t.Cleanup(func() { lockPoll, selfTestLimit, workersEnd = oldPoll, oldTest, oldEnd })
@@ -75,11 +75,16 @@ func newTLS(t *testing.T) *tlsServer {
 		}
 		return list, nil
 	}
-	s.refusesName = func(_ context.Context, to netip.Addr, name string) bool {
-		if !s.cloudflare().Contains(to) {
-			t.Errorf("%s was tried at %s, which is not Cloudflare", name, to)
+	s.askEdge = func(_ context.Context, at []netip.Addr, name string) edgeAnswer {
+		for _, address := range at {
+			if !s.cloudflare().Contains(address) {
+				t.Errorf("%s was tried at %s, which is not Cloudflare", name, address)
+			}
 		}
-		return name == s.lacking
+		if answer, ok := s.edge[name]; ok {
+			return answer
+		}
+		return edgeServes
 	}
 	s.fetch = func(ctx context.Context, to netip.Addr, name, path string) (int, string, error) {
 		if ctx.Err() != nil {
@@ -602,9 +607,9 @@ func TestANameIsNotLightlyTakenOutOfTheCertificate(t *testing.T) {
 // Cloudflare refuses the handshake for a name that its certificate is not for. The order succeeds all the same, over http.
 func TestCloudflareWithoutACertificateIsNamed(t *testing.T) {
 	s := newTLS(t)
-	s.records["www.a.test"], s.answers["104.16.0.1"], s.lacking = "104.16.0.1", "file", "www.a.test"
-	s.records["a.test"] = "104.16.0.1"
-	spec := leSite(t, "a.test", "www.a.test")
+	const www, cloudflare = "www.a.test", "104.16.0.1"
+	s.records["a.test"], s.records[www], s.answers[cloudflare], s.edge[www] = cloudflare, cloudflare, "file", edgeRefuses
+	spec := leSite(t, "a.test", www)
 	log := s.applied(spec)
 	s.wantOrders("with Cloudflare", "a.test www.a.test")
 	names := s.tls(spec).Names
@@ -614,23 +619,109 @@ func TestCloudflareWithoutACertificateIsNamed(t *testing.T) {
 	if !names[1].NoCloudflare || !names[1].Covered || strings.Contains(names[1].Warning, "Full (strict)") || !strings.Contains(names[1].Warning, "Cloudflare has no certificate for www.a.test") || !strings.Contains(log, names[1].Warning) {
 		t.Errorf("%+v\n%s", names[1], log)
 	}
-	// It is looked after without an order, because a new name gets its certificate there a few minutes later.
+	// The loop goes on to look, because a new name gets its certificate there a few minutes later. Only an answer ends that.
 	s.reset()
-	s.time = s.time.Add(checkEvery)
-	s.tendCertificates(t.Context())
-	if !s.tls(spec).Names[1].NoCloudflare {
-		t.Error("it is over, although nothing has changed")
+	look := func(what string) api.TLSName {
+		t.Helper()
+		s.lookups, s.time = 0, s.time.Add(checkEvery)
+		s.tendCertificates(t.Context())
+		if s.wantOrders(what); s.lookups == 0 {
+			t.Errorf("%s: nobody has looked", what)
+		}
+		return s.tls(spec).Names[1]
 	}
-	s.lacking = ""
-	s.time = s.time.Add(checkEvery)
-	s.tendCertificates(t.Context())
-	if got := s.tls(spec).Names[1]; got.NoCloudflare || !strings.Contains(got.Warning, "Full (strict)") {
+	if got := look("nothing has changed"); !got.NoCloudflare {
+		t.Errorf("nothing has changed: %+v", got)
+	}
+	s.edge[www] = edgeUnknown
+	for range 3 {
+		if got := look("no answer of Cloudflare"); !got.NoCloudflare || got.Problem != "" {
+			t.Errorf("no answer of Cloudflare: %+v", got)
+		}
+	}
+	s.records[www] = "error"
+	for range 3 {
+		if got := look("no answer of the DNS"); !got.NoCloudflare || !strings.Contains(got.Problem, "could not be looked up") {
+			t.Errorf("no answer of the DNS: %+v", got)
+		}
+	}
+	s.records[www] = cloudflare
+	if got := look("the DNS answers again"); !got.NoCloudflare || got.Problem != "" {
+		t.Errorf("the DNS answers again: %+v", got)
+	}
+	s.edge[www] = edgeServes
+	if got := look("Cloudflare has one now"); got.NoCloudflare || !strings.Contains(got.Warning, "Full (strict)") {
 		t.Errorf("Cloudflare has one now: %+v", got)
 	}
 	s.lookups = 0
 	s.tendCertificates(t.Context())
 	if s.wantOrders("nothing was missing"); s.lookups > 0 {
 		t.Errorf("%d names were looked up, although nothing is open", s.lookups)
+	}
+
+	// The name does not go through Cloudflare any more.
+	s.edge[www] = edgeRefuses
+	if _, err := s.issue(spec); err != nil || !s.tls(spec).Names[1].NoCloudflare {
+		t.Errorf("asked for: %v, %+v", err, s.tls(spec).Names[1])
+	}
+	s.records[www] = ownAddress
+	if got := look("without Cloudflare"); got.NoCloudflare || got.Warning != "" {
+		t.Errorf("without Cloudflare: %+v", got)
+	}
+}
+
+// If Cloudflare has never answered, nobody takes that for a certificate, and the loop finds out.
+func TestCloudflareThatDoesNotAnswer(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"], s.answers["104.16.0.1"], s.edge["a.test"] = "104.16.0.1", "file", edgeUnknown
+	spec := leSite(t, "a.test")
+	s.apply(spec)
+	if got := s.tls(spec).Names[0]; got.NoCloudflare || !strings.Contains(got.Warning, "could not be checked whether Cloudflare has a certificate") {
+		t.Errorf("%+v", got)
+	}
+	s.edge["a.test"] = edgeRefuses
+	s.time = s.time.Add(checkEvery)
+	s.tendCertificates(t.Context())
+	if got := s.tls(spec).Names[0]; !got.NoCloudflare {
+		t.Errorf("the loop has not found out: %+v", got)
+	}
+
+	// Many names that wait for Cloudflare take no time from the lookups of others.
+	s = newTLS(t)
+	old := inspectTime
+	inspectTime = 200 * time.Millisecond
+	t.Cleanup(func() { inspectTime = old })
+	s.askEdge = func(ctx context.Context, _ []netip.Addr, _ string) edgeAnswer { <-ctx.Done(); return edgeUnknown }
+	s.records["a.test"], s.answers["104.16.0.1"] = ownAddress, "file"
+	var aliases []string
+	for i := range 3 * parallelChecks {
+		aliases = append(aliases, fmt.Sprintf("n%d.test", i))
+		s.records[aliases[i]] = "104.16.0.1"
+	}
+	spec = leSite(t, "a.test", aliases...)
+	s.apply(spec)
+	s.wantOrders("many names", strings.Join(append([]string{"a.test"}, aliases...), " "))
+}
+
+// A problem that a check has found with a name in the certificate does not stay on the page once it is over.
+func TestAProblemThatIsOverGoes(t *testing.T) {
+	for _, records := range []string{"error", "", "203.0.113.5"} {
+		s := newTLS(t)
+		s.records["a.test"] = ownAddress
+		spec := leSite(t, "a.test")
+		s.apply(spec)
+		s.reset()
+		s.records["a.test"] = records
+		if _, err := s.issue(spec); err != nil || s.tls(spec).Names[0].Problem == "" {
+			t.Errorf("%q: %v, %+v", records, err, s.tls(spec).Names[0])
+		}
+		s.records["a.test"] = ownAddress
+		s.time = s.time.Add(checkEvery)
+		s.tendCertificates(t.Context())
+		s.wantOrders("no order")
+		if got := s.tls(spec).Names[0]; got.Problem != "" {
+			t.Errorf("%q: %+v", records, got)
+		}
 	}
 }
 
@@ -789,7 +880,7 @@ func TestAnOrderThatSomebodyAsksForNeverWaits(t *testing.T) {
 	s.reset()
 	// Also a new agent knows it, because it is on the disk.
 	again := New(s)
-	again.root, again.owner, again.lookup, again.addresses, again.fetch, again.refusesName, again.now = s.root, s.owner, s.lookup, s.addresses, s.fetch, s.refusesName, s.now
+	again.root, again.owner, again.lookup, again.addresses, again.fetch, again.askEdge, again.now = s.root, s.owner, s.lookup, s.addresses, s.fetch, s.askEdge, s.now
 	for range 11 { // until 12:45
 		s.time = s.time.Add(checkEvery)
 		again.tendCertificates(t.Context())
