@@ -21,6 +21,9 @@ type namePanel struct {
 	*calmSite
 	verdicts map[string]api.NameVerdict // here if there is none
 	silent   bool
+	there    *api.SiteNames // on the server, if those are others than in the panel
+	onList   error          // instead of the settings that the server has
+	after    func(string)   // a name was asked about
 }
 
 func newNamePanel(t *testing.T) *namePanel {
@@ -28,12 +31,24 @@ func newNamePanel(t *testing.T) *namePanel {
 	p := &namePanel{calmSite: newCalmSite(t), verdicts: map[string]api.NameVerdict{}}
 	before := p.agent
 	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+		if op == api.OpSiteList {
+			list := p.siteList(req)
+			for i, site := range list.Sites {
+				if p.there != nil && site.Spec.Domain == p.site.Spec.Domain {
+					list.Sites[i].Spec = site.Spec.Called(*p.there)
+				}
+			}
+			return list, p.onList
+		}
 		if op != api.OpSiteCheckName {
 			return before(op, req, progress)
 		}
 		var asked api.SiteName
 		if err := json.Unmarshal(req, &asked); err != nil || asked.Site != p.site.Spec.Domain {
 			t.Errorf("asked with %s: %v", req, err)
+		}
+		if p.after != nil {
+			defer p.after(asked.Name.String())
 		}
 		if p.silent {
 			return nil, errors.New("no answer")
@@ -51,6 +66,15 @@ func (p *namePanel) path() string { return sitePath(p.site) }
 func (p *namePanel) rename(name string, fields ...string) response {
 	p.t.Helper()
 	return p.panel.change(p.get(p.path()+"/settings"), p.path()+"/name", append([]string{"name", name}, fields...)...)
+}
+
+// set brings other settings to the panel and the server.
+func (p *namePanel) set(change func(*api.SiteSpec)) {
+	p.t.Helper()
+	if _, err := p.Store.UpdateSite(p.t.Context(), p.site.ID, p.latest(p.site.ID).Version(), change, "Change", 0, p.time); err != nil {
+		p.t.Fatal(err)
+	}
+	p.finish(store.JobSucceeded, "")
 }
 
 // spec is what the panel has.
@@ -75,10 +99,10 @@ func TestASiteGetsAnotherName(t *testing.T) {
 	question := p.rename("new.example")
 	wantText(t, "question", question, "Change the name of the site", "shop.example gets the name new.example.", "Without a break:", "whoever opens shop.example and www.shop.example gets to new.example",
 		"With www: the site also answers for www.new.example", "the files in /var/www/shop.example, the SSH user")
-	if question.inputs().Has(codeField) {
-		t.Error("it asks for a code")
+	if strings.Contains(question.text(), "It also answers for") {
+		t.Errorf("it says twice which names the site gets: %s", question.text())
 	}
-	res := p.agree(question)
+	res := p.confirm(question)
 	p.wantNames("while the job waits", "new.example", "www.new.example", "shop.example www.shop.example")
 	p.finish(store.JobSucceeded, "")
 	job := res.Header.Get("Location")
@@ -168,10 +192,7 @@ func TestNamesThatTheFormRefuses(t *testing.T) {
 		}
 	}
 	// Nobody would get in.
-	if _, err := p.Store.UpdateSite(t.Context(), p.site.ID, p.latest(p.site.ID).Version(), func(spec *api.SiteSpec) { spec.Access.CloudflareOnly = true }, "Change", 0, p.time); err != nil {
-		t.Fatal(err)
-	}
-	p.finish(store.JobSucceeded, "")
+	p.set(func(spec *api.SiteSpec) { spec.Access.CloudflareOnly = true })
 	if res := p.rename("new.example"); res.StatusCode != 422 || !strings.Contains(res.text(), "only lets visitors in through Cloudflare, and new.example does not lead there") {
 		t.Errorf("only Cloudflare: %d %s", res.StatusCode, res.text())
 	}
@@ -184,7 +205,7 @@ func TestNamesThatTheFormRefuses(t *testing.T) {
 	wantText(t, "no answer", p.rename("new.example"), "Not known yet: whether new.example leads to this server")
 	// A page from before a change.
 	page := p.get(p.path() + "/settings")
-	p.agree(p.rename("new.example"))
+	p.confirm(p.rename("new.example"))
 	if res := p.panel.change(page, p.path()+"/name", "name", "third.example"); res.StatusCode != 409 || !strings.Contains(res.text(), "was changed meanwhile") {
 		t.Errorf("an old page: %d %s", res.StatusCode, res.text())
 	}
@@ -197,7 +218,7 @@ func TestNamesThatTheFormRefuses(t *testing.T) {
 // wish, until it fails when it is repeated.
 func TestTheNameAfterAJobThatFails(t *testing.T) {
 	p := newNamePanel(t)
-	p.agree(p.rename("new.example"))
+	p.confirm(p.rename("new.example"))
 	p.finish(store.JobFailed, "the site keeps the name shop.example, because there is no certificate for new.example.")
 	p.wantNames("failed", "shop.example", "www.shop.example", "")
 	if text := p.get(p.path()).text(); strings.Contains(text, "leads here") {
@@ -206,7 +227,7 @@ func TestTheNameAfterAJobThatFails(t *testing.T) {
 	if err := p.Store.CheckNames(t.Context(), p.other.ID, api.SiteSpec{Domain: p.other.Spec.Domain, Main: domain("new.example")}); err != nil {
 		t.Errorf("the name is not free again: %v", err)
 	}
-	p.agree(p.rename("new.example"))
+	p.confirm(p.rename("new.example"))
 	p.finish(store.JobInterrupted, "")
 	p.wantNames("cut off", "new.example", "www.new.example", "shop.example www.shop.example")
 	res := p.post(p.path()+"/apply", "version", fmt.Sprint(p.latest(p.site.ID).Version()))
@@ -222,7 +243,7 @@ func TestTheNameAfterAJobThatFails(t *testing.T) {
 
 func TestAnEarlierNameGoes(t *testing.T) {
 	p := newNamePanel(t)
-	p.agree(p.rename("new.example"))
+	p.confirm(p.rename("new.example"))
 	p.finish(store.JobSucceeded, "")
 	page := p.get(p.path() + "/settings")
 	res := p.post(p.path()+"/name/remove", "version", fmt.Sprint(p.latest(p.site.ID).Version()), "former", "www.shop.example")
@@ -238,7 +259,9 @@ func TestAnEarlierNameGoes(t *testing.T) {
 	}
 	// Whoever enters it as another name wants the site itself there.
 	res = p.panel.change(p.get(p.path()+"/settings"), p.path()+"/settings", "aliases", "www.new.example shop.example")
-	p.confirm(res)
+	if res.StatusCode != 303 {
+		t.Errorf("as another name: %d %s", res.StatusCode, res.text())
+	}
 	p.wantNames("as another name", "new.example", "www.new.example shop.example", "")
 }
 
@@ -246,10 +269,7 @@ func TestAnEarlierNameGoes(t *testing.T) {
 func TestTheQuestionAboutWWWOfWordPress(t *testing.T) {
 	const back, usual = "sends everybody back to the old name until you have run the commands", "has its old address in the database"
 	p := newNamePanel(t)
-	if _, err := p.Store.UpdateSite(t.Context(), p.site.ID, p.latest(p.site.ID).Version(), func(spec *api.SiteSpec) { spec.PHP.Preset = api.PresetWordPress }, "Change", 0, p.time); err != nil {
-		t.Fatal(err)
-	}
-	p.finish(store.JobSucceeded, "")
+	p.set(func(spec *api.SiteSpec) { spec.PHP.Preset = api.PresetWordPress })
 	for name, www := range map[string]bool{"www.shop.example": true, "new.example": false} {
 		text := p.rename(name).text()
 		if strings.Contains(text, back) != www || strings.Contains(text, usual) == www || strings.Contains(text, "Without a break") == www {
@@ -267,7 +287,7 @@ func TestWhatIsLeftToDoAfterAnotherName(t *testing.T) {
 	before := &api.SiteNames{Main: domain("old.example")}
 	spec := api.SiteSpec{Domain: domain("first.example"), Main: domain("new.example"), Kind: api.KindPHP, PHP: &api.PHPSpec{Preset: api.PresetWordPress}, PublicDir: public}
 	step := nameStepOf(api.SiteApply{SiteSpec: spec, Before: before}, "/x/ssh")
-	if want := "\nphp wp-cli.phar --path=public search-replace '//old.example' '//new.example' --all-tables-with-prefix --skip-columns=guid"; step == nil || !strings.HasSuffix(step.Commands, want) || strings.Count(step.Commands, "\n") != 1 {
+	if want := "\nphp wp-cli.phar --path=public search-replace '//old.example' '//new.example' --all-tables-with-prefix --skip-columns=guid\nphp wp-cli.phar --path=public cache flush"; step == nil || !strings.HasSuffix(step.Commands, want) || strings.Count(step.Commands, "\n") != 2 {
 		t.Errorf("WordPress: %+v", step)
 	}
 	for _, page := range []string{"wordpress.md", "pl/wordpress.md"} {
@@ -293,12 +313,244 @@ func TestWhatIsLeftToDoAfterAnotherName(t *testing.T) {
 	}
 
 	p := newNamePanel(t)
-	job := p.agree(p.rename("new.example")).Header.Get("Location")
+	job := p.confirm(p.rename("new.example")).Header.Get("Location")
 	if text := p.get(job).text(); strings.Contains(text, "One step is left") {
 		t.Errorf("before the job has ended: %s", text)
 	}
 	p.finish(store.JobSucceeded, "")
 	wantText(t, "the job", p.get(job), "One step is left", "If the application knows its own address, such as Laravel in APP_URL")
+}
+
+// WordPress can know any of the names that only lead to the site now, so there is a command for each of them. One with which the new
+// name begins must not find that when somebody runs the commands again.
+func TestTheCommandsForWordPress(t *testing.T) {
+	names := func(list string) (all []ident.Domain) {
+		for _, name := range strings.Fields(list) {
+			all = append(all, domain(name))
+		}
+		return all
+	}
+	const more = " --all-tables-with-prefix --skip-columns=guid"
+	for what, tt := range map[string]struct {
+		main, aliases, former      string // before
+		now, nowAliases, nowFormer string
+		want                       []string
+	}{
+		"with www": {"old.example", "www.old.example shop.example", "", "new.example", "shop.example www.new.example", "old.example www.old.example",
+			[]string{"'//old.example' '//new.example'" + more, "'//www.old.example' '//new.example'" + more}},
+		"without a redirect": {"old.example", "www.old.example", "", "new.example", "", "",
+			[]string{"'//old.example' '//new.example'" + more, "'//www.old.example' '//new.example'" + more}},
+		"one from before": {"old.example", "", "first.example", "new.example", "", "first.example old.example",
+			[]string{"'//old.example' '//new.example'" + more, "'//first.example' '//new.example'" + more}},
+		"back to an earlier one": {"old.example", "", "new.example", "new.example", "", "old.example", []string{"'//old.example' '//new.example'" + more}},
+		"only www":               {"old.example", "www.old.example", "", "www.old.example", "", "old.example", []string{"'//old.example' '//www.old.example'" + more}},
+		"it begins with the old one": {"shop.co", "www.shop.co", "", "shop.com", "", "shop.co www.shop.co",
+			[]string{`'//shop\.co(?![\w-]|\.\w)' '//shop.com'` + more + " --regex", "'//www.shop.co' '//shop.com'" + more}},
+	} {
+		req := api.SiteApply{SiteSpec: api.SiteSpec{Domain: domain("inner.example"), Main: domain(tt.now), Aliases: names(tt.nowAliases), Former: names(tt.nowFormer)},
+			Before: &api.SiteNames{Main: domain(tt.main), Aliases: names(tt.aliases), Former: names(tt.former)}}
+		want := "phar/wp-cli.phar"
+		for _, one := range tt.want {
+			want += "\nphp wp-cli.phar --path=. search-replace " + one
+		}
+		if got := commandsForWordPress(req); !strings.HasSuffix(got, want+"\nphp wp-cli.phar --path=. cache flush") {
+			t.Errorf("%s:\n%s\nwant\n%s", what, got, want)
+		}
+	}
+}
+
+// A name that the server does not know as one of the site can have belonged to another one a moment ago, so it needs a code, whichever
+// form it is entered in. One that it knows needs none.
+func TestWhichNamesNeedACode(t *testing.T) {
+	aliases := func(names ...string) func(*namePanel) response {
+		return func(p *namePanel) response {
+			return p.panel.change(p.get(p.path()+"/settings"), p.path()+"/settings", "aliases", strings.Join(names, " "))
+		}
+	}
+	rename := func(name string, fields ...string) func(*namePanel) response {
+		return func(p *namePanel) response { return p.rename(name, fields...) }
+	}
+	there := func(names ...string) func(*namePanel) {
+		return func(p *namePanel) {
+			p.there = &api.SiteNames{}
+			for _, name := range names {
+				p.there.Aliases = append(p.there.Aliases, domain(name))
+			}
+		}
+	}
+	for what, tt := range map[string]struct {
+		before func(*namePanel)
+		send   func(*namePanel) response
+		code   bool
+	}{
+		"a new name":                                 {nil, rename("new.example"), true},
+		"a new name without the redirect":            {nil, rename("new.example", "redirect", "-"), true},
+		"a new name of a site that is off":           {func(p *namePanel) { p.set(func(spec *api.SiteSpec) { spec.Enabled = false }) }, rename("new.example"), true},
+		"another name of the site":                   {nil, rename("www.shop.example"), false},
+		"another name without redirect":              {nil, rename("www.shop.example", "redirect", "-"), false},
+		"another name that the server does not have": {there(), rename("www.shop.example"), true},
+		"another name, as an alias":                  {nil, aliases("www.shop.example", "new.example"), true},
+		"an earlier name": {func(p *namePanel) {
+			p.set(func(spec *api.SiteSpec) { spec.Aliases, spec.Former = nil, []ident.Domain{domain("was.example")} })
+		}, rename("was.example"), false},
+		"the server does not answer": {func(p *namePanel) { p.onList = errors.New("hang up") }, rename("www.shop.example"), true},
+	} {
+		p := newNamePanel(t)
+		if tt.before != nil {
+			tt.before(p)
+		}
+		if res := tt.send(p); !res.isQuestion() || res.inputs().Has(codeField) != tt.code {
+			t.Errorf("%s: a code: %v, want %v: %d %s", what, res.inputs().Has(codeField), tt.code, res.StatusCode, res.text())
+		}
+	}
+	// With www. that comes along.
+	p := newNamePanel(t)
+	p.set(func(spec *api.SiteSpec) { spec.Former = append(spec.Former, domain("was.example")) })
+	question := p.rename("was.example")
+	wantText(t, "with www", question, "With www: the site also answers for www.was.example")
+	if !question.inputs().Has(codeField) {
+		t.Error("www. comes along without a code")
+	}
+}
+
+// What the question says besides, and what it must not say.
+func TestTheQuestionAboutAnotherName(t *testing.T) {
+	for what, tt := range map[string]struct {
+		set      func(*api.SiteSpec)
+		verdicts map[string]api.NameVerdict
+		says     []string
+		not      []string
+	}{
+		"usual": {nil, nil, []string{"Without a break:", "With www:"}, []string{"Without www:", "Your redirects"}},
+		// The agent gives it the name at once then, and orders nothing before.
+		"turned off":  {func(spec *api.SiteSpec) { spec.Enabled = false }, nil, nil, []string{"Without a break"}},
+		"self-signed": {func(spec *api.SiteSpec) { spec.TLS.Mode = api.TLSSelfSigned }, nil, nil, []string{"Without a break"}},
+		"www does not lead here": {nil, map[string]api.NameVerdict{"www.new.example": {State: api.NameNowhere}},
+			[]string{"Without www: the site does not get www.new.example, which would have to lead to this server first."}, []string{"With www:"}},
+		"a site without www": {func(spec *api.SiteSpec) { spec.Aliases = nil }, map[string]api.NameVerdict{"www.new.example": {State: api.NameNowhere}}, nil, []string{"With www:", "Without www:"}},
+	} {
+		p := newNamePanel(t)
+		if tt.set != nil {
+			p.set(tt.set)
+		}
+		for name, verdict := range tt.verdicts {
+			p.verdicts[name] = verdict
+		}
+		question := p.rename("new.example")
+		wantText(t, what, question, append(tt.says, "shop.example gets the name new.example.")...)
+		for _, not := range tt.not {
+			if strings.Contains(question.text(), not) {
+				t.Errorf("%s: it says %q: %s", what, not, question.text())
+			}
+		}
+	}
+}
+
+// A redirect of the site to one of its own names leads away once it does not have that any more.
+func TestRedirectsToANameThatGoes(t *testing.T) {
+	const line = "Your redirects to a name that goes: "
+	p := newNamePanel(t)
+	p.set(func(spec *api.SiteSpec) {
+		spec.Access.Redirects = []api.Redirect{{From: "/a", To: "https://Shop.example/b", Code: 301}, {From: "/c", To: "/d", Code: 301}, {From: "/e", To: "https://www.shop.example:443/", Code: 302}, {From: "/f", To: "https://else.example/", Code: 301}}
+	})
+	if text := p.rename("new.example").text(); strings.Contains(text, line) {
+		t.Errorf("with the redirect of the old name: %s", text)
+	}
+	question := p.rename("new.example", "redirect", "-")
+	wantText(t, "without it", question, line+"/a and /e.")
+	p.confirm(p.rename("new.example"))
+	p.finish(store.JobSucceeded, "")
+	res := p.post(p.path()+"/name/remove", "version", fmt.Sprint(p.latest(p.site.ID).Version()), "former", "shop.example")
+	wantText(t, "an earlier name goes", res, line+"/a.")
+}
+
+// The DNS can say something else when the question is confirmed. The job never brings what nobody has read.
+func TestTheJobHasTheNamesOfTheQuestion(t *testing.T) {
+	const www = "www.new.example"
+	for _, first := range []string{api.NameNowhere, api.NameHere} {
+		p := newNamePanel(t)
+		then := map[string]string{api.NameNowhere: api.NameHere, api.NameHere: api.NameNowhere}[first]
+		p.verdicts[www] = api.NameVerdict{State: first}
+		question := p.rename("new.example")
+		p.verdicts[www] = api.NameVerdict{State: then}
+		jobs := p.jobs()
+		if again := p.confirm(question); again.StatusCode != 409 || p.jobs() != jobs || strings.Contains(again.text(), "With www:") != (then == api.NameHere) {
+			t.Errorf("%s, then %s: %d %s", first, then, again.StatusCode, again.text())
+		}
+		// And in the middle of the request, after the question was made once more.
+		p = newNamePanel(t)
+		p.verdicts[www] = api.NameVerdict{State: first}
+		question = p.rename("new.example")
+		p.after = func(name string) {
+			if name == "new.example" {
+				p.verdicts[www] = api.NameVerdict{State: then}
+			}
+		}
+		if res := p.confirm(question); res.StatusCode != 303 {
+			t.Fatalf("%s: %d %s", first, res.StatusCode, res.text())
+		}
+		p.wantNames(first, "new.example", map[string]string{api.NameNowhere: "", api.NameHere: www}[first], "shop.example www.shop.example")
+	}
+}
+
+// Without an order for a certificate, nobody looks again where the name leads.
+func TestANameOfWhichNothingIsKnown(t *testing.T) {
+	for what, set := range map[string]func(*api.SiteSpec){
+		"self-signed": func(spec *api.SiteSpec) { spec.TLS.Mode = api.TLSSelfSigned }, "its own certificate": func(spec *api.SiteSpec) { spec.TLS.Mode = api.TLSCustom },
+		"turned off": func(spec *api.SiteSpec) { spec.Enabled = false },
+	} {
+		p := newNamePanel(t)
+		p.set(set)
+		p.silent = true
+		if res := p.rename("new.example"); res.StatusCode != 422 || !strings.Contains(res.text(), "It cannot be found out right now whether new.example leads to this server. Nothing was changed.") {
+			t.Errorf("%s: %d %s", what, res.StatusCode, res.text())
+		}
+	}
+}
+
+// As long as it is not certain what the server calls the site, or whether it has it, there is no other name to be had.
+func TestNoNameBeforeTheLastJobIsDone(t *testing.T) {
+	const says = "First finish the last change of the site with Try again above."
+	refuses := func(what string, p *panel, site store.Site) {
+		t.Helper()
+		path := sitePath(site)
+		page := p.get(path + "/settings")
+		wantText(t, what, page, says, "Try again")
+		if strings.Contains(page.body, `action="`+path+`/name"`) {
+			t.Errorf("%s: the form is there", what)
+		}
+		jobs := p.jobs()
+		for _, name := range []string{"third.example", site.Spec.Name().String()} {
+			if res := p.post(path+"/name", "version", fmt.Sprint(site.Version()), "name", name); res.StatusCode != 409 || !strings.Contains(res.text(), says) || p.jobs() != jobs {
+				t.Errorf("%s: %s: %d %s", what, name, res.StatusCode, res.text())
+			}
+		}
+	}
+	for what, end := range map[string]func(p *namePanel){
+		"cut off": func(p *namePanel) { p.finish(store.JobInterrupted, "") },
+		"in force": func(p *namePanel) {
+			job, err := p.startOldest()
+			if err == nil {
+				err = p.Store.FailJobInForce(t.Context(), job.ID, "cannot set up the cron jobs of the site, apply it again", p.time)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		p := newNamePanel(t)
+		p.confirm(p.rename("new.example"))
+		end(p)
+		refuses(what, p.panel, p.latest(p.site.ID))
+	}
+	p := newServerPanel(t).panel
+	p.createSite("domain", "a.example")
+	sites, err := p.Store.Sites(t.Context())
+	if err != nil || len(sites) != 1 {
+		t.Fatal(sites, err)
+	}
+	p.finish(store.JobInterrupted, "")
+	refuses("created", p, p.latest(sites[0].ID))
 }
 
 // The tab Certificate leads to the form if the name of the site is the one that gets no certificate.

@@ -77,15 +77,15 @@ The tab **Settings** changes the name of the site, its other names, what the sit
 
 1. Have the new name lead to this server in the DNS, as for a new site. The old one can go on doing that.
 2. On the tab **Settings**, choose **Change** beside **Name**, enter the new name and choose **Continue**. If it does not lead here yet, nothing is changed, and the page shows the DNS record that is missing.
-3. The next page says what stays and what changes. After you have confirmed it, the site gets its certificate first and the name afterwards, without a break. If that fails, everything stays as it was, and the job says why.
+3. The next page says what stays and what changes. It asks for a code if the name is new to the site. After you have confirmed it, the site gets its certificate first and the name afterwards, without a break. If there is no certificate, everything stays as it was, and the job says why.
 
 While **Send visitors of the old name to the new one** is ticked, whoever opens the old name gets to the same page under the new one, for as long as the old name leads to this server. The earlier names stand below the present one, and **Remove** ends that for one of them. If `www.` of the old name was a name of the site too, it goes the same way, and `www.` of the new name comes in its place if it leads here.
 
 **On the server, the site keeps the name with which you have created it.** Its directory in `/var/www`, its user, databases, cron jobs, programs, Redis and backups stay as they are, so nothing in it stops working. Commands take the present name, for example `sudo simple-panel backup run --site NEW`.
 
-**The application can know its address as well.** For [WordPress](wordpress.md#another-name-for-the-site), the page of the job shows the two commands that change it. For [Laravel](laravel.md#another-name-for-the-site), it is a line in `.env`. Until then, links in its pages can lead to the old name.
+**The application can know its address as well.** For [WordPress](wordpress.md#another-name-for-the-site), the page of the job shows the commands that change it. For [Laravel](laravel.md#another-name-for-the-site), it is a line in `.env`. Until then, links in its pages can lead to the old name.
 
-If you have uploaded your own certificate, upload one first that is for the new name as well. Another site can have the old name once you have removed it here.
+If one of your [own redirects](#redirects) leads to the old name, change it when that name goes. If you have uploaded your own certificate, upload one first that is for the new name as well. Another site can have the old name once you have removed it here.
 
 ### Turning a site off
 

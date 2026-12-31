@@ -78,6 +78,21 @@ func (s Site) New() bool {
 	return s.Creating() && json.Unmarshal(s.Job.Payload, &req) == nil && req.New
 }
 
+// unfinishedName returns what the site was called before a job that was to give it its present name and has not succeeded, or nil.
+func (s Site) unfinishedName() *api.SiteNames {
+	var req api.SiteApply
+	if s.Status() != SiteAttention || s.Job.Op != api.OpSiteApply || json.Unmarshal(s.Job.Payload, &req) != nil || req.Main != s.Spec.Main {
+		return nil // after a failure, the site can be called as before again
+	}
+	return req.Before
+}
+
+// Unnamed reports whether it is not certain yet that the server has the name of the site: the job for that, or the one that creates
+// the site, has not succeeded. As long as that is so, nobody can say what another name takes the place of.
+func (s Site) Unnamed() bool {
+	return s.Status() == SiteAttention && (s.Creating() || s.unfinishedName() != nil)
+}
+
 // Restored reports whether the last job was to bring the site back from a backup. Once that has
 // ended, the settings, cron jobs, SSH keys, instances of Redis and programs here are those from before. Nothing
 // may apply them then: if the site is back, those of the server take their place, see ReplaceSite.
@@ -341,9 +356,8 @@ func forgetDeletedSites(ctx context.Context, tx *sql.Tx) error {
 // namesBefore returns what a site is called as long as the job for spec has not succeeded, or nil if that does not change its name.
 func namesBefore(site Site, spec api.SiteSpec) *api.SiteNames {
 	before := site.Spec.AllNames()
-	var last api.SiteApply
-	if site.Job.Op == api.OpSiteApply && site.Job.Status == JobInterrupted && json.Unmarshal(site.Job.Payload, &last) == nil && last.Before != nil {
-		before = *last.Before // that one can still be what the server has
+	if names := site.unfinishedName(); names != nil {
+		before = *names // that one can still be what the server has, and what the application knows
 	}
 	if before.Main == spec.Main {
 		return nil

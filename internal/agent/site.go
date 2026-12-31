@@ -335,7 +335,17 @@ func (a *Agent) applyRequested(ctx context.Context, req api.SiteApply, p rpc.Pro
 	if req.NoWiderNetwork {
 		ctx = context.WithValue(ctx, noWiderKey{}, true)
 	}
-	return a.applyCertified(ctx, req.SiteSpec, p)
+	_, err := a.applyCertified(ctx, req.SiteSpec, p)
+	if err != nil && req.Before != nil && a.hasName(req.SiteSpec) {
+		err = rpc.InForce(err)
+	}
+	return struct{}{}, err
+}
+
+// hasName reports whether the server calls a site as spec does, or may do that.
+func (a *Agent) hasName(spec api.SiteSpec) bool {
+	now, err := a.loadSpec(specPath(spec.Domain))
+	return err != nil || now != nil && now.Name() == spec.Name()
 }
 
 // applyCertified is applySite with the certificate. It takes changeLock itself, and not for the time

@@ -81,6 +81,7 @@
       <li>
         <details class="fold-row" id="name"{{if or $form.Name $form.Error}} open{{end}}>
           <summary><span class="row-line"><span>{{text "sites_settings.name_row"}}</span> <span class="fact">{{.Spec.Name}}</span> <span class="btn btn-sm">{{text "sites_settings.change"}}<span class="visually-hidden">: {{text "sites_settings.name"}}</span></span></span></summary>
+          {{if .Unnamed}}{{template "alert" (args "kind" "warning" "text" (text "sites_settings.name_locked"))}}{{else -}}
           <form method="post" action="/sites/{{.ID}}/name">
           <fieldset{{if $busy}} disabled{{end}}>
             {{template "site-version" .}}
@@ -96,10 +97,11 @@
             </div>
             {{- end}}
             {{with $form.Hint}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
-            {{template "checkbox" (args "name" "redirect" "label" (text "sites_settings.redirect") "checked" $form.Redirect "optional" true "hint" (text "sites_settings.redirect_hint" "name" .Spec.Name))}}
+            {{template "checkbox" (args "name" "redirect" "label" (text "sites_settings.redirect") "checked" (not $form.NoRedirect) "optional" true "hint" (text "sites_settings.redirect_hint" "name" .Spec.Name))}}
             <button class="btn btn-primary">{{if $form.Error}}{{text "sites_settings.check_again"}}{{else}}{{text "common.continue"}}{{end}}</button>
           </fieldset>
           </form>
+          {{- end}}
         </details>
       </li>
       {{range .Spec.Former -}}
@@ -108,7 +110,7 @@
           {{template "site-version" $site}}
           <input type="hidden" name="former" value="{{.}}">
           <span>{{.}}</span> <span class="fact">{{text "sites_settings.leads_to" "name" $site.Spec.Name}}</span>
-          <button class="btn btn-sm"{{if $busy}} disabled{{end}}>{{text "account.remove"}}<span class="visually-hidden">: {{.}}</span></button>
+          <button class="btn btn-sm"{{if or $busy $site.Unnamed}} disabled{{end}}>{{text "account.remove"}}<span class="visually-hidden">: {{.}}</span></button>
         </form>
       </li>
       {{end -}}

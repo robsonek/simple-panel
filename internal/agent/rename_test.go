@@ -2,12 +2,14 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -857,5 +859,53 @@ func TestRestoreAllSaysWhatSitesWereCalled(t *testing.T) {
 	}
 	if strings.Contains(text, "\nshop.test: stays away") {
 		t.Errorf("one name for two sites:\n%s", text)
+	}
+}
+
+// If something goes wrong once the site has its new name, or if it had that already, the panel must not take the name back. It would
+// bring the old one along with the next change, and another site could be promised the new one.
+func TestAnErrorAfterTheSiteHasItsNewName(t *testing.T) {
+	inForce := rpc.InForce(errors.New("x"))
+	s := newTLS(t)
+	s.records["old.test"], s.records["new.test"] = ownAddress, ownAddress
+	spec := phpSite(t, "old.test")
+	spec.TLS.Mode = api.TLSLetsEncrypt
+	s.apply(spec)
+	before := spec.AllNames()
+	apply := func(what string, spec api.SiteSpec, says, name string, kept bool) {
+		t.Helper()
+		_, err := s.applyRequested(t.Context(), api.SiteApply{SiteSpec: spec, Existing: true, Before: &before}, quiet)
+		if err == nil || !strings.Contains(err.Error(), says) || (reflect.TypeOf(err) == reflect.TypeOf(inForce)) != kept {
+			t.Errorf("%s: %T %v, want %q, in force: %v", what, err, err, says, kept)
+		}
+		if now, err := s.loadSpec(specPath(spec.Domain)); err != nil || now.Name().String() != name {
+			t.Errorf("%s: the server calls it %v, want %s, %v", what, now, name, err)
+		}
+	}
+	renamed := called(t, spec, "new.test", "old.test")
+	socket := statusUnit(spec.User.String()) + ".socket"
+	delete(s.records, "new.test")
+	apply("no certificate", renamed, "there is no certificate for new.test", "old.test", false)
+
+	s.records["new.test"] = ownAddress
+	s.write(statusSocketPath(spec.User.String()), "[Socket]\n") // or it would not be started again
+	delete(s.enabled, socket)
+	s.fail["enable sp-status-"] = "no"
+	apply("after the change", renamed, "asks how it is, apply it again", "new.test", true)
+	delete(s.fail, "enable sp-status-")
+
+	// The panel has stopped meanwhile, so it does not know that the server has the new name, and then something else is refused.
+	refused := renamed
+	php := *renamed.PHP
+	version, err := ident.ParsePHPVersion("8.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	php.Version = version
+	refused.PHP = &php
+	apply("another change", refused, "PHP 8.1", "new.test", true)
+	apply("a third name", called(t, spec, "third.test", "old.test", "new.test"), "there is no certificate for third.test", "new.test", false)
+	if _, err := s.applyRequested(t.Context(), api.SiteApply{SiteSpec: renamed, Existing: true, Before: &before}, quiet); err != nil {
+		t.Errorf("again: %v", err)
 	}
 }

@@ -4,7 +4,9 @@ import (
 	"context"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -22,8 +24,8 @@ import (
 
 // nameForm is the form for that on the tab Settings.
 type nameForm struct {
-	Name     string
-	Redirect bool // the visitors of the present name
+	Name       string
+	NoRedirect bool // for the visitors of the present name
 
 	Error  texts.Text
 	Hint   texts.Text // what to do about it
@@ -60,18 +62,31 @@ func without(names []ident.Domain, gone ...ident.Domain) []ident.Domain {
 	return slices.DeleteFunc(slices.Clone(names), func(one ident.Domain) bool { return slices.Contains(gone, one) })
 }
 
-// renamedSite reads the form. ok is false if it has answered.
-func (s *server) renamedSite(w http.ResponseWriter, r *http.Request) (site store.Site, spec api.SiteSpec, unsure, ok bool, err error) {
-	if site, err = s.siteOf(r); err != nil {
-		return
+// renaming is what the form does. The question and the job are about the same one, because the DNS can say something else a moment later.
+type renaming struct {
+	site   store.Site
+	spec   api.SiteSpec  // with the new names
+	unsure bool          // whether the name leads here
+	noWWW  *ident.Domain // which the site does not get in place of that of the old name
+}
+
+// ordersFirst reports whether the agent gives a site with these settings another name only once there is a certificate for it. Without
+// that, nobody looks again where the name leads.
+func ordersFirst(spec api.SiteSpec) bool { return spec.Enabled && spec.TLS.Mode == api.TLSLetsEncrypt }
+
+// renamedSite reads the form, or returns nil if it has answered.
+func (s *server) renamedSite(w http.ResponseWriter, r *http.Request) (*renaming, error) {
+	site, err := s.siteOf(r)
+	if err != nil {
+		return nil, err
 	}
-	form := nameForm{Name: strings.TrimSpace(r.PostForm.Get("name")), Redirect: r.PostForm.Has("redirect")}
+	form := nameForm{Name: strings.TrimSpace(r.PostForm.Get("name")), NoRedirect: !r.PostForm.Has("redirect")}
 	if refused, err := s.refuseNameForm(w, r, site, form); refused || err != nil {
-		return site, spec, false, false, err
+		return nil, err
 	}
-	refuse := func(why texts.Text) (store.Site, api.SiteSpec, bool, bool, error) {
+	refuse := func(why texts.Text) (*renaming, error) {
 		form.Error = why
-		return site, spec, false, false, s.renderNameForm(w, r, http.StatusUnprocessableEntity, site, nil, form)
+		return nil, s.renderNameForm(w, r, http.StatusUnprocessableEntity, site, nil, form)
 	}
 	name, err := ident.ParseDomain(form.Name)
 	switch {
@@ -80,12 +95,12 @@ func (s *server) renamedSite(w http.ResponseWriter, r *http.Request) (site store
 	case name == site.Spec.Name():
 		return refuse(texts.Of("sites_settings.name_same"))
 	}
-	spec, www := withName(site.Spec, name, form.Redirect)
+	spec, www := withName(site.Spec, name, !form.NoRedirect)
 	if www != nil {
 		with := spec
 		with.Aliases, with.Former = append(slices.Clip(spec.Aliases), *www), without(spec.Former, *www)
 		if verdict := s.verdictOn(r.Context(), site, *www); (verdict.State == api.NameHere || verdict.State == api.NameCloudflare) && s.Store.CheckNames(r.Context(), site.ID, with) == nil {
-			spec = with
+			spec, www = with, nil
 		}
 	}
 	if len(spec.Aliases)+len(spec.Former) > api.MaxAliases {
@@ -102,13 +117,13 @@ func (s *server) renamedSite(w http.ResponseWriter, r *http.Request) (site store
 	if err := s.Store.CheckNames(r.Context(), site.ID, spec); taken.taken(err, spec) {
 		return refuse(taken.Errors["domain"])
 	} else if err != nil {
-		return site, spec, false, false, err
+		return nil, err
 	}
 	verdict := s.verdictOn(r.Context(), site, name)
-	if form.judge(name, verdict, spec.Access.CloudflareOnly); form.Error != nil {
+	if form.judge(name, verdict, spec); form.Error != nil {
 		return refuse(form.Error)
 	}
-	return site, spec, verdict.State == api.NameUnknown, true, nil
+	return &renaming{site, spec, verdict.State == api.NameUnknown, www}, nil
 }
 
 // verdictOn asks the agent where a name leads. Without an answer nobody knows, and the job finds out.
@@ -121,7 +136,7 @@ func (s *server) verdictOn(ctx context.Context, site store.Site, name ident.Doma
 }
 
 // judge says why the site cannot have the name now, and what to do about it.
-func (f *nameForm) judge(name ident.Domain, verdict api.NameVerdict, onlyCloudflare bool) {
+func (f *nameForm) judge(name ident.Domain, verdict api.NameVerdict, spec api.SiteSpec) {
 	zone := name.String()
 	if registrable, err := publicsuffix.EffectiveTLDPlusOne(zone); err == nil {
 		zone = registrable
@@ -150,8 +165,12 @@ func (f *nameForm) judge(name ident.Domain, verdict api.NameVerdict, onlyCloudfl
 			f.Hint = texts.Of("sites_settings.name_try", "domain", zone, "proposal", strings.ReplaceAll(before, ".", "-")+"."+zone)
 		}
 	case api.NameHere:
-		if onlyCloudflare {
+		if spec.Access.CloudflareOnly {
 			f.Error = texts.Of("sites_settings.name_only_cloudflare", "name", name)
+		}
+	case api.NameUnknown:
+		if !ordersFirst(spec) {
+			f.Error = texts.Of("sites_settings.name_not_known", "name", name)
 		}
 	}
 }
@@ -168,20 +187,21 @@ func recordFor(name ident.Domain, zone string, server []netip.Addr) *dnsRecord {
 	return record
 }
 
-// prepareName says what another name means for a site. A code is only needed if the server is stricter than the panel.
+// prepareName says what another name means for a site.
 func (s *server) prepareName(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
-	site, spec, unsure, ok, err := s.renamedSite(w, r)
-	if !ok {
+	change, err := s.renamedSite(w, r)
+	if change == nil {
 		return nil, false, err
 	}
-	name := spec.Name()
+	visitOf(r).naming = change
+	site, spec, name := change.site, change.spec, change.spec.Name()
 	lines := []texts.Text{texts.Of("sites_settings.ask_name", "site", site.Spec.Name(), "name", name)}
 	point := func(text texts.Text) { lines = append(lines, texts.Point(text)) }
 	circle := knowsAddress(spec) && onlyWWW(site.Spec.Name(), name)
-	if !circle {
+	if !circle && ordersFirst(spec) {
 		point(texts.Of("sites_settings.ask_name_runs"))
 	}
-	if unsure {
+	if change.unsure {
 		point(texts.Of("sites_settings.ask_name_unknown", "name", name))
 	}
 	if leads := newNames(site.Spec.Former, spec.Former); len(leads) > 0 {
@@ -191,6 +211,8 @@ func (s *server) prepareName(w http.ResponseWriter, r *http.Request) (descriptio
 	}
 	if also := newNames(site.Spec.Names(), spec.Aliases); len(also) > 0 {
 		point(texts.Of("sites_settings.ask_name_www", "names", also))
+	} else if change.noWWW != nil {
+		point(texts.Of("sites_settings.ask_name_no_www", "name", change.noWWW))
 	}
 	point(texts.Of("sites_settings.ask_name_stays", "dir", path.Join(api.WebDir, spec.Domain.String())))
 	switch {
@@ -199,24 +221,40 @@ func (s *server) prepareName(w http.ResponseWriter, r *http.Request) (descriptio
 	case knowsAddress(spec):
 		point(texts.Of("sites_settings.ask_name_wordpress"))
 	}
-	return s.askedAboutNames(r, site, spec, lines), true, nil
+	return s.askedAboutNames(r, site, spec, lines, append([]ident.Domain{name}, without(spec.Aliases, site.Spec.Names()...)...)), true, nil
 }
 
-// askedAboutNames adds what else the job opens to a question about names, which says itself which ones the site gets.
-func (s *server) askedAboutNames(r *http.Request, site store.Site, after api.SiteSpec, lines []texts.Text) texts.Text {
-	opens, enabled := s.opensForVisitors(r.Context(), site, after, nil, func(there *api.SiteSpec) { *there = there.Called(after.AllNames()) })
+// askedAboutNames adds to a question about names which redirects lead to one that goes, and what else the job opens. The lines say that
+// the site gets those of said. Each of them that the server does not know as its own needs a code, as in the form for the other names:
+// another site may have given it up a moment ago.
+func (s *server) askedAboutNames(r *http.Request, site store.Site, after api.SiteSpec, lines []texts.Text, said []ident.Domain) texts.Text {
+	if lost := leadingTo(after.Access.Redirects, newNames(after.Names(), site.Spec.Names())); len(lost) > 0 {
+		lines = append(lines, texts.Point(texts.Of("sites_settings.ask_name_redirects", "paths", lost)))
+	}
+	fresh := newNames(site.Spec.Names(), said)
+	opens, enabled := s.opensForVisitors(r.Context(), site, after, nil, func(there *api.SiteSpec) {
+		fresh = append(fresh, newNames(there.Names(), said)...)
+		there.Aliases = slices.Concat(there.Aliases, said)
+	})
 	opens = append(opens, s.networkOpens(r.Context(), site, after, enabled)...)
-	visitOf(r).needsCode = len(opens) > 0
+	visitOf(r).needsCode = len(fresh)+len(opens) > 0
 	return texts.Lines(append(lines, opens...)...)
+}
+
+// leadingTo returns the paths of the redirects that lead to one of these names.
+func leadingTo(redirects []api.Redirect, names []string) (paths []string) {
+	for _, one := range redirects {
+		if to, err := url.Parse(one.To); err == nil && slices.Contains(names, strings.ToLower(to.Hostname())) {
+			paths = append(paths, one.From)
+		}
+	}
+	return paths
 }
 
 // changeName runs after prepareName.
 func (s *server) changeName(w http.ResponseWriter, r *http.Request) error {
-	site, spec, _, ok, err := s.renamedSite(w, r)
-	if !ok {
-		return err
-	}
-	return s.storeNames(w, r, site, spec, texts.Of("titles.site_name", "site", site.Spec.Name(), "name", spec.Name()))
+	change := visitOf(r).naming
+	return s.storeNames(w, r, change.site, change.spec, texts.Of("titles.site_name", "site", change.site.Spec.Name(), "name", change.spec.Name()))
 }
 
 func (s *server) storeNames(w http.ResponseWriter, r *http.Request, site store.Site, spec api.SiteSpec, title texts.Text) error {
@@ -229,13 +267,13 @@ func (s *server) withoutFormer(w http.ResponseWriter, r *http.Request) (site sto
 	if site, err = s.siteOf(r); err != nil {
 		return
 	}
-	if refused, err := s.refuseNameForm(w, r, site, nameForm{Redirect: true}); refused || err != nil {
+	if refused, err := s.refuseNameForm(w, r, site, nameForm{}); refused || err != nil {
 		return site, spec, false, err
 	}
 	spec = site.Spec
 	spec.Former = slices.DeleteFunc(slices.Clone(spec.Former), func(name ident.Domain) bool { return name.String() == r.PostForm.Get("former") })
 	if len(spec.Former) == len(site.Spec.Former) {
-		return site, spec, false, s.renderNameForm(w, r, http.StatusConflict, site, texts.Of("common.site_changed_meanwhile"), nameForm{Redirect: true})
+		return site, spec, false, s.renderNameForm(w, r, http.StatusConflict, site, texts.Of("common.site_changed_meanwhile"), nameForm{})
 	}
 	return site, spec, true, nil
 }
@@ -246,7 +284,7 @@ func (s *server) prepareFormer(w http.ResponseWriter, r *http.Request) (descript
 		return nil, false, err
 	}
 	gone := newNames(spec.Former, site.Spec.Former)
-	return s.askedAboutNames(r, site, spec, []texts.Text{texts.Point(texts.Of("sites_settings.ask_name_gone", "names", gone))}), true, nil
+	return s.askedAboutNames(r, site, spec, []texts.Text{texts.Point(texts.Of("sites_settings.ask_name_gone", "names", gone))}, nil), true, nil
 }
 
 // removeFormer runs after prepareFormer.
@@ -265,7 +303,7 @@ func (s *server) refuseNameForm(w http.ResponseWriter, r *http.Request, site sto
 		return true, s.renderNameForm(w, r, http.StatusConflict, site, texts.Of("common.site_changed_meanwhile"), form)
 	case site.Status() == store.SiteWorking:
 		return true, s.renderNameForm(w, r, http.StatusConflict, site, texts.Of("common.site_busy_nothing_saved"), form)
-	case s.lockReason(r.Context(), site) != nil:
+	case site.Unnamed() || s.lockReason(r.Context(), site) != nil: // which the page says
 		return true, s.renderNameForm(w, r, http.StatusConflict, site, nil, form)
 	}
 	return false, nil
@@ -301,12 +339,32 @@ func nameStepOf(req api.SiteApply, tab string) *nameStep {
 	}
 	step := &nameStep{SSH: tab}
 	if knowsAddress(req.SiteSpec) {
-		dir := req.PublicDir.String()
-		if dir == "" {
-			dir = "."
-		}
-		step.Commands = "curl -sSfLO https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar\n" +
-			"php wp-cli.phar --path=" + dir + " search-replace '//" + req.Called(*req.Before).Name().String() + "' '//" + req.Name().String() + "' --all-tables-with-prefix --skip-columns=guid"
+		step.Commands = commandsForWordPress(req)
 	}
 	return step
+}
+
+// commandsForWordPress has it say its present name wherever it knows another one: with or without www. in front, or one from before if
+// nobody has run the commands then. The last one is for a cache in Redis, which has the address as well.
+func commandsForWordPress(req api.SiteApply) string {
+	dir := req.PublicDir.String()
+	if dir == "" {
+		dir = "."
+	}
+	wp, now := "\nphp wp-cli.phar --path="+dir+" ", req.Name().String()
+	commands := "curl -sSfLO https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar"
+	before := req.Called(*req.Before)
+	var done []ident.Domain
+	for _, name := range slices.Concat(before.Names(), req.Former) {
+		if name == req.Name() || name != before.Name() && slices.Contains(req.Aliases, name) || slices.Contains(done, name) {
+			continue
+		}
+		done = append(done, name)
+		old, regex := "//"+name.String(), ""
+		if strings.HasPrefix(now, name.String()) { // or a second run would find the new one
+			old, regex = regexp.QuoteMeta(old)+`(?![\w-]|\.\w)`, " --regex"
+		}
+		commands += wp + "search-replace '" + old + "' '//" + now + "' --all-tables-with-prefix --skip-columns=guid" + regex
+	}
+	return commands + wp + "cache flush"
 }

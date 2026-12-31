@@ -49,8 +49,17 @@ func TestTLSUpgradeFromVersion082AnotherName(t *testing.T) {
 	put(t, spec, "bot.php", `<?php echo "bot begins\n"; while (true) sleep(1);`)
 	pages := programsPage{b, site}
 	job(t, b, b.confirm(t, pages.path(), pages.send(t, pages.path(), pages.path(), "name", "bot", "command", "php bot.php"), "Command: php bot.php"), "Succeeded")
-	redisPage{b, site + "/redis"}.add(t, "main", "64", "remove")
-	inRedis(t, spec, "main", "SET", "kept", "yes")
+	tab := redisPage{b, site + "/redis"}
+	tab.add(t, "main", "64", "remove")
+	// WordPress uses it as our page recommends, so its address is in there as well.
+	config := string(readOptional("/var/www/blog.test/public/wp-config.php"))
+	stop := strings.Index(config, "/* That's all, stop editing!")
+	if stop < 0 {
+		t.Fatalf("wp-config.php has no such comment: %s", config)
+	}
+	put(t, spec, "public/wp-config.php", config[:stop]+tab.copied(t, "lines-wordpress")+"\n\n"+config[stop:])
+	run("php wp-cli.phar --path=public plugin install redis-cache --activate")
+	run("php wp-cli.phar --path=public redis enable")
 
 	installDeb(t, newDeb)
 	checkInstalled(t, newVersion)
@@ -99,11 +108,25 @@ func TestTLSUpgradeFromVersion082AnotherName(t *testing.T) {
 		}
 		return b.post(t, site+"/name", form)
 	}
-	// renamed gives the site a name, and then runs the commands that the page of the job shows.
+	// commands are those that the page of a job shows.
+	commands := func(path string) string {
+		t.Helper()
+		m := regexp.MustCompile(`(?s)<pre class="commands" id="step-commands">(.*?)</pre>`).FindStringSubmatch(b.get(t, path).body)
+		if m == nil {
+			t.Fatalf("the page of the job has no commands: %s", b.get(t, path).body)
+		}
+		return html.UnescapeString(m[1])
+	}
+	// renamed gives the site a name, and then runs these commands. Only a name that the server does not know needs a code.
 	renamed := func(from, to string, redirect bool) {
 		t.Helper()
+		inRedis(t, spec, "main", "SET", "kept", "yes")
 		stop := opensAllTheTime(roots, from, 250*time.Millisecond) // if they are more than WordPress can answer, nginx says 502
-		path := started(t, to, b.agree(t, site+"/name", send(to, redirect), from+" gets the name "+to))
+		answered := b.confirm
+		if to == "blog.test" {
+			answered = b.agree
+		}
+		path := started(t, to, answered(t, site+"/name", send(to, redirect), from+" gets the name "+to))
 		status, log := b.jobEnds(t, to, path)
 		time.Sleep(time.Second)
 		got := stop()
@@ -121,14 +144,13 @@ func TestTLSUpgradeFromVersion082AnotherName(t *testing.T) {
 		if !trusts(roots, to, "443") {
 			t.Errorf("%s has no certificate", to)
 		}
-		m := regexp.MustCompile(`(?s)<pre class="commands" id="step-commands">(.*?)</pre>`).FindStringSubmatch(b.get(t, path).body)
-		if m == nil {
-			t.Fatalf("the page of the job has no commands: %s", b.get(t, path).body)
+		if got := inRedis(t, spec, "main", "GET", "kept"); got != "yes" {
+			t.Errorf("Redis has %q", got)
 		}
 		if before := home(to); !strings.Contains(before, "//"+from) {
 			t.Errorf("WordPress does not know its old address any more, so the commands prove nothing: %s", before)
 		}
-		run(html.UnescapeString(m[1]))
+		run(commands(path))
 		if after := home(to); strings.Contains(after, "//"+from) || !strings.Contains(after, "//"+to) {
 			t.Errorf("WordPress still leads to %s: %s", from, after)
 		}
@@ -150,9 +172,6 @@ func TestTLSUpgradeFromVersion082AnotherName(t *testing.T) {
 	if x := get(t, "https://blog.test/a?b=c"); x.status != 308 || x.header.Get("Location") != "https://news.test/a?b=c" {
 		t.Errorf("the old name: %+v", x)
 	}
-	if got := inRedis(t, spec, "main", "GET", "kept"); got != "yes" {
-		t.Errorf("Redis has %q", got)
-	}
 	put(t, spec, "ran.txt", "")
 	within(t, 2*time.Minute, "the cron job runs", func() bool { return strings.Contains(string(readOptional("/var/www/blog.test/ran.txt")), "ran") })
 	wantPage(t, "the list", b.get(t, "/sites"), ">news.test</a>")
@@ -165,7 +184,7 @@ func TestTLSUpgradeFromVersion082AnotherName(t *testing.T) {
 
 	// Let's Encrypt refuses the next one. The site stays what it is, also after another change.
 	points(t, refusedName, publicIP)
-	path := started(t, "a name that is refused", b.agree(t, site+"/name", send(refusedName, true), "news.test gets the name "+refusedName))
+	path := started(t, "a name that is refused", b.confirm(t, site+"/name", send(refusedName, true), "news.test gets the name "+refusedName))
 	if status, log := b.jobEnds(t, "a name that is refused", path); status != "Failed" {
 		t.Errorf("a name that is refused: %s %q", status, log)
 	}
@@ -188,7 +207,7 @@ func TestTLSUpgradeFromVersion082AnotherName(t *testing.T) {
 
 	// With www, which WordPress takes for a matter of its own.
 	points(t, "www.blog.test", publicIP)
-	path = started(t, "with www", b.agree(t, site+"/name", send("www.blog.test", true), "sends everybody back to the old name until you have run the commands"))
+	path = started(t, "with www", b.confirm(t, site+"/name", send("www.blog.test", true), "sends everybody back to the old name until you have run the commands"))
 	if status, log := b.jobEnds(t, "with www", path); status != "Succeeded" {
 		t.Fatalf("with www: %s %q", status, log)
 	}
@@ -196,12 +215,28 @@ func TestTLSUpgradeFromVersion082AnotherName(t *testing.T) {
 	if x.status != 301 || x.header.Get("Location") != "https://blog.test/" { // or the question says something that is not so
 		t.Errorf("with www, before the commands: %d %s", x.status, fmt.Sprint(x.header))
 	}
-	m := regexp.MustCompile(`(?s)<pre class="commands" id="step-commands">(.*?)</pre>`).FindStringSubmatch(b.get(t, path).body)
-	if m == nil {
-		t.Fatal("no commands")
-	}
-	run(html.UnescapeString(m[1]))
+	run(commands(path))
 	if after := home("www.blog.test"); strings.Contains(after, "//blog.test") {
 		t.Errorf("with www: %s", after)
+	}
+
+	// A name that begins with an earlier one, while WordPress calls itself www. The commands find each of the old names, and not the new
+	// one, also if somebody runs them again.
+	const longer = "blog.test.example"
+	points(t, longer, publicIP)
+	post := strings.TrimSpace(run("php wp-cli.phar --path=public post create --post_title=links --post_status=publish --post_content='https://blog.test/a https://www.blog.test/b https://" + longer + "/c and https://blog.test.' --porcelain"))
+	path = started(t, longer, b.confirm(t, site+"/name", send(longer, true), "www.blog.test gets the name "+longer))
+	if status, log := b.jobEnds(t, longer, path); status != "Succeeded" {
+		t.Fatalf("%s: %s %q", longer, status, log)
+	}
+	for range 2 {
+		run(commands(path))
+		want := strings.NewReplacer("NEW", longer).Replace("https://NEW/a https://NEW/b https://NEW/c and https://NEW.")
+		if got := strings.TrimSpace(run("php wp-cli.phar --path=public post get " + post + " --field=content")); got != want {
+			t.Errorf("the links are %s, want %s", got, want)
+		}
+		if after := home(longer); strings.Contains(after, "//www.blog.test") || strings.Contains(after, "//blog.test/") {
+			t.Errorf("%s: %s", longer, after)
+		}
 	}
 }

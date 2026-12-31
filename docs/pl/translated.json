@@ -100,9 +100,9 @@
     "links": "#going-back-to-an-earlier-version #recommendations access.md#lost-access backups.md#the-disk-is-full cron.md deployment.md#why-the-reload-comes-last installation.md#checking-what-you-install notifications.md own-settings.md programs.md redis.md sites.md#turning-a-site-off sites.md#what-a-site-reaches status.md"
   },
   "sites.md": {
-    "english": "0eb817d2a7cd6a3cfe8ad13c075993f959c5ee54",
+    "english": "9e44e6b906da6bba7fcb4cc0495cc2e83fdfb3c5",
     "anchors": "sites adding-a-site the-kinds-of-sites the-public-directory a-reverse-proxy the-overview-of-a-site changing-a-site another-name-for-a-site turning-a-site-off deleting-a-site who-can-open-a-site redirects a-password-for-the-site blocked-addresses cloudflare http3 what-a-site-reaches an-application-that-needs-more if-something-is-refused what-the-tab-says if-a-site-does-not-work",
-    "links": "#a-reverse-proxy #an-application-that-needs-more #if-something-is-refused #what-a-site-reaches backups.md#a-site-that-was-deleted certificates.md#if-cloudflare-has-no-certificate certificates.md#if-no-certificate-comes deployment.md#why-the-reload-comes-last laravel.md laravel.md#another-name-for-the-site laravel.md#mails logs.md own-settings.md own-settings.md#directives-for-nginx php.md#mails programs.md recovery.md#one-site-is-broken redis.md server.md#the-dashboard server.md#the-rules-for-the-network server.md#what-takes-space-on-the-disk status.md#your-own-site wordpress.md wordpress.md#another-name-for-the-site wordpress.md#mails"
+    "links": "#a-reverse-proxy #an-application-that-needs-more #if-something-is-refused #redirects #what-a-site-reaches backups.md#a-site-that-was-deleted certificates.md#if-cloudflare-has-no-certificate certificates.md#if-no-certificate-comes deployment.md#why-the-reload-comes-last laravel.md laravel.md#another-name-for-the-site laravel.md#mails logs.md own-settings.md own-settings.md#directives-for-nginx php.md#mails programs.md recovery.md#one-site-is-broken redis.md server.md#the-dashboard server.md#the-rules-for-the-network server.md#what-takes-space-on-the-disk status.md#your-own-site wordpress.md wordpress.md#another-name-for-the-site wordpress.md#mails"
   },
   "ssh.md": {
     "english": "3f3a5ed32d2760773d5fefec50a1d6e96b51c107",
@@ -115,8 +115,8 @@
     "links": "#for-other-programs #keys-of-problems firewall.md#who-reaches-ssh notifications.md server.md#the-dashboard sites.md#if-something-is-refused sites.md#what-a-site-reaches"
   },
   "wordpress.md": {
-    "english": "e6a72dd0a80a206a960ea6038a0673de9a9d7e2b",
+    "english": "d1c301e1a1507b0a958acaad4468b8467d7d52de",
     "anchors": "wordpress from-an-empty-site-to-wordpress moving-a-site-that-exists another-name-for-the-site mails a-faster-site-with-redis images-and-pdf-files if-something-does-not-work",
-    "links": "#mails logs.md own-settings.md#directives-for-nginx php.md#mails redis.md sites.md#another-name-for-a-site sites.md#if-something-is-refused sites.md#what-a-site-reaches"
+    "links": "#a-faster-site-with-redis #mails logs.md own-settings.md#directives-for-nginx php.md#mails redis.md sites.md#another-name-for-a-site sites.md#if-something-is-refused sites.md#what-a-site-reaches"
   }
 }

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
@@ -129,6 +130,69 @@ func TestTheNamesOfASiteAfterItsJob(t *testing.T) {
 	change(func(spec *api.SiteSpec) { spec.Enabled = true })
 	finish(t, s, JobFailed)
 	wants("a later change that has failed", after)
+}
+
+// The server has the new name, and only something after that has failed. So the site keeps it, and the job that does the rest still
+// knows the old one, for the application.
+func TestAJobThatFailsAfterTheSiteHasItsNewName(t *testing.T) {
+	s := openTemp(t)
+	first, next := domain(t, "shop.example"), domain(t, "new.example")
+	site := createSite(t, s, "shop.example")
+	unnamed := func(what string, want bool) {
+		t.Helper()
+		var err error
+		if site, err = s.SiteByID(t.Context(), site.ID); err != nil || site.Unnamed() != want {
+			t.Errorf("%s: unnamed: %v, want %v, %v", what, site.Unnamed(), want, err)
+		}
+	}
+	finish(t, s, JobInterrupted)
+	unnamed("a creation that was cut off", true)
+	change := func(change func(*api.SiteSpec)) (req api.SiteApply) {
+		t.Helper()
+		var err error
+		if site, err = s.UpdateSite(t.Context(), site.ID, site.Version(), change, "Change", 0, testTime); err == nil {
+			err = json.Unmarshal(site.Job.Payload, &req)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return req
+	}
+	inForce := func() {
+		t.Helper()
+		job, err := claimOldest(s, t.Context(), testTime)
+		if err == nil {
+			err = s.FailJobInForce(t.Context(), job.ID, "apply it again", testTime)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	change(nil)
+	finish(t, s, JobSucceeded)
+	unnamed("created", false)
+	change(func(spec *api.SiteSpec) { spec.Main, spec.Former = next, []ident.Domain{first} })
+	inForce()
+	unnamed("in force", true)
+	if site.Spec.Name() != next || site.Job.Status != JobFailed || site.Job.Message != "apply it again" {
+		t.Errorf("called %s, the job %s %q", site.Spec.Name(), site.Job.Status, site.Job.Message)
+	}
+	if err := s.CheckNames(t.Context(), 0, api.SiteSpec{Domain: domain(t, "x.example"), Main: next}); err == nil {
+		t.Error("another site can have the name")
+	}
+	for _, end := range []func(){inForce, func() { finish(t, s, JobInterrupted) }, func() { finish(t, s, JobSucceeded) }} {
+		if req := change(func(spec *api.SiteSpec) { spec.Enabled = !spec.Enabled }); req.Before == nil || req.Called(*req.Before).Name() != first || req.Name() != next {
+			t.Errorf("the next job: %+v, before %+v", req.SiteSpec, req.Before)
+		}
+		end()
+	}
+	unnamed("done", false)
+	change(func(spec *api.SiteSpec) { spec.Main, spec.Former = domain(t, "third.example"), nil })
+	finish(t, s, JobFailed)
+	unnamed("taken back", false)
+	if site.Spec.Name() != next {
+		t.Errorf("after a third name: %s", site.Spec.Name())
+	}
 }
 
 // While a site is being restored, its present name is kept for it, and nobody creates one with its first name. Otherwise that is free.

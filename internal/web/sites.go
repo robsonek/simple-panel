@@ -757,7 +757,7 @@ type siteSettings struct {
 func (s *server) settingsOf(r *http.Request, site store.Site) siteSettings {
 	form := formOf(site.Spec)
 	s.offerPHP(r.Context(), &form)
-	return siteSettings{Form: form, Naming: nameForm{Redirect: true}}
+	return siteSettings{Form: form}
 }
 
 // Off says beside the box what it does to turn the site off, because no question does.
@@ -853,7 +853,7 @@ func (s *server) changedSite(w http.ResponseWriter, r *http.Request) (site store
 		return site, form, spec, false, s.renderChangedSettings(w, r, &form)
 	case site.Status() == store.SiteWorking:
 		s.offerPHP(r.Context(), &form)
-		return site, form, spec, false, s.renderSettings(w, r, http.StatusConflict, site, texts.Of("common.site_busy_nothing_saved"), siteSettings{Form: form, Naming: nameForm{Redirect: true}, Resend: true})
+		return site, form, spec, false, s.renderSettings(w, r, http.StatusConflict, site, texts.Of("common.site_busy_nothing_saved"), siteSettings{Form: form, Resend: true})
 	}
 	if spec = site.Spec; form.fill(&spec) && onlyTurnsOff(site.Spec, spec) && !s.deletionBegun(r.Context(), site) {
 		visitOf(r).asked = true // about nothing: see onlyTurnsOff
@@ -861,7 +861,7 @@ func (s *server) changedSite(w http.ResponseWriter, r *http.Request) (site store
 	}
 	s.offerPHP(r.Context(), &form)
 	if s.lockReason(r.Context(), site) != nil {
-		return site, form, spec, false, s.renderSettings(w, r, http.StatusConflict, site, nil, siteSettings{Form: form, Naming: nameForm{Redirect: true}})
+		return site, form, spec, false, s.renderSettings(w, r, http.StatusConflict, site, nil, siteSettings{Form: form})
 	}
 	spec = site.Spec
 	refused := !form.fill(&spec) || !s.acceptKind(r.Context(), &form, site, spec) || !acceptNames(s.serverNow(r.Context()), &form, spec) || !s.acceptTarget(r.Context(), &form, spec, site.Spec.Proxy)
@@ -873,7 +873,7 @@ func (s *server) changedSite(w http.ResponseWriter, r *http.Request) (site store
 		}
 	}
 	if refused {
-		return site, form, spec, false, s.renderSettings(w, r, http.StatusUnprocessableEntity, site, nil, siteSettings{Form: form, Naming: nameForm{Redirect: true}})
+		return site, form, spec, false, s.renderSettings(w, r, http.StatusUnprocessableEntity, site, nil, siteSettings{Form: form})
 	}
 	return site, form, spec, true, nil
 }
@@ -979,7 +979,7 @@ func siteOpens(before, after api.SiteSpec) []texts.Text {
 	}
 	// Another site may have given it up a moment ago, without a code: then its visitors get to
 	// this one, with their cookies.
-	if added := newNames(before.Aliases, after.Aliases); len(added) > 0 {
+	if added := newNames(before.Names(), after.Names()); len(added) > 0 {
 		add(texts.Of("sites_settings.ask_names", "names", added))
 	}
 	return does
@@ -1063,14 +1063,14 @@ func (s *server) changeSite(w http.ResponseWriter, r *http.Request) error {
 	}
 	if errors.Is(err, store.ErrHasRedis) { // since a moment ago
 		form.Errors["kind"] = kindWithRedis()
-		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, nil, siteSettings{Form: form, Naming: nameForm{Redirect: true}})
+		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, nil, siteSettings{Form: form})
 	}
 	if errors.Is(err, store.ErrHasPrograms) {
 		form.Errors["kind"] = kindWithPrograms()
-		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, nil, siteSettings{Form: form, Naming: nameForm{Redirect: true}})
+		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, nil, siteSettings{Form: form})
 	}
 	if form.taken(err, spec) {
-		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, nil, siteSettings{Form: form, Naming: nameForm{Redirect: true}})
+		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, nil, siteSettings{Form: form})
 	}
 	return s.siteJob(w, r, api.OpSiteApply, title, changed, err)
 }

@@ -174,8 +174,8 @@ type SiteApply struct {
 	// NoWiderNetwork: nobody was asked what these settings open in the network of the site, because they turn it off or leave
 	// it off. If the server refuses the site something there that they allow, it goes on refusing it, see NetworkSpec.Within.
 	NoWiderNetwork bool `json:",omitempty"`
-	// Before is for the panel alone, if the site gets another name: what it takes back if the job fails, because the agent then
-	// leaves the site as it was.
+	// Before is there if the site gets another name: what the panel takes back if the job fails. If the server has the new name by
+	// then, the agent answers with rpc.CodeInForce, and the panel keeps it.
 	Before *SiteNames `json:",omitempty"`
 }
 
