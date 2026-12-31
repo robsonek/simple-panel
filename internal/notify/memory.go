@@ -55,7 +55,7 @@ type Failing struct {
 }
 
 // thing is a problem with one of its names. So a second program that breaks is news, although the panel has one warning
-// for both. Site and Name have the first name of a site, see status.FirstNames: a problem goes on when its site gets another name.
+// for both. Site, Name and Title have the first name of a site, see status.FirstNames: a problem goes on when its site gets another name.
 type thing struct {
 	Key, Site string
 	Name      string // as it is in a mail
@@ -327,7 +327,7 @@ func (m *Memory) looks(r status.Report, elapsed time.Duration, now time.Time) {
 			if t.Told == status.Danger { // or it would not be told when it gets worse again
 				t.Told = p.Level
 			}
-			t.Title, t.Among, t.Level = within(p.Title, mostTitle), len(names) > 1, p.Level
+			t.Title, t.Among, t.Level = within(r.FirstNames.First(p.Title), mostTitle), len(names) > 1, p.Level
 			t.Here, t.Away, seen[one.id()] = true, 0, true
 		}
 	}
@@ -431,7 +431,7 @@ func (m *Memory) newsOf(r status.Report) (n news, due bool) {
 // addTo adds a thing that the report does not have. The title of a warning about several things can be about the others,
 // so what the key means takes its place, once for all of them.
 func (t *thing) addTo(r status.Report, all []Entry, e Entry) []Entry {
-	e.Site, e.Title = r.FirstNames.Called(t.Site), t.Title
+	e.Site, e.Title = r.FirstNames.Called(t.Site), r.FirstNames.Called(t.Title)
 	if meaning := status.Keys[t.Key]; t.Among && meaning != "" {
 		e.Title = strings.ToUpper(meaning[:1]) + meaning[1:]
 	}

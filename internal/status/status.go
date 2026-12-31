@@ -52,11 +52,11 @@ type Report struct {
 }
 
 // FirstNames are the names with which sites were created, by the present ones. Another site can have such a name by now, so whoever
-// remembers a problem does that with First, which stays the same for a site, and shows it with Called. Both look at whatever is like a
-// domain, also within a path, which goes by the first name: so they are not for a text with one.
+// remembers a problem does that with First, which stays the same for a site, and shows it with Called. Both leave a path alone, which has
+// the first name for good.
 type FirstNames map[string]string
 
-var siteNames = regexp.MustCompile(`[a-z0-9-]+(?:\.[a-z0-9-]+)+`)
+var siteNames = regexp.MustCompile(`/?[a-z0-9-]+(?:\.[a-z0-9-]+)+`)
 
 // First puts the first name of a site in the place of the present one, wherever a text has it.
 func (f FirstNames) First(text string) string {

@@ -35,7 +35,6 @@
   "called": "Тоді називався {name}",
   "label": "{time}, {place}, ID {id}",
   "label_with": "{time}, {place}, ID {id}, {remark}",
-  "two_remarks": "{first}, {second}",
   "in_text_local": "на цьому сервері",
   "in_text_remote": "у зовнішньому сховищі",
   "in_text_before_restore": "перед відновленням",
