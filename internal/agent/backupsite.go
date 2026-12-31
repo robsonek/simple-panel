@@ -1005,8 +1005,11 @@ func (a *Agent) backUpPanel(ctx context.Context, r *repository) error {
 			return fmt.Errorf("its database could not be copied: %w", spaceError(watched, err))
 		}
 	}
+	if _, err := a.loadAccounts(); err != nil {
+		return err // so the newest backup of the panel always has a copy that can be used
+	}
 	data, err := os.ReadFile(a.at(accountsPath))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err != nil {
 		return err
 	}
 	if err := os.WriteFile(a.at(filepath.Join(dir, "accounts.json")), data, 0o600); err != nil {

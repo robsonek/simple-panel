@@ -30,7 +30,6 @@
   "settings": "as configurações do servidor",
   "clock": "se o relógio está certo",
   "clock_soon": "O servidor acabou de iniciar, e leva alguns minutos até o relógio ser acertado.",
-  "people": "se a conta de uma pessoa tem um número destinado a sites",
   "sites": "os sites",
   "memory_of_sites": "quanta memória os sites usam",
   "memory_of": "quanta memória o site {site} usa",

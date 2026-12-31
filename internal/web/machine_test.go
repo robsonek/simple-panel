@@ -921,7 +921,7 @@ func TestTheServerPageInAnotherLanguage(t *testing.T) {
 	copy(p.services.Services, was)
 	p.services.Services[0].OldSince, p.services.Services[0].OldReason, p.services.Services[1].Disabled = p.time, "x", true
 	p.services.Services[3].State, p.services.Services[3].Instead = api.ServiceMissing, "cronie"
-	p.settings = api.ServerSettings{NumbersOfSites: true, People: []api.Person{{Name: "d.example", UID: 20001}}, Shared: []api.SharedNumber{{Name: "a.example", Site: domain("b.example")}}}
+	p.settings, p.status.SSH.Passwords = api.ServerSettings{}, true
 	p.nginx.Problem = "x"
 	p.status.Disks[0].Percent, p.status.UnknownDisks = 96, []string{"/x"}
 	p.notify.Failing, p.notify.LastMail = "x", p.time
@@ -932,7 +932,7 @@ func TestTheServerPageInAnotherLanguage(t *testing.T) {
 	*p.source("panel"), p.source("nginx").Really = api.UpdateSource{Name: "panel"}, false
 	p.updates.Unfinished, p.updates.Repair = []string{"a"}, []api.Update{{Name: "a", From: "1", To: "2"}}
 	look("a lot is wrong", "Ｉｔ ｉｎｓｔａｌｌｓ 1 ｐａｃｋａｇｅ")
-	if err := p.Store.HideAdvice(t.Context(), numbersAdvice, "sites"); err != nil {
+	if err := p.Store.HideAdvice(t.Context(), sshAdvice, "accepted"); err != nil {
 		t.Fatal(err)
 	}
 	p.updates.Pending, p.updates.Repair, p.updates.RepairProblem, p.updates.Security = nil, nil, "x", false

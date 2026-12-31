@@ -1,22 +1,11 @@
 package agent
 
 import (
-	"context"
 	"errors"
 	"log/slog"
-	"slices"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
-)
-
-// peopleLock is held while the kernel is told who is a person, by the agent, the setup and guardUnit, which starts with the server
-// and has ten seconds. No other lock is taken with it.
-const (
-	peopleLock     = "/run/simple-panel-people.lock"
-	peopleLockWait = 3 * time.Second
 )
 
 // GuardSites keeps the processes of sites from opening ports and unusual kinds of sockets, until the
@@ -48,87 +37,15 @@ const (
 // After a start of the server, simple-panel-guard.service does all this before anything of a site runs. The agent
 // does it again when it starts, with each change of a site and every guardEvery, to know what is missing. Sockets that a site has before the guard is there stay.
 //
-// The rules are about the numbers from minUID to maxUID, which belong to sites, without those of people.
+// The rules are about the numbers from minUID to maxUID, which belong to sites.
 func (a *Agent) GuardSites() {
-	// Whoever asks first who is a person must also write it first. Otherwise somebody who is gone could be written after a site
-	// has got his number. The guards are more important: without the lock, the next look puts that right.
-	if release, err := a.acquireWithin(context.Background(), peopleLock, peopleLockWait); err != nil {
-		slog.Warn("the guards of the kernel are looked at without a lock", "error", err)
-	} else {
-		defer release()
-	}
-	spared, err := a.guard(a.peopleUIDs)
+	err := a.guard()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if err != nil && (a.unguarded == nil || a.unguarded.Error() != err.Error()) { // once, and not every time
 		slog.Error("the kernel does not keep sites from all that it should", "error", err)
 	}
-	a.unguarded, a.spared = err, spared
-}
-
-// sparedPeople are the people in the map of the guards.
-type sparedPeople struct {
-	uids  []int
-	doubt string // why they can be kept from something nevertheless, or ""
-}
-
-// peopleSpared says why it is not certain that nothing of what keeps sites from something keeps these people from it, or returns
-// "" if that was seen: every guard of the kernel lets them alone, and so does every rule of the table that the kernel has.
-func (a *Agent) peopleSpared(ctx context.Context, people []api.Person) (doubt string) {
-	a.mu.Lock()
-	spared := a.spared
-	a.mu.Unlock()
-	rules := a.lookAtRules(ctx)
-	switch {
-	case slices.ContainsFunc(people, func(p api.Person) bool { return !slices.Contains(spared.uids, p.UID) }):
-		return "the kernel has not heard of all these accounts yet"
-	case spared.doubt != "":
-		return spared.doubt
-	case !rules.known:
-		return "it cannot be seen which rules for the network the kernel has"
-	case rules.refuse && slices.ContainsFunc(people, func(p api.Person) bool { return !slices.Contains(rules.people, strconv.Itoa(p.UID)) }):
-		return "the rules for the network do not have all these accounts yet"
-	}
-	return ""
-}
-
-// seenRules is what the rules for the network say about the numbers of the range.
-type seenRules struct {
-	known  bool
-	refuse bool     // whoever is no exception
-	people []string // these are
-}
-
-// rulesIn reads it from a table as listNetwork returns it.
-func rulesIn(table string) seenRules {
-	seen := seenRules{known: true, refuse: strings.Contains(table, "goto site")}
-	if _, elements, ok := strings.Cut(table, "\npeople: "); ok && strings.Count(table, "goto site") == strings.Count(table, "!= @people goto site") {
-		elements, _, _ = strings.Cut(elements, "\n")
-		seen.people = strings.Split(elements, ", ")
-	}
-	return seen
-}
-
-// lookAtRules returns what the agent has seen last in the table that the kernel has: it looks every networkEvery and after each
-// load, see listNetwork. The page waits for neither. Only if something is wrong, it asks the kernel itself.
-func (a *Agent) lookAtRules(ctx context.Context) seenRules {
-	a.mu.Lock()
-	seen, given := a.seenRules, a.rulesGiven
-	trouble := a.networkProblem != "" || a.networkAway != "" || !a.networkLooked
-	a.mu.Unlock()
-	if seen.known && !trouble {
-		return seen
-	}
-	ctx, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-	table, err := a.listNetwork(ctx)
-	if err != nil {
-		if there, err := a.exists(networkRules); given || err != nil || there {
-			return seenRules{}
-		}
-		table = "" // there have never been any, as on a kernel that takes none
-	}
-	return rulesIn(table)
+	a.unguarded = err
 }
 
 // portsProblem says what sites can do with ports because GuardSites has failed, or returns "".
@@ -157,9 +74,7 @@ func (a *Agent) guardProblems() (problems []api.Unguarded) {
 	because := map[string][]string{}
 	for _, err := range all {
 		what := openPorts
-		if _, ok := errors.AsType[*peopleError](err); ok {
-			what = keptPeople
-		} else if socket, ok := errors.AsType[*socketError](err); ok {
+		if socket, ok := errors.AsType[*socketError](err); ok {
 			what = socket.what
 		} else if _, ok := errors.AsType[*rangeError](err); ok {
 			what = chosenPorts
@@ -174,8 +89,6 @@ func (a *Agent) guardProblems() (problems []api.Unguarded) {
 		problem := what + ": " + strings.Join(because[what], ", ")
 		if what == openPorts || what == chosenPorts {
 			ofPorts = append(ofPorts, problem)
-		} else if what == keptPeople {
-			problems = append(problems, api.Unguarded{About: api.UnguardedPeople, What: problem})
 		} else {
 			problems = append(problems, api.Unguarded{About: api.UnguardedKernel, What: problem})
 		}
@@ -197,13 +110,7 @@ type socketError struct {
 	error
 }
 
-// peopleError is an error about people and not about sites, who are kept from all that they should be.
-type peopleError struct{ error }
-
-func (e *peopleError) Unwrap() error { return e.error }
-
 const (
-	keptPeople     = "accounts of people with a number from 20000 to 29999 can be kept from ports, unusual sockets and abstract names, as sites are"
 	openPorts      = "sites can open ports of this server after a change of the units of systemd"
 	chosenPorts    = "sites can choose which of the ports that the system gives to anybody they get, usually from 32768 on"
 	unusualSockets = "sites can open sockets of unusual kinds, such as SCTP, which none of them needs"

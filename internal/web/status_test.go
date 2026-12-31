@@ -888,7 +888,7 @@ func TestAReportEnds(t *testing.T) {
 
 func TestReportOfTheServer(t *testing.T) {
 	p := newFullSitePanel(t)
-	p.settings.NumbersOfSites, p.status.Panel = true, domain("panel.example")
+	p.status.SSH.Passwords, p.status.Panel = true, domain("panel.example")
 	p.updates.Pending = []api.Update{{Name: "a", Source: api.SourceSecurity}, {Name: "b", Source: api.SourceNginx}}
 	r := p.serverReport()
 	if r.Status != status.OK || r.About != status.AboutServer || !r.Time.Equal(p.time) || len(r.Sites) != 2 {
@@ -896,7 +896,7 @@ func TestReportOfTheServer(t *testing.T) {
 	}
 	s := r.Server
 	if s.Agent != status.Running || s.Panel != testVersion || s.Address != "https://panel.example" || *s.MemoryBytes != 4000<<20 || *s.MemoryFree != 1000<<20 || len(s.Disks) != 1 || len(s.Services) != 4 || *s.Updates.Pending != 2 || *s.Updates.Security != 1 ||
-		*s.RebootNeeded || len(s.Backups.Places) != 2 || s.Versions["nginx"] != "1.28.0" || len(s.Recommendations) != 1 || s.Recommendations[0].Key != numbersAdvice {
+		*s.RebootNeeded || len(s.Backups.Places) != 2 || s.Versions["nginx"] != "1.28.0" || len(s.Recommendations) != 1 || s.Recommendations[0].Key != sshAdvice {
 		t.Errorf("%+v", s)
 	}
 	for _, site := range r.Sites {
@@ -909,15 +909,15 @@ func TestReportOfTheServer(t *testing.T) {
 		}
 	}
 	// What somebody has hidden is not here either. The command forgets nothing.
-	if err := p.Store.HideAdvice(t.Context(), numbersAdvice, "sites"); err != nil {
+	if err := p.Store.HideAdvice(t.Context(), sshAdvice, "accepted"); err != nil {
 		t.Fatal(err)
 	}
 	if r := p.serverReport(); len(r.Server.Recommendations) != 0 {
 		t.Errorf("hidden: %+v", r.Server.Recommendations)
 	}
-	p.settings.NumbersOfSites = false
+	p.status.SSH.Passwords = false
 	p.serverReport()
-	if hidden, err := p.Store.HiddenAdvice(t.Context()); err != nil || hidden[numbersAdvice] == "" {
+	if hidden, err := p.Store.HiddenAdvice(t.Context()); err != nil || hidden[sshAdvice] == "" {
 		t.Errorf("the command has changed something: %v, %v", hidden, err)
 	}
 }
@@ -995,12 +995,11 @@ func TestReportWithoutTheAgent(t *testing.T) {
 
 // notInMails are the commands that a mail leaves out, with the reason.
 var notInMails = map[string]string{
-	"sudo kill ":                            "it has the number of a process, and whoever has taken over the panel could write that of another one",
-	"sudo systemctl enable ":                "only a page has it, or it is about the mails",
-	"sudo simple-panel notify setup":        "no mail is about the mails",
-	"sudo simple-panel notify test":         "no mail is about the mails",
-	"sudo simple-panel server user-numbers": "it is advice",
-	"sudo simple-panel ssh confirm":         "it is advice",
+	"sudo kill ":                     "it has the number of a process, and whoever has taken over the panel could write that of another one",
+	"sudo systemctl enable ":         "only a page has it, or it is about the mails",
+	"sudo simple-panel notify setup": "no mail is about the mails",
+	"sudo simple-panel notify test":  "no mail is about the mails",
+	"sudo simple-panel ssh confirm":  "it is advice",
 }
 
 // Each command that the panel shows is one that a mail has, too, or somebody has decided that it does not. That it has
@@ -1045,7 +1044,7 @@ func TestTheMailsKnowAllCommands(t *testing.T) {
 func TestTroublesWithTheSameKeyHaveNames(t *testing.T) {
 	p := newServerPanel(t)
 	p.status.SSH.Exceptions = []string{"one", "two"}
-	for _, about := range []string{api.UnguardedKernel, api.UnguardedPorts, api.UnguardedModule, api.UnguardedName, api.UnguardedPeople, api.UnguardedStart} {
+	for _, about := range []string{api.UnguardedKernel, api.UnguardedPorts, api.UnguardedModule, api.UnguardedName, api.UnguardedStart} {
 		p.status.Unguarded = append(p.status.Unguarded, api.Unguarded{About: about, What: about + " x"})
 	}
 	p.status.NetworkProblem, p.status.NetworkWaited = "no", "a.example"
@@ -1054,7 +1053,7 @@ func TestTroublesWithTheSameKeyHaveNames(t *testing.T) {
 		got = append(got, problem.Key+" "+strings.Join(problem.Names, "+"))
 	}
 	slices.Sort(got)
-	if want := []string{"kernel-guard kernel x+ports x", "kernel-guard module x", "kernel-guard name x", "kernel-guard people x", "kernel-guard start x", "network-rules rules", "network-waited a.example", "ssh-exceptions one+two"}; !slices.Equal(got, want) {
+	if want := []string{"kernel-guard kernel x+ports x", "kernel-guard module x", "kernel-guard name x", "kernel-guard start x", "network-rules rules", "network-waited a.example", "ssh-exceptions one+two"}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 }

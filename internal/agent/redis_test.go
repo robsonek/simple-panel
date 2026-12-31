@@ -1533,7 +1533,7 @@ func TestRefreshRestartsRedis(t *testing.T) {
 	server := func(t *testing.T) *server {
 		s := upgraded(t)
 		s.write(apt.RedisServer, "")
-		s.process("sp-fpm-a.service", 11, replaced)
+		s.process("sp-fpm-sp_a_test_52dcf5.service", 11, replaced)
 		for i, unit := range units {
 			s.write(filepath.Join(unitDir, unit), "")
 			s.process(unit, 21+i, old)
@@ -1543,7 +1543,7 @@ func TestRefreshRestartsRedis(t *testing.T) {
 	s := server(t)
 	did, _ := s.refresh()
 	// One after the other, and after PHP: a site can hold up the stop of its instance.
-	want := []string{"try-restart sp-fpm-a.service"}
+	want := []string{"try-restart sp-fpm-sp_a_test_52dcf5.service"}
 	for _, unit := range units {
 		want = append(want, "try-restart --no-block "+unit)
 	}
@@ -1578,7 +1578,7 @@ func TestRefreshRestartsRedis(t *testing.T) {
 	s = server(t)
 	s.fail["redis-server --version"] = "cannot open shared object file"
 	did, reported := s.refresh()
-	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-a.service"})
+	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-sp_a_test_52dcf5.service"})
 	if !strings.Contains(strings.Join(reported, "\n"), "cannot open shared object file") {
 		t.Errorf("reported %q", reported)
 	}
@@ -1604,7 +1604,7 @@ func TestRefreshRestartsRedis(t *testing.T) {
 			}
 		}
 		did, reported = s.refresh()
-		want := []string{"try-restart sp-fpm-a.service"}
+		want := []string{"try-restart sp-fpm-sp_a_test_52dcf5.service"}
 		for i, unit := range all {
 			if lost < redisLosses || i < redisLosses {
 				want = append(want, "try-restart --no-block "+unit)
@@ -1622,11 +1622,11 @@ func TestRefreshRestartsRedis(t *testing.T) {
 	s.process(units[0], 31, "r-xp "+apt.RedisServer)
 	s.process(units[1], 32, "r-xp "+apt.RedisServer, oldSSL)
 	did, _ = s.refresh()
-	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-a.service", "try-restart --no-block " + units[1], "try-restart --no-block " + units[2]})
+	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-sp_a_test_52dcf5.service", "try-restart --no-block " + units[1], "try-restart --no-block " + units[2]})
 	s = server(t)
 	s.mustDo(os.Remove(s.at(apt.RedisServer)))
 	did, reported = s.refresh()
-	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-a.service"})
+	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-sp_a_test_52dcf5.service"})
 	if !strings.Contains(strings.Join(reported, "\n"), `not restarting `+units[0]+`, because its program "/usr/bin/redis-server" was removed`) {
 		t.Errorf("reported %q", reported)
 	}
@@ -1636,7 +1636,7 @@ func TestRefreshRestartsRedis(t *testing.T) {
 	s.dpkg = "half-configured redis-server\n"
 	s.write(waitingFile, "1000000000")
 	did, reported = s.refresh()
-	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-a.service"})
+	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-sp_a_test_52dcf5.service"})
 	if !strings.Contains(strings.Join(reported, "\n"), "the packages of Redis are not ready") {
 		t.Errorf("reported %q", reported)
 	}
