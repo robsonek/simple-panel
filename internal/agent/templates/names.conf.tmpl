@@ -1,0 +1,22 @@
+# Managed by simple-panel; only there while a site gets another name.
+{{- if .Names}}
+server {
+    listen 80;
+    listen [::]:80;
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name{{range .Names}} {{.}}{{end}};
+    ssl_certificate {{.Certificate}};
+    ssl_certificate_key {{.Certificate}};
+
+    location ^~ /.well-known/acme-challenge/ {
+        root {{.ACMEDir}};
+        default_type text/plain;
+        try_files $uri =404;
+    }
+
+    location / {
+        return 444;
+    }
+}
+{{- end}}

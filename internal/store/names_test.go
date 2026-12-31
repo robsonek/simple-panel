@@ -26,9 +26,16 @@ func callIt(t *testing.T, s *Store, site Site, name string, former ...ident.Doma
 // The first name of a site is free for another one that is there, but none can be created with it.
 func TestTheFirstNameOfASiteWithAnotherOne(t *testing.T) {
 	s := openTemp(t)
-	old, fresh := createSite(t, s, "shop.example"), Site{}
-	finish(t, s, JobSucceeded)
-	old, _ = s.SiteByID(t.Context(), old.ID)
+	latest := func(site Site) Site {
+		t.Helper()
+		finish(t, s, JobSucceeded)
+		site, err := s.SiteByID(t.Context(), site.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return site
+	}
+	old := latest(createSite(t, s, "shop.example"))
 	old = callIt(t, s, old, "old.example", domain(t, "shop.example"))
 	wants := func(what string, err error, want ErrDomainTaken) {
 		t.Helper()
@@ -39,15 +46,12 @@ func TestTheFirstNameOfASiteWithAnotherOne(t *testing.T) {
 	}
 	first := domain(t, "shop.example")
 	wants("a site with an earlier name that still leads to it", s.CheckNames(t.Context(), old.ID+1, api.SiteSpec{Domain: domain(t, "x.example"), Main: first}), ErrDomainTaken{Name: first, Owner: "old.example"})
-	old = callIt(t, s, old, "old.example")
+	callIt(t, s, old, "old.example")
 	wants("a new site", s.CheckNames(t.Context(), 0, api.SiteSpec{Domain: first}), ErrDomainTaken{Name: first, Owner: "old.example", First: true})
 	_, err := s.CreateSite(t.Context(), api.SiteSpec{Domain: first}, "Create", 0, testTime)
 	wants("its creation", err, ErrDomainTaken{Name: first, Owner: "old.example", First: true})
 
-	fresh = createSite(t, s, "new.example")
-	finish(t, s, JobSucceeded)
-	fresh, _ = s.SiteByID(t.Context(), fresh.ID)
-	callIt(t, s, fresh, "shop.example")
+	callIt(t, s, latest(createSite(t, s, "new.example")), "shop.example")
 	wants("the present name of a site", s.CheckNames(t.Context(), 0, api.SiteSpec{Domain: domain(t, "third.example"), Main: first}), ErrDomainTaken{Name: first, Owner: "shop.example"})
 
 	sites, err := s.Sites(t.Context())

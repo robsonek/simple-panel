@@ -54,6 +54,10 @@ another restore has made of the state before it counts only if there is no other
 neither --files nor --db it restores both. A site that is not on this server is
 created with all its settings. --all does that for every site that is missing here.
 
+--site is what a site on this server is called now. Its backups are under the name with
+which it was created, which list shows. For a site that is not here, or if another one
+has that name by now, say --first-name DOMAIN instead. run, list and restore know both.
+
 backup setup asks for what is missing, or takes it from these flags:
   --s3-endpoint URL --s3-bucket NAME [--s3-prefix PATH] [--s3-region NAME]
   --s3-credentials-file FILE       the access key and the secret key, on two lines
@@ -384,7 +388,7 @@ func backupList(args []string, stdout io.Writer, flags *flag.FlagSet) (func(cont
 			return err
 		}
 		snaps, panel, err := a.Snapshots(ctx, domain, *place)
-		return printBackups(stdout, site.called, snaps, panel, err)
+		return printBackups(stdout, cmp.Or(site.called, site.first), snaps, panel, err)
 	}, nil
 }
 
@@ -454,7 +458,7 @@ func backupRestore(args []string, stdout io.Writer, flags *flag.FlagSet) (func(c
 			a := operations.New(sysrun.Exec{})
 			restored, err := a.RestoreAll(ctx, *place, printTo(stdout))
 			for _, site := range restored {
-				setup.Audit(context.WithoutCancel(ctx), sysrun.Exec{}, stdout, "backup.restore", site.String())
+				setup.Audit(context.WithoutCancel(ctx), sysrun.Exec{}, stdout, "backup.restore", a.Called(site))
 			}
 			return endRestore(stdout, err, a.WaitForPackages)
 		}, nil
@@ -478,7 +482,7 @@ func backupRestore(args []string, stdout io.Writer, flags *flag.FlagSet) (func(c
 		o.Site = *domain
 		err = a.Restore(ctx, o, printTo(stdout))
 		if err == nil && !o.NoWait { // the panel has asked for that one, and has its own entry
-			setup.Audit(ctx, sysrun.Exec{}, stdout, "backup.restore", o.Site.String())
+			setup.Audit(ctx, sysrun.Exec{}, stdout, "backup.restore", a.Called(o.Site))
 		}
 		return endRestore(stdout, err, a.WaitForPackages)
 	}, nil
@@ -769,7 +773,7 @@ func (f *remoteFlags) report(out io.Writer, result operations.RemoteResult) {
 		}
 		fmt.Fprintf(out, "  %s, the last one from %s%s\n", site.Domain, site.Last.Format("2 Jan 2006, 15:04 UTC"), note)
 	}
-	fmt.Fprintln(out, "To restore one, run: sudo simple-panel backup restore --site DOMAIN")
+	fmt.Fprintln(out, "To restore one, run: sudo simple-panel backup restore --first-name DOMAIN")
 	fmt.Fprintln(out, "To restore all that are not on this server, run: sudo simple-panel backup restore --all")
 }
 

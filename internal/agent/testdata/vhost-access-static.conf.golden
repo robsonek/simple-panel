@@ -17,7 +17,7 @@ map "$https$upstream_http_strict_transport_security" $hsts_sp_static_test_783b6a
 server {
     listen 80;
     listen [::]:80;
-    server_name static.test;
+    server_name static.test www.static.test;
     access_log /var/log/simple-panel/sites/static.test/access.log;
     error_log /var/log/simple-panel/sites/static.test/error.log;
     # The visitor of a request that comes from Cloudflare.
@@ -40,7 +40,7 @@ server {
         # Browsers may keep this only for a while, because it ends if there is no
         # valid certificate for all names any more.
         expires 1h;
-        return 301 https://$host$request_uri;
+        return 301 https://static.test$request_uri;
     }
 }
 
@@ -55,7 +55,7 @@ server {
     add_header Strict-Transport-Security $hsts_sp_static_test_783b6a always;
     # Without this, it would take the place of the headers that the owner has given to all sites.
     add_header_inherit merge;
-    server_name static.test;
+    server_name static.test www.static.test;
     ssl_certificate /etc/simple-panel/tls/static.test/letsencrypt.pem;
     ssl_certificate_key /etc/simple-panel/tls/static.test/letsencrypt.pem;
     access_log /var/log/simple-panel/sites/static.test/access.log;
@@ -72,6 +72,13 @@ server {
     }
     if ($refused_sp_static_test_783b6a) {
         return 403;
+    }
+    set $asked_name $host;
+    if ($is_challenge) {
+        set $asked_name static.test;
+    }
+    if ($asked_name != static.test) {
+        rewrite ^ /.simple-panel-main-domain last;
     }
     # As a path only, whatever leads visitors here. A proxy may speak https for us.
     absolute_redirect off;
@@ -95,6 +102,13 @@ server {
         root /var/lib/simple-panel/acme;
         default_type text/plain;
         try_files $uri =404;
+    }
+
+    # Browsers may keep this only for a while, because the site can get another main domain.
+    location = /.simple-panel-main-domain {
+        internal;
+        expires 1h;
+        return 301 $scheme://static.test$request_uri;
     }
 
     # Hidden files such as .env and .git, anywhere in the path.

@@ -98,5 +98,6 @@
   "accepted_not_stored": "Het certificaat is geaccepteerd, maar het paneel kon niet opslaan dat de website het moet gebruiken. De reden staat in zijn log op de server. Hieronder staat wat de server nu gebruikt.",
   "accepted_changed": "Het certificaat is geaccepteerd, maar de website is intussen gewijzigd, dus het paneel heeft niet opgeslagen dat de website het moet gebruiken. Hieronder staat wat de server nu gebruikt.",
   "accepted_busy": "Het certificaat is geaccepteerd, maar een andere wijziging van de website is nog niet afgelopen, dus het paneel heeft niet opgeslagen dat de website het moet gebruiken. Die wijziging brengt mogelijk het vorige certificaat terug. Hieronder staat wat de server nu gebruikt.",
-  "ask_upload": "Hiermee wordt een certificaat voor {site} geüpload."
+  "ask_upload": "Hiermee wordt een certificaat voor {site} geüpload.",
+  "ask_hsts_ends": "Browsers krijgen niet meer te horen dat ze {site} alleen via https moeten openen, en browsers die het al weten, gaan daarmee door tot hun 30 dagen voorbij zijn."
 }

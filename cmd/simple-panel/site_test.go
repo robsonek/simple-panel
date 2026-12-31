@@ -45,7 +45,7 @@ func TestDeletingASiteAsksForItsName(t *testing.T) {
 }
 
 func TestSiteCommandKnowsItsFlags(t *testing.T) {
-	for _, args := range [][]string{{}, {"delete"}, {"delete", "shop.test", "--no"}, {"delete", "shop.test", "--yes", "x"}, {"delete", "shop.test", "--drop-previous-tables"}} {
+	for _, args := range [][]string{{}, {"delete"}, {"delete", "shop.test", "--no"}, {"delete", "shop.test", "--yes", "x"}, {"delete", "shop.test", "--drop-previous-tables"}, {"delete", "--first-name"}, {"delete", "--first-name", "x"}, {"delete", "--first-name", "shop.test", "--no"}} {
 		var out, errs bytes.Buffer
 		if code := siteCommand(t.Context(), args, &out, &errs); code != 2 || !strings.Contains(errs.String(), "--yes") {
 			t.Errorf("%v: %d %s", args, code, errs.String())

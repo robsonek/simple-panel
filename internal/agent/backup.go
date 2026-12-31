@@ -665,7 +665,7 @@ func (a *Agent) lastBackup(ctx context.Context, domain ident.Domain, p rpc.Progr
 	case err != nil && ctx.Err() != nil:
 		return rpc.Failed("the site was not deleted, because that was stopped. Its last backup goes on. Delete the site again", err)
 	case err != nil:
-		return rpc.Failed(fmt.Sprintf("the site was not deleted, because its last backup failed: %s\nIf its data can go, root can delete it without one: sudo simple-panel site delete %s --without-backup", commandComplaint(err), a.called(domain)), withStderr(err))
+		return rpc.Failed(fmt.Sprintf("the site was not deleted, because its last backup failed: %s\nIf its data can go, root can delete it without one: %s", commandComplaint(err), a.commandFor(deletesSite, domain, "--without-backup")), withStderr(err))
 	}
 	return nil
 }

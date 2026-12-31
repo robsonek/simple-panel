@@ -352,7 +352,7 @@
   "sites_backups.called": "A remark about a backup: the site had another name when it was made.",
   "sites_backups.in_text_called": "A remark about a backup, at the end of sites_backups.label_with.",
   "sites_show.leads_here": "Below the addresses of a site: an earlier name, whose visitors are sent to the present one.",
-  "site_blocks.name_first": "{why} in site_blocks.name_cannot_be_had, which has the full stop.",
+  "site_blocks.name_first": "Stands for {why} in site_blocks.name_cannot_be_had, which has the full stop.",
   "sites_backups.nothing_restored": "{why} is a whole sentence.",
   "sites_backups.ask_replaced_databases": "A point of the question before only the databases are restored.",
   "sites_backups.ask_stays_databases": "A point of the question before only the databases are restored.",

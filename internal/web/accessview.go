@@ -73,7 +73,7 @@ func (s *server) accessOf(r *http.Request, site store.Site, onOverview bool) acc
 	if record.Enabled && record.Access.BasicAuth != nil {
 		if tlsErr != nil {
 			now.Unsure = append(now.Unsure, texts.Of("sites_access.http_not_known"))
-		} else if !tls.Redirect || !allCovered(tls) {
+		} else if passwordOverHTTP(tls, *record) {
 			now.Warnings = append(now.Warnings, texts.Of("sites_access.http"))
 		}
 	}
@@ -81,6 +81,18 @@ func (s *server) accessOf(r *http.Request, site store.Site, onOverview bool) acc
 	now.Waits = site.Status() == store.SiteWorking && site.Job.Op == api.OpSiteApply
 	now.describe(*record, visitOf(r).addr)
 	return now
+}
+
+// passwordOverHTTP reports whether the server asks for the password at some name over http. A name that is only sent on to the
+// domain is asked there, and one that the site had before always is.
+func passwordOverHTTP(tls api.TLSState, spec api.SiteSpec) bool {
+	tls.Names = slices.DeleteFunc(slices.Clone(tls.Names), func(name api.TLSName) bool {
+		return slices.ContainsFunc(spec.Former, func(former ident.Domain) bool { return former.String() == name.Name })
+	})
+	if spec.Access.MainDomainOnly && len(tls.Names) > 0 {
+		tls.Names = tls.Names[:1]
+	}
+	return !tls.Redirect || !allCovered(tls)
 }
 
 func sitePathOf(site store.Site) string { return fmt.Sprintf("/sites/%d", site.ID) }

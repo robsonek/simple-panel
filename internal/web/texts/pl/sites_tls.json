@@ -103,5 +103,6 @@
   "accepted_not_stored": "Certyfikat został przyjęty, ale panel nie mógł zapisać, że witryna ma go używać. Powód jest w jego logu na serwerze. Poniżej widać, czego serwer używa teraz.",
   "accepted_changed": "Certyfikat został przyjęty, ale witryna została w międzyczasie zmieniona, więc panel nie zapisał, że ma go ona używać. Poniżej widać, czego serwer używa teraz.",
   "accepted_busy": "Certyfikat został przyjęty, ale inna zmiana witryny jeszcze się nie zakończyła, więc panel nie zapisał, że witryna ma go używać. Tamta zmiana może przywrócić poprzedni certyfikat. Poniżej widać, czego serwer używa teraz.",
-  "ask_upload": "To wgrywa certyfikat dla witryny {site}."
+  "ask_upload": "To wgrywa certyfikat dla witryny {site}.",
+  "ask_hsts_ends": "Przeglądarki nie dowiadują się już, że mają otwierać witrynę {site} tylko przez https, a te, które już o tym wiedzą, robią tak dalej do końca swoich 30 dni."
 }

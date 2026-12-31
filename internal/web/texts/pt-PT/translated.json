@@ -2503,6 +2503,7 @@
   "sites_tls.accepted_busy": "351544281f0e",
   "sites_tls.accepted_changed": "562264302592",
   "sites_tls.accepted_not_stored": "cacdf6bbe546",
+  "sites_tls.ask_hsts_ends": "5209a27177f1",
   "sites_tls.ask_upload": "531fe403c878",
   "sites_tls.at_once": "cc6decbdb8f0",
   "sites_tls.blocked_no_answer": "65d308480751",

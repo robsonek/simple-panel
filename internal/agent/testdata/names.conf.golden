@@ -1,0 +1,20 @@
+# Managed by simple-panel; only there while a site gets another name.
+server {
+    listen 80;
+    listen [::]:80;
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name new.test www.new.test;
+    ssl_certificate /etc/simple-panel/tls/old.test/self-signed.pem;
+    ssl_certificate_key /etc/simple-panel/tls/old.test/self-signed.pem;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/lib/simple-panel/acme;
+        default_type text/plain;
+        try_files $uri =404;
+    }
+
+    location / {
+        return 444;
+    }
+}

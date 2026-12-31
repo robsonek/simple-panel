@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
 )
@@ -459,6 +460,31 @@ func TestPasswordOverHTTPIsWarnedAbout(t *testing.T) {
 	p.redirect = true
 	if strings.Contains(p.get(p.path+"/now").text(), warning) {
 		t.Error("a warning with https")
+	}
+}
+
+func TestWhereThePasswordGoesOverHTTP(t *testing.T) {
+	names := func(domain, other bool) []api.TLSName {
+		return []api.TLSName{{Name: "a.test", Covered: domain}, {Name: "www.a.test", Covered: other}}
+	}
+	for _, tt := range []struct {
+		name                      string
+		redirect, mainOnly, warns bool
+		names                     []api.TLSName
+	}{
+		{"no redirect", false, false, true, names(true, true)},
+		{"no redirect, domain only", false, true, true, names(true, true)},
+		{"all names", true, false, false, names(true, true)},
+		{"another name stays on http", true, false, true, names(true, false)},
+		{"another name is sent on to the domain", true, true, false, names(true, false)},
+		{"the domain itself stays on http", true, true, true, names(false, true)},
+		{"no names known", true, true, true, nil},
+		{"an earlier name stays on http", true, false, false, append(names(true, true), api.TLSName{Name: "was.test"})},
+	} {
+		spec := api.SiteSpec{Former: []ident.Domain{domain("was.test")}, Access: api.AccessSpec{MainDomainOnly: tt.mainOnly}}
+		if got := passwordOverHTTP(api.TLSState{Redirect: tt.redirect, Names: tt.names}, spec); got != tt.warns {
+			t.Errorf("%s: %t", tt.name, got)
+		}
 	}
 }
 

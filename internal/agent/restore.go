@@ -273,10 +273,10 @@ func passedOver(best snapshot, all []snapshot, now time.Time) (warnings []string
 		switch snap := all[i]; {
 		case !snap.Time.After(best.Time):
 		case snap.Time.After(now.Add(clockSkew)):
-			warnings = append(warnings, "the backup "+id(snap)+" has a time in the future and is left out. See what \"timedatectl\" says. To use it nevertheless, give its ID with --site and --snapshot")
+			warnings = append(warnings, "the backup "+id(snap)+" has a time in the future and is left out. See what \"timedatectl\" says. To use it nevertheless, give its ID with --snapshot")
 			return warnings
 		case snap.Reason == api.BackupBeforeRestore:
-			warnings = append(warnings, "the backup "+id(snap)+" is newer, but was made before a restore, so it has the state that was replaced then. To use it nevertheless, give its ID with --site and --snapshot")
+			warnings = append(warnings, "the backup "+id(snap)+" is newer, but was made before a restore, so it has the state that was replaced then. To use it nevertheless, give its ID with --snapshot")
 			return warnings
 		}
 	}
@@ -297,7 +297,7 @@ func (o RestoreOptions) only() string {
 // beforeDeletion tells about the backups of a site that are older than the one that was made for
 // its deletion, or returns "". That one may be of no use: somebody may have created the site
 // by hand on a new server, and deleted it as soon as he saw that it was empty.
-func beforeDeletion(o RestoreOptions, best snapshot, all []snapshot) string {
+func (a *Agent) beforeDeletion(o RestoreOptions, best snapshot, all []snapshot) string {
 	var last, oldest snapshot
 	for _, snap := range all {
 		if snap.Reason != "" || !snap.Time.Before(best.Time) {
@@ -313,8 +313,8 @@ func beforeDeletion(o RestoreOptions, best snapshot, all []snapshot) string {
 	if best.Reason != api.BackupBeforeDeletion || last.ID == "" {
 		return ""
 	}
-	return fmt.Sprintf("There are older backups of the site: the last one before the deletion is %.8s from %s, the oldest one is from %s. If the site was empty or broken when it was deleted, for example because somebody had created it by hand on a new server, use one of them. To see all, run: sudo simple-panel backup list --site %s. To restore one, run this with its ID: sudo simple-panel backup restore --site %s --snapshot ID%s",
-		last.ID, backupTime(last.Time), oldest.Time.UTC().Format("2 Jan 2006"), o.Site, o.Site, o.only())
+	return fmt.Sprintf("There are older backups of the site: the last one before the deletion is %.8s from %s, the oldest one is from %s. If the site was empty or broken when it was deleted, for example because somebody had created it by hand on a new server, use one of them. To see all, run: %s. To restore one, run this with its ID: %s",
+		last.ID, backupTime(last.Time), oldest.Time.UTC().Format("2 Jan 2006"), a.commandFor("backup list", o.Site), a.commandFor("backup restore", o.Site, "--snapshot ID"+o.only()))
 }
 
 func backupTime(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04 UTC") }
@@ -363,7 +363,7 @@ func (a *Agent) findSnapshot(ctx context.Context, o RestoreOptions, p rpc.Progre
 		for _, warning := range passedOver(best, all, a.now()) {
 			p("Warning: " + warning)
 		}
-		if older := beforeDeletion(o, best, all); older != "" {
+		if older := a.beforeDeletion(o, best, all); older != "" {
 			p("Warning: this backup was made for the deletion of the site. " + older)
 		}
 	}
@@ -548,7 +548,7 @@ func (a *Agent) backUpRestored(ctx context.Context, domain ident.Domain, p rpc.P
 	}
 	if err != nil {
 		slog.Error("no backup of a restored site", "site", domain.String(), "error", err)
-		p("Warning: the site was restored, but no backup of it as it is now could be started: " + plain(withStderr(err)) + ". Make one yourself: sudo simple-panel backup run --site " + a.called(domain))
+		p("Warning: the site was restored, but no backup of it as it is now could be started: " + plain(withStderr(err)) + ". Make one yourself: " + a.commandFor("backup run", domain))
 		return
 	}
 	p("A backup of the site as it is now goes on in the background. The tab Backups of the site shows how that went")
@@ -632,7 +632,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 	}
 	p(fmt.Sprintf("Using the backup %.8s of %s from %s", snap.ID, backupTime(snap.Time), r.title()))
 	if snap.Lacking {
-		p("Warning: this backup was made when MariaDB had lost a database of the site, so it lacks that. An earlier one may have it: sudo simple-panel backup list --site " + a.called(o.Site))
+		p("Warning: this backup was made when MariaDB had lost a database of the site, so it lacks that. An earlier one may have it: " + a.commandFor("backup list", o.Site))
 	}
 	record, err := a.readRecord(ctx, r, snap, o.Site)
 	if err != nil {
@@ -682,7 +682,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 			err = a.backUpNow(ctx, o.Site, api.BackupBeforeRestore, repos, p)
 		}
 		if err != nil {
-			return rpc.Failed(fmt.Sprintf("nothing was restored, because the backup of the present state failed: %s\nIf that state can go, root can restore without a backup of it: sudo simple-panel backup restore --site %s --snapshot %.8s%s --no-safety-backup", plain(err), o.Site, snap.ID, o.only()), err)
+			return rpc.Failed(fmt.Sprintf("nothing was restored, because the backup of the present state failed: %s\nIf that state can go, root can restore without a backup of it: %s", plain(err), a.commandFor("backup restore", o.Site, fmt.Sprintf("--snapshot %.8s%s", snap.ID, o.only()), "--no-safety-backup")), err)
 		}
 	}
 
@@ -1601,7 +1601,7 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 	}
 	from := "" // or the command for one site would take a newer backup of a place that was left out here
 	if place != "" {
-		from = " --from " + place
+		from = "--from " + place
 	}
 	present, deleted := 0, 0
 	var failed []string
@@ -1616,8 +1616,8 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 			continue
 		case last[host].Reason == api.BackupBeforeDeletion:
 			// The deletion may not have come to its end.
-			p(fmt.Sprintf("%s: stays away, because its last backup of %s was made for its deletion. To restore it nevertheless, run: sudo simple-panel backup restore --site %s%s", host, last[host].Time.Format("2 Jan 2006"), host, from))
-			if older := beforeDeletion(RestoreOptions{Site: domain}, fromShown(last[host]), all[host]); older != "" {
+			p(fmt.Sprintf("%s: stays away, because its last backup of %s was made for its deletion. To restore it nevertheless, run: %s", host, last[host].Time.Format("2 Jan 2006"), a.commandFor("backup restore", domain, from)))
+			if older := a.beforeDeletion(RestoreOptions{Site: domain}, fromShown(last[host]), all[host]); older != "" {
 				p(older)
 			}
 			deleted++
@@ -1663,7 +1663,7 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 // nothingThere says why there was no site to restore.
 func (a *Agent) nothingThere(place string, deleted int) string {
 	if deleted > 0 {
-		return "every site with a backup was about to be deleted then, so none was restored. To restore one nevertheless, use --site"
+		return "every site with a backup was about to be deleted then, so none was restored. To restore one nevertheless, say which one with --first-name"
 	}
 	var where []string
 	repos, err := a.repositoriesAt(place)
