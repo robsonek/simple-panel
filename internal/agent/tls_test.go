@@ -649,7 +649,7 @@ func TestFailedOrderKeepsTheOldCertificate(t *testing.T) {
 	if s.read(letsencryptPath(spec.Domain)) != before {
 		t.Error("the certificate was replaced")
 	}
-	s.uses("after the failure", spec, api.TLSLetsEncrypt, false, "a.test")
+	s.uses("after the failure", spec, api.TLSLetsEncrypt, true, "a.test")
 	if state := s.tls(spec); !strings.Contains(state.Error, "b.test on port 80") {
 		t.Errorf("state %+v", state)
 	}
@@ -1117,7 +1117,7 @@ func TestSlowAliasesDoNotHoldUpTheDomain(t *testing.T) {
 		t.Errorf("progress:\n%s", log)
 	}
 	s.wantOrders("slow aliases", "a.test")
-	s.uses("slow aliases", spec, api.TLSLetsEncrypt, false, "a.test")
+	s.uses("slow aliases", spec, api.TLSLetsEncrypt, true, "a.test")
 }
 
 func TestLoopWaitsLongerAfterEachFailure(t *testing.T) {

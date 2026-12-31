@@ -504,7 +504,7 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 	if when != askedFor {
 		if reason, err := a.missing(c, cert, c.names, server); err != nil {
 			return false, "", err
-		} else if reason == "" && !slices.ContainsFunc(r.Names, func(check nameCheck) bool { return check.NoCloudflare }) {
+		} else if reason == "" && !r.lacksCloudflare() {
 			return false, "", a.forgetFailure(c, r)
 		}
 	}
@@ -1022,7 +1022,11 @@ func (a *Agent) keepCertificate(ctx context.Context, domain ident.Domain) (compl
 	if err != nil {
 		return false, "", err
 	}
-	if what, err := a.missing(*c, a.trusted(*c), c.names, server); err != nil || what == "" {
+	r, err := a.loadRecord(domain)
+	if err != nil {
+		return false, "", err
+	}
+	if what, err := a.missing(*c, a.trusted(*c), c.names, server); err != nil || what == "" && !r.lacksCloudflare() {
 		return true, "", err
 	}
 	// Whoever waits for the lock gets it between two sites.

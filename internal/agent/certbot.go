@@ -128,6 +128,12 @@ func (r *certificateRecord) isFor(names []string) bool {
 	return sameNames(r.For, names)
 }
 
+// lacksCloudflare reports whether Cloudflare had no certificate for a name at the last check. It often has one a few minutes later, so
+// the names are looked at again until then, also if nothing is to be ordered.
+func (r *certificateRecord) lacksCloudflare() bool {
+	return slices.ContainsFunc(r.Names, func(check nameCheck) bool { return check.NoCloudflare })
+}
+
 // sameNames reports whether these are the same names, in any order.
 func sameNames(x, y []string) bool {
 	return slices.Equal(slices.Sorted(slices.Values(x)), slices.Sorted(slices.Values(y)))
