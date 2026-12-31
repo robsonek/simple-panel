@@ -35,7 +35,7 @@ W sieci witryna może używać TCP, UDP i pinga, a niczego więcej strony intern
 
 Programy witryny mogą rozmawiać ze sobą przez gniazdo, które jest plikiem w jej katalogu. Witryna nie może połączyć się z gniazdem o nazwie abstrakcyjnej, którą zapisuje się jako `@name` i która nie jest plikiem, nawet z własnym. Nadal może na takim gnieździe nasłuchiwać, a inni użytkownicy serwera mogą się z nim tam połączyć, więc niech program nasłuchuje na pliku.
 
-Ta blokada działa, zanim uruchomi się pierwszy program witryny. Po aktualizacji, która to wprowadza, gniazdo otwarte już wcześniej zostaje, dopóki jego program się nie zakończy.
+Ta blokada działa, zanim uruchomi się pierwszy program witryny.
 
 ### Jej programy
 

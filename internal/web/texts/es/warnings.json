@@ -65,7 +65,7 @@
   "network_unsure": "No se sabe si todos los sitios esperan a sus reglas",
   "network_unsure_text": "Las reglas están. Pero un sitio con archivos dañados podría arrancar sin ellas después de un reinicio del servidor. El panel vuelve a mirar cada pocos minutos.",
   "network_waited": "Hay sitios que no arrancaron con el servidor",
-  "network_waited_text": "En ese momento no se pudieron cargar las reglas sobre a qué tienen acceso en la red, y sin ellas no arranca ningún sitio: {sites}. El panel los iniciará cuando estén las reglas. Podría volver a ocurrir en el próximo arranque, y esto seguirá aquí hasta entonces. Para ver por qué, ejecuta en el servidor:",
+  "network_waited_text": "Estos sitios no arrancaron en ese momento, porque no se pudieron cargar las reglas sobre a qué tienen acceso en la red: {sites}. El panel los iniciará cuando estén las reglas. Podría volver a ocurrir en el próximo arranque, y esto seguirá aquí hasta entonces. Para ver por qué, ejecuta en el servidor:",
   "guard_name": "Un sitio puede enterarse de lo que inicia este servidor",
   "guard_name_text": "Con eso no puede hacer nada más que enterarse. Para terminarlo, desactiva ese sitio en el panel. Sus programas terminan en menos de medio minuto, y justo después el panel ocupa el nombre, así que esta línea desaparece. Después activa el sitio de nuevo. También lo termina un reinicio del servidor.",
   "guard_module": "El kernel tiene un módulo que ningún sitio necesita",

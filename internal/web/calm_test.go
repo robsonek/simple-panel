@@ -196,8 +196,8 @@ var doubts = map[reflect.Type]map[string][]doubt{
 		"NetworkProblem": {inStatus(func(s *api.ServerStatus) { s.NetworkProblem = "no nft" }, stays, "The rules for what sites reach in the network are missing")},
 		"NetworkUnknown": {inStatus(func(s *api.ServerStatus) { s.NetworkUnknown = true }, stays, "could not be checked: the rules for what sites reach in the network")},
 		"NetworkInPlace": {inStatus(func(s *api.ServerStatus) { s.NetworkProblem, s.NetworkInPlace = "x", true }, stays, "It is not known whether all sites wait for their rules")},
-		"NetworkIdle":    {inStatus(func(s *api.ServerStatus) { s.NetworkProblem, s.NetworkInPlace, s.NetworkIdle = "x", true, "a.example" }, stays, "Sites do not start")},
-		"NetworkWaited":  {inStatus(func(s *api.ServerStatus) { s.NetworkWaited = "a.example" }, stays, "Sites did not start with the server")},
+		"NetworkIdle":    {inStatus(func(s *api.ServerStatus) { s.NetworkProblem, s.NetworkInPlace, s.NetworkIdle = "x", true, "a.example" }, stays, "Some sites do not start")},
+		"NetworkWaited":  {inStatus(func(s *api.ServerStatus) { s.NetworkWaited = "a.example" }, stays, "Some sites did not start with the server")},
 		"Panel":          noDoubt("nothing on this page shows it"),
 	},
 }

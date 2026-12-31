@@ -77,7 +77,7 @@
   "fixed_what": "Panel bunları kapatamaz, ancak SSH’ye kimin ulaşabileceğini seçebilirsiniz.",
   "blocked": "SSH sizi içeri almıyorsa adresiniz yanlış parolalar yüzünden engellenmiş olabilir. [Ne yapmalı](help)",
   "other_rules": "Diğer kurallar",
-  "others_what": "Bunları birisi sunucuda `ufw` ile eklemiş veya listede artık yoklar. Güvenlik duvarının bir sonraki değişikliğinde, size sorularak kaldırılacaklar.",
+  "others_what": "Bunları birisi sunucuda `ufw` ile eklemiş veya listenizde artık yoklar. Güvenlik duvarının bir sonraki değişikliğinde kaldırılacaklar, ancak panel önce size soracak.",
   "others_remove": "Bu kuralları kaldır",
   "keeps_out": "Birini engelliyor",
   "changed": "Kurallar bu arada değiştirildi, bu yüzden hiçbir şey yapılmadı.",
@@ -100,7 +100,7 @@
   "ask_open_to": "{port} portu {from} için açılacak, başka kimse için açılmayacak.",
   "ask_change_all": "Bundan sonra {port} portu internetteki herkese açık olacak. Açık portlar dakikalar içinde bulunur, bu yüzden portun arkasındaki program yabancıları kendisi dışarıda tutmalıdır.",
   "ask_change_only": "Bundan sonra {port} portu {from} için açık olacak, başka kimse için açık olmayacak.",
-  "ask_new": "Yeni: {from}.",
+  "ask_new": "Yeni erişim: {from}.",
   "ask_no_longer": "Artık ulaşamayacak: {from}.",
   "ask_without_ipv6": "Bu sunucunun güvenlik duvarında IPv6 için kural yok, bu yüzden IPv6 üzerinden kimse giremez.",
   "ask_not_known": "{problem} Bu yüzden güvenlik duvarının şu anda neye izin verdiği bilinmiyor.",
@@ -121,7 +121,7 @@
   "ask_opens_again": "Şu portlar listenizde var ama sunucuda yok. Onlar da yeniden açılacak: {ports}.",
   "ask_others_go": "Bu kurallar panele ait değil. Onlar da kaldırılacak: {rules}.",
   "ask_others_close": "Bazıları birini engelliyor: {rules}. Bu kişi bundan sonra listenizin izin verdiği her yere girebilecek.",
-  "ask_closes_rest": "Güvenlik duvarı, hakkında kural olmayan her bağlantıya izin veriyor. Bu işlem bunu kapatacak.",
+  "ask_closes_rest": "Güvenlik duvarı, hakkında kural olmayan her bağlantıya izin veriyor. Bu değişiklikten sonra artık böyle olmayacak.",
   "ask_apply_none": "Bu sunucuda güvenlik duvarı yok; bu yüzden hiçbir kural uygulanamaz ve herkes her porta ulaşır. “sudo simple-panel setup” komutu bir güvenlik duvarı kurar.",
   "ask_apply_off": "Güvenlik duvarı kapalı; bu yüzden bundan önce de sonra da herkes her porta ulaşır."
 }

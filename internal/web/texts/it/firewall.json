@@ -71,7 +71,7 @@
   "fixed_what": "Il pannello non può chiuderle, ma puoi scegliere chi può raggiungere SSH.",
   "blocked": "Se SSH non ti lascia entrare, forse il tuo indirizzo è bloccato dopo alcune password errate. [Che cosa fare](help)",
   "other_rules": "Altre regole",
-  "others_what": "Qualcuno le ha create sul server con `ufw`, oppure l’elenco non le contiene più. Spariranno con la prossima modifica del firewall, che chiederà conferma.",
+  "others_what": "Qualcuno le ha create sul server con `ufw`, oppure il tuo elenco non le contiene più. Spariranno con la prossima modifica del firewall, ma prima il pannello ti chiederà conferma.",
   "others_remove": "Rimuovi queste regole",
   "keeps_out": "Tiene fuori qualcuno",
   "changed": "Nel frattempo le regole sono state modificate, quindi non è stato fatto nulla.",
@@ -114,7 +114,7 @@
   "ask_also_closes": "Il pannello ha creato queste regole, ma non sono nel tuo elenco. Spariranno anche loro: {ports}.",
   "ask_opens_again": "Queste porte sono nel tuo elenco, ma mancano sul server. Anche queste si riaprono: {ports}.",
   "ask_others_go": "Queste regole non sono del pannello. Spariranno anche loro: {rules}.",
-  "ask_others_close": "Alcune tengono fuori qualcuno, che poi entrerà ovunque il tuo elenco lo permetta: {rules}.",
+  "ask_others_close": "Queste tengono fuori qualcuno: {rules}. Dopo la modifica entrerà ovunque il tuo elenco lo permetta.",
   "ask_closes_rest": "Il firewall fa entrare ogni connessione per cui non c’è una regola. Dopo questa modifica non sarà più così.",
   "ask_apply_none": "Questo server non ha un firewall, quindi non si può applicare alcuna regola, e tutti raggiungono ogni porta. Il comando «sudo simple-panel setup» ne installa uno.",
   "ask_apply_off": "Il firewall è disattivato, quindi tutti raggiungono ogni porta, prima e dopo questa operazione."

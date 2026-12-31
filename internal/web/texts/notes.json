@@ -79,7 +79,7 @@
   "common.warning": "Before a message, only for screen readers.",
   "common.label": "{what} is the title of a job, or a place of backups. What it says comes behind it. {what} can be empty, behind a list of commands. Write the colon as your language does, such as with a space before it.",
   "common.title": "{what} is the title of a warning or a message. Its text comes behind it. {what} can be empty, at the end of a list. Write the point as your language does.",
-  "dashboard.port_closed": "{port} is a number with its protocol, {purpose} one of firewall.websites_in_text and those next to it, and {state} a state of a port from firewall.json.",
+  "dashboard.port_closed": "{port} is a number with its protocol and {purpose} one of firewall.websites_in_text and those next to it.",
   "dashboard.advice": "{first} is the title of a recommendation, from advice.json.",
   "dashboard.sites_bad": "Numbers of sites, in one row behind the label \"Sites\".",
   "dashboard.sites_odd": "Numbers of sites, in one row behind the label \"Sites\".",

@@ -26,7 +26,7 @@
   "doubt_differs": "Une modification de ces règles n’est faite qu’à moitié : {rules}.",
   "doubt_ports": {"one": "{n} de [vos ports](ports) est dans un état inhabituel.", "many": "{n} de [vos ports](ports) sont dans un état inhabituel.", "other": "{n} de [vos ports](ports) sont dans un état inhabituel."},
   "doubt_fixed": {"one": "{n} des [ports du serveur](fixed) n’est pas pleinement ouvert.", "many": "{n} des [ports du serveur](fixed) ne sont pas pleinement ouverts.", "other": "{n} des [ports du serveur](fixed) ne sont pas pleinement ouverts."},
-  "doubt_others": {"one": "{n} [règle absente de votre liste](others) disparaît avec la prochaine modification.", "many": "{n} [règles absentes de votre liste](others) disparaissent avec la prochaine modification.", "other": "{n} [règles absentes de votre liste](others) disparaissent avec la prochaine modification."},
+  "doubt_others": {"one": "{n} [règle absente de votre liste](others) disparaît avec la prochaine modification.", "many": "{n} de [règles absentes de votre liste](others) disparaissent avec la prochaine modification.", "other": "{n} [règles absentes de votre liste](others) disparaissent avec la prochaine modification."},
   "doubt_containers": "Un programme appelé docker-proxy écoute sur {ports}. En général, les ports de Docker contournent ce pare-feu, quoi que disent les règles.",
   "open": "Ouvert",
   "open_to_all": "Ouvert à tout le monde",
@@ -71,7 +71,7 @@
   "fixed_what": "Le panneau ne peut pas les fermer, mais vous pouvez choisir qui peut joindre SSH.",
   "blocked": "Si SSH ne vous laisse pas entrer, votre adresse est peut-être bloquée après des mots de passe erronés. [Que faire](help)",
   "other_rules": "Autres règles",
-  "others_what": "Quelqu’un les a créées sur le serveur avec `ufw`, ou la liste ne les contient plus. Elles disparaissent avec la prochaine modification du pare-feu, qui demande d’abord confirmation.",
+  "others_what": "Quelqu’un les a créées sur le serveur avec `ufw`, ou votre liste ne les contient plus. Elles disparaissent avec la prochaine modification du pare-feu, mais le panneau vous demande d’abord confirmation.",
   "others_remove": "Supprimer ces règles",
   "keeps_out": "Bloque quelqu’un",
   "changed": "Les règles ont été modifiées entre-temps, donc rien n’a été fait.",
@@ -114,8 +114,8 @@
   "ask_also_closes": "Le panneau a créé ces règles, mais elles ne sont pas dans votre liste. Elles disparaissent aussi : {ports}.",
   "ask_opens_again": "Ces ports sont dans votre liste, mais ils manquent sur le serveur. Ils s’ouvrent aussi à nouveau : {ports}.",
   "ask_others_go": "Ces règles ne viennent pas du panneau. Elles disparaissent aussi : {rules}.",
-  "ask_others_close": "Certaines bloquent quelqu’un, qui entrera ensuite partout où votre liste le permet : {rules}.",
-  "ask_closes_rest": "Le pare-feu laisse entrer toute connexion pour laquelle il n’y a pas de règle. Cela y met fin.",
+  "ask_others_close": "Celles-ci bloquent quelqu’un : {rules}. Il entrera ensuite partout où votre liste le permet.",
+  "ask_closes_rest": "Le pare-feu laisse entrer toute connexion pour laquelle il n’y a pas de règle. Après cette modification, ce ne sera plus le cas.",
   "ask_apply_none": "Ce serveur n’a pas de pare-feu : aucune règle ne peut donc être appliquée, et tout le monde accède à tous les ports. La commande « sudo simple-panel setup » en installe un.",
   "ask_apply_off": "Le pare-feu est désactivé : tout le monde accède donc à tous les ports, avant comme après."
 }

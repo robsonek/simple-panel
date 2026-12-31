@@ -20,7 +20,7 @@
   "counting": "counting …",
   "grown": {"one": "+{size} in {n} day", "other": "+{size} in {n} days"},
   "shrunk": {"one": "−{size} in {n} day", "other": "−{size} in {n} days"},
-  "not_all": "Not everything could be counted, for example because the site has closed a directory.",
+  "not_all": "Not everything could be counted, for example because the site lets nobody read a directory.",
 
   "failed": "The last count did not succeed: {reason}",
 

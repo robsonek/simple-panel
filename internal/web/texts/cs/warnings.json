@@ -65,7 +65,7 @@
   "network_unsure": "Není známo, zda všechny weby čekají na svá pravidla",
   "network_unsure_text": "Pravidla jsou na místě. Web, jehož soubory jsou poškozené, by se ale po restartu serveru mohl spustit bez nich. Panel to kontroluje každých několik minut.",
   "network_waited": "Některé weby se při startu serveru nespustily",
-  "network_waited_text": "Pravidla pro to, kam se v síti dostanou, se tehdy nepodařilo načíst a bez nich se žádný web nespustí: {sites}. Panel je spustí, jakmile pravidla budou. Při příštím startu se to může stát znovu a do té doby toto varování zůstane. Důvod zjistíte, když na serveru spustíte:",
+  "network_waited_text": "Tyto weby se tehdy nespustily, protože se nepodařilo načíst pravidla pro to, kam se v síti dostanou: {sites}. Panel je spustí, jakmile pravidla budou. Při příštím startu se to může stát znovu a do té doby toto varování zůstane. Důvod zjistíte, když na serveru spustíte:",
   "guard_name": "Web může zjistit, co tento server spouští",
   "guard_name_text": "Může to jen zjistit, nic víc. Ukončíte to tak, že tento web v panelu vypnete. Jeho programy do půl minuty skončí a hned potom panel tento název obsadí, takže tento řádek zmizí. Pak web znovu zapněte. Ukončí to i restart serveru.",
   "guard_module": "Jádro má modul, který žádný web nepotřebuje",

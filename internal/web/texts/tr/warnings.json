@@ -71,7 +71,7 @@
   "network_unsure": "Tüm sitelerin kurallarını bekleyip beklemediği bilinmiyor",
   "network_unsure_text": "Kurallar yerinde. Ancak dosyaları hasarlı olan bir site, sunucu yeniden başladıktan sonra kuralları olmadan başlayabilir. Panel birkaç dakikada bir yeniden bakar.",
   "network_waited": "Bazı siteler sunucuyla birlikte başlamadı",
-  "network_waited_text": "O sırada, ağda nerelere erişeceklerini belirleyen kurallar yüklenemedi ve bunlar olmadan hiçbir site başlamaz: {sites}. Kurallar geldiğinde panel bu siteleri başlatır. Bu, sonraki başlangıçta yeniden olabilir; bu uyarı o zamana kadar kalır. Nedenini görmek için sunucuda şunu çalıştırın:",
+  "network_waited_text": "Şu siteler o sırada başlamadı, çünkü ağda nerelere erişeceklerini belirleyen kurallar yüklenemedi: {sites}. Kurallar geldiğinde panel bu siteleri başlatır. Bu, sonraki başlangıçta yeniden olabilir; bu uyarı o zamana kadar kalır. Nedenini görmek için sunucuda şunu çalıştırın:",
 
   "guard_name": "Bir site bu sunucunun neleri başlattığını öğrenebiliyor",
   "guard_name_text": "Bununla öğrenmekten başka hiçbir şey yapamaz. Bunu sona erdirmek için o siteyi panelden kapatın. Programları yarım dakika içinde sona erer ve hemen ardından panel adı alır; o zaman bu satır kaybolur. Sonra siteyi yeniden açın. Sunucunun yeniden başlatılması da bunu sona erdirir.",

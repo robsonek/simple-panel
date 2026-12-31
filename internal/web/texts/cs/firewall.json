@@ -71,7 +71,7 @@
   "fixed_what": "Tyto porty panel zavřít nemůže, ale můžete vybrat, kdo se připojí k SSH.",
   "blocked": "Pokud vás SSH nepustí dovnitř, může být vaše adresa zablokovaná po zadání nesprávných hesel. [Co s tím](help)",
   "other_rules": "Jiná pravidla",
-  "others_what": "Někdo je na serveru přidal příkazem `ufw`, nebo už nejsou v seznamu. Zmizí s příští změnou firewallu, která se na ně zeptá.",
+  "others_what": "Někdo je na serveru přidal příkazem `ufw`, nebo už nejsou ve vašem seznamu. Zmizí s příští změnou firewallu, ale panel se vás nejdřív zeptá.",
   "others_remove": "Odebrat tato pravidla",
   "keeps_out": "Někoho blokuje",
   "changed": "Pravidla se mezitím změnila, takže se nic neprovedlo.",
@@ -94,8 +94,8 @@
   "ask_open_to": "Tím se port {port} otevře pro {from} a pro nikoho dalšího.",
   "ask_change_all": "Po této změně bude port {port} otevřený pro každého na internetu. Otevřené porty někdo najde během několika minut, takže program za ním musí cizí přístup odmítat sám.",
   "ask_change_only": "Po této změně bude port {port} otevřený pro {from} a pro nikoho dalšího.",
-  "ask_new": "Nově: {from}.",
-  "ask_no_longer": "Už ne: {from}.",
+  "ask_new": "Nový přístup: {from}.",
+  "ask_no_longer": "Už bez přístupu: {from}.",
   "ask_without_ipv6": "Firewall tohoto serveru nemá pravidla pro IPv6, takže se přes IPv6 nikdo nepřipojí.",
   "ask_not_known": "{problem} Proto není známo, co firewall teď propouští.",
   "ask_close_to_all": "Tím se port {port} zavře pro všechny.",
@@ -115,7 +115,7 @@
   "ask_opens_again": "Tyto porty máte v seznamu, ale na serveru chybí. Také se znovu otevřou: {ports}.",
   "ask_others_go": "Tato pravidla nejsou z panelu. Zmizí také: {rules}.",
   "ask_others_close": "Některá z nich někoho blokují: {rules}. Ten se pak dostane všude, kam ho váš seznam pustí.",
-  "ask_closes_rest": "Firewall propouští každé spojení, kterého se netýká žádné pravidlo. Tento krok to zavře.",
+  "ask_closes_rest": "Firewall propouští každé spojení, kterého se netýká žádné pravidlo. Po této změně už to tak nebude.",
   "ask_apply_none": "Tento server nemá firewall, takže žádné pravidlo nelze použít a každý se dostane na každý port. Firewall nainstaluje příkaz „sudo simple-panel setup“.",
   "ask_apply_off": "Firewall je vypnutý, takže se každý dostane na každý port, předtím i potom."
 }

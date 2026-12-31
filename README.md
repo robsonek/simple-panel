@@ -27,7 +27,7 @@ A small hosting control panel for **Debian 13**. It turns a clean server into on
 - **Cron jobs** with their last output, **SSH and SFTP** for each site, with keys and never with a password, and **logs** of nginx, PHP and cron.
 - **Backups:** encrypted, every day, on the server and, once you have added a place, at S3 or SFTP. You can keep one of each week and month for longer. You restore a site, only its files or only its databases, or all sites on a new server.
 - **Disk space:** what each site and the backups take, and a warning before a disk is full.
-- **Mails when something needs you,** through any mail provider, and one more when it is over.
+- **Mails when something needs you,** through any mail provider, with reminders as long as it lasts, and one more when it is over.
 - **Signing in** with a password and a code, or with a passkey: your fingerprint, your face or the PIN of your device. If you like, only some addresses reach the panel, or nginx asks for another password first.
 - **Firewall**, services, pending updates, a restart of the server, and an audit log of who has done what.
 

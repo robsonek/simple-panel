@@ -53,7 +53,7 @@ func TestThePageAboutTheDisk(t *testing.T) {
 		u.Uses[3].Days, u.Uses[3].Grown = 1, -2*gb
 	}
 	page := p.get("/server/disk")
-	wantText(t, "the page", page, "UTC . b.example At least 8.0 GB , logs 5.0 GB, files 2.0 GB, databases 1.0 GB , counted 23 Dec 2026, 08:01 UTC Not everything could be counted, for example because the site has closed a directory. a.example 3.0 GB , +1.2 GB in 7 days , files",
+	wantText(t, "the page", page, "UTC . b.example At least 8.0 GB , logs 5.0 GB, files 2.0 GB, databases 1.0 GB , counted 23 Dec 2026, 08:01 UTC Not everything could be counted, for example because the site lets nobody read a directory. a.example 3.0 GB , +1.2 GB in 7 days , files",
 		"c.example Not counted yet only-there.example Not known The last count did not succeed: no. <b>memory. Backups on this server", "MariaDB itself 1.0 GB , −2.0 GB in 1 day , without", "Everything else At most 39.0 GB , the system, its programs, logs and temporary files, and what was not counted")
 	for _, want := range []string{`href="/sites/1">a.example</a>`, `<span>only-there.example</span>`, `href="/backups">Backups on this server</a>`, `<strong>3.0 GB</strong>`} {
 		if !strings.Contains(page.body, want) {

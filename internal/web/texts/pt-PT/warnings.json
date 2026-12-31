@@ -71,7 +71,7 @@
   "network_unsure": "Não se sabe se todos os sites esperam pelas suas regras",
   "network_unsure_text": "As regras estão em vigor. Mas um site cujos ficheiros estejam danificados poderia arrancar sem elas depois de um reinício do servidor. O painel volta a verificar de poucos em poucos minutos.",
   "network_waited": "Há sites que não arrancaram com o servidor",
-  "network_waited_text": "As regras sobre aquilo a que acedem na rede não puderam ser carregadas nessa altura, e sem elas nenhum site arranca: {sites}. O painel inicia-os assim que as regras lá estiverem. Isto pode voltar a acontecer no próximo arranque, e este aviso mantém-se até lá. Para ver porquê, execute no servidor:",
+  "network_waited_text": "Estes sites não arrancaram nessa altura, porque não foi possível carregar as regras sobre aquilo a que acedem na rede: {sites}. O painel inicia-os assim que as regras lá estiverem. Isto pode voltar a acontecer no próximo arranque, e este aviso mantém-se até lá. Para ver porquê, execute no servidor:",
 
   "guard_name": "Um site consegue saber o que este servidor inicia",
   "guard_name_text": "Com isso, não pode fazer mais nada além de o saber. Para acabar com isso, desative esse site no painel. Os programas dele terminam em meio minuto, no máximo, e logo a seguir o painel ocupa o nome, por isso esta linha desaparece. Depois, volte a ativar o site. Um reinício do servidor também acaba com isso.",

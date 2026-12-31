@@ -126,7 +126,7 @@ It asks for a mailbox at any mail provider and for your address, and sends a tes
 - **The memory of MariaDB:** a quarter of the memory of the server is for its data. If the server gets more memory, restart MariaDB on the page **Server** afterwards.
 - **Memory for Redis:** when [Redis](redis.md) writes its data to the disk, a second process does that, which shares the memory of the first one. With `vm.overcommit_memory = 1`, Linux never refuses to start it.
 
-If MariaDB is to have another size, write it into a file of your own, `/etc/mysql/mariadb.conf.d/95-mine.cnf`, and restart MariaDB on the page **Server**. The panel never changes this file:
+If MariaDB is to have more or less memory, write that into a file of your own, `/etc/mysql/mariadb.conf.d/99-own.cnf`, and restart MariaDB on the page **Server**. The panel never changes this file:
 
 ```ini
 [mariadbd]
