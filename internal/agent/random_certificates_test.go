@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/randomtest"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
@@ -181,11 +182,11 @@ func (w *tlsWalk) look(when string) {
 			lacks = uncovered(cert, siteNames(spec))
 		}
 		conf := w.s.read(vhostPath(spec.Domain))
-		leads := strings.Contains(conf, "return 301 https://$host") || strings.Contains(conf, "return 301 https://"+name) || strings.Contains(conf, "return 302 https://$host")
+		leads := strings.Contains(conf, "return 301 https://$host") || strings.Contains(conf, "return 301 https://"+spec.Name().String()) || strings.Contains(conf, "return 302 https://$host")
 		if leads && (cert == nil || isSelfSigned(cert) || !w.s.time.Before(cert.NotAfter)) {
 			w.wrong("%s: %s leads visitors to https with a certificate that browsers refuse: %v", when, name, use)
 		}
-		for _, one := range siteNames(spec) {
+		for _, one := range servedNames(spec) {
 			if stays := strings.Contains(conf, "if ($host = "+one+") {"); leads && stays != slices.Contains(lacks, one) {
 				w.wrong("%s: %s stays on http is %v, and its certificate lacks %v", when, one, stays, lacks)
 			}
@@ -197,7 +198,7 @@ func (w *tlsWalk) look(when string) {
 				want = customPath(spec.Domain)
 			}
 		case api.TLSLetsEncrypt:
-			if c := w.s.loadCertificate(letsencryptPath(spec.Domain)); coversAny(c, siteNames(spec)) {
+			if c := w.s.loadCertificate(letsencryptPath(spec.Domain)); coversAny(c, servedNames(spec)) {
 				want = letsencryptPath(spec.Domain)
 			}
 		}
@@ -249,9 +250,15 @@ func (w *tlsWalk) step() {
 				spec.Aliases = append(spec.Aliases, domain(w.t, alias))
 			}
 		}
+		if len(spec.Aliases) > 0 && w.rnd.IntN(3) == 0 { // it gets another name, or has it already
+			spec.Main, spec.Aliases = spec.Aliases[0], spec.Aliases[1:]
+			if w.rnd.IntN(2) == 0 {
+				spec.Former = []ident.Domain{spec.Domain}
+			}
+		}
 		spec.Access.HTTP3, spec.Access.MainDomainOnly = w.rnd.IntN(2) == 0, w.rnd.IntN(4) == 0
 		spec.Enabled, spec.TLS.HSTS = w.rnd.IntN(5) > 0, w.rnd.IntN(2) == 0
-		what = fmt.Sprintf("apply %s %v %s", name, spec.Aliases, spec.TLS.Mode)
+		what = fmt.Sprintf("apply %s %v, former %v, %s", name, append([]ident.Domain{spec.Name()}, spec.Aliases...), spec.Former, spec.TLS.Mode)
 		do = func() error { _, err := w.s.applyCertified(ctx, spec, quiet); return err }
 		effect = func() { w.sites[name] = spec }
 	case k < 8:

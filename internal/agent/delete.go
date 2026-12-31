@@ -67,7 +67,7 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 		err = a.finishRestore(ctx, domain)
 		release() // the backup takes it itself
 		if err != nil {
-			return rpc.Failed(fmt.Sprintf("a restore of the site was cut off and cannot be undone yet, so there can be no last backup: %s. Root can delete the site without one: sudo simple-panel site delete %s --without-backup", plain(err), domain), err)
+			return rpc.Failed(fmt.Sprintf("a restore of the site was cut off and cannot be undone yet, so there can be no last backup: %s. Root can delete the site without one: sudo simple-panel site delete %s --without-backup", plain(err), a.called(domain)), err)
 		}
 		needed, err := a.needsLastBackup(domain)
 		if err != nil {
@@ -128,7 +128,7 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 	if now, err := a.deletable(domain); err != nil {
 		return err
 	} else if now && !known {
-		return rpc.Conflict(fmt.Sprintf("%s has come to this server in the meantime, so nothing was deleted. Look at it first, and delete it again if it can go", domain))
+		return rpc.Conflict(fmt.Sprintf("%s has come to this server in the meantime, so nothing was deleted. Look at it first, and delete it again if it can go", a.called(domain)))
 	}
 	begun = true
 	if err := a.removeSite(ctx, domain, p); err != nil {

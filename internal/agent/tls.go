@@ -114,11 +114,11 @@ func (a *Agent) chooseCertificate(spec api.SiteSpec, fresh ...file) certificateU
 		path = customPath(spec.Domain)
 	}
 	if path != "" {
-		if cert := a.loadCertificate(path, fresh...); coversAny(cert, siteNames(spec)) {
+		if cert := a.loadCertificate(path, fresh...); coversAny(cert, servedNames(spec)) {
 			if isSelfSigned(cert) || !a.now().Before(cert.NotAfter) {
 				return certificateUse{path: path}
 			}
-			return certificateUse{path, true, uncovered(cert, siteNames(spec))}
+			return certificateUse{path, true, uncovered(cert, servedNames(spec))}
 		}
 	}
 	return certificateUse{path: certificatePath(spec.Domain)}
@@ -168,8 +168,8 @@ func (a *Agent) certificateUses(spec api.SiteSpec) []certificateUse {
 	var uses []certificateUse
 	for _, path := range sitePaths(spec.Domain) {
 		uses = append(uses, certificateUse{path: path})
-		if cert := a.loadCertificate(path); coversAny(cert, siteNames(spec)) {
-			uses = append(uses, certificateUse{path, true, uncovered(cert, siteNames(spec))})
+		if cert := a.loadCertificate(path); coversAny(cert, servedNames(spec)) {
+			uses = append(uses, certificateUse{path, true, uncovered(cert, servedNames(spec))})
 		}
 	}
 	return uses
@@ -657,6 +657,9 @@ func (a *Agent) certify(ctx context.Context, domain ident.Domain, when occasion,
 				return false, "", errors.Join(err, errInterrupted)
 			}
 		}
+		if going, ok := ctx.Value(goingKey{}).([]string); ok {
+			c.names = slices.DeleteFunc(c.names, func(name string) bool { return slices.Contains(going, name) })
+		}
 		return a.order(ctx, *c, when, p)
 	}()
 	if err != nil || c == nil {
@@ -793,7 +796,7 @@ func (a *Agent) prepareOrder(ctx context.Context, ref api.SiteRef, p rpc.Progres
 	case spec == nil:
 		return api.SiteSpec{}, rpc.Conflict("there is no site " + name)
 	case spec.TLS.Mode != api.TLSLetsEncrypt:
-		return api.SiteSpec{}, rpc.Conflict(name + " does not use Let's Encrypt")
+		return api.SiteSpec{}, rpc.Conflict(spec.Name().String() + " does not use Let's Encrypt")
 	}
 	if err := a.checkRestored(ctx, ref.Domain); err != nil {
 		return api.SiteSpec{}, err
@@ -837,7 +840,7 @@ func (a *Agent) readUpload(ctx context.Context, req api.TLSUpload) (spec *api.Si
 	} else if blocked != "" {
 		return nil, up, res, rpc.Conflict(blocked)
 	}
-	up, refused := readCertificate(req.Certificate, req.Key, name, a.now())
+	up, refused := readCertificate(req.Certificate, req.Key, spec.Name().String(), a.now())
 	if refused != nil {
 		return spec, up, api.TLSUploaded{Field: refused.field, Refusal: refused.reason}, nil
 	}
@@ -876,10 +879,13 @@ func (a *Agent) uploadTLS(ctx context.Context, req api.TLSUpload, p rpc.Progress
 // listCertificates implements api.OpTLSList.
 func (a *Agent) listCertificates(context.Context, struct{}, rpc.Progress) (api.TLSList, error) {
 	var list api.TLSList
-	add := func(site *ident.Domain, path string) {
-		used := api.UsedCertificate{Site: site}
+	add := func(site *api.SiteSpec, path string) {
+		var used api.UsedCertificate
+		if site != nil {
+			used.Site = &site.Domain
+		}
 		if cert := a.loadCertificate(path); cert != nil {
-			used.NotForDomain = site != nil && cert.VerifyHostname(site.String()) != nil
+			used.NotForDomain = site != nil && cert.VerifyHostname(site.Name().String()) != nil
 			used.NotAfter = cert.NotAfter.UTC()
 			used.SelfSigned = cert.Issuer.String() == cert.Subject.String()
 		}
@@ -901,7 +907,7 @@ func (a *Agent) listCertificates(context.Context, struct{}, rpc.Progress) (api.T
 		if !ok {
 			use = a.chooseCertificate(spec)
 		}
-		add(&spec.Domain, use.path)
+		add(&spec, use.path)
 	})
 	return list, err
 }

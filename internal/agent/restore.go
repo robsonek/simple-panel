@@ -164,7 +164,7 @@ func (a *Agent) checkRestored(ctx context.Context, domain ident.Domain) error {
 	}
 	j, err := a.loadJournal(domain)
 	if err == nil && j != nil && j.unsettled() {
-		return rpc.Conflict(fmt.Sprintf("a restore of %s has not ended, or was cut off; then it is undone by itself, usually within a minute. Try again after that", domain))
+		return rpc.Conflict(fmt.Sprintf("a restore of %s has not ended, or was cut off; then it is undone by itself, usually within a minute. Try again after that", a.called(domain)))
 	}
 	return err
 }
@@ -246,7 +246,7 @@ func (a *Agent) Snapshots(ctx context.Context, site *ident.Domain, place string)
 
 // shown is a snapshot as the panel and the commands know it.
 func (s snapshot) shown(place string) api.BackupSnapshot {
-	return api.BackupSnapshot{Place: place, ID: s.ID, Time: s.Time, Size: s.Size, Reason: s.Reason, Lacking: s.Lacking}
+	return api.BackupSnapshot{Place: place, ID: s.ID, Time: s.Time, Size: s.Size, Reason: s.Reason, Lacking: s.Lacking, Name: s.Name}
 }
 
 // better reports whether somebody who asks for the newest backup of a site wants a snapshot
@@ -373,7 +373,7 @@ func (a *Agent) findSnapshot(ctx context.Context, o RestoreOptions, p rpc.Progre
 	case len(errs) > 0:
 		return nil, snapshot{}, errors.Join(errs...)
 	case o.Snapshot != "":
-		return nil, snapshot{}, rpc.Conflict(fmt.Sprintf("there is no backup %s of %s", o.Snapshot, o.Site))
+		return nil, snapshot{}, rpc.Conflict(fmt.Sprintf("there is no backup %s of %s", o.Snapshot, a.called(o.Site)))
 	}
 	return nil, snapshot{}, rpc.Conflict("there is no backup of " + o.Site.String())
 }
@@ -544,11 +544,11 @@ func (a *Agent) backUpRestored(ctx context.Context, domain ident.Domain, p rpc.P
 	unit := backupUnit("backup", domain)
 	shown, err := a.showUnits(ctx, "Id,ActiveState,Job", []string{unit})
 	if err == nil && !jobRuns(shown[unit]) { // one that runs waits for the same lock
-		err = a.startCommand(ctx, unit, false, p, background, "backup", "run", "--site="+domain.String())
+		err = a.startCommand(ctx, unit, false, p, background, "backup", "run", "--first-name="+domain.String())
 	}
 	if err != nil {
 		slog.Error("no backup of a restored site", "site", domain.String(), "error", err)
-		p("Warning: the site was restored, but no backup of it as it is now could be started: " + plain(withStderr(err)) + ". Make one yourself: sudo simple-panel backup run --site " + domain.String())
+		p("Warning: the site was restored, but no backup of it as it is now could be started: " + plain(withStderr(err)) + ". Make one yourself: sudo simple-panel backup run --site " + a.called(domain))
 		return
 	}
 	p("A backup of the site as it is now goes on in the background. The tab Backups of the site shows how that went")
@@ -632,7 +632,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 	}
 	p(fmt.Sprintf("Using the backup %.8s of %s from %s", snap.ID, backupTime(snap.Time), r.title()))
 	if snap.Lacking {
-		p("Warning: this backup was made when MariaDB had lost a database of the site, so it lacks that. An earlier one may have it: sudo simple-panel backup list --site " + o.Site.String())
+		p("Warning: this backup was made when MariaDB had lost a database of the site, so it lacks that. An earlier one may have it: sudo simple-panel backup list --site " + a.called(o.Site))
 	}
 	record, err := a.readRecord(ctx, r, snap, o.Site)
 	if err != nil {

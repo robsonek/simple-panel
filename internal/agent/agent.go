@@ -236,6 +236,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.HandleRead(s, api.OpSiteHashPassword, a.hashPassword)
 	rpc.HandleRead(s, api.OpSiteCheckTarget, a.checkTarget)
 	rpc.HandleRead(s, api.OpSiteCloudflare, a.cloudflareNames)
+	rpc.HandleRead(s, api.OpSiteCheckName, a.checkName)
 	// This one, OpSiteApply and the removal of PHP take changeLock themselves.
 	rpc.Handle(s, api.OpTLSIssue, a.issueTLS)
 	rpc.Handle(s, api.OpTLSUpload, exclusively(a, a.uploadTLS))

@@ -316,12 +316,12 @@ func (a *Agent) backupWork(ctx context.Context) (string, error) {
 			return "", err
 		}
 		if j != nil && j.Phase != phaseDone {
-			return fmt.Sprintf("%s is being restored from a backup", acct.Domain), nil
+			return fmt.Sprintf("%s is being restored from a backup", a.called(acct.Domain)), nil
 		}
 		for what, says := range map[string]string{"backup": "a backup of %s is running", "last-backup": "the last backup of %s is running", "restore": "%s is being restored from a backup"} {
 			unit := backupUnit(what, acct.Domain)
 			units = append(units, unit)
-			names[unit] = fmt.Sprintf(says, acct.Domain)
+			names[unit] = fmt.Sprintf(says, a.called(acct.Domain))
 		}
 	}
 	shown, err := a.showUnits(ctx, "Id,ActiveState,Job", units)
@@ -337,7 +337,7 @@ func (a *Agent) backupWork(ctx context.Context) (string, error) {
 		if held, err := a.isHeld(siteLock(acct.Domain)); err != nil {
 			return "", err
 		} else if held {
-			return fmt.Sprintf("a backup, restore or deletion of %s is running", acct.Domain), nil
+			return fmt.Sprintf("a backup, restore or deletion of %s is running", a.called(acct.Domain)), nil
 		}
 	}
 	return "", nil

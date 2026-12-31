@@ -35,10 +35,19 @@ func certificatePath(domain ident.Domain) string {
 	return filepath.Join(tlsDir, domain.String(), "self-signed.pem")
 }
 
-func siteNames(spec api.SiteSpec) []string {
-	names := []string{spec.Domain.String()}
-	for _, alias := range spec.Aliases {
-		names = append(names, alias.String())
+// siteNames are all names of a site, its present one first.
+func siteNames(spec api.SiteSpec) []string { return namesOf(spec.Names()) }
+
+// servedNames are those of siteNames at which the site itself answers.
+func servedNames(spec api.SiteSpec) []string {
+	spec.Former = nil
+	return siteNames(spec)
+}
+
+func namesOf(domains []ident.Domain) []string {
+	names := make([]string, len(domains))
+	for i, domain := range domains {
+		names[i] = domain.String()
 	}
 	return names
 }

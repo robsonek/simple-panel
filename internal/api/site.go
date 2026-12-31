@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -122,11 +123,16 @@ const (
 )
 
 // SiteSpec is the complete description of a site.
+//
+// Domain is the name with which the site was created, and by which the server knows it for good: its directory, user, databases, backups
+// and everything else that is named after it stay when it gets another name. So requests say Domain, and people read Name.
 type SiteSpec struct {
 	Domain    ident.Domain
 	User      ident.SiteUser // ident.DeriveSiteUser(Domain)
 	Kind      SiteKind
-	Aliases   []ident.Domain     // at most MaxAliases, each used by no other site
+	Main      ident.Domain       `json:",omitzero"` // the present name, if it is not Domain, which is then a name of the site only if one of the next two has it
+	Aliases   []ident.Domain     // at most MaxAliases with Former, each used by no other site
+	Former    []ident.Domain     `json:",omitempty"` // earlier names, whose visitors are sent to the present one
 	PublicDir ident.PublicDir    // ignored for KindProxy
 	Enabled   bool               // a disabled site answers with status 503
 	PHP       *PHPSpec           // for KindPHP only
@@ -137,6 +143,19 @@ type SiteSpec struct {
 	Access         AccessSpec
 	TLS            TLSSpec
 	Network        NetworkSpec `json:",omitzero"`
+}
+
+// Name is what the site is called, for visitors and for everybody who reads about it.
+func (s SiteSpec) Name() ident.Domain {
+	if s.Main != (ident.Domain{}) {
+		return s.Main
+	}
+	return s.Domain
+}
+
+// Names returns all names that lead to the site, Name first.
+func (s SiteSpec) Names() []ident.Domain {
+	return slices.Concat([]ident.Domain{s.Name()}, s.Aliases, s.Former)
 }
 
 // SiteApply is a SiteSpec to be applied.

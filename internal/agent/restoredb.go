@@ -136,7 +136,7 @@ func (a *Agent) reservedFor(name string, user ident.DBName, except *ident.Domain
 func (a *Agent) checkReserved(name string, user ident.DBName, except *ident.Domain) error {
 	site, reserved, err := a.reservedFor(name, user, except)
 	if err == nil && reserved {
-		err = rpc.Conflict(fmt.Sprintf("a restore of %s needs the database %s or its user %s, so nothing can be done with them now; try again once it has ended", site, name, user))
+		err = rpc.Conflict(fmt.Sprintf("a restore of %s needs the database %s or its user %s, so nothing can be done with them now; try again once it has ended", a.called(site), name, user))
 	}
 	return err
 }
@@ -173,7 +173,7 @@ func (a *Agent) checkDatabase(ctx context.Context, dbs databases, db reservedDat
 	present, ok := dbs.Databases[name]
 	switch {
 	case ok && present.Site != site:
-		return rpc.Conflict(fmt.Sprintf("the database %s belongs to another site on this server, %s", name, present.Site))
+		return rpc.Conflict(fmt.Sprintf("the database %s belongs to another site on this server, %s", name, a.called(present.Site)))
 	case ok && !present.Complete:
 		return rpc.Conflict(fmt.Sprintf("the database %s was not completely created, give it a new password first", name))
 	case ok && present.User != db.User:
@@ -187,7 +187,7 @@ func (a *Agent) checkDatabase(ctx context.Context, dbs databases, db reservedDat
 	}
 	for other, of := range dbs.Databases {
 		if of.User == db.User {
-			return rpc.Conflict(fmt.Sprintf("the database user %s belongs to the database %s of %s on this server", db.User, other, of.Site))
+			return rpc.Conflict(fmt.Sprintf("the database user %s belongs to the database %s of %s on this server", db.User, other, a.called(of.Site)))
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)

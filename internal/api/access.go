@@ -24,6 +24,32 @@ const (
 
 	// OpSiteCloudflare takes a SiteRef and returns a CloudflareNames.
 	OpSiteCloudflare = "site.cloudflare"
+
+	// OpSiteCheckName takes a SiteName and returns a NameVerdict: whether a site can be called so. It only asks the DNS and Cloudflare
+	// and changes nothing. OpSiteApply finds out the rest, and leaves the site as it is if there is no certificate for the name.
+	OpSiteCheckName = "site.check-name"
+)
+
+// SiteName is a name that a site is to have. Site is its SiteSpec.Domain.
+type SiteName struct{ Site, Name ident.Domain }
+
+// NameVerdict says where a name leads.
+type NameVerdict struct {
+	State     string       // one of those below
+	Owner     string       // for NameTaken: the name of the other site, or "" for the panel
+	Addresses []netip.Addr // of the name
+	Server    []netip.Addr // the public addresses of this server
+}
+
+// Values of NameVerdict.State.
+const (
+	NameHere         = "here"
+	NameNowhere      = "nowhere"       // it has no address
+	NameElsewhere    = "elsewhere"     // it leads to another address
+	NameCloudflare   = "cloudflare"    // and so perhaps here
+	NameNoCloudflare = "no cloudflare" // it leads to Cloudflare, which has no certificate for it
+	NameUnknown      = "unknown"       // the DNS gave no answer, or this server does not know its public address
+	NameTaken        = "taken"
 )
 
 const (

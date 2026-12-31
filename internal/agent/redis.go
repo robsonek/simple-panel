@@ -1135,7 +1135,7 @@ func (a *Agent) siteForRedis(ctx context.Context, req api.RedisApply) (spec api.
 	}
 	for _, instance := range present {
 		if slices.Contains(req.New, instance.Name) {
-			return spec, uid, nil, nil, rpc.Conflict(fmt.Sprintf("the server has Redis %s of %s already, which the panel did not know. Nothing was changed. The tab Redis shows how it is there", instance.Name, req.Site))
+			return spec, uid, nil, nil, rpc.Conflict(fmt.Sprintf("the server has Redis %s of %s already, which the panel did not know. Nothing was changed. The tab Redis shows how it is there", instance.Name, a.called(req.Site)))
 		}
 	}
 	total, _ := a.memoryMB()

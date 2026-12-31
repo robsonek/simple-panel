@@ -824,7 +824,7 @@ func (a *Agent) setPrograms(ctx context.Context, req api.ProgramsApply, p rpc.Pr
 	}
 	for _, program := range present {
 		if slices.Contains(req.New, program.Name) {
-			return nil, rpc.Conflict(fmt.Sprintf("the server has the program %s of %s already, which the panel did not know. Nothing was changed. The tab Programs shows how it is there", program.Name, req.Site))
+			return nil, rpc.Conflict(fmt.Sprintf("the server has the program %s of %s already, which the panel did not know. Nothing was changed. The tab Programs shows how it is there", program.Name, a.called(req.Site)))
 		}
 	}
 	p("Setting up the programs of " + req.Site.String())

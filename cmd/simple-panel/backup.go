@@ -137,10 +137,26 @@ func placeFlag(flags *flag.FlagSet) *string {
 	return place
 }
 
-func siteFlag(flags *flag.FlagSet) **ident.Domain {
-	site := new(*ident.Domain)
-	flags.Func("site", "", given(site, ident.ParseDomain))
+// siteMeant is the site that a command is about. Somebody at a terminal says what it is called now, with --site. The agent says
+// api.SiteSpec.Domain with --first-name, which can be the present name of another one.
+type siteMeant struct{ called, first *ident.Domain }
+
+func siteFlag(flags *flag.FlagSet) *siteMeant {
+	site := new(siteMeant)
+	flags.Func("site", "", given(&site.called, ident.ParseDomain))
+	flags.Func("first-name", "", given(&site.first, ident.ParseDomain))
 	return site
+}
+
+func (s siteMeant) given() bool { return s != siteMeant{} }
+
+// find returns the api.SiteSpec.Domain of the site, or nil if none was given.
+func (s siteMeant) find(a *operations.Agent) (*ident.Domain, error) {
+	if s.first != nil || s.called == nil {
+		return s.first, nil
+	}
+	site, err := a.SiteCalled(*s.called)
+	return &site, err
 }
 
 // backupForgetRemote ends the backups in the remote place. Whoever wants another one uses
@@ -342,13 +358,15 @@ func backupRun(args []string, stdout io.Writer, flags *flag.FlagSet) (func(conte
 	if err := parseFlags(flags, args); err != nil {
 		return nil, err
 	}
-	if *why != "" && (*why != api.BackupBeforeDeletion || *site == nil) {
+	if *why != "" && (*why != api.BackupBeforeDeletion || !site.given()) {
 		return nil, errors.New("--reason is for the agent only")
 	}
 	return func(ctx context.Context) error {
 		a := operations.New(sysrun.Exec{})
-		if *site != nil {
-			return a.RunBackup(ctx, **site, *why, printTo(stdout))
+		if domain, err := site.find(a); err != nil {
+			return err
+		} else if domain != nil {
+			return a.RunBackup(ctx, *domain, *why, printTo(stdout))
 		}
 		return a.RunBackups(ctx, printTo(stdout))
 	}, nil
@@ -360,8 +378,13 @@ func backupList(args []string, stdout io.Writer, flags *flag.FlagSet) (func(cont
 		return nil, err
 	}
 	return func(ctx context.Context) error {
-		snaps, panel, err := operations.New(sysrun.Exec{}).Snapshots(ctx, *site, *place)
-		return printBackups(stdout, *site, snaps, panel, err)
+		a := operations.New(sysrun.Exec{})
+		domain, err := site.find(a)
+		if err != nil {
+			return err
+		}
+		snaps, panel, err := a.Snapshots(ctx, domain, *place)
+		return printBackups(stdout, site.called, snaps, panel, err)
 	}, nil
 }
 
@@ -396,6 +419,9 @@ func printBackups(stdout io.Writer, site *ident.Domain, snaps []operations.SiteS
 		if snap.Lacking {
 			remark = strings.TrimPrefix(remark+", lacks a database", ", ")
 		}
+		if snap.Name != "" {
+			remark = strings.TrimPrefix(remark+", called "+snap.Name, ", ")
+		}
 		fmt.Fprintf(table, "%.8s\t%s\t%s\t%s\t%s\t%s\n", snap.ID, snap.Time.Format(backupTime), snap.Place, megabytes(snap.Size), snap.Site, remark)
 	}
 	return errors.Join(table.Flush(), err)
@@ -421,7 +447,7 @@ func backupRestore(args []string, stdout io.Writer, flags *flag.FlagSet) (func(c
 		return nil, err
 	}
 	if *all {
-		if *site != nil || o != (operations.RestoreOptions{}) {
+		if site.given() || o != (operations.RestoreOptions{}) {
 			return nil, errors.New("--all goes only with --from")
 		}
 		return func(ctx context.Context) error {
@@ -433,7 +459,7 @@ func backupRestore(args []string, stdout io.Writer, flags *flag.FlagSet) (func(c
 			return endRestore(stdout, err, a.WaitForPackages)
 		}, nil
 	}
-	if *site == nil {
+	if !site.given() {
 		return nil, errors.New("say which site with --site, or use --all")
 	}
 	if o.Snapshot == "latest" {
@@ -442,10 +468,15 @@ func backupRestore(args []string, stdout io.Writer, flags *flag.FlagSet) (func(c
 	if strings.Trim(o.Snapshot, "0123456789abcdef") != "" {
 		return nil, fmt.Errorf("%q is not the ID of a backup; simple-panel backup list shows them", o.Snapshot)
 	}
-	o.Site, o.Place = **site, *place
+	o.Place = *place
 	return func(ctx context.Context) error {
 		a := operations.New(sysrun.Exec{})
-		err := a.Restore(ctx, o, printTo(stdout))
+		domain, err := site.find(a)
+		if err != nil {
+			return err
+		}
+		o.Site = *domain
+		err = a.Restore(ctx, o, printTo(stdout))
 		if err == nil && !o.NoWait { // the panel has asked for that one, and has its own entry
 			setup.Audit(ctx, sysrun.Exec{}, stdout, "backup.restore", o.Site.String())
 		}
@@ -461,10 +492,10 @@ func backupNetwork(args []string, stdout io.Writer, flags *flag.FlagSet) (func(c
 	if err := parseFlags(flags, args); err != nil {
 		return nil, err
 	}
-	if *site == nil {
-		return nil, errors.New("say which site with --site")
+	if site.first == nil {
+		return nil, errors.New("this command is for the agent only")
 	}
-	req.Site, req.Place = **site, *place
+	req.Site, req.Place = *site.first, *place
 	if err := req.Check(); err != nil {
 		return nil, err
 	}

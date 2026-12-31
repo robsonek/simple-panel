@@ -439,7 +439,7 @@ func (a *Agent) checkSite(ctx context.Context, domain ident.Domain) error {
 		return err
 	}
 	if kind == markDelete {
-		return rpc.Conflict(fmt.Sprintf("the site %s is being deleted", domain))
+		return rpc.Conflict(fmt.Sprintf("the site %s is being deleted", a.called(domain)))
 	}
 	return a.checkRestored(ctx, domain)
 }
@@ -468,7 +468,7 @@ func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Prog
 	switch {
 	case !ok:
 		if n := len(dbs.of(req.Site)); n >= api.MaxSiteDatabases {
-			return none, rpc.Conflict(fmt.Sprintf("%s has %d databases, and a site can have %d at most, because they share the connections to MariaDB that the site can have. Delete one that nobody needs", req.Site, n, api.MaxSiteDatabases))
+			return none, rpc.Conflict(fmt.Sprintf("%s has %d databases, and a site can have %d at most, because they share the connections to MariaDB that the site can have. Delete one that nobody needs", a.called(req.Site), n, api.MaxSiteDatabases))
 		}
 		for _, other := range dbs.Databases {
 			if other.User == req.User {

@@ -65,12 +65,17 @@ func siteCommand(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		return 2
 	}
 	return asRoot(ctx, "site delete", stderr, func(ctx context.Context) error {
+		a := operations.New(sysrun.Exec{})
+		site, err := a.SiteCalled(domain)
+		if err != nil {
+			return reason(err)
+		}
 		if !*sure {
 			if err := confirmDeletion(ctx, domain, o, openTerminal); err != nil {
 				return err
 			}
 		}
-		if err := operations.New(sysrun.Exec{}).DeleteSite(ctx, domain, o, printTo(stdout)); err != nil {
+		if err := a.DeleteSite(ctx, site, o, printTo(stdout)); err != nil {
 			return reason(err)
 		}
 		setup.Audit(ctx, sysrun.Exec{}, stdout, "site.delete", domain.String())

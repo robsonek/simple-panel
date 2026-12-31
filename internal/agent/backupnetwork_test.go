@@ -30,7 +30,7 @@ func readingServer(s *server) (runs *int) {
 		var req api.SiteRestore
 		for _, arg := range c.Args {
 			switch name, value, _ := strings.Cut(arg, "="); name {
-			case "--site":
+			case "--first-name":
 				req.Site = domain(s.t, value)
 			case "--from":
 				req.Place = value

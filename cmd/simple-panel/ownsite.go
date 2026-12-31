@@ -10,8 +10,10 @@ import (
 	"strconv"
 	"strings"
 
+	operations "github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/redis"
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 // Two kinds of people run this program on a server: root, and the user of a site, who logs in over SSH, or whose
@@ -72,9 +74,13 @@ func siteNamed(name string) (*siteAccount, error) {
 	if err != nil {
 		return nil, err
 	}
+	called := domain
+	if domain, err = operations.New(sysrun.Exec{}).SiteCalled(called); err != nil {
+		return nil, reason(err)
+	}
 	u, err := user.Lookup(ident.DeriveSiteUser(domain).String())
 	if _, unknown := errors.AsType[user.UnknownUserError](err); unknown {
-		return nil, fmt.Errorf("there is no site %s on this server", domain)
+		return nil, fmt.Errorf("there is no site %s on this server", called)
 	} else if err != nil {
 		return nil, err
 	}
